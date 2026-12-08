@@ -3,7 +3,7 @@
 # Marche sur Fedora, Ubuntu et WSL2 (WSLg affiche la fenêtre).
 #
 #   os/run-qemu.sh [disque.qcow2]
-#   HUBIO_QEMU_GL=0 os/run-qemu.sh   # sans GL dans la VM (si la fenêtre reste noire)
+#   HUBIO_QEMU_GL=0 os/run-qemu.sh   # sans GL (défaut sous WSL ; =1 pour le forcer)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,8 +26,14 @@ else
   accel=(-machine q35,accel=tcg -cpu max)
 fi
 
-# Écran : virtio avec GL si possible, sinon sans (le compositeur rend alors en logiciel).
-if [[ ${HUBIO_QEMU_GL:-1} == 1 ]]; then
+# Écran : virtio avec GL si possible, sinon sans (le compositeur rend alors en
+# logiciel, avec llvmpipe dans la VM, comme en CI). Sous WSL, le GL de l'hôte
+# (Mesa/Zink via WSLg) échoue : sans GL par défaut. HUBIO_QEMU_GL=1|0 force.
+gl="${HUBIO_QEMU_GL:-}"
+if [[ -z $gl ]]; then
+  if grep -qi microsoft /proc/version; then gl=0; else gl=1; fi
+fi
+if [[ $gl == 1 ]]; then
   display=(-device virtio-vga-gl -display gtk,gl=on)
 else
   display=(-device virtio-vga -display gtk)

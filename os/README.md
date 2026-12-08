@@ -15,13 +15,15 @@ Fedora.
 - `build.sh` : construit l'image puis un disque qcow2 avec `bootc install
   to-disk`, comme la CI (bootc-image-builder échoue sur Ubuntu et WSL). Il faut
   podman et `sudo`. Votre clé SSH publique (`~/.ssh/id_ed25519.pub`) ouvre le
-  compte `root`.
+  compte `root`. Le disque est en XFS, sauf sous WSL2 et sur un noyau sans XFS
+  où il est en ext4 ; `HUBIO_FS=ext4` (ou `xfs`) force le choix.
 - `build-bins.sh` : compile les binaires dans un Fedora 45. La CI le lance
   avec un cache Cargo puis construit l'image avec `--build-arg
   HUBIO_BIN=prebuilt` (binaires pris dans `prebuilt/`) : Servo n'est compilé en
   entier que la première fois ou quand `Cargo.lock` change.
 - `run-qemu.sh` : démarre le disque (UEFI, KVM si disponible, SSH sur le port
-  2222). Marche aussi sous WSL2 ; `HUBIO_QEMU_GL=0` si la fenêtre reste noire.
+  2222). Marche aussi sous WSL2 ; sans GL par défaut (le GL de WSLg échoue),
+  `HUBIO_QEMU_GL=1` pour le forcer. Sans KVM, le démarrage prend plusieurs minutes.
 - `ci-boot.sh` : démarre le disque sans écran, vérifie sur la console série que
   le cœur et le shell démarrent, et capture l'écran. La CI « Image système »
   (`.github/workflows/os.yml`) enchaîne construction, disque et démarrage.
