@@ -1,0 +1,41 @@
+# Décisions de départ
+
+Validées par Maxence le 8 décembre 2026 (la licence le 7). Le détail et les
+alternatives écartées sont dans le document « Hubio : décisions à trancher
+avant le prototype ».
+
+1. **Base système** : Fedora en mode image (bootc), épinglée sur Fedora 45.
+   Repli : Debian + mkosi si bootc bloque plus de deux jours.
+2. **Moteur Web** : Servo, pour l'interface écrite par Hubio seulement, derrière
+   une interface (`UiEngine`). Repli : WPE WebKit. L'interface parle au cœur par
+   des requêtes `hubio://`. On commence par un essai Servo d'une à deux semaines.
+3. **Périmètre du prototype** : tranche verticale dans QEMU (démarrage, shell,
+   une app, un agent qui range des fichiers avec approbation et audit). Hors
+   périmètre : WASM, Smithay, MCP, multi-agents, matériel réel, Web tiers.
+4. **Manifeste** : `hubio.toml` à sept champs (`id`, `name`, `version`, `kind`,
+   `entry`, `capabilities`, `provides`). Capability = `type:portée:action`.
+   Un orchestrateur est un agent qui détient `task:*:delegate`.
+5. **Autonomie** : réponse par capability (autorisé, demander, refusé), défauts
+   par classe d'action, tâche toujours créée par l'utilisateur, budget d'actions
+   par tâche, arrêt possible à tout moment.
+6. **Interface** : WIT comme spec (`wit/hubio.wit`), JSON sur socket Unix comme
+   transport dans le prototype.
+7. **Licence** : Apache-2.0 seule.
+8. **Dépôt** : monorepo, workspace Cargo. Seul `hubio-shell` dépend de Servo,
+   seul `os/` connaît Fedora.
+
+## Choix faits en posant le squelette
+
+- **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,
+  exécuter = refusé sans règle explicite ; tout le reste = demander. Une
+  capability absente du `hubio.toml` est toujours refusée, quelle que soit la
+  règle. Chaque action autorisée consomme une unité du budget de la tâche.
+- **Dossier d'un composant = son id** (`components/org.hubio.file-sorter/`).
+- **Journal d'audit** : lignes JSON chaînées par SHA-256, vérifiées à
+  l'ouverture. Détecte une modification, pas une réécriture complète.
+- **Le pont `hubio://` n'ouvre que les méthodes de l'utilisateur** : une page ne
+  peut pas demander de capability au nom d'un agent.
+- **Identité des composants** : le cœur croit le champ `component` des requêtes
+  pour l'instant. À remplacer par SO_PEERCRED et une unité systemd par
+  composant quand les agents tourneront dans l'image.
+- **Servo** : la dernière version publiée est la 0.8 (novembre 2026), pas 0.9.

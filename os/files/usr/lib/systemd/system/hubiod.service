@@ -1,0 +1,25 @@
+[Unit]
+Description=Hubio : cœur (capabilities, tâches, audit)
+
+[Service]
+ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share/hubio/components --audit /var/lib/hubio/audit.jsonl
+RuntimeDirectory=hubio
+StateDirectory=hubio
+# Bac à sable systemd : le cœur n'a besoin que de son état et de sa socket.
+User=hubiod
+Group=hubio
+# La socket doit être joignable par le groupe hubio (le shell), pas par les autres.
+UMask=0007
+RuntimeDirectoryMode=0750
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

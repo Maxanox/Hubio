@@ -1,0 +1,33 @@
+[package]
+name = "hubio-shell"
+description = "Le shell de Hubio : l'interface, rendue par un moteur Web derrière l'interface UiEngine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# Moteur Servo (essai). Lourd à compiler : désactivé par défaut et hors CI pour
+# l'instant. Seul ce crate dépend de Servo, et seulement derrière cette option.
+servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls"]
+
+[dependencies]
+hubio-core.workspace = true
+hubio-manifest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+
+servo = { version = "0.8", optional = true }
+winit = { version = "0.30.13", optional = true }
+url = { version = "2.5", optional = true }
+http = { version = "1.4", optional = true }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["aws_lc_rs"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,460 @@
+//! État du cœur et traitement des requêtes, sans aucune entrée-sortie réseau
+//! (le transport est dans [`crate::server`]).
+//!
+//! Limite connue du prototype : le cœur croit le champ `component` des
+//! requêtes. Plus tard, chaque composant tournera dans son unité systemd et le
+//! cœur l'identifiera par les identifiants du pair de la socket (SO_PEERCRED).
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use hubio_manifest::{Capability, ComponentId, Manifest};
+use serde::Serialize;
+use serde_json::json;
+
+use crate::audit::AuditLog;
+use crate::policy::{Decision, Policy};
+use crate::protocol::{Outcome, Request, RequestId, RequestState, Response, TaskId};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskState {
+    Running,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Task {
+    pub id: TaskId,
+    pub description: String,
+    pub budget: u32,
+    pub used: u32,
+    pub state: TaskState,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PendingRequest {
+    pub request: RequestId,
+    pub task: TaskId,
+    pub component: ComponentId,
+    pub capability: Capability,
+    pub reason: String,
+}
+
+pub struct Core {
+    components: BTreeMap<ComponentId, Manifest>,
+    policy: Policy,
+    audit: AuditLog,
+    tasks: BTreeMap<TaskId, Task>,
+    requests: BTreeMap<RequestId, (PendingRequest, RequestState)>,
+    next_task: TaskId,
+    next_request: RequestId,
+}
+
+impl Core {
+    pub fn new(policy: Policy, audit: AuditLog) -> Self {
+        Self {
+            components: BTreeMap::new(),
+            policy,
+            audit,
+            tasks: BTreeMap::new(),
+            requests: BTreeMap::new(),
+            next_task: 1,
+            next_request: 1,
+        }
+    }
+
+    pub fn register(&mut self, manifest: Manifest) {
+        self.components.insert(manifest.id.clone(), manifest);
+    }
+
+    /// Charge tous les `<id>/hubio.toml` directement sous `dir`. Le dossier
+    /// d'un composant porte son identifiant.
+    pub fn load_components(&mut self, dir: impl AsRef<Path>) -> anyhow::Result<usize> {
+        let mut n = 0;
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path().join("hubio.toml");
+            if path.is_file() {
+                let manifest = Manifest::from_path(&path)?;
+                anyhow::ensure!(
+                    entry.file_name().to_str() == Some(manifest.id.as_str()),
+                    "{} : le dossier doit s'appeler comme l'id ({})",
+                    path.display(),
+                    manifest.id
+                );
+                self.register(manifest);
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+
+    /// Traite une requête. Les erreurs deviennent des réponses `ok: false`.
+    pub fn handle(&mut self, request: Request) -> Response {
+        match self.dispatch(request) {
+            Ok(r) => r,
+            Err(e) => Response::err(e),
+        }
+    }
+
+    fn audit(&mut self, actor: &str, event: serde_json::Value) -> anyhow::Result<()> {
+        self.audit.record(actor, event)?;
+        Ok(())
+    }
+
+    fn dispatch(&mut self, request: Request) -> anyhow::Result<Response> {
+        Ok(match request {
+            Request::Ping => {
+                Response::ok(json!({"pong": true, "version": env!("CARGO_PKG_VERSION")}))
+            }
+            Request::ListComponents => Response::ok(self.components.values().collect::<Vec<_>>()),
+            Request::CreateTask {
+                description,
+                budget,
+            } => {
+                anyhow::ensure!(
+                    !description.trim().is_empty(),
+                    "la tâche n'a pas de description"
+                );
+                let id = self.next_task;
+                self.next_task += 1;
+                let task = Task {
+                    id,
+                    description,
+                    budget,
+                    used: 0,
+                    state: TaskState::Running,
+                };
+                self.audit("user", json!({"type": "task_created", "task": id, "description": task.description, "budget": budget}))?;
+                self.tasks.insert(id, task.clone());
+                Response::ok(task)
+            }
+            Request::CancelTask { task } => {
+                let t = self
+                    .tasks
+                    .get_mut(&task)
+                    .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))?;
+                t.state = TaskState::Cancelled;
+                let t = t.clone();
+                for (pending, state) in self.requests.values_mut() {
+                    if pending.task == task && matches!(state, RequestState::Pending { .. }) {
+                        *state = RequestState::Denied {
+                            request: pending.request,
+                            reason: "tâche arrêtée".into(),
+                        };
+                    }
+                }
+                self.audit("user", json!({"type": "task_cancelled", "task": task}))?;
+                Response::ok(t)
+            }
+            Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
+            Request::RequestCapability {
+                component,
+                task,
+                capability,
+                reason,
+            } => {
+                let state = self.request_capability(component, task, capability, reason)?;
+                Response::ok(state)
+            }
+            Request::RequestStatus { request } => {
+                let (_, state) = self
+                    .requests
+                    .get(&request)
+                    .ok_or_else(|| anyhow::anyhow!("demande {request} inconnue"))?;
+                Response::ok(state)
+            }
+            Request::ListPending => Response::ok(
+                self.requests
+                    .values()
+                    .filter(|(_, s)| matches!(s, RequestState::Pending { .. }))
+                    .map(|(p, _)| p)
+                    .collect::<Vec<_>>(),
+            ),
+            Request::Resolve { request, approve } => Response::ok(self.resolve(request, approve)?),
+            Request::Report {
+                component,
+                request,
+                outcome,
+                detail,
+            } => {
+                let (pending, state) = self
+                    .requests
+                    .get(&request)
+                    .ok_or_else(|| anyhow::anyhow!("demande {request} inconnue"))?;
+                anyhow::ensure!(
+                    pending.component == component,
+                    "la demande {request} n'appartient pas à {component}"
+                );
+                anyhow::ensure!(
+                    matches!(state, RequestState::Allowed { .. }),
+                    "la demande {request} n'a pas été autorisée"
+                );
+                let event = json!({"type": "action_reported", "request": request, "task": pending.task, "capability": pending.capability, "outcome": outcome, "detail": detail});
+                self.audit(component.as_str(), event)?;
+                Response::ok(json!({"recorded": true, "outcome": outcome == Outcome::Done}))
+            }
+            Request::AuditTail { limit } => Response::ok(self.audit.tail(limit)),
+        })
+    }
+
+    fn request_capability(
+        &mut self,
+        component: ComponentId,
+        task: TaskId,
+        capability: Capability,
+        reason: String,
+    ) -> anyhow::Result<RequestState> {
+        let manifest = self
+            .components
+            .get(&component)
+            .ok_or_else(|| anyhow::anyhow!("composant {component} inconnu"))?;
+        let t = self
+            .tasks
+            .get(&task)
+            .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))?;
+        let id = self.next_request;
+        self.next_request += 1;
+
+        let verdict = if t.state != TaskState::Running {
+            crate::policy::Verdict {
+                decision: Decision::Deny,
+                reason: "tâche arrêtée".into(),
+            }
+        } else if t.used >= t.budget {
+            crate::policy::Verdict {
+                decision: Decision::Deny,
+                reason: format!("budget de la tâche épuisé ({})", t.budget),
+            }
+        } else {
+            self.policy.evaluate(manifest, &capability)
+        };
+
+        let state = match verdict.decision {
+            Decision::Allow => RequestState::Allowed {
+                request: id,
+                reason: verdict.reason.clone(),
+            },
+            Decision::Ask => RequestState::Pending {
+                request: id,
+                reason: verdict.reason.clone(),
+            },
+            Decision::Deny => RequestState::Denied {
+                request: id,
+                reason: verdict.reason.clone(),
+            },
+        };
+        if verdict.decision == Decision::Allow {
+            self.tasks.get_mut(&task).expect("vérifiée").used += 1;
+        }
+        self.audit(
+            component.as_str(),
+            json!({"type": "capability_requested", "request": id, "task": task, "capability": capability, "reason": reason}),
+        )?;
+        self.audit("core", json!({"type": "decision", "request": id, "decision": verdict.decision, "why": verdict.reason}))?;
+        let pending = PendingRequest {
+            request: id,
+            task,
+            component,
+            capability,
+            reason,
+        };
+        self.requests.insert(id, (pending, state.clone()));
+        Ok(state)
+    }
+
+    fn resolve(&mut self, request: RequestId, approve: bool) -> anyhow::Result<RequestState> {
+        let (pending, state) = self
+            .requests
+            .get(&request)
+            .ok_or_else(|| anyhow::anyhow!("demande {request} inconnue"))?
+            .clone();
+        anyhow::ensure!(
+            matches!(state, RequestState::Pending { .. }),
+            "la demande {request} n'attend plus de réponse"
+        );
+        let task = self
+            .tasks
+            .get_mut(&pending.task)
+            .expect("une demande vise une tâche existante");
+        let new_state = if !approve {
+            RequestState::Denied {
+                request,
+                reason: "refusée par l'utilisateur".into(),
+            }
+        } else if task.state != TaskState::Running {
+            RequestState::Denied {
+                request,
+                reason: "tâche arrêtée".into(),
+            }
+        } else if task.used >= task.budget {
+            RequestState::Denied {
+                request,
+                reason: format!("budget de la tâche épuisé ({})", task.budget),
+            }
+        } else {
+            task.used += 1;
+            RequestState::Allowed {
+                request,
+                reason: "approuvée par l'utilisateur".into(),
+            }
+        };
+        self.audit(
+            "user",
+            json!({"type": "resolved", "request": request, "approve": approve, "state": new_state}),
+        )?;
+        self.requests.insert(request, (pending, new_state.clone()));
+        Ok(new_state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn core() -> Core {
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        let n = core
+            .load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+            .unwrap();
+        assert!(n >= 2);
+        core
+    }
+
+    fn call(core: &mut Core, json: serde_json::Value) -> serde_json::Value {
+        let req: Request = serde_json::from_value(json).unwrap();
+        let resp = core.handle(req);
+        assert!(resp.ok, "{:?}", resp.error);
+        resp.result.unwrap()
+    }
+
+    fn ask(core: &mut Core, task: u64, cap: &str) -> serde_json::Value {
+        call(
+            core,
+            json!({"method": "request_capability", "params": {
+            "component": "org.hubio.file-sorter", "task": task, "capability": cap, "reason": "test"}}),
+        )
+    }
+
+    #[test]
+    fn vertical_slice_flow() {
+        let mut core = core();
+        let task = call(
+            &mut core,
+            json!({"method": "create_task", "params": {"description": "Ranger Téléchargements", "budget": 2}}),
+        );
+        let task = task["id"].as_u64().unwrap();
+
+        // Lire : autorisé sans demander.
+        assert_eq!(
+            ask(&mut core, task, "fs:~/Downloads/a.pdf:read")["status"],
+            "allowed"
+        );
+        // Déplacer : il faut l'utilisateur.
+        let pending = ask(&mut core, task, "fs:~/Downloads/a.pdf:move");
+        assert_eq!(pending["status"], "pending");
+        let id = pending["request"].as_u64().unwrap();
+        assert_eq!(
+            call(&mut core, json!({"method": "list_pending"}))
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            call(
+                &mut core,
+                json!({"method": "resolve", "params": {"request": id, "approve": true}})
+            )["status"],
+            "allowed"
+        );
+        call(
+            &mut core,
+            json!({"method": "report", "params": {"component": "org.hubio.file-sorter", "request": id, "outcome": "done", "detail": "a.pdf → ~/Documents/PDF"}}),
+        );
+
+        // Budget de 2 consommé : la suite est refusée.
+        assert_eq!(
+            ask(&mut core, task, "fs:~/Downloads/b.pdf:read")["status"],
+            "denied"
+        );
+        // Hors manifeste : refusé.
+        assert_eq!(
+            ask(&mut core, task, "fs:~/.ssh/id:read")["status"],
+            "denied"
+        );
+
+        let audit = call(
+            &mut core,
+            json!({"method": "audit_tail", "params": {"limit": 100}}),
+        );
+        let types: Vec<_> = audit
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["event"]["type"].as_str().unwrap().to_owned())
+            .collect();
+        assert!(types.contains(&"task_created".to_owned()));
+        assert!(types.contains(&"resolved".to_owned()));
+        assert!(types.contains(&"action_reported".to_owned()));
+    }
+
+    #[test]
+    fn cancelling_a_task_denies_pending_requests() {
+        let mut core = core();
+        let task = call(
+            &mut core,
+            json!({"method": "create_task", "params": {"description": "t", "budget": 10}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let id = ask(&mut core, task, "fs:~/Downloads/a:move")["request"]
+            .as_u64()
+            .unwrap();
+        call(
+            &mut core,
+            json!({"method": "cancel_task", "params": {"task": task}}),
+        );
+        assert_eq!(
+            call(
+                &mut core,
+                json!({"method": "request_status", "params": {"request": id}})
+            )["status"],
+            "denied"
+        );
+        assert!(
+            !core
+                .handle(Request::Resolve {
+                    request: id,
+                    approve: true
+                })
+                .ok
+        );
+        assert_eq!(
+            ask(&mut core, task, "fs:~/Downloads/a:read")["status"],
+            "denied"
+        );
+    }
+
+    #[test]
+    fn report_requires_an_allowed_request() {
+        let mut core = core();
+        let task = call(
+            &mut core,
+            json!({"method": "create_task", "params": {"description": "t", "budget": 10}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let id = ask(&mut core, task, "fs:~/Downloads/a:move")["request"]
+            .as_u64()
+            .unwrap();
+        let resp = core.handle(Request::Report {
+            component: "org.hubio.file-sorter".parse().unwrap(),
+            request: id,
+            outcome: Outcome::Done,
+            detail: String::new(),
+        });
+        assert!(!resp.ok);
+    }
+}

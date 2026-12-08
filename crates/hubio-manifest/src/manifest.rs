@@ -1,0 +1,207 @@
+use std::fmt;
+use std::path::Path;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+use crate::Capability;
+
+/// Identifiant d'un composant, en notation DNS inversée : `org.hubio.file-sorter`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ComponentId(String);
+
+impl ComponentId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for ComponentId {
+    type Err = ManifestError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let labels: Vec<&str> = s.split('.').collect();
+        let label_ok = |l: &&str| {
+            !l.is_empty()
+                && l.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+        };
+        if labels.len() < 2 || !labels.iter().all(label_ok) {
+            return Err(ManifestError::BadId(s.to_owned()));
+        }
+        Ok(Self(s.to_owned()))
+    }
+}
+
+impl TryFrom<String> for ComponentId {
+    type Error = ManifestError;
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        s.parse()
+    }
+}
+
+impl From<ComponentId> for String {
+    fn from(id: ComponentId) -> String {
+        id.0
+    }
+}
+
+impl fmt::Display for ComponentId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Les trois sortes de composants. L'orchestrateur est un agent qui détient
+/// `task:*:delegate`, pas une sorte à part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    App,
+    Agent,
+    Service,
+}
+
+/// Contenu d'un fichier `hubio.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub id: ComponentId,
+    pub name: String,
+    pub version: semver::Version,
+    pub kind: Kind,
+    /// Point d'entrée, relatif au dossier du composant (une page HTML pour une
+    /// app, un exécutable pour un agent ou un service).
+    pub entry: String,
+    #[serde(default)]
+    pub capabilities: Vec<Capability>,
+    /// Ce que le composant offre aux autres, par exemple `task:sort-files`.
+    #[serde(default)]
+    pub provides: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ManifestError {
+    #[error(
+        "identifiant « {0} » invalide : il faut au moins deux libellés [a-z0-9-] séparés par des points"
+    )]
+    BadId(String),
+    #[error("le champ « {0} » est vide")]
+    Empty(&'static str),
+    #[error("entry « {0} » doit être un chemin relatif sans « .. »")]
+    BadEntry(String),
+    #[error("lecture de {path} : {source}")]
+    Io {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("hubio.toml invalide : {0}")]
+    Toml(#[from] toml::de::Error),
+}
+
+impl Manifest {
+    pub fn from_toml(text: &str) -> Result<Self, ManifestError> {
+        let manifest: Manifest = toml::from_str(text)?;
+        manifest.validate()?;
+        Ok(manifest)
+    }
+
+    pub fn from_path(path: impl AsRef<Path>) -> Result<Self, ManifestError> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path).map_err(|source| ManifestError::Io {
+            path: path.display().to_string(),
+            source,
+        })?;
+        Self::from_toml(&text)
+    }
+
+    fn validate(&self) -> Result<(), ManifestError> {
+        if self.name.trim().is_empty() {
+            return Err(ManifestError::Empty("name"));
+        }
+        if self.entry.trim().is_empty() {
+            return Err(ManifestError::Empty("entry"));
+        }
+        let entry = Path::new(&self.entry);
+        if entry.is_absolute()
+            || entry
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(ManifestError::BadEntry(self.entry.clone()));
+        }
+        Ok(())
+    }
+
+    /// Vrai si l'une des capabilities déclarées couvre `requested`.
+    pub fn declares(&self, requested: &Capability) -> bool {
+        self.capabilities.iter().any(|c| c.covers(requested))
+    }
+
+    /// Un orchestrateur est un agent qui peut déléguer des tâches.
+    pub fn is_orchestrator(&self) -> bool {
+        self.kind == Kind::Agent
+            && self.declares(&Capability::new("task", "*", "delegate").expect("valide"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SORTER: &str = r#"
+        id = "org.hubio.file-sorter"
+        name = "Rangement de fichiers"
+        version = "0.1.0"
+        kind = "agent"
+        entry = "bin/file-sorter"
+        capabilities = ["fs:~/Downloads:read", "fs:~/Downloads:move", "fs:~/Documents:write"]
+        provides = ["task:sort-files"]
+    "#;
+
+    #[test]
+    fn parses_the_example() {
+        let m = Manifest::from_toml(SORTER).unwrap();
+        assert_eq!(m.id.as_str(), "org.hubio.file-sorter");
+        assert_eq!(m.kind, Kind::Agent);
+        assert_eq!(m.capabilities.len(), 3);
+        assert!(m.declares(&"fs:~/Downloads/x.pdf:read".parse().unwrap()));
+        assert!(!m.declares(&"fs:~/.ssh:read".parse().unwrap()));
+        assert!(!m.is_orchestrator());
+    }
+
+    #[test]
+    fn orchestrator_is_an_agent_that_delegates() {
+        let text = SORTER.replace(
+            r#"capabilities = ["#,
+            r#"capabilities = ["task:*:delegate", "#,
+        );
+        assert!(Manifest::from_toml(&text).unwrap().is_orchestrator());
+        let app = text.replace(r#"kind = "agent""#, r#"kind = "app""#);
+        assert!(!Manifest::from_toml(&app).unwrap().is_orchestrator());
+    }
+
+    #[test]
+    fn rejects_unknown_fields_and_bad_values() {
+        assert!(Manifest::from_toml(&format!("{SORTER}\nextra = 1")).is_err());
+        assert!(Manifest::from_toml(&SORTER.replace("agent", "orchestrator")).is_err());
+        assert!(Manifest::from_toml(&SORTER.replace("org.hubio.file-sorter", "sorter")).is_err());
+        assert!(matches!(
+            Manifest::from_toml(&SORTER.replace("bin/file-sorter", "../etc/passwd")),
+            Err(ManifestError::BadEntry(_))
+        ));
+        assert!(Manifest::from_toml(&SORTER.replace("fs:~/Downloads:read", "fs-read")).is_err());
+    }
+
+    #[test]
+    fn example_manifests_in_repo_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components");
+        for dir in std::fs::read_dir(&root).unwrap() {
+            let path = dir.unwrap().path().join("hubio.toml");
+            Manifest::from_path(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        }
+    }
+}

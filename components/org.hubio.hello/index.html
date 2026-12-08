@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Bonjour Hubio</title>
+<h1>Bonjour Hubio</h1>
+<p>Réponse du cœur : <output id="pong">…</output></p>
+<script>
+  fetch("hubio://core/ping")
+    .then((r) => r.json())
+    .then((j) => (document.getElementById("pong").textContent = JSON.stringify(j)))
+    .catch((e) => (document.getElementById("pong").textContent = "erreur : " + e));
+</script>
+</html>

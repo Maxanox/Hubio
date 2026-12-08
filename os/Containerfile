@@ -1,0 +1,30 @@
+# Image système de Hubio : Fedora en mode image (bootc), épinglée sur Fedora 45.
+# Seul ce dossier connaît Fedora. Le reste du dépôt ne voit que Linux.
+#
+# Construction (depuis la racine du dépôt) : os/build.sh
+
+ARG FEDORA_VERSION=45
+
+# --- Étape 1 : compiler les binaires Hubio --------------------------------------
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS build
+RUN dnf -y install cargo rust gcc && dnf clean all
+WORKDIR /src
+COPY Cargo.toml Cargo.lock* ./
+COPY crates crates
+COPY components components
+RUN cargo build --release --locked -p hubio-core -p hubio-shell
+
+# --- Étape 2 : l'image système ---------------------------------------------------
+FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
+
+# Pas d'environnement de bureau : cage (compositeur Wayland kiosque) suffit pour
+# afficher le shell en plein écran.
+RUN dnf -y install cage mesa-dri-drivers mesa-libEGL libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
+
+COPY --from=build /src/target/release/hubiod /usr/bin/hubiod
+COPY --from=build /src/target/release/hubio-shell /usr/bin/hubio-shell
+COPY ui /usr/share/hubio/ui
+COPY components /usr/share/hubio/components
+COPY os/files/ /
+
+RUN systemctl enable hubiod.service && bootc container lint
