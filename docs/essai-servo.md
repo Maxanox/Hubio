@@ -65,7 +65,7 @@ Notez ici les résultats datés de chaque critère.
   événement clavier (la fenêtre n'a jamais le focus). Avec openbox, tout passe.
   Sous cage, le compositeur donne le focus à la seule fenêtre : pas de souci
   attendu dans l'image.
-- Reste à mesurer : temps de démarrage et mémoire, en `--release`.
+- Reste à mesurer : temps de démarrage et mémoire, en `--release` (fait le soir même, voir plus bas).
 
 ![Tâche créée à la souris et au clavier dans Servo](img/essai-servo-saisie-2026-12-08.png)
 
@@ -103,3 +103,20 @@ Deux écarts de Servo 0.8, contournés côté interface :
   les listes que le sondage renvoie inchangées.
 
 ![Interface shadcn-svelte rendue par Servo](img/ui-shadcn-servo-2026-12-08.png)
+
+### 2026-12-08 (soir) : démarrage et mémoire, en `--release`
+
+Mesures hors VM, sous Xvfb + openbox, rendu logiciel (`LIBGL_ALWAYS_SOFTWARE=1`,
+llvmpipe), 4 cœurs, 16 Go. Démarrage = du lancement de `hubio-shell` jusqu'à ce
+que l'interface SvelteKit soit dessinée (icônes visibles), trois essais chacun.
+Mémoire = RSS 5 s plus tard.
+
+| Profil | Démarrage | Mémoire (RSS) |
+|---|---|---|
+| `--release` | 0,47 à 0,53 s | 303 Mo |
+| debug | 0,74 à 0,85 s | 374 Mo |
+
+- Compilation `--release` de Servo et du shell : 8 min 41 s (dépendances déjà
+  téléchargées). Binaire : 161 Mo, 120 Mo une fois `strip` passé.
+- **Critère 5 : réussi hors VM** (démarrage bien sous les 3 s, saisie correcte,
+  mémoire notée). Reste à refaire la mesure dans la VM, avec le critère 4.
