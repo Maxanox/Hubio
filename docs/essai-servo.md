@@ -92,7 +92,14 @@ Deux écarts de Servo 0.8, contournés côté interface :
 - Un SVG en ligne est dessiné sans la cascade CSS de la page : `currentColor`
   y devient du noir, et `oklch` n'y est pas compris. Les icônes sur fond sombre
   disparaissaient. `ui/src/lib/servo-compat.ts` (actif seulement sous Servo)
-  remplace `currentColor` par la couleur calculée du texte, convertie en
-  `rgb()`. Défaut : la couleur d'une icône ne suit pas `:hover`.
+  donne aux icônes, dès leur création, une couleur rgb() lue dans le thème, par
+  le contexte de Lucide (le bouton choisit selon sa variante). Défaut : la
+  couleur d'une icône ne suit pas `:hover`.
+- Piège : changer un attribut d'un SVG après coup fait redessiner tous les SVG
+  de la page, et les icônes disparaissent le temps d'une image. Le premier
+  contournement (repeindre les icônes avec un MutationObserver) faisait donc
+  clignoter la page à chaque mise à jour. Mesuré à 30 images/s : 2 images
+  vides sur 180 avant, 0 sur 240 après. L'interface ne remplace plus non plus
+  les listes que le sondage renvoie inchangées.
 
 ![Interface shadcn-svelte rendue par Servo](img/ui-shadcn-servo-2026-12-08.png)

@@ -42,6 +42,8 @@
 </script>
 
 <script lang="ts">
+	import { couleurIcones } from "#lib/servo-compat.js";
+
 	let {
 		class: className,
 		variant = "default",
@@ -53,6 +55,17 @@
 		children,
 		...restProps
 	}: ButtonProps = $props();
+
+	// Hubio : sous Servo, couleur des icônes fixée selon la variante (voir
+	// #lib/servo-compat.ts). Lue une fois à la création du bouton.
+	const couleurVariante: Record<string, string> = {
+		default: "primary-foreground",
+		destructive: "destructive",
+		secondary: "secondary-foreground",
+		link: "primary",
+	};
+	// svelte-ignore state_referenced_locally
+	couleurIcones(couleurVariante[variant ?? "default"] ?? "foreground");
 </script>
 
 {#if href}
