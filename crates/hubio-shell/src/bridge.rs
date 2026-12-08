@@ -26,6 +26,7 @@ pub const UI_METHODS: &[&str] = &[
     "cancel_task",
     "pause_task",
     "resume_task",
+    "extend_budget",
     "list_tasks",
     "task_events",
     "list_pending",

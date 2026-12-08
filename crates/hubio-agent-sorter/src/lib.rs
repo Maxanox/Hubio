@@ -11,8 +11,9 @@
 //!    fichier (l'utilisateur approuve par défaut) ;
 //! 4. rendre compte de chaque déplacement, puis terminer la tâche.
 //!
-//! Une tâche arrêtée par l'utilisateur, ou dont le budget est épuisé, arrête
-//! l'agent au fichier suivant. Une tâche en pause le fait attendre.
+//! Une tâche arrêtée par l'utilisateur arrête l'agent au fichier suivant.
+//! Une tâche en pause, ou suspendue faute de budget, le fait attendre que
+//! l'utilisateur la relance (reprise ou budget prolongé).
 //!
 //! L'agent n'interroge pas le cœur en boucle : il dort sur `wait_events`
 //! (attente longue) jusqu'à ce qu'un événement de ses tâches arrive
@@ -132,8 +133,8 @@ impl Agent {
         Ok(events)
     }
 
-    /// Vrai si la tâche est en pause.
-    fn paused(&mut self, task: TaskId) -> anyhow::Result<bool> {
+    /// Vrai si la tâche attend l'utilisateur pour repartir (pause, budget).
+    fn held(&mut self, task: TaskId) -> anyhow::Result<bool> {
         let tasks = self.call(Request::MyTasks {
             component: Some(self.config.component.clone()),
         })?;
@@ -141,7 +142,7 @@ impl Agent {
             .as_array()
             .into_iter()
             .flatten()
-            .any(|t| t["id"] == task && t["suspended"] == "paused"))
+            .any(|t| t["id"] == task && (t["suspended"] == "paused" || t["suspended"] == "budget")))
     }
 
     fn call(&mut self, request: Request) -> anyhow::Result<Value> {
@@ -163,7 +164,8 @@ impl Agent {
     }
 
     /// Demande une capability et attend la réponse de l'utilisateur s'il le
-    /// faut. Si la tâche est en pause, attend la reprise puis redemande.
+    /// faut. Si la tâche est en pause ou à court de budget, attend qu'elle
+    /// reparte, puis redemande.
     fn ask(
         &mut self,
         task: TaskId,
@@ -181,7 +183,7 @@ impl Agent {
                 let request = state["request"].as_u64().unwrap_or_default();
                 match state["status"].as_str() {
                     Some("allowed") => return Ok(Answer::Allowed(request)),
-                    Some("denied") if state["reason"] == "tâche en pause" => break,
+                    Some("denied") if is_hold(state["reason"].as_str().unwrap_or("")) => break,
                     Some("denied") => {
                         return Ok(Answer::Denied(
                             state["reason"].as_str().unwrap_or("refusée").to_owned(),
@@ -193,9 +195,9 @@ impl Agent {
                     }
                 }
             }
-            // En pause : dormir jusqu'à la reprise (ou l'arrêt, que la
-            // demande suivante révélera).
-            while self.paused(task)? {
+            // Dormir jusqu'à la reprise (ou l'arrêt, que la demande suivante
+            // révélera).
+            while self.held(task)? {
                 self.wait()?;
             }
         }
@@ -353,7 +355,12 @@ impl Agent {
 
 /// Refus qui doivent arrêter la tâche plutôt que passer au fichier suivant.
 fn is_stop(reason: &str) -> bool {
-    reason == "tâche arrêtée" || reason.starts_with("budget de la tâche épuisé")
+    reason == "tâche arrêtée"
+}
+
+/// Refus temporaires : la tâche attend l'utilisateur pour repartir.
+fn is_hold(reason: &str) -> bool {
+    reason == "tâche en pause" || reason.starts_with("budget de la tâche épuisé")
 }
 
 /// Déplace `file` dans `dir` (créé si besoin) sans écraser : `a.pdf` devient

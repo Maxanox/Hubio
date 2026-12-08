@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::audit::AuditLog;
+use crate::budget::{self, Budget, Dimension, ONE_ACTION};
 use crate::identity::Peer;
 use crate::journal::{self, Journal, TaskEvent, blob_ref};
 use crate::policy::{Decision, Policy, Verdict};
@@ -64,7 +65,7 @@ impl TaskState {
 }
 
 /// Pourquoi une tâche attend. D'autres raisons viendront avec la boucle
-/// (question à l'utilisateur, budget épuisé, plan à approuver).
+/// (question à l'utilisateur, plan à approuver).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SuspendReason {
@@ -72,6 +73,8 @@ pub enum SuspendReason {
     Approval,
     /// L'utilisateur a mis la tâche en pause.
     Paused,
+    /// Une limite du budget est atteinte ; `extend_budget` la relance.
+    Budget,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,8 +82,19 @@ pub struct Task {
     pub id: TaskId,
     /// Vide si le bloc qui la contenait a dépassé la durée de conservation.
     pub description: String,
+    /// Ancienne forme, gardée une version : `limits.actions`.
     pub budget: u32,
+    /// Ancienne forme, gardée une version : actions consommées ou réservées.
     pub used: u32,
+    /// Limites, par dimension (0 = pas de limite).
+    pub limits: Budget,
+    /// Consommé et réglé.
+    pub spent: Budget,
+    /// Promis à des opérations pas encore réglées.
+    pub reserved: Budget,
+    /// La dimension épuisée, quand la tâche est suspendue faute de budget.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exhausted: Option<Dimension>,
     pub state: TaskState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suspended: Option<SuspendReason>,
@@ -91,6 +105,9 @@ pub struct Task {
     pub last: Seq,
     #[serde(skip)]
     paused: bool,
+    /// Heure du dernier événement, pour compter la durée en état `running`.
+    #[serde(skip)]
+    last_ts: u64,
     /// Autorisations « pour cette tâche » données par l'utilisateur.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<Capability>,
@@ -140,6 +157,8 @@ pub struct Core {
     next_task: TaskId,
     next_request: RequestId,
     seq: Seq,
+    /// Demandes dont l'agent a déjà rendu compte (une seule fois chacune).
+    reported: std::collections::BTreeSet<RequestId>,
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -158,6 +177,10 @@ struct Resolved {
     request: RequestId,
     decision: Resolution,
     state: RequestState,
+}
+
+fn budget_reason(dim: Dimension) -> String {
+    format!("budget de la tâche épuisé ({})", dim.label())
 }
 
 fn now_ms() -> u64 {
@@ -181,6 +204,7 @@ impl Core {
             next_task: 1,
             next_request: 1,
             seq: 0,
+            reported: std::collections::BTreeSet::new(),
         }
     }
 
@@ -376,6 +400,15 @@ impl Core {
     fn apply(&mut self, event: &TaskEvent) -> anyhow::Result<()> {
         let id = event.task;
         let body = &event.body;
+        // La durée compte le temps passé en état `running` depuis l'événement
+        // précédent. Calculée sur les heures du journal : le rejeu redonne
+        // le même total.
+        if let Some(task) = self.tasks.get_mut(&id) {
+            if task.state == TaskState::Running {
+                task.spent.wall_ms += event.ts_ms.saturating_sub(task.last_ts);
+            }
+            task.last_ts = task.last_ts.max(event.ts_ms);
+        }
         match event.kind.as_str() {
             "task_created" => {
                 let description = self
@@ -388,13 +421,25 @@ impl Core {
                     Value::Null => None,
                     v => Some(serde_json::from_value(v.clone())?),
                 };
+                let limits: Budget = match body.get("limits") {
+                    Some(limits) => serde_json::from_value(limits.clone())?,
+                    None => Budget {
+                        actions: serde_json::from_value(body["budget"].clone())?,
+                        ..Budget::default()
+                    },
+                };
                 self.tasks.insert(
                     id,
                     Task {
                         id,
                         description,
-                        budget: serde_json::from_value(body["budget"].clone())?,
+                        budget: limits.actions,
                         used: 0,
+                        limits,
+                        spent: Budget::default(),
+                        reserved: Budget::default(),
+                        exhausted: None,
+                        last_ts: event.ts_ms,
                         state: TaskState::Running,
                         suspended: None,
                         agent,
@@ -414,7 +459,8 @@ impl Core {
                     .unwrap_or_default()
                     .to_owned();
                 if matches!(r.state, RequestState::Allowed { .. }) {
-                    self.task_mut(id)?.used += 1;
+                    let task = self.task_mut(id)?;
+                    task.reserved = budget::add(&task.reserved, &ONE_ACTION);
                 }
                 self.next_request = self.next_request.max(r.request + 1);
                 let pending = PendingRequest {
@@ -435,7 +481,7 @@ impl Core {
                     .ok_or_else(|| anyhow::anyhow!("demande {} inconnue", r.request))?;
                 if matches!(r.state, RequestState::Allowed { .. }) {
                     let task = self.task_mut(id)?;
-                    task.used += 1;
+                    task.reserved = budget::add(&task.reserved, &ONE_ACTION);
                     if r.decision == Resolution::ForTask && !task.grants.contains(&capability) {
                         task.grants.push(capability);
                     }
@@ -443,6 +489,25 @@ impl Core {
                 if let Some((_, state)) = self.requests.get_mut(&r.request) {
                     *state = r.state;
                 }
+            }
+            "action_reported" => {
+                // Règlement : l'action réservée devient consommée.
+                let request: RequestId = serde_json::from_value(body["request"].clone())?;
+                if self.reported.insert(request) {
+                    let task = self.task_mut(id)?;
+                    task.reserved = budget::sub(&task.reserved, &ONE_ACTION);
+                    task.spent = budget::add(&task.spent, &ONE_ACTION);
+                }
+            }
+            "limit_reached" => {
+                self.task_mut(id)?.exhausted =
+                    Some(serde_json::from_value(body["dimension"].clone())?);
+            }
+            "budget_extended" => {
+                let extra: Budget = serde_json::from_value(body["extra"].clone())?;
+                let task = self.task_mut(id)?;
+                task.limits = budget::extend(&task.limits, &extra);
+                task.exhausted = None;
             }
             "suspended" => self.task_mut(id)?.paused = true,
             "resumed" => self.task_mut(id)?.paused = false,
@@ -462,7 +527,7 @@ impl Core {
                     }
                 }
             }
-            // Événements qui ne changent pas l'état (action_reported…).
+            // Événements qui ne changent pas l'état.
             _ => {}
         }
         self.refresh(id, event.seq);
@@ -485,12 +550,16 @@ impl Core {
             return;
         };
         task.last = task.last.max(seq);
+        task.budget = task.limits.actions;
+        task.used = task.spent.actions.saturating_add(task.reserved.actions);
         if task.state.is_terminal() {
             task.suspended = None;
             return;
         }
         task.suspended = if task.paused {
             Some(SuspendReason::Paused)
+        } else if task.exhausted.is_some() {
+            Some(SuspendReason::Budget)
         } else if waiting {
             Some(SuspendReason::Approval)
         } else {
@@ -533,13 +602,14 @@ impl Core {
                     );
                 }
                 let id = self.next_task;
+                let limits = Budget::from(budget);
                 let hash = self.journal.put_blob(&description)?;
                 self.emit(
                     id,
                     "task_created",
-                    json!({"description": blob_ref(&hash), "budget": budget, "agent": agent}),
+                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent}),
                 )?;
-                self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": description, "budget": budget, "agent": agent}))?;
+                self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": description, "budget": limits.actions, "limits": limits, "agent": agent}))?;
                 Response::ok(self.task(id)?)
             }
             Request::CancelTask { task } => {
@@ -574,6 +644,18 @@ impl Core {
                         json!({"type": "task_resumed", "task": task}),
                     )?;
                 }
+                Response::ok(self.task(task)?)
+            }
+            Request::ExtendBudget { task, extra } => {
+                anyhow::ensure!(
+                    !self.task(task)?.state.is_terminal(),
+                    "la tâche {task} est terminée"
+                );
+                self.emit(task, "budget_extended", json!({"extra": extra}))?;
+                self.audit(
+                    Self::actor(peer),
+                    json!({"type": "budget_extended", "task": task, "extra": extra}),
+                )?;
                 Response::ok(self.task(task)?)
             }
             Request::CompleteTask {
@@ -706,6 +788,10 @@ impl Core {
                     matches!(state, RequestState::Allowed { .. }),
                     "la demande {request} n'a pas été autorisée"
                 );
+                anyhow::ensure!(
+                    !self.reported.contains(&request),
+                    "la demande {request} a déjà fait l'objet d'un compte rendu"
+                );
                 let task = pending.task;
                 let capability = pending.capability.clone();
                 let hash = self.journal.put_blob(&detail)?;
@@ -735,6 +821,7 @@ impl Core {
             .ok_or_else(|| anyhow::anyhow!("composant {component} inconnu"))?;
         let t = self.task(task)?;
         let id = self.next_request;
+        let mut exhausted = None;
 
         let deny = |reason: String| Verdict {
             decision: Decision::Deny,
@@ -746,8 +833,11 @@ impl Core {
             deny("tâche en pause".into())
         } else if t.agent.as_ref().is_some_and(|a| a != &component) {
             deny("tâche confiée à un autre agent".into())
-        } else if t.used >= t.budget {
-            deny(format!("budget de la tâche épuisé ({})", t.budget))
+        } else if let Some(dim) = t.exhausted {
+            deny(budget_reason(dim))
+        } else if let Some(dim) = self.over_budget(t) {
+            exhausted = Some(dim);
+            deny(budget_reason(dim))
         } else {
             let verdict = self.policy.evaluate(manifest, &capability);
             // « Pour cette tâche » ne lève jamais un refus du manifeste ou
@@ -776,6 +866,9 @@ impl Core {
                 reason: verdict.reason.clone(),
             },
         };
+        if let Some(dim) = exhausted {
+            self.limit_reached(task, dim)?;
+        }
         let hash = self.journal.put_blob(&reason)?;
         let body = Requested {
             request: id,
@@ -791,6 +884,26 @@ impl Core {
         )?;
         self.audit("core", json!({"type": "decision", "request": id, "decision": verdict.decision, "why": verdict.reason}))?;
         Ok(state)
+    }
+
+    /// La dimension qu'une action de plus ferait dépasser, s'il y en a une.
+    /// La durée compte aussi le temps écoulé depuis le dernier événement si
+    /// la tâche tourne.
+    fn over_budget(&self, t: &Task) -> Option<Dimension> {
+        let mut committed = budget::add(&t.spent, &t.reserved);
+        if t.state == TaskState::Running {
+            committed.wall_ms += now_ms().saturating_sub(t.last_ts);
+        }
+        budget::exceeds(&t.limits, &committed, &ONE_ACTION)
+    }
+
+    /// Suspend la tâche faute de budget.
+    fn limit_reached(&mut self, task: TaskId, dim: Dimension) -> anyhow::Result<()> {
+        self.emit(task, "limit_reached", json!({"dimension": dim}))?;
+        self.audit(
+            "core",
+            json!({"type": "task_suspended", "task": task, "reason": "budget", "dimension": dim}),
+        )
     }
 
     fn resolve(
@@ -809,6 +922,7 @@ impl Core {
             "la demande {request} n'attend plus de réponse"
         );
         let task = self.task(pending.task)?;
+        let over = self.over_budget(task);
         let new_state = if decision == Resolution::Deny {
             RequestState::Denied {
                 request,
@@ -819,10 +933,10 @@ impl Core {
                 request,
                 reason: "tâche arrêtée".into(),
             }
-        } else if task.used >= task.budget {
+        } else if let Some(dim) = task.exhausted.or(over) {
             RequestState::Denied {
                 request,
-                reason: format!("budget de la tâche épuisé ({})", task.budget),
+                reason: budget_reason(dim),
             }
         } else {
             RequestState::Allowed {
@@ -834,6 +948,12 @@ impl Core {
                 },
             }
         };
+        if decision != Resolution::Deny
+            && task.exhausted.is_none()
+            && let Some(dim) = over
+        {
+            self.limit_reached(pending.task, dim)?;
+        }
         let body = Resolved {
             request,
             decision,
@@ -993,7 +1113,7 @@ mod tests {
         // Une app ne peut pas recevoir de tâche.
         let resp = core.handle(Request::CreateTask {
             description: "t".into(),
-            budget: 1,
+            budget: 1.into(),
             agent: Some("org.hubio.hello".parse().unwrap()),
         });
         assert!(!resp.ok);
@@ -1372,5 +1492,95 @@ mod tests {
             .unwrap(),
         );
         assert!(matches!(step, Step::Wait { .. }));
+    }
+
+    #[test]
+    fn an_exhausted_budget_suspends_then_extend_resumes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = core();
+        core.open_state(dir.path(), journal::DEFAULT_RETENTION)
+            .unwrap();
+        let task = create(&mut core, 2);
+        for name in ["a", "b"] {
+            assert_eq!(
+                ask(&mut core, task, &format!("fs:~/Downloads/{name}:read"))["status"],
+                "allowed"
+            );
+        }
+        // 3e action : refusée, et la tâche est suspendue, pas arrêtée.
+        let third = ask(&mut core, task, "fs:~/Downloads/c:read");
+        assert_eq!(third["status"], "denied");
+        assert_eq!(third["reason"], "budget de la tâche épuisé (actions)");
+        assert_eq!(
+            state(&mut core, task),
+            ("suspended".into(), Some("budget".into()))
+        );
+        let t = &call(&mut core, json!({"method": "list_tasks"}))[0];
+        assert_eq!(t["exhausted"], "actions");
+        assert_eq!(t["used"], 2);
+        assert_eq!(t["reserved"]["actions"], 2);
+
+        call(
+            &mut core,
+            json!({"method": "extend_budget", "params": {"task": task, "extra": {"actions": 3}}}),
+        );
+        assert_eq!(state(&mut core, task), ("running".into(), None));
+        assert_eq!(
+            ask(&mut core, task, "fs:~/Downloads/c:read")["status"],
+            "allowed"
+        );
+        let t = &call(&mut core, json!({"method": "list_tasks"}))[0];
+        assert_eq!(t["budget"], 5);
+        assert_eq!(t["limits"]["actions"], 5);
+
+        // Le compte rendu règle l'action : réservée → consommée, une fois.
+        let move_ = ask(&mut core, task, "fs:~/Downloads/a:move");
+        let id = move_["request"].as_u64().unwrap();
+        call(
+            &mut core,
+            json!({"method": "resolve", "params": {"request": id, "approve": true}}),
+        );
+        let report = json!({"method": "report", "params": {"component": "org.hubio.file-sorter", "request": id, "outcome": "done", "detail": "a → ~/Documents"}});
+        call(&mut core, report.clone());
+        assert!(!core.handle(serde_json::from_value(report).unwrap()).ok);
+
+        // Après redémarrage, mêmes compteurs.
+        let before = call(&mut core, json!({"method": "list_tasks"}))[0].clone();
+        drop(core);
+        let mut core = self::core();
+        core.open_state(dir.path(), journal::DEFAULT_RETENTION)
+            .unwrap();
+        let after = call(&mut core, json!({"method": "list_tasks"}))[0].clone();
+        assert_eq!(after["spent"]["actions"], 1);
+        assert_eq!(after["reserved"]["actions"], 3);
+        assert_eq!(before["limits"], after["limits"]);
+        assert_eq!(before["used"], after["used"]);
+    }
+
+    #[test]
+    fn wall_time_limit() {
+        let mut core = core();
+        let task = call(
+            &mut core,
+            json!({"method": "create_task", "params": {"description": "t", "budget": {"wall_ms": 30}, "agent": "org.hubio.file-sorter"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(
+            ask(&mut core, task, "fs:~/Downloads/a:read")["status"],
+            "allowed"
+        );
+        std::thread::sleep(Duration::from_millis(60));
+        let late = ask(&mut core, task, "fs:~/Downloads/b:read");
+        assert_eq!(late["reason"], "budget de la tâche épuisé (durée)");
+        // Une limite à 0 n'en est pas une : les actions restent illimitées.
+        call(
+            &mut core,
+            json!({"method": "extend_budget", "params": {"task": task, "extra": {"wall_ms": 60000}}}),
+        );
+        assert_eq!(
+            ask(&mut core, task, "fs:~/Downloads/b:read")["status"],
+            "allowed"
+        );
     }
 }

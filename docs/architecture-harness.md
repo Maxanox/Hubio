@@ -4,7 +4,7 @@ Version 1, 8 décembre 2026. Auteur : architecture technique. Pour décision de 
 
 Ce document suit la décision « Agents et modèles IA » de `docs/decisions.md` et les deux états de l'art validés (gateway agents ; boucle, modèle local et harnesses tiers). Il s'appuie sur le code tel qu'il était le 8 décembre 2026 dans le dépôt.
 
-**Avancement** : étape 0 faite (crate `hubio-protocol`, `Core::begin` et verrou relâché hors décision, politique à refus prioritaire, portées avec `..` refusées). Étape 1 faite (identité par SO_PEERCRED + unité, rôles, `my_tasks`, `whoami`, gabarit `hubio-agent@.service`, lanceur `hubio-agent-run`). Étape 2 faite (journal par tâche, blocs chiffrés, reconstruction au démarrage, états `suspended`/`failed`, `wait_events`, `task_journal`, `task_events`, `pause_task`/`resume_task`, `resolve` en `once`/`for_task`).
+**Avancement** : étape 0 faite (crate `hubio-protocol`, `Core::begin` et verrou relâché hors décision, politique à refus prioritaire, portées avec `..` refusées). Étape 1 faite (identité par SO_PEERCRED + unité, rôles, `my_tasks`, `whoami`, gabarit `hubio-agent@.service`, lanceur `hubio-agent-run`). Étape 2 faite (journal par tâche, blocs chiffrés, reconstruction au démarrage, états `suspended`/`failed`, `wait_events`, `task_journal`, `task_events`, `pause_task`/`resume_task`, `resolve` en `once`/`for_task`). Étape 2b faite (budget à cinq dimensions, réserver puis régler, budget épuisé = suspension, `extend_budget`). Écart de nommage : les objets s'appellent `limits`, `spent`, `reserved`, car `budget` et `used` numériques restent servis une version.
 
 Vocabulaire :
 

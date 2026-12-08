@@ -165,3 +165,73 @@ fn cancelling_stops_the_agent() {
         "cancelled"
     );
 }
+
+#[test]
+fn an_exhausted_budget_waits_for_the_user() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(home.join("Downloads")).unwrap();
+    std::fs::write(home.join("Downloads/a.pdf"), "a").unwrap();
+
+    let socket = tmp.path().join("hubio.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+    core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+        .unwrap();
+    std::thread::spawn(move || {
+        hubio_core::server::serve_listener(
+            listener,
+            Arc::new(Mutex::new(core)),
+            IdentityMode::Declared,
+        )
+    });
+
+    // Ranger un fichier coûte 3 actions (lire, écrire, déplacer) : avec 2,
+    // la tâche se suspend au lieu d'échouer.
+    let mut user = CoreClient::connect(&socket).unwrap();
+    let task = call(
+        &mut user,
+        json!({"method": "create_task", "params": {
+        "description": "t", "budget": 2, "agent": "org.hubio.file-sorter"}}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let agent_socket = socket.clone();
+    let agent_home = home.clone();
+    let agent = std::thread::spawn(move || {
+        let mut config = Config::new(agent_home);
+        config.poll = Duration::from_millis(200);
+        Agent::new(CoreClient::connect(&agent_socket).unwrap(), config)
+            .run_task(task)
+            .unwrap()
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut extended = false;
+    while !agent.is_finished() {
+        assert!(Instant::now() < deadline, "l'agent n'a pas fini à temps");
+        for pending in call(&mut user, json!({"method": "list_pending"}))
+            .as_array()
+            .unwrap()
+        {
+            call(
+                &mut user,
+                json!({"method": "resolve", "params": {"request": pending["request"], "approve": true}}),
+            );
+        }
+        let t = call(&mut user, json!({"method": "list_tasks"}))[0].clone();
+        if t["suspended"] == "budget" {
+            assert!(!extended);
+            call(
+                &mut user,
+                json!({"method": "extend_budget", "params": {"task": task, "extra": {"actions": 5}}}),
+            );
+            extended = true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let summary = agent.join().unwrap();
+    assert!(extended, "la tâche aurait dû se suspendre faute de budget");
+    assert_eq!(summary.moved, ["a.pdf"]);
+    assert!(home.join("Documents/PDF/a.pdf").is_file());
+}

@@ -38,6 +38,50 @@ pub struct TaskEvent {
     pub body: serde_json::Value,
 }
 
+/// Un budget, ou une consommation : même forme. Pour une limite, 0 veut dire
+/// « pas de limite sur cette dimension ».
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Budget {
+    /// Actions autorisées (appels d'outils, capabilities exercées).
+    pub actions: u32,
+    /// Appels de modèle.
+    pub turns: u32,
+    /// Tokens, entrée et sortie.
+    pub tokens: u64,
+    /// Coût estimé, en millionièmes d'euro.
+    pub cost_micro: u64,
+    /// Durée passée en état `running`, en millisecondes.
+    pub wall_ms: u64,
+}
+
+/// Le budget d'une nouvelle tâche : un nombre (= des actions, l'ancienne
+/// forme) ou un [`Budget`] complet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BudgetSpec {
+    Actions(u32),
+    Full(Budget),
+}
+
+impl From<u32> for BudgetSpec {
+    fn from(actions: u32) -> Self {
+        Self::Actions(actions)
+    }
+}
+
+impl From<BudgetSpec> for Budget {
+    fn from(spec: BudgetSpec) -> Self {
+        match spec {
+            BudgetSpec::Actions(actions) => Budget {
+                actions,
+                ..Budget::default()
+            },
+            BudgetSpec::Full(budget) => budget,
+        }
+    }
+}
+
 /// Réponse de l'utilisateur à une demande.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,7 +122,7 @@ pub enum Request {
     /// et peut être confiée à un agent (le seul qui pourra agir pour elle).
     CreateTask {
         description: String,
-        budget: u32,
+        budget: BudgetSpec,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<ComponentId>,
     },
@@ -141,6 +185,12 @@ pub enum Request {
     ResumeTask {
         task: TaskId,
     },
+    /// Ajoute `extra` aux limites de la tâche. Une tâche suspendue faute de
+    /// budget repart si ses limites le permettent à nouveau.
+    ExtendBudget {
+        task: TaskId,
+        extra: Budget,
+    },
     /// Un composant demande à exercer une capability dans le cadre d'une tâche.
     RequestCapability {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -199,6 +249,7 @@ impl Request {
             Request::TaskEvents { .. } => "task_events",
             Request::PauseTask { .. } => "pause_task",
             Request::ResumeTask { .. } => "resume_task",
+            Request::ExtendBudget { .. } => "extend_budget",
             Request::RequestCapability { .. } => "request_capability",
             Request::RequestStatus { .. } => "request_status",
             Request::ListPending => "list_pending",
@@ -224,6 +275,7 @@ impl Request {
             | Request::TaskEvents { .. }
             | Request::PauseTask { .. }
             | Request::ResumeTask { .. }
+            | Request::ExtendBudget { .. }
             | Request::AuditTail { .. } => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
@@ -337,6 +389,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(wait.audience(), Audience::Any);
+        // Le budget : un nombre (ancienne forme) ou un objet.
+        let old: Request = serde_json::from_str(
+            r#"{"method":"create_task","params":{"description":"t","budget":5}}"#,
+        )
+        .unwrap();
+        let Request::CreateTask { budget, .. } = old else {
+            panic!()
+        };
+        assert_eq!(Budget::from(budget).actions, 5);
+        let new: Request = serde_json::from_str(
+            r#"{"method":"create_task","params":{"description":"t","budget":{"actions":2,"wall_ms":600000}}}"#,
+        )
+        .unwrap();
+        let Request::CreateTask { budget, .. } = new else {
+            panic!()
+        };
+        assert_eq!(Budget::from(budget).wall_ms, 600_000);
         assert_eq!(
             serde_json::to_string(&Request::Ping).unwrap(),
             r#"{"method":"ping"}"#

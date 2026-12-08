@@ -20,13 +20,30 @@ interface types {
 
     enum task-state { running, suspended, cancelled, done, failed }
     /// Pourquoi une tâche suspendue attend.
-    enum suspend-reason { approval, paused }
+    enum suspend-reason { approval, paused, budget }
+
+    /// Budget et consommation ont la même forme. Pour une limite, 0 = pas de limite.
+    record budget {
+        actions: u32,
+        turns: u32,
+        tokens: u64,
+        cost-micro: u64,
+        wall-ms: u64,
+    }
+
+    enum dimension { actions, turns, tokens, cost-micro, wall-ms }
 
     record task {
         id: task-id,
         description: string,
+        /// Ancienne forme, gardée une version : limits.actions.
         budget: u32,
+        /// Ancienne forme : actions consommées ou réservées.
         used: u32,
+        limits: budget,
+        spent: budget,
+        reserved: budget,
+        exhausted: option<dimension>,
         state: task-state,
         suspended: option<suspend-reason>,
         /// L'agent à qui la tâche est confiée ; lui seul peut agir pour elle.
@@ -113,14 +130,17 @@ interface component {
 
 /// Ce que l'interface de l'utilisateur peut demander au cœur.
 interface user {
-    use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry, seq, task-event, resolution, peer};
+    use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry, seq, task-event, resolution, peer, budget};
 
     whoami: func() -> peer;
-    create-task: func(description: string, budget: u32, agent: option<component-id>) -> result<task, string>;
+    /// En JSON, `budget` accepte aussi un nombre (= des actions).
+    create-task: func(description: string, budget: budget, agent: option<component-id>) -> result<task, string>;
     cancel-task: func(task: task-id) -> result<task, string>;
     /// Suspension réversible : les demandes de la tâche sont refusées.
     pause-task: func(task: task-id) -> result<task, string>;
     resume-task: func(task: task-id) -> result<task, string>;
+    /// Une tâche suspendue faute de budget repart si ses limites le permettent.
+    extend-budget: func(task: task-id, extra: budget) -> result<task, string>;
     list-tasks: func() -> list<task>;
     list-pending: func() -> list<pending-request>;
     /// `approve` reste accepté en JSON (true = once).

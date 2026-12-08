@@ -5,7 +5,18 @@
 export type TaskState = 'running' | 'suspended' | 'cancelled' | 'done' | 'failed';
 
 /** Pourquoi une tâche suspendue attend. */
-export type SuspendReason = 'approval' | 'paused';
+export type SuspendReason = 'approval' | 'paused' | 'budget';
+
+/** Budget ou consommation, par dimension. Pour une limite, 0 = pas de limite. */
+export interface Budget {
+	actions: number;
+	turns: number;
+	tokens: number;
+	cost_micro: number;
+	wall_ms: number;
+}
+
+export type Dimension = keyof Budget;
 
 /** Réponse à une demande : refuser, autoriser une fois, ou pour toute la tâche. */
 export type Resolution = 'deny' | 'once' | 'for_task';
@@ -17,6 +28,11 @@ export interface Task {
 	used: number;
 	state: TaskState;
 	suspended?: SuspendReason;
+	limits: Budget;
+	spent: Budget;
+	reserved: Budget;
+	/** La dimension épuisée quand la tâche est suspendue faute de budget. */
+	exhausted?: Dimension;
 	agent?: string;
 	/** Dernier événement du journal de la tâche. */
 	last: number;
@@ -84,6 +100,8 @@ export const core = {
 	cancelTask: (task: number) => call<Task>('cancel_task', { task }),
 	pauseTask: (task: number) => call<Task>('pause_task', { task }),
 	resumeTask: (task: number) => call<Task>('resume_task', { task }),
+	extendBudget: (task: number, extra: Partial<Budget>) =>
+		call<Task>('extend_budget', { task, extra }),
 	taskEvents: (task: number, after = 0) => call<TaskEvent[]>('task_events', { task, after }),
 	listTasks: () => call<Task[]>('list_tasks'),
 	listPending: () => call<PendingRequest[]>('list_pending'),
