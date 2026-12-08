@@ -20,7 +20,7 @@ fn main() -> anyhow::Result<()> {
     let mut engine = hubio_shell::engine::available()[0].to_owned();
     let mut socket = hubio_core::client::default_socket();
     let mut embedded = false;
-    let mut ui = PathBuf::from("ui");
+    let mut ui = PathBuf::from("ui/build");
     let mut components = PathBuf::from("components");
     let mut url = "hubio://ui/".to_owned();
 

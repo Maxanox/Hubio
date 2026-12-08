@@ -14,6 +14,15 @@ COPY crates crates
 COPY components components
 RUN cargo build --release --locked -p hubio-core -p hubio-shell
 
+# --- Étape 1 bis : compiler l'interface SvelteKit en fichiers statiques ----------
+FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS ui
+RUN dnf -y install nodejs npm && dnf clean all
+WORKDIR /ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci
+COPY ui ./
+RUN npm run build
+
 # --- Étape 2 : l'image système ---------------------------------------------------
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 
@@ -23,7 +32,7 @@ RUN dnf -y install cage mesa-dri-drivers mesa-libEGL libxkbcommon fontconfig dej
 
 COPY --from=build /src/target/release/hubiod /usr/bin/hubiod
 COPY --from=build /src/target/release/hubio-shell /usr/bin/hubio-shell
-COPY ui /usr/share/hubio/ui
+COPY --from=ui /ui/build /usr/share/hubio/ui
 COPY components /usr/share/hubio/components
 COPY os/files/ /
 
