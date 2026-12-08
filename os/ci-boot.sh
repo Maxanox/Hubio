@@ -30,14 +30,14 @@ deadline=$((SECONDS + timeout))
 core=no
 shell=no
 while (( SECONDS < deadline )); do
-  grep -aqE "Started (hubiod.service|Hubio : cœur)" "$out/serial.log" 2>/dev/null && core=yes
-  grep -aqE "Started (hubio-shell.service|Hubio : shell)" "$out/serial.log" 2>/dev/null && shell=yes
+  grep -aqE "Started (hubiod.service|Hubio : cœur)|hubiod : écoute" "$out/serial.log" 2>/dev/null && core=yes
+  grep -aqE "Started (hubio-shell.service|Hubio : shell)|hubio-shell : moteur" "$out/serial.log" 2>/dev/null && shell=yes
   [[ $core == yes && $shell == yes ]] && break
   kill -0 $qemu 2>/dev/null || { echo "QEMU s'est arrêté"; break; }
   sleep 5
 done
 agent=no
-grep -aqE "Started (hubio-file-sorter.service|Hubio : agent)" "$out/serial.log" 2>/dev/null && agent=yes
+grep -aqE "Started (hubio-file-sorter.service|Hubio : agent)|file-sorter" "$out/serial.log" 2>/dev/null && agent=yes
 echo "cœur démarré : $core ; agent démarré : $agent ; shell démarré : $shell"
 
 # Laisse le temps à Servo d'afficher l'interface, puis capture l'écran.
@@ -52,7 +52,7 @@ rm -f "$out/monitor.sock"
 # Les artefacts de CI ne sont pas toujours lisibles : on montre la fin de la
 # console série et les lignes Hubio dans le journal du job.
 echo "--- lignes Hubio de la console série ---"
-grep -a -i "hubio" "$out/serial.log" | tail -40 || true
+grep -a -iE "hubio|file-sorter|cage" "$out/serial.log" | head -80 || true
 echo "--- fin de la console série ---"
 tail -n 80 "$out/serial.log" | cut -c1-240 || true
 [[ $core == yes ]]
