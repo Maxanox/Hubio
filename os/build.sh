@@ -1,28 +1,39 @@
 #!/usr/bin/env bash
-# Construit l'image conteneur Hubio puis un disque qcow2 pour QEMU.
-# À lancer depuis n'importe où, sur une machine Linux avec podman (rootful).
+# Construit l'image conteneur Hubio puis un disque qcow2 pour QEMU, comme la CI
+# (bootc install to-disk ; bootc-image-builder échoue sur Ubuntu et WSL).
+# À lancer sur Linux ou WSL2 avec podman : sudo apt install podman qemu-utils
+#
+#   os/build.sh               # compile les binaires (Servo compris) dans l'image
+#   HUBIO_FEATURES= os/build.sh   # sans Servo, plus rapide (shell headless)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 image="${HUBIO_IMAGE:-localhost/hubio:dev}"
 out="$root/os/output"
-mkdir -p "$out"
+mkdir -p "$out/qcow2"
 
-sudo podman build -f "$root/os/Containerfile" -t "$image" "$root"
+sudo podman build --build-arg HUBIO_FEATURES="${HUBIO_FEATURES-servo}" \
+  -f "$root/os/Containerfile" -t "$image" "$root"
 
-config="$root/os/config.toml"
-if [[ -f "${HUBIO_SSH_KEY:-$HOME/.ssh/id_ed25519.pub}" ]]; then
-  config="$out/config.toml"
-  sed "s|REMPLACER_PAR_VOTRE_CLE_SSH_PUBLIQUE|$(cat "${HUBIO_SSH_KEY:-$HOME/.ssh/id_ed25519.pub}")|" \
-    "$root/os/config.toml" > "$config"
+# Votre clé SSH publique ouvre le compte root de la VM (ssh -p 2222 root@localhost).
+key="${HUBIO_SSH_KEY:-$HOME/.ssh/id_ed25519.pub}"
+keyopt=()
+if [[ -f $key ]]; then
+  cp "$key" "$out/authorized_keys"
+  keyopt=(--root-ssh-authorized-keys /output/authorized_keys)
 fi
 
-sudo podman run --rm -it --privileged --pull=newer \
+rm -f "$out/disk.raw"
+truncate -s 12G "$out/disk.raw"
+sudo podman run --rm --privileged --pid=host \
   --security-opt label=type:unconfined_t \
-  -v "$config":/config.toml:ro \
+  -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
   -v "$out":/output \
-  -v /var/lib/containers/storage:/var/lib/containers/storage \
-  quay.io/centos-bootc/bootc-image-builder:latest \
-  --type qcow2 --rootfs xfs --local "$image"
+  "$image" \
+  bootc install to-disk --via-loopback --generic-image --filesystem xfs \
+    "${keyopt[@]}" /output/disk.raw
+sudo chown -R "$(id -u):$(id -g)" "$out"
+qemu-img convert -O qcow2 "$out/disk.raw" "$out/qcow2/disk.qcow2"
+rm -f "$out/disk.raw"
 
 echo "Disque prêt : $out/qcow2/disk.qcow2 (lancez os/run-qemu.sh)"
