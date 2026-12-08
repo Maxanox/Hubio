@@ -6,8 +6,8 @@
 Description=Hubio : shell plein écran dans le compositeur Hubio
 After=hubiod.service systemd-user-sessions.service plymouth-quit-wait.service
 Requires=hubiod.service
-Conflicts=getty@tty1.service
-After=getty@tty1.service
+Conflicts=getty@tty1.service autovt@tty1.service
+After=getty@tty1.service autovt@tty1.service
 
 [Service]
 Type=simple
