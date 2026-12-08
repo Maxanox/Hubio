@@ -39,6 +39,27 @@ avant le prototype ».
     (winit, pour WSLg) et sur l'écran (DRM/KMS, pour QEMU). Voir
     [compositeur.md](compositeur.md).
 
+10. **Agents et modèles IA** (validé par Maxence le 8 décembre 2026, détail
+    dans les documents « Hubio : état de l'art Rust pour la gateway agents » et
+    « Hubio : boucle agentique, modèle local et harnesses tiers ») :
+    - La gouvernance (identité, politique, approbations, budgets, audit, garde
+      des clés) est faite maison dans `hubio-core`, qui reste synchrone.
+    - L'identité des composants (SO_PEERCRED, une unité systemd par agent)
+      passe avant toute clé API.
+    - Un service séparé `hubio-modeld` (async) est le seul à détenir les clés
+      et l'accès réseau vers les modèles. Fournisseur compatible OpenAI
+      d'abord ; `genai` au premier besoin d'une API native.
+    - Moteur local par défaut : llama.cpp (`llama-server`) en unité isolée,
+      distribué en image OCI. Ollama est un fournisseur optionnel. Le petit
+      modèle par défaut sera choisi sur un banc d'essai de tâches Hubio.
+    - Boucle agentique maison : crate `hubio-agent` (machine d'états sans I/O,
+      état journalisé par le cœur), un processus par agent
+      (`hubio-agent@<id>.service`).
+    - Harnesses tiers (goose en premier) branchés via ACP, en classe « invité »
+      confinée : réseau privé, modèles uniquement par `hubio-modeld`.
+    - Ordre : `hubio-modeld` + moteur local, puis boucle + exécuteur, puis un
+      premier harness tiers.
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,
