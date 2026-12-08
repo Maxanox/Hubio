@@ -4,9 +4,11 @@ Fedora en mode image (bootc), épinglée sur Fedora 45. Seul ce dossier connaît
 Fedora.
 
 - `Containerfile` : compile les binaires Hubio, puis les pose sur
-  `quay.io/fedora/fedora-bootc:45` avec cage (pas d'environnement de bureau).
+  `quay.io/fedora/fedora-bootc:45`, sans environnement de bureau : le
+  compositeur Hubio affiche le shell (voir `docs/compositeur.md`).
 - `files/` : unités systemd et comptes. `hubiod.service` est activé ;
-  `hubio-shell.service` lance le shell plein écran sous cage sur tty1, à la place
+  `hubio-shell.service` lance le shell plein écran dans le compositeur Hubio
+  (`hubio-compositor --backend drm`) sur tty1, à la place
   de l'écran de connexion. `hubio-file-sorter.service` lance l'agent de
   rangement sur un dossier de démonstration
   (`/var/lib/hubio-file-sorter/home`, rempli au premier démarrage).

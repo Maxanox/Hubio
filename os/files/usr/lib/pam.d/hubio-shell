@@ -1,5 +1,5 @@
 # Session du shell plein écran : pam_systemd ouvre une session logind sur le
-# siège seat0, ce qui donne à cage l'accès à l'écran et aux entrées.
+# siège seat0, ce qui donne au compositeur l'accès à l'écran et aux entrées.
 auth     required pam_permit.so
 account  required pam_unix.so
 session  required pam_unix.so
