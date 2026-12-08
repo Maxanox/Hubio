@@ -18,9 +18,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use hubio_core::client::CoreClient;
-use hubio_core::protocol::{Outcome, Request, RequestId, TaskId};
 use hubio_manifest::{Capability, ComponentId};
+use hubio_protocol::client::CoreClient;
+use hubio_protocol::protocol::{Outcome, Request, RequestId, TaskId};
 use serde_json::Value;
 
 pub const COMPONENT_ID: &str = "org.hubio.file-sorter";

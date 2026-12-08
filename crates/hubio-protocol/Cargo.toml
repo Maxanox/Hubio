@@ -1,0 +1,20 @@
+[package]
+name = "hubio-protocol"
+description = "Messages du protocole Hubio (JSON sur socket Unix) et client synchrone, sans dépendre du cœur"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+hubio-manifest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

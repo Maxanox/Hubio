@@ -2315,6 +2315,7 @@ dependencies = [
  "anyhow",
  "hubio-core",
  "hubio-manifest",
+ "hubio-protocol",
  "serde_json",
  "tempfile",
 ]
@@ -2336,6 +2337,7 @@ dependencies = [
  "anyhow",
  "hex",
  "hubio-manifest",
+ "hubio-protocol",
  "serde",
  "serde_json",
  "sha2",
@@ -2352,6 +2354,17 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "toml 0.8.23",
+]
+
+[[package]]
+name = "hubio-protocol"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hubio-manifest",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -8,7 +8,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// - `type` : famille de ressource (`fs`, `net`, `task`, `ui`…), en minuscules ;
 /// - `portée` : sur quoi le droit porte (un chemin, un hôte, `*`). Elle peut
 ///   contenir des `:` (par exemple `net:https://example.org:443:fetch`) : on coupe
-///   au premier et au dernier `:` ;
+///   au premier et au dernier `:`. Une portée ne contient jamais de segment
+///   `..` : sans cela `fs:~/Downloads` couvrirait `fs:~/Downloads/../.ssh` ;
 /// - `action` : ce qui est permis (`read`, `write`, `delete`, `delegate`…), ou `*`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Capability {
@@ -27,6 +28,8 @@ pub enum CapabilityError {
     Charset(String),
     #[error("capability « {0} » : la portée est vide")]
     EmptyScope(String),
+    #[error("capability « {0} » : la portée ne doit pas contenir de segment « .. »")]
+    ParentSegment(String),
 }
 
 fn is_ident(s: &str) -> bool {
@@ -94,6 +97,11 @@ impl FromStr for Capability {
         }
         if scope.is_empty() {
             return Err(CapabilityError::EmptyScope(s.to_owned()));
+        }
+        // On coupe aussi sur « \\ » : un chemin Windows ou une URL mal formée
+        // ne doit pas faire passer « .. » par un autre séparateur.
+        if scope.split(['/', '\\']).any(|segment| segment == "..") {
+            return Err(CapabilityError::ParentSegment(s.to_owned()));
         }
         Ok(Self {
             kind: kind.to_owned(),
@@ -175,6 +183,28 @@ mod tests {
         assert!(!granted.covers(&cap("fs:~/DownloadsX/a.pdf:read")));
         assert!(!granted.covers(&cap("fs:~/Downloads/a.pdf:write")));
         assert!(!granted.covers(&cap("net:~/Downloads:read")));
+    }
+
+    #[test]
+    fn rejects_parent_segments() {
+        for bad in [
+            "fs:~/Downloads/../x:read",
+            "fs:..:read",
+            "fs:~/Downloads/..:read",
+            "fs:../etc:read",
+            "fs:~/a\\..\\b:read",
+        ] {
+            assert!(
+                matches!(
+                    bad.parse::<Capability>(),
+                    Err(CapabilityError::ParentSegment(_))
+                ),
+                "{bad}"
+            );
+        }
+        // Un nom qui contient des points reste valide.
+        assert!("fs:~/Downloads/a..b.pdf:read".parse::<Capability>().is_ok());
+        assert!("fs:~/.config:read".parse::<Capability>().is_ok());
     }
 
     #[test]

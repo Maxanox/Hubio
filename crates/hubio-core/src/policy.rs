@@ -4,7 +4,10 @@
 //! L'ordre d'évaluation est fixe :
 //! 1. une capability que le composant n'a pas déclarée dans son `hubio.toml`
 //!    est toujours refusée ;
-//! 2. sinon, la première règle de l'utilisateur qui la couvre décide ;
+//! 2. sinon, parmi les règles de l'utilisateur qui la couvrent, la plus
+//!    stricte gagne (refuser > demander > autoriser). L'ordre des règles dans
+//!    le fichier ne compte pas : ajouter une règle ne peut jamais rendre
+//!    permis ce qu'une autre refuse ;
 //! 3. sinon, le défaut de la classe d'action s'applique ([`default_for_action`]).
 
 use std::path::Path;
@@ -12,7 +15,9 @@ use std::path::Path;
 use hubio_manifest::{Capability, Manifest};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Les variantes sont rangées de la plus permissive à la plus stricte :
+/// `Allow < Ask < Deny`, ce qui permet de prendre la plus stricte avec `max`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Decision {
     Allow,
@@ -39,7 +44,8 @@ pub struct Rule {
     pub decision: Decision,
 }
 
-/// Les règles de l'utilisateur, dans l'ordre (la première qui couvre gagne).
+/// Les règles de l'utilisateur. Leur ordre ne compte pas : parmi celles qui
+/// couvrent une demande, la plus stricte gagne.
 ///
 /// Format TOML :
 /// ```toml
@@ -78,7 +84,14 @@ impl Policy {
                 ),
             };
         }
-        if let Some(rule) = self.rules.iter().find(|r| r.capability.covers(requested)) {
+        // La plus stricte des règles qui couvrent ; à égalité, la première
+        // écrite, pour que la raison affichée soit stable.
+        let strictest = self
+            .rules
+            .iter()
+            .filter(|r| r.capability.covers(requested))
+            .reduce(|best, r| if r.decision > best.decision { r } else { best });
+        if let Some(rule) = strictest {
             return Verdict {
                 decision: rule.decision,
                 reason: format!("règle utilisateur {}", rule.capability),
@@ -146,27 +159,71 @@ mod tests {
     }
 
     #[test]
-    fn first_matching_rule_wins() {
-        let p = Policy::from_toml(
-            r#"
+    fn strictest_rule_wins_whatever_the_order() {
+        let deny = r#"
             [[rule]]
             capability = "fs:~/Downloads/private:move"
             decision = "deny"
+            "#;
+        let allow = r#"
             [[rule]]
             capability = "fs:~/Downloads:move"
             decision = "allow"
+            "#;
+        let m = sorter();
+        for text in [format!("{deny}{allow}"), format!("{allow}{deny}")] {
+            let p = Policy::from_toml(&text).unwrap();
+            assert_eq!(
+                p.evaluate(&m, &cap("fs:~/Downloads/a.pdf:move")).decision,
+                Decision::Allow
+            );
+            let v = p.evaluate(&m, &cap("fs:~/Downloads/private/a.pdf:move"));
+            assert_eq!(v.decision, Decision::Deny);
+            assert_eq!(v.reason, "règle utilisateur fs:~/Downloads/private:move");
+        }
+    }
+
+    #[test]
+    fn ask_beats_allow() {
+        let p = Policy::from_toml(
+            r#"
+            [[rule]]
+            capability = "fs:~/Downloads:*"
+            decision = "allow"
+            [[rule]]
+            capability = "fs:~/Downloads:move"
+            decision = "ask"
             "#,
         )
         .unwrap();
         let m = sorter();
         assert_eq!(
             p.evaluate(&m, &cap("fs:~/Downloads/a.pdf:move")).decision,
-            Decision::Allow
+            Decision::Ask
         );
         assert_eq!(
-            p.evaluate(&m, &cap("fs:~/Downloads/private/a.pdf:move"))
-                .decision,
-            Decision::Deny
+            p.evaluate(&m, &cap("fs:~/Downloads/a.pdf:read")).decision,
+            Decision::Allow
         );
+    }
+
+    #[test]
+    fn parent_segments_are_denied() {
+        // Même avec une règle très large, « .. » ne passe jamais.
+        let policy = Policy::from_toml(
+            r#"
+            [[rule]]
+            capability = "fs:*:*"
+            decision = "allow"
+            "#,
+        )
+        .unwrap();
+        assert!(
+            "fs:~/Downloads/../.ssh/id:read"
+                .parse::<Capability>()
+                .is_err()
+        );
+        let v = policy.evaluate(&sorter(), &cap("fs:~/Downloads/x:read"));
+        assert_eq!(v.decision, Decision::Allow);
     }
 }

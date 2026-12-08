@@ -40,33 +40,3 @@ impl CoreClient {
         Ok(serde_json::from_str(&answer)?)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::os::unix::net::UnixListener;
-    use std::sync::{Arc, Mutex};
-
-    use super::*;
-    use crate::Core;
-    use crate::audit::AuditLog;
-    use crate::policy::Policy;
-
-    #[test]
-    fn round_trip_over_a_real_socket() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("hubio.sock");
-        let listener = UnixListener::bind(&path).unwrap();
-        let core = Arc::new(Mutex::new(Core::new(
-            Policy::default(),
-            AuditLog::in_memory(),
-        )));
-        std::thread::spawn(move || crate::server::serve_listener(listener, core));
-
-        let mut client = CoreClient::connect(&path).unwrap();
-        let pong = client.call(&Request::Ping).unwrap();
-        assert!(pong.ok);
-        assert_eq!(pong.result.unwrap()["pong"], true);
-        let bad = client.call(&Request::CancelTask { task: 42 }).unwrap();
-        assert!(!bad.ok);
-    }
-}

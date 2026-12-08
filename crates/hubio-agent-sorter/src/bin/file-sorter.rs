@@ -5,10 +5,10 @@
 //! ```
 
 use hubio_agent_sorter::{Agent, Config};
-use hubio_core::client::CoreClient;
+use hubio_protocol::client::CoreClient;
 
 fn main() -> anyhow::Result<()> {
-    let mut socket = hubio_core::client::default_socket();
+    let mut socket = hubio_protocol::client::default_socket();
     // HOME n'est lu que si --home manque : un service systemd n'a pas de HOME.
     let mut home: Option<std::path::PathBuf> = None;
 

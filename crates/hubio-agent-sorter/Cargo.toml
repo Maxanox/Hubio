@@ -8,12 +8,13 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-hubio-core.workspace = true
+hubio-protocol.workspace = true
 hubio-manifest.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 
 [dev-dependencies]
+hubio-core.workspace = true
 tempfile.workspace = true
 
 [lints]
