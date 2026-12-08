@@ -1,0 +1,164 @@
+//! Lecture de la ligne de commande, sans dépendance : il y a peu d'options.
+
+pub const HELP: &str = "\
+hubio-compositor : le compositeur Wayland de Hubio (plein écran, sans bureau)
+
+Usage : hubio-compositor [options] [-- commande du shell...]
+
+Options :
+  --backend <mode>   auto (défaut), winit (dans une fenêtre) ou drm (écran direct)
+  --keep-running     ne pas s'arrêter quand le shell se termine
+  -h, --help         afficher cette aide
+
+Raccourcis :
+  Alt+Tab / Super+Tab / Ctrl+Alt+N    passer à l'app suivante
+  Super+H / Super+Échap / Ctrl+Alt+H  revenir au shell Hubio
+  Super+Q / Ctrl+Alt+W                fermer l'app au premier plan
+  Ctrl+Alt+Retour arrière             quitter le compositeur
+  Ctrl+Alt+F1..F12                    changer de console (mode drm)
+  (Sous Windows, Windows garde Alt+Tab et la touche Windows : prenez Ctrl+Alt.)
+
+Variables : HUBIO_LOG (niveau de journal), XKB_DEFAULT_LAYOUT (ex. fr),
+HUBIO_DRM_DEVICE (carte DRM à utiliser, ex. /dev/dri/card0).
+
+Exemple : hubio-compositor -- hubio-shell --engine servo --ui ui/build
+";
+
+/// Où afficher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackendChoice {
+    /// `winit` si un serveur graphique tourne déjà (Wayland ou X11), sinon `drm`.
+    Auto,
+    Winit,
+    Drm,
+}
+
+impl BackendChoice {
+    pub fn resolve(self) -> Self {
+        self.resolve_with(|name| std::env::var_os(name).is_some())
+    }
+
+    fn resolve_with(self, has_var: impl Fn(&str) -> bool) -> Self {
+        match self {
+            Self::Auto if has_var("WAYLAND_DISPLAY") || has_var("DISPLAY") => Self::Winit,
+            Self::Auto => Self::Drm,
+            other => other,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Args {
+    pub backend: BackendChoice,
+    /// S'arrêter quand le shell se termine (vrai par défaut : systemd relance
+    /// alors toute la session proprement).
+    pub quit_with_shell: bool,
+    /// Le shell à lancer, avec ses arguments.
+    pub command: Vec<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Parsed {
+    Run(Args),
+    Help,
+}
+
+impl Args {
+    pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Parsed, String> {
+        let mut parsed = Args {
+            backend: BackendChoice::Auto,
+            quit_with_shell: true,
+            command: Vec::new(),
+        };
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "-h" | "--help" => return Ok(Parsed::Help),
+                "--keep-running" => parsed.quit_with_shell = false,
+                "--backend" => {
+                    let value = args.next().ok_or("--backend attend une valeur")?;
+                    parsed.backend = match value.as_str() {
+                        "auto" => BackendChoice::Auto,
+                        "winit" => BackendChoice::Winit,
+                        "drm" => BackendChoice::Drm,
+                        other => return Err(format!("mode d'affichage inconnu : {other}")),
+                    };
+                }
+                "--" => {
+                    parsed.command = args.collect();
+                    break;
+                }
+                other if other.starts_with('-') => {
+                    return Err(format!("option inconnue : {other}"));
+                }
+                // Sans `--`, le premier mot libre commence la commande.
+                _ => {
+                    parsed.command = std::iter::once(arg).chain(args).collect();
+                    break;
+                }
+            }
+        }
+        Ok(Parsed::Run(parsed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Parsed, String> {
+        Args::parse(args.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn defaut_auto_et_sans_commande() {
+        let Parsed::Run(args) = parse(&[]).unwrap() else {
+            panic!()
+        };
+        assert_eq!(args.backend, BackendChoice::Auto);
+        assert!(args.quit_with_shell);
+        assert!(args.command.is_empty());
+    }
+
+    #[test]
+    fn commande_apres_double_tiret() {
+        let Parsed::Run(args) =
+            parse(&["--backend", "drm", "--", "hubio-shell", "--engine", "servo"]).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(args.backend, BackendChoice::Drm);
+        assert_eq!(args.command, ["hubio-shell", "--engine", "servo"]);
+    }
+
+    #[test]
+    fn commande_sans_double_tiret() {
+        let Parsed::Run(args) = parse(&["--keep-running", "foot", "-e", "top"]).unwrap() else {
+            panic!()
+        };
+        assert!(!args.quit_with_shell);
+        assert_eq!(args.command, ["foot", "-e", "top"]);
+    }
+
+    #[test]
+    fn erreurs() {
+        assert!(parse(&["--backend"]).is_err());
+        assert!(parse(&["--backend", "x11"]).is_err());
+        assert!(parse(&["--inconnue"]).is_err());
+        assert_eq!(parse(&["-h"]).unwrap(), Parsed::Help);
+    }
+
+    #[test]
+    fn auto_choisit_selon_l_environnement() {
+        let none = |_: &str| false;
+        let wayland = |name: &str| name == "WAYLAND_DISPLAY";
+        let x11 = |name: &str| name == "DISPLAY";
+        assert_eq!(BackendChoice::Auto.resolve_with(none), BackendChoice::Drm);
+        assert_eq!(
+            BackendChoice::Auto.resolve_with(wayland),
+            BackendChoice::Winit
+        );
+        assert_eq!(BackendChoice::Auto.resolve_with(x11), BackendChoice::Winit);
+        assert_eq!(BackendChoice::Drm.resolve_with(wayland), BackendChoice::Drm);
+    }
+}

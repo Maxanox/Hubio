@@ -1,0 +1,99 @@
+//! `hubio-compositor` : le compositeur Wayland de Hubio, écrit avec Smithay.
+//!
+//! Il remplace un bureau : au démarrage, il lance le shell Hubio et l'affiche
+//! en plein écran. Chaque app Wayland lancée ensuite (par le shell ou à la main
+//! avec `WAYLAND_DISPLAY`) s'ouvre elle aussi en plein écran, par-dessus. Pas
+//! de barre, pas de fenêtres à déplacer : Hubio est l'interface.
+//!
+//! Deux modes d'affichage (voir `docs/compositeur.md`) :
+//! - `winit` : dans une fenêtre, pour essayer sur un bureau existant ou sous
+//!   WSLg ;
+//! - `drm` : directement sur l'écran (DRM/KMS) avec libinput, pour QEMU et une
+//!   vraie machine, lancé depuis un TTY ou par systemd.
+
+mod cli;
+mod cursor;
+mod drm;
+mod handlers;
+mod input;
+mod render;
+mod shell;
+mod state;
+mod winit;
+
+use std::process::Command;
+
+use anyhow::{Context, Result};
+use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
+
+use crate::cli::{Args, BackendChoice};
+use crate::state::Hubio;
+
+fn main() -> Result<()> {
+    let filter = tracing_subscriber::EnvFilter::try_from_env("HUBIO_LOG")
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    tracing_subscriber::fmt().with_env_filter(filter).init();
+
+    let args = match Args::parse(std::env::args().skip(1)) {
+        Ok(cli::Parsed::Run(args)) => args,
+        Ok(cli::Parsed::Help) => {
+            print!("{}", cli::HELP);
+            return Ok(());
+        }
+        Err(message) => {
+            eprintln!("hubio-compositor : {message}\n\n{}", cli::HELP);
+            std::process::exit(2);
+        }
+    };
+
+    let mut event_loop: EventLoop<'static, Hubio> =
+        EventLoop::try_new().context("création de la boucle d'événements")?;
+    let display: Display<Hubio> = Display::new().context("création de l'affichage Wayland")?;
+    let mut state = Hubio::new(&mut event_loop, display, &args)?;
+
+    let backend = args.backend.resolve();
+    tracing::info!(?backend, socket = ?state.socket_name, "démarrage du compositeur");
+    match backend {
+        BackendChoice::Winit => winit::init(&mut event_loop, &mut state)?,
+        BackendChoice::Drm => drm::init(&mut event_loop, &mut state)?,
+        BackendChoice::Auto => unreachable!("resolve() choisit toujours un mode"),
+    }
+
+    if let Some(program) = args.command.first() {
+        let mut command = Command::new(program);
+        command.args(&args.command[1..]);
+        prepare_child(&mut command, &state);
+        let child = command
+            .spawn()
+            .with_context(|| format!("lancement du shell « {program} »"))?;
+        tracing::info!(pid = child.id(), %program, "shell lancé");
+        state.shell_pid = Some(child.id());
+        state.shell_child = Some(child);
+    } else {
+        tracing::warn!("aucune commande donnée : le compositeur tourne à vide");
+    }
+
+    event_loop.run(None, &mut state, |state| {
+        state.on_idle();
+    })?;
+
+    if let Some(mut child) = state.shell_child.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    tracing::info!("compositeur arrêté");
+    Ok(())
+}
+
+/// Prépare l'environnement d'un programme lancé dans le compositeur : il doit
+/// parler à notre socket Wayland, et à rien d'autre.
+pub fn prepare_child(command: &mut Command, state: &Hubio) {
+    command
+        .env("WAYLAND_DISPLAY", &state.socket_name)
+        // Sans X11 : le programme ne doit pas s'afficher ailleurs que chez nous.
+        .env_remove("DISPLAY")
+        // hubio-shell choisit X11 sous WSL ; dans notre compositeur, c'est Wayland.
+        .env("HUBIO_WAYLAND", "1")
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env("HUBIO_COMPOSITOR", "1");
+}

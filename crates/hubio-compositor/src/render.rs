@@ -1,0 +1,118 @@
+//! Ce qu'on dessine à chaque image : les fenêtres de l'espace, puis le curseur
+//! par-dessus. Commun aux deux modes d'affichage.
+
+use smithay::{
+    backend::renderer::{
+        ImportAll, ImportMem, Renderer, Texture,
+        element::{
+            Kind,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+        },
+    },
+    desktop::{
+        Window,
+        space::{Space, SpaceRenderElements, space_render_elements},
+    },
+    input::pointer::{CursorImageAttributes, CursorImageStatus},
+    output::Output,
+    reexports::wayland_server::Resource,
+    render_elements,
+    utils::{Logical, Point, Scale},
+    wayland::compositor::with_states,
+};
+
+/// Fond derrière les fenêtres (visible avant que le shell s'affiche).
+pub const CLEAR_COLOR: [f32; 4] = [0.05, 0.05, 0.07, 1.0];
+
+render_elements! {
+    pub PointerElement<R> where R: ImportAll + ImportMem;
+    Surface=WaylandSurfaceRenderElement<R>,
+    Memory=MemoryRenderBufferRenderElement<R>,
+}
+
+render_elements! {
+    pub OutputElement<R, E> where R: ImportAll + ImportMem;
+    Space=SpaceRenderElements<R, E>,
+    Pointer=PointerElement<R>,
+}
+
+/// Un élément d'image : une fenêtre (ou un de ses morceaux) ou le curseur.
+pub type HubioElement<R> = OutputElement<R, WaylandSurfaceRenderElement<R>>;
+
+/// Le curseur à dessiner, si le compositeur doit le dessiner lui-même.
+pub struct CursorDraw<'a> {
+    pub status: &'a CursorImageStatus,
+    pub location: Point<f64, Logical>,
+    pub default_image: &'a MemoryRenderBuffer,
+}
+
+/// Les éléments d'une image, du premier plan vers le fond.
+pub fn output_elements<R>(
+    renderer: &mut R,
+    space: &Space<Window>,
+    output: &Output,
+    cursor: Option<CursorDraw<'_>>,
+) -> Vec<HubioElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Texture + Clone + Send + 'static,
+{
+    let mut elements: Vec<HubioElement<R>> = Vec::new();
+    let scale = Scale::from(output.current_scale().fractional_scale());
+    let output_loc = space
+        .output_geometry(output)
+        .map(|g| g.loc)
+        .unwrap_or_default();
+
+    if let Some(cursor) = cursor {
+        let pos = cursor.location - output_loc.to_f64();
+        match cursor.status {
+            CursorImageStatus::Hidden => {}
+            CursorImageStatus::Named(_) => {
+                match MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    pos.to_physical(scale),
+                    cursor.default_image,
+                    None,
+                    None,
+                    None,
+                    Kind::Cursor,
+                ) {
+                    Ok(element) => {
+                        elements.push(OutputElement::Pointer(PointerElement::Memory(element)))
+                    }
+                    Err(err) => tracing::warn!(?err, "curseur non dessiné"),
+                }
+            }
+            CursorImageStatus::Surface(surface) => {
+                if surface.is_alive() {
+                    let hotspot = with_states(surface, |states| {
+                        states
+                            .data_map
+                            .get::<std::sync::Mutex<CursorImageAttributes>>()
+                            .and_then(|a| a.lock().ok().map(|a| a.hotspot))
+                            .unwrap_or_default()
+                    });
+                    let at = (pos - hotspot.to_f64()).to_physical(scale).to_i32_round();
+                    let surface_elements: Vec<PointerElement<R>> =
+                        render_elements_from_surface_tree(
+                            renderer,
+                            surface,
+                            at,
+                            scale,
+                            1.0,
+                            Kind::Cursor,
+                        );
+                    elements.extend(surface_elements.into_iter().map(HubioElement::Pointer));
+                }
+            }
+        }
+    }
+
+    match space_render_elements(renderer, [space], output, 1.0) {
+        Ok(space_elements) => elements.extend(space_elements.into_iter().map(OutputElement::Space)),
+        Err(err) => tracing::warn!(?err, "écran sans mode : rien à dessiner"),
+    }
+    elements
+}

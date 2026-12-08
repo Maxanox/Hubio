@@ -3,12 +3,15 @@
 # le cœur, l'agent de rangement et le shell, avec un dossier personnel de démo
 # (rien n'est touché dans votre vrai dossier personnel).
 #
-#   scripts/demo.sh            # shell Servo (compile Servo la première fois)
-#   scripts/demo.sh headless   # shell en mode texte
+#   scripts/demo.sh              # shell Servo (compile Servo la première fois)
+#   scripts/demo.sh compositeur  # shell Servo en plein écran dans le compositeur Hubio
+#   scripts/demo.sh headless     # shell en mode texte
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-engine="${1:-servo}"
+mode="${1:-servo}"
+engine="$mode"
+[[ $mode == compositeur ]] && engine=servo
 demo="${HUBIO_DEMO_DIR:-/tmp/hubio-demo}"
 socket="$demo/hubio.sock"
 
@@ -27,6 +30,7 @@ features=()
 [[ $engine == servo ]] && features=(--features servo)
 cargo build -q -p hubio-core -p hubio-agent-sorter
 cargo build -q -p hubio-shell "${features[@]}"
+[[ $mode == compositeur ]] && cargo build -q -p hubio-compositor
 
 # Une socket laissée par une démo précédente ferait croire que le cœur est
 # déjà prêt : on l'efface, puis on attend que hubiod la recrée.
@@ -43,5 +47,11 @@ pids+=($!)
 
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
 echo "Créez une tâche confiée à « Rangement de fichiers », puis approuvez les demandes."
-"$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket" \
-  --ui "$root/ui/build" --components "$root/components"
+shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
+  --ui "$root/ui/build" --components "$root/components")
+if [[ $mode == compositeur ]]; then
+  echo "Compositeur : Ctrl+Alt+H revient au shell, Ctrl+Alt+Retour arrière quitte."
+  "$root/target/debug/hubio-compositor" -- "${shell[@]}"
+else
+  "${shell[@]}"
+fi
