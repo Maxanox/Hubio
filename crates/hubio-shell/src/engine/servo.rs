@@ -47,7 +47,24 @@ impl UiEngine for ServoEngine {
             bridge,
         };
         event_loop.run_app(&mut app)?;
-        Ok(())
+        match app {
+            App::Failed(reason) => Err(anyhow::anyhow!("{reason}{}", graphics_hint())),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Conseil affiché quand l'affichage n'a pas pu démarrer.
+fn graphics_hint() -> &'static str {
+    let wsl = std::fs::read_to_string("/proc/version")
+        .map(|v| v.to_lowercase().contains("microsoft"))
+        .unwrap_or(false);
+    if wsl {
+        "\nSous WSL, Mesa choisit souvent un pilote qui ne marche pas. Relancez avec \
+         LIBGL_ALWAYS_SOFTWARE=1 (rendu logiciel) ou GALLIUM_DRIVER=d3d12 (GPU Windows)."
+    } else {
+        "\nVérifiez qu'un serveur graphique tourne (Wayland ou X11) et que Mesa/EGL est installé. \
+         LIBGL_ALWAYS_SOFTWARE=1 force le rendu logiciel."
     }
 }
 
@@ -197,6 +214,8 @@ enum App {
         bridge: Arc<Bridge>,
     },
     Running(Rc<State>),
+    /// L'affichage n'a pas pu démarrer ; la boucle s'arrête avec ce motif.
+    Failed(String),
 }
 
 impl ApplicationHandler<WakerEvent> for App {
@@ -209,16 +228,32 @@ impl ApplicationHandler<WakerEvent> for App {
         else {
             return;
         };
-        let display_handle = event_loop.display_handle().expect("poignée d'affichage");
-        let window = event_loop
-            .create_window(Window::default_attributes().with_title("Hubio"))
-            .expect("fenêtre winit");
-        let window_handle = window.window_handle().expect("poignée de fenêtre");
-        let rendering_context = Rc::new(
-            WindowRenderingContext::new(display_handle, window_handle, window.inner_size())
-                .expect("contexte de rendu"),
-        );
-        let _ = rendering_context.make_current();
+        let setup = || -> Result<(Window, WindowRenderingContext), String> {
+            let display = event_loop
+                .display_handle()
+                .map_err(|e| format!("pas d'affichage : {e}"))?;
+            let window = event_loop
+                .create_window(Window::default_attributes().with_title("Hubio"))
+                .map_err(|e| format!("impossible de créer la fenêtre : {e}"))?;
+            let handle = window
+                .window_handle()
+                .map_err(|e| format!("fenêtre inutilisable : {e}"))?;
+            let context = WindowRenderingContext::new(display, handle, window.inner_size())
+                .map_err(|e| format!("impossible de créer le contexte OpenGL/EGL : {e:?}"))?;
+            context
+                .make_current()
+                .map_err(|e| format!("contexte OpenGL/EGL inutilisable : {e:?}"))?;
+            Ok((window, context))
+        };
+        let (window, rendering_context) = match setup() {
+            Ok(ok) => ok,
+            Err(reason) => {
+                *self = App::Failed(reason);
+                event_loop.exit();
+                return;
+            }
+        };
+        let rendering_context = Rc::new(rendering_context);
         let servo = ServoBuilder::default()
             .event_loop_waker(Box::new(waker.clone()))
             .build();
