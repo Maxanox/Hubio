@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : bannière</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .card { height: 420px; padding: 0; display: flex; }
+  .left { flex: 1; padding: 64px 0 0 64px; position: relative; z-index: 2; }
+  .logo { display: inline-block; font-family: "Inter Display"; font-weight: 800; font-size: 96px; letter-spacing: -.04em; line-height: 1; }
+  .tagline { font-size: 26px; font-weight: 500; margin-top: 18px; line-height: 1.35; }
+  .tags { display: flex; gap: 10px; margin-top: 34px; }
+  .tag { font-size: 15px; padding: 7px 14px; }
+  .art { position: absolute; right: -40px; top: -30px; width: 620px; height: 480px; z-index: 1; }
+</style></head>
+<body>
+<div class="card">
+  <div class="left">
+    <div class="eyebrow">Système d'exploitation · Rust · Apache-2.0</div>
+    <div class="logo grad" style="margin-top:18px">Hubio</div>
+    <div class="tagline">Le Web comme langage de l'expérience.<br><span style="color:var(--muted)">Les agents comme citoyens du système.</span></div>
+    <div class="tags">
+      <span class="tag"><span class="dot" style="background:var(--web)"></span>Web-native</span>
+      <span class="tag"><span class="dot" style="background:var(--agent)"></span>Agent-native</span>
+      <span class="tag"><span class="dot" style="background:var(--sys)"></span>Capabilities</span>
+      <span class="tag"><span class="dot" style="background:var(--ok)"></span>L'humain garde la main</span>
+    </div>
+  </div>
+  <svg class="art" viewBox="0 0 620 480" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <radialGradient id="g1"><stop offset="0" stop-color="#38bdf8" stop-opacity=".55"/><stop offset="1" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+      <radialGradient id="g2"><stop offset="0" stop-color="#a78bfa" stop-opacity=".55"/><stop offset="1" stop-color="#a78bfa" stop-opacity="0"/></radialGradient>
+    </defs>
+    <circle cx="330" cy="250" r="200" fill="url(#g2)"/>
+    <circle cx="420" cy="200" r="140" fill="url(#g1)"/>
+    <g fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1.2">
+      <circle cx="360" cy="250" r="90"/><circle cx="360" cy="250" r="150"/><circle cx="360" cy="250" r="210"/>
+    </g>
+    <g stroke="rgba(255,255,255,.35)" stroke-width="1.5">
+      <line x1="360" y1="250" x2="270" y2="130"/><line x1="360" y1="250" x2="500" y2="150"/>
+      <line x1="360" y1="250" x2="230" y2="330"/><line x1="360" y1="250" x2="490" y2="360"/>
+      <line x1="270" y1="130" x2="500" y2="150" stroke-dasharray="4 6"/><line x1="230" y1="330" x2="490" y2="360" stroke-dasharray="4 6"/>
+    </g>
+    <circle cx="360" cy="250" r="34" fill="#0b1020" stroke="#e8ecf8" stroke-width="2"/>
+    <text x="360" y="257" text-anchor="middle" font-family="Inter Display" font-weight="800" font-size="20" fill="#e8ecf8">core</text>
+    <g font-family="Inter" font-weight="600" font-size="13" text-anchor="middle">
+      <circle cx="270" cy="130" r="36" fill="#0b1020" stroke="#38bdf8" stroke-width="2"/><text x="270" y="135" fill="#38bdf8">Web</text>
+      <circle cx="500" cy="150" r="36" fill="#0b1020" stroke="#a78bfa" stroke-width="2"/><text x="500" y="155" fill="#a78bfa">Agent</text>
+      <circle cx="230" cy="330" r="36" fill="#0b1020" stroke="#f472b6" stroke-width="2"/><text x="230" y="335" fill="#f472b6">App</text>
+      <circle cx="490" cy="360" r="36" fill="#0b1020" stroke="#fbbf24" stroke-width="2"/><text x="490" y="365" fill="#fbbf24">Service</text>
+    </g>
+  </svg>
+</div>
+</body></html>

@@ -1,11 +1,10 @@
 <div align="center">
 
+<img src="docs/img/readme/hero.webp" alt="Hubio : le Web comme langage de l'expérience, les agents comme citoyens du système" width="100%">
+
 # Hubio
 
 **Un système d'exploitation Web-native et agent-native.**
-
-Le Web y est le langage de l'expérience, et les agents IA y vivent au même rang
-que les applications et les services.
 
 [![CI](https://github.com/Maxanox/Hubio/actions/workflows/ci.yml/badge.svg)](https://github.com/Maxanox/Hubio/actions/workflows/ci.yml)
 [![Licence Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
@@ -37,30 +36,9 @@ sont pas des applications privilégiées : ce sont des composants de première
 classe, avec une identité, des permissions explicites, un cycle de vie et un
 historique de leurs actions.
 
-```mermaid
-flowchart LR
-    subgraph avant["Aujourd'hui"]
-        direction TB
-        OS1["Système d'exploitation<br/>fichiers, fenêtres, processus"]
-        NAV["Navigateur<br/>un monde à part"]
-        APP1["Applications natives<br/>un framework par OS"]
-        IA1["Assistant IA<br/>ajouté par-dessus"]
-        OS1 --- NAV
-        OS1 --- APP1
-        OS1 -.- IA1
-    end
-
-    subgraph hubio["Hubio"]
-        direction TB
-        H["Un seul environnement"]
-        W["Le Web comme runtime<br/>et moteur de rendu universels"]
-        C["Un modèle commun de ressources,<br/>de capabilities et de tâches"]
-        H --> W --> C
-        C --> HU["Humains"] & AP["Applications"] & AG["Agents"]
-    end
-
-    avant ==>|"unifier"| hubio
-```
+<p align="center">
+  <img src="docs/img/readme/vision.webp" alt="Aujourd'hui des silos et une IA posée par-dessus ; avec Hubio un seul environnement où le Web est le runtime et où humains, applications et agents partagent un modèle commun" width="100%">
+</p>
 
 Dans Hubio, on ne passe plus d'un logiciel à l'autre : on navigue entre des
 **ressources** et des **contextes de travail**. Le code d'un projet, sa
@@ -90,44 +68,15 @@ outil, pas le paradigme principal.
 Le **composant** est l'unité de base de Hubio. Il en existe quatre sortes, qui
 partagent toutes le même socle.
 
-```mermaid
-flowchart TB
-    subgraph types["Quatre sortes de composants"]
-        direction LR
-        A["🖼️ Application<br/>interface et interactions"]
-        G["🤖 Agent<br/>raisonne, planifie, agit"]
-        S["⚙️ Service<br/>fonctions offertes aux autres"]
-        O["🎼 Orchestrateur<br/>un agent qui peut déléguer"]
-    end
-
-    subgraph socle["Un socle commun de primitives"]
-        direction LR
-        P1["Identité"] ~~~ P2["Capabilities"] ~~~ P3["Cycle de vie"] ~~~ P4["Ressources"] ~~~ P5["Événements"]
-        P6["IPC"] ~~~ P7["Tâches"] ~~~ P8["Délégation"] ~~~ P9["Audit"] ~~~ P10["Approbation humaine"]
-    end
-
-    types --> socle
-```
+<p align="center">
+  <img src="docs/img/readme/composants.webp" alt="Les quatre sortes de composants (application, agent, service, orchestrateur), les dix primitives communes et le manifeste hubio.toml" width="100%">
+</p>
 
 Chaque composant se décrit dans un manifeste `hubio.toml` de sept champs. Une
 **capability** s'écrit `type:portée:action`, par exemple
 `fs:~/Downloads:read`. Un composant ne peut rien faire qui ne soit pas déclaré
 dans son manifeste.
 
-```toml
-# components/org.hubio.file-sorter/hubio.toml
-id = "org.hubio.file-sorter"
-name = "Rangement de fichiers"
-version = "0.1.0"
-kind = "agent"
-entry = "bin/file-sorter"
-capabilities = [
-  "fs:~/Downloads:read",
-  "fs:~/Downloads:move",
-  "fs:~/Documents:write",
-]
-provides = ["task:sort-files"]
-```
 
 ### L'autonomie des agents, décidée capability par capability
 
@@ -136,22 +85,9 @@ Un agent ne travaille que dans une **tâche créée par l'utilisateur**, avec un
 répond *autorisé*, *demander* ou *refusé*, et tout finit dans un journal
 d'audit chaîné.
 
-```mermaid
-flowchart TD
-    R(["Un agent demande une capability<br/>dans une tâche"]) --> M{"Déclarée dans<br/>son hubio.toml ?"}
-    M -- non --> X["❌ Refusé"]
-    M -- oui --> T{"Tâche active et<br/>budget restant ?"}
-    T -- non --> X
-    T -- oui --> P{"Politique d'autonomie"}
-    P -- "lire, lister, ouvrir" --> OK["✅ Autorisé"]
-    P -- "supprimer, exécuter<br/>(sans règle explicite)" --> X
-    P -- "tout le reste" --> Q["🙋 Demander à l'utilisateur"]
-    Q -- approuve --> OK
-    Q -- refuse --> X
-    OK --> B["Une unité du budget consommée"]
-    B --> AU[("Journal d'audit<br/>chaîné par SHA-256")]
-    X --> AU
-```
+<p align="center">
+  <img src="docs/img/readme/autonomie.webp" alt="Une demande de capability passe par le manifeste, la tâche et son budget, puis la politique qui répond autorisé, demander ou refusé ; tout finit dans l'audit chaîné" width="100%">
+</p>
 
 ### Au-dessus des fichiers, un graphe de ressources
 
@@ -161,16 +97,9 @@ concerne un commit, un agent travaille sur un ensemble de ressources. Ce graphe
 ne remplace pas le système de fichiers, il donne du contexte aux applications
 et aux agents.
 
-```mermaid
-flowchart LR
-    PR(("Projet")) --- F1["main.rs"] & F2["README.md"]
-    C["Commit a1b2c3"] -->|modifie| F1
-    C -->|modifie| F2
-    T["Ticket 42"] -->|concerne| C
-    D["Documentation"] -->|décrit| FN["Fonctionnalité"]
-    F1 -->|implémente| FN
-    AG["🤖 Agent de dev"] -.->|travaille sur| PR
-```
+<p align="center">
+  <img src="docs/img/readme/graphe.webp" alt="Graphe de ressources : un projet contient des fichiers, un commit les modifie, un ticket concerne le commit, un agent travaille sur le projet" width="100%">
+</p>
 
 ## L'architecture cible
 
@@ -179,44 +108,9 @@ jamais directement au noyau : ils passent par **l'interface Hubio**, décrite en
 [WIT](wit/hubio.wit). C'est ce qui permettra de changer de noyau sans les
 réécrire.
 
-```mermaid
-flowchart TB
-    subgraph XP["🎨 Experience Layer, en technologies Web"]
-        direction LR
-        X1["Navigation par<br/>ressources et contextes"] ~~~ X2["Interaction<br/>avec les agents"] ~~~ X3["Tâches en cours<br/>et approbations"] ~~~ X4["Surfaces spatiales<br/>(en option)"]
-    end
-
-    subgraph RT[" "]
-        direction LR
-        subgraph WEB["🌐 Unified Web Runtime"]
-            W1["HTML, CSS, JS, WebAssembly<br/>GPU et composition des surfaces"]
-        end
-        subgraph AGR["🤖 Agent Runtime"]
-            A1["Exécution des agents, accès aux modèles<br/>mémoires, planification, délégation"]
-        end
-    end
-
-    API{{"🔌 Interface Hubio (WIT)<br/>la seule porte vers le système"}}
-
-    subgraph SVC["⚙️ System Services, en Rust"]
-        direction LR
-        S1["Identité et<br/>capabilities"] ~~~ S2["Composants et<br/>cycle de vie"] ~~~ S3["IPC et<br/>événements"] ~~~ S4["Ressources<br/>et tâches"] ~~~ S5["Audit et<br/>supervision"]
-    end
-
-    subgraph K["🧬 Noyau et infrastructure"]
-        K1["Matériel, mémoire, processus, stockage, réseau, isolation<br/>Linux aujourd'hui, un noyau Rust en phase 4"]
-    end
-
-    MCP["Adaptateur MCP<br/>pour les assistants externes"]
-    LLM["Modèles IA<br/>locaux ou cloud, au choix"]
-
-    XP --> WEB
-    WEB --> API
-    AGR --> API
-    API --> SVC --> K
-    AGR -.-> LLM
-    MCP -.-> API
-```
+<p align="center">
+  <img src="docs/img/readme/architecture.webp" alt="Architecture cible en cinq couches : Experience Layer, Unified Web Runtime, Agent Runtime, interface Hubio en WIT, System Services et noyau" width="100%">
+</p>
 
 | Couche | Rôle | Pistes techniques |
 |---|---|---|
@@ -242,61 +136,17 @@ le shell s'affiche, une app s'ouvre, et un agent range des fichiers en
 demandant l'approbation de l'utilisateur, chaque action étant inscrite au
 journal d'audit.
 
-```mermaid
-flowchart LR
-    subgraph VM["🖥️ VM QEMU : Fedora bootc 45"]
-        direction LR
-        subgraph SHELL["hubio-shell"]
-            UI["Interface Web<br/>ui/index.html"]
-            ENG["Trait UiEngine<br/>Servo ou headless"]
-            BR["Pont hubio://"]
-            UI -->|"fetch hubio://core/…"| ENG --> BR
-        end
-
-        subgraph CORE["hubiod (hubio-core)"]
-            POL["Politique<br/>d'autonomie"]
-            TSK["Tâches<br/>et budgets"]
-            AUD[("Audit<br/>chaîné")]
-        end
-
-        MAN["hubio-manifest<br/>lit les hubio.toml"]
-        COMP["components/<br/>hello (app)<br/>file-sorter (agent)"]
-
-        BR <-->|"JSON sur socket Unix"| CORE
-        COMP --> MAN --> CORE
-        COMP <-->|"JSON sur socket Unix"| CORE
-    end
-```
+<p align="center">
+  <img src="docs/img/readme/prototype.webp" alt="Le prototype dans une VM QEMU Fedora bootc : hubio-shell, le démon hubiod et les composants, reliés en JSON sur socket Unix" width="100%">
+</p>
 
 Voici le parcours complet de la démonstration :
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor U as Utilisateur
-    participant S as hubio-shell (UI Web)
-    participant C as hubiod
-    participant A as Agent file-sorter
-    participant J as Journal d'audit
+<p align="center">
+  <img src="docs/img/readme/demo.webp" alt="Diagramme de séquence de la démonstration : création de la tâche, lecture autorisée, déplacement approuvé par l'utilisateur, audit" width="100%">
+</p>
 
-    U->>S: « Ranger mes téléchargements », budget 20
-    S->>C: hubio://core/create_task
-    C->>J: tâche créée
-    C-->>A: la tâche démarre
-    A->>C: fs:~/Downloads:read
-    C-->>A: ✅ autorisé (lecture)
-    C->>J: autorisé, budget 1/20
-    A->>C: fs:~/Downloads:move « facture.pdf »
-    C-->>S: 🙋 demande en attente
-    S->>U: Approuver le déplacement ?
-    U->>S: Approuver
-    S->>C: hubio://core/resolve
-    C-->>A: ✅ autorisé
-    C->>J: approuvé par l'utilisateur, budget 2/20
-    U-->>C: à tout moment, cancel_task arrête la tâche
-```
-
-L'interface du prototype, rendue par Servo lors du premier passage de l'essai
+La vraie interface du prototype, rendue par Servo lors du premier passage de l'essai
 (8 décembre 2026) :
 
 <p align="center">
@@ -327,24 +177,9 @@ Linux** en dehors de l'interface Hubio.
 
 ## La feuille de route
 
-```mermaid
-timeline
-    title Hubio, phase par phase
-    Phase 1 · Prototype du paradigme : Linux (Fedora bootc)
-                                     : Shell Web avec Servo
-                                     : Manifeste et capabilities
-                                     : Un agent avec approbation et audit
-    Phase 2 · Runtime de composants : Composants WebAssembly (Wasmtime, WIT)
-                                    : Isolation par composant
-                                    : Événements et cycle de vie
-                                    : Compositeur Smithay
-    Phase 3 · Intégration agentique : Runtime d'agents multi-modèles
-                                    : Mémoires et délégation
-                                    : Orchestration multi-agents
-                                    : Adaptateur MCP
-    Phase 4 · Autonomie système : Remplacer Linux pièce par pièce
-                                : Asterinas ou Redox
-```
+<p align="center">
+  <img src="docs/img/readme/feuille-de-route.webp" alt="Feuille de route en quatre phases : prototype du paradigme, runtime de composants, intégration agentique, autonomie système" width="100%">
+</p>
 
 Les grandes questions encore ouvertes : la représentation des contextes et de
 la navigation, la place de la recherche universelle, l'organisation des
@@ -385,6 +220,10 @@ capabilities, [Tauri](https://tauri.app/) pour le mariage de Rust et du Web,
 [Servo](https://servo.org/), [WebAssembly](https://webassembly.org/),
 [WASI](https://wasi.dev/), [Wasmtime](https://wasmtime.dev/) et
 [Smithay](https://github.com/Smithay/smithay).
+
+## Les visuels
+
+Les images de ce README sont des pages HTML dans [docs/visuels/](docs/visuels), capturées en WebP avec Playwright : `node docs/visuels/capture.js`.
 
 ## Licence
 

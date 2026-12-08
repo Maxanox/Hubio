@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : architecture cible</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .stack { display: grid; grid-template-columns: 1fr 230px; gap: 18px; margin-top: 30px; }
+  .layers { display: flex; flex-direction: column; gap: 12px; }
+  .layer { border-radius: 18px; padding: 18px 22px; border: 1px solid; position: relative; }
+  .layer .name { font-weight: 700; font-size: 19px; display: flex; align-items: center; gap: 10px; }
+  .layer .num { font-family: "JetBrains Mono"; font-size: 12px; opacity: .7; font-weight: 500; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip { font-size: 13.5px; padding: 6px 11px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); }
+  .xp { border-color: rgba(244,114,182,.45); background: linear-gradient(90deg, rgba(244,114,182,.14), rgba(244,114,182,.04)); }
+  .xp .name { color: #f9a8d4; }
+  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .web { border-color: rgba(56,189,248,.45); background: linear-gradient(90deg, rgba(56,189,248,.15), rgba(56,189,248,.04)); }
+  .web .name { color: #7dd3fc; }
+  .ag { border-color: rgba(167,139,250,.5); background: linear-gradient(90deg, rgba(167,139,250,.16), rgba(167,139,250,.05)); }
+  .ag .name { color: #c4b5fd; }
+  .iface { border-radius: 14px; padding: 13px 22px; text-align: center; font-weight: 700; font-size: 16px;
+    background: repeating-linear-gradient(135deg, rgba(255,255,255,.07) 0 10px, rgba(255,255,255,.03) 10px 20px);
+    border: 1.5px dashed rgba(255,255,255,.45); }
+  .iface span { font-weight: 500; color: var(--muted); }
+  .svc { border-color: rgba(251,191,36,.45); background: linear-gradient(90deg, rgba(251,191,36,.14), rgba(251,191,36,.04)); }
+  .svc .name { color: #fcd34d; }
+  .ker { border-color: rgba(148,163,184,.4); background: linear-gradient(90deg, rgba(148,163,184,.14), rgba(148,163,184,.04)); }
+  .ker .name { color: #cbd5e1; }
+  .side { display: flex; flex-direction: column; gap: 12px; }
+  .side .panel { padding: 16px 18px; }
+  .side h3 { font-size: 15px; margin-bottom: 6px; }
+  .now { display: inline-block; margin-top: 8px; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: rgba(52,211,153,.15); color: var(--ok); }
+</style></head>
+<body>
+<div class="card">
+  <div class="eyebrow">Architecture cible</div>
+  <h1>Cinq couches, une seule porte vers le système</h1>
+  <p class="lead">Les applications et les agents ne parlent jamais au noyau : tout passe par l'interface Hubio, décrite en WIT. C'est ce qui permettra de changer de noyau sans rien réécrire au-dessus.</p>
+
+  <div class="stack">
+    <div class="layers">
+      <div class="layer xp">
+        <div class="name"><span class="num">05</span>Experience Layer <span class="small" style="font-weight:500">en technologies Web</span></div>
+        <div class="chips"><span class="chip">Navigation par ressources et contextes</span><span class="chip">Dialogue avec les agents</span><span class="chip">Tâches et approbations</span><span class="chip">Surfaces spatiales, en option</span></div>
+      </div>
+      <div class="duo">
+        <div class="layer web">
+          <div class="name"><span class="num">04</span>Unified Web Runtime</div>
+          <div class="chips"><span class="chip">HTML · CSS · JS</span><span class="chip">WebAssembly</span><span class="chip">GPU et composition</span></div>
+        </div>
+        <div class="layer ag">
+          <div class="name"><span class="num">03</span>Agent Runtime</div>
+          <div class="chips"><span class="chip">Exécution des agents</span><span class="chip">Mémoires</span><span class="chip">Délégation</span><span class="chip">Multi-modèles</span></div>
+        </div>
+      </div>
+      <div class="iface">🔌 Interface Hubio <span>· spec WIT · capabilities <span class="mono">type:portée:action</span></span></div>
+      <div class="layer svc">
+        <div class="name"><span class="num">02</span>System Services <span class="small" style="font-weight:500">en Rust</span></div>
+        <div class="chips"><span class="chip">Identité et capabilities</span><span class="chip">Composants et cycle de vie</span><span class="chip">IPC et événements</span><span class="chip">Ressources et tâches</span><span class="chip">Audit et supervision</span></div>
+      </div>
+      <div class="layer ker">
+        <div class="name"><span class="num">01</span>Noyau et infrastructure</div>
+        <div class="chips"><span class="chip">Matériel</span><span class="chip">Mémoire</span><span class="chip">Processus</span><span class="chip">Stockage</span><span class="chip">Réseau</span><span class="chip">Isolation</span></div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <h3>Moteur Web</h3>
+        <p class="small">Servo, derrière le trait <span class="mono">UiEngine</span>. Repli : WPE WebKit.</p>
+        <span class="now">en essai</span>
+      </div>
+      <div class="panel">
+        <h3>Modèles IA</h3>
+        <p class="small">Locaux, cloud ou plusieurs à la fois. Aucun n'est indispensable.</p>
+      </div>
+      <div class="panel">
+        <h3>MCP</h3>
+        <p class="small">Un adaptateur pour les assistants externes, pas la fondation.</p>
+      </div>
+      <div class="panel" style="flex:1">
+        <h3>Noyau</h3>
+        <p class="small">Linux (Fedora bootc) des phases 1 à 3, puis Asterinas ou Redox en phase 4.</p>
+        <span class="now">Linux aujourd'hui</span>
+      </div>
+    </div>
+  </div>
+</div>
+</body></html>

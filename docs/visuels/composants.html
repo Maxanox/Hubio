@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : modèle de composants</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .types { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 30px; }
+  .type { border-radius: 18px; padding: 20px; border: 1px solid; }
+  .type .ic { font-size: 28px; }
+  .type b { display: block; font-size: 18px; margin: 10px 0 4px; }
+  .type p { font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .type code { display: inline-block; margin-top: 12px; font-family: "JetBrains Mono"; font-size: 12.5px; padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,.07); }
+  .t-app { border-color: rgba(244,114,182,.45); background: rgba(244,114,182,.08); }
+  .t-agent { border-color: rgba(167,139,250,.5); background: rgba(167,139,250,.10); }
+  .t-svc { border-color: rgba(251,191,36,.45); background: rgba(251,191,36,.08); }
+  .t-orch { border-color: rgba(56,189,248,.45); background: rgba(56,189,248,.08); }
+  .bridge { text-align: center; color: var(--muted); font-size: 14px; margin: 16px 0 12px; letter-spacing: .04em; }
+  .bridge::before, .bridge::after { content: ""; display: inline-block; width: 280px; height: 1px; background: var(--line); vertical-align: middle; margin: 0 14px; }
+  .prims { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .prim { border-radius: 14px; padding: 14px 16px; background: rgba(255,255,255,.04); border: 1px solid var(--line); }
+  .prim b { font-size: 15px; display: flex; gap: 8px; align-items: center; }
+  .prim span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+  .man { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  pre { font-family: "JetBrains Mono"; font-size: 13px; line-height: 1.6; color: #cbd5e1; }
+  .k { color: #7dd3fc; } .s { color: #86efac; } .c { color: #64748b; }
+  .cap { display: flex; gap: 6px; align-items: center; margin-top: 12px; font-family: "JetBrains Mono"; font-size: 20px; }
+  .cap span { padding: 8px 12px; border-radius: 10px; }
+</style></head>
+<body>
+<div class="card">
+  <div class="eyebrow">Un modèle de composants unifié</div>
+  <h1>Quatre sortes de composants, un même socle</h1>
+  <p class="lead">Applications, agents, services et orchestrateurs sont tous des composants. Ils partagent les mêmes primitives et se décrivent dans le même manifeste.</p>
+
+  <div class="types">
+    <div class="type t-app"><div class="ic">🖼️</div><b>Application</b><p>Interface et interactions, écrite avec les technologies Web.</p><code>kind = "app"</code></div>
+    <div class="type t-agent"><div class="ic">🤖</div><b>Agent</b><p>Raisonne, planifie et agit, même sans interface ouverte.</p><code>kind = "agent"</code></div>
+    <div class="type t-svc"><div class="ic">⚙️</div><b>Service</b><p>Des fonctions système ou métier offertes aux autres.</p><code>kind = "service"</code></div>
+    <div class="type t-orch"><div class="ic">🎼</div><b>Orchestrateur</b><p>Un agent qui a le droit de déléguer des tâches.</p><code>task:*:delegate</code></div>
+  </div>
+
+  <div class="bridge">reposent tous sur</div>
+
+  <div class="prims">
+    <div class="prim"><b>🪪 Identité</b><span>Chaque composant est identifié</span></div>
+    <div class="prim"><b>🔑 Capabilities</b><span>Rien sans droit explicite</span></div>
+    <div class="prim"><b>🔄 Cycle de vie</b><span>Démarrer, suspendre, arrêter</span></div>
+    <div class="prim"><b>📦 Ressources</b><span>Des objets adressables</span></div>
+    <div class="prim"><b>📣 Événements</b><span>Publiés et reçus, typés</span></div>
+    <div class="prim"><b>🔗 IPC</b><span>Une communication standard</span></div>
+    <div class="prim"><b>📋 Tâches</b><span>Le travail en cours, avec budget</span></div>
+    <div class="prim"><b>🤝 Délégation</b><span>Sans transmettre tous ses droits</span></div>
+    <div class="prim"><b>📜 Audit</b><span>Tout est tracé et vérifiable</span></div>
+    <div class="prim"><b>🙋 Approbation</b><span>L'humain valide le sensible</span></div>
+  </div>
+
+  <div class="man">
+    <div class="panel">
+      <pre><span class="c"># components/org.hubio.file-sorter/hubio.toml</span>
+<span class="k">id</span>      = <span class="s">"org.hubio.file-sorter"</span>
+<span class="k">name</span>    = <span class="s">"Rangement de fichiers"</span>
+<span class="k">version</span> = <span class="s">"0.1.0"</span>
+<span class="k">kind</span>    = <span class="s">"agent"</span>
+<span class="k">entry</span>   = <span class="s">"bin/file-sorter"</span>
+<span class="k">capabilities</span> = [<span class="s">"fs:~/Downloads:read"</span>, <span class="s">"fs:~/Downloads:move"</span>,
+                <span class="s">"fs:~/Documents:write"</span>]
+<span class="k">provides</span> = [<span class="s">"task:sort-files"</span>]</pre>
+    </div>
+    <div class="panel">
+      <b style="font-size:16px">Une capability, trois parties</b>
+      <div class="cap">
+        <span style="background:rgba(56,189,248,.15);color:#7dd3fc">fs</span>:
+        <span style="background:rgba(167,139,250,.16);color:#c4b5fd">~/Downloads</span>:
+        <span style="background:rgba(251,191,36,.14);color:#fcd34d">move</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px" class="small">
+        <div><b style="color:#7dd3fc">type</b><br>fichiers, ui, réseau, tâche…</div>
+        <div><b style="color:#c4b5fd">portée</b><br>sur quoi le droit s'applique</div>
+        <div><b style="color:#fcd34d">action</b><br>lire, déplacer, écrire…</div>
+      </div>
+      <p class="small" style="margin-top:14px">Sept champs, pas un de plus. Ce qui n'est pas déclaré est toujours refusé.</p>
+    </div>
+  </div>
+</div>
+</body></html>

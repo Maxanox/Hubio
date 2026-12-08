@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : graphe de ressources</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .wrap { display: grid; grid-template-columns: 1fr 300px; gap: 24px; margin-top: 24px; align-items: center; }
+  svg text { font-family: "Inter"; }
+  .side p { margin-bottom: 14px; }
+</style></head>
+<body>
+<div class="card">
+  <div class="eyebrow">Au-dessus des fichiers</div>
+  <h1>Un graphe de ressources et de relations</h1>
+  <p class="lead">Hubio relie les ressources entre elles. Le système de fichiers reste, mais les applications et les agents savent ce qui va avec quoi.</p>
+  <div class="wrap">
+    <svg viewBox="0 50 800 320" width="800" height="320" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="rgba(232,236,248,.6)"/></marker>
+        <marker id="v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a78bfa"/></marker>
+      </defs>
+      <g stroke="rgba(232,236,248,.38)" stroke-width="1.6" fill="none" marker-end="url(#a)">
+        <line x1="362" y1="174" x2="266" y2="114"/>
+        <line x1="368" y1="234" x2="292" y2="306"/>
+        <line x1="538" y1="90" x2="274" y2="90"/>
+        <line x1="690" y1="226" x2="642" y2="116"/>
+        <line x1="180" y1="114" x2="112" y2="174"/>
+        <line x1="82" y1="306" x2="86" y2="226"/>
+      </g>
+      <line x1="560" y1="304" x2="440" y2="228" stroke="#a78bfa" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#v)"/>
+      <g font-size="12.5" fill="#9aa5c4" text-anchor="middle">
+        <text x="335" y="134">contient</text><text x="355" y="285">contient</text>
+        <text x="406" y="80">modifie</text><text x="700" y="170">concerne</text>
+        <text x="120" y="135">implémente</text><text x="55" y="270">décrit</text>
+        <text x="535" y="255" fill="#c4b5fd">travaille sur</text>
+      </g>
+      <g font-weight="600" font-size="15" text-anchor="middle">
+        <circle cx="400" cy="200" r="46" fill="#0b1020" stroke="#fbbf24" stroke-width="2.5"/><text x="400" y="196" fill="#fcd34d">📁</text><text x="400" y="218" fill="#fcd34d">Projet</text>
+        <rect x="150" y="68" width="120" height="44" rx="12" fill="#111833" stroke="#38bdf8"/><text x="210" y="95" fill="#7dd3fc" font-family="JetBrains Mono">main.rs</text>
+        <rect x="190" y="308" width="140" height="44" rx="12" fill="#111833" stroke="#38bdf8"/><text x="260" y="335" fill="#7dd3fc" font-family="JetBrains Mono">README.md</text>
+        <rect x="540" y="68" width="160" height="44" rx="12" fill="#111833" stroke="#94a3b8"/><text x="620" y="95" fill="#cbd5e1">Commit a1b2c3</text>
+        <rect x="640" y="228" width="120" height="44" rx="12" fill="#111833" stroke="#f472b6"/><text x="700" y="255" fill="#f9a8d4">Ticket 42</text>
+        <rect x="15" y="178" width="150" height="44" rx="12" fill="#111833" stroke="#34d399"/><text x="90" y="205" fill="#6ee7b7">Fonctionnalité</text>
+        <rect x="5" y="308" width="150" height="44" rx="12" fill="#111833" stroke="#34d399"/><text x="80" y="335" fill="#6ee7b7">Documentation</text>
+        <rect x="515" y="306" width="170" height="48" rx="24" fill="rgba(167,139,250,.18)" stroke="#a78bfa" stroke-width="2"/><text x="600" y="335" fill="#c4b5fd">🤖 Agent de dev</text>
+      </g>
+    </svg>
+    <div class="side">
+      <p class="small"><b style="color:var(--text)">Une couche en plus</b>, pas un remplacement : les fichiers restent des fichiers.</p>
+      <p class="small"><b style="color:var(--text)">Du contexte pour tous.</b> Un agent qui corrige le ticket 42 retrouve le commit, les fichiers et la documentation liés.</p>
+      <p class="small"><b style="color:var(--text)">Toujours sous capabilities.</b> Voir une relation ne donne pas le droit d'ouvrir la ressource.</p>
+    </div>
+  </div>
+</div>
+</body></html>

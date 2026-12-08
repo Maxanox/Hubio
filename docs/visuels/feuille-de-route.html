@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : feuille de route</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .track { position: relative; margin-top: 44px; }
+  .rail { position: absolute; top: 22px; left: 30px; right: 30px; height: 4px; border-radius: 4px;
+    background: linear-gradient(90deg, var(--ok) 0 14%, rgba(255,255,255,.15) 14%); }
+  .phases { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; position: relative; }
+  .ph { position: relative; }
+  .pin { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; font-family: "Inter Display"; font-size: 20px;
+    background: #0f1630; border: 3px solid rgba(255,255,255,.25); margin-bottom: 18px; }
+  .ph.cur .pin { border-color: var(--ok); color: var(--ok); box-shadow: 0 0 0 8px rgba(52,211,153,.15); }
+  .ph .box { border-radius: 18px; padding: 20px; border: 1px solid var(--line); background: rgba(255,255,255,.04); min-height: 300px; }
+  .ph.cur .box { border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.07); }
+  .ph h3 { font-size: 18px; }
+  .ph .goal { font-size: 13.5px; color: var(--muted); margin: 6px 0 14px; line-height: 1.45; }
+  .ph ul { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+  .ph li { font-size: 14px; padding-left: 18px; position: relative; }
+  .ph li::before { content: ""; position: absolute; left: 0; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--c, rgba(255,255,255,.35)); }
+  .here { position: absolute; top: -34px; left: 0; font-size: 12px; font-weight: 700; color: var(--ok); background: rgba(52,211,153,.15); padding: 4px 10px; border-radius: 8px; }
+  .p2 { --c: var(--sys); } .p3 { --c: var(--agent); } .p4 { --c: var(--kernel); } .cur { --c: var(--ok); }
+</style></head>
+<body>
+<div class="card">
+  <div class="eyebrow">La feuille de route</div>
+  <h1>Valider le paradigme d'abord, s'émanciper de Linux ensuite</h1>
+  <p class="lead">Écrire d'un coup un noyau, un moteur Web, un runtime d'agents et une nouvelle interface serait hors de portée. Hubio avance par étapes, chacune validant la suivante.</p>
+  <div class="track">
+    <div class="rail"></div>
+    <div class="phases">
+      <div class="ph cur">
+        <div class="pin">1</div><span class="here">● nous sommes ici</span>
+        <div class="box"><h3>Prototype du paradigme</h3><p class="goal">Montrer qu'une expérience unifiée tient debout.</p>
+          <ul><li>Linux : Fedora bootc 45</li><li>Shell Web avec Servo</li><li>Manifeste et capabilities</li><li>Un agent avec approbation et audit</li><li>Tranche verticale dans QEMU</li></ul></div>
+      </div>
+      <div class="ph p2">
+        <div class="pin">2</div>
+        <div class="box"><h3>Runtime de composants</h3><p class="goal">Valider le socle commun.</p>
+          <ul><li>Composants WebAssembly, Wasmtime et WIT</li><li>Isolation par composant</li><li>Événements et cycle de vie</li><li>Compositeur Smithay</li></ul></div>
+      </div>
+      <div class="ph p3">
+        <div class="pin">3</div>
+        <div class="box"><h3>Intégration agentique</h3><p class="goal">Un agent qui accomplit des tâches complexes avec les capacités natives de l'OS.</p>
+          <ul><li>Runtime d'agents multi-modèles</li><li>Mémoires et délégation</li><li>Orchestration multi-agents</li><li>Adaptateur MCP</li></ul></div>
+      </div>
+      <div class="ph p4">
+        <div class="pin">4</div>
+        <div class="box"><h3>Autonomie système</h3><p class="goal">Remplacer Linux pièce par pièce par du Rust.</p>
+          <ul><li>Asterinas, en tête</li><li>ou Redox</li><li>Rien au-dessus ne change, grâce à l'interface Hubio</li></ul></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body></html>

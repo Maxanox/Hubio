@@ -1,0 +1,43 @@
+/* Feuille de style commune des visuels du README.
+   Chaque page contient un seul .card, capturé par capture.js. */
+:root {
+  --bg: #0b1020;
+  --bg2: #111833;
+  --panel: rgba(255, 255, 255, 0.04);
+  --line: rgba(255, 255, 255, 0.10);
+  --text: #e8ecf8;
+  --muted: #9aa5c4;
+  --web: #38bdf8;      /* le Web */
+  --agent: #a78bfa;    /* les agents */
+  --sys: #fbbf24;      /* les services système */
+  --kernel: #94a3b8;   /* le noyau */
+  --ok: #34d399;
+  --ask: #fbbf24;
+  --no: #f87171;
+  --app: #f472b6;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: transparent; }
+body { font-family: "Inter", sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; }
+.card {
+  width: 1200px;
+  padding: 48px 56px;
+  border-radius: 28px;
+  background:
+    radial-gradient(900px 400px at 0% 0%, rgba(56, 189, 248, 0.14), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, rgba(167, 139, 250, 0.16), transparent 60%),
+    linear-gradient(160deg, var(--bg2), var(--bg));
+  border: 1px solid var(--line);
+  overflow: hidden;
+  position: relative;
+}
+.eyebrow { font-size: 14px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--web); }
+h1 { font-family: "Inter Display", "Inter", sans-serif; font-weight: 700; font-size: 34px; letter-spacing: -.01em; margin: 8px 0 6px; }
+.lead { color: var(--muted); font-size: 17px; line-height: 1.5; max-width: 900px; }
+.mono { font-family: "JetBrains Mono", monospace; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  background: rgba(255,255,255,.06); border: 1px solid var(--line); color: var(--text); }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.small { font-size: 14px; color: var(--muted); line-height: 1.45; }
+.grad { background: linear-gradient(90deg, var(--web), var(--agent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
