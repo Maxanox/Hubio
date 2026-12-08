@@ -35,16 +35,35 @@ jobs:
       - name: Construire l'image conteneur
         run: sudo podman build -f os/Containerfile -t localhost/hubio:ci .
 
+      # bootc-image-builder d'abord (sans AppArmor, qui refuse ses montages sur
+      # les runners Ubuntu) ; en repli, bootc install to-disk sur une image brute.
       - name: Fabriquer le disque qcow2
         run: |
-          mkdir -p output
-          sudo podman run --rm --privileged --pull=newer \
-            --security-opt label=type:unconfined_t \
-            -v ./os/config.toml:/config.toml:ro \
-            -v ./output:/output \
-            -v /var/lib/containers/storage:/var/lib/containers/storage \
-            quay.io/centos-bootc/bootc-image-builder:latest \
-            --type qcow2 --rootfs xfs --local localhost/hubio:ci
+          mkdir -p output/qcow2
+          if sudo podman run --rm --privileged --pull=newer \
+              --security-opt label=type:unconfined_t \
+              --security-opt apparmor=unconfined \
+              -v ./os/config.toml:/config.toml:ro \
+              -v ./output:/output \
+              -v /var/lib/containers/storage:/var/lib/containers/storage \
+              quay.io/centos-bootc/bootc-image-builder:latest \
+              --type qcow2 --rootfs xfs --local localhost/hubio:ci; then
+            echo "disque fait par bootc-image-builder"
+          else
+            echo "::warning::bootc-image-builder a échoué, repli sur bootc install to-disk"
+            truncate -s 12G output/disk.raw
+            sudo podman run --rm --privileged --pid=host \
+              --security-opt label=type:unconfined_t \
+              --security-opt apparmor=unconfined \
+              -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
+              -v ./output:/output \
+              localhost/hubio:ci \
+              bootc install to-disk --via-loopback --generic-image --filesystem xfs \
+                --karg console=ttyS0,115200 /output/disk.raw
+            sudo apt-get install -y qemu-utils
+            qemu-img convert -O qcow2 output/disk.raw output/qcow2/disk.qcow2
+            rm output/disk.raw
+          fi
           sudo chown -R "$USER" output
           ls -la output/qcow2
 
