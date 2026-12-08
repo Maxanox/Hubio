@@ -10,7 +10,8 @@ passer au repli WPE WebKit. L'essai porte sur `crates/hubio-shell`, option
   déjà de référence (et de test du pont sans moteur Web).
 - `engine/servo.rs` : fenêtre winit + WebView, adaptée de l'exemple officiel
   `winit_minimal` de Servo 0.8, avec l'interception des requêtes `hubio://`
-  par `WebViewDelegate::load_web_resource`.
+  par `WebViewDelegate::load_web_resource`. Compile et affiche l'interface
+  (voir le journal plus bas).
 - `ui/index.html` : l'interface du prototype (tâches, approbations, audit), qui
   ne parle au cœur que par `fetch("hubio://core/…")`.
 
@@ -31,3 +32,23 @@ deuxième semaine. Le trait `UiEngine` ne bouge pas : seul un nouveau fichier
 ## Journal
 
 Notez ici les résultats datés de chaque critère.
+
+### 2026-12-08 : premier passage (conteneur Ubuntu 24.04, Xvfb, rendu logiciel Mesa)
+
+- **Critère 1, réussi.** `cargo build -p hubio-shell --features servo` passe du
+  premier coup avec Rust 1.97, sans avertissement : 4 min 50 sur 4 cœurs
+  (619 crates, mozjs compris), binaire de debug de 1,3 Go. Reste à refaire sur
+  Fedora 45 et en `--release`. À l'exécution il manquait seulement
+  `libxkbcommon-x11` (pour winit sous X11) et `libegl1`.
+- **Critère 2, réussi.** Servo transmet bien les requêtes vers le schéma
+  inconnu `hubio://` à `load_web_resource` : `hubio://ui/` s'affiche, sans
+  passer par `protocol_registry`.
+- **Critère 3, réussi.** `fetch("hubio://core/ping")` répond depuis la page :
+  l'en-tête affiche « cœur 0.1.0 » (capture : `img/essai-servo-2026-12-08.png`).
+- **Critère 5, pas encore.** Le moteur ne transmet pas encore la souris ni le
+  clavier à la WebView (l'exemple de départ ne gérait que la molette) : un clic
+  sur « Créer » ne fait rien. Prochaine étape : convertir les événements winit
+  en `InputEvent` de Servo, comme le fait servoshell.
+- **Critère 4** : pas encore tenté (il faut l'image Fedora et QEMU).
+
+![Interface Hubio rendue par Servo](img/essai-servo-2026-12-08.png)

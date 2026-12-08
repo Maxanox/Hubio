@@ -4,11 +4,9 @@
 //! winit, une WebView, et l'interception des requêtes `hubio://` par
 //! `WebViewDelegate::load_web_resource`.
 //!
-//! État : écrit d'après l'API publiée, pas encore compilé ni lancé. Le faire
-//! tourner est la première étape de l'essai (voir `docs/essai-servo.md`). Une
-//! question ouverte précise : Servo transmet-il à `load_web_resource` les
-//! requêtes vers un schéma qu'il ne connaît pas ? Sinon, il faudra passer par
-//! `ServoBuilder::protocol_registry` et un `ProtocolHandler`.
+//! État (8 décembre 2026) : compile, affiche `hubio://ui/` et sert les
+//! `fetch("hubio://core/…")` de la page. Manque la transmission de la souris
+//! et du clavier à la WebView. Voir `docs/essai-servo.md`.
 
 use std::cell::RefCell;
 use std::rc::Rc;

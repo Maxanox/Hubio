@@ -19,7 +19,7 @@ FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 
 # Pas d'environnement de bureau : cage (compositeur Wayland kiosque) suffit pour
 # afficher le shell en plein écran.
-RUN dnf -y install cage mesa-dri-drivers fontconfig dejavu-sans-fonts && dnf clean all
+RUN dnf -y install cage mesa-dri-drivers mesa-libEGL libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
 
 COPY --from=build /src/target/release/hubiod /usr/bin/hubiod
 COPY --from=build /src/target/release/hubio-shell /usr/bin/hubio-shell
