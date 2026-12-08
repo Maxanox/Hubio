@@ -1,0 +1,2 @@
+# Console série en plus de l'écran : sert au démarrage dans QEMU et en CI.
+kargs = ["console=tty0", "console=ttyS0,115200"]
