@@ -1,0 +1,6 @@
+# Configuration de bootc-image-builder pour l'image de développement QEMU.
+# Remplacez la clé par la vôtre (ou passez par os/build.sh qui la lit).
+[[customizations.user]]
+name = "admin"
+groups = ["wheel"]
+key = "REMPLACER_PAR_VOTRE_CLE_SSH_PUBLIQUE"

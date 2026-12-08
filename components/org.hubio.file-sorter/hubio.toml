@@ -1,0 +1,14 @@
+# L'agent de la tranche verticale : il range ~/Downloads dans ~/Documents.
+# Il lit librement, mais chaque déplacement passe par la politique d'autonomie
+# (par défaut « demander ») et finit dans le journal d'audit.
+id = "org.hubio.file-sorter"
+name = "Rangement de fichiers"
+version = "0.1.0"
+kind = "agent"
+entry = "bin/file-sorter"
+capabilities = [
+  "fs:~/Downloads:read",
+  "fs:~/Downloads:move",
+  "fs:~/Documents:write",
+]
+provides = ["task:sort-files"]

@@ -1,0 +1,280 @@
+//! Le pont entre l'interface et le cœur : traduit une URL `hubio://` en réponse.
+//!
+//! - `hubio://core/<méthode>?params=<JSON encodé>` appelle le cœur. Seules les
+//!   méthodes de l'utilisateur passent (créer ou arrêter une tâche, approuver,
+//!   lire l'audit…) : une page ne peut pas se faire passer pour un agent.
+//! - `hubio://ui/<chemin>` sert les fichiers de l'interface du shell.
+//! - `hubio://app/<id du composant>/<chemin>` sert les fichiers d'une app.
+//!
+//! Seulement GET : l'interception de Servo ne donne pas le corps des requêtes.
+//! Ce pont ne doit servir qu'à l'interface écrite par Hubio, jamais au Web tiers.
+
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+
+use hubio_core::Core;
+use hubio_core::client::CoreClient;
+use hubio_core::protocol::{Request, Response};
+
+/// Méthodes du cœur ouvertes à l'interface.
+pub const UI_METHODS: &[&str] = &[
+    "ping",
+    "list_components",
+    "create_task",
+    "cancel_task",
+    "list_tasks",
+    "list_pending",
+    "resolve",
+    "request_status",
+    "audit_tail",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeResponse {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+}
+
+impl BridgeResponse {
+    fn json(status: u16, value: &impl serde::Serialize) -> Self {
+        Self {
+            status,
+            content_type: "application/json",
+            body: serde_json::to_vec(value).expect("JSON sérialisable"),
+        }
+    }
+
+    fn error(status: u16, msg: impl std::fmt::Display) -> Self {
+        Self::json(status, &Response::err(msg))
+    }
+}
+
+/// Lien vers le cœur : par la socket de `hubiod`, ou un cœur dans le processus
+/// (développement, tests).
+pub enum CoreLink {
+    Socket(CoreClient),
+    InProcess(Box<Core>),
+}
+
+impl CoreLink {
+    fn call(&mut self, request: Request) -> anyhow::Result<Response> {
+        match self {
+            CoreLink::Socket(client) => client.call(&request),
+            CoreLink::InProcess(core) => Ok(core.handle(request)),
+        }
+    }
+}
+
+pub struct Bridge {
+    core: Mutex<CoreLink>,
+    ui_root: PathBuf,
+    components_root: PathBuf,
+}
+
+impl Bridge {
+    pub fn new(
+        core: CoreLink,
+        ui_root: impl Into<PathBuf>,
+        components_root: impl Into<PathBuf>,
+    ) -> Self {
+        Self {
+            core: Mutex::new(core),
+            ui_root: ui_root.into(),
+            components_root: components_root.into(),
+        }
+    }
+
+    pub fn is_hubio_url(url: &str) -> bool {
+        url.starts_with("hubio://")
+    }
+
+    pub fn handle(&self, url: &str) -> BridgeResponse {
+        let Some(rest) = url.strip_prefix("hubio://") else {
+            return BridgeResponse::error(400, "pas une URL hubio://");
+        };
+        let (rest, _fragment) = rest.split_once('#').unwrap_or((rest, ""));
+        let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let (host, path) = path.split_once('/').unwrap_or((path, ""));
+        match host {
+            "core" => self.core_call(path, query),
+            "ui" => serve_file(&self.ui_root, path),
+            "app" => {
+                let (id, file) = path.split_once('/').unwrap_or((path, ""));
+                if id.parse::<hubio_manifest::ComponentId>().is_err() {
+                    return BridgeResponse::error(
+                        400,
+                        format!("identifiant de composant invalide : {id}"),
+                    );
+                }
+                serve_file(&self.components_root.join(id), file)
+            }
+            other => BridgeResponse::error(404, format!("hôte hubio:// inconnu : {other}")),
+        }
+    }
+
+    fn core_call(&self, method: &str, query: &str) -> BridgeResponse {
+        if !UI_METHODS.contains(&method) {
+            return BridgeResponse::error(
+                403,
+                format!("méthode non ouverte à l'interface : {method}"),
+            );
+        }
+        let params = query
+            .split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .find(|(k, _)| *k == "params")
+            .map(|(_, v)| percent_decode(v));
+        let mut request = serde_json::json!({ "method": method });
+        if let Some(params) = params {
+            match params.and_then(|p| {
+                serde_json::from_str::<serde_json::Value>(&p).map_err(|e| e.to_string())
+            }) {
+                Ok(p) => request["params"] = p,
+                Err(e) => return BridgeResponse::error(400, format!("params illisibles : {e}")),
+            }
+        }
+        let request: Request = match serde_json::from_value(request) {
+            Ok(r) => r,
+            Err(e) => return BridgeResponse::error(400, format!("requête invalide : {e}")),
+        };
+        let response = self.core.lock().expect("verrou du lien").call(request);
+        match response {
+            Ok(r) => BridgeResponse::json(if r.ok { 200 } else { 422 }, &r),
+            Err(e) => BridgeResponse::error(502, format!("cœur injoignable : {e}")),
+        }
+    }
+}
+
+fn serve_file(root: &Path, path: &str) -> BridgeResponse {
+    let path = match percent_decode(path) {
+        Ok(p) => p,
+        Err(e) => return BridgeResponse::error(400, e),
+    };
+    let relative = Path::new(if path.is_empty() { "index.html" } else { &path });
+    if relative
+        .components()
+        .any(|c| !matches!(c, Component::Normal(_)))
+    {
+        return BridgeResponse::error(403, "chemin refusé");
+    }
+    let full = root.join(relative);
+    match std::fs::read(&full) {
+        Ok(body) => BridgeResponse {
+            status: 200,
+            content_type: content_type(&full),
+            body,
+        },
+        Err(_) => BridgeResponse::error(404, format!("introuvable : {path}")),
+    }
+}
+
+fn content_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("json") => "application/json",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("wasm") => "application/wasm",
+        _ => "application/octet-stream",
+    }
+}
+
+fn percent_decode(s: &str) -> Result<String, String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = s.get(i + 1..i + 3).ok_or("échappement % tronqué")?;
+                out.push(u8::from_str_radix(hex, 16).map_err(|_| "échappement % invalide")?);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_err(|_| "UTF-8 invalide".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use hubio_core::audit::AuditLog;
+    use hubio_core::policy::Policy;
+
+    use super::*;
+
+    fn bridge() -> (Bridge, tempfile::TempDir) {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(repo.join("components")).unwrap();
+        let ui = tempfile::tempdir().unwrap();
+        std::fs::write(ui.path().join("index.html"), "<h1>Hubio</h1>").unwrap();
+        let b = Bridge::new(
+            CoreLink::InProcess(Box::new(core)),
+            ui.path(),
+            repo.join("components"),
+        );
+        (b, ui)
+    }
+
+    fn json(r: &BridgeResponse) -> serde_json::Value {
+        serde_json::from_slice(&r.body).unwrap()
+    }
+
+    #[test]
+    fn calls_the_core() {
+        let (b, _ui) = bridge();
+        let r = b.handle("hubio://core/ping");
+        assert_eq!(r.status, 200);
+        assert_eq!(json(&r)["result"]["pong"], true);
+
+        let params = "%7B%22description%22%3A%22Ranger%22%2C%22budget%22%3A3%7D";
+        let r = b.handle(&format!("hubio://core/create_task?params={params}"));
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(json(&r)["result"]["budget"], 3);
+        assert_eq!(
+            b.handle("hubio://core/cancel_task?params=%7B%22task%22%3A99%7D")
+                .status,
+            422
+        );
+    }
+
+    #[test]
+    fn ui_cannot_impersonate_an_agent() {
+        let (b, _ui) = bridge();
+        assert_eq!(
+            b.handle("hubio://core/request_capability?params=%7B%7D")
+                .status,
+            403
+        );
+        assert_eq!(b.handle("hubio://core/report").status, 403);
+    }
+
+    #[test]
+    fn serves_files_without_escaping_the_root() {
+        let (b, _ui) = bridge();
+        let r = b.handle("hubio://ui/");
+        assert_eq!(
+            (r.status, r.content_type),
+            (200, "text/html; charset=utf-8")
+        );
+        assert_eq!(
+            b.handle("hubio://app/org.hubio.hello/index.html").status,
+            200
+        );
+        assert_eq!(b.handle("hubio://ui/../Cargo.toml").status, 403);
+        assert_eq!(b.handle("hubio://ui/%2e%2e/Cargo.toml").status, 403);
+        assert_eq!(b.handle("hubio://app/../x").status, 400);
+        assert_eq!(b.handle("hubio://nope/").status, 404);
+    }
+}

@@ -1,0 +1,89 @@
+// Interface de Hubio, version 0.1 (prototype).
+//
+// C'est la spec de référence. Dans le prototype, le transport est du JSON sur
+// une socket Unix (voir crates/hubio-core/src/protocol.rs, qui suit ce fichier
+// à la main). En phase 2, les composants WASM l'utiliseront directement via
+// Wasmtime. Aucune app ni aucun agent ne parle à Linux en dehors de cette
+// interface : c'est ce qui permettra de changer de noyau en phase 4.
+
+package hubio:core@0.1.0;
+
+interface types {
+    /// Notation DNS inversée, par exemple "org.hubio.file-sorter".
+    type component-id = string;
+    /// "type:portée:action", par exemple "fs:~/Downloads:read".
+    type capability = string;
+    type task-id = u64;
+    type request-id = u64;
+
+    enum task-state { running, cancelled }
+
+    record task {
+        id: task-id,
+        description: string,
+        budget: u32,
+        used: u32,
+        state: task-state,
+    }
+
+    /// Réponse à une demande de capability.
+    variant request-state {
+        allowed(verdict),
+        pending(verdict),
+        denied(verdict),
+    }
+
+    record verdict {
+        request: request-id,
+        reason: string,
+    }
+
+    enum outcome { done, failed }
+
+    record pending-request {
+        request: request-id,
+        task: task-id,
+        component: component-id,
+        capability: capability,
+        reason: string,
+    }
+
+    record audit-entry {
+        seq: u64,
+        ts-ms: u64,
+        actor: string,
+        /// Événement en JSON (le schéma se fixera après le prototype).
+        event: string,
+        prev: string,
+        hash: string,
+    }
+}
+
+/// Ce qu'un agent ou un service peut demander au cœur.
+interface component {
+    use types.{component-id, capability, task-id, request-id, request-state, outcome};
+
+    request-capability: func(component: component-id, task: task-id, capability: capability, reason: string) -> result<request-state, string>;
+    request-status: func(request: request-id) -> result<request-state, string>;
+    report: func(component: component-id, request: request-id, outcome: outcome, detail: string) -> result<_, string>;
+}
+
+/// Ce que l'interface de l'utilisateur peut demander au cœur.
+interface user {
+    use types.{task, task-id, request-id, request-state, pending-request, audit-entry};
+
+    create-task: func(description: string, budget: u32) -> result<task, string>;
+    cancel-task: func(task: task-id) -> result<task, string>;
+    list-tasks: func() -> list<task>;
+    list-pending: func() -> list<pending-request>;
+    resolve: func(request: request-id, approve: bool) -> result<request-state, string>;
+    audit-tail: func(limit: u32) -> list<audit-entry>;
+}
+
+world agent {
+    import component;
+}
+
+world shell {
+    import user;
+}

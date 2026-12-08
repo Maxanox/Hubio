@@ -1,0 +1,17 @@
+# Pas encore activé : il attend que le moteur Servo tourne (essai Servo).
+[Unit]
+Description=Hubio : shell plein écran sous cage
+After=hubiod.service systemd-user-sessions.service
+Requires=hubiod.service
+
+[Service]
+User=hubio-shell
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+Environment=HUBIO_SOCKET=/run/hubio/hubio.sock
+ExecStart=/usr/bin/cage -- /usr/bin/hubio-shell --engine servo --ui /usr/share/hubio/ui --components /usr/share/hubio/components
+Restart=on-failure
+
+[Install]
+WantedBy=graphical.target
