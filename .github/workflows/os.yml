@@ -1,15 +1,15 @@
 name: Image système
 
 # Construit l'image Fedora bootc, en fait un disque qcow2, le démarre dans QEMU
-# et vérifie que le cœur et le shell démarrent. Long (compilation de Servo) :
-# lancé à la main, ou quand os/ change.
+# et vérifie que le cœur et le shell démarrent. Lancé à la main, ou quand os/
+# change. La première compilation de Servo est longue ; ensuite, cache Cargo.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["os/**", ".github/workflows/os.yml"]
+    paths: ["os/**", ".github/workflows/os.yml", ".containerignore"]
   pull_request:
-    paths: ["os/**", ".github/workflows/os.yml"]
+    paths: ["os/**", ".github/workflows/os.yml", ".containerignore"]
 
 jobs:
   image:
@@ -32,8 +32,43 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
 
+      # Les binaires (Servo compris) sont compilés dans un Fedora 45 avec un
+      # cache Cargo gardé d'une exécution à l'autre : seul le code Hubio modifié
+      # est recompilé. Le cache est enregistré juste après la compilation, même
+      # si le démarrage échoue ensuite.
+      - name: Restaurer le cache Cargo
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-cache
+          key: os-cargo-f45-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            os-cargo-f45-${{ hashFiles('Cargo.lock') }}-
+            os-cargo-f45-
+
+      - name: Compiler les binaires (Fedora 45)
+        run: |
+          mkdir -p .ci-cache/cargo .ci-cache/target
+          sudo podman run --rm -v "$PWD":/src:z -w /src \
+            -e CARGO_HOME=/src/.ci-cache/cargo -e CARGO_TARGET_DIR=/src/.ci-cache/target \
+            registry.fedoraproject.org/fedora:45 os/build-bins.sh os/prebuilt
+          sudo chown -R "$USER" .ci-cache os/prebuilt
+          # Les sources extraites se refont depuis les archives : pas la peine
+          # de les garder dans le cache.
+          rm -rf .ci-cache/cargo/registry/src
+          du -sh .ci-cache
+
+      - name: Enregistrer le cache Cargo
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-cache
+          key: os-cargo-f45-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+
       - name: Construire l'image conteneur
-        run: sudo podman build -f os/Containerfile -t localhost/hubio:ci .
+        run: |
+          sudo podman build --skip-unused-stages=true --build-arg HUBIO_BIN=prebuilt \
+            -f os/Containerfile -t localhost/hubio:ci .
 
       - name: Installer QEMU
         run: |
