@@ -2,7 +2,9 @@
 
 Version 1, 8 décembre 2026. Auteur : architecture technique. Pour décision de Maxence.
 
-Ce document suit la décision « Agents et modèles IA » de `docs/decisions.md` et les deux états de l'art validés (gateway agents ; boucle, modèle local et harnesses tiers). Il s'appuie sur le code tel qu'il est aujourd'hui dans le dépôt. Rien n'y est encore implémenté : tout ce qui suit est une proposition.
+Ce document suit la décision « Agents et modèles IA » de `docs/decisions.md` et les deux états de l'art validés (gateway agents ; boucle, modèle local et harnesses tiers). Il s'appuie sur le code tel qu'il était le 8 décembre 2026 dans le dépôt.
+
+**Avancement** : étape 0 faite (crate `hubio-protocol`, `Core::begin` et verrou relâché hors décision, politique à refus prioritaire, portées avec `..` refusées).
 
 Vocabulaire :
 

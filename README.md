@@ -163,6 +163,7 @@ démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
 | Dossier | Rôle |
 |---|---|
 | [`crates/hubio-manifest`](crates/hubio-manifest) | Lecture et validation de `hubio.toml` et des capabilities `type:portée:action` |
+| [`crates/hubio-protocol`](crates/hubio-protocol) | Les messages du protocole (JSON sur socket Unix) et le client synchrone, pour parler au cœur sans dépendre de lui |
 | [`crates/hubio-core`](crates/hubio-core) | Le cœur : politique d'autonomie, tâches et budgets, audit chaîné, IPC JSON sur socket Unix, démon `hubiod` |
 | [`crates/hubio-agent-sorter`](crates/hubio-agent-sorter) | L'agent de la tranche verticale : range `~/Downloads` dans `~/Documents`, chaque déplacement approuvé et audité |
 | [`crates/hubio-shell`](crates/hubio-shell) | Le shell : moteur Web derrière le trait `UiEngine` (Servo en essai, WPE WebKit en repli), pont `hubio://` vers le cœur |

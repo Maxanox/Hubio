@@ -1,6 +1,18 @@
 //! État du cœur et traitement des requêtes, sans aucune entrée-sortie réseau
 //! (le transport est dans [`crate::server`]).
 //!
+//! Le traitement d'une requête se fait en trois temps, pour que le verrou du
+//! cœur ne soit jamais tenu pendant une entrée-sortie longue (outil, appel de
+//! modèle, attente) :
+//! 1. [`Core::begin`], sous verrou : décider, réserver, journaliser ;
+//! 2. hors verrou, le serveur exécute ce que [`Step`] lui demande ;
+//! 3. sous verrou, `Core::finish_*` conclut (résultat, règlement, journal).
+//!
+//! Aujourd'hui toutes les requêtes se règlent au premier temps
+//! ([`Step::Reply`]). Les variantes `RunTool`, `RunModel` et `Wait` arrivent
+//! avec le courtier, `hubio-modeld` et les tâches durables
+//! (voir `docs/architecture-harness.md`, section 2.5).
+//!
 //! Limite connue du prototype : le cœur croit le champ `component` des
 //! requêtes. Plus tard, chaque composant tournera dans son unité systemd et le
 //! cœur l'identifiera par les identifiants du pair de la socket (SO_PEERCRED).
@@ -43,6 +55,13 @@ pub struct PendingRequest {
     pub component: ComponentId,
     pub capability: Capability,
     pub reason: String,
+}
+
+/// Ce que le serveur doit faire après [`Core::begin`].
+#[derive(Debug)]
+pub enum Step {
+    /// La requête est réglée : renvoyer cette réponse.
+    Reply(Response),
 }
 
 pub struct Core {
@@ -94,11 +113,21 @@ impl Core {
         Ok(n)
     }
 
-    /// Traite une requête. Les erreurs deviennent des réponses `ok: false`.
-    pub fn handle(&mut self, request: Request) -> Response {
-        match self.dispatch(request) {
+    /// Premier temps du traitement, sous verrou. Ne fait aucune entrée-sortie
+    /// longue : ce qui en demande est rendu au serveur sous forme de [`Step`].
+    pub fn begin(&mut self, request: Request) -> Step {
+        Step::Reply(match self.dispatch(request) {
             Ok(r) => r,
             Err(e) => Response::err(e),
+        })
+    }
+
+    /// Traite une requête de bout en bout, sans relâcher `&mut self`.
+    /// Pour les tests et le cœur embarqué du shell (`--embedded-core`). Les
+    /// erreurs deviennent des réponses `ok: false`.
+    pub fn handle(&mut self, request: Request) -> Response {
+        match self.begin(request) {
+            Step::Reply(r) => r,
         }
     }
 
