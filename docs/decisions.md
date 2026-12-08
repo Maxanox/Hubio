@@ -16,6 +16,9 @@ avant le prototype ».
 4. **Manifeste** : `hubio.toml` à sept champs (`id`, `name`, `version`, `kind`,
    `entry`, `capabilities`, `provides`). Capability = `type:portée:action`.
    Un orchestrateur est un agent qui détient `task:*:delegate`.
+   Amendée le 8 décembre 2026 : un agent déclaratif ajoute une table
+   `[agent]` et peut avoir un `.md` comme `entry` (voir
+   `docs/architecture-harness.md`).
 5. **Autonomie** : réponse par capability (autorisé, demander, refusé), défauts
    par classe d'action, tâche toujours créée par l'utilisateur, budget d'actions
    par tâche, arrêt possible à tout moment.
