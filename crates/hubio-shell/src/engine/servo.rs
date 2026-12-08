@@ -4,24 +4,27 @@
 //! winit, une WebView, et l'interception des requêtes `hubio://` par
 //! `WebViewDelegate::load_web_resource`.
 //!
-//! État (8 décembre 2026) : compile, affiche `hubio://ui/` et sert les
-//! `fetch("hubio://core/…")` de la page. Manque la transmission de la souris
-//! et du clavier à la WebView. Voir `docs/essai-servo.md`.
+//! État (8 décembre 2026) : compile, affiche `hubio://ui/`, sert les
+//! `fetch("hubio://core/…")` de la page, et transmet souris, molette et
+//! clavier à la WebView. Voir `docs/essai-servo.md`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use http::header::{CONTENT_TYPE, HeaderValue};
 use http::{HeaderMap, StatusCode};
 use servo::{
-    EventLoopWaker, RenderingContext, Servo, ServoBuilder, WebResourceLoad, WebResourceResponse,
-    WebView, WebViewBuilder, WebViewDelegate, WindowRenderingContext,
+    Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
+    Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NamedKey,
+    RenderingContext, Servo, ServoBuilder, WebResourceLoad, WebResourceResponse, WebView,
+    WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 use url::Url;
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
+use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey as WinitNamedKey};
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{Window, WindowId};
 
@@ -54,6 +57,112 @@ struct State {
     rendering_context: Rc<WindowRenderingContext>,
     webview: RefCell<Option<WebView>>,
     bridge: Arc<Bridge>,
+    cursor: Cell<DevicePoint>,
+    modifiers: Cell<ModifiersState>,
+}
+
+impl State {
+    fn send(&self, event: InputEvent) {
+        if let Some(webview) = self.webview.borrow().as_ref() {
+            webview.notify_input_event(event);
+        }
+    }
+
+    /// Traduit un événement winit en événement d'entrée Servo, s'il y a lieu.
+    fn forward_input(&self, event: &WindowEvent) {
+        match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                let point = DevicePoint::new(position.x as f32, position.y as f32);
+                self.cursor.set(point);
+                self.send(InputEvent::MouseMove(MouseMoveEvent::new(point.into())));
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let button = match button {
+                    winit::event::MouseButton::Left => MouseButton::Primary,
+                    winit::event::MouseButton::Right => MouseButton::Secondary,
+                    winit::event::MouseButton::Middle => MouseButton::Auxiliary,
+                    winit::event::MouseButton::Back => MouseButton::Back,
+                    winit::event::MouseButton::Forward => MouseButton::Forward,
+                    winit::event::MouseButton::Other(n) => MouseButton::Other(*n),
+                };
+                let action = match state {
+                    ElementState::Pressed => MouseButtonAction::Down,
+                    ElementState::Released => MouseButtonAction::Up,
+                };
+                let point = self.cursor.get().into();
+                self.send(InputEvent::MouseButton(MouseButtonEvent::new(
+                    action, button, point,
+                )));
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (x, y, mode) = match delta {
+                    MouseScrollDelta::LineDelta(dx, dy) => {
+                        (*dx as f64 * 76.0, *dy as f64 * 76.0, WheelMode::DeltaLine)
+                    }
+                    MouseScrollDelta::PixelDelta(d) => (d.x, d.y, WheelMode::DeltaPixel),
+                };
+                let delta = WheelDelta { x, y, z: 0.0, mode };
+                let point = self.cursor.get().into();
+                self.send(InputEvent::Wheel(WheelEvent::new(delta, point)));
+            }
+            WindowEvent::ModifiersChanged(m) => self.modifiers.set(m.state()),
+            WindowEvent::KeyboardInput { event, .. } => {
+                let Some(key) = convert_key(&event.logical_key) else {
+                    return;
+                };
+                let state = match event.state {
+                    ElementState::Pressed => KeyState::Down,
+                    ElementState::Released => KeyState::Up,
+                };
+                self.send(InputEvent::Keyboard(KeyboardEvent::new_without_event(
+                    state,
+                    key,
+                    Code::Unidentified,
+                    Location::Standard,
+                    convert_modifiers(self.modifiers.get()),
+                    event.repeat,
+                    false,
+                )));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn convert_modifiers(m: ModifiersState) -> Modifiers {
+    let mut out = Modifiers::empty();
+    out.set(Modifiers::SHIFT, m.shift_key());
+    out.set(Modifiers::CONTROL, m.control_key());
+    out.set(Modifiers::ALT, m.alt_key());
+    out.set(Modifiers::META, m.super_key());
+    out
+}
+
+/// Les touches utiles à l'interface du prototype. servoshell a une table
+/// complète (`keyutils.rs`) à reprendre si besoin.
+fn convert_key(key: &WinitKey) -> Option<Key> {
+    Some(match key {
+        WinitKey::Character(c) => Key::Character(c.to_string()),
+        WinitKey::Named(named) => match named {
+            WinitNamedKey::Space => Key::Character(" ".into()),
+            WinitNamedKey::Enter => Key::Named(NamedKey::Enter),
+            WinitNamedKey::Backspace => Key::Named(NamedKey::Backspace),
+            WinitNamedKey::Delete => Key::Named(NamedKey::Delete),
+            WinitNamedKey::Tab => Key::Named(NamedKey::Tab),
+            WinitNamedKey::Escape => Key::Named(NamedKey::Escape),
+            WinitNamedKey::ArrowLeft => Key::Named(NamedKey::ArrowLeft),
+            WinitNamedKey::ArrowRight => Key::Named(NamedKey::ArrowRight),
+            WinitNamedKey::ArrowUp => Key::Named(NamedKey::ArrowUp),
+            WinitNamedKey::ArrowDown => Key::Named(NamedKey::ArrowDown),
+            WinitNamedKey::Home => Key::Named(NamedKey::Home),
+            WinitNamedKey::End => Key::Named(NamedKey::End),
+            WinitNamedKey::Shift => Key::Named(NamedKey::Shift),
+            WinitNamedKey::Control => Key::Named(NamedKey::Control),
+            WinitNamedKey::Alt => Key::Named(NamedKey::Alt),
+            _ => return None,
+        },
+        _ => return None,
+    })
 }
 
 impl WebViewDelegate for State {
@@ -121,6 +230,8 @@ impl ApplicationHandler<WakerEvent> for App {
             rendering_context,
             webview: RefCell::new(None),
             bridge: Arc::clone(bridge),
+            cursor: Cell::new(DevicePoint::new(0.0, 0.0)),
+            modifiers: Cell::new(ModifiersState::empty()),
         });
         let webview = WebViewBuilder::new(&state.servo, state.rendering_context.clone())
             .url(start_url.clone())
@@ -141,6 +252,7 @@ impl ApplicationHandler<WakerEvent> for App {
             return;
         };
         state.servo.spin_event_loop();
+        state.forward_input(&event);
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested => {
