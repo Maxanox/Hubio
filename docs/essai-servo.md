@@ -49,7 +49,7 @@ Notez ici les résultats datés de chaque critère.
   clavier à la WebView (l'exemple de départ ne gérait que la molette) : un clic
   sur « Créer » ne fait rien. Prochaine étape : convertir les événements winit
   en `InputEvent` de Servo, comme le fait servoshell.
-- **Critère 4** : pas encore tenté (il faut l'image Fedora et QEMU).
+- **Critère 4** : pas encore tenté (il faut l'image Fedora et QEMU). Réussi le soir même, voir plus bas.
 
 ![Interface Hubio rendue par Servo](img/essai-servo-2026-12-08.png)
 
@@ -120,3 +120,18 @@ Mémoire = RSS 5 s plus tard.
   téléchargées). Binaire : 161 Mo, 120 Mo une fois `strip` passé.
 - **Critère 5 : réussi hors VM** (démarrage bien sous les 3 s, saisie correcte,
   mémoire notée). Reste à refaire la mesure dans la VM, avec le critère 4.
+
+### 2026-12-08 (soir) : l'interface dans la VM
+
+- **Critère 4, réussi.** L'image Fedora bootc 45, installée par
+  `bootc install to-disk` et démarrée dans QEMU (KVM, `virtio-vga`) par la CI,
+  affiche l'interface Hubio en plein écran : `hubiod`, l'agent `file-sorter`,
+  puis `hubio-shell` (Servo) dans le compositeur Hubio sur DRM/KMS. Pas de GL
+  accéléré dans la VM : Mesa passe en rendu logiciel (llvmpipe), et Servo suit.
+- Temps : systemd a fini en 9,7 s (noyau 1,2 s, initrd 3,3 s, espace
+  utilisateur 5,2 s) et le compositeur lance le shell à 10,0 s.
+- Ce qui manquait, vu sur la console série : `HOME` exigé par `file-sorter`,
+  « : » refusé dans les champs GECOS de sysusers, `libwayland-egl` absente.
+- La capture vient du journal du job « Démarrer dans QEMU » (PNG en base64).
+
+![Interface Hubio dans la VM QEMU](img/vm-qemu-2026-12-08.png)
