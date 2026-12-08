@@ -27,7 +27,16 @@ fi
 # car bootc doit monter le disque pour l'installer. HUBIO_FS force le choix.
 fs="${HUBIO_FS:-}"
 if [[ -z $fs ]]; then
-  if grep -qw xfs /proc/filesystems || sudo modprobe xfs 2>/dev/null; then fs=xfs; else fs=ext4; fi
+  # Sous WSL2, le noyau liste souvent xfs mais refuse de monter un XFS fait
+  # par le mkfs.xfs de Fedora 45 (fonctions trop récentes pour ce noyau) :
+  # on prend ext4 d'office. HUBIO_FS=xfs|ext4 force le choix.
+  if grep -qi microsoft /proc/version; then
+    fs=ext4
+  elif grep -qw xfs /proc/filesystems || sudo modprobe xfs 2>/dev/null; then
+    fs=xfs
+  else
+    fs=ext4
+  fi
 fi
 echo "Système de fichiers du disque : $fs"
 

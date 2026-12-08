@@ -15,8 +15,8 @@ Fedora.
 - `build.sh` : construit l'image puis un disque qcow2 avec `bootc install
   to-disk`, comme la CI (bootc-image-builder échoue sur Ubuntu et WSL). Il faut
   podman et `sudo`. Votre clé SSH publique (`~/.ssh/id_ed25519.pub`) ouvre le
-  compte `root`. Le disque est en XFS, ou en ext4 si le noyau n'a pas XFS
-  (WSL2) ; `HUBIO_FS=ext4` force ext4.
+  compte `root`. Le disque est en XFS, sauf sous WSL2 et sur un noyau sans XFS
+  où il est en ext4 ; `HUBIO_FS=ext4` (ou `xfs`) force le choix.
 - `build-bins.sh` : compile les binaires dans un Fedora 45. La CI le lance
   avec un cache Cargo puis construit l'image avec `--build-arg
   HUBIO_BIN=prebuilt` (binaires pris dans `prebuilt/`) : Servo n'est compilé en
