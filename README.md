@@ -210,6 +210,13 @@ Avec Servo (long à compiler, voir [docs/essai-servo.md](docs/essai-servo.md)) :
 cargo run -p hubio-shell --features servo -- --engine servo --embedded-core
 ```
 
+Sous Windows, passez par WSL2 (WSLg affiche la fenêtre). Le shell choisit X11
+tout seul sous WSL ; si Mesa ne trouve pas de pilote, forcez le rendu logiciel :
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 cargo run -p hubio-shell --features servo -- --engine servo --embedded-core
+```
+
 L'image système et la VM : voir [os/README.md](os/README.md).
 
 ## Inspirations
