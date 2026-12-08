@@ -39,7 +39,7 @@ avant le prototype ».
     (winit, pour WSLg) et sur l'écran (DRM/KMS, pour QEMU). Voir
     [compositeur.md](compositeur.md).
 
-10. **Agents et modèles IA** (validé par Maxence le 8 décembre 2026, détail
+11. **Agents et modèles IA** (validé par Maxence le 8 décembre 2026, détail
     dans les documents « Hubio : état de l'art Rust pour la gateway agents » et
     « Hubio : boucle agentique, modèle local et harnesses tiers ») :
     - La gouvernance (identité, politique, approbations, budgets, audit, garde
