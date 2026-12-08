@@ -77,3 +77,22 @@ déplacements autorisés et une catégorie (Musique) refusée depuis l'interface
 Résultat : trois fichiers rangés dans `Documents/PDF` et `Documents/Images`, le
 MP3 reste en place, la tâche passe à « done », et l'audit garde chaque demande,
 décision et action (capture : `img/tranche-verticale-2026-12-08.png`).
+
+### 2026-12-08 (soir) : Tailwind 4 et shadcn-svelte sous Servo
+
+L'interface passe à Tailwind 4 + shadcn-svelte (style « vega ») + icônes
+Lucide. Le CSS récent passe bien : `@layer`, couleurs `oklch`, opacités en
+`color-mix` (`bg-destructive/10`), rayons et ombres. La tranche verticale marche
+toujours (tâche, approbations, fichiers rangés, audit).
+
+Deux écarts de Servo 0.8, contournés côté interface :
+
+- `appearance: none` est ignoré sur `<select>` : la flèche native reste. Le
+  chevron Lucide de `NativeSelect` est retiré pour éviter le doublon.
+- Un SVG en ligne est dessiné sans la cascade CSS de la page : `currentColor`
+  y devient du noir, et `oklch` n'y est pas compris. Les icônes sur fond sombre
+  disparaissaient. `ui/src/lib/servo-compat.ts` (actif seulement sous Servo)
+  remplace `currentColor` par la couleur calculée du texte, convertie en
+  `rgb()`. Défaut : la couleur d'une icône ne suit pas `:hover`.
+
+![Interface shadcn-svelte rendue par Servo](img/ui-shadcn-servo-2026-12-08.png)
