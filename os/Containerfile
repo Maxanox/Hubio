@@ -44,6 +44,10 @@ FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 RUN dnf -y install mesa-dri-drivers mesa-libEGL mesa-libgbm libdrm libinput libseat \
       libwayland-egl libwayland-cursor libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
 
+# tty1 appartient au compositeur : on y désactive la console texte (kmscon),
+# qui lui disputait l'écran. Elle reste sur tty2 à tty6 (Ctrl+Alt+F2).
+RUN systemctl mask kmsconvt@tty1.service
+
 COPY --from=bin /out/bin/hubiod /out/bin/hubio-shell /out/bin/hubio-compositor /out/bin/file-sorter /usr/bin/
 COPY --from=ui /ui/build /usr/share/hubio/ui
 COPY components /usr/share/hubio/components
