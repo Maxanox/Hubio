@@ -24,6 +24,13 @@ avant le prototype ».
 8. **Dépôt** : monorepo, workspace Cargo. Seul `hubio-shell` dépend de Servo,
    seul `os/` connaît Fedora.
 
+9. **Framework de l'interface** : SvelteKit est le framework officiel de l'UI
+   Hubio (décidé par Maxence le 8 décembre 2026). L'interface est compilée en
+   fichiers statiques (`adapter-static`, mode application monopage) et servie
+   par le shell sous `hubio://ui/` : Node ne sert qu'au build, rien ne tourne
+   côté serveur. Elle ne parle au cœur que par `hubio://core/…` (client typé
+   dans `ui/src/lib/core.ts`).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

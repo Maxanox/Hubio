@@ -17,6 +17,12 @@ for f in facture-edf.pdf vacances.jpg rapport-stage.pdf playlist.mp3 notes.md ar
   [[ -e "$demo/home/Downloads/$f" ]] || echo "fichier de démo : $f" > "$demo/home/Downloads/$f"
 done
 
+# L'interface SvelteKit : compilée une fois en fichiers statiques (ui/build).
+if [[ ! -f "$root/ui/build/index.html" || -n "${HUBIO_UI_REBUILD:-}" ]]; then
+  command -v npm >/dev/null || { echo "Node.js et npm sont nécessaires pour compiler l'interface (ui/)."; exit 1; }
+  (cd "$root/ui" && npm ci --silent && npm run build --silent)
+fi
+
 features=()
 [[ $engine == servo ]] && features=(--features servo)
 cargo build -q -p hubio-core -p hubio-agent-sorter
@@ -34,4 +40,4 @@ pids+=($!)
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
 echo "Créez une tâche confiée à « Rangement de fichiers », puis approuvez les demandes."
 "$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket" \
-  --ui "$root/ui" --components "$root/components"
+  --ui "$root/ui/build" --components "$root/components"
