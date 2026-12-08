@@ -79,8 +79,11 @@ jobs:
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
 
-      # bootc install to-disk sur une image brute. (bootc-image-builder échoue
-      # sur les runners Ubuntu : osbuild ne peut pas monter son stockage.)
+      # bootc install to-disk sur une image brute. Pour la CI seulement : le
+      # journal est recopié sur la console série (on y lit les erreurs des
+      # services Hubio) et l'audit noyau, très bavard, est coupé.
+      # (bootc-image-builder échoue sur les runners Ubuntu : osbuild ne peut pas
+      # monter son stockage.)
       - name: Fabriquer le disque qcow2
         run: |
           mkdir -p output/qcow2
@@ -91,6 +94,7 @@ jobs:
             -v ./output:/output \
             localhost/hubio:ci \
             bootc install to-disk --via-loopback --generic-image --filesystem xfs \
+              --karg audit=0 --karg systemd.journald.forward_to_console=1 \
               /output/disk.raw
           sudo chown -R "$USER" output
           qemu-img convert -O qcow2 output/disk.raw output/qcow2/disk.qcow2
