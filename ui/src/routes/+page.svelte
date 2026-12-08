@@ -12,15 +12,29 @@
 	let pending: PendingRequest[] = $state([]);
 	let audit: AuditEntry[] = $state([]);
 
+	// On ne remplace une liste que si elle a changé : le sondage toutes les 2 s ne
+	// touche alors pas au DOM quand rien ne bouge.
+	let vu = { tasks: '', pending: '', audit: '' };
+	function change(cle: keyof typeof vu, valeur: unknown): boolean {
+		const json = JSON.stringify(valeur);
+		if (json === vu[cle]) return false;
+		vu[cle] = json;
+		return true;
+	}
+
 	async function refresh() {
 		try {
 			const pong = await core.ping();
-			status = `cœur ${pong.version}`;
-			[tasks, pending, audit] = await Promise.all([
+			const s = `cœur ${pong.version}`;
+			if (status !== s) status = s;
+			const [t, p, a] = await Promise.all([
 				core.listTasks(),
 				core.listPending(),
 				core.auditTail(30)
 			]);
+			if (change('tasks', t)) tasks = t;
+			if (change('pending', p)) pending = p;
+			if (change('audit', a)) audit = a;
 		} catch (e) {
 			status = `erreur : ${(e as Error).message}`;
 		}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { couleurIcone } from '#lib/servo-compat.js';
 	import { core, type Component, type Task } from '#lib';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -71,7 +72,7 @@
 					</div>
 					<div class="flex flex-wrap items-center gap-2">
 						{#if t.agent}
-							<span class="text-muted-foreground flex items-center gap-1 text-xs"><BotIcon class="size-3" />{t.agent}</span>
+							<span class="text-muted-foreground flex items-center gap-1 text-xs"><BotIcon class="size-3" color={couleurIcone('muted-foreground')} />{t.agent}</span>
 						{/if}
 						<Badge variant="outline">{t.used}/{t.budget}</Badge>
 						<Badge variant={stateVariant[t.state]}>{stateLabel[t.state]}</Badge>
