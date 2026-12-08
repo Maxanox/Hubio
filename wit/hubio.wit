@@ -16,7 +16,7 @@ interface types {
     type task-id = u64;
     type request-id = u64;
 
-    enum task-state { running, cancelled }
+    enum task-state { running, cancelled, done }
 
     record task {
         id: task-id,
@@ -24,6 +24,8 @@ interface types {
         budget: u32,
         used: u32,
         state: task-state,
+        /// L'agent à qui la tâche est confiée ; lui seul peut agir pour elle.
+        agent: option<component-id>,
     }
 
     /// Réponse à une demande de capability.
@@ -61,18 +63,22 @@ interface types {
 
 /// Ce qu'un agent ou un service peut demander au cœur.
 interface component {
-    use types.{component-id, capability, task-id, request-id, request-state, outcome};
+    use types.{component-id, capability, task, task-id, request-id, request-state, outcome};
 
     request-capability: func(component: component-id, task: task-id, capability: capability, reason: string) -> result<request-state, string>;
     request-status: func(request: request-id) -> result<request-state, string>;
     report: func(component: component-id, request: request-id, outcome: outcome, detail: string) -> result<_, string>;
+    /// L'agent chargé d'une tâche la déclare terminée.
+    complete-task: func(component: component-id, task: task-id, summary: string) -> result<task, string>;
+    /// Les tâches (un agent y cherche celles qui lui sont confiées).
+    list-tasks: func() -> list<task>;
 }
 
 /// Ce que l'interface de l'utilisateur peut demander au cœur.
 interface user {
-    use types.{task, task-id, request-id, request-state, pending-request, audit-entry};
+    use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry};
 
-    create-task: func(description: string, budget: u32) -> result<task, string>;
+    create-task: func(description: string, budget: u32, agent: option<component-id>) -> result<task, string>;
     cancel-task: func(task: task-id) -> result<task, string>;
     list-tasks: func() -> list<task>;
     list-pending: func() -> list<pending-request>;

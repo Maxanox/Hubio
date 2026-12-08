@@ -21,6 +21,7 @@ use crate::protocol::{Outcome, Request, RequestId, RequestState, Response, TaskI
 pub enum TaskState {
     Running,
     Cancelled,
+    Done,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -30,6 +31,9 @@ pub struct Task {
     pub budget: u32,
     pub used: u32,
     pub state: TaskState,
+    /// L'agent à qui la tâche est confiée, s'il y en a un.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<ComponentId>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -112,11 +116,22 @@ impl Core {
             Request::CreateTask {
                 description,
                 budget,
+                agent,
             } => {
                 anyhow::ensure!(
                     !description.trim().is_empty(),
                     "la tâche n'a pas de description"
                 );
+                if let Some(agent) = &agent {
+                    let manifest = self
+                        .components
+                        .get(agent)
+                        .ok_or_else(|| anyhow::anyhow!("composant {agent} inconnu"))?;
+                    anyhow::ensure!(
+                        manifest.kind == hubio_manifest::Kind::Agent,
+                        "{agent} n'est pas un agent"
+                    );
+                }
                 let id = self.next_task;
                 self.next_task += 1;
                 let task = Task {
@@ -125,8 +140,9 @@ impl Core {
                     budget,
                     used: 0,
                     state: TaskState::Running,
+                    agent,
                 };
-                self.audit("user", json!({"type": "task_created", "task": id, "description": task.description, "budget": budget}))?;
+                self.audit("user", json!({"type": "task_created", "task": id, "description": task.description, "budget": budget, "agent": task.agent}))?;
                 self.tasks.insert(id, task.clone());
                 Response::ok(task)
             }
@@ -146,6 +162,31 @@ impl Core {
                     }
                 }
                 self.audit("user", json!({"type": "task_cancelled", "task": task}))?;
+                Response::ok(t)
+            }
+            Request::CompleteTask {
+                component,
+                task,
+                summary,
+            } => {
+                let t = self
+                    .tasks
+                    .get_mut(&task)
+                    .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))?;
+                anyhow::ensure!(
+                    t.agent.as_ref() == Some(&component),
+                    "la tâche {task} n'est pas confiée à {component}"
+                );
+                anyhow::ensure!(
+                    t.state == TaskState::Running,
+                    "la tâche {task} n'est plus en cours"
+                );
+                t.state = TaskState::Done;
+                let t = t.clone();
+                self.audit(
+                    component.as_str(),
+                    json!({"type": "task_completed", "task": task, "summary": summary}),
+                )?;
                 Response::ok(t)
             }
             Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
@@ -221,6 +262,11 @@ impl Core {
             crate::policy::Verdict {
                 decision: Decision::Deny,
                 reason: "tâche arrêtée".into(),
+            }
+        } else if t.agent.as_ref().is_some_and(|a| a != &component) {
+            crate::policy::Verdict {
+                decision: Decision::Deny,
+                reason: "tâche confiée à un autre agent".into(),
             }
         } else if t.used >= t.budget {
             crate::policy::Verdict {
@@ -431,6 +477,47 @@ mod tests {
                 })
                 .ok
         );
+        assert_eq!(
+            ask(&mut core, task, "fs:~/Downloads/a:read")["status"],
+            "denied"
+        );
+    }
+
+    #[test]
+    fn a_task_given_to_an_agent_is_only_its_own() {
+        let mut core = core();
+        let task = call(
+            &mut core,
+            json!({"method": "create_task", "params": {"description": "t", "budget": 10, "agent": "org.hubio.file-sorter"}}),
+        );
+        assert_eq!(task["agent"], "org.hubio.file-sorter");
+        let task = task["id"].as_u64().unwrap();
+        // Une app ne peut pas recevoir de tâche.
+        let resp = core.handle(Request::CreateTask {
+            description: "t".into(),
+            budget: 1,
+            agent: Some("org.hubio.hello".parse().unwrap()),
+        });
+        assert!(!resp.ok);
+        // Un autre composant ne peut pas agir pour la tâche.
+        let other = call(
+            &mut core,
+            json!({"method": "request_capability", "params": {
+                "component": "org.hubio.hello", "task": task, "capability": "ui:window:open", "reason": "x"}}),
+        );
+        assert_eq!(other["status"], "denied");
+        // Seul l'agent chargé la termine.
+        let hello = core.handle(Request::CompleteTask {
+            component: "org.hubio.hello".parse().unwrap(),
+            task,
+            summary: String::new(),
+        });
+        assert!(!hello.ok);
+        let done = call(
+            &mut core,
+            json!({"method": "complete_task", "params": {"component": "org.hubio.file-sorter", "task": task, "summary": "3 fichiers rangés"}}),
+        );
+        assert_eq!(done["state"], "done");
         assert_eq!(
             ask(&mut core, task, "fs:~/Downloads/a:read")["status"],
             "denied"

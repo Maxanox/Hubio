@@ -164,6 +164,7 @@ démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
 |---|---|
 | [`crates/hubio-manifest`](crates/hubio-manifest) | Lecture et validation de `hubio.toml` et des capabilities `type:portée:action` |
 | [`crates/hubio-core`](crates/hubio-core) | Le cœur : politique d'autonomie, tâches et budgets, audit chaîné, IPC JSON sur socket Unix, démon `hubiod` |
+| [`crates/hubio-agent-sorter`](crates/hubio-agent-sorter) | L'agent de la tranche verticale : range `~/Downloads` dans `~/Documents`, chaque déplacement approuvé et audité |
 | [`crates/hubio-shell`](crates/hubio-shell) | Le shell : moteur Web derrière le trait `UiEngine` (Servo en essai, WPE WebKit en repli), pont `hubio://` vers le cœur |
 | [`ui/`](ui) | L'interface du shell (HTML), servie par `hubio://ui/` |
 | [`components/`](components) | Les composants d'exemple, un dossier par id avec son `hubio.toml` |
@@ -187,6 +188,19 @@ mémoires d'agents, la distribution et la mise à jour des composants. Les
 décisions déjà prises sont dans [docs/decisions.md](docs/decisions.md).
 
 ## Essayer
+
+La démo complète (cœur, agent de rangement et shell Servo), avec un dossier
+personnel de démo dans `/tmp/hubio-demo` :
+
+```sh
+scripts/demo.sh            # avec Servo
+scripts/demo.sh headless   # en mode texte
+```
+
+Dans l'interface : créez une tâche confiée à « Rangement de fichiers », puis
+autorisez ou refusez les demandes de l'agent. Le journal d'audit suit tout.
+
+Pièce par pièce :
 
 Il faut une chaîne Rust récente (stable).
 
