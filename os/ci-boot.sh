@@ -55,4 +55,13 @@ echo "--- lignes Hubio de la console série ---"
 grep -a -iE "hubio|file-sorter|cage" "$out/serial.log" | head -80 || true
 echo "--- fin de la console série ---"
 tail -n 80 "$out/serial.log" | cut -c1-240 || true
+# La capture d'écran, réduite, en base64 dans le journal du job : lisible sans
+# télécharger l'artefact (décoder ce qui suit la ligne de repère).
+if [[ -f "$out/screen.png" ]]; then
+  convert "$out/screen.png" -resize 800x800 "$out/screen-small.png"
+  echo "--- capture (PNG en base64) ---"
+  base64 -w0 "$out/screen-small.png"
+  echo
+  echo "--- fin de la capture ---"
+fi
 [[ $core == yes ]]
