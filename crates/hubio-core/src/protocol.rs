@@ -22,10 +22,19 @@ pub enum Request {
     Ping,
     /// Composants connus du cœur (lus depuis leurs `hubio.toml`).
     ListComponents,
-    /// Une tâche est toujours créée par l'utilisateur, avec un budget d'actions.
+    /// Une tâche est toujours créée par l'utilisateur, avec un budget d'actions,
+    /// et peut être confiée à un agent (le seul qui pourra agir pour elle).
     CreateTask {
         description: String,
         budget: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<ComponentId>,
+    },
+    /// L'agent chargé d'une tâche la déclare terminée.
+    CompleteTask {
+        component: ComponentId,
+        task: TaskId,
+        summary: String,
     },
     /// L'arrêt est possible à tout moment : les demandes en attente sont refusées.
     CancelTask {

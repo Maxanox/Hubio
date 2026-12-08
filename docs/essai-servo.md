@@ -68,3 +68,12 @@ Notez ici les résultats datés de chaque critère.
 - Reste à mesurer : temps de démarrage et mémoire, en `--release`.
 
 ![Tâche créée à la souris et au clavier dans Servo](img/essai-servo-saisie-2026-12-08.png)
+
+### 2026-12-08 (fin d'après-midi) : la tranche verticale sous Servo
+
+Sous Xvfb + openbox, avec `hubiod`, l'agent `file-sorter` et le shell Servo :
+création d'une tâche confiée à l'agent, quatre fichiers dans `Downloads`, trois
+déplacements autorisés et une catégorie (Musique) refusée depuis l'interface.
+Résultat : trois fichiers rangés dans `Documents/PDF` et `Documents/Images`, le
+MP3 reste en place, la tâche passe à « done », et l'audit garde chaque demande,
+décision et action (capture : `img/tranche-verticale-2026-12-08.png`).

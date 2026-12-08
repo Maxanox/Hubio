@@ -10,7 +10,7 @@
   h1 { grid-column: 1 / -1; margin: 0; font-size: 1.25rem; }
   ul { padding-left: 1.1rem; }
   pre { white-space: pre-wrap; font-size: 0.8rem; max-height: 20rem; overflow: auto; }
-  button { margin-left: 0.4rem; }
+  button { margin-right: 0.4rem; }
 </style>
 </head>
 <body>
@@ -20,7 +20,8 @@
   <h2>Tâches</h2>
   <form id="new-task">
     <input name="description" placeholder="Ranger mes téléchargements" required>
-    <input name="budget" type="number" value="20" min="1" style="width: 4rem">
+    <input name="budget" type="number" value="20" min="1" style="width: 4rem" title="Budget d'actions">
+    <select name="agent" id="agents"><option value="">(sans agent)</option></select>
     <button>Créer</button>
   </form>
   <ul id="tasks"></ul>
@@ -46,16 +47,30 @@
     return j.result;
   }
 
+  // Les boutons viennent avant le texte : ils restent au même endroit d'une
+  // demande à l'autre, quelle que soit la longueur du texte.
   function li(text, ...buttons) {
     const el = document.createElement("li");
-    el.textContent = text;
     for (const [label, action] of buttons) {
       const b = document.createElement("button");
       b.textContent = label;
       b.onclick = () => action().then(refresh);
       el.append(b);
     }
+    el.append(" " + text);
     return el;
+  }
+
+  async function loadAgents() {
+    const components = await core("list_components");
+    const select = document.getElementById("agents");
+    for (const c of components.filter((c) => c.kind === "agent")) {
+      const o = document.createElement("option");
+      o.value = c.id;
+      o.textContent = c.name;
+      select.append(o);
+    }
+    if (select.options.length > 1) select.selectedIndex = 1;
   }
 
   async function refresh() {
@@ -64,12 +79,12 @@
 
     const tasks = await core("list_tasks");
     document.getElementById("tasks").replaceChildren(...tasks.map((t) =>
-      li(`#${t.id} ${t.description} (${t.used}/${t.budget}, ${t.state})`,
+      li(`#${t.id} ${t.description}${t.agent ? " → " + t.agent : ""} (${t.used}/${t.budget}, ${t.state})`,
          ...(t.state === "running" ? [["Arrêter", () => core("cancel_task", { task: t.id })]] : []))));
 
     const pending = await core("list_pending");
     document.getElementById("pending").replaceChildren(...pending.map((p) =>
-      li(`${p.component} veut ${p.capability} : ${p.reason}`,
+      li(`${p.component} : ${p.reason} (${p.capability})`,
          ["Autoriser", () => core("resolve", { request: p.request, approve: true })],
          ["Refuser", () => core("resolve", { request: p.request, approve: false })])));
 
@@ -81,10 +96,13 @@
   document.getElementById("new-task").onsubmit = (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target);
-    core("create_task", { description: f.get("description"), budget: Number(f.get("budget")) })
+    const params = { description: f.get("description"), budget: Number(f.get("budget")) };
+    if (f.get("agent")) params.agent = f.get("agent");
+    core("create_task", params)
       .then(refresh);
   };
 
+  loadAgents().catch(() => {});
   refresh().catch((e) => (document.getElementById("status").textContent = "erreur : " + e.message));
   setInterval(() => refresh().catch(() => {}), 2000);
 </script>
