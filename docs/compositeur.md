@@ -34,6 +34,10 @@ LIBGL_ALWAYS_SOFTWARE=1 scripts/demo.sh compositeur
 hubio-compositor --backend drm -- hubio-shell --engine servo --ui /usr/share/hubio/ui
 ```
 
+Sous WSL, la fenêtre du compositeur passe par X11 (XWayland) : la connexion
+Wayland vers WSLg casse (« Broken pipe »), comme pour `hubio-shell`.
+`HUBIO_WAYLAND=1` force Wayland.
+
 Le compositeur donne à ses programmes `WAYLAND_DISPLAY` (sa socket), retire
 `DISPLAY` et pose `HUBIO_WAYLAND=1` : sous WSL, `hubio-shell` passe donc par
 Wayland chez nous au lieu de X11. Une autre app peut s'y ouvrir avec
