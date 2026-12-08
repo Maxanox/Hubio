@@ -40,7 +40,8 @@ FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 
 # Pas d'environnement de bureau : cage (compositeur Wayland kiosque) suffit pour
 # afficher le shell en plein écran.
-RUN dnf -y install cage mesa-dri-drivers mesa-libEGL libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
+# libwayland-egl et libwayland-cursor : chargées à l'exécution par winit (Servo).
+RUN dnf -y install cage mesa-dri-drivers mesa-libEGL libwayland-egl libwayland-cursor libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
 
 COPY --from=bin /out/bin/hubiod /out/bin/hubio-shell /out/bin/file-sorter /usr/bin/
 COPY --from=ui /ui/build /usr/share/hubio/ui
