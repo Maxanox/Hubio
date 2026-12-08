@@ -11,7 +11,8 @@ avant le prototype ».
    des requêtes `hubio://`. On commence par un essai Servo d'une à deux semaines.
 3. **Périmètre du prototype** : tranche verticale dans QEMU (démarrage, shell,
    une app, un agent qui range des fichiers avec approbation et audit). Hors
-   périmètre : WASM, Smithay, MCP, multi-agents, matériel réel, Web tiers.
+   périmètre : WASM, MCP, multi-agents, matériel réel, Web tiers (Smithay en
+   faisait partie, il y est entré : voir 10).
 4. **Manifeste** : `hubio.toml` à sept champs (`id`, `name`, `version`, `kind`,
    `entry`, `capabilities`, `provides`). Capability = `type:portée:action`.
    Un orchestrateur est un agent qui détient `task:*:delegate`.
@@ -30,6 +31,13 @@ avant le prototype ».
    par le shell sous `hubio://ui/` : Node ne sert qu'au build, rien ne tourne
    côté serveur. Elle ne parle au cœur que par `hubio://core/…` (client typé
    dans `ui/src/lib/core.ts`).
+
+10. **Compositeur** : Smithay entre dans le prototype (décidé par Maxence le
+    8 décembre 2026), au lieu de Cage puis Smithay plus tard. Le crate
+    `hubio-compositor` affiche le shell en plein écran sans bureau, et les
+    autres apps en plein écran par-dessus. Deux modes : dans une fenêtre
+    (winit, pour WSLg) et sur l'écran (DRM/KMS, pour QEMU). Voir
+    [compositeur.md](compositeur.md).
 
 ## Choix faits en posant le squelette
 

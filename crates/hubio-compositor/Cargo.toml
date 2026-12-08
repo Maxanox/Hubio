@@ -1,0 +1,38 @@
+[package]
+name = "hubio-compositor"
+description = "Le compositeur Wayland de Hubio (Smithay) : affiche le shell en plein écran, sans bureau autour, et les apps par-dessus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dependencies.smithay]
+version = "0.7"
+default-features = false
+features = [
+    "desktop",
+    "wayland_frontend",
+    "renderer_gl",
+    "backend_egl",
+    # Mode fenêtré : le compositeur tourne dans une fenêtre (WSLg, bureau Linux).
+    "backend_winit",
+    # Mode machine : écran (DRM/KMS), clavier et souris (libinput) en direct.
+    "backend_drm",
+    "backend_gbm",
+    "backend_libinput",
+    "backend_udev",
+    "backend_session_libseat",
+]
+
+# Les lints du workspace interdisent `unsafe` sans exception possible. Smithay
+# en demande à deux endroits précis (distribuer les messages des clients,
+# créer l'affichage EGL) : on l'autorise ici en `deny`, avec un `allow` local
+# et une justification à chaque fois.
+[lints.rust]
+unsafe_code = "deny"

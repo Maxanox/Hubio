@@ -1,0 +1,112 @@
+# Le compositeur Hubio
+
+`crates/hubio-compositor` est un compositeur Wayland écrit avec
+[Smithay](https://github.com/Smithay/smithay) 0.7. Il remplace un bureau : au
+démarrage, il lance le shell Hubio et l'affiche en plein écran, sans barre ni
+fenêtres autour. Chaque app Wayland lancée ensuite s'ouvre elle aussi en plein
+écran, au premier plan ; on passe de l'une à l'autre au clavier.
+
+La décision d'origine prévoyait Cage d'abord, puis Smithay plus tard.
+Maxence a choisi de passer à Smithay dès maintenant (2026-12-08), pour que
+Hubio puisse afficher plusieurs apps et décider lui-même de leur place.
+
+## Deux modes d'affichage
+
+| Mode | Pour quoi | Comment |
+|---|---|---|
+| `winit` | Essayer sur un bureau existant, y compris WSLg sous Windows | Le compositeur s'ouvre dans une fenêtre, qui joue le rôle de l'écran |
+| `drm` | QEMU et une vraie machine | Le compositeur prend l'écran (DRM/KMS), le clavier et la souris (libinput) à travers la session (libseat : logind ou seatd) |
+
+`--backend auto` (par défaut) prend `winit` si `WAYLAND_DISPLAY` ou `DISPLAY`
+existe, sinon `drm`.
+
+```sh
+# Dans une fenêtre, avec la démo complète (cœur, agent, shell Servo)
+scripts/demo.sh compositeur
+
+# À la main : le compositeur lance la commande donnée après --
+cargo run -p hubio-compositor -- -- weston-terminal
+
+# Sous Windows/WSL2 : rendu logiciel si Mesa ne trouve pas de pilote
+LIBGL_ALWAYS_SOFTWARE=1 scripts/demo.sh compositeur
+
+# Depuis une console texte (TTY), ou dans la VM : mode drm
+hubio-compositor --backend drm -- hubio-shell --engine servo --ui /usr/share/hubio/ui
+```
+
+Le compositeur donne à ses programmes `WAYLAND_DISPLAY` (sa socket), retire
+`DISPLAY` et pose `HUBIO_WAYLAND=1` : sous WSL, `hubio-shell` passe donc par
+Wayland chez nous au lieu de X11. Une autre app peut s'y ouvrir avec
+`WAYLAND_DISPLAY=wayland-1 mon-app` (le nom de la socket est dans le journal).
+
+## Raccourcis
+
+| Touches | Effet |
+|---|---|
+| Alt+Tab, Super+Tab, Ctrl+Alt+N | App suivante (l'app du premier plan passe au fond) |
+| Super+H, Super+Échap, Ctrl+Alt+H | Revenir au shell Hubio |
+| Super+Q, Ctrl+Alt+W | Fermer l'app du premier plan (elle reçoit une demande de fermeture) |
+| Ctrl+Alt+Retour arrière | Quitter le compositeur |
+| Ctrl+Alt+F1 à F12 | Changer de console (mode `drm`) |
+
+Sous Windows, Windows garde Alt+Tab et la touche Windows pour lui : dans la
+fenêtre WSLg, prenez les variantes Ctrl+Alt.
+
+Le clavier suit `XKB_DEFAULT_LAYOUT` (par exemple `XKB_DEFAULT_LAYOUT=fr`).
+Le journal suit `HUBIO_LOG` (`info` par défaut, `debug` pour voir les
+raccourcis). `HUBIO_DRM_DEVICE=/dev/dri/card1` force une carte graphique.
+
+Quand le shell se termine, le compositeur s'arrête aussi (systemd relance alors
+la session) ; `--keep-running` le garde ouvert.
+
+## Ce qui est servi aux apps
+
+`wl_compositor`, `wl_shm`, `linux-dmabuf` (les images rendues par le GPU,
+comme celles de Servo), `wl_seat` (clavier, souris), presse-papiers,
+`wl_output` et `xdg-output`, `xdg-shell` (fenêtres et menus), et
+`xdg-decoration` en mode « côté serveur » : les apps ne dessinent pas de barre
+de titre, et le compositeur n'en dessine pas non plus.
+
+## Organisation du code
+
+| Fichier | Rôle |
+|---|---|
+| `main.rs` | Démarrage, choix du mode, lancement du shell |
+| `cli.rs` | Options de la ligne de commande |
+| `state.rs` | L'état : protocoles, espace des fenêtres, siège |
+| `handlers.rs` | Les protocoles Wayland servis |
+| `shell.rs` | La politique de fenêtres : plein écran, premier plan, accueil |
+| `input.rs` | Raccourcis puis transmission à l'app |
+| `render.rs` | Ce qu'on dessine : fenêtres puis curseur |
+| `cursor.rs` | La flèche dessinée quand l'app ne fournit pas de curseur |
+| `winit.rs`, `drm.rs` | Les deux modes d'affichage |
+
+Limites voulues pour le prototype : un seul écran (le premier branché), une
+seule carte graphique, pas de branchement à chaud, pas de XWayland (les apps X11
+ne s'affichent pas), pas d'écran de verrouillage.
+
+## Journal
+
+### 2026-12-08 : premiers essais
+
+- **Mode `winit`, réussi** (conteneur Ubuntu 24.04, Xvfb, rendu logiciel
+  Mesa) : `weston-terminal` puis `weston-simple-egl` (EGL) s'ouvrent en plein
+  écran, sans décoration ; Alt+Tab passe de l'un à l'autre, Super+Q ferme
+  l'app du premier plan.
+- **hubio-shell (Servo) dans le compositeur, réussi** : avec
+  `LIBGL_ALWAYS_SOFTWARE=1`, Servo s'affiche par Wayland en plein écran ; clic,
+  saisie et création d'une tâche marchent ; Super+H ramène le shell devant un
+  terminal.
+
+  ![hubio-shell en plein écran dans le compositeur](img/compositeur-fenetre-2026-12-08.webp)
+
+- **Mode `drm`, réussi** dans une VM QEMU (noyau Ubuntu 6.8, `virtio-vga`
+  sans GL, seatd, rendu logiciel llvmpipe par GBM) : l'écran 1280×800 s'allume,
+  le curseur est dessiné, une app EGL s'affiche en plein écran, et le clavier et
+  la souris de QEMU (virtio) passent par libinput : Alt+Tab et la saisie dans un
+  terminal marchent.
+
+  ![Le compositeur en mode drm dans QEMU](img/compositeur-drm-2026-12-08.webp)
+
+- **À faire** : le brancher dans l'image Fedora bootc (`os/`) à la place de
+  cage, puis l'essayer avec `virtio-vga-gl`.

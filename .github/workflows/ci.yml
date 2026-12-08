@@ -26,6 +26,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      # Bibliothèques système du compositeur (Smithay : DRM/KMS, libinput, libseat).
+      - name: Dépendances système
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libudev-dev libinput-dev libseat-dev libgbm-dev \
+            libdrm-dev libxkbcommon-dev libwayland-dev pkg-config
       - uses: Swatinem/rust-cache@v2
       # L'option servo n'est pas compilée ici (trop lourde) : voir docs/essai-servo.md.
       - run: cargo fmt --all --check

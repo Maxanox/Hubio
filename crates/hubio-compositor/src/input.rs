@@ -1,0 +1,304 @@
+//! Clavier et souris : les raccourcis du compositeur d'abord, puis tout le
+//! reste est transmis à l'app du premier plan.
+
+use smithay::{
+    backend::input::{
+        AbsolutePositionEvent, Axis, AxisSource, Event, InputBackend, InputEvent, KeyState,
+        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+    },
+    input::{
+        keyboard::{FilterResult, Keysym, ModifiersState, keysyms},
+        pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
+    },
+    utils::{Logical, Point, SERIAL_COUNTER},
+};
+
+use crate::state::{Backend, Hubio};
+
+/// Ce qu'un raccourci demande au compositeur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Quit,
+    NextWindow,
+    Home,
+    CloseTop,
+    SwitchVt(i32),
+}
+
+/// Le raccourci correspondant à une touche, s'il y en a un.
+pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
+    let raw = sym.raw();
+    // Certaines dispositions donnent directement XF86Switch_VT_n avec Ctrl+Alt.
+    if (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&raw) {
+        return Some(Action::SwitchVt(
+            (raw - keysyms::KEY_XF86Switch_VT_1 + 1) as i32,
+        ));
+    }
+    if mods.ctrl && mods.alt {
+        if raw == keysyms::KEY_BackSpace {
+            return Some(Action::Quit);
+        }
+        if (keysyms::KEY_F1..=keysyms::KEY_F12).contains(&raw) {
+            return Some(Action::SwitchVt((raw - keysyms::KEY_F1 + 1) as i32));
+        }
+        // Variantes Ctrl+Alt : dans une fenêtre sous Windows (WSLg), Windows
+        // garde Alt+Tab et la touche Windows pour lui.
+        match raw {
+            keysyms::KEY_n | keysyms::KEY_N => return Some(Action::NextWindow),
+            keysyms::KEY_h | keysyms::KEY_H => return Some(Action::Home),
+            keysyms::KEY_w | keysyms::KEY_W => return Some(Action::CloseTop),
+            _ => {}
+        }
+    }
+    if (mods.alt || mods.logo) && raw == keysyms::KEY_Tab {
+        return Some(Action::NextWindow);
+    }
+    if mods.logo {
+        return match raw {
+            keysyms::KEY_h | keysyms::KEY_H | keysyms::KEY_Escape => Some(Action::Home),
+            keysyms::KEY_q | keysyms::KEY_Q => Some(Action::CloseTop),
+            _ => None,
+        };
+    }
+    None
+}
+
+impl Hubio {
+    pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        match event {
+            InputEvent::Keyboard { event, .. } => self.on_key::<I>(event),
+            InputEvent::PointerMotion { event, .. } => {
+                let pointer = self.seat.get_pointer().expect("le siège a une souris");
+                let pos = self.clamp_to_output(pointer.current_location() + event.delta());
+                self.pointer_moved(pos, event.time_msec());
+                let under = self.surface_under(pos);
+                pointer.relative_motion(
+                    self,
+                    under,
+                    &RelativeMotionEvent {
+                        delta: event.delta(),
+                        delta_unaccel: event.delta_unaccel(),
+                        utime: event.time(),
+                    },
+                );
+                pointer.frame(self);
+            }
+            InputEvent::PointerMotionAbsolute { event, .. } => {
+                let Some(geo) = self.output_geometry() else {
+                    return;
+                };
+                let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                self.pointer_moved(pos, event.time_msec());
+                let pointer = self.seat.get_pointer().expect("le siège a une souris");
+                pointer.frame(self);
+            }
+            InputEvent::PointerButton { event, .. } => {
+                let pointer = self.seat.get_pointer().expect("le siège a une souris");
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.button(
+                    self,
+                    &ButtonEvent {
+                        button: event.button_code(),
+                        state: event.state(),
+                        serial,
+                        time: event.time_msec(),
+                    },
+                );
+                // Le clic ne change pas le premier plan : tout est en plein écran.
+                pointer.frame(self);
+            }
+            InputEvent::PointerAxis { event, .. } => self.on_axis::<I>(event),
+            _ => {}
+        }
+    }
+
+    fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let time = Event::time_msec(&event);
+        let keycode = event.key_code();
+        let key_state = event.state();
+        let keyboard = self.seat.get_keyboard().expect("le siège a un clavier");
+
+        let action = keyboard.input::<Action, _>(
+            self,
+            keycode,
+            key_state,
+            serial,
+            time,
+            |state, mods, handle| {
+                match key_state {
+                    KeyState::Pressed => {
+                        if let Some(action) = shortcut(mods, handle.modified_sym()) {
+                            state.suppressed_keys.push(keycode);
+                            return FilterResult::Intercept(action);
+                        }
+                        FilterResult::Forward
+                    }
+                    KeyState::Released => {
+                        // Le relâchement d'un raccourci ne doit pas arriver à l'app.
+                        if let Some(i) = state.suppressed_keys.iter().position(|k| *k == keycode) {
+                            state.suppressed_keys.remove(i);
+                            // L'action n'est exécutée qu'à l'appui (voir plus bas).
+                            return FilterResult::Intercept(Action::Home);
+                        }
+                        FilterResult::Forward
+                    }
+                }
+            },
+        );
+
+        if let Some(action) = action
+            && key_state == KeyState::Pressed
+        {
+            self.run_action(action);
+        }
+    }
+
+    fn run_action(&mut self, action: Action) {
+        tracing::debug!(?action, "raccourci");
+        match action {
+            Action::Quit => self.quit(),
+            Action::NextWindow => self.cycle_windows(),
+            Action::Home => self.show_home(),
+            Action::CloseTop => self.close_top(),
+            Action::SwitchVt(vt) => {
+                if let Backend::Drm(data) = &mut self.backend {
+                    data.change_vt(vt);
+                }
+            }
+        }
+    }
+
+    fn on_axis<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {
+        let source = event.source();
+        let amount = |axis| {
+            event
+                .amount(axis)
+                .unwrap_or_else(|| event.amount_v120(axis).unwrap_or(0.0) * 15.0 / 120.)
+        };
+        let mut frame = AxisFrame::new(event.time_msec()).source(source);
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            let value = amount(axis);
+            if value != 0.0 {
+                frame = frame.value(axis, value);
+                if let Some(discrete) = event.amount_v120(axis) {
+                    frame = frame.v120(axis, discrete as i32);
+                }
+            }
+            if source == AxisSource::Finger && event.amount(axis) == Some(0.0) {
+                frame = frame.stop(axis);
+            }
+        }
+        let pointer = self.seat.get_pointer().expect("le siège a une souris");
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+
+    fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: u32) {
+        let pointer = self.seat.get_pointer().expect("le siège a une souris");
+        let under = self.surface_under(pos);
+        pointer.motion(
+            self,
+            under,
+            &MotionEvent {
+                location: pos,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
+    }
+
+    fn clamp_to_output(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        let Some(geo) = self.output_geometry() else {
+            return pos;
+        };
+        let geo = geo.to_f64();
+        let x = pos.x.clamp(geo.loc.x, geo.loc.x + geo.size.w - 1.0);
+        let y = pos.y.clamp(geo.loc.y, geo.loc.y + geo.size.h - 1.0);
+        (x, y).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mods(ctrl: bool, alt: bool, logo: bool) -> ModifiersState {
+        ModifiersState {
+            ctrl,
+            alt,
+            logo,
+            ..Default::default()
+        }
+    }
+
+    fn sym(raw: u32) -> Keysym {
+        Keysym::new(raw)
+    }
+
+    #[test]
+    fn raccourcis() {
+        assert_eq!(
+            shortcut(&mods(true, true, false), sym(keysyms::KEY_BackSpace)),
+            Some(Action::Quit)
+        );
+        assert_eq!(
+            shortcut(&mods(false, true, false), sym(keysyms::KEY_Tab)),
+            Some(Action::NextWindow)
+        );
+        assert_eq!(
+            shortcut(&mods(false, false, true), sym(keysyms::KEY_Tab)),
+            Some(Action::NextWindow)
+        );
+        assert_eq!(
+            shortcut(&mods(false, false, true), sym(keysyms::KEY_h)),
+            Some(Action::Home)
+        );
+        assert_eq!(
+            shortcut(&mods(false, false, true), sym(keysyms::KEY_Escape)),
+            Some(Action::Home)
+        );
+        assert_eq!(
+            shortcut(&mods(false, false, true), sym(keysyms::KEY_q)),
+            Some(Action::CloseTop)
+        );
+        assert_eq!(
+            shortcut(&mods(true, true, false), sym(keysyms::KEY_F3)),
+            Some(Action::SwitchVt(3))
+        );
+        let ctrl_alt = mods(true, true, false);
+        assert_eq!(
+            shortcut(&ctrl_alt, sym(keysyms::KEY_n)),
+            Some(Action::NextWindow)
+        );
+        assert_eq!(shortcut(&ctrl_alt, sym(keysyms::KEY_h)), Some(Action::Home));
+        assert_eq!(
+            shortcut(&ctrl_alt, sym(keysyms::KEY_w)),
+            Some(Action::CloseTop)
+        );
+        assert_eq!(
+            shortcut(&mods(true, true, false), sym(keysyms::KEY_XF86Switch_VT_2)),
+            Some(Action::SwitchVt(2))
+        );
+    }
+
+    #[test]
+    fn les_touches_ordinaires_vont_a_l_app() {
+        assert_eq!(
+            shortcut(&mods(false, false, false), sym(keysyms::KEY_Tab)),
+            None
+        );
+        assert_eq!(
+            shortcut(&mods(false, false, false), sym(keysyms::KEY_q)),
+            None
+        );
+        assert_eq!(
+            shortcut(&mods(true, false, false), sym(keysyms::KEY_BackSpace)),
+            None
+        );
+        assert_eq!(
+            shortcut(&mods(false, false, false), sym(keysyms::KEY_F3)),
+            None
+        );
+    }
+}
