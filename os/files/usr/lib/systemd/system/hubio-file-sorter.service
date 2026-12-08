@@ -1,0 +1,28 @@
+# L'agent de rangement de fichiers (org.hubio.file-sorter). Il range un dossier
+# personnel de démonstration : quelques fichiers sont déposés dans Downloads au
+# premier démarrage. Il n'agit que dans une tâche que l'utilisateur lui confie,
+# et chaque action passe par le cœur (capabilities, approbation, audit).
+[Unit]
+Description=Hubio : agent de rangement de fichiers
+After=hubiod.service
+Requires=hubiod.service
+
+[Service]
+User=hubio-agent
+Group=hubio
+StateDirectory=hubio-file-sorter
+StateDirectoryMode=0700
+ExecStartPre=/usr/libexec/hubio/seed-demo-home /var/lib/hubio-file-sorter/home
+ExecStart=/usr/bin/file-sorter --socket /run/hubio/hubio.sock --home /var/lib/hubio-file-sorter/home
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

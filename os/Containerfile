@@ -4,15 +4,27 @@
 # Construction (depuis la racine du dépôt) : os/build.sh
 
 ARG FEDORA_VERSION=45
+# D'où viennent les binaires : « build » les compile ici ; « prebuilt » prend
+# ceux déjà compilés dans os/prebuilt/ (la CI les compile avec un cache Cargo,
+# voir .github/workflows/os.yml).
+ARG HUBIO_BIN=build
 
 # --- Étape 1 : compiler les binaires Hubio --------------------------------------
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS build
-RUN dnf -y install cargo rust gcc && dnf clean all
 WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
 COPY crates crates
 COPY components components
-RUN cargo build --release --locked -p hubio-core -p hubio-shell
+COPY os/build-bins.sh os/build-bins.sh
+# HUBIO_FEATURES="" pour une image sans Servo (shell en mode headless seulement).
+ARG HUBIO_FEATURES=servo
+RUN HUBIO_FEATURES="${HUBIO_FEATURES}" os/build-bins.sh /out/bin
+
+# --- Ou : les binaires déjà compilés ---------------------------------------------
+FROM scratch AS prebuilt
+COPY os/prebuilt/ /out/bin/
+
+FROM ${HUBIO_BIN} AS bin
 
 # --- Étape 1 bis : compiler l'interface SvelteKit en fichiers statiques ----------
 FROM registry.fedoraproject.org/fedora:${FEDORA_VERSION} AS ui
@@ -30,10 +42,9 @@ FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 # afficher le shell en plein écran.
 RUN dnf -y install cage mesa-dri-drivers mesa-libEGL libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
 
-COPY --from=build /src/target/release/hubiod /usr/bin/hubiod
-COPY --from=build /src/target/release/hubio-shell /usr/bin/hubio-shell
+COPY --from=bin /out/bin/hubiod /out/bin/hubio-shell /out/bin/file-sorter /usr/bin/
 COPY --from=ui /ui/build /usr/share/hubio/ui
 COPY components /usr/share/hubio/components
 COPY os/files/ /
 
-RUN systemctl enable hubiod.service && bootc container lint
+RUN systemctl enable hubiod.service hubio-file-sorter.service hubio-shell.service && bootc container lint

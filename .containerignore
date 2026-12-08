@@ -1,0 +1,8 @@
+# Contexte de construction de os/Containerfile : rien de lourd ni de généré.
+target
+.ci-cache
+os/output
+*.qcow2
+ui/node_modules
+ui/build
+ui/.svelte-kit

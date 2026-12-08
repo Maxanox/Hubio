@@ -1,0 +1,10 @@
+#!/bin/sh
+# Dépose des fichiers de démonstration dans <dossier>/Downloads, une seule fois.
+set -eu
+home="$1"
+[ -e "$home/.seeded" ] && exit 0
+mkdir -p "$home/Downloads"
+for f in facture-edf.pdf vacances.jpg rapport-stage.pdf playlist.mp3 notes.md archive.zip; do
+  echo "fichier de démonstration : $f" > "$home/Downloads/$f"
+done
+touch "$home/.seeded"

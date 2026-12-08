@@ -1,3 +1,6 @@
 /target
 /os/output
 *.qcow2
+/.ci-cache
+/os/prebuilt/*
+!/os/prebuilt/README.md
