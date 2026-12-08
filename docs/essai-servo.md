@@ -52,3 +52,19 @@ Notez ici les résultats datés de chaque critère.
 - **Critère 4** : pas encore tenté (il faut l'image Fedora et QEMU).
 
 ![Interface Hubio rendue par Servo](img/essai-servo-2026-12-08.png)
+
+### 2026-12-08 (après-midi) : souris et clavier
+
+- **Critère 5, en bonne voie.** Le moteur transmet maintenant à Servo le
+  déplacement et les clics de souris, la molette et le clavier (table de
+  touches réduite ; celle de servoshell, `keyutils.rs`, est à reprendre si
+  besoin). Sous Xvfb : saisie de « Ranger mes PDF », clic sur « Créer », la
+  tâche apparaît et le journal d'audit affiche `task_created`
+  (capture : `img/essai-servo-saisie-2026-12-08.png`).
+- Piège : sous X11 sans gestionnaire de fenêtres, winit ne reçoit aucun
+  événement clavier (la fenêtre n'a jamais le focus). Avec openbox, tout passe.
+  Sous cage, le compositeur donne le focus à la seule fenêtre : pas de souci
+  attendu dans l'image.
+- Reste à mesurer : temps de démarrage et mémoire, en `--release`.
+
+![Tâche créée à la souris et au clavier dans Servo](img/essai-servo-saisie-2026-12-08.png)
