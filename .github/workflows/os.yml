@@ -35,46 +35,32 @@ jobs:
       - name: Construire l'image conteneur
         run: sudo podman build -f os/Containerfile -t localhost/hubio:ci .
 
-      # bootc-image-builder d'abord (sans AppArmor, qui refuse ses montages sur
-      # les runners Ubuntu) ; en repli, bootc install to-disk sur une image brute.
-      - name: Fabriquer le disque qcow2
-        run: |
-          mkdir -p output/qcow2
-          if sudo podman run --rm --privileged --pull=newer \
-              --security-opt label=type:unconfined_t \
-              --security-opt apparmor=unconfined \
-              -v ./os/config.toml:/config.toml:ro \
-              -v ./output:/output \
-              -v /var/lib/containers/storage:/var/lib/containers/storage \
-              quay.io/centos-bootc/bootc-image-builder:latest \
-              --type qcow2 --rootfs xfs --local localhost/hubio:ci; then
-            echo "disque fait par bootc-image-builder"
-          else
-            echo "::warning::bootc-image-builder a échoué, repli sur bootc install to-disk"
-            truncate -s 12G output/disk.raw
-            sudo podman run --rm --privileged --pid=host \
-              --security-opt label=type:unconfined_t \
-              --security-opt apparmor=unconfined \
-              -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
-              -v ./output:/output \
-              localhost/hubio:ci \
-              bootc install to-disk --via-loopback --generic-image --filesystem xfs \
-                --karg console=ttyS0,115200 /output/disk.raw
-            sudo apt-get install -y qemu-utils
-            qemu-img convert -O qcow2 output/disk.raw output/qcow2/disk.qcow2
-            rm output/disk.raw
-          fi
-          sudo chown -R "$USER" output
-          ls -la output/qcow2
-
       - name: Installer QEMU
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 ovmf socat imagemagick
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf socat imagemagick
           # KVM pour l'utilisateur du runner, s'il est disponible.
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
+
+      # bootc install to-disk sur une image brute. (bootc-image-builder échoue
+      # sur les runners Ubuntu : osbuild ne peut pas monter son stockage.)
+      - name: Fabriquer le disque qcow2
+        run: |
+          mkdir -p output/qcow2
+          truncate -s 12G output/disk.raw
+          sudo podman run --rm --privileged --pid=host \
+            --security-opt label=type:unconfined_t \
+            -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
+            -v ./output:/output \
+            localhost/hubio:ci \
+            bootc install to-disk --via-loopback --generic-image --filesystem xfs \
+              /output/disk.raw
+          sudo chown -R "$USER" output
+          qemu-img convert -O qcow2 output/disk.raw output/qcow2/disk.qcow2
+          rm output/disk.raw
+          ls -la output/qcow2
 
       - name: Démarrer dans QEMU
         run: os/ci-boot.sh output/qcow2/disk.qcow2 boot 900
