@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : la démonstration</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .lanes { margin-top: 28px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; position: relative; }
+  .head { text-align: center; padding: 12px 6px; border-radius: 14px; margin: 0 8px 10px; font-weight: 700; font-size: 15px; border: 1px solid; }
+  .head small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .h-u { border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.08); }
+  .h-s { border-color: rgba(56,189,248,.5); background: rgba(56,189,248,.08); }
+  .h-c { border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.08); }
+  .h-a { border-color: rgba(167,139,250,.5); background: rgba(167,139,250,.08); }
+  .h-j { border-color: rgba(148,163,184,.5); background: rgba(148,163,184,.08); }
+  .grid { position: relative; grid-column: 1 / -1; }
+  .vline { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.12); }
+  .msg { position: relative; height: 42px; }
+  .msg .bar { position: absolute; top: 24px; height: 2px; }
+  .msg .bar::after { content: ""; position: absolute; top: -5px; border: 6px solid transparent; }
+  .msg.r .bar::after { right: -6px; border-left-color: inherit; border-left-color: var(--c); }
+  .msg.l .bar::after { left: -6px; border-right-color: var(--c); }
+  .msg .t { position: absolute; top: 2px; font-size: 13px; white-space: nowrap; transform: translateX(-50%); }
+  .msg .t b { font-family: "JetBrains Mono"; font-size: 11px; color: var(--muted); margin-right: 6px; }
+  .msg .t code { font-family: "JetBrains Mono"; font-size: 12px; color: #cbd5e1; }
+  .note { position: absolute; transform: translateX(-50%); top: 6px; font-size: 12.5px; padding: 6px 12px; border-radius: 10px; white-space: nowrap; }
+</style></head>
+<body>
+<div class="card">
+  <div class="eyebrow">La démonstration du prototype</div>
+  <h1>« Range mes téléchargements », du clic au journal</h1>
+  <p class="lead">L'agent lit librement, mais chaque déplacement attend l'accord de l'utilisateur. Le budget se consomme, l'audit garde tout, et la tâche peut être arrêtée à tout moment.</p>
+  <div class="lanes">
+    <div class="head h-u">🧑 Utilisateur</div>
+    <div class="head h-s">🌐 hubio-shell<small>interface Web</small></div>
+    <div class="head h-c">⚙️ hubiod<small>le cœur</small></div>
+    <div class="head h-a">🤖 file-sorter<small>agent</small></div>
+    <div class="head h-j">📜 Audit<small>chaîné</small></div>
+    <div class="grid" id="g"></div>
+  </div>
+</div>
+<script>
+  // Colonnes : 0 utilisateur, 1 shell, 2 cœur, 3 agent, 4 audit
+  const steps = [
+    [0, 1, "Ranger mes téléchargements, budget 20", "#34d399"],
+    [1, 2, "<code>hubio://core/create_task</code>", "#38bdf8"],
+    [2, 4, "tâche 7 créée", "#fbbf24"],
+    [2, 3, "la tâche démarre", "#fbbf24"],
+    [3, 2, "<code>fs:~/Downloads:read</code>", "#a78bfa"],
+    [2, 3, "✅ autorisé, budget 1/20", "#34d399"],
+    [3, 2, "<code>fs:~/Downloads:move</code> facture.pdf", "#a78bfa"],
+    [2, 1, "🙋 demande en attente", "#fbbf24"],
+    [1, 0, "Approuver le déplacement ?", "#38bdf8"],
+    [0, 1, "Approuver", "#34d399"],
+    [1, 2, "<code>hubio://core/resolve</code>", "#38bdf8"],
+    [2, 3, "✅ autorisé, budget 2/20", "#34d399"],
+    [2, 4, "approuvé par l'utilisateur", "#fbbf24"],
+    ["note", 0, "⏹ à tout moment : cancel_task arrête la tâche"],
+  ];
+  const g = document.getElementById('g');
+  const W = 1088 / 5; // largeur d'une colonne
+  const cx = (i) => W * i + W / 2;
+  for (let i = 0; i < 5; i++) {
+    const v = document.createElement('div'); v.className = 'vline'; v.style.left = cx(i) + 'px'; g.appendChild(v);
+  }
+  steps.forEach((s, k) => {
+    const m = document.createElement('div'); m.className = 'msg';
+    if (s[0] === 'note') {
+      m.innerHTML = `<div class="note" style="left:${cx(2)}px;background:rgba(248,113,113,.14);border:1px solid rgba(248,113,113,.4);color:#fca5a5">${s[2]}</div>`;
+    } else {
+      const [a, b, txt, c] = s; const x1 = cx(Math.min(a, b)), x2 = cx(Math.max(a, b));
+      m.classList.add(b > a ? 'r' : 'l'); m.style.setProperty('--c', c);
+      m.innerHTML = `<div class="bar" style="left:${x1}px;width:${x2 - x1}px;background:${c}"></div>` +
+        `<div class="t" style="left:${(x1 + x2) / 2}px"><b>${String(k + 1).padStart(2, '0')}</b>${txt}</div>`;
+    }
+    g.appendChild(m);
+  });
+</script>
+</body></html>

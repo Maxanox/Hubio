@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : autonomie des agents</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .flow { display: grid; grid-template-columns: 1fr 34px 1fr 34px 1fr 34px 1fr; align-items: stretch; margin-top: 30px; }
+  .step { border-radius: 16px; padding: 16px 18px; background: rgba(255,255,255,.04); border: 1px solid var(--line); min-height: 120px; }
+  .step .n { font-family: "JetBrains Mono"; font-size: 12px; color: var(--muted); }
+  .step b { display: block; font-size: 16px; margin: 6px 0 4px; }
+  .step p { font-size: 13px; color: var(--muted); line-height: 1.45; }
+  .step .fail { margin-top: 8px; font-size: 12px; color: var(--no); font-weight: 600; }
+  .ar { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 22px; }
+  .pol { border-color: rgba(167,139,250,.5); background: rgba(167,139,250,.10); }
+  .out { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 22px; }
+  .o { border-radius: 18px; padding: 20px; border: 1px solid; }
+  .o h3 { font-size: 20px; display: flex; gap: 10px; align-items: center; }
+  .o .ex { font-family: "JetBrains Mono"; font-size: 12.5px; margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .o .ex span { padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,.07); }
+  .o p { font-size: 14px; color: var(--muted); margin-top: 10px; line-height: 1.45; }
+  .ok { border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.08); } .ok h3 { color: var(--ok); }
+  .ask { border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.08); } .ask h3 { color: var(--ask); }
+  .no { border-color: rgba(248,113,113,.5); background: rgba(248,113,113,.08); } .no h3 { color: var(--no); }
+  .audit { margin-top: 18px; border-radius: 16px; padding: 16px 22px; display: flex; align-items: center; gap: 18px;
+    background: rgba(255,255,255,.04); border: 1px solid var(--line); }
+  .chain { display: flex; gap: 6px; align-items: center; font-family: "JetBrains Mono"; font-size: 12px; color: var(--muted); }
+  .chain span { padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.05); }
+  .stop { margin-left: auto; padding: 8px 14px; border-radius: 10px; background: rgba(248,113,113,.15); color: #fca5a5; font-weight: 700; font-size: 14px; border: 1px solid rgba(248,113,113,.4); }
+</style></head>
+<body>
+<div class="card">
+  <div class="eyebrow">L'autonomie des agents</div>
+  <h1>Décidée capability par capability, toujours sous contrôle</h1>
+  <p class="lead">Un agent ne travaille que dans une tâche créée par l'utilisateur, avec un budget d'actions. Chaque demande passe quatre contrôles, et tout finit dans un journal d'audit chaîné.</p>
+
+  <div class="flow">
+    <div class="step"><span class="n">01</span><b>🤖 Demande</b><p>L'agent demande une capability dans une tâche.</p></div>
+    <div class="ar">→</div>
+    <div class="step"><span class="n">02</span><b>📄 Manifeste</b><p>Est-elle déclarée dans son <span class="mono">hubio.toml</span> ?</p><div class="fail">sinon : refusé</div></div>
+    <div class="ar">→</div>
+    <div class="step"><span class="n">03</span><b>📋 Tâche et budget</b><p>La tâche est-elle active, reste-t-il du budget ?</p><div class="fail">sinon : refusé</div></div>
+    <div class="ar">→</div>
+    <div class="step pol"><span class="n">04</span><b>⚖️ Politique</b><p>Une réponse par classe d'action, réglable par l'utilisateur.</p></div>
+  </div>
+
+  <div class="out">
+    <div class="o ok"><h3>✅ Autorisé</h3><div class="ex"><span>lire</span><span>lister</span><span>ouvrir</span></div><p>L'action passe tout de suite et consomme une unité du budget.</p></div>
+    <div class="o ask"><h3>🙋 Demander</h3><div class="ex"><span>déplacer</span><span>écrire</span><span>tout le reste</span></div><p>L'utilisateur approuve ou refuse dans le shell. L'agent attend.</p></div>
+    <div class="o no"><h3>❌ Refusé</h3><div class="ex"><span>supprimer</span><span>exécuter</span></div><p>Refusé tant qu'aucune règle explicite ne l'autorise.</p></div>
+  </div>
+
+  <div class="audit">
+    <b style="font-size:15px">📜 Journal d'audit</b>
+    <div class="chain"><span>#41 · a3f…</span>→<span>#42 · 9c1…</span>→<span>#43 · e07…</span>→<span>chaîné par SHA-256</span></div>
+    <div class="stop">⏹ Arrêt possible à tout moment</div>
+  </div>
+</div>
+</body></html>

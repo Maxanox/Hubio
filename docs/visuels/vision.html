@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : la vision</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .cols { display: grid; grid-template-columns: 1fr 70px 1fr; margin-top: 30px; align-items: stretch; }
+  .col { border-radius: 22px; padding: 26px; }
+  .before { background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+  .after { background: linear-gradient(160deg, rgba(56,189,248,.12), rgba(167,139,250,.14)); border: 1px solid rgba(167,139,250,.45); }
+  .col h2 { font-size: 20px; margin-bottom: 4px; }
+  .col .sub { font-size: 14px; color: var(--muted); margin-bottom: 20px; }
+  .silo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .box { border-radius: 14px; padding: 14px 16px; border: 1px solid var(--line); background: rgba(255,255,255,.04); }
+  .box b { display: block; font-size: 15px; margin-bottom: 3px; }
+  .box span { font-size: 13px; color: var(--muted); }
+  .wide { grid-column: span 2; }
+  .addon { border-style: dashed; opacity: .85; }
+  .arrow { display: flex; align-items: center; justify-content: center; font-size: 34px; color: var(--muted); }
+  .one { border-radius: 16px; padding: 14px 18px; text-align: center; margin-bottom: 10px; }
+  .one b { font-size: 15px; display: block; }
+  .one span { font-size: 13px; color: var(--muted); }
+  .l1 { background: rgba(56,189,248,.14); border: 1px solid rgba(56,189,248,.45); }
+  .l2 { background: rgba(251,191,36,.10); border: 1px solid rgba(251,191,36,.4); }
+  .who { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; margin-top: 4px; }
+  .who div { text-align: center; padding: 14px 8px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid var(--line); font-weight: 600; font-size: 15px; }
+  .who small { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+</style></head>
+<body>
+<div class="card">
+  <div class="eyebrow">La vision</div>
+  <h1>Réunir le système, le Web et les agents</h1>
+  <p class="lead">Aujourd'hui, l'ordinateur est coupé en mondes séparés et l'IA arrive après coup. Hubio en fait un seul environnement, fondé sur un modèle commun de ressources, de capabilities et de tâches.</p>
+  <div class="cols">
+    <div class="col before">
+      <h2>Aujourd'hui</h2>
+      <div class="sub">Des silos, et une IA posée par-dessus</div>
+      <div class="silo">
+        <div class="box wide"><b>🗂️ Système d'exploitation</b><span>Fichiers, fenêtres, processus</span></div>
+        <div class="box"><b>🌐 Navigateur</b><span>Un monde à part pour le Web</span></div>
+        <div class="box"><b>🧩 Applications natives</b><span>Un framework par OS</span></div>
+        <div class="box wide addon"><b>💬 Assistant IA</b><span>Une application de plus, avec des droits flous</span></div>
+      </div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="col after">
+      <h2>Avec Hubio</h2>
+      <div class="sub">Un seul environnement partagé</div>
+      <div class="one l1"><b>🌐 Le Web, runtime et moteur de rendu universels</b><span>Plus de navigateur séparé : tout le système est en HTML, CSS, JS et WebAssembly</span></div>
+      <div class="one l2"><b>🔑 Un modèle commun</b><span>Ressources · capabilities · tâches · audit</span></div>
+      <div class="who">
+        <div>🧑 Humains<small>gardent la main</small></div>
+        <div>🖼️ Applications<small>composants</small></div>
+        <div>🤖 Agents<small>composants aussi</small></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body></html>

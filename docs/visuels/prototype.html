@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : le prototype</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .vm { margin-top: 28px; border-radius: 22px; padding: 22px; border: 1.5px dashed rgba(148,163,184,.5); background: rgba(148,163,184,.05); position: relative; }
+  .vm .lbl { position: absolute; top: -13px; left: 22px; background: #0f1630; padding: 2px 12px; border-radius: 8px; font-size: 13px; font-weight: 700; color: #cbd5e1; border: 1px solid rgba(148,163,184,.4); }
+  .row { display: grid; grid-template-columns: 1fr 130px 1fr 130px 0.8fr; align-items: center; }
+  .box { border-radius: 18px; padding: 18px; border: 1px solid; }
+  .box h3 { font-size: 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  .box h3 code { flex-basis: 100%; padding-left: 30px; font-family: "JetBrains Mono"; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .sub { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .sub div { border-radius: 10px; padding: 9px 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); font-size: 13.5px; }
+  .sub div small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .shell { border-color: rgba(56,189,248,.5); background: rgba(56,189,248,.08); } .shell h3 { color: #7dd3fc; }
+  .core { border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.08); } .core h3 { color: #fcd34d; }
+  .comp { border-color: rgba(167,139,250,.5); background: rgba(167,139,250,.08); } .comp h3 { color: #c4b5fd; }
+  .link { text-align: center; font-size: 12px; color: var(--muted); }
+  .link .l { height: 2px; background: linear-gradient(90deg, rgba(255,255,255,.1), rgba(255,255,255,.5), rgba(255,255,255,.1)); margin: 6px 8px; position: relative; }
+  .link .l::before, .link .l::after { content: ""; position: absolute; top: -4px; border: 5px solid transparent; }
+  .link .l::before { left: -4px; border-right-color: rgba(255,255,255,.5); }
+  .link .l::after { right: -4px; border-left-color: rgba(255,255,255,.5); }
+  .link b { color: var(--text); font-family: "JetBrains Mono"; font-size: 12px; }
+  .foot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 18px; }
+  .foot .panel { padding: 14px 16px; }
+  .foot b { font-size: 14px; }
+</style></head>
+<body>
+<div class="card">
+  <div class="eyebrow">Le prototype · phase 1</div>
+  <h1>Une tranche verticale qui démarre dans QEMU</h1>
+  <p class="lead">On démarre, le shell s'affiche, une app s'ouvre, et un agent range des fichiers en demandant l'approbation de l'utilisateur. Chaque action est inscrite au journal d'audit.</p>
+
+  <div class="vm">
+    <span class="lbl">🖥️ VM QEMU · Fedora bootc 45 · systemd</span>
+    <div class="row">
+      <div class="box shell">
+        <h3>🌐 hubio-shell <code>crates/hubio-shell</code></h3>
+        <div class="sub">
+          <div>Interface Web<small>ui/index.html : tâches, approbations, audit</small></div>
+          <div>Trait UiEngine<small>Servo (en essai) ou headless</small></div>
+          <div>Pont hubio://<small>seulement les méthodes de l'utilisateur</small></div>
+        </div>
+      </div>
+      <div class="link"><div class="l"></div><b>JSON</b><br>socket Unix</div>
+      <div class="box core">
+        <h3>⚙️ hubiod <code>crates/hubio-core</code></h3>
+        <div class="sub">
+          <div>Politique d'autonomie<small>autorisé · demander · refusé</small></div>
+          <div>Tâches et budgets<small>créées par l'utilisateur</small></div>
+          <div>Audit chaîné<small>lignes JSON, SHA-256</small></div>
+        </div>
+      </div>
+      <div class="link"><div class="l"></div><b>JSON</b><br>socket Unix</div>
+      <div class="box comp">
+        <h3>🧩 components/</h3>
+        <div class="sub">
+          <div>🖼️ hello<small>app · une page Web</small></div>
+          <div>🤖 file-sorter<small>agent · range ~/Downloads</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="panel"><b>hubio-manifest</b><p class="small">Lit et valide les <span class="mono">hubio.toml</span> et les capabilities.</p></div>
+    <div class="panel"><b>wit/hubio.wit</b><p class="small">La spec de l'interface. Le prototype la transporte en JSON.</p></div>
+    <div class="panel"><b>os/</b><p class="small">L'image bootc et les scripts QEMU. Seul dossier qui connaît Fedora.</p></div>
+  </div>
+</div>
+</body></html>
