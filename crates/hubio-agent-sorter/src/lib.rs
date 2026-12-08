@@ -228,11 +228,11 @@ impl Agent {
                     let write = self.capability(self.tilde(&dest_rel), "write")?;
                     let reason = format!("ranger des fichiers dans {}", self.tilde(&dest_rel));
                     let answer = self.ask(task, write, reason)?;
-                    if let Answer::Denied(why) = &answer {
-                        if is_stop(why) {
-                            summary.stopped = Some(why.clone());
-                            break;
-                        }
+                    if let Answer::Denied(why) = &answer
+                        && is_stop(why)
+                    {
+                        summary.stopped = Some(why.clone());
+                        break;
                     }
                     let allowed = matches!(answer, Answer::Allowed(_));
                     categories.insert(cat, allowed);
