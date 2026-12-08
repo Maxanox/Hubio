@@ -25,6 +25,7 @@ use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey as WinitNamedKey};
+use winit::platform::x11::EventLoopBuilderExtX11;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{Window, WindowId};
 
@@ -40,22 +41,54 @@ impl UiEngine for ServoEngine {
 
     fn run(self: Box<Self>, start_url: &str, bridge: Arc<Bridge>) -> anyhow::Result<()> {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let event_loop = EventLoop::with_user_event().build()?;
+        let mut builder = EventLoop::with_user_event();
+        if prefer_x11() {
+            // Sous WSLg, le compositeur Wayland coupe la fenêtre de Servo
+            // (« Broken pipe ») ; XWayland marche. HUBIO_WAYLAND=1 pour forcer Wayland.
+            builder.with_x11();
+        }
+        let event_loop = builder.build()?;
         let mut app = App::Initial {
             waker: Waker(event_loop.create_proxy()),
             start_url: Url::parse(start_url)?,
             bridge,
         };
         event_loop.run_app(&mut app)?;
-        Ok(())
+        match app {
+            App::Failed(reason) => Err(anyhow::anyhow!("{reason}{}", graphics_hint())),
+            _ => Ok(()),
+        }
     }
 }
 
+fn is_wsl() -> bool {
+    std::fs::read_to_string("/proc/version")
+        .map(|v| v.to_lowercase().contains("microsoft"))
+        .unwrap_or(false)
+}
+
+fn prefer_x11() -> bool {
+    is_wsl() && std::env::var_os("HUBIO_WAYLAND").is_none() && std::env::var_os("DISPLAY").is_some()
+}
+
+/// Conseil affiché quand l'affichage n'a pas pu démarrer.
+fn graphics_hint() -> &'static str {
+    if is_wsl() {
+        "\nSous WSL, Mesa choisit souvent un pilote qui ne marche pas. Relancez avec \
+         LIBGL_ALWAYS_SOFTWARE=1 (rendu logiciel) ou GALLIUM_DRIVER=d3d12 (GPU Windows)."
+    } else {
+        "\nVérifiez qu'un serveur graphique tourne (Wayland ou X11) et que Mesa/EGL est installé. \
+         LIBGL_ALWAYS_SOFTWARE=1 force le rendu logiciel."
+    }
+}
+
+// L'ordre des champs est l'ordre de destruction : la WebView, puis Servo (qui
+// s'arrête proprement dans son Drop), puis le contexte de rendu, puis la fenêtre.
 struct State {
-    window: Window,
+    webview: RefCell<Option<WebView>>,
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
-    webview: RefCell<Option<WebView>>,
+    window: Window,
     bridge: Arc<Bridge>,
     cursor: Cell<DevicePoint>,
     modifiers: Cell<ModifiersState>,
@@ -197,6 +230,10 @@ enum App {
         bridge: Arc<Bridge>,
     },
     Running(Rc<State>),
+    /// L'affichage n'a pas pu démarrer ; la boucle s'arrête avec ce motif.
+    Failed(String),
+    /// La fenêtre a été fermée et Servo arrêté.
+    Closed,
 }
 
 impl ApplicationHandler<WakerEvent> for App {
@@ -209,16 +246,32 @@ impl ApplicationHandler<WakerEvent> for App {
         else {
             return;
         };
-        let display_handle = event_loop.display_handle().expect("poignée d'affichage");
-        let window = event_loop
-            .create_window(Window::default_attributes().with_title("Hubio"))
-            .expect("fenêtre winit");
-        let window_handle = window.window_handle().expect("poignée de fenêtre");
-        let rendering_context = Rc::new(
-            WindowRenderingContext::new(display_handle, window_handle, window.inner_size())
-                .expect("contexte de rendu"),
-        );
-        let _ = rendering_context.make_current();
+        let setup = || -> Result<(Window, WindowRenderingContext), String> {
+            let display = event_loop
+                .display_handle()
+                .map_err(|e| format!("pas d'affichage : {e}"))?;
+            let window = event_loop
+                .create_window(Window::default_attributes().with_title("Hubio"))
+                .map_err(|e| format!("impossible de créer la fenêtre : {e}"))?;
+            let handle = window
+                .window_handle()
+                .map_err(|e| format!("fenêtre inutilisable : {e}"))?;
+            let context = WindowRenderingContext::new(display, handle, window.inner_size())
+                .map_err(|e| format!("impossible de créer le contexte OpenGL/EGL : {e:?}"))?;
+            context
+                .make_current()
+                .map_err(|e| format!("contexte OpenGL/EGL inutilisable : {e:?}"))?;
+            Ok((window, context))
+        };
+        let (window, rendering_context) = match setup() {
+            Ok(ok) => ok,
+            Err(reason) => {
+                *self = App::Failed(reason);
+                event_loop.exit();
+                return;
+            }
+        };
+        let rendering_context = Rc::new(rendering_context);
         let servo = ServoBuilder::default()
             .event_loop_waker(Box::new(waker.clone()))
             .build();
@@ -248,13 +301,28 @@ impl ApplicationHandler<WakerEvent> for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if matches!(event, WindowEvent::CloseRequested) {
+            // La WebView garde l'état comme délégué : la retirer casse le cycle,
+            // pour que Servo soit détruit (et arrêté proprement) avant la sortie.
+            // Sans ça, mozjs plante à la fin du processus.
+            if let App::Running(state) = std::mem::replace(self, App::Closed) {
+                state.webview.borrow_mut().take();
+                if Rc::strong_count(&state) > 1 {
+                    eprintln!(
+                        "hubio-shell : l'état est encore référencé, arrêt de Servo non garanti"
+                    );
+                }
+                drop(state);
+            }
+            event_loop.exit();
+            return;
+        }
         let App::Running(state) = self else {
             return;
         };
         state.servo.spin_event_loop();
         state.forward_input(&event);
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested => {
                 if let Some(webview) = state.webview.borrow().as_ref() {
                     webview.paint();
