@@ -28,11 +28,15 @@ features=()
 cargo build -q -p hubio-core -p hubio-agent-sorter
 cargo build -q -p hubio-shell "${features[@]}"
 
+# Une socket laissée par une démo précédente ferait croire que le cœur est
+# déjà prêt : on l'efface, puis on attend que hubiod la recrée.
+rm -f "$socket"
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
   --audit "$demo/audit.jsonl" &
 pids=($!)
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
-for _ in $(seq 50); do [[ -S $socket ]] && break; sleep 0.1; done
+for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
+[[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }
 
 "$root/target/debug/file-sorter" --socket "$socket" --home "$demo/home" &
 pids+=($!)
