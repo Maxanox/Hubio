@@ -23,6 +23,14 @@ if [[ -f $key ]]; then
   keyopt=(--root-ssh-authorized-keys /output/authorized_keys)
 fi
 
+# XFS comme la CI, sauf si le noyau ne le connaît pas (WSL2) : alors ext4,
+# car bootc doit monter le disque pour l'installer. HUBIO_FS force le choix.
+fs="${HUBIO_FS:-}"
+if [[ -z $fs ]]; then
+  if grep -qw xfs /proc/filesystems || sudo modprobe xfs 2>/dev/null; then fs=xfs; else fs=ext4; fi
+fi
+echo "Système de fichiers du disque : $fs"
+
 rm -f "$out/disk.raw"
 truncate -s 12G "$out/disk.raw"
 sudo podman run --rm --privileged --pid=host \
@@ -30,7 +38,7 @@ sudo podman run --rm --privileged --pid=host \
   -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
   -v "$out":/output \
   "$image" \
-  bootc install to-disk --via-loopback --generic-image --filesystem xfs \
+  bootc install to-disk --via-loopback --generic-image --filesystem "$fs" \
     "${keyopt[@]}" /output/disk.raw
 sudo chown -R "$(id -u):$(id -g)" "$out"
 qemu-img convert -O qcow2 "$out/disk.raw" "$out/qcow2/disk.qcow2"
