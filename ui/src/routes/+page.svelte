@@ -4,6 +4,7 @@
 	import Tasks from '#lib/components/Tasks.svelte';
 	import Pending from '#lib/components/Pending.svelte';
 	import Audit from '#lib/components/Audit.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 
 	let status = $state('…');
 	let tasks: Task[] = $state([]);
@@ -36,23 +37,12 @@
 	});
 </script>
 
-<main>
-	<h1>Hubio <small>{status}</small></h1>
+<main class="mx-auto grid max-w-6xl gap-4 p-4 md:grid-cols-2">
+	<header class="flex items-center gap-2 md:col-span-2">
+		<h1 class="text-xl font-semibold">Hubio</h1>
+		<Badge variant="secondary">{status}</Badge>
+	</header>
 	<Tasks {tasks} {agents} onchange={refresh} />
 	<Pending {pending} onchange={refresh} />
 	<Audit entries={audit} />
 </main>
-
-<style>
-	main {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 1rem;
-		padding: 1rem;
-	}
-	h1 {
-		grid-column: 1 / -1;
-		margin: 0;
-		font-size: 1.25rem;
-	}
-</style>

@@ -1,39 +1,31 @@
 <script lang="ts">
 	import type { AuditEntry } from '#lib';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 
 	let { entries }: { entries: AuditEntry[] } = $props();
 
 	function describe(e: AuditEntry): string {
-		const { type, ...rest } = e.event;
-		return `${type} ${JSON.stringify(rest)}`;
+		const { type: _, ...rest } = e.event;
+		return JSON.stringify(rest);
 	}
 </script>
 
-<section class="audit">
-	<h2>Journal d'audit</h2>
-	<ul>
-		{#each entries as e (e.seq)}
-			<li><span class="seq">{e.seq}</span> <strong>{e.actor}</strong> {describe(e)}</li>
-		{/each}
-	</ul>
-</section>
-
-<style>
-	.audit {
-		grid-column: 1 / -1;
-	}
-	ul {
-		list-style: none;
-		padding: 0;
-		font-family: ui-monospace, monospace;
-		font-size: 0.8rem;
-		max-height: 20rem;
-		overflow: auto;
-	}
-	.seq {
-		color: #888;
-		display: inline-block;
-		min-width: 2.5rem;
-		text-align: right;
-	}
-</style>
+<Card.Root class="md:col-span-2">
+	<Card.Header>
+		<Card.Title class="flex items-center gap-2"><ScrollTextIcon class="size-4" /> Journal d'audit</Card.Title>
+		<Card.Description>Chaque demande, décision et action, chaînée par empreintes SHA-256.</Card.Description>
+	</Card.Header>
+	<Card.Content>
+		<ul class="max-h-80 overflow-auto font-mono text-xs">
+			{#each entries as e (e.seq)}
+				<li class="flex gap-2 border-b py-1 last:border-0">
+					<span class="text-muted-foreground w-8 shrink-0 text-right">{e.seq}</span>
+					<span class="w-40 shrink-0 truncate font-semibold">{e.actor}</span>
+					<span class="w-40 shrink-0">{e.event.type}</span>
+					<span class="text-muted-foreground break-all">{describe(e)}</span>
+				</li>
+			{/each}
+		</ul>
+	</Card.Content>
+</Card.Root>

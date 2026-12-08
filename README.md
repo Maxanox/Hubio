@@ -150,7 +150,7 @@ La vraie interface du prototype, rendue par Servo lors du premier passage de l'e
 (8 décembre 2026) :
 
 <p align="center">
-  <img src="docs/img/essai-servo-2026-12-08.png" alt="Interface du prototype Hubio rendue par Servo : panneaux Tâches, À approuver et Journal d'audit" width="600">
+  <img src="docs/img/ui-shadcn-servo-2026-12-08.png" alt="Interface du prototype Hubio (SvelteKit + shadcn-svelte) rendue par Servo : panneaux Tâches, À approuver et Journal d'audit" width="600">
 </p>
 
 Où en est l'essai Servo : la compilation, l'affichage de `hubio://ui/` et
