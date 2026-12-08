@@ -7,7 +7,9 @@ Fedora.
   `quay.io/fedora/fedora-bootc:45` avec cage (pas d'environnement de bureau).
 - `files/` : unités systemd et comptes. `hubiod.service` est activé ;
   `hubio-shell.service` lance le shell plein écran sous cage sur tty1, à la place
-  de l'écran de connexion.
+  de l'écran de connexion. `hubio-file-sorter.service` lance l'agent de
+  rangement sur un dossier de démonstration
+  (`/var/lib/hubio-file-sorter/home`, rempli au premier démarrage).
 - `build.sh` : construit l'image puis un disque qcow2 avec bootc-image-builder
   (podman rootful nécessaire). Votre clé SSH publique est ajoutée au compte
   `admin`.

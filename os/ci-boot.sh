@@ -36,7 +36,9 @@ while (( SECONDS < deadline )); do
   kill -0 $qemu 2>/dev/null || { echo "QEMU s'est arrêté"; break; }
   sleep 5
 done
-echo "cœur démarré : $core ; shell démarré : $shell"
+agent=no
+grep -q "Started hubio-file-sorter.service" "$out/serial.log" 2>/dev/null && agent=yes
+echo "cœur démarré : $core ; agent démarré : $agent ; shell démarré : $shell"
 
 # Laisse le temps à Servo d'afficher l'interface, puis capture l'écran.
 if [[ $shell == yes ]]; then sleep 60; fi
