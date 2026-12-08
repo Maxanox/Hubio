@@ -22,7 +22,8 @@ Fedora.
   HUBIO_BIN=prebuilt` (binaires pris dans `prebuilt/`) : Servo n'est compilé en
   entier que la première fois ou quand `Cargo.lock` change.
 - `run-qemu.sh` : démarre le disque (UEFI, KVM si disponible, SSH sur le port
-  2222). Marche aussi sous WSL2 ; `HUBIO_QEMU_GL=0` si la fenêtre reste noire.
+  2222). Marche aussi sous WSL2 ; sans GL par défaut (le GL de WSLg échoue),
+  `HUBIO_QEMU_GL=1` pour le forcer. Sans KVM, le démarrage prend plusieurs minutes.
 - `ci-boot.sh` : démarre le disque sans écran, vérifie sur la console série que
   le cœur et le shell démarrent, et capture l'écran. La CI « Image système »
   (`.github/workflows/os.yml`) enchaîne construction, disque et démarrage.
