@@ -127,6 +127,7 @@ fn check(component: &ComponentId) -> anyhow::Result<()> {
     let resolve = core.call(&Request::Resolve {
         request: 0,
         approve: true,
+        decision: None,
     })?;
     anyhow::ensure!(
         !resolve.ok

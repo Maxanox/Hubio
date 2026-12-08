@@ -12,7 +12,11 @@
 //! 4. rendre compte de chaque déplacement, puis terminer la tâche.
 //!
 //! Une tâche arrêtée par l'utilisateur, ou dont le budget est épuisé, arrête
-//! l'agent au fichier suivant.
+//! l'agent au fichier suivant. Une tâche en pause le fait attendre.
+//!
+//! L'agent n'interroge pas le cœur en boucle : il dort sur `wait_events`
+//! (attente longue) jusqu'à ce qu'un événement de ses tâches arrive
+//! (réponse de l'utilisateur, pause, reprise, arrêt, nouvelle tâche).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -20,7 +24,7 @@ use std::time::Duration;
 
 use hubio_manifest::{Capability, ComponentId};
 use hubio_protocol::client::CoreClient;
-use hubio_protocol::protocol::{Outcome, Request, RequestId, TaskId};
+use hubio_protocol::protocol::{Outcome, Request, RequestId, Seq, TaskId};
 use serde_json::Value;
 
 pub const COMPONENT_ID: &str = "org.hubio.file-sorter";
@@ -33,7 +37,7 @@ pub struct Config {
     pub source: PathBuf,
     /// Relatif à `home`.
     pub destination: PathBuf,
-    /// Intervalle entre deux interrogations du cœur.
+    /// Durée maximale d'une attente longue (`wait_events`) avant de rappeler.
     pub poll: Duration,
 }
 
@@ -44,7 +48,7 @@ impl Config {
             home: home.into(),
             source: "Downloads".into(),
             destination: "Documents".into(),
-            poll: Duration::from_millis(500),
+            poll: Duration::from_secs(30),
         }
     }
 }
@@ -101,11 +105,43 @@ enum Answer {
 pub struct Agent {
     client: CoreClient,
     config: Config,
+    /// Dernier événement vu, pour l'attente longue.
+    cursor: Seq,
 }
 
 impl Agent {
     pub fn new(client: CoreClient, config: Config) -> Self {
-        Self { client, config }
+        Self {
+            client,
+            config,
+            cursor: 0,
+        }
+    }
+
+    /// Attend un événement de ses tâches (ou l'expiration de `poll`).
+    fn wait(&mut self) -> anyhow::Result<Vec<Value>> {
+        let events = self.call(Request::WaitEvents {
+            component: Some(self.config.component.clone()),
+            after: self.cursor,
+            timeout_ms: u32::try_from(self.config.poll.as_millis()).unwrap_or(u32::MAX),
+        })?;
+        let events = events.as_array().cloned().unwrap_or_default();
+        if let Some(last) = events.iter().filter_map(|e| e["seq"].as_u64()).max() {
+            self.cursor = self.cursor.max(last);
+        }
+        Ok(events)
+    }
+
+    /// Vrai si la tâche est en pause.
+    fn paused(&mut self, task: TaskId) -> anyhow::Result<bool> {
+        let tasks = self.call(Request::MyTasks {
+            component: Some(self.config.component.clone()),
+        })?;
+        Ok(tasks
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|t| t["id"] == task && t["suspended"] == "paused"))
     }
 
     fn call(&mut self, request: Request) -> anyhow::Result<Value> {
@@ -126,32 +162,41 @@ impl Agent {
         Ok(Capability::new("fs", &scope, action)?)
     }
 
-    /// Demande une capability et attend la réponse de l'utilisateur s'il le faut.
+    /// Demande une capability et attend la réponse de l'utilisateur s'il le
+    /// faut. Si la tâche est en pause, attend la reprise puis redemande.
     fn ask(
         &mut self,
         task: TaskId,
         capability: Capability,
         reason: String,
     ) -> anyhow::Result<Answer> {
-        let mut state = self.call(Request::RequestCapability {
-            component: Some(self.config.component.clone()),
-            task,
-            capability,
-            reason,
-        })?;
         loop {
-            let request = state["request"].as_u64().unwrap_or_default();
-            match state["status"].as_str() {
-                Some("allowed") => return Ok(Answer::Allowed(request)),
-                Some("denied") => {
-                    return Ok(Answer::Denied(
-                        state["reason"].as_str().unwrap_or("refusée").to_owned(),
-                    ));
+            let mut state = self.call(Request::RequestCapability {
+                component: Some(self.config.component.clone()),
+                task,
+                capability: capability.clone(),
+                reason: reason.clone(),
+            })?;
+            loop {
+                let request = state["request"].as_u64().unwrap_or_default();
+                match state["status"].as_str() {
+                    Some("allowed") => return Ok(Answer::Allowed(request)),
+                    Some("denied") if state["reason"] == "tâche en pause" => break,
+                    Some("denied") => {
+                        return Ok(Answer::Denied(
+                            state["reason"].as_str().unwrap_or("refusée").to_owned(),
+                        ));
+                    }
+                    _ => {
+                        self.wait()?;
+                        state = self.call(Request::RequestStatus { request })?;
+                    }
                 }
-                _ => {
-                    std::thread::sleep(self.config.poll);
-                    state = self.call(Request::RequestStatus { request })?;
-                }
+            }
+            // En pause : dormir jusqu'à la reprise (ou l'arrêt, que la
+            // demande suivante révélera).
+            while self.paused(task)? {
+                self.wait()?;
             }
         }
     }
@@ -300,7 +345,8 @@ impl Agent {
                     }
                 }
             }
-            std::thread::sleep(self.config.poll);
+            // Dort jusqu'à un événement : une nouvelle tâche, par exemple.
+            self.wait()?;
         }
     }
 }

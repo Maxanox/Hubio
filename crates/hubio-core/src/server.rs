@@ -4,11 +4,16 @@
 //! `finish_*`) : l'entrée-sortie demandée par un [`Step`] se fait verrou
 //! relâché, pour qu'un appel de modèle ou un outil lent ne bloque pas les
 //! autres connexions.
+//!
+//! L'attente longue (`wait_events`) dort sur une `Condvar` partagée par
+//! toutes les connexions, réveillée après chaque requête traitée : un agent
+//! qui attend une approbation ne consomme rien.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
 
 use crate::Core;
 use crate::core::Step;
@@ -32,11 +37,13 @@ pub fn serve_listener(
     core: Arc<Mutex<Core>>,
     mode: IdentityMode,
 ) -> anyhow::Result<()> {
+    let changed = Arc::new(Condvar::new());
     for stream in listener.incoming() {
         let stream = stream?;
         let core = Arc::clone(&core);
+        let changed = Arc::clone(&changed);
         std::thread::spawn(move || {
-            if let Err(e) = handle_connection(stream, &core, mode) {
+            if let Err(e) = handle_connection(stream, &core, &changed, mode) {
                 eprintln!("hubiod : connexion fermée sur erreur : {e}");
             }
         });
@@ -47,6 +54,7 @@ pub fn serve_listener(
 fn handle_connection(
     stream: UnixStream,
     core: &Mutex<Core>,
+    changed: &Condvar,
     mode: IdentityMode,
 ) -> anyhow::Result<()> {
     // Un appelant non reconnu garde sa connexion, mais chaque requête reçoit
@@ -68,11 +76,30 @@ fn handle_connection(
         let response = match (serde_json::from_str::<Request>(&line), &peer) {
             (_, Err(e)) => Response::err(format!("identité : appelant refusé : {e}")),
             (Ok(request), Ok(peer)) => {
-                // Le verrou est relâché à la fin de cette instruction.
-                let step = lock(core).begin(peer, request);
-                match step {
+                let mut guard = lock(core);
+                let response = match guard.begin(peer, request) {
                     Step::Reply(response) => response,
-                }
+                    Step::Wait {
+                        visible,
+                        after,
+                        deadline,
+                    } => loop {
+                        let events = guard.poll_events(&visible, after);
+                        let now = Instant::now();
+                        if !events.is_empty() || now >= deadline {
+                            break Response::ok(events);
+                        }
+                        // `wait_timeout` relâche le verrou pendant l'attente.
+                        guard = changed
+                            .wait_timeout(guard, deadline - now)
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .0;
+                    },
+                };
+                drop(guard);
+                // Un état a peut-être changé : réveiller ceux qui attendent.
+                changed.notify_all();
+                response
             }
             (Err(e), Ok(_)) => Response::err(format!("requête illisible : {e}")),
         };
@@ -95,6 +122,7 @@ fn lock(core: &Mutex<Core>) -> std::sync::MutexGuard<'_, Core> {
 mod tests {
     use std::os::unix::net::UnixListener;
     use std::sync::{Arc, Mutex};
+    use std::time::Instant;
 
     use super::*;
     use crate::audit::AuditLog;
@@ -138,5 +166,54 @@ mod tests {
         let resp = client.call(&Request::Ping).unwrap();
         assert!(!resp.ok);
         assert!(resp.error.unwrap().starts_with("identité"));
+    }
+
+    #[test]
+    fn a_waiting_agent_wakes_up_when_the_user_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hubio.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+            .unwrap();
+        let core = Arc::new(Mutex::new(core));
+        std::thread::spawn(move || serve_listener(listener, core, IdentityMode::Declared));
+
+        let mut user = CoreClient::connect(&path).unwrap();
+        let call = |c: &mut CoreClient, v: serde_json::Value| {
+            let r = c.call(&serde_json::from_value(v).unwrap()).unwrap();
+            assert!(r.ok, "{:?}", r.error);
+            r.result.unwrap()
+        };
+        let task = call(
+            &mut user,
+            serde_json::json!({"method": "create_task", "params": {"description": "t", "budget": 5, "agent": "org.hubio.file-sorter"}}),
+        )["last"]
+            .as_u64()
+            .unwrap();
+
+        let agent_path = path.clone();
+        let waiter = std::thread::spawn(move || {
+            let mut agent = CoreClient::connect(&agent_path).unwrap();
+            let start = Instant::now();
+            let r = agent
+                .call(
+                    &serde_json::from_value(
+                        serde_json::json!({"method": "wait_events", "params": {
+                        "component": "org.hubio.file-sorter", "after": task, "timeout_ms": 10000}}),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+            (r.result.unwrap(), start.elapsed())
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        call(
+            &mut user,
+            serde_json::json!({"method": "pause_task", "params": {"task": 1}}),
+        );
+        let (events, waited) = waiter.join().unwrap();
+        assert_eq!(events[0]["kind"], "suspended");
+        assert!(waited < std::time::Duration::from_secs(5));
     }
 }

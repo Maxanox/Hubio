@@ -9,6 +9,8 @@
 	import ListTodoIcon from '@lucide/svelte/icons/list-todo';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SquareIcon from '@lucide/svelte/icons/square';
+	import PauseIcon from '@lucide/svelte/icons/pause';
+	import PlayIcon from '@lucide/svelte/icons/play';
 	import BotIcon from '@lucide/svelte/icons/bot';
 
 	let { tasks, agents, onchange }: { tasks: Task[]; agents: Component[]; onchange: () => void } =
@@ -24,8 +26,23 @@
 		if (agent === '' && agents.length > 0) agent = agents[0].id;
 	});
 
-	const stateLabel = { running: 'en cours', done: 'terminée', cancelled: 'arrêtée' } as const;
-	const stateVariant = { running: 'default', done: 'secondary', cancelled: 'outline' } as const;
+	const stateLabel = {
+		running: 'en cours',
+		suspended: 'suspendue',
+		done: 'terminée',
+		cancelled: 'arrêtée',
+		failed: 'en échec'
+	} as const;
+	const suspendLabel = { approval: 'attend votre accord', paused: 'en pause' } as const;
+	const stateVariant = {
+		running: 'default',
+		suspended: 'secondary',
+		done: 'secondary',
+		cancelled: 'outline',
+		failed: 'destructive'
+	} as const;
+
+	const live = (t: Task) => t.state === 'running' || t.state === 'suspended';
 
 	async function create(event: SubmitEvent) {
 		event.preventDefault();
@@ -41,6 +58,12 @@
 
 	async function cancel(task: Task) {
 		await core.cancelTask(task.id);
+		onchange();
+	}
+
+	async function togglePause(task: Task) {
+		if (task.suspended === 'paused') await core.resumeTask(task.id);
+		else await core.pauseTask(task.id);
 		onchange();
 	}
 </script>
@@ -75,9 +98,18 @@
 							<span class="text-muted-foreground flex items-center gap-1 text-xs"><BotIcon class="size-3" color={couleurIcone('muted-foreground')} />{t.agent}</span>
 						{/if}
 						<Badge variant="outline">{t.used}/{t.budget}</Badge>
-						<Badge variant={stateVariant[t.state]}>{stateLabel[t.state]}</Badge>
-						{#if t.state === 'running'}
-							<Button class="ml-auto" variant="destructive" size="sm" onclick={() => cancel(t)}><SquareIcon /> Arrêter</Button>
+						<Badge variant={stateVariant[t.state]}>
+							{t.suspended ? suspendLabel[t.suspended] : stateLabel[t.state]}
+						</Badge>
+						{#if live(t)}
+							<div class="ml-auto flex gap-2">
+								{#if t.suspended === 'paused'}
+									<Button variant="outline" size="sm" onclick={() => togglePause(t)}><PlayIcon /> Reprendre</Button>
+								{:else}
+									<Button variant="outline" size="sm" onclick={() => togglePause(t)}><PauseIcon /> Pause</Button>
+								{/if}
+								<Button variant="destructive" size="sm" onclick={() => cancel(t)}><SquareIcon /> Arrêter</Button>
+							</div>
 						{/if}
 					</div>
 				</li>

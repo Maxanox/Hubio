@@ -2,8 +2,12 @@
 //!
 //! ```text
 //! hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
-//!        [--identity peercred|declared]
+//!        [--identity peercred|declared] [--state DOSSIER] [--retention-days N]
 //! ```
+//!
+//! `--state` : dossier du journal des tâches (`tasks/`, `blobs/`, clé). Sans
+//! lui, les tâches ne survivent pas à un redémarrage. `--retention-days` :
+//! durée de conservation des contenus chiffrés (30 jours par défaut).
 //!
 //! `--identity` : `peercred` (défaut) identifie chaque appelant par son unité
 //! systemd ; `declared` croit le champ `component` des requêtes, pour le
@@ -22,6 +26,8 @@ fn main() -> anyhow::Result<()> {
     let mut policy = Policy::default();
     let mut audit: Option<PathBuf> = None;
     let mut identity = IdentityMode::Peercred;
+    let mut state: Option<PathBuf> = None;
+    let mut retention = hubio_core::journal::DEFAULT_RETENTION;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -35,9 +41,14 @@ fn main() -> anyhow::Result<()> {
             "--policy" => policy = Policy::from_path(value()?)?,
             "--audit" => audit = Some(value()?.into()),
             "--identity" => identity = value()?.parse()?,
+            "--state" => state = Some(value()?.into()),
+            "--retention-days" => {
+                let days: u64 = value()?.parse()?;
+                retention = std::time::Duration::from_secs(days * 24 * 3600);
+            }
             "-h" | "--help" => {
                 println!(
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared]"
+                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N]"
                 );
                 return Ok(());
             }
@@ -56,6 +67,10 @@ fn main() -> anyhow::Result<()> {
             "hubiod : {n} composant(s) chargé(s) depuis {}",
             dir.display()
         );
+    }
+    if let Some(dir) = state {
+        let n = core.open_state(&dir, retention)?;
+        eprintln!("hubiod : {n} tâche(s) retrouvée(s) dans {}", dir.display());
     }
     if identity == IdentityMode::Declared {
         eprintln!("hubiod : mode développement, le champ « component » des requêtes fait foi");

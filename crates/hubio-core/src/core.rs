@@ -8,47 +8,92 @@
 //! 2. hors verrou, le serveur exécute ce que [`Step`] lui demande ;
 //! 3. sous verrou, `Core::finish_*` conclut (résultat, règlement, journal).
 //!
-//! Aujourd'hui toutes les requêtes se règlent au premier temps
-//! ([`Step::Reply`]). Les variantes `RunTool`, `RunModel` et `Wait` arrivent
-//! avec le courtier, `hubio-modeld` et les tâches durables
-//! (voir `docs/architecture-harness.md`, section 2.5).
+//! Aujourd'hui seules l'attente longue ([`Step::Wait`]) et les réponses
+//! immédiates ([`Step::Reply`]) existent. `RunTool` et `RunModel` arrivent
+//! avec le courtier et `hubio-modeld` (voir `docs/architecture-harness.md`,
+//! section 2.5).
 //!
 //! L'appelant est un [`Peer`], établi par le serveur à partir de la socket
 //! (voir [`crate::identity`]). Une méthode de l'utilisateur appelée par un
 //! agent est refusée, et inversement ; un agent qui se dit un autre
 //! composant est refusé. En mode développement ([`Peer::Declared`]), le
 //! cœur croit le champ `component` des requêtes.
+//!
+//! **Tout changement d'état passe par un événement** ([`Core::emit`]) : il
+//! est d'abord écrit au journal de la tâche ([`crate::journal`]), puis
+//! appliqué ([`Core::apply`]). Au démarrage, rejouer les journaux avec la même
+//! fonction redonne exactement le même état. L'état d'une tâche vivante
+//! (`running` ou `suspended`) se déduit : en pause si l'utilisateur l'a mise
+//! en pause, sinon suspendue tant qu'une demande attend l'utilisateur, sinon
+//! en cours.
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hubio_manifest::{Capability, ComponentId, Manifest};
-use serde::Serialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::audit::AuditLog;
 use crate::identity::Peer;
-use crate::policy::{Decision, Policy};
-use crate::protocol::{Audience, Outcome, Request, RequestId, RequestState, Response, TaskId};
+use crate::journal::{self, Journal, TaskEvent, blob_ref};
+use crate::policy::{Decision, Policy, Verdict};
+use crate::protocol::{
+    Audience, Outcome, Request, RequestId, RequestState, Resolution, Response, Seq, TaskId,
+};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Attente longue la plus longue acceptée (au-delà, le client rappelle).
+pub const MAX_WAIT: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TaskState {
     Running,
+    /// Attend l'utilisateur ; la raison est dans [`Task::suspended`].
+    Suspended,
     Cancelled,
     Done,
+    Failed,
+}
+
+impl TaskState {
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Cancelled | Self::Done | Self::Failed)
+    }
+}
+
+/// Pourquoi une tâche attend. D'autres raisons viendront avec la boucle
+/// (question à l'utilisateur, budget épuisé, plan à approuver).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SuspendReason {
+    /// Une demande attend la réponse de l'utilisateur.
+    Approval,
+    /// L'utilisateur a mis la tâche en pause.
+    Paused,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Task {
     pub id: TaskId,
+    /// Vide si le bloc qui la contenait a dépassé la durée de conservation.
     pub description: String,
     pub budget: u32,
     pub used: u32,
     pub state: TaskState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suspended: Option<SuspendReason>,
     /// L'agent à qui la tâche est confiée, s'il y en a un.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<ComponentId>,
+    /// Dernier événement du journal de cette tâche.
+    pub last: Seq,
+    #[serde(skip)]
+    paused: bool,
+    /// Autorisations « pour cette tâche » données par l'utilisateur.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<Capability>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -60,34 +105,108 @@ pub struct PendingRequest {
     pub reason: String,
 }
 
+/// Qui voit quels événements.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Visibility {
+    /// L'utilisateur : toutes les tâches.
+    All,
+    /// Un agent : les tâches qui lui sont confiées.
+    Agent(ComponentId),
+}
+
 /// Ce que le serveur doit faire après [`Core::begin`].
 #[derive(Debug)]
 pub enum Step {
     /// La requête est réglée : renvoyer cette réponse.
     Reply(Response),
+    /// Attente longue : relâcher le verrou, attendre un changement (ou
+    /// `deadline`), puis rappeler [`Core::poll_events`].
+    Wait {
+        visible: Visibility,
+        after: Seq,
+        deadline: Instant,
+    },
 }
 
 pub struct Core {
     components: BTreeMap<ComponentId, Manifest>,
     policy: Policy,
     audit: AuditLog,
+    journal: Journal,
     tasks: BTreeMap<TaskId, Task>,
     requests: BTreeMap<RequestId, (PendingRequest, RequestState)>,
+    /// Les événements de chaque tâche, dans l'ordre.
+    events: BTreeMap<TaskId, Vec<TaskEvent>>,
     next_task: TaskId,
     next_request: RequestId,
+    seq: Seq,
+}
+
+/// Corps de l'événement `capability_requested`.
+#[derive(Serialize, Deserialize)]
+struct Requested {
+    request: RequestId,
+    component: ComponentId,
+    capability: Capability,
+    reason: Value,
+    state: RequestState,
+}
+
+/// Corps de l'événement `request_resolved`.
+#[derive(Serialize, Deserialize)]
+struct Resolved {
+    request: RequestId,
+    decision: Resolution,
+    state: RequestState,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
 }
 
 impl Core {
+    /// Un cœur dont le journal reste en mémoire (tests, cœur embarqué).
     pub fn new(policy: Policy, audit: AuditLog) -> Self {
         Self {
             components: BTreeMap::new(),
             policy,
             audit,
+            journal: Journal::in_memory(),
             tasks: BTreeMap::new(),
             requests: BTreeMap::new(),
+            events: BTreeMap::new(),
             next_task: 1,
             next_request: 1,
+            seq: 0,
         }
+    }
+
+    /// Ouvre le journal sur disque (`<dir>/tasks`, `<dir>/blobs`) et rejoue
+    /// les tâches qu'il contient. À appeler une fois, avant de servir. Rend
+    /// le nombre de tâches retrouvées.
+    pub fn open_state(
+        &mut self,
+        dir: impl AsRef<Path>,
+        retention: Duration,
+    ) -> anyhow::Result<usize> {
+        anyhow::ensure!(
+            self.seq == 0,
+            "le journal doit être ouvert avant toute tâche"
+        );
+        let (journal, replay) = Journal::open(dir, retention)?;
+        self.journal = journal;
+        self.seq = journal::last_seq(&replay.events);
+        for event in replay.events {
+            if let Err(e) = self.apply(&event) {
+                eprintln!("hubiod : événement {} ignoré au rejeu : {e}", event.seq);
+                continue;
+            }
+            self.events.entry(event.task).or_default().push(event);
+        }
+        Ok(self.tasks.len())
     }
 
     pub fn register(&mut self, manifest: Manifest) {
@@ -119,16 +238,16 @@ impl Core {
     /// Premier temps du traitement, sous verrou. Ne fait aucune entrée-sortie
     /// longue : ce qui en demande est rendu au serveur sous forme de [`Step`].
     pub fn begin(&mut self, peer: &Peer, request: Request) -> Step {
-        Step::Reply(match self.dispatch(peer, request) {
-            Ok(r) => r,
-            Err(e) => Response::err(e),
-        })
+        match self.dispatch(peer, request) {
+            Ok(step) => step,
+            Err(e) => Step::Reply(Response::err(e)),
+        }
     }
 
     /// Traite une requête de bout en bout, sans relâcher `&mut self`, en
     /// mode développement ([`Peer::Declared`]). Pour les tests et le cœur
     /// embarqué du shell (`--embedded-core`). Les erreurs deviennent des
-    /// réponses `ok: false`.
+    /// réponses `ok: false`. Une attente longue rend aussitôt ce qui est là.
     pub fn handle(&mut self, request: Request) -> Response {
         self.handle_as(&Peer::Declared, request)
     }
@@ -137,7 +256,45 @@ impl Core {
     pub fn handle_as(&mut self, peer: &Peer, request: Request) -> Response {
         match self.begin(peer, request) {
             Step::Reply(r) => r,
+            Step::Wait { visible, after, .. } => Response::ok(self.poll_events(&visible, after)),
         }
+    }
+
+    /// Les événements après `after` des tâches visibles, contenus déchiffrés.
+    pub fn poll_events(&self, visible: &Visibility, after: Seq) -> Vec<TaskEvent> {
+        let mut out: Vec<TaskEvent> = self
+            .tasks
+            .values()
+            .filter(|t| match visible {
+                Visibility::All => true,
+                Visibility::Agent(id) => t.agent.as_ref() == Some(id),
+            })
+            .filter(|t| t.last > after)
+            .flat_map(|t| self.events.get(&t.id).into_iter().flatten())
+            .filter(|e| e.seq > after)
+            .map(|e| self.rendered(e))
+            .collect();
+        out.sort_by_key(|e| e.seq);
+        out.truncate(1000);
+        out
+    }
+
+    fn rendered(&self, event: &TaskEvent) -> TaskEvent {
+        TaskEvent {
+            body: self.journal.render(&event.body),
+            ..event.clone()
+        }
+    }
+
+    fn task_events(&self, task: TaskId, after: Seq, limit: usize) -> Vec<TaskEvent> {
+        self.events
+            .get(&task)
+            .into_iter()
+            .flatten()
+            .filter(|e| e.seq > after)
+            .take(limit)
+            .map(|e| self.rendered(e))
+            .collect()
     }
 
     /// Vérifie que l'appelant a le droit d'appeler cette méthode.
@@ -183,14 +340,174 @@ impl Core {
         }
     }
 
-    fn audit(&mut self, actor: &str, event: serde_json::Value) -> anyhow::Result<()> {
+    fn audit(&mut self, actor: &str, event: Value) -> anyhow::Result<()> {
         self.audit.record(actor, event)?;
         Ok(())
     }
 
-    fn dispatch(&mut self, peer: &Peer, request: Request) -> anyhow::Result<Response> {
+    fn task(&self, task: TaskId) -> anyhow::Result<&Task> {
+        self.tasks
+            .get(&task)
+            .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))
+    }
+
+    // ---- Événements ---------------------------------------------------------
+
+    /// Écrit un événement au journal, puis l'applique. Rien ne change si
+    /// l'écriture échoue.
+    fn emit(&mut self, task: TaskId, kind: &str, body: Value) -> anyhow::Result<Seq> {
+        let event = TaskEvent {
+            seq: self.seq + 1,
+            ts_ms: now_ms(),
+            task,
+            kind: kind.to_owned(),
+            op: None,
+            body,
+        };
+        self.journal.append(&event)?;
+        self.seq = event.seq;
+        self.apply(&event)?;
+        self.events.entry(task).or_default().push(event);
+        Ok(self.seq)
+    }
+
+    /// Applique un événement à l'état. Seule fonction qui change les tâches
+    /// et les demandes ; sert en direct et au rejeu.
+    fn apply(&mut self, event: &TaskEvent) -> anyhow::Result<()> {
+        let id = event.task;
+        let body = &event.body;
+        match event.kind.as_str() {
+            "task_created" => {
+                let description = self
+                    .journal
+                    .render(&body["description"])
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let agent = match &body["agent"] {
+                    Value::Null => None,
+                    v => Some(serde_json::from_value(v.clone())?),
+                };
+                self.tasks.insert(
+                    id,
+                    Task {
+                        id,
+                        description,
+                        budget: serde_json::from_value(body["budget"].clone())?,
+                        used: 0,
+                        state: TaskState::Running,
+                        suspended: None,
+                        agent,
+                        last: event.seq,
+                        paused: false,
+                        grants: Vec::new(),
+                    },
+                );
+                self.next_task = self.next_task.max(id + 1);
+            }
+            "capability_requested" => {
+                let r: Requested = serde_json::from_value(body.clone())?;
+                let reason = self
+                    .journal
+                    .render(&r.reason)
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                if matches!(r.state, RequestState::Allowed { .. }) {
+                    self.task_mut(id)?.used += 1;
+                }
+                self.next_request = self.next_request.max(r.request + 1);
+                let pending = PendingRequest {
+                    request: r.request,
+                    task: id,
+                    component: r.component,
+                    capability: r.capability,
+                    reason,
+                };
+                self.requests.insert(r.request, (pending, r.state));
+            }
+            "request_resolved" => {
+                let r: Resolved = serde_json::from_value(body.clone())?;
+                let capability = self
+                    .requests
+                    .get(&r.request)
+                    .map(|(p, _)| p.capability.clone())
+                    .ok_or_else(|| anyhow::anyhow!("demande {} inconnue", r.request))?;
+                if matches!(r.state, RequestState::Allowed { .. }) {
+                    let task = self.task_mut(id)?;
+                    task.used += 1;
+                    if r.decision == Resolution::ForTask && !task.grants.contains(&capability) {
+                        task.grants.push(capability);
+                    }
+                }
+                if let Some((_, state)) = self.requests.get_mut(&r.request) {
+                    *state = r.state;
+                }
+            }
+            "suspended" => self.task_mut(id)?.paused = true,
+            "resumed" => self.task_mut(id)?.paused = false,
+            "task_completed" => self.task_mut(id)?.state = TaskState::Done,
+            "task_cancelled" | "task_failed" => {
+                self.task_mut(id)?.state = if event.kind == "task_failed" {
+                    TaskState::Failed
+                } else {
+                    TaskState::Cancelled
+                };
+                for (pending, state) in self.requests.values_mut() {
+                    if pending.task == id && matches!(state, RequestState::Pending { .. }) {
+                        *state = RequestState::Denied {
+                            request: pending.request,
+                            reason: "tâche arrêtée".into(),
+                        };
+                    }
+                }
+            }
+            // Événements qui ne changent pas l'état (action_reported…).
+            _ => {}
+        }
+        self.refresh(id, event.seq);
+        Ok(())
+    }
+
+    fn task_mut(&mut self, task: TaskId) -> anyhow::Result<&mut Task> {
+        self.tasks
+            .get_mut(&task)
+            .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))
+    }
+
+    /// Recalcule l'état d'une tâche vivante d'après ses demandes et sa pause.
+    fn refresh(&mut self, id: TaskId, seq: Seq) {
+        let waiting = self
+            .requests
+            .values()
+            .any(|(p, s)| p.task == id && matches!(s, RequestState::Pending { .. }));
+        let Some(task) = self.tasks.get_mut(&id) else {
+            return;
+        };
+        task.last = task.last.max(seq);
+        if task.state.is_terminal() {
+            task.suspended = None;
+            return;
+        }
+        task.suspended = if task.paused {
+            Some(SuspendReason::Paused)
+        } else if waiting {
+            Some(SuspendReason::Approval)
+        } else {
+            None
+        };
+        task.state = if task.suspended.is_some() {
+            TaskState::Suspended
+        } else {
+            TaskState::Running
+        };
+    }
+
+    // ---- Requêtes -----------------------------------------------------------
+
+    fn dispatch(&mut self, peer: &Peer, request: Request) -> anyhow::Result<Step> {
         Self::check_audience(peer, &request)?;
-        Ok(match request {
+        Ok(Step::Reply(match request {
             Request::Ping => {
                 Response::ok(json!({"pong": true, "version": env!("CARGO_PKG_VERSION")}))
             }
@@ -216,39 +533,48 @@ impl Core {
                     );
                 }
                 let id = self.next_task;
-                self.next_task += 1;
-                let task = Task {
+                let hash = self.journal.put_blob(&description)?;
+                self.emit(
                     id,
-                    description,
-                    budget,
-                    used: 0,
-                    state: TaskState::Running,
-                    agent,
-                };
-                self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": task.description, "budget": budget, "agent": task.agent}))?;
-                self.tasks.insert(id, task.clone());
-                Response::ok(task)
+                    "task_created",
+                    json!({"description": blob_ref(&hash), "budget": budget, "agent": agent}),
+                )?;
+                self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": description, "budget": budget, "agent": agent}))?;
+                Response::ok(self.task(id)?)
             }
             Request::CancelTask { task } => {
-                let t = self
-                    .tasks
-                    .get_mut(&task)
-                    .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))?;
-                t.state = TaskState::Cancelled;
-                let t = t.clone();
-                for (pending, state) in self.requests.values_mut() {
-                    if pending.task == task && matches!(state, RequestState::Pending { .. }) {
-                        *state = RequestState::Denied {
-                            request: pending.request,
-                            reason: "tâche arrêtée".into(),
-                        };
-                    }
+                if !self.task(task)?.state.is_terminal() {
+                    self.emit(task, "task_cancelled", json!({}))?;
+                    self.audit(
+                        Self::actor(peer),
+                        json!({"type": "task_cancelled", "task": task}),
+                    )?;
                 }
-                self.audit(
-                    Self::actor(peer),
-                    json!({"type": "task_cancelled", "task": task}),
-                )?;
-                Response::ok(t)
+                Response::ok(self.task(task)?)
+            }
+            Request::PauseTask { task } => {
+                let t = self.task(task)?;
+                anyhow::ensure!(!t.state.is_terminal(), "la tâche {task} est terminée");
+                if !t.paused {
+                    self.emit(task, "suspended", json!({"reason": "paused"}))?;
+                    self.audit(
+                        Self::actor(peer),
+                        json!({"type": "task_suspended", "task": task, "reason": "paused"}),
+                    )?;
+                }
+                Response::ok(self.task(task)?)
+            }
+            Request::ResumeTask { task } => {
+                let t = self.task(task)?;
+                anyhow::ensure!(!t.state.is_terminal(), "la tâche {task} est terminée");
+                if t.paused {
+                    self.emit(task, "resumed", json!({"reason": "paused"}))?;
+                    self.audit(
+                        Self::actor(peer),
+                        json!({"type": "task_resumed", "task": task}),
+                    )?;
+                }
+                Response::ok(self.task(task)?)
             }
             Request::CompleteTask {
                 component,
@@ -256,25 +582,22 @@ impl Core {
                 summary,
             } => {
                 let component = Self::caller(peer, component)?;
-                let t = self
-                    .tasks
-                    .get_mut(&task)
-                    .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))?;
+                let t = self.task(task)?;
                 anyhow::ensure!(
                     t.agent.as_ref() == Some(&component),
                     "la tâche {task} n'est pas confiée à {component}"
                 );
                 anyhow::ensure!(
-                    t.state == TaskState::Running,
+                    !t.state.is_terminal(),
                     "la tâche {task} n'est plus en cours"
                 );
-                t.state = TaskState::Done;
-                let t = t.clone();
+                let hash = self.journal.put_blob(&summary)?;
+                self.emit(task, "task_completed", json!({"summary": blob_ref(&hash)}))?;
                 self.audit(
                     component.as_str(),
                     json!({"type": "task_completed", "task": task, "summary": summary}),
                 )?;
-                Response::ok(t)
+                Response::ok(self.task(task)?)
             }
             Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
             Request::MyTasks { component } => {
@@ -285,6 +608,44 @@ impl Core {
                         .filter(|t| t.agent.as_ref() == Some(&component))
                         .collect::<Vec<_>>(),
                 )
+            }
+            Request::TaskJournal {
+                component,
+                task,
+                after,
+                limit,
+            } => {
+                let component = Self::caller(peer, component)?;
+                anyhow::ensure!(
+                    self.task(task)?.agent.as_ref() == Some(&component),
+                    "la tâche {task} n'est pas confiée à {component}"
+                );
+                Response::ok(self.task_events(task, after, limit))
+            }
+            Request::TaskEvents { task, after, limit } => {
+                self.task(task)?;
+                Response::ok(self.task_events(task, after, limit))
+            }
+            Request::WaitEvents {
+                component,
+                after,
+                timeout_ms,
+            } => {
+                let visible = match peer {
+                    Peer::User => Visibility::All,
+                    Peer::Declared if component.is_none() => Visibility::All,
+                    _ => Visibility::Agent(Self::caller(peer, component)?),
+                };
+                let events = self.poll_events(&visible, after);
+                if events.is_empty() && timeout_ms > 0 {
+                    let wait = Duration::from_millis(timeout_ms.into()).min(MAX_WAIT);
+                    return Ok(Step::Wait {
+                        visible,
+                        after,
+                        deadline: Instant::now() + wait,
+                    });
+                }
+                Response::ok(events)
             }
             Request::RequestCapability {
                 component,
@@ -314,8 +675,17 @@ impl Core {
                     .map(|(p, _)| p)
                     .collect::<Vec<_>>(),
             ),
-            Request::Resolve { request, approve } => {
-                Response::ok(self.resolve(Self::actor(peer).to_owned(), request, approve)?)
+            Request::Resolve {
+                request,
+                approve,
+                decision,
+            } => {
+                let decision = decision.unwrap_or(if approve {
+                    Resolution::Once
+                } else {
+                    Resolution::Deny
+                });
+                Response::ok(self.resolve(Self::actor(peer).to_owned(), request, decision)?)
             }
             Request::Report {
                 component,
@@ -336,12 +706,20 @@ impl Core {
                     matches!(state, RequestState::Allowed { .. }),
                     "la demande {request} n'a pas été autorisée"
                 );
-                let event = json!({"type": "action_reported", "request": request, "task": pending.task, "capability": pending.capability, "outcome": outcome, "detail": detail});
+                let task = pending.task;
+                let capability = pending.capability.clone();
+                let hash = self.journal.put_blob(&detail)?;
+                self.emit(
+                    task,
+                    "action_reported",
+                    json!({"request": request, "outcome": outcome, "detail": blob_ref(&hash)}),
+                )?;
+                let event = json!({"type": "action_reported", "request": request, "task": task, "capability": capability, "outcome": outcome, "detail": detail});
                 self.audit(component.as_str(), event)?;
                 Response::ok(json!({"recorded": true, "outcome": outcome == Outcome::Done}))
             }
             Request::AuditTail { limit } => Response::ok(self.audit.tail(limit)),
-        })
+        }))
     }
 
     fn request_capability(
@@ -355,30 +733,33 @@ impl Core {
             .components
             .get(&component)
             .ok_or_else(|| anyhow::anyhow!("composant {component} inconnu"))?;
-        let t = self
-            .tasks
-            .get(&task)
-            .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))?;
+        let t = self.task(task)?;
         let id = self.next_request;
-        self.next_request += 1;
 
-        let verdict = if t.state != TaskState::Running {
-            crate::policy::Verdict {
-                decision: Decision::Deny,
-                reason: "tâche arrêtée".into(),
-            }
+        let deny = |reason: String| Verdict {
+            decision: Decision::Deny,
+            reason,
+        };
+        let verdict = if t.state.is_terminal() {
+            deny("tâche arrêtée".into())
+        } else if t.paused {
+            deny("tâche en pause".into())
         } else if t.agent.as_ref().is_some_and(|a| a != &component) {
-            crate::policy::Verdict {
-                decision: Decision::Deny,
-                reason: "tâche confiée à un autre agent".into(),
-            }
+            deny("tâche confiée à un autre agent".into())
         } else if t.used >= t.budget {
-            crate::policy::Verdict {
-                decision: Decision::Deny,
-                reason: format!("budget de la tâche épuisé ({})", t.budget),
-            }
+            deny(format!("budget de la tâche épuisé ({})", t.budget))
         } else {
-            self.policy.evaluate(manifest, &capability)
+            let verdict = self.policy.evaluate(manifest, &capability);
+            // « Pour cette tâche » ne lève jamais un refus du manifeste ou
+            // d'une règle : seulement « demander ».
+            if verdict.decision == Decision::Ask && t.grants.iter().any(|g| g.covers(&capability)) {
+                Verdict {
+                    decision: Decision::Allow,
+                    reason: "autorisée pour cette tâche".into(),
+                }
+            } else {
+                verdict
+            }
         };
 
         let state = match verdict.decision {
@@ -395,22 +776,20 @@ impl Core {
                 reason: verdict.reason.clone(),
             },
         };
-        if verdict.decision == Decision::Allow {
-            self.tasks.get_mut(&task).expect("vérifiée").used += 1;
-        }
+        let hash = self.journal.put_blob(&reason)?;
+        let body = Requested {
+            request: id,
+            component: component.clone(),
+            capability: capability.clone(),
+            reason: blob_ref(&hash),
+            state: state.clone(),
+        };
+        self.emit(task, "capability_requested", serde_json::to_value(body)?)?;
         self.audit(
             component.as_str(),
             json!({"type": "capability_requested", "request": id, "task": task, "capability": capability, "reason": reason}),
         )?;
         self.audit("core", json!({"type": "decision", "request": id, "decision": verdict.decision, "why": verdict.reason}))?;
-        let pending = PendingRequest {
-            request: id,
-            task,
-            component,
-            capability,
-            reason,
-        };
-        self.requests.insert(id, (pending, state.clone()));
         Ok(state)
     }
 
@@ -418,7 +797,7 @@ impl Core {
         &mut self,
         actor: String,
         request: RequestId,
-        approve: bool,
+        decision: Resolution,
     ) -> anyhow::Result<RequestState> {
         let (pending, state) = self
             .requests
@@ -429,16 +808,13 @@ impl Core {
             matches!(state, RequestState::Pending { .. }),
             "la demande {request} n'attend plus de réponse"
         );
-        let task = self
-            .tasks
-            .get_mut(&pending.task)
-            .expect("une demande vise une tâche existante");
-        let new_state = if !approve {
+        let task = self.task(pending.task)?;
+        let new_state = if decision == Resolution::Deny {
             RequestState::Denied {
                 request,
                 reason: "refusée par l'utilisateur".into(),
             }
-        } else if task.state != TaskState::Running {
+        } else if task.state.is_terminal() {
             RequestState::Denied {
                 request,
                 reason: "tâche arrêtée".into(),
@@ -449,17 +825,29 @@ impl Core {
                 reason: format!("budget de la tâche épuisé ({})", task.budget),
             }
         } else {
-            task.used += 1;
             RequestState::Allowed {
                 request,
-                reason: "approuvée par l'utilisateur".into(),
+                reason: if decision == Resolution::ForTask {
+                    "approuvée par l'utilisateur pour toute la tâche".into()
+                } else {
+                    "approuvée par l'utilisateur".into()
+                },
             }
         };
+        let body = Resolved {
+            request,
+            decision,
+            state: new_state.clone(),
+        };
+        self.emit(
+            pending.task,
+            "request_resolved",
+            serde_json::to_value(body)?,
+        )?;
         self.audit(
             &actor,
-            json!({"type": "resolved", "request": request, "approve": approve, "state": new_state}),
+            json!({"type": "resolved", "request": request, "approve": decision != Resolution::Deny, "decision": decision, "state": new_state}),
         )?;
-        self.requests.insert(request, (pending, new_state.clone()));
         Ok(new_state)
     }
 }
@@ -582,7 +970,8 @@ mod tests {
             !core
                 .handle(Request::Resolve {
                     request: id,
-                    approve: true
+                    approve: true,
+                    decision: None,
                 })
                 .ok
         );
@@ -788,5 +1177,200 @@ mod tests {
             who.result.unwrap(),
             json!({"role": "agent", "component": "org.hubio.file-sorter"})
         );
+    }
+
+    fn create(core: &mut Core, budget: u32) -> u64 {
+        call(
+            core,
+            json!({"method": "create_task", "params": {"description": "Ranger", "budget": budget, "agent": "org.hubio.file-sorter"}}),
+        )["id"]
+            .as_u64()
+            .unwrap()
+    }
+
+    fn state(core: &mut Core, task: u64) -> (String, Option<String>) {
+        let tasks = call(core, json!({"method": "list_tasks"}));
+        let t = tasks
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == task)
+            .unwrap()
+            .clone();
+        (
+            t["state"].as_str().unwrap().to_owned(),
+            t["suspended"].as_str().map(str::to_owned),
+        )
+    }
+
+    #[test]
+    fn a_pending_request_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || {
+            let mut core = core();
+            core.open_state(dir.path(), journal::DEFAULT_RETENTION)
+                .unwrap();
+            core
+        };
+        let (task, request) = {
+            let mut core = open();
+            let task = create(&mut core, 10);
+            assert_eq!(
+                ask(&mut core, task, "fs:~/Downloads/a.pdf:read")["status"],
+                "allowed"
+            );
+            let pending = ask(&mut core, task, "fs:~/Downloads/a.pdf:move");
+            assert_eq!(pending["status"], "pending");
+            assert_eq!(
+                state(&mut core, task),
+                ("suspended".into(), Some("approval".into()))
+            );
+            (task, pending["request"].as_u64().unwrap())
+            // Le cœur s'arrête ici, comme un hubiod tué.
+        };
+
+        let mut core = open();
+        let pending = call(&mut core, json!({"method": "list_pending"}));
+        assert_eq!(pending[0]["request"], request);
+        assert_eq!(pending[0]["reason"], "test");
+        assert_eq!(
+            state(&mut core, task),
+            ("suspended".into(), Some("approval".into()))
+        );
+        let tasks = call(&mut core, json!({"method": "list_tasks"}));
+        assert_eq!(tasks[0]["description"], "Ranger");
+        assert_eq!(tasks[0]["used"], 1);
+        assert_eq!(
+            call(
+                &mut core,
+                json!({"method": "resolve", "params": {"request": request, "approve": true}})
+            )["status"],
+            "allowed"
+        );
+        assert_eq!(state(&mut core, task), ("running".into(), None));
+        // Les numéros reprennent après les anciens.
+        assert!(create(&mut core, 1) > task);
+        let next = ask(&mut core, task, "fs:~/Downloads/b.pdf:read");
+        assert!(next["request"].as_u64().unwrap() > request);
+        // Le journal ne contient pas la description en clair.
+        let raw = std::fs::read_to_string(dir.path().join(format!("tasks/{task}/journal.jsonl")))
+            .unwrap();
+        assert!(!raw.contains("Ranger"));
+    }
+
+    #[test]
+    fn pause_and_resume() {
+        let mut core = core();
+        let task = create(&mut core, 10);
+        call(
+            &mut core,
+            json!({"method": "pause_task", "params": {"task": task}}),
+        );
+        assert_eq!(
+            state(&mut core, task),
+            ("suspended".into(), Some("paused".into()))
+        );
+        let denied = ask(&mut core, task, "fs:~/Downloads/a:read");
+        assert_eq!(denied["status"], "denied");
+        assert_eq!(denied["reason"], "tâche en pause");
+        call(
+            &mut core,
+            json!({"method": "resume_task", "params": {"task": task}}),
+        );
+        assert_eq!(state(&mut core, task), ("running".into(), None));
+        assert_eq!(
+            ask(&mut core, task, "fs:~/Downloads/a:read")["status"],
+            "allowed"
+        );
+        call(
+            &mut core,
+            json!({"method": "cancel_task", "params": {"task": task}}),
+        );
+        let resp = core.handle(Request::ResumeTask { task });
+        assert!(!resp.ok);
+    }
+
+    #[test]
+    fn for_task_approval_covers_the_rest_of_the_task() {
+        let mut core = core();
+        let task = create(&mut core, 10);
+        let first = ask(&mut core, task, "fs:~/Documents/PDF:write");
+        call(
+            &mut core,
+            json!({"method": "resolve", "params": {"request": first["request"], "decision": "for_task"}}),
+        );
+        // La même capability, ou ce qu'elle couvre : autorisée sans demander.
+        let again = ask(&mut core, task, "fs:~/Documents/PDF/a.pdf:write");
+        assert_eq!(again["status"], "allowed");
+        assert_eq!(again["reason"], "autorisée pour cette tâche");
+        // Autre chose : on redemande.
+        assert_eq!(
+            ask(&mut core, task, "fs:~/Documents/Images:write")["status"],
+            "pending"
+        );
+        // Une autre tâche ne profite pas de l'autorisation.
+        let other = create(&mut core, 10);
+        assert_eq!(
+            ask(&mut core, other, "fs:~/Documents/PDF:write")["status"],
+            "pending"
+        );
+    }
+
+    #[test]
+    fn events_are_visible_to_the_right_callers() {
+        let mut core = core();
+        let task = create(&mut core, 10);
+        ask(&mut core, task, "fs:~/Downloads/a:move");
+        let sorter = Peer::Agent("org.hubio.file-sorter".parse().unwrap());
+        let hello = Peer::Agent("org.hubio.hello".parse().unwrap());
+
+        let mine = core.handle_as(
+            &sorter,
+            serde_json::from_value(json!({"method": "wait_events", "params": {"after": 0}}))
+                .unwrap(),
+        );
+        let kinds: Vec<_> = mine
+            .result
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["kind"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(kinds, ["task_created", "capability_requested"]);
+
+        // Un autre agent n'en voit rien ; une attente expirée rend une liste vide.
+        let theirs = core.handle_as(
+            &hello,
+            serde_json::from_value(
+                json!({"method": "wait_events", "params": {"after": 0, "timeout_ms": 10}}),
+            )
+            .unwrap(),
+        );
+        assert_eq!(theirs.result.unwrap(), json!([]));
+        let journal = core.handle_as(
+            &hello,
+            serde_json::from_value(json!({"method": "task_journal", "params": {"task": task}}))
+                .unwrap(),
+        );
+        assert!(!journal.ok);
+
+        // L'utilisateur lit le journal, contenus déchiffrés.
+        let events = call(
+            &mut core,
+            json!({"method": "task_events", "params": {"task": task}}),
+        );
+        assert_eq!(events[0]["body"]["description"], "Ranger");
+        assert_eq!(events[1]["body"]["reason"], "test");
+        // Et `begin` demande bien d'attendre quand rien n'est arrivé.
+        let last = events[1]["seq"].as_u64().unwrap();
+        let step = core.begin(
+            &sorter,
+            serde_json::from_value(
+                json!({"method": "wait_events", "params": {"after": last, "timeout_ms": 1000}}),
+            )
+            .unwrap(),
+        );
+        assert!(matches!(step, Step::Wait { .. }));
     }
 }

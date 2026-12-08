@@ -5,11 +5,13 @@
 	import ShieldQuestionIcon from '@lucide/svelte/icons/shield-question';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
+	import CheckCheckIcon from '@lucide/svelte/icons/check-check';
+	import type { Resolution } from '#lib/core.js';
 
 	let { pending, onchange }: { pending: PendingRequest[]; onchange: () => void } = $props();
 
-	async function resolve(request: number, approve: boolean) {
-		await core.resolve(request, approve);
+	async function resolve(request: number, decision: Resolution) {
+		await core.resolve(request, decision);
 		onchange();
 	}
 </script>
@@ -28,8 +30,9 @@
 				<li class="flex flex-col gap-2 rounded-md border px-3 py-2 text-sm">
 					<!-- Les boutons d'abord : ils restent au même endroit d'une demande à l'autre. -->
 					<div class="flex gap-2">
-						<Button size="sm" onclick={() => resolve(p.request, true)}><CheckIcon /> Autoriser</Button>
-						<Button size="sm" variant="outline" onclick={() => resolve(p.request, false)}><XIcon /> Refuser</Button>
+						<Button size="sm" onclick={() => resolve(p.request, 'once')}><CheckIcon /> Autoriser</Button>
+						<Button size="sm" variant="secondary" title="Autoriser aussi les demandes identiques jusqu'à la fin de la tâche" onclick={() => resolve(p.request, 'for_task')}><CheckCheckIcon /> Pour la tâche</Button>
+						<Button size="sm" variant="outline" onclick={() => resolve(p.request, 'deny')}><XIcon /> Refuser</Button>
 					</div>
 					<div><span class="font-medium">{p.component}</span> : {p.reason}</div>
 					<code class="text-muted-foreground text-xs">{p.capability}</code>
