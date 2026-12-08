@@ -1040,6 +1040,8 @@ Taille : S ≈ 2 à 3 jours, M ≈ 1 semaine, L ≈ 2 semaines, pour une personn
 
 ## 10. Questions ouvertes pour Maxence
 
+**Tranchées par Maxence le 8 décembre 2026 : les cinq recommandations ci-dessous sont acceptées telles quelles.** Outils exécutés dans `hubiod` sur une racine unique ; décision 4 amendée avec une table `[agent]` ; tâche privée sans modèle local suffisant mise en pause avec demande ; écritures d'une tâche non fiable toutes en « demander » au départ ; contenus chiffrés du journal gardés 30 jours, réglable.
+
 | # | Question | Options | Recommandation |
 |---|---|---|---|
 | 1 | **Où s'exécutent les outils ?** Le courtier doit toucher aux fichiers de l'utilisateur, alors que `hubiod.service` a aujourd'hui `ProtectHome=yes` et un seul dossier d'état. Il faut aussi fixer la racine des données utilisateur (aujourd'hui un dossier de démo, `/var/lib/hubio-file-sorter/home`) | (a) Dans `hubiod`, derrière le trait `Tool`, avec `ReadWritePaths=` sur une racine unique. (b) Dans un service séparé `hubio-execd` dès maintenant | **(a) maintenant**, avec une racine unique (`/var/lib/hubio/home` pour le prototype). Passer à (b) dès qu'un outil analyse un format non fiable (PDF, archive) ou touche au réseau. Le trait rend le déplacement mécanique |
