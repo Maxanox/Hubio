@@ -1,0 +1,86 @@
+<script lang="ts">
+	import { core, type Component, type Task } from '#lib';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import ListTodoIcon from '@lucide/svelte/icons/list-todo';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import SquareIcon from '@lucide/svelte/icons/square';
+	import BotIcon from '@lucide/svelte/icons/bot';
+
+	let { tasks, agents, onchange }: { tasks: Task[]; agents: Component[]; onchange: () => void } =
+		$props();
+
+	let description = $state('');
+	let budget = $state(20);
+	let agent = $state('');
+	let error = $state('');
+
+	// Choisit le premier agent dès que la liste arrive.
+	$effect(() => {
+		if (agent === '' && agents.length > 0) agent = agents[0].id;
+	});
+
+	const stateLabel = { running: 'en cours', done: 'terminée', cancelled: 'arrêtée' } as const;
+	const stateVariant = { running: 'default', done: 'secondary', cancelled: 'outline' } as const;
+
+	async function create(event: SubmitEvent) {
+		event.preventDefault();
+		error = '';
+		try {
+			await core.createTask(description, budget, agent || undefined);
+			description = '';
+			onchange();
+		} catch (e) {
+			error = (e as Error).message;
+		}
+	}
+
+	async function cancel(task: Task) {
+		await core.cancelTask(task.id);
+		onchange();
+	}
+</script>
+
+<Card.Root>
+	<Card.Header>
+		<Card.Title class="flex items-center gap-2"><ListTodoIcon class="size-4" /> Tâches</Card.Title>
+		<Card.Description>Une tâche est toujours créée par vous, avec un budget d'actions.</Card.Description>
+	</Card.Header>
+	<Card.Content class="flex flex-col gap-4">
+		<form onsubmit={create} class="flex flex-wrap items-center gap-2">
+			<Input bind:value={description} placeholder="Ranger mes téléchargements" required class="min-w-48 flex-1" />
+			<Input bind:value={budget} type="number" min="1" title="Budget d'actions" class="w-20" />
+			<NativeSelect.Root bind:value={agent} title="Agent chargé de la tâche">
+				<NativeSelect.Option value="">(sans agent)</NativeSelect.Option>
+				{#each agents as a (a.id)}
+					<NativeSelect.Option value={a.id}>{a.name}</NativeSelect.Option>
+				{/each}
+			</NativeSelect.Root>
+			<Button type="submit"><PlusIcon /> Créer</Button>
+		</form>
+		{#if error}<p class="text-destructive text-sm">{error}</p>{/if}
+		<ul class="flex flex-col gap-2">
+			{#each tasks as t (t.id)}
+				<li class="flex flex-col gap-2 rounded-md border px-3 py-2 text-sm">
+					<div class="flex items-baseline gap-2">
+						<span class="text-muted-foreground">#{t.id}</span>
+						<span class="min-w-0 flex-1 break-words">{t.description}</span>
+					</div>
+					<div class="flex flex-wrap items-center gap-2">
+						{#if t.agent}
+							<span class="text-muted-foreground flex items-center gap-1 text-xs"><BotIcon class="size-3" />{t.agent}</span>
+						{/if}
+						<Badge variant="outline">{t.used}/{t.budget}</Badge>
+						<Badge variant={stateVariant[t.state]}>{stateLabel[t.state]}</Badge>
+						{#if t.state === 'running'}
+							<Button class="ml-auto" variant="destructive" size="sm" onclick={() => cancel(t)}><SquareIcon /> Arrêter</Button>
+						{/if}
+					</div>
+				</li>
+			{/each}
+		</ul>
+	</Card.Content>
+</Card.Root>

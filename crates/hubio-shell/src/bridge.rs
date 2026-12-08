@@ -3,7 +3,9 @@
 //! - `hubio://core/<méthode>?params=<JSON encodé>` appelle le cœur. Seules les
 //!   méthodes de l'utilisateur passent (créer ou arrêter une tâche, approuver,
 //!   lire l'audit…) : une page ne peut pas se faire passer pour un agent.
-//! - `hubio://ui/<chemin>` sert les fichiers de l'interface du shell.
+//! - `hubio://ui/<chemin>` sert les fichiers de l'interface du shell (le build
+//!   SvelteKit, `ui/build`). Un chemin sans extension introuvable renvoie
+//!   `index.html`, pour le routage côté client de SvelteKit.
 //! - `hubio://app/<id du composant>/<chemin>` sert les fichiers d'une app.
 //!
 //! Seulement GET : l'interception de Servo ne donne pas le corps des requêtes.
@@ -98,7 +100,7 @@ impl Bridge {
         let (host, path) = path.split_once('/').unwrap_or((path, ""));
         match host {
             "core" => self.core_call(path, query),
-            "ui" => serve_file(&self.ui_root, path),
+            "ui" => serve_spa(&self.ui_root, path),
             "app" => {
                 let (id, file) = path.split_once('/').unwrap_or((path, ""));
                 if id.parse::<hubio_manifest::ComponentId>().is_err() {
@@ -146,6 +148,18 @@ impl Bridge {
     }
 }
 
+/// Comme [`serve_file`], avec repli sur `index.html` pour les routes de
+/// l'application monopage (chemins sans extension).
+fn serve_spa(root: &Path, path: &str) -> BridgeResponse {
+    let response = serve_file(root, path);
+    let is_route = Path::new(path).extension().is_none();
+    if response.status == 404 && is_route {
+        serve_file(root, "index.html")
+    } else {
+        response
+    }
+}
+
 fn serve_file(root: &Path, path: &str) -> BridgeResponse {
     let path = match percent_decode(path) {
         Ok(p) => p,
@@ -178,6 +192,12 @@ fn content_type(path: &Path) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("wasm") => "application/wasm",
+        Some("map") => "application/json",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("ico") => "image/x-icon",
+        Some("webp") => "image/webp",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
         _ => "application/octet-stream",
     }
 }
@@ -276,5 +296,8 @@ mod tests {
         assert_eq!(b.handle("hubio://ui/%2e%2e/Cargo.toml").status, 403);
         assert_eq!(b.handle("hubio://app/../x").status, 400);
         assert_eq!(b.handle("hubio://nope/").status, 404);
+        // Route de l'application monopage : repli sur index.html ; fichier manquant : 404.
+        assert_eq!(b.handle("hubio://ui/taches/3").status, 200);
+        assert_eq!(b.handle("hubio://ui/_app/manquant.js").status, 404);
     }
 }

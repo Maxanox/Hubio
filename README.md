@@ -150,7 +150,7 @@ La vraie interface du prototype, rendue par Servo lors du premier passage de l'e
 (8 décembre 2026) :
 
 <p align="center">
-  <img src="docs/img/essai-servo-2026-12-08.png" alt="Interface du prototype Hubio rendue par Servo : panneaux Tâches, À approuver et Journal d'audit" width="600">
+  <img src="docs/img/ui-shadcn-servo-2026-12-08.png" alt="Interface du prototype Hubio (SvelteKit + shadcn-svelte) rendue par Servo : panneaux Tâches, À approuver et Journal d'audit" width="600">
 </p>
 
 Où en est l'essai Servo : la compilation, l'affichage de `hubio://ui/` et
@@ -164,8 +164,9 @@ démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
 |---|---|
 | [`crates/hubio-manifest`](crates/hubio-manifest) | Lecture et validation de `hubio.toml` et des capabilities `type:portée:action` |
 | [`crates/hubio-core`](crates/hubio-core) | Le cœur : politique d'autonomie, tâches et budgets, audit chaîné, IPC JSON sur socket Unix, démon `hubiod` |
+| [`crates/hubio-agent-sorter`](crates/hubio-agent-sorter) | L'agent de la tranche verticale : range `~/Downloads` dans `~/Documents`, chaque déplacement approuvé et audité |
 | [`crates/hubio-shell`](crates/hubio-shell) | Le shell : moteur Web derrière le trait `UiEngine` (Servo en essai, WPE WebKit en repli), pont `hubio://` vers le cœur |
-| [`ui/`](ui) | L'interface du shell (HTML), servie par `hubio://ui/` |
+| [`ui/`](ui) | L'interface du shell en SvelteKit (framework officiel de l'UI Hubio), compilée en fichiers statiques et servie par `hubio://ui/` |
 | [`components/`](components) | Les composants d'exemple, un dossier par id avec son `hubio.toml` |
 | [`wit/hubio.wit`](wit/hubio.wit) | La spec de l'interface Hubio (référence ; le prototype la transporte en JSON) |
 | [`os/`](os) | L'image système Fedora bootc 45 et les scripts QEMU. Seul ce dossier connaît Fedora |
@@ -187,6 +188,25 @@ mémoires d'agents, la distribution et la mise à jour des composants. Les
 décisions déjà prises sont dans [docs/decisions.md](docs/decisions.md).
 
 ## Essayer
+
+La démo complète (cœur, agent de rangement et shell Servo), avec un dossier
+personnel de démo dans `/tmp/hubio-demo`. Il faut Rust et Node.js 22 (pour
+compiler l'interface SvelteKit, une seule fois) :
+
+```sh
+scripts/demo.sh            # avec Servo
+scripts/demo.sh headless   # en mode texte
+```
+
+Dans l'interface : créez une tâche confiée à « Rangement de fichiers », puis
+autorisez ou refusez les demandes de l'agent. Le journal d'audit suit tout.
+
+Pièce par pièce :
+
+```sh
+# L'interface (SvelteKit) : ui/build, servi par le shell
+cd ui && npm ci && npm run build && cd ..
+```
 
 Il faut une chaîne Rust récente (stable).
 

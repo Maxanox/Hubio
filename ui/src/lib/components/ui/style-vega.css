@@ -1,0 +1,162 @@
+/* Styles « vega » de shadcn-svelte (le look shadcn/ui classique), extraits de
+   docs/src/lib/registry/styles/style-vega.css du dépôt shadcn-svelte (MIT),
+   pour les seuls composants utilisés ici. */
+
+/* Dans la couche « components », pour que les utilitaires passés en class
+   restent prioritaires (comme quand la CLI les intègre aux composants). */
+@layer components {
+/* Badge */
+.cn-badge {
+  @apply h-5 gap-1 rounded-4xl border border-transparent px-2 py-0.5 text-xs font-medium transition-all has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&>svg]:size-3!;
+}
+
+.cn-badge-variant-default {
+  @apply bg-primary text-primary-foreground [a]:hover:bg-primary/80;
+}
+
+.cn-badge-variant-secondary {
+  @apply bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80;
+}
+
+.cn-badge-variant-outline {
+  @apply border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground;
+}
+
+.cn-badge-variant-destructive {
+  @apply bg-destructive/10 [a]:hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive dark:bg-destructive/20;
+}
+
+.cn-badge-variant-ghost {
+  @apply hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50;
+}
+
+.cn-badge-variant-link {
+  @apply text-primary underline-offset-4 hover:underline;
+}
+
+/* Button */
+.cn-button {
+  @apply focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-md border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-3 aria-invalid:ring-3 active:not-aria-[haspopup]:translate-y-px [&_svg:not([class*='size-'])]:size-4;
+}
+
+.cn-button-variant-default {
+  @apply bg-primary text-primary-foreground hover:bg-primary/80;
+}
+
+.cn-button-variant-outline {
+  @apply border-border bg-background hover:bg-muted hover:text-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50 aria-expanded:bg-muted aria-expanded:text-foreground shadow-xs;
+}
+
+.cn-button-variant-secondary {
+  @apply bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground;
+}
+
+.cn-button-variant-ghost {
+  @apply hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground;
+}
+
+.cn-button-variant-destructive {
+  @apply bg-destructive/10 hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/20 text-destructive focus-visible:border-destructive/40 dark:hover:bg-destructive/30;
+}
+
+.cn-button-variant-link {
+  @apply text-primary underline-offset-4 hover:underline;
+}
+
+.cn-button-size-xs {
+  @apply h-6 gap-1 rounded-[min(var(--radius-md),8px)] px-2 text-xs in-data-[slot=button-group]:rounded-md has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3;
+}
+
+.cn-button-size-sm {
+  @apply h-8 gap-1 rounded-[min(var(--radius-md),10px)] px-2.5 in-data-[slot=button-group]:rounded-md has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5;
+}
+
+.cn-button-size-default {
+  @apply h-9 gap-1.5 px-2.5 in-data-[slot=button-group]:rounded-md has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2;
+}
+
+.cn-button-size-lg {
+  @apply h-10 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2;
+}
+
+.cn-button-size-icon-xs {
+  @apply size-6 rounded-[min(var(--radius-md),8px)] in-data-[slot=button-group]:rounded-md [&_svg:not([class*='size-'])]:size-3;
+}
+
+.cn-button-size-icon-sm {
+  @apply size-8 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-md;
+}
+
+.cn-button-size-icon {
+  @apply size-9;
+}
+
+.cn-button-size-icon-lg {
+  @apply size-10;
+}
+
+/* Card */
+.cn-card {
+  @apply ring-foreground/10 bg-card text-card-foreground gap-(--card-spacing) overflow-hidden rounded-xl py-(--card-spacing) text-sm shadow-xs ring-1 [--card-spacing:--spacing(6)] has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(4)] *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl;
+}
+
+.cn-card-header {
+  @apply gap-1 rounded-t-xl px-(--card-spacing) [.border-b]:pb-(--card-spacing);
+}
+
+.cn-card-title {
+  @apply text-base leading-normal font-medium group-data-[size=sm]/card:text-sm;
+}
+
+.cn-card-description {
+  @apply text-muted-foreground text-sm;
+}
+
+.cn-card-content {
+  @apply px-(--card-spacing);
+}
+
+.cn-card-content:has(> [data-slot=questionnaire-choices]) {
+  @apply flex flex-col gap-3;
+}
+
+.cn-card-footer {
+  @apply rounded-b-xl px-(--card-spacing) [.border-t]:pt-(--card-spacing);
+}
+
+/* Input */
+.cn-input {
+  @apply dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 h-9 rounded-md border bg-transparent px-2.5 py-1 text-base shadow-xs transition-[color,box-shadow] file:h-7 file:text-sm file:font-medium focus-visible:ring-3 aria-invalid:ring-3 md:text-sm;
+}
+
+/* Label */
+.cn-label {
+  @apply gap-2 text-sm leading-none font-medium group-data-[disabled=true]:opacity-50 peer-disabled:opacity-50;
+}
+
+.cn-label-aria {
+  @apply peer-data-disabled:opacity-50;
+}
+
+/* Native Select */
+.cn-native-select {
+  @apply border-input placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-input/30 dark:hover:bg-input/50 focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 h-9 w-full min-w-0 appearance-none rounded-md border bg-transparent py-1 pr-8 pl-2.5 text-sm shadow-xs transition-[color,box-shadow] select-none focus-visible:ring-3 aria-invalid:ring-3 data-[size=sm]:h-8;
+}
+
+.cn-native-select-icon {
+  @apply text-muted-foreground top-1/2 right-2.5 size-4 -translate-y-1/2;
+}
+
+/* Separator */
+.cn-separator {
+  @apply bg-border shrink-0;
+}
+
+.cn-separator-horizontal {
+  @apply h-px w-full;
+}
+
+.cn-separator-vertical {
+  @apply h-full w-px;
+}
+}

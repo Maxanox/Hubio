@@ -12,7 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use http::header::{CONTENT_TYPE, HeaderValue};
+use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, HeaderValue};
 use http::{HeaderMap, StatusCode};
 use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
@@ -212,6 +212,9 @@ impl WebViewDelegate for State {
         let answer = self.bridge.handle(&url);
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static(answer.content_type));
+        // Les modules JavaScript (SvelteKit) sont chargés en mode CORS, et
+        // l'origine d'un schéma hubio:// est opaque : on autorise explicitement.
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
         let response = WebResourceResponse::new(load.request().url.clone().into_url())
             .headers(headers)
             .status_code(
