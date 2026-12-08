@@ -1,6 +1,7 @@
 //! Cœur de Hubio.
 //!
 //! - [`policy`] : la réponse d'autonomie par capability (autorisé, demander, refusé) ;
+//! - [`identity`] : qui est au bout de la socket (SO_PEERCRED + unité systemd) ;
 //! - [`audit`] : un journal en lignes JSON, chaîné par empreintes SHA-256 ;
 //! - [`protocol`] : les messages échangés, une ligne JSON par message, sur une
 //!   socket Unix (la spec de référence est `wit/hubio.wit`). Ré-exporté depuis
@@ -11,6 +12,7 @@
 
 pub mod audit;
 pub mod core;
+pub mod identity;
 pub mod policy;
 pub mod server;
 

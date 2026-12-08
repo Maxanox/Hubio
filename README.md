@@ -165,6 +165,7 @@ démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
 | [`crates/hubio-manifest`](crates/hubio-manifest) | Lecture et validation de `hubio.toml` et des capabilities `type:portée:action` |
 | [`crates/hubio-protocol`](crates/hubio-protocol) | Les messages du protocole (JSON sur socket Unix) et le client synchrone, pour parler au cœur sans dépendre de lui |
 | [`crates/hubio-core`](crates/hubio-core) | Le cœur : politique d'autonomie, tâches et budgets, audit chaîné, IPC JSON sur socket Unix, démon `hubiod` |
+| [`crates/hubio-agent`](crates/hubio-agent) | Le harness des agents : le lanceur `hubio-agent-run` (une unité systemd par agent), puis la boucle |
 | [`crates/hubio-agent-sorter`](crates/hubio-agent-sorter) | L'agent de la tranche verticale : range `~/Downloads` dans `~/Documents`, chaque déplacement approuvé et audité |
 | [`crates/hubio-shell`](crates/hubio-shell) | Le shell : moteur Web derrière le trait `UiEngine` (Servo en essai, WPE WebKit en repli), pont `hubio://` vers le cœur |
 | [`crates/hubio-compositor`](crates/hubio-compositor) | Le compositeur Wayland (Smithay) : le shell en plein écran sans bureau, les apps par-dessus ; dans une fenêtre ou directement sur l'écran (DRM/KMS) |
@@ -216,9 +217,11 @@ Il faut une chaîne Rust récente (stable).
 ```sh
 cargo test
 
-# Le cœur, avec les composants d'exemple et un journal d'audit
+# Le cœur, avec les composants d'exemple et un journal d'audit. Hors de
+# l'image, --identity declared : le cœur croit le champ « component » des
+# requêtes (dans l'image, il identifie chaque appelant par son unité systemd).
 cargo run -p hubio-core --bin hubiod -- --socket /tmp/hubio.sock \
-  --components components --audit /tmp/hubio-audit.jsonl
+  --components components --audit /tmp/hubio-audit.jsonl --identity declared
 
 # Dans un autre terminal : le shell sans écran, qui lit des URL hubio:// sur stdin
 cargo run -p hubio-shell -- --engine headless --socket /tmp/hubio.sock

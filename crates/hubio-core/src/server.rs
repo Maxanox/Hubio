@@ -12,24 +12,31 @@ use std::sync::{Arc, Mutex};
 
 use crate::Core;
 use crate::core::Step;
+use crate::identity::{IdentityMode, identify};
 use crate::protocol::{Request, Response};
 
 /// Crée la socket (en remplaçant une socket orpheline) et sert pour toujours.
-pub fn serve(socket: impl AsRef<Path>, core: Core) -> anyhow::Result<()> {
+pub fn serve(socket: impl AsRef<Path>, core: Core, mode: IdentityMode) -> anyhow::Result<()> {
     let socket = socket.as_ref();
     if socket.exists() {
         std::fs::remove_file(socket)?;
     }
     let listener = UnixListener::bind(socket)?;
-    serve_listener(listener, Arc::new(Mutex::new(core)))
+    serve_listener(listener, Arc::new(Mutex::new(core)), mode)
 }
 
-pub fn serve_listener(listener: UnixListener, core: Arc<Mutex<Core>>) -> anyhow::Result<()> {
+/// Sert les connexions de `listener`, un fil par connexion. L'identité de
+/// chaque connexion est établie une fois, à l'acceptation.
+pub fn serve_listener(
+    listener: UnixListener,
+    core: Arc<Mutex<Core>>,
+    mode: IdentityMode,
+) -> anyhow::Result<()> {
     for stream in listener.incoming() {
         let stream = stream?;
         let core = Arc::clone(&core);
         std::thread::spawn(move || {
-            if let Err(e) = handle_connection(stream, &core) {
+            if let Err(e) = handle_connection(stream, &core, mode) {
                 eprintln!("hubiod : connexion fermée sur erreur : {e}");
             }
         });
@@ -37,22 +44,37 @@ pub fn serve_listener(listener: UnixListener, core: Arc<Mutex<Core>>) -> anyhow:
     Ok(())
 }
 
-fn handle_connection(stream: UnixStream, core: &Mutex<Core>) -> anyhow::Result<()> {
+fn handle_connection(
+    stream: UnixStream,
+    core: &Mutex<Core>,
+    mode: IdentityMode,
+) -> anyhow::Result<()> {
+    // Un appelant non reconnu garde sa connexion, mais chaque requête reçoit
+    // la raison du refus : plus facile à diagnostiquer qu'une socket fermée.
+    let peer = identify(&stream, mode).map_err(|e| e.to_string());
+    match &peer {
+        Ok(peer) if mode == IdentityMode::Peercred => {
+            eprintln!("hubiod : connexion de {peer:?}");
+        }
+        Err(e) => eprintln!("hubiod : appelant refusé : {e}"),
+        _ => {}
+    }
     let mut writer = stream.try_clone()?;
     for line in BufReader::new(stream).lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
-        let response = match serde_json::from_str::<Request>(&line) {
-            Ok(request) => {
+        let response = match (serde_json::from_str::<Request>(&line), &peer) {
+            (_, Err(e)) => Response::err(format!("identité : appelant refusé : {e}")),
+            (Ok(request), Ok(peer)) => {
                 // Le verrou est relâché à la fin de cette instruction.
-                let step = lock(core).begin(request);
+                let step = lock(core).begin(peer, request);
                 match step {
                     Step::Reply(response) => response,
                 }
             }
-            Err(e) => Response::err(format!("requête illisible : {e}")),
+            (Err(e), Ok(_)) => Response::err(format!("requête illisible : {e}")),
         };
         let mut out = serde_json::to_vec(&response)?;
         out.push(b'\n');
@@ -88,7 +110,7 @@ mod tests {
             Policy::default(),
             AuditLog::in_memory(),
         )));
-        std::thread::spawn(move || serve_listener(listener, core));
+        std::thread::spawn(move || serve_listener(listener, core, IdentityMode::Declared));
 
         let mut client = CoreClient::connect(&path).unwrap();
         let pong = client.call(&Request::Ping).unwrap();
@@ -96,5 +118,25 @@ mod tests {
         assert_eq!(pong.result.unwrap()["pong"], true);
         let bad = client.call(&Request::CancelTask { task: 42 }).unwrap();
         assert!(!bad.ok);
+    }
+
+    #[test]
+    fn unknown_callers_are_refused_with_a_reason() {
+        // Le processus de test n'est ni le shell ni un agent.
+        if !Path::new("/proc/self/cgroup").exists() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hubio.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let core = Arc::new(Mutex::new(Core::new(
+            Policy::default(),
+            AuditLog::in_memory(),
+        )));
+        std::thread::spawn(move || serve_listener(listener, core, IdentityMode::Peercred));
+        let mut client = CoreClient::connect(&path).unwrap();
+        let resp = client.call(&Request::Ping).unwrap();
+        assert!(!resp.ok);
+        assert!(resp.error.unwrap().starts_with("identité"));
     }
 }
