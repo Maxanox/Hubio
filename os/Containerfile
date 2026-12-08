@@ -38,11 +38,12 @@ RUN npm run build
 # --- Étape 2 : l'image système ---------------------------------------------------
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 
-# Pas d'environnement de bureau : cage (compositeur Wayland kiosque) suffit pour
-# afficher le shell en plein écran.
-RUN dnf -y install cage mesa-dri-drivers mesa-libEGL libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
+# Pas d'environnement de bureau : le compositeur Hubio (Smithay) affiche le
+# shell en plein écran, directement sur l'écran (DRM/KMS).
+RUN dnf -y install mesa-dri-drivers mesa-libEGL mesa-libgbm libdrm libinput libseat \
+      libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
 
-COPY --from=bin /out/bin/hubiod /out/bin/hubio-shell /out/bin/file-sorter /usr/bin/
+COPY --from=bin /out/bin/hubiod /out/bin/hubio-shell /out/bin/hubio-compositor /out/bin/file-sorter /usr/bin/
 COPY --from=ui /ui/build /usr/share/hubio/ui
 COPY components /usr/share/hubio/components
 COPY os/files/ /

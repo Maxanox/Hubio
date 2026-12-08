@@ -1,8 +1,9 @@
-# Le shell Hubio en plein écran sous cage (compositeur Wayland kiosque), sur tty1,
-# à la place de l'écran de connexion. Modèle : wiki de cage, « Starting Cage on
-# boot with systemd ».
+# Le shell Hubio en plein écran dans le compositeur Hubio (Smithay, mode drm),
+# sur tty1, à la place de l'écran de connexion. La session logind ouverte par
+# PAM donne au compositeur l'écran et les entrées (libseat). Modèle : wiki de
+# cage, « Starting Cage on boot with systemd ».
 [Unit]
-Description=Hubio : shell plein écran sous cage
+Description=Hubio : shell plein écran dans le compositeur Hubio
 After=hubiod.service systemd-user-sessions.service plymouth-quit-wait.service
 Requires=hubiod.service
 Conflicts=getty@tty1.service
@@ -24,10 +25,11 @@ UtmpMode=user
 Environment=HUBIO_SOCKET=/run/hubio/hubio.sock
 StateDirectory=hubio-shell
 Environment=HOME=/var/lib/hubio-shell
-# Rendu logiciel accepté : la VM n'a pas toujours de GPU accéléré.
-Environment=WLR_RENDERER_ALLOW_SOFTWARE=1
-ExecStart=/usr/bin/cage -- /usr/bin/hubio-shell --engine servo --ui /usr/share/hubio/ui --components /usr/share/hubio/components
-Restart=on-failure
+Environment=LIBSEAT_BACKEND=logind
+Environment=XKB_DEFAULT_LAYOUT=fr
+ExecStart=/usr/bin/hubio-compositor --backend drm -- /usr/bin/hubio-shell --engine servo --ui /usr/share/hubio/ui --components /usr/share/hubio/components
+# Le compositeur s'arrête quand le shell se termine : on relance toujours.
+Restart=always
 RestartSec=2
 
 [Install]

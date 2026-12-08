@@ -112,5 +112,7 @@ ne s'affichent pas), pas d'écran de verrouillage.
 
   ![Le compositeur en mode drm dans QEMU](img/compositeur-drm-2026-12-08.webp)
 
-- **À faire** : le brancher dans l'image Fedora bootc (`os/`) à la place de
-  cage, puis l'essayer avec `virtio-vga-gl`.
+- **Image Fedora** : `hubio-shell.service` lance maintenant
+  `hubio-compositor --backend drm -- hubio-shell …` sur tty1, à la place de
+  cage (session logind ouverte par PAM, disposition `fr`). Reste à l'essayer
+  avec `virtio-vga-gl`.
