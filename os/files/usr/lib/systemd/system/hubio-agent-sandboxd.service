@@ -15,8 +15,7 @@ RuntimeDirectory=hubio-agent-sandboxd
 RuntimeDirectoryMode=0750
 Group=hubio-agent-sandbox
 # Lui-même n'a besoin que du gestionnaire systemd (bus système, socket Unix)
-# et des dossiers de travail. Pas de PrivateNetwork : le bus refuse les
-# connexions venues d'un autre espace de noms réseau.
+# et des dossiers de travail.
 ProtectSystem=strict
 ReadWritePaths=/var/lib/hubio-agent-sandbox
 ProtectHome=yes

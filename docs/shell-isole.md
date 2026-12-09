@@ -51,7 +51,7 @@ Crate `hubio-agent-sandbox`. Deux moteurs :
 
 - **`hubio-agent-sandboxd`** (image système) : service root séparé, qui ne sert que le
   compte `hubiod` (`SO_PEERCRED`). Pour chaque commande, il crée une unité
-  systemd transitoire (`systemd-run --wait --pipe`) sous le compte
+  systemd transitoire (`systemd-run --wait`, la sortie passant par des fichiers que la commande ne voit pas) sous le compte
   `hubio-agent-sandbox`, avec des propriétés **fixées dans le code** : rien ne vient
   du cœur sauf la commande, la tâche et le délai. Le cœur reste sans
   privilège ; compromis, il peut lancer des bacs à sable, rien d'autre.

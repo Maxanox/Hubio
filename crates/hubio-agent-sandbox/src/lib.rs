@@ -154,27 +154,50 @@ impl Sandbox {
                         .map(|d| d.as_nanos())
                         .unwrap_or_default()
                 );
-                let mut cmd =
-                    systemd_command(&unit, user, &work, &request.command, timeout, &self.limits);
+                // Pas de `--pipe` : passer nos descripteurs à systemd par le
+                // bus échoue sur Fedora (« Connection reset by peer »). La
+                // sortie va dans des fichiers que l'unité ne voit pas
+                // (`.sorties/`, hors de son `/work`), lus puis effacés ici.
+                let outputs = self.workspaces.join(".sorties");
+                std::fs::create_dir_all(&outputs)?;
+                std::fs::set_permissions(&outputs, std::fs::Permissions::from_mode(0o700))?;
+                let out = outputs.join(format!("{unit}.out"));
+                let err = outputs.join(format!("{unit}.err"));
+                let mut cmd = systemd_command(
+                    &unit,
+                    user,
+                    &work,
+                    (&out, &err),
+                    &request.command,
+                    timeout,
+                    &self.limits,
+                );
                 // Filet : si l'unité survit au délai (RuntimeMaxSec devrait
                 // l'avoir arrêtée), on la tue.
                 let started = Instant::now();
-                capture(&mut cmd, Duration::from_secs(timeout + 5), || {
+                let launcher = capture(&mut cmd, Duration::from_secs(timeout + 5), || {
                     let _ = Command::new("systemctl")
                         .args(["kill", "--signal=SIGKILL", &format!("{unit}.service")])
                         .status();
-                })
-                .map(|mut reply| {
-                    // RuntimeMaxSec tue l'unité : systemd-run sort en erreur
-                    // une fois le délai écoulé.
-                    if reply.exit_code != Some(0)
-                        && started.elapsed() >= Duration::from_secs(timeout)
-                    {
-                        reply.timed_out = true;
-                        reply.exit_code = None;
-                    }
-                    reply
-                })
+                });
+                let stdout = read_capped(&out);
+                let stderr = read_capped(&err);
+                let _ = std::fs::remove_file(&out);
+                let _ = std::fs::remove_file(&err);
+                let mut reply = launcher?;
+                let (Some((stdout, cut_out)), Some((stderr, cut_err))) = (stdout, stderr) else {
+                    anyhow::bail!("systemd-run : {}", reply.stderr.trim());
+                };
+                reply.stdout = stdout;
+                reply.stderr = stderr;
+                reply.truncated = cut_out || cut_err;
+                // RuntimeMaxSec tue l'unité : systemd-run sort en erreur une
+                // fois le délai écoulé.
+                if reply.exit_code != Some(0) && started.elapsed() >= Duration::from_secs(timeout) {
+                    reply.timed_out = true;
+                    reply.exit_code = None;
+                }
+                Ok(reply)
             }
         }
     }
@@ -187,7 +210,17 @@ impl Sandbox {
             command: SELF_TEST.into(),
             timeout_secs: 30,
         })?;
+        let code = self.run(&Request {
+            task: 0,
+            command: "exit 3".into(),
+            timeout_secs: 30,
+        })?;
         let _ = std::fs::remove_dir_all(self.workspaces.join(workspace_name(0)));
+        anyhow::ensure!(
+            code.exit_code == Some(3),
+            "code de sortie non transmis : {:?}",
+            code.exit_code
+        );
         let out = reply.stdout.trim();
         anyhow::ensure!(
             reply.exit_code == Some(0) && out == "ok lo isolé",
@@ -262,6 +295,7 @@ fn systemd_command(
     unit: &str,
     user: &str,
     work: &Path,
+    (out, err): (&Path, &Path),
     command: &str,
     timeout: u64,
     limits: &Limits,
@@ -307,12 +341,15 @@ fn systemd_command(
         format!("TasksMax={}", limits.tasks),
         format!("CPUQuota={}%", limits.cpu_percent),
         "LimitCORE=0".into(),
+        // Taille maximale d'un fichier écrit (sorties comprises).
+        "LimitFSIZE=1G".into(),
+        format!("StandardOutput=truncate:{}", out.display()),
+        format!("StandardError=truncate:{}", err.display()),
     ];
     let mut cmd = Command::new("systemd-run");
     cmd.args([
         "--quiet",
         "--wait",
-        "--pipe",
         "--collect",
         "--service-type=exec",
         &format!("--unit={unit}"),
@@ -323,6 +360,19 @@ fn systemd_command(
     }
     cmd.args(["--", "/bin/sh", "-c", command]);
     cmd
+}
+
+/// Les [`MAX_CAPTURE`] premiers octets d'un fichier de sortie, et s'il en
+/// avait plus. `None` si le fichier n'existe pas (l'unité n'a pas démarré).
+fn read_capped(path: &Path) -> Option<(String, bool)> {
+    let file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut kept = Vec::new();
+    file.take(MAX_CAPTURE as u64).read_to_end(&mut kept).ok()?;
+    Some((
+        String::from_utf8_lossy(&kept).into_owned(),
+        len > MAX_CAPTURE as u64,
+    ))
 }
 
 /// Lit un flux jusqu'au bout en ne gardant que [`MAX_CAPTURE`] octets.
@@ -595,6 +645,7 @@ mod tests {
             "hubio-agent-sandbox-1-2",
             "hubio-agent-sandbox",
             Path::new("/var/lib/hubio-agent-sandbox/1"),
+            (Path::new("/o/x.out"), Path::new("/o/x.err")),
             "ls",
             30,
             &Limits::default(),
@@ -609,6 +660,7 @@ mod tests {
             "BindPaths=/var/lib/hubio-agent-sandbox/1:/work",
             "RuntimeMaxSec=30",
             "User=hubio-agent-sandbox",
+            "StandardOutput=truncate:/o/x.out",
         ] {
             assert!(args.iter().any(|a| a == wanted), "{wanted} absent");
         }
