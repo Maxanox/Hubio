@@ -1,0 +1,437 @@
+//! Appels de modèle : les messages échangés entre un agent, le cœur et
+//! `hubio-modeld` (spec : `wit/hubio.wit`, section modèle, et
+//! `wit/modeld.wit`).
+//!
+//! Trois tronçons, mêmes types :
+//!
+//! - l'agent demande au cœur `invoke_model` ([`ModelRequest`]) : un palier
+//!   (`small`, `default`, `large`), jamais un fournisseur ;
+//! - le cœur décide du lieu, ajoute les outils de la tâche et envoie à
+//!   `hubio-modeld` une [`ChatRequest`], **sans identité d'agent ni
+//!   description de tâche** ;
+//! - `hubio-modeld` traduit vers le fournisseur et rend une [`ChatReply`].
+//!
+//! La traduction vers le format d'un fournisseur ne se fait que dans
+//! `hubio-models`.
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::protocol::{RequestId, Response, TaskId};
+
+/// Qui parle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    System,
+    User,
+    Assistant,
+    /// Résultats d'outils.
+    Tool,
+}
+
+/// Un morceau de message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Part {
+    Text {
+        text: String,
+    },
+    /// Le modèle demande un outil. `arguments` est du JSON (tel que le
+    /// modèle l'a écrit : il peut être invalide, la boucle le vérifie).
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: String,
+    },
+    /// Le résultat d'un outil, renvoyé au modèle.
+    ToolResult {
+        id: String,
+        content: String,
+        #[serde(default)]
+        is_error: bool,
+    },
+    /// Bloc propre au fournisseur (raisonnement signé…), à renvoyer tel quel.
+    Opaque {
+        data: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    pub role: Role,
+    pub parts: Vec<Part>,
+}
+
+impl Message {
+    /// Un message fait d'un seul texte.
+    pub fn text(role: Role, text: impl Into<String>) -> Self {
+        Self {
+            role,
+            parts: vec![Part::Text { text: text.into() }],
+        }
+    }
+
+    /// Les textes du message, mis bout à bout.
+    pub fn joined_text(&self) -> String {
+        self.parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    }
+
+    /// Nombre de caractères, pour estimer les tokens.
+    pub fn chars(&self) -> usize {
+        self.parts
+            .iter()
+            .map(|p| match p {
+                Part::Text { text } => text.chars().count(),
+                Part::ToolCall {
+                    name, arguments, ..
+                } => name.len() + arguments.chars().count(),
+                Part::ToolResult { content, .. } => content.chars().count(),
+                Part::Opaque { data } => data.len(),
+            })
+            .sum()
+    }
+}
+
+/// Palier de modèle demandé par l'agent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    Small,
+    #[default]
+    Default,
+    Large,
+}
+
+/// Où tourne le modèle. Décidé par le cœur, jamais par l'agent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Location {
+    #[default]
+    Local,
+    Cloud,
+}
+
+impl Location {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Cloud => "cloud",
+        }
+    }
+}
+
+/// Pourquoi l'agent appelle le modèle.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    #[default]
+    Turn,
+    Compaction,
+    Extraction,
+}
+
+/// Pourquoi le modèle s'est arrêté.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopReason {
+    End,
+    ToolCalls,
+    MaxTokens,
+    Refused,
+}
+
+/// Tokens comptés par le fournisseur (ou estimés s'il ne dit rien).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    /// Millionièmes d'euro, estimés avec le prix du modèle.
+    #[serde(default)]
+    pub cost_micro: u64,
+}
+
+impl Usage {
+    pub fn total(&self) -> u64 {
+        self.input_tokens.saturating_add(self.output_tokens)
+    }
+}
+
+/// Un outil tel que le modèle le voit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolDef {
+    pub name: String,
+    pub description: String,
+    /// JSON Schema des arguments.
+    pub input_schema: Value,
+}
+
+/// Ce que l'agent demande au cœur (`invoke_model`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelRequest {
+    /// Clé d'idempotence : rejouer le même `op` rend la même réponse, sans
+    /// nouvel appel ni nouveau débit.
+    pub op: String,
+    pub task: TaskId,
+    #[serde(default)]
+    pub tier: Tier,
+    pub messages: Vec<Message>,
+    /// Le cœur ajoute les outils de la tâche (liste figée).
+    #[serde(default = "yes")]
+    pub with_tools: bool,
+    #[serde(default = "default_max_output")]
+    pub max_output_tokens: u32,
+    #[serde(default)]
+    pub purpose: Purpose,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn default_max_output() -> u32 {
+    1024
+}
+
+/// Ce que le cœur envoie à `hubio-modeld`. Ni agent, ni tâche.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChatRequest {
+    /// Numéro d'appel opaque, pour les journaux de modeld.
+    pub call: String,
+    pub tier: Tier,
+    pub location: Location,
+    pub messages: Vec<Message>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolDef>,
+    pub max_output_tokens: u32,
+    #[serde(default = "default_timeout")]
+    pub timeout_ms: u32,
+}
+
+fn default_timeout() -> u32 {
+    120_000
+}
+
+impl ChatRequest {
+    /// Estimation grossière des tokens d'entrée : caractères / 3.
+    pub fn estimated_input(&self) -> u64 {
+        let chars: usize = self.messages.iter().map(Message::chars).sum::<usize>()
+            + self
+                .tools
+                .iter()
+                .map(|t| t.name.len() + t.description.len() + t.input_schema.to_string().len())
+                .sum::<usize>();
+        (chars as u64).div_ceil(3)
+    }
+}
+
+/// La réponse du modèle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatReply {
+    pub message: Message,
+    pub stop: StopReason,
+    pub usage: Usage,
+    /// Pour l'audit ; l'agent n'en fait rien.
+    pub model: String,
+    pub location: Location,
+}
+
+/// Un appel qui a échoué.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[error("{detail}")]
+pub struct ModelError {
+    /// Réessayer a une chance de marcher (délai, surcharge).
+    pub retryable: bool,
+    pub detail: String,
+    /// La demande est partie chez le fournisseur : elle a pu coûter.
+    #[serde(default)]
+    pub sent: bool,
+    /// Ce que le fournisseur a compté, s'il l'a dit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
+}
+
+impl ModelError {
+    pub fn before_send(detail: impl Into<String>) -> Self {
+        Self {
+            retryable: false,
+            detail: detail.into(),
+            sent: false,
+            usage: None,
+        }
+    }
+}
+
+/// Réponse du cœur à `invoke_model`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ModelState {
+    Done {
+        reply: ChatReply,
+    },
+    /// Refusé : capability absente, budget, tâche arrêtée. `request` vaut 0
+    /// pour un refus temporaire non enregistré.
+    Denied {
+        request: RequestId,
+        reason: String,
+    },
+    Failed {
+        error: ModelError,
+    },
+}
+
+/// Un modèle que `hubio-modeld` sait servir.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelInfo {
+    pub id: String,
+    pub provider: String,
+    pub tiers: Vec<Tier>,
+    pub location: Location,
+    /// Taille de la fenêtre, en tokens (0 = inconnue).
+    #[serde(default)]
+    pub context_window: u64,
+    /// Sait appeler des outils.
+    #[serde(default)]
+    pub tools: bool,
+    /// Prix en millionièmes d'euro par million de tokens (entrée, sortie).
+    #[serde(default)]
+    pub price_in: u64,
+    #[serde(default)]
+    pub price_out: u64,
+}
+
+/// Ce que le cœur peut demander à `hubio-modeld` (JSON ligne à ligne, même
+/// forme que le protocole du cœur).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "method", content = "params", rename_all = "snake_case")]
+pub enum ModeldRequest {
+    ListModels,
+    /// Estimation des tokens d'entrée.
+    Count(ChatRequest),
+    Chat(ChatRequest),
+}
+
+/// Client synchrone de `hubio-modeld`, pour le cœur. Une connexion par
+/// appel : rien à garder entre deux appels, et un démon relancé ne casse
+/// rien.
+pub struct ModeldClient {
+    reader: BufReader<UnixStream>,
+    writer: UnixStream,
+}
+
+impl ModeldClient {
+    pub fn connect(socket: impl AsRef<Path>, timeout: Duration) -> std::io::Result<Self> {
+        let stream = UnixStream::connect(socket)?;
+        stream.set_read_timeout(Some(timeout))?;
+        stream.set_write_timeout(Some(timeout))?;
+        Ok(Self {
+            writer: stream.try_clone()?,
+            reader: BufReader::new(stream),
+        })
+    }
+
+    pub fn call(&mut self, request: &ModeldRequest) -> anyhow::Result<Response> {
+        let mut line = serde_json::to_vec(request)?;
+        line.push(b'\n');
+        self.writer.write_all(&line)?;
+        let mut answer = String::new();
+        anyhow::ensure!(
+            self.reader.read_line(&mut answer)? > 0,
+            "hubio-modeld a fermé la connexion"
+        );
+        Ok(serde_json::from_str(&answer)?)
+    }
+
+    /// Un appel de modèle. Toute panne devient une [`ModelError`] : partie
+    /// ou non chez le fournisseur, c'est modeld qui le dit.
+    pub fn chat(socket: impl AsRef<Path>, request: &ChatRequest) -> Result<ChatReply, ModelError> {
+        let timeout = Duration::from_millis(u64::from(request.timeout_ms) + 5_000);
+        let mut client = Self::connect(socket, timeout)
+            .map_err(|e| ModelError::before_send(format!("hubio-modeld injoignable : {e}")))?;
+        let response = client
+            .call(&ModeldRequest::Chat(request.clone()))
+            .map_err(|e| ModelError {
+                retryable: true,
+                detail: format!("échange avec hubio-modeld interrompu : {e}"),
+                // On ne sait pas : compter comme envoyé, par prudence.
+                sent: true,
+                usage: None,
+            })?;
+        let result = response.result.unwrap_or(Value::Null);
+        if response.ok {
+            serde_json::from_value(result)
+                .map_err(|e| ModelError::before_send(format!("réponse illisible : {e}")))
+        } else {
+            Err(serde_json::from_value(result).unwrap_or_else(|_| {
+                ModelError::before_send(response.error.unwrap_or_else(|| "erreur inconnue".into()))
+            }))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn wire_format() {
+        let req = ModeldRequest::Chat(ChatRequest {
+            call: "c1".into(),
+            tier: Tier::Default,
+            location: Location::Local,
+            messages: vec![Message::text(Role::User, "bonjour")],
+            tools: vec![],
+            max_output_tokens: 10,
+            timeout_ms: 1000,
+        });
+        let v = serde_json::to_value(&req).unwrap();
+        assert_eq!(v["method"], "chat");
+        assert_eq!(
+            v["params"]["messages"][0],
+            json!({"role": "user", "parts": [{"type": "text", "text": "bonjour"}]})
+        );
+        let back: ModeldRequest = serde_json::from_value(v).unwrap();
+        assert_eq!(back, req);
+
+        let invoke: ModelRequest = serde_json::from_value(json!({
+            "op": "1.0", "task": 1, "messages": [{"role": "user", "parts": [{"type": "text", "text": "x"}]}]
+        }))
+        .unwrap();
+        assert_eq!(invoke.tier, Tier::Default);
+        assert!(invoke.with_tools);
+        assert_eq!(invoke.max_output_tokens, 1024);
+    }
+
+    #[test]
+    fn estimate_counts_tools_too() {
+        let mut req = ChatRequest {
+            call: String::new(),
+            tier: Tier::Small,
+            location: Location::Local,
+            messages: vec![Message::text(Role::User, "abcdef")],
+            tools: vec![],
+            max_output_tokens: 1,
+            timeout_ms: 1,
+        };
+        assert_eq!(req.estimated_input(), 2);
+        req.tools.push(ToolDef {
+            name: "fs_list".into(),
+            description: "liste".into(),
+            input_schema: json!({}),
+        });
+        assert!(req.estimated_input() > 2);
+    }
+}

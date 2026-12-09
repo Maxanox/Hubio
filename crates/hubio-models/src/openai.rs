@@ -1,0 +1,419 @@
+//! Fournisseur compatible OpenAI : `POST /v1/chat/completions`.
+//!
+//! Sert `llama-server` (llama.cpp), qui écoute sur une socket Unix dans
+//! Hubio (`--host /run/hubio-llama/llama.sock`), et tout point d'accès
+//! compatible joignable en HTTP. HTTPS (fournisseurs dans le nuage) viendra
+//! avec le routage local / nuage (étape 7 du plan du harness).
+//!
+//! La traduction entre les types Hubio ([`Message`], [`Part`]) et le format
+//! OpenAI ne se fait qu'ici.
+
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full};
+use hyper::Request;
+use hyper_util::rt::TokioIo;
+use serde_json::{Value, json};
+
+use crate::{
+    BoxFuture, ChatReply, ChatRequest, Message, ModelError, ModelInfo, ModelProvider, Part, Role,
+    StopReason, Usage,
+};
+
+/// Où joindre le fournisseur.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Endpoint {
+    Unix(std::path::PathBuf),
+    /// `hôte:port`.
+    Tcp(String),
+}
+
+impl Endpoint {
+    pub fn parse(text: &str) -> anyhow::Result<Self> {
+        if let Some(path) = text.strip_prefix("unix:") {
+            Ok(Self::Unix(path.into()))
+        } else if let Some(rest) = text.strip_prefix("http://") {
+            let host = rest.trim_end_matches('/');
+            anyhow::ensure!(
+                !host.is_empty() && !host.contains('/'),
+                "point d'accès « {text} » : seulement http://hôte:port"
+            );
+            Ok(Self::Tcp(host.to_owned()))
+        } else if text.starts_with("https://") {
+            anyhow::bail!("point d'accès « {text} » : HTTPS n'est pas encore pris en charge")
+        } else {
+            anyhow::bail!("point d'accès « {text} » : unix:/chemin ou http://hôte:port")
+        }
+    }
+
+    fn host(&self) -> &str {
+        match self {
+            Self::Unix(_) => "localhost",
+            Self::Tcp(host) => host,
+        }
+    }
+}
+
+pub struct OpenAiCompatible {
+    /// Nom du fournisseur dans la configuration.
+    provider: String,
+    info: [ModelInfo; 1],
+    endpoint: Endpoint,
+    key: Option<String>,
+}
+
+impl OpenAiCompatible {
+    pub fn new(info: ModelInfo, endpoint: &str, key: Option<String>) -> anyhow::Result<Self> {
+        Ok(Self {
+            provider: info.provider.clone(),
+            info: [info],
+            endpoint: Endpoint::parse(endpoint)?,
+            key,
+        })
+    }
+
+    /// Le corps de la requête, au format OpenAI.
+    pub fn body(&self, request: &ChatRequest) -> Value {
+        let mut messages = Vec::new();
+        for m in &request.messages {
+            messages.extend(to_openai(m));
+        }
+        let mut body = json!({
+            "model": self.info[0].id,
+            "messages": messages,
+            "max_tokens": request.max_output_tokens,
+            "stream": false,
+        });
+        if !request.tools.is_empty() {
+            body["tools"] = request
+                .tools
+                .iter()
+                .map(|t| {
+                    json!({"type": "function", "function": {
+                        "name": t.name, "description": t.description, "parameters": t.input_schema
+                    }})
+                })
+                .collect();
+        }
+        body
+    }
+
+    async fn post(&self, body: Vec<u8>) -> Result<(u16, Bytes), ModelError> {
+        let unreachable = |e: std::io::Error| ModelError {
+            retryable: true,
+            detail: format!("fournisseur injoignable : {e}"),
+            sent: false,
+            usage: None,
+        };
+        let request = {
+            let mut builder = Request::post("/v1/chat/completions")
+                .header("host", self.endpoint.host())
+                .header("content-type", "application/json");
+            if let Some(key) = &self.key {
+                builder = builder.header("authorization", format!("Bearer {key}"));
+            }
+            builder
+                .body(Full::new(Bytes::from(body)))
+                .map_err(|e| ModelError::before_send(e.to_string()))?
+        };
+        let lost = |e: hyper::Error| ModelError {
+            retryable: true,
+            detail: format!("échange interrompu : {e}"),
+            sent: true,
+            usage: None,
+        };
+        macro_rules! send {
+            ($stream:expr) => {{
+                let (mut sender, conn) =
+                    hyper::client::conn::http1::handshake(TokioIo::new($stream))
+                        .await
+                        .map_err(|e| ModelError {
+                            retryable: true,
+                            detail: format!("poignée de main HTTP : {e}"),
+                            sent: false,
+                            usage: None,
+                        })?;
+                tokio::spawn(conn);
+                let response = sender.send_request(request).await.map_err(lost)?;
+                let status = response.status().as_u16();
+                let bytes = response
+                    .into_body()
+                    .collect()
+                    .await
+                    .map_err(lost)?
+                    .to_bytes();
+                (status, bytes)
+            }};
+        }
+        Ok(match &self.endpoint {
+            Endpoint::Unix(path) => {
+                send!(
+                    tokio::net::UnixStream::connect(path)
+                        .await
+                        .map_err(unreachable)?
+                )
+            }
+            Endpoint::Tcp(host) => {
+                send!(
+                    tokio::net::TcpStream::connect(host)
+                        .await
+                        .map_err(unreachable)?
+                )
+            }
+        })
+    }
+}
+
+/// Un message Hubio en messages OpenAI : les résultats d'outils deviennent
+/// chacun un message `tool`.
+fn to_openai(m: &Message) -> Vec<Value> {
+    let text: String = m.joined_text();
+    match m.role {
+        Role::System => vec![json!({"role": "system", "content": text})],
+        Role::User => vec![json!({"role": "user", "content": text})],
+        Role::Assistant => {
+            let calls: Vec<Value> = m
+                .parts
+                .iter()
+                .filter_map(|p| match p {
+                    Part::ToolCall {
+                        id,
+                        name,
+                        arguments,
+                    } => Some(json!({"id": id, "type": "function", "function": {"name": name, "arguments": arguments}})),
+                    _ => None,
+                })
+                .collect();
+            let mut message = json!({"role": "assistant", "content": text});
+            if !calls.is_empty() {
+                message["tool_calls"] = Value::Array(calls);
+            }
+            vec![message]
+        }
+        Role::Tool => m
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::ToolResult { id, content, .. } => {
+                    Some(json!({"role": "tool", "tool_call_id": id, "content": content}))
+                }
+                _ => None,
+            })
+            .collect(),
+    }
+}
+
+/// La réponse OpenAI en réponse Hubio.
+pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelError> {
+    let bad = |what: &str| ModelError {
+        retryable: false,
+        detail: format!("réponse du fournisseur illisible : {what}"),
+        sent: true,
+        usage: None,
+    };
+    let choice = body["choices"]
+        .get(0)
+        .ok_or_else(|| bad("pas de choices[0]"))?;
+    let message = &choice["message"];
+    let mut parts = Vec::new();
+    if let Some(reasoning) = message["reasoning_content"]
+        .as_str()
+        .filter(|r| !r.is_empty())
+    {
+        parts.push(Part::Opaque {
+            data: json!({"reasoning_content": reasoning}).to_string(),
+        });
+    }
+    if let Some(text) = message["content"].as_str().filter(|t| !t.is_empty()) {
+        parts.push(Part::Text { text: text.into() });
+    }
+    for (i, call) in message["tool_calls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let arguments = match &call["function"]["arguments"] {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        parts.push(Part::ToolCall {
+            id: call["id"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("call_{i}")),
+            name: call["function"]["name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            arguments,
+        });
+    }
+    let has_calls = parts.iter().any(|p| matches!(p, Part::ToolCall { .. }));
+    let stop = match choice["finish_reason"].as_str() {
+        Some("length") => StopReason::MaxTokens,
+        Some("content_filter") => StopReason::Refused,
+        Some("tool_calls") => StopReason::ToolCalls,
+        _ if has_calls => StopReason::ToolCalls,
+        _ => StopReason::End,
+    };
+    let usage = Usage {
+        input_tokens: body["usage"]["prompt_tokens"].as_u64().unwrap_or(0),
+        output_tokens: body["usage"]["completion_tokens"].as_u64().unwrap_or(0),
+        cost_micro: 0,
+    };
+    Ok(ChatReply {
+        message: Message {
+            role: Role::Assistant,
+            parts,
+        },
+        stop,
+        usage,
+        model: body["model"]
+            .as_str()
+            .filter(|m| !m.is_empty())
+            .unwrap_or(&model.id)
+            .to_owned(),
+        location: model.location,
+    })
+}
+
+impl ModelProvider for OpenAiCompatible {
+    fn id(&self) -> &str {
+        &self.provider
+    }
+
+    fn models(&self) -> &[ModelInfo] {
+        &self.info
+    }
+
+    fn chat<'a>(
+        &'a self,
+        request: &'a ChatRequest,
+    ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
+        Box::pin(async move {
+            let body = serde_json::to_vec(&self.body(request))
+                .map_err(|e| ModelError::before_send(e.to_string()))?;
+            let (status, bytes) = self.post(body).await?;
+            let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            if !(200..300).contains(&status) {
+                let detail = value["error"]["message"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| String::from_utf8_lossy(&bytes).chars().take(300).collect());
+                return Err(ModelError {
+                    retryable: status == 429 || status >= 500,
+                    detail: format!("le fournisseur répond {status} : {detail}"),
+                    sent: true,
+                    usage: None,
+                });
+            }
+            let mut reply = from_openai(&value, &self.info[0])?;
+            if reply.usage.input_tokens == 0 {
+                // Fournisseur muet sur l'usage : estimer.
+                reply.usage.input_tokens = request.estimated_input();
+                reply.usage.output_tokens = (reply.message.chars() as u64).div_ceil(3);
+            }
+            Ok(reply)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Location, Tier, ToolDef};
+
+    fn info() -> ModelInfo {
+        ModelInfo {
+            id: "qwen".into(),
+            provider: "llama".into(),
+            tiers: vec![Tier::Default],
+            location: Location::Local,
+            context_window: 0,
+            tools: true,
+            price_in: 0,
+            price_out: 0,
+        }
+    }
+
+    #[test]
+    fn endpoints() {
+        assert_eq!(
+            Endpoint::parse("unix:/run/x.sock").unwrap(),
+            Endpoint::Unix("/run/x.sock".into())
+        );
+        assert_eq!(
+            Endpoint::parse("http://127.0.0.1:8080/").unwrap(),
+            Endpoint::Tcp("127.0.0.1:8080".into())
+        );
+        assert!(Endpoint::parse("https://api.example.com").is_err());
+        assert!(Endpoint::parse("ftp://x").is_err());
+    }
+
+    #[test]
+    fn request_body_translates_parts() {
+        let p = OpenAiCompatible::new(info(), "unix:/x", None).unwrap();
+        let request = ChatRequest {
+            call: "c".into(),
+            tier: Tier::Default,
+            location: Location::Local,
+            messages: vec![
+                Message::text(Role::System, "Tu ranges des fichiers."),
+                Message::text(Role::User, "Range."),
+                Message {
+                    role: Role::Assistant,
+                    parts: vec![Part::ToolCall {
+                        id: "c1".into(),
+                        name: "fs_list".into(),
+                        arguments: "{}".into(),
+                    }],
+                },
+                Message {
+                    role: Role::Tool,
+                    parts: vec![Part::ToolResult {
+                        id: "c1".into(),
+                        content: "[]".into(),
+                        is_error: false,
+                    }],
+                },
+            ],
+            tools: vec![ToolDef {
+                name: "fs_list".into(),
+                description: "Liste".into(),
+                input_schema: json!({"type": "object"}),
+            }],
+            max_output_tokens: 64,
+            timeout_ms: 1000,
+        };
+        let body = p.body(&request);
+        assert_eq!(body["model"], "qwen");
+        assert_eq!(
+            body["messages"][2]["tool_calls"][0]["function"]["name"],
+            "fs_list"
+        );
+        assert_eq!(
+            body["messages"][3],
+            json!({"role": "tool", "tool_call_id": "c1", "content": "[]"})
+        );
+        assert_eq!(body["tools"][0]["function"]["parameters"]["type"], "object");
+    }
+
+    #[test]
+    fn reply_translates_tool_calls_and_usage() {
+        let body = json!({
+            "model": "qwen3",
+            "choices": [{"finish_reason": "tool_calls", "message": {
+                "role": "assistant", "content": "",
+                "tool_calls": [{"id": "x", "type": "function", "function": {"name": "fs_move", "arguments": "{\"a\":1}"}}]
+            }}],
+            "usage": {"prompt_tokens": 120, "completion_tokens": 9}
+        });
+        let reply = from_openai(&body, &info()).unwrap();
+        assert_eq!(reply.stop, StopReason::ToolCalls);
+        assert_eq!(reply.usage.total(), 129);
+        assert_eq!(reply.model, "qwen3");
+        assert!(
+            matches!(&reply.message.parts[0], Part::ToolCall { name, .. } if name == "fs_move")
+        );
+    }
+}

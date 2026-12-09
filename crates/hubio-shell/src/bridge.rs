@@ -283,6 +283,9 @@ mod tests {
             403
         );
         assert_eq!(b.handle("hubio://core/report").status, 403);
+        // Ni les outils ni les modèles : seuls les agents passent par là.
+        assert_eq!(b.handle("hubio://core/call_tool").status, 403);
+        assert_eq!(b.handle("hubio://core/invoke_model").status, 403);
     }
 
     #[test]

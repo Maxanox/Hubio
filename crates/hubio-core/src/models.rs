@@ -1,0 +1,379 @@
+//! Le relais des appels de modèle (`invoke_model`).
+//!
+//! L'agent n'a pas d'accès réseau et ne connaît pas `hubio-modeld` : il
+//! demande au cœur un appel de modèle, avec un palier. Le cœur :
+//!
+//! 1. vérifie la capability `model:<lieu>:invoke` (le lieu est décidé par le
+//!    cœur : local à cette étape ; le routage local / nuage vient avec les
+//!    étiquettes, étape 7 du plan du harness) ;
+//! 2. ajoute les outils de la tâche (liste figée) ;
+//! 3. **réserve** le budget (un tour, l'entrée estimée + `max_output_tokens`),
+//!    écrit `model_called` au journal ;
+//! 4. appelle `hubio-modeld` **verrou relâché** ([`ModelTicket::run`]) ;
+//! 5. **règle** : la réservation est libérée, la consommation réelle passe
+//!    dans `spent`, `model_returned` au journal, `model_invoked` à l'audit.
+//!
+//! Rejouer le même `op` rend la réponse enregistrée sans nouvel appel ni
+//! nouveau débit. Après un plantage entre 3 et 5, le même `op` relance
+//! l'appel avec la réservation déjà faite.
+//!
+//! Ce que reçoit `hubio-modeld` ne contient ni l'agent ni la tâche.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use hubio_manifest::{Capability, ComponentId};
+use hubio_protocol::model::{
+    ChatReply, ChatRequest, Location, ModelError, ModelRequest, ModelState, ModeldClient, ToolDef,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::budget::{self, Budget};
+use crate::core::{Core, Step, budget_reason};
+use crate::journal::blob_ref;
+use crate::policy::Decision;
+use crate::protocol::{Response, TaskEvent, TaskId};
+
+/// État du relais.
+#[derive(Default)]
+pub struct Models {
+    /// La socket de `hubio-modeld`, si le cœur en a un (`hubiod --modeld`).
+    pub(crate) socket: Option<PathBuf>,
+    ops: HashMap<(TaskId, String), ModelOp>,
+    in_flight: HashSet<(TaskId, String)>,
+}
+
+struct ModelOp {
+    request: ChatRequest,
+    reserved: Budget,
+    result: Option<Result<ChatReply, ModelError>>,
+}
+
+/// Un appel autorisé, à faire hors verrou.
+#[derive(Debug)]
+pub struct ModelTicket {
+    task: TaskId,
+    op: String,
+    socket: PathBuf,
+    request: ChatRequest,
+}
+
+impl ModelTicket {
+    /// Appelle `hubio-modeld`. Sans tenir le verrou du cœur.
+    pub fn run(&self) -> Result<ChatReply, ModelError> {
+        ModeldClient::chat(&self.socket, &self.request)
+    }
+}
+
+/// Corps de `model_called`.
+#[derive(Serialize, Deserialize)]
+struct Called {
+    op: String,
+    /// La requête envoyée à modeld, en JSON, dans un bloc chiffré.
+    request: Value,
+    location: Location,
+    reserved: Budget,
+}
+
+/// Corps de `model_returned`.
+#[derive(Serialize, Deserialize)]
+struct Returned {
+    op: String,
+    /// `Result<ChatReply, ModelError>` en JSON, dans un bloc chiffré.
+    result: Value,
+    spent: Budget,
+}
+
+fn reply(state: ModelState) -> anyhow::Result<Step> {
+    Ok(Step::Reply(Response::ok(state)))
+}
+
+fn denied(reason: String) -> anyhow::Result<Step> {
+    reply(ModelState::Denied { request: 0, reason })
+}
+
+/// Ce que coûte un appel, d'après son résultat.
+fn spent_for(request: &ChatRequest, result: &Result<ChatReply, ModelError>) -> Budget {
+    let (tokens, cost) = match result {
+        Ok(reply) => (reply.usage.total(), reply.usage.cost_micro),
+        Err(e) if !e.sent => return Budget::default(),
+        Err(ModelError {
+            usage: Some(usage), ..
+        }) => (usage.total(), usage.cost_micro),
+        // Parti chez le fournisseur sans compte rendu : l'entrée estimée.
+        Err(_) => (request.estimated_input(), 0),
+    };
+    Budget {
+        turns: 1,
+        tokens,
+        cost_micro: cost,
+        ..Budget::default()
+    }
+}
+
+impl Core {
+    /// Indique où joindre `hubio-modeld`.
+    pub fn set_modeld(&mut self, socket: impl Into<PathBuf>) {
+        self.models.socket = Some(socket.into());
+    }
+
+    pub(crate) fn invoke_model(
+        &mut self,
+        component: &ComponentId,
+        request: ModelRequest,
+    ) -> anyhow::Result<Step> {
+        let ModelRequest {
+            op,
+            task,
+            tier,
+            messages,
+            with_tools,
+            max_output_tokens,
+            purpose: _,
+        } = request;
+        anyhow::ensure!(!op.is_empty() && op.len() <= 200, "op vide ou trop long");
+        anyhow::ensure!(!messages.is_empty(), "aucun message");
+        let t = self.task(task)?;
+        anyhow::ensure!(
+            t.agent.as_ref() == Some(component),
+            "la tâche {task} n'est pas confiée à {component}"
+        );
+        let key = (task, op.clone());
+
+        // Un op déjà vu : jamais refait, sauf s'il a été interrompu.
+        if let Some(rec) = self.models.ops.get(&key) {
+            match &rec.result {
+                Some(Ok(reply)) => {
+                    return self::reply(ModelState::Done {
+                        reply: reply.clone(),
+                    });
+                }
+                Some(Err(error)) => {
+                    return self::reply(ModelState::Failed {
+                        error: error.clone(),
+                    });
+                }
+                None => {
+                    anyhow::ensure!(
+                        !self.models.in_flight.contains(&key),
+                        "op « {op} » en cours"
+                    );
+                    if t.state.is_terminal() {
+                        return denied("tâche arrêtée".into());
+                    }
+                    let request = rec.request.clone();
+                    return self.ticket(task, op, request);
+                }
+            }
+        }
+
+        // Refus temporaires : rien n'est enregistré.
+        if t.state.is_terminal() {
+            return denied("tâche arrêtée".into());
+        }
+        if t.paused {
+            return denied("tâche en pause".into());
+        }
+        if let Some(dim) = t.exhausted {
+            return denied(budget_reason(dim));
+        }
+        if self.models.socket.is_none() {
+            return reply(ModelState::Failed {
+                error: ModelError::before_send("le cœur n'a pas de hubio-modeld (hubiod --modeld)"),
+            });
+        }
+
+        // Le lieu : local tant que le routage n'existe pas.
+        let location = Location::Local;
+        let capability: Capability = format!("model:{}:invoke", location.as_str()).parse()?;
+        let manifest = self
+            .components
+            .get(component)
+            .ok_or_else(|| anyhow::anyhow!("composant {component} inconnu"))?;
+        let verdict = Self::evaluate(&self.policy, manifest, t, &capability);
+        if verdict.decision != Decision::Allow {
+            let reason = if verdict.decision == Decision::Ask {
+                format!(
+                    "{capability} demande un accord ({}) : pas encore pris en charge pour les modèles",
+                    verdict.reason
+                )
+            } else {
+                verdict.reason
+            };
+            self.audit(
+                component.as_str(),
+                json!({"type": "model_denied", "task": task, "op": op, "capability": capability, "reason": reason}),
+            )?;
+            return denied(reason);
+        }
+
+        let tools: Vec<ToolDef> = if with_tools {
+            self.task_tools(component, task)?
+                .iter()
+                .filter_map(|name| self.broker.registry.info(name))
+                .map(|info| ToolDef {
+                    name: info.name,
+                    description: info.description,
+                    input_schema: info.input_schema,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let request = ChatRequest {
+            call: format!("{task}.{}", self.seq + 1),
+            tier,
+            location,
+            messages,
+            tools,
+            max_output_tokens,
+            timeout_ms: 120_000,
+        };
+
+        // Réserver avant d'appeler.
+        let reservation = Budget {
+            turns: 1,
+            tokens: request
+                .estimated_input()
+                .saturating_add(max_output_tokens.into()),
+            ..Budget::default()
+        };
+        let t = self.task(task)?;
+        let committed = budget::add(&t.spent, &t.reserved);
+        if let Some(dim) = budget::exceeds(&t.limits, &committed, &reservation) {
+            self.limit_reached(task, dim)?;
+            return denied(budget_reason(dim));
+        }
+
+        let blob = self.journal.put_blob(&serde_json::to_string(&request)?)?;
+        let called = Called {
+            op: op.clone(),
+            request: blob_ref(&blob),
+            location,
+            reserved: reservation,
+        };
+        self.emit(task, "model_called", serde_json::to_value(called)?)?;
+        self.ticket(task, op, request)
+    }
+
+    fn ticket(&mut self, task: TaskId, op: String, request: ChatRequest) -> anyhow::Result<Step> {
+        let socket = self
+            .models
+            .socket
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("le cœur n'a pas de hubio-modeld"))?;
+        self.models.in_flight.insert((task, op.clone()));
+        Ok(Step::RunModel(ModelTicket {
+            task,
+            op,
+            socket,
+            request,
+        }))
+    }
+
+    /// Conclut un appel : règle le budget, journalise, audite.
+    pub fn finish_model(
+        &mut self,
+        ticket: ModelTicket,
+        result: Result<ChatReply, ModelError>,
+    ) -> Response {
+        self.models
+            .in_flight
+            .remove(&(ticket.task, ticket.op.clone()));
+        match self.record_model(&ticket, result) {
+            Ok(state) => Response::ok(state),
+            Err(e) => Response::err(e.to_string()),
+        }
+    }
+
+    fn record_model(
+        &mut self,
+        ticket: &ModelTicket,
+        result: Result<ChatReply, ModelError>,
+    ) -> anyhow::Result<ModelState> {
+        let spent = spent_for(&ticket.request, &result);
+        let blob = self.journal.put_blob(&serde_json::to_string(&result)?)?;
+        let returned = Returned {
+            op: ticket.op.clone(),
+            result: blob_ref(&blob),
+            spent,
+        };
+        self.emit(
+            ticket.task,
+            "model_returned",
+            serde_json::to_value(returned)?,
+        )?;
+        let actor = self
+            .task(ticket.task)?
+            .agent
+            .as_ref()
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        let outcome = match &result {
+            Ok(r) => json!({"model": r.model, "location": r.location, "stop": r.stop}),
+            Err(e) => json!({"error": e.detail, "sent": e.sent}),
+        };
+        self.audit(
+            &actor,
+            json!({"type": "model_invoked", "task": ticket.task, "op": ticket.op, "tokens": spent.tokens, "cost_micro": spent.cost_micro, "outcome": outcome}),
+        )?;
+        Ok(match result {
+            Ok(reply) => ModelState::Done { reply },
+            Err(error) => ModelState::Failed { error },
+        })
+    }
+
+    /// Applique les événements du relais (appelée par `Core::apply`).
+    pub(crate) fn apply_models(&mut self, event: &TaskEvent) -> anyhow::Result<()> {
+        let id = event.task;
+        match event.kind.as_str() {
+            "model_called" => {
+                let c: Called = serde_json::from_value(event.body.clone())?;
+                let request: ChatRequest = self
+                    .journal
+                    .render(&c.request)
+                    .as_str()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .ok_or_else(|| anyhow::anyhow!("model_called {} : requête illisible", c.op))?;
+                let task = self.task_mut(id)?;
+                task.reserved = budget::add(&task.reserved, &c.reserved);
+                self.models.ops.insert(
+                    (id, c.op),
+                    ModelOp {
+                        request,
+                        reserved: c.reserved,
+                        result: None,
+                    },
+                );
+            }
+            "model_returned" => {
+                let r: Returned = serde_json::from_value(event.body.clone())?;
+                let result: Option<Result<ChatReply, ModelError>> = self
+                    .journal
+                    .render(&r.result)
+                    .as_str()
+                    .and_then(|s| serde_json::from_str(s).ok());
+                let reserved = self
+                    .models
+                    .ops
+                    .get(&(id, r.op.clone()))
+                    .map(|op| op.reserved)
+                    .unwrap_or_default();
+                let task = self.task_mut(id)?;
+                task.reserved = budget::sub(&task.reserved, &reserved);
+                task.spent = budget::add(&task.spent, &r.spent);
+                if let Some(op) = self.models.ops.get_mut(&(id, r.op)) {
+                    // Bloc expiré : l'appel est fini, sa réponse perdue.
+                    op.result = Some(result.unwrap_or_else(|| {
+                        Err(ModelError::before_send(
+                            "réponse expirée (durée de conservation)",
+                        ))
+                    }));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}

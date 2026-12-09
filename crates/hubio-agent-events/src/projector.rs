@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use hubio_protocol::budget::{self, Budget};
 use hubio_protocol::protocol::{Labels, RequestId, Seq, TaskEvent};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::event::{
     Event, EventKind, Role, RunOutcome, RunStatus, SuspendReason, TaskView, ToolStatus,
@@ -307,6 +307,46 @@ impl Projector {
                     truncated: body["truncated"] == true,
                     labels,
                     undoable: !body["undo"].is_null(),
+                });
+            }
+            // Appels de modèle relayés par le cœur.
+            "model_called" => kinds.push(EventKind::StepStarted {
+                step: format!("model:{}", text(body, "op")),
+            }),
+            "model_returned" => {
+                let op = text(body, "op");
+                let result: Value = match &body["result"] {
+                    Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),
+                    other => other.clone(),
+                };
+                if let Some(reply) = result.get("Ok") {
+                    let text: String = reply["message"]["parts"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|p| p["type"] == "text")
+                        .filter_map(|p| p["text"].as_str())
+                        .collect();
+                    if !text.is_empty() {
+                        let message_id = format!("model:{op}");
+                        kinds.push(EventKind::TextMessageStart {
+                            message_id: message_id.clone(),
+                            role: Role::Assistant,
+                        });
+                        kinds.push(EventKind::TextMessageContent {
+                            message_id: message_id.clone(),
+                            delta: text,
+                        });
+                        kinds.push(EventKind::TextMessageEnd { message_id });
+                    }
+                } else if let Some(error) = result.get("Err") {
+                    kinds.push(EventKind::Custom {
+                        name: "model_error".into(),
+                        value: json!({"op": op, "detail": error["detail"], "retryable": error["retryable"]}),
+                    });
+                }
+                kinds.push(EventKind::StepFinished {
+                    step: format!("model:{op}"),
                 });
             }
             // Écrits par la boucle (étape 5 du plan du harness).

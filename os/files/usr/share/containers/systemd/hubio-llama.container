@@ -1,0 +1,26 @@
+# Moteur local : llama-server (llama.cpp), dans son image OCI, sans réseau.
+# Il écoute sur une socket Unix que seul hubio-modeld peut joindre.
+#
+# Démarre seulement si un modèle est installé :
+#   /var/lib/hubio-models/default.gguf
+# (le petit modèle par défaut sera choisi par le banc, étape 9 du plan du
+# harness).
+[Unit]
+Description=Hubio : moteur de modèles local (llama-server)
+ConditionPathExists=/var/lib/hubio-models/default.gguf
+
+[Container]
+Image=ghcr.io/ggml-org/llama.cpp:server
+Network=none
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=all
+Volume=/var/lib/hubio-models:/models:ro
+Volume=/run/hubio-llama:/run/hubio-llama
+# Socket créée en 0777 dans un dossier en 0750 root:hubio-modeld.
+PodmanArgs=--umask=0000
+Exec=--host /run/hubio-llama/llama.sock -m /models/default.gguf --jinja --ctx-size 8192
+
+[Service]
+Restart=on-failure
+TimeoutStartSec=900

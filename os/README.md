@@ -16,6 +16,15 @@ Fedora.
   le cœur exécute ses outils dans la racine des données
   (`/var/lib/hubio/home`, un dossier de démonstration rempli au premier
   démarrage).
+- Modèles : `hubio-modeld.service` est le seul service qui parle aux modèles
+  (`/etc/hubio/models.toml`) ; le cœur, sans réseau, lui relaie les appels
+  des agents. Le moteur local est `llama-server`, dans son image OCI
+  (`files/usr/share/containers/systemd/hubio-llama.container`, sans réseau,
+  socket joignable par `hubio-modeld` seulement). Il ne démarre que si un
+  modèle est installé : copier un fichier GGUF en
+  `/var/lib/hubio-models/default.gguf` puis
+  `systemctl start hubio-llama` (l'image est téléchargée au premier
+  démarrage).
 - `build.sh` : construit l'image puis un disque qcow2 avec `bootc install
   to-disk`, comme la CI (bootc-image-builder échoue sur Ubuntu et WSL). Il faut
   podman et `sudo`. Votre clé SSH publique (`~/.ssh/id_ed25519.pub`) ouvre le
@@ -30,7 +39,8 @@ Fedora.
   `HUBIO_QEMU_GL=1` pour le forcer. Sans KVM, le démarrage prend plusieurs minutes.
 - `ci-boot.sh` : démarre le disque sans écran, vérifie sur la console série que
   le cœur et le shell démarrent et que le cœur identifie l'agent par son unité
-  (usurpation et `resolve` refusés), et capture l'écran. La CI « Image système »
+  (usurpation et `resolve` refusés), que `hubio-modeld` démarre, et capture
+  l'écran. La CI « Image système »
   (`.github/workflows/os.yml`) enchaîne construction, disque et démarrage.
 
 Sous Ubuntu ou WSL2 :

@@ -1,0 +1,28 @@
+[Unit]
+Description=Hubio : modèles (seul détenteur des clés et du réseau)
+# Le moteur local, s'il y a un modèle installé. Sans « After= » : modeld
+# n'attend pas llama-server (qui peut télécharger son image au premier
+# démarrage), il le joint à chaque appel.
+Wants=hubio-llama.service
+
+[Service]
+ExecStart=/usr/bin/hubio-modeld --socket /run/hubio-modeld/modeld.sock --config /etc/hubio/models.toml --peer hubiod
+User=hubio-modeld
+# Socket ouverte à tous, mais seul le compte hubiod est servi (SO_PEERCRED).
+RuntimeDirectory=hubio-modeld
+RuntimeDirectoryMode=0755
+# Clés d'API (fournisseurs dans le nuage, plus tard) : identifiants systemd
+# chiffrés, jamais dans l'environnement ni chez hubiod. Exemple :
+# LoadCredentialEncrypted=cloud-key:/etc/hubio/credentials/cloud-key.cred
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+# Le seul service Hubio qui a le réseau : la socket de llama-server, et les
+# fournisseurs HTTP(S).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
