@@ -233,7 +233,7 @@ pub enum Request {
         limit: usize,
     },
     /// Le fil d'une tâche, pour l'interface : le journal traduit en
-    /// événements typés (crate `hubio-events`, inspirée d'AG-UI). Rend
+    /// événements typés (crate `hubio-agent-events`, inspirée d'AG-UI). Rend
     /// `{"events": [...], "last": seq}` ; repasser `last` en `after` pour
     /// la suite. Avec `timeout_ms`, attend qu'il se passe quelque chose.
     TaskStream {

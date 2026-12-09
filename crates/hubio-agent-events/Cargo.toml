@@ -1,6 +1,6 @@
 [package]
-name = "hubio-events"
-description = "Protocole d'événements entre le cœur Hubio et l'interface, inspiré d'AG-UI : le journal d'une tâche projeté en événements typés"
+name = "hubio-agent-events"
+description = "Protocole d'événements des agents Hubio, inspiré d'AG-UI : ce que fait un agent sur une tâche (journal du cœur), projeté en événements typés pour l'interface"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,7 +1,7 @@
 //! Un journal réaliste (celui du rangeur de fichiers, plus une pause, un
 //! budget épuisé et un message), projeté puis replié.
 
-use hubio_events::{
+use hubio_agent_events::{
     Event, EventKind, Projector, RunStatus, SuspendReason, Thread, ToolStatus, project,
     project_after,
 };

@@ -1,10 +1,11 @@
-# Protocole d'événements de l'interface
+# Protocole d'événements des agents
 
-Version du protocole : **0.1.0**. Crate : [`crates/hubio-events`](../crates/hubio-events).
-Client TypeScript : [`ui/src/lib/events.ts`](../ui/src/lib/events.ts).
-Spec : interface `events` de [`wit/hubio.wit`](../wit/hubio.wit).
+Version du protocole : **0.1.0**. Crate : [`crates/hubio-agent-events`](../crates/hubio-agent-events).
+Client TypeScript : [`ui/src/lib/agent-events.ts`](../ui/src/lib/agent-events.ts).
+Spec : interface `agent-events` de [`wit/hubio.wit`](../wit/hubio.wit).
 
-Ce protocole sert à montrer à l'utilisateur ce que fait une tâche : ce que
+Ce protocole ne décrit que les agents : il sert à montrer à l'utilisateur ce
+qu'un agent fait sur une tâche (ce n'est pas un bus d'événements général) : ce que
 l'agent dit, les outils qu'il appelle, ce qui attend son accord, où en est
 le budget. Il reprend le vocabulaire d'[AG-UI](https://docs.ag-ui.com), le
 protocole d'événements entre un agent et son interface, sans en reprendre
@@ -15,7 +16,7 @@ le transport (décision 12 de [decisions.md](decisions.md)).
 ```
 agent ──call_tool──▶ cœur ──écrit──▶ journal de la tâche
                                          │
-                       hubio-events::Projector (traduction pure)
+                       hubio-agent-events::Projector (traduction pure)
                                          │
 UI ◀──task_stream (hubio://core/…)── fil d'événements typés
 ```
@@ -29,7 +30,7 @@ UI ◀──task_stream (hubio://core/…)── fil d'événements typés
   la projection à chaque demande, rien n'est stocké en plus.
 - **Modulable.** La crate ne dépend que de `hubio-protocol`. Un autre client
   (un shell en ligne de commande, une app distante plus tard) peut lire le
-  fil sans tirer le cœur, et le replier avec `hubio_events::Thread`.
+  fil sans tirer le cœur, et le replier avec `hubio_agent_events::Thread`.
 
 ## Lire le fil
 
@@ -157,7 +158,7 @@ thread.last = page.last;
 // thread.approvals : les entrées ; thread.state : l'état de la tâche.
 ```
 
-En Rust, `hubio_events::Thread` fait la même chose. Si `applyEvent` (ou
+En Rust, `hubio_agent_events::Thread` fait la même chose. Si `applyEvent` (ou
 `Thread::apply`) échoue, un événement a été manqué : repartir de zéro.
 Le composant `ui/src/lib/components/TaskThread.svelte` affiche le fil sous
 chaque tâche (bouton « Fil »).
@@ -165,7 +166,7 @@ chaque tâche (bouton « Fil »).
 ## Faire évoluer le protocole
 
 - **Ajouter un événement** : un cas dans `EventKind` (Rust), dans
-  `EventKind` de `events.ts` et dans `event-kind` du WIT, plus sa ligne dans
+  `EventKind` de `agent-events.ts` et dans `event-kind` du WIT, plus sa ligne dans
   les tableaux ci-dessus. La version ne change pas : un client ignore les
   types qu'il ne connaît pas (le repli `default` de `applyEvent`).
 - **Changer la forme d'un événement** : nouvelle version de
@@ -174,14 +175,14 @@ chaque tâche (bouton « Fil »).
   `Projector::translate`. Tant qu'elle n'existe pas, l'événement passe en
   `raw`, sans rien perdre.
 
-Les tests de la crate (`cargo test -p hubio-events`) vérifient qu'à chaque
+Les tests de la crate (`cargo test -p hubio-agent-events`) vérifient qu'à chaque
 pas, replier le fil redonne l'état du projecteur, et qu'un client peut
 reprendre après n'importe quel `seq`. Le test `flux` du rangeur vérifie la
 même chose sur un vrai cœur. Pour vérifier le client TypeScript sur le même
 journal :
 
 ```sh
-HUBIO_EVENTS_DUMP=/tmp/events.json cargo test -p hubio-events dump
+HUBIO_EVENTS_DUMP=/tmp/events.json cargo test -p hubio-agent-events dump
 ```
 
 puis replier `/tmp/events.json` avec `applyEvent` et comparer `state` au

@@ -344,13 +344,13 @@ impl Core {
         task: TaskId,
         after: Seq,
         limit: usize,
-    ) -> (Vec<hubio_events::Event>, Seq) {
+    ) -> (Vec<hubio_agent_events::Event>, Seq) {
         let source = self
             .events
             .get(&task)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let mut projector = hubio_events::Projector::new();
+        let mut projector = hubio_agent_events::Projector::new();
         let mut out = Vec::new();
         let mut last = after;
         let mut taken = 0;

@@ -1,5 +1,9 @@
-//! Protocole d'événements entre le cœur Hubio et l'interface, inspiré
-//! d'[AG-UI](https://docs.ag-ui.com).
+//! Protocole d'événements **des agents** Hubio, inspiré
+//! d'[AG-UI](https://docs.ag-ui.com) (Agent-User Interaction).
+//!
+//! Ces événements ne décrivent qu'une chose : ce qu'un agent fait sur une
+//! tâche (ses tours, ses messages, ses appels d'outils, les accords qu'il
+//! attend, son budget). Ce n'est pas un bus d'événements général de l'OS.
 //!
 //! L'interface ne parle qu'au cœur. Pour montrer ce que fait une tâche, elle
 //! lit son **fil** : une suite d'événements typés, tirée du journal de la
@@ -21,7 +25,7 @@
 //!   `after` = le dernier `seq` reçu.
 //! - [`Thread`] : le côté client, qui replie le fil en messages, appels
 //!   d'outils, approbations et état. L'interface fait la même chose en
-//!   TypeScript (`ui/src/lib/events.ts`).
+//!   TypeScript (`ui/src/lib/agent-events.ts`).
 //! - [`patch`] : le JSON Patch des deltas d'état.
 //!
 //! Ce qui diffère d'AG-UI, et pourquoi :
@@ -37,7 +41,7 @@
 //!   `seq` sur chaque événement pour reprendre.
 //!
 //! La version du protocole est [`PROTOCOL_VERSION`] ; la spec de référence
-//! est `wit/hubio.wit` (interface `events`), le guide `docs/evenements.md`.
+//! est `wit/hubio.wit` (interface `agent-events`), le guide `docs/evenements-agents.md`.
 
 mod event;
 pub mod patch;
@@ -50,7 +54,7 @@ pub use event::{
 pub use projector::{Projector, project, project_after};
 pub use thread::{Approval, Item, Message, Thread, ToolCall};
 
-/// Version du protocole d'événements. Elle change quand un événement change
+/// Version du protocole d'événements des agents. Elle change quand un événement change
 /// de forme ; en ajouter un nouveau ne la change pas (les clients ignorent
 /// les types inconnus).
 pub const PROTOCOL_VERSION: &str = "0.1.0";

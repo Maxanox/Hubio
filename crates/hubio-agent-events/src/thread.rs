@@ -1,7 +1,7 @@
 //! Le côté client : replier le fil en une vue prête à afficher.
 //!
 //! [`Thread`] est ce que l'interface fait des événements (son équivalent
-//! TypeScript est `ui/src/lib/events.ts`). Il sert aussi à vérifier que le
+//! TypeScript est `ui/src/lib/agent-events.ts`). Il sert aussi à vérifier que le
 //! fil se suffit : replier les événements redonne l'état du projecteur.
 
 use std::collections::BTreeMap;
