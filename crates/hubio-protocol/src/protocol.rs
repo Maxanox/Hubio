@@ -16,10 +16,28 @@ use serde::{Deserialize, Serialize};
 pub type TaskId = u64;
 pub type RequestId = u64;
 
+/// Qui a le droit d'appeler une méthode.
+///
+/// Dans l'image, le cœur sait qui l'appelle sans le demander : il lit
+/// l'identité du pair de la socket (SO_PEERCRED, puis l'unité systemd du
+/// processus). Une méthode de l'utilisateur appelée par un agent est
+/// refusée, et inversement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Audience {
+    /// Tout appelant identifié.
+    Any,
+    /// Le shell, au nom de l'utilisateur.
+    User,
+    /// Un agent, pour ses propres tâches.
+    Agent,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Request {
     Ping,
+    /// Qui le cœur pense que vous êtes (rôle et composant).
+    Whoami,
     /// Composants connus du cœur (lus depuis leurs `hubio.toml`).
     ListComponents,
     /// Une tâche est toujours créée par l'utilisateur, avec un budget d'actions,
@@ -31,8 +49,13 @@ pub enum Request {
         agent: Option<ComponentId>,
     },
     /// L'agent chargé d'une tâche la déclare terminée.
+    ///
+    /// Le champ `component` des méthodes d'agent ne sert qu'en mode
+    /// développement (`hubiod --identity declared`). Sinon l'identité vient
+    /// de la socket, et un `component` différent de l'appelant est refusé.
     CompleteTask {
-        component: ComponentId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
         task: TaskId,
         summary: String,
     },
@@ -41,9 +64,15 @@ pub enum Request {
         task: TaskId,
     },
     ListTasks,
+    /// Les tâches confiées à l'appelant (un agent), quel que soit leur état.
+    MyTasks {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
+    },
     /// Un composant demande à exercer une capability dans le cadre d'une tâche.
     RequestCapability {
-        component: ComponentId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
         task: TaskId,
         capability: Capability,
         reason: String,
@@ -61,7 +90,8 @@ pub enum Request {
     },
     /// Un composant rend compte d'une action faite (ou ratée) après autorisation.
     Report {
-        component: ComponentId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
         request: RequestId,
         outcome: Outcome,
         detail: String,
@@ -70,6 +100,47 @@ pub enum Request {
     AuditTail {
         limit: usize,
     },
+}
+
+impl Request {
+    /// Le nom de la méthode sur le fil (`"create_task"`…).
+    pub fn method(&self) -> &'static str {
+        match self {
+            Request::Ping => "ping",
+            Request::Whoami => "whoami",
+            Request::ListComponents => "list_components",
+            Request::CreateTask { .. } => "create_task",
+            Request::CompleteTask { .. } => "complete_task",
+            Request::CancelTask { .. } => "cancel_task",
+            Request::ListTasks => "list_tasks",
+            Request::MyTasks { .. } => "my_tasks",
+            Request::RequestCapability { .. } => "request_capability",
+            Request::RequestStatus { .. } => "request_status",
+            Request::ListPending => "list_pending",
+            Request::Resolve { .. } => "resolve",
+            Request::Report { .. } => "report",
+            Request::AuditTail { .. } => "audit_tail",
+        }
+    }
+
+    /// Qui a le droit d'appeler cette méthode.
+    pub fn audience(&self) -> Audience {
+        match self {
+            Request::Ping | Request::Whoami | Request::ListComponents => Audience::Any,
+            // Un agent ne voit que ses propres demandes (vérifié par le cœur).
+            Request::RequestStatus { .. } => Audience::Any,
+            Request::CreateTask { .. }
+            | Request::CancelTask { .. }
+            | Request::ListTasks
+            | Request::ListPending
+            | Request::Resolve { .. }
+            | Request::AuditTail { .. } => Audience::User,
+            Request::CompleteTask { .. }
+            | Request::MyTasks { .. }
+            | Request::RequestCapability { .. }
+            | Request::Report { .. } => Audience::Agent,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +197,27 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(req, Request::RequestCapability { task: 1, .. }));
+        assert_eq!(req.method(), "request_capability");
+        // Sans `component` : l'identité vient de la socket.
+        let req: Request = serde_json::from_str(
+            r#"{"method":"request_capability","params":{"task":1,"capability":"fs:~/a:read","reason":"r"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            req,
+            Request::RequestCapability {
+                component: None,
+                ..
+            }
+        ));
+        assert_eq!(
+            serde_json::to_string(&Request::MyTasks { component: None }).unwrap(),
+            r#"{"method":"my_tasks","params":{}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Request::Whoami).unwrap(),
+            r#"{"method":"whoami"}"#
+        );
         assert_eq!(
             serde_json::to_string(&Request::Ping).unwrap(),
             r#"{"method":"ping"}"#

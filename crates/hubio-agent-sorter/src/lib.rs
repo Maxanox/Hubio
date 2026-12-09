@@ -134,7 +134,7 @@ impl Agent {
         reason: String,
     ) -> anyhow::Result<Answer> {
         let mut state = self.call(Request::RequestCapability {
-            component: self.config.component.clone(),
+            component: Some(self.config.component.clone()),
             task,
             capability,
             reason,
@@ -163,7 +163,7 @@ impl Agent {
         detail: String,
     ) -> anyhow::Result<()> {
         self.call(Request::Report {
-            component: self.config.component.clone(),
+            component: Some(self.config.component.clone()),
             request,
             outcome,
             detail,
@@ -173,13 +173,14 @@ impl Agent {
 
     /// Les tâches en cours confiées à cet agent.
     pub fn assigned_tasks(&mut self) -> anyhow::Result<Vec<TaskId>> {
-        let tasks = self.call(Request::ListTasks)?;
-        let me = self.config.component.as_str();
+        let tasks = self.call(Request::MyTasks {
+            component: Some(self.config.component.clone()),
+        })?;
         Ok(tasks
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|t| t["agent"] == me && t["state"] == "running")
+            .filter(|t| t["state"] == "running")
             .filter_map(|t| t["id"].as_u64())
             .collect())
     }
@@ -278,7 +279,7 @@ impl Agent {
         let cancelled = summary.stopped.as_deref() == Some("tâche arrêtée");
         if !cancelled {
             self.call(Request::CompleteTask {
-                component: self.config.component.clone(),
+                component: Some(self.config.component.clone()),
                 task,
                 summary: summary.text(),
             })?;

@@ -11,6 +11,7 @@ use hubio_agent_sorter::{Agent, Config};
 use hubio_core::Core;
 use hubio_core::audit::AuditLog;
 use hubio_core::client::CoreClient;
+use hubio_core::identity::IdentityMode;
 use hubio_core::policy::Policy;
 use hubio_core::protocol::Request;
 use serde_json::{Value, json};
@@ -47,7 +48,9 @@ fn sort_downloads_with_approvals() {
     core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
         .unwrap();
     let core = Arc::new(Mutex::new(core));
-    std::thread::spawn(move || hubio_core::server::serve_listener(listener, core));
+    std::thread::spawn(move || {
+        hubio_core::server::serve_listener(listener, core, IdentityMode::Declared)
+    });
 
     let mut user = CoreClient::connect(&socket).unwrap();
     let task = call(
@@ -117,7 +120,11 @@ fn cancelling_stops_the_agent() {
     core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
         .unwrap();
     std::thread::spawn(move || {
-        hubio_core::server::serve_listener(listener, Arc::new(Mutex::new(core)))
+        hubio_core::server::serve_listener(
+            listener,
+            Arc::new(Mutex::new(core)),
+            IdentityMode::Declared,
+        )
     });
 
     let mut user = CoreClient::connect(&socket).unwrap();

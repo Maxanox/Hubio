@@ -2,12 +2,18 @@
 //!
 //! ```text
 //! hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
+//!        [--identity peercred|declared]
 //! ```
+//!
+//! `--identity` : `peercred` (défaut) identifie chaque appelant par son unité
+//! systemd ; `declared` croit le champ `component` des requêtes, pour le
+//! développement (`scripts/demo.sh`) seulement.
 
 use std::path::PathBuf;
 
 use hubio_core::Core;
 use hubio_core::audit::AuditLog;
+use hubio_core::identity::IdentityMode;
 use hubio_core::policy::Policy;
 
 fn main() -> anyhow::Result<()> {
@@ -15,6 +21,7 @@ fn main() -> anyhow::Result<()> {
     let mut components: Option<PathBuf> = None;
     let mut policy = Policy::default();
     let mut audit: Option<PathBuf> = None;
+    let mut identity = IdentityMode::Peercred;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -27,9 +34,10 @@ fn main() -> anyhow::Result<()> {
             "--components" => components = Some(value()?.into()),
             "--policy" => policy = Policy::from_path(value()?)?,
             "--audit" => audit = Some(value()?.into()),
+            "--identity" => identity = value()?.parse()?,
             "-h" | "--help" => {
                 println!(
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl]"
+                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared]"
                 );
                 return Ok(());
             }
@@ -49,6 +57,9 @@ fn main() -> anyhow::Result<()> {
             dir.display()
         );
     }
+    if identity == IdentityMode::Declared {
+        eprintln!("hubiod : mode développement, le champ « component » des requêtes fait foi");
+    }
     eprintln!("hubiod : écoute sur {}", socket.display());
-    hubio_core::server::serve(socket, core)
+    hubio_core::server::serve(socket, core, identity)
 }

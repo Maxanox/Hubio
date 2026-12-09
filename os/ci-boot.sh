@@ -37,8 +37,17 @@ while (( SECONDS < deadline )); do
   sleep 5
 done
 agent=no
-grep -aqE "Started (hubio-file-sorter.service|Hubio : agent)|file-sorter" "$out/serial.log" 2>/dev/null && agent=yes
-echo "cœur démarré : $core ; agent démarré : $agent ; shell démarré : $shell"
+identity=no
+# L'agent démarre dans son unité, après que hubio-agent-run a vérifié que le
+# cœur l'identifie par elle (SO_PEERCRED) : usurpation et resolve refusés.
+for _ in $(seq 24); do
+  grep -aq "identité vérifiée pour org.hubio.file-sorter" "$out/serial.log" 2>/dev/null && identity=yes
+  [[ $identity == yes ]] && break
+  kill -0 $qemu 2>/dev/null || break
+  sleep 5
+done
+grep -aqE "Started (hubio-agent@org.hubio.file-sorter.service|Hubio : agent)|file-sorter : range" "$out/serial.log" 2>/dev/null && agent=yes
+echo "cœur démarré : $core ; identité de l'agent vérifiée : $identity ; agent démarré : $agent ; shell démarré : $shell"
 
 # Laisse le temps à Servo d'afficher l'interface, puis capture l'écran.
 if [[ $shell == yes ]]; then sleep 60; fi
@@ -52,7 +61,7 @@ rm -f "$out/monitor.sock"
 # Les artefacts de CI ne sont pas toujours lisibles : on montre la fin de la
 # console série et les lignes Hubio dans le journal du job.
 echo "--- lignes Hubio de la console série ---"
-grep -a -iE "hubio|file-sorter|cage" "$out/serial.log" | head -80 || true
+grep -a -iE "hubio|file-sorter|cage|identité" "$out/serial.log" | head -80 || true
 echo "--- fin de la console série ---"
 tail -n 80 "$out/serial.log" | cut -c1-240 || true
 # La capture d'écran, réduite, en base64 dans le journal du job : lisible sans
@@ -64,4 +73,8 @@ if [[ -f "$out/screen.png" ]]; then
   echo
   echo "--- fin de la capture ---"
 fi
-[[ $core == yes ]]
+# Le shell doit être reconnu par le cœur (rôle utilisateur), jamais refusé.
+refused=no
+grep -aq "appelant refusé" "$out/serial.log" && refused=yes
+echo "appelant refusé par le cœur : $refused"
+[[ $core == yes && $identity == yes && $refused == no ]]

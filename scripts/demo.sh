@@ -35,8 +35,10 @@ cargo build -q -p hubio-shell "${features[@]}"
 # Une socket laissée par une démo précédente ferait croire que le cœur est
 # déjà prêt : on l'efface, puis on attend que hubiod la recrée.
 rm -f "$socket"
+# Hors de l'image, les processus n'ont pas d'unité systemd Hubio : le cœur
+# croit le champ « component » des requêtes (mode développement).
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
-  --audit "$demo/audit.jsonl" &
+  --audit "$demo/audit.jsonl" --identity declared &
 pids=($!)
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done

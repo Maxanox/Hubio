@@ -9,9 +9,12 @@ Fedora.
 - `files/` : unités systemd et comptes. `hubiod.service` est activé ;
   `hubio-shell.service` lance le shell plein écran dans le compositeur Hubio
   (`hubio-compositor --backend drm`) sur tty1, à la place
-  de l'écran de connexion. `hubio-file-sorter.service` lance l'agent de
-  rangement sur un dossier de démonstration
-  (`/var/lib/hubio-file-sorter/home`, rempli au premier démarrage).
+  de l'écran de connexion. Chaque agent tourne dans son unité
+  `hubio-agent@<id>.service` (gabarit), lancée par `hubio-agent-run` ; le
+  cœur l'identifie par cette unité (SO_PEERCRED). L'agent de rangement
+  (`hubio-agent@org.hubio.file-sorter.service`) travaille sur un dossier de
+  démonstration (`/var/lib/hubio-file-sorter/home`, rempli au premier
+  démarrage).
 - `build.sh` : construit l'image puis un disque qcow2 avec `bootc install
   to-disk`, comme la CI (bootc-image-builder échoue sur Ubuntu et WSL). Il faut
   podman et `sudo`. Votre clé SSH publique (`~/.ssh/id_ed25519.pub`) ouvre le
@@ -25,7 +28,8 @@ Fedora.
   2222). Marche aussi sous WSL2 ; sans GL par défaut (le GL de WSLg échoue),
   `HUBIO_QEMU_GL=1` pour le forcer. Sans KVM, le démarrage prend plusieurs minutes.
 - `ci-boot.sh` : démarre le disque sans écran, vérifie sur la console série que
-  le cœur et le shell démarrent, et capture l'écran. La CI « Image système »
+  le cœur et le shell démarrent et que le cœur identifie l'agent par son unité
+  (usurpation et `resolve` refusés), et capture l'écran. La CI « Image système »
   (`.github/workflows/os.yml`) enchaîne construction, disque et démarrage.
 
 Sous Ubuntu ou WSL2 :

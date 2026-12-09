@@ -13,9 +13,11 @@
 //! avec le courtier, `hubio-modeld` et les tâches durables
 //! (voir `docs/architecture-harness.md`, section 2.5).
 //!
-//! Limite connue du prototype : le cœur croit le champ `component` des
-//! requêtes. Plus tard, chaque composant tournera dans son unité systemd et le
-//! cœur l'identifiera par les identifiants du pair de la socket (SO_PEERCRED).
+//! L'appelant est un [`Peer`], établi par le serveur à partir de la socket
+//! (voir [`crate::identity`]). Une méthode de l'utilisateur appelée par un
+//! agent est refusée, et inversement ; un agent qui se dit un autre
+//! composant est refusé. En mode développement ([`Peer::Declared`]), le
+//! cœur croit le champ `component` des requêtes.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -25,8 +27,9 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::audit::AuditLog;
+use crate::identity::Peer;
 use crate::policy::{Decision, Policy};
-use crate::protocol::{Outcome, Request, RequestId, RequestState, Response, TaskId};
+use crate::protocol::{Audience, Outcome, Request, RequestId, RequestState, Response, TaskId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -115,19 +118,68 @@ impl Core {
 
     /// Premier temps du traitement, sous verrou. Ne fait aucune entrée-sortie
     /// longue : ce qui en demande est rendu au serveur sous forme de [`Step`].
-    pub fn begin(&mut self, request: Request) -> Step {
-        Step::Reply(match self.dispatch(request) {
+    pub fn begin(&mut self, peer: &Peer, request: Request) -> Step {
+        Step::Reply(match self.dispatch(peer, request) {
             Ok(r) => r,
             Err(e) => Response::err(e),
         })
     }
 
-    /// Traite une requête de bout en bout, sans relâcher `&mut self`.
-    /// Pour les tests et le cœur embarqué du shell (`--embedded-core`). Les
-    /// erreurs deviennent des réponses `ok: false`.
+    /// Traite une requête de bout en bout, sans relâcher `&mut self`, en
+    /// mode développement ([`Peer::Declared`]). Pour les tests et le cœur
+    /// embarqué du shell (`--embedded-core`). Les erreurs deviennent des
+    /// réponses `ok: false`.
     pub fn handle(&mut self, request: Request) -> Response {
-        match self.begin(request) {
+        self.handle_as(&Peer::Declared, request)
+    }
+
+    /// Comme [`Core::handle`], pour un appelant donné.
+    pub fn handle_as(&mut self, peer: &Peer, request: Request) -> Response {
+        match self.begin(peer, request) {
             Step::Reply(r) => r,
+        }
+    }
+
+    /// Vérifie que l'appelant a le droit d'appeler cette méthode.
+    fn check_audience(peer: &Peer, request: &Request) -> anyhow::Result<()> {
+        let method = request.method();
+        match (request.audience(), peer) {
+            (_, Peer::Declared) | (Audience::Any, _) => Ok(()),
+            (Audience::User, Peer::User) | (Audience::Agent, Peer::Agent(_)) => Ok(()),
+            (Audience::User, Peer::Agent(id)) => anyhow::bail!(
+                "identité : « {method} » est réservée à l'utilisateur, l'appelant est l'agent {id}"
+            ),
+            (Audience::Agent, Peer::User) => anyhow::bail!(
+                "identité : « {method} » est réservée aux agents, l'appelant est l'utilisateur"
+            ),
+        }
+    }
+
+    /// Le composant au nom duquel un agent agit. Hors mode développement, il
+    /// vient de la socket ; un `component` déclaré différent est refusé.
+    fn caller(peer: &Peer, declared: Option<ComponentId>) -> anyhow::Result<ComponentId> {
+        match (peer, declared) {
+            (Peer::Agent(id), None) => Ok(id.clone()),
+            (Peer::Agent(id), Some(declared)) => {
+                anyhow::ensure!(
+                    &declared == id,
+                    "identité : la requête se dit {declared}, l'appelant est {id}"
+                );
+                Ok(declared)
+            }
+            (Peer::Declared, Some(declared)) => Ok(declared),
+            (Peer::Declared, None) => {
+                anyhow::bail!("mode déclaré : le champ « component » est requis")
+            }
+            (Peer::User, _) => anyhow::bail!("identité : l'utilisateur n'est pas un composant"),
+        }
+    }
+
+    /// Nom de l'acteur dans l'audit.
+    fn actor(peer: &Peer) -> &str {
+        match peer {
+            Peer::Agent(id) => id.as_str(),
+            Peer::User | Peer::Declared => "user",
         }
     }
 
@@ -136,11 +188,13 @@ impl Core {
         Ok(())
     }
 
-    fn dispatch(&mut self, request: Request) -> anyhow::Result<Response> {
+    fn dispatch(&mut self, peer: &Peer, request: Request) -> anyhow::Result<Response> {
+        Self::check_audience(peer, &request)?;
         Ok(match request {
             Request::Ping => {
                 Response::ok(json!({"pong": true, "version": env!("CARGO_PKG_VERSION")}))
             }
+            Request::Whoami => Response::ok(peer),
             Request::ListComponents => Response::ok(self.components.values().collect::<Vec<_>>()),
             Request::CreateTask {
                 description,
@@ -171,7 +225,7 @@ impl Core {
                     state: TaskState::Running,
                     agent,
                 };
-                self.audit("user", json!({"type": "task_created", "task": id, "description": task.description, "budget": budget, "agent": task.agent}))?;
+                self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": task.description, "budget": budget, "agent": task.agent}))?;
                 self.tasks.insert(id, task.clone());
                 Response::ok(task)
             }
@@ -190,7 +244,10 @@ impl Core {
                         };
                     }
                 }
-                self.audit("user", json!({"type": "task_cancelled", "task": task}))?;
+                self.audit(
+                    Self::actor(peer),
+                    json!({"type": "task_cancelled", "task": task}),
+                )?;
                 Response::ok(t)
             }
             Request::CompleteTask {
@@ -198,6 +255,7 @@ impl Core {
                 task,
                 summary,
             } => {
+                let component = Self::caller(peer, component)?;
                 let t = self
                     .tasks
                     .get_mut(&task)
@@ -219,20 +277,34 @@ impl Core {
                 Response::ok(t)
             }
             Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
+            Request::MyTasks { component } => {
+                let component = Self::caller(peer, component)?;
+                Response::ok(
+                    self.tasks
+                        .values()
+                        .filter(|t| t.agent.as_ref() == Some(&component))
+                        .collect::<Vec<_>>(),
+                )
+            }
             Request::RequestCapability {
                 component,
                 task,
                 capability,
                 reason,
             } => {
+                let component = Self::caller(peer, component)?;
                 let state = self.request_capability(component, task, capability, reason)?;
                 Response::ok(state)
             }
             Request::RequestStatus { request } => {
-                let (_, state) = self
+                let (pending, state) = self
                     .requests
                     .get(&request)
                     .ok_or_else(|| anyhow::anyhow!("demande {request} inconnue"))?;
+                // Un agent ne voit que ses propres demandes.
+                if let Peer::Agent(id) = peer {
+                    anyhow::ensure!(&pending.component == id, "demande {request} inconnue");
+                }
                 Response::ok(state)
             }
             Request::ListPending => Response::ok(
@@ -242,13 +314,16 @@ impl Core {
                     .map(|(p, _)| p)
                     .collect::<Vec<_>>(),
             ),
-            Request::Resolve { request, approve } => Response::ok(self.resolve(request, approve)?),
+            Request::Resolve { request, approve } => {
+                Response::ok(self.resolve(Self::actor(peer).to_owned(), request, approve)?)
+            }
             Request::Report {
                 component,
                 request,
                 outcome,
                 detail,
             } => {
+                let component = Self::caller(peer, component)?;
                 let (pending, state) = self
                     .requests
                     .get(&request)
@@ -339,7 +414,12 @@ impl Core {
         Ok(state)
     }
 
-    fn resolve(&mut self, request: RequestId, approve: bool) -> anyhow::Result<RequestState> {
+    fn resolve(
+        &mut self,
+        actor: String,
+        request: RequestId,
+        approve: bool,
+    ) -> anyhow::Result<RequestState> {
         let (pending, state) = self
             .requests
             .get(&request)
@@ -376,7 +456,7 @@ impl Core {
             }
         };
         self.audit(
-            "user",
+            &actor,
             json!({"type": "resolved", "request": request, "approve": approve, "state": new_state}),
         )?;
         self.requests.insert(request, (pending, new_state.clone()));
@@ -537,7 +617,7 @@ mod tests {
         assert_eq!(other["status"], "denied");
         // Seul l'agent chargé la termine.
         let hello = core.handle(Request::CompleteTask {
-            component: "org.hubio.hello".parse().unwrap(),
+            component: Some("org.hubio.hello".parse().unwrap()),
             task,
             summary: String::new(),
         });
@@ -566,11 +646,147 @@ mod tests {
             .as_u64()
             .unwrap();
         let resp = core.handle(Request::Report {
-            component: "org.hubio.file-sorter".parse().unwrap(),
+            component: Some("org.hubio.file-sorter".parse().unwrap()),
             request: id,
             outcome: Outcome::Done,
             detail: String::new(),
         });
         assert!(!resp.ok);
+    }
+
+    fn sorter() -> Peer {
+        Peer::Agent("org.hubio.file-sorter".parse().unwrap())
+    }
+
+    fn as_peer(core: &mut Core, peer: &Peer, json: serde_json::Value) -> Response {
+        core.handle_as(peer, serde_json::from_value(json).unwrap())
+    }
+
+    #[test]
+    fn an_agent_cannot_pretend_to_be_another() {
+        let mut core = core();
+        let task = as_peer(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "t", "budget": 10, "agent": "org.hubio.file-sorter"}}),
+        );
+        let task = task.result.unwrap()["id"].as_u64().unwrap();
+        let hello = Peer::Agent("org.hubio.hello".parse().unwrap());
+
+        // Se dire le sorter quand on est hello : refusé.
+        let spoof = as_peer(
+            &mut core,
+            &hello,
+            json!({"method": "request_capability", "params": {
+                "component": "org.hubio.file-sorter", "task": task, "capability": "fs:~/Downloads/a:read", "reason": "x"}}),
+        );
+        assert!(!spoof.ok);
+        assert!(spoof.error.unwrap().contains("identité"));
+
+        // Sans `component`, l'identité vient de la socket.
+        let ok = as_peer(
+            &mut core,
+            &sorter(),
+            json!({"method": "request_capability", "params": {
+                "task": task, "capability": "fs:~/Downloads/a:read", "reason": "x"}}),
+        );
+        assert_eq!(ok.result.unwrap()["status"], "allowed");
+
+        // Et hello ne peut pas agir pour la tâche du sorter.
+        let other = as_peer(
+            &mut core,
+            &hello,
+            json!({"method": "request_capability", "params": {
+                "task": task, "capability": "ui:window:open", "reason": "x"}}),
+        );
+        assert_eq!(other.result.unwrap()["status"], "denied");
+
+        // my_tasks : chacun les siennes.
+        let mine = as_peer(
+            &mut core,
+            &sorter(),
+            json!({"method": "my_tasks", "params": {}}),
+        );
+        assert_eq!(mine.result.unwrap().as_array().unwrap().len(), 1);
+        let theirs = as_peer(
+            &mut core,
+            &hello,
+            json!({"method": "my_tasks", "params": {}}),
+        );
+        assert_eq!(theirs.result.unwrap().as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn roles_are_enforced() {
+        let mut core = core();
+        let task = as_peer(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "t", "budget": 10, "agent": "org.hubio.file-sorter"}}),
+        )
+        .result
+        .unwrap()["id"]
+            .as_u64()
+            .unwrap();
+        let pending = as_peer(
+            &mut core,
+            &sorter(),
+            json!({"method": "request_capability", "params": {
+                "task": task, "capability": "fs:~/Downloads/a:move", "reason": "x"}}),
+        )
+        .result
+        .unwrap();
+        let request = pending["request"].as_u64().unwrap();
+
+        // Un agent n'approuve pas ses propres demandes, ni ne crée de tâche.
+        for json in [
+            json!({"method": "resolve", "params": {"request": request, "approve": true}}),
+            json!({"method": "create_task", "params": {"description": "t", "budget": 1}}),
+            json!({"method": "list_tasks"}),
+            json!({"method": "audit_tail", "params": {"limit": 10}}),
+        ] {
+            let resp = as_peer(&mut core, &sorter(), json);
+            assert!(!resp.ok);
+            assert!(resp.error.unwrap().contains("réservée à l'utilisateur"));
+        }
+        // L'utilisateur n'agit pas à la place d'un agent.
+        let resp = as_peer(
+            &mut core,
+            &Peer::User,
+            json!({"method": "complete_task", "params": {"component": "org.hubio.file-sorter", "task": task, "summary": ""}}),
+        );
+        assert!(resp.error.unwrap().contains("réservée aux agents"));
+
+        // L'agent suit sa demande ; un autre agent ne la voit pas.
+        assert!(
+            as_peer(
+                &mut core,
+                &sorter(),
+                json!({"method": "request_status", "params": {"request": request}})
+            )
+            .ok
+        );
+        let hello = Peer::Agent("org.hubio.hello".parse().unwrap());
+        assert!(
+            !as_peer(
+                &mut core,
+                &hello,
+                json!({"method": "request_status", "params": {"request": request}})
+            )
+            .ok
+        );
+
+        // L'utilisateur approuve ; l'audit le note au nom de l'utilisateur.
+        let resolved = as_peer(
+            &mut core,
+            &Peer::User,
+            json!({"method": "resolve", "params": {"request": request, "approve": true}}),
+        );
+        assert_eq!(resolved.result.unwrap()["status"], "allowed");
+        let who = as_peer(&mut core, &sorter(), json!({"method": "whoami"}));
+        assert_eq!(
+            who.result.unwrap(),
+            json!({"role": "agent", "component": "org.hubio.file-sorter"})
+        );
     }
 }
