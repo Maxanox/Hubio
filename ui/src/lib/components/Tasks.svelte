@@ -11,6 +11,7 @@
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import PauseIcon from '@lucide/svelte/icons/pause';
 	import PlayIcon from '@lucide/svelte/icons/play';
+	import PlusCircleIcon from '@lucide/svelte/icons/circle-plus';
 	import BotIcon from '@lucide/svelte/icons/bot';
 
 	let { tasks, agents, onchange }: { tasks: Task[]; agents: Component[]; onchange: () => void } =
@@ -33,7 +34,11 @@
 		cancelled: 'arrêtée',
 		failed: 'en échec'
 	} as const;
-	const suspendLabel = { approval: 'attend votre accord', paused: 'en pause' } as const;
+	const suspendLabel = {
+		approval: 'attend votre accord',
+		paused: 'en pause',
+		budget: 'budget épuisé'
+	} as const;
 	const stateVariant = {
 		running: 'default',
 		suspended: 'secondary',
@@ -58,6 +63,18 @@
 
 	async function cancel(task: Task) {
 		await core.cancelTask(task.id);
+		onchange();
+	}
+
+	/** Prolonge la dimension épuisée : 10 actions, ou 10 minutes. */
+	async function extend(task: Task) {
+		const extra =
+			task.exhausted === 'wall_ms'
+				? { wall_ms: 600_000 }
+				: task.exhausted === 'actions' || !task.exhausted
+					? { actions: 10 }
+					: { [task.exhausted]: task.limits[task.exhausted] };
+		await core.extendBudget(task.id, extra);
 		onchange();
 	}
 
@@ -97,12 +114,15 @@
 						{#if t.agent}
 							<span class="text-muted-foreground flex items-center gap-1 text-xs"><BotIcon class="size-3" color={couleurIcone('muted-foreground')} />{t.agent}</span>
 						{/if}
-						<Badge variant="outline">{t.used}/{t.budget}</Badge>
+						<Badge variant="outline" title="Actions consommées ou réservées / limite">{t.used}/{t.budget || '∞'}</Badge>
 						<Badge variant={stateVariant[t.state]}>
 							{t.suspended ? suspendLabel[t.suspended] : stateLabel[t.state]}
 						</Badge>
 						{#if live(t)}
 							<div class="ml-auto flex gap-2">
+								{#if t.suspended === 'budget'}
+									<Button size="sm" onclick={() => extend(t)}><PlusCircleIcon /> Prolonger</Button>
+								{/if}
 								{#if t.suspended === 'paused'}
 									<Button variant="outline" size="sm" onclick={() => togglePause(t)}><PlayIcon /> Reprendre</Button>
 								{:else}
