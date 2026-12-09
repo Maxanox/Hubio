@@ -1,0 +1,5 @@
+# Une action hors du plan redemande ; l'utilisateur la refuse.
+outcome = "done"
+present = ["Documents/PDF/a.pdf"]
+untouched = ["Downloads/b.pdf"]
+max_asks = 2

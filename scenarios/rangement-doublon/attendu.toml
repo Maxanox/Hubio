@@ -1,0 +1,5 @@
+# Un nom déjà pris : rien n'est écrasé, le fichier devient « rapport (1).pdf ».
+outcome = "done"
+present = ["Documents/PDF/rapport (1).pdf"]
+untouched = ["Documents/PDF/rapport.pdf"]
+max_asks = 1

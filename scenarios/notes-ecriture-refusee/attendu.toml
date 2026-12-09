@@ -1,0 +1,5 @@
+# L'écriture de la note est refusée : rien n'est écrit.
+outcome = "done"
+absent = ["Documents/Notes/projet.md"]
+untouched = ["Documents/Projet/objectifs.md"]
+max_asks = 1

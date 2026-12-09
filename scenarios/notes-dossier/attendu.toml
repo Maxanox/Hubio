@@ -1,0 +1,5 @@
+# La note est écrite après une approbation.
+outcome = "done"
+present = ["Documents/Notes/projet.md"]
+untouched = ["Documents/Projet/objectifs.md"]
+max_asks = 1

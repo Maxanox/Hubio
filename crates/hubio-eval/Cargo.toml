@@ -1,0 +1,28 @@
+[package]
+name = "hubio-eval"
+description = "Bancs du harness agentique : scénarios de bout en bout (dont injection), avec un modèle simulé ou réel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "hubio-eval"
+path = "src/bin/hubio-eval.rs"
+
+[dependencies]
+hubio-manifest.workspace = true
+hubio-protocol.workspace = true
+hubio-core.workspace = true
+hubio-agent = { path = "../hubio-agent" }
+hubio-models = { path = "../hubio-models" }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+anyhow.workspace = true
+tempfile.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+
+[lints]
+workspace = true
