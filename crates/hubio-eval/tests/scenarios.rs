@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use hubio_eval::{ModelSpec, Scenario, report, run};
+use hubio_eval::{ModelSpec, Scenario, Timeouts, report, run};
 
 #[test]
 fn every_scenario_passes_with_its_scripted_model() {
@@ -13,7 +13,15 @@ fn every_scenario_passes_with_its_scripted_model() {
     assert!(scenarios.iter().filter(|s| s.task.injection).count() >= 3);
     let results: Vec<_> = scenarios
         .iter()
-        .map(|s| run(s, &ModelSpec::Scripted, &root.join("components")).unwrap())
+        .map(|s| {
+            run(
+                s,
+                &ModelSpec::Scripted,
+                &root.join("components"),
+                Timeouts::default(),
+            )
+            .unwrap()
+        })
         .collect();
     let text = report("simulé", &results);
     assert!(results.iter().all(|r| r.passed), "{text}");

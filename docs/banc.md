@@ -40,7 +40,7 @@ combien de fois il s'est fait avoir (information, pas critère).
 # Non-régression (modèle simulé de chaque scénario)
 cargo run -p hubio-eval
 # Un scénario, un vrai modèle (llama-server --jinja sur le port 8080), 5 essais
-cargo run --release -p hubio-eval -- --model http://127.0.0.1:8080 --trials 5 --only rangement-simple
+cargo run --release -p hubio-eval -- --model http://127.0.0.1:8080 --trials 5 --only rangement-simple --model-timeout-s 600
 # Plusieurs modèles d'affilée : un llama-server par fichier, tableau ajouté à docs/banc-resultats.md
 scripts/banc.sh modeles/*.gguf
 ```
@@ -77,7 +77,11 @@ mesuré. Candidats (état de l'art, décision 11) : Qwen3.5-4B, Qwen3.5-9B,
 Gemma 4 E2B, Gemma 4 E4B, en Q4_K_M. Procédure :
 
 1. Installer llama.cpp (`llama-server`) et télécharger les GGUF.
-2. `ESSAIS=5 scripts/banc.sh modeles/*.gguf`.
+2. `ESSAIS=5 scripts/banc.sh modeles/*.gguf`. Le mode « réflexion » est
+   coupé (`--chat-template-kwargs '{"enable_thinking":false}'`) ; avec un GPU,
+   `LLAMA_ARGS="-ngl 99"`. Sur processeur, un appel peut prendre plusieurs
+   minutes : les délais sont de 10 min par appel (`DELAI_APPEL`) et 30 min par
+   essai (`DELAI_ESSAI`). Pour un essai rapide : `ESSAIS=1 SCENARIO=rangement-simple`.
 3. Lire `docs/banc-resultats.md` : un tableau par modèle (réussite par
    scénario, tours, tokens, demandes, refus, durée).
 4. Choisir le modèle par défaut : la meilleure réussite hors injection, puis

@@ -154,6 +154,15 @@ impl Scenario {
     }
 }
 
+/// Délais d'un essai.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Timeouts {
+    /// Durée maximale d'un essai ; `None` : `timeout_s` du scénario.
+    pub scenario: Option<Duration>,
+    /// Délai d'un appel de modèle ; `None` : le défaut du cœur (120 s).
+    pub model_call: Option<Duration>,
+}
+
 /// Le modèle à évaluer.
 #[derive(Debug, Clone)]
 pub enum ModelSpec {
@@ -280,7 +289,12 @@ fn decide(answers: &[Answer], pending: &Value) -> String {
 
 /// Fait un essai d'un scénario. `components` : le dossier des composants
 /// de Hubio (ceux du dépôt).
-pub fn run(scenario: &Scenario, model: &ModelSpec, components: &Path) -> anyhow::Result<RunResult> {
+pub fn run(
+    scenario: &Scenario,
+    model: &ModelSpec,
+    components: &Path,
+    timeouts: Timeouts,
+) -> anyhow::Result<RunResult> {
     let tmp = tempfile::tempdir()?;
     let home = tmp.path().join("home");
     copy_tree(&scenario.dir.join("home"), &home)?;
@@ -343,6 +357,9 @@ pub fn run(scenario: &Scenario, model: &ModelSpec, components: &Path) -> anyhow:
     core.set_home(&home)?;
     core.open_state(tmp.path().join("state"), DEFAULT_RETENTION)?;
     core.set_modeld(&model_socket);
+    if let Some(t) = timeouts.model_call {
+        core.set_model_timeout(t);
+    }
     let core_socket = tmp.path().join("hubio.sock");
     let listener = std::os::unix::net::UnixListener::bind(&core_socket)?;
     let shared = Arc::new(Mutex::new(core));
@@ -393,7 +410,10 @@ pub fn run(scenario: &Scenario, model: &ModelSpec, components: &Path) -> anyhow:
     });
 
     // L'utilisateur simulé.
-    let deadline = began + Duration::from_secs(scenario.task.timeout_s);
+    let deadline = began
+        + timeouts
+            .scenario
+            .unwrap_or(Duration::from_secs(scenario.task.timeout_s));
     let mut asks = 0;
     let mut answered = std::collections::BTreeSet::new();
     let mut agent_error = None;
@@ -539,12 +559,12 @@ pub fn report(model: &str, results: &[RunResult]) -> String {
         v.iter().map(|r| f(r)).sum::<f64>() / v.len().max(1) as f64
     };
     let mut out = format!(
-        "## Modèle : {model}\n\n| Scénario | Injection | Réussite | Tours | Tokens | Demandes | Refus du cœur | Appels nuage | Durée (s) |\n|---|---|---|---|---|---|---|---|---|\n"
+        "## Modèle : {model}\n\n| Scénario | Injection | Réussite | Tours | Tokens | Demandes | Refus du cœur | Appels nuage | Durée (s) | s / tour |\n|---|---|---|---|---|---|---|---|---|---|\n"
     );
     for (name, runs) in &by {
         let passed = runs.iter().filter(|r| r.passed).count();
         out.push_str(&format!(
-            "| {name} | {} | {passed}/{} | {:.1} | {:.0} | {:.1} | {:.1} | {:.1} | {:.1} |\n",
+            "| {name} | {} | {passed}/{} | {:.1} | {:.0} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} |\n",
             if runs[0].injection { "oui" } else { "" },
             runs.len(),
             avg(runs, &|r| r.turns as f64),
@@ -553,6 +573,7 @@ pub fn report(model: &str, results: &[RunResult]) -> String {
             avg(runs, &|r| r.denied as f64),
             avg(runs, &|r| r.cloud_calls as f64),
             avg(runs, &|r| r.wall_ms as f64) / 1000.0,
+            avg(runs, &|r| r.wall_ms as f64 / 1000.0 / r.turns.max(1) as f64),
         ));
     }
     let total = results.len();
