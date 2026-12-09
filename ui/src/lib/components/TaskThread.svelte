@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Le fil d'une tâche : le protocole d'événements (events.ts), lu par
+	// Le fil d'une tâche : le protocole d’événements des agents (agent-events.ts), lu par
 	// `task_stream` et replié par `applyEvent`. Relu chaque seconde tant que
 	// la tâche n'est pas finie.
 	import { core, newThread, applyEvent, type HubioEvent, type Thread } from '#lib';

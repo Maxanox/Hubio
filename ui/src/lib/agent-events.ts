@@ -1,5 +1,5 @@
-// Protocole d'événements Hubio, côté interface : le pendant TypeScript de la
-// crate `hubio-events` (inspirée d'AG-UI). Le cœur traduit le journal d'une
+// Protocole d'événements des agents Hubio, côté interface : le pendant TypeScript de la
+// crate `hubio-agent-events` (inspirée d'AG-UI). Le cœur traduit le journal d'une
 // tâche en fil d'événements (méthode `task_stream`) ; ce module en donne les
 // types et le replie en une vue prête à afficher (`applyEvent`).
 //
