@@ -29,12 +29,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hubio_manifest::{Capability, ComponentId, Manifest};
+use hubio_tools::plan::{PLAN_TOOL, Plan};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::budget;
-use crate::core::{Core, PendingRequest, Step, budget_reason};
+use crate::core::{ApprovedPlan, Core, PendingRequest, Step, budget_reason};
 use crate::journal::{TaskEvent, blob_ref};
 use crate::policy::Decision;
 use crate::protocol::{Labels, RequestId, RequestState, Response, TaskId, ToolOutput, ToolState};
@@ -47,6 +48,8 @@ pub struct Broker {
     ops: BTreeMap<(TaskId, String), Op>,
     /// Les opérations en cours d'exécution (hors verrou).
     in_flight: BTreeSet<(TaskId, String)>,
+    /// Les écritures déjà défaites (`undo_task`).
+    undone: BTreeSet<(TaskId, String)>,
 }
 
 impl Default for Broker {
@@ -56,6 +59,7 @@ impl Default for Broker {
             ctx: None,
             ops: BTreeMap::new(),
             in_flight: BTreeSet::new(),
+            undone: BTreeSet::new(),
         }
     }
 }
@@ -125,6 +129,9 @@ struct Called {
     reason: Value,
     request: RequestId,
     state: RequestState,
+    /// L'étape du plan approuvé qui couvre cet appel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    planned: Option<usize>,
 }
 
 /// Corps de `tool_returned`.
@@ -171,15 +178,22 @@ impl Core {
     /// pour un agent déclaratif, l'outil est dans `[agent] tools` (si la
     /// liste n'est pas vide). La liste ne donne aucun droit.
     fn visible_tools(&self, manifest: &Manifest) -> Vec<String> {
-        let wanted = manifest
+        let mut wanted = manifest
             .agent
             .as_ref()
             .map(|a| a.tools.clone())
             .unwrap_or_default();
+        if !wanted.is_empty() && manifest.agent.as_ref().is_some_and(|a| a.plan != "never") {
+            wanted.push(PLAN_TOOL.to_owned());
+        }
         self.broker
             .registry
             .names()
             .filter(|name| wanted.is_empty() || wanted.iter().any(|w| w == name))
+            // Le plan n'a de sens que pour un agent qui en fait (`[agent] plan`).
+            .filter(|name| {
+                *name != PLAN_TOOL || manifest.agent.as_ref().is_some_and(|a| a.plan != "never")
+            })
             .filter(|name| {
                 let tool = self.broker.registry.get(name).expect("outil du registre");
                 let (kind, actions) = tool.needs();
@@ -316,7 +330,12 @@ impl Core {
             });
         }
         let tool = self.broker.registry.get(&name).expect("validé");
-        let required = match tool.required(&arguments) {
+        let required = if name == PLAN_TOOL {
+            self.plan_required(&arguments, &tools)
+        } else {
+            tool.required(&arguments)
+        };
+        let required = match required {
             Ok(required) if !required.is_empty() => required,
             Ok(_) => anyhow::bail!("l'outil {name} n'exige aucune capability"),
             Err(e) => {
@@ -326,11 +345,21 @@ impl Core {
             }
         };
 
-        // Chaque capability est évaluée ; la plus stricte décide.
+        // Chaque capability est évaluée ; la plus stricte décide. Une étape
+        // du plan approuvé est évaluée comme telle.
         let manifest = self.components.get(component).expect("vérifié");
+        let planned = t.plan.as_ref().and_then(|p| p.step_for(&name, &arguments));
         let verdicts: Vec<_> = required
             .iter()
-            .map(|c| (c, Self::evaluate(&self.policy, manifest, t, c)))
+            .map(|c| {
+                let v = match (&t.plan, planned) {
+                    (Some(plan), Some(_)) => {
+                        Self::evaluate_planned(&self.policy, manifest, t, plan, c)
+                    }
+                    _ => Self::evaluate(&self.policy, manifest, t, c),
+                };
+                (c, v)
+            })
             .collect();
         // La plus stricte ; à égalité, la première.
         let (deciding, verdict) = verdicts
@@ -346,7 +375,17 @@ impl Core {
             .expect("au moins une capability");
 
         let request = self.next_request;
-        let why = format!("{} ({deciding})", verdict.reason);
+        let why = if name == PLAN_TOOL {
+            let plan = Plan::parse(&arguments).expect("validé");
+            format!(
+                "plan de {} action(s) : {} ; {} ({deciding})",
+                plan.steps.len(),
+                plan.summary,
+                verdict.reason
+            )
+        } else {
+            format!("{} ({deciding})", verdict.reason)
+        };
         let state = match verdict.decision {
             Decision::Allow => RequestState::Allowed {
                 request,
@@ -373,6 +412,7 @@ impl Core {
             reason: blob_ref(&reason_blob),
             request,
             state: state.clone(),
+            planned,
         };
         self.emit(task, "tool_called", serde_json::to_value(called)?)?;
         self.audit(
@@ -393,6 +433,128 @@ impl Core {
                 reply(ToolState::Denied { request, reason })
             }
         }
+    }
+
+    /// Les capabilities d'un plan : celles de toutes ses étapes, après avoir
+    /// validé chacune comme un vrai appel (outil de la tâche, arguments).
+    fn plan_required(
+        &self,
+        arguments: &Value,
+        tools: &[String],
+    ) -> Result<Vec<Capability>, ToolError> {
+        let plan = Plan::parse(arguments)?;
+        let mut required: Vec<Capability> = Vec::new();
+        for (i, step) in plan.steps.iter().enumerate() {
+            let n = i + 1;
+            if !tools.contains(&step.tool) {
+                return Err(ToolError::Invalid(format!(
+                    "étape {n} : outil non disponible pour cette tâche : {}",
+                    step.tool
+                )));
+            }
+            self.broker
+                .registry
+                .validate(&step.tool, &step.arguments)
+                .map_err(|e| ToolError::Invalid(format!("étape {n} : {e}")))?;
+            let tool = self.broker.registry.get(&step.tool).expect("validé");
+            for c in tool
+                .required(&step.arguments)
+                .map_err(|e| ToolError::Invalid(format!("étape {n} : {e}")))?
+            {
+                if !required.contains(&c) {
+                    required.push(c);
+                }
+            }
+        }
+        if required.is_empty() {
+            return Err(ToolError::Invalid(
+                "ce plan ne contient aucune action à approuver".into(),
+            ));
+        }
+        Ok(required)
+    }
+
+    /// Évaluation d'une étape du plan approuvé : l'approbation du plan vaut
+    /// « autorisé » là où la politique dirait « demander » (jamais contre un
+    /// refus). L'utilisateur a vu l'appel exact, avec l'avertissement s'il y
+    /// en avait un : la règle 2 (écritures d'une tâche non fiable) ne joue
+    /// pas. La règle 3 (supprimer, exécuter, déléguer) ne cède que pour un
+    /// plan approuvé avant le contenu non fiable (règle 5).
+    pub(crate) fn evaluate_planned(
+        policy: &crate::policy::Policy,
+        manifest: &Manifest,
+        t: &crate::core::Task,
+        plan: &ApprovedPlan,
+        capability: &Capability,
+    ) -> crate::policy::Verdict {
+        let mut verdict = Self::evaluate_unlabeled(policy, manifest, t, capability);
+        if verdict.decision == Decision::Ask {
+            verdict = crate::policy::Verdict {
+                decision: Decision::Allow,
+                reason: "prévue dans le plan approuvé".into(),
+            };
+        }
+        let untrusted = Labels {
+            private: false,
+            untrusted: true,
+        };
+        let verdict = crate::labels::harden(t.labels.minus(untrusted), None, capability, verdict);
+        if t.labels.untrusted
+            && !plan.before_untrusted
+            && matches!(capability.action(), "delete" | "exec" | "delegate")
+        {
+            return crate::labels::harden(
+                untrusted,
+                t.untrusted_from.as_deref(),
+                capability,
+                verdict,
+            );
+        }
+        verdict
+    }
+
+    /// Défait les écritures d'une tâche, de la plus récente à la plus
+    /// ancienne. Chacune est journalisée (`undone`), réussie ou non ; une
+    /// écriture défaite ne l'est jamais deux fois. Les opérations sont des
+    /// renommages et des retraits de fichiers créés par la tâche : courtes,
+    /// faites sous verrou.
+    pub(crate) fn undo_task(&mut self, actor: &str, task: TaskId) -> anyhow::Result<Vec<String>> {
+        let t = self.task(task)?;
+        anyhow::ensure!(
+            t.state.is_terminal() || t.paused,
+            "mettez la tâche {task} en pause ou arrêtez-la avant d'annuler"
+        );
+        let ctx = self.broker.ctx.clone().ok_or_else(|| {
+            anyhow::anyhow!("le cœur n'a pas de racine des données (hubiod --home)")
+        })?;
+        let writes: Vec<(String, hubio_tools::UndoEntry)> = self
+            .events
+            .get(&task)
+            .into_iter()
+            .flatten()
+            .filter(|e| e.kind == "tool_returned")
+            .filter_map(|e| serde_json::from_value::<Returned>(e.body.clone()).ok())
+            .filter_map(|r| r.undo.map(|u| (r.op, u)))
+            .filter(|(op, _)| !self.broker.undone.contains(&(task, op.clone())))
+            .collect();
+        let mut messages = Vec::new();
+        for (op, entry) in writes.into_iter().rev() {
+            let (ok, message) = match hubio_tools::undo(&ctx, &entry) {
+                Ok(m) => (true, m),
+                Err(e) => (false, e.to_string()),
+            };
+            self.emit(
+                task,
+                "undone",
+                json!({"op": op, "ok": ok, "message": message, "entry": entry}),
+            )?;
+            self.audit(
+                actor,
+                json!({"type": "undo", "task": task, "op": op, "ok": ok, "entry": entry}),
+            )?;
+            messages.push(message);
+        }
+        Ok(messages)
     }
 
     /// Lance l'exécution d'une opération autorisée.
@@ -535,6 +697,15 @@ impl Core {
                     let task = self.task_mut(id)?;
                     task.reserved = budget::add(&task.reserved, &budget::ONE_ACTION);
                 }
+                if let Some(i) = c.planned
+                    && let Some(used) = self
+                        .task_mut(id)?
+                        .plan
+                        .as_mut()
+                        .and_then(|p| p.used.get_mut(i))
+                {
+                    *used = true;
+                }
                 self.next_request = self.next_request.max(c.request + 1);
                 self.broker.ops.insert(
                     (id, c.op.clone()),
@@ -560,6 +731,11 @@ impl Core {
                 };
                 self.requests.insert(c.request, (pending, c.state));
             }
+            // Une écriture défaite (réussie ou non) ne se rejoue pas.
+            "undone" => {
+                let op: String = serde_json::from_value(body["op"].clone())?;
+                self.broker.undone.insert((id, op));
+            }
             "tool_started" => {
                 let op: String = serde_json::from_value(body["op"].clone())?;
                 if let Some(rec) = self.broker.ops.get_mut(&(id, op)) {
@@ -574,6 +750,22 @@ impl Core {
                     .as_str()
                     .unwrap_or_default()
                     .to_owned();
+                // Un plan approuvé entre en vigueur (il remplace le précédent).
+                let approved_plan = self
+                    .broker
+                    .ops
+                    .get(&(id, r.op.clone()))
+                    .filter(|rec| rec.tool == PLAN_TOOL && !r.is_error)
+                    .and_then(|rec| Plan::parse(&rec.arguments).ok());
+                if let Some(plan) = approved_plan {
+                    let task = self.task_mut(id)?;
+                    task.plan = Some(ApprovedPlan {
+                        summary: plan.summary,
+                        used: vec![false; plan.steps.len()],
+                        steps: plan.steps,
+                        before_untrusted: !task.labels.untrusted,
+                    });
+                }
                 if let Some(rec) = self.broker.ops.get_mut(&(id, r.op)) {
                     rec.output = Some(ToolOutput {
                         content,
@@ -1042,5 +1234,163 @@ mod tests {
         // Toucher de nouveau ~/Downloads remet l'étiquette.
         let t = &run(&mut core, &Peer::User, json!({"method": "list_tasks"}))[0];
         assert_eq!(t["labels"], json!({"private": true, "untrusted": true}));
+    }
+
+    /// L'arborescence de la racine, pour comparer avant et après.
+    fn tree(root: &Path) -> Vec<String> {
+        fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                let rel = p.strip_prefix(root).unwrap().display().to_string();
+                if p.is_dir() {
+                    walk(root, &p, out);
+                } else {
+                    out.push(format!("{rel}={}", std::fs::read_to_string(&p).unwrap()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn an_approved_plan_needs_one_approval_and_undo_restores_everything() {
+        let f = fixture();
+        for name in ["c.pdf", "d.pdf", "e.jpg", "g.png"] {
+            std::fs::write(f.home.join("Downloads").join(name), name).unwrap();
+        }
+        let before = tree(&f.home);
+        let mut core = open(&f);
+        let task = new_task(&mut core);
+
+        let tools = run(
+            &mut core,
+            &sorter(),
+            json!({"method": "list_tools", "params": {"task": task}}),
+        );
+        assert!(tools.to_string().contains("plan_propose"));
+        call_tool(
+            &mut core,
+            task,
+            "1.list",
+            "fs_list",
+            json!({"dir": "~/Downloads"}),
+        );
+
+        // Six déplacements, un plan.
+        let moves: Vec<Value> = [
+            ("a.pdf", "PDF"),
+            ("c.pdf", "PDF"),
+            ("d.pdf", "PDF"),
+            ("e.jpg", "Images"),
+            ("g.png", "Images"),
+            ("b.mp3", "Audio"),
+        ]
+        .iter()
+        .map(|(file, dir)| json!({"from": format!("~/Downloads/{file}"), "to_dir": format!("~/Documents/{dir}")}))
+        .collect();
+        let plan = json!({
+            "summary": "Ranger 6 fichiers",
+            "steps": moves.iter().map(|m| json!({"tool": "fs_move", "arguments": m})).collect::<Vec<_>>(),
+        });
+        // Une étape invalide fait refuser tout le plan, avec son numéro.
+        let bad = json!({"summary": "x", "steps": [{"tool": "fs_move", "arguments": moves[0]}, {"tool": "fs_write", "arguments": {"path": "~/x", "content": ""}}]});
+        let invalid = call_tool(&mut core, task, "2.bad", "plan_propose", bad);
+        assert_eq!(invalid["status"], "invalid");
+        assert!(
+            invalid["message"].as_str().unwrap().starts_with("étape 2"),
+            "{invalid}"
+        );
+
+        let pending = call_tool(&mut core, task, "2.plan", "plan_propose", plan.clone());
+        assert_eq!(pending["status"], "pending");
+        assert!(
+            pending["reason"]
+                .as_str()
+                .unwrap()
+                .contains("plan de 6 action(s) : Ranger 6 fichiers")
+        );
+        let listed = run(&mut core, &Peer::User, json!({"method": "list_pending"}));
+        assert_eq!(listed[0]["tool"], "plan_propose");
+        assert_eq!(listed[0]["arguments"]["steps"].as_array().unwrap().len(), 6);
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "resolve", "params": {"request": pending["request"], "approve": true}}),
+        );
+        let approved = call_tool(&mut core, task, "2.plan", "plan_propose", plan);
+        assert_eq!(approved["status"], "done", "{approved}");
+
+        // Les six passent sans demande, malgré l'étiquette « non fiable ».
+        for (i, m) in moves.iter().enumerate() {
+            let r = call_tool(&mut core, task, &format!("3.{i}"), "fs_move", m.clone());
+            assert_eq!(r["status"], "done", "{r}");
+        }
+        assert!(
+            run(&mut core, &Peer::User, json!({"method": "list_pending"}))
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        let t = &run(&mut core, &Peer::User, json!({"method": "list_tasks"}))[0];
+        assert_eq!(
+            t["plan"]["used"],
+            json!([true, true, true, true, true, true])
+        );
+        assert_eq!(t["labels"]["untrusted"], true);
+
+        // Hors plan (ou une étape rejouée sous un autre op) : redemande.
+        std::fs::write(f.home.join("Downloads/h.pdf"), "h").unwrap();
+        let off = call_tool(
+            &mut core,
+            task,
+            "4.off",
+            "fs_move",
+            json!({"from": "~/Downloads/h.pdf", "to_dir": "~/Documents/PDF"}),
+        );
+        assert_eq!(off["status"], "pending");
+        std::fs::remove_file(f.home.join("Downloads/h.pdf")).unwrap();
+
+        // Le plan survit à un redémarrage du cœur.
+        drop(core);
+        let mut core = open(&f);
+        let t = &run(&mut core, &Peer::User, json!({"method": "list_tasks"}))[0];
+        assert_eq!(t["plan"]["steps"].as_array().unwrap().len(), 6);
+
+        // Annuler : il faut d'abord arrêter ou mettre en pause.
+        let r = core.handle_as(
+            &Peer::User,
+            serde_json::from_value(json!({"method": "undo_task", "params": {"task": task}}))
+                .unwrap(),
+        );
+        assert!(!r.ok);
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "cancel_task", "params": {"task": task}}),
+        );
+        let undone = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "undo_task", "params": {"task": task}}),
+        );
+        assert_eq!(undone.as_array().unwrap().len(), 6);
+        // Restent les dossiers vides créés par les déplacements.
+        assert_eq!(tree(&f.home), before);
+        // Une seconde fois : rien à défaire.
+        let again = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "undo_task", "params": {"task": task}}),
+        );
+        assert!(again.as_array().unwrap().is_empty());
+        let audit = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "audit_tail", "params": {"limit": 100}}),
+        );
+        assert!(audit.to_string().contains("\"undo\""));
     }
 }

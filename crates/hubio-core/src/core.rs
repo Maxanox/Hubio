@@ -128,6 +128,31 @@ pub struct Task {
     /// Les outils de la tâche, figés au premier `list_tools` ou `call_tool`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<String>>,
+    /// Le plan approuvé en vigueur, s'il y en a un.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<ApprovedPlan>,
+}
+
+/// Un plan approuvé par l'utilisateur : chaque étape couvre un seul appel,
+/// à l'identique, une seule fois.
+#[derive(Debug, Clone, Serialize)]
+pub struct ApprovedPlan {
+    pub summary: String,
+    pub steps: Vec<hubio_tools::plan::PlanStep>,
+    /// Étapes déjà faites (ou décidées).
+    pub used: Vec<bool>,
+    /// Approuvé avant que la tâche ne lise du contenu non fiable (règle 5 :
+    /// le contenu lu ensuite n'a pas pu dicter ces actions).
+    pub before_untrusted: bool,
+}
+
+impl ApprovedPlan {
+    /// L'étape libre qui couvre exactement cet appel.
+    pub fn step_for(&self, tool: &str, arguments: &Value) -> Option<usize> {
+        (0..self.steps.len()).find(|&i| {
+            !self.used[i] && self.steps[i].tool == tool && &self.steps[i].arguments == arguments
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -568,6 +593,7 @@ impl Core {
                         untrusted_from: None,
                         model_location: None,
                         tools: None,
+                        plan: None,
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
@@ -673,7 +699,7 @@ impl Core {
                 }
             }
             "model_called" | "model_returned" => self.apply_models(event)?,
-            "loop_started" | "tool_called" | "tool_started" | "tool_returned" => {
+            "loop_started" | "tool_called" | "tool_started" | "tool_returned" | "undone" => {
                 self.apply_broker(event)?;
             }
             // Événements qui ne changent pas l'état.
@@ -793,6 +819,10 @@ impl Core {
                     )?;
                 }
                 Response::ok(self.task(task)?)
+            }
+            Request::UndoTask { task } => {
+                let actor = Self::actor(peer).to_owned();
+                Response::ok(self.undo_task(&actor, task)?)
             }
             Request::PauseTask { task } => {
                 let t = self.task(task)?;

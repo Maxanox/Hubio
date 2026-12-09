@@ -6,7 +6,15 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
 	import CheckCheckIcon from '@lucide/svelte/icons/check-check';
-	import type { Resolution } from '#lib/core.js';
+	import type { PlanStep, Resolution } from '#lib/core.js';
+
+	/** Une étape en clair : « de → vers » pour un déplacement, sinon les arguments. */
+	function describe(step: PlanStep): string {
+		const a = step.arguments;
+		if (typeof a.from === 'string' && typeof a.to_dir === 'string') return `${a.from} → ${a.to_dir}`;
+		if (typeof a.path === 'string') return a.path;
+		return JSON.stringify(a);
+	}
 
 	let { pending, onchange }: { pending: PendingRequest[]; onchange: () => void } = $props();
 
@@ -40,7 +48,16 @@
 					{:else if p.labels?.private}
 						<p class="text-muted-foreground text-xs">Tâche privée : ses données ne sortent pas de la machine.</p>
 					{/if}
-					<code class="text-muted-foreground text-xs">{p.capability}</code>
+					{#if p.tool === 'plan_propose' && Array.isArray(p.arguments?.steps)}
+						<ol class="list-decimal pl-5 text-xs">
+							{#each p.arguments.steps as PlanStep[] as step, i (i)}
+								<li><code>{step.tool}</code> {describe(step)}</li>
+							{/each}
+						</ol>
+						<p class="text-muted-foreground text-xs">Approuver le plan autorise ces actions, à l'identique, une fois chacune. Toute autre action redemandera.</p>
+					{:else}
+						<code class="text-muted-foreground text-xs">{p.capability}</code>
+					{/if}
 				</li>
 			{/each}
 		</ul>

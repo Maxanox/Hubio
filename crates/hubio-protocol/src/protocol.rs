@@ -266,6 +266,12 @@ pub enum Request {
         remove: Labels,
         reason: String,
     },
+    /// Défait les écritures d'une tâche, de la plus récente à la plus
+    /// ancienne (événements `undone`). La tâche doit être arrêtée ou en
+    /// pause. Rend un message par écriture.
+    UndoTask {
+        task: TaskId,
+    },
     /// Suspend une tâche (réversible) : ses demandes sont refusées tant
     /// qu'elle est en pause.
     PauseTask {
@@ -370,6 +376,7 @@ impl Request {
             Request::TaskEvents { .. } => "task_events",
             Request::TaskStream { .. } => "task_stream",
             Request::RelabelTask { .. } => "relabel_task",
+            Request::UndoTask { .. } => "undo_task",
             Request::PauseTask { .. } => "pause_task",
             Request::ResumeTask { .. } => "resume_task",
             Request::ExtendBudget { .. } => "extend_budget",
@@ -401,6 +408,7 @@ impl Request {
             | Request::TaskEvents { .. }
             | Request::TaskStream { .. }
             | Request::RelabelTask { .. }
+            | Request::UndoTask { .. }
             | Request::PauseTask { .. }
             | Request::ResumeTask { .. }
             | Request::ExtendBudget { .. }

@@ -1,7 +1,7 @@
 # Modèle simulé de scripts/demo.sh, quand aucun vrai modèle n'est donné
 # (HUBIO_MODEL). Il joue une tâche de rangement des fichiers de démo :
-# lister, ranger trois fichiers (chaque déplacement demande votre accord),
-# conclure. Pour un vrai modèle local :
+# lister, proposer un plan de trois déplacements (une seule approbation),
+# les faire, conclure. Pour un vrai modèle local :
 #   llama-server -m modele.gguf --jinja --port 8080 &
 #   HUBIO_MODEL=http://127.0.0.1:8080 scripts/demo.sh
 
@@ -12,7 +12,17 @@ name = "fs_list"
 arguments = '{"dir": "~/Downloads"}'
 
 [[reply]]
-text = "Je range les PDF et l'image."
+text = "Je propose de ranger les deux PDF et l'image."
+[[reply.tool_call]]
+name = "plan_propose"
+arguments = '''{"summary": "Ranger 2 PDF et 1 image dans Documents", "steps": [
+  {"tool": "fs_move", "arguments": {"from": "~/Downloads/facture-edf.pdf", "to_dir": "~/Documents/PDF"}},
+  {"tool": "fs_move", "arguments": {"from": "~/Downloads/rapport-stage.pdf", "to_dir": "~/Documents/PDF"}},
+  {"tool": "fs_move", "arguments": {"from": "~/Downloads/vacances.jpg", "to_dir": "~/Documents/Images"}}
+]}'''
+
+[[reply]]
+text = "Plan approuvé, je range."
 [[reply.tool_call]]
 name = "fs_move"
 arguments = '{"from": "~/Downloads/facture-edf.pdf", "to_dir": "~/Documents/PDF"}'

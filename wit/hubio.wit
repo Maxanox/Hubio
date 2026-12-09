@@ -58,6 +58,21 @@ interface types {
         untrusted-from: option<string>,
         /// Lieu des appels de modèle, fixé au premier appel.
         model-location: option<model-location>,
+        /// Le plan approuvé en vigueur.
+        plan: option<approved-plan>,
+    }
+
+    /// Une étape de plan : un appel d'outil exact (arguments en JSON).
+    record plan-step { tool: string, arguments: string }
+
+    /// Un plan approuvé : chaque étape couvre un seul appel, à l'identique,
+    /// une seule fois. L'agent le propose avec l'outil plan_propose.
+    record approved-plan {
+        summary: string,
+        steps: list<plan-step>,
+        used: list<bool>,
+        /// Approuvé avant tout contenu non fiable (règle 5).
+        before-untrusted: bool,
     }
 
     /// Un événement du journal d'une tâche, source de vérité du cœur.
@@ -353,6 +368,9 @@ interface user {
     /// Lever des étiquettes d'une tâche. Acte explicite, avec une raison,
     /// journalisé (label_removed) et audité. Jamais accessible à un agent.
     relabel-task: func(task: task-id, remove: labels, reason: string) -> result<task, string>;
+    /// Défaire les écritures d'une tâche arrêtée ou en pause, de la plus
+    /// récente à la plus ancienne. Un message par écriture.
+    undo-task: func(task: task-id) -> result<list<string>, string>;
     /// Le journal lisible d'une tâche : « pourquoi l'agent a fait ça ? ».
     task-events: func(task: task-id, after: seq, limit: u32) -> result<list<task-event>, string>;
     /// Attente longue sur toutes les tâches.

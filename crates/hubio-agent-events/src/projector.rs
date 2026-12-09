@@ -260,6 +260,11 @@ impl Projector {
                 view.limits = budget::extend(&view.limits, &extra);
                 view.exhausted = None;
             }
+            // L'utilisateur a défait une écriture (undo_task).
+            "undone" => kinds.push(EventKind::Custom {
+                name: "undone".into(),
+                value: json!({"op": text(body, "op"), "ok": body["ok"] == true, "message": text(body, "message")}),
+            }),
             // L'utilisateur a levé une étiquette (relabel_task).
             "label_removed" => {
                 let remove: Labels = from(body, "remove").unwrap_or_default();

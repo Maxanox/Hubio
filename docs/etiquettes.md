@@ -1,4 +1,4 @@
-# Étiquettes : contrôle de flux d'information
+# Étiquettes, plan approuvé et annulation
 
 C'est la défense principale de Hubio contre l'injection de prompt. L'agent et
 son modèle sont traités comme des boîtes noires non fiables : le cœur ne suit
@@ -63,10 +63,36 @@ cette tâche », règles, défauts). Elles ne peuvent que durcir un verdict.
 | 2 | Tâche `untrusted` | Toute écriture permise (règle `allow` ou « pour cette tâche ») redevient « demander », avec la source du contenu non fiable. Les lectures restent permises |
 | 3 | Tâche `untrusted` | `delete`, `exec`, `delegate` : refusés, même avec une règle `allow` |
 | 4 | Tâche `private` et `untrusted` | Toute sortie de la machine est refusée, sans demande |
+| 5 | Étape d'un plan approuvé, arguments identiques | Permise (voir plus bas) |
 | 6 | Écriture par une tâche étiquetée | Le fichier produit porte les étiquettes de la tâche |
 
-La règle 5 (une action d'un plan approuvé avant l'arrivée de `untrusted`
-reste permise) vient avec le plan approuvé, étape 8.
+**Plan approuvé (règle 5).** Une étape d'un plan approuvé (outil
+`plan_propose`, voir plus bas) est jugée comme telle : l'approbation vaut
+« autorisé » là où la politique dirait « demander », jamais contre un refus.
+La règle 2 ne joue pas pour elle : l'utilisateur a vu l'appel exact, avec
+l'avertissement de contenu non fiable. La règle 3 ne cède que pour un plan
+approuvé **avant** le contenu non fiable. Les règles 1 et 4 (sorties de la
+machine) restent entières.
+
+## Plan approuvé
+
+Un agent dont le manifeste dit `[agent] plan = "always"` (ou `"sensitive"`)
+reçoit l'outil `plan_propose`. Il y met un résumé et la liste exacte de ses
+actions (outil et arguments). Le cœur valide chaque étape comme un vrai
+appel, calcule leurs capabilities et décide pour le bloc ; l'utilisateur voit
+les étapes dans la demande et approuve une fois. Ensuite, chaque étape, à
+l'identique et une seule fois, passe sans nouvelle demande. Toute autre
+action redemande. Le plan est dans le journal : il survit à un redémarrage.
+
+## Annuler
+
+Chaque écriture enregistre de quoi la défaire (déplacement inverse, retrait
+d'un fichier créé). `undo_task` (bouton « Annuler » sur une tâche arrêtée ou
+en pause) les défait de la plus récente à la plus ancienne, sans jamais rien
+détruire : si l'emplacement d'origine est repris, cette annulation échoue et
+le dit ; un dossier n'est retiré que s'il est vide. `fs_trash` met un fichier
+dans `~/.hubio/corbeille` au lieu de l'effacer (capability `fs:<chemin>:delete`,
+refusée par défaut).
 
 ## Routage du modèle
 
@@ -96,8 +122,8 @@ local = true       # la machine a-t-elle un modèle local ?
 ## Limites connues
 
 - L'étiquette de tâche est collante : une tâche qui a lu `~/Downloads`
-  demande un accord pour chaque écriture jusqu'au bout. Le plan approuvé
-  (étape 8) et le découpage en tâches sont les réponses prévues.
+  demande un accord pour chaque écriture hors plan jusqu'au bout. Le plan
+  approuvé et le découpage en tâches sont les réponses.
 - Les étiquettes des fichiers écrits sont reconstruites depuis les journaux
   des tâches : elles suivent leur durée de conservation (30 jours). Les
   attributs étendus des fichiers viendront plus tard.
