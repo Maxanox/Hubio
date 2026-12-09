@@ -1,0 +1,4 @@
+# `cargo dev …` lance la CLI de développement sans l'installer
+# (sinon : cargo install --path crates/hubio-dev-cli, puis `hubio-dev-cli …`).
+[alias]
+dev = "run -q -p hubio-dev-cli --"
