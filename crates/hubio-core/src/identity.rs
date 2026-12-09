@@ -7,8 +7,15 @@
 //!    connecté ;
 //! 2. `/proc/<pid>/cgroup` donne l'unité systemd qui contient ce processus ;
 //! 3. une table fixe donne le rôle : `hubio-agent@<id>.service` est l'agent
-//!    `<id>`, `hubio-shell.service` parle au nom de l'utilisateur, tout le
-//!    reste est refusé.
+//!    `<id>` ; le compte `hubio-shell` (ou l'unité `hubio-shell.service`)
+//!    parle au nom de l'utilisateur ; tout le reste est refusé.
+//!
+//! Le shell est reconnu par son compte plutôt que par son unité : il ouvre
+//! une session logind (PAM, pour obtenir l'écran), et ses processus passent
+//! alors dans `user.slice/…/session-N.scope`. Seul le shell tourne sous ce
+//! compte. Limite connue : une app lancée par le compositeur hérite de ce
+//! compte ; elle aura son unité (et son identité) quand les apps seront
+//! isolées.
 //!
 //! Entre la lecture du pid et celle du cgroup, le processus pourrait mourir
 //! et son pid être réattribué. On relit donc l'heure de démarrage du
@@ -33,6 +40,8 @@ const AGENT_UNIT_PREFIX: &str = "hubio-agent@";
 const UNIT_SUFFIX: &str = ".service";
 /// L'unité du shell, qui parle au nom de l'utilisateur.
 const SHELL_UNIT: &str = "hubio-shell.service";
+/// Le compte du shell (`os/files/usr/lib/sysusers.d/hubio.conf`).
+const SHELL_ACCOUNT: &str = "hubio-shell";
 
 /// L'appelant, tel que le cœur l'a établi.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -74,6 +83,9 @@ pub fn identify(stream: &UnixStream, mode: IdentityMode) -> anyhow::Result<Peer>
         IdentityMode::Declared => Ok(Peer::Declared),
         IdentityMode::Peercred => {
             let cred = rustix::net::sockopt::socket_peercred(stream)?;
+            if account_uid(SHELL_ACCOUNT, Path::new("/etc/passwd")) == Some(cred.uid.as_raw()) {
+                return Ok(Peer::User);
+            }
             identify_pid(cred.pid.as_raw_pid(), Path::new("/proc"))
         }
     }
@@ -91,6 +103,20 @@ fn identify_pid(pid: i32, proc: &Path) -> anyhow::Result<Peer> {
         "le processus {pid} a changé pendant son identification"
     );
     peer_from_cgroup(&cgroup)
+}
+
+/// L'uid d'un compte, lu dans `passwd` (sysusers y écrit les comptes
+/// système).
+fn account_uid(name: &str, passwd: &Path) -> Option<u32> {
+    std::fs::read_to_string(passwd)
+        .ok()?
+        .lines()
+        .find_map(|line| {
+            let mut fields = line.split(':');
+            (fields.next()? == name)
+                .then(|| fields.nth(1)?.parse().ok())
+                .flatten()
+        })
 }
 
 /// L'heure de démarrage du processus (22ᵉ champ de `/proc/<pid>/stat`, en
@@ -186,6 +212,20 @@ mod tests {
         assert_eq!(start_time(&dir).unwrap(), 1234);
         assert_eq!(identify_pid(42, proc.path()).unwrap(), Peer::User);
         assert!(identify_pid(43, proc.path()).is_err());
+    }
+
+    #[test]
+    fn shell_account_uid() {
+        let dir = tempfile::tempdir().unwrap();
+        let passwd = dir.path().join("passwd");
+        std::fs::write(
+            &passwd,
+            "root:x:0:0:root:/root:/bin/bash\nhubio-shell:x:976:975:Hubio - shell:/var/lib/hubio-shell:/usr/sbin/nologin\n",
+        )
+        .unwrap();
+        assert_eq!(account_uid("hubio-shell", &passwd), Some(976));
+        assert_eq!(account_uid("hubio-agent", &passwd), None);
+        assert_eq!(account_uid("hubio-shell", &dir.path().join("absent")), None);
     }
 
     #[test]

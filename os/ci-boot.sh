@@ -73,4 +73,8 @@ if [[ -f "$out/screen.png" ]]; then
   echo
   echo "--- fin de la capture ---"
 fi
-[[ $core == yes && $identity == yes ]]
+# Le shell doit être reconnu par le cœur (rôle utilisateur), jamais refusé.
+refused=no
+grep -aq "appelant refusé" "$out/serial.log" && refused=yes
+echo "appelant refusé par le cœur : $refused"
+[[ $core == yes && $identity == yes && $refused == no ]]
