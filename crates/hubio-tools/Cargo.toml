@@ -1,0 +1,23 @@
+[package]
+name = "hubio-tools"
+description = "Outils exécutés par le cœur Hubio pour les agents (courtier) : registre, schémas, exécution confinée"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+cap-std = "4.0.3"
+hubio-manifest.workspace = true
+jsonschema = { version = "0.65.0", default-features = false }
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
