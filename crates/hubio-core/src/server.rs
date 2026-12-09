@@ -86,15 +86,11 @@ fn handle_connection(
                         guard = lock(core);
                         guard.finish_tool(ticket, outcome)
                     }
-                    Step::Wait {
-                        visible,
-                        after,
-                        deadline,
-                    } => loop {
-                        let events = guard.poll_events(&visible, after);
+                    Step::Wait { wait, deadline } => loop {
+                        let (ready, response) = guard.poll_wait(&wait);
                         let now = Instant::now();
-                        if !events.is_empty() || now >= deadline {
-                            break Response::ok(events);
+                        if ready || now >= deadline {
+                            break response;
                         }
                         // `wait_timeout` relâche le verrou pendant l'attente.
                         guard = changed

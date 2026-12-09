@@ -2472,10 +2472,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hubio-agent-events"
+version = "0.1.0"
+dependencies = [
+ "hubio-protocol",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "hubio-agent-sorter"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "hubio-agent-events",
  "hubio-core",
  "hubio-manifest",
  "hubio-protocol",
@@ -2501,6 +2512,7 @@ dependencies = [
  "chacha20poly1305",
  "getrandom 0.3.4",
  "hex",
+ "hubio-agent-events",
  "hubio-manifest",
  "hubio-protocol",
  "hubio-tools",

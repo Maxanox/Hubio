@@ -29,6 +29,7 @@ pub const UI_METHODS: &[&str] = &[
     "extend_budget",
     "list_tasks",
     "task_events",
+    "task_stream",
     "list_pending",
     "resolve",
     "request_status",

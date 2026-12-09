@@ -141,6 +141,100 @@ interface types {
     }
 }
 
+/// Ce que fait un agent sur une tâche, pour l'interface : protocole d'événements des agents, inspiré
+/// d'AG-UI (crate `hubio-agent-events`, guide `docs/evenements-agents.md`). Le cœur le
+/// tire du journal de la tâche ; un agent n'y écrit jamais directement.
+/// En JSON, chaque événement est un objet à plat : `seq`, `ts-ms`, `task`,
+/// un champ `type` (le cas de `event-kind`, en snake_case) et ses champs.
+interface agent-events {
+    use types.{task-id, request-id, seq, budget, resolution};
+
+    /// Version du protocole d'événements.
+    type protocol-version = string;
+
+    enum role { user, assistant, reasoning }
+    enum tool-status { done, error, denied, indeterminate }
+    enum run-outcome { done, cancelled }
+    enum run-status { running, suspended, done, cancelled, failed }
+    enum suspend-reason { paused, budget, approval }
+
+    record labels { %private: bool, untrusted: bool }
+
+    /// L'état suivi par le fil.
+    record task-view {
+        status: run-status,
+        suspended: option<suspend-reason>,
+        /// Nom de la dimension épuisée (`actions`, `turns`, `tokens`, `cost_micro`, `wall_ms`).
+        exhausted: option<string>,
+        goal: string,
+        agent: option<string>,
+        limits: budget,
+        actions-used: u32,
+        tools: option<list<string>>,
+        pending: list<request-id>,
+        labels: labels,
+    }
+
+    /// Une opération JSON Patch (RFC 6902) ; `value` est du JSON.
+    record patch-op { op: string, path: string, value: option<string> }
+
+    record run-started { goal: string, agent: option<string>, limits: budget }
+    record run-suspended { reason: suspend-reason, dimension: option<string> }
+    record run-finished { outcome: run-outcome, summary: option<string> }
+    record text-message-start { message-id: string, role: role }
+    record text-message-content { message-id: string, delta: string }
+    record tool-call-start { call-id: string, tool: string, parent-message-id: option<string> }
+    record tool-call-args { call-id: string, delta: string }
+    record tool-call-result { call-id: string, status: tool-status, content: string, truncated: bool, labels: labels, undoable: bool }
+    record approval-requested { request: request-id, component: string, capabilities: list<string>, reason: string, call-id: option<string> }
+    record approval-resolved { request: request-id, approved: bool, resolution: option<resolution>, reason: string }
+    record action-denied { request: request-id, capability: string, reason: string, call-id: option<string> }
+    record action-reported { request: request-id, outcome: string, detail: string }
+    /// `value` et `body` sont du JSON.
+    record custom { name: string, value: string }
+    record raw { kind: string, body: string }
+
+    variant event-kind {
+        // Cycle de vie
+        run-started(run-started),
+        run-suspended(run-suspended),
+        run-resumed,
+        run-finished(run-finished),
+        run-error(string),
+        step-started(string),
+        step-finished(string),
+        // Messages
+        text-message-start(text-message-start),
+        text-message-content(text-message-content),
+        text-message-end(string),
+        // Appels d'outils
+        tool-call-start(tool-call-start),
+        tool-call-args(tool-call-args),
+        tool-call-end(string),
+        tool-call-running(string),
+        tool-call-result(tool-call-result),
+        // Approbations
+        approval-requested(approval-requested),
+        approval-resolved(approval-resolved),
+        action-denied(action-denied),
+        action-reported(action-reported),
+        // État
+        state-snapshot(task-view),
+        state-delta(list<patch-op>),
+        // Extension
+        custom(custom),
+        raw(raw),
+    }
+
+    record event { seq: seq, ts-ms: u64, task: task-id, kind: event-kind }
+
+    record stream-page {
+        events: list<event>,
+        /// À repasser en `after` pour la suite.
+        last: seq,
+    }
+}
+
 /// Ce qu'un agent ou un service peut demander au cœur.
 ///
 /// L'appelant est identifié par la connexion : le paramètre `component` ne
@@ -176,6 +270,7 @@ interface component {
 /// Ce que l'interface de l'utilisateur peut demander au cœur.
 interface user {
     use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry, seq, task-event, resolution, peer, budget};
+    use agent-events.{stream-page};
 
     whoami: func() -> peer;
     /// En JSON, `budget` accepte aussi un nombre (= des actions).
@@ -194,6 +289,9 @@ interface user {
     task-events: func(task: task-id, after: seq, limit: u32) -> result<list<task-event>, string>;
     /// Attente longue sur toutes les tâches.
     wait-events: func(after: seq, timeout-ms: u32) -> list<task-event>;
+    /// Le fil d'une tâche (interface `agent-events`). Avec `timeout-ms`, attend
+    /// qu'il se passe quelque chose.
+    task-stream: func(task: task-id, after: seq, limit: u32, timeout-ms: u32) -> result<stream-page, string>;
     audit-tail: func(limit: u32) -> list<audit-entry>;
 }
 

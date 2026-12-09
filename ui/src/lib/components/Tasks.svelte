@@ -13,6 +13,8 @@
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PlusCircleIcon from '@lucide/svelte/icons/circle-plus';
 	import BotIcon from '@lucide/svelte/icons/bot';
+	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
+	import TaskThread from '#lib/components/TaskThread.svelte';
 
 	let { tasks, agents, onchange }: { tasks: Task[]; agents: Component[]; onchange: () => void } =
 		$props();
@@ -21,6 +23,8 @@
 	let budget = $state(20);
 	let agent = $state('');
 	let error = $state('');
+	/** La tâche dont le fil est ouvert. */
+	let open = $state<number | null>(null);
 
 	// Choisit le premier agent dès que la liste arrive.
 	$effect(() => {
@@ -118,6 +122,7 @@
 						<Badge variant={stateVariant[t.state]}>
 							{t.suspended ? suspendLabel[t.suspended] : stateLabel[t.state]}
 						</Badge>
+						<Button variant="ghost" size="sm" onclick={() => (open = open === t.id ? null : t.id)}><ScrollTextIcon /> Fil</Button>
 						{#if live(t)}
 							<div class="ml-auto flex gap-2">
 								{#if t.suspended === 'budget'}
@@ -132,6 +137,7 @@
 							</div>
 						{/if}
 					</div>
+					{#if open === t.id}<TaskThread task={t.id} />{/if}
 				</li>
 			{/each}
 		</ul>
