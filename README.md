@@ -167,7 +167,7 @@ démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
 | [`crates/hubio-events`](crates/hubio-events) | Le protocole d'événements entre le cœur et l'interface, inspiré d'AG-UI : le journal d'une tâche traduit en fil (cycle de vie, messages, appels d'outils, approbations, état en JSON Patch) |
 | [`crates/hubio-models`](crates/hubio-models) | Les fournisseurs de modèles (compatible OpenAI pour `llama-server`, simulé pour les tests) et le démon `hubio-modeld`, seul détenteur des clés et du réseau |
 | [`crates/hubio-core`](crates/hubio-core) | Le cœur : politique d'autonomie, tâches et budgets, audit chaîné, IPC JSON sur socket Unix, démon `hubiod` |
-| [`crates/hubio-agent`](crates/hubio-agent) | Le harness des agents : le lanceur `hubio-agent-run` (une unité systemd par agent), puis la boucle |
+| [`crates/hubio-agent`](crates/hubio-agent) | Le harness des agents : la boucle (machine d'états sans entrée-sortie, reprise par rejeu), son pilote, et le lanceur `hubio-agent-run` (une unité systemd par agent) |
 | [`crates/hubio-agent-sorter`](crates/hubio-agent-sorter) | L'agent de la tranche verticale : range `~/Downloads` dans `~/Documents`, chaque déplacement approuvé et audité |
 | [`crates/hubio-shell`](crates/hubio-shell) | Le shell : moteur Web derrière le trait `UiEngine` (Servo en essai, WPE WebKit en repli), pont `hubio://` vers le cœur |
 | [`crates/hubio-compositor`](crates/hubio-compositor) | Le compositeur Wayland (Smithay) : le shell en plein écran sans bureau, les apps par-dessus ; dans une fenêtre ou directement sur l'écran (DRM/KMS) |

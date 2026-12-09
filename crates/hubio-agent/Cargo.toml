@@ -1,6 +1,6 @@
 [package]
 name = "hubio-agent"
-description = "Harness des agents Hubio : la boucle (à venir) et le lanceur hubio-agent-run"
+description = "Harness des agents Hubio : la boucle (machine d'états sans entrée-sortie), son pilote et le lanceur hubio-agent-run"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,11 +10,15 @@ repository.workspace = true
 [dependencies]
 hubio-manifest.workspace = true
 hubio-protocol.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+hubio-core.workspace = true
+hubio-models = { path = "../hubio-models" }
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 
 [lints]
 workspace = true

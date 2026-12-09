@@ -1,0 +1,192 @@
+//! Le pilote : exécute les effets de la boucle en parlant au cœur, et rend
+//! les réponses à la boucle comme événements.
+//!
+//! Il ne fait d'entrée-sortie qu'à travers [`Port`] : le lanceur branche la
+//! socket du cœur, les tests un cœur en mémoire. L'attente entre deux
+//! réessais passe par une fonction fournie (`sleep`), pour la même raison.
+//!
+//! Reprise : relancer [`run_task`] sur une tâche déjà commencée rejoue la
+//! boucle depuis le début. Le cœur rend la réponse enregistrée de chaque
+//! opération déjà faite (même `op`), sans la refaire ni la débiter.
+
+use hubio_manifest::ComponentId;
+use hubio_protocol::model::{ModelRequest, ModelState};
+use hubio_protocol::protocol::{Request, Response, Seq, TaskEvent, TaskId, ToolState};
+use serde_json::Value;
+
+use crate::machine::{Effect, Event, Loop, LoopConfig, Outcome, State, ToolCall, ToolSpec};
+
+/// Un canal vers le cœur : une requête, une réponse.
+pub trait Port {
+    fn call(&mut self, request: Request) -> anyhow::Result<Response>;
+}
+
+/// La socket du cœur, pour le lanceur.
+impl Port for hubio_protocol::client::CoreClient {
+    fn call(&mut self, request: Request) -> anyhow::Result<Response> {
+        hubio_protocol::client::CoreClient::call(self, &request)
+    }
+}
+
+/// Réglages du pilote.
+pub struct Pilot<'a, P: Port> {
+    pub port: P,
+    /// En mode développement seulement (`hubiod --identity declared`).
+    pub component: Option<ComponentId>,
+    /// Attente longue sur le journal, en millisecondes.
+    pub wait_ms: u32,
+    pub sleep: &'a mut dyn FnMut(u64),
+    /// Pour les tests de reprise : s'arrêter après tant d'effets.
+    pub max_effects: Option<usize>,
+}
+
+fn result(response: Response) -> anyhow::Result<Value> {
+    anyhow::ensure!(
+        response.ok,
+        "le cœur refuse : {}",
+        response.error.unwrap_or_default()
+    );
+    Ok(response.result.unwrap_or(Value::Null))
+}
+
+impl<P: Port> Pilot<'_, P> {
+    fn call(&mut self, request: Request) -> anyhow::Result<Value> {
+        result(self.port.call(request)?)
+    }
+
+    /// Les outils de la tâche, figés par le cœur au premier appel.
+    pub fn tools(&mut self, task: TaskId) -> anyhow::Result<Vec<ToolSpec>> {
+        let tools = self.call(Request::ListTools {
+            component: self.component.clone(),
+            task,
+        })?;
+        Ok(tools
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|t| ToolSpec {
+                name: t["name"].as_str().unwrap_or_default().to_owned(),
+                read_only: t["effect"] == "read",
+            })
+            .collect())
+    }
+
+    /// Le dernier événement connu de la tâche : on n'attendra que la suite.
+    fn last_seq(&mut self, task: TaskId) -> anyhow::Result<Seq> {
+        let tasks = self.call(Request::MyTasks {
+            component: self.component.clone(),
+        })?;
+        Ok(tasks
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|t| t["id"] == task)
+            .and_then(|t| t["last"].as_u64())
+            .unwrap_or(0))
+    }
+
+    fn invoke(&mut self, request: ModelRequest) -> anyhow::Result<Event> {
+        let op = request.op.clone();
+        let state: ModelState = serde_json::from_value(self.call(Request::InvokeModel {
+            component: self.component.clone(),
+            request,
+        })?)?;
+        Ok(match state {
+            ModelState::Done { reply } => Event::ModelReplied { op, reply },
+            ModelState::Failed { error } => Event::ModelFailed { op, error },
+            ModelState::Denied { request, reason } => Event::ModelDenied {
+                op,
+                request,
+                reason,
+            },
+        })
+    }
+
+    fn tool(&mut self, task: TaskId, call: ToolCall) -> anyhow::Result<Event> {
+        let state: ToolState = serde_json::from_value(self.call(Request::CallTool {
+            component: self.component.clone(),
+            task,
+            op: call.op.clone(),
+            name: call.name,
+            arguments: call.arguments,
+            reason: call.reason,
+        })?)?;
+        Ok(Event::ToolSettled { op: call.op, state })
+    }
+
+    /// Attend un événement de la tâche qui intéresse la boucle.
+    fn wait(&mut self, task: TaskId, after: &mut Seq) -> anyhow::Result<Vec<Event>> {
+        loop {
+            let events: Vec<TaskEvent> =
+                serde_json::from_value(self.call(Request::WaitEvents {
+                    component: self.component.clone(),
+                    after: *after,
+                    timeout_ms: self.wait_ms,
+                })?)?;
+            *after = events
+                .iter()
+                .map(|e| e.seq)
+                .max()
+                .unwrap_or(*after)
+                .max(*after);
+            let mine: Vec<Event> = events
+                .iter()
+                .filter(|e| e.task == task)
+                .filter_map(Event::from_journal)
+                .collect();
+            if !mine.is_empty() {
+                return Ok(mine);
+            }
+        }
+    }
+
+    /// Fait tourner la boucle d'une tâche jusqu'à sa fin. Rend `None` si
+    /// `max_effects` l'a arrêtée avant.
+    pub fn run_task(&mut self, config: LoopConfig) -> anyhow::Result<Option<Outcome>> {
+        let task = config.task;
+        let mut after = self.last_seq(task)?;
+        let mut machine = Loop::new(config);
+        let mut queue: std::collections::VecDeque<Effect> = machine.step(Event::Start).into();
+        let mut done = 0usize;
+        while let Some(effect) = queue.pop_front() {
+            if self.max_effects.is_some_and(|max| done >= max) {
+                return Ok(None);
+            }
+            done += 1;
+            let events = match effect {
+                Effect::InvokeModel(request) => vec![self.invoke(request)?],
+                Effect::CallTools(calls) => calls
+                    .into_iter()
+                    .map(|call| self.tool(task, call))
+                    .collect::<anyhow::Result<_>>()?,
+                Effect::CallTool(call) => vec![self.tool(task, call)?],
+                Effect::Wait => self.wait(task, &mut after)?,
+                Effect::RetryAfter { ms, effect } => {
+                    (self.sleep)(ms);
+                    queue.push_front(*effect);
+                    continue;
+                }
+                Effect::Complete { summary } => {
+                    self.call(Request::CompleteTask {
+                        component: self.component.clone(),
+                        task,
+                        summary,
+                    })?;
+                    Vec::new()
+                }
+            };
+            for event in events {
+                queue.extend(machine.step(event));
+            }
+            if queue.is_empty()
+                && let State::Suspended { .. } = machine.state()
+            {
+                queue.push_back(Effect::Wait);
+            }
+        }
+        Ok(match machine.state() {
+            State::Finished(outcome) => Some(*outcome),
+            _ => None,
+        })
+    }
+}

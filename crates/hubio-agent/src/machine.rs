@@ -1,0 +1,942 @@
+//! La boucle d'un agent : une machine d'états **sans entrée-sortie**, sans
+//! horloge et sans hasard (voir `docs/architecture-harness.md`, section 4).
+//!
+//! Elle reçoit des [`Event`] (réponses du cœur, événements du journal) et
+//! rend des [`Effect`] (appels à faire au cœur). Le pilote
+//! ([`crate::pilot`]) est la seule partie qui parle au cœur.
+//!
+//! Reprise : les identifiants d'opération sont déterministes
+//! (`<tâche>.<tour>.<rang>`) et le cœur est idempotent par `op` (même
+//! réponse, ni nouvel appel ni nouveau débit). Après un plantage, le pilote
+//! recrée donc la boucle et la rejoue depuis le début : chaque effet déjà
+//! fait reçoit sa réponse enregistrée, et la boucle retrouve exactement son
+//! état. Aucune action n'est refaite.
+
+use hubio_protocol::model::{
+    ChatReply, Message, ModelError, ModelRequest, Part, Role, StopReason, Tier,
+};
+use hubio_protocol::protocol::{RequestId, TaskEvent, TaskId, ToolState};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Un outil de la tâche, tel que la boucle le voit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolSpec {
+    pub name: String,
+    /// Une lecture : peut partir avec les autres lectures du tour.
+    pub read_only: bool,
+}
+
+/// Réglages de la boucle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopConfig {
+    pub task: TaskId,
+    /// La demande de l'utilisateur.
+    pub goal: String,
+    /// Consignes de l'agent (prompt système, `AGENTS.md`).
+    pub instructions: String,
+    pub tools: Vec<ToolSpec>,
+    pub tier: Tier,
+    pub max_output_tokens: u32,
+    /// Tours au plus (0 = pas de limite côté boucle ; le cœur borne aussi).
+    pub max_turns: u32,
+    /// Appels d'outils par tour ; le surplus reçoit une erreur.
+    pub max_tool_calls: usize,
+    /// Erreurs consécutives avant de s'arrêter et d'attendre l'utilisateur.
+    pub max_errors: u32,
+    /// Fenêtre du modèle, en tokens (0 = inconnue : pas de compaction).
+    pub context_window: u64,
+}
+
+impl LoopConfig {
+    pub fn new(
+        task: TaskId,
+        goal: impl Into<String>,
+        instructions: impl Into<String>,
+        tools: Vec<ToolSpec>,
+    ) -> Self {
+        Self {
+            task,
+            goal: goal.into(),
+            instructions: instructions.into(),
+            tools,
+            tier: Tier::Default,
+            max_output_tokens: 1024,
+            max_turns: 30,
+            max_tool_calls: 16,
+            max_errors: 3,
+            context_window: 0,
+        }
+    }
+}
+
+/// Ce qui arrive à la boucle.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// Démarrer (ou redémarrer) la tâche.
+    Start,
+    ModelReplied {
+        op: String,
+        reply: ChatReply,
+    },
+    ModelFailed {
+        op: String,
+        error: ModelError,
+    },
+    /// `request` vaut 0 pour un refus temporaire (pause, budget, arrêt).
+    ModelDenied {
+        op: String,
+        request: RequestId,
+        reason: String,
+    },
+    ToolSettled {
+        op: String,
+        state: ToolState,
+    },
+    /// Une demande a reçu une réponse de l'utilisateur.
+    Resolved {
+        request: RequestId,
+    },
+    Resumed,
+    BudgetExtended,
+    Cancelled,
+}
+
+impl Event {
+    /// Traduit un événement du journal, pour le pilote qui attend
+    /// (`wait_events`). `None` : rien qui intéresse la boucle.
+    pub fn from_journal(event: &TaskEvent) -> Option<Self> {
+        match event.kind.as_str() {
+            "request_resolved" => Some(Self::Resolved {
+                request: event.body["request"].as_u64()?,
+            }),
+            "resumed" => Some(Self::Resumed),
+            "budget_extended" => Some(Self::BudgetExtended),
+            "task_cancelled" | "task_failed" | "task_completed" => Some(Self::Cancelled),
+            _ => None,
+        }
+    }
+}
+
+/// Un appel d'outil à faire.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub op: String,
+    pub name: String,
+    pub arguments: Value,
+    /// Montré à l'utilisateur dans la demande d'approbation.
+    pub reason: String,
+}
+
+/// Ce que la boucle demande au pilote.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Effect {
+    InvokeModel(ModelRequest),
+    /// Des lectures du même tour : peuvent partir ensemble.
+    CallTools(Vec<ToolCall>),
+    CallTool(ToolCall),
+    /// Attendre un événement du journal (`wait_events`).
+    Wait,
+    /// Attendre puis refaire l'effet (réessai après une erreur passagère).
+    RetryAfter {
+        ms: u64,
+        effect: Box<Effect>,
+    },
+    Complete {
+        summary: String,
+    },
+}
+
+/// Pourquoi la boucle attend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Waiting {
+    Approval,
+    Paused,
+    Budget,
+    /// Trop d'erreurs : l'utilisateur doit regarder (reprendre ou arrêter).
+    Attention,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Done,
+    Cancelled,
+}
+
+/// L'état de la boucle.
+#[derive(Debug, Clone, PartialEq)]
+pub enum State {
+    Idle,
+    /// Un appel de modèle est en vol.
+    Thinking,
+    /// Des appels d'outils du tour sont en vol ou à lancer.
+    Acting,
+    /// Attend l'utilisateur ; `retry` sera refait à la reprise.
+    Suspended {
+        reason: Waiting,
+        request: Option<RequestId>,
+        retry: Box<Effect>,
+    },
+    Finished(Outcome),
+}
+
+/// Un appel d'outil du tour et son résultat.
+#[derive(Debug, Clone, PartialEq)]
+struct Slot {
+    /// L'identifiant donné par le modèle.
+    call_id: String,
+    call: Option<ToolCall>,
+    read_only: bool,
+    result: Option<(String, bool)>,
+}
+
+/// La boucle.
+#[derive(Debug, Clone)]
+pub struct Loop {
+    config: LoopConfig,
+    state: State,
+    messages: Vec<Message>,
+    turn: u32,
+    attempt: u32,
+    errors: u32,
+    slots: Vec<Slot>,
+    /// Les derniers appels (nom + arguments), pour voir les répétitions.
+    recent: Vec<String>,
+    compacted: bool,
+}
+
+const RETRY_MS: [u64; 3] = [1_000, 4_000, 16_000];
+
+impl Loop {
+    pub fn new(config: LoopConfig) -> Self {
+        let messages = vec![
+            Message::text(Role::System, config.instructions.clone()),
+            Message::text(Role::User, config.goal.clone()),
+        ];
+        Self {
+            config,
+            state: State::Idle,
+            messages,
+            turn: 0,
+            attempt: 0,
+            errors: 0,
+            slots: Vec::new(),
+            recent: Vec::new(),
+            compacted: false,
+        }
+    }
+
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    pub fn messages(&self) -> &[Message] {
+        &self.messages
+    }
+
+    pub fn turn(&self) -> u32 {
+        self.turn
+    }
+
+    fn op(&self, rank: usize) -> String {
+        if rank == 0 && self.attempt > 0 {
+            // Un échec est enregistré par le cœur : un réessai prend un autre op.
+            format!("{}.{}.0r{}", self.config.task, self.turn, self.attempt)
+        } else {
+            format!("{}.{}.{rank}", self.config.task, self.turn)
+        }
+    }
+
+    /// L'appel de modèle du tour courant.
+    fn invoke(&mut self) -> Effect {
+        let closing = self.config.max_turns > 0 && self.turn >= self.config.max_turns;
+        if closing
+            && self.attempt == 0
+            && !self
+                .messages
+                .last()
+                .is_some_and(|m| m.joined_text().starts_with("[Dernier tour]"))
+        {
+            self.messages.push(Message::text(
+                Role::User,
+                "[Dernier tour] Plus d'outils : conclus en résumant ce qui a été fait et ce qui reste.",
+            ));
+        }
+        self.compact();
+        self.state = State::Thinking;
+        Effect::InvokeModel(ModelRequest {
+            op: self.op(0),
+            task: self.config.task,
+            tier: self.config.tier,
+            messages: self.messages.clone(),
+            with_tools: !closing && !self.config.tools.is_empty(),
+            max_output_tokens: self.config.max_output_tokens,
+            purpose: Default::default(),
+        })
+    }
+
+    fn next_turn(&mut self) -> Vec<Effect> {
+        self.turn += 1;
+        self.attempt = 0;
+        vec![self.invoke()]
+    }
+
+    fn suspend(
+        &mut self,
+        reason: Waiting,
+        request: Option<RequestId>,
+        retry: Effect,
+    ) -> Vec<Effect> {
+        self.state = State::Suspended {
+            reason,
+            request,
+            retry: Box::new(retry),
+        };
+        vec![Effect::Wait]
+    }
+
+    fn finish(&mut self, outcome: Outcome) -> Vec<Effect> {
+        self.state = State::Finished(outcome);
+        Vec::new()
+    }
+
+    /// Fait avancer la boucle.
+    pub fn step(&mut self, event: Event) -> Vec<Effect> {
+        if matches!(self.state, State::Finished(_)) {
+            return Vec::new();
+        }
+        match event {
+            Event::Cancelled => self.finish(Outcome::Cancelled),
+            Event::Start => match self.state {
+                State::Idle => self.next_turn(),
+                _ => Vec::new(),
+            },
+            Event::Resolved { request } => match &self.state {
+                State::Suspended {
+                    reason: Waiting::Approval,
+                    request: Some(r),
+                    retry,
+                } if *r == request => {
+                    let retry = (**retry).clone();
+                    self.resume_with(retry)
+                }
+                _ => Vec::new(),
+            },
+            Event::Resumed | Event::BudgetExtended => match &self.state {
+                State::Suspended { retry, .. } => {
+                    let retry = (**retry).clone();
+                    self.errors = 0;
+                    self.resume_with(retry)
+                }
+                _ => Vec::new(),
+            },
+            Event::ModelReplied { op, reply } => {
+                if self.state != State::Thinking || op != self.op(0) {
+                    return Vec::new();
+                }
+                self.on_reply(reply)
+            }
+            Event::ModelFailed { op, error } => {
+                if self.state != State::Thinking || op != self.op(0) {
+                    return Vec::new();
+                }
+                if error.retryable && (self.attempt as usize) < RETRY_MS.len() {
+                    let ms = RETRY_MS[self.attempt as usize];
+                    self.attempt += 1;
+                    let effect = self.invoke();
+                    return vec![Effect::RetryAfter {
+                        ms,
+                        effect: Box::new(effect),
+                    }];
+                }
+                self.attempt += 1;
+                let retry = self.invoke();
+                self.suspend(Waiting::Attention, None, retry)
+            }
+            Event::ModelDenied {
+                op,
+                request,
+                reason,
+            } => {
+                if self.state != State::Thinking || op != self.op(0) {
+                    return Vec::new();
+                }
+                let retry = self.invoke();
+                self.denied(request, &reason, retry)
+            }
+            Event::ToolSettled { op, state } => self.on_tool(op, state),
+        }
+    }
+
+    fn resume_with(&mut self, retry: Effect) -> Vec<Effect> {
+        self.state = match &retry {
+            Effect::InvokeModel(_) => State::Thinking,
+            _ => State::Acting,
+        };
+        vec![retry]
+    }
+
+    /// Un refus du cœur. Temporaire (`request` = 0) : attendre la reprise ;
+    /// tâche arrêtée : finir.
+    fn denied(&mut self, request: RequestId, reason: &str, retry: Effect) -> Vec<Effect> {
+        if reason.contains("tâche arrêtée") {
+            return self.finish(Outcome::Cancelled);
+        }
+        if request == 0 {
+            let why = if reason.contains("pause") {
+                Waiting::Paused
+            } else {
+                Waiting::Budget
+            };
+            return self.suspend(why, None, retry);
+        }
+        self.suspend(Waiting::Attention, None, retry)
+    }
+
+    fn on_reply(&mut self, reply: ChatReply) -> Vec<Effect> {
+        self.messages.push(reply.message.clone());
+        let calls: Vec<(String, String, String)> = reply
+            .message
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                } => Some((id.clone(), name.clone(), arguments.clone())),
+                _ => None,
+            })
+            .collect();
+        let closing = self.config.max_turns > 0 && self.turn >= self.config.max_turns;
+        if calls.is_empty() || closing {
+            if reply.stop == StopReason::MaxTokens && !closing {
+                self.messages.push(Message::text(
+                    Role::User,
+                    "[Réponse coupée] Ta réponse dépassait la limite : continue, plus court.",
+                ));
+                return self.next_turn();
+            }
+            let summary = reply.message.joined_text();
+            self.state = State::Finished(Outcome::Done);
+            return vec![Effect::Complete { summary }];
+        }
+        self.slots.clear();
+        let mut malformed = 0;
+        for (rank, (call_id, name, raw)) in calls.into_iter().enumerate() {
+            let mut slot = Slot {
+                call_id,
+                call: None,
+                read_only: false,
+                result: None,
+            };
+            if rank >= self.config.max_tool_calls {
+                slot.result = Some((
+                    format!(
+                        "non exécuté : au plus {} appels d'outils par tour",
+                        self.config.max_tool_calls
+                    ),
+                    true,
+                ));
+            } else if let Some(spec) = self.config.tools.iter().find(|t| t.name == name) {
+                match parse_arguments(&raw) {
+                    Ok(arguments) => {
+                        slot.read_only = spec.read_only;
+                        slot.call = Some(ToolCall {
+                            op: self.op(rank + 1),
+                            reason: reply.message.joined_text().chars().take(300).collect(),
+                            name,
+                            arguments,
+                        });
+                    }
+                    Err(e) => {
+                        malformed += 1;
+                        slot.result =
+                            Some((format!("arguments illisibles (JSON attendu) : {e}"), true));
+                    }
+                }
+            } else {
+                malformed += 1;
+                let known: Vec<&str> = self.config.tools.iter().map(|t| t.name.as_str()).collect();
+                slot.result = Some((
+                    format!(
+                        "outil inconnu : {name} ; outils disponibles : {}",
+                        known.join(", ")
+                    ),
+                    true,
+                ));
+            }
+            self.slots.push(slot);
+        }
+        if malformed > 0 {
+            self.errors += 1;
+        }
+        self.state = State::Acting;
+        self.dispatch()
+    }
+
+    /// Lance ce qui reste à lancer : d'abord toutes les lectures ensemble,
+    /// puis les écritures une à une, dans l'ordre du modèle.
+    fn dispatch(&mut self) -> Vec<Effect> {
+        let reads: Vec<ToolCall> = self
+            .slots
+            .iter()
+            .filter(|s| s.result.is_none() && s.read_only)
+            .filter_map(|s| s.call.clone())
+            .collect();
+        if !reads.is_empty() {
+            return vec![Effect::CallTools(reads)];
+        }
+        if let Some(write) = self
+            .slots
+            .iter()
+            .find(|s| s.result.is_none())
+            .and_then(|s| s.call.clone())
+        {
+            return vec![Effect::CallTool(write)];
+        }
+        // Tous les appels ont un résultat : tour suivant, sauf après trop
+        // d'erreurs de suite (l'utilisateur regarde d'abord).
+        self.close_turn();
+        if self.errors >= self.config.max_errors {
+            self.turn += 1;
+            self.attempt = 0;
+            let retry = self.invoke();
+            return self.suspend(Waiting::Attention, None, retry);
+        }
+        self.next_turn()
+    }
+
+    /// Ajoute les résultats du tour à l'historique, dans l'ordre des appels.
+    fn close_turn(&mut self) {
+        let parts: Vec<Part> = self
+            .slots
+            .drain(..)
+            .map(|s| {
+                let (content, is_error) = s.result.unwrap_or_else(|| ("non exécuté".into(), true));
+                Part::ToolResult {
+                    id: s.call_id,
+                    content,
+                    is_error,
+                }
+            })
+            .collect();
+        if !parts.is_empty() {
+            self.messages.push(Message {
+                role: Role::Tool,
+                parts,
+            });
+        }
+    }
+
+    fn on_tool(&mut self, op: String, state: ToolState) -> Vec<Effect> {
+        if self.state != State::Acting {
+            return Vec::new();
+        }
+        let Some(index) = self
+            .slots
+            .iter()
+            .position(|s| s.result.is_none() && s.call.as_ref().is_some_and(|c| c.op == op))
+        else {
+            return Vec::new();
+        };
+        let call = self.slots[index].call.clone().expect("appel");
+        let read_only = self.slots[index].read_only;
+        let result = match state {
+            ToolState::Done { output } => {
+                self.errors = 0;
+                (output.content, output.is_error)
+            }
+            ToolState::Invalid { message } => {
+                self.errors += 1;
+                (message, true)
+            }
+            ToolState::Indeterminate { message } => (message, true),
+            ToolState::Pending { request, .. } => {
+                let retry = Effect::CallTool(call);
+                return self.suspend(Waiting::Approval, Some(request), retry);
+            }
+            ToolState::Denied { request, reason } => {
+                if request == 0 || reason.contains("tâche arrêtée") {
+                    let retry = Effect::CallTool(call);
+                    return self.denied(request, &reason, retry);
+                }
+                // Refus de la politique ou de l'utilisateur : le modèle replanifie.
+                if !read_only {
+                    for s in self
+                        .slots
+                        .iter_mut()
+                        .skip(index + 1)
+                        .filter(|s| s.result.is_none() && !s.read_only)
+                    {
+                        s.result = Some((
+                            "non exécuté : l'action précédente a été refusée".into(),
+                            true,
+                        ));
+                    }
+                }
+                (format!("refusé : {reason}"), true)
+            }
+        };
+        self.note_repeat(&call, &result.0);
+        self.slots[index].result = Some(result);
+        // Des lectures du même lot sont peut-être encore en vol.
+        if self
+            .slots
+            .iter()
+            .any(|s| s.result.is_none() && s.read_only && s.call.is_some())
+        {
+            return Vec::new();
+        }
+        self.dispatch()
+    }
+
+    /// Au troisième appel identique avec le même résultat, le dire au modèle.
+    fn note_repeat(&mut self, call: &ToolCall, result: &str) {
+        let key = format!("{}|{}|{}", call.name, call.arguments, result);
+        self.recent.push(key.clone());
+        if self.recent.len() > 12 {
+            self.recent.remove(0);
+        }
+        if self.recent.iter().filter(|k| **k == key).count() == 3 {
+            self.messages.push(Message::text(
+                Role::User,
+                format!("[Répétition] Tu as appelé {} trois fois avec le même résultat : change d'approche.", call.name),
+            ));
+        }
+    }
+
+    /// Compaction, niveau 1 (sans modèle) : au-delà de 70 % de la fenêtre,
+    /// les résultats d'outils des anciens tours sont retirés, une seule fois
+    /// (chaque changement du début du contexte casse le cache du modèle).
+    fn compact(&mut self) {
+        if self.compacted || self.config.context_window == 0 {
+            return;
+        }
+        let chars: usize = self.messages.iter().map(Message::chars).sum();
+        if (chars as u64) / 3 * 10 < self.config.context_window * 7 {
+            return;
+        }
+        let tool_messages: Vec<usize> = self
+            .messages
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.role == Role::Tool)
+            .map(|(i, _)| i)
+            .collect();
+        let keep = tool_messages.len().saturating_sub(6);
+        for &i in &tool_messages[..keep] {
+            for part in &mut self.messages[i].parts {
+                if let Part::ToolResult { content, .. } = part {
+                    *content = "[résultat retiré ; relancer l'outil au besoin]".into();
+                }
+            }
+        }
+        self.compacted = true;
+    }
+}
+
+/// Lit les arguments d'un appel. Une seule réparation : retirer les clôtures
+/// de code et le texte autour de l'objet.
+fn parse_arguments(raw: &str) -> Result<Value, String> {
+    let raw = if raw.trim().is_empty() { "{}" } else { raw };
+    match serde_json::from_str::<Value>(raw) {
+        Ok(v @ Value::Object(_)) => Ok(v),
+        Ok(_) => Err("un objet JSON est attendu".into()),
+        Err(first) => {
+            let (Some(start), Some(end)) = (raw.find('{'), raw.rfind('}')) else {
+                return Err(first.to_string());
+            };
+            serde_json::from_str::<Value>(&raw[start..=end])
+                .ok()
+                .filter(Value::is_object)
+                .ok_or_else(|| first.to_string())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hubio_protocol::model::{Location, Usage};
+    use hubio_protocol::protocol::{Labels, ToolOutput};
+
+    fn config() -> LoopConfig {
+        LoopConfig::new(
+            7,
+            "Range mes téléchargements",
+            "Tu ranges des fichiers.",
+            vec![
+                ToolSpec {
+                    name: "fs_list".into(),
+                    read_only: true,
+                },
+                ToolSpec {
+                    name: "fs_move".into(),
+                    read_only: false,
+                },
+            ],
+        )
+    }
+
+    fn reply(parts: Vec<Part>) -> ChatReply {
+        let stop = if parts.iter().any(|p| matches!(p, Part::ToolCall { .. })) {
+            StopReason::ToolCalls
+        } else {
+            StopReason::End
+        };
+        ChatReply {
+            message: Message {
+                role: Role::Assistant,
+                parts,
+            },
+            stop,
+            usage: Usage::default(),
+            model: "m".into(),
+            location: Location::Local,
+        }
+    }
+
+    fn call(id: &str, name: &str, args: &str) -> Part {
+        Part::ToolCall {
+            id: id.into(),
+            name: name.into(),
+            arguments: args.into(),
+        }
+    }
+
+    fn done(content: &str) -> ToolState {
+        ToolState::Done {
+            output: ToolOutput {
+                content: content.into(),
+                is_error: false,
+                truncated: false,
+                labels: Labels::default(),
+            },
+        }
+    }
+
+    #[test]
+    fn reads_go_together_then_writes_one_by_one() {
+        let mut l = Loop::new(config());
+        let e = l.step(Event::Start);
+        assert!(matches!(&e[0], Effect::InvokeModel(r) if r.op == "7.1.0" && r.with_tools));
+        let e = l.step(Event::ModelReplied {
+            op: "7.1.0".into(),
+            reply: reply(vec![
+                call(
+                    "a",
+                    "fs_move",
+                    r#"{"from":"~/Downloads/a.pdf","to":"~/Documents"}"#,
+                ),
+                call("b", "fs_list", r#"{"path":"~/Downloads"}"#),
+                call("c", "fs_list", "```json\n{\"path\":\"~/Documents\"}\n```"),
+            ]),
+        });
+        let Effect::CallTools(reads) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_eq!(
+            reads.iter().map(|c| c.op.as_str()).collect::<Vec<_>>(),
+            ["7.1.2", "7.1.3"]
+        );
+        assert!(
+            l.step(Event::ToolSettled {
+                op: "7.1.2".into(),
+                state: done("[]")
+            })
+            .is_empty()
+        );
+        let e = l.step(Event::ToolSettled {
+            op: "7.1.3".into(),
+            state: done("[]"),
+        });
+        assert!(matches!(&e[0], Effect::CallTool(c) if c.op == "7.1.1"));
+        let e = l.step(Event::ToolSettled {
+            op: "7.1.1".into(),
+            state: ToolState::Pending {
+                request: 4,
+                reason: "écrire".into(),
+            },
+        });
+        assert_eq!(e, vec![Effect::Wait]);
+        // Une autre demande résolue ne réveille rien.
+        assert!(l.step(Event::Resolved { request: 3 }).is_empty());
+        let e = l.step(Event::Resolved { request: 4 });
+        assert!(matches!(&e[0], Effect::CallTool(c) if c.op == "7.1.1"));
+        let e = l.step(Event::ToolSettled {
+            op: "7.1.1".into(),
+            state: done("{}"),
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!()
+        };
+        assert_eq!(r.op, "7.2.0");
+        // Chaque appel a exactement un résultat, dans l'ordre du modèle.
+        let last = r.messages.last().unwrap();
+        assert_eq!(last.role, Role::Tool);
+        let ids: Vec<&str> = last
+            .parts
+            .iter()
+            .map(|p| match p {
+                Part::ToolResult { id, .. } => id.as_str(),
+                _ => "",
+            })
+            .collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+        let e = l.step(Event::ModelReplied {
+            op: "7.2.0".into(),
+            reply: reply(vec![Part::Text {
+                text: "Rangé.".into(),
+            }]),
+        });
+        assert_eq!(
+            e,
+            vec![Effect::Complete {
+                summary: "Rangé.".into()
+            }]
+        );
+        assert_eq!(l.state(), &State::Finished(Outcome::Done));
+    }
+
+    #[test]
+    fn unknown_tools_and_bad_json_become_error_results() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let e = l.step(Event::ModelReplied {
+            op: "7.1.0".into(),
+            reply: reply(vec![
+                call("a", "fs_delete", "{}"),
+                call("b", "fs_move", "pas du json"),
+            ]),
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        let text = format!("{:?}", r.messages.last().unwrap());
+        assert!(text.contains("outil inconnu : fs_delete"));
+        assert!(text.contains("arguments illisibles"));
+    }
+
+    #[test]
+    fn retryable_failures_back_off_then_wait_for_the_user() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let error = ModelError {
+            retryable: true,
+            detail: "surcharge".into(),
+            sent: false,
+            usage: None,
+        };
+        let mut op = "7.1.0".to_string();
+        for (i, ms) in [1_000, 4_000, 16_000].into_iter().enumerate() {
+            let e = l.step(Event::ModelFailed {
+                op: op.clone(),
+                error: error.clone(),
+            });
+            let Effect::RetryAfter { ms: wait, effect } = &e[0] else {
+                panic!("{e:?}")
+            };
+            assert_eq!(*wait, ms);
+            let Effect::InvokeModel(r) = &**effect else {
+                panic!()
+            };
+            assert_eq!(r.op, format!("7.1.0r{}", i + 1));
+            op = r.op.clone();
+        }
+        let e = l.step(Event::ModelFailed { op, error });
+        assert_eq!(e, vec![Effect::Wait]);
+        assert!(matches!(
+            l.state(),
+            State::Suspended {
+                reason: Waiting::Attention,
+                ..
+            }
+        ));
+        let e = l.step(Event::Resumed);
+        assert!(matches!(&e[0], Effect::InvokeModel(_)));
+    }
+
+    #[test]
+    fn a_paused_task_waits_and_retries_the_same_op() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let e = l.step(Event::ModelDenied {
+            op: "7.1.0".into(),
+            request: 0,
+            reason: "tâche en pause".into(),
+        });
+        assert_eq!(e, vec![Effect::Wait]);
+        let e = l.step(Event::Resumed);
+        assert!(matches!(&e[0], Effect::InvokeModel(r) if r.op == "7.1.0"));
+        let e = l.step(Event::ModelDenied {
+            op: "7.1.0".into(),
+            request: 0,
+            reason: "tâche arrêtée".into(),
+        });
+        assert!(e.is_empty());
+        assert_eq!(l.state(), &State::Finished(Outcome::Cancelled));
+    }
+
+    #[test]
+    fn the_last_turn_has_no_tools() {
+        let mut c = config();
+        c.max_turns = 2;
+        let mut l = Loop::new(c);
+        l.step(Event::Start);
+        let e = l.step(Event::ModelReplied {
+            op: "7.1.0".into(),
+            reply: reply(vec![call("a", "fs_list", "{}")]),
+        });
+        let Effect::CallTools(reads) = &e[0] else {
+            panic!()
+        };
+        let e = l.step(Event::ToolSettled {
+            op: reads[0].op.clone(),
+            state: done("[]"),
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!()
+        };
+        assert!(!r.with_tools);
+        assert!(
+            r.messages
+                .last()
+                .unwrap()
+                .joined_text()
+                .starts_with("[Dernier tour]")
+        );
+        // Même s'il appelle un outil, la boucle conclut.
+        let e = l.step(Event::ModelReplied {
+            op: "7.2.0".into(),
+            reply: reply(vec![call("b", "fs_list", "{}")]),
+        });
+        assert!(matches!(&e[0], Effect::Complete { .. }));
+    }
+
+    #[test]
+    fn a_denied_write_skips_the_next_writes() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let e = l.step(Event::ModelReplied {
+            op: "7.1.0".into(),
+            reply: reply(vec![call("a", "fs_move", "{}"), call("b", "fs_move", "{}")]),
+        });
+        assert!(matches!(&e[0], Effect::CallTool(c) if c.op == "7.1.1"));
+        let e = l.step(Event::ToolSettled {
+            op: "7.1.1".into(),
+            state: ToolState::Denied {
+                request: 2,
+                reason: "règle".into(),
+            },
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        let text = format!("{:?}", r.messages.last().unwrap());
+        assert!(text.contains("refusé : règle"));
+        assert!(text.contains("non exécuté : l'action précédente a été refusée"));
+    }
+}
