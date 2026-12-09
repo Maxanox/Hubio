@@ -17,7 +17,17 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
 
+mod help;
 mod style;
+
+/// Les exemples de l'aide générale.
+const EXAMPLES: &[(&str, &str)] = &[
+    ("doctor", "See which tools are missing"),
+    ("image --no-servo", "Build the image without Servo (faster)"),
+    ("vm", "Boot the image in QEMU"),
+    ("demo headless", "Run the demo in text mode"),
+    ("bench models/*.gguf --trials 5", "Benchmark local models"),
+];
 
 const BIN: &str = "hubio-dev-cli";
 
@@ -26,18 +36,7 @@ const BIN: &str = "hubio-dev-cli";
     name = BIN,
     version,
     styles = style::help_styles(),
-    about = "Hubio development CLI",
-    long_about = "Hubio development CLI: system image, QEMU VM, demo, model bench, WASM \
-                  components, UI and checks.\n\n\
-                  Without installing: `cargo dev <command>` from the repository.\n\
-                  Installed (`cargo install --path crates/hubio-dev-cli`): `hubio-dev-cli <command>` \
-                  from any folder of the repository (or set HUBIO_ROOT).",
-    after_help = "Examples:\n  \
-                  hubio-dev-cli doctor\n  \
-                  hubio-dev-cli image --no-servo\n  \
-                  hubio-dev-cli vm\n  \
-                  hubio-dev-cli demo headless\n  \
-                  hubio-dev-cli bench models/*.gguf --trials 5"
+    about = "Hubio development CLI: system image, QEMU VM, demo, model bench and checks",
 )]
 struct Cli {
     #[command(subcommand)]
@@ -181,7 +180,12 @@ struct Check {
 }
 
 fn main() -> ExitCode {
-    match run_cli(Cli::parse()) {
+    let args: Vec<OsString> = std::env::args_os().collect();
+    if let Some(path) = help::requested(&Cli::command(), &args) {
+        help::print(&Cli::command(), &path, EXAMPLES);
+        return ExitCode::SUCCESS;
+    }
+    match run_cli(Cli::parse_from(args)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             style::error(&format!("{e:#}"));
