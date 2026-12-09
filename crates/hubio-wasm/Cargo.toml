@@ -1,0 +1,25 @@
+[package]
+name = "hubio-wasm"
+description = "Runtime des composants WASM de Hubio (Wasmtime, component model) : outils fournis par des composants, gouvernés par les capabilities"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+hubio-manifest.workspace = true
+hubio-tools.workspace = true
+cap-std = "4.0.3"
+serde_json.workspace = true
+thiserror.workspace = true
+# Wasmtime 36 est une version LTS (maintenue deux ans) compatible avec la
+# version minimale de Rust du dépôt. Pas de WASI : un composant n'a aucun
+# accès ambiant.
+wasmtime = { version = "36.0", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

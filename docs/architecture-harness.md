@@ -647,7 +647,7 @@ Reprise :
 
 ### 5.1 Déclaration
 
-Un outil est une fonction Rust dans `hubio-tools`, fournie par le système. Un agent ne peut pas en apporter (pas avant les composants Wasm).
+Un outil est une fonction Rust dans `hubio-tools`, fournie par le système, ou un outil exporté par un composant WASM (phase 2, voir [composants-wasm.md](composants-wasm.md)). Un agent ne peut pas en apporter lui-même.
 
 ```rust
 pub trait Tool: Send + Sync {
@@ -1018,7 +1018,7 @@ Taille : S ≈ 2 à 3 jours, M ≈ 1 semaine, L ≈ 2 semaines, pour une personn
 |---|---|---|
 | Harnesses tiers via ACP (goose d'abord) | Demande Landlock, relais de modèle par unité, serveur MCP | Identité par unité (étape 1) ; modeld sait déjà servir un pair identifié |
 | MCP (`rmcp`), dans les deux sens | Spec qui bouge ; pas nécessaire à la boucle | Le trait `Tool` suffit à envelopper un outil MCP plus tard |
-| Outils et agents en Wasm (Wasmtime, WIT) | Phase 2 de la feuille de route | `wit/hubio.wit` tenu à jour ; `Tool` proche d'une fonction WIT |
+| Agents en Wasm | Phase 2, après les outils | Les outils WASM sont faits : `crates/hubio-wasm`, [composants-wasm.md](composants-wasm.md) |
 | RAG, embeddings, mémoire longue | À rediscuter, noté dans l'état de l'art | Rien |
 | Sous-agents et délégation | Multi-agents hors périmètre | `op-id` et journal par tâche se prêtent à des tâches filles |
 | Outils Web (`web_fetch`, `web_search`) | Demandent un service réseau séparé | Étiquette `untrusted` et effet `external` déjà dans les types |

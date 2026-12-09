@@ -235,6 +235,8 @@ pub struct Core {
     pub(crate) reported: std::collections::BTreeSet<RequestId>,
     /// Le courtier : outils, racine des données, opérations connues.
     pub(crate) broker: Broker,
+    /// Le moteur des composants WASM, créé au premier composant chargé.
+    wasm: Option<hubio_wasm::Runtime>,
     /// Le relais des appels de modèle.
     pub(crate) models: Models,
 }
@@ -285,6 +287,7 @@ impl Core {
             seq: 0,
             reported: std::collections::BTreeSet::new(),
             broker: Broker::default(),
+            wasm: None,
             models: Models::default(),
         }
     }
@@ -320,10 +323,16 @@ impl Core {
 
     /// Charge tous les `<id>/hubio.toml` directement sous `dir`. Le dossier
     /// d'un composant porte son identifiant.
+    ///
+    /// Un composant WASM (`entry = "….wasm"`) est compilé et ses outils
+    /// rejoignent le registre du courtier (voir `crates/hubio-wasm`). Un
+    /// composant invalide est écarté avec un message : il ne doit pas
+    /// empêcher le cœur de démarrer.
     pub fn load_components(&mut self, dir: impl AsRef<Path>) -> anyhow::Result<usize> {
         let mut n = 0;
-        for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
+        let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
             let path = entry.path().join("hubio.toml");
             if path.is_file() {
                 let manifest = Manifest::from_path(&path)?;
@@ -333,11 +342,42 @@ impl Core {
                     path.display(),
                     manifest.id
                 );
+                if hubio_wasm::Runtime::is_wasm(&manifest)
+                    && let Err(e) = self.load_wasm(&entry.path(), &manifest)
+                {
+                    eprintln!("hubiod : composant {} écarté : {e:#}", manifest.id);
+                    continue;
+                }
                 self.register(manifest);
                 n += 1;
             }
         }
         Ok(n)
+    }
+
+    /// Compile un composant WASM et ajoute ses outils au registre. Tout ou
+    /// rien : un outil refusé écarte le composant entier.
+    fn load_wasm(&mut self, dir: &Path, manifest: &Manifest) -> anyhow::Result<()> {
+        if self.wasm.is_none() {
+            self.wasm = Some(hubio_wasm::Runtime::new()?);
+        }
+        let tools = self.wasm.as_ref().expect("créé").load(dir, manifest)?;
+        let registry = std::sync::Arc::get_mut(&mut self.broker.registry).ok_or_else(|| {
+            anyhow::anyhow!(
+                "le registre des outils est déjà en service : charger les composants avant"
+            )
+        })?;
+        for tool in &tools {
+            anyhow::ensure!(
+                registry.get(tool.name()).is_none(),
+                "l'outil {} existe déjà",
+                tool.name()
+            );
+        }
+        for tool in tools {
+            registry.try_add(tool).map_err(|e| anyhow::anyhow!(e))?;
+        }
+        Ok(())
     }
 
     /// Premier temps du traitement, sous verrou. Ne fait aucune entrée-sortie

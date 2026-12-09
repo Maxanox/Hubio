@@ -4,3 +4,4 @@
 /.ci-cache
 /os/prebuilt/*
 !/os/prebuilt/README.md
+/components/*/source/target

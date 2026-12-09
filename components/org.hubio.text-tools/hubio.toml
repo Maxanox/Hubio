@@ -1,0 +1,14 @@
+# Premier composant WASM de Hubio : des outils de texte que le cœur présente
+# aux agents (champ provides). Il ne voit que les fichiers que chaque appel
+# a le droit de toucher, et jamais au-delà des capabilities ci-dessous.
+# Source dans source/, construite par scripts/build-components.sh.
+id = "org.hubio.text-tools"
+name = "Outils de texte"
+version = "0.1.0"
+kind = "service"
+entry = "text_tools.wasm"
+capabilities = [
+  "fs:~/Documents:read",
+  "fs:~/Documents/Notes:write",
+]
+provides = ["tool:text_stats", "tool:markdown_outline", "tool:text_slug"]
