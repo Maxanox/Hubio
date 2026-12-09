@@ -16,7 +16,7 @@
 //! et `extend_budget` la relance.
 //!
 //! Ce module vit dans `hubio-protocol` parce que ces calculs sont purs : le
-//! cœur les applique, et `hubio-events` en a besoin pour suivre les limites
+//! cœur les applique, et `hubio-agent-events` en a besoin pour suivre les limites
 //! d'une tâche sans dépendre du cœur.
 
 use serde::{Deserialize, Serialize};

@@ -1,2 +1,2 @@
 export * from './core.js';
-export * from './events.js';
+export * from './agent-events.js';

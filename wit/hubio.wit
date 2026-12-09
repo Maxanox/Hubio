@@ -191,12 +191,12 @@ interface types {
     }
 }
 
-/// Le fil d'une tâche, pour l'interface : protocole d'événements inspiré
-/// d'AG-UI (crate `hubio-events`, guide `docs/evenements.md`). Le cœur le
+/// Ce que fait un agent sur une tâche, pour l'interface : protocole d'événements des agents, inspiré
+/// d'AG-UI (crate `hubio-agent-events`, guide `docs/evenements-agents.md`). Le cœur le
 /// tire du journal de la tâche ; un agent n'y écrit jamais directement.
 /// En JSON, chaque événement est un objet à plat : `seq`, `ts-ms`, `task`,
 /// un champ `type` (le cas de `event-kind`, en snake_case) et ses champs.
-interface events {
+interface agent-events {
     use types.{task-id, request-id, seq, budget, resolution};
 
     /// Version du protocole d'événements.
@@ -325,7 +325,7 @@ interface component {
 /// Ce que l'interface de l'utilisateur peut demander au cœur.
 interface user {
     use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry, seq, task-event, resolution, peer, budget};
-    use events.{stream-page};
+    use agent-events.{stream-page};
 
     whoami: func() -> peer;
     /// En JSON, `budget` accepte aussi un nombre (= des actions).
@@ -344,7 +344,7 @@ interface user {
     task-events: func(task: task-id, after: seq, limit: u32) -> result<list<task-event>, string>;
     /// Attente longue sur toutes les tâches.
     wait-events: func(after: seq, timeout-ms: u32) -> list<task-event>;
-    /// Le fil d'une tâche (interface `events`). Avec `timeout-ms`, attend
+    /// Le fil d'une tâche (interface `agent-events`). Avec `timeout-ms`, attend
     /// qu'il se passe quelque chose.
     task-stream: func(task: task-id, after: seq, limit: u32, timeout-ms: u32) -> result<stream-page, string>;
     audit-tail: func(limit: u32) -> list<audit-entry>;
