@@ -7,6 +7,7 @@ version = "0.1.0"
 kind = "agent"
 entry = "bin/file-sorter"
 capabilities = [
+  "fs:~/Downloads:list",
   "fs:~/Downloads:read",
   "fs:~/Downloads:move",
   "fs:~/Documents:write",

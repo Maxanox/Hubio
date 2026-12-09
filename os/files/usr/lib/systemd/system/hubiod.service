@@ -2,10 +2,16 @@
 Description=Hubio : cœur (capabilities, tâches, audit)
 
 [Service]
-ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share/hubio/components --audit /var/lib/hubio/audit.jsonl --state /var/lib/hubio
+# Racine des données de l'utilisateur, où le cœur exécute les outils des
+# agents (le courtier) : pour le prototype, un dossier de démonstration où
+# quelques fichiers sont déposés au premier démarrage. Les agents n'y ont
+# aucun accès direct.
+ExecStartPre=/usr/libexec/hubio/seed-demo-home /var/lib/hubio/home
+ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share/hubio/components --audit /var/lib/hubio/audit.jsonl --state /var/lib/hubio --home /var/lib/hubio/home
 RuntimeDirectory=hubio
 StateDirectory=hubio
-# Bac à sable systemd : le cœur n'a besoin que de son état et de sa socket.
+# Bac à sable systemd : le cœur n'a besoin que de son état (journal, données
+# de l'utilisateur) et de sa socket.
 User=hubiod
 Group=hubio
 # La socket doit être joignable par le groupe hubio (le shell), pas par les autres.

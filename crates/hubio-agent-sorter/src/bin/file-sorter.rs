@@ -1,46 +1,41 @@
 //! `file-sorter` : l'agent de rangement.
 //!
 //! ```text
-//! file-sorter [--socket CHEMIN] [--home DOSSIER]
+//! file-sorter [--socket CHEMIN]
 //! ```
+//!
+//! Il n'a besoin que de la socket du cœur : c'est le cœur qui touche aux
+//! fichiers (dans sa racine des données, `hubiod --home`).
 
 use hubio_agent_sorter::{Agent, Config};
 use hubio_protocol::client::CoreClient;
 
 fn main() -> anyhow::Result<()> {
     let mut socket = hubio_protocol::client::default_socket();
-    // HOME n'est lu que si --home manque : un service systemd n'a pas de HOME.
-    let mut home: Option<std::path::PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        let mut value = || {
-            args.next()
-                .ok_or_else(|| anyhow::anyhow!("{arg} attend une valeur"))
-        };
         match arg.as_str() {
-            "--socket" => socket = value()?.into(),
-            "--home" => home = Some(value()?.into()),
+            "--socket" => {
+                socket = args
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("--socket attend une valeur"))?
+                    .into()
+            }
             "-h" | "--help" => {
-                println!("file-sorter [--socket CHEMIN] [--home DOSSIER]");
+                println!("file-sorter [--socket CHEMIN]");
                 return Ok(());
             }
             other => anyhow::bail!("argument inconnu : {other}"),
         }
     }
 
-    let home = match home {
-        Some(home) => home,
-        None => std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .ok_or_else(|| anyhow::anyhow!("HOME n'est pas défini ; passez --home"))?,
-    };
-
     let client = CoreClient::connect(&socket)
         .map_err(|e| anyhow::anyhow!("cœur injoignable sur {} : {e}", socket.display()))?;
+    let config = Config::default();
     eprintln!(
-        "file-sorter : range {}/Downloads, en attente de tâches",
-        home.display()
+        "file-sorter : range {} (par le cœur), en attente de tâches",
+        config.source
     );
-    Agent::new(client, Config::new(home)).serve()
+    Agent::new(client, config).serve()
 }

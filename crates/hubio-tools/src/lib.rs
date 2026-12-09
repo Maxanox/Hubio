@@ -1,0 +1,364 @@
+//! Outils que le cœur Hubio exécute pour les agents.
+//!
+//! Un agent natif n'a ni fichier ni réseau : il demande au cœur d'appeler un
+//! outil (`call_tool`), et c'est le cœur qui l'exécute après avoir vérifié
+//! les droits. Cette crate fournit le registre et les outils :
+//!
+//! - chaque outil déclare un schéma JSON de ses arguments (généré par
+//!   `schemars` depuis une structure Rust ; ses commentaires deviennent les
+//!   descriptions que lit le modèle), validé par `jsonschema` ;
+//! - [`Tool::required`] calcule, **sans entrée-sortie**, les capabilities
+//!   qu'exige un appel précis (le cœur l'appelle sous verrou) ;
+//! - [`Tool::run`] exécute, hors verrou, dans la racine des données de
+//!   l'utilisateur ouverte avec `cap-std` : impossible d'en sortir, ni par
+//!   `..` ni par un lien symbolique.
+//!
+//! Les chemins s'écrivent comme dans les manifestes : `~/Downloads/a.pdf`.
+//! `~` est la racine des données de l'utilisateur, résolue par le cœur.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use hubio_manifest::Capability;
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+mod fs;
+
+/// Taille maximale d'un résultat rendu à l'agent.
+pub const MAX_OUTPUT: usize = 16 * 1024;
+
+/// Ce que fait un outil, pour l'ordonnancement et la politique.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolEffect {
+    /// Lit seulement : peut être rejoué sans risque.
+    Read,
+    /// Modifie l'état de la machine.
+    Write,
+    /// Fait sortir quelque chose de la machine (aucun pour l'instant).
+    External,
+}
+
+/// Étiquettes de flux d'information portées par un résultat (posées par
+/// les règles de l'étape 7 du plan du harness ; vides pour l'instant).
+pub use hubio_protocol::protocol::Labels;
+
+/// Comment défaire une écriture.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum UndoEntry {
+    /// Remettre `to` à l'emplacement `from` (chemins en `~/…`).
+    MoveBack { from: String, to: String },
+    /// Supprimer un fichier ou un dossier vide créé par l'outil.
+    Remove { path: String },
+}
+
+/// Résultat d'une exécution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolRun {
+    pub output: String,
+    pub labels: Labels,
+    pub undo: Option<UndoEntry>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ToolError {
+    /// Arguments refusés : le texte est fait pour le modèle.
+    #[error("{0}")]
+    Invalid(String),
+    /// Échec à l'exécution (fichier absent, droits…).
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl From<std::io::Error> for ToolError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Failed(e.to_string())
+    }
+}
+
+/// Le contexte d'exécution : la racine des données de l'utilisateur.
+pub struct ToolContext {
+    home: cap_std::fs::Dir,
+}
+
+impl ToolContext {
+    /// Ouvre la racine. C'est le seul accès « ambiant » au système de
+    /// fichiers : tout le reste passe par ce dossier.
+    pub fn open(home: impl AsRef<Path>) -> std::io::Result<Self> {
+        let home = cap_std::fs::Dir::open_ambient_dir(home, cap_std::ambient_authority())?;
+        Ok(Self { home })
+    }
+
+    pub(crate) fn home(&self) -> &cap_std::fs::Dir {
+        &self.home
+    }
+}
+
+/// Un outil fourni par le système.
+pub trait Tool: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn description(&self) -> &'static str;
+    fn input_schema(&self) -> Value;
+    fn effect(&self) -> ToolEffect;
+    fn reversible(&self) -> bool {
+        false
+    }
+    /// Type et actions des capabilities que l'outil peut exiger, pour savoir
+    /// s'il a un sens pour un composant (`("fs", &["move", "write"])`).
+    fn needs(&self) -> (&'static str, &'static [&'static str]);
+    /// Les capabilities exigées par CET appel. Pure, sans entrée-sortie.
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError>;
+    /// Exécute l'appel, après autorisation.
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError>;
+    /// Après un plantage pendant une écriture : l'appel a-t-il eu lieu ?
+    /// `None` : on ne sait pas le dire.
+    fn already_done(&self, _ctx: &ToolContext, _args: &Value) -> Option<ToolRun> {
+        None
+    }
+}
+
+/// La description d'un outil telle que la voit un agent (ou un modèle).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolInfo {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+    pub effect: ToolEffect,
+    pub reversible: bool,
+}
+
+struct Entry {
+    tool: Arc<dyn Tool>,
+    validator: jsonschema::Validator,
+}
+
+/// Le registre des outils du système.
+pub struct Registry {
+    tools: BTreeMap<&'static str, Entry>,
+}
+
+impl Registry {
+    /// Les outils de la première version : fichiers seulement.
+    pub fn standard() -> Self {
+        let mut registry = Self {
+            tools: BTreeMap::new(),
+        };
+        for tool in fs::tools() {
+            registry.add(tool);
+        }
+        registry
+    }
+
+    pub fn add(&mut self, tool: Arc<dyn Tool>) {
+        let validator =
+            jsonschema::validator_for(&tool.input_schema()).expect("schéma d'outil valide");
+        self.tools.insert(tool.name(), Entry { tool, validator });
+    }
+
+    pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
+        self.tools.get(name).map(|e| Arc::clone(&e.tool))
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.tools.keys().copied()
+    }
+
+    pub fn info(&self, name: &str) -> Option<ToolInfo> {
+        self.tools.get(name).map(|e| ToolInfo {
+            name: e.tool.name().to_owned(),
+            description: e.tool.description().to_owned(),
+            input_schema: e.tool.input_schema(),
+            effect: e.tool.effect(),
+            reversible: e.tool.reversible(),
+        })
+    }
+
+    /// Vérifie les arguments contre le schéma de l'outil. L'erreur donne les
+    /// chemins fautifs, lisibles par un modèle (« /to_dir : … »).
+    pub fn validate(&self, name: &str, args: &Value) -> Result<(), String> {
+        let entry = self.tools.get(name).ok_or_else(|| {
+            let known: Vec<_> = self.tools.keys().copied().collect();
+            format!(
+                "outil inconnu : {name} ; outils disponibles : {}",
+                known.join(", ")
+            )
+        })?;
+        let errors: Vec<String> = entry
+            .validator
+            .iter_errors(args)
+            .map(|e| {
+                let path = e.instance_path().to_string();
+                if path.is_empty() {
+                    e.to_string()
+                } else {
+                    format!("{path} : {e}")
+                }
+            })
+            .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(format!(
+                "arguments invalides pour {name} : {}",
+                errors.join(" ; ")
+            ))
+        }
+    }
+}
+
+/// Le schéma JSON d'une structure d'arguments.
+pub(crate) fn schema_of<T: JsonSchema>() -> Value {
+    serde_json::to_value(schemars::schema_for!(T)).expect("schéma sérialisable")
+}
+
+/// Lit les arguments d'un outil.
+pub(crate) fn parse<T: DeserializeOwned>(args: &Value) -> Result<T, ToolError> {
+    serde_json::from_value(args.clone()).map_err(|e| ToolError::Invalid(e.to_string()))
+}
+
+/// Un chemin sous `~`, vérifié : pas de `..`, pas de chemin absolu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomePath {
+    /// Relatif à la racine (vide pour `~` lui-même).
+    relative: PathBuf,
+}
+
+impl HomePath {
+    pub fn parse(s: &str) -> Result<Self, ToolError> {
+        let rest = if s == "~" {
+            ""
+        } else {
+            s.strip_prefix("~/").ok_or_else(|| {
+                ToolError::Invalid(format!("chemin « {s} » : il doit commencer par ~/"))
+            })?
+        };
+        let mut relative = PathBuf::new();
+        for segment in rest.split('/') {
+            match segment {
+                "" | "." => {}
+                ".." => {
+                    return Err(ToolError::Invalid(format!(
+                        "chemin « {s} » : « .. » est interdit"
+                    )));
+                }
+                s if s.contains('\\') || s.contains('\0') => {
+                    return Err(ToolError::Invalid(format!(
+                        "chemin « {s} » : caractère interdit"
+                    )));
+                }
+                s => relative.push(s),
+            }
+        }
+        Ok(Self { relative })
+    }
+
+    /// Le chemin pour `cap-std` (`.` pour la racine).
+    pub fn relative(&self) -> &Path {
+        if self.relative.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            &self.relative
+        }
+    }
+
+    /// La forme `~/…`, normalisée.
+    pub fn tilde(&self) -> String {
+        if self.relative.as_os_str().is_empty() {
+            "~".to_owned()
+        } else {
+            format!("~/{}", self.relative.display())
+        }
+    }
+
+    pub fn join(&self, name: &str) -> Result<Self, ToolError> {
+        Self::parse(&format!("{}/{name}", self.tilde()))
+    }
+
+    pub fn file_name(&self) -> Option<&str> {
+        self.relative.file_name().and_then(|n| n.to_str())
+    }
+
+    /// La capability `fs:<chemin>:<action>`.
+    pub fn capability(&self, action: &str) -> Result<Capability, ToolError> {
+        Capability::new("fs", &self.tilde(), action).map_err(|e| ToolError::Invalid(e.to_string()))
+    }
+}
+
+/// Coupe un résultat trop long sur une frontière de caractère.
+pub fn truncate(mut output: String) -> (String, bool) {
+    if output.len() <= MAX_OUTPUT {
+        return (output, false);
+    }
+    let mut cut = MAX_OUTPUT;
+    while !output.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    output.truncate(cut);
+    (output, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_paths() {
+        let p = HomePath::parse("~/Downloads//./a.pdf").unwrap();
+        assert_eq!(p.tilde(), "~/Downloads/a.pdf");
+        assert_eq!(p.relative(), Path::new("Downloads/a.pdf"));
+        assert_eq!(HomePath::parse("~").unwrap().relative(), Path::new("."));
+        for bad in [
+            "/etc/passwd",
+            "~/../x",
+            "Downloads",
+            "~/a/../../b",
+            "~root/x",
+        ] {
+            assert!(HomePath::parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            p.capability("move").unwrap().to_string(),
+            "fs:~/Downloads/a.pdf:move"
+        );
+    }
+
+    #[test]
+    fn validation_errors_are_readable() {
+        let r = Registry::standard();
+        assert!(
+            r.validate(
+                "fs_move",
+                &serde_json::json!({"from": "~/a", "to_dir": "~/b"})
+            )
+            .is_ok()
+        );
+        let err = r
+            .validate("fs_move", &serde_json::json!({"from": "~/a"}))
+            .unwrap_err();
+        assert!(err.contains("to_dir"), "{err}");
+        let err = r
+            .validate(
+                "fs_move",
+                &serde_json::json!({"from": "~/a", "to_dir": "~/b", "x": 1}),
+            )
+            .unwrap_err();
+        assert!(err.contains("arguments invalides"), "{err}");
+        let err = r.validate("exec", &serde_json::json!({})).unwrap_err();
+        assert!(
+            err.contains("outil inconnu") && err.contains("fs_list"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn truncation_respects_utf8() {
+        let (out, cut) = truncate("é".repeat(MAX_OUTPUT));
+        assert!(cut);
+        assert!(out.len() <= MAX_OUTPUT);
+    }
+}

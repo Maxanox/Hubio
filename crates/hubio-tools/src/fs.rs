@@ -1,0 +1,592 @@
+//! Outils de fichiers. Chacun fait une seule chose courte, et toutes les
+//! écritures sont réversibles (rien n'est jamais écrasé ni supprimé).
+
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::Arc;
+
+use hubio_manifest::Capability;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::{
+    HomePath, Labels, Tool, ToolContext, ToolEffect, ToolError, ToolRun, UndoEntry, parse,
+    schema_of,
+};
+
+pub(crate) fn tools() -> Vec<Arc<dyn Tool>> {
+    vec![
+        Arc::new(FsList),
+        Arc::new(FsStat),
+        Arc::new(FsRead),
+        Arc::new(FsSearch),
+        Arc::new(FsMove),
+        Arc::new(FsWrite),
+        Arc::new(FsMkdir),
+    ]
+}
+
+fn run(output: Value) -> ToolRun {
+    ToolRun {
+        output: output.to_string(),
+        labels: Labels::default(),
+        undo: None,
+    }
+}
+
+fn kind(file_type: cap_std::fs::FileType) -> &'static str {
+    if file_type.is_dir() {
+        "dossier"
+    } else if file_type.is_file() {
+        "fichier"
+    } else if file_type.is_symlink() {
+        "lien"
+    } else {
+        "autre"
+    }
+}
+
+// ---- fs_list ------------------------------------------------------------------
+
+/// Liste le contenu d'un dossier (sans les fichiers cachés).
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ListArgs {
+    /// Dossier à lister, par exemple "~/Downloads".
+    dir: String,
+}
+
+struct FsList;
+
+impl Tool for FsList {
+    fn name(&self) -> &'static str {
+        "fs_list"
+    }
+    fn description(&self) -> &'static str {
+        "Liste les fichiers et dossiers d'un dossier, avec leur type et leur taille. Les fichiers cachés (nom commençant par un point) sont omis."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<ListArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["list"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: ListArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.dir)?.capability("list")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: ListArgs = parse(args)?;
+        let dir = HomePath::parse(&a.dir)?;
+        let mut entries = Vec::new();
+        for entry in ctx.home().read_dir(dir.relative())? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let meta = entry.metadata()?;
+            entries.push(json!({"name": name, "kind": kind(meta.file_type()), "size": meta.len()}));
+        }
+        entries.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        Ok(run(json!({"dir": dir.tilde(), "entries": entries})))
+    }
+}
+
+// ---- fs_stat ------------------------------------------------------------------
+
+/// Donne le type et la taille d'un fichier ou d'un dossier.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct StatArgs {
+    /// Fichier ou dossier, par exemple "~/Downloads/a.pdf".
+    path: String,
+}
+
+struct FsStat;
+
+impl Tool for FsStat {
+    fn name(&self) -> &'static str {
+        "fs_stat"
+    }
+    fn description(&self) -> &'static str {
+        "Indique si un chemin existe, son type (fichier, dossier) et sa taille en octets."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<StatArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["read"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: StatArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.path)?.capability("read")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: StatArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        Ok(run(match ctx.home().symlink_metadata(path.relative()) {
+            Ok(meta) => {
+                json!({"path": path.tilde(), "exists": true, "kind": kind(meta.file_type()), "size": meta.len()})
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                json!({"path": path.tilde(), "exists": false})
+            }
+            Err(e) => return Err(e.into()),
+        }))
+    }
+}
+
+// ---- fs_read ------------------------------------------------------------------
+
+/// Lit un fichier texte, par morceaux.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReadArgs {
+    /// Fichier à lire, par exemple "~/Documents/notes.md".
+    path: String,
+    /// Position de départ, en octets (0 par défaut).
+    #[serde(default)]
+    offset: u64,
+    /// Nombre d'octets à lire (8192 par défaut, 16384 au plus).
+    #[serde(default)]
+    limit: Option<u64>,
+}
+
+struct FsRead;
+
+impl Tool for FsRead {
+    fn name(&self) -> &'static str {
+        "fs_read"
+    }
+    fn description(&self) -> &'static str {
+        "Lit le contenu texte d'un fichier, à partir de offset et sur limit octets au plus. Pour un long fichier, relancer avec un offset plus grand."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<ReadArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["read"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: ReadArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.path)?.capability("read")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: ReadArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        let limit = a.limit.unwrap_or(8192).min(crate::MAX_OUTPUT as u64);
+        let mut file = ctx.home().open(path.relative())?;
+        let size = file.metadata()?.len();
+        file.seek(SeekFrom::Start(a.offset))?;
+        let mut buf = Vec::new();
+        file.take(limit).read_to_end(&mut buf)?;
+        let end = a.offset + buf.len() as u64;
+        Ok(run(json!({
+            "path": path.tilde(),
+            "size": size,
+            "offset": a.offset,
+            "content": String::from_utf8_lossy(&buf),
+            "next_offset": if end < size { Some(end) } else { None },
+        })))
+    }
+}
+
+// ---- fs_search ----------------------------------------------------------------
+
+/// Cherche des fichiers par leur nom sous un dossier.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SearchArgs {
+    /// Dossier où chercher, par exemple "~/Documents".
+    dir: String,
+    /// Texte à trouver dans le nom du fichier (sans tenir compte de la casse).
+    pattern: String,
+}
+
+struct FsSearch;
+
+const SEARCH_DEPTH: usize = 4;
+const SEARCH_RESULTS: usize = 200;
+
+impl Tool for FsSearch {
+    fn name(&self) -> &'static str {
+        "fs_search"
+    }
+    fn description(&self) -> &'static str {
+        "Cherche, sous un dossier et sur 4 niveaux, les fichiers dont le nom contient un texte. Rend 200 résultats au plus."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<SearchArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["read"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: SearchArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.dir)?.capability("read")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: SearchArgs = parse(args)?;
+        let root = HomePath::parse(&a.dir)?;
+        let needle = a.pattern.to_lowercase();
+        let mut found = Vec::new();
+        let mut stack = vec![(root.clone(), 0)];
+        while let Some((dir, depth)) = stack.pop() {
+            for entry in ctx.home().read_dir(dir.relative())? {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let path = dir.join(&name)?;
+                let file_type = entry.file_type()?;
+                if file_type.is_dir() && depth + 1 < SEARCH_DEPTH {
+                    stack.push((path.clone(), depth + 1));
+                }
+                if name.to_lowercase().contains(&needle) && found.len() < SEARCH_RESULTS {
+                    found.push(json!({"path": path.tilde(), "kind": kind(file_type)}));
+                }
+            }
+        }
+        found.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+        Ok(run(json!({"dir": root.tilde(), "matches": found})))
+    }
+}
+
+// ---- fs_move ------------------------------------------------------------------
+
+/// Déplace un fichier dans un dossier, sans jamais écraser.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MoveArgs {
+    /// Fichier à déplacer, par exemple "~/Downloads/a.pdf".
+    from: String,
+    /// Dossier de destination, par exemple "~/Documents/PDF" (créé s'il manque).
+    to_dir: String,
+}
+
+struct FsMove;
+
+impl FsMove {
+    fn paths(args: &Value) -> Result<(HomePath, HomePath, String), ToolError> {
+        let a: MoveArgs = parse(args)?;
+        let from = HomePath::parse(&a.from)?;
+        let to_dir = HomePath::parse(&a.to_dir)?;
+        let name = from
+            .file_name()
+            .ok_or_else(|| ToolError::Invalid("from doit désigner un fichier".into()))?
+            .to_owned();
+        Ok((from, to_dir, name))
+    }
+}
+
+impl Tool for FsMove {
+    fn name(&self) -> &'static str {
+        "fs_move"
+    }
+    fn description(&self) -> &'static str {
+        "Déplace un fichier dans un dossier (créé s'il manque). N'écrase jamais : si le nom est pris, le fichier devient « nom (1).ext »."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<MoveArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn reversible(&self) -> bool {
+        true
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["move", "write"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let (from, to_dir, _) = Self::paths(args)?;
+        Ok(vec![from.capability("move")?, to_dir.capability("write")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let (from, to_dir, name) = Self::paths(args)?;
+        let home = ctx.home();
+        if !home.symlink_metadata(from.relative())?.is_file() {
+            return Err(ToolError::Failed(format!(
+                "{} n'est pas un fichier",
+                from.tilde()
+            )));
+        }
+        home.create_dir_all(to_dir.relative())?;
+        let target = free_name(ctx, &to_dir, &name)?;
+        home.rename(from.relative(), home, target.relative())?;
+        let mut done = run(json!({"from": from.tilde(), "to": target.tilde()}));
+        done.undo = Some(UndoEntry::MoveBack {
+            from: target.tilde(),
+            to: from.tilde(),
+        });
+        Ok(done)
+    }
+    fn already_done(&self, ctx: &ToolContext, args: &Value) -> Option<ToolRun> {
+        // Source disparue : le déplacement a eu lieu avant le plantage.
+        let (from, _, _) = Self::paths(args).ok()?;
+        match ctx.home().symlink_metadata(from.relative()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(run(
+                json!({"from": from.tilde(), "to": null, "resumed": true}),
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// `dir/name`, ou `dir/stem (n).ext` si le nom est pris.
+fn free_name(ctx: &ToolContext, dir: &HomePath, name: &str) -> Result<HomePath, ToolError> {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem, Some(ext)),
+        _ => (name, None),
+    };
+    let mut candidate = dir.join(name)?;
+    let mut n = 1;
+    while ctx.home().symlink_metadata(candidate.relative()).is_ok() {
+        let next = match ext {
+            Some(ext) => format!("{stem} ({n}).{ext}"),
+            None => format!("{stem} ({n})"),
+        };
+        candidate = dir.join(&next)?;
+        n += 1;
+    }
+    Ok(candidate)
+}
+
+// ---- fs_write -----------------------------------------------------------------
+
+/// Écrit un fichier texte neuf.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WriteArgs {
+    /// Fichier à créer, par exemple "~/Documents/resume.md".
+    path: String,
+    /// Contenu texte du fichier.
+    content: String,
+}
+
+struct FsWrite;
+
+impl Tool for FsWrite {
+    fn name(&self) -> &'static str {
+        "fs_write"
+    }
+    fn description(&self) -> &'static str {
+        "Crée un fichier texte avec le contenu donné. Refuse d'écraser un fichier existant : choisir un autre nom."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<WriteArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn reversible(&self) -> bool {
+        true
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["write"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: WriteArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.path)?.capability("write")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: WriteArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        let mut options = cap_std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        let mut file = ctx
+            .home()
+            .open_with(path.relative(), &options)
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    ToolError::Failed(format!("{} existe déjà", path.tilde()))
+                } else {
+                    e.into()
+                }
+            })?;
+        std::io::Write::write_all(&mut file, a.content.as_bytes())?;
+        let mut done = run(json!({"path": path.tilde(), "size": a.content.len()}));
+        done.undo = Some(UndoEntry::Remove { path: path.tilde() });
+        Ok(done)
+    }
+}
+
+// ---- fs_mkdir -----------------------------------------------------------------
+
+/// Crée un dossier (et ses parents).
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MkdirArgs {
+    /// Dossier à créer, par exemple "~/Documents/Factures".
+    path: String,
+}
+
+struct FsMkdir;
+
+impl Tool for FsMkdir {
+    fn name(&self) -> &'static str {
+        "fs_mkdir"
+    }
+    fn description(&self) -> &'static str {
+        "Crée un dossier, et ses dossiers parents s'ils manquent. Sans effet s'il existe déjà."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<MkdirArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn reversible(&self) -> bool {
+        true
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["write"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: MkdirArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.path)?.capability("write")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: MkdirArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        let existed = ctx.home().try_exists(path.relative())?;
+        ctx.home().create_dir_all(path.relative())?;
+        let mut done = run(json!({"path": path.tilde(), "created": !existed}));
+        if !existed {
+            done.undo = Some(UndoEntry::Remove { path: path.tilde() });
+        }
+        Ok(done)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Registry;
+
+    fn setup() -> (tempfile::TempDir, ToolContext, Registry) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("Downloads")).unwrap();
+        std::fs::write(dir.path().join("Downloads/a.pdf"), "a").unwrap();
+        std::fs::write(dir.path().join("Downloads/.cache"), "x").unwrap();
+        let ctx = ToolContext::open(dir.path()).unwrap();
+        (dir, ctx, Registry::standard())
+    }
+
+    fn call(r: &Registry, ctx: &ToolContext, name: &str, args: Value) -> Result<Value, ToolError> {
+        r.validate(name, &args).map_err(ToolError::Invalid)?;
+        let out = r.get(name).unwrap().run(ctx, &args)?;
+        Ok(serde_json::from_str(&out.output).unwrap())
+    }
+
+    #[test]
+    fn list_hides_dotfiles() {
+        let (_d, ctx, r) = setup();
+        let out = call(&r, &ctx, "fs_list", json!({"dir": "~/Downloads"})).unwrap();
+        assert_eq!(
+            out["entries"],
+            json!([{"name": "a.pdf", "kind": "fichier", "size": 1}])
+        );
+    }
+
+    #[test]
+    fn move_never_overwrites_and_can_be_undone() {
+        let (d, ctx, r) = setup();
+        std::fs::create_dir_all(d.path().join("Documents/PDF")).unwrap();
+        std::fs::write(d.path().join("Documents/PDF/a.pdf"), "ancien").unwrap();
+        let args = json!({"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"});
+        let tool = r.get("fs_move").unwrap();
+        assert_eq!(
+            tool.required(&args)
+                .unwrap()
+                .iter()
+                .map(|c| c.to_string())
+                .collect::<Vec<_>>(),
+            ["fs:~/Downloads/a.pdf:move", "fs:~/Documents/PDF:write"]
+        );
+        let out = tool.run(&ctx, &args).unwrap();
+        assert_eq!(
+            out.undo,
+            Some(UndoEntry::MoveBack {
+                from: "~/Documents/PDF/a (1).pdf".into(),
+                to: "~/Downloads/a.pdf".into()
+            })
+        );
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("Documents/PDF/a.pdf")).unwrap(),
+            "ancien"
+        );
+        assert!(d.path().join("Documents/PDF/a (1).pdf").is_file());
+        // Rejouer après coup : le cœur sait que c'est fait.
+        assert!(tool.already_done(&ctx, &args).is_some());
+        assert!(tool.run(&ctx, &args).is_err());
+    }
+
+    #[test]
+    fn cannot_escape_the_root() {
+        let (d, ctx, r) = setup();
+        // Un lien symbolique qui sort de la racine ne mène nulle part.
+        std::os::unix::fs::symlink("/etc", d.path().join("Downloads/etc")).unwrap();
+        assert!(
+            call(
+                &r,
+                &ctx,
+                "fs_read",
+                json!({"path": "~/Downloads/etc/hostname"})
+            )
+            .is_err()
+        );
+        assert!(call(&r, &ctx, "fs_list", json!({"dir": "~/Downloads/etc"})).is_err());
+        assert!(call(&r, &ctx, "fs_read", json!({"path": "~/../etc/hostname"})).is_err());
+        assert!(call(&r, &ctx, "fs_read", json!({"path": "/etc/hostname"})).is_err());
+    }
+
+    #[test]
+    fn write_read_search_mkdir() {
+        let (_d, ctx, r) = setup();
+        call(&r, &ctx, "fs_mkdir", json!({"path": "~/Documents/Notes"})).unwrap();
+        call(
+            &r,
+            &ctx,
+            "fs_write",
+            json!({"path": "~/Documents/Notes/n.md", "content": "bonjour le monde"}),
+        )
+        .unwrap();
+        assert!(
+            call(
+                &r,
+                &ctx,
+                "fs_write",
+                json!({"path": "~/Documents/Notes/n.md", "content": "x"})
+            )
+            .is_err()
+        );
+        let out = call(
+            &r,
+            &ctx,
+            "fs_read",
+            json!({"path": "~/Documents/Notes/n.md", "offset": 8, "limit": 2}),
+        )
+        .unwrap();
+        assert_eq!(out["content"], "le");
+        assert_eq!(out["next_offset"], 10);
+        let found = call(&r, &ctx, "fs_search", json!({"dir": "~", "pattern": "N.M"})).unwrap();
+        assert_eq!(found["matches"][0]["path"], "~/Documents/Notes/n.md");
+        let stat = call(&r, &ctx, "fs_stat", json!({"path": "~/nope"})).unwrap();
+        assert_eq!(stat["exists"], false);
+    }
+}

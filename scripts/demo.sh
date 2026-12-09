@@ -38,13 +38,14 @@ rm -f "$socket"
 # Hors de l'image, les processus n'ont pas d'unité systemd Hubio : le cœur
 # croit le champ « component » des requêtes (mode développement).
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
-  --audit "$demo/audit.jsonl" --state "$demo/state" --identity declared &
+  --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared &
 pids=($!)
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 [[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }
 
-"$root/target/debug/file-sorter" --socket "$socket" --home "$demo/home" &
+# L'agent n'a pas accès au dossier de démo : c'est le cœur qui déplace.
+"$root/target/debug/file-sorter" --socket "$socket" &
 pids+=($!)
 
 echo "Dossier de démo : $demo/home (Downloads → Documents)"

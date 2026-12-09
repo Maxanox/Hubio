@@ -36,12 +36,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::audit::AuditLog;
+use crate::broker::{Broker, ToolTicket};
 use crate::budget::{self, Budget, Dimension, ONE_ACTION};
 use crate::identity::Peer;
 use crate::journal::{self, Journal, TaskEvent, blob_ref};
 use crate::policy::{Decision, Policy, Verdict};
 use crate::protocol::{
-    Audience, Outcome, Request, RequestId, RequestState, Resolution, Response, Seq, TaskId,
+    Audience, Labels, Outcome, Request, RequestId, RequestState, Resolution, Response, Seq, TaskId,
 };
 
 /// Attente longue la plus longue acceptée (au-delà, le client rappelle).
@@ -104,13 +105,18 @@ pub struct Task {
     /// Dernier événement du journal de cette tâche.
     pub last: Seq,
     #[serde(skip)]
-    paused: bool,
+    pub(crate) paused: bool,
     /// Heure du dernier événement, pour compter la durée en état `running`.
     #[serde(skip)]
     last_ts: u64,
     /// Autorisations « pour cette tâche » données par l'utilisateur.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<Capability>,
+    /// Étiquettes de ce que la tâche a lu (elles ne font que s'ajouter).
+    pub labels: Labels,
+    /// Les outils de la tâche, figés au premier `list_tools` ou `call_tool`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -118,8 +124,18 @@ pub struct PendingRequest {
     pub request: RequestId,
     pub task: TaskId,
     pub component: ComponentId,
+    /// La capability qui demande l'accord de l'utilisateur (la première,
+    /// pour un outil qui en exige plusieurs).
     pub capability: Capability,
     pub reason: String,
+    /// Pour un appel d'outil : l'outil, ses arguments et toutes les
+    /// capabilities qu'il exige.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<Capability>,
 }
 
 /// Qui voit quels événements.
@@ -143,22 +159,27 @@ pub enum Step {
         after: Seq,
         deadline: Instant,
     },
+    /// Outil autorisé : l'exécuter hors verrou ([`ToolTicket::run`]), puis
+    /// conclure avec [`Core::finish_tool`].
+    RunTool(ToolTicket),
 }
 
 pub struct Core {
-    components: BTreeMap<ComponentId, Manifest>,
-    policy: Policy,
-    audit: AuditLog,
-    journal: Journal,
-    tasks: BTreeMap<TaskId, Task>,
-    requests: BTreeMap<RequestId, (PendingRequest, RequestState)>,
+    pub(crate) components: BTreeMap<ComponentId, Manifest>,
+    pub(crate) policy: Policy,
+    pub(crate) audit: AuditLog,
+    pub(crate) journal: Journal,
+    pub(crate) tasks: BTreeMap<TaskId, Task>,
+    pub(crate) requests: BTreeMap<RequestId, (PendingRequest, RequestState)>,
     /// Les événements de chaque tâche, dans l'ordre.
-    events: BTreeMap<TaskId, Vec<TaskEvent>>,
-    next_task: TaskId,
-    next_request: RequestId,
-    seq: Seq,
+    pub(crate) events: BTreeMap<TaskId, Vec<TaskEvent>>,
+    pub(crate) next_task: TaskId,
+    pub(crate) next_request: RequestId,
+    pub(crate) seq: Seq,
     /// Demandes dont l'agent a déjà rendu compte (une seule fois chacune).
-    reported: std::collections::BTreeSet<RequestId>,
+    pub(crate) reported: std::collections::BTreeSet<RequestId>,
+    /// Le courtier : outils, racine des données, opérations connues.
+    pub(crate) broker: Broker,
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -179,7 +200,7 @@ struct Resolved {
     state: RequestState,
 }
 
-fn budget_reason(dim: Dimension) -> String {
+pub(crate) fn budget_reason(dim: Dimension) -> String {
     format!("budget de la tâche épuisé ({})", dim.label())
 }
 
@@ -205,6 +226,7 @@ impl Core {
             next_request: 1,
             seq: 0,
             reported: std::collections::BTreeSet::new(),
+            broker: Broker::default(),
         }
     }
 
@@ -281,6 +303,10 @@ impl Core {
         match self.begin(peer, request) {
             Step::Reply(r) => r,
             Step::Wait { visible, after, .. } => Response::ok(self.poll_events(&visible, after)),
+            Step::RunTool(ticket) => {
+                let result = ticket.run();
+                self.finish_tool(ticket, result)
+            }
         }
     }
 
@@ -338,7 +364,10 @@ impl Core {
 
     /// Le composant au nom duquel un agent agit. Hors mode développement, il
     /// vient de la socket ; un `component` déclaré différent est refusé.
-    fn caller(peer: &Peer, declared: Option<ComponentId>) -> anyhow::Result<ComponentId> {
+    pub(crate) fn caller(
+        peer: &Peer,
+        declared: Option<ComponentId>,
+    ) -> anyhow::Result<ComponentId> {
         match (peer, declared) {
             (Peer::Agent(id), None) => Ok(id.clone()),
             (Peer::Agent(id), Some(declared)) => {
@@ -357,19 +386,19 @@ impl Core {
     }
 
     /// Nom de l'acteur dans l'audit.
-    fn actor(peer: &Peer) -> &str {
+    pub(crate) fn actor(peer: &Peer) -> &str {
         match peer {
             Peer::Agent(id) => id.as_str(),
             Peer::User | Peer::Declared => "user",
         }
     }
 
-    fn audit(&mut self, actor: &str, event: Value) -> anyhow::Result<()> {
+    pub(crate) fn audit(&mut self, actor: &str, event: Value) -> anyhow::Result<()> {
         self.audit.record(actor, event)?;
         Ok(())
     }
 
-    fn task(&self, task: TaskId) -> anyhow::Result<&Task> {
+    pub(crate) fn task(&self, task: TaskId) -> anyhow::Result<&Task> {
         self.tasks
             .get(&task)
             .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))
@@ -379,7 +408,7 @@ impl Core {
 
     /// Écrit un événement au journal, puis l'applique. Rien ne change si
     /// l'écriture échoue.
-    fn emit(&mut self, task: TaskId, kind: &str, body: Value) -> anyhow::Result<Seq> {
+    pub(crate) fn emit(&mut self, task: TaskId, kind: &str, body: Value) -> anyhow::Result<Seq> {
         let event = TaskEvent {
             seq: self.seq + 1,
             ts_ms: now_ms(),
@@ -446,6 +475,8 @@ impl Core {
                         last: event.seq,
                         paused: false,
                         grants: Vec::new(),
+                        labels: Labels::default(),
+                        tools: None,
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
@@ -469,21 +500,34 @@ impl Core {
                     component: r.component,
                     capability: r.capability,
                     reason,
+                    tool: None,
+                    arguments: None,
+                    capabilities: Vec::new(),
                 };
                 self.requests.insert(r.request, (pending, r.state));
             }
             "request_resolved" => {
                 let r: Resolved = serde_json::from_value(body.clone())?;
-                let capability = self
+                let granted = self
                     .requests
                     .get(&r.request)
-                    .map(|(p, _)| p.capability.clone())
+                    .map(|(p, _)| {
+                        if p.capabilities.is_empty() {
+                            vec![p.capability.clone()]
+                        } else {
+                            p.capabilities.clone()
+                        }
+                    })
                     .ok_or_else(|| anyhow::anyhow!("demande {} inconnue", r.request))?;
                 if matches!(r.state, RequestState::Allowed { .. }) {
                     let task = self.task_mut(id)?;
                     task.reserved = budget::add(&task.reserved, &ONE_ACTION);
-                    if r.decision == Resolution::ForTask && !task.grants.contains(&capability) {
-                        task.grants.push(capability);
+                    if r.decision == Resolution::ForTask {
+                        for capability in granted {
+                            if !task.grants.contains(&capability) {
+                                task.grants.push(capability);
+                            }
+                        }
                     }
                 }
                 if let Some((_, state)) = self.requests.get_mut(&r.request) {
@@ -527,6 +571,9 @@ impl Core {
                     }
                 }
             }
+            "loop_started" | "tool_called" | "tool_started" | "tool_returned" => {
+                self.apply_broker(event)?;
+            }
             // Événements qui ne changent pas l'état.
             _ => {}
         }
@@ -534,7 +581,7 @@ impl Core {
         Ok(())
     }
 
-    fn task_mut(&mut self, task: TaskId) -> anyhow::Result<&mut Task> {
+    pub(crate) fn task_mut(&mut self, task: TaskId) -> anyhow::Result<&mut Task> {
         self.tasks
             .get_mut(&task)
             .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))
@@ -729,6 +776,21 @@ impl Core {
                 }
                 Response::ok(events)
             }
+            Request::ListTools { component, task } => {
+                let component = Self::caller(peer, component)?;
+                Response::ok(self.list_tools(&component, task)?)
+            }
+            Request::CallTool {
+                component,
+                task,
+                op,
+                name,
+                arguments,
+                reason,
+            } => {
+                let component = Self::caller(peer, component)?;
+                return self.call_tool(&component, task, op, name, arguments, reason);
+            }
             Request::RequestCapability {
                 component,
                 task,
@@ -839,17 +901,7 @@ impl Core {
             exhausted = Some(dim);
             deny(budget_reason(dim))
         } else {
-            let verdict = self.policy.evaluate(manifest, &capability);
-            // « Pour cette tâche » ne lève jamais un refus du manifeste ou
-            // d'une règle : seulement « demander ».
-            if verdict.decision == Decision::Ask && t.grants.iter().any(|g| g.covers(&capability)) {
-                Verdict {
-                    decision: Decision::Allow,
-                    reason: "autorisée pour cette tâche".into(),
-                }
-            } else {
-                verdict
-            }
+            Self::evaluate(&self.policy, manifest, t, &capability)
         };
 
         let state = match verdict.decision {
@@ -886,10 +938,30 @@ impl Core {
         Ok(state)
     }
 
+    /// Politique ordinaire, puis autorisations « pour cette tâche ».
+    pub(crate) fn evaluate(
+        policy: &Policy,
+        manifest: &Manifest,
+        t: &Task,
+        capability: &Capability,
+    ) -> Verdict {
+        let verdict = policy.evaluate(manifest, capability);
+        // « Pour cette tâche » ne lève jamais un refus du manifeste ou d'une
+        // règle : seulement « demander ».
+        if verdict.decision == Decision::Ask && t.grants.iter().any(|g| g.covers(capability)) {
+            Verdict {
+                decision: Decision::Allow,
+                reason: "autorisée pour cette tâche".into(),
+            }
+        } else {
+            verdict
+        }
+    }
+
     /// La dimension qu'une action de plus ferait dépasser, s'il y en a une.
     /// La durée compte aussi le temps écoulé depuis le dernier événement si
     /// la tâche tourne.
-    fn over_budget(&self, t: &Task) -> Option<Dimension> {
+    pub(crate) fn over_budget(&self, t: &Task) -> Option<Dimension> {
         let mut committed = budget::add(&t.spent, &t.reserved);
         if t.state == TaskState::Running {
             committed.wall_ms += now_ms().saturating_sub(t.last_ts);
@@ -898,7 +970,7 @@ impl Core {
     }
 
     /// Suspend la tâche faute de budget.
-    fn limit_reached(&mut self, task: TaskId, dim: Dimension) -> anyhow::Result<()> {
+    pub(crate) fn limit_reached(&mut self, task: TaskId, dim: Dimension) -> anyhow::Result<()> {
         self.emit(task, "limit_reached", json!({"dimension": dim}))?;
         self.audit(
             "core",
