@@ -195,6 +195,29 @@ décisions déjà prises sont dans [docs/decisions.md](docs/decisions.md).
 
 ## Essayer
 
+Toutes les tâches du dépôt passent par une CLI de développement,
+`hubio-dev-cli` (crate `crates/hubio-dev-cli`), qui lance les scripts de
+`os/` et `scripts/` :
+
+```sh
+cargo dev doctor          # vérifie podman, QEMU, OVMF, KVM, llama-server…
+cargo dev demo headless   # la démo (servo, compositor ou headless)
+cargo dev image           # l'image système et son disque qcow2
+cargo dev vm              # démarre le disque dans QEMU
+cargo dev ssh             # session root dans la VM
+cargo dev bench modeles/*.gguf --trials 5
+cargo dev check           # format, clippy et tests, comme la CI
+```
+
+`cargo dev` marche sans rien installer. Pour l'avoir partout, avec
+l'autocomplétion zsh :
+
+```sh
+cargo install --path crates/hubio-dev-cli
+mkdir -p ~/.zfunc && hubio-dev-cli completions zsh > ~/.zfunc/_hubio-dev-cli
+# dans ~/.zshrc, avant compinit : fpath=(~/.zfunc $fpath)
+```
+
 La démo complète (cœur, agent de rangement et shell Servo), avec un dossier
 personnel de démo dans `/tmp/hubio-demo`. Il faut Rust et Node.js 22 (pour
 compiler l'interface SvelteKit, une seule fois) :
