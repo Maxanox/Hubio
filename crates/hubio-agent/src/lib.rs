@@ -1,11 +1,18 @@
 //! Harness des agents Hubio.
 //!
-//! Aujourd'hui cette crate ne fournit que le lanceur, `hubio-agent-run`, que
-//! le gabarit systemd `hubio-agent@<id>.service` démarre pour chaque agent.
-//! La boucle (machine d'états sans entrée-sortie, voir
-//! `docs/architecture-harness.md`, section 4) arrivera à l'étape 5 du plan.
+//! - [`machine`] : la boucle, une machine d'états **sans entrée-sortie**
+//!   (ni fichier, ni réseau, ni horloge, ni hasard ; voir
+//!   `docs/architecture-harness.md`, section 4) ;
+//! - [`pilot`] : le pilote, qui exécute les effets de la boucle en parlant au
+//!   cœur à travers le trait [`pilot::Port`] (la socket est fournie par le
+//!   lanceur ; les tests branchent un cœur en mémoire) ;
+//! - [`resolve`] : ce que le lanceur `hubio-agent-run` doit démarrer. Le
+//!   gabarit systemd `hubio-agent@<id>.service` le lance pour chaque agent.
 
 use std::path::{Path, PathBuf};
+
+pub mod machine;
+pub mod pilot;
 
 use hubio_manifest::{ComponentId, Kind, Manifest};
 
