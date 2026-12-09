@@ -11,10 +11,13 @@ use std::ffi::OsString;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
+
+mod style;
 
 const BIN: &str = "hubio-dev-cli";
 
@@ -22,6 +25,7 @@ const BIN: &str = "hubio-dev-cli";
 #[command(
     name = BIN,
     version,
+    styles = style::help_styles(),
     about = "Hubio development CLI",
     long_about = "Hubio development CLI: system image, QEMU VM, demo, model bench, WASM \
                   components, UI and checks.\n\n\
@@ -180,7 +184,7 @@ fn main() -> ExitCode {
     match run_cli(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("{BIN}: {e:#}");
+            style::error(&format!("{e:#}"));
             ExitCode::FAILURE
         }
     }
@@ -214,7 +218,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             if let Some(name) = a.image_name {
                 c.env("HUBIO_IMAGE", name);
             }
-            replace_process(c)
+            replace_process(&root, c)
         }
         Cmd::Vm(a) => {
             let mut c = script(&root, "os/run-qemu.sh");
@@ -226,7 +230,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             } else if a.no_gl {
                 c.env("HUBIO_QEMU_GL", "0");
             }
-            replace_process(c)
+            replace_process(&root, c)
         }
         Cmd::Ssh(a) => {
             // La VM change de clé d'hôte à chaque disque reconstruit : on ne
@@ -238,7 +242,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 .args(["-o", "LogLevel=ERROR"])
                 .arg("root@localhost")
                 .args(a.command);
-            replace_process(c)
+            replace_process(&root, c)
         }
         Cmd::Demo(a) => {
             let mut c = script(&root, "scripts/demo.sh");
@@ -258,7 +262,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             if a.rebuild_ui {
                 c.env("HUBIO_UI_REBUILD", "1");
             }
-            replace_process(c)
+            replace_process(&root, c)
         }
         Cmd::Bench(a) => {
             let mut c = script(&root, "scripts/banc.sh");
@@ -283,23 +287,35 @@ fn run_cli(cli: Cli) -> Result<()> {
             if let Some(r) = a.report {
                 c.env("RAPPORT", absolute(&r)?);
             }
-            replace_process(c)
+            replace_process(&root, c)
         }
-        Cmd::Components => replace_process(script(&root, "scripts/build-components.sh")),
+        Cmd::Components => replace_process(&root, script(&root, "scripts/build-components.sh")),
         Cmd::Ui => {
-            let ui = root.join("ui");
-            run(Command::new("npm").arg("ci").current_dir(&ui))?;
-            run(Command::new("npm").args(["run", "build"]).current_dir(&ui))?;
-            println!("UI ready: {}", ui.join("build").display());
-            Ok(())
+            let npm = |args: &[&str]| {
+                let mut c = Command::new("npm");
+                c.args(args).current_dir(root.join("ui"));
+                c
+            };
+            steps(
+                "ui",
+                &root,
+                vec![
+                    ("npm ci", npm(&["ci"])),
+                    ("npm run build", npm(&["run", "build"])),
+                ],
+            )
         }
         Cmd::Check(a) => {
-            run(Command::new("cargo")
-                .args(["fmt", "--all", "--check"])
-                .current_dir(&root))?;
+            let cargo = |args: &[&str]| {
+                let mut c = Command::new("cargo");
+                c.args(args).current_dir(&root);
+                c
+            };
+            let mut list = vec![("cargo fmt", cargo(&["fmt", "--all", "--check"]))];
             if !a.fast {
-                run(Command::new("cargo")
-                    .args([
+                list.push((
+                    "cargo clippy",
+                    cargo(&[
                         "clippy",
                         "--workspace",
                         "--all-targets",
@@ -307,12 +323,11 @@ fn run_cli(cli: Cli) -> Result<()> {
                         "--",
                         "-D",
                         "warnings",
-                    ])
-                    .current_dir(&root))?;
+                    ]),
+                ));
             }
-            run(Command::new("cargo")
-                .args(["test", "--workspace", "--locked"])
-                .current_dir(&root))
+            list.push(("cargo test", cargo(&["test", "--workspace", "--locked"])));
+            steps("check", &root, list)
         }
         Cmd::Completions { .. } => unreachable!(),
     }
@@ -358,23 +373,64 @@ fn script(root: &Path, path: &str) -> Command {
 
 /// Remplace ce processus par la commande : Ctrl+C, le code de sortie et
 /// l'affichage passent tels quels.
-fn replace_process(mut c: Command) -> Result<()> {
+fn replace_process(root: &Path, mut c: Command) -> Result<()> {
+    style::announce(root, &c);
     let err = c.exec();
     Err(err).with_context(|| format!("cannot run {:?}", c.get_program()))
 }
 
-fn run(c: &mut Command) -> Result<()> {
-    let status = c
-        .status()
-        .with_context(|| format!("cannot run {:?}", c.get_program()))?;
-    if !status.success() {
-        bail!(
-            "failed: {:?} {:?}",
-            c.get_program(),
-            c.get_args().collect::<Vec<_>>()
-        );
+/// Enchaîne des étapes avec une ligne de séparation avant chacune, puis un
+/// tableau récapitulatif (résultat et durée). S'arrête à la première qui échoue.
+fn steps(title: &str, root: &Path, list: Vec<(&str, Command)>) -> Result<()> {
+    style::banner(title, &root.display().to_string());
+    let mut done: Vec<(&str, Option<bool>, Duration)> = Vec::new();
+    let mut failed = None;
+    for (name, mut c) in list {
+        if failed.is_some() {
+            done.push((name, None, Duration::ZERO));
+            continue;
+        }
+        style::rule(name);
+        let start = Instant::now();
+        let ok = c
+            .status()
+            .with_context(|| format!("cannot run {:?}", c.get_program()))?
+            .success();
+        done.push((name, Some(ok), start.elapsed()));
+        if !ok {
+            failed = Some(name);
+        }
     }
-    Ok(())
+    println!();
+    let mut t = style::table(&["Step", "Result", "Time"]);
+    for (name, ok, time) in &done {
+        let result = match ok {
+            Some(ok) => style::status_cell(*ok, "passed", "failed"),
+            None => style::dim_cell("skipped"),
+        };
+        let time = if ok.is_some() {
+            format!("{:.1} s", time.as_secs_f64())
+        } else {
+            "–".into()
+        };
+        t.add_row(vec![
+            comfy_table::Cell::new(name),
+            result,
+            style::dim_cell(time),
+        ]);
+    }
+    println!("{t}");
+    match failed {
+        Some(name) => bail!("{name} failed"),
+        None => {
+            anstream::println!(
+                "{}✓ all steps passed{}",
+                style::OK,
+                style::OK.render_reset()
+            );
+            Ok(())
+        }
+    }
 }
 
 fn on_path(program: &str) -> bool {
@@ -383,43 +439,14 @@ fn on_path(program: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Un élément vérifié par `doctor` : nom, présent, comment l'obtenir.
+type Item<'a> = (&'a str, bool, String);
+
 fn doctor(root: &Path) -> Result<()> {
     let wsl = std::fs::read_to_string("/proc/version")
         .map(|v| v.to_lowercase().contains("microsoft"))
         .unwrap_or(false);
     let apt = |pkg: &str| format!("sudo apt install {pkg}");
-    let mut missing = 0;
-    let mut line = |ok: bool, name: &str, fix: &str| {
-        if ok {
-            println!("  ✓ {name}");
-        } else {
-            missing += 1;
-            println!("  ✗ {name}: {fix}");
-        }
-    };
-
-    println!("Machine: {}", if wsl { "WSL2" } else { "Linux" });
-    println!("\nDevelopment (check, demo)");
-    line(on_path("cargo"), "cargo", "install Rust with rustup");
-    line(
-        on_path("npm"),
-        "npm",
-        "install Node.js 22 (to build the UI)",
-    );
-    line(
-        root.join("ui/build/index.html").is_file(),
-        "UI built (ui/build)",
-        &format!("{BIN} ui (the demo also does it)"),
-    );
-
-    println!("\nSystem image and VM (image, vm, ssh)");
-    line(on_path("podman"), "podman", &apt("podman"));
-    line(on_path("qemu-img"), "qemu-img", &apt("qemu-utils"));
-    line(
-        on_path("qemu-system-x86_64"),
-        "qemu-system-x86_64",
-        &apt("qemu-system-x86"),
-    );
     let ovmf = std::env::var_os("OVMF").is_some()
         || [
             "/usr/share/edk2/ovmf/OVMF_CODE.fd",
@@ -428,53 +455,133 @@ fn doctor(root: &Path) -> Result<()> {
         ]
         .iter()
         .any(|f| Path::new(f).is_file());
-    line(ovmf, "OVMF (UEFI firmware)", &apt("ovmf"));
     let kvm = std::fs::OpenOptions::new()
         .write(true)
         .open("/dev/kvm")
         .is_ok();
-    line(
-        kvm,
-        "KVM (/dev/kvm)",
-        "sudo usermod -aG kvm $USER, then `wsl --shutdown` on WSL (without it QEMU emulates, slowly)",
-    );
-    line(on_path("ssh"), "ssh", &apt("openssh-client"));
-    line(
-        root.join("os/output/qcow2/disk.qcow2").is_file(),
-        "disk built (os/output/qcow2/disk.qcow2)",
-        &format!("{BIN} image"),
-    );
-
-    println!("\nModel bench (bench)");
-    line(
-        on_path("llama-server") || std::env::var_os("LLAMA_SERVER").is_some(),
-        "llama-server",
-        "install llama.cpp (or set LLAMA_SERVER=/path/to/llama-server)",
-    );
-    line(on_path("curl"), "curl", &apt("curl"));
-
-    println!("\nWASM components (components)");
-    line(
-        on_path("wasm-tools"),
-        "wasm-tools",
-        "cargo install wasm-tools",
-    );
-    let target = Command::new("rustup")
+    let wasm_target = Command::new("rustup")
         .args(["target", "list", "--installed"])
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).contains("wasm32-unknown-unknown"))
         .unwrap_or(false);
-    line(
-        target,
-        "wasm32-unknown-unknown target",
-        "rustup target add wasm32-unknown-unknown",
-    );
 
+    let groups: Vec<(&str, Vec<Item>)> = vec![
+        (
+            "Development|check, demo, ui",
+            vec![
+                ("cargo", on_path("cargo"), "install Rust with rustup".into()),
+                ("npm", on_path("npm"), "install Node.js 22".into()),
+                (
+                    "UI built",
+                    root.join("ui/build/index.html").is_file(),
+                    format!("{BIN} ui"),
+                ),
+            ],
+        ),
+        (
+            "System image & VM|image, vm, ssh",
+            vec![
+                ("podman", on_path("podman"), apt("podman")),
+                ("qemu-img", on_path("qemu-img"), apt("qemu-utils")),
+                (
+                    "qemu-system-x86_64",
+                    on_path("qemu-system-x86_64"),
+                    apt("qemu-system-x86"),
+                ),
+                ("OVMF (UEFI)", ovmf, apt("ovmf")),
+                (
+                    "KVM",
+                    kvm,
+                    if wsl {
+                        "sudo usermod -aG kvm $USER, then wsl --shutdown".into()
+                    } else {
+                        "sudo usermod -aG kvm $USER (else slow emulation)".into()
+                    },
+                ),
+                ("ssh", on_path("ssh"), apt("openssh-client")),
+                (
+                    "disk built",
+                    root.join("os/output/qcow2/disk.qcow2").is_file(),
+                    format!("{BIN} image"),
+                ),
+            ],
+        ),
+        (
+            "Model bench|bench",
+            vec![
+                (
+                    "llama-server",
+                    on_path("llama-server") || std::env::var_os("LLAMA_SERVER").is_some(),
+                    "install llama.cpp or set LLAMA_SERVER".into(),
+                ),
+                ("curl", on_path("curl"), apt("curl")),
+            ],
+        ),
+        (
+            "WASM components|components",
+            vec![
+                (
+                    "wasm-tools",
+                    on_path("wasm-tools"),
+                    "cargo install wasm-tools".into(),
+                ),
+                (
+                    "wasm32 target",
+                    wasm_target,
+                    "rustup target add wasm32-unknown-unknown".into(),
+                ),
+            ],
+        ),
+    ];
+
+    style::banner("doctor", if wsl { "Linux · WSL2" } else { "Linux" });
     println!();
+    let mut t = style::table(&["Area", "Tool", "Status", "Fix"]);
+    let (mut total, mut missing) = (0, 0);
+    for (area, items) in &groups {
+        for (i, (name, ok, fix)) in items.iter().enumerate() {
+            total += 1;
+            if !ok {
+                missing += 1;
+            }
+            // Le domaine sur la première ligne, ses commandes en dessous.
+            let (name_of_area, commands) = area.split_once('|').unwrap_or((area, ""));
+            let area = match i {
+                0 => {
+                    comfy_table::Cell::new(name_of_area).add_attribute(comfy_table::Attribute::Bold)
+                }
+                1 => style::dim_cell(commands),
+                _ => comfy_table::Cell::new(""),
+            };
+            let fix = if *ok {
+                comfy_table::Cell::new("")
+            } else {
+                style::dim_cell(fix)
+            };
+            t.add_row(vec![
+                area,
+                comfy_table::Cell::new(name),
+                style::status_cell(*ok, "ok", "missing"),
+                fix,
+            ]);
+        }
+    }
+    println!("{t}");
     if missing == 0 {
-        println!("All good.");
+        anstream::println!(
+            "{}✓ all {total} checks passed{}",
+            style::OK,
+            style::OK.render_reset()
+        );
     } else {
-        println!("{missing} missing: only the commands listed with them need them.");
+        anstream::println!(
+            "{}{}/{total} ready{} {}· only the commands of an area need its tools{}",
+            style::BOLD,
+            total - missing,
+            style::BOLD.render_reset(),
+            style::DIM,
+            style::DIM.render_reset()
+        );
     }
     Ok(())
 }
