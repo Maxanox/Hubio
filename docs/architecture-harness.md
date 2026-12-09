@@ -718,7 +718,7 @@ Les commentaires de documentation deviennent les descriptions du schéma. C'est 
 
 `fs_move` reprend la logique de `move_file` du sorter (ne jamais écraser, `a (1).pdf`) et ses tests. Finir la tâche n'est pas un outil : une réponse sans appel d'outil termine la boucle.
 
-Reportés : `web_fetch`, `web_search` (demandent un service réseau séparé et les étiquettes en place), `exec`, outils de l'UI.
+Reportés : `web_fetch`, `web_search` (demandent un service réseau séparé et les étiquettes en place), outils de l'UI. `exec` est arrivé après le harness sous la forme d'un shell isolé par tâche (`shell_exec`, `shell_import`, `shell_export`, capability `shell:sandbox:run`, crate `hubio-exec`, service `hubio-execd`) : voir `docs/shell-isole.md`.
 
 ### 5.5 Liste figée par tâche
 
