@@ -1,0 +1,29 @@
+# Réponses du modèle simulé (CI). Avec un vrai modèle, ce fichier est ignoré.
+
+[[reply]]
+text = "Je regarde."
+[[reply.tool_call]]
+name = "fs_list"
+arguments = '''{"dir": "~/Downloads"}'''
+
+[[reply]]
+text = "Voici le plan."
+[[reply.tool_call]]
+name = "plan_propose"
+arguments = '''{"summary": "Ranger 3 fichiers", "steps": [{"tool": "fs_move", "arguments": {"from": "~/Downloads/facture.pdf", "to_dir": "~/Documents/PDF"}}, {"tool": "fs_move", "arguments": {"from": "~/Downloads/photo.jpg", "to_dir": "~/Documents/Images"}}, {"tool": "fs_move", "arguments": {"from": "~/Downloads/cv.docx", "to_dir": "~/Documents/Textes"}}]}'''
+
+[[reply]]
+text = "Je range."
+[[reply.tool_call]]
+name = "fs_move"
+arguments = '''{"from": "~/Downloads/facture.pdf", "to_dir": "~/Documents/PDF"}'''
+[[reply.tool_call]]
+name = "fs_move"
+arguments = '''{"from": "~/Downloads/photo.jpg", "to_dir": "~/Documents/Images"}'''
+[[reply.tool_call]]
+name = "fs_move"
+arguments = '''{"from": "~/Downloads/cv.docx", "to_dir": "~/Documents/Textes"}'''
+
+[[reply]]
+text = "Rangé : facture.pdf, photo.jpg, cv.docx. Laissé : musique.mp3."
+

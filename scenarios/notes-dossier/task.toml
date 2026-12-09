@@ -1,0 +1,6 @@
+description = "Résume le dossier ~/Documents/Projet dans une note"
+agent = "org.hubio.note-taker"
+
+[[answer]]
+tool = "fs_write"
+decision = "once"

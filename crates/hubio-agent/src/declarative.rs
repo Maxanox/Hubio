@@ -8,7 +8,7 @@
 //! - la table `[agent]` du manifeste donne le palier de modèle, les outils
 //!   montrés et les limites.
 //!
-//! Ce module est pur : le lanceur lit les fichiers et les lui passe.
+//! Ce module est pur, sauf [`load`], qui lit le dossier de l'agent.
 
 use hubio_manifest::Manifest;
 use hubio_protocol::model::Tier;
@@ -61,6 +61,28 @@ pub fn instructions(agents_md: &str, skills: &[Skill]) -> String {
         }
     }
     out
+}
+
+/// Lit le dossier d'un agent déclaratif (`<components>/<id>/`) : son
+/// manifeste, et ses instructions (`AGENTS.md` + compétences annoncées).
+pub fn load(
+    components: &std::path::Path,
+    component: &hubio_manifest::ComponentId,
+) -> anyhow::Result<(Manifest, String)> {
+    let dir = components.join(component.as_str());
+    let manifest = Manifest::from_path(dir.join("hubio.toml"))?;
+    let entry = dir.join(&manifest.entry);
+    let agents_md = std::fs::read_to_string(&entry)
+        .map_err(|e| anyhow::anyhow!("{} : {e}", entry.display()))?;
+    let skills: Vec<_> = manifest
+        .agent
+        .iter()
+        .flat_map(|a| a.skills.iter())
+        .filter_map(|s| std::fs::read_to_string(dir.join(s).join("SKILL.md")).ok())
+        .filter_map(|text| parse_skill(&text))
+        .collect();
+    let instructions = instructions(&agents_md, &skills);
+    Ok((manifest, instructions))
 }
 
 /// Les réglages de la boucle pour une tâche confiée à cet agent.

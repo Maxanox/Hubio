@@ -2530,6 +2530,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "hubio-eval"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "hubio-agent",
+ "hubio-core",
+ "hubio-manifest",
+ "hubio-models",
+ "hubio-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "hubio-manifest"
 version = "0.1.0"
 dependencies = [

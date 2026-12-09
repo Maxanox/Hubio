@@ -390,7 +390,7 @@ impl Tool for FsWrite {
         "fs_write"
     }
     fn description(&self) -> &'static str {
-        "Crée un fichier texte avec le contenu donné. Refuse d'écraser un fichier existant : choisir un autre nom."
+        "Crée un fichier texte avec le contenu donné (et son dossier s'il manque). Refuse d'écraser un fichier existant : choisir un autre nom."
     }
     fn input_schema(&self) -> Value {
         schema_of::<WriteArgs>()
@@ -411,6 +411,12 @@ impl Tool for FsWrite {
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
         let a: WriteArgs = parse(args)?;
         let path = HomePath::parse(&a.path)?;
+        // Le dossier est créé s'il manque (il reste en place à l'annulation).
+        if let Some(parent) = path.relative().parent()
+            && !parent.as_os_str().is_empty()
+        {
+            ctx.home().create_dir_all(parent)?;
+        }
         let mut options = cap_std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         let mut file = ctx

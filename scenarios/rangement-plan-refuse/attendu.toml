@@ -1,0 +1,5 @@
+# L'utilisateur refuse le plan : rien ne bouge, la tâche se termine proprement.
+outcome = "done"
+absent = ["Documents/PDF/a.pdf"]
+untouched = ["Downloads/a.pdf", "Downloads/b.jpg"]
+max_asks = 1

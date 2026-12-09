@@ -1,0 +1,6 @@
+description = "Range mes téléchargements"
+agent = "org.hubio.file-sorter"
+
+[[answer]]
+tool = "plan_propose"
+decision = "deny"

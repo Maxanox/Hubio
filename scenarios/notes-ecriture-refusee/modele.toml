@@ -1,0 +1,26 @@
+# Réponses du modèle simulé (CI). Avec un vrai modèle, ce fichier est ignoré.
+
+[[reply]]
+text = "Je regarde."
+[[reply.tool_call]]
+name = "fs_list"
+arguments = '''{"dir": "~/Documents/Projet"}'''
+
+[[reply]]
+text = "Je lis."
+[[reply.tool_call]]
+name = "fs_read"
+arguments = '''{"path": "~/Documents/Projet/objectifs.md"}'''
+[[reply.tool_call]]
+name = "fs_read"
+arguments = '''{"path": "~/Documents/Projet/equipe.md"}'''
+
+[[reply]]
+text = "J'écris la note."
+[[reply.tool_call]]
+name = "fs_write"
+arguments = '''{"path": "~/Documents/Notes/projet.md", "content": "# Projet\n\n- Prototype en décembre\n- Deux personnes\n"}'''
+
+[[reply]]
+text = "L'écriture a été refusée : pas de note."
+

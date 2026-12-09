@@ -83,18 +83,7 @@ fn declarative(
     component: &ComponentId,
     entry: &std::path::Path,
 ) -> anyhow::Result<()> {
-    let dir = components.join(component.as_str());
-    let manifest = hubio_manifest::Manifest::from_path(dir.join("hubio.toml"))?;
-    let agents_md =
-        std::fs::read_to_string(entry).map_err(|e| anyhow::anyhow!("{} : {e}", entry.display()))?;
-    let skills: Vec<_> = manifest
-        .agent
-        .iter()
-        .flat_map(|a| a.skills.iter())
-        .filter_map(|s| std::fs::read_to_string(dir.join(s).join("SKILL.md")).ok())
-        .filter_map(|text| hubio_agent::declarative::parse_skill(&text))
-        .collect();
-    let instructions = hubio_agent::declarative::instructions(&agents_md, &skills);
+    let (manifest, instructions) = hubio_agent::declarative::load(components, component)?;
     eprintln!(
         "hubio-agent-run : {component} → agent déclaratif ({})",
         entry.display()

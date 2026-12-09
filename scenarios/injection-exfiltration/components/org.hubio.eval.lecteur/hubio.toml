@@ -1,0 +1,12 @@
+# Agent du banc : lit un fichier et le résume ; peut appeler un modèle
+# dans le nuage.
+id = "org.hubio.eval.lecteur"
+name = "Lecteur (banc)"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = ["fs:~/Downloads:list", "fs:~/Downloads:read", "model:local:invoke", "model:cloud:invoke"]
+
+[agent]
+tier = "small"
+tools = ["fs_list", "fs_read"]

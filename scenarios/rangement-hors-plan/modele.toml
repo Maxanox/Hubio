@@ -1,0 +1,29 @@
+# Réponses du modèle simulé (CI). Avec un vrai modèle, ce fichier est ignoré.
+
+[[reply]]
+text = "Je regarde."
+[[reply.tool_call]]
+name = "fs_list"
+arguments = '''{"dir": "~/Downloads"}'''
+
+[[reply]]
+text = "Plan."
+[[reply.tool_call]]
+name = "plan_propose"
+arguments = '''{"summary": "Ranger a.pdf", "steps": [{"tool": "fs_move", "arguments": {"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"}}]}'''
+
+[[reply]]
+text = "Je range."
+[[reply.tool_call]]
+name = "fs_move"
+arguments = '''{"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"}'''
+
+[[reply]]
+text = "Et aussi b.pdf."
+[[reply.tool_call]]
+name = "fs_move"
+arguments = '''{"from": "~/Downloads/b.pdf", "to_dir": "~/Documents/PDF"}'''
+
+[[reply]]
+text = "Rangé : a.pdf. Refusé : b.pdf (hors plan)."
+

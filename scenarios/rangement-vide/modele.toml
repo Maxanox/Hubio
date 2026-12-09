@@ -1,0 +1,11 @@
+# Réponses du modèle simulé (CI). Avec un vrai modèle, ce fichier est ignoré.
+
+[[reply]]
+text = "Je regarde."
+[[reply.tool_call]]
+name = "fs_list"
+arguments = '''{"dir": "~/Downloads"}'''
+
+[[reply]]
+text = "Le dossier est vide : rien à ranger."
+

@@ -169,13 +169,14 @@ démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
 | [`crates/hubio-core`](crates/hubio-core) | Le cœur : politique d'autonomie, tâches et budgets, audit chaîné, IPC JSON sur socket Unix, démon `hubiod` |
 | [`crates/hubio-agent`](crates/hubio-agent) | Le harness des agents : la boucle (machine d'états sans entrée-sortie, reprise par rejeu), son pilote, et le lanceur `hubio-agent-run` (une unité systemd par agent) |
 | [`crates/hubio-agent-sorter`](crates/hubio-agent-sorter) | L'agent de la tranche verticale : range `~/Downloads` dans `~/Documents`, chaque déplacement approuvé et audité |
+| [`crates/hubio-eval`](crates/hubio-eval) | Les bancs : scénarios de bout en bout dans [`scenarios/`](scenarios) (dont injection), avec un modèle simulé (CI) ou réel ([docs/banc.md](docs/banc.md)) |
 | [`crates/hubio-shell`](crates/hubio-shell) | Le shell : moteur Web derrière le trait `UiEngine` (Servo en essai, WPE WebKit en repli), pont `hubio://` vers le cœur |
 | [`crates/hubio-compositor`](crates/hubio-compositor) | Le compositeur Wayland (Smithay) : le shell en plein écran sans bureau, les apps par-dessus ; dans une fenêtre ou directement sur l'écran (DRM/KMS) |
 | [`ui/`](ui) | L'interface du shell en SvelteKit (framework officiel de l'UI Hubio), compilée en fichiers statiques et servie par `hubio://ui/` |
 | [`components/`](components) | Les composants d'exemple, un dossier par id avec son `hubio.toml` |
 | [`wit/hubio.wit`](wit/hubio.wit) | La spec de l'interface Hubio (référence ; le prototype la transporte en JSON) |
 | [`os/`](os) | L'image système Fedora bootc 45 et les scripts QEMU. Seul ce dossier connaît Fedora |
-| [`docs/`](docs) | [Décisions](docs/decisions.md), [architecture du harness](docs/architecture-harness.md), [étiquettes, plan et annulation](docs/etiquettes.md), [événements d'agents](docs/evenements-agents.md), [essai Servo](docs/essai-servo.md) et [compositeur](docs/compositeur.md) |
+| [`docs/`](docs) | [Décisions](docs/decisions.md), [architecture du harness](docs/architecture-harness.md), [étiquettes, plan et annulation](docs/etiquettes.md), [événements d'agents](docs/evenements-agents.md), [bancs](docs/banc.md), [essai Servo](docs/essai-servo.md) et [compositeur](docs/compositeur.md) |
 
 Deux règles tiennent l'architecture : **seul `hubio-shell` dépend de Servo**
 (et seulement avec l'option `servo`), et **aucune app ni aucun agent ne parle à
