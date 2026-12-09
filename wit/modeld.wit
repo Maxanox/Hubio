@@ -1,0 +1,48 @@
+// Ce que le cœur demande à hubio-modeld, version 0.1 (prototype).
+//
+// Transport : JSON ligne à ligne sur /run/hubio-modeld/modeld.sock, comme le
+// protocole du cœur (voir crates/hubio-protocol/src/model.rs). hubio-modeld
+// ne sert qu'un pair : le compte du cœur (SO_PEERCRED). Il ne reçoit ni
+// identité d'agent ni description de tâche.
+
+package hubio:modeld@0.1.0;
+
+interface modeld {
+    use hubio:core/types@0.2.0.{message, model-tier, model-location, model-reply, model-error};
+
+    record tool-def {
+        name: string,
+        description: string,
+        /// JSON Schema des arguments.
+        input-schema: string,
+    }
+
+    record chat-request {
+        /// Numéro d'appel opaque, pour les journaux de modeld.
+        call: string,
+        tier: model-tier,
+        /// Décidé par le cœur ; modeld ne choisit jamais un autre lieu.
+        location: model-location,
+        messages: list<message>,
+        tools: list<tool-def>,
+        max-output-tokens: u32,
+        timeout-ms: u32,
+    }
+
+    record model-info {
+        id: string,
+        provider: string,
+        tiers: list<model-tier>,
+        location: model-location,
+        context-window: u64,
+        tools: bool,
+        /// Millionièmes d'euro par million de tokens.
+        price-in: u64,
+        price-out: u64,
+    }
+
+    list-models: func() -> list<model-info>;
+    /// Estimation des tokens d'entrée.
+    count: func(request: chat-request) -> u64;
+    chat: func(request: chat-request) -> result<model-reply, model-error>;
+}

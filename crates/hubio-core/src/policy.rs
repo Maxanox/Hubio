@@ -38,6 +38,20 @@ pub fn default_for_action(action: &str) -> Decision {
     }
 }
 
+/// Défaut pour une capability : celui de son action, sauf l'appel d'un
+/// modèle local, autorisé (rien ne sort de la machine ; le budget de la tâche
+/// borne la consommation). Un modèle dans le nuage reste à « demander ».
+pub fn default_for(capability: &Capability) -> Decision {
+    if capability.kind() == "model"
+        && capability.scope() == "local"
+        && capability.action() == "invoke"
+    {
+        Decision::Allow
+    } else {
+        default_for_action(capability.action())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
     pub capability: Capability,
@@ -98,7 +112,7 @@ impl Policy {
             };
         }
         Verdict {
-            decision: default_for_action(requested.action()),
+            decision: default_for(requested),
             reason: format!("défaut pour l'action « {} »", requested.action()),
         }
     }

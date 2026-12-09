@@ -139,6 +139,56 @@ interface types {
         prev: string,
         hash: string,
     }
+
+    // ---- Modèle ----
+    enum role { system, user, assistant, tool }
+    record call-part { id: string, name: string, arguments: string }
+    record result-part { id: string, content: string, is-error: bool }
+    variant part {
+        text(string),
+        tool-call(call-part),
+        tool-result(result-part),
+        /// Bloc propre au fournisseur (raisonnement signé…), à renvoyer tel quel.
+        opaque(string),
+    }
+    record message { role: role, parts: list<part> }
+    enum model-tier { small, default, large }
+    enum model-location { local, cloud }
+    enum purpose { turn, compaction, extraction }
+    enum stop-reason { end, tool-calls, max-tokens, refused }
+    record usage { input-tokens: u64, output-tokens: u64, cost-micro: u64 }
+    record model-request {
+        /// Clé d'idempotence : rejouer le même op rend la même réponse, sans débit.
+        op: string,
+        task: task-id,
+        tier: model-tier,
+        messages: list<message>,
+        /// Le cœur ajoute les outils de la tâche (liste figée).
+        with-tools: bool,
+        max-output-tokens: u32,
+        purpose: purpose,
+    }
+    record model-reply {
+        message: message,
+        stop: stop-reason,
+        usage: usage,
+        /// Pour l'audit ; l'agent n'en fait rien.
+        model: string,
+        location: model-location,
+    }
+    record model-error {
+        retryable: bool,
+        detail: string,
+        /// La demande est partie chez le fournisseur : elle a pu coûter.
+        sent: bool,
+        usage: option<usage>,
+    }
+    variant model-state {
+        done(model-reply),
+        /// `request` vaut 0 pour un refus temporaire (pause, budget, tâche arrêtée).
+        denied(tuple<request-id, string>),
+        failed(model-error),
+    }
 }
 
 /// Le fil d'une tâche, pour l'interface : protocole d'événements inspiré
@@ -241,7 +291,7 @@ interface events {
 /// sert qu'en mode développement (`hubiod --identity declared`) ; ailleurs,
 /// un `component` différent de l'appelant est refusé.
 interface component {
-    use types.{component-id, capability, task, task-id, request-id, request-state, outcome, seq, task-event, peer, tool, tool-state};
+    use types.{component-id, capability, task, task-id, request-id, request-state, outcome, seq, task-event, peer, tool, tool-state, model-request, model-state};
 
     whoami: func() -> peer;
     /// Les tâches confiées à l'appelant, quel que soit leur état.
@@ -258,6 +308,11 @@ interface component {
     /// par l'agent, unique dans la tâche ; rappeler avec le même op ne refait
     /// jamais l'action. `arguments` : JSON.
     call-tool: func(component: option<component-id>, task: task-id, op: string, name: string, arguments: string, reason: string) -> result<tool-state, string>;
+
+    /// Un appel de modèle, relayé par le cœur à hubio-modeld : capability
+    /// `model:<lieu>:invoke` (le lieu est décidé par le cœur), budget réservé
+    /// puis réglé (tours, tokens, coût).
+    invoke-model: func(component: option<component-id>, request: model-request) -> result<model-state, string>;
 
     /// Obsolètes (l'agent agissait lui-même) : remplacées par call-tool.
     request-capability: func(component: option<component-id>, task: task-id, capability: capability, reason: string) -> result<request-state, string>;

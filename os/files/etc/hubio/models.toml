@@ -1,0 +1,12 @@
+# Modèles servis par hubio-modeld. Le cœur demande un palier (small, default,
+# large) et un lieu (local, cloud) ; hubio-modeld prend le premier
+# fournisseur qui convient, jamais un autre lieu.
+
+[[provider]]
+id = "llama"
+kind = "openai"
+endpoint = "unix:/run/hubio-llama/llama.sock"
+model = "default"
+tiers = ["small", "default", "large"]
+location = "local"
+context_window = 8192

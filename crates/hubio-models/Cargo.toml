@@ -1,0 +1,32 @@
+[package]
+name = "hubio-models"
+description = "Fournisseurs de modèles de langage (compatible OpenAI, simulé) et démon hubio-modeld, seul détenteur des clés et du réseau"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "hubio-modeld"
+path = "src/bin/hubio-modeld.rs"
+
+[dependencies]
+hubio-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync", "signal"] }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+hubio-core.workspace = true
+
+[lints]
+workspace = true

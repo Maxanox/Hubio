@@ -86,6 +86,13 @@ fn handle_connection(
                         guard = lock(core);
                         guard.finish_tool(ticket, outcome)
                     }
+                    Step::RunModel(ticket) => {
+                        // L'appel de modèle aussi : il peut durer.
+                        drop(guard);
+                        let result = ticket.run();
+                        guard = lock(core);
+                        guard.finish_model(ticket, result)
+                    }
                     Step::Wait { wait, deadline } => loop {
                         let (ready, response) = guard.poll_wait(&wait);
                         let now = Instant::now();

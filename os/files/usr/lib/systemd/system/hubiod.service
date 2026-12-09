@@ -1,5 +1,8 @@
 [Unit]
 Description=Hubio : cœur (capabilities, tâches, audit)
+# Le cœur relaie les appels de modèle des agents à hubio-modeld.
+Wants=hubio-modeld.service
+After=hubio-modeld.service
 
 [Service]
 # Racine des données de l'utilisateur, où le cœur exécute les outils des
@@ -7,11 +10,12 @@ Description=Hubio : cœur (capabilities, tâches, audit)
 # quelques fichiers sont déposés au premier démarrage. Les agents n'y ont
 # aucun accès direct.
 ExecStartPre=/usr/libexec/hubio/seed-demo-home /var/lib/hubio/home
-ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share/hubio/components --audit /var/lib/hubio/audit.jsonl --state /var/lib/hubio --home /var/lib/hubio/home
+ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share/hubio/components --audit /var/lib/hubio/audit.jsonl --state /var/lib/hubio --home /var/lib/hubio/home --modeld /run/hubio-modeld/modeld.sock
 RuntimeDirectory=hubio
 StateDirectory=hubio
 # Bac à sable systemd : le cœur n'a besoin que de son état (journal, données
-# de l'utilisateur) et de sa socket.
+# de l'utilisateur), de sa socket et de celle de hubio-modeld. Aucun réseau :
+# les modèles passent par hubio-modeld.
 User=hubiod
 Group=hubio
 # La socket doit être joignable par le groupe hubio (le shell), pas par les autres.
