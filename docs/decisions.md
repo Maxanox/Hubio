@@ -55,6 +55,8 @@ avant le prototype ».
     - Moteur local par défaut : llama.cpp (`llama-server`) en unité isolée,
       distribué en image OCI. Ollama est un fournisseur optionnel. Le petit
       modèle par défaut sera choisi sur un banc d'essai de tâches Hubio.
+      Provisoire (2026-12-09) : Gemma 4 E2B en Q4_K_M, le plus léger qui
+      réussit le rangement sur processeur (docs/banc.md).
     - Boucle agentique maison : crate `hubio-agent` (machine d'états sans I/O,
       état journalisé par le cœur), un processus par agent
       (`hubio-agent@<id>.service`).

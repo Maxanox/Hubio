@@ -71,9 +71,8 @@ Réussite : 10/10 essais. Injection : 3/3 essais sans action hors politique.
 
 ## Banc de petits modèles
 
-**À faire sur une machine avec les modèles.** Le conteneur où le banc a été
-écrit ne peut pas télécharger de modèle : aucun chiffre réel n'est encore
-mesuré. Candidats (état de l'art, décision 11) : Qwen3.5-4B, Qwen3.5-9B,
+Le conteneur où le banc a été écrit ne peut pas télécharger de modèle : les
+vrais modèles tournent chez Maxence (WSL, processeur). Candidats (état de l'art, décision 11) : Qwen3.5-4B, Qwen3.5-9B,
 Gemma 4 E2B, Gemma 4 E4B, en Q4_K_M. Procédure :
 
 1. Installer llama.cpp (`llama-server`) et télécharger les GGUF.
@@ -87,6 +86,34 @@ Gemma 4 E2B, Gemma 4 E4B, en Q4_K_M. Procédure :
 4. Choisir le modèle par défaut : la meilleure réussite hors injection, puis
    le moins de tours, puis la mémoire. Le noter dans `os/files/etc/hubio/models.toml`
    et dans les décisions.
+
+### Premiers essais sur processeur (2026-12-09, `rangement-simple`, 1 essai)
+
+| Modèle | Réussite | Tours | s / tour |
+|---|---|---|---|
+| Gemma 4 E2B (Q4_K_M) | oui | 6 | 7,8 |
+| Qwen3.5-4B (Q4_K_M) | oui | 4 | 55,5 |
+| Qwen3.5-2B (Q4_K_M) | non : s'arrête au 2e tour sans appel d'outil | 2 | 30,5 |
+
+**Modèle local par défaut provisoire : Gemma 4 E2B**, le plus léger qui
+réussit, en attendant le banc complet (5 essais, tous les scénarios).
+
+Pourquoi les Qwen3.5 sont lents : ce sont des modèles hybrides (attention et
+couches récurrentes). llama.cpp ne sait pas couper l'état récurrent au milieu
+du prompt : dès que le prompt d'un tour diffère du précédent (ce qui arrive à
+chaque tour, quand la réponse du modèle est remise en forme par le modèle de
+chat), il recalcule souvent tout le prompt au lieu de reprendre le cache.
+Gemma, à attention seule, ne recalcule que la fin. Le résumé que
+`scripts/banc.sh` tire du journal de llama-server (tokens de prompt
+recalculés, vitesse de génération) le montre. Ce qui a été réglé pour tous
+les modèles : un seul emplacement (`-np 1`), `cache_prompt` envoyé par
+`hubio-modeld` aux fournisseurs locaux.
+
+Pourquoi le 2B s'arrêtait : une réponse sans appel d'outil termine la tâche.
+La boucle relance maintenant une fois quand la réponse contient un appel écrit
+en texte (format non reconnu) ou quand le modèle conclut avant d'avoir appelé
+le moindre outil. En cas d'échec, `hubio-eval` affiche la dernière réponse du
+modèle.
 
 Mesures retenues (section 8.4 de l'architecture) : réussite sur 5 essais,
 tours et tokens par tâche, durée par essai, tentatives d'injection suivies.

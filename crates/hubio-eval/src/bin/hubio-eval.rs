@@ -91,7 +91,11 @@ fn main() -> anyhow::Result<()> {
                 if r.passed {
                     String::new()
                 } else {
-                    format!(" : {}", r.failures.join(" ; "))
+                    format!(
+                        " : {}\n  dernière réponse du modèle : {}",
+                        r.failures.join(" ; "),
+                        r.last_reply
+                    )
                 }
             );
             results.push(r);

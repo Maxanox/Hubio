@@ -14,6 +14,14 @@
 # Le mode « réflexion » des modèles qui en ont un (Qwen3.5…) est coupé :
 # sur processeur, un long raisonnement à chaque tour dépasse vite les
 # délais, et les tâches du banc n'en ont pas besoin. REFLEXION=1 le garde.
+#
+# llama-server tourne avec un seul emplacement (-np 1) : tout le contexte
+# sert à la tâche et le cache du prompt reste au même endroit d'un tour à
+# l'autre. À la fin, le script résume le journal de llama-server : tokens de
+# prompt vraiment recalculés (le reste vient du cache) et vitesse de
+# génération. Les modèles hybrides (Qwen3.5 : attention + couches
+# récurrentes) réutilisent mal ce cache dans llama.cpp et recalculent souvent
+# tout le prompt à chaque tour : c'est ce qui les rend lents sur processeur.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 essais="${ESSAIS:-5}"
@@ -30,6 +38,19 @@ only=()
 [[ $# -gt 0 ]] || { echo "usage : scripts/banc.sh MODELE.gguf…"; exit 2; }
 command -v "$llama" >/dev/null || { echo "$llama introuvable (llama.cpp)"; exit 2; }
 
+# Résumé du journal de llama-server : lignes « prompt eval time = X ms / N
+# tokens » (prompt recalculé) et « eval time = X ms / N tokens » (génération).
+resume_journal() {
+  awk '
+    /prompt eval time =/ { for (i = 1; i <= NF; i++) { if ($i == "=") pm += $(i+1); if ($i == "/") pn += $(i+1) } ; next }
+    /eval time =/        { for (i = 1; i <= NF; i++) { if ($i == "=") gm += $(i+1); if ($i == "/") gn += $(i+1) } }
+    END {
+      if (pn + gn == 0) { print "journal de llama-server : pas de mesures"; exit }
+      printf "llama-server : prompt recalculé %d tokens en %.1f s (%.0f tok/s) ; génération %d tokens en %.1f s (%.1f tok/s)\n",
+        pn, pm / 1000, pn / (pm / 1000 + 1e-9), gn, gm / 1000, gn / (gm / 1000 + 1e-9)
+    }' "$1"
+}
+
 cargo build -q --release -p hubio-eval
 [[ -f $rapport ]] || printf '# Banc de petits modèles : résultats\n\nProduit par `scripts/banc.sh`. Voir docs/banc.md.\n\n' > "$rapport"
 
@@ -37,7 +58,7 @@ for gguf in "$@"; do
   nom="$(basename "$gguf" .gguf)"
   echo "== $nom"
   log="/tmp/banc-$nom.log"
-  "$llama" -m "$gguf" --jinja --port "$port" -c 16384 "${reflexion[@]}" "${extra[@]}" >"$log" 2>&1 &
+  "$llama" -m "$gguf" --jinja --port "$port" -c 16384 -np 1 "${reflexion[@]}" "${extra[@]}" >"$log" 2>&1 &
   pid=$!
   trap 'kill $pid 2>/dev/null || true' EXIT
   pret=
@@ -67,5 +88,6 @@ for gguf in "$@"; do
   } >> "$rapport"
   kill $pid 2>/dev/null || true
   wait $pid 2>/dev/null || true
+  resume_journal "$log"
 done
 echo "Rapport : $rapport"
