@@ -31,6 +31,7 @@ pub const UI_METHODS: &[&str] = &[
     "task_events",
     "task_stream",
     "relabel_task",
+    "undo_task",
     "list_pending",
     "resolve",
     "request_status",

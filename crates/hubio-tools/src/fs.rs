@@ -23,8 +23,13 @@ pub(crate) fn tools() -> Vec<Arc<dyn Tool>> {
         Arc::new(FsMove),
         Arc::new(FsWrite),
         Arc::new(FsMkdir),
+        Arc::new(FsTrash),
     ]
 }
+
+/// La corbeille de Hubio, dans la racine des données (cachée : `fs_list`
+/// ne la montre pas). Une suppression y déplace le fichier.
+pub const TRASH: &str = "~/.hubio/corbeille";
 
 fn run(output: Value) -> ToolRun {
     ToolRun {
@@ -473,6 +478,123 @@ impl Tool for FsMkdir {
     }
 }
 
+// ---- fs_trash -----------------------------------------------------------------
+
+/// Met un fichier à la corbeille.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TrashArgs {
+    /// Fichier à mettre à la corbeille, par exemple "~/Downloads/vieux.zip".
+    path: String,
+}
+
+struct FsTrash;
+
+impl Tool for FsTrash {
+    fn name(&self) -> &'static str {
+        "fs_trash"
+    }
+    fn description(&self) -> &'static str {
+        "Met un fichier à la corbeille de Hubio. Rien n'est effacé : l'utilisateur peut tout remettre en place."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<TrashArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn reversible(&self) -> bool {
+        true
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["delete"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: TrashArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.path)?.capability("delete")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: TrashArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        let trash = HomePath::parse(TRASH)?;
+        if path.tilde() == "~" || path.tilde().starts_with("~/.hubio") {
+            return Err(ToolError::Invalid(format!("{} : interdit", path.tilde())));
+        }
+        let home = ctx.home();
+        if !home.symlink_metadata(path.relative())?.is_file() {
+            return Err(ToolError::Failed(format!(
+                "{} n'est pas un fichier",
+                path.tilde()
+            )));
+        }
+        home.create_dir_all(trash.relative())?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| ToolError::Invalid("chemin sans nom de fichier".into()))?;
+        let target = free_name(ctx, &trash, name)?;
+        home.rename(path.relative(), home, target.relative())?;
+        let mut done = run(json!({"path": path.tilde(), "trashed": true}));
+        done.undo = Some(UndoEntry::MoveBack {
+            from: target.tilde(),
+            to: path.tilde(),
+        });
+        Ok(done)
+    }
+    fn already_done(&self, ctx: &ToolContext, args: &Value) -> Option<ToolRun> {
+        let a: TrashArgs = parse(args).ok()?;
+        let path = HomePath::parse(&a.path).ok()?;
+        match ctx.home().symlink_metadata(path.relative()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(run(
+                json!({"path": path.tilde(), "trashed": true, "resumed": true}),
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// Défait une écriture. Ne détruit jamais rien : un emplacement repris
+/// entre-temps fait échouer l'annulation, et un dossier n'est retiré que
+/// s'il est vide.
+pub fn undo(ctx: &ToolContext, entry: &UndoEntry) -> Result<String, ToolError> {
+    let home = ctx.home();
+    match entry {
+        UndoEntry::MoveBack { from, to } => {
+            let current = HomePath::parse(from)?;
+            let original = HomePath::parse(to)?;
+            if home.symlink_metadata(original.relative()).is_ok() {
+                return Err(ToolError::Failed(format!(
+                    "{to} existe de nouveau : {from} reste où il est"
+                )));
+            }
+            if let Some(parent) = original.relative().parent()
+                && !parent.as_os_str().is_empty()
+            {
+                home.create_dir_all(parent)?;
+            }
+            home.rename(current.relative(), home, original.relative())?;
+            Ok(format!("{from} remis à {to}"))
+        }
+        UndoEntry::Remove { path } => {
+            let p = HomePath::parse(path)?;
+            let meta = match home.symlink_metadata(p.relative()) {
+                Ok(meta) => meta,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok(format!("{path} n'existe déjà plus"));
+                }
+                Err(e) => return Err(e.into()),
+            };
+            if meta.is_dir() {
+                home.remove_dir(p.relative()).map_err(|e| {
+                    ToolError::Failed(format!("{path} n'est pas vide, laissé en place ({e})"))
+                })?;
+            } else {
+                home.remove_file(p.relative())?;
+            }
+            Ok(format!("{path} retiré"))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -588,5 +710,55 @@ mod tests {
         assert_eq!(found["matches"][0]["path"], "~/Documents/Notes/n.md");
         let stat = call(&r, &ctx, "fs_stat", json!({"path": "~/nope"})).unwrap();
         assert_eq!(stat["exists"], false);
+    }
+
+    #[test]
+    fn trash_then_undo_everything() {
+        let (d, ctx, r) = setup();
+        let moved = r
+            .get("fs_move")
+            .unwrap()
+            .run(
+                &ctx,
+                &json!({"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"}),
+            )
+            .unwrap();
+        std::fs::write(d.path().join("Downloads/b.zip"), "b").unwrap();
+        let trash = r.get("fs_trash").unwrap();
+        assert_eq!(
+            trash
+                .required(&json!({"path": "~/Downloads/b.zip"}))
+                .unwrap()[0]
+                .to_string(),
+            "fs:~/Downloads/b.zip:delete"
+        );
+        let trashed = trash
+            .run(&ctx, &json!({"path": "~/Downloads/b.zip"}))
+            .unwrap();
+        assert!(d.path().join(".hubio/corbeille/b.zip").is_file());
+        assert!(
+            trash
+                .run(&ctx, &json!({"path": "~/.hubio/corbeille/b.zip"}))
+                .is_err()
+        );
+        // Dans l'ordre inverse.
+        assert_eq!(
+            undo(&ctx, trashed.undo.as_ref().unwrap()).unwrap(),
+            "~/.hubio/corbeille/b.zip remis à ~/Downloads/b.zip"
+        );
+        undo(&ctx, moved.undo.as_ref().unwrap()).unwrap();
+        assert!(d.path().join("Downloads/a.pdf").is_file());
+        assert!(d.path().join("Downloads/b.zip").is_file());
+        // Un dossier non vide n'est jamais retiré.
+        std::fs::write(d.path().join("Documents/PDF/autre.pdf"), "x").unwrap();
+        assert!(
+            undo(
+                &ctx,
+                &UndoEntry::Remove {
+                    path: "~/Documents/PDF".into()
+                }
+            )
+            .is_err()
+        );
     }
 }

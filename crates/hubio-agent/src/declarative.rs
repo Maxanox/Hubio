@@ -71,7 +71,22 @@ pub fn loop_config(
     goal: &str,
     tools: Vec<ToolSpec>,
 ) -> LoopConfig {
-    let mut config = LoopConfig::new(task, goal, instructions, tools);
+    // `[agent] plan` : la règle est rappelée au modèle ; le cœur, lui, ne
+    // couvre sans accord que les appels exacts d'un plan approuvé.
+    let plan_rule = match manifest.agent.as_ref().map(|a| a.plan.as_str()) {
+        Some("always") => Some(
+            "Avant toute action qui modifie quelque chose, propose avec plan_propose la liste exacte de ces actions, puis fais-les avec les mêmes arguments.",
+        ),
+        Some("sensitive") => Some(
+            "S'il y a plusieurs actions qui modifient quelque chose, propose-les d'abord avec plan_propose, puis fais-les avec les mêmes arguments.",
+        ),
+        _ => None,
+    };
+    let instructions = match plan_rule {
+        Some(rule) => format!("{instructions}\n\n## Plan\n{rule}"),
+        None => instructions.to_owned(),
+    };
+    let mut config = LoopConfig::new(task, goal, &instructions, tools);
     if let Some(agent) = &manifest.agent {
         config.tier = match agent.tier.as_str() {
             "small" => Tier::Small,

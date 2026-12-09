@@ -27,6 +27,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod fs;
+pub mod plan;
+
+pub use fs::{TRASH, undo};
 
 /// Taille maximale d'un résultat rendu à l'agent.
 pub const MAX_OUTPUT: usize = 16 * 1024;
@@ -162,6 +165,7 @@ impl Registry {
         for tool in fs::tools() {
             registry.add(tool);
         }
+        registry.add(Arc::new(plan::PlanPropose));
         registry
     }
 

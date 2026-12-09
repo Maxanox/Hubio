@@ -6,7 +6,7 @@
 # (L'ancien agent en code, crates/hubio-agent-sorter, reste comme exemple.)
 id = "org.hubio.file-sorter"
 name = "Rangement de fichiers"
-version = "0.2.0"
+version = "0.3.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -21,6 +21,8 @@ provides = ["task:sort-files"]
 [agent]
 tier = "small"
 tools = ["fs_list", "fs_stat", "fs_move"]
+# Propose d'abord la liste exacte des déplacements : une seule approbation.
+plan = "always"
 
 [agent.limits]
 turns = 20

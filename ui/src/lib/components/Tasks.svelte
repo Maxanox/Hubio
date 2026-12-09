@@ -8,6 +8,7 @@
 	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 	import ListTodoIcon from '@lucide/svelte/icons/list-todo';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import PauseIcon from '@lucide/svelte/icons/pause';
 	import PlayIcon from '@lucide/svelte/icons/play';
@@ -67,6 +68,17 @@
 
 	async function cancel(task: Task) {
 		await core.cancelTask(task.id);
+		onchange();
+	}
+
+	/** Défait les écritures de la tâche (arrêtée ou en pause). */
+	async function undo(task: Task) {
+		try {
+			const done = await core.undoTask(task.id);
+			error = done.length ? '' : 'Rien à annuler.';
+		} catch (e) {
+			error = e instanceof Error ? e.message : String(e);
+		}
 		onchange();
 	}
 
@@ -138,6 +150,12 @@
 							{/if}
 						{/if}
 						<Button variant="ghost" size="sm" onclick={() => (open = open === t.id ? null : t.id)}><ScrollTextIcon /> Fil</Button>
+						{#if t.plan}
+							<Badge variant="outline" title={t.plan.summary}>plan {t.plan.used.filter(Boolean).length}/{t.plan.steps.length}</Badge>
+						{/if}
+						{#if !live(t) || t.suspended === 'paused'}
+							<Button variant="ghost" size="sm" title="Défaire les écritures de cette tâche, de la plus récente à la plus ancienne" onclick={() => undo(t)}><Undo2Icon /> Annuler</Button>
+						{/if}
 						{#if live(t)}
 							<div class="ml-auto flex gap-2">
 								{#if t.suspended === 'budget'}

@@ -44,6 +44,8 @@ export interface Task {
 	labels: Labels;
 	/** Le premier chemin non fiable touché. */
 	untrusted_from?: string;
+	/** Le plan approuvé en vigueur. */
+	plan?: ApprovedPlan;
 }
 
 /** Un événement du journal d'une tâche (contenus déchiffrés par le cœur). */
@@ -65,6 +67,23 @@ export interface PendingRequest {
 	/** Étiquettes de la tâche au moment de la demande. */
 	labels: Labels;
 	untrusted_from?: string;
+	/** Pour un appel d'outil : l'outil et ses arguments (un plan pour plan_propose). */
+	tool?: string;
+	arguments?: Record<string, unknown>;
+}
+
+/** Une étape d'un plan : un appel d'outil exact. */
+export interface PlanStep {
+	tool: string;
+	arguments: Record<string, unknown>;
+}
+
+/** Le plan approuvé en vigueur pour une tâche. */
+export interface ApprovedPlan {
+	summary: string;
+	steps: PlanStep[];
+	used: boolean[];
+	before_untrusted: boolean;
 }
 
 export type RequestState =
@@ -118,6 +137,8 @@ export const core = {
 	/** Lève des étiquettes d'une tâche (acte de l'utilisateur, audité). */
 	relabelTask: (task: number, remove: Labels, reason: string) =>
 		call<Task>('relabel_task', { task, remove, reason }),
+	/** Défait les écritures d'une tâche arrêtée ou en pause. */
+	undoTask: (task: number) => call<string[]>('undo_task', { task }),
 	listTasks: () => call<Task[]>('list_tasks'),
 	listPending: () => call<PendingRequest[]>('list_pending'),
 	resolve: (request: number, decision: Resolution) =>

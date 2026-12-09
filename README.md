@@ -175,7 +175,7 @@ démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
 | [`components/`](components) | Les composants d'exemple, un dossier par id avec son `hubio.toml` |
 | [`wit/hubio.wit`](wit/hubio.wit) | La spec de l'interface Hubio (référence ; le prototype la transporte en JSON) |
 | [`os/`](os) | L'image système Fedora bootc 45 et les scripts QEMU. Seul ce dossier connaît Fedora |
-| [`docs/`](docs) | [Décisions](docs/decisions.md), [architecture du harness](docs/architecture-harness.md), [étiquettes](docs/etiquettes.md), [événements d'agents](docs/evenements-agents.md), [essai Servo](docs/essai-servo.md) et [compositeur](docs/compositeur.md) |
+| [`docs/`](docs) | [Décisions](docs/decisions.md), [architecture du harness](docs/architecture-harness.md), [étiquettes, plan et annulation](docs/etiquettes.md), [événements d'agents](docs/evenements-agents.md), [essai Servo](docs/essai-servo.md) et [compositeur](docs/compositeur.md) |
 
 Deux règles tiennent l'architecture : **seul `hubio-shell` dépend de Servo**
 (et seulement avec l'option `servo`), et **aucune app ni aucun agent ne parle à
