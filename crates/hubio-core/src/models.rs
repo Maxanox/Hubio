@@ -37,11 +37,16 @@ use crate::labels;
 use crate::policy::Decision;
 use crate::protocol::{Response, TaskEvent, TaskId};
 
+/// Délai d'un appel de modèle par défaut.
+pub const DEFAULT_TIMEOUT_MS: u32 = 120_000;
+
 /// État du relais.
 #[derive(Default)]
 pub struct Models {
     /// La socket de `hubio-modeld`, si le cœur en a un (`hubiod --modeld`).
     pub(crate) socket: Option<PathBuf>,
+    /// Délai d'un appel, en millisecondes (0 : le défaut, 120 s).
+    pub(crate) timeout_ms: u32,
     ops: HashMap<(TaskId, String), ModelOp>,
     in_flight: HashSet<(TaskId, String)>,
 }
@@ -118,6 +123,12 @@ impl Core {
     /// Indique où joindre `hubio-modeld`.
     pub fn set_modeld(&mut self, socket: impl Into<PathBuf>) {
         self.models.socket = Some(socket.into());
+    }
+
+    /// Délai d'un appel de modèle (défaut : 120 s). Un modèle local sur
+    /// processeur peut demander bien plus.
+    pub fn set_model_timeout(&mut self, timeout: std::time::Duration) {
+        self.models.timeout_ms = timeout.as_millis().clamp(1, u32::MAX.into()) as u32;
     }
 
     pub(crate) fn invoke_model(
@@ -248,7 +259,11 @@ impl Core {
             messages,
             tools,
             max_output_tokens,
-            timeout_ms: 120_000,
+            timeout_ms: if self.models.timeout_ms == 0 {
+                DEFAULT_TIMEOUT_MS
+            } else {
+                self.models.timeout_ms
+            },
         };
 
         // Réserver avant d'appeler.
