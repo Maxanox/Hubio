@@ -154,6 +154,10 @@ impl Sandbox {
                         .map(|d| d.as_nanos())
                         .unwrap_or_default()
                 );
+                anyhow::ensure!(
+                    Path::new("/work").is_dir(),
+                    "/work manque : il doit exister dans l'image système (point de montage du dossier de travail)"
+                );
                 // Pas de `--pipe` : passer nos descripteurs à systemd par le
                 // bus échoue sur Fedora (« Connection reset by peer »). La
                 // sortie va dans des fichiers que l'unité ne voit pas
