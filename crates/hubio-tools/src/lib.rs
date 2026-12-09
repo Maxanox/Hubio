@@ -28,6 +28,7 @@ use serde_json::Value;
 
 mod fs;
 pub mod plan;
+pub mod shell;
 
 pub use fs::{TRASH, undo};
 
@@ -95,9 +96,11 @@ impl From<std::io::Error> for ToolError {
     }
 }
 
-/// Le contexte d'exécution : la racine des données de l'utilisateur.
+/// Le contexte d'exécution : la racine des données de l'utilisateur, et le
+/// bac à sable des commandes s'il est configuré.
 pub struct ToolContext {
     home: cap_std::fs::Dir,
+    shell: Option<shell::Shell>,
 }
 
 impl ToolContext {
@@ -105,7 +108,27 @@ impl ToolContext {
     /// fichiers : tout le reste passe par ce dossier.
     pub fn open(home: impl AsRef<Path>) -> std::io::Result<Self> {
         let home = cap_std::fs::Dir::open_ambient_dir(home, cap_std::ambient_authority())?;
-        Ok(Self { home })
+        Ok(Self { home, shell: None })
+    }
+
+    /// Configure le bac à sable des commandes (`shell_exec`) : qui les
+    /// exécute, et le dossier des dossiers de travail (un par tâche), que
+    /// le cœur ouvre pour `shell_import` et `shell_export`.
+    pub fn set_shell(
+        &mut self,
+        executor: hubio_agent_sandbox::Executor,
+        workspaces: impl AsRef<Path>,
+    ) -> std::io::Result<()> {
+        self.shell = Some(shell::Shell::open(executor, workspaces)?);
+        Ok(())
+    }
+
+    pub(crate) fn shell(&self) -> Result<&shell::Shell, ToolError> {
+        self.shell.as_ref().ok_or_else(|| {
+            ToolError::Failed(
+                "aucun bac à sable configuré sur cette machine (hubiod --sandbox)".into(),
+            )
+        })
     }
 
     /// La racine des données de l'utilisateur (`~`).
@@ -141,6 +164,17 @@ pub trait Tool: Send + Sync {
     fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError>;
     /// Exécute l'appel, après autorisation.
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError>;
+    /// Exécute l'appel pour une tâche précise : c'est ce qu'appelle le cœur.
+    /// Seuls les outils qui ont un état par tâche (le dossier de travail du
+    /// shell) la redéfinissent.
+    fn run_for_task(
+        &self,
+        ctx: &ToolContext,
+        _task: u64,
+        args: &Value,
+    ) -> Result<ToolRun, ToolError> {
+        self.run(ctx, args)
+    }
     /// Après un plantage pendant une écriture : l'appel a-t-il eu lieu ?
     /// `None` : on ne sait pas le dire.
     fn already_done(&self, _ctx: &ToolContext, _args: &Value) -> Option<ToolRun> {
@@ -169,7 +203,7 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// Les outils de la première version : fichiers seulement.
+    /// Les outils du système : fichiers, plan, shell isolé.
     pub fn standard() -> Self {
         let mut registry = Self {
             tools: BTreeMap::new(),
@@ -178,6 +212,9 @@ impl Registry {
             registry.add(tool);
         }
         registry.add(Arc::new(plan::PlanPropose));
+        for tool in shell::tools() {
+            registry.add(tool);
+        }
         registry
     }
 

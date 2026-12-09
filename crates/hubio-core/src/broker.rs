@@ -111,7 +111,10 @@ impl ToolTicket {
                 None => TicketOutcome::Indeterminate,
             };
         }
-        TicketOutcome::Ran(self.tool.run(&self.ctx, &self.arguments))
+        TicketOutcome::Ran(
+            self.tool
+                .run_for_task(&self.ctx, self.task, &self.arguments),
+        )
     }
 }
 
@@ -171,6 +174,24 @@ impl Core {
             .map_err(|e| anyhow::anyhow!("racine des données {} : {e}", dir.display()))?;
         self.broker.ctx = Some(Arc::new(ctx));
         Ok(())
+    }
+
+    /// Configure le bac à sable du shell des agents (`shell_exec`), après
+    /// [`Core::set_home`] et avant de servir.
+    pub fn set_sandbox(
+        &mut self,
+        executor: hubio_agent_sandbox::Executor,
+        workspaces: impl AsRef<Path>,
+    ) -> anyhow::Result<()> {
+        let workspaces = workspaces.as_ref();
+        let ctx = self
+            .broker
+            .ctx
+            .as_mut()
+            .and_then(Arc::get_mut)
+            .ok_or_else(|| anyhow::anyhow!("--sandbox demande --home"))?;
+        ctx.set_shell(executor, workspaces)
+            .map_err(|e| anyhow::anyhow!("dossiers de travail {} : {e}", workspaces.display()))
     }
 
     /// Les outils qui ont un sens pour ce composant : toutes les actions
@@ -863,6 +884,120 @@ mod tests {
 
     fn move_a() -> Value {
         json!({"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"})
+    }
+
+    /// Le shell isolé : `shell:sandbox:run` passe par la politique (par
+    /// défaut « demander »), les fichiers entrent et sortent par le cœur, et
+    /// une tâche non fiable garde le shell (bac à sable) mais demande.
+    #[test]
+    fn the_isolated_shell_is_governed() {
+        let f = fixture();
+        let ws = f.state.with_file_name("ws");
+        let sandbox = hubio_agent_sandbox::Sandbox::new(hubio_agent_sandbox::Backend::Bwrap, &ws);
+        let probe = sandbox.run(&hubio_agent_sandbox::Request {
+            task: 1,
+            command: "true".into(),
+            timeout_secs: 10,
+        });
+        if !matches!(probe, Ok(ref r) if r.exit_code == Some(0)) {
+            eprintln!("bwrap indisponible, test sauté : {probe:?}");
+            return;
+        }
+        let components = f.state.with_file_name("components");
+        let dir = components.join("org.hubio.analyste");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("AGENTS.md"), "Analyse des fichiers.").unwrap();
+        std::fs::write(
+            dir.join("hubio.toml"),
+            r#"
+id = "org.hubio.analyste"
+name = "Analyste"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = ["fs:~/Downloads:read", "fs:~/Documents:write", "shell:sandbox:run", "model:local:invoke"]
+
+[agent]
+tools = ["shell_exec", "shell_import", "shell_export"]
+"#,
+        )
+        .unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(&components).unwrap();
+        core.set_home(&f.home).unwrap();
+        core.set_sandbox(hubio_agent_sandbox::Executor::Local(sandbox), &ws)
+            .unwrap();
+        core.open_state(&f.state, DEFAULT_RETENTION).unwrap();
+        let agent = Peer::Agent("org.hubio.analyste".parse().unwrap());
+        let task = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Analyser", "budget": 20, "agent": "org.hubio.analyste"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let call = |core: &mut Core, op: &str, name: &str, args: Value| {
+            run(
+                core,
+                &agent,
+                json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "analyser"}}),
+            )
+        };
+        let approve = |core: &mut Core, pending: &Value| {
+            run(
+                core,
+                &Peer::User,
+                json!({"method": "resolve", "params": {"request": pending["request"], "approve": true}}),
+            );
+        };
+
+        let exec = json!({"command": "echo 42 > total.txt && cat total.txt"});
+        let pending = call(&mut core, "1", "shell_exec", exec.clone());
+        assert_eq!(pending["status"], "pending", "{pending}");
+        assert!(
+            pending["reason"]
+                .as_str()
+                .unwrap()
+                .contains("shell:sandbox:run")
+        );
+        approve(&mut core, &pending);
+        let done = call(&mut core, "1", "shell_exec", exec);
+        let out: Value = serde_json::from_str(done["output"]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(out["stdout"], "42\n", "{done}");
+
+        // Importer depuis ~/Downloads : la tâche devient non fiable.
+        let import = json!({"from": "~/Downloads/a.pdf"});
+        let pending = call(&mut core, "2", "shell_import", import.clone());
+        approve(&mut core, &pending);
+        let done = call(&mut core, "2", "shell_import", import);
+        assert_eq!(done["output"]["labels"]["untrusted"], true, "{done}");
+
+        // Le shell reste possible (rien ne sort du bac à sable), mais demande.
+        let pending = call(&mut core, "3", "shell_exec", json!({"command": "ls"}));
+        assert_eq!(pending["status"], "pending", "{pending}");
+
+        // Sortir un résultat : une écriture dans ~, annulable.
+        let export = json!({"from": "total.txt", "to": "~/Documents/total.txt"});
+        let pending = call(&mut core, "4", "shell_export", export.clone());
+        assert_eq!(pending["status"], "pending");
+        approve(&mut core, &pending);
+        let done = call(&mut core, "4", "shell_export", export);
+        assert_eq!(done["output"]["is_error"], false, "{done}");
+        assert_eq!(
+            std::fs::read_to_string(f.home.join("Documents/total.txt")).unwrap(),
+            "42\n"
+        );
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "pause_task", "params": {"task": task}}),
+        );
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "undo_task", "params": {"task": task}}),
+        );
+        assert!(!f.home.join("Documents/total.txt").exists());
     }
 
     #[test]

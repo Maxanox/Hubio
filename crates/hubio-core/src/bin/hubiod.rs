@@ -3,13 +3,18 @@
 //! ```text
 //! hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
 //!        [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER]
-//!        [--modeld SOCKET] [--model-timeout-s N]
+//!        [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]
 //! ```
 //!
 //! `--home` : racine des données de l'utilisateur, où le cœur exécute les
 //! outils des agents (`~` dans les chemins).
 //! `--modeld` : socket de `hubio-modeld`, à qui le cœur relaie les appels de
 //! modèle des agents (`invoke_model`). Sans lui, ces appels échouent.
+//! `--sandbox` : qui exécute les commandes du shell isolé des agents
+//! (`shell_exec`) : `sandboxd:SOCKET` (le service `hubio-agent-sandboxd`, image système)
+//! ou `bwrap` (dans le processus, pour le développement). `--workspaces` :
+//! le dossier des dossiers de travail, un par tâche. Sans `--sandbox`, les
+//! outils du shell échouent.
 //! `--model-timeout-s` : délai d'un appel de modèle (120 s par défaut).
 //! `--state` : dossier du journal des tâches (`tasks/`, `blobs/`, clé). Sans
 //! lui, les tâches ne survivent pas à un redémarrage. `--retention-days` :
@@ -37,6 +42,8 @@ fn main() -> anyhow::Result<()> {
     let mut modeld: Option<PathBuf> = None;
     let mut model_timeout: Option<u64> = None;
     let mut retention = hubio_core::journal::DEFAULT_RETENTION;
+    let mut sandbox: Option<String> = None;
+    let mut workspaces: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -53,6 +60,8 @@ fn main() -> anyhow::Result<()> {
             "--state" => state = Some(value()?.into()),
             "--home" => home = Some(value()?.into()),
             "--modeld" => modeld = Some(value()?.into()),
+            "--sandbox" => sandbox = Some(value()?),
+            "--workspaces" => workspaces = Some(value()?.into()),
             "--model-timeout-s" => model_timeout = Some(value()?.parse()?),
             "--retention-days" => {
                 let days: u64 = value()?.parse()?;
@@ -60,7 +69,7 @@ fn main() -> anyhow::Result<()> {
             }
             "-h" | "--help" => {
                 println!(
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--model-timeout-s N]"
+                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
                 );
                 return Ok(());
             }
@@ -83,6 +92,15 @@ fn main() -> anyhow::Result<()> {
     if let Some(dir) = home {
         core.set_home(&dir)?;
         eprintln!("hubiod : outils des agents dans {}", dir.display());
+    }
+    if let Some(spec) = sandbox {
+        let dir = workspaces.ok_or_else(|| anyhow::anyhow!("--sandbox demande --workspaces"))?;
+        let executor = hubio_agent_sandbox::Executor::parse(&spec, &dir)?;
+        core.set_sandbox(executor, &dir)?;
+        eprintln!(
+            "hubiod : shell isolé des agents par {spec}, dossiers de travail dans {}",
+            dir.display()
+        );
     }
     if let Some(socket) = modeld {
         eprintln!("hubiod : appels de modèle relayés à {}", socket.display());

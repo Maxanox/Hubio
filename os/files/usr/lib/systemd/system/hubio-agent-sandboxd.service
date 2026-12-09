@@ -1,0 +1,28 @@
+[Unit]
+Description=Hubio : bac à sable des commandes d'agents (shell isolé)
+# Démarré avant le cœur, qui lui confie les commandes de shell_exec.
+Before=hubiod.service
+# systemd-run passe par le bus système.
+After=dbus.service
+
+[Service]
+# Root : lui seul crée les unités transitoires (systemd-run) où tournent les
+# commandes, sous le compte hubio-agent-sandbox, avec des propriétés fixées dans
+# hubio-agent-sandbox (pas de réseau, ni dossier personnel, ni données de Hubio). Il ne
+# sert que le compte hubiod (SO_PEERCRED) et vérifie l'isolation au démarrage.
+ExecStart=/usr/bin/hubio-agent-sandboxd --socket /run/hubio-agent-sandboxd/sandboxd.sock --workspaces /var/lib/hubio-agent-sandbox --allow-user hubiod --sandbox-user hubio-agent-sandbox
+RuntimeDirectory=hubio-agent-sandboxd
+RuntimeDirectoryMode=0750
+Group=hubio-agent-sandbox
+# Lui-même n'a besoin que du gestionnaire systemd (bus système, socket Unix)
+# et des dossiers de travail.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hubio-agent-sandbox
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -2713,6 +2713,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hubio-agent-sandbox"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "hubio-agent-sorter"
 version = "0.1.0"
 dependencies = [
@@ -2744,6 +2755,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hex",
  "hubio-agent-events",
+ "hubio-agent-sandbox",
  "hubio-manifest",
  "hubio-protocol",
  "hubio-tools",
@@ -2850,6 +2862,7 @@ name = "hubio-tools"
 version = "0.1.0"
 dependencies = [
  "cap-std",
+ "hubio-agent-sandbox",
  "hubio-manifest",
  "hubio-protocol",
  "jsonschema",
