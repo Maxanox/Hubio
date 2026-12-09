@@ -4,7 +4,8 @@
 // une socket Unix (voir crates/hubio-protocol/src/protocol.rs, qui suit ce fichier
 // à la main). En phase 2, les composants WASM l'utiliseront directement via
 // Wasmtime (le monde des composants est dans wit/component.wit). Aucune app
-// ni aucun agent ne parle à Linux en dehors de cette interface : c'est ce qui permettra de changer de noyau en phase 4.
+// ni aucun agent ne parle à Linux en dehors de cette interface : c'est ce
+// qui permettra de changer de noyau en phase 4.
 
 package hubio:core@0.2.0;
 
