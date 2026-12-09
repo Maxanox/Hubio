@@ -40,10 +40,7 @@ use crate::broker::{Broker, ToolTicket};
 use crate::budget::{self, Budget, Dimension, ONE_ACTION};
 use crate::identity::Peer;
 use crate::journal::{self, Journal, TaskEvent, blob_ref};
-<<<<<<< HEAD
 use crate::models::{ModelTicket, Models};
-=======
->>>>>>> origin/main
 use crate::policy::{Decision, Policy, Verdict};
 use crate::protocol::{
     Audience, Labels, Outcome, Request, RequestId, RequestState, Resolution, Response, Seq, TaskId,
@@ -175,12 +172,9 @@ pub enum Step {
     /// Outil autorisé : l'exécuter hors verrou ([`ToolTicket::run`]), puis
     /// conclure avec [`Core::finish_tool`].
     RunTool(ToolTicket),
-<<<<<<< HEAD
     /// Appel de modèle autorisé : l'envoyer à `hubio-modeld` hors verrou
     /// ([`ModelTicket::run`]), puis conclure avec [`Core::finish_model`].
     RunModel(ModelTicket),
-=======
->>>>>>> origin/main
 }
 
 pub struct Core {
@@ -199,11 +193,8 @@ pub struct Core {
     pub(crate) reported: std::collections::BTreeSet<RequestId>,
     /// Le courtier : outils, racine des données, opérations connues.
     pub(crate) broker: Broker,
-<<<<<<< HEAD
     /// Le relais des appels de modèle.
     pub(crate) models: Models,
-=======
->>>>>>> origin/main
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -251,10 +242,7 @@ impl Core {
             seq: 0,
             reported: std::collections::BTreeSet::new(),
             broker: Broker::default(),
-<<<<<<< HEAD
             models: Models::default(),
-=======
->>>>>>> origin/main
         }
     }
 
@@ -335,13 +323,10 @@ impl Core {
                 let result = ticket.run();
                 self.finish_tool(ticket, result)
             }
-<<<<<<< HEAD
             Step::RunModel(ticket) => {
                 let result = ticket.run();
                 self.finish_model(ticket, result)
             }
-=======
->>>>>>> origin/main
         }
     }
 
@@ -657,10 +642,7 @@ impl Core {
                     }
                 }
             }
-<<<<<<< HEAD
             "model_called" | "model_returned" => self.apply_models(event)?,
-=======
->>>>>>> origin/main
             "loop_started" | "tool_called" | "tool_started" | "tool_returned" => {
                 self.apply_broker(event)?;
             }
@@ -898,13 +880,10 @@ impl Core {
                 let component = Self::caller(peer, component)?;
                 return self.call_tool(&component, task, op, name, arguments, reason);
             }
-<<<<<<< HEAD
             Request::InvokeModel { component, request } => {
                 let component = Self::caller(peer, component)?;
                 return self.invoke_model(&component, request);
             }
-=======
->>>>>>> origin/main
             Request::RequestCapability {
                 component,
                 task,

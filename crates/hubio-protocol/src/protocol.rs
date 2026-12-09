@@ -283,7 +283,6 @@ pub enum Request {
         #[serde(default)]
         reason: String,
     },
-<<<<<<< HEAD
     /// Un appel de modèle, relayé par le cœur vers `hubio-modeld`. Rend un
     /// [`crate::model::ModelState`].
     InvokeModel {
@@ -292,8 +291,6 @@ pub enum Request {
         #[serde(flatten)]
         request: crate::model::ModelRequest,
     },
-=======
->>>>>>> origin/main
     /// Obsolète (remplacé par `call_tool`) : un composant demande à exercer
     /// une capability et agit lui-même.
     RequestCapability {
@@ -357,10 +354,7 @@ impl Request {
             Request::ExtendBudget { .. } => "extend_budget",
             Request::ListTools { .. } => "list_tools",
             Request::CallTool { .. } => "call_tool",
-<<<<<<< HEAD
             Request::InvokeModel { .. } => "invoke_model",
-=======
->>>>>>> origin/main
             Request::RequestCapability { .. } => "request_capability",
             Request::RequestStatus { .. } => "request_status",
             Request::ListPending => "list_pending",
@@ -394,10 +388,7 @@ impl Request {
             | Request::TaskJournal { .. }
             | Request::ListTools { .. }
             | Request::CallTool { .. }
-<<<<<<< HEAD
             | Request::InvokeModel { .. }
-=======
->>>>>>> origin/main
             | Request::RequestCapability { .. }
             | Request::Report { .. } => Audience::Agent,
         }

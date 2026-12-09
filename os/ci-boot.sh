@@ -47,14 +47,11 @@ for _ in $(seq 24); do
   sleep 5
 done
 grep -aqE "Started (hubio-agent@org.hubio.file-sorter.service|Hubio : agent)|file-sorter : range" "$out/serial.log" 2>/dev/null && agent=yes
-<<<<<<< HEAD
 # hubio-modeld démarre même sans modèle installé (llama-server, lui, attend
 # un fichier GGUF).
 modeld=no
 grep -aq "hubio-modeld prêt" "$out/serial.log" 2>/dev/null && modeld=yes
 echo "hubio-modeld prêt : $modeld"
-=======
->>>>>>> origin/main
 echo "cœur démarré : $core ; identité de l'agent vérifiée : $identity ; agent démarré : $agent ; shell démarré : $shell"
 
 # Laisse le temps à Servo d'afficher l'interface, puis capture l'écran.
@@ -69,11 +66,7 @@ rm -f "$out/monitor.sock"
 # Les artefacts de CI ne sont pas toujours lisibles : on montre la fin de la
 # console série et les lignes Hubio dans le journal du job.
 echo "--- lignes Hubio de la console série ---"
-<<<<<<< HEAD
 grep -a -iE "hubio|file-sorter|cage|identité|modeld" "$out/serial.log" | head -80 || true
-=======
-grep -a -iE "hubio|file-sorter|cage|identité" "$out/serial.log" | head -80 || true
->>>>>>> origin/main
 echo "--- fin de la console série ---"
 tail -n 80 "$out/serial.log" | cut -c1-240 || true
 # La capture d'écran, réduite, en base64 dans le journal du job : lisible sans
@@ -89,8 +82,4 @@ fi
 refused=no
 grep -aq "appelant refusé" "$out/serial.log" && refused=yes
 echo "appelant refusé par le cœur : $refused"
-<<<<<<< HEAD
 [[ $core == yes && $identity == yes && $refused == no && $modeld == yes ]]
-=======
-[[ $core == yes && $identity == yes && $refused == no ]]
->>>>>>> origin/main

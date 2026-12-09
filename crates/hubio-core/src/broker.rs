@@ -41,11 +41,7 @@ use crate::protocol::{Labels, RequestId, RequestState, Response, TaskId, ToolOut
 
 /// État du courtier, à côté de celui du cœur.
 pub struct Broker {
-<<<<<<< HEAD
     pub(crate) registry: Arc<Registry>,
-=======
-    registry: Arc<Registry>,
->>>>>>> origin/main
     ctx: Option<Arc<ToolContext>>,
     /// Les opérations connues, par tâche et clé d'idempotence.
     ops: BTreeMap<(TaskId, String), Op>,
@@ -188,15 +184,11 @@ impl Core {
 
     /// Vérifie que la tâche est confiée à l'agent et rend ses outils, en les
     /// figeant au premier appel (événement `loop_started`).
-<<<<<<< HEAD
     pub(crate) fn task_tools(
         &mut self,
         component: &ComponentId,
         task: TaskId,
     ) -> anyhow::Result<Vec<String>> {
-=======
-    fn task_tools(&mut self, component: &ComponentId, task: TaskId) -> anyhow::Result<Vec<String>> {
->>>>>>> origin/main
         let t = self.task(task)?;
         anyhow::ensure!(
             t.agent.as_ref() == Some(component),

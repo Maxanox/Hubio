@@ -3,19 +3,13 @@
 //! ```text
 //! hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
 //!        [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER]
-<<<<<<< HEAD
 //!        [--modeld SOCKET]
-=======
->>>>>>> origin/main
 //! ```
 //!
 //! `--home` : racine des données de l'utilisateur, où le cœur exécute les
 //! outils des agents (`~` dans les chemins).
-<<<<<<< HEAD
 //! `--modeld` : socket de `hubio-modeld`, à qui le cœur relaie les appels de
 //! modèle des agents (`invoke_model`). Sans lui, ces appels échouent.
-=======
->>>>>>> origin/main
 //! `--state` : dossier du journal des tâches (`tasks/`, `blobs/`, clé). Sans
 //! lui, les tâches ne survivent pas à un redémarrage. `--retention-days` :
 //! durée de conservation des contenus chiffrés (30 jours par défaut).
@@ -39,10 +33,7 @@ fn main() -> anyhow::Result<()> {
     let mut identity = IdentityMode::Peercred;
     let mut state: Option<PathBuf> = None;
     let mut home: Option<PathBuf> = None;
-<<<<<<< HEAD
     let mut modeld: Option<PathBuf> = None;
-=======
->>>>>>> origin/main
     let mut retention = hubio_core::journal::DEFAULT_RETENTION;
 
     let mut args = std::env::args().skip(1);
@@ -59,21 +50,14 @@ fn main() -> anyhow::Result<()> {
             "--identity" => identity = value()?.parse()?,
             "--state" => state = Some(value()?.into()),
             "--home" => home = Some(value()?.into()),
-<<<<<<< HEAD
             "--modeld" => modeld = Some(value()?.into()),
-=======
->>>>>>> origin/main
             "--retention-days" => {
                 let days: u64 = value()?.parse()?;
                 retention = std::time::Duration::from_secs(days * 24 * 3600);
             }
             "-h" | "--help" => {
                 println!(
-<<<<<<< HEAD
                     "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET]"
-=======
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER]"
->>>>>>> origin/main
                 );
                 return Ok(());
             }
@@ -97,13 +81,10 @@ fn main() -> anyhow::Result<()> {
         core.set_home(&dir)?;
         eprintln!("hubiod : outils des agents dans {}", dir.display());
     }
-<<<<<<< HEAD
     if let Some(socket) = modeld {
         eprintln!("hubiod : appels de modèle relayés à {}", socket.display());
         core.set_modeld(socket);
     }
-=======
->>>>>>> origin/main
     if let Some(dir) = state {
         let n = core.open_state(&dir, retention)?;
         eprintln!("hubiod : {n} tâche(s) retrouvée(s) dans {}", dir.display());
