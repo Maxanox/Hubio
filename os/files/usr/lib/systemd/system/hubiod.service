@@ -2,7 +2,7 @@
 Description=Hubio : cœur (capabilities, tâches, audit)
 
 [Service]
-ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share/hubio/components --audit /var/lib/hubio/audit.jsonl
+ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share/hubio/components --audit /var/lib/hubio/audit.jsonl --state /var/lib/hubio
 RuntimeDirectory=hubio
 StateDirectory=hubio
 # Bac à sable systemd : le cœur n'a besoin que de son état et de sa socket.

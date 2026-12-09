@@ -1,12 +1,12 @@
-// Interface de Hubio, version 0.1 (prototype).
+// Interface de Hubio, version 0.2 (prototype).
 //
 // C'est la spec de référence. Dans le prototype, le transport est du JSON sur
-// une socket Unix (voir crates/hubio-core/src/protocol.rs, qui suit ce fichier
+// une socket Unix (voir crates/hubio-protocol/src/protocol.rs, qui suit ce fichier
 // à la main). En phase 2, les composants WASM l'utiliseront directement via
 // Wasmtime. Aucune app ni aucun agent ne parle à Linux en dehors de cette
 // interface : c'est ce qui permettra de changer de noyau en phase 4.
 
-package hubio:core@0.1.0;
+package hubio:core@0.2.0;
 
 interface types {
     /// Notation DNS inversée, par exemple "org.hubio.file-sorter".
@@ -15,8 +15,12 @@ interface types {
     type capability = string;
     type task-id = u64;
     type request-id = u64;
+    /// Numéro d'événement, unique et croissant pour tout le cœur.
+    type seq = u64;
 
-    enum task-state { running, cancelled, done }
+    enum task-state { running, suspended, cancelled, done, failed }
+    /// Pourquoi une tâche suspendue attend.
+    enum suspend-reason { approval, paused }
 
     record task {
         id: task-id,
@@ -24,9 +28,31 @@ interface types {
         budget: u32,
         used: u32,
         state: task-state,
+        suspended: option<suspend-reason>,
         /// L'agent à qui la tâche est confiée ; lui seul peut agir pour elle.
         agent: option<component-id>,
+        /// Dernier événement du journal de cette tâche.
+        last: seq,
+        /// Autorisations « pour cette tâche ».
+        grants: list<capability>,
     }
+
+    /// Un événement du journal d'une tâche, source de vérité du cœur.
+    record task-event {
+        seq: seq,
+        ts-ms: u64,
+        task: task-id,
+        kind: string,
+        op: option<string>,
+        /// Corps en JSON ; les contenus sont déchiffrés pour qui a le droit de lire.
+        body: string,
+    }
+
+    /// Réponse de l'utilisateur à une demande.
+    enum resolution { deny, once, for-task }
+
+    /// Qui appelle, tel que le cœur l'a établi (SO_PEERCRED + unité systemd).
+    variant peer { declared, user, agent(component-id) }
 
     /// Réponse à une demande de capability.
     variant request-state {
@@ -62,27 +88,47 @@ interface types {
 }
 
 /// Ce qu'un agent ou un service peut demander au cœur.
+///
+/// L'appelant est identifié par la connexion : le paramètre `component` ne
+/// sert qu'en mode développement (`hubiod --identity declared`) ; ailleurs,
+/// un `component` différent de l'appelant est refusé.
 interface component {
-    use types.{component-id, capability, task, task-id, request-id, request-state, outcome};
+    use types.{component-id, capability, task, task-id, request-id, request-state, outcome, seq, task-event, peer};
 
-    request-capability: func(component: component-id, task: task-id, capability: capability, reason: string) -> result<request-state, string>;
+    whoami: func() -> peer;
+    /// Les tâches confiées à l'appelant, quel que soit leur état.
+    my-tasks: func(component: option<component-id>) -> list<task>;
+    /// Le journal d'une de ses tâches, pour reprendre après un plantage.
+    task-journal: func(component: option<component-id>, task: task-id, after: seq, limit: u32) -> result<list<task-event>, string>;
+    /// Attente longue : événements de ses tâches après `after` ; liste vide si
+    /// le délai expire.
+    wait-events: func(component: option<component-id>, after: seq, timeout-ms: u32) -> list<task-event>;
+
+    request-capability: func(component: option<component-id>, task: task-id, capability: capability, reason: string) -> result<request-state, string>;
     request-status: func(request: request-id) -> result<request-state, string>;
-    report: func(component: component-id, request: request-id, outcome: outcome, detail: string) -> result<_, string>;
+    report: func(component: option<component-id>, request: request-id, outcome: outcome, detail: string) -> result<_, string>;
     /// L'agent chargé d'une tâche la déclare terminée.
-    complete-task: func(component: component-id, task: task-id, summary: string) -> result<task, string>;
-    /// Les tâches (un agent y cherche celles qui lui sont confiées).
-    list-tasks: func() -> list<task>;
+    complete-task: func(component: option<component-id>, task: task-id, summary: string) -> result<task, string>;
 }
 
 /// Ce que l'interface de l'utilisateur peut demander au cœur.
 interface user {
-    use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry};
+    use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry, seq, task-event, resolution, peer};
 
+    whoami: func() -> peer;
     create-task: func(description: string, budget: u32, agent: option<component-id>) -> result<task, string>;
     cancel-task: func(task: task-id) -> result<task, string>;
+    /// Suspension réversible : les demandes de la tâche sont refusées.
+    pause-task: func(task: task-id) -> result<task, string>;
+    resume-task: func(task: task-id) -> result<task, string>;
     list-tasks: func() -> list<task>;
     list-pending: func() -> list<pending-request>;
-    resolve: func(request: request-id, approve: bool) -> result<request-state, string>;
+    /// `approve` reste accepté en JSON (true = once).
+    resolve: func(request: request-id, decision: resolution) -> result<request-state, string>;
+    /// Le journal lisible d'une tâche : « pourquoi l'agent a fait ça ? ».
+    task-events: func(task: task-id, after: seq, limit: u32) -> result<list<task-event>, string>;
+    /// Attente longue sur toutes les tâches.
+    wait-events: func(after: seq, timeout-ms: u32) -> list<task-event>;
     audit-tail: func(limit: u32) -> list<audit-entry>;
 }
 

@@ -15,6 +15,40 @@ use serde::{Deserialize, Serialize};
 
 pub type TaskId = u64;
 pub type RequestId = u64;
+/// Numéro d'événement, unique et croissant pour tout le cœur.
+pub type Seq = u64;
+
+/// Un événement du journal d'une tâche. Le journal suffit à reconstruire
+/// l'état du cœur après un redémarrage, et plus tard l'état de la boucle d'un
+/// agent. Les contenus écrits par l'utilisateur ou un agent sont des
+/// références `{"$blob": "<empreinte>"}` sur le disque ; le cœur les remplace
+/// par le texte pour qui a le droit de lire la tâche.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskEvent {
+    pub seq: Seq,
+    pub ts_ms: u64,
+    pub task: TaskId,
+    /// `task_created`, `capability_requested`, `request_resolved`,
+    /// `action_reported`, `suspended`, `resumed`, `task_completed`,
+    /// `task_cancelled`, `task_failed`.
+    pub kind: String,
+    /// Clé d'idempotence d'une opération d'agent (à venir avec le courtier).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub op: Option<String>,
+    pub body: serde_json::Value,
+}
+
+/// Réponse de l'utilisateur à une demande.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolution {
+    Deny,
+    /// Pour cette demande seulement.
+    Once,
+    /// Pour cette demande, et pour la même capability (ou ce qu'elle couvre)
+    /// jusqu'à la fin de la tâche. Un refus d'une règle reste un refus.
+    ForTask,
+}
 
 /// Qui a le droit d'appeler une méthode.
 ///
@@ -69,6 +103,44 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         component: Option<ComponentId>,
     },
+    /// Le journal d'une de ses tâches, pour un agent qui reprend son travail.
+    TaskJournal {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
+        task: TaskId,
+        #[serde(default)]
+        after: Seq,
+        #[serde(default = "default_limit")]
+        limit: usize,
+    },
+    /// Attente longue : les événements après `after` des tâches visibles par
+    /// l'appelant (les siennes pour un agent, toutes pour l'utilisateur).
+    /// Rend une liste vide si rien n'arrive avant `timeout_ms`. Remplace
+    /// l'interrogation répétée de `request_status`.
+    WaitEvents {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
+        #[serde(default)]
+        after: Seq,
+        #[serde(default)]
+        timeout_ms: u32,
+    },
+    /// Le journal lisible d'une tâche, pour l'utilisateur.
+    TaskEvents {
+        task: TaskId,
+        #[serde(default)]
+        after: Seq,
+        #[serde(default = "default_limit")]
+        limit: usize,
+    },
+    /// Suspend une tâche (réversible) : ses demandes sont refusées tant
+    /// qu'elle est en pause.
+    PauseTask {
+        task: TaskId,
+    },
+    ResumeTask {
+        task: TaskId,
+    },
     /// Un composant demande à exercer une capability dans le cadre d'une tâche.
     RequestCapability {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -83,10 +155,14 @@ pub enum Request {
     },
     /// Demandes qui attendent l'utilisateur.
     ListPending,
-    /// L'utilisateur approuve ou refuse une demande.
+    /// L'utilisateur approuve ou refuse une demande. `decision` l'emporte
+    /// sur `approve` (gardé pour compatibilité : `true` = `once`).
     Resolve {
         request: RequestId,
+        #[serde(default)]
         approve: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        decision: Option<Resolution>,
     },
     /// Un composant rend compte d'une action faite (ou ratée) après autorisation.
     Report {
@@ -102,6 +178,10 @@ pub enum Request {
     },
 }
 
+fn default_limit() -> usize {
+    1000
+}
+
 impl Request {
     /// Le nom de la méthode sur le fil (`"create_task"`…).
     pub fn method(&self) -> &'static str {
@@ -114,6 +194,11 @@ impl Request {
             Request::CancelTask { .. } => "cancel_task",
             Request::ListTasks => "list_tasks",
             Request::MyTasks { .. } => "my_tasks",
+            Request::TaskJournal { .. } => "task_journal",
+            Request::WaitEvents { .. } => "wait_events",
+            Request::TaskEvents { .. } => "task_events",
+            Request::PauseTask { .. } => "pause_task",
+            Request::ResumeTask { .. } => "resume_task",
             Request::RequestCapability { .. } => "request_capability",
             Request::RequestStatus { .. } => "request_status",
             Request::ListPending => "list_pending",
@@ -127,6 +212,8 @@ impl Request {
     pub fn audience(&self) -> Audience {
         match self {
             Request::Ping | Request::Whoami | Request::ListComponents => Audience::Any,
+            // Chacun attend les événements qu'il a le droit de voir.
+            Request::WaitEvents { .. } => Audience::Any,
             // Un agent ne voit que ses propres demandes (vérifié par le cœur).
             Request::RequestStatus { .. } => Audience::Any,
             Request::CreateTask { .. }
@@ -134,9 +221,13 @@ impl Request {
             | Request::ListTasks
             | Request::ListPending
             | Request::Resolve { .. }
+            | Request::TaskEvents { .. }
+            | Request::PauseTask { .. }
+            | Request::ResumeTask { .. }
             | Request::AuditTail { .. } => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
+            | Request::TaskJournal { .. }
             | Request::RequestCapability { .. }
             | Request::Report { .. } => Audience::Agent,
         }
@@ -218,6 +309,34 @@ mod tests {
             serde_json::to_string(&Request::Whoami).unwrap(),
             r#"{"method":"whoami"}"#
         );
+        // `resolve` à l'ancienne (approve) et à la nouvelle (decision).
+        let old: Request =
+            serde_json::from_str(r#"{"method":"resolve","params":{"request":2,"approve":true}}"#)
+                .unwrap();
+        assert!(matches!(
+            old,
+            Request::Resolve {
+                approve: true,
+                decision: None,
+                ..
+            }
+        ));
+        let new: Request = serde_json::from_str(
+            r#"{"method":"resolve","params":{"request":2,"decision":"for_task"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            new,
+            Request::Resolve {
+                decision: Some(Resolution::ForTask),
+                ..
+            }
+        ));
+        let wait: Request = serde_json::from_str(
+            r#"{"method":"wait_events","params":{"after":7,"timeout_ms":30000}}"#,
+        )
+        .unwrap();
+        assert_eq!(wait.audience(), Audience::Any);
         assert_eq!(
             serde_json::to_string(&Request::Ping).unwrap(),
             r#"{"method":"ping"}"#

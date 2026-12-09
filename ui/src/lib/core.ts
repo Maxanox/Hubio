@@ -2,7 +2,13 @@
 // hubio://core/<méthode>?params=<JSON>, que le shell intercepte et confie au
 // cœur. Les types suivent wit/hubio.wit (interface « user »).
 
-export type TaskState = 'running' | 'cancelled' | 'done';
+export type TaskState = 'running' | 'suspended' | 'cancelled' | 'done' | 'failed';
+
+/** Pourquoi une tâche suspendue attend. */
+export type SuspendReason = 'approval' | 'paused';
+
+/** Réponse à une demande : refuser, autoriser une fois, ou pour toute la tâche. */
+export type Resolution = 'deny' | 'once' | 'for_task';
 
 export interface Task {
 	id: number;
@@ -10,7 +16,22 @@ export interface Task {
 	budget: number;
 	used: number;
 	state: TaskState;
+	suspended?: SuspendReason;
 	agent?: string;
+	/** Dernier événement du journal de la tâche. */
+	last: number;
+	/** Autorisations « pour cette tâche ». */
+	grants?: string[];
+}
+
+/** Un événement du journal d'une tâche (contenus déchiffrés par le cœur). */
+export interface TaskEvent {
+	seq: number;
+	ts_ms: number;
+	task: number;
+	kind: string;
+	op?: string;
+	body: Record<string, unknown>;
 }
 
 export interface PendingRequest {
@@ -61,9 +82,12 @@ export const core = {
 	createTask: (description: string, budget: number, agent?: string) =>
 		call<Task>('create_task', agent ? { description, budget, agent } : { description, budget }),
 	cancelTask: (task: number) => call<Task>('cancel_task', { task }),
+	pauseTask: (task: number) => call<Task>('pause_task', { task }),
+	resumeTask: (task: number) => call<Task>('resume_task', { task }),
+	taskEvents: (task: number, after = 0) => call<TaskEvent[]>('task_events', { task, after }),
 	listTasks: () => call<Task[]>('list_tasks'),
 	listPending: () => call<PendingRequest[]>('list_pending'),
-	resolve: (request: number, approve: boolean) =>
-		call<RequestState>('resolve', { request, approve }),
+	resolve: (request: number, decision: Resolution) =>
+		call<RequestState>('resolve', { request, decision }),
 	auditTail: (limit: number) => call<AuditEntry[]>('audit_tail', { limit })
 };
