@@ -165,7 +165,10 @@ démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
 | [`crates/hubio-manifest`](crates/hubio-manifest) | Lecture et validation de `hubio.toml` et des capabilities `type:portée:action` |
 | [`crates/hubio-protocol`](crates/hubio-protocol) | Les messages du protocole (JSON sur socket Unix) et le client synchrone, pour parler au cœur sans dépendre de lui |
 | [`crates/hubio-agent-events`](crates/hubio-agent-events) | Le protocole d'événements des agents, inspiré d'AG-UI : ce que fait un agent sur une tâche, traduit pour l'interface en fil (cycle de vie, messages, appels d'outils, approbations, état en JSON Patch) |
+<<<<<<< HEAD
 | [`crates/hubio-models`](crates/hubio-models) | Les fournisseurs de modèles (compatible OpenAI pour `llama-server`, simulé pour les tests) et le démon `hubio-modeld`, seul détenteur des clés et du réseau |
+=======
+>>>>>>> origin/main
 | [`crates/hubio-core`](crates/hubio-core) | Le cœur : politique d'autonomie, tâches et budgets, audit chaîné, IPC JSON sur socket Unix, démon `hubiod` |
 | [`crates/hubio-agent`](crates/hubio-agent) | Le harness des agents : le lanceur `hubio-agent-run` (une unité systemd par agent), puis la boucle |
 | [`crates/hubio-agent-sorter`](crates/hubio-agent-sorter) | L'agent de la tranche verticale : range `~/Downloads` dans `~/Documents`, chaque déplacement approuvé et audité |

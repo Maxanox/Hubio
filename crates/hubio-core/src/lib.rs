@@ -5,7 +5,10 @@
 //! - [`journal`] : le journal de chaque tâche, source de vérité de l'état ;
 //! - [`budget`] : budget à plusieurs dimensions, réserver puis régler ;
 //! - [`broker`] : le courtier, qui exécute les outils des agents ;
+<<<<<<< HEAD
 //! - [`models`] : le relais des appels de modèle vers `hubio-modeld` ;
+=======
+>>>>>>> origin/main
 //! - [`audit`] : un journal en lignes JSON, chaîné par empreintes SHA-256 ;
 //! - [`protocol`] : les messages échangés, une ligne JSON par message, sur une
 //!   socket Unix (la spec de référence est `wit/hubio.wit`). Ré-exporté depuis
@@ -20,7 +23,10 @@ pub mod budget;
 pub mod core;
 pub mod identity;
 pub mod journal;
+<<<<<<< HEAD
 pub mod models;
+=======
+>>>>>>> origin/main
 pub mod policy;
 pub mod server;
 

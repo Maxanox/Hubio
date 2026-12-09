@@ -4,7 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use hubio_protocol::budget::{self, Budget};
 use hubio_protocol::protocol::{Labels, RequestId, Seq, TaskEvent};
+<<<<<<< HEAD
 use serde_json::{Value, json};
+=======
+use serde_json::Value;
+>>>>>>> origin/main
 
 use crate::event::{
     Event, EventKind, Role, RunOutcome, RunStatus, SuspendReason, TaskView, ToolStatus,
@@ -309,6 +313,7 @@ impl Projector {
                     undoable: !body["undo"].is_null(),
                 });
             }
+<<<<<<< HEAD
             // Appels de modèle relayés par le cœur.
             "model_called" => kinds.push(EventKind::StepStarted {
                 step: format!("model:{}", text(body, "op")),
@@ -349,6 +354,8 @@ impl Projector {
                     step: format!("model:{op}"),
                 });
             }
+=======
+>>>>>>> origin/main
             // Écrits par la boucle (étape 5 du plan du harness).
             "turn_started" | "turn_finished" => {
                 let step = match &body["step"] {

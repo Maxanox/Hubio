@@ -46,6 +46,7 @@ fn journal() -> Vec<TaskEvent> {
         ("limit_reached", json!({"dimension": "actions"})),
         ("budget_extended", json!({"extra": {"actions": 2}})),
         (
+<<<<<<< HEAD
             "model_called",
             json!({"op": "1.3", "request": "{}", "location": "local", "reserved": {"turns": 1, "tokens": 100}}),
         ),
@@ -54,6 +55,8 @@ fn journal() -> Vec<TaskEvent> {
             json!({"op": "1.3", "result": "{\"Ok\":{\"message\":{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"Je résume.\"}]},\"stop\":\"end\",\"usage\":{\"input_tokens\":5,\"output_tokens\":2},\"model\":\"m\",\"location\":\"local\"}}", "spent": {"turns": 1, "tokens": 7}}),
         ),
         (
+=======
+>>>>>>> origin/main
             "message",
             json!({"message_id": "m1", "role": "assistant", "content": "J'ai rangé a.pdf."}),
         ),
@@ -152,7 +155,10 @@ fn folding_the_thread_gives_the_projector_state() {
     );
     assert_eq!(thread.approvals[&2].approved, Some(true));
     assert_eq!(thread.messages["m1"].text, "J'ai rangé a.pdf.");
+<<<<<<< HEAD
     assert_eq!(thread.messages["model:1.3"].text, "Je résume.");
+=======
+>>>>>>> origin/main
 }
 
 #[test]
