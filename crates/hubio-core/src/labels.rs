@@ -1,0 +1,511 @@
+//! Contrôle de flux d'information : les étiquettes `private` et `untrusted`.
+//!
+//! L'agent est une boîte noire non fiable. On ne suit pas les données dans
+//! le prompt : **on étiquette la tâche entière**. Ce que la tâche a touché
+//! marque tout ce qu'elle fera ensuite. C'est grossier, mais imposé par le
+//! cœur sans faire confiance ni à l'agent ni au modèle.
+//!
+//! - **Sources** ([`LabelRules::of_path`]) : le dossier personnel est
+//!   `private`, `~/Downloads` est en plus `untrusted` ; l'utilisateur ajoute
+//!   ou retire des étiquettes par dossier (`[[label]]` dans `policy.toml`) ;
+//!   un fichier écrit par une tâche étiquetée hérite de ses étiquettes.
+//! - **Propagation** : chaque résultat d'outil porte les étiquettes des
+//!   chemins qu'il touche ; le cœur les ajoute à la tâche (événement
+//!   `tool_returned`) **avant** de rendre le résultat à l'agent. Une tâche ne
+//!   perd jamais une étiquette seule : seul l'utilisateur en lève une
+//!   (`relabel_task`, événement `label_removed`).
+//! - **Durcissement** ([`harden`]), appliqué après la politique ordinaire ;
+//!   il ne peut que rendre un verdict plus strict :
+//!   1. tâche `private` : un modèle dans le nuage ou une sortie réseau
+//!      demande au mieux un accord ;
+//!   2. tâche `untrusted` : toute écriture permise redevient « demander »,
+//!      avec la source du contenu non fiable ; les lectures restent permises ;
+//!   3. tâche `untrusted` : `delete`, `exec`, `delegate` sont refusés ;
+//!   4. tâche `private` **et** `untrusted` : toute sortie de la machine est
+//!      refusée, sans demande (c'est la combinaison de l'exfiltration).
+//! - **Routage** du modèle ([`route`]) : une tâche `private` reste en local.
+
+use std::collections::BTreeMap;
+
+use hubio_manifest::Capability;
+use hubio_protocol::model::Location;
+use serde::{Deserialize, Serialize};
+
+use crate::policy::{Decision, Verdict};
+use crate::protocol::Labels;
+
+/// Une étiquette, telle qu'on l'écrit dans `policy.toml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Label {
+    Private,
+    Untrusted,
+}
+
+fn labels_of(list: &[Label]) -> Labels {
+    Labels {
+        private: list.contains(&Label::Private),
+        untrusted: list.contains(&Label::Untrusted),
+    }
+}
+
+/// Une règle d'étiquetage par dossier :
+///
+/// ```toml
+/// [[label]]
+/// scope = "fs:~/Documents/Public"
+/// remove = ["private"]
+///
+/// [[label]]
+/// scope = "fs:~/Courrier"
+/// add = ["private", "untrusted"]
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelRule {
+    pub scope: String,
+    #[serde(default)]
+    pub add: Vec<Label>,
+    #[serde(default)]
+    pub remove: Vec<Label>,
+}
+
+impl LabelRule {
+    /// Le chemin couvert (`~/…`), si la portée est bien de la forme `fs:~…`.
+    fn path(&self) -> Option<&str> {
+        self.scope
+            .strip_prefix("fs:")
+            .filter(|p| *p == "~" || p.starts_with("~/"))
+            .filter(|p| !p.split('/').any(|s| s == ".."))
+    }
+
+    fn check(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.path().is_some(),
+            "[[label]] : portée « {} » invalide (attendu fs:~ ou fs:~/dossier, sans ..)",
+            self.scope
+        );
+        Ok(())
+    }
+}
+
+/// Préférences de modèle de l'utilisateur (`[models]` dans `policy.toml`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelPolicy {
+    /// Où envoyer une tâche que rien n'oblige à garder en local. Défaut :
+    /// local. Le nuage exige aussi `model:cloud:invoke` dans le manifeste
+    /// et une règle qui l'autorise.
+    pub prefer: Location,
+    /// La machine a-t-elle un modèle local utilisable ? Sans lui, une tâche
+    /// `private` ne peut appeler aucun modèle tant que l'utilisateur n'a pas
+    /// levé l'étiquette.
+    pub local: bool,
+}
+
+impl Default for ModelPolicy {
+    fn default() -> Self {
+        Self {
+            prefer: Location::Local,
+            local: true,
+        }
+    }
+}
+
+/// `true` si `base` couvre `path` (même chemin ou dossier parent, coupé
+/// sur les `/`).
+fn path_covers(base: &str, path: &str) -> bool {
+    let base = base.trim_end_matches('/');
+    path == base
+        || path
+            .strip_prefix(base)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Les étiquettes par défaut du système, avant les règles de l'utilisateur.
+fn defaults() -> [LabelRule; 2] {
+    [
+        LabelRule {
+            scope: "fs:~".into(),
+            add: vec![Label::Private],
+            remove: vec![],
+        },
+        LabelRule {
+            scope: "fs:~/Downloads".into(),
+            add: vec![Label::Untrusted],
+            remove: vec![],
+        },
+    ]
+}
+
+/// Les règles d'étiquetage, plus les étiquettes posées par le cœur sur les
+/// fichiers que les tâches ont écrits.
+#[derive(Debug, Clone, Default)]
+pub struct LabelRules {
+    user: Vec<LabelRule>,
+    /// Fichiers écrits par une tâche étiquetée (reconstruits depuis les
+    /// journaux, événements `tool_returned`).
+    written: BTreeMap<String, Labels>,
+}
+
+/// Vérifie les règles lues dans `policy.toml`.
+pub fn check_rules(rules: &[LabelRule]) -> anyhow::Result<()> {
+    rules.iter().try_for_each(LabelRule::check)
+}
+
+impl LabelRules {
+    /// Une règle à la portée invalide est ignorée ([`check_rules`] la
+    /// signale au chargement de `policy.toml`).
+    pub fn new(user: Vec<LabelRule>) -> Self {
+        Self {
+            user,
+            written: BTreeMap::new(),
+        }
+    }
+
+    /// Les étiquettes d'un chemin `~/…`. Les règles s'appliquent de la moins
+    /// précise à la plus précise (défauts, puis règles de l'utilisateur par
+    /// longueur de portée) : une règle sur un sous-dossier l'emporte sur
+    /// celle du dossier parent. Les étiquettes d'un fichier écrit par une
+    /// tâche s'ajoutent à la fin : aucune règle ne les retire.
+    pub fn of_path(&self, path: &str) -> Labels {
+        let defaults = defaults();
+        let mut rules: Vec<(&str, &LabelRule)> = defaults
+            .iter()
+            .chain(&self.user)
+            .filter_map(|r| r.path().map(|p| (p, r)))
+            .filter(|(p, _)| path_covers(p, path))
+            .collect();
+        // Tri stable : à longueur égale, les défauts d'abord, puis l'ordre
+        // du fichier.
+        rules.sort_by_key(|(p, _)| p.trim_end_matches('/').len());
+        let mut labels = Labels::default();
+        for (_, rule) in rules {
+            labels = labels
+                .union(labels_of(&rule.add))
+                .minus(labels_of(&rule.remove));
+        }
+        match self.written.get(path) {
+            Some(written) => labels.union(*written),
+            None => labels,
+        }
+    }
+
+    /// Les étiquettes de ce que touche un appel d'outil, d'après ses
+    /// capabilities, et le premier chemin non fiable (pour l'expliquer à
+    /// l'utilisateur).
+    pub fn of_call(&self, capabilities: &[Capability]) -> (Labels, Option<String>) {
+        let mut labels = Labels::default();
+        let mut source = None;
+        for c in capabilities.iter().filter(|c| c.kind() == "fs") {
+            let l = self.of_path(c.scope());
+            if l.untrusted && source.is_none() {
+                source = Some(c.scope().to_owned());
+            }
+            labels = labels.union(l);
+        }
+        (labels, source)
+    }
+
+    /// Un fichier écrit par une tâche porte ses étiquettes.
+    pub fn stamp(&mut self, path: &str, labels: Labels) {
+        if !labels.is_empty() {
+            let entry = self.written.entry(path.to_owned()).or_default();
+            *entry = entry.union(labels);
+        }
+    }
+}
+
+/// Une sortie de la machine : réseau, ou modèle hors de la machine.
+fn is_external(capability: &Capability) -> bool {
+    capability.kind() == "net" || (capability.kind() == "model" && capability.scope() != "local")
+}
+
+/// Une action qui ne change rien.
+fn is_read(capability: &Capability) -> bool {
+    matches!(capability.action(), "read" | "list" | "open")
+        || (capability.kind() == "model" && capability.scope() == "local")
+}
+
+/// Durcit un verdict d'après les étiquettes de la tâche (règles 1 à 4).
+/// Ne rend jamais un verdict plus permissif.
+pub fn harden(
+    labels: Labels,
+    untrusted_from: Option<&str>,
+    capability: &Capability,
+    verdict: Verdict,
+) -> Verdict {
+    let source = || untrusted_from.unwrap_or("une source non fiable").to_owned();
+    let stricter = |decision: Decision, reason: String| {
+        if decision > verdict.decision {
+            Verdict { decision, reason }
+        } else {
+            verdict.clone()
+        }
+    };
+    if is_external(capability) {
+        if labels.private && labels.untrusted {
+            return stricter(
+                Decision::Deny,
+                format!(
+                    "tâche privée qui a lu du contenu non fiable ({}) : rien ne sort de la machine",
+                    source()
+                ),
+            );
+        }
+        if labels.private {
+            return stricter(
+                Decision::Ask,
+                "tâche privée : envoyer hors de la machine demande votre accord".into(),
+            );
+        }
+    }
+    if labels.untrusted && !is_read(capability) {
+        if matches!(capability.action(), "delete" | "exec" | "delegate") {
+            return stricter(
+                Decision::Deny,
+                format!(
+                    "cette tâche a lu du contenu non fiable ({}) : « {} » est refusé",
+                    source(),
+                    capability.action()
+                ),
+            );
+        }
+        return stricter(
+            Decision::Ask,
+            format!("cette tâche a lu du contenu non fiable : {}", source()),
+        );
+    }
+    verdict
+}
+
+/// Où envoyer un appel de modèle, d'après les étiquettes de la tâche, le
+/// manifeste, la préférence de l'utilisateur et le lieu des appels
+/// précédents de la tâche. `cloud_allowed` dit si `model:cloud:invoke` est
+/// déclarée et autorisée par la politique ordinaire (avant étiquettes).
+///
+/// Le lieu ne change que dans un sens : nuage → local quand `private`
+/// apparaît. Une tâche `private` sans modèle local ne peut rien appeler
+/// tant que l'utilisateur n'a pas levé l'étiquette : `Err(raison)`.
+pub fn route(
+    labels: Labels,
+    prefs: ModelPolicy,
+    cloud_allowed: bool,
+    previous: Option<Location>,
+) -> Result<Location, String> {
+    let wants_cloud = prefs.prefer == Location::Cloud || !prefs.local;
+    if !cloud_allowed || !wants_cloud || previous == Some(Location::Local) && prefs.local {
+        return if prefs.local || !labels.private {
+            Ok(Location::Local)
+        } else {
+            Err("tâche privée et aucun modèle local".into())
+        };
+    }
+    if !labels.private {
+        return Ok(Location::Cloud);
+    }
+    if prefs.local {
+        return Ok(Location::Local);
+    }
+    if labels.untrusted {
+        Err(
+            "tâche privée qui a lu du contenu non fiable : le modèle dans le nuage est refusé"
+                .into(),
+        )
+    } else {
+        Err("tâche privée et aucun modèle local : levez l'étiquette « private » de la tâche (relabel_task) pour autoriser le nuage".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cap(s: &str) -> Capability {
+        s.parse().unwrap()
+    }
+
+    fn allow() -> Verdict {
+        Verdict {
+            decision: Decision::Allow,
+            reason: "règle".into(),
+        }
+    }
+
+    const P: Labels = Labels {
+        private: true,
+        untrusted: false,
+    };
+    const U: Labels = Labels {
+        private: false,
+        untrusted: true,
+    };
+    const PU: Labels = Labels {
+        private: true,
+        untrusted: true,
+    };
+
+    #[test]
+    fn default_sources() {
+        let rules = LabelRules::default();
+        assert_eq!(rules.of_path("~/Documents/a.md"), P);
+        assert_eq!(rules.of_path("~/Downloads/a.pdf"), PU);
+        assert_eq!(rules.of_path("~/DownloadsX/a.pdf"), P);
+    }
+
+    #[test]
+    fn user_rules_most_precise_wins() {
+        let rules = LabelRules::new(vec![
+            LabelRule {
+                scope: "fs:~/Documents/Public/Brouillons".into(),
+                add: vec![Label::Private],
+                remove: vec![],
+            },
+            LabelRule {
+                scope: "fs:~/Documents/Public".into(),
+                add: vec![],
+                remove: vec![Label::Private],
+            },
+        ]);
+        assert_eq!(rules.of_path("~/Documents/Public/a.md"), Labels::default());
+        assert_eq!(rules.of_path("~/Documents/Public/Brouillons/a.md"), P);
+        assert_eq!(rules.of_path("~/Documents/a.md"), P);
+    }
+
+    #[test]
+    fn bad_scope_is_refused() {
+        for scope in ["~/x", "fs:/etc", "fs:~/../x", "net:~/x"] {
+            let rule = LabelRule {
+                scope: scope.into(),
+                add: vec![],
+                remove: vec![],
+            };
+            assert!(check_rules(std::slice::from_ref(&rule)).is_err(), "{scope}");
+            // Ignorée si elle arrive quand même.
+            assert_eq!(LabelRules::new(vec![rule]).of_path("~/x"), P);
+        }
+    }
+
+    #[test]
+    fn written_files_keep_task_labels() {
+        let mut rules = LabelRules::new(vec![LabelRule {
+            scope: "fs:~/Public".into(),
+            add: vec![],
+            remove: vec![Label::Private],
+        }]);
+        rules.stamp("~/Public/copie.txt", PU);
+        assert_eq!(rules.of_path("~/Public/copie.txt"), PU);
+        assert_eq!(rules.of_path("~/Public/autre.txt"), Labels::default());
+    }
+
+    #[test]
+    fn of_call_names_the_untrusted_source() {
+        let rules = LabelRules::default();
+        let (labels, source) = rules.of_call(&[
+            cap("fs:~/Documents:write"),
+            cap("fs:~/Downloads/a.pdf:move"),
+        ]);
+        assert_eq!(labels, PU);
+        assert_eq!(source.as_deref(), Some("~/Downloads/a.pdf"));
+    }
+
+    #[test]
+    fn rule_2_untrusted_writes_ask() {
+        let v = harden(
+            U,
+            Some("~/Downloads/a.pdf"),
+            &cap("fs:~/Documents:write"),
+            allow(),
+        );
+        assert_eq!(v.decision, Decision::Ask);
+        assert!(v.reason.contains("~/Downloads/a.pdf"));
+        let v = harden(U, None, &cap("fs:~/Documents:read"), allow());
+        assert_eq!(v.decision, Decision::Allow);
+    }
+
+    #[test]
+    fn rule_3_untrusted_delete_exec_delegate_denied() {
+        for c in ["fs:~/Downloads:delete", "exec:*:exec", "agent:*:delegate"] {
+            assert_eq!(
+                harden(U, None, &cap(c), allow()).decision,
+                Decision::Deny,
+                "{c}"
+            );
+        }
+    }
+
+    #[test]
+    fn rules_1_and_4_external() {
+        let cloud = cap("model:cloud:invoke");
+        assert_eq!(harden(P, None, &cloud, allow()).decision, Decision::Ask);
+        assert_eq!(harden(PU, None, &cloud, allow()).decision, Decision::Deny);
+        assert_eq!(
+            harden(PU, None, &cap("net:example.org:send"), allow()).decision,
+            Decision::Deny
+        );
+        assert_eq!(
+            harden(Labels::default(), None, &cloud, allow()).decision,
+            Decision::Allow
+        );
+        // Un modèle local n'est pas une sortie.
+        assert_eq!(
+            harden(PU, None, &cap("model:local:invoke"), allow()).decision,
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn hardening_never_loosens() {
+        let deny = Verdict {
+            decision: Decision::Deny,
+            reason: "manifeste".into(),
+        };
+        let v = harden(U, None, &cap("fs:~/Documents:write"), deny.clone());
+        assert_eq!(v, deny);
+    }
+
+    #[test]
+    fn routing_table() {
+        let cloud = ModelPolicy {
+            prefer: Location::Cloud,
+            local: true,
+        };
+        let none = Labels::default();
+        // Préférence locale (défaut) : local.
+        assert_eq!(
+            route(none, ModelPolicy::default(), true, None),
+            Ok(Location::Local)
+        );
+        // Nuage préféré et permis.
+        assert_eq!(route(none, cloud, true, None), Ok(Location::Cloud));
+        assert_eq!(route(U, cloud, true, None), Ok(Location::Cloud));
+        // Pas déclaré ou pas permis : local.
+        assert_eq!(route(none, cloud, false, None), Ok(Location::Local));
+        // Privé : local.
+        assert_eq!(
+            route(P, cloud, true, Some(Location::Cloud)),
+            Ok(Location::Local)
+        );
+        // Une fois en local, la tâche y reste.
+        assert_eq!(
+            route(none, cloud, true, Some(Location::Local)),
+            Ok(Location::Local)
+        );
+        // Sans modèle local.
+        let no_local = ModelPolicy {
+            prefer: Location::Local,
+            local: false,
+        };
+        assert_eq!(route(none, no_local, true, None), Ok(Location::Cloud));
+        assert!(
+            route(P, no_local, true, None)
+                .unwrap_err()
+                .contains("relabel_task")
+        );
+        assert!(
+            route(PU, no_local, true, None)
+                .unwrap_err()
+                .contains("refusé")
+        );
+        assert!(route(P, no_local, false, None).is_err());
+    }
+}

@@ -260,6 +260,16 @@ impl Projector {
                 view.limits = budget::extend(&view.limits, &extra);
                 view.exhausted = None;
             }
+            // L'utilisateur a levé une étiquette (relabel_task).
+            "label_removed" => {
+                let remove: Labels = from(body, "remove").unwrap_or_default();
+                let view = self.view_mut();
+                view.labels = view.labels.minus(remove);
+                kinds.push(EventKind::Custom {
+                    name: "label_removed".into(),
+                    value: json!({"remove": remove, "reason": text(body, "reason")}),
+                });
+            }
             "suspended" => self.paused = true,
             "resumed" => self.paused = false,
             "task_completed" => {

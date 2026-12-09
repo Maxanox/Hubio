@@ -70,6 +70,12 @@
 		onchange();
 	}
 
+	/** Lève l'étiquette « non fiable » : acte explicite, journalisé et audité. */
+	async function lift(task: Task) {
+		await core.relabelTask(task.id, { untrusted: true }, "contenu vérifié par l'utilisateur depuis l'interface");
+		onchange();
+	}
+
 	/** Prolonge la dimension épuisée : 10 actions, ou 10 minutes. */
 	async function extend(task: Task) {
 		const extra =
@@ -122,6 +128,15 @@
 						<Badge variant={stateVariant[t.state]}>
 							{t.suspended ? suspendLabel[t.suspended] : stateLabel[t.state]}
 						</Badge>
+						{#if t.labels?.private}
+							<Badge variant="secondary" title="La tâche a touché des données privées : rien ne sort de la machine sans vous">privé</Badge>
+						{/if}
+						{#if t.labels?.untrusted}
+							<Badge variant="destructive" title={'Contenu non fiable lu : ' + (t.untrusted_from ?? '?') + '. Les écritures demandent votre accord.'}>non fiable</Badge>
+							{#if live(t)}
+								<Button variant="ghost" size="sm" title="J'ai vérifié ce contenu : la tâche redevient fiable (audité)" onclick={() => lift(t)}>Lever</Button>
+							{/if}
+						{/if}
 						<Button variant="ghost" size="sm" onclick={() => (open = open === t.id ? null : t.id)}><ScrollTextIcon /> Fil</Button>
 						{#if live(t)}
 							<div class="ml-auto flex gap-2">

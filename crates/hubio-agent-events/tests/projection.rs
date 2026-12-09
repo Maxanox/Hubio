@@ -227,3 +227,50 @@ fn dump_for_the_typescript_client() {
     let dump = json!({"events": events, "view": projector.view()});
     std::fs::write(path, serde_json::to_vec(&dump).unwrap()).unwrap();
 }
+
+#[test]
+fn a_lifted_label_reaches_the_client() {
+    let items = [
+        (
+            "task_created",
+            json!({"description": "Lire", "budget": 3, "agent": "org.hubio.note-taker"}),
+        ),
+        (
+            "tool_returned",
+            json!({"op": "1", "request": 1, "content": "{}", "is_error": false, "truncated": false, "labels": {"private": true, "untrusted": true}, "source": "~/Downloads/a.txt"}),
+        ),
+        (
+            "label_removed",
+            json!({"remove": {"private": true}, "reason": "rien de sensible"}),
+        ),
+    ];
+    let journal: Vec<TaskEvent> = items
+        .into_iter()
+        .enumerate()
+        .map(|(i, (kind, body))| TaskEvent {
+            seq: 1 + i as u64,
+            ts_ms: i as u64,
+            task: 3,
+            kind: kind.into(),
+            op: None,
+            body,
+        })
+        .collect();
+    let mut projector = Projector::new();
+    let mut thread = Thread::new();
+    let mut custom = Vec::new();
+    for source in &journal {
+        for event in projector.push(source) {
+            if let EventKind::Custom { name, value } = &event.kind {
+                custom.push((name.clone(), value.clone()));
+            }
+            thread.apply(&event).unwrap();
+        }
+        assert_eq!(thread.view().as_ref(), projector.view());
+    }
+    let view = thread.view().unwrap();
+    assert!(!view.labels.private);
+    assert!(view.labels.untrusted);
+    assert_eq!(custom[0].0, "label_removed");
+    assert_eq!(custom[0].1["reason"], "rien de sensible");
+}

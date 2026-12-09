@@ -83,8 +83,8 @@ impl From<BudgetSpec> for Budget {
 }
 
 /// Étiquettes de flux d'information. Elles ne font que s'ajouter à une
-/// tâche. Les règles qui s'en servent arrivent à l'étape 7 du plan du
-/// harness ; les champs sont déjà là.
+/// tâche ; seul l'utilisateur peut en lever une (`relabel_task`). Les règles
+/// qui s'en servent sont dans `hubio-core` (module `labels`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Labels {
     /// Ne doit pas sortir de la machine.
@@ -101,6 +101,18 @@ impl Labels {
             private: self.private || other.private,
             untrusted: self.untrusted || other.untrusted,
         }
+    }
+
+    /// `self` sans les étiquettes de `other`.
+    pub fn minus(self, other: Labels) -> Labels {
+        Labels {
+            private: self.private && !other.private,
+            untrusted: self.untrusted && !other.untrusted,
+        }
+    }
+
+    pub fn is_empty(self) -> bool {
+        !self.private && !self.untrusted
     }
 }
 
@@ -246,6 +258,14 @@ pub enum Request {
         #[serde(default)]
         timeout_ms: u32,
     },
+    /// Lève des étiquettes d'une tâche. Acte explicite de l'utilisateur,
+    /// avec une raison, journalisé (`label_removed`) et audité. Jamais
+    /// accessible à un agent. Rend la tâche.
+    RelabelTask {
+        task: TaskId,
+        remove: Labels,
+        reason: String,
+    },
     /// Suspend une tâche (réversible) : ses demandes sont refusées tant
     /// qu'elle est en pause.
     PauseTask {
@@ -349,6 +369,7 @@ impl Request {
             Request::WaitEvents { .. } => "wait_events",
             Request::TaskEvents { .. } => "task_events",
             Request::TaskStream { .. } => "task_stream",
+            Request::RelabelTask { .. } => "relabel_task",
             Request::PauseTask { .. } => "pause_task",
             Request::ResumeTask { .. } => "resume_task",
             Request::ExtendBudget { .. } => "extend_budget",
@@ -379,6 +400,7 @@ impl Request {
             | Request::Resolve { .. }
             | Request::TaskEvents { .. }
             | Request::TaskStream { .. }
+            | Request::RelabelTask { .. }
             | Request::PauseTask { .. }
             | Request::ResumeTask { .. }
             | Request::ExtendBudget { .. }

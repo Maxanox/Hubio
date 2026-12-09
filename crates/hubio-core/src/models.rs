@@ -3,9 +3,10 @@
 //! L'agent n'a pas d'accès réseau et ne connaît pas `hubio-modeld` : il
 //! demande au cœur un appel de modèle, avec un palier. Le cœur :
 //!
-//! 1. vérifie la capability `model:<lieu>:invoke` (le lieu est décidé par le
-//!    cœur : local à cette étape ; le routage local / nuage vient avec les
-//!    étiquettes, étape 7 du plan du harness) ;
+//! 1. décide du lieu ([`labels::route`] : une tâche `private` reste en
+//!    local ; le nuage exige `model:cloud:invoke` déclarée et autorisée, et
+//!    `prefer = "cloud"` dans `[models]`), puis vérifie la capability
+//!    `model:<lieu>:invoke`, durcie par les étiquettes ;
 //! 2. ajoute les outils de la tâche (liste figée) ;
 //! 3. **réserve** le budget (un tour, l'entrée estimée + `max_output_tokens`),
 //!    écrit `model_called` au journal ;
@@ -32,6 +33,7 @@ use serde_json::{Value, json};
 use crate::budget::{self, Budget};
 use crate::core::{Core, Step, budget_reason};
 use crate::journal::blob_ref;
+use crate::labels;
 use crate::policy::Decision;
 use crate::protocol::{Response, TaskEvent, TaskId};
 
@@ -184,13 +186,31 @@ impl Core {
             });
         }
 
-        // Le lieu : local tant que le routage n'existe pas.
-        let location = Location::Local;
-        let capability: Capability = format!("model:{}:invoke", location.as_str()).parse()?;
+        // Le lieu, décidé par le cœur (étiquettes, manifeste, préférence),
+        // puis la capability de ce lieu, durcie par les étiquettes.
         let manifest = self
             .components
             .get(component)
             .ok_or_else(|| anyhow::anyhow!("composant {component} inconnu"))?;
+        let cloud: Capability = "model:cloud:invoke".parse()?;
+        let cloud_allowed =
+            Self::evaluate_unlabeled(&self.policy, manifest, t, &cloud).decision == Decision::Allow;
+        let location = match labels::route(
+            t.labels,
+            self.policy.models,
+            cloud_allowed,
+            t.model_location,
+        ) {
+            Ok(location) => location,
+            Err(reason) => {
+                self.audit(
+                    component.as_str(),
+                    json!({"type": "model_denied", "task": task, "op": op, "labels": t.labels, "reason": reason}),
+                )?;
+                return denied(reason);
+            }
+        };
+        let capability: Capability = format!("model:{}:invoke", location.as_str()).parse()?;
         let verdict = Self::evaluate(&self.policy, manifest, t, &capability);
         if verdict.decision != Decision::Allow {
             let reason = if verdict.decision == Decision::Ask {
@@ -338,6 +358,7 @@ impl Core {
                     .ok_or_else(|| anyhow::anyhow!("model_called {} : requête illisible", c.op))?;
                 let task = self.task_mut(id)?;
                 task.reserved = budget::add(&task.reserved, &c.reserved);
+                task.model_location = Some(c.location);
                 self.models.ops.insert(
                     (id, c.op),
                     ModelOp {

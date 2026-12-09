@@ -52,6 +52,12 @@ interface types {
         last: seq,
         /// Autorisations « pour cette tâche ».
         grants: list<capability>,
+        /// Étiquettes de ce que la tâche a touché.
+        labels: labels,
+        /// Le premier chemin non fiable touché.
+        untrusted-from: option<string>,
+        /// Lieu des appels de modèle, fixé au premier appel.
+        model-location: option<model-location>,
     }
 
     /// Un événement du journal d'une tâche, source de vérité du cœur.
@@ -68,7 +74,8 @@ interface types {
     /// Réponse de l'utilisateur à une demande.
     enum resolution { deny, once, for-task }
 
-    /// Étiquettes de flux d'information ; elles ne font que s'ajouter.
+    /// Étiquettes de flux d'information. Elles ne font que s'ajouter à une
+    /// tâche ; seul l'utilisateur en lève une (relabel-task).
     flags labels { private, untrusted }
 
     enum tool-effect { read, write, external }
@@ -128,6 +135,9 @@ interface types {
         tool: option<string>,
         arguments: option<string>,
         capabilities: list<capability>,
+        /// Étiquettes de la tâche au moment de la demande.
+        labels: labels,
+        untrusted-from: option<string>,
     }
 
     record audit-entry {
@@ -324,7 +334,7 @@ interface component {
 
 /// Ce que l'interface de l'utilisateur peut demander au cœur.
 interface user {
-    use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry, seq, task-event, resolution, peer, budget};
+    use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry, seq, task-event, resolution, peer, budget, labels};
     use agent-events.{stream-page};
 
     whoami: func() -> peer;
@@ -340,6 +350,9 @@ interface user {
     list-pending: func() -> list<pending-request>;
     /// `approve` reste accepté en JSON (true = once).
     resolve: func(request: request-id, decision: resolution) -> result<request-state, string>;
+    /// Lever des étiquettes d'une tâche. Acte explicite, avec une raison,
+    /// journalisé (label_removed) et audité. Jamais accessible à un agent.
+    relabel-task: func(task: task-id, remove: labels, reason: string) -> result<task, string>;
     /// Le journal lisible d'une tâche : « pourquoi l'agent a fait ça ? ».
     task-events: func(task: task-id, after: seq, limit: u32) -> result<list<task-event>, string>;
     /// Attente longue sur toutes les tâches.

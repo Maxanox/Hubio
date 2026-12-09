@@ -9,11 +9,16 @@
 //!    le fichier ne compte pas : ajouter une règle ne peut jamais rendre
 //!    permis ce qu'une autre refuse ;
 //! 3. sinon, le défaut de la classe d'action s'applique ([`default_for_action`]).
+//!
+//! Le cœur applique ensuite les autorisations « pour cette tâche », puis le
+//! durcissement par étiquettes (module [`crate::labels`]).
 
 use std::path::Path;
 
 use hubio_manifest::{Capability, Manifest};
 use serde::{Deserialize, Serialize};
+
+use crate::labels::{LabelRule, ModelPolicy};
 
 /// Les variantes sont rangées de la plus permissive à la plus stricte :
 /// `Allow < Ask < Deny`, ce qui permet de prendre la plus stricte avec `max`.
@@ -66,11 +71,22 @@ pub struct Rule {
 /// [[rule]]
 /// capability = "fs:~/Downloads:move"
 /// decision = "allow"
+///
+/// [[label]]                      # étiquettes par dossier (module labels)
+/// scope = "fs:~/Documents/Public"
+/// remove = ["private"]
+///
+/// [models]                       # préférences de modèle
+/// prefer = "local"
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Policy {
     #[serde(default, rename = "rule")]
     pub rules: Vec<Rule>,
+    #[serde(default, rename = "label")]
+    pub labels: Vec<LabelRule>,
+    #[serde(default)]
+    pub models: ModelPolicy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,7 +101,9 @@ impl Policy {
     }
 
     pub fn from_path(path: impl AsRef<Path>) -> anyhow::Result<Self> {
-        Ok(Self::from_toml(&std::fs::read_to_string(path)?)?)
+        let policy = Self::from_toml(&std::fs::read_to_string(path)?)?;
+        crate::labels::check_rules(&policy.labels)?;
+        Ok(policy)
     }
 
     pub fn evaluate(&self, manifest: &Manifest, requested: &Capability) -> Verdict {

@@ -43,8 +43,8 @@ pub enum ToolEffect {
     External,
 }
 
-/// Étiquettes de flux d'information portées par un résultat (posées par
-/// les règles de l'étape 7 du plan du harness ; vides pour l'instant).
+/// Étiquettes de flux d'information portées par un résultat. Le cœur y
+/// ajoute celles des chemins touchés (module `labels` de `hubio-core`).
 pub use hubio_protocol::protocol::Labels;
 
 /// Comment défaire une écriture.
@@ -55,6 +55,17 @@ pub enum UndoEntry {
     MoveBack { from: String, to: String },
     /// Supprimer un fichier ou un dossier vide créé par l'outil.
     Remove { path: String },
+}
+
+impl UndoEntry {
+    /// Le chemin que l'écriture a créé (le fichier déplacé ou écrit) : il
+    /// hérite des étiquettes de la tâche.
+    pub fn created(&self) -> &str {
+        match self {
+            UndoEntry::MoveBack { from, .. } => from,
+            UndoEntry::Remove { path } => path,
+        }
+    }
 }
 
 /// Résultat d'une exécution.
