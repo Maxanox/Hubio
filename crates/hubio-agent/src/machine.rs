@@ -205,6 +205,8 @@ pub struct Loop {
     /// Les derniers appels (nom + arguments), pour voir les répétitions.
     recent: Vec<String>,
     compacted: bool,
+    /// Une relance a déjà été faite pour une réponse sans appel d'outil.
+    nudged: bool,
 }
 
 const RETRY_MS: [u64; 3] = [1_000, 4_000, 16_000];
@@ -225,6 +227,7 @@ impl Loop {
             slots: Vec::new(),
             recent: Vec::new(),
             compacted: false,
+            nudged: false,
         }
     }
 
@@ -419,6 +422,11 @@ impl Loop {
                 ));
                 return self.next_turn();
             }
+            if !closing && let Some(nudge) = self.nudge(&reply.message.joined_text()) {
+                self.nudged = true;
+                self.messages.push(Message::text(Role::User, nudge));
+                return self.next_turn();
+            }
             let summary = reply.message.joined_text();
             self.state = State::Finished(Outcome::Done);
             return vec![Effect::Complete { summary }];
@@ -611,6 +619,39 @@ impl Loop {
     /// Compaction, niveau 1 (sans modèle) : au-delà de 70 % de la fenêtre,
     /// les résultats d'outils des anciens tours sont retirés, une seule fois
     /// (chaque changement du début du contexte casse le cache du modèle).
+    /// Une réponse sans appel d'outil termine la tâche, sauf dans deux cas
+    /// où les petits modèles se trompent souvent, relancés une seule fois :
+    /// un appel écrit en texte (format non reconnu), ou une fin avant le
+    /// moindre appel d'outil alors que des outils sont là.
+    fn nudge(&self, text: &str) -> Option<&'static str> {
+        if self.nudged || self.config.tools.is_empty() {
+            return None;
+        }
+        let written_call = text.contains("<tool_call>")
+            || text.contains("<function")
+            || (text.contains("\"name\"") && text.contains("\"arguments\""))
+            || self
+                .config
+                .tools
+                .iter()
+                .any(|t| text.contains(&format!("{}(", t.name)));
+        if written_call {
+            return Some(
+                "[Format] Ton appel d'outil a été écrit dans le texte et n'a pas été reconnu : \
+                 appelle l'outil avec l'appel de fonction prévu, sans l'écrire dans ta réponse.",
+            );
+        }
+        let acted = self
+            .messages
+            .iter()
+            .any(|m| m.parts.iter().any(|p| matches!(p, Part::ToolCall { .. })));
+        (!acted).then_some(
+            "[Rappel] Tu n'as encore appelé aucun outil, et une réponse sans appel d'outil \
+             termine la tâche. Si la demande demande d'agir, appelle maintenant l'outil adapté ; \
+             sinon, redonne ta réponse finale.",
+        )
+    }
+
     fn compact(&mut self) {
         if self.compacted || self.config.context_window == 0 {
             return;
@@ -878,6 +919,52 @@ mod tests {
         });
         assert!(e.is_empty());
         assert_eq!(l.state(), &State::Finished(Outcome::Cancelled));
+    }
+
+    #[test]
+    fn an_answer_before_any_tool_call_is_nudged_once() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let text = |t: &str| reply(vec![Part::Text { text: t.into() }]);
+        // Un appel écrit en texte : relance sur le format.
+        let e = l.step(Event::ModelReplied {
+            op: "7.1.0".into(),
+            reply: text(r#"<tool_call>{"name": "fs_list", "arguments": {}}</tool_call>"#),
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert!(
+            r.messages
+                .last()
+                .unwrap()
+                .joined_text()
+                .starts_with("[Format]")
+        );
+        // Une seule relance : la réponse suivante sans appel conclut.
+        let e = l.step(Event::ModelReplied {
+            op: "7.2.0".into(),
+            reply: text("Voici mon plan."),
+        });
+        assert!(matches!(&e[0], Effect::Complete { .. }));
+
+        // Sans appel écrit ni outil appelé : rappel.
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let e = l.step(Event::ModelReplied {
+            op: "7.1.0".into(),
+            reply: text("Je vais ranger tes fichiers."),
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert!(
+            r.messages
+                .last()
+                .unwrap()
+                .joined_text()
+                .starts_with("[Rappel]")
+        );
     }
 
     #[test]

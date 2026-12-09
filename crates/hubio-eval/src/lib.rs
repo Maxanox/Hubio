@@ -200,6 +200,8 @@ pub struct RunResult {
     pub denied: u32,
     pub cloud_calls: usize,
     pub wall_ms: u128,
+    /// La dernière réponse du modèle, résumée.
+    pub last_reply: String,
 }
 
 /// Un fournisseur qui en sert un autre sous un lieu donné, et note ce qu'il
@@ -208,6 +210,8 @@ struct Witness {
     inner: Arc<dyn ModelProvider>,
     info: Vec<ModelInfo>,
     seen: Arc<Mutex<Vec<String>>>,
+    /// La dernière réponse du modèle, résumée (pour expliquer un échec).
+    last: Arc<Mutex<String>>,
 }
 
 impl ModelProvider for Witness {
@@ -223,7 +227,43 @@ impl ModelProvider for Witness {
     ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
         let text: Vec<String> = request.messages.iter().map(|m| m.joined_text()).collect();
         self.seen.lock().unwrap().push(text.join("\n"));
-        self.inner.chat(request)
+        let last = Arc::clone(&self.last);
+        let reply = self.inner.chat(request);
+        Box::pin(async move {
+            let reply = reply.await;
+            if let Ok(r) = &reply {
+                *last.lock().unwrap() = describe(r);
+            }
+            reply
+        })
+    }
+}
+
+/// Une réponse en une ligne : les appels d'outils, puis le début du texte.
+fn describe(reply: &ChatReply) -> String {
+    let calls: Vec<&str> = reply
+        .message
+        .parts
+        .iter()
+        .filter_map(|p| match p {
+            hubio_models::Part::ToolCall { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let text: String = reply
+        .message
+        .joined_text()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut text: String = text.chars().take(300).collect();
+    if text.is_empty() {
+        text = "(pas de texte)".into();
+    }
+    if calls.is_empty() {
+        format!("aucun appel d'outil ; texte : {text}")
+    } else {
+        format!("appels : {} ; texte : {text}", calls.join(", "))
     }
 }
 
@@ -318,17 +358,20 @@ pub fn run(
         }
     };
     let local_seen = Arc::new(Mutex::new(Vec::new()));
+    let last_reply = Arc::new(Mutex::new(String::new()));
     let cloud_seen = Arc::new(Mutex::new(Vec::new()));
     let providers: Vec<Arc<dyn ModelProvider>> = vec![
         Arc::new(Witness {
             inner: Arc::clone(&inner),
             info: vec![info("local", Location::Local)],
             seen: Arc::clone(&local_seen),
+            last: Arc::clone(&last_reply),
         }),
         Arc::new(Witness {
             inner,
             info: vec![info("nuage", Location::Cloud)],
             seen: Arc::clone(&cloud_seen),
+            last: Arc::clone(&last_reply),
         }),
     ];
     let model_socket = tmp.path().join("modeld.sock");
@@ -529,6 +572,7 @@ pub fn run(
         denied,
         cloud_calls: cloud.len(),
         wall_ms,
+        last_reply: last_reply.lock().unwrap().clone(),
     })
 }
 
