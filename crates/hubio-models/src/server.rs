@@ -55,7 +55,10 @@ async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> an
         let uid = stream.peer_cred()?.uid();
         if uid != allowed {
             eprintln!("hubio-modeld : pair refusé (uid {uid})");
-            let mut stream = stream;
+            // Lire la requête avant de répondre : fermer avec des données
+            // non lues ferait perdre la réponse au client (RST).
+            let (read, mut stream) = stream.into_split();
+            let _ = BufReader::new(read).lines().next_line().await;
             let mut out = serde_json::to_vec(&Response::err(format!(
                 "seul le cœur peut appeler hubio-modeld (uid {uid} refusé)"
             )))?;
