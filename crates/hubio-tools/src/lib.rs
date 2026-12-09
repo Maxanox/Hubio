@@ -108,15 +108,16 @@ impl ToolContext {
         Ok(Self { home })
     }
 
-    pub(crate) fn home(&self) -> &cap_std::fs::Dir {
+    /// La racine des données de l'utilisateur (`~`).
+    pub fn home(&self) -> &cap_std::fs::Dir {
         &self.home
     }
 }
 
 /// Un outil fourni par le système.
 pub trait Tool: Send + Sync {
-    fn name(&self) -> &'static str;
-    fn description(&self) -> &'static str;
+    fn name(&self) -> &str;
+    fn description(&self) -> &str;
     fn input_schema(&self) -> Value;
     fn effect(&self) -> ToolEffect;
     fn reversible(&self) -> bool {
@@ -125,6 +126,17 @@ pub trait Tool: Send + Sync {
     /// Type et actions des capabilities que l'outil peut exiger, pour savoir
     /// s'il a un sens pour un composant (`("fs", &["move", "write"])`).
     fn needs(&self) -> (&'static str, &'static [&'static str]);
+    /// L'outil a-t-il un sens pour un composant qui déclare ces
+    /// capabilities ? Par défaut : toutes les actions de [`Tool::needs`] sont
+    /// déclarées pour ce type. Ne donne aucun droit.
+    fn visible_to(&self, declared: &[Capability]) -> bool {
+        let (kind, actions) = self.needs();
+        actions.iter().all(|action| {
+            declared
+                .iter()
+                .any(|c| c.kind() == kind && (c.action() == *action || c.action() == "*"))
+        })
+    }
     /// Les capabilities exigées par CET appel. Pure, sans entrée-sortie.
     fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError>;
     /// Exécute l'appel, après autorisation.
@@ -153,7 +165,7 @@ struct Entry {
 
 /// Le registre des outils du système.
 pub struct Registry {
-    tools: BTreeMap<&'static str, Entry>,
+    tools: BTreeMap<String, Entry>,
 }
 
 impl Registry {
@@ -170,17 +182,28 @@ impl Registry {
     }
 
     pub fn add(&mut self, tool: Arc<dyn Tool>) {
-        let validator =
-            jsonschema::validator_for(&tool.input_schema()).expect("schéma d'outil valide");
-        self.tools.insert(tool.name(), Entry { tool, validator });
+        self.try_add(tool).expect("outil valide");
+    }
+
+    /// Ajoute un outil venu d'ailleurs (un composant WASM) : refuse un nom
+    /// déjà pris ou un schéma invalide au lieu de paniquer.
+    pub fn try_add(&mut self, tool: Arc<dyn Tool>) -> Result<(), String> {
+        let name = tool.name().to_owned();
+        if self.tools.contains_key(&name) {
+            return Err(format!("l'outil {name} existe déjà"));
+        }
+        let validator = jsonschema::validator_for(&tool.input_schema())
+            .map_err(|e| format!("schéma de l'outil {name} invalide : {e}"))?;
+        self.tools.insert(name, Entry { tool, validator });
+        Ok(())
     }
 
     pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
         self.tools.get(name).map(|e| Arc::clone(&e.tool))
     }
 
-    pub fn names(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.tools.keys().copied()
+    pub fn names(&self) -> impl Iterator<Item = &str> + '_ {
+        self.tools.keys().map(String::as_str)
     }
 
     pub fn info(&self, name: &str) -> Option<ToolInfo> {
@@ -197,7 +220,7 @@ impl Registry {
     /// chemins fautifs, lisibles par un modèle (« /to_dir : … »).
     pub fn validate(&self, name: &str, args: &Value) -> Result<(), String> {
         let entry = self.tools.get(name).ok_or_else(|| {
-            let known: Vec<_> = self.tools.keys().copied().collect();
+            let known: Vec<_> = self.tools.keys().map(String::as_str).collect();
             format!(
                 "outil inconnu : {name} ; outils disponibles : {}",
                 known.join(", ")

@@ -1,0 +1,94 @@
+// Monde des composants WASM de Hubio, version 0.1 (phase 2).
+//
+// Un composant WASM est un « citoyen » de Hubio : écrit pour lui, il déclare
+// ses droits dans son hubio.toml et exporte des outils que le cœur présente
+// aux agents. Il n'a AUCUN accès ambiant : ni WASI, ni horloge, ni hasard, ni
+// réseau. Il ne voit le monde que par les fonctions importées ci-dessous, et
+// chacune est vérifiée par le cœur contre les capabilities accordées pour
+// l'appel en cours.
+//
+// Parce qu'il n'a ni horloge ni hasard, un composant est déterministe : le
+// cœur peut rappeler `required` et obtenir la même réponse.
+//
+// Voir docs/composants-wasm.md.
+
+package hubio:component@0.1.0;
+
+interface types {
+    /// Ce que fait un outil, pour la politique et la reprise après plantage.
+    enum effect {
+        /// Lit seulement.
+        read,
+        /// Écrit (dans cette version : crée au plus un fichier par appel).
+        write,
+    }
+
+    /// Un outil exporté par le composant.
+    record tool {
+        /// Nom unique dans tout le système, `[a-z][a-z0-9_]*`. Il doit
+        /// figurer dans `provides` du hubio.toml sous la forme `tool:<nom>`.
+        name: string,
+        /// Ce que lit le modèle pour décider d'appeler l'outil.
+        description: string,
+        /// Schéma JSON des arguments (un objet).
+        input-schema: string,
+        effect: effect,
+        /// Les droits dont l'outil peut avoir besoin, `type:action`, par
+        /// exemple "fs:read". Vide pour un calcul pur. Seuls fs:list,
+        /// fs:read et fs:write existent dans cette version.
+        needs: list<string>,
+    }
+
+    variant tool-error {
+        /// Arguments refusés ; le texte est fait pour le modèle.
+        invalid(string),
+        /// Échec à l'exécution.
+        failed(string),
+    }
+}
+
+/// Fichiers de l'utilisateur, vus à travers le cœur. Les chemins s'écrivent
+/// `~/…`. Chaque appel exige une capability accordée pour l'appel d'outil en
+/// cours (`fs:<chemin>:list`, `:read` ou `:write`), sinon il échoue.
+interface fs {
+    record entry {
+        name: string,
+        is-dir: bool,
+        size: u64,
+    }
+
+    /// Le contenu d'un dossier, trié par nom (1 000 entrées au plus).
+    list-dir: func(path: string) -> result<list<entry>, string>;
+    /// Au plus `limit` octets à partir de `offset` (1 Mio au plus).
+    read-file: func(path: string, offset: u64, limit: u32) -> result<list<u8>, string>;
+    /// Crée un fichier qui n'existe pas encore (jamais d'écrasement), dans un
+    /// dossier existant. Un seul par appel d'outil, 1 Mio au plus.
+    write-file: func(path: string, content: list<u8>) -> result<_, string>;
+}
+
+/// Journal de mise au point, lu par l'administrateur, jamais par le modèle.
+interface log {
+    log: func(message: string);
+}
+
+/// Ce que le composant offre au cœur.
+interface tools {
+    use types.{tool, tool-error};
+
+    /// Les outils du composant. Appelée une fois, au chargement.
+    describe: func() -> list<tool>;
+    /// Les capabilities qu'exige CET appel, `type:portée:action`, par exemple
+    /// "fs:~/Documents/a.md:read". Doit être pure : le cœur l'appelle avant
+    /// d'autoriser, puis de nouveau pour borner l'exécution. Chacune doit être
+    /// couverte par les capabilities du hubio.toml du composant.
+    required: func(name: string, arguments: string) -> result<list<string>, tool-error>;
+    /// Exécute l'appel, après autorisation. `arguments` est un objet JSON déjà
+    /// validé contre le schéma ; le résultat est du texte pour le modèle.
+    call: func(name: string, arguments: string) -> result<string, tool-error>;
+}
+
+world tool-provider {
+    import fs;
+    import log;
+    export tools;
+}
