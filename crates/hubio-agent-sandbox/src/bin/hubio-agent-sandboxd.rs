@@ -55,7 +55,6 @@ fn main() -> anyhow::Result<()> {
     let sandbox = Sandbox::new(backend, &workspaces);
     if let Err(e) = sandbox.self_test() {
         eprintln!("hubio-agent-sandboxd : test d'isolation échoué : {e}");
-        diagnose();
         return Err(e);
     }
     eprintln!(
@@ -70,62 +69,4 @@ fn main() -> anyhow::Result<()> {
         socket.display()
     );
     hubio_agent_sandbox::serve(listener, sandbox, allowed)
-}
-
-/// Après un échec du test d'isolation : quelles briques de `systemd-run`
-/// marchent ? Le résultat va dans le journal (et la console série en CI).
-fn diagnose() {
-    let tries: [&[&str]; 4] = [
-        &["--quiet", "--wait", "--collect", "--", "/bin/true"],
-        &[
-            "--quiet",
-            "--wait",
-            "--pipe",
-            "--collect",
-            "--",
-            "/bin/echo",
-            "pipe",
-        ],
-        &[
-            "--quiet",
-            "--wait",
-            "--pipe",
-            "--collect",
-            "-p",
-            "User=hubio-agent-sandbox",
-            "--",
-            "/bin/id",
-        ],
-        &[
-            "--quiet",
-            "--wait",
-            "--pipe",
-            "--collect",
-            "-p",
-            "PrivateNetwork=yes",
-            "-p",
-            "ProtectHome=tmpfs",
-            "-p",
-            "TemporaryFileSystem=/var /run",
-            "--",
-            "/bin/echo",
-            "props",
-        ],
-    ];
-    for args in tries {
-        let out = std::process::Command::new("systemd-run")
-            .args(args)
-            .stdin(std::process::Stdio::null())
-            .output();
-        match out {
-            Ok(o) => eprintln!(
-                "hubio-agent-sandboxd : diagnostic {:?} : {} ; sortie « {} » ; erreurs « {} »",
-                args,
-                o.status,
-                String::from_utf8_lossy(&o.stdout).trim(),
-                String::from_utf8_lossy(&o.stderr).trim()
-            ),
-            Err(e) => eprintln!("hubio-agent-sandboxd : diagnostic {args:?} : {e}"),
-        }
-    }
 }

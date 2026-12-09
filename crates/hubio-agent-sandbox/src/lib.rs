@@ -206,8 +206,8 @@ impl Sandbox {
         }
     }
 
-    /// Vérifie l'isolation : écriture dans `/work`, une seule interface
-    /// réseau (`lo`), données de Hubio et dossiers personnels invisibles.
+    /// Vérifie l'isolation : écriture dans `/work`, aucune interface réseau
+    /// hors `lo`, données de Hubio et dossiers personnels invisibles.
     pub fn self_test(&self) -> anyhow::Result<()> {
         let reply = self.run(&Request {
             task: 0,
@@ -227,7 +227,7 @@ impl Sandbox {
         );
         let out = reply.stdout.trim();
         anyhow::ensure!(
-            reply.exit_code == Some(0) && out == "ok lo isolé",
+            reply.exit_code == Some(0) && out == "ok sans-réseau isolé",
             "bac à sable non conforme : code {:?}, sortie « {out} », erreurs « {} »",
             reply.exit_code,
             reply.stderr.trim()
@@ -238,10 +238,10 @@ impl Sandbox {
 
 /// La commande du test d'isolation (voir [`Sandbox::self_test`]).
 const SELF_TEST: &str = r#"echo ok > sonde && w=$(cat sonde) && rm sonde
-n=$(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | tr '\n' ' ')
+n=$(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | grep -v '^lo$' | tr '\n' ' ')
 v=isolé
 for p in /var/lib/hubio /run/hubio /run/hubio-agent-sandboxd /run/dbus /home/* /root/*; do [ -e "$p" ] && v="visible:$p"; done
-echo "$w ${n% } $v""#;
+echo "$w ${n:-sans-réseau} $v""#;
 
 fn bwrap_command(work: &Path, command: &str) -> Command {
     let mut cmd = Command::new("bwrap");
