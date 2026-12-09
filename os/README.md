@@ -21,7 +21,8 @@ Fedora.
   des agents. Le moteur local est `llama-server`, dans son image OCI
   (`files/usr/share/containers/systemd/hubio-llama.container`, sans réseau,
   socket joignable par `hubio-modeld` seulement). Il ne démarre que si un
-  modèle est installé : copier un fichier GGUF en
+  modèle est installé (par défaut, provisoirement : Gemma 4 E2B en Q4_K_M,
+  voir `docs/banc.md`) : copier le fichier GGUF en
   `/var/lib/hubio-models/default.gguf` puis
   `systemctl start hubio-llama` (l'image est téléchargée au premier
   démarrage).

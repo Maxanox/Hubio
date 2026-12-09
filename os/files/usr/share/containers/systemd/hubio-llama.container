@@ -3,8 +3,8 @@
 #
 # Démarre seulement si un modèle est installé :
 #   /var/lib/hubio-models/default.gguf
-# (le petit modèle par défaut sera choisi par le banc, étape 9 du plan du
-# harness).
+# Modèle par défaut provisoire : Gemma 4 E2B (gemma-4-E2B-it-Q4_K_M.gguf),
+# le plus léger qui réussit le banc sur processeur (docs/banc.md).
 [Unit]
 Description=Hubio : moteur de modèles local (llama-server)
 ConditionPathExists=/var/lib/hubio-models/default.gguf
@@ -19,7 +19,7 @@ Volume=/var/lib/hubio-models:/models:ro
 Volume=/run/hubio-llama:/run/hubio-llama
 # Socket créée en 0777 dans un dossier en 0750 root:hubio-modeld.
 PodmanArgs=--umask=0000
-Exec=--host /run/hubio-llama/llama.sock -m /models/default.gguf --jinja --ctx-size 8192
+Exec=--host /run/hubio-llama/llama.sock -m /models/default.gguf --jinja --ctx-size 8192 --parallel 1
 
 [Service]
 Restart=on-failure

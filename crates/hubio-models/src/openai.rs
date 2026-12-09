@@ -15,8 +15,8 @@ use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 
 use crate::{
-    BoxFuture, ChatReply, ChatRequest, Message, ModelError, ModelInfo, ModelProvider, Part, Role,
-    StopReason, Usage,
+    BoxFuture, ChatReply, ChatRequest, Location, Message, ModelError, ModelInfo, ModelProvider,
+    Part, Role, StopReason, Usage,
 };
 
 /// Où joindre le fournisseur.
@@ -83,6 +83,12 @@ impl OpenAiCompatible {
             "max_tokens": request.max_output_tokens,
             "stream": false,
         });
+        if self.info[0].location == Location::Local {
+            // llama-server : garder le prompt en cache d'un tour à l'autre
+            // (c'est le défaut, mais on le dit). Pas pour le nuage : l'API
+            // d'OpenAI refuse les champs qu'elle ne connaît pas.
+            body["cache_prompt"] = json!(true);
+        }
         if !request.tools.is_empty() {
             body["tools"] = request
                 .tools

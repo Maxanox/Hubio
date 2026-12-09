@@ -1,0 +1,24 @@
+[package]
+name = "hubio-dev-cli"
+description = "Hubio development CLI: system image, QEMU VM, demo, model bench, checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "hubio-dev-cli"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive", "env"] }
+clap_complete = "4.6"
+anyhow.workspace = true
+anstream = "1"
+anstyle = "1"
+comfy-table = "7"
+terminal_size = "0.4"
+
+[lints]
+workspace = true
