@@ -81,6 +81,63 @@ pub struct Manifest {
     /// Ce que le composant offre aux autres, par exemple `task:sort-files`.
     #[serde(default)]
     pub provides: Vec<String>,
+    /// Agent déclaratif seulement (amendement de la décision 4) : comment
+    /// faire tourner la boucle. Ne donne aucun droit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentSection>,
+}
+
+/// La table `[agent]` d'un agent déclaratif.
+///
+/// ```toml
+/// [agent]
+/// tier = "small"
+/// tools = ["fs_list", "fs_move"]
+///
+/// [agent.limits]
+/// turns = 30
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentSection {
+    /// Palier de modèle : `small`, `default` ou `large`. Jamais un fournisseur.
+    #[serde(default = "default_tier")]
+    pub tier: String,
+    /// Outils montrés au modèle. Vide : tous ceux que les capabilities
+    /// permettent. Un outil sans capability déclarée n'est jamais montré.
+    #[serde(default)]
+    pub tools: Vec<String>,
+    /// Dossiers de compétences au format Agent Skills (`SKILL.md`), relatifs
+    /// au dossier du composant.
+    #[serde(default)]
+    pub skills: Vec<String>,
+    /// Plan à faire approuver : `never`, `sensitive` ou `always` (étape 8).
+    #[serde(default = "default_plan")]
+    pub plan: String,
+    #[serde(default)]
+    pub limits: AgentLimits,
+}
+
+fn default_tier() -> String {
+    "default".into()
+}
+
+fn default_plan() -> String {
+    "never".into()
+}
+
+/// Limites par défaut d'une tâche confiée à l'agent (0 = celles du cœur).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct AgentLimits {
+    #[serde(default)]
+    pub actions: u32,
+    #[serde(default)]
+    pub turns: u32,
+    #[serde(default)]
+    pub tokens: u64,
+    #[serde(default)]
+    pub wall_ms: u64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -93,6 +150,8 @@ pub enum ManifestError {
     Empty(&'static str),
     #[error("entry « {0} » doit être un chemin relatif sans « .. »")]
     BadEntry(String),
+    #[error("table [agent] : {0}")]
+    AgentSection(String),
     #[error("lecture de {path} : {source}")]
     Io {
         path: String,
@@ -132,6 +191,36 @@ impl Manifest {
                 .any(|c| matches!(c, std::path::Component::ParentDir))
         {
             return Err(ManifestError::BadEntry(self.entry.clone()));
+        }
+        if let Some(agent) = &self.agent {
+            if self.kind != Kind::Agent {
+                return Err(ManifestError::AgentSection(
+                    "seulement pour kind = \"agent\"".into(),
+                ));
+            }
+            if !["small", "default", "large"].contains(&agent.tier.as_str()) {
+                return Err(ManifestError::AgentSection(format!(
+                    "tier « {} » : small, default ou large",
+                    agent.tier
+                )));
+            }
+            if !["never", "sensitive", "always"].contains(&agent.plan.as_str()) {
+                return Err(ManifestError::AgentSection(format!(
+                    "plan « {} » : never, sensitive ou always",
+                    agent.plan
+                )));
+            }
+            for skill in &agent.skills {
+                let p = Path::new(skill);
+                if p.is_absolute()
+                    || p.components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir))
+                {
+                    return Err(ManifestError::AgentSection(format!(
+                        "compétence « {skill} » : chemin relatif sans « .. »"
+                    )));
+                }
+            }
         }
         Ok(())
     }

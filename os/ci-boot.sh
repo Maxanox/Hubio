@@ -46,7 +46,7 @@ for _ in $(seq 24); do
   kill -0 $qemu 2>/dev/null || break
   sleep 5
 done
-grep -aqE "Started (hubio-agent@org.hubio.file-sorter.service|Hubio : agent)|file-sorter : range" "$out/serial.log" 2>/dev/null && agent=yes
+grep -aqE "Started (hubio-agent@org.hubio.file-sorter.service|Hubio : agent)|agent déclaratif" "$out/serial.log" 2>/dev/null && agent=yes
 # hubio-modeld démarre même sans modèle installé (llama-server, lui, attend
 # un fichier GGUF).
 modeld=no

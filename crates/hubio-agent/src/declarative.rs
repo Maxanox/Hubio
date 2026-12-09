@@ -1,0 +1,130 @@
+//! Agents déclaratifs : un dossier avec `hubio.toml` et un `AGENTS.md`
+//! suffit, sans une ligne de code.
+//!
+//! - `AGENTS.md` (Markdown libre) est le prompt système ;
+//! - les compétences sont des dossiers au format Agent Skills (`SKILL.md`
+//!   avec un en-tête `name` / `description`) : seuls le nom et la
+//!   description entrent dans le prompt ;
+//! - la table `[agent]` du manifeste donne le palier de modèle, les outils
+//!   montrés et les limites.
+//!
+//! Ce module est pur : le lanceur lit les fichiers et les lui passe.
+
+use hubio_manifest::Manifest;
+use hubio_protocol::model::Tier;
+
+use crate::machine::{LoopConfig, ToolSpec};
+
+/// Une compétence, telle qu'annoncée dans le prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skill {
+    pub name: String,
+    pub description: String,
+}
+
+/// Lit l'en-tête YAML simple d'un `SKILL.md` (`name:` et `description:`).
+pub fn parse_skill(text: &str) -> Option<Skill> {
+    let rest = text.strip_prefix("---")?;
+    let end = rest.find("\n---")?;
+    let mut name = None;
+    let mut description = None;
+    for line in rest[..end].lines() {
+        if let Some((key, value)) = line.split_once(':') {
+            let value = value.trim().trim_matches('"').to_owned();
+            match key.trim() {
+                "name" => name = Some(value),
+                "description" => description = Some(value),
+                _ => {}
+            }
+        }
+    }
+    Some(Skill {
+        name: name?,
+        description: description.unwrap_or_default(),
+    })
+}
+
+/// Le prompt système : les règles communes de Hubio, puis `AGENTS.md`,
+/// puis la liste des compétences.
+pub fn instructions(agents_md: &str, skills: &[Skill]) -> String {
+    let mut out = String::from(
+        "Tu es un agent de Hubio. Tu agis seulement avec les outils fournis ; \
+         le système vérifie chaque action et peut demander l'accord de l'utilisateur. \
+         Un refus n'est pas une erreur : adapte-toi. Quand la tâche est finie, \
+         réponds sans appeler d'outil, par un court compte rendu en français.\n\n",
+    );
+    out.push_str(agents_md.trim());
+    if !skills.is_empty() {
+        out.push_str("\n\n## Compétences disponibles\n");
+        for s in skills {
+            out.push_str(&format!("- {} : {}\n", s.name, s.description));
+        }
+    }
+    out
+}
+
+/// Les réglages de la boucle pour une tâche confiée à cet agent.
+pub fn loop_config(
+    manifest: &Manifest,
+    instructions: &str,
+    task: u64,
+    goal: &str,
+    tools: Vec<ToolSpec>,
+) -> LoopConfig {
+    let mut config = LoopConfig::new(task, goal, instructions, tools);
+    if let Some(agent) = &manifest.agent {
+        config.tier = match agent.tier.as_str() {
+            "small" => Tier::Small,
+            "large" => Tier::Large,
+            _ => Tier::Default,
+        };
+        if agent.limits.turns > 0 {
+            config.max_turns = agent.limits.turns;
+        }
+    }
+    config
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skills_and_instructions() {
+        let skill =
+            parse_skill("---\nname: classer\ndescription: \"Classer par type\"\n---\nCorps")
+                .unwrap();
+        assert_eq!(
+            skill,
+            Skill {
+                name: "classer".into(),
+                description: "Classer par type".into()
+            }
+        );
+        assert!(parse_skill("pas d'en-tête").is_none());
+        let text = instructions("# Rangement\nRange.", &[skill]);
+        assert!(text.contains("# Rangement"));
+        assert!(text.contains("- classer : Classer par type"));
+    }
+
+    #[test]
+    fn manifest_sets_tier_and_turns() {
+        let manifest = Manifest::from_toml(
+            r#"
+            id = "org.test.a"
+            name = "a"
+            version = "0.1.0"
+            kind = "agent"
+            entry = "AGENTS.md"
+            [agent]
+            tier = "small"
+            [agent.limits]
+            turns = 8
+            "#,
+        )
+        .unwrap();
+        let c = loop_config(&manifest, "x", 1, "but", vec![]);
+        assert_eq!(c.tier, Tier::Small);
+        assert_eq!(c.max_turns, 8);
+    }
+}

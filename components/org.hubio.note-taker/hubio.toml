@@ -1,0 +1,22 @@
+# Second agent déclaratif, écrit sans une ligne de Rust : il résume le
+# contenu d'un dossier de ~/Documents dans une note. Il lit librement ses
+# dossiers ; écrire la note passe par la politique (par défaut « demander »).
+id = "org.hubio.note-taker"
+name = "Notes de dossier"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = [
+  "fs:~/Documents:list",
+  "fs:~/Documents:read",
+  "fs:~/Documents/Notes:write",
+  "model:local:invoke",
+]
+provides = ["task:summarize-folder"]
+
+[agent]
+tier = "small"
+tools = ["fs_list", "fs_read", "fs_write"]
+
+[agent.limits]
+turns = 15

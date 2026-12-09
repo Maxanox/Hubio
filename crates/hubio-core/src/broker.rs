@@ -163,11 +163,19 @@ impl Core {
     }
 
     /// Les outils qui ont un sens pour ce composant : toutes les actions
-    /// dont l'outil peut avoir besoin sont déclarées dans le manifeste.
+    /// dont l'outil peut avoir besoin sont déclarées dans le manifeste, et,
+    /// pour un agent déclaratif, l'outil est dans `[agent] tools` (si la
+    /// liste n'est pas vide). La liste ne donne aucun droit.
     fn visible_tools(&self, manifest: &Manifest) -> Vec<String> {
+        let wanted = manifest
+            .agent
+            .as_ref()
+            .map(|a| a.tools.clone())
+            .unwrap_or_default();
         self.broker
             .registry
             .names()
+            .filter(|name| wanted.is_empty() || wanted.iter().any(|w| w == name))
             .filter(|name| {
                 let tool = self.broker.registry.get(name).expect("outil du registre");
                 let (kind, actions) = tool.needs();

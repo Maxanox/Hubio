@@ -189,4 +189,45 @@ impl<P: Port> Pilot<'_, P> {
             _ => None,
         })
     }
+
+    /// Sert l'agent : prend les tâches qui lui sont confiées, une à la fois,
+    /// et les mène à leur fin ; attend quand il n'y en a pas. Ne rend la main
+    /// qu'en cas d'erreur de transport.
+    pub fn serve(
+        &mut self,
+        mut config_for: impl FnMut(TaskId, &str, Vec<ToolSpec>) -> LoopConfig,
+    ) -> anyhow::Result<()> {
+        let mut after: Seq = 0;
+        loop {
+            let tasks = self.call(Request::MyTasks {
+                component: self.component.clone(),
+            })?;
+            let live: Vec<(TaskId, String)> = tasks
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|t| t["state"] == "running" || t["state"] == "suspended")
+                .filter_map(|t| Some((t["id"].as_u64()?, t["description"].as_str()?.to_owned())))
+                .collect();
+            after = tasks
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| t["last"].as_u64())
+                .fold(after, u64::max);
+            if let Some((task, goal)) = live.into_iter().next() {
+                let tools = self.tools(task)?;
+                let config = config_for(task, &goal, tools);
+                let outcome = self.run_task(config)?;
+                eprintln!("tâche {task} : {outcome:?}");
+                continue;
+            }
+            // Rien à faire : attendre qu'il se passe quelque chose.
+            let _: Value = self.call(Request::WaitEvents {
+                component: self.component.clone(),
+                after,
+                timeout_ms: self.wait_ms,
+            })?;
+        }
+    }
 }

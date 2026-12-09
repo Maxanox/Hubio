@@ -20,4 +20,4 @@ mod capability;
 mod manifest;
 
 pub use capability::{Capability, CapabilityError};
-pub use manifest::{ComponentId, Kind, Manifest, ManifestError};
+pub use manifest::{AgentLimits, AgentSection, ComponentId, Kind, Manifest, ManifestError};
