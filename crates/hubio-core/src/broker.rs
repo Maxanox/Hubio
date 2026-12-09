@@ -138,6 +138,9 @@ struct Returned {
     labels: Labels,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     undo: Option<hubio_tools::UndoEntry>,
+    /// Résultat inconnu (le cœur s'est arrêté pendant une écriture).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    indeterminate: bool,
 }
 
 fn reply(state: ToolState) -> anyhow::Result<Step> {
@@ -447,6 +450,7 @@ impl Core {
             truncated,
             labels,
             undo: undo.clone(),
+            indeterminate,
         };
         self.emit(
             ticket.task,

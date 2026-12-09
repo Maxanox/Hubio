@@ -232,6 +232,20 @@ pub enum Request {
         #[serde(default = "default_limit")]
         limit: usize,
     },
+    /// Le fil d'une tâche, pour l'interface : le journal traduit en
+    /// événements typés (crate `hubio-events`, inspirée d'AG-UI). Rend
+    /// `{"events": [...], "last": seq}` ; repasser `last` en `after` pour
+    /// la suite. Avec `timeout_ms`, attend qu'il se passe quelque chose.
+    TaskStream {
+        task: TaskId,
+        #[serde(default)]
+        after: Seq,
+        /// Événements du journal traduits au plus, par appel.
+        #[serde(default = "default_limit")]
+        limit: usize,
+        #[serde(default)]
+        timeout_ms: u32,
+    },
     /// Suspend une tâche (réversible) : ses demandes sont refusées tant
     /// qu'elle est en pause.
     PauseTask {
@@ -326,6 +340,7 @@ impl Request {
             Request::TaskJournal { .. } => "task_journal",
             Request::WaitEvents { .. } => "wait_events",
             Request::TaskEvents { .. } => "task_events",
+            Request::TaskStream { .. } => "task_stream",
             Request::PauseTask { .. } => "pause_task",
             Request::ResumeTask { .. } => "resume_task",
             Request::ExtendBudget { .. } => "extend_budget",
@@ -354,6 +369,7 @@ impl Request {
             | Request::ListPending
             | Request::Resolve { .. }
             | Request::TaskEvents { .. }
+            | Request::TaskStream { .. }
             | Request::PauseTask { .. }
             | Request::ResumeTask { .. }
             | Request::ExtendBudget { .. }

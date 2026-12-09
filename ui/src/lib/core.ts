@@ -2,6 +2,8 @@
 // hubio://core/<méthode>?params=<JSON>, que le shell intercepte et confie au
 // cœur. Les types suivent wit/hubio.wit (interface « user »).
 
+import type { StreamPage } from './events.js';
+
 export type TaskState = 'running' | 'suspended' | 'cancelled' | 'done' | 'failed';
 
 /** Pourquoi une tâche suspendue attend. */
@@ -103,6 +105,9 @@ export const core = {
 	extendBudget: (task: number, extra: Partial<Budget>) =>
 		call<Task>('extend_budget', { task, extra }),
 	taskEvents: (task: number, after = 0) => call<TaskEvent[]>('task_events', { task, after }),
+	/** Le fil d'une tâche (protocole d'événements, voir events.ts). */
+	taskStream: (task: number, after = 0, limit = 200) =>
+		call<StreamPage>('task_stream', { task, after, limit }),
 	listTasks: () => call<Task[]>('list_tasks'),
 	listPending: () => call<PendingRequest[]>('list_pending'),
 	resolve: (request: number, decision: Resolution) =>

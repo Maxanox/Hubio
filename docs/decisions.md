@@ -63,6 +63,14 @@ avant le prototype ».
     - Ordre : `hubio-modeld` + moteur local, puis boucle + exécuteur, puis un
       premier harness tiers.
 
+12. **Fil des tâches dans l'interface** (décidé par Maxence le 9 décembre
+    2026) : AG-UI n'est pas utilisé comme transport, car l'interface ne parle
+    qu'au cœur, jamais à un agent. Hubio a son propre protocole d'événements,
+    inspiré du vocabulaire d'AG-UI, dans une crate dédiée (`hubio-events`) :
+    le cœur traduit le journal d'une tâche en fil d'événements typés
+    (méthode `task_stream`), l'interface le replie (`ui/src/lib/events.ts`).
+    Voir [evenements.md](evenements.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

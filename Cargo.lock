@@ -2477,6 +2477,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "hubio-core",
+ "hubio-events",
  "hubio-manifest",
  "hubio-protocol",
  "serde_json",
@@ -2501,6 +2502,7 @@ dependencies = [
  "chacha20poly1305",
  "getrandom 0.3.4",
  "hex",
+ "hubio-events",
  "hubio-manifest",
  "hubio-protocol",
  "hubio-tools",
@@ -2511,6 +2513,16 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml 0.8.23",
+]
+
+[[package]]
+name = "hubio-events"
+version = "0.1.0"
+dependencies = [
+ "hubio-protocol",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

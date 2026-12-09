@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/hubio-manifest", "crates/hubio-protocol", "crates/hubio-core", "crates/hubio-shell", "crates/hubio-tools", "crates/hubio-agent", "crates/hubio-agent-sorter", "crates/hubio-compositor"]
+members = ["crates/hubio-manifest", "crates/hubio-protocol", "crates/hubio-events", "crates/hubio-core", "crates/hubio-shell", "crates/hubio-tools", "crates/hubio-agent", "crates/hubio-agent-sorter", "crates/hubio-compositor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ repository = "https://github.com/Maxanox/Hubio"
 [workspace.dependencies]
 hubio-manifest = { path = "crates/hubio-manifest" }
 hubio-protocol = { path = "crates/hubio-protocol" }
+hubio-events = { path = "crates/hubio-events" }
 hubio-core = { path = "crates/hubio-core" }
 hubio-tools = { path = "crates/hubio-tools" }
 serde = { version = "1", features = ["derive"] }

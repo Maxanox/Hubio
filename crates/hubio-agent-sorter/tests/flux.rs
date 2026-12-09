@@ -114,6 +114,43 @@ fn sort_downloads_with_approvals() {
     assert_eq!(count("action_reported"), 0);
     assert_eq!(count("task_completed"), 1);
     assert_eq!(count("resolved"), 4);
+
+    // Le fil de la tâche (`task_stream`), lu par pages et replié comme le
+    // fait l'interface, redonne l'état du cœur.
+    let mut thread = hubio_events::Thread::new();
+    loop {
+        let page = call(
+            &mut user,
+            json!({"method": "task_stream", "params": {"task": tasks[0]["id"], "after": thread.last, "limit": 4}}),
+        );
+        let events: Vec<hubio_events::Event> =
+            serde_json::from_value(page["events"].clone()).unwrap();
+        for event in &events {
+            thread.apply(event).unwrap();
+        }
+        thread.last = page["last"].as_u64().unwrap();
+        if events.is_empty() {
+            break;
+        }
+    }
+    let view = thread.view().unwrap();
+    assert_eq!(view.status, hubio_events::RunStatus::Done);
+    assert_eq!(
+        serde_json::to_value(view.limits).unwrap(),
+        tasks[0]["limits"]
+    );
+    assert_eq!(json!(view.actions_used), tasks[0]["used"]);
+    assert_eq!(thread.tool_calls.len(), 5);
+    let status = |s: hubio_events::ToolStatus| {
+        thread
+            .tool_calls
+            .values()
+            .filter(|c| c.status == Some(s))
+            .count()
+    };
+    assert_eq!(status(hubio_events::ToolStatus::Done), 4);
+    assert_eq!(status(hubio_events::ToolStatus::Denied), 1);
+    assert_eq!(thread.approvals.len(), 4);
 }
 
 #[test]

@@ -147,18 +147,27 @@ pub enum Visibility {
     Agent(ComponentId),
 }
 
+/// Ce qu'attend une attente longue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WaitFor {
+    /// `wait_events` : les événements bruts des tâches visibles.
+    Events { visible: Visibility, after: Seq },
+    /// `task_stream` : le fil d'une tâche.
+    Stream {
+        task: TaskId,
+        after: Seq,
+        limit: usize,
+    },
+}
+
 /// Ce que le serveur doit faire après [`Core::begin`].
 #[derive(Debug)]
 pub enum Step {
     /// La requête est réglée : renvoyer cette réponse.
     Reply(Response),
     /// Attente longue : relâcher le verrou, attendre un changement (ou
-    /// `deadline`), puis rappeler [`Core::poll_events`].
-    Wait {
-        visible: Visibility,
-        after: Seq,
-        deadline: Instant,
-    },
+    /// `deadline`), puis rappeler [`Core::poll_wait`].
+    Wait { wait: WaitFor, deadline: Instant },
     /// Outil autorisé : l'exécuter hors verrou ([`ToolTicket::run`]), puis
     /// conclure avec [`Core::finish_tool`].
     RunTool(ToolTicket),
@@ -302,12 +311,63 @@ impl Core {
     pub fn handle_as(&mut self, peer: &Peer, request: Request) -> Response {
         match self.begin(peer, request) {
             Step::Reply(r) => r,
-            Step::Wait { visible, after, .. } => Response::ok(self.poll_events(&visible, after)),
+            Step::Wait { wait, .. } => self.poll_wait(&wait).1,
             Step::RunTool(ticket) => {
                 let result = ticket.run();
                 self.finish_tool(ticket, result)
             }
         }
+    }
+
+    /// Où en est une attente : `(prêt, réponse)`. Si rien n'est prêt, la
+    /// réponse est celle à rendre à l'échéance.
+    pub fn poll_wait(&self, wait: &WaitFor) -> (bool, Response) {
+        match wait {
+            WaitFor::Events { visible, after } => {
+                let events = self.poll_events(visible, *after);
+                (!events.is_empty(), Response::ok(events))
+            }
+            WaitFor::Stream { task, after, limit } => {
+                let (events, last) = self.task_stream(*task, *after, *limit);
+                (
+                    last > *after,
+                    Response::ok(json!({"events": events, "last": last})),
+                )
+            }
+        }
+    }
+
+    /// Le fil d'une tâche après `after`, au plus `limit` événements du
+    /// journal traduits. Tout le journal est relu : l'état du fil en dépend.
+    fn task_stream(
+        &self,
+        task: TaskId,
+        after: Seq,
+        limit: usize,
+    ) -> (Vec<hubio_events::Event>, Seq) {
+        let source = self
+            .events
+            .get(&task)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let mut projector = hubio_events::Projector::new();
+        let mut out = Vec::new();
+        let mut last = after;
+        let mut taken = 0;
+        for event in source {
+            if event.seq > after {
+                if taken == limit {
+                    break;
+                }
+                taken += 1;
+                last = event.seq;
+            }
+            let events = projector.push(&self.rendered(event));
+            if event.seq > after {
+                out.extend(events);
+            }
+        }
+        (out, last)
     }
 
     /// Les événements après `after` des tâches visibles, contenus déchiffrés.
@@ -769,12 +829,29 @@ impl Core {
                 if events.is_empty() && timeout_ms > 0 {
                     let wait = Duration::from_millis(timeout_ms.into()).min(MAX_WAIT);
                     return Ok(Step::Wait {
-                        visible,
-                        after,
+                        wait: WaitFor::Events { visible, after },
                         deadline: Instant::now() + wait,
                     });
                 }
                 Response::ok(events)
+            }
+            Request::TaskStream {
+                task,
+                after,
+                limit,
+                timeout_ms,
+            } => {
+                self.task(task)?;
+                let wait = WaitFor::Stream { task, after, limit };
+                let (ready, response) = self.poll_wait(&wait);
+                if !ready && timeout_ms > 0 {
+                    let timeout = Duration::from_millis(timeout_ms.into()).min(MAX_WAIT);
+                    return Ok(Step::Wait {
+                        wait,
+                        deadline: Instant::now() + timeout,
+                    });
+                }
+                response
             }
             Request::ListTools { component, task } => {
                 let component = Self::caller(peer, component)?;

@@ -15,6 +15,7 @@ anyhow.workspace = true
 
 [dev-dependencies]
 hubio-core.workspace = true
+hubio-events.workspace = true
 tempfile.workspace = true
 
 [lints]
