@@ -12,6 +12,7 @@ hubio-manifest.workspace = true
 hubio-protocol.workspace = true
 hubio-tools.workspace = true
 hubio-exec.workspace = true
+hubio-wasm.workspace = true
 hubio-agent-events.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -71,6 +71,15 @@ avant le prototype ».
     (méthode `task_stream`), l'interface le replie (`ui/src/lib/agent-events.ts`).
     Voir [evenements-agents.md](evenements-agents.md).
 
+13. **Composants WASM** (positionnement validé par Maxence le 9 décembre
+    2026) : les composants WASM sont les citoyens de Hubio. Un composant
+    (`kind = "service"`, `entry = "….wasm"`) exporte en WIT
+    (`wit/component.wit`) des outils annoncés dans `provides` (`tool:<nom>`),
+    que le cœur présente aux agents, toujours gouvernés par les capabilities.
+    Wasmtime 36 LTS, sans WASI, une instance neuve par appel, dans `hubiod`.
+    Les services de confiance restent natifs ; les apps Linux classiques
+    seront des invitées en conteneur. Voir [composants-wasm.md](composants-wasm.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

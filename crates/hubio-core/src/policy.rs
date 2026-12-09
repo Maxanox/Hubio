@@ -43,13 +43,18 @@ pub fn default_for_action(action: &str) -> Decision {
     }
 }
 
-/// Défaut pour une capability : celui de son action, sauf l'appel d'un
-/// modèle local, autorisé (rien ne sort de la machine ; le budget de la tâche
-/// borne la consommation). Un modèle dans le nuage reste à « demander ».
+/// Défaut pour une capability : celui de son action, sauf :
+/// - l'appel d'un modèle local, autorisé (rien ne sort de la machine ; le
+///   budget de la tâche borne la consommation). Un modèle dans le nuage
+///   reste à « demander » ;
+/// - l'appel d'un outil fourni par un composant WASM (`tool:<nom>:invoke`),
+///   autorisé : invoquer seul ne touche à rien, et chaque fichier que
+///   l'outil lira ou écrira est une capability `fs` évaluée à part, dans le
+///   même appel.
 pub fn default_for(capability: &Capability) -> Decision {
-    if capability.kind() == "model"
-        && capability.scope() == "local"
-        && capability.action() == "invoke"
+    let invoke = capability.action() == "invoke";
+    if (capability.kind() == "model" && capability.scope() == "local" && invoke)
+        || (capability.kind() == "tool" && invoke)
     {
         Decision::Allow
     } else {

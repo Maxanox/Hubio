@@ -217,13 +217,7 @@ impl Core {
             })
             .filter(|name| {
                 let tool = self.broker.registry.get(name).expect("outil du registre");
-                let (kind, actions) = tool.needs();
-                actions.iter().all(|action| {
-                    manifest
-                        .capabilities
-                        .iter()
-                        .any(|c| c.kind() == kind && (c.action() == *action || c.action() == "*"))
-                })
+                tool.visible_to(&manifest.capabilities)
             })
             .map(str::to_owned)
             .collect()
@@ -1088,6 +1082,151 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             .filter(|e| e["kind"] == "tool_returned")
             .collect();
         assert_eq!(returned[1]["body"]["undo"]["op"], "move_back");
+    }
+
+    /// Les outils d'un composant WASM (org.hubio.text-tools) passent par le
+    /// même courtier que ceux du système : visibles selon les capabilities
+    /// de l'agent, évalués par la politique, journalisés, annulables.
+    #[test]
+    fn wasm_tools_are_governed_like_the_others() {
+        let f = fixture();
+        std::fs::create_dir_all(f.home.join("Documents/Notes")).unwrap();
+        std::fs::write(f.home.join("Documents/rapport.md"), "# Rapport\n## Suite\n").unwrap();
+        let mut core = open(&f);
+        core.register(
+            Manifest::from_toml(
+                r#"
+                id = "org.example.writer"
+                name = "Rédacteur"
+                version = "0.1.0"
+                kind = "agent"
+                entry = "AGENTS.md"
+                capabilities = ["tool:*:invoke", "fs:~/Documents:read", "fs:~/Documents/Notes:write", "fs:~/Downloads:read"]
+                [agent]
+                tools = ["text_stats", "markdown_outline", "text_slug", "fs_read"]
+                "#,
+            )
+            .unwrap(),
+        );
+        let writer = Peer::Agent("org.example.writer".parse().unwrap());
+        let task = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Plan", "budget": 20, "agent": "org.example.writer"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let call = |core: &mut Core, op: &str, name: &str, args: Value| {
+            run(
+                core,
+                &writer,
+                json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "plan"}}),
+            )
+        };
+
+        let tools = run(
+            &mut core,
+            &writer,
+            json!({"method": "list_tools", "params": {"task": task}}),
+        );
+        let names: Vec<_> = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            ["fs_read", "markdown_outline", "text_slug", "text_stats"]
+        );
+
+        // Lire : autorisé par défaut (invoke et fs:read).
+        let stats = call(
+            &mut core,
+            "1",
+            "text_stats",
+            json!({"path": "~/Documents/rapport.md"}),
+        );
+        assert_eq!(stats["status"], "done", "{stats}");
+        assert!(
+            stats["output"]["content"]
+                .as_str()
+                .unwrap()
+                .starts_with("2 lignes")
+        );
+
+        // Hors du manifeste du composant : refusé avant d'exécuter.
+        let out = call(
+            &mut core,
+            "2",
+            "text_stats",
+            json!({"path": "~/Downloads/a.pdf"}),
+        );
+        assert_eq!(out["status"], "invalid", "{out}");
+
+        // Écrire : il faut l'utilisateur, puis le fichier est créé une fois.
+        let args = json!({"path": "~/Documents/rapport.md", "to": "~/Documents/Notes/plan.md"});
+        let pending = call(&mut core, "3", "markdown_outline", args.clone());
+        assert_eq!(pending["status"], "pending", "{pending}");
+        let listed = run(&mut core, &Peer::User, json!({"method": "list_pending"}));
+        let caps: Vec<_> = listed[0]["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            caps,
+            [
+                "tool:markdown_outline:invoke",
+                "fs:~/Documents/rapport.md:read",
+                "fs:~/Documents/Notes/plan.md:write"
+            ]
+        );
+        assert!(!f.home.join("Documents/Notes/plan.md").exists());
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "resolve", "params": {"request": pending["request"], "approve": true}}),
+        );
+        let done = call(&mut core, "3", "markdown_outline", args);
+        assert_eq!(done["status"], "done", "{done}");
+        assert_eq!(
+            std::fs::read_to_string(f.home.join("Documents/Notes/plan.md")).unwrap(),
+            "- Rapport\n  - Suite\n"
+        );
+        let events = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "task_events", "params": {"task": task}}),
+        );
+        let undo = events
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "tool_returned")
+            .find_map(|e| e["body"].get("undo"))
+            .unwrap()
+            .clone();
+        assert_eq!(
+            undo,
+            json!({"op": "remove", "path": "~/Documents/Notes/plan.md"})
+        );
+
+        // Le file-sorter ne déclare pas tool:…:invoke : il ne voit rien.
+        let sorter_task = new_task(&mut core);
+        let tools = run(
+            &mut core,
+            &sorter(),
+            json!({"method": "list_tools", "params": {"task": sorter_task}}),
+        );
+        assert!(
+            !tools
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["name"].as_str().unwrap().starts_with("text_"))
+        );
     }
 
     #[test]
