@@ -1,7 +1,7 @@
 //! Le shell isolé des agents : `shell_exec`, `shell_import`, `shell_export`.
 //!
 //! Chaque tâche a un dossier de travail, vu comme `/work` dans le bac à
-//! sable (crate `hubio-exec`) : sans réseau, sans dossier personnel, sans
+//! sable (crate `hubio-agent-sandbox`) : sans réseau, sans dossier personnel, sans
 //! socket Hubio. Les trois outils exigent `shell:sandbox:run` :
 //!
 //! - `shell_exec(command)` lance `sh -c` dans le bac à sable ;
@@ -19,7 +19,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hubio_exec::{DEFAULT_TIMEOUT, Executor, Request};
+use hubio_agent_sandbox::{DEFAULT_TIMEOUT, Executor, Request};
 use hubio_manifest::Capability;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -63,7 +63,7 @@ impl Shell {
 
     /// Le dossier de travail de la tâche, créé s'il manque.
     fn workspace(&self, task: u64) -> std::io::Result<cap_std::fs::Dir> {
-        let name = hubio_exec::workspace_name(task);
+        let name = hubio_agent_sandbox::workspace_name(task);
         self.workspaces.create_dir_all(&name)?;
         self.workspaces.open_dir(&name)
     }
@@ -370,7 +370,7 @@ impl Tool for ShellExport {
 mod tests {
     use super::*;
     use crate::Registry;
-    use hubio_exec::{Backend, Sandbox};
+    use hubio_agent_sandbox::{Backend, Sandbox};
 
     fn setup() -> Option<(tempfile::TempDir, ToolContext, Registry)> {
         let dir = tempfile::tempdir().unwrap();

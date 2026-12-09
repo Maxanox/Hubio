@@ -1,6 +1,6 @@
 [package]
-name = "hubio-exec"
-description = "Bac à sable des commandes d'agents Hubio : un shell isolé par tâche, sans réseau ni accès aux données de l'utilisateur"
+name = "hubio-agent-sandbox"
+description = "Bac à sable des agents Hubio : un shell isolé par tâche, sans réseau ni accès aux données de l'utilisateur"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

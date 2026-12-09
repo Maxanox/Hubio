@@ -18,11 +18,11 @@ dnf -y install --setopt=install_weak_deps=False \
   systemd-devel libinput-devel libseat-devel mesa-libgbm-devel libdrm-devel
 dnf clean all
 
-cargo build --release --locked -p hubio-core -p hubio-models -p hubio-agent -p hubio-exec -p hubio-compositor
+cargo build --release --locked -p hubio-core -p hubio-models -p hubio-agent -p hubio-agent-sandbox -p hubio-compositor
 cargo build --release --locked -p hubio-shell --features "$features"
 
 target="${CARGO_TARGET_DIR:-target}"
 mkdir -p "$out"
-install -m 0755 "$target/release/hubiod" "$target/release/hubio-modeld" "$target/release/hubio-agent-run" "$target/release/hubio-execd" \
+install -m 0755 "$target/release/hubiod" "$target/release/hubio-modeld" "$target/release/hubio-agent-run" "$target/release/hubio-agent-sandboxd" \
   "$target/release/hubio-shell" "$target/release/hubio-compositor" "$out/"
 ls -la "$out"

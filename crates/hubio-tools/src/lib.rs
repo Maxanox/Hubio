@@ -116,7 +116,7 @@ impl ToolContext {
     /// le cœur ouvre pour `shell_import` et `shell_export`.
     pub fn set_shell(
         &mut self,
-        executor: hubio_exec::Executor,
+        executor: hubio_agent_sandbox::Executor,
         workspaces: impl AsRef<Path>,
     ) -> std::io::Result<()> {
         self.shell = Some(shell::Shell::open(executor, workspaces)?);

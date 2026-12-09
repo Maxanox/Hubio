@@ -16,8 +16,8 @@
 //! Deux moteurs :
 //!
 //! - [`Backend::Systemd`] : une unité transitoire (`systemd-run`) avec un
-//!   jeu de propriétés **fixé ici**, sous un compte dédié (`hubio-sandbox`).
-//!   Il faut être root : c'est `hubio-execd`, service séparé, qui le fait, à
+//!   jeu de propriétés **fixé ici**, sous un compte dédié (`hubio-agent-sandbox`).
+//!   Il faut être root : c'est `hubio-agent-sandboxd`, service séparé, qui le fait, à
 //!   la demande du seul cœur (identifié par `SO_PEERCRED`). Le cœur, lui,
 //!   reste sans privilège : compromis, il peut lancer des bacs à sable, rien
 //!   d'autre.
@@ -147,7 +147,7 @@ impl Sandbox {
             }
             Backend::Systemd { user } => {
                 let unit = format!(
-                    "hubio-exec-{}-{}",
+                    "hubio-agent-sandbox-{}-{}",
                     request.task,
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
@@ -203,7 +203,7 @@ impl Sandbox {
 const SELF_TEST: &str = r#"echo ok > sonde && w=$(cat sonde) && rm sonde
 n=$(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | tr '\n' ' ')
 v=isolé
-for p in /var/lib/hubio /run/hubio /run/hubio-execd /run/dbus /home/* /root/*; do [ -e "$p" ] && v="visible:$p"; done
+for p in /var/lib/hubio /run/hubio /run/hubio-agent-sandboxd /run/dbus /home/* /root/*; do [ -e "$p" ] && v="visible:$p"; done
 echo "$w ${n% } $v""#;
 
 fn bwrap_command(work: &Path, command: &str) -> Command {
@@ -387,29 +387,29 @@ fn capture(cmd: &mut Command, timeout: Duration, on_timeout: impl Fn()) -> anyho
 pub enum Executor {
     /// Dans le processus du cœur (moteur bwrap, développement).
     Local(Sandbox),
-    /// Par `hubio-execd`, à travers sa socket (image système).
-    Execd(PathBuf),
+    /// Par `hubio-agent-sandboxd`, à travers sa socket (image système).
+    Daemon(PathBuf),
 }
 
 impl Executor {
-    /// `bwrap` ou `execd:/run/hubio-execd/execd.sock`.
+    /// `bwrap` ou `sandboxd:/run/hubio-agent-sandboxd/sandboxd.sock`.
     pub fn parse(spec: &str, workspaces: &Path) -> anyhow::Result<Self> {
         match spec.split_once(':') {
             _ if spec == "bwrap" => Ok(Self::Local(Sandbox::new(Backend::Bwrap, workspaces))),
-            Some(("execd", socket)) if !socket.is_empty() => Ok(Self::Execd(socket.into())),
-            _ => anyhow::bail!("bac à sable inconnu : {spec} (bwrap ou execd:SOCKET)"),
+            Some(("sandboxd", socket)) if !socket.is_empty() => Ok(Self::Daemon(socket.into())),
+            _ => anyhow::bail!("bac à sable inconnu : {spec} (bwrap ou sandboxd:SOCKET)"),
         }
     }
 
     pub fn run(&self, request: &Request) -> anyhow::Result<Reply> {
         match self {
             Self::Local(sandbox) => sandbox.run(request),
-            Self::Execd(socket) => call(socket, request),
+            Self::Daemon(socket) => call(socket, request),
         }
     }
 }
 
-/// Réponse de `hubio-execd` sur sa socket.
+/// Réponse de `hubio-agent-sandboxd` sur sa socket.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Wire {
@@ -417,10 +417,14 @@ enum Wire {
     Error(String),
 }
 
-/// Envoie une requête à `hubio-execd` (une ligne JSON, une ligne en retour).
+/// Envoie une requête à `hubio-agent-sandboxd` (une ligne JSON, une ligne en retour).
 pub fn call(socket: &Path, request: &Request) -> anyhow::Result<Reply> {
-    let mut stream = UnixStream::connect(socket)
-        .map_err(|e| anyhow::anyhow!("hubio-execd ({}) injoignable : {e}", socket.display()))?;
+    let mut stream = UnixStream::connect(socket).map_err(|e| {
+        anyhow::anyhow!(
+            "hubio-agent-sandboxd ({}) injoignable : {e}",
+            socket.display()
+        )
+    })?;
     let mut line = serde_json::to_string(request)?;
     line.push('\n');
     stream.write_all(line.as_bytes())?;
@@ -463,7 +467,7 @@ fn handle(stream: &UnixStream, sandbox: &Sandbox, allowed_uid: u32) -> anyhow::R
     let request: Request = serde_json::from_str(&line)?;
     anyhow::ensure!(request.task != 0, "tâche 0 réservée au test d'isolation");
     eprintln!(
-        "hubio-execd : tâche {}, commande de {} octets, délai {} s",
+        "hubio-agent-sandboxd : tâche {}, commande de {} octets, délai {} s",
         request.task,
         request.command.len(),
         request.timeout_secs
@@ -578,19 +582,19 @@ mod tests {
             Ok(Executor::Local(_))
         ));
         assert!(matches!(
-            Executor::parse("execd:/run/x.sock", ws),
-            Ok(Executor::Execd(p)) if p == Path::new("/run/x.sock")
+            Executor::parse("sandboxd:/run/x.sock", ws),
+            Ok(Executor::Daemon(p)) if p == Path::new("/run/x.sock")
         ));
         assert!(Executor::parse("docker", ws).is_err());
-        assert!(Executor::parse("execd:", ws).is_err());
+        assert!(Executor::parse("sandboxd:", ws).is_err());
     }
 
     #[test]
     fn systemd_properties_are_fixed() {
         let cmd = systemd_command(
-            "hubio-exec-1-2",
-            "hubio-sandbox",
-            Path::new("/var/lib/hubio-exec/1"),
+            "hubio-agent-sandbox-1-2",
+            "hubio-agent-sandbox",
+            Path::new("/var/lib/hubio-agent-sandbox/1"),
             "ls",
             30,
             &Limits::default(),
@@ -602,9 +606,9 @@ mod tests {
         for wanted in [
             "PrivateNetwork=yes",
             "ProtectHome=tmpfs",
-            "BindPaths=/var/lib/hubio-exec/1:/work",
+            "BindPaths=/var/lib/hubio-agent-sandbox/1:/work",
             "RuntimeMaxSec=30",
-            "User=hubio-sandbox",
+            "User=hubio-agent-sandbox",
         ] {
             assert!(args.iter().any(|a| a == wanted), "{wanted} absent");
         }
@@ -612,21 +616,21 @@ mod tests {
     }
 
     #[test]
-    fn execd_round_trip_and_peer_check() {
+    fn sandboxd_round_trip_and_peer_check() {
         let Some((dir, sb)) = sandbox() else { return };
-        let socket = dir.path().join("execd.sock");
+        let socket = dir.path().join("sandboxd.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let me = rustix::process::getuid().as_raw();
         let sb2 = sb.clone();
         std::thread::spawn(move || serve(listener, sb2, me));
         let req = Request {
             task: 9,
-            command: "echo via execd".into(),
+            command: "echo via sandboxd".into(),
             timeout_secs: 5,
         };
-        assert_eq!(call(&socket, &req).unwrap().stdout, "via execd\n");
+        assert_eq!(call(&socket, &req).unwrap().stdout, "via sandboxd\n");
         // Un autre uid est refusé.
-        let socket2 = dir.path().join("execd2.sock");
+        let socket2 = dir.path().join("sandboxd2.sock");
         let listener = UnixListener::bind(&socket2).unwrap();
         std::thread::spawn(move || serve(listener, sb, me + 1));
         let err = call(&socket2, &req).unwrap_err().to_string();

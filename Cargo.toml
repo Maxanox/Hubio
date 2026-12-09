@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/hubio-manifest", "crates/hubio-protocol", "crates/hubio-agent-events", "crates/hubio-models", "crates/hubio-core", "crates/hubio-shell", "crates/hubio-exec", "crates/hubio-tools", "crates/hubio-agent", "crates/hubio-agent-sorter", "crates/hubio-eval", "crates/hubio-compositor", "crates/hubio-wasm"]
+members = ["crates/hubio-manifest", "crates/hubio-protocol", "crates/hubio-agent-events", "crates/hubio-models", "crates/hubio-core", "crates/hubio-shell", "crates/hubio-agent-sandbox", "crates/hubio-tools", "crates/hubio-agent", "crates/hubio-agent-sorter", "crates/hubio-eval", "crates/hubio-compositor", "crates/hubio-wasm"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,7 +14,7 @@ hubio-manifest = { path = "crates/hubio-manifest" }
 hubio-protocol = { path = "crates/hubio-protocol" }
 hubio-agent-events = { path = "crates/hubio-agent-events" }
 hubio-core = { path = "crates/hubio-core" }
-hubio-exec = { path = "crates/hubio-exec" }
+hubio-agent-sandbox = { path = "crates/hubio-agent-sandbox" }
 hubio-tools = { path = "crates/hubio-tools" }
 hubio-wasm = { path = "crates/hubio-wasm" }
 serde = { version = "1", features = ["derive"] }

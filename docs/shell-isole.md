@@ -47,12 +47,12 @@ tools = ["shell_import", "shell_exec", "shell_export"]
 
 ## Le bac à sable
 
-Crate `hubio-exec`. Deux moteurs :
+Crate `hubio-agent-sandbox`. Deux moteurs :
 
-- **`hubio-execd`** (image système) : service root séparé, qui ne sert que le
+- **`hubio-agent-sandboxd`** (image système) : service root séparé, qui ne sert que le
   compte `hubiod` (`SO_PEERCRED`). Pour chaque commande, il crée une unité
   systemd transitoire (`systemd-run --wait --pipe`) sous le compte
-  `hubio-sandbox`, avec des propriétés **fixées dans le code** : rien ne vient
+  `hubio-agent-sandbox`, avec des propriétés **fixées dans le code** : rien ne vient
   du cœur sauf la commande, la tâche et le délai. Le cœur reste sans
   privilège ; compromis, il peut lancer des bacs à sable, rien d'autre.
 - **`bwrap`** (développement) : bubblewrap, sans privilège, dans le processus
@@ -67,13 +67,13 @@ Ce que voit une commande (moteur systemd) :
 | Processus | `ProtectProc=invisible`, pas de capabilities, `NoNewPrivileges`, pas de setuid, pas d'espaces de noms, filtre `@system-service` |
 | Durée | `RuntimeMaxSec` = le délai ; tout ce qui reste en arrière-plan meurt avec l'unité |
 
-Au démarrage, `hubio-execd` lance une commande de test (écriture dans
+Au démarrage, `hubio-agent-sandboxd` lance une commande de test (écriture dans
 `/work`, une seule interface réseau, données de Hubio et dossiers personnels
 invisibles) et refuse de servir si l'isolation n'est pas conforme ; la CI
 « Image système » vérifie qu'il l'a écrit dans la console.
 
-Les dossiers de travail sont dans `/var/lib/hubio-exec/<tâche>` (groupe
-`hubio-sandbox`, que le cœur partage, setgid), nettoyés après 7 jours sans
+Les dossiers de travail sont dans `/var/lib/hubio-agent-sandbox/<tâche>` (groupe
+`hubio-agent-sandbox`, que le cœur partage, setgid), nettoyés après 7 jours sans
 usage (`tmpfiles.d`). Le cœur les ouvre avec `cap-std` : un lien symbolique
 posé par une commande ne mène nulle part ailleurs.
 

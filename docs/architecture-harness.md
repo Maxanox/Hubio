@@ -718,7 +718,7 @@ Les commentaires de documentation deviennent les descriptions du schéma. C'est 
 
 `fs_move` reprend la logique de `move_file` du sorter (ne jamais écraser, `a (1).pdf`) et ses tests. Finir la tâche n'est pas un outil : une réponse sans appel d'outil termine la boucle.
 
-Reportés : `web_fetch`, `web_search` (demandent un service réseau séparé et les étiquettes en place), outils de l'UI. `exec` est arrivé après le harness sous la forme d'un shell isolé par tâche (`shell_exec`, `shell_import`, `shell_export`, capability `shell:sandbox:run`, crate `hubio-exec`, service `hubio-execd`) : voir `docs/shell-isole.md`.
+Reportés : `web_fetch`, `web_search` (demandent un service réseau séparé et les étiquettes en place), outils de l'UI. `exec` est arrivé après le harness sous la forme d'un shell isolé par tâche (`shell_exec`, `shell_import`, `shell_export`, capability `shell:sandbox:run`, crate `hubio-agent-sandbox`, service `hubio-agent-sandboxd`) : voir `docs/shell-isole.md`.
 
 ### 5.5 Liste figée par tâche
 
@@ -1046,7 +1046,7 @@ Taille : S ≈ 2 à 3 jours, M ≈ 1 semaine, L ≈ 2 semaines, pour une personn
 
 | # | Question | Options | Recommandation |
 |---|---|---|---|
-| 1 | **Où s'exécutent les outils ?** Le courtier doit toucher aux fichiers de l'utilisateur, alors que `hubiod.service` a aujourd'hui `ProtectHome=yes` et un seul dossier d'état. Il faut aussi fixer la racine des données utilisateur (aujourd'hui un dossier de démo, `/var/lib/hubio-file-sorter/home`) | (a) Dans `hubiod`, derrière le trait `Tool`, avec `ReadWritePaths=` sur une racine unique. (b) Dans un service séparé `hubio-execd` dès maintenant | **(a) maintenant**, avec une racine unique (`/var/lib/hubio/home` pour le prototype). Passer à (b) dès qu'un outil analyse un format non fiable (PDF, archive) ou touche au réseau. Le trait rend le déplacement mécanique |
+| 1 | **Où s'exécutent les outils ?** Le courtier doit toucher aux fichiers de l'utilisateur, alors que `hubiod.service` a aujourd'hui `ProtectHome=yes` et un seul dossier d'état. Il faut aussi fixer la racine des données utilisateur (aujourd'hui un dossier de démo, `/var/lib/hubio-file-sorter/home`) | (a) Dans `hubiod`, derrière le trait `Tool`, avec `ReadWritePaths=` sur une racine unique. (b) Dans un service séparé `hubio-agent-sandboxd` dès maintenant | **(a) maintenant**, avec une racine unique (`/var/lib/hubio/home` pour le prototype). Passer à (b) dès qu'un outil analyse un format non fiable (PDF, archive) ou touche au réseau. Le trait rend le déplacement mécanique |
 | 2 | **Amender la décision 4** : ajouter au manifeste une table `[agent]` (huitième champ), et accepter un `.md` comme `entry` | Oui / garder sept champs et mettre ces réglages dans l'en-tête de `AGENTS.md` | **Oui.** Les droits et limites doivent rester dans le fichier que le cœur valide ; les instructions restent dans un format standard, sans en-tête maison |
 | 3 | **Tâche privée, modèle local insuffisant** : que fait le système ? | (a) Suspendre et demander pour cette tâche. (b) Refuser toujours. (c) Réglage global « toujours autoriser le cloud » | **(a)**, jamais (c) par défaut. Le cloud silencieux sur du contenu privé contredirait le principe central |
 | 4 | **Une tâche non fiable** : les écritures déjà autorisées par une règle repassent-elles toutes en « demander » (règle 2) ? | (a) Oui, strict. (b) Seulement hors du dossier de travail de la tâche | **(a) pour commencer**, et mesurer la gêne sur le banc. Le plan approuvé est la soupape prévue. Assouplir après mesure, pas avant |

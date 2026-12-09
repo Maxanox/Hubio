@@ -180,7 +180,7 @@ impl Core {
     /// [`Core::set_home`] et avant de servir.
     pub fn set_sandbox(
         &mut self,
-        executor: hubio_exec::Executor,
+        executor: hubio_agent_sandbox::Executor,
         workspaces: impl AsRef<Path>,
     ) -> anyhow::Result<()> {
         let workspaces = workspaces.as_ref();
@@ -893,8 +893,8 @@ mod tests {
     fn the_isolated_shell_is_governed() {
         let f = fixture();
         let ws = f.state.with_file_name("ws");
-        let sandbox = hubio_exec::Sandbox::new(hubio_exec::Backend::Bwrap, &ws);
-        let probe = sandbox.run(&hubio_exec::Request {
+        let sandbox = hubio_agent_sandbox::Sandbox::new(hubio_agent_sandbox::Backend::Bwrap, &ws);
+        let probe = sandbox.run(&hubio_agent_sandbox::Request {
             task: 1,
             command: "true".into(),
             timeout_secs: 10,
@@ -925,7 +925,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         core.load_components(&components).unwrap();
         core.set_home(&f.home).unwrap();
-        core.set_sandbox(hubio_exec::Executor::Local(sandbox), &ws)
+        core.set_sandbox(hubio_agent_sandbox::Executor::Local(sandbox), &ws)
             .unwrap();
         core.open_state(&f.state, DEFAULT_RETENTION).unwrap();
         let agent = Peer::Agent("org.hubio.analyste".parse().unwrap());

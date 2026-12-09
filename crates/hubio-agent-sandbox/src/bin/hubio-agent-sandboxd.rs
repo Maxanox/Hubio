@@ -1,7 +1,7 @@
-//! `hubio-execd` : lance les commandes des agents dans des bacs à sable.
+//! `hubio-agent-sandboxd` : lance les commandes des agents dans des bacs à sable.
 //!
 //! ```text
-//! hubio-execd [--socket CHEMIN] [--workspaces DOSSIER] [--allow-user COMPTE]
+//! hubio-agent-sandboxd [--socket CHEMIN] [--workspaces DOSSIER] [--allow-user COMPTE]
 //!             [--sandbox-user COMPTE] [--backend systemd|bwrap]
 //! ```
 //!
@@ -9,20 +9,20 @@
 //! Il ne sert que le compte du cœur (`--allow-user`, `hubiod` par défaut),
 //! reconnu par `SO_PEERCRED`, et n'accepte qu'une chose : lancer `sh -c`
 //! dans le bac à sable d'une tâche, avec des propriétés fixées dans
-//! `hubio-exec`. Au démarrage, il vérifie l'isolation (réseau, fichiers) et
+//! `hubio-agent-sandbox`. Au démarrage, il vérifie l'isolation (réseau, fichiers) et
 //! refuse de servir si elle n'est pas conforme.
 
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 
-use hubio_exec::{Backend, Sandbox};
+use hubio_agent_sandbox::{Backend, Sandbox};
 
 fn main() -> anyhow::Result<()> {
-    let mut socket = PathBuf::from("/run/hubio-execd/execd.sock");
-    let mut workspaces = PathBuf::from("/var/lib/hubio-exec");
+    let mut socket = PathBuf::from("/run/hubio-agent-sandboxd/sandboxd.sock");
+    let mut workspaces = PathBuf::from("/var/lib/hubio-agent-sandbox");
     let mut allow_user = "hubiod".to_owned();
-    let mut sandbox_user = "hubio-sandbox".to_owned();
+    let mut sandbox_user = "hubio-agent-sandbox".to_owned();
     let mut backend = "systemd".to_owned();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -38,7 +38,7 @@ fn main() -> anyhow::Result<()> {
             "--backend" => backend = value()?,
             "-h" | "--help" => {
                 println!(
-                    "hubio-execd [--socket CHEMIN] [--workspaces DOSSIER] [--allow-user COMPTE] [--sandbox-user COMPTE] [--backend systemd|bwrap]"
+                    "hubio-agent-sandboxd [--socket CHEMIN] [--workspaces DOSSIER] [--allow-user COMPTE] [--sandbox-user COMPTE] [--backend systemd|bwrap]"
                 );
                 return Ok(());
             }
@@ -50,26 +50,26 @@ fn main() -> anyhow::Result<()> {
         "bwrap" => Backend::Bwrap,
         other => anyhow::bail!("moteur inconnu : {other} (systemd ou bwrap)"),
     };
-    let allowed = hubio_exec::uid_of(&allow_user)?;
+    let allowed = hubio_agent_sandbox::uid_of(&allow_user)?;
     std::fs::create_dir_all(&workspaces)?;
     let sandbox = Sandbox::new(backend, &workspaces);
     if let Err(e) = sandbox.self_test() {
-        eprintln!("hubio-execd : test d'isolation échoué : {e}");
+        eprintln!("hubio-agent-sandboxd : test d'isolation échoué : {e}");
         diagnose();
         return Err(e);
     }
     eprintln!(
-        "hubio-execd : bac à sable vérifié (pas de réseau, ni données de Hubio, ni dossiers personnels)"
+        "hubio-agent-sandboxd : bac à sable vérifié (pas de réseau, ni données de Hubio, ni dossiers personnels)"
     );
 
     let _ = std::fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket)?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o660))?;
     eprintln!(
-        "hubio-execd : écoute sur {} pour {allow_user} (uid {allowed})",
+        "hubio-agent-sandboxd : écoute sur {} pour {allow_user} (uid {allowed})",
         socket.display()
     );
-    hubio_exec::serve(listener, sandbox, allowed)
+    hubio_agent_sandbox::serve(listener, sandbox, allowed)
 }
 
 /// Après un échec du test d'isolation : quelles briques de `systemd-run`
@@ -92,7 +92,7 @@ fn diagnose() {
             "--pipe",
             "--collect",
             "-p",
-            "User=hubio-sandbox",
+            "User=hubio-agent-sandbox",
             "--",
             "/bin/id",
         ],
@@ -119,13 +119,13 @@ fn diagnose() {
             .output();
         match out {
             Ok(o) => eprintln!(
-                "hubio-execd : diagnostic {:?} : {} ; sortie « {} » ; erreurs « {} »",
+                "hubio-agent-sandboxd : diagnostic {:?} : {} ; sortie « {} » ; erreurs « {} »",
                 args,
                 o.status,
                 String::from_utf8_lossy(&o.stdout).trim(),
                 String::from_utf8_lossy(&o.stderr).trim()
             ),
-            Err(e) => eprintln!("hubio-execd : diagnostic {args:?} : {e}"),
+            Err(e) => eprintln!("hubio-agent-sandboxd : diagnostic {args:?} : {e}"),
         }
     }
 }
