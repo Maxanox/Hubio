@@ -12,8 +12,9 @@ Fedora.
   de l'écran de connexion. Chaque agent tourne dans son unité
   `hubio-agent@<id>.service` (gabarit), lancée par `hubio-agent-run` ; le
   cœur l'identifie par cette unité (SO_PEERCRED). L'agent de rangement
-  (`hubio-agent@org.hubio.file-sorter.service`) travaille sur un dossier de
-  démonstration (`/var/lib/hubio-file-sorter/home`, rempli au premier
+  (`hubio-agent@org.hubio.file-sorter.service`) n'a accès à aucun fichier :
+  le cœur exécute ses outils dans la racine des données
+  (`/var/lib/hubio/home`, un dossier de démonstration rempli au premier
   démarrage).
 - `build.sh` : construit l'image puis un disque qcow2 avec `bootc install
   to-disk`, comme la CI (bootc-image-builder échoue sur Ubuntu et WSL). Il faut

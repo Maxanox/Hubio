@@ -2,9 +2,11 @@
 //!
 //! ```text
 //! hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
-//!        [--identity peercred|declared] [--state DOSSIER] [--retention-days N]
+//!        [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER]
 //! ```
 //!
+//! `--home` : racine des données de l'utilisateur, où le cœur exécute les
+//! outils des agents (`~` dans les chemins).
 //! `--state` : dossier du journal des tâches (`tasks/`, `blobs/`, clé). Sans
 //! lui, les tâches ne survivent pas à un redémarrage. `--retention-days` :
 //! durée de conservation des contenus chiffrés (30 jours par défaut).
@@ -27,6 +29,7 @@ fn main() -> anyhow::Result<()> {
     let mut audit: Option<PathBuf> = None;
     let mut identity = IdentityMode::Peercred;
     let mut state: Option<PathBuf> = None;
+    let mut home: Option<PathBuf> = None;
     let mut retention = hubio_core::journal::DEFAULT_RETENTION;
 
     let mut args = std::env::args().skip(1);
@@ -42,13 +45,14 @@ fn main() -> anyhow::Result<()> {
             "--audit" => audit = Some(value()?.into()),
             "--identity" => identity = value()?.parse()?,
             "--state" => state = Some(value()?.into()),
+            "--home" => home = Some(value()?.into()),
             "--retention-days" => {
                 let days: u64 = value()?.parse()?;
                 retention = std::time::Duration::from_secs(days * 24 * 3600);
             }
             "-h" | "--help" => {
                 println!(
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N]"
+                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER]"
                 );
                 return Ok(());
             }
@@ -67,6 +71,10 @@ fn main() -> anyhow::Result<()> {
             "hubiod : {n} composant(s) chargé(s) depuis {}",
             dir.display()
         );
+    }
+    if let Some(dir) = home {
+        core.set_home(&dir)?;
+        eprintln!("hubiod : outils des agents dans {}", dir.display());
     }
     if let Some(dir) = state {
         let n = core.open_state(&dir, retention)?;

@@ -5,10 +5,8 @@
 # se faire passer pour un autre, ni appeler les méthodes de l'utilisateur.
 #
 # L'agent natif n'a besoin de rien d'autre que la socket du cœur : pas de
-# réseau, pas d'état, pas de dossier personnel. Un agent qui a encore besoin
-# de fichiers le temps de la transition (le sorter, jusqu'à l'étape 3 du plan
-# du harness) les reçoit par un complément d'unité :
-# hubio-agent@<id>.service.d/*.conf.
+# réseau, pas d'état, pas de dossier personnel. Pour agir sur un fichier, il
+# demande au cœur d'appeler un outil (call_tool), et c'est le cœur qui agit.
 [Unit]
 Description=Hubio : agent %i
 After=hubiod.service

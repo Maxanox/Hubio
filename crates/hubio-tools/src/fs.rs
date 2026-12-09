@@ -132,7 +132,9 @@ impl Tool for FsStat {
         let a: StatArgs = parse(args)?;
         let path = HomePath::parse(&a.path)?;
         Ok(run(match ctx.home().symlink_metadata(path.relative()) {
-            Ok(meta) => json!({"path": path.tilde(), "exists": true, "kind": kind(meta.file_type()), "size": meta.len()}),
+            Ok(meta) => {
+                json!({"path": path.tilde(), "exists": true, "kind": kind(meta.file_type()), "size": meta.len()})
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 json!({"path": path.tilde(), "exists": false})
             }
@@ -337,9 +339,9 @@ impl Tool for FsMove {
         // Source disparue : le déplacement a eu lieu avant le plantage.
         let (from, _, _) = Self::paths(args).ok()?;
         match ctx.home().symlink_metadata(from.relative()) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Some(run(json!({"from": from.tilde(), "to": null, "resumed": true})))
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(run(
+                json!({"from": from.tilde(), "to": null, "resumed": true}),
+            )),
             _ => None,
         }
     }
@@ -406,13 +408,16 @@ impl Tool for FsWrite {
         let path = HomePath::parse(&a.path)?;
         let mut options = cap_std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        let mut file = ctx.home().open_with(path.relative(), &options).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AlreadyExists {
-                ToolError::Failed(format!("{} existe déjà", path.tilde()))
-            } else {
-                e.into()
-            }
-        })?;
+        let mut file = ctx
+            .home()
+            .open_with(path.relative(), &options)
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    ToolError::Failed(format!("{} existe déjà", path.tilde()))
+                } else {
+                    e.into()
+                }
+            })?;
         std::io::Write::write_all(&mut file, a.content.as_bytes())?;
         let mut done = run(json!({"path": path.tilde(), "size": a.content.len()}));
         done.undo = Some(UndoEntry::Remove { path: path.tilde() });
@@ -492,7 +497,10 @@ mod tests {
     fn list_hides_dotfiles() {
         let (_d, ctx, r) = setup();
         let out = call(&r, &ctx, "fs_list", json!({"dir": "~/Downloads"})).unwrap();
-        assert_eq!(out["entries"], json!([{"name": "a.pdf", "kind": "fichier", "size": 1}]));
+        assert_eq!(
+            out["entries"],
+            json!([{"name": "a.pdf", "kind": "fichier", "size": 1}])
+        );
     }
 
     #[test]
@@ -503,7 +511,11 @@ mod tests {
         let args = json!({"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"});
         let tool = r.get("fs_move").unwrap();
         assert_eq!(
-            tool.required(&args).unwrap().iter().map(|c| c.to_string()).collect::<Vec<_>>(),
+            tool.required(&args)
+                .unwrap()
+                .iter()
+                .map(|c| c.to_string())
+                .collect::<Vec<_>>(),
             ["fs:~/Downloads/a.pdf:move", "fs:~/Documents/PDF:write"]
         );
         let out = tool.run(&ctx, &args).unwrap();
@@ -529,7 +541,15 @@ mod tests {
         let (d, ctx, r) = setup();
         // Un lien symbolique qui sort de la racine ne mène nulle part.
         std::os::unix::fs::symlink("/etc", d.path().join("Downloads/etc")).unwrap();
-        assert!(call(&r, &ctx, "fs_read", json!({"path": "~/Downloads/etc/hostname"})).is_err());
+        assert!(
+            call(
+                &r,
+                &ctx,
+                "fs_read",
+                json!({"path": "~/Downloads/etc/hostname"})
+            )
+            .is_err()
+        );
         assert!(call(&r, &ctx, "fs_list", json!({"dir": "~/Downloads/etc"})).is_err());
         assert!(call(&r, &ctx, "fs_read", json!({"path": "~/../etc/hostname"})).is_err());
         assert!(call(&r, &ctx, "fs_read", json!({"path": "/etc/hostname"})).is_err());
@@ -547,8 +567,13 @@ mod tests {
         )
         .unwrap();
         assert!(
-            call(&r, &ctx, "fs_write", json!({"path": "~/Documents/Notes/n.md", "content": "x"}))
-                .is_err()
+            call(
+                &r,
+                &ctx,
+                "fs_write",
+                json!({"path": "~/Documents/Notes/n.md", "content": "x"})
+            )
+            .is_err()
         );
         let out = call(
             &r,

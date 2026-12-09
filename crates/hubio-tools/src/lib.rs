@@ -45,13 +45,7 @@ pub enum ToolEffect {
 
 /// Étiquettes de flux d'information portées par un résultat (posées par
 /// les règles de l'étape 7 du plan du harness ; vides pour l'instant).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Labels {
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub private: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub untrusted: bool,
-}
+pub use hubio_protocol::protocol::Labels;
 
 /// Comment défaire une écriture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,7 +203,10 @@ impl Registry {
         if errors.is_empty() {
             Ok(())
         } else {
-            Err(format!("arguments invalides pour {name} : {}", errors.join(" ; ")))
+            Err(format!(
+                "arguments invalides pour {name} : {}",
+                errors.join(" ; ")
+            ))
         }
     }
 }
@@ -288,8 +285,7 @@ impl HomePath {
 
     /// La capability `fs:<chemin>:<action>`.
     pub fn capability(&self, action: &str) -> Result<Capability, ToolError> {
-        Capability::new("fs", &self.tilde(), action)
-            .map_err(|e| ToolError::Invalid(e.to_string()))
+        Capability::new("fs", &self.tilde(), action).map_err(|e| ToolError::Invalid(e.to_string()))
     }
 }
 
@@ -316,7 +312,13 @@ mod tests {
         assert_eq!(p.tilde(), "~/Downloads/a.pdf");
         assert_eq!(p.relative(), Path::new("Downloads/a.pdf"));
         assert_eq!(HomePath::parse("~").unwrap().relative(), Path::new("."));
-        for bad in ["/etc/passwd", "~/../x", "Downloads", "~/a/../../b", "~root/x"] {
+        for bad in [
+            "/etc/passwd",
+            "~/../x",
+            "Downloads",
+            "~/a/../../b",
+            "~root/x",
+        ] {
             assert!(HomePath::parse(bad).is_err(), "{bad}");
         }
         assert_eq!(
@@ -328,17 +330,29 @@ mod tests {
     #[test]
     fn validation_errors_are_readable() {
         let r = Registry::standard();
-        assert!(r.validate("fs_move", &serde_json::json!({"from": "~/a", "to_dir": "~/b"})).is_ok());
+        assert!(
+            r.validate(
+                "fs_move",
+                &serde_json::json!({"from": "~/a", "to_dir": "~/b"})
+            )
+            .is_ok()
+        );
         let err = r
             .validate("fs_move", &serde_json::json!({"from": "~/a"}))
             .unwrap_err();
         assert!(err.contains("to_dir"), "{err}");
         let err = r
-            .validate("fs_move", &serde_json::json!({"from": "~/a", "to_dir": "~/b", "x": 1}))
+            .validate(
+                "fs_move",
+                &serde_json::json!({"from": "~/a", "to_dir": "~/b", "x": 1}),
+            )
             .unwrap_err();
         assert!(err.contains("arguments invalides"), "{err}");
         let err = r.validate("exec", &serde_json::json!({})).unwrap_err();
-        assert!(err.contains("outil inconnu") && err.contains("fs_list"), "{err}");
+        assert!(
+            err.contains("outil inconnu") && err.contains("fs_list"),
+            "{err}"
+        );
     }
 
     #[test]

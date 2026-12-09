@@ -1,6 +1,7 @@
 //! La tranche verticale de bout en bout, sur une vraie socket : l'utilisateur
-//! confie une tâche, l'agent demande, l'utilisateur approuve ou refuse,
-//! l'agent déplace, et tout finit dans l'audit.
+//! confie une tâche, l'agent demande, l'utilisateur approuve ou refuse, le
+//! cœur déplace (l'agent n'a aucun accès aux fichiers), et tout finit dans
+//! l'audit.
 
 use std::os::unix::net::UnixListener;
 use std::path::Path;
@@ -47,6 +48,7 @@ fn sort_downloads_with_approvals() {
     );
     core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
         .unwrap();
+    core.set_home(&home).unwrap();
     let core = Arc::new(Mutex::new(core));
     std::thread::spawn(move || {
         hubio_core::server::serve_listener(listener, core, IdentityMode::Declared)
@@ -61,10 +63,11 @@ fn sort_downloads_with_approvals() {
     let task = task["id"].as_u64().unwrap();
 
     let agent_socket = socket.clone();
-    let agent_home = home.clone();
     let agent = std::thread::spawn(move || {
-        let mut config = Config::new(agent_home);
-        config.poll = Duration::from_millis(20);
+        let config = Config {
+            poll: Duration::from_millis(20),
+            ..Config::default()
+        };
         let mut agent = Agent::new(CoreClient::connect(&agent_socket).unwrap(), config);
         assert_eq!(agent.assigned_tasks().unwrap(), vec![task]);
         agent.run_task(task).unwrap()
@@ -78,7 +81,10 @@ fn sort_downloads_with_approvals() {
             .as_array()
             .unwrap()
         {
-            let approve = !pending["capability"].as_str().unwrap().contains("Musique");
+            let approve = !pending["arguments"]["to_dir"]
+                .as_str()
+                .unwrap()
+                .contains("Musique");
             call(
                 &mut user,
                 json!({"method": "resolve", "params": {"request": pending["request"], "approve": approve}}),
@@ -102,9 +108,12 @@ fn sort_downloads_with_approvals() {
     let entries = hubio_core::audit::verify(tmp.path().join("audit.jsonl")).unwrap();
     let count = |t: &str| entries.iter().filter(|e| e.event["type"] == t).count();
     assert_eq!(count("task_created"), 1);
-    assert_eq!(count("action_reported"), 3);
+    // Un listage et quatre déplacements, dont trois approuvés et exécutés.
+    assert_eq!(count("tool_called"), 5);
+    assert_eq!(count("tool_returned"), 4);
+    assert_eq!(count("action_reported"), 0);
     assert_eq!(count("task_completed"), 1);
-    assert!(count("resolved") >= 5);
+    assert_eq!(count("resolved"), 4);
 }
 
 #[test]
@@ -119,6 +128,7 @@ fn cancelling_stops_the_agent() {
     let mut core = Core::new(Policy::default(), AuditLog::in_memory());
     core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
         .unwrap();
+    core.set_home(&home).unwrap();
     std::thread::spawn(move || {
         hubio_core::server::serve_listener(
             listener,
@@ -137,8 +147,10 @@ fn cancelling_stops_the_agent() {
         .unwrap();
     let agent_socket = socket.clone();
     let agent = std::thread::spawn(move || {
-        let mut config = Config::new(home);
-        config.poll = Duration::from_millis(20);
+        let config = Config {
+            poll: Duration::from_millis(20),
+            ..Config::default()
+        };
         Agent::new(CoreClient::connect(&agent_socket).unwrap(), config)
             .run_task(task)
             .unwrap()
@@ -178,6 +190,7 @@ fn an_exhausted_budget_waits_for_the_user() {
     let mut core = Core::new(Policy::default(), AuditLog::in_memory());
     core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
         .unwrap();
+    core.set_home(&home).unwrap();
     std::thread::spawn(move || {
         hubio_core::server::serve_listener(
             listener,
@@ -186,21 +199,22 @@ fn an_exhausted_budget_waits_for_the_user() {
         )
     });
 
-    // Ranger un fichier coûte 3 actions (lire, écrire, déplacer) : avec 2,
-    // la tâche se suspend au lieu d'échouer.
+    // Ranger un fichier coûte 2 actions (lister, déplacer) : avec 1, la
+    // tâche se suspend au lieu d'échouer.
     let mut user = CoreClient::connect(&socket).unwrap();
     let task = call(
         &mut user,
         json!({"method": "create_task", "params": {
-        "description": "t", "budget": 2, "agent": "org.hubio.file-sorter"}}),
+        "description": "t", "budget": 1, "agent": "org.hubio.file-sorter"}}),
     )["id"]
         .as_u64()
         .unwrap();
     let agent_socket = socket.clone();
-    let agent_home = home.clone();
     let agent = std::thread::spawn(move || {
-        let mut config = Config::new(agent_home);
-        config.poll = Duration::from_millis(200);
+        let config = Config {
+            poll: Duration::from_millis(200),
+            ..Config::default()
+        };
         Agent::new(CoreClient::connect(&agent_socket).unwrap(), config)
             .run_task(task)
             .unwrap()

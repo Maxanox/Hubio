@@ -82,6 +82,61 @@ impl From<BudgetSpec> for Budget {
     }
 }
 
+/// Étiquettes de flux d'information. Elles ne font que s'ajouter à une
+/// tâche. Les règles qui s'en servent arrivent à l'étape 7 du plan du
+/// harness ; les champs sont déjà là.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Labels {
+    /// Ne doit pas sortir de la machine.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
+    /// Contenu que l'utilisateur n'a ni écrit ni validé.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untrusted: bool,
+}
+
+impl Labels {
+    pub fn union(self, other: Labels) -> Labels {
+        Labels {
+            private: self.private || other.private,
+            untrusted: self.untrusted || other.untrusted,
+        }
+    }
+}
+
+/// Résultat d'un outil exécuté par le cœur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolOutput {
+    /// Pour le modèle : en général un objet JSON sérialisé.
+    pub content: String,
+    pub is_error: bool,
+    /// Coupé à 16 Kio.
+    pub truncated: bool,
+    /// Étiquettes de ce que l'outil a lu.
+    #[serde(default)]
+    pub labels: Labels,
+}
+
+/// Réponse à `call_tool`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum ToolState {
+    /// Exécuté (avec succès ou non : voir `output.is_error`).
+    Done { output: ToolOutput },
+    /// Attend l'utilisateur. Rappeler `call_tool` avec le même `op` après
+    /// la réponse (voir `wait_events`).
+    Pending { request: RequestId, reason: String },
+    /// Refusé. `request` vaut 0 quand le refus est temporaire (tâche en
+    /// pause, budget épuisé) : l'appel n'est pas enregistré et pourra être
+    /// refait avec le même `op` une fois la tâche relancée.
+    Denied { request: RequestId, reason: String },
+    /// Outil inconnu ou arguments hors schéma ; le texte est fait pour le modèle.
+    Invalid { message: String },
+    /// Le cœur s'est arrêté pendant l'exécution d'une écriture : on ne sait
+    /// pas si elle a eu lieu.
+    Indeterminate { message: String },
+}
+
 /// Réponse de l'utilisateur à une demande.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -191,7 +246,31 @@ pub enum Request {
         task: TaskId,
         extra: Budget,
     },
-    /// Un composant demande à exercer une capability dans le cadre d'une tâche.
+    /// Les outils que l'agent peut appeler pour cette tâche. La liste est
+    /// figée au premier appel (de `list_tools` ou `call_tool`).
+    ListTools {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
+        task: TaskId,
+    },
+    /// Le cœur exécute un outil pour l'agent, après vérification des droits.
+    /// `op` est la clé d'idempotence choisie par l'agent, unique dans la
+    /// tâche : rappeler avec le même `op` ne refait jamais l'action, et rend
+    /// le résultat enregistré.
+    CallTool {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
+        task: TaskId,
+        op: String,
+        name: String,
+        #[serde(default)]
+        arguments: serde_json::Value,
+        /// Montré à l'utilisateur dans la demande d'approbation.
+        #[serde(default)]
+        reason: String,
+    },
+    /// Obsolète (remplacé par `call_tool`) : un composant demande à exercer
+    /// une capability et agit lui-même.
     RequestCapability {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         component: Option<ComponentId>,
@@ -250,6 +329,8 @@ impl Request {
             Request::PauseTask { .. } => "pause_task",
             Request::ResumeTask { .. } => "resume_task",
             Request::ExtendBudget { .. } => "extend_budget",
+            Request::ListTools { .. } => "list_tools",
+            Request::CallTool { .. } => "call_tool",
             Request::RequestCapability { .. } => "request_capability",
             Request::RequestStatus { .. } => "request_status",
             Request::ListPending => "list_pending",
@@ -280,6 +361,8 @@ impl Request {
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
             | Request::TaskJournal { .. }
+            | Request::ListTools { .. }
+            | Request::CallTool { .. }
             | Request::RequestCapability { .. }
             | Request::Report { .. } => Audience::Agent,
         }

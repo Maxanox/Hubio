@@ -79,6 +79,13 @@ fn handle_connection(
                 let mut guard = lock(core);
                 let response = match guard.begin(peer, request) {
                     Step::Reply(response) => response,
+                    Step::RunTool(ticket) => {
+                        // L'outil s'exécute verrou relâché.
+                        drop(guard);
+                        let outcome = ticket.run();
+                        guard = lock(core);
+                        guard.finish_tool(ticket, outcome)
+                    }
                     Step::Wait {
                         visible,
                         after,

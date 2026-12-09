@@ -68,6 +68,39 @@ interface types {
     /// Réponse de l'utilisateur à une demande.
     enum resolution { deny, once, for-task }
 
+    /// Étiquettes de flux d'information ; elles ne font que s'ajouter.
+    flags labels { private, untrusted }
+
+    enum tool-effect { read, write, external }
+
+    record tool {
+        /// [a-z0-9_]+, par exemple "fs_move".
+        name: string,
+        description: string,
+        /// JSON Schema (2020-12) des arguments.
+        input-schema: string,
+        effect: tool-effect,
+        reversible: bool,
+    }
+
+    record tool-output {
+        content: string,
+        is-error: bool,
+        truncated: bool,
+        labels: labels,
+    }
+
+    variant tool-state {
+        done(tool-output),
+        pending(verdict),
+        /// request = 0 : refus temporaire (pause, budget), l'appel n'est pas enregistré.
+        denied(verdict),
+        /// Outil inconnu ou arguments hors schéma ; le texte est fait pour le modèle.
+        invalid(string),
+        /// Le cœur s'est arrêté pendant une écriture : résultat inconnu.
+        indeterminate(string),
+    }
+
     /// Qui appelle, tel que le cœur l'a établi (SO_PEERCRED + unité systemd).
     variant peer { declared, user, agent(component-id) }
 
@@ -91,6 +124,10 @@ interface types {
         component: component-id,
         capability: capability,
         reason: string,
+        /// Pour un appel d'outil : l'outil, ses arguments (JSON) et toutes ses capabilities.
+        tool: option<string>,
+        arguments: option<string>,
+        capabilities: list<capability>,
     }
 
     record audit-entry {
@@ -110,7 +147,7 @@ interface types {
 /// sert qu'en mode développement (`hubiod --identity declared`) ; ailleurs,
 /// un `component` différent de l'appelant est refusé.
 interface component {
-    use types.{component-id, capability, task, task-id, request-id, request-state, outcome, seq, task-event, peer};
+    use types.{component-id, capability, task, task-id, request-id, request-state, outcome, seq, task-event, peer, tool, tool-state};
 
     whoami: func() -> peer;
     /// Les tâches confiées à l'appelant, quel que soit leur état.
@@ -121,6 +158,14 @@ interface component {
     /// le délai expire.
     wait-events: func(component: option<component-id>, after: seq, timeout-ms: u32) -> list<task-event>;
 
+    /// Les outils de la tâche, figés au premier appel.
+    list-tools: func(component: option<component-id>, task: task-id) -> result<list<tool>, string>;
+    /// Le cœur exécute l'outil (le courtier). `op` : clé d'idempotence choisie
+    /// par l'agent, unique dans la tâche ; rappeler avec le même op ne refait
+    /// jamais l'action. `arguments` : JSON.
+    call-tool: func(component: option<component-id>, task: task-id, op: string, name: string, arguments: string, reason: string) -> result<tool-state, string>;
+
+    /// Obsolètes (l'agent agissait lui-même) : remplacées par call-tool.
     request-capability: func(component: option<component-id>, task: task-id, capability: capability, reason: string) -> result<request-state, string>;
     request-status: func(request: request-id) -> result<request-state, string>;
     report: func(component: option<component-id>, request: request-id, outcome: outcome, detail: string) -> result<_, string>;
