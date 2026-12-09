@@ -5,6 +5,7 @@
 //! - [`journal`] : le journal de chaque tâche, source de vérité de l'état ;
 //! - [`budget`] : budget à plusieurs dimensions, réserver puis régler ;
 //! - [`broker`] : le courtier, qui exécute les outils des agents ;
+//! - [`labels`] : étiquettes `private` / `untrusted`, durcissement, routage ;
 //! - [`models`] : le relais des appels de modèle vers `hubio-modeld` ;
 //! - [`audit`] : un journal en lignes JSON, chaîné par empreintes SHA-256 ;
 //! - [`protocol`] : les messages échangés, une ligne JSON par message, sur une
@@ -20,6 +21,7 @@ pub mod budget;
 pub mod core;
 pub mod identity;
 pub mod journal;
+pub mod labels;
 pub mod models;
 pub mod policy;
 pub mod server;

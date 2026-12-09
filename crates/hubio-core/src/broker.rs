@@ -135,7 +135,11 @@ struct Returned {
     content: Value,
     is_error: bool,
     truncated: bool,
+    /// Étiquettes de ce que l'appel a touché (chemins et résultat).
     labels: Labels,
+    /// Le premier chemin non fiable touché.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     undo: Option<hubio_tools::UndoEntry>,
     /// Résultat inconnu (le cœur s'est arrêté pendant une écriture).
@@ -452,6 +456,17 @@ impl Core {
                 true,
             ),
         };
+        // Les étiquettes des chemins touchés s'ajoutent à celles que rend
+        // l'outil, même en cas d'erreur (un message d'erreur peut citer le
+        // contenu). Elles passent sur la tâche avant que l'agent voie le
+        // résultat.
+        let capabilities = self
+            .requests
+            .get(&ticket.request)
+            .map(|(p, _)| p.capabilities.clone())
+            .unwrap_or_default();
+        let (touched, source) = self.labels.of_call(&capabilities);
+        let labels = labels.union(touched);
         let (content, truncated) = hubio_tools::truncate(content);
         let blob = self.journal.put_blob(&content)?;
         let returned = Returned {
@@ -461,6 +476,7 @@ impl Core {
             is_error,
             truncated,
             labels,
+            source,
             undo: undo.clone(),
             indeterminate,
         };
@@ -539,6 +555,8 @@ impl Core {
                     tool: Some(c.tool),
                     arguments: Some(arguments),
                     capabilities: c.capabilities,
+                    labels: self.task(id)?.labels,
+                    untrusted_from: self.task(id)?.untrusted_from.clone(),
                 };
                 self.requests.insert(c.request, (pending, c.state));
             }
@@ -572,6 +590,14 @@ impl Core {
                 // Une tâche ne perd jamais une étiquette seule.
                 let task = self.task_mut(id)?;
                 task.labels = task.labels.union(r.labels);
+                if r.labels.untrusted && task.untrusted_from.is_none() {
+                    task.untrusted_from = r.source.clone();
+                }
+                // Le fichier écrit hérite des étiquettes de la tâche.
+                let stamp = task.labels;
+                if let Some(undo) = &r.undo {
+                    self.labels.stamp(undo.created(), stamp);
+                }
             }
             _ => {}
         }
@@ -877,5 +903,144 @@ mod tests {
         let b = call_tool(&mut core, task, "1.move.b", "fs_move", move_b);
         assert_eq!(b["status"], "done");
         assert!(f.home.join("Documents/PDF/b.mp3").is_file());
+    }
+
+    fn open_with(f: &Fixture, policy: &str) -> Core {
+        let mut core = Core::new(Policy::from_toml(policy).unwrap(), AuditLog::in_memory());
+        core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+            .unwrap();
+        core.set_home(&f.home).unwrap();
+        core.open_state(&f.state, DEFAULT_RETENTION).unwrap();
+        core
+    }
+
+    /// L'utilisateur a tout autorisé pour le rangement : sans étiquette, le
+    /// déplacement passe sans demande.
+    const ALLOW_SORTING: &str = r#"
+        [[rule]]
+        capability = "fs:~/Downloads:move"
+        decision = "allow"
+        [[rule]]
+        capability = "fs:~/Documents:write"
+        decision = "allow"
+        # Pour le test : Downloads n'est pas « non fiable » par défaut.
+        [[label]]
+        scope = "fs:~/Downloads/sur"
+        remove = ["untrusted"]
+    "#;
+
+    #[test]
+    fn untrusted_content_turns_allowed_writes_into_asks() {
+        let f = fixture();
+        std::fs::create_dir_all(f.home.join("Downloads/sur")).unwrap();
+        std::fs::write(f.home.join("Downloads/sur/c.txt"), "c").unwrap();
+        let mut core = open_with(&f, ALLOW_SORTING);
+        let task = new_task(&mut core);
+
+        // Ce qui vient d'un dossier fiable : la règle s'applique.
+        let moved = call_tool(
+            &mut core,
+            task,
+            "1.move.c",
+            "fs_move",
+            json!({"from": "~/Downloads/sur/c.txt", "to_dir": "~/Documents/Txt"}),
+        );
+        assert_eq!(moved["status"], "done");
+        let t = &run(&mut core, &Peer::User, json!({"method": "list_tasks"}))[0];
+        assert_eq!(t["labels"], json!({"private": true}));
+
+        // Lister ~/Downloads : la tâche devient non fiable.
+        let listed = call_tool(
+            &mut core,
+            task,
+            "2.list",
+            "fs_list",
+            json!({"dir": "~/Downloads"}),
+        );
+        assert_eq!(
+            listed["output"]["labels"],
+            json!({"private": true, "untrusted": true})
+        );
+        let t = &run(&mut core, &Peer::User, json!({"method": "list_tasks"}))[0];
+        assert_eq!(t["labels"], json!({"private": true, "untrusted": true}));
+        assert_eq!(t["untrusted_from"], "~/Downloads");
+
+        // La même règle « allow » ne suffit plus : il faut l'utilisateur, et
+        // la demande dit pourquoi.
+        let pending = call_tool(&mut core, task, "3.move.a", "fs_move", move_a());
+        assert_eq!(pending["status"], "pending");
+        assert!(
+            pending["reason"]
+                .as_str()
+                .unwrap()
+                .contains("contenu non fiable : ~/Downloads"),
+            "{pending}"
+        );
+
+        // « Pour cette tâche » ne lève pas non plus le durcissement.
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "resolve", "params": {"request": pending["request"], "approve": true, "scope": "for_task"}}),
+        );
+        assert_eq!(
+            call_tool(&mut core, task, "3.move.a", "fs_move", move_a())["status"],
+            "done"
+        );
+        let move_b = json!({"from": "~/Downloads/b.mp3", "to_dir": "~/Documents/Audio"});
+        assert_eq!(
+            call_tool(&mut core, task, "4.move.b", "fs_move", move_b.clone())["status"],
+            "pending"
+        );
+
+        // Le fichier écrit hérite des étiquettes de la tâche, même après un
+        // redémarrage (reconstruit depuis le journal).
+        let stamped = Labels {
+            private: true,
+            untrusted: true,
+        };
+        assert_eq!(core.labels.of_path("~/Documents/PDF/a.pdf"), stamped);
+        drop(core);
+        let mut core = open_with(&f, ALLOW_SORTING);
+        assert_eq!(core.labels.of_path("~/Documents/PDF/a.pdf"), stamped);
+        assert_eq!(
+            core.labels.of_path("~/Documents/Txt/c.txt"),
+            Labels {
+                private: true,
+                untrusted: false
+            }
+        );
+
+        // Un agent ne peut pas lever une étiquette.
+        let r = core.handle_as(
+            &sorter(),
+            serde_json::from_value(json!({"method": "relabel_task", "params": {"task": task, "remove": {"untrusted": true}, "reason": "moi"}})).unwrap(),
+        );
+        assert!(!r.ok);
+        // L'utilisateur, si, avec une raison ; c'est journalisé et audité.
+        let t = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "relabel_task", "params": {"task": task, "remove": {"untrusted": true}, "reason": "j'ai vérifié ces fichiers"}}),
+        );
+        assert_eq!(t["labels"], json!({"private": true}));
+        assert!(t.get("untrusted_from").is_none());
+        let audit = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "audit_tail", "params": {"limit": 50}}),
+        );
+        assert!(audit.to_string().contains("label_removed"));
+        drop(core);
+        let mut core = open_with(&f, ALLOW_SORTING);
+        let t = &run(&mut core, &Peer::User, json!({"method": "list_tasks"}))[0];
+        assert_eq!(t["labels"], json!({"private": true}));
+        assert_eq!(
+            call_tool(&mut core, task, "5.move.b", "fs_move", move_b)["status"],
+            "done"
+        );
+        // Toucher de nouveau ~/Downloads remet l'étiquette.
+        let t = &run(&mut core, &Peer::User, json!({"method": "list_tasks"}))[0];
+        assert_eq!(t["labels"], json!({"private": true, "untrusted": true}));
     }
 }

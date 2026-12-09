@@ -1,0 +1,248 @@
+//! Routage local / nuage d'après les étiquettes de la tâche, vérifié du
+//! côté de `hubio-modeld` : une tâche `private` n'atteint jamais le
+//! fournisseur « nuage » simulé.
+
+use std::sync::{Arc, Mutex};
+
+use hubio_core::Core;
+use hubio_core::audit::AuditLog;
+use hubio_core::journal::DEFAULT_RETENTION;
+use hubio_core::policy::Policy;
+use hubio_core::protocol::Request;
+use hubio_models::scripted::Scripted;
+use hubio_models::server::{self, Peers};
+use hubio_models::{
+    BoxFuture, ChatReply, ChatRequest, Location, ModelError, ModelInfo, ModelProvider, Router, Tier,
+};
+use serde_json::{Value, json};
+
+/// Un fournisseur qui note les appels reçus.
+struct Spy {
+    inner: Scripted,
+    calls: Arc<Mutex<Vec<String>>>,
+}
+
+impl ModelProvider for Spy {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+    fn models(&self) -> &[ModelInfo] {
+        self.inner.models()
+    }
+    fn chat<'a>(
+        &'a self,
+        request: &'a ChatRequest,
+    ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
+        self.calls.lock().unwrap().push(request.call.clone());
+        self.inner.chat(request)
+    }
+}
+
+fn info(id: &str, location: Location) -> ModelInfo {
+    ModelInfo {
+        id: id.into(),
+        provider: id.into(),
+        tiers: vec![Tier::Default],
+        location,
+        context_window: 0,
+        tools: true,
+        price_in: 0,
+        price_out: 0,
+    }
+}
+
+const SCRIPT: &str = r#"
+[[reply]]
+text = "1"
+[[reply]]
+text = "2"
+[[reply]]
+text = "3"
+[[reply]]
+text = "4"
+"#;
+
+struct World {
+    dir: tempfile::TempDir,
+    socket: std::path::PathBuf,
+    local: Arc<Mutex<Vec<String>>>,
+    cloud: Arc<Mutex<Vec<String>>>,
+    _runtime: tokio::runtime::Runtime,
+}
+
+const AGENT: &str = "org.test.cloudy";
+
+fn world() -> World {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path().join("components").join(AGENT);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(
+        d.join("hubio.toml"),
+        format!(
+            "id = \"{AGENT}\"\nname = \"x\"\nversion = \"0.1.0\"\nkind = \"agent\"\nentry = \"bin/x\"\n\
+             capabilities = [\"model:local:invoke\", \"model:cloud:invoke\", \"fs:~/Downloads:list\", \"fs:~/Public:list\", \"fs:~/Notes:list\"]\n"
+        ),
+    )
+    .unwrap();
+    for sub in ["Downloads", "Public", "Notes"] {
+        std::fs::create_dir_all(dir.path().join("home").join(sub)).unwrap();
+    }
+    let socket = dir.path().join("modeld.sock");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let local = Arc::new(Mutex::new(Vec::new()));
+    let cloud = Arc::new(Mutex::new(Vec::new()));
+    let providers: Vec<Arc<dyn ModelProvider>> = vec![
+        Arc::new(Spy {
+            inner: Scripted::from_toml(info("local", Location::Local), SCRIPT).unwrap(),
+            calls: Arc::clone(&local),
+        }),
+        Arc::new(Spy {
+            inner: Scripted::from_toml(info("nuage", Location::Cloud), SCRIPT).unwrap(),
+            calls: Arc::clone(&cloud),
+        }),
+    ];
+    let listener = {
+        let _guard = runtime.enter();
+        tokio::net::UnixListener::bind(&socket).unwrap()
+    };
+    runtime.spawn(server::serve(
+        listener,
+        Arc::new(Router::new(providers)),
+        Peers::Any,
+    ));
+    World {
+        dir,
+        socket,
+        local,
+        cloud,
+        _runtime: runtime,
+    }
+}
+
+/// L'utilisateur préfère le nuage et l'autorise ; `~/Public` n'est pas
+/// privé. `local` : la machine a-t-elle un modèle local ?
+fn core(w: &World, local: bool) -> Core {
+    let policy = format!(
+        r#"
+        [[rule]]
+        capability = "model:cloud:invoke"
+        decision = "allow"
+        [[label]]
+        scope = "fs:~/Public"
+        remove = ["private"]
+        [models]
+        prefer = "cloud"
+        local = {local}
+        "#
+    );
+    let mut core = Core::new(Policy::from_toml(&policy).unwrap(), AuditLog::in_memory());
+    core.load_components(w.dir.path().join("components"))
+        .unwrap();
+    core.set_home(w.dir.path().join("home")).unwrap();
+    core.open_state(
+        w.dir.path().join(format!("state-{local}")),
+        DEFAULT_RETENTION,
+    )
+    .unwrap();
+    core.set_modeld(&w.socket);
+    core
+}
+
+fn call(core: &mut Core, request: Value) -> Value {
+    let request: Request = serde_json::from_value(request).unwrap();
+    let response = core.handle(request);
+    assert!(response.ok, "{:?}", response.error);
+    response.result.unwrap()
+}
+
+fn task(core: &mut Core) -> u64 {
+    call(
+        core,
+        json!({"method": "create_task", "params": {"description": "résumer", "budget": 20, "agent": AGENT}}),
+    )["id"]
+        .as_u64()
+        .unwrap()
+}
+
+fn list(core: &mut Core, task: u64, dir: &str) {
+    let r = call(
+        core,
+        json!({"method": "call_tool", "params": {"component": AGENT, "task": task, "op": format!("list{dir}"), "name": "fs_list", "arguments": {"dir": dir}, "reason": "voir"}}),
+    );
+    assert_eq!(r["status"], "done", "{r}");
+}
+
+fn invoke(core: &mut Core, task: u64, op: &str) -> Value {
+    call(
+        core,
+        json!({"method": "invoke_model", "params": {
+            "component": AGENT, "op": op, "task": task, "max_output_tokens": 50,
+            "messages": [{"role": "user", "parts": [{"type": "text", "text": "Résume."}]}]
+        }}),
+    )
+}
+
+#[test]
+fn a_private_task_never_reaches_the_cloud() {
+    let w = world();
+    let mut core = core(&w, true);
+    let t = task(&mut core);
+
+    // Rien de privé : le nuage, comme l'utilisateur le préfère.
+    list(&mut core, t, "~/Public");
+    assert_eq!(invoke(&mut core, t, "1")["status"], "done");
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+
+    // La tâche lit un dossier privé : elle passe en local, et y reste.
+    list(&mut core, t, "~/Notes");
+    assert_eq!(invoke(&mut core, t, "2")["status"], "done");
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    assert_eq!(w.local.lock().unwrap().len(), 1);
+
+    // Même une fois l'étiquette levée, le lieu ne revient pas au nuage.
+    call(
+        &mut core,
+        json!({"method": "relabel_task", "params": {"task": t, "remove": {"private": true}, "reason": "rien de sensible"}}),
+    );
+    assert_eq!(invoke(&mut core, t, "3")["status"], "done");
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    assert_eq!(w.local.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn without_a_local_model() {
+    let w = world();
+    let mut core = core(&w, false);
+
+    // Privé : refusé, avec la marche à suivre ; rien n'est envoyé.
+    let t = task(&mut core);
+    list(&mut core, t, "~/Notes");
+    let r = invoke(&mut core, t, "1");
+    assert_eq!(r["status"], "denied");
+    assert!(
+        r["reason"].as_str().unwrap().contains("relabel_task"),
+        "{r}"
+    );
+    // L'utilisateur lève « private » : le nuage devient possible.
+    call(
+        &mut core,
+        json!({"method": "relabel_task", "params": {"task": t, "remove": {"private": true}, "reason": "ces notes peuvent partir"}}),
+    );
+    assert_eq!(invoke(&mut core, t, "2")["status"], "done");
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+
+    // Privé et non fiable : refusé sans demande.
+    let t = task(&mut core);
+    list(&mut core, t, "~/Downloads");
+    let r = invoke(&mut core, t, "1");
+    assert_eq!(r["status"], "denied");
+    assert!(r["reason"].as_str().unwrap().contains("refusé"), "{r}");
+    assert!(
+        call(&mut core, json!({"method": "list_pending"}))
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    assert!(w.local.lock().unwrap().is_empty());
+}

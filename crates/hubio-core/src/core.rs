@@ -40,6 +40,7 @@ use crate::broker::{Broker, ToolTicket};
 use crate::budget::{self, Budget, Dimension, ONE_ACTION};
 use crate::identity::Peer;
 use crate::journal::{self, Journal, TaskEvent, blob_ref};
+use crate::labels::{self, LabelRules};
 use crate::models::{ModelTicket, Models};
 use crate::policy::{Decision, Policy, Verdict};
 use crate::protocol::{
@@ -113,8 +114,17 @@ pub struct Task {
     /// Autorisations « pour cette tâche » données par l'utilisateur.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<Capability>,
-    /// Étiquettes de ce que la tâche a lu (elles ne font que s'ajouter).
+    /// Étiquettes de ce que la tâche a touché. Elles ne font que s'ajouter ;
+    /// seul l'utilisateur en lève une (`relabel_task`).
     pub labels: Labels,
+    /// Le premier chemin non fiable que la tâche a touché, pour l'expliquer
+    /// dans les demandes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub untrusted_from: Option<String>,
+    /// Le lieu des appels de modèle de la tâche, fixé au premier appel ; il
+    /// ne change que du nuage vers le local.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_location: Option<hubio_protocol::model::Location>,
     /// Les outils de la tâche, figés au premier `list_tools` ou `call_tool`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<String>>,
@@ -137,6 +147,11 @@ pub struct PendingRequest {
     pub arguments: Option<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<Capability>,
+    /// Les étiquettes de la tâche au moment de la demande, et le chemin non
+    /// fiable qui les explique, pour les montrer à l'utilisateur.
+    pub labels: Labels,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub untrusted_from: Option<String>,
 }
 
 /// Qui voit quels événements.
@@ -180,6 +195,8 @@ pub enum Step {
 pub struct Core {
     pub(crate) components: BTreeMap<ComponentId, Manifest>,
     pub(crate) policy: Policy,
+    /// Étiquettes des chemins : règles et fichiers écrits par les tâches.
+    pub(crate) labels: LabelRules,
     pub(crate) audit: AuditLog,
     pub(crate) journal: Journal,
     pub(crate) tasks: BTreeMap<TaskId, Task>,
@@ -231,6 +248,7 @@ impl Core {
     pub fn new(policy: Policy, audit: AuditLog) -> Self {
         Self {
             components: BTreeMap::new(),
+            labels: LabelRules::new(policy.labels.clone()),
             policy,
             audit,
             journal: Journal::in_memory(),
@@ -547,6 +565,8 @@ impl Core {
                         paused: false,
                         grants: Vec::new(),
                         labels: Labels::default(),
+                        untrusted_from: None,
+                        model_location: None,
                         tools: None,
                     },
                 );
@@ -574,6 +594,8 @@ impl Core {
                     tool: None,
                     arguments: None,
                     capabilities: Vec::new(),
+                    labels: self.task(id)?.labels,
+                    untrusted_from: self.task(id)?.untrusted_from.clone(),
                 };
                 self.requests.insert(r.request, (pending, r.state));
             }
@@ -623,6 +645,14 @@ impl Core {
                 let task = self.task_mut(id)?;
                 task.limits = budget::extend(&task.limits, &extra);
                 task.exhausted = None;
+            }
+            "label_removed" => {
+                let remove: Labels = serde_json::from_value(body["remove"].clone())?;
+                let task = self.task_mut(id)?;
+                task.labels = task.labels.minus(remove);
+                if !task.labels.untrusted {
+                    task.untrusted_from = None;
+                }
             }
             "suspended" => self.task_mut(id)?.paused = true,
             "resumed" => self.task_mut(id)?.paused = false,
@@ -737,6 +767,29 @@ impl Core {
                     self.audit(
                         Self::actor(peer),
                         json!({"type": "task_cancelled", "task": task}),
+                    )?;
+                }
+                Response::ok(self.task(task)?)
+            }
+            Request::RelabelTask {
+                task,
+                remove,
+                reason,
+            } => {
+                let t = self.task(task)?;
+                anyhow::ensure!(!t.state.is_terminal(), "la tâche {task} est terminée");
+                anyhow::ensure!(!reason.trim().is_empty(), "une raison est exigée");
+                let remove = remove.minus(remove.minus(t.labels));
+                if !remove.is_empty() {
+                    let blob = self.journal.put_blob(&reason)?;
+                    self.emit(
+                        task,
+                        "label_removed",
+                        json!({"remove": remove, "reason": blob_ref(&blob)}),
+                    )?;
+                    self.audit(
+                        Self::actor(peer),
+                        json!({"type": "label_removed", "task": task, "remove": remove, "reason": reason}),
                     )?;
                 }
                 Response::ok(self.task(task)?)
@@ -1031,8 +1084,21 @@ impl Core {
         Ok(state)
     }
 
-    /// Politique ordinaire, puis autorisations « pour cette tâche ».
+    /// Politique ordinaire, puis autorisations « pour cette tâche », puis
+    /// durcissement par les étiquettes de la tâche ([`labels::harden`]).
     pub(crate) fn evaluate(
+        policy: &Policy,
+        manifest: &Manifest,
+        t: &Task,
+        capability: &Capability,
+    ) -> Verdict {
+        let verdict = Self::evaluate_unlabeled(policy, manifest, t, capability);
+        labels::harden(t.labels, t.untrusted_from.as_deref(), capability, verdict)
+    }
+
+    /// Politique ordinaire et autorisations « pour cette tâche », sans les
+    /// étiquettes.
+    pub(crate) fn evaluate_unlabeled(
         policy: &Policy,
         manifest: &Manifest,
         t: &Task,

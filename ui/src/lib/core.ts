@@ -2,7 +2,7 @@
 // hubio://core/<méthode>?params=<JSON>, que le shell intercepte et confie au
 // cœur. Les types suivent wit/hubio.wit (interface « user »).
 
-import type { StreamPage } from './agent-events.js';
+import type { Labels, StreamPage } from './agent-events.js';
 
 export type TaskState = 'running' | 'suspended' | 'cancelled' | 'done' | 'failed';
 
@@ -40,6 +40,10 @@ export interface Task {
 	last: number;
 	/** Autorisations « pour cette tâche ». */
 	grants?: string[];
+	/** Étiquettes de ce que la tâche a touché (privé, non fiable). */
+	labels: Labels;
+	/** Le premier chemin non fiable touché. */
+	untrusted_from?: string;
 }
 
 /** Un événement du journal d'une tâche (contenus déchiffrés par le cœur). */
@@ -58,6 +62,9 @@ export interface PendingRequest {
 	component: string;
 	capability: string;
 	reason: string;
+	/** Étiquettes de la tâche au moment de la demande. */
+	labels: Labels;
+	untrusted_from?: string;
 }
 
 export type RequestState =
@@ -108,6 +115,9 @@ export const core = {
 	/** Le fil d'une tâche (protocole d'événements, voir agent-events.ts). */
 	taskStream: (task: number, after = 0, limit = 200) =>
 		call<StreamPage>('task_stream', { task, after, limit }),
+	/** Lève des étiquettes d'une tâche (acte de l'utilisateur, audité). */
+	relabelTask: (task: number, remove: Labels, reason: string) =>
+		call<Task>('relabel_task', { task, remove, reason }),
 	listTasks: () => call<Task[]>('list_tasks'),
 	listPending: () => call<PendingRequest[]>('list_pending'),
 	resolve: (request: number, decision: Resolution) =>

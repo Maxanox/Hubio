@@ -35,6 +35,11 @@
 						<Button size="sm" variant="outline" onclick={() => resolve(p.request, 'deny')}><XIcon /> Refuser</Button>
 					</div>
 					<div><span class="font-medium">{p.component}</span> : {p.reason}</div>
+					{#if p.labels?.untrusted}
+						<p class="text-destructive text-xs">Attention : cette tâche a lu du contenu non fiable ({p.untrusted_from ?? '?'}). Vérifiez que l'action correspond bien à ce que vous avez demandé.</p>
+					{:else if p.labels?.private}
+						<p class="text-muted-foreground text-xs">Tâche privée : ses données ne sortent pas de la machine.</p>
+					{/if}
 					<code class="text-muted-foreground text-xs">{p.capability}</code>
 				</li>
 			{/each}
