@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Démo de la tranche verticale sur votre machine (Linux ou WSL2) :
-# le cœur, l'agent de rangement et le shell, avec un dossier personnel de démo
-# (rien n'est touché dans votre vrai dossier personnel).
+# le cœur, hubio-modeld, les agents déclaratifs et le shell, avec un dossier
+# personnel de démo (rien n'est touché dans votre vrai dossier personnel).
+#
+# Modèle : HUBIO_MODEL=http://127.0.0.1:8080 (un llama-server lancé avec
+# --jinja) ou unix:/chemin/llama.sock. Sans HUBIO_MODEL, un modèle simulé
+# (scripts/demo-modele.toml) joue une tâche de rangement.
 #
 #   scripts/demo.sh              # shell Servo (compile Servo la première fois)
 #   scripts/demo.sh compositeur  # shell Servo en plein écran dans le compositeur Hubio
@@ -28,9 +32,23 @@ fi
 
 features=()
 [[ $engine == servo ]] && features=(--features servo)
-cargo build -q -p hubio-core -p hubio-agent-sorter
+cargo build -q -p hubio-core -p hubio-models -p hubio-agent
 cargo build -q -p hubio-shell "${features[@]}"
 [[ $mode == compositeur ]] && cargo build -q -p hubio-compositor
+
+# hubio-modeld : le seul qui parle au modèle. Hors de l'image, il accepte
+# tous les pairs.
+model_socket="$demo/modeld.sock"
+rm -f "$model_socket"
+if [[ -n "${HUBIO_MODEL:-}" ]]; then
+  provider="openai:$HUBIO_MODEL"
+else
+  provider="scripted:$root/scripts/demo-modele.toml"
+  echo "Modèle simulé (HUBIO_MODEL=http://127.0.0.1:8080 pour un llama-server)."
+fi
+"$root/target/debug/hubio-modeld" --socket "$model_socket" --provider "$provider" --peer any &
+pids=($!)
+trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 
 # Une socket laissée par une démo précédente ferait croire que le cœur est
 # déjà prêt : on l'efface, puis on attend que hubiod la recrée.
@@ -38,15 +56,20 @@ rm -f "$socket"
 # Hors de l'image, les processus n'ont pas d'unité systemd Hubio : le cœur
 # croit le champ « component » des requêtes (mode développement).
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
-  --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared &
-pids=($!)
-trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
+  --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
+  --modeld "$model_socket" &
+pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 [[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }
 
-# L'agent n'a pas accès au dossier de démo : c'est le cœur qui déplace.
-"$root/target/debug/file-sorter" --socket "$socket" &
-pids+=($!)
+# Les agents déclaratifs (hubio.toml + AGENTS.md) : la boucle de Hubio, dans
+# hubio-agent-run. Ils n'ont pas accès au dossier de démo : c'est le cœur qui
+# exécute leurs outils.
+for agent in org.hubio.file-sorter org.hubio.note-taker; do
+  HUBIO_SOCKET="$socket" "$root/target/debug/hubio-agent-run" --component "$agent" \
+    --components "$root/components" &
+  pids+=($!)
+done
 
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
 echo "Créez une tâche confiée à « Rangement de fichiers », puis approuvez les demandes."

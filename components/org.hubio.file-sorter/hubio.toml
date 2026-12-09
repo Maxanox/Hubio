@@ -1,15 +1,26 @@
 # L'agent de la tranche verticale : il range ~/Downloads dans ~/Documents.
-# Il lit librement, mais chaque déplacement passe par la politique d'autonomie
-# (par défaut « demander ») et finit dans le journal d'audit.
+# Agent déclaratif : ce manifeste et AGENTS.md suffisent, la boucle est celle
+# de Hubio. Il n'a aucun accès aux fichiers : le cœur exécute ses outils,
+# chaque déplacement passe par la politique d'autonomie (par défaut
+# « demander ») et finit dans le journal d'audit.
+# (L'ancien agent en code, crates/hubio-agent-sorter, reste comme exemple.)
 id = "org.hubio.file-sorter"
 name = "Rangement de fichiers"
-version = "0.1.0"
+version = "0.2.0"
 kind = "agent"
-entry = "bin/file-sorter"
+entry = "AGENTS.md"
 capabilities = [
   "fs:~/Downloads:list",
   "fs:~/Downloads:read",
   "fs:~/Downloads:move",
   "fs:~/Documents:write",
+  "model:local:invoke",
 ]
 provides = ["task:sort-files"]
+
+[agent]
+tier = "small"
+tools = ["fs_list", "fs_stat", "fs_move"]
+
+[agent.limits]
+turns = 20

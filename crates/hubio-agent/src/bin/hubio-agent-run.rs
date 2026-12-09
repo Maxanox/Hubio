@@ -73,11 +73,43 @@ fn main() -> anyhow::Result<()> {
                 path.display()
             ))
         }
-        Launch::Declarative(path) => anyhow::bail!(
-            "{component} : agent déclaratif ({}), pas encore pris en charge (étape 6 du plan du harness)",
-            path.display()
-        ),
+        Launch::Declarative(path) => declarative(&components, &component, &path),
     }
+}
+
+/// Fait tourner la boucle de Hubio pour un agent déclaratif.
+fn declarative(
+    components: &std::path::Path,
+    component: &ComponentId,
+    entry: &std::path::Path,
+) -> anyhow::Result<()> {
+    let dir = components.join(component.as_str());
+    let manifest = hubio_manifest::Manifest::from_path(dir.join("hubio.toml"))?;
+    let agents_md =
+        std::fs::read_to_string(entry).map_err(|e| anyhow::anyhow!("{} : {e}", entry.display()))?;
+    let skills: Vec<_> = manifest
+        .agent
+        .iter()
+        .flat_map(|a| a.skills.iter())
+        .filter_map(|s| std::fs::read_to_string(dir.join(s).join("SKILL.md")).ok())
+        .filter_map(|text| hubio_agent::declarative::parse_skill(&text))
+        .collect();
+    let instructions = hubio_agent::declarative::instructions(&agents_md, &skills);
+    eprintln!(
+        "hubio-agent-run : {component} → agent déclaratif ({})",
+        entry.display()
+    );
+    let mut sleep = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
+    let mut pilot = hubio_agent::pilot::Pilot {
+        port: connect()?,
+        component: Some(component.clone()),
+        wait_ms: 30_000,
+        sleep: &mut sleep,
+        max_effects: None,
+    };
+    pilot.serve(|task, goal, tools| {
+        hubio_agent::declarative::loop_config(&manifest, &instructions, task, goal, tools)
+    })
 }
 
 /// Se connecte au cœur, en lui laissant quelques secondes pour démarrer.

@@ -6,11 +6,13 @@
 //! - [`pilot`] : le pilote, qui exécute les effets de la boucle en parlant au
 //!   cœur à travers le trait [`pilot::Port`] (la socket est fournie par le
 //!   lanceur ; les tests branchent un cœur en mémoire) ;
+//! - [`declarative`] : les agents sans code (`hubio.toml` + `AGENTS.md`) ;
 //! - [`resolve`] : ce que le lanceur `hubio-agent-run` doit démarrer. Le
 //!   gabarit systemd `hubio-agent@<id>.service` le lance pour chaque agent.
 
 use std::path::{Path, PathBuf};
 
+pub mod declarative;
 pub mod machine;
 pub mod pilot;
 
@@ -21,7 +23,8 @@ use hubio_manifest::{ComponentId, Kind, Manifest};
 pub enum Launch {
     /// Un agent en code : l'exécutable `entry`, relatif au dossier du composant.
     Executable(PathBuf),
-    /// Un agent déclaratif (`entry` = un `.md`) : pris en charge à l'étape 6.
+    /// Un agent déclaratif (`entry` = un `.md`) : la boucle de Hubio, avec ce
+    /// fichier comme prompt système.
     Declarative(PathBuf),
 }
 
@@ -57,10 +60,11 @@ mod tests {
 
     #[test]
     fn resolves_the_sorter() {
+        // Le rangeur est devenu un agent déclaratif.
         let id: ComponentId = "org.hubio.file-sorter".parse().unwrap();
         assert_eq!(
             resolve(&components(), &id).unwrap(),
-            Launch::Executable(components().join("org.hubio.file-sorter/bin/file-sorter"))
+            Launch::Declarative(components().join("org.hubio.file-sorter/AGENTS.md"))
         );
     }
 
