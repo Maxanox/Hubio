@@ -2,6 +2,8 @@
 Description=Hubio : bac à sable des commandes d'agents (shell isolé)
 # Démarré avant le cœur, qui lui confie les commandes de shell_exec.
 Before=hubiod.service
+# systemd-run passe par le bus système.
+After=dbus.service
 
 [Service]
 # Root : lui seul crée les unités transitoires (systemd-run) où tournent les
@@ -12,13 +14,13 @@ ExecStart=/usr/bin/hubio-execd --socket /run/hubio-execd/execd.sock --workspaces
 RuntimeDirectory=hubio-execd
 RuntimeDirectoryMode=0750
 Group=hubio-sandbox
-# Lui-même n'a besoin que du gestionnaire systemd (socket Unix) et des dossiers
-# de travail.
+# Lui-même n'a besoin que du gestionnaire systemd (bus système, socket Unix)
+# et des dossiers de travail. Pas de PrivateNetwork : le bus refuse les
+# connexions venues d'un autre espace de noms réseau.
 ProtectSystem=strict
 ReadWritePaths=/var/lib/hubio-exec
 ProtectHome=yes
 PrivateTmp=yes
-PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 NoNewPrivileges=yes
 Restart=on-failure

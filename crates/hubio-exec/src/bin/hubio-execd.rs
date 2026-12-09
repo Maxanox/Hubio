@@ -53,7 +53,11 @@ fn main() -> anyhow::Result<()> {
     let allowed = hubio_exec::uid_of(&allow_user)?;
     std::fs::create_dir_all(&workspaces)?;
     let sandbox = Sandbox::new(backend, &workspaces);
-    sandbox.self_test()?;
+    if let Err(e) = sandbox.self_test() {
+        eprintln!("hubio-execd : test d'isolation échoué : {e}");
+        diagnose();
+        return Err(e);
+    }
     eprintln!(
         "hubio-execd : bac à sable vérifié (pas de réseau, ni données de Hubio, ni dossiers personnels)"
     );
@@ -66,4 +70,62 @@ fn main() -> anyhow::Result<()> {
         socket.display()
     );
     hubio_exec::serve(listener, sandbox, allowed)
+}
+
+/// Après un échec du test d'isolation : quelles briques de `systemd-run`
+/// marchent ? Le résultat va dans le journal (et la console série en CI).
+fn diagnose() {
+    let tries: [&[&str]; 4] = [
+        &["--quiet", "--wait", "--collect", "--", "/bin/true"],
+        &[
+            "--quiet",
+            "--wait",
+            "--pipe",
+            "--collect",
+            "--",
+            "/bin/echo",
+            "pipe",
+        ],
+        &[
+            "--quiet",
+            "--wait",
+            "--pipe",
+            "--collect",
+            "-p",
+            "User=hubio-sandbox",
+            "--",
+            "/bin/id",
+        ],
+        &[
+            "--quiet",
+            "--wait",
+            "--pipe",
+            "--collect",
+            "-p",
+            "PrivateNetwork=yes",
+            "-p",
+            "ProtectHome=tmpfs",
+            "-p",
+            "TemporaryFileSystem=/var /run",
+            "--",
+            "/bin/echo",
+            "props",
+        ],
+    ];
+    for args in tries {
+        let out = std::process::Command::new("systemd-run")
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output();
+        match out {
+            Ok(o) => eprintln!(
+                "hubio-execd : diagnostic {:?} : {} ; sortie « {} » ; erreurs « {} »",
+                args,
+                o.status,
+                String::from_utf8_lossy(&o.stdout).trim(),
+                String::from_utf8_lossy(&o.stderr).trim()
+            ),
+            Err(e) => eprintln!("hubio-execd : diagnostic {args:?} : {e}"),
+        }
+    }
 }
