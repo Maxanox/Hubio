@@ -526,7 +526,6 @@ impl Request {
             | Request::CreateAgent { .. }
             | Request::UpdateAgent { .. }
             | Request::DeleteAgent { .. }
-            | Request::AppTool { .. }
             | Request::ListApps
             | Request::ApproveApp { .. }
             | Request::RevokeApp { .. }

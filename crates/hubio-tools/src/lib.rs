@@ -26,8 +26,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub mod app;
 pub mod agent;
+pub mod app;
 mod fs;
 pub mod plan;
 pub mod shell;

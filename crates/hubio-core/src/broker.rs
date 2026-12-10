@@ -29,8 +29,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hubio_manifest::{Capability, ComponentId, Manifest};
-use hubio_tools::app::{APP_CATALOG_TOOL, APP_CREATE_TOOL};
 use hubio_tools::agent::{AgentChange, AgentRef, AgentSpec, CREATE_TOOL, DELETE_TOOL, UPDATE_TOOL};
+use hubio_tools::app::{APP_CATALOG_TOOL, APP_CREATE_TOOL};
 use hubio_tools::plan::{PLAN_TOOL, Plan};
 use hubio_tools::task::{AGENTS_TOOL, DELEGATE_TOOL, Delegate};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
