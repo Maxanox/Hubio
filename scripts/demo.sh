@@ -23,9 +23,12 @@ mkdir -p "$demo/home/Downloads"
 for f in facture-edf.pdf vacances.jpg rapport-stage.pdf playlist.mp3 notes.md archive.zip; do
   [[ -e "$demo/home/Downloads/$f" ]] || echo "fichier de démo : $f" > "$demo/home/Downloads/$f"
 done
-# Notes et projets de démonstration (app Notes, agent Notes de dossier), sans
-# écraser ce que tu as modifié lors d'une démo précédente.
-cp -rn "$root/os/files/usr/share/hubio/demo-home/." "$demo/home/"
+# Notes et projets de démonstration (app Notes, agent Notes de dossier), une
+# seule fois : ce que tu modifies d'une démo à l'autre est gardé.
+if [[ ! -e "$demo/home/.notes-demo" ]]; then
+  cp -r "$root/os/files/usr/share/hubio/demo-home/." "$demo/home/"
+  touch "$demo/home/.notes-demo"
+fi
 
 # Sous WSL, Mesa choisit Zink (Vulkan), qui échoue (« ZINK: failed to choose
 # pdev ») : on passe en rendu logiciel (llvmpipe), sauf choix explicite
