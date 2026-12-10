@@ -12,3 +12,5 @@ changement, branché par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
 
 Les tests de la crate (`tests/`) ont été retirés de la copie. À proposer en
 amont à Servo ; à retirer quand une version publiée corrige ce point.
+
+Licence : MPL-2.0, celle de Servo (en-tête de chaque fichier source).
