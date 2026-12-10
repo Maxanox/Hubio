@@ -1146,10 +1146,13 @@ impl Core {
                 // contient : le fichier n'appartiendrait plus à un seul hub.
                 // (Un dossier de ce hub-ci qui la contient, oui.)
                 anyhow::ensure!(
-                    !self.hubs.hubs.values().filter(|o| o.id != c.id).any(|o| o.members.iter().any(|m| {
-                        matches!(m.kind, MemberKind::File | MemberKind::Note)
-                            && (m.target == cap.scope() || covers(m, cap))
-                    })),
+                    !self.hubs.hubs.values().filter(|o| o.id != c.id).any(|o| o
+                        .members
+                        .iter()
+                        .any(|m| {
+                            matches!(m.kind, MemberKind::File | MemberKind::Note)
+                                && (m.target == cap.scope() || covers(m, cap))
+                        })),
                     "{} existe déjà dans un hub",
                     cap.scope()
                 );
@@ -1178,8 +1181,18 @@ impl Core {
             .flat_map(|c| {
                 c.members
                     .iter()
-                    .filter(|m| matches!(m.kind, MemberKind::File | MemberKind::Note) && m.target == target)
-                    .map(|m| (c.id.clone(), HubMember { kind: m.kind, target: m.target.clone() }))
+                    .filter(|m| {
+                        matches!(m.kind, MemberKind::File | MemberKind::Note) && m.target == target
+                    })
+                    .map(|m| {
+                        (
+                            c.id.clone(),
+                            HubMember {
+                                kind: m.kind,
+                                target: m.target.clone(),
+                            },
+                        )
+                    })
             })
             .collect();
         for (hub, m) in found {
@@ -1680,10 +1693,18 @@ mod tests {
             if let Some(h) = hub {
                 params["hub"] = json!(h);
             }
-            try_run(core, &Peer::User, json!({"method": "app_tool", "params": params}))
+            try_run(
+                core,
+                &Peer::User,
+                json!({"method": "app_tool", "params": params}),
+            )
         };
         // Ce que le pont montre à l'app : le nom et les notes, pas le dossier.
-        let seen = user(&mut core, "app_hub", json!({"app": "org.hubio.notes", "hub": "a"}));
+        let seen = user(
+            &mut core,
+            "app_hub",
+            json!({"app": "org.hubio.notes", "hub": "a"}),
+        );
         assert_eq!(seen["name"], "A");
         assert_eq!(seen["members"].as_array().unwrap().len(), 1);
         assert_eq!(seen["members"][0]["target"], "~/Documents/Notes/L.md");
@@ -1703,11 +1724,27 @@ mod tests {
         let courses = json!({"path": "~/Documents/Notes/Courses.md"});
         let refus = tool(&mut core, Some("a"), "fs_read", courses.clone()).unwrap_err();
         assert!(refus.to_string().contains("pas dans le hub"), "{refus}");
-        assert!(tool(&mut core, Some("a"), "fs_list", json!({"dir": "~/Documents/Notes"})).is_err());
+        assert!(
+            tool(
+                &mut core,
+                Some("a"),
+                "fs_list",
+                json!({"dir": "~/Documents/Notes"})
+            )
+            .is_err()
+        );
         assert!(tool(&mut core, None, "fs_read", courses.clone()).is_ok());
         // Le dossier du hub est un « file » : Notes n'ouvre que des notes,
         // et ses droits déclarés ne couvrent pas ~/Downloads de toute façon.
-        assert!(tool(&mut core, Some("a"), "fs_list", json!({"dir": "~/Downloads"})).is_err());
+        assert!(
+            tool(
+                &mut core,
+                Some("a"),
+                "fs_list",
+                json!({"dir": "~/Downloads"})
+            )
+            .is_err()
+        );
         // Un hub inconnu.
         assert!(tool(&mut core, Some("zz"), "fs_stat", l.clone()).is_err());
         // Créer une note dans le hub la range dans le hub, au nom de l'app,
@@ -1746,8 +1783,13 @@ mod tests {
         assert!(tool(&mut core, Some("b"), "fs_read", courses).is_ok());
         // Une note du hub ne se déplace pas ; à la corbeille, elle sort du hub.
         assert!(
-            tool(&mut core, Some("a"), "fs_move", json!({"from": "~/Documents/Notes/L.md", "to_dir": "~/Documents/Notes"}))
-                .is_err()
+            tool(
+                &mut core,
+                Some("a"),
+                "fs_move",
+                json!({"from": "~/Documents/Notes/L.md", "to_dir": "~/Documents/Notes"})
+            )
+            .is_err()
         );
         tool(&mut core, Some("a"), "fs_trash", l).unwrap();
         let hub = user(&mut core, "get_hub", json!({"id": "a"}));
@@ -1766,7 +1808,15 @@ mod tests {
         );
         std::fs::create_dir_all(f.home.join("Documents/Notes/Sous")).unwrap();
         std::fs::write(f.home.join("Documents/Notes/Sous/X.md"), "x").unwrap();
-        assert!(tool(&mut core, Some("a"), "fs_read", json!({"path": "~/Documents/Notes/Sous/X.md"})).is_err());
+        assert!(
+            tool(
+                &mut core,
+                Some("a"),
+                "fs_read",
+                json!({"path": "~/Documents/Notes/Sous/X.md"})
+            )
+            .is_err()
+        );
         // Pas de création dans un dossier rangé dans un autre hub.
         user(
             &mut core,
@@ -1776,7 +1826,13 @@ mod tests {
         let chez_b = json!({"path": "~/Documents/Notes/Projets/Y.md", "content": "y"});
         assert!(tool(&mut core, Some("a"), "fs_write", chez_b).is_err());
         // Notes seule qui met à la corbeille une note de B : elle quitte B.
-        tool(&mut core, None, "fs_trash", json!({"path": "~/Documents/Notes/Courses.md"})).unwrap();
+        tool(
+            &mut core,
+            None,
+            "fs_trash",
+            json!({"path": "~/Documents/Notes/Courses.md"}),
+        )
+        .unwrap();
         let b = user(&mut core, "get_hub", json!({"id": "b"}));
         assert!(
             !b["members"]

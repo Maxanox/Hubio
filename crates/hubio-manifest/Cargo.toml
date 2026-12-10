@@ -12,6 +12,7 @@ serde.workspace = true
 toml.workspace = true
 semver.workspace = true
 thiserror.workspace = true
+psl = "2.1.276"
 
 [lints]
 workspace = true

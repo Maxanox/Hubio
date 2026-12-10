@@ -133,11 +133,7 @@ impl Views {
         url: &str,
     ) -> u64 {
         self.change(|s| {
-            if let Some(view) = s
-                .open
-                .iter()
-                .find(|v| v.app_id == app_id && v.url == url)
-            {
+            if let Some(view) = s.open.iter().find(|v| v.app_id == app_id && v.url == url) {
                 s.focused = Some(view.id);
                 return view.id;
             }
@@ -511,7 +507,11 @@ mod tests {
         // Rouvrir une app déjà ouverte (même adresse) la ramène devant, sans
         // nouvelle vue.
         assert_eq!(
-            views.open("org.hubio.notes", "Notes", "hubio://app/org.hubio.notes/index.html"),
+            views.open(
+                "org.hubio.notes",
+                "Notes",
+                "hubio://app/org.hubio.notes/index.html"
+            ),
             notes
         );
         assert_eq!(views.focused(), Some(notes));

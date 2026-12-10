@@ -79,6 +79,10 @@ pub fn describe_capability(c: &Capability) -> String {
         ("system", "read") => "voir l'état de la machine (batterie, réseau)".into(),
         ("task", "read") => "voir les threads et leur état".into(),
         ("ui", "open") => "ouvrir sa fenêtre".into(),
+        ("web", "browse") => format!(
+            "ouvrir des pages de {} et de ses sous-domaines (Web)",
+            c.scope()
+        ),
         _ => c.to_string(),
     }
 }
@@ -218,6 +222,15 @@ impl Core {
             "task": meta.task,
             "rights": rights,
             "approved": pending.is_empty(),
+            // Une app Web : l'adresse de son site (voir hubio_manifest::web).
+            "web": manifest.web_start(),
+            // Une icône fournie par l'app (icon.svg dans son dossier), que
+            // l'accueil peut charger ; sinon l'accueil choisit la sienne.
+            "icon": self
+                .component_dirs
+                .get(id)
+                .filter(|d| d.join("icon.svg").is_file())
+                .map(|_| format!("hubio://app/{id}/icon.svg")),
             // Sait servir de vue dans un hub (table [hub] du manifeste).
             "hub": manifest.hub,
         })

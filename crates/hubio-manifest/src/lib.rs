@@ -18,6 +18,7 @@
 
 mod capability;
 mod manifest;
+pub mod web;
 
 pub use capability::{Capability, CapabilityError};
 pub use manifest::{

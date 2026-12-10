@@ -1,0 +1,22 @@
+# App Web : YouTube, ouvert dans le moteur de Hubio, plein écran.
+# Pas un composant du système : on l'installe (provenance externe) depuis
+# ce dossier, puis on approuve ses droits. Voir docs/apps-web.md.
+#
+# Les droits sont les domaines que la vue peut charger (et leurs
+# sous-domaines) ; tout le reste est refusé par le shell, y compris
+# les adresses hubio:// de Hubio.
+id = "com.youtube.web"
+name = "YouTube"
+version = "0.1.0"
+kind = "app"
+entry = "https://www.youtube.com/"
+capabilities = [
+  "web:youtube.com:browse",      # pages, consentement (consent.youtube.com)
+  "web:ytimg.com:browse",        # scripts, styles, miniatures
+  "web:ggpht.com:browse",        # avatars des chaînes
+  "web:googlevideo.com:browse",  # flux vidéo
+  "web:www.gstatic.com:browse",  # scripts partagés de Google
+  "web:fonts.gstatic.com:browse",
+  "web:jnn-pa.googleapis.com:browse", # API appelée par le lecteur
+  "web:accounts.google.com:browse",   # compte Google (connexion)
+]

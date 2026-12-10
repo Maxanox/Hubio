@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/hubio-manifest", "crates/hubio-protocol", "crates/hubio-agent-events", "crates/hubio-models", "crates/hubio-core", "crates/hubio-shell", "crates/hubio-agent-sandbox", "crates/hubio-tools", "crates/hubio-agent", "crates/hubio-agent-sorter", "crates/hubio-eval", "crates/hubio-compositor", "crates/hubio-wasm", "crates/hubio-dev-cli"]
+# Copies patchées de crates tierces (voir chacune son HUBIO.md) : hors du
+# workspace, ni lint ni test de Hubio.
+exclude = ["third_party/servo-net"]
 
 [workspace.package]
 version = "0.1.0"
@@ -29,3 +32,8 @@ tempfile = "3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# servo-net 0.8.0 patché : l'embarqueur voit la cible des redirections
+# (apps Web, docs/apps-web.md). Voir third_party/servo-net/HUBIO.md.
+[patch.crates-io]
+servo-net = { path = "third_party/servo-net" }

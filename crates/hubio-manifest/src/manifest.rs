@@ -74,7 +74,8 @@ pub struct Manifest {
     pub version: semver::Version,
     pub kind: Kind,
     /// Point d'entrée, relatif au dossier du composant (une page HTML pour une
-    /// app, un exécutable pour un agent ou un service).
+    /// app, un exécutable pour un agent ou un service). Une app Web a pour
+    /// entrée l'adresse `https://` de son site (voir le module `web`).
     pub entry: String,
     #[serde(default)]
     pub capabilities: Vec<Capability>,
@@ -182,6 +183,8 @@ pub enum ManifestError {
     Empty(&'static str),
     #[error("entry « {0} » doit être un chemin relatif sans « .. »")]
     BadEntry(String),
+    #[error("app Web : {0}")]
+    Web(String),
     #[error("table [agent] : {0}")]
     AgentSection(String),
     #[error("table [hub] : {0}")]
@@ -218,8 +221,11 @@ impl Manifest {
         if self.entry.trim().is_empty() {
             return Err(ManifestError::Empty("entry"));
         }
+        self.validate_web()?;
         let entry = Path::new(&self.entry);
-        if entry.is_absolute()
+        if self.web_start().is_some() {
+            // Une app Web : l'entrée est son site, vérifié par validate_web.
+        } else if entry.is_absolute()
             || entry
                 .components()
                 .any(|c| matches!(c, std::path::Component::ParentDir))

@@ -151,6 +151,9 @@ struct State {
     /// Le script injecté dans chaque page (accueil et apps) : les contrôles
     /// que Servo délègue à l'embarqueur, dessinés dans la page.
     user_content: Rc<UserContentManager>,
+    /// Celui des apps Web : vide. Un site tiers ne reçoit ni les scripts ni
+    /// les styles de Hubio.
+    web_content: Rc<UserContentManager>,
     rendering_context: Rc<WindowRenderingContext>,
     window: Rc<Window>,
     bridge: Arc<Bridge>,
@@ -194,9 +197,14 @@ impl State {
         context: Rc<OffscreenRenderingContext>,
         delegate: ViewDelegate,
     ) -> View {
+        let content = if delegate.bridge.web_access().is_some() {
+            &self.web_content
+        } else {
+            &self.user_content
+        };
         let webview = WebViewBuilder::new(&self.servo, context.clone())
             .url(url)
-            .user_content_manager(self.user_content.clone())
+            .user_content_manager(content.clone())
             .delegate(Rc::new(delegate))
             .build();
         View { webview, context }
@@ -661,10 +669,12 @@ impl WebViewDelegate for ViewDelegate {
     }
 
     /// Une page ne quitte pas son domaine : l'accueil reste dans `hubio://`,
-    /// une app dans ses propres fichiers (`hubio://app/<id>/`).
+    /// une app dans ses propres fichiers (`hubio://app/<id>/`), une app Web
+    /// dans ses domaines accordés.
     fn request_navigation(&self, _: WebView, request: NavigationRequest) {
         let url = request.url.as_str();
         let allowed = match self.bridge.window_identity() {
+            _ if self.bridge.web_access().is_some() => self.bridge.web_allows(url),
             _ if !Bridge::is_hubio_url(url) => false,
             _ if self.view.is_none() && self.views.is_some() => true,
             (_, app_id) => url.starts_with(&format!("hubio://app/{app_id}/")),
@@ -672,7 +682,7 @@ impl WebViewDelegate for ViewDelegate {
         if allowed {
             request.allow();
         } else {
-            eprintln!("hubio-shell : navigation refusée vers {url}");
+            eprintln!("hubio-shell : navigation refusée vers {}", short_url(url));
             request.deny();
         }
     }
@@ -683,7 +693,23 @@ impl WebViewDelegate for ViewDelegate {
         // page, ni image, ni fetch), refusé ici plutôt que laissé au réseau.
         // Les adresses locales (`data:`, `blob:`, `about:`) restent à Servo :
         // il dessine les SVG en ligne par des `data:`.
-        let answer = if Bridge::is_hubio_url(&url) {
+        let answer = if self.bridge.web_access().is_some() && !Bridge::is_hubio_url(&url) {
+            // Une app Web : ses domaines accordés vont au réseau (Servo), le
+            // reste est refusé. Les adresses hubio:// passent par son pont,
+            // qui les refuse toutes.
+            if self.bridge.web_allows(&url)
+                || ["data:", "blob:", "about:"]
+                    .iter()
+                    .any(|s| url.starts_with(s))
+            {
+                return;
+            }
+            eprintln!(
+                "hubio-shell : app Web, chargement refusé : {}",
+                short_url(&url)
+            );
+            crate::bridge::BridgeResponse::forbidden("domaine non accordé à cette app")
+        } else if Bridge::is_hubio_url(&url) {
             // Le pont de cette WebView : l'accueil, ou l'app qu'elle affiche.
             self.bridge.handle(&url)
         } else if ["data:", "blob:", "about:"]
@@ -774,13 +800,25 @@ impl ApplicationHandler<WakerEvent> for App {
         // Une app = un processus de contenu, sauf HUBIO_SERVO_SINGLE_PROCESS=1.
         let opts = Opts {
             multiprocess: std::env::var_os("HUBIO_SERVO_SINGLE_PROCESS").is_none(),
+            // Les autorités de certification de la machine, si elle en
+            // désigne (SSL_CERT_FILE), pour les apps Web.
+            certificate_path: std::env::var("SSL_CERT_FILE")
+                .ok()
+                .filter(|p| !p.is_empty()),
             ..Opts::default()
         };
+        // Le mandataire HTTP(S) de la machine (HTTPS_PROXY…) : Servo le lit
+        // lui-même dans ses préférences par défaut.
         let servo = ServoBuilder::default()
             .opts(opts)
             .event_loop_waker(Box::new(waker.clone()))
             .build();
         servo.setup_logging();
+        // Les requêtes qui ne viennent d'aucune page (navigator.sendBeacon,
+        // rapports CSP et Reporting) arrivent ici et non au délégué d'une
+        // WebView : sans ce refus, elles partiraient au réseau, depuis une
+        // app comme depuis une app Web.
+        servo.set_delegate(Rc::new(NoOrphanLoads));
 
         let views = bridge.views();
         if let Some(views) = &views {
@@ -798,10 +836,12 @@ impl ApplicationHandler<WakerEvent> for App {
                 url,
             )));
         }
+        let web_content = Rc::new(UserContentManager::new(&servo));
         let state = Rc::new(State {
             window: Rc::new(window),
             servo,
             user_content,
+            web_content,
             rendering_context,
             home: RefCell::new(None),
             apps: RefCell::new(Vec::new()),
@@ -889,5 +929,27 @@ impl EventLoopWaker for Waker {
 
     fn wake(&self) {
         let _ = self.0.send_event(WakerEvent::Spin);
+    }
+}
+
+/// Une adresse sans sa requête ni son fragment, pour le journal (une requête
+/// peut porter des identifiants).
+fn short_url(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
+}
+
+/// Le délégué de Servo lui-même : refuse tout chargement qui n'est rattaché
+/// à aucune WebView.
+struct NoOrphanLoads;
+
+impl servo::ServoDelegate for NoOrphanLoads {
+    fn load_web_resource(&self, load: WebResourceLoad) {
+        eprintln!(
+            "hubio-shell : requête hors page refusée : {}",
+            short_url(load.request().url.as_str())
+        );
+        let response = WebResourceResponse::new(load.request().url.clone().into_url())
+            .status_code(StatusCode::FORBIDDEN);
+        load.intercept(response).finish();
     }
 }
