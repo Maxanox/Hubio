@@ -20,8 +20,11 @@ export interface Budget {
 
 export type Dimension = keyof Budget;
 
-/** Réponse à une demande : refuser, autoriser une fois, ou pour toute la tâche. */
-export type Resolution = 'deny' | 'once' | 'for_task';
+/**
+ * Réponse à une demande : refuser, autoriser une fois, pour toute la tâche,
+ * ou pour le même agent dans tout le contexte de la tâche.
+ */
+export type Resolution = 'deny' | 'once' | 'for_task' | 'for_context';
 
 export interface Task {
 	id: number;
@@ -38,6 +41,8 @@ export interface Task {
 	agent?: string;
 	/** La tâche de l'orchestrateur qui a lancé celle-ci : c'est alors un « thread ». */
 	parent?: number;
+	/** Le contexte où la tâche travaille ; ses threads en héritent. */
+	context?: string;
 	/** Dernier événement du journal de la tâche. */
 	last: number;
 	/** Autorisations « pour cette tâche ». */

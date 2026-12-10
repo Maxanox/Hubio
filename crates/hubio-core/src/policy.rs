@@ -74,6 +74,7 @@ pub fn default_for_action(action: &str) -> Decision {
 pub fn default_for(capability: &Capability) -> Decision {
     if capability.kind() == "agent"
         || (capability.kind() == "component" && capability.action() != "list")
+        || (capability.kind() == "context" && capability.action() == "attach")
     {
         return Decision::Ask;
     }

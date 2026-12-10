@@ -18,6 +18,8 @@ interface types {
     type request-id = u64;
     /// Numéro d'événement, unique et croissant pour tout le cœur.
     type seq = u64;
+    /// Identifiant d'un contexte, tiré de son nom ("voyage-lisbonne").
+    type context-id = string;
 
     enum task-state { running, suspended, cancelled, done, failed }
     /// Pourquoi une tâche suspendue attend.
@@ -49,6 +51,8 @@ interface types {
         suspended: option<suspend-reason>,
         /// L'agent à qui la tâche est confiée ; lui seul peut agir pour elle.
         agent: option<component-id>,
+        /// Le contexte où la tâche travaille ; ses threads en héritent.
+        context: option<context-id>,
         /// Dernier événement du journal de cette tâche.
         last: seq,
         /// Autorisations « pour cette tâche ».
@@ -88,7 +92,8 @@ interface types {
     }
 
     /// Réponse de l'utilisateur à une demande.
-    enum resolution { deny, once, for-task }
+    /// for-context : pour le même agent dans tout le contexte de la tâche.
+    enum resolution { deny, once, for-task, for-context }
 
     /// Étiquettes de flux d'information. Elles ne font que s'ajouter à une
     /// tâche ; seul l'utilisateur en lève une (relabel-task).
@@ -350,12 +355,12 @@ interface component {
 
 /// Ce que l'interface de l'utilisateur peut demander au cœur.
 interface user {
-    use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry, seq, task-event, resolution, peer, budget, labels};
+    use types.{component-id, task, task-id, request-id, request-state, pending-request, audit-entry, seq, task-event, resolution, peer, budget, labels, context-id, capability};
     use agent-events.{stream-page};
 
     whoami: func() -> peer;
     /// En JSON, `budget` accepte aussi un nombre (= des actions).
-    create-task: func(description: string, budget: budget, agent: option<component-id>) -> result<task, string>;
+    create-task: func(description: string, budget: budget, agent: option<component-id>, context: option<context-id>) -> result<task, string>;
     cancel-task: func(task: task-id) -> result<task, string>;
     /// Suspension réversible : les demandes de la tâche sont refusées.
     pause-task: func(task: task-id) -> result<task, string>;
@@ -414,6 +419,23 @@ interface user {
     install-component: func(source: string) -> result<string, string>;
     /// Un composant de l'utilisateur ou externe, jamais un du système.
     delete-component: func(id: component-id) -> result<_, string>;
+
+    /// Les contextes (lieux de travail). Les résultats sont du JSON.
+    enum member-kind { file, note, app, view, agent }
+    record context-member { kind: member-kind, target: string }
+    list-contexts: func(archived: bool) -> string;
+    get-context: func(id: context-id) -> result<string, string>;
+    create-context: func(name: string, description: string) -> result<string, string>;
+    update-context: func(id: context-id, name: option<string>, description: option<string>, archived: option<bool>) -> result<string, string>;
+    /// Les membres ne sont que des liens : aucun fichier n'est touché.
+    delete-context: func(id: context-id) -> result<string, string>;
+    add-to-context: func(id: context-id, member: context-member) -> result<string, string>;
+    remove-from-context: func(id: context-id, member: context-member) -> result<string, string>;
+    /// La tâche et ses threads ; `none` les sort de leur contexte.
+    set-task-context: func(task: task-id, context: option<context-id>) -> result<string, string>;
+    /// « Demander » devient « autorisé » pour cet agent dans ce contexte.
+    grant-in-context: func(id: context-id, component: component-id, capability: capability) -> result<string, string>;
+    revoke-in-context: func(id: context-id, component: component-id, capability: capability) -> result<string, string>;
 
     /// Un agent déclaratif tel que l'utilisateur le compose.
     record agent-draft {

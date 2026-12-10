@@ -73,6 +73,16 @@ pub const UI_METHODS: &[&str] = &[
     "get_settings",
     "set_settings",
     "test_cloud",
+    "list_contexts",
+    "get_context",
+    "create_context",
+    "update_context",
+    "delete_context",
+    "add_to_context",
+    "remove_from_context",
+    "set_task_context",
+    "grant_in_context",
+    "revoke_in_context",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
