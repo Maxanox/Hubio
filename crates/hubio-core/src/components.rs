@@ -86,6 +86,26 @@ impl Core {
         !self.disabled.contains(id)
     }
 
+    /// Un agent désactivé n'agit plus, même pour une tâche déjà en cours :
+    /// ni outil, ni modèle.
+    pub(crate) fn ensure_enabled(&self, id: &ComponentId) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.is_enabled(id),
+            "{id} est désactivé : réactive-le depuis la page Composants"
+        );
+        Ok(())
+    }
+
+    /// Oublie l'état d'un composant supprimé (un nouveau composant au même
+    /// identifiant repart activé).
+    pub(crate) fn forget_component_state(&mut self, id: &ComponentId) {
+        if self.disabled.remove(id)
+            && let Err(e) = self.save_components_state()
+        {
+            eprintln!("hubiod : {STATE_FILE} non écrit : {e:#}");
+        }
+    }
+
     /// Lit `<dir>/components.json` (appelé par `open_state`).
     pub(crate) fn load_components_state(&mut self, dir: &Path) {
         let path = dir.join(STATE_FILE);
@@ -177,7 +197,15 @@ impl Core {
             self.disabled.insert(id.clone())
         };
         if changed {
-            self.save_components_state()?;
+            if let Err(e) = self.save_components_state() {
+                // Rien n'a changé : on revient à l'état d'avant.
+                if enabled {
+                    self.disabled.insert(id.clone());
+                } else {
+                    self.disabled.remove(&id);
+                }
+                return Err(e);
+            }
             if self.service_tools.contains_key(&id) {
                 self.rebuild_registry();
             }
@@ -375,7 +403,7 @@ impl Core {
             m.id
         );
         anyhow::ensure!(
-            !self.components.contains_key(&m.id) || self.origin_of(&m.id) != Origin::System,
+            !self.components.contains_key(&m.id),
             "l'id {} existe déjà",
             m.id
         );
@@ -432,6 +460,26 @@ impl Core {
             .map_err(|e| anyhow::anyhow!("{source}/hubio.toml : {e}"))?;
         let id = manifest.id.clone();
         let dir = self.user_dir_for(manifest.kind)?;
+        anyhow::ensure!(
+            !dir.starts_with(&src),
+            "{source} contient le dossier des composants : choisis le dossier du composant"
+        );
+        // Ce qui démarre : un agent installé est déclaratif (ses
+        // instructions en Markdown, lancées par hubio-agent-run), jamais un
+        // exécutable ; l'entrée d'une app ou d'un agent doit exister.
+        if manifest.kind == Kind::Agent {
+            anyhow::ensure!(
+                manifest.entry.ends_with(".md"),
+                "un agent installé doit être déclaratif (entry = \"AGENTS.md\"), et non {}",
+                manifest.entry
+            );
+        }
+        anyhow::ensure!(
+            hubio_tools::HomePath::parse(&format!("~/{}", manifest.entry)).is_ok()
+                && src.join(&manifest.entry).is_file(),
+            "{source} : le fichier d'entrée {} manque",
+            manifest.entry
+        );
         let previous = self.components.get(&id).cloned();
         if let Some(old) = &previous {
             match self.origin_of(&id) {
@@ -458,6 +506,11 @@ impl Core {
         }
         // Copier, d'un coup : dossier temporaire puis renommage.
         let target = dir.join(id.as_str());
+        anyhow::ensure!(
+            previous.is_some() || !target.exists(),
+            "{} existe déjà sans être chargé : retire-le d'abord",
+            target.display()
+        );
         let tmp = dir.join(format!(".{id}.install"));
         let _ = std::fs::remove_dir_all(&tmp);
         let mut budget = (0usize, 0u64);
@@ -468,6 +521,13 @@ impl Core {
         let mark = json!({"source": source, "version": manifest.version.to_string(),
                           "installed_ms": crate::core::now_ms(), "by": Self::actor(peer)});
         std::fs::write(tmp.join(INSTALL_MARK), serde_json::to_vec_pretty(&mark)?)?;
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(
+                tmp.join(INSTALL_MARK),
+                std::fs::Permissions::from_mode(0o640),
+            )?;
+        }
         // Le service : compilé avant de remplacer quoi que ce soit.
         if manifest.kind == Kind::Service && hubio_wasm::Runtime::is_wasm(&manifest) {
             if self.wasm.is_none() {
@@ -489,10 +549,24 @@ impl Core {
             let old = dir.join(format!(".{id}.old"));
             let _ = std::fs::remove_dir_all(&old);
             std::fs::rename(&target, &old)?;
-            std::fs::rename(&tmp, &target)?;
+            if let Err(e) = std::fs::rename(&tmp, &target) {
+                // L'ancienne version revient.
+                let _ = std::fs::rename(&old, &target);
+                let _ = std::fs::remove_dir_all(&tmp);
+                return Err(e.into());
+            }
             let _ = std::fs::remove_dir_all(&old);
-        } else {
-            std::fs::rename(&tmp, &target)?;
+        } else if let Err(e) = std::fs::rename(&tmp, &target) {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(e.into());
+        }
+        // Un agent ou un service nouveau arrive désactivé : l'utilisateur
+        // voit ses droits sur la page Composants avant de l'activer (une app,
+        // elle, attend l'approbation de ses droits). Une mise à jour garde
+        // l'état d'avant.
+        if previous.is_none() && manifest.kind != Kind::App {
+            self.disabled.insert(id.clone());
+            self.save_components_state()?;
         }
         // Enregistrer.
         self.service_tools.remove(&id);
@@ -547,18 +621,22 @@ impl Core {
                 json!({"deleted": id})
             }
         };
-        if self.disabled.remove(&id) {
-            self.save_components_state()?;
-        }
+        self.forget_component_state(&id);
         Ok(out)
     }
 }
 
 /// Copie récursive bornée : fichiers et dossiers ordinaires seulement (un
-/// lien symbolique est refusé), `MAX_FILES` fichiers et `MAX_BYTES` octets au
-/// plus.
+/// lien symbolique est refusé), `MAX_FILES` entrées et `MAX_BYTES` octets au
+/// plus, droits 2750 / 0640.
 fn copy_tree(src: &Path, dst: &Path, budget: &mut (usize, u64)) -> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    budget.0 += 1;
+    anyhow::ensure!(budget.0 <= MAX_FILES, "plus de {MAX_FILES} fichiers");
     std::fs::create_dir_all(dst)?;
+    // Droits fixés par le cœur, pas ceux de la source : le groupe hubio
+    // (shell, agents) lit, seul le cœur écrit.
+    std::fs::set_permissions(dst, std::fs::Permissions::from_mode(0o2750))?;
     let mut entries: Vec<_> = std::fs::read_dir(src)?.collect::<Result<_, _>>()?;
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
@@ -577,6 +655,7 @@ fn copy_tree(src: &Path, dst: &Path, budget: &mut (usize, u64)) -> anyhow::Resul
             anyhow::ensure!(budget.0 <= MAX_FILES, "plus de {MAX_FILES} fichiers");
             anyhow::ensure!(budget.1 <= MAX_BYTES, "plus de 64 Mio");
             std::fs::copy(entry.path(), &to)?;
+            std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o640))?;
         }
     }
     Ok(())
@@ -767,6 +846,12 @@ mod tests {
         );
         assert_eq!(v["origin"], "external");
         assert_eq!(v["installed"]["version"], "0.1.0");
+        // Nouveau : désactivé, l'utilisateur voit ses droits puis l'active.
+        assert_eq!(v["state"], "disabled");
+        ok(
+            &mut core,
+            json!({"method": "set_component_enabled", "params": {"id": "org.example.jokes", "enabled": true}}),
+        );
         assert!(f.user.join("agents/org.example.jokes/AGENTS.md").is_file());
 
         // Un agent installé ne s'édite pas sur place.
@@ -788,6 +873,7 @@ mod tests {
             json!({"method": "install_component", "params": {"source": "~/Téléchargements/jokes"}}),
         );
         assert_eq!(v["version"], "0.2.0");
+        assert_eq!(v["state"], "enabled", "une mise à jour garde l'état");
 
         // Retrouvé après un redémarrage, toujours externe.
         drop(core);
@@ -821,6 +907,18 @@ mod tests {
             json!({"method": "delete_component", "params": {"id": "org.hubio.text-tools"}}),
         );
         assert!(e.contains("système"), "{e}");
+        // Un agent installé est déclaratif, jamais un exécutable.
+        source(
+            &f,
+            "bin",
+            &agent_toml("1.0.0").replace("AGENTS.md", "run.sh"),
+        );
+        std::fs::write(f.home.join("bin/run.sh"), "#!/bin/sh").unwrap();
+        let e = err(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/bin"}}),
+        );
+        assert!(e.contains("déclaratif"), "{e}");
         // Hors du dossier personnel : refusé.
         let e = err(
             &mut core,
@@ -941,5 +1039,19 @@ mod tests {
         let done = step(&mut core);
         assert_eq!(done["status"], "done", "{done}");
         assert!(!core.is_enabled(&"org.hubio.text-tools".parse().unwrap()));
+
+        // Désactivé en pleine tâche : plus aucun outil.
+        ok(
+            &mut core,
+            json!({"method": "set_component_enabled", "params": {"id": "org.example.admin", "enabled": false}}),
+        );
+        let e = call(
+            &mut core,
+            &admin,
+            json!({"method": "call_tool", "params": {"task": task, "op": "2", "name": "component_disable",
+                   "arguments": {"component": "org.hubio.notes"}, "reason": "x"}}),
+        )
+        .expect_err("désactivé");
+        assert!(e.contains("désactivé"), "{e}");
     }
 }

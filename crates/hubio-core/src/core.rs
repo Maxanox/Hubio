@@ -1041,6 +1041,7 @@ impl Core {
                 reason,
             } => {
                 let component = Self::caller(peer, component)?;
+                self.ensure_enabled(&component)?;
                 return self.call_tool(&component, task, op, name, arguments, reason);
             }
             Request::AppTool {
@@ -1050,6 +1051,7 @@ impl Core {
             } => self.app_tool(&app, &name, arguments)?,
             Request::InvokeModel { component, request } => {
                 let component = Self::caller(peer, component)?;
+                self.ensure_enabled(&component)?;
                 return self.invoke_model(&component, request);
             }
             Request::RequestCapability {

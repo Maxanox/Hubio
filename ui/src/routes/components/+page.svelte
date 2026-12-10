@@ -150,7 +150,9 @@
 			message =
 				c.kind === 'app'
 					? `${c.name} est installée. Elle n’a aucun droit tant que tu ne les as pas approuvés.`
-					: `${c.name} (v${c.version}) est installé.`;
+					: c.state === 'disabled'
+						? `${c.name} (v${c.version}) est installé, désactivé : vérifie ses droits ci-dessous, puis active-le.`
+						: `${c.name} est mis à jour (v${c.version}).`;
 		} catch (e) {
 			erreur = (e as Error).message;
 		} finally {
@@ -249,8 +251,10 @@
 						<button class="hb-btn quiet" onclick={systeme}>Annuler</button>
 					</div>
 					<p class="hb-hint">
-						Une app installée n’a aucun droit avant ton approbation. Un agent ou un service a les
-						droits de son manifeste, et chacune de ses actions passe par tes règles d’autonomie.
+						Une app installée n’a aucun droit avant ton approbation. Un agent ou un service arrive
+						désactivé : tu vois ses droits, puis tu l’actives ; chacune de ses actions passe ensuite
+						par tes règles d’autonomie. Un agent installé est toujours déclaratif (ses instructions
+						en Markdown), jamais un programme.
 						{#if vue && !(vue.install.app && vue.install.agent && vue.install.service)}
 							Ce cœur n’a pas de dossier pour :
 							{SORTES.filter(([k]) => !vue?.install[k])
@@ -321,7 +325,10 @@
 							<dt>Outils fournis</dt>
 							<dd class="flex flex-col gap-1.5">
 								{#each outilsService(c) as t (t.name)}
-									<span><span class="hb-mono">{t.name}</span> <span class="hb-hint">{t.description}</span></span>
+									<span class="flex items-start gap-2"
+										><span class="hb-chip hb-mono">{t.name}</span>
+										<span class="hb-hint">{t.description}</span></span
+									>
 								{:else}aucun{/each}
 								{#if !c.enabled}<span class="hb-hint">Désactivé : les agents ne voient plus ces outils.</span>{/if}
 							</dd>
@@ -333,12 +340,12 @@
 							<dd>{c.tasks?.total ?? 0} au total, {c.tasks?.active ?? 0} en cours</dd>
 							<dt>Outils utilisés</dt>
 							<dd class="flex flex-wrap gap-1">
-								{#each outilsAgent(c) as t (t)}<span class="hb-chip hb-mono">{t}</span>{:else}tous ceux que ses droits permettent{/each}
+								{#each outilsAgent(c) as t, i (i)}<span class="hb-chip hb-mono">{t}</span>{:else}tous ceux que ses droits permettent{/each}
 							</dd>
 						{/if}
 						<dt>Droits</dt>
 						<dd class="flex flex-wrap gap-1">
-							{#each c.capabilities as cap (cap)}<span class="hb-chip hb-mono">{cap}</span>{:else}aucun{/each}
+							{#each c.capabilities as cap, i (i)}<span class="hb-chip hb-mono">{cap}</span>{:else}aucun{/each}
 						</dd>
 						<dt>Fournit</dt>
 						<dd class="hb-mono">{c.provides.join(', ') || '—'}</dd>

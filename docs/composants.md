@@ -30,7 +30,8 @@ l'image ; `/tmp/hubio-demo/…` en démo). Le cœur seul les écrit.
   agent, ses tâches et les outils qu'il utilise.
 - **Activer, désactiver** : un composant désactivé reste installé mais ne
   sert plus. Une app ne s'ouvre plus et quitte l'accueil ; un agent
-  ne reçoit plus de tâche ni de thread de Hubio ; les outils d'un service
+  ne reçoit plus de tâche ni de thread de Hubio, et ses tâches en cours ne
+  peuvent plus appeler d'outil ni de modèle ; les outils d'un service
   sortent du registre (les agents ne les voient plus). L'état est gardé dans
   `<state>/components.json`. Hubio, l'agent natif, ne se désactive pas.
 - **Installer, mettre à jour** : depuis un dossier sous `~` qui contient un
@@ -40,7 +41,11 @@ l'image ; `/tmp/hubio-demo/…` en démo). Le cœur seul les écrit.
   service WASM est compilé, et ses noms d'outils vérifiés, avant de remplacer
   quoi que ce soit. Le même id externe en version plus grande est une mise à
   jour ; un id du système ou créé par l'utilisateur est refusé. Une app
-  installée n'a aucun droit avant l'approbation de l'utilisateur.
+  installée n'a aucun droit avant l'approbation de l'utilisateur ; un agent
+  ou un service nouveau arrive désactivé, l'utilisateur voit ses droits puis
+  l'active (une mise à jour garde l'état). Un agent installé est déclaratif
+  (`entry` en `.md`), jamais un exécutable. Les fichiers copiés prennent les
+  droits fixés par le cœur (2750 / 0640), pas ceux de la source.
   L'installation se fait sous le verrou du cœur (copie et compilation) :
   acceptable pour une action rare et approuvée.
 - **Supprimer** : un composant `user` ou `external`, jamais un du système.

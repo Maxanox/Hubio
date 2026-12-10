@@ -276,6 +276,7 @@ impl Core {
             self.save_grants()?;
         }
         self.audit(Self::actor(peer), json!({"type": "app_deleted", "app": id}))?;
+        self.forget_component_state(&id);
         Ok(json!({"deleted": id}))
     }
 
@@ -447,7 +448,8 @@ impl Core {
                 let id: ComponentId = app.parse().map_err(|e: hubio_manifest::ManifestError| {
                     ToolError::Invalid(e.to_string())
                 })?;
-                if !self.is_user_app(&id) {
+                if !self.is_user_app(&id) || self.origin_of(&id) == crate::agents::Origin::External
+                {
                     return Err(ToolError::Invalid(format!(
                         "{id} n'est pas une app générée : on ne peut que la réécrire si elle l'est"
                     )));

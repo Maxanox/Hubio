@@ -403,6 +403,7 @@ impl Core {
             Self::actor(peer),
             json!({"type": "agent_deleted", "agent": id}),
         )?;
+        self.forget_component_state(&id);
         Ok(json!({"deleted": id}))
     }
 }
