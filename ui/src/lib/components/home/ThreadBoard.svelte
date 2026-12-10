@@ -6,6 +6,7 @@
 	import AppIcon from './AppIcon.svelte';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { ink } from '#lib/palette.js';
 
 	let {
 		threads,
@@ -51,23 +52,27 @@
 	const demandeDe = (t: Task) => pending.find((p) => p.task === t.id);
 </script>
 
-<section id="threads" class="flex flex-col gap-5">
-	<h2 class="text-lg font-medium">Threads</h2>
+<section id="threads" class="threads">
+	<header class="entete">
+		<h2>Threads</h2>
+		{#if threads.length > 0}<span class="total">{threads.length}</span>{/if}
+	</header>
 	{#if threads.length === 0}
-		<p class="text-sm text-white/50">
+		<p class="vide">
 			Aucun thread pour l'instant. Demande quelque chose à Hubio : il confiera le travail à l'agent qui
 			convient.
 		</p>
 	{/if}
 	{#each sections as s (s.cle)}
 		{#if s.items.length > 0 || (s.cle === 'attente' && threads.length > 0)}
-			<div class="flex flex-col gap-2">
-				<h3 class={['titre', s.cle === 'attente' && s.items.length > 0 && 'chaud']}>
+			<div class="groupe">
+				<h3 class="titre">
+					{#if s.cle === 'attente' && s.items.length > 0}<span class="point"></span>{/if}
 					{s.titre}
 					{#if s.items.length > 0}<span class="compte">{s.items.length}</span>{/if}
 				</h3>
 				{#if s.items.length === 0}
-					<p class="text-xs text-white/40">{s.vide}</p>
+					<p class="rien">{s.vide}</p>
 				{/if}
 				{#each s.items as t (t.id)}
 					{@const p = demandeDe(t)}
@@ -77,19 +82,24 @@
 							<span class="flex min-w-0 flex-1 flex-col text-left">
 								<span class="description">{t.description}</span>
 								<span class="meta">
-									{agentName(t.agent) ?? 'sans agent'} · {etat(t)} · {t.used}/{t.budget || '∞'}
+									<span class="truncate">{agentName(t.agent) ?? 'sans agent'}</span>
+									<span class="sep">·</span>
+									<span class={['flex-none', s.cle === 'attente' && 'chaud']}>{etat(t)}</span>
+									<span class="budget">{t.used}/{t.budget || '∞'}</span>
 								</span>
 							</span>
 						</button>
 						{#if p}
 							<div class="demande">
-								<p class="min-w-0 flex-1 truncate" title={p.reason}>{p.reason}</p>
-								<button class="oui" onclick={() => onresolve(p.request, 'once')}>
-									<CheckIcon class="size-3.5" color="rgb(23, 23, 23)" /> Autoriser
-								</button>
-								<button class="non" onclick={() => onresolve(p.request, 'deny')} aria-label="Refuser">
-									<XIcon class="size-3.5" color="rgb(255, 255, 255)" />
-								</button>
+								<p title={p.reason}>{p.reason}</p>
+								<div class="flex gap-2">
+									<button class="bouton oui" onclick={() => onresolve(p.request, 'once')}>
+										<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Autoriser
+									</button>
+									<button class="bouton non" onclick={() => onresolve(p.request, 'deny')}>
+										<XIcon class="size-3.5" color={ink.muted} /> Refuser
+									</button>
+								</div>
 							</div>
 						{/if}
 					</article>
@@ -100,87 +110,155 @@
 </section>
 
 <style>
+	.threads {
+		display: flex;
+		flex-direction: column;
+		gap: 1.5rem;
+	}
+	.entete {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+	}
+	.entete h2 {
+		font-size: var(--hb-text-md);
+		font-weight: 600;
+		letter-spacing: -0.01em;
+		color: var(--hb-text);
+	}
+	.total,
+	.compte {
+		font-size: var(--hb-text-xs);
+		font-weight: 400;
+		color: var(--hb-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+	.vide,
+	.rien {
+		font-size: var(--hb-text-sm);
+		line-height: 1.55;
+		color: var(--hb-text-3);
+	}
+	.rien {
+		padding: 0 0.5rem;
+	}
+	.groupe {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
 	.titre {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: rgb(255 255 255 / 0.55);
+		gap: 0.4rem;
+		padding: 0 0.5rem 0.25rem;
+		font-size: var(--hb-text-xs);
+		font-weight: 500;
+		color: var(--hb-text-2);
 	}
-	.titre.chaud {
-		color: rgb(251 191 36);
-	}
-	.compte {
-		padding: 0 0.4rem;
+	.point {
+		width: 0.375rem;
+		height: 0.375rem;
 		border-radius: 999px;
-		background: rgb(255 255 255 / 0.12);
-		color: rgb(255 255 255);
-		letter-spacing: 0;
+		background: var(--hb-warn);
 	}
 	.carte {
 		display: flex;
 		flex-direction: column;
-		border-radius: 0.85rem;
-		background: rgb(255 255 255 / 0.06);
-		border: 1px solid rgb(255 255 255 / 0.09);
+		border-radius: var(--hb-radius-md);
+		border: 1px solid transparent;
+	}
+	.carte:hover {
+		background: var(--hb-surface);
 	}
 	.carte.attente {
-		border-color: rgb(251 191 36 / 0.55);
-		background: rgb(251 191 36 / 0.08);
+		margin-bottom: 0.25rem;
+		background: var(--hb-surface);
+		border-color: var(--hb-line);
 	}
-	.carte.fini {
-		opacity: 0.7;
+	.carte.fini .description {
+		color: var(--hb-text-2);
 	}
 	.corps {
 		display: flex;
 		align-items: center;
-		gap: 0.7rem;
-		padding: 0.6rem 0.75rem;
-		color: rgb(255 255 255);
+		gap: 0.625rem;
+		padding: 0.5rem;
+		color: var(--hb-text);
 		cursor: pointer;
 		text-align: left;
+		border-radius: var(--hb-radius-md);
+	}
+	.corps:focus-visible {
+		outline: 1px solid var(--hb-accent);
 	}
 	.description {
-		font-size: 0.875rem;
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
+		line-height: 1.35;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.meta {
-		font-size: 0.75rem;
-		color: rgb(255 255 255 / 0.5);
+		display: flex;
+		align-items: baseline;
+		gap: 0.3rem;
+		margin-top: 0.125rem;
+		font-size: var(--hb-text-xs);
+		line-height: 1.35;
+		color: var(--hb-text-3);
+	}
+	.chaud {
+		color: var(--hb-warn);
+	}
+	.budget {
+		margin-left: auto;
+		padding-left: 0.5rem;
+		flex: none;
+		font-variant-numeric: tabular-nums;
 	}
 	.demande {
 		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.45rem 0.6rem 0.55rem 0.75rem;
-		border-top: 1px solid rgb(251 191 36 / 0.25);
-		font-size: 0.8125rem;
-		color: rgb(255 255 255 / 0.85);
+		flex-direction: column;
+		gap: 0.625rem;
+		margin: 0 0.5rem;
+		padding: 0.625rem 0 0.5rem;
+		border-top: 1px solid var(--hb-line);
+		font-size: var(--hb-text-sm);
+		line-height: 1.5;
+		color: var(--hb-text-2);
 	}
-	.oui,
-	.non {
+	/* Trois lignes au plus ; la raison entière est dans le fil du thread. */
+	.demande p {
+		max-height: 4.5em;
+		overflow: hidden;
+	}
+	.bouton {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.3rem;
-		height: 1.75rem;
-		padding: 0 0.6rem;
-		border-radius: 0.5rem;
-		font-size: 0.8125rem;
-		font-weight: 600;
+		justify-content: center;
+		gap: 0.35rem;
+		height: 1.875rem;
+		padding: 0 0.75rem;
+		border-radius: var(--hb-radius-sm);
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
 		cursor: pointer;
-		flex: none;
 	}
 	.oui {
-		background: rgb(251 191 36);
-		color: rgb(23 23 23);
+		background: var(--hb-text);
+		color: var(--hb-on-light);
+	}
+	.oui:hover {
+		background: rgb(255 255 255);
 	}
 	.non {
-		padding: 0 0.45rem;
-		background: rgb(255 255 255 / 0.1);
+		color: var(--hb-text-2);
+		border: 1px solid var(--hb-line-strong);
+	}
+	.non:hover {
+		background: var(--hb-surface-hover);
+		color: var(--hb-text);
 	}
 </style>

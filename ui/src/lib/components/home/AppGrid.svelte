@@ -21,7 +21,7 @@
 <section class="flex flex-col gap-3">
 	<h2 class="titre">Apps</h2>
 	{#if apps.length === 0}
-		<p class="text-sm text-white/50">Aucune app installée.</p>
+		<p class="vide">Aucune app installée.</p>
 	{:else}
 		<ul class="grille">
 			{#each apps as app (app.id)}
@@ -40,16 +40,18 @@
 
 <style>
 	.titre {
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		color: rgb(255 255 255 / 0.55);
+		font-size: var(--hb-text-xs);
+		font-weight: 500;
+		color: var(--hb-text-2);
+	}
+	.vide {
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-3);
 	}
 	.grille {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, 7.25rem);
-		gap: 0.75rem;
+		grid-template-columns: repeat(auto-fill, 6.5rem);
+		gap: 0.5rem;
 	}
 	.tuile {
 		position: relative;
@@ -57,29 +59,31 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: flex-start;
-		gap: 0.6rem;
-		width: 7.25rem;
-		height: 7.75rem;
-		padding: 0.9rem 0.5rem 0.5rem;
-		border-radius: 1rem;
-		border: 1px solid transparent;
-		background: rgb(255 255 255 / 0.04);
-		color: rgb(255 255 255);
+		gap: 0.625rem;
+		width: 6.5rem;
+		height: 6.75rem;
+		padding: 0.875rem 0.5rem 0.5rem;
+		border-radius: var(--hb-radius-lg);
+		background: var(--hb-surface);
+		color: var(--hb-text);
 		cursor: pointer;
 	}
 	.tuile:hover,
 	.tuile:focus-visible {
-		background: rgb(255 255 255 / 0.1);
-		border-color: rgb(255 255 255 / 0.14);
+		background: var(--hb-surface-hover);
 		outline: none;
 	}
 	.nom {
-		font-size: 0.8125rem;
+		font-size: var(--hb-text-xs);
 		font-weight: 500;
-		line-height: 1.25;
+		line-height: 1.3;
 		text-align: center;
-		max-height: 2.5em;
+		max-height: 2.6em;
 		overflow: hidden;
+		color: var(--hb-text-2);
+	}
+	.tuile:hover .nom {
+		color: var(--hb-text);
 	}
 	.a-approuver {
 		position: absolute;
@@ -95,11 +99,13 @@
 	}
 	.ouverte {
 		position: absolute;
-		top: 0.55rem;
-		right: 0.55rem;
-		width: 0.45rem;
-		height: 0.45rem;
+		top: 0.625rem;
+		right: 1.375rem;
+		width: 0.5rem;
+		height: 0.5rem;
 		border-radius: 999px;
-		background: rgb(134 239 172);
+		background: var(--hb-ok);
+		border: 2px solid var(--hb-bg);
+		box-sizing: content-box;
 	}
 </style>
