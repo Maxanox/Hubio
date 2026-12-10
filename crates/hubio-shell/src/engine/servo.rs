@@ -26,8 +26,9 @@ use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
     Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
     MouseMoveEvent, NamedKey, NavigationRequest, OffscreenRenderingContext, Opts, RenderingContext,
-    Servo, ServoBuilder, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
-    WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    Servo, ServoBuilder, UserContentManager, UserScript, WebResourceLoad, WebResourceResponse,
+    WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
+    WindowRenderingContext,
 };
 use url::Url;
 use winit::application::ApplicationHandler;
@@ -133,6 +134,12 @@ enum Target {
 // L'ordre des champs est l'ordre de destruction : les WebViews et le tampon
 // des apps, puis Servo (qui s'arrête proprement dans son Drop), puis le
 // contexte de rendu, puis la fenêtre.
+/// Ce que Servo ne dessine pas seul dans un formulaire, fait dans la page : la
+/// liste d'un `<select>` (qu'il laisse à l'embarqueur, et le shell n'a pas de
+/// boîte à outils native) et le curseur d'un champ vide.
+const CONTROLS_SCRIPT: &str = include_str!("../../../../ui/theme/controls.js");
+const CONTROLS_STYLE: &str = include_str!("../../../../ui/theme/controls.css");
+
 struct State {
     home: RefCell<Option<View>>,
     apps: RefCell<Vec<(u64, View)>>,
@@ -141,6 +148,9 @@ struct State {
     /// plan y est visible.
     apps_context: RefCell<Option<Rc<OffscreenRenderingContext>>>,
     servo: Servo,
+    /// Le script injecté dans chaque page (accueil et apps) : les contrôles
+    /// que Servo délègue à l'embarqueur, dessinés dans la page.
+    user_content: Rc<UserContentManager>,
     rendering_context: Rc<WindowRenderingContext>,
     window: Rc<Window>,
     bridge: Arc<Bridge>,
@@ -181,6 +191,7 @@ impl State {
     ) -> View {
         let webview = WebViewBuilder::new(&self.servo, context.clone())
             .url(url)
+            .user_content_manager(self.user_content.clone())
             .delegate(Rc::new(delegate))
             .build();
         View { webview, context }
@@ -763,9 +774,18 @@ impl ApplicationHandler<WakerEvent> for App {
             });
         }
         let size = window.inner_size();
+        let user_content = Rc::new(UserContentManager::new(&servo));
+        user_content.add_script(Rc::new(UserScript::new(CONTROLS_SCRIPT.to_owned(), None)));
+        if let Ok(url) = Url::parse("hubio://theme/controls.css") {
+            user_content.add_stylesheet(Rc::new(servo::user_contents::UserStyleSheet::new(
+                CONTROLS_STYLE.to_owned(),
+                url,
+            )));
+        }
         let state = Rc::new(State {
             window: Rc::new(window),
             servo,
+            user_content,
             rendering_context,
             home: RefCell::new(None),
             apps: RefCell::new(Vec::new()),

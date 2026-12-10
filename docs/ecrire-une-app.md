@@ -176,6 +176,12 @@ défaut : ton accord, dans l'accueil).
 - Le focus d'un champ vide sélectionne le texte indicatif : sélection rendue
   transparente (`input:placeholder-shown::selection`).
 - Pas de `alert`, `confirm` ni `prompt` : un message dans la page.
+- Un `<select>` s'écrit normalement : le shell injecte dans chaque fenêtre de
+  quoi dessiner sa liste d'options (`ui/theme/controls.js`), et le curseur
+  d'un champ vide.
+- `:focus-within` n'existe pas, et une règle dont la liste de sélecteurs le
+  contient est ignorée en entier : poser une classe au focus (voir
+  `.recherche.focus` dans Notes).
 
 ## Essayer
 

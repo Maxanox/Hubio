@@ -294,6 +294,8 @@ ui.apercu.addEventListener("click", (ev) => {
 });
 
 ui.filtre.addEventListener("input", afficherListe);
+ui.filtre.addEventListener("focus", () => ui.filtre.parentElement.classList.add("focus"));
+ui.filtre.addEventListener("blur", () => ui.filtre.parentElement.classList.remove("focus"));
 $("nouvelle").addEventListener("click", nouvelle);
 ui.basculer.addEventListener("click", basculer);
 ui.enregistrer.addEventListener("click", enregistrer);
