@@ -109,6 +109,9 @@ pub fn loop_config(
         None => instructions.to_owned(),
     };
     let mut config = LoopConfig::new(task, goal, &instructions, tools);
+    // Un orchestrateur (Hubio) converse avec l'utilisateur : répondre sans
+    // outil est souvent la bonne réponse.
+    config.conversational = manifest.is_orchestrator();
     if let Some(agent) = &manifest.agent {
         config.tier = match agent.tier.as_str() {
             "small" => Tier::Small,
