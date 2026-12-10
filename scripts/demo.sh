@@ -23,6 +23,9 @@ mkdir -p "$demo/home/Downloads"
 for f in facture-edf.pdf vacances.jpg rapport-stage.pdf playlist.mp3 notes.md archive.zip; do
   [[ -e "$demo/home/Downloads/$f" ]] || echo "fichier de démo : $f" > "$demo/home/Downloads/$f"
 done
+# Notes et projets de démonstration (app Notes, agent Notes de dossier), sans
+# écraser ce que tu as modifié lors d'une démo précédente.
+cp -rn "$root/os/files/usr/share/hubio/demo-home/." "$demo/home/"
 
 # Sous WSL, Mesa choisit Zink (Vulkan), qui échoue (« ZINK: failed to choose
 # pdev ») : on passe en rendu logiciel (llvmpipe), sauf choix explicite
@@ -83,7 +86,7 @@ for agent in org.hubio.assistant org.hubio.file-sorter org.hubio.note-taker; do
 done
 
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
-echo "Demandez à Hubio, depuis l'accueil : « Range mes téléchargements », puis approuvez les demandes du thread."
+echo "Demandez à Hubio, depuis l'accueil : « Range mes téléchargements » ou « Fais une note de mes projets », puis approuvez les demandes du thread. La note apparaît dans l'app Notes."
 shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
   --ui "$root/ui/build" --components "$root/components")
 if [[ $mode == compositeur ]]; then

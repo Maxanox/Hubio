@@ -8,8 +8,9 @@
 //!
 //! `--embedded-core` fait tourner un cœur dans le processus (développement).
 //! `--app ID` ouvre une fenêtre d'app : la page n'a accès qu'aux fichiers de
-//! l'app, et le shell ne se connecte pas au cœur. C'est ainsi que l'accueil
-//! lance chaque app, dans sa propre fenêtre.
+//! l'app et aux outils de fichiers permis par son `hubio.toml`
+//! (`hubio://api/`, par la socket du cœur si elle répond). C'est ainsi que
+//! l'accueil lance chaque app, dans sa propre fenêtre.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -56,7 +57,18 @@ fn main() -> anyhow::Result<()> {
     }
 
     if let Some(id) = app {
-        let bridge = Arc::new(Bridge::for_app(&id, &components)?);
+        // Sans cœur, l'app s'ouvre quand même, sans outils (503 sur hubio://api/).
+        let core = match CoreClient::connect(&socket) {
+            Ok(client) => Some(CoreLink::Socket(client)),
+            Err(e) => {
+                eprintln!(
+                    "hubio-shell : app {id} sans outils, cœur injoignable sur {} ({e})",
+                    socket.display()
+                );
+                None
+            }
+        };
+        let bridge = Arc::new(Bridge::for_app(&id, &components, core)?);
         let engine = hubio_shell::engine::by_name(&engine)?;
         eprintln!(
             "hubio-shell : app {id}, moteur {}, départ {url}",
@@ -69,6 +81,7 @@ fn main() -> anyhow::Result<()> {
         exe: std::env::current_exe()?,
         engine: engine.clone(),
         components_root: std::path::absolute(&components)?,
+        socket: (!embedded).then(|| socket.clone()),
     };
     let link = if embedded {
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());

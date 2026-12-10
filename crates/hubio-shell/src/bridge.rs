@@ -10,9 +10,14 @@
 //! - `hubio://shell/<action>` : la session de l'accueil (lancer une app, lister
 //!   et basculer les fenêtres, état de la machine). Voir [`crate::session`].
 //!
+//! - `hubio://api/<outil>?params=<JSON encodé>` : une fenêtre d'app appelle un
+//!   outil de fichiers (méthode `app_tool` du cœur), dans la limite des
+//!   capabilities de son `hubio.toml`.
+//!
 //! Le pont a un rôle. L'accueil (`hubio://ui/`) a tout. Une fenêtre d'app
-//! (`hubio-shell --app <id>`) ne voit que ses propres fichiers : ni le cœur, ni
-//! la session, ni les autres apps.
+//! (`hubio-shell --app <id>`) ne voit que ses propres fichiers et
+//! `hubio://api/` : ni les méthodes du cœur, ni la session, ni les autres apps.
+//! C'est le pont, pas la page, qui dit au cœur de quelle app vient l'appel.
 //!
 //! Seulement GET : l'interception de Servo ne donne pas le corps des requêtes.
 //! Ce pont ne doit servir qu'à l'interface écrite par Hubio, jamais au Web tiers.
@@ -92,8 +97,13 @@ enum Role {
         launcher: Option<Launcher>,
         compositor: Compositor,
     },
-    /// Une fenêtre d'app : ses propres fichiers seulement.
-    App { id: String, name: String },
+    /// Une fenêtre d'app : ses propres fichiers, et `hubio://api/` (les
+    /// outils de fichiers, au nom de l'app) si le cœur est joignable.
+    App {
+        id: String,
+        name: String,
+        core: Option<Mutex<CoreLink>>,
+    },
 }
 
 pub struct Bridge {
@@ -133,8 +143,13 @@ impl Bridge {
         self
     }
 
-    /// Le pont d'une fenêtre d'app : rien que les fichiers de l'app `id`.
-    pub fn for_app(id: &str, components_root: impl Into<PathBuf>) -> anyhow::Result<Self> {
+    /// Le pont d'une fenêtre d'app : les fichiers de l'app `id`, et ses
+    /// outils (`hubio://api/`) par `core` s'il est donné.
+    pub fn for_app(
+        id: &str,
+        components_root: impl Into<PathBuf>,
+        core: Option<CoreLink>,
+    ) -> anyhow::Result<Self> {
         let components_root = components_root.into();
         let manifest =
             hubio_manifest::Manifest::from_path(components_root.join(id).join("hubio.toml"))?;
@@ -146,6 +161,7 @@ impl Bridge {
             role: Role::App {
                 id: id.to_owned(),
                 name: manifest.name,
+                core: core.map(Mutex::new),
             },
             ui_root: PathBuf::new(),
             components_root,
@@ -156,7 +172,7 @@ impl Bridge {
     pub fn window_identity(&self) -> (String, String) {
         match &self.role {
             Role::Home { .. } => ("Hubio".to_owned(), "org.hubio.shell".to_owned()),
-            Role::App { id, name } => (name.clone(), id.clone()),
+            Role::App { id, name, .. } => (name.clone(), id.clone()),
         }
     }
 
@@ -171,7 +187,10 @@ impl Bridge {
         let (rest, _fragment) = rest.split_once('#').unwrap_or((rest, ""));
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let (host, path) = path.split_once('/').unwrap_or((path, ""));
-        if let Role::App { id: own, .. } = &self.role {
+        if let Role::App { id: own, core, .. } = &self.role {
+            if host == "api" {
+                return app_tool(core.as_ref(), own, path, query);
+            }
             let (id, file) = path.split_once('/').unwrap_or((path, ""));
             if host != "app" || id != own {
                 return BridgeResponse::error(403, "une app ne voit que ses propres fichiers");
@@ -257,29 +276,61 @@ impl Bridge {
                 format!("méthode non ouverte à l'interface : {method}"),
             );
         }
-        let params = query
-            .split('&')
-            .filter_map(|kv| kv.split_once('='))
-            .find(|(k, _)| *k == "params")
-            .map(|(_, v)| percent_decode(v));
         let mut request = serde_json::json!({ "method": method });
-        if let Some(params) = params {
-            match params.and_then(|p| {
-                serde_json::from_str::<serde_json::Value>(&p).map_err(|e| e.to_string())
-            }) {
-                Ok(p) => request["params"] = p,
-                Err(e) => return BridgeResponse::error(400, format!("params illisibles : {e}")),
-            }
+        match params(query) {
+            Ok(Some(p)) => request["params"] = p,
+            Ok(None) => {}
+            Err(e) => return e,
         }
         let request: Request = match serde_json::from_value(request) {
             Ok(r) => r,
             Err(e) => return BridgeResponse::error(400, format!("requête invalide : {e}")),
         };
-        let response = core.lock().expect("verrou du lien").call(request);
-        match response {
-            Ok(r) => BridgeResponse::json(if r.ok { 200 } else { 422 }, &r),
-            Err(e) => BridgeResponse::error(502, format!("cœur injoignable : {e}")),
-        }
+        call(core, request)
+    }
+}
+
+/// Le paramètre `params` (JSON encodé) d'une chaîne de requête.
+fn params(query: &str) -> Result<Option<serde_json::Value>, BridgeResponse> {
+    let Some(raw) = query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == "params")
+        .map(|(_, v)| v)
+    else {
+        return Ok(None);
+    };
+    percent_decode(raw)
+        .and_then(|p| serde_json::from_str(&p).map_err(|e| e.to_string()))
+        .map(Some)
+        .map_err(|e| BridgeResponse::error(400, format!("params illisibles : {e}")))
+}
+
+fn call(core: &Mutex<CoreLink>, request: Request) -> BridgeResponse {
+    match core.lock().expect("verrou du lien").call(request) {
+        Ok(r) => BridgeResponse::json(if r.ok { 200 } else { 422 }, &r),
+        Err(e) => BridgeResponse::error(502, format!("cœur injoignable : {e}")),
+    }
+}
+
+/// `hubio://api/<outil>?params=…` depuis une fenêtre d'app : la méthode
+/// `app_tool` du cœur, au nom de l'app `app` (fixé par le pont, jamais par la
+/// page). Le cœur vérifie les capabilities déclarées par l'app.
+fn app_tool(core: Option<&Mutex<CoreLink>>, app: &str, tool: &str, query: &str) -> BridgeResponse {
+    let Some(core) = core else {
+        return BridgeResponse::error(503, "cœur injoignable : cette fenêtre n'a pas d'outils");
+    };
+    let arguments = match params(query) {
+        Ok(p) => p.unwrap_or_else(|| json!({})),
+        Err(e) => return e,
+    };
+    let request = json!({
+        "method": "app_tool",
+        "params": { "app": app, "name": tool, "arguments": arguments },
+    });
+    match serde_json::from_value(request) {
+        Ok(request) => call(core, request),
+        Err(e) => BridgeResponse::error(400, format!("requête invalide : {e}")),
     }
 }
 
@@ -398,7 +449,7 @@ mod tests {
     #[test]
     fn an_app_window_only_sees_its_own_files() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let b = Bridge::for_app("org.hubio.hello", repo.join("components")).unwrap();
+        let b = Bridge::for_app("org.hubio.hello", repo.join("components"), None).unwrap();
         assert_eq!(
             b.window_identity(),
             ("Bonjour Hubio".to_owned(), "org.hubio.hello".to_owned())
@@ -419,7 +470,35 @@ mod tests {
             403
         );
         // Un agent n'a pas de fenêtre.
-        assert!(Bridge::for_app("org.hubio.file-sorter", repo.join("components")).is_err());
+        assert!(Bridge::for_app("org.hubio.file-sorter", repo.join("components"), None).is_err());
+        // Sans cœur, pas d'outils.
+        assert_eq!(b.handle("hubio://api/fs_list").status, 503);
+    }
+
+    #[test]
+    fn an_app_calls_its_tools_in_its_own_name() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let home = tempfile::tempdir().unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(repo.join("components")).unwrap();
+        core.set_home(home.path()).unwrap();
+        let b = Bridge::for_app(
+            "org.hubio.notes",
+            repo.join("components"),
+            Some(CoreLink::InProcess(Box::new(core))),
+        )
+        .unwrap();
+        // {"path":"~/Documents/Notes/a.md","content":"# A"}
+        let write =
+            "%7B%22path%22%3A%22~%2FDocuments%2FNotes%2Fa.md%22%2C%22content%22%3A%22%23%20A%22%7D";
+        let r = b.handle(&format!("hubio://api/fs_write?params={write}"));
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert!(home.path().join("Documents/Notes/a.md").exists());
+        // Hors du dossier déclaré : refusé par le cœur.
+        let r = b.handle("hubio://api/fs_list?params=%7B%22dir%22%3A%22~%22%7D");
+        assert_eq!(r.status, 422);
+        // Les méthodes du cœur restent fermées à une app.
+        assert_eq!(b.handle("hubio://core/ping").status, 403);
     }
 
     #[test]

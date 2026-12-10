@@ -195,6 +195,14 @@ impl Tool for FsRead {
         file.seek(SeekFrom::Start(a.offset))?;
         let mut buf = Vec::new();
         file.take(limit).read_to_end(&mut buf)?;
+        // Ne pas couper un caractère UTF-8 en deux : la suite le relira.
+        if a.offset + (buf.len() as u64) < size
+            && let Err(e) = std::str::from_utf8(&buf)
+            && e.error_len().is_none()
+            && e.valid_up_to() > 0
+        {
+            buf.truncate(e.valid_up_to());
+        }
         let end = a.offset + buf.len() as u64;
         Ok(run(json!({
             "path": path.tilde(),
@@ -436,6 +444,93 @@ impl Tool for FsWrite {
     }
 }
 
+// ---- fs_save (apps seulement) ---------------------------------------------------
+
+/// Où `fs_save` garde la version précédente d'un fichier (une seule).
+pub const VERSIONS: &str = "~/.hubio/versions";
+
+/// Enregistre un fichier texte, en remplaçant son contenu s'il existe.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SaveArgs {
+    /// Fichier à enregistrer, par exemple "~/Documents/Notes/courses.md".
+    path: String,
+    /// Nouveau contenu texte du fichier.
+    content: String,
+}
+
+/// Le seul outil qui remplace un fichier existant. Il n'est **jamais** donné
+/// aux agents (absent de [`crate::Registry::standard`]) : c'est l'outil d'une
+/// app, qui enregistre ce que l'utilisateur vient de taper. La version
+/// précédente est gardée dans [`VERSIONS`], et le remplacement est atomique
+/// (fichier temporaire puis renommage).
+pub(crate) struct FsSave;
+
+impl Tool for FsSave {
+    fn name(&self) -> &'static str {
+        "fs_save"
+    }
+    fn description(&self) -> &'static str {
+        "Enregistre un fichier texte (le crée ou remplace son contenu). La version précédente est gardée dans ~/.hubio/versions. Réservé aux apps."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<SaveArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["write"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: SaveArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.path)?.capability("write")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: SaveArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| ToolError::Invalid("chemin sans nom de fichier".into()))?;
+        if path.tilde().starts_with("~/.hubio") {
+            return Err(ToolError::Invalid(format!("{} : interdit", path.tilde())));
+        }
+        let home = ctx.home();
+        let parent = path.relative().parent().unwrap_or(std::path::Path::new(""));
+        if !parent.as_os_str().is_empty() {
+            home.create_dir_all(parent)?;
+        }
+        // La version précédente, s'il y en a une (un fichier, pas un lien).
+        match home.symlink_metadata(path.relative()) {
+            Ok(meta) if meta.is_file() => {
+                let backup = HomePath::parse(VERSIONS)?.join(&path.tilde()[2..])?;
+                if let Some(dir) = backup.relative().parent() {
+                    home.create_dir_all(dir)?;
+                }
+                home.copy(path.relative(), home, backup.relative())?;
+            }
+            Ok(_) => {
+                return Err(ToolError::Failed(format!(
+                    "{} n'est pas un fichier",
+                    path.tilde()
+                )));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        let temp = parent.join(format!(".{name}.hubio-tmp"));
+        {
+            let mut options = cap_std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            let mut file = home.open_with(&temp, &options)?;
+            std::io::Write::write_all(&mut file, a.content.as_bytes())?;
+            file.sync_all()?;
+        }
+        home.rename(&temp, home, path.relative())?;
+        Ok(run(json!({"path": path.tilde(), "size": a.content.len()})))
+    }
+}
+
 // ---- fs_mkdir -----------------------------------------------------------------
 
 /// Crée un dossier (et ses parents).
@@ -619,6 +714,40 @@ mod tests {
         r.validate(name, &args).map_err(ToolError::Invalid)?;
         let out = r.get(name).unwrap().run(ctx, &args)?;
         Ok(serde_json::from_str(&out.output).unwrap())
+    }
+
+    #[test]
+    fn save_is_for_apps_only_and_keeps_the_previous_version() {
+        let (d, ctx, _) = setup();
+        assert!(Registry::standard().get("fs_save").is_none());
+        let r = Registry::for_apps();
+        assert!(r.get("shell_exec").is_none() && r.get("task_delegate").is_none());
+        let args = json!({"path": "~/Documents/Notes/a.md", "content": "un"});
+        call(&r, &ctx, "fs_save", args).unwrap();
+        let args = json!({"path": "~/Documents/Notes/a.md", "content": "deux"});
+        call(&r, &ctx, "fs_save", args).unwrap();
+        let read = |p: &str| std::fs::read_to_string(d.path().join(p)).unwrap();
+        assert_eq!(read("Documents/Notes/a.md"), "deux");
+        assert_eq!(read(".hubio/versions/Documents/Notes/a.md"), "un");
+        // Pas de fichier temporaire oublié, et rien dans ~/.hubio.
+        assert!(!d.path().join("Documents/Notes/.a.md.hubio-tmp").exists());
+        let args = json!({"path": "~/.hubio/x", "content": ""});
+        assert!(call(&r, &ctx, "fs_save", args).is_err());
+    }
+
+    #[test]
+    fn read_never_splits_a_character() {
+        let (d, ctx, r) = setup();
+        std::fs::write(d.path().join("Downloads/e.txt"), "aé").unwrap();
+        let args = json!({"path": "~/Downloads/e.txt", "limit": 2});
+        let out = call(&r, &ctx, "fs_read", args).unwrap();
+        assert_eq!(
+            (out["content"].as_str(), out["next_offset"].as_u64()),
+            (Some("a"), Some(1))
+        );
+        let args = json!({"path": "~/Downloads/e.txt", "offset": 1});
+        let out = call(&r, &ctx, "fs_read", args).unwrap();
+        assert_eq!(out["content"], "é");
     }
 
     #[test]
