@@ -13,6 +13,7 @@
 	import CloudIcon from '@lucide/svelte/icons/cloud';
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import InfoIcon from '@lucide/svelte/icons/info';
 
 	const SECTIONS = [
@@ -131,6 +132,11 @@
 					<span class="hb-row-title">{titre}</span>
 				</button>
 			{/each}
+			<!-- Les apps, agents et services se gèrent sur leur propre page. -->
+			<a class="hb-row" href="/components">
+				<BlocksIcon class="size-4" color={ink.muted} />
+				<span class="hb-row-title">Composants</span>
+			</a>
 		</nav>
 
 		<main class="hb-main">

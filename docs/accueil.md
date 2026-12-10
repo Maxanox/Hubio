@@ -49,7 +49,7 @@ qu'on veut sans relancer le modèle.
 
 Les agents se gèrent depuis **Activité → Gérer les agents** : voir leurs
 droits et leurs instructions, en créer, les modifier, les supprimer. Voir
-[gerer-agents.md](gerer-agents.md).
+[gerer-agents.md](gerer-agents.md). Apps, agents et services ensemble : [composants.md](composants.md).
 
 ## Une fenêtre par app, isolée
 

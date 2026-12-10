@@ -112,12 +112,56 @@ export interface AgentSection {
 	limits: { actions: number; turns: number; tokens: number; 'wall-ms': number };
 }
 
+/** D'où vient un composant : livré avec Hubio, créé par l'utilisateur (ou
+ * par un agent à sa demande), installé depuis une autre source. */
+export type Origin = 'system' | 'user' | 'external';
+
+/** Un composant sur la page Composants (`components_overview`). */
+export interface ComponentView {
+	id: string;
+	name: string;
+	version: string;
+	kind: 'app' | 'agent' | 'service';
+	origin: Origin;
+	enabled: boolean;
+	/** Hubio, l'agent natif : il ne se désactive pas. */
+	essential: boolean;
+	/** enabled, disabled, ou pending (app dont les droits attendent l'approbation). */
+	state: 'enabled' | 'disabled' | 'pending';
+	capabilities: string[];
+	provides: string[];
+	entry: string;
+	/** Un composant externe : d'où et quand. */
+	installed: { source: string; version: string; installed_ms: number; by: string } | null;
+	/** Service : ses outils ; agent : les noms des outils qu'il utilise. */
+	tools?: { name: string; description: string }[] | string[];
+	runtime?: string;
+	tasks?: { active: number; total: number };
+	approved?: boolean;
+}
+
+/** Un service du système, sondé par le cœur. */
+export interface SystemService {
+	id: string;
+	name: string;
+	role: string;
+	state: 'running' | 'unreachable' | 'not_configured';
+	detail: string;
+}
+
+export interface ComponentsOverview {
+	components: ComponentView[];
+	system: SystemService[];
+	/** Les sortes installables (le dossier de l'utilisateur existe). */
+	install: { app: boolean; agent: boolean; service: boolean };
+}
+
 /** Un composant en détail (`get_component`). */
 export interface ComponentDetails {
 	manifest: Component & { agent?: AgentSection };
 	/** `AGENTS.md` d'un agent déclaratif. */
 	instructions: string | null;
-	origin: 'system' | 'user';
+	origin: Origin;
 	/** Agent de l'utilisateur : modifiable et supprimable. */
 	editable: boolean;
 	tasks: { active: number; total: number };
@@ -155,7 +199,7 @@ export interface AppInfo {
 	id: string;
 	name: string;
 	version: string;
-	origin: 'system' | 'user';
+	origin: Origin;
 	/** Écrite par un agent (le créateur d'apps), à la demande de l'utilisateur. */
 	generated: boolean;
 	description: string;
@@ -270,6 +314,12 @@ export const core = {
 	approveApp: (id: string) => call<AppInfo>('approve_app', { id }),
 	revokeApp: (id: string) => call<AppInfo>('revoke_app', { id }),
 	deleteApp: (id: string) => call<{ deleted: string }>('delete_app', { id }),
+	/** Gérer les composants, les trois sortes (voir crates/hubio-core/src/components.rs). */
+	componentsOverview: () => call<ComponentsOverview>('components_overview'),
+	setComponentEnabled: (id: string, enabled: boolean) =>
+		call<ComponentView>('set_component_enabled', { id, enabled }),
+	installComponent: (source: string) => call<ComponentView>('install_component', { source }),
+	deleteComponent: (id: string) => call<{ deleted: string }>('delete_component', { id }),
 	/** Réglages de Hubio : le cœur garde la préférence, hubio-modeld la clé. */
 	getSettings: () => call<Settings>('get_settings'),
 	setSettings: async (change: { models?: ModelPreferences; cloud?: CloudUpdate }) => {

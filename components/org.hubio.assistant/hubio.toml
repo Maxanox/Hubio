@@ -5,10 +5,13 @@
 # propres droits et les approbations de l'utilisateur. Il gère aussi les
 # agents de l'utilisateur (`agent:*:create|update|delete`) : chaque création,
 # modification ou suppression demande l'accord de l'utilisateur (politique
-# par défaut), et les agents du système ne se modifient pas.
+# par défaut), et les agents du système ne se modifient pas. Il gère de même
+# les composants (apps, agents, services : `component:*:…`) : les lister
+# librement ; les activer, désactiver, installer ou supprimer avec l'accord
+# de l'utilisateur à chaque fois.
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.2.0"
+version = "0.3.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -16,6 +19,11 @@ capabilities = [
   "agent:*:create",
   "agent:*:update",
   "agent:*:delete",
+  "component:*:list",
+  "component:*:enable",
+  "component:*:disable",
+  "component:*:delete",
+  "component:new:install",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.
@@ -25,7 +33,9 @@ provides = ["task:orchestrate"]
 
 [agent]
 tier = "small"
-tools = ["agents_list", "task_delegate", "agent_create", "agent_update", "agent_delete"]
+tools = ["agents_list", "task_delegate", "agent_create", "agent_update", "agent_delete",
+         "component_list", "component_enable", "component_disable", "component_install",
+         "component_delete"]
 plan = "never"
 
 [agent.limits]

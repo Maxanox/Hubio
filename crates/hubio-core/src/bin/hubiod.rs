@@ -1,7 +1,7 @@
 //! `hubiod` : le démon du cœur Hubio.
 //!
 //! ```text
-//! hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
+//! hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
 //!        [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER]
 //!        [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]
 //! ```
@@ -9,6 +9,8 @@
 //! `--user-agents` : dossier des agents que l'utilisateur crée depuis
 //! l'interface (`create_agent`), écrit par le cœur seul. Sans lui, ces
 //! méthodes échouent.
+//! `--user-services` : dossier des services que l'utilisateur installe
+//! (`install_component`), écrit par le cœur seul.
 //! `--user-apps` : dossier des apps générées par les agents (`app_create`),
 //! écrit par le cœur seul ; les droits approuvés y sont gardés
 //! (`.grants.json`). Sans lui, l'outil `app_create` échoue.
@@ -42,6 +44,7 @@ fn main() -> anyhow::Result<()> {
     let mut components: Option<PathBuf> = None;
     let mut user_agents: Option<PathBuf> = None;
     let mut user_apps: Option<PathBuf> = None;
+    let mut user_services: Option<PathBuf> = None;
     let mut policy = Policy::default();
     let mut audit: Option<PathBuf> = None;
     let mut identity = IdentityMode::Peercred;
@@ -64,6 +67,7 @@ fn main() -> anyhow::Result<()> {
             "--components" => components = Some(value()?.into()),
             "--user-agents" => user_agents = Some(value()?.into()),
             "--user-apps" => user_apps = Some(value()?.into()),
+            "--user-services" => user_services = Some(value()?.into()),
             "--policy" => policy = Policy::from_path(value()?)?,
             "--audit" => audit = Some(value()?.into()),
             "--identity" => identity = value()?.parse()?,
@@ -79,7 +83,7 @@ fn main() -> anyhow::Result<()> {
             }
             "-h" | "--help" => {
                 println!(
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
+                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
                 );
                 return Ok(());
             }
@@ -106,6 +110,13 @@ fn main() -> anyhow::Result<()> {
             dir.display()
         );
     }
+    if let Some(dir) = user_services {
+        let n = core.load_user_services(&dir)?;
+        eprintln!(
+            "hubiod : {n} service(s) de l'utilisateur dans {}",
+            dir.display()
+        );
+    }
     if let Some(dir) = user_apps {
         let n = core.load_user_apps(&dir)?;
         eprintln!("hubiod : {n} app(s) générée(s) dans {}", dir.display());
@@ -118,6 +129,7 @@ fn main() -> anyhow::Result<()> {
         let dir = workspaces.ok_or_else(|| anyhow::anyhow!("--sandbox demande --workspaces"))?;
         let executor = hubio_agent_sandbox::Executor::parse(&spec, &dir)?;
         core.set_sandbox(executor, &dir)?;
+        core.note_sandbox(&spec);
         eprintln!(
             "hubiod : shell isolé des agents par {spec}, dossiers de travail dans {}",
             dir.display()

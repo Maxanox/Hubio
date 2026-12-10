@@ -15,6 +15,11 @@ l'utilisateur voit chaque agent (infos, droits, outils, instructions
 | Consulter | oui | oui |
 | Modifier, supprimer | non : **Dupliquer** en fait une copie à soi | oui |
 
+Un agent peut aussi être installé depuis une autre source (provenance
+`external`) : il se consulte et se supprime, et se met à jour en installant
+une version plus grande. Voir [composants.md](composants.md), qui gère aussi
+l'activation des agents, des apps et des services.
+
 Un agent de l'utilisateur est un agent déclaratif comme les autres : un
 `hubio.toml` et un `AGENTS.md` dans `<dossier>/<id>/`. Le cœur seul écrit ce
 dossier, d'un coup (dossier temporaire puis renommage).

@@ -56,6 +56,7 @@
 
 <div class="hb-page">
 	<PageBar title="Activité" note={status}>
+		<a class="hb-btn" href="/components">Composants</a>
 		<a class="hb-btn" href="/agents/manage">Gérer les agents</a>
 	</PageBar>
 

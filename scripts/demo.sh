@@ -84,7 +84,7 @@ rm -f "$socket"
 # Hors de l'image, les processus n'ont pas d'unité systemd Hubio : le cœur
 # croit le champ « component » des requêtes (mode développement).
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
-  --user-agents "$demo/agents" --user-apps "$demo/apps" --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
+  --user-agents "$demo/agents" --user-apps "$demo/apps" --user-services "$demo/services" --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
   --modeld "$model_socket" &
 pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done

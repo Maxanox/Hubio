@@ -401,6 +401,20 @@ interface user {
     /// Jamais une app du système.
     delete-app: func(id: component-id) -> result<_, string>;
 
+    /// Gérer les composants, les trois sortes ensemble (apps, agents,
+    /// services ; voir `crates/hubio-core/src/components.rs` et
+    /// `docs/composants.md`). La vue (JSON) donne chaque composant avec sa
+    /// provenance (`system`, `user`, `external`), son état, ses droits, les
+    /// outils d'un service, et l'état des services du système.
+    components-overview: func() -> string;
+    /// Désactivé : installé mais sans effet. Jamais l'agent natif.
+    set-component-enabled: func(id: component-id, enabled: bool) -> result<string, string>;
+    /// Depuis un dossier sous `~` qui contient un `hubio.toml` ; le même id
+    /// externe en version plus grande est une mise à jour.
+    install-component: func(source: string) -> result<string, string>;
+    /// Un composant de l'utilisateur ou externe, jamais un du système.
+    delete-component: func(id: component-id) -> result<_, string>;
+
     /// Un agent déclaratif tel que l'utilisateur le compose.
     record agent-draft {
         name: string,

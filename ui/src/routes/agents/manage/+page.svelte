@@ -7,8 +7,8 @@
 	import {
 		core,
 		type AgentDraft,
-		type Component,
 		type ComponentDetails,
+		type ComponentView,
 		type ToolInfo
 	} from '#lib';
 	import PageBar from '#lib/components/PageBar.svelte';
@@ -44,7 +44,7 @@
 		turns: 15
 	};
 
-	let agents: Component[] = $state([]);
+	let agents: ComponentView[] = $state([]);
 	let outils: ToolInfo[] = $state([]);
 	let choisi: string | null = $state(new URLSearchParams(location.search).get('id'));
 	let detail: ComponentDetails | null = $state(null);
@@ -67,16 +67,19 @@
 		}
 	}
 
-	const origine = (id: string) => (id.startsWith('user.') ? 'user' : 'system');
-	// La liste, les tiens d'abord.
+	// La liste, les tiens d'abord, puis les installés, puis ceux du système
+	// (provenance donnée par le cœur ; les désactivés y sont aussi).
 	const groupes = $derived([
-		{ titre: 'À toi', agents: agents.filter((a) => origine(a.id) === 'user') },
-		{ titre: 'Système', agents: agents.filter((a) => origine(a.id) === 'system') }
+		{ titre: 'À toi', agents: agents.filter((a) => a.origin === 'user') },
+		{ titre: 'Installés', agents: agents.filter((a) => a.origin === 'external') },
+		{ titre: 'Système', agents: agents.filter((a) => a.origin === 'system') }
 	]);
 
 	async function charger() {
-		const c = await core.listComponents();
-		agents = c.filter((c) => c.kind === 'agent').sort((a, b) => a.name.localeCompare(b.name));
+		const o = await core.componentsOverview();
+		agents = o.components
+			.filter((c) => c.kind === 'agent')
+			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	async function voir(id: string) {
@@ -222,6 +225,7 @@
 
 <div class="hb-page">
 	<PageBar title="Agents" note="Les voir, en créer, les modifier.">
+		<a class="hb-btn quiet" href="/components">Tous les composants</a>
 		<button class="hb-btn primary" onclick={nouveau}>
 			<PlusIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Nouvel agent
 		</button>
@@ -241,7 +245,7 @@
 								<AppIcon id={a.id} kind="agent" size="sm" />
 								<span class="min-w-0 flex-1">
 									<span class="hb-row-title">{a.name}</span>
-									<span class="hb-row-meta">{a.id}</span>
+									<span class="hb-row-meta">{a.id}{a.enabled ? '' : ' · désactivé'}</span>
 								</span>
 							</button>
 						{/each}
@@ -366,6 +370,8 @@
 							<p class="hb-text flex items-center gap-1.5">
 								{#if detail.editable}
 									À toi
+								{:else if detail.origin === 'external'}
+									<LockIcon class="size-3" color={ink.muted} /> Installé
 								{:else}
 									<LockIcon class="size-3" color={ink.muted} /> Système
 								{/if}
@@ -385,7 +391,7 @@
 								<CopyIcon class="size-3.5" color={ink.text} /> Dupliquer
 							</button>
 						{/if}
-						{#if detail.editable}
+						{#if detail.editable || detail.origin === 'external'}
 							<button class={['hb-btn', confirmer ? 'danger' : 'quiet']} onclick={supprimer} disabled={occupe}>
 								<Trash2Icon class="size-3.5" color={confirmer ? ink.danger : ink.muted} />
 								{confirmer ? 'Confirmer la suppression' : 'Supprimer'}
@@ -426,7 +432,10 @@
 					{/if}
 					{#if !detail.editable}
 						<p class="hb-hint">
-							Les agents du système ne se modifient pas. Duplique-le pour en faire une version à toi.
+							{detail.origin === 'external'
+								? 'Un agent installé ne se modifie pas ici : il se met à jour en installant une version plus grande (page Composants).'
+								: 'Les agents du système ne se modifient pas.'}
+							Duplique-le pour en faire une version à toi.
 						</p>
 					{/if}
 				{:else}

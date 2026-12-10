@@ -233,6 +233,17 @@ pub struct Core {
     pub(crate) user_agents: Option<std::path::PathBuf>,
     /// Le dossier des apps générées (voir `apps.rs`).
     pub(crate) user_apps: Option<std::path::PathBuf>,
+    /// Le dossier des services installés par l'utilisateur (`components.rs`).
+    pub(crate) user_services: Option<std::path::PathBuf>,
+    /// Les composants désactivés, et le fichier qui les garde.
+    pub(crate) disabled: std::collections::BTreeSet<ComponentId>,
+    pub(crate) components_state: Option<std::path::PathBuf>,
+    /// Les outils de chaque service WASM chargé.
+    pub(crate) service_tools: crate::components::ServiceTools,
+    /// Le dossier personnel (`--home`), pour installer depuis un dossier.
+    pub(crate) home_dir: Option<std::path::PathBuf>,
+    /// Comment le shell isolé des agents s'exécute (`--sandbox`).
+    pub(crate) sandbox_spec: Option<String>,
     /// Les droits approuvés des apps générées.
     pub(crate) app_grants: crate::apps::AppGrants,
     pub(crate) policy: Policy,
@@ -252,7 +263,7 @@ pub struct Core {
     /// Le courtier : outils, racine des données, opérations connues.
     pub(crate) broker: Broker,
     /// Le moteur des composants WASM, créé au premier composant chargé.
-    wasm: Option<hubio_wasm::Runtime>,
+    pub(crate) wasm: Option<hubio_wasm::Runtime>,
     /// Le relais des appels de modèle.
     pub(crate) models: Models,
     /// `<state>/settings.json`, si le cœur a un état sur disque.
@@ -281,7 +292,7 @@ pub(crate) fn budget_reason(dim: Dimension) -> String {
     format!("budget de la tâche épuisé ({})", dim.label())
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -296,6 +307,12 @@ impl Core {
             component_dirs: BTreeMap::new(),
             user_agents: None,
             user_apps: None,
+            user_services: None,
+            disabled: Default::default(),
+            components_state: None,
+            service_tools: Default::default(),
+            home_dir: None,
+            sandbox_spec: None,
             app_grants: Default::default(),
             labels: LabelRules::new(policy.labels.clone()),
             policy,
@@ -327,6 +344,7 @@ impl Core {
             self.seq == 0,
             "le journal doit être ouvert avant toute tâche"
         );
+        self.load_components_state(dir.as_ref());
         let (journal, replay) = Journal::open(dir, retention)?;
         self.journal = journal;
         self.seq = journal::last_seq(&replay.events);
@@ -382,26 +400,14 @@ impl Core {
 
     /// Compile un composant WASM et ajoute ses outils au registre. Tout ou
     /// rien : un outil refusé écarte le composant entier.
-    fn load_wasm(&mut self, dir: &Path, manifest: &Manifest) -> anyhow::Result<()> {
+    pub(crate) fn load_wasm(&mut self, dir: &Path, manifest: &Manifest) -> anyhow::Result<()> {
         if self.wasm.is_none() {
             self.wasm = Some(hubio_wasm::Runtime::new()?);
         }
         let tools = self.wasm.as_ref().expect("créé").load(dir, manifest)?;
-        let registry = std::sync::Arc::get_mut(&mut self.broker.registry).ok_or_else(|| {
-            anyhow::anyhow!(
-                "le registre des outils est déjà en service : charger les composants avant"
-            )
-        })?;
-        for tool in &tools {
-            anyhow::ensure!(
-                registry.get(tool.name()).is_none(),
-                "l'outil {} existe déjà",
-                tool.name()
-            );
-        }
-        for tool in tools {
-            registry.try_add(tool).map_err(|e| anyhow::anyhow!(e))?;
-        }
+        self.check_tool_names(&manifest.id, &tools)?;
+        self.service_tools.insert(manifest.id.clone(), tools);
+        self.rebuild_registry();
         Ok(())
     }
 
@@ -830,7 +836,14 @@ impl Core {
                 Response::ok(json!({"pong": true, "version": env!("CARGO_PKG_VERSION")}))
             }
             Request::Whoami => Response::ok(peer),
-            Request::ListComponents => Response::ok(self.components.values().collect::<Vec<_>>()),
+            // Les composants en service : un composant désactivé n'apparaît
+            // que dans `components_overview`.
+            Request::ListComponents => Response::ok(
+                self.components
+                    .values()
+                    .filter(|m| self.is_enabled(&m.id))
+                    .collect::<Vec<_>>(),
+            ),
             Request::CreateTask {
                 description,
                 budget,
@@ -848,6 +861,10 @@ impl Core {
                     anyhow::ensure!(
                         manifest.kind == hubio_manifest::Kind::Agent,
                         "{agent} n'est pas un agent"
+                    );
+                    anyhow::ensure!(
+                        self.is_enabled(agent),
+                        "{agent} est désactivé : réactive-le depuis la page Composants"
                     );
                 }
                 let id = self.next_task;
@@ -1035,6 +1052,7 @@ impl Core {
                 reason,
             } => {
                 let component = Self::caller(peer, component)?;
+                self.ensure_enabled(&component)?;
                 return self.call_tool(&component, task, op, name, arguments, reason);
             }
             Request::AppTool {
@@ -1044,6 +1062,7 @@ impl Core {
             } => self.app_tool(&app, &name, arguments)?,
             Request::InvokeModel { component, request } => {
                 let component = Self::caller(peer, component)?;
+                self.ensure_enabled(&component)?;
                 return self.invoke_model(&component, request);
             }
             Request::GetSettings => return Ok(self.get_settings()),
@@ -1132,6 +1151,14 @@ impl Core {
             Request::CreateAgent { agent } => Response::ok(self.create_agent(peer, agent)?),
             Request::UpdateAgent { id, agent } => Response::ok(self.update_agent(peer, id, agent)?),
             Request::DeleteAgent { id } => Response::ok(self.delete_agent(peer, id)?),
+            Request::ComponentsOverview => Response::ok(self.components_overview()),
+            Request::SetComponentEnabled { id, enabled } => {
+                Response::ok(self.set_component_enabled(peer, id, enabled)?)
+            }
+            Request::InstallComponent { source } => {
+                Response::ok(self.install_component(peer, &source)?)
+            }
+            Request::DeleteComponent { id } => Response::ok(self.delete_component(peer, id)?),
             Request::ListApps => Response::ok(self.list_apps()),
             Request::ApproveApp { id } => Response::ok(self.approve_app(peer, id)?),
             Request::RevokeApp { id } => Response::ok(self.revoke_app(peer, id)?),
