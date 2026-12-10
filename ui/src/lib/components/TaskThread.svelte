@@ -97,7 +97,13 @@
 				{#if a.approved === undefined}
 					<span class="font-medium">attend ton accord</span>
 				{:else}
-					{a.approved ? (a.resolution === 'for_task' ? 'accordée pour la tâche' : 'accordée') : 'refusée'}
+					{a.approved
+						? a.resolution === 'for_task'
+							? 'accordée pour la tâche'
+							: a.resolution === 'for_context'
+								? 'accordée dans le contexte'
+								: 'accordée'
+						: 'refusée'}
 				{/if}
 			</li>
 		{:else if describe(item.event)}

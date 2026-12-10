@@ -29,6 +29,7 @@ use serde_json::Value;
 pub mod agent;
 pub mod app;
 pub mod component;
+pub mod context;
 mod fs;
 pub mod plan;
 pub mod shell;
@@ -228,6 +229,13 @@ impl Registry {
         registry.add(Arc::new(component::ComponentInstall));
         registry.add(Arc::new(component::ComponentDelete));
         registry.add(Arc::new(component::ComponentList));
+        registry.add(Arc::new(context::ContextList));
+        registry.add(Arc::new(context::ContextGet));
+        registry.add(Arc::new(context::ContextCreate));
+        registry.add(Arc::new(context::ContextUpdate));
+        registry.add(Arc::new(context::ContextAdd));
+        registry.add(Arc::new(context::ContextRemove));
+        registry.add(Arc::new(context::ContextAttachTask));
         for tool in shell::tools() {
             registry.add(tool);
         }

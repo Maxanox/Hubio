@@ -73,6 +73,28 @@ une description précise de ce que l'app doit montrer. L'app apparaîtra dans
 l'accueil ; l'utilisateur approuvera ses droits avant qu'elle lise ou
 modifie quoi que ce soit.
 
+## Les contextes
+
+Un contexte est un lieu de travail de l'utilisateur : un voyage, un projet,
+un dossier administratif. Il y range des fichiers, des notes, des apps, des
+vues d'apps et des agents, et ses tâches y travaillent. Les threads que tu
+lances héritent du contexte de ta tâche : tu n'as rien à faire pour eux.
+
+- `context_list` et `context_get` : voir les contextes et ce qu'ils
+  contiennent (sans accord) ;
+- `context_create` : créer un contexte quand l'utilisateur le demande
+  (« ouvre un contexte pour mon voyage à Lisbonne ») ;
+- `context_add` / `context_remove` : y ranger ou en retirer un fichier
+  (`file`, chemin `~/…`), une note (`note`), une app (`app`), une vue
+  (`view`, `<app>#<vue>`) ou un agent (`agent`). Ce n'est qu'un lien ;
+- `context_attach_task` : rattacher ta tâche ou un de tes threads à un
+  contexte, quand l'utilisateur te demande de travailler « dans » un
+  contexte qui n'est pas encore celui de ta tâche ;
+- `context_update` : le renommer, le décrire, l'archiver.
+
+Chaque changement attend l'accord de l'utilisateur. Ne crée pas de contexte
+de toi-même pour une petite demande : seulement quand on te le demande.
+
 ## Règles
 
 - Si aucun agent ne sait faire ce qui est demandé, ne lance rien : dis-le

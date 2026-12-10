@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 
 pub type TaskId = u64;
 pub type RequestId = u64;
+/// Identifiant d'un contexte, choisi par le cœur à partir de son nom
+/// (`voyage-lisbonne`) et stable même si le contexte est renommé.
+pub type ContextId = String;
 /// Numéro d'événement, unique et croissant pour tout le cœur.
 pub type Seq = u64;
 
@@ -159,6 +162,35 @@ pub enum Resolution {
     /// Pour cette demande, et pour la même capability (ou ce qu'elle couvre)
     /// jusqu'à la fin de la tâche. Un refus d'une règle reste un refus.
     ForTask,
+    /// Pour cette demande, et pour le même agent et la même capability (ou
+    /// ce qu'elle couvre) dans tout le contexte de la tâche : ses autres
+    /// tâches et ses threads, présents et à venir. La tâche doit être dans
+    /// un contexte. Comme `for_task`, ne lève jamais un refus.
+    ForContext,
+}
+
+/// Ce qu'un contexte peut contenir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MemberKind {
+    /// Un fichier ou un dossier sous `~` (`~/Documents/Lisbonne/vol.pdf`).
+    File,
+    /// Une note (un fichier Markdown sous `~`, que l'app Notes ouvre).
+    Note,
+    /// Une app (`org.hubio.notes`).
+    App,
+    /// Une vue d'une app : `<app>#<vue>` (`org.hubio.notes#list`).
+    View,
+    /// Un agent (`org.hubio.file-sorter`).
+    Agent,
+}
+
+/// Un membre d'un contexte : quoi, et lequel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextMember {
+    pub kind: MemberKind,
+    pub target: String,
 }
 
 /// Qui a le droit d'appeler une méthode.
@@ -192,6 +224,9 @@ pub enum Request {
         budget: BudgetSpec,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<ComponentId>,
+        /// Le contexte où la tâche travaille ; ses threads en héritent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<ContextId>,
     },
     /// L'agent chargé d'une tâche la déclare terminée.
     ///
@@ -442,6 +477,67 @@ pub enum Request {
     },
     /// Vérifie le modèle dans le nuage par un tout petit appel.
     TestCloud,
+    /// Les contextes (sans les archivés, sauf `archived`).
+    ListContexts {
+        #[serde(default)]
+        archived: bool,
+    },
+    /// Un contexte : ses membres, ses tâches et threads, ses accords.
+    GetContext {
+        id: ContextId,
+    },
+    /// Crée un contexte vide. Le cœur choisit son identifiant.
+    CreateContext {
+        name: String,
+        #[serde(default)]
+        description: String,
+    },
+    /// Renomme, décrit, archive ou désarchive un contexte. Ce qui est
+    /// absent ne change pas.
+    UpdateContext {
+        id: ContextId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archived: Option<bool>,
+    },
+    /// Supprime un contexte : ses membres ne sont que des liens (aucun
+    /// fichier n'est touché), ses tâches en sortent, ses accords tombent.
+    DeleteContext {
+        id: ContextId,
+    },
+    /// Ajoute un membre à un contexte.
+    AddToContext {
+        id: ContextId,
+        member: ContextMember,
+    },
+    /// Retire un membre d'un contexte (le fichier, l'app ou l'agent restent).
+    RemoveFromContext {
+        id: ContextId,
+        member: ContextMember,
+    },
+    /// Met une tâche (et ses threads) dans un contexte, ou l'en sort
+    /// (`context` absent).
+    SetTaskContext {
+        task: TaskId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<ContextId>,
+    },
+    /// L'utilisateur accorde à un agent une capability dans tout un
+    /// contexte (« demander » devient « autorisé » ; un refus reste un refus).
+    GrantInContext {
+        id: ContextId,
+        component: ComponentId,
+        capability: Capability,
+    },
+    /// Retire un accord « dans ce contexte ».
+    RevokeInContext {
+        id: ContextId,
+        component: ComponentId,
+        capability: Capability,
+    },
 }
 
 /// Un agent déclaratif tel que l'utilisateur le compose : le cœur en fait un
@@ -533,6 +629,16 @@ impl Request {
             Request::GetSettings => "get_settings",
             Request::SetSettings { .. } => "set_settings",
             Request::TestCloud => "test_cloud",
+            Request::ListContexts { .. } => "list_contexts",
+            Request::GetContext { .. } => "get_context",
+            Request::CreateContext { .. } => "create_context",
+            Request::UpdateContext { .. } => "update_context",
+            Request::DeleteContext { .. } => "delete_context",
+            Request::AddToContext { .. } => "add_to_context",
+            Request::RemoveFromContext { .. } => "remove_from_context",
+            Request::SetTaskContext { .. } => "set_task_context",
+            Request::GrantInContext { .. } => "grant_in_context",
+            Request::RevokeInContext { .. } => "revoke_in_context",
         }
     }
 
@@ -575,7 +681,17 @@ impl Request {
             | Request::AppTasks { .. }
             | Request::GetSettings
             | Request::SetSettings { .. }
-            | Request::TestCloud => Audience::User,
+            | Request::TestCloud
+            | Request::ListContexts { .. }
+            | Request::GetContext { .. }
+            | Request::CreateContext { .. }
+            | Request::UpdateContext { .. }
+            | Request::DeleteContext { .. }
+            | Request::AddToContext { .. }
+            | Request::RemoveFromContext { .. }
+            | Request::SetTaskContext { .. }
+            | Request::GrantInContext { .. }
+            | Request::RevokeInContext { .. } => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
             | Request::TaskJournal { .. }
@@ -691,6 +807,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(wait.audience(), Audience::Any);
+        // Les contextes : méthodes de l'utilisateur.
+        let add: Request = serde_json::from_str(
+            r#"{"method":"add_to_context","params":{"id":"lisbonne","member":{"kind":"note","target":"~/Documents/Notes/Lisbonne.md"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(add.audience(), Audience::User);
+        assert_eq!(add.method(), "add_to_context");
+        let r: Request = serde_json::from_str(
+            r#"{"method":"resolve","params":{"request":2,"decision":"for_context"}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            r,
+            Request::Resolve {
+                decision: Some(Resolution::ForContext),
+                ..
+            }
+        ));
         // Le budget : un nombre (ancienne forme) ou un objet.
         let old: Request = serde_json::from_str(
             r#"{"method":"create_task","params":{"description":"t","budget":5}}"#,

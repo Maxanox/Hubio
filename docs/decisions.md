@@ -159,6 +159,38 @@ avant le prototype ».
     invitées, qui s'ajoutent au basculeur. `hubio-shell --app <id>` reste
     pour mettre au point une app seule. Voir [accueil.md](accueil.md).
 
+18. **Les contextes au cœur de Hubio** (paradigme « contextes d'abord »,
+    choisi par Maxence le 10 décembre 2026 pour sortir du bureau ; étape 1
+    sur 5) : le cœur connaît une ressource **contexte**, le lieu de travail
+    de l'utilisateur (un voyage, un projet). Un contexte **possède** son
+    contenu, sinon il ne sert à rien (leçon des Activités de KDE) : des
+    **membres** (fichiers et notes sous `~`, apps, vues d'apps, agents ; de
+    simples liens, rien n'est déplacé), des **tâches et threads** (une tâche
+    porte au plus un contexte, journalisé ; ses threads en héritent ; la
+    déplacer les déplace) et des **accords « dans ce contexte »**. Un accord
+    vaut pour un agent et une capability dans toutes les tâches du
+    contexte ; il vient d'une réponse `for_context` à une demande ou de
+    `grant_in_context`. Comme « pour cette tâche », il ne fait que changer
+    « demander » en « autorisé » : jamais un refus du manifeste ou d'une
+    règle, et les étiquettes durcissent après. L'utilisateur gère tout par
+    des méthodes du cœur (`list_contexts`, `get_context`, `create_context`,
+    `update_context`, `delete_context`, `add_to_context`,
+    `remove_from_context`, `set_task_context`, `grant_in_context`,
+    `revoke_in_context`, ouvertes à l'interface) ; Hubio par les outils
+    `context_*`, gouvernés par `context:<id>:list|read|create|update` :
+    lire est libre, créer, ranger et rattacher demandent l'accord.
+    Supprimer un contexte et y donner un accord restent à l'utilisateur
+    seul. Les contextes sont gardés par le cœur dans
+    `<state>/contexts.json` ; l'identifiant d'un contexte supprimé n'est
+    jamais réutilisé. Points encore ouverts, réglés provisoirement par des
+    choix prudents et faciles à changer : un fichier, une note ou une vue
+    dans **un seul** contexte, une app ou un agent dans plusieurs
+    (`contexts::exclusive`) ; aucun contexte « Système » ni contexte par
+    défaut, les pages Agents, Composants et Réglages ne bougent pas ; le
+    lanceur et le basculeur restent tels quels jusqu'à l'étape 2 ; le mot
+    « contexte » dans le code et l'interface. Voir
+    [contextes.md](contextes.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

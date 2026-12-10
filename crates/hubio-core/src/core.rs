@@ -44,7 +44,8 @@ use crate::labels::{self, LabelRules};
 use crate::models::{ModelTicket, Models};
 use crate::policy::{Decision, Policy, Verdict};
 use crate::protocol::{
-    Audience, Labels, Outcome, Request, RequestId, RequestState, Resolution, Response, Seq, TaskId,
+    Audience, ContextId, Labels, Outcome, Request, RequestId, RequestState, Resolution, Response,
+    Seq, TaskId,
 };
 
 /// Attente longue la plus longue acceptée (au-delà, le client rappelle).
@@ -108,6 +109,14 @@ pub struct Task {
     /// c'est alors un « thread ».
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<TaskId>,
+    /// Le contexte où la tâche travaille (voir [`crate::contexts`]). Ses
+    /// threads en héritent à leur création.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextId>,
+    /// Les accords de ce contexte qui valent pour l'agent de la tâche,
+    /// recopiés par [`Core::sync_context_grants`].
+    #[serde(skip)]
+    pub(crate) context_grants: Vec<Capability>,
     /// Dernier événement du journal de cette tâche.
     pub last: Seq,
     #[serde(skip)]
@@ -268,6 +277,9 @@ pub struct Core {
     pub(crate) models: Models,
     /// `<state>/settings.json`, si le cœur a un état sur disque.
     pub(crate) settings_path: Option<std::path::PathBuf>,
+    /// Les contextes, et `<state>/contexts.json` qui les garde.
+    pub(crate) contexts: crate::contexts::Contexts,
+    pub(crate) contexts_path: Option<std::path::PathBuf>,
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -329,6 +341,8 @@ impl Core {
             wasm: None,
             models: Models::default(),
             settings_path: None,
+            contexts: Default::default(),
+            contexts_path: None,
         }
     }
 
@@ -345,6 +359,7 @@ impl Core {
             "le journal doit être ouvert avant toute tâche"
         );
         self.load_components_state(dir.as_ref());
+        self.load_contexts(dir.as_ref());
         let (journal, replay) = Journal::open(dir, retention)?;
         self.journal = journal;
         self.seq = journal::last_seq(&replay.events);
@@ -355,6 +370,7 @@ impl Core {
             }
             self.events.entry(event.task).or_default().push(event);
         }
+        self.sync_context_grants();
         Ok(self.tasks.len())
     }
 
@@ -643,6 +659,10 @@ impl Core {
                     Value::Null => None,
                     v => Some(serde_json::from_value(v.clone())?),
                 };
+                let context: Option<ContextId> = match &body["context"] {
+                    Value::Null => None,
+                    v => Some(serde_json::from_value(v.clone())?),
+                };
                 let limits: Budget = match body.get("limits") {
                     Some(limits) => serde_json::from_value(limits.clone())?,
                     None => Budget {
@@ -666,6 +686,8 @@ impl Core {
                         suspended: None,
                         agent,
                         parent,
+                        context,
+                        context_grants: Vec::new(),
                         last: event.seq,
                         paused: false,
                         grants: Vec::new(),
@@ -677,6 +699,14 @@ impl Core {
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
+                self.sync_context_grants();
+            }
+            "context_changed" => {
+                self.task_mut(id)?.context = match &body["context"] {
+                    Value::Null => None,
+                    v => Some(serde_json::from_value(v.clone())?),
+                };
+                self.sync_context_grants();
             }
             "capability_requested" => {
                 let r: Requested = serde_json::from_value(body.clone())?;
@@ -721,7 +751,9 @@ impl Core {
                 if matches!(r.state, RequestState::Allowed { .. }) {
                     let task = self.task_mut(id)?;
                     task.reserved = budget::add(&task.reserved, &ONE_ACTION);
-                    if r.decision == Resolution::ForTask {
+                    // « Pour ce contexte » vaut aussi pour la tâche : l'accord
+                    // la suit si elle quitte le contexte.
+                    if matches!(r.decision, Resolution::ForTask | Resolution::ForContext) {
                         for capability in granted {
                             if !task.grants.contains(&capability) {
                                 task.grants.push(capability);
@@ -848,11 +880,18 @@ impl Core {
                 description,
                 budget,
                 agent,
+                context,
             } => {
                 anyhow::ensure!(
                     !description.trim().is_empty(),
                     "la tâche n'a pas de description"
                 );
+                if let Some(c) = &context {
+                    anyhow::ensure!(
+                        !self.context(c)?.archived,
+                        "le contexte {c} est archivé : le ressortir d'abord"
+                    );
+                }
                 if let Some(agent) = &agent {
                     let manifest = self
                         .components
@@ -873,9 +912,9 @@ impl Core {
                 self.emit(
                     id,
                     "task_created",
-                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent}),
+                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "context": context}),
                 )?;
-                self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": description, "budget": limits.actions, "limits": limits, "agent": agent}))?;
+                self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": description, "budget": limits.actions, "limits": limits, "agent": agent, "context": context}))?;
                 Response::ok(self.task(id)?)
             }
             Request::CancelTask { task } => {
@@ -1165,6 +1204,55 @@ impl Core {
             Request::DeleteApp { id } => Response::ok(self.delete_app(peer, id)?),
             Request::AppSession { app } => Response::ok(self.app_session(&app)?),
             Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
+            Request::ListContexts { archived } => Response::ok(self.list_contexts(archived)),
+            Request::GetContext { id } => Response::ok(self.get_context(&id)?),
+            Request::CreateContext { name, description } => {
+                Response::ok(self.create_context(Self::actor(peer), &name, &description)?)
+            }
+            Request::UpdateContext {
+                id,
+                name,
+                description,
+                archived,
+            } => Response::ok(self.update_context(
+                Self::actor(peer),
+                &id,
+                name,
+                description,
+                archived,
+            )?),
+            Request::DeleteContext { id } => {
+                Response::ok(self.delete_context(Self::actor(peer), &id)?)
+            }
+            Request::AddToContext { id, member } => {
+                Response::ok(self.add_to_context(Self::actor(peer), &id, &member)?)
+            }
+            Request::RemoveFromContext { id, member } => {
+                Response::ok(self.remove_from_context(Self::actor(peer), &id, &member)?)
+            }
+            Request::SetTaskContext { task, context } => {
+                Response::ok(self.set_task_context(Self::actor(peer), task, context)?)
+            }
+            Request::GrantInContext {
+                id,
+                component,
+                capability,
+            } => Response::ok(self.grant_in_context(
+                Self::actor(peer),
+                &id,
+                &component,
+                capability,
+            )?),
+            Request::RevokeInContext {
+                id,
+                component,
+                capability,
+            } => Response::ok(self.revoke_in_context(
+                Self::actor(peer),
+                &id,
+                &component,
+                &capability,
+            )?),
         }))
     }
 
@@ -1259,10 +1347,20 @@ impl Core {
         let verdict = policy.evaluate(manifest, capability);
         // « Pour cette tâche » ne lève jamais un refus du manifeste ou d'une
         // règle : seulement « demander ».
-        if verdict.decision == Decision::Ask && t.grants.iter().any(|g| g.covers(capability)) {
+        if verdict.decision != Decision::Ask {
+            verdict
+        } else if t.grants.iter().any(|g| g.covers(capability)) {
             Verdict {
                 decision: Decision::Allow,
                 reason: "autorisée pour cette tâche".into(),
+            }
+        } else if t.context_grants.iter().any(|g| g.covers(capability)) {
+            Verdict {
+                decision: Decision::Allow,
+                reason: format!(
+                    "autorisée dans le contexte {}",
+                    t.context.as_deref().unwrap_or_default()
+                ),
             }
         } else {
             verdict
@@ -1305,6 +1403,20 @@ impl Core {
             "la demande {request} n'attend plus de réponse"
         );
         let task = self.task(pending.task)?;
+        let context = task.context.clone();
+        if decision == Resolution::ForContext {
+            let Some(c) = &context else {
+                anyhow::bail!(
+                    "la tâche {} n'est dans aucun contexte : choisir « pour cette tâche »",
+                    pending.task
+                );
+            };
+            anyhow::ensure!(
+                !self.context(c)?.archived,
+                "le contexte {c} est archivé : choisir « pour cette tâche »"
+            );
+        }
+        let task = self.task(pending.task)?;
         let over = self.over_budget(task);
         let new_state = if decision == Resolution::Deny {
             RequestState::Denied {
@@ -1326,6 +1438,11 @@ impl Core {
                 request,
                 reason: if decision == Resolution::ForTask {
                     "approuvée par l'utilisateur pour toute la tâche".into()
+                } else if decision == Resolution::ForContext {
+                    format!(
+                        "approuvée par l'utilisateur dans tout le contexte « {} »",
+                        self.context_name(context.as_deref().unwrap_or_default())
+                    )
                 } else {
                     "approuvée par l'utilisateur".into()
                 },
@@ -1336,6 +1453,19 @@ impl Core {
             && let Some(dim) = over
         {
             self.limit_reached(pending.task, dim)?;
+        }
+        // L'accord du contexte d'abord : s'il ne peut pas s'enregistrer, la
+        // demande reste en attente.
+        if decision == Resolution::ForContext
+            && matches!(new_state, RequestState::Allowed { .. })
+            && let Some(c) = &context
+        {
+            let granted = if pending.capabilities.is_empty() {
+                vec![pending.capability.clone()]
+            } else {
+                pending.capabilities.clone()
+            };
+            self.add_context_grants(&actor, c, &pending.component, &granted, Some(request))?;
         }
         let body = Resolved {
             request,
@@ -1498,6 +1628,7 @@ mod tests {
             description: "t".into(),
             budget: 1.into(),
             agent: Some("org.hubio.hello".parse().unwrap()),
+            context: None,
         });
         assert!(!resp.ok);
         // Un autre composant ne peut pas agir pour la tâche.
