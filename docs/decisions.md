@@ -177,8 +177,11 @@ avant le prototype ».
     `update_context`, `delete_context`, `add_to_context`,
     `remove_from_context`, `set_task_context`, `grant_in_context`,
     `revoke_in_context`, ouvertes à l'interface) ; Hubio par les outils
-    `context_*`, gouvernés par `context:<id>:list|read|create|update` :
-    lire est libre, créer, ranger et rattacher demandent l'accord.
+    `context_*`, gouvernés par
+    `context:<id>:list|read|create|update|attach` : lire est libre, créer
+    et ranger demandent l'accord, rattacher une tâche (qui lui donne les
+    accords du contexte) est redemandé à chaque fois. Un accord du contexte
+    tombe si l'agent change ou disparaît.
     Supprimer un contexte et y donner un accord restent à l'utilisateur
     seul. Les contextes sont gardés par le cœur dans
     `<state>/contexts.json` ; l'identifiant d'un contexte supprimé n'est

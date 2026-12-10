@@ -11,7 +11,8 @@
 # de l'utilisateur à chaque fois. Il range enfin le travail dans les
 # contextes de l'utilisateur (`context:…`, outils `context_*`) : lister et
 # lire librement ; créer un contexte, y ranger ou en retirer quelque chose,
-# y rattacher une tâche avec son accord (politique par défaut). Il ne
+# y rattacher une tâche avec son accord (politique par défaut ;
+# rattacher, qui donne les accords du contexte, est redemandé à chaque fois). Il ne
 # supprime aucun contexte et n'y donne aucun accord : c'est l'utilisateur.
 id = "org.hubio.assistant"
 name = "Hubio"
@@ -32,6 +33,7 @@ capabilities = [
   "context:*:read",
   "context:new:create",
   "context:*:update",
+  "context:*:attach",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.

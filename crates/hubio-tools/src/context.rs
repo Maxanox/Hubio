@@ -6,7 +6,9 @@
 //! garde les contextes (module `contexts` de `hubio-core`), agit avec les
 //! mêmes méthodes que pour l'utilisateur, après la politique. Par défaut :
 //! lister et lire sont autorisés, créer et modifier demandent l'accord de
-//! l'utilisateur. Aucun outil ne supprime un contexte ni n'y donne d'accord :
+//! l'utilisateur. Rattacher une tâche (`context:<id>:attach`) lui donne les
+//! accords du contexte : c'est redemandé à chaque fois, aucun accord ne le
+//! couvre. Ressortir un contexte archivé reste à l'utilisateur. Aucun outil ne supprime un contexte ni n'y donne d'accord :
 //! c'est l'utilisateur seul.
 
 use hubio_manifest::Capability;
@@ -106,7 +108,7 @@ pub struct UpdateArgs {
     /// Nouvelle description (facultatif).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// true pour archiver le contexte, false pour le ressortir (facultatif).
+    /// true pour archiver le contexte (facultatif ; seul l'utilisateur le ressort).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
 }
@@ -256,7 +258,7 @@ context_tool!(
     "update",
     ToolEffect::Write,
     UpdateArgs,
-    "Renomme, décrit, archive ou ressort un contexte, après l'accord de l'utilisateur.",
+    "Renomme, décrit ou archive un contexte, après l'accord de l'utilisateur. Ressortir un contexte archivé, c'est l'utilisateur seul.",
     |a| a.context
 );
 context_tool!(
@@ -280,10 +282,10 @@ context_tool!(
 context_tool!(
     ContextAttachTask,
     ATTACH_TOOL,
-    "update",
+    "attach",
     ToolEffect::Write,
     AttachArgs,
-    "Rattache ta tâche, ou un thread que tu as lancé, à un contexte (avec ses threads), après l'accord de l'utilisateur. Une tâche déjà dans un autre contexte ne se déplace que par l'utilisateur.",
+    "Rattache ta tâche, ou un thread que tu as lancé, à un contexte (avec ses threads), après l'accord de l'utilisateur, demandé à chaque fois : elle reçoit les accords du contexte. Une tâche ou un thread déjà dans un autre contexte ne se déplace que par l'utilisateur.",
     |a| a.context
 );
 
@@ -322,7 +324,7 @@ mod tests {
                 &ContextAttachTask,
                 json!({"context": "lisbonne", "task": 3})
             ),
-            ["context:lisbonne:update"]
+            ["context:lisbonne:attach"]
         );
         // Identifiants réservés ou mal formés, kind inconnu.
         for bad in ["new", "*", "../x", "Lisbonne", "-a", ""] {

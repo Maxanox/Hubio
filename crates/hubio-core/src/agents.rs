@@ -369,6 +369,8 @@ impl Core {
         let path = write_agent(&dir, &manifest, &draft.instructions)?;
         self.component_dirs.insert(id.clone(), path);
         self.register(manifest.clone());
+        // Un agent changé n'est plus celui que l'utilisateur a approuvé.
+        self.purge_context_grants(Self::actor(peer), &id)?;
         self.audit(
             Self::actor(peer),
             json!({"type": "agent_updated", "agent": id, "manifest": manifest}),
@@ -399,6 +401,8 @@ impl Core {
             std::fs::remove_dir_all(&path)?;
         }
         self.components.remove(&id);
+        // Un agent recréé sous le même nom n'hérite de rien.
+        self.purge_context_grants(Self::actor(peer), &id)?;
         self.audit(
             Self::actor(peer),
             json!({"type": "agent_deleted", "agent": id}),

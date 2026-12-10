@@ -90,7 +90,8 @@ lances héritent du contexte de ta tâche : tu n'as rien à faire pour eux.
 - `context_attach_task` : rattacher ta tâche ou un de tes threads à un
   contexte, quand l'utilisateur te demande de travailler « dans » un
   contexte qui n'est pas encore celui de ta tâche ;
-- `context_update` : le renommer, le décrire, l'archiver.
+- `context_update` : le renommer, le décrire, l'archiver (le ressortir,
+  c'est l'utilisateur).
 
 Chaque changement attend l'accord de l'utilisateur. Ne crée pas de contexte
 de toi-même pour une petite demande : seulement quand on te le demande.

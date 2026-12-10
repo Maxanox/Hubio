@@ -67,8 +67,14 @@ Comme « pour cette tâche », un accord du contexte :
 - passe ensuite par les étiquettes (une tâche non fiable redemande) ;
 - ne vaut que pour l'agent de la tâche (une tâche sans agent n'en profite
   pas) ;
-- suit la tâche : une tâche sortie du contexte perd ses accords du contexte,
-  mais garde l'accord de la demande qu'elle a elle-même obtenue.
+- n'est gardé que par le contexte : le révoquer, archiver le contexte ou en
+  sortir la tâche le retire à toutes ses tâches, y compris celle qui l'a
+  obtenu ;
+- tombe quand l'agent est modifié, mis à jour ou supprimé (un agent recréé
+  sous le même nom n'hérite de rien).
+
+`for_context` est refusé pour un plan (il s'approuve pour la tâche) et pour
+un rattachement à un contexte.
 
 ## Méthodes de l'utilisateur
 
@@ -95,11 +101,20 @@ Toutes ouvertes à l'interface par le pont `hubio://core/` :
 | `context_create` | `context:new:create` | demander |
 | `context_update` | `context:<id>:update` | demander |
 | `context_add`, `context_remove` | `context:<id>:update` | demander |
-| `context_attach_task` | `context:<id>:update` | demander |
+| `context_attach_task` | `context:<id>:attach` | demander, **à chaque fois** |
 
-Hubio (`org.hubio.assistant`) les déclare tous. Il ne peut rattacher que sa
-propre tâche ou un thread qu'il a lancé, et pas une tâche déjà dans un autre
-contexte. Aucun outil ne supprime un contexte ni n'y donne d'accord.
+Hubio (`org.hubio.assistant`) les déclare tous. Rattacher une tâche lui
+donne les accords du contexte : aucun accord « pour la tâche » ou « dans ce
+contexte » ne le couvre, seule une règle écrite par l'utilisateur le peut.
+Hubio ne rattache que sa propre tâche ou un thread qu'il a lancé, et jamais
+une tâche ou un thread déjà dans un autre contexte. Il peut archiver un
+contexte, pas le ressortir (cela réveillerait ses accords). Aucun outil ne
+supprime un contexte ni n'y donne d'accord.
+
+Ce qu'un agent a écrit dans un contexte (nom, description, membres) revient
+aux agents avec l'étiquette `untrusted` : un contexte ne doit pas devenir un
+canal d'injection d'une tâche à l'autre. Limite connue : l'étiquette
+`private` de la tâche qui écrit n'est pas encore reportée.
 
 ## Choix provisoires (points encore ouverts)
 

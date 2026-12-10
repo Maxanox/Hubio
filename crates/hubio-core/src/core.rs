@@ -300,6 +300,10 @@ struct Resolved {
     state: RequestState,
 }
 
+fn is_attach(capability: &Capability) -> bool {
+    capability.kind() == "context" && capability.action() == "attach"
+}
+
 pub(crate) fn budget_reason(dim: Dimension) -> String {
     format!("budget de la tâche épuisé ({})", dim.label())
 }
@@ -699,14 +703,14 @@ impl Core {
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
-                self.sync_context_grants();
+                self.sync_task_grants(id);
             }
             "context_changed" => {
                 self.task_mut(id)?.context = match &body["context"] {
                     Value::Null => None,
                     v => Some(serde_json::from_value(v.clone())?),
                 };
-                self.sync_context_grants();
+                self.sync_task_grants(id);
             }
             "capability_requested" => {
                 let r: Requested = serde_json::from_value(body.clone())?;
@@ -751,9 +755,9 @@ impl Core {
                 if matches!(r.state, RequestState::Allowed { .. }) {
                     let task = self.task_mut(id)?;
                     task.reserved = budget::add(&task.reserved, &ONE_ACTION);
-                    // « Pour ce contexte » vaut aussi pour la tâche : l'accord
-                    // la suit si elle quitte le contexte.
-                    if matches!(r.decision, Resolution::ForTask | Resolution::ForContext) {
+                    // « Pour ce contexte » n'est gardé que par le contexte :
+                    // le révoquer, l'archiver ou en sortir la tâche le retire.
+                    if r.decision == Resolution::ForTask {
                         for capability in granted {
                             if !task.grants.contains(&capability) {
                                 task.grants.push(capability);
@@ -1347,7 +1351,9 @@ impl Core {
         let verdict = policy.evaluate(manifest, capability);
         // « Pour cette tâche » ne lève jamais un refus du manifeste ou d'une
         // règle : seulement « demander ».
-        if verdict.decision != Decision::Ask {
+        // Rattacher une tâche à un contexte lui donne les accords du
+        // contexte : jamais couvert par un accord, toujours redemandé.
+        if verdict.decision != Decision::Ask || is_attach(capability) {
             verdict
         } else if t.grants.iter().any(|g| g.covers(capability)) {
             Verdict {
@@ -1415,6 +1421,19 @@ impl Core {
                 !self.context(c)?.archived,
                 "le contexte {c} est archivé : choisir « pour cette tâche »"
             );
+            // Un plan approuvé pour tout un contexte serait bien trop large.
+            anyhow::ensure!(
+                pending.tool.as_deref() != Some(hubio_tools::plan::PLAN_TOOL),
+                "un plan s'approuve pour la tâche, pas pour tout le contexte"
+            );
+            anyhow::ensure!(
+                !pending
+                    .capabilities
+                    .iter()
+                    .chain([&pending.capability])
+                    .any(is_attach),
+                "un rattachement à un contexte s'approuve une fois"
+            );
         }
         let task = self.task(pending.task)?;
         let over = self.over_budget(task);
@@ -1439,9 +1458,10 @@ impl Core {
                 reason: if decision == Resolution::ForTask {
                     "approuvée par l'utilisateur pour toute la tâche".into()
                 } else if decision == Resolution::ForContext {
+                    let id = context.as_deref().unwrap_or_default();
                     format!(
-                        "approuvée par l'utilisateur dans tout le contexte « {} »",
-                        self.context_name(context.as_deref().unwrap_or_default())
+                        "approuvée par l'utilisateur dans tout le contexte « {} » ({id})",
+                        self.context_name(id)
                     )
                 } else {
                     "approuvée par l'utilisateur".into()
@@ -1472,11 +1492,20 @@ impl Core {
             decision,
             state: new_state.clone(),
         };
-        self.emit(
+        if let Err(e) = self.emit(
             pending.task,
             "request_resolved",
             serde_json::to_value(body)?,
-        )?;
+        ) {
+            // La demande reste en attente : l'accord du contexte ne doit pas
+            // lui survivre.
+            if decision == Resolution::ForContext
+                && let Some(c) = &context
+            {
+                self.drop_request_grants(c, request);
+            }
+            return Err(e);
+        }
         self.audit(
             &actor,
             json!({"type": "resolved", "request": request, "approve": decision != Resolution::Deny, "decision": decision, "state": new_state}),

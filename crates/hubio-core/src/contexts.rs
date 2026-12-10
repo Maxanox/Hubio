@@ -17,8 +17,9 @@
 //!
 //! L'utilisateur gère les contextes par des méthodes du cœur (audience
 //! `User`) ; un agent, par les outils `context_*` gouvernés par les
-//! capabilities `context:<id>:list|read|create|update` (créer et modifier
-//! demandent l'accord par défaut). Supprimer un contexte et y donner des
+//! capabilities `context:<id>:list|read|create|update|attach` (créer et
+//! modifier demandent l'accord par défaut ; rattacher une tâche, qui lui
+//! donne les accords du contexte, est redemandé à chaque fois). Supprimer un contexte et y donner des
 //! accords restent à l'utilisateur seul.
 //!
 //! Les contextes sont gardés par le cœur dans `<state>/contexts.json` (en
@@ -97,6 +98,10 @@ pub struct Context {
     pub members: Vec<Member>,
     #[serde(default)]
     pub grants: Vec<ContextGrant>,
+    /// Un agent a écrit dans ce contexte (nom, description, membres) : ce
+    /// qu'il contient est alors rendu aux agents comme non fiable.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub agent_written: bool,
 }
 
 /// Ce que le cœur garde sur disque.
@@ -236,7 +241,15 @@ impl Core {
     /// son agent (`Task::context_grants`, lu par `evaluate_unlabeled`). Une
     /// tâche sans agent n'en reçoit aucun ; un contexte archivé non plus.
     pub(crate) fn sync_context_grants(&mut self) {
-        for task in self.tasks.values_mut() {
+        let ids: Vec<TaskId> = self.tasks.keys().copied().collect();
+        for id in ids {
+            self.sync_task_grants(id);
+        }
+    }
+
+    /// [`Core::sync_context_grants`] pour une seule tâche.
+    pub(crate) fn sync_task_grants(&mut self, id: TaskId) {
+        if let Some(task) = self.tasks.get_mut(&id) {
             task.context_grants = match (&task.context, &task.agent) {
                 (Some(ctx), Some(agent)) => self
                     .contexts
@@ -254,6 +267,43 @@ impl Core {
                 _ => Vec::new(),
             };
         }
+    }
+
+    /// Retire tous les accords donnés à un composant, dans tous les
+    /// contextes : à sa modification, sa mise à jour ou sa suppression.
+    pub(crate) fn purge_context_grants(
+        &mut self,
+        actor: &str,
+        component: &ComponentId,
+    ) -> anyhow::Result<()> {
+        let mut purged = Vec::new();
+        for c in self.contexts.contexts.values_mut() {
+            let before = c.grants.len();
+            c.grants.retain(|g| &g.component != component);
+            if c.grants.len() != before {
+                purged.push(c.id.clone());
+            }
+        }
+        if purged.is_empty() {
+            return Ok(());
+        }
+        self.save_contexts()?;
+        self.sync_context_grants();
+        self.audit(
+            actor,
+            json!({"type": "context_grants_purged", "component": component, "contexts": purged}),
+        )
+    }
+
+    /// Retire les accords venus d'une demande (sa résolution a échoué).
+    pub(crate) fn drop_request_grants(&mut self, id: &str, request: RequestId) {
+        if let Some(c) = self.contexts.contexts.get_mut(id) {
+            c.grants.retain(|g| g.request != Some(request));
+        }
+        if let Err(e) = self.save_contexts() {
+            eprintln!("hubiod : contexts.json non réécrit ({e})");
+        }
+        self.sync_context_grants();
     }
 
     /// Le nom d'un contexte pour les raisons affichées.
@@ -323,8 +373,15 @@ impl Core {
         let name = check_name(name)?;
         let description = check_description(description)?;
         let base = slug(&name);
+        // Jamais un identifiant déjà vu : ni vivant, ni retiré, ni porté par
+        // une tâche du journal (si `contexts.json` a été perdu).
         let taken = |id: &str| {
-            self.contexts.contexts.contains_key(id) || self.contexts.retired.contains(id)
+            self.contexts.contexts.contains_key(id)
+                || self.contexts.retired.contains(id)
+                || self
+                    .tasks
+                    .values()
+                    .any(|t| t.context.as_deref() == Some(id))
         };
         let mut id = base.clone();
         let mut n = 2;
@@ -345,6 +402,7 @@ impl Core {
                 created_by: actor.to_owned(),
                 members: Vec::new(),
                 grants: Vec::new(),
+                agent_written: actor != "user",
             },
         );
         if let Err(e) = self.save_contexts() {
@@ -377,6 +435,9 @@ impl Core {
             }
             if let Some(a) = archived {
                 c.archived = a;
+            }
+            if actor != "user" && (name.is_some() || description.is_some()) {
+                c.agent_written = true;
             }
             Ok(())
         })?;
@@ -507,8 +568,10 @@ impl Core {
             added_ms: now_ms(),
             added_by: actor.to_owned(),
         };
+        let by_agent = actor != "user";
         self.change_context(id, |c| {
             c.members.push(entry);
+            c.agent_written |= by_agent;
             Ok(())
         })?;
         self.audit(
@@ -596,7 +659,11 @@ impl Core {
                     ctx.updated_ms = now_ms();
                 }
             }
-            self.save_contexts()?;
+            // Seule la date de changement est en jeu : les tâches ont bougé
+            // (journalisé), l'appel ne doit pas échouer pour si peu.
+            if let Err(e) = self.save_contexts() {
+                eprintln!("hubiod : contexts.json non réécrit ({e})");
+            }
             self.audit(
                 actor,
                 json!({"type": "task_context_set", "task": task, "context": context, "tasks": moved}),
@@ -699,13 +766,21 @@ impl Core {
     ) -> Result<ToolRun, ToolError> {
         let actor = caller.to_string();
         let invalid = |e: anyhow::Error| ToolError::Invalid(format!("{e:#}"));
+        let mut labels = Labels::default();
         let out = match name {
             tools::LIST_TOOL => {
                 tools::NoArgs::parse(args)?;
+                // Ce qu'un agent a écrit est rendu comme non fiable.
+                labels.untrusted = self
+                    .contexts
+                    .contexts
+                    .values()
+                    .any(|c| !c.archived && c.agent_written);
                 self.list_contexts(false)
             }
             tools::GET_TOOL => {
                 let r = tools::ContextRef::parse(args)?;
+                labels.untrusted = self.context(&r.context).map_err(invalid)?.agent_written;
                 self.get_context(&r.context).map_err(invalid)?
             }
             tools::CREATE_TOOL => {
@@ -715,6 +790,14 @@ impl Core {
             }
             tools::UPDATE_TOOL => {
                 let a = tools::UpdateArgs::parse(args)?;
+                // Ressortir un contexte archivé réveille ses accords : c'est
+                // l'utilisateur seul.
+                if a.archived == Some(false) && self.context(&a.context).map_err(invalid)?.archived
+                {
+                    return Err(ToolError::Invalid(
+                        "seul l'utilisateur ressort un contexte archivé".into(),
+                    ));
+                }
                 self.update_context(&actor, &a.context, a.name, a.description, a.archived)
                     .map_err(invalid)?
             }
@@ -750,6 +833,17 @@ impl Core {
                     )));
                 }
                 self.context(&a.context).map_err(invalid)?;
+                // Les threads déjà placés ailleurs, par l'utilisateur, ne
+                // suivent pas sans lui.
+                if let Some(other) = self.with_threads(a.task).into_iter().find(|id| {
+                    self.tasks
+                        .get(id)
+                        .is_some_and(|t| t.context.as_ref().is_some_and(|c| c != &a.context))
+                }) {
+                    return Err(ToolError::Invalid(format!(
+                        "le thread {other} est dans un autre contexte : seul l'utilisateur le déplace"
+                    )));
+                }
                 self.set_task_context(&actor, a.task, Some(a.context))
                     .map_err(invalid)?
             }
@@ -761,7 +855,7 @@ impl Core {
         };
         Ok(ToolRun {
             output: out.to_string(),
-            labels: Labels::default(),
+            labels,
             undo: None,
         })
     }
@@ -1247,6 +1341,20 @@ mod tests {
         let c = core.context("lisbonne").unwrap();
         assert_eq!(c.created_by, "org.hubio.assistant");
 
+        // Appeler un outil, et l'approuver une fois s'il le demande.
+        let approved = |core: &mut Core, task: u64, op: &str, name: &str, args: Value| {
+            let first = call_tool(core, &hubio, task, op, name, args.clone());
+            if first["status"] != "pending" {
+                return first;
+            }
+            user(
+                core,
+                "resolve",
+                json!({"request": first["request"], "decision": "once"}),
+            );
+            call_tool(core, &hubio, task, op, name, args)
+        };
+
         let attach = json!({"context": "lisbonne", "task": t});
         let pending = call_tool(
             &mut core,
@@ -1262,15 +1370,36 @@ mod tests {
             "resolve",
             json!({"request": pending["request"], "decision": "for_task"}),
         );
-        let done = call_tool(&mut core, &hubio, t, "3", "context_attach_task", attach);
+        let done = call_tool(
+            &mut core,
+            &hubio,
+            t,
+            "3",
+            "context_attach_task",
+            attach.clone(),
+        );
         assert_eq!(done["status"], "done", "{done}");
         assert_eq!(core.task(t).unwrap().context.as_deref(), Some("lisbonne"));
+        // Même accordé « pour la tâche », rattacher redemande ; et cela ne
+        // s'approuve jamais pour tout le contexte.
+        let again = call_tool(&mut core, &hubio, t, "3b", "context_attach_task", attach);
+        assert_eq!(again["status"], "pending", "{again}");
+        let err = user_err(
+            &mut core,
+            "resolve",
+            json!({"request": again["request"], "decision": "for_context"}),
+        );
+        assert!(err.contains("une fois"), "{err}");
+        user(
+            &mut core,
+            "resolve",
+            json!({"request": again["request"], "decision": "deny"}),
+        );
 
         // Pas la tâche d'un autre.
         let other = task(&mut core, "org.hubio.file-sorter", None);
-        let bad = call_tool(
+        let bad = approved(
             &mut core,
-            &hubio,
             t,
             "4",
             "context_attach_task",
@@ -1279,11 +1408,9 @@ mod tests {
         assert_eq!(bad["output"]["is_error"], true, "{bad}");
         assert_eq!(core.task(other).unwrap().context, None);
 
-        // Ranger une note : couvert par l'accord « pour cette tâche » de
-        // context:lisbonne:update.
-        let added = call_tool(
+        // Ranger une note, avec accord.
+        let added = approved(
             &mut core,
-            &hubio,
             t,
             "5",
             "context_add",
@@ -1294,6 +1421,80 @@ mod tests {
             core.context("lisbonne").unwrap().members[0].added_by,
             "org.hubio.assistant"
         );
+        // Ce qu'un agent a écrit revient non fiable.
+        let got = call_tool(
+            &mut core,
+            &hubio,
+            t,
+            "6",
+            "context_get",
+            json!({"context": "lisbonne"}),
+        );
+        assert_eq!(got["output"]["labels"]["untrusted"], true, "{got}");
+
+        // Archiver, oui ; ressortir, l'utilisateur seul. (Une autre tâche :
+        // celle-ci est devenue non fiable.)
+        let t2 = task(&mut core, "org.hubio.assistant", None);
+        let arch = approved(
+            &mut core,
+            t2,
+            "7",
+            "context_update",
+            json!({"context": "lisbonne", "archived": true}),
+        );
+        assert_eq!(arch["status"], "done", "{arch}");
+        let back = approved(
+            &mut core,
+            t2,
+            "8",
+            "context_update",
+            json!({"context": "lisbonne", "archived": false}),
+        );
+        assert_eq!(back["output"]["is_error"], true, "{back}");
+        assert!(core.context("lisbonne").unwrap().archived);
+
+        // Un thread placé ailleurs par l'utilisateur ne suit pas.
+        let t3 = task(&mut core, "org.hubio.assistant", None);
+        let out = approved(
+            &mut core,
+            t3,
+            "d",
+            "task_delegate",
+            json!({"agent": "org.hubio.file-sorter", "description": "Range"}),
+        );
+        let child = serde_json::from_str::<Value>(out["output"]["content"].as_str().unwrap())
+            .unwrap()["thread"]
+            .as_u64()
+            .unwrap();
+        user(&mut core, "create_context", json!({"name": "Impôts"}));
+        user(&mut core, "create_context", json!({"name": "Maison"}));
+        user(
+            &mut core,
+            "set_task_context",
+            json!({"task": child, "context": "impots"}),
+        );
+        let bad = approved(
+            &mut core,
+            t3,
+            "a",
+            "context_attach_task",
+            json!({"context": "maison", "task": t3}),
+        );
+        assert_eq!(bad["output"]["is_error"], true, "{bad}");
+        assert_eq!(core.task(child).unwrap().context.as_deref(), Some("impots"));
+        assert_eq!(core.task(t3).unwrap().context, None);
+
+        // Les accords d'un agent tombent quand il est modifié ou supprimé.
+        user(
+            &mut core,
+            "grant_in_context",
+            json!({"id": "maison", "component": "org.hubio.file-sorter", "capability": "fs:~/Downloads:move"}),
+        );
+        assert_eq!(core.context("maison").unwrap().grants.len(), 1);
+        core.purge_context_grants("user", &"org.hubio.file-sorter".parse().unwrap())
+            .unwrap();
+        assert!(core.context("maison").unwrap().grants.is_empty());
+
         // Un agent qui ne déclare pas context:* ne voit pas ces outils.
         let s = task(&mut core, "org.hubio.file-sorter", None);
         let tools = run(

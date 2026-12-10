@@ -581,6 +581,9 @@ impl Core {
                 self.register(manifest.clone());
             }
         }
+        if previous.is_some() {
+            self.purge_context_grants(Self::actor(peer), &id)?;
+        }
         self.audit(
             Self::actor(peer),
             json!({"type": if previous.is_some() { "component_updated" } else { "component_installed" },
