@@ -36,6 +36,8 @@ export interface Task {
 	/** La dimension épuisée quand la tâche est suspendue faute de budget. */
 	exhausted?: Dimension;
 	agent?: string;
+	/** La tâche de l'orchestrateur qui a lancé celle-ci : c'est alors un « thread ». */
+	parent?: number;
 	/** Dernier événement du journal de la tâche. */
 	last: number;
 	/** Autorisations « pour cette tâche ». */

@@ -82,6 +82,19 @@ avant le prototype ».
     Les services de confiance restent natifs ; les apps Linux classiques
     seront des invitées en conteneur. Voir [composants-wasm.md](composants-wasm.md).
 
+14. **L'agent natif et les threads** (demandé par Maxence le 10 décembre
+    2026) : l'accueil est centré sur un agent natif, « Hubio »
+    (`org.hubio.assistant`), à qui l'on parle. C'est un orchestrateur : il
+    détient `task:*:delegate` et n'a aucun accès aux fichiers. Il lance des
+    **threads**, des tâches filles (`parent`) confiées à d'autres agents, par
+    l'outil `task_delegate` (et `agents_list` pour savoir à qui). Ces deux
+    outils sont calculés par le cœur. Déléguer est autorisé par défaut :
+    l'agent qui reçoit le thread agit avec ses propres droits et les
+    approbations de l'utilisateur ; une tâche non fiable ne délègue jamais ;
+    pas de délégation en chaîne (un orchestrateur ne confie rien à un autre
+    orchestrateur). Budget d'un thread : 20 actions par défaut, 50 au plus,
+    compté à part de celui de l'orchestrateur. Voir [accueil.md](accueil.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

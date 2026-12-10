@@ -76,14 +76,14 @@ for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 # Les agents déclaratifs (hubio.toml + AGENTS.md) : la boucle de Hubio, dans
 # hubio-agent-run. Ils n'ont pas accès au dossier de démo : c'est le cœur qui
 # exécute leurs outils.
-for agent in org.hubio.file-sorter org.hubio.note-taker; do
+for agent in org.hubio.assistant org.hubio.file-sorter org.hubio.note-taker; do
   HUBIO_SOCKET="$socket" "$root/target/debug/hubio-agent-run" --component "$agent" \
     --components "$root/components" &
   pids+=($!)
 done
 
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
-echo "Créez une tâche confiée à « Rangement de fichiers », puis approuvez les demandes."
+echo "Demandez à Hubio, depuis l'accueil : « Range mes téléchargements », puis approuvez les demandes du thread."
 shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
   --ui "$root/ui/build" --components "$root/components")
 if [[ $mode == compositeur ]]; then

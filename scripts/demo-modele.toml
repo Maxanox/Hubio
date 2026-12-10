@@ -1,17 +1,41 @@
 # Modèle simulé de scripts/demo.sh, quand aucun vrai modèle n'est donné
-# (HUBIO_MODEL). Il joue une tâche de rangement des fichiers de démo :
+# (HUBIO_MODEL). Hubio, l'agent natif, confie le rangement à un thread ;
+# le rangeur y joue une tâche de rangement des fichiers de démo :
 # lister, proposer un plan de trois déplacements (une seule approbation),
 # les faire, conclure. Pour un vrai modèle local :
 #   llama-server -m modele.gguf --jinja --port 8080 &
 #   HUBIO_MODEL=http://127.0.0.1:8080 scripts/demo.sh
 
+# Hubio, l'agent natif (orchestrateur) : il ne sert que les requêtes qui
+# offrent task_delegate. Il lance un thread confié au rangeur, puis répond.
 [[reply]]
+for_tool = "task_delegate"
+text = "Je regarde quels agents peuvent t'aider."
+[[reply.tool_call]]
+name = "agents_list"
+arguments = '{}'
+
+[[reply]]
+for_tool = "task_delegate"
+text = "Rangement de fichiers sait faire ça : je lui confie la tâche."
+[[reply.tool_call]]
+name = "task_delegate"
+arguments = '{"agent": "org.hubio.file-sorter", "description": "Range mes téléchargements dans Documents", "budget": 20}'
+
+[[reply]]
+for_tool = "task_delegate"
+text = "J'ai lancé un thread confié à Rangement de fichiers pour ranger tes téléchargements. Il te demandera ton accord avant de déplacer quoi que ce soit (modèle simulé de la démo)."
+
+# Le rangeur (seul à offrir fs_move).
+[[reply]]
+for_tool = "fs_move"
 text = "Je regarde ce qu'il y a dans les téléchargements."
 [[reply.tool_call]]
 name = "fs_list"
 arguments = '{"dir": "~/Downloads"}'
 
 [[reply]]
+for_tool = "fs_move"
 text = "Je propose de ranger les deux PDF et l'image."
 [[reply.tool_call]]
 name = "plan_propose"
@@ -22,6 +46,7 @@ arguments = '''{"summary": "Ranger 2 PDF et 1 image dans Documents", "steps": [
 ]}'''
 
 [[reply]]
+for_tool = "fs_move"
 text = "Plan approuvé, je range."
 [[reply.tool_call]]
 name = "fs_move"
@@ -34,4 +59,5 @@ name = "fs_move"
 arguments = '{"from": "~/Downloads/vacances.jpg", "to_dir": "~/Documents/Images"}'
 
 [[reply]]
+for_tool = "fs_move"
 text = "Rangé : facture-edf.pdf et rapport-stage.pdf dans Documents/PDF, vacances.jpg dans Documents/Images. Laissés en place : playlist.mp3, notes.md, archive.zip (modèle simulé de la démo)."

@@ -17,9 +17,17 @@
 //! [[reply]]
 //! error = "surcharge"
 //! retryable = true
+//!
+//! [[reply]]
+//! # Seulement pour une requête qui offre cet outil (un agent précis,
+//! # quand plusieurs agents partagent le même modèle simulé).
+//! for_tool = "task_delegate"
+//! text = "Je lance un thread."
 //! ```
 //!
-//! Quand le script est épuisé, la dernière réponse est rejouée.
+//! Chaque requête reçoit la première réponse du script qui lui convient.
+//! Quand il n'en reste plus, la dernière réponse servie qui convient est
+//! rejouée.
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -52,6 +60,16 @@ pub struct ScriptedReply {
     error: Option<String>,
     #[serde(default)]
     retryable: bool,
+    #[serde(default)]
+    for_tool: Option<String>,
+}
+
+impl ScriptedReply {
+    fn fits(&self, tools: &[String]) -> bool {
+        self.for_tool
+            .as_ref()
+            .is_none_or(|t| tools.iter().any(|n| n == t))
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -65,7 +83,8 @@ pub struct Scripted {
     /// Nom du fournisseur dans la configuration.
     provider: String,
     info: [ModelInfo; 1],
-    replies: Mutex<(VecDeque<ScriptedReply>, Option<ScriptedReply>, u32)>,
+    /// Les réponses à servir, celles déjà servies, et le nombre d'appels.
+    replies: Mutex<(VecDeque<ScriptedReply>, Vec<ScriptedReply>, u32)>,
 }
 
 impl Scripted {
@@ -75,7 +94,7 @@ impl Scripted {
         Ok(Self {
             provider: info.provider.clone(),
             info: [info],
-            replies: Mutex::new((script.replies.into(), None, 0)),
+            replies: Mutex::new((script.replies.into(), Vec::new(), 0)),
         })
     }
 
@@ -85,16 +104,22 @@ impl Scripted {
         Self::from_toml(info, &text)
     }
 
-    fn next(&self) -> (ScriptedReply, u32) {
+    fn next(&self, tools: &[String]) -> (ScriptedReply, u32) {
         let mut guard = self.replies.lock().unwrap_or_else(|e| e.into_inner());
-        let (queue, last, count) = &mut *guard;
+        let (queue, served, count) = &mut *guard;
         *count += 1;
-        let reply = match queue.pop_front() {
-            Some(r) => {
-                *last = Some(r.clone());
+        let reply = match queue.iter().position(|r| r.fits(tools)) {
+            Some(i) => {
+                let r = queue.remove(i).expect("position valide");
+                served.push(r.clone());
                 r
             }
-            None => last.clone().unwrap_or_default(),
+            None => served
+                .iter()
+                .rev()
+                .find(|r| r.fits(tools))
+                .cloned()
+                .unwrap_or_default(),
         };
         (reply, *count)
     }
@@ -114,7 +139,8 @@ impl ModelProvider for Scripted {
         request: &'a ChatRequest,
     ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
         Box::pin(async move {
-            let (reply, n) = self.next();
+            let tools: Vec<String> = request.tools.iter().map(|t| t.name.clone()).collect();
+            let (reply, n) = self.next(&tools);
             let input = request.estimated_input();
             if let Some(expected) = &reply.expect {
                 let last = request.messages.last().map(|m| {
@@ -180,5 +206,44 @@ impl ModelProvider for Scripted {
                 location: self.info[0].location,
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Location, Tier};
+
+    #[test]
+    fn chaque_agent_recoit_ses_reponses() {
+        let info = ModelInfo {
+            id: "m".into(),
+            provider: "p".into(),
+            tiers: vec![Tier::Small],
+            location: Location::Local,
+            context_window: 0,
+            tools: true,
+            price_in: 0,
+            price_out: 0,
+        };
+        let script = r#"
+[[reply]]
+text = "rangeur 1"
+[[reply]]
+for_tool = "task_delegate"
+text = "hubio 1"
+[[reply]]
+text = "rangeur 2"
+"#;
+        let s = Scripted::from_toml(info, script).unwrap();
+        let hubio = ["agents_list".to_owned(), "task_delegate".to_owned()];
+        let rangeur = ["fs_list".to_owned()];
+        // Hubio prend la première réponse qui lui convient (sans filtre).
+        assert_eq!(s.next(&rangeur).0.text, "rangeur 1");
+        assert_eq!(s.next(&hubio).0.text, "hubio 1");
+        assert_eq!(s.next(&rangeur).0.text, "rangeur 2");
+        // Script épuisé : la dernière réponse servie qui convient.
+        assert_eq!(s.next(&hubio).0.text, "rangeur 2");
+        assert_eq!(s.next(&rangeur).0.text, "rangeur 2");
     }
 }

@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use hubio_manifest::{Capability, ComponentId, Manifest};
 use hubio_tools::plan::{PLAN_TOOL, Plan};
+use hubio_tools::task::{AGENTS_TOOL, DELEGATE_TOOL, Delegate};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -622,6 +623,13 @@ impl Core {
         ticket: &ToolTicket,
         outcome: TicketOutcome,
     ) -> anyhow::Result<ToolState> {
+        // Les outils d'orchestration sont calculés ici, par le cœur.
+        let outcome = match outcome {
+            TicketOutcome::Ran(Ok(_)) if self.is_core_tool(ticket.tool.name()) => {
+                TicketOutcome::Ran(self.run_core_tool(ticket))
+            }
+            other => other,
+        };
         let (content, is_error, labels, undo, indeterminate) = match outcome {
             TicketOutcome::Ran(Ok(run)) => (run.output, false, run.labels, run.undo, false),
             TicketOutcome::Ran(Err(e)) => (e.to_string(), true, Labels::default(), None, false),
@@ -683,6 +691,88 @@ impl Core {
             }
         } else {
             ToolState::Done { output }
+        })
+    }
+
+    fn is_core_tool(&self, name: &str) -> bool {
+        name == AGENTS_TOOL || name == DELEGATE_TOOL
+    }
+
+    /// Exécute un outil d'orchestration, sous verrou : il ne touche qu'à
+    /// l'état du cœur (composants, tâches).
+    fn run_core_tool(&mut self, ticket: &ToolTicket) -> Result<ToolRun, ToolError> {
+        let caller = self
+            .requests
+            .get(&ticket.request)
+            .map(|(p, _)| p.component.clone())
+            .ok_or_else(|| ToolError::Failed("demande inconnue".into()))?;
+        let json_output = |value: Value| ToolRun {
+            output: value.to_string(),
+            labels: Labels::default(),
+            undo: None,
+        };
+        match ticket.tool.name() {
+            AGENTS_TOOL => Ok(json_output(Value::Array(
+                self.delegable_agents(&caller)
+                    .map(|m| json!({"agent": m.id, "name": m.name, "provides": m.provides}))
+                    .collect(),
+            ))),
+            DELEGATE_TOOL => {
+                let d = Delegate::parse(&ticket.arguments)?;
+                let known = || {
+                    self.delegable_agents(&caller)
+                        .map(|m| m.id.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                let agent: ComponentId = d
+                    .agent
+                    .parse()
+                    .map_err(|_| ToolError::Invalid(format!("agent invalide : {}", d.agent)))?;
+                if !self.delegable_agents(&caller).any(|m| m.id == agent) {
+                    return Err(ToolError::Invalid(format!(
+                        "on ne peut pas confier de tâche à {agent} ; agents possibles : {}",
+                        known()
+                    )));
+                }
+                let id = self.next_task;
+                let limits = budget::Budget {
+                    actions: d.budget(),
+                    ..budget::Budget::default()
+                };
+                let hash = self
+                    .journal
+                    .put_blob(&d.description)
+                    .map_err(|e| ToolError::Failed(e.to_string()))?;
+                self.emit(
+                    id,
+                    "task_created",
+                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task}),
+                )
+                .map_err(|e| ToolError::Failed(e.to_string()))?;
+                self.audit(
+                    caller.as_str(),
+                    json!({"type": "task_created", "task": id, "parent": ticket.task, "description": d.description, "budget": limits.actions, "limits": limits, "agent": agent}),
+                )
+                .map_err(|e| ToolError::Failed(e.to_string()))?;
+                Ok(json_output(
+                    json!({"thread": id, "agent": agent, "budget": limits.actions, "state": "running"}),
+                ))
+            }
+            other => Err(ToolError::Failed(format!(
+                "outil du cœur inconnu : {other}"
+            ))),
+        }
+    }
+
+    /// Les agents à qui `caller` peut confier une tâche : les autres agents,
+    /// sauf les orchestrateurs (pas de délégation en chaîne).
+    fn delegable_agents<'a>(
+        &'a self,
+        caller: &'a ComponentId,
+    ) -> impl Iterator<Item = &'a Manifest> + 'a {
+        self.components.values().filter(move |m| {
+            m.kind == hubio_manifest::Kind::Agent && &m.id != caller && !m.is_orchestrator()
         })
     }
 
@@ -884,6 +974,82 @@ mod tests {
 
     fn move_a() -> Value {
         json!({"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"})
+    }
+
+    /// L'orchestrateur liste les agents et lance un thread : une tâche
+    /// fille confiée à un autre agent, qui garde ses propres règles.
+    #[test]
+    fn the_orchestrator_launches_threads() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let parent = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Range mes téléchargements", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let call = |core: &mut Core, op: &str, name: &str, args: Value| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": parent, "op": op, "name": name, "arguments": args, "reason": "orchestrer"}}),
+            )
+        };
+
+        let listed = call(&mut core, "1", AGENTS_TOOL, json!({}));
+        assert_eq!(listed["status"], "done", "{listed}");
+        let agents = listed["output"]["content"].as_str().unwrap();
+        assert!(agents.contains("org.hubio.file-sorter"));
+        // Ni lui-même, ni un autre orchestrateur.
+        assert!(!agents.contains("org.hubio.assistant"));
+
+        let args = json!({"agent": "org.hubio.file-sorter", "description": "Range ~/Downloads", "budget": 5});
+        let launched = call(&mut core, "2", DELEGATE_TOOL, args.clone());
+        assert_eq!(launched["status"], "done", "{launched}");
+        let out: Value =
+            serde_json::from_str(launched["output"]["content"].as_str().unwrap()).unwrap();
+        let child = out["thread"].as_u64().unwrap();
+        let t = core.task(child).unwrap();
+        assert_eq!(t.parent, Some(parent));
+        assert_eq!(t.agent.as_ref().unwrap().as_str(), "org.hubio.file-sorter");
+        assert_eq!(t.limits.actions, 5);
+        // Rejouer le même op ne relance pas de thread.
+        call(&mut core, "2", DELEGATE_TOOL, args);
+        assert_eq!(core.tasks.len(), 2);
+
+        // Le thread est une tâche ordinaire de l'agent : ses actions
+        // passent par sa politique (déplacer = demander).
+        let moved = call_tool(&mut core, child, "m", "fs_move", move_a());
+        assert_eq!(moved["status"], "pending", "{moved}");
+
+        // Un agent inconnu, ou l'orchestrateur lui-même : refusé.
+        let bad = call(
+            &mut core,
+            "3",
+            DELEGATE_TOOL,
+            json!({"agent": "org.hubio.assistant", "description": "boucle"}),
+        );
+        assert_eq!(bad["output"]["is_error"], true, "{bad}");
+
+        // Au rejeu des journaux, le lien parent est retrouvé.
+        drop(core);
+        let core = open(&f);
+        assert_eq!(core.task(child).unwrap().parent, Some(parent));
+    }
+
+    /// Un agent qui n'est pas orchestrateur ne voit pas ces outils.
+    #[test]
+    fn only_orchestrators_delegate() {
+        let f = fixture();
+        let mut core = open(&f);
+        let task = new_task(&mut core);
+        let r = core.handle_as(
+            &sorter(),
+            serde_json::from_value(json!({"method": "call_tool", "params": {"task": task, "op": "x", "name": DELEGATE_TOOL, "arguments": {"agent": "org.hubio.note-taker", "description": "x"}, "reason": "x"}})).unwrap(),
+        );
+        assert_eq!(r.result.unwrap()["status"], "invalid");
     }
 
     /// Le shell isolé : `shell:sandbox:run` passe par la politique (par

@@ -153,13 +153,14 @@ La vraie interface du prototype, rendue par Servo lors du premier passage de l'e
   <img src="docs/img/ui-shadcn-servo-2026-12-08.png" alt="Interface du prototype Hubio (SvelteKit + shadcn-svelte) rendue par Servo : panneaux Tâches, À approuver et Journal d'audit" width="600">
 </p>
 
-Depuis le 10 décembre 2026, le shell s'ouvre sur un **accueil** : barre
-système, lanceur d'apps et d'agents, « confier à un agent », et basculeur des
-apps ouvertes, chacune dans sa propre fenêtre isolée. Voir
+Depuis le 10 décembre 2026, le shell s'ouvre sur un **accueil** centré sur
+Hubio, l'agent natif : on lui parle, il lance des threads confiés aux autres
+agents, et l'accueil les range par état (t'attendent, en cours, inactifs,
+résolus). Les apps s'ouvrent chacune dans sa propre fenêtre isolée. Voir
 [docs/accueil.md](docs/accueil.md).
 
 <p align="center">
-  <img src="docs/img/accueil-servo-2026-12-10.webp" alt="L'accueil de Hubio rendu par Servo dans le compositeur : heure, recherche, apps, agents et basculeur" width="600">
+  <img src="docs/img/accueil-hubio-servo-2026-12-10.webp" alt="L'accueil de Hubio rendu par Servo : l'agent natif Hubio, sa réponse, et un thread qui attend un accord" width="600">
 </p>
 
 Où en est l'essai Servo : la compilation, l'affichage de `hubio://ui/` et

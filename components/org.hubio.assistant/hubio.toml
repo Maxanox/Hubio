@@ -1,0 +1,23 @@
+# L'agent natif de Hubio : celui qui accueille l'utilisateur et à qui il
+# parle depuis l'accueil. C'est un orchestrateur (il détient
+# `task:*:delegate`) : il ne touche à aucun fichier, il lance des threads,
+# des tâches filles confiées aux autres agents, qui agissent avec leurs
+# propres droits et les approbations de l'utilisateur.
+id = "org.hubio.assistant"
+name = "Hubio"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = [
+  "task:*:delegate",
+  "model:local:invoke",
+]
+provides = ["task:orchestrate"]
+
+[agent]
+tier = "small"
+tools = ["agents_list", "task_delegate"]
+plan = "never"
+
+[agent.limits]
+turns = 8
