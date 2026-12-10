@@ -309,6 +309,18 @@ pub enum Request {
         #[serde(default)]
         reason: String,
     },
+    /// Une app (sa fenêtre, par le shell) appelle un outil de fichiers pour
+    /// l'utilisateur. Le cœur vérifie que chaque capability exigée par
+    /// l'appel est déclarée dans le `hubio.toml` de l'app : ce que l'app
+    /// déclare, l'utilisateur l'a accordé en l'installant. Pas de tâche ni de
+    /// budget : c'est l'utilisateur qui agit, dans l'app. Audité au nom de
+    /// l'app. Outils : ceux de `Registry::for_apps` (fichiers et `fs_save`).
+    AppTool {
+        app: ComponentId,
+        name: String,
+        #[serde(default)]
+        arguments: serde_json::Value,
+    },
     /// Un appel de modèle, relayé par le cœur vers `hubio-modeld`. Rend un
     /// [`crate::model::ModelState`].
     InvokeModel {
@@ -441,6 +453,7 @@ impl Request {
             Request::ExtendBudget { .. } => "extend_budget",
             Request::ListTools { .. } => "list_tools",
             Request::CallTool { .. } => "call_tool",
+            Request::AppTool { .. } => "app_tool",
             Request::InvokeModel { .. } => "invoke_model",
             Request::RequestCapability { .. } => "request_capability",
             Request::RequestStatus { .. } => "request_status",
@@ -481,7 +494,8 @@ impl Request {
             | Request::ToolCatalog
             | Request::CreateAgent { .. }
             | Request::UpdateAgent { .. }
-            | Request::DeleteAgent { .. } => Audience::User,
+            | Request::DeleteAgent { .. }
+            | Request::AppTool { .. } => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
             | Request::TaskJournal { .. }

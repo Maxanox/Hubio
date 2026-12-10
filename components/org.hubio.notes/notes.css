@@ -1,0 +1,149 @@
+/* Thème sombre, aux couleurs de l'accueil. Couleurs en rgb() : Servo 0.8
+   lit oklch, mais rgb() reste le plus sûr pour une app d'exemple. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: system-ui, sans-serif; font-size: 15px;
+  color: rgb(236 236 236); background: rgb(18 18 20);
+}
+.cache { display: none !important; }
+kbd {
+  font-family: inherit; font-size: 0.8em; padding: 0.05rem 0.35rem;
+  border-radius: 0.3rem; border: 1px solid rgb(255 255 255 / 0.25);
+}
+
+#app { display: flex; height: 100%; }
+
+/* ---- Colonne des notes ---- */
+#cote {
+  width: 300px; flex: none; display: flex; flex-direction: column;
+  background: rgb(26 26 29); border-right: 1px solid rgb(255 255 255 / 0.08);
+}
+.entete {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 14px 10px 16px;
+}
+.marque { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; }
+.icone-app {
+  width: 30px; height: 30px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, rgb(245 158 11), rgb(234 88 12));
+}
+.bouton-icone {
+  width: 32px; height: 32px; border-radius: 8px; border: 0; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: rgb(255 255 255 / 0.06);
+}
+.bouton-icone:hover { background: rgb(255 255 255 / 0.12); }
+.recherche {
+  margin: 4px 14px 10px; padding: 0 10px; height: 34px; border-radius: 8px;
+  display: flex; align-items: center; gap: 8px;
+  background: rgb(255 255 255 / 0.05); border: 1px solid rgb(255 255 255 / 0.08);
+}
+.recherche input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  color: rgb(236 236 236); font: inherit; font-size: 14px;
+}
+#liste { flex: 1; overflow-y: auto; padding: 0 8px; }
+.element {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  padding: 10px 10px; margin-bottom: 2px; border: 0; border-radius: 8px;
+  background: transparent; color: inherit; font: inherit;
+}
+.element:hover { background: rgb(255 255 255 / 0.05); }
+.element.actif { background: rgb(245 158 11 / 0.16); }
+.element .t {
+  font-weight: 600; font-size: 14px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.element .e {
+  margin-top: 3px; font-size: 12.5px; line-height: 1.35; color: rgb(160 160 166);
+  max-height: 34px; overflow: hidden;
+}
+.element .nouveau {
+  display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px;
+  font-size: 11px; font-weight: 600; color: rgb(17 17 17); background: rgb(250 204 21);
+}
+.liste-vide { padding: 18px 10px; font-size: 13px; color: rgb(150 150 156); line-height: 1.5; }
+#pied {
+  padding: 10px 16px; font-size: 12px; color: rgb(130 130 136);
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+
+/* ---- Zone principale ---- */
+#principal { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vide { margin: auto; max-width: 420px; padding: 24px; text-align: center; color: rgb(170 170 176); }
+.vide h2 { color: rgb(236 236 236); font-weight: 600; font-size: 20px; }
+.vide p { line-height: 1.55; }
+.discret { font-size: 13px; color: rgb(130 130 136); }
+
+#note { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.barre {
+  display: flex; align-items: center; gap: 8px; padding: 12px 20px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.08);
+}
+.titre-note { flex: 1; min-width: 0; }
+#titre { font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chemin { font-size: 12px; color: rgb(130 130 136); margin-top: 2px; }
+#etat { font-size: 12.5px; color: rgb(160 160 166); margin-right: 4px; }
+.bouton {
+  height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+  font: inherit; font-size: 13.5px; font-weight: 500;
+  color: rgb(236 236 236); background: rgb(255 255 255 / 0.07);
+  border: 1px solid rgb(255 255 255 / 0.1);
+}
+.bouton:hover { background: rgb(255 255 255 / 0.13); }
+.bouton.principal { color: rgb(20 20 20); background: rgb(245 158 11); border-color: rgb(245 158 11); }
+.bouton.danger:hover { color: rgb(254 202 202); background: rgb(239 68 68 / 0.2); }
+
+#apercu { flex: 1; overflow-y: auto; padding: 28px 40px 60px; }
+#editeur {
+  flex: 1; resize: none; border: 0; outline: 0; margin: 0; padding: 28px 40px;
+  background: rgb(18 18 20); color: rgb(236 236 236);
+  font-family: "DejaVu Sans Mono", monospace; font-size: 14px; line-height: 1.6;
+}
+
+/* ---- Rendu Markdown ---- */
+.markdown { line-height: 1.65; max-width: 760px; }
+.markdown h1 { font-size: 28px; margin: 0 0 14px; font-weight: 700; }
+.markdown h2 { font-size: 21px; margin: 26px 0 10px; font-weight: 650; }
+.markdown h3 { font-size: 17px; margin: 22px 0 8px; font-weight: 650; }
+.markdown p { margin: 0 0 12px; }
+.markdown ul, .markdown ol { margin: 0 0 12px; padding-left: 24px; }
+.markdown li { margin: 3px 0; }
+.markdown li.tache { list-style: none; margin-left: -22px; display: flex; gap: 10px; align-items: flex-start; }
+.markdown .case {
+  flex: none; width: 17px; height: 17px; margin-top: 4px; border-radius: 5px; cursor: pointer;
+  border: 2px solid rgb(160 160 166); background: transparent;
+}
+.markdown li.faite .case {
+  border-color: rgb(245 158 11);
+  background: rgb(245 158 11) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='rgb(20,20,20)' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+.markdown li.faite > span:last-child { color: rgb(140 140 146); text-decoration: line-through; }
+.markdown code {
+  font-family: "DejaVu Sans Mono", monospace; font-size: 0.88em;
+  padding: 1px 5px; border-radius: 5px; background: rgb(255 255 255 / 0.08);
+}
+.markdown pre { padding: 12px 14px; border-radius: 8px; background: rgb(255 255 255 / 0.05); overflow-x: auto; }
+.markdown pre code { padding: 0; background: transparent; }
+.markdown blockquote {
+  margin: 0 0 12px; padding: 2px 14px; color: rgb(190 190 196);
+  border-left: 3px solid rgb(245 158 11 / 0.6);
+}
+.markdown hr { border: 0; border-top: 1px solid rgb(255 255 255 / 0.12); margin: 20px 0; }
+.markdown .lien { color: rgb(251 191 36); text-decoration: underline; }
+.markdown table { border-collapse: collapse; margin: 0 0 14px; }
+.markdown th, .markdown td { padding: 6px 12px; border: 1px solid rgb(255 255 255 / 0.12); text-align: left; }
+.markdown th { background: rgb(255 255 255 / 0.05); }
+
+#message {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  padding: 10px 16px; border-radius: 10px; font-size: 13.5px;
+  background: rgb(38 38 42); border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+#message.erreur { color: rgb(254 202 202); border-color: rgb(239 68 68 / 0.5); }
+
+/* Servo 0.8 sélectionne le texte indicatif d'un champ vide qui a le focus. */
+input:placeholder-shown::selection { background: transparent; }

@@ -95,6 +95,21 @@ avant le prototype ».
     orchestrateur). Budget d'un thread : 20 actions par défaut, 50 au plus,
     compté à part de celui de l'orchestrateur. Voir [accueil.md](accueil.md).
 
+15. **Les apps et leurs outils** (demandé par Maxence le 10 décembre 2026,
+    avec une vraie app d'exemple) : une fenêtre d'app appelle le cœur par
+    une seule porte, `hubio://api/<outil>` (méthode `app_tool`). Le pont
+    fixe l'identité de l'app ; le cœur n'exécute que les outils de fichiers
+    (`Registry::for_apps`) dont chaque capability exigée est déclarée dans
+    le `hubio.toml` de l'app. Ce que l'app déclare, l'utilisateur l'a
+    accordé en l'installant : pas de demande d'accord ni de budget, car
+    c'est lui qui agit dans l'app. Les écritures sont auditées au nom de
+    l'app. Un seul outil propre aux apps, `fs_save`, remplace un fichier (la
+    version précédente reste dans `~/.hubio/versions`) ; les agents ne l'ont
+    jamais et n'écrasent toujours rien. App de référence : Notes
+    (`org.hubio.notes`). Limite connue : les fenêtres d'app tournent sous le
+    compte du shell, l'isolement repose donc sur le pont, jusqu'à ce que
+    chaque app ait son unité. Voir [ecrire-une-app.md](ecrire-une-app.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

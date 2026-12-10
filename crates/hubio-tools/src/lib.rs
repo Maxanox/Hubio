@@ -221,6 +221,20 @@ impl Registry {
         registry
     }
 
+    /// Les outils qu'une app peut appeler (méthode `app_tool` du cœur) :
+    /// les outils de fichiers, plus `fs_save`, qui remplace un fichier et
+    /// n'est jamais donné aux agents. Pas de plan, de délégation ni de shell.
+    pub fn for_apps() -> Self {
+        let mut registry = Self {
+            tools: BTreeMap::new(),
+        };
+        for tool in fs::tools() {
+            registry.add(tool);
+        }
+        registry.add(Arc::new(fs::FsSave));
+        registry
+    }
+
     pub fn add(&mut self, tool: Arc<dyn Tool>) {
         self.try_add(tool).expect("outil valide");
     }
