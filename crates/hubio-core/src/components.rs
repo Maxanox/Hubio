@@ -1,0 +1,945 @@
+//! Gérer les composants, les trois sortes ensemble : apps, agents, services.
+//!
+//! - **Voir** (`components_overview`) : chaque composant avec son origine
+//!   (système ou utilisateur), son état (activé, désactivé, à approuver),
+//!   ses droits, et pour un service les outils qu'il fournit ; plus l'état
+//!   des services du système que le cœur connaît (lui-même, `hubio-modeld`,
+//!   le bac à sable du shell des agents).
+//! - **Activer, désactiver** (`set_component_enabled`) : un composant
+//!   désactivé reste installé mais ne sert plus. Une app ne s'ouvre plus,
+//!   un agent ne reçoit plus de tâche (ni de thread), les outils d'un
+//!   service sortent du registre. L'état est gardé par le cœur dans
+//!   `<state>/components.json`. Hubio, l'agent natif, ne se désactive pas.
+//! - **Installer, mettre à jour** (`install_component`) : depuis un dossier
+//!   sous `~` qui contient un `hubio.toml` (et ses fichiers). Le cœur copie
+//!   le dossier dans celui de l'utilisateur qui correspond à sa sorte
+//!   (`--user-apps`, `--user-agents`, `--user-services`). Le même
+//!   identifiant qu'un composant de l'utilisateur, avec une version plus
+//!   grande, est une mise à jour. Un composant du système ne se remplace
+//!   pas. Une app installée n'a aucun droit avant l'approbation de
+//!   l'utilisateur, comme une app générée.
+//! - **Supprimer** (`delete_component`) : un composant créé par
+//!   l'utilisateur ou installé, jamais un du système.
+//!
+//! Trois provenances, quelle que soit la sorte (décision de Maxence) :
+//! `system` (livré avec l'OS), `user` (créé par l'utilisateur, y compris
+//! par un agent à sa demande : agent, app générée) et `external` (installé
+//! depuis une autre source). Un composant externe porte une marque
+//! `.install.json` dans son dossier (source, version, date), écrite par le
+//! cœur ; il ne se modifie pas sur place, il se met à jour en réinstallant
+//! une version plus grande.
+//!
+//! Mêmes contrôles pour l'utilisateur et pour un agent : un agent qui
+//! détient `component:<id>:enable|disable|delete` ou `component:new:install`
+//! passe par les outils `component_*` (module `component` de `hubio-tools`),
+//! que le cœur exécute avec ces mêmes méthodes, après la politique (par
+//! défaut « demander » pour le type `component`). Chaque changement est
+//! audité.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use hubio_manifest::{ComponentId, Kind, Manifest};
+use hubio_tools::{Registry, Tool};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::agents::Origin;
+use crate::core::Core;
+use crate::identity::Peer;
+
+/// L'agent natif : il tient l'accueil, il ne se désactive pas.
+pub const NATIVE_AGENT: &str = "org.hubio.assistant";
+/// Le fichier d'état, dans le dossier `--state`.
+const STATE_FILE: &str = "components.json";
+/// La marque d'un composant installé depuis une autre source, écrite par le
+/// cœur dans son dossier.
+const INSTALL_MARK: &str = ".install.json";
+/// Limites d'une installation.
+const MAX_FILES: usize = 2_000;
+const MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct ComponentsState {
+    #[serde(default)]
+    disabled: BTreeSet<ComponentId>,
+}
+
+/// Les outils d'un service WASM chargé, gardés pour pouvoir les retirer du
+/// registre (service désactivé ou supprimé) et les y remettre.
+pub(crate) type ServiceTools = std::collections::BTreeMap<ComponentId, Vec<Arc<dyn Tool>>>;
+
+fn kind_label(k: Kind) -> &'static str {
+    match k {
+        Kind::App => "app",
+        Kind::Agent => "agent",
+        Kind::Service => "service",
+    }
+}
+
+impl Core {
+    // ----- État activé / désactivé -------------------------------------
+
+    /// Un composant activé ? (tous le sont par défaut)
+    pub fn is_enabled(&self, id: &ComponentId) -> bool {
+        !self.disabled.contains(id)
+    }
+
+    /// Lit `<dir>/components.json` (appelé par `open_state`).
+    pub(crate) fn load_components_state(&mut self, dir: &Path) {
+        let path = dir.join(STATE_FILE);
+        let state: ComponentsState = match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                eprintln!(
+                    "hubiod : {} illisible ({e}) : tout est activé",
+                    path.display()
+                );
+                ComponentsState::default()
+            }),
+            Err(_) => ComponentsState::default(),
+        };
+        self.disabled = state.disabled;
+        self.components_state = Some(path);
+        self.rebuild_registry();
+    }
+
+    fn save_components_state(&self) -> anyhow::Result<()> {
+        let Some(path) = &self.components_state else {
+            return Ok(());
+        };
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(
+            &tmp,
+            serde_json::to_vec_pretty(&ComponentsState {
+                disabled: self.disabled.clone(),
+            })?,
+        )?;
+        std::fs::rename(tmp, path)?;
+        Ok(())
+    }
+
+    /// Refait le registre des outils : ceux du système, plus ceux des
+    /// services activés. Les appels en cours gardent l'ancien registre.
+    pub(crate) fn rebuild_registry(&mut self) {
+        let mut registry = Registry::standard();
+        for (id, tools) in &self.service_tools {
+            if !self.is_enabled(id) {
+                continue;
+            }
+            for tool in tools {
+                if let Err(e) = registry.try_add(Arc::clone(tool)) {
+                    eprintln!("hubiod : outil de {id} écarté : {e}");
+                }
+            }
+        }
+        self.broker.registry = Arc::new(registry);
+    }
+
+    /// Un nom d'outil déjà pris (par le système ou par un autre service,
+    /// même désactivé) écarte le service entier. Ses propres outils, lors
+    /// d'une mise à jour, ne comptent pas.
+    pub(crate) fn check_tool_names(
+        &self,
+        id: &ComponentId,
+        tools: &[Arc<dyn Tool>],
+    ) -> anyhow::Result<()> {
+        let system = Registry::standard();
+        for tool in tools {
+            let name = tool.name();
+            let other = self
+                .service_tools
+                .iter()
+                .filter(|(other, _)| *other != id)
+                .any(|(_, ts)| ts.iter().any(|t| t.name() == name));
+            anyhow::ensure!(
+                system.get(name).is_none() && !other,
+                "l'outil {name} existe déjà"
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_component_enabled(
+        &mut self,
+        peer: &Peer,
+        id: ComponentId,
+        enabled: bool,
+    ) -> anyhow::Result<Value> {
+        anyhow::ensure!(self.components.contains_key(&id), "composant {id} inconnu");
+        anyhow::ensure!(
+            enabled || id.as_str() != NATIVE_AGENT,
+            "Hubio, l'agent natif, ne se désactive pas : il tient l'accueil"
+        );
+        let changed = if enabled {
+            self.disabled.remove(&id)
+        } else {
+            self.disabled.insert(id.clone())
+        };
+        if changed {
+            self.save_components_state()?;
+            if self.service_tools.contains_key(&id) {
+                self.rebuild_registry();
+            }
+            self.audit(
+                Self::actor(peer),
+                json!({"type": if enabled { "component_enabled" } else { "component_disabled" }, "component": id}),
+            )?;
+        }
+        self.component_view(&id)
+    }
+
+    /// Retient comment le shell isolé s'exécute, pour l'état des services.
+    pub fn note_sandbox(&mut self, spec: &str) {
+        self.sandbox_spec = Some(spec.to_owned());
+    }
+
+    // ----- Voir ---------------------------------------------------------
+
+    /// La provenance : système (hors des dossiers de l'utilisateur), externe
+    /// (marque d'installation), sinon créé par l'utilisateur.
+    pub(crate) fn origin_of(&self, id: &ComponentId) -> Origin {
+        let user_dirs = [&self.user_agents, &self.user_apps, &self.user_services];
+        match self.component_dirs.get(id) {
+            Some(d)
+                if user_dirs
+                    .iter()
+                    .any(|u| u.as_ref().is_some_and(|u| d.starts_with(u))) =>
+            {
+                if d.join(INSTALL_MARK).is_file() {
+                    Origin::External
+                } else {
+                    Origin::User
+                }
+            }
+            _ => Origin::System,
+        }
+    }
+
+    /// D'où un composant externe a été installé.
+    fn install_info(&self, id: &ComponentId) -> Option<Value> {
+        let d = self.component_dirs.get(id)?;
+        serde_json::from_str(&std::fs::read_to_string(d.join(INSTALL_MARK)).ok()?).ok()
+    }
+
+    /// Un composant, tel que la page de gestion le montre.
+    pub(crate) fn component_view(&self, id: &ComponentId) -> anyhow::Result<Value> {
+        let m = self
+            .components
+            .get(id)
+            .ok_or_else(|| anyhow::anyhow!("composant {id} inconnu"))?;
+        let origin = self.origin_of(id);
+        let enabled = self.is_enabled(id);
+        let mut view = json!({
+            "id": m.id,
+            "name": m.name,
+            "version": m.version.to_string(),
+            "kind": kind_label(m.kind),
+            "origin": origin,
+            "enabled": enabled,
+            "essential": id.as_str() == NATIVE_AGENT,
+            "capabilities": m.capabilities,
+            "provides": m.provides,
+            "entry": m.entry,
+            "installed": self.install_info(id),
+        });
+        let mut state = if enabled { "enabled" } else { "disabled" };
+        match m.kind {
+            Kind::Service => {
+                let tools: Vec<Value> = self
+                    .service_tools
+                    .get(id)
+                    .into_iter()
+                    .flatten()
+                    .map(|t| json!({"name": t.name(), "description": t.description()}))
+                    .collect();
+                view["tools"] = json!(tools);
+                view["runtime"] = json!(if hubio_wasm::Runtime::is_wasm(m) {
+                    "wasm"
+                } else {
+                    "autre"
+                });
+            }
+            Kind::Agent => {
+                let active = self
+                    .tasks
+                    .values()
+                    .filter(|t| t.agent.as_ref() == Some(id) && !t.state.is_terminal())
+                    .count();
+                let total = self
+                    .tasks
+                    .values()
+                    .filter(|t| t.agent.as_ref() == Some(id))
+                    .count();
+                view["tasks"] = json!({"active": active, "total": total});
+                view["tools"] = json!(
+                    m.agent
+                        .as_ref()
+                        .map(|a| a.tools.clone())
+                        .unwrap_or_default()
+                );
+            }
+            Kind::App => {
+                let approved =
+                    self.app_granted(id).len() >= m.capabilities.len() || !self.is_user_app(id);
+                view["approved"] = json!(approved);
+                if enabled && !approved {
+                    state = "pending";
+                }
+            }
+        }
+        view["state"] = json!(state);
+        Ok(view)
+    }
+
+    /// `components_overview` : tous les composants, et les services du
+    /// système que le cœur connaît.
+    pub(crate) fn components_overview(&self) -> Value {
+        let components: Vec<Value> = self
+            .components
+            .keys()
+            .filter_map(|id| self.component_view(id).ok())
+            .collect();
+        json!({
+            "components": components,
+            "system": self.system_services(),
+            "install": {
+                "app": self.user_apps.is_some(),
+                "agent": self.user_agents.is_some(),
+                "service": self.user_services.is_some(),
+            },
+        })
+    }
+
+    /// Les services du système vus par le cœur : il les sonde sans rien
+    /// changer (ils se gèrent avec l'image, par systemd).
+    fn system_services(&self) -> Value {
+        let probe = |socket: &Path| match std::os::unix::net::UnixStream::connect(socket) {
+            Ok(_) => "running",
+            Err(_) => "unreachable",
+        };
+        let modeld = match &self.models.socket {
+            Some(s) => json!({"state": probe(s), "detail": s.display().to_string()}),
+            None => json!({"state": "not_configured", "detail": "hubiod --modeld"}),
+        };
+        let sandbox = match &self.sandbox_spec {
+            Some(spec) => match spec.strip_prefix("sandboxd:") {
+                Some(socket) => json!({"state": probe(Path::new(socket)), "detail": socket}),
+                None => json!({"state": "running", "detail": format!("{spec}, dans le cœur")}),
+            },
+            None => json!({"state": "not_configured", "detail": "hubiod --sandbox"}),
+        };
+        json!([
+            {"id": "hubiod", "name": "Cœur", "role": "capabilities, tâches, audit, outils",
+             "state": "running", "detail": format!("version {}", env!("CARGO_PKG_VERSION"))},
+            {"id": "hubio-modeld", "name": "Modèles", "role": "appels de modèle des agents (local ou nuage)",
+             "state": modeld["state"], "detail": modeld["detail"]},
+            {"id": "hubio-agent-sandboxd", "name": "Bac à sable", "role": "shell isolé des agents (shell_exec)",
+             "state": sandbox["state"], "detail": sandbox["detail"]},
+        ])
+    }
+
+    // ----- Services de l'utilisateur ------------------------------------
+
+    /// Le dossier des services installés par l'utilisateur : créé s'il
+    /// manque, ses services chargés (et compilés, pour un WASM). À appeler
+    /// après les composants du système.
+    pub fn load_user_services(&mut self, dir: impl AsRef<Path>) -> anyhow::Result<usize> {
+        let dir = dir.as_ref().to_path_buf();
+        std::fs::create_dir_all(&dir)?;
+        let mut n = 0;
+        let mut entries: Vec<_> = std::fs::read_dir(&dir)?.collect::<Result<_, _>>()?;
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with('.') || !entry.path().join("hubio.toml").is_file() {
+                continue;
+            }
+            match self.load_service_dir(&entry.path()) {
+                Ok(_) => n += 1,
+                Err(e) => eprintln!("hubiod : service {name} écarté : {e:#}"),
+            }
+        }
+        self.user_services = Some(dir);
+        Ok(n)
+    }
+
+    /// Charge un service depuis son dossier (dans celui de l'utilisateur).
+    fn load_service_dir(&mut self, path: &Path) -> anyhow::Result<ComponentId> {
+        let m = Manifest::from_path(path.join("hubio.toml"))?;
+        anyhow::ensure!(m.kind == Kind::Service, "ce n'est pas un service");
+        anyhow::ensure!(
+            path.file_name().and_then(|n| n.to_str()) == Some(m.id.as_str()),
+            "le dossier doit s'appeler {}",
+            m.id
+        );
+        anyhow::ensure!(
+            !self.components.contains_key(&m.id) || self.origin_of(&m.id) != Origin::System,
+            "l'id {} existe déjà",
+            m.id
+        );
+        if hubio_wasm::Runtime::is_wasm(&m) {
+            self.load_wasm(path, &m)?;
+        }
+        self.component_dirs.insert(m.id.clone(), path.to_path_buf());
+        let id = m.id.clone();
+        self.register(m);
+        Ok(id)
+    }
+
+    // ----- Installer, mettre à jour, supprimer ---------------------------
+
+    /// Le dossier de l'utilisateur pour une sorte de composant.
+    fn user_dir_for(&self, kind: Kind) -> anyhow::Result<PathBuf> {
+        let (dir, option) = match kind {
+            Kind::App => (&self.user_apps, "--user-apps"),
+            Kind::Agent => (&self.user_agents, "--user-agents"),
+            Kind::Service => (&self.user_services, "--user-services"),
+        };
+        dir.clone().ok_or_else(|| {
+            anyhow::anyhow!(
+                "pas de dossier pour les {}s de l'utilisateur (hubiod {option})",
+                kind_label(kind)
+            )
+        })
+    }
+
+    /// Le dossier source d'une installation : sous `~`, sans lien
+    /// symbolique qui en sortirait.
+    fn install_source(&self, source: &str) -> anyhow::Result<PathBuf> {
+        let rel = hubio_tools::HomePath::parse(source).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let home = self
+            .home_dir
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("pas de dossier personnel (hubiod --home)"))?;
+        let home = home.canonicalize()?;
+        let path = home
+            .join(rel.relative())
+            .canonicalize()
+            .map_err(|e| anyhow::anyhow!("{source} : {e}"))?;
+        anyhow::ensure!(
+            path.starts_with(&home),
+            "{source} sort du dossier personnel"
+        );
+        anyhow::ensure!(path.is_dir(), "{source} n'est pas un dossier");
+        Ok(path)
+    }
+
+    pub(crate) fn install_component(&mut self, peer: &Peer, source: &str) -> anyhow::Result<Value> {
+        let src = self.install_source(source)?;
+        let manifest = Manifest::from_path(src.join("hubio.toml"))
+            .map_err(|e| anyhow::anyhow!("{source}/hubio.toml : {e}"))?;
+        let id = manifest.id.clone();
+        let dir = self.user_dir_for(manifest.kind)?;
+        let previous = self.components.get(&id).cloned();
+        if let Some(old) = &previous {
+            match self.origin_of(&id) {
+                Origin::System => {
+                    anyhow::bail!("{id} est un composant du système : il ne se remplace pas")
+                }
+                Origin::User => anyhow::bail!(
+                    "{id} a été créé par toi : un composant installé ne le remplace pas"
+                ),
+                Origin::External => {}
+            }
+            anyhow::ensure!(
+                old.kind == manifest.kind,
+                "{id} est déjà installé comme {} (et non {})",
+                kind_label(old.kind),
+                kind_label(manifest.kind)
+            );
+            anyhow::ensure!(
+                manifest.version > old.version,
+                "{id} est déjà en version {} : la mise à jour doit avoir une version plus grande (et non {})",
+                old.version,
+                manifest.version
+            );
+        }
+        // Copier, d'un coup : dossier temporaire puis renommage.
+        let target = dir.join(id.as_str());
+        let tmp = dir.join(format!(".{id}.install"));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let mut budget = (0usize, 0u64);
+        if let Err(e) = copy_tree(&src, &tmp, &mut budget) {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(e);
+        }
+        let mark = json!({"source": source, "version": manifest.version.to_string(),
+                          "installed_ms": crate::core::now_ms(), "by": Self::actor(peer)});
+        std::fs::write(tmp.join(INSTALL_MARK), serde_json::to_vec_pretty(&mark)?)?;
+        // Le service : compilé avant de remplacer quoi que ce soit.
+        if manifest.kind == Kind::Service && hubio_wasm::Runtime::is_wasm(&manifest) {
+            if self.wasm.is_none() {
+                self.wasm = Some(hubio_wasm::Runtime::new()?);
+            }
+            let checked = self
+                .wasm
+                .as_ref()
+                .expect("créé")
+                .load(&tmp, &manifest)
+                .map_err(anyhow::Error::from)
+                .and_then(|tools| self.check_tool_names(&id, &tools));
+            if let Err(e) = checked {
+                let _ = std::fs::remove_dir_all(&tmp);
+                anyhow::bail!("{id} : {e}");
+            }
+        }
+        if target.exists() {
+            let old = dir.join(format!(".{id}.old"));
+            let _ = std::fs::remove_dir_all(&old);
+            std::fs::rename(&target, &old)?;
+            std::fs::rename(&tmp, &target)?;
+            let _ = std::fs::remove_dir_all(&old);
+        } else {
+            std::fs::rename(&tmp, &target)?;
+        }
+        // Enregistrer.
+        self.service_tools.remove(&id);
+        match manifest.kind {
+            Kind::Service => {
+                self.components.remove(&id);
+                self.load_service_dir(&target)?;
+                self.rebuild_registry();
+            }
+            Kind::App | Kind::Agent => {
+                self.component_dirs.insert(id.clone(), target);
+                self.register(manifest.clone());
+            }
+        }
+        self.audit(
+            Self::actor(peer),
+            json!({"type": if previous.is_some() { "component_updated" } else { "component_installed" },
+                   "component": id, "kind": kind_label(manifest.kind), "version": manifest.version.to_string(),
+                   "from": source, "capabilities": manifest.capabilities}),
+        )?;
+        self.component_view(&id)
+    }
+
+    pub(crate) fn delete_component(
+        &mut self,
+        peer: &Peer,
+        id: ComponentId,
+    ) -> anyhow::Result<Value> {
+        let m = self
+            .components
+            .get(&id)
+            .ok_or_else(|| anyhow::anyhow!("composant {id} inconnu"))?
+            .clone();
+        anyhow::ensure!(
+            self.origin_of(&id) != Origin::System,
+            "{id} est un composant du système : il ne se supprime pas (on peut le désactiver)"
+        );
+        let out = match m.kind {
+            Kind::Agent => self.delete_agent(peer, id.clone())?,
+            Kind::App => self.delete_app(peer, id.clone())?,
+            Kind::Service => {
+                if let Some(path) = self.component_dirs.remove(&id) {
+                    std::fs::remove_dir_all(&path)?;
+                }
+                self.components.remove(&id);
+                self.service_tools.remove(&id);
+                self.rebuild_registry();
+                self.audit(
+                    Self::actor(peer),
+                    json!({"type": "service_deleted", "service": id}),
+                )?;
+                json!({"deleted": id})
+            }
+        };
+        if self.disabled.remove(&id) {
+            self.save_components_state()?;
+        }
+        Ok(out)
+    }
+}
+
+/// Copie récursive bornée : fichiers et dossiers ordinaires seulement (un
+/// lien symbolique est refusé), `MAX_FILES` fichiers et `MAX_BYTES` octets au
+/// plus.
+fn copy_tree(src: &Path, dst: &Path, budget: &mut (usize, u64)) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    let mut entries: Vec<_> = std::fs::read_dir(src)?.collect::<Result<_, _>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let meta = std::fs::symlink_metadata(entry.path())?;
+        let to = dst.join(entry.file_name());
+        if meta.file_type().is_symlink() {
+            anyhow::bail!(
+                "{} : les liens symboliques sont refusés",
+                entry.path().display()
+            );
+        } else if meta.is_dir() {
+            copy_tree(&entry.path(), &to, budget)?;
+        } else if meta.is_file() {
+            budget.0 += 1;
+            budget.1 += meta.len();
+            anyhow::ensure!(budget.0 <= MAX_FILES, "plus de {MAX_FILES} fichiers");
+            anyhow::ensure!(budget.1 <= MAX_BYTES, "plus de 64 Mio");
+            std::fs::copy(entry.path(), &to)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audit::AuditLog;
+    use crate::journal::DEFAULT_RETENTION;
+    use crate::policy::Policy;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        home: PathBuf,
+        state: PathBuf,
+        user: PathBuf,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        Fixture {
+            home,
+            state: dir.path().join("state"),
+            user: dir.path().join("user"),
+            _dir: dir,
+        }
+    }
+
+    fn open(f: &Fixture) -> Core {
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+            .unwrap();
+        core.load_user_services(f.user.join("services")).unwrap();
+        core.load_user_apps(f.user.join("apps")).unwrap();
+        core.load_user_agents(f.user.join("agents")).unwrap();
+        core.set_home(&f.home).unwrap();
+        core.open_state(&f.state, DEFAULT_RETENTION).unwrap();
+        core
+    }
+
+    fn call(core: &mut Core, peer: &Peer, v: Value) -> Result<Value, String> {
+        let r = core.handle_as(peer, serde_json::from_value(v).unwrap());
+        if r.ok {
+            Ok(r.result.unwrap())
+        } else {
+            Err(r.error.unwrap())
+        }
+    }
+
+    fn ok(core: &mut Core, v: Value) -> Value {
+        call(core, &Peer::User, v).unwrap()
+    }
+
+    fn err(core: &mut Core, v: Value) -> String {
+        call(core, &Peer::User, v).expect_err("aurait dû échouer")
+    }
+
+    fn find<'a>(overview: &'a Value, id: &str) -> Option<&'a Value> {
+        overview["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+    }
+
+    fn tool_names(core: &mut Core) -> Vec<String> {
+        ok(core, json!({"method": "tool_catalog"}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// Écrit un composant à installer sous `~/<rel>`.
+    fn source(f: &Fixture, rel: &str, toml: &str) {
+        let d = f.home.join(rel);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("hubio.toml"), toml).unwrap();
+        std::fs::write(d.join("AGENTS.md"), "Raconte une blague.").unwrap();
+    }
+
+    fn agent_toml(version: &str) -> String {
+        format!(
+            r#"
+            id = "org.example.jokes"
+            name = "Blagues"
+            version = "{version}"
+            kind = "agent"
+            entry = "AGENTS.md"
+            capabilities = []
+            [agent]
+            tools = []
+            "#
+        )
+    }
+
+    #[test]
+    fn la_vue_montre_les_trois_sortes_et_les_services_du_systeme() {
+        let f = fixture();
+        let mut core = open(&f);
+        let o = ok(&mut core, json!({"method": "components_overview"}));
+        let text = find(&o, "org.hubio.text-tools").unwrap();
+        assert_eq!(text["kind"], "service");
+        assert_eq!(text["origin"], "system");
+        assert_eq!(text["state"], "enabled");
+        assert_eq!(text["runtime"], "wasm");
+        assert_eq!(text["tools"].as_array().unwrap().len(), 3);
+        assert_eq!(find(&o, "org.hubio.notes").unwrap()["kind"], "app");
+        let hubio = find(&o, NATIVE_AGENT).unwrap();
+        assert_eq!(hubio["kind"], "agent");
+        assert_eq!(hubio["essential"], true);
+        let system: Vec<_> = o["system"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(system, ["hubiod", "hubio-modeld", "hubio-agent-sandboxd"]);
+        assert_eq!(o["system"][1]["state"], "not_configured");
+        assert_eq!(o["install"]["service"], true);
+    }
+
+    #[test]
+    fn desactiver_un_service_retire_ses_outils_et_tient_au_redemarrage() {
+        let f = fixture();
+        let mut core = open(&f);
+        assert!(tool_names(&mut core).contains(&"text_stats".to_owned()));
+        let v = ok(
+            &mut core,
+            json!({"method": "set_component_enabled", "params": {"id": "org.hubio.text-tools", "enabled": false}}),
+        );
+        assert_eq!(v["state"], "disabled");
+        assert!(!tool_names(&mut core).contains(&"text_stats".to_owned()));
+        let listed = ok(&mut core, json!({"method": "list_components"}));
+        assert!(
+            !listed
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["id"] == "org.hubio.text-tools")
+        );
+        // Toujours visible sur la page de gestion, pour le réactiver.
+        let o = ok(&mut core, json!({"method": "components_overview"}));
+        assert_eq!(find(&o, "org.hubio.text-tools").unwrap()["enabled"], false);
+
+        drop(core);
+        let mut core = open(&f);
+        assert!(!tool_names(&mut core).contains(&"text_stats".to_owned()));
+        ok(
+            &mut core,
+            json!({"method": "set_component_enabled", "params": {"id": "org.hubio.text-tools", "enabled": true}}),
+        );
+        assert!(tool_names(&mut core).contains(&"text_stats".to_owned()));
+    }
+
+    #[test]
+    fn un_agent_desactive_ne_recoit_plus_de_tache_et_hubio_reste() {
+        let f = fixture();
+        let mut core = open(&f);
+        ok(
+            &mut core,
+            json!({"method": "set_component_enabled", "params": {"id": "org.hubio.file-sorter", "enabled": false}}),
+        );
+        let e = err(
+            &mut core,
+            json!({"method": "create_task", "params": {"description": "Ranger", "budget": 5, "agent": "org.hubio.file-sorter"}}),
+        );
+        assert!(e.contains("désactivé"), "{e}");
+        let e = err(
+            &mut core,
+            json!({"method": "set_component_enabled", "params": {"id": NATIVE_AGENT, "enabled": false}}),
+        );
+        assert!(e.contains("ne se désactive pas"), "{e}");
+    }
+
+    #[test]
+    fn installer_mettre_a_jour_et_supprimer_un_agent() {
+        let f = fixture();
+        let mut core = open(&f);
+        source(&f, "Téléchargements/jokes", &agent_toml("0.1.0"));
+        let v = ok(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/Téléchargements/jokes"}}),
+        );
+        assert_eq!(v["origin"], "external");
+        assert_eq!(v["installed"]["version"], "0.1.0");
+        assert!(f.user.join("agents/org.example.jokes/AGENTS.md").is_file());
+
+        // Un agent installé ne s'édite pas sur place.
+        let e = err(
+            &mut core,
+            json!({"method": "update_agent", "params": {"id": "org.example.jokes", "agent": {"name": "X", "instructions": "y", "tools": [], "capabilities": []}}}),
+        );
+        assert!(e.contains("autre source"), "{e}");
+
+        // Même version : refusée ; plus grande : mise à jour.
+        let e = err(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/Téléchargements/jokes"}}),
+        );
+        assert!(e.contains("version plus grande"), "{e}");
+        source(&f, "Téléchargements/jokes", &agent_toml("0.2.0"));
+        let v = ok(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/Téléchargements/jokes"}}),
+        );
+        assert_eq!(v["version"], "0.2.0");
+
+        // Retrouvé après un redémarrage, toujours externe.
+        drop(core);
+        let mut core = open(&f);
+        let o = ok(&mut core, json!({"method": "components_overview"}));
+        assert_eq!(find(&o, "org.example.jokes").unwrap()["origin"], "external");
+
+        ok(
+            &mut core,
+            json!({"method": "delete_component", "params": {"id": "org.example.jokes"}}),
+        );
+        assert!(!f.user.join("agents/org.example.jokes").exists());
+    }
+
+    #[test]
+    fn un_composant_du_systeme_ne_se_remplace_ni_ne_se_supprime() {
+        let f = fixture();
+        let mut core = open(&f);
+        source(
+            &f,
+            "faux",
+            &agent_toml("9.0.0").replace("org.example.jokes", "org.hubio.file-sorter"),
+        );
+        let e = err(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/faux"}}),
+        );
+        assert!(e.contains("système"), "{e}");
+        let e = err(
+            &mut core,
+            json!({"method": "delete_component", "params": {"id": "org.hubio.text-tools"}}),
+        );
+        assert!(e.contains("système"), "{e}");
+        // Hors du dossier personnel : refusé.
+        let e = err(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "/etc"}}),
+        );
+        assert!(!e.is_empty());
+    }
+
+    #[test]
+    fn une_app_installee_attend_l_approbation() {
+        let f = fixture();
+        let mut core = open(&f);
+        let d = f.home.join("apps/compteur");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join("hubio.toml"),
+            r#"
+            id = "org.example.counter"
+            name = "Compteur"
+            version = "1.0.0"
+            kind = "app"
+            entry = "index.html"
+            capabilities = ["fs:~/Documents:read"]
+            "#,
+        )
+        .unwrap();
+        std::fs::write(d.join("index.html"), "<p>0</p>").unwrap();
+        let v = ok(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/apps/compteur"}}),
+        );
+        assert_eq!(v["origin"], "external");
+        assert_eq!(v["state"], "pending");
+        assert_eq!(v["approved"], false);
+    }
+
+    #[test]
+    fn un_service_installe_apporte_ses_outils_sans_conflit() {
+        let f = fixture();
+        let mut core = open(&f);
+        let src =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components/org.hubio.text-tools");
+        let toml = std::fs::read_to_string(src.join("hubio.toml")).unwrap();
+        let d = f.home.join("svc");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::copy(src.join("text_tools.wasm"), d.join("text_tools.wasm")).unwrap();
+        // Même noms d'outils qu'un service du système : refusé, rien ne reste.
+        std::fs::write(
+            d.join("hubio.toml"),
+            toml.replace("org.hubio.text-tools", "org.example.text"),
+        )
+        .unwrap();
+        let e = err(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/svc"}}),
+        );
+        assert!(e.contains("existe déjà"), "{e}");
+        assert!(!f.user.join("services/org.example.text").exists());
+        let o = ok(&mut core, json!({"method": "components_overview"}));
+        assert!(find(&o, "org.example.text").is_none());
+
+        // Le service du système désactivé ne libère pas ses noms.
+        ok(
+            &mut core,
+            json!({"method": "set_component_enabled", "params": {"id": "org.hubio.text-tools", "enabled": false}}),
+        );
+        let e = err(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/svc"}}),
+        );
+        assert!(e.contains("existe déjà"), "{e}");
+    }
+
+    /// Un agent qui détient `component:*:disable` passe par l'outil, avec
+    /// l'accord de l'utilisateur (politique « demander »).
+    #[test]
+    fn un_agent_desactive_un_composant_avec_l_accord_de_l_utilisateur() {
+        let f = fixture();
+        let mut core = open(&f);
+        core.register(
+            Manifest::from_toml(
+                r#"
+                id = "org.example.admin"
+                name = "Admin"
+                version = "0.1.0"
+                kind = "agent"
+                entry = "AGENTS.md"
+                capabilities = ["tool:*:invoke", "component:*:disable"]
+                [agent]
+                tools = ["component_disable"]
+                "#,
+            )
+            .unwrap(),
+        );
+        let admin = Peer::Agent("org.example.admin".parse().unwrap());
+        let task = ok(
+            &mut core,
+            json!({"method": "create_task", "params": {"description": "Couper", "budget": 5, "agent": "org.example.admin"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let step = |core: &mut Core| {
+            call(
+                core,
+                &admin,
+                json!({"method": "call_tool", "params": {"task": task, "op": "1", "name": "component_disable",
+                       "arguments": {"component": "org.hubio.text-tools"}, "reason": "demandé"}}),
+            )
+            .unwrap()
+        };
+        let pending = step(&mut core);
+        assert_eq!(pending["status"], "pending");
+        assert!(core.is_enabled(&"org.hubio.text-tools".parse().unwrap()));
+        ok(
+            &mut core,
+            json!({"method": "resolve", "params": {"request": pending["request"], "approve": true}}),
+        );
+        let done = step(&mut core);
+        assert_eq!(done["status"], "done", "{done}");
+        assert!(!core.is_enabled(&"org.hubio.text-tools".parse().unwrap()));
+    }
+}

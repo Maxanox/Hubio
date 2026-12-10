@@ -59,6 +59,10 @@ pub const UI_METHODS: &[&str] = &[
     "approve_app",
     "revoke_app",
     "delete_app",
+    "components_overview",
+    "set_component_enabled",
+    "install_component",
+    "delete_component",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

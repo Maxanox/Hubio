@@ -39,12 +39,18 @@ const ENTRY: &str = "AGENTS.md";
 /// Taille au plus des instructions (64 Kio).
 const MAX_INSTRUCTIONS: usize = 64 * 1024;
 
-/// D'où vient un composant.
+/// D'où vient un composant, quelle que soit sa sorte (décision de
+/// Maxence, 2026-12-10) :
+/// - `system` : livré avec l'OS (lecture seule) ;
+/// - `user` : créé par l'utilisateur, y compris ce qu'un agent crée à sa
+///   demande (agent, app générée) ;
+/// - `external` : installé depuis une autre source (`install_component`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Origin {
     System,
     User,
+    External,
 }
 
 /// Un nom lisible → un libellé d'identifiant : minuscules ASCII, chiffres et
@@ -196,10 +202,7 @@ impl Core {
 
     /// D'où vient ce composant.
     pub fn origin(&self, id: &ComponentId) -> Origin {
-        match (self.component_dirs.get(id), &self.user_agents) {
-            (Some(d), Some(u)) if d.starts_with(u) => Origin::User,
-            _ => Origin::System,
-        }
+        self.origin_of(id)
     }
 
     pub(crate) fn get_component(&self, id: &ComponentId) -> anyhow::Result<Value> {
@@ -317,10 +320,13 @@ impl Core {
             .components
             .get(id)
             .ok_or_else(|| anyhow::anyhow!("composant {id} inconnu"))?;
-        anyhow::ensure!(
-            self.origin(id) == Origin::User,
-            "{id} est un agent du système : il ne se modifie pas"
-        );
+        match self.origin(id) {
+            Origin::User => {}
+            Origin::System => anyhow::bail!("{id} est un agent du système : il ne se modifie pas"),
+            Origin::External => anyhow::bail!(
+                "{id} a été installé depuis une autre source : il se met à jour en réinstallant une version plus grande"
+            ),
+        }
         Ok(manifest)
     }
 
@@ -371,7 +377,15 @@ impl Core {
     }
 
     pub(crate) fn delete_agent(&mut self, peer: &Peer, id: ComponentId) -> anyhow::Result<Value> {
-        self.editable(&id)?;
+        anyhow::ensure!(self.components.contains_key(&id), "composant {id} inconnu");
+        match self.origin(&id) {
+            Origin::System => {
+                anyhow::bail!("{id} est un agent du système : il ne se modifie pas")
+            }
+            // Un agent installé se supprime, mais ne s'édite pas ici : il se
+            // met à jour en réinstallant une version plus grande.
+            Origin::User | Origin::External => {}
+        }
         let active = self
             .tasks
             .values()

@@ -6,6 +6,7 @@
 	import { ink } from '#lib/palette.js';
 	import HubioMark from './HubioMark.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
+	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import BellRingIcon from '@lucide/svelte/icons/bell-ring';
 	import WifiIcon from '@lucide/svelte/icons/wifi';
@@ -52,6 +53,9 @@
 	</div>
 
 	<div class="flex items-center justify-end gap-0.5">
+		<a href="/components" class="pastille" title="Composants : apps, agents et services">
+			<BlocksIcon class="size-3.5" color={ink.muted} />
+		</a>
 		<a href="/agents" class="pastille" title="Threads en cours (activité et journal d'audit)">
 			<BotIcon class="size-3.5" color={ink.muted} />
 			<span class="tabular-nums">{running}</span>

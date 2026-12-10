@@ -31,6 +31,10 @@ use std::sync::Arc;
 use hubio_manifest::{Capability, ComponentId, Manifest};
 use hubio_tools::agent::{AgentChange, AgentRef, AgentSpec, CREATE_TOOL, DELETE_TOOL, UPDATE_TOOL};
 use hubio_tools::app::{APP_CATALOG_TOOL, APP_CREATE_TOOL};
+use hubio_tools::component::{
+    ComponentRef, DELETE_TOOL as C_DELETE, DISABLE_TOOL as C_DISABLE, ENABLE_TOOL as C_ENABLE,
+    INSTALL_TOOL as C_INSTALL, InstallArgs, LIST_TOOL as C_LIST,
+};
 use hubio_tools::plan::{PLAN_TOOL, Plan};
 use hubio_tools::task::{AGENTS_TOOL, DELEGATE_TOOL, Delegate};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
@@ -179,6 +183,7 @@ impl Core {
         let ctx = ToolContext::open(dir)
             .map_err(|e| anyhow::anyhow!("racine des données {} : {e}", dir.display()))?;
         self.broker.ctx = Some(Arc::new(ctx));
+        self.home_dir = Some(dir.to_path_buf());
         Ok(())
     }
 
@@ -204,6 +209,7 @@ impl Core {
             manifest.kind == hubio_manifest::Kind::App,
             "{app} n'est pas une app"
         );
+        anyhow::ensure!(self.is_enabled(app), "l'app {app} est désactivée");
         // Une app générée n'a que les droits que l'utilisateur a approuvés
         // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
         let declared = self.app_granted(app);
@@ -791,6 +797,11 @@ impl Core {
                 | DELETE_TOOL
                 | APP_CATALOG_TOOL
                 | APP_CREATE_TOOL
+                | C_ENABLE
+                | C_DISABLE
+                | C_INSTALL
+                | C_DELETE
+                | C_LIST
         )
     }
 
@@ -930,6 +941,38 @@ impl Core {
                     }
                 }
             }
+            // Gérer les composants : les méthodes de la page Composants.
+            C_LIST => Ok(json_output(Value::Array(
+                self.components
+                    .keys()
+                    .filter_map(|id| self.component_view(id).ok())
+                    .map(|v| {
+                        json!({"component": v["id"], "name": v["name"], "kind": v["kind"],
+                               "origin": v["origin"], "state": v["state"], "provides": v["provides"]})
+                    })
+                    .collect(),
+            ))),
+            C_ENABLE | C_DISABLE | C_INSTALL | C_DELETE => {
+                let peer = crate::identity::Peer::Agent(caller.clone());
+                let invalid = |e: anyhow::Error| ToolError::Invalid(format!("{e:#}"));
+                let id = |args: &Value| -> Result<ComponentId, ToolError> {
+                    ComponentRef::parse(args)?
+                        .component
+                        .parse()
+                        .map_err(|_| ToolError::Invalid("identifiant invalide".into()))
+                };
+                let out = match ticket.tool.name() {
+                    C_ENABLE => self.set_component_enabled(&peer, id(&ticket.arguments)?, true),
+                    C_DISABLE => self.set_component_enabled(&peer, id(&ticket.arguments)?, false),
+                    C_INSTALL => {
+                        let a = InstallArgs::parse(&ticket.arguments)?;
+                        self.install_component(&peer, &a.source)
+                    }
+                    _ => self.delete_component(&peer, id(&ticket.arguments)?),
+                }
+                .map_err(invalid)?;
+                Ok(json_output(out))
+            }
             other => Err(ToolError::Failed(format!(
                 "outil du cœur inconnu : {other}"
             ))),
@@ -943,7 +986,10 @@ impl Core {
         caller: &'a ComponentId,
     ) -> impl Iterator<Item = &'a Manifest> + 'a {
         self.components.values().filter(move |m| {
-            m.kind == hubio_manifest::Kind::Agent && &m.id != caller && !m.is_orchestrator()
+            m.kind == hubio_manifest::Kind::Agent
+                && &m.id != caller
+                && !m.is_orchestrator()
+                && self.is_enabled(&m.id)
         })
     }
 

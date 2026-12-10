@@ -21,6 +21,7 @@ pub mod apps;
 pub mod audit;
 pub mod broker;
 pub mod budget;
+pub mod components;
 pub mod core;
 pub mod identity;
 pub mod journal;

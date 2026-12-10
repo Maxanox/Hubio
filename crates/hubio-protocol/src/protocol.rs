@@ -412,6 +412,23 @@ pub enum Request {
     AppTasks {
         app: ComponentId,
     },
+    /// Tous les composants (apps, agents, services) avec leur origine, leur
+    /// état et ce qu'ils fournissent, plus l'état des services du système.
+    ComponentsOverview,
+    /// Activer ou désactiver un composant (un désactivé reste installé).
+    SetComponentEnabled {
+        id: ComponentId,
+        enabled: bool,
+    },
+    /// Installer, ou mettre à jour (version plus grande), un composant
+    /// depuis un dossier sous `~` qui contient son `hubio.toml`.
+    InstallComponent {
+        source: String,
+    },
+    /// Supprimer un composant de l'utilisateur.
+    DeleteComponent {
+        id: ComponentId,
+    },
 }
 
 /// Un agent déclaratif tel que l'utilisateur le compose : le cœur en fait un
@@ -490,6 +507,10 @@ impl Request {
             Request::CreateAgent { .. } => "create_agent",
             Request::UpdateAgent { .. } => "update_agent",
             Request::DeleteAgent { .. } => "delete_agent",
+            Request::ComponentsOverview => "components_overview",
+            Request::SetComponentEnabled { .. } => "set_component_enabled",
+            Request::InstallComponent { .. } => "install_component",
+            Request::DeleteComponent { .. } => "delete_component",
             Request::ListApps => "list_apps",
             Request::ApproveApp { .. } => "approve_app",
             Request::RevokeApp { .. } => "revoke_app",
@@ -526,6 +547,10 @@ impl Request {
             | Request::CreateAgent { .. }
             | Request::UpdateAgent { .. }
             | Request::DeleteAgent { .. }
+            | Request::ComponentsOverview
+            | Request::SetComponentEnabled { .. }
+            | Request::InstallComponent { .. }
+            | Request::DeleteComponent { .. }
             | Request::ListApps
             | Request::ApproveApp { .. }
             | Request::RevokeApp { .. }

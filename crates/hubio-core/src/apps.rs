@@ -37,7 +37,7 @@ use hubio_tools::{ToolError, ToolRun};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::agents::{Origin, USER_PREFIX, slug};
+use crate::agents::{USER_PREFIX, slug};
 use crate::core::Core;
 use crate::identity::Peer;
 use crate::policy::Decision;
@@ -211,7 +211,7 @@ impl Core {
             "id": id,
             "name": manifest.name,
             "version": manifest.version.to_string(),
-            "origin": if self.is_user_app(id) { Origin::User } else { Origin::System },
+            "origin": self.origin_of(id),
             "generated": self.is_user_app(id),
             "description": meta.description,
             "author": meta.author,
@@ -226,7 +226,7 @@ impl Core {
         Value::Array(
             self.components
                 .values()
-                .filter(|m| m.kind == Kind::App)
+                .filter(|m| m.kind == Kind::App && self.is_enabled(&m.id))
                 .map(|m| self.app_view(m))
                 .collect(),
         )
@@ -282,6 +282,10 @@ impl Core {
     /// `app_session` : ce que le pont d'une fenêtre d'app doit savoir.
     pub(crate) fn app_session(&self, id: &ComponentId) -> anyhow::Result<Value> {
         let manifest = self.app_manifest(id)?;
+        anyhow::ensure!(
+            self.is_enabled(id),
+            "l'app {id} est désactivée : réactive-la depuis la page Composants"
+        );
         Ok(json!({
             "app": id,
             "name": manifest.name,
@@ -292,6 +296,7 @@ impl Core {
     }
 
     fn app_holds(&self, app: &ComponentId, wanted: &Capability) -> anyhow::Result<()> {
+        anyhow::ensure!(self.is_enabled(app), "l'app {app} est désactivée");
         let granted = self.app_granted(app);
         anyhow::ensure!(
             granted.iter().any(|g| g.covers(wanted)),

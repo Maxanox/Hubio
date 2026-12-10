@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	// L'icône d'une app ou d'un agent : un carré arrondi à peine teinté et une
+	// L'icône d'une app, d'un agent ou d'un service : un carré arrondi à peine teinté et une
 	// icône Lucide de la même teinte, tirée de l'identifiant (stable d'un
 	// démarrage à l'autre). Les SVG reçoivent leur couleur à la création (Servo).
 	import { tints } from '#lib/palette.js';
@@ -13,6 +13,8 @@
 	import WandSparklesIcon from '@lucide/svelte/icons/wand-sparkles';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
+	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
+	import TypeIcon from '@lucide/svelte/icons/type';
 
 	const connues = {
 		'org.hubio.hello': HandIcon,
@@ -20,6 +22,7 @@
 		'org.hubio.file-sorter': FolderInputIcon,
 		'org.hubio.note-taker': NotebookPenIcon,
 		'org.hubio.app-builder': BlocksIcon,
+		'org.hubio.text-tools': TypeIcon,
 		'hubio:agents': ShieldCheckIcon,
 		'hubio:confier': WandSparklesIcon
 	} as Record<string, typeof AppWindowIcon>;
@@ -40,7 +43,13 @@
 	// Une app générée par le créateur d'apps (`user.…`) : une icône de tableau.
 	const Icone = $derived(
 		connues[id] ??
-			(kind === 'agent' ? BotIcon : id.startsWith('user.') ? LayoutDashboardIcon : AppWindowIcon)
+			(kind === 'agent'
+				? BotIcon
+				: kind === 'service'
+					? PuzzleIcon
+					: id.startsWith('user.')
+						? LayoutDashboardIcon
+						: AppWindowIcon)
 	);
 	// La teinte est lue une fois : une couleur réactive fait disparaître, sous
 	// Servo, les autres exemplaires de la même icône. Un identifiant ne change

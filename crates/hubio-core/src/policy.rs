@@ -66,7 +66,9 @@ pub fn default_for_action(action: &str) -> Decision {
 ///   l'utilisateur, et l'app n'a aucun droit tant que l'utilisateur ne les a
 ///   pas approuvés depuis l'accueil.
 pub fn default_for(capability: &Capability) -> Decision {
-    if capability.kind() == "agent" {
+    if capability.kind() == "agent"
+        || (capability.kind() == "component" && capability.action() != "list")
+    {
         return Decision::Ask;
     }
     let invoke = capability.action() == "invoke";

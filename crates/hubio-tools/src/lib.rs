@@ -28,6 +28,7 @@ use serde_json::Value;
 
 pub mod agent;
 pub mod app;
+pub mod component;
 mod fs;
 pub mod plan;
 pub mod shell;
@@ -222,6 +223,11 @@ impl Registry {
         registry.add(Arc::new(agent::AgentCreate));
         registry.add(Arc::new(agent::AgentUpdate));
         registry.add(Arc::new(agent::AgentDelete));
+        registry.add(Arc::new(component::ComponentEnable));
+        registry.add(Arc::new(component::ComponentDisable));
+        registry.add(Arc::new(component::ComponentInstall));
+        registry.add(Arc::new(component::ComponentDelete));
+        registry.add(Arc::new(component::ComponentList));
         for tool in shell::tools() {
             registry.add(tool);
         }
