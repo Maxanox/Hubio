@@ -678,7 +678,7 @@ impl WebViewDelegate for ViewDelegate {
         if allowed {
             request.allow();
         } else {
-            eprintln!("hubio-shell : navigation refusée vers {url}");
+            eprintln!("hubio-shell : navigation refusée vers {}", short_url(url));
             request.deny();
         }
     }
@@ -810,6 +810,11 @@ impl ApplicationHandler<WakerEvent> for App {
             .event_loop_waker(Box::new(waker.clone()))
             .build();
         servo.setup_logging();
+        // Les requêtes qui ne viennent d'aucune page (navigator.sendBeacon,
+        // rapports CSP et Reporting) arrivent ici et non au délégué d'une
+        // WebView : sans ce refus, elles partiraient au réseau, depuis une
+        // app comme depuis une app Web.
+        servo.set_delegate(Rc::new(NoOrphanLoads));
 
         let views = bridge.views();
         if let Some(views) = &views {
@@ -927,4 +932,20 @@ impl EventLoopWaker for Waker {
 /// peut porter des identifiants).
 fn short_url(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or(url)
+}
+
+/// Le délégué de Servo lui-même : refuse tout chargement qui n'est rattaché
+/// à aucune WebView.
+struct NoOrphanLoads;
+
+impl servo::ServoDelegate for NoOrphanLoads {
+    fn load_web_resource(&self, load: WebResourceLoad) {
+        eprintln!(
+            "hubio-shell : requête hors page refusée : {}",
+            short_url(load.request().url.as_str())
+        );
+        let response = WebResourceResponse::new(load.request().url.clone().into_url())
+            .status_code(StatusCode::FORBIDDEN);
+        load.intercept(response).finish();
+    }
 }

@@ -13,6 +13,6 @@ capabilities = [
   "web:scdn.co:browse",          # pochettes, polices
   "web:spotifycdn.com:browse",   # scripts et styles du lecteur
   "web:pscdn.co:browse",         # images des podcasts
-  "web:google.com:browse",       # reCAPTCHA de la page de connexion
-  "web:gstatic.com:browse",      # reCAPTCHA
+  "web:www.google.com:browse",   # reCAPTCHA de la page de connexion
+  "web:www.gstatic.com:browse",  # reCAPTCHA
 ]

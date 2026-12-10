@@ -60,6 +60,12 @@ impl Manifest {
                             "{c} : il faut web:<domaine>:browse (ex. web:youtube.com:browse)"
                         ));
                     }
+                    if !is_grantable_domain(c.scope()) {
+                        return bad(format!(
+                            "{c} : {} est un suffixe public, partagé par les sites de tous ; demande le domaine du site",
+                            c.scope()
+                        ));
+                    }
                 }
                 "ui" if c.to_string() == "ui:window:open" => {}
                 _ => {
@@ -86,9 +92,17 @@ impl Manifest {
 /// Les domaines des droits `web:<domaine>:browse` d'une liste.
 pub fn web_domains(caps: &[Capability]) -> Vec<&str> {
     caps.iter()
-        .filter(|c| c.kind() == "web" && c.action() == WEB_ACTION && is_domain(c.scope()))
+        .filter(|c| c.kind() == "web" && c.action() == WEB_ACTION && is_grantable_domain(c.scope()))
         .map(|c| c.scope())
         .collect()
+}
+
+/// Un domaine qu'une app Web peut demander : un nom de domaine valide
+/// ([`is_domain`]) qui n'est pas un suffixe public (`co.uk`, `github.io`,
+/// `appspot.com`…) : sinon un seul droit couvrirait les sites de tout le
+/// monde. Liste des suffixes publics de Mozilla, parties ICANN et privée.
+pub fn is_grantable_domain(s: &str) -> bool {
+    is_domain(s) && psl::domain_str(s).is_some()
 }
 
 /// Un nom de domaine en minuscules, d'au moins deux libellés : pas de joker,
@@ -183,6 +197,9 @@ mod tests {
             "web:youtube.com:fetch",
             "web:127.0.0.1:browse",
             "web:YouTube.com:browse",
+            "web:co.uk:browse",
+            "web:github.io:browse",
+            "web:appspot.com:browse",
         ] {
             assert!(
                 manifest("https://www.youtube.com/", &["web:youtube.com:browse", bad]).is_err(),

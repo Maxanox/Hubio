@@ -537,11 +537,27 @@ impl Bridge {
             Ok(None) => {}
             Err(e) => return e,
         }
+        // Retirer ses droits à une app, la désactiver ou la supprimer ferme
+        // ses vues ouvertes : une vue garde les droits lus à son ouverture
+        // (les domaines d'une app Web, notamment).
+        let withdrawn = match method {
+            "revoke_app" | "delete_app" | "delete_component" => true,
+            "set_component_enabled" => request["params"]["enabled"] == false,
+            _ => false,
+        }
+        .then(|| request["params"]["id"].as_str().map(str::to_owned))
+        .flatten();
         let request: Request = match serde_json::from_value(request) {
             Ok(r) => r,
             Err(e) => return BridgeResponse::error(400, format!("requête invalide : {e}")),
         };
-        call(core, request)
+        let answer = call(core, request);
+        if let (Some(id), 200, Role::Home { views, .. }) = (withdrawn, answer.status, &self.role) {
+            for view in views.list().into_iter().filter(|v| v.app_id == id) {
+                views.close(view.id);
+            }
+        }
+        answer
     }
 }
 
@@ -1000,6 +1016,18 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         ] {
             assert_eq!(b.handle(url).status, 403, "{url}");
         }
+        // Retirer ses droits ferme sa vue.
+        let r = accueil
+            .handle("hubio://core/revoke_app?params=%7B%22id%22%3A%22com.example.video%22%7D");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert!(
+            accueil
+                .views()
+                .unwrap()
+                .list()
+                .iter()
+                .all(|v| v.app_id != "com.example.video")
+        );
         // Une app ordinaire n'a pas d'accès Web.
         let notes = accueil.app_bridge("org.hubio.notes").unwrap();
         assert_eq!(notes.web_access(), None);
