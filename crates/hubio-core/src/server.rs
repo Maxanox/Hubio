@@ -93,6 +93,13 @@ fn handle_connection(
                         guard = lock(core);
                         guard.finish_model(ticket, result)
                     }
+                    Step::RunSettings(ticket) => {
+                        // Réglage chez hubio-modeld : hors verrou aussi.
+                        drop(guard);
+                        let outcome = ticket.run();
+                        guard = lock(core);
+                        guard.finish_settings(ticket, outcome)
+                    }
                     Step::Wait { wait, deadline } => loop {
                         let (ready, response) = guard.poll_wait(&wait);
                         let now = Instant::now();

@@ -1,9 +1,10 @@
 //! Fournisseur compatible OpenAI : `POST /v1/chat/completions`.
 //!
 //! Sert `llama-server` (llama.cpp), qui écoute sur une socket Unix dans
-//! Hubio (`--host /run/hubio-llama/llama.sock`), et tout point d'accès
-//! compatible joignable en HTTP. HTTPS (fournisseurs dans le nuage) viendra
-//! avec le routage local / nuage (étape 7 du plan du harness).
+//! Hubio (`--host /run/hubio-llama/llama.sock`), tout point d'accès
+//! compatible joignable en HTTP, et les fournisseurs dans le nuage en HTTPS
+//! (rustls, racines de Mozilla embarquées), dont Mistral
+//! ([`Flavor::Mistral`] : ses quelques écarts au format OpenAI).
 //!
 //! La traduction entre les types Hubio ([`Message`], [`Part`]) et le format
 //! OpenAI ne se fait qu'ici.
@@ -25,6 +26,22 @@ pub enum Endpoint {
     Unix(std::path::PathBuf),
     /// `hôte:port`.
     Tcp(String),
+    /// HTTPS : le nom (vérifié dans le certificat) et le port.
+    Https {
+        host: String,
+        port: u16,
+    },
+}
+
+/// Les écarts d'un fournisseur au format OpenAI.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Flavor {
+    #[default]
+    OpenAi,
+    /// Mistral : les identifiants d'appels d'outil font exactement 9
+    /// caractères alphanumériques, et un résultat d'outil porte le nom de
+    /// l'outil.
+    Mistral,
 }
 
 impl Endpoint {
@@ -38,10 +55,24 @@ impl Endpoint {
                 "point d'accès « {text} » : seulement http://hôte:port"
             );
             Ok(Self::Tcp(host.to_owned()))
-        } else if text.starts_with("https://") {
-            anyhow::bail!("point d'accès « {text} » : HTTPS n'est pas encore pris en charge")
+        } else if let Some(rest) = text.strip_prefix("https://") {
+            let rest = rest.trim_end_matches('/');
+            anyhow::ensure!(
+                !rest.is_empty() && !rest.contains('/') && !rest.contains('@'),
+                "point d'accès « {text} » : seulement https://hôte[:port]"
+            );
+            let (host, port) = match rest.rsplit_once(':') {
+                Some((host, port)) => (host, port.parse()?),
+                None => (rest, 443),
+            };
+            Ok(Self::Https {
+                host: host.to_owned(),
+                port,
+            })
         } else {
-            anyhow::bail!("point d'accès « {text} » : unix:/chemin ou http://hôte:port")
+            anyhow::bail!(
+                "point d'accès « {text} » : unix:/chemin, http://hôte:port ou https://hôte"
+            )
         }
     }
 
@@ -49,8 +80,30 @@ impl Endpoint {
         match self {
             Self::Unix(_) => "localhost",
             Self::Tcp(host) => host,
+            Self::Https { host, .. } => host,
         }
     }
+}
+
+/// La configuration TLS du client : racines de Mozilla (webpki-roots),
+/// fournisseur cryptographique aws-lc-rs nommé explicitement (pas de choix
+/// implicite au niveau du processus), TLS 1.2 et 1.3.
+fn tls_config() -> anyhow::Result<std::sync::Arc<rustls::ClientConfig>> {
+    static CONFIG: std::sync::OnceLock<std::sync::Arc<rustls::ClientConfig>> =
+        std::sync::OnceLock::new();
+    if let Some(config) = CONFIG.get() {
+        return Ok(config.clone());
+    }
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    Ok(CONFIG.get_or_init(|| std::sync::Arc::new(config)).clone())
 }
 
 pub struct OpenAiCompatible {
@@ -59,23 +112,41 @@ pub struct OpenAiCompatible {
     info: [ModelInfo; 1],
     endpoint: Endpoint,
     key: Option<String>,
+    flavor: Flavor,
 }
 
 impl OpenAiCompatible {
     pub fn new(info: ModelInfo, endpoint: &str, key: Option<String>) -> anyhow::Result<Self> {
+        let endpoint = Endpoint::parse(endpoint)?;
+        anyhow::ensure!(
+            key.is_none()
+                || matches!(endpoint, Endpoint::Https { .. } | Endpoint::Unix(_))
+                || endpoint.host().starts_with("127.")
+                || endpoint.host().starts_with("localhost"),
+            "fournisseur {} : une clé d'API ne part qu'en HTTPS",
+            info.provider
+        );
         Ok(Self {
             provider: info.provider.clone(),
             info: [info],
-            endpoint: Endpoint::parse(endpoint)?,
+            endpoint,
             key,
+            flavor: Flavor::OpenAi,
         })
+    }
+
+    pub fn with_flavor(mut self, flavor: Flavor) -> Self {
+        self.flavor = flavor;
+        self
     }
 
     /// Le corps de la requête, au format OpenAI.
     pub fn body(&self, request: &ChatRequest) -> Value {
         let mut messages = Vec::new();
+        // Le nom de l'outil de chaque appel, pour les résultats (Mistral).
+        let mut names = std::collections::HashMap::new();
         for m in &request.messages {
-            messages.extend(to_openai(m));
+            messages.extend(to_openai(m, self.flavor, &mut names));
         }
         let mut body = json!({
             "model": self.info[0].id,
@@ -165,13 +236,64 @@ impl OpenAiCompatible {
                         .map_err(unreachable)?
                 )
             }
+            Endpoint::Https { host, port } => {
+                let tcp = tokio::net::TcpStream::connect((host.as_str(), *port))
+                    .await
+                    .map_err(unreachable)?;
+                let config = tls_config().map_err(|e| ModelError::before_send(e.to_string()))?;
+                let name = rustls::pki_types::ServerName::try_from(host.clone())
+                    .map_err(|e| ModelError::before_send(format!("nom d'hôte {host} : {e}")))?;
+                let tls = tokio_rustls::TlsConnector::from(config)
+                    .connect(name, tcp)
+                    .await
+                    .map_err(|e| ModelError {
+                        retryable: true,
+                        detail: format!("TLS avec {host} : {e}"),
+                        sent: false,
+                        usage: None,
+                    })?;
+                send!(tls)
+            }
         })
     }
 }
 
+/// Un identifiant d'appel d'outil tel que Mistral l'accepte : exactement 9
+/// caractères `[a-zA-Z0-9]`. Un identifiant déjà conforme (ceux que Mistral
+/// a produits) est gardé ; un autre est haché, toujours de la même façon,
+/// pour que l'appel et son résultat restent appariés.
+pub fn mistral_call_id(id: &str) -> String {
+    if id.len() == 9 && id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return id.to_owned();
+    }
+    const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    // FNV-1a 64 bits : stable d'une version à l'autre, sans dépendance.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in id.bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    (0..9)
+        .map(|_| {
+            let c = ALPHABET[(hash % 62) as usize] as char;
+            hash /= 62;
+            c
+        })
+        .collect()
+}
+
 /// Un message Hubio en messages OpenAI : les résultats d'outils deviennent
-/// chacun un message `tool`.
-fn to_openai(m: &Message) -> Vec<Value> {
+/// chacun un message `tool`. `names` retient le nom de l'outil de chaque
+/// appel, pour le remettre sur son résultat (Mistral).
+fn to_openai(
+    m: &Message,
+    flavor: Flavor,
+    names: &mut std::collections::HashMap<String, String>,
+) -> Vec<Value> {
+    let call_id = |id: &str| match flavor {
+        Flavor::OpenAi => id.to_owned(),
+        Flavor::Mistral => mistral_call_id(id),
+    };
     let text: String = m.joined_text();
     match m.role {
         Role::System => vec![json!({"role": "system", "content": text})],
@@ -185,7 +307,10 @@ fn to_openai(m: &Message) -> Vec<Value> {
                         id,
                         name,
                         arguments,
-                    } => Some(json!({"id": id, "type": "function", "function": {"name": name, "arguments": arguments}})),
+                    } => {
+                        names.insert(id.clone(), name.clone());
+                        Some(json!({"id": call_id(id), "type": "function", "function": {"name": name, "arguments": arguments}}))
+                    }
                     _ => None,
                 })
                 .collect();
@@ -200,7 +325,14 @@ fn to_openai(m: &Message) -> Vec<Value> {
             .iter()
             .filter_map(|p| match p {
                 Part::ToolResult { id, content, .. } => {
-                    Some(json!({"role": "tool", "tool_call_id": id, "content": content}))
+                    let mut message =
+                        json!({"role": "tool", "tool_call_id": call_id(id), "content": content});
+                    if flavor == Flavor::Mistral
+                        && let Some(name) = names.get(id)
+                    {
+                        message["name"] = json!(name);
+                    }
+                    Some(message)
                 }
                 _ => None,
             })
@@ -352,8 +484,71 @@ mod tests {
             Endpoint::parse("http://127.0.0.1:8080/").unwrap(),
             Endpoint::Tcp("127.0.0.1:8080".into())
         );
-        assert!(Endpoint::parse("https://api.example.com").is_err());
+        assert_eq!(
+            Endpoint::parse("https://api.mistral.ai/").unwrap(),
+            Endpoint::Https {
+                host: "api.mistral.ai".into(),
+                port: 443
+            }
+        );
+        assert_eq!(
+            Endpoint::parse("https://h.example:8443").unwrap(),
+            Endpoint::Https {
+                host: "h.example".into(),
+                port: 8443
+            }
+        );
+        assert!(Endpoint::parse("https://api.example.com/v1").is_err());
         assert!(Endpoint::parse("ftp://x").is_err());
+        // Une clé ne part pas en clair vers une autre machine.
+        assert!(OpenAiCompatible::new(info(), "http://10.0.0.2:80", Some("k".into())).is_err());
+        assert!(OpenAiCompatible::new(info(), "http://127.0.0.1:80", Some("k".into())).is_ok());
+    }
+
+    #[test]
+    fn mistral_ids_and_tool_names() {
+        assert_eq!(mistral_call_id("aB3dE5gH9"), "aB3dE5gH9");
+        let h = mistral_call_id("call_0");
+        assert_eq!(h.len(), 9);
+        assert!(h.bytes().all(|b| b.is_ascii_alphanumeric()));
+        assert_eq!(h, mistral_call_id("call_0"));
+        assert_ne!(h, mistral_call_id("call_1"));
+
+        let p = OpenAiCompatible::new(info(), "unix:/x", None)
+            .unwrap()
+            .with_flavor(Flavor::Mistral);
+        let request = ChatRequest {
+            call: "c".into(),
+            tier: Tier::Default,
+            location: Location::Cloud,
+            messages: vec![
+                Message {
+                    role: Role::Assistant,
+                    parts: vec![Part::ToolCall {
+                        id: "call_0".into(),
+                        name: "fs_list".into(),
+                        arguments: "{}".into(),
+                    }],
+                },
+                Message {
+                    role: Role::Tool,
+                    parts: vec![Part::ToolResult {
+                        id: "call_0".into(),
+                        content: "[]".into(),
+                        is_error: false,
+                    }],
+                },
+            ],
+            tools: vec![],
+            max_output_tokens: 8,
+            timeout_ms: 1000,
+        };
+        let body = p.body(&request);
+        assert_eq!(body["messages"][0]["tool_calls"][0]["id"], json!(h));
+        assert_eq!(
+            body["messages"][1],
+            json!({"role": "tool", "tool_call_id": h, "content": "[]", "name": "fs_list"})
+        );
     }
 
     #[test]

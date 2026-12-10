@@ -13,8 +13,9 @@
 //!   compatible ;
 //! - [`scripted::Scripted`] : un fournisseur simulé, réponses écrites à
 //!   l'avance en TOML, pour les tests (aucun modèle, aucun réseau) ;
-//! - [`Router`] : la configuration (`/etc/hubio/models.toml`) et le choix du
-//!   fournisseur ;
+//! - [`Router`] : la configuration (`/etc/hubio/models.toml`), le
+//!   fournisseur dans le nuage choisi dans les Réglages ([`cloud`]), et le
+//!   choix du fournisseur pour un appel ;
 //! - [`server`] : la boucle du démon.
 
 use std::future::Future;
@@ -25,10 +26,11 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 pub use hubio_protocol::model::{
-    ChatReply, ChatRequest, Location, Message, ModelError, ModelInfo, Part, Role, StopReason, Tier,
-    ToolDef, Usage,
+    ChatReply, ChatRequest, CloudModel, CloudProvider, CloudStatus, CloudUpdate, Location, Message,
+    ModelError, ModelInfo, Part, Role, StopReason, Tier, ToolDef, Usage,
 };
 
+pub mod cloud;
 pub mod openai;
 pub mod scripted;
 pub mod server;
@@ -64,9 +66,11 @@ pub fn cost(info: &ModelInfo, usage: &Usage) -> u64 {
 pub struct ProviderConfig {
     /// Nom libre, pour les journaux.
     pub id: String,
-    /// `openai` (compatible OpenAI) ou `scripted` (simulé).
+    /// `openai` (compatible OpenAI), `mistral` (compatible OpenAI, avec les
+    /// écarts de Mistral) ou `scripted` (simulé).
     pub kind: String,
-    /// `openai` : `unix:/run/hubio-llama/llama.sock` ou `http://hôte:port`.
+    /// `openai` : `unix:/run/hubio-llama/llama.sock`, `http://hôte:port` ou
+    /// `https://hôte`.
     #[serde(default)]
     pub endpoint: String,
     /// `openai` : nom du modèle envoyé au fournisseur.
@@ -160,27 +164,41 @@ fn credential(name: &str) -> anyhow::Result<String> {
         .to_owned())
 }
 
-/// Les fournisseurs configurés, et le choix pour (palier, lieu).
+/// Un fournisseur partagé.
+pub type Provider = Arc<dyn ModelProvider>;
+
+/// Les fournisseurs configurés, le fournisseur dans le nuage des Réglages,
+/// et le choix pour (palier, lieu).
 pub struct Router {
-    providers: Vec<Arc<dyn ModelProvider>>,
+    providers: Vec<Provider>,
+    /// Le fournisseur dans le nuage choisi dans les Réglages, s'il est
+    /// complet. Passe devant ceux de la configuration pour le nuage.
+    cloud: std::sync::RwLock<Option<Provider>>,
+    /// Où le réglage est enregistré (`hubio-modeld --state`). Sans lui, le
+    /// réglage ne peut pas changer.
+    store: Option<cloud::Store>,
 }
 
 impl Router {
-    pub fn new(providers: Vec<Arc<dyn ModelProvider>>) -> Self {
-        Self { providers }
+    pub fn new(providers: Vec<Provider>) -> Self {
+        Self {
+            providers,
+            cloud: std::sync::RwLock::new(None),
+            store: None,
+        }
     }
 
     pub fn from_config(config: &Config) -> anyhow::Result<Self> {
-        let mut providers: Vec<Arc<dyn ModelProvider>> = Vec::new();
+        let mut providers: Vec<Provider> = Vec::new();
         for p in &config.providers {
             match p.kind.as_str() {
-                "openai" => {
+                "openai" | "mistral" => {
                     let key = p.key_credential.as_deref().map(credential).transpose()?;
-                    providers.push(Arc::new(openai::OpenAiCompatible::new(
-                        p.info(),
-                        &p.endpoint,
-                        key,
-                    )?));
+                    let mut provider = openai::OpenAiCompatible::new(p.info(), &p.endpoint, key)?;
+                    if p.kind == "mistral" {
+                        provider = provider.with_flavor(openai::Flavor::Mistral);
+                    }
+                    providers.push(Arc::new(provider));
                 }
                 "scripted" => {
                     let script = p.script.as_ref().ok_or_else(|| {
@@ -194,41 +212,79 @@ impl Router {
         Ok(Self::new(providers))
     }
 
+    /// Branche le dossier d'état et charge le réglage enregistré. Un réglage
+    /// illisible est signalé et ignoré : modeld doit démarrer quand même.
+    pub fn with_store(mut self, store: cloud::Store) -> Self {
+        match Self::load(&store) {
+            Ok(provider) => *self.cloud.get_mut().unwrap_or_else(|e| e.into_inner()) = provider,
+            Err(e) => eprintln!("hubio-modeld : réglage du nuage ignoré : {e}"),
+        }
+        self.store = Some(store);
+        self
+    }
+
+    fn load(store: &cloud::Store) -> anyhow::Result<Option<Provider>> {
+        let choice = store.choice()?;
+        let key = store.key()?;
+        Ok(cloud::provider(&choice, key.as_deref())?.map(|p| Arc::new(p) as Provider))
+    }
+
+    fn cloud_provider(&self) -> Option<Provider> {
+        self.cloud.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Tous les fournisseurs, celui des Réglages en premier.
+    fn all(&self) -> Vec<Provider> {
+        self.cloud_provider()
+            .into_iter()
+            .chain(self.providers.iter().cloned())
+            .collect()
+    }
+
     pub fn models(&self) -> Vec<ModelInfo> {
-        self.providers
+        self.all()
             .iter()
-            .flat_map(|p| p.models().iter().cloned())
+            .flat_map(|p| p.models().to_vec())
             .collect()
     }
 
     /// Le premier fournisseur qui sert ce palier à ce lieu ; à défaut, le
     /// premier qui sert ce lieu. Jamais un autre lieu : c'est le cœur qui
     /// décide si un contenu peut sortir.
-    pub fn pick(
-        &self,
-        tier: Tier,
-        location: Location,
-    ) -> Option<(&Arc<dyn ModelProvider>, &ModelInfo)> {
-        let at_location = || {
-            self.providers.iter().flat_map(|p| {
+    pub fn pick(&self, tier: Tier, location: Location) -> Option<(Provider, ModelInfo)> {
+        let candidates: Vec<(Provider, ModelInfo)> = self
+            .all()
+            .into_iter()
+            .flat_map(|p| {
                 p.models()
                     .iter()
-                    .filter(move |m| m.location == location)
-                    .map(move |m| (p, m))
+                    .filter(|m| m.location == location)
+                    .map(|m| (p.clone(), m.clone()))
+                    .collect::<Vec<_>>()
             })
-        };
-        at_location()
-            .find(|(_, m)| m.tiers.contains(&tier))
-            .or_else(|| at_location().next())
+            .collect();
+        let at_tier = candidates.iter().position(|(_, m)| m.tiers.contains(&tier));
+        candidates.into_iter().nth(at_tier.unwrap_or(0))
+    }
+
+    /// Le fournisseur d'un appel. Sans modèle dans le nuage (l'utilisateur
+    /// préfère le nuage mais n'a encore rien configuré), un appel « nuage »
+    /// est servi en local : c'est toujours permis, rien ne sort. L'inverse
+    /// n'arrive jamais.
+    fn serve(&self, tier: Tier, location: Location) -> Option<(Provider, ModelInfo)> {
+        self.pick(tier, location).or_else(|| match location {
+            Location::Cloud => self.pick(tier, Location::Local),
+            Location::Local => None,
+        })
     }
 
     /// Un appel : choix du fournisseur, appel, coût.
     pub async fn chat(&self, request: &ChatRequest) -> Result<ChatReply, ModelError> {
-        let (provider, info) = self.pick(request.tier, request.location).ok_or_else(|| {
-            ModelError::before_send(format!(
-                "aucun modèle {} configuré",
-                request.location.as_str()
-            ))
+        let (provider, info) = self.serve(request.tier, request.location).ok_or_else(|| {
+            ModelError::before_send(match request.location {
+                Location::Cloud => "aucun modèle dans le nuage : choisis un fournisseur et donne sa clé dans les Réglages".to_owned(),
+                Location::Local => "aucun modèle local configuré".to_owned(),
+            })
         })?;
         let timeout = std::time::Duration::from_millis(request.timeout_ms.into());
         let mut reply = match tokio::time::timeout(timeout, provider.chat(request)).await {
@@ -242,15 +298,113 @@ impl Router {
                 });
             }
         };
-        reply.usage.cost_micro = cost(info, &reply.usage);
+        reply.usage.cost_micro = cost(&info, &reply.usage);
         reply.location = info.location;
         Ok(reply)
     }
 
     pub fn count(&self, request: &ChatRequest) -> u64 {
-        self.pick(request.tier, request.location)
+        self.serve(request.tier, request.location)
             .and_then(|(p, _)| p.count_tokens(request))
             .unwrap_or_else(|| request.estimated_input())
+    }
+
+    /// Le réglage du nuage, sans la clé.
+    pub fn cloud_status(&self) -> anyhow::Result<CloudStatus> {
+        let (choice, key) = match &self.store {
+            Some(store) => (store.choice()?, store.key()?),
+            None => Default::default(),
+        };
+        Ok(CloudStatus {
+            provider: choice.provider,
+            model: choice.model,
+            key_set: key.is_some(),
+            key_hint: key.as_deref().map(cloud::hint),
+            providers: cloud::catalog().into_iter().map(|e| e.provider).collect(),
+            configured: self
+                .providers
+                .iter()
+                .flat_map(|p| p.models().iter())
+                .filter(|m| m.location == Location::Cloud)
+                .map(|m| format!("{} ({})", m.id, m.provider))
+                .collect(),
+        })
+    }
+
+    /// Change le réglage du nuage. Vérifie tout avant d'écrire quoi que ce
+    /// soit, puis remplace le fournisseur pour les appels suivants.
+    pub fn set_cloud(&self, update: &CloudUpdate) -> anyhow::Result<CloudStatus> {
+        let store = self.store.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("hubio-modeld n'a pas de dossier d'état (--state) : réglage impossible")
+        })?;
+        let choice = if update.provider.is_empty() {
+            cloud::Choice::default()
+        } else {
+            let entry = cloud::catalog()
+                .into_iter()
+                .find(|e| e.provider.id == update.provider)
+                .ok_or_else(|| anyhow::anyhow!("fournisseur inconnu : {}", update.provider))?;
+            let model = if update.model.is_empty() {
+                entry.provider.default_model.clone()
+            } else {
+                update.model.clone()
+            };
+            cloud::check_model(&model)?;
+            cloud::Choice {
+                provider: update.provider.clone(),
+                model,
+            }
+        };
+        let key = update
+            .api_key
+            .as_ref()
+            .map(|k| cloud::check_key(&k.0).map(str::to_owned))
+            .transpose()?;
+        anyhow::ensure!(
+            !(update.forget_key && key.is_some()),
+            "nouvelle clé et oubli de la clé en même temps"
+        );
+        // Construire le fournisseur d'abord : rien n'est écrit s'il échoue.
+        let effective_key = match (&key, update.forget_key) {
+            (Some(k), _) => Some(k.clone()),
+            (None, true) => None,
+            (None, false) => store.key()?,
+        };
+        let provider = cloud::provider(&choice, effective_key.as_deref())?;
+        store.save_choice(&choice)?;
+        if let Some(k) = &key {
+            store.save_key(k)?;
+        } else if update.forget_key {
+            store.forget_key()?;
+        }
+        *self.cloud.write().unwrap_or_else(|e| e.into_inner()) =
+            provider.map(|p| Arc::new(p) as Provider);
+        self.cloud_status()
+    }
+
+    /// Un tout petit appel au modèle dans le nuage, pour vérifier la clé et
+    /// le modèle. Rend le modèle qui a répondu.
+    pub async fn test_cloud(&self) -> Result<serde_json::Value, ModelError> {
+        let request = ChatRequest {
+            call: "test-cloud".into(),
+            tier: Tier::Default,
+            location: Location::Cloud,
+            messages: vec![Message::text(Role::User, "Réponds seulement : ok")],
+            tools: vec![],
+            max_output_tokens: 8,
+            timeout_ms: 20_000,
+        };
+        if self.pick(Tier::Default, Location::Cloud).is_none() {
+            return Err(ModelError::before_send(
+                "aucun modèle dans le nuage : choisis un fournisseur et donne sa clé",
+            ));
+        }
+        let reply = self.chat(&request).await?;
+        Ok(serde_json::json!({
+            "model": reply.model,
+            "text": reply.message.joined_text(),
+            "tokens": reply.usage.total(),
+        }))
     }
 }
 
@@ -297,8 +451,26 @@ mod tests {
                 .provider,
             "moyen"
         );
-        // Jamais un autre lieu.
+        // Jamais un autre lieu…
         assert!(router.pick(Tier::Default, Location::Cloud).is_none());
+        // … sauf un appel « nuage » sans aucun modèle dans le nuage, servi
+        // en local (rien ne sort). L'inverse jamais.
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let request = ChatRequest {
+            call: "c".into(),
+            tier: Tier::Default,
+            location: Location::Cloud,
+            messages: vec![Message::text(Role::User, "x")],
+            tools: vec![],
+            max_output_tokens: 8,
+            timeout_ms: 1000,
+        };
+        let reply = rt.block_on(router.chat(&request)).unwrap();
+        assert_eq!(reply.location, Location::Local);
+        assert!(rt.block_on(router.test_cloud()).is_err());
     }
 
     #[test]

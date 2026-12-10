@@ -1,0 +1,280 @@
+//! Les réglages de Hubio (page Réglages de l'interface).
+//!
+//! Deux sortes de réglages, deux gardiens :
+//!
+//! - **où tournent les modèles** ([`ModelPreferences`] : `prefer`, `local`)
+//!   : le cœur les applique à chaque appel de modèle. Ils sont enregistrés
+//!   dans `<state>/settings.json` (`hubiod --state`), qui passe devant
+//!   `[models]` de `policy.toml` : c'est le dernier choix de l'utilisateur ;
+//! - **le fournisseur dans le nuage** (fournisseur, modèle, clé d'API) :
+//!   `hubio-modeld`, seul détenteur des clés et du réseau, les garde. Le
+//!   cœur relaie la demande hors verrou ([`SettingsTicket`]) et ne garde
+//!   pas la clé : ni en mémoire, ni au journal, ni à l'audit.
+//!
+//! Choisir `prefer = "cloud"` vaut accord pour `model:cloud:invoke` (voir
+//! [`crate::policy::Policy::evaluate`]) ; les étiquettes s'appliquent
+//! toujours après : une tâche `private` reste en local.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use hubio_protocol::model::{
+    CloudStatus, CloudUpdate, ModelPreferences, ModeldClient, ModeldRequest,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::core::{Core, Step};
+use crate::protocol::Response;
+
+/// Le fichier `<state>/settings.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Absent : `[models]` de `policy.toml`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub models: Option<ModelPreferences>,
+}
+
+impl Settings {
+    pub fn load(path: &Path) -> anyhow::Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(serde_json::from_str(&text)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Écrit le fichier d'un coup (temporaire, puis renommé).
+    pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+}
+
+/// Ce qu'on demande à `hubio-modeld`.
+#[derive(Debug)]
+enum Ask {
+    Get,
+    Set(CloudUpdate),
+    Test,
+}
+
+/// Une demande de réglage pour `hubio-modeld`, à faire hors verrou.
+#[derive(Debug)]
+pub struct SettingsTicket {
+    socket: PathBuf,
+    ask: Ask,
+}
+
+/// Le résultat de [`SettingsTicket::run`].
+pub struct SettingsOutcome(anyhow::Result<Value>);
+
+impl SettingsTicket {
+    /// Appelle `hubio-modeld`. Sans tenir le verrou du cœur.
+    pub fn run(&self) -> SettingsOutcome {
+        let (request, timeout) = match &self.ask {
+            Ask::Get => (ModeldRequest::GetCloud, Duration::from_secs(5)),
+            Ask::Set(update) => (
+                ModeldRequest::SetCloud(update.clone()),
+                Duration::from_secs(5),
+            ),
+            // modeld coupe lui-même à 20 s.
+            Ask::Test => (ModeldRequest::TestCloud, Duration::from_secs(30)),
+        };
+        SettingsOutcome(ModeldClient::request::<Value>(
+            &self.socket,
+            &request,
+            timeout,
+        ))
+    }
+}
+
+impl Core {
+    /// Charge `<state>/settings.json` et l'applique. À appeler au démarrage.
+    pub fn open_settings(&mut self, path: impl Into<PathBuf>) -> anyhow::Result<()> {
+        let path = path.into();
+        let settings = Settings::load(&path)?;
+        if let Some(models) = settings.models {
+            self.policy.models = models;
+        }
+        self.settings_path = Some(path);
+        Ok(())
+    }
+
+    fn settings_ticket(&self, ask: Ask) -> Option<Step> {
+        let socket = self.models.socket.clone()?;
+        Some(Step::RunSettings(SettingsTicket { socket, ask }))
+    }
+
+    fn settings_reply(&self, cloud: Result<Value, String>) -> Response {
+        let (cloud, cloud_error) = match cloud {
+            Ok(v) => (v, None),
+            Err(e) => (Value::Null, Some(e)),
+        };
+        Response::ok(json!({
+            "models": self.policy.models,
+            "saved": self.settings_path.is_some(),
+            "cloud": cloud,
+            "cloud_error": cloud_error,
+        }))
+    }
+
+    pub(crate) fn get_settings(&self) -> Step {
+        self.settings_ticket(Ask::Get).unwrap_or_else(|| {
+            Step::Reply(self.settings_reply(Err("le cœur n'a pas de hubio-modeld".into())))
+        })
+    }
+
+    pub(crate) fn set_settings(
+        &mut self,
+        actor: &str,
+        models: Option<ModelPreferences>,
+        cloud: Option<CloudUpdate>,
+    ) -> anyhow::Result<Step> {
+        if cloud.is_some() {
+            anyhow::ensure!(
+                self.models.socket.is_some(),
+                "le cœur n'a pas de hubio-modeld : impossible de régler le nuage"
+            );
+        }
+        if let Some(models) = models {
+            if let Some(path) = &self.settings_path {
+                let mut settings = Settings::load(path)?;
+                settings.models = Some(models);
+                settings.save(path)?;
+            }
+            let before = self.policy.models;
+            self.policy.models = models;
+            if before != models {
+                self.audit(
+                    actor,
+                    json!({"type": "settings_changed", "models": models, "before": before}),
+                )?;
+            }
+        }
+        Ok(match cloud {
+            Some(update) => self
+                .settings_ticket(Ask::Set(update))
+                .expect("socket vérifiée plus haut"),
+            None => self.get_settings(),
+        })
+    }
+
+    pub(crate) fn test_cloud(&self) -> anyhow::Result<Step> {
+        self.settings_ticket(Ask::Test)
+            .ok_or_else(|| anyhow::anyhow!("le cœur n'a pas de hubio-modeld"))
+    }
+
+    /// Second temps d'une demande de réglage : audit et réponse.
+    pub fn finish_settings(
+        &mut self,
+        ticket: SettingsTicket,
+        outcome: SettingsOutcome,
+    ) -> Response {
+        let result = outcome.0.map_err(|e| e.to_string());
+        match ticket.ask {
+            Ask::Get => self.settings_reply(result),
+            Ask::Set(update) => {
+                let key = if update.api_key.is_some() {
+                    "new"
+                } else if update.forget_key {
+                    "forgotten"
+                } else {
+                    "unchanged"
+                };
+                match result {
+                    Ok(status) => {
+                        let shown: CloudStatus =
+                            serde_json::from_value(status.clone()).unwrap_or_default();
+                        // Jamais la clé : seulement ce qui a changé.
+                        let event = json!({"type": "cloud_settings_changed", "provider": shown.provider, "model": shown.model, "key": key});
+                        if let Err(e) = self.audit("user", event) {
+                            return Response::err(e);
+                        }
+                        self.settings_reply(Ok(status))
+                    }
+                    Err(e) => Response::err(format!(
+                        "le fournisseur dans le nuage n'a pas été réglé : {e}"
+                    )),
+                }
+            }
+            Ask::Test => {
+                let event = match &result {
+                    Ok(v) => json!({"type": "cloud_tested", "ok": true, "model": v["model"]}),
+                    Err(e) => json!({"type": "cloud_tested", "ok": false, "error": e}),
+                };
+                if let Err(e) = self.audit("user", event) {
+                    return Response::err(e);
+                }
+                match result {
+                    Ok(v) => Response::ok(v),
+                    Err(e) => Response::err(e),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audit::AuditLog;
+    use crate::policy::Policy;
+    use crate::protocol::Request;
+    use hubio_protocol::model::{ApiKey, Location};
+
+    #[test]
+    fn preferences_are_saved_and_reloaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.open_settings(&path).unwrap();
+        let prefs = ModelPreferences {
+            prefer: Location::Cloud,
+            local: false,
+        };
+        let r = core.handle(Request::SetSettings {
+            models: Some(prefs),
+            cloud: None,
+        });
+        assert!(r.ok, "{r:?}");
+        let v = r.result.unwrap();
+        assert_eq!(v["models"]["prefer"], "cloud");
+        assert!(v["cloud_error"].is_string());
+
+        let mut again = Core::new(Policy::default(), AuditLog::in_memory());
+        again.open_settings(&path).unwrap();
+        assert_eq!(again.policy.models, prefs);
+    }
+
+    #[test]
+    fn cloud_needs_modeld_and_the_key_never_reaches_the_audit() {
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        let r = core.handle(Request::SetSettings {
+            models: None,
+            cloud: Some(CloudUpdate {
+                provider: "mistral".into(),
+                model: String::new(),
+                api_key: Some(ApiKey("secret-123456".into())),
+                forget_key: false,
+            }),
+        });
+        assert!(!r.ok);
+        assert!(!format!("{r:?}").contains("secret-123456"));
+        let audit = serde_json::to_string(&core.audit.tail(100)).unwrap();
+        assert!(!audit.contains("secret-123456"));
+        let request = Request::SetSettings {
+            models: None,
+            cloud: Some(CloudUpdate {
+                provider: "mistral".into(),
+                model: String::new(),
+                api_key: Some(ApiKey("secret-123456".into())),
+                forget_key: false,
+            }),
+        };
+        assert!(!format!("{request:?}").contains("secret-123456"));
+    }
+}
