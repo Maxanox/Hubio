@@ -272,7 +272,15 @@ export const core = {
 	deleteApp: (id: string) => call<{ deleted: string }>('delete_app', { id }),
 	/** Réglages de Hubio : le cœur garde la préférence, hubio-modeld la clé. */
 	getSettings: () => call<Settings>('get_settings'),
-	setSettings: (change: { models?: ModelPreferences; cloud?: CloudUpdate }) =>
-		call<Settings>('set_settings', change),
+	setSettings: async (change: { models?: ModelPreferences; cloud?: CloudUpdate }) => {
+		try {
+			return await call<Settings>('set_settings', change);
+		} finally {
+			// Le pont du shell ne prend que des URL : la clé y passe (dans le
+			// processus, jamais sur le réseau ni dans un journal). On efface la
+			// trace que le navigateur en garde (Resource Timing).
+			if (change.cloud?.api_key) performance.clearResourceTimings?.();
+		}
+	},
 	testCloud: () => call<{ model: string; text: string; tokens: number }>('test_cloud')
 };

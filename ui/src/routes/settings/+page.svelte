@@ -155,6 +155,7 @@
 									type="button"
 									class={['tuile', prefs.prefer === 'local' && 'coche']}
 									aria-pressed={prefs.prefer === 'local'}
+									disabled={!prefs.local}
 									onclick={() => (prefs.prefer = 'local')}
 								>
 									<CpuIcon class="size-4 flex-none" color={ink.accent} />
@@ -186,7 +187,11 @@
 								type="button"
 								class={['tuile', prefs.local && 'coche']}
 								aria-pressed={prefs.local}
-								onclick={() => (prefs.local = !prefs.local)}
+								onclick={() => {
+									prefs.local = !prefs.local;
+									// Sans modèle local, seul le nuage peut répondre.
+									if (!prefs.local) prefs.prefer = 'cloud';
+								}}
 							>
 								<span class="min-w-0 flex-1">
 									<span class="tuile-titre">Un modèle local est installé</span>
@@ -344,6 +349,10 @@
 	}
 	.tuile:hover {
 		background: var(--hb-surface);
+	}
+	.tuile:disabled {
+		opacity: 0.5;
+		cursor: default;
 	}
 	.tuile.coche {
 		background: var(--hb-surface-hover);

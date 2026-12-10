@@ -17,13 +17,22 @@ toute l'interface ; le cœur garde ce qui le concerne et relaie le reste à
 - `settings.json` passe devant `[models]` de `policy.toml` : c'est le dernier
   choix de l'utilisateur.
 - Choisir le nuage vaut accord pour `model:cloud:invoke` (les agents du
-  système la déclarent). Les étiquettes s'appliquent toujours ensuite : une
+  système la déclarent, ainsi que le gabarit des nouveaux agents ; un agent
+  de l'utilisateur créé avant doit l'ajouter à ses droits). Les étiquettes s'appliquent toujours ensuite : une
   tâche `private` (qui a lu `~`) reste en local. Voir `docs/etiquettes.md`.
 - La clé va de la page au cœur (`set_settings`), qui la passe à
   `hubio-modeld` sans la garder : ni mémoire, ni journal, ni audit (l'audit
   note `cloud_settings_changed` avec `key: new | forgotten | unchanged`). Le
   type `ApiKey` masque sa valeur dans tout `Debug`. `hubio-modeld` ne la rend
   jamais : la page n'en voit que les 4 derniers caractères (`key_hint`).
+- Si le nuage n'est pas permis pour une tâche (tâche non fiable : le nuage
+  passe en « demander ») ou qu'aucun fournisseur n'est prêt, l'appel est
+  servi par le modèle local quand il y en a un : rester sur la machine est
+  toujours permis.
+- Le pont du shell ne connaît que des URL (`hubio://core/…?params=`) : la
+  clé y passe, dans le processus du shell seulement ; la page efface ensuite
+  la trace Resource Timing. À remplacer par un corps de requête quand le
+  moteur le permettra.
 - Une clé ne part qu'en HTTPS (rustls, racines de Mozilla embarquées) ; une
   clé vers un `http://` qui n'est pas la machine elle-même est refusée.
 - « Tester la clé » fait un appel de 8 tokens au plus (`test_cloud`, audité).

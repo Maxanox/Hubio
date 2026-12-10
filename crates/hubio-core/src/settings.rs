@@ -45,10 +45,23 @@ impl Settings {
         }
     }
 
-    /// Écrit le fichier d'un coup (temporaire, puis renommé).
+    /// Comme [`Settings::load`], mais un fichier illisible (coupure pendant
+    /// une écriture…) est signalé et remplacé par les défauts : le cœur doit
+    /// démarrer quand même.
+    pub fn load_or_default(path: &Path) -> Self {
+        Self::load(path).unwrap_or_else(|e| {
+            eprintln!("hubiod : {} illisible, ignoré : {e}", path.display());
+            Self::default()
+        })
+    }
+
+    /// Écrit le fichier d'un coup : temporaire synchronisé, puis renommé.
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        use std::io::Write;
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(&serde_json::to_vec_pretty(self)?)?;
+        file.sync_all()?;
         std::fs::rename(&tmp, path)?;
         Ok(())
     }
@@ -96,7 +109,7 @@ impl Core {
     /// Charge `<state>/settings.json` et l'applique. À appeler au démarrage.
     pub fn open_settings(&mut self, path: impl Into<PathBuf>) -> anyhow::Result<()> {
         let path = path.into();
-        let settings = Settings::load(&path)?;
+        let settings = Settings::load_or_default(&path);
         if let Some(models) = settings.models {
             self.policy.models = models;
         }
@@ -142,7 +155,7 @@ impl Core {
         }
         if let Some(models) = models {
             if let Some(path) = &self.settings_path {
-                let mut settings = Settings::load(path)?;
+                let mut settings = Settings::load_or_default(path);
                 settings.models = Some(models);
                 settings.save(path)?;
             }

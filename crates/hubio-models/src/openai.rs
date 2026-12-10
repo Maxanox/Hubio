@@ -76,11 +76,32 @@ impl Endpoint {
         }
     }
 
-    fn host(&self) -> &str {
+    /// L'en-tête `Host` : le nom, et le port s'il n'est pas celui par défaut.
+    fn host(&self) -> String {
         match self {
-            Self::Unix(_) => "localhost",
-            Self::Tcp(host) => host,
-            Self::Https { host, .. } => host,
+            Self::Unix(_) => "localhost".into(),
+            Self::Tcp(host) => host.clone(),
+            Self::Https { host, port: 443 } => host.clone(),
+            Self::Https { host, port } => format!("{host}:{port}"),
+        }
+    }
+
+    /// Une clé peut-elle passer par là ? HTTPS, socket Unix, ou HTTP vers
+    /// cette machine seulement (`localhost` ou une adresse de bouclage).
+    fn is_private_channel(&self) -> bool {
+        match self {
+            Self::Unix(_) | Self::Https { .. } => true,
+            Self::Tcp(hostport) => {
+                let host = hostport
+                    .rsplit_once(':')
+                    .map_or(hostport.as_str(), |(h, _)| h)
+                    .trim_start_matches('[')
+                    .trim_end_matches(']');
+                host == "localhost"
+                    || host
+                        .parse::<std::net::IpAddr>()
+                        .is_ok_and(|ip| ip.is_loopback())
+            }
         }
     }
 }
@@ -119,11 +140,8 @@ impl OpenAiCompatible {
     pub fn new(info: ModelInfo, endpoint: &str, key: Option<String>) -> anyhow::Result<Self> {
         let endpoint = Endpoint::parse(endpoint)?;
         anyhow::ensure!(
-            key.is_none()
-                || matches!(endpoint, Endpoint::Https { .. } | Endpoint::Unix(_))
-                || endpoint.host().starts_with("127.")
-                || endpoint.host().starts_with("localhost"),
-            "fournisseur {} : une clé d'API ne part qu'en HTTPS",
+            key.is_none() || endpoint.is_private_channel(),
+            "fournisseur {} : une clé d'API ne part qu'en HTTPS (ou vers cette machine)",
             info.provider
         );
         Ok(Self {
@@ -503,6 +521,20 @@ mod tests {
         // Une clé ne part pas en clair vers une autre machine.
         assert!(OpenAiCompatible::new(info(), "http://10.0.0.2:80", Some("k".into())).is_err());
         assert!(OpenAiCompatible::new(info(), "http://127.0.0.1:80", Some("k".into())).is_ok());
+        assert!(OpenAiCompatible::new(info(), "http://localhost:80", Some("k".into())).is_ok());
+        for sly in [
+            "http://localhost.example.com:80",
+            "http://127.example.com:80",
+        ] {
+            assert!(
+                OpenAiCompatible::new(info(), sly, Some("k".into())).is_err(),
+                "{sly}"
+            );
+        }
+        assert_eq!(
+            Endpoint::parse("https://h.example:8443").unwrap().host(),
+            "h.example:8443"
+        );
     }
 
     #[test]

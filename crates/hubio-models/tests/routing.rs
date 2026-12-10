@@ -327,3 +327,31 @@ fn the_settings_page_switches_to_the_cloud() {
     assert_eq!(w.cloud.lock().unwrap().len(), 1);
     assert_eq!(w.local.lock().unwrap().len(), 3);
 }
+
+/// Nuage préféré, tâche non fiable mais pas privée : le nuage, durci en
+/// « demander » par l'étiquette, n'est pas permis ; le modèle local sert
+/// l'appel au lieu d'un refus.
+#[test]
+fn an_untrusted_task_falls_back_to_the_local_model() {
+    let w = world();
+    let policy = Policy::from_toml(
+        r#"
+        [[label]]
+        scope = "fs:~/Downloads"
+        remove = ["private"]
+        [models]
+        prefer = "cloud"
+        "#,
+    )
+    .unwrap();
+    let mut core = Core::new(policy, AuditLog::in_memory());
+    core.load_components(w.dir.path().join("components"))
+        .unwrap();
+    core.set_home(w.dir.path().join("home")).unwrap();
+    core.set_modeld(&w.socket);
+    let t = task(&mut core);
+    list(&mut core, t, "~/Downloads");
+    assert_eq!(invoke(&mut core, t, "1")["status"], "done");
+    assert!(w.cloud.lock().unwrap().is_empty());
+    assert_eq!(w.local.lock().unwrap().len(), 1);
+}

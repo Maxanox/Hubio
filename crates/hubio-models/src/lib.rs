@@ -177,6 +177,8 @@ pub struct Router {
     /// Où le réglage est enregistré (`hubio-modeld --state`). Sans lui, le
     /// réglage ne peut pas changer.
     store: Option<cloud::Store>,
+    /// Un seul changement de réglage à la fois (fichiers et mémoire).
+    setting: std::sync::Mutex<()>,
 }
 
 impl Router {
@@ -185,6 +187,7 @@ impl Router {
             providers,
             cloud: std::sync::RwLock::new(None),
             store: None,
+            setting: std::sync::Mutex::new(()),
         }
     }
 
@@ -334,6 +337,7 @@ impl Router {
     /// Change le réglage du nuage. Vérifie tout avant d'écrire quoi que ce
     /// soit, puis remplace le fournisseur pour les appels suivants.
     pub fn set_cloud(&self, update: &CloudUpdate) -> anyhow::Result<CloudStatus> {
+        let _one_at_a_time = self.setting.lock().unwrap_or_else(|e| e.into_inner());
         let store = self.store.as_ref().ok_or_else(|| {
             anyhow::anyhow!("hubio-modeld n'a pas de dossier d'état (--state) : réglage impossible")
         })?;
@@ -371,12 +375,14 @@ impl Router {
             (None, false) => store.key()?,
         };
         let provider = cloud::provider(&choice, effective_key.as_deref())?;
-        store.save_choice(&choice)?;
+        // La clé d'abord : si l'écriture du choix échoue ensuite, l'ancien
+        // choix reste valable.
         if let Some(k) = &key {
             store.save_key(k)?;
         } else if update.forget_key {
             store.forget_key()?;
         }
+        store.save_choice(&choice)?;
         *self.cloud.write().unwrap_or_else(|e| e.into_inner()) =
             provider.map(|p| Arc::new(p) as Provider);
         self.cloud_status()
@@ -394,12 +400,19 @@ impl Router {
             max_output_tokens: 8,
             timeout_ms: 20_000,
         };
-        if self.pick(Tier::Default, Location::Cloud).is_none() {
-            return Err(ModelError::before_send(
+        // Le fournisseur dans le nuage lui-même, jamais le repli local : un
+        // test qui réussit doit dire que le nuage répond.
+        let (provider, _) = self.pick(Tier::Default, Location::Cloud).ok_or_else(|| {
+            ModelError::before_send(
                 "aucun modèle dans le nuage : choisis un fournisseur et donne sa clé",
-            ));
-        }
-        let reply = self.chat(&request).await?;
+            )
+        })?;
+        let reply = tokio::time::timeout(
+            std::time::Duration::from_millis(request.timeout_ms.into()),
+            provider.chat(&request),
+        )
+        .await
+        .map_err(|_| ModelError::before_send("délai dépassé (20 s)"))??;
         Ok(serde_json::json!({
             "model": reply.model,
             "text": reply.message.joined_text(),
