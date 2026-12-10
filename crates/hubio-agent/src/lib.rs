@@ -28,6 +28,52 @@ pub enum Launch {
     Declarative(PathBuf),
 }
 
+/// Les dossiers de composants par défaut de l'image : ceux du système, puis
+/// les agents de l'utilisateur (écrits par le cœur, `create_agent`).
+pub const DEFAULT_DIRS: &[&str] = &["/usr/share/hubio/components", "/var/lib/hubio-agents"];
+
+/// Le premier de ces dossiers qui contient `<id>/hubio.toml`.
+pub fn find_dir<'a>(dirs: &'a [PathBuf], id: &ComponentId) -> anyhow::Result<&'a Path> {
+    dirs.iter()
+        .find(|d| d.join(id.as_str()).join("hubio.toml").is_file())
+        .map(PathBuf::as_path)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "{id} introuvable dans {}",
+                dirs.iter()
+                    .map(|d| d.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+}
+
+/// Les agents de ces dossiers (`<id>/hubio.toml` avec `kind = "agent"`),
+/// sans doublon : le premier dossier l'emporte.
+pub fn list_agents(dirs: &[PathBuf]) -> Vec<ComponentId> {
+    let mut out: Vec<ComponentId> = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        let mut found: Vec<ComponentId> = entries
+            .flatten()
+            .filter_map(|e| e.file_name().to_str()?.parse::<ComponentId>().ok())
+            .filter(|id| {
+                Manifest::from_path(dir.join(id.as_str()).join("hubio.toml"))
+                    .is_ok_and(|m| &m.id == id && m.kind == Kind::Agent)
+            })
+            .collect();
+        found.sort();
+        for id in found {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
+}
+
 /// Lit `<components>/<id>/hubio.toml` et dit quoi lancer.
 ///
 /// Le dossier doit porter l'identifiant, le composant doit être un agent. Le

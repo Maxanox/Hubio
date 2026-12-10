@@ -60,4 +60,4 @@ COPY os/files/ /
 # systemd ne peut pas le créer à l'exécution, la racine est en lecture seule.
 RUN mkdir -p /work
 
-RUN systemctl enable hubio-modeld.service hubio-agent-sandboxd.service hubiod.service hubio-agent@org.hubio.assistant.service hubio-agent@org.hubio.file-sorter.service hubio-agent@org.hubio.note-taker.service hubio-shell.service && bootc container lint
+RUN systemctl enable hubio-modeld.service hubio-agent-sandboxd.service hubiod.service hubio-agent@org.hubio.assistant.service hubio-agent@org.hubio.file-sorter.service hubio-agent@org.hubio.note-taker.service hubio-agents.path hubio-agents-sync.service hubio-shell.service && bootc container lint

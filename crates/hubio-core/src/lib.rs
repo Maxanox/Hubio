@@ -15,6 +15,7 @@
 //!   traitement des requêtes ;
 //! - [`server`] et [`client`] : le transport.
 
+pub mod agents;
 pub mod audit;
 pub mod broker;
 pub mod budget;

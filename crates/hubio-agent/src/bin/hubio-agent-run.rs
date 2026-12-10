@@ -1,8 +1,23 @@
 //! `hubio-agent-run` : le lanceur des agents.
 //!
 //! ```text
-//! hubio-agent-run --component ID [--components DOSSIER] [--check-identity] [-- ARGUMENTS…]
+//! hubio-agent-run --component ID [--components DOSSIER]… [--check-identity] [-- ARGUMENTS…]
+//! hubio-agent-run --supervise [--components DOSSIER]…
 //! ```
+//!
+//! `--components` peut se répéter : l'agent est cherché dans chaque dossier,
+//! dans l'ordre. Par défaut : `/usr/share/hubio/components` (système), puis
+//! `/var/lib/hubio-agents` (agents créés par l'utilisateur).
+//!
+//! Un agent déclaratif relit son manifeste et ses instructions à chaque
+//! nouvelle tâche : une modification faite depuis l'interface vaut pour la
+//! tâche suivante, sans redémarrage.
+//!
+//! `--supervise` (développement, `scripts/demo.sh`) : lance un processus
+//! par agent trouvé dans les dossiers, en démarre un pour chaque agent créé,
+//! arrête celui d'un agent supprimé, relance celui qui s'arrête. L'image
+//! n'en a pas besoin : chaque agent y a son unité (`hubio-agent@<id>`), et
+//! `hubio-agents.path` démarre ou arrête celles des agents de l'utilisateur.
 //!
 //! Le gabarit `hubio-agent@.service` le démarre avec `--component %i`. Il lit
 //! le manifeste de l'agent et remplace son image par l'exécutable `entry`
@@ -20,18 +35,18 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use hubio_agent::{Launch, resolve};
+use hubio_agent::{Launch, find_dir, list_agents, resolve};
 use hubio_manifest::ComponentId;
 use hubio_protocol::client::{CoreClient, default_socket};
 use hubio_protocol::protocol::Request;
 
-const USAGE: &str =
-    "hubio-agent-run --component ID [--components DOSSIER] [--check-identity] [-- ARGUMENTS…]";
+const USAGE: &str = "hubio-agent-run --component ID [--components DOSSIER]… [--check-identity] [-- ARGUMENTS…]\n       hubio-agent-run --supervise [--components DOSSIER]…";
 
 fn main() -> anyhow::Result<()> {
     let mut component: Option<ComponentId> = None;
-    let mut components = PathBuf::from("/usr/share/hubio/components");
+    let mut dirs: Vec<PathBuf> = Vec::new();
     let mut check_identity = false;
+    let mut supervise = false;
     let mut extra: Vec<String> = Vec::new();
 
     let mut args = std::env::args().skip(1);
@@ -42,8 +57,9 @@ fn main() -> anyhow::Result<()> {
         };
         match arg.as_str() {
             "--component" => component = Some(value()?.parse()?),
-            "--components" => components = value()?.into(),
+            "--components" => dirs.push(value()?.into()),
             "--check-identity" => check_identity = true,
+            "--supervise" => supervise = true,
             "--" => {
                 extra = args.by_ref().collect();
             }
@@ -54,12 +70,22 @@ fn main() -> anyhow::Result<()> {
             other => anyhow::bail!("argument inconnu : {other}\n{USAGE}"),
         }
     }
+    if dirs.is_empty() {
+        dirs = hubio_agent::DEFAULT_DIRS
+            .iter()
+            .map(PathBuf::from)
+            .collect();
+    }
+    if supervise {
+        return supervisor(&dirs);
+    }
     let component = component.ok_or_else(|| anyhow::anyhow!("--component manque\n{USAGE}"))?;
 
     if check_identity {
         return check(&component);
     }
 
+    let components = find_dir(&dirs, &component)?.to_path_buf();
     match resolve(&components, &component)? {
         Launch::Executable(path) => {
             eprintln!("hubio-agent-run : {component} → {}", path.display());
@@ -96,9 +122,80 @@ fn declarative(
         sleep: &mut sleep,
         max_effects: None,
     };
+    let (mut manifest, mut instructions) = (manifest, instructions);
     pilot.serve(|task, goal, tools| {
+        // Relu à chaque tâche : une modification vaut pour la suivante. Si
+        // l'agent est illisible (en cours d'écriture, supprimé), on garde
+        // la dernière version lue.
+        match hubio_agent::declarative::load(components, component) {
+            Ok((m, i)) => (manifest, instructions) = (m, i),
+            Err(e) => eprintln!(
+                "hubio-agent-run : {component} relu sans succès ({e}), version précédente gardée"
+            ),
+        }
         hubio_agent::declarative::loop_config(&manifest, &instructions, task, goal, tools)
     })
+}
+
+/// Un processus par agent, tenu à jour (voir l'en-tête). Développement
+/// seulement : sous `--identity declared`, le cœur croit le composant que
+/// chaque processus déclare.
+fn supervisor(dirs: &[PathBuf]) -> anyhow::Result<()> {
+    use std::collections::BTreeMap;
+    use std::process::{Child, Command};
+
+    let exe = std::env::current_exe()?;
+    let mut children: BTreeMap<ComponentId, (Child, Instant)> = BTreeMap::new();
+    eprintln!(
+        "hubio-agent-run : supervision des agents de {}",
+        dirs.iter()
+            .map(|d| d.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    loop {
+        let wanted = list_agents(dirs);
+        // Arrêter ceux qui ont disparu.
+        let gone: Vec<ComponentId> = children
+            .keys()
+            .filter(|id| !wanted.contains(id))
+            .cloned()
+            .collect();
+        for id in gone {
+            if let Some((mut child, _)) = children.remove(&id) {
+                eprintln!("hubio-agent-run : {id} supprimé, arrêt");
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        // Oublier ceux qui se sont arrêtés (relancés au plus toutes les 5 s).
+        children.retain(|id, (child, started)| match child.try_wait() {
+            Ok(Some(status)) if started.elapsed() >= Duration::from_secs(5) => {
+                eprintln!("hubio-agent-run : {id} arrêté ({status}), relance");
+                false
+            }
+            _ => true,
+        });
+        // Démarrer les nouveaux.
+        for id in wanted {
+            if children.contains_key(&id) {
+                continue;
+            }
+            let mut cmd = Command::new(&exe);
+            cmd.arg("--component").arg(id.as_str());
+            for d in dirs {
+                cmd.arg("--components").arg(d);
+            }
+            match cmd.spawn() {
+                Ok(child) => {
+                    eprintln!("hubio-agent-run : {id} démarré");
+                    children.insert(id, (child, Instant::now()));
+                }
+                Err(e) => eprintln!("hubio-agent-run : {id} non démarré : {e}"),
+            }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
 }
 
 /// Se connecte au cœur, en lui laissant quelques secondes pour démarrer.
