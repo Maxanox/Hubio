@@ -26,7 +26,7 @@ Notes sert tous les jours, et montre tout le modèle en peu de code :
 components/org.hubio.notes/
 ├── hubio.toml     le manifeste : identité et droits
 ├── index.html     la page (structure)
-├── notes.css      le style (thème sombre de l'accueil)
+├── notes.css      la mise en page (les couleurs viennent du thème de Hubio)
 ├── notes.js       la logique de l'app
 ├── markdown.js    un rendu Markdown court, qui échappe tout le texte
 └── hubio.js       le client de l'API des apps, à copier tel quel
@@ -68,6 +68,7 @@ provides = []
 |---|---|
 | `hubio://app/<son id>/<fichier>` | Ses propres fichiers (HTML, CSS, JS, images) |
 | `hubio://api/<outil>?params=<JSON encodé>` | Un outil de fichiers, exécuté par le cœur |
+| `hubio://theme/hubio.css` | Le thème de Hubio, le même pour toutes les fenêtres (voir plus bas) |
 
 Tout le reste est refusé : les méthodes du cœur (`hubio://core/…`), la
 session de l'accueil (`hubio://shell/…`), l'interface (`hubio://ui/…`) et les
@@ -76,6 +77,24 @@ affiche les liens d'une note sans les suivre.
 
 Seul `GET` passe (Servo ne transmet pas le corps des requêtes) : les
 arguments voyagent dans l'URL, encodés.
+
+### Le thème : `hubio://theme/hubio.css`
+
+Toute fenêtre, d'app comme de l'accueil, peut charger le thème de Hubio, que
+le shell sert tel quel (source : `ui/theme/hubio.css`) :
+
+```html
+<link rel="stylesheet" href="hubio://theme/hubio.css">
+<body class="hb-app">
+```
+
+Il apporte la police (Inter, embarquée), les jetons `--hb-*` (couleurs,
+rayons, tailles de texte) et des classes pour les éléments courants :
+`hb-btn` (`primary`, `quiet`, `danger`), `hb-input`, `hb-label`, `hb-chip`,
+`hb-card`, `hb-row`, `hb-kbd`, `hb-title`, `hb-text`, `hb-hint`. La règle,
+pour qu'une app ait l'allure du système : aucune couleur en dur, toujours un
+jeton ; une liste dans un panneau latéral, le contenu dans une colonne de
+lecture de 44rem. `notes.css` ne contient que la mise en page de Notes.
 
 ## 3. Appeler un outil
 

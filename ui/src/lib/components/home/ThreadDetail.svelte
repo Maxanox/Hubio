@@ -70,7 +70,7 @@
 	{#if erreur}<p class="erreur">{erreur}</p>{/if}
 
 	{#if demandes.length > 0}
-		<Pending pending={demandes} {onchange} />
+		<Pending pending={demandes} {agentName} {onchange} />
 	{/if}
 
 	<div class="flex flex-col gap-3">

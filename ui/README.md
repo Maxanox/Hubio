@@ -7,12 +7,24 @@ page ne parle au cœur que par `hubio://core/…`, via le client typé de
 
 Composants : [shadcn-svelte](https://shadcn-svelte.com) (style « vega »,
 copiés dans `src/lib/components/ui/`, à nous de les modifier), Tailwind 4 et
-les icônes [Lucide](https://lucide.dev) (`@lucide/svelte`). Le thème est dans
-`src/app.css` : les variables shadcn, et les jetons `--hb-*` de l'accueil
-(couleurs, rayons, tailles de texte), que tout composant de
-`src/lib/components/home/` utilise au lieu de valeurs en dur. Les icônes SVG
-reprennent ces couleurs en `rgb()` depuis `src/lib/palette.ts`. La police est
-Inter, embarquée (`src/lib/fonts/`, licence OFL). Deux écarts de Servo sont contournés, voir
+les icônes [Lucide](https://lucide.dev) (`@lucide/svelte`).
+
+Le thème est dans `theme/hubio.css`, en CSS simple : la police (Inter,
+embarquée, licence OFL), les jetons `--hb-*` (couleurs, rayons, tailles de
+texte) et des classes `.hb-*` (page, barre, bouton, champ, ligne de liste,
+étiquette). `src/app.css` l'importe, et le shell sert le même fichier aux apps
+sous `hubio://theme/hubio.css`. Règles pour une page ou un composant :
+
+- aucune couleur en dur, toujours un jeton ; les icônes SVG prennent les
+  mêmes couleurs en `rgb()` dans `src/lib/palette.ts` ;
+- une page autre que l'accueil : `hb-page`, la barre `PageBar`, puis `hb-body`
+  avec une colonne de lecture (`hb-column`) et, s'il y a une liste, un panneau
+  latéral (`hb-side`) ;
+- des lignes sans cadre pour les listes, une carte (`hb-card`) seulement pour
+  ce qui demande de l'attention ;
+- on tutoie l'utilisateur.
+
+Deux écarts de Servo sont contournés, voir
 `src/lib/servo-compat.ts` et `docs/essai-servo.md`.
 
 Pour ajouter un composant, copier sa source depuis le registre shadcn-svelte

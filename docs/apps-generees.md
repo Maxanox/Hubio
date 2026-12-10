@@ -100,7 +100,9 @@ import { clock, battery, network, threads, tool, call, readText,
   thread, en français.
 - **Thème** (`hubio.css`) : les teintes de l'accueil et des classes `h-…`
   (`h-app`, `h-card`, `h-grid`, `h-stat`, `h-list`, `h-button`, `h-badge`,
-  `h-bar`…).
+  `h-bar`…). Cette feuille charge d'abord le thème de Hubio
+  (`hubio://theme/hubio.css` : police, jetons `--hb-*`, classes `hb-…`) ; ses
+  variables `--h-*` en sont des alias, pour une seule source de couleurs.
 
 La référence complète, faite pour le modèle, est dans
 [`components/org.hubio.app-builder/AGENTS.md`](../components/org.hubio.app-builder/AGENTS.md).

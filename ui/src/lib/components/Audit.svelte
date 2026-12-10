@@ -1,7 +1,5 @@
 <script lang="ts">
 	import type { AuditEntry } from '#lib';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 
 	let { entries }: { entries: AuditEntry[] } = $props();
 
@@ -11,21 +9,75 @@
 	}
 </script>
 
-<Card.Root class="md:col-span-2">
-	<Card.Header>
-		<Card.Title class="flex items-center gap-2"><ScrollTextIcon class="size-4" /> Journal d'audit</Card.Title>
-		<Card.Description>Chaque demande, décision et action, chaînée par empreintes SHA-256.</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<ul class="max-h-80 overflow-auto font-mono text-xs">
-			{#each entries as e (e.seq)}
-				<li class="flex gap-2 border-b py-1 last:border-0">
-					<span class="text-muted-foreground w-8 shrink-0 text-right">{e.seq}</span>
-					<span class="w-40 shrink-0 truncate font-semibold">{e.actor}</span>
-					<span class="w-40 shrink-0">{e.event.type}</span>
-					<span class="text-muted-foreground break-all">{describe(e)}</span>
-				</li>
-			{/each}
-		</ul>
-	</Card.Content>
-</Card.Root>
+<section class="flex flex-col gap-2">
+	<div>
+		<h2 class="hb-heading">Journal d'audit</h2>
+		<p class="hb-hint">Chaque demande, décision et action, chaînée par empreintes SHA-256.</p>
+	</div>
+	<ul class="journal">
+		{#each entries as e (e.seq)}
+			<li>
+				<span class="seq">{e.seq}</span>
+				<span class="acteur">{e.actor}</span>
+				<span class="type">{e.event.type}</span>
+				<span class="detail">{describe(e)}</span>
+			</li>
+		{:else}
+			<li class="rien">Rien pour l'instant.</li>
+		{/each}
+	</ul>
+</section>
+
+<style>
+	.journal {
+		max-height: 22rem;
+		overflow: auto;
+		padding: 0.25rem 0.75rem;
+		border-radius: var(--hb-radius-md);
+		border: 1px solid var(--hb-line);
+		background: var(--hb-surface);
+		font-family: var(--hb-font-mono);
+		font-size: 0.6875rem;
+		line-height: 1.5;
+	}
+	.journal li {
+		display: flex;
+		gap: 0.625rem;
+		padding: 0.3rem 0;
+		border-top: 1px solid var(--hb-line);
+	}
+	.journal li:first-child {
+		border-top: 0;
+	}
+	.seq {
+		flex: none;
+		width: 1.75rem;
+		text-align: right;
+		color: var(--hb-text-3);
+	}
+	.acteur {
+		flex: none;
+		width: 9rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--hb-text);
+	}
+	.type {
+		flex: none;
+		width: 8.5rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--hb-text-2);
+	}
+	.detail {
+		min-width: 0;
+		word-break: break-all;
+		color: var(--hb-text-3);
+	}
+	.rien {
+		font-family: var(--hb-font);
+		color: var(--hb-text-3);
+	}
+</style>

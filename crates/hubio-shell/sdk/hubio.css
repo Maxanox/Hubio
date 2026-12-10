@@ -2,28 +2,32 @@
  *
  *   <link rel="stylesheet" href="hubio://sdk/hubio.css">
  *
- * Des variables (couleurs, rayons, espacements) et quelques classes de base
- * préfixées h- : une app générée garde l'allure de Hubio sans tout réécrire.
- * L'app reste libre d'ajouter son propre CSS par-dessus.
- * Mêmes teintes que les jetons --hb-* de l'accueil (ui/src/app.css).
- * Couleurs en rgb() : Servo 0.8 ne lit pas toutes les notations récentes.
+ * Cette feuille charge le thème de Hubio (hubio://theme/hubio.css : la police,
+ * les jetons --hb-*, les classes .hb-* de l'accueil), puis ajoute des classes
+ * de mise en page préfixées h- : une app générée garde l'allure de Hubio sans
+ * tout réécrire. L'app reste libre d'ajouter son propre CSS par-dessus.
+ *
+ * Les variables --h-* sont des alias des jetons --hb-* : une seule source
+ * pour les couleurs, ui/theme/hubio.css.
  */
+@import url("hubio://theme/hubio.css");
+
 :root {
   color-scheme: dark;
-  --h-bg: rgb(13 14 18);
-  --h-surface: rgb(23 24 29);
-  --h-surface-2: rgb(32 33 39);
-  --h-border: rgb(255 255 255 / 0.08);
-  --h-text: rgb(236 237 241);
-  --h-muted: rgb(160 163 175);
-  --h-accent: rgb(142 150 255);
-  --h-accent-text: rgb(19 20 26);
-  --h-ok: rgb(112 208 150);
-  --h-warn: rgb(238 184 92);
-  --h-error: rgb(240 128 128);
-  --h-radius: 0.75rem;
+  --h-bg: var(--hb-bg);
+  --h-surface: var(--hb-surface);
+  --h-surface-2: var(--hb-surface-hover);
+  --h-border: var(--hb-line);
+  --h-text: var(--hb-text);
+  --h-muted: var(--hb-text-2);
+  --h-accent: var(--hb-accent);
+  --h-accent-text: var(--hb-on-light);
+  --h-ok: var(--hb-ok);
+  --h-warn: var(--hb-warn);
+  --h-error: var(--hb-danger);
+  --h-radius: var(--hb-radius-md);
   --h-gap: 1rem;
-  --h-font: "Inter", "DejaVu Sans", system-ui, sans-serif;
+  --h-font: var(--hb-font);
 }
 
 html, body { margin: 0; min-height: 100%; }
@@ -31,14 +35,15 @@ body {
   background: var(--h-bg);
   color: var(--h-text);
   font-family: var(--h-font);
-  font-size: 15px;
+  font-size: var(--hb-text-md);
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
 
-.h-app { max-width: 64rem; margin: 0 auto; padding: 2rem 1.5rem; }
-.h-header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--h-gap); margin-bottom: 1.5rem; }
-.h-title { font-size: 1.6rem; font-weight: 600; margin: 0; }
-.h-subtitle { font-size: 1.05rem; font-weight: 600; margin: 0 0 0.6rem; }
+.h-app { max-width: 64rem; margin: 0 auto; padding: 2.5rem 2rem; }
+.h-header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--h-gap); margin-bottom: 2rem; }
+.h-title { font-size: 1.5rem; font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; margin: 0; }
+.h-subtitle { font-size: var(--hb-text-md); font-weight: 600; letter-spacing: -0.01em; margin: 0 0 0.6rem; }
 .h-muted { color: var(--h-muted); }
 .h-error { color: var(--h-error); }
 .h-ok { color: var(--h-ok); }
@@ -52,35 +57,40 @@ body {
   background: var(--h-surface);
   border: 1px solid var(--h-border);
   border-radius: var(--h-radius);
-  padding: 1rem 1.1rem;
+  padding: 1rem 1.125rem;
 }
-.h-stat { font-size: 2.2rem; font-weight: 600; line-height: 1.1; }
-.h-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--h-muted); }
+.h-stat { font-size: 2rem; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; }
+.h-label { font-size: var(--hb-text-xs); font-weight: 500; color: var(--h-muted); }
 
-.h-list { list-style: none; margin: 0; padding: 0; }
+.h-list { list-style: none; margin: 0; padding: 0; font-size: var(--hb-text-sm); }
 .h-list > li { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid var(--h-border); }
 .h-list > li:last-child { border-bottom: 0; }
 
 .h-button {
-  font: inherit; color: var(--h-text); cursor: pointer;
-  background: var(--h-surface-2); border: 1px solid var(--h-border);
-  border-radius: calc(var(--h-radius) - 0.25rem); padding: 0.4rem 0.8rem;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem;
+  height: 1.875rem; padding: 0 0.75rem;
+  font: inherit; font-size: var(--hb-text-sm); font-weight: 500; color: var(--h-text); cursor: pointer;
+  background: transparent; border: 1px solid var(--hb-line-strong);
+  border-radius: var(--hb-radius-sm);
 }
-.h-button:hover { border-color: var(--h-accent); }
-.h-button.h-primary { background: var(--h-accent); color: var(--h-accent-text); border-color: transparent; }
+.h-button:hover { background: var(--hb-surface-hover); }
+.h-button.h-primary { background: var(--hb-text); color: var(--hb-on-light); border-color: transparent; }
+.h-button.h-primary:hover { background: rgb(255 255 255); }
 .h-input {
-  font: inherit; color: var(--h-text); background: var(--h-surface-2);
-  border: 1px solid var(--h-border); border-radius: calc(var(--h-radius) - 0.25rem);
-  padding: 0.45rem 0.7rem; width: 100%; box-sizing: border-box;
+  font: inherit; font-size: var(--hb-text-sm); color: var(--h-text); background: var(--h-surface);
+  border: 1px solid var(--hb-line-strong); border-radius: var(--hb-radius-sm);
+  height: 2.25rem; padding: 0 0.75rem; width: 100%; box-sizing: border-box; outline: none;
 }
+.h-input:focus { border-color: var(--h-accent); }
 .h-badge {
-  display: inline-block; font-size: 0.78rem; padding: 0.05rem 0.5rem; border-radius: 999px;
-  background: var(--h-surface-2); border: 1px solid var(--h-border); color: var(--h-muted);
+  display: inline-flex; align-items: center; height: 1.375rem; padding: 0 0.45rem;
+  font-size: var(--hb-text-xs); border-radius: 0.375rem;
+  background: var(--hb-surface-hover); color: var(--h-muted);
 }
 .h-badge[data-tone="ok"] { color: var(--h-ok); }
-.h-badge[data-tone="warn"] { color: var(--h-warn); }
-.h-badge[data-tone="error"] { color: var(--h-error); }
-.h-bar { height: 0.5rem; border-radius: 999px; background: var(--h-surface-2); overflow: hidden; }
+.h-badge[data-tone="warn"] { color: var(--h-warn); background: var(--hb-warn-soft); }
+.h-badge[data-tone="error"] { color: var(--h-error); background: var(--hb-danger-soft); }
+.h-bar { height: 0.375rem; border-radius: 999px; background: var(--hb-surface-hover); overflow: hidden; }
 .h-bar > span { display: block; height: 100%; background: var(--h-accent); }
 [role="tab"][aria-selected="true"], [data-tab][aria-selected="true"] { border-color: var(--h-accent); color: var(--h-text); }
 [hidden] { display: none !important; }
