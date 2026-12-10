@@ -46,6 +46,12 @@ pub struct LoopConfig {
     pub max_errors: u32,
     /// Fenêtre du modèle, en tokens (0 = inconnue : pas de compaction).
     pub context_window: u64,
+    /// Agent qui converse (Hubio) : une réponse sans appel d'outil est une
+    /// réponse finale valide (« salut » → « bonjour »). Pas de relance
+    /// « [Rappel] » : un petit modèle y répondait comme à un message de
+    /// l'utilisateur, et sa réponse remplaçait la bonne. La relance sur un
+    /// appel écrit dans le texte (« [Format] ») reste.
+    pub conversational: bool,
 }
 
 impl LoopConfig {
@@ -66,6 +72,7 @@ impl LoopConfig {
             max_tool_calls: 16,
             max_errors: 3,
             context_window: 0,
+            conversational: false,
         }
     }
 }
@@ -641,6 +648,9 @@ impl Loop {
                  appelle l'outil avec l'appel de fonction prévu, sans l'écrire dans ta réponse.",
             );
         }
+        if self.config.conversational {
+            return None;
+        }
         let acted = self
             .messages
             .iter()
@@ -965,6 +975,24 @@ mod tests {
                 .joined_text()
                 .starts_with("[Rappel]")
         );
+    }
+
+    #[test]
+    fn a_conversational_agent_may_just_answer() {
+        let mut c = config();
+        c.conversational = true;
+        let mut l = Loop::new(c);
+        l.step(Event::Start);
+        let e = l.step(Event::ModelReplied {
+            op: "7.1.0".into(),
+            reply: reply(vec![Part::Text {
+                text: "Bonjour !".into(),
+            }]),
+        });
+        let Effect::Complete { summary, .. } = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_eq!(summary, "Bonjour !");
     }
 
     #[test]
