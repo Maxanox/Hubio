@@ -131,6 +131,33 @@ avant le prototype ».
     shell reste du code de confiance que l'agent ne modifie jamais. Voir
     [apps-generees.md](apps-generees.md).
 
+17. **Un seul moteur Web pour toutes les apps** (demandé par Maxence le
+    10 décembre 2026 : « je veux que ça soit sur le même moteur », l'idée de
+    départ de Hubio) : les apps ne sont plus un processus `hubio-shell
+    --app` et une fenêtre Wayland chacune (choix provisoire de la PR 44),
+    mais des WebViews de **la même instance Servo** que l'accueil, dans la
+    même fenêtre. Le shell gère lui-même les apps (ouvrir, basculer, fermer,
+    Ctrl+Alt+H, Alt+Tab) et affiche celle du premier plan dans la zone que
+    l'accueil lui réserve, entre la barre système et le basculeur qui
+    restent visibles. Chaque app garde son origine (`hubio://app/<id>/`) et
+    **son propre pont**, attaché à sa WebView et non à l'URL demandée : une
+    app ne voit que ses fichiers et `hubio://api/`, et c'est ce pont qui
+    donne au cœur l'identité de l'app (droits du `hubio.toml` ou approuvés,
+    audit au nom de l'app), comme avant. Servo tourne en mode
+    multiprocessus : un processus de contenu par WebView, donc le
+    JavaScript d'une app ne tourne pas dans le processus du shell et le
+    plantage d'une app n'emporte pas les autres (`HUBIO_SERVO_SINGLE_PROCESS=1`
+    pour revenir à un seul processus). Mesuré sous Xvfb : l'accueil et trois
+    apps prennent 439 Mo (PSS) au lieu de 654 Mo, et chaque app de plus
+    2 à 30 Mo au lieu de 100 à 170 Mo (la première environ 110 Mo). Ce qu'on
+    accepte : l'isolation entre
+    apps repose sur Servo (origines, processus de contenu sans bac à sable
+    pour l'instant) et sur le pont, plus sur des processus séparés par
+    l'OS ; un plantage du processus principal emporte toutes les apps. Les
+    fenêtres Wayland et le compositeur restent pour les futures apps Linux
+    invitées, qui s'ajoutent au basculeur. `hubio-shell --app <id>` reste
+    pour mettre au point une app seule. Voir [accueil.md](accueil.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

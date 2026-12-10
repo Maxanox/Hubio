@@ -1,14 +1,18 @@
-// Client de la session de l'accueil : hubio://shell/<action>. Le shell lance
-// les apps dans leur propre fenêtre et relaie le compositeur (liste des
-// fenêtres, basculer, fermer). Seul l'accueil y a accès, jamais une app.
+// Client de la session de l'accueil : hubio://shell/<action>. Les apps
+// tournent dans le même moteur que l'accueil, une vue par app, que le shell
+// affiche dans la zone que l'accueil lui déclare (viewport). Les fenêtres des
+// apps Linux invitées (compositeur) s'ajoutent à la liste. Seul l'accueil y a
+// accès, jamais une app.
 
 export interface WindowInfo {
 	id: number;
 	title: string;
 	/** Identifiant de l'app (le composant), ex. org.hubio.hello. */
 	app_id: string;
-	/** La fenêtre de l'accueil lui-même. */
+	/** L'accueil lui-même (id 0). */
 	home: boolean;
+	/** Une app Linux invitée, dans sa fenêtre Wayland. */
+	guest?: boolean;
 	focused: boolean;
 }
 
@@ -23,8 +27,8 @@ export interface SystemInfo {
 
 export class ShellError extends Error {}
 
-async function call(action: string, id?: string | number): Promise<any> {
-	const query = id === undefined ? '' : '?id=' + encodeURIComponent(String(id));
+async function call(action: string, id?: string | number, query = ''): Promise<any> {
+	if (id !== undefined) query = '?id=' + encodeURIComponent(String(id));
 	const response = await fetch('hubio://shell/' + action + query);
 	const body = await response.json();
 	if (!body.ok) throw new ShellError(body.error ?? 'erreur inconnue');
@@ -33,13 +37,22 @@ async function call(action: string, id?: string | number): Promise<any> {
 
 export const shell = {
 	system: async (): Promise<SystemInfo> => (await call('system')).result,
-	/** Ouvre l'app dans une nouvelle fenêtre. */
-	launch: async (id: string): Promise<number> => (await call('launch', id)).result.pid,
-	/** Les fenêtres ouvertes ; `available` est faux hors du compositeur Hubio. */
+	/** Ouvre l'app au premier plan (ou la ramène devant) ; renvoie sa vue. */
+	launch: async (id: string): Promise<number> => (await call('launch', id)).result.view,
+	/** Les apps ouvertes, l'accueil compris. */
 	windows: async (): Promise<{ available: boolean; windows: WindowInfo[] }> => {
 		const body = await call('windows');
 		return { available: !!body.available, windows: body.windows ?? [] };
 	},
 	focus: (id: number) => call('focus', id),
-	close: (id: number) => call('close', id)
+	close: (id: number) => call('close', id),
+	/** Ramène l'accueil devant. */
+	home: () => call('home'),
+	/** Déclare la zone (pixels CSS de la page) où le shell affiche les apps. */
+	viewport: (r: { x: number; y: number; width: number; height: number }) =>
+		call(
+			'viewport',
+			undefined,
+			`?x=${Math.round(r.x)}&y=${Math.round(r.y)}&w=${Math.round(r.width)}&h=${Math.round(r.height)}`
+		)
 };

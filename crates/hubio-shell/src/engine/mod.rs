@@ -18,6 +18,22 @@ pub trait UiEngine {
     fn run(self: Box<Self>, start_url: &str, bridge: Arc<Bridge>) -> anyhow::Result<()>;
 }
 
+/// Si ce processus a été lancé par Servo comme processus de contenu
+/// (`--content-process <jeton>`), le fait tourner et renvoie vrai.
+pub fn run_content_process_if_asked() -> bool {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() != Some("--content-process") {
+        return false;
+    }
+    #[cfg(feature = "servo")]
+    if let Some(token) = args.next() {
+        ::servo::run_content_process(token);
+        return true;
+    }
+    eprintln!("hubio-shell : --content-process sans moteur Servo");
+    true
+}
+
 /// Moteurs compilés dans ce binaire, le préféré en premier.
 pub fn available() -> Vec<&'static str> {
     vec![

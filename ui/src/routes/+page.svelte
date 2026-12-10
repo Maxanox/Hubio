@@ -2,7 +2,9 @@
 	// L'accueil de Hubio : on y est accueilli par l'agent natif, Hubio (un
 	// orchestrateur), à qui l'on parle. Il lance des threads, des tâches
 	// confiées aux autres agents, que l'accueil range par état. Les apps
-	// s'ouvrent chacune dans sa propre fenêtre (Ctrl+Alt+H ramène ici).
+	// tournent dans le même moteur : le shell les affiche par-dessus la zone
+	// centrale (entre la barre système et le basculeur, qui restent visibles).
+	// Ctrl+Alt+H ou un clic sur la barre ramène ici.
 	import { onMount } from 'svelte';
 	import {
 		applyEvent,
@@ -187,11 +189,33 @@
 
 	async function afficher(w: WindowInfo) {
 		await shell.focus(w.id).catch((e) => (erreur = (e as Error).message));
+		rafraichir();
 	}
 
 	async function fermer(w: WindowInfo) {
 		await shell.close(w.id).catch((e) => (erreur = (e as Error).message));
-		setTimeout(rafraichir, 500);
+		rafraichir();
+	}
+
+	async function accueil() {
+		await shell.home().catch((e) => (erreur = (e as Error).message));
+		rafraichir();
+	}
+
+	/** La zone centrale, où le shell affiche l'app du premier plan. */
+	let zone: HTMLElement | undefined = $state();
+	function declarerZone() {
+		if (!zone) return;
+		const r = zone.getBoundingClientRect();
+		if (r.width > 0 && r.height > 0) shell.viewport(r).catch(() => {});
+	}
+
+	/** Une app est devant : un clic sur la barre système ramène l'accueil. */
+	const appDevant = $derived(windows.some((w) => w.focused && !w.home && !w.guest));
+	function clicAccueil(e: PointerEvent) {
+		if (!appDevant) return;
+		if ((e.target as Element | null)?.closest?.('.dock')) return;
+		accueil();
 	}
 
 	onMount(() => {
@@ -214,7 +238,12 @@
 		}, 1000);
 		const sondage = setInterval(rafraichir, 1500);
 		const systeme = setInterval(lireSysteme, 15000);
+		declarerZone();
+		window.addEventListener('resize', declarerZone);
+		document.addEventListener('pointerdown', clicAccueil, true);
 		return () => {
+			window.removeEventListener('resize', declarerZone);
+			document.removeEventListener('pointerdown', clicAccueil, true);
 			clearInterval(horloge);
 			clearInterval(sondage);
 			clearInterval(systeme);
@@ -228,7 +257,7 @@
 <div class="bureau">
 	<TopBar {now} {system} running={enCours.length} pending={pending.length} />
 
-	<div class="colonnes">
+	<div class="colonnes" bind:this={zone}>
 		<main class="principal">
 			<div class="contenu">
 				<HubioChat
@@ -256,7 +285,13 @@
 		</aside>
 	</div>
 
-	<WindowDock available={compositor} {windows} onfocus={afficher} onclose={fermer} />
+	<WindowDock
+		available={compositor}
+		{windows}
+		onfocus={afficher}
+		onclose={fermer}
+		onhome={accueil}
+	/>
 </div>
 
 {#if appDroits}
