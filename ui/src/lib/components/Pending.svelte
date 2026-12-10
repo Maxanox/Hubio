@@ -49,9 +49,13 @@
 						<p class="text-muted-foreground text-xs">Tâche privée : ses données ne sortent pas de la machine.</p>
 					{/if}
 					{#if p.tool === 'plan_propose' && Array.isArray(p.arguments?.steps)}
-						<ol class="list-decimal pl-5 text-xs">
+						<!-- Numéros écrits à la main : Servo affiche « 0. » à chaque ligne d'une liste numérotée. -->
+						<ol class="flex flex-col gap-0.5 text-xs">
 							{#each p.arguments.steps as PlanStep[] as step, i (i)}
-								<li><code>{step.tool}</code> {describe(step)}</li>
+								<li class="flex gap-2">
+									<span class="text-muted-foreground w-4 flex-none text-right tabular-nums">{i + 1}.</span>
+									<span class="min-w-0 break-words"><code>{step.tool}</code> {describe(step)}</span>
+								</li>
 							{/each}
 						</ol>
 						<p class="text-muted-foreground text-xs">Approuver le plan autorise ces actions, à l'identique, une fois chacune. Toute autre action redemandera.</p>

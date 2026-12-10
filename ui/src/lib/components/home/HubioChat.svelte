@@ -17,7 +17,10 @@
 	// derniers échanges s'affichent au-dessus du champ de saisie.
 	import { onMount } from 'svelte';
 	import AppIcon from './AppIcon.svelte';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import HubioMark from './HubioMark.svelte';
+	import { ink } from '#lib/palette.js';
+	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
+	import Settings2Icon from '@lucide/svelte/icons/settings-2';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import LoaderIcon from '@lucide/svelte/icons/loader-circle';
 
@@ -57,32 +60,32 @@
 	onMount(() => champ?.focus());
 </script>
 
-<section class="flex flex-col gap-5">
-	<header class="flex items-center gap-4">
-		<span class="avatar"><SparklesIcon class="size-6" color="rgb(255, 255, 255)" /></span>
-		<div>
-			<h1 class="text-3xl font-light tracking-tight">{salutation}, je suis Hubio.</h1>
-			<p class="text-white/60">{jour}</p>
+<section class="chat">
+	<header class="accueil">
+		<HubioMark size="lg" />
+		<div class="min-w-0">
+			<h1>{salutation}, je suis Hubio.</h1>
+			<p>{jour}</p>
 		</div>
 	</header>
 
 	{#if exchanges.length > 0}
-		<ol class="flex flex-col gap-4">
+		<ol class="echanges">
 			{#each exchanges as ex (ex.task.id)}
-				<li class="flex flex-col gap-2">
+				<li class="echange">
 					<p class="demande">{ex.task.description}</p>
 					<div class="reponse">
-						<span class="mini"><SparklesIcon class="size-3.5" color="rgb(255, 255, 255)" /></span>
-						<div class="flex min-w-0 flex-1 flex-col gap-2">
+						<HubioMark />
+						<div class="flex min-w-0 flex-1 flex-col gap-2.5">
 							{#if ex.reply}
 								<p>{ex.reply}</p>
 							{/if}
 							{#if ex.working}
-								<p class="flex items-center gap-2 text-white/55">
-									<LoaderIcon class="size-3.5" color="rgb(165, 180, 252)" /> Hubio travaille…
+								<p class="etat">
+									<LoaderIcon class="size-3.5" color={ink.accent} /> Hubio travaille…
 								</p>
 							{:else if !ex.reply && ex.task.state === 'failed'}
-								<p class="text-red-300">Hubio n'a pas pu répondre.</p>
+								<p class="echec">Hubio n'a pas pu répondre.</p>
 							{/if}
 							{#if ex.threads.length > 0}
 								<div class="flex flex-wrap gap-2">
@@ -90,7 +93,8 @@
 										<button class="puce" onclick={() => onthread(t.id)} title="Ouvrir le thread">
 											<AppIcon id={t.agent ?? ''} kind="agent" size="sm" />
 											<span class="truncate">{agentName(t.agent)}</span>
-											<span class="text-white/45">#{t.id}</span>
+											<span class="numero">#{t.id}</span>
+											<ArrowRightIcon class="size-3.5" color={ink.faint} />
 										</button>
 									{/each}
 								</div>
@@ -102,105 +106,135 @@
 		</ol>
 	{/if}
 
-	<form class="saisie" onsubmit={envoyer}>
-		<input
-			bind:this={champ}
-			bind:value={texte}
-			placeholder={available ? 'Demande quelque chose à Hubio…' : "L'agent natif n'est pas installé"}
-			aria-label="Message pour Hubio"
-			autocomplete="off"
-			disabled={!available}
-		/>
-		<button type="submit" class="envoyer" disabled={!available} aria-label="Envoyer">
-			<ArrowUpIcon class="size-4" color="rgb(23, 23, 23)" />
-		</button>
-	</form>
+	<div class="flex flex-col gap-3">
+		<form class="saisie" onsubmit={envoyer}>
+			<input
+				bind:this={champ}
+				bind:value={texte}
+				placeholder={available ? 'Demande quelque chose à Hubio…' : "L'agent natif n'est pas installé"}
+				aria-label="Message pour Hubio"
+				autocomplete="off"
+				disabled={!available}
+			/>
+			<button type="submit" class="envoyer" disabled={!available} aria-label="Envoyer">
+				<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} />
+			</button>
+		</form>
 
-	{#if helpers.length > 0}
-		<p class="flex flex-wrap items-center gap-2 text-xs text-white/50">
-			Hubio peut confier une tâche à
-			{#each helpers as h (h.id)}
-				<span class="agent"><AppIcon id={h.id} kind="agent" size="sm" /> {h.name}</span>
-			{/each}
+		<p class="aides">
+			{#if helpers.length > 0}
+				<span>Hubio peut confier une tâche à</span>
+				{#each helpers as h (h.id)}
+					<span class="aide"><AppIcon id={h.id} kind="agent" size="xs" /> {h.name}</span>
+				{/each}
+			{/if}
+			<a class="gerer" href="/agents/manage" title="Voir, créer et modifier les agents">
+				<Settings2Icon class="size-3.5" color={ink.faint} /> Gérer les agents
+			</a>
 		</p>
-	{/if}
+	</div>
 </section>
 
 <style>
-	.avatar {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 3.25rem;
-		height: 3.25rem;
-		border-radius: 999px;
-		background: linear-gradient(135deg, rgb(129 140 248), rgb(236 72 153));
-		box-shadow: 0 10px 30px rgb(129 140 248 / 0.35);
-		flex: none;
+	.chat {
+		display: flex;
+		flex-direction: column;
+		gap: 2rem;
 	}
-	.mini {
-		display: inline-flex;
+	.accueil {
+		display: flex;
 		align-items: center;
-		justify-content: center;
-		width: 1.6rem;
-		height: 1.6rem;
-		border-radius: 999px;
-		background: linear-gradient(135deg, rgb(129 140 248), rgb(236 72 153));
-		flex: none;
+		gap: 0.875rem;
+	}
+	.accueil h1 {
+		font-size: 1.5rem;
+		font-weight: 600;
+		line-height: 1.25;
+		letter-spacing: -0.02em;
+		color: var(--hb-text);
+	}
+	.accueil p {
+		margin-top: 0.125rem;
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-2);
+	}
+	.echanges {
+		display: flex;
+		flex-direction: column;
+		gap: 1.75rem;
+	}
+	.echange {
+		display: flex;
+		flex-direction: column;
+		gap: 0.875rem;
 	}
 	.demande {
 		align-self: flex-end;
 		max-width: 80%;
-		padding: 0.55rem 0.9rem;
-		border-radius: 1rem 1rem 0.3rem 1rem;
-		background: rgb(255 255 255 / 0.12);
-		font-size: 0.9375rem;
+		padding: 0.5rem 0.875rem;
+		border-radius: var(--hb-radius-lg);
+		background: var(--hb-surface-strong);
+		font-size: var(--hb-text-md);
+		line-height: 1.5;
+		color: var(--hb-text);
 	}
 	.reponse {
 		display: flex;
 		align-items: flex-start;
-		gap: 0.65rem;
-		font-size: 0.9375rem;
-		line-height: 1.5;
-		color: rgb(255 255 255 / 0.9);
+		gap: 0.75rem;
+		font-size: var(--hb-text-md);
+		line-height: 1.6;
+		color: var(--hb-text);
 	}
-	.puce,
-	.agent {
-		display: inline-flex;
+	.etat {
+		display: flex;
 		align-items: center;
-		gap: 0.45rem;
-		max-width: 16rem;
-		padding: 0.25rem 0.6rem 0.25rem 0.3rem;
-		border-radius: 999px;
-		background: rgb(255 255 255 / 0.08);
-		border: 1px solid rgb(255 255 255 / 0.12);
-		color: rgb(255 255 255);
-		font-size: 0.8125rem;
+		gap: 0.5rem;
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-2);
+	}
+	.echec {
+		color: var(--hb-danger);
 	}
 	.puce {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		max-width: 18rem;
+		height: 2.25rem;
+		padding: 0 0.625rem 0 0.25rem;
+		border-radius: var(--hb-radius-md);
+		background: var(--hb-surface);
+		border: 1px solid var(--hb-line);
+		color: var(--hb-text);
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
+		line-height: 1.5;
 		cursor: pointer;
 	}
-	.puce:hover {
-		background: rgb(255 255 255 / 0.14);
+	.puce:hover,
+	.puce:focus-visible {
+		background: var(--hb-surface-hover);
+		border-color: var(--hb-line-strong);
+		outline: none;
 	}
-	.agent {
-		font-size: 0.75rem;
-		color: rgb(255 255 255 / 0.75);
+	.numero {
+		font-weight: 400;
+		color: var(--hb-text-3);
 	}
 	.saisie {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
 		height: 3.25rem;
-		padding: 0 0.45rem 0 1.1rem;
-		border-radius: 1rem;
-		background: rgb(255 255 255 / 0.1);
-		border: 1px solid rgb(255 255 255 / 0.14);
-		box-shadow: 0 20px 40px rgb(0 0 0 / 0.25);
+		padding: 0 0.5rem 0 1.125rem;
+		border-radius: var(--hb-radius-lg);
+		background: var(--hb-surface);
+		border: 1px solid var(--hb-line-strong);
 	}
 	.saisie:focus-within {
-		border-color: rgb(165 180 252 / 0.7);
-		background: rgb(255 255 255 / 0.13);
+		border-color: var(--hb-accent);
+		background: var(--hb-surface-hover);
 	}
 	.saisie input {
 		flex: 1;
@@ -208,11 +242,11 @@
 		background: transparent;
 		border: 0;
 		outline: none;
-		color: rgb(255 255 255);
-		font-size: 1.0625rem;
+		color: var(--hb-text);
+		font-size: 1rem;
 	}
 	.saisie input::placeholder {
-		color: rgb(255 255 255 / 0.5);
+		color: var(--hb-text-3);
 	}
 	/* Servo sélectionne le texte indicatif d'un champ vide qui a le focus. */
 	.saisie input:placeholder-shown::selection {
@@ -222,14 +256,40 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 2.4rem;
-		height: 2.4rem;
-		border-radius: 0.75rem;
-		background: rgb(255 255 255);
+		width: 2.25rem;
+		height: 2.25rem;
+		border-radius: 0.625rem;
+		background: var(--hb-text);
 		cursor: pointer;
+		flex: none;
 	}
 	.envoyer:disabled {
 		opacity: 0.4;
 		cursor: default;
+	}
+	.aides {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 1rem;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.gerer {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		margin-left: auto;
+		color: var(--hb-text-2);
+		text-decoration: none;
+	}
+	.gerer:hover {
+		color: var(--hb-text);
+	}
+	.aide {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		color: var(--hb-text-2);
 	}
 </style>

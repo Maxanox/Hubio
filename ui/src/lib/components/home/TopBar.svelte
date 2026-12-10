@@ -3,6 +3,8 @@
 	// et de la machine (réseau, batterie). Les pastilles d'agents mènent à la
 	// page des agents.
 	import type { SystemInfo } from '#lib';
+	import { ink } from '#lib/palette.js';
+	import HubioMark from './HubioMark.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import BellRingIcon from '@lucide/svelte/icons/bell-ring';
@@ -39,19 +41,19 @@
 
 <header class="topbar">
 	<div class="flex items-center gap-2">
-		<span class="marque" aria-hidden="true"></span>
-		<span class="font-semibold tracking-tight">Hubio</span>
-		{#if system}<span class="text-white/45">· {system.hostname}</span>{/if}
+		<HubioMark size="sm" />
+		<span class="nom">Hubio</span>
+		{#if system}<span class="machine">{system.hostname}</span>{/if}
 	</div>
 
-	<div class="text-center tabular-nums">
-		<span class="text-white/60">{date}</span>
-		<span class="ml-2 font-medium">{heure}</span>
+	<div class="horloge">
+		<span>{date}</span>
+		<span class="heure">{heure}</span>
 	</div>
 
-	<div class="flex items-center justify-end gap-1">
+	<div class="flex items-center justify-end gap-0.5">
 		<a href="/agents" class="pastille" title="Threads en cours (activité et journal d'audit)">
-			<BotIcon class="size-3.5" color="rgb(255, 255, 255)" />
+			<BotIcon class="size-3.5" color={ink.muted} />
 			<span class="tabular-nums">{running}</span>
 		</a>
 		<a
@@ -60,33 +62,33 @@
 			title={pending > 0 ? `${pending} demande(s) d'approbation` : 'Aucune demande en attente'}
 		>
 			{#if pending > 0}
-				<BellRingIcon class="size-3.5" color="rgb(23, 23, 23)" />
+				<BellRingIcon class="size-3.5" color={ink.warn} />
 				<span class="tabular-nums">{pending}</span>
 			{:else}
-				<BellIcon class="size-3.5" color="rgb(255, 255, 255)" />
+				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
 		</a>
 		{#if system}
 			<span class="pastille" title={reseau}>
 				{#if system.network.kind === 'wifi'}
-					<WifiIcon class="size-3.5" color="rgb(255, 255, 255)" />
+					<WifiIcon class="size-3.5" color={ink.muted} />
 				{:else if system.network.kind === 'ethernet'}
-					<EthernetPortIcon class="size-3.5" color="rgb(255, 255, 255)" />
+					<EthernetPortIcon class="size-3.5" color={ink.muted} />
 				{:else}
-					<WifiOffIcon class="size-3.5" color="rgb(255, 160, 160)" />
+					<WifiOffIcon class="size-3.5" color={ink.danger} />
 				{/if}
 			</span>
 			{#if system.battery}
 				{@const b = system.battery}
 				<span class="pastille" title={b.charging ? 'En charge' : 'Sur batterie'}>
 					{#if b.charging}
-						<BatteryChargingIcon class="size-3.5" color="rgb(134, 239, 172)" />
+						<BatteryChargingIcon class="size-3.5" color={ink.ok} />
 					{:else if b.percent > 60}
-						<BatteryFullIcon class="size-3.5" color="rgb(255, 255, 255)" />
+						<BatteryFullIcon class="size-3.5" color={ink.muted} />
 					{:else if b.percent > 20}
-						<BatteryMediumIcon class="size-3.5" color="rgb(255, 255, 255)" />
+						<BatteryMediumIcon class="size-3.5" color={ink.muted} />
 					{:else}
-						<BatteryLowIcon class="size-3.5" color="rgb(252, 165, 165)" />
+						<BatteryLowIcon class="size-3.5" color={ink.danger} />
 					{/if}
 					<span class="tabular-nums">{b.percent} %</span>
 				</span>
@@ -100,35 +102,47 @@
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
-		height: 2.25rem;
-		padding: 0 0.75rem;
-		font-size: 0.8125rem;
-		color: rgb(255 255 255);
-		background: rgb(10 10 18 / 0.55);
-		border-bottom: 1px solid rgb(255 255 255 / 0.08);
+		flex: none;
+		height: 2.5rem;
+		padding: 0 0.75rem 0 1rem;
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-2);
+		border-bottom: 1px solid var(--hb-line);
 	}
-	.marque {
-		width: 0.875rem;
-		height: 0.875rem;
-		border-radius: 0.3rem;
-		background: linear-gradient(135deg, rgb(129 140 248), rgb(236 72 153));
+	.nom {
+		font-weight: 600;
+		letter-spacing: -0.01em;
+		color: var(--hb-text);
+	}
+	.machine {
+		color: var(--hb-text-3);
+	}
+	.horloge {
+		display: flex;
+		gap: 0.5rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.heure {
+		font-weight: 500;
+		color: var(--hb-text);
 	}
 	.pastille {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.3rem;
-		height: 1.6rem;
+		gap: 0.35rem;
+		height: 1.75rem;
 		padding: 0 0.5rem;
-		border-radius: 999px;
-		color: rgb(255 255 255);
+		border-radius: var(--hb-radius-sm);
+		color: var(--hb-text-2);
 		text-decoration: none;
 	}
 	a.pastille:hover {
-		background: rgb(255 255 255 / 0.1);
+		background: var(--hb-surface-hover);
+		color: var(--hb-text);
 	}
 	.pastille.alerte {
-		background: rgb(251 191 36);
-		color: rgb(23 23 23);
-		font-weight: 600;
+		background: var(--hb-warn-soft);
+		color: var(--hb-warn);
+		font-weight: 500;
 	}
 </style>

@@ -7,8 +7,12 @@ page ne parle au cœur que par `hubio://core/…`, via le client typé de
 
 Composants : [shadcn-svelte](https://shadcn-svelte.com) (style « vega »,
 copiés dans `src/lib/components/ui/`, à nous de les modifier), Tailwind 4 et
-les icônes [Lucide](https://lucide.dev) (`@lucide/svelte`). Le thème (variables
-`oklch`) est dans `src/app.css`. Deux écarts de Servo sont contournés, voir
+les icônes [Lucide](https://lucide.dev) (`@lucide/svelte`). Le thème est dans
+`src/app.css` : les variables shadcn, et les jetons `--hb-*` de l'accueil
+(couleurs, rayons, tailles de texte), que tout composant de
+`src/lib/components/home/` utilise au lieu de valeurs en dur. Les icônes SVG
+reprennent ces couleurs en `rgb()` depuis `src/lib/palette.ts`. La police est
+Inter, embarquée (`src/lib/fonts/`, licence OFL). Deux écarts de Servo sont contournés, voir
 `src/lib/servo-compat.ts` et `docs/essai-servo.md`.
 
 Pour ajouter un composant, copier sa source depuis le registre shadcn-svelte
