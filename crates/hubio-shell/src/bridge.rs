@@ -33,7 +33,7 @@ use hubio_core::client::CoreClient;
 use hubio_core::protocol::{Request, Response};
 use serde_json::json;
 
-use crate::session::{Compositor, SystemInfo, Viewport, Views};
+use crate::session::{Compositor, ContentBox, SystemInfo, Viewport, Views};
 
 /// Décalage des identifiants des fenêtres invitées (compositeur) dans la
 /// liste du basculeur, pour ne pas les confondre avec les vues du shell.
@@ -147,6 +147,12 @@ enum Role {
         /// Le lien de l'accueil, partagé : chaque appel porte l'id de l'app,
         /// fixé par ce pont.
         core: Option<Arc<Mutex<CoreLink>>>,
+        /// Ouverte comme vue de ce hub : chaque appel le porte, et le cœur
+        /// réduit les droits de l'app aux ressources du hub. Fixé par
+        /// l'accueil à l'ouverture, jamais par la page.
+        hub: Option<String>,
+        /// Sa vue dans le moteur, pour déclarer la boîte de son contenu.
+        view: Option<(Arc<Views>, u64)>,
     },
 }
 
@@ -212,15 +218,46 @@ impl Bridge {
     /// fichiers, et ses outils par le lien de l'accueil vers le cœur, au nom
     /// de l'app. Réservé au pont de l'accueil.
     pub fn app_bridge(&self, id: &str) -> anyhow::Result<Self> {
-        let Role::Home { core, .. } = &self.role else {
+        self.app_view_bridge(id, None, None)
+    }
+
+    /// Comme [`Bridge::app_bridge`], pour la vue `view` de l'app, ouverte
+    /// seule ou comme vue du hub `hub` (l'app doit déclarer une table
+    /// `[hub]`). Le hub est attaché au pont : la page ne peut pas en sortir.
+    pub fn app_view_bridge(
+        &self,
+        id: &str,
+        hub: Option<&str>,
+        view: Option<u64>,
+    ) -> anyhow::Result<Self> {
+        let Role::Home { core, views, .. } = &self.role else {
             anyhow::bail!("seul l'accueil ouvre des apps");
         };
-        Self::for_app_linked(
+        let mut bridge = Self::for_app_linked(
             id,
             self.components_root.clone(),
             self.user_apps.clone(),
             Some(Arc::clone(core)),
-        )
+        )?;
+        if let Role::App {
+            hub: own_hub,
+            view: own_view,
+            dir,
+            ..
+        } = &mut bridge.role
+        {
+            if let Some(hub) = hub {
+                anyhow::ensure!(valid_hub_id(hub), "identifiant de hub invalide : {hub}");
+                let manifest = hubio_manifest::Manifest::from_path(dir.join("hubio.toml"))?;
+                anyhow::ensure!(
+                    manifest.hub.is_some(),
+                    "{id} ne sait pas servir de vue dans un hub (pas de table [hub])"
+                );
+                *own_hub = Some(hub.to_owned());
+            }
+            *own_view = view.map(|v| (Arc::clone(views), v));
+        }
+        Ok(bridge)
     }
 
     /// Le pont d'une fenêtre d'app : les fichiers de l'app `id`, et ses
@@ -265,6 +302,8 @@ impl Bridge {
                 name: manifest.name,
                 dir,
                 core,
+                hub: None,
+                view: None,
             },
             ui_root: PathBuf::new(),
             components_root,
@@ -300,14 +339,23 @@ impl Bridge {
             return serve_sdk(path);
         }
         if let Role::App {
-            id: own, dir, core, ..
+            id: own,
+            dir,
+            core,
+            hub,
+            view,
+            ..
         } = &self.role
         {
             if host == "api" {
-                return app_tool(core.as_ref(), own, path, query);
+                return app_tool(core.as_ref(), own, hub.as_deref(), path, query);
             }
             if host == "system" {
-                return app_system(core.as_ref(), own, path);
+                return match path {
+                    "hub" => app_hub(core.as_ref(), own, hub.as_deref()),
+                    "content-box" => content_box(view.as_ref(), query),
+                    _ => app_system(core.as_ref(), own, path),
+                };
             }
             let (id, file) = path.split_once('/').unwrap_or((path, ""));
             if host != "app" || id != own {
@@ -363,9 +411,14 @@ impl Bridge {
                 let Some(id) = id else {
                     return BridgeResponse::error(400, "id manquant");
                 };
-                match self.app_entry(&id) {
+                // `hub` : l'app s'ouvre comme vue de ce hub ; `open` : sur
+                // cette ressource (une note du hub), seule.
+                let hub = query_param(query, "hub").filter(|h| !h.is_empty());
+                let open = query_param(query, "open").filter(|o| !o.is_empty());
+                match self.app_entry(&id, hub.as_deref(), open.as_deref()) {
                     Ok((title, url)) => {
-                        let view = views.open(&id, &title, &url);
+                        let view =
+                            views.open_in(&id, hub.as_deref(), open.as_deref(), &title, &url);
                         shell_to_front();
                         BridgeResponse::json(
                             200,
@@ -451,7 +504,12 @@ impl Bridge {
 
     /// Le nom et l'adresse de départ de l'app `id` ; refusé pour un agent,
     /// un service ou un identifiant douteux.
-    fn app_entry(&self, id: &str) -> Result<(String, String), String> {
+    fn app_entry(
+        &self,
+        id: &str,
+        hub: Option<&str>,
+        open: Option<&str>,
+    ) -> Result<(String, String), String> {
         if id.parse::<hubio_manifest::ComponentId>().is_err() {
             return Err(format!("identifiant de composant invalide : {id}"));
         }
@@ -462,10 +520,26 @@ impl Bridge {
         if manifest.kind != hubio_manifest::Kind::App {
             return Err(format!("{id} n'est pas une app"));
         }
-        Ok((
-            manifest.name,
-            format!("hubio://app/{id}/{}", manifest.entry),
-        ))
+        let mut url = format!("hubio://app/{id}/{}", manifest.entry);
+        if let Some(hub) = hub {
+            if !valid_hub_id(hub) {
+                return Err(format!("identifiant de hub invalide : {hub}"));
+            }
+            if manifest.hub.is_none() {
+                return Err(format!(
+                    "{id} ne sait pas servir de vue dans un hub (pas de table [hub])"
+                ));
+            }
+            // L'adresse le dit à la page, pour l'affichage ; le droit vient du
+            // pont de la vue, créé avec ce hub.
+            url.push_str(&format!("?hub={}", percent_encode(hub)));
+            if let Some(open) = open {
+                url.push_str(&format!("&open={}", percent_encode(open)));
+            }
+        } else if open.is_some() {
+            return Err("open va avec hub".into());
+        }
+        Ok((manifest.name, url))
     }
 
     fn core_call(&self, method: &str, query: &str) -> BridgeResponse {
@@ -521,6 +595,7 @@ fn call(core: &Mutex<CoreLink>, request: Request) -> BridgeResponse {
 fn app_tool(
     core: Option<&Arc<Mutex<CoreLink>>>,
     app: &str,
+    hub: Option<&str>,
     tool: &str,
     query: &str,
 ) -> BridgeResponse {
@@ -531,10 +606,13 @@ fn app_tool(
         Ok(p) => p.unwrap_or_else(|| json!({})),
         Err(e) => return e,
     };
-    let request = json!({
+    let mut request = json!({
         "method": "app_tool",
         "params": { "app": app, "name": tool, "arguments": arguments },
     });
+    if let Some(hub) = hub {
+        request["params"]["hub"] = json!(hub);
+    }
     match serde_json::from_value(request) {
         Ok(request) => call(core, request),
         Err(e) => BridgeResponse::error(400, format!("requête invalide : {e}")),
@@ -619,6 +697,62 @@ fn app_system(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, what: &str) -> Bri
         }
         other => BridgeResponse::error(404, format!("hubio://system/{other} inconnu")),
     }
+}
+
+/// `hubio://system/hub` : pour une app ouverte comme vue d'un hub, le nom du
+/// hub et ses ressources qu'elle ouvre. `null` pour une app ouverte seule.
+fn app_hub(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, hub: Option<&str>) -> BridgeResponse {
+    let Some(hub) = hub else {
+        return BridgeResponse::json(200, &json!({"ok": true, "result": null}));
+    };
+    let Some(core) = core else {
+        return BridgeResponse::error(503, "cœur injoignable : cette fenêtre n'a pas de données");
+    };
+    match serde_json::from_value(json!({"method": "app_hub", "params": {"app": app, "hub": hub}})) {
+        Ok(request) => call(core, request),
+        Err(e) => BridgeResponse::error(400, format!("requête invalide : {e}")),
+    }
+}
+
+/// `hubio://system/content-box?x=…&width=…` : l'app dit où est la colonne
+/// où l'on lit ou écrit (pixels CSS de sa vue), pour que l'accueil y centre
+/// la barre d'intention. Une simple indication d'affichage.
+fn content_box(view: Option<&(Arc<Views>, u64)>, query: &str) -> BridgeResponse {
+    let Some((views, id)) = view else {
+        return BridgeResponse::error(409, "cette fenêtre n'est pas une vue de l'accueil");
+    };
+    let num = |name: &str| {
+        query_param(query, name)
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v >= 0.0 && *v < 100_000.0)
+    };
+    let (Some(x), Some(width)) = (num("x"), num("width")) else {
+        return BridgeResponse::error(400, "x et width : des nombres positifs");
+    };
+    views.set_content_box(*id, ContentBox { x, width });
+    BridgeResponse::json(200, &json!({"ok": true}))
+}
+
+/// Un identifiant de hub : `[a-z0-9-]`, 1 à 64 caractères (comme le cœur).
+fn valid_hub_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Encode un paramètre d'URL (tout sauf `[A-Za-z0-9-._~/]`).
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// Comme [`serve_file`], avec repli sur `index.html` pour les routes de
@@ -1054,6 +1188,76 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         // L'audit nomme l'app qui a écrit.
         let audit = json(&accueil.handle("hubio://core/audit_tail?params=%7B%22limit%22%3A50%7D"));
         assert!(audit.to_string().contains("org.hubio.notes"), "{audit}");
+    }
+
+    /// Une app ouverte comme vue d'un hub : le hub vient de l'accueil, la
+    /// page ne voit que les notes du hub et déclare la boîte de son contenu.
+    #[test]
+    fn an_app_opened_in_a_hub_only_sees_the_hub() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("Documents/Notes")).unwrap();
+        std::fs::write(home.path().join("Documents/Notes/L.md"), "# L").unwrap();
+        std::fs::write(home.path().join("Documents/Notes/C.md"), "# C").unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(repo.join("components")).unwrap();
+        core.set_home(home.path()).unwrap();
+        let accueil = Bridge::new(
+            CoreLink::InProcess(Box::new(core)),
+            "ui",
+            repo.join("components"),
+        );
+        let ok = |r: BridgeResponse| {
+            assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+            json(&r)
+        };
+        ok(accueil.handle("hubio://core/create_hub?params=%7B%22name%22%3A%22Lisbonne%22%7D"));
+        // {"id":"lisbonne","member":{"kind":"note","target":"~/Documents/Notes/L.md"}}
+        ok(accueil.handle("hubio://core/add_to_hub?params=%7B%22id%22%3A%22lisbonne%22%2C%22member%22%3A%7B%22kind%22%3A%22note%22%2C%22target%22%3A%22~%2FDocuments%2FNotes%2FL.md%22%7D%7D"));
+        // Ouvrir Notes dans le hub : une vue à part, avec le hub dans l'adresse.
+        let seule = ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes"))["result"]["view"].clone();
+        let dans = ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes&hub=lisbonne"))["result"]["view"].clone();
+        assert_ne!(seule, dans);
+        let views = accueil.views().unwrap();
+        let vue = views.list().into_iter().find(|v| json!(v.id) == dans).unwrap();
+        assert_eq!(vue.hub.as_deref(), Some("lisbonne"));
+        assert!(vue.url.ends_with("index.html?hub=lisbonne"), "{}", vue.url);
+        let note = ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes&hub=lisbonne&open=~%2FDocuments%2FNotes%2FL.md"));
+        let une = views.list().into_iter().find(|v| json!(v.id) == note["result"]["view"]).unwrap();
+        assert_eq!(une.open.as_deref(), Some("~/Documents/Notes/L.md"));
+        // Une app sans table [hub] ne s'ouvre pas dans un hub ; open va avec hub.
+        assert_eq!(accueil.handle("hubio://shell/launch?id=org.hubio.hello&hub=lisbonne").status, 422);
+        assert_eq!(accueil.handle("hubio://shell/launch?id=org.hubio.notes&open=x").status, 422);
+        assert!(accueil.app_view_bridge("org.hubio.hello", Some("lisbonne"), None).is_err());
+        assert!(accueil.app_view_bridge("org.hubio.notes", Some("../x"), None).is_err());
+
+        let notes = accueil.app_view_bridge("org.hubio.notes", Some("lisbonne"), vue.id.into()).unwrap();
+        let hub = ok(notes.handle("hubio://system/hub"))["result"].clone();
+        assert_eq!(hub["name"], "Lisbonne");
+        assert_eq!(hub["members"][0]["target"], "~/Documents/Notes/L.md");
+        let read = |b: &Bridge, f: &str| {
+            b.handle(&format!("hubio://api/fs_read?params=%7B%22path%22%3A%22~%2FDocuments%2FNotes%2F{f}%22%7D"))
+                .status
+        };
+        assert_eq!(read(&notes, "L.md"), 200);
+        assert_eq!(read(&notes, "C.md"), 422);
+        // Seule, Notes voit toutes ses notes, et pas de hub.
+        let globale = accueil.app_bridge("org.hubio.notes").unwrap();
+        assert_eq!(read(&globale, "C.md"), 200);
+        assert!(ok(globale.handle("hubio://system/hub"))["result"].is_null());
+        // La boîte du contenu arrive dans la liste des fenêtres de l'accueil.
+        ok(notes.handle("hubio://system/content-box?x=304&width=720"));
+        assert_eq!(notes.handle("hubio://system/content-box?x=-1&width=2").status, 400);
+        let windows = ok(accueil.handle("hubio://shell/windows"));
+        let w = windows["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["id"] == json!(vue.id))
+            .unwrap()
+            .clone();
+        assert_eq!(w["content"]["width"], 720.0);
+        assert_eq!(w["hub"], "lisbonne");
     }
 
     #[test]

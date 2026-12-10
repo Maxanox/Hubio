@@ -5,26 +5,36 @@
 const DOSSIER = "~/Documents/Notes";
 const RAFRAICHIR_MS = 3000;
 
+// Ouverte seule (galerie des apps) : toutes les notes de ~/Documents/Notes.
+// Ouverte comme vue d'un hub (?hub=…, table [hub] du hubio.toml) : les seules
+// notes du hub, que le cœur limite de toute façon ; une note créée ici est
+// rangée dans le hub. ?open=<chemin> : cette note seule, sans la liste
+// (l'onglet du hub porte le nom de la note).
+const adresse = new URLSearchParams(location.search);
+const HUB = adresse.get("hub");
+const SEULE = HUB ? adresse.get("open") : null;
+
 const $ = (id) => document.getElementById(id);
 const ui = {
   liste: $("liste"), filtre: $("filtre"), pied: $("pied"), vide: $("vide"), note: $("note"),
   titre: $("titre"), chemin: $("chemin"), etat: $("etat"), apercu: $("apercu"),
   editeur: $("editeur"), basculer: $("basculer"), enregistrer: $("enregistrer"),
-  corbeille: $("corbeille"), message: $("message"),
+  corbeille: $("corbeille"), message: $("message"), lieu: $("lieu"),
 };
 
-/** Les notes connues : nom de fichier → { name, size, content, title, excerpt }. */
+/** Les notes connues : chemin (~/…) → { path, name, size, content, title, excerpt }. */
 const notes = new Map();
 /** Notes apparues pendant que l'app était ouverte (écrites par un agent…). */
 const nouvelles = new Set();
 const etat = {
-  courante: null, // nom du fichier ouvert, ou null pour une note pas encore enregistrée
+  courante: null, // chemin de la note ouverte, ou null pour une note pas encore enregistrée
   ouverte: false,
   edition: false,
   brouillon: "", // texte de l'éditeur
   modifiee: false,
   premierChargement: true,
   dossierAbsent: false,
+  hub: null, // { id, name, members } quand l'app est une vue de hub
 };
 
 // ---- Petits outils -------------------------------------------------------------
@@ -39,71 +49,100 @@ function message(texte, erreur = false) {
 
 const sansAccents = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const chemin = (nom) => `${DOSSIER}/${nom}`;
+const nomDe = (path) => path.slice(path.lastIndexOf("/") + 1);
 const estNote = (e) => e.kind === "fichier" && /\.(md|markdown|txt)$/i.test(e.name);
 
-/** Un nom de fichier libre, tiré du titre : « Courses.md », « Courses (2).md »… */
-function nomLibre(titre) {
+/** Des chemins libres, tirés du titre : « Courses.md », « Courses (2).md »… */
+function* cheminsLibres(titre) {
   const base =
     titre.replace(/[\/\\:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) ||
     "Note";
-  let nom = `${base}.md`;
-  for (let n = 2; notes.has(nom); n++) nom = `${base} (${n}).md`;
-  return nom;
+  for (let n = 1; n < 50; n++) {
+    const path = chemin(n === 1 ? `${base}.md` : `${base} (${n}).md`);
+    if (!notes.has(path)) yield path;
+  }
 }
 
 // ---- Lecture du dossier ----------------------------------------------------------
 
-async function lireNote(nom, size) {
-  const { content } = await hubio.readText(chemin(nom));
-  const note = {
-    name: nom,
+function noteDe(path, size, content) {
+  return {
+    path,
+    name: nomDe(path),
     size,
     content,
-    title: markdown.title(content) || nom.replace(/\.[^.]+$/, ""),
+    title: markdown.title(content) || nomDe(path).replace(/\.[^.]+$/, ""),
     excerpt: markdown.excerpt(content),
   };
-  notes.set(nom, note);
+}
+
+async function lireNote(path, size) {
+  const { content } = await hubio.readText(path);
+  const note = noteDe(path, size, content);
+  notes.set(path, note);
   return note;
 }
 
-/** Relit le dossier ; ne relit que les notes dont la taille a changé. */
-async function rafraichir() {
-  let entrees;
+/** Les notes à montrer : { path, size }. Seule, celles du dossier ; dans
+ *  un hub, celles du hub (une note disparue du disque est sautée). */
+async function entreesVisibles() {
+  if (HUB) {
+    etat.hub = await hubio.hub();
+    const sorties = [];
+    for (const m of etat.hub.members) {
+      if (m.kind !== "note") continue;
+      if (SEULE && m.target !== SEULE) continue;
+      const st = await hubio.call("fs_stat", { path: m.target });
+      if (st.exists && st.kind === "fichier") sorties.push({ path: m.target, size: st.size });
+    }
+    return sorties;
+  }
   try {
-    entrees = (await hubio.call("fs_list", { dir: DOSSIER })).entries.filter(estNote);
+    const entrees = (await hubio.call("fs_list", { dir: DOSSIER })).entries.filter(estNote);
     etat.dossierAbsent = false;
+    return entrees.map((e) => ({ path: chemin(e.name), size: e.size }));
   } catch (e) {
     // Le dossier n'existe pas encore : il sera créé au premier enregistrement.
     if (/No such file|introuvable|not found|os error 2/i.test(e.message)) {
-      entrees = [];
       etat.dossierAbsent = true;
-    } else {
-      throw e;
+      return [];
     }
+    throw e;
   }
+}
+
+/** Relit les notes ; ne relit que celles dont la taille a changé. */
+async function rafraichir() {
+  const entrees = await entreesVisibles();
   let change = false;
   const vus = new Set();
   for (const e of entrees) {
-    vus.add(e.name);
-    const connue = notes.get(e.name);
+    vus.add(e.path);
+    const connue = notes.get(e.path);
     if (connue && connue.size === e.size) continue;
-    await lireNote(e.name, e.size);
+    await lireNote(e.path, e.size);
     change = true;
-    if (!connue && !etat.premierChargement) {
-      nouvelles.add(e.name);
-      message(`Nouvelle note : ${notes.get(e.name).title}`);
+    if (!connue && !etat.premierChargement && !SEULE) {
+      nouvelles.add(e.path);
+      message(`Nouvelle note : ${notes.get(e.path).title}`);
     }
-    if (connue && e.name === etat.courante) noteChangeeAilleurs();
+    if (connue && e.path === etat.courante) noteChangeeAilleurs();
   }
-  for (const nom of [...notes.keys()]) {
-    if (!vus.has(nom)) {
-      notes.delete(nom);
+  for (const path of [...notes.keys()]) {
+    if (!vus.has(path)) {
+      notes.delete(path);
       change = true;
-      if (nom === etat.courante && !etat.modifiee) fermer();
+      if (path === etat.courante && !etat.modifiee) fermer();
     }
   }
+  const premier = etat.premierChargement;
   etat.premierChargement = false;
-  if (change) afficherListe();
+  if (premier && SEULE && notes.has(SEULE)) await ouvrir(SEULE);
+  else if (premier && SEULE) {
+    ui.vide.querySelector("h2").textContent = "Cette note n'est plus là";
+    afficherNote();
+  }
+  if (change || premier) afficherListe();
 }
 
 /** La note ouverte a été modifiée par un autre programme (un agent…). */
@@ -128,11 +167,11 @@ function afficherListe() {
   ui.liste.textContent = "";
   for (const n of visibles) {
     const b = document.createElement("button");
-    b.className = "element" + (n.name === etat.courante ? " actif" : "");
+    b.className = "element" + (n.path === etat.courante ? " actif" : "");
     const t = document.createElement("div");
     t.className = "t";
     t.textContent = n.title;
-    if (nouvelles.has(n.name)) {
+    if (nouvelles.has(n.path)) {
       const badge = document.createElement("span");
       badge.className = "nouveau";
       badge.textContent = "nouveau";
@@ -142,7 +181,7 @@ function afficherListe() {
     e.className = "e";
     e.textContent = n.excerpt || "Note vide";
     b.append(t, e);
-    b.addEventListener("click", () => ouvrir(n.name));
+    b.addEventListener("click", () => ouvrir(n.path));
     ui.liste.appendChild(b);
   }
   if (!visibles.length) {
@@ -150,11 +189,15 @@ function afficherListe() {
     p.className = "liste-vide";
     p.textContent = filtre
       ? "Aucune note ne correspond."
-      : "Pas encore de note. Crée la première avec le bouton +.";
+      : HUB
+        ? "Pas encore de note dans ce hub. Crée la première avec le bouton + : elle y sera rangée."
+        : "Pas encore de note. Crée la première avec le bouton +.";
     ui.liste.appendChild(p);
   }
   const n = notes.size;
-  ui.pied.textContent = `${DOSSIER} · ${n} note${n > 1 ? "s" : ""}`;
+  const ou = HUB ? `Hub ${etat.hub ? `« ${etat.hub.name} »` : ""}` : DOSSIER;
+  ui.pied.textContent = `${ou} · ${n} note${n > 1 ? "s" : ""}`;
+  if (HUB && etat.hub) ui.lieu.textContent = etat.hub.name;
 }
 
 function afficherNote() {
@@ -162,8 +205,12 @@ function afficherNote() {
   ui.note.classList.toggle("cache", !etat.ouverte);
   if (!etat.ouverte) return;
   const titre = markdown.title(etat.brouillon);
-  ui.titre.textContent = titre || (etat.courante ? etat.courante : "Nouvelle note");
-  ui.chemin.textContent = etat.courante ? chemin(etat.courante) : "Pas encore enregistrée";
+  ui.titre.textContent = titre || (etat.courante ? nomDe(etat.courante) : "Nouvelle note");
+  ui.chemin.textContent = etat.courante
+    ? etat.courante
+    : HUB
+      ? "Pas encore enregistrée ; sera rangée dans le hub"
+      : "Pas encore enregistrée";
   ui.etat.textContent = etat.modifiee ? "Modifiée" : "";
   ui.enregistrer.classList.toggle("cache", !etat.modifiee);
   ui.corbeille.classList.toggle("cache", !etat.courante);
@@ -187,20 +234,21 @@ async function quitterNote() {
   return enregistrer();
 }
 
-async function ouvrir(nom) {
-  if (nom === etat.courante && etat.ouverte) return;
+async function ouvrir(path) {
+  if (path === etat.courante && etat.ouverte) return;
   if (!(await quitterNote())) return;
-  const note = notes.get(nom);
+  const note = notes.get(path);
   if (!note) return;
-  nouvelles.delete(nom);
+  nouvelles.delete(path);
   Object.assign(etat, {
-    courante: nom, ouverte: true, edition: false, brouillon: note.content, modifiee: false,
+    courante: path, ouverte: true, edition: false, brouillon: note.content, modifiee: false,
   });
   afficherListe();
   afficherNote();
 }
 
 async function nouvelle() {
+  if (SEULE) return;
   if (!(await quitterNote())) return;
   Object.assign(etat, {
     courante: null, ouverte: true, edition: true, brouillon: "# ", modifiee: false,
@@ -231,25 +279,33 @@ async function enregistrer() {
   const contenu = etat.brouillon;
   try {
     if (etat.courante) {
-      await hubio.call("fs_save", { path: chemin(etat.courante), content: contenu });
+      await hubio.call("fs_save", { path: etat.courante, content: contenu });
     } else {
       if (!contenu.replace(/^#\s*$/m, "").trim()) {
         fermer();
         return true;
       }
-      const nom = nomLibre(markdown.title(contenu));
-      await hubio.call("fs_write", { path: chemin(nom), content: contenu });
-      etat.courante = nom;
+      // fs_write n'écrase jamais : dans un hub, l'app ne voit pas toutes les
+      // notes du dossier, donc un nom pris se découvre à l'écriture.
+      let ecrite = null;
+      for (const path of cheminsLibres(markdown.title(contenu))) {
+        try {
+          await hubio.call("fs_write", { path, content: contenu });
+          ecrite = path;
+          break;
+        } catch (e) {
+          if (!/existe|exists/i.test(e.message)) throw e;
+        }
+      }
+      if (!ecrite) throw new Error("pas de nom libre pour cette note");
+      etat.courante = ecrite;
     }
   } catch (e) {
     message(`Enregistrement impossible : ${e.message}`, true);
     return false;
   }
   const size = new TextEncoder().encode(contenu).length;
-  notes.set(etat.courante, {
-    name: etat.courante, size, content: contenu,
-    title: markdown.title(contenu) || etat.courante, excerpt: markdown.excerpt(contenu),
-  });
+  notes.set(etat.courante, noteDe(etat.courante, size, contenu));
   etat.modifiee = false;
   afficherListe();
   afficherNote();
@@ -259,16 +315,16 @@ async function enregistrer() {
 
 async function mettreALaCorbeille() {
   if (!etat.courante) return;
-  const nom = etat.courante;
+  const path = etat.courante;
   try {
-    await hubio.call("fs_trash", { path: chemin(nom) });
+    await hubio.call("fs_trash", { path });
   } catch (e) {
     message(`Impossible : ${e.message}`, true);
     return;
   }
-  notes.delete(nom);
+  notes.delete(path);
   fermer();
-  message("Note mise à la corbeille (récupérable)");
+  message(HUB ? "Note mise à la corbeille, et retirée du hub" : "Note mise à la corbeille (récupérable)");
 }
 
 // ---- Événements ------------------------------------------------------------------
@@ -329,6 +385,26 @@ async function boucle() {
   setTimeout(boucle, RAFRAICHIR_MS);
 }
 
+// La colonne où l'on lit et écrit : l'accueil y centre sa barre d'intention
+// (la boîte du contenu, pas toute la vue). Même calcul que #apercu.
+let boiteDite = "";
+function direBoite() {
+  const r = $("principal").getBoundingClientRect();
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const largeur = Math.max(0, Math.min(r.width - 4 * rem, 44 * rem));
+  const x = Math.round(r.left + (r.width - largeur) / 2);
+  const cle = `${x}:${Math.round(largeur)}`;
+  if (cle !== boiteDite && largeur > 0) {
+    boiteDite = cle;
+    hubio.contentBox(x, Math.round(largeur));
+  }
+}
+
+if (SEULE) document.body.classList.add("seule");
+if (HUB) document.body.classList.add("dans-un-hub");
 afficherListe();
 afficherNote();
 boucle();
+direBoite();
+window.addEventListener("resize", direBoite);
+setInterval(direBoite, 2000);

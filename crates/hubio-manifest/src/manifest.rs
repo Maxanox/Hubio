@@ -85,6 +85,38 @@ pub struct Manifest {
     /// faire tourner la boucle. Ne donne aucun droit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<AgentSection>,
+    /// App seulement : elle sait aussi servir de vue dans un hub. Sans cette
+    /// table, l'app s'ouvre seule, avec sa portée normale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<HubSection>,
+}
+
+/// La table `[hub]` d'une app qui sait servir de vue dans un hub.
+///
+/// ```toml
+/// [hub]
+/// opens = ["note"]
+/// ```
+///
+/// Dans un hub, l'app ne voit que les ressources du hub dont elle ouvre le
+/// type, dans la limite de ses capabilities : ses droits sont réduits au hub.
+/// L'aperçu (la carte de la vue d'ensemble) reste facultatif : sans aperçu
+/// fourni par l'app, le cadre dessine une carte par défaut.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HubSection {
+    /// Les types de ressources que l'app ouvre dans un hub : `note`, `file`.
+    pub opens: Vec<String>,
+}
+
+/// Les types de ressources qu'une app peut ouvrir dans un hub.
+pub const HUB_RESOURCE_KINDS: &[&str] = &["note", "file"];
+
+impl HubSection {
+    /// Vrai si l'app ouvre ce type de ressource (`note`, `file`).
+    pub fn opens(&self, kind: &str) -> bool {
+        self.opens.iter().any(|k| k == kind)
+    }
 }
 
 /// La table `[agent]` d'un agent déclaratif.
@@ -152,6 +184,8 @@ pub enum ManifestError {
     BadEntry(String),
     #[error("table [agent] : {0}")]
     AgentSection(String),
+    #[error("table [hub] : {0}")]
+    HubSection(String),
     #[error("lecture de {path} : {source}")]
     Io {
         path: String,
@@ -191,6 +225,27 @@ impl Manifest {
                 .any(|c| matches!(c, std::path::Component::ParentDir))
         {
             return Err(ManifestError::BadEntry(self.entry.clone()));
+        }
+        if let Some(hub) = &self.hub {
+            if self.kind != Kind::App {
+                return Err(ManifestError::HubSection(
+                    "seulement pour kind = \"app\"".into(),
+                ));
+            }
+            if hub.opens.is_empty() {
+                return Err(ManifestError::HubSection(
+                    "opens : au moins un type (note, file)".into(),
+                ));
+            }
+            if let Some(bad) = hub
+                .opens
+                .iter()
+                .find(|k| !HUB_RESOURCE_KINDS.contains(&k.as_str()))
+            {
+                return Err(ManifestError::HubSection(format!(
+                    "opens : type « {bad} » inconnu (note, file)"
+                )));
+            }
         }
         if let Some(agent) = &self.agent {
             if self.kind != Kind::Agent {
@@ -283,6 +338,18 @@ mod tests {
             Err(ManifestError::BadEntry(_))
         ));
         assert!(Manifest::from_toml(&SORTER.replace("fs:~/Downloads:read", "fs-read")).is_err());
+    }
+
+    #[test]
+    fn hub_section_for_apps_only() {
+        let app = SORTER.replace(r#"kind = "agent""#, r#"kind = "app""#);
+        let m = Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"note\"]")).unwrap();
+        assert!(m.hub.as_ref().unwrap().opens("note"));
+        assert!(!m.hub.as_ref().unwrap().opens("file"));
+        assert!(Manifest::from_toml(&format!("{SORTER}\n[hub]\nopens = [\"note\"]")).is_err());
+        assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = []")).is_err());
+        assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"agent\"]")).is_err());
+        assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"note\"]\nx = 1")).is_err());
     }
 
     #[test]

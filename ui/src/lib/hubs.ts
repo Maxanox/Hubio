@@ -134,6 +134,18 @@ export function memberApp(m: HubMember): string | null {
 	return null;
 }
 
+/** L'app qui ouvre cette ressource (note, fichier) comme vue d'un hub : une
+ *  app dont la table [hub] du manifeste cite son type. Notes d'abord pour
+ *  une note. `null` : le cadre la montre lui-même (aperçu). */
+export function hubViewer(
+	m: HubMember,
+	apps: { id: string; hub?: { opens: string[] } | null }[]
+): string | null {
+	if (m.kind !== 'note' && m.kind !== 'file') return null;
+	const capables = apps.filter((a) => a.hub?.opens.includes(m.kind));
+	return (capables.find((a) => a.id === 'org.hubio.notes') ?? capables[0])?.id ?? null;
+}
+
 export const sameMember = (a?: HubMember, b?: HubMember) =>
 	!!a && !!b && a.kind === b.kind && a.target === b.target;
 

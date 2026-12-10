@@ -24,7 +24,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 /// Une app ouverte dans le moteur du shell.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AppView {
     /// Identifiant de la vue (1, 2, …) ; 0 est l'accueil.
     pub id: u64,
@@ -35,10 +35,27 @@ pub struct AppView {
     /// L'adresse de départ, `hubio://app/<id>/<entrée>`.
     #[serde(skip)]
     pub url: String,
+    /// Ouverte comme vue de ce hub : son pont réduit ses droits au hub.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
+    /// La ressource ouverte seule (une note du hub), si l'accueil l'a dite.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open: Option<String>,
+    /// La boîte du contenu que l'app déclare (où l'on lit ou écrit), en
+    /// pixels CSS de sa vue : l'accueil y centre la barre d'intention.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<ContentBox>,
+}
+
+/// La colonne où l'on lit ou écrit dans une app, en pixels CSS de sa vue.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ContentBox {
+    pub x: f64,
+    pub width: f64,
 }
 
 /// Ce que le moteur doit faire de ses WebViews.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ViewCommand {
     /// Créer la WebView de cette app (cachée tant qu'elle n'est pas au premier plan).
     Open(AppView),
@@ -101,8 +118,26 @@ impl Views {
     /// Ouvre l'app au premier plan, ou ramène devant sa vue si elle est déjà
     /// ouverte. Renvoie l'identifiant de la vue.
     pub fn open(&self, app_id: &str, title: &str, url: &str) -> u64 {
+        self.open_in(app_id, None, None, title, url)
+    }
+
+    /// Comme [`Views::open`], l'app pouvant être ouverte comme vue d'un hub
+    /// (`hub`) sur une ressource (`open`). Une vue par adresse : la même app
+    /// seule et dans un hub, ou sur deux notes, fait deux vues.
+    pub fn open_in(
+        &self,
+        app_id: &str,
+        hub: Option<&str>,
+        open: Option<&str>,
+        title: &str,
+        url: &str,
+    ) -> u64 {
         self.change(|s| {
-            if let Some(view) = s.open.iter().find(|v| v.app_id == app_id) {
+            if let Some(view) = s
+                .open
+                .iter()
+                .find(|v| v.app_id == app_id && v.url == url)
+            {
                 s.focused = Some(view.id);
                 return view.id;
             }
@@ -112,6 +147,9 @@ impl Views {
                 app_id: app_id.to_owned(),
                 title: title.to_owned(),
                 url: url.to_owned(),
+                hub: hub.map(str::to_owned),
+                open: open.map(str::to_owned),
+                content: None,
             };
             s.commands.push_back(ViewCommand::Open(view.clone()));
             s.open.push(view);
@@ -171,6 +209,19 @@ impl Views {
         }
     }
 
+    /// L'app de la vue `id` déclare la boîte de son contenu. Ne réveille pas
+    /// le moteur : seul l'accueil la lit, à son prochain sondage.
+    pub fn set_content_box(&self, id: u64, content: ContentBox) -> bool {
+        let mut s = self.state.lock().expect("verrou des vues");
+        match s.open.iter_mut().find(|v| v.id == id) {
+            Some(v) => {
+                v.content = Some(content);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// L'accueil dit où il affiche les apps (pixels CSS de sa page).
     pub fn set_viewport(&self, viewport: Viewport) {
         self.change(|s| s.viewport = Some(viewport));
@@ -210,6 +261,7 @@ impl Views {
                 json!({
                     "id": v.id, "title": v.title, "app_id": v.app_id,
                     "home": false, "focused": s.focused == Some(v.id),
+                    "hub": v.hub, "open": v.open, "content": v.content,
                 })
             }))
             .collect()
@@ -456,8 +508,12 @@ mod tests {
         );
         assert_eq!((notes, hello), (1, 2));
         assert_eq!(views.focused(), Some(hello));
-        // Rouvrir une app déjà ouverte la ramène devant, sans nouvelle vue.
-        assert_eq!(views.open("org.hubio.notes", "Notes", "x"), notes);
+        // Rouvrir une app déjà ouverte (même adresse) la ramène devant, sans
+        // nouvelle vue.
+        assert_eq!(
+            views.open("org.hubio.notes", "Notes", "hubio://app/org.hubio.notes/index.html"),
+            notes
+        );
         assert_eq!(views.focused(), Some(notes));
         let commands = views.take_commands();
         assert_eq!(commands.len(), 2);

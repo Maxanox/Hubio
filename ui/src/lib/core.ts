@@ -214,6 +214,9 @@ export interface AppInfo {
 	rights: AppRight[];
 	/** Tous ses droits sont accordés. */
 	approved: boolean;
+	/** Sait servir de vue dans un hub (table [hub] du manifeste) : les types
+	 *  de ressources qu'elle y ouvre. */
+	hub?: { opens: string[] } | null;
 }
 
 export interface AuditEntry {

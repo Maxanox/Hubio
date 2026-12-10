@@ -158,3 +158,13 @@ html, body { margin: 0; height: 100%; }
 
 /* Servo 0.8 sélectionne le texte indicatif d'un champ vide qui a le focus. */
 input:placeholder-shown::selection { background: transparent; }
+
+/* ---- Vue d'un hub ---- */
+.lieu {
+  font-weight: 500; color: var(--hb-text-3); max-width: 9rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lieu:empty { display: none; }
+/* Une note seule (onglet du hub au nom de la note) : pas de liste. */
+.seule #cote { display: none; }
+.seule #corbeille { display: none; }
