@@ -7,6 +7,12 @@
 //!   SvelteKit, `ui/build`). Un chemin sans extension introuvable renvoie
 //!   `index.html`, pour le routage côté client de SvelteKit.
 //! - `hubio://app/<id du composant>/<chemin>` sert les fichiers d'une app.
+//! - `hubio://shell/<action>` : la session de l'accueil (lancer une app, lister
+//!   et basculer les fenêtres, état de la machine). Voir [`crate::session`].
+//!
+//! Le pont a un rôle. L'accueil (`hubio://ui/`) a tout. Une fenêtre d'app
+//! (`hubio-shell --app <id>`) ne voit que ses propres fichiers : ni le cœur, ni
+//! la session, ni les autres apps.
 //!
 //! Seulement GET : l'interception de Servo ne donne pas le corps des requêtes.
 //! Ce pont ne doit servir qu'à l'interface écrite par Hubio, jamais au Web tiers.
@@ -17,6 +23,9 @@ use std::sync::Mutex;
 use hubio_core::Core;
 use hubio_core::client::CoreClient;
 use hubio_core::protocol::{Request, Response};
+use serde_json::json;
+
+use crate::session::{Compositor, Launcher, SystemInfo, no_windows};
 
 /// Méthodes du cœur ouvertes à l'interface.
 pub const UI_METHODS: &[&str] = &[
@@ -75,8 +84,20 @@ impl CoreLink {
     }
 }
 
+/// Ce qu'une page servie par ce pont a le droit de faire.
+enum Role {
+    /// L'accueil : le cœur, la session, toutes les apps.
+    Home {
+        core: Mutex<CoreLink>,
+        launcher: Option<Launcher>,
+        compositor: Compositor,
+    },
+    /// Une fenêtre d'app : ses propres fichiers seulement.
+    App { id: String, name: String },
+}
+
 pub struct Bridge {
-    core: Mutex<CoreLink>,
+    role: Role,
     ui_root: PathBuf,
     components_root: PathBuf,
 }
@@ -88,9 +109,54 @@ impl Bridge {
         components_root: impl Into<PathBuf>,
     ) -> Self {
         Self {
-            core: Mutex::new(core),
+            role: Role::Home {
+                core: Mutex::new(core),
+                launcher: None,
+                compositor: Compositor::none(),
+            },
             ui_root: ui_root.into(),
             components_root: components_root.into(),
+        }
+    }
+
+    /// L'accueil peut lancer des apps (`launcher`) et parler au compositeur.
+    pub fn with_session(mut self, new_launcher: Launcher, new_compositor: Compositor) -> Self {
+        if let Role::Home {
+            launcher,
+            compositor,
+            ..
+        } = &mut self.role
+        {
+            *launcher = Some(new_launcher);
+            *compositor = new_compositor;
+        }
+        self
+    }
+
+    /// Le pont d'une fenêtre d'app : rien que les fichiers de l'app `id`.
+    pub fn for_app(id: &str, components_root: impl Into<PathBuf>) -> anyhow::Result<Self> {
+        let components_root = components_root.into();
+        let manifest =
+            hubio_manifest::Manifest::from_path(components_root.join(id).join("hubio.toml"))?;
+        anyhow::ensure!(
+            manifest.kind == hubio_manifest::Kind::App,
+            "{id} n'est pas une app"
+        );
+        Ok(Self {
+            role: Role::App {
+                id: id.to_owned(),
+                name: manifest.name,
+            },
+            ui_root: PathBuf::new(),
+            components_root,
+        })
+    }
+
+    /// Titre et identifiant (`app_id` Wayland) de la fenêtre à ouvrir.
+    pub fn window_identity(&self) -> (String, String) {
+        match &self.role {
+            Role::Home { .. } => ("Hubio".to_owned(), "org.hubio.shell".to_owned()),
+            Role::App { id, name } => (name.clone(), id.clone()),
         }
     }
 
@@ -105,8 +171,16 @@ impl Bridge {
         let (rest, _fragment) = rest.split_once('#').unwrap_or((rest, ""));
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let (host, path) = path.split_once('/').unwrap_or((path, ""));
+        if let Role::App { id: own, .. } = &self.role {
+            let (id, file) = path.split_once('/').unwrap_or((path, ""));
+            if host != "app" || id != own {
+                return BridgeResponse::error(403, "une app ne voit que ses propres fichiers");
+            }
+            return serve_file(&self.components_root.join(id), file);
+        }
         match host {
             "core" => self.core_call(path, query),
+            "shell" => self.shell_call(path, query),
             "ui" => serve_spa(&self.ui_root, path),
             "app" => {
                 let (id, file) = path.split_once('/').unwrap_or((path, ""));
@@ -122,7 +196,61 @@ impl Bridge {
         }
     }
 
+    /// `hubio://shell/<action>?id=…` : la session de l'accueil.
+    fn shell_call(&self, action: &str, query: &str) -> BridgeResponse {
+        let Role::Home {
+            launcher,
+            compositor,
+            ..
+        } = &self.role
+        else {
+            return BridgeResponse::error(403, "réservé à l'accueil");
+        };
+        let id = query_param(query, "id");
+        let compositor_call = |request: serde_json::Value| match compositor.request(&request) {
+            None => BridgeResponse::json(200, &no_windows()),
+            Some(Ok(answer)) => {
+                let ok = answer["ok"].as_bool().unwrap_or(false);
+                let mut answer = answer;
+                answer["available"] = json!(true);
+                BridgeResponse::json(if ok { 200 } else { 422 }, &answer)
+            }
+            Some(Err(e)) => BridgeResponse::error(502, e),
+        };
+        let window_id = || id.as_deref().and_then(|i| i.parse::<u64>().ok());
+        match action {
+            "system" => {
+                let info = SystemInfo::read(compositor.request(&json!({"op":"list"})).is_some());
+                BridgeResponse::json(200, &json!({ "ok": true, "result": info }))
+            }
+            "launch" => {
+                let Some(launcher) = launcher else {
+                    return BridgeResponse::error(503, "ce shell ne lance pas d'apps");
+                };
+                let Some(id) = id else {
+                    return BridgeResponse::error(400, "id manquant");
+                };
+                match launcher.launch(&id) {
+                    Ok(pid) => {
+                        BridgeResponse::json(200, &json!({ "ok": true, "result": { "pid": pid } }))
+                    }
+                    Err(e) => BridgeResponse::error(422, e),
+                }
+            }
+            "windows" => compositor_call(json!({ "op": "list" })),
+            "home" => compositor_call(json!({ "op": "home" })),
+            "focus" | "close" => match window_id() {
+                Some(window) => compositor_call(json!({ "op": action, "id": window })),
+                None => BridgeResponse::error(400, "id de fenêtre manquant"),
+            },
+            other => BridgeResponse::error(404, format!("action inconnue : {other}")),
+        }
+    }
+
     fn core_call(&self, method: &str, query: &str) -> BridgeResponse {
+        let Role::Home { core, .. } = &self.role else {
+            return BridgeResponse::error(403, "réservé à l'accueil");
+        };
         if !UI_METHODS.contains(&method) {
             return BridgeResponse::error(
                 403,
@@ -147,7 +275,7 @@ impl Bridge {
             Ok(r) => r,
             Err(e) => return BridgeResponse::error(400, format!("requête invalide : {e}")),
         };
-        let response = self.core.lock().expect("verrou du lien").call(request);
+        let response = core.lock().expect("verrou du lien").call(request);
         match response {
             Ok(r) => BridgeResponse::json(if r.ok { 200 } else { 422 }, &r),
             Err(e) => BridgeResponse::error(502, format!("cœur injoignable : {e}")),
@@ -209,6 +337,15 @@ fn content_type(path: &Path) -> &'static str {
     }
 }
 
+/// La valeur décodée du paramètre `name` d'une chaîne de requête.
+fn query_param(query: &str, name: &str) -> Option<String> {
+    query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == name)
+        .and_then(|(_, v)| percent_decode(v).ok())
+}
+
 fn percent_decode(s: &str) -> Result<String, String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -256,6 +393,51 @@ mod tests {
 
     fn json(r: &BridgeResponse) -> serde_json::Value {
         serde_json::from_slice(&r.body).unwrap()
+    }
+
+    #[test]
+    fn an_app_window_only_sees_its_own_files() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let b = Bridge::for_app("org.hubio.hello", repo.join("components")).unwrap();
+        assert_eq!(
+            b.window_identity(),
+            ("Bonjour Hubio".to_owned(), "org.hubio.hello".to_owned())
+        );
+        assert_eq!(
+            b.handle("hubio://app/org.hubio.hello/index.html").status,
+            200
+        );
+        assert_eq!(b.handle("hubio://core/ping").status, 403);
+        assert_eq!(
+            b.handle("hubio://shell/launch?id=org.hubio.hello").status,
+            403
+        );
+        assert_eq!(b.handle("hubio://ui/").status, 403);
+        assert_eq!(
+            b.handle("hubio://app/org.hubio.file-sorter/hubio.toml")
+                .status,
+            403
+        );
+        // Un agent n'a pas de fenêtre.
+        assert!(Bridge::for_app("org.hubio.file-sorter", repo.join("components")).is_err());
+    }
+
+    #[test]
+    fn home_session_without_compositor() {
+        let (b, _ui) = bridge();
+        let r = b.handle("hubio://shell/windows");
+        assert_eq!(r.status, 200);
+        assert_eq!(json(&r)["available"], false);
+        let r = b.handle("hubio://shell/system");
+        assert_eq!(r.status, 200);
+        assert_eq!(json(&r)["result"]["compositor"], false);
+        // Sans lanceur configuré : pas de lancement.
+        assert_eq!(
+            b.handle("hubio://shell/launch?id=org.hubio.hello").status,
+            503
+        );
+        assert_eq!(b.handle("hubio://shell/focus").status, 400);
+        assert_eq!(b.handle("hubio://shell/rm").status, 404);
     }
 
     #[test]

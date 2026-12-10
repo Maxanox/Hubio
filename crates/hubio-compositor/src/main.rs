@@ -12,6 +12,7 @@
 //!   vraie machine, lancé depuis un TTY ou par systemd.
 
 mod cli;
+mod control;
 mod cursor;
 mod drm;
 mod handlers;
@@ -73,6 +74,11 @@ fn main() -> Result<()> {
         BackendChoice::Auto => unreachable!("resolve() choisit toujours un mode"),
     }
 
+    // Sans socket de contrôle, l'accueil n'a pas de basculeur ; tout le reste marche.
+    if let Err(err) = control::init(&mut state) {
+        tracing::warn!(%err, "socket de contrôle indisponible");
+    }
+
     if let Some(program) = args.command.first() {
         let mut command = Command::new(program);
         command.args(&args.command[1..]);
@@ -94,6 +100,9 @@ fn main() -> Result<()> {
     if let Some(mut child) = state.shell_child.take() {
         let _ = child.kill();
         let _ = child.wait();
+    }
+    if let Some(path) = &state.control_socket {
+        control::cleanup(path);
     }
     tracing::info!("compositeur arrêté");
     Ok(())
@@ -121,4 +130,7 @@ pub fn prepare_child(command: &mut Command, state: &Hubio) {
         .env("HUBIO_WAYLAND", "1")
         .env("XDG_SESSION_TYPE", "wayland")
         .env("HUBIO_COMPOSITOR", "1");
+    if let Some(path) = &state.control_socket {
+        command.env("HUBIO_COMPOSITOR_SOCKET", path);
+    }
 }

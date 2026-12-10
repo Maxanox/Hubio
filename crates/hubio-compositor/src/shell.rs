@@ -119,7 +119,7 @@ impl Hubio {
 
     /// La fenêtre du shell : celle du processus lancé au démarrage ; à défaut,
     /// la plus ancienne.
-    fn home_window(&self) -> Option<Window> {
+    pub fn home_window(&self) -> Option<Window> {
         let by_pid = self.shell_pid.and_then(|pid| {
             self.space
                 .elements()

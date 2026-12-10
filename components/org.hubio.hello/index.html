@@ -2,12 +2,68 @@
 <html lang="fr">
 <meta charset="utf-8">
 <title>Bonjour Hubio</title>
-<h1>Bonjour Hubio</h1>
-<p>Réponse du cœur : <output id="pong">…</output></p>
+<!--
+  App de démonstration. Elle s'ouvre dans sa propre fenêtre, lancée depuis
+  l'accueil, et n'a accès qu'à ses propres fichiers : la page le vérifie en
+  essayant d'appeler le cœur, ce qui doit être refusé.
+-->
+<style>
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    font-family: system-ui, sans-serif; color: rgb(255 255 255);
+    background-color: rgb(12 12 24);
+    background-image:
+      radial-gradient(50rem 30rem at 20% 10%, rgb(14 165 233 / 0.35), transparent 60%),
+      radial-gradient(40rem 30rem at 90% 90%, rgb(99 102 241 / 0.35), transparent 60%);
+  }
+  main { max-width: 34rem; padding: 2rem; }
+  .icone {
+    width: 4rem; height: 4rem; border-radius: 1.1rem;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, rgb(59 130 246), rgb(99 102 241));
+  }
+  h1 { font-size: 2.4rem; font-weight: 600; margin: 1.2rem 0 0.4rem; }
+  p { color: rgb(255 255 255 / 0.72); line-height: 1.55; }
+  .carte {
+    margin-top: 1.5rem; padding: 0.9rem 1.1rem; border-radius: 0.9rem;
+    background: rgb(255 255 255 / 0.07); border: 1px solid rgb(255 255 255 / 0.12);
+    font-size: 0.95rem;
+  }
+  .ok { color: rgb(134 239 172); font-weight: 600; }
+  .ko { color: rgb(252 165 165); font-weight: 600; }
+  kbd {
+    font-family: inherit; font-size: 0.8rem; padding: 0.05rem 0.35rem;
+    border-radius: 0.3rem; border: 1px solid rgb(255 255 255 / 0.3);
+  }
+</style>
+<main>
+  <div class="icone"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="rgb(255,255,255)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></div>
+  <h1>Bonjour Hubio</h1>
+  <p>
+    Cette app tourne dans sa propre fenêtre, ouverte depuis l'accueil.
+    <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd> ramène à l'accueil,
+    <kbd>Alt</kbd>+<kbd>Tab</kbd> passe d'une app à l'autre.
+  </p>
+  <div class="carte">Isolement : <span id="isolement">vérification…</span></div>
+</main>
 <script>
+  // Une app ne doit pas pouvoir parler au cœur : on s'attend à un refus.
+  const sortie = document.getElementById("isolement");
   fetch("hubio://core/ping")
     .then((r) => r.json())
-    .then((j) => (document.getElementById("pong").textContent = JSON.stringify(j)))
-    .catch((e) => (document.getElementById("pong").textContent = "erreur : " + e));
+    .then((j) => {
+      if (j.ok) {
+        sortie.className = "ko";
+        sortie.textContent = "le cœur a répondu, l'app n'est pas isolée";
+      } else {
+        sortie.className = "ok";
+        sortie.textContent = "accès au cœur refusé, comme prévu";
+      }
+    })
+    .catch(() => {
+      sortie.className = "ok";
+      sortie.textContent = "accès au cœur refusé, comme prévu";
+    });
 </script>
 </html>

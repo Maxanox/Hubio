@@ -3,9 +3,13 @@
 //! ```text
 //! hubio-shell [--engine servo|headless] [--socket CHEMIN | --embedded-core]
 //!             [--ui DOSSIER] [--components DOSSIER] [--url hubio://ui/]
+//!             [--app ID]
 //! ```
 //!
 //! `--embedded-core` fait tourner un cœur dans le processus (développement).
+//! `--app ID` ouvre une fenêtre d'app : la page n'a accès qu'aux fichiers de
+//! l'app, et le shell ne se connecte pas au cœur. C'est ainsi que l'accueil
+//! lance chaque app, dans sa propre fenêtre.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,6 +19,7 @@ use hubio_core::audit::AuditLog;
 use hubio_core::client::CoreClient;
 use hubio_core::policy::Policy;
 use hubio_shell::bridge::{Bridge, CoreLink};
+use hubio_shell::session::{Compositor, Launcher};
 
 fn main() -> anyhow::Result<()> {
     let mut engine = hubio_shell::engine::available()[0].to_owned();
@@ -23,6 +28,7 @@ fn main() -> anyhow::Result<()> {
     let mut ui = PathBuf::from("ui/build");
     let mut components = PathBuf::from("components");
     let mut url = "hubio://ui/".to_owned();
+    let mut app: Option<String> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -37,9 +43,10 @@ fn main() -> anyhow::Result<()> {
             "--ui" => ui = value()?.into(),
             "--components" => components = value()?.into(),
             "--url" => url = value()?,
+            "--app" => app = Some(value()?),
             "-h" | "--help" => {
                 println!(
-                    "hubio-shell [--engine {}] [--socket CHEMIN | --embedded-core] [--ui DOSSIER] [--components DOSSIER] [--url URL]",
+                    "hubio-shell [--engine {}] [--socket CHEMIN | --embedded-core] [--ui DOSSIER] [--components DOSSIER] [--url URL] [--app ID]",
                     hubio_shell::engine::available().join("|")
                 );
                 return Ok(());
@@ -48,6 +55,21 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    if let Some(id) = app {
+        let bridge = Arc::new(Bridge::for_app(&id, &components)?);
+        let engine = hubio_shell::engine::by_name(&engine)?;
+        eprintln!(
+            "hubio-shell : app {id}, moteur {}, départ {url}",
+            engine.name()
+        );
+        return engine.run(&url, bridge);
+    }
+
+    let launcher = Launcher {
+        exe: std::env::current_exe()?,
+        engine: engine.clone(),
+        components_root: std::path::absolute(&components)?,
+    };
     let link = if embedded {
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         core.load_components(&components)?;
@@ -60,7 +82,8 @@ fn main() -> anyhow::Result<()> {
             )
         })?)
     };
-    let bridge = Arc::new(Bridge::new(link, ui, components));
+    let bridge =
+        Arc::new(Bridge::new(link, ui, components).with_session(launcher, Compositor::from_env()));
     let engine = hubio_shell::engine::by_name(&engine)?;
     eprintln!("hubio-shell : moteur {}, départ {url}", engine.name());
     engine.run(&url, bridge)

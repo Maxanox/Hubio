@@ -71,6 +71,22 @@ comme celles de Servo), `wl_seat` (clavier, souris), presse-papiers,
 `xdg-decoration` en mode « côté serveur » : les apps ne dessinent pas de barre
 de titre, et le compositeur n'en dessine pas non plus.
 
+## La socket de contrôle
+
+Le compositeur ouvre une socket Unix (0600) dans `XDG_RUNTIME_DIR`, nommée
+`hubio-compositor-<socket Wayland>.sock`, et en donne le chemin aux programmes
+qu'il lance par `HUBIO_COMPOSITOR_SOCKET`. L'accueil s'en sert pour son
+basculeur. Une connexion par requête, une ligne JSON dans chaque sens :
+
+| Requête | Effet |
+|---|---|
+| `{"op":"list"}` | Les fenêtres (`id`, `title`, `app_id`, `home`, `focused`), de la plus ancienne au premier plan |
+| `{"op":"focus","id":2}` | Met la fenêtre 2 au premier plan |
+| `{"op":"close","id":2}` | Demande à la fenêtre 2 de se fermer |
+| `{"op":"home"}` | Ramène l'accueil devant |
+
+Voir aussi [accueil.md](accueil.md).
+
 ## Organisation du code
 
 | Fichier | Rôle |
@@ -81,6 +97,7 @@ de titre, et le compositeur n'en dessine pas non plus.
 | `handlers.rs` | Les protocoles Wayland servis |
 | `shell.rs` | La politique de fenêtres : plein écran, premier plan, accueil |
 | `input.rs` | Raccourcis puis transmission à l'app |
+| `control.rs` | La socket de contrôle (liste, premier plan, fermeture) |
 | `render.rs` | Ce qu'on dessine : fenêtres puis curseur |
 | `cursor.rs` | La flèche dessinée quand l'app ne fournit pas de curseur |
 | `winit.rs`, `drm.rs` | Les deux modes d'affichage |

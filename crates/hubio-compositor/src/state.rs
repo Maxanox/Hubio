@@ -75,6 +75,8 @@ pub struct Hubio {
     pub shell_child: Option<Child>,
     pub shell_pid: Option<u32>,
     pub quit_with_shell: bool,
+    /// La socket de contrôle (voir `control.rs`), si elle a pu être ouverte.
+    pub control_socket: Option<std::path::PathBuf>,
 }
 
 impl Hubio {
@@ -126,6 +128,7 @@ impl Hubio {
             shell_child: None,
             shell_pid: None,
             quit_with_shell: args.quit_with_shell,
+            control_socket: None,
         })
     }
 

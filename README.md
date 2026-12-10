@@ -153,6 +153,15 @@ La vraie interface du prototype, rendue par Servo lors du premier passage de l'e
   <img src="docs/img/ui-shadcn-servo-2026-12-08.png" alt="Interface du prototype Hubio (SvelteKit + shadcn-svelte) rendue par Servo : panneaux Tâches, À approuver et Journal d'audit" width="600">
 </p>
 
+Depuis le 10 décembre 2026, le shell s'ouvre sur un **accueil** : barre
+système, lanceur d'apps et d'agents, « confier à un agent », et basculeur des
+apps ouvertes, chacune dans sa propre fenêtre isolée. Voir
+[docs/accueil.md](docs/accueil.md).
+
+<p align="center">
+  <img src="docs/img/accueil-servo-2026-12-10.webp" alt="L'accueil de Hubio rendu par Servo dans le compositeur : heure, recherche, apps, agents et basculeur" width="600">
+</p>
+
 Où en est l'essai Servo : la compilation, l'affichage de `hubio://ui/` et
 l'appel `fetch("hubio://core/ping")` fonctionnent. Restent à valider le
 démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
