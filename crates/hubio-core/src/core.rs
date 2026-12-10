@@ -44,8 +44,8 @@ use crate::labels::{self, LabelRules};
 use crate::models::{ModelTicket, Models};
 use crate::policy::{Decision, Policy, Verdict};
 use crate::protocol::{
-    Audience, ContextId, Labels, Outcome, Request, RequestId, RequestState, Resolution, Response,
-    Seq, TaskId,
+    Audience, HubId, Labels, Outcome, Request, RequestId, RequestState, Resolution, Response, Seq,
+    TaskId,
 };
 
 /// Attente longue la plus longue acceptée (au-delà, le client rappelle).
@@ -109,14 +109,14 @@ pub struct Task {
     /// c'est alors un « thread ».
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<TaskId>,
-    /// Le contexte où la tâche travaille (voir [`crate::contexts`]). Ses
+    /// Le hub où la tâche travaille (voir [`crate::hubs`]). Ses
     /// threads en héritent à leur création.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub context: Option<ContextId>,
-    /// Les accords de ce contexte qui valent pour l'agent de la tâche,
-    /// recopiés par [`Core::sync_context_grants`].
+    pub hub: Option<HubId>,
+    /// Les accords de ce hub qui valent pour l'agent de la tâche,
+    /// recopiés par [`Core::sync_hub_grants`].
     #[serde(skip)]
-    pub(crate) context_grants: Vec<Capability>,
+    pub(crate) hub_grants: Vec<Capability>,
     /// Dernier événement du journal de cette tâche.
     pub last: Seq,
     #[serde(skip)]
@@ -277,9 +277,9 @@ pub struct Core {
     pub(crate) models: Models,
     /// `<state>/settings.json`, si le cœur a un état sur disque.
     pub(crate) settings_path: Option<std::path::PathBuf>,
-    /// Les contextes, et `<state>/contexts.json` qui les garde.
-    pub(crate) contexts: crate::contexts::Contexts,
-    pub(crate) contexts_path: Option<std::path::PathBuf>,
+    /// Les hubs, et `<state>/hubs.json` qui les garde.
+    pub(crate) hubs: crate::hubs::Hubs,
+    pub(crate) hubs_path: Option<std::path::PathBuf>,
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -301,7 +301,7 @@ struct Resolved {
 }
 
 fn is_attach(capability: &Capability) -> bool {
-    capability.kind() == "context" && capability.action() == "attach"
+    capability.kind() == "hub" && capability.action() == "attach"
 }
 
 pub(crate) fn budget_reason(dim: Dimension) -> String {
@@ -345,8 +345,8 @@ impl Core {
             wasm: None,
             models: Models::default(),
             settings_path: None,
-            contexts: Default::default(),
-            contexts_path: None,
+            hubs: Default::default(),
+            hubs_path: None,
         }
     }
 
@@ -363,7 +363,7 @@ impl Core {
             "le journal doit être ouvert avant toute tâche"
         );
         self.load_components_state(dir.as_ref());
-        self.load_contexts(dir.as_ref());
+        self.load_hubs(dir.as_ref());
         let (journal, replay) = Journal::open(dir, retention)?;
         self.journal = journal;
         self.seq = journal::last_seq(&replay.events);
@@ -374,7 +374,7 @@ impl Core {
             }
             self.events.entry(event.task).or_default().push(event);
         }
-        self.sync_context_grants();
+        self.sync_hub_grants();
         Ok(self.tasks.len())
     }
 
@@ -663,7 +663,7 @@ impl Core {
                     Value::Null => None,
                     v => Some(serde_json::from_value(v.clone())?),
                 };
-                let context: Option<ContextId> = match &body["context"] {
+                let hub: Option<HubId> = match &body["hub"] {
                     Value::Null => None,
                     v => Some(serde_json::from_value(v.clone())?),
                 };
@@ -690,8 +690,8 @@ impl Core {
                         suspended: None,
                         agent,
                         parent,
-                        context,
-                        context_grants: Vec::new(),
+                        hub,
+                        hub_grants: Vec::new(),
                         last: event.seq,
                         paused: false,
                         grants: Vec::new(),
@@ -705,8 +705,8 @@ impl Core {
                 self.next_task = self.next_task.max(id + 1);
                 self.sync_task_grants(id);
             }
-            "context_changed" => {
-                self.task_mut(id)?.context = match &body["context"] {
+            "hub_changed" => {
+                self.task_mut(id)?.hub = match &body["hub"] {
                     Value::Null => None,
                     v => Some(serde_json::from_value(v.clone())?),
                 };
@@ -755,7 +755,7 @@ impl Core {
                 if matches!(r.state, RequestState::Allowed { .. }) {
                     let task = self.task_mut(id)?;
                     task.reserved = budget::add(&task.reserved, &ONE_ACTION);
-                    // « Pour ce contexte » n'est gardé que par le contexte :
+                    // « Pour ce hub » n'est gardé que par le hub :
                     // le révoquer, l'archiver ou en sortir la tâche le retire.
                     if r.decision == Resolution::ForTask {
                         for capability in granted {
@@ -884,16 +884,16 @@ impl Core {
                 description,
                 budget,
                 agent,
-                context,
+                hub,
             } => {
                 anyhow::ensure!(
                     !description.trim().is_empty(),
                     "la tâche n'a pas de description"
                 );
-                if let Some(c) = &context {
+                if let Some(c) = &hub {
                     anyhow::ensure!(
-                        !self.context(c)?.archived,
-                        "le contexte {c} est archivé : le ressortir d'abord"
+                        !self.hub(c)?.archived,
+                        "le hub {c} est archivé : le ressortir d'abord"
                     );
                 }
                 if let Some(agent) = &agent {
@@ -916,9 +916,9 @@ impl Core {
                 self.emit(
                     id,
                     "task_created",
-                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "context": context}),
+                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "hub": hub}),
                 )?;
-                self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": description, "budget": limits.actions, "limits": limits, "agent": agent, "context": context}))?;
+                self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": description, "budget": limits.actions, "limits": limits, "agent": agent, "hub": hub}))?;
                 Response::ok(self.task(id)?)
             }
             Request::CancelTask { task } => {
@@ -1208,55 +1208,45 @@ impl Core {
             Request::DeleteApp { id } => Response::ok(self.delete_app(peer, id)?),
             Request::AppSession { app } => Response::ok(self.app_session(&app)?),
             Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
-            Request::ListContexts { archived } => Response::ok(self.list_contexts(archived)),
-            Request::GetContext { id } => Response::ok(self.get_context(&id)?),
-            Request::CreateContext { name, description } => {
-                Response::ok(self.create_context(Self::actor(peer), &name, &description)?)
+            Request::ListHubs { archived } => Response::ok(self.list_hubs(archived)),
+            Request::GetHub { id } => Response::ok(self.get_hub(&id)?),
+            Request::CreateHub { name, description } => {
+                Response::ok(self.create_hub(Self::actor(peer), &name, &description)?)
             }
-            Request::UpdateContext {
+            Request::UpdateHub {
                 id,
                 name,
                 description,
                 archived,
-            } => Response::ok(self.update_context(
+            } => Response::ok(self.update_hub(
                 Self::actor(peer),
                 &id,
                 name,
                 description,
                 archived,
             )?),
-            Request::DeleteContext { id } => {
-                Response::ok(self.delete_context(Self::actor(peer), &id)?)
+            Request::DeleteHub { id } => Response::ok(self.delete_hub(Self::actor(peer), &id)?),
+            Request::AddToHub { id, member } => {
+                Response::ok(self.add_to_hub(Self::actor(peer), &id, &member)?)
             }
-            Request::AddToContext { id, member } => {
-                Response::ok(self.add_to_context(Self::actor(peer), &id, &member)?)
+            Request::RemoveFromHub { id, member } => {
+                Response::ok(self.remove_from_hub(Self::actor(peer), &id, &member)?)
             }
-            Request::RemoveFromContext { id, member } => {
-                Response::ok(self.remove_from_context(Self::actor(peer), &id, &member)?)
+            Request::SetTaskHub { task, hub } => {
+                Response::ok(self.set_task_hub(Self::actor(peer), task, hub)?)
             }
-            Request::SetTaskContext { task, context } => {
-                Response::ok(self.set_task_context(Self::actor(peer), task, context)?)
-            }
-            Request::GrantInContext {
+            Request::GrantInHub {
                 id,
                 component,
                 capability,
-            } => Response::ok(self.grant_in_context(
-                Self::actor(peer),
-                &id,
-                &component,
-                capability,
-            )?),
-            Request::RevokeInContext {
+            } => Response::ok(self.grant_in_hub(Self::actor(peer), &id, &component, capability)?),
+            Request::RevokeInHub {
                 id,
                 component,
                 capability,
-            } => Response::ok(self.revoke_in_context(
-                Self::actor(peer),
-                &id,
-                &component,
-                &capability,
-            )?),
+            } => {
+                Response::ok(self.revoke_in_hub(Self::actor(peer), &id, &component, &capability)?)
+            }
         }))
     }
 
@@ -1351,8 +1341,8 @@ impl Core {
         let verdict = policy.evaluate(manifest, capability);
         // « Pour cette tâche » ne lève jamais un refus du manifeste ou d'une
         // règle : seulement « demander ».
-        // Rattacher une tâche à un contexte lui donne les accords du
-        // contexte : jamais couvert par un accord, toujours redemandé.
+        // Rattacher une tâche à un hub lui donne les accords du
+        // hub : jamais couvert par un accord, toujours redemandé.
         if verdict.decision != Decision::Ask || is_attach(capability) {
             verdict
         } else if t.grants.iter().any(|g| g.covers(capability)) {
@@ -1360,12 +1350,12 @@ impl Core {
                 decision: Decision::Allow,
                 reason: "autorisée pour cette tâche".into(),
             }
-        } else if t.context_grants.iter().any(|g| g.covers(capability)) {
+        } else if t.hub_grants.iter().any(|g| g.covers(capability)) {
             Verdict {
                 decision: Decision::Allow,
                 reason: format!(
-                    "autorisée dans le contexte {}",
-                    t.context.as_deref().unwrap_or_default()
+                    "autorisée dans le hub {}",
+                    t.hub.as_deref().unwrap_or_default()
                 ),
             }
         } else {
@@ -1409,22 +1399,22 @@ impl Core {
             "la demande {request} n'attend plus de réponse"
         );
         let task = self.task(pending.task)?;
-        let context = task.context.clone();
-        if decision == Resolution::ForContext {
-            let Some(c) = &context else {
+        let hub = task.hub.clone();
+        if decision == Resolution::ForHub {
+            let Some(c) = &hub else {
                 anyhow::bail!(
-                    "la tâche {} n'est dans aucun contexte : choisir « pour cette tâche »",
+                    "la tâche {} n'est dans aucun hub : choisir « pour cette tâche »",
                     pending.task
                 );
             };
             anyhow::ensure!(
-                !self.context(c)?.archived,
-                "le contexte {c} est archivé : choisir « pour cette tâche »"
+                !self.hub(c)?.archived,
+                "le hub {c} est archivé : choisir « pour cette tâche »"
             );
-            // Un plan approuvé pour tout un contexte serait bien trop large.
+            // Un plan approuvé pour tout un hub serait bien trop large.
             anyhow::ensure!(
                 pending.tool.as_deref() != Some(hubio_tools::plan::PLAN_TOOL),
-                "un plan s'approuve pour la tâche, pas pour tout le contexte"
+                "un plan s'approuve pour la tâche, pas pour tout le hub"
             );
             anyhow::ensure!(
                 !pending
@@ -1432,7 +1422,7 @@ impl Core {
                     .iter()
                     .chain([&pending.capability])
                     .any(is_attach),
-                "un rattachement à un contexte s'approuve une fois"
+                "un rattachement à un hub s'approuve une fois"
             );
         }
         let task = self.task(pending.task)?;
@@ -1457,11 +1447,11 @@ impl Core {
                 request,
                 reason: if decision == Resolution::ForTask {
                     "approuvée par l'utilisateur pour toute la tâche".into()
-                } else if decision == Resolution::ForContext {
-                    let id = context.as_deref().unwrap_or_default();
+                } else if decision == Resolution::ForHub {
+                    let id = hub.as_deref().unwrap_or_default();
                     format!(
-                        "approuvée par l'utilisateur dans tout le contexte « {} » ({id})",
-                        self.context_name(id)
+                        "approuvée par l'utilisateur dans tout le hub « {} » ({id})",
+                        self.hub_name(id)
                     )
                 } else {
                     "approuvée par l'utilisateur".into()
@@ -1474,18 +1464,18 @@ impl Core {
         {
             self.limit_reached(pending.task, dim)?;
         }
-        // L'accord du contexte d'abord : s'il ne peut pas s'enregistrer, la
+        // L'accord du hub d'abord : s'il ne peut pas s'enregistrer, la
         // demande reste en attente.
-        if decision == Resolution::ForContext
+        if decision == Resolution::ForHub
             && matches!(new_state, RequestState::Allowed { .. })
-            && let Some(c) = &context
+            && let Some(c) = &hub
         {
             let granted = if pending.capabilities.is_empty() {
                 vec![pending.capability.clone()]
             } else {
                 pending.capabilities.clone()
             };
-            self.add_context_grants(&actor, c, &pending.component, &granted, Some(request))?;
+            self.add_hub_grants(&actor, c, &pending.component, &granted, Some(request))?;
         }
         let body = Resolved {
             request,
@@ -1497,10 +1487,10 @@ impl Core {
             "request_resolved",
             serde_json::to_value(body)?,
         ) {
-            // La demande reste en attente : l'accord du contexte ne doit pas
+            // La demande reste en attente : l'accord du hub ne doit pas
             // lui survivre.
-            if decision == Resolution::ForContext
-                && let Some(c) = &context
+            if decision == Resolution::ForHub
+                && let Some(c) = &hub
             {
                 self.drop_request_grants(c, request);
             }
@@ -1657,7 +1647,7 @@ mod tests {
             description: "t".into(),
             budget: 1.into(),
             agent: Some("org.hubio.hello".parse().unwrap()),
-            context: None,
+            hub: None,
         });
         assert!(!resp.ok);
         // Un autre composant ne peut pas agir pour la tâche.

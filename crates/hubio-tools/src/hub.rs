@@ -1,14 +1,14 @@
-//! Outils des contextes : un agent qui détient `context:…` (Hubio) liste et
-//! lit les contextes de l'utilisateur, en crée, y range des fichiers, des
+//! Outils des hubs : un agent qui détient `hub:…` (Hubio) liste et
+//! lit les hubs de l'utilisateur, en crée, y range des fichiers, des
 //! notes, des apps, des vues et des agents, et y rattache ses tâches.
 //!
 //! Comme `component_*`, ces outils ne font rien eux-mêmes : le cœur, qui
-//! garde les contextes (module `contexts` de `hubio-core`), agit avec les
+//! garde les hubs (module `hubs` de `hubio-core`), agit avec les
 //! mêmes méthodes que pour l'utilisateur, après la politique. Par défaut :
 //! lister et lire sont autorisés, créer et modifier demandent l'accord de
-//! l'utilisateur. Rattacher une tâche (`context:<id>:attach`) lui donne les
-//! accords du contexte : c'est redemandé à chaque fois, aucun accord ne le
-//! couvre. Ressortir un contexte archivé reste à l'utilisateur. Aucun outil ne supprime un contexte ni n'y donne d'accord :
+//! l'utilisateur. Rattacher une tâche (`hub:<id>:attach`) lui donne les
+//! accords du hub : c'est redemandé à chaque fois, aucun accord ne le
+//! couvre. Ressortir un hub archivé reste à l'utilisateur. Aucun outil ne supprime un hub ni n'y donne d'accord :
 //! c'est l'utilisateur seul.
 
 use hubio_manifest::Capability;
@@ -18,15 +18,15 @@ use serde_json::Value;
 
 use crate::{Labels, Tool, ToolContext, ToolEffect, ToolError, ToolRun, parse, schema_of};
 
-pub const LIST_TOOL: &str = "context_list";
-pub const GET_TOOL: &str = "context_get";
-pub const CREATE_TOOL: &str = "context_create";
-pub const UPDATE_TOOL: &str = "context_update";
-pub const ADD_TOOL: &str = "context_add";
-pub const REMOVE_TOOL: &str = "context_remove";
-pub const ATTACH_TOOL: &str = "context_attach_task";
+pub const LIST_TOOL: &str = "hub_list";
+pub const GET_TOOL: &str = "hub_get";
+pub const CREATE_TOOL: &str = "hub_create";
+pub const UPDATE_TOOL: &str = "hub_update";
+pub const ADD_TOOL: &str = "hub_add";
+pub const REMOVE_TOOL: &str = "hub_remove";
+pub const ATTACH_TOOL: &str = "hub_attach_task";
 
-/// Les noms de tous les outils des contextes.
+/// Les noms de tous les outils des hubs.
 pub const TOOLS: &[&str] = &[
     LIST_TOOL,
     GET_TOOL,
@@ -37,7 +37,7 @@ pub const TOOLS: &[&str] = &[
     ATTACH_TOOL,
 ];
 
-/// Un identifiant de contexte valide : minuscules, chiffres et tirets, comme
+/// Un identifiant de hub valide : minuscules, chiffres et tirets, comme
 /// le cœur les choisit. `new` et `*` sont réservés aux capabilities.
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
@@ -54,28 +54,28 @@ fn check_id(id: &str) -> Result<(), ToolError> {
         Ok(())
     } else {
         Err(ToolError::Invalid(format!(
-            "identifiant de contexte invalide : {id} ; appeler context_list pour la liste"
+            "identifiant de hub invalide : {id} ; appeler hub_list pour la liste"
         )))
     }
 }
 
-/// Les arguments de `context_get`.
+/// Les arguments de `hub_get`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ContextRef {
-    /// Identifiant du contexte, tel que le donne context_list (ex. "voyage-lisbonne").
-    pub context: String,
+pub struct HubRef {
+    /// Identifiant du hub, tel que le donne hub_list (ex. "voyage-lisbonne").
+    pub hub: String,
 }
 
-impl ContextRef {
+impl HubRef {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
-        let r: ContextRef = parse(args)?;
-        check_id(&r.context)?;
+        let r: HubRef = parse(args)?;
+        check_id(&r.hub)?;
         Ok(r)
     }
 }
 
-/// Les arguments de `context_create`.
+/// Les arguments de `hub_create`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateArgs {
@@ -96,19 +96,19 @@ impl CreateArgs {
     }
 }
 
-/// Les arguments de `context_update`.
+/// Les arguments de `hub_update`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateArgs {
-    /// Identifiant du contexte.
-    pub context: String,
+    /// Identifiant du hub.
+    pub hub: String,
     /// Nouveau nom (facultatif).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Nouvelle description (facultatif).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// true pour archiver le contexte (facultatif ; seul l'utilisateur le ressort).
+    /// true pour archiver le hub (facultatif ; seul l'utilisateur le ressort).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
 }
@@ -116,17 +116,17 @@ pub struct UpdateArgs {
 impl UpdateArgs {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         let a: UpdateArgs = parse(args)?;
-        check_id(&a.context)?;
+        check_id(&a.hub)?;
         Ok(a)
     }
 }
 
-/// Les arguments de `context_add` et `context_remove`.
+/// Les arguments de `hub_add` et `hub_remove`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MemberArgs {
-    /// Identifiant du contexte.
-    pub context: String,
+    /// Identifiant du hub.
+    pub hub: String,
     /// Ce que l'on range : "file" (fichier ou dossier sous ~), "note" (note Markdown sous ~), "app", "view" (vue d'une app, "<app>#<vue>") ou "agent".
     pub kind: String,
     /// Le chemin ("~/Documents/Lisbonne/vol.pdf") ou l'identifiant ("org.hubio.notes").
@@ -136,7 +136,7 @@ pub struct MemberArgs {
 impl MemberArgs {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         let a: MemberArgs = parse(args)?;
-        check_id(&a.context)?;
+        check_id(&a.hub)?;
         if !matches!(a.kind.as_str(), "file" | "note" | "app" | "view" | "agent") {
             return Err(ToolError::Invalid(format!(
                 "kind « {} » inconnu : file, note, app, view ou agent",
@@ -150,12 +150,12 @@ impl MemberArgs {
     }
 }
 
-/// Les arguments de `context_attach_task`.
+/// Les arguments de `hub_attach_task`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttachArgs {
-    /// Identifiant du contexte.
-    pub context: String,
+    /// Identifiant du hub.
+    pub hub: String,
     /// Le numéro de la tâche : la tienne, ou un thread que tu as lancé.
     pub task: u64,
 }
@@ -163,13 +163,13 @@ pub struct AttachArgs {
 impl AttachArgs {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         let a: AttachArgs = parse(args)?;
-        check_id(&a.context)?;
+        check_id(&a.hub)?;
         Ok(a)
     }
 }
 
 fn cap(scope: &str, action: &str) -> Result<Capability, ToolError> {
-    Capability::new("context", scope, action).map_err(|e| ToolError::Invalid(e.to_string()))
+    Capability::new("hub", scope, action).map_err(|e| ToolError::Invalid(e.to_string()))
 }
 
 fn computed_by_core() -> ToolRun {
@@ -180,9 +180,9 @@ fn computed_by_core() -> ToolRun {
     }
 }
 
-/// Un outil des contextes : son nom, son action, sa description, le type de
+/// Un outil des hubs : son nom, son action, sa description, le type de
 /// ses arguments et la portée de la capability qu'il exige.
-macro_rules! context_tool {
+macro_rules! hub_tool {
     ($ty:ident, $name:expr, $action:literal, $effect:expr, $args:ty, $desc:literal, |$a:ident| $scope:expr) => {
         pub(crate) struct $ty;
 
@@ -200,7 +200,7 @@ macro_rules! context_tool {
                 $effect
             }
             fn needs(&self) -> (&'static str, &'static [&'static str]) {
-                ("context", &[$action])
+                ("hub", &[$action])
             }
             fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
                 let $a = <$args>::parse(args)?;
@@ -214,7 +214,7 @@ macro_rules! context_tool {
     };
 }
 
-/// `context_list` n'a pas d'argument.
+/// `hub_list` n'a pas d'argument.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoArgs {}
@@ -225,68 +225,68 @@ impl NoArgs {
     }
 }
 
-context_tool!(
-    ContextList,
+hub_tool!(
+    HubList,
     LIST_TOOL,
     "list",
     ToolEffect::Read,
     NoArgs,
-    "Liste les contextes de l'utilisateur (ses lieux de travail : un voyage, un projet…) avec leur identifiant, leur nom et le nombre de leurs membres et tâches.",
+    "Liste les hubs de l'utilisateur (ses lieux de travail : un voyage, un projet…) avec leur identifiant, leur nom et le nombre de leurs membres et tâches.",
     |_a| String::from("*")
 );
-context_tool!(
-    ContextGet,
+hub_tool!(
+    HubGet,
     GET_TOOL,
     "read",
     ToolEffect::Read,
-    ContextRef,
-    "Montre un contexte : ses membres (fichiers, notes, apps, vues, agents), ses tâches et threads, et les accords que l'utilisateur y a donnés.",
-    |a| a.context
+    HubRef,
+    "Montre un hub : ses membres (fichiers, notes, apps, vues, agents), ses tâches et threads, et les accords que l'utilisateur y a donnés.",
+    |a| a.hub
 );
-context_tool!(
-    ContextCreate,
+hub_tool!(
+    HubCreate,
     CREATE_TOOL,
     "create",
     ToolEffect::Write,
     CreateArgs,
-    "Crée un contexte vide, après l'accord de l'utilisateur. Rend son identifiant.",
+    "Crée un hub vide, après l'accord de l'utilisateur. Rend son identifiant.",
     |_a| String::from("new")
 );
-context_tool!(
-    ContextUpdate,
+hub_tool!(
+    HubUpdate,
     UPDATE_TOOL,
     "update",
     ToolEffect::Write,
     UpdateArgs,
-    "Renomme, décrit ou archive un contexte, après l'accord de l'utilisateur. Ressortir un contexte archivé, c'est l'utilisateur seul.",
-    |a| a.context
+    "Renomme, décrit ou archive un hub, après l'accord de l'utilisateur. Ressortir un hub archivé, c'est l'utilisateur seul.",
+    |a| a.hub
 );
-context_tool!(
-    ContextAdd,
+hub_tool!(
+    HubAdd,
     ADD_TOOL,
     "update",
     ToolEffect::Write,
     MemberArgs,
-    "Range dans un contexte un fichier, une note, une app, une vue ou un agent, après l'accord de l'utilisateur. Ce n'est qu'un lien : rien n'est déplacé. Un fichier, une note ou une vue n'appartient qu'à un seul contexte.",
-    |a| a.context
+    "Range dans un hub un fichier, une note, une app, une vue ou un agent, après l'accord de l'utilisateur. Ce n'est qu'un lien : rien n'est déplacé. Un fichier, une note ou une vue n'appartient qu'à un seul hub.",
+    |a| a.hub
 );
-context_tool!(
-    ContextRemove,
+hub_tool!(
+    HubRemove,
     REMOVE_TOOL,
     "update",
     ToolEffect::Write,
     MemberArgs,
-    "Retire un membre d'un contexte, après l'accord de l'utilisateur. Le fichier, l'app ou l'agent restent intacts.",
-    |a| a.context
+    "Retire un membre d'un hub, après l'accord de l'utilisateur. Le fichier, l'app ou l'agent restent intacts.",
+    |a| a.hub
 );
-context_tool!(
-    ContextAttachTask,
+hub_tool!(
+    HubAttachTask,
     ATTACH_TOOL,
     "attach",
     ToolEffect::Write,
     AttachArgs,
-    "Rattache ta tâche, ou un thread que tu as lancé, à un contexte (avec ses threads), après l'accord de l'utilisateur, demandé à chaque fois : elle reçoit les accords du contexte. Une tâche ou un thread déjà dans un autre contexte ne se déplace que par l'utilisateur.",
-    |a| a.context
+    "Rattache ta tâche, ou un thread que tu as lancé, à un hub (avec ses threads), après l'accord de l'utilisateur, demandé à chaque fois : elle reçoit les accords du hub. Une tâche ou un thread déjà dans un autre hub ne se déplace que par l'utilisateur.",
+    |a| a.hub
 );
 
 #[cfg(test)]
@@ -303,41 +303,35 @@ mod tests {
                 .map(|c| c.to_string())
                 .collect()
         };
-        assert_eq!(caps(&ContextList, json!({})), ["context:*:list"]);
+        assert_eq!(caps(&HubList, json!({})), ["hub:*:list"]);
         assert_eq!(
-            caps(&ContextGet, json!({"context": "voyage-lisbonne"})),
-            ["context:voyage-lisbonne:read"]
+            caps(&HubGet, json!({"hub": "voyage-lisbonne"})),
+            ["hub:voyage-lisbonne:read"]
         );
         assert_eq!(
-            caps(&ContextCreate, json!({"name": "Lisbonne"})),
-            ["context:new:create"]
-        );
-        assert_eq!(
-            caps(
-                &ContextAdd,
-                json!({"context": "lisbonne", "kind": "note", "target": "~/Documents/Notes/L.md"})
-            ),
-            ["context:lisbonne:update"]
+            caps(&HubCreate, json!({"name": "Lisbonne"})),
+            ["hub:new:create"]
         );
         assert_eq!(
             caps(
-                &ContextAttachTask,
-                json!({"context": "lisbonne", "task": 3})
+                &HubAdd,
+                json!({"hub": "lisbonne", "kind": "note", "target": "~/Documents/Notes/L.md"})
             ),
-            ["context:lisbonne:attach"]
+            ["hub:lisbonne:update"]
+        );
+        assert_eq!(
+            caps(&HubAttachTask, json!({"hub": "lisbonne", "task": 3})),
+            ["hub:lisbonne:attach"]
         );
         // Identifiants réservés ou mal formés, kind inconnu.
         for bad in ["new", "*", "../x", "Lisbonne", "-a", ""] {
-            assert!(
-                ContextGet.required(&json!({"context": bad})).is_err(),
-                "{bad}"
-            );
+            assert!(HubGet.required(&json!({"hub": bad})).is_err(), "{bad}");
         }
         assert!(
-            ContextAdd
-                .required(&json!({"context": "a", "kind": "folder", "target": "~/x"}))
+            HubAdd
+                .required(&json!({"hub": "a", "kind": "folder", "target": "~/x"}))
                 .is_err()
         );
-        assert!(ContextCreate.required(&json!({"name": "  "})).is_err());
+        assert!(HubCreate.required(&json!({"name": "  "})).is_err());
     }
 }

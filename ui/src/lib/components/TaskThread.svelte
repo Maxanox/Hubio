@@ -100,8 +100,8 @@
 					{a.approved
 						? a.resolution === 'for_task'
 							? 'accordée pour la tâche'
-							: a.resolution === 'for_context'
-								? 'accordée dans le contexte'
+							: a.resolution === 'for_hub'
+								? 'accordée dans le hub'
 								: 'accordée'
 						: 'refusée'}
 				{/if}

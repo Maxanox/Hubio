@@ -582,7 +582,7 @@ impl Core {
             }
         }
         if previous.is_some() {
-            self.purge_context_grants(Self::actor(peer), &id)?;
+            self.purge_hub_grants(Self::actor(peer), &id)?;
         }
         self.audit(
             Self::actor(peer),
