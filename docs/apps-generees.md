@@ -58,16 +58,36 @@ plus, l'approbation reste ; sinon, elle redevient « à approuver ».
 |---|---|
 | `fs:~/<dossier>:list` | lister le dossier (`fs_list`) |
 | `fs:~/<dossier>:read` | lire ses fichiers, y chercher par nom (`fs_read`, `fs_search`, `fs_stat`) |
+| `fs:~/<dossier>:write` | créer un fichier ou un dossier sans écraser (`fs_write`, `fs_mkdir`), remplacer un fichier en gardant sa version précédente (`fs_save`) |
+| `fs:~/<dossier>:move` | déplacer un fichier dans un dossier, sans écraser (`fs_move`) |
+| `fs:~/<dossier>:delete` | mettre un fichier à la corbeille de Hubio (`fs_trash`) : rien n'est effacé |
+| `tool:<outil>:invoke` | appeler l'outil d'un composant WASM (ex. `text_stats`), plus les droits `fs` qu'il exige ; ses chemins sont aussi vérifiés contre le manifeste du composant |
 | `system:status:read` | batterie et réseau (`hubio://system/status`) |
 | `task:*:read` | les threads et leur état (`hubio://system/threads`, méthode `app_tasks`) |
 | `ui:window:open` | ouvrir sa fenêtre (ajouté d'office) |
 
-Rien d'autre : `app_create` refuse un droit d'écriture, de suppression, de
-réseau, de modèle ou de délégation, un chemin hors de `~`, ou un outil qui
-n'est pas ouvert aux apps. Une app générée **affiche et organise** des
-données ; pour agir, on demande à Hubio, et ses agents passent par les
-approbations habituelles. Les apps du système (Notes) gardent les droits de
-leur manifeste, installés avec elles.
+Rien d'autre : `app_create` refuse un droit de réseau, de modèle, de shell,
+de délégation, de gestion des agents ou de création d'apps, un chemin hors
+de `~`, ou un outil qui n'est pas ouvert aux apps. Les apps du système
+(Notes) gardent les droits de leur manifeste, installés avec elles.
+
+### Les garde-fous d'une app qui agit
+
+Une app générée peut écrire, déplacer et mettre à la corbeille, avec les
+mêmes garde-fous que les autres apps :
+
+- **droits déclarés** dans son manifeste, dossier par dossier et action par
+  action ; le panneau des droits signale ceux qui modifient (« modifie ») ;
+- **approbation** de l'utilisateur avant tout accès, et de nouveau si une
+  réécriture demande un droit de plus ;
+- **politique du cœur** : une règle « refuser » de l'utilisateur
+  (`fs:~/Documents:write`, par exemple) l'emporte sur l'approbation ; l'app
+  reçoit l'erreur ;
+- **audit** : chaque écriture, chaque appel d'outil de composant et chaque
+  refus par une règle est noté (`app_tool`, avec l'outil, les droits et le
+  résultat) ;
+- **rien d'irréversible** : les outils n'écrasent pas (`fs_save` garde la
+  version précédente) et `fs_trash` met à la corbeille au lieu d'effacer.
 
 ## Le SDK
 
@@ -131,7 +151,7 @@ vient l'appel.
 | `delete_app {id}` | accueil | supprime une app générée et ses droits (audité) |
 | `app_session {app}` | pont d'une app | les droits accordés à l'app |
 | `app_tasks {app}` | pont d'une app | les threads, si `task:*:read` est accordé |
-| `app_tool {app, name, arguments}` | pont d'une app | un outil de fichiers, dans la limite des droits accordés |
+| `app_tool {app, name, arguments}` | pont d'une app | un outil de fichiers ou d'un composant WASM, dans la limite des droits accordés et des règles de l'utilisateur (écritures auditées) |
 
 ## Essayer
 
@@ -145,15 +165,26 @@ réseau, les threads et les fichiers de `~/Downloads`. Approuve ses trois
 droits depuis l'accueil, puis ouvre-la. Les apps générées restent dans
 `/tmp/hubio-demo/apps` d'une démo à l'autre.
 
+Pour une app qui agit, demande « Crée-moi une app carnet de notes » : le
+créateur écrit « Carnet », qui demande de lister, d'écrire et de mettre à la
+corbeille dans `~/Documents/Notes` (les deux derniers droits marqués
+« modifie »). Une fois approuvée, elle ajoute des notes (`fs_save`) et les
+met à la corbeille (`fs_trash`) ; chaque action est dans le journal d'audit.
+
+![L'app Carnet sous Servo](img/app-carnet-servo-2026-12-10.webp)
+
 ## Limites et suite
 
 - Pas encore de Svelte compilé : le créateur écrit du JavaScript en
   modules. Les stores du SDK suivent le contrat de Svelte, pour qu'une
   compilation Svelte (dans le cœur, ou un composant WASM) s'y branche plus
   tard.
-- Une app générée ne lit que des fichiers, l'état de la machine et les
-  threads. Les outils des composants WASM et les données d'autres apps
-  viendront avec un droit dédié, quand une app pourra exposer des outils.
+- Une app générée agit sur des fichiers et appelle les outils des
+  composants WASM. Appeler les outils d'une autre app viendra avec un droit
+  dédié, quand une app pourra exposer des outils.
+- Un fichier remplacé ou mis à la corbeille par une app se récupère à la
+  main (version précédente gardée par `fs_save`, corbeille de Hubio), pas
+  encore par un bouton « annuler » comme pour les agents.
 - Les fenêtres d'app tournent sous le compte du shell (décision 15) :
   l'isolement repose sur le pont.
 - Pistes : des widgets dans l'accueil (une app générée affichée dans une

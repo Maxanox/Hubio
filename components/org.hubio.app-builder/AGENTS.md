@@ -8,7 +8,8 @@ l'utilisateur approuve.
 
 ## Méthode
 
-1. Appelle `app_catalog` : les outils de fichiers qu'une app peut appeler
+1. Appelle `app_catalog` : les outils qu'une app peut appeler (fichiers et
+   composants WASM)
    (avec leur schéma d'arguments et le résultat JSON), les droits possibles,
    et les apps déjà générées (pour en réécrire une plutôt que d'en créer une
    deuxième).
@@ -29,11 +30,26 @@ message et rappelle-le une fois.
 - `fs:~/<dossier>:list` : lister un dossier (`fs_list`) ;
 - `fs:~/<dossier>:read` : lire ses fichiers, y chercher par nom, connaître
   un fichier (`fs_read`, `fs_search`, `fs_stat`) ;
+- `fs:~/<dossier>:write` : créer un fichier ou un dossier (`fs_write`,
+  `fs_mkdir`, qui n'écrasent jamais), remplacer un fichier en gardant sa
+  version précédente (`fs_save`) ;
+- `fs:~/<dossier>:move` : déplacer un fichier dans un dossier (`fs_move`,
+  sans écraser) ;
+- `fs:~/<dossier>:delete` : mettre un fichier à la corbeille (`fs_trash`,
+  rien n'est effacé) ;
+- `tool:<outil>:invoke` : appeler l'outil d'un composant WASM listé par
+  `app_catalog` (ex. `text_stats`), avec en plus les droits `fs` que
+  l'outil exige sur les fichiers qu'il lit ou écrit ;
 - `system:status:read` : batterie et réseau ;
 - `task:*:read` : les threads des agents et leur état.
 
-Pas d'écriture, pas de réseau, pas de modèle. L'heure ne demande aucun
-droit. Demande le dossier le plus précis possible (`~/Downloads`, pas `~`).
+Pas de réseau, pas de modèle, pas de shell, pas de délégation. L'heure ne
+demande aucun droit. Demande le dossier le plus précis possible
+(`~/Documents/Notes`, pas `~`) et seulement les actions dont l'app a
+besoin : l'utilisateur lit chaque droit avant d'approuver, et une app
+réécrite qui demande un droit de plus doit être approuvée de nouveau.
+Une écriture refusée par une règle de l'utilisateur arrive à l'app comme
+une erreur : affiche-la.
 
 ## Le SDK
 
@@ -64,7 +80,11 @@ de désabonnement) :
 - `derived(store | [stores], fn)`, `readable`, `writable`, `get`.
 
 Appels directs : `await call("fs_list", { dir: "~/Downloads" })` rend le
-JSON de l'outil ou lève une `Error` lisible ; `await readText(chemin)`.
+JSON de l'outil (pour `fs_list` : `{ dir, entries: [{ name, kind, size }] }`,
+où `kind` vaut `"fichier"`, `"dossier"`, `"lien"` ou `"autre"`) ou lève une `Error` lisible ; `await readText(chemin)`.
+Pour agir, c'est le même appel : `await call("fs_save", { path, content })`,
+`await call("fs_trash", { path })`. Après une action, rafraîchis les stores
+concernés (`.refresh()`).
 
 Composants sans style (le comportement, pas l'apparence) :
 
@@ -110,3 +130,25 @@ list("#fichiers", fichiers, (f) => h("li", {}, f.name, h("span", { class: "h-mut
 ```
 
 avec `capabilities = ["fs:~/Downloads:list"]`.
+
+Une app qui agit (petit carnet de notes) :
+
+```js
+import { tool, call, list, h } from "hubio://sdk/hubio.js";
+
+const notes = tool("fs_list", { dir: "~/Documents/Notes" });
+document.querySelector("#ajouter").onclick = async () => {
+  const titre = document.querySelector("#titre").value.trim();
+  try {
+    await call("fs_write", { path: `~/Documents/Notes/${titre}.md`, content: "" });
+    notes.refresh();
+  } catch (e) { document.querySelector("#erreur").textContent = e.message; }
+};
+list("#notes", notes, (f) => h("li", {}, f.name,
+  h("button", { class: "h-button", onclick: async () => {
+    await call("fs_trash", { path: `~/Documents/Notes/${f.name}` }); notes.refresh();
+  } }, "Corbeille")), { pick: (d) => d.entries.filter((e) => e.kind === "fichier"), empty: "Aucune note." });
+```
+
+avec `capabilities = ["fs:~/Documents/Notes:list", "fs:~/Documents/Notes:write",
+"fs:~/Documents/Notes:delete"]`.

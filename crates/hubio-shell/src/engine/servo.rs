@@ -12,7 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, HeaderValue};
+use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use http::{HeaderMap, StatusCode};
 use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
@@ -217,6 +217,10 @@ impl WebViewDelegate for State {
         // Les modules JavaScript (SvelteKit) sont chargés en mode CORS, et
         // l'origine d'un schéma hubio:// est opaque : on autorise explicitement.
         headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+        // Une réponse du cœur ne se garde jamais en cache : la même adresse
+        // (`hubio://api/fs_list?…`) doit relire les fichiers, et une
+        // écriture doit toujours atteindre le cœur.
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         let response = WebResourceResponse::new(load.request().url.clone().into_url())
             .headers(headers)
             .status_code(

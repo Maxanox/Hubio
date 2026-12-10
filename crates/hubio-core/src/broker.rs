@@ -208,13 +208,19 @@ impl Core {
         // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
         let declared = self.app_granted(app);
         let generated = self.is_user_app(app);
-        let tool = self
-            .broker
-            .app_registry
+        // Les outils de fichiers des apps, ou un outil d'un composant WASM
+        // (`tool:<nom>:invoke`, dont les fichiers sont vérifiés contre le
+        // manifeste du composant). Jamais le shell, la délégation, les plans,
+        // la gestion des agents ou la création d'apps.
+        let (registry, wasm) = match self.broker.app_registry.get(name) {
+            Some(_) => (Arc::clone(&self.broker.app_registry), false),
+            None => (Arc::clone(&self.broker.registry), true),
+        };
+        let tool = registry
             .get(name)
+            .filter(|t| !wasm || crate::apps::is_component_tool(t.as_ref()))
             .ok_or_else(|| anyhow::anyhow!("outil inconnu ou interdit aux apps : {name}"))?;
-        self.broker
-            .app_registry
+        registry
             .validate(name, &arguments)
             .map_err(|e| anyhow::anyhow!("arguments de {name} : {e}"))?;
         let required = tool.required(&arguments).map_err(|e| anyhow::anyhow!(e))?;
@@ -229,13 +235,22 @@ impl Core {
             }
             anyhow::bail!("{app} n'a pas déclaré {missing} dans son hubio.toml");
         }
+        // Les règles de l'utilisateur valent aussi pour les apps : une règle
+        // « refuser » l'emporte sur les droits accordés.
+        if let Err(e) = self.app_rules_allow(&required) {
+            self.audit(
+                app.as_str(),
+                json!({"type": "app_tool", "tool": name, "capabilities": required, "ok": false, "error": e.to_string()}),
+            )?;
+            return Err(e);
+        }
         let ctx = self
             .broker
             .ctx
             .clone()
             .ok_or_else(|| anyhow::anyhow!("pas de racine des données (hubiod --home)"))?;
         let result = tool.run(&ctx, &arguments);
-        if tool.effect() != ToolEffect::Read {
+        if tool.effect() != ToolEffect::Read || wasm {
             self.audit(
                 app.as_str(),
                 json!({"type": "app_tool", "tool": name, "capabilities": required, "ok": result.is_ok()}),

@@ -102,7 +102,7 @@ export function get(store) {
 async function request(url) {
   let answer;
   try {
-    answer = await (await fetch(url)).json();
+    answer = await (await fetch(url, { cache: "no-store" })).json();
   } catch (e) {
     throw new Error(`Hubio injoignable (${e.message || e})`);
   }
