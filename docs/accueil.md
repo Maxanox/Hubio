@@ -72,7 +72,7 @@ Les quatre dernières passent par la socket de contrôle du compositeur (voir
 cargo dev demo compositor   # ou : scripts/demo.sh compositeur
 ```
 
-Sous WSL2, préfixer de `LIBGL_ALWAYS_SOFTWARE=1`. Hors du compositeur (shell
+Sous WSL2, la démo passe d'elle-même en rendu logiciel (`LIBGL_ALWAYS_SOFTWARE=1`). Hors du compositeur (shell
 seul dans une fenêtre), le lanceur ouvre bien les apps, mais le basculeur est
 masqué : il n'y a pas de fenêtres à gérer.
 

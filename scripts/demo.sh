@@ -24,8 +24,19 @@ for f in facture-edf.pdf vacances.jpg rapport-stage.pdf playlist.mp3 notes.md ar
   [[ -e "$demo/home/Downloads/$f" ]] || echo "fichier de démo : $f" > "$demo/home/Downloads/$f"
 done
 
-# L'interface SvelteKit : compilée une fois en fichiers statiques (ui/build).
-if [[ ! -f "$root/ui/build/index.html" || -n "${HUBIO_UI_REBUILD:-}" ]]; then
+# Sous WSL, Mesa choisit Zink (Vulkan), qui échoue (« ZINK: failed to choose
+# pdev ») : on passe en rendu logiciel (llvmpipe), sauf choix explicite
+# (LIBGL_ALWAYS_SOFTWARE=0, ou GALLIUM_DRIVER=d3d12 pour le GPU de Windows).
+if grep -qi microsoft /proc/version 2>/dev/null \
+  && [[ -z "${LIBGL_ALWAYS_SOFTWARE:-}" && -z "${GALLIUM_DRIVER:-}" ]]; then
+  export LIBGL_ALWAYS_SOFTWARE=1
+  echo "WSL : rendu logiciel (LIBGL_ALWAYS_SOFTWARE=1)."
+fi
+
+# L'interface SvelteKit, compilée en fichiers statiques (ui/build) : à la
+# première fois, puis dès qu'un fichier de ui/ est plus récent que le build.
+if [[ ! -f "$root/ui/build/index.html" || -n "${HUBIO_UI_REBUILD:-}" ]] \
+  || [[ -n "$(find "$root/ui/src" "$root/ui/package.json" -newer "$root/ui/build/index.html" -print -quit)" ]]; then
   command -v npm >/dev/null || { echo "Node.js et npm sont nécessaires pour compiler l'interface (ui/)."; exit 1; }
   (cd "$root/ui" && npm ci --silent && npm run build --silent)
 fi
