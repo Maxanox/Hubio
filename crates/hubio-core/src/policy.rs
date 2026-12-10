@@ -60,7 +60,11 @@ pub fn default_for_action(action: &str) -> Decision {
 ///   (`agent:<id>:create|update|delete`, outils `agent_*`) : toujours
 ///   « demander », suppression comprise (l'utilisateur voit l'agent proposé
 ///   avant qu'il existe ; une suppression ne touche pas aux fichiers et
-///   l'historique reste).
+///   l'historique reste) ;
+/// - l'écriture d'une app générée (`app:*:create`), autorisée : le cœur
+///   l'écrit dans le dossier des apps générées, hors des données de
+///   l'utilisateur, et l'app n'a aucun droit tant que l'utilisateur ne les a
+///   pas approuvés depuis l'accueil.
 pub fn default_for(capability: &Capability) -> Decision {
     if capability.kind() == "agent" {
         return Decision::Ask;
@@ -69,6 +73,7 @@ pub fn default_for(capability: &Capability) -> Decision {
     if (capability.kind() == "model" && capability.scope() == "local" && invoke)
         || (capability.kind() == "tool" && invoke)
         || (capability.kind() == "task" && capability.action() == "delegate")
+        || (capability.kind() == "app" && capability.action() == "create")
     {
         Decision::Allow
     } else {

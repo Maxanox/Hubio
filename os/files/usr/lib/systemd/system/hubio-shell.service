@@ -27,7 +27,7 @@ StateDirectory=hubio-shell
 Environment=HOME=/var/lib/hubio-shell
 Environment=LIBSEAT_BACKEND=logind
 Environment=XKB_DEFAULT_LAYOUT=fr
-ExecStart=/usr/bin/hubio-compositor --backend drm -- /usr/bin/hubio-shell --engine servo --ui /usr/share/hubio/ui --components /usr/share/hubio/components
+ExecStart=/usr/bin/hubio-compositor --backend drm -- /usr/bin/hubio-shell --engine servo --ui /usr/share/hubio/ui --components /usr/share/hubio/components --user-apps /var/lib/hubio-apps
 # Le compositeur s'arrête quand le shell se termine : on relance toujours.
 Restart=always
 RestartSec=2

@@ -13,7 +13,7 @@ After=hubio-agent-sandboxd.service
 # quelques fichiers sont déposés au premier démarrage. Les agents n'y ont
 # aucun accès direct.
 ExecStartPre=/usr/libexec/hubio/seed-demo-home /var/lib/hubio/home
-ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share/hubio/components --user-agents /var/lib/hubio-agents --audit /var/lib/hubio/audit.jsonl --state /var/lib/hubio --home /var/lib/hubio/home --modeld /run/hubio-modeld/modeld.sock --sandbox sandboxd:/run/hubio-agent-sandboxd/sandboxd.sock --workspaces /var/lib/hubio-agent-sandbox
+ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share/hubio/components --user-agents /var/lib/hubio-agents --user-apps /var/lib/hubio-apps --audit /var/lib/hubio/audit.jsonl --state /var/lib/hubio --home /var/lib/hubio/home --modeld /run/hubio-modeld/modeld.sock --sandbox sandboxd:/run/hubio-agent-sandboxd/sandboxd.sock --workspaces /var/lib/hubio-agent-sandbox
 RuntimeDirectory=hubio
 StateDirectory=hubio
 # Bac à sable systemd : le cœur n'a besoin que de son état (journal, données
@@ -23,7 +23,7 @@ User=hubiod
 Group=hubio
 # Le groupe du bac à sable : lire et écrire les dossiers de travail des tâches.
 SupplementaryGroups=hubio-agent-sandbox
-ReadWritePaths=/var/lib/hubio-agent-sandbox /var/lib/hubio-agents
+ReadWritePaths=/var/lib/hubio-agent-sandbox /var/lib/hubio-agents /var/lib/hubio-apps
 # La socket doit être joignable par le groupe hubio (le shell), pas par les autres.
 UMask=0007
 RuntimeDirectoryMode=0750

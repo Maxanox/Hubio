@@ -13,7 +13,7 @@ range ces threads par état. On y revient avec <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<k
 |---|---|
 | Barre système | Marque et nom de la machine, date et heure, threads en cours (mène à la page Activité), demandes d'approbation (en jaune s'il y en a, mène aux threads), réseau, batterie |
 | Hubio | L'accueil de l'agent natif, les trois derniers échanges (ta demande, sa réponse, les threads qu'il a lancés) et le champ « Demande quelque chose à Hubio… ». Dessous, les agents à qui il peut confier une tâche, et le lien « Gérer les agents » |
-| Apps | Les apps (`kind = "app"`), en tuiles de taille fixe. Une pastille verte marque une app déjà ouverte |
+| Apps | Les apps (`kind = "app"`), en tuiles de taille fixe. Une pastille verte marque une app déjà ouverte ; « à approuver » marque une app générée dont les droits attendent ton accord (un clic ouvre le panneau de ses droits, voir [apps-generees.md](apps-generees.md)) |
 | Threads | Les tâches menées par les agents, par état : **T'attendent** (un accord ou du budget, avec « Autoriser » sur place), **En cours**, **Inactifs** (en pause), **Résolus** (les cinq derniers). Un clic ouvre le fil du thread |
 | Fil d'un thread | Panneau par-dessus l'accueil : ce que l'agent a fait, les accords qu'il attend (avec les étapes d'un plan), mettre en pause, arrêter, annuler ses écritures |
 | Basculeur | En bas : les apps ouvertes. Un clic ramène l'app devant, la croix la ferme |

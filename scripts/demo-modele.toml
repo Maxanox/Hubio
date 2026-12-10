@@ -1,6 +1,6 @@
 # Modèle simulé de scripts/demo.sh, quand aucun vrai modèle n'est donné
 # (HUBIO_MODEL). Hubio, l'agent natif, répond aux salutations et confie
-# une demande de rangement ou de note à un thread ;
+# une demande de rangement, de note ou d'app à un thread ;
 # le rangeur y joue une tâche de rangement des fichiers de démo :
 # lister, proposer un plan de trois déplacements (une seule approbation),
 # les faire, conclure. Pour un vrai modèle local :
@@ -57,6 +57,32 @@ for_tool = "task_delegate"
 step = 1
 when = ["blague"]
 text = "C'est parti : le conteur de blagues a son thread, sa blague y arrive (si l'agent n'existe pas encore, demande-moi d'abord « fais un agent qui raconte des blagues »)."
+
+# Une demande d'app (« Crée-moi une app tableau de bord ») : il confie le
+# travail au créateur d'apps, qui l'écrit avec le SDK (voir plus bas).
+[[reply]]
+for_tool = "task_delegate"
+step = 0
+when = ["app", "tableau de bord", "widget"]
+text = "Je regarde quels agents peuvent t'aider."
+[[reply.tool_call]]
+name = "agents_list"
+arguments = '{}'
+
+[[reply]]
+for_tool = "task_delegate"
+step = 1
+when = ["app", "tableau de bord", "widget"]
+text = "Le créateur d'apps sait faire ça : je lui confie la tâche."
+[[reply.tool_call]]
+name = "task_delegate"
+arguments = '{"agent": "org.hubio.app-builder", "description": "Crée une app tableau de bord avec l’heure, la batterie, le réseau, mes threads et mes téléchargements", "budget": 10}'
+
+[[reply]]
+for_tool = "task_delegate"
+step = 2
+when = ["app", "tableau de bord", "widget"]
+text = "J'ai lancé un thread confié au créateur d'apps. L'app apparaîtra dans l'accueil ; tu approuveras ses droits avant qu'elle lise quoi que ce soit (modèle simulé de la démo)."
 
 # 1. Une demande de rangement : il lance un thread confié au rangeur.
 [[reply]]
@@ -115,12 +141,12 @@ text = "J'ai lancé un thread confié à Notes de dossier. Il te demandera ton a
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-text = "Salut ! Je suis Hubio. Dis-moi ce que tu veux faire et je confie le travail au bon agent. Essaie « Range mes téléchargements », « Fais une note de mes projets » ou « fais un agent qui raconte des blagues » (modèle simulé de la démo, qui ne comprend que ces demandes ; cargo dev demo --model gemma pour un vrai modèle)."
+text = "Salut ! Je suis Hubio. Dis-moi ce que tu veux faire et je confie le travail au bon agent. Essaie « Range mes téléchargements », « Fais une note de mes projets », « Crée-moi une app tableau de bord » ou « fais un agent qui raconte des blagues » (modèle simulé de la démo, qui ne comprend que ces demandes ; cargo dev demo --model gemma pour un vrai modèle)."
 
 [[reply]]
 for_tool = "task_delegate"
 step = 1
-text = "Salut ! Je suis Hubio. Dis-moi ce que tu veux faire et je confie le travail au bon agent. Essaie « Range mes téléchargements », « Fais une note de mes projets » ou « fais un agent qui raconte des blagues » (modèle simulé de la démo, qui ne comprend que ces demandes ; cargo dev demo --model gemma pour un vrai modèle)."
+text = "Salut ! Je suis Hubio. Dis-moi ce que tu veux faire et je confie le travail au bon agent. Essaie « Range mes téléchargements », « Fais une note de mes projets », « Crée-moi une app tableau de bord » ou « fais un agent qui raconte des blagues » (modèle simulé de la démo, qui ne comprend que ces demandes ; cargo dev demo --model gemma pour un vrai modèle)."
 
 # Le rangeur (seul à offrir fs_move), lui aussi sans état.
 [[reply]]
@@ -205,3 +231,28 @@ text = "Note écrite : ~/Documents/Notes/Projets.md. Elle résume le budget 2027
 step = 0
 when = ["blague"]
 text = "Pourquoi les plongeurs plongent-ils toujours en arrière ? Parce que sinon, ils tombent dans le bateau. (modèle simulé de la démo)"
+
+# Le créateur d'apps (seul à offrir app_create), sans état : il regarde ce
+# qu'une app peut utiliser, puis écrit « Mon tableau de bord » (HTML, CSS et
+# JavaScript avec le SDK hubio://sdk/hubio.js). L'app demande trois droits,
+# que l'utilisateur approuve depuis l'accueil.
+[[reply]]
+for_tool = "app_create"
+step = 0
+text = "Je regarde ce qu'une app peut utiliser."
+[[reply.tool_call]]
+name = "app_catalog"
+arguments = '{}'
+
+[[reply]]
+for_tool = "app_create"
+step = 1
+text = "J'écris l'app : l'heure, la batterie, le réseau, les threads et les téléchargements."
+[[reply.tool_call]]
+name = "app_create"
+arguments = '''{"name": "Mon tableau de bord", "description": "L'heure, la batterie, le réseau, les threads des agents et les fichiers de ~/Downloads.", "capabilities": ["system:status:read", "task:*:read", "fs:~/Downloads:list"], "files": [{"path": "index.html", "content": "<!doctype html>\n<html lang=\"fr\">\n<meta charset=\"utf-8\">\n<title>Mon tableau de bord</title>\n<link rel=\"stylesheet\" href=\"hubio://sdk/hubio.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n<main class=\"h-app\">\n  <header class=\"h-header\">\n    <div>\n      <h1 class=\"h-title\" id=\"heure\">--:--</h1>\n      <p class=\"h-muted\" id=\"date\"></p>\n    </div>\n    <span class=\"h-badge\" id=\"reseau\">réseau…</span>\n  </header>\n  <section class=\"h-grid\">\n    <article class=\"h-card\">\n      <p class=\"h-label\">Batterie</p>\n      <p class=\"h-stat\" id=\"batterie\">…</p>\n      <div class=\"h-bar\"><span id=\"jauge\"></span></div>\n    </article>\n    <article class=\"h-card\">\n      <p class=\"h-label\">Threads</p>\n      <p class=\"h-stat\" id=\"actifs\">…</p>\n      <p class=\"h-muted\" id=\"attente\"></p>\n    </article>\n    <article class=\"h-card\">\n      <p class=\"h-label\">Téléchargements</p>\n      <p class=\"h-stat\" id=\"nb-fichiers\">…</p>\n      <p class=\"h-muted\" id=\"poids\"></p>\n    </article>\n  </section>\n  <section class=\"colonnes\">\n    <article class=\"h-card\">\n      <h2 class=\"h-subtitle\">Derniers threads</h2>\n      <ul class=\"h-list\" id=\"threads\"></ul>\n    </article>\n    <article class=\"h-card\">\n      <h2 class=\"h-subtitle\">Dans ~/Downloads</h2>\n      <ul class=\"h-list\" id=\"fichiers\"></ul>\n    </article>\n  </section>\n</main>\n<script type=\"module\" src=\"app.js\"></script>\n</html>\n"}, {"path": "style.css", "content": ".colonnes { display: grid; gap: var(--h-gap); grid-template-columns: 1fr 1fr; margin-top: var(--h-gap); }\n.h-title { font-size: 2.6rem; font-variant-numeric: tabular-nums; }\n.h-list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n#jauge { width: 0; }\n"}, {"path": "app.js", "content": "// Mon tableau de bord : l'heure, la batterie, le réseau, les threads des\n// agents et les fichiers de ~/Downloads, avec le SDK de Hubio.\nimport { clock, battery, network, threads, tool, text, list, bind, derived, h, format } from \"hubio://sdk/hubio.js\";\n\ntext(\"#heure\", clock, (d) => format.time(d));\ntext(\"#date\", clock, (d) => format.date(d));\n\nbind(\"#batterie\", battery, (b, el) => {\n  if (b.error) el.textContent = \"?\";\n  else if (b.loading) el.textContent = \"…\";\n  else el.textContent = b.data ? format.percent(b.data.percent) + (b.data.charging ? \" ↑\" : \"\") : \"secteur\";\n  document.getElementById(\"jauge\").style.width = b.data ? b.data.percent + \"%\" : \"100%\";\n});\n\nbind(\"#reseau\", network, (n, el) => {\n  const kind = n.data ? n.data.kind : null;\n  el.textContent = n.error ? \"réseau : droit manquant\" : { wifi: \"Wi-Fi\", ethernet: \"Ethernet\", none: \"hors ligne\" }[kind] || \"réseau…\";\n  el.dataset.tone = kind && kind !== \"none\" ? \"ok\" : \"warn\";\n});\n\nconst actifs = derived(threads, (t) => (t.data || []).filter((x) => x.state === \"running\" || x.state === \"suspended\"));\nbind(\"#actifs\", actifs, (a, el) => (el.textContent = String(a.length)));\nbind(\"#attente\", threads, (t, el) => {\n  if (t.error) return (el.textContent = t.error);\n  const n = (t.data || []).filter((x) => x.state === \"suspended\" && x.suspended !== \"paused\").length;\n  el.textContent = n ? `${n} t'attend${n > 1 ? \"ent\" : \"\"}` : \"aucun ne t'attend\";\n});\nconst recents = derived(threads, (t) => ({ ...t, data: t.data ? [...t.data].reverse().slice(0, 6) : null }));\nlist(\"#threads\", recents, (t) =>\n  h(\"li\", {}, h(\"span\", {}, t.description || `Thread ${t.id}`), h(\"span\", { class: \"h-badge\" }, format.state(t))),\n  { empty: \"Aucun thread pour l'instant.\" });\n\nconst fichiers = tool(\"fs_list\", { dir: \"~/Downloads\" }, { every: 10000 });\nbind(\"#nb-fichiers\", fichiers, (f, el) => (el.textContent = f.data ? String(f.data.entries.length) : f.error ? \"?\" : \"…\"));\nbind(\"#poids\", fichiers, (f, el) => {\n  if (f.error) return (el.textContent = f.error);\n  if (f.data) el.textContent = format.bytes(f.data.entries.reduce((s, e) => s + (e.size || 0), 0));\n});\nlist(\"#fichiers\", fichiers, (e) =>\n  h(\"li\", {}, h(\"span\", {}, e.name), h(\"span\", { class: \"h-muted\" }, e.kind === \"dir\" ? \"dossier\" : format.bytes(e.size))),\n  { pick: (d) => d.entries, empty: \"Rien à ranger.\" });\n"}]}'''
+
+[[reply]]
+for_tool = "app_create"
+step = 2
+text = "L'app « Mon tableau de bord » est dans l'accueil. Elle montre l'heure, la batterie, le réseau, tes threads et tes téléchargements ; approuve ses trois droits pour qu'elle reçoive ces données (modèle simulé de la démo)."

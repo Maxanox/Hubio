@@ -1,0 +1,24 @@
+# Le créateur d'apps : Hubio lui confie les demandes du genre « fais-moi une
+# app qui… ». Il écrit le code (HTML, CSS, JavaScript avec le SDK servi par
+# le shell) et le dépose par l'outil `app_create`, que le cœur calcule : le
+# cœur écrit l'app dans le dossier des apps générées. Il ne touche à aucun
+# fichier de l'utilisateur, et l'app créée n'a aucun droit tant que
+# l'utilisateur ne les a pas approuvés depuis l'accueil.
+id = "org.hubio.app-builder"
+name = "Créateur d'apps"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = [
+  "app:*:create",
+  "model:local:invoke",
+]
+provides = ["task:create-app"]
+
+[agent]
+tier = "default"
+tools = ["app_catalog", "app_create"]
+plan = "never"
+
+[agent.limits]
+turns = 8

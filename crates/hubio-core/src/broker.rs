@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use hubio_manifest::{Capability, ComponentId, Manifest};
 use hubio_tools::agent::{AgentChange, AgentRef, AgentSpec, CREATE_TOOL, DELETE_TOOL, UPDATE_TOOL};
+use hubio_tools::app::{APP_CATALOG_TOOL, APP_CREATE_TOOL};
 use hubio_tools::plan::{PLAN_TOOL, Plan};
 use hubio_tools::task::{AGENTS_TOOL, DELEGATE_TOOL, Delegate};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
@@ -46,7 +47,7 @@ use crate::protocol::{Labels, RequestId, RequestState, Response, TaskId, ToolOut
 pub struct Broker {
     pub(crate) registry: Arc<Registry>,
     /// Les outils des apps (`app_tool`) : fichiers et `fs_save`.
-    app_registry: Arc<Registry>,
+    pub(crate) app_registry: Arc<Registry>,
     ctx: Option<Arc<ToolContext>>,
     /// Les opérations connues, par tâche et clé d'idempotence.
     ops: BTreeMap<(TaskId, String), Op>,
@@ -203,7 +204,10 @@ impl Core {
             manifest.kind == hubio_manifest::Kind::App,
             "{app} n'est pas une app"
         );
-        let declared = manifest.capabilities.clone();
+        // Une app générée n'a que les droits que l'utilisateur a approuvés
+        // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
+        let declared = self.app_granted(app);
+        let generated = self.is_user_app(app);
         let tool = self
             .broker
             .app_registry
@@ -218,6 +222,11 @@ impl Core {
             .iter()
             .find(|c| !declared.iter().any(|d| d.covers(c)))
         {
+            if generated && manifest.capabilities.iter().any(|d| d.covers(missing)) {
+                anyhow::bail!(
+                    "{app} : droit {missing} pas encore approuvé ; approuve les droits de l'app depuis l'accueil"
+                );
+            }
             anyhow::bail!("{app} n'a pas déclaré {missing} dans son hubio.toml");
         }
         let ctx = self
@@ -760,7 +769,13 @@ impl Core {
     fn is_core_tool(&self, name: &str) -> bool {
         matches!(
             name,
-            AGENTS_TOOL | DELEGATE_TOOL | CREATE_TOOL | UPDATE_TOOL | DELETE_TOOL
+            AGENTS_TOOL
+                | DELEGATE_TOOL
+                | CREATE_TOOL
+                | UPDATE_TOOL
+                | DELETE_TOOL
+                | APP_CATALOG_TOOL
+                | APP_CREATE_TOOL
         )
     }
 
@@ -825,6 +840,8 @@ impl Core {
                     json!({"thread": id, "agent": agent, "budget": limits.actions, "state": "running"}),
                 ))
             }
+            APP_CATALOG_TOOL => Ok(json_output(self.app_catalog())),
+            APP_CREATE_TOOL => self.app_create(&caller, ticket.task, &ticket.arguments),
             // Gérer les agents : les mêmes méthodes, et donc les mêmes
             // contrôles, que pour l'utilisateur (module `agents`).
             CREATE_TOOL | UPDATE_TOOL | DELETE_TOOL => {

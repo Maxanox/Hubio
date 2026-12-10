@@ -5,6 +5,7 @@
 //! - [`journal`] : le journal de chaque tâche, source de vérité de l'état ;
 //! - [`budget`] : budget à plusieurs dimensions, réserver puis régler ;
 //! - [`broker`] : le courtier, qui exécute les outils des agents ;
+//! - [`apps`] : les apps générées par les agents, et l'approbation de leurs droits ;
 //! - [`labels`] : étiquettes `private` / `untrusted`, durcissement, routage ;
 //! - [`models`] : le relais des appels de modèle vers `hubio-modeld` ;
 //! - [`audit`] : un journal en lignes JSON, chaîné par empreintes SHA-256 ;
@@ -16,6 +17,7 @@
 //! - [`server`] et [`client`] : le transport.
 
 pub mod agents;
+pub mod apps;
 pub mod audit;
 pub mod broker;
 pub mod budget;

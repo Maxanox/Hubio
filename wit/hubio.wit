@@ -392,6 +392,15 @@ interface user {
     /// Refusé tant que l'agent a une tâche en cours.
     delete-agent: func(id: component-id) -> result<_, string>;
 
+    /// Les apps générées par les agents (voir `crates/hubio-core/src/apps.rs`).
+    /// La liste (JSON) donne chaque app, ses droits expliqués et s'ils sont
+    /// accordés. Une app générée n'a aucun droit avant `approve-app`.
+    list-apps: func() -> string;
+    approve-app: func(id: component-id) -> result<string, string>;
+    revoke-app: func(id: component-id) -> result<string, string>;
+    /// Jamais une app du système.
+    delete-app: func(id: component-id) -> result<_, string>;
+
     /// Un agent déclaratif tel que l'utilisateur le compose.
     record agent-draft {
         name: string,
