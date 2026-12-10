@@ -2741,6 +2741,8 @@ name = "hubio-compositor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "serde",
+ "serde_json",
  "smithay",
  "tracing",
  "tracing-subscriber",

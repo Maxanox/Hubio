@@ -25,7 +25,9 @@ use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey as WinitNamedKey};
+use winit::platform::wayland::WindowAttributesExtWayland as WaylandAttributes;
 use winit::platform::x11::EventLoopBuilderExtX11;
+use winit::platform::x11::WindowAttributesExtX11 as X11Attributes;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{Window, WindowId};
 
@@ -253,8 +255,16 @@ impl ApplicationHandler<WakerEvent> for App {
             let display = event_loop
                 .display_handle()
                 .map_err(|e| format!("pas d'affichage : {e}"))?;
+            // Titre et app_id : le compositeur s'en sert pour le basculeur.
+            let (title, app_id) = bridge.window_identity();
+            let attributes = Window::default_attributes().with_title(title);
+            let attributes = if prefer_x11() {
+                X11Attributes::with_name(attributes, &app_id, &app_id)
+            } else {
+                WaylandAttributes::with_name(attributes, &app_id, "")
+            };
             let window = event_loop
-                .create_window(Window::default_attributes().with_title("Hubio"))
+                .create_window(attributes)
                 .map_err(|e| format!("impossible de créer la fenêtre : {e}"))?;
             let handle = window
                 .window_handle()

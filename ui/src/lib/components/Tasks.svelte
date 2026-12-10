@@ -17,10 +17,15 @@
 	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 	import TaskThread from '#lib/components/TaskThread.svelte';
 
-	let { tasks, agents, onchange }: { tasks: Task[]; agents: Component[]; onchange: () => void } =
-		$props();
+	let {
+		tasks,
+		agents,
+		initial = '',
+		onchange
+	}: { tasks: Task[]; agents: Component[]; initial?: string; onchange: () => void } = $props();
 
-	let description = $state('');
+	// svelte-ignore state_referenced_locally
+	let description = $state(initial);
 	let budget = $state(20);
 	let agent = $state('');
 	let error = $state('');
