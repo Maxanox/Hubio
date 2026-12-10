@@ -156,7 +156,7 @@ La vraie interface du prototype, rendue par Servo lors du premier passage de l'e
 Depuis le 10 décembre 2026, le shell s'ouvre sur un **accueil** centré sur
 Hubio, l'agent natif : on lui parle, il lance des threads confiés aux autres
 agents, et l'accueil les range par état (t'attendent, en cours, inactifs,
-résolus). Les apps s'ouvrent chacune dans sa propre fenêtre isolée. Voir
+résolus). Les apps tournent dans le même moteur que l'accueil, une vue isolée par app. Voir
 [docs/accueil.md](docs/accueil.md). L'app de référence est **Notes**, des notes
 en Markdown partagées avec les agents : [docs/ecrire-une-app.md](docs/ecrire-une-app.md)
 explique comment écrire une app en la suivant.

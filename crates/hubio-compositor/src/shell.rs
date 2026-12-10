@@ -129,7 +129,7 @@ impl Hubio {
         by_pid.or_else(|| self.space.elements().next().cloned())
     }
 
-    fn window_pid(&self, window: &Window) -> Option<i32> {
+    pub(crate) fn window_pid(&self, window: &Window) -> Option<i32> {
         let surface = window.toplevel()?.wl_surface();
         let client = surface.client()?;
         client

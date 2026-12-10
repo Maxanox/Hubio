@@ -2851,6 +2851,7 @@ name = "hubio-shell"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "euclid",
  "http",
  "hubio-core",
  "hubio-manifest",

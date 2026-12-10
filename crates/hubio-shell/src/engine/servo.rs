@@ -1,12 +1,20 @@
-//! Moteur Servo (essai, crate `servo` 0.8).
+//! Moteur Servo (crate `servo` 0.8).
 //!
-//! Adapté de l'exemple officiel `winit_minimal` de Servo 0.8 : une fenêtre
-//! winit, une WebView, et l'interception des requêtes `hubio://` par
-//! `WebViewDelegate::load_web_resource`.
+//! Une seule instance de Servo pour tout le shell : l'accueil et chaque app
+//! ouverte sont des WebViews de la même instance, dessinées dans la même
+//! fenêtre. Chaque WebView a son propre délégué, qui porte son propre pont :
+//! le rôle d'une page (accueil ou app `<id>`) est attaché à sa WebView, et
+//! c'est ce pont qui dit au cœur de quelle app vient un appel.
 //!
-//! État (8 décembre 2026) : compile, affiche `hubio://ui/`, sert les
-//! `fetch("hubio://core/…")` de la page, et transmet souris, molette et
-//! clavier à la WebView. Voir `docs/essai-servo.md`.
+//! En mode multiprocessus (par défaut ; `HUBIO_SERVO_SINGLE_PROCESS=1` pour
+//! l'éviter), Servo lance un processus de contenu par WebView : le JavaScript
+//! d'une app ne tourne pas dans le processus du shell, et le plantage d'une
+//! app n'emporte pas les autres.
+//!
+//! Chaque WebView peint dans son propre tampon (`OffscreenRenderingContext`),
+//! que le moteur recopie dans la fenêtre : l'accueil en plein écran, puis
+//! l'app du premier plan dans la zone que l'accueil lui réserve
+//! (`hubio://shell/viewport`), entre sa barre système et son basculeur.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -16,12 +24,14 @@ use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_TYPE, Hea
 use http::{HeaderMap, StatusCode};
 use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
-    Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NamedKey,
-    RenderingContext, Servo, ServoBuilder, WebResourceLoad, WebResourceResponse, WebView,
-    WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
+    MouseMoveEvent, NamedKey, NavigationRequest, OffscreenRenderingContext, Opts, RenderingContext,
+    Servo, ServoBuilder, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
+    WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 use url::Url;
 use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey as WinitNamedKey};
@@ -33,6 +43,7 @@ use winit::window::{Window, WindowId};
 
 use super::UiEngine;
 use crate::bridge::Bridge;
+use crate::session::{ViewCommand, Views};
 
 pub struct ServoEngine;
 
@@ -84,32 +95,403 @@ fn graphics_hint() -> &'static str {
     }
 }
 
-// L'ordre des champs est l'ordre de destruction : la WebView, puis Servo (qui
-// s'arrête proprement dans son Drop), puis le contexte de rendu, puis la fenêtre.
+/// Une page affichée : sa WebView et le tampon où elle peint.
+struct View {
+    webview: WebView,
+    context: Rc<OffscreenRenderingContext>,
+}
+
+/// Un rectangle de la fenêtre, en pixels physiques, origine en haut à gauche.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Area {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+impl Area {
+    fn contains(&self, p: DevicePoint) -> bool {
+        p.x >= self.x as f32
+            && p.y >= self.y as f32
+            && p.x < (self.x + self.width as i32) as f32
+            && p.y < (self.y + self.height as i32) as f32
+    }
+
+    fn size(&self) -> PhysicalSize<u32> {
+        PhysicalSize::new(self.width.max(1), self.height.max(1))
+    }
+}
+
+/// Où va la souris : l'accueil, ou l'app du premier plan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Target {
+    Home,
+    App(u64),
+}
+
+// L'ordre des champs est l'ordre de destruction : les WebViews et le tampon
+// des apps, puis Servo (qui s'arrête proprement dans son Drop), puis le
+// contexte de rendu, puis la fenêtre.
 struct State {
-    webview: RefCell<Option<WebView>>,
+    home: RefCell<Option<View>>,
+    apps: RefCell<Vec<(u64, View)>>,
+    /// Le tampon commun des apps (un seul WebRender pour toutes) : une
+    /// WebView a toujours la taille de son tampon, et seule l'app du premier
+    /// plan y est visible.
+    apps_context: RefCell<Option<Rc<OffscreenRenderingContext>>>,
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
-    window: Window,
+    window: Rc<Window>,
     bridge: Arc<Bridge>,
+    /// Les apps ouvertes (seulement pour l'accueil, pas pour `--app`).
+    views: Option<Arc<Views>>,
+    /// L'app affichée au dernier tour, pour montrer et cacher les WebViews.
+    shown: Cell<Option<u64>>,
+    /// La zone des apps appliquée au dernier tour.
+    area: Cell<Option<Area>>,
     cursor: Cell<DevicePoint>,
+    /// La cible d'un clic en cours : elle reçoit tout jusqu'au relâchement.
+    grab: Cell<Option<Target>>,
+    /// La page sous la souris au dernier mouvement.
+    hovered: Cell<Target>,
     modifiers: Cell<ModifiersState>,
+    /// Les touches de raccourci appuyées, dont on retient aussi le relâchement.
+    suppressed: RefCell<Vec<winit::keyboard::PhysicalKey>>,
+}
+
+/// Le délégué d'une WebView : son pont (donc son rôle) et de quoi réveiller
+/// la boucle.
+struct ViewDelegate {
+    bridge: Arc<Bridge>,
+    /// Pour redessiner à chaque nouvelle image (faible : la fenêtre doit
+    /// disparaître après Servo).
+    window: std::rc::Weak<Window>,
+    /// La vue de l'app (`None` pour l'accueil).
+    view: Option<u64>,
+    views: Option<Arc<Views>>,
 }
 
 impl State {
-    fn send(&self, event: InputEvent) {
-        if let Some(webview) = self.webview.borrow().as_ref() {
-            webview.notify_input_event(event);
+    fn new_view(
+        &self,
+        url: Url,
+        context: Rc<OffscreenRenderingContext>,
+        delegate: ViewDelegate,
+    ) -> View {
+        let webview = WebViewBuilder::new(&self.servo, context.clone())
+            .url(url)
+            .delegate(Rc::new(delegate))
+            .build();
+        View { webview, context }
+    }
+
+    /// La zone des apps : celle que l'accueil a déclarée, bornée à la
+    /// fenêtre ; toute la fenêtre à défaut.
+    fn app_area(&self) -> Area {
+        let size = self.window.inner_size();
+        let full = Area {
+            x: 0,
+            y: 0,
+            width: size.width,
+            height: size.height,
+        };
+        let Some(v) = self.views.as_ref().and_then(|v| v.viewport()) else {
+            return full;
+        };
+        let x = (v.x.round() as i64).clamp(0, size.width as i64 - 1) as i32;
+        let y = (v.y.round() as i64).clamp(0, size.height as i64 - 1) as i32;
+        let width = (v.width.round() as i64).clamp(1, size.width as i64 - x as i64) as u32;
+        let height = (v.height.round() as i64).clamp(1, size.height as i64 - y as i64) as u32;
+        Area {
+            x,
+            y,
+            width,
+            height,
         }
     }
 
-    /// Traduit un événement winit en événement d'entrée Servo, s'il y a lieu.
+    fn focused_app(&self) -> Option<u64> {
+        let id = self.views.as_ref()?.focused()?;
+        self.apps
+            .borrow()
+            .iter()
+            .any(|(i, _)| *i == id)
+            .then_some(id)
+    }
+
+    /// Applique les changements demandés par l'accueil : ouvre et ferme les
+    /// WebViews, montre l'app du premier plan, suit la zone des apps.
+    fn sync_views(&self) {
+        let Some(views) = self.views.clone() else {
+            return;
+        };
+        let mut changed = false;
+        for command in views.take_commands() {
+            changed = true;
+            match command {
+                ViewCommand::Open(view) => {
+                    let bridge = match self.bridge.app_bridge(&view.app_id) {
+                        Ok(b) => Arc::new(b),
+                        Err(e) => {
+                            eprintln!("hubio-shell : app {} : {e}", view.app_id);
+                            views.close(view.id);
+                            continue;
+                        }
+                    };
+                    let url = match Url::parse(&view.url) {
+                        Ok(u) => u,
+                        Err(e) => {
+                            eprintln!("hubio-shell : adresse de {} : {e}", view.app_id);
+                            views.close(view.id);
+                            continue;
+                        }
+                    };
+                    let delegate = ViewDelegate {
+                        bridge,
+                        window: Rc::downgrade(&self.window),
+                        view: Some(view.id),
+                        views: Some(Arc::clone(&views)),
+                    };
+                    let context = self
+                        .apps_context
+                        .borrow_mut()
+                        .get_or_insert_with(|| {
+                            Rc::new(
+                                self.rendering_context
+                                    .offscreen_context(self.app_area().size()),
+                            )
+                        })
+                        .clone();
+                    let created = self.new_view(url, context, delegate);
+                    created.webview.hide();
+                    self.apps.borrow_mut().push((view.id, created));
+                }
+                ViewCommand::Close(id) => {
+                    // La WebView est détruite avec sa vue ; Servo ferme son
+                    // processus de contenu.
+                    self.apps.borrow_mut().retain(|(i, _)| *i != id);
+                    if self.shown.get() == Some(id) {
+                        self.shown.set(None);
+                    }
+                }
+            }
+        }
+
+        let area = self.app_area();
+        if self.area.get() != Some(area) {
+            self.area.set(Some(area));
+            // Redimensionne le tampon commun, donc toutes les apps.
+            if let Some((_, view)) = self.apps.borrow().first() {
+                view.webview.resize(area.size());
+            } else if let Some(context) = self.apps_context.borrow().as_ref() {
+                context.resize(area.size());
+            }
+            changed = true;
+        }
+
+        let focused = self.focused_app();
+        if self.shown.get() != focused {
+            let apps = self.apps.borrow();
+            let find = |id| apps.iter().find(|(i, _)| *i == id).map(|(_, v)| v);
+            if let Some(old) = self.shown.get().and_then(find) {
+                old.webview.hide();
+                old.webview.set_focused(false);
+            }
+            if let Some(new) = focused.and_then(find) {
+                new.webview.show();
+                new.webview.set_focused(true);
+            }
+            if let Some(home) = self.home.borrow().as_ref() {
+                home.webview.set_focused(focused.is_none());
+            }
+            self.shown.set(focused);
+            changed = true;
+        }
+        if changed {
+            self.window.request_redraw();
+        }
+    }
+
+    /// Peint l'accueil, puis l'app du premier plan dans sa zone.
+    fn paint(&self) {
+        if let Err(e) = self.rendering_context.make_current() {
+            eprintln!("hubio-shell : contexte de rendu perdu : {e:?}");
+            return;
+        }
+        let size = self.window.inner_size();
+        let home = self.home.borrow();
+        let apps = self.apps.borrow();
+        let app = self
+            .shown
+            .get()
+            .and_then(|id| apps.iter().find(|(i, _)| *i == id))
+            .map(|(_, v)| v);
+        if let Some(home) = home.as_ref() {
+            home.webview.paint();
+        }
+        if let Some(app) = app {
+            app.webview.paint();
+        }
+        self.rendering_context.prepare_for_rendering();
+        let gl = self.rendering_context.glow_gl_api();
+        let blit = |view: &View, area: Area| {
+            if let Some(callback) = view.context.render_to_parent_callback() {
+                // OpenGL compte les lignes depuis le bas de la fenêtre.
+                let y = size.height as i32 - area.y - area.height as i32;
+                callback(
+                    &gl,
+                    euclid::Rect::new(
+                        euclid::Point2D::new(area.x, y),
+                        euclid::Size2D::new(area.width as i32, area.height as i32),
+                    ),
+                );
+            }
+        };
+        if let Some(home) = home.as_ref() {
+            blit(
+                home,
+                Area {
+                    x: 0,
+                    y: 0,
+                    width: size.width,
+                    height: size.height,
+                },
+            );
+        }
+        if let Some(app) = app {
+            blit(app, self.area.get().unwrap_or_else(|| self.app_area()));
+        }
+        self.rendering_context.present();
+    }
+
+    fn resize(&self, size: PhysicalSize<u32>) {
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        self.rendering_context.resize(size);
+        if let Some(home) = self.home.borrow().as_ref() {
+            home.webview.resize(size);
+        }
+        self.area.set(None);
+        self.sync_views();
+    }
+
+    /// Envoie un événement à une page.
+    fn send_to(&self, target: Target, event: InputEvent) {
+        match target {
+            Target::Home => {
+                if let Some(home) = self.home.borrow().as_ref() {
+                    home.webview.notify_input_event(event);
+                }
+            }
+            Target::App(id) => {
+                if let Some((_, view)) = self.apps.borrow().iter().find(|(i, _)| *i == id) {
+                    view.webview.notify_input_event(event);
+                }
+            }
+        }
+    }
+
+    /// La page sous le point `p` (en pixels de la fenêtre), et le point dans
+    /// cette page.
+    fn target_at(&self, p: DevicePoint) -> (Target, DevicePoint) {
+        if let Some(id) = self.shown.get() {
+            let area = self.area.get().unwrap_or_else(|| self.app_area());
+            if area.contains(p) {
+                return (
+                    Target::App(id),
+                    DevicePoint::new(p.x - area.x as f32, p.y - area.y as f32),
+                );
+            }
+        }
+        (Target::Home, p)
+    }
+
+    /// Le point `p` de la fenêtre vu depuis la page `target`.
+    fn point_in(&self, target: Target, p: DevicePoint) -> DevicePoint {
+        match target {
+            Target::Home => p,
+            Target::App(_) => {
+                let area = self.area.get().unwrap_or_else(|| self.app_area());
+                DevicePoint::new(p.x - area.x as f32, p.y - area.y as f32)
+            }
+        }
+    }
+
+    /// Les raccourcis du shell (les mêmes que ceux du compositeur, qui les
+    /// laisse passer quand le shell est devant). Vrai si la touche est prise.
+    fn shortcut(&self, event: &winit::event::KeyEvent) -> bool {
+        let Some(views) = &self.views else {
+            return false;
+        };
+        let suppressed = self
+            .suppressed
+            .borrow()
+            .iter()
+            .position(|k| *k == event.physical_key);
+        if event.state == ElementState::Released {
+            if let Some(i) = suppressed {
+                self.suppressed.borrow_mut().remove(i);
+                return true;
+            }
+            return false;
+        }
+        let m = self.modifiers.get();
+        let ctrl_alt = m.control_key() && m.alt_key();
+        let letter = match &event.logical_key {
+            WinitKey::Character(c) => c.to_lowercase(),
+            _ => String::new(),
+        };
+        let named = |n: WinitNamedKey| event.logical_key == WinitKey::Named(n);
+        let action: Option<fn(&Views)> = if (ctrl_alt && letter == "h")
+            || (m.super_key() && (letter == "h" || named(WinitNamedKey::Escape)))
+        {
+            Some(Views::home)
+        } else if ((m.alt_key() || m.super_key()) && named(WinitNamedKey::Tab))
+            || (ctrl_alt && letter == "n")
+        {
+            Some(Views::next)
+        } else if (ctrl_alt && letter == "w") || (m.super_key() && letter == "q") {
+            Some(Views::close_focused)
+        } else {
+            None
+        };
+        let Some(action) = action else {
+            return false;
+        };
+        if !event.repeat {
+            action(views);
+        }
+        if suppressed.is_none() {
+            self.suppressed.borrow_mut().push(event.physical_key);
+        }
+        true
+    }
+
+    /// Traduit un événement winit en événement d'entrée Servo, pour la page
+    /// concernée.
     fn forward_input(&self, event: &WindowEvent) {
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 let point = DevicePoint::new(position.x as f32, position.y as f32);
                 self.cursor.set(point);
-                self.send(InputEvent::MouseMove(MouseMoveEvent::new(point.into())));
+                let (target, local) = match self.grab.get() {
+                    Some(t) => (t, self.point_in(t, point)),
+                    None => self.target_at(point),
+                };
+                // La page quittée l'apprend (sinon son survol reste collé).
+                let previous = self.hovered.replace(target);
+                if previous != target {
+                    self.send_to(
+                        previous,
+                        InputEvent::MouseLeftViewport(MouseLeftViewportEvent::default()),
+                    );
+                }
+                self.send_to(
+                    target,
+                    InputEvent::MouseMove(MouseMoveEvent::new(local.into())),
+                );
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let button = match button {
@@ -120,14 +502,25 @@ impl State {
                     winit::event::MouseButton::Forward => MouseButton::Forward,
                     winit::event::MouseButton::Other(n) => MouseButton::Other(*n),
                 };
-                let action = match state {
-                    ElementState::Pressed => MouseButtonAction::Down,
-                    ElementState::Released => MouseButtonAction::Up,
+                let cursor = self.cursor.get();
+                let (target, local) = match (state, self.grab.get()) {
+                    (ElementState::Released, Some(t)) => (t, self.point_in(t, cursor)),
+                    _ => self.target_at(cursor),
                 };
-                let point = self.cursor.get().into();
-                self.send(InputEvent::MouseButton(MouseButtonEvent::new(
-                    action, button, point,
-                )));
+                let action = match state {
+                    ElementState::Pressed => {
+                        self.grab.set(Some(target));
+                        MouseButtonAction::Down
+                    }
+                    ElementState::Released => {
+                        self.grab.set(None);
+                        MouseButtonAction::Up
+                    }
+                };
+                self.send_to(
+                    target,
+                    InputEvent::MouseButton(MouseButtonEvent::new(action, button, local.into())),
+                );
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let (x, y, mode) = match delta {
@@ -137,11 +530,17 @@ impl State {
                     MouseScrollDelta::PixelDelta(d) => (d.x, d.y, WheelMode::DeltaPixel),
                 };
                 let delta = WheelDelta { x, y, z: 0.0, mode };
-                let point = self.cursor.get().into();
-                self.send(InputEvent::Wheel(WheelEvent::new(delta, point)));
+                let (target, local) = self.target_at(self.cursor.get());
+                self.send_to(
+                    target,
+                    InputEvent::Wheel(WheelEvent::new(delta, local.into())),
+                );
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers.set(m.state()),
             WindowEvent::KeyboardInput { event, .. } => {
+                if self.shortcut(event) {
+                    return;
+                }
                 let Some(key) = convert_key(&event.logical_key) else {
                     return;
                 };
@@ -149,15 +548,20 @@ impl State {
                     ElementState::Pressed => KeyState::Down,
                     ElementState::Released => KeyState::Up,
                 };
-                self.send(InputEvent::Keyboard(KeyboardEvent::new_without_event(
-                    state,
-                    key,
-                    Code::Unidentified,
-                    Location::Standard,
-                    convert_modifiers(self.modifiers.get()),
-                    event.repeat,
-                    false,
-                )));
+                // Le clavier va à l'app du premier plan, sinon à l'accueil.
+                let target = self.shown.get().map_or(Target::Home, Target::App);
+                self.send_to(
+                    target,
+                    InputEvent::Keyboard(KeyboardEvent::new_without_event(
+                        state,
+                        key,
+                        Code::Unidentified,
+                        Location::Standard,
+                        convert_modifiers(self.modifiers.get()),
+                        event.repeat,
+                        false,
+                    )),
+                );
             }
             _ => {}
         }
@@ -200,18 +604,69 @@ fn convert_key(key: &WinitKey) -> Option<Key> {
     })
 }
 
-impl WebViewDelegate for State {
+impl WebViewDelegate for ViewDelegate {
     fn notify_new_frame_ready(&self, _: WebView) {
-        self.window.request_redraw();
+        if let Some(window) = self.window.upgrade() {
+            window.request_redraw();
+        }
+    }
+
+    /// `window.close()` dans une app : sa vue se ferme.
+    fn notify_closed(&self, _: WebView) {
+        if let (Some(id), Some(views)) = (self.view, &self.views) {
+            views.close(id);
+        }
+    }
+
+    /// Le processus de contenu d'une page a planté : l'app est fermée (les
+    /// autres continuent) ; l'accueil est rechargé.
+    fn notify_crashed(&self, webview: WebView, reason: String, _: Option<String>) {
+        match (self.view, &self.views) {
+            (Some(id), Some(views)) => {
+                eprintln!("hubio-shell : l'app de la vue {id} a planté, fermée : {reason}");
+                views.close(id);
+            }
+            _ => {
+                eprintln!("hubio-shell : l'accueil a planté, rechargement : {reason}");
+                webview.reload();
+            }
+        }
+    }
+
+    /// Une page ne quitte pas son domaine : l'accueil reste dans `hubio://`,
+    /// une app dans ses propres fichiers (`hubio://app/<id>/`).
+    fn request_navigation(&self, _: WebView, request: NavigationRequest) {
+        let url = request.url.as_str();
+        let allowed = match self.bridge.window_identity() {
+            _ if !Bridge::is_hubio_url(url) => false,
+            _ if self.view.is_none() && self.views.is_some() => true,
+            (_, app_id) => url.starts_with(&format!("hubio://app/{app_id}/")),
+        };
+        if allowed {
+            request.allow();
+        } else {
+            eprintln!("hubio-shell : navigation refusée vers {url}");
+            request.deny();
+        }
     }
 
     fn load_web_resource(&self, _webview: WebView, load: WebResourceLoad) {
         let url = load.request().url.as_str().to_owned();
-        if !Bridge::is_hubio_url(&url) {
-            // Le shell n'affiche que l'interface de Hubio : pas de Web tiers.
+        // Le shell n'affiche que des pages de Hubio : pas de Web tiers (ni
+        // page, ni image, ni fetch), refusé ici plutôt que laissé au réseau.
+        // Les adresses locales (`data:`, `blob:`, `about:`) restent à Servo :
+        // il dessine les SVG en ligne par des `data:`.
+        let answer = if Bridge::is_hubio_url(&url) {
+            // Le pont de cette WebView : l'accueil, ou l'app qu'elle affiche.
+            self.bridge.handle(&url)
+        } else if ["data:", "blob:", "about:"]
+            .iter()
+            .any(|s| url.starts_with(s))
+        {
             return;
-        }
-        let answer = self.bridge.handle(&url);
+        } else {
+            crate::bridge::BridgeResponse::forbidden("pas de Web tiers dans le shell")
+        };
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static(answer.content_type));
         // Les modules JavaScript (SvelteKit) sont chargés en mode CORS, et
@@ -289,31 +744,63 @@ impl ApplicationHandler<WakerEvent> for App {
             }
         };
         let rendering_context = Rc::new(rendering_context);
+        // Une app = un processus de contenu, sauf HUBIO_SERVO_SINGLE_PROCESS=1.
+        let opts = Opts {
+            multiprocess: std::env::var_os("HUBIO_SERVO_SINGLE_PROCESS").is_none(),
+            ..Opts::default()
+        };
         let servo = ServoBuilder::default()
+            .opts(opts)
             .event_loop_waker(Box::new(waker.clone()))
             .build();
         servo.setup_logging();
 
+        let views = bridge.views();
+        if let Some(views) = &views {
+            let proxy = waker.0.clone();
+            views.set_waker(move || {
+                let _ = proxy.send_event(WakerEvent::Spin);
+            });
+        }
+        let size = window.inner_size();
         let state = Rc::new(State {
-            window,
+            window: Rc::new(window),
             servo,
             rendering_context,
-            webview: RefCell::new(None),
+            home: RefCell::new(None),
+            apps: RefCell::new(Vec::new()),
             bridge: Arc::clone(bridge),
+            views: views.clone(),
+            apps_context: RefCell::new(None),
+            shown: Cell::new(None),
+            area: Cell::new(None),
             cursor: Cell::new(DevicePoint::new(0.0, 0.0)),
+            grab: Cell::new(None),
+            hovered: Cell::new(Target::Home),
             modifiers: Cell::new(ModifiersState::empty()),
+            suppressed: RefCell::new(Vec::new()),
         });
-        let webview = WebViewBuilder::new(&state.servo, state.rendering_context.clone())
-            .url(start_url.clone())
-            .delegate(state.clone())
-            .build();
-        *state.webview.borrow_mut() = Some(webview);
+        let delegate = ViewDelegate {
+            bridge: Arc::clone(bridge),
+            window: Rc::downgrade(&state.window),
+            view: None,
+            views,
+        };
+        let context = Rc::new(
+            state
+                .rendering_context
+                .offscreen_context(PhysicalSize::new(size.width.max(1), size.height.max(1))),
+        );
+        let home = state.new_view(start_url.clone(), context, delegate);
+        home.webview.set_focused(true);
+        *state.home.borrow_mut() = Some(home);
         *self = App::Running(state);
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, _: WakerEvent) {
         if let App::Running(state) = self {
             state.servo.spin_event_loop();
+            state.sync_views();
         }
     }
 
@@ -323,7 +810,9 @@ impl ApplicationHandler<WakerEvent> for App {
             // pour que Servo soit détruit (et arrêté proprement) avant la sortie.
             // Sans ça, mozjs plante à la fin du processus.
             if let App::Running(state) = std::mem::replace(self, App::Closed) {
-                state.webview.borrow_mut().take();
+                state.apps.borrow_mut().clear();
+                state.home.borrow_mut().take();
+                state.apps_context.borrow_mut().take();
                 if Rc::strong_count(&state) > 1 {
                     eprintln!(
                         "hubio-shell : l'état est encore référencé, arrêt de Servo non garanti"
@@ -340,17 +829,8 @@ impl ApplicationHandler<WakerEvent> for App {
         state.servo.spin_event_loop();
         state.forward_input(&event);
         match event {
-            WindowEvent::RedrawRequested => {
-                if let Some(webview) = state.webview.borrow().as_ref() {
-                    webview.paint();
-                    state.rendering_context.present();
-                }
-            }
-            WindowEvent::Resized(size) => {
-                if let Some(webview) = state.webview.borrow().as_ref() {
-                    webview.resize(size);
-                }
-            }
+            WindowEvent::RedrawRequested => state.paint(),
+            WindowEvent::Resized(size) => state.resize(size),
             _ => {}
         }
     }
@@ -359,8 +839,11 @@ impl ApplicationHandler<WakerEvent> for App {
 #[derive(Clone)]
 struct Waker(EventLoopProxy<WakerEvent>);
 
+/// Servo ou les vues ont du travail.
 #[derive(Debug)]
-struct WakerEvent;
+enum WakerEvent {
+    Spin,
+}
 
 impl EventLoopWaker for Waker {
     fn clone_box(&self) -> Box<dyn EventLoopWaker> {
@@ -368,6 +851,6 @@ impl EventLoopWaker for Waker {
     }
 
     fn wake(&self) {
-        let _ = self.0.send_event(WakerEvent);
+        let _ = self.0.send_event(WakerEvent::Spin);
     }
 }

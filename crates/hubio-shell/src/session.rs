@@ -1,80 +1,219 @@
-//! La session de l'accueil : lancer une app dans sa propre fenêtre, parler au
-//! compositeur (liste des fenêtres, basculer, fermer) et lire l'état de la
-//! machine pour la barre système.
+//! La session de l'accueil : les apps ouvertes dans le moteur du shell, la
+//! socket du compositeur (pour les futures apps Linux invitées) et l'état de
+//! la machine pour la barre système.
+//!
+//! Toutes les apps tournent dans **le même moteur Web** que l'accueil : une
+//! WebView par app, chacune à son adresse (`hubio://app/<id>/`) et avec son
+//! propre pont (rôle App), donc ses propres droits. (L'origine d'un schéma
+//! `hubio://` est opaque : l'isolement vient du pont de chaque WebView, pas
+//! de l'origine.) [`Views`] tient la liste
+//! des apps ouvertes et celle qui est au premier plan ; le moteur la lit et
+//! crée, montre ou ferme les WebViews en conséquence (voir la décision 17).
 //!
 //! Tout passe par `hubio://shell/…`, que seul l'accueil peut appeler (voir
 //! [`crate::bridge`]). Une app n'y a jamais accès.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::sync::Mutex;
 use std::time::Duration;
 
-use hubio_manifest::{Kind, Manifest};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-/// De quoi relancer `hubio-shell` pour une app : le même binaire, le même
-/// moteur, le même dossier de composants.
-#[derive(Debug, Clone)]
-pub struct Launcher {
-    pub exe: PathBuf,
-    pub engine: String,
-    pub components_root: PathBuf,
-    /// La socket du cœur, transmise à l'app pour ses outils (`hubio://api/`).
-    pub socket: Option<PathBuf>,
-    /// Le dossier des apps générées par les agents (`--user-apps`).
-    pub user_apps: Option<PathBuf>,
+/// Une app ouverte dans le moteur du shell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppView {
+    /// Identifiant de la vue (1, 2, …) ; 0 est l'accueil.
+    pub id: u64,
+    /// L'app (le composant), ex. `org.hubio.notes`.
+    pub app_id: String,
+    /// Le nom de l'app, pour le basculeur.
+    pub title: String,
+    /// L'adresse de départ, `hubio://app/<id>/<entrée>`.
+    #[serde(skip)]
+    pub url: String,
 }
 
-impl Launcher {
-    /// La commande qui ouvre l'app `manifest` dans une nouvelle fenêtre.
-    pub fn command(&self, manifest: &Manifest) -> Command {
-        let id = manifest.id.as_str();
-        let mut command = Command::new(&self.exe);
-        command
-            .arg("--engine")
-            .arg(&self.engine)
-            .arg("--components")
-            .arg(&self.components_root)
-            .arg("--app")
-            .arg(id)
-            .arg("--url")
-            .arg(format!("hubio://app/{id}/{}", manifest.entry))
-            .stdin(Stdio::null());
-        if let Some(socket) = &self.socket {
-            command.arg("--socket").arg(socket);
-        }
-        if let Some(dir) = &self.user_apps {
-            command.arg("--user-apps").arg(dir);
-        }
-        command
+/// Ce que le moteur doit faire de ses WebViews.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewCommand {
+    /// Créer la WebView de cette app (cachée tant qu'elle n'est pas au premier plan).
+    Open(AppView),
+    /// Détruire la WebView de cette vue.
+    Close(u64),
+}
+
+/// La zone où l'accueil affiche les apps, en pixels CSS de sa page.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Viewport {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Default)]
+struct ViewsState {
+    next_id: u64,
+    open: Vec<AppView>,
+    /// La vue au premier plan ; `None` = l'accueil.
+    focused: Option<u64>,
+    commands: VecDeque<ViewCommand>,
+    viewport: Option<Viewport>,
+}
+
+type Waker = Box<dyn Fn() + Send + Sync>;
+
+/// Les apps ouvertes dans le moteur du shell, partagées entre le pont (qui
+/// reçoit les demandes de l'accueil) et le moteur (qui affiche les WebViews).
+#[derive(Default)]
+pub struct Views {
+    state: Mutex<ViewsState>,
+    /// Réveille le moteur quand quelque chose change.
+    waker: Mutex<Option<Waker>>,
+}
+
+impl Views {
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    /// Lance l'app `id` ; renvoie le pid de sa fenêtre.
-    pub fn launch(&self, id: &str) -> Result<u32, String> {
-        if id.parse::<hubio_manifest::ComponentId>().is_err() {
-            return Err(format!("identifiant de composant invalide : {id}"));
+    /// Le moteur s'inscrit pour être réveillé à chaque changement.
+    pub fn set_waker(&self, waker: impl Fn() + Send + Sync + 'static) {
+        *self.waker.lock().expect("verrou du réveil") = Some(Box::new(waker));
+    }
+
+    fn change<T>(&self, f: impl FnOnce(&mut ViewsState) -> T) -> T {
+        let out = f(&mut self.state.lock().expect("verrou des vues"));
+        if let Some(wake) = self.waker.lock().expect("verrou du réveil").as_ref() {
+            wake();
         }
-        let dir = crate::bridge::find_app_dir(id, &self.components_root, self.user_apps.as_deref())
-            .ok_or_else(|| format!("app {id} introuvable"))?;
-        let manifest = Manifest::from_path(dir.join("hubio.toml"))
-            .map_err(|e| format!("manifeste de {id} illisible : {e}"))?;
-        if manifest.kind != Kind::App {
-            return Err(format!("{id} n'est pas une app"));
-        }
-        let mut child = self
-            .command(&manifest)
-            .spawn()
-            .map_err(|e| format!("lancement de {id} : {e}"))?;
-        let pid = child.id();
-        // On attend la fin de l'app dans un fil à part, pour ne pas laisser de
-        // processus zombie.
-        std::thread::spawn(move || {
-            let _ = child.wait();
+        out
+    }
+
+    fn read<T>(&self, f: impl FnOnce(&ViewsState) -> T) -> T {
+        f(&self.state.lock().expect("verrou des vues"))
+    }
+
+    /// Ouvre l'app au premier plan, ou ramène devant sa vue si elle est déjà
+    /// ouverte. Renvoie l'identifiant de la vue.
+    pub fn open(&self, app_id: &str, title: &str, url: &str) -> u64 {
+        self.change(|s| {
+            if let Some(view) = s.open.iter().find(|v| v.app_id == app_id) {
+                s.focused = Some(view.id);
+                return view.id;
+            }
+            s.next_id += 1;
+            let view = AppView {
+                id: s.next_id,
+                app_id: app_id.to_owned(),
+                title: title.to_owned(),
+                url: url.to_owned(),
+            };
+            s.commands.push_back(ViewCommand::Open(view.clone()));
+            s.open.push(view);
+            s.focused = Some(s.next_id);
+            s.next_id
+        })
+    }
+
+    /// Met la vue `id` au premier plan ; faux si elle n'existe pas.
+    pub fn focus(&self, id: u64) -> bool {
+        self.change(|s| {
+            let found = s.open.iter().any(|v| v.id == id);
+            if found {
+                s.focused = Some(id);
+            }
+            found
+        })
+    }
+
+    /// Ramène l'accueil devant (les apps restent ouvertes, cachées).
+    pub fn home(&self) {
+        self.change(|s| s.focused = None);
+    }
+
+    /// Alt+Tab : l'app suivante (dans l'ordre d'ouverture), en revenant à
+    /// l'accueil après la dernière.
+    pub fn next(&self) {
+        self.change(|s| {
+            let ids: Vec<u64> = s.open.iter().map(|v| v.id).collect();
+            s.focused = match s.focused.and_then(|f| ids.iter().position(|i| *i == f)) {
+                None => ids.first().copied(),
+                Some(i) => ids.get(i + 1).copied(),
+            };
         });
-        Ok(pid)
+    }
+
+    /// Ferme la vue `id` ; faux si elle n'existe pas. L'accueil revient devant
+    /// si c'était l'app du premier plan.
+    pub fn close(&self, id: u64) -> bool {
+        self.change(|s| {
+            let Some(i) = s.open.iter().position(|v| v.id == id) else {
+                return false;
+            };
+            s.open.remove(i);
+            if s.focused == Some(id) {
+                s.focused = None;
+            }
+            s.commands.push_back(ViewCommand::Close(id));
+            true
+        })
+    }
+
+    /// Ferme l'app du premier plan, s'il y en a une.
+    pub fn close_focused(&self) {
+        if let Some(id) = self.focused() {
+            self.close(id);
+        }
+    }
+
+    /// L'accueil dit où il affiche les apps (pixels CSS de sa page).
+    pub fn set_viewport(&self, viewport: Viewport) {
+        self.change(|s| s.viewport = Some(viewport));
+    }
+
+    pub fn viewport(&self) -> Option<Viewport> {
+        self.read(|s| s.viewport)
+    }
+
+    pub fn focused(&self) -> Option<u64> {
+        self.read(|s| s.focused)
+    }
+
+    pub fn list(&self) -> Vec<AppView> {
+        self.read(|s| s.open.clone())
+    }
+
+    /// Les commandes en attente, pour le moteur.
+    pub fn take_commands(&self) -> Vec<ViewCommand> {
+        self.state
+            .lock()
+            .expect("verrou des vues")
+            .commands
+            .drain(..)
+            .collect()
+    }
+
+    /// La liste des fenêtres pour le basculeur : l'accueil (id 0), puis les
+    /// apps, au format de la socket du compositeur.
+    pub fn windows_json(&self) -> Vec<Value> {
+        self.read(|s| {
+            std::iter::once(json!({
+                "id": 0, "title": "Hubio", "app_id": "org.hubio.shell",
+                "home": true, "focused": s.focused.is_none(),
+            }))
+            .chain(s.open.iter().map(|v| {
+                json!({
+                    "id": v.id, "title": v.title, "app_id": v.app_id,
+                    "home": false, "focused": s.focused == Some(v.id),
+                })
+            }))
+            .collect()
+        })
     }
 }
 
@@ -241,12 +380,6 @@ fn battery(dir: &Path) -> Option<Battery> {
     })
 }
 
-/// Réponse vide quand il n'y a pas de compositeur : l'accueil masque alors le
-/// basculeur.
-pub fn no_windows() -> Value {
-    json!({ "ok": true, "available": false, "windows": [] })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,35 +441,66 @@ mod tests {
     }
 
     #[test]
-    fn commande_de_lancement() {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let launcher = Launcher {
-            exe: "/usr/bin/hubio-shell".into(),
-            engine: "servo".into(),
-            components_root: repo.join("components"),
-            socket: Some("/run/hubio/hubio.sock".into()),
-            user_apps: None,
-        };
-        let manifest =
-            Manifest::from_path(repo.join("components/org.hubio.hello/hubio.toml")).unwrap();
-        let command = launcher.command(&manifest);
-        let args: Vec<String> = command
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert!(args.windows(2).any(|w| w == ["--app", "org.hubio.hello"]));
-        assert!(
-            args.windows(2)
-                .any(|w| w == ["--url", "hubio://app/org.hubio.hello/index.html"])
+    fn les_apps_dans_le_moteur_du_shell() {
+        let views = Views::new();
+        assert_eq!(views.focused(), None);
+        let notes = views.open(
+            "org.hubio.notes",
+            "Notes",
+            "hubio://app/org.hubio.notes/index.html",
         );
-        // L'app reçoit la socket du cœur, pour ses outils (hubio://api/).
-        assert!(
-            args.windows(2)
-                .any(|w| w == ["--socket", "/run/hubio/hubio.sock"])
+        let hello = views.open(
+            "org.hubio.hello",
+            "Bonjour",
+            "hubio://app/org.hubio.hello/index.html",
         );
-        // Un agent ou un identifiant douteux ne se lance pas.
-        assert!(launcher.launch("org.hubio.file-sorter").is_err());
-        assert!(launcher.launch("../etc").is_err());
+        assert_eq!((notes, hello), (1, 2));
+        assert_eq!(views.focused(), Some(hello));
+        // Rouvrir une app déjà ouverte la ramène devant, sans nouvelle vue.
+        assert_eq!(views.open("org.hubio.notes", "Notes", "x"), notes);
+        assert_eq!(views.focused(), Some(notes));
+        let commands = views.take_commands();
+        assert_eq!(commands.len(), 2);
+        assert!(matches!(&commands[0], ViewCommand::Open(v) if v.app_id == "org.hubio.notes"));
+        assert!(views.take_commands().is_empty());
+
+        // Alt+Tab : Notes → Bonjour → accueil → Notes.
+        views.next();
+        assert_eq!(views.focused(), Some(hello));
+        views.next();
+        assert_eq!(views.focused(), None);
+        views.next();
+        assert_eq!(views.focused(), Some(notes));
+
+        let windows = views.windows_json();
+        assert_eq!(windows.len(), 3);
+        assert_eq!(windows[0]["home"], true);
+        assert_eq!(windows[1]["focused"], true);
+
+        views.home();
+        assert_eq!(views.focused(), None);
+        assert!(views.focus(hello));
+        assert!(!views.focus(99));
+        assert!(views.close(hello));
+        assert_eq!(views.focused(), None, "l'accueil revient devant");
+        assert!(!views.close(hello));
+        assert_eq!(views.take_commands(), vec![ViewCommand::Close(hello)]);
+        assert_eq!(views.list().len(), 1);
+    }
+
+    #[test]
+    fn le_moteur_est_reveille() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let views = Views::new();
+        let count = Arc::new(AtomicUsize::new(0));
+        let c = Arc::clone(&count);
+        views.set_waker(move || {
+            c.fetch_add(1, Ordering::SeqCst);
+        });
+        views.open("org.hubio.notes", "Notes", "u");
+        views.home();
+        assert_eq!(count.load(Ordering::SeqCst), 2);
     }
 
     #[test]

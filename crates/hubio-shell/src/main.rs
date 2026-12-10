@@ -7,10 +7,11 @@
 //! ```
 //!
 //! `--embedded-core` fait tourner un cœur dans le processus (développement).
-//! `--app ID` ouvre une fenêtre d'app : la page n'a accès qu'aux fichiers de
-//! l'app et aux outils de fichiers permis par son `hubio.toml`
-//! (`hubio://api/`, par la socket du cœur si elle répond). C'est ainsi que
-//! l'accueil lance chaque app, dans sa propre fenêtre.
+//! Les apps ouvertes depuis l'accueil tournent dans le même moteur que lui,
+//! une WebView par app (voir `session.rs`). `--app ID` ouvre une app seule,
+//! dans sa propre fenêtre, pour la mettre au point : la page n'a accès qu'aux
+//! fichiers de l'app et aux outils permis par son `hubio.toml`
+//! (`hubio://api/`, par la socket du cœur si elle répond).
 //! `--user-apps` : le dossier des apps générées par les agents (écrit par le
 //! cœur, `hubiod --user-apps`), que le shell lance et sert comme les autres.
 
@@ -22,9 +23,14 @@ use hubio_core::audit::AuditLog;
 use hubio_core::client::CoreClient;
 use hubio_core::policy::Policy;
 use hubio_shell::bridge::{Bridge, CoreLink};
-use hubio_shell::session::{Compositor, Launcher};
+use hubio_shell::session::Compositor;
 
 fn main() -> anyhow::Result<()> {
+    // Le mode multiprocessus de Servo relance ce binaire pour chaque
+    // processus de contenu (une app = un processus).
+    if hubio_shell::engine::run_content_process_if_asked() {
+        return Ok(());
+    }
     let mut engine = hubio_shell::engine::available()[0].to_owned();
     let mut socket = hubio_core::client::default_socket();
     let mut embedded = false;
@@ -81,13 +87,6 @@ fn main() -> anyhow::Result<()> {
         return engine.run(&url, bridge);
     }
 
-    let launcher = Launcher {
-        exe: std::env::current_exe()?,
-        engine: engine.clone(),
-        components_root: std::path::absolute(&components)?,
-        socket: (!embedded).then(|| socket.clone()),
-        user_apps: user_apps.as_ref().map(std::path::absolute).transpose()?,
-    };
     let link = if embedded {
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         core.load_components(&components)?;
@@ -106,7 +105,7 @@ fn main() -> anyhow::Result<()> {
     let bridge = Arc::new(
         Bridge::new(link, ui, components)
             .with_user_apps(user_apps)
-            .with_session(launcher, Compositor::from_env()),
+            .with_compositor(Compositor::from_env()),
     );
     let engine = hubio_shell::engine::by_name(&engine)?;
     eprintln!("hubio-shell : moteur {}, départ {url}", engine.name());

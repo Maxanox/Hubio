@@ -1,36 +1,44 @@
 <script lang="ts">
-	// Le basculeur : les apps ouvertes, en bas de l'accueil. Un clic ramène une
-	// app devant, la croix lui demande de se fermer. Hors du compositeur Hubio
-	// (en fenêtre sous WSL, par exemple), il n'y a pas de fenêtres à gérer.
+	// Le basculeur : l'accueil et les apps ouvertes, toujours visible en bas
+	// (le shell affiche les apps au-dessus, dans la zone centrale). Un clic
+	// ramène une app devant, la croix la ferme.
 	import type { WindowInfo } from '#lib';
 	import AppIcon from './AppIcon.svelte';
 	import XIcon from '@lucide/svelte/icons/x';
+	import HouseIcon from '@lucide/svelte/icons/house';
 	import { ink } from '#lib/palette.js';
 
 	let {
 		available,
 		windows,
 		onfocus,
-		onclose
+		onclose,
+		onhome
 	}: {
 		available: boolean;
 		windows: WindowInfo[];
 		onfocus: (w: WindowInfo) => void;
 		onclose: (w: WindowInfo) => void;
+		onhome: () => void;
 	} = $props();
 
 	const apps = $derived(windows.filter((w) => !w.home));
+	const surAccueil = $derived(!windows.some((w) => w.focused && !w.home));
 </script>
 
 <footer class="dock">
+	<button class="fenetre corps accueil" class:actif={surAccueil} onclick={onhome} title="Revenir à l'accueil">
+		<HouseIcon class="size-3.5" color={ink.muted} />
+		<span>Accueil</span>
+	</button>
 	{#if !available}
-		<span class="note">Les fenêtres ne sont gérées que dans le compositeur Hubio.</span>
+		<span class="note">Ce shell ne gère pas les apps.</span>
 	{:else if apps.length === 0}
 		<span class="note">Aucune app ouverte.</span>
 	{:else}
 		<ul class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
 			{#each apps as w (w.id)}
-				<li class="fenetre">
+				<li class="fenetre" class:actif={w.focused}>
 					<button class="corps" onclick={() => onfocus(w)} title="Afficher {w.title || w.app_id}">
 						<AppIcon id={w.app_id} kind="app" size="xs" />
 						<span class="truncate">{w.title || w.app_id || 'Sans titre'}</span>
@@ -75,6 +83,14 @@
 	}
 	.fenetre:hover {
 		background: var(--hb-surface-hover);
+	}
+	.fenetre.actif {
+		border-color: var(--hb-accent);
+		background: var(--hb-surface-hover);
+	}
+	.accueil {
+		flex: none;
+		padding: 0 0.6rem;
 	}
 	.corps {
 		display: flex;

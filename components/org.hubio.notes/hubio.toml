@@ -1,7 +1,7 @@
 # App de référence : des notes en Markdown, rangées dans ~/Documents/Notes.
 # Voir docs/ecrire-une-app.md, qui la prend pour exemple.
 #
-# Les droits de l'app sont ceux-ci, et rien d'autre : sa fenêtre ne voit que
+# Les droits de l'app sont ceux-ci, et rien d'autre : sa vue ne voit que
 # ses propres fichiers (hubio://app/org.hubio.notes/…) et, par hubio://api/,
 # les outils de fichiers dans ~/Documents/Notes. Le cœur vérifie chaque appel
 # contre cette liste et audite les écritures au nom de l'app.

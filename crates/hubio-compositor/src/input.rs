@@ -129,6 +129,11 @@ impl Hubio {
                 match key_state {
                     KeyState::Pressed => {
                         if let Some(action) = shortcut(mods, handle.modified_sym()) {
+                            // Le shell gère lui-même ses apps (une WebView par
+                            // app) : quand il est devant, il reçoit ces raccourcis.
+                            if state.shell_handles(&action) {
+                                return FilterResult::Forward;
+                            }
                             state.suppressed_keys.push(keycode);
                             return FilterResult::Intercept(action);
                         }
@@ -152,6 +157,20 @@ impl Hubio {
         {
             self.run_action(action);
         }
+    }
+
+    /// Vrai si le raccourci revient au shell : sa fenêtre (reconnue à son
+    /// pid) est au premier plan, et c'est à lui de basculer entre ses apps.
+    /// Les apps invitées restent atteignables par le basculeur de l'accueil.
+    fn shell_handles(&self, action: &Action) -> bool {
+        let Some(pid) = self.shell_pid else {
+            return false;
+        };
+        let top = self.space.elements().next_back();
+        if top.and_then(|w| self.window_pid(w)) != Some(pid as i32) {
+            return false;
+        }
+        matches!(action, Action::Home | Action::CloseTop | Action::NextWindow)
     }
 
     fn run_action(&mut self, action: Action) {

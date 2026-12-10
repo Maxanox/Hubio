@@ -16,7 +16,7 @@ range ces threads par état. On y revient avec <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<k
 | Apps | Les apps (`kind = "app"`), en tuiles de taille fixe. Une pastille verte marque une app déjà ouverte ; « à approuver » marque une app générée dont les droits attendent ton accord (un clic ouvre le panneau de ses droits, voir [apps-generees.md](apps-generees.md)) |
 | Threads | Les tâches menées par les agents, par état : **T'attendent** (un accord ou du budget, avec « Autoriser » sur place), **En cours**, **Inactifs** (en pause), **Résolus** (les cinq derniers). Un clic ouvre le fil du thread |
 | Fil d'un thread | Panneau par-dessus l'accueil : ce que l'agent a fait, les accords qu'il attend (avec les étapes d'un plan), mettre en pause, arrêter, annuler ses écritures |
-| Basculeur | En bas : les apps ouvertes. Un clic ramène l'app devant, la croix la ferme |
+| Basculeur | En bas, toujours visible : « Accueil » et les apps ouvertes. Un clic ramène l'app devant, la croix la ferme |
 
 Les agents ne sont pas des apps : ils sont natifs, n'ont pas de fenêtre et
 apparaissent comme les destinataires des threads. La page Activité
@@ -51,25 +51,65 @@ Les agents se gèrent depuis **Activité → Gérer les agents** : voir leurs
 droits et leurs instructions, en créer, les modifier, les supprimer. Voir
 [gerer-agents.md](gerer-agents.md). Apps, agents et services ensemble : [composants.md](composants.md).
 
-## Une fenêtre par app, isolée
+## Toutes les apps dans le même moteur
 
-Lancer une app, c'est relancer `hubio-shell` avec `--app <id>` :
+Les apps tournent dans **le même moteur Web que l'accueil** : une WebView de
+la même instance Servo par app, dans la même fenêtre (décision 17 dans
+[decisions.md](decisions.md)). Ouvrir une app, c'est créer sa WebView ; le
+shell l'affiche dans la zone centrale de l'accueil, entre la barre système et
+le basculeur, qui restent visibles. Un clic sur la barre système, le bouton
+**Accueil** du basculeur ou <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>
+ramènent l'accueil ; <kbd>Alt</kbd>+<kbd>Tab</kbd> (ou
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>N</kbd>) passe à l'app suivante ;
+<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd> ferme celle du premier plan. Une
+app cachée reste ouverte et garde son état.
+
+![Notes ouverte dans le shell, sous la barre système et au-dessus du basculeur](img/apps-moteur-unique-servo-2026-12-10.webp)
+
+- **Une origine et un pont par app.** Chaque WebView a son propre délégué,
+  qui porte son propre pont (`Bridge::app_bridge`) : le rôle d'une page est
+  attaché à sa WebView, pas à l'adresse qu'elle demande. Une app ne voit que
+  ses propres fichiers (`hubio://app/<son id>/…`), le thème, le SDK et ses
+  outils : ni les méthodes du cœur, ni la session, ni les autres apps, même
+  si elle navigue vers `hubio://ui/`. L'app « Bonjour Hubio » le vérifie en
+  essayant d'appeler le cœur, et affiche « accès au cœur refusé, comme prévu ».
+- **Un processus de contenu par app.** Servo tourne en mode multiprocessus :
+  il relance `hubio-shell --content-process` pour chaque WebView. Le
+  JavaScript d'une app ne tourne pas dans le processus du shell, et le
+  plantage d'une app n'emporte pas les autres. `HUBIO_SERVO_SINGLE_PROCESS=1`
+  revient à un seul processus (pour déboguer). Ces processus n'ont pas encore de bac à
+  sable : ils protègent des plantages (une app qui plante est fermée, les
+  autres continuent), pas d'un contenu malveillant.
+- **Pas de Web tiers.** Toute requête hors `hubio://` (sauf les adresses
+  locales `data:`, `blob:`, `about:`) reçoit un refus, et une page ne peut pas
+  naviguer hors de son domaine : l'accueil reste dans `hubio://`, une app
+  dans `hubio://app/<son id>/`.
+- **Le dessin.** L'accueil peint dans un tampon de la taille de la fenêtre,
+  les apps dans un tampon commun de la taille de leur zone (une WebView a
+  toujours la taille de son tampon, et seule l'app du premier plan y est
+  visible). Le shell recopie l'accueil puis l'app dans la fenêtre. La souris
+  va à la page sous le pointeur, le clavier à l'app du premier plan.
+- **Mémoire** (mesurée sous Xvfb, rendu logiciel, PSS de tous les processus
+  du shell) :
+
+  | | Accueil seul | + Notes | + Bonjour Hubio | + une app générée |
+  |---|---|---|---|---|
+  | Avant (un processus et une fenêtre par app) | 263 Mo | 433 Mo | 555 Mo | 654 Mo |
+  | Moteur unique | 298 Mo | 407 Mo | 409 Mo | 439 Mo |
+
+  La première app coûte encore environ 110 Mo (son tampon et le moteur de
+  rendu des apps) ; les suivantes, 2 à 30 Mo.
+
+Les fenêtres Wayland ne servent plus qu'aux futures apps Linux invitées :
+le compositeur les gère, et elles s'ajoutent au basculeur. Quand le shell est
+au premier plan, le compositeur lui laisse les raccourcis (Alt+Tab seulement
+s'il n'y a pas d'app invitée). Pour mettre au point une app seule, dans sa
+propre fenêtre :
 
 ```text
-hubio-shell --engine servo --components … --app org.hubio.hello \
+hubio-shell --engine servo --components components --app org.hubio.hello \
             --url hubio://app/org.hubio.hello/index.html
 ```
-
-Le compositeur affiche cette nouvelle fenêtre en plein écran, par-dessus
-l'accueil. Le titre de la fenêtre est le nom de l'app et son `app_id` Wayland
-est l'identifiant du composant, ce qui permet au basculeur de les reconnaître.
-
-Une fenêtre d'app ne voit que ses propres fichiers (`hubio://app/<son id>/…`)
-et ses outils (voir plus bas) : ni les méthodes du cœur, ni la session, ni les
-autres apps. L'app « Bonjour Hubio » le vérifie en essayant d'appeler le
-cœur, et affiche « accès au cœur refusé, comme prévu ».
-
-![L'app Bonjour Hubio dans sa propre fenêtre](img/app-servo-2026-12-10.webp)
 
 Une app parle au cœur par une seule porte, `hubio://api/<outil>` : les outils
 de fichiers, dans la limite des capabilities de son `hubio.toml`, au nom de
@@ -85,13 +125,14 @@ Seul l'accueil peut appeler ces adresses (code : `crates/hubio-shell/src/session
 | Adresse | Réponse |
 |---|---|
 | `hubio://shell/system` | Nom de la machine, durée depuis le démarrage, réseau, batterie, présence du compositeur (lus dans `/proc` et `/sys`) |
-| `hubio://shell/launch?id=<app>` | Ouvre l'app dans une nouvelle fenêtre (refusé pour un agent ou un service) |
-| `hubio://shell/windows` | Les fenêtres ouvertes ; `available: false` hors du compositeur Hubio |
-| `hubio://shell/focus?id=<n>` | Met la fenêtre au premier plan |
-| `hubio://shell/close?id=<n>` | Ferme la fenêtre |
+| `hubio://shell/launch?id=<app>` | Ouvre l'app au premier plan, ou la ramène devant si elle est déjà ouverte (refusé pour un agent ou un service) ; renvoie sa vue |
+| `hubio://shell/windows` | L'accueil (id 0) et les apps ouvertes, puis les fenêtres des apps Linux invitées (`guest: true`, id décalé de 2^40) |
+| `hubio://shell/focus?id=<n>` | Met l'app au premier plan (0 : l'accueil) |
+| `hubio://shell/close?id=<n>` | Ferme l'app |
 | `hubio://shell/home` | Ramène l'accueil devant |
+| `hubio://shell/viewport?x=&y=&w=&h=` | La zone où le shell affiche les apps, en pixels CSS de la page de l'accueil (l'accueil la redéclare quand la fenêtre change de taille) |
 
-Les quatre dernières passent par la socket de contrôle du compositeur (voir
+Les apps invitées passent par la socket de contrôle du compositeur (voir
 [compositeur.md](compositeur.md#la-socket-de-contrôle)).
 
 ## Particularités de Servo 0.8

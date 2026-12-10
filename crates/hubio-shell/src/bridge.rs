@@ -7,30 +7,37 @@
 //!   SvelteKit, `ui/build`). Un chemin sans extension introuvable renvoie
 //!   `index.html`, pour le routage côté client de SvelteKit.
 //! - `hubio://app/<id du composant>/<chemin>` sert les fichiers d'une app.
-//! - `hubio://shell/<action>` : la session de l'accueil (lancer une app, lister
-//!   et basculer les fenêtres, état de la machine). Voir [`crate::session`].
+//! - `hubio://shell/<action>` : la session de l'accueil (ouvrir une app, lister
+//!   et basculer les apps ouvertes, état de la machine). Voir [`crate::session`].
 //!
 //! - `hubio://api/<outil>?params=<JSON encodé>` : une fenêtre d'app appelle un
 //!   outil de fichiers (méthode `app_tool` du cœur), dans la limite des
 //!   capabilities de son `hubio.toml`.
 //!
-//! Le pont a un rôle. L'accueil (`hubio://ui/`) a tout. Une fenêtre d'app
-//! (`hubio-shell --app <id>`) ne voit que ses propres fichiers et
-//! `hubio://api/` : ni les méthodes du cœur, ni la session, ni les autres apps.
-//! C'est le pont, pas la page, qui dit au cœur de quelle app vient l'appel.
+//! Le pont a un rôle. L'accueil (`hubio://ui/`) a tout. Une app ne voit que
+//! ses propres fichiers et `hubio://api/` : ni les méthodes du cœur, ni la
+//! session, ni les autres apps. Toutes les apps tournent dans le moteur de
+//! l'accueil, une WebView par app, et chaque WebView a son propre pont
+//! (voir [`Bridge::app_bridge`]) : le rôle est attaché à la WebView, pas à
+//! l'URL demandée. C'est le pont, pas la page, qui dit au cœur de quelle app
+//! vient l'appel.
 //!
 //! Seulement GET : l'interception de Servo ne donne pas le corps des requêtes.
 //! Ce pont ne doit servir qu'à l'interface écrite par Hubio, jamais au Web tiers.
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use hubio_core::Core;
 use hubio_core::client::CoreClient;
 use hubio_core::protocol::{Request, Response};
 use serde_json::json;
 
-use crate::session::{Compositor, Launcher, SystemInfo, no_windows};
+use crate::session::{Compositor, SystemInfo, Viewport, Views};
+
+/// Décalage des identifiants des fenêtres invitées (compositeur) dans la
+/// liste du basculeur, pour ne pas les confondre avec les vues du shell.
+pub const GUEST: u64 = 1 << 40;
 
 /// Méthodes du cœur ouvertes à l'interface.
 pub const UI_METHODS: &[&str] = &[
@@ -87,6 +94,11 @@ impl BridgeResponse {
     fn error(status: u16, msg: impl std::fmt::Display) -> Self {
         Self::json(status, &Response::err(msg))
     }
+
+    /// Une requête refusée (403).
+    pub fn forbidden(msg: impl std::fmt::Display) -> Self {
+        Self::error(403, msg)
+    }
 }
 
 /// Lien vers le cœur : par la socket de `hubiod`, ou un cœur dans le processus
@@ -109,8 +121,9 @@ impl CoreLink {
 enum Role {
     /// L'accueil : le cœur, la session, toutes les apps.
     Home {
-        core: Mutex<CoreLink>,
-        launcher: Option<Launcher>,
+        core: Arc<Mutex<CoreLink>>,
+        /// Les apps ouvertes dans le moteur du shell.
+        views: Arc<Views>,
         compositor: Compositor,
     },
     /// Une fenêtre d'app : ses propres fichiers, et `hubio://api/` (les
@@ -120,7 +133,9 @@ enum Role {
         name: String,
         /// Le dossier de l'app (du système ou générée).
         dir: PathBuf,
-        core: Option<Mutex<CoreLink>>,
+        /// Le lien de l'accueil, partagé : chaque appel porte l'id de l'app,
+        /// fixé par ce pont.
+        core: Option<Arc<Mutex<CoreLink>>>,
     },
 }
 
@@ -150,8 +165,8 @@ impl Bridge {
     ) -> Self {
         Self {
             role: Role::Home {
-                core: Mutex::new(core),
-                launcher: None,
+                core: Arc::new(Mutex::new(core)),
+                views: Arc::new(Views::new()),
                 compositor: Compositor::none(),
             },
             ui_root: ui_root.into(),
@@ -166,18 +181,35 @@ impl Bridge {
         self
     }
 
-    /// L'accueil peut lancer des apps (`launcher`) et parler au compositeur.
-    pub fn with_session(mut self, new_launcher: Launcher, new_compositor: Compositor) -> Self {
-        if let Role::Home {
-            launcher,
-            compositor,
-            ..
-        } = &mut self.role
-        {
-            *launcher = Some(new_launcher);
+    /// L'accueil parle au compositeur (pour les apps Linux invitées).
+    pub fn with_compositor(mut self, new_compositor: Compositor) -> Self {
+        if let Role::Home { compositor, .. } = &mut self.role {
             *compositor = new_compositor;
         }
         self
+    }
+
+    /// Les apps ouvertes, si ce pont est celui de l'accueil.
+    pub fn views(&self) -> Option<Arc<Views>> {
+        match &self.role {
+            Role::Home { views, .. } => Some(Arc::clone(views)),
+            Role::App { .. } => None,
+        }
+    }
+
+    /// Le pont de la WebView de l'app `id`, ouverte depuis l'accueil : ses
+    /// fichiers, et ses outils par le lien de l'accueil vers le cœur, au nom
+    /// de l'app. Réservé au pont de l'accueil.
+    pub fn app_bridge(&self, id: &str) -> anyhow::Result<Self> {
+        let Role::Home { core, .. } = &self.role else {
+            anyhow::bail!("seul l'accueil ouvre des apps");
+        };
+        Self::for_app_linked(
+            id,
+            self.components_root.clone(),
+            self.user_apps.clone(),
+            Some(Arc::clone(core)),
+        )
     }
 
     /// Le pont d'une fenêtre d'app : les fichiers de l'app `id`, et ses
@@ -198,6 +230,16 @@ impl Bridge {
         user_apps: Option<PathBuf>,
         core: Option<CoreLink>,
     ) -> anyhow::Result<Self> {
+        let core = core.map(|c| Arc::new(Mutex::new(c)));
+        Self::for_app_linked(id, components_root, user_apps, core)
+    }
+
+    fn for_app_linked(
+        id: &str,
+        components_root: impl Into<PathBuf>,
+        user_apps: Option<PathBuf>,
+        core: Option<Arc<Mutex<CoreLink>>>,
+    ) -> anyhow::Result<Self> {
         let components_root = components_root.into();
         let dir = find_app_dir(id, &components_root, user_apps.as_deref())
             .ok_or_else(|| anyhow::anyhow!("app {id} introuvable"))?;
@@ -211,7 +253,7 @@ impl Bridge {
                 id: id.to_owned(),
                 name: manifest.name,
                 dir,
-                core: core.map(Mutex::new),
+                core,
             },
             ui_root: PathBuf::new(),
             components_root,
@@ -283,54 +325,136 @@ impl Bridge {
     }
 
     /// `hubio://shell/<action>?id=…` : la session de l'accueil.
+    ///
+    /// Les apps Hubio sont des vues du moteur du shell (identifiants 1, 2…,
+    /// l'accueil étant 0). Les fenêtres des apps Linux invitées, gérées par
+    /// le compositeur, s'y ajoutent avec un identifiant décalé de [`GUEST`].
     fn shell_call(&self, action: &str, query: &str) -> BridgeResponse {
         let Role::Home {
-            launcher,
-            compositor,
-            ..
+            views, compositor, ..
         } = &self.role
         else {
             return BridgeResponse::error(403, "réservé à l'accueil");
         };
         let id = query_param(query, "id");
-        let compositor_call = |request: serde_json::Value| match compositor.request(&request) {
-            None => BridgeResponse::json(200, &no_windows()),
-            Some(Ok(answer)) => {
-                let ok = answer["ok"].as_bool().unwrap_or(false);
-                let mut answer = answer;
-                answer["available"] = json!(true);
-                BridgeResponse::json(if ok { 200 } else { 422 }, &answer)
-            }
-            Some(Err(e)) => BridgeResponse::error(502, e),
-        };
         let window_id = || id.as_deref().and_then(|i| i.parse::<u64>().ok());
+        // Ramène la fenêtre du shell devant les apps invitées, s'il y en a.
+        let shell_to_front = || {
+            let _ = compositor.request(&json!({ "op": "home" }));
+        };
+        let ok = || BridgeResponse::json(200, &json!({ "ok": true }));
         match action {
             "system" => {
                 let info = SystemInfo::read(compositor.request(&json!({"op":"list"})).is_some());
                 BridgeResponse::json(200, &json!({ "ok": true, "result": info }))
             }
             "launch" => {
-                let Some(launcher) = launcher else {
-                    return BridgeResponse::error(503, "ce shell ne lance pas d'apps");
-                };
                 let Some(id) = id else {
                     return BridgeResponse::error(400, "id manquant");
                 };
-                match launcher.launch(&id) {
-                    Ok(pid) => {
-                        BridgeResponse::json(200, &json!({ "ok": true, "result": { "pid": pid } }))
+                match self.app_entry(&id) {
+                    Ok((title, url)) => {
+                        let view = views.open(&id, &title, &url);
+                        shell_to_front();
+                        BridgeResponse::json(
+                            200,
+                            &json!({ "ok": true, "result": { "view": view } }),
+                        )
                     }
                     Err(e) => BridgeResponse::error(422, e),
                 }
             }
-            "windows" => compositor_call(json!({ "op": "list" })),
-            "home" => compositor_call(json!({ "op": "home" })),
-            "focus" | "close" => match window_id() {
-                Some(window) => compositor_call(json!({ "op": action, "id": window })),
-                None => BridgeResponse::error(400, "id de fenêtre manquant"),
-            },
+            "windows" => {
+                let mut windows = views.windows_json();
+                if let Some(Ok(answer)) = compositor.request(&json!({ "op": "list" })) {
+                    let guests = answer["windows"].as_array().cloned().unwrap_or_default();
+                    windows.extend(guests.into_iter().filter(|w| w["home"] != true).map(
+                        |mut w| {
+                            w["id"] = json!(w["id"].as_u64().unwrap_or(0) + GUEST);
+                            w["guest"] = json!(true);
+                            w
+                        },
+                    ));
+                }
+                BridgeResponse::json(
+                    200,
+                    &json!({ "ok": true, "available": true, "windows": windows }),
+                )
+            }
+            "home" => {
+                views.home();
+                shell_to_front();
+                ok()
+            }
+            "focus" | "close" => {
+                let Some(window) = window_id() else {
+                    return BridgeResponse::error(400, "id de fenêtre manquant");
+                };
+                if window >= GUEST {
+                    return match compositor.request(&json!({ "op": action, "id": window - GUEST }))
+                    {
+                        None => BridgeResponse::error(404, "pas de compositeur"),
+                        Some(Ok(answer)) if answer["ok"] == true => ok(),
+                        Some(Ok(answer)) => BridgeResponse::json(422, &answer),
+                        Some(Err(e)) => BridgeResponse::error(502, e),
+                    };
+                }
+                let done = match (action, window) {
+                    ("focus", 0) => {
+                        views.home();
+                        true
+                    }
+                    ("focus", w) => views.focus(w),
+                    (_, w) => views.close(w),
+                };
+                if !done {
+                    return BridgeResponse::error(404, format!("pas de fenêtre {window}"));
+                }
+                shell_to_front();
+                ok()
+            }
+            "viewport" => {
+                let number = |k: &str| {
+                    query_param(query, k)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && *v >= 0.0)
+                };
+                match (number("x"), number("y"), number("w"), number("h")) {
+                    (Some(x), Some(y), Some(width), Some(height))
+                        if width >= 1.0 && height >= 1.0 =>
+                    {
+                        views.set_viewport(Viewport {
+                            x,
+                            y,
+                            width,
+                            height,
+                        });
+                        ok()
+                    }
+                    _ => BridgeResponse::error(400, "x, y, w et h attendus (pixels CSS)"),
+                }
+            }
             other => BridgeResponse::error(404, format!("action inconnue : {other}")),
         }
+    }
+
+    /// Le nom et l'adresse de départ de l'app `id` ; refusé pour un agent,
+    /// un service ou un identifiant douteux.
+    fn app_entry(&self, id: &str) -> Result<(String, String), String> {
+        if id.parse::<hubio_manifest::ComponentId>().is_err() {
+            return Err(format!("identifiant de composant invalide : {id}"));
+        }
+        let dir = find_app_dir(id, &self.components_root, self.user_apps.as_deref())
+            .ok_or_else(|| format!("app {id} introuvable"))?;
+        let manifest = hubio_manifest::Manifest::from_path(dir.join("hubio.toml"))
+            .map_err(|e| format!("manifeste de {id} illisible : {e}"))?;
+        if manifest.kind != hubio_manifest::Kind::App {
+            return Err(format!("{id} n'est pas une app"));
+        }
+        Ok((
+            manifest.name,
+            format!("hubio://app/{id}/{}", manifest.entry),
+        ))
     }
 
     fn core_call(&self, method: &str, query: &str) -> BridgeResponse {
@@ -383,7 +507,12 @@ fn call(core: &Mutex<CoreLink>, request: Request) -> BridgeResponse {
 /// `hubio://api/<outil>?params=…` depuis une fenêtre d'app : la méthode
 /// `app_tool` du cœur, au nom de l'app `app` (fixé par le pont, jamais par la
 /// page). Le cœur vérifie les capabilities déclarées par l'app.
-fn app_tool(core: Option<&Mutex<CoreLink>>, app: &str, tool: &str, query: &str) -> BridgeResponse {
+fn app_tool(
+    core: Option<&Arc<Mutex<CoreLink>>>,
+    app: &str,
+    tool: &str,
+    query: &str,
+) -> BridgeResponse {
     let Some(core) = core else {
         return BridgeResponse::error(503, "cœur injoignable : cette fenêtre n'a pas d'outils");
     };
@@ -433,7 +562,7 @@ fn serve_sdk(path: &str) -> BridgeResponse {
 /// - `threads` : les threads (méthode `app_tasks`), si elle détient `task:*:read`.
 ///
 /// Dans les deux cas, c'est le cœur qui dit ce qui est accordé à l'app.
-fn app_system(core: Option<&Mutex<CoreLink>>, app: &str, what: &str) -> BridgeResponse {
+fn app_system(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, what: &str) -> BridgeResponse {
     let Some(core) = core else {
         return BridgeResponse::error(503, "cœur injoignable : cette fenêtre n'a pas de données");
     };
@@ -800,17 +929,120 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         let (b, _ui) = bridge();
         let r = b.handle("hubio://shell/windows");
         assert_eq!(r.status, 200);
-        assert_eq!(json(&r)["available"], false);
+        assert_eq!(json(&r)["available"], true);
+        assert_eq!(
+            json(&r)["windows"].as_array().unwrap().len(),
+            1,
+            "l'accueil seul"
+        );
         let r = b.handle("hubio://shell/system");
         assert_eq!(r.status, 200);
         assert_eq!(json(&r)["result"]["compositor"], false);
-        // Sans lanceur configuré : pas de lancement.
-        assert_eq!(
-            b.handle("hubio://shell/launch?id=org.hubio.hello").status,
-            503
-        );
         assert_eq!(b.handle("hubio://shell/focus").status, 400);
         assert_eq!(b.handle("hubio://shell/rm").status, 404);
+    }
+
+    #[test]
+    fn apps_open_in_the_shell_engine_with_their_own_rights() {
+        let (b, _ui) = bridge();
+        let views = b.views().unwrap();
+        // Un agent ou un identifiant douteux ne s'ouvre pas.
+        assert_eq!(
+            b.handle("hubio://shell/launch?id=org.hubio.file-sorter")
+                .status,
+            422
+        );
+        assert_eq!(b.handle("hubio://shell/launch?id=..%2Fetc").status, 422);
+        let r = b.handle("hubio://shell/launch?id=org.hubio.hello");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(json(&r)["result"]["view"], 1);
+        let opened = views.take_commands();
+        assert!(matches!(
+            &opened[..],
+            [crate::session::ViewCommand::Open(v)]
+                if v.url == "hubio://app/org.hubio.hello/index.html" && v.title == "Bonjour Hubio"
+        ));
+        let w = json(&b.handle("hubio://shell/windows"));
+        assert_eq!(w["windows"][1]["app_id"], "org.hubio.hello");
+        assert_eq!(w["windows"][1]["focused"], true);
+        assert_eq!(b.handle("hubio://shell/focus?id=0").status, 200);
+        assert_eq!(views.focused(), None);
+        assert_eq!(b.handle("hubio://shell/focus?id=1").status, 200);
+        assert_eq!(b.handle("hubio://shell/home").status, 200);
+        assert_eq!(views.focused(), None);
+        assert_eq!(b.handle("hubio://shell/focus?id=7").status, 404);
+        assert_eq!(
+            b.handle(&format!("hubio://shell/focus?id={GUEST}")).status,
+            404
+        );
+        assert_eq!(
+            b.handle("hubio://shell/viewport?x=0&y=48&w=1280&h=700")
+                .status,
+            200
+        );
+        assert_eq!(views.viewport().unwrap().y, 48.0);
+        assert_eq!(
+            b.handle("hubio://shell/viewport?x=0&y=0&w=0&h=1").status,
+            400
+        );
+
+        // La WebView de l'app a son propre pont : le rôle d'une app, quelle
+        // que soit l'URL que sa page demande.
+        let app = b.app_bridge("org.hubio.hello").unwrap();
+        assert_eq!(app.window_identity().1, "org.hubio.hello");
+        assert_eq!(
+            app.handle("hubio://app/org.hubio.hello/index.html").status,
+            200
+        );
+        assert_eq!(app.handle("hubio://core/ping").status, 403);
+        assert_eq!(
+            app.handle("hubio://shell/launch?id=org.hubio.notes").status,
+            403
+        );
+        assert_eq!(
+            app.handle("hubio://shell/viewport?x=0&y=0&w=9&h=9").status,
+            403
+        );
+        assert_eq!(app.handle("hubio://ui/").status, 403);
+        assert_eq!(
+            app.handle("hubio://app/org.hubio.notes/index.html").status,
+            403
+        );
+        assert!(
+            app.app_bridge("org.hubio.notes").is_err(),
+            "une app n'ouvre pas d'app"
+        );
+        assert!(b.app_bridge("org.hubio.file-sorter").is_err());
+
+        assert_eq!(b.handle("hubio://shell/close?id=1").status, 200);
+        assert_eq!(b.handle("hubio://shell/close?id=1").status, 404);
+    }
+
+    #[test]
+    fn apps_share_the_home_link_but_call_in_their_own_name() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let home = tempfile::tempdir().unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(repo.join("components")).unwrap();
+        core.set_home(home.path()).unwrap();
+        let accueil = Bridge::new(
+            CoreLink::InProcess(Box::new(core)),
+            "ui",
+            repo.join("components"),
+        );
+        let notes = accueil.app_bridge("org.hubio.notes").unwrap();
+        let hello = accueil.app_bridge("org.hubio.hello").unwrap();
+        // {"path":"~/Documents/Notes/a.md","content":"# A"}
+        let write =
+            "%7B%22path%22%3A%22~%2FDocuments%2FNotes%2Fa.md%22%2C%22content%22%3A%22%23%20A%22%7D";
+        let r = notes.handle(&format!("hubio://api/fs_write?params={write}"));
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        // Bonjour Hubio n'a pas le droit d'écrire dans les notes.
+        let r = hello.handle(&format!("hubio://api/fs_write?params={write}"));
+        assert_eq!(r.status, 422, "{}", String::from_utf8_lossy(&r.body));
+        // L'audit nomme l'app qui a écrit.
+        let audit = json(&accueil.handle("hubio://core/audit_tail?params=%7B%22limit%22%3A50%7D"));
+        assert!(audit.to_string().contains("org.hubio.notes"), "{audit}");
     }
 
     #[test]

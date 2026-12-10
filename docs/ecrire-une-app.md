@@ -1,7 +1,7 @@
 # Écrire une app Hubio
 
 Une app Hubio est une page Web, servie depuis le dossier de son composant,
-qui s'ouvre dans **sa propre fenêtre**. Elle ne voit que ses propres fichiers
+qui s'ouvre dans le shell, **dans sa propre vue** (une WebView du même moteur que l'accueil, avec son origine `hubio://app/<id>/`). Elle ne voit que ses propres fichiers
 et les outils de fichiers que son `hubio.toml` déclare. L'exemple de
 référence est **Notes** (`components/org.hubio.notes`), une app de notes en
 Markdown : ce guide la suit pas à pas.
@@ -12,7 +12,7 @@ Markdown : ce guide la suit pas à pas.
 
 Notes sert tous les jours, et montre tout le modèle en peu de code :
 
-- une fenêtre isolée, lancée depuis l'accueil ;
+- une vue isolée (son propre pont, son propre processus de contenu), ouverte depuis l'accueil ;
 - des droits déclarés dans le manifeste, et rien d'autre : lister, lire,
   écrire et mettre à la corbeille dans `~/Documents/Notes` ;
 - un dossier **partagé avec les agents** : l'agent « Notes de dossier »
