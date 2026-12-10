@@ -1,0 +1,299 @@
+// Les hubs vus de l'interface : les types que rend le cœur (voir
+// crates/hubio-core/src/hubs.rs et docs/hubs.md), le client, puis ce que
+// l'accueil et la page d'un hub en tirent (gabarit de la vue d'ensemble,
+// accords placés sur la ressource qu'ils touchent).
+
+import { core, CoreError, type PendingRequest, type Task } from './core.js';
+
+export type MemberKind = 'file' | 'note' | 'app' | 'view' | 'agent';
+
+export interface HubMember {
+	kind: MemberKind;
+	target: string;
+}
+
+export interface Member extends HubMember {
+	added_ms: number;
+	/** `user` ou l'identifiant de l'agent. */
+	added_by: string;
+}
+
+export type BlockKind = 'member' | 'resources' | 'threads' | 'agents' | 'apps';
+export type BlockSize = 'small' | 'wide' | 'tall' | 'large';
+
+/** Un bloc de la vue d'ensemble : une donnée, que le cadre sait dessiner. */
+export interface HubBlock {
+	kind: BlockKind;
+	member?: HubMember;
+	size: BlockSize;
+}
+
+export interface HubGrant {
+	component: string;
+	capability: string;
+	granted_ms: number;
+	request?: number;
+}
+
+/** Un hub dans la liste (`list_hubs`). */
+export interface HubSummary {
+	id: string;
+	name: string;
+	description: string;
+	archived: boolean;
+	created_ms: number;
+	updated_ms: number;
+	members: number;
+	tasks: number;
+	live_tasks: number;
+	grants: number;
+}
+
+/** Un hub en entier (`get_hub`). */
+export interface Hub {
+	id: string;
+	name: string;
+	description: string;
+	archived: boolean;
+	created_ms: number;
+	updated_ms: number;
+	created_by: string;
+	members: Member[];
+	grants: HubGrant[];
+	/** Absente : l'interface propose un gabarit (`gabarit`). */
+	blocks?: HubBlock[];
+	agent_written?: boolean;
+	tasks: { id: number; description: string; state: string; agent?: string; parent?: number }[];
+}
+
+/** L'aperçu d'un fichier ou d'une note (`preview_hub_member`). */
+export interface Preview {
+	target: string;
+	exists: boolean;
+	dir?: boolean;
+	size?: number;
+	modified_ms?: number;
+	/** Le début du texte ; null pour un fichier binaire. */
+	text?: string | null;
+	truncated?: boolean;
+	entries?: { name: string; dir: boolean; size: number; modified_ms: number }[];
+	total?: number;
+	/** Le dossier a plus d'entrées que le cœur n'en parcourt. */
+	more?: boolean;
+	/** La lecture a échoué (droits, fichier spécial) : le fichier existe peut-être. */
+	error?: string;
+}
+
+async function call<T>(method: string, params?: unknown): Promise<T> {
+	const query = params === undefined ? '' : '?params=' + encodeURIComponent(JSON.stringify(params));
+	const response = await fetch('hubio://core/' + method + query);
+	const body = await response.json();
+	if (!body.ok) throw new CoreError(body.error ?? 'erreur inconnue');
+	return body.result as T;
+}
+
+export const hubs = {
+	list: (archived = false) => call<HubSummary[]>('list_hubs', { archived }),
+	get: (id: string) => call<Hub>('get_hub', { id }),
+	create: (name: string, description = '') => call<Hub>('create_hub', { name, description }),
+	update: (
+		id: string,
+		change: { name?: string; description?: string; archived?: boolean; blocks?: HubBlock[] }
+	) => call<Hub>('update_hub', { id, ...change }),
+	remove: (id: string) => call<{ deleted: string }>('delete_hub', { id }),
+	add: (id: string, member: HubMember) => call<Hub>('add_to_hub', { id, member }),
+	take: (id: string, member: HubMember) => call<Hub>('remove_from_hub', { id, member }),
+	preview: (id: string, member: HubMember) => call<Preview>('preview_hub_member', { id, member }),
+	setTaskHub: (task: number, hub?: string) =>
+		call<unknown>('set_task_hub', hub ? { task, hub } : { task }),
+	/** Une demande à Hubio dans un hub : la conversation continue du hub. */
+	ask: (hub: string, agent: string, description: string, budget = 10) =>
+		call<Task>('create_task', { description, budget, agent, hub })
+};
+
+// ---- Ce que l'on en montre ------------------------------------------------
+
+/** Le nom lisible d'un membre : le nom du fichier sans `.md`, ou celui du composant. */
+export function memberName(m: HubMember, componentName: (id: string) => string | undefined): string {
+	if (m.kind === 'file' || m.kind === 'note') {
+		const base = m.target.split('/').filter(Boolean).pop() ?? m.target;
+		return m.kind === 'note' ? base.replace(/\.md$/i, '') : base;
+	}
+	if (m.kind === 'view') {
+		const [app, view] = m.target.split('#');
+		return `${componentName(app) ?? app} · ${view}`;
+	}
+	return componentName(m.target) ?? m.target;
+}
+
+/** L'app qui ouvre un membre (une note s'ouvre dans Notes). */
+export function memberApp(m: HubMember): string | null {
+	if (m.kind === 'app') return m.target;
+	if (m.kind === 'view') return m.target.split('#')[0];
+	if (m.kind === 'note') return 'org.hubio.notes';
+	return null;
+}
+
+export const sameMember = (a?: HubMember, b?: HubMember) =>
+	!!a && !!b && a.kind === b.kind && a.target === b.target;
+
+export const memberKey = (m: HubMember) => `${m.kind}:${m.target}`;
+
+/** Les ressources : ce qui a un onglet (pas les agents, qui travaillent). */
+export const isResource = (m: HubMember) => m.kind !== 'agent';
+
+/**
+ * Le gabarit de la vue d'ensemble, quand personne ne l'a encore rangée :
+ * un bloc par fichier ou note (trois au plus, sinon une liste), les threads,
+ * puis les apps et les agents s'il y en a.
+ */
+export function gabarit(hub: Hub): HubBlock[] {
+	const fichiers = hub.members.filter((m) => m.kind === 'file' || m.kind === 'note');
+	const apps = hub.members.filter((m) => m.kind === 'app' || m.kind === 'view');
+	const agents = hub.members.filter((m) => m.kind === 'agent');
+	const blocks: HubBlock[] = [];
+	if (fichiers.length > 0 && fichiers.length <= 3) {
+		for (const m of fichiers) {
+			blocks.push({
+				kind: 'member',
+				member: { kind: m.kind, target: m.target },
+				size: m.kind === 'note' ? 'tall' : 'small'
+			});
+		}
+	} else if (fichiers.length > 3) {
+		blocks.push({ kind: 'resources', size: 'wide' });
+	}
+	blocks.push({ kind: 'threads', size: blocks.length === 0 ? 'wide' : 'small' });
+	if (apps.length > 0) blocks.push({ kind: 'apps', size: 'small' });
+	if (agents.length > 0) blocks.push({ kind: 'agents', size: 'small' });
+	return blocks;
+}
+
+/** La vue d'ensemble à dessiner : celle du hub, sinon le gabarit. */
+export const blocksOf = (hub: Hub): HubBlock[] =>
+	hub.blocks && hub.blocks.length > 0 ? hub.blocks : gabarit(hub);
+
+// ---- Les accords, sur place -----------------------------------------------
+
+/** Les chemins `~/…` qu'une demande touche (arguments, étapes d'un plan). */
+export function touchedPaths(p: PendingRequest): string[] {
+	const out: string[] = [];
+	const walk = (v: unknown, depth: number) => {
+		if (depth > 4) return;
+		if (typeof v === 'string') {
+			if (v === '~' || v.startsWith('~/')) out.push(v.replace(/\/+$/, ''));
+		} else if (Array.isArray(v)) {
+			for (const x of v) walk(x, depth + 1);
+		} else if (v && typeof v === 'object') {
+			for (const x of Object.values(v)) walk(x, depth + 1);
+		}
+	};
+	walk(p.arguments, 0);
+	// La capability fs:<chemin>:<action> dit aussi le chemin.
+	const fs = /^fs:(~[^:]*):/.exec(p.capability);
+	if (fs) out.push(fs[1].replace(/\/+$/, ''));
+	return [...new Set(out)];
+}
+
+/** Le chemin est-il le membre, ou dedans (dossier) ? */
+export function under(path: string, target: string): boolean {
+	return path === target || path.startsWith(target.replace(/\/+$/, '') + '/');
+}
+
+/** La demande touche-t-elle ce fichier ou cette note ? */
+export function touches(p: PendingRequest, m: HubMember): boolean {
+	if (m.kind !== 'file' && m.kind !== 'note') return false;
+	return touchedPaths(p).some((path) => under(path, m.target));
+}
+
+/** Les demandes d'accord qui concernent un hub : celles de ses tâches, et
+ *  celles d'un agent qui veut y écrire ou y rattacher une tâche. */
+export function pendingOf(hubId: string, tasks: Task[], pending: PendingRequest[]): PendingRequest[] {
+	const ids = new Set(tasks.filter((t) => t.hub === hubId).map((t) => t.id));
+	return pending.filter(
+		(p) =>
+			ids.has(p.task) ||
+			(typeof p.arguments?.hub === 'string' && p.arguments.hub === hubId && p.tool?.startsWith('hub_'))
+	);
+}
+
+const nom = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
+
+/** Ce que la demande ferait, en quelques mots, vu depuis la ressource. */
+export function proposal(p: PendingRequest): string {
+	const a = p.arguments ?? {};
+	const s = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : '');
+	switch (p.tool) {
+		case 'fs_write':
+		case 'fs_save':
+			return `${s('path') ? 'Écrire ' + nom(s('path')) : 'Écrire un fichier'}`;
+		case 'fs_move':
+			return s('from') ? `Déplacer ${nom(s('from'))}` : 'Déplacer un fichier';
+		case 'fs_mkdir':
+			return s('path') ? `Créer le dossier ${nom(s('path'))}` : 'Créer un dossier';
+		case 'fs_trash':
+		case 'fs_delete':
+			return s('path') ? `Mettre ${nom(s('path'))} à la corbeille` : 'Mettre à la corbeille';
+		case 'plan_propose': {
+			const n = Array.isArray(a.steps) ? a.steps.length : 0;
+			return `Un plan de ${n} action${n > 1 ? 's' : ''}`;
+		}
+		case 'hub_add':
+			return `Ranger ${nom(s('target'))} dans ce hub`;
+		case 'hub_remove':
+			return `Retirer ${nom(s('target'))} de ce hub`;
+		case 'hub_update':
+			return Array.isArray(a.blocks) ? "Ranger la vue d'ensemble" : 'Modifier ce hub';
+		case 'hub_attach_task':
+			return 'Rattacher une tâche à ce hub';
+		case 'task_delegate':
+			return s('description') || 'Lancer un thread';
+		default:
+			return p.reason;
+	}
+}
+
+/** Une durée relative courte : « 14:36 », « hier », « 3 déc. ». */
+export function quand(ms: number | undefined, now = new Date()): string {
+	if (!ms) return '';
+	const d = new Date(ms);
+	const jour = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+	const ecart = Math.round((jour(now) - jour(d)) / 86_400_000);
+	if (ecart === 0) return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+	if (ecart === 1) return 'hier';
+	return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+}
+
+/** Les lignes d'une note à montrer dans un bloc : sans la mise en forme Markdown. */
+export function noteLines(text: string, max = 14): { titre: boolean; texte: string }[] {
+	const out: { titre: boolean; texte: string }[] = [];
+	for (const brut of text.split('\n')) {
+		const ligne = brut.trim();
+		if (!ligne || /^(-{3,}|\*{3,}|```)/.test(ligne)) continue;
+		const titre = /^#{1,6}\s/.test(ligne);
+		const texte = ligne
+			.replace(/^#{1,6}\s+/, '')
+			.replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')
+			.replace(/^\d+[.)]\s+/, '')
+			.replace(/\*\*|__|`/g, '')
+			.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
+		if (texte) out.push({ titre, texte });
+		if (out.length >= max) break;
+	}
+	return out;
+}
+
+/** Qui a fait la demande, sous forme d'un nom. */
+export type NameOf = (id?: string) => string | undefined;
+
+/** Les tâches d'un hub, avec la conversation de Hubio à part. */
+export function splitHubTasks(hubId: string, tasks: Task[], hubio?: string) {
+	const dans = tasks.filter((t) => t.hub === hubId);
+	const conversation = dans
+		.filter((t) => t.agent === hubio && t.parent === undefined)
+		.sort((a, b) => a.id - b.id);
+	const threads = dans.filter((t) => !(t.agent === hubio && t.parent === undefined));
+	return { dans, conversation, threads };
+}
+
+export { core };

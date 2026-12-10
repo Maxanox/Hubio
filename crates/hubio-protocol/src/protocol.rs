@@ -193,6 +193,51 @@ pub struct HubMember {
     pub target: String,
 }
 
+/// Ce que montre un bloc de la vue d'ensemble d'un hub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockKind {
+    /// Un membre du hub (`member` dit lequel) : l'aperçu d'une note, le
+    /// contenu d'un dossier, une app ou une vue à ouvrir, un agent.
+    Member,
+    /// Les fichiers et notes du hub, en liste.
+    Resources,
+    /// Les tâches et threads du hub, avec leurs accords.
+    Threads,
+    /// Les agents du hub et ce qu'ils y font.
+    Agents,
+    /// Les apps et vues du hub, à ouvrir.
+    Apps,
+}
+
+/// La place d'un bloc dans la grille de la vue d'ensemble.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockSize {
+    /// Une colonne, une rangée.
+    #[default]
+    Small,
+    /// Deux colonnes, une rangée.
+    Wide,
+    /// Une colonne, deux rangées.
+    Tall,
+    /// Deux colonnes, deux rangées.
+    Large,
+}
+
+/// Un bloc de la vue d'ensemble d'un hub : une donnée, pas du code. Le
+/// cadre de confiance (l'interface du shell) sait dessiner chaque sorte.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HubBlock {
+    pub kind: BlockKind,
+    /// Pour `member` : le membre montré.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<HubMember>,
+    #[serde(default)]
+    pub size: BlockSize,
+}
+
 /// Qui a le droit d'appeler une méthode.
 ///
 /// Dans l'image, le cœur sait qui l'appelle sans le demander : il lit
@@ -244,6 +289,15 @@ pub enum Request {
         task: TaskId,
     },
     ListTasks,
+    /// La conversation du hub d'une demande faite à l'appelant : ses
+    /// demandes précédentes dans le même hub et leurs réponses. Le cœur
+    /// omet la réponse d'une tâche non fiable et reporte sur la tâche les
+    /// étiquettes (privé) des réponses qu'il rend.
+    HubHistory {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
+        task: TaskId,
+    },
     /// Les tâches confiées à l'appelant (un agent), quel que soit leur état.
     MyTasks {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -502,6 +556,10 @@ pub enum Request {
         description: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         archived: Option<bool>,
+        /// La vue d'ensemble, dans l'ordre. Une liste vide revient au
+        /// gabarit proposé par l'interface.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blocks: Option<Vec<HubBlock>>,
     },
     /// Supprime un hub : ses membres ne sont que des liens (aucun
     /// fichier n'est touché), ses tâches en sortent, ses accords tombent.
@@ -515,6 +573,12 @@ pub enum Request {
     },
     /// Retire un membre d'un hub (le fichier, l'app ou l'agent restent).
     RemoveFromHub {
+        id: HubId,
+        member: HubMember,
+    },
+    /// L'aperçu d'un fichier ou d'une note du hub, pour la vue
+    /// d'ensemble : le début d'un texte, ou le contenu d'un dossier.
+    PreviewHubMember {
         id: HubId,
         member: HubMember,
     },
@@ -592,6 +656,7 @@ impl Request {
             Request::CancelTask { .. } => "cancel_task",
             Request::ListTasks => "list_tasks",
             Request::MyTasks { .. } => "my_tasks",
+            Request::HubHistory { .. } => "hub_history",
             Request::TaskJournal { .. } => "task_journal",
             Request::WaitEvents { .. } => "wait_events",
             Request::TaskEvents { .. } => "task_events",
@@ -636,6 +701,7 @@ impl Request {
             Request::DeleteHub { .. } => "delete_hub",
             Request::AddToHub { .. } => "add_to_hub",
             Request::RemoveFromHub { .. } => "remove_from_hub",
+            Request::PreviewHubMember { .. } => "preview_hub_member",
             Request::SetTaskHub { .. } => "set_task_hub",
             Request::GrantInHub { .. } => "grant_in_hub",
             Request::RevokeInHub { .. } => "revoke_in_hub",
@@ -689,11 +755,13 @@ impl Request {
             | Request::DeleteHub { .. }
             | Request::AddToHub { .. }
             | Request::RemoveFromHub { .. }
+            | Request::PreviewHubMember { .. }
             | Request::SetTaskHub { .. }
             | Request::GrantInHub { .. }
             | Request::RevokeInHub { .. } => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
+            | Request::HubHistory { .. }
             | Request::TaskJournal { .. }
             | Request::ListTools { .. }
             | Request::CallTool { .. }

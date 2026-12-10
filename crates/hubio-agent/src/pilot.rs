@@ -14,7 +14,9 @@ use hubio_protocol::model::{ModelRequest, ModelState};
 use hubio_protocol::protocol::{Request, Response, Seq, TaskEvent, TaskId, ToolState};
 use serde_json::Value;
 
-use crate::machine::{Effect, Event, Loop, LoopConfig, Outcome, State, ToolCall, ToolSpec};
+use crate::machine::{
+    Effect, Event, Exchange, HubContext, Loop, LoopConfig, Outcome, State, ToolCall, ToolSpec,
+};
 
 /// Un canal vers le cœur : une requête, une réponse.
 pub trait Port {
@@ -190,6 +192,31 @@ impl<P: Port> Pilot<'_, P> {
         })
     }
 
+    /// La conversation du hub d'une demande faite à l'agent, servie par le
+    /// cœur (`hub_history`) : c'est lui qui écarte les réponses non fiables
+    /// et reporte l'étiquette « privé » sur la tâche. Rien si la tâche n'est
+    /// pas une demande dans un hub, ou si le cœur ne répond pas.
+    fn hub_context(&mut self, task: TaskId) -> Option<HubContext> {
+        let history = self
+            .call(Request::HubHistory {
+                component: self.component.clone(),
+                task,
+            })
+            .ok()?;
+        let hub = history["hub"].as_str()?.to_owned();
+        let exchanges = history["exchanges"]
+            .as_array()?
+            .iter()
+            .filter_map(|e| {
+                Some(Exchange {
+                    request: e["request"].as_str()?.to_owned(),
+                    reply: e["reply"].as_str().unwrap_or_default().to_owned(),
+                })
+            })
+            .collect();
+        Some(HubContext { hub, exchanges })
+    }
+
     /// Sert l'agent : prend les tâches qui lui sont confiées, une à la fois,
     /// et les mène à leur fin ; attend quand il n'y en a pas. Ne rend la main
     /// qu'en cas d'erreur de transport.
@@ -217,7 +244,10 @@ impl<P: Port> Pilot<'_, P> {
                 .fold(after, u64::max);
             if let Some((task, goal)) = live.into_iter().next() {
                 let tools = self.tools(task)?;
-                let config = config_for(task, &goal, tools);
+                let mut config = config_for(task, &goal, tools);
+                if config.conversational {
+                    config.hub = self.hub_context(task);
+                }
                 let outcome = self.run_task(config)?;
                 eprintln!("tâche {task} : {outcome:?}");
                 continue;
@@ -229,5 +259,56 @@ impl<P: Port> Pilot<'_, P> {
                 timeout_ms: self.wait_ms,
             })?;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Un cœur factice qui sert `hub_history`.
+    struct Cœur(Value);
+
+    impl Port for Cœur {
+        fn call(&mut self, request: Request) -> anyhow::Result<Response> {
+            let Request::HubHistory { .. } = request else {
+                anyhow::bail!("inattendu : {request:?}");
+            };
+            Ok(Response::ok(self.0.clone()))
+        }
+    }
+
+    fn pilot(port: Cœur, sleep: &mut dyn FnMut(u64)) -> Pilot<'_, Cœur> {
+        Pilot {
+            port,
+            component: None,
+            wait_ms: 0,
+            sleep,
+            max_effects: None,
+        }
+    }
+
+    /// Le pilote reprend ce que le cœur rend ; une réponse absente (non
+    /// fiable) reste vide ; pas de hub, pas de contexte.
+    #[test]
+    fn conversation_du_hub() {
+        let mut sleep = |_| {};
+        let mut p = pilot(
+            Cœur(json!({"hub": "a", "exchanges": [
+                {"request": "Trouve un hôtel", "reply": "L'Hôtel Alfama"},
+                {"request": "Lu le web", "reply": null}
+            ]})),
+            &mut sleep,
+        );
+        let ctx = p.hub_context(9).unwrap();
+        assert_eq!(ctx.hub, "a");
+        assert_eq!(ctx.exchanges[0].reply, "L'Hôtel Alfama");
+        assert_eq!(ctx.exchanges[1].reply, "");
+        assert!(ctx.instructions().contains("(réponse non rappelée)"));
+
+        let mut sleep = |_| {};
+        let mut p = pilot(Cœur(json!({"hub": null, "exchanges": []})), &mut sleep);
+        assert!(p.hub_context(9).is_none());
     }
 }

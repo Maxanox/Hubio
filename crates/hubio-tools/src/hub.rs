@@ -111,6 +111,9 @@ pub struct UpdateArgs {
     /// true pour archiver le hub (facultatif ; seul l'utilisateur le ressort).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
+    /// La vue d'ensemble du hub, dans l'ordre (facultatif ; [] revient au gabarit). Chaque bloc : {"kind": "member"|"resources"|"threads"|"agents"|"apps", "member": {"kind", "target"} pour "member" seulement, "size": "small"|"wide"|"tall"|"large"}. Un bloc "member" montre un membre déjà dans le hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<Vec<Value>>,
 }
 
 impl UpdateArgs {
@@ -258,7 +261,7 @@ hub_tool!(
     "update",
     ToolEffect::Write,
     UpdateArgs,
-    "Renomme, décrit ou archive un hub, après l'accord de l'utilisateur. Ressortir un hub archivé, c'est l'utilisateur seul.",
+    "Renomme, décrit, archive un hub ou range sa vue d'ensemble (ses blocs), après l'accord de l'utilisateur. Ressortir un hub archivé, c'est l'utilisateur seul.",
     |a| a.hub
 );
 hub_tool!(

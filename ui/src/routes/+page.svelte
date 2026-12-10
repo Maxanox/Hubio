@@ -1,7 +1,8 @@
 <script lang="ts">
 	// L'accueil de Hubio : on y est accueilli par l'agent natif, Hubio (un
 	// orchestrateur), à qui l'on parle. Il lance des threads, des tâches
-	// confiées aux autres agents, que l'accueil range par état. Les apps
+	// confiées aux autres agents, que l'accueil range par état. Sous Hubio,
+	// les hubs : les lieux de travail, chacun avec sa page (/hub). Les apps
 	// tournent dans le même moteur : le shell les affiche par-dessus la zone
 	// centrale (entre la barre système et le basculeur, qui restent visibles).
 	// Ctrl+Alt+H ou un clic sur la barre ramène ici.
@@ -27,6 +28,8 @@
 	import AppGrid, { type AppEntry } from '#lib/components/home/AppGrid.svelte';
 	import WindowDock from '#lib/components/home/WindowDock.svelte';
 	import AppRights from '#lib/components/home/AppRights.svelte';
+	import HubGrid from '#lib/components/home/HubGrid.svelte';
+	import { hubs as hubsApi, pendingOf, type HubSummary } from '#lib/hubs.js';
 
 	/** Les échanges avec Hubio affichés au-dessus du champ de saisie. */
 	const ECHANGES = 3;
@@ -43,6 +46,7 @@
 	let windows: WindowInfo[] = $state([]);
 	let compositor = $state(false);
 	let erreur = $state('');
+	let hubs: HubSummary[] = $state([]);
 	/** Le fil des demandes faites à Hubio, pour lire ses réponses. */
 	let fils: Record<number, Thread> = $state({});
 	/** Le thread ouvert par-dessus l'accueil. */
@@ -66,13 +70,22 @@
 	const nom = (id?: string) => components.find((c) => c.id === id)?.name ?? id;
 	const vivante = (t: Task) => t.state === 'running' || t.state === 'suspended';
 
+	// La conversation de l'accueil : les demandes à Hubio faites hors de tout
+	// hub (celles d'un hub sont sur sa page).
 	const demandes = $derived(
 		tasks
-			.filter((t) => hubio && t.agent === hubio.id)
+			.filter((t) => hubio && t.agent === hubio.id && !t.hub && t.parent === undefined)
 			.sort((a, b) => a.id - b.id)
 			.slice(-ECHANGES)
 	);
-	const threads = $derived(tasks.filter((t) => !hubio || t.agent !== hubio.id));
+	const threads = $derived(
+		tasks.filter((t) => !hubio || t.agent !== hubio.id || t.parent !== undefined)
+	);
+	const nomHub = (id?: string) => (id ? (hubs.find((h) => h.id === id)?.name ?? id) : undefined);
+	/** Les accords en attente, par hub, pour les cartes. */
+	const attenteParHub = $derived(
+		Object.fromEntries(hubs.map((h) => [h.id, pendingOf(h.id, tasks, pending).length]))
+	);
 	const enCours = $derived(threads.filter(vivante));
 
 	function derniereReponse(fil?: Thread): string {
@@ -134,13 +147,15 @@
 
 	async function rafraichir() {
 		try {
-			const [t, p, w, a] = await Promise.all([
+			const [t, p, w, a, h] = await Promise.all([
 				core.listTasks(),
 				core.listPending(),
 				shell.windows(),
-				core.listApps()
+				core.listApps(),
+				hubsApi.list().catch(() => [] as HubSummary[])
 			]);
 			if (change('tasks', t)) tasks = t;
+			if (change('hubs', h)) hubs = h;
 			if (change('apps', a)) appInfos = a;
 			if (change('pending', p)) pending = p;
 			declarerZone();
@@ -162,6 +177,15 @@
 			await rafraichir();
 		} catch (e) {
 			erreur = (e as Error).message;
+		}
+	}
+
+	async function creerHub(name: string, description: string): Promise<string | void> {
+		try {
+			const h = await hubsApi.create(name, description);
+			location.assign('/hub?id=' + encodeURIComponent(h.id));
+		} catch (e) {
+			return (e as Error).message;
 		}
 	}
 
@@ -276,6 +300,7 @@
 					onsend={demander}
 					onthread={(id) => (ouvert = id)}
 				/>
+				<HubGrid {hubs} attente={attenteParHub} oncreate={creerHub} />
 				<AppGrid {apps} onopen={ouvrirApp} />
 				{#if erreur}<p class="erreur">{erreur}</p>{/if}
 			</div>
@@ -285,6 +310,7 @@
 				{threads}
 				{pending}
 				agentName={nom}
+				hubName={nomHub}
 				onopen={(id) => (ouvert = id)}
 				onresolve={resoudre}
 			/>
