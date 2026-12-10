@@ -45,6 +45,12 @@
 		);
 	const retirer = () => agir(() => core.revokeApp(app.id));
 	const supprimer = () => agir(() => core.deleteApp(app.id), onclose);
+
+	// Les droits qui changent quelque chose (écrire, déplacer, mettre à la
+	// corbeille, appeler l'outil d'un composant) sont signalés à part.
+	const modifie = (capability: string) =>
+		/:(write|move|delete|invoke)$/.test(capability);
+	const agit = $derived(app.rights.some((r) => modifie(r.capability)));
 </script>
 
 <div class="voile" role="presentation" onclick={onclose}></div>
@@ -80,13 +86,17 @@
 					<li>
 						<span class="point" class:accorde={r.granted}></span>
 						<span class="flex-1">{r.label}</span>
+						{#if modifie(r.capability)}<span class="modifie">modifie</span>{/if}
 						<code>{r.capability}</code>
 					</li>
 				{/each}
 			</ul>
 			<p class="note">
-				Lecture seulement : une app générée ne modifie rien. Le cœur vérifie chaque accès, et tu
-				peux retirer ces droits à tout moment.
+				{agit
+					? 'Cette app peut modifier tes fichiers dans ces limites. Rien n\'est écrasé ni effacé : un fichier remplacé garde sa version précédente, un fichier supprimé va à la corbeille.'
+					: 'Lecture seulement : cette app ne modifie rien.'}
+				Le cœur vérifie et note chaque accès, tes règles « refuser » s'appliquent, et tu peux retirer
+				ces droits à tout moment.
 			</p>
 		{/if}
 	</section>
@@ -200,6 +210,14 @@
 		height: 0.5rem;
 		border-radius: 999px;
 		background: var(--hb-warn);
+	}
+	.modifie {
+		flex: none;
+		padding: 0.0625rem 0.375rem;
+		border-radius: 999px;
+		font-size: 0.6875rem;
+		color: var(--hb-warn);
+		background: var(--hb-warn-soft);
 	}
 	.point.accorde {
 		background: var(--hb-ok);

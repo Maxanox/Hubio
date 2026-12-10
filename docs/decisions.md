@@ -122,8 +122,12 @@ avant le prototype ».
     **aucun droit tant que l'utilisateur ne les a pas approuvés** depuis
     l'accueil (gardés par le cœur dans `.grants.json`) ; une réécriture qui
     demande plus redevient « à approuver ». Ce qu'elle peut demander est
-    borné : lister et lire des dossiers, l'état de la machine, les threads.
-    Ni écriture, ni réseau, ni modèle : pour agir, on demande à Hubio. Le
+    borné : lister, lire, écrire, déplacer et mettre à la corbeille dans des
+    dossiers précis, appeler l'outil d'un composant WASM, l'état de la
+    machine, les threads (l'écriture est ouverte le même jour, à la demande
+    de Maxence : « comment ça une app ne peut que lire ? »). Les règles
+    « refuser » de l'utilisateur s'appliquent aux apps et chaque écriture est
+    auditée. Ni réseau, ni modèle, ni shell, ni délégation. Le
     shell reste du code de confiance que l'agent ne modifie jamais. Voir
     [apps-generees.md](apps-generees.md).
 

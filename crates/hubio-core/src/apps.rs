@@ -21,23 +21,26 @@
 //!   vérifie chaque appel contre les droits **accordés** ([`Core::app_granted`]).
 //!
 //! Ce qu'une app générée peut demander est borné
-//! ([`Core::check_app_capabilities`]) : lister et lire des dossiers, l'état
-//! de la machine, la liste des threads. Pas d'écriture, pas de réseau, pas
-//! de modèle : une app générée affiche et organise des données ; pour agir,
-//! on demande à Hubio, et ses agents passent par les approbations.
+//! ([`Core::check_app_capabilities`]) : les fichiers sous `~` (lister, lire,
+//! écrire, déplacer, mettre à la corbeille), les outils des composants WASM,
+//! l'état de la machine, la liste des threads. Pas de réseau, pas de modèle,
+//! pas de shell, pas de délégation. Chaque appel passe par les droits
+//! accordés, puis par les règles « refuser » de l'utilisateur, et toute
+//! action (écriture, outil de composant) est auditée au nom de l'app.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use hubio_manifest::{Capability, ComponentId, Kind, Manifest};
 use hubio_tools::app::{AppDraft, check_path};
-use hubio_tools::{ToolEffect, ToolError, ToolRun};
+use hubio_tools::{ToolError, ToolRun};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::agents::{Origin, USER_PREFIX, slug};
 use crate::core::Core;
 use crate::identity::Peer;
+use crate::policy::Decision;
 use crate::protocol::Labels;
 
 /// Le fichier des droits approuvés, dans le dossier des apps générées.
@@ -72,6 +75,7 @@ pub fn describe_capability(c: &Capability) -> String {
         ("fs", "write") => format!("créer et modifier des fichiers dans {}", c.scope()),
         ("fs", "delete") => format!("mettre des fichiers de {} à la corbeille", c.scope()),
         ("fs", "move") => format!("déplacer des fichiers de {}", c.scope()),
+        ("tool", "invoke") => format!("utiliser l'outil {} d'un composant", c.scope()),
         ("system", "read") => "voir l'état de la machine (batterie, réseau)".into(),
         ("task", "read") => "voir les threads et leur état".into(),
         ("ui", "open") => "ouvrir sa fenêtre".into(),
@@ -331,23 +335,68 @@ impl Core {
         ))
     }
 
+    /// Les règles de l'utilisateur appliquées à un appel d'app : une règle
+    /// « refuser » qui couvre une des capabilities l'emporte sur les droits
+    /// accordés. « Demander » vaut accord : l'utilisateur a déjà approuvé ces
+    /// droits pour l'app, et c'est lui qui agit dans l'app.
+    pub(crate) fn app_rules_allow(&self, required: &[Capability]) -> anyhow::Result<()> {
+        for c in required {
+            if let Some(rule) = self
+                .policy
+                .rules
+                .iter()
+                .find(|r| r.decision == Decision::Deny && r.capability.covers(c))
+            {
+                anyhow::bail!(
+                    "{c} refusé par la règle de l'utilisateur {}",
+                    rule.capability
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// Ce que le créateur d'apps peut utiliser (outil `app_catalog`).
     pub(crate) fn app_catalog(&self) -> Value {
-        let registry = &self.broker.app_registry;
-        let tools: Vec<Value> = registry
+        let describe = |t: &dyn hubio_tools::Tool, needs: Vec<String>| {
+            json!({
+                "name": t.name(),
+                "description": t.description(),
+                "effect": t.effect(),
+                "input_schema": t.input_schema(),
+                "needs": needs,
+            })
+        };
+        let files = &self.broker.app_registry;
+        let mut tools: Vec<Value> = files
             .names()
-            .filter_map(|n| registry.get(n))
-            .filter(|t| t.effect() == ToolEffect::Read)
+            .filter_map(|n| files.get(n))
             .map(|t| {
                 let (kind, actions) = t.needs();
-                json!({
-                    "name": t.name(),
-                    "description": t.description(),
-                    "input_schema": t.input_schema(),
-                    "needs": actions.iter().map(|a| format!("{kind}:~/<dossier>:{a}")).collect::<Vec<_>>(),
-                })
+                describe(
+                    t.as_ref(),
+                    actions
+                        .iter()
+                        .map(|a| format!("{kind}:~/<dossier>:{a}"))
+                        .collect(),
+                )
             })
             .collect();
+        let all = &self.broker.registry;
+        tools.extend(
+            all.names()
+                .filter_map(|n| all.get(n))
+                .filter(|t| is_component_tool(t.as_ref()))
+                .map(|t| {
+                    describe(
+                        t.as_ref(),
+                        vec![
+                            format!("tool:{}:invoke", t.name()),
+                            "fs:~/<dossier>:<action lue ou écrite par l'outil>".into(),
+                        ],
+                    )
+                }),
+        );
         let apps: Vec<Value> = self
             .components
             .values()
@@ -359,6 +408,10 @@ impl Core {
             "capabilities": {
                 "fs:~/<dossier>:list": "lister un dossier (fs_list)",
                 "fs:~/<dossier>:read": "lire les fichiers du dossier, chercher par nom, connaître un fichier (fs_read, fs_search, fs_stat)",
+                "fs:~/<dossier>:write": "créer des fichiers et dossiers (fs_write, fs_mkdir), remplacer un fichier en gardant sa version précédente (fs_save)",
+                "fs:~/<dossier>:move": "déplacer ou renommer (fs_move, avec write sur le dossier d'arrivée)",
+                "fs:~/<dossier>:delete": "mettre à la corbeille (fs_trash, réversible)",
+                "tool:<outil>:invoke": "appeler un outil d'un composant (ex. text_stats), avec les droits fs qu'il exige",
                 "system:status:read": "store battery et network du SDK",
                 "task:*:read": "store threads du SDK",
             },
@@ -468,8 +521,9 @@ impl Core {
         })
     }
 
-    /// Ce qu'une app peut demander : des outils en lecture, les chemins
-    /// qu'ils lisent, l'état de la machine, les threads.
+    /// Ce qu'une app peut demander : les actions sur des fichiers sous `~`
+    /// (lister, lire, écrire, déplacer, mettre à la corbeille), les outils
+    /// des composants WASM, l'état de la machine, les threads.
     pub(crate) fn check_app_capabilities(&self, caps: &[Capability]) -> anyhow::Result<()> {
         anyhow::ensure!(caps.len() <= 24, "trop de droits (24 au plus)");
         for c in caps {
@@ -477,17 +531,37 @@ impl Core {
                 ("ui", "open") if c.to_string() == WINDOW => {}
                 ("system", "read") if c.scope() == "status" => {}
                 ("task", "read") if c.scope() == "*" => {}
-                ("fs", "read" | "list") => {
+                ("fs", "read" | "list" | "write" | "move" | "delete") => {
                     hubio_tools::HomePath::parse(c.scope())
                         .map_err(|e| anyhow::anyhow!("{c} : {e}"))?;
                 }
+                ("tool", "invoke") => {
+                    let t = self
+                        .broker
+                        .registry
+                        .get(c.scope())
+                        .filter(|t| is_component_tool(t.as_ref()))
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("{c} : pas un outil de composant ; voir app_catalog")
+                        })?;
+                    anyhow::ensure!(
+                        t.visible_to(caps),
+                        "{c} : l'outil lit ou écrit des fichiers ; ajoute les droits fs qu'il lui faut"
+                    );
+                }
                 _ => anyhow::bail!(
-                    "{c} : une app ne peut pas demander ce droit (permis : fs:~/…:list, fs:~/…:read, system:status:read, task:*:read)"
+                    "{c} : une app ne peut pas demander ce droit (permis : fs:~/…:list|read|write|move|delete, tool:<outil de composant>:invoke, system:status:read, task:*:read)"
                 ),
             }
         }
         Ok(())
     }
+}
+
+/// Un outil fourni par un composant WASM (`needs` = `tool:invoke`) : une app
+/// peut l'appeler avec `tool:<nom>:invoke` et les droits `fs` qu'il exige.
+pub(crate) fn is_component_tool(t: &dyn hubio_tools::Tool) -> bool {
+    t.needs().0 == "tool"
 }
 
 /// Écrit `<dir>/<id>/` d'un coup : dossier temporaire puis renommage.
@@ -795,9 +869,8 @@ mod tests {
     fn ce_qu_une_app_generee_ne_peut_pas_demander() {
         let mut f = fixture();
         for bad in [
-            "fs:~/Documents:write",
-            "fs:~/Documents:delete",
             "fs:/etc:read",
+            "fs:~/Documents:exec",
             "net:*:fetch",
             "model:local:invoke",
             "task:*:delegate",
@@ -885,10 +958,12 @@ mod tests {
             names.contains(&"fs_list") && names.contains(&"fs_read"),
             "{names:?}"
         );
-        assert!(
-            !names.contains(&"fs_save") && !names.contains(&"fs_write"),
-            "lecture seulement : {names:?}"
-        );
+        for name in ["fs_save", "fs_write", "fs_move", "fs_trash", "text_stats"] {
+            assert!(names.contains(&name), "{name} : {names:?}");
+        }
+        for name in ["shell_exec", "task_delegate", "app_create", "agent_create"] {
+            assert!(!names.contains(&name), "{name} : {names:?}");
+        }
         let r = tool("2", "app_create", draft());
         let out = r.result.unwrap();
         assert_eq!(out["status"], "done", "{out}");
@@ -914,5 +989,117 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(!tools.contains("app_create"));
+    }
+
+    #[test]
+    fn une_app_approuvee_ecrit_deplace_et_met_a_la_corbeille() {
+        let mut f = fixture();
+        std::fs::create_dir_all(f.home.path().join("Documents")).unwrap();
+        std::fs::write(
+            f.home.path().join("Documents/rapport.md"),
+            "# Titre\nun deux trois\n",
+        )
+        .unwrap();
+        let mut d = draft();
+        d["name"] = json!("Mes notes");
+        d["capabilities"] = json!([
+            "fs:~/Documents:read",
+            "fs:~/Documents:write",
+            "fs:~/Documents:move",
+            "fs:~/Documents:delete",
+            "tool:text_stats:invoke"
+        ]);
+        let out = create(&mut f.core, d).unwrap();
+        let app = out["app"].as_str().unwrap().to_owned();
+        assert_eq!(out["approved"], false);
+
+        // Avant l'approbation, aucune écriture.
+        let args = json!({"path": "~/Documents/a.md", "content": "a"});
+        assert!(!app_tool(&mut f.core, &app, "fs_write", args.clone()).ok);
+        assert!(!f.home.path().join("Documents/a.md").exists());
+
+        ok(
+            &mut f.core,
+            json!({"method": "approve_app", "params": {"id": app}}),
+        );
+        let r = app_tool(&mut f.core, &app, "fs_write", args);
+        assert!(r.ok, "{:?}", r.error);
+        let r = app_tool(
+            &mut f.core,
+            &app,
+            "fs_save",
+            json!({"path": "~/Documents/a.md", "content": "b"}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        assert_eq!(
+            std::fs::read_to_string(f.home.path().join("Documents/a.md")).unwrap(),
+            "b"
+        );
+        let r = app_tool(
+            &mut f.core,
+            &app,
+            "fs_move",
+            json!({"from": "~/Documents/a.md", "to_dir": "~/Documents/Archive"}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        let r = app_tool(
+            &mut f.core,
+            &app,
+            "fs_trash",
+            json!({"path": "~/Documents/Archive/a.md"}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        assert!(!f.home.path().join("Documents/Archive/a.md").exists());
+
+        // Hors de ses droits : refusé.
+        let r = app_tool(
+            &mut f.core,
+            &app,
+            "fs_write",
+            json!({"path": "~/Downloads/x.txt", "content": "x"}),
+        );
+        assert!(!r.ok);
+        // Ni le shell, ni la délégation, même nommés.
+        for name in ["shell_exec", "task_delegate", "app_create"] {
+            assert!(!app_tool(&mut f.core, &app, name, json!({})).ok, "{name}");
+        }
+
+        // L'outil d'un composant WASM, avec le droit fs qu'il exige.
+        let r = app_tool(
+            &mut f.core,
+            &app,
+            "text_stats",
+            json!({"path": "~/Documents/rapport.md"}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        assert!(r.result.unwrap().to_string().contains("2 lignes"));
+
+        // Une règle « refuser » de l'utilisateur l'emporte sur l'approbation.
+        f.core.policy.rules.push(crate::policy::Rule {
+            capability: "fs:~/Documents:write".parse().unwrap(),
+            decision: Decision::Deny,
+        });
+        let r = app_tool(
+            &mut f.core,
+            &app,
+            "fs_write",
+            json!({"path": "~/Documents/c.md", "content": "c"}),
+        );
+        assert!(r.error.unwrap().contains("règle"));
+        assert!(!f.home.path().join("Documents/c.md").exists());
+
+        // Tout est audité, refus compris.
+        let tail = ok(
+            &mut f.core,
+            json!({"method": "audit_tail", "params": {"limit": 50}}),
+        )
+        .to_string();
+        for tool in ["fs_write", "fs_save", "fs_move", "fs_trash", "text_stats"] {
+            assert!(
+                tail.contains(&format!("\"tool\":\"{tool}\"")),
+                "{tool} : {tail}"
+            );
+        }
+        assert!(tail.contains("\"ok\":false"));
     }
 }

@@ -48,11 +48,12 @@ Pour modifier un agent, `agent_update` avec son identifiant (celui que donne
 ## Les apps
 
 Quand l'utilisateur demande une app, un tableau de bord, un widget ou un
-écran qui montre des informations (« fais-moi une app qui… »), confie-le à
+écran qui montre des informations ou qui agit sur ses fichiers (« fais-moi
+une app qui… »), confie-le à
 l'agent qui sait créer des apps (`task:create-app` dans `agents_list`), avec
 une description précise de ce que l'app doit montrer. L'app apparaîtra dans
-l'accueil ; l'utilisateur approuvera ses droits avant qu'elle lise quoi que
-ce soit.
+l'accueil ; l'utilisateur approuvera ses droits avant qu'elle lise ou
+modifie quoi que ce soit.
 
 ## Règles
 
