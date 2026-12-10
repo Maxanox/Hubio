@@ -7,45 +7,36 @@
   l'accueil, et n'a accès qu'à ses propres fichiers : la page le vérifie en
   essayant d'appeler le cœur, ce qui doit être refusé.
 -->
+<!-- Le thème de Hubio (police, jetons --hb-*, classes .hb-*), servi par le shell. -->
+<link rel="stylesheet" href="hubio://theme/hubio.css">
 <style>
   html, body { margin: 0; height: 100%; }
   body {
     display: flex; align-items: center; justify-content: center;
-    font-family: system-ui, sans-serif; color: rgb(255 255 255);
-    background-color: rgb(12 12 24);
-    background-image:
-      radial-gradient(50rem 30rem at 20% 10%, rgb(14 165 233 / 0.35), transparent 60%),
-      radial-gradient(40rem 30rem at 90% 90%, rgb(99 102 241 / 0.35), transparent 60%);
+    background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
   }
-  main { max-width: 34rem; padding: 2rem; }
+  main { max-width: 30rem; padding: 2rem; }
   .icone {
-    width: 4rem; height: 4rem; border-radius: 1.1rem;
+    width: 3rem; height: 3rem; border-radius: var(--hb-radius-md);
     display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(135deg, rgb(59 130 246), rgb(99 102 241));
+    background: rgb(180 150 245 / 0.14); border: 1px solid rgb(180 150 245 / 0.2);
   }
-  h1 { font-size: 2.4rem; font-weight: 600; margin: 1.2rem 0 0.4rem; }
-  p { color: rgb(255 255 255 / 0.72); line-height: 1.55; }
-  .carte {
-    margin-top: 1.5rem; padding: 0.9rem 1.1rem; border-radius: 0.9rem;
-    background: rgb(255 255 255 / 0.07); border: 1px solid rgb(255 255 255 / 0.12);
-    font-size: 0.95rem;
-  }
-  .ok { color: rgb(134 239 172); font-weight: 600; }
-  .ko { color: rgb(252 165 165); font-weight: 600; }
-  kbd {
-    font-family: inherit; font-size: 0.8rem; padding: 0.05rem 0.35rem;
-    border-radius: 0.3rem; border: 1px solid rgb(255 255 255 / 0.3);
-  }
+  h1.hb-title { margin: 1.25rem 0 0.5rem; }
+  .hb-kbd { white-space: nowrap; }
+  .carte { margin-top: 1.5rem; padding: 0.75rem 0.875rem; font-size: var(--hb-text-sm); color: var(--hb-text-2); }
+  .ok { color: var(--hb-ok); font-weight: 500; }
+  .ko { color: var(--hb-danger); font-weight: 500; }
 </style>
+<body class="hb-app">
 <main>
-  <div class="icone"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="rgb(255,255,255)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></div>
-  <h1>Bonjour Hubio</h1>
-  <p>
+  <div class="icone"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgb(180,150,245)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></div>
+  <h1 class="hb-title">Bonjour Hubio</h1>
+  <p class="hb-text">
     Cette app tourne dans sa propre fenêtre, ouverte depuis l'accueil.
-    <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd> ramène à l'accueil,
-    <kbd>Alt</kbd>+<kbd>Tab</kbd> passe d'une app à l'autre.
+    <kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">Alt</kbd> <kbd class="hb-kbd">H</kbd> ramène à l'accueil,
+    <kbd class="hb-kbd">Alt</kbd> <kbd class="hb-kbd">Tab</kbd> passe d'une app à l'autre.
   </p>
-  <div class="carte">Isolement : <span id="isolement">vérification…</span></div>
+  <div class="hb-card carte">Isolement : <span id="isolement">vérification…</span></div>
 </main>
 <script>
   // Une app ne doit pas pouvoir parler au cœur : on s'attend à un refus.

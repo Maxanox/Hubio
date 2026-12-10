@@ -1,20 +1,8 @@
 <script lang="ts">
-	import { couleurIcone } from '#lib/servo-compat.js';
 	import { core, type Component, type Task } from '#lib';
-	import * as Card from '#lib/components/ui/card/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
-	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
-	import ListTodoIcon from '@lucide/svelte/icons/list-todo';
+	import { ink } from '#lib/palette.js';
+	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import Undo2Icon from '@lucide/svelte/icons/undo-2';
-	import SquareIcon from '@lucide/svelte/icons/square';
-	import PauseIcon from '@lucide/svelte/icons/pause';
-	import PlayIcon from '@lucide/svelte/icons/play';
-	import PlusCircleIcon from '@lucide/svelte/icons/circle-plus';
-	import BotIcon from '@lucide/svelte/icons/bot';
-	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 	import TaskThread from '#lib/components/TaskThread.svelte';
 
 	let {
@@ -45,17 +33,18 @@
 		failed: 'en échec'
 	} as const;
 	const suspendLabel = {
-		approval: 'attend votre accord',
+		approval: 'attend ton accord',
 		paused: 'en pause',
 		budget: 'budget épuisé'
 	} as const;
-	const stateVariant = {
-		running: 'default',
-		suspended: 'secondary',
-		done: 'secondary',
-		cancelled: 'outline',
-		failed: 'destructive'
+	const stateTone = {
+		running: 'accent',
+		suspended: '',
+		done: '',
+		cancelled: '',
+		failed: 'danger'
 	} as const;
+	const agentName = (id?: string) => agents.find((a) => a.id === id)?.name ?? id;
 
 	const live = (t: Task) => t.state === 'running' || t.state === 'suspended';
 
@@ -112,72 +101,127 @@
 	}
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title class="flex items-center gap-2"><ListTodoIcon class="size-4" /> Tâches</Card.Title>
-		<Card.Description>Une tâche est toujours créée par vous, avec un budget d'actions.</Card.Description>
-	</Card.Header>
-	<Card.Content class="flex flex-col gap-4">
-		<form onsubmit={create} class="flex flex-wrap items-center gap-2">
-			<Input bind:value={description} placeholder="Ranger mes téléchargements" required class="min-w-48 flex-1" />
-			<Input bind:value={budget} type="number" min="1" title="Budget d'actions" class="w-20" />
-			<NativeSelect.Root bind:value={agent} title="Agent chargé de la tâche">
-				<NativeSelect.Option value="">(sans agent)</NativeSelect.Option>
-				{#each agents as a (a.id)}
-					<NativeSelect.Option value={a.id}>{a.name}</NativeSelect.Option>
-				{/each}
-			</NativeSelect.Root>
-			<Button type="submit"><PlusIcon /> Créer</Button>
-		</form>
-		{#if error}<p class="text-destructive text-sm">{error}</p>{/if}
-		<ul class="flex flex-col gap-2">
-			{#each tasks as t (t.id)}
-				<li class="flex flex-col gap-2 rounded-md border px-3 py-2 text-sm">
-					<div class="flex items-baseline gap-2">
-						<span class="text-muted-foreground">#{t.id}</span>
-						<span class="min-w-0 flex-1 break-words">{t.description}</span>
-					</div>
-					<div class="flex flex-wrap items-center gap-2">
-						{#if t.agent}
-							<span class="text-muted-foreground flex items-center gap-1 text-xs"><BotIcon class="size-3" color={couleurIcone('muted-foreground')} />{t.agent}</span>
-						{/if}
-						<Badge variant="outline" title="Actions consommées ou réservées / limite">{t.used}/{t.budget || '∞'}</Badge>
-						<Badge variant={stateVariant[t.state]}>
-							{t.suspended ? suspendLabel[t.suspended] : stateLabel[t.state]}
-						</Badge>
-						{#if t.labels?.private}
-							<Badge variant="secondary" title="La tâche a touché des données privées : rien ne sort de la machine sans vous">privé</Badge>
-						{/if}
-						{#if t.labels?.untrusted}
-							<Badge variant="destructive" title={'Contenu non fiable lu : ' + (t.untrusted_from ?? '?') + '. Les écritures demandent votre accord.'}>non fiable</Badge>
-							{#if live(t)}
-								<Button variant="ghost" size="sm" title="J'ai vérifié ce contenu : la tâche redevient fiable (audité)" onclick={() => lift(t)}>Lever</Button>
-							{/if}
-						{/if}
-						<Button variant="ghost" size="sm" onclick={() => (open = open === t.id ? null : t.id)}><ScrollTextIcon /> Fil</Button>
-						{#if t.plan}
-							<Badge variant="outline" title={t.plan.summary}>plan {t.plan.used.filter(Boolean).length}/{t.plan.steps.length}</Badge>
-						{/if}
-						{#if !live(t) || t.suspended === 'paused'}
-							<Button variant="ghost" size="sm" title="Défaire les écritures de cette tâche, de la plus récente à la plus ancienne" onclick={() => undo(t)}><Undo2Icon /> Annuler</Button>
-						{/if}
-						{#if live(t)}
-							<div class="ml-auto flex gap-2">
-								{#if t.suspended === 'budget'}
-									<Button size="sm" onclick={() => extend(t)}><PlusCircleIcon /> Prolonger</Button>
-								{/if}
-								{#if t.suspended === 'paused'}
-									<Button variant="outline" size="sm" onclick={() => togglePause(t)}><PlayIcon /> Reprendre</Button>
-								{:else}
-									<Button variant="outline" size="sm" onclick={() => togglePause(t)}><PauseIcon /> Pause</Button>
-								{/if}
-								<Button variant="destructive" size="sm" onclick={() => cancel(t)}><SquareIcon /> Arrêter</Button>
-							</div>
-						{/if}
-					</div>
-					{#if open === t.id}<TaskThread task={t.id} />{/if}
-				</li>
+<section class="flex flex-col gap-3">
+	<div>
+		<h2 class="hb-heading">Tâches</h2>
+		<p class="hb-hint">Une tâche est toujours créée par toi, avec un budget d'actions.</p>
+	</div>
+
+	<form onsubmit={create} class="nouvelle">
+		<input
+			class="hb-input description"
+			bind:value={description}
+			placeholder="Ranger mes téléchargements"
+			aria-label="Description de la tâche"
+			autocomplete="off"
+			required
+		/>
+		<input class="hb-input budget" bind:value={budget} type="number" min="1" title="Budget d'actions" aria-label="Budget d'actions" />
+		<select class="hb-input agent" bind:value={agent} title="Agent chargé de la tâche" aria-label="Agent">
+			<option value="">(sans agent)</option>
+			{#each agents as a (a.id)}
+				<option value={a.id}>{a.name}</option>
 			{/each}
-		</ul>
-	</Card.Content>
-</Card.Root>
+		</select>
+		<button type="submit" class="hb-btn primary creer">
+			<PlusIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Créer
+		</button>
+	</form>
+	{#if error}<p class="hb-error">{error}</p>{/if}
+
+	<ul class="flex flex-col">
+		{#each tasks as t (t.id)}
+			<li class="tache">
+				<div class="flex items-center gap-2.5">
+					<AppIcon id={t.agent ?? ''} kind="agent" size="sm" />
+					<div class="min-w-0 flex-1">
+						<span class="hb-row-title">{t.description}</span>
+						<span class="hb-row-meta">
+							#{t.id} · {agentName(t.agent) ?? 'sans agent'} ·
+							<span title="Actions consommées ou réservées / limite">{t.used}/{t.budget || '∞'}</span>
+						</span>
+					</div>
+					{#if t.plan}
+						<span class="hb-chip" title={t.plan.summary}>plan {t.plan.used.filter(Boolean).length}/{t.plan.steps.length}</span>
+					{/if}
+					{#if t.labels?.private}
+						<span class="hb-chip" title="La tâche a touché des données privées : rien ne sort de la machine sans toi">privé</span>
+					{/if}
+					{#if t.labels?.untrusted}
+						<span class="hb-chip danger" title={'Contenu non fiable lu : ' + (t.untrusted_from ?? '?') + '. Les écritures demandent ton accord.'}>non fiable</span>
+					{/if}
+					<span class={['hb-chip', t.suspended === 'approval' || t.suspended === 'budget' ? 'warn' : stateTone[t.state]]}>
+						{t.suspended ? suspendLabel[t.suspended] : stateLabel[t.state]}
+					</span>
+				</div>
+				<div class="actions">
+					<button class="hb-btn quiet" onclick={() => (open = open === t.id ? null : t.id)}>
+						{open === t.id ? 'Masquer le fil' : 'Fil'}
+					</button>
+					{#if t.labels?.untrusted && live(t)}
+						<button class="hb-btn quiet" title="J'ai vérifié ce contenu : la tâche redevient fiable (audité)" onclick={() => lift(t)}>Lever « non fiable »</button>
+					{/if}
+					{#if !live(t) || t.suspended === 'paused'}
+						<button class="hb-btn quiet" title="Défaire les écritures de cette tâche, de la plus récente à la plus ancienne" onclick={() => undo(t)}>Annuler ses écritures</button>
+					{/if}
+					{#if live(t)}
+						<span class="flex-1"></span>
+						{#if t.suspended === 'budget'}
+							<button class="hb-btn primary" onclick={() => extend(t)}>Prolonger</button>
+						{/if}
+						{#if t.suspended === 'paused'}
+							<button class="hb-btn" onclick={() => togglePause(t)}>Reprendre</button>
+						{:else}
+							<button class="hb-btn" onclick={() => togglePause(t)}>Mettre en pause</button>
+						{/if}
+						<button class="hb-btn danger" onclick={() => cancel(t)}>Arrêter</button>
+					{/if}
+				</div>
+				{#if open === t.id}<div class="fil"><TaskThread task={t.id} /></div>{/if}
+			</li>
+		{:else}
+			<li class="hb-hint py-2">Aucune tâche pour l'instant.</li>
+		{/each}
+	</ul>
+</section>
+
+<style>
+	.nouvelle {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.description {
+		flex: 1 1 14rem;
+		width: auto;
+	}
+	.budget {
+		flex: none;
+		width: 4.5rem;
+	}
+	.agent {
+		flex: none;
+		width: 12rem;
+	}
+	.creer {
+		height: 2.25rem;
+	}
+	.tache {
+		display: flex;
+		flex-direction: column;
+		gap: 0.375rem;
+		padding: 0.75rem 0 0.625rem;
+		border-top: 1px solid var(--hb-line);
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 0.5rem;
+		/* Aligné sur le texte, après l'icône ; les boutons discrets débordent de leur marge. */
+		margin-left: 1.625rem;
+	}
+	.fil {
+		margin: 0.25rem 0 0.25rem 2.375rem;
+	}
+</style>

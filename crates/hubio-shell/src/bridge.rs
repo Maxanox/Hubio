@@ -231,6 +231,11 @@ impl Bridge {
         let (rest, _fragment) = rest.split_once('#').unwrap_or((rest, ""));
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let (host, path) = path.split_once('/').unwrap_or((path, ""));
+        // Le thème (feuille de style, police) est le même pour l'accueil et
+        // pour toute app : des fichiers fixes, sans rien de la session.
+        if host == "theme" {
+            return serve_theme(path);
+        }
         if host == "sdk" {
             return serve_sdk(path);
         }
@@ -504,6 +509,48 @@ fn serve_file(root: &Path, path: &str) -> BridgeResponse {
     }
 }
 
+/// Le thème de Hubio (`ui/theme/`), compilé dans le shell : une fenêtre d'app
+/// n'a pas le dossier de l'interface, et la direction artistique ne doit pas
+/// dépendre de ce que l'app embarque.
+const THEME: &[(&str, &[u8])] = &[
+    ("hubio.css", include_bytes!("../../../ui/theme/hubio.css")),
+    (
+        "fonts/inter-latin-400-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-400-normal.woff2"),
+    ),
+    (
+        "fonts/inter-latin-500-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-500-normal.woff2"),
+    ),
+    (
+        "fonts/inter-latin-600-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-600-normal.woff2"),
+    ),
+    (
+        "fonts/inter-latin-ext-400-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-ext-400-normal.woff2"),
+    ),
+    (
+        "fonts/inter-latin-ext-500-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-ext-500-normal.woff2"),
+    ),
+    (
+        "fonts/inter-latin-ext-600-normal.woff2",
+        include_bytes!("../../../ui/theme/fonts/inter-latin-ext-600-normal.woff2"),
+    ),
+];
+
+fn serve_theme(path: &str) -> BridgeResponse {
+    match THEME.iter().find(|(name, _)| *name == path) {
+        Some((name, body)) => BridgeResponse {
+            status: 200,
+            content_type: content_type(Path::new(name)),
+            body: body.to_vec(),
+        },
+        None => BridgeResponse::error(404, format!("introuvable dans le thème : {path}")),
+    }
+}
+
 fn content_type(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()) {
         Some("html") => "text/html; charset=utf-8",
@@ -599,6 +646,18 @@ mod tests {
             403
         );
         assert_eq!(b.handle("hubio://ui/").status, 403);
+        // Le thème est le même pour tous : la feuille de style et la police.
+        let css = b.handle("hubio://theme/hubio.css");
+        assert_eq!(
+            (css.status, css.content_type),
+            (200, "text/css; charset=utf-8")
+        );
+        assert_eq!(
+            b.handle("hubio://theme/fonts/inter-latin-400-normal.woff2")
+                .status,
+            200
+        );
+        assert_eq!(b.handle("hubio://theme/../Cargo.toml").status, 404);
         assert_eq!(
             b.handle("hubio://app/org.hubio.file-sorter/hubio.toml")
                 .status,

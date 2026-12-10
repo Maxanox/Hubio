@@ -139,5 +139,5 @@ barre toujours visible au-dessus des apps (protocole layer-shell).
   jamais par une règle CSS du parent.
 - Une liste numérotée (`<ol>`) affiche « 0. » à chaque ligne : les numéros du
   plan à approuver sont écrits à la main.
-- Les polices Web (`@font-face`, woff2 servi par `hubio://ui/`) se chargent :
+- Les polices Web (`@font-face`, woff2 servi par `hubio://ui/` ou `hubio://theme/`) se chargent :
   Inter est embarquée, le rendu ne dépend plus des polices de la machine.

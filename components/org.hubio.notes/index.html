@@ -8,19 +8,21 @@
   dans ~/Documents/Notes, passent par hubio://api/ (hubio.js), dans la limite
   des capabilities de son hubio.toml.
 -->
+<!-- Le thème de Hubio (police, jetons --hb-*, classes .hb-*), servi par le shell. -->
+<link rel="stylesheet" href="hubio://theme/hubio.css">
 <link rel="stylesheet" href="notes.css">
-<body>
+<body class="hb-app">
 <div id="app">
   <aside id="cote">
     <header class="entete">
       <div class="marque">
-        <div class="icone-app"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgb(255,255,255)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></div>
+        <div class="icone-app"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(236,140,178)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></div>
         <span>Notes</span>
       </div>
-      <button id="nouvelle" class="bouton-icone" title="Nouvelle note (Ctrl+N)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgb(229,229,229)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+      <button id="nouvelle" class="hb-btn quiet icon" title="Nouvelle note (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
     </header>
     <div class="recherche">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(140,140,140)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgb(112,115,128)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="filtre" type="text" placeholder="Rechercher" autocomplete="off">
     </div>
     <nav id="liste"></nav>
@@ -29,8 +31,8 @@
 
   <main id="principal">
     <div id="vide" class="vide">
-      <h2>Aucune note ouverte</h2>
-      <p>Choisis une note à gauche, ou crée-en une avec <kbd>Ctrl</kbd>+<kbd>N</kbd>.</p>
+      <h2 class="hb-heading">Aucune note ouverte</h2>
+      <p>Choisis une note à gauche, ou crées-en une avec <span class="touches"><kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">N</kbd></span>.</p>
       <p class="discret">Les agents peuvent écrire ici aussi : demande à Hubio
         « Fais une note de mes projets », la note apparaîtra dans la liste.</p>
     </div>
@@ -42,9 +44,9 @@
           <div id="chemin"></div>
         </div>
         <span id="etat"></span>
-        <button id="basculer" class="bouton">Modifier</button>
-        <button id="enregistrer" class="bouton principal cache">Enregistrer</button>
-        <button id="corbeille" class="bouton danger">Corbeille</button>
+        <button id="basculer" class="hb-btn">Modifier</button>
+        <button id="enregistrer" class="hb-btn primary cache">Enregistrer</button>
+        <button id="corbeille" class="hb-btn quiet">Corbeille</button>
       </div>
       <article id="apercu" class="markdown"></article>
       <textarea id="editeur" class="cache" spellcheck="false"></textarea>
