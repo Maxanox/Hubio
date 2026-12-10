@@ -88,28 +88,9 @@ impl LabelRule {
     }
 }
 
-/// Préférences de modèle de l'utilisateur (`[models]` dans `policy.toml`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ModelPolicy {
-    /// Où envoyer une tâche que rien n'oblige à garder en local. Défaut :
-    /// local. Le nuage exige aussi `model:cloud:invoke` dans le manifeste
-    /// et une règle qui l'autorise.
-    pub prefer: Location,
-    /// La machine a-t-elle un modèle local utilisable ? Sans lui, une tâche
-    /// `private` ne peut appeler aucun modèle tant que l'utilisateur n'a pas
-    /// levé l'étiquette.
-    pub local: bool,
-}
-
-impl Default for ModelPolicy {
-    fn default() -> Self {
-        Self {
-            prefer: Location::Local,
-            local: true,
-        }
-    }
-}
+/// Préférences de modèle de l'utilisateur (`[models]` dans `policy.toml`,
+/// ou la page Réglages : voir `settings.rs`).
+pub use hubio_protocol::model::ModelPreferences as ModelPolicy;
 
 /// `true` si `base` couvre `path` (même chemin ou dossier parent, coupé
 /// sur les `/`).

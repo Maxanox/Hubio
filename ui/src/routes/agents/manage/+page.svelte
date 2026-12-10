@@ -36,7 +36,7 @@
 		name: '',
 		instructions:
 			'# Mon agent\n\nTu es un agent de Hubio. Décris ici ta mission, ta méthode et tes règles.\n',
-		capabilities: ['model:local:invoke'],
+		capabilities: ['model:local:invoke', 'model:cloud:invoke'],
 		tools: [],
 		provides: [],
 		tier: 'small',

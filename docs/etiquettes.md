@@ -101,19 +101,21 @@ L'agent demande un palier, jamais un lieu. Le cœur choisit le lieu :
 | Situation | Lieu |
 |---|---|
 | Préférence locale (défaut), ou nuage non déclaré, ou non autorisé | local |
-| `prefer = "cloud"`, `model:cloud:invoke` déclarée et autorisée, tâche non privée | nuage |
+| `prefer = "cloud"`, `model:cloud:invoke` déclarée (et pas refusée par une règle), tâche non privée | nuage |
 | Tâche `private` | local |
 | Tâche `private`, pas de modèle local (`local = false`) | refusé : l'utilisateur peut lever `private` |
 | Tâche `private` et `untrusted`, pas de modèle local | refusé, sans demande |
 
 Le lieu est fixé au premier appel et ne change que du nuage vers le local.
 
+Choisir le nuage (`prefer = "cloud"`, dans `policy.toml` ou dans la page
+Réglages, voir `docs/reglages.md`) vaut accord pour `model:cloud:invoke` :
+pas besoin d'écrire une règle. Une règle `deny` ou `ask` de l'utilisateur
+garde le dernier mot. La page Réglages passe devant `[models]` de
+`policy.toml` (`<state>/settings.json`).
+
 ```toml
 # policy.toml
-[[rule]]
-capability = "model:cloud:invoke"
-decision = "allow"
-
 [models]
 prefer = "cloud"   # défaut : "local"
 local = true       # la machine a-t-elle un modèle local ?

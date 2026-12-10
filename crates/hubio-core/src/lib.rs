@@ -28,6 +28,7 @@ pub mod labels;
 pub mod models;
 pub mod policy;
 pub mod server;
+pub mod settings;
 
 pub use hubio_protocol::{client, protocol};
 

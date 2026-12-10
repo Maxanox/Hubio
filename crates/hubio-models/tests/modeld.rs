@@ -163,3 +163,102 @@ async fn openai_compatible_over_http() {
     assert!(seen.contains("authorization: Bearer secret"));
     assert!(seen.contains("\"content\":\"salut\""));
 }
+
+/// La page Réglages de bout en bout : l'interface (ici le cœur) envoie la
+/// clé, modeld la garde dans son dossier d'état (0600) et ne la rend jamais.
+#[tokio::test(flavor = "multi_thread")]
+async fn cloud_settings_keep_the_key_inside_modeld() {
+    use hubio_core::Core;
+    use hubio_core::audit::AuditLog;
+    use hubio_core::policy::Policy;
+    use hubio_core::protocol::Request;
+    use hubio_models::cloud::Store;
+    use hubio_protocol::model::{ApiKey, CloudUpdate};
+    use std::os::unix::fs::PermissionsExt;
+
+    let state = tempfile::tempdir().unwrap();
+    let router = Router::new(vec![]).with_store(Store::open(state.path().join("modeld")).unwrap());
+    let (_dir, socket) = start(router, Peers::Any).await;
+
+    let core_state = tempfile::tempdir().unwrap();
+    let result = tokio::task::spawn_blocking(move || {
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.open_settings(core_state.path().join("settings.json"))
+            .unwrap();
+        core.set_modeld(&socket);
+
+        let empty = core.handle(Request::GetSettings).result.unwrap();
+        assert_eq!(empty["cloud"]["provider"], "");
+        assert_eq!(empty["cloud"]["providers"][0]["id"], "mistral");
+
+        let set = core.handle(Request::SetSettings {
+            models: None,
+            cloud: Some(CloudUpdate {
+                provider: "mistral".into(),
+                model: String::new(),
+                api_key: Some(ApiKey("  sk-test-abcd9876  ".into())),
+                forget_key: false,
+            }),
+        });
+        assert!(set.ok, "{:?}", set.error);
+        let text = serde_json::to_string(&set).unwrap();
+        assert!(!text.contains("sk-test"), "{text}");
+        let v = set.result.unwrap();
+        assert_eq!(v["cloud"]["model"], "mistral-small-latest");
+        assert_eq!(v["cloud"]["key_set"], true);
+        assert_eq!(v["cloud"]["key_hint"], "…9876");
+        let audit = serde_json::to_string(&core.handle(Request::AuditTail { limit: 50 })).unwrap();
+        assert!(audit.contains("cloud_settings_changed"));
+        assert!(!audit.contains("sk-test"));
+
+        // Changer de modèle sans redonner la clé la garde.
+        let v = core
+            .handle(Request::SetSettings {
+                models: None,
+                cloud: Some(CloudUpdate {
+                    provider: "mistral".into(),
+                    model: "ministral-8b-latest".into(),
+                    api_key: None,
+                    forget_key: false,
+                }),
+            })
+            .result
+            .unwrap();
+        assert_eq!(v["cloud"]["key_set"], true);
+        // Un fournisseur inconnu est refusé, rien ne change.
+        assert!(
+            !core
+                .handle(Request::SetSettings {
+                    models: None,
+                    cloud: Some(CloudUpdate {
+                        provider: "ailleurs".into(),
+                        model: String::new(),
+                        api_key: None,
+                        forget_key: false,
+                    }),
+                })
+                .ok
+        );
+        core
+    })
+    .await
+    .unwrap();
+    drop(result);
+
+    let key = state.path().join("modeld").join("cloud-key");
+    assert_eq!(std::fs::read_to_string(&key).unwrap(), "sk-test-abcd9876");
+    assert_eq!(
+        std::fs::metadata(&key).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    // Au redémarrage, modeld retrouve le réglage : le modèle dans le nuage
+    // est servi.
+    let router = Router::new(vec![]).with_store(Store::open(state.path().join("modeld")).unwrap());
+    let cloud: Vec<_> = router
+        .models()
+        .into_iter()
+        .filter(|m| m.location == Location::Cloud)
+        .collect();
+    assert_eq!(cloud.len(), 1);
+    assert_eq!(cloud[0].id, "ministral-8b-latest");
+}

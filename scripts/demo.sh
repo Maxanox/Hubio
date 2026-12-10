@@ -71,7 +71,10 @@ else
   provider="scripted:$root/scripts/demo-modele.toml"
   echo "Modèle simulé (cargo dev demo --model gemma pour un vrai modèle local)."
 fi
-"$root/target/debug/hubio-modeld" --socket "$model_socket" --provider "$provider" --peer any &
+# --state : le fournisseur dans le nuage et sa clé, choisis dans la page
+# Réglages, gardés d'une démo à l'autre (fichier 0600).
+"$root/target/debug/hubio-modeld" --socket "$model_socket" --provider "$provider" \
+  --state "$demo/modeld" --peer any &
 pids=($! $llama_pid)
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 
