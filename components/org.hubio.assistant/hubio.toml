@@ -9,11 +9,11 @@
 # les composants (apps, agents, services : `component:*:…`) : les lister
 # librement ; les activer, désactiver, installer ou supprimer avec l'accord
 # de l'utilisateur à chaque fois. Il range enfin le travail dans les
-# contextes de l'utilisateur (`context:…`, outils `context_*`) : lister et
-# lire librement ; créer un contexte, y ranger ou en retirer quelque chose,
+# hubs de l'utilisateur (`hub:…`, outils `hub_*`) : lister et
+# lire librement ; créer un hub, y ranger ou en retirer quelque chose,
 # y rattacher une tâche avec son accord (politique par défaut ;
-# rattacher, qui donne les accords du contexte, est redemandé à chaque fois). Il ne
-# supprime aucun contexte et n'y donne aucun accord : c'est l'utilisateur.
+# rattacher, qui donne les accords du hub, est redemandé à chaque fois). Il ne
+# supprime aucun hub et n'y donne aucun accord : c'est l'utilisateur.
 id = "org.hubio.assistant"
 name = "Hubio"
 version = "0.4.0"
@@ -29,11 +29,11 @@ capabilities = [
   "component:*:disable",
   "component:*:delete",
   "component:new:install",
-  "context:*:list",
-  "context:*:read",
-  "context:new:create",
-  "context:*:update",
-  "context:*:attach",
+  "hub:*:list",
+  "hub:*:read",
+  "hub:new:create",
+  "hub:*:update",
+  "hub:*:attach",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.
@@ -45,8 +45,8 @@ provides = ["task:orchestrate"]
 tier = "small"
 tools = ["agents_list", "task_delegate", "agent_create", "agent_update", "agent_delete",
          "component_list", "component_enable", "component_disable", "component_install",
-         "component_delete", "context_list", "context_get", "context_create", "context_update",
-         "context_add", "context_remove", "context_attach_task"]
+         "component_delete", "hub_list", "hub_get", "hub_create", "hub_update",
+         "hub_add", "hub_remove", "hub_attach_task"]
 plan = "never"
 
 [agent.limits]

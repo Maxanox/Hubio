@@ -5,8 +5,8 @@
 //! - [`journal`] : le journal de chaque tâche, source de vérité de l'état ;
 //! - [`budget`] : budget à plusieurs dimensions, réserver puis régler ;
 //! - [`broker`] : le courtier, qui exécute les outils des agents ;
-//! - [`contexts`] : les contextes (lieux de travail), leurs membres, leurs
-//!   tâches et leurs accords « dans ce contexte » ;
+//! - [`hubs`] : les hubs (lieux de travail), leurs membres, leurs
+//!   tâches et leurs accords « dans ce hub » ;
 //! - [`apps`] : les apps générées par les agents, et l'approbation de leurs droits ;
 //! - [`labels`] : étiquettes `private` / `untrusted`, durcissement, routage ;
 //! - [`models`] : le relais des appels de modèle vers `hubio-modeld` ;
@@ -24,8 +24,8 @@ pub mod audit;
 pub mod broker;
 pub mod budget;
 pub mod components;
-pub mod contexts;
 pub mod core;
+pub mod hubs;
 pub mod identity;
 pub mod journal;
 pub mod labels;

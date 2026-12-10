@@ -802,7 +802,7 @@ impl Core {
                 | C_INSTALL
                 | C_DELETE
                 | C_LIST
-        ) || hubio_tools::context::TOOLS.contains(&name)
+        ) || hubio_tools::hub::TOOLS.contains(&name)
     }
 
     /// Exécute un outil d'orchestration, sous verrou : il ne touche qu'à
@@ -843,8 +843,8 @@ impl Core {
                     )));
                 }
                 let id = self.next_task;
-                // Le thread travaille dans le contexte de la tâche qui le lance.
-                let context = self.tasks.get(&ticket.task).and_then(|t| t.context.clone());
+                // Le thread travaille dans le hub de la tâche qui le lance.
+                let hub = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
                 let limits = budget::Budget {
                     actions: d.budget(),
                     ..budget::Budget::default()
@@ -856,16 +856,16 @@ impl Core {
                 self.emit(
                     id,
                     "task_created",
-                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "context": context}),
+                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "hub": hub}),
                 )
                 .map_err(|e| ToolError::Failed(e.to_string()))?;
                 self.audit(
                     caller.as_str(),
-                    json!({"type": "task_created", "task": id, "parent": ticket.task, "description": d.description, "budget": limits.actions, "limits": limits, "agent": agent, "context": context}),
+                    json!({"type": "task_created", "task": id, "parent": ticket.task, "description": d.description, "budget": limits.actions, "limits": limits, "agent": agent, "hub": hub}),
                 )
                 .map_err(|e| ToolError::Failed(e.to_string()))?;
                 Ok(json_output(
-                    json!({"thread": id, "agent": agent, "budget": limits.actions, "state": "running", "context": context}),
+                    json!({"thread": id, "agent": agent, "budget": limits.actions, "state": "running", "hub": hub}),
                 ))
             }
             APP_CATALOG_TOOL => Ok(json_output(self.app_catalog())),
@@ -975,9 +975,9 @@ impl Core {
                 .map_err(invalid)?;
                 Ok(json_output(out))
             }
-            // Les contextes : les méthodes de l'utilisateur (module `contexts`).
-            name if hubio_tools::context::TOOLS.contains(&name) => {
-                self.run_context_tool(&caller, ticket.task, name, &ticket.arguments)
+            // Les hubs : les méthodes de l'utilisateur (module `hubs`).
+            name if hubio_tools::hub::TOOLS.contains(&name) => {
+                self.run_hub_tool(&caller, ticket.task, name, &ticket.arguments)
             }
             other => Err(ToolError::Failed(format!(
                 "outil du cœur inconnu : {other}"

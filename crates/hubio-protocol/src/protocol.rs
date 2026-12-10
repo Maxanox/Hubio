@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 
 pub type TaskId = u64;
 pub type RequestId = u64;
-/// Identifiant d'un contexte, choisi par le cœur à partir de son nom
-/// (`voyage-lisbonne`) et stable même si le contexte est renommé.
-pub type ContextId = String;
+/// Identifiant d'un hub, choisi par le cœur à partir de son nom
+/// (`voyage-lisbonne`) et stable même si le hub est renommé.
+pub type HubId = String;
 /// Numéro d'événement, unique et croissant pour tout le cœur.
 pub type Seq = u64;
 
@@ -163,13 +163,13 @@ pub enum Resolution {
     /// jusqu'à la fin de la tâche. Un refus d'une règle reste un refus.
     ForTask,
     /// Pour cette demande, et pour le même agent et la même capability (ou
-    /// ce qu'elle couvre) dans tout le contexte de la tâche : ses autres
+    /// ce qu'elle couvre) dans tout le hub de la tâche : ses autres
     /// tâches et ses threads, présents et à venir. La tâche doit être dans
-    /// un contexte. Comme `for_task`, ne lève jamais un refus.
-    ForContext,
+    /// un hub. Comme `for_task`, ne lève jamais un refus.
+    ForHub,
 }
 
-/// Ce qu'un contexte peut contenir.
+/// Ce qu'un hub peut contenir.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemberKind {
@@ -185,10 +185,10 @@ pub enum MemberKind {
     Agent,
 }
 
-/// Un membre d'un contexte : quoi, et lequel.
+/// Un membre d'un hub : quoi, et lequel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ContextMember {
+pub struct HubMember {
     pub kind: MemberKind,
     pub target: String,
 }
@@ -224,9 +224,9 @@ pub enum Request {
         budget: BudgetSpec,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<ComponentId>,
-        /// Le contexte où la tâche travaille ; ses threads en héritent.
+        /// Le hub où la tâche travaille ; ses threads en héritent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        context: Option<ContextId>,
+        hub: Option<HubId>,
     },
     /// L'agent chargé d'une tâche la déclare terminée.
     ///
@@ -477,25 +477,25 @@ pub enum Request {
     },
     /// Vérifie le modèle dans le nuage par un tout petit appel.
     TestCloud,
-    /// Les contextes (sans les archivés, sauf `archived`).
-    ListContexts {
+    /// Les hubs (sans les archivés, sauf `archived`).
+    ListHubs {
         #[serde(default)]
         archived: bool,
     },
-    /// Un contexte : ses membres, ses tâches et threads, ses accords.
-    GetContext {
-        id: ContextId,
+    /// Un hub : ses membres, ses tâches et threads, ses accords.
+    GetHub {
+        id: HubId,
     },
-    /// Crée un contexte vide. Le cœur choisit son identifiant.
-    CreateContext {
+    /// Crée un hub vide. Le cœur choisit son identifiant.
+    CreateHub {
         name: String,
         #[serde(default)]
         description: String,
     },
-    /// Renomme, décrit, archive ou désarchive un contexte. Ce qui est
+    /// Renomme, décrit, archive ou désarchive un hub. Ce qui est
     /// absent ne change pas.
-    UpdateContext {
-        id: ContextId,
+    UpdateHub {
+        id: HubId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -503,38 +503,38 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         archived: Option<bool>,
     },
-    /// Supprime un contexte : ses membres ne sont que des liens (aucun
+    /// Supprime un hub : ses membres ne sont que des liens (aucun
     /// fichier n'est touché), ses tâches en sortent, ses accords tombent.
-    DeleteContext {
-        id: ContextId,
+    DeleteHub {
+        id: HubId,
     },
-    /// Ajoute un membre à un contexte.
-    AddToContext {
-        id: ContextId,
-        member: ContextMember,
+    /// Ajoute un membre à un hub.
+    AddToHub {
+        id: HubId,
+        member: HubMember,
     },
-    /// Retire un membre d'un contexte (le fichier, l'app ou l'agent restent).
-    RemoveFromContext {
-        id: ContextId,
-        member: ContextMember,
+    /// Retire un membre d'un hub (le fichier, l'app ou l'agent restent).
+    RemoveFromHub {
+        id: HubId,
+        member: HubMember,
     },
-    /// Met une tâche (et ses threads) dans un contexte, ou l'en sort
-    /// (`context` absent).
-    SetTaskContext {
+    /// Met une tâche (et ses threads) dans un hub, ou l'en sort
+    /// (`hub` absent).
+    SetTaskHub {
         task: TaskId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        context: Option<ContextId>,
+        hub: Option<HubId>,
     },
     /// L'utilisateur accorde à un agent une capability dans tout un
-    /// contexte (« demander » devient « autorisé » ; un refus reste un refus).
-    GrantInContext {
-        id: ContextId,
+    /// hub (« demander » devient « autorisé » ; un refus reste un refus).
+    GrantInHub {
+        id: HubId,
         component: ComponentId,
         capability: Capability,
     },
-    /// Retire un accord « dans ce contexte ».
-    RevokeInContext {
-        id: ContextId,
+    /// Retire un accord « dans ce hub ».
+    RevokeInHub {
+        id: HubId,
         component: ComponentId,
         capability: Capability,
     },
@@ -629,16 +629,16 @@ impl Request {
             Request::GetSettings => "get_settings",
             Request::SetSettings { .. } => "set_settings",
             Request::TestCloud => "test_cloud",
-            Request::ListContexts { .. } => "list_contexts",
-            Request::GetContext { .. } => "get_context",
-            Request::CreateContext { .. } => "create_context",
-            Request::UpdateContext { .. } => "update_context",
-            Request::DeleteContext { .. } => "delete_context",
-            Request::AddToContext { .. } => "add_to_context",
-            Request::RemoveFromContext { .. } => "remove_from_context",
-            Request::SetTaskContext { .. } => "set_task_context",
-            Request::GrantInContext { .. } => "grant_in_context",
-            Request::RevokeInContext { .. } => "revoke_in_context",
+            Request::ListHubs { .. } => "list_hubs",
+            Request::GetHub { .. } => "get_hub",
+            Request::CreateHub { .. } => "create_hub",
+            Request::UpdateHub { .. } => "update_hub",
+            Request::DeleteHub { .. } => "delete_hub",
+            Request::AddToHub { .. } => "add_to_hub",
+            Request::RemoveFromHub { .. } => "remove_from_hub",
+            Request::SetTaskHub { .. } => "set_task_hub",
+            Request::GrantInHub { .. } => "grant_in_hub",
+            Request::RevokeInHub { .. } => "revoke_in_hub",
         }
     }
 
@@ -682,16 +682,16 @@ impl Request {
             | Request::GetSettings
             | Request::SetSettings { .. }
             | Request::TestCloud
-            | Request::ListContexts { .. }
-            | Request::GetContext { .. }
-            | Request::CreateContext { .. }
-            | Request::UpdateContext { .. }
-            | Request::DeleteContext { .. }
-            | Request::AddToContext { .. }
-            | Request::RemoveFromContext { .. }
-            | Request::SetTaskContext { .. }
-            | Request::GrantInContext { .. }
-            | Request::RevokeInContext { .. } => Audience::User,
+            | Request::ListHubs { .. }
+            | Request::GetHub { .. }
+            | Request::CreateHub { .. }
+            | Request::UpdateHub { .. }
+            | Request::DeleteHub { .. }
+            | Request::AddToHub { .. }
+            | Request::RemoveFromHub { .. }
+            | Request::SetTaskHub { .. }
+            | Request::GrantInHub { .. }
+            | Request::RevokeInHub { .. } => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
             | Request::TaskJournal { .. }
@@ -807,21 +807,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(wait.audience(), Audience::Any);
-        // Les contextes : méthodes de l'utilisateur.
+        // Les hubs : méthodes de l'utilisateur.
         let add: Request = serde_json::from_str(
-            r#"{"method":"add_to_context","params":{"id":"lisbonne","member":{"kind":"note","target":"~/Documents/Notes/Lisbonne.md"}}}"#,
+            r#"{"method":"add_to_hub","params":{"id":"lisbonne","member":{"kind":"note","target":"~/Documents/Notes/Lisbonne.md"}}}"#,
         )
         .unwrap();
         assert_eq!(add.audience(), Audience::User);
-        assert_eq!(add.method(), "add_to_context");
+        assert_eq!(add.method(), "add_to_hub");
         let r: Request = serde_json::from_str(
-            r#"{"method":"resolve","params":{"request":2,"decision":"for_context"}}"#,
+            r#"{"method":"resolve","params":{"request":2,"decision":"for_hub"}}"#,
         )
         .unwrap();
         assert!(matches!(
             r,
             Request::Resolve {
-                decision: Some(Resolution::ForContext),
+                decision: Some(Resolution::ForHub),
                 ..
             }
         ));
