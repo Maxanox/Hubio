@@ -353,6 +353,65 @@ pub enum Request {
     AuditTail {
         limit: usize,
     },
+    /// Un composant en détail : manifeste, instructions (`AGENTS.md` d'un
+    /// agent déclaratif), et s'il est modifiable (agent de l'utilisateur).
+    GetComponent {
+        id: ComponentId,
+    },
+    /// Les outils du cœur, pour composer un agent.
+    ToolCatalog,
+    /// Crée un agent déclaratif de l'utilisateur. Le cœur choisit son
+    /// identifiant (`user.<nom>`) et l'écrit dans le dossier des agents de
+    /// l'utilisateur.
+    CreateAgent {
+        agent: AgentDraft,
+    },
+    /// Remplace un agent de l'utilisateur (jamais un agent du système).
+    UpdateAgent {
+        id: ComponentId,
+        agent: AgentDraft,
+    },
+    /// Supprime un agent de l'utilisateur sans tâche en cours. Son
+    /// historique reste dans le journal.
+    DeleteAgent {
+        id: ComponentId,
+    },
+}
+
+/// Un agent déclaratif tel que l'utilisateur le compose : le cœur en fait un
+/// `hubio.toml` et un `AGENTS.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentDraft {
+    pub name: String,
+    /// Le contenu de `AGENTS.md`.
+    pub instructions: String,
+    /// Les droits demandés (`fs:~/Documents:read`…).
+    #[serde(default)]
+    pub capabilities: Vec<Capability>,
+    /// Les outils montrés au modèle.
+    #[serde(default)]
+    pub tools: Vec<String>,
+    /// Ce que l'agent sait faire, pour Hubio (`task:resume-mails`…).
+    #[serde(default)]
+    pub provides: Vec<String>,
+    /// Palier de modèle : `small`, `default` ou `large`.
+    #[serde(default = "default_tier")]
+    pub tier: String,
+    /// Plan à faire approuver : `never`, `sensitive` ou `always`.
+    #[serde(default = "default_plan")]
+    pub plan: String,
+    /// Tours de boucle au plus par tâche (0 : la limite du cœur).
+    #[serde(default)]
+    pub turns: u32,
+}
+
+fn default_tier() -> String {
+    "default".into()
+}
+
+fn default_plan() -> String {
+    "never".into()
 }
 
 fn default_limit() -> usize {
@@ -389,6 +448,11 @@ impl Request {
             Request::Resolve { .. } => "resolve",
             Request::Report { .. } => "report",
             Request::AuditTail { .. } => "audit_tail",
+            Request::GetComponent { .. } => "get_component",
+            Request::ToolCatalog => "tool_catalog",
+            Request::CreateAgent { .. } => "create_agent",
+            Request::UpdateAgent { .. } => "update_agent",
+            Request::DeleteAgent { .. } => "delete_agent",
         }
     }
 
@@ -412,7 +476,12 @@ impl Request {
             | Request::PauseTask { .. }
             | Request::ResumeTask { .. }
             | Request::ExtendBudget { .. }
-            | Request::AuditTail { .. } => Audience::User,
+            | Request::AuditTail { .. }
+            | Request::GetComponent { .. }
+            | Request::ToolCatalog
+            | Request::CreateAgent { .. }
+            | Request::UpdateAgent { .. }
+            | Request::DeleteAgent { .. } => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
             | Request::TaskJournal { .. }

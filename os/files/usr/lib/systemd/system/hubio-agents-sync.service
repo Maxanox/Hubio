@@ -1,0 +1,15 @@
+# Démarre l'unité de chaque agent de l'utilisateur et arrête celles des
+# agents supprimés. Lancée au démarrage, puis par hubio-agents.path. Une
+# modification n'a pas besoin de redémarrage : l'agent relit son manifeste et
+# ses instructions à chaque nouvelle tâche.
+[Unit]
+Description=Hubio : synchronisation des agents de l'utilisateur
+After=hubiod.service
+Requires=hubiod.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/hubio/agents-sync
+
+[Install]
+WantedBy=multi-user.target

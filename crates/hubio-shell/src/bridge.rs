@@ -45,6 +45,11 @@ pub const UI_METHODS: &[&str] = &[
     "resolve",
     "request_status",
     "audit_tail",
+    "get_component",
+    "tool_catalog",
+    "create_agent",
+    "update_agent",
+    "delete_agent",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

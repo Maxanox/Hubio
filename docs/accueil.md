@@ -47,6 +47,10 @@ question, Hubio répond sans lancer de thread ; à une demande de rangement
 qui propose un plan à approuver. On peut refaire la démo autant de fois
 qu'on veut sans relancer le modèle.
 
+Les agents se gèrent depuis **Activité → Gérer les agents** : voir leurs
+droits et leurs instructions, en créer, les modifier, les supprimer. Voir
+[gerer-agents.md](gerer-agents.md).
+
 ## Une fenêtre par app, isolée
 
 Lancer une app, c'est relancer `hubio-shell` avec `--app <id>` :
