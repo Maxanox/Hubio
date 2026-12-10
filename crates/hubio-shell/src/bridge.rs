@@ -59,6 +59,9 @@ pub const UI_METHODS: &[&str] = &[
     "approve_app",
     "revoke_app",
     "delete_app",
+    "get_settings",
+    "set_settings",
+    "test_cloud",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

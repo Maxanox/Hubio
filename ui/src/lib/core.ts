@@ -178,6 +178,54 @@ export interface AuditEntry {
 
 export class CoreError extends Error {}
 
+/** Où tournent les modèles (page Réglages ; voir crates/hubio-core/src/settings.rs). */
+export interface ModelPreferences {
+	prefer: 'local' | 'cloud';
+	/** Un modèle local est installé sur la machine. */
+	local: boolean;
+}
+
+export interface CloudModel {
+	id: string;
+	name: string;
+	note: string;
+}
+
+export interface CloudProvider {
+	id: string;
+	name: string;
+	key_url: string;
+	note: string;
+	models: CloudModel[];
+	default_model: string;
+}
+
+/** Le fournisseur dans le nuage, vu de hubio-modeld : jamais la clé. */
+export interface CloudStatus {
+	provider: string;
+	model: string;
+	key_set: boolean;
+	key_hint?: string;
+	providers: CloudProvider[];
+	configured: string[];
+}
+
+export interface Settings {
+	models: ModelPreferences;
+	/** Les réglages sont gardés sur disque (hubiod --state). */
+	saved: boolean;
+	cloud: CloudStatus | null;
+	cloud_error: string | null;
+}
+
+/** Changer le fournisseur dans le nuage. `api_key` absente : garder la clé. */
+export interface CloudUpdate {
+	provider: string;
+	model: string;
+	api_key?: string;
+	forget_key?: boolean;
+}
+
 async function call<T>(method: string, params?: unknown): Promise<T> {
 	const query = params === undefined ? '' : '?params=' + encodeURIComponent(JSON.stringify(params));
 	const response = await fetch('hubio://core/' + method + query);
@@ -221,5 +269,18 @@ export const core = {
 	listApps: () => call<AppInfo[]>('list_apps'),
 	approveApp: (id: string) => call<AppInfo>('approve_app', { id }),
 	revokeApp: (id: string) => call<AppInfo>('revoke_app', { id }),
-	deleteApp: (id: string) => call<{ deleted: string }>('delete_app', { id })
+	deleteApp: (id: string) => call<{ deleted: string }>('delete_app', { id }),
+	/** Réglages de Hubio : le cœur garde la préférence, hubio-modeld la clé. */
+	getSettings: () => call<Settings>('get_settings'),
+	setSettings: async (change: { models?: ModelPreferences; cloud?: CloudUpdate }) => {
+		try {
+			return await call<Settings>('set_settings', change);
+		} finally {
+			// Le pont du shell ne prend que des URL : la clé y passe (dans le
+			// processus, jamais sur le réseau ni dans un journal). On efface la
+			// trace que le navigateur en garde (Resource Timing).
+			if (change.cloud?.api_key) performance.clearResourceTimings?.();
+		}
+	},
+	testCloud: () => call<{ model: string; text: string; tokens: number }>('test_cloud')
 };

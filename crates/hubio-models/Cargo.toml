@@ -23,6 +23,11 @@ hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
+# HTTPS vers les fournisseurs dans le nuage. aws-lc-rs explicitement (pas de
+# fournisseur cryptographique implicite) ; racines de Mozilla embarquées.
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+webpki-roots = "1"
 
 [dev-dependencies]
 tempfile.workspace = true

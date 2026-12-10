@@ -17,6 +17,9 @@ capabilities = [
   "agent:*:update",
   "agent:*:delete",
   "model:local:invoke",
+  # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
+  # pour une tâche privée : le cœur décide du lieu de chaque appel.
+  "model:cloud:invoke",
 ]
 provides = ["task:orchestrate"]
 

@@ -221,8 +221,24 @@ impl Core {
                 return denied(reason);
             }
         };
-        let capability: Capability = format!("model:{}:invoke", location.as_str()).parse()?;
-        let verdict = Self::evaluate(&self.policy, manifest, t, &capability);
+        let mut location = location;
+        let mut capability: Capability = format!("model:{}:invoke", location.as_str()).parse()?;
+        let mut verdict = Self::evaluate(&self.policy, manifest, t, &capability);
+        // Le nuage, durci par les étiquettes (tâche non fiable : « demander »),
+        // n'est pas permis, mais un modèle local existe : il sert l'appel.
+        // Rester sur la machine est toujours le choix le plus sûr.
+        if location == Location::Cloud
+            && verdict.decision != Decision::Allow
+            && self.policy.models.local
+        {
+            let local: Capability = "model:local:invoke".parse()?;
+            let local_verdict = Self::evaluate(&self.policy, manifest, t, &local);
+            if local_verdict.decision == Decision::Allow {
+                location = Location::Local;
+                capability = local;
+                verdict = local_verdict;
+            }
+        }
         if verdict.decision != Decision::Allow {
             let reason = if verdict.decision == Decision::Ask {
                 format!(

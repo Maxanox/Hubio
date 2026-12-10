@@ -6,14 +6,19 @@ Description=Hubio : modèles (seul détenteur des clés et du réseau)
 Wants=hubio-llama.service
 
 [Service]
-ExecStart=/usr/bin/hubio-modeld --socket /run/hubio-modeld/modeld.sock --config /etc/hubio/models.toml --peer hubiod
+ExecStart=/usr/bin/hubio-modeld --socket /run/hubio-modeld/modeld.sock --config /etc/hubio/models.toml --state /var/lib/hubio-modeld --peer hubiod
 User=hubio-modeld
 # Socket ouverte à tous, mais seul le compte hubiod est servi (SO_PEERCRED).
 RuntimeDirectory=hubio-modeld
 RuntimeDirectoryMode=0755
-# Clés d'API (fournisseurs dans le nuage, plus tard) : identifiants systemd
-# chiffrés, jamais dans l'environnement ni chez hubiod. Exemple :
-# LoadCredentialEncrypted=cloud-key:/etc/hubio/credentials/cloud-key.cred
+# Le fournisseur dans le nuage choisi dans les Réglages, et sa clé
+# (cloud-key, 0600) : lisibles par le seul compte hubio-modeld. Ni hubiod, ni
+# le shell, ni les agents n'y ont accès.
+StateDirectory=hubio-modeld
+StateDirectoryMode=0700
+# Clés posées par l'administrateur (fournisseurs de /etc/hubio/models.toml) :
+# identifiants systemd chiffrés, jamais dans l'environnement ni chez hubiod.
+# Exemple : LoadCredentialEncrypted=cloud-key:/etc/hubio/credentials/cloud-key.cred
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
