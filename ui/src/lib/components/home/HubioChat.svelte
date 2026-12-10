@@ -57,6 +57,8 @@
 		texte = '';
 	}
 
+	// Le champ a le focus : son cadre le montre.
+	let saisieActive = $state(false);
 	onMount(() => champ?.focus());
 </script>
 
@@ -107,7 +109,7 @@
 	{/if}
 
 	<div class="flex flex-col gap-3">
-		<form class="saisie" onsubmit={envoyer}>
+		<form class="saisie" class:focus={saisieActive} onsubmit={envoyer}>
 			<input
 				bind:this={champ}
 				bind:value={texte}
@@ -115,6 +117,8 @@
 				aria-label="Message pour Hubio"
 				autocomplete="off"
 				disabled={!available}
+				onfocus={() => (saisieActive = true)}
+				onblur={() => (saisieActive = false)}
 			/>
 			<button type="submit" class="envoyer" disabled={!available} aria-label="Envoyer">
 				<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} />
@@ -232,9 +236,11 @@
 		background: var(--hb-surface);
 		border: 1px solid var(--hb-line-strong);
 	}
-	.saisie:focus-within {
+	/* Une classe et non :focus-within, que Servo 0.8 ne connaît pas. */
+	.saisie.focus {
 		border-color: var(--hb-accent);
 		background: var(--hb-surface-hover);
+		box-shadow: var(--hb-focus-ring);
 	}
 	.saisie input {
 		flex: 1;

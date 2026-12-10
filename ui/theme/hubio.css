@@ -73,6 +73,9 @@
 	--hb-danger-soft: rgb(240 128 128 / 0.14);
 	--hb-on-light: rgb(19 20 26);
 
+	/* Le halo d'un champ qui a le focus. */
+	--hb-focus-ring: 0 0 0 3px var(--hb-accent-soft);
+
 	--hb-radius-sm: 0.5rem;
 	--hb-radius-md: 0.75rem;
 	--hb-radius-lg: 1rem;
@@ -305,10 +308,12 @@ textarea.hb-input {
 }
 select.hb-input {
 	padding: 0 0.5rem;
+	cursor: pointer;
 }
 .hb-input:focus {
 	border-color: var(--hb-accent);
 	background: var(--hb-surface-hover);
+	box-shadow: var(--hb-focus-ring);
 }
 .hb-input::placeholder {
 	color: var(--hb-text-3);
@@ -317,6 +322,13 @@ select.hb-input {
 .hb-input:placeholder-shown::selection {
 	background: transparent;
 }
+/* Le curseur d'un champ vide, dessiné par controls.css (injectée par le
+   shell) : son clignotement. */
+@keyframes hubio-caret-blink {
+	0%, 50% { background-size: 1px 1.25em; }
+	50.01%, 100% { background-size: 1px 0; }
+}
+
 .hb-field {
 	display: flex;
 	flex-direction: column;

@@ -27,6 +27,15 @@ sous `hubio://theme/hubio.css`. Règles pour une page ou un composant :
 Deux écarts de Servo sont contournés, voir
 `src/lib/servo-compat.ts` et `docs/essai-servo.md`.
 
+Formulaires sous Servo : hubio-shell injecte `theme/controls.js` et
+`theme/controls.css` dans chaque fenêtre (accueil et apps). Un `<select>`
+natif ouvre ainsi une liste d'options dessinée dans la page (Servo laisse
+cette liste à l'embarqueur), et un champ vide qui a le focus montre un
+curseur. Rien à faire dans une page : écrire `<select class="hb-input">`.
+Servo 0.8 ne connaît pas `:focus-within` (et ignore toute la règle dont la
+liste de sélecteurs le contient) : pour le cadre d'un champ composé, poser
+une classe au focus (voir `.saisie.focus` dans `HubioChat.svelte`).
+
 Pour ajouter un composant, copier sa source depuis le registre shadcn-svelte
 (`docs/src/lib/registry/ui/<nom>/` sur GitHub ; licence MIT, voir
 `src/lib/components/ui/LICENSE-shadcn-svelte.md`) et sa section de
