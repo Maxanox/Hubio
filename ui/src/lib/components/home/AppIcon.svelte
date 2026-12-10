@@ -9,12 +9,14 @@
 	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
+	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
 	import WandSparklesIcon from '@lucide/svelte/icons/wand-sparkles';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 
 	const connues = {
 		'org.hubio.hello': HandIcon,
+		'org.hubio.notes': StickyNoteIcon,
 		'org.hubio.file-sorter': FolderInputIcon,
 		'org.hubio.note-taker': NotebookPenIcon,
 		'org.hubio.app-builder': BlocksIcon,

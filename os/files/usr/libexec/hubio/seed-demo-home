@@ -9,5 +9,5 @@ mkdir -p "$home/Downloads"
 for f in facture-edf.pdf vacances.jpg rapport-stage.pdf playlist.mp3 notes.md archive.zip; do
   echo "fichier de démonstration : $f" > "$home/Downloads/$f"
 done
-cp -rn /usr/share/hubio/demo-home/. "$home/"
+cp -r /usr/share/hubio/demo-home/. "$home/"
 touch "$home/.seeded"

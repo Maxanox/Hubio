@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub mod app;
+pub mod agent;
 mod fs;
 pub mod plan;
 pub mod shell;
@@ -218,6 +219,9 @@ impl Registry {
         registry.add(Arc::new(task::TaskDelegate));
         registry.add(Arc::new(app::AppCatalog));
         registry.add(Arc::new(app::AppCreate));
+        registry.add(Arc::new(agent::AgentCreate));
+        registry.add(Arc::new(agent::AgentUpdate));
+        registry.add(Arc::new(agent::AgentDelete));
         for tool in shell::tools() {
             registry.add(tool);
         }

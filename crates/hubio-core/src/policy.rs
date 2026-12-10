@@ -56,11 +56,19 @@ pub fn default_for_action(action: &str) -> Decision {
 ///   touche à rien, et l'agent qui le reçoit agit avec ses propres droits et
 ///   les approbations de l'utilisateur. Une tâche non fiable ne délègue
 ///   jamais (règle 3 des étiquettes) ;
+/// - créer, modifier ou supprimer un agent de l'utilisateur
+///   (`agent:<id>:create|update|delete`, outils `agent_*`) : toujours
+///   « demander », suppression comprise (l'utilisateur voit l'agent proposé
+///   avant qu'il existe ; une suppression ne touche pas aux fichiers et
+///   l'historique reste) ;
 /// - l'écriture d'une app générée (`app:*:create`), autorisée : le cœur
 ///   l'écrit dans le dossier des apps générées, hors des données de
 ///   l'utilisateur, et l'app n'a aucun droit tant que l'utilisateur ne les a
 ///   pas approuvés depuis l'accueil.
 pub fn default_for(capability: &Capability) -> Decision {
+    if capability.kind() == "agent" {
+        return Decision::Ask;
+    }
     let invoke = capability.action() == "invoke";
     if (capability.kind() == "model" && capability.scope() == "local" && invoke)
         || (capability.kind() == "tool" && invoke)

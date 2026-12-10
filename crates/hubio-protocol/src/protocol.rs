@@ -520,6 +520,7 @@ impl Request {
             | Request::ResumeTask { .. }
             | Request::ExtendBudget { .. }
             | Request::AuditTail { .. }
+            | Request::AppTool { .. }
             | Request::GetComponent { .. }
             | Request::ToolCatalog
             | Request::CreateAgent { .. }

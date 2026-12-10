@@ -119,8 +119,10 @@ struct Demo {
     /// Shell mode
     #[arg(value_enum, default_value_t = DemoMode::Servo)]
     mode: DemoMode,
-    /// Real model: http://127.0.0.1:8080 (llama-server --jinja) or unix:/path.sock.
-    /// Without it, a scripted model plays a file-sorting task.
+    /// Real model: `gemma` starts a local Gemma 4 E2B with llama-server (both
+    /// downloaded on first use), or the URL of a running llama-server
+    /// (http://127.0.0.1:8080, started with --jinja) or unix:/path.sock.
+    /// Without it, a scripted model plays a few known requests.
     #[arg(long, value_name = "URL", env = "HUBIO_MODEL")]
     model: Option<String>,
     /// Demo folder (default: /tmp/hubio-demo)
