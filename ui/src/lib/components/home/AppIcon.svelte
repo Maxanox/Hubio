@@ -1,7 +1,8 @@
 <script lang="ts" module>
-	// L'icône d'une entrée du lanceur : un carré arrondi en dégradé, dont la
-	// couleur vient de l'identifiant (stable d'un démarrage à l'autre), avec une
-	// icône Lucide blanche. Les SVG reçoivent leur couleur à la création (Servo).
+	// L'icône d'une app ou d'un agent : un carré arrondi à peine teinté et une
+	// icône Lucide de la même teinte, tirée de l'identifiant (stable d'un
+	// démarrage à l'autre). Les SVG reçoivent leur couleur à la création (Servo).
+	import { tints } from '#lib/palette.js';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import HandIcon from '@lucide/svelte/icons/hand';
@@ -9,17 +10,6 @@
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import WandSparklesIcon from '@lucide/svelte/icons/wand-sparkles';
-
-	const degrades = [
-		['rgb(99 102 241)', 'rgb(168 85 247)'],
-		['rgb(14 165 233)', 'rgb(34 211 238)'],
-		['rgb(16 185 129)', 'rgb(132 204 22)'],
-		['rgb(245 158 11)', 'rgb(239 68 68)'],
-		['rgb(236 72 153)', 'rgb(244 114 182)'],
-		['rgb(59 130 246)', 'rgb(99 102 241)'],
-		['rgb(249 115 22)', 'rgb(234 179 8)'],
-		['rgb(20 184 166)', 'rgb(59 130 246)']
-	];
 
 	const connues = {
 		'org.hubio.hello': HandIcon,
@@ -29,21 +19,34 @@
 		'hubio:confier': WandSparklesIcon
 	} as Record<string, typeof AppWindowIcon>;
 
-	function degrade(id: string): string {
+	let numero = 0;
+
+	function teinte(id: string): readonly [number, number, number] {
 		let h = 0;
 		for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-		const [a, b] = degrades[h % degrades.length];
-		return `linear-gradient(135deg, ${a}, ${b})`;
+		return tints[h % tints.length];
 	}
 </script>
 
 <script lang="ts">
-	let { id, kind, size = 'lg' }: { id: string; kind: string; size?: 'lg' | 'sm' } = $props();
+	import { untrack } from 'svelte';
+
+	let { id, kind, size = 'lg' }: { id: string; kind: string; size?: 'lg' | 'sm' | 'xs' } = $props();
 	const Icone = $derived(connues[id] ?? (kind === 'agent' ? BotIcon : AppWindowIcon));
+	// La teinte est lue une fois : une couleur réactive fait disparaître, sous
+	// Servo, les autres exemplaires de la même icône. Un identifiant ne change
+	// pas pendant la vie de l'icône (listes à clé).
+	const rgb = untrack(() => teinte(id).join(', '));
+	// Chaque exemplaire porte un numéro : sous Servo, de deux SVG au contenu
+	// identique, un seul s'affiche.
+	const n = ++numero;
+	// Une taille = une classe : sous Servo, retailler le SVG par une règle CSS
+	// du parent fait disparaître les autres exemplaires de la même icône.
+	const taille = { lg: 'size-6', sm: 'size-4', xs: 'size-3' } as const;
 </script>
 
-<span class={['icone', size]} style:background={degrade(id)}>
-	<Icone class={size === 'lg' ? 'size-7' : 'size-4'} color="rgb(255, 255, 255)" strokeWidth={1.75} />
+<span class={['icone', size]} style:background="rgba({rgb}, 0.14)" style:border-color="rgba({rgb}, 0.2)">
+	<Icone class={taille[size]} color="rgb({rgb})" strokeWidth={1.75} data-n={n} />
 </span>
 
 <style>
@@ -52,18 +55,21 @@
 		align-items: center;
 		justify-content: center;
 		flex: none;
-		box-shadow:
-			inset 0 1px 0 rgb(255 255 255 / 0.25),
-			0 8px 20px rgb(0 0 0 / 0.3);
+		border: 1px solid transparent;
 	}
 	.lg {
-		width: 3.5rem;
-		height: 3.5rem;
-		border-radius: 1rem;
+		width: 3rem;
+		height: 3rem;
+		border-radius: var(--hb-radius-md);
 	}
 	.sm {
 		width: 1.75rem;
 		height: 1.75rem;
-		border-radius: 0.5rem;
+		border-radius: var(--hb-radius-sm);
+	}
+	.xs {
+		width: 1.25rem;
+		height: 1.25rem;
+		border-radius: 0.375rem;
 	}
 </style>

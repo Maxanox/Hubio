@@ -12,7 +12,7 @@ range ces threads par état. On y revient avec <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<k
 | Zone | Rôle |
 |---|---|
 | Barre système | Marque et nom de la machine, date et heure, threads en cours (mène à la page Activité), demandes d'approbation (en jaune s'il y en a, mène aux threads), réseau, batterie |
-| Hubio | L'accueil de l'agent natif, les trois derniers échanges (ta demande, sa réponse, les threads qu'il a lancés) et le champ « Demande quelque chose à Hubio… ». Dessous, les agents à qui il peut confier une tâche |
+| Hubio | L'accueil de l'agent natif, les trois derniers échanges (ta demande, sa réponse, les threads qu'il a lancés) et le champ « Demande quelque chose à Hubio… ». Dessous, les agents à qui il peut confier une tâche, et le lien « Gérer les agents » |
 | Apps | Les apps (`kind = "app"`), en tuiles de taille fixe. Une pastille verte marque une app déjà ouverte |
 | Threads | Les tâches menées par les agents, par état : **T'attendent** (un accord ou du budget, avec « Autoriser » sur place), **En cours**, **Inactifs** (en pause), **Résolus** (les cinq derniers). Un clic ouvre le fil du thread |
 | Fil d'un thread | Panneau par-dessus l'accueil : ce que l'agent a fait, les accords qu'il attend (avec les étapes d'un plan), mettre en pause, arrêter, annuler ses écritures |
@@ -115,3 +115,12 @@ Prochaines étapes envisagées : rendre à Hubio le résultat de ses threads
 terminal et un navigateur, des réglages (réseau, comptes, clés de modèles),
 les notifications des agents visibles depuis n'importe quelle app, et une
 barre toujours visible au-dessus des apps (protocole layer-shell).
+- De deux SVG en ligne au contenu identique, Servo n'en affiche parfois qu'un
+  (l'icône d'un agent, présente dans le chat et dans la liste des threads) :
+  `AppIcon` et `HubioMark` donnent un numéro à chaque exemplaire (`data-n`),
+  lisent leur couleur une seule fois, et changent de taille par une classe,
+  jamais par une règle CSS du parent.
+- Une liste numérotée (`<ol>`) affiche « 0. » à chaque ligne : les numéros du
+  plan à approuver sont écrits à la main.
+- Les polices Web (`@font-face`, woff2 servi par `hubio://ui/`) se chargent :
+  Inter est embarquée, le rendu ne dépend plus des polices de la machine.

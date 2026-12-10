@@ -73,7 +73,7 @@
 	});
 </script>
 
-<ol class="border-muted flex flex-col gap-1 border-l-2 pl-3 text-xs">
+<ol class="border-border flex flex-col gap-1.5 border-l pl-3 text-xs leading-relaxed">
 	{#each thread.items as item, i (i)}
 		{#if item.item === 'message'}
 			{@const m = thread.messages[item.id]}

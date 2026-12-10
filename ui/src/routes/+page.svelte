@@ -210,9 +210,9 @@
 <div class="bureau">
 	<TopBar {now} {system} running={enCours.length} pending={pending.length} />
 
-	<main class="flex-1 overflow-y-auto">
-		<div class="colonnes">
-			<div class="flex min-w-0 flex-col gap-10">
+	<div class="colonnes">
+		<main class="principal">
+			<div class="contenu">
 				<HubioChat
 					{salutation}
 					{jour}
@@ -224,8 +224,10 @@
 					onthread={(id) => (ouvert = id)}
 				/>
 				<AppGrid {apps} onopen={ouvrirApp} />
-				{#if erreur}<p class="text-sm text-red-300">{erreur}</p>{/if}
+				{#if erreur}<p class="erreur">{erreur}</p>{/if}
 			</div>
+		</main>
+		<aside class="lateral">
 			<ThreadBoard
 				{threads}
 				{pending}
@@ -233,8 +235,8 @@
 				onopen={(id) => (ouvert = id)}
 				onresolve={resoudre}
 			/>
-		</div>
-	</main>
+		</aside>
+	</div>
 
 	<WindowDock available={compositor} {windows} onfocus={afficher} onclose={fermer} />
 </div>
@@ -250,28 +252,56 @@
 {/if}
 
 <style>
+	/* L'accueil : la barre système, puis Hubio au centre et les threads dans un
+	   panneau à droite, puis le basculeur. Chaque colonne défile à part. */
 	.bureau {
 		display: flex;
 		flex-direction: column;
 		height: 100vh;
-		color: rgb(255 255 255);
-		background-color: rgb(12 12 24);
-		background-image:
-			radial-gradient(60rem 40rem at 15% 0%, rgb(79 70 229 / 0.45), transparent 60%),
-			radial-gradient(50rem 35rem at 100% 100%, rgb(219 39 119 / 0.3), transparent 60%),
-			radial-gradient(40rem 30rem at 85% 10%, rgb(14 165 233 / 0.2), transparent 60%);
+		color: var(--hb-text);
+		background-color: var(--hb-bg);
+		background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
 	}
 	.colonnes {
 		display: grid;
-		grid-template-columns: minmax(0, 1.4fr) minmax(19rem, 1fr);
-		gap: 3rem;
-		max-width: 76rem;
+		grid-template-columns: minmax(0, 1fr) minmax(19rem, 24rem);
+		flex: 1;
+		min-height: 0;
+	}
+	.principal,
+	.lateral {
+		min-height: 0;
+		overflow-y: auto;
+	}
+	.contenu {
+		display: flex;
+		flex-direction: column;
+		gap: 2.5rem;
+		max-width: 44rem;
 		margin: 0 auto;
-		padding: 2.5rem 2rem;
+		padding: 3rem 2rem;
+	}
+	.lateral {
+		padding: 1.5rem 1rem;
+		background: rgb(255 255 255 / 0.02);
+		border-left: 1px solid var(--hb-line);
+	}
+	.erreur {
+		font-size: var(--hb-text-sm);
+		color: var(--hb-danger);
 	}
 	@media (max-width: 900px) {
 		.colonnes {
-			grid-template-columns: minmax(0, 1fr);
+			display: block;
+			overflow-y: auto;
+		}
+		.principal,
+		.lateral {
+			overflow: visible;
+		}
+		.lateral {
+			border-left: 0;
+			border-top: 1px solid var(--hb-line);
 		}
 	}
 </style>
