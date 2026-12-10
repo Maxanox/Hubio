@@ -271,7 +271,7 @@ impl Core {
         if let Err(e) = self.app_rules_allow(&required) {
             self.audit(
                 app.as_str(),
-                json!({"type": "app_tool", "tool": name, "capabilities": required, "ok": false, "error": e.to_string()}),
+                json!({"type": "app_tool", "tool": name, "hub": hub, "capabilities": required, "ok": false, "error": e.to_string()}),
             )?;
             return Err(e);
         }
@@ -287,10 +287,23 @@ impl Core {
                 json!({"type": "app_tool", "tool": name, "hub": hub, "capabilities": required, "ok": result.is_ok()}),
             )?;
         }
-        if result.is_ok()
-            && let Some(hub) = hub
-        {
-            self.apply_hub_follow_up(app, hub, follow)?;
+        // Le hub suit : fichier créé rangé, fichier mis à la corbeille retiré.
+        // Un échec ici n'annule pas l'outil, qui a réussi : il est audité.
+        if result.is_ok() {
+            let suite = match hub {
+                Some(hub) => self.apply_hub_follow_up(app, hub, follow),
+                None if name == "fs_trash" => match required.first() {
+                    Some(cap) => self.forget_trashed(app, cap.scope()),
+                    None => Ok(()),
+                },
+                None => Ok(()),
+            };
+            if let Err(e) = suite {
+                self.audit(
+                    app.as_str(),
+                    json!({"type": "app_hub_follow_up", "tool": name, "hub": hub, "ok": false, "error": e.to_string()}),
+                )?;
+            }
         }
         match result {
             Ok(run) => Ok(Response::ok(

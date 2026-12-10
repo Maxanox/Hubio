@@ -238,11 +238,20 @@ Le cœur réduit alors les droits de l'app aux ressources du hub :
   WASM dans un hub ;
 - seule exception, `fs_write` (qui crée un fichier neuf et n'écrase jamais)
   peut écrire hors du hub, dans les droits déclarés de l'app : le fichier
-  est alors **rangé dans le hub** (au nom de l'app, qui agit pour
+  est alors **rangé dans le hub**, sauf si un autre hub le contient déjà
+  (au nom de l'app, qui agit pour
   l'utilisateur : le hub ne devient pas « écrit par un agent ») ;
 - un membre mis à la corbeille (`fs_trash`) sort du hub ; un membre ne se
   déplace pas (`fs_move`) depuis une vue de hub ;
-- chaque refus est audité au nom de l'app, avec le hub.
+- une note ne couvre qu'elle-même ; un dossier (`file`) couvre ce qu'il
+  contient ;
+- un refus dû au hub, ou à une règle de l'utilisateur, est audité au nom de
+  l'app, avec le hub ;
+- `open` ne sert qu'à l'affichage : une vue « note seule » a les droits de
+  l'app sur tout le hub.
+
+Hors d'un hub aussi, une note mise à la corbeille par une app sort des hubs
+où elle était rangée.
 
 `hubio://system/hub` donne à l'app le nom du hub et ses seules ressources
 d'un type qu'elle ouvre (`app_hub`) ; rien pour une app ouverte seule.

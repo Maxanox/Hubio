@@ -27,6 +27,7 @@
 	let running = $state(0);
 	let pending = $state(0);
 	let filtre = $state('');
+	let rechercheActive = $state(false);
 	let erreur = $state('');
 	let droitsDe: string | null = $state(null);
 	let demande = $state('');
@@ -145,9 +146,16 @@
 	<TopBar {now} {system} {running} {pending} section="apps" />
 
 	<main class="corps">
-		<div class="recherche">
+		<div class="recherche" class:focus={rechercheActive}>
 			<SearchIcon class="size-3.5" color={ink.faint} data-n={n()} />
-			<input bind:value={filtre} placeholder="Chercher une app" aria-label="Chercher une app" autocomplete="off" />
+			<input
+				bind:value={filtre}
+				placeholder="Chercher une app"
+				aria-label="Chercher une app"
+				autocomplete="off"
+				onfocus={() => (rechercheActive = true)}
+				onblur={() => (rechercheActive = false)}
+			/>
 		</div>
 
 		<ul class="grille" bind:this={grille}>
@@ -155,7 +163,12 @@
 				<li>
 					<button class="tuile" onclick={() => ouvrir(a)} title={a.id}>
 						<span class="icone">
-							<AppIcon id={a.id} kind="app" size="xl" />
+							{#if a.icon}
+								<!-- Toujours un <img> : le SVG vient de l'app, il ne s'exécute pas. -->
+								<img class="icone-app" src={a.icon} alt="" />
+							{:else}
+								<AppIcon id={a.id} kind="app" size="xl" />
+							{/if}
 							{#if a.hub}
 								<span class="vue-hub" title="Sait aussi servir de vue dans un hub">
 									<LayersIcon class="size-3" color={ink.muted} data-n={n()} />
@@ -241,6 +254,11 @@
 		background: var(--hb-surface);
 		border: 1px solid var(--hb-line);
 	}
+	/* Une classe et non :focus-within, que Servo 0.8 ne connaît pas. */
+	.recherche.focus {
+		border-color: var(--hb-accent);
+		box-shadow: var(--hb-focus-ring);
+	}
 	.recherche input {
 		flex: 1;
 		min-width: 0;
@@ -287,6 +305,12 @@
 		position: relative;
 		display: inline-flex;
 		margin-bottom: 0.5rem;
+	}
+	.icone-app {
+		width: 4.5rem;
+		height: 4.5rem;
+		border-radius: 1.25rem;
+		object-fit: cover;
 	}
 	.marque,
 	.creer {

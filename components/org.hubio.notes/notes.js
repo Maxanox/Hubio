@@ -92,8 +92,14 @@ async function entreesVisibles() {
     for (const m of etat.hub.members) {
       if (m.kind !== "note") continue;
       if (SEULE && m.target !== SEULE) continue;
-      const st = await hubio.call("fs_stat", { path: m.target });
-      if (st.exists && st.kind === "fichier") sorties.push({ path: m.target, size: st.size });
+      // Une note que l'app ne peut pas lire (hors de ses droits) est sautée,
+      // sans casser la liste.
+      try {
+        const st = await hubio.call("fs_stat", { path: m.target });
+        if (st.exists && st.kind === "fichier") sorties.push({ path: m.target, size: st.size });
+      } catch (e) {
+        console.log(`Notes : ${m.target} illisible (${e.message})`);
+      }
     }
     return sorties;
   }
@@ -294,6 +300,7 @@ async function enregistrer() {
           ecrite = path;
           break;
         } catch (e) {
+          // Nom pris (ici, ou par un fichier rangé dans un autre hub).
           if (!/existe|exists/i.test(e.message)) throw e;
         }
       }

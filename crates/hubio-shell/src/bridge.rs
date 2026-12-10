@@ -539,7 +539,18 @@ impl Bridge {
         } else if open.is_some() {
             return Err("open va avec hub".into());
         }
-        Ok((manifest.name, url))
+        // Un titre par vue, pour le basculeur : « Notes · Lisbonne » pour une
+        // note seule, « Notes · voyage-a-lisbonne » dans un hub.
+        let title = match (hub, open) {
+            (_, Some(open)) => {
+                let file = open.rsplit('/').next().unwrap_or(open);
+                let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+                format!("{} · {stem}", manifest.name)
+            }
+            (Some(hub), None) => format!("{} · {hub}", manifest.name),
+            (None, None) => manifest.name,
+        };
+        Ok((title, url))
     }
 
     fn core_call(&self, method: &str, query: &str) -> BridgeResponse {

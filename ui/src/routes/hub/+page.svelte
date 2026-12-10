@@ -73,7 +73,16 @@
 	let introuvable = $state('');
 	let components: Component[] = $state([]);
 	/** Les apps, et lesquelles savent servir de vue dans un hub (table [hub]). */
-	let appInfos: AppInfo[] = $state([]);
+	let appInfos = $state<AppInfo[] | null>(null);
+	/** Lit les apps (une fois ; relu au sondage tant que ça échoue). */
+	async function chargerApps() {
+		if (appInfos) return;
+		try {
+			appInfos = await core.listApps();
+		} catch (e) {
+			erreur = `Apps : ${(e as Error).message}`;
+		}
+	}
 	let tasks: Task[] = $state([]);
 	let pending: PendingRequest[] = $state([]);
 	let windows: WindowInfo[] = $state([]);
@@ -266,6 +275,8 @@
 			declarerZone();
 			suivreApp();
 			mesurerBoite();
+			fermerVuesPerimees();
+			if (!appInfos) chargerApps();
 			await Promise.all([lireFils(), lireApercus()]);
 			if (tab.kind === 'activity') await lireActivite();
 		} catch (e) {
@@ -363,6 +374,9 @@
 	async function supprimerHub() {
 		try {
 			await hubs.remove(id);
+			// Ses vues partent avec lui.
+			await Promise.all(windows.filter((w) => w.hub === id).map((w) => shell.close(w.id).catch(() => {})));
+			await shell.home().catch(() => {});
 			location.assign('/');
 		} catch (e) {
 			erreur = (e as Error).message;
@@ -380,7 +394,9 @@
 	 *  l'onglet portant le nom de la note. Les autres apps s'ouvrent seules. */
 	const cible = $derived.by((): { app: string; where: LaunchIn } | null => {
 		const m = membreOnglet;
-		if (!m) return null;
+		// Sans la liste des apps, on ne sait pas si l'app s'ouvre dans le hub :
+		// rien plutôt qu'une app ouverte seule, avec toute sa portée.
+		if (!m || !appInfos) return null;
 		if (m.kind === 'app' || m.kind === 'view') {
 			const app = memberApp(m);
 			if (!app) return null;
@@ -400,7 +416,14 @@
 
 	async function choisir(next: HubTab) {
 		const avant = appOnglet || appDevant();
+		const quittee = untrack(() => vueOnglet);
+		if (next.kind === 'member') await chargerApps();
 		tab = next;
+		// Une note seule ne se garde pas cachée : sa vue se ferme en partant
+		// (une par note, sinon autant de « Notes » que de notes visitées).
+		if (quittee?.open && quittee.id !== untrack(() => vueOnglet)?.id) {
+			shell.close(quittee.id).catch(() => {});
+		}
 		const c = untrack(() => cible);
 		if (c) {
 			// Une app s'ouvre dans la zone sous les onglets ; la barre
@@ -430,7 +453,7 @@
 		if (tab.kind === 'member' && !membreOnglet) tab = { kind: 'overview' };
 		if (!cible || Date.now() - lancement < 3000) return;
 		const devant = windows.find((w) => w.focused);
-		if (devant && devant !== findView(windows, cible.app, cible.where)) {
+		if (devant && devant.id !== findView(windows, cible.app, cible.where)?.id) {
 			tab = { kind: 'overview' };
 			if (epingleeAuto) {
 				epinglee = false;
@@ -451,6 +474,19 @@
 		if ((appOnglet || appDevant()) && !epinglee) {
 			epinglee = true;
 			epingleeAuto = true;
+		}
+	}
+
+	/** Les vues de ce hub dont la ressource n'y est plus (retirée, mise à la
+	 *  corbeille) se ferment. */
+	function fermerVuesPerimees() {
+		if (!hub) return;
+		for (const w of windows) {
+			if (w.hub !== id) continue;
+			const reste = w.open
+				? hub.members.some((m) => m.target === w.open)
+				: hub.members.some((m) => m.kind === 'app' && m.target === w.app_id);
+			if (!reste) shell.close(w.id).catch(() => {});
 		}
 	}
 
@@ -532,10 +568,7 @@
 			mesurerBoite();
 		};
 		window.addEventListener('resize', surTaille);
-		core
-			.listApps()
-			.then((a) => (appInfos = a))
-			.catch(() => {});
+		chargerApps();
 		return () => {
 			window.removeEventListener('resize', surTaille);
 			clearInterval(horloge);

@@ -88,8 +88,9 @@
 			if (JSON.stringify(w.windows) !== JSON.stringify(windows)) windows = w.windows;
 			running = t.filter((x) => x.state === 'running').length;
 			pending = p.length;
+			if (erreur.startsWith('Lecture : ')) erreur = '';
 		} catch (e) {
-			erreur = (e as Error).message;
+			erreur = 'Lecture : ' + (e as Error).message;
 		}
 		declarerZone();
 	}
@@ -99,19 +100,26 @@
 			.listComponents()
 			.then((c) => (components = c))
 			.catch(() => {});
-		core
+		// L'app ne s'ouvre qu'une fois connue et ses droits approuvés.
+		const pret = core
 			.listApps()
 			.then((a) => {
 				app = a.find((x) => x.id === id) ?? null;
 				if (!app) erreur = `App inconnue : ${id}`;
 				else if (!app.approved) location.assign('/apps');
+				return !!app?.approved;
 			})
-			.catch((e) => (erreur = (e as Error).message));
+			.catch((e) => {
+				erreur = (e as Error).message;
+				return false;
+			});
 		shell
 			.system()
 			.then((s) => (system = s))
 			.catch(() => {});
-		rafraichir().then(ouvrir);
+		Promise.all([pret, rafraichir()]).then(([ok]) => {
+			if (ok) ouvrir();
+		});
 		const sondage = setInterval(rafraichir, 1500);
 		const horloge = setInterval(() => {
 			const d = new Date();
