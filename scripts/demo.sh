@@ -3,9 +3,11 @@
 # le cœur, hubio-modeld, les agents déclaratifs et le shell, avec un dossier
 # personnel de démo (rien n'est touché dans votre vrai dossier personnel).
 #
-# Modèle : HUBIO_MODEL=http://127.0.0.1:8080 (un llama-server lancé avec
-# --jinja) ou unix:/chemin/llama.sock. Sans HUBIO_MODEL, un modèle simulé
-# (scripts/demo-modele.toml) joue une tâche de rangement.
+# Modèle : HUBIO_MODEL=gemma lance un vrai modèle local (Gemma 4 E2B par
+# llama-server, téléchargés la première fois : scripts/modele-local.sh) ;
+# HUBIO_MODEL=http://127.0.0.1:8080 (un llama-server lancé avec --jinja) ou
+# unix:/chemin/llama.sock en utilise un déjà lancé. Sans HUBIO_MODEL, un
+# modèle simulé (scripts/demo-modele.toml) joue quelques demandes connues.
 #
 #   scripts/demo.sh              # shell Servo (compile Servo la première fois)
 #   scripts/demo.sh compositeur  # shell Servo en plein écran dans le compositeur Hubio
@@ -57,14 +59,20 @@ cargo build -q -p hubio-shell "${features[@]}"
 # tous les pairs.
 model_socket="$demo/modeld.sock"
 rm -f "$model_socket"
-if [[ -n "${HUBIO_MODEL:-}" ]]; then
+llama_pid=""
+if [[ "${HUBIO_MODEL:-}" == gemma || "${HUBIO_MODEL:-}" == local ]]; then
+  llama_port="${HUBIO_LLAMA_PORT:-8089}"
+  "$root/scripts/modele-local.sh" "$llama_port" "$demo/llama.log"
+  llama_pid=$(cat "$demo/llama.log.pid")
+  provider="openai:http://127.0.0.1:$llama_port"
+elif [[ -n "${HUBIO_MODEL:-}" ]]; then
   provider="openai:$HUBIO_MODEL"
 else
   provider="scripted:$root/scripts/demo-modele.toml"
-  echo "Modèle simulé (HUBIO_MODEL=http://127.0.0.1:8080 pour un llama-server)."
+  echo "Modèle simulé (cargo dev demo --model gemma pour un vrai modèle local)."
 fi
 "$root/target/debug/hubio-modeld" --socket "$model_socket" --provider "$provider" --peer any &
-pids=($!)
+pids=($! $llama_pid)
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 
 # Une socket laissée par une démo précédente ferait croire que le cœur est

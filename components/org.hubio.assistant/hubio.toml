@@ -2,22 +2,28 @@
 # parle depuis l'accueil. C'est un orchestrateur (il détient
 # `task:*:delegate`) : il ne touche à aucun fichier, il lance des threads,
 # des tâches filles confiées aux autres agents, qui agissent avec leurs
-# propres droits et les approbations de l'utilisateur.
+# propres droits et les approbations de l'utilisateur. Il gère aussi les
+# agents de l'utilisateur (`agent:*:create|update|delete`) : chaque création,
+# modification ou suppression demande l'accord de l'utilisateur (politique
+# par défaut), et les agents du système ne se modifient pas.
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.1.0"
+version = "0.2.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
   "task:*:delegate",
+  "agent:*:create",
+  "agent:*:update",
+  "agent:*:delete",
   "model:local:invoke",
 ]
 provides = ["task:orchestrate"]
 
 [agent]
 tier = "small"
-tools = ["agents_list", "task_delegate"]
+tools = ["agents_list", "task_delegate", "agent_create", "agent_update", "agent_delete"]
 plan = "never"
 
 [agent.limits]
-turns = 8
+turns = 10

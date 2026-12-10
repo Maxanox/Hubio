@@ -15,9 +15,13 @@
 //! développement, `hubio-agents.path` dans l'image) qui démarre son
 //! processus. Chaque création, modification ou suppression est auditée.
 //!
-//! Les droits d'un agent sont ceux que l'utilisateur lui donne : seul
-//! l'utilisateur appelle ces méthodes, et la politique d'autonomie
-//! s'applique ensuite à chaque action, comme pour un agent du système.
+//! Deux chemins, mêmes contrôles : l'utilisateur appelle ces méthodes
+//! depuis l'interface ; un agent qui détient les capabilities
+//! `agent:<id>:create|update|delete` (Hubio) passe par les outils
+//! `agent_create`, `agent_update`, `agent_delete`, soumis à la politique
+//! (par défaut « demander »). Un agent créé a les droits qu'on lui donne ;
+//! la politique d'autonomie s'applique ensuite à chaque action, comme pour
+//! un agent du système.
 
 use std::path::{Path, PathBuf};
 
@@ -276,6 +280,28 @@ impl Core {
             );
         }
         Ok(())
+    }
+
+    /// Le brouillon d'un agent de l'utilisateur, tel qu'il est : pour une
+    /// modification partielle (`agent_update`).
+    pub(crate) fn draft_of(&self, id: &ComponentId) -> anyhow::Result<AgentDraft> {
+        let m = self.editable(id)?;
+        let a = m.agent.clone().unwrap_or_default();
+        let instructions = self
+            .component_dirs
+            .get(id)
+            .and_then(|d| std::fs::read_to_string(d.join(&m.entry)).ok())
+            .unwrap_or_default();
+        Ok(AgentDraft {
+            name: m.name.clone(),
+            instructions,
+            capabilities: m.capabilities.clone(),
+            tools: a.tools,
+            provides: m.provides.clone(),
+            tier: a.tier,
+            plan: a.plan,
+            turns: a.limits.turns,
+        })
     }
 
     fn user_dir(&self) -> anyhow::Result<PathBuf> {
