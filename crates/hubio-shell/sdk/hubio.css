@@ -5,24 +5,25 @@
  * Des variables (couleurs, rayons, espacements) et quelques classes de base
  * préfixées h- : une app générée garde l'allure de Hubio sans tout réécrire.
  * L'app reste libre d'ajouter son propre CSS par-dessus.
+ * Mêmes teintes que les jetons --hb-* de l'accueil (ui/src/app.css).
  * Couleurs en rgb() : Servo 0.8 ne lit pas toutes les notations récentes.
  */
 :root {
   color-scheme: dark;
-  --h-bg: rgb(10 10 12);
-  --h-surface: rgb(24 24 28);
-  --h-surface-2: rgb(36 36 42);
-  --h-border: rgb(255 255 255 / 0.1);
-  --h-text: rgb(244 244 245);
-  --h-muted: rgb(161 161 170);
-  --h-accent: rgb(96 165 250);
-  --h-accent-text: rgb(10 10 12);
-  --h-ok: rgb(134 239 172);
-  --h-warn: rgb(253 224 71);
-  --h-error: rgb(252 165 165);
+  --h-bg: rgb(13 14 18);
+  --h-surface: rgb(23 24 29);
+  --h-surface-2: rgb(32 33 39);
+  --h-border: rgb(255 255 255 / 0.08);
+  --h-text: rgb(236 237 241);
+  --h-muted: rgb(160 163 175);
+  --h-accent: rgb(142 150 255);
+  --h-accent-text: rgb(19 20 26);
+  --h-ok: rgb(112 208 150);
+  --h-warn: rgb(238 184 92);
+  --h-error: rgb(240 128 128);
   --h-radius: 0.75rem;
   --h-gap: 1rem;
-  --h-font: "DejaVu Sans", system-ui, sans-serif;
+  --h-font: "Inter", "DejaVu Sans", system-ui, sans-serif;
 }
 
 html, body { margin: 0; min-height: 100%; }

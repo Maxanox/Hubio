@@ -103,8 +103,11 @@ fn main() -> anyhow::Result<()> {
             )
         })?)
     };
-    let bridge =
-        Arc::new(Bridge::new(link, ui, components).with_user_apps(user_apps).with_session(launcher, Compositor::from_env()));
+    let bridge = Arc::new(
+        Bridge::new(link, ui, components)
+            .with_user_apps(user_apps)
+            .with_session(launcher, Compositor::from_env()),
+    );
     let engine = hubio_shell::engine::by_name(&engine)?;
     eprintln!("hubio-shell : moteur {}, départ {url}", engine.name());
     engine.run(&url, bridge)

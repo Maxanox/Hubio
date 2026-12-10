@@ -26,9 +26,9 @@ message et rappelle-le une fois.
 
 ## Droits possibles
 
-- `fs:~/<dossier>:list` : lister un dossier, chercher dedans (`fs_list`,
-  `fs_stat`, `fs_search`) ;
-- `fs:~/<dossier>:read` : lire ses fichiers (`fs_read`) ;
+- `fs:~/<dossier>:list` : lister un dossier (`fs_list`) ;
+- `fs:~/<dossier>:read` : lire ses fichiers, y chercher par nom, connaître
+  un fichier (`fs_read`, `fs_search`, `fs_stat`) ;
 - `system:status:read` : batterie et réseau ;
 - `task:*:read` : les threads des agents et leur état.
 

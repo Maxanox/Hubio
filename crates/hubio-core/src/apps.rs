@@ -67,8 +67,8 @@ pub struct AppGrants(BTreeMap<ComponentId, Vec<Capability>>);
 /// l'utilisateur (l'accueil la montre avant l'approbation).
 pub fn describe_capability(c: &Capability) -> String {
     match (c.kind(), c.action()) {
-        ("fs", "list") => format!("voir le contenu du dossier {}", c.scope()),
-        ("fs", "read") => format!("lire les fichiers de {}", c.scope()),
+        ("fs", "list") => format!("voir la liste des fichiers de {}", c.scope()),
+        ("fs", "read") => format!("lire les fichiers de {} (et y chercher)", c.scope()),
         ("system", "read") => "voir l'état de la machine (batterie, réseau)".into(),
         ("task", "read") => "voir les threads et leur état".into(),
         ("ui", "open") => "ouvrir sa fenêtre".into(),
@@ -96,10 +96,17 @@ impl Core {
             }
             match Manifest::from_path(&path) {
                 Ok(m) if m.id.as_str() != name || m.kind != Kind::App => {
-                    eprintln!("hubiod : {} écarté : pas une app nommée {name}", path.display());
+                    eprintln!(
+                        "hubiod : {} écarté : pas une app nommée {name}",
+                        path.display()
+                    );
                 }
                 Ok(m) if self.components.contains_key(&m.id) => {
-                    eprintln!("hubiod : {} écarté : l'id {} existe déjà", path.display(), m.id);
+                    eprintln!(
+                        "hubiod : {} écarté : l'id {} existe déjà",
+                        path.display(),
+                        m.id
+                    );
                 }
                 Ok(m) => {
                     self.component_dirs.insert(m.id.clone(), entry.path());
@@ -121,9 +128,9 @@ impl Core {
     }
 
     fn apps_dir(&self) -> anyhow::Result<PathBuf> {
-        self.user_apps
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("pas de dossier pour les apps générées (hubiod --user-apps)"))
+        self.user_apps.clone().ok_or_else(|| {
+            anyhow::anyhow!("pas de dossier pour les apps générées (hubiod --user-apps)")
+        })
     }
 
     /// Une app générée (dans le dossier des apps de l'utilisateur) ?
@@ -145,6 +152,7 @@ impl Core {
         let dir = self.apps_dir()?;
         let tmp = dir.join(".grants.json.tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(&self.app_grants)?)?;
+        restrict(&tmp)?;
         std::fs::rename(tmp, dir.join(GRANTS))?;
         Ok(())
     }
@@ -221,8 +229,13 @@ impl Core {
     /// droits que son manifeste demande.
     pub(crate) fn approve_app(&mut self, peer: &Peer, id: ComponentId) -> anyhow::Result<Value> {
         let manifest = self.app_manifest(&id)?.clone();
-        anyhow::ensure!(self.is_user_app(&id), "{id} est une app du système : ses droits viennent avec elle");
-        self.app_grants.0.insert(id.clone(), manifest.capabilities.clone());
+        anyhow::ensure!(
+            self.is_user_app(&id),
+            "{id} est une app du système : ses droits viennent avec elle"
+        );
+        self.app_grants
+            .0
+            .insert(id.clone(), manifest.capabilities.clone());
         self.save_grants()?;
         self.audit(
             Self::actor(peer),
@@ -244,7 +257,10 @@ impl Core {
     /// `delete_app` : supprime une app générée et ses droits.
     pub(crate) fn delete_app(&mut self, peer: &Peer, id: ComponentId) -> anyhow::Result<Value> {
         self.app_manifest(&id)?;
-        anyhow::ensure!(self.is_user_app(&id), "{id} est une app du système : elle ne se supprime pas");
+        anyhow::ensure!(
+            self.is_user_app(&id),
+            "{id} est une app du système : elle ne se supprime pas"
+        );
         if let Some(path) = self.component_dirs.remove(&id) {
             std::fs::remove_dir_all(&path)?;
         }
@@ -274,7 +290,13 @@ impl Core {
             granted.iter().any(|g| g.covers(wanted)),
             "l'app {app} n'a pas le droit {wanted} ({}){}",
             describe_capability(wanted),
-            if self.is_user_app(app) && !self.app_manifest(app)?.capabilities.iter().any(|c| c.covers(wanted)) {
+            if self.is_user_app(app)
+                && !self
+                    .app_manifest(app)?
+                    .capabilities
+                    .iter()
+                    .any(|c| c.covers(wanted))
+            {
                 " : il n'est pas dans son manifeste"
             } else if self.is_user_app(app) {
                 " : approuve ses droits depuis l'accueil"
@@ -332,8 +354,8 @@ impl Core {
         json!({
             "tools": tools,
             "capabilities": {
-                "fs:~/<dossier>:list": "lister un dossier et chercher dedans (fs_list, fs_stat, fs_search)",
-                "fs:~/<dossier>:read": "lire les fichiers du dossier (fs_read)",
+                "fs:~/<dossier>:list": "lister un dossier (fs_list)",
+                "fs:~/<dossier>:read": "lire les fichiers du dossier, chercher par nom, connaître un fichier (fs_read, fs_search, fs_stat)",
                 "system:status:read": "store battery et network du SDK",
                 "task:*:read": "store threads du SDK",
             },
@@ -353,16 +375,21 @@ impl Core {
         let draft = AppDraft::parse(arguments)?;
         let dir = self.apps_dir().map_err(failed)?;
         let mut capabilities = draft.capabilities();
-        self.check_app_capabilities(&capabilities).map_err(invalid)?;
+        self.check_app_capabilities(&capabilities)
+            .map_err(invalid)?;
         let window: Capability = WINDOW.parse().expect("valide");
         if !capabilities.contains(&window) {
             capabilities.insert(0, window);
         }
         let (id, version, before) = match &draft.app {
             Some(app) => {
-                let id: ComponentId = app.parse().map_err(|e: hubio_manifest::ManifestError| ToolError::Invalid(e.to_string()))?;
+                let id: ComponentId = app.parse().map_err(|e: hubio_manifest::ManifestError| {
+                    ToolError::Invalid(e.to_string())
+                })?;
                 if !self.is_user_app(&id) {
-                    return Err(ToolError::Invalid(format!("{id} n'est pas une app générée : on ne peut que la réécrire si elle l'est")));
+                    return Err(ToolError::Invalid(format!(
+                        "{id} n'est pas une app générée : on ne peut que la réécrire si elle l'est"
+                    )));
                 }
                 let old = self.app_manifest(&id).map_err(invalid)?;
                 let mut v = old.version.clone();
@@ -392,8 +419,9 @@ impl Core {
             provides: Vec::new(),
             agent: None,
         };
-        let manifest = Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)
-            .map_err(|e| ToolError::Invalid(e.to_string()))?;
+        let manifest =
+            Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)
+                .map_err(|e| ToolError::Invalid(e.to_string()))?;
         let meta = AppMeta {
             description: draft.description.trim().to_owned(),
             author: Some(caller.clone()),
@@ -447,7 +475,8 @@ impl Core {
                 ("system", "read") if c.scope() == "status" => {}
                 ("task", "read") if c.scope() == "*" => {}
                 ("fs", "read" | "list") => {
-                    hubio_tools::HomePath::parse(c.scope()).map_err(|e| anyhow::anyhow!("{c} : {e}"))?;
+                    hubio_tools::HomePath::parse(c.scope())
+                        .map_err(|e| anyhow::anyhow!("{c} : {e}"))?;
                 }
                 _ => anyhow::bail!(
                     "{c} : une app ne peut pas demander ce droit (permis : fs:~/…:list, fs:~/…:read, system:status:read, task:*:read)"
@@ -459,14 +488,22 @@ impl Core {
 }
 
 /// Écrit `<dir>/<id>/` d'un coup : dossier temporaire puis renommage.
-fn write_app(dir: &Path, manifest: &Manifest, meta: &AppMeta, draft: &AppDraft) -> anyhow::Result<PathBuf> {
+fn write_app(
+    dir: &Path,
+    manifest: &Manifest,
+    meta: &AppMeta,
+    draft: &AppDraft,
+) -> anyhow::Result<PathBuf> {
     let target = dir.join(manifest.id.as_str());
     let tmp = dir.join(format!(".{}.tmp", manifest.id));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
     let header = "# App générée par un agent, écrite par le cœur Hubio (app_create).\n\
                   # Ses droits ne valent qu'une fois approuvés par l'utilisateur.\n";
-    std::fs::write(tmp.join("hubio.toml"), format!("{header}{}", toml::to_string(manifest)?))?;
+    std::fs::write(
+        tmp.join("hubio.toml"),
+        format!("{header}{}", toml::to_string(manifest)?),
+    )?;
     std::fs::write(tmp.join(META), serde_json::to_vec_pretty(meta)?)?;
     for f in &draft.files {
         check_path(&f.path).map_err(|e| anyhow::anyhow!(e.to_string()))?;
@@ -477,6 +514,7 @@ fn write_app(dir: &Path, manifest: &Manifest, meta: &AppMeta, draft: &AppDraft) 
         }
         std::fs::write(path, &f.content)?;
     }
+    restrict(&tmp)?;
     if target.exists() {
         let old = dir.join(format!(".{}.old", manifest.id));
         let _ = std::fs::remove_dir_all(&old);
@@ -487,4 +525,391 @@ fn write_app(dir: &Path, manifest: &Manifest, meta: &AppMeta, draft: &AppDraft) 
         std::fs::rename(&tmp, &target)?;
     }
     Ok(target)
+}
+
+/// Droits Unix d'une app écrite : lisible par le shell (groupe hubio),
+/// modifiable par le cœur seul, même avec un masque qui laisserait le groupe
+/// écrire (`UMask=0007` de `hubiod.service`).
+fn restrict(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = if path.is_dir() { 0o750 } else { 0o640 };
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
+    if path.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            restrict(&entry?.path())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audit::AuditLog;
+    use crate::policy::Policy;
+    use hubio_protocol::protocol::{Request, Response};
+
+    struct Fixture {
+        core: Core,
+        apps: tempfile::TempDir,
+        home: tempfile::TempDir,
+    }
+
+    fn fixture() -> Fixture {
+        let apps = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("Downloads")).unwrap();
+        std::fs::write(home.path().join("Downloads/a.pdf"), "pdf").unwrap();
+        std::fs::write(home.path().join(".secret"), "non").unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+            .unwrap();
+        core.load_user_apps(apps.path()).unwrap();
+        core.set_home(home.path()).unwrap();
+        Fixture { core, apps, home }
+    }
+
+    fn call(core: &mut Core, json: Value) -> Response {
+        let req: Request = serde_json::from_value(json).unwrap();
+        core.handle_as(&Peer::User, req)
+    }
+
+    fn ok(core: &mut Core, json: Value) -> Value {
+        let r = call(core, json);
+        assert!(r.ok, "{:?}", r.error);
+        r.result.unwrap()
+    }
+
+    fn builder() -> ComponentId {
+        "org.hubio.app-builder".parse().unwrap()
+    }
+
+    fn draft() -> Value {
+        json!({
+            "name": "Mon tableau de bord",
+            "description": "L'heure et les téléchargements.",
+            "capabilities": ["fs:~/Downloads:list", "task:*:read", "system:status:read"],
+            "files": [
+                {"path": "index.html", "content": "<script type=module src=app.js></script>"},
+                {"path": "app.js", "content": "import { clock } from 'hubio://sdk/hubio.js';"}
+            ]
+        })
+    }
+
+    fn create(core: &mut Core, args: Value) -> Result<Value, ToolError> {
+        core.app_create(&builder(), 7, &args)
+            .map(|r| serde_json::from_str(&r.output).unwrap())
+    }
+
+    fn app_tool(core: &mut Core, app: &str, name: &str, args: Value) -> Response {
+        call(
+            core,
+            json!({"method": "app_tool", "params": {"app": app, "name": name, "arguments": args}}),
+        )
+    }
+
+    #[test]
+    fn une_app_generee_n_a_rien_avant_l_approbation() {
+        let mut f = fixture();
+        let out = create(&mut f.core, draft()).unwrap();
+        assert_eq!(out["app"], "user.mon-tableau-de-bord");
+        assert_eq!(out["approved"], false);
+        assert_eq!(out["rights"].as_array().unwrap().len(), 3);
+        let dir = f.apps.path().join("user.mon-tableau-de-bord");
+        assert!(dir.join("index.html").is_file() && dir.join("app.js").is_file());
+        let manifest = Manifest::from_path(dir.join("hubio.toml")).unwrap();
+        assert_eq!(manifest.kind, Kind::App);
+        assert!(
+            manifest
+                .capabilities
+                .iter()
+                .any(|c| c.to_string() == WINDOW)
+        );
+
+        // Dans la liste des apps, à approuver.
+        let apps = ok(&mut f.core, json!({"method": "list_apps"}));
+        let app = apps
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "user.mon-tableau-de-bord")
+            .unwrap()
+            .clone();
+        assert_eq!(app["approved"], false);
+        assert_eq!(app["generated"], true);
+        assert_eq!(app["author"], "org.hubio.app-builder");
+        assert_eq!(app["task"], 7);
+        assert_eq!(app["description"], "L'heure et les téléchargements.");
+
+        // Avant l'approbation : rien.
+        let r = app_tool(
+            &mut f.core,
+            "user.mon-tableau-de-bord",
+            "fs_list",
+            json!({"dir": "~/Downloads"}),
+        );
+        assert!(r.error.unwrap().contains("approuve"), "message clair");
+        let r = call(
+            &mut f.core,
+            json!({"method": "app_tasks", "params": {"app": "user.mon-tableau-de-bord"}}),
+        );
+        assert!(!r.ok);
+        let s = ok(
+            &mut f.core,
+            json!({"method": "app_session", "params": {"app": "user.mon-tableau-de-bord"}}),
+        );
+        assert_eq!(s["granted"], json!([]));
+
+        // Approuvée : les données arrivent, dans la limite des droits.
+        let a = ok(
+            &mut f.core,
+            json!({"method": "approve_app", "params": {"id": "user.mon-tableau-de-bord"}}),
+        );
+        assert_eq!(a["approved"], true);
+        let r = app_tool(
+            &mut f.core,
+            "user.mon-tableau-de-bord",
+            "fs_list",
+            json!({"dir": "~/Downloads"}),
+        );
+        assert_eq!(r.result.unwrap()["entries"][0]["name"], "a.pdf");
+        let r = app_tool(
+            &mut f.core,
+            "user.mon-tableau-de-bord",
+            "fs_list",
+            json!({"dir": "~"}),
+        );
+        assert!(r.error.unwrap().contains("fs:~:list"));
+        let r = app_tool(
+            &mut f.core,
+            "user.mon-tableau-de-bord",
+            "fs_read",
+            json!({"path": "~/Downloads/a.pdf"}),
+        );
+        assert!(!r.ok, "lister n'est pas lire");
+        assert!(
+            ok(
+                &mut f.core,
+                json!({"method": "app_tasks", "params": {"app": "user.mon-tableau-de-bord"}})
+            )
+            .is_array()
+        );
+
+        // L'approbation survit à un redémarrage du cœur.
+        let mut again = Core::new(Policy::default(), AuditLog::in_memory());
+        again
+            .load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+            .unwrap();
+        again.load_user_apps(f.apps.path()).unwrap();
+        again.set_home(f.home.path()).unwrap();
+        assert!(
+            app_tool(
+                &mut again,
+                "user.mon-tableau-de-bord",
+                "fs_list",
+                json!({"dir": "~/Downloads"})
+            )
+            .ok
+        );
+
+        // Retirer, puis supprimer.
+        ok(
+            &mut f.core,
+            json!({"method": "revoke_app", "params": {"id": "user.mon-tableau-de-bord"}}),
+        );
+        assert!(
+            !app_tool(
+                &mut f.core,
+                "user.mon-tableau-de-bord",
+                "fs_list",
+                json!({"dir": "~/Downloads"})
+            )
+            .ok
+        );
+        ok(
+            &mut f.core,
+            json!({"method": "delete_app", "params": {"id": "user.mon-tableau-de-bord"}}),
+        );
+        assert!(!dir.exists());
+        assert!(
+            !call(
+                &mut f.core,
+                json!({"method": "approve_app", "params": {"id": "user.mon-tableau-de-bord"}})
+            )
+            .ok
+        );
+
+        // Tout est audité.
+        let tail = ok(
+            &mut f.core,
+            json!({"method": "audit_tail", "params": {"limit": 50}}),
+        )
+        .to_string();
+        for kind in ["app_created", "app_approved", "app_revoked", "app_deleted"] {
+            assert!(tail.contains(kind), "{kind} : {tail}");
+        }
+    }
+
+    #[test]
+    fn reecrire_une_app_garde_ou_retire_l_approbation() {
+        let mut f = fixture();
+        create(&mut f.core, draft()).unwrap();
+        ok(
+            &mut f.core,
+            json!({"method": "approve_app", "params": {"id": "user.mon-tableau-de-bord"}}),
+        );
+
+        // Même droits (ou moins) : l'approbation reste.
+        let mut d = draft();
+        d["app"] = json!("user.mon-tableau-de-bord");
+        d["capabilities"] = json!(["fs:~/Downloads:list"]);
+        let out = create(&mut f.core, d.clone()).unwrap();
+        assert_eq!(out["updated"], true);
+        assert_eq!(out["approved"], true);
+        let m = &f.core.components[&"user.mon-tableau-de-bord".parse::<ComponentId>().unwrap()];
+        assert_eq!(m.version.to_string(), "0.1.1");
+
+        // Un droit de plus : de nouveau à approuver.
+        d["capabilities"] = json!(["fs:~/Downloads:list", "fs:~/Documents:read"]);
+        let out = create(&mut f.core, d).unwrap();
+        assert_eq!(out["approved"], false);
+        assert!(
+            !app_tool(
+                &mut f.core,
+                "user.mon-tableau-de-bord",
+                "fs_list",
+                json!({"dir": "~/Downloads"})
+            )
+            .ok
+        );
+
+        // Une app du nom déjà pris : un autre identifiant.
+        let out = create(&mut f.core, draft()).unwrap();
+        assert_eq!(out["app"], "user.mon-tableau-de-bord-2");
+    }
+
+    #[test]
+    fn ce_qu_une_app_generee_ne_peut_pas_demander() {
+        let mut f = fixture();
+        for bad in [
+            "fs:~/Documents:write",
+            "fs:~/Documents:delete",
+            "fs:/etc:read",
+            "net:*:fetch",
+            "model:local:invoke",
+            "task:*:delegate",
+            "app:*:create",
+            "system:status:write",
+            "tool:shell_exec:invoke",
+        ] {
+            let mut d = draft();
+            d["capabilities"] = json!([bad]);
+            assert!(create(&mut f.core, d).is_err(), "{bad}");
+        }
+        // Ni réécrire une app du système, ni écrire hors du dossier, ni le manifeste.
+        let mut d = draft();
+        d["app"] = json!("org.hubio.notes");
+        assert!(create(&mut f.core, d).is_err());
+        let mut d = draft();
+        d["files"] =
+            json!([{"path": "index.html", "content": ""}, {"path": "../x.js", "content": ""}]);
+        assert!(create(&mut f.core, d).is_err());
+        let mut d = draft();
+        d["files"] =
+            json!([{"path": "index.html", "content": ""}, {"path": "app.json", "content": "{}"}]);
+        assert!(create(&mut f.core, d).is_err());
+        // Les apps du système ne s'approuvent ni ne se suppriment.
+        assert!(
+            !call(
+                &mut f.core,
+                json!({"method": "approve_app", "params": {"id": "org.hubio.notes"}})
+            )
+            .ok
+        );
+        assert!(
+            !call(
+                &mut f.core,
+                json!({"method": "delete_app", "params": {"id": "org.hubio.notes"}})
+            )
+            .ok
+        );
+        // Et elles gardent les droits de leur manifeste.
+        let apps = ok(&mut f.core, json!({"method": "list_apps"}));
+        let notes = apps
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "org.hubio.notes")
+            .unwrap()
+            .clone();
+        assert_eq!(notes["approved"], true);
+        assert_eq!(notes["generated"], false);
+        // Le dossier des apps n'est pas là : app_create échoue proprement.
+        let mut bare = Core::new(Policy::default(), AuditLog::in_memory());
+        assert!(bare.app_create(&builder(), 1, &draft()).is_err());
+    }
+
+    #[test]
+    fn le_createur_d_apps_passe_par_le_courtier() {
+        // Le vrai chemin : une tâche confiée au créateur d'apps, qui appelle
+        // app_catalog puis app_create par call_tool ; tout est autorisé par
+        // défaut (rien ne touche aux données), l'app attend l'approbation.
+        let mut f = fixture();
+        let task = ok(
+            &mut f.core,
+            json!({"method": "create_task", "params": {"description": "Crée une app", "budget": 5, "agent": "org.hubio.app-builder"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let agent = Peer::Agent(builder());
+        let mut tool = |op: &str, name: &str, args: Value| {
+            let req = json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args}});
+            f.core
+                .handle_as(&agent, serde_json::from_value(req).unwrap())
+        };
+        let r = tool("1", "app_catalog", json!({}));
+        let out = r.result.unwrap();
+        assert_eq!(out["status"], "done", "{out}");
+        let catalog: Value =
+            serde_json::from_str(out["output"]["content"].as_str().unwrap()).unwrap();
+        let names: Vec<&str> = catalog["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        assert!(
+            names.contains(&"fs_list") && names.contains(&"fs_read"),
+            "{names:?}"
+        );
+        assert!(
+            !names.contains(&"fs_save") && !names.contains(&"fs_write"),
+            "lecture seulement : {names:?}"
+        );
+        let r = tool("2", "app_create", draft());
+        let out = r.result.unwrap();
+        assert_eq!(out["status"], "done", "{out}");
+        assert!(
+            out["output"]["content"]
+                .as_str()
+                .unwrap()
+                .contains("user.mon-tableau-de-bord")
+        );
+        // Un agent sans app:*:create ne voit pas ces outils.
+        let sorter = Peer::Agent("org.hubio.file-sorter".parse().unwrap());
+        let t2 = ok(
+            &mut f.core,
+            json!({"method": "create_task", "params": {"description": "x", "budget": 5, "agent": "org.hubio.file-sorter"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let req = json!({"method": "list_tools", "params": {"task": t2}});
+        let tools = f
+            .core
+            .handle_as(&sorter, serde_json::from_value(req).unwrap())
+            .result
+            .unwrap()
+            .to_string();
+        assert!(!tools.contains("app_create"));
+    }
 }

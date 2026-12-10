@@ -33,8 +33,10 @@ export function readable(initial, start) {
   };
   return {
     subscribe(fn) {
+      // Le premier abonné démarre le store avant d'être inscrit : il reçoit
+      // une seule fois la valeur de départ.
+      if (subscribers.size === 0 && start) stop = start(set) || null;
       subscribers.add(fn);
-      if (subscribers.size === 1 && start) stop = start(set) || null;
       fn(value);
       return () => {
         subscribers.delete(fn);
@@ -49,19 +51,18 @@ export function readable(initial, start) {
 
 /** Store modifiable par l'app. */
 export function writable(initial) {
-  let setter = () => {};
   let value = initial;
-  const store = readable(initial, (set) => {
-    setter = set;
-    set(value);
-    return () => (setter = () => {});
-  });
+  const subscribers = new Set();
   const set = (next) => {
     value = next;
-    setter(next);
+    for (const fn of [...subscribers]) fn(value);
   };
   return {
-    subscribe: store.subscribe,
+    subscribe(fn) {
+      subscribers.add(fn);
+      fn(value);
+      return () => subscribers.delete(fn);
+    },
     set,
     update: (fn) => set(fn(value)),
   };

@@ -393,8 +393,16 @@ fn app_tool(core: Option<&Mutex<CoreLink>>, app: &str, tool: &str, query: &str) 
 /// `hubio://sdk/hubio.js` (stores, outils, composants sans style) et
 /// `hubio://sdk/hubio.css` (le thème de Hubio). Servis à toutes les pages.
 const SDK: &[(&str, &str, &str)] = &[
-    ("hubio.js", "text/javascript; charset=utf-8", include_str!("../sdk/hubio.js")),
-    ("hubio.css", "text/css; charset=utf-8", include_str!("../sdk/hubio.css")),
+    (
+        "hubio.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../sdk/hubio.js"),
+    ),
+    (
+        "hubio.css",
+        "text/css; charset=utf-8",
+        include_str!("../sdk/hubio.css"),
+    ),
 ];
 
 fn serve_sdk(path: &str) -> BridgeResponse {
@@ -446,7 +454,9 @@ fn app_system(core: Option<&Mutex<CoreLink>>, app: &str, what: &str) -> BridgeRe
             if !holds {
                 return BridgeResponse::error(
                     422,
-                    format!("l'app {app} n'a pas le droit system:status:read (approuve ses droits depuis l'accueil)"),
+                    format!(
+                        "l'app {app} n'a pas le droit system:status:read (approuve ses droits depuis l'accueil)"
+                    ),
                 );
             }
             let info = SystemInfo::read(false);
@@ -624,6 +634,99 @@ mod tests {
         assert_eq!(r.status, 422);
         // Les méthodes du cœur restent fermées à une app.
         assert_eq!(b.handle("hubio://core/ping").status, 403);
+    }
+
+    #[test]
+    fn a_generated_app_gets_data_only_once_approved() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let apps = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("Downloads")).unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(repo.join("components")).unwrap();
+        core.load_user_apps(apps.path()).unwrap();
+        core.set_home(home.path()).unwrap();
+        // L'app, comme le créateur d'apps l'aurait écrite.
+        let dir = apps.path().join("user.tableau");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("hubio.toml"),
+            r#"id = "user.tableau"
+name = "Tableau"
+version = "0.1.0"
+kind = "app"
+entry = "index.html"
+capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Downloads:list"]
+"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("index.html"), "<h1>Tableau</h1>").unwrap();
+        core.load_user_apps(apps.path()).unwrap();
+        let link = |c: Core| Some(CoreLink::InProcess(Box::new(c)));
+
+        // Avant l'approbation : ses fichiers et le SDK, mais aucune donnée.
+        let b = Bridge::for_app_in(
+            "user.tableau",
+            repo.join("components"),
+            Some(apps.path().to_path_buf()),
+            link(core),
+        )
+        .unwrap();
+        assert_eq!(b.window_identity().0, "Tableau");
+        assert_eq!(b.handle("hubio://app/user.tableau/index.html").status, 200);
+        let sdk = b.handle("hubio://sdk/hubio.js");
+        assert_eq!(
+            (sdk.status, sdk.content_type),
+            (200, "text/javascript; charset=utf-8")
+        );
+        assert!(String::from_utf8_lossy(&sdk.body).contains("export const clock"));
+        assert_eq!(b.handle("hubio://sdk/hubio.css").status, 200);
+        assert_eq!(b.handle("hubio://sdk/../hubio.toml").status, 404);
+        assert_eq!(b.handle("hubio://system/status").status, 422);
+        assert_eq!(b.handle("hubio://system/threads").status, 422);
+        let r = b.handle("hubio://api/fs_list?params=%7B%22dir%22%3A%22~%2FDownloads%22%7D");
+        assert_eq!(r.status, 422);
+        assert!(String::from_utf8_lossy(&r.body).contains("approuve"));
+        assert_eq!(
+            b.handle("hubio://core/approve_app").status,
+            403,
+            "une app ne s'approuve pas"
+        );
+
+        // Approuvée par l'utilisateur (l'accueil) : les données arrivent.
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(repo.join("components")).unwrap();
+        core.load_user_apps(apps.path()).unwrap();
+        core.set_home(home.path()).unwrap();
+        let accueil = Bridge::new(
+            CoreLink::InProcess(Box::new(core)),
+            "ui",
+            repo.join("components"),
+        )
+        .with_user_apps(Some(apps.path().to_path_buf()));
+        let r =
+            accueil.handle("hubio://core/approve_app?params=%7B%22id%22%3A%22user.tableau%22%7D");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(
+            accueil.handle("hubio://app/user.tableau/index.html").status,
+            200
+        );
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(repo.join("components")).unwrap();
+        core.load_user_apps(apps.path()).unwrap();
+        core.set_home(home.path()).unwrap();
+        let b = Bridge::for_app_in(
+            "user.tableau",
+            repo.join("components"),
+            Some(apps.path().to_path_buf()),
+            link(core),
+        )
+        .unwrap();
+        assert_eq!(b.handle("hubio://system/status").status, 200);
+        assert_eq!(b.handle("hubio://system/threads").status, 200);
+        let r = b.handle("hubio://api/fs_list?params=%7B%22dir%22%3A%22~%2FDownloads%22%7D");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(b.handle("hubio://system/rm").status, 404);
     }
 
     #[test]

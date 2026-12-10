@@ -10,11 +10,14 @@
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import WandSparklesIcon from '@lucide/svelte/icons/wand-sparkles';
+	import BlocksIcon from '@lucide/svelte/icons/blocks';
+	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 
 	const connues = {
 		'org.hubio.hello': HandIcon,
 		'org.hubio.file-sorter': FolderInputIcon,
 		'org.hubio.note-taker': NotebookPenIcon,
+		'org.hubio.app-builder': BlocksIcon,
 		'hubio:agents': ShieldCheckIcon,
 		'hubio:confier': WandSparklesIcon
 	} as Record<string, typeof AppWindowIcon>;
@@ -32,7 +35,11 @@
 	import { untrack } from 'svelte';
 
 	let { id, kind, size = 'lg' }: { id: string; kind: string; size?: 'lg' | 'sm' | 'xs' } = $props();
-	const Icone = $derived(connues[id] ?? (kind === 'agent' ? BotIcon : AppWindowIcon));
+	// Une app générée par le créateur d'apps (`user.…`) : une icône de tableau.
+	const Icone = $derived(
+		connues[id] ??
+			(kind === 'agent' ? BotIcon : id.startsWith('user.') ? LayoutDashboardIcon : AppWindowIcon)
+	);
 	// La teinte est lue une fois : une couleur réactive fait disparaître, sous
 	// Servo, les autres exemplaires de la même icône. Un identifiant ne change
 	// pas pendant la vie de l'icône (listes à clé).

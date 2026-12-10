@@ -110,6 +110,23 @@ avant le prototype ».
     compte du shell, l'isolement repose donc sur le pont, jusqu'à ce que
     chaque app ait son unité. Voir [ecrire-une-app.md](ecrire-une-app.md).
 
+16. **Des apps générées à la demande** (demandé par Maxence le 10 décembre
+    2026) : Hubio confie « fais-moi une app qui… » au créateur d'apps
+    (`org.hubio.app-builder`, qui détient `app:*:create`). Il écrit du vrai
+    code (HTML, CSS, JavaScript) avec un SDK servi par le shell
+    (`hubio://sdk/hubio.js` : stores `clock`, `battery`, `network`,
+    `threads`, `tool(...)`, composants sans style ; `hubio://sdk/hubio.css`
+    : le thème). Le cœur écrit l'app dans un dossier à part
+    (`--user-apps`) ; elle s'ouvre comme les autres (`hubio-shell --app`),
+    isolée, et ne parle au cœur que par son pont. Une app générée n'a
+    **aucun droit tant que l'utilisateur ne les a pas approuvés** depuis
+    l'accueil (gardés par le cœur dans `.grants.json`) ; une réécriture qui
+    demande plus redevient « à approuver ». Ce qu'elle peut demander est
+    borné : lister et lire des dossiers, l'état de la machine, les threads.
+    Ni écriture, ni réseau, ni modèle : pour agir, on demande à Hubio. Le
+    shell reste du code de confiance que l'agent ne modifie jamais. Voir
+    [apps-generees.md](apps-generees.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

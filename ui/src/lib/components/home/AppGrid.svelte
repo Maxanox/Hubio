@@ -92,10 +92,11 @@
 		transform: translateX(-50%);
 		padding: 0 0.4rem;
 		border-radius: 999px;
-		font-size: 0.65rem;
+		font-size: 0.6875rem;
+		font-weight: 500;
 		white-space: nowrap;
-		color: rgb(30 20 0);
-		background: rgb(253 224 71);
+		color: var(--hb-warn);
+		background: var(--hb-warn-soft);
 	}
 	.ouverte {
 		position: absolute;
