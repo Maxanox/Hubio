@@ -40,8 +40,12 @@ est autorisé par défaut, une tâche non fiable ne délègue jamais. Voir la
 décision 14 dans [decisions.md](decisions.md).
 
 Dans la démo, le modèle simulé (`scripts/demo-modele.toml`) sert à chaque
-agent ses propres réponses (`for_tool`) : Hubio confie le rangement au
-rangeur, qui propose un plan à approuver.
+agent ses propres réponses (`for_tool`). Elles sont choisies d'après la
+conversation (`step`, `when`), pas dans l'ordre : à « Salut » ou à une
+question, Hubio répond sans lancer de thread ; à une demande de rangement
+(« range », « trie », « téléchargements »…), il confie le travail au rangeur,
+qui propose un plan à approuver. On peut refaire la démo autant de fois
+qu'on veut sans relancer le modèle.
 
 ## Une fenêtre par app, isolée
 
