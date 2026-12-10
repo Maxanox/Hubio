@@ -24,6 +24,8 @@ pub struct Launcher {
     pub components_root: PathBuf,
     /// La socket du cœur, transmise à l'app pour ses outils (`hubio://api/`).
     pub socket: Option<PathBuf>,
+    /// Le dossier des apps générées par les agents (`--user-apps`).
+    pub user_apps: Option<PathBuf>,
 }
 
 impl Launcher {
@@ -44,6 +46,9 @@ impl Launcher {
         if let Some(socket) = &self.socket {
             command.arg("--socket").arg(socket);
         }
+        if let Some(dir) = &self.user_apps {
+            command.arg("--user-apps").arg(dir);
+        }
         command
     }
 
@@ -52,7 +57,9 @@ impl Launcher {
         if id.parse::<hubio_manifest::ComponentId>().is_err() {
             return Err(format!("identifiant de composant invalide : {id}"));
         }
-        let manifest = Manifest::from_path(self.components_root.join(id).join("hubio.toml"))
+        let dir = crate::bridge::find_app_dir(id, &self.components_root, self.user_apps.as_deref())
+            .ok_or_else(|| format!("app {id} introuvable"))?;
+        let manifest = Manifest::from_path(dir.join("hubio.toml"))
             .map_err(|e| format!("manifeste de {id} illisible : {e}"))?;
         if manifest.kind != Kind::App {
             return Err(format!("{id} n'est pas une app"));
@@ -308,6 +315,7 @@ mod tests {
             engine: "servo".into(),
             components_root: repo.join("components"),
             socket: Some("/run/hubio/hubio.sock".into()),
+            user_apps: None,
         };
         let manifest =
             Manifest::from_path(repo.join("components/org.hubio.hello/hubio.toml")).unwrap();

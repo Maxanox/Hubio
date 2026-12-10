@@ -1,0 +1,85 @@
+/* Thème des apps Hubio, servi par le shell : hubio://sdk/hubio.css
+ *
+ *   <link rel="stylesheet" href="hubio://sdk/hubio.css">
+ *
+ * Des variables (couleurs, rayons, espacements) et quelques classes de base
+ * préfixées h- : une app générée garde l'allure de Hubio sans tout réécrire.
+ * L'app reste libre d'ajouter son propre CSS par-dessus.
+ * Couleurs en rgb() : Servo 0.8 ne lit pas toutes les notations récentes.
+ */
+:root {
+  color-scheme: dark;
+  --h-bg: rgb(10 10 12);
+  --h-surface: rgb(24 24 28);
+  --h-surface-2: rgb(36 36 42);
+  --h-border: rgb(255 255 255 / 0.1);
+  --h-text: rgb(244 244 245);
+  --h-muted: rgb(161 161 170);
+  --h-accent: rgb(96 165 250);
+  --h-accent-text: rgb(10 10 12);
+  --h-ok: rgb(134 239 172);
+  --h-warn: rgb(253 224 71);
+  --h-error: rgb(252 165 165);
+  --h-radius: 0.75rem;
+  --h-gap: 1rem;
+  --h-font: "DejaVu Sans", system-ui, sans-serif;
+}
+
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--h-bg);
+  color: var(--h-text);
+  font-family: var(--h-font);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.h-app { max-width: 64rem; margin: 0 auto; padding: 2rem 1.5rem; }
+.h-header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--h-gap); margin-bottom: 1.5rem; }
+.h-title { font-size: 1.6rem; font-weight: 600; margin: 0; }
+.h-subtitle { font-size: 1.05rem; font-weight: 600; margin: 0 0 0.6rem; }
+.h-muted { color: var(--h-muted); }
+.h-error { color: var(--h-error); }
+.h-ok { color: var(--h-ok); }
+.h-warn { color: var(--h-warn); }
+
+.h-grid { display: grid; gap: var(--h-gap); grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.h-row { display: flex; align-items: center; gap: 0.6rem; }
+.h-stack { display: flex; flex-direction: column; gap: 0.6rem; }
+
+.h-card {
+  background: var(--h-surface);
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius);
+  padding: 1rem 1.1rem;
+}
+.h-stat { font-size: 2.2rem; font-weight: 600; line-height: 1.1; }
+.h-label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--h-muted); }
+
+.h-list { list-style: none; margin: 0; padding: 0; }
+.h-list > li { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid var(--h-border); }
+.h-list > li:last-child { border-bottom: 0; }
+
+.h-button {
+  font: inherit; color: var(--h-text); cursor: pointer;
+  background: var(--h-surface-2); border: 1px solid var(--h-border);
+  border-radius: calc(var(--h-radius) - 0.25rem); padding: 0.4rem 0.8rem;
+}
+.h-button:hover { border-color: var(--h-accent); }
+.h-button.h-primary { background: var(--h-accent); color: var(--h-accent-text); border-color: transparent; }
+.h-input {
+  font: inherit; color: var(--h-text); background: var(--h-surface-2);
+  border: 1px solid var(--h-border); border-radius: calc(var(--h-radius) - 0.25rem);
+  padding: 0.45rem 0.7rem; width: 100%; box-sizing: border-box;
+}
+.h-badge {
+  display: inline-block; font-size: 0.78rem; padding: 0.05rem 0.5rem; border-radius: 999px;
+  background: var(--h-surface-2); border: 1px solid var(--h-border); color: var(--h-muted);
+}
+.h-badge[data-tone="ok"] { color: var(--h-ok); }
+.h-badge[data-tone="warn"] { color: var(--h-warn); }
+.h-badge[data-tone="error"] { color: var(--h-error); }
+.h-bar { height: 0.5rem; border-radius: 999px; background: var(--h-surface-2); overflow: hidden; }
+.h-bar > span { display: block; height: 100%; background: var(--h-accent); }
+[role="tab"][aria-selected="true"], [data-tab][aria-selected="true"] { border-color: var(--h-accent); color: var(--h-text); }
+[hidden] { display: none !important; }

@@ -388,6 +388,30 @@ pub enum Request {
     DeleteAgent {
         id: ComponentId,
     },
+    /// Les apps (du système et générées), avec l'état de leurs droits :
+    /// chaque droit, son explication, s'il est accordé.
+    ListApps,
+    /// L'utilisateur accorde à une app générée les droits que son manifeste
+    /// demande. Audité (`app_approved`).
+    ApproveApp {
+        id: ComponentId,
+    },
+    /// Retire les droits accordés à une app générée.
+    RevokeApp {
+        id: ComponentId,
+    },
+    /// Supprime une app générée (jamais une app du système).
+    DeleteApp {
+        id: ComponentId,
+    },
+    /// Pour le pont d'une fenêtre d'app : les droits accordés à l'app.
+    AppSession {
+        app: ComponentId,
+    },
+    /// Les threads, pour une app qui détient `task:*:read` (par son pont).
+    AppTasks {
+        app: ComponentId,
+    },
 }
 
 /// Un agent déclaratif tel que l'utilisateur le compose : le cœur en fait un
@@ -466,6 +490,12 @@ impl Request {
             Request::CreateAgent { .. } => "create_agent",
             Request::UpdateAgent { .. } => "update_agent",
             Request::DeleteAgent { .. } => "delete_agent",
+            Request::ListApps => "list_apps",
+            Request::ApproveApp { .. } => "approve_app",
+            Request::RevokeApp { .. } => "revoke_app",
+            Request::DeleteApp { .. } => "delete_app",
+            Request::AppSession { .. } => "app_session",
+            Request::AppTasks { .. } => "app_tasks",
         }
     }
 
@@ -495,7 +525,13 @@ impl Request {
             | Request::CreateAgent { .. }
             | Request::UpdateAgent { .. }
             | Request::DeleteAgent { .. }
-            | Request::AppTool { .. } => Audience::User,
+            | Request::AppTool { .. }
+            | Request::ListApps
+            | Request::ApproveApp { .. }
+            | Request::RevokeApp { .. }
+            | Request::DeleteApp { .. }
+            | Request::AppSession { .. }
+            | Request::AppTasks { .. } => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
             | Request::TaskJournal { .. }

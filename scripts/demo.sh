@@ -70,7 +70,7 @@ rm -f "$socket"
 # Hors de l'image, les processus n'ont pas d'unité systemd Hubio : le cœur
 # croit le champ « component » des requêtes (mode développement).
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
-  --user-agents "$demo/agents" --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
+  --user-agents "$demo/agents" --user-apps "$demo/apps" --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
   --modeld "$model_socket" &
 pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
@@ -90,8 +90,9 @@ trap 'pkill -P "$supervisor" 2>/dev/null; kill "${pids[@]}" 2>/dev/null || true'
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
 echo "Demandez à Hubio, depuis l'accueil : « Range mes téléchargements » ou « Fais une note de mes projets », puis approuvez les demandes du thread. La note apparaît dans l'app Notes."
 echo "Vos agents (créer, modifier, supprimer) : page Agents → Gérer, gardés dans $demo/agents."
+echo "Ou : « Crée-moi une app tableau de bord ». L'app générée apparaît dans l'accueil (gardée dans $demo/apps) ; approuve ses droits, puis ouvre-la."
 shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
-  --ui "$root/ui/build" --components "$root/components")
+  --ui "$root/ui/build" --components "$root/components" --user-apps "$demo/apps")
 if [[ $mode == compositeur ]]; then
   echo "Compositeur : Ctrl+Alt+H revient au shell, Ctrl+Alt+Retour arrière quitte."
   "$root/target/debug/hubio-compositor" -- "${shell[@]}"

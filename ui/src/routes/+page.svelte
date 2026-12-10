@@ -7,6 +7,7 @@
 	import {
 		applyEvent,
 		core,
+		type AppInfo,
 		newThread,
 		shell,
 		type Component,
@@ -23,6 +24,7 @@
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
 	import AppGrid, { type AppEntry } from '#lib/components/home/AppGrid.svelte';
 	import WindowDock from '#lib/components/home/WindowDock.svelte';
+	import AppRights from '#lib/components/home/AppRights.svelte';
 
 	/** Les échanges avec Hubio affichés au-dessus du champ de saisie. */
 	const ECHANGES = 3;
@@ -30,6 +32,10 @@
 	let now = $state(new Date());
 	let system: SystemInfo | null = $state(null);
 	let components: Component[] = $state([]);
+	/** Les apps et l'état de leurs droits (les apps générées apparaissent en cours de route). */
+	let appInfos: AppInfo[] = $state([]);
+	/** L'app dont on montre les droits (à approuver avant la première ouverture). */
+	let droitsDe: string | null = $state(null);
 	let tasks: Task[] = $state([]);
 	let pending: PendingRequest[] = $state([]);
 	let windows: WindowInfo[] = $state([]);
@@ -88,14 +94,13 @@
 	);
 
 	const apps: AppEntry[] = $derived(
-		components
-			.filter((c) => c.kind === 'app')
-			.map((c) => ({
-				id: c.id,
-				name: c.name,
-				version: c.version,
-				open: windows.some((w) => w.app_id === c.id)
-			}))
+		appInfos.map((a) => ({
+			id: a.id,
+			name: a.name,
+			version: a.version,
+			open: windows.some((w) => w.app_id === a.id),
+			pending: !a.approved
+		}))
 	);
 
 	const salutation = $derived(now.getHours() < 5 || now.getHours() >= 18 ? 'Bonsoir' : 'Bonjour');
@@ -127,8 +132,14 @@
 
 	async function rafraichir() {
 		try {
-			const [t, p, w] = await Promise.all([core.listTasks(), core.listPending(), shell.windows()]);
+			const [t, p, w, a] = await Promise.all([
+				core.listTasks(),
+				core.listPending(),
+				shell.windows(),
+				core.listApps()
+			]);
 			if (change('tasks', t)) tasks = t;
+			if (change('apps', a)) appInfos = a;
 			if (change('pending', p)) pending = p;
 			if (change('windows', w)) {
 				windows = w.windows;
@@ -156,8 +167,14 @@
 		rafraichir();
 	}
 
-	async function ouvrirApp(app: AppEntry) {
+	async function ouvrirApp(app: AppEntry | AppInfo) {
 		erreur = '';
+		// Une app générée dont les droits ne sont pas approuvés : on les montre d'abord.
+		if ('pending' in app && app.pending) {
+			droitsDe = app.id;
+			return;
+		}
+		droitsDe = null;
 		try {
 			const deja = windows.find((w) => w.app_id === app.id);
 			if (deja) await shell.focus(deja.id);
@@ -205,6 +222,7 @@
 	});
 
 	const tacheOuverte = $derived(tasks.find((t) => t.id === ouvert));
+	const appDroits = $derived(appInfos.find((a) => a.id === droitsDe));
 </script>
 
 <div class="bureau">
@@ -238,6 +256,16 @@
 
 	<WindowDock available={compositor} {windows} onfocus={afficher} onclose={fermer} />
 </div>
+
+{#if appDroits}
+	<AppRights
+		app={appDroits}
+		agentName={nom}
+		onclose={() => (droitsDe = null)}
+		onopen={ouvrirApp}
+		onchange={rafraichir}
+	/>
+{/if}
 
 {#if tacheOuverte}
 	<ThreadDetail

@@ -227,6 +227,10 @@ pub struct Core {
     pub(crate) component_dirs: BTreeMap<ComponentId, std::path::PathBuf>,
     /// Le dossier des agents de l'utilisateur (voir `agents.rs`).
     pub(crate) user_agents: Option<std::path::PathBuf>,
+    /// Le dossier des apps générées (voir `apps.rs`).
+    pub(crate) user_apps: Option<std::path::PathBuf>,
+    /// Les droits approuvés des apps générées.
+    pub(crate) app_grants: crate::apps::AppGrants,
     pub(crate) policy: Policy,
     /// Étiquettes des chemins : règles et fichiers écrits par les tâches.
     pub(crate) labels: LabelRules,
@@ -285,6 +289,8 @@ impl Core {
             components: BTreeMap::new(),
             component_dirs: BTreeMap::new(),
             user_agents: None,
+            user_apps: None,
+            app_grants: Default::default(),
             labels: LabelRules::new(policy.labels.clone()),
             policy,
             audit,
@@ -1110,6 +1116,12 @@ impl Core {
             Request::CreateAgent { agent } => Response::ok(self.create_agent(peer, agent)?),
             Request::UpdateAgent { id, agent } => Response::ok(self.update_agent(peer, id, agent)?),
             Request::DeleteAgent { id } => Response::ok(self.delete_agent(peer, id)?),
+            Request::ListApps => Response::ok(self.list_apps()),
+            Request::ApproveApp { id } => Response::ok(self.approve_app(peer, id)?),
+            Request::RevokeApp { id } => Response::ok(self.revoke_app(peer, id)?),
+            Request::DeleteApp { id } => Response::ok(self.delete_app(peer, id)?),
+            Request::AppSession { app } => Response::ok(self.app_session(&app)?),
+            Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
         }))
     }
 

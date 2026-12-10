@@ -143,6 +143,30 @@ export interface ToolInfo {
 	needs: { kind: string; actions: string[] };
 }
 
+/** Un droit d'une app, expliqué pour l'utilisateur (`list_apps`). */
+export interface AppRight {
+	capability: string;
+	label: string;
+	granted: boolean;
+}
+
+/** Une app et l'état de ses droits (`list_apps`). */
+export interface AppInfo {
+	id: string;
+	name: string;
+	version: string;
+	origin: 'system' | 'user';
+	/** Écrite par un agent (le créateur d'apps), à la demande de l'utilisateur. */
+	generated: boolean;
+	description: string;
+	/** L'agent qui l'a écrite, et le thread. */
+	author?: string | null;
+	task?: number | null;
+	rights: AppRight[];
+	/** Tous ses droits sont accordés. */
+	approved: boolean;
+}
+
 export interface AuditEntry {
 	seq: number;
 	ts_ms: number;
@@ -192,5 +216,10 @@ export const core = {
 	createAgent: (agent: AgentDraft) => call<ComponentDetails>('create_agent', { agent }),
 	updateAgent: (id: string, agent: AgentDraft) =>
 		call<ComponentDetails>('update_agent', { id, agent }),
-	deleteAgent: (id: string) => call<{ deleted: string }>('delete_agent', { id })
+	deleteAgent: (id: string) => call<{ deleted: string }>('delete_agent', { id }),
+	/** Les apps et leurs droits ; approuver les droits d'une app générée (voir crates/hubio-core/src/apps.rs). */
+	listApps: () => call<AppInfo[]>('list_apps'),
+	approveApp: (id: string) => call<AppInfo>('approve_app', { id }),
+	revokeApp: (id: string) => call<AppInfo>('revoke_app', { id }),
+	deleteApp: (id: string) => call<{ deleted: string }>('delete_app', { id })
 };

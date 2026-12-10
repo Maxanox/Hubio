@@ -55,12 +55,17 @@ pub fn default_for_action(action: &str) -> Decision {
 ///   autorisée : seul un orchestrateur la déclare, lancer un thread ne
 ///   touche à rien, et l'agent qui le reçoit agit avec ses propres droits et
 ///   les approbations de l'utilisateur. Une tâche non fiable ne délègue
-///   jamais (règle 3 des étiquettes).
+///   jamais (règle 3 des étiquettes) ;
+/// - l'écriture d'une app générée (`app:*:create`), autorisée : le cœur
+///   l'écrit dans le dossier des apps générées, hors des données de
+///   l'utilisateur, et l'app n'a aucun droit tant que l'utilisateur ne les a
+///   pas approuvés depuis l'accueil.
 pub fn default_for(capability: &Capability) -> Decision {
     let invoke = capability.action() == "invoke";
     if (capability.kind() == "model" && capability.scope() == "local" && invoke)
         || (capability.kind() == "tool" && invoke)
         || (capability.kind() == "task" && capability.action() == "delegate")
+        || (capability.kind() == "app" && capability.action() == "create")
     {
         Decision::Allow
     } else {

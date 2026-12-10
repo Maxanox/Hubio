@@ -5,6 +5,8 @@
 		version: string;
 		/** Une fenêtre de cette app est déjà ouverte. */
 		open: boolean;
+		/** App générée dont les droits attendent l'approbation de l'utilisateur. */
+		pending?: boolean;
 	}
 </script>
 
@@ -28,6 +30,7 @@
 						<AppIcon id={app.id} kind="app" />
 						<span class="nom">{app.name}</span>
 						{#if app.open}<span class="ouverte" title="Déjà ouverte"></span>{/if}
+						{#if app.pending}<span class="a-approuver" title="Droits à approuver">à approuver</span>{/if}
 					</button>
 				</li>
 			{/each}
@@ -77,6 +80,18 @@
 		text-align: center;
 		max-height: 2.5em;
 		overflow: hidden;
+	}
+	.a-approuver {
+		position: absolute;
+		top: 0.4rem;
+		left: 50%;
+		transform: translateX(-50%);
+		padding: 0 0.4rem;
+		border-radius: 999px;
+		font-size: 0.65rem;
+		white-space: nowrap;
+		color: rgb(30 20 0);
+		background: rgb(253 224 71);
 	}
 	.ouverte {
 		position: absolute;
