@@ -1,0 +1,187 @@
+# Écrire une app Hubio
+
+Une app Hubio est une page Web, servie depuis le dossier de son composant,
+qui s'ouvre dans **sa propre fenêtre**. Elle ne voit que ses propres fichiers
+et les outils de fichiers que son `hubio.toml` déclare. L'exemple de
+référence est **Notes** (`components/org.hubio.notes`), une app de notes en
+Markdown : ce guide la suit pas à pas.
+
+![L'app Notes rendue par Servo](img/app-notes-servo-2026-12-10.webp)
+
+## Pourquoi Notes
+
+Notes sert tous les jours, et montre tout le modèle en peu de code :
+
+- une fenêtre isolée, lancée depuis l'accueil ;
+- des droits déclarés dans le manifeste, et rien d'autre : lister, lire,
+  écrire et mettre à la corbeille dans `~/Documents/Notes` ;
+- un dossier **partagé avec les agents** : l'agent « Notes de dossier »
+  (`org.hubio.note-taker`) y écrit ses notes, et l'app les montre dès
+  qu'elles apparaissent. Demande à Hubio « Fais une note de mes projets »,
+  approuve l'écriture, et la note arrive dans Notes avec un badge « nouveau ».
+
+## Les fichiers
+
+```text
+components/org.hubio.notes/
+├── hubio.toml     le manifeste : identité et droits
+├── index.html     la page (structure)
+├── notes.css      le style (thème sombre de l'accueil)
+├── notes.js       la logique de l'app
+├── markdown.js    un rendu Markdown court, qui échappe tout le texte
+└── hubio.js       le client de l'API des apps, à copier tel quel
+```
+
+Pas de build : du HTML, du CSS et du JavaScript servis tels quels. Une app
+peut aussi être construite avec SvelteKit ou autre chose, tant que le
+résultat est un dossier de fichiers statiques.
+
+## 1. Le manifeste
+
+```toml
+id = "org.hubio.notes"
+name = "Notes"
+version = "0.1.0"
+kind = "app"
+entry = "index.html"
+capabilities = [
+  "ui:window:open",
+  "fs:~/Documents/Notes:list",
+  "fs:~/Documents/Notes:read",
+  "fs:~/Documents/Notes:write",
+  "fs:~/Documents/Notes:delete",
+]
+provides = []
+```
+
+- `id` : le nom du dossier du composant, et l'`app_id` Wayland de la fenêtre.
+- `kind = "app"` : l'accueil la montre dans la grille des apps.
+- `entry` : la page ouverte au lancement (`hubio://app/<id>/<entry>`).
+- `capabilities` : **tout** ce que l'app peut faire. Une portée couvre ce qui
+  est dessous (`~/Documents/Notes` couvre `~/Documents/Notes/a.md`). Demande
+  le moins possible : Notes ne peut ni lire `~/Documents`, ni toucher à
+  `~/Downloads`.
+
+## 2. Les adresses d'une fenêtre d'app
+
+| Adresse | Ce qu'elle fait |
+|---|---|
+| `hubio://app/<son id>/<fichier>` | Ses propres fichiers (HTML, CSS, JS, images) |
+| `hubio://api/<outil>?params=<JSON encodé>` | Un outil de fichiers, exécuté par le cœur |
+
+Tout le reste est refusé : les méthodes du cœur (`hubio://core/…`), la
+session de l'accueil (`hubio://shell/…`), l'interface (`hubio://ui/…`) et les
+fichiers des autres apps. Une app ne quitte jamais ses fichiers : Notes
+affiche les liens d'une note sans les suivre.
+
+Seul `GET` passe (Servo ne transmet pas le corps des requêtes) : les
+arguments voyagent dans l'URL, encodés.
+
+## 3. Appeler un outil
+
+`hubio.js` enveloppe l'API :
+
+```js
+const { entries } = await hubio.call("fs_list", { dir: "~/Documents/Notes" });
+const { content } = await hubio.readText("~/Documents/Notes/Courses.md");
+await hubio.call("fs_save", { path: "~/Documents/Notes/Courses.md", content });
+```
+
+`hubio.call` rend le résultat de l'outil, ou lève une `Error` dont le message
+est lisible (« org.hubio.notes n'a pas déclaré fs:~/Documents:list dans son
+hubio.toml »).
+
+| Outil | Arguments | Capability exigée |
+|---|---|---|
+| `fs_list` | `dir` | `list` sur le dossier |
+| `fs_stat` | `path` | `read` |
+| `fs_read` | `path`, `offset`, `limit` (16 Kio au plus) | `read` |
+| `fs_search` | `dir`, `pattern` | `list` |
+| `fs_write` | `path`, `content` : crée, **n'écrase jamais** | `write` |
+| `fs_save` | `path`, `content` : crée ou remplace | `write` |
+| `fs_mkdir` | `path` | `write` |
+| `fs_move` | `from`, `to_dir` | `move` sur la source, `write` sur la cible |
+| `fs_trash` | `path` : à la corbeille, récupérable | `delete` |
+
+Ce sont les outils des agents, avec un ajout : **`fs_save`**, le seul outil
+qui remplace un fichier existant. Il est réservé aux apps (un agent ne l'a
+jamais), car c'est l'utilisateur qui vient de taper ce qu'il enregistre. La
+version précédente est gardée dans `~/.hubio/versions/…`, et le remplacement
+est atomique. Notes crée une nouvelle note avec `fs_write` (un nom libre,
+tiré du titre) et enregistre les suivantes avec `fs_save`.
+
+Les apps n'ont ni plan, ni délégation, ni shell : ce sont des outils
+d'agents.
+
+## 4. Ce que fait le cœur
+
+Le pont de la fenêtre (`crates/hubio-shell/src/bridge.rs`) traduit
+`hubio://api/<outil>` en une requête `app_tool` au cœur, avec l'identifiant
+de l'app. C'est le pont, pas la page, qui dit de quelle app vient l'appel.
+Le cœur (`app_tool`, dans `crates/hubio-core/src/broker.rs`) :
+
+1. vérifie que l'app existe et est bien une app ;
+2. calcule les capabilities exigées par l'appel (les mêmes règles que pour un
+   agent) et refuse s'il en manque une au manifeste ;
+3. exécute l'outil dans la racine des données de l'utilisateur ;
+4. audite chaque écriture au nom de l'app (`app_tool` dans le journal
+   d'audit). Les lectures ne sont pas auditées : une app relit souvent son
+   dossier.
+
+Pas de demande d'accord ni de budget : l'utilisateur agit lui-même, dans une
+app qu'il a installée avec ces droits (décision 15 de
+[decisions.md](decisions.md)).
+
+## 5. Travailler avec les agents
+
+Une app et un agent se rencontrent dans un dossier. Notes relit
+`~/Documents/Notes` toutes les trois secondes (`fs_list`, puis `fs_read` des
+seules notes dont la taille a changé) :
+
+- une note apparue pendant que l'app est ouverte reçoit un badge « nouveau »
+  et un message ;
+- si la note ouverte change ailleurs, l'aperçu se met à jour, sauf si tu es
+  en train de la modifier (un message prévient alors que ton enregistrement
+  la remplacera).
+
+Côté agent, rien de spécial : `org.hubio.note-taker` déclare
+`fs:~/Documents/Notes:write`, et son écriture passe par la politique (par
+défaut : ton accord, dans l'accueil).
+
+## 6. Pièges de Servo 0.8
+
+- Pas d'emoji (police DejaVu seule) : des icônes en SVG.
+- Un SVG en ligne n'hérite pas de la couleur CSS : couleur en attribut
+  (`stroke="rgb(…)"`), et ne jamais modifier un SVG après coup (tous les SVG
+  de la page clignotent). Les boutons qui changent sont en texte.
+- Le focus d'un champ vide sélectionne le texte indicatif : sélection rendue
+  transparente (`input:placeholder-shown::selection`).
+- Pas de `alert`, `confirm` ni `prompt` : un message dans la page.
+
+## Essayer
+
+```bash
+cargo dev demo compositor   # ou : scripts/demo.sh compositeur
+```
+
+Ouvre Notes depuis l'accueil. La démo dépose deux notes (« Bienvenue dans
+Notes », « Courses ») et un dossier `~/Documents/Projets`. Reviens à
+l'accueil (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>), demande à Hubio
+« Fais une note de mes projets », approuve l'écriture, puis retourne dans
+Notes (<kbd>Alt</kbd>+<kbd>Tab</kbd>) : la note « Projets » est là. Pour
+rejouer, mets-la à la corbeille depuis l'app.
+
+Une fenêtre d'app seule, sans l'accueil :
+
+```bash
+hubio-shell --engine servo --socket /tmp/hubio-demo/hubio.sock \
+  --components components --app org.hubio.notes \
+  --url hubio://app/org.hubio.notes/index.html
+```
+
+## Pour une nouvelle app
+
+1. Copie `components/org.hubio.notes` sous `components/<ton id>/`.
+2. Change `id`, `name` et les `capabilities` (le moins possible).
+3. Garde `hubio.js`, remplace le reste.
+4. `cargo test -p hubio-manifest` vérifie que le manifeste se lit.

@@ -64,15 +64,19 @@ Le compositeur affiche cette nouvelle fenêtre en plein écran, par-dessus
 l'accueil. Le titre de la fenêtre est le nom de l'app et son `app_id` Wayland
 est l'identifiant du composant, ce qui permet au basculeur de les reconnaître.
 
-Une fenêtre d'app ne voit que ses propres fichiers (`hubio://app/<son id>/…`) :
-ni le cœur, ni la session, ni les autres apps. Le processus ne se connecte
-même pas au cœur. L'app « Bonjour Hubio » le vérifie en essayant d'appeler le
+Une fenêtre d'app ne voit que ses propres fichiers (`hubio://app/<son id>/…`)
+et ses outils (voir plus bas) : ni les méthodes du cœur, ni la session, ni les
+autres apps. L'app « Bonjour Hubio » le vérifie en essayant d'appeler le
 cœur, et affiche « accès au cœur refusé, comme prévu ».
 
 ![L'app Bonjour Hubio dans sa propre fenêtre](img/app-servo-2026-12-10.webp)
 
-Une app qui voudra parler au cœur passera plus tard par ses capabilities
-déclarées, pas par le pont de l'accueil.
+Une app parle au cœur par une seule porte, `hubio://api/<outil>` : les outils
+de fichiers, dans la limite des capabilities de son `hubio.toml`, au nom de
+l'app (méthode `app_tool`, écritures auditées). L'app de référence est
+**Notes** (`org.hubio.notes`), des notes en Markdown dans `~/Documents/Notes`,
+le dossier où l'agent « Notes de dossier » écrit aussi. Voir
+[ecrire-une-app.md](ecrire-une-app.md).
 
 ## `hubio://shell/…` : la session de l'accueil
 

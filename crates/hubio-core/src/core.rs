@@ -1020,6 +1020,11 @@ impl Core {
                 let component = Self::caller(peer, component)?;
                 return self.call_tool(&component, task, op, name, arguments, reason);
             }
+            Request::AppTool {
+                app,
+                name,
+                arguments,
+            } => self.app_tool(&app, &name, arguments)?,
             Request::InvokeModel { component, request } => {
                 let component = Self::caller(peer, component)?;
                 return self.invoke_model(&component, request);
@@ -1484,6 +1489,67 @@ mod tests {
             detail: String::new(),
         });
         assert!(!resp.ok);
+    }
+
+    #[test]
+    fn an_app_only_uses_the_files_its_manifest_declares() {
+        let home = tempfile::tempdir().unwrap();
+        let mut core = core();
+        core.set_home(home.path()).unwrap();
+        let app = |core: &mut Core, peer: &Peer, name: &str, args: serde_json::Value| {
+            let req = json!({"method": "app_tool", "params": {"app": "org.hubio.notes", "name": name, "arguments": args}});
+            core.handle_as(peer, serde_json::from_value(req).unwrap())
+        };
+        let user = Peer::User;
+        let note = json!({"path": "~/Documents/Notes/a.md", "content": "# A"});
+        assert!(app(&mut core, &user, "fs_write", note).ok);
+        let r = app(
+            &mut core,
+            &user,
+            "fs_save",
+            json!({"path": "~/Documents/Notes/a.md", "content": "# B"}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        let r = app(
+            &mut core,
+            &user,
+            "fs_list",
+            json!({"dir": "~/Documents/Notes"}),
+        );
+        assert_eq!(r.result.unwrap()["entries"][0]["name"], "a.md");
+        assert_eq!(
+            std::fs::read_to_string(home.path().join("Documents/Notes/a.md")).unwrap(),
+            "# B"
+        );
+        // Hors de son dossier : refusé, avec la capability manquante.
+        let r = app(&mut core, &user, "fs_list", json!({"dir": "~/Documents"}));
+        assert!(r.error.unwrap().contains("fs:~/Documents:list"));
+        // Ni les outils des agents, ni un agent qui se ferait passer pour l'app.
+        assert!(!app(&mut core, &user, "shell_exec", json!({})).ok);
+        assert!(
+            !app(
+                &mut core,
+                &sorter(),
+                "fs_list",
+                json!({"dir": "~/Documents/Notes"})
+            )
+            .ok
+        );
+        // Seulement une app.
+        let req = json!({"method": "app_tool", "params": {"app": "org.hubio.file-sorter", "name": "fs_list", "arguments": {"dir": "~/Downloads"}}});
+        assert!(
+            !core
+                .handle_as(&user, serde_json::from_value(req).unwrap())
+                .ok
+        );
+        // Les écritures sont auditées au nom de l'app, pas les lectures.
+        let tail = core.handle_as(
+            &user,
+            serde_json::from_value(json!({"method": "audit_tail", "params": {"limit": 50}}))
+                .unwrap(),
+        );
+        let entries = tail.result.unwrap().to_string();
+        assert_eq!(entries.matches("\"app_tool\"").count(), 2, "{entries}");
     }
 
     fn sorter() -> Peer {

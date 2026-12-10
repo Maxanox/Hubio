@@ -45,6 +45,8 @@ use crate::protocol::{Labels, RequestId, RequestState, Response, TaskId, ToolOut
 /// État du courtier, à côté de celui du cœur.
 pub struct Broker {
     pub(crate) registry: Arc<Registry>,
+    /// Les outils des apps (`app_tool`) : fichiers et `fs_save`.
+    app_registry: Arc<Registry>,
     ctx: Option<Arc<ToolContext>>,
     /// Les opérations connues, par tâche et clé d'idempotence.
     ops: BTreeMap<(TaskId, String), Op>,
@@ -58,6 +60,7 @@ impl Default for Broker {
     fn default() -> Self {
         Self {
             registry: Arc::new(Registry::standard()),
+            app_registry: Arc::new(Registry::for_apps()),
             ctx: None,
             ops: BTreeMap::new(),
             in_flight: BTreeSet::new(),
@@ -176,6 +179,65 @@ impl Core {
             .map_err(|e| anyhow::anyhow!("racine des données {} : {e}", dir.display()))?;
         self.broker.ctx = Some(Arc::new(ctx));
         Ok(())
+    }
+
+    /// Une app appelle un outil de fichiers pour l'utilisateur (`app_tool`).
+    ///
+    /// Le droit vient du manifeste de l'app : chaque capability exigée par
+    /// l'appel doit être couverte par une capability déclarée. Rien d'autre
+    /// (pas de politique « demander », pas de budget) : l'utilisateur agit
+    /// lui-même, dans une app qu'il a installée avec ces droits. Les
+    /// écritures sont auditées au nom de l'app ; les lectures ne le sont pas
+    /// (une app relit souvent son dossier).
+    pub(crate) fn app_tool(
+        &mut self,
+        app: &ComponentId,
+        name: &str,
+        arguments: Value,
+    ) -> anyhow::Result<Response> {
+        let manifest = self
+            .components
+            .get(app)
+            .ok_or_else(|| anyhow::anyhow!("composant {app} inconnu"))?;
+        anyhow::ensure!(
+            manifest.kind == hubio_manifest::Kind::App,
+            "{app} n'est pas une app"
+        );
+        let declared = manifest.capabilities.clone();
+        let tool = self
+            .broker
+            .app_registry
+            .get(name)
+            .ok_or_else(|| anyhow::anyhow!("outil inconnu ou interdit aux apps : {name}"))?;
+        self.broker
+            .app_registry
+            .validate(name, &arguments)
+            .map_err(|e| anyhow::anyhow!("arguments de {name} : {e}"))?;
+        let required = tool.required(&arguments).map_err(|e| anyhow::anyhow!(e))?;
+        if let Some(missing) = required
+            .iter()
+            .find(|c| !declared.iter().any(|d| d.covers(c)))
+        {
+            anyhow::bail!("{app} n'a pas déclaré {missing} dans son hubio.toml");
+        }
+        let ctx = self
+            .broker
+            .ctx
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("pas de racine des données (hubiod --home)"))?;
+        let result = tool.run(&ctx, &arguments);
+        if tool.effect() != ToolEffect::Read {
+            self.audit(
+                app.as_str(),
+                json!({"type": "app_tool", "tool": name, "capabilities": required, "ok": result.is_ok()}),
+            )?;
+        }
+        match result {
+            Ok(run) => Ok(Response::ok(
+                serde_json::from_str::<Value>(&run.output).unwrap_or(Value::String(run.output)),
+            )),
+            Err(e) => Ok(Response::err(e)),
+        }
     }
 
     /// Configure le bac à sable du shell des agents (`shell_exec`), après

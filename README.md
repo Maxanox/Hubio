@@ -157,7 +157,9 @@ Depuis le 10 décembre 2026, le shell s'ouvre sur un **accueil** centré sur
 Hubio, l'agent natif : on lui parle, il lance des threads confiés aux autres
 agents, et l'accueil les range par état (t'attendent, en cours, inactifs,
 résolus). Les apps s'ouvrent chacune dans sa propre fenêtre isolée. Voir
-[docs/accueil.md](docs/accueil.md).
+[docs/accueil.md](docs/accueil.md). L'app de référence est **Notes**, des notes
+en Markdown partagées avec les agents : [docs/ecrire-une-app.md](docs/ecrire-une-app.md)
+explique comment écrire une app en la suivant.
 
 <p align="center">
   <img src="docs/img/accueil-hubio-servo-2026-12-10.webp" alt="L'accueil de Hubio rendu par Servo : l'agent natif Hubio, sa réponse, et un thread qui attend un accord" width="600">
@@ -186,7 +188,7 @@ démarrage dans QEMU et la saisie clavier et souris. Le détail est dans
 | [`components/`](components) | Les composants d'exemple, un dossier par id avec son `hubio.toml` |
 | [`wit/hubio.wit`](wit/hubio.wit) | La spec de l'interface Hubio (référence ; le prototype la transporte en JSON) |
 | [`os/`](os) | L'image système Fedora bootc 45 et les scripts QEMU. Seul ce dossier connaît Fedora |
-| [`docs/`](docs) | [Décisions](docs/decisions.md), [architecture du harness](docs/architecture-harness.md), [étiquettes, plan et annulation](docs/etiquettes.md), [événements d'agents](docs/evenements-agents.md), [shell isolé des agents](docs/shell-isole.md), [bancs](docs/banc.md), [essai Servo](docs/essai-servo.md) et [compositeur](docs/compositeur.md) |
+| [`docs/`](docs) | [Décisions](docs/decisions.md), [architecture du harness](docs/architecture-harness.md), [étiquettes, plan et annulation](docs/etiquettes.md), [événements d'agents](docs/evenements-agents.md), [shell isolé des agents](docs/shell-isole.md), [écrire une app](docs/ecrire-une-app.md), [bancs](docs/banc.md), [essai Servo](docs/essai-servo.md) et [compositeur](docs/compositeur.md) |
 
 Deux règles tiennent l'architecture : **seul `hubio-shell` dépend de Servo**
 (et seulement avec l'option `servo`), et **aucune app ni aucun agent ne parle à

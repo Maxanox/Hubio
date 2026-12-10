@@ -22,6 +22,8 @@ pub struct Launcher {
     pub exe: PathBuf,
     pub engine: String,
     pub components_root: PathBuf,
+    /// La socket du cœur, transmise à l'app pour ses outils (`hubio://api/`).
+    pub socket: Option<PathBuf>,
 }
 
 impl Launcher {
@@ -39,6 +41,9 @@ impl Launcher {
             .arg("--url")
             .arg(format!("hubio://app/{id}/{}", manifest.entry))
             .stdin(Stdio::null());
+        if let Some(socket) = &self.socket {
+            command.arg("--socket").arg(socket);
+        }
         command
     }
 
@@ -302,6 +307,7 @@ mod tests {
             exe: "/usr/bin/hubio-shell".into(),
             engine: "servo".into(),
             components_root: repo.join("components"),
+            socket: Some("/run/hubio/hubio.sock".into()),
         };
         let manifest =
             Manifest::from_path(repo.join("components/org.hubio.hello/hubio.toml")).unwrap();
@@ -314,6 +320,11 @@ mod tests {
         assert!(
             args.windows(2)
                 .any(|w| w == ["--url", "hubio://app/org.hubio.hello/index.html"])
+        );
+        // L'app reçoit la socket du cœur, pour ses outils (hubio://api/).
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["--socket", "/run/hubio/hubio.sock"])
         );
         // Un agent ou un identifiant douteux ne se lance pas.
         assert!(launcher.launch("org.hubio.file-sorter").is_err());
