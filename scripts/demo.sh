@@ -101,7 +101,7 @@ trap 'pkill -P "$supervisor" 2>/dev/null; kill "${pids[@]}" 2>/dev/null || true'
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
 echo "Demandez à Hubio, depuis l'accueil : « Range mes téléchargements » ou « Fais une note de mes projets », puis approuvez les demandes du thread. La note apparaît dans l'app Notes."
 echo "Vos agents (créer, modifier, supprimer) : page Agents → Gérer, gardés dans $demo/agents."
-echo "Ou : « Crée-moi une app tableau de bord ». L'app générée apparaît dans l'accueil (gardée dans $demo/apps) ; approuve ses droits, puis ouvre-la."
+echo "Ou : « Crée-moi une app tableau de bord » (elle lit) ou « Crée-moi une app carnet de notes » (elle écrit et met à la corbeille). L'app générée apparaît dans l'accueil (gardée dans $demo/apps) ; approuve ses droits, puis ouvre-la."
 shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
   --ui "$root/ui/build" --components "$root/components" --user-apps "$demo/apps")
 if [[ $mode == compositeur ]]; then

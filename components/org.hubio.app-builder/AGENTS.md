@@ -80,7 +80,8 @@ de désabonnement) :
 - `derived(store | [stores], fn)`, `readable`, `writable`, `get`.
 
 Appels directs : `await call("fs_list", { dir: "~/Downloads" })` rend le
-JSON de l'outil ou lève une `Error` lisible ; `await readText(chemin)`.
+JSON de l'outil (pour `fs_list` : `{ dir, entries: [{ name, kind, size }] }`,
+où `kind` vaut `"fichier"`, `"dossier"`, `"lien"` ou `"autre"`) ou lève une `Error` lisible ; `await readText(chemin)`.
 Pour agir, c'est le même appel : `await call("fs_save", { path, content })`,
 `await call("fs_trash", { path })`. Après une action, rafraîchis les stores
 concernés (`.refresh()`).
@@ -146,7 +147,7 @@ document.querySelector("#ajouter").onclick = async () => {
 list("#notes", notes, (f) => h("li", {}, f.name,
   h("button", { class: "h-button", onclick: async () => {
     await call("fs_trash", { path: `~/Documents/Notes/${f.name}` }); notes.refresh();
-  } }, "Corbeille")), { pick: (d) => d.entries, empty: "Aucune note." });
+  } }, "Corbeille")), { pick: (d) => d.entries.filter((e) => e.kind === "fichier"), empty: "Aucune note." });
 ```
 
 avec `capabilities = ["fs:~/Documents/Notes:list", "fs:~/Documents/Notes:write",

@@ -165,15 +165,26 @@ réseau, les threads et les fichiers de `~/Downloads`. Approuve ses trois
 droits depuis l'accueil, puis ouvre-la. Les apps générées restent dans
 `/tmp/hubio-demo/apps` d'une démo à l'autre.
 
+Pour une app qui agit, demande « Crée-moi une app carnet de notes » : le
+créateur écrit « Carnet », qui demande de lister, d'écrire et de mettre à la
+corbeille dans `~/Documents/Notes` (les deux derniers droits marqués
+« modifie »). Une fois approuvée, elle ajoute des notes (`fs_save`) et les
+met à la corbeille (`fs_trash`) ; chaque action est dans le journal d'audit.
+
+![L'app Carnet sous Servo](img/app-carnet-servo-2026-12-10.webp)
+
 ## Limites et suite
 
 - Pas encore de Svelte compilé : le créateur écrit du JavaScript en
   modules. Les stores du SDK suivent le contrat de Svelte, pour qu'une
   compilation Svelte (dans le cœur, ou un composant WASM) s'y branche plus
   tard.
-- Une app générée ne lit que des fichiers, l'état de la machine et les
-  threads. Les outils des composants WASM et les données d'autres apps
-  viendront avec un droit dédié, quand une app pourra exposer des outils.
+- Une app générée agit sur des fichiers et appelle les outils des
+  composants WASM. Appeler les outils d'une autre app viendra avec un droit
+  dédié, quand une app pourra exposer des outils.
+- Un fichier remplacé ou mis à la corbeille par une app se récupère à la
+  main (version précédente gardée par `fs_save`, corbeille de Hubio), pas
+  encore par un bouton « annuler » comme pour les agents.
 - Les fenêtres d'app tournent sous le compte du shell (décision 15) :
   l'isolement repose sur le pont.
 - Pistes : des widgets dans l'accueil (une app générée affichée dans une
