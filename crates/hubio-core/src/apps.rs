@@ -231,6 +231,8 @@ impl Core {
                 .get(id)
                 .filter(|d| d.join("icon.svg").is_file())
                 .map(|_| format!("hubio://app/{id}/icon.svg")),
+            // Sait servir de vue dans un hub (table [hub] du manifeste).
+            "hub": manifest.hub,
         })
     }
 
@@ -494,6 +496,7 @@ impl Core {
             capabilities: capabilities.clone(),
             provides: Vec::new(),
             agent: None,
+            hub: None,
         };
         let manifest =
             Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)

@@ -39,7 +39,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 
-	let { id, kind, size = 'lg' }: { id: string; kind: string; size?: 'lg' | 'sm' | 'xs' } = $props();
+	let { id, kind, size = 'lg' }: { id: string; kind: string; size?: 'xl' | 'lg' | 'sm' | 'xs' } = $props();
 	// Une app générée par le créateur d'apps (`user.…`) : une icône de tableau.
 	const Icone = $derived(
 		connues[id] ??
@@ -60,7 +60,7 @@
 	const n = ++numero;
 	// Une taille = une classe : sous Servo, retailler le SVG par une règle CSS
 	// du parent fait disparaître les autres exemplaires de la même icône.
-	const taille = { lg: 'size-6', sm: 'size-4', xs: 'size-3' } as const;
+	const taille = { xl: 'size-8', lg: 'size-6', sm: 'size-4', xs: 'size-3' } as const;
 </script>
 
 <span class={['icone', size]} style:background="rgba({rgb}, 0.14)" style:border-color="rgba({rgb}, 0.2)">
@@ -74,6 +74,11 @@
 		justify-content: center;
 		flex: none;
 		border: 1px solid transparent;
+	}
+	.xl {
+		width: 4.5rem;
+		height: 4.5rem;
+		border-radius: 1.25rem;
 	}
 	.lg {
 		width: 3rem;

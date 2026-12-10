@@ -409,6 +409,11 @@ pub enum Request {
         name: String,
         #[serde(default)]
         arguments: serde_json::Value,
+        /// L'app est ouverte comme vue de ce hub (table `[hub]` de son
+        /// manifeste) : ses droits sont réduits aux ressources du hub dont
+        /// elle ouvre le type. Une note créée par `fs_write` y est rangée.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hub: Option<String>,
     },
     /// Un appel de modèle, relayé par le cœur vers `hubio-modeld`. Rend un
     /// [`crate::model::ModelState`].
@@ -500,6 +505,12 @@ pub enum Request {
     /// Les threads, pour une app qui détient `task:*:read` (par son pont).
     AppTasks {
         app: ComponentId,
+    },
+    /// Pour le pont d'une app ouverte comme vue d'un hub : le nom du hub et
+    /// ses ressources que l'app ouvre (types de sa table `[hub]`).
+    AppHub {
+        app: ComponentId,
+        hub: String,
     },
     /// Tous les composants (apps, agents, services) avec leur origine, leur
     /// état et ce qu'ils fournissent, plus l'état des services du système.
@@ -691,6 +702,7 @@ impl Request {
             Request::DeleteApp { .. } => "delete_app",
             Request::AppSession { .. } => "app_session",
             Request::AppTasks { .. } => "app_tasks",
+            Request::AppHub { .. } => "app_hub",
             Request::GetSettings => "get_settings",
             Request::SetSettings { .. } => "set_settings",
             Request::TestCloud => "test_cloud",
@@ -745,6 +757,7 @@ impl Request {
             | Request::DeleteApp { .. }
             | Request::AppSession { .. }
             | Request::AppTasks { .. }
+            | Request::AppHub { .. }
             | Request::GetSettings
             | Request::SetSettings { .. }
             | Request::TestCloud

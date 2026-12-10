@@ -9,6 +9,9 @@
 // Seul GET passe (Servo ne transmet pas le corps des requêtes) : les
 // arguments voyagent dans l'URL.
 //
+// Dans un hub (table [hub] du hubio.toml), hubio://system/hub dit le hub
+// et ses ressources ; les outils sont limités à ces ressources.
+//
 // Outils : fs_list, fs_stat, fs_read, fs_search, fs_write (crée, n'écrase
 // jamais), fs_save (crée ou remplace, garde la version précédente),
 // fs_mkdir, fs_move, fs_trash (corbeille, réversible).
@@ -26,6 +29,21 @@ window.hubio = {
     }
     if (!answer.ok) throw new Error(answer.error || "erreur inconnue");
     return answer.result;
+  },
+
+  /** Le hub dont l'app est la vue : { id, name, opens, members }, ou null
+   *  si elle est ouverte seule. Le pont le fixe, pas la page. */
+  async hub() {
+    const answer = await (await fetch("hubio://system/hub")).json();
+    if (!answer.ok) throw new Error(answer.error || "erreur inconnue");
+    return answer.result;
+  },
+
+  /** Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de
+   *  la vue) : il y centre sa barre d'intention. Sans effet si l'app n'est
+   *  pas ouverte depuis l'accueil. */
+  contentBox(x, width) {
+    fetch(`hubio://system/content-box?x=${Math.round(x)}&width=${Math.round(width)}`).catch(() => {});
   },
 
   /** Lit un fichier texte entier (fs_read rend au plus 16 Kio par appel). */

@@ -21,3 +21,11 @@ capabilities = [
   "fs:~/Documents/Notes:delete",
 ]
 provides = []
+
+# Notes sait aussi servir de vue dans un hub : ouverte depuis un hub, elle
+# ne voit que les notes du hub (ses droits ci-dessus, réduits au hub), et une
+# note qu'elle y crée est rangée dans le hub. Ouverte seule (galerie des
+# apps), elle voit toutes ses notes. L'aperçu de la vue d'ensemble est la
+# carte que le cadre dessine pour une note.
+[hub]
+opens = ["note"]

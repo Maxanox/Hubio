@@ -23,11 +23,15 @@
 		type SystemInfo,
 		type Task,
 		type Thread,
-		type WindowInfo
+		type AppInfo,
+		type LaunchIn,
+		type WindowInfo,
+		findView
 	} from '#lib';
 	import {
 		blocksOf,
 		hubs,
+		hubViewer,
 		memberApp,
 		memberKey,
 		memberName,
@@ -68,6 +72,17 @@
 	let hub = $state<Hub | null>(null);
 	let introuvable = $state('');
 	let components: Component[] = $state([]);
+	/** Les apps, et lesquelles savent servir de vue dans un hub (table [hub]). */
+	let appInfos = $state<AppInfo[] | null>(null);
+	/** Lit les apps (une fois ; relu au sondage tant que ça échoue). */
+	async function chargerApps() {
+		if (appInfos) return;
+		try {
+			appInfos = await core.listApps();
+		} catch (e) {
+			erreur = `Apps : ${(e as Error).message}`;
+		}
+	}
 	let tasks: Task[] = $state([]);
 	let pending: PendingRequest[] = $state([]);
 	let windows: WindowInfo[] = $state([]);
@@ -259,6 +274,9 @@
 			if (change('windows', w.windows)) windows = w.windows;
 			declarerZone();
 			suivreApp();
+			mesurerBoite();
+			fermerVuesPerimees();
+			if (!appInfos) chargerApps();
 			await Promise.all([lireFils(), lireApercus()]);
 			if (tab.kind === 'activity') await lireActivite();
 		} catch (e) {
@@ -356,6 +374,9 @@
 	async function supprimerHub() {
 		try {
 			await hubs.remove(id);
+			// Ses vues partent avec lui.
+			await Promise.all(windows.filter((w) => w.hub === id).map((w) => shell.close(w.id).catch(() => {})));
+			await shell.home().catch(() => {});
 			location.assign('/');
 		} catch (e) {
 			erreur = (e as Error).message;
@@ -367,10 +388,27 @@
 	const membreOnglet = $derived(
 		tab.kind === 'member' ? hub?.members.find((m) => memberKey(m) === (tab as { key: string }).key) : undefined
 	);
-	/** L'app affichée dans la zone, si l'onglet en est une. */
-	const appOnglet = $derived(
-		membreOnglet && (membreOnglet.kind === 'app' || membreOnglet.kind === 'view') ? memberApp(membreOnglet) : null
-	);
+	/** L'app affichée dans la zone, si l'onglet en ouvre une, et où : une app
+	 *  qui sait servir de vue dans un hub s'ouvre dans ce hub (droits réduits
+	 *  au hub) ; une note s'ouvre seule dans l'app qui ouvre les notes (Notes),
+	 *  l'onglet portant le nom de la note. Les autres apps s'ouvrent seules. */
+	const cible = $derived.by((): { app: string; where: LaunchIn } | null => {
+		const m = membreOnglet;
+		// Sans la liste des apps, on ne sait pas si l'app s'ouvre dans le hub :
+		// rien plutôt qu'une app ouverte seule, avec toute sa portée.
+		if (!m || !appInfos) return null;
+		if (m.kind === 'app' || m.kind === 'view') {
+			const app = memberApp(m);
+			if (!app) return null;
+			const vue = appInfos.find((a) => a.id === app)?.hub;
+			return { app, where: vue ? { hub: id } : {} };
+		}
+		const viewer = hubViewer(m, appInfos);
+		return viewer ? { app: viewer, where: { hub: id, open: m.target } } : null;
+	});
+	const appOnglet = $derived(cible?.app ?? null);
+	/** La vue de l'onglet, si elle est ouverte. */
+	const vueOnglet = $derived(cible ? findView(windows, cible.app, cible.where) : undefined);
 	let lancement = 0;
 
 	/** Une app est-elle devant l'accueil (dans la zone) ? */
@@ -378,16 +416,23 @@
 
 	async function choisir(next: HubTab) {
 		const avant = appOnglet || appDevant();
+		const quittee = untrack(() => vueOnglet);
+		if (next.kind === 'member') await chargerApps();
 		tab = next;
-		const app = untrack(() => appOnglet);
-		if (app) {
+		// Une note seule ne se garde pas cachée : sa vue se ferme en partant
+		// (une par note, sinon autant de « Notes » que de notes visitées).
+		if (quittee?.open && quittee.id !== untrack(() => vueOnglet)?.id) {
+			shell.close(quittee.id).catch(() => {});
+		}
+		const c = untrack(() => cible);
+		if (c) {
 			// Une app s'ouvre dans la zone sous les onglets ; la barre
 			// d'intention reste visible en dessous.
 			if (conversationOuverte && !epinglee) conversationOuverte = false;
 			lancement = Date.now();
-			const deja = windows.find((w) => w.app_id === app);
-			await (deja ? shell.focus(deja.id) : shell.launch(app)).catch(
-				(e) => (erreur = `${nom(app)} : ${(e as Error).message}`)
+			const deja = findView(windows, c.app, c.where);
+			await (deja ? shell.focus(deja.id) : shell.launch(c.app, c.where)).catch(
+				(e) => (erreur = `${nom(c.app)} : ${(e as Error).message}`)
 			);
 		} else if (avant) {
 			// Rangée à droite seulement le temps de l'app : elle redevient flottante.
@@ -406,9 +451,9 @@
 	 *  l'app n'est plus affiché, on revient à la vue d'ensemble. */
 	function suivreApp() {
 		if (tab.kind === 'member' && !membreOnglet) tab = { kind: 'overview' };
-		if (!appOnglet || Date.now() - lancement < 3000) return;
+		if (!cible || Date.now() - lancement < 3000) return;
 		const devant = windows.find((w) => w.focused);
-		if (devant && devant.app_id !== appOnglet) {
+		if (devant && devant.id !== findView(windows, cible.app, cible.where)?.id) {
 			tab = { kind: 'overview' };
 			if (epingleeAuto) {
 				epinglee = false;
@@ -421,17 +466,6 @@
 		choisir({ kind: 'member', key: memberKey(m) });
 	}
 
-	/** « Ouvrir dans Notes » : l'app passe devant, dans la zone ; changer
-	 *  d'onglet la renvoie (choisir regarde la fenêtre au premier plan). */
-	async function ouvrirDansApp(m: HubMember) {
-		const app = memberApp(m);
-		if (!app) return;
-		if (conversationOuverte && !epinglee) conversationOuverte = false;
-		lancement = Date.now();
-		const deja = windows.find((w) => w.app_id === app);
-		await (deja ? shell.focus(deja.id) : shell.launch(app)).catch((e) => (erreur = (e as Error).message));
-	}
-
 	// Une app ouverte pendant que la conversation se déplie : elle se range à
 	// droite, pour ne pas passer sous l'app.
 	let epingleeAuto = false;
@@ -441,6 +475,37 @@
 			epinglee = true;
 			epingleeAuto = true;
 		}
+	}
+
+	/** Les vues de ce hub dont la ressource n'y est plus (retirée, mise à la
+	 *  corbeille) se ferment. */
+	function fermerVuesPerimees() {
+		if (!hub) return;
+		for (const w of windows) {
+			if (w.hub !== id) continue;
+			const reste = w.open
+				? hub.members.some((m) => m.target === w.open)
+				: hub.members.some((m) => m.kind === 'app' && m.target === w.app_id);
+			if (!reste) shell.close(w.id).catch(() => {});
+		}
+	}
+
+	/** La boîte du contenu, où se centre la barre d'intention flottante : la
+	 *  colonne que l'app de l'onglet déclare (Notes : sous l'éditeur, pas sous
+	 *  liste + éditeur), sinon l'élément marqué data-boite de la page (la
+	 *  grille des blocs, la colonne de lecture), sinon la zone. */
+	let boite: { x: number; width: number } | null = $state(null);
+	function mesurerBoite() {
+		let b: { x: number; width: number } | null = null;
+		const vp = vu['zone'] ? (JSON.parse(vu['zone']) as { x: number; width: number }) : null;
+		if (cible && vueOnglet?.content && vp) {
+			b = { x: vp.x + vueOnglet.content.x, width: Math.min(vueOnglet.content.width, vp.width) };
+		} else if (zone && !cible) {
+			const el = (zone.querySelector('[data-boite]') as HTMLElement | null) ?? zone;
+			const r = el.getBoundingClientRect();
+			if (r.width > 0) b = { x: r.x, width: r.width };
+		}
+		if (JSON.stringify(b) !== JSON.stringify(boite)) boite = b;
 	}
 
 	/** La zone des apps : le corps sous les onglets, moins la barre flottante. */
@@ -457,7 +522,12 @@
 	$effect(() => {
 		void epinglee;
 		void conversationOuverte;
-		setTimeout(declarerZone, 0);
+		void tab;
+		void vueOnglet;
+		setTimeout(() => {
+			declarerZone();
+			mesurerBoite();
+		}, 0);
 	});
 
 	// Changer de hub par un lien : on repart de la vue d'ensemble.
@@ -493,9 +563,14 @@
 			if (d.getMinutes() !== now.getMinutes()) now = d;
 		}, 1000);
 		const sondage = setInterval(rafraichir, 1500);
-		window.addEventListener('resize', declarerZone);
+		const surTaille = () => {
+			declarerZone();
+			mesurerBoite();
+		};
+		window.addEventListener('resize', surTaille);
+		chargerApps();
 		return () => {
-			window.removeEventListener('resize', declarerZone);
+			window.removeEventListener('resize', surTaille);
 			clearInterval(horloge);
 			clearInterval(sondage);
 		};
@@ -634,7 +709,7 @@
 							{/if}
 						</div>
 					{/if}
-					<div class="grille">
+					<div class="grille" data-boite>
 						{#each blocks as b, i (i + ':' + b.kind + ':' + (b.member ? memberKey(b.member) : ''))}
 							<Block
 								block={b}
@@ -665,15 +740,12 @@
 				{:else if tab.kind === 'member' && membreOnglet && !appOnglet}
 					{@const p = previews[memberKey(membreOnglet)]}
 					{@const siens = enAttente.filter((x) => touches(x, membreOnglet))}
-					<div class="hb-column ressource">
+					<div class="hb-column ressource" data-boite>
 						<div class="flex items-start gap-3">
 							<div class="min-w-0 flex-1">
 								<h1 class="hb-title">{memberName(membreOnglet, nom)}</h1>
 								<p class="hb-hint hb-mono">{membreOnglet.target}</p>
 							</div>
-							{#if membreOnglet.kind === 'note'}
-								<button class="hb-btn" onclick={() => membreOnglet && ouvrirDansApp(membreOnglet)}>Ouvrir dans Notes</button>
-							{/if}
 							<button class="hb-btn quiet" onclick={() => membreOnglet && retirer(membreOnglet)}>Retirer du hub</button>
 						</div>
 						{#each siens as x (x.request)}
@@ -714,7 +786,7 @@
 						<p class="hb-hint">{nom(appOnglet)} s'ouvre ici…</p>
 					</div>
 				{:else if tab.kind === 'threads'}
-					<div class="hb-column">
+					<div class="hb-column" data-boite>
 						<ThreadBoard
 							threads={parts.threads}
 							pending={enAttente}
@@ -732,7 +804,7 @@
 						{/if}
 					</div>
 				{:else if tab.kind === 'activity'}
-					<div class="hb-column">
+					<div class="hb-column" data-boite>
 						<div>
 							<h1 class="hb-heading">Activité de « {hub.name} »</h1>
 							<p class="hb-hint">Ce qui s'est passé dans ce hub, le plus récent d'abord (journal d'audit).</p>
@@ -769,12 +841,16 @@
 				onopen={ouvrirConversation}
 				onclose={() => (conversationOuverte = false)}
 				onpin={epingler}
+				centre={boite}
 			/>
 		</div>
 
 		{#if !epinglee}
 			{#if enAttente.length > 0 && !conversationOuverte && tab.kind === 'overview'}
-				<div class="rappel">
+				<div
+					class="rappel"
+					style={boite ? `left: ${Math.round(boite.x + boite.width / 2)}px` : undefined}
+				>
 					<BellIcon class="size-3.5" color={ink.warn} data-n={n()} />
 					{enAttente.length === 1 ? '1 chose attend' : `${enAttente.length} choses attendent`} ton accord dans ce hub
 					<button class="hb-btn" onclick={() => choisir({ kind: 'threads' })}>Tout passer en revue</button>

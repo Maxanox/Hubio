@@ -213,7 +213,21 @@ avant le prototype ».
     l'étiquette « privé » des réponses rendues sur la tâche. Voir
     [hubs.md](hubs.md#laccueil-par-hubs-et-la-page-dun-hub-étape-2).
 
-20. **Les apps Web** (demandé par Maxence le 10 décembre 2026 : « ajouter des
+20. **L'app reste l'unité ; certaines servent aussi de vue dans un hub**
+    (étape 3 du paradigme, modèle proposé par Maxence le 10 décembre 2026).
+    Toute app s'ouvre seule, en plein écran, avec sa portée normale. Une
+    app qui déclare une table `[hub]` (`opens = ["note"]`) s'ouvre aussi
+    comme vue d'un hub : le shell attache le hub au pont de sa vue, et le
+    cœur exige qu'une capability soit couverte à la fois par le manifeste
+    et par une ressource du hub d'un type que l'app ouvre (seul `fs_write`,
+    qui n'écrase jamais, crée hors du hub, et range le fichier dans le hub).
+    Deux formats : l'aperçu (facultatif, carte par défaut du cadre) et la
+    vue ouverte, responsive. L'accueil reste les hubs et le champ
+    d'intention ; la grille d'apps devient une seconde page, **Apps**, une
+    galerie façon téléphone. La barre d'intention se centre sur la boîte du
+    contenu, que l'app déclare. Voir [hubs.md](hubs.md#les-apps-et-les-hubs-étape-3).
+
+21. **Les apps Web** (demandé par Maxence le 10 décembre 2026 : « ajouter des
     apps existantes pour tester, comme Spotify, YouTube, Twitch »). Une app
     dont l'entrée est un site `https://`, ouverte plein écran dans le moteur
     unique, hors hub. Ses seuls droits : `web:<domaine>:browse`, un par

@@ -255,7 +255,11 @@ impl State {
             changed = true;
             match command {
                 ViewCommand::Open(view) => {
-                    let bridge = match self.bridge.app_bridge(&view.app_id) {
+                    let bridge = match self.bridge.app_view_bridge(
+                        &view.app_id,
+                        view.hub.as_deref(),
+                        Some(view.id),
+                    ) {
                         Ok(b) => Arc::new(b),
                         Err(e) => {
                             eprintln!("hubio-shell : app {} : {e}", view.app_id);

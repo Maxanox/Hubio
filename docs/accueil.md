@@ -11,10 +11,10 @@ range ces threads par état. On y revient avec <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<k
 
 | Zone | Rôle |
 |---|---|
-| Barre système | Marque et nom de la machine, date et heure, threads en cours (mène à la page Activité), demandes d'approbation (en jaune s'il y en a, mène aux threads), réseau, batterie |
+| Barre système | Marque et les deux pages d'entrée (**Hubs**, **Apps**), date et heure, threads en cours (mène à la page Activité), demandes d'approbation (en jaune s'il y en a, mène aux threads), réseau, batterie |
 | Hubio | L'accueil de l'agent natif, les trois derniers échanges faits hors de tout hub (ta demande, sa réponse, les threads qu'il a lancés) et le champ « Demande quelque chose à Hubio… ». Dessous, les agents à qui il peut confier une tâche, et le lien « Gérer les agents » |
 | Tes hubs | Une carte par hub (un voyage, un projet) : ce qu'il contient, ce qui y tourne, ses accords en attente (en ambre). Un clic ouvre sa page, « Nouveau » en crée un. Voir [hubs.md](hubs.md#la-page-dun-hub) |
-| Apps | Les apps (`kind = "app"`), en tuiles de taille fixe. Une pastille verte marque une app déjà ouverte ; « à approuver » marque une app générée dont les droits attendent ton accord (un clic ouvre le panneau de ses droits, voir [apps-generees.md](apps-generees.md)) |
+| Apps | Plus sur l'accueil depuis l'étape 3 des hubs : la barre système mène à la page **Apps** (`/apps`), une galerie d'icônes ; une app s'y ouvre seule, en plein écran (`/app?id=…`). « à approuver » y marque une app générée dont les droits attendent ton accord (un clic ouvre le panneau de ses droits, voir [apps-generees.md](apps-generees.md)). Voir [hubs.md](hubs.md#la-page-apps-et-lapp-seule) |
 | Threads | Les tâches menées par les agents, par état : **T'attendent** (un accord ou du budget, avec « Autoriser » sur place), **En cours**, **Inactifs** (en pause), **Résolus** (les cinq derniers). Un clic ouvre le fil du thread |
 | Fil d'un thread | Panneau par-dessus l'accueil : ce que l'agent a fait, les accords qu'il attend (avec les étapes d'un plan), mettre en pause, arrêter, annuler ses écritures |
 | Basculeur | En bas, toujours visible : « Accueil » et les apps ouvertes. Un clic ramène l'app devant, la croix la ferme |
@@ -126,8 +126,8 @@ Seul l'accueil peut appeler ces adresses (code : `crates/hubio-shell/src/session
 | Adresse | Réponse |
 |---|---|
 | `hubio://shell/system` | Nom de la machine, durée depuis le démarrage, réseau, batterie, présence du compositeur (lus dans `/proc` et `/sys`) |
-| `hubio://shell/launch?id=<app>` | Ouvre l'app au premier plan, ou la ramène devant si elle est déjà ouverte (refusé pour un agent ou un service) ; renvoie sa vue |
-| `hubio://shell/windows` | L'accueil (id 0) et les apps ouvertes, puis les fenêtres des apps Linux invitées (`guest: true`, id décalé de 2^40) |
+| `hubio://shell/launch?id=<app>` | Ouvre l'app au premier plan, ou la ramène devant si elle est déjà ouverte (refusé pour un agent ou un service) ; renvoie sa vue. `&hub=<hub>` l'ouvre comme vue de ce hub (l'app doit avoir une table `[hub]`), `&open=<chemin>` sur une ressource seule ; une vue par adresse |
+| `hubio://shell/windows` | L'accueil (id 0) et les apps ouvertes (avec leur `hub`, leur `open` et la boîte du contenu qu'elles déclarent, `content`), puis les fenêtres des apps Linux invitées (`guest: true`, id décalé de 2^40) |
 | `hubio://shell/focus?id=<n>` | Met l'app au premier plan (0 : l'accueil) |
 | `hubio://shell/close?id=<n>` | Ferme l'app |
 | `hubio://shell/home` | Ramène l'accueil devant |

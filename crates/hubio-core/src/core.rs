@@ -1113,7 +1113,8 @@ impl Core {
                 app,
                 name,
                 arguments,
-            } => self.app_tool(&app, &name, arguments)?,
+                hub,
+            } => self.app_tool(&app, &name, arguments, hub.as_deref())?,
             Request::InvokeModel { component, request } => {
                 let component = Self::caller(peer, component)?;
                 self.ensure_enabled(&component)?;
@@ -1219,6 +1220,7 @@ impl Core {
             Request::DeleteApp { id } => Response::ok(self.delete_app(peer, id)?),
             Request::AppSession { app } => Response::ok(self.app_session(&app)?),
             Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
+            Request::AppHub { app, hub } => Response::ok(self.app_hub(&app, &hub)?),
             Request::ListHubs { archived } => Response::ok(self.list_hubs(archived)),
             Request::GetHub { id } => Response::ok(self.get_hub(&id)?),
             Request::CreateHub { name, description } => {

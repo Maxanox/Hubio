@@ -10,7 +10,6 @@
 	import {
 		applyEvent,
 		core,
-		type AppInfo,
 		newThread,
 		shell,
 		type Component,
@@ -25,9 +24,7 @@
 	import HubioChat, { type Exchange } from '#lib/components/home/HubioChat.svelte';
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
-	import AppGrid, { type AppEntry } from '#lib/components/home/AppGrid.svelte';
 	import WindowDock from '#lib/components/home/WindowDock.svelte';
-	import AppRights from '#lib/components/home/AppRights.svelte';
 	import HubGrid from '#lib/components/home/HubGrid.svelte';
 	import { hubs as hubsApi, pendingOf, type HubSummary } from '#lib/hubs.js';
 
@@ -37,10 +34,6 @@
 	let now = $state(new Date());
 	let system: SystemInfo | null = $state(null);
 	let components: Component[] = $state([]);
-	/** Les apps et l'état de leurs droits (les apps générées apparaissent en cours de route). */
-	let appInfos: AppInfo[] = $state([]);
-	/** L'app dont on montre les droits (à approuver avant la première ouverture). */
-	let droitsDe: string | null = $state(null);
 	let tasks: Task[] = $state([]);
 	let pending: PendingRequest[] = $state([]);
 	let windows: WindowInfo[] = $state([]);
@@ -108,16 +101,6 @@
 		}))
 	);
 
-	const apps: AppEntry[] = $derived(
-		appInfos.map((a) => ({
-			id: a.id,
-			name: a.name,
-			version: a.version,
-			open: windows.some((w) => w.app_id === a.id),
-			pending: !a.approved
-		}))
-	);
-
 	const salutation = $derived(now.getHours() < 5 || now.getHours() >= 18 ? 'Bonsoir' : 'Bonjour');
 	const jour = $derived.by(() => {
 		const j = now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -147,16 +130,14 @@
 
 	async function rafraichir() {
 		try {
-			const [t, p, w, a, h] = await Promise.all([
+			const [t, p, w, h] = await Promise.all([
 				core.listTasks(),
 				core.listPending(),
 				shell.windows(),
-				core.listApps(),
 				hubsApi.list().catch(() => [] as HubSummary[])
 			]);
 			if (change('tasks', t)) tasks = t;
 			if (change('hubs', h)) hubs = h;
-			if (change('apps', a)) appInfos = a;
 			if (change('pending', p)) pending = p;
 			declarerZone();
 			if (change('windows', w)) {
@@ -192,24 +173,6 @@
 	async function resoudre(request: number, decision: Resolution) {
 		await core.resolve(request, decision).catch((e) => (erreur = (e as Error).message));
 		rafraichir();
-	}
-
-	async function ouvrirApp(app: AppEntry | AppInfo) {
-		erreur = '';
-		// Une app générée dont les droits ne sont pas approuvés : on les montre d'abord.
-		if ('pending' in app && app.pending) {
-			droitsDe = app.id;
-			return;
-		}
-		droitsDe = null;
-		try {
-			const deja = windows.find((w) => w.app_id === app.id);
-			if (deja) await shell.focus(deja.id);
-			else await shell.launch(app.id);
-			setTimeout(rafraichir, 800);
-		} catch (e) {
-			erreur = `${app.name} : ${(e as Error).message}`;
-		}
 	}
 
 	async function afficher(w: WindowInfo) {
@@ -281,11 +244,10 @@
 	});
 
 	const tacheOuverte = $derived(tasks.find((t) => t.id === ouvert));
-	const appDroits = $derived(appInfos.find((a) => a.id === droitsDe));
 </script>
 
 <div class="bureau">
-	<TopBar {now} {system} running={enCours.length} pending={pending.length} />
+	<TopBar {now} {system} running={enCours.length} pending={pending.length} section="hubs" />
 
 	<div class="colonnes" bind:this={zone}>
 		<main class="principal">
@@ -301,7 +263,6 @@
 					onthread={(id) => (ouvert = id)}
 				/>
 				<HubGrid {hubs} attente={attenteParHub} oncreate={creerHub} />
-				<AppGrid {apps} onopen={ouvrirApp} />
 				{#if erreur}<p class="erreur">{erreur}</p>{/if}
 			</div>
 		</main>
@@ -325,16 +286,6 @@
 		onhome={accueil}
 	/>
 </div>
-
-{#if appDroits}
-	<AppRights
-		app={appDroits}
-		agentName={nom}
-		onclose={() => (droitsDe = null)}
-		onopen={ouvrirApp}
-		onchange={rafraichir}
-	/>
-{/if}
 
 {#if tacheOuverte}
 	<ThreadDetail

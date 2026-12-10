@@ -31,7 +31,8 @@
 		onresolve,
 		onopen,
 		onclose,
-		onpin
+		onpin,
+		centre = null
 	}: {
 		hubName: string;
 		exchanges: Exchange[];
@@ -49,7 +50,16 @@
 		onopen: () => void;
 		onclose: () => void;
 		onpin: (pinned: boolean) => void;
+		/** La boîte du contenu (où l'on lit ou écrit), en pixels de la page :
+		 *  la barre flottante s'y centre, au lieu de toute la largeur. */
+		centre?: { x: number; width: number } | null;
 	} = $props();
+
+	const placement = $derived(
+		pinned || !centre
+			? undefined
+			: `left: ${Math.round(centre.x + centre.width / 2)}px; width: min(50rem, ${Math.round(Math.max(centre.width, 416))}px, calc(100vw - 3rem));`
+	);
 
 	let texte = $state('');
 	let saisieActive = $state(false);
@@ -101,7 +111,7 @@
 
 <svelte:window onkeydown={clavier} />
 
-<div class={['conversation', pinned ? 'epinglee' : 'flottante', open && 'ouverte']}>
+<div class={['conversation', pinned ? 'epinglee' : 'flottante', open && 'ouverte']} style={placement}>
 	{#if open || pinned}
 		<section class="panneau" aria-label="Conversation de ce hub">
 			<header class="entete">
@@ -185,7 +195,8 @@
 		flex-direction: column;
 		gap: 0.625rem;
 	}
-	/* Flottante : en bas, centrée, au-dessus des blocs. */
+	/* Flottante : en bas, centrée (sur la boîte du contenu, que la page
+	   donne en style ; sinon sur l'écran), au-dessus des blocs. */
 	.flottante {
 		position: fixed;
 		left: 50%;
