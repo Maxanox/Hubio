@@ -2,20 +2,25 @@
 // hubio://core/<méthode>?params=<JSON>, que le shell intercepte et confie au
 // cœur. Les types suivent wit/hubio.wit (interface « user »).
 
-import type { Labels, StreamPage } from './agent-events.js';
+import type { Labels, StreamPage } from "./agent-events.js";
 
-export type TaskState = 'running' | 'suspended' | 'cancelled' | 'done' | 'failed';
+export type TaskState =
+  | "running"
+  | "suspended"
+  | "cancelled"
+  | "done"
+  | "failed";
 
 /** Pourquoi une tâche suspendue attend. */
-export type SuspendReason = 'approval' | 'paused' | 'budget';
+export type SuspendReason = "approval" | "paused" | "budget";
 
 /** Budget ou consommation, par dimension. Pour une limite, 0 = pas de limite. */
 export interface Budget {
-	actions: number;
-	turns: number;
-	tokens: number;
-	cost_micro: number;
-	wall_ms: number;
+  actions: number;
+  turns: number;
+  tokens: number;
+  cost_micro: number;
+  wall_ms: number;
 }
 
 export type Dimension = keyof Budget;
@@ -24,324 +29,346 @@ export type Dimension = keyof Budget;
  * Réponse à une demande : refuser, autoriser une fois, pour toute la tâche,
  * ou pour le même agent dans tout le hub de la tâche.
  */
-export type Resolution = 'deny' | 'once' | 'for_task' | 'for_hub';
+export type Resolution = "deny" | "once" | "for_task" | "for_hub";
 
 export interface Task {
-	id: number;
-	description: string;
-	budget: number;
-	used: number;
-	state: TaskState;
-	suspended?: SuspendReason;
-	limits: Budget;
-	spent: Budget;
-	reserved: Budget;
-	/** La dimension épuisée quand la tâche est suspendue faute de budget. */
-	exhausted?: Dimension;
-	agent?: string;
-	/** La tâche de l'orchestrateur qui a lancé celle-ci : c'est alors un « thread ». */
-	parent?: number;
-	/** Le hub où la tâche travaille ; ses threads en héritent. */
-	hub?: string;
-	/** Dernier événement du journal de la tâche. */
-	last: number;
-	/** Autorisations « pour cette tâche ». */
-	grants?: string[];
-	/** Étiquettes de ce que la tâche a touché (privé, non fiable). */
-	labels: Labels;
-	/** Le premier chemin non fiable touché. */
-	untrusted_from?: string;
-	/** Le plan approuvé en vigueur. */
-	plan?: ApprovedPlan;
+  id: number;
+  description: string;
+  budget: number;
+  used: number;
+  state: TaskState;
+  suspended?: SuspendReason;
+  limits: Budget;
+  spent: Budget;
+  reserved: Budget;
+  /** La dimension épuisée quand la tâche est suspendue faute de budget. */
+  exhausted?: Dimension;
+  agent?: string;
+  /** La tâche de l'orchestrateur qui a lancé celle-ci : c'est alors un « thread ». */
+  parent?: number;
+  /** Le hub où la tâche travaille ; ses threads en héritent. */
+  hub?: string;
+  /** Dernier événement du journal de la tâche. */
+  last: number;
+  /** Autorisations « pour cette tâche ». */
+  grants?: string[];
+  /** Étiquettes de ce que la tâche a touché (privé, non fiable). */
+  labels: Labels;
+  /** Le premier chemin non fiable touché. */
+  untrusted_from?: string;
+  /** Le plan approuvé en vigueur. */
+  plan?: ApprovedPlan;
 }
 
 /** Un événement du journal d'une tâche (contenus déchiffrés par le cœur). */
 export interface TaskEvent {
-	seq: number;
-	ts_ms: number;
-	task: number;
-	kind: string;
-	op?: string;
-	body: Record<string, unknown>;
+  seq: number;
+  ts_ms: number;
+  task: number;
+  kind: string;
+  op?: string;
+  body: Record<string, unknown>;
 }
 
 export interface PendingRequest {
-	request: number;
-	task: number;
-	component: string;
-	capability: string;
-	reason: string;
-	/** Étiquettes de la tâche au moment de la demande. */
-	labels: Labels;
-	untrusted_from?: string;
-	/** Pour un appel d'outil : l'outil et ses arguments (un plan pour plan_propose). */
-	tool?: string;
-	arguments?: Record<string, unknown>;
+  request: number;
+  task: number;
+  component: string;
+  capability: string;
+  reason: string;
+  /** Étiquettes de la tâche au moment de la demande. */
+  labels: Labels;
+  untrusted_from?: string;
+  /** Pour un appel d'outil : l'outil et ses arguments (un plan pour plan_propose). */
+  tool?: string;
+  arguments?: Record<string, unknown>;
 }
 
 /** Une étape d'un plan : un appel d'outil exact. */
 export interface PlanStep {
-	tool: string;
-	arguments: Record<string, unknown>;
+  tool: string;
+  arguments: Record<string, unknown>;
 }
 
 /** Le plan approuvé en vigueur pour une tâche. */
 export interface ApprovedPlan {
-	summary: string;
-	steps: PlanStep[];
-	used: boolean[];
-	before_untrusted: boolean;
+  summary: string;
+  steps: PlanStep[];
+  used: boolean[];
+  before_untrusted: boolean;
 }
 
 export type RequestState =
-	| { status: 'allowed'; request: number; reason: string }
-	| { status: 'pending'; request: number; reason: string }
-	| { status: 'denied'; request: number; reason: string };
+  | { status: "allowed"; request: number; reason: string }
+  | { status: "pending"; request: number; reason: string }
+  | { status: "denied"; request: number; reason: string };
 
 export interface Component {
-	id: string;
-	name: string;
-	version: string;
-	kind: 'app' | 'agent' | 'service';
-	entry: string;
-	capabilities: string[];
-	provides: string[];
+  id: string;
+  name: string;
+  version: string;
+  kind: "app" | "agent" | "service";
+  entry: string;
+  capabilities: string[];
+  provides: string[];
 }
 
 /** La table `[agent]` d'un agent déclaratif. */
 export interface AgentSection {
-	tier: string;
-	tools: string[];
-	skills: string[];
-	plan: string;
-	limits: { actions: number; turns: number; tokens: number; 'wall-ms': number };
+  tier: string;
+  tools: string[];
+  skills: string[];
+  plan: string;
+  limits: { actions: number; turns: number; tokens: number; "wall-ms": number };
 }
 
 /** D'où vient un composant : livré avec Hubio, créé par l'utilisateur (ou
  * par un agent à sa demande), installé depuis une autre source. */
-export type Origin = 'system' | 'user' | 'external';
+export type Origin = "system" | "user" | "external";
 
 /** Un composant sur la page Composants (`components_overview`). */
 export interface ComponentView {
-	id: string;
-	name: string;
-	version: string;
-	kind: 'app' | 'agent' | 'service';
-	origin: Origin;
-	enabled: boolean;
-	/** Hubio, l'agent natif : il ne se désactive pas. */
-	essential: boolean;
-	/** enabled, disabled, ou pending (app dont les droits attendent l'approbation). */
-	state: 'enabled' | 'disabled' | 'pending';
-	capabilities: string[];
-	provides: string[];
-	entry: string;
-	/** Un composant externe : d'où et quand. */
-	installed: { source: string; version: string; installed_ms: number; by: string } | null;
-	/** Service : ses outils ; agent : les noms des outils qu'il utilise. */
-	tools?: { name: string; description: string }[] | string[];
-	runtime?: string;
-	tasks?: { active: number; total: number };
-	approved?: boolean;
+  id: string;
+  name: string;
+  version: string;
+  kind: "app" | "agent" | "service";
+  origin: Origin;
+  enabled: boolean;
+  /** Hubio, l'agent natif : il ne se désactive pas. */
+  essential: boolean;
+  /** enabled, disabled, ou pending (app dont les droits attendent l'approbation). */
+  state: "enabled" | "disabled" | "pending";
+  capabilities: string[];
+  provides: string[];
+  entry: string;
+  /** Un composant externe : d'où et quand. */
+  installed: {
+    source: string;
+    version: string;
+    installed_ms: number;
+    by: string;
+  } | null;
+  /** Service : ses outils ; agent : les noms des outils qu'il utilise. */
+  tools?: { name: string; description: string }[] | string[];
+  runtime?: string;
+  tasks?: { active: number; total: number };
+  approved?: boolean;
 }
 
 /** Un service du système, sondé par le cœur. */
 export interface SystemService {
-	id: string;
-	name: string;
-	role: string;
-	state: 'running' | 'unreachable' | 'not_configured';
-	detail: string;
+  id: string;
+  name: string;
+  role: string;
+  state: "running" | "unreachable" | "not_configured";
+  detail: string;
 }
 
 export interface ComponentsOverview {
-	components: ComponentView[];
-	system: SystemService[];
-	/** Les sortes installables (le dossier de l'utilisateur existe). */
-	install: { app: boolean; agent: boolean; service: boolean };
+  components: ComponentView[];
+  system: SystemService[];
+  /** Les sortes installables (le dossier de l'utilisateur existe). */
+  install: { app: boolean; agent: boolean; service: boolean };
 }
 
 /** Un composant en détail (`get_component`). */
 export interface ComponentDetails {
-	manifest: Component & { agent?: AgentSection };
-	/** `AGENTS.md` d'un agent déclaratif. */
-	instructions: string | null;
-	origin: Origin;
-	/** Agent de l'utilisateur : modifiable et supprimable. */
-	editable: boolean;
-	tasks: { active: number; total: number };
+  manifest: Component & { agent?: AgentSection };
+  /** `AGENTS.md` d'un agent déclaratif. */
+  instructions: string | null;
+  origin: Origin;
+  /** Agent de l'utilisateur : modifiable et supprimable. */
+  editable: boolean;
+  tasks: { active: number; total: number };
 }
 
 /** Un agent tel que l'utilisateur le compose (`create_agent`, `update_agent`). */
 export interface AgentDraft {
-	name: string;
-	instructions: string;
-	capabilities: string[];
-	tools: string[];
-	provides: string[];
-	tier: 'small' | 'default' | 'large' | string;
-	plan: 'never' | 'sensitive' | 'always' | string;
-	turns: number;
+  name: string;
+  instructions: string;
+  capabilities: string[];
+  tools: string[];
+  provides: string[];
+  tier: "small" | "default" | "large" | string;
+  plan: "never" | "sensitive" | "always" | string;
+  turns: number;
 }
 
 /** Un outil du cœur (`tool_catalog`). */
 export interface ToolInfo {
-	name: string;
-	description: string;
-	effect: string;
-	needs: { kind: string; actions: string[] };
+  name: string;
+  description: string;
+  effect: string;
+  needs: { kind: string; actions: string[] };
 }
 
 /** Un droit d'une app, expliqué pour l'utilisateur (`list_apps`). */
 export interface AppRight {
-	capability: string;
-	label: string;
-	granted: boolean;
+  capability: string;
+  label: string;
+  granted: boolean;
 }
 
 /** Une app et l'état de ses droits (`list_apps`). */
 export interface AppInfo {
-	id: string;
-	name: string;
-	version: string;
-	origin: Origin;
-	/** Écrite par un agent (le créateur d'apps), à la demande de l'utilisateur. */
-	generated: boolean;
-	description: string;
-	/** L'agent qui l'a écrite, et le thread. */
-	author?: string | null;
-	task?: number | null;
-	rights: AppRight[];
-	/** Tous ses droits sont accordés. */
-	approved: boolean;
-	/** Sait servir de vue dans un hub (table [hub] du manifeste) : les types
-	 *  de ressources qu'elle y ouvre. */
-	hub?: { opens: string[] } | null;
-	/** L'icône fournie par l'app (hubio://app/<id>/icon.svg), à n'afficher
-	 *  que dans un <img> (un SVG d'une app tierce, jamais en ligne). */
-	icon?: string | null;
+  id: string;
+  name: string;
+  version: string;
+  origin: Origin;
+  /** Écrite par un agent (le créateur d'apps), à la demande de l'utilisateur. */
+  generated: boolean;
+  description: string;
+  /** L'agent qui l'a écrite, et le thread. */
+  author?: string | null;
+  task?: number | null;
+  rights: AppRight[];
+  /** Tous ses droits sont accordés. */
+  approved: boolean;
+  /** Sait servir de vue dans un hub (table [hub] du manifeste) : les types
+   *  de ressources qu'elle y ouvre. */
+  hub?: { opens: string[] } | null;
+  /** L'icône fournie par l'app (hubio://app/<id>/icon.svg), à n'afficher
+   *  que dans un <img> (un SVG d'une app tierce, jamais en ligne). */
+  icon?: string | null;
+  /** Une app Web : l'adresse de son site (docs/apps-web.md). */
+  web?: string | null;
 }
 
 export interface AuditEntry {
-	seq: number;
-	ts_ms: number;
-	actor: string;
-	event: { type: string; [key: string]: unknown };
-	prev: string;
-	hash: string;
+  seq: number;
+  ts_ms: number;
+  actor: string;
+  event: { type: string; [key: string]: unknown };
+  prev: string;
+  hash: string;
 }
 
 export class CoreError extends Error {}
 
 /** Où tournent les modèles (page Réglages ; voir crates/hubio-core/src/settings.rs). */
 export interface ModelPreferences {
-	prefer: 'local' | 'cloud';
-	/** Un modèle local est installé sur la machine. */
-	local: boolean;
+  prefer: "local" | "cloud";
+  /** Un modèle local est installé sur la machine. */
+  local: boolean;
 }
 
 export interface CloudModel {
-	id: string;
-	name: string;
-	note: string;
+  id: string;
+  name: string;
+  note: string;
 }
 
 export interface CloudProvider {
-	id: string;
-	name: string;
-	key_url: string;
-	note: string;
-	models: CloudModel[];
-	default_model: string;
+  id: string;
+  name: string;
+  key_url: string;
+  note: string;
+  models: CloudModel[];
+  default_model: string;
 }
 
 /** Le fournisseur dans le nuage, vu de hubio-modeld : jamais la clé. */
 export interface CloudStatus {
-	provider: string;
-	model: string;
-	key_set: boolean;
-	key_hint?: string;
-	providers: CloudProvider[];
-	configured: string[];
+  provider: string;
+  model: string;
+  key_set: boolean;
+  key_hint?: string;
+  providers: CloudProvider[];
+  configured: string[];
 }
 
 export interface Settings {
-	models: ModelPreferences;
-	/** Les réglages sont gardés sur disque (hubiod --state). */
-	saved: boolean;
-	cloud: CloudStatus | null;
-	cloud_error: string | null;
+  models: ModelPreferences;
+  /** Les réglages sont gardés sur disque (hubiod --state). */
+  saved: boolean;
+  cloud: CloudStatus | null;
+  cloud_error: string | null;
 }
 
 /** Changer le fournisseur dans le nuage. `api_key` absente : garder la clé. */
 export interface CloudUpdate {
-	provider: string;
-	model: string;
-	api_key?: string;
-	forget_key?: boolean;
+  provider: string;
+  model: string;
+  api_key?: string;
+  forget_key?: boolean;
 }
 
 async function call<T>(method: string, params?: unknown): Promise<T> {
-	const query = params === undefined ? '' : '?params=' + encodeURIComponent(JSON.stringify(params));
-	const response = await fetch('hubio://core/' + method + query);
-	const body = await response.json();
-	if (!body.ok) throw new CoreError(body.error ?? 'erreur inconnue');
-	return body.result as T;
+  const query =
+    params === undefined
+      ? ""
+      : "?params=" + encodeURIComponent(JSON.stringify(params));
+  const response = await fetch("hubio://core/" + method + query);
+  const body = await response.json();
+  if (!body.ok) throw new CoreError(body.error ?? "erreur inconnue");
+  return body.result as T;
 }
 
 export const core = {
-	ping: () => call<{ pong: boolean; version: string }>('ping'),
-	listComponents: () => call<Component[]>('list_components'),
-	createTask: (description: string, budget: number, agent?: string) =>
-		call<Task>('create_task', agent ? { description, budget, agent } : { description, budget }),
-	cancelTask: (task: number) => call<Task>('cancel_task', { task }),
-	pauseTask: (task: number) => call<Task>('pause_task', { task }),
-	resumeTask: (task: number) => call<Task>('resume_task', { task }),
-	extendBudget: (task: number, extra: Partial<Budget>) =>
-		call<Task>('extend_budget', { task, extra }),
-	taskEvents: (task: number, after = 0) => call<TaskEvent[]>('task_events', { task, after }),
-	/** Le fil d'une tâche (protocole d'événements, voir agent-events.ts). */
-	taskStream: (task: number, after = 0, limit = 200) =>
-		call<StreamPage>('task_stream', { task, after, limit }),
-	/** Lève des étiquettes d'une tâche (acte de l'utilisateur, audité). */
-	relabelTask: (task: number, remove: Labels, reason: string) =>
-		call<Task>('relabel_task', { task, remove, reason }),
-	/** Défait les écritures d'une tâche arrêtée ou en pause. */
-	undoTask: (task: number) => call<string[]>('undo_task', { task }),
-	listTasks: () => call<Task[]>('list_tasks'),
-	listPending: () => call<PendingRequest[]>('list_pending'),
-	resolve: (request: number, decision: Resolution) =>
-		call<RequestState>('resolve', { request, decision }),
-	auditTail: (limit: number) => call<AuditEntry[]>('audit_tail', { limit }),
-	/** Gérer ses agents (voir crates/hubio-core/src/agents.rs). */
-	getComponent: (id: string) => call<ComponentDetails>('get_component', { id }),
-	toolCatalog: () => call<ToolInfo[]>('tool_catalog'),
-	createAgent: (agent: AgentDraft) => call<ComponentDetails>('create_agent', { agent }),
-	updateAgent: (id: string, agent: AgentDraft) =>
-		call<ComponentDetails>('update_agent', { id, agent }),
-	deleteAgent: (id: string) => call<{ deleted: string }>('delete_agent', { id }),
-	/** Les apps et leurs droits ; approuver les droits d'une app générée (voir crates/hubio-core/src/apps.rs). */
-	listApps: () => call<AppInfo[]>('list_apps'),
-	approveApp: (id: string) => call<AppInfo>('approve_app', { id }),
-	revokeApp: (id: string) => call<AppInfo>('revoke_app', { id }),
-	deleteApp: (id: string) => call<{ deleted: string }>('delete_app', { id }),
-	/** Gérer les composants, les trois sortes (voir crates/hubio-core/src/components.rs). */
-	componentsOverview: () => call<ComponentsOverview>('components_overview'),
-	setComponentEnabled: (id: string, enabled: boolean) =>
-		call<ComponentView>('set_component_enabled', { id, enabled }),
-	installComponent: (source: string) => call<ComponentView>('install_component', { source }),
-	deleteComponent: (id: string) => call<{ deleted: string }>('delete_component', { id }),
-	/** Réglages de Hubio : le cœur garde la préférence, hubio-modeld la clé. */
-	getSettings: () => call<Settings>('get_settings'),
-	setSettings: async (change: { models?: ModelPreferences; cloud?: CloudUpdate }) => {
-		try {
-			return await call<Settings>('set_settings', change);
-		} finally {
-			// Le pont du shell ne prend que des URL : la clé y passe (dans le
-			// processus, jamais sur le réseau ni dans un journal). On efface la
-			// trace que le navigateur en garde (Resource Timing).
-			if (change.cloud?.api_key) performance.clearResourceTimings?.();
-		}
-	},
-	testCloud: () => call<{ model: string; text: string; tokens: number }>('test_cloud')
+  ping: () => call<{ pong: boolean; version: string }>("ping"),
+  listComponents: () => call<Component[]>("list_components"),
+  createTask: (description: string, budget: number, agent?: string) =>
+    call<Task>(
+      "create_task",
+      agent ? { description, budget, agent } : { description, budget },
+    ),
+  cancelTask: (task: number) => call<Task>("cancel_task", { task }),
+  pauseTask: (task: number) => call<Task>("pause_task", { task }),
+  resumeTask: (task: number) => call<Task>("resume_task", { task }),
+  extendBudget: (task: number, extra: Partial<Budget>) =>
+    call<Task>("extend_budget", { task, extra }),
+  taskEvents: (task: number, after = 0) =>
+    call<TaskEvent[]>("task_events", { task, after }),
+  /** Le fil d'une tâche (protocole d'événements, voir agent-events.ts). */
+  taskStream: (task: number, after = 0, limit = 200) =>
+    call<StreamPage>("task_stream", { task, after, limit }),
+  /** Lève des étiquettes d'une tâche (acte de l'utilisateur, audité). */
+  relabelTask: (task: number, remove: Labels, reason: string) =>
+    call<Task>("relabel_task", { task, remove, reason }),
+  /** Défait les écritures d'une tâche arrêtée ou en pause. */
+  undoTask: (task: number) => call<string[]>("undo_task", { task }),
+  listTasks: () => call<Task[]>("list_tasks"),
+  listPending: () => call<PendingRequest[]>("list_pending"),
+  resolve: (request: number, decision: Resolution) =>
+    call<RequestState>("resolve", { request, decision }),
+  auditTail: (limit: number) => call<AuditEntry[]>("audit_tail", { limit }),
+  /** Gérer ses agents (voir crates/hubio-core/src/agents.rs). */
+  getComponent: (id: string) => call<ComponentDetails>("get_component", { id }),
+  toolCatalog: () => call<ToolInfo[]>("tool_catalog"),
+  createAgent: (agent: AgentDraft) =>
+    call<ComponentDetails>("create_agent", { agent }),
+  updateAgent: (id: string, agent: AgentDraft) =>
+    call<ComponentDetails>("update_agent", { id, agent }),
+  deleteAgent: (id: string) =>
+    call<{ deleted: string }>("delete_agent", { id }),
+  /** Les apps et leurs droits ; approuver les droits d'une app générée (voir crates/hubio-core/src/apps.rs). */
+  listApps: () => call<AppInfo[]>("list_apps"),
+  approveApp: (id: string) => call<AppInfo>("approve_app", { id }),
+  revokeApp: (id: string) => call<AppInfo>("revoke_app", { id }),
+  deleteApp: (id: string) => call<{ deleted: string }>("delete_app", { id }),
+  /** Gérer les composants, les trois sortes (voir crates/hubio-core/src/components.rs). */
+  componentsOverview: () => call<ComponentsOverview>("components_overview"),
+  setComponentEnabled: (id: string, enabled: boolean) =>
+    call<ComponentView>("set_component_enabled", { id, enabled }),
+  installComponent: (source: string) =>
+    call<ComponentView>("install_component", { source }),
+  deleteComponent: (id: string) =>
+    call<{ deleted: string }>("delete_component", { id }),
+  /** Réglages de Hubio : le cœur garde la préférence, hubio-modeld la clé. */
+  getSettings: () => call<Settings>("get_settings"),
+  setSettings: async (change: {
+    models?: ModelPreferences;
+    cloud?: CloudUpdate;
+  }) => {
+    try {
+      return await call<Settings>("set_settings", change);
+    } finally {
+      // Le pont du shell ne prend que des URL : la clé y passe (dans le
+      // processus, jamais sur le réseau ni dans un journal). On efface la
+      // trace que le navigateur en garde (Resource Timing).
+      if (change.cloud?.api_key) performance.clearResourceTimings?.();
+    }
+  },
+  testCloud: () =>
+    call<{ model: string; text: string; tokens: number }>("test_cloud"),
 };
