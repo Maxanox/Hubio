@@ -39,7 +39,7 @@ Vocabulaire :
 | Détenir une clé API ou parler au réseau | Décision validée | `hubio-modeld` |
 | Choisir le fournisseur ou local/cloud | Dépend des étiquettes et de la politique | `hubio-core` décide, `hubio-modeld` applique |
 | Afficher quoi que ce soit | Séparation UI | `ui/` via `hubio://core/…` |
-| Multi-agents, délégation, sous-agents | Reporté | plus tard (`task:*:delegate` existe déjà dans le manifeste) |
+| Multi-agents, délégation, sous-agents | Fait en partie (10 décembre 2026) : un orchestrateur lance des tâches filles avec `task_delegate` (décision 14) | délégation en chaîne, budget partagé, résultats des threads rendus à l'orchestrateur |
 | RAG, mémoire longue, MCP, outils Wasm | Reporté | voir section 9.3 |
 | Être un framework général | Équipe de 1 à 2 personnes | on vise 2 000 à 4 000 lignes |
 

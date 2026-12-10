@@ -59,7 +59,7 @@
 <main class="bg-background text-foreground mx-auto grid min-h-screen max-w-6xl content-start gap-4 p-4 md:grid-cols-2">
 	<header class="flex items-center gap-2 md:col-span-2">
 		<Button variant="ghost" size="sm" href="/"><ArrowLeftIcon /> Accueil</Button>
-		<h1 class="text-xl font-semibold">Agents</h1>
+		<h1 class="text-xl font-semibold">Activité</h1>
 		<Badge variant="secondary">{status}</Badge>
 	</header>
 	<Tasks {tasks} {agents} initial={proposee} onchange={refresh} />

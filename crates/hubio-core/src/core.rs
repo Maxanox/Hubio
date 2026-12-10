@@ -104,6 +104,10 @@ pub struct Task {
     /// L'agent à qui la tâche est confiée, s'il y en a un.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<ComponentId>,
+    /// La tâche de l'orchestrateur qui a lancé celle-ci (`task_delegate`) :
+    /// c'est alors un « thread ».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<TaskId>,
     /// Dernier événement du journal de cette tâche.
     pub last: Seq,
     #[serde(skip)]
@@ -604,6 +608,10 @@ impl Core {
                     Value::Null => None,
                     v => Some(serde_json::from_value(v.clone())?),
                 };
+                let parent: Option<TaskId> = match &body["parent"] {
+                    Value::Null => None,
+                    v => Some(serde_json::from_value(v.clone())?),
+                };
                 let limits: Budget = match body.get("limits") {
                     Some(limits) => serde_json::from_value(limits.clone())?,
                     None => Budget {
@@ -626,6 +634,7 @@ impl Core {
                         state: TaskState::Running,
                         suspended: None,
                         agent,
+                        parent,
                         last: event.seq,
                         paused: false,
                         grants: Vec::new(),

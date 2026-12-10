@@ -50,11 +50,17 @@ pub fn default_for_action(action: &str) -> Decision {
 /// - l'appel d'un outil fourni par un composant WASM (`tool:<nom>:invoke`),
 ///   autorisé : invoquer seul ne touche à rien, et chaque fichier que
 ///   l'outil lira ou écrira est une capability `fs` évaluée à part, dans le
-///   même appel.
+///   même appel ;
+/// - la délégation d'une tâche à un agent (`task:<agent>:delegate`),
+///   autorisée : seul un orchestrateur la déclare, lancer un thread ne
+///   touche à rien, et l'agent qui le reçoit agit avec ses propres droits et
+///   les approbations de l'utilisateur. Une tâche non fiable ne délègue
+///   jamais (règle 3 des étiquettes).
 pub fn default_for(capability: &Capability) -> Decision {
     let invoke = capability.action() == "invoke";
     if (capability.kind() == "model" && capability.scope() == "local" && invoke)
         || (capability.kind() == "tool" && invoke)
+        || (capability.kind() == "task" && capability.action() == "delegate")
     {
         Decision::Allow
     } else {

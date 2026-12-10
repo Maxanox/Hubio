@@ -29,6 +29,7 @@ use serde_json::Value;
 mod fs;
 pub mod plan;
 pub mod shell;
+pub mod task;
 
 pub use fs::{TRASH, undo};
 
@@ -212,6 +213,8 @@ impl Registry {
             registry.add(tool);
         }
         registry.add(Arc::new(plan::PlanPropose));
+        registry.add(Arc::new(task::AgentsList));
+        registry.add(Arc::new(task::TaskDelegate));
         for tool in shell::tools() {
             registry.add(tool);
         }

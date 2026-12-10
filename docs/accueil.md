@@ -1,23 +1,47 @@
 # L'accueil de Hubio
 
-L'accueil est la page que le shell affiche au démarrage (`hubio://ui/`). C'est
-le point de départ de tout le reste : on y lance les apps, on y confie une
-tâche à un agent, on y revient avec <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>.
+L'accueil est la page que le shell affiche au démarrage (`hubio://ui/`). On y
+est accueilli par **Hubio, l'agent natif du système**, à qui l'on parle. Il
+confie le travail à d'autres agents, chacun dans un **thread**, et l'accueil
+range ces threads par état. On y revient avec <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>.
 
-![L'accueil rendu par Servo dans le compositeur Hubio](img/accueil-servo-2026-12-10.webp)
+![L'accueil rendu par Servo : Hubio, sa réponse, et un thread qui attend un accord](img/accueil-hubio-servo-2026-12-10.webp)
 
 ## Ce qu'il contient
 
 | Zone | Rôle |
 |---|---|
-| Barre système | Marque et nom de la machine, date et heure, tâches d'agents en cours, demandes d'approbation (en jaune s'il y en a), réseau (Wi-Fi, câble, hors ligne), batterie |
-| Heure et bandeau | Grande horloge ; un bandeau jaune quand un agent attend votre accord, et les tâches en cours |
-| Lanceur | Un champ de recherche qui filtre les apps et les agents (sans tenir compte des accents). <kbd>Entrée</kbd> ouvre la première entrée ; si rien ne correspond, la phrase tapée est proposée à un agent (« Confier à un agent ») |
-| Grille | Les apps (composants `kind = "app"`), la page Agents, puis les agents. Une pastille verte marque une app déjà ouverte |
+| Barre système | Marque et nom de la machine, date et heure, threads en cours (mène à la page Activité), demandes d'approbation (en jaune s'il y en a, mène aux threads), réseau, batterie |
+| Hubio | L'accueil de l'agent natif, les trois derniers échanges (ta demande, sa réponse, les threads qu'il a lancés) et le champ « Demande quelque chose à Hubio… ». Dessous, les agents à qui il peut confier une tâche |
+| Apps | Les apps (`kind = "app"`), en tuiles de taille fixe. Une pastille verte marque une app déjà ouverte |
+| Threads | Les tâches menées par les agents, par état : **T'attendent** (un accord ou du budget, avec « Autoriser » sur place), **En cours**, **Inactifs** (en pause), **Résolus** (les cinq derniers). Un clic ouvre le fil du thread |
+| Fil d'un thread | Panneau par-dessus l'accueil : ce que l'agent a fait, les accords qu'il attend (avec les étapes d'un plan), mettre en pause, arrêter, annuler ses écritures |
 | Basculeur | En bas : les apps ouvertes. Un clic ramène l'app devant, la croix la ferme |
 
-La page Agents (`/agents`) reprend l'ancien tableau de bord : tâches, demandes
-d'approbation, journal d'audit.
+Les agents ne sont pas des apps : ils sont natifs, n'ont pas de fenêtre et
+apparaissent comme les destinataires des threads. La page Activité
+(`/agents`) garde le tableau de bord complet et le journal d'audit.
+
+## Hubio, l'orchestrateur
+
+Hubio est un agent déclaratif (`components/org.hubio.assistant`) qui détient
+`task:*:delegate` et rien d'autre (aucun fichier). Quand on lui écrit,
+l'accueil crée une tâche pour lui. Il appelle :
+
+- `agents_list` : les agents à qui confier une tâche (ni lui-même, ni un autre
+  orchestrateur) ;
+- `task_delegate` (`agent`, `description`, `budget`) : crée une tâche fille,
+  le thread, avec `parent` = sa tâche. L'agent choisi la reçoit comme toute
+  tâche, avec ses propres droits ; ses actions sensibles demandent ton accord.
+
+Ces deux outils sont calculés par le cœur (`broker.rs`), comme `plan_propose`.
+Le thread est journalisé (`task_created` avec `parent`) et audité. Déléguer
+est autorisé par défaut, une tâche non fiable ne délègue jamais. Voir la
+décision 14 dans [decisions.md](decisions.md).
+
+Dans la démo, le modèle simulé (`scripts/demo-modele.toml`) sert à chaque
+agent ses propres réponses (`for_tool`) : Hubio confie le rangement au
+rangeur, qui propose un plan à approuver.
 
 ## Une fenêtre par app, isolée
 
@@ -78,7 +102,8 @@ masqué : il n'y a pas de fenêtres à gérer.
 
 ## Et ensuite
 
-Prochaines étapes envisagées : un terminal et un navigateur, des réglages
-(réseau, comptes, clés de modèles), les notifications des agents visibles
-depuis n'importe quelle app, et une barre toujours visible au-dessus des apps
-(protocole layer-shell).
+Prochaines étapes envisagées : rendre à Hubio le résultat de ses threads
+(pour qu'il en fasse la synthèse), une vraie conversation suivie avec lui, un
+terminal et un navigateur, des réglages (réseau, comptes, clés de modèles),
+les notifications des agents visibles depuis n'importe quelle app, et une
+barre toujours visible au-dessus des apps (protocole layer-shell).

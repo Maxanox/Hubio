@@ -50,12 +50,12 @@
 	</div>
 
 	<div class="flex items-center justify-end gap-1">
-		<a href="/agents" class="pastille" title="Tâches d'agents en cours">
+		<a href="/agents" class="pastille" title="Threads en cours (activité et journal d'audit)">
 			<BotIcon class="size-3.5" color="rgb(255, 255, 255)" />
 			<span class="tabular-nums">{running}</span>
 		</a>
 		<a
-			href="/agents"
+			href="#threads"
 			class={['pastille', pending > 0 && 'alerte']}
 			title={pending > 0 ? `${pending} demande(s) d'approbation` : 'Aucune demande en attente'}
 		>
