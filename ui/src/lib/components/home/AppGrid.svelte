@@ -87,7 +87,7 @@
 	}
 	.a-approuver {
 		position: absolute;
-		top: 0.4rem;
+		top: 0.25rem;
 		left: 50%;
 		transform: translateX(-50%);
 		padding: 0 0.4rem;

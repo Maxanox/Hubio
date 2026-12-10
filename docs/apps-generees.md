@@ -6,6 +6,12 @@ au **créateur d'apps**, qui écrit le code de l'app. Elle apparaît dans
 l'accueil, marquée « à approuver » : on lit ce qu'elle demande, on approuve,
 elle s'ouvre dans sa fenêtre et reçoit ses données.
 
+![L'app générée apparaît dans l'accueil, « à approuver »](img/accueil-app-a-approuver-2026-12-10.webp)
+
+![Le panneau de ses droits](img/droits-de-l-app-2026-12-10.webp)
+
+![« Mon tableau de bord », écrite par le créateur d'apps, rendue par Servo](img/app-tableau-de-bord-servo-2026-12-10.webp)
+
 ## En bref
 
 | | |

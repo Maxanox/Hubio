@@ -69,6 +69,9 @@ pub fn describe_capability(c: &Capability) -> String {
     match (c.kind(), c.action()) {
         ("fs", "list") => format!("voir la liste des fichiers de {}", c.scope()),
         ("fs", "read") => format!("lire les fichiers de {} (et y chercher)", c.scope()),
+        ("fs", "write") => format!("créer et modifier des fichiers dans {}", c.scope()),
+        ("fs", "delete") => format!("mettre des fichiers de {} à la corbeille", c.scope()),
+        ("fs", "move") => format!("déplacer des fichiers de {}", c.scope()),
         ("system", "read") => "voir l'état de la machine (batterie, réseau)".into(),
         ("task", "read") => "voir les threads et leur état".into(),
         ("ui", "open") => "ouvrir sa fenêtre".into(),
