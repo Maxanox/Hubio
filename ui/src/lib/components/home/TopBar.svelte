@@ -9,6 +9,7 @@
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import BellRingIcon from '@lucide/svelte/icons/bell-ring';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import WifiIcon from '@lucide/svelte/icons/wifi';
 	import WifiOffIcon from '@lucide/svelte/icons/wifi-off';
 	import EthernetPortIcon from '@lucide/svelte/icons/ethernet-port';
@@ -71,6 +72,9 @@
 			{:else}
 				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
+		</a>
+		<a href="/settings" class="pastille" title="Réglages (modèles, clé du nuage)">
+			<SettingsIcon class="size-3.5" color={ink.muted} />
 		</a>
 		{#if system}
 			<span class="pastille" title={reseau}>

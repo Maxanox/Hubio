@@ -18,7 +18,13 @@ use std::path::Path;
 use hubio_manifest::{Capability, Manifest};
 use serde::{Deserialize, Serialize};
 
+use hubio_protocol::model::Location;
+
 use crate::labels::{LabelRule, ModelPolicy};
+
+fn cloud_invoke() -> Capability {
+    "model:cloud:invoke".parse().expect("capability valide")
+}
 
 /// Les variantes sont rangées de la plus permissive à la plus stricte :
 /// `Allow < Ask < Deny`, ce qui permet de prendre la plus stricte avec `max`.
@@ -153,6 +159,16 @@ impl Policy {
             return Verdict {
                 decision: rule.decision,
                 reason: format!("règle utilisateur {}", rule.capability),
+            };
+        }
+        // Choisir le nuage (`prefer = "cloud"`, page Réglages ou `[models]`)
+        // vaut accord pour l'appeler. Une règle écrite par l'utilisateur
+        // passe avant (plus haut), et les étiquettes durcissent ensuite : une
+        // tâche `private` reste en local.
+        if self.models.prefer == Location::Cloud && *requested == cloud_invoke() {
+            return Verdict {
+                decision: Decision::Allow,
+                reason: "réglage : modèles dans le nuage préférés".into(),
             };
         }
         Verdict {

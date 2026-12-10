@@ -219,6 +219,10 @@ pub enum Step {
     /// Appel de modèle autorisé : l'envoyer à `hubio-modeld` hors verrou
     /// ([`ModelTicket::run`]), puis conclure avec [`Core::finish_model`].
     RunModel(ModelTicket),
+    /// Réglage du fournisseur dans le nuage : le demander à `hubio-modeld`
+    /// hors verrou ([`SettingsTicket::run`]), puis conclure avec
+    /// [`Core::finish_settings`].
+    RunSettings(crate::settings::SettingsTicket),
 }
 
 pub struct Core {
@@ -262,6 +266,8 @@ pub struct Core {
     pub(crate) wasm: Option<hubio_wasm::Runtime>,
     /// Le relais des appels de modèle.
     pub(crate) models: Models,
+    /// `<state>/settings.json`, si le cœur a un état sur disque.
+    pub(crate) settings_path: Option<std::path::PathBuf>,
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -322,6 +328,7 @@ impl Core {
             broker: Broker::default(),
             wasm: None,
             models: Models::default(),
+            settings_path: None,
         }
     }
 
@@ -433,6 +440,10 @@ impl Core {
             Step::RunModel(ticket) => {
                 let result = ticket.run();
                 self.finish_model(ticket, result)
+            }
+            Step::RunSettings(ticket) => {
+                let outcome = ticket.run();
+                self.finish_settings(ticket, outcome)
             }
         }
     }
@@ -1054,6 +1065,11 @@ impl Core {
                 self.ensure_enabled(&component)?;
                 return self.invoke_model(&component, request);
             }
+            Request::GetSettings => return Ok(self.get_settings()),
+            Request::SetSettings { models, cloud } => {
+                return self.set_settings(Self::actor(peer), models, cloud);
+            }
+            Request::TestCloud => return self.test_cloud(),
             Request::RequestCapability {
                 component,
                 task,

@@ -74,6 +74,33 @@ async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> an
             Err(e) => Response::err(format!("requête illisible : {e}")),
             Ok(ModeldRequest::ListModels) => Response::ok(router.models()),
             Ok(ModeldRequest::Count(request)) => Response::ok(router.count(&request)),
+            Ok(ModeldRequest::GetCloud) => match router.cloud_status() {
+                Ok(status) => Response::ok(status),
+                Err(e) => Response::err(e.to_string()),
+            },
+            Ok(ModeldRequest::SetCloud(update)) => match router.set_cloud(&update) {
+                Ok(status) => {
+                    // Jamais la clé : le fournisseur, le modèle, ce qui a changé.
+                    eprintln!(
+                        "hubio-modeld : nuage réglé : « {} » {} (clé {})",
+                        status.provider,
+                        status.model,
+                        if update.api_key.is_some() {
+                            "nouvelle"
+                        } else if update.forget_key {
+                            "oubliée"
+                        } else {
+                            "inchangée"
+                        }
+                    );
+                    Response::ok(status)
+                }
+                Err(e) => Response::err(e.to_string()),
+            },
+            Ok(ModeldRequest::TestCloud) => match router.test_cloud().await {
+                Ok(result) => Response::ok(result),
+                Err(e) => Response::err(e.detail),
+            },
             Ok(ModeldRequest::Chat(request)) => match router.chat(&request).await {
                 Ok(reply) => {
                     eprintln!(

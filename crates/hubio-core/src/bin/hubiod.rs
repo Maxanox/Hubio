@@ -144,6 +144,8 @@ fn main() -> anyhow::Result<()> {
     }
     if let Some(dir) = state {
         let n = core.open_state(&dir, retention)?;
+        // Les réglages (page Réglages) passent devant `[models]` de la politique.
+        core.open_settings(dir.join("settings.json"))?;
         eprintln!("hubiod : {n} tâche(s) retrouvée(s) dans {}", dir.display());
     }
     if identity == IdentityMode::Declared {

@@ -312,6 +312,103 @@ pub struct ModelInfo {
     pub price_out: u64,
 }
 
+/// Où tournent les modèles : le choix de l'utilisateur (page Réglages, ou
+/// `[models]` dans `policy.toml`). Le cœur l'applique à chaque appel, après
+/// les étiquettes : une tâche `private` reste en local quoi qu'il arrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelPreferences {
+    /// Où envoyer une tâche que rien n'oblige à garder en local. Défaut :
+    /// local. Le nuage exige aussi `model:cloud:invoke` dans le manifeste.
+    pub prefer: Location,
+    /// La machine a-t-elle un modèle local utilisable ? Sans lui, une tâche
+    /// `private` ne peut appeler aucun modèle tant que l'utilisateur n'a pas
+    /// levé l'étiquette.
+    pub local: bool,
+}
+
+impl Default for ModelPreferences {
+    fn default() -> Self {
+        Self {
+            prefer: Location::Local,
+            local: true,
+        }
+    }
+}
+
+/// Une clé d'API. Jamais affichée : `Debug` la masque, pour qu'aucun
+/// journal ne la recopie par mégarde. Elle va de l'interface à
+/// `hubio-modeld` en passant par le cœur, qui ne la garde pas.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ApiKey(pub String);
+
+impl std::fmt::Debug for ApiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ApiKey(***)")
+    }
+}
+
+/// Changer le fournisseur dans le nuage (page Réglages).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloudUpdate {
+    /// Un fournisseur du catalogue ([`CloudStatus::providers`]), ou `""`
+    /// pour n'en avoir aucun.
+    pub provider: String,
+    /// Le modèle, tel que le fournisseur le nomme (`mistral-small-latest`).
+    #[serde(default)]
+    pub model: String,
+    /// Une nouvelle clé. Absente : garder celle qui est enregistrée.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<ApiKey>,
+    /// Oublier la clé enregistrée.
+    #[serde(default)]
+    pub forget_key: bool,
+}
+
+/// Un modèle proposé pour un fournisseur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudModel {
+    pub id: String,
+    pub name: String,
+    /// Une phrase pour aider à choisir.
+    pub note: String,
+}
+
+/// Un fournisseur dans le nuage que `hubio-modeld` sait joindre.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudProvider {
+    pub id: String,
+    pub name: String,
+    /// Où créer une clé.
+    pub key_url: String,
+    /// Ce que l'offre gratuite permet, et ce qu'elle coûte en confidentialité.
+    pub note: String,
+    pub models: Vec<CloudModel>,
+    /// Le modèle proposé d'office.
+    pub default_model: String,
+}
+
+/// Le fournisseur dans le nuage choisi, tel que `hubio-modeld` le voit. La
+/// clé n'en sort jamais : seulement si elle existe, et ses 4 derniers
+/// caractères pour la reconnaître.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudStatus {
+    /// `""` : aucun.
+    pub provider: String,
+    pub model: String,
+    pub key_set: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_hint: Option<String>,
+    /// Les fournisseurs du catalogue.
+    pub providers: Vec<CloudProvider>,
+    /// Les modèles dans le nuage écrits dans `/etc/hubio/models.toml`, en
+    /// plus du réglage (identifiants).
+    #[serde(default)]
+    pub configured: Vec<String>,
+}
+
 /// Ce que le cœur peut demander à `hubio-modeld` (JSON ligne à ligne, même
 /// forme que le protocole du cœur).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -321,6 +418,12 @@ pub enum ModeldRequest {
     /// Estimation des tokens d'entrée.
     Count(ChatRequest),
     Chat(ChatRequest),
+    /// Le fournisseur dans le nuage choisi par l'utilisateur.
+    GetCloud,
+    /// Le changer (clé comprise) ; rend le nouveau [`CloudStatus`].
+    SetCloud(CloudUpdate),
+    /// Un tout petit appel au modèle dans le nuage, pour vérifier la clé.
+    TestCloud,
 }
 
 /// Client synchrone de `hubio-modeld`, pour le cœur. Une connexion par
@@ -352,6 +455,27 @@ impl ModeldClient {
             "hubio-modeld a fermé la connexion"
         );
         Ok(serde_json::from_str(&answer)?)
+    }
+
+    /// Une requête de réglage (`get_cloud`, `set_cloud`, `test_cloud`) :
+    /// le résultat, ou l'erreur que rend modeld.
+    pub fn request<T: serde::de::DeserializeOwned>(
+        socket: impl AsRef<Path>,
+        request: &ModeldRequest,
+        timeout: Duration,
+    ) -> anyhow::Result<T> {
+        let mut client = Self::connect(socket, timeout)
+            .map_err(|e| anyhow::anyhow!("hubio-modeld injoignable : {e}"))?;
+        let response = client.call(request)?;
+        if !response.ok {
+            anyhow::bail!(
+                "{}",
+                response.error.unwrap_or_else(|| "erreur inconnue".into())
+            );
+        }
+        Ok(serde_json::from_value(
+            response.result.unwrap_or(Value::Null),
+        )?)
     }
 
     /// Un appel de modèle. Toute panne devient une [`ModelError`] : partie

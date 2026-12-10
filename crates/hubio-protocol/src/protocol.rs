@@ -429,6 +429,19 @@ pub enum Request {
     DeleteComponent {
         id: ComponentId,
     },
+    /// Les réglages de Hubio (page Réglages) : où tournent les modèles, le
+    /// fournisseur dans le nuage (sans la clé).
+    GetSettings,
+    /// Change des réglages. Ce qui est absent ne change pas. La clé d'API
+    /// passe au travers du cœur jusqu'à `hubio-modeld`, qui la garde seul.
+    SetSettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        models: Option<crate::model::ModelPreferences>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cloud: Option<crate::model::CloudUpdate>,
+    },
+    /// Vérifie le modèle dans le nuage par un tout petit appel.
+    TestCloud,
 }
 
 /// Un agent déclaratif tel que l'utilisateur le compose : le cœur en fait un
@@ -517,6 +530,9 @@ impl Request {
             Request::DeleteApp { .. } => "delete_app",
             Request::AppSession { .. } => "app_session",
             Request::AppTasks { .. } => "app_tasks",
+            Request::GetSettings => "get_settings",
+            Request::SetSettings { .. } => "set_settings",
+            Request::TestCloud => "test_cloud",
         }
     }
 
@@ -556,7 +572,10 @@ impl Request {
             | Request::RevokeApp { .. }
             | Request::DeleteApp { .. }
             | Request::AppSession { .. }
-            | Request::AppTasks { .. } => Audience::User,
+            | Request::AppTasks { .. }
+            | Request::GetSettings
+            | Request::SetSettings { .. }
+            | Request::TestCloud => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
             | Request::TaskJournal { .. }
