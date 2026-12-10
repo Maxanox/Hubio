@@ -12,12 +12,15 @@
 		threads,
 		pending,
 		agentName,
+		hubName,
 		onopen,
 		onresolve
 	}: {
 		threads: Task[];
 		pending: PendingRequest[];
 		agentName: (id?: string) => string | undefined;
+		/** Le nom du hub d'un thread (sur l'accueil, où les hubs se mêlent). */
+		hubName?: (id?: string) => string | undefined;
 		onopen: (id: number) => void;
 		onresolve: (request: number, decision: Resolution) => void;
 	} = $props();
@@ -85,7 +88,11 @@
 									<span class="truncate">{agentName(t.agent) ?? 'sans agent'}</span>
 									<span class="sep">·</span>
 									<span class={['flex-none', s.cle === 'attente' && 'chaud']}>{etat(t)}</span>
-									<span class="budget">{t.used}/{t.budget || '∞'}</span>
+									{#if t.hub && hubName}
+										<span class="hub" title="Hub {hubName(t.hub)}">{hubName(t.hub)}</span>
+									{:else}
+										<span class="budget">{t.used}/{t.budget || '∞'}</span>
+									{/if}
 								</span>
 							</span>
 						</button>
@@ -211,6 +218,15 @@
 	}
 	.chaud {
 		color: var(--hb-warn);
+	}
+	.hub {
+		margin-left: auto;
+		flex: none;
+		max-width: 7rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--hb-text-3);
 	}
 	.budget {
 		margin-left: auto;

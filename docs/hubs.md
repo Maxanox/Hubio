@@ -3,7 +3,7 @@
 Un hub est un lieu de travail de l'utilisateur : un voyage, un projet,
 un dossier administratif. C'est l'étape 1 du paradigme « contextes
 d'abord » (décision 18 de [decisions.md](decisions.md)) : le cœur
-(`hubiod`) connaît les hubs ; l'accueil par hubs (étape 2), les
+(`hubiod`) connaît les hubs ; l'accueil par hubs et la page d'un hub (étape 2, ci-dessous), les
 vues déclarées par les apps (étape 3), le côte à côte (étape 4) et les apps
 Linux en panneau (étape 5) viennent ensuite.
 
@@ -85,9 +85,10 @@ Toutes ouvertes à l'interface par le pont `hubio://core/` :
 | `list_hubs` | `archived` (facultatif) |
 | `get_hub` | `id` |
 | `create_hub` | `name`, `description` |
-| `update_hub` | `id`, `name`, `description`, `archived` (facultatifs) |
+| `update_hub` | `id`, `name`, `description`, `archived`, `blocks` (facultatifs) |
 | `delete_hub` | `id` |
 | `add_to_hub`, `remove_from_hub` | `id`, `member: {kind, target}` |
+| `preview_hub_member` | `id`, `member: {kind, target}` (fichier ou note du hub) |
 | `set_task_hub` | `task`, `hub` (absent = sortir) |
 | `grant_in_hub`, `revoke_in_hub` | `id`, `component`, `capability` |
 | `resolve` | `decision: "for_hub"` |
@@ -99,7 +100,7 @@ Toutes ouvertes à l'interface par le pont `hubio://core/` :
 | `hub_list` | `hub:*:list` | autorisé |
 | `hub_get` | `hub:<id>:read` | autorisé |
 | `hub_create` | `hub:new:create` | demander |
-| `hub_update` | `hub:<id>:update` | demander |
+| `hub_update` (nom, description, archive, blocs) | `hub:<id>:update` | demander |
 | `hub_add`, `hub_remove` | `hub:<id>:update` | demander |
 | `hub_attach_task` | `hub:<id>:attach` | demander, **à chaque fois** |
 
@@ -116,6 +117,76 @@ aux agents avec l'étiquette `untrusted` : un hub ne doit pas devenir un
 canal d'injection d'une tâche à l'autre. Limite connue : l'étiquette
 `private` de la tâche qui écrit n'est pas encore reportée.
 
+## L'accueil par hubs et la page d'un hub (étape 2)
+
+Mise en page validée par Maxence le 10 décembre 2026 (maquette
+`paradigmes/g2b`). L'accueil (`/`) montre **Tes hubs** sous Hubio : une
+carte par hub, avec le nombre de ressources, ce qui tourne et les accords
+qui attendent ; « Nouveau » en crée un. Le lanceur (la grille des apps) et le
+basculeur restent tels quels.
+
+La page d'un hub (`/hub?id=<id>`) :
+
+| Zone | Rôle |
+|---|---|
+| Barre | Hubs › le hub (icône, nom, description), l'heure, les threads en cours du hub, les demandes d'accord |
+| Onglets | **Vue d'ensemble**, puis une ressource par onglet (fichier, dossier, note, app, vue ; les agents n'ont pas d'onglet), « + » pour en ranger une ; à droite **Threads**, **Activité** (le journal d'audit du hub) et **Ranger** |
+| Vue d'ensemble | Des blocs sur tout l'écran, dans une grille (voir plus bas) |
+| Accords sur place | Une demande d'accord d'une tâche du hub s'affiche **sur la ressource qu'elle touche**, en pointillés ambre : Autoriser, Dans ce hub (`for_hub`), Voir (le fil du thread), Refuser. Une pastille ambre marque l'onglet de la ressource, et un rappel « N choses attendent ton accord dans ce hub » flotte au-dessus de la barre d'intention |
+| Barre d'intention | Flottante en bas : « Demande quelque chose dans ce hub… ». Elle déplie au-dessus d'elle la **conversation du hub** (Échap la replie) ou se garde ouverte en colonne à droite |
+| Onglet d'une app | L'app s'ouvre dans la zone sous les onglets, dans le même moteur (sa propre vue, isolée) ; la barre d'intention reste visible dessous, la conversation se range à droite le temps de l'app. Un onglet de fichier ou de note montre son aperçu en pleine page (« Ouvrir dans Notes » pour une note) |
+
+![La page d'un hub rendue par Servo : les blocs, un accord en pointillés sur le dossier Notes, le rappel et la barre d'intention](img/hub-accords-sur-place-servo-2026-12-10.webp)
+
+### Trois couches
+
+1. **Le cadre**, du code de confiance : la barre, les onglets, la barre
+   d'intention, les accords, et le dessin de chaque sorte de bloc
+   (`ui/src/routes/hub/`, `ui/src/lib/components/hub/`).
+2. **La vue d'ensemble**, une donnée du hub : la liste `blocks`, rangée par
+   l'utilisateur (« Ranger ») ou par un agent (`hub_update`, avec son
+   accord). Absente, l'interface propose un gabarit tiré des membres : un
+   bloc par fichier ou note (trois au plus, sinon une liste), les threads,
+   puis les apps et les agents.
+3. **Les vues** : les apps (et bientôt leurs vues déclarées, étape 3),
+   chacune dans sa vue isolée, sans accès au hub autre que ses droits.
+
+Un bloc : `{"kind", "member"?, "size"}`.
+
+| `kind` | Ce qu'il montre |
+|---|---|
+| `member` | Un membre du hub (`member` obligatoire) : le début d'une note, le contenu d'un dossier, une app ou une vue à ouvrir, ce qu'un agent fait ici |
+| `resources` | Les fichiers et notes du hub |
+| `threads` | Les threads du hub et leur état |
+| `agents` | Les agents du hub et ceux qui y travaillent |
+| `apps` | Les apps et vues du hub |
+
+`size` : `small` (une case), `wide` (deux colonnes), `tall` (deux rangées),
+`large` (les deux). Au plus 24 blocs ; un bloc `member` doit montrer un
+membre du hub, et retirer le membre retire son bloc. `update_hub` avec
+`blocks: []` revient au gabarit.
+
+### L'aperçu des fichiers et notes
+
+`preview_hub_member {id, member}` (méthode de l'utilisateur) rend, pour un
+fichier ou une note **membre du hub**, le début du texte (4 Ko, rien pour un
+fichier binaire), ou les 30 entrées les plus récentes d'un dossier (fichiers
+cachés exclus). La lecture passe par la racine des données (`cap-std`) : un
+lien symbolique ne sort pas de `~`.
+
+### La conversation du hub
+
+Chaque message de la barre d'intention est une tâche de Hubio dans le hub
+(`create_task` avec `hub`) : le cœur la garde, et les threads qu'elle lance
+en héritent. Pour que ce soit une seule conversation, `hubio-agent-run`
+rappelle à Hubio, dans ses consignes, l'identifiant du hub et ses six
+derniers échanges dans ce hub (la demande et le résumé rendu à la fin de la
+tâche, coupés à 600 caractères). La réponse d'une tâche qui a lu du contenu
+non fiable n'est pas rappelée, seulement la demande : un hub ne doit pas
+devenir un canal d'injection. Seul un agent qui converse (un orchestrateur)
+reçoit ce rappel, et seulement pour une demande de l'utilisateur, pas pour
+un thread.
+
 ## Choix provisoires (points encore ouverts)
 
 - Appartenance multiple : non pour les fichiers, notes et vues ; oui pour
@@ -124,7 +195,7 @@ canal d'injection d'une tâche à l'autre. Limite connue : l'étiquette
   hub reste possible, et les pages Agents, Composants et Réglages ne
   changent pas.
 - Un agent n'a pas besoin d'être membre d'un hub pour y travailler.
-- Lanceur et basculeur : inchangés jusqu'à l'étape 2.
+- Lanceur et basculeur : inchangés (la suppression reste à trancher).
 - Le mot : **Hub** à l'écran (« ton hub Lisbonne »), `hub` dans le code,
   choisi par Maxence le 10 décembre 2026 (provisoirement `context` dans la
   PR 59).

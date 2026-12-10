@@ -14,7 +14,12 @@ use hubio_protocol::model::{ModelRequest, ModelState};
 use hubio_protocol::protocol::{Request, Response, Seq, TaskEvent, TaskId, ToolState};
 use serde_json::Value;
 
-use crate::machine::{Effect, Event, Loop, LoopConfig, Outcome, State, ToolCall, ToolSpec};
+use crate::machine::{
+    Effect, Event, Exchange, HubContext, Loop, LoopConfig, Outcome, State, ToolCall, ToolSpec,
+};
+
+/// Échanges précédents d'un hub rappelés à un agent qui converse.
+pub const HUB_EXCHANGES: usize = 6;
 
 /// Un canal vers le cœur : une requête, une réponse.
 pub trait Port {
@@ -190,6 +195,66 @@ impl<P: Port> Pilot<'_, P> {
         })
     }
 
+    /// La conversation du hub d'une demande faite à l'agent (une tâche sans
+    /// parent, dans un hub) : ses demandes précédentes dans ce hub et ses
+    /// réponses (le résumé rendu au cœur). La réponse d'une tâche qui a lu
+    /// du contenu non fiable n'est pas rappelée : un hub ne doit pas devenir
+    /// un canal d'injection d'une tâche à l'autre.
+    fn hub_context(&mut self, tasks: &Value, task: TaskId) -> Option<HubContext> {
+        let list = tasks.as_array()?;
+        let current = list.iter().find(|t| t["id"] == task)?;
+        let hub = current["hub"].as_str()?.to_owned();
+        if !current["parent"].is_null() {
+            return None;
+        }
+        let mut before: Vec<&Value> = list
+            .iter()
+            .filter(|t| {
+                t["hub"] == hub.as_str()
+                    && t["parent"].is_null()
+                    && t["id"].as_u64().is_some_and(|id| id < task)
+                    && matches!(t["state"].as_str(), Some("done" | "failed" | "cancelled"))
+            })
+            .collect();
+        before.sort_by_key(|t| t["id"].as_u64());
+        let skip = before.len().saturating_sub(HUB_EXCHANGES);
+        let mut exchanges = Vec::new();
+        for t in before.into_iter().skip(skip) {
+            let Some(request) = t["description"].as_str().filter(|d| !d.is_empty()) else {
+                continue;
+            };
+            let clean = t["labels"]["untrusted"] != true;
+            let reply = match (clean, t["id"].as_u64()) {
+                (true, Some(id)) => self.summary(id).unwrap_or_default(),
+                _ => String::new(),
+            };
+            exchanges.push(Exchange {
+                request: request.to_owned(),
+                reply,
+            });
+        }
+        Some(HubContext { hub, exchanges })
+    }
+
+    /// Le résumé rendu à la fin d'une tâche (`task_completed`).
+    fn summary(&mut self, task: TaskId) -> Option<String> {
+        let events = self
+            .call(Request::TaskJournal {
+                component: self.component.clone(),
+                task,
+                after: 0,
+                limit: 1000,
+            })
+            .ok()?;
+        events
+            .as_array()?
+            .iter()
+            .rev()
+            .find(|e| e["kind"] == "task_completed")
+            .and_then(|e| e["body"]["summary"].as_str())
+            .map(str::to_owned)
+    }
+
     /// Sert l'agent : prend les tâches qui lui sont confiées, une à la fois,
     /// et les mène à leur fin ; attend quand il n'y en a pas. Ne rend la main
     /// qu'en cas d'erreur de transport.
@@ -217,7 +282,10 @@ impl<P: Port> Pilot<'_, P> {
                 .fold(after, u64::max);
             if let Some((task, goal)) = live.into_iter().next() {
                 let tools = self.tools(task)?;
-                let config = config_for(task, &goal, tools);
+                let mut config = config_for(task, &goal, tools);
+                if config.conversational {
+                    config.hub = self.hub_context(&tasks, task);
+                }
                 let outcome = self.run_task(config)?;
                 eprintln!("tâche {task} : {outcome:?}");
                 continue;
@@ -229,5 +297,89 @@ impl<P: Port> Pilot<'_, P> {
                 timeout_ms: self.wait_ms,
             })?;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Un cœur factice : il rend le résumé de chaque tâche terminée.
+    struct Journaux;
+
+    impl Port for Journaux {
+        fn call(&mut self, request: Request) -> anyhow::Result<Response> {
+            let Request::TaskJournal { task, .. } = request else {
+                anyhow::bail!("inattendu : {request:?}");
+            };
+            Ok(Response::ok(json!([
+                {"seq": 1, "ts_ms": 0, "task": task, "kind": "task_created", "body": {}},
+                {"seq": 2, "ts_ms": 0, "task": task, "kind": "task_completed",
+                 "body": {"summary": format!("réponse {task}")}}
+            ])))
+        }
+    }
+
+    /// La conversation d'un hub : les demandes précédentes de l'agent dans
+    /// le même hub (pas les threads, pas les autres hubs), au plus
+    /// [`HUB_EXCHANGES`], sans la réponse d'une tâche non fiable.
+    #[test]
+    fn conversation_du_hub() {
+        let mut sleep = |_| {};
+        let mut pilot = Pilot {
+            port: Journaux,
+            component: None,
+            wait_ms: 0,
+            sleep: &mut sleep,
+            max_effects: None,
+        };
+        let mut tasks = vec![
+            json!({"id": 1, "description": "Ailleurs", "state": "done", "hub": "b"}),
+            json!({"id": 2, "description": "Sans hub", "state": "done"}),
+            json!({"id": 3, "description": "Un thread", "state": "done", "hub": "a", "parent": 2}),
+            json!({"id": 4, "description": "Lu le web", "state": "done", "hub": "a",
+                   "labels": {"untrusted": true}}),
+        ];
+        for id in 5..13 {
+            tasks.push(json!({"id": id, "description": format!("Demande {id}"), "state": "done", "hub": "a"}));
+        }
+        tasks.push(json!({"id": 13, "description": "En cours", "state": "running", "hub": "a"}));
+        tasks.push(json!({"id": 20, "description": "Maintenant", "state": "running", "hub": "a"}));
+        let tasks = Value::Array(tasks);
+
+        let ctx = pilot.hub_context(&tasks, 20).unwrap();
+        assert_eq!(ctx.hub, "a");
+        let requests: Vec<_> = ctx.exchanges.iter().map(|e| e.request.as_str()).collect();
+        assert_eq!(
+            requests,
+            [
+                "Demande 7",
+                "Demande 8",
+                "Demande 9",
+                "Demande 10",
+                "Demande 11",
+                "Demande 12"
+            ]
+        );
+        assert_eq!(ctx.exchanges[0].reply, "réponse 7");
+        let text = ctx.instructions();
+        assert!(
+            text.contains("hub `a`") && text.contains("- L'utilisateur : Demande 12"),
+            "{text}"
+        );
+
+        // Une tâche non fiable : la demande, sans sa réponse.
+        let few = json!([
+            {"id": 4, "description": "Lu le web", "state": "done", "hub": "a", "labels": {"untrusted": true}},
+            {"id": 5, "description": "Maintenant", "state": "running", "hub": "a"}
+        ]);
+        let ctx = pilot.hub_context(&few, 5).unwrap();
+        assert_eq!(ctx.exchanges[0].reply, "");
+        assert!(ctx.instructions().contains("(réponse non rappelée)"));
+
+        // Pas de hub, ou un thread : rien.
+        assert!(pilot.hub_context(&tasks, 2).is_none());
+        assert!(pilot.hub_context(&tasks, 3).is_none());
     }
 }

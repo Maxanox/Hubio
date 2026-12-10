@@ -426,11 +426,14 @@ interface user {
     list-hubs: func(archived: bool) -> string;
     get-hub: func(id: hub-id) -> result<string, string>;
     create-hub: func(name: string, description: string) -> result<string, string>;
-    update-hub: func(id: hub-id, name: option<string>, description: option<string>, archived: option<bool>) -> result<string, string>;
+    /// `blocks` : la vue d'ensemble, en JSON (voir docs/hubs.md) ; "[]" revient au gabarit.
+    update-hub: func(id: hub-id, name: option<string>, description: option<string>, archived: option<bool>, blocks: option<string>) -> result<string, string>;
     /// Les membres ne sont que des liens : aucun fichier n'est touché.
     delete-hub: func(id: hub-id) -> result<string, string>;
     add-to-hub: func(id: hub-id, member: hub-member) -> result<string, string>;
     remove-from-hub: func(id: hub-id, member: hub-member) -> result<string, string>;
+    /// Le début d'un fichier ou d'une note du hub, ou le contenu d'un dossier.
+    preview-hub-member: func(id: hub-id, member: hub-member) -> result<string, string>;
     /// La tâche et ses threads ; `none` les sort de leur hub.
     set-task-hub: func(task: task-id, hub: option<hub-id>) -> result<string, string>;
     /// « Demander » devient « autorisé » pour cet agent dans ce hub.

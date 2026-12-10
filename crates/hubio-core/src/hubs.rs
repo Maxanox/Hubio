@@ -44,13 +44,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::core::{Core, now_ms};
-use crate::protocol::{HubId, HubMember, Labels, MemberKind, RequestId, TaskId};
+use crate::protocol::{
+    BlockKind, HubBlock, HubId, HubMember, Labels, MemberKind, RequestId, TaskId,
+};
 
 /// Le fichier des hubs, dans le dossier d'état.
 const STATE_FILE: &str = "hubs.json";
 const MAX_NAME: usize = 80;
 const MAX_DESCRIPTION: usize = 500;
 const MAX_MEMBERS: usize = 500;
+/// Les blocs d'une vue d'ensemble : assez pour un écran large, pas plus.
+pub const MAX_BLOCKS: usize = 24;
+/// Le début d'un texte montré dans un bloc, et les entrées d'un dossier.
+const PREVIEW_BYTES: usize = 4096;
+const PREVIEW_ENTRIES: usize = 30;
 
 /// Un fichier, une note ou une vue n'appartiennent qu'à un seul hub ;
 /// une app ou un agent servent dans plusieurs. Le seul endroit à changer si
@@ -98,6 +105,10 @@ pub struct Hub {
     pub members: Vec<Member>,
     #[serde(default)]
     pub grants: Vec<HubGrant>,
+    /// La vue d'ensemble, rangée par l'utilisateur ou par un agent ;
+    /// absente, l'interface propose un gabarit tiré des membres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<Vec<HubBlock>>,
     /// Un agent a écrit dans ce hub (nom, description, membres) : ce
     /// qu'il contient est alors rendu aux agents comme non fiable.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -152,6 +163,31 @@ pub fn slug(name: &str) -> String {
         slug = "hub".into();
     }
     slug
+}
+
+/// Une vue d'ensemble valable : pas trop de blocs ; un bloc `member` montre
+/// un membre du hub, et lui seul porte un membre.
+fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        blocks.len() <= MAX_BLOCKS,
+        "une vue d'ensemble a au plus {MAX_BLOCKS} blocs"
+    );
+    for b in blocks {
+        match (b.kind, &b.member) {
+            (BlockKind::Member, Some(m)) => anyhow::ensure!(
+                hub.members
+                    .iter()
+                    .any(|x| x.kind == m.kind && x.target == m.target),
+                "{} n'est pas dans le hub {}",
+                m.target,
+                hub.id
+            ),
+            (BlockKind::Member, None) => anyhow::bail!("un bloc member doit dire quel membre"),
+            (_, Some(_)) => anyhow::bail!("seul un bloc member porte un membre"),
+            (_, None) => {}
+        }
+    }
+    Ok(())
 }
 
 fn check_name(name: &str) -> anyhow::Result<String> {
@@ -399,6 +435,7 @@ impl Core {
                 created_by: actor.to_owned(),
                 members: Vec::new(),
                 grants: Vec::new(),
+                blocks: None,
                 agent_written: actor != "user",
             },
         );
@@ -420,9 +457,14 @@ impl Core {
         name: Option<String>,
         description: Option<String>,
         archived: Option<bool>,
+        blocks: Option<Vec<HubBlock>>,
     ) -> anyhow::Result<Value> {
         let name = name.map(|n| check_name(&n)).transpose()?;
         let description = description.map(|d| check_description(&d)).transpose()?;
+        if let Some(b) = &blocks {
+            check_blocks(self.hub(id)?, b)?;
+        }
+        let arranged = blocks.as_ref().map(Vec::len);
         self.change_hub(id, |c| {
             if let Some(n) = &name {
                 c.name = n.clone();
@@ -433,14 +475,18 @@ impl Core {
             if let Some(a) = archived {
                 c.archived = a;
             }
-            if actor != "user" && (name.is_some() || description.is_some()) {
+            if let Some(b) = blocks {
+                c.blocks = if b.is_empty() { None } else { Some(b) };
+            }
+            if actor != "user" && (name.is_some() || description.is_some() || arranged.is_some()) {
                 c.agent_written = true;
             }
             Ok(())
         })?;
         self.audit(
             actor,
-            json!({"type": "hub_updated", "hub": id, "name": name, "description": description, "archived": archived}),
+            json!({"type": "hub_updated", "hub": id, "name": name, "description": description,
+                   "archived": archived, "blocks": arranged}),
         )?;
         self.get_hub(id)
     }
@@ -596,6 +642,14 @@ impl Core {
             let before = c.members.len();
             c.members
                 .retain(|m| !(m.kind == member.kind && m.target == target));
+            // Ses blocs partent avec lui.
+            if let Some(blocks) = &mut c.blocks {
+                blocks.retain(|b| {
+                    b.member
+                        .as_ref()
+                        .is_none_or(|m| !(m.kind == member.kind && m.target == target))
+                });
+            }
             Ok(c.members.len() != before)
         })?;
         anyhow::ensure!(found, "{target} n'est pas dans le hub {id}");
@@ -604,6 +658,95 @@ impl Core {
             json!({"type": "hub_member_removed", "hub": id, "member": {"kind": member.kind, "target": target}}),
         )?;
         self.get_hub(id)
+    }
+
+    /// L'aperçu d'un fichier ou d'une note du hub (méthode de
+    /// l'utilisateur, pour la vue d'ensemble) : le début d'un texte, ou les
+    /// entrées d'un dossier, les plus récentes d'abord. Seulement pour un
+    /// membre du hub, et par la racine des données (`cap-std` : un lien
+    /// symbolique ne sort pas de `~`).
+    pub fn preview_hub_member(&self, id: &str, member: &HubMember) -> anyhow::Result<Value> {
+        anyhow::ensure!(
+            matches!(member.kind, MemberKind::File | MemberKind::Note),
+            "seuls les fichiers et les notes ont un aperçu"
+        );
+        let path = HomePath::parse(member.target.trim()).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let target = path.tilde();
+        anyhow::ensure!(
+            self.hub(id)?
+                .members
+                .iter()
+                .any(|m| m.kind == member.kind && m.target == target),
+            "{target} n'est pas dans le hub {id}"
+        );
+        let ctx = self
+            .broker
+            .ctx
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("pas de racine des données (hubiod --home)"))?;
+        let home = ctx.home();
+        let modified = |m: &cap_std::fs::Metadata| {
+            m.modified()
+                .ok()
+                .map(|t| t.into_std())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_millis() as u64)
+        };
+        let meta = match home.metadata(path.relative()) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(json!({"target": target, "exists": false}));
+            }
+            Err(e) => anyhow::bail!("{target} : {e}"),
+        };
+        if meta.is_dir() {
+            let mut entries = Vec::new();
+            for entry in home.read_dir(path.relative())? {
+                let entry = entry?;
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                if name.starts_with('.') {
+                    continue;
+                }
+                let Ok(m) = entry.metadata() else { continue };
+                entries.push(json!({"name": name, "dir": m.is_dir(), "size": m.len(),
+                                    "modified_ms": modified(&m)}));
+            }
+            let total = entries.len();
+            entries.sort_by_key(|e| std::cmp::Reverse(e["modified_ms"].as_u64()));
+            entries.truncate(PREVIEW_ENTRIES);
+            return Ok(json!({"target": target, "exists": true, "dir": true,
+                             "modified_ms": modified(&meta), "entries": entries, "total": total}));
+        }
+        let mut text = Value::Null;
+        let mut truncated = false;
+        if meta.len() > 0 {
+            use std::io::Read;
+            let mut buf = Vec::with_capacity(PREVIEW_BYTES);
+            home.open(path.relative())?
+                .take(PREVIEW_BYTES as u64)
+                .read_to_end(&mut buf)?;
+            truncated = (buf.len() as u64) < meta.len();
+            // Couper sur une frontière de caractère ; un fichier binaire n'a
+            // pas d'aperçu.
+            let valid = match std::str::from_utf8(&buf) {
+                Ok(t) => Some(t.len()),
+                Err(e) if truncated && e.error_len().is_none() => Some(e.valid_up_to()),
+                Err(_) => None,
+            };
+            if let Some(n) = valid
+                && !buf[..n].contains(&0)
+            {
+                text = Value::String(String::from_utf8_lossy(&buf[..n]).into_owned());
+            }
+        } else {
+            text = Value::String(String::new());
+        }
+        Ok(
+            json!({"target": target, "exists": true, "dir": false, "size": meta.len(),
+                  "modified_ms": modified(&meta), "text": text, "truncated": truncated}),
+        )
     }
 
     /// La tâche et tous ses threads (descendants), elle d'abord.
@@ -794,7 +937,14 @@ impl Core {
                         "seul l'utilisateur ressort un hub archivé".into(),
                     ));
                 }
-                self.update_hub(&actor, &a.hub, a.name, a.description, a.archived)
+                let blocks = a
+                    .blocks
+                    .map(|b| {
+                        serde_json::from_value::<Vec<HubBlock>>(Value::Array(b))
+                            .map_err(|e| ToolError::Invalid(format!("blocs : {e}")))
+                    })
+                    .transpose()?;
+                self.update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
                     .map_err(invalid)?
             }
             tools::ADD_TOOL | tools::REMOVE_TOOL => {
@@ -1094,6 +1244,174 @@ mod tests {
         add(&mut core, "b", "file", "~/Downloads/a.pdf").unwrap();
         // Les fichiers ne sont que des liens : rien n'a bougé.
         assert!(f.home.join("Downloads/a.pdf").exists());
+    }
+
+    /// La vue d'ensemble : une liste de blocs gardée dans le hub, vérifiée
+    /// (un bloc `member` montre un membre du hub), qui suit le retrait d'un
+    /// membre ; une liste vide revient au gabarit.
+    #[test]
+    fn vue_d_ensemble_en_blocs() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(&mut core, "create_hub", json!({"name": "A"}));
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": "a", "member": {"kind": "file", "target": "~/Downloads"}}),
+        );
+        let blocks = json!([
+            {"kind": "member", "member": {"kind": "file", "target": "~/Downloads"}, "size": "wide"},
+            {"kind": "threads"}
+        ]);
+        let c = user(
+            &mut core,
+            "update_hub",
+            json!({"id": "a", "blocks": blocks}),
+        );
+        assert_eq!(c["blocks"][0]["size"], "wide");
+        assert_eq!(c["blocks"][1]["size"], "small");
+        assert!(c.get("agent_written").is_none());
+        // Refusés : un membre absent, un bloc member sans membre, un membre
+        // sur un autre bloc, une sorte inconnue, trop de blocs.
+        for bad in [
+            json!([{"kind": "member", "member": {"kind": "file", "target": "~/Documents"}}]),
+            json!([{"kind": "member"}]),
+            json!([{"kind": "threads", "member": {"kind": "file", "target": "~/Downloads"}}]),
+            Value::Array(vec![json!({"kind": "threads"}); MAX_BLOCKS + 1]),
+        ] {
+            let err = try_run(
+                &mut core,
+                &Peer::User,
+                json!({"method": "update_hub", "params": {"id": "a", "blocks": bad}}),
+            );
+            assert!(err.is_err(), "{bad}");
+        }
+        // Une sorte inconnue ne passe même pas la lecture de la requête.
+        assert!(
+            serde_json::from_value::<crate::protocol::Request>(
+                json!({"method": "update_hub", "params": {"id": "a", "blocks": [{"kind": "meteo"}]}})
+            )
+            .is_err()
+        );
+        // Gardée d'un démarrage à l'autre.
+        drop(core);
+        let mut core = open(&f);
+        let c = user(&mut core, "get_hub", json!({"id": "a"}));
+        assert_eq!(c["blocks"].as_array().unwrap().len(), 2);
+        // Retirer le membre retire son bloc.
+        let c = user(
+            &mut core,
+            "remove_from_hub",
+            json!({"id": "a", "member": {"kind": "file", "target": "~/Downloads"}}),
+        );
+        assert_eq!(c["blocks"], json!([{"kind": "threads", "size": "small"}]));
+        // [] : retour au gabarit (plus de blocs gardés).
+        let c = user(&mut core, "update_hub", json!({"id": "a", "blocks": []}));
+        assert!(c.get("blocks").is_none());
+    }
+
+    /// Un agent range la vue d'ensemble par hub_update, avec l'accord de
+    /// l'utilisateur ; ce qu'il a écrit devient non fiable pour les agents.
+    #[test]
+    fn un_agent_range_la_vue_d_ensemble() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(&mut core, "create_hub", json!({"name": "A"}));
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let t = task(&mut core, "org.hubio.assistant", Some("a"));
+        let args = json!({"hub": "a", "blocks": [{"kind": "threads", "size": "large"}]});
+        let out = call_tool(&mut core, &hubio, t, "1", "hub_update", args.clone());
+        assert_eq!(out["status"], "pending", "{out}");
+        let request = out["request"].as_u64().unwrap();
+        user(
+            &mut core,
+            "resolve",
+            json!({"request": request, "decision": "once"}),
+        );
+        let out = call_tool(&mut core, &hubio, t, "1", "hub_update", args);
+        assert_eq!(out["status"], "done", "{out}");
+        let c = user(&mut core, "get_hub", json!({"id": "a"}));
+        assert_eq!(c["blocks"][0]["size"], "large");
+        assert_eq!(c["agent_written"], true);
+        // Un bloc mal formé est refusé, pas enregistré.
+        let out = call_tool(
+            &mut core,
+            &hubio,
+            t,
+            "2",
+            "hub_update",
+            json!({"hub": "a", "blocks": [{"kind": "member"}]}),
+        );
+        assert_ne!(out["status"], "done", "{out}");
+    }
+
+    /// L'aperçu d'un fichier ou d'une note du hub : le début du texte, les
+    /// entrées d'un dossier ; rien pour ce qui n'est pas dans le hub, et
+    /// pas de sortie de `~` par un lien symbolique.
+    #[test]
+    fn apercu_des_membres() {
+        let f = fixture();
+        std::fs::create_dir_all(f.home.join("Documents/Notes")).unwrap();
+        std::fs::write(f.home.join("Documents/Notes/L.md"), "# Lisbonne\n- Alfama").unwrap();
+        std::fs::write(f.home.join("Downloads/bin"), [0u8, 159, 146, 150]).unwrap();
+        std::fs::write(f.home.join("Downloads/.cache"), "x").unwrap();
+        let mut core = open(&f);
+        user(&mut core, "create_hub", json!({"name": "A"}));
+        for (kind, target) in [
+            ("note", "~/Documents/Notes/L.md"),
+            ("file", "~/Downloads"),
+            ("file", "~/Downloads/bin"),
+            ("file", "~/Documents/absent.txt"),
+        ] {
+            user(
+                &mut core,
+                "add_to_hub",
+                json!({"id": "a", "member": {"kind": kind, "target": target}}),
+            );
+        }
+        let preview = |core: &mut Core, kind: &str, target: &str| {
+            try_run(
+                core,
+                &Peer::User,
+                json!({"method": "preview_hub_member", "params": {"id": "a", "member": {"kind": kind, "target": target}}}),
+            )
+        };
+        let note = preview(&mut core, "note", "~/Documents/Notes/L.md").unwrap();
+        assert_eq!(note["text"], "# Lisbonne\n- Alfama");
+        assert_eq!(note["dir"], false);
+        let dir = preview(&mut core, "file", "~/Downloads").unwrap();
+        assert_eq!(dir["dir"], true);
+        let names: Vec<_> = dir["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert!(names.contains(&"a.pdf".to_owned()) && !names.contains(&".cache".to_owned()));
+        let bin = preview(&mut core, "file", "~/Downloads/bin").unwrap();
+        assert!(bin["text"].is_null());
+        let absent = preview(&mut core, "file", "~/Documents/absent.txt").unwrap();
+        assert_eq!(absent["exists"], false);
+        // Pas un membre ; pas un fichier.
+        assert!(preview(&mut core, "file", "~/Downloads/a.pdf").is_err());
+        assert!(preview(&mut core, "app", "org.hubio.notes").is_err());
+        // Un lien symbolique qui sort de ~ ne se suit pas.
+        std::os::unix::fs::symlink("/etc", f.home.join("dehors")).unwrap();
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": "a", "member": {"kind": "file", "target": "~/dehors"}}),
+        );
+        let out = preview(&mut core, "file", "~/dehors");
+        assert!(out.is_err() || out.unwrap()["exists"] == false);
+        // Réservé à l'utilisateur.
+        let err = try_run(
+            &mut core,
+            &sorter(),
+            json!({"method": "preview_hub_member", "params": {"id": "a", "member": {"kind": "file", "target": "~/Downloads"}}}),
+        )
+        .unwrap_err();
+        assert!(err.contains("réservée"), "{err}");
     }
 
     /// Une tâche dans un hub ; ses threads en héritent, la déplacer

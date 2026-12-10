@@ -196,6 +196,22 @@ avant le prototype ».
     `context`, PR 59). Voir
     [hubs.md](hubs.md).
 
+19. **L'accueil par hubs et la page d'un hub** (étape 2 du paradigme,
+    mise en page validée par Maxence le 10 décembre 2026, maquette
+    `paradigmes/g2b`). L'accueil garde Hubio, le lanceur et le basculeur, et
+    ajoute **Tes hubs**. La page d'un hub : onglets de ressources en haut,
+    vue d'ensemble en blocs sur tout l'écran, accords affichés sur la
+    ressource qu'ils touchent (pointillés ambre), barre d'intention
+    flottante qui déplie la conversation continue du hub ou se garde
+    ouverte à droite. Trois couches : le cadre (code de confiance du
+    shell), la vue d'ensemble (une donnée du hub, `blocks`, que
+    l'utilisateur ou un agent avec `hub:<id>:update` range), les vues
+    (apps isolées, ouvertes dans la zone des onglets, dans le même moteur).
+    La conversation continue : chaque message reste une tâche de Hubio
+    dans le hub, et `hubio-agent-run` lui rappelle les six derniers
+    échanges du hub (sans la réponse d'une tâche non fiable). Voir
+    [hubs.md](hubs.md#laccueil-par-hubs-et-la-page-dun-hub-étape-2).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

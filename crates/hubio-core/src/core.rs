@@ -1218,12 +1218,14 @@ impl Core {
                 name,
                 description,
                 archived,
+                blocks,
             } => Response::ok(self.update_hub(
                 Self::actor(peer),
                 &id,
                 name,
                 description,
                 archived,
+                blocks,
             )?),
             Request::DeleteHub { id } => Response::ok(self.delete_hub(Self::actor(peer), &id)?),
             Request::AddToHub { id, member } => {
@@ -1231,6 +1233,9 @@ impl Core {
             }
             Request::RemoveFromHub { id, member } => {
                 Response::ok(self.remove_from_hub(Self::actor(peer), &id, &member)?)
+            }
+            Request::PreviewHubMember { id, member } => {
+                Response::ok(self.preview_hub_member(&id, &member)?)
             }
             Request::SetTaskHub { task, hub } => {
                 Response::ok(self.set_task_hub(Self::actor(peer), task, hub)?)

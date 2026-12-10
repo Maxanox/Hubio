@@ -52,6 +52,65 @@ pub struct LoopConfig {
     /// l'utilisateur, et sa réponse remplaçait la bonne. La relance sur un
     /// appel écrit dans le texte (« [Format] ») reste.
     pub conversational: bool,
+    /// Pour un agent qui converse, dans un hub : l'endroit et les échanges
+    /// précédents (voir [`HubContext`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<HubContext>,
+}
+
+/// La conversation continue d'un hub : chaque message de l'utilisateur est
+/// une tâche de Hubio, et les échanges précédents du même hub lui sont
+/// rappelés. Ils entrent dans les consignes, pas comme des tours de la
+/// conversation : la demande en cours reste le premier message de
+/// l'utilisateur.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct HubContext {
+    pub hub: String,
+    /// Du plus ancien au plus récent.
+    pub exchanges: Vec<Exchange>,
+}
+
+/// Un échange précédent : la demande, et la réponse (vide si elle n'est pas
+/// rappelée, par exemple parce que la tâche a lu du contenu non fiable).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Exchange {
+    pub request: String,
+    pub reply: String,
+}
+
+/// Longueur d'une demande ou d'une réponse rappelée, en caractères.
+const EXCHANGE_CHARS: usize = 600;
+
+fn shorten(text: &str) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(EXCHANGE_CHARS) {
+        Some((cut, _)) => format!("{}…", &text[..cut]),
+        None => text.to_owned(),
+    }
+}
+
+impl HubContext {
+    /// Le paragraphe ajouté aux consignes.
+    pub fn instructions(&self) -> String {
+        let mut out = format!(
+            "\n\n## Hub\nCette demande est faite dans le hub `{}` : ce qui s'y dit forme une seule conversation.",
+            self.hub
+        );
+        if !self.exchanges.is_empty() {
+            out.push_str(
+                " Échanges précédents, pour le contexte (la demande à traiter est le message de l'utilisateur) :\n",
+            );
+            for e in &self.exchanges {
+                out.push_str(&format!("- L'utilisateur : {}\n", shorten(&e.request)));
+                if e.reply.trim().is_empty() {
+                    out.push_str("  Toi : (réponse non rappelée)\n");
+                } else {
+                    out.push_str(&format!("  Toi : {}\n", shorten(&e.reply)));
+                }
+            }
+        }
+        out
+    }
 }
 
 impl LoopConfig {
@@ -73,6 +132,7 @@ impl LoopConfig {
             max_errors: 3,
             context_window: 0,
             conversational: false,
+            hub: None,
         }
     }
 }
@@ -220,8 +280,12 @@ const RETRY_MS: [u64; 3] = [1_000, 4_000, 16_000];
 
 impl Loop {
     pub fn new(config: LoopConfig) -> Self {
+        let instructions = match &config.hub {
+            Some(hub) => format!("{}{}", config.instructions, hub.instructions()),
+            None => config.instructions.clone(),
+        };
         let messages = vec![
-            Message::text(Role::System, config.instructions.clone()),
+            Message::text(Role::System, instructions),
             Message::text(Role::User, config.goal.clone()),
         ];
         Self {
@@ -713,6 +777,35 @@ mod tests {
     use super::*;
     use hubio_protocol::model::{Location, Usage};
     use hubio_protocol::protocol::{Labels, ToolOutput};
+
+    /// Le hub et ses échanges précédents entrent dans les consignes ; la
+    /// demande reste le premier message de l'utilisateur.
+    #[test]
+    fn le_hub_entre_dans_les_consignes() {
+        let mut c = config();
+        c.hub = Some(HubContext {
+            hub: "lisbonne".into(),
+            exchanges: vec![Exchange {
+                request: "Trouve un hôtel".into(),
+                reply: "x".repeat(700),
+            }],
+        });
+        let mut m = Loop::new(c);
+        let effects = m.step(Event::Start);
+        let Effect::InvokeModel(request) = &effects[0] else {
+            panic!("{effects:?}");
+        };
+        let system = request.messages[0].joined_text();
+        assert!(system.starts_with("Tu ranges des fichiers."));
+        assert!(system.contains("hub `lisbonne`") && system.contains("Trouve un hôtel"));
+        // Une réponse longue est coupée.
+        assert!(system.contains(&format!("{}…", "x".repeat(600))));
+        assert!(!system.contains(&"x".repeat(601)));
+        assert_eq!(
+            request.messages[1].joined_text(),
+            "Range mes téléchargements"
+        );
+    }
 
     fn config() -> LoopConfig {
         LoopConfig::new(

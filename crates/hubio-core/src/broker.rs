@@ -52,7 +52,7 @@ pub struct Broker {
     pub(crate) registry: Arc<Registry>,
     /// Les outils des apps (`app_tool`) : fichiers et `fs_save`.
     pub(crate) app_registry: Arc<Registry>,
-    ctx: Option<Arc<ToolContext>>,
+    pub(crate) ctx: Option<Arc<ToolContext>>,
     /// Les opérations connues, par tâche et clé d'idempotence.
     ops: BTreeMap<(TaskId, String), Op>,
     /// Les opérations en cours d'exécution (hors verrou).
