@@ -25,7 +25,7 @@
 					? 'En pause'
 					: e.reason === 'budget'
 						? `Budget épuisé (${e.dimension ?? '?'})`
-						: 'Attend votre accord';
+						: 'Attend ton accord';
 			case 'run_resumed':
 				return 'Reprise';
 			case 'run_finished':
@@ -95,7 +95,7 @@
 			<li>
 				Demande {a.request} : {a.capabilities[0]}
 				{#if a.approved === undefined}
-					<span class="font-medium">attend votre accord</span>
+					<span class="font-medium">attend ton accord</span>
 				{:else}
 					{a.approved ? (a.resolution === 'for_task' ? 'accordée pour la tâche' : 'accordée') : 'refusée'}
 				{/if}

@@ -15,6 +15,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
 COPY crates crates
 COPY components components
+# Le thème (feuille de style, police) est compilé dans hubio-shell.
+COPY ui/theme ui/theme
 COPY os/build-bins.sh os/build-bins.sh
 # HUBIO_FEATURES="" pour une image sans Servo (shell en mode headless seulement).
 ARG HUBIO_FEATURES=servo

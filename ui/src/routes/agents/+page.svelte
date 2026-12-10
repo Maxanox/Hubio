@@ -4,9 +4,7 @@
 	import Tasks from '#lib/components/Tasks.svelte';
 	import Pending from '#lib/components/Pending.svelte';
 	import Audit from '#lib/components/Audit.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import PageBar from '#lib/components/PageBar.svelte';
 
 	// Depuis l'accueil, « Confier à un agent » arrive ici avec la tâche à remplir.
 	const proposee = new URLSearchParams(location.search).get('tache') ?? '';
@@ -56,14 +54,20 @@
 	});
 </script>
 
-<main class="bg-background text-foreground mx-auto grid min-h-screen max-w-6xl content-start gap-4 p-4 md:grid-cols-2">
-	<header class="flex items-center gap-2 md:col-span-2">
-		<Button variant="ghost" size="sm" href="/"><ArrowLeftIcon /> Accueil</Button>
-		<h1 class="text-xl font-semibold">Activité</h1>
-		<Badge variant="secondary">{status}</Badge>
-		<Button variant="outline" size="sm" href="/agents/manage" class="ml-auto">Gérer les agents</Button>
-	</header>
-	<Tasks {tasks} {agents} initial={proposee} onchange={refresh} />
-	<Pending {pending} onchange={refresh} />
-	<Audit entries={audit} />
-</main>
+<div class="hb-page">
+	<PageBar title="Activité" note={status}>
+		<a class="hb-btn" href="/agents/manage">Gérer les agents</a>
+	</PageBar>
+
+	<div class="hb-body side-right">
+		<main class="hb-main">
+			<div class="hb-column">
+				<Tasks {tasks} {agents} initial={proposee} onchange={refresh} />
+				<Audit entries={audit} />
+			</div>
+		</main>
+		<aside class="hb-side">
+			<Pending {pending} agentName={(id) => agents.find((a) => a.id === id)?.name} onchange={refresh} />
+		</aside>
+	</div>
+</div>
