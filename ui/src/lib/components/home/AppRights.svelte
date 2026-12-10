@@ -56,10 +56,16 @@
 <div class="voile" role="presentation" onclick={onclose}></div>
 <aside class="panneau" aria-label="Droits de {app.name}">
 	<header class="entete">
-		<AppIcon id={app.id} kind="app" size="sm" />
+		{#if app.icon}
+			<img class="icone" src={app.icon} alt="" />
+		{:else}
+			<AppIcon id={app.id} kind="app" size="sm" />
+		{/if}
 		<div class="min-w-0 flex-1">
 			<p class="origine">
-				{#if app.generated}
+				{#if app.origin === 'external'}
+					App installée{app.web ? ' · site Web' : ''}
+				{:else if app.generated}
 					App générée{app.author ? ` par ${agentName(app.author) ?? app.author}` : ''}{app.task
 						? ` · thread #${app.task}`
 						: ''}
@@ -91,6 +97,13 @@
 					</li>
 				{/each}
 			</ul>
+			{#if app.web}
+				<p class="note">
+					Cette app ouvre le site {app.web.replace(/^https:\/\//, '').replace(/\/$/, '')} dans Hubio. Elle
+					ne charge que ces domaines, n'a accès ni à tes fichiers ni à Hubio, et tu peux retirer ces droits
+					à tout moment. Vidéo et musique ne jouent pas encore dans le moteur de Hubio.
+				</p>
+			{:else}
 			<p class="note">
 				{agit
 					? 'Cette app peut modifier tes fichiers dans ces limites. Rien n\'est écrasé ni effacé : un fichier remplacé garde sa version précédente, un fichier supprimé va à la corbeille.'
@@ -98,6 +111,7 @@
 				Le cœur vérifie et note chaque accès, tes règles « refuser » s'appliquent, et tu peux retirer
 				ces droits à tout moment.
 			</p>
+			{/if}
 		{/if}
 	</section>
 
@@ -122,7 +136,7 @@
 		position: fixed;
 		inset: 0;
 		background: rgb(5 6 9 / 0.6);
-		z-index: 10;
+		z-index: 30;
 	}
 	.panneau {
 		position: fixed;
@@ -130,7 +144,7 @@
 		right: 0;
 		bottom: 0;
 		width: min(30rem, 100vw);
-		z-index: 11;
+		z-index: 31;
 		display: flex;
 		flex-direction: column;
 		gap: 1.25rem;
@@ -153,6 +167,12 @@
 		font-weight: 600;
 		line-height: 1.35;
 		letter-spacing: -0.01em;
+	}
+	.icone {
+		width: 2rem;
+		height: 2rem;
+		border-radius: 0.5rem;
+		flex: none;
 	}
 	.origine {
 		margin-bottom: 0.125rem;
