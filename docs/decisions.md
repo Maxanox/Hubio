@@ -213,6 +213,16 @@ avant le prototype ».
     l'étiquette « privé » des réponses rendues sur la tâche. Voir
     [hubs.md](hubs.md#laccueil-par-hubs-et-la-page-dun-hub-étape-2).
 
+20. **Les apps Web** (demandé par Maxence le 10 décembre 2026 : « ajouter des
+    apps existantes pour tester, comme Spotify, YouTube, Twitch »). Une app
+    dont l'entrée est un site `https://`, ouverte plein écran dans le moteur
+    unique, hors hub. Ses seuls droits : `web:<domaine>:browse`, un par
+    domaine (sous-domaines compris). Le shell ne l'ouvre qu'une fois ses
+    droits approuvés, ne charge que ses domaines et lui refuse toute adresse
+    `hubio://`. Installée, elle est de provenance externe. Servo 0.8 n'a ni
+    MSE ni EME, et notre build n'a pas GStreamer : on parcourt les sites,
+    sans vidéo ni musique. Voir [apps-web.md](apps-web.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

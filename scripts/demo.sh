@@ -90,6 +90,25 @@ pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 [[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }
 
+# Apps Web (YouTube, Twitch, Spotify) : des apps externes, installées comme
+# depuis un téléchargement, une seule fois. Leurs droits Web s'approuvent
+# depuis l'accueil avant de les ouvrir. Voir docs/apps-web.md.
+mkdir -p "$demo/home/Downloads/apps-web"
+for app in "$root"/examples/web-apps/*/; do
+  id=$(basename "$app")
+  [[ -e "$demo/apps/$id" ]] && continue
+  cp -r "$app" "$demo/home/Downloads/apps-web/"
+  python3 - "$socket" "~/Downloads/apps-web/$id" <<'PY' || echo "App Web $id non installée."
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+s.sendall((json.dumps({"method": "install_component", "params": {"source": sys.argv[2]}}) + "\n").encode())
+answer = json.loads(s.makefile().readline())
+if not answer.get("ok"):
+    sys.exit(f"install_component : {answer.get('error')}")
+PY
+done
+
 # Les agents déclaratifs (hubio.toml + AGENTS.md) : la boucle de Hubio, dans
 # hubio-agent-run. Ils n'ont pas accès au dossier de démo : c'est le cœur qui
 # exécute leurs outils. Le superviseur lance un processus par agent, ceux du

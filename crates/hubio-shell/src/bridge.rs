@@ -147,6 +147,11 @@ enum Role {
         /// Le lien de l'accueil, partagé : chaque appel porte l'id de l'app,
         /// fixé par ce pont.
         core: Option<Arc<Mutex<CoreLink>>>,
+        /// Une app Web (`entry = "https://…"`) : les domaines que
+        /// l'utilisateur lui a accordés (`web:<domaine>:browse`), vides tant
+        /// qu'il ne l'a pas approuvée. Une app Web n'a aucune adresse
+        /// `hubio://` : ni fichiers, ni outils, ni thème.
+        web: Option<Vec<String>>,
     },
 }
 
@@ -259,17 +264,45 @@ impl Bridge {
             manifest.kind == hubio_manifest::Kind::App,
             "{id} n'est pas une app"
         );
+        let web = manifest.web_start().map(|_| match &core {
+            Some(core) => granted_web_domains(core, id).unwrap_or_else(|e| {
+                eprintln!("hubio-shell : droits Web de {id} illisibles : {e}");
+                Vec::new()
+            }),
+            None => Vec::new(),
+        });
         Ok(Self {
             role: Role::App {
                 id: id.to_owned(),
                 name: manifest.name,
                 dir,
                 core,
+                web,
             },
             ui_root: PathBuf::new(),
             components_root,
             user_apps,
         })
+    }
+
+    /// Les domaines accordés, si ce pont est celui d'une app Web.
+    pub fn web_access(&self) -> Option<&[String]> {
+        match &self.role {
+            Role::App { web: Some(d), .. } => Some(d),
+            _ => None,
+        }
+    }
+
+    /// Vrai si l'app Web de ce pont peut charger `url` : une adresse
+    /// `https://` dont l'hôte est l'un de ses domaines accordés (ou un
+    /// sous-domaine). Toujours faux pour un autre pont.
+    pub fn web_allows(&self, url: &str) -> bool {
+        let Some(domains) = self.web_access() else {
+            return false;
+        };
+        let domains: Vec<&str> = domains.iter().map(String::as_str).collect();
+        hubio_manifest::web::url_host(url)
+            .is_some_and(|host| hubio_manifest::web::host_allowed(&host, &domains))
     }
 
     /// Titre et identifiant (`app_id` Wayland) de la fenêtre à ouvrir.
@@ -291,6 +324,10 @@ impl Bridge {
         let (rest, _fragment) = rest.split_once('#').unwrap_or((rest, ""));
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let (host, path) = path.split_once('/').unwrap_or((path, ""));
+        // Une app Web (un site tiers) ne touche à rien de Hubio.
+        if self.web_access().is_some() {
+            return BridgeResponse::error(403, "une app Web n'a pas accès à hubio://");
+        }
         // Le thème (feuille de style, police) est le même pour l'accueil et
         // pour toute app : des fichiers fixes, sans rien de la session.
         if host == "theme" {
@@ -462,6 +499,22 @@ impl Bridge {
         if manifest.kind != hubio_manifest::Kind::App {
             return Err(format!("{id} n'est pas une app"));
         }
+        // Une app Web s'ouvre sur son site, une fois ses droits approuvés.
+        if let Some(start) = manifest.web_start().map(str::to_owned) {
+            let Role::Home { core, .. } = &self.role else {
+                return Err("seul l'accueil ouvre des apps".into());
+            };
+            let granted = granted_web_domains(core, id).map_err(|e| e.to_string())?;
+            let granted: Vec<&str> = granted.iter().map(String::as_str).collect();
+            let host = hubio_manifest::web::url_host(&start).unwrap_or_default();
+            if !hubio_manifest::web::host_allowed(&host, &granted) {
+                return Err(format!(
+                    "{} attend ton accord : approuve ses droits Web avant de l'ouvrir",
+                    manifest.name
+                ));
+            }
+            return Ok((manifest.name, start));
+        }
         Ok((
             manifest.name,
             format!("hubio://app/{id}/{}", manifest.entry),
@@ -490,6 +543,32 @@ impl Bridge {
         };
         call(core, request)
     }
+}
+
+/// Les domaines Web accordés à l'app `id`, d'après le cœur (`list_apps` :
+/// droits accordés, app activée). Rien si l'app n'est pas listée.
+fn granted_web_domains(core: &Mutex<CoreLink>, id: &str) -> anyhow::Result<Vec<String>> {
+    let request: Request = serde_json::from_value(json!({ "method": "list_apps" }))?;
+    let response = core.lock().expect("verrou du lien").call(request)?;
+    anyhow::ensure!(response.ok, "list_apps : {:?}", response.error);
+    let apps = response.result.unwrap_or_default();
+    let Some(app) = apps
+        .as_array()
+        .and_then(|a| a.iter().find(|a| a["id"] == id))
+    else {
+        return Ok(Vec::new());
+    };
+    let caps: Vec<hubio_manifest::Capability> = app["rights"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["granted"] == true)
+        .filter_map(|r| r["capability"].as_str()?.parse().ok())
+        .collect();
+    Ok(hubio_manifest::web::web_domains(&caps)
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Le paramètre `params` (JSON encodé) d'une chaîne de requête.
@@ -840,6 +919,91 @@ mod tests {
         assert_eq!(r.status, 422);
         // Les méthodes du cœur restent fermées à une app.
         assert_eq!(b.handle("hubio://core/ping").status, 403);
+    }
+
+    #[test]
+    fn a_web_app_opens_its_site_only_once_approved_and_sees_nothing_of_hubio() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let apps = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let dir = apps.path().join("com.example.video");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("hubio.toml"),
+            r#"id = "com.example.video"
+name = "Vidéo"
+version = "0.1.0"
+kind = "app"
+entry = "https://www.example.com/"
+capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
+"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("icon.svg"), "<svg/>").unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(repo.join("components")).unwrap();
+        core.load_user_apps(apps.path()).unwrap();
+        core.set_home(home.path()).unwrap();
+        let accueil = Bridge::new(
+            CoreLink::InProcess(Box::new(core)),
+            "ui",
+            repo.join("components"),
+        )
+        .with_user_apps(Some(apps.path().to_path_buf()));
+
+        // Avant l'approbation : ne s'ouvre pas, et son pont n'a aucun domaine.
+        let r = accueil.handle("hubio://shell/launch?id=com.example.video");
+        assert_eq!(r.status, 422);
+        assert!(String::from_utf8_lossy(&r.body).contains("accord"));
+        let b = accueil.app_bridge("com.example.video").unwrap();
+        assert_eq!(b.web_access(), Some(&[][..]));
+        assert!(!b.web_allows("https://www.example.com/"));
+        // L'accueil sert son icône.
+        assert_eq!(
+            accueil
+                .handle("hubio://app/com.example.video/icon.svg")
+                .status,
+            200
+        );
+
+        let r = accueil
+            .handle("hubio://core/approve_app?params=%7B%22id%22%3A%22com.example.video%22%7D");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let r = accueil.handle("hubio://shell/launch?id=com.example.video");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let opened = accueil.views().unwrap().windows_json();
+        assert!(
+            opened.iter().any(
+                |w| w.to_string().contains("https://www.example.com/") || w["title"] == "Vidéo"
+            ),
+            "{opened:?}"
+        );
+
+        // Approuvée : ses domaines (et sous-domaines), rien d'autre.
+        let b = accueil.app_bridge("com.example.video").unwrap();
+        assert!(b.web_allows("https://www.example.com/watch?v=1"));
+        assert!(b.web_allows("https://img.examplecdn.net/a.jpg"));
+        assert!(!b.web_allows("http://www.example.com/"));
+        assert!(!b.web_allows("https://tracker.net/p.gif"));
+        assert!(!b.web_allows("https://example.com.tracker.net/"));
+        assert!(!b.web_allows("hubio://ui/"));
+        // Rien de Hubio : ni cœur, ni outils, ni fichiers, ni thème.
+        for url in [
+            "hubio://core/ping",
+            "hubio://api/fs_list",
+            "hubio://system/status",
+            "hubio://app/com.example.video/icon.svg",
+            "hubio://theme/hubio.css",
+            "hubio://sdk/hubio.js",
+            "hubio://shell/launch?id=org.hubio.notes",
+            "hubio://ui/",
+        ] {
+            assert_eq!(b.handle(url).status, 403, "{url}");
+        }
+        // Une app ordinaire n'a pas d'accès Web.
+        let notes = accueil.app_bridge("org.hubio.notes").unwrap();
+        assert_eq!(notes.web_access(), None);
+        assert!(!notes.web_allows("https://www.example.com/"));
     }
 
     #[test]

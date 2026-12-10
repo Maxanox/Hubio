@@ -474,9 +474,12 @@ impl Core {
                 manifest.entry
             );
         }
+        // Une app Web n'a pas de fichier d'entrée : c'est son site, borné par
+        // ses droits web (vérifié par le manifeste).
         anyhow::ensure!(
-            hubio_tools::HomePath::parse(&format!("~/{}", manifest.entry)).is_ok()
-                && src.join(&manifest.entry).is_file(),
+            manifest.web_start().is_some()
+                || hubio_tools::HomePath::parse(&format!("~/{}", manifest.entry)).is_ok()
+                    && src.join(&manifest.entry).is_file(),
             "{source} : le fichier d'entrée {} manque",
             manifest.entry
         );
@@ -956,6 +959,58 @@ mod tests {
         assert_eq!(v["origin"], "external");
         assert_eq!(v["state"], "pending");
         assert_eq!(v["approved"], false);
+    }
+
+    #[test]
+    fn une_app_web_s_installe_sans_fichier_d_entree() {
+        let f = fixture();
+        let mut core = open(&f);
+        let d = f.home.join("apps/video");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join("hubio.toml"),
+            r#"
+            id = "com.example.video"
+            name = "Vidéo"
+            version = "1.0.0"
+            kind = "app"
+            entry = "https://www.example.com/"
+            capabilities = ["web:example.com:browse"]
+            "#,
+        )
+        .unwrap();
+        std::fs::write(d.join("icon.svg"), "<svg/>").unwrap();
+        let v = ok(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/apps/video"}}),
+        );
+        assert_eq!(v["origin"], "external");
+        assert_eq!(v["approved"], false);
+        let apps = ok(&mut core, json!({"method": "list_apps"}));
+        let app_of = |apps: &Value| {
+            apps.as_array()
+                .unwrap()
+                .iter()
+                .find(|a| a["id"] == "com.example.video")
+                .cloned()
+                .unwrap()
+        };
+        let app = app_of(&apps);
+        assert_eq!(app["web"], "https://www.example.com/");
+        assert_eq!(app["icon"], "hubio://app/com.example.video/icon.svg");
+        assert_eq!(app["rights"][0]["granted"], false);
+        assert!(
+            app["rights"][0]["label"]
+                .as_str()
+                .unwrap()
+                .contains("example.com")
+        );
+        ok(
+            &mut core,
+            json!({"method": "approve_app", "params": {"id": "com.example.video"}}),
+        );
+        let apps = ok(&mut core, json!({"method": "list_apps"}));
+        assert_eq!(app_of(&apps)["approved"], true);
     }
 
     #[test]
