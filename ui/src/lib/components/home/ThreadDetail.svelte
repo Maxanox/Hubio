@@ -6,6 +6,7 @@
 	import TaskThread from '#lib/components/TaskThread.svelte';
 	import Pending from '#lib/components/Pending.svelte';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { ink } from '#lib/palette.js';
 
 	let {
 		task,
@@ -38,14 +39,14 @@
 
 <div class="voile" role="presentation" onclick={onclose}></div>
 <aside class="panneau" aria-label="Thread {task.id}">
-	<header class="flex items-start gap-3">
+	<header class="entete">
 		<AppIcon id={task.agent ?? ''} kind="agent" size="sm" />
 		<div class="min-w-0 flex-1">
-			<p class="text-xs text-white/50">Thread #{task.id} · {agentName(task.agent) ?? 'sans agent'}</p>
-			<h2 class="font-medium">{task.description}</h2>
+			<p class="origine">{agentName(task.agent) ?? 'Sans agent'} · thread #{task.id}</p>
+			<h2>{task.description}</h2>
 		</div>
 		<button class="fermer" onclick={onclose} aria-label="Fermer">
-			<XIcon class="size-4" color="rgb(230, 230, 240)" />
+			<XIcon class="size-4" color={ink.muted} />
 		</button>
 	</header>
 
@@ -66,14 +67,14 @@
 			>
 		{/if}
 	</div>
-	{#if erreur}<p class="text-sm text-red-300">{erreur}</p>{/if}
+	{#if erreur}<p class="erreur">{erreur}</p>{/if}
 
 	{#if demandes.length > 0}
 		<Pending pending={demandes} {onchange} />
 	{/if}
 
-	<div class="flex flex-col gap-2">
-		<h3 class="text-xs font-semibold tracking-wider text-white/55 uppercase">Fil</h3>
+	<div class="flex flex-col gap-3">
+		<h3 class="titre">Fil</h3>
 		<TaskThread task={task.id} />
 	</div>
 </aside>
@@ -82,7 +83,7 @@
 	.voile {
 		position: fixed;
 		inset: 0;
-		background: rgb(0 0 0 / 0.45);
+		background: rgb(5 6 9 / 0.6);
 		z-index: 10;
 	}
 	.panneau {
@@ -94,38 +95,71 @@
 		z-index: 11;
 		display: flex;
 		flex-direction: column;
-		gap: 1rem;
-		padding: 1.25rem;
+		gap: 1.25rem;
+		padding: 1.5rem;
 		overflow-y: auto;
-		color: rgb(255 255 255);
-		background: rgb(18 18 30);
-		border-left: 1px solid rgb(255 255 255 / 0.1);
-		box-shadow: -20px 0 50px rgb(0 0 0 / 0.4);
+		color: var(--hb-text);
+		background: var(--hb-panel);
+		border-left: 1px solid var(--hb-line-strong);
+	}
+	/* Le panneau défile : aucun bloc ne doit se tasser pour tenir dans la hauteur. */
+	.panneau > :global(*) {
+		flex: none;
+	}
+	.entete {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.75rem;
+	}
+	.entete h2 {
+		font-size: 1.0625rem;
+		font-weight: 600;
+		line-height: 1.35;
+		letter-spacing: -0.01em;
+	}
+	.origine {
+		margin-bottom: 0.125rem;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.titre {
+		font-size: var(--hb-text-xs);
+		font-weight: 500;
+		color: var(--hb-text-2);
+	}
+	.erreur {
+		font-size: var(--hb-text-sm);
+		color: var(--hb-danger);
 	}
 	.fermer {
 		display: inline-flex;
 		padding: 0.4rem;
-		border-radius: 0.5rem;
+		margin: -0.25rem -0.4rem 0 0;
+		border-radius: var(--hb-radius-sm);
 		cursor: pointer;
 	}
 	.fermer:hover {
-		background: rgb(255 255 255 / 0.1);
+		background: var(--hb-surface-hover);
 	}
 	.action {
-		height: 2rem;
-		padding: 0 0.8rem;
-		border-radius: 0.6rem;
-		font-size: 0.8125rem;
-		background: rgb(255 255 255 / 0.1);
-		border: 1px solid rgb(255 255 255 / 0.12);
-		color: rgb(255 255 255);
+		height: 1.875rem;
+		padding: 0 0.75rem;
+		border-radius: var(--hb-radius-sm);
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
+		border: 1px solid var(--hb-line-strong);
+		color: var(--hb-text);
 		cursor: pointer;
 	}
 	.action:hover {
-		background: rgb(255 255 255 / 0.16);
+		background: var(--hb-surface-hover);
 	}
 	.action.danger {
-		background: rgb(239 68 68 / 0.25);
-		border-color: rgb(239 68 68 / 0.4);
+		border-color: transparent;
+		background: var(--hb-danger-soft);
+		color: var(--hb-danger);
+	}
+	.action.danger:hover {
+		background: rgb(240 128 128 / 0.22);
 	}
 </style>

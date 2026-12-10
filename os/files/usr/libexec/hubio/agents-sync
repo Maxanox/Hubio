@@ -1,0 +1,25 @@
+#!/bin/bash
+# Synchronise les unités hubio-agent@<id>.service avec les agents de
+# l'utilisateur (/var/lib/hubio-agents, écrit par le cœur). Les agents du
+# système (/usr/share/hubio/components) sont activés dans l'image : on n'y
+# touche pas.
+set -u
+user=/var/lib/hubio-agents
+system=/usr/share/hubio/components
+
+for dir in "$user"/*/; do
+  [[ -d $dir ]] || continue
+  id=$(basename "$dir")
+  [[ $id == .* || ! -f $dir/hubio.toml ]] && continue
+  systemctl start "hubio-agent@$id.service" || echo "agents-sync : $id non démarré"
+done
+
+systemctl list-units --plain --no-legend --all 'hubio-agent@*.service' \
+  | awk '{print $1}' | while read -r unit; do
+    id=${unit#hubio-agent@}
+    id=${id%.service}
+    if [[ ! -f $system/$id/hubio.toml && ! -f $user/$id/hubio.toml ]]; then
+      echo "agents-sync : $id supprimé, arrêt"
+      systemctl stop "$unit"
+    fi
+  done

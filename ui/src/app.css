@@ -7,6 +7,55 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Inter (licence OFL, lib/fonts/LICENSE-Inter.txt), embarquée : le rendu ne
+   dépend pas des polices installées sur la machine. */
+@font-face {
+	font-family: 'Hubio Sans';
+	font-weight: 400;
+	font-display: swap;
+	src: url('./lib/fonts/inter-latin-400-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Hubio Sans';
+	font-weight: 500;
+	font-display: swap;
+	src: url('./lib/fonts/inter-latin-500-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Hubio Sans';
+	font-weight: 600;
+	font-display: swap;
+	src: url('./lib/fonts/inter-latin-600-normal.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Hubio Sans';
+	font-weight: 400;
+	font-display: swap;
+	src: url('./lib/fonts/inter-latin-ext-400-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Hubio Sans';
+	font-weight: 500;
+	font-display: swap;
+	src: url('./lib/fonts/inter-latin-ext-500-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Hubio Sans';
+	font-weight: 600;
+	font-display: swap;
+	src: url('./lib/fonts/inter-latin-ext-600-normal.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@theme {
+	--font-sans: 'Hubio Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
 :root {
 	--radius: 0.625rem;
 	--background: oklch(1 0 0);
@@ -30,24 +79,58 @@
 }
 
 .dark {
-	--background: oklch(0.145 0 0);
-	--foreground: oklch(0.985 0 0);
-	--card: oklch(0.205 0 0);
-	--card-foreground: oklch(0.985 0 0);
-	--popover: oklch(0.205 0 0);
-	--popover-foreground: oklch(0.985 0 0);
-	--primary: oklch(0.922 0 0);
-	--primary-foreground: oklch(0.205 0 0);
-	--secondary: oklch(0.269 0 0);
-	--secondary-foreground: oklch(0.985 0 0);
-	--muted: oklch(0.269 0 0);
-	--muted-foreground: oklch(0.708 0 0);
-	--accent: oklch(0.269 0 0);
-	--accent-foreground: oklch(0.985 0 0);
-	--destructive: oklch(0.704 0.191 22.216);
-	--border: oklch(1 0 0 / 10%);
-	--input: oklch(1 0 0 / 15%);
-	--ring: oklch(0.556 0 0);
+	/* Thème sombre de Hubio : des gris à peine bleutés, un seul accent. Les
+	   composants shadcn (page Activité, fil d'un thread) suivent ces valeurs. */
+	--background: rgb(13 14 18);
+	--foreground: rgb(236 237 241);
+	--card: rgb(21 22 28);
+	--card-foreground: rgb(236 237 241);
+	--popover: rgb(21 22 28);
+	--popover-foreground: rgb(236 237 241);
+	--primary: rgb(236 237 241);
+	--primary-foreground: rgb(19 20 26);
+	--secondary: rgb(38 40 49);
+	--secondary-foreground: rgb(236 237 241);
+	--muted: rgb(38 40 49);
+	--muted-foreground: rgb(160 163 175);
+	--accent: rgb(38 40 49);
+	--accent-foreground: rgb(236 237 241);
+	--destructive: rgb(240 128 128);
+	--border: rgb(255 255 255 / 9%);
+	--input: rgb(255 255 255 / 14%);
+	--ring: rgb(142 150 255 / 60%);
+}
+
+/* Les jetons de l'accueil : toute couleur, tout rayon et toute taille de texte
+   des composants home/ vient d'ici. Les icônes SVG reprennent les mêmes
+   valeurs en rgb() dans lib/palette.ts (Servo ne leur applique pas le CSS). */
+:root {
+	--hb-bg: rgb(13 14 18);
+	--hb-panel: rgb(17 18 23);
+	--hb-surface: rgb(255 255 255 / 0.04);
+	--hb-surface-hover: rgb(255 255 255 / 0.07);
+	--hb-surface-strong: rgb(255 255 255 / 0.1);
+	--hb-line: rgb(255 255 255 / 0.08);
+	--hb-line-strong: rgb(255 255 255 / 0.14);
+	--hb-text: rgb(236 237 241);
+	--hb-text-2: rgb(236 237 241 / 0.64);
+	--hb-text-3: rgb(236 237 241 / 0.42);
+	--hb-accent: rgb(142 150 255);
+	--hb-accent-soft: rgb(142 150 255 / 0.16);
+	--hb-warn: rgb(238 184 92);
+	--hb-warn-soft: rgb(238 184 92 / 0.14);
+	--hb-ok: rgb(112 208 150);
+	--hb-danger: rgb(240 128 128);
+	--hb-danger-soft: rgb(240 128 128 / 0.14);
+	--hb-on-light: rgb(19 20 26);
+
+	--hb-radius-sm: 0.5rem;
+	--hb-radius-md: 0.75rem;
+	--hb-radius-lg: 1rem;
+
+	--hb-text-xs: 0.75rem;
+	--hb-text-sm: 0.8125rem;
+	--hb-text-md: 0.9375rem;
 }
 
 @theme inline {
@@ -81,5 +164,7 @@
 	}
 	body {
 		@apply bg-background text-foreground;
+		-webkit-font-smoothing: antialiased;
+		font-feature-settings: 'cv11', 'ss03';
 	}
 }

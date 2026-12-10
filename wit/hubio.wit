@@ -380,6 +380,32 @@ interface user {
     /// qu'il se passe quelque chose.
     task-stream: func(task: task-id, after: seq, limit: u32, timeout-ms: u32) -> result<stream-page, string>;
     audit-tail: func(limit: u32) -> list<audit-entry>;
+
+    /// Gérer ses agents (voir `crates/hubio-core/src/agents.rs`). Le détail
+    /// d'un composant (manifeste, instructions, origine) et le catalogue des
+    /// outils sont rendus en JSON.
+    get-component: func(id: component-id) -> result<string, string>;
+    tool-catalog: func() -> string;
+    /// Le cœur choisit l'identifiant (`user.<nom>`). Jamais un agent du système.
+    create-agent: func(agent: agent-draft) -> result<string, string>;
+    update-agent: func(id: component-id, agent: agent-draft) -> result<string, string>;
+    /// Refusé tant que l'agent a une tâche en cours.
+    delete-agent: func(id: component-id) -> result<_, string>;
+
+    /// Un agent déclaratif tel que l'utilisateur le compose.
+    record agent-draft {
+        name: string,
+        /// Le contenu de `AGENTS.md`.
+        instructions: string,
+        capabilities: list<string>,
+        tools: list<string>,
+        provides: list<string>,
+        /// small, default ou large.
+        tier: string,
+        /// never, sensitive ou always.
+        plan: string,
+        turns: u32,
+    }
 }
 
 world agent {

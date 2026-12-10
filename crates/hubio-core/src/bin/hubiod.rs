@@ -1,11 +1,14 @@
 //! `hubiod` : le démon du cœur Hubio.
 //!
 //! ```text
-//! hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
+//! hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
 //!        [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER]
 //!        [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]
 //! ```
 //!
+//! `--user-agents` : dossier des agents que l'utilisateur crée depuis
+//! l'interface (`create_agent`), écrit par le cœur seul. Sans lui, ces
+//! méthodes échouent.
 //! `--home` : racine des données de l'utilisateur, où le cœur exécute les
 //! outils des agents (`~` dans les chemins).
 //! `--modeld` : socket de `hubio-modeld`, à qui le cœur relaie les appels de
@@ -34,6 +37,7 @@ use hubio_core::policy::Policy;
 fn main() -> anyhow::Result<()> {
     let mut socket = hubio_core::client::default_socket();
     let mut components: Option<PathBuf> = None;
+    let mut user_agents: Option<PathBuf> = None;
     let mut policy = Policy::default();
     let mut audit: Option<PathBuf> = None;
     let mut identity = IdentityMode::Peercred;
@@ -54,6 +58,7 @@ fn main() -> anyhow::Result<()> {
         match arg.as_str() {
             "--socket" => socket = value()?.into(),
             "--components" => components = Some(value()?.into()),
+            "--user-agents" => user_agents = Some(value()?.into()),
             "--policy" => policy = Policy::from_path(value()?)?,
             "--audit" => audit = Some(value()?.into()),
             "--identity" => identity = value()?.parse()?,
@@ -69,7 +74,7 @@ fn main() -> anyhow::Result<()> {
             }
             "-h" | "--help" => {
                 println!(
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
+                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
                 );
                 return Ok(());
             }
@@ -86,6 +91,13 @@ fn main() -> anyhow::Result<()> {
         let n = core.load_components(&dir)?;
         eprintln!(
             "hubiod : {n} composant(s) chargé(s) depuis {}",
+            dir.display()
+        );
+    }
+    if let Some(dir) = user_agents {
+        let n = core.load_user_agents(&dir)?;
+        eprintln!(
+            "hubiod : {n} agent(s) de l'utilisateur dans {}",
             dir.display()
         );
     }

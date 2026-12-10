@@ -61,6 +61,7 @@
 		<Button variant="ghost" size="sm" href="/"><ArrowLeftIcon /> Accueil</Button>
 		<h1 class="text-xl font-semibold">Activité</h1>
 		<Badge variant="secondary">{status}</Badge>
+		<Button variant="outline" size="sm" href="/agents/manage" class="ml-auto">Gérer les agents</Button>
 	</header>
 	<Tasks {tasks} {agents} initial={proposee} onchange={refresh} />
 	<Pending {pending} onchange={refresh} />

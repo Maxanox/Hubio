@@ -5,6 +5,7 @@
 	import type { WindowInfo } from '#lib';
 	import AppIcon from './AppIcon.svelte';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { ink } from '#lib/palette.js';
 
 	let {
 		available,
@@ -23,26 +24,27 @@
 
 <footer class="dock">
 	{#if !available}
-		<span class="text-white/55">Fenêtres gérées seulement dans le compositeur Hubio.</span>
+		<span class="note">Les fenêtres ne sont gérées que dans le compositeur Hubio.</span>
 	{:else if apps.length === 0}
-		<span class="text-white/55">Aucune app ouverte. Lancez-en une ci-dessus.</span>
+		<span class="note">Aucune app ouverte.</span>
 	{:else}
-		<ul class="flex min-w-0 flex-1 gap-2 overflow-x-auto">
+		<ul class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
 			{#each apps as w (w.id)}
 				<li class="fenetre">
 					<button class="corps" onclick={() => onfocus(w)} title="Afficher {w.title || w.app_id}">
-						<AppIcon id={w.app_id} kind="app" size="sm" />
+						<AppIcon id={w.app_id} kind="app" size="xs" />
 						<span class="truncate">{w.title || w.app_id || 'Sans titre'}</span>
 					</button>
 					<button class="fermer" onclick={() => onclose(w)} title="Fermer" aria-label="Fermer {w.title}">
-						<XIcon class="size-3.5" color="rgb(220, 220, 230)" />
+						<XIcon class="size-3.5" color={ink.muted} />
 					</button>
 				</li>
 			{/each}
 		</ul>
 	{/if}
 	<span class="raccourcis">
-		<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd> accueil · <kbd>Alt</kbd>+<kbd>Tab</kbd> app suivante
+		<span class="raccourci"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>H</kbd> Accueil</span>
+		<span class="raccourci"><kbd>Alt</kbd><kbd>Tab</kbd> App suivante</span>
 	</span>
 </footer>
 
@@ -51,52 +53,72 @@
 		display: flex;
 		align-items: center;
 		gap: 1rem;
-		min-height: 3.5rem;
-		padding: 0.5rem 0.75rem;
-		font-size: 0.8125rem;
-		color: rgb(255 255 255);
-		background: rgb(10 10 18 / 0.55);
-		border-top: 1px solid rgb(255 255 255 / 0.08);
+		flex: none;
+		height: 2.75rem;
+		padding: 0 1rem;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text);
+		border-top: 1px solid var(--hb-line);
+	}
+	.note {
+		color: var(--hb-text-3);
 	}
 	.fenetre {
 		display: flex;
 		align-items: center;
 		flex: none;
 		max-width: 16rem;
-		border-radius: 0.75rem;
-		background: rgb(255 255 255 / 0.08);
-		border: 1px solid rgb(255 255 255 / 0.1);
+		height: 2rem;
+		border-radius: var(--hb-radius-sm);
+		background: var(--hb-surface);
+		border: 1px solid var(--hb-line);
+	}
+	.fenetre:hover {
+		background: var(--hb-surface-hover);
 	}
 	.corps {
 		display: flex;
 		align-items: center;
-		gap: 0.55rem;
+		gap: 0.5rem;
 		min-width: 0;
-		padding: 0.35rem 0.4rem 0.35rem 0.4rem;
-		color: rgb(255 255 255);
+		padding: 0 0.375rem 0 0.3rem;
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
+		color: var(--hb-text);
 		cursor: pointer;
 	}
 	.fermer {
 		display: inline-flex;
-		padding: 0.4rem;
+		padding: 0.3rem;
 		margin-right: 0.2rem;
-		border-radius: 0.5rem;
+		border-radius: 0.375rem;
 		cursor: pointer;
 	}
 	.fermer:hover {
-		background: rgb(239 68 68 / 0.5);
+		background: var(--hb-danger-soft);
 	}
 	.raccourcis {
+		display: flex;
+		gap: 1.25rem;
 		margin-left: auto;
 		flex: none;
-		color: rgb(255 255 255 / 0.5);
+		color: var(--hb-text-3);
+	}
+	.raccourci {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
 	}
 	kbd {
 		font-family: inherit;
 		font-size: 0.6875rem;
-		padding: 0.05rem 0.3rem;
+		line-height: 1;
+		padding: 0.2rem 0.35rem;
 		border-radius: 0.3rem;
-		border: 1px solid rgb(255 255 255 / 0.2);
-		color: rgb(255 255 255 / 0.75);
+		background: var(--hb-surface-hover);
+		color: var(--hb-text-2);
+	}
+	kbd:last-of-type {
+		margin-right: 0.25rem;
 	}
 </style>

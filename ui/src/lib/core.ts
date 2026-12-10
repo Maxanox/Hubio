@@ -103,6 +103,46 @@ export interface Component {
 	provides: string[];
 }
 
+/** La table `[agent]` d'un agent déclaratif. */
+export interface AgentSection {
+	tier: string;
+	tools: string[];
+	skills: string[];
+	plan: string;
+	limits: { actions: number; turns: number; tokens: number; 'wall-ms': number };
+}
+
+/** Un composant en détail (`get_component`). */
+export interface ComponentDetails {
+	manifest: Component & { agent?: AgentSection };
+	/** `AGENTS.md` d'un agent déclaratif. */
+	instructions: string | null;
+	origin: 'system' | 'user';
+	/** Agent de l'utilisateur : modifiable et supprimable. */
+	editable: boolean;
+	tasks: { active: number; total: number };
+}
+
+/** Un agent tel que l'utilisateur le compose (`create_agent`, `update_agent`). */
+export interface AgentDraft {
+	name: string;
+	instructions: string;
+	capabilities: string[];
+	tools: string[];
+	provides: string[];
+	tier: 'small' | 'default' | 'large' | string;
+	plan: 'never' | 'sensitive' | 'always' | string;
+	turns: number;
+}
+
+/** Un outil du cœur (`tool_catalog`). */
+export interface ToolInfo {
+	name: string;
+	description: string;
+	effect: string;
+	needs: { kind: string; actions: string[] };
+}
+
 export interface AuditEntry {
 	seq: number;
 	ts_ms: number;
@@ -145,5 +185,12 @@ export const core = {
 	listPending: () => call<PendingRequest[]>('list_pending'),
 	resolve: (request: number, decision: Resolution) =>
 		call<RequestState>('resolve', { request, decision }),
-	auditTail: (limit: number) => call<AuditEntry[]>('audit_tail', { limit })
+	auditTail: (limit: number) => call<AuditEntry[]>('audit_tail', { limit }),
+	/** Gérer ses agents (voir crates/hubio-core/src/agents.rs). */
+	getComponent: (id: string) => call<ComponentDetails>('get_component', { id }),
+	toolCatalog: () => call<ToolInfo[]>('tool_catalog'),
+	createAgent: (agent: AgentDraft) => call<ComponentDetails>('create_agent', { agent }),
+	updateAgent: (id: string, agent: AgentDraft) =>
+		call<ComponentDetails>('update_agent', { id, agent }),
+	deleteAgent: (id: string) => call<{ deleted: string }>('delete_agent', { id })
 };

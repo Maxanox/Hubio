@@ -223,6 +223,10 @@ pub enum Step {
 
 pub struct Core {
     pub(crate) components: BTreeMap<ComponentId, Manifest>,
+    /// Le dossier de chaque composant chargé depuis le disque.
+    pub(crate) component_dirs: BTreeMap<ComponentId, std::path::PathBuf>,
+    /// Le dossier des agents de l'utilisateur (voir `agents.rs`).
+    pub(crate) user_agents: Option<std::path::PathBuf>,
     pub(crate) policy: Policy,
     /// Étiquettes des chemins : règles et fichiers écrits par les tâches.
     pub(crate) labels: LabelRules,
@@ -279,6 +283,8 @@ impl Core {
     pub fn new(policy: Policy, audit: AuditLog) -> Self {
         Self {
             components: BTreeMap::new(),
+            component_dirs: BTreeMap::new(),
+            user_agents: None,
             labels: LabelRules::new(policy.labels.clone()),
             policy,
             audit,
@@ -352,6 +358,8 @@ impl Core {
                     eprintln!("hubiod : composant {} écarté : {e:#}", manifest.id);
                     continue;
                 }
+                self.component_dirs
+                    .insert(manifest.id.clone(), entry.path());
                 self.register(manifest);
                 n += 1;
             }
@@ -1097,6 +1105,11 @@ impl Core {
                 Response::ok(json!({"recorded": true, "outcome": outcome == Outcome::Done}))
             }
             Request::AuditTail { limit } => Response::ok(self.audit.tail(limit)),
+            Request::GetComponent { id } => Response::ok(self.get_component(&id)?),
+            Request::ToolCatalog => Response::ok(self.tool_catalog()),
+            Request::CreateAgent { agent } => Response::ok(self.create_agent(peer, agent)?),
+            Request::UpdateAgent { id, agent } => Response::ok(self.update_agent(peer, id, agent)?),
+            Request::DeleteAgent { id } => Response::ok(self.delete_agent(peer, id)?),
         }))
     }
 

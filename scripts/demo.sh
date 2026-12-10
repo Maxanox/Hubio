@@ -73,7 +73,7 @@ rm -f "$socket"
 # Hors de l'image, les processus n'ont pas d'unité systemd Hubio : le cœur
 # croit le champ « component » des requêtes (mode développement).
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
-  --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
+  --user-agents "$demo/agents" --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
   --modeld "$model_socket" &
 pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
@@ -81,15 +81,18 @@ for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 
 # Les agents déclaratifs (hubio.toml + AGENTS.md) : la boucle de Hubio, dans
 # hubio-agent-run. Ils n'ont pas accès au dossier de démo : c'est le cœur qui
-# exécute leurs outils.
-for agent in org.hubio.assistant org.hubio.file-sorter org.hubio.note-taker; do
-  HUBIO_SOCKET="$socket" "$root/target/debug/hubio-agent-run" --component "$agent" \
-    --components "$root/components" &
-  pids+=($!)
-done
+# exécute leurs outils. Le superviseur lance un processus par agent, ceux du
+# système (components/) comme ceux que vous créez depuis l'interface
+# ($demo/agents, gardés d'une démo à l'autre).
+HUBIO_SOCKET="$socket" "$root/target/debug/hubio-agent-run" --supervise \
+  --components "$root/components" --components "$demo/agents" &
+supervisor=$!
+pids+=($supervisor)
+trap 'pkill -P "$supervisor" 2>/dev/null; kill "${pids[@]}" 2>/dev/null || true' EXIT
 
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
 echo "Demandez à Hubio, depuis l'accueil : « Range mes téléchargements » ou « Fais une note de mes projets », puis approuvez les demandes du thread. La note apparaît dans l'app Notes."
+echo "Vos agents (créer, modifier, supprimer) : page Agents → Gérer, gardés dans $demo/agents."
 shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
   --ui "$root/ui/build" --components "$root/components")
 if [[ $mode == compositeur ]]; then

@@ -1,0 +1,12 @@
+# Les agents créés, modifiés ou supprimés par l'utilisateur (le cœur écrit
+# /var/lib/hubio-agents) : chaque changement relance la synchronisation, qui
+# démarre ou arrête leurs unités hubio-agent@<id>.service.
+[Unit]
+Description=Hubio : agents de l'utilisateur (surveillance)
+
+[Path]
+PathModified=/var/lib/hubio-agents
+Unit=hubio-agents-sync.service
+
+[Install]
+WantedBy=multi-user.target
