@@ -90,6 +90,11 @@ impl BridgeResponse {
     fn error(status: u16, msg: impl std::fmt::Display) -> Self {
         Self::json(status, &Response::err(msg))
     }
+
+    /// Une requête refusée (403).
+    pub fn forbidden(msg: impl std::fmt::Display) -> Self {
+        Self::error(403, msg)
+    }
 }
 
 /// Lien vers le cœur : par la socket de `hubiod`, ou un cœur dans le processus

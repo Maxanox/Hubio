@@ -3,8 +3,10 @@
 //! la machine pour la barre système.
 //!
 //! Toutes les apps tournent dans **le même moteur Web** que l'accueil : une
-//! WebView par app, chacune avec son origine (`hubio://app/<id>/`) et son
-//! propre pont (rôle App), donc ses propres droits. [`Views`] tient la liste
+//! WebView par app, chacune à son adresse (`hubio://app/<id>/`) et avec son
+//! propre pont (rôle App), donc ses propres droits. (L'origine d'un schéma
+//! `hubio://` est opaque : l'isolement vient du pont de chaque WebView, pas
+//! de l'origine.) [`Views`] tient la liste
 //! des apps ouvertes et celle qui est au premier plan ; le moteur la lit et
 //! crée, montre ou ferme les WebViews en conséquence (voir la décision 17).
 //!

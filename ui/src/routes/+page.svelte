@@ -143,6 +143,7 @@
 			if (change('tasks', t)) tasks = t;
 			if (change('apps', a)) appInfos = a;
 			if (change('pending', p)) pending = p;
+			declarerZone();
 			if (change('windows', w)) {
 				windows = w.windows;
 				compositor = w.available;
@@ -207,15 +208,20 @@
 	function declarerZone() {
 		if (!zone) return;
 		const r = zone.getBoundingClientRect();
-		if (r.width > 0 && r.height > 0) shell.viewport(r).catch(() => {});
+		const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
+		// Redéclarée à chaque sondage, envoyée seulement si elle a bougé.
+		if (r.width > 0 && r.height > 0 && change('zone', rect)) {
+			shell.viewport(rect).catch(() => delete vu['zone']);
+		}
 	}
 
-	/** Une app est devant : un clic sur la barre système ramène l'accueil. */
-	const appDevant = $derived(windows.some((w) => w.focused && !w.home && !w.guest));
+	/** Quand une app est devant, la barre système de l'accueil reste
+	 *  visible : un clic dessus ramène l'accueil. (Sans regarder la liste des
+	 *  fenêtres, qui peut avoir 1,5 s de retard après un raccourci ; ramener
+	 *  l'accueil quand il est déjà devant ne fait rien.) */
 	function clicAccueil(e: PointerEvent) {
-		if (!appDevant) return;
-		if ((e.target as Element | null)?.closest?.('.dock')) return;
-		accueil();
+		if (!(e.target as Element | null)?.closest?.('.topbar')) return;
+		shell.home().catch(() => {});
 	}
 
 	onMount(() => {

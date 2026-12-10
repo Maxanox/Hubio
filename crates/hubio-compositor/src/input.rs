@@ -159,19 +159,18 @@ impl Hubio {
         }
     }
 
-    /// Vrai si le raccourci revient au shell : il est au premier plan, et
-    /// c'est à lui de basculer entre ses apps (Alt+Tab seulement s'il n'y a
-    /// pas d'app invitée à faire passer devant).
+    /// Vrai si le raccourci revient au shell : sa fenêtre (reconnue à son
+    /// pid) est au premier plan, et c'est à lui de basculer entre ses apps.
+    /// Les apps invitées restent atteignables par le basculeur de l'accueil.
     fn shell_handles(&self, action: &Action) -> bool {
-        let top = self.space.elements().next_back().cloned();
-        if top.is_none() || top != self.home_window() {
+        let Some(pid) = self.shell_pid else {
+            return false;
+        };
+        let top = self.space.elements().next_back();
+        if top.and_then(|w| self.window_pid(w)) != Some(pid as i32) {
             return false;
         }
-        match action {
-            Action::Home | Action::CloseTop => true,
-            Action::NextWindow => self.space.elements().count() == 1,
-            Action::Quit | Action::SwitchVt(_) => false,
-        }
+        matches!(action, Action::Home | Action::CloseTop | Action::NextWindow)
     }
 
     fn run_action(&mut self, action: Action) {

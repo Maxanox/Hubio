@@ -151,9 +151,10 @@ avant le prototype ».
     apps prennent 439 Mo (PSS) au lieu de 654 Mo, et chaque app de plus
     2 à 30 Mo au lieu de 100 à 170 Mo (la première environ 110 Mo). Ce qu'on
     accepte : l'isolation entre
-    apps repose sur Servo (origines, processus de contenu sans bac à sable
-    pour l'instant) et sur le pont, plus sur des processus séparés par
-    l'OS ; un plantage du processus principal emporte toutes les apps. Les
+    apps repose sur le pont de chaque WebView et sur Servo, plus sur des
+    processus séparés par l'OS ; les processus de contenu n'ont pas encore
+    de bac à sable (ils héritent de l'environnement du shell), donc ils
+    protègent des plantages, pas d'un contenu compromis ; un plantage du processus principal emporte toutes les apps. Les
     fenêtres Wayland et le compositeur restent pour les futures apps Linux
     invitées, qui s'ajoutent au basculeur. `hubio-shell --app <id>` reste
     pour mettre au point une app seule. Voir [accueil.md](accueil.md).

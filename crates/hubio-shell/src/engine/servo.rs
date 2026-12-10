@@ -24,10 +24,10 @@ use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_TYPE, Hea
 use http::{HeaderMap, StatusCode};
 use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
-    Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NamedKey,
-    OffscreenRenderingContext, Opts, RenderingContext, Servo, ServoBuilder, WebResourceLoad,
-    WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent,
-    WheelMode, WindowRenderingContext,
+    Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
+    MouseMoveEvent, NamedKey, NavigationRequest, OffscreenRenderingContext, Opts, RenderingContext,
+    Servo, ServoBuilder, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
+    WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 use url::Url;
 use winit::application::ApplicationHandler;
@@ -130,22 +130,22 @@ enum Target {
     App(u64),
 }
 
-// L'ordre des champs est l'ordre de destruction : les WebViews, puis Servo
-// (qui s'arrête proprement dans son Drop), puis le contexte de rendu, puis la
-// fenêtre.
+// L'ordre des champs est l'ordre de destruction : les WebViews et le tampon
+// des apps, puis Servo (qui s'arrête proprement dans son Drop), puis le
+// contexte de rendu, puis la fenêtre.
 struct State {
     home: RefCell<Option<View>>,
     apps: RefCell<Vec<(u64, View)>>,
+    /// Le tampon commun des apps (un seul WebRender pour toutes) : une
+    /// WebView a toujours la taille de son tampon, et seule l'app du premier
+    /// plan y est visible.
+    apps_context: RefCell<Option<Rc<OffscreenRenderingContext>>>,
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
     window: Rc<Window>,
     bridge: Arc<Bridge>,
     /// Les apps ouvertes (seulement pour l'accueil, pas pour `--app`).
     views: Option<Arc<Views>>,
-    /// Le tampon commun des apps (un seul WebRender pour toutes) : une
-    /// WebView a toujours la taille de son tampon, et seule l'app du premier
-    /// plan y est visible.
-    apps_context: RefCell<Option<Rc<OffscreenRenderingContext>>>,
     /// L'app affichée au dernier tour, pour montrer et cacher les WebViews.
     shown: Cell<Option<u64>>,
     /// La zone des apps appliquée au dernier tour.
@@ -153,6 +153,8 @@ struct State {
     cursor: Cell<DevicePoint>,
     /// La cible d'un clic en cours : elle reçoit tout jusqu'au relâchement.
     grab: Cell<Option<Target>>,
+    /// La page sous la souris au dernier mouvement.
+    hovered: Cell<Target>,
     modifiers: Cell<ModifiersState>,
     /// Les touches de raccourci appuyées, dont on retient aussi le relâchement.
     suppressed: RefCell<Vec<winit::keyboard::PhysicalKey>>,
@@ -478,6 +480,14 @@ impl State {
                     Some(t) => (t, self.point_in(t, point)),
                     None => self.target_at(point),
                 };
+                // La page quittée l'apprend (sinon son survol reste collé).
+                let previous = self.hovered.replace(target);
+                if previous != target {
+                    self.send_to(
+                        previous,
+                        InputEvent::MouseLeftViewport(MouseLeftViewportEvent::default()),
+                    );
+                }
                 self.send_to(
                     target,
                     InputEvent::MouseMove(MouseMoveEvent::new(local.into())),
@@ -608,21 +618,55 @@ impl WebViewDelegate for ViewDelegate {
         }
     }
 
-    fn notify_crashed(&self, _: WebView, reason: String, _: Option<String>) {
-        match self.view {
-            Some(id) => eprintln!("hubio-shell : la vue {id} a planté : {reason}"),
-            None => eprintln!("hubio-shell : l'accueil a planté : {reason}"),
+    /// Le processus de contenu d'une page a planté : l'app est fermée (les
+    /// autres continuent) ; l'accueil est rechargé.
+    fn notify_crashed(&self, webview: WebView, reason: String, _: Option<String>) {
+        match (self.view, &self.views) {
+            (Some(id), Some(views)) => {
+                eprintln!("hubio-shell : l'app de la vue {id} a planté, fermée : {reason}");
+                views.close(id);
+            }
+            _ => {
+                eprintln!("hubio-shell : l'accueil a planté, rechargement : {reason}");
+                webview.reload();
+            }
+        }
+    }
+
+    /// Une page ne quitte pas son domaine : l'accueil reste dans `hubio://`,
+    /// une app dans ses propres fichiers (`hubio://app/<id>/`).
+    fn request_navigation(&self, _: WebView, request: NavigationRequest) {
+        let url = request.url.as_str();
+        let allowed = match self.bridge.window_identity() {
+            _ if !Bridge::is_hubio_url(url) => false,
+            _ if self.view.is_none() && self.views.is_some() => true,
+            (_, app_id) => url.starts_with(&format!("hubio://app/{app_id}/")),
+        };
+        if allowed {
+            request.allow();
+        } else {
+            eprintln!("hubio-shell : navigation refusée vers {url}");
+            request.deny();
         }
     }
 
     fn load_web_resource(&self, _webview: WebView, load: WebResourceLoad) {
         let url = load.request().url.as_str().to_owned();
-        if !Bridge::is_hubio_url(&url) {
-            // Le shell n'affiche que des pages de Hubio : pas de Web tiers.
+        // Le shell n'affiche que des pages de Hubio : pas de Web tiers (ni
+        // page, ni image, ni fetch), refusé ici plutôt que laissé au réseau.
+        // Les adresses locales (`data:`, `blob:`, `about:`) restent à Servo :
+        // il dessine les SVG en ligne par des `data:`.
+        let answer = if Bridge::is_hubio_url(&url) {
+            // Le pont de cette WebView : l'accueil, ou l'app qu'elle affiche.
+            self.bridge.handle(&url)
+        } else if ["data:", "blob:", "about:"]
+            .iter()
+            .any(|s| url.starts_with(s))
+        {
             return;
-        }
-        // Le pont de cette WebView : l'accueil, ou l'app qu'elle affiche.
-        let answer = self.bridge.handle(&url);
+        } else {
+            crate::bridge::BridgeResponse::forbidden("pas de Web tiers dans le shell")
+        };
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static(answer.content_type));
         // Les modules JavaScript (SvelteKit) sont chargés en mode CORS, et
@@ -732,6 +776,7 @@ impl ApplicationHandler<WakerEvent> for App {
             area: Cell::new(None),
             cursor: Cell::new(DevicePoint::new(0.0, 0.0)),
             grab: Cell::new(None),
+            hovered: Cell::new(Target::Home),
             modifiers: Cell::new(ModifiersState::empty()),
             suppressed: RefCell::new(Vec::new()),
         });
@@ -767,6 +812,7 @@ impl ApplicationHandler<WakerEvent> for App {
             if let App::Running(state) = std::mem::replace(self, App::Closed) {
                 state.apps.borrow_mut().clear();
                 state.home.borrow_mut().take();
+                state.apps_context.borrow_mut().take();
                 if Rc::strong_count(&state) > 1 {
                     eprintln!(
                         "hubio-shell : l'état est encore référencé, arrêt de Servo non garanti"

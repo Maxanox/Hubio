@@ -77,7 +77,13 @@ app cachée reste ouverte et garde son état.
   il relance `hubio-shell --content-process` pour chaque WebView. Le
   JavaScript d'une app ne tourne pas dans le processus du shell, et le
   plantage d'une app n'emporte pas les autres. `HUBIO_SERVO_SINGLE_PROCESS=1`
-  revient à un seul processus (pour déboguer).
+  revient à un seul processus (pour déboguer). Ces processus n'ont pas encore de bac à
+  sable : ils protègent des plantages (une app qui plante est fermée, les
+  autres continuent), pas d'un contenu malveillant.
+- **Pas de Web tiers.** Toute requête hors `hubio://` (sauf les adresses
+  locales `data:`, `blob:`, `about:`) reçoit un refus, et une page ne peut pas
+  naviguer hors de son domaine : l'accueil reste dans `hubio://`, une app
+  dans `hubio://app/<son id>/`.
 - **Le dessin.** L'accueil peint dans un tampon de la taille de la fenêtre,
   les apps dans un tampon commun de la taille de leur zone (une WebView a
   toujours la taille de son tampon, et seule l'app du premier plan y est
