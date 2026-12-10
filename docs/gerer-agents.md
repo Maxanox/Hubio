@@ -39,6 +39,22 @@ inconnus. Les droits sont ceux que l'utilisateur donne ; chaque action passe
 ensuite par la politique d'autonomie, comme pour un agent du système. Hubio
 peut confier un thread à un agent de l'utilisateur dès sa création.
 
+## Par un agent : des capabilities
+
+Créer, modifier et supprimer un agent sont des capabilities,
+`agent:<id>:create|update|delete` (`agent:new:create` pour une création, le
+cœur choisissant l'identifiant). Un agent qui les détient appelle les outils
+`agent_create`, `agent_update` (seuls les champs donnés changent) et
+`agent_delete`. Le cœur passe alors par les mêmes méthodes que l'interface,
+donc les mêmes contrôles. La politique par défaut est toujours « demander »
+pour le type `agent` : l'utilisateur voit l'agent proposé (nom, instructions,
+outils, droits) et approuve avant qu'il existe. Une règle de `policy.toml`
+peut changer ce défaut. Un agent créé par un agent reçoit d'office
+`model:local:invoke`.
+
+Hubio, l'agent natif, détient `agent:*:create`, `agent:*:update` et
+`agent:*:delete` : « fais un agent qui raconte des blagues » suffit.
+
 ## Lancement, sans redémarrage
 
 - Un agent déclaratif relit son manifeste et ses instructions **à chaque

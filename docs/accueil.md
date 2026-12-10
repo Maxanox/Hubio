@@ -101,8 +101,21 @@ Les quatre dernières passent par la socket de contrôle du compositeur (voir
 ## Essayer
 
 ```bash
-cargo dev demo compositor   # ou : scripts/demo.sh compositeur
+cargo dev demo compositor                 # modèle simulé : quelques demandes connues
+cargo dev demo compositor --model gemma   # vrai modèle local (Gemma 4 E2B)
 ```
+
+Avec `--model gemma`, `scripts/modele-local.sh` lance `llama-server`
+(celui du PATH, sinon la dernière version précompilée de llama.cpp,
+téléchargée dans `~/.cache/hubio/llama.cpp`) avec Gemma 4 E2B en Q4_0
+(environ 2,8 Go, téléchargé par llama-server la première fois). Journal :
+`/tmp/hubio-demo/llama.log`. `HUBIO_GGUF` change de modèle (dépôt
+Hugging Face `org/nom:quant` ou fichier `.gguf`), `LLAMA_ARGS` ajoute des
+options (`-ngl 99` avec un GPU).
+
+Le modèle simulé sait : répondre à une salutation, ranger les
+téléchargements, créer l'agent d'exemple (« fais un agent qui raconte des
+blagues ») puis lui confier « raconte une blague ».
 
 Sous WSL2, la démo passe d'elle-même en rendu logiciel (`LIBGL_ALWAYS_SOFTWARE=1`). Hors du compositeur (shell
 seul dans une fenêtre), le lanceur ouvre bien les apps, mais le basculeur est

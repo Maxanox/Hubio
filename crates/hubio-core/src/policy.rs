@@ -55,8 +55,16 @@ pub fn default_for_action(action: &str) -> Decision {
 ///   autorisée : seul un orchestrateur la déclare, lancer un thread ne
 ///   touche à rien, et l'agent qui le reçoit agit avec ses propres droits et
 ///   les approbations de l'utilisateur. Une tâche non fiable ne délègue
-///   jamais (règle 3 des étiquettes).
+///   jamais (règle 3 des étiquettes) ;
+/// - créer, modifier ou supprimer un agent de l'utilisateur
+///   (`agent:<id>:create|update|delete`, outils `agent_*`) : toujours
+///   « demander », suppression comprise (l'utilisateur voit l'agent proposé
+///   avant qu'il existe ; une suppression ne touche pas aux fichiers et
+///   l'historique reste).
 pub fn default_for(capability: &Capability) -> Decision {
+    if capability.kind() == "agent" {
+        return Decision::Ask;
+    }
     let invoke = capability.action() == "invoke";
     if (capability.kind() == "model" && capability.scope() == "local" && invoke)
         || (capability.kind() == "tool" && invoke)

@@ -29,6 +29,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hubio_manifest::{Capability, ComponentId, Manifest};
+use hubio_tools::agent::{AgentChange, AgentRef, AgentSpec, CREATE_TOOL, DELETE_TOOL, UPDATE_TOOL};
 use hubio_tools::plan::{PLAN_TOOL, Plan};
 use hubio_tools::task::{AGENTS_TOOL, DELEGATE_TOOL, Delegate};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
@@ -695,7 +696,10 @@ impl Core {
     }
 
     fn is_core_tool(&self, name: &str) -> bool {
-        name == AGENTS_TOOL || name == DELEGATE_TOOL
+        matches!(
+            name,
+            AGENTS_TOOL | DELEGATE_TOOL | CREATE_TOOL | UPDATE_TOOL | DELETE_TOOL
+        )
     }
 
     /// Exécute un outil d'orchestration, sous verrou : il ne touche qu'à
@@ -758,6 +762,79 @@ impl Core {
                 Ok(json_output(
                     json!({"thread": id, "agent": agent, "budget": limits.actions, "state": "running"}),
                 ))
+            }
+            // Gérer les agents : les mêmes méthodes, et donc les mêmes
+            // contrôles, que pour l'utilisateur (module `agents`).
+            CREATE_TOOL | UPDATE_TOOL | DELETE_TOOL => {
+                let peer = crate::identity::Peer::Agent(caller.clone());
+                let invalid = |e: anyhow::Error| ToolError::Invalid(format!("{e:#}"));
+                let caps = |list: &[String]| -> Result<Vec<Capability>, ToolError> {
+                    let mut out = list
+                        .iter()
+                        .map(|c| {
+                            c.trim()
+                                .parse::<Capability>()
+                                .map_err(|e| ToolError::Invalid(format!("droit « {c} » : {e}")))
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if !out.iter().any(|c| c.kind() == "model") {
+                        out.push("model:local:invoke".parse().expect("valide"));
+                    }
+                    Ok(out)
+                };
+                let summary = |d: &Value| {
+                    let m = &d["manifest"];
+                    json!({"agent": m["id"], "name": m["name"], "version": m["version"],
+                           "tools": m["agent"]["tools"], "capabilities": m["capabilities"]})
+                };
+                match ticket.tool.name() {
+                    CREATE_TOOL => {
+                        let s = AgentSpec::parse(&ticket.arguments)?;
+                        let draft = crate::protocol::AgentDraft {
+                            name: s.name,
+                            instructions: s.instructions,
+                            capabilities: caps(&s.capabilities)?,
+                            tools: s.tools,
+                            provides: s.provides,
+                            tier: "small".into(),
+                            plan: "never".into(),
+                            turns: 15,
+                        };
+                        let d = self.create_agent(&peer, draft).map_err(invalid)?;
+                        Ok(json_output(summary(&d)))
+                    }
+                    UPDATE_TOOL => {
+                        let c = AgentChange::parse(&ticket.arguments)?;
+                        let id: ComponentId = c.agent.parse().map_err(|_| {
+                            ToolError::Invalid(format!("agent invalide : {}", c.agent))
+                        })?;
+                        let mut draft = self.draft_of(&id).map_err(invalid)?;
+                        if let Some(v) = c.name {
+                            draft.name = v;
+                        }
+                        if let Some(v) = c.instructions {
+                            draft.instructions = v;
+                        }
+                        if let Some(v) = c.tools {
+                            draft.tools = v;
+                        }
+                        if let Some(v) = c.capabilities {
+                            draft.capabilities = caps(&v)?;
+                        }
+                        if let Some(v) = c.provides {
+                            draft.provides = v;
+                        }
+                        let d = self.update_agent(&peer, id, draft).map_err(invalid)?;
+                        Ok(json_output(summary(&d)))
+                    }
+                    _ => {
+                        let r = AgentRef::parse(&ticket.arguments)?;
+                        let id: ComponentId = r.agent.parse().map_err(|_| {
+                            ToolError::Invalid(format!("agent invalide : {}", r.agent))
+                        })?;
+                        Ok(json_output(self.delete_agent(&peer, id).map_err(invalid)?))
+                    }
+                }
             }
             other => Err(ToolError::Failed(format!(
                 "outil du cœur inconnu : {other}"
@@ -1037,6 +1114,96 @@ mod tests {
         drop(core);
         let core = open(&f);
         assert_eq!(core.task(child).unwrap().parent, Some(parent));
+    }
+
+    /// Hubio crée, modifie et supprime un agent : chaque fois l'accord de
+    /// l'utilisateur, puis les mêmes contrôles que depuis l'interface.
+    #[test]
+    fn hubio_gere_les_agents_avec_accord() {
+        let f = fixture();
+        let mut core = open(&f);
+        let agents = f.home.parent().unwrap().join("agents");
+        core.load_user_agents(&agents).unwrap();
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let task = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Fais un agent qui raconte des blagues", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let call = |core: &mut Core, op: &str, name: &str, args: Value| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "demande de l'utilisateur"}}),
+            )
+        };
+        let approve = |core: &mut Core, r: &Value| {
+            let request = r["request"].as_u64().unwrap();
+            run(
+                core,
+                &Peer::User,
+                json!({"method": "resolve", "params": {"request": request, "decision": "once"}}),
+            );
+        };
+        let create = json!({"name": "Conteur de blagues", "instructions": "Raconte une blague courte.", "provides": ["task:tell-jokes"]});
+
+        // Demander, puis approuver : l'agent existe, avec un modèle.
+        let first = call(&mut core, "1", CREATE_TOOL, create.clone());
+        assert_eq!(first["status"], "pending", "{first}");
+        assert!(!agents.join("user.conteur-de-blagues").exists());
+        approve(&mut core, &first);
+        let done = call(&mut core, "1", CREATE_TOOL, create);
+        assert_eq!(done["status"], "done", "{done}");
+        let out: Value = serde_json::from_str(done["output"]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(out["agent"], "user.conteur-de-blagues");
+        assert!(
+            out["capabilities"]
+                .to_string()
+                .contains("model:local:invoke")
+        );
+        assert!(agents.join("user.conteur-de-blagues/AGENTS.md").is_file());
+        // Hubio peut aussitôt lui confier un thread.
+        let listed = call(&mut core, "2", AGENTS_TOOL, json!({}));
+        assert!(
+            listed["output"]["content"]
+                .as_str()
+                .unwrap()
+                .contains("user.conteur-de-blagues")
+        );
+
+        // Modifier : seulement les instructions.
+        let up = json!({"agent": "user.conteur-de-blagues", "instructions": "Deux blagues."});
+        let r = call(&mut core, "3", UPDATE_TOOL, up.clone());
+        assert_eq!(r["status"], "pending", "{r}");
+        approve(&mut core, &r);
+        let r = call(&mut core, "3", UPDATE_TOOL, up);
+        assert_eq!(r["status"], "done", "{r}");
+        let d = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "get_component", "params": {"id": "user.conteur-de-blagues"}}),
+        );
+        assert_eq!(d["instructions"], "Deux blagues.");
+        assert_eq!(d["manifest"]["provides"], json!(["task:tell-jokes"]));
+
+        // Un agent du système : demandé, approuvé, mais refusé par le cœur.
+        let sys = json!({"agent": "org.hubio.file-sorter"});
+        let r = call(&mut core, "4", DELETE_TOOL, sys.clone());
+        approve(&mut core, &r);
+        let r = call(&mut core, "4", DELETE_TOOL, sys);
+        assert_eq!(r["output"]["is_error"], true, "{r}");
+        assert!(r["output"]["content"].as_str().unwrap().contains("système"));
+
+        // Supprimer, après accord.
+        let del = json!({"agent": "user.conteur-de-blagues"});
+        let r = call(&mut core, "5", DELETE_TOOL, del.clone());
+        assert_eq!(r["status"], "pending", "{r}");
+        approve(&mut core, &r);
+        let r = call(&mut core, "5", DELETE_TOOL, del);
+        assert_eq!(r["status"], "done", "{r}");
+        assert!(!agents.join("user.conteur-de-blagues").exists());
     }
 
     /// Un agent qui n'est pas orchestrateur ne voit pas ces outils.
