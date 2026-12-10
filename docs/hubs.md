@@ -122,8 +122,9 @@ canal d'injection d'une tâche à l'autre. Limite connue : l'étiquette
 Mise en page validée par Maxence le 10 décembre 2026 (maquette
 `paradigmes/g2b`). L'accueil (`/`) montre **Tes hubs** sous Hubio : une
 carte par hub, avec le nombre de ressources, ce qui tourne et les accords
-qui attendent ; « Nouveau » en crée un. Le lanceur (la grille des apps) et le
-basculeur restent tels quels.
+qui attendent ; « Nouveau » en crée un. Depuis l'étape 3, les apps ne sont
+plus sur l'accueil mais sur une seconde page, **Apps** (voir plus bas) ; le
+basculeur reste tel quel.
 
 La page d'un hub (`/hub?id=<id>`) :
 
@@ -134,7 +135,7 @@ La page d'un hub (`/hub?id=<id>`) :
 | Vue d'ensemble | Des blocs sur tout l'écran, dans une grille (voir plus bas) |
 | Accords sur place | Une demande d'accord d'une tâche du hub s'affiche **sur la ressource qu'elle touche**, en pointillés ambre : Autoriser, Dans ce hub (`for_hub`), Voir (le fil du thread), Refuser. Une pastille ambre marque l'onglet de la ressource, et un rappel « N choses attendent ton accord dans ce hub » flotte au-dessus de la barre d'intention |
 | Barre d'intention | Flottante en bas : « Demande quelque chose dans ce hub… ». Elle déplie au-dessus d'elle la **conversation du hub** (Échap la replie) ou se garde ouverte en colonne à droite |
-| Onglet d'une app | L'app s'ouvre dans la zone sous les onglets, dans le même moteur (sa propre vue, isolée) ; la barre d'intention reste visible dessous, la conversation se range à droite le temps de l'app. Le clavier suit le dernier clic : un clic dans la barre d'intention lui donne la frappe sans cacher l'app. Un onglet de fichier ou de note montre son aperçu en pleine page (« Ouvrir dans Notes » pour une note) |
+| Onglet d'une app | L'app s'ouvre dans la zone sous les onglets, dans le même moteur (sa propre vue, isolée) ; la barre d'intention reste visible dessous, la conversation se range à droite le temps de l'app. Le clavier suit le dernier clic : un clic dans la barre d'intention lui donne la frappe sans cacher l'app. Une app qui sait servir de vue dans un hub s'y ouvre **comme vue du hub** (étape 3) ; un onglet de note s'ouvre dans Notes, la note seule ; un onglet de fichier ou de dossier montre son aperçu en pleine page |
 
 ![La page d'un hub rendue par Servo : les blocs, un accord en pointillés sur le dossier Notes, le rappel et la barre d'intention](img/hub-accords-sur-place-servo-2026-12-10.webp)
 
@@ -148,8 +149,9 @@ La page d'un hub (`/hub?id=<id>`) :
    accord). Absente, l'interface propose un gabarit tiré des membres : un
    bloc par fichier ou note (trois au plus, sinon une liste), les threads,
    puis les apps et les agents.
-3. **Les vues** : les apps (et bientôt leurs vues déclarées, étape 3),
-   chacune dans sa vue isolée, sans accès au hub autre que ses droits.
+3. **Les vues** : les apps, chacune dans sa vue isolée. Une app qui le
+   déclare s'ouvre comme vue du hub, avec des droits réduits au hub
+   (étape 3, plus bas).
 
 Un bloc : `{"kind", "member"?, "size"}`.
 
@@ -198,6 +200,92 @@ comme des données citées). C'est le cœur qui décide de ce qui est rendu :
 Seul un agent qui converse (un orchestrateur) reçoit ce rappel, et
 seulement pour une demande de l'utilisateur, pas pour un thread.
 
+## Les apps et les hubs (étape 3)
+
+Modèle retenu avec Maxence le 10 décembre 2026 : **l'unité reste l'app**.
+
+- Toute app s'ouvre **seule**, en plein écran, avec sa portée normale
+  (Notes seule = toutes les notes de `~/Documents/Notes`). Jeux, streaming,
+  apps Linux invitées n'ont rien à déclarer.
+- **Certaines** apps déclarent en plus, dans leur manifeste, qu'elles savent
+  servir de **vue dans un hub** : la table `[hub]`, avec les types de
+  ressources qu'elles y ouvrent.
+
+```toml
+[hub]
+opens = ["note"]   # note, file
+```
+
+- Deux formats seulement : l'**aperçu** (la carte de la vue d'ensemble,
+  facultatif : sans aperçu fourni par l'app, le cadre dessine la carte par
+  défaut, comme aujourd'hui pour une note) et la **vue ouverte**, une seule
+  page responsive qui s'adapte à la moitié ou au plein écran.
+
+### Une app ouverte dans un hub
+
+L'accueil ouvre l'app avec `hubio://shell/launch?id=<app>&hub=<hub>`
+(et `&open=<chemin>` pour une ressource seule). Le shell crée une **vue à
+part** (la même app seule et dans un hub, ou sur deux notes, fait deux
+vues) et lui donne un pont qui porte le hub : c'est le pont, pas la page,
+qui le dit au cœur (`app_tool` avec `hub`). La page le lit dans son adresse
+(`?hub=…&open=…`) pour l'affichage seulement.
+
+Le cœur réduit alors les droits de l'app aux ressources du hub :
+
+- chaque capability exigée par l'appel doit être couverte **à la fois** par
+  le manifeste de l'app **et** par un membre du hub d'un type que l'app
+  ouvre (un dossier couvre ce qu'il contient) ; pas d'outil d'un composant
+  WASM dans un hub ;
+- seule exception, `fs_write` (qui crée un fichier neuf et n'écrase jamais)
+  peut écrire hors du hub, dans les droits déclarés de l'app : le fichier
+  est alors **rangé dans le hub**, sauf si un autre hub le contient déjà
+  (au nom de l'app, qui agit pour
+  l'utilisateur : le hub ne devient pas « écrit par un agent ») ;
+- un membre mis à la corbeille (`fs_trash`) sort du hub ; un membre ne se
+  déplace pas (`fs_move`) depuis une vue de hub ;
+- une note ne couvre qu'elle-même ; un dossier (`file`) couvre ce qu'il
+  contient ;
+- un refus dû au hub, ou à une règle de l'utilisateur, est audité au nom de
+  l'app, avec le hub ;
+- `open` ne sert qu'à l'affichage : une vue « note seule » a les droits de
+  l'app sur tout le hub.
+
+Hors d'un hub aussi, une note mise à la corbeille par une app sort des hubs
+où elle était rangée.
+
+`hubio://system/hub` donne à l'app le nom du hub et ses seules ressources
+d'un type qu'elle ouvre (`app_hub`) ; rien pour une app ouverte seule.
+
+Notes est la première : dans un hub, sa liste montre les notes du hub, une
+note créée y est rangée, et l'onglet d'une note l'ouvre seule, sans la
+liste (l'onglet porte le nom de la note, jamais celui de l'app).
+
+### La page Apps et l'app seule
+
+L'accueil par défaut reste les hubs et le champ d'intention, sans grille
+d'apps. La barre système porte deux pages d'entrée, **Hubs** et **Apps**.
+`/apps` présente les apps en galerie, comme l'écran d'apps d'un téléphone
+(une grille d'icônes, une recherche), pas comme un bureau : ni fenêtres, ni
+fichiers posés, ni barre des tâches. Une pastille marque les apps qui savent
+servir de vue dans un hub ; les pages du système (Agents, Composants,
+Réglages, Activité) ont la marque de Hubio ; « Créer une app » prépare la
+demande à Hubio. Toucher une app ouvre `/app?id=<app>` : une barre fine
+« Apps › Notes », puis l'app seule dans tout le reste de l'écran.
+
+![La galerie des apps rendue par Servo](img/apps-galerie-servo-2026-12-10.webp)
+
+### La barre d'intention se centre sur le contenu
+
+Règle de Maxence : la barre flottante se centre dans **la boîte du
+contenu** (la colonne où l'on lit ou écrit), pas sur toute la largeur de
+l'écran. Une page du cadre marque cette boîte (`data-boite` : la grille des
+blocs, la colonne de lecture) ; une app la déclare
+(`hubio://system/content-box?x=&width=`, en pixels de sa vue), et le shell
+la rend à l'accueil dans `hubio://shell/windows` (`content`). Dans Notes, la
+barre se centre sous l'éditeur, pas sous la liste et l'éditeur.
+
+![Notes dans un hub : la note seule, la barre centrée sous la colonne de lecture](img/hub-note-dans-notes-servo-2026-12-10.webp)
+
 ## Choix provisoires (points encore ouverts)
 
 - Appartenance multiple : non pour les fichiers, notes et vues ; oui pour
@@ -206,7 +294,11 @@ seulement pour une demande de l'utilisateur, pas pour un thread.
   hub reste possible, et les pages Agents, Composants et Réglages ne
   changent pas.
 - Un agent n'a pas besoin d'être membre d'un hub pour y travailler.
-- Lanceur et basculeur : inchangés (la suppression reste à trancher).
+- Le lanceur (la grille d'apps de l'accueil) est devenu la page **Apps** ;
+  le basculeur reste (sa suppression reste à trancher).
+- Aperçu fourni par l'app (carte déclarative ou sur mesure) : pas encore ;
+  le cadre dessine la carte par défaut.
+- Une app générée ne déclare pas encore de table `[hub]`.
 - Le mot : **Hub** à l'écran (« ton hub Lisbonne »), `hub` dans le code,
   choisi par Maxence le 10 décembre 2026 (provisoirement `context` dans la
   PR 59).

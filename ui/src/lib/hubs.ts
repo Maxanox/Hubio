@@ -134,6 +134,35 @@ export function memberApp(m: HubMember): string | null {
 	return null;
 }
 
+/** Vrai si la capability `fs:<portée>:<action>` couvre `action` sur `path`
+ *  (même règle que le cœur : la portée, ou dessous en coupant sur `/`). */
+export function fsCovers(capability: string, path: string, action: string): boolean {
+	if (!capability.startsWith('fs:')) return false;
+	const fin = capability.lastIndexOf(':');
+	const scope = capability.slice(3, fin);
+	const act = capability.slice(fin + 1);
+	if (act !== '*' && act !== action) return false;
+	if (scope === '*' || scope === path) return true;
+	const base = scope.replace(/\/+$/, '');
+	return path.startsWith(base + '/');
+}
+
+/** L'app qui ouvre cette ressource (note, fichier) comme vue d'un hub : une
+ *  app dont la table [hub] du manifeste cite son type. Notes d'abord pour
+ *  une note. `null` : le cadre la montre lui-même (aperçu). */
+export function hubViewer(
+	m: HubMember,
+	apps: { id: string; hub?: { opens: string[] } | null; rights?: { capability: string; granted: boolean }[] }[]
+): string | null {
+	if (m.kind !== 'note' && m.kind !== 'file') return null;
+	// Seulement une app qui peut lire la ressource (ses droits accordés) :
+	// sinon le cadre la montre lui-même.
+	const lit = (a: (typeof apps)[number]) =>
+		(a.rights ?? []).some((r) => r.granted && fsCovers(r.capability, m.target, 'read'));
+	const capables = apps.filter((a) => a.hub?.opens.includes(m.kind) && lit(a));
+	return (capables.find((a) => a.id === 'org.hubio.notes') ?? capables[0])?.id ?? null;
+}
+
 export const sameMember = (a?: HubMember, b?: HubMember) =>
 	!!a && !!b && a.kind === b.kind && a.target === b.target;
 

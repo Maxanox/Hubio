@@ -14,6 +14,25 @@ export interface WindowInfo {
 	/** Une app Linux invitée, dans sa fenêtre Wayland. */
 	guest?: boolean;
 	focused: boolean;
+	/** Ouverte comme vue de ce hub (droits réduits au hub). */
+	hub?: string;
+	/** La ressource ouverte seule (une note du hub). */
+	open?: string;
+	/** La colonne où l'on lit ou écrit, que l'app déclare (pixels CSS de sa vue). */
+	content?: { x: number; width: number };
+}
+
+/** Où ouvrir une app : seule (rien), ou comme vue d'un hub, sur une ressource. */
+export interface LaunchIn {
+	hub?: string;
+	open?: string;
+}
+
+/** La vue déjà ouverte pour cette app à cet endroit, s'il y en a une. */
+export function findView(windows: WindowInfo[], app: string, where: LaunchIn = {}): WindowInfo | undefined {
+	return windows.find(
+		(w) => !w.home && w.app_id === app && (w.hub ?? '') === (where.hub ?? '') && (w.open ?? '') === (where.open ?? '')
+	);
 }
 
 export interface SystemInfo {
@@ -37,8 +56,14 @@ async function call(action: string, id?: string | number, query = ''): Promise<a
 
 export const shell = {
 	system: async (): Promise<SystemInfo> => (await call('system')).result,
-	/** Ouvre l'app au premier plan (ou la ramène devant) ; renvoie sa vue. */
-	launch: async (id: string): Promise<number> => (await call('launch', id)).result.view,
+	/** Ouvre l'app au premier plan (ou la ramène devant) ; renvoie sa vue.
+	 *  Avec `hub`, comme vue de ce hub (l'app doit le savoir : table [hub]). */
+	launch: async (id: string, where: LaunchIn = {}): Promise<number> => {
+		let query = '?id=' + encodeURIComponent(id);
+		if (where.hub) query += '&hub=' + encodeURIComponent(where.hub);
+		if (where.hub && where.open) query += '&open=' + encodeURIComponent(where.open);
+		return (await call('launch', undefined, query)).result.view;
+	},
 	/** Les apps ouvertes, l'accueil compris. */
 	windows: async (): Promise<{ available: boolean; windows: WindowInfo[] }> => {
 		const body = await call('windows');

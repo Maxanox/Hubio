@@ -62,6 +62,25 @@ provides = []
   le moins possible : Notes ne peut ni lire `~/Documents`, ni toucher à
   `~/Downloads`.
 
+### Servir de vue dans un hub (facultatif)
+
+Une app peut déclarer qu'elle sait aussi s'ouvrir **dans un hub**, avec des
+droits réduits aux ressources du hub :
+
+```toml
+[hub]
+opens = ["note"]   # les types de ressources qu'elle ouvre : note, file
+```
+
+Sans cette table, l'app s'ouvre seule, en plein écran, avec sa portée
+normale : c'est le cas de la plupart des apps (jeux, lecteurs, apps Linux
+invitées). Avec elle, l'accueil peut l'ouvrir depuis un hub
+(`hubio://app/<id>/<entrée>?hub=<hub>`, et `&open=<chemin>` pour une
+ressource seule). Le pont de sa vue porte alors le hub, et le cœur n'accepte
+que les appels sur les ressources du hub dont l'app ouvre le type (et que
+son manifeste couvre) ; un fichier créé par `fs_write` est rangé dans le
+hub. Voir [hubs.md](hubs.md#les-apps-et-les-hubs-étape-3).
+
 ## 2. Les adresses d'une fenêtre d'app
 
 | Adresse | Ce qu'elle fait |
@@ -69,6 +88,8 @@ provides = []
 | `hubio://app/<son id>/<fichier>` | Ses propres fichiers (HTML, CSS, JS, images) |
 | `hubio://api/<outil>?params=<JSON encodé>` | Un outil de fichiers, exécuté par le cœur |
 | `hubio://theme/hubio.css` | Le thème de Hubio, le même pour toutes les fenêtres (voir plus bas) |
+| `hubio://system/hub` | Le hub dont l'app est la vue (nom, ressources qu'elle ouvre), ou `null` |
+| `hubio://system/content-box?x=&width=` | Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de la vue) : la barre d'intention s'y centre |
 
 Tout le reste est refusé : les méthodes du cœur (`hubio://core/…`), la
 session de l'accueil (`hubio://shell/…`), l'interface (`hubio://ui/…`) et les

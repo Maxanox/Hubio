@@ -66,6 +66,27 @@ const PREVIEW_ENTRIES: usize = 30;
 /// Un fichier, une note ou une vue n'appartiennent qu'à un seul hub ;
 /// une app ou un agent servent dans plusieurs. Le seul endroit à changer si
 /// l'utilisateur veut l'appartenance multiple.
+/// Le nom d'un type de membre, tel qu'une table `[hub]` l'écrit.
+pub fn kind_name(kind: MemberKind) -> &'static str {
+    match kind {
+        MemberKind::File => "file",
+        MemberKind::Note => "note",
+        MemberKind::App => "app",
+        MemberKind::View => "view",
+        MemberKind::Agent => "agent",
+    }
+}
+
+/// Ce que devient le hub après un appel réussi d'une app ouverte dedans.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum HubFollowUp {
+    None,
+    /// Un fichier neuf, créé par `fs_write`, à ranger dans le hub.
+    Add(HubMember),
+    /// Un membre mis à la corbeille, à retirer du hub.
+    Remove(HubMember),
+}
+
 pub fn exclusive(kind: MemberKind) -> bool {
     matches!(kind, MemberKind::File | MemberKind::Note | MemberKind::View)
 }
@@ -584,6 +605,19 @@ impl Core {
         id: &str,
         member: &HubMember,
     ) -> anyhow::Result<Value> {
+        self.add_member(actor, id, member, actor != "user")
+    }
+
+    /// Range `member` dans le hub `id`. `by_agent` : l'ajout vient d'un
+    /// agent (le hub devient « écrit par un agent »). Une app qui agit pour
+    /// l'utilisateur n'est pas un agent.
+    fn add_member(
+        &mut self,
+        actor: &str,
+        id: &str,
+        member: &HubMember,
+        by_agent: bool,
+    ) -> anyhow::Result<Value> {
         let member = self.check_member(member)?;
         let c = self.hub(id)?;
         if c.members
@@ -617,7 +651,6 @@ impl Core {
             added_ms: now_ms(),
             added_by: actor.to_owned(),
         };
-        let by_agent = actor != "user";
         self.change_hub(id, |c| {
             c.members.push(entry);
             c.agent_written |= by_agent;
@@ -998,6 +1031,177 @@ impl Core {
             json!({"type": "hub_revoked", "hub": id, "component": component, "capability": capability}),
         )?;
         self.get_hub(id)
+    }
+
+    // ---- Une app ouverte comme vue d'un hub ---------------------------------
+
+    /// Le manifeste de l'app, s'il déclare une table `[hub]`, et le hub.
+    fn app_in_hub(
+        &self,
+        app: &ComponentId,
+        hub: &str,
+    ) -> anyhow::Result<(hubio_manifest::HubSection, &Hub)> {
+        let section = self
+            .components
+            .get(app)
+            .and_then(|m| m.hub.clone())
+            .ok_or_else(|| {
+                anyhow::anyhow!("{app} ne sait pas servir de vue dans un hub (pas de table [hub])")
+            })?;
+        Ok((section, self.hub(hub)?))
+    }
+
+    /// `app_hub` (pour le pont d'une app ouverte dans un hub) : le nom du hub
+    /// et ses ressources que l'app ouvre, rien d'autre (ni threads, ni
+    /// agents, ni autres membres).
+    pub fn app_hub(&self, app: &ComponentId, hub: &str) -> anyhow::Result<Value> {
+        let (section, c) = self.app_in_hub(app, hub)?;
+        // Seulement ce que l'app peut lire (ses droits accordés).
+        let granted = self.app_granted(app);
+        let readable = |target: &str| {
+            Capability::new("fs", target, "read")
+                .is_ok_and(|want| granted.iter().any(|g| g.covers(&want)))
+        };
+        let members: Vec<Value> = c
+            .members
+            .iter()
+            .filter(|m| section.opens(kind_name(m.kind)) && readable(&m.target))
+            .map(|m| json!({"kind": m.kind, "target": m.target, "added_ms": m.added_ms}))
+            .collect();
+        Ok(json!({"id": c.id, "name": c.name, "opens": section.opens, "members": members}))
+    }
+
+    /// Vérifie qu'un appel d'outil d'une app ouverte dans le hub `hub` reste
+    /// dans les ressources du hub dont elle ouvre le type. Chaque capability
+    /// exigée doit être couverte par l'un de ces membres (un dossier couvre
+    /// ce qu'il contient). Seule exception : `fs_write`, qui crée un fichier
+    /// neuf (il n'écrase jamais), peut écrire hors du hub, dans la limite des
+    /// droits déclarés de l'app ; le fichier est alors rangé dans le hub.
+    /// Rend ce qu'il faut faire du hub après un appel réussi.
+    pub(crate) fn check_app_in_hub(
+        &self,
+        app: &ComponentId,
+        hub: &str,
+        name: &str,
+        required: &[Capability],
+    ) -> anyhow::Result<HubFollowUp> {
+        let (section, c) = self.app_in_hub(app, hub)?;
+        let members: Vec<&Member> = c
+            .members
+            .iter()
+            .filter(|m| matches!(m.kind, MemberKind::File | MemberKind::Note))
+            .filter(|m| section.opens(kind_name(m.kind)))
+            .collect();
+        // Un dossier (`file`) couvre ce qu'il contient ; une note, elle seule.
+        let covers = |m: &Member, cap: &Capability| match m.kind {
+            MemberKind::Note => m.target == cap.scope(),
+            _ => Capability::new("fs", &m.target, cap.action()).is_ok_and(|g| g.covers(cap)),
+        };
+        let covered = |cap: &Capability| members.iter().any(|m| covers(m, cap));
+        let mut follow = HubFollowUp::None;
+        for cap in required {
+            anyhow::ensure!(
+                cap.kind() == "fs",
+                "dans un hub, une app n'utilise que des outils de fichiers ({cap} refusé)"
+            );
+            if covered(cap) {
+                // Un membre lui-même mis à la corbeille quitte le hub ; un
+                // membre déplacé y laisserait un chemin mort. Seulement pour
+                // la source (pas la destination d'un déplacement).
+                let exact = members.iter().find(|m| m.target == cap.scope());
+                if let Some(m) = exact {
+                    match (name, cap.action()) {
+                        ("fs_trash", "delete") => {
+                            follow = HubFollowUp::Remove(HubMember {
+                                kind: m.kind,
+                                target: m.target.clone(),
+                            })
+                        }
+                        ("fs_move", "move") => anyhow::bail!(
+                            "dans un hub, {} ne se déplace pas : retire-le du hub d'abord",
+                            m.target
+                        ),
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            if name == "fs_write" && cap.action() == "write" && required.len() == 1 {
+                let note = cap.scope().ends_with(".md") || cap.scope().ends_with(".markdown");
+                let kind = if note && section.opens("note") {
+                    MemberKind::Note
+                } else if section.opens("file") {
+                    MemberKind::File
+                } else {
+                    anyhow::bail!(
+                        "dans le hub « {} », {app} ne peut créer que des notes Markdown",
+                        c.name
+                    )
+                };
+                anyhow::ensure!(
+                    c.members.len() < MAX_MEMBERS,
+                    "le hub {hub} a déjà {MAX_MEMBERS} membres"
+                );
+                // Ni la même cible, ni un dossier d'un autre hub qui la
+                // contient : le fichier n'appartiendrait plus à un seul hub.
+                // (Un dossier de ce hub-ci qui la contient, oui.)
+                anyhow::ensure!(
+                    !self.hubs.hubs.values().filter(|o| o.id != c.id).any(|o| o.members.iter().any(|m| {
+                        matches!(m.kind, MemberKind::File | MemberKind::Note)
+                            && (m.target == cap.scope() || covers(m, cap))
+                    })),
+                    "{} existe déjà dans un hub",
+                    cap.scope()
+                );
+                follow = HubFollowUp::Add(HubMember {
+                    kind,
+                    target: cap.scope().to_owned(),
+                });
+                continue;
+            }
+            anyhow::bail!(
+                "{} n'est pas dans le hub « {} » : dans un hub, {app} ne voit que ses ressources",
+                cap.scope(),
+                c.name
+            );
+        }
+        Ok(follow)
+    }
+
+    /// Une app ouverte seule a mis `target` à la corbeille : le fichier quitte
+    /// les hubs où il était rangé tel quel (pas de membre mort).
+    pub(crate) fn forget_trashed(&mut self, app: &ComponentId, target: &str) -> anyhow::Result<()> {
+        let found: Vec<(String, HubMember)> = self
+            .hubs
+            .hubs
+            .values()
+            .flat_map(|c| {
+                c.members
+                    .iter()
+                    .filter(|m| matches!(m.kind, MemberKind::File | MemberKind::Note) && m.target == target)
+                    .map(|m| (c.id.clone(), HubMember { kind: m.kind, target: m.target.clone() }))
+            })
+            .collect();
+        for (hub, m) in found {
+            self.remove_from_hub(app.as_str(), &hub, &m)?;
+        }
+        Ok(())
+    }
+
+    /// Après un appel réussi d'une app dans un hub : range le fichier créé,
+    /// ou retire le membre mis à la corbeille. Au nom de l'app, qui agit pour
+    /// l'utilisateur (le hub ne devient pas « écrit par un agent »).
+    pub(crate) fn apply_hub_follow_up(
+        &mut self,
+        app: &ComponentId,
+        hub: &str,
+        follow: HubFollowUp,
+    ) -> anyhow::Result<()> {
+        match follow {
+            HubFollowUp::None => Ok(()),
+            HubFollowUp::Add(m) => self.add_member(app.as_str(), hub, &m, false).map(|_| ()),
+            HubFollowUp::Remove(m) => self.remove_from_hub(app.as_str(), hub, &m).map(|_| ()),
+        }
     }
 
     /// Exécute un outil `hub_*` pour un agent, après la politique.
@@ -1452,6 +1656,138 @@ mod tests {
 
     /// L'aperçu d'un fichier ou d'une note du hub : le début du texte, les
     /// entrées d'un dossier ; rien pour ce qui n'est pas dans le hub, et
+    /// Une app ouverte comme vue d'un hub ne voit que les ressources du hub
+    /// dont elle ouvre le type ; une note créée y est rangée, une note mise
+    /// à la corbeille en sort.
+    #[test]
+    fn une_app_dans_un_hub() {
+        let f = fixture();
+        std::fs::create_dir_all(f.home.join("Documents/Notes")).unwrap();
+        std::fs::write(f.home.join("Documents/Notes/L.md"), "# Lisbonne").unwrap();
+        std::fs::write(f.home.join("Documents/Notes/Courses.md"), "# Courses").unwrap();
+        let mut core = open(&f);
+        user(&mut core, "create_hub", json!({"name": "A"}));
+        user(&mut core, "create_hub", json!({"name": "B"}));
+        for (kind, target) in [("note", "~/Documents/Notes/L.md"), ("file", "~/Downloads")] {
+            user(
+                &mut core,
+                "add_to_hub",
+                json!({"id": "a", "member": {"kind": kind, "target": target}}),
+            );
+        }
+        let tool = |core: &mut Core, hub: Option<&str>, name: &str, args: Value| {
+            let mut params = json!({"app": "org.hubio.notes", "name": name, "arguments": args});
+            if let Some(h) = hub {
+                params["hub"] = json!(h);
+            }
+            try_run(core, &Peer::User, json!({"method": "app_tool", "params": params}))
+        };
+        // Ce que le pont montre à l'app : le nom et les notes, pas le dossier.
+        let seen = user(&mut core, "app_hub", json!({"app": "org.hubio.notes", "hub": "a"}));
+        assert_eq!(seen["name"], "A");
+        assert_eq!(seen["members"].as_array().unwrap().len(), 1);
+        assert_eq!(seen["members"][0]["target"], "~/Documents/Notes/L.md");
+        // Une app sans table [hub] ne s'ouvre pas dans un hub.
+        assert!(
+            try_run(
+                &mut core,
+                &Peer::User,
+                json!({"method": "app_hub", "params": {"app": "org.hubio.hello", "hub": "a"}})
+            )
+            .is_err()
+        );
+        // Dans le hub : la note du hub, oui ; une autre note, la liste du
+        // dossier, non. Seule : tout ce que le manifeste déclare.
+        let l = json!({"path": "~/Documents/Notes/L.md"});
+        assert!(tool(&mut core, Some("a"), "fs_stat", l.clone()).is_ok());
+        let courses = json!({"path": "~/Documents/Notes/Courses.md"});
+        let refus = tool(&mut core, Some("a"), "fs_read", courses.clone()).unwrap_err();
+        assert!(refus.to_string().contains("pas dans le hub"), "{refus}");
+        assert!(tool(&mut core, Some("a"), "fs_list", json!({"dir": "~/Documents/Notes"})).is_err());
+        assert!(tool(&mut core, None, "fs_read", courses.clone()).is_ok());
+        // Le dossier du hub est un « file » : Notes n'ouvre que des notes,
+        // et ses droits déclarés ne couvrent pas ~/Downloads de toute façon.
+        assert!(tool(&mut core, Some("a"), "fs_list", json!({"dir": "~/Downloads"})).is_err());
+        // Un hub inconnu.
+        assert!(tool(&mut core, Some("zz"), "fs_stat", l.clone()).is_err());
+        // Créer une note dans le hub la range dans le hub, au nom de l'app,
+        // sans rendre le hub « écrit par un agent ».
+        // Même quand le hub contient aussi le dossier des notes (en `file`).
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": "a", "member": {"kind": "file", "target": "~/Documents/Notes"}}),
+        );
+        let neuve = json!({"path": "~/Documents/Notes/Plage.md", "content": "# Plage"});
+        tool(&mut core, Some("a"), "fs_write", neuve).unwrap();
+        let hub = user(&mut core, "get_hub", json!({"id": "a"}));
+        assert!(
+            hub["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["kind"] == "note" && m["target"] == "~/Documents/Notes/Plage.md")
+        );
+        assert!(hub.get("agent_written").is_none_or(|v| v != true), "{hub}");
+        // Écraser une note hors du hub (fs_save) reste refusé ; créer hors
+        // des droits déclarés aussi.
+        let ecrase = json!({"path": "~/Documents/Notes/Courses.md", "content": "x"});
+        assert!(tool(&mut core, Some("a"), "fs_save", ecrase).is_err());
+        let dehors = json!({"path": "~/Documents/X.md", "content": "x"});
+        assert!(tool(&mut core, Some("a"), "fs_write", dehors).is_err());
+        // Une note d'un autre hub ne se crée pas par-dessus (fs_write
+        // n'écrase jamais) et ne se lit pas depuis A.
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": "b", "member": {"kind": "note", "target": "~/Documents/Notes/Courses.md"}}),
+        );
+        assert!(tool(&mut core, Some("a"), "fs_read", courses.clone()).is_err());
+        assert!(tool(&mut core, Some("b"), "fs_read", courses).is_ok());
+        // Une note du hub ne se déplace pas ; à la corbeille, elle sort du hub.
+        assert!(
+            tool(&mut core, Some("a"), "fs_move", json!({"from": "~/Documents/Notes/L.md", "to_dir": "~/Documents/Notes"}))
+                .is_err()
+        );
+        tool(&mut core, Some("a"), "fs_trash", l).unwrap();
+        let hub = user(&mut core, "get_hub", json!({"id": "a"}));
+        assert!(
+            !hub["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["target"] == "~/Documents/Notes/L.md")
+        );
+        // Une note ne couvre qu'elle-même, même rangée sous un nom de dossier.
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": "a", "member": {"kind": "note", "target": "~/Documents/Notes/Sous"}}),
+        );
+        std::fs::create_dir_all(f.home.join("Documents/Notes/Sous")).unwrap();
+        std::fs::write(f.home.join("Documents/Notes/Sous/X.md"), "x").unwrap();
+        assert!(tool(&mut core, Some("a"), "fs_read", json!({"path": "~/Documents/Notes/Sous/X.md"})).is_err());
+        // Pas de création dans un dossier rangé dans un autre hub.
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": "b", "member": {"kind": "file", "target": "~/Documents/Notes/Projets"}}),
+        );
+        let chez_b = json!({"path": "~/Documents/Notes/Projets/Y.md", "content": "y"});
+        assert!(tool(&mut core, Some("a"), "fs_write", chez_b).is_err());
+        // Notes seule qui met à la corbeille une note de B : elle quitte B.
+        tool(&mut core, None, "fs_trash", json!({"path": "~/Documents/Notes/Courses.md"})).unwrap();
+        let b = user(&mut core, "get_hub", json!({"id": "b"}));
+        assert!(
+            !b["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["target"] == "~/Documents/Notes/Courses.md"),
+            "{b}"
+        );
+    }
+
     /// pas de sortie de `~` par un lien symbolique.
     #[test]
     fn apercu_des_membres() {

@@ -110,6 +110,7 @@ pub fn manifest_of(
                 ..Default::default()
             },
         }),
+        hub: None,
     };
     // Repasse par le texte : mêmes vérifications qu'un `hubio.toml` écrit à
     // la main (nom, palier, plan…).

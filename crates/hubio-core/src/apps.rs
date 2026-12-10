@@ -218,6 +218,8 @@ impl Core {
             "task": meta.task,
             "rights": rights,
             "approved": pending.is_empty(),
+            // Sait servir de vue dans un hub (table [hub] du manifeste).
+            "hub": manifest.hub,
         })
     }
 
@@ -481,6 +483,7 @@ impl Core {
             capabilities: capabilities.clone(),
             provides: Vec::new(),
             agent: None,
+            hub: None,
         };
         let manifest =
             Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)

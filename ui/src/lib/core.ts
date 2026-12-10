@@ -214,6 +214,12 @@ export interface AppInfo {
 	rights: AppRight[];
 	/** Tous ses droits sont accordés. */
 	approved: boolean;
+	/** Sait servir de vue dans un hub (table [hub] du manifeste) : les types
+	 *  de ressources qu'elle y ouvre. */
+	hub?: { opens: string[] } | null;
+	/** L'icône fournie par l'app (hubio://app/<id>/icon.svg), à n'afficher
+	 *  que dans un <img> (un SVG d'une app tierce, jamais en ligne). */
+	icon?: string | null;
 }
 
 export interface AuditEntry {

@@ -18,12 +18,25 @@
 	import BatteryLowIcon from '@lucide/svelte/icons/battery-low';
 	import BatteryChargingIcon from '@lucide/svelte/icons/battery-charging';
 
+	import type { Snippet } from 'svelte';
+
 	let {
 		now,
 		system,
 		running,
-		pending
-	}: { now: Date; system: SystemInfo | null; running: number; pending: number } = $props();
+		pending,
+		section,
+		children
+	}: {
+		now: Date;
+		system: SystemInfo | null;
+		running: number;
+		pending: number;
+		/** Les deux pages d'entrée : les hubs (l'accueil) et la galerie des apps. */
+		section?: 'hubs' | 'apps';
+		/** À la place du nom : un fil d'Ariane (une app ouverte seule). */
+		children?: Snippet;
+	} = $props();
 
 	const date = $derived(
 		now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -42,10 +55,19 @@
 </script>
 
 <header class="topbar">
-	<div class="flex items-center gap-2">
+	<div class="flex min-w-0 items-center gap-2">
 		<HubioMark size="sm" />
-		<span class="nom">Hubio</span>
-		{#if system}<span class="machine">{system.hostname}</span>{/if}
+		{#if children}
+			{@render children()}
+		{:else if section}
+			<nav class="sections" aria-label="Pages d'entrée">
+				<a href="/" class={[section === 'hubs' && 'actif']}>Hubs</a>
+				<a href="/apps" class={[section === 'apps' && 'actif']}>Apps</a>
+			</nav>
+		{:else}
+			<span class="nom">Hubio</span>
+			{#if system}<span class="machine">{system.hostname}</span>{/if}
+		{/if}
 	</div>
 
 	<div class="horloge">
@@ -124,6 +146,27 @@
 	}
 	.machine {
 		color: var(--hb-text-3);
+	}
+	.sections {
+		display: flex;
+		gap: 0.125rem;
+		padding: 0.125rem;
+		border-radius: var(--hb-radius-sm);
+		background: var(--hb-surface);
+	}
+	.sections a {
+		padding: 0.125rem 0.625rem;
+		border-radius: calc(var(--hb-radius-sm) - 0.125rem);
+		color: var(--hb-text-2);
+		text-decoration: none;
+	}
+	.sections a:hover {
+		color: var(--hb-text);
+	}
+	.sections a.actif {
+		background: var(--hb-surface-strong);
+		color: var(--hb-text);
+		font-weight: 500;
 	}
 	.horloge {
 		display: flex;

@@ -200,6 +200,7 @@ impl Core {
         app: &ComponentId,
         name: &str,
         arguments: Value,
+        hub: Option<&str>,
     ) -> anyhow::Result<Response> {
         let manifest = self
             .components
@@ -241,12 +242,36 @@ impl Core {
             }
             anyhow::bail!("{app} n'a pas déclaré {missing} dans son hubio.toml");
         }
+        // Ouverte comme vue d'un hub : seulement les ressources du hub
+        // (jamais un outil d'un composant WASM).
+        let follow = match hub {
+            Some(hub) => {
+                let checked = if wasm {
+                    Err(anyhow::anyhow!(
+                        "dans un hub, une app n'utilise que des outils de fichiers"
+                    ))
+                } else {
+                    self.check_app_in_hub(app, hub, name, &required)
+                };
+                match checked {
+                    Ok(f) => f,
+                    Err(e) => {
+                        self.audit(
+                            app.as_str(),
+                            json!({"type": "app_tool", "tool": name, "hub": hub, "capabilities": required, "ok": false, "error": e.to_string()}),
+                        )?;
+                        return Err(e);
+                    }
+                }
+            }
+            None => crate::hubs::HubFollowUp::None,
+        };
         // Les règles de l'utilisateur valent aussi pour les apps : une règle
         // « refuser » l'emporte sur les droits accordés.
         if let Err(e) = self.app_rules_allow(&required) {
             self.audit(
                 app.as_str(),
-                json!({"type": "app_tool", "tool": name, "capabilities": required, "ok": false, "error": e.to_string()}),
+                json!({"type": "app_tool", "tool": name, "hub": hub, "capabilities": required, "ok": false, "error": e.to_string()}),
             )?;
             return Err(e);
         }
@@ -259,8 +284,26 @@ impl Core {
         if tool.effect() != ToolEffect::Read || wasm {
             self.audit(
                 app.as_str(),
-                json!({"type": "app_tool", "tool": name, "capabilities": required, "ok": result.is_ok()}),
+                json!({"type": "app_tool", "tool": name, "hub": hub, "capabilities": required, "ok": result.is_ok()}),
             )?;
+        }
+        // Le hub suit : fichier créé rangé, fichier mis à la corbeille retiré.
+        // Un échec ici n'annule pas l'outil, qui a réussi : il est audité.
+        if result.is_ok() {
+            let suite = match hub {
+                Some(hub) => self.apply_hub_follow_up(app, hub, follow),
+                None if name == "fs_trash" => match required.first() {
+                    Some(cap) => self.forget_trashed(app, cap.scope()),
+                    None => Ok(()),
+                },
+                None => Ok(()),
+            };
+            if let Err(e) = suite {
+                self.audit(
+                    app.as_str(),
+                    json!({"type": "app_hub_follow_up", "tool": name, "hub": hub, "ok": false, "error": e.to_string()}),
+                )?;
+            }
         }
         match result {
             Ok(run) => Ok(Response::ok(
