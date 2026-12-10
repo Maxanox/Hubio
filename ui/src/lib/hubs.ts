@@ -78,6 +78,10 @@ export interface Preview {
 	truncated?: boolean;
 	entries?: { name: string; dir: boolean; size: number; modified_ms: number }[];
 	total?: number;
+	/** Le dossier a plus d'entrées que le cœur n'en parcourt. */
+	more?: boolean;
+	/** La lecture a échoué (droits, fichier spécial) : le fichier existe peut-être. */
+	error?: string;
 }
 
 async function call<T>(method: string, params?: unknown): Promise<T> {

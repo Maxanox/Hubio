@@ -132,8 +132,10 @@
 		return '';
 	}
 
+	/** Les échanges montrés (et lus) : les vingt derniers. */
+	const recents = $derived(parts.conversation.slice(-20));
 	const exchanges: Exchange[] = $derived(
-		parts.conversation.map((t) => ({
+		recents.map((t) => ({
 			task: t,
 			reply: derniereReponse(fils[t.id]),
 			working: vivante(t),
@@ -159,6 +161,11 @@
 		}
 		return { parBloc, reste };
 	});
+	/** Les demandes que la liste des threads ne montre pas (celles de la
+	 *  conversation avec Hubio, d'une tâche hors du hub qui veut y écrire). */
+	const autresDemandes = $derived(
+		enAttente.filter((p) => !parts.threads.some((t) => t.id === p.task))
+	);
 	const attenteParMembre = $derived(
 		Object.fromEntries(
 			(hub?.members ?? []).map((m) => [memberKey(m), enAttente.filter((p) => touches(p, m)).length])
@@ -168,7 +175,7 @@
 	// ---- Données ------------------------------------------------------------
 
 	async function lireFils() {
-		for (const t of parts.conversation) {
+		for (const t of recents) {
 			const connu = fils[t.id];
 			if (connu && !vivante(t) && connu.state?.status === t.state) continue;
 			const fil = connu ?? newThread();
@@ -201,13 +208,36 @@
 				const p = await hubs.preview(id, { kind: m.kind, target: m.target });
 				if (change('apercu:' + memberKey(m), p)) previews[memberKey(m)] = p;
 			} catch (e) {
-				previews[memberKey(m)] = { target: m.target, exists: false };
+				// Oublié, pour que l'aperçu revienne au prochain succès.
+				delete vu['apercu:' + memberKey(m)];
+				previews[memberKey(m)] = { target: m.target, exists: true, error: (e as Error).message };
 			}
 		}
 	}
 
+	// Un seul rafraîchissement à la fois : deux lectures du même fil en
+	// parallèle doubleraient le texte (applyEvent n'est pas idempotent).
+	let enVol = false;
+	let aRefaire = false;
 	async function rafraichir() {
 		if (!id) return;
+		if (enVol) {
+			aRefaire = true;
+			return;
+		}
+		enVol = true;
+		try {
+			do {
+				aRefaire = false;
+				await rafraichirUneFois();
+			} while (aRefaire);
+		} finally {
+			enVol = false;
+		}
+	}
+
+	async function rafraichirUneFois() {
+		const pour = id;
 		try {
 			const [h, t, p, w] = await Promise.all([
 				hubs.get(id),
@@ -215,7 +245,10 @@
 				core.listPending(),
 				shell.windows()
 			]);
+			// Le hub a changé pendant la lecture : ces données sont périmées.
+			if (pour !== id) return;
 			introuvable = '';
+			if (erreur.startsWith('Lecture : ')) erreur = '';
 			if (change('hub', h)) {
 				const avant = hub?.members.length;
 				hub = h;
@@ -230,8 +263,9 @@
 			if (tab.kind === 'activity') await lireActivite();
 		} catch (e) {
 			const msg = (e as Error).message;
+			if (pour !== id) return;
 			if (/inconnu/.test(msg)) introuvable = msg;
-			else erreur = msg;
+			else erreur = 'Lecture : ' + msg;
 		}
 	}
 
@@ -277,8 +311,12 @@
 	}
 
 	async function retirer(m: HubMember) {
+		const ouvertIci = tab.kind === 'member' && tab.key === memberKey(m);
 		await agir(() => hubs.take(id, { kind: m.kind, target: m.target }));
-		if (tab.kind === 'member' && tab.key === memberKey(m)) choisir({ kind: 'overview' });
+		if (ouvertIci) {
+			tab = { kind: 'overview' };
+			await shell.home().catch(() => {});
+		}
 	}
 
 	/** Range la vue d'ensemble : elle devient une donnée du hub. */
@@ -335,8 +373,11 @@
 	);
 	let lancement = 0;
 
+	/** Une app est-elle devant l'accueil (dans la zone) ? */
+	const appDevant = () => windows.some((w) => w.focused && !w.home);
+
 	async function choisir(next: HubTab) {
-		const avant = appOnglet;
+		const avant = appOnglet || appDevant();
 		tab = next;
 		const app = untrack(() => appOnglet);
 		if (app) {
@@ -364,6 +405,7 @@
 	/** Ctrl+Alt+H (ou le basculeur) a ramené l'accueil devant : l'onglet de
 	 *  l'app n'est plus affiché, on revient à la vue d'ensemble. */
 	function suivreApp() {
+		if (tab.kind === 'member' && !membreOnglet) tab = { kind: 'overview' };
 		if (!appOnglet || Date.now() - lancement < 3000) return;
 		const devant = windows.find((w) => w.focused);
 		if (devant && devant.app_id !== appOnglet) {
@@ -379,9 +421,13 @@
 		choisir({ kind: 'member', key: memberKey(m) });
 	}
 
+	/** « Ouvrir dans Notes » : l'app passe devant, dans la zone ; changer
+	 *  d'onglet la renvoie (choisir regarde la fenêtre au premier plan). */
 	async function ouvrirDansApp(m: HubMember) {
 		const app = memberApp(m);
 		if (!app) return;
+		if (conversationOuverte && !epinglee) conversationOuverte = false;
+		lancement = Date.now();
 		const deja = windows.find((w) => w.app_id === app);
 		await (deja ? shell.focus(deja.id) : shell.launch(app)).catch((e) => (erreur = (e as Error).message));
 	}
@@ -391,7 +437,7 @@
 	let epingleeAuto = false;
 	function ouvrirConversation() {
 		conversationOuverte = true;
-		if (appOnglet && !epinglee) {
+		if ((appOnglet || appDevant()) && !epinglee) {
 			epinglee = true;
 			epingleeAuto = true;
 		}
@@ -635,6 +681,8 @@
 						{/each}
 						{#if !p}
 							<p class="hb-hint">…</p>
+						{:else if p.error}
+							<p class="hb-text">Pas d'aperçu : {p.error}</p>
 						{:else if !p.exists}
 							<p class="hb-text">Ce fichier n'existe plus. Tu peux le retirer du hub.</p>
 						{:else if p.dir}
@@ -674,10 +722,10 @@
 							onopen={(t) => (ouvert = t)}
 							onresolve={resoudre}
 						/>
-						{#if placement.reste.length > 0}
+						{#if autresDemandes.length > 0}
 							<div class="flex flex-col gap-2">
 								<h2 class="hb-label">Autres demandes de ce hub</h2>
-								{#each placement.reste as x (x.request)}
+								{#each autresDemandes as x (x.request)}
 									<AccordRow request={x} agentName={nom} inHub={hub.tasks.some((t) => t.id === x.task)} onresolve={resoudre} onopen={(t) => (ouvert = t)} />
 								{/each}
 							</div>
@@ -704,22 +752,24 @@
 				{/if}
 			</main>
 
-			{#if epinglee}
-				<HubConversation
-					hubName={hub.name}
-					{exchanges}
-					available={!!hubio}
-					open={true}
-					pinned={true}
-					waiting={attendent}
-					agentName={nom}
-					onsend={demander}
-					onthread={(t) => (ouvert = t)}
-					onopen={() => {}}
-					onclose={() => {}}
-					onpin={epingler}
-				/>
-			{/if}
+			<!-- Une seule conversation : flottante ou épinglée, seul son placement
+			     change (le champ garde le focus et le texte tapé). -->
+			<HubConversation
+				hubName={hub.name}
+				{exchanges}
+				available={!!hubio}
+				open={conversationOuverte || epinglee}
+				pinned={epinglee}
+				waiting={attendent}
+				accords={enAttente}
+				agentName={nom}
+				onsend={demander}
+				onthread={(t) => (ouvert = t)}
+				onresolve={resoudre}
+				onopen={ouvrirConversation}
+				onclose={() => (conversationOuverte = false)}
+				onpin={epingler}
+			/>
 		</div>
 
 		{#if !epinglee}
@@ -730,20 +780,6 @@
 					<button class="hb-btn" onclick={() => choisir({ kind: 'threads' })}>Tout passer en revue</button>
 				</div>
 			{/if}
-			<HubConversation
-				hubName={hub.name}
-				{exchanges}
-				available={!!hubio}
-				open={conversationOuverte}
-				pinned={false}
-				waiting={attendent}
-				agentName={nom}
-				onsend={demander}
-				onthread={(t) => (ouvert = t)}
-				onopen={ouvrirConversation}
-				onclose={() => (conversationOuverte = false)}
-				onpin={epingler}
-			/>
 		{/if}
 	{/if}
 </div>

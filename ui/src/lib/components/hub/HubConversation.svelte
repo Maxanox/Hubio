@@ -4,7 +4,8 @@
 	// d'elle (Échap la replie), ou se garde ouverte en colonne à droite.
 	// Chaque message est une tâche de Hubio dans ce hub : le cœur la garde,
 	// et Hubio reçoit les échanges précédents du hub (voir docs/hubs.md).
-	import type { Task } from '#lib';
+	import type { PendingRequest, Resolution, Task } from '#lib';
+	import AccordRow from './AccordRow.svelte';
 	import type { Exchange } from '../home/HubioChat.svelte';
 	import type { NameOf } from '#lib/hubs.js';
 	import HubioMark from '../home/HubioMark.svelte';
@@ -23,9 +24,11 @@
 		open,
 		pinned,
 		waiting,
+		accords,
 		agentName,
 		onsend,
 		onthread,
+		onresolve,
 		onopen,
 		onclose,
 		onpin
@@ -37,9 +40,12 @@
 		pinned: boolean;
 		/** Les tâches qui attendent un accord. */
 		waiting: Set<number>;
+		/** Les accords en attente du hub : ceux d'une demande à Hubio s'affichent sous elle. */
+		accords: PendingRequest[];
 		agentName: NameOf;
 		onsend: (text: string) => void;
 		onthread: (task: number) => void;
+		onresolve: (request: number, decision: Resolution) => void;
 		onopen: () => void;
 		onclose: () => void;
 		onpin: (pinned: boolean) => void;
@@ -127,7 +133,11 @@
 							<HubioMark />
 							<div class="flex min-w-0 flex-1 flex-col gap-2">
 								{#if ex.reply}<p class="texte">{ex.reply}</p>{/if}
-								{#if ex.working}
+								{#if waiting.has(ex.task.id)}
+									{#each accords.filter((a) => a.task === ex.task.id) as a (a.request)}
+										<AccordRow request={a} {agentName} {onresolve} onopen={onthread} />
+									{/each}
+								{:else if ex.working}
 									<p class="etat"><LoaderIcon class="size-3.5" color={ink.accent} data-n={n()} /> Hubio travaille…</p>
 								{:else if !ex.reply && ex.task.state === 'failed'}
 									<p class="echec">Hubio n'a pas pu répondre.</p>

@@ -6,6 +6,7 @@
 	import { proposal, type NameOf } from '#lib/hubs.js';
 	import { ink } from '#lib/palette.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
+	import { n } from './Block.svelte';
 
 	let {
 		request,
@@ -45,7 +46,7 @@
 	</span>
 	<span class="actions">
 		<button class="hb-btn primary" onclick={() => onresolve(request.request, 'once')}>
-			<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Autoriser
+			<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} data-n={n()} /> Autoriser
 		</button>
 		{#if pourLeHub}
 			<button

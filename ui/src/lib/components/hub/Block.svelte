@@ -124,6 +124,8 @@
 		<span class="pictogramme">
 			{#if m?.kind === 'note'}
 				<StickyNoteIcon class="size-3.5" color={ink.ok} data-n={n()} />
+			{:else if m?.kind === 'file' && !preview?.dir}
+				<FileIcon class="size-3.5" color={ink.accent} data-n={n()} />
 			{:else if m?.kind === 'file'}
 				<FolderIcon class="size-3.5" color={ink.accent} data-n={n()} />
 			{:else if m?.kind === 'agent' || block.kind === 'agents'}
@@ -165,6 +167,8 @@
 		{#if m && (m.kind === 'note' || m.kind === 'file')}
 			{#if !preview}
 				<p class="hb-hint">…</p>
+			{:else if preview.error}
+				<p class="hb-hint">Pas d'aperçu : {preview.error}</p>
 			{:else if !preview.exists}
 				<p class="hb-hint">{m.target} n'existe plus.</p>
 			{:else if preview.dir}

@@ -134,7 +134,7 @@ La page d'un hub (`/hub?id=<id>`) :
 | Vue d'ensemble | Des blocs sur tout l'écran, dans une grille (voir plus bas) |
 | Accords sur place | Une demande d'accord d'une tâche du hub s'affiche **sur la ressource qu'elle touche**, en pointillés ambre : Autoriser, Dans ce hub (`for_hub`), Voir (le fil du thread), Refuser. Une pastille ambre marque l'onglet de la ressource, et un rappel « N choses attendent ton accord dans ce hub » flotte au-dessus de la barre d'intention |
 | Barre d'intention | Flottante en bas : « Demande quelque chose dans ce hub… ». Elle déplie au-dessus d'elle la **conversation du hub** (Échap la replie) ou se garde ouverte en colonne à droite |
-| Onglet d'une app | L'app s'ouvre dans la zone sous les onglets, dans le même moteur (sa propre vue, isolée) ; la barre d'intention reste visible dessous, la conversation se range à droite le temps de l'app. Un onglet de fichier ou de note montre son aperçu en pleine page (« Ouvrir dans Notes » pour une note) |
+| Onglet d'une app | L'app s'ouvre dans la zone sous les onglets, dans le même moteur (sa propre vue, isolée) ; la barre d'intention reste visible dessous, la conversation se range à droite le temps de l'app. Le clavier suit le dernier clic : un clic dans la barre d'intention lui donne la frappe sans cacher l'app. Un onglet de fichier ou de note montre son aperçu en pleine page (« Ouvrir dans Notes » pour une note) |
 
 ![La page d'un hub rendue par Servo : les blocs, un accord en pointillés sur le dossier Notes, le rappel et la barre d'intention](img/hub-accords-sur-place-servo-2026-12-10.webp)
 
@@ -162,7 +162,8 @@ Un bloc : `{"kind", "member"?, "size"}`.
 | `apps` | Les apps et vues du hub |
 
 `size` : `small` (une case), `wide` (deux colonnes), `tall` (deux rangées),
-`large` (les deux). Au plus 24 blocs ; un bloc `member` doit montrer un
+`large` (les deux). Les blocs n'ont pas de texte libre : un agent qui les
+range ne rend pas le hub non fiable. Au plus 24 blocs ; un bloc `member` doit montrer un
 membre du hub, et retirer le membre retire son bloc. `update_hub` avec
 `blocks: []` revient au gabarit.
 
@@ -170,22 +171,32 @@ membre du hub, et retirer le membre retire son bloc. `update_hub` avec
 
 `preview_hub_member {id, member}` (méthode de l'utilisateur) rend, pour un
 fichier ou une note **membre du hub**, le début du texte (4 Ko, rien pour un
-fichier binaire), ou les 30 entrées les plus récentes d'un dossier (fichiers
-cachés exclus). La lecture passe par la racine des données (`cap-std`) : un
-lien symbolique ne sort pas de `~`.
+fichier binaire ou spécial), ou les 30 entrées les plus récentes d'un
+dossier (fichiers cachés exclus, 2 000 entrées parcourues au plus). La
+lecture passe par la racine des données (`cap-std`) : un lien symbolique ne
+sort pas de `~`. Pas d'aperçu d'un chemin caché (`~/.ssh/…`), même rangé
+dans le hub.
 
 ### La conversation du hub
 
 Chaque message de la barre d'intention est une tâche de Hubio dans le hub
 (`create_task` avec `hub`) : le cœur la garde, et les threads qu'elle lance
 en héritent. Pour que ce soit une seule conversation, `hubio-agent-run`
-rappelle à Hubio, dans ses consignes, l'identifiant du hub et ses six
-derniers échanges dans ce hub (la demande et le résumé rendu à la fin de la
-tâche, coupés à 600 caractères). La réponse d'une tâche qui a lu du contenu
-non fiable n'est pas rappelée, seulement la demande : un hub ne doit pas
-devenir un canal d'injection. Seul un agent qui converse (un orchestrateur)
-reçoit ce rappel, et seulement pour une demande de l'utilisateur, pas pour
-un thread.
+demande au cœur l'historique du hub (`hub_history {task}`, méthode
+d'agent) et le rappelle à Hubio dans ses consignes : l'identifiant du hub et
+ses six derniers échanges dans ce hub (la demande et le résumé rendu à la
+fin de la tâche, mis sur une ligne, coupés à 600 caractères et présentés
+comme des données citées). C'est le cœur qui décide de ce qui est rendu :
+
+- la réponse d'une tâche non fiable, ou dont l'utilisateur a levé
+  l'étiquette « non fiable », n'est pas rendue (seulement la demande) : un
+  hub ne doit pas devenir un canal d'injection ;
+- les étiquettes des réponses rendues passent à la tâche qui les reçoit
+  (événement `labels_added`, journalisé) : une réponse privée garde la
+  tâche sur la machine.
+
+Seul un agent qui converse (un orchestrateur) reçoit ce rappel, et
+seulement pour une demande de l'utilisateur, pas pour un thread.
 
 ## Choix provisoires (points encore ouverts)
 

@@ -289,6 +289,15 @@ pub enum Request {
         task: TaskId,
     },
     ListTasks,
+    /// La conversation du hub d'une demande faite à l'appelant : ses
+    /// demandes précédentes dans le même hub et leurs réponses. Le cœur
+    /// omet la réponse d'une tâche non fiable et reporte sur la tâche les
+    /// étiquettes (privé) des réponses qu'il rend.
+    HubHistory {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
+        task: TaskId,
+    },
     /// Les tâches confiées à l'appelant (un agent), quel que soit leur état.
     MyTasks {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -647,6 +656,7 @@ impl Request {
             Request::CancelTask { .. } => "cancel_task",
             Request::ListTasks => "list_tasks",
             Request::MyTasks { .. } => "my_tasks",
+            Request::HubHistory { .. } => "hub_history",
             Request::TaskJournal { .. } => "task_journal",
             Request::WaitEvents { .. } => "wait_events",
             Request::TaskEvents { .. } => "task_events",
@@ -751,6 +761,7 @@ impl Request {
             | Request::RevokeInHub { .. } => Audience::User,
             Request::CompleteTask { .. }
             | Request::MyTasks { .. }
+            | Request::HubHistory { .. }
             | Request::TaskJournal { .. }
             | Request::ListTools { .. }
             | Request::CallTool { .. }

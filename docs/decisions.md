@@ -208,8 +208,9 @@ avant le prototype ».
     l'utilisateur ou un agent avec `hub:<id>:update` range), les vues
     (apps isolées, ouvertes dans la zone des onglets, dans le même moteur).
     La conversation continue : chaque message reste une tâche de Hubio
-    dans le hub, et `hubio-agent-run` lui rappelle les six derniers
-    échanges du hub (sans la réponse d'une tâche non fiable). Voir
+    dans le hub, et le cœur (`hub_history`) rend à Hubio les six derniers
+    échanges du hub, sans la réponse d'une tâche non fiable, en reportant
+    l'étiquette « privé » des réponses rendues sur la tâche. Voir
     [hubs.md](hubs.md#laccueil-par-hubs-et-la-page-dun-hub-étape-2).
 
 ## Choix faits en posant le squelette

@@ -6,6 +6,7 @@
 	import HubIcon from '../hub/HubIcon.svelte';
 	import { ink } from '#lib/palette.js';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import { n } from '../hub/Block.svelte';
 
 	let {
 		hubs,
@@ -49,7 +50,7 @@
 	<header class="entete">
 		<h2 class="hb-label">Tes hubs</h2>
 		<button class="hb-btn quiet" onclick={ouvrir}>
-			<PlusIcon class="size-3.5" color={ink.muted} /> Nouveau
+			<PlusIcon class="size-3.5" color={ink.muted} data-n={n()} /> Nouveau
 		</button>
 	</header>
 

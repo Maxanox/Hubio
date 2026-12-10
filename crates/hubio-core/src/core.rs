@@ -788,6 +788,13 @@ impl Core {
                 task.limits = budget::extend(&task.limits, &extra);
                 task.exhausted = None;
             }
+            // Le rappel de la conversation d'un hub (`hub_history`) :
+            // la tâche prend les étiquettes des réponses rappelées.
+            "labels_added" => {
+                let add: Labels = serde_json::from_value(body["add"].clone())?;
+                let task = self.task_mut(id)?;
+                task.labels = task.labels.union(add);
+            }
             "label_removed" => {
                 let remove: Labels = serde_json::from_value(body["remove"].clone())?;
                 let task = self.task_mut(id)?;
@@ -1018,6 +1025,10 @@ impl Core {
                 Response::ok(self.task(task)?)
             }
             Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
+            Request::HubHistory { component, task } => {
+                let component = Self::caller(peer, component)?;
+                Response::ok(self.hub_history(&component, task)?)
+            }
             Request::MyTasks { component } => {
                 let component = Self::caller(peer, component)?;
                 Response::ok(

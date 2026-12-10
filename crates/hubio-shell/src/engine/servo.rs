@@ -163,6 +163,11 @@ struct State {
     cursor: Cell<DevicePoint>,
     /// La cible d'un clic en cours : elle reçoit tout jusqu'au relâchement.
     grab: Cell<Option<Target>>,
+    /// La page du dernier clic, et l'app alors au premier plan : le clavier
+    /// y va tant que la même app reste devant. Un clic sur l'accueil hors de
+    /// la zone des apps (la barre d'intention d'un hub) lui rend le clavier
+    /// sans cacher l'app.
+    clicked: Cell<Option<(Target, Option<u64>)>>,
     /// La page sous la souris au dernier mouvement.
     hovered: Cell<Target>,
     modifiers: Cell<ModifiersState>,
@@ -521,6 +526,7 @@ impl State {
                 let action = match state {
                     ElementState::Pressed => {
                         self.grab.set(Some(target));
+                        self.clicked.set(Some((target, self.shown.get())));
                         MouseButtonAction::Down
                     }
                     ElementState::Released => {
@@ -559,8 +565,14 @@ impl State {
                     ElementState::Pressed => KeyState::Down,
                     ElementState::Released => KeyState::Up,
                 };
-                // Le clavier va à l'app du premier plan, sinon à l'accueil.
-                let target = self.shown.get().map_or(Target::Home, Target::App);
+                // Le clavier va à la page du dernier clic si l'app du premier
+                // plan n'a pas changé depuis, sinon à cette app, sinon à
+                // l'accueil.
+                let shown = self.shown.get();
+                let target = match self.clicked.get() {
+                    Some((t, then)) if then == shown => t,
+                    _ => shown.map_or(Target::Home, Target::App),
+                };
                 self.send_to(
                     target,
                     InputEvent::Keyboard(KeyboardEvent::new_without_event(
@@ -796,6 +808,7 @@ impl ApplicationHandler<WakerEvent> for App {
             area: Cell::new(None),
             cursor: Cell::new(DevicePoint::new(0.0, 0.0)),
             grab: Cell::new(None),
+            clicked: Cell::new(None),
             hovered: Cell::new(Target::Home),
             modifiers: Cell::new(ModifiersState::empty()),
             suppressed: RefCell::new(Vec::new()),
