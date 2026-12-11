@@ -240,4 +240,7 @@ pub struct TaskView {
     /// Étiquettes de ce que la tâche a lu.
     #[serde(default)]
     pub labels: Labels,
+    /// La liste de tâches publiée par l'agent (`todo_write`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub todo: Vec<hubio_protocol::model::TodoItem>,
 }

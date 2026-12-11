@@ -254,7 +254,13 @@ interface agent-events {
         tools: option<list<string>>,
         pending: list<request-id>,
         labels: labels,
+        /// La liste de tâches publiée par l'agent (`todo_write`).
+        todo: list<todo-item>,
     }
+
+    /// Une ligne de la liste de tâches d'un agent. `status` : `pending`,
+    /// `in_progress` ou `done`.
+    record todo-item { title: string, status: string }
 
     /// Une opération JSON Patch (RFC 6902) ; `value` est du JSON.
     record patch-op { op: string, path: string, value: option<string> }

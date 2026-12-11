@@ -152,6 +152,13 @@ for_tool = "fs_move"
 step = 0
 text = "Je regarde ce qu'il y a dans les téléchargements."
 [[reply.tool_call]]
+name = "todo_write"
+arguments = '''{"items": [
+  {"title": "Regarder les téléchargements", "status": "in_progress"},
+  {"title": "Proposer un plan de rangement", "status": "pending"},
+  {"title": "Déplacer les fichiers", "status": "pending"}
+]}'''
+[[reply.tool_call]]
 name = "fs_list"
 arguments = '{"dir": "~/Downloads"}'
 
@@ -159,6 +166,13 @@ arguments = '{"dir": "~/Downloads"}'
 for_tool = "fs_move"
 step = 1
 text = "Je propose de ranger les deux PDF et l'image."
+[[reply.tool_call]]
+name = "todo_write"
+arguments = '''{"items": [
+  {"title": "Regarder les téléchargements", "status": "done"},
+  {"title": "Proposer un plan de rangement", "status": "in_progress"},
+  {"title": "Déplacer les fichiers", "status": "pending"}
+]}'''
 [[reply.tool_call]]
 name = "plan_propose"
 arguments = '''{"summary": "Ranger 2 PDF et 1 image dans Documents", "steps": [
@@ -172,6 +186,13 @@ for_tool = "fs_move"
 step = 2
 text = "Plan approuvé, je range."
 [[reply.tool_call]]
+name = "todo_write"
+arguments = '''{"items": [
+  {"title": "Regarder les téléchargements", "status": "done"},
+  {"title": "Proposer un plan de rangement", "status": "done"},
+  {"title": "Déplacer les fichiers", "status": "in_progress"}
+]}'''
+[[reply.tool_call]]
 name = "fs_move"
 arguments = '{"from": "~/Downloads/facture-edf.pdf", "to_dir": "~/Documents/PDF"}'
 [[reply.tool_call]]
@@ -180,6 +201,13 @@ arguments = '{"from": "~/Downloads/rapport-stage.pdf", "to_dir": "~/Documents/PD
 [[reply.tool_call]]
 name = "fs_move"
 arguments = '{"from": "~/Downloads/vacances.jpg", "to_dir": "~/Documents/Images"}'
+[[reply.tool_call]]
+name = "todo_write"
+arguments = '''{"items": [
+  {"title": "Regarder les téléchargements", "status": "done"},
+  {"title": "Proposer un plan de rangement", "status": "done"},
+  {"title": "Déplacer les fichiers", "status": "done"}
+]}'''
 
 [[reply]]
 for_tool = "fs_move"

@@ -34,6 +34,7 @@ pub mod hub;
 pub mod plan;
 pub mod shell;
 pub mod task;
+pub mod todo;
 
 pub use fs::{TRASH, undo};
 
@@ -225,6 +226,7 @@ impl Registry {
             registry.add(tool);
         }
         registry.add(Arc::new(plan::PlanPropose));
+        registry.add(Arc::new(todo::TodoWrite));
         registry.add(Arc::new(task::AgentsList));
         registry.add(Arc::new(task::TaskDelegate));
         registry.add(Arc::new(app::AppCatalog));
