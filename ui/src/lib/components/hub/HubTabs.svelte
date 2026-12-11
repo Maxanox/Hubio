@@ -15,6 +15,7 @@
 	import type { Component } from '#lib';
 	import { isResource, memberKey, memberName, type HubMember, type Member, type NameOf } from '#lib/hubs.js';
 	import { ink } from '#lib/palette.js';
+	import { glisse } from '#lib/glisse.js';
 	import { n } from './Block.svelte';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
@@ -88,7 +89,7 @@
 	}
 </script>
 
-<nav class="onglets" aria-label="Ressources du hub">
+<nav class="onglets" aria-label="Ressources du hub" use:glisse={{ actif: '.onglet.actif:not(.plus)' }}>
 	<div class="gauche">
 		<button class={['onglet', actif({ kind: 'overview' }) && 'actif']} onclick={() => onselect({ kind: 'overview' })}>
 			<LayersIcon class="size-3.5" color={ink.muted} data-n={n()} /> Vue d'ensemble
@@ -216,6 +217,11 @@
 		color: var(--hb-text-2);
 		white-space: nowrap;
 		cursor: pointer;
+		position: relative;
+		z-index: 1;
+		transition:
+			background-color var(--hb-motion-1) var(--hb-ease-out),
+			color var(--hb-motion-1) var(--hb-ease-out);
 	}
 	.onglet:hover {
 		color: var(--hb-text);
@@ -224,6 +230,10 @@
 	.onglet.actif {
 		color: var(--hb-text);
 		background: var(--hb-surface-strong);
+	}
+	/* Le fond de l'onglet actif est le surlignage qui glisse (action glisse). */
+	.onglets:global(.hb-glide-host) .onglet.actif:not(.plus) {
+		background: none;
 	}
 	span.onglet {
 		padding: 0 0.25rem 0 0;

@@ -64,7 +64,7 @@
 
 	<div class="hb-body side-right">
 		<main class="hb-main">
-			<div class="hb-column">
+			<div class="hb-column hb-enter">
 				<Tasks {tasks} {agents} initial={proposee} onchange={refresh} />
 				<Audit entries={audit} />
 			</div>

@@ -6,6 +6,7 @@
 	import { voirThreads } from '#lib/navigation.js';
 	import type { SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.js';
+	import { glisse } from '#lib/glisse.js';
 	import HubioMark from './HubioMark.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
@@ -62,7 +63,7 @@
 		{#if children}
 			{@render children()}
 		{:else if section}
-			<nav class="sections" aria-label="Pages d'entrée">
+			<nav class="sections" aria-label="Pages d'entrée" use:glisse={{ actif: 'a.actif', cle: 'sections' }}>
 				<a href={resolve('/')} class={[section === 'hubs' && 'actif']}>Hubs</a>
 				<a href={resolve('/apps')} class={[section === 'apps' && 'actif']}>Apps</a>
 			</nav>
@@ -158,10 +159,20 @@
 		background: var(--hb-surface);
 	}
 	.sections a {
+		position: relative;
+		z-index: 1;
 		padding: 0.125rem 0.625rem;
 		border-radius: calc(var(--hb-radius-sm) - 0.125rem);
 		color: var(--hb-text-2);
 		text-decoration: none;
+		transition: color var(--hb-motion-1) var(--hb-ease-out);
+	}
+	/* Le fond de la page active est le surlignage qui glisse (action glisse). */
+	.sections :global(.hb-glide) {
+		border-radius: calc(var(--hb-radius-sm) - 0.125rem);
+	}
+	.sections:global(.hb-glide-host) a.actif {
+		background: none;
 	}
 	.sections a:hover {
 		color: var(--hb-text);
@@ -189,6 +200,9 @@
 		border-radius: var(--hb-radius-sm);
 		color: var(--hb-text-2);
 		text-decoration: none;
+		transition:
+			background-color var(--hb-motion-1) var(--hb-ease-out),
+			color var(--hb-motion-1) var(--hb-ease-out);
 	}
 	a.pastille:hover {
 		background: var(--hb-surface-hover);

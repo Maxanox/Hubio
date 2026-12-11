@@ -23,6 +23,11 @@ sous `hubio://theme/hubio.css`. Règles pour une page ou un composant :
 - des lignes sans cadre pour les listes, une carte (`hb-card`) seulement pour
   ce qui demande de l'attention ;
 - on tutoie l'utilisateur ;
+- le mouvement suit `docs/mouvement.md` : durées et courbe prises dans les
+  jetons `--hb-motion-*`, `--hb-move-*` et `--hb-ease-out`, en transitions
+  CSS (pas de `transition:` ni d'`animate:` de Svelte, que Servo ne sait pas
+  jouer) ; `.hb-enter` sur le contenu qui arrive, l'action `glisse` pour un
+  groupe de boutons dont un est actif ;
 - un lien vers une page se construit avec `resolve('/apps')` de `$app/paths`
   (routeur par fragment, voir `vite.config.ts`) et on navigue avec `goto`,
   jamais `href="/apps"` ni `location.assign`, qui rechargeraient toute

@@ -230,7 +230,7 @@
 		</nav>
 
 		<main class="hb-main">
-			<div class="hb-column">
+			<div class="hb-column hb-enter">
 				{#if erreur}<p class="hb-error">{erreur}</p>{/if}
 				{#if message}<p class="hb-text">{message}</p>{/if}
 

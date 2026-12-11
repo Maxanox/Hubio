@@ -264,7 +264,7 @@
 
 	<div class="colonnes" bind:this={zone}>
 		<main class="principal">
-			<div class="contenu">
+			<div class="contenu hb-enter">
 				<HubioChat
 					{salutation}
 					{jour}

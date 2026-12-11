@@ -84,8 +84,96 @@
 	--hb-text-sm: 0.8125rem;
 	--hb-text-md: 0.9375rem;
 
+	/* Le mouvement (docs/mouvement.md). Trois durées : 1 = survol, appui,
+	   couleur ; 2 = surlignage qui glisse, entrée d'un contenu ; 3 = panneau,
+	   conversation. Toute fermeture prend --hb-motion-out. Les --hb-move-*
+	   valent les mêmes durées pour ce qui se déplace : le réglage « Réduire
+	   les animations » les met à zéro et ne garde que des fondus courts.
+	   Une seule courbe : part vite, se pose doucement. */
+	--hb-motion-1: 200ms;
+	--hb-motion-2: 360ms;
+	--hb-motion-3: 480ms;
+	--hb-motion-out: 160ms;
+	--hb-move-1: var(--hb-motion-1);
+	--hb-move-2: var(--hb-motion-2);
+	--hb-move-3: var(--hb-motion-3);
+	--hb-ease-out: cubic-bezier(0.2, 0, 0, 1);
+
 	--hb-font: 'Hubio Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
 	--hb-font-mono: 'DejaVu Sans Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+/* Mouvement réduit : la classe est posée par l'interface d'après le réglage
+   de Hubio (Servo 0.8 ne connaît pas prefers-reduced-motion) ; la requête
+   média sert les autres moteurs. */
+html.hb-reduce-motion {
+	--hb-motion-1: 100ms;
+	--hb-motion-2: 100ms;
+	--hb-motion-3: 100ms;
+	--hb-motion-out: 100ms;
+	--hb-move-1: 0ms;
+	--hb-move-2: 0ms;
+	--hb-move-3: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--hb-motion-1: 100ms;
+		--hb-motion-2: 100ms;
+		--hb-motion-3: 100ms;
+		--hb-motion-out: 100ms;
+		--hb-move-1: 0ms;
+		--hb-move-2: 0ms;
+		--hb-move-3: 0ms;
+	}
+}
+
+/* Un contenu qui arrive (le corps d'une page, le contenu d'un onglet) : un
+   fondu et une montée de 6 px. À poser sur le contenu, jamais sur la page
+   entière ni sur une barre : les barres sont le repère fixe. Pas sur un
+   élément qui contient du position: fixed (le transform le décalerait). */
+@keyframes hb-enter {
+	from { opacity: 0; transform: translateY(6px); }
+	to { opacity: 1; transform: translateY(0); }
+}
+@keyframes hb-fade-in {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+.hb-enter {
+	animation: hb-enter var(--hb-motion-2) var(--hb-ease-out);
+}
+html.hb-reduce-motion .hb-enter {
+	animation-name: hb-fade-in;
+}
+
+/* Le surlignage qui glisse sous l'élément actif d'un groupe (Hubs | Apps,
+   onglets d'un hub). Posé et déplacé par l'action `glisse`
+   (ui/src/lib/glisse.ts) ; l'élément actif n'a alors plus de fond à lui. */
+.hb-glide-host {
+	position: relative;
+}
+.hb-glide {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 0;
+	border-radius: var(--hb-radius-sm);
+	background: var(--hb-surface-strong);
+	pointer-events: none;
+	transition:
+		transform var(--hb-move-2) var(--hb-ease-out),
+		width var(--hb-move-2) var(--hb-ease-out),
+		height var(--hb-move-2) var(--hb-ease-out),
+		opacity var(--hb-motion-1) var(--hb-ease-out);
+}
+.hb-glide.sans-transition {
+	transition: none;
+}
+
+/* Barres de défilement : fines, sans flèches, à peine visibles. */
+* {
+	scrollbar-width: thin;
+	scrollbar-color: rgb(255 255 255 / 0.16) transparent;
 }
 
 /* ---- Page ------------------------------------------------------------- */
@@ -239,9 +327,22 @@
 	white-space: nowrap;
 	text-decoration: none;
 	cursor: pointer;
+	transition:
+		background-color var(--hb-motion-1) var(--hb-ease-out),
+		border-color var(--hb-motion-1) var(--hb-ease-out),
+		color var(--hb-motion-1) var(--hb-ease-out),
+		transform var(--hb-move-1) var(--hb-ease-out);
 }
 .hb-btn:hover {
 	background: var(--hb-surface-hover);
+}
+/* L'appui : le bouton s'enfonce d'un rien, tout de suite. */
+.hb-btn:active {
+	transform: scale(0.97);
+	transition-duration: 60ms;
+}
+.hb-btn:disabled:active {
+	transform: none;
 }
 .hb-btn:focus-visible {
 	outline: 1px solid var(--hb-accent);
@@ -295,6 +396,10 @@
 	font-family: inherit;
 	font-size: var(--hb-text-sm);
 	outline: none;
+	transition:
+		border-color var(--hb-motion-1) var(--hb-ease-out),
+		background-color var(--hb-motion-1) var(--hb-ease-out),
+		box-shadow var(--hb-motion-1) var(--hb-ease-out);
 }
 textarea.hb-input {
 	height: auto;
@@ -354,6 +459,7 @@ select.hb-input {
 	text-align: left;
 	text-decoration: none;
 	cursor: pointer;
+	transition: background-color var(--hb-motion-1) var(--hb-ease-out);
 }
 .hb-row:hover {
 	background: var(--hb-surface);

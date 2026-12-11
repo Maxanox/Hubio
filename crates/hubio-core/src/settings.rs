@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hubio_protocol::model::{
-    CloudStatus, CloudUpdate, ModelPreferences, ModeldClient, ModeldRequest,
+    CloudStatus, CloudUpdate, InterfacePreferences, ModelPreferences, ModeldClient, ModeldRequest,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -34,6 +34,9 @@ pub struct Settings {
     /// Absent : `[models]` de `policy.toml`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub models: Option<ModelPreferences>,
+    /// Absent : les défauts (aucun réglage d'interface changé).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interface: Option<InterfacePreferences>,
 }
 
 impl Settings {
@@ -113,6 +116,9 @@ impl Core {
         if let Some(models) = settings.models {
             self.policy.models = models;
         }
+        if let Some(interface) = settings.interface {
+            self.interface = interface;
+        }
         self.settings_path = Some(path);
         Ok(())
     }
@@ -129,6 +135,7 @@ impl Core {
         };
         Response::ok(json!({
             "models": self.policy.models,
+            "interface": self.interface,
             "saved": self.settings_path.is_some(),
             "cloud": cloud,
             "cloud_error": cloud_error,
@@ -145,6 +152,7 @@ impl Core {
         &mut self,
         actor: &str,
         models: Option<ModelPreferences>,
+        interface: Option<InterfacePreferences>,
         cloud: Option<CloudUpdate>,
     ) -> anyhow::Result<Step> {
         if cloud.is_some() {
@@ -167,6 +175,15 @@ impl Core {
                     json!({"type": "settings_changed", "models": models, "before": before}),
                 )?;
             }
+        }
+        // Un réglage d'affichage : gardé, pas audité (il ne change aucun droit).
+        if let Some(interface) = interface {
+            if let Some(path) = &self.settings_path {
+                let mut settings = Settings::load_or_default(path);
+                settings.interface = Some(interface);
+                settings.save(path)?;
+            }
+            self.interface = interface;
         }
         Ok(match cloud {
             Some(update) => self
@@ -251,6 +268,7 @@ mod tests {
         };
         let r = core.handle(Request::SetSettings {
             models: Some(prefs),
+            interface: None,
             cloud: None,
         });
         assert!(r.ok, "{r:?}");
@@ -264,10 +282,38 @@ mod tests {
     }
 
     #[test]
+    fn interface_preferences_are_kept_without_touching_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.open_settings(&path).unwrap();
+        let v = core.handle(Request::GetSettings).result.unwrap();
+        assert_eq!(v["interface"]["reduce_motion"], false);
+        let r = core.handle(Request::SetSettings {
+            models: None,
+            interface: Some(InterfacePreferences {
+                reduce_motion: true,
+            }),
+            cloud: None,
+        });
+        assert!(r.ok, "{r:?}");
+        assert_eq!(r.result.unwrap()["interface"]["reduce_motion"], true);
+        // Un réglage d'affichage ne laisse pas de trace dans l'audit.
+        let audit = serde_json::to_string(&core.audit.tail(100)).unwrap();
+        assert!(!audit.contains("settings_changed"), "{audit}");
+
+        let mut again = Core::new(Policy::default(), AuditLog::in_memory());
+        again.open_settings(&path).unwrap();
+        assert!(again.interface.reduce_motion);
+        assert_eq!(again.policy.models, ModelPreferences::default());
+    }
+
+    #[test]
     fn cloud_needs_modeld_and_the_key_never_reaches_the_audit() {
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         let r = core.handle(Request::SetSettings {
             models: None,
+            interface: None,
             cloud: Some(CloudUpdate {
                 provider: "mistral".into(),
                 model: String::new(),
@@ -281,6 +327,7 @@ mod tests {
         assert!(!audit.contains("secret-123456"));
         let request = Request::SetSettings {
             models: None,
+            interface: None,
             cloud: Some(CloudUpdate {
                 provider: "mistral".into(),
                 model: String::new(),

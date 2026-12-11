@@ -6,6 +6,7 @@
 	import { couleurIcones } from '#lib/servo-compat.js';
 	import { shell } from '#lib';
 	import { prechauffer } from '#lib/memo.js';
+	import { chargerMouvement } from '#lib/mouvement.js';
 	import '../app.css';
 
 	let { children }: LayoutProps = $props();
@@ -26,6 +27,7 @@
 		// passer des hubs aux apps n'attend ni le réseau interne ni le cœur.
 		for (const id of ['/', '/apps', '/hub', '/app'] as const) preloadCode(id).catch(() => {});
 		prechauffer();
+		chargerMouvement();
 	});
 
 	// Une page change de paramètres (#/hub?id=a → #/hub?id=b) : on la recrée,

@@ -312,6 +312,16 @@ pub struct ModelInfo {
     pub price_out: u64,
 }
 
+/// Réglages de l'interface (page Réglages). Le cœur ne fait que les garder :
+/// c'est l'interface qui les applique.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InterfacePreferences {
+    /// Couper les déplacements animés de l'interface (les fondus courts
+    /// restent). Servo ne connaît pas `prefers-reduced-motion`.
+    pub reduce_motion: bool,
+}
+
 /// Où tournent les modèles : le choix de l'utilisateur (page Réglages, ou
 /// `[models]` dans `policy.toml`). Le cœur l'applique à chaque appel, après
 /// les étiquettes : une tâche `private` reste en local quoi qu'il arrive.
