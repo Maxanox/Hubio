@@ -319,7 +319,7 @@ impl Core {
         if let Some((next, _)) = self.pending_update(id) {
             view["pending_update"] = json!({
                 "version": next.version.to_string(),
-                "added": added_capabilities(m, &next),
+                "added": privilege_changes(m, &next),
                 "capabilities": next.capabilities,
             });
         }
@@ -560,7 +560,7 @@ impl Core {
         // place (une app, elle, a déjà ses droits à réapprouver).
         if let Some(old) = &previous
             && manifest.kind != Kind::App
-            && !added_capabilities(old, &manifest).is_empty()
+            && !privilege_changes(old, &manifest).is_empty()
         {
             let pending = dir.join(pending_name(&id));
             let _ = std::fs::remove_dir_all(&pending);
@@ -572,7 +572,7 @@ impl Core {
                 Self::actor(peer),
                 json!({"type": "component_update_pending", "component": id,
                        "version": manifest.version.to_string(), "from": source,
-                       "added": added_capabilities(old, &manifest)}),
+                       "added": privilege_changes(old, &manifest)}),
             )?;
             return self.component_view(&id);
         }
@@ -592,9 +592,13 @@ impl Core {
     ) -> anyhow::Result<Value> {
         let id = manifest.id.clone();
         let target = dir.join(id.as_str());
-        // Une version en attente plus ancienne n'a plus lieu d'être.
+        // Une version en attente que celle-ci rattrape n'a plus lieu d'être ;
+        // une plus récente continue d'attendre.
         let pending = dir.join(pending_name(&id));
-        if pending.as_path() != tmp {
+        if pending.as_path() != tmp
+            && Manifest::from_path(pending.join("hubio.toml"))
+                .map_or(true, |p| p.version <= manifest.version)
+        {
             let _ = std::fs::remove_dir_all(&pending);
         }
         if target.exists() {
@@ -648,25 +652,39 @@ impl Core {
     /// La version en attente d'un composant, si une mise à jour attend
     /// l'accord de l'utilisateur : son manifeste et son dossier.
     fn pending_update(&self, id: &ComponentId) -> Option<(Manifest, PathBuf)> {
+        let dir = self.pending_dir(id)?;
+        Some((Manifest::from_path(dir.join("hubio.toml")).ok()?, dir))
+    }
+
+    /// Où attendrait une mise à jour de ce composant (agent ou service
+    /// installé), qu'il y en ait une ou non.
+    pub(crate) fn pending_dir(&self, id: &ComponentId) -> Option<PathBuf> {
         let m = self.components.get(id)?;
         if m.kind == Kind::App || self.origin_of(id) != Origin::External {
             return None;
         }
-        let dir = self.user_dir_for(m.kind).ok()?.join(pending_name(id));
-        Some((Manifest::from_path(dir.join("hubio.toml")).ok()?, dir))
+        Some(self.user_dir_for(m.kind).ok()?.join(pending_name(id)))
     }
 
     /// `resolve_component_update` : l'utilisateur accepte ou refuse la mise
-    /// à jour en attente d'un agent ou d'un service (plus de droits).
+    /// à jour en attente d'un agent ou d'un service (plus de droits). La
+    /// version est celle que l'utilisateur a vue : si une autre l'a
+    /// remplacée entre-temps, rien ne se fait.
     pub(crate) fn resolve_component_update(
         &mut self,
         peer: &Peer,
         id: ComponentId,
+        version: String,
         approve: bool,
     ) -> anyhow::Result<Value> {
         let (manifest, pending) = self
             .pending_update(&id)
             .ok_or_else(|| anyhow::anyhow!("aucune mise à jour de {id} n'attend ton accord"))?;
+        anyhow::ensure!(
+            manifest.version.to_string() == version,
+            "la mise à jour de {id} en attente est maintenant la v{} : relis ses droits",
+            manifest.version
+        );
         let previous = self.components.get(&id).cloned();
         if !approve {
             std::fs::remove_dir_all(&pending)?;
@@ -725,9 +743,7 @@ impl Core {
             self.origin_of(&id) != Origin::System,
             "{id} est un composant du système : il ne se supprime pas (on peut le désactiver)"
         );
-        if let Some((_, pending)) = self.pending_update(&id) {
-            let _ = std::fs::remove_dir_all(pending);
-        }
+        let pending = self.pending_dir(&id);
         let out = match m.kind {
             Kind::Agent => self.delete_agent(peer, id.clone())?,
             Kind::App => self.delete_app(peer, id.clone())?,
@@ -745,6 +761,9 @@ impl Core {
                 json!({"deleted": id})
             }
         };
+        if let Some(p) = pending {
+            let _ = std::fs::remove_dir_all(p);
+        }
         self.forget_component_state(&id);
         Ok(out)
     }
@@ -756,16 +775,50 @@ fn pending_name(id: &ComponentId) -> String {
     format!(".{id}.pending")
 }
 
-/// Les droits de la nouvelle version qu'aucun droit de l'ancienne ne couvre.
-pub(crate) fn added_capabilities(
-    old: &Manifest,
-    new: &Manifest,
-) -> Vec<hubio_manifest::Capability> {
-    new.capabilities
+/// Ce que la nouvelle version peut faire de plus que l'ancienne, à faire
+/// approuver : les droits qu'aucun droit de l'ancienne ne couvre (écrits
+/// tels quels), les outils nouveaux d'un service (qu'un agent qui a
+/// `tool:<id>:invoke` recevrait), et pour un agent un plan moins exigé,
+/// plus d'outils ou des limites plus hautes.
+pub(crate) fn privilege_changes(old: &Manifest, new: &Manifest) -> Vec<String> {
+    let mut out: Vec<String> = new
+        .capabilities
         .iter()
         .filter(|c| !old.capabilities.iter().any(|o| o.covers(c)))
-        .cloned()
-        .collect()
+        .map(ToString::to_string)
+        .collect();
+    for p in &new.provides {
+        if p.starts_with("tool:") && !old.provides.contains(p) {
+            out.push(format!("nouvel outil {}", &p["tool:".len()..]));
+        }
+    }
+    if let (Some(a), Some(b)) = (&old.agent, &new.agent) {
+        if a.plan != b.plan && a.plan == "always" {
+            out.push(format!("plan : {} → {}", a.plan, b.plan));
+        }
+        if !a.tools.is_empty() && b.tools.is_empty() {
+            out.push("outils : tous ceux que ses droits permettent".into());
+        }
+        for t in b
+            .tools
+            .iter()
+            .filter(|t| !a.tools.is_empty() && !a.tools.contains(t))
+        {
+            out.push(format!("outil {t}"));
+        }
+        let (la, lb) = (&a.limits, &b.limits);
+        let higher = |x: u64, y: u64| x != 0 && (y == 0 || y > x);
+        if higher(la.actions.into(), lb.actions.into())
+            || higher(la.turns.into(), lb.turns.into())
+            || higher(la.tokens, lb.tokens)
+            || higher(la.wall_ms, lb.wall_ms)
+        {
+            out.push("limites plus hautes".into());
+        }
+    } else if old.agent.is_none() != new.agent.is_none() {
+        out.push("table [agent] changée".into());
+    }
+    out
 }
 
 /// Copie récursive bornée : fichiers et dossiers ordinaires seulement (un
@@ -1092,13 +1145,13 @@ mod tests {
         // Refusée : rien ne change, plus rien n'attend.
         let v = ok(
             &mut core,
-            json!({"method": "resolve_component_update", "params": {"id": "org.example.jokes", "approve": false}}),
+            json!({"method": "resolve_component_update", "params": {"id": "org.example.jokes", "version": "0.3.0", "approve": false}}),
         );
         assert_eq!(v["version"], "0.2.0");
         assert!(v.get("pending_update").is_none(), "{v}");
         let e = err(
             &mut core,
-            json!({"method": "resolve_component_update", "params": {"id": "org.example.jokes", "approve": true}}),
+            json!({"method": "resolve_component_update", "params": {"id": "org.example.jokes", "version": "0.3.0", "approve": true}}),
         );
         assert!(e.contains("aucune mise à jour"), "{e}");
 
@@ -1107,15 +1160,44 @@ mod tests {
             &mut core,
             json!({"method": "install_component", "params": {"source": "~/jokes"}}),
         );
+        // Une carte périmée (autre version) n'approuve rien.
+        let e = err(
+            &mut core,
+            json!({"method": "resolve_component_update", "params": {"id": "org.example.jokes", "version": "0.2.9", "approve": true}}),
+        );
+        assert!(e.contains("v0.3.0"), "{e}");
         let v = ok(
             &mut core,
-            json!({"method": "resolve_component_update", "params": {"id": "org.example.jokes", "approve": true}}),
+            json!({"method": "resolve_component_update", "params": {"id": "org.example.jokes", "version": "0.3.0", "approve": true}}),
         );
         assert_eq!(v["version"], "0.3.0");
         assert_eq!(v["state"], "enabled");
         assert!(v.get("pending_update").is_none(), "{v}");
         assert!(!f.user.join("agents/.org.example.jokes.pending").exists());
         assert_eq!(v["installed"]["source"], "~/jokes");
+
+        // Mêmes droits, mais un plan qui n'est plus exigé : à approuver aussi.
+        let caps = r#""fs:~/Documents/Notes:read", "fs:~/Documents/Notes:write""#;
+        let old = with_caps("0.3.0", caps).replace("tools = []", "tools = []\nplan = \"always\"");
+        let new = with_caps("0.4.0", caps).replace("tools = []", "tools = []\nplan = \"never\"");
+        let (old, new) = (
+            Manifest::from_toml(&old).unwrap(),
+            Manifest::from_toml(&new).unwrap(),
+        );
+        assert_eq!(privilege_changes(&old, &new), ["plan : always → never"]);
+
+        // Supprimé : la mise à jour en attente part avec lui.
+        source(&f, "jokes", &with_caps("0.5.0", r#""fs:~/Downloads:read""#));
+        let v = ok(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/jokes"}}),
+        );
+        assert_eq!(v["pending_update"]["version"], "0.5.0");
+        ok(
+            &mut core,
+            json!({"method": "delete_component", "params": {"id": "org.example.jokes"}}),
+        );
+        assert!(!f.user.join("agents/.org.example.jokes.pending").exists());
     }
 
     #[test]

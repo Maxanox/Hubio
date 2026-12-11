@@ -167,6 +167,14 @@ fn default_plan() -> String {
 /// Le format de `hubio.toml` que ce code comprend.
 pub const MANIFEST_FORMAT: u32 = 1;
 
+fn check_format(format: u32) -> Result<(), ManifestError> {
+    match format {
+        0 => Err(ManifestError::BadFormat(0)),
+        f if f > MANIFEST_FORMAT => Err(ManifestError::Format(f)),
+        _ => Ok(()),
+    }
+}
+
 fn default_format() -> u32 {
     1
 }
@@ -199,6 +207,8 @@ pub enum ManifestError {
         "format {0} : ce Hubio ne lit que le format {MANIFEST_FORMAT} de hubio.toml ; mets Hubio à jour"
     )]
     Format(u32),
+    #[error("format {0} invalide : les formats commencent à 1")]
+    BadFormat(u32),
     #[error("le champ « {0} » est vide")]
     Empty(&'static str),
     #[error("entry « {0} » doit être un chemin relatif sans « .. »")]
@@ -228,9 +238,7 @@ impl Manifest {
             format: u32,
         }
         let head: Head = toml::from_str::<toml::Table>(text)?.try_into()?;
-        if !(1..=MANIFEST_FORMAT).contains(&head.format) {
-            return Err(ManifestError::Format(head.format));
-        }
+        check_format(head.format)?;
         let manifest: Manifest = toml::from_str(text)?;
         manifest.validate()?;
         Ok(manifest)
@@ -246,6 +254,7 @@ impl Manifest {
     }
 
     fn validate(&self) -> Result<(), ManifestError> {
+        check_format(self.format)?;
         if self.name.trim().is_empty() {
             return Err(ManifestError::Empty("name"));
         }
@@ -366,7 +375,8 @@ mod tests {
             err.contains("format 2") && err.contains("mets Hubio à jour"),
             "{err}"
         );
-        assert!(Manifest::from_toml(&format!("format = 0\n{SORTER}")).is_err());
+        let zero = Manifest::from_toml(&format!("format = 0\n{SORTER}")).unwrap_err();
+        assert!(zero.to_string().contains("invalide"), "{zero}");
         // Le format 1 ne s'écrit pas : les manifestes générés restent courts.
         let written = toml::to_string(&Manifest::from_toml(SORTER).unwrap()).unwrap();
         assert!(!written.contains("format"), "{written}");

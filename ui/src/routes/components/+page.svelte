@@ -148,7 +148,7 @@
 			await charger();
 			voir(c.id);
 			message = c.pending_update
-				? `La v${c.pending_update.version} de ${c.name} demande plus de droits : elle attend ton accord ci-dessous. La v${c.version} reste en place.`
+				? `La v${c.pending_update.version} de ${c.name} peut faire plus que la version en place : elle attend ton accord ci-dessous. La v${c.version} reste en place.`
 				: c.kind === 'app'
 					? `${c.name} est installée. Elle n’a aucun droit tant que tu ne les as pas approuvés.`
 					: c.state === 'disabled'
@@ -283,18 +283,18 @@
 						{@const u = c.pending_update}
 						<div class="hb-card attente flex flex-col gap-3 p-4">
 							<p class="hb-text">
-								La <strong>v{u.version}</strong> demande plus de droits que la v{c.version}, toujours en place :
+								La <strong>v{u.version}</strong> peut faire plus que la v{c.version}, toujours en place :
 							</p>
 							<div class="flex flex-wrap gap-1">
 								{#each u.added as cap, i (i)}<span class="hb-chip warn hb-mono">{cap}</span>{/each}
 							</div>
 							<div class="flex flex-wrap gap-2">
 								<button class="hb-btn quiet" disabled={occupe}
-									onclick={() => agir(() => core.resolveComponentUpdate(c.id, false), `${c.name} reste en v${c.version}.`)}>
+									onclick={() => agir(() => core.resolveComponentUpdate(c.id, u.version, false), `${c.name} reste en v${c.version}.`)}>
 									Refuser
 								</button>
 								<button class="hb-btn primary" disabled={occupe}
-									onclick={() => agir(() => core.resolveComponentUpdate(c.id, true), `${c.name} passe en v${u.version}.`)}>
+									onclick={() => agir(() => core.resolveComponentUpdate(c.id, u.version, true), `${c.name} passe en v${u.version}.`)}>
 									<ShieldCheckIcon class="size-3.5" color={ink.onLight} /> Autoriser et mettre à jour
 								</button>
 							</div>

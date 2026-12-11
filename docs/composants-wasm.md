@@ -72,7 +72,7 @@ scripts/build-components.sh
    écart écarte le composant entier, avec un message, sans empêcher le cœur
    de démarrer.
 2. **Avant l'appel** : le cœur appelle `required`. Il y ajoute
-   `tool:<nom>:invoke` et vérifie chaque capability contre le manifeste **du
+   `tool:<id du composant>/<nom>:invoke` et vérifie chaque capability contre le manifeste **du
    composant** (sinon : arguments invalides, rien n'est exécuté). Puis il les
    évalue toutes pour l'**agent** appelant, exactement comme pour un outil du
    système : manifeste de l'agent, règles de l'utilisateur, autorisations de

@@ -531,8 +531,10 @@ pub enum Request {
     },
     /// Accepter ou refuser la mise à jour en attente d'un agent ou d'un
     /// service installé, qui demande plus de droits que la version en place.
+    /// `version` : celle que l'utilisateur a vue (une autre ne passe pas).
     ResolveComponentUpdate {
         id: ComponentId,
+        version: String,
         approve: bool,
     },
     /// Les réglages de Hubio (page Réglages) : où tournent les modèles, le

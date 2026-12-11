@@ -37,10 +37,12 @@ fichiers du projet.
    - `hubio.toml` porte un champ `format` (absent = 1) ; un format plus
      récent est refusé avec « mets Hubio à jour » plutôt qu'une erreur de
      champ inconnu ;
-   - une mise à jour d'agent ou de service qui demande un droit que
-     l'ancienne version ne couvrait pas attend l'accord de l'utilisateur
-     (dossier `.<id>.pending`, méthode `resolve_component_update`), et
-     l'ancienne version reste en place. Voir [composants.md](composants.md).
+   - une mise à jour d'agent ou de service qui peut faire plus que
+     l'ancienne (un droit qu'elle ne couvrait pas, un nouvel outil de
+     service, un plan moins exigé, plus d'outils ou des limites plus hautes)
+     attend l'accord de l'utilisateur (dossier `.<id>.pending`, méthode
+     `resolve_component_update` avec la version vue), et l'ancienne version
+     reste en place. Voir [composants.md](composants.md).
 2. Archive `.hubio`, vérification TUF dans le cœur, `hubio-stored`, page
    Store (registre seulement), mises à jour avec délai, retour arrière,
    retraits.
@@ -53,6 +55,11 @@ fichiers du projet.
 
 ## Reste ouvert
 
+- Pas de migration : un agent ou une app générée qui déclarait
+  `tool:<outil>:invoke` (nom seul) ne voit plus l'outil ; le cœur le signale
+  au démarrage. Il faut réécrire le droit avec l'id du composant.
+- Un changement d'instructions (`AGENTS.md`) sans nouveau droit passe sans
+  accord ; le délai et la relecture du registre (étape 2) le couvriront.
 - Les accords « dans ce hub » d'un agent tombent encore à chaque mise à
   jour, même sans nouveau droit.
 - Les noms d'outils restent uniques dans tout le système (un second service

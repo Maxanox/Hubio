@@ -35,7 +35,7 @@ pub struct AgentSpec {
     /// Outils qu'il peut appeler (noms exacts). Vide : aucun, il ne fait que répondre.
     #[serde(default)]
     pub tools: Vec<String>,
-    /// Droits nécessaires à ces outils, au format type:portée:action (ex. "fs:~/Documents:read"). model:local:invoke est ajouté d'office.
+    /// Droits nécessaires à ces outils, au format type:portée:action (ex. "fs:~/Documents:read" ; pour l'outil d'un composant, le droit que donne agents_list ou le catalogue, ex. "tool:org.hubio.text-tools/text_stats:invoke"). model:local:invoke est ajouté d'office.
     #[serde(default)]
     pub capabilities: Vec<String>,
     /// Ce qu'il sait faire, pour pouvoir lui confier des tâches (ex. "task:tell-jokes").

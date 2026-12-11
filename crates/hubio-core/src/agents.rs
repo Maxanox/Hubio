@@ -245,12 +245,17 @@ impl Core {
             .filter_map(|n| registry.get(n))
             .map(|t| {
                 let (kind, actions) = t.needs();
-                json!({
+                let mut v = json!({
                     "name": t.name(),
                     "description": t.description(),
                     "effect": t.effect(),
                     "needs": {"kind": kind, "actions": actions},
-                })
+                });
+                // L'outil d'un composant : le droit exact à déclarer.
+                if let Some(c) = t.invoke_capability() {
+                    v["capability"] = json!(c);
+                }
+                v
             })
             .collect();
         json!(tools)
@@ -399,10 +404,15 @@ impl Core {
             active == 0,
             "{id} a {active} tâche(s) en cours : arrête-les d'abord"
         );
+        let pending = self.pending_dir(&id);
         if let Some(path) = self.component_dirs.remove(&id) {
             std::fs::remove_dir_all(&path)?;
         }
         self.components.remove(&id);
+        // Une mise à jour en attente part avec lui.
+        if let Some(p) = pending {
+            let _ = std::fs::remove_dir_all(p);
+        }
         // Un agent recréé sous le même nom n'hérite de rien.
         self.purge_hub_grants(Self::actor(peer), &id)?;
         self.audit(
