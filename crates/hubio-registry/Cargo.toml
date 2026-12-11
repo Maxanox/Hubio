@@ -1,0 +1,33 @@
+[package]
+name = "hubio-registry"
+description = "Registre signé du Store de Hubio : métadonnées inspirées de TUF vérifiées hors ligne, archives .hubio, protocole de hubio-stored"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "hubio-registry"
+path = "src/bin/hubio-registry.rs"
+
+[dependencies]
+hubio-manifest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+semver.workspace = true
+anyhow.workspace = true
+sha2.workspace = true
+hex.workspace = true
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
+base64 = "0.22"
+getrandom = "0.3"
+tar = { version = "0.4", default-features = false }
+zstd = "0.14"
+
+[dev-dependencies]
+tar = { version = "0.4", default-features = false }
+tempfile.workspace = true
+
+[lints]
+workspace = true

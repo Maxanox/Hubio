@@ -33,6 +33,7 @@ pub mod models;
 pub mod policy;
 pub mod server;
 pub mod settings;
+pub mod store;
 
 pub use hubio_protocol::{client, protocol};
 

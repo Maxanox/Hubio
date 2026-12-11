@@ -3,7 +3,7 @@
 //! ```text
 //! hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
 //!        [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER]
-//!        [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]
+//!        [--modeld SOCKET] [--model-timeout-s N] [--store-root root.json --stored SOCKET] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]
 //! ```
 //!
 //! `--user-agents` : dossier des agents que l'utilisateur crée depuis
@@ -28,6 +28,11 @@
 //! lui, les tâches ne survivent pas à un redémarrage. `--retention-days` :
 //! durée de conservation des contenus chiffrés (30 jours par défaut).
 //!
+//! `--store-root` : la racine du registre du Store, livrée dans l'image ;
+//! l'état vérifié est gardé dans `<state>/store/` (exige `--state`).
+//! `--stored` : socket de `hubio-stored`, le téléchargeur du Store. Sans
+//! eux, la page Store dit que le Store n'est pas configuré.
+//!
 //! `--identity` : `peercred` (défaut) identifie chaque appelant par son unité
 //! systemd ; `declared` croit le champ `component` des requêtes, pour le
 //! développement (`scripts/demo.sh`) seulement.
@@ -51,6 +56,8 @@ fn main() -> anyhow::Result<()> {
     let mut state: Option<PathBuf> = None;
     let mut home: Option<PathBuf> = None;
     let mut modeld: Option<PathBuf> = None;
+    let mut store_root: Option<PathBuf> = None;
+    let mut stored: Option<PathBuf> = None;
     let mut model_timeout: Option<u64> = None;
     let mut retention = hubio_core::journal::DEFAULT_RETENTION;
     let mut sandbox: Option<String> = None;
@@ -74,6 +81,8 @@ fn main() -> anyhow::Result<()> {
             "--state" => state = Some(value()?.into()),
             "--home" => home = Some(value()?.into()),
             "--modeld" => modeld = Some(value()?.into()),
+            "--store-root" => store_root = Some(value()?.into()),
+            "--stored" => stored = Some(value()?.into()),
             "--sandbox" => sandbox = Some(value()?),
             "--workspaces" => workspaces = Some(value()?.into()),
             "--model-timeout-s" => model_timeout = Some(value()?.parse()?),
@@ -83,7 +92,7 @@ fn main() -> anyhow::Result<()> {
             }
             "-h" | "--help" => {
                 println!(
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--model-timeout-s N] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
+                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--model-timeout-s N] [--store-root root.json --stored SOCKET] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
                 );
                 return Ok(());
             }
@@ -147,6 +156,16 @@ fn main() -> anyhow::Result<()> {
         // Les réglages (page Réglages) passent devant `[models]` de la politique.
         core.open_settings(dir.join("settings.json"))?;
         eprintln!("hubiod : {n} tâche(s) retrouvée(s) dans {}", dir.display());
+        if let Some(root) = &store_root {
+            core.open_store(root, dir.join("store"))?;
+            eprintln!("hubiod : Store ouvert, racine {}", root.display());
+        }
+    } else if store_root.is_some() {
+        anyhow::bail!("--store-root exige --state (l'état vérifié du Store y est gardé)");
+    }
+    if let Some(socket) = stored {
+        eprintln!("hubiod : téléchargements du Store par {}", socket.display());
+        core.set_stored(socket);
     }
     if identity == IdentityMode::Declared {
         eprintln!("hubiod : mode développement, le champ « component » des requêtes fait foi");
