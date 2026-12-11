@@ -819,9 +819,10 @@ impl Core {
         )
     }
 
-    /// L'utilisateur efface une conversation avec l'agent natif : celle de
-    /// l'accueil (`hub` absent) ou celle d'un hub. Rien n'est supprimé : les
-    /// échanges d'avant ne sont plus affichés ni rappelés à l'agent.
+    /// L'utilisateur efface sa conversation avec l'agent natif. Il n'y en a
+    /// qu'une, la même partout : `hub` dit seulement d'où vient la commande.
+    /// Rien n'est supprimé : les échanges d'avant ne sont plus affichés ni
+    /// rappelés à l'agent.
     pub fn clear_conversation(&mut self, actor: &str, hub: Option<&str>) -> anyhow::Result<Value> {
         if let Some(id) = hub {
             self.hub(id)?;
@@ -836,7 +837,6 @@ impl Core {
             .filter(|t| {
                 !t.state.is_terminal()
                     && t.parent.is_none()
-                    && t.hub.as_deref() == hub
                     && t.agent
                         .as_ref()
                         .and_then(|a| self.components.get(a))
@@ -850,7 +850,7 @@ impl Core {
         }
         self.hubs
             .cleared
-            .insert(hub.unwrap_or_default().to_owned(), before);
+            .insert(String::new(), before);
         self.save_hubs()?;
         self.audit(
             actor,
@@ -864,13 +864,15 @@ impl Core {
         json!(self.hubs.cleared)
     }
 
-    /// La conversation du hub d'une demande faite à un agent (méthode
-    /// d'agent `hub_history`) : ses demandes précédentes dans le même hub
-    /// (des tâches sans parent, finies) et le résumé rendu à leur fin.
+    /// La conversation d'une demande faite à un agent qui converse (méthode
+    /// d'agent `hub_history`) : ses demandes précédentes (des tâches sans
+    /// parent, finies) et le résumé rendu à leur fin. C'est une seule
+    /// conversation, la même partout : une demande faite depuis un hub y
+    /// figure comme les autres, `hub` dit seulement d'où vient celle en cours.
     ///
     /// La réponse d'une tâche non fiable, ou dont l'utilisateur a levé
-    /// l'étiquette « non fiable », n'est pas rendue : un hub ne doit pas
-    /// devenir un canal d'injection d'une tâche à l'autre. Les étiquettes
+    /// l'étiquette « non fiable », n'est pas rendue : la conversation ne doit
+    /// pas devenir un canal d'injection d'une tâche à l'autre. Les étiquettes
     /// des réponses rendues (privé) passent à la tâche (`labels_added`,
     /// journalisé) : ce qu'elle sait ne sort pas de la machine plus qu'avant.
     pub fn hub_history(&mut self, agent: &ComponentId, task: TaskId) -> anyhow::Result<Value> {
@@ -879,11 +881,12 @@ impl Core {
             t.agent.as_ref() == Some(agent),
             "la tâche {task} n'est pas confiée à {agent}"
         );
-        let Some(hub) = t.hub.clone().filter(|_| t.parent.is_none()) else {
+        if t.parent.is_some() {
             return Ok(json!({"hub": null, "exchanges": []}));
-        };
+        }
+        let hub = t.hub.clone();
         // Ce que l'utilisateur a effacé (« /clear ») n'est plus rappelé.
-        let cleared = self.hubs.cleared.get(hub.as_str()).copied().unwrap_or(0);
+        let cleared = self.hubs.cleared.values().copied().max().unwrap_or(0);
         let mut before: Vec<&crate::core::Task> = self
             .tasks
             .values()
@@ -896,7 +899,6 @@ impl Core {
                     // l'utilisateur : son texte reprend le résultat d'un
                     // thread, qui ne doit pas revenir avec sa voix.
                     && p.wake.is_none()
-                    && p.hub.as_deref() == Some(hub.as_str())
                     && matches!(
                         p.state,
                         crate::core::TaskState::Done
@@ -2041,8 +2043,8 @@ mod tests {
             json!({"method": "clear_conversation", "params": {"hub": "a"}})
         )
         .is_err());
-        // Une demande encore en cours dans ce hub est arrêtée par « /clear » ;
-        // celle d'un autre lieu ne l'est pas.
+        // Les demandes encore en cours sont arrêtées par « /clear », d'où
+        // qu'elles aient été faites : c'est une seule conversation.
         let pending_here = ask(&mut core, "En cours ici", Some("a"));
         let elsewhere = ask(&mut core, "En cours ailleurs", None);
         user(&mut core, "clear_conversation", json!({"hub": "a"}));
@@ -2050,9 +2052,12 @@ mod tests {
             core.tasks[&pending_here].state,
             crate::core::TaskState::Cancelled
         );
-        assert!(!core.tasks[&elsewhere].state.is_terminal());
+        assert_eq!(
+            core.tasks[&elsewhere].state,
+            crate::core::TaskState::Cancelled
+        );
         let marks = run(&mut core, &Peer::User, json!({"method": "conversation_marks"}));
-        assert_eq!(marks["a"], elsewhere);
+        assert_eq!(marks[""], elsewhere);
         let after = ask(&mut core, "Après", Some("a"));
         finish(&mut core, after, "Réponse d'après");
         let next = ask(&mut core, "Encore", Some("a"));
@@ -2090,7 +2095,7 @@ mod tests {
             .unwrap()
             .clone();
         assert_eq!(me["labels"]["private"], true);
-        // Pas l'agent de la tâche : refusé ; sans hub : rien.
+        // Pas l'agent de la tâche : refusé.
         assert!(
             try_run(
                 &mut core,
@@ -2105,7 +2110,9 @@ mod tests {
             &hubio,
             json!({"method": "hub_history", "params": {"task": loose}}),
         );
+        // Hors d'un hub : la même conversation, sans lieu.
         assert!(h["hub"].is_null());
+        assert_eq!(h["exchanges"].as_array().unwrap().last().unwrap()["request"], "Après");
         let _ = ids;
     }
 

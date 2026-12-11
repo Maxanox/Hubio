@@ -141,7 +141,7 @@
 		champ?.setSelectionRange(n, n);
 	}
 
-	const titre = $derived(general ? 'Conversation avec Hubio' : 'Conversation de ce hub');
+	const titre = 'Conversation avec Hubio';
 </script>
 
 <svelte:window onkeydown={clavier} />
@@ -176,8 +176,8 @@
 						{#if general}
 							Demande quelque chose à Hubio : il répond ici, et la conversation te suit de l'accueil aux apps.
 						{:else}
-						Ce que tu demandes ici reste dans « {hubName} » : Hubio se souvient de la conversation du hub, et
-						les threads qu'il lance y travaillent.
+						Demande quelque chose à Hubio : c'est la même conversation partout. Ce que tu demandes ici,
+						il le fait dans « {hubName} », et les threads qu'il lance y travaillent.
 						{/if}
 					</p>
 				{/if}
@@ -195,11 +195,9 @@
 			use:mentions={{ extra: mentionnables }}
 			bind:value={texte}
 			placeholder={available
-				? general
-					? 'Demande quelque chose à Hubio…'
-					: 'Demande quelque chose dans ce hub…'
+				? 'Demande quelque chose à Hubio…'
 				: "L'agent natif n'est pas installé"}
-			aria-label={general ? 'Message pour Hubio' : 'Message pour Hubio, dans ce hub'}
+			aria-label="Message pour Hubio"
 			autocomplete="off"
 			disabled={!available}
 			onfocus={() => {

@@ -233,8 +233,8 @@ impl<P: Port> Pilot<'_, P> {
 
     /// La conversation du hub d'une demande faite à l'agent, servie par le
     /// cœur (`hub_history`) : c'est lui qui écarte les réponses non fiables
-    /// et reporte l'étiquette « privé » sur la tâche. Rien si la tâche n'est
-    /// pas une demande dans un hub, ou si le cœur ne répond pas.
+    /// et reporte l'étiquette « privé » sur la tâche. Rien si le cœur ne
+    /// répond pas.
     fn hub_context(&mut self, task: TaskId) -> Option<HubContext> {
         let history = self
             .call(Request::HubHistory {
@@ -242,7 +242,7 @@ impl<P: Port> Pilot<'_, P> {
                 task,
             })
             .ok()?;
-        let hub = history["hub"].as_str()?.to_owned();
+        let hub = history["hub"].as_str().map(str::to_owned);
         let exchanges = history["exchanges"]
             .as_array()?
             .iter()
@@ -351,13 +351,14 @@ mod tests {
             &mut sleep,
         );
         let ctx = p.hub_context(9).unwrap();
-        assert_eq!(ctx.hub, "a");
+        assert_eq!(ctx.hub.as_deref(), Some("a"));
         assert_eq!(ctx.exchanges[0].reply, "L'Hôtel Alfama");
         assert_eq!(ctx.exchanges[1].reply, "");
         assert!(ctx.instructions().contains("(réponse non rappelée)"));
 
         let mut sleep = |_| {};
         let mut p = pilot(Cœur(json!({"hub": null, "exchanges": []})), &mut sleep);
-        assert!(p.hub_context(9).is_none());
+        let ctx = p.hub_context(9).unwrap();
+        assert!(ctx.hub.is_none() && ctx.exchanges.is_empty());
     }
 }
