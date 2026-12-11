@@ -78,11 +78,9 @@
 
 	// Servo 0.8 refuse de réécrire une adresse hubio:// : sans gravité.
 	function adresse(query: string) {
-		try {
-			history.replaceState(null, '', query);
-		} catch {
-			/* Servo */
-		}
+		// Routeur par fragment : réécrire l'adresse sortirait du routeur
+		// (et Servo le refuse sur hubio://). Le choix n'est plus gardé dans l'adresse.
+		void query;
 	}
 
 	async function charger() {

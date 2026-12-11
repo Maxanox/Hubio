@@ -79,18 +79,23 @@
 	let components: Component[] = $state(memo.components);
 	/** Les apps, et lesquelles savent servir de vue dans un hub (table [hub]). */
 	let appInfos = $state<AppInfo[] | null>(memo.apps.length ? memo.apps : null);
+	/** Les apps relues depuis le montage (le memo peut dater : une app
+	 *  installée depuis, sa table [hub]…). */
+	let appsLues = false;
 	/** Lit les apps (une fois ; relu au sondage tant que ça échoue). */
 	async function chargerApps() {
-		if (appInfos) return;
+		if (appsLues) return;
 		try {
-			appInfos = await core.listApps();
+			appInfos = memo.apps = await core.listApps();
+			appsLues = true;
 		} catch (e) {
 			erreur = `Apps : ${(e as Error).message}`;
 		}
 	}
 	let tasks: Task[] = $state(memo.tasks);
 	let pending: PendingRequest[] = $state(memo.pending);
-	let windows: WindowInfo[] = $state(memo.windows);
+	// Pas les fenêtres du memo : une vue fermée depuis serait « ramenée ».
+	let windows: WindowInfo[] = $state([]);
 	let previews: Record<string, Preview> = $state({});
 	let audit: AuditEntry[] = $state([]);
 	let fils: Record<number, Thread> = $state({});

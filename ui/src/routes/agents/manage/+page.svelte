@@ -62,11 +62,9 @@
 	// Garde l'agent choisi dans l'adresse. Servo 0.8 refuse de réécrire une
 	// adresse hubio:// (« Document cannot have URL rewritten ») : sans gravité.
 	function adresse(query: string) {
-		try {
-			history.replaceState(null, '', query);
-		} catch {
-			/* Servo */
-		}
+		// Routeur par fragment : réécrire l'adresse sortirait du routeur
+		// (et Servo le refuse sur hubio://). Le choix n'est plus gardé dans l'adresse.
+		void query;
 	}
 
 	// La liste, les tiens d'abord, puis les installés, puis ceux du système
