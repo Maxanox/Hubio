@@ -157,6 +157,32 @@ pub struct Task {
     /// Réveillé, l'orchestrateur a choisi de ne rien dire (`reply_skip`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub silent: bool,
+    /// Une suite de thread : le thread (la tâche de départ) que cette
+    /// tâche continue avec un nouveau message (voir [`crate::threads`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follows: Option<TaskId>,
+    /// Qui a écrit le message d'une suite de thread.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub written_by: Option<Writer>,
+    /// L'agent a renvoyé le message à l'orchestrateur (`thread_redirect`) :
+    /// la ligne qu'il a donnée à l'utilisateur.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redirected: Option<String>,
+    /// Le thread où l'orchestrateur a confié ce message renvoyé.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routed_to: Option<TaskId>,
+    /// Pour une tâche lancée par l'orchestrateur après un renvoi : la suite
+    /// de thread d'où vient le message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forwarded_from: Option<TaskId>,
+}
+
+/// Qui a écrit dans un thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Writer {
+    User,
+    Orchestrator,
 }
 
 /// Un plan approuvé par l'utilisateur : chaque étape couvre un seul appel,
@@ -743,6 +769,13 @@ impl Core {
                         wake: serde_json::from_value(body["wake"].clone()).unwrap_or(None),
                         silent: false,
                         plan: None,
+                        follows: serde_json::from_value(body["follows"].clone()).unwrap_or(None),
+                        written_by: serde_json::from_value(body["written_by"].clone())
+                            .unwrap_or(None),
+                        redirected: None,
+                        routed_to: None,
+                        forwarded_from: serde_json::from_value(body["forwarded_from"].clone())
+                            .unwrap_or(None),
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
@@ -872,6 +905,18 @@ impl Core {
                 }
             }
             "reply_skipped" => self.task_mut(id)?.silent = true,
+            "thread_redirected" => {
+                let note = self
+                    .journal
+                    .render(&body["note"])
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                self.task_mut(id)?.redirected = Some(note);
+            }
+            "redirect_routed" => {
+                self.task_mut(id)?.routed_to = serde_json::from_value(body["to"].clone())?;
+            }
             "todo_updated" => {
                 self.task_mut(id)?.todo = self
                     .journal
@@ -1123,6 +1168,11 @@ impl Core {
                 Response::ok(self.task(task)?)
             }
             Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
+            Request::WriteToThread { thread, text } => {
+                let id =
+                    self.write_to_thread(Self::actor(peer), thread, &text, Writer::User, None)?;
+                Response::ok(self.task(id)?)
+            }
             Request::HubHistory { component, task } => {
                 let component = Self::caller(peer, component)?;
                 Response::ok(self.hub_history(&component, task)?)
@@ -1537,6 +1587,12 @@ impl Core {
     ) -> anyhow::Result<()> {
         use hubio_protocol::model::{Wake, WakeReason};
         let thread = self.task(child)?;
+        // L'utilisateur a écrit dans ce thread et y lit la réponse :
+        // l'orchestrateur n'a rien à lui dire, sauf si le message lui est
+        // renvoyé.
+        if thread.written_by == Some(Writer::User) && reason != WakeReason::Redirected {
+            return Ok(());
+        }
         let Some(parent) = thread.parent.and_then(|p| self.tasks.get(&p)) else {
             return Ok(());
         };
@@ -1582,15 +1638,26 @@ impl Core {
             WakeReason::Budget => "has stopped: its budget is used up. The user can extend \
                  it from the list of threads."
                 .to_owned(),
+            WakeReason::Redirected => String::new(),
         };
-        let description = format!(
-            "[Woken by a thread] This message comes from the system, not from the user.\n\n\
+        let description = if reason == WakeReason::Redirected {
+            self.redirect_wake_text(thread, &orchestrator)
+        } else {
+            format!(
+                "[Woken by a thread] This message comes from the system, not from the user.\n\n\
              Thread {child} “{}”, which you had assigned to {agent} for the request “{}”, {what}\n\n\
              Tell the user what they need to know, in one or two sentences, without restarting \
              the same work. If nothing is worth bothering them, call reply_skip.",
-            thread.description, parent.description
-        );
-        let labels = thread.labels;
+                thread.description, parent.description
+            )
+        };
+        // Un renvoi ne porte que le message de l'utilisateur : rien de ce
+        // que le thread a lu, donc pas ses étiquettes.
+        let labels = if reason == WakeReason::Redirected {
+            Labels::default()
+        } else {
+            thread.labels
+        };
         let hub = parent.hub.clone();
         let wake = Wake {
             threads: vec![child],

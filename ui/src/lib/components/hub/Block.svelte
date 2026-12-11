@@ -116,7 +116,7 @@
 	);
 	const taille = (o: number) =>
 		o < 1024 ? `${o} B` : o < 1024 * 1024 ? `${Math.round(o / 1024)} KB` : `${(o / 1048576).toFixed(1)} MB`;
-	const enAttente = (t: Task) => pending.some((p) => p.task === t.id);
+	const enAttente = (t: Task) => pending.some((p) => p.task === (t.tour ?? t.id));
 </script>
 
 <article class={['bloc', block.size, arranging && 'range']}>

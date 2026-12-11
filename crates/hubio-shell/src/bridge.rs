@@ -49,6 +49,7 @@ pub const UI_METHODS: &[&str] = &[
     "resume_task",
     "extend_budget",
     "list_tasks",
+    "write_to_thread",
     "task_events",
     "task_stream",
     "relabel_task",

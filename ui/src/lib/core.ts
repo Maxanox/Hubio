@@ -59,9 +59,21 @@ export interface Task {
   /** Les questions posées à l'utilisateur (outil ask_user) et leurs réponses. */
   questions?: import('./agent-events.js').Question[];
   /** Une tâche de réveil : créée par le cœur parce que des threads de l'orchestrateur ont changé d'état. */
-  wake?: { threads: number[]; reason: 'done' | 'budget'; depth: number };
+  wake?: { threads: number[]; reason: 'done' | 'budget' | 'failed' | 'redirected'; depth: number };
   /** Réveillé, l'orchestrateur a choisi de ne rien dire (outil reply_skip). */
   silent?: boolean;
+  /** Une suite de thread : le thread (sa tâche de départ) que cette tâche continue avec un nouveau message. */
+  follows?: number;
+  /** Qui a écrit le message d'une suite de thread. */
+  written_by?: 'user' | 'orchestrator';
+  /** Le message a été renvoyé à Hubio (il visait un autre sujet) : la ligne de l'agent. */
+  redirected?: string;
+  /** Le thread où Hubio a confié ce message renvoyé. */
+  routed_to?: number;
+  /** Lancée par Hubio pour un message renvoyé par un autre thread : la suite d'où il vient. */
+  forwarded_from?: number;
+  /** Côté interface seulement (#lib/threads.js) : le dernier tour d'un thread replié, celui qui attend. */
+  tour?: number;
   /** Le premier chemin non fiable touché. */
   untrusted_from?: string;
   /** Le plan approuvé en vigueur. */
@@ -366,6 +378,9 @@ export const core = {
       agent ? { description, budget, agent } : { description, budget },
     ),
   cancelTask: (task: number) => call<Task>("cancel_task", { task }),
+  /** Écrire dans un thread : le même agent reprend le travail avec ce message (une suite du thread). */
+  writeToThread: (thread: number, text: string) =>
+    call<Task>("write_to_thread", { thread, text }),
   /** Efface une conversation avec Hubio (« /clear ») : celle de l'accueil, ou celle d'un hub. */
   clearConversation: (hub?: string) =>
     call<{ before: number }>("clear_conversation", hub ? { hub } : {}),

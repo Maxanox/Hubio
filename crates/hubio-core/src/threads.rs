@@ -1,0 +1,256 @@
+//! Écrire dans un thread, et renvoyer à l'orchestrateur ce qui n'y a pas sa
+//! place (décision 28, voir `docs/accueil.md`).
+//!
+//! Un thread est une tâche confiée par l'orchestrateur à un agent. Quand
+//! l'utilisateur y écrit (`write_to_thread`), ou quand l'orchestrateur y
+//! confie un message (`thread_forward`), le cœur crée une **suite du
+//! thread** : une nouvelle tâche, confiée au même agent, qui `follows` la
+//! tâche de départ. Elle a le même parent (elle reste un thread de
+//! l'orchestrateur), le même hub, et les étiquettes du thread entier. Son
+//! agent reçoit les échanges précédents du thread (`hub_history`), puis le
+//! message.
+//!
+//! Si le message de l'utilisateur vise un autre sujet, l'agent ne le traite
+//! pas : il appelle `thread_redirect` avec une ligne pour l'utilisateur. Le
+//! cœur réveille alors l'orchestrateur avec le message de l'utilisateur, tel
+//! quel, et la liste de ses threads ; l'orchestrateur le confie au thread
+//! qui convient (`thread_forward`) ou en lance un (`task_delegate`). Le cœur
+//! note où le message est allé (`redirect_routed`), pour que l'interface le
+//! montre dans le thread d'où il est parti.
+
+use hubio_manifest::ComponentId;
+use hubio_tools::task::{DEFAULT_CHILD_BUDGET, MAX_MESSAGE_CHARS};
+use serde_json::{Value, json};
+
+use crate::budget::Budget;
+use crate::core::{Core, Task, TaskState, Writer};
+use crate::journal::blob_ref;
+
+use crate::protocol::{Labels, TaskId};
+
+/// Threads montrés à l'orchestrateur (`threads_list`, réveil par un renvoi).
+pub const THREADS_SHOWN: usize = 20;
+/// Threads rappelés dans le message d'un réveil par un renvoi.
+const THREADS_IN_WAKE: usize = 8;
+
+impl Core {
+    /// La tâche de départ du thread d'une tâche : elle-même, ou celle
+    /// qu'elle suit.
+    pub(crate) fn thread_root(&self, task: TaskId) -> anyhow::Result<TaskId> {
+        Ok(self.task(task)?.follows.unwrap_or(task))
+    }
+
+    /// La tâche de départ et ses suites, dans l'ordre.
+    pub(crate) fn thread_turns(&self, root: TaskId) -> Vec<&Task> {
+        self.tasks
+            .values()
+            .filter(|t| t.id == root || t.follows == Some(root))
+            .collect()
+    }
+
+    /// L'état du thread : celui de son dernier tour.
+    fn thread_state(&self, root: TaskId) -> Option<TaskState> {
+        self.thread_turns(root).last().map(|t| t.state)
+    }
+
+    /// Crée une suite du thread `thread` (ou du thread qu'il suit) avec ce
+    /// message. Rend le numéro de la suite.
+    pub(crate) fn write_to_thread(
+        &mut self,
+        actor: &str,
+        thread: TaskId,
+        text: &str,
+        writer: Writer,
+        forwarded_from: Option<TaskId>,
+    ) -> anyhow::Result<TaskId> {
+        let text = text.trim();
+        anyhow::ensure!(!text.is_empty(), "the message is empty");
+        anyhow::ensure!(
+            text.chars().count() <= MAX_MESSAGE_CHARS,
+            "the message is too long ({MAX_MESSAGE_CHARS} characters at most)"
+        );
+        let root_id = self.thread_root(thread)?;
+        let root = self.task(root_id)?;
+        let parent = root
+            .parent
+            .ok_or_else(|| anyhow::anyhow!("task {thread} is not a thread"))?;
+        let agent: ComponentId = root
+            .agent
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("thread {root_id} has no agent"))?;
+        anyhow::ensure!(
+            self.components
+                .get(&agent)
+                .is_some_and(|m| m.kind == hubio_manifest::Kind::Agent),
+            "unknown agent {agent}"
+        );
+        anyhow::ensure!(
+            self.is_enabled(&agent),
+            "{agent} is disabled: turn it back on from the Components page"
+        );
+        let hub = root.hub.clone();
+        // La suite continue le même travail : elle garde ce que le thread a
+        // touché (privé, non fiable), comme ses réponses qu'elle relira.
+        let labels = self
+            .thread_turns(root_id)
+            .iter()
+            .fold(Labels::default(), |acc, t| acc.union(t.labels));
+        let limits = Budget {
+            actions: DEFAULT_CHILD_BUDGET,
+            ..Budget::default()
+        };
+        let id = self.next_task;
+        let hash = self.journal.put_blob(text)?;
+        self.emit(
+            id,
+            "task_created",
+            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits,
+                   "agent": agent, "parent": parent, "hub": hub, "follows": root_id,
+                   "written_by": writer, "forwarded_from": forwarded_from}),
+        )?;
+        if labels != Labels::default() {
+            self.emit(id, "labels_added", json!({"add": labels, "from": "thread"}))?;
+        }
+        self.audit(
+            actor,
+            json!({"type": "task_created", "task": id, "follows": root_id, "parent": parent,
+                   "written_by": writer, "description": text, "agent": agent, "hub": hub}),
+        )?;
+        Ok(id)
+    }
+
+    /// Les échanges précédents d'un thread, pour l'agent d'une suite : la
+    /// demande de départ et chaque message, avec la réponse de l'agent. Les
+    /// messages renvoyés à l'orchestrateur n'en font pas partie. Même forme
+    /// que la conversation d'un hub (`hub_history`).
+    pub(crate) fn thread_history(&mut self, task: TaskId) -> anyhow::Result<Value> {
+        let t = self.task(task)?;
+        let root = t.follows.unwrap_or(task);
+        let written_by = t.written_by;
+        let hub = t.hub.clone();
+        let mut labels = Labels::default();
+        let mut exchanges = Vec::new();
+        for p in self.thread_turns(root) {
+            if p.id >= task || p.redirected.is_some() || p.description.is_empty() {
+                continue;
+            }
+            let reply = self.completion(p.id);
+            if reply.is_some() {
+                labels = labels.union(p.labels);
+            }
+            exchanges.push(json!({"request": p.description, "reply": reply}));
+        }
+        let current = self.task(task)?.labels;
+        if current.union(labels) != current {
+            self.emit(
+                task,
+                "labels_added",
+                json!({"add": labels, "from": "thread_history"}),
+            )?;
+        }
+        Ok(json!({"hub": hub, "exchanges": exchanges, "thread": root, "written_by": written_by}))
+    }
+
+    /// Le résultat écrit d'une tâche finie, s'il y en a un.
+    pub(crate) fn completion(&self, task: TaskId) -> Option<String> {
+        self.events
+            .get(&task)?
+            .iter()
+            .rev()
+            .find(|e| e.kind == "task_completed")
+            .and_then(|e| {
+                self.journal.render(&e.body)["summary"]
+                    .as_str()
+                    .map(str::to_owned)
+            })
+    }
+
+    /// Les threads lancés par cet orchestrateur, du plus récent au plus
+    /// ancien (sans leurs suites, qui font partie du thread).
+    pub(crate) fn threads_of(&self, orchestrator: &ComponentId, max: usize) -> Vec<Value> {
+        let mut roots: Vec<&Task> = self
+            .tasks
+            .values()
+            .filter(|t| t.follows.is_none() && !t.description.is_empty())
+            .filter(|t| {
+                t.parent
+                    .and_then(|p| self.tasks.get(&p))
+                    .is_some_and(|p| p.agent.as_ref() == Some(orchestrator))
+            })
+            .collect();
+        roots.sort_by_key(|t| std::cmp::Reverse(t.id));
+        roots
+            .into_iter()
+            .take(max)
+            .map(|t| {
+                let agent = t.agent.as_ref();
+                let name = agent
+                    .and_then(|a| self.components.get(a))
+                    .map(|m| m.name.clone());
+                json!({"thread": t.id, "agent": agent, "agent_name": name, "about": t.description,
+                       "state": self.thread_state(t.id), "hub": t.hub})
+            })
+            .collect()
+    }
+
+    /// Le message du réveil de l'orchestrateur quand un thread lui renvoie
+    /// un message de l'utilisateur. Il ne contient que des mots de
+    /// l'utilisateur (son message) et de l'orchestrateur (les sujets de ses
+    /// threads) : rien de ce que l'agent du thread a écrit ou lu.
+    pub(crate) fn redirect_wake_text(&self, followup: &Task, orchestrator: &ComponentId) -> String {
+        let root = followup
+            .follows
+            .and_then(|r| self.tasks.get(&r))
+            .unwrap_or(followup);
+        let agent = root
+            .agent
+            .as_ref()
+            .and_then(|a| self.components.get(a))
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| "an agent".into());
+        let threads = self
+            .threads_of(orchestrator, THREADS_IN_WAKE)
+            .into_iter()
+            .map(|t| {
+                format!(
+                    "- thread {} “{}” ({}, {})",
+                    t["thread"],
+                    t["about"].as_str().unwrap_or_default(),
+                    t["agent_name"].as_str().unwrap_or("an agent"),
+                    t["state"].as_str().unwrap_or("unknown"),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!(
+            "[Forwarded by a thread] This message comes from the system. The user wrote in \
+             thread {} “{}” ({agent}) a message about something else, so the thread passed \
+             it to you. Here is the user's message, word for word:\n\n{}\n\n\
+             Handle it as a request the user made to you, without asking them to repeat it. \
+             If one of your threads below is about it, call thread_forward with that thread's \
+             number and the user's message as it is. Otherwise start a thread with \
+             task_delegate, or answer directly if it is a question for you. Then tell the \
+             user in one sentence where it went, citing the thread with its tag.\n\n\
+             Your recent threads:\n{threads}",
+            root.id, root.description, followup.description
+        )
+    }
+
+    /// Si la tâche de l'orchestrateur `task` est un réveil par un renvoi,
+    /// la suite de thread d'où vient le message.
+    pub(crate) fn redirect_source(&self, task: TaskId) -> Option<TaskId> {
+        let wake = self.tasks.get(&task)?.wake.as_ref()?;
+        (wake.reason == hubio_protocol::model::WakeReason::Redirected)
+            .then(|| wake.threads.first().copied())
+            .flatten()
+    }
+
+    /// Note, dans la suite renvoyée, le thread où son message est allé (la
+    /// première fois seulement).
+    pub(crate) fn note_routed(&mut self, from: TaskId, to: TaskId) -> anyhow::Result<()> {
+        if self.task(from)?.routed_to.is_none() {
+            self.emit(from, "redirect_routed", json!({"to": to}))?;
+        }
+        Ok(())
+    }
+}

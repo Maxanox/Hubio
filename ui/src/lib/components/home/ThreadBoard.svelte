@@ -60,7 +60,8 @@
 		return { running: 'running', done: 'done', cancelled: 'stopped', failed: 'failed' }[t.state];
 	};
 
-	const demandeDe = (t: Task) => pending.find((p) => p.task === t.id);
+	// Un thread où l'on a écrit : l'accord attendu est celui de son dernier tour.
+	const demandeDe = (t: Task) => pending.find((p) => p.task === (t.tour ?? t.id));
 </script>
 
 <section id="threads" class="threads" use:vivante>

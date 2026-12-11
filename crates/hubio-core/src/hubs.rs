@@ -879,6 +879,10 @@ impl Core {
             t.agent.as_ref() == Some(agent),
             "task {task} is not assigned to {agent}"
         );
+        // Une suite de thread : les échanges du thread, pas ceux du hub.
+        if t.follows.is_some() {
+            return self.thread_history(task);
+        }
         if t.parent.is_some() {
             return Ok(json!({"hub": null, "exchanges": []}));
         }

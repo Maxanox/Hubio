@@ -16,7 +16,7 @@
 # supprime aucun hub et n'y donne aucun accord : c'est l'utilisateur.
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.4.0"
+version = "0.5.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -43,7 +43,7 @@ provides = ["task:orchestrate"]
 
 [agent]
 tier = "small"
-tools = ["agents_list", "task_delegate", "agent_create", "agent_update", "agent_delete",
+tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agent_create", "agent_update", "agent_delete",
          "component_list", "component_enable", "component_disable", "component_install",
          "component_delete", "hub_list", "hub_get", "hub_create", "hub_update",
          "hub_add", "hub_remove", "hub_attach_task"]

@@ -70,6 +70,7 @@
 		pending={session.pending}
 		agentName={session.nom}
 		onclose={() => (ouvert = null)}
+		onopen={(id) => (ouvert = id)}
 		onchange={() => session.rafraichir()}
 	/>
 {/if}

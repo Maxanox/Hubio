@@ -314,6 +314,24 @@ avant le prototype ».
     comme un ordre. L'orchestrateur, lui, décide de parler ou de se taire
     (`reply_skip`). Voir [accueil.md](accueil.md).
 
+28. **Écrire dans un thread, et renvoyer ce qui n'y a pas sa place**
+    (demandé par Maxence le 11 décembre 2026, d'après un fil de ce projet
+    qui a fait suivre un message hors sujet au bon fil). L'utilisateur écrit
+    dans un thread (`write_to_thread`) : le cœur crée une **suite du
+    thread**, une tâche du même agent qui `follows` la tâche de départ, avec
+    le même parent, le même hub et les étiquettes du thread. Son agent
+    relit le thread (`hub_history`), puis le message. S'il vise un autre
+    sujet, l'agent ne le traite pas : il appelle `thread_redirect` (outil
+    ajouté par le cœur à cette seule tâche) avec une ligne pour
+    l'utilisateur. Le cœur réveille Hubio avec le message de l'utilisateur
+    mot pour mot et la liste de ses threads, sans rien de ce que l'agent a
+    écrit ou lu (pas d'étiquettes). Hubio le confie au thread qui convient
+    (`thread_forward`, même droit que `task_delegate` sur son agent, jamais
+    au thread d'où il vient) ou en lance un ; le cœur note où il est allé
+    (`redirect_routed`). L'utilisateur n'a rien à répéter. Une suite écrite
+    par l'utilisateur ne réveille pas Hubio (il lit la réponse dans le
+    thread) ; une suite confiée par Hubio, si. Voir [accueil.md](accueil.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

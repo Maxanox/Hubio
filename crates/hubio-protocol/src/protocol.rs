@@ -298,6 +298,14 @@ pub enum Request {
         task: TaskId,
     },
     ListTasks,
+    /// L'utilisateur écrit dans un thread : le cœur crée une suite du
+    /// thread (une tâche `follows`), confiée au même agent, qui reprend le
+    /// travail avec ce message. Si le message vise un autre sujet, l'agent
+    /// le renvoie à l'orchestrateur (`thread_redirect`).
+    WriteToThread {
+        thread: TaskId,
+        text: String,
+    },
     /// La conversation du hub d'une demande faite à l'appelant : ses
     /// demandes précédentes dans le même hub et leurs réponses. Le cœur
     /// omet la réponse d'une tâche non fiable et reporte sur la tâche les
@@ -712,6 +720,7 @@ impl Request {
             Request::FailTask { .. } => "fail_task",
             Request::CancelTask { .. } => "cancel_task",
             Request::ListTasks => "list_tasks",
+            Request::WriteToThread { .. } => "write_to_thread",
             Request::MyTasks { .. } => "my_tasks",
             Request::HubHistory { .. } => "hub_history",
             Request::TaskJournal { .. } => "task_journal",
@@ -784,6 +793,7 @@ impl Request {
             Request::CreateTask { .. }
             | Request::CancelTask { .. }
             | Request::ListTasks
+            | Request::WriteToThread { .. }
             | Request::ListPending
             | Request::Resolve { .. }
             | Request::AnswerQuestion { .. }

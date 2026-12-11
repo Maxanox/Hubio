@@ -12,6 +12,76 @@
 # dépendent de ce que l'utilisateur a demandé, et une conversation peut être
 # rejouée autant de fois qu'on veut.
 #
+# Écrire dans un thread (décision 28). Dans le thread de rangement, écris
+# « Also add the hotel in Lisbon to my projects note » : le rangeur voit que
+# ça vise un autre sujet et le renvoie à Hubio (thread_redirect, offert
+# seulement pour un message de l'utilisateur dans un thread) ; Hubio le
+# confie au thread de Notes de dossier (thread_forward, numéro lu dans le
+# message du réveil), qui écrit la note. Un autre message dans un thread
+# reçoit une réponse simple.
+[[reply]]
+for_tool = "thread_redirect"
+last = ["passed_to"]
+text = "This is about your projects note, not about tidying the downloads: I passed it to Hubio."
+
+[[reply]]
+for_tool = "thread_redirect"
+last = ["hotel", "lisbon", "home", "clock", "accueil", "horloge", "météo", "weather"]
+text = ""
+[[reply.tool_call]]
+name = "thread_redirect"
+arguments = '{"note": "This is about your projects note, not about tidying the downloads: I passed it to Hubio."}'
+
+[[reply]]
+for_tool = "thread_redirect"
+step = 0
+text = "Got your message."
+[[reply.tool_call]]
+name = "todo_write"
+arguments = '{"items": [{"title": "Read your message", "status": "done"}]}'
+
+[[reply]]
+for_tool = "thread_redirect"
+step = 1
+text = "Noted. The demo's simulated model can't do more in this thread: try writing something that belongs to another thread, like \"Also add the hotel in Lisbon to my projects note\"."
+
+# Hubio réveillé par un renvoi : il confie le message au thread de Notes de
+# dossier s'il y en a un, sinon il le dit.
+[[reply]]
+for_tool = "task_delegate"
+step = 0
+when = ["(folder notes, "]
+text = "I'm giving this to the thread that writes your notes."
+[[reply.tool_call]]
+name = "thread_forward"
+arguments = '{"thread": {thread:Folder notes}, "message": "Also add the hotel in Lisbon to my projects note"}'
+
+[[reply]]
+for_tool = "task_delegate"
+step = 1
+when = ["(folder notes, "]
+text = "Your message about the projects note is now in <Thread id={{thread:Folder notes}}>Folder notes</Thread>, which takes it from there (the demo's simulated model)."
+
+[[reply]]
+for_tool = "task_delegate"
+step = 0
+when = ["[forwarded by a thread]"]
+text = "None of your threads writes notes yet: ask me \"Make a note of my projects\" first, then write in the tidy-up thread again (the demo's simulated model)."
+
+# Notes de dossier reprend son thread avec le message que Hubio lui confie.
+[[reply]]
+for_tool = "fs_write"
+last = ["lisbon hotel.md"]
+text = "Added: ~/Documents/Notes/Lisbon hotel.md, next to your projects note (the demo's simulated model)."
+
+[[reply]]
+for_tool = "fs_write"
+last = ["hotel in lisbon"]
+text = "I'll add the hotel to your notes."
+[[reply.tool_call]]
+name = "fs_write"
+arguments = '''{"path": "~/Documents/Notes/Lisbon hotel.md", "content": "# Hotel in Lisbon\n\nFor the trip from March 12 to 16 (see Projects).\n\n- [ ] Pick between Alfama and Bairro Alto\n- [ ] Book for two, within the 900 euro budget\n"}'''
+
 # Un thread a fini et réveille Hubio (le cœur crée la tâche de réveil) :
 # il prévient l'utilisateur. Placé en premier, car le message du réveil
 # reprend la demande de départ (« range… »).
