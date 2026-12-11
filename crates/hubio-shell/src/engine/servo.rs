@@ -732,7 +732,18 @@ impl WebViewDelegate for ViewDelegate {
                 "hubio-shell : app Web, chargement refusé : {}",
                 short_url(&url)
             );
-            crate::bridge::BridgeResponse::forbidden("domaine non accordé à cette app")
+            if request.is_for_main_frame {
+                // Un lien vers un autre site : 204, Servo abandonne la
+                // navigation et la page reste (un 403 remplacerait l'app
+                // par une page d'erreur sans retour).
+                crate::bridge::BridgeResponse {
+                    status: 204,
+                    content_type: "text/plain",
+                    body: Vec::new(),
+                }
+            } else {
+                crate::bridge::BridgeResponse::forbidden("domaine non accordé à cette app")
+            }
         } else if Bridge::is_hubio_url(&url) {
             // Le pont de cette WebView : l'accueil, ou l'app qu'elle affiche.
             self.bridge.handle(&url)

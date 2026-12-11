@@ -5,14 +5,15 @@
 //! domaine, sous-domaines compris : `web:youtube.com:browse` couvre
 //! `www.youtube.com`) disent où ses **pages** peuvent aller. Comme dans un
 //! navigateur, ces pages chargent leurs ressources (images, scripts,
-//! vidéos, requêtes, cadres intégrés) depuis toute adresse `https://`
+//! vidéos, requêtes, cadres intégrés) depuis toute adresse `https://` à
+//! nom de domaine
 //! (décision de Maxence, 11 décembre 2026 : la liste stricte de tous les
 //! domaines cassait à chaque changement du site).
 //!
 //! ```toml
 //! id = "com.youtube.web"
 //! name = "YouTube"
-//! version = "0.1.0"
+//! version = "0.4.0"
 //! kind = "app"
 //! entry = "https://www.youtube.com/"
 //! capabilities = ["web:youtube.com:browse", "web:accounts.google.com:browse"]

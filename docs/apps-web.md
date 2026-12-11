@@ -131,12 +131,18 @@ droits de l'app depuis l'accueil, puis ouvre-la.
   garde ses vues ouvertes jusqu'à leur fermeture.
 - `hubio-shell --app <id>` (ancien mode une fenêtre par app) n'ouvre pas le
   site d'une app Web.
-- Les cadres intégrés `data:` et `blob:` d'un site sont refusés : sûr,
-  mais certains sites peuvent casser.
+- Une navigation **à l'intérieur** d'un cadre intégré (lien, formulaire)
+  est traitée comme une page : bornée aux domaines de l'app. Un formulaire
+  de connexion ou de paiement tiers dans un cadre peut donc casser.
+- Un lien de la page vers un autre site ne fait rien (réponse 204, la page
+  reste) : il n'y a pas encore de navigateur où l'ouvrir.
 - Comme dans un navigateur, une page peut envoyer ce qu'elle voit à
   n'importe quel site https (traqueurs, régies) : seul ce qu'elle voit est
   en jeu, elle n'a accès ni à tes fichiers ni à Hubio. Un nom de domaine
-  qui pointe vers le réseau local (`imprimante.local`) n'est pas filtré.
+  qui pointe vers la machine ou le réseau local (`x.localhost`,
+  `imprimante.local`, DNS rebinding) n'est pas filtré, ni le port ; le
+  certificat https et CORS en limitent la portée, comme dans un
+  navigateur. Le cœur n'écoute que sur des sockets Unix.
 - Une règle « refuser » de l'utilisateur ne s'applique pas encore aux droits
   `web` (seulement aux outils des apps).
 - Le domaine d'une page change rarement ; s'il manque (connexion sur un
