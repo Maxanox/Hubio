@@ -24,6 +24,10 @@ textarea:focus:placeholder-shown {
    feuille injectée passe sinon après celles de la page (un reset qui met les
    marges et bordures à zéro, par exemple). */
 .hubio-select-menu {
+	/* La liste se déploie depuis son bouton (hb-pop-in est dans le thème : des
+	   @keyframes ici feraient planter Servo). */
+	transform-origin: top left;
+	animation: hb-pop-in var(--hb-motion-2, 360ms) var(--hb-ease-out, ease-out);
 	position: fixed !important;
 	z-index: 2147483647 !important;
 	box-sizing: border-box !important;

@@ -32,6 +32,7 @@
 		type WindowInfo,
 		findView
 	} from '#lib';
+	import { activite } from '#lib/activite.js';
 	import {
 		blocksOf,
 		hubs,
@@ -164,6 +165,7 @@
 			task: t,
 			reply: derniereReponse(fils[t.id]),
 			working: vivante(t),
+			activity: vivante(t) ? activite(fils[t.id]) : undefined,
 			threads: tasks.filter((c) => c.parent === t.id)
 		}))
 	);

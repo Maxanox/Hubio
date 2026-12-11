@@ -142,8 +142,70 @@ html.hb-reduce-motion {
 .hb-enter {
 	animation: hb-enter var(--hb-motion-2) var(--hb-ease-out);
 }
-html.hb-reduce-motion .hb-enter {
+/* Ce qui s'ouvre par-dessus la page vient de quelque part : un panneau du
+   bord droit, une liste de son bouton, la conversation de la barre du bas.
+   Les fermetures sont immédiates. */
+@keyframes hb-panel-in {
+	from { opacity: 0; transform: translateX(14px); }
+	to { opacity: 1; transform: translateX(0); }
+}
+@keyframes hb-pop-in {
+	from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+	to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes hb-rise-in {
+	from { opacity: 0; transform: translateY(10px) scale(0.97); }
+	to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.hb-panel-in {
+	animation: hb-panel-in var(--hb-motion-3) var(--hb-ease-out);
+}
+.hb-scrim-in {
+	animation: hb-fade-in var(--hb-motion-3) var(--hb-ease-out);
+}
+.hb-pop-in {
+	transform-origin: top left;
+	animation: hb-pop-in var(--hb-motion-2) var(--hb-ease-out);
+}
+.hb-rise-in {
+	transform-origin: bottom center;
+	animation: hb-rise-in var(--hb-motion-3) var(--hb-ease-out);
+}
+html.hb-reduce-motion .hb-enter,
+html.hb-reduce-motion .hb-panel-in,
+html.hb-reduce-motion .hb-pop-in,
+html.hb-reduce-motion .hb-rise-in {
 	animation-name: hb-fade-in;
+}
+
+/* Un agent au travail : trois points qui passent, la seule boucle de
+   l'interface. Immobiles en mouvement réduit. */
+@keyframes hb-dot {
+	0%, 60%, 100% { opacity: 0.3; }
+	30% { opacity: 1; }
+}
+.hb-dots {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.1875rem;
+	flex: none;
+}
+.hb-dots > i {
+	width: 0.25rem;
+	height: 0.25rem;
+	border-radius: 50%;
+	background: var(--hb-accent);
+	animation: hb-dot 1.4s ease-in-out infinite;
+}
+.hb-dots > i:nth-child(2) {
+	animation-delay: 0.2s;
+}
+.hb-dots > i:nth-child(3) {
+	animation-delay: 0.4s;
+}
+html.hb-reduce-motion .hb-dots > i {
+	animation: none;
+	opacity: 0.7;
 }
 
 /* Le surlignage qui glisse sous l'élément actif d'un groupe (Hubs | Apps,

@@ -37,8 +37,8 @@
 	}
 </script>
 
-<div class="voile" role="presentation" onclick={onclose}></div>
-<aside class="panneau" aria-label="Thread {task.id}">
+<div class="voile hb-scrim-in" role="presentation" onclick={onclose}></div>
+<aside class="panneau hb-panel-in" aria-label="Thread {task.id}">
 	<header class="entete">
 		<AppIcon id={task.agent ?? ''} kind="agent" size="sm" />
 		<div class="min-w-0 flex-1">

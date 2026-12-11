@@ -53,8 +53,8 @@
 	const agit = $derived(app.rights.some((r) => modifie(r.capability)));
 </script>
 
-<div class="voile" role="presentation" onclick={onclose}></div>
-<aside class="panneau" aria-label="Droits de {app.name}">
+<div class="voile hb-scrim-in" role="presentation" onclick={onclose}></div>
+<aside class="panneau hb-panel-in" aria-label="Droits de {app.name}">
 	<header class="entete">
 		{#if app.icon}
 			<img class="icone" src={app.icon} alt="" />
