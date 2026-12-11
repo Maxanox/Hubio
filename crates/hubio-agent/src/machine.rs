@@ -78,6 +78,14 @@ pub struct HubContext {
     pub hub: Option<String>,
     /// Du plus ancien au plus récent.
     pub exchanges: Vec<Exchange>,
+    /// Une suite de thread : le numéro du thread. Les échanges sont alors
+    /// ceux du thread (sa demande de départ, puis chaque message).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<u64>,
+    /// Le message de la suite vient de l'utilisateur (sinon de Hubio) :
+    /// l'agent peut le renvoyer à Hubio s'il vise un autre sujet.
+    #[serde(default)]
+    pub from_user: bool,
 }
 
 /// Un échange précédent : la demande, et la réponse (vide si elle n'est pas
@@ -95,6 +103,25 @@ pub const REPLY_NOT_RECALLED: &str =
 impl HubContext {
     /// Le paragraphe ajouté aux consignes.
     pub fn instructions(&self) -> String {
+        if let Some(thread) = self.thread {
+            let mut out = format!(
+                "\n\n## This thread\nYou are carrying out thread {thread}. The previous messages are this \
+                 thread's request and your earlier replies: they are already handled, do not redo them. \
+                 The last user message is new: it continues the same thread."
+            );
+            if self.from_user {
+                out.push_str(
+                    " The user wrote it in this thread. First decide whether it belongs here: a follow-up, \
+                     a correction or a question about this thread's work does. If it is about something \
+                     else (another subject, another thread's work, something for Hubio), do none of it: \
+                     call thread_redirect with one short line saying what it is about, then end with that \
+                     line. The user won't have to repeat it: Hubio gives it to the right thread.",
+                );
+            } else {
+                out.push_str(" Hubio, the OS's main agent, passed it to you for the user.");
+            }
+            return out;
+        }
         let mut out = String::from(
             "\n\n## Conversation\nYou have a single conversation with the user, the same everywhere in the OS. \
              The previous messages are earlier requests and your replies: they are already handled, do not redo them. The request to handle now is the last user message.",
@@ -1042,6 +1069,7 @@ mod tests {
                     reply: fiche.clone(),
                 },
             ],
+            ..HubContext::default()
         });
         let mut m = Loop::new(c);
         let effects = m.step(Event::Start);
@@ -1074,6 +1102,28 @@ mod tests {
         );
     }
 
+    /// Une suite de thread : les consignes parlent du thread, pas du hub, et
+    /// offrent le renvoi à Hubio seulement pour un message de l'utilisateur.
+    #[test]
+    fn une_suite_de_thread_connait_son_thread() {
+        let mut ctx = HubContext {
+            hub: Some("lisbonne".into()),
+            exchanges: vec![Exchange {
+                request: "Range mes téléchargements".into(),
+                reply: "Rangé.".into(),
+            }],
+            thread: Some(12),
+            from_user: true,
+        };
+        let text = ctx.instructions();
+        assert!(text.contains("thread 12"));
+        assert!(text.contains("thread_redirect"));
+        assert!(!text.contains("hub `lisbonne`"));
+        ctx.from_user = false;
+        assert!(!ctx.instructions().contains("thread_redirect"));
+        assert_eq!(ctx.messages().len(), 2);
+    }
+
     /// Une longue conversation précédente est résumée au seuil ; la demande
     /// reste entière, et le résumé la suit.
     #[test]
@@ -1088,6 +1138,7 @@ mod tests {
                     reply: "r".repeat(3_000),
                 })
                 .collect(),
+            ..HubContext::default()
         });
         let mut l = Loop::new(c);
         let e = l.step(Event::Start);

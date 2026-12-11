@@ -396,6 +396,9 @@ pub enum WakeReason {
     Budget,
     /// Le thread a échoué (l'agent a renoncé).
     Failed,
+    /// L'utilisateur a écrit dans le thread un message qui vise un autre
+    /// sujet ; l'agent du thread le renvoie à l'orchestrateur.
+    Redirected,
 }
 
 /// Ce qui a créé une tâche de réveil : le cœur, parce que des threads de

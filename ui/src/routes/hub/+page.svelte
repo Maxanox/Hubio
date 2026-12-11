@@ -54,6 +54,7 @@
 	import HubioMark from '#lib/components/home/HubioMark.svelte';
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
+	import { racine } from '#lib/threads.js';
 	import type { Exchange } from '#lib/components/home/HubioChat.svelte';
 	import HubIcon from '#lib/components/hub/HubIcon.svelte';
 	import HubTabs, { type HubTab } from '#lib/components/hub/HubTabs.svelte';
@@ -165,7 +166,11 @@
 	/** Les demandes que la liste des threads ne montre pas (celles de la
 	 *  conversation avec Hubio, d'une tâche hors du hub qui veut y écrire). */
 	const autresDemandes = $derived(
-		enAttente.filter((p) => !parts.threads.some((t) => t.id === p.task))
+		enAttente.filter((p) => {
+			// Un accord demandé par un message écrit dans un thread : celui du thread.
+			const t = parts.dans.find((x) => x.id === p.task);
+			return !parts.threads.some((th) => th.id === (t ? racine(t) : p.task));
+		})
 	);
 	const attenteParMembre = $derived(
 		Object.fromEntries(
@@ -848,6 +853,7 @@
 		{pending}
 		agentName={nom}
 		onclose={() => (ouvert = null)}
+		onopen={(id) => (ouvert = id)}
 		onchange={rafraichir}
 	/>
 {/if}

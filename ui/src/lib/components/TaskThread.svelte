@@ -4,9 +4,17 @@
 	// Le fil d'une tâche : le protocole d’événements des agents (agent-events.ts), lu par
 	// `task_stream` et replié par `applyEvent`. Relu chaque seconde tant que
 	// la tâche n'est pas finie.
+	import { untrack } from 'svelte';
 	import { core, newThread, applyEvent, type HubioEvent, type Thread } from '#lib';
 
-	let { task }: { task: number } = $props();
+	let {
+		task,
+		suite = false
+	}: {
+		task: number;
+		/** Un message écrit dans un thread : le fil du thread le montre déjà. */
+		suite?: boolean;
+	} = $props();
 
 	let thread: Thread = $state(newThread());
 	let error = $state('');
@@ -21,6 +29,7 @@
 	function describe(e: HubioEvent): string {
 		switch (e.type) {
 			case 'run_started':
+				if (suite) return '';
 				return `Task created${e.agent ? ` for ${e.agent}` : ''}: “${e.goal}”`;
 			case 'run_suspended':
 				return e.reason === 'paused'
@@ -48,6 +57,10 @@
 					? 'Conversation summarized to fit in the model’s memory'
 					: 'Summarizing the conversation failed';
 			case 'raw':
+				// Le renvoi à Hubio : le fil du thread le montre à sa façon.
+				if (e.kind === 'thread_redirected' || e.kind === 'redirect_routed') return '';
+				// Une suite reprend les étiquettes du thread : rien de nouveau.
+				if (suite && e.kind === 'labels_added') return '';
 				return `Event ${e.kind}`;
 			default:
 				return '';
@@ -72,8 +85,13 @@
 
 	$effect(() => {
 		void task;
-		thread = newThread();
-		poll();
+		// Seul `task` relance la lecture : `poll` lit et écrit `thread`, et
+		// suivi ici, il relançait l'effet en boucle (un message écrit dans
+		// un thread montait un fil de plus et bloquait l'interface).
+		untrack(() => {
+			thread = newThread();
+			poll();
+		});
 		const timer = setInterval(() => {
 			const status = thread.state?.status;
 			if (status !== 'done' && status !== 'cancelled' && status !== 'failed') poll();

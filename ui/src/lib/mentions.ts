@@ -59,7 +59,7 @@ function candidats(extra: Mentionnable[]): Mentionnable[] {
 	const agents = new Set(memo.components.filter((c) => c.kind === 'agent').map((c) => c.id));
 	// Les threads d'abord, les plus récents en tête.
 	for (const t of [...memo.tasks].sort((a, b) => b.id - a.id)) {
-		if (t.parent === undefined || !t.description) continue;
+		if (t.parent === undefined || t.follows !== undefined || !t.description) continue;
 		out.push({ tag: 'Thread', id: String(t.id), label: net(t.description), genre: GENRES.Thread });
 	}
 	for (const h of memo.hubs) {

@@ -314,6 +314,33 @@ avant le prototype ».
     comme un ordre. L'orchestrateur, lui, décide de parler ou de se taire
     (`reply_skip`). Voir [accueil.md](accueil.md).
 
+28. **Écrire dans un thread, et renvoyer ce qui n'y a pas sa place**
+    (demandé par Maxence le 11 décembre 2026, d'après un fil de ce projet
+    qui a fait suivre un message hors sujet au bon fil). L'utilisateur écrit
+    dans un thread (`write_to_thread`) : le cœur crée une **suite du
+    thread**, une tâche du même agent qui `follows` la tâche de départ, avec
+    le même parent, le même hub et les étiquettes du thread. Son agent
+    relit le thread (`hub_history`), puis le message. S'il vise un autre
+    sujet, l'agent ne le traite pas : il appelle `thread_redirect` (outil
+    ajouté par le cœur à cette seule tâche) avec une ligne pour
+    l'utilisateur. Le cœur réveille Hubio avec le message de l'utilisateur
+    mot pour mot et la liste de ses threads, sans rien de ce que l'agent a
+    écrit ou lu (pas d'étiquettes). Hubio le confie au thread qui convient
+    (`thread_forward`, même droit que `task_delegate` sur son agent, jamais
+    au thread d'où il vient) ou en lance un ; le cœur note où il est allé
+    (`redirect_routed`). L'utilisateur n'a rien à répéter. Une suite écrite
+    par l'utilisateur ne réveille pas Hubio (il lit la réponse dans le
+    thread) ; une suite confiée par Hubio, si. Garde-fous : un réveil compte
+    sa profondeur aussi depuis la tâche de Hubio qui a écrit la suite (sinon
+    Hubio et un thread se relanceraient sans fin) ; le renvoi n'est noté que
+    si Hubio a bien été réveillé (sinon l'agent répond sur place) ; Hubio ne
+    voit et n'écrit que dans les threads du hub de sa tâche, jamais dans un
+    hub archivé, ni dans un thread arrêté ou à bout de budget (seul
+    l'utilisateur le relance). Risque accepté : dans un thread non fiable,
+    un contenu injecté peut pousser l'agent à renvoyer un message ; seul le
+    texte de l'utilisateur passe à Hubio, sans étiquettes, mais il peut
+    arriver hors de son contexte. Voir [accueil.md](accueil.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

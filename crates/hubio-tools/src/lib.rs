@@ -230,6 +230,9 @@ impl Registry {
         registry.add(Arc::new(task::AgentsList));
         registry.add(Arc::new(task::TaskDelegate));
         registry.add(Arc::new(task::ReplySkip));
+        registry.add(Arc::new(task::ThreadsList));
+        registry.add(Arc::new(task::ThreadForward));
+        registry.add(Arc::new(task::ThreadRedirect));
         registry.add(Arc::new(app::AppCatalog));
         registry.add(Arc::new(app::AppCreate));
         registry.add(Arc::new(agent::AgentCreate));

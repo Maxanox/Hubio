@@ -213,6 +213,7 @@
 		{pending}
 		agentName={nom}
 		onclose={() => (ouvert = null)}
+		onopen={(id) => (ouvert = id)}
 		onchange={rafraichir}
 	/>
 {/if}

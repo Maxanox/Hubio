@@ -4,6 +4,7 @@
 // accords placés sur la ressource qu'ils touchent).
 
 import { core, CoreError, type PendingRequest, type Task } from './core.js';
+import { replier } from './threads.js';
 
 export type MemberKind = 'file' | 'note' | 'app' | 'view' | 'agent';
 
@@ -321,7 +322,7 @@ export function splitHubTasks(hubId: string, tasks: Task[], hubio?: string) {
 	const conversation = dans
 		.filter((t) => t.agent === hubio && t.parent === undefined)
 		.sort((a, b) => a.id - b.id);
-	const threads = dans.filter((t) => !(t.agent === hubio && t.parent === undefined));
+	const threads = replier(dans).filter((t) => !(t.agent === hubio && t.parent === undefined));
 	return { dans, conversation, threads };
 }
 

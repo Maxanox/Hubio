@@ -21,6 +21,19 @@ pub const DELEGATE_TOOL: &str = "task_delegate";
 
 /// Ne rien dire à l'utilisateur après un réveil par un thread.
 pub const SKIP_TOOL: &str = "reply_skip";
+/// Lister les threads de l'orchestrateur, pour en retrouver un.
+pub const THREADS_TOOL: &str = "threads_list";
+/// Écrire dans un thread existant (une suite du thread, menée par son agent).
+pub const FORWARD_TOOL: &str = "thread_forward";
+/// Côté thread : renvoyer à l'orchestrateur un message de l'utilisateur qui
+/// vise un autre sujet. Offert seulement pour un message écrit par
+/// l'utilisateur dans un thread (le cœur l'ajoute aux outils de la tâche).
+pub const REDIRECT_TOOL: &str = "thread_redirect";
+
+/// Longueur la plus grande d'un message écrit dans un thread.
+pub const MAX_MESSAGE_CHARS: usize = 4000;
+/// Longueur la plus grande de la ligne qui explique un renvoi.
+pub const MAX_NOTE_CHARS: usize = 300;
 
 /// Budget d'actions d'une tâche fille quand l'orchestrateur n'en donne pas.
 pub const DEFAULT_CHILD_BUDGET: u32 = 20;
@@ -66,6 +79,55 @@ impl Delegate {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoArgs {}
+
+/// Les arguments de `thread_forward`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Forward {
+    /// The thread's number, as given by threads_list or task_delegate.
+    pub thread: u64,
+    /// The message for the thread's agent. When passing on what the user wrote, give their words as they are.
+    pub message: String,
+}
+
+impl Forward {
+    pub fn parse(args: &Value) -> Result<Self, ToolError> {
+        let f: Forward = parse(args)?;
+        if f.message.trim().is_empty() {
+            return Err(ToolError::Invalid("the message is empty".into()));
+        }
+        if f.message.chars().count() > MAX_MESSAGE_CHARS {
+            return Err(ToolError::Invalid(format!(
+                "the message is too long ({MAX_MESSAGE_CHARS} characters at most)"
+            )));
+        }
+        Ok(f)
+    }
+}
+
+/// Les arguments de `thread_redirect`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Redirect {
+    /// One short line for the user, saying what their message is about (e.g. "This is about the home screen layout, not this thread").
+    pub note: String,
+}
+
+impl Redirect {
+    pub fn parse(args: &Value) -> Result<Self, ToolError> {
+        let r: Redirect = parse(args)?;
+        if r.note.trim().is_empty() {
+            return Err(ToolError::Invalid("the note is empty".into()));
+        }
+        Ok(r)
+    }
+
+    /// La ligne, d'un seul tenant et bornée.
+    pub fn line(&self) -> String {
+        let one = self.note.split_whitespace().collect::<Vec<_>>().join(" ");
+        one.chars().take(MAX_NOTE_CHARS).collect()
+    }
+}
 
 fn delegate_any() -> Capability {
     Capability::new("task", "*", "delegate").expect("capability valide")
@@ -134,6 +196,93 @@ impl Tool for ReplySkip {
     }
 }
 
+pub(crate) struct ThreadsList;
+
+impl Tool for ThreadsList {
+    fn name(&self) -> &'static str {
+        THREADS_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Lists the threads you started, newest first: number, agent, what it is about, state, hub."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<NoArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("task", &["delegate"])
+    }
+    fn required(&self, _args: &Value) -> Result<Vec<Capability>, ToolError> {
+        Ok(vec![delegate_any()])
+    }
+    fn run(&self, _ctx: &ToolContext, _args: &Value) -> Result<ToolRun, ToolError> {
+        Ok(computed_by_core())
+    }
+}
+
+pub(crate) struct ThreadForward;
+
+impl Tool for ThreadForward {
+    fn name(&self) -> &'static str {
+        FORWARD_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Writes a message in one of your existing threads: its agent picks the work up again with it, in the same thread. Use it to give a thread a request that belongs to it."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<Forward>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("task", &["delegate"])
+    }
+    /// Le droit sur l'agent du thread est vérifié par le cœur, qui seul
+    /// connaît le thread.
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        Forward::parse(args)?;
+        Ok(vec![delegate_any()])
+    }
+    fn run(&self, _ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        Forward::parse(args)?;
+        Ok(computed_by_core())
+    }
+}
+
+pub(crate) struct ThreadRedirect;
+
+impl Tool for ThreadRedirect {
+    fn name(&self) -> &'static str {
+        REDIRECT_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "The user's last message is about something else than this thread's work: pass it to Hubio, who will give it to the right thread. Don't do any of it yourself. Then end with the same short line, without any other tool."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<Redirect>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    /// Aucun composant ne déclare ce type : l'outil n'est jamais visible
+    /// d'office, le cœur l'ajoute à la tâche qui en a besoin.
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("thread", &["redirect"])
+    }
+    /// Aucune : le message est celui de l'utilisateur, et seul
+    /// l'orchestrateur décide de ce qu'il en fait.
+    fn required(&self, _args: &Value) -> Result<Vec<Capability>, ToolError> {
+        Ok(Vec::new())
+    }
+    fn run(&self, _ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        Redirect::parse(args)?;
+        Ok(computed_by_core())
+    }
+}
+
 pub(crate) struct TaskDelegate;
 
 impl Tool for TaskDelegate {
@@ -190,6 +339,25 @@ mod tests {
     fn arguments_refuses() {
         assert!(Delegate::parse(&json!({"agent": "../x", "description": "a"})).is_err());
         assert!(Delegate::parse(&json!({"agent": "org.hubio.x", "description": " "})).is_err());
+    }
+
+    #[test]
+    fn renvoi_et_transmission() {
+        assert!(Forward::parse(&json!({"thread": 3, "message": " "})).is_err());
+        let long = "x".repeat(MAX_MESSAGE_CHARS + 1);
+        assert!(Forward::parse(&json!({"thread": 3, "message": long})).is_err());
+        assert!(ThreadForward.visible_to(&[delegate_any()]));
+        let r = Redirect::parse(&json!({"note": "  About the\nhome   screen "})).unwrap();
+        assert_eq!(r.line(), "About the home screen");
+        assert!(Redirect::parse(&json!({"note": ""})).is_err());
+        // Jamais visible d'office, même pour un orchestrateur.
+        assert!(!ThreadRedirect.visible_to(&[delegate_any()]));
+        assert!(
+            ThreadRedirect
+                .required(&json!({"note": "x"}))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

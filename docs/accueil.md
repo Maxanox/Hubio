@@ -19,7 +19,7 @@ range ces threads par état. On y revient avec <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<k
 | Tes hubs | Une carte par hub (un voyage, un projet) : ce qu'il contient, ce qui y tourne, ses accords en attente (en ambre). Un clic ouvre sa page, « Nouveau » en crée un. Voir [hubs.md](hubs.md#la-page-dun-hub) |
 | Apps | Plus sur l'accueil depuis l'étape 3 des hubs : la barre système mène à la page **Apps** (`/apps`), une galerie d'icônes ; une app s'y ouvre seule, en plein écran (`/app?id=…`). « à approuver » y marque une app générée dont les droits attendent ton accord (un clic ouvre le panneau de ses droits, voir [apps-generees.md](apps-generees.md)). Voir [hubs.md](hubs.md#la-page-apps-et-lapp-seule) |
 | Threads | Les tâches menées par les agents, par état : **T'attendent** (un accord ou du budget, avec « Autoriser » sur place), **En cours**, **Inactifs** (en pause), **Résolus** (les cinq derniers). Un clic ouvre le fil du thread |
-| Fil d'un thread | Panneau par-dessus l'accueil : ce que l'agent a fait, les accords qu'il attend (avec les étapes d'un plan), mettre en pause, arrêter, annuler ses écritures |
+| Fil d'un thread | Panneau par-dessus l'accueil : ce que l'agent a fait, les accords qu'il attend (avec les étapes d'un plan), mettre en pause, arrêter, annuler ses écritures, et un champ pour y écrire (voir « Écrire dans un thread ») |
 | Basculeur | En bas, toujours visible : « Accueil » et les apps ouvertes. Un clic ramène l'app devant, la croix la ferme |
 
 Les agents ne sont pas des apps : ils sont natifs, n'ont pas de fenêtre et
@@ -162,6 +162,45 @@ qu'elle a lancés.
 Pas encore fait : regrouper en un seul réveil plusieurs threads qui
 finissent presque en même temps (chacun réveille à son tour), et relancer
 l'utilisateur pour un accord resté longtemps sans réponse.
+
+### Écrire dans un thread
+
+Le fil d'un thread a un champ en bas : « Write to this thread… ». Ce que tu
+y écris va à l'agent du thread, qui reprend le travail avec ce message
+(`write_to_thread`). Le cœur crée pour cela une **suite du thread** : une
+tâche du même agent, qui `follows` le thread, avec le même parent (c'est
+toujours un thread de Hubio), le même hub et les étiquettes du thread.
+L'agent relit le thread avant ton message : la demande de départ, puis
+chaque message et sa réponse (`hub_history` rend les échanges du thread).
+Les listes ne montrent qu'un thread, avec l'état de son dernier tour
+(`ui/src/lib/threads.ts`) ; le fil montre chaque message, puis ce que l'agent
+en a fait.
+
+**Un message qui vise un autre sujet** n'est pas traité par le thread :
+l'agent appelle `thread_redirect` avec une ligne pour toi (« Ça concerne
+l'accueil, pas ce rangement »), et le cœur réveille Hubio. Le réveil
+contient ton message mot pour mot et la liste des threads de Hubio, mais
+rien de ce que l'agent du thread a écrit ou lu : il ne porte donc pas ses
+étiquettes. Hubio confie le message au thread qui convient
+(`thread_forward`), en lance un (`task_delegate`) ou répond lui-même, puis
+te dit en une phrase où il est allé. Tu n'as rien à répéter. Dans le fil
+d'où le message est parti, une ligne coudée donne la phrase de l'agent et
+le thread où Hubio l'a confié (`redirect_routed`) ; dans le thread qui le
+reçoit, le message porte « Hubio passed this on from… ».
+
+- `thread_redirect` n'est offert qu'à une suite écrite par l'utilisateur,
+  sans capability ni action au budget. Après lui, l'agent ne peut plus que
+  conclure.
+- `threads_list` (lire) et `thread_forward` (même droit que de confier un
+  thread neuf à l'agent du thread) sont des outils de Hubio. Il ne rend
+  jamais un message au thread qui le lui a renvoyé.
+- Une suite que tu as écrite ne réveille pas Hubio quand elle finit : tu lis
+  la réponse dans le thread. Une suite confiée par Hubio le réveille, pour
+  qu'il te prévienne.
+
+Dans la démo (modèle simulé) : demande « Tidy up my downloads » puis « Make
+a note of my projects », et écris dans le thread de rangement « Also add the
+hotel in Lisbon to my projects note ».
 
 ## Toutes les apps dans le même moteur
 

@@ -13,6 +13,7 @@ import { applyEvent, newThread, type Thread } from './agent-events.js';
 import { shell, type SystemInfo } from './shell.js';
 import { memo } from './memo.js';
 import { activite } from './activite.js';
+import { racine, replier } from './threads.js';
 import type { Exchange } from './components/home/HubioChat.svelte';
 
 /** Les échanges avec Hubio gardés sous la main (l'accueil n'en montre que les derniers). */
@@ -80,13 +81,21 @@ class Session {
 	hubio = $derived(
 		this.components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
 	);
-	/** Les threads : tout ce qui n'est pas une demande directe à Hubio. */
+	/** Les threads : tout ce qui n'est pas une demande directe à Hubio. Les
+	 *  messages écrits dans un thread (ses suites) en font partie. */
 	threads = $derived(
-		this.tasks.filter((t) => !this.hubio || t.agent !== this.hubio.id || t.parent !== undefined)
+		replier(this.tasks).filter((t) => !this.hubio || t.agent !== this.hubio.id || t.parent !== undefined)
 	);
 	enCours = $derived(this.threads.filter(vivante));
-	/** Les tâches qui attendent un accord. */
-	attendent = $derived(new Set(this.pending.map((p) => p.task)));
+	/** Les tâches qui attendent un accord (et le thread d'une suite qui attend). */
+	attendent = $derived(
+		new Set(
+			this.pending.flatMap((p) => {
+				const t = this.tasks.find((x) => x.id === p.task);
+				return t ? [p.task, racine(t)] : [p.task];
+			})
+		)
+	);
 
 	/** La conversation avec Hubio hors de tout hub (celle d'un hub est sur sa page). */
 	demandes = $derived(
@@ -110,7 +119,7 @@ class Session {
 				error: this.fils[t.id]?.error,
 				compacted: resumee(this.fils[t.id]),
 				queued: enFile(this.tasks, t),
-				threads: this.tasks.filter((c) => c.parent === t.id),
+				threads: replier(this.tasks).filter((c) => c.parent === t.id),
 				wake: t.wake ? this.tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
 			}))
 	);

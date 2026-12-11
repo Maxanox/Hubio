@@ -253,7 +253,12 @@ impl<P: Port> Pilot<'_, P> {
                 })
             })
             .collect();
-        Some(HubContext { hub, exchanges })
+        Some(HubContext {
+            hub,
+            exchanges,
+            thread: history["thread"].as_u64(),
+            from_user: history["written_by"] == "user",
+        })
     }
 
     /// Sert l'agent : prend les tâches qui lui sont confiées, une à la fois,
@@ -268,7 +273,7 @@ impl<P: Port> Pilot<'_, P> {
             let tasks = self.call(Request::MyTasks {
                 component: self.component.clone(),
             })?;
-            let live: Vec<(TaskId, String, bool)> = tasks
+            let live: Vec<(TaskId, String, bool, bool)> = tasks
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -278,6 +283,8 @@ impl<P: Port> Pilot<'_, P> {
                         t["id"].as_u64()?,
                         t["description"].as_str()?.to_owned(),
                         t["state"] == "suspended",
+                        // Une suite de thread : elle relit le thread.
+                        t.get("follows").is_some_and(|f| !f.is_null()),
                     ))
                 })
                 .collect();
@@ -290,11 +297,11 @@ impl<P: Port> Pilot<'_, P> {
             // Celles qui peuvent avancer d'abord (stable : la plus ancienne
             // en tête), puis celles qui attendent quelqu'un.
             let mut live = live;
-            live.sort_by_key(|(_, _, suspended)| *suspended);
-            if let Some((task, goal, _)) = live.into_iter().next() {
+            live.sort_by_key(|(_, _, suspended, _)| *suspended);
+            if let Some((task, goal, _, follows)) = live.into_iter().next() {
                 let tools = self.tools(task)?;
                 let mut config = config_for(task, &goal, tools);
-                if config.conversational {
+                if config.conversational || follows {
                     config.hub = self.hub_context(task);
                 }
                 let outcome = self.run_task(config)?;

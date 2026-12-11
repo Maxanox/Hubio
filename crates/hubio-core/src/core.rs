@@ -157,6 +157,36 @@ pub struct Task {
     /// Réveillé, l'orchestrateur a choisi de ne rien dire (`reply_skip`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub silent: bool,
+    /// Une suite de thread : le thread (la tâche de départ) que cette
+    /// tâche continue avec un nouveau message (voir [`crate::threads`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follows: Option<TaskId>,
+    /// Qui a écrit le message d'une suite de thread.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub written_by: Option<Writer>,
+    /// L'agent a renvoyé le message à l'orchestrateur (`thread_redirect`) :
+    /// la ligne qu'il a donnée à l'utilisateur.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redirected: Option<String>,
+    /// Le thread où l'orchestrateur a confié ce message renvoyé.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routed_to: Option<TaskId>,
+    /// Pour une tâche lancée par l'orchestrateur après un renvoi : la suite
+    /// de thread d'où vient le message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forwarded_from: Option<TaskId>,
+    /// Pour une suite écrite par l'orchestrateur : la tâche de l'orchestrateur
+    /// qui l'a écrite. Un réveil compte sa profondeur depuis elle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via: Option<TaskId>,
+}
+
+/// Qui a écrit dans un thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Writer {
+    User,
+    Orchestrator,
 }
 
 /// Un plan approuvé par l'utilisateur : chaque étape couvre un seul appel,
@@ -749,6 +779,14 @@ impl Core {
                         wake: serde_json::from_value(body["wake"].clone()).unwrap_or(None),
                         silent: false,
                         plan: None,
+                        follows: serde_json::from_value(body["follows"].clone()).unwrap_or(None),
+                        written_by: serde_json::from_value(body["written_by"].clone())
+                            .unwrap_or(None),
+                        redirected: None,
+                        routed_to: None,
+                        forwarded_from: serde_json::from_value(body["forwarded_from"].clone())
+                            .unwrap_or(None),
+                        via: serde_json::from_value(body["via"].clone()).unwrap_or(None),
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
@@ -878,6 +916,18 @@ impl Core {
                 }
             }
             "reply_skipped" => self.task_mut(id)?.silent = true,
+            "thread_redirected" => {
+                let note = self
+                    .journal
+                    .render(&body["note"])
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                self.task_mut(id)?.redirected = Some(note);
+            }
+            "redirect_routed" => {
+                self.task_mut(id)?.routed_to = serde_json::from_value(body["to"].clone())?;
+            }
             "todo_updated" => {
                 self.task_mut(id)?.todo = self
                     .journal
@@ -1129,6 +1179,17 @@ impl Core {
                 Response::ok(self.task(task)?)
             }
             Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
+            Request::WriteToThread { thread, text } => {
+                let id = self.write_to_thread(
+                    Self::actor(peer),
+                    thread,
+                    &text,
+                    Writer::User,
+                    None,
+                    None,
+                )?;
+                Response::ok(self.task(id)?)
+            }
             Request::HubHistory { component, task } => {
                 let component = Self::caller(peer, component)?;
                 Response::ok(self.hub_history(&component, task)?)
@@ -1528,12 +1589,16 @@ impl Core {
         child: TaskId,
         reason: hubio_protocol::model::WakeReason,
         summary: &str,
-    ) {
-        if let Err(e) = self.try_wake_parent(child, reason, summary) {
-            let _ = self.audit(
-                "core",
-                json!({"type": "wake_failed", "thread": child, "error": format!("{e:#}")}),
-            );
+    ) -> bool {
+        match self.try_wake_parent(child, reason, summary) {
+            Ok(woken) => woken,
+            Err(e) => {
+                let _ = self.audit(
+                    "core",
+                    json!({"type": "wake_failed", "thread": child, "error": format!("{e:#}")}),
+                );
+                false
+            }
         }
     }
 
@@ -1542,27 +1607,38 @@ impl Core {
         child: TaskId,
         reason: hubio_protocol::model::WakeReason,
         summary: &str,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         use hubio_protocol::model::{Wake, WakeReason};
         let thread = self.task(child)?;
+        // L'utilisateur a écrit dans ce thread et y lit la réponse :
+        // l'orchestrateur n'a rien à lui dire, sauf si le message lui est
+        // renvoyé.
+        if thread.written_by == Some(Writer::User) && reason != WakeReason::Redirected {
+            return Ok(false);
+        }
         let Some(parent) = thread.parent.and_then(|p| self.tasks.get(&p)) else {
-            return Ok(());
+            return Ok(false);
         };
         let Some(orchestrator) = parent.agent.clone() else {
-            return Ok(());
+            return Ok(false);
         };
         let known = self
             .components
             .get(&orchestrator)
             .is_some_and(|m| m.is_orchestrator());
         if !known || !self.is_enabled(&orchestrator) {
-            return Ok(());
+            return Ok(false);
         }
         // Un réveil peut lancer des threads, qui réveilleront à leur tour :
         // la chaîne s'arrête là.
-        let depth = parent.wake.as_ref().map_or(0, |w| w.depth) + 1;
-        if depth > MAX_WAKE_DEPTH {
-            return Ok(());
+        // Une suite écrite par l'orchestrateur compte aussi depuis la tâche
+        // qui l'a écrite : sinon Hubio et un thread se relanceraient sans
+        // fin. Un renvoi vient de l'utilisateur : il passe toujours.
+        let depth_of = |t: Option<&Task>| t.and_then(|t| t.wake.as_ref()).map_or(0, |w| w.depth);
+        let depth =
+            depth_of(Some(parent)).max(depth_of(thread.via.and_then(|v| self.tasks.get(&v)))) + 1;
+        if depth > MAX_WAKE_DEPTH && reason != WakeReason::Redirected {
+            return Ok(false);
         }
         // Un thread ne réveille qu'une fois par raison.
         if self.tasks.values().any(|t| {
@@ -1570,7 +1646,7 @@ impl Core {
                 .as_ref()
                 .is_some_and(|w| w.reason == reason && w.threads.contains(&child))
         }) {
-            return Ok(());
+            return Ok(false);
         }
         let agent = thread
             .agent
@@ -1590,15 +1666,26 @@ impl Core {
             WakeReason::Budget => "has stopped: its budget is used up. The user can extend \
                  it from the list of threads."
                 .to_owned(),
+            WakeReason::Redirected => String::new(),
         };
-        let description = format!(
-            "[Woken by a thread] This message comes from the system, not from the user.\n\n\
+        let description = if reason == WakeReason::Redirected {
+            self.redirect_wake_text(thread, &orchestrator)
+        } else {
+            format!(
+                "[Woken by a thread] This message comes from the system, not from the user.\n\n\
              Thread {child} “{}”, which you had assigned to {agent} for the request “{}”, {what}\n\n\
              Tell the user what they need to know, in one or two sentences, without restarting \
              the same work. If nothing is worth bothering them, call reply_skip.",
-            thread.description, parent.description
-        );
-        let labels = thread.labels;
+                thread.description, parent.description
+            )
+        };
+        // Un renvoi ne porte que le message de l'utilisateur : rien de ce
+        // que le thread a lu, donc pas ses étiquettes.
+        let labels = if reason == WakeReason::Redirected {
+            Labels::default()
+        } else {
+            thread.labels
+        };
         let hub = parent.hub.clone();
         let wake = Wake {
             threads: vec![child],
@@ -1624,7 +1711,8 @@ impl Core {
         self.audit(
             "core",
             json!({"type": "task_created", "task": id, "wake": wake, "agent": orchestrator, "budget": limits.actions}),
-        )
+        )?;
+        Ok(true)
     }
 
     /// Suspend la tâche faute de budget.

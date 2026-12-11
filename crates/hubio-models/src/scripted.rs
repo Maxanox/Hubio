@@ -26,12 +26,24 @@
 //!
 //! [[reply]]
 //! # Réponse « sans état » : choisie d'après la conversation elle-même,
-//! # jamais consommée. `step` = nombre de réponses du modèle déjà dans la
-//! # conversation ; `when` = un de ces mots dans la demande de départ
-//! # (premier message utilisateur, sans tenir compte de la casse).
+//! # jamais consommée. `step` = nombre de réponses du modèle depuis la
+//! # demande en cours ; `when` = un de ces mots dans la demande en cours
+//! # (le dernier message de l'utilisateur, hors relances de la boucle :
+//! # la conversation rappelée avant elle ne compte pas ; sans tenir
+//! # compte de la casse).
 //! step = 0
 //! when = ["range", "trie"]
 //! text = "Je lance un thread."
+//!
+//! [[reply]]
+//! # Sans état aussi : un de ces mots dans le DERNIER message de la
+//! # conversation (message de l'utilisateur ou résultat d'un outil).
+//! last = ["horloge"]
+//! # `{thread:Nom de l'agent}` est remplacé, dans le texte et les
+//! # arguments, par le numéro du thread de cet agent que cite la demande
+//! # en cours (« thread 3 “…” (Nom de l'agent, …) »), comme dans le message
+//! # d'un réveil par un renvoi.
+//! text = "Confié au <Thread id={{thread:Folder notes}}>thread</Thread>."
 //! ```
 //!
 //! Une requête reçoit d'abord la première réponse sans état qui lui
@@ -78,32 +90,61 @@ pub struct ScriptedReply {
     step: Option<u32>,
     #[serde(default)]
     when: Vec<String>,
+    #[serde(default)]
+    last: Vec<String>,
 }
 
 /// Ce qu'une réponse sans état regarde dans la requête.
 #[derive(Debug, Default)]
 struct Context {
     tools: Vec<String>,
-    /// Nombre de messages du modèle déjà dans la conversation.
+    /// Nombre de réponses du modèle depuis la demande en cours.
     step: u32,
-    /// Premier message utilisateur, en minuscules.
+    /// La demande en cours, en minuscules.
     goal: String,
+    /// Le même, tel quel (pour `{thread:…}`).
+    goal_raw: String,
+    /// Dernier message de la conversation, en minuscules.
+    last: String,
 }
+
+/// Les messages que la boucle de l'agent ajoute elle-même au milieu d'une
+/// tâche : ce ne sont pas des demandes.
+const LOOP_NOTES: [&str; 4] = ["[Reminder]", "[Format]", "[Last turn]", "[Repetition]"];
 
 impl Context {
     fn of(request: &ChatRequest) -> Self {
+        // La demande en cours : le dernier message de l'utilisateur qui n'est
+        // pas une relance de la boucle. Avant elle, la conversation
+        // rappelée (hub, thread) ne compte pas.
+        let at = request
+            .messages
+            .iter()
+            .rposition(|m| {
+                m.role == Role::User && {
+                    let text = m.joined_text();
+                    !LOOP_NOTES.iter().any(|n| text.starts_with(n))
+                }
+            })
+            .unwrap_or(0);
+        let goal = request
+            .messages
+            .get(at)
+            .filter(|m| m.role == Role::User)
+            .map(Message::joined_text)
+            .unwrap_or_default();
         Self {
             tools: request.tools.iter().map(|t| t.name.clone()).collect(),
-            step: request
-                .messages
+            step: request.messages[at.min(request.messages.len())..]
                 .iter()
                 .filter(|m| m.role == Role::Assistant)
                 .count() as u32,
-            goal: request
+            goal: goal.to_lowercase(),
+            goal_raw: goal,
+            last: request
                 .messages
-                .iter()
-                .find(|m| m.role == Role::User)
-                .map(|m| m.joined_text().to_lowercase())
+                .last()
+                .map(|m| content_of(m).to_lowercase())
                 .unwrap_or_default(),
         }
     }
@@ -117,7 +158,7 @@ impl ScriptedReply {
     }
 
     fn stateless(&self) -> bool {
-        self.step.is_some() || !self.when.is_empty()
+        self.step.is_some() || !self.when.is_empty() || !self.last.is_empty()
     }
 
     fn fits_context(&self, cx: &Context) -> bool {
@@ -128,7 +169,47 @@ impl ScriptedReply {
                     .when
                     .iter()
                     .any(|w| cx.goal.contains(&w.to_lowercase())))
+            && (self.last.is_empty()
+                || self
+                    .last
+                    .iter()
+                    .any(|w| cx.last.contains(&w.to_lowercase())))
     }
+}
+
+/// Tout le contenu d'un message : texte, résultats et appels d'outils.
+fn content_of(m: &Message) -> String {
+    m.parts
+        .iter()
+        .map(|p| match p {
+            Part::Text { text } => text.clone(),
+            Part::ToolResult { content, .. } => content.clone(),
+            Part::ToolCall { arguments, .. } => arguments.clone(),
+            Part::Opaque { .. } => String::new(),
+        })
+        .collect()
+}
+
+/// Remplace `{thread:Nom}` par le numéro du thread de l'agent `Nom` que
+/// cite `goal` (« thread 3 “…” (Nom, … »). Laissé tel quel sinon.
+fn fill_threads(text: &str, goal: &str) -> String {
+    let mut out = text.to_owned();
+    while let Some(start) = out.find("{thread:") {
+        let Some(len) = out[start..].find('}') else {
+            break;
+        };
+        let name = &out[start + 8..start + len];
+        let number = goal.match_indices("thread ").find_map(|(i, _)| {
+            let rest = &goal[i + 7..];
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            let after = rest.get(digits.len()..)?;
+            let close = after.find("” (")?;
+            (!digits.is_empty() && after[close + "” (".len()..].starts_with(name)).then_some(digits)
+        });
+        let Some(number) = number else { break };
+        out.replace_range(start..start + len + 1, &number);
+    }
+    out
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -207,7 +288,12 @@ impl ModelProvider for Scripted {
         request: &'a ChatRequest,
     ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
         Box::pin(async move {
-            let (reply, n) = self.next(&Context::of(request));
+            let cx = Context::of(request);
+            let (mut reply, n) = self.next(&cx);
+            reply.text = fill_threads(&reply.text, &cx.goal_raw);
+            for call in &mut reply.tool_calls {
+                call.arguments = fill_threads(&call.arguments, &cx.goal_raw);
+            }
             let input = request.estimated_input();
             if let Some(expected) = &reply.expect {
                 let last = request.messages.last().map(|m| {
@@ -285,6 +371,58 @@ impl ModelProvider for Scripted {
 mod tests {
     use super::*;
     use crate::{Location, Tier};
+
+    /// La conversation rappelée avant la demande ne compte ni pour `when`
+    /// ni pour `step` ; une relance de la boucle n'est pas une demande.
+    #[test]
+    fn la_demande_en_cours_compte() {
+        let msg = |role, text: &str| Message {
+            role,
+            parts: vec![Part::Text { text: text.into() }],
+        };
+        let request = ChatRequest {
+            call: "c".into(),
+            tier: crate::Tier::Small,
+            location: crate::Location::Local,
+            messages: vec![
+                msg(Role::System, "Hubio"),
+                msg(Role::User, "Tidy up my downloads"),
+                msg(Role::Assistant, "Started a thread."),
+                msg(Role::User, "Make a note of my projects"),
+                msg(Role::Assistant, "Let me see."),
+                msg(Role::User, "[Reminder] You have not called any tool yet"),
+            ],
+            tools: Vec::new(),
+            max_output_tokens: 100,
+            timeout_ms: 1000,
+        };
+        let cx = Context::of(&request);
+        assert_eq!(cx.goal, "make a note of my projects");
+        assert_eq!(cx.step, 1);
+        assert!(cx.last.starts_with("[reminder]"));
+    }
+
+    #[test]
+    fn dernier_message_et_numero_de_thread() {
+        let goal = "Here are threads:\n- thread 4 “Tidy” (File sorter, done)\n- thread 7 “Note” (Folder notes, running)";
+        assert_eq!(
+            fill_threads(r#"{"thread": {thread:Folder notes}}"#, goal),
+            r#"{"thread": 7}"#
+        );
+        assert_eq!(fill_threads("t{thread:File sorter}", goal), "t4");
+        assert_eq!(fill_threads("{thread:Nobody}", goal), "{thread:Nobody}");
+        let r = ScriptedReply {
+            last: vec!["Clock".into()],
+            ..Default::default()
+        };
+        assert!(r.stateless());
+        let cx = |last: &str| Context {
+            last: last.into(),
+            ..Default::default()
+        };
+        assert!(r.fits_context(&cx("put the clock on top")));
+        assert!(!r.fits_context(&cx("tidy up")));
+    }
 
     #[test]
     fn chaque_agent_recoit_ses_reponses() {
