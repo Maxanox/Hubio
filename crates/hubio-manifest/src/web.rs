@@ -49,25 +49,25 @@ impl Manifest {
             return Ok(());
         }
         if self.kind != Kind::App {
-            return bad("seule une app peut ouvrir un site".into());
+            return bad("only an app can open a site".into());
         }
         let Some(start) = self.web_start() else {
             if is_web {
-                return bad(format!("entry « {} » : seulement https://", self.entry));
+                return bad(format!("entry “{}”: only https://", self.entry));
             }
-            return bad("des droits web demandent une entrée https://…".into());
+            return bad("web rights need an https://… entry".into());
         };
         for c in &self.capabilities {
             match c.kind() {
                 "web" => {
                     if c.action() != WEB_ACTION || !is_domain(c.scope()) {
                         return bad(format!(
-                            "{c} : il faut web:<domaine>:browse (ex. web:youtube.com:browse)"
+                            "{c}: web:<domain>:browse is required (e.g. web:youtube.com:browse)"
                         ));
                     }
                     if !is_grantable_domain(c.scope()) {
                         return bad(format!(
-                            "{c} : {} est un suffixe public, partagé par les sites de tous ; demande le domaine du site",
+                            "{c}: {} is a public suffix, shared by everyone's sites; ask for the site's domain",
                             c.scope()
                         ));
                     }
@@ -75,21 +75,21 @@ impl Manifest {
                 "ui" if c.to_string() == "ui:window:open" => {}
                 _ => {
                     return bad(format!(
-                        "{c} : une app Web ne demande que des droits web:<domaine>:browse"
+                        "{c}: a web app only asks for web:<domain>:browse rights"
                     ));
                 }
             }
         }
         let domains = self.web_domains();
         if domains.len() > MAX_DOMAINS {
-            return bad(format!("trop de domaines ({MAX_DOMAINS} au plus)"));
+            return bad(format!("too many domains ({MAX_DOMAINS} at most)"));
         }
         match url_host(start) {
             Some(host) if host_allowed(&host, &domains) => Ok(()),
             Some(host) => bad(format!(
-                "entry : l'hôte {host} n'est couvert par aucun droit web:<domaine>:browse"
+                "entry: host {host} is not covered by any web:<domain>:browse right"
             )),
-            None => bad(format!("entry « {start} » : adresse illisible")),
+            None => bad(format!("entry “{start}”: unreadable address")),
         }
     }
 }

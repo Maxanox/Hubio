@@ -151,7 +151,7 @@ pub struct Scripted {
 impl Scripted {
     pub fn from_toml(info: ModelInfo, text: &str) -> anyhow::Result<Self> {
         let script: Script = toml::from_str(text)?;
-        anyhow::ensure!(!script.replies.is_empty(), "script vide");
+        anyhow::ensure!(!script.replies.is_empty(), "empty script");
         let (stateless, queue): (Vec<_>, Vec<_>) =
             script.replies.into_iter().partition(|r| r.stateless());
         Ok(Self {
@@ -223,7 +223,7 @@ impl ModelProvider for Scripted {
                 });
                 if !last.unwrap_or_default().contains(expected.as_str()) {
                     return Err(ModelError::before_send(format!(
-                        "script : la réponse {n} attendait « {expected} » dans le dernier message"
+                        "script: reply {n} expected “{expected}” in the last message"
                     )));
                 }
             }

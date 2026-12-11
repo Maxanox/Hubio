@@ -66,14 +66,14 @@ impl Endpoint {
             let host = rest.trim_end_matches('/');
             anyhow::ensure!(
                 !host.is_empty() && !host.contains('/'),
-                "point d'accès « {text} » : seulement http://hôte:port"
+                "endpoint “{text}”: only http://host:port"
             );
             Ok(Self::Tcp(host.to_owned()))
         } else if let Some(rest) = text.strip_prefix("https://") {
             let rest = rest.trim_end_matches('/');
             anyhow::ensure!(
                 !rest.is_empty() && !rest.contains('/') && !rest.contains('@'),
-                "point d'accès « {text} » : seulement https://hôte[:port]"
+                "endpoint “{text}”: only https://host[:port]"
             );
             let (host, port) = match rest.rsplit_once(':') {
                 Some((host, port)) => (host, port.parse()?),
@@ -85,7 +85,7 @@ impl Endpoint {
             })
         } else {
             anyhow::bail!(
-                "point d'accès « {text} » : unix:/chemin, http://hôte:port ou https://hôte"
+                "endpoint “{text}”: unix:/path, http://host:port or https://host"
             )
         }
     }
@@ -158,7 +158,7 @@ impl OpenAiCompatible {
         let endpoint = Endpoint::parse(endpoint)?;
         anyhow::ensure!(
             key.is_none() || endpoint.is_private_channel(),
-            "fournisseur {} : une clé d'API ne part qu'en HTTPS (ou vers cette machine)",
+            "provider {}: an API key is only sent over HTTPS (or to this machine)",
             info.provider
         );
         Ok(Self {
@@ -182,7 +182,7 @@ impl OpenAiCompatible {
             path.starts_with('/')
                 && !path.contains("..")
                 && path.bytes().all(|b| b.is_ascii_graphic()),
-            "chemin invalide : {path}"
+            "invalid path: {path}"
         );
         self.path = path.into();
         Ok(self)
@@ -235,7 +235,7 @@ impl OpenAiCompatible {
         let unreachable = |e: std::io::Error| ModelError {
             retryable: true,
             detail: format!(
-                "{} ({}) injoignable : {e}",
+                "{} ({}) unreachable: {e}",
                 self.provider,
                 self.endpoint.host()
             ),
@@ -256,7 +256,7 @@ impl OpenAiCompatible {
         };
         let lost = |e: hyper::Error| ModelError {
             retryable: true,
-            detail: format!("échange interrompu : {e}"),
+            detail: format!("exchange interrupted: {e}"),
             sent: true,
             usage: None,
             context_exceeded: false,
@@ -268,7 +268,7 @@ impl OpenAiCompatible {
                         .await
                         .map_err(|e| ModelError {
                             retryable: true,
-                            detail: format!("poignée de main HTTP : {e}"),
+                            detail: format!("HTTP handshake: {e}"),
                             sent: false,
                             usage: None,
                             context_exceeded: false,
@@ -306,13 +306,13 @@ impl OpenAiCompatible {
                     .map_err(unreachable)?;
                 let config = tls_config().map_err(|e| ModelError::before_send(e.to_string()))?;
                 let name = rustls::pki_types::ServerName::try_from(host.clone())
-                    .map_err(|e| ModelError::before_send(format!("nom d'hôte {host} : {e}")))?;
+                    .map_err(|e| ModelError::before_send(format!("host name {host}: {e}")))?;
                 let tls = tokio_rustls::TlsConnector::from(config)
                     .connect(name, tcp)
                     .await
                     .map_err(|e| ModelError {
                         retryable: true,
-                        detail: format!("TLS avec {host} : {e}"),
+                        detail: format!("TLS with {host}: {e}"),
                         sent: false,
                         usage: None,
                         context_exceeded: false,
@@ -454,14 +454,14 @@ fn fallback_call_id(body: &Value, i: usize) -> String {
 pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelError> {
     let bad = |what: &str| ModelError {
         retryable: false,
-        detail: format!("réponse du fournisseur illisible : {what}"),
+        detail: format!("unreadable provider reply: {what}"),
         sent: true,
         usage: None,
         context_exceeded: false,
     };
     let choice = body["choices"]
         .get(0)
-        .ok_or_else(|| bad("pas de choices[0]"))?;
+        .ok_or_else(|| bad("no choices[0]"))?;
     let message = &choice["message"];
     let mut parts = Vec::new();
     if let Some(reasoning) = message["reasoning_content"]
@@ -588,7 +588,7 @@ impl ModelProvider for OpenAiCompatible {
                 return Err(ModelError {
                     retryable: status == 429 || status >= 500,
                     detail: format!(
-                        "{} ({}) répond {status} : {detail}",
+                        "{} ({}) answered {status}: {detail}",
                         self.provider, self.info[0].id
                     ),
                     sent: true,

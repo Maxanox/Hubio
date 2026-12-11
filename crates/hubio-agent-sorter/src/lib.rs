@@ -64,12 +64,12 @@ pub fn category(path: &Path) -> &'static str {
     match ext.as_str() {
         "pdf" => "PDF",
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "heic" | "bmp" => "Images",
-        "mp3" | "flac" | "ogg" | "wav" | "m4a" | "opus" => "Musique",
-        "mp4" | "mkv" | "webm" | "mov" | "avi" => "Vidéos",
+        "mp3" | "flac" | "ogg" | "wav" | "m4a" | "opus" => "Music",
+        "mp4" | "mkv" | "webm" | "mov" | "avi" => "Videos",
         "zip" | "tar" | "gz" | "tgz" | "xz" | "7z" | "rar" | "zst" => "Archives",
         "txt" | "md" | "odt" | "doc" | "docx" | "rtf" | "csv" | "ods" | "xls" | "xlsx" | "odp"
-        | "ppt" | "pptx" => "Textes",
-        _ => "Divers",
+        | "ppt" | "pptx" => "Texts",
+        _ => "Other",
     }
 }
 
@@ -86,13 +86,13 @@ pub struct Summary {
 impl Summary {
     pub fn text(&self) -> String {
         let mut s = format!(
-            "{} fichier(s) rangé(s), {} refusé(s), {} en échec",
+            "{} file(s) sorted, {} denied, {} failed",
             self.moved.len(),
             self.refused.len(),
             self.failed.len()
         );
         if let Some(why) = &self.stopped {
-            s.push_str(&format!(" ; arrêt : {why}"));
+            s.push_str(&format!("; stopped: {why}"));
         }
         s
     }
@@ -126,7 +126,7 @@ impl Agent {
         if response.ok {
             Ok(response.result.unwrap_or(Value::Null))
         } else {
-            anyhow::bail!(response.error.unwrap_or_else(|| "erreur inconnue".into()))
+            anyhow::bail!(response.error.unwrap_or_else(|| "unknown error".into()))
         }
     }
 
@@ -205,7 +205,7 @@ impl Agent {
                 Some("invalid") | Some("indeterminate") => {
                     return Ok(Outcome::Done(Err(text("message"))));
                 }
-                other => anyhow::bail!("réponse inattendue du cœur : {other:?}"),
+                other => anyhow::bail!("unexpected reply from the core: {other:?}"),
             }
         }
     }
@@ -233,7 +233,7 @@ impl Agent {
             format!("{task}.list"),
             "fs_list",
             json!({"dir": source}),
-            format!("voir ce qu'il y a dans {source}"),
+            format!("see what is in {source}"),
         )?;
         let files: Vec<String> = match listing {
             Outcome::Done(Ok(content)) => content["entries"]
@@ -243,7 +243,7 @@ impl Agent {
                 .filter(|e| e["kind"] == "fichier")
                 .filter_map(|e| e["name"].as_str().map(str::to_owned))
                 .collect(),
-            Outcome::Done(Err(e)) => anyhow::bail!("impossible de lister {source} : {e}"),
+            Outcome::Done(Err(e)) => anyhow::bail!("cannot list {source}: {e}"),
             Outcome::Denied(why) => {
                 summary.stopped = Some(why);
                 Vec::new()
@@ -261,7 +261,7 @@ impl Agent {
                 format!("{task}.move.{name}"),
                 "fs_move",
                 json!({"from": format!("{source}/{name}"), "to_dir": to_dir}),
-                format!("ranger {name} dans {to_dir}/"),
+                format!("move {name} to {to_dir}/"),
             )?;
             match outcome {
                 Outcome::Done(Ok(_)) => summary.moved.push(name),
@@ -274,7 +274,7 @@ impl Agent {
             }
         }
 
-        let cancelled = summary.stopped.as_deref() == Some("tâche arrêtée");
+        let cancelled = summary.stopped.as_deref() == Some("task stopped");
         if !cancelled {
             self.call(Request::CompleteTask {
                 component: self.me(),
@@ -291,10 +291,10 @@ impl Agent {
         loop {
             for task in self.assigned_tasks()? {
                 if handled.insert(task) {
-                    eprintln!("file-sorter : tâche {task}");
+                    eprintln!("file-sorter: task {task}");
                     match self.run_task(task) {
-                        Ok(summary) => eprintln!("file-sorter : tâche {task} : {}", summary.text()),
-                        Err(e) => eprintln!("file-sorter : tâche {task} en erreur : {e}"),
+                        Ok(summary) => eprintln!("file-sorter: task {task}: {}", summary.text()),
+                        Err(e) => eprintln!("file-sorter: task {task} failed: {e}"),
                     }
                 }
             }
@@ -306,12 +306,12 @@ impl Agent {
 
 /// Refus qui doivent arrêter la tâche plutôt que passer au fichier suivant.
 fn is_stop(reason: &str) -> bool {
-    reason == "tâche arrêtée"
+    reason == "task stopped"
 }
 
 /// Refus temporaires : la tâche attend l'utilisateur pour repartir.
 fn is_hold(reason: &str) -> bool {
-    reason == "tâche en pause" || reason.starts_with("budget de la tâche épuisé")
+    reason == "task paused" || reason.starts_with("task budget used up")
 }
 
 #[cfg(test)]
@@ -322,7 +322,7 @@ mod tests {
     fn categories() {
         assert_eq!(category(Path::new("a.PDF")), "PDF");
         assert_eq!(category(Path::new("photo.jpeg")), "Images");
-        assert_eq!(category(Path::new("notes.md")), "Textes");
-        assert_eq!(category(Path::new("sans-extension")), "Divers");
+        assert_eq!(category(Path::new("notes.md")), "Texts");
+        assert_eq!(category(Path::new("sans-extension")), "Other");
     }
 }

@@ -243,7 +243,7 @@ impl Bridge {
         view: Option<u64>,
     ) -> anyhow::Result<Self> {
         let Role::Home { core, views, .. } = &self.role else {
-            anyhow::bail!("seul l'accueil ouvre des apps");
+            anyhow::bail!("only the home screen opens apps");
         };
         let mut bridge = Self::for_app_linked(
             id,
@@ -259,11 +259,11 @@ impl Bridge {
         } = &mut bridge.role
         {
             if let Some(hub) = hub {
-                anyhow::ensure!(valid_hub_id(hub), "identifiant de hub invalide : {hub}");
+                anyhow::ensure!(valid_hub_id(hub), "invalid hub identifier: {hub}");
                 let manifest = hubio_manifest::Manifest::from_path(dir.join("hubio.toml"))?;
                 anyhow::ensure!(
                     manifest.hub.is_some(),
-                    "{id} ne sait pas servir de vue dans un hub (pas de table [hub])"
+                    "{id} cannot be a view in a hub (no [hub] table)"
                 );
                 *own_hub = Some(hub.to_owned());
             }
@@ -302,15 +302,15 @@ impl Bridge {
     ) -> anyhow::Result<Self> {
         let components_root = components_root.into();
         let dir = find_app_dir(id, &components_root, user_apps.as_deref())
-            .ok_or_else(|| anyhow::anyhow!("app {id} introuvable"))?;
+            .ok_or_else(|| anyhow::anyhow!("app {id} not found"))?;
         let manifest = hubio_manifest::Manifest::from_path(dir.join("hubio.toml"))?;
         anyhow::ensure!(
             manifest.kind == hubio_manifest::Kind::App,
-            "{id} n'est pas une app"
+            "{id} is not an app"
         );
         let web = manifest.web_start().map(|_| match &core {
             Some(core) => granted_web_domains(core, id).unwrap_or_else(|e| {
-                eprintln!("hubio-shell : droits Web de {id} illisibles : {e}");
+                eprintln!("hubio-shell: web rights of {id} unreadable: {e}");
                 Vec::new()
             }),
             None => Vec::new(),
@@ -377,14 +377,14 @@ impl Bridge {
 
     pub fn handle(&self, url: &str) -> BridgeResponse {
         let Some(rest) = url.strip_prefix("hubio://") else {
-            return BridgeResponse::error(400, "pas une URL hubio://");
+            return BridgeResponse::error(400, "not a hubio:// URL");
         };
         let (rest, _fragment) = rest.split_once('#').unwrap_or((rest, ""));
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let (host, path) = path.split_once('/').unwrap_or((path, ""));
         // Une app Web (un site tiers) ne touche à rien de Hubio.
         if self.web_access().is_some() {
-            return BridgeResponse::error(403, "une app Web n'a pas accès à hubio://");
+            return BridgeResponse::error(403, "a web app has no access to hubio://");
         }
         // Le thème (feuille de style, police) est le même pour l'accueil et
         // pour toute app : des fichiers fixes, sans rien de la session.
@@ -415,7 +415,7 @@ impl Bridge {
             }
             let (id, file) = path.split_once('/').unwrap_or((path, ""));
             if host != "app" || id != own {
-                return BridgeResponse::error(403, "une app ne voit que ses propres fichiers");
+                return BridgeResponse::error(403, "an app only sees its own files");
             }
             return serve_file(dir, file);
         }
@@ -428,14 +428,14 @@ impl Bridge {
                 if id.parse::<hubio_manifest::ComponentId>().is_err() {
                     return BridgeResponse::error(
                         400,
-                        format!("identifiant de composant invalide : {id}"),
+                        format!("invalid component identifier: {id}"),
                     );
                 }
                 let dir = find_app_dir(id, &self.components_root, self.user_apps.as_deref())
                     .unwrap_or_else(|| self.components_root.join(id));
                 serve_file(&dir, file)
             }
-            other => BridgeResponse::error(404, format!("hôte hubio:// inconnu : {other}")),
+            other => BridgeResponse::error(404, format!("unknown hubio:// host: {other}")),
         }
     }
 
@@ -449,7 +449,7 @@ impl Bridge {
             views, compositor, ..
         } = &self.role
         else {
-            return BridgeResponse::error(403, "réservé à l'accueil");
+            return BridgeResponse::error(403, "reserved for the home screen");
         };
         let id = query_param(query, "id");
         let window_id = || id.as_deref().and_then(|i| i.parse::<u64>().ok());
@@ -465,7 +465,7 @@ impl Bridge {
             }
             "launch" => {
                 let Some(id) = id else {
-                    return BridgeResponse::error(400, "id manquant");
+                    return BridgeResponse::error(400, "missing id");
                 };
                 // `hub` : l'app s'ouvre comme vue de ce hub ; `open` : sur
                 // cette ressource (une note du hub), seule.
@@ -498,10 +498,10 @@ impl Bridge {
             },
             "launch_native" => {
                 let Some(id) = id else {
-                    return BridgeResponse::error(400, "id manquant");
+                    return BridgeResponse::error(400, "missing id");
                 };
                 match compositor.request(&json!({ "op": "launch_native", "id": id })) {
-                    None => BridgeResponse::error(404, "pas de compositeur"),
+                    None => BridgeResponse::error(404, "no compositor"),
                     Some(Ok(answer)) if answer["ok"] == true => ok(),
                     Some(Ok(answer)) => BridgeResponse::json(422, &answer),
                     Some(Err(e)) => BridgeResponse::error(502, e),
@@ -531,12 +531,12 @@ impl Bridge {
             }
             "focus" | "close" => {
                 let Some(window) = window_id() else {
-                    return BridgeResponse::error(400, "id de fenêtre manquant");
+                    return BridgeResponse::error(400, "missing window id");
                 };
                 if window >= GUEST {
                     return match compositor.request(&json!({ "op": action, "id": window - GUEST }))
                     {
-                        None => BridgeResponse::error(404, "pas de compositeur"),
+                        None => BridgeResponse::error(404, "no compositor"),
                         Some(Ok(answer)) if answer["ok"] == true => ok(),
                         Some(Ok(answer)) => BridgeResponse::json(422, &answer),
                         Some(Err(e)) => BridgeResponse::error(502, e),
@@ -551,7 +551,7 @@ impl Bridge {
                     (_, w) => views.close(w),
                 };
                 if !done {
-                    return BridgeResponse::error(404, format!("pas de fenêtre {window}"));
+                    return BridgeResponse::error(404, format!("no window {window}"));
                 }
                 shell_to_front();
                 ok()
@@ -574,10 +574,10 @@ impl Bridge {
                         });
                         ok()
                     }
-                    _ => BridgeResponse::error(400, "x, y, w et h attendus (pixels CSS)"),
+                    _ => BridgeResponse::error(400, "x, y, w and h expected (CSS pixels)"),
                 }
             }
-            other => BridgeResponse::error(404, format!("action inconnue : {other}")),
+            other => BridgeResponse::error(404, format!("unknown action: {other}")),
         }
     }
 
@@ -590,31 +590,31 @@ impl Bridge {
         open: Option<&str>,
     ) -> Result<(String, String), String> {
         if id.parse::<hubio_manifest::ComponentId>().is_err() {
-            return Err(format!("identifiant de composant invalide : {id}"));
+            return Err(format!("invalid component identifier: {id}"));
         }
         let dir = find_app_dir(id, &self.components_root, self.user_apps.as_deref())
-            .ok_or_else(|| format!("app {id} introuvable"))?;
+            .ok_or_else(|| format!("app {id} not found"))?;
         let manifest = hubio_manifest::Manifest::from_path(dir.join("hubio.toml"))
-            .map_err(|e| format!("manifeste de {id} illisible : {e}"))?;
+            .map_err(|e| format!("manifest of {id} unreadable: {e}"))?;
         if manifest.kind != hubio_manifest::Kind::App {
-            return Err(format!("{id} n'est pas une app"));
+            return Err(format!("{id} is not an app"));
         }
         // Une app Web s'ouvre sur son site, une fois ses droits approuvés.
         if let Some(start) = manifest.web_start().map(str::to_owned) {
             if hub.is_some() || open.is_some() {
                 return Err(format!(
-                    "{id} est une app Web : elle ne s'ouvre pas dans un hub"
+                    "{id} is a web app: it does not open in a hub"
                 ));
             }
             let Role::Home { core, .. } = &self.role else {
-                return Err("seul l'accueil ouvre des apps".into());
+                return Err("only the home screen opens apps".into());
             };
             let granted = granted_web_domains(core, id).map_err(|e| e.to_string())?;
             let granted: Vec<&str> = granted.iter().map(String::as_str).collect();
             let host = hubio_manifest::web::url_host(&start).unwrap_or_default();
             if !hubio_manifest::web::host_allowed(&host, &granted) {
                 return Err(format!(
-                    "{} attend ton accord : approuve ses droits Web avant de l'ouvrir",
+                    "{} is waiting for your approval: approve its web rights before opening it",
                     manifest.name
                 ));
             }
@@ -623,11 +623,11 @@ impl Bridge {
         let mut url = format!("hubio://app/{id}/{}", manifest.entry);
         if let Some(hub) = hub {
             if !valid_hub_id(hub) {
-                return Err(format!("identifiant de hub invalide : {hub}"));
+                return Err(format!("invalid hub identifier: {hub}"));
             }
             if manifest.hub.is_none() {
                 return Err(format!(
-                    "{id} ne sait pas servir de vue dans un hub (pas de table [hub])"
+                    "{id} cannot be a view in a hub (no [hub] table)"
                 ));
             }
             // L'adresse le dit à la page, pour l'affichage ; le droit vient du
@@ -637,7 +637,7 @@ impl Bridge {
                 url.push_str(&format!("&open={}", percent_encode(open)));
             }
         } else if open.is_some() {
-            return Err("open va avec hub".into());
+            return Err("open goes with hub".into());
         }
         // Un titre par vue, pour le basculeur : « Notes · Lisbonne » pour une
         // note seule, « Notes · voyage-a-lisbonne » dans un hub.
@@ -655,12 +655,12 @@ impl Bridge {
 
     fn core_call(&self, method: &str, query: &str) -> BridgeResponse {
         let Role::Home { core, .. } = &self.role else {
-            return BridgeResponse::error(403, "réservé à l'accueil");
+            return BridgeResponse::error(403, "reserved for the home screen");
         };
         if !UI_METHODS.contains(&method) {
             return BridgeResponse::error(
                 403,
-                format!("méthode non ouverte à l'interface : {method}"),
+                format!("method not open to the interface: {method}"),
             );
         }
         let mut request = serde_json::json!({ "method": method });
@@ -681,7 +681,7 @@ impl Bridge {
         .flatten();
         let request: Request = match serde_json::from_value(request) {
             Ok(r) => r,
-            Err(e) => return BridgeResponse::error(400, format!("requête invalide : {e}")),
+            Err(e) => return BridgeResponse::error(400, format!("invalid request: {e}")),
         };
         let answer = call(core, request);
         if let (Some(id), 200, Role::Home { views, .. }) = (withdrawn, answer.status, &self.role) {
@@ -732,13 +732,13 @@ fn params(query: &str) -> Result<Option<serde_json::Value>, BridgeResponse> {
     percent_decode(raw)
         .and_then(|p| serde_json::from_str(&p).map_err(|e| e.to_string()))
         .map(Some)
-        .map_err(|e| BridgeResponse::error(400, format!("params illisibles : {e}")))
+        .map_err(|e| BridgeResponse::error(400, format!("unreadable params: {e}")))
 }
 
 fn call(core: &Mutex<CoreLink>, request: Request) -> BridgeResponse {
     match core.lock().expect("verrou du lien").call(request) {
         Ok(r) => BridgeResponse::json(if r.ok { 200 } else { 422 }, &r),
-        Err(e) => BridgeResponse::error(502, format!("cœur injoignable : {e}")),
+        Err(e) => BridgeResponse::error(502, format!("core unreachable: {e}")),
     }
 }
 
@@ -753,7 +753,7 @@ fn app_tool(
     query: &str,
 ) -> BridgeResponse {
     let Some(core) = core else {
-        return BridgeResponse::error(503, "cœur injoignable : cette fenêtre n'a pas d'outils");
+        return BridgeResponse::error(503, "core unreachable: this window has no tools");
     };
     let arguments = match params(query) {
         Ok(p) => p.unwrap_or_else(|| json!({})),
@@ -768,7 +768,7 @@ fn app_tool(
     }
     match serde_json::from_value(request) {
         Ok(request) => call(core, request),
-        Err(e) => BridgeResponse::error(400, format!("requête invalide : {e}")),
+        Err(e) => BridgeResponse::error(400, format!("invalid request: {e}")),
     }
 }
 
@@ -795,7 +795,7 @@ fn serve_sdk(path: &str) -> BridgeResponse {
             content_type,
             body: body.as_bytes().to_vec(),
         },
-        None => BridgeResponse::error(404, format!("pas dans le SDK : {path}")),
+        None => BridgeResponse::error(404, format!("not in the SDK: {path}")),
     }
 }
 
@@ -806,11 +806,11 @@ fn serve_sdk(path: &str) -> BridgeResponse {
 /// Dans les deux cas, c'est le cœur qui dit ce qui est accordé à l'app.
 fn app_system(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, what: &str) -> BridgeResponse {
     let Some(core) = core else {
-        return BridgeResponse::error(503, "cœur injoignable : cette fenêtre n'a pas de données");
+        return BridgeResponse::error(503, "core unreachable: this window has no data");
     };
     let request = |method: &str| -> Result<Request, BridgeResponse> {
         serde_json::from_value(json!({"method": method, "params": {"app": app}}))
-            .map_err(|e| BridgeResponse::error(400, format!("requête invalide : {e}")))
+            .map_err(|e| BridgeResponse::error(400, format!("invalid request: {e}")))
     };
     match what {
         "threads" => match request("app_tasks") {
@@ -825,7 +825,7 @@ fn app_system(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, what: &str) -> Bri
             let granted = match session {
                 Ok(r) if r.ok => r.result.unwrap_or_default()["granted"].clone(),
                 Ok(r) => return BridgeResponse::json(422, &r),
-                Err(e) => return BridgeResponse::error(502, format!("cœur injoignable : {e}")),
+                Err(e) => return BridgeResponse::error(502, format!("core unreachable: {e}")),
             };
             let wanted: hubio_manifest::Capability = "system:status:read".parse().expect("valide");
             let holds = granted
@@ -838,7 +838,7 @@ fn app_system(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, what: &str) -> Bri
                 return BridgeResponse::error(
                     422,
                     format!(
-                        "l'app {app} n'a pas le droit system:status:read (approuve ses droits depuis l'accueil)"
+                        "app {app} lacks the system:status:read right (approve its rights from the home screen)"
                     ),
                 );
             }
@@ -848,7 +848,7 @@ fn app_system(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, what: &str) -> Bri
                 &json!({"ok": true, "result": {"network": info.network, "battery": info.battery}}),
             )
         }
-        other => BridgeResponse::error(404, format!("hubio://system/{other} inconnu")),
+        other => BridgeResponse::error(404, format!("unknown hubio://system/{other}")),
     }
 }
 
@@ -859,11 +859,11 @@ fn app_hub(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, hub: Option<&str>) ->
         return BridgeResponse::json(200, &json!({"ok": true, "result": null}));
     };
     let Some(core) = core else {
-        return BridgeResponse::error(503, "cœur injoignable : cette fenêtre n'a pas de données");
+        return BridgeResponse::error(503, "core unreachable: this window has no data");
     };
     match serde_json::from_value(json!({"method": "app_hub", "params": {"app": app, "hub": hub}})) {
         Ok(request) => call(core, request),
-        Err(e) => BridgeResponse::error(400, format!("requête invalide : {e}")),
+        Err(e) => BridgeResponse::error(400, format!("invalid request: {e}")),
     }
 }
 
@@ -872,7 +872,7 @@ fn app_hub(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, hub: Option<&str>) ->
 /// la barre d'intention. Une simple indication d'affichage.
 fn content_box(view: Option<&(Arc<Views>, u64)>, query: &str) -> BridgeResponse {
     let Some((views, id)) = view else {
-        return BridgeResponse::error(409, "cette fenêtre n'est pas une vue de l'accueil");
+        return BridgeResponse::error(409, "this window is not a home screen view");
     };
     let num = |name: &str| {
         query_param(query, name)
@@ -880,7 +880,7 @@ fn content_box(view: Option<&(Arc<Views>, u64)>, query: &str) -> BridgeResponse 
             .filter(|v| v.is_finite() && *v >= 0.0 && *v < 100_000.0)
     };
     let (Some(x), Some(width)) = (num("x"), num("width")) else {
-        return BridgeResponse::error(400, "x et width : des nombres positifs");
+        return BridgeResponse::error(400, "x and width: positive numbers");
     };
     views.set_content_box(*id, ContentBox { x, width });
     BridgeResponse::json(200, &json!({"ok": true}))
@@ -930,7 +930,7 @@ fn serve_file(root: &Path, path: &str) -> BridgeResponse {
         .components()
         .any(|c| !matches!(c, Component::Normal(_)))
     {
-        return BridgeResponse::error(403, "chemin refusé");
+        return BridgeResponse::error(403, "path refused");
     }
     let full = root.join(relative);
     match std::fs::read(&full) {
@@ -939,7 +939,7 @@ fn serve_file(root: &Path, path: &str) -> BridgeResponse {
             content_type: content_type(&full),
             body,
         },
-        Err(_) => BridgeResponse::error(404, format!("introuvable : {path}")),
+        Err(_) => BridgeResponse::error(404, format!("not found: {path}")),
     }
 }
 
@@ -981,7 +981,7 @@ fn serve_theme(path: &str) -> BridgeResponse {
             content_type: content_type(Path::new(name)),
             body: body.to_vec(),
         },
-        None => BridgeResponse::error(404, format!("introuvable dans le thème : {path}")),
+        None => BridgeResponse::error(404, format!("not found in the theme: {path}")),
     }
 }
 
@@ -1020,8 +1020,8 @@ fn percent_decode(s: &str) -> Result<String, String> {
     while i < bytes.len() {
         match bytes[i] {
             b'%' => {
-                let hex = s.get(i + 1..i + 3).ok_or("échappement % tronqué")?;
-                out.push(u8::from_str_radix(hex, 16).map_err(|_| "échappement % invalide")?);
+                let hex = s.get(i + 1..i + 3).ok_or("truncated % escape")?;
+                out.push(u8::from_str_radix(hex, 16).map_err(|_| "invalid % escape")?);
                 i += 3;
             }
             b'+' => {
@@ -1034,7 +1034,7 @@ fn percent_decode(s: &str) -> Result<String, String> {
             }
         }
     }
-    String::from_utf8(out).map_err(|_| "UTF-8 invalide".to_owned())
+    String::from_utf8(out).map_err(|_| "invalid UTF-8".to_owned())
 }
 
 #[cfg(test)]
@@ -1162,7 +1162,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         // Avant l'approbation : ne s'ouvre pas, et son pont n'a aucun domaine.
         let r = accueil.handle("hubio://shell/launch?id=com.example.video");
         assert_eq!(r.status, 422);
-        assert!(String::from_utf8_lossy(&r.body).contains("accord"));
+        assert!(String::from_utf8_lossy(&r.body).contains("approval"));
         let b = accueil.app_bridge("com.example.video").unwrap();
         assert_eq!(b.web_access(), Some(&[][..]));
         assert!(!b.web_allows("https://www.example.com/"));
@@ -1284,7 +1284,7 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         assert_eq!(b.handle("hubio://system/threads").status, 422);
         let r = b.handle("hubio://api/fs_list?params=%7B%22dir%22%3A%22~%2FDownloads%22%7D");
         assert_eq!(r.status, 422);
-        assert!(String::from_utf8_lossy(&r.body).contains("approuve"));
+        assert!(String::from_utf8_lossy(&r.body).contains("approve"));
         assert_eq!(
             b.handle("hubio://core/approve_app").status,
             403,

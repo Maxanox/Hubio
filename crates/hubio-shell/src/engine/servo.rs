@@ -88,11 +88,11 @@ fn prefer_x11() -> bool {
 /// Conseil affiché quand l'affichage n'a pas pu démarrer.
 fn graphics_hint() -> &'static str {
     if is_wsl() {
-        "\nSous WSL, Mesa choisit souvent un pilote qui ne marche pas. Relancez avec \
-         LIBGL_ALWAYS_SOFTWARE=1 (rendu logiciel) ou GALLIUM_DRIVER=d3d12 (GPU Windows)."
+        "\nUnder WSL, Mesa often picks a driver that does not work. Run again with \
+         LIBGL_ALWAYS_SOFTWARE=1 (software rendering) or GALLIUM_DRIVER=d3d12 (Windows GPU)."
     } else {
-        "\nVérifiez qu'un serveur graphique tourne (Wayland ou X11) et que Mesa/EGL est installé. \
-         LIBGL_ALWAYS_SOFTWARE=1 force le rendu logiciel."
+        "\nCheck that a display server is running (Wayland or X11) and that Mesa/EGL is installed. \
+         LIBGL_ALWAYS_SOFTWARE=1 forces software rendering."
     }
 }
 
@@ -270,7 +270,7 @@ impl State {
                     let url = match Url::parse(&view.url) {
                         Ok(u) => u,
                         Err(e) => {
-                            eprintln!("hubio-shell : adresse de {} : {e}", view.app_id);
+                            eprintln!("hubio-shell: address of {}: {e}", view.app_id);
                             views.close(view.id);
                             continue;
                         }
@@ -344,7 +344,7 @@ impl State {
     /// Peint l'accueil, puis l'app du premier plan dans sa zone.
     fn paint(&self) {
         if let Err(e) = self.rendering_context.make_current() {
-            eprintln!("hubio-shell : contexte de rendu perdu : {e:?}");
+            eprintln!("hubio-shell: rendering context lost: {e:?}");
             return;
         }
         let size = self.window.inner_size();
@@ -698,11 +698,11 @@ impl WebViewDelegate for ViewDelegate {
     fn notify_crashed(&self, webview: WebView, reason: String, _: Option<String>) {
         match (self.view, &self.views) {
             (Some(id), Some(views)) => {
-                eprintln!("hubio-shell : l'app de la vue {id} a planté, fermée : {reason}");
+                eprintln!("hubio-shell: the app of view {id} crashed, closed: {reason}");
                 views.close(id);
             }
             _ => {
-                eprintln!("hubio-shell : l'accueil a planté, rechargement : {reason}");
+                eprintln!("hubio-shell: the home screen crashed, reloading: {reason}");
                 webview.reload();
             }
         }
@@ -729,7 +729,7 @@ impl WebViewDelegate for ViewDelegate {
         if allowed {
             request.allow();
         } else {
-            eprintln!("hubio-shell : navigation refusée vers {}", short_url(url));
+            eprintln!("hubio-shell: navigation refused to {}", short_url(url));
             request.deny();
         }
     }
@@ -760,7 +760,7 @@ impl WebViewDelegate for ViewDelegate {
                 return;
             }
             eprintln!(
-                "hubio-shell : app Web, chargement refusé : {}",
+                "hubio-shell: web app, load refused: {}",
                 short_url(&url)
             );
             if request.is_for_main_frame {
@@ -773,7 +773,7 @@ impl WebViewDelegate for ViewDelegate {
                     body: Vec::new(),
                 }
             } else {
-                crate::bridge::BridgeResponse::forbidden("domaine non accordé à cette app")
+                crate::bridge::BridgeResponse::forbidden("domain not granted to this app")
             }
         } else if Bridge::is_hubio_url(&url) {
             // Le pont de cette WebView : l'accueil, ou l'app qu'elle affiche.
@@ -784,7 +784,7 @@ impl WebViewDelegate for ViewDelegate {
         {
             return;
         } else {
-            crate::bridge::BridgeResponse::forbidden("pas de Web tiers dans le shell")
+            crate::bridge::BridgeResponse::forbidden("no third-party web in the shell")
         };
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static(answer.content_type));
@@ -832,7 +832,7 @@ impl ApplicationHandler<WakerEvent> for App {
         let setup = || -> Result<(Window, WindowRenderingContext), String> {
             let display = event_loop
                 .display_handle()
-                .map_err(|e| format!("pas d'affichage : {e}"))?;
+                .map_err(|e| format!("no display: {e}"))?;
             // Titre et app_id : le compositeur s'en sert pour le basculeur.
             let (title, app_id) = bridge.window_identity();
             let attributes = Window::default_attributes().with_title(title);
@@ -843,15 +843,15 @@ impl ApplicationHandler<WakerEvent> for App {
             };
             let window = event_loop
                 .create_window(attributes)
-                .map_err(|e| format!("impossible de créer la fenêtre : {e}"))?;
+                .map_err(|e| format!("cannot create the window: {e}"))?;
             let handle = window
                 .window_handle()
-                .map_err(|e| format!("fenêtre inutilisable : {e}"))?;
+                .map_err(|e| format!("window unusable: {e}"))?;
             let context = WindowRenderingContext::new(display, handle, window.inner_size())
-                .map_err(|e| format!("impossible de créer le contexte OpenGL/EGL : {e:?}"))?;
+                .map_err(|e| format!("cannot create the OpenGL/EGL context: {e:?}"))?;
             context
                 .make_current()
-                .map_err(|e| format!("contexte OpenGL/EGL inutilisable : {e:?}"))?;
+                .map_err(|e| format!("OpenGL/EGL context unusable: {e:?}"))?;
             Ok((window, context))
         };
         let (window, rendering_context) = match setup() {
@@ -976,7 +976,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 state.apps_context.borrow_mut().take();
                 if Rc::strong_count(&state) > 1 {
                     eprintln!(
-                        "hubio-shell : l'état est encore référencé, arrêt de Servo non garanti"
+                        "hubio-shell: state still referenced, Servo shutdown not guaranteed"
                     );
                 }
                 drop(state);
@@ -1029,7 +1029,7 @@ struct NoOrphanLoads;
 impl servo::ServoDelegate for NoOrphanLoads {
     fn load_web_resource(&self, load: WebResourceLoad) {
         eprintln!(
-            "hubio-shell : requête hors page refusée : {}",
+            "hubio-shell: off-page request refused: {}",
             short_url(load.request().url.as_str())
         );
         let response = WebResourceResponse::new(load.request().url.clone().into_url())

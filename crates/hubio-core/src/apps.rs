@@ -1102,7 +1102,7 @@ mod tests {
             json!({"path": "~/Documents/rapport.md"}),
         );
         assert!(r.ok, "{:?}", r.error);
-        assert!(r.result.unwrap().to_string().contains("2 lignes"));
+        assert!(r.result.unwrap().to_string().contains("2 lines"));
 
         // Une règle « refuser » de l'utilisateur l'emporte sur l'approbation.
         f.core.policy.rules.push(crate::policy::Rule {

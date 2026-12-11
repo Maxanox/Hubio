@@ -84,7 +84,7 @@ fn sort_downloads_with_approvals() {
             let approve = !pending["arguments"]["to_dir"]
                 .as_str()
                 .unwrap()
-                .contains("Musique");
+                .contains("Music");
             call(
                 &mut user,
                 json!({"method": "resolve", "params": {"request": pending["request"], "approve": approve}}),
@@ -207,7 +207,7 @@ fn cancelling_stops_the_agent() {
         json!({"method": "cancel_task", "params": {"task": task}}),
     );
     let summary = agent.join().unwrap();
-    assert_eq!(summary.stopped.as_deref(), Some("tâche arrêtée"));
+    assert_eq!(summary.stopped.as_deref(), Some("task stopped"));
     assert!(summary.moved.is_empty());
     assert_eq!(
         call(&mut user, json!({"method": "list_tasks"}))[0]["state"],

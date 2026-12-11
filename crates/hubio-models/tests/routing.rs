@@ -237,7 +237,7 @@ fn without_a_local_model() {
     list(&mut core, t, "~/Downloads");
     let r = invoke(&mut core, t, "1");
     assert_eq!(r["status"], "denied");
-    assert!(r["reason"].as_str().unwrap().contains("refusé"), "{r}");
+    assert!(r["reason"].as_str().unwrap().contains("denied"), "{r}");
     assert!(
         call(&mut core, json!({"method": "list_pending"}))
             .as_array()

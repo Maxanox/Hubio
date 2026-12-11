@@ -638,7 +638,7 @@ impl Core {
         let why = if name == PLAN_TOOL {
             let plan = Plan::parse(&arguments).expect("validé");
             format!(
-                "plan de {} action(s) : {} ; {} ({deciding})",
+                "plan of {} action(s): {}; {} ({deciding})",
                 plan.steps.len(),
                 plan.summary,
                 verdict.reason
@@ -2096,7 +2096,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             stats["output"]["content"]
                 .as_str()
                 .unwrap()
-                .starts_with("2 lignes")
+                .starts_with("2 lines")
         );
 
         // Hors du manifeste du composant : refusé avant d'exécuter.
@@ -2528,7 +2528,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             pending["reason"]
                 .as_str()
                 .unwrap()
-                .contains("plan de 6 action(s) : Ranger 6 fichiers")
+                .contains("plan of 6 action(s): Ranger 6 fichiers")
         );
         let listed = run(&mut core, &Peer::User, json!({"method": "list_pending"}));
         assert_eq!(listed[0]["tool"], "plan_propose");

@@ -48,16 +48,16 @@ pub fn parse_skill(text: &str) -> Option<Skill> {
 /// puis la liste des compétences.
 pub fn instructions(agents_md: &str, skills: &[Skill]) -> String {
     let mut out = String::from(
-        "Tu es un agent de Hubio. Tu agis seulement avec les outils fournis ; \
-         le système vérifie chaque action et peut demander l'accord de l'utilisateur. \
-         Un refus n'est pas une erreur : adapte-toi. Quand la tâche est finie, \
-         réponds sans appeler d'outil, par un court compte rendu en français.\n\n",
+        "You are a Hubio agent. You act only with the tools you are given; \
+         the system checks every action and may ask for the user's approval. \
+         A denial is not an error: adapt. When the task is done, \
+         answer without calling a tool, with a short report in English.\n\n",
     );
     out.push_str(agents_md.trim());
     if !skills.is_empty() {
-        out.push_str("\n\n## Compétences disponibles\n");
+        out.push_str("\n\n## Available skills\n");
         for s in skills {
-            out.push_str(&format!("- {} : {}\n", s.name, s.description));
+            out.push_str(&format!("- {}: {}\n", s.name, s.description));
         }
     }
     out
@@ -73,7 +73,7 @@ pub fn load(
     let manifest = Manifest::from_path(dir.join("hubio.toml"))?;
     let entry = dir.join(&manifest.entry);
     let agents_md = std::fs::read_to_string(&entry)
-        .map_err(|e| anyhow::anyhow!("{} : {e}", entry.display()))?;
+        .map_err(|e| anyhow::anyhow!("{}: {e}", entry.display()))?;
     let skills: Vec<_> = manifest
         .agent
         .iter()
@@ -97,10 +97,10 @@ pub fn loop_config(
     // couvre sans accord que les appels exacts d'un plan approuvé.
     let plan_rule = match manifest.agent.as_ref().map(|a| a.plan.as_str()) {
         Some("always") => Some(
-            "Avant toute action qui modifie quelque chose, propose avec plan_propose la liste exacte de ces actions, puis fais-les avec les mêmes arguments.",
+            "Before any action that changes something, propose the exact list of those actions with plan_propose, then do them with the same arguments.",
         ),
         Some("sensitive") => Some(
-            "S'il y a plusieurs actions qui modifient quelque chose, propose-les d'abord avec plan_propose, puis fais-les avec les mêmes arguments.",
+            "If several actions change something, propose them first with plan_propose, then do them with the same arguments.",
         ),
         _ => None,
     };
@@ -144,7 +144,7 @@ mod tests {
         assert!(parse_skill("pas d'en-tête").is_none());
         let text = instructions("# Rangement\nRange.", &[skill]);
         assert!(text.contains("# Rangement"));
-        assert!(text.contains("- classer : Classer par type"));
+        assert!(text.contains("- classer: Classer par type"));
     }
 
     #[test]

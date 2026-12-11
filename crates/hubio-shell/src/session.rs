@@ -292,7 +292,7 @@ impl Compositor {
 
 fn send(socket: &Path, request: &Value) -> Result<Value, String> {
     let mut stream =
-        UnixStream::connect(socket).map_err(|e| format!("compositeur injoignable : {e}"))?;
+        UnixStream::connect(socket).map_err(|e| format!("compositor unreachable: {e}"))?;
     let timeout = Some(Duration::from_millis(500));
     stream
         .set_read_timeout(timeout)
@@ -305,7 +305,7 @@ fn send(socket: &Path, request: &Value) -> Result<Value, String> {
     BufReader::new(&stream)
         .read_line(&mut line)
         .map_err(|e| e.to_string())?;
-    serde_json::from_str(&line).map_err(|e| format!("réponse du compositeur illisible : {e}"))
+    serde_json::from_str(&line).map_err(|e| format!("unreadable compositor reply: {e}"))
 }
 
 /// L'état de la machine affiché dans la barre système.

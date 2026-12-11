@@ -101,7 +101,7 @@ async fn another_account_is_refused() {
         .await
         .unwrap()
         .unwrap_err();
-    assert!(error.detail.contains("seul le cœur"), "{}", error.detail);
+    assert!(error.detail.contains("only the core"), "{}", error.detail);
 }
 
 /// Un faux `llama-server` : lit une requête HTTP, vérifie le corps, répond.

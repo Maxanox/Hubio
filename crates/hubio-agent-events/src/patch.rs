@@ -24,9 +24,9 @@ pub enum PatchOp {
 /// Un patch qui ne s'applique pas à ce document.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PatchError {
-    #[error("chemin introuvable : {0}")]
+    #[error("path not found: {0}")]
     NotFound(String),
-    #[error("chemin invalide : {0}")]
+    #[error("invalid path: {0}")]
     BadPath(String),
 }
 
