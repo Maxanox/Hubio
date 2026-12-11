@@ -4,6 +4,8 @@
 	// avec l'accord à donner sur place.
 	import type { PendingRequest, Resolution, Task } from '#lib';
 	import AppIcon from './AppIcon.svelte';
+	import Compteur from '../Compteur.svelte';
+	import { vivante } from '#lib/vivante.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { ink } from '#lib/palette.js';
@@ -55,10 +57,10 @@
 	const demandeDe = (t: Task) => pending.find((p) => p.task === t.id);
 </script>
 
-<section id="threads" class="threads">
+<section id="threads" class="threads" use:vivante>
 	<header class="entete">
 		<h2>Threads</h2>
-		{#if threads.length > 0}<span class="total">{threads.length}</span>{/if}
+		{#if threads.length > 0}<span class="total"><Compteur valeur={threads.length} /></span>{/if}
 	</header>
 	{#if threads.length === 0}
 		<p class="vide">
@@ -71,15 +73,16 @@
 			<div class="groupe">
 				<h3 class="titre">
 					{#if s.cle === 'attente' && s.items.length > 0}<span class="point"></span>{/if}
+					{#if s.cle === 'encours'}<span class="point travail hb-breathe"></span>{/if}
 					{s.titre}
-					{#if s.items.length > 0}<span class="compte">{s.items.length}</span>{/if}
+					{#if s.items.length > 0}<span class="compte"><Compteur valeur={s.items.length} /></span>{/if}
 				</h3>
 				{#if s.items.length === 0}
 					<p class="rien">{s.vide}</p>
 				{/if}
 				{#each s.items as t (t.id)}
 					{@const p = demandeDe(t)}
-					<article class={['carte', s.cle === 'attente' && 'attente', s.cle === 'resolus' && 'fini']}>
+					<article data-vivant={t.id} class={['carte', s.cle === 'attente' && 'attente', s.cle === 'resolus' && 'fini']}>
 						<button class="corps" onclick={() => onopen(t.id)} title="Ouvrir le fil du thread">
 							<AppIcon id={t.agent ?? ''} kind="agent" size="sm" />
 							<span class="flex min-w-0 flex-1 flex-col text-left">
@@ -168,6 +171,9 @@
 		height: 0.375rem;
 		border-radius: 999px;
 		background: var(--hb-warn);
+	}
+	.point.travail {
+		background: var(--hb-accent);
 	}
 	.carte {
 		display: flex;

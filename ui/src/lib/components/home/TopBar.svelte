@@ -8,6 +8,7 @@
 	import { ink } from '#lib/palette.js';
 	import { glisse } from '#lib/glisse.js';
 	import HubioMark from './HubioMark.svelte';
+	import Compteur from '../Compteur.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import BellIcon from '@lucide/svelte/icons/bell';
@@ -40,6 +41,14 @@
 		/** À la place du nom : un fil d'Ariane (une app ouverte seule). */
 		children?: Snippet;
 	} = $props();
+
+	// Une demande de plus : la cloche s'agite une fois (pas à l'arrivée sur la page).
+	let avant: number | undefined;
+	let sonne = $state(false);
+	$effect(() => {
+		if (avant !== undefined && pending > avant) sonne = true;
+		avant = pending;
+	});
 
 	const date = $derived(
 		now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -84,7 +93,7 @@
 		</a>
 		<a href={resolve('/agents')} class="pastille" title="Threads en cours (activité et journal d'audit)">
 			<BotIcon class="size-3.5" color={ink.muted} />
-			<span class="tabular-nums">{running}</span>
+			<Compteur valeur={running} />
 		</a>
 		<a
 			href={resolve('/')}
@@ -93,8 +102,10 @@
 			title={pending > 0 ? `${pending} demande(s) d'approbation` : 'Aucune demande en attente'}
 		>
 			{#if pending > 0}
-				<BellRingIcon class="size-3.5" color={ink.warn} />
-				<span class="tabular-nums">{pending}</span>
+				<span class={['inline-flex', sonne && 'hb-nudge']} onanimationend={() => (sonne = false)}>
+					<BellRingIcon class="size-3.5" color={ink.warn} />
+				</span>
+				<Compteur valeur={pending} />
 			{:else}
 				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
@@ -200,6 +211,7 @@
 		border-radius: var(--hb-radius-sm);
 		color: var(--hb-text-2);
 		text-decoration: none;
+		overflow: hidden;
 		transition:
 			background-color var(--hb-motion-1) var(--hb-ease-out),
 			color var(--hb-motion-1) var(--hb-ease-out);
