@@ -527,9 +527,17 @@ mod tests {
         assert_eq!(for_models(PU, free), PU);
         assert_eq!(route(PU, free, true, None), Ok(Location::Local));
         assert!(
-            route(PU, ModelPolicy { local: false, ..free }, true, None)
-                .unwrap_err()
-                .contains("denied")
+            route(
+                PU,
+                ModelPolicy {
+                    local: false,
+                    ..free
+                },
+                true,
+                None
+            )
+            .unwrap_err()
+            .contains("denied")
         );
     }
 }
