@@ -50,6 +50,7 @@
 		onthread,
 		oncommand,
 		onstop,
+		modele = '',
 		texte = $bindable('')
 	}: {
 		salutation: string;
@@ -64,6 +65,8 @@
 		onthread: (id: number) => void;
 		/** Une commande tapée dans le champ (« /clear »). */
 		oncommand: (nom: string) => void;
+		/** Le modèle utilisé en ce moment (indicateur à côté du bouton d'envoi). */
+		modele?: string;
 		/** Arrêter la demande en cours. */
 		onstop: (task: number) => void;
 		/** Le texte en cours de saisie (le même que dans la conversation des autres pages). */
@@ -128,6 +131,7 @@
 				onfocus={() => (saisieActive = true)}
 				onblur={() => (saisieActive = false)}
 			/>
+			{#if modele}<a class="modele" href={resolve('/settings')} title="Le modèle utilisé en ce moment (Réglages)">{modele}</a>{/if}
 			{#if enCours && !texte.trim()}
 				<button type="button" class="envoyer" aria-label="Arrêter la réponse" title="Arrêter la réponse" onclick={() => onstop(enCours.task.id)}>
 					<SquareIcon class="size-3.5" color={ink.onLight} fill={ink.onLight} />
@@ -184,6 +188,20 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1.75rem;
+	}
+	/* Le modèle utilisé en ce moment : discret, à côté du bouton d'envoi. */
+	.modele {
+		flex: none;
+		max-width: 12rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+		text-decoration: none;
+	}
+	.modele:hover {
+		color: var(--hb-text-2);
 	}
 	.inconnue {
 		margin: 0;

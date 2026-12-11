@@ -827,6 +827,27 @@ impl Core {
             self.hub(id)?;
         }
         let before = self.tasks.keys().next_back().copied().unwrap_or(0);
+        // Les demandes encore en cours de cette conversation s'arrêtent :
+        // effacées de l'écran, elles bloqueraient sinon la file de l'agent
+        // (il mène ses tâches une à la fois) sans que rien ne le montre.
+        let live: Vec<TaskId> = self
+            .tasks
+            .values()
+            .filter(|t| {
+                !t.state.is_terminal()
+                    && t.parent.is_none()
+                    && t.hub.as_deref() == hub
+                    && t.agent
+                        .as_ref()
+                        .and_then(|a| self.components.get(a))
+                        .is_some_and(|m| m.is_orchestrator())
+            })
+            .map(|t| t.id)
+            .collect();
+        for task in live {
+            self.emit(task, "task_cancelled", json!({}))?;
+            self.audit(actor, json!({"type": "task_cancelled", "task": task}))?;
+        }
         self.hubs
             .cleared
             .insert(hub.unwrap_or_default().to_owned(), before);
@@ -2020,9 +2041,18 @@ mod tests {
             json!({"method": "clear_conversation", "params": {"hub": "a"}})
         )
         .is_err());
+        // Une demande encore en cours dans ce hub est arrêtée par « /clear » ;
+        // celle d'un autre lieu ne l'est pas.
+        let pending_here = ask(&mut core, "En cours ici", Some("a"));
+        let elsewhere = ask(&mut core, "En cours ailleurs", None);
         user(&mut core, "clear_conversation", json!({"hub": "a"}));
+        assert_eq!(
+            core.tasks[&pending_here].state,
+            crate::core::TaskState::Cancelled
+        );
+        assert!(!core.tasks[&elsewhere].state.is_terminal());
         let marks = run(&mut core, &Peer::User, json!({"method": "conversation_marks"}));
-        assert_eq!(marks["a"], now);
+        assert_eq!(marks["a"], elsewhere);
         let after = ask(&mut core, "Après", Some("a"));
         finish(&mut core, after, "Réponse d'après");
         let next = ask(&mut core, "Encore", Some("a"));

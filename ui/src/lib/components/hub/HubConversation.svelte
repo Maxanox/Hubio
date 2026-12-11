@@ -6,6 +6,7 @@
 	// Chaque message est une tâche de Hubio dans ce hub : le cœur la garde,
 	// et Hubio reçoit les échanges précédents du hub (voir docs/hubs.md).
 	import type { PendingRequest, Resolution, Task } from '#lib';
+	import { resolve } from '$app/paths';
 	import Echange from '../Echange.svelte';
 	import { lireCommande } from '#lib/commandes.js';
 	import SquareIcon from '@lucide/svelte/icons/square';
@@ -35,6 +36,7 @@
 		onpin,
 		oncommand,
 		onstop,
+		modele = '',
 		general = false,
 		texte = $bindable(''),
 		centre = null
@@ -59,6 +61,8 @@
 		onpin: (pinned: boolean) => void;
 		/** Une commande tapée dans le champ (« /clear »). */
 		oncommand: (nom: string) => void;
+		/** Le modèle utilisé en ce moment (indicateur à côté du bouton d'envoi). */
+		modele?: string;
 		/** Arrêter la demande en cours. */
 		onstop: (task: number) => void;
 		/** La conversation générale avec Hubio (hors de tout hub : galerie des
@@ -204,6 +208,7 @@
 			}}
 			onblur={() => (saisieActive = false)}
 		/>
+		{#if modele}<a class="modele" href={resolve('/settings')} title="Le modèle utilisé en ce moment (Réglages)">{modele}</a>{/if}
 		{#if enCours && !texte.trim()}
 			<button type="button" class="envoyer" aria-label="Arrêter la réponse" title="Arrêter la réponse" onclick={() => onstop(enCours.task.id)}>
 				<SquareIcon class="size-3.5" color={ink.onLight} fill={ink.onLight} data-n={n()} />
@@ -341,6 +346,20 @@
 	}
 	.saisie input:placeholder-shown::selection {
 		background: transparent;
+	}
+	/* Le modèle utilisé en ce moment : discret, à côté du bouton d'envoi. */
+	.modele {
+		flex: none;
+		max-width: 12rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+		text-decoration: none;
+	}
+	.modele:hover {
+		color: var(--hb-text-2);
 	}
 	.envoyer {
 		display: inline-flex;

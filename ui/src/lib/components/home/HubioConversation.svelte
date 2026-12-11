@@ -60,6 +60,7 @@
 	onpin={() => {}}
 	oncommand={session.commande}
 	onstop={session.arreter}
+	modele={session.modele}
 	centre={session.centre}
 />
 

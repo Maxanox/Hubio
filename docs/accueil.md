@@ -90,8 +90,9 @@ l'interface qui agit (`#lib/commandes.ts`, liste courte et fermée). Taper
   « envoyer » tant que Hubio travaille et que le champ est vide
   (`cancel_task` ; les threads déjà lancés continuent).
 
-Sous une réponse, une ligne discrète dit quel modèle l'a écrite et où il
-tourne (événement `model_used` du fil). Le chrono de la ligne d'activité
+À côté du bouton d'envoi, un indicateur discret dit quel modèle est utilisé
+en ce moment : celui de la dernière réponse (événement `model_used` du fil),
+sinon celui que les réglages désignent. Il mène aux Réglages. Le chrono de la ligne d'activité
 part de l'heure que le cœur donne à l'activité en cours (`ts_ms`), pas du
 moment où la page s'affiche.
 
