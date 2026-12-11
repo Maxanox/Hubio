@@ -52,6 +52,16 @@ Les agents se gèrent depuis **Activité → Gérer les agents** : voir leurs
 droits et leurs instructions, en créer, les modifier, les supprimer. Voir
 [gerer-agents.md](gerer-agents.md). Apps, agents et services ensemble : [composants.md](composants.md).
 
+### Ce que Hubio écrit
+
+Ses réponses sont rendues en Markdown (`Reponse.svelte`, svelte-streamdown).
+Il peut y citer un objet de l'OS, qui devient une pastille cliquable :
+`<Hub id="…">nom</Hub>`, `<App id="…">nom</App>`, `<Thread id={12}>titre</Thread>`.
+La liste est fermée : toute autre balise reste du texte, un agent ne pose
+pas d'interface de son cru. Ce qui porte un état ou une décision (liste de
+tâches, question à choix) ne passe pas par le texte mais par un outil du
+cœur (`todo_write`, `ask_user`).
+
 ### Quand un thread réveille Hubio
 
 Hubio rend la main dès qu'il a lancé un thread. Pour qu'il puisse te
