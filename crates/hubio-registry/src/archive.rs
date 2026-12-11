@@ -57,8 +57,12 @@ fn walk(root: &Path, rel: &Path, out: &mut Vec<(PathBuf, bool)>) -> anyhow::Resu
         let name = e.file_name();
         let path = rel.join(&name);
         let kind = e.file_type()?;
-        // Les marques de Hubio ne voyagent pas.
-        if name == ".install.json" || name == ".git" {
+        // Les marques de Hubio ne voyagent pas, ni le résumé du Store (il va
+        // dans les métadonnées signées).
+        if name == ".install.json"
+            || name == ".git"
+            || (rel.as_os_str().is_empty() && name == "store-summary.txt")
+        {
             continue;
         }
         if kind.is_dir() {

@@ -1,0 +1,21 @@
+# Agent d'exemple du Store : il relit les notes de la semaine et écrit un
+# bilan. Il arrive désactivé ; ses droits se lisent sur la page Composants.
+id = "org.hubio.weekly-review"
+name = "Weekly review"
+version = "1.0.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = [
+  "fs:~/Documents/Notes:list",
+  "fs:~/Documents/Notes:read",
+  "fs:~/Documents/Notes:write",
+  "model:local:invoke",
+]
+provides = ["task:weekly-review"]
+
+[agent]
+tier = "small"
+tools = ["fs_list", "fs_read", "fs_write"]
+
+[agent.limits]
+turns = 12

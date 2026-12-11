@@ -1,0 +1,1 @@
+Reads your week's notes and writes a short review: what moved, what's stuck.

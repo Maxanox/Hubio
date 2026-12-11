@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Focus timer</title>
+<link rel="stylesheet" href="hubio://theme/hubio.css">
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; }
+  main { text-align: center; }
+  .temps { font-size: 6rem; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .etat { color: var(--hb-text-2); margin-bottom: 2rem; }
+  .boutons { display: flex; gap: 0.5rem; justify-content: center; }
+</style>
+<body class="hb-app">
+<main>
+  <div class="etat" id="etat">Focus</div>
+  <div class="temps" id="temps">25:00</div>
+  <div class="boutons">
+    <button class="hb-btn primary" id="go">Start</button>
+    <button class="hb-btn quiet" id="reset">Reset</button>
+  </div>
+</main>
+<script>
+  const FOCUS = 25 * 60, PAUSE = 5 * 60;
+  let reste = FOCUS, pause = false, minuteur = null;
+  const $ = (id) => document.getElementById(id);
+  function afficher() {
+    const m = String(Math.floor(reste / 60)).padStart(2, '0');
+    const s = String(reste % 60).padStart(2, '0');
+    $('temps').textContent = `${m}:${s}`;
+    $('etat').textContent = pause ? 'Break' : 'Focus';
+    $('go').textContent = minuteur ? 'Pause' : 'Start';
+  }
+  function tic() {
+    reste -= 1;
+    if (reste <= 0) { pause = !pause; reste = pause ? PAUSE : FOCUS; }
+    afficher();
+  }
+  $('go').onclick = () => {
+    if (minuteur) { clearInterval(minuteur); minuteur = null; } else { minuteur = setInterval(tic, 1000); }
+    afficher();
+  };
+  $('reset').onclick = () => { clearInterval(minuteur); minuteur = null; pause = false; reste = FOCUS; afficher(); };
+  afficher();
+</script>
+</body>

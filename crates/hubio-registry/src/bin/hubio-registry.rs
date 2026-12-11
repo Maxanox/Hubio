@@ -4,6 +4,7 @@
 //! hubio-registry init     DIR --keys KEYS [--name NOM]
 //! hubio-registry delegate DIR --keys KEYS NOM --prefix PRÉFIXE [--publisher « Nom affiché »]
 //! hubio-registry publish  DIR --keys KEYS COMPOSANT [--publisher NOM] [--summary TEXTE]
+//!                         (sans --summary : COMPOSANT/store-summary.txt)
 //! hubio-registry resign   DIR --keys KEYS
 //! hubio-registry rotate   DIR --keys KEYS ROLE
 //! ```
@@ -75,7 +76,12 @@ fn main() -> anyhow::Result<()> {
                 version: m.version.to_string(),
                 kind,
                 name: m.name.clone(),
-                summary: summary.unwrap_or_default(),
+                // Sans --summary : store-summary.txt du composant, s'il existe.
+                summary: summary.unwrap_or_else(|| {
+                    std::fs::read_to_string(src.join("store-summary.txt"))
+                        .map(|s| s.trim().to_string())
+                        .unwrap_or_default()
+                }),
             };
             let path = repo.publish(&src, info, publisher.as_deref())?;
             println!("publié : {path}");
