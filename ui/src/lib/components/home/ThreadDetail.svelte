@@ -37,8 +37,8 @@
 	}
 </script>
 
-<div class="voile hb-scrim-in" role="presentation" onclick={onclose}></div>
-<aside class="panneau hb-panel-in" aria-label="Thread {task.id}">
+<div class="voile hb-scrim-in" role="presentation" data-garde-conversation onclick={onclose}></div>
+<aside class="panneau hb-panel-in" data-garde-conversation aria-label="Thread {task.id}">
 	<header class="entete">
 		<AppIcon id={task.agent ?? ''} kind="agent" size="sm" />
 		<div class="min-w-0 flex-1">
@@ -84,7 +84,7 @@
 		position: fixed;
 		inset: 0;
 		background: rgb(5 6 9 / 0.6);
-		z-index: 10;
+		z-index: 25;
 	}
 	.panneau {
 		position: fixed;
@@ -92,7 +92,7 @@
 		right: 0;
 		bottom: 0;
 		width: min(34rem, 100vw);
-		z-index: 11;
+		z-index: 26;
 		display: flex;
 		flex-direction: column;
 		gap: 1.25rem;
