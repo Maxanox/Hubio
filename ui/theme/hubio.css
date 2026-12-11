@@ -130,8 +130,10 @@ html.hb-reduce-motion {
 }
 
 /* Un contenu qui arrive (le corps d'une page, le contenu d'un onglet) : un
-   fondu et une montée de 6 px. À poser sur le contenu, jamais sur la page
-   entière ni sur une barre : les barres sont le repère fixe. Pas sur un
+   fondu et une montée de 6 px. À poser sur un contenu petit, jamais sur la page
+   entière, ni sur le corps d'une page (mesuré en rendu logiciel : un fondu
+   grand comme l'écran se redessine à 13 images par seconde et le passage
+   Hubs / Apps paraît figé), ni sur une barre : les barres sont le repère fixe. Pas sur un
    élément qui contient du position: fixed (le transform le décalerait). */
 @keyframes hb-enter {
 	from { opacity: 0; transform: translateY(6px); }
