@@ -885,6 +885,7 @@
 				onclose={() => (conversationOuverte = false)}
 				onpin={epingler}
 				oncommand={commande}
+				modele={session.modele}
 				onstop={(t) => agir(() => core.cancelTask(t))}
 				centre={boite}
 			/>

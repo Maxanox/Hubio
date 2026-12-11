@@ -164,6 +164,7 @@
 					onsend={session.demander}
 					oncommand={session.commande}
 					onstop={session.arreter}
+					modele={session.modele}
 					bind:texte={session.brouillon}
 					onthread={(id) => (ouvert = id)}
 				/>

@@ -36,9 +36,6 @@
 	} = $props();
 
 	const attend = $derived(!!waiting?.has(ex.task.id) && !!onresolve);
-	const lieu = $derived(
-		ex.model?.location === 'cloud' ? 'nuage' : ex.model?.location === 'local' ? 'sur cette machine' : ''
-	);
 </script>
 
 <div class="echange hb-enter">
@@ -71,11 +68,6 @@
 			<p class="note">Arrêté.</p>
 		{:else if ex.task.state === 'failed'}
 			<p class="note echec">Hubio n'a pas pu répondre.{#if ex.error}&nbsp;{ex.error}{/if}</p>
-		{/if}
-		{#if ex.model && !ex.working && ex.reply}
-			<p class="modele" title="Le modèle qui a écrit cette réponse">
-				{ex.model.model}{#if lieu}&nbsp;· {lieu}{/if}
-			</p>
 		{/if}
 		{#if ex.threads.length > 0}
 			<!-- Les threads lancés, notés sous la réponse. -->
@@ -114,14 +106,10 @@
 		line-height: 1.6;
 		color: var(--hb-text);
 	}
-	.note,
-	.modele {
+	.note {
 		margin: 0;
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-3);
-	}
-	.modele {
-		font-size: var(--hb-text-xs);
 	}
 	.echec {
 		color: var(--hb-danger);

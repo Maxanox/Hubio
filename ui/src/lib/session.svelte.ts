@@ -8,7 +8,7 @@
 // conversation : dans l'accueil, dépliée au-dessus de la barre d'intention
 // ailleurs). Un seul sondage du cœur, tenu par le layout (`suivre`).
 
-import { core, type Component, type PendingRequest, type Task } from './core.js';
+import { core, type Component, type PendingRequest, type Settings, type Task } from './core.js';
 import { applyEvent, newThread, type Thread } from './agent-events.js';
 import { shell, type SystemInfo } from './shell.js';
 import { memo } from './memo.js';
@@ -99,6 +99,24 @@ class Session {
 			}))
 	);
 
+	/** Les réglages des modèles (où Hubio réfléchit), relus avec l'état de la machine. */
+	reglages: Settings | null = $state(null);
+	/**
+	 * Le modèle utilisé en ce moment, pour l'indicateur du champ de saisie :
+	 * celui qui a écrit la dernière réponse de la conversation, sinon celui
+	 * que les réglages désignent.
+	 */
+	modele = $derived.by(() => {
+		for (let i = this.demandes.length - 1; i >= 0; i--) {
+			const m = this.fils[this.demandes[i].id]?.model;
+			if (m) return m.location === 'cloud' ? `${m.model} · nuage` : m.model;
+		}
+		const r = this.reglages;
+		if (!r) return '';
+		if (r.models.prefer === 'cloud' && r.cloud?.key_set && r.cloud.model) return `${r.cloud.model} · nuage`;
+		return r.models.local ? 'Modèle local' : '';
+	});
+
 	nom = (id?: string) => this.components.find((c) => c.id === id)?.name ?? id;
 
 	// Une liste n'est remplacée que si elle a changé (pas de travail inutile
@@ -165,6 +183,12 @@ class Session {
 		shell.system().then(
 			(s) => {
 				if (this.#change('system', s)) this.system = memo.system = s;
+			},
+			() => {}
+		);
+		core.getSettings().then(
+			(s) => {
+				if (this.#change('reglages', s)) this.reglages = s;
 			},
 			() => {}
 		);
