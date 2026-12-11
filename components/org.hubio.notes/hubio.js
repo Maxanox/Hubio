@@ -25,9 +25,9 @@ window.hubio = {
     try {
       answer = await (await fetch(url)).json();
     } catch (e) {
-      throw new Error(`Hubio injoignable (${e.message || e})`);
+      throw new Error(`Hubio unreachable (${e.message || e})`);
     }
-    if (!answer.ok) throw new Error(answer.error || "erreur inconnue");
+    if (!answer.ok) throw new Error(answer.error || "unknown error");
     return answer.result;
   },
 
@@ -35,7 +35,7 @@ window.hubio = {
    *  si elle est ouverte seule. Le pont le fixe, pas la page. */
   async hub() {
     const answer = await (await fetch("hubio://system/hub")).json();
-    if (!answer.ok) throw new Error(answer.error || "erreur inconnue");
+    if (!answer.ok) throw new Error(answer.error || "unknown error");
     return answer.result;
   },
 

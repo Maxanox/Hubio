@@ -10,6 +10,6 @@
 # l'identifiant.
 id = "com.valvesoftware.Steam"
 name = "Steam"
-description = "Tes jeux Steam, en plein écran, à la manette ou au clavier"
+description = "Your Steam games, full screen, with a gamepad or a keyboard"
 category = "games"
 exec = ["gamescope", "--backend", "wayland", "--fullscreen", "--steam", "--", "steam", "-gamepadui"]

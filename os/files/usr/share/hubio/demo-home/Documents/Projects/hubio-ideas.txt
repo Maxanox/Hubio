@@ -1,0 +1,4 @@
+Ideas for Hubio
+- a terminal and a browser, as guest apps
+- settings: network, accounts, model keys
+- a bar always visible above the apps

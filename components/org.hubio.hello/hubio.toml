@@ -1,6 +1,6 @@
 # Application de démonstration : une page Web servie par hubio-shell.
 id = "org.hubio.hello"
-name = "Bonjour Hubio"
+name = "Hello Hubio"
 version = "0.1.0"
 kind = "app"
 entry = "index.html"

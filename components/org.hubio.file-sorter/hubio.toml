@@ -5,7 +5,7 @@
 # « demander ») et finit dans le journal d'audit.
 # (L'ancien agent en code, crates/hubio-agent-sorter, reste comme exemple.)
 id = "org.hubio.file-sorter"
-name = "Rangement de fichiers"
+name = "File sorter"
 version = "0.3.0"
 kind = "agent"
 entry = "AGENTS.md"

@@ -104,9 +104,9 @@ async function request(url) {
   try {
     answer = await (await fetch(url, { cache: "no-store" })).json();
   } catch (e) {
-    throw new Error(`Hubio injoignable (${e.message || e})`);
+    throw new Error(`Hubio unreachable (${e.message || e})`);
   }
-  if (!answer.ok) throw new Error(answer.error || "erreur inconnue");
+  if (!answer.ok) throw new Error(answer.error || "unknown error");
   return answer.result;
 }
 
@@ -204,7 +204,7 @@ export function h(tag, props = {}, ...children) {
 
 function element(target) {
   const el = typeof target === "string" ? document.querySelector(target) : target;
-  if (!el) throw new Error(`élément introuvable : ${target}`);
+  if (!el) throw new Error(`element not found: ${target}`);
   return el;
 }
 
@@ -224,7 +224,7 @@ export function text(target, store, fmt = (v) => v) {
 /** Une liste suit un store de tableau, ou un store de données { loading, data, error }.
  *  renderItem(item, index) rend un élément. Options : empty, loading (textes),
  *  pick(data) pour extraire le tableau (ex. d => d.entries). */
-export function list(target, store, renderItem, { empty = "Rien pour l'instant.", loading = "Chargement…", pick = (d) => d } = {}) {
+export function list(target, store, renderItem, { empty = "Nothing yet.", loading = "Loading…", pick = (d) => d } = {}) {
   return bind(target, store, (value, el) => {
     const state = value && typeof value === "object" && "loading" in value ? value : { loading: false, data: value, error: null };
     const items = state.data != null ? pick(state.data) || [] : [];
@@ -292,8 +292,8 @@ export function filter(store, query, fields, pick = (d) => d) {
 // ---------------------------------------------------------------- Formats
 
 const pad = (n) => String(n).padStart(2, "0");
-const DAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
-const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export const format = {
   /** 14:05 (ou 14:05:09 avec seconds). */
@@ -301,37 +301,37 @@ export const format = {
     d = new Date(d);
     return `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? ":" + pad(d.getSeconds()) : ""}`;
   },
-  /** jeudi 10 décembre. */
+  /** Thursday 10 December. */
   date(d) {
     d = new Date(d);
     return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
   },
-  /** il y a 5 min, dans 2 h… */
+  /** 5 min ago, in 2 h… */
   relative(d, now = Date.now()) {
     const s = Math.round((new Date(d).getTime() - now) / 1000);
     const a = Math.abs(s);
-    const [n, unit] = a < 60 ? [a, "s"] : a < 3600 ? [Math.round(a / 60), "min"] : a < 86400 ? [Math.round(a / 3600), "h"] : [Math.round(a / 86400), "j"];
-    if (a < 5) return "à l'instant";
-    return s < 0 ? `il y a ${n} ${unit}` : `dans ${n} ${unit}`;
+    const [n, unit] = a < 60 ? [a, "s"] : a < 3600 ? [Math.round(a / 60), "min"] : a < 86400 ? [Math.round(a / 3600), "h"] : [Math.round(a / 86400), "d"];
+    if (a < 5) return "just now";
+    return s < 0 ? `${n} ${unit} ago` : `in ${n} ${unit}`;
   },
-  /** 1,2 Mo. */
+  /** 1.2 MB. */
   bytes(n) {
     if (n == null) return "";
-    const units = ["o", "Ko", "Mo", "Go", "To"];
+    const units = ["B", "KB", "MB", "GB", "TB"];
     let i = 0;
     while (n >= 1024 && i < units.length - 1) {
       n /= 1024;
       i += 1;
     }
-    return `${i === 0 ? n : n.toFixed(1).replace(".", ",")} ${units[i]}`;
+    return `${i === 0 ? n : n.toFixed(1)} ${units[i]}`;
   },
-  /** 42 %. */
+  /** 42%. */
   percent(x) {
-    return `${Math.round(x)} %`;
+    return `${Math.round(x)}%`;
   },
-  /** L'état d'un thread, en français. */
+  /** A thread's state, in English. */
   state(t) {
-    if (t.state === "suspended") return t.suspended === "paused" ? "en pause" : "t'attend";
-    return { running: "en cours", done: "résolu", cancelled: "arrêté", failed: "échoué" }[t.state] || t.state;
+    if (t.state === "suspended") return t.suspended === "paused" ? "paused" : "needs you";
+    return { running: "running", done: "resolved", cancelled: "stopped", failed: "failed" }[t.state] || t.state;
   },
 };

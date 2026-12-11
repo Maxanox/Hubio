@@ -2,7 +2,7 @@
 # contenu d'un dossier de ~/Documents dans une note. Il lit librement ses
 # dossiers ; écrire la note passe par la politique (par défaut « demander »).
 id = "org.hubio.note-taker"
-name = "Notes de dossier"
+name = "Folder notes"
 version = "0.1.0"
 kind = "agent"
 entry = "AGENTS.md"

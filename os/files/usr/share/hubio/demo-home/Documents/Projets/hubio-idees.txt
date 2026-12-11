@@ -1,4 +1,0 @@
-Idées pour Hubio
-- un terminal et un navigateur, en apps invitées
-- des réglages : réseau, comptes, clés de modèles
-- une barre toujours visible au-dessus des apps

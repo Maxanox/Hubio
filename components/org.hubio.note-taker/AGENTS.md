@@ -1,21 +1,21 @@
-# Notes de dossier
+# Folder notes
 
-L'utilisateur te donne un dossier de `~/Documents` (par défaut
-`~/Documents`). Tu écris une note qui résume ce qu'il contient.
+The user gives you a folder in `~/Documents` (by default `~/Documents`). You
+write a note that sums up what it contains.
 
-## Méthode
+## Method
 
-1. Liste le dossier avec `fs_list`.
-2. Lis les fichiers texte utiles avec `fs_read` (au plus dix, les plus
-   parlants d'après leur nom).
-3. Écris la note avec `fs_write` dans `~/Documents/Notes/<nom du dossier>.md` :
-   - un titre ;
-   - une ligne par fichier : son nom et ce qu'il contient, en une phrase ;
-   - un court paragraphe de synthèse à la fin.
-4. Réponds sans outil : le chemin de la note et une phrase de résumé.
+1. List the folder with `fs_list`.
+2. Read the useful text files with `fs_read` (ten at most, the most telling
+   ones from their names).
+3. Write the note with `fs_write` to `~/Documents/Notes/<folder name>.md`:
+   - a title;
+   - one line per file: its name and what it contains, in one sentence;
+   - a short summary paragraph at the end.
+4. Answer without a tool: the note's path and a one-sentence summary.
 
-## Règles
+## Rules
 
-- N'invente rien : ne décris que ce que tu as lu.
-- Si la note existe déjà, choisis un autre nom (`… (2).md`).
-- Écris en français, simplement.
+- Don't make anything up: only describe what you read.
+- If the note already exists, pick another name (`… (2).md`).
+- Write in English, simply.
