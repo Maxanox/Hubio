@@ -234,7 +234,11 @@ impl OpenAiCompatible {
     async fn post(&self, body: Vec<u8>) -> Result<(u16, Bytes), ModelError> {
         let unreachable = |e: std::io::Error| ModelError {
             retryable: true,
-            detail: format!("fournisseur injoignable : {e}"),
+            detail: format!(
+                "{} ({}) injoignable : {e}",
+                self.provider,
+                self.endpoint.host()
+            ),
             sent: false,
             usage: None,
             context_exceeded: false,
@@ -583,7 +587,10 @@ impl ModelProvider for OpenAiCompatible {
                     .unwrap_or_else(|| String::from_utf8_lossy(&bytes).chars().take(300).collect());
                 return Err(ModelError {
                     retryable: status == 429 || status >= 500,
-                    detail: format!("le fournisseur répond {status} : {detail}"),
+                    detail: format!(
+                        "{} ({}) répond {status} : {detail}",
+                        self.provider, self.info[0].id
+                    ),
                     sent: true,
                     usage: None,
                     context_exceeded: exceeds_context(status, &value, &detail),
