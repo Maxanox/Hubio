@@ -553,6 +553,13 @@ impl Core {
                 }
             };
             if t.redirected.is_none() {
+                // Le message ne part que si Hubio peut le recevoir : sinon
+                // l'agent répond ici, plutôt que de le perdre.
+                if !self.wake_parent(task, hubio_protocol::model::WakeReason::Redirected, "") {
+                    return reply(ToolState::Invalid {
+                        message: "Hubio can't take this message right now: answer the user here, as best you can".into(),
+                    });
+                }
                 let note = r.line();
                 let blob = self.journal.put_blob(&note)?;
                 self.emit(task, "thread_redirected", json!({"note": blob_ref(&blob)}))?;
@@ -560,7 +567,6 @@ impl Core {
                     component.as_str(),
                     json!({"type": "thread_redirected", "task": task, "note": note}),
                 )?;
-                self.wake_parent(task, hubio_protocol::model::WakeReason::Redirected, "");
             }
             return reply(ToolState::Done {
                 output: ToolOutput {
@@ -1097,7 +1103,7 @@ impl Core {
                 // Le thread travaille dans le hub de la tâche qui le lance.
                 let hub = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
                 // Lancé pour un message renvoyé par un autre thread.
-                let forwarded_from = self.redirect_source(ticket.task);
+                let forwarded_from = self.unrouted_source(ticket.task);
                 let limits = budget::Budget {
                     actions: d.budget(),
                     ..budget::Budget::default()
@@ -1125,9 +1131,14 @@ impl Core {
                     json!({"thread": id, "agent": agent, "budget": limits.actions, "state": "running", "hub": hub}),
                 ))
             }
-            THREADS_TOOL => Ok(json_output(Value::Array(
-                self.threads_of(&caller, crate::threads::THREADS_SHOWN),
-            ))),
+            THREADS_TOOL => {
+                let here = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
+                Ok(json_output(Value::Array(self.threads_of(
+                    &caller,
+                    here.as_ref(),
+                    crate::threads::THREADS_SHOWN,
+                ))))
+            }
             FORWARD_TOOL => {
                 let f = Forward::parse(&ticket.arguments)?;
                 let root = self
@@ -1142,9 +1153,12 @@ impl Core {
                     .parent
                     .and_then(|p| self.tasks.get(&p))
                     .is_some_and(|p| p.agent.as_ref() == Some(&caller));
-                if !mine {
+                // Un thread d'un autre hub porte les accords de ce hub : on
+                // n'y écrit pas depuis ici.
+                let here = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
+                if !mine || r.hub != here {
                     return Err(ToolError::Invalid(format!(
-                        "{} is not one of your threads; call threads_list",
+                        "{} is not one of your threads here; call threads_list",
                         f.thread
                     )));
                 }
@@ -1163,8 +1177,9 @@ impl Core {
                         "you can't write to thread {root}: its agent {agent} can't receive work from you"
                     )));
                 }
-                let forwarded_from = self.redirect_source(ticket.task);
-                if forwarded_from == Some(root) || forwarded_from.is_some_and(|f| self.tasks.get(&f).and_then(|t| t.follows) == Some(root)) {
+                let forwarded_from = self.unrouted_source(ticket.task);
+                let source = self.redirect_source(ticket.task);
+                if source == Some(root) || source.is_some_and(|f| self.tasks.get(&f).and_then(|t| t.follows) == Some(root)) {
                     return Err(ToolError::Invalid(format!(
                         "thread {root} is the one that passed this message to you: give it to another thread, start one, or answer yourself"
                     )));
@@ -1176,6 +1191,7 @@ impl Core {
                         &f.message,
                         crate::core::Writer::Orchestrator,
                         forwarded_from,
+                        Some(ticket.task),
                     )
                     .map_err(|e| ToolError::Invalid(format!("{e:#}")))?;
                 if let Some(from) = forwarded_from {
@@ -1663,6 +1679,104 @@ mod tests {
     /// L'utilisateur écrit dans un thread : une suite, confiée au même
     /// agent, qui relit le thread. Un message hors sujet est renvoyé à
     /// Hubio, qui le confie à un autre thread ; le cœur note où il est allé.
+    #[test]
+    fn hubio_and_a_thread_cannot_wake_each_other_forever() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let sorter = sorter();
+        let parent = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Range", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let call = |core: &mut Core, task: u64, op: &str, name: &str, args: Value| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "x"}}),
+            )
+        };
+        let r = call(
+            &mut core,
+            parent,
+            "1",
+            DELEGATE_TOOL,
+            json!({"agent": "org.hubio.file-sorter", "description": "Range mes téléchargements"}),
+        );
+        let thread = serde_json::from_str::<Value>(r["output"]["content"].as_str().unwrap())
+            .unwrap()["thread"]
+            .as_u64()
+            .unwrap();
+        let last_wake = |core: &Core| {
+            core.tasks
+                .values()
+                .filter(|t| t.wake.is_some())
+                .map(|t| t.id)
+                .max()
+        };
+        // Chaque tour : le thread finit, Hubio est réveillé et lui réécrit.
+        let mut turn = thread;
+        let mut wakes = 0;
+        for round in 0..5 {
+            let before = last_wake(&core);
+            run(
+                &mut core,
+                &sorter,
+                json!({"method": "complete_task", "params": {"task": turn, "summary": "Fait."}}),
+            );
+            let Some(w) = last_wake(&core).filter(|w| Some(*w) != before) else {
+                break;
+            };
+            wakes += 1;
+            let r = call(
+                &mut core,
+                w,
+                &format!("f{round}"),
+                FORWARD_TOOL,
+                json!({"thread": thread, "message": "Encore"}),
+            );
+            assert_eq!(r["status"], "done", "{r}");
+            turn = serde_json::from_str::<Value>(r["output"]["content"].as_str().unwrap()).unwrap()
+                ["message"]
+                .as_u64()
+                .unwrap();
+        }
+        assert_eq!(wakes, crate::core::MAX_WAKE_DEPTH as usize);
+
+        // Un thread arrêté par l'utilisateur, Hubio ne le relance pas.
+        let w = last_wake(&core).unwrap();
+        let other = call(
+            &mut core,
+            parent,
+            "2",
+            DELEGATE_TOOL,
+            json!({"agent": "org.hubio.file-sorter", "description": "Range le bureau"}),
+        );
+        let other = serde_json::from_str::<Value>(other["output"]["content"].as_str().unwrap())
+            .unwrap()["thread"]
+            .as_u64()
+            .unwrap();
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "cancel_task", "params": {"task": other}}),
+        );
+        let r = call(
+            &mut core,
+            w,
+            "x",
+            FORWARD_TOOL,
+            json!({"thread": other, "message": "Reprends"}),
+        );
+        assert_eq!(r["output"]["is_error"], true, "{r}");
+        // L'utilisateur, si.
+        let r = core.handle_as(&Peer::User, serde_json::from_value(json!({"method": "write_to_thread", "params": {"thread": other, "text": "Reprends"}})).unwrap());
+        assert!(r.ok, "{:?}", r.error);
+    }
+
     #[test]
     fn a_thread_passes_an_off_topic_message_to_hubio() {
         use crate::core::Writer;

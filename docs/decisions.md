@@ -330,7 +330,16 @@ avant le prototype ».
     au thread d'où il vient) ou en lance un ; le cœur note où il est allé
     (`redirect_routed`). L'utilisateur n'a rien à répéter. Une suite écrite
     par l'utilisateur ne réveille pas Hubio (il lit la réponse dans le
-    thread) ; une suite confiée par Hubio, si. Voir [accueil.md](accueil.md).
+    thread) ; une suite confiée par Hubio, si. Garde-fous : un réveil compte
+    sa profondeur aussi depuis la tâche de Hubio qui a écrit la suite (sinon
+    Hubio et un thread se relanceraient sans fin) ; le renvoi n'est noté que
+    si Hubio a bien été réveillé (sinon l'agent répond sur place) ; Hubio ne
+    voit et n'écrit que dans les threads du hub de sa tâche, jamais dans un
+    hub archivé, ni dans un thread arrêté ou à bout de budget (seul
+    l'utilisateur le relance). Risque accepté : dans un thread non fiable,
+    un contenu injecté peut pousser l'agent à renvoyer un message ; seul le
+    texte de l'utilisateur passe à Hubio, sans étiquettes, mais il peut
+    arriver hors de son contexte. Voir [accueil.md](accueil.md).
 
 ## Choix faits en posant le squelette
 

@@ -48,9 +48,21 @@ impl Core {
             .collect()
     }
 
-    /// L'état du thread : celui de son dernier tour.
+    /// Le tour qui donne l'état du thread : le dernier qui n'est pas fini,
+    /// sinon le dernier.
+    pub(crate) fn current_turn(&self, root: TaskId) -> Option<&Task> {
+        let turns = self.thread_turns(root);
+        turns
+            .iter()
+            .rev()
+            .find(|t| !t.state.is_terminal())
+            .or(turns.last())
+            .copied()
+    }
+
+    /// L'état du thread : celui de son tour en cours.
     fn thread_state(&self, root: TaskId) -> Option<TaskState> {
-        self.thread_turns(root).last().map(|t| t.state)
+        self.current_turn(root).map(|t| t.state)
     }
 
     /// Crée une suite du thread `thread` (ou du thread qu'il suit) avec ce
@@ -62,6 +74,7 @@ impl Core {
         text: &str,
         writer: Writer,
         forwarded_from: Option<TaskId>,
+        via: Option<TaskId>,
     ) -> anyhow::Result<TaskId> {
         let text = text.trim();
         anyhow::ensure!(!text.is_empty(), "the message is empty");
@@ -89,6 +102,22 @@ impl Core {
             "{agent} is disabled: turn it back on from the Components page"
         );
         let hub = root.hub.clone();
+        if let Some(c) = &hub {
+            anyhow::ensure!(
+                !self.hub(c)?.archived,
+                "hub {c} is archived: bring it back first"
+            );
+        }
+        // L'utilisateur peut relancer un thread arrêté ou à bout de budget ;
+        // l'orchestrateur, non : c'est à l'utilisateur d'en décider.
+        if writer == Writer::Orchestrator
+            && let Some(last) = self.thread_turns(root_id).last()
+            && (last.state == TaskState::Cancelled || last.exhausted.is_some())
+        {
+            anyhow::bail!(
+                "thread {root_id} was stopped or ran out of budget: only the user can restart it; start a new thread instead"
+            );
+        }
         // La suite continue le même travail : elle garde ce que le thread a
         // touché (privé, non fiable), comme ses réponses qu'elle relira.
         let labels = self
@@ -106,7 +135,7 @@ impl Core {
             "task_created",
             json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits,
                    "agent": agent, "parent": parent, "hub": hub, "follows": root_id,
-                   "written_by": writer, "forwarded_from": forwarded_from}),
+                   "written_by": writer, "forwarded_from": forwarded_from, "via": via}),
         )?;
         if labels != Labels::default() {
             self.emit(id, "labels_added", json!({"add": labels, "from": "thread"}))?;
@@ -167,11 +196,17 @@ impl Core {
 
     /// Les threads lancés par cet orchestrateur, du plus récent au plus
     /// ancien (sans leurs suites, qui font partie du thread).
-    pub(crate) fn threads_of(&self, orchestrator: &ComponentId, max: usize) -> Vec<Value> {
+    pub(crate) fn threads_of(
+        &self,
+        orchestrator: &ComponentId,
+        hub: Option<&crate::protocol::HubId>,
+        max: usize,
+    ) -> Vec<Value> {
         let mut roots: Vec<&Task> = self
             .tasks
             .values()
             .filter(|t| t.follows.is_none() && !t.description.is_empty())
+            .filter(|t| t.hub.as_ref() == hub)
             .filter(|t| {
                 t.parent
                     .and_then(|p| self.tasks.get(&p))
@@ -209,7 +244,7 @@ impl Core {
             .map(|m| m.name.clone())
             .unwrap_or_else(|| "an agent".into());
         let threads = self
-            .threads_of(orchestrator, THREADS_IN_WAKE)
+            .threads_of(orchestrator, followup.hub.as_ref(), THREADS_IN_WAKE)
             .into_iter()
             .map(|t| {
                 format!(
@@ -243,6 +278,13 @@ impl Core {
         (wake.reason == hubio_protocol::model::WakeReason::Redirected)
             .then(|| wake.threads.first().copied())
             .flatten()
+    }
+
+    /// Comme [`Self::redirect_source`], tant que le message n'a pas encore
+    /// été confié : un second thread lancé du même réveil n'en vient pas.
+    pub(crate) fn unrouted_source(&self, task: TaskId) -> Option<TaskId> {
+        self.redirect_source(task)
+            .filter(|f| self.tasks.get(f).is_some_and(|t| t.routed_to.is_none()))
     }
 
     /// Note, dans la suite renvoyée, le thread où son message est allé (la

@@ -7,7 +7,7 @@
 	// le fil dit où il est allé.
 	import { core, type PendingRequest, type Task } from '#lib';
 	import { session } from '#lib/session.svelte.js';
-	import { tours } from '#lib/threads.js';
+	import { enCours, tours } from '#lib/threads.js';
 	import AppIcon from './AppIcon.svelte';
 	import HubioMark from './HubioMark.svelte';
 	import TaskThread from '#lib/components/TaskThread.svelte';
@@ -39,8 +39,8 @@
 		task.follows !== undefined ? (session.tasks.find((t) => t.id === task.follows) ?? task) : task
 	);
 	const fil = $derived(tours(session.tasks, racine.id).length ? tours(session.tasks, racine.id) : [racine]);
-	/** Le tour qui travaille ou a travaillé en dernier : c'est lui qu'on met en pause ou qu'on arrête. */
-	const dernier = $derived(fil[fil.length - 1]);
+	/** Le tour qui travaille encore (sinon le dernier) : c'est lui qu'on met en pause ou qu'on arrête. */
+	const dernier = $derived(enCours(fil) ?? racine);
 	const vivant = $derived(dernier.state === 'running' || dernier.state === 'suspended');
 	const ids = $derived(new Set(fil.map((t) => t.id)));
 	const demandes = $derived(pending.filter((p) => ids.has(p.task)));

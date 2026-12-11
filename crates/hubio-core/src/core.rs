@@ -175,6 +175,10 @@ pub struct Task {
     /// de thread d'où vient le message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forwarded_from: Option<TaskId>,
+    /// Pour une suite écrite par l'orchestrateur : la tâche de l'orchestrateur
+    /// qui l'a écrite. Un réveil compte sa profondeur depuis elle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via: Option<TaskId>,
 }
 
 /// Qui a écrit dans un thread.
@@ -776,6 +780,7 @@ impl Core {
                         routed_to: None,
                         forwarded_from: serde_json::from_value(body["forwarded_from"].clone())
                             .unwrap_or(None),
+                        via: serde_json::from_value(body["via"].clone()).unwrap_or(None),
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
@@ -1169,8 +1174,14 @@ impl Core {
             }
             Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
             Request::WriteToThread { thread, text } => {
-                let id =
-                    self.write_to_thread(Self::actor(peer), thread, &text, Writer::User, None)?;
+                let id = self.write_to_thread(
+                    Self::actor(peer),
+                    thread,
+                    &text,
+                    Writer::User,
+                    None,
+                    None,
+                )?;
                 Response::ok(self.task(id)?)
             }
             Request::HubHistory { component, task } => {
@@ -1570,12 +1581,16 @@ impl Core {
         child: TaskId,
         reason: hubio_protocol::model::WakeReason,
         summary: &str,
-    ) {
-        if let Err(e) = self.try_wake_parent(child, reason, summary) {
-            let _ = self.audit(
-                "core",
-                json!({"type": "wake_failed", "thread": child, "error": format!("{e:#}")}),
-            );
+    ) -> bool {
+        match self.try_wake_parent(child, reason, summary) {
+            Ok(woken) => woken,
+            Err(e) => {
+                let _ = self.audit(
+                    "core",
+                    json!({"type": "wake_failed", "thread": child, "error": format!("{e:#}")}),
+                );
+                false
+            }
         }
     }
 
@@ -1584,33 +1599,38 @@ impl Core {
         child: TaskId,
         reason: hubio_protocol::model::WakeReason,
         summary: &str,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         use hubio_protocol::model::{Wake, WakeReason};
         let thread = self.task(child)?;
         // L'utilisateur a écrit dans ce thread et y lit la réponse :
         // l'orchestrateur n'a rien à lui dire, sauf si le message lui est
         // renvoyé.
         if thread.written_by == Some(Writer::User) && reason != WakeReason::Redirected {
-            return Ok(());
+            return Ok(false);
         }
         let Some(parent) = thread.parent.and_then(|p| self.tasks.get(&p)) else {
-            return Ok(());
+            return Ok(false);
         };
         let Some(orchestrator) = parent.agent.clone() else {
-            return Ok(());
+            return Ok(false);
         };
         let known = self
             .components
             .get(&orchestrator)
             .is_some_and(|m| m.is_orchestrator());
         if !known || !self.is_enabled(&orchestrator) {
-            return Ok(());
+            return Ok(false);
         }
         // Un réveil peut lancer des threads, qui réveilleront à leur tour :
         // la chaîne s'arrête là.
-        let depth = parent.wake.as_ref().map_or(0, |w| w.depth) + 1;
-        if depth > MAX_WAKE_DEPTH {
-            return Ok(());
+        // Une suite écrite par l'orchestrateur compte aussi depuis la tâche
+        // qui l'a écrite : sinon Hubio et un thread se relanceraient sans
+        // fin. Un renvoi vient de l'utilisateur : il passe toujours.
+        let depth_of = |t: Option<&Task>| t.and_then(|t| t.wake.as_ref()).map_or(0, |w| w.depth);
+        let depth =
+            depth_of(Some(parent)).max(depth_of(thread.via.and_then(|v| self.tasks.get(&v)))) + 1;
+        if depth > MAX_WAKE_DEPTH && reason != WakeReason::Redirected {
+            return Ok(false);
         }
         // Un thread ne réveille qu'une fois par raison.
         if self.tasks.values().any(|t| {
@@ -1618,7 +1638,7 @@ impl Core {
                 .as_ref()
                 .is_some_and(|w| w.reason == reason && w.threads.contains(&child))
         }) {
-            return Ok(());
+            return Ok(false);
         }
         let agent = thread
             .agent
@@ -1683,7 +1703,8 @@ impl Core {
         self.audit(
             "core",
             json!({"type": "task_created", "task": id, "wake": wake, "agent": orchestrator, "budget": limits.actions}),
-        )
+        )?;
+        Ok(true)
     }
 
     /// Suspend la tâche faute de budget.
