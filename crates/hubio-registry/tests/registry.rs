@@ -217,8 +217,15 @@ fn un_editeur_reste_dans_son_prefixe() {
     f.repo
         .publish(&other, info("org.hubio.notes", "9.0.0"), Some("atelier"))
         .unwrap();
-    let e = t.update(&mut fetcher(&f.repo), Some(now_s())).unwrap_err();
-    assert!(e.to_string().contains("sort de com.marmite"), "{e}");
+    // L'éditeur est écarté (ses paquets sortent du catalogue), le registre
+    // continue.
+    let t2 = t.update(&mut fetcher(&f.repo), Some(now_s())).unwrap();
+    assert!(t2.catalog().is_empty());
+    assert!(
+        t2.warnings()[0].contains("sort de com.marmite"),
+        "{:?}",
+        t2.warnings()
+    );
     assert!(metadata::prefix_covers("com.marmite", "com.marmite.x"));
     assert!(!metadata::prefix_covers("com.marmite", "com.marmitex"));
 }
@@ -248,4 +255,68 @@ fn archive_hostile_refusee() {
     b.append_link(&mut h, "hubio.toml", "/etc/passwd").unwrap();
     let bytes = zstd::encode_all(b.into_inner().unwrap().as_slice(), 3).unwrap();
     assert!(archive::unpack(&bytes, &tmp.path().join("o2")).is_err());
+}
+
+#[test]
+fn un_editeur_expire_ne_bloque_pas_le_registre() {
+    let f = fixture();
+    f.repo
+        .delegate("atelier", "Atelier", "com.marmite")
+        .unwrap();
+    let src = f._tmp.path().join("app");
+    component(&src, "com.marmite.cuisine", "1.0.0");
+    f.repo
+        .publish(&src, info("com.marmite.cuisine", "1.0.0"), Some("atelier"))
+        .unwrap();
+    let off = f._tmp.path().join("off");
+    component(&off, "org.hubio.demo", "1.0.0");
+    f.repo
+        .publish(&off, info("org.hubio.demo", "1.0.0"), None)
+        .unwrap();
+    let t = f
+        .trusted
+        .update(&mut fetcher(&f.repo), Some(now_s()))
+        .unwrap();
+    assert_eq!(t.catalog().len(), 2);
+    // L'éditeur publie, mais son fichier manque au miroir : seul l'éditeur
+    // est écarté.
+    component(&src, "com.marmite.cuisine", "1.1.0");
+    f.repo
+        .publish(&src, info("com.marmite.cuisine", "1.1.0"), Some("atelier"))
+        .unwrap();
+    std::fs::rename(
+        f.repo.dir.join("delegated/atelier.json"),
+        f._tmp.path().join("a.json"),
+    )
+    .unwrap();
+    let t2 = t.update(&mut fetcher(&f.repo), Some(now_s())).unwrap();
+    let cat = t2.catalog();
+    assert_eq!(cat.len(), 1);
+    assert!(cat[0].official);
+    assert!(t2.entry_expires(&cat[0]).unwrap() > now_s());
+    // Il revient : sa version ne peut pas reculer (mémoire gardée).
+    std::fs::rename(
+        f._tmp.path().join("a.json"),
+        f.repo.dir.join("delegated/atelier.json"),
+    )
+    .unwrap();
+    let t3 = t2.update(&mut fetcher(&f.repo), Some(now_s())).unwrap();
+    assert_eq!(t3.catalog().len(), 2);
+    // Un éditeur nommé comme le registre est refusé.
+    assert!(metadata::check_role_name("targets").is_err());
+}
+
+#[test]
+fn resign_renouvelle_les_expirations() {
+    let f = fixture();
+    f.repo.resign().unwrap();
+    let t = f
+        .trusted
+        .update(&mut fetcher(&f.repo), Some(now_s()))
+        .unwrap();
+    // Dans 300 jours, la racine et targets (365 jours) expireraient bientôt :
+    // resign les renouvelle (on ne peut pas avancer l'horloge du signataire,
+    // on vérifie seulement qu'un resign de plus reste accepté).
+    f.repo.resign().unwrap();
+    t.update(&mut fetcher(&f.repo), Some(now_s())).unwrap();
 }

@@ -175,6 +175,7 @@ impl Repo {
             threshold: 1,
         });
         targets.version += 1;
+        targets.expires = now_s() + 365 * DAY;
         self.sign_to("targets.json", &targets, ROLE_TARGETS)?;
         let empty = Targets {
             kind: ROLE_TARGETS.into(),
@@ -218,14 +219,47 @@ impl Repo {
             .with_context(|| format!("{file} : éditeur inconnu ?"))?;
         t.targets.insert(path.clone(), target);
         t.version += 1;
+        t.expires = now_s() + 365 * DAY;
         self.sign_to(&file, &t, &role)?;
         self.resign()?;
         Ok(path)
     }
 
     /// Nouveaux `snapshot.json` et `timestamp.json` (à refaire avant leur
-    /// expiration, ou après tout changement).
+    /// expiration, ou après tout changement). `targets.json` et les fichiers
+    /// des éditeurs qui expirent dans moins de 90 jours sont renouvelés
+    /// aussi (avec leurs clés, rangées dans `keys/`).
     pub fn resign(&self) -> anyhow::Result<()> {
+        let soon = now_s() + 90 * DAY;
+        // La racine aussi : même clés, version suivante, signée par la clé racine.
+        let root: Root = read_signed(&self.root_path()?)?;
+        if root.expires < soon {
+            let mut next = root.clone();
+            next.version += 1;
+            next.expires = now_s() + 365 * DAY;
+            self.sign_to(&format!("{}.root.json", next.version), &next, ROLE_ROOT)?;
+        }
+        let mut files = vec![("targets.json".to_string(), ROLE_TARGETS.to_string())];
+        if let Ok(dir) = std::fs::read_dir(self.dir.join("delegated")) {
+            for e in dir {
+                let name = e?.file_name().to_string_lossy().into_owned();
+                if let Some(role) = name.strip_suffix(".json") {
+                    files.push((format!("delegated/{name}"), format!("delegated-{role}")));
+                }
+            }
+        }
+        for (file, role) in files {
+            let mut t: Targets = read_signed(&self.dir.join(&file))?;
+            if t.expires < soon {
+                t.version += 1;
+                t.expires = now_s() + 365 * DAY;
+                self.sign_to(&file, &t, &role)?;
+            }
+        }
+        self.resign_snapshot()
+    }
+
+    fn resign_snapshot(&self) -> anyhow::Result<()> {
         let meta_of = |file: &str| -> anyhow::Result<MetaRef> {
             let bytes = std::fs::read(self.dir.join(file))?;
             let env: metadata::Envelope = serde_json::from_slice(&bytes)?;
@@ -314,6 +348,7 @@ impl Repo {
         if role == ROLE_TARGETS {
             let mut t: Targets = read_signed(&self.dir.join("targets.json"))?;
             t.version += 1;
+            t.expires = now_s() + 365 * DAY;
             self.sign_to("targets.json", &t, ROLE_TARGETS)?;
         }
         self.resign()

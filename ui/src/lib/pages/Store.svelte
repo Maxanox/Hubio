@@ -107,7 +107,7 @@
 		try {
 			catalogue = memo.store = await core.storeRefresh();
 		} catch (e) {
-			erreur = `Couldn't reach the registry: ${(e as Error).message}`;
+			erreur = `Check failed: ${(e as Error).message}`;
 			await lire();
 		} finally {
 			actualisation = false;
@@ -227,10 +227,16 @@
 						<button role="tab" aria-selected={sorte === f.id} class={['filtre', sorte === f.id && 'actif']} onclick={() => (sorte = f.id)}>{f.label}</button>
 					{/each}
 					<span class="etat" title={catalogue.expires_ms ? `Signed list valid until ${new Date(catalogue.expires_ms).toLocaleString('en-GB')}` : ''}>
-						<ShieldCheckIcon class="size-3.5" color={catalogue.expired ? ink.warn : ink.ok} data-n={n()} />
-						{catalogue.registry || 'Registry'} · {catalogue.expired ? 'list out of date' : 'signatures checked'} · {quand(catalogue.refreshed_ms)}
+						<ShieldCheckIcon class="size-3.5" color={!catalogue.expires_ms ? ink.faint : catalogue.expired ? ink.warn : ink.ok} data-n={n()} />
+						{catalogue.registry || 'Registry'} · {!catalogue.expires_ms ? 'no signed list yet' : catalogue.expired ? 'list out of date' : 'signatures checked'} · {quand(catalogue.refreshed_ms)}
 					</span>
 				</div>
+				{#if catalogue.expired}
+					<p class="hb-hint">The signed list is out of date: check for updates before installing.</p>
+				{/if}
+				{#each catalogue.warnings ?? [] as w (w)}
+					<p class="hb-hint">A publisher was set aside, its packages are hidden: {w}</p>
+				{/each}
 				{#if !catalogue.connected}
 					<p class="hb-hint">The downloader (hubio-stored) isn't running: you see the last checked list, and can't install for now.</p>
 				{/if}
@@ -265,13 +271,13 @@
 										{#if p.blocked}
 											<span class="statut" title={p.blocked}>Unavailable</span>
 										{:else if p.update}
-											<button class="hb-btn primary" disabled={!!enCours || !catalogue.connected} onclick={() => installer(p)}>
+											<button class="hb-btn primary" disabled={!!enCours || !catalogue.connected || catalogue.expired} onclick={() => installer(p)}>
 												{enCours === p.id ? 'Updating…' : 'Update'}
 											</button>
 										{:else if p.installed}
 											<span class="statut">Installed</span>
 										{:else}
-											<button class="hb-btn" disabled={!!enCours || !catalogue.connected} onclick={() => installer(p)}>
+											<button class="hb-btn" disabled={!!enCours || !catalogue.connected || catalogue.expired} onclick={() => installer(p)}>
 												{enCours === p.id ? 'Installing…' : 'Install'}
 											</button>
 										{/if}

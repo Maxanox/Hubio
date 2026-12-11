@@ -194,6 +194,8 @@ export interface StoreCatalog {
   expires_ms?: number | null;
   expired?: boolean;
   error?: string | null;
+  /** Les éditeurs écartés à la dernière vérification (fichier expiré, absent, hors de son préfixe). */
+  warnings?: string[];
   packages: StorePackage[];
 }
 

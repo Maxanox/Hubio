@@ -11,10 +11,11 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, bail, ensure};
 
-/// Fichiers au plus dans une archive.
-pub const MAX_FILES: usize = 4096;
-/// Taille décompressée au plus.
-pub const MAX_UNPACKED: u64 = 512 * 1024 * 1024;
+/// Fichiers au plus dans une archive (les mêmes limites que l'installation
+/// d'un composant dans le cœur, qui refuserait au-delà).
+pub const MAX_FILES: usize = 2_000;
+/// Taille décompressée au plus ; c'est aussi le plafond d'une archive.
+pub const MAX_UNPACKED: u64 = 64 * 1024 * 1024;
 
 /// Construit l'archive d'un dossier de composant. Les fichiers sont pris
 /// dans l'ordre alphabétique, sans dates ni propriétaires : deux

@@ -84,10 +84,35 @@ impl Fetch for StoredClient {
         })?;
         line.push(b'\n');
         writer.write_all(&line)?;
+        let deadline = std::time::Instant::now() + self.timeout;
         let mut reader = BufReader::new(stream);
-        let mut head = String::new();
-        // Une ligne d'en-tête bornée.
-        (&mut reader).take(4096).read_line(&mut head)?;
+        // L'en-tête : une ligne bornée, sous le même délai que le fichier.
+        let left = |what: &str| {
+            deadline
+                .checked_duration_since(std::time::Instant::now())
+                .filter(|d| !d.is_zero())
+                .ok_or_else(|| anyhow::anyhow!("{path} : délai dépassé ({what})"))
+        };
+        let mut line = Vec::new();
+        loop {
+            reader.get_ref().set_read_timeout(Some(left("en-tête")?))?;
+            let buf = reader.fill_buf()?;
+            ensure!(!buf.is_empty(), "hubio-stored a fermé la connexion");
+            match buf.iter().position(|&b| b == b'\n') {
+                Some(i) => {
+                    line.extend_from_slice(&buf[..i]);
+                    reader.consume(i + 1);
+                    break;
+                }
+                None => {
+                    let n = buf.len();
+                    line.extend_from_slice(buf);
+                    reader.consume(n);
+                }
+            }
+            ensure!(line.len() <= 4096, "hubio-stored : en-tête trop long");
+        }
+        let head = String::from_utf8(line)?;
         let header: FetchHeader = serde_json::from_str(&head)
             .map_err(|e| anyhow::anyhow!("hubio-stored : réponse illisible ({e})"))?;
         if !header.ok {
@@ -100,8 +125,21 @@ impl Fetch for StoredClient {
             );
         }
         ensure!(header.length <= max, "{path} : plus de {max} octets");
+        // Un délai pour le fichier entier, pas pour chaque lecture : un
+        // téléchargeur qui distille un octet à la fois ne retient pas le cœur.
         let mut bytes = Vec::with_capacity(header.length.min(16 << 20) as usize);
-        reader.take(header.length).read_to_end(&mut bytes)?;
+        let mut chunk = vec![0u8; 64 * 1024];
+        while (bytes.len() as u64) < header.length {
+            reader.get_ref().set_read_timeout(Some(left("contenu")?))?;
+            let want = chunk
+                .len()
+                .min((header.length - bytes.len() as u64) as usize);
+            let n = reader.read(&mut chunk[..want])?;
+            if n == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..n]);
+        }
         ensure!(
             bytes.len() as u64 == header.length,
             "{path} : réponse tronquée"

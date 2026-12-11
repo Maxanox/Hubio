@@ -46,7 +46,7 @@ pub const MAX_TIMESTAMP: u64 = 64 * 1024;
 /// est annoncée par le rôle du dessus).
 pub const MAX_META: u64 = 8 * 1024 * 1024;
 /// Plafond d'une archive `.hubio`.
-pub const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
+pub const MAX_PACKAGE: u64 = crate::archive::MAX_UNPACKED;
 /// Rotations de racine suivies en une actualisation.
 const MAX_ROTATIONS: u64 = 64;
 
@@ -337,7 +337,9 @@ pub fn check_role_name(name: &str) -> anyhow::Result<()> {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
             && !name.starts_with('.')
-            && !name.contains(".."),
+            && !name.contains("..")
+            // Réservé : le registre lui-même.
+            && name != ROLE_TARGETS,
         "nom de délégation invalide : {name}"
     );
     Ok(())
@@ -395,6 +397,11 @@ pub struct Trusted {
     snapshot: Option<Verified<Snapshot>>,
     targets: Option<Verified<Targets>>,
     delegated: BTreeMap<String, Verified<Targets>>,
+    /// Les éditeurs dont le dernier fichier n'a pas passé la vérification
+    /// (expiré, absent, hors de son préfixe…) : leurs paquets sortent du
+    /// catalogue, mais leur dernière version acceptée reste, pour refuser un
+    /// retour en arrière. Un éditeur défaillant ne bloque pas les autres.
+    stale: BTreeMap<String, (Option<Verified<Targets>>, String)>,
 }
 
 /// Un paquet du catalogue, avec l'éditeur qui le signe.
@@ -407,6 +414,8 @@ pub struct CatalogEntry {
     pub role: String,
     /// Le nom affiché de l'éditeur.
     pub publisher: String,
+    /// Publié par le registre lui-même (`targets.json`).
+    pub official: bool,
 }
 
 impl Trusted {
@@ -433,6 +442,7 @@ impl Trusted {
             snapshot: None,
             targets: None,
             delegated: BTreeMap::new(),
+            stale: BTreeMap::new(),
         })
     }
 
@@ -449,8 +459,34 @@ impl Trusted {
         self.timestamp.as_ref().map_or(0, |t| t.value.version)
     }
 
-    /// La plus proche expiration de ce qui est tenu pour vrai (`None` :
-    /// jamais actualisé).
+    /// Ce qui place cet état dans le temps : (version de la racine, version
+    /// de `timestamp.json`). Une rotation de racine peut faire repartir la
+    /// numérotation de `timestamp.json` : la racine compte d'abord.
+    pub fn generation(&self) -> (u64, u64) {
+        (self.root().version, self.timestamp_version())
+    }
+
+    /// Les éditeurs écartés à la dernière actualisation, et pourquoi.
+    pub fn warnings(&self) -> Vec<String> {
+        self.stale
+            .iter()
+            .map(|(name, (_, why))| format!("{name} : {why}"))
+            .collect()
+    }
+
+    /// L'expiration d'un paquet du catalogue : celle du registre et celle de
+    /// l'éditeur qui le signe.
+    pub fn entry_expires(&self, entry: &CatalogEntry) -> Option<u64> {
+        let e = self.expires()?;
+        Some(match self.delegated.get(&entry.role) {
+            Some(d) if !entry.official => e.min(d.value.expires),
+            _ => e,
+        })
+    }
+
+    /// La plus proche expiration du registre lui-même (racine, timestamp,
+    /// snapshot, targets ; `None` : jamais actualisé). Les éditeurs
+    /// comptent paquet par paquet ([`Trusted::entry_expires`]).
     pub fn expires(&self) -> Option<u64> {
         let t = self.timestamp.as_ref()?;
         let mut e = self.root().expires.min(t.value.expires);
@@ -459,9 +495,6 @@ impl Trusted {
         }
         if let Some(t) = &self.targets {
             e = e.min(t.value.expires);
-        }
-        for d in self.delegated.values() {
-            e = e.min(d.value.expires);
         }
         Some(e)
     }
@@ -484,6 +517,14 @@ impl Trusted {
         }
         for (name, d) in &self.delegated {
             out.push((format!("delegated/{name}.json"), &d.bytes));
+        }
+        // La dernière version acceptée d'un éditeur écarté : pour la mémoire
+        // des versions (relue au démarrage, elle ne compte qu'au catalogue
+        // jusqu'à la prochaine actualisation, qui la juge de nouveau).
+        for (name, (old, _)) in &self.stale {
+            if let Some(d) = old {
+                out.push((format!("delegated/{name}.json"), &d.bytes));
+            }
         }
         out
     }
@@ -528,6 +569,7 @@ impl Trusted {
         let snapshot = match &next.snapshot {
             Some(s)
                 if s.value.version == ts.snapshot.version
+                    && s.bytes.len() as u64 == ts.snapshot.length
                     && sha256_hex(&s.bytes) == ts.snapshot.sha256 =>
             {
                 s.clone()
@@ -580,49 +622,40 @@ impl Trusted {
         for (path, t) in &targets.value.targets {
             check_target(path, t)?;
         }
-        // Les éditeurs.
+        // Les éditeurs : chacun vérifié à part ; un éditeur défaillant est
+        // écarté (avec sa dernière version acceptée, pour les retours en
+        // arrière) sans bloquer le registre.
         let mut delegated = BTreeMap::new();
+        let mut stale = BTreeMap::new();
         if let Some(d) = &targets.value.delegations {
             for r in &d.roles {
                 check_role_name(&r.name)?;
                 ensure!(!r.prefix.is_empty(), "{} : préfixe vide", r.name);
-                let file = format!("delegated/{}.json", r.name);
-                let Some(meta) = snapshot.value.meta.get(&file) else {
-                    continue;
-                };
-                let keys = RoleKeys {
-                    keyids: r.keyids.clone(),
-                    threshold: r.threshold,
-                };
-                let v = load_targets(
-                    fetch,
-                    &file,
-                    meta,
-                    next.delegated.get(&r.name),
-                    &d.keys,
-                    &keys,
-                )?;
-                check_expiry(&file, v.value.expires, now)?;
                 ensure!(
-                    v.value.delegations.is_none(),
-                    "{file} : une délégation ne délègue pas"
+                    !delegated.contains_key(&r.name) && !stale.contains_key(&r.name),
+                    "éditeur {} délégué deux fois",
+                    r.name
                 );
-                for (path, t) in &v.value.targets {
-                    check_target(path, t)?;
-                    ensure!(
-                        prefix_covers(&r.prefix, &t.custom.id),
-                        "{file} : {} sort de {}",
-                        t.custom.id,
-                        r.prefix
-                    );
+                let old = next
+                    .delegated
+                    .get(&r.name)
+                    .or_else(|| next.stale.get(&r.name).and_then(|(o, _)| o.as_ref()))
+                    .cloned();
+                match load_delegated(fetch, &snapshot.value, r, d, old.as_ref(), now) {
+                    Ok(v) => {
+                        delegated.insert(r.name.clone(), v);
+                    }
+                    Err(e) => {
+                        stale.insert(r.name.clone(), (old, format!("{e:#}")));
+                    }
                 }
-                delegated.insert(r.name.clone(), v);
             }
         }
         next.timestamp = Some(Verified { bytes, value: ts });
         next.snapshot = Some(snapshot);
         next.targets = Some(targets);
         next.delegated = delegated;
+        next.stale = stale;
         Ok(next)
     }
 
@@ -702,6 +735,7 @@ impl Trusted {
                     target: target.clone(),
                     role: role.clone(),
                     publisher: publisher.clone(),
+                    official: rank == 0,
                 };
                 match best.get(&target.custom.id) {
                     // Un identifiant appartient au premier rôle qui le cite.
@@ -717,6 +751,41 @@ impl Trusted {
     }
 }
 
+fn load_delegated(
+    fetch: &mut dyn Fetch,
+    snapshot: &Snapshot,
+    r: &Delegation,
+    d: &Delegations,
+    old: Option<&Verified<Targets>>,
+    now: Option<u64>,
+) -> anyhow::Result<Verified<Targets>> {
+    let file = format!("delegated/{}.json", r.name);
+    let meta = snapshot
+        .meta
+        .get(&file)
+        .ok_or_else(|| anyhow::anyhow!("snapshot.json n'annonce pas {file}"))?;
+    let keys = RoleKeys {
+        keyids: r.keyids.clone(),
+        threshold: r.threshold,
+    };
+    let v = load_targets(fetch, &file, meta, old, &d.keys, &keys)?;
+    check_expiry(&file, v.value.expires, now)?;
+    ensure!(
+        v.value.delegations.is_none(),
+        "{file} : une délégation ne délègue pas"
+    );
+    for (path, t) in &v.value.targets {
+        check_target(path, t)?;
+        ensure!(
+            prefix_covers(&r.prefix, &t.custom.id),
+            "{file} : {} sort de {}",
+            t.custom.id,
+            r.prefix
+        );
+    }
+    Ok(v)
+}
+
 fn load_targets(
     fetch: &mut dyn Fetch,
     path: &str,
@@ -730,7 +799,10 @@ fn load_targets(
             meta.version >= old.value.version,
             "{path} recule : retour en arrière refusé"
         );
-        if old.value.version == meta.version && sha256_hex(&old.bytes) == meta.sha256 {
+        if old.value.version == meta.version
+            && old.bytes.len() as u64 == meta.length
+            && sha256_hex(&old.bytes) == meta.sha256
+        {
             // Mêmes octets : déjà vérifiés, mais peut-être avec d'autres clés.
             let _: Targets = verify(&old.bytes, ROLE_TARGETS, keys, role)?;
             return Ok(old.clone());

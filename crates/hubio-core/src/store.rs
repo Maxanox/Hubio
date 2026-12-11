@@ -120,17 +120,22 @@ impl Core {
         let image = Trusted::from_root(&bytes)?;
         std::fs::create_dir_all(&dir)?;
         let _ = std::fs::remove_dir_all(dir.join("staging"));
-        let meta = dir.join("meta");
-        let trusted = if meta.is_dir() {
-            match image.update(&mut DirFetcher(meta), None) {
+        // `meta.old` : une coupure entre les deux renommages de `save`.
+        let meta = [dir.join("meta"), dir.join("meta.old")]
+            .into_iter()
+            .find(|d| d.is_dir());
+        let trusted = match meta {
+            Some(meta) => match image.update(&mut DirFetcher(meta), None) {
                 Ok(t) => t,
                 Err(e) => {
                     eprintln!("hubiod : état du Store illisible, ignoré : {e:#}");
+                    self.store.error = Some(format!(
+                        "l'état vérifié gardé du Store était illisible ({e:#}) : repris depuis la racine"
+                    ));
                     image
                 }
-            }
-        } else {
-            image
+            },
+            None => image,
         };
         self.store.trusted = Some(trusted);
         self.store.dir = Some(dir);
@@ -188,7 +193,7 @@ impl Core {
                     "name": info.name,
                     "summary": info.summary,
                     "publisher": e.publisher,
-                    "official": e.role == hubio_registry::metadata::ROLE_TARGETS,
+                    "official": e.official,
                     "size": e.target.length,
                     "installed": installed.map(|m| m.version.to_string()),
                     "update": update && blocked.is_none(),
@@ -204,6 +209,7 @@ impl Core {
             "expires_ms": expires.map(|s| s * 1000),
             "expired": expires.is_some_and(|e| e <= now_s()),
             "error": self.store.error,
+            "warnings": trusted.warnings(),
             "packages": packages,
         })
     }
@@ -219,18 +225,20 @@ impl Core {
 
     pub(crate) fn store_install(&self, peer: &Peer, id: &ComponentId) -> anyhow::Result<Step> {
         let (trusted, socket, dir) = self.store_ready()?;
-        anyhow::ensure!(
-            trusted.expires().is_some_and(|e| e > now_s()),
-            "le catalogue du Store n'est plus à jour : actualise-le d'abord"
-        );
         let entry = trusted
             .catalog()
             .into_iter()
             .find(|e| e.target.custom.id == id.as_str())
             .ok_or_else(|| anyhow::anyhow!("{id} n'est pas au catalogue du Store"))?;
+        anyhow::ensure!(
+            trusted.entry_expires(&entry).is_some_and(|e| e > now_s()),
+            "le catalogue du Store n'est plus à jour : actualise-le d'abord"
+        );
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let staging = dir
             .join("staging")
-            .join(format!("{id}-{}", crate::core::now_ms()));
+            .join(format!("{id}-{}-{n}", crate::core::now_ms()));
         Ok(Step::RunStore(StoreTicket {
             peer: peer.clone(),
             socket: socket.clone(),
@@ -242,22 +250,26 @@ impl Core {
     pub fn finish_store(&mut self, ticket: StoreTicket, outcome: StoreOutcome) -> Response {
         match (ticket.job, outcome.0) {
             (Job::Refresh(_), Ok(Some(next))) => {
-                // Une autre actualisation, plus récente, a pu passer entre-temps.
-                let current = self
-                    .store
-                    .trusted
-                    .as_ref()
-                    .map_or(0, Trusted::timestamp_version);
-                if next.timestamp_version() >= current {
-                    if let Some(dir) = &self.store.dir
-                        && let Err(e) = save(dir, &next)
-                    {
-                        eprintln!("hubiod : état du Store non gardé : {e:#}");
-                    }
-                    self.store.trusted = Some(next);
+                // Une autre actualisation, plus récente, a pu passer
+                // entre-temps : la plus avancée reste (racine d'abord, une
+                // rotation pouvant faire repartir `timestamp.json`).
+                let current = self.store.trusted.as_ref().map(Trusted::generation);
+                if current.is_some_and(|c| next.generation() < c) {
+                    return Response::err(anyhow::anyhow!(
+                        "une actualisation plus récente est passée entre-temps : réessaie"
+                    ));
                 }
+                let saved = match &self.store.dir {
+                    Some(dir) => save(dir, &next),
+                    None => Ok(()),
+                };
+                self.store.trusted = Some(next);
                 self.store.refreshed_ms = Some(crate::core::now_ms());
-                self.store.error = None;
+                // Gardé en mémoire, mais pas sur le disque : on le dit.
+                self.store.error = saved.err().map(|e| {
+                    eprintln!("hubiod : état du Store non gardé : {e:#}");
+                    format!("état vérifié non gardé sur le disque : {e:#}")
+                });
                 Response::ok(self.store_catalog())
             }
             (Job::Refresh(_), Err(e)) => {
@@ -303,7 +315,7 @@ impl Core {
             peer,
             staging,
             &format!("store:{}", entry.path),
-            Some((&info.id, &info.version, &info.kind)),
+            Some((&info.id, &info.version, &info.kind, &info.name)),
         )
     }
 }
@@ -389,7 +401,7 @@ mod tests {
             json!({"method": "store_install", "params": {"id": "org.example.jokes"}}),
         )
         .unwrap_err();
-        assert!(e.contains("actualise"), "{e}");
+        assert!(e.contains("pas au catalogue"), "{e}");
 
         let c = call(&mut core, json!({"method": "store_refresh"})).unwrap();
         let p = &c["packages"][0];
@@ -493,6 +505,7 @@ mod tests {
         std::fs::write(src.join("ui/index.html"), "x").unwrap();
         let mut i = info("org.hubio.notes", "99.0.0");
         i.kind = "app".into();
+        i.name = "Notes".into();
         repo.publish(&src, i, None).unwrap();
         hubio_registry::stored::spawn_dir_server(&t.join("stored.sock"), repo.dir.clone()).unwrap();
         let mut core = open(t, &repo.dir.join("1.root.json"));

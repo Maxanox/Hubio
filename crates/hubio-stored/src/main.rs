@@ -143,6 +143,13 @@ async fn get(
                 path = location;
             } else {
                 (host, port, path) = parse_https(&location)?;
+                // Pas de détour vers la machine ou le réseau local.
+                ensure!(
+                    host != "localhost"
+                        && host.parse::<std::net::IpAddr>().is_err()
+                        && !host.starts_with('['),
+                    "redirection refusée vers {host}"
+                );
             }
             continue;
         }

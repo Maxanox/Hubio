@@ -60,7 +60,9 @@ Trois pièces :
 - **`hubio-registry`** (crate) : les métadonnées signées et leur
   vérification, l'archive `.hubio`, le protocole de `hubio-stored`, et
   l'outil de développement `hubio-registry` (`init`, `delegate`,
-  `publish`, `resign`, `rotate`) qui construit et signe un registre ;
+  `publish`, `resign`, `rotate`) qui construit et signe un registre
+  (`resign` renouvelle aussi ce qui expire dans moins de 90 jours, racine
+  comprise) ;
 - **`hubio-stored`** : le téléchargeur. Il a le réseau (HTTPS, racines de
   Mozilla, redirections HTTPS suivies) ou sert un dossier (`file:`), et rend
   les octets tels quels. Il n'est pas de confiance : il n'a ni clé, ni accès
@@ -107,8 +109,21 @@ Différences, exprès :
 - pas d'instantanés cohérents (`<n>.snapshot.json`) : le registre publie en
   place, `timestamp.json` en dernier. Un client qui lit pendant une
   publication échoue et réessaie ;
-- le nom, le résumé et la sorte d'un paquet (`custom`) ne servent qu'à
-  l'affichage ; l'installation relit le manifeste de l'archive.
+- un éditeur dont le fichier ne passe pas (expiré, absent, hors de son
+  préfixe) est écarté seul : ses paquets sortent du catalogue, sa dernière
+  version acceptée reste pour refuser un retour en arrière, et le reste du
+  registre continue. L'expiration qui bloque une installation est celle du
+  registre et de l'éditeur du paquet ;
+- le nom, le résumé et la sorte d'un paquet (`custom`) servent à
+  l'affichage ; l'installation relit le manifeste de l'archive, qui doit
+  porter le même identifiant, la même version, la même sorte et le même
+  nom.
+
+Limites : une archive fait au plus 64 Mio une fois ouverte et 2 000
+fichiers (les limites de l'installation d'un composant), refusée avant
+téléchargement si `targets` annonce plus. Le cœur donne 120 s à
+`hubio-stored` pour un fichier entier. `hubio-stored` suit les redirections
+HTTPS, jamais vers `localhost` ni une adresse IP.
 
 ### Démonstration
 
