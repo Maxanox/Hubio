@@ -274,6 +274,7 @@ fn info(id: &str, location: Location) -> ModelInfo {
         tiers: vec![Tier::Small, Tier::Default, Tier::Large],
         location,
         context_window: 0,
+        compact_at: 0,
         tools: true,
         price_in: 0,
         price_out: 0,

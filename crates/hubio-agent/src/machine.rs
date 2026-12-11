@@ -13,11 +13,14 @@
 //! état. Aucune action n'est refaite.
 
 use hubio_protocol::model::{
-    ChatReply, Message, ModelError, ModelRequest, Part, Role, StopReason, Tier,
+    ChatReply, ContextLimits, Message, ModelError, ModelRequest, Part, Purpose, Role, StopReason,
+    Tier,
 };
 use hubio_protocol::protocol::{RequestId, TaskEvent, TaskId, ToolState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::context::{self, Measure};
 
 /// Un outil de la tâche, tel que la boucle le voit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,8 +47,13 @@ pub struct LoopConfig {
     pub max_tool_calls: usize,
     /// Erreurs consécutives avant de s'arrêter et d'attendre l'utilisateur.
     pub max_errors: u32,
-    /// Fenêtre du modèle, en tokens (0 = inconnue : pas de compaction).
+    /// Fenêtre du modèle, en tokens (0 = inconnue : la boucle prend celle
+    /// que rend chaque réponse du modèle, voir [`ContextLimits`]).
     pub context_window: u64,
+    /// Seuil de compaction, en tokens (0 = celui du modèle, sinon 75 % de
+    /// la fenêtre).
+    #[serde(default)]
+    pub compact_at: u64,
     /// Agent qui converse (Hubio) : une réponse sans appel d'outil est une
     /// réponse finale valide (« salut » → « bonjour »). Pas de relance
     /// « [Rappel] » : un petit modèle y répondait comme à un message de
@@ -134,6 +142,7 @@ impl LoopConfig {
             max_tool_calls: 16,
             max_errors: 3,
             context_window: 0,
+            compact_at: 0,
             conversational: false,
             hub: None,
         }
@@ -241,6 +250,9 @@ pub enum State {
     Idle,
     /// Un appel de modèle est en vol.
     Thinking,
+    /// Un appel de modèle qui résume l'ancienne partie de la conversation
+    /// est en vol (compaction, niveau 2).
+    Compacting,
     /// Des appels d'outils du tour sont en vol ou à lancer.
     Acting,
     /// Attend l'utilisateur ; `retry` sera refait à la reprise.
@@ -274,7 +286,19 @@ pub struct Loop {
     slots: Vec<Slot>,
     /// Les derniers appels (nom + arguments), pour voir les répétitions.
     recent: Vec<String>,
-    compacted: bool,
+    /// La fenêtre du modèle, apprise de ses réponses.
+    limits: ContextLimits,
+    /// Le dernier compte du fournisseur, pour estimer la taille du contexte.
+    measure: Option<Measure>,
+    /// Taille des messages de l'appel de tour en vol.
+    sent_chars: usize,
+    /// Résumés déjà faits (pour l'op de l'appel de résumé).
+    compactions: u32,
+    /// Réessais de l'appel de résumé en cours.
+    compact_attempt: u32,
+    /// Le fournisseur a refusé un contexte trop long : compacter avant le
+    /// prochain appel, seuil ou pas.
+    force_compaction: bool,
     /// Une relance a déjà été faite pour une réponse sans appel d'outil.
     nudged: bool,
 }
@@ -300,7 +324,12 @@ impl Loop {
             errors: 0,
             slots: Vec::new(),
             recent: Vec::new(),
-            compacted: false,
+            limits: ContextLimits::default(),
+            measure: None,
+            sent_chars: 0,
+            compactions: 0,
+            compact_attempt: 0,
+            force_compaction: false,
             nudged: false,
         }
     }
@@ -341,8 +370,11 @@ impl Loop {
                 "[Dernier tour] Plus d'outils : conclus en résumant ce qui a été fait et ce qui reste.",
             ));
         }
-        self.compact();
+        if let Some(effect) = self.compact() {
+            return effect;
+        }
         self.state = State::Thinking;
+        self.sent_chars = context::chars(&self.messages);
         Effect::InvokeModel(ModelRequest {
             op: self.op(0),
             task: self.config.task,
@@ -410,14 +442,32 @@ impl Loop {
                 _ => Vec::new(),
             },
             Event::ModelReplied { op, reply } => {
+                if self.state == State::Compacting && op == self.compact_op() {
+                    self.learn_limits(&reply);
+                    return self.on_compacted(Some(reply.message.joined_text()));
+                }
                 if self.state != State::Thinking || op != self.op(0) {
                     return Vec::new();
                 }
+                self.learn_limits(&reply);
+                self.measure = Some(Measure {
+                    input_tokens: reply.usage.input_tokens,
+                    chars: self.sent_chars,
+                });
                 self.on_reply(reply)
             }
             Event::ModelFailed { op, error } => {
+                if self.state == State::Compacting && op == self.compact_op() {
+                    return self.on_compaction_failed(&error);
+                }
                 if self.state != State::Thinking || op != self.op(0) {
                     return Vec::new();
+                }
+                // Trop long pour le modèle : compacter, puis refaire l'appel.
+                if error.context_exceeded && self.can_compact() {
+                    self.force_compaction = true;
+                    self.attempt += 1;
+                    return vec![self.invoke()];
                 }
                 if error.retryable && (self.attempt as usize) < RETRY_MS.len() {
                     let ms = RETRY_MS[self.attempt as usize];
@@ -437,6 +487,10 @@ impl Loop {
                 request,
                 reason,
             } => {
+                if self.state == State::Compacting && op == self.compact_op() {
+                    let retry = self.compaction_request();
+                    return self.denied(request, &reason, retry);
+                }
                 if self.state != State::Thinking || op != self.op(0) {
                     return Vec::new();
                 }
@@ -449,6 +503,7 @@ impl Loop {
 
     fn resume_with(&mut self, retry: Effect) -> Vec<Effect> {
         self.state = match &retry {
+            Effect::InvokeModel(r) if r.purpose == Purpose::Compaction => State::Compacting,
             Effect::InvokeModel(_) => State::Thinking,
             _ => State::Acting,
         };
@@ -690,9 +745,6 @@ impl Loop {
         }
     }
 
-    /// Compaction, niveau 1 (sans modèle) : au-delà de 70 % de la fenêtre,
-    /// les résultats d'outils des anciens tours sont retirés, une seule fois
-    /// (chaque changement du début du contexte casse le cache du modèle).
     /// Une réponse sans appel d'outil termine la tâche, sauf dans deux cas
     /// où les petits modèles se trompent souvent, relancés une seule fois :
     /// un appel écrit en texte (format non reconnu), ou une fin avant le
@@ -729,30 +781,120 @@ impl Loop {
         )
     }
 
-    fn compact(&mut self) {
-        if self.compacted || self.config.context_window == 0 {
-            return;
+    /// La fenêtre en vigueur : celle des réglages de la boucle si elle est
+    /// donnée, sinon celle que rend le modèle.
+    fn limits(&self) -> ContextLimits {
+        ContextLimits {
+            window: match self.config.context_window {
+                0 => self.limits.window,
+                w => w,
+            },
+            compact_at: match self.config.compact_at {
+                0 => self.limits.compact_at,
+                c => c,
+            },
         }
-        let chars: usize = self.messages.iter().map(Message::chars).sum();
-        if (chars as u64) / 3 * 10 < self.config.context_window * 7 {
-            return;
+    }
+
+    fn learn_limits(&mut self, reply: &ChatReply) {
+        if reply.context.window > 0 {
+            self.limits = reply.context;
         }
-        let tool_messages: Vec<usize> = self
-            .messages
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.role == Role::Tool)
-            .map(|(i, _)| i)
-            .collect();
-        let keep = tool_messages.len().saturating_sub(6);
-        for &i in &tool_messages[..keep] {
-            for part in &mut self.messages[i].parts {
-                if let Part::ToolResult { content, .. } = part {
-                    *content = "[résultat retiré ; relancer l'outil au besoin]".into();
-                }
-            }
+    }
+
+    fn over_threshold(&self) -> bool {
+        context::threshold(self.limits(), self.config.max_output_tokens)
+            .is_some_and(|t| context::estimate(&self.messages, self.measure) > t)
+    }
+
+    /// Reste-t-il quelque chose à compacter ?
+    fn can_compact(&self) -> bool {
+        let mut probe = self.messages.clone();
+        context::drop_old_tool_results(&mut probe) > 0
+            || context::summary_cut(&self.messages).is_some()
+    }
+
+    /// Compaction (voir [`crate::context`]), avant un appel de tour, quand
+    /// le contexte dépasse le seuil du modèle ou que le fournisseur l'a
+    /// refusé. Niveau 1 d'abord (aucun appel) ; s'il ne suffit pas, rend
+    /// l'appel de résumé (niveau 2). Le début du contexte ne change qu'à ce
+    /// moment, ce qui garde le cache de préfixe du modèle le reste du temps.
+    fn compact(&mut self) -> Option<Effect> {
+        let forced = std::mem::take(&mut self.force_compaction);
+        if !forced && !self.over_threshold() {
+            return None;
         }
-        self.compacted = true;
+        let removed = context::drop_old_tool_results(&mut self.messages);
+        if removed > 0 && (forced || !self.over_threshold()) {
+            // Un refus du fournisseur : essayer d'abord le niveau 1 seul ;
+            // s'il ne suffit pas, le prochain refus mènera au résumé.
+            return None;
+        }
+        context::summary_cut(&self.messages)?;
+        Some(self.compaction_request())
+    }
+
+    fn compact_op(&self) -> String {
+        let base = format!(
+            "{}.{}.compact{}",
+            self.config.task, self.turn, self.compactions
+        );
+        match self.compact_attempt {
+            0 => base,
+            n => format!("{base}r{n}"),
+        }
+    }
+
+    /// L'appel de résumé, sans outils, sur la partie ancienne.
+    fn compaction_request(&mut self) -> Effect {
+        let cut = context::summary_cut(&self.messages).expect("partie à résumer");
+        let window = self.limits().window;
+        let budget_chars = if window == 0 {
+            24_000
+        } else {
+            let tokens = window.saturating_sub(u64::from(context::SUMMARY_TOKENS) + 1_000);
+            (tokens * 3 * 8 / 10).max(2_000) as usize
+        };
+        self.state = State::Compacting;
+        Effect::InvokeModel(ModelRequest {
+            op: self.compact_op(),
+            task: self.config.task,
+            tier: self.config.tier,
+            messages: context::summary_request(&self.messages, cut, budget_chars),
+            with_tools: false,
+            max_output_tokens: context::SUMMARY_TOKENS,
+            purpose: Purpose::Compaction,
+        })
+    }
+
+    /// Le résumé est arrivé (ou n'arrivera pas : `None`) : le contexte est
+    /// refait, puis l'appel de tour part.
+    fn on_compacted(&mut self, summary: Option<String>) -> Vec<Effect> {
+        let cut = context::summary_cut(&self.messages).expect("partie à résumer");
+        let summary = summary.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+            "(Résumé indisponible : les échanges les plus anciens ont été retirés pour \
+                 tenir dans la mémoire du modèle.)"
+                .into()
+        });
+        self.messages = context::rebuild(&self.messages, cut, &summary);
+        self.compactions += 1;
+        self.compact_attempt = 0;
+        vec![self.invoke()]
+    }
+
+    /// L'appel de résumé a échoué : réessayer s'il y a une chance, sinon
+    /// retirer la partie ancienne sans résumé plutôt que de bloquer la tâche.
+    fn on_compaction_failed(&mut self, error: &ModelError) -> Vec<Effect> {
+        if error.retryable && (self.compact_attempt as usize) < RETRY_MS.len() {
+            let ms = RETRY_MS[self.compact_attempt as usize];
+            self.compact_attempt += 1;
+            let effect = self.compaction_request();
+            return vec![Effect::RetryAfter {
+                ms,
+                effect: Box::new(effect),
+            }];
+        }
+        self.on_compacted(None)
     }
 }
 
@@ -847,6 +989,7 @@ mod tests {
             usage: Usage::default(),
             model: "m".into(),
             location: Location::Local,
+            context: Default::default(),
         }
     }
 
@@ -980,6 +1123,7 @@ mod tests {
             detail: "surcharge".into(),
             sent: false,
             usage: None,
+            context_exceeded: false,
         };
         let mut op = "7.1.0".to_string();
         for (i, ms) in [1_000, 4_000, 16_000].into_iter().enumerate() {
@@ -1153,5 +1297,152 @@ mod tests {
         let text = format!("{:?}", r.messages.last().unwrap());
         assert!(text.contains("refusé : règle"));
         assert!(text.contains("non exécuté : l'action précédente a été refusée"));
+    }
+
+    /// Un tour : le modèle lit un fichier, l'outil rend `content`. Rend
+    /// l'effet qui suit.
+    fn read_turn(l: &mut Loop, op: &str, window: u64, input: u64, content: &str) -> Vec<Effect> {
+        let mut r = reply(vec![call("x", "fs_list", r#"{"path":"~"}"#)]);
+        r.usage.input_tokens = input;
+        r.context.window = window;
+        let e = l.step(Event::ModelReplied {
+            op: op.into(),
+            reply: r,
+        });
+        let Effect::CallTools(reads) = &e[0] else {
+            panic!("{e:?}")
+        };
+        let tool_op = reads[0].op.clone();
+        l.step(Event::ToolSettled {
+            op: tool_op,
+            state: done(content),
+        })
+    }
+
+    /// La fenêtre vient des réponses du modèle ; au seuil, le niveau 1
+    /// passe d'abord, puis le résumé ; le contexte refait garde les
+    /// consignes, la demande, le résumé et les 4 derniers tours.
+    #[test]
+    fn compacte_au_seuil_du_modele() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        // Fenêtre de 4 000 tokens : seuil à 3 000 (75 %).
+        let mut op = "7.1.0".to_string();
+        let mut effects = Vec::new();
+        for turn in 1..=10 {
+            effects = read_turn(&mut l, &op, 4_000, 400 * turn, &"r".repeat(900));
+            let Effect::InvokeModel(r) = &effects[0] else {
+                panic!("{effects:?}")
+            };
+            if r.purpose == Purpose::Compaction {
+                break;
+            }
+            op = r.op.clone();
+        }
+        let Effect::InvokeModel(summary_call) = &effects[0] else {
+            panic!()
+        };
+        assert_eq!(summary_call.purpose, Purpose::Compaction);
+        assert!(
+            summary_call.op.ends_with(".compact0"),
+            "{}",
+            summary_call.op
+        );
+        assert!(!summary_call.with_tools);
+        assert_eq!(*l.state(), State::Compacting);
+        // Le niveau 1 est passé avant : de vieux résultats sont retirés.
+        assert!(l.messages().iter().flat_map(|m| &m.parts).any(
+            |p| matches!(p, Part::ToolResult { content, .. } if content == context::REMOVED_RESULT)
+        ));
+
+        let e = l.step(Event::ModelReplied {
+            op: summary_call.op.clone(),
+            reply: reply(vec![Part::Text {
+                text: "J'ai listé ~ plusieurs fois.".into(),
+            }]),
+        });
+        let Effect::InvokeModel(next) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_eq!(next.purpose, Purpose::Turn);
+        assert_eq!(*l.state(), State::Thinking);
+        assert_eq!(next.messages[0].joined_text(), "Tu ranges des fichiers.");
+        let (goal, summary) = context::goal_of(&next.messages[1]);
+        assert_eq!(goal, "Range mes téléchargements");
+        assert_eq!(summary.as_deref(), Some("J'ai listé ~ plusieurs fois."));
+        assert_eq!(next.messages.len(), 2 + context::KEEP_TURNS * 2);
+        assert_eq!(next.messages[2].role, Role::Assistant);
+    }
+
+    /// Sans fenêtre connue, rien n'est compacté.
+    #[test]
+    fn sans_fenetre_pas_de_compaction() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let mut op = "7.1.0".to_string();
+        for turn in 1..=12 {
+            let e = read_turn(&mut l, &op, 0, 100_000 * turn, &"r".repeat(900));
+            let Effect::InvokeModel(r) = &e[0] else {
+                panic!("{e:?}")
+            };
+            assert_eq!(r.purpose, Purpose::Turn);
+            op = r.op.clone();
+        }
+    }
+
+    /// Un refus « contexte trop long » : niveau 1 et nouvel essai ; un
+    /// second refus : résumé. Un résumé qui échoue retire la partie
+    /// ancienne au lieu de bloquer la tâche.
+    #[test]
+    fn un_refus_contexte_trop_long_compacte() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let mut op = "7.1.0".to_string();
+        for _ in 1..=8 {
+            let e = read_turn(&mut l, &op, 0, 0, "petit");
+            let Effect::InvokeModel(r) = &e[0] else {
+                panic!("{e:?}")
+            };
+            op = r.op.clone();
+        }
+        let too_long = ModelError {
+            retryable: false,
+            detail: "le fournisseur répond 400 : exceeds the available context size".into(),
+            sent: true,
+            usage: None,
+            context_exceeded: true,
+        };
+        let e = l.step(Event::ModelFailed {
+            op: op.clone(),
+            error: too_long.clone(),
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_eq!(r.purpose, Purpose::Turn, "niveau 1 seul d'abord");
+        assert!(r.op.ends_with("0r1"));
+        let e = l.step(Event::ModelFailed {
+            op: r.op.clone(),
+            error: too_long.clone(),
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_eq!(r.purpose, Purpose::Compaction);
+        let e = l.step(Event::ModelFailed {
+            op: r.op.clone(),
+            error: too_long,
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_eq!(r.purpose, Purpose::Turn);
+        assert!(
+            context::goal_of(&r.messages[1])
+                .1
+                .unwrap()
+                .contains("Résumé indisponible")
+        );
+        assert_eq!(r.messages.len(), 2 + context::KEEP_TURNS * 2);
     }
 }

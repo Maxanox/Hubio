@@ -26,8 +26,8 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 pub use hubio_protocol::model::{
-    ChatReply, ChatRequest, CloudModel, CloudProvider, CloudStatus, CloudUpdate, Location, Message,
-    ModelError, ModelInfo, Part, Role, StopReason, Tier, ToolDef, Usage,
+    ChatReply, ChatRequest, CloudModel, CloudProvider, CloudStatus, CloudUpdate, ContextLimits,
+    Location, Message, ModelError, ModelInfo, Part, Role, StopReason, Tier, ToolDef, Usage,
 };
 
 pub mod cloud;
@@ -89,6 +89,9 @@ pub struct ProviderConfig {
     pub location: Location,
     #[serde(default)]
     pub context_window: u64,
+    /// Seuil de compaction en tokens (0 = défaut : 75 % de la fenêtre).
+    #[serde(default)]
+    pub compact_at: u64,
     #[serde(default = "yes")]
     pub tools: bool,
     #[serde(default)]
@@ -117,6 +120,7 @@ impl ProviderConfig {
             tiers: self.tiers.clone(),
             location: self.location,
             context_window: self.context_window,
+            compact_at: self.compact_at,
             tools: self.tools,
             price_in: self.price_in,
             price_out: self.price_out,
@@ -298,11 +302,16 @@ impl Router {
                     detail: format!("délai dépassé ({} ms)", request.timeout_ms),
                     sent: true,
                     usage: None,
+                    context_exceeded: false,
                 });
             }
         };
         reply.usage.cost_micro = cost(&info, &reply.usage);
         reply.location = info.location;
+        reply.context = ContextLimits {
+            window: info.context_window,
+            compact_at: info.compact_at,
+        };
         Ok(reply)
     }
 
@@ -494,6 +503,7 @@ mod tests {
             tiers: vec![],
             location: Location::Cloud,
             context_window: 0,
+            compact_at: 0,
             tools: true,
             price_in: 3_000_000,
             price_out: 15_000_000,

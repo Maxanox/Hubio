@@ -16,8 +16,8 @@ use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 
 use crate::{
-    BoxFuture, ChatReply, ChatRequest, Location, Message, ModelError, ModelInfo, ModelProvider,
-    Part, Role, StopReason, Usage,
+    BoxFuture, ChatReply, ChatRequest, ContextLimits, Location, Message, ModelError, ModelInfo,
+    ModelProvider, Part, Role, StopReason, Usage,
 };
 
 /// Où joindre le fournisseur.
@@ -198,6 +198,7 @@ impl OpenAiCompatible {
             detail: format!("fournisseur injoignable : {e}"),
             sent: false,
             usage: None,
+            context_exceeded: false,
         };
         let request = {
             let mut builder = Request::post("/v1/chat/completions")
@@ -215,6 +216,7 @@ impl OpenAiCompatible {
             detail: format!("échange interrompu : {e}"),
             sent: true,
             usage: None,
+            context_exceeded: false,
         };
         macro_rules! send {
             ($stream:expr) => {{
@@ -226,6 +228,7 @@ impl OpenAiCompatible {
                             detail: format!("poignée de main HTTP : {e}"),
                             sent: false,
                             usage: None,
+                            context_exceeded: false,
                         })?;
                 tokio::spawn(conn);
                 let response = sender.send_request(request).await.map_err(lost)?;
@@ -269,6 +272,7 @@ impl OpenAiCompatible {
                         detail: format!("TLS avec {host} : {e}"),
                         sent: false,
                         usage: None,
+                        context_exceeded: false,
                     })?;
                 send!(tls)
             }
@@ -365,6 +369,7 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
         detail: format!("réponse du fournisseur illisible : {what}"),
         sent: true,
         usage: None,
+        context_exceeded: false,
     };
     let choice = body["choices"]
         .get(0)
@@ -430,7 +435,32 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
             .unwrap_or(&model.id)
             .to_owned(),
         location: model.location,
+        context: ContextLimits {
+            window: model.context_window,
+            compact_at: model.compact_at,
+        },
     })
+}
+
+/// Le refus d'une demande trop longue pour la fenêtre du modèle :
+/// llama-server (`exceed_context_size_error`), OpenAI
+/// (`context_length_exceeded`), Mistral (« … maximum context length »).
+fn exceeds_context(status: u16, body: &Value, detail: &str) -> bool {
+    if status != 400 && status != 413 {
+        return false;
+    }
+    let code = |v: &Value| {
+        v.as_str()
+            .is_some_and(|c| c.contains("context_length") || c.contains("context_size"))
+    };
+    let detail = detail.to_lowercase();
+    code(&body["error"]["type"])
+        || code(&body["error"]["code"])
+        || code(&body["type"])
+        || code(&body["code"])
+        || detail.contains("context length")
+        || detail.contains("context size")
+        || detail.contains("context window")
 }
 
 impl ModelProvider for OpenAiCompatible {
@@ -454,6 +484,7 @@ impl ModelProvider for OpenAiCompatible {
             if !(200..300).contains(&status) {
                 let detail = value["error"]["message"]
                     .as_str()
+                    .or_else(|| value["message"].as_str())
                     .map(str::to_owned)
                     .unwrap_or_else(|| String::from_utf8_lossy(&bytes).chars().take(300).collect());
                 return Err(ModelError {
@@ -461,6 +492,7 @@ impl ModelProvider for OpenAiCompatible {
                     detail: format!("le fournisseur répond {status} : {detail}"),
                     sent: true,
                     usage: None,
+                    context_exceeded: exceeds_context(status, &value, &detail),
                 });
             }
             let mut reply = from_openai(&value, &self.info[0])?;
@@ -486,6 +518,7 @@ mod tests {
             tiers: vec![Tier::Default],
             location: Location::Local,
             context_window: 0,
+            compact_at: 0,
             tools: true,
             price_in: 0,
             price_out: 0,

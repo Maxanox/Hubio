@@ -246,6 +246,21 @@ pub struct ChatReply {
     /// Pour l'audit ; l'agent n'en fait rien.
     pub model: String,
     pub location: Location,
+    /// La fenêtre du modèle qui a servi l'appel, remplie par `hubio-modeld` :
+    /// la boucle s'en sert pour savoir quand compacter.
+    #[serde(default)]
+    pub context: ContextLimits,
+}
+
+/// La fenêtre de contexte d'un modèle, telle que la boucle la voit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ContextLimits {
+    /// Taille de la fenêtre, en tokens (0 = inconnue : pas de compaction).
+    pub window: u64,
+    /// Seuil de compaction réglé pour ce modèle, en tokens (0 = le seuil
+    /// par défaut de la boucle, une part de la fenêtre).
+    pub compact_at: u64,
 }
 
 /// Un appel qui a échoué.
@@ -261,6 +276,14 @@ pub struct ModelError {
     /// Ce que le fournisseur a compté, s'il l'a dit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
+    /// Le fournisseur a refusé la demande parce qu'elle dépasse la fenêtre
+    /// du modèle : la boucle compacte puis réessaie.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub context_exceeded: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl ModelError {
@@ -270,6 +293,7 @@ impl ModelError {
             detail: detail.into(),
             sent: false,
             usage: None,
+            context_exceeded: false,
         }
     }
 }
@@ -302,6 +326,10 @@ pub struct ModelInfo {
     /// Taille de la fenêtre, en tokens (0 = inconnue).
     #[serde(default)]
     pub context_window: u64,
+    /// Seuil de compaction, en tokens (0 = défaut de la boucle). Comme les
+    /// 400k de Claude Code : se règle par fournisseur dans `models.toml`.
+    #[serde(default)]
+    pub compact_at: u64,
     /// Sait appeler des outils.
     #[serde(default)]
     pub tools: bool,
@@ -502,6 +530,7 @@ impl ModeldClient {
                 // On ne sait pas : compter comme envoyé, par prudence.
                 sent: true,
                 usage: None,
+                context_exceeded: false,
             })?;
         let result = response.result.unwrap_or(Value::Null);
         if response.ok {

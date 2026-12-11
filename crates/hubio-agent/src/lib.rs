@@ -3,6 +3,7 @@
 //! - [`machine`] : la boucle, une machine d'états **sans entrée-sortie**
 //!   (ni fichier, ni réseau, ni horloge, ni hasard ; voir
 //!   `docs/architecture-harness.md`, section 4) ;
+//! - [`context`] : la fenêtre de contexte (mesure, seuil, compaction) ;
 //! - [`pilot`] : le pilote, qui exécute les effets de la boucle en parlant au
 //!   cœur à travers le trait [`pilot::Port`] (la socket est fournie par le
 //!   lanceur ; les tests branchent un cœur en mémoire) ;
@@ -12,6 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod context;
 pub mod declarative;
 pub mod machine;
 pub mod pilot;

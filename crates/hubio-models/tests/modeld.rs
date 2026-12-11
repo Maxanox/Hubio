@@ -19,6 +19,7 @@ fn info(provider: &str) -> ModelInfo {
         tiers: vec![Tier::Small, Tier::Default],
         location: Location::Local,
         context_window: 8192,
+        compact_at: 0,
         tools: true,
         price_in: 0,
         price_out: 0,

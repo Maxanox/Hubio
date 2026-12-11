@@ -38,6 +38,12 @@
 				return `Refusé par la politique : ${e.capability} (${e.reason})`;
 			case 'action_reported':
 				return `Compte rendu (${e.outcome}) : ${e.detail}`;
+			case 'custom':
+				// La boucle a résumé l'ancienne partie de la conversation : la
+				// fenêtre du modèle était presque pleine.
+				return e.name === 'context_compacted'
+					? 'Conversation résumée pour tenir dans la mémoire du modèle'
+					: '';
 			case 'raw':
 				return `Événement ${e.kind}`;
 			default:

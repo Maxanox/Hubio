@@ -214,6 +214,7 @@ pub fn provider(choice: &Choice, key: Option<&str>) -> anyhow::Result<Option<Ope
         tiers: vec![Tier::Small, Tier::Default, Tier::Large],
         location: Location::Cloud,
         context_window: window,
+        compact_at: 0,
         tools: true,
         price_in,
         price_out,

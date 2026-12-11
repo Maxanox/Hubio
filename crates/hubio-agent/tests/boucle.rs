@@ -81,6 +81,7 @@ fn world() -> World {
         tiers: vec![Tier::Default],
         location: Location::Local,
         context_window: 0,
+        compact_at: 0,
         tools: true,
         price_in: 0,
         price_out: 0,
