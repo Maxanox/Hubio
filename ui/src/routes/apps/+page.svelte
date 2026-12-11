@@ -138,7 +138,7 @@
 </script>
 
 <div class="page">
-	<main class="corps hb-enter">
+	<main class="corps">
 		<div class="recherche" class:focus={rechercheActive}>
 			<SearchIcon class="size-3.5" color={ink.faint} data-n={n()} />
 			<input

@@ -1,4 +1,12 @@
+<script lang="ts" module>
+	// Les échanges déjà montrés : un échange n'entre en scène qu'une fois, à
+	// sa création. Revenir sur une page ne rejoue pas l'entrée de toute la
+	// conversation (un fondu de cette taille coûte cher en rendu logiciel).
+	const montres = new Set<number>();
+</script>
+
 <script lang="ts">
+	import { untrack } from 'svelte';
 	// Un échange d'une conversation avec Hubio : la demande (une bulle), puis
 	// ce que Hubio en fait, dans l'ordre : la notation du thread qui l'a
 	// réveillé, sa liste de tâches, sa réponse, ses questions, les accords
@@ -40,12 +48,14 @@
 		onstop?: (task: number) => void;
 	} = $props();
 
+	const entre = untrack(() => ex.working && !montres.has(ex.task.id));
+	untrack(() => montres.add(ex.task.id));
 	const repondre = $derived(onresolve ?? session.resoudre);
 	const miens = $derived((accords ?? session.pending).filter((a) => a.task === ex.task.id));
 	const attend = $derived((waiting ?? session.attendent).has(ex.task.id) && miens.length > 0);
 </script>
 
-<div class="echange hb-enter">
+<div class={['echange', entre && 'hb-enter']}>
 	{#if !ex.wake}<p class="demande"><Demande texte={ex.task.description} {onthread} /></p>{/if}
 	<div class="reponse">
 		{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
