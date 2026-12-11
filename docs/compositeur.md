@@ -71,6 +71,14 @@ comme celles de Servo), `wl_seat` (clavier, souris), presse-papiers,
 `xdg-decoration` en mode « côté serveur » : les apps ne dessinent pas de barre
 de titre, et le compositeur n'en dessine pas non plus.
 
+Pour gamescope et les jeux (voir [jeux.md](jeux.md)) : `wp_viewporter`
+(mise à l'échelle d'une surface), `wp_presentation` (l'instant où une image
+a été affichée : à la synchronisation verticale en mode drm, à l'envoi en mode
+fenêtre), `zwp_relative_pointer` (déplacements bruts de la souris) et
+`zwp_pointer_constraints` (souris capturée : le curseur ne bouge plus, seuls
+les déplacements relatifs partent vers le jeu). gamescope refuse de démarrer
+en fenêtre sans eux.
+
 ## La socket de contrôle
 
 Le compositeur ouvre une socket Unix (0600) dans `XDG_RUNTIME_DIR`, nommée
@@ -84,6 +92,13 @@ basculeur. Une connexion par requête, une ligne JSON dans chaque sens :
 | `{"op":"focus","id":2}` | Met la fenêtre 2 au premier plan |
 | `{"op":"close","id":2}` | Demande à la fenêtre 2 de se fermer |
 | `{"op":"home"}` | Ramène l'accueil devant |
+| `{"op":"native_apps"}` | Les apps Linux du système (`id`, `name`, `description`, `category`, `running`) |
+| `{"op":"launch_native","id":"com.valvesoftware.Steam"}` | Lance cette app Linux, ou ramène sa fenêtre devant si elle tourne |
+
+Les apps Linux du système sont une liste fermée : un fichier TOML par app
+dans le dossier donné par `--native-apps` (`/usr/share/hubio/native-apps`
+dans l'image). La commande vient toujours de ce fichier, jamais de la
+requête ; un fichier invalide ou un identifiant en double est ignoré.
 
 Voir aussi [accueil.md](accueil.md).
 
@@ -97,14 +112,15 @@ Voir aussi [accueil.md](accueil.md).
 | `handlers.rs` | Les protocoles Wayland servis |
 | `shell.rs` | La politique de fenêtres : plein écran, premier plan, accueil |
 | `input.rs` | Raccourcis puis transmission à l'app |
-| `control.rs` | La socket de contrôle (liste, premier plan, fermeture) |
+| `control.rs` | La socket de contrôle (liste, premier plan, fermeture, apps Linux) |
+| `native.rs` | Les apps Linux livrées avec le système (lecture, processus lancés) |
 | `render.rs` | Ce qu'on dessine : fenêtres puis curseur |
 | `cursor.rs` | La flèche dessinée quand l'app ne fournit pas de curseur |
 | `winit.rs`, `drm.rs` | Les deux modes d'affichage |
 
 Limites voulues pour le prototype : un seul écran (le premier branché), une
 seule carte graphique, pas de branchement à chaud, pas de XWayland (les apps X11
-ne s'affichent pas), pas d'écran de verrouillage.
+ne s'affichent pas ; gamescope apporte le sien pour les jeux), pas d'écran de verrouillage.
 
 ## Journal
 

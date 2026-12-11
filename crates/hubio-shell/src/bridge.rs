@@ -466,6 +466,29 @@ impl Bridge {
                     Err(e) => BridgeResponse::error(422, e),
                 }
             }
+            // Les apps Linux livrées avec le système (ex. Steam dans
+            // gamescope) : le compositeur les connaît et les lance ; on ne
+            // lui passe qu'un identifiant, jamais une commande.
+            "native_apps" => match compositor.request(&json!({ "op": "native_apps" })) {
+                None => BridgeResponse::json(200, &json!({ "ok": true, "result": [] })),
+                Some(Ok(answer)) if answer["ok"] == true => BridgeResponse::json(
+                    200,
+                    &json!({ "ok": true, "result": answer["apps"].clone() }),
+                ),
+                Some(Ok(answer)) => BridgeResponse::json(422, &answer),
+                Some(Err(e)) => BridgeResponse::error(502, e),
+            },
+            "launch_native" => {
+                let Some(id) = id else {
+                    return BridgeResponse::error(400, "id manquant");
+                };
+                match compositor.request(&json!({ "op": "launch_native", "id": id })) {
+                    None => BridgeResponse::error(404, "pas de compositeur"),
+                    Some(Ok(answer)) if answer["ok"] == true => ok(),
+                    Some(Ok(answer)) => BridgeResponse::json(422, &answer),
+                    Some(Err(e)) => BridgeResponse::error(502, e),
+                }
+            }
             "windows" => {
                 let mut windows = views.windows_json();
                 if let Some(Ok(answer)) = compositor.request(&json!({ "op": "list" })) {

@@ -12,10 +12,12 @@
 //!
 //! Le shell est reconnu par son compte plutôt que par son unité : il ouvre
 //! une session logind (PAM, pour obtenir l'écran), et ses processus passent
-//! alors dans `user.slice/…/session-N.scope`. Seul le shell tourne sous ce
-//! compte. Limite connue : une app lancée par le compositeur hérite de ce
-//! compte ; elle aura son unité (et son identité) quand les apps seront
-//! isolées.
+//! alors dans `user.slice/…/session-N.scope`. Les apps Linux que lance le
+//! compositeur (Steam, voir docs/jeux.md) tournent aussi sous ce compte : il
+//! les lance dans bubblewrap, qui leur cache /run/hubio et la socket de
+//! contrôle, pour qu'elles ne puissent pas joindre le cœur au nom de
+//! l'utilisateur. Elles auront leur propre compte (et leur identité) quand
+//! les apps Linux seront isolées pour de bon.
 //!
 //! Entre la lecture du pid et celle du cgroup, le processus pourrait mourir
 //! et son pid être réattribué. On relit donc l'heure de démarrage du

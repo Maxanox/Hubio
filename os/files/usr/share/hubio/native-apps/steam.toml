@@ -1,0 +1,15 @@
+# Steam, livré avec Hubio (étape 1 des jeux, docs/jeux.md).
+#
+# Steam tourne dans gamescope, le compositeur de jeu de Valve, ouvert comme
+# une fenêtre du compositeur Hubio (backend wayland). gamescope apporte son
+# propre XWayland : les jeux X11 et Proton s'y affichent, alors que le
+# compositeur Hubio n'a pas XWayland. Steam s'ouvre en mode Big Picture
+# (-gamepadui), fait pour la manette et la télé.
+#
+# Le compositeur ne lance que ce qui est écrit ici : le shell ne donne que
+# l'identifiant.
+id = "com.valvesoftware.Steam"
+name = "Steam"
+description = "Tes jeux Steam, en plein écran, à la manette ou au clavier"
+category = "games"
+exec = ["gamescope", "--backend", "wayland", "--fullscreen", "--steam", "--", "steam", "-gamepadui"]

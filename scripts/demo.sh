@@ -128,7 +128,12 @@ shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
   --ui "$root/ui/build" --components "$root/components" --user-apps "$demo/apps")
 if [[ $mode == compositeur ]]; then
   echo "Compositeur : Ctrl+Alt+H revient au shell, Ctrl+Alt+Retour arrière quitte."
-  "$root/target/debug/hubio-compositor" -- "${shell[@]}"
+  # Steam (dans gamescope) apparaît dans les apps si les deux sont installés.
+  natives=()
+  if command -v gamescope >/dev/null && command -v steam >/dev/null; then
+    natives=(--native-apps "$root/os/files/usr/share/hubio/native-apps")
+  fi
+  "$root/target/debug/hubio-compositor" "${natives[@]}" -- "${shell[@]}"
 else
   "${shell[@]}"
 fi
