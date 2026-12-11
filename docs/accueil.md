@@ -99,9 +99,11 @@ moment où la page s'affiche.
 ### Une demande à la fois, et jamais « en cours » pour rien
 
 Un agent mène ses tâches une à la fois, dans l'ordre. Une demande envoyée
-pendant que Hubio travaille (ou attend un accord, une réponse) est donc en
-file d'attente : la conversation le dit (« En file d'attente », avec
-« Retirer »), au lieu d'afficher une seconde activité.
+pendant que Hubio travaille est donc en file d'attente : la conversation le
+dit (« En file d'attente », avec « Retirer »), au lieu d'afficher une seconde
+activité. Une tâche qui attend quelqu'un (un accord, la réponse à une carte
+de choix, du budget) ne retient pas la file : l'agent la laisse suspendue,
+passe aux suivantes, et la reprend quand on lui a répondu.
 
 Une boucle d'agent ne reste pas en attente sans que le cœur le sache. Quand
 elle renonce (le modèle ne répond plus après ses réessais, le cœur refuse
