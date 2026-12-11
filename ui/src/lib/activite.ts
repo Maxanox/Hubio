@@ -40,6 +40,16 @@ export function activite(fil: Thread | undefined, nom = 'Hubio'): string {
 				if (m && !m.done) return m.role === 'reasoning' ? 'Thinking' : 'Writing';
 				break;
 			}
+			if (it.item === 'event') {
+				// Un appel de résumé de la conversation (op `<tâche>.<tour>.compact<n>`) :
+				// Hubio reprend et répond une fois qu'il est fini.
+				const e = it.event;
+				if (e.type === 'step_started' && /^model:\d+\.\d+\.compact/.test(e.step)) {
+					return 'Summarizing the conversation to keep it in memory';
+				}
+				if (e.type === 'step_started' || e.type === 'step_finished') break;
+				continue;
+			}
 			if (it.item === 'approval') {
 				if (fil.approvals[it.request]?.approved === undefined) return 'Waiting for your approval';
 				break;

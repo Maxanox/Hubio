@@ -44,6 +44,17 @@ function derniereReponse(fil?: Thread): string {
 	return '';
 }
 
+/** La boucle a résumé la conversation pendant cette demande. */
+function resumee(fil?: Thread): boolean {
+	return !!fil?.items.some(
+		(i) =>
+			i.item === 'event' &&
+			i.event.type === 'custom' &&
+			i.event.name === 'context_compacted' &&
+			(i.event.value as { ok?: boolean })?.ok === true
+	);
+}
+
 class Session {
 	now = $state(new Date());
 	system: SystemInfo | null = $state(memo.system);
@@ -97,6 +108,7 @@ class Session {
 				since: this.fils[t.id]?.since,
 				model: this.fils[t.id]?.model,
 				error: this.fils[t.id]?.error,
+				compacted: resumee(this.fils[t.id]),
 				queued: enFile(this.tasks, t),
 				threads: this.tasks.filter((c) => c.parent === t.id),
 				wake: t.wake ? this.tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
