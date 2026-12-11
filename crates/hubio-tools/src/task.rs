@@ -19,6 +19,9 @@ pub const AGENTS_TOOL: &str = "agents_list";
 /// Lancer une tâche fille confiée à un autre agent.
 pub const DELEGATE_TOOL: &str = "task_delegate";
 
+/// Ne rien dire à l'utilisateur après un réveil par un thread.
+pub const SKIP_TOOL: &str = "reply_skip";
+
 /// Budget d'actions d'une tâche fille quand l'orchestrateur n'en donne pas.
 pub const DEFAULT_CHILD_BUDGET: u32 = 20;
 /// Budget d'actions le plus grand qu'un orchestrateur peut donner.
@@ -97,6 +100,34 @@ impl Tool for AgentsList {
     }
     fn required(&self, _args: &Value) -> Result<Vec<Capability>, ToolError> {
         Ok(vec![delegate_any()])
+    }
+    fn run(&self, _ctx: &ToolContext, _args: &Value) -> Result<ToolRun, ToolError> {
+        Ok(computed_by_core())
+    }
+}
+
+pub(crate) struct ReplySkip;
+
+impl Tool for ReplySkip {
+    fn name(&self) -> &'static str {
+        SKIP_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Après un réveil par un thread : décide de ne rien dire à l'utilisateur, quand ce qui s'est passé ne mérite pas de le déranger. Ta réponse ne lui sera pas montrée."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<NoArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    /// Montré aux orchestrateurs seulement.
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("task", &["delegate"])
+    }
+    /// Aucune : le silence ne sort pas de la tâche (le cœur le note).
+    fn required(&self, _args: &Value) -> Result<Vec<Capability>, ToolError> {
+        Ok(Vec::new())
     }
     fn run(&self, _ctx: &ToolContext, _args: &Value) -> Result<ToolRun, ToolError> {
         Ok(computed_by_core())

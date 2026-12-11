@@ -52,6 +52,36 @@ Les agents se gèrent depuis **Activité → Gérer les agents** : voir leurs
 droits et leurs instructions, en créer, les modifier, les supprimer. Voir
 [gerer-agents.md](gerer-agents.md). Apps, agents et services ensemble : [composants.md](composants.md).
 
+### Quand un thread réveille Hubio
+
+Hubio rend la main dès qu'il a lancé un thread. Pour qu'il puisse te
+prévenir de la suite, le cœur le **réveille** : il lui crée une tâche de
+réveil (`wake` dans `list_tasks` : les threads, la raison, la profondeur),
+que Hubio mène comme une demande.
+
+- **C'est le cœur qui décide du réveil**, jamais le thread. Réveillent :
+  un thread qui finit (avec son résultat) et un thread arrêté faute de
+  budget. Ne réveillent pas : le lancement, les appels d'outils, la pause
+  et la reprise, une demande d'accord (tu la vois déjà dans la liste des
+  threads), un thread que tu as arrêté.
+- **Hubio décide de parler ou de se taire.** S'il n'a rien d'utile à dire,
+  il appelle `reply_skip` : sa tâche de réveil est marquée `silent` et la
+  conversation ne la montre pas, une fois finie.
+- La tâche de réveil a un petit budget (5 actions) et porte les étiquettes
+  du thread : un résultat tiré d'un contenu non fiable garde ses règles.
+  Un thread ne réveille qu'une fois par raison, et la chaîne des réveils
+  s'arrête à la profondeur 2.
+
+Dans la conversation, une réponse née d'un réveil n'a pas de bulle de
+demande : au-dessus d'elle, un trait coudé et le titre du thread qui l'a
+causée (`WakeNote.svelte`) ; au survol, la liste des threads avec leur
+état. Sous une réponse, le trait coudé montre à l'inverse les threads
+qu'elle a lancés.
+
+Pas encore fait : regrouper en un seul réveil plusieurs threads qui
+finissent presque en même temps (chacun réveille à son tour), et relancer
+l'utilisateur pour un accord resté longtemps sans réponse.
+
 ## Toutes les apps dans le même moteur
 
 Les apps tournent dans **le même moteur Web que l'accueil** : une WebView de

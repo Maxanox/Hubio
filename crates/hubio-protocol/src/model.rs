@@ -386,6 +386,28 @@ pub struct Question {
     pub choice: Option<u32>,
 }
 
+/// Pourquoi un thread réveille l'orchestrateur qui l'a lancé.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WakeReason {
+    /// Le thread a fini, avec son résultat.
+    Done,
+    /// Le thread est arrêté faute de budget.
+    Budget,
+}
+
+/// Ce qui a créé une tâche de réveil : le cœur, parce que des threads de
+/// l'orchestrateur ont changé d'état (voir `docs/accueil.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wake {
+    /// Les threads qui réveillent.
+    pub threads: Vec<u64>,
+    pub reason: WakeReason,
+    /// 1 pour un réveil par un thread d'une demande de l'utilisateur, 2
+    /// pour un réveil par un thread lancé pendant un réveil, etc.
+    pub depth: u32,
+}
+
 /// Réglages de l'interface (page Réglages). Le cœur ne fait que les garder :
 /// c'est l'interface qui les applique.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -11,6 +11,8 @@
 		/** Ce qu'il fait en ce moment (#lib/activite.js), tant qu'il travaille. */
 		activity?: string;
 		threads: Task[];
+		/** Un réveil : les threads dont l'activité a fait parler Hubio (pas de demande de l'utilisateur). */
+		wake?: Task[];
 	}
 </script>
 
@@ -21,6 +23,7 @@
 	import { onMount } from 'svelte';
 	import AppIcon from './AppIcon.svelte';
 	import TodoCard from '../TodoCard.svelte';
+	import WakeNote from '../WakeNote.svelte';
 	import ChoiceCard from '../ChoiceCard.svelte';
 	import Activite from '../Activite.svelte';
 	import Reponse from '../Reponse.svelte';
@@ -81,10 +84,11 @@
 		<ol class="echanges">
 			{#each exchanges as ex (ex.task.id)}
 				<li class="echange hb-enter">
-					<p class="demande">{ex.task.description}</p>
+					{#if !ex.wake}<p class="demande">{ex.task.description}</p>{/if}
 					<div class="reponse">
 						<HubioMark />
 						<div class="flex min-w-0 flex-1 flex-col gap-2.5">
+							{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
 							{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 							{#if ex.reply}
 								<Reponse texte={ex.reply} streaming={ex.working} />

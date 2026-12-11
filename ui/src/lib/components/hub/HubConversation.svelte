@@ -10,6 +10,7 @@
 	import type { NameOf } from '#lib/hubs.js';
 	import HubioMark from '../home/HubioMark.svelte';
 	import TodoCard from '../TodoCard.svelte';
+	import WakeNote from '../WakeNote.svelte';
 	import ChoiceCard from '../ChoiceCard.svelte';
 	import Activite from '../Activite.svelte';
 	import Reponse from '../Reponse.svelte';
@@ -131,10 +132,11 @@
 				{/if}
 				{#each exchanges as ex (ex.task.id)}
 					<div class="echange hb-enter">
-						<p class="demande">{ex.task.description}</p>
+						{#if !ex.wake}<p class="demande">{ex.task.description}</p>{/if}
 						<div class="reponse">
 							<HubioMark />
 							<div class="flex min-w-0 flex-1 flex-col gap-2">
+								{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
 								{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 								{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} />{/if}
 								{#each [ex.task, ...ex.threads] as t (t.id)}

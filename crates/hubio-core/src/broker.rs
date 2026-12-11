@@ -37,7 +37,7 @@ use hubio_tools::component::{
     INSTALL_TOOL as C_INSTALL, InstallArgs, LIST_TOOL as C_LIST,
 };
 use hubio_tools::plan::{PLAN_TOOL, Plan};
-use hubio_tools::task::{AGENTS_TOOL, DELEGATE_TOOL, Delegate};
+use hubio_tools::task::{AGENTS_TOOL, DELEGATE_TOOL, Delegate, SKIP_TOOL};
 use hubio_tools::todo::{TODO_TOOL, Todo};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
 use serde::{Deserialize, Serialize};
@@ -350,6 +350,7 @@ impl Core {
         if !wanted.is_empty() {
             wanted.push(TODO_TOOL.to_owned());
             wanted.push(ASK_TOOL.to_owned());
+            wanted.push(SKIP_TOOL.to_owned());
         }
         self.broker
             .registry
@@ -510,6 +511,26 @@ impl Core {
             return reply(ToolState::Done {
                 output: ToolOutput {
                     content: json!({"ok": true, "items": items.len()}).to_string(),
+                    is_error: false,
+                    truncated: false,
+                    labels: Labels::default(),
+                },
+            });
+        }
+        // Réveillé par un thread, l'orchestrateur choisit de se taire.
+        if name == SKIP_TOOL {
+            let t = self.task(task)?;
+            if t.wake.is_none() {
+                return reply(ToolState::Invalid {
+                    message: "reply_skip ne sert qu'après un réveil par un thread : ici, réponds à l'utilisateur".into(),
+                });
+            }
+            if !t.silent {
+                self.emit(task, "reply_skipped", json!({}))?;
+            }
+            return reply(ToolState::Done {
+                output: ToolOutput {
+                    content: json!({"ok": true, "silent": true}).to_string(),
                     is_error: false,
                     truncated: false,
                     labels: Labels::default(),
@@ -1367,6 +1388,115 @@ mod tests {
 
     fn move_a() -> Value {
         json!({"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"})
+    }
+
+    /// Un thread qui finit réveille l'orchestrateur : le cœur lui crée une
+    /// tâche de réveil, une seule, qui porte les étiquettes du thread ; il
+    /// peut choisir de se taire. Un thread arrêté par l'utilisateur ne
+    /// réveille personne, et la chaîne des réveils est bornée.
+    #[test]
+    fn a_finished_thread_wakes_the_orchestrator() {
+        use crate::core::{MAX_WAKE_DEPTH, WAKE_BUDGET};
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let sorter = Peer::Agent("org.hubio.file-sorter".parse().unwrap());
+        let ask = |core: &mut Core| {
+            run(
+                core,
+                &Peer::User,
+                json!({"method": "create_task", "params": {"description": "Range mes téléchargements", "budget": 10, "agent": "org.hubio.assistant"}}),
+            )["id"]
+                .as_u64()
+                .unwrap()
+        };
+        let delegate = |core: &mut Core, parent: u64| {
+            let r = run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": parent, "op": "d", "name": DELEGATE_TOOL, "arguments": {"agent": "org.hubio.file-sorter", "description": "Ranger"}, "reason": "x"}}),
+            );
+            assert_eq!(r["status"], "done", "{r}");
+            let out: Value =
+                serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();
+            out["thread"].as_u64().unwrap()
+        };
+        let complete = |core: &mut Core, peer: &Peer, task: u64| {
+            run(
+                core,
+                peer,
+                json!({"method": "complete_task", "params": {"task": task, "summary": "Trois fichiers rangés."}}),
+            );
+        };
+        let wakes = |core: &Core| -> Vec<u64> {
+            core.tasks
+                .values()
+                .filter(|t| t.wake.is_some())
+                .map(|t| t.id)
+                .collect()
+        };
+
+        let parent = ask(&mut core);
+        let thread = delegate(&mut core, parent);
+        core.emit(thread, "labels_added", json!({"add": {"untrusted": true}}))
+            .unwrap();
+        assert!(wakes(&core).is_empty());
+        complete(&mut core, &sorter, thread);
+        let woken = wakes(&core);
+        assert_eq!(woken.len(), 1);
+        let w = core.task(woken[0]).unwrap().clone();
+        assert_eq!(w.agent.as_ref().unwrap().as_str(), "org.hubio.assistant");
+        assert_eq!(w.parent, None);
+        assert_eq!(w.wake.as_ref().unwrap().threads, vec![thread]);
+        assert_eq!(w.limits.actions, WAKE_BUDGET);
+        assert!(w.labels.untrusted, "les étiquettes du thread suivent");
+        assert!(w.description.contains("Trois fichiers rangés."));
+
+        // Se taire : réservé à une tâche de réveil.
+        let skip = |core: &mut Core, task: u64| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": task, "op": "s", "name": SKIP_TOOL, "arguments": {}, "reason": "x"}}),
+            )
+        };
+        assert_eq!(skip(&mut core, parent)["status"], "invalid");
+        assert_eq!(skip(&mut core, w.id)["status"], "done");
+        assert!(core.task(w.id).unwrap().silent);
+
+        // La réponse de l'orchestrateur à un réveil ne réveille personne
+        // (ce n'est pas un thread), et un thread arrêté par l'utilisateur
+        // non plus.
+        complete(&mut core, &hubio, w.id);
+        assert_eq!(wakes(&core).len(), 1);
+        let parent2 = ask(&mut core);
+        let stopped = delegate(&mut core, parent2);
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "cancel_task", "params": {"task": stopped}}),
+        );
+        assert_eq!(wakes(&core).len(), 1);
+
+        // La chaîne est bornée : un thread lancé au dernier niveau de
+        // réveil ne réveille plus.
+        let mut level = ask(&mut core);
+        for depth in 1..=MAX_WAKE_DEPTH + 1 {
+            let before = wakes(&core).len();
+            let t = delegate(&mut core, level);
+            complete(&mut core, &sorter, t);
+            let after = wakes(&core);
+            if depth <= MAX_WAKE_DEPTH {
+                assert_eq!(after.len(), before + 1, "niveau {depth}");
+                level = *after.last().unwrap();
+                assert_eq!(
+                    core.task(level).unwrap().wake.as_ref().unwrap().depth,
+                    depth
+                );
+            } else {
+                assert_eq!(after.len(), before, "pas de réveil au-delà");
+            }
+        }
     }
 
     /// Un agent publie sa liste de tâches : gardée sur la tâche et dans le

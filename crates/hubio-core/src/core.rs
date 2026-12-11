@@ -150,6 +150,13 @@ pub struct Task {
     /// Les questions posées à l'utilisateur (`ask_user`) et leurs réponses.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<hubio_protocol::model::Question>,
+    /// Une tâche de réveil : créée par le cœur parce que des threads de
+    /// l'orchestrateur ont changé d'état (voir [`Core::wake_parent`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wake: Option<hubio_protocol::model::Wake>,
+    /// Réveillé, l'orchestrateur a choisi de ne rien dire (`reply_skip`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
 }
 
 /// Un plan approuvé par l'utilisateur : chaque étape couvre un seul appel,
@@ -197,6 +204,11 @@ pub struct PendingRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub untrusted_from: Option<String>,
 }
+
+/// Budget d'actions d'une tâche de réveil.
+pub const WAKE_BUDGET: u32 = 5;
+/// Profondeur au plus d'une chaîne de réveils.
+pub const MAX_WAKE_DEPTH: u32 = 2;
 
 /// Qui voit quels événements.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -721,6 +733,8 @@ impl Core {
                         tools: None,
                         todo: Vec::new(),
                         questions: Vec::new(),
+                        wake: serde_json::from_value(body["wake"].clone()).unwrap_or(None),
+                        silent: false,
                         plan: None,
                     },
                 );
@@ -850,6 +864,7 @@ impl Core {
                     q.choice = Some(choice);
                 }
             }
+            "reply_skipped" => self.task_mut(id)?.silent = true,
             "todo_updated" => {
                 self.task_mut(id)?.todo = self
                     .journal
@@ -1079,6 +1094,7 @@ impl Core {
                     component.as_str(),
                     json!({"type": "task_completed", "task": task, "summary": summary}),
                 )?;
+                self.wake_parent(task, hubio_protocol::model::WakeReason::Done, &summary);
                 Response::ok(self.task(task)?)
             }
             Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
@@ -1461,13 +1477,124 @@ impl Core {
         budget::exceeds(&t.limits, &committed, &ONE_ACTION)
     }
 
+    /// Réveille l'orchestrateur qui a lancé le thread `child`, quand ce
+    /// thread finit ou s'arrête faute de budget : le cœur lui crée une
+    /// tâche de réveil, qu'il mène comme une demande. C'est le cœur qui
+    /// décide du réveil, pas le thread ; l'orchestrateur décide ensuite de
+    /// parler ou de se taire (`reply_skip`).
+    ///
+    /// Ne réveillent pas : le lancement, les outils, la pause, la reprise,
+    /// une demande d'accord (l'utilisateur la voit déjà), un arrêt par
+    /// l'utilisateur. Un échec du réveil n'annule pas ce qui l'a causé.
+    pub(crate) fn wake_parent(
+        &mut self,
+        child: TaskId,
+        reason: hubio_protocol::model::WakeReason,
+        summary: &str,
+    ) {
+        if let Err(e) = self.try_wake_parent(child, reason, summary) {
+            let _ = self.audit(
+                "core",
+                json!({"type": "wake_failed", "thread": child, "error": format!("{e:#}")}),
+            );
+        }
+    }
+
+    fn try_wake_parent(
+        &mut self,
+        child: TaskId,
+        reason: hubio_protocol::model::WakeReason,
+        summary: &str,
+    ) -> anyhow::Result<()> {
+        use hubio_protocol::model::{Wake, WakeReason};
+        let thread = self.task(child)?;
+        let Some(parent) = thread.parent.and_then(|p| self.tasks.get(&p)) else {
+            return Ok(());
+        };
+        let Some(orchestrator) = parent.agent.clone() else {
+            return Ok(());
+        };
+        let known = self
+            .components
+            .get(&orchestrator)
+            .is_some_and(|m| m.is_orchestrator());
+        if !known || !self.is_enabled(&orchestrator) {
+            return Ok(());
+        }
+        // Un réveil peut lancer des threads, qui réveilleront à leur tour :
+        // la chaîne s'arrête là.
+        let depth = parent.wake.as_ref().map_or(0, |w| w.depth) + 1;
+        if depth > MAX_WAKE_DEPTH {
+            return Ok(());
+        }
+        // Un thread ne réveille qu'une fois par raison.
+        if self.tasks.values().any(|t| {
+            t.wake
+                .as_ref()
+                .is_some_and(|w| w.reason == reason && w.threads.contains(&child))
+        }) {
+            return Ok(());
+        }
+        let agent = thread
+            .agent
+            .as_ref()
+            .and_then(|a| self.components.get(a))
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| "un agent".into());
+        let what = match reason {
+            WakeReason::Done if summary.trim().is_empty() => {
+                "est terminé, sans résultat écrit.".to_owned()
+            }
+            WakeReason::Done => format!("est terminé. Son résultat :\n\n{}", summary.trim()),
+            WakeReason::Budget => "est arrêté : son budget est épuisé. L'utilisateur peut le \
+                 prolonger depuis la liste des threads."
+                .to_owned(),
+        };
+        let description = format!(
+            "[Réveil par un thread] Ce message vient du système, pas de l'utilisateur.\n\n\
+             Le thread {child} « {} », que tu avais confié à {agent} pour la demande « {} », {what}\n\n\
+             Dis à l'utilisateur ce qu'il doit en savoir, en une ou deux phrases, sans relancer \
+             le même travail. Si rien ne mérite de le déranger, appelle reply_skip.",
+            thread.description, parent.description
+        );
+        let labels = thread.labels;
+        let hub = parent.hub.clone();
+        let wake = Wake {
+            threads: vec![child],
+            reason,
+            depth,
+        };
+        let limits = Budget {
+            actions: WAKE_BUDGET,
+            ..Budget::default()
+        };
+        let id = self.next_task;
+        let hash = self.journal.put_blob(&description)?;
+        self.emit(
+            id,
+            "task_created",
+            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": orchestrator, "hub": hub, "wake": wake}),
+        )?;
+        // Ce que le thread a touché suit son résultat : un contenu non
+        // fiable ou privé garde ses règles dans la tâche de réveil.
+        if labels != Labels::default() {
+            self.emit(id, "labels_added", json!({"add": labels}))?;
+        }
+        self.audit(
+            "core",
+            json!({"type": "task_created", "task": id, "wake": wake, "agent": orchestrator, "budget": limits.actions}),
+        )
+    }
+
     /// Suspend la tâche faute de budget.
     pub(crate) fn limit_reached(&mut self, task: TaskId, dim: Dimension) -> anyhow::Result<()> {
         self.emit(task, "limit_reached", json!({"dimension": dim}))?;
         self.audit(
             "core",
             json!({"type": "task_suspended", "task": task, "reason": "budget", "dimension": dim}),
-        )
+        )?;
+        self.wake_parent(task, hubio_protocol::model::WakeReason::Budget, "");
+        Ok(())
     }
 
     fn resolve(

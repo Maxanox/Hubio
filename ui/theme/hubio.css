@@ -56,6 +56,8 @@
 :root {
 	--hb-bg: rgb(13 14 18);
 	--hb-panel: rgb(17 18 23);
+	/* Fond opaque de ce qui flotte au-dessus de la page (menus, cartes au survol). */
+	--hb-menu: rgb(27 28 35);
 	--hb-surface: rgb(255 255 255 / 0.04);
 	--hb-surface-hover: rgb(255 255 255 / 0.07);
 	--hb-surface-strong: rgb(255 255 255 / 0.1);

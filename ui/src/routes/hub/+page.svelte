@@ -161,12 +161,16 @@
 	/** Les échanges montrés (et lus) : les vingt derniers. */
 	const recents = $derived(parts.conversation.slice(-20));
 	const exchanges: Exchange[] = $derived(
-		recents.map((t) => ({
+		recents
+			// Un réveil où Hubio a choisi de se taire n'est plus montré une fois fini.
+			.filter((t) => !(t.silent && !vivante(t)))
+			.map((t) => ({
 			task: t,
 			reply: derniereReponse(fils[t.id]),
 			working: vivante(t),
 			activity: vivante(t) ? activite(fils[t.id]) : undefined,
-			threads: tasks.filter((c) => c.parent === t.id)
+			threads: tasks.filter((c) => c.parent === t.id),
+			wake: t.wake ? tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
 		}))
 	);
 

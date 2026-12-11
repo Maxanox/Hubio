@@ -58,6 +58,10 @@ export interface Task {
   todo?: import('./agent-events.js').TodoItem[];
   /** Les questions posées à l'utilisateur (outil ask_user) et leurs réponses. */
   questions?: import('./agent-events.js').Question[];
+  /** Une tâche de réveil : créée par le cœur parce que des threads de l'orchestrateur ont changé d'état. */
+  wake?: { threads: number[]; reason: 'done' | 'budget'; depth: number };
+  /** Réveillé, l'orchestrateur a choisi de ne rien dire (outil reply_skip). */
+  silent?: boolean;
   /** Le premier chemin non fiable touché. */
   untrusted_from?: string;
   /** Le plan approuvé en vigueur. */

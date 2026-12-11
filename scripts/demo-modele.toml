@@ -12,6 +12,15 @@
 # dépendent de ce que l'utilisateur a demandé, et une conversation peut être
 # rejouée autant de fois qu'on veut.
 #
+# Un thread a fini et réveille Hubio (le cœur crée la tâche de réveil) :
+# il prévient l'utilisateur. Placé en premier, car le message du réveil
+# reprend la demande de départ (« range… »).
+[[reply]]
+for_tool = "task_delegate"
+step = 0
+when = ["[réveil par un thread]"]
+text = "Le thread a fini son travail. Ouvre-le pour voir le détail (modèle simulé de la démo)."
+
 # Une question à l'utilisateur (outil ask_user) : « Propose-moi un
 # week-end ». Hubio propose trois choix, attend la réponse, puis conclut.
 [[reply]]
