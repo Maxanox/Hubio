@@ -106,9 +106,24 @@ droits de l'app depuis l'accueil, puis ouvre-la.
 
 | | Pages | Vidéo, musique |
 |---|---|---|
-| YouTube | à essayer | non : pas de MSE dans Servo, pas de GStreamer dans notre build |
-| Twitch | à essayer | non : pas de MSE |
-| Spotify | à essayer | non : exige les DRM (EME, Widevine), absents de Servo |
+| YouTube | oui : accueil, recherche, miniatures | non : pas de MSE dans Servo, pas de GStreamer dans notre build |
+| Twitch | oui : accueil, chaînes | non : pas de MSE |
+| Spotify | interface ; connexion Google, Facebook, Apple permise (0.3.0) | non : exige les DRM (EME, Widevine), absents de Servo |
+
+Ce que Hubio comble pour les apps Web (`engine/servo.rs`) :
+
+- **IntersectionObserver** et **IndexedDB** existent dans Servo 0.8 mais sont
+  coupés par défaut ; le shell les active (préférences de Servo). Sans
+  IntersectionObserver, YouTube et Spotify plantaient en boucle.
+- **`document.all`** n'existe pas dans Servo. Les navigateurs en font un objet
+  « presque undefined » (faux, mais différent de `undefined`). Le nettoyeur
+  de valeurs de YouTube compare `valeur === document.all` : sous Servo, toute
+  liaison `undefined` devenait « zClosurez » et cachait les résultats de
+  recherche et les icônes. Un script injecté dans les apps Web seulement
+  donne à `document.all` la valeur `NaN` (fausse, égale à rien).
+- Avec `HUBIO_CONSOLE=1`, les erreurs passées à `console.error` et les
+  erreurs non rattrapées sont affichées avec leur message et leur pile
+  (Servo n'affichait que « Error at <lieu> »).
 
 - **MSE** (Media Source Extensions) : absent de Servo 0.8 (pas d'interface
   `MediaSource`). Un projet financé par NLnet (NGI0 Commons, depuis juin 2026)
