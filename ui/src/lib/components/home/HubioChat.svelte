@@ -103,7 +103,7 @@
 	<header class="accueil">
 		<HubioMark size="lg" />
 		<div class="min-w-0">
-			<h1>{salutation}, je suis Hubio.</h1>
+			<h1>{salutation}, I'm Hubio.</h1>
 			<p>{jour}</p>
 		</div>
 	</header>
@@ -124,35 +124,35 @@
 				bind:this={champ}
 				use:mentions
 				bind:value={texte}
-				placeholder={available ? 'Demande quelque chose à Hubio…' : "L'agent natif n'est pas installé"}
-				aria-label="Message pour Hubio"
+				placeholder={available ? 'Ask Hubio anything…' : 'The native agent is not installed'}
+				aria-label="Message to Hubio"
 				autocomplete="off"
 				disabled={!available}
 				onfocus={() => (saisieActive = true)}
 				onblur={() => (saisieActive = false)}
 			/>
-			{#if modele}<a class="modele" href={resolve('/settings')} title="Le modèle utilisé en ce moment (Réglages)">{modele}</a>{/if}
+			{#if modele}<a class="modele" href={resolve('/settings')} title="The model in use right now (Settings)">{modele}</a>{/if}
 			{#if enCours && !texte.trim()}
-				<button type="button" class="envoyer" aria-label="Arrêter la réponse" title="Arrêter la réponse" onclick={() => onstop(enCours.task.id)}>
+				<button type="button" class="envoyer" aria-label="Stop the reply" title="Stop the reply" onclick={() => onstop(enCours.task.id)}>
 					<SquareIcon class="size-3.5" color={ink.onLight} fill={ink.onLight} />
 				</button>
 			{:else}
-				<button type="submit" class="envoyer" disabled={!available} aria-label="Envoyer">
+				<button type="submit" class="envoyer" disabled={!available} aria-label="Send">
 					<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} />
 				</button>
 			{/if}
 		</form>
-		{#if inconnue}<p class="inconnue">Commande inconnue : /{inconnue}. Tape « / » pour voir celles qui existent.</p>{/if}
+		{#if inconnue}<p class="inconnue">Unknown command: /{inconnue}. Type “/” to see the ones that exist.</p>{/if}
 
 		<p class="aides">
 			{#if helpers.length > 0}
-				<span>Hubio peut confier une tâche à</span>
+				<span>Hubio can hand a task to</span>
 				{#each helpers as h (h.id)}
 					<span class="aide"><AppIcon id={h.id} kind="agent" size="xs" /> {h.name}</span>
 				{/each}
 			{/if}
-			<a class="gerer" href={resolve('/agents/manage')} title="Voir, créer et modifier les agents">
-				<Settings2Icon class="size-3.5" color={ink.faint} /> Gérer les agents
+			<a class="gerer" href={resolve('/agents/manage')} title="View, create and edit agents">
+				<Settings2Icon class="size-3.5" color={ink.faint} /> Manage agents
 			</a>
 		</p>
 	</div>

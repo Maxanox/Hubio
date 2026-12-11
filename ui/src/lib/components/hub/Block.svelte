@@ -81,15 +81,15 @@
 
 	const titre = $derived.by(() => {
 		if (m) return memberName(m, nameOf);
-		return { resources: 'Fichiers et notes', threads: 'Threads', agents: 'Agents', apps: 'Apps' }[
+		return { resources: 'Files and notes', threads: 'Threads', agents: 'Agents', apps: 'Apps' }[
 			block.kind as 'resources' | 'threads' | 'agents' | 'apps'
 		];
 	});
 	const sorte = $derived.by(() => {
 		if (!m) return block.kind === 'threads' ? `${threads.length || ''}` : '';
 		if (m.kind === 'note') return 'note';
-		if (m.kind === 'file') return preview?.dir ? 'dossier' : 'fichier';
-		if (m.kind === 'view') return 'vue';
+		if (m.kind === 'file') return preview?.dir ? 'folder' : 'file';
+		if (m.kind === 'view') return 'view';
 		return m.kind === 'app' ? 'app' : 'agent';
 	});
 
@@ -105,17 +105,17 @@
 	const etat = (t: Task): string => {
 		if (t.state === 'suspended')
 			return t.suspended === 'budget'
-				? 'budget épuisé'
+				? 'budget used up'
 				: t.suspended === 'paused'
-					? 'en pause'
-					: 'attend ton accord';
-		return { running: 'en cours', done: 'terminé', cancelled: 'arrêté', failed: 'en échec' }[t.state];
+					? 'paused'
+					: 'needs your approval';
+		return { running: 'running', done: 'done', cancelled: 'stopped', failed: 'failed' }[t.state];
 	};
 	const threadsTries = $derived(
 		[...threads].sort((a, b) => Number(vivant(b)) - Number(vivant(a)) || b.id - a.id)
 	);
 	const taille = (o: number) =>
-		o < 1024 ? `${o} o` : o < 1024 * 1024 ? `${Math.round(o / 1024)} Ko` : `${(o / 1048576).toFixed(1)} Mo`;
+		o < 1024 ? `${o} B` : o < 1024 * 1024 ? `${Math.round(o / 1024)} KB` : `${(o / 1048576).toFixed(1)} MB`;
 	const enAttente = (t: Task) => pending.some((p) => p.task === t.id);
 </script>
 
@@ -139,22 +139,22 @@
 			{/if}
 		</span>
 		{#if m && m.kind !== 'agent'}
-			<button class="titre lien" onclick={() => m && onopen(m)} title="Ouvrir">{titre}</button>
+			<button class="titre lien" onclick={() => m && onopen(m)} title="Open">{titre}</button>
 		{:else}
 			<span class="titre">{titre}</span>
 		{/if}
 		{#if arranging}
 			<span class="outils">
-				<button class="hb-btn icon quiet" disabled={first} onclick={() => onmove?.(-1)} aria-label="Avant">
+				<button class="hb-btn icon quiet" disabled={first} onclick={() => onmove?.(-1)} aria-label="Earlier">
 					<MoveLeftIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				</button>
-				<button class="hb-btn icon quiet" disabled={last} onclick={() => onmove?.(1)} aria-label="Après">
+				<button class="hb-btn icon quiet" disabled={last} onclick={() => onmove?.(1)} aria-label="Later">
 					<MoveRightIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				</button>
-				<button class="hb-btn icon quiet" onclick={() => onresize?.()} aria-label="Changer la taille" title="Taille : {block.size}">
+				<button class="hb-btn icon quiet" onclick={() => onresize?.()} aria-label="Change the size" title="Size: {block.size}">
 					<Maximize2Icon class="size-3.5" color={ink.muted} data-n={n()} />
 				</button>
-				<button class="hb-btn icon quiet" onclick={() => onremove?.()} aria-label="Retirer le bloc">
+				<button class="hb-btn icon quiet" onclick={() => onremove?.()} aria-label="Remove the block">
 					<XIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				</button>
 			</span>
@@ -168,12 +168,12 @@
 			{#if !preview}
 				<p class="hb-hint">…</p>
 			{:else if preview.error}
-				<p class="hb-hint">Pas d'aperçu : {preview.error}</p>
+				<p class="hb-hint">No preview: {preview.error}</p>
 			{:else if !preview.exists}
-				<p class="hb-hint">{m.target} n'existe plus.</p>
+				<p class="hb-hint">{m.target} no longer exists.</p>
 			{:else if preview.dir}
 				{#if (preview.entries ?? []).length === 0}
-					<p class="hb-hint">Dossier vide.</p>
+					<p class="hb-hint">Empty folder.</p>
 				{/if}
 				<ul class="liste">
 					{#each (preview.entries ?? []).slice(0, lignes) as e (e.name)}
@@ -189,11 +189,11 @@
 					{/each}
 				</ul>
 				{#if (preview.total ?? 0) > lignes}
-					<p class="hb-hint">et {(preview.total ?? 0) - lignes} de plus</p>
+					<p class="hb-hint">and {(preview.total ?? 0) - lignes} more</p>
 				{/if}
 			{:else if typeof preview.text === 'string'}
 				{#if preview.text.trim() === ''}
-					<p class="hb-hint">Vide pour l'instant.</p>
+					<p class="hb-hint">Empty for now.</p>
 				{/if}
 				<div class="note">
 					{#each noteLines(preview.text, lignes) as l, i (i)}
@@ -201,30 +201,30 @@
 					{/each}
 				</div>
 			{:else}
-				<p class="hb-hint">{taille(preview.size ?? 0)} · modifié {quand(preview.modified_ms, now)}</p>
+				<p class="hb-hint">{taille(preview.size ?? 0)} · modified {quand(preview.modified_ms, now)}</p>
 			{/if}
 		{:else if m && (m.kind === 'app' || m.kind === 'view')}
 			<button class="ouvrir" onclick={() => m && onopen(m)}>
 				<AppIcon id={m.target.split('#')[0]} kind="app" />
 				<span class="flex min-w-0 flex-col text-left">
 					<span class="nom fort">{titre}</span>
-					<span class="hb-hint">Ouvrir dans ce hub</span>
+					<span class="hb-hint">Open in this hub</span>
 				</span>
 			</button>
 		{:else if m && m.kind === 'agent'}
 			{@const siens = threads.filter((t) => t.agent === m?.target)}
 			<p class="hb-text">
 				{#if siens.filter(vivant).length > 0}
-					{siens.filter(vivant).length} thread(s) en cours dans ce hub.
+					{siens.filter(vivant).length} thread(s) running in this hub.
 				{:else if siens.length > 0}
-					{siens.length} thread(s) dans ce hub, rien en cours.
+					{siens.length} thread(s) in this hub, nothing running.
 				{:else}
-					Pas encore de thread dans ce hub.
+					No thread in this hub yet.
 				{/if}
 			</p>
 		{:else if block.kind === 'resources'}
 			{#if ressources.length === 0}
-				<p class="hb-hint">Aucun fichier ni aucune note. Ajoute-les avec +, en haut.</p>
+				<p class="hb-hint">No files or notes. Add them with + at the top.</p>
 			{/if}
 			<ul class="liste">
 				{#each ressources as r (r.kind + r.target)}
@@ -243,7 +243,7 @@
 			</ul>
 		{:else if block.kind === 'apps'}
 			{#if apps.length === 0}
-				<p class="hb-hint">Aucune app dans ce hub.</p>
+				<p class="hb-hint">No apps in this hub.</p>
 			{/if}
 			<div class="apps">
 				{#each apps as a (a.target)}
@@ -255,7 +255,7 @@
 			</div>
 		{:else if block.kind === 'agents'}
 			{#if agents.length === 0}
-				<p class="hb-hint">Aucun agent n'a encore travaillé ici.</p>
+				<p class="hb-hint">No agent has worked here yet.</p>
 			{/if}
 			<ul class="liste">
 				{#each agents as a (a)}
@@ -263,15 +263,15 @@
 					<li class="ligne">
 						<AppIcon id={a} kind="agent" size="xs" />
 						<span class="nom">{agentName(a) ?? a}</span>
-						<span class="quand">{siens > 0 ? `${siens} en cours` : ''}</span>
+						<span class="quand">{siens > 0 ? `${siens} running` : ''}</span>
 					</li>
 				{/each}
 			</ul>
 		{:else if block.kind === 'threads'}
 			{#if threads.length === 0}
 				<p class="hb-hint">
-					Aucun thread pour l'instant. Demande quelque chose en bas : Hubio confiera le travail à l'agent
-					qui convient, dans ce hub.
+					No threads yet. Ask for something below: Hubio will hand the work to the right agent, in
+					this hub.
 				</p>
 			{/if}
 			<ul class="liste">
@@ -293,7 +293,7 @@
 					<AccordRow
 						request={p}
 						{agentName}
-						label={m?.kind === 'file' && preview?.dir && (p.tool === 'fs_write' || p.tool === 'fs_move') ? 'ajout' : 'accord'}
+						label={m?.kind === 'file' && preview?.dir && (p.tool === 'fs_write' || p.tool === 'fs_move') ? 'addition' : 'approval'}
 						inHub={hub.tasks.some((t) => t.id === p.task)}
 						{onresolve}
 						onopen={onthread}

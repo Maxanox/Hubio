@@ -74,7 +74,7 @@
 			{#if vue}
 				<AgentView noeud={vue} {onthread} />
 			{:else if !m.complet && streaming}
-				<p class="vue-attente"><span class="hb-dots"><i></i><i></i><i></i></span> Mise en page…</p>
+				<p class="vue-attente"><span class="hb-dots"><i></i><i></i><i></i></span> Laying out…</p>
 			{:else}
 				<!-- Mal formée ou trop grosse : seulement son texte. -->
 				<p>{texteSeul(m.source)}</p>

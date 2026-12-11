@@ -89,10 +89,10 @@
 	}
 </script>
 
-<nav class="onglets" aria-label="Ressources du hub" use:glisse={{ actif: '.onglet.actif:not(.plus)' }}>
+<nav class="onglets" aria-label="Hub resources" use:glisse={{ actif: '.onglet.actif:not(.plus)' }}>
 	<div class="gauche">
 		<button class={['onglet', actif({ kind: 'overview' }) && 'actif']} onclick={() => onselect({ kind: 'overview' })}>
-			<LayersIcon class="size-3.5" color={ink.muted} data-n={n()} /> Vue d'ensemble
+			<LayersIcon class="size-3.5" color={ink.muted} data-n={n()} /> Overview
 		</button>
 		{#each ressources as m (memberKey(m))}
 			{@const t = { kind: 'member', key: memberKey(m) } as HubTab}
@@ -106,10 +106,10 @@
 						<AppWindowIcon class="size-3.5" color={ink.muted} data-n={n()} />
 					{/if}
 					<span class="nom">{memberName(m, agentName)}</span>
-					{#if waitingByMember[memberKey(m)]}<span class="point" title="Attend ton accord"></span>{/if}
+					{#if waitingByMember[memberKey(m)]}<span class="point" title="Needs your approval"></span>{/if}
 				</button>
 				{#if arranging}
-					<button class="retirer" onclick={() => onremove(m)} aria-label="Retirer du hub" title="Retirer du hub (rien n'est supprimé)">
+					<button class="retirer" onclick={() => onremove(m)} aria-label="Remove from the hub" title="Remove from the hub (nothing is deleted)">
 						<XIcon class="size-3" color={ink.faint} data-n={n()} />
 					</button>
 				{/if}
@@ -119,13 +119,13 @@
 			{#each agents as m (memberKey(m))}
 				<span class="onglet agent">
 					<span class="libelle">{memberName(m, agentName)}</span>
-					<button class="retirer" onclick={() => onremove(m)} aria-label="Retirer l'agent du hub">
+					<button class="retirer" onclick={() => onremove(m)} aria-label="Remove the agent from the hub">
 						<XIcon class="size-3" color={ink.faint} data-n={n()} />
 					</button>
 				</span>
 			{/each}
 		{/if}
-		<button class={['onglet', 'plus', ajout && 'actif']} onclick={() => (ajout = !ajout)} aria-label="Ranger une ressource dans ce hub" title="Ranger une ressource dans ce hub">
+		<button class={['onglet', 'plus', ajout && 'actif']} onclick={() => (ajout = !ajout)} aria-label="Put a resource in this hub" title="Put a resource in this hub">
 			<PlusIcon class="size-3.5" color={ink.muted} data-n={n()} />
 		</button>
 	</div>
@@ -136,42 +136,42 @@
 			{#if waiting > 0}<span class="point"></span>{/if}
 		</button>
 		<button class={['onglet', actif({ kind: 'activity' }) && 'actif']} onclick={() => onselect({ kind: 'activity' })}>
-			<HistoryIcon class="size-3.5" color={ink.muted} data-n={n()} /> Activité
+			<HistoryIcon class="size-3.5" color={ink.muted} data-n={n()} /> Activity
 		</button>
 		<button class={['hb-btn', arranging ? 'primary' : 'quiet']} onclick={() => onarrange(!arranging)}>
-			{arranging ? 'Terminé' : 'Ranger'}
+			{arranging ? 'Done' : 'Arrange'}
 		</button>
 	</div>
 </nav>
 
 {#if ajout}
 	<form class="ajout" onsubmit={ajouter}>
-		<div class="sortes" role="radiogroup" aria-label="Quoi ranger">
-			{#each [['note', 'Une note'], ['file', 'Un fichier ou dossier'], ['app', 'Une app'], ['agent', 'Un agent']] as [k, label] (k)}
+		<div class="sortes" role="radiogroup" aria-label="What to add">
+			{#each [['note', 'A note'], ['file', 'A file or folder'], ['app', 'An app'], ['agent', 'An agent']] as [k, label] (k)}
 				<button type="button" class={['hb-chip', sorte === k && 'accent']} role="radio" aria-checked={sorte === k} onclick={() => changerSorte(k as HubMember['kind'])}>{label}</button>
 			{/each}
 		</div>
 		{#if sorte === 'app'}
-			<select class="hb-input" bind:value={cible} aria-label="L'app">
+			<select class="hb-input" bind:value={cible} aria-label="The app">
 				{#each apps as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
 			</select>
 		{:else if sorte === 'agent'}
-			<select class="hb-input" bind:value={cible} aria-label="L'agent">
+			<select class="hb-input" bind:value={cible} aria-label="The agent">
 				{#each agentsConnus as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
 			</select>
 		{:else}
 			<input
 				class="hb-input"
 				bind:value={cible}
-				placeholder={sorte === 'note' ? '~/Documents/Notes/Lisbonne.md' : '~/Documents/Lisbonne'}
-				aria-label="Le chemin, sous ~"
+				placeholder={sorte === 'note' ? '~/Documents/Notes/Lisbon.md' : '~/Documents/Lisbon'}
+				aria-label="The path, under ~"
 				autocomplete="off"
 			/>
 		{/if}
-		<button type="submit" class="hb-btn primary" disabled={!cible.trim()}>Ranger ici</button>
-		<button type="button" class="hb-btn quiet" onclick={() => (ajout = false)}>Annuler</button>
+		<button type="submit" class="hb-btn primary" disabled={!cible.trim()}>Add here</button>
+		<button type="button" class="hb-btn quiet" onclick={() => (ajout = false)}>Cancel</button>
 		<p class="hb-hint aide">
-			Ce n'est qu'un lien : rien n'est déplacé ni copié. Un fichier ou une note n'est que dans un seul hub.
+			It's only a link: nothing is moved or copied. A file or note lives in one hub only.
 		</p>
 		{#if erreur}<p class="hb-error aide">{erreur}</p>{/if}
 	</form>

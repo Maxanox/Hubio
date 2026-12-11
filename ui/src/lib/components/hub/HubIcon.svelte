@@ -18,17 +18,17 @@
 	import UsersIcon from '@lucide/svelte/icons/users';
 
 	const mots: [RegExp, typeof LayersIcon][] = [
-		[/voyage|vacances|trip|séjour|sejour|week-end/i, SendIcon],
-		[/client|devis|travail|boulot|mission/i, BriefcaseIcon],
-		[/maison|appart|logement|déménag|demenag/i, HouseIcon],
-		[/projet|code|dev|hubio|appli/i, CodeXmlIcon],
-		[/cours|école|ecole|études|etudes|stage|thèse|these/i, GraduationCapIcon],
-		[/santé|sante|médec|medec|sport/i, HeartPulseIcon],
-		[/impôt|impot|banque|admin|papiers/i, LandmarkIcon],
-		[/facture|budget|compta|dépense|depense/i, ReceiptIcon],
-		[/agenda|planning|événement|evenement|mariage|fête|fete/i, CalendarIcon],
-		[/lecture|livre|écriture|ecriture|roman/i, BookOpenIcon],
-		[/famille|amis|association|équipe|equipe/i, UsersIcon]
+		[/travel|trip|holiday|vacation|weekend|voyage|vacances|séjour|sejour|week-end/i, SendIcon],
+		[/client|quote|work|job|mission|devis|travail|boulot/i, BriefcaseIcon],
+		[/home|house|flat|apartment|moving|maison|appart|logement|déménag|demenag/i, HouseIcon],
+		[/project|code|dev|hubio|app|projet|appli/i, CodeXmlIcon],
+		[/class|course|school|study|studies|thesis|internship|cours|école|ecole|études|etudes|stage|thèse|these/i, GraduationCapIcon],
+		[/health|doctor|medic|sport|gym|santé|sante|médec|medec/i, HeartPulseIcon],
+		[/tax|bank|admin|paperwork|impôt|impot|banque|papiers/i, LandmarkIcon],
+		[/invoice|bill|budget|accounting|expense|facture|compta|dépense|depense/i, ReceiptIcon],
+		[/calendar|agenda|planning|event|wedding|party|événement|evenement|mariage|fête|fete/i, CalendarIcon],
+		[/reading|book|writing|novel|lecture|livre|écriture|ecriture|roman/i, BookOpenIcon],
+		[/family|friends|club|team|famille|amis|association|équipe|equipe/i, UsersIcon]
 	];
 
 	let numero = 0;

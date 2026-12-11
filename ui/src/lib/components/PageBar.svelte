@@ -11,7 +11,7 @@
 </script>
 
 <header class="hb-bar">
-	<a class="hb-btn quiet" href={resolve('/')}><ArrowLeftIcon class="size-3.5" color={ink.muted} /> Accueil</a>
+	<a class="hb-btn quiet" href={resolve('/')}><ArrowLeftIcon class="size-3.5" color={ink.muted} /> Home</a>
 	<span class="hb-bar-title">{title}</span>
 	{#if note}<span class="truncate">{note}</span>{/if}
 	<span class="hb-bar-spacer"></span>

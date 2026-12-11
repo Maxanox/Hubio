@@ -29,7 +29,7 @@ const GENRES: Record<NomObjet, string> = {
 	Hub: 'hub',
 	App: 'app',
 	Agent: 'agent',
-	File: 'fichier'
+	File: 'file'
 };
 
 /** Les mentions choisies, par nom affiché : de quoi encoder à l'envoi. */

@@ -88,7 +88,7 @@ async function call<T>(method: string, params?: unknown): Promise<T> {
 	const query = params === undefined ? '' : '?params=' + encodeURIComponent(JSON.stringify(params));
 	const response = await fetch('hubio://core/' + method + query);
 	const body = await response.json();
-	if (!body.ok) throw new CoreError(body.error ?? 'erreur inconnue');
+	if (!body.ok) throw new CoreError(body.error ?? 'unknown error');
 	return body.result as T;
 }
 
@@ -255,28 +255,28 @@ export function proposal(p: PendingRequest): string {
 	switch (p.tool) {
 		case 'fs_write':
 		case 'fs_save':
-			return `${s('path') ? 'Écrire ' + nom(s('path')) : 'Écrire un fichier'}`;
+			return `${s('path') ? 'Write ' + nom(s('path')) : 'Write a file'}`;
 		case 'fs_move':
-			return s('from') ? `Déplacer ${nom(s('from'))}` : 'Déplacer un fichier';
+			return s('from') ? `Move ${nom(s('from'))}` : 'Move a file';
 		case 'fs_mkdir':
-			return s('path') ? `Créer le dossier ${nom(s('path'))}` : 'Créer un dossier';
+			return s('path') ? `Create the folder ${nom(s('path'))}` : 'Create a folder';
 		case 'fs_trash':
 		case 'fs_delete':
-			return s('path') ? `Mettre ${nom(s('path'))} à la corbeille` : 'Mettre à la corbeille';
+			return s('path') ? `Move ${nom(s('path'))} to the trash` : 'Move to the trash';
 		case 'plan_propose': {
 			const n = Array.isArray(a.steps) ? a.steps.length : 0;
-			return `Un plan de ${n} action${n > 1 ? 's' : ''}`;
+			return `A plan of ${n} action${n > 1 ? 's' : ''}`;
 		}
 		case 'hub_add':
-			return `Ranger ${nom(s('target'))} dans ce hub`;
+			return `Put ${nom(s('target'))} in this hub`;
 		case 'hub_remove':
-			return `Retirer ${nom(s('target'))} de ce hub`;
+			return `Remove ${nom(s('target'))} from this hub`;
 		case 'hub_update':
-			return Array.isArray(a.blocks) ? "Ranger la vue d'ensemble" : 'Modifier ce hub';
+			return Array.isArray(a.blocks) ? 'Arrange the overview' : 'Edit this hub';
 		case 'hub_attach_task':
-			return 'Rattacher une tâche à ce hub';
+			return 'Attach a task to this hub';
 		case 'task_delegate':
-			return s('description') || 'Lancer un thread';
+			return s('description') || 'Start a thread';
 		default:
 			return p.reason;
 	}
@@ -288,9 +288,9 @@ export function quand(ms: number | undefined, now = new Date()): string {
 	const d = new Date(ms);
 	const jour = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
 	const ecart = Math.round((jour(now) - jour(d)) / 86_400_000);
-	if (ecart === 0) return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-	if (ecart === 1) return 'hier';
-	return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+	if (ecart === 0) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+	if (ecart === 1) return 'yesterday';
+	return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
 /** Les lignes d'une note à montrer dans un bloc : sans la mise en forme Markdown. */

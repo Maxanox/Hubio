@@ -179,7 +179,7 @@ export function newThread(): Thread {
 
 function tokens(path: string): string[] {
 	if (path === '') return [];
-	if (!path.startsWith('/')) throw new Error(`chemin invalide : ${path}`);
+	if (!path.startsWith('/')) throw new Error(`invalid path: ${path}`);
 	return path
 		.slice(1)
 		.split('/')
@@ -200,7 +200,7 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
 		let parent = root as Record<string, unknown> | unknown[];
 		for (const t of path) {
 			const next = Array.isArray(parent) ? parent[Number(t)] : parent?.[t];
-			if (next === undefined || next === null) throw new Error(`chemin introuvable : ${op.op} ${op.path}`);
+			if (next === undefined || next === null) throw new Error(`path not found: ${op.op} ${op.path}`);
 			parent = next as Record<string, unknown> | unknown[];
 		}
 		if (Array.isArray(parent)) {
@@ -209,7 +209,7 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
 			else if (op.op === 'remove') parent.splice(i, 1);
 			else parent[i] = op.value;
 		} else {
-			if (op.op !== 'add' && !(last in parent)) throw new Error(`chemin introuvable : ${op.path}`);
+			if (op.op !== 'add' && !(last in parent)) throw new Error(`path not found: ${op.path}`);
 			if (op.op === 'remove') delete parent[last];
 			else parent[last] = op.value;
 		}
@@ -251,7 +251,7 @@ export function applyEvent(thread: Thread, e: HubioEvent): Thread {
 			thread.state = e.snapshot;
 			break;
 		case 'state_delta':
-			if (!thread.state) throw new Error('delta reçu avant l’état');
+			if (!thread.state) throw new Error('delta received before the state');
 			thread.state = applyPatch(thread.state, e.delta);
 			if (e.delta.some((op) => op.path === '/todo' || op.path.startsWith('/todo/'))) poserTodo(thread);
 			// Une question nouvelle prend place dans le fil ; sa réponse s'y lit ensuite.

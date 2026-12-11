@@ -25,28 +25,28 @@
 	const etat = $derived(
 		attend
 			? question
-				? 'attend ta réponse'
-				: 'attend ton accord'
+				? 'needs your answer'
+				: 'needs your approval'
 			: task.state === 'done'
-				? 'terminé'
+				? 'done'
 				: task.state === 'failed'
-					? 'échec'
+					? 'failed'
 					: task.state === 'cancelled'
-						? 'arrêté'
+						? 'stopped'
 						: task.suspended === 'paused'
-							? 'en pause'
+							? 'paused'
 							: task.suspended === 'budget'
-								? 'budget épuisé'
+								? 'budget used up'
 								: ''
 	);
 </script>
 
-<button class={['note', attend && 'attend']} onclick={() => onopen(task.id)} title={agent ? `Ouvrir le thread (${agent})` : 'Ouvrir le thread'}>
+<button class={['note', attend && 'attend']} onclick={() => onopen(task.id)} title={agent ? `Open the thread (${agent})` : 'Open the thread'}>
 	<span class="coude" aria-hidden="true"></span>
 	<span class="titre">{task.description}</span>
 	{#if vivant && task.todo?.length}
 		<!-- Un point par tâche du thread : faites, en cours (il sautille), à venir. -->
-		<span class="taches" title="{faites} tâche(s) sur {task.todo.length}">
+		<span class="taches" title="{faites} of {task.todo.length} task(s)">
 			{#each task.todo as t, i (i)}
 				<i class={[t.status, t.status === 'in_progress' && !task.suspended && 'hb-hop']}></i>
 			{/each}

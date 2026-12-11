@@ -47,49 +47,49 @@
 	const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 </script>
 
-<section class="flex flex-col gap-3" aria-label="Tes hubs">
+<section class="flex flex-col gap-3" aria-label="Your hubs">
 	<header class="entete">
-		<h2 class="hb-label">Tes hubs</h2>
+		<h2 class="hb-label">Your hubs</h2>
 		<button class="hb-btn quiet" onclick={ouvrir}>
-			<PlusIcon class="size-3.5" color={ink.muted} data-n={n()} /> Nouveau
+			<PlusIcon class="size-3.5" color={ink.muted} data-n={n()} /> New
 		</button>
 	</header>
 
 	{#if creation}
 		<form class="hb-card creation" onsubmit={creer}>
 			<label class="hb-field">
-				<span class="hb-label">Nom du hub</span>
+				<span class="hb-label">Hub name</span>
 				<input
 					bind:this={champ}
 					bind:value={nom}
 					class="hb-input"
-					placeholder="Voyage à Lisbonne"
+					placeholder="Trip to Lisbon"
 					maxlength="80"
 					autocomplete="off"
 				/>
 			</label>
 			<label class="hb-field">
-				<span class="hb-label">En deux mots (facultatif)</span>
+				<span class="hb-label">In a few words (optional)</span>
 				<input
 					bind:value={description}
 					class="hb-input"
-					placeholder="12 au 16 mars, budget 900 €"
+					placeholder="March 12 to 16, €900 budget"
 					maxlength="500"
 					autocomplete="off"
 				/>
 			</label>
 			{#if erreur}<p class="hb-error">{erreur}</p>{/if}
 			<div class="flex gap-2">
-				<button type="submit" class="hb-btn primary" disabled={!nom.trim()}>Créer le hub</button>
-				<button type="button" class="hb-btn quiet" onclick={() => (creation = false)}>Annuler</button>
+				<button type="submit" class="hb-btn primary" disabled={!nom.trim()}>Create the hub</button>
+				<button type="button" class="hb-btn quiet" onclick={() => (creation = false)}>Cancel</button>
 			</div>
 		</form>
 	{/if}
 
 	{#if hubs.length === 0 && !creation}
 		<p class="vide">
-			Un hub rassemble ce qui sert à une même chose : un voyage, un projet, un dossier. Ses fichiers,
-			ses notes, ses apps et ses agents y vivent ensemble.
+			A hub gathers what serves one purpose: a trip, a project, a case. Its files, notes, apps
+			and agents live there together.
 		</p>
 	{/if}
 
@@ -104,18 +104,18 @@
 							{#if h.description}<span class="description">{h.description}</span>{/if}
 						</span>
 						{#if attente[h.id]}
-							<span class="hb-chip warn accord"><span class="point"></span>{pluriel(attente[h.id], 'accord')}</span>
+							<span class="hb-chip warn accord"><span class="point"></span>{pluriel(attente[h.id], 'approval')}</span>
 						{/if}
 					</span>
 					<span class="meta">
 						{pluriel(h.members, 'ressource')}
 						<span class="sep">·</span>
 						{#if h.live_tasks > 0}
-							{h.live_tasks} en cours
+							{h.live_tasks} running
 						{:else if h.tasks > 0}
-							{pluriel(h.tasks, 'tâche')}, rien en cours
+							{pluriel(h.tasks, 'task')}, nothing running
 						{:else}
-							aucune tâche
+							no tasks
 						{/if}
 					</span>
 				</a>

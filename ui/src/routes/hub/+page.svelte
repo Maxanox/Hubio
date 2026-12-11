@@ -87,7 +87,7 @@
 			appInfos = memo.apps = await core.listApps();
 			appsLues = true;
 		} catch (e) {
-			erreur = `Apps : ${(e as Error).message}`;
+			erreur = `Apps: ${(e as Error).message}`;
 		}
 	}
 	let tasks: Task[] = $state(memo.tasks);
@@ -230,7 +230,7 @@
 			// Le hub a changé pendant la lecture : ces données sont périmées.
 			if (pour !== id) return;
 			introuvable = '';
-			if (erreur.startsWith('Lecture : ')) erreur = '';
+			if (erreur.startsWith('Reading: ')) erreur = '';
 			if (change('hub', h)) {
 				const avant = hub?.members.length;
 				hub = h;
@@ -250,7 +250,7 @@
 			const msg = (e as Error).message;
 			if (pour !== id) return;
 			if (/inconnu/.test(msg)) introuvable = msg;
-			else erreur = 'Lecture : ' + msg;
+			else erreur = 'Reading: ' + msg;
 		}
 	}
 
@@ -544,8 +544,8 @@
 		};
 	});
 
-	const date = $derived(now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }));
-	const heure = $derived(now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
+	const date = $derived(now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }));
+	const heure = $derived(now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
 	const tacheOuverte = $derived(tasks.find((t) => t.id === ouvert));
 	const enCoursHub = $derived(parts.threads.filter((t) => t.state === 'running').length);
 	const pendingTotal = $derived(pending.length);
@@ -553,7 +553,7 @@
 	/** Ce que « Ajouter un bloc » propose : les sortes, puis chaque membre. */
 	const choixBlocs = $derived([
 		['threads', 'Threads'],
-		['resources', 'Fichiers et notes'],
+		['resources', 'Files and notes'],
 		['apps', 'Apps'],
 		['agents', 'Agents'],
 		...(hub?.members ?? []).map((m) => [`member:${m.kind}|${m.target}`, memberName(m, nom)])
@@ -564,30 +564,30 @@
 		const membre = (ev.member as HubMember | undefined)?.target ?? '';
 		switch (ev.type) {
 			case 'hub_created':
-				return 'a créé le hub';
+				return 'created the hub';
 			case 'hub_updated':
-				return ev.blocks !== null && ev.blocks !== undefined ? "a rangé la vue d'ensemble" : 'a modifié le hub';
+				return ev.blocks !== null && ev.blocks !== undefined ? 'arranged the overview' : 'edited the hub';
 			case 'hub_member_added':
-				return `a rangé ${membre} ici`;
+				return `put ${membre} here`;
 			case 'hub_member_removed':
-				return `a retiré ${membre}`;
+				return `removed ${membre}`;
 			case 'hub_granted':
-				return `a donné un accord dans ce hub : ${ev.capability ?? ''}`;
+				return `granted approval in this hub: ${ev.capability ?? ''}`;
 			case 'hub_revoked':
-				return `a retiré un accord : ${ev.capability ?? ''}`;
+				return `revoked an approval: ${ev.capability ?? ''}`;
 			case 'task_created':
-				return `a lancé la tâche #${ev.task}`;
+				return `started task #${ev.task}`;
 			case 'task_completed':
-				return `a terminé la tâche #${ev.task}`;
+				return `finished task #${ev.task}`;
 			case 'task_hub_set':
-				return `a mis la tâche #${ev.task} dans ce hub`;
+				return `put task #${ev.task} in this hub`;
 			case 'decision':
 			case 'resolved':
-				return `a répondu à une demande (${ev.decision ?? ev.resolution ?? ''})`;
+				return `answered a request (${ev.decision ?? ev.resolution ?? ''})`;
 			case 'capability_requested':
-				return `demande ${ev.capability ?? 'un accord'}`;
+				return `requested ${ev.capability ?? 'an approval'}`;
 			case 'tool_called':
-				return `appelle ${ev.tool ?? 'un outil'}`;
+				return `called ${ev.tool ?? 'a tool'}`;
 			default:
 				return String(ev.type).replaceAll('_', ' ');
 		}
@@ -609,15 +609,15 @@
 		</div>
 		<div class="horloge"><span>{date}</span><span class="heure">{heure}</span></div>
 		<div class="flex items-center justify-end gap-0.5">
-			<a class="pastille" href={resolve('/agents')} title="Threads en cours dans ce hub">
+			<a class="pastille" href={resolve('/agents')} title="Threads running in this hub">
 				<BotIcon class="size-3.5" color={ink.muted} data-n={n()} />
-				<span class="tabular-nums">{enCoursHub} en cours</span>
+				<span class="tabular-nums">{enCoursHub} running</span>
 			</a>
 			<a
 				class={['pastille', pendingTotal > 0 && 'alerte']}
 				href={resolve('/')}
 				onclick={voirThreads}
-				title={pendingTotal > 0 ? `${pendingTotal} demande(s) d'accord, tous hubs confondus` : 'Aucune demande en attente'}
+				title={pendingTotal > 0 ? `${pendingTotal} approval request(s), across all hubs` : 'No pending requests'}
 			>
 				{#if pendingTotal > 0}
 					<BellRingIcon class="size-3.5" color={ink.warn} data-n={n()} />
@@ -631,8 +631,8 @@
 
 	{#if !id || introuvable}
 		<div class="perdu">
-			<p class="hb-heading">Ce hub n'existe pas, ou plus.</p>
-			<a class="hb-btn" href={resolve('/')}>Revenir aux hubs</a>
+			<p class="hb-heading">This hub doesn't exist, or no longer does.</p>
+			<a class="hb-btn" href={resolve('/')}>Back to hubs</a>
 		</div>
 	{:else if hub}
 		<HubTabs
@@ -658,23 +658,23 @@
 					{#if arranging}
 						<div class="rangement">
 							<p class="hb-text">
-								Range la vue d'ensemble : déplace, agrandis ou retire les blocs. Elle est gardée dans le hub ;
-								un agent peut aussi la ranger, avec ton accord.
+								Arrange the overview: move, enlarge or remove blocks. It's saved in the hub; an agent can
+								arrange it too, with your approval.
 							</p>
-							<select class="hb-input" bind:value={nouveauBloc} aria-label="Bloc à ajouter">
+							<select class="hb-input" bind:value={nouveauBloc} aria-label="Block to add">
 								{#each choixBlocs as [v, label] (v)}<option value={v}>{label}</option>{/each}
 							</select>
-							<button class="hb-btn" onclick={ajouterBloc}>Ajouter le bloc</button>
+							<button class="hb-btn" onclick={ajouterBloc}>Add the block</button>
 							{#if hub.blocks}
-								<button class="hb-btn quiet" onclick={() => ranger([])}>Revenir au gabarit</button>
+								<button class="hb-btn quiet" onclick={() => ranger([])}>Back to the template</button>
 							{/if}
 							<span class="flex-1"></span>
 							{#if confirmerSuppression}
-								<span class="hb-hint">Le hub disparaît ; ses fichiers, apps et agents restent.</span>
-								<button class="hb-btn danger" onclick={supprimerHub}>Supprimer « {hub.name} »</button>
-								<button class="hb-btn quiet" onclick={() => (confirmerSuppression = false)}>Annuler</button>
+								<span class="hb-hint">The hub goes away; its files, apps and agents stay.</span>
+								<button class="hb-btn danger" onclick={supprimerHub}>Delete “{hub.name}”</button>
+								<button class="hb-btn quiet" onclick={() => (confirmerSuppression = false)}>Cancel</button>
 							{:else}
-								<button class="hb-btn quiet" onclick={() => (confirmerSuppression = true)}>Supprimer ce hub</button>
+								<button class="hb-btn quiet" onclick={() => (confirmerSuppression = true)}>Delete this hub</button>
 							{/if}
 						</div>
 					{/if}
@@ -702,8 +702,8 @@
 					</div>
 					{#if hub.members.length === 0}
 						<p class="hb-hint debut">
-							Ce hub est vide. Range-y une note, un dossier ou une app avec +, en haut, ou demande à Hubio en bas
-							(« range mes billets de Lisbonne dans ce hub »).
+							This hub is empty. Add a note, a folder or an app with + at the top, or ask Hubio below
+							(“put my Lisbon tickets in this hub”).
 						</p>
 					{/if}
 				{:else if tab.kind === 'member' && membreOnglet && !appOnglet}
@@ -715,7 +715,7 @@
 								<h1 class="hb-title">{memberName(membreOnglet, nom)}</h1>
 								<p class="hb-hint hb-mono">{membreOnglet.target}</p>
 							</div>
-							<button class="hb-btn quiet" onclick={() => membreOnglet && retirer(membreOnglet)}>Retirer du hub</button>
+							<button class="hb-btn quiet" onclick={() => membreOnglet && retirer(membreOnglet)}>Remove from the hub</button>
 						</div>
 						{#each siens as x (x.request)}
 							<AccordRow request={x} agentName={nom} inHub={hub.tasks.some((t) => t.id === x.task)} onresolve={resoudre} onopen={(t) => (ouvert = t)} />
@@ -723,9 +723,9 @@
 						{#if !p}
 							<p class="hb-hint">…</p>
 						{:else if p.error}
-							<p class="hb-text">Pas d'aperçu : {p.error}</p>
+							<p class="hb-text">No preview: {p.error}</p>
 						{:else if !p.exists}
-							<p class="hb-text">Ce fichier n'existe plus. Tu peux le retirer du hub.</p>
+							<p class="hb-text">This file no longer exists. You can remove it from the hub.</p>
 						{:else if p.dir}
 							<ul class="entrees">
 								{#each p.entries ?? [] as e (e.name)}
@@ -737,7 +737,7 @@
 								{/each}
 							</ul>
 							{#if (p.total ?? 0) > (p.entries?.length ?? 0)}
-								<p class="hb-hint">Les {p.entries?.length} plus récents sur {p.total}.</p>
+								<p class="hb-hint">The {p.entries?.length} most recent of {p.total}.</p>
 							{/if}
 						{:else if typeof p.text === 'string'}
 							<div class="texte">
@@ -745,14 +745,14 @@
 									<p class={[l.titre && 'sous-titre']}>{l.texte}</p>
 								{/each}
 							</div>
-							{#if p.truncated}<p class="hb-hint">Début du fichier seulement.</p>{/if}
+							{#if p.truncated}<p class="hb-hint">Start of the file only.</p>{/if}
 						{:else}
-							<p class="hb-text">Pas d'aperçu pour ce fichier ({p.size} octets).</p>
+							<p class="hb-text">No preview for this file ({p.size} bytes).</p>
 						{/if}
 					</div>
 				{:else if appOnglet}
 					<div class="attente-app">
-						<p class="hb-hint">{nom(appOnglet)} s'ouvre ici…</p>
+						<p class="hb-hint">Opening {nom(appOnglet)} here…</p>
 					</div>
 				{:else if tab.kind === 'threads'}
 					<div class="hb-column hb-enter" data-boite>
@@ -765,7 +765,7 @@
 						/>
 						{#if autresDemandes.length > 0}
 							<div class="flex flex-col gap-2">
-								<h2 class="hb-label">Autres demandes de ce hub</h2>
+								<h2 class="hb-label">Other requests in this hub</h2>
 								{#each autresDemandes as x (x.request)}
 									<AccordRow request={x} agentName={nom} inHub={hub.tasks.some((t) => t.id === x.task)} onresolve={resoudre} onopen={(t) => (ouvert = t)} />
 								{/each}
@@ -775,18 +775,18 @@
 				{:else if tab.kind === 'activity'}
 					<div class="hb-column hb-enter" data-boite>
 						<div>
-							<h1 class="hb-heading">Activité de « {hub.name} »</h1>
-							<p class="hb-hint">Ce qui s'est passé dans ce hub, le plus récent d'abord (journal d'audit).</p>
+							<h1 class="hb-heading">Activity in “{hub.name}”</h1>
+							<p class="hb-hint">What happened in this hub, newest first (audit log).</p>
 						</div>
 						<ul class="activite">
 							{#each audit as e (e.seq)}
 								<li>
 									<span class="quand">{quand(e.ts_ms, now)}</span>
-									<span class="qui">{e.actor === 'user' ? 'Toi' : (nom(e.actor) ?? e.actor)}</span>
+									<span class="qui">{e.actor === 'user' ? 'You' : (nom(e.actor) ?? e.actor)}</span>
 									<span class="quoi">{decrire(e)}</span>
 								</li>
 							{:else}
-								<li class="hb-hint">Rien pour l'instant.</li>
+								<li class="hb-hint">Nothing yet.</li>
 							{/each}
 						</ul>
 					</div>
@@ -811,7 +811,7 @@
 							tag: 'File' as const,
 							id: m.target,
 							label: m.target.split('/').filter(Boolean).pop() ?? m.target,
-							genre: m.kind === 'note' ? 'note' : 'fichier'
+							genre: m.kind === 'note' ? 'note' : 'file'
 						}))}
 				agentName={nom}
 				onsend={demander}
@@ -834,8 +834,8 @@
 					style={boite ? `left: ${Math.round(boite.x + boite.width / 2)}px` : undefined}
 				>
 					<BellIcon class="size-3.5" color={ink.warn} data-n={n()} />
-					{enAttente.length === 1 ? '1 chose attend' : `${enAttente.length} choses attendent`} ton accord dans ce hub
-					<button class="hb-btn" onclick={() => choisir({ kind: 'threads' })}>Tout passer en revue</button>
+					{enAttente.length === 1 ? '1 thing needs' : `${enAttente.length} things need`} your approval in this hub
+					<button class="hb-btn" onclick={() => choisir({ kind: 'threads' })}>Review them all</button>
 				</div>
 			{/if}
 		{/if}

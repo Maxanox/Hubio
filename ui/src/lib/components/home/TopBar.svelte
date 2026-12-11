@@ -60,9 +60,9 @@
 	});
 
 	const date = $derived(
-		now.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
+		now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 	);
-	const heure = $derived(now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
+	const heure = $derived(now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
 
 	const reseau = $derived(
 		!system
@@ -70,8 +70,8 @@
 			: system.network.kind === 'wifi'
 				? `Wi-Fi (${system.network.interface})`
 				: system.network.kind === 'ethernet'
-					? `Câble (${system.network.interface})`
-					: 'Hors ligne'
+					? `Wired (${system.network.interface})`
+					: 'Offline'
 	);
 </script>
 
@@ -84,7 +84,7 @@
 			<AppIcon id={app.id} kind="app" size="xs" />
 			<span class="nom app">{app.name}</span>
 		{:else if section}
-			<nav class="sections" aria-label="Pages d'entrée" use:glisse={{ actif: 'a.actif', cle: 'sections' }}>
+			<nav class="sections" aria-label="Main pages" use:glisse={{ actif: 'a.actif', cle: 'sections' }}>
 				<a href={resolve('/')} class={[section === 'hubs' && 'actif']}>Hubs</a>
 				<a href={resolve('/apps')} class={[section === 'apps' && 'actif']}>Apps</a>
 			</nav>
@@ -100,10 +100,10 @@
 	</div>
 
 	<div class="flex items-center justify-end gap-0.5">
-		<a href={resolve('/components')} class="pastille" title="Composants : apps, agents et services">
+		<a href={resolve('/components')} class="pastille" title="Components: apps, agents and services">
 			<BlocksIcon class="size-3.5" color={ink.muted} />
 		</a>
-		<a href={resolve('/agents')} class="pastille" title="Threads en cours (activité et journal d'audit)">
+		<a href={resolve('/agents')} class="pastille" title="Running threads (activity and audit log)">
 			<BotIcon class="size-3.5" color={ink.muted} />
 			<Compteur valeur={running} />
 		</a>
@@ -111,7 +111,7 @@
 			href={resolve('/')}
 			onclick={voirThreads}
 			class={['pastille', pending > 0 && 'alerte']}
-			title={pending > 0 ? `${pending} demande(s) d'approbation` : 'Aucune demande en attente'}
+			title={pending > 0 ? `${pending} approval request(s)` : 'No pending requests'}
 		>
 			{#if pending > 0}
 				<span class={['inline-flex', sonne && 'hb-nudge']} onanimationend={() => (sonne = false)}>
@@ -122,7 +122,7 @@
 				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
 		</a>
-		<a href={resolve('/settings')} class="pastille" title="Réglages (modèles, clé du nuage)">
+		<a href={resolve('/settings')} class="pastille" title="Settings (models, cloud key)">
 			<SettingsIcon class="size-3.5" color={ink.muted} />
 		</a>
 		{#if system}
@@ -137,7 +137,7 @@
 			</span>
 			{#if system.battery}
 				{@const b = system.battery}
-				<span class="pastille" title={b.charging ? 'En charge' : 'Sur batterie'}>
+				<span class="pastille" title={b.charging ? 'Charging' : 'On battery'}>
 					{#if b.charging}
 						<BatteryChargingIcon class="size-3.5" color={ink.ok} />
 					{:else if b.percent > 60}

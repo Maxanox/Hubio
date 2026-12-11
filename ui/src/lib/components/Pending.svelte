@@ -37,23 +37,23 @@
 <section class="flex flex-col gap-2">
 	<h2 class="hb-label titre">
 		{#if pending.length > 0}<span class="point"></span>{/if}
-		À approuver
+		Needs your approval
 		{#if pending.length > 0}<span class="compte">{pending.length}</span>{/if}
 	</h2>
 	{#if pending.length === 0}
-		<p class="hb-hint px-2">Rien ne t’attend.</p>
+		<p class="hb-hint px-2">Nothing is waiting for you.</p>
 	{/if}
 	{#each pending as p (p.request)}
 		<article class="hb-card carte">
-			<p class="hb-hint">{agentName(p.component) ?? p.component} demande ton accord</p>
+			<p class="hb-hint">{agentName(p.component) ?? p.component} asks for your approval</p>
 			<p class="raison">{p.reason}</p>
 			{#if p.labels?.untrusted}
 				<p class="hb-error">
-					Attention : cette tâche a lu du contenu non fiable ({p.untrusted_from ?? '?'}). Vérifie que
-					l'action correspond bien à ce que tu as demandé.
+					Careful: this task read untrusted content ({p.untrusted_from ?? '?'}). Check that the
+					action really matches what you asked for.
 				</p>
 			{:else if p.labels?.private}
-				<p class="hb-hint">Tâche privée : ses données ne sortent pas de la machine.</p>
+				<p class="hb-hint">Private task: its data doesn't leave this machine.</p>
 			{/if}
 			{#if p.tool === 'plan_propose' && Array.isArray(p.arguments?.steps)}
 				<!-- Numéros écrits à la main : Servo affiche « 0. » à chaque ligne d'une liste numérotée. -->
@@ -66,25 +66,25 @@
 					{/each}
 				</ol>
 				<p class="hb-hint">
-					Approuver le plan autorise ces actions, à l'identique, une fois chacune. Toute autre action
-					redemandera.
+					Approving the plan allows exactly these actions, once each. Any other action will ask
+					again.
 				</p>
 			{:else}
 				<p class="hb-hint hb-mono break-all">{p.capability}</p>
 			{/if}
 			<div class="flex flex-wrap gap-1.5 pt-1">
 				<button class="hb-btn primary" onclick={() => resolve(p.request, 'once')}>
-					<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Autoriser
+					<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Allow
 				</button>
 				<button
 					class="hb-btn"
-					title="Autoriser aussi les demandes identiques jusqu'à la fin de la tâche"
+					title="Also allow identical requests until the task ends"
 					onclick={() => resolve(p.request, 'for_task')}
 				>
-					<CheckCheckIcon class="size-3.5" color={ink.text} /> Pour la tâche
+					<CheckCheckIcon class="size-3.5" color={ink.text} /> For the task
 				</button>
 				<button class="hb-btn quiet" onclick={() => resolve(p.request, 'deny')}>
-					<XIcon class="size-3.5" color={ink.muted} /> Refuser
+					<XIcon class="size-3.5" color={ink.muted} /> Deny
 				</button>
 			</div>
 		</article>

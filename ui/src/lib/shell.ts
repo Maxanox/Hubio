@@ -61,7 +61,7 @@ async function call(action: string, id?: string | number, query = ''): Promise<a
 	if (id !== undefined) query = '?id=' + encodeURIComponent(String(id));
 	const response = await fetch('hubio://shell/' + action + query);
 	const body = await response.json();
-	if (!body.ok) throw new ShellError(body.error ?? 'erreur inconnue');
+	if (!body.ok) throw new ShellError(body.error ?? 'unknown error');
 	return body;
 }
 
