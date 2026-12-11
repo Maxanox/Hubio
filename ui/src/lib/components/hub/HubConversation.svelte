@@ -7,6 +7,7 @@
 	// et Hubio reçoit les échanges précédents du hub (voir docs/hubs.md).
 	import type { PendingRequest, Resolution, Task } from '#lib';
 	import { resolve } from '$app/paths';
+	import { untrack } from 'svelte';
 	import Echange from '../Echange.svelte';
 	import { lireCommande } from '#lib/commandes.js';
 	import SquareIcon from '@lucide/svelte/icons/square';
@@ -17,6 +18,7 @@
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
 	import { n } from './Block.svelte';
+	import PastillesContexte, { type Pastille } from './PastillesContexte.svelte';
 
 	let {
 		hubName,
@@ -39,7 +41,8 @@
 		modele = '',
 		general = false,
 		texte = $bindable(''),
-		centre = null
+		centre = null,
+		contexte = []
 	}: {
 		hubName: string;
 		exchanges: Exchange[];
@@ -72,6 +75,9 @@
 		/** La boîte du contenu (où l'on lit ou écrit), en pixels de la page :
 		 *  la barre flottante s'y centre, au lieu de toute la largeur. */
 		centre?: { x: number; width: number } | null;
+		/** Le contexte de la conversation (le hub, ce qui y est ouvert…) : des
+		 *  pastilles flottantes en bas du fil, juste au-dessus du champ. */
+		contexte?: Pastille[];
 	} = $props();
 
 	const placement = $derived(
@@ -104,16 +110,38 @@
 	/** La demande à laquelle Hubio travaille : le bouton d'envoi devient « arrêter » tant que le champ est vide. */
 	const enCours = $derived(exchanges.find((e) => e.working && !e.queued));
 
-	// Le fil défile jusqu'au dernier message quand il en arrive un.
+	/** Au-delà de cette distance du bas (en pixels), on a remonté le fil :
+	 *  la réponse qui s'écrit ne le fait plus redescendre, et le bouton
+	 *  pour redescendre apparaît. */
+	const SEUIL = 160;
+	let loin = $state(false);
+	function mesurer() {
+		if (!fil) return;
+		loin = fil.scrollHeight - fil.scrollTop - fil.clientHeight > SEUIL;
+	}
+	function enBas() {
+		if (!fil) return;
+		fil.scrollTop = fil.scrollHeight;
+		loin = false;
+	}
+
+	// Le fil défile jusqu'au dernier message quand il en arrive un : toujours
+	// pour une nouvelle demande ou à l'ouverture, et pendant que la réponse
+	// s'écrit seulement si l'on n'a pas remonté le fil pour relire.
 	const dernier = $derived(
 		exchanges.length === 0
 			? ''
-			: `${exchanges.length}:${exchanges[exchanges.length - 1].reply.length}:${exchanges[exchanges.length - 1].working}`
+			: `${exchanges[exchanges.length - 1].reply.length}:${exchanges[exchanges.length - 1].working}`
 	);
+	let vus = -1;
+	let ouvertAvant = false;
 	$effect(() => {
 		void dernier;
-		void open;
-		if (fil) setTimeout(() => fil && (fil.scrollTop = fil.scrollHeight), 0);
+		const nouveau = exchanges.length !== vus || open !== ouvertAvant;
+		vus = exchanges.length;
+		ouvertAvant = open;
+		const suivre = nouveau || !untrack(() => loin);
+		setTimeout(() => (suivre ? enBas() : mesurer()), 0);
 	});
 
 	function clavier(e: KeyboardEvent) {
@@ -169,7 +197,8 @@
 					<button class="hb-btn quiet" onclick={onclose}>Replier <span class="hb-kbd">Échap</span></button>
 				{/if}
 			</header>
-			<div class="fil" bind:this={fil}>
+			<div class="corps">
+			<div class={['fil', contexte.length > 0 && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
 				{#if inconnue}<p class="vide">Commande inconnue : /{inconnue}. Tape « / » pour voir celles qui existent.</p>{/if}
 				{#if exchanges.length === 0}
 					<p class="vide">
@@ -184,6 +213,8 @@
 				{#each exchanges as ex (ex.task.id)}
 					<Echange {ex} {waiting} {accords} {agentName} {onthread} {onresolve} {onstop} />
 				{/each}
+			</div>
+			<PastillesContexte pastilles={contexte} {loin} onbas={enBas} />
 			</div>
 		</section>
 	{/if}
@@ -292,13 +323,26 @@
 		padding: 0 0.5rem;
 		font-size: var(--hb-text-xs);
 	}
+	/* Le fil et ce qui flotte par-dessus son bas (pastilles, bouton pour redescendre). */
+	.corps {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 auto;
+		min-height: 0;
+	}
 	.fil {
+		flex: 1 1 auto;
 		display: flex;
 		flex-direction: column;
 		gap: 1.25rem;
 		min-height: 0;
 		overflow-y: auto;
 		padding: 1rem;
+	}
+	/* Le dernier message reste lisible au-dessus des pastilles. */
+	.fil.avec-pastilles {
+		padding-bottom: 3.75rem;
 	}
 	.vide {
 		font-size: var(--hb-text-sm);

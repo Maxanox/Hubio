@@ -55,7 +55,11 @@
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
 	import type { Exchange } from '#lib/components/home/HubioChat.svelte';
-	import HubIcon from '#lib/components/hub/HubIcon.svelte';
+	import HubIcon, { iconeDuHub } from '#lib/components/hub/HubIcon.svelte';
+	import type { Pastille } from '#lib/components/hub/PastillesContexte.svelte';
+	import AppWindowIcon from '@lucide/svelte/icons/app-window';
+	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
 	import HubTabs, { type HubTab } from '#lib/components/hub/HubTabs.svelte';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
 	import AccordRow from '#lib/components/hub/AccordRow.svelte';
@@ -550,6 +554,68 @@
 	const enCoursHub = $derived(parts.threads.filter((t) => t.state === 'running').length);
 	const pendingTotal = $derived(pending.length);
 
+	/** Le contexte de la conversation dans ce hub, en pastilles au-dessus du
+	 *  champ : ce que Hubio reçoit avec une demande faite ici (le hub et ce
+	 *  qui y est rangé), ce qui est ouvert, ses threads et ses accords. */
+	const contexte = $derived.by((): Pastille[] => {
+		if (!hub) return [];
+		const h = iconeDuHub(hub.id, hub.name);
+		const p: Pastille[] = [
+			{
+				cle: 'hub',
+				libelle: hub.name,
+				icone: h.icone,
+				encre: h.couleur,
+				titre: 'Ce que tu demandes ici, Hubio le fait dans ce hub (vue d\'ensemble)',
+				onclick: () => choisir({ kind: 'overview' })
+			}
+		];
+		const m = membreOnglet;
+		if (m) {
+			p.push({
+				cle: 'ouvert',
+				libelle: memberName(m, nom),
+				icone: m.kind === 'file' ? FileIcon : m.kind === 'note' ? StickyNoteIcon : AppWindowIcon,
+				titre: 'Ouvert en ce moment dans le hub'
+			});
+		}
+		const fichiers = hub.members.filter((x) => x.kind === 'file' || x.kind === 'note').length;
+		if (fichiers > 0 && !(m && (m.kind === 'file' || m.kind === 'note') && fichiers === 1)) {
+			p.push({
+				cle: 'fichiers',
+				libelle: fichiers === 1 ? '1 fichier' : `${fichiers} fichiers`,
+				icone: FolderIcon,
+				titre: 'Les fichiers et notes du hub (tape @ pour en citer un)',
+				onclick: () => choisir({ kind: 'overview' })
+			});
+		}
+		if (parts.threads.length > 0) {
+			p.push({
+				cle: 'threads',
+				libelle:
+					enCoursHub > 0
+						? `${enCoursHub} en cours`
+						: parts.threads.length === 1
+							? '1 thread'
+							: `${parts.threads.length} threads`,
+				icone: MessagesSquareIcon,
+				titre: 'Les threads de ce hub',
+				onclick: () => choisir({ kind: 'threads' })
+			});
+		}
+		if (enAttente.length > 0) {
+			p.push({
+				cle: 'accords',
+				libelle: enAttente.length === 1 ? '1 accord' : `${enAttente.length} accords`,
+				icone: BellIcon,
+				attention: true,
+				titre: 'Ce qui attend ton accord dans ce hub',
+				onclick: () => choisir({ kind: 'threads' })
+			});
+		}
+		return p;
+	});
+
 	/** Ce que « Ajouter un bloc » propose : les sortes, puis chaque membre. */
 	const choixBlocs = $derived([
 		['threads', 'Threads'],
@@ -824,6 +890,7 @@
 				modele={session.modele}
 				onstop={session.arreter}
 				centre={boite}
+				{contexte}
 			/>
 		</div>
 
