@@ -57,7 +57,7 @@ fn kind(file_type: cap_std::fs::FileType) -> &'static str {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ListArgs {
-    /// Dossier à lister, par exemple "~/Downloads".
+    /// Folder to list, for example "~/Downloads".
     dir: String,
 }
 
@@ -68,7 +68,7 @@ impl Tool for FsList {
         "fs_list"
     }
     fn description(&self) -> &'static str {
-        "Liste les fichiers et dossiers d'un dossier, avec leur type et leur taille. Les fichiers cachés (nom commençant par un point) sont omis."
+        "Lists the files and folders in a folder, with their type and size. Hidden files (name starting with a dot) are left out."
     }
     fn input_schema(&self) -> Value {
         schema_of::<ListArgs>()
@@ -107,7 +107,7 @@ impl Tool for FsList {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct StatArgs {
-    /// Fichier ou dossier, par exemple "~/Downloads/a.pdf".
+    /// File or folder, for example "~/Downloads/a.pdf".
     path: String,
 }
 
@@ -118,7 +118,7 @@ impl Tool for FsStat {
         "fs_stat"
     }
     fn description(&self) -> &'static str {
-        "Indique si un chemin existe, son type (fichier, dossier) et sa taille en octets."
+        "Tells whether a path exists, its type (fichier for a file, dossier for a folder) and its size in bytes."
     }
     fn input_schema(&self) -> Value {
         schema_of::<StatArgs>()
@@ -154,12 +154,12 @@ impl Tool for FsStat {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
-    /// Fichier à lire, par exemple "~/Documents/notes.md".
+    /// File to read, for example "~/Documents/notes.md".
     path: String,
-    /// Position de départ, en octets (0 par défaut).
+    /// Start position, in bytes (0 by default).
     #[serde(default)]
     offset: u64,
-    /// Nombre d'octets à lire (8192 par défaut, 16384 au plus).
+    /// Number of bytes to read (8192 by default, 16384 at most).
     #[serde(default)]
     limit: Option<u64>,
 }
@@ -171,7 +171,7 @@ impl Tool for FsRead {
         "fs_read"
     }
     fn description(&self) -> &'static str {
-        "Lit le contenu texte d'un fichier, à partir de offset et sur limit octets au plus. Pour un long fichier, relancer avec un offset plus grand."
+        "Reads the text content of a file, from offset and over limit bytes at most. For a long file, call again with a larger offset."
     }
     fn input_schema(&self) -> Value {
         schema_of::<ReadArgs>()
@@ -220,9 +220,9 @@ impl Tool for FsRead {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SearchArgs {
-    /// Dossier où chercher, par exemple "~/Documents".
+    /// Folder to search in, for example "~/Documents".
     dir: String,
-    /// Texte à trouver dans le nom du fichier (sans tenir compte de la casse).
+    /// Text to find in the file name (case-insensitive).
     pattern: String,
 }
 
@@ -236,7 +236,7 @@ impl Tool for FsSearch {
         "fs_search"
     }
     fn description(&self) -> &'static str {
-        "Cherche, sous un dossier et sur 4 niveaux, les fichiers dont le nom contient un texte. Rend 200 résultats au plus."
+        "Searches, under a folder and 4 levels deep, for files whose name contains a text. Returns 200 results at most."
     }
     fn input_schema(&self) -> Value {
         schema_of::<SearchArgs>()
@@ -285,9 +285,9 @@ impl Tool for FsSearch {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MoveArgs {
-    /// Fichier à déplacer, par exemple "~/Downloads/a.pdf".
+    /// File to move, for example "~/Downloads/a.pdf".
     from: String,
-    /// Dossier de destination, par exemple "~/Documents/PDF" (créé s'il manque).
+    /// Destination folder, for example "~/Documents/PDF" (created if missing).
     to_dir: String,
 }
 
@@ -300,7 +300,7 @@ impl FsMove {
         let to_dir = HomePath::parse(&a.to_dir)?;
         let name = from
             .file_name()
-            .ok_or_else(|| ToolError::Invalid("from doit désigner un fichier".into()))?
+            .ok_or_else(|| ToolError::Invalid("from must point to a file".into()))?
             .to_owned();
         Ok((from, to_dir, name))
     }
@@ -311,7 +311,7 @@ impl Tool for FsMove {
         "fs_move"
     }
     fn description(&self) -> &'static str {
-        "Déplace un fichier dans un dossier (créé s'il manque). N'écrase jamais : si le nom est pris, le fichier devient « nom (1).ext »."
+        "Moves a file into a folder (created if missing). Never overwrites: if the name is taken, the file becomes “name (1).ext”."
     }
     fn input_schema(&self) -> Value {
         schema_of::<MoveArgs>()
@@ -334,7 +334,7 @@ impl Tool for FsMove {
         let home = ctx.home();
         if !home.symlink_metadata(from.relative())?.is_file() {
             return Err(ToolError::Failed(format!(
-                "{} n'est pas un fichier",
+                "{} is not a file",
                 from.tilde()
             )));
         }
@@ -385,9 +385,9 @@ fn free_name(ctx: &ToolContext, dir: &HomePath, name: &str) -> Result<HomePath, 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WriteArgs {
-    /// Fichier à créer, par exemple "~/Documents/resume.md".
+    /// File to create, for example "~/Documents/summary.md".
     path: String,
-    /// Contenu texte du fichier.
+    /// Text content of the file.
     content: String,
 }
 
@@ -398,7 +398,7 @@ impl Tool for FsWrite {
         "fs_write"
     }
     fn description(&self) -> &'static str {
-        "Crée un fichier texte avec le contenu donné (et son dossier s'il manque). Refuse d'écraser un fichier existant : choisir un autre nom."
+        "Creates a text file with the given content (and its folder if missing). Refuses to overwrite an existing file: pick another name."
     }
     fn input_schema(&self) -> Value {
         schema_of::<WriteArgs>()
@@ -432,7 +432,7 @@ impl Tool for FsWrite {
             .open_with(path.relative(), &options)
             .map_err(|e| {
                 if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    ToolError::Failed(format!("{} existe déjà", path.tilde()))
+                    ToolError::Failed(format!("{} already exists", path.tilde()))
                 } else {
                     e.into()
                 }
@@ -453,9 +453,9 @@ pub const VERSIONS: &str = "~/.hubio/versions";
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SaveArgs {
-    /// Fichier à enregistrer, par exemple "~/Documents/Notes/courses.md".
+    /// File to save, for example "~/Documents/Notes/groceries.md".
     path: String,
-    /// Nouveau contenu texte du fichier.
+    /// New text content of the file.
     content: String,
 }
 
@@ -471,7 +471,7 @@ impl Tool for FsSave {
         "fs_save"
     }
     fn description(&self) -> &'static str {
-        "Enregistre un fichier texte (le crée ou remplace son contenu). La version précédente est gardée dans ~/.hubio/versions. Réservé aux apps."
+        "Saves a text file (creates it or replaces its content). The previous version is kept in ~/.hubio/versions. Apps only."
     }
     fn input_schema(&self) -> Value {
         schema_of::<SaveArgs>()
@@ -491,9 +491,9 @@ impl Tool for FsSave {
         let path = HomePath::parse(&a.path)?;
         let name = path
             .file_name()
-            .ok_or_else(|| ToolError::Invalid("chemin sans nom de fichier".into()))?;
+            .ok_or_else(|| ToolError::Invalid("path without a file name".into()))?;
         if path.tilde().starts_with("~/.hubio") {
-            return Err(ToolError::Invalid(format!("{} : interdit", path.tilde())));
+            return Err(ToolError::Invalid(format!("{}: forbidden", path.tilde())));
         }
         let home = ctx.home();
         let parent = path.relative().parent().unwrap_or(std::path::Path::new(""));
@@ -511,7 +511,7 @@ impl Tool for FsSave {
             }
             Ok(_) => {
                 return Err(ToolError::Failed(format!(
-                    "{} n'est pas un fichier",
+                    "{} is not a file",
                     path.tilde()
                 )));
             }
@@ -537,7 +537,7 @@ impl Tool for FsSave {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MkdirArgs {
-    /// Dossier à créer, par exemple "~/Documents/Factures".
+    /// Folder to create, for example "~/Documents/Invoices".
     path: String,
 }
 
@@ -548,7 +548,7 @@ impl Tool for FsMkdir {
         "fs_mkdir"
     }
     fn description(&self) -> &'static str {
-        "Crée un dossier, et ses dossiers parents s'ils manquent. Sans effet s'il existe déjà."
+        "Creates a folder, and its parent folders if missing. No effect if it already exists."
     }
     fn input_schema(&self) -> Value {
         schema_of::<MkdirArgs>()
@@ -585,7 +585,7 @@ impl Tool for FsMkdir {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct TrashArgs {
-    /// Fichier à mettre à la corbeille, par exemple "~/Downloads/vieux.zip".
+    /// File to move to the trash, for example "~/Downloads/old.zip".
     path: String,
 }
 
@@ -596,7 +596,7 @@ impl Tool for FsTrash {
         "fs_trash"
     }
     fn description(&self) -> &'static str {
-        "Met un fichier à la corbeille de Hubio. Rien n'est effacé : l'utilisateur peut tout remettre en place."
+        "Moves a file to Hubio's trash. Nothing is erased: the user can put everything back."
     }
     fn input_schema(&self) -> Value {
         schema_of::<TrashArgs>()
@@ -619,19 +619,19 @@ impl Tool for FsTrash {
         let path = HomePath::parse(&a.path)?;
         let trash = HomePath::parse(TRASH)?;
         if path.tilde() == "~" || path.tilde().starts_with("~/.hubio") {
-            return Err(ToolError::Invalid(format!("{} : interdit", path.tilde())));
+            return Err(ToolError::Invalid(format!("{}: forbidden", path.tilde())));
         }
         let home = ctx.home();
         if !home.symlink_metadata(path.relative())?.is_file() {
             return Err(ToolError::Failed(format!(
-                "{} n'est pas un fichier",
+                "{} is not a file",
                 path.tilde()
             )));
         }
         home.create_dir_all(trash.relative())?;
         let name = path
             .file_name()
-            .ok_or_else(|| ToolError::Invalid("chemin sans nom de fichier".into()))?;
+            .ok_or_else(|| ToolError::Invalid("path without a file name".into()))?;
         let target = free_name(ctx, &trash, name)?;
         home.rename(path.relative(), home, target.relative())?;
         let mut done = run(json!({"path": path.tilde(), "trashed": true}));
@@ -664,7 +664,7 @@ pub fn undo(ctx: &ToolContext, entry: &UndoEntry) -> Result<String, ToolError> {
             let original = HomePath::parse(to)?;
             if home.symlink_metadata(original.relative()).is_ok() {
                 return Err(ToolError::Failed(format!(
-                    "{to} existe de nouveau : {from} reste où il est"
+                    "{to} exists again: {from} stays where it is"
                 )));
             }
             if let Some(parent) = original.relative().parent()
@@ -673,25 +673,25 @@ pub fn undo(ctx: &ToolContext, entry: &UndoEntry) -> Result<String, ToolError> {
                 home.create_dir_all(parent)?;
             }
             home.rename(current.relative(), home, original.relative())?;
-            Ok(format!("{from} remis à {to}"))
+            Ok(format!("{from} put back at {to}"))
         }
         UndoEntry::Remove { path } => {
             let p = HomePath::parse(path)?;
             let meta = match home.symlink_metadata(p.relative()) {
                 Ok(meta) => meta,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok(format!("{path} n'existe déjà plus"));
+                    return Ok(format!("{path} no longer exists"));
                 }
                 Err(e) => return Err(e.into()),
             };
             if meta.is_dir() {
                 home.remove_dir(p.relative()).map_err(|e| {
-                    ToolError::Failed(format!("{path} n'est pas vide, laissé en place ({e})"))
+                    ToolError::Failed(format!("{path} is not empty, left in place ({e})"))
                 })?;
             } else {
                 home.remove_file(p.relative())?;
             }
-            Ok(format!("{path} retiré"))
+            Ok(format!("{path} removed"))
         }
     }
 }
@@ -879,7 +879,7 @@ mod tests {
         // Dans l'ordre inverse.
         assert_eq!(
             undo(&ctx, trashed.undo.as_ref().unwrap()).unwrap(),
-            "~/.hubio/corbeille/b.zip remis à ~/Downloads/b.zip"
+            "~/.hubio/corbeille/b.zip put back at ~/Downloads/b.zip"
         );
         undo(&ctx, moved.undo.as_ref().unwrap()).unwrap();
         assert!(d.path().join("Downloads/a.pdf").is_file());

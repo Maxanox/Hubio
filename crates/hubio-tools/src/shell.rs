@@ -74,7 +74,7 @@ fn capability() -> Capability {
 }
 
 fn needs_task() -> ToolError {
-    ToolError::Failed("cet outil s'exécute pour une tâche".into())
+    ToolError::Failed("this tool runs for a task".into())
 }
 
 /// Un chemin dans le dossier de travail : relatif, sans `..`. `/work/…`
@@ -90,12 +90,12 @@ fn work_path(s: &str) -> Result<PathBuf, ToolError> {
             "" | "." => {}
             ".." => {
                 return Err(ToolError::Invalid(format!(
-                    "chemin « {s} » : « .. » est interdit"
+                    "path “{s}”: “..” is forbidden"
                 )));
             }
             seg if seg.contains('\0') => {
                 return Err(ToolError::Invalid(format!(
-                    "chemin « {s} » : caractère interdit"
+                    "path “{s}”: forbidden character"
                 )));
             }
             seg => path.push(seg),
@@ -103,7 +103,7 @@ fn work_path(s: &str) -> Result<PathBuf, ToolError> {
     }
     if s.starts_with('/') && !s.starts_with("/work/") || path.as_os_str().is_empty() {
         return Err(ToolError::Invalid(format!(
-            "chemin « {s} » : attendu un fichier du dossier de travail, par exemple « resultat.csv » ou « /work/resultat.csv »"
+            "path “{s}”: expected a file in the working folder, for example “result.csv” or “/work/result.csv”"
         )));
     }
     Ok(path)
@@ -120,13 +120,13 @@ fn copy(
     let meta = from_dir.metadata(from)?;
     if !meta.is_file() {
         return Err(ToolError::Failed(format!(
-            "{} n'est pas un fichier",
+            "{} is not a file",
             from.display()
         )));
     }
     if meta.len() > MAX_COPY {
         return Err(ToolError::Failed(format!(
-            "{} dépasse {} Mio",
+            "{} exceeds {} MiB",
             from.display(),
             MAX_COPY / 1024 / 1024
         )));
@@ -140,7 +140,7 @@ fn copy(
     options.write(true).create_new(true);
     let mut out = to_dir.open_with(to, &options).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
-            ToolError::Failed(format!("{shown_to} existe déjà : choisir un autre nom"))
+            ToolError::Failed(format!("{shown_to} already exists: pick another name"))
         } else {
             e.into()
         }
@@ -163,11 +163,11 @@ fn done(output: Value, undo: Option<UndoEntry>) -> ToolRun {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ExecArgs {
-    /// Commande passée à `sh -c`, lancée dans /work, par exemple
-    /// "python3 analyse.py > resultat.csv".
+    /// Command passed to `sh -c`, run in /work, for example
+    /// "python3 analyse.py > result.csv".
     command: String,
-    /// Délai en secondes avant que la commande soit tuée (60 par défaut,
-    /// 600 au plus).
+    /// Seconds before the command is killed (60 by default,
+    /// 600 at most).
     #[serde(default)]
     #[schemars(range(min = 1, max = 600))]
     timeout_secs: Option<u64>,
@@ -180,7 +180,7 @@ impl Tool for ShellExec {
         "shell_exec"
     }
     fn description(&self) -> &'static str {
-        "Lance une commande shell (sh -c) dans le dossier de travail isolé de la tâche, /work, qui garde ses fichiers d'un appel à l'autre. Pas de réseau, pas d'accès aux fichiers de l'utilisateur : y copier un fichier avec shell_import, en sortir un résultat avec shell_export. Rend le code de sortie, stdout et stderr."
+        "Runs a shell command (sh -c) in the task's isolated working folder, /work, which keeps its files from one call to the next. No network, no access to the user's files: copy a file in with shell_import, take a result out with shell_export. Returns the exit code, stdout and stderr."
     }
     fn input_schema(&self) -> Value {
         schema_of::<ExecArgs>()
@@ -194,7 +194,7 @@ impl Tool for ShellExec {
     fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
         let a: ExecArgs = parse(args)?;
         if a.command.trim().is_empty() {
-            return Err(ToolError::Invalid("commande vide".into()));
+            return Err(ToolError::Invalid("empty command".into()));
         }
         Ok(vec![capability()])
     }
@@ -216,7 +216,7 @@ impl Tool for ShellExec {
                 command: a.command,
                 timeout_secs: a.timeout_secs.unwrap_or(DEFAULT_TIMEOUT),
             })
-            .map_err(|e| ToolError::Failed(format!("bac à sable : {e}")))?;
+            .map_err(|e| ToolError::Failed(format!("sandbox: {e}")))?;
         let mut out = json!({
             "exit_code": reply.exit_code,
             "stdout": reply.stdout,
@@ -238,10 +238,10 @@ impl Tool for ShellExec {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ImportArgs {
-    /// Fichier à copier, par exemple "~/Documents/ventes.csv".
+    /// File to copy, for example "~/Documents/sales.csv".
     from: String,
-    /// Chemin dans le dossier de travail (par défaut, le nom du fichier),
-    /// par exemple "donnees/ventes.csv".
+    /// Path in the work folder (by default, the file name),
+    /// for example "data/sales.csv".
     #[serde(default)]
     to: Option<String>,
 }
@@ -255,7 +255,7 @@ impl ShellImport {
         let to = match &a.to {
             Some(to) => work_path(to)?,
             None => work_path(from.file_name().ok_or_else(|| {
-                ToolError::Invalid(format!("{} n'est pas un fichier", from.tilde()))
+                ToolError::Invalid(format!("{} is not a file", from.tilde()))
             })?)?,
         };
         Ok((from, to))
@@ -267,7 +267,7 @@ impl Tool for ShellImport {
         "shell_import"
     }
     fn description(&self) -> &'static str {
-        "Copie un fichier de l'utilisateur (~/…) dans le dossier de travail isolé de la tâche, pour que shell_exec puisse le lire. N'écrase rien."
+        "Copies a user file (~/…) into the task's isolated working folder, so shell_exec can read it. Overwrites nothing."
     }
     fn input_schema(&self) -> Value {
         schema_of::<ImportArgs>()
@@ -308,10 +308,10 @@ impl Tool for ShellImport {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ExportArgs {
-    /// Fichier du dossier de travail, par exemple "resultat.csv".
+    /// File in the work folder, for example "result.csv".
     from: String,
-    /// Fichier à créer chez l'utilisateur, par exemple
-    /// "~/Documents/resultat.csv".
+    /// File to create in the user's files, for example
+    /// "~/Documents/result.csv".
     to: String,
 }
 
@@ -329,7 +329,7 @@ impl Tool for ShellExport {
         "shell_export"
     }
     fn description(&self) -> &'static str {
-        "Copie un fichier du dossier de travail isolé de la tâche vers les fichiers de l'utilisateur (~/…). C'est la seule façon d'en sortir un résultat. Refuse d'écraser un fichier existant."
+        "Copies a file from the task's isolated working folder to the user's files (~/…). It's the only way to take a result out. Refuses to overwrite an existing file."
     }
     fn input_schema(&self) -> Value {
         schema_of::<ExportArgs>()
@@ -436,7 +436,7 @@ mod tests {
             json!({"from": "total.txt", "to": "~/Documents/total.txt"}),
         )
         .unwrap_err();
-        assert!(err.to_string().contains("existe déjà"), "{err}");
+        assert!(err.to_string().contains("already exists"), "{err}");
     }
 
     #[test]
@@ -499,6 +499,6 @@ mod tests {
             .unwrap()
             .run_for_task(&ctx, 1, &json!({"command": "ls"}))
             .unwrap_err();
-        assert!(err.to_string().contains("aucun bac à sable"), "{err}");
+        assert!(err.to_string().contains("no sandbox"), "{err}");
     }
 }

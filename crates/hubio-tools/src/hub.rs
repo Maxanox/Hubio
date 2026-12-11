@@ -54,7 +54,7 @@ fn check_id(id: &str) -> Result<(), ToolError> {
         Ok(())
     } else {
         Err(ToolError::Invalid(format!(
-            "identifiant de hub invalide : {id} ; appeler hub_list pour la liste"
+            "invalid hub identifier: {id}; call hub_list for the list"
         )))
     }
 }
@@ -63,7 +63,7 @@ fn check_id(id: &str) -> Result<(), ToolError> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HubRef {
-    /// Identifiant du hub, tel que le donne hub_list (ex. "voyage-lisbonne").
+    /// Hub identifier, as given by hub_list (e.g. "trip-to-lisbon").
     pub hub: String,
 }
 
@@ -79,9 +79,9 @@ impl HubRef {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateArgs {
-    /// Un nom court, dans la langue de l'utilisateur (ex. "Voyage à Lisbonne").
+    /// A short name, in the user's language (e.g. "Trip to Lisbon").
     pub name: String,
-    /// Une phrase sur ce que l'utilisateur y fait (facultatif).
+    /// One sentence on what the user does there (optional).
     #[serde(default)]
     pub description: String,
 }
@@ -90,7 +90,7 @@ impl CreateArgs {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         let a: CreateArgs = parse(args)?;
         if a.name.trim().is_empty() {
-            return Err(ToolError::Invalid("le nom est vide".into()));
+            return Err(ToolError::Invalid("the name is empty".into()));
         }
         Ok(a)
     }
@@ -100,18 +100,18 @@ impl CreateArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateArgs {
-    /// Identifiant du hub.
+    /// Hub identifier.
     pub hub: String,
-    /// Nouveau nom (facultatif).
+    /// New name (optional).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Nouvelle description (facultatif).
+    /// New description (optional).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// true pour archiver le hub (facultatif ; seul l'utilisateur le ressort).
+    /// true to archive the hub (optional; only the user can bring it back).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
-    /// La vue d'ensemble du hub, dans l'ordre (facultatif ; [] revient au gabarit). Chaque bloc : {"kind": "member"|"resources"|"threads"|"agents"|"apps", "member": {"kind", "target"} pour "member" seulement, "size": "small"|"wide"|"tall"|"large"}. Un bloc "member" montre un membre déjà dans le hub.
+    /// The hub overview, in order (optional; [] goes back to the template). Each block: {"kind": "member"|"resources"|"threads"|"agents"|"apps", "member": {"kind", "target"} for "member" only, "size": "small"|"wide"|"tall"|"large"}. A "member" block shows a member already in the hub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocks: Option<Vec<Value>>,
 }
@@ -128,11 +128,11 @@ impl UpdateArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MemberArgs {
-    /// Identifiant du hub.
+    /// Hub identifier.
     pub hub: String,
-    /// Ce que l'on range : "file" (fichier ou dossier sous ~), "note" (note Markdown sous ~), "app", "view" (vue d'une app, "<app>#<vue>") ou "agent".
+    /// What to add: "file" (file or folder under ~), "note" (Markdown note under ~), "app", "view" (an app's view, "<app>#<view>") or "agent".
     pub kind: String,
-    /// Le chemin ("~/Documents/Lisbonne/vol.pdf") ou l'identifiant ("org.hubio.notes").
+    /// The path ("~/Documents/Lisbon/flight.pdf") or the identifier ("org.hubio.notes").
     pub target: String,
 }
 
@@ -142,12 +142,12 @@ impl MemberArgs {
         check_id(&a.hub)?;
         if !matches!(a.kind.as_str(), "file" | "note" | "app" | "view" | "agent") {
             return Err(ToolError::Invalid(format!(
-                "kind « {} » inconnu : file, note, app, view ou agent",
+                "unknown kind “{}”: file, note, app, view or agent",
                 a.kind
             )));
         }
         if a.target.trim().is_empty() {
-            return Err(ToolError::Invalid("target est vide".into()));
+            return Err(ToolError::Invalid("target is empty".into()));
         }
         Ok(a)
     }
@@ -157,9 +157,9 @@ impl MemberArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttachArgs {
-    /// Identifiant du hub.
+    /// Hub identifier.
     pub hub: String,
-    /// Le numéro de la tâche : la tienne, ou un thread que tu as lancé.
+    /// The task number: yours, or a thread you started.
     pub task: u64,
 }
 
@@ -234,7 +234,7 @@ hub_tool!(
     "list",
     ToolEffect::Read,
     NoArgs,
-    "Liste les hubs de l'utilisateur (ses lieux de travail : un voyage, un projet…) avec leur identifiant, leur nom et le nombre de leurs membres et tâches.",
+    "Lists the user's hubs (their places of work: a trip, a project…) with their identifier, their name and the number of their members and tasks.",
     |_a| String::from("*")
 );
 hub_tool!(
@@ -243,7 +243,7 @@ hub_tool!(
     "read",
     ToolEffect::Read,
     HubRef,
-    "Montre un hub : ses membres (fichiers, notes, apps, vues, agents), ses tâches et threads, et les accords que l'utilisateur y a donnés.",
+    "Shows a hub: its members (files, notes, apps, views, agents), its tasks and threads, and the approvals the user has given there.",
     |a| a.hub
 );
 hub_tool!(
@@ -252,7 +252,7 @@ hub_tool!(
     "create",
     ToolEffect::Write,
     CreateArgs,
-    "Crée un hub vide, après l'accord de l'utilisateur. Rend son identifiant.",
+    "Creates an empty hub, after the user's approval. Returns its identifier.",
     |_a| String::from("new")
 );
 hub_tool!(
@@ -261,7 +261,7 @@ hub_tool!(
     "update",
     ToolEffect::Write,
     UpdateArgs,
-    "Renomme, décrit, archive un hub ou range sa vue d'ensemble (ses blocs), après l'accord de l'utilisateur. Ressortir un hub archivé, c'est l'utilisateur seul.",
+    "Renames, describes, archives a hub or arranges its overview (its blocks), after the user's approval. Only the user can bring back an archived hub.",
     |a| a.hub
 );
 hub_tool!(
@@ -270,7 +270,7 @@ hub_tool!(
     "update",
     ToolEffect::Write,
     MemberArgs,
-    "Range dans un hub un fichier, une note, une app, une vue ou un agent, après l'accord de l'utilisateur. Ce n'est qu'un lien : rien n'est déplacé. Un fichier, une note ou une vue n'appartient qu'à un seul hub.",
+    "Puts a file, a note, an app, a view or an agent in a hub, after the user's approval. It's only a link: nothing is moved. A file, a note or a view belongs to one hub only.",
     |a| a.hub
 );
 hub_tool!(
@@ -279,7 +279,7 @@ hub_tool!(
     "update",
     ToolEffect::Write,
     MemberArgs,
-    "Retire un membre d'un hub, après l'accord de l'utilisateur. Le fichier, l'app ou l'agent restent intacts.",
+    "Removes a member from a hub, after the user's approval. The file, app or agent stays intact.",
     |a| a.hub
 );
 hub_tool!(
@@ -288,7 +288,7 @@ hub_tool!(
     "attach",
     ToolEffect::Write,
     AttachArgs,
-    "Rattache ta tâche, ou un thread que tu as lancé, à un hub (avec ses threads), après l'accord de l'utilisateur, demandé à chaque fois : elle reçoit les accords du hub. Une tâche ou un thread déjà dans un autre hub ne se déplace que par l'utilisateur.",
+    "Attaches your task, or a thread you started, to a hub (with its threads), after the user's approval, asked every time: it gets the hub's approvals. A task or thread already in another hub can only be moved by the user.",
     |a| a.hub
 );
 

@@ -28,17 +28,17 @@ pub const NEW_SCOPE: &str = "new";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentSpec {
-    /// Nom lisible de l'agent, court (ex. « Conteur de blagues »).
+    /// Short readable name of the agent (e.g. "Joke teller").
     pub name: String,
-    /// Ses instructions (AGENTS.md), à la deuxième personne : qui il est, ce qu'il fait, comment, ses règles.
+    /// Its instructions (AGENTS.md), in the second person: who it is, what it does, how, its rules.
     pub instructions: String,
-    /// Outils qu'il peut appeler (noms exacts). Vide : aucun, il ne fait que répondre.
+    /// Tools it can call (exact names). Empty: none, it only answers.
     #[serde(default)]
     pub tools: Vec<String>,
-    /// Droits nécessaires à ces outils, au format type:portée:action (ex. "fs:~/Documents:read" ; pour l'outil d'un composant, le droit que donne agents_list ou le catalogue, ex. "tool:org.hubio.text-tools/text_stats:invoke"). model:local:invoke est ajouté d'office.
+    /// Rights these tools need, as type:scope:action (e.g. "fs:~/Documents:read"; for a component's tool, the right given by agents_list or the catalog, e.g. "tool:org.hubio.text-tools/text_stats:invoke"). model:local:invoke is always added.
     #[serde(default)]
     pub capabilities: Vec<String>,
-    /// Ce qu'il sait faire, pour pouvoir lui confier des tâches (ex. "task:tell-jokes").
+    /// What it can do, so tasks can be given to it (e.g. "task:tell-jokes").
     #[serde(default)]
     pub provides: Vec<String>,
 }
@@ -47,10 +47,10 @@ impl AgentSpec {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         let s: AgentSpec = parse(args)?;
         if s.name.trim().is_empty() {
-            return Err(ToolError::Invalid("le nom est vide".into()));
+            return Err(ToolError::Invalid("the name is empty".into()));
         }
         if s.instructions.trim().is_empty() {
-            return Err(ToolError::Invalid("les instructions sont vides".into()));
+            return Err(ToolError::Invalid("the instructions are empty".into()));
         }
         Ok(s)
     }
@@ -60,11 +60,11 @@ impl AgentSpec {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentChange {
-    /// Identifiant de l'agent à modifier (un agent de l'utilisateur, ex. "user.conteur-de-blagues").
+    /// Identifier of the agent to change (one of the user's agents, e.g. "user.joke-teller").
     pub agent: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Nouvelles instructions complètes (remplacent les anciennes).
+    /// New full instructions (replace the old ones).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -79,14 +79,14 @@ pub struct AgentChange {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentRef {
-    /// Identifiant de l'agent à supprimer (un agent de l'utilisateur).
+    /// Identifier of the agent to delete (one of the user's agents).
     pub agent: String,
 }
 
 fn agent_id(s: &str) -> Result<(), ToolError> {
     s.parse::<hubio_manifest::ComponentId>()
         .map(|_| ())
-        .map_err(|_| ToolError::Invalid(format!("identifiant d'agent invalide : {s}")))
+        .map_err(|_| ToolError::Invalid(format!("invalid agent identifier: {s}")))
 }
 
 impl AgentChange {
@@ -127,7 +127,7 @@ impl Tool for AgentCreate {
         CREATE_TOOL
     }
     fn description(&self) -> &'static str {
-        "Crée un nouvel agent de l'utilisateur (nom, instructions, outils, droits), après son accord. Rend son identifiant. L'agent est aussitôt disponible pour task_delegate."
+        "Creates a new user agent (name, instructions, tools, rights), after the user's approval. Returns its identifier. The agent is immediately available for task_delegate."
     }
     fn input_schema(&self) -> Value {
         schema_of::<AgentSpec>()
@@ -155,7 +155,7 @@ impl Tool for AgentUpdate {
         UPDATE_TOOL
     }
     fn description(&self) -> &'static str {
-        "Modifie un agent de l'utilisateur, après son accord : seuls les champs donnés changent. Les agents du système ne se modifient pas."
+        "Edits a user agent, after the user's approval: only the given fields change. System agents can't be edited."
     }
     fn input_schema(&self) -> Value {
         schema_of::<AgentChange>()
@@ -182,7 +182,7 @@ impl Tool for AgentDelete {
         DELETE_TOOL
     }
     fn description(&self) -> &'static str {
-        "Supprime un agent de l'utilisateur, après son accord (refusé s'il a une tâche en cours). Les agents du système ne se suppriment pas."
+        "Deletes a user agent, after the user's approval (refused if it has a running task). System agents can't be deleted."
     }
     fn input_schema(&self) -> Value {
         schema_of::<AgentRef>()

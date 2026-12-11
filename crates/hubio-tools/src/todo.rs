@@ -25,18 +25,18 @@ pub const MAX_TITLE: usize = 120;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
-    /// Pas commencée.
+    /// Not started.
     Pending,
-    /// En cours : une seule à la fois.
+    /// In progress: only one at a time.
     InProgress,
-    /// Faite.
+    /// Done.
     Done,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Item {
-    /// La tâche, en quelques mots, dans la langue de l'utilisateur.
+    /// The task, in a few words, in the user's language.
     pub title: String,
     pub status: Status,
 }
@@ -45,7 +45,7 @@ pub struct Item {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Todo {
-    /// Toutes les tâches, dans l'ordre, chacune avec son état.
+    /// All the tasks, in order, each with its state.
     pub items: Vec<Item>,
 }
 
@@ -54,17 +54,17 @@ impl Todo {
         let todo: Todo = parse(args)?;
         if todo.items.len() > MAX_ITEMS {
             return Err(ToolError::Invalid(format!(
-                "une liste a au plus {MAX_ITEMS} tâches"
+                "a list has at most {MAX_ITEMS} tasks"
             )));
         }
         for item in &todo.items {
             let title = item.title.trim();
             if title.is_empty() {
-                return Err(ToolError::Invalid("une tâche a un titre vide".into()));
+                return Err(ToolError::Invalid("a task has an empty title".into()));
             }
             if title.chars().count() > MAX_TITLE {
                 return Err(ToolError::Invalid(format!(
-                    "un titre fait au plus {MAX_TITLE} caractères"
+                    "a title is {MAX_TITLE} characters at most"
                 )));
             }
         }
@@ -75,7 +75,7 @@ impl Todo {
             .count();
         if running > 1 {
             return Err(ToolError::Invalid(
-                "une seule tâche est en cours à la fois".into(),
+                "only one task is in progress at a time".into(),
             ));
         }
         Ok(todo)
@@ -104,7 +104,7 @@ impl Tool for TodoWrite {
         TODO_TOOL
     }
     fn description(&self) -> &'static str {
-        "Publie ta liste de tâches pour que l'utilisateur voie où tu en es. À utiliser pour un travail de trois étapes ou plus : donne la liste entière au début, puis rappelle l'outil à chaque changement d'état (une seule tâche en cours à la fois). Inutile pour une réponse simple."
+        "Publishes your task list so the user sees where you are. Use it for work of three steps or more: give the whole list at the start, then call the tool again at each change of state (only one task in progress at a time). Not needed for a simple answer."
     }
     fn input_schema(&self) -> Value {
         schema_of::<Todo>()

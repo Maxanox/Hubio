@@ -31,9 +31,9 @@ pub const MAX_QUESTIONS: usize = 20;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Choice {
-    /// Le choix, en quelques mots.
+    /// The choice, in a few words.
     pub label: String,
-    /// Ce qui se passe si l'utilisateur le choisit, en une phrase.
+    /// What happens if the user picks it, in one sentence.
     #[serde(default)]
     pub detail: String,
 }
@@ -42,22 +42,22 @@ pub struct Choice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Ask {
-    /// La question, courte, dans la langue de l'utilisateur.
+    /// The question, short, in the user's language.
     pub question: String,
-    /// Deux à quatre choix.
+    /// Two to four choices.
     pub options: Vec<Choice>,
-    /// Le rang (à partir de 0) du choix que tu conseilles, si tu en conseilles un.
+    /// The index (from 0) of the choice you recommend, if you recommend one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recommended: Option<u32>,
 }
 
 fn sized(what: &str, text: &str, max: usize) -> Result<(), ToolError> {
     if text.trim().is_empty() {
-        return Err(ToolError::Invalid(format!("{what} : texte vide")));
+        return Err(ToolError::Invalid(format!("{what}: empty text")));
     }
     if text.chars().count() > max {
         return Err(ToolError::Invalid(format!(
-            "{what} : {max} caractères au plus"
+            "{what}: {max} characters at most"
         )));
     }
     Ok(())
@@ -69,14 +69,14 @@ impl Ask {
         sized("la question", &ask.question, MAX_QUESTION)?;
         if !(MIN_OPTIONS..=MAX_OPTIONS).contains(&ask.options.len()) {
             return Err(ToolError::Invalid(format!(
-                "une question a de {MIN_OPTIONS} à {MAX_OPTIONS} choix"
+                "a question has {MIN_OPTIONS} to {MAX_OPTIONS} choices"
             )));
         }
         for option in &ask.options {
-            sized("un choix", &option.label, MAX_LABEL)?;
+            sized("a choice", &option.label, MAX_LABEL)?;
             if option.detail.chars().count() > MAX_DETAIL {
                 return Err(ToolError::Invalid(format!(
-                    "une conséquence : {MAX_DETAIL} caractères au plus"
+                    "a consequence: {MAX_DETAIL} characters at most"
                 )));
             }
         }
@@ -85,7 +85,7 @@ impl Ask {
             .is_some_and(|r| r as usize >= ask.options.len())
         {
             return Err(ToolError::Invalid(
-                "recommended ne désigne aucun des choix".into(),
+                "recommended doesn't point to any of the choices".into(),
             ));
         }
         Ok(ask)
@@ -110,7 +110,7 @@ impl Tool for AskUser {
         ASK_TOOL
     }
     fn description(&self) -> &'static str {
-        "Pose une question à l'utilisateur avec deux à quatre choix, quand la suite dépend d'une décision qui lui revient. La tâche attend sa réponse ; l'outil rend le choix retenu. Ne t'en sers pas pour demander un accord sur une action : le système le demande lui-même."
+        "Asks the user a question with two to four choices, when what comes next depends on a decision that is theirs. The task waits for their answer; the tool returns the chosen option. Don't use it to ask for approval of an action: the system asks for that itself."
     }
     fn input_schema(&self) -> Value {
         schema_of::<Ask>()

@@ -31,11 +31,11 @@ pub const MAX_CHILD_BUDGET: u32 = 50;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Delegate {
-    /// L'identifiant de l'agent, tel que le donne agents_list (ex. "org.hubio.file-sorter").
+    /// The agent identifier, as given by agents_list (e.g. "org.hubio.file-sorter").
     pub agent: String,
-    /// Ce que l'agent doit faire, en une ou deux phrases claires, dans la langue de l'utilisateur.
+    /// What the agent must do, in one or two clear sentences, in the user's language.
     pub description: String,
-    /// Nombre d'actions au plus (20 par défaut, 50 au plus).
+    /// Maximum number of actions (20 by default, 50 at most).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<u32>,
 }
@@ -44,11 +44,11 @@ impl Delegate {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         let d: Delegate = parse(args)?;
         if d.description.trim().is_empty() {
-            return Err(ToolError::Invalid("la description est vide".into()));
+            return Err(ToolError::Invalid("the description is empty".into()));
         }
         if d.agent.parse::<hubio_manifest::ComponentId>().is_err() {
             return Err(ToolError::Invalid(format!(
-                "identifiant d'agent invalide : {} ; appeler agents_list pour la liste",
+                "invalid agent identifier: {}; call agents_list for the list",
                 d.agent
             )));
         }
@@ -87,7 +87,7 @@ impl Tool for AgentsList {
         AGENTS_TOOL
     }
     fn description(&self) -> &'static str {
-        "Liste les agents à qui confier une tâche : identifiant, nom, ce qu'ils savent faire."
+        "Lists the agents a task can be assigned to: identifier, name, what they can do."
     }
     fn input_schema(&self) -> Value {
         schema_of::<NoArgs>()
@@ -113,7 +113,7 @@ impl Tool for ReplySkip {
         SKIP_TOOL
     }
     fn description(&self) -> &'static str {
-        "Après un réveil par un thread : décide de ne rien dire à l'utilisateur, quand ce qui s'est passé ne mérite pas de le déranger. Ta réponse ne lui sera pas montrée."
+        "After being woken by a thread: decide to tell the user nothing, when what happened isn't worth bothering them. Your answer won't be shown to them."
     }
     fn input_schema(&self) -> Value {
         schema_of::<NoArgs>()
@@ -141,7 +141,7 @@ impl Tool for TaskDelegate {
         DELEGATE_TOOL
     }
     fn description(&self) -> &'static str {
-        "Lance un thread : une nouvelle tâche confiée à un autre agent, qui la mène seul (avec ses propres droits et les approbations de l'utilisateur). Rend le numéro du thread."
+        "Starts a thread: a new task assigned to another agent, which carries it out on its own (with its own rights and the user's approvals). Returns the thread's number."
     }
     fn input_schema(&self) -> Value {
         schema_of::<Delegate>()

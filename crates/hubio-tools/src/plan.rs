@@ -19,9 +19,9 @@ pub const MAX_STEPS: usize = 100;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlanStep {
-    /// L'outil, par exemple "fs_move".
+    /// The tool, for example "fs_move".
     pub tool: String,
-    /// Ses arguments exacts : seul cet appel, à l'identique, sera couvert.
+    /// Its exact arguments: only this exact call will be covered.
     pub arguments: Value,
 }
 
@@ -29,9 +29,9 @@ pub struct PlanStep {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
-    /// Ce que fait le plan, en une phrase, pour l'utilisateur.
+    /// What the plan does, in one sentence, for the user.
     pub summary: String,
-    /// Les actions, dans l'ordre. Lectures inutiles : elles sont déjà permises.
+    /// The actions, in order. No reads: they are already allowed.
     pub steps: Vec<PlanStep>,
 }
 
@@ -39,16 +39,16 @@ impl Plan {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         let plan: Plan = parse(args)?;
         if plan.steps.is_empty() {
-            return Err(ToolError::Invalid("un plan a au moins une étape".into()));
+            return Err(ToolError::Invalid("a plan has at least one step".into()));
         }
         if plan.steps.len() > MAX_STEPS {
             return Err(ToolError::Invalid(format!(
-                "un plan a au plus {MAX_STEPS} étapes"
+                "a plan has at most {MAX_STEPS} steps"
             )));
         }
         if plan.steps.iter().any(|s| s.tool == PLAN_TOOL) {
             return Err(ToolError::Invalid(
-                "un plan ne contient pas d'autre plan".into(),
+                "a plan can't contain another plan".into(),
             ));
         }
         Ok(plan)
@@ -62,7 +62,7 @@ impl Tool for PlanPropose {
         PLAN_TOOL
     }
     fn description(&self) -> &'static str {
-        "Propose à l'utilisateur la liste exacte des actions à faire (outil et arguments). Une fois le plan approuvé, ces actions, à l'identique, ne redemandent pas d'accord ; toute autre action, si."
+        "Proposes to the user the exact list of actions to take (tool and arguments). Once the plan is approved, these exact actions don't ask for approval again; any other action does."
     }
     fn input_schema(&self) -> Value {
         schema_of::<Plan>()
