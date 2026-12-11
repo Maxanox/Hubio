@@ -58,6 +58,12 @@ fn from<T: serde::de::DeserializeOwned>(body: &Value, key: &str) -> Option<T> {
     serde_json::from_value(body[key].clone()).ok()
 }
 
+/// Une valeur gardée en JSON dans un bloc du journal : une fois le bloc
+/// rendu, c'est une chaîne (ou `null` s'il a été effacé).
+fn packed<T: serde::de::DeserializeOwned>(body: &Value, key: &str) -> Option<T> {
+    serde_json::from_str(body[key].as_str()?).ok()
+}
+
 impl Projector {
     pub fn new() -> Self {
         Self::default()
@@ -92,6 +98,7 @@ impl Projector {
                     pending: Vec::new(),
                     labels: Labels::default(),
                     todo: Vec::new(),
+                    questions: Vec::new(),
                 };
                 kinds.push(EventKind::RunStarted {
                     goal: view.goal.clone(),
@@ -303,7 +310,26 @@ impl Projector {
             }
             "loop_started" => self.view_mut().tools = from(body, "tools"),
             // La liste de tâches de l'agent : un `state_delta` (`todo`).
-            "todo_updated" => self.view_mut().todo = from(body, "items").unwrap_or_default(),
+            // Une question à l'utilisateur et sa réponse : `state_delta`
+            // (`questions`), et la tâche attend tant qu'il n'a pas répondu.
+            "question_asked" => {
+                if let Some(q) = packed(body, "question") {
+                    self.view_mut().questions.push(q);
+                }
+            }
+            "question_answered" => {
+                let request = body["request"].as_u64();
+                let choice = body["choice"].as_u64().map(|c| c as u32);
+                if let Some(q) = self
+                    .view_mut()
+                    .questions
+                    .iter_mut()
+                    .find(|q| Some(q.request) == request)
+                {
+                    q.choice = choice;
+                }
+            }
+            "todo_updated" => self.view_mut().todo = packed(body, "items").unwrap_or_default(),
             "tool_started" => kinds.push(EventKind::ToolCallRunning {
                 call_id: text(body, "op"),
             }),
@@ -436,7 +462,7 @@ impl Projector {
             Some(SuspendReason::Paused)
         } else if view.exhausted.is_some() {
             Some(SuspendReason::Budget)
-        } else if !view.pending.is_empty() {
+        } else if !view.pending.is_empty() || view.questions.iter().any(|q| q.choice.is_none()) {
             Some(SuspendReason::Approval)
         } else {
             None

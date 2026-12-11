@@ -28,6 +28,7 @@ use serde_json::Value;
 
 pub mod agent;
 pub mod app;
+pub mod ask;
 pub mod component;
 mod fs;
 pub mod hub;
@@ -227,6 +228,7 @@ impl Registry {
         }
         registry.add(Arc::new(plan::PlanPropose));
         registry.add(Arc::new(todo::TodoWrite));
+        registry.add(Arc::new(ask::AskUser));
         registry.add(Arc::new(task::AgentsList));
         registry.add(Arc::new(task::TaskDelegate));
         registry.add(Arc::new(app::AppCatalog));

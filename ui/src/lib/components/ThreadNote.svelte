@@ -20,10 +20,13 @@
 
 	const vivant = $derived(task.state === 'running' || task.state === 'suspended');
 	const attend = $derived(waiting || (task.state === 'suspended' && task.suspended === 'approval'));
+	const question = $derived(task.questions?.some((q) => q.choice === undefined) ?? false);
 	const faites = $derived(task.todo?.filter((t) => t.status === 'done').length ?? 0);
 	const etat = $derived(
 		attend
-			? 'attend ton accord'
+			? question
+				? 'attend ta réponse'
+				: 'attend ton accord'
 			: task.state === 'done'
 				? 'terminé'
 				: task.state === 'failed'

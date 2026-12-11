@@ -34,6 +34,23 @@ export interface TaskView {
 	labels: Labels;
 	/** La liste de tâches publiée par l'agent (outil todo_write). */
 	todo?: TodoItem[];
+	/** Les questions posées à l'utilisateur (outil ask_user) et leurs réponses. */
+	questions?: Question[];
+}
+
+export interface QuestionOption {
+	label: string;
+	detail?: string;
+}
+export interface Question {
+	request: number;
+	op: string;
+	question: string;
+	options: QuestionOption[];
+	/** Le choix conseillé par l'agent (rang dans options). */
+	recommended?: number;
+	/** Le choix de l'utilisateur, une fois fait. */
+	choice?: number;
 }
 
 export type TodoStatus = 'pending' | 'in_progress' | 'done';
@@ -136,6 +153,7 @@ export type Item =
 	| { item: 'tool_call'; id: string }
 	| { item: 'approval'; request: number }
 	| { item: 'todo'; items: TodoItem[] }
+	| { item: 'question'; request: number }
 	| { item: 'event'; event: HubioEvent };
 
 /** Le fil replié. */
@@ -221,6 +239,11 @@ export function applyEvent(thread: Thread, e: HubioEvent): Thread {
 			if (!thread.state) throw new Error('delta reçu avant l’état');
 			thread.state = applyPatch(thread.state, e.delta);
 			if (e.delta.some((op) => op.path === '/todo' || op.path.startsWith('/todo/'))) poserTodo(thread);
+			// Une question nouvelle prend place dans le fil ; sa réponse s'y lit ensuite.
+			for (const q of thread.state.questions ?? []) {
+				if (!thread.items.some((it) => it.item === 'question' && it.request === q.request))
+					thread.items.push({ item: 'question', request: q.request });
+			}
 			break;
 		case 'text_message_start':
 			thread.items.push({ item: 'message', id: e.message_id });

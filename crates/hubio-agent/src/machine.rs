@@ -186,7 +186,8 @@ impl Event {
     /// (`wait_events`). `None` : rien qui intéresse la boucle.
     pub fn from_journal(event: &TaskEvent) -> Option<Self> {
         match event.kind.as_str() {
-            "request_resolved" => Some(Self::Resolved {
+            // Un accord donné ou refusé, ou la réponse à une question (`ask_user`).
+            "request_resolved" | "question_answered" => Some(Self::Resolved {
                 request: event.body["request"].as_u64()?,
             }),
             "resumed" => Some(Self::Resumed),

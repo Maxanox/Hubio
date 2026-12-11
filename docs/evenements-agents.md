@@ -141,6 +141,20 @@ est posée en bas et l'ancienne reste comme elle était. Sous une réponse de
 Hubio, la notation d'un thread montre un point par tâche, celui de la tâche
 en cours sautille.
 
+`questions` porte les questions que l'agent pose avec l'outil `ask_user` :
+une question courte et deux à quatre choix (`label`, `detail`), dont un
+peut être conseillé. Comme `todo_write`, l'outil n'exige aucune capability
+et ne coûte pas d'action. La tâche attend (`suspended` : `approval`) tant
+que l'utilisateur n'a pas répondu ; il répond par `answer_question`
+(`{"request": 12, "choice": 1}`, réservée à l'utilisateur), et le même
+appel d'outil, rappelé par la boucle, rend alors le choix. Sa réponse est
+de confiance : ce sont ses mots. Dans l'interface (`ChoiceCard.svelte`),
+les choix sont lettrés A, B, C… ; une fois le choix fait, lui seul reste,
+coché.
+
+Les textes de `todo` et de `questions` sont gardés dans des blocs du
+journal, comme les arguments d'un outil : ils s'effacent avec eux.
+
 ## Traduction du journal
 
 | Journal | Fil |
@@ -148,6 +162,7 @@ en cours sautille.
 | `task_created` | `run_started`, `state_snapshot` |
 | `loop_started` | `state_delta` (`tools`) |
 | `todo_updated` | `state_delta` (`todo`) |
+| `question_asked`, `question_answered` | `state_delta` (`questions`), `run_suspended` ou `run_resumed` |
 | `tool_called` | `tool_call_start`, `tool_call_args`, `tool_call_end`, puis selon le verdict : rien, `approval_requested`, ou `action_denied` + `tool_call_result` (`denied`) |
 | `tool_started` | `tool_call_running` |
 | `tool_returned` | `tool_call_result` |

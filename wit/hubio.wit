@@ -256,6 +256,21 @@ interface agent-events {
         labels: labels,
         /// La liste de tâches publiée par l'agent (`todo_write`).
         todo: list<todo-item>,
+        /// Les questions posées à l'utilisateur (`ask_user`) et leurs réponses.
+        questions: list<question>,
+    }
+
+    record question-option { label: string, detail: string }
+
+    /// Une question d'agent : `recommended` et `choice` sont des rangs
+    /// dans `options`.
+    record question {
+        request: request-id,
+        op: string,
+        question: string,
+        options: list<question-option>,
+        recommended: option<u32>,
+        choice: option<u32>,
     }
 
     /// Une ligne de la liste de tâches d'un agent. `status` : `pending`,
