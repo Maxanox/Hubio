@@ -335,6 +335,9 @@ pub struct Core {
     /// Les hubs, et `<state>/hubs.json` qui les garde.
     pub(crate) hubs: crate::hubs::Hubs,
     pub(crate) hubs_path: Option<std::path::PathBuf>,
+    /// Ce que l'utilisateur a ouvert dernièrement, et `<state>/recent.json`.
+    pub(crate) recent: crate::recent::Recent,
+    pub(crate) recent_path: Option<std::path::PathBuf>,
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -404,6 +407,8 @@ impl Core {
             interface: Default::default(),
             hubs: Default::default(),
             hubs_path: None,
+            recent: Default::default(),
+            recent_path: None,
         }
     }
 
@@ -418,6 +423,7 @@ impl Core {
         anyhow::ensure!(self.seq == 0, "the journal must be open before any task");
         self.load_components_state(dir.as_ref());
         self.load_hubs(dir.as_ref());
+        self.load_recent(dir.as_ref());
         let (journal, replay) = Journal::open(dir, retention)?;
         self.journal = journal;
         self.seq = journal::last_seq(&replay.events);
@@ -1401,6 +1407,8 @@ impl Core {
                 Response::ok(self.clear_conversation(Self::actor(peer), hub.as_deref())?)
             }
             Request::ConversationMarks => Response::ok(self.conversation_marks()),
+            Request::NoteUse { kind, id } => Response::ok(self.note_use(kind, &id)?),
+            Request::RecentUses { limit } => Response::ok(self.recent_uses(limit)),
             Request::CreateHub { name, description } => {
                 Response::ok(self.create_hub(Self::actor(peer), &name, &description)?)
             }

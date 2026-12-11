@@ -4,6 +4,8 @@
 // apps Linux invitées (compositeur) s'ajoutent à la liste. Seul l'accueil y a
 // accès, jamais une app.
 
+import { core } from './core.js';
+
 export interface WindowInfo {
 	id: number;
 	title: string;
@@ -115,7 +117,11 @@ export const shell = {
 	/** Les apps Linux du système (vide hors du compositeur Hubio). */
 	nativeApps: async (): Promise<NativeApp[]> => (await call('native_apps')).result ?? [],
 	/** Lance une app Linux du système par son identifiant. */
-	launchNative: (id: string) => call('launch_native', id),
+	launchNative: async (id: string) => {
+		const r = await call('launch_native', id);
+		core.noteUse('native', id).catch(() => {});
+		return r;
+	},
 	/** La bibliothèque Steam (vide si Steam n'a jamais été lancé). */
 	games: async (): Promise<SteamLibrary> => (await call('games')).result,
 	/** Lance un jeu dans Steam (qui démarre dans gamescope s'il le faut). */

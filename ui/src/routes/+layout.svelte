@@ -4,7 +4,7 @@
 	import { afterNavigate, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
 	import { couleurIcones } from '#lib/servo-compat.js';
-	import { shell } from '#lib';
+	import { core, shell, type UseKind } from '#lib';
 	import { memo, prechauffer } from '#lib/memo.js';
 	import { chargerMouvement } from '#lib/mouvement.js';
 	import { parametres } from '#lib/navigation.js';
@@ -25,7 +25,23 @@
 	// fait après chaque navigation, pas seulement au chargement.
 	afterNavigate(() => {
 		shell.home().catch(() => {});
+		noterUsage();
 	});
+
+	/** Ce que l'on vient d'ouvrir, pour « reprendre » sur la page Home. */
+	const OUTILS: Record<string, string> = {
+		'/settings': 'settings',
+		'/agents': 'agents',
+		'/agents/manage': 'agents',
+		'/components': 'components'
+	};
+	function noterUsage() {
+		const r = page.route.id ?? '';
+		const id = parametres().get('id');
+		const usage: [UseKind, string] | null =
+			r === '/app' && id ? ['app', id] : r === '/hub' && id ? ['hub', id] : OUTILS[r] ? ['tool', OUTILS[r]] : null;
+		if (usage) core.noteUse(...usage).catch(() => {});
+	}
 
 	onMount(() => {
 		// Les pages d'entrée prêtes d'avance (code et dernières données) :
@@ -100,7 +116,7 @@
 	<!-- La conversation avec Hubio hors de l'accueil (qui a la sienne dans la
 	     page, sur le même état) : montée ici, elle survit au passage de la
 	     galerie à une app. -->
-	{#if avecBarre && route !== '/'}
+	{#if avecBarre && route !== '/hubs'}
 		<HubioConversation side={route === '/app'} />
 	{/if}
 </div>

@@ -351,7 +351,7 @@
 			// Ses vues partent avec lui.
 			await Promise.all(windows.filter((w) => w.hub === id).map((w) => shell.close(w.id).catch(() => {})));
 			await shell.home().catch(() => {});
-			goto(resolve('/'));
+			goto(resolve('/hubs'));
 		} catch (e) {
 			erreur = (e as Error).message;
 		}
@@ -604,7 +604,7 @@
 <div class="hub">
 	<header class="barre">
 		<div class="flex min-w-0 items-center gap-2">
-			<a class="miette" href={resolve('/')}><HubioMark size="sm" /> Hubs</a>
+			<a class="miette" href={resolve('/hubs')}><HubioMark size="sm" /> Hubs</a>
 			<ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} />
 			{#if hub}
 				<HubIcon id={hub.id} name={hub.name} size="sm" />
@@ -637,7 +637,7 @@
 	{#if !id || introuvable}
 		<div class="perdu">
 			<p class="hb-heading">This hub doesn't exist, or no longer does.</p>
-			<a class="hb-btn" href={resolve('/')}>Back to hubs</a>
+			<a class="hb-btn" href={resolve('/hubs')}>Back to hubs</a>
 		</div>
 	{:else if hub}
 		<HubTabs

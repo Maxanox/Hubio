@@ -369,6 +369,15 @@ async function call<T>(method: string, params?: unknown): Promise<T> {
   return body.result as T;
 }
 
+/** Ce que l'utilisateur ouvre (page Home, « reprendre »). */
+export type UseKind = "app" | "native" | "hub" | "tool";
+export interface RecentUse {
+  kind: UseKind;
+  id: string;
+  at_ms: number;
+  count: number;
+}
+
 export const core = {
   ping: () => call<{ pong: boolean; version: string }>("ping"),
   listComponents: () => call<Component[]>("list_components"),
@@ -386,6 +395,11 @@ export const core = {
     call<{ before: number }>("clear_conversation", hub ? { hub } : {}),
   /** Jusqu'à quelle tâche chaque conversation a été effacée (clé vide : l'accueil). */
   conversationMarks: () => call<Record<string, number>>("conversation_marks"),
+  /** L'utilisateur vient d'ouvrir quelque chose : la page Home le remet en avant. */
+  noteUse: (kind: UseKind, id: string) => call<{ noted: boolean }>("note_use", { kind, id }),
+  /** Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord. */
+  recentUses: (limit?: number) =>
+    call<RecentUse[]>("recent_uses", limit ? { limit } : {}),
   pauseTask: (task: number) => call<Task>("pause_task", { task }),
   resumeTask: (task: number) => call<Task>("resume_task", { task }),
   extendBudget: (task: number, extra: Partial<Budget>) =>

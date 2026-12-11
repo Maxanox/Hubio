@@ -254,6 +254,20 @@ pub enum Audience {
     Agent,
 }
 
+/// Ce que l'utilisateur ouvre, pour la page Home (« reprendre »).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UseKind {
+    /// Une app Hubio (identifiant de composant).
+    App,
+    /// Une app Linux du système (identifiant donné par le compositeur).
+    Native,
+    /// Un hub.
+    Hub,
+    /// Un outil du système : une page de l'OS (`settings`, `agents`…).
+    Tool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Request {
@@ -600,6 +614,17 @@ pub enum Request {
     /// Jusqu'à quelle tâche chaque conversation a été effacée (clé vide :
     /// l'accueil, sinon l'identifiant du hub).
     ConversationMarks,
+    /// L'utilisateur vient d'ouvrir quelque chose (une app, un hub, un outil
+    /// du système) : la page Home le remet en avant pour reprendre vite.
+    NoteUse {
+        kind: UseKind,
+        id: String,
+    },
+    /// Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord.
+    RecentUses {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<usize>,
+    },
     /// Un hub : ses membres, ses tâches et threads, ses accords.
     GetHub {
         id: HubId,
@@ -770,6 +795,8 @@ impl Request {
             Request::GetHub { .. } => "get_hub",
             Request::ClearConversation { .. } => "clear_conversation",
             Request::ConversationMarks => "conversation_marks",
+            Request::NoteUse { .. } => "note_use",
+            Request::RecentUses { .. } => "recent_uses",
             Request::CreateHub { .. } => "create_hub",
             Request::UpdateHub { .. } => "update_hub",
             Request::DeleteHub { .. } => "delete_hub",
@@ -833,6 +860,8 @@ impl Request {
             | Request::GetHub { .. }
             | Request::ClearConversation { .. }
             | Request::ConversationMarks
+            | Request::NoteUse { .. }
+            | Request::RecentUses { .. }
             | Request::CreateHub { .. }
             | Request::UpdateHub { .. }
             | Request::DeleteHub { .. }
