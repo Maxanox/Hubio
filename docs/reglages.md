@@ -53,34 +53,38 @@ Méthodes de `hubio-modeld` (compte `hubiod` seulement) : `get_cloud`,
 `set_cloud`, `test_cloud`. Les appels à `hubio-modeld` se font verrou du cœur
 relâché (`Step::RunSettings`).
 
-## Mistral, offre gratuite
+## Fournisseurs dans le nuage
 
-Le seul fournisseur du catalogue pour l'instant (`crates/hubio-models/src/cloud.rs`),
-joint sur `https://api.mistral.ai` au format OpenAI, avec ses deux écarts :
-identifiants d'appels d'outil de 9 caractères alphanumériques (les autres
-sont hachés, toujours de la même façon) et nom de l'outil sur chaque
-résultat.
+Catalogue : `crates/hubio-models/src/cloud.rs`. Tous parlent le format
+OpenAI ; chaque fournisseur a sa propre clé (`cloud-key.<fournisseur>`, 0600),
+qui ne part jamais chez un autre. Le menu « Modèle » propose aussi « Autre… »
+pour saisir le nom exact d'un modèle hors catalogue.
 
-Modèles proposés : `mistral-small-latest` (Mistral Small 4, recommandé pour
-les appels d'outils), `ministral-8b-latest`, `ministral-3b-latest`,
-`mistral-medium-latest`.
+| Fournisseur | Gratuit ? | Modèles proposés | Écarts au format OpenAI |
+|---|---|---|---|
+| Google Gemini (recommandé) | oui, sans carte bancaire ; dans l'UE, les requêtes ne servent pas à l'entraînement | `gemini-3.8-flash`, `gemini-3.1-flash-lite` | chemin `/v1beta/openai/chat/completions` ; signature de pensée de chaque appel d'outil (`extra_content.google.thought_signature`) gardée dans une partie opaque et renvoyée telle quelle, signature factice documentée pour un appel qu'il n'a pas produit ; `reasoning_effort: low` |
+| Groq | oui, sans carte bancaire, mais 30 requêtes/min, 1 000/jour, 8 000 tokens/min | `openai/gpt-oss-120b`, `qwen/qwen3.8-27b` | chemin `/openai/v1/chat/completions` ; fenêtre réglée à 8 000 tokens (le plafond par minute) |
+| Mistral AI | non : le mode Free ne sert plus l'API (402 « You need a subscription »), il faut le paiement à l'usage | `mistral-small-latest`, `ministral-8b-latest`, `ministral-3b-latest`, `mistral-medium-latest` | identifiants d'appels d'outil de 9 caractères, nom de l'outil sur les résultats |
 
-Obtenir une clé gratuite (vérifié en décembre 2026) :
+Vérifié le 11 décembre 2026 ; les limites gratuites changent souvent.
+OpenRouter (modèles `:free`, 50 requêtes par jour sans achat de crédits) et
+Cerebras (essai avec carte bancaire) ont été écartés.
 
-1. Créer un compte sur <https://console.mistral.ai> ; un nouveau compte est
-   en mode gratuit (« Free »), sans carte bancaire. Mistral peut demander
-   une vérification par SMS.
-2. **Admin › Privacy** : désactiver l'usage des données pour améliorer les
-   modèles (sur l'offre gratuite, Mistral peut s'en servir sinon).
-3. **API Keys › Create new key** : nom, expiration, puis copier la clé
-   (affichée une seule fois).
-4. Dans Hubio : Réglages › Modèles, fournisseur Mistral AI, coller la clé,
-   Enregistrer, puis « Tester la clé ». Choisir « Dans le nuage » pour que
-   les agents s'en servent.
+### Obtenir une clé Gemini gratuite
 
-Limites : Mistral ne publie plus les chiffres du mode gratuit (débit par
-seconde, tokens par minute, tokens par mois) ; ils sont dans **Admin › API ›
-Limits**. Au-delà, l'API répond 429 et la boucle de l'agent réessaie.
+1. Aller sur <https://aistudio.google.com/apikey> avec un compte Google.
+2. « Create API key » (un projet Google Cloud est créé au besoin), copier la
+   clé.
+3. Dans Hubio : Réglages › Modèles, fournisseur Google Gemini, coller la
+   clé, Enregistrer, puis « Tester la clé ». Choisir « Dans le nuage ».
+
+Les limites du projet sont dans AI Studio (page Rate limit). Au-delà,
+l'API répond 429 et la boucle de l'agent réessaie.
+
+### Obtenir une clé Groq gratuite
+
+<https://console.groq.com/keys> › « Create API Key », puis même chemin
+dans Hubio.
 
 ## Démo
 

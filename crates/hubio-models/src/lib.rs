@@ -232,7 +232,7 @@ impl Router {
 
     fn load(store: &cloud::Store) -> anyhow::Result<Option<Provider>> {
         let choice = store.choice()?;
-        let key = store.key()?;
+        let key = store.key(&choice.provider)?;
         Ok(cloud::provider(&choice, key.as_deref())?.map(|p| Arc::new(p) as Provider))
     }
 
@@ -324,7 +324,11 @@ impl Router {
     /// Le réglage du nuage, sans la clé.
     pub fn cloud_status(&self) -> anyhow::Result<CloudStatus> {
         let (choice, key) = match &self.store {
-            Some(store) => (store.choice()?, store.key()?),
+            Some(store) => {
+                let choice = store.choice()?;
+                let key = store.key(&choice.provider)?;
+                (choice, key)
+            }
             None => Default::default(),
         };
         Ok(CloudStatus {
@@ -381,15 +385,16 @@ impl Router {
         let effective_key = match (&key, update.forget_key) {
             (Some(k), _) => Some(k.clone()),
             (None, true) => None,
-            (None, false) => store.key()?,
+            (None, false) => store.key(&choice.provider)?,
         };
         let provider = cloud::provider(&choice, effective_key.as_deref())?;
         // La clé d'abord : si l'écriture du choix échoue ensuite, l'ancien
         // choix reste valable.
         if let Some(k) = &key {
-            store.save_key(k)?;
+            anyhow::ensure!(!choice.provider.is_empty(), "une clé sans fournisseur");
+            store.save_key(&choice.provider, k)?;
         } else if update.forget_key {
-            store.forget_key()?;
+            store.forget_key(&choice.provider)?;
         }
         store.save_choice(&choice)?;
         *self.cloud.write().unwrap_or_else(|e| e.into_inner()) =
