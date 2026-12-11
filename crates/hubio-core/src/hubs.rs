@@ -148,6 +148,10 @@ pub struct Hubs {
     /// Identifiants des hubs supprimés, jamais réutilisés.
     #[serde(default)]
     pub retired: BTreeSet<HubId>,
+    /// Les conversations effacées par l'utilisateur (« /clear ») : la
+    /// dernière tâche d'avant l'effacement, par hub (clé vide : l'accueil).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cleared: BTreeMap<String, TaskId>,
 }
 
 /// Un identifiant lisible tiré du nom : minuscules ASCII, chiffres, tirets.
@@ -815,6 +819,30 @@ impl Core {
         )
     }
 
+    /// L'utilisateur efface une conversation avec l'agent natif : celle de
+    /// l'accueil (`hub` absent) ou celle d'un hub. Rien n'est supprimé : les
+    /// échanges d'avant ne sont plus affichés ni rappelés à l'agent.
+    pub fn clear_conversation(&mut self, actor: &str, hub: Option<&str>) -> anyhow::Result<Value> {
+        if let Some(id) = hub {
+            self.hub(id)?;
+        }
+        let before = self.tasks.keys().next_back().copied().unwrap_or(0);
+        self.hubs
+            .cleared
+            .insert(hub.unwrap_or_default().to_owned(), before);
+        self.save_hubs()?;
+        self.audit(
+            actor,
+            json!({"type": "conversation_cleared", "hub": hub, "before": before}),
+        )?;
+        Ok(json!({"hub": hub, "before": before}))
+    }
+
+    /// Jusqu'à quelle tâche chaque conversation a été effacée.
+    pub fn conversation_marks(&self) -> Value {
+        json!(self.hubs.cleared)
+    }
+
     /// La conversation du hub d'une demande faite à un agent (méthode
     /// d'agent `hub_history`) : ses demandes précédentes dans le même hub
     /// (des tâches sans parent, finies) et le résumé rendu à leur fin.
@@ -833,11 +861,14 @@ impl Core {
         let Some(hub) = t.hub.clone().filter(|_| t.parent.is_none()) else {
             return Ok(json!({"hub": null, "exchanges": []}));
         };
+        // Ce que l'utilisateur a effacé (« /clear ») n'est plus rappelé.
+        let cleared = self.hubs.cleared.get(hub.as_str()).copied().unwrap_or(0);
         let mut before: Vec<&crate::core::Task> = self
             .tasks
             .values()
             .filter(|p| {
                 p.id < task
+                    && p.id > cleared
                     && p.agent.as_ref() == Some(agent)
                     && p.parent.is_none()
                     // Une tâche de réveil n'est pas une demande de
@@ -1980,6 +2011,29 @@ mod tests {
         let ex = h["exchanges"].as_array().unwrap();
         assert_eq!(ex.len(), 6);
         assert_eq!(ex[0]["request"], "Demande 3");
+
+        // « /clear » : les échanges d'avant ne sont plus rappelés, ceux
+        // d'après le sont ; un agent ne peut pas effacer.
+        assert!(try_run(
+            &mut core,
+            &hubio,
+            json!({"method": "clear_conversation", "params": {"hub": "a"}})
+        )
+        .is_err());
+        user(&mut core, "clear_conversation", json!({"hub": "a"}));
+        let marks = run(&mut core, &Peer::User, json!({"method": "conversation_marks"}));
+        assert_eq!(marks["a"], now);
+        let after = ask(&mut core, "Après", Some("a"));
+        finish(&mut core, after, "Réponse d'après");
+        let next = ask(&mut core, "Encore", Some("a"));
+        let h2 = run(
+            &mut core,
+            &hubio,
+            json!({"method": "hub_history", "params": {"task": next}}),
+        );
+        let ex2 = h2["exchanges"].as_array().unwrap();
+        assert_eq!(ex2.len(), 1);
+        assert_eq!(ex2[0]["request"], "Après");
         assert_eq!(ex[3]["reply"], "Réponse 6");
         assert_eq!(ex[4]["reply"], "La note dit : code 1234");
         assert_eq!(ex[5]["request"], "Cherche sur le web");

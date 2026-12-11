@@ -6,17 +6,12 @@
 	// Chaque message est une tâche de Hubio dans ce hub : le cœur la garde,
 	// et Hubio reçoit les échanges précédents du hub (voir docs/hubs.md).
 	import type { PendingRequest, Resolution, Task } from '#lib';
-	import AccordRow from './AccordRow.svelte';
+	import Echange from '../Echange.svelte';
+	import { lireCommande } from '#lib/commandes.js';
+	import SquareIcon from '@lucide/svelte/icons/square';
 	import type { Exchange } from '../home/HubioChat.svelte';
 	import type { NameOf } from '#lib/hubs.js';
 	import HubioMark from '../home/HubioMark.svelte';
-	import TodoCard from '../TodoCard.svelte';
-	import WakeNote from '../WakeNote.svelte';
-	import ChoiceCard from '../ChoiceCard.svelte';
-	import Activite from '../Activite.svelte';
-	import Reponse from '../Reponse.svelte';
-	import Demande from '../Demande.svelte';
-	import ThreadNote from '../ThreadNote.svelte';
 	import { ink } from '#lib/palette.js';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
@@ -38,6 +33,8 @@
 		onopen,
 		onclose,
 		onpin,
+		oncommand,
+		onstop,
 		general = false,
 		texte = $bindable(''),
 		centre = null
@@ -60,6 +57,10 @@
 		onopen: () => void;
 		onclose: () => void;
 		onpin: (pinned: boolean) => void;
+		/** Une commande tapée dans le champ (« /clear »). */
+		oncommand: (nom: string) => void;
+		/** Arrêter la demande en cours. */
+		onstop: (task: number) => void;
 		/** La conversation générale avec Hubio (hors de tout hub : galerie des
 		 *  apps, app ouverte seule). La page décide seule de la ranger à droite. */
 		general?: boolean;
@@ -83,10 +84,21 @@
 		event.preventDefault();
 		const t = texte.trim();
 		if (!t || !available) return;
-		onsend(encoder(t));
+		const c = lireCommande(t);
+		if (c) {
+			inconnue = c.connue ? '' : c.nom;
+			if (c.connue) oncommand(c.nom);
+		} else {
+			inconnue = '';
+			onsend(encoder(t));
+		}
 		texte = '';
 		onopen();
 	}
+
+	let inconnue = $state('');
+	/** La demande à laquelle Hubio travaille : le bouton d'envoi devient « arrêter » tant que le champ est vide. */
+	const enCours = $derived(exchanges.findLast((e) => e.working));
 
 	// Le fil défile jusqu'au dernier message quand il en arrive un.
 	const dernier = $derived(
@@ -154,6 +166,7 @@
 				{/if}
 			</header>
 			<div class="fil" bind:this={fil}>
+				{#if inconnue}<p class="vide">Commande inconnue : /{inconnue}. Tape « / » pour voir celles qui existent.</p>{/if}
 				{#if exchanges.length === 0}
 					<p class="vide">
 						{#if general}
@@ -165,42 +178,7 @@
 					</p>
 				{/if}
 				{#each exchanges as ex (ex.task.id)}
-					<div class="echange hb-enter">
-						{#if !ex.wake}<p class="demande"><Demande texte={ex.task.description} {onthread} /></p>{/if}
-						<div class="reponse">
-							<HubioMark />
-							<div class="flex min-w-0 flex-1 flex-col gap-2">
-								{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
-								{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
-								{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} {onthread} />{/if}
-								{#each [ex.task, ...ex.threads] as t (t.id)}
-									{#each t.questions ?? [] as q (q.request)}
-										<ChoiceCard
-											question={q}
-											title={t.id === ex.task.id ? undefined : t.description}
-											frozen={['done', 'cancelled', 'failed'].includes(t.state)}
-										/>
-									{/each}
-								{/each}
-								{#if waiting.has(ex.task.id)}
-									{#each accords.filter((a) => a.task === ex.task.id) as a (a.request)}
-										<AccordRow request={a} {agentName} {onresolve} onopen={onthread} />
-									{/each}
-								{:else if ex.working && !ex.task.questions?.some((q) => q.choice === undefined)}
-									<Activite label={ex.activity ?? 'Hubio travaille'} />
-								{:else if !ex.reply && ex.task.state === 'failed'}
-									<p class="echec">Hubio n'a pas pu répondre.</p>
-								{/if}
-								{#if ex.threads.length > 0}
-									<div class="flex flex-col items-start">
-										{#each ex.threads as t (t.id)}
-											<ThreadNote task={t} waiting={waiting.has(t.id)} agent={agentName(t.agent)} onopen={onthread} />
-										{/each}
-									</div>
-								{/if}
-							</div>
-						</div>
-					</div>
+					<Echange {ex} {waiting} {accords} {agentName} {onthread} {onresolve} />
 				{/each}
 			</div>
 		</section>
@@ -226,9 +204,15 @@
 			}}
 			onblur={() => (saisieActive = false)}
 		/>
-		<button type="submit" class="envoyer" disabled={!available} aria-label="Envoyer">
-			<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} data-n={n()} />
-		</button>
+		{#if enCours && !texte.trim()}
+			<button type="button" class="envoyer" aria-label="Arrêter la réponse" title="Arrêter la réponse" onclick={() => onstop(enCours.task.id)}>
+				<SquareIcon class="size-3.5" color={ink.onLight} fill={ink.onLight} data-n={n()} />
+			</button>
+		{:else}
+			<button type="submit" class="envoyer" disabled={!available} aria-label="Envoyer">
+				<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} data-n={n()} />
+			</button>
+		{/if}
 	</form>
 </div>
 
@@ -317,30 +301,6 @@
 		font-size: var(--hb-text-sm);
 		line-height: 1.55;
 		color: var(--hb-text-3);
-	}
-	.echange {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-	}
-	.demande {
-		align-self: flex-end;
-		max-width: 85%;
-		padding: 0.5rem 0.875rem;
-		border-radius: var(--hb-radius-lg);
-		background: var(--hb-surface-strong);
-		font-size: var(--hb-text-md);
-		line-height: 1.5;
-		color: var(--hb-text);
-	}
-	.reponse {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.75rem;
-	}
-	.echec {
-		font-size: var(--hb-text-sm);
-		color: var(--hb-danger);
 	}
 	.saisie {
 		/* Le menu des mentions (@) se pose au-dessus. */

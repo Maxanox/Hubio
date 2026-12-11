@@ -75,6 +75,26 @@ en pastille dans la demande : l'agent reçoit l'identifiant exact, pas un nom
 `#lib/objets.ts`, `Objet.svelte`, `Demande.svelte`.) Hubio n'a pas encore de
 contacts : le jour où il en a, ils entrent dans ce menu.
 
+### Les commandes (/)
+
+Un message qui commence par `/` n'est pas envoyé à l'agent : c'est
+l'interface qui agit (`#lib/commandes.ts`, liste courte et fermée). Taper
+`/` ouvre leur menu.
+
+- `/clear` efface la conversation où l'on est (celle de l'accueil, ou celle
+  du hub). Le cœur garde la marque (`clear_conversation`, réservée à
+  l'utilisateur ; `conversation_marks` la relit) : les échanges d'avant ne
+  sont plus affichés ni rappelés à Hubio (`hub_history`). Rien n'est
+  supprimé : les tâches, leurs threads et le journal d'audit restent.
+- `/stop` arrête la réponse en cours, comme le bouton carré qui remplace
+  « envoyer » tant que Hubio travaille et que le champ est vide
+  (`cancel_task` ; les threads déjà lancés continuent).
+
+Sous une réponse, une ligne discrète dit quel modèle l'a écrite et où il
+tourne (événement `model_used` du fil). Le chrono de la ligne d'activité
+part de l'heure que le cœur donne à l'activité en cours (`ts_ms`), pas du
+moment où la page s'affiche.
+
 ### Une seule conversation, sur tout l'OS
 
 La barre système et la conversation avec Hubio ne sont pas rendues par les

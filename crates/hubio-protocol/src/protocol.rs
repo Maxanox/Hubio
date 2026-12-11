@@ -563,6 +563,17 @@ pub enum Request {
         #[serde(default)]
         archived: bool,
     },
+    /// L'utilisateur efface une conversation avec l'agent natif (« /clear ») :
+    /// celle de l'accueil, ou celle d'un hub. Les échanges d'avant ne sont
+    /// plus affichés ni rappelés à l'agent (`hub_history`) ; les tâches et
+    /// le journal restent.
+    ClearConversation {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hub: Option<HubId>,
+    },
+    /// Jusqu'à quelle tâche chaque conversation a été effacée (clé vide :
+    /// l'accueil, sinon l'identifiant du hub).
+    ConversationMarks,
     /// Un hub : ses membres, ses tâches et threads, ses accords.
     GetHub {
         id: HubId,
@@ -726,6 +737,8 @@ impl Request {
             Request::TestCloud => "test_cloud",
             Request::ListHubs { .. } => "list_hubs",
             Request::GetHub { .. } => "get_hub",
+            Request::ClearConversation { .. } => "clear_conversation",
+            Request::ConversationMarks => "conversation_marks",
             Request::CreateHub { .. } => "create_hub",
             Request::UpdateHub { .. } => "update_hub",
             Request::DeleteHub { .. } => "delete_hub",
@@ -783,6 +796,8 @@ impl Request {
             | Request::TestCloud
             | Request::ListHubs { .. }
             | Request::GetHub { .. }
+            | Request::ClearConversation { .. }
+            | Request::ConversationMarks
             | Request::CreateHub { .. }
             | Request::UpdateHub { .. }
             | Request::DeleteHub { .. }

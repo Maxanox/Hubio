@@ -1308,6 +1308,10 @@ impl Core {
             Request::AppHub { app, hub } => Response::ok(self.app_hub(&app, &hub)?),
             Request::ListHubs { archived } => Response::ok(self.list_hubs(archived)),
             Request::GetHub { id } => Response::ok(self.get_hub(&id)?),
+            Request::ClearConversation { hub } => {
+                Response::ok(self.clear_conversation(Self::actor(peer), hub.as_deref())?)
+            }
+            Request::ConversationMarks => Response::ok(self.conversation_marks()),
             Request::CreateHub { name, description } => {
                 Response::ok(self.create_hub(Self::actor(peer), &name, &description)?)
             }

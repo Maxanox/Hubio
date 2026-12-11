@@ -371,6 +371,13 @@ impl Projector {
                         value: json!({"op": op, "ok": result.get("Ok").is_some()}),
                     });
                 } else if let Some(reply) = result.get("Ok") {
+                    // Le modèle qui a répondu, pour l'afficher dans la conversation.
+                    if let Some(model) = reply["model"].as_str().filter(|m| !m.is_empty()) {
+                        kinds.push(EventKind::Custom {
+                            name: "model_used".into(),
+                            value: json!({"model": model, "location": reply["location"]}),
+                        });
+                    }
                     let text: String = reply["message"]["parts"]
                         .as_array()
                         .into_iter()
