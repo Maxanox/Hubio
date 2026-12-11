@@ -44,7 +44,7 @@
 	/** L'étape en cours, telle que l'agent l'a écrite dans sa liste. */
 	const enCoursDe = (t: Task) => t.todo?.find((i) => i.status === 'in_progress')?.title;
 
-	const demandeDe = (t: Task) => pending.find((p) => p.task === t.id);
+	const demandeDe = (t: Task) => pending.find((p) => p.task === (t.tour ?? t.id));
 	const raison = (t: Task) =>
 		t.suspended === 'budget'
 			? 'Budget used up'
