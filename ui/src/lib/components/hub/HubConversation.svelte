@@ -107,6 +107,17 @@
 		}
 	}
 
+	// Un clic ailleurs dans la page replie la conversation, comme Échap (sauf
+	// celle qu'on a choisi de garder ouverte à droite d'un hub).
+	let racine: HTMLElement | undefined = $state();
+	function clicAilleurs(e: PointerEvent) {
+		if (!open || (pinned && !general)) return;
+		const cible = e.target as Element | null;
+		// Le fil d'un thread ouvert depuis la conversation passe par-dessus : on la garde.
+		if (!cible || racine?.contains(cible) || cible.closest?.('[data-garde-conversation]')) return;
+		onclose();
+	}
+
 	/** Donne le focus au champ, curseur à la fin (raccourci de la page). */
 	export function focus() {
 		champ?.focus();
@@ -118,8 +129,9 @@
 </script>
 
 <svelte:window onkeydown={clavier} />
+<svelte:document onpointerdown={clicAilleurs} />
 
-<div class={['conversation', pinned ? 'epinglee' : 'flottante', open && 'ouverte']} style={placement}>
+<div bind:this={racine} class={['conversation', pinned ? 'epinglee' : 'flottante', open && 'ouverte']} style={placement}>
 	{#if open || pinned}
 		<section class={['panneau', !pinned && 'hb-rise-in']} aria-label={titre}>
 			<header class="entete">
