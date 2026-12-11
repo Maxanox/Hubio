@@ -639,6 +639,37 @@ fn convert_key(key: &WinitKey) -> Option<Key> {
     })
 }
 
+/// Injecté dans les apps Web : ce qui manque à Servo 0.8 et casse de grands
+/// sites. `document.all` n'existe pas dans Servo, il vaut donc `undefined` ;
+/// les navigateurs en font un objet « presque undefined » (falsy, mais
+/// `document.all !== undefined`). Le nettoyeur de valeurs de YouTube (Resin)
+/// compare `valeur === document.all` : sous Servo, toute liaison `undefined`
+/// devenait « zClosurez », ce qui cachait les résultats de recherche et les
+/// icônes (`hidden="zClosurez"`). `NaN` est falsy comme `document.all` et
+/// n'est égal à rien, pas même à `undefined`.
+const WEB_COMPAT_SCRIPT: &str = r#"(() => {
+  if (document.all === undefined) {
+    Object.defineProperty(Document.prototype, 'all', { configurable: true, get: () => NaN });
+  }
+})();"#;
+
+/// Avec `HUBIO_CONSOLE=1` seulement : Servo n'affiche d'une erreur passée à
+/// `console.error` que « Error at <lieu> » ; ce script y ajoute son message
+/// et sa pile, et signale les erreurs et rejets non rattrapés.
+const CONSOLE_DETAIL_SCRIPT: &str = r#"(() => {
+  const detail = (v) => v instanceof Error
+    ? `${v.name}: ${v.message}\n${v.stack || ''}`
+    : v;
+  for (const level of ['error', 'warn']) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => original(...args.map(detail));
+  }
+  addEventListener('error', (e) =>
+    console.error('non rattrapée :', e.error || e.message, `${e.filename}:${e.lineno}`));
+  addEventListener('unhandledrejection', (e) =>
+    console.error('promesse rejetée :', e.reason));
+})();"#;
+
 impl WebViewDelegate for ViewDelegate {
     /// La console des pages (`console.log`, erreurs JS) sur la sortie
     /// d'erreur, avec `HUBIO_CONSOLE=1` : sans outils de développement dans
@@ -844,8 +875,17 @@ impl ApplicationHandler<WakerEvent> for App {
         };
         // Le mandataire HTTP(S) de la machine (HTTPS_PROXY…) : Servo le lit
         // lui-même dans ses préférences par défaut.
+        // Fonctions du Web que Servo 0.8 garde derrière une préférence et
+        // dont les grands sites ne se passent pas : sans IntersectionObserver,
+        // YouTube et Spotify plantent en boucle et n'affichent rien.
+        let preferences = servo::Preferences {
+            dom_intersection_observer_enabled: true,
+            dom_indexeddb_enabled: true,
+            ..servo::Preferences::default()
+        };
         let servo = ServoBuilder::default()
             .opts(opts)
+            .preferences(preferences)
             .event_loop_waker(Box::new(waker.clone()))
             .build();
         servo.setup_logging();
@@ -872,6 +912,15 @@ impl ApplicationHandler<WakerEvent> for App {
             )));
         }
         let web_content = Rc::new(UserContentManager::new(&servo));
+        web_content.add_script(Rc::new(UserScript::new(WEB_COMPAT_SCRIPT.to_owned(), None)));
+        if std::env::var_os("HUBIO_CONSOLE").is_some() {
+            for manager in [&user_content, &web_content] {
+                manager.add_script(Rc::new(UserScript::new(
+                    CONSOLE_DETAIL_SCRIPT.to_owned(),
+                    None,
+                )));
+            }
+        }
         let state = Rc::new(State {
             window: Rc::new(window),
             servo,

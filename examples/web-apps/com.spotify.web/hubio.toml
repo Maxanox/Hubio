@@ -5,9 +5,12 @@
 # pas : on peut parcourir le catalogue, pas écouter.
 id = "com.spotify.web"
 name = "Spotify"
-version = "0.2.0"
+version = "0.3.0"
 kind = "app"
 entry = "https://open.spotify.com/"
 capabilities = [
-  "web:spotify.com:browse",  # le lecteur et la connexion (accounts.spotify.com)
+  "web:spotify.com:browse",          # le lecteur et la connexion (accounts.spotify.com)
+  "web:accounts.google.com:browse",  # « Continuer avec Google »
+  "web:facebook.com:browse",         # « Continuer avec Facebook »
+  "web:appleid.apple.com:browse",    # « Continuer avec Apple »
 ]
