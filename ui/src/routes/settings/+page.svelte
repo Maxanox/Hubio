@@ -86,6 +86,8 @@
 		const p = fournisseurs.find((f) => f.id === id);
 		modele = p ? p.default_model : '';
 		autre = false;
+		// Une clé collée pour un autre fournisseur ne le suit pas.
+		cle = '';
 	}
 
 	async function enregistrer() {

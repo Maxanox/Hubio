@@ -208,7 +208,13 @@ impl OpenAiCompatible {
             // d'OpenAI refuse les champs qu'elle ne connaît pas.
             body["cache_prompt"] = json!(true);
         }
-        if self.flavor == Flavor::Gemini {
+        // Gemini 3 et suivants réfléchissent ; au plus bas pour ménager le
+        // quota. Un modèle sans réflexion refuserait le champ.
+        if self.flavor == Flavor::Gemini
+            && ["gemini-3", "gemini-4"]
+                .iter()
+                .any(|p| self.info[0].id.starts_with(p))
+        {
             body["reasoning_effort"] = json!("low");
         }
         if !request.tools.is_empty() {
@@ -357,10 +363,8 @@ fn to_openai(
             Part::Opaque { data } => {
                 let v: Value = serde_json::from_str(data).ok()?;
                 let extra = v.get("tool_call_extra")?;
-                Some((
-                    extra["id"].as_str()?.to_owned(),
-                    extra["extra_content"].clone(),
-                ))
+                let content = extra.get("extra_content").filter(|e| !e.is_null())?;
+                Some((extra["id"].as_str()?.to_owned(), content.clone()))
             }
             _ => None,
         })
@@ -426,6 +430,22 @@ fn to_openai(
     }
 }
 
+/// Un identifiant pour un appel d'outil que le fournisseur n'a pas nommé :
+/// unique d'une réponse à l'autre (sinon les `tool_call_id` de l'historique
+/// seraient ambigus).
+fn fallback_call_id(body: &Value, i: usize) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in body.to_string().bytes().chain(nanos.to_le_bytes()) {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("call{hash:016x}{i}")
+}
+
 /// La réponse OpenAI en réponse Hubio.
 pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelError> {
     let bad = |what: &str| ModelError {
@@ -465,7 +485,7 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
             .as_str()
             .filter(|id| !id.is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| format!("call_{i}"));
+            .unwrap_or_else(|| fallback_call_id(body, i));
         // Gemini : la signature de pensée de l'appel, à renvoyer telle quelle.
         if let Some(extra) = call.get("extra_content").filter(|e| !e.is_null()) {
             parts.push(Part::Opaque {
@@ -648,6 +668,7 @@ mod tests {
     fn gemini_thought_signatures_go_back_untouched() {
         let mut cloud = info();
         cloud.location = Location::Cloud;
+        cloud.id = "gemini-3.8-flash".into();
         let body = json!({
             "choices": [{"finish_reason": "tool_calls", "message": {
                 "role": "assistant", "content": null,
@@ -696,6 +717,13 @@ mod tests {
             GEMINI_NO_SIGNATURE
         );
         assert_eq!(out["reasoning_effort"], "low");
+        // Un modèle hors catalogue sans réflexion : pas de champ.
+        let mut older = cloud.clone();
+        older.id = "gemini-2.0-flash".into();
+        let p2 = OpenAiCompatible::new(older, "https://g.example", Some("k".into()))
+            .unwrap()
+            .with_flavor(Flavor::Gemini);
+        assert!(p2.body(&request).get("reasoning_effort").is_none());
         assert!(p.with_path("pas/un/chemin").is_err());
     }
 

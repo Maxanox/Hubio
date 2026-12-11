@@ -37,6 +37,8 @@ pub struct Entry {
     /// Fenêtre et prix (millionièmes d'euro par million de tokens) de
     /// chaque modèle : approximatifs, pour le budget des tâches.
     pub specs: &'static [(&'static str, u64, u64, u64)],
+    /// La fenêtre d'un modèle hors catalogue (« Autre… »).
+    pub default_window: u64,
 }
 
 /// Les fournisseurs dans le nuage que Hubio sait joindre.
@@ -75,6 +77,7 @@ pub fn catalog() -> Vec<Entry> {
             endpoint: "https://generativelanguage.googleapis.com",
             path: "/v1beta/openai/chat/completions",
             flavor: Flavor::Gemini,
+            default_window: 128_000,
             // Fenêtre volontairement réduite : le résumé arrive plus tôt et
             // ménage le quota gratuit (tokens par minute).
             specs: &[
@@ -88,8 +91,9 @@ pub fn catalog() -> Vec<Entry> {
                 name: "Groq".into(),
                 key_url: "https://console.groq.com/keys".into(),
                 note: "Gratuit sans carte bancaire, très rapide, mais serré : 30 requêtes par \
-                       minute, 1 000 par jour et 8 000 tokens par minute. Une tâche longue \
-                       peut devoir attendre une minute entre deux tours. Les tâches privées \
+                       minute, 1 000 par jour et 8 000 tokens par minute. Bien pour des \
+                       échanges courts ; une tâche longue peut devoir attendre une minute \
+                       entre deux tours. Les tâches privées \
                        restent sur ta machine dans tous les cas."
                     .into(),
                 models: vec![
@@ -109,6 +113,7 @@ pub fn catalog() -> Vec<Entry> {
             endpoint: "https://api.groq.com",
             path: "/openai/v1/chat/completions",
             flavor: Flavor::OpenAi,
+            default_window: 8_000,
             // 8 000 tokens par minute en gratuit : une requête plus grosse
             // échouerait, la fenêtre s'aligne dessus.
             specs: &[
@@ -153,6 +158,7 @@ pub fn catalog() -> Vec<Entry> {
             endpoint: "https://api.mistral.ai",
             path: crate::openai::DEFAULT_PATH,
             flavor: Flavor::Mistral,
+            default_window: 32_000,
             specs: &[
                 ("mistral-small-latest", 128_000, 140_000, 560_000),
                 ("ministral-8b-latest", 128_000, 140_000, 140_000),
@@ -260,7 +266,9 @@ fn remove(path: &Path) -> anyhow::Result<()> {
 /// Écrit un fichier lisible par son seul propriétaire, d'un coup : fichier
 /// temporaire créé en 0600, synchronisé, puis renommé.
 fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    let tmp = path.with_extension("tmp");
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
     let _ = std::fs::remove_file(&tmp);
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -319,7 +327,7 @@ pub fn provider(choice: &Choice, key: Option<&str>) -> anyhow::Result<Option<Ope
         .iter()
         .find(|(id, ..)| *id == choice.model)
         .map(|&(_, w, i, o)| (w, i, o))
-        .unwrap_or((32_000, 0, 0));
+        .unwrap_or((entry.default_window, 0, 0));
     let info = ModelInfo {
         id: choice.model.clone(),
         provider: entry.provider.id.clone(),
