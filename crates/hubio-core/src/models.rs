@@ -223,7 +223,18 @@ impl Core {
         };
         let mut location = location;
         let mut capability: Capability = format!("model:{}:invoke", location.as_str()).parse()?;
-        let mut verdict = Self::evaluate(&self.policy, manifest, t, &capability);
+        // Les étiquettes durcissent l'appel ; « privé » ne compte pas si
+        // l'utilisateur laisse les tâches privées aller dans le nuage.
+        let model_labels = labels::for_models(t.labels, self.policy.models);
+        let evaluate = |capability: &Capability| {
+            labels::harden(
+                model_labels,
+                t.untrusted_from.as_deref(),
+                capability,
+                Self::evaluate_unlabeled(&self.policy, manifest, t, capability),
+            )
+        };
+        let mut verdict = evaluate(&capability);
         // Le nuage, durci par les étiquettes (tâche non fiable : « demander »),
         // n'est pas permis, mais un modèle local existe : il sert l'appel.
         // Rester sur la machine est toujours le choix le plus sûr.
@@ -232,7 +243,7 @@ impl Core {
             && self.policy.models.local
         {
             let local: Capability = "model:local:invoke".parse()?;
-            let local_verdict = Self::evaluate(&self.policy, manifest, t, &local);
+            let local_verdict = evaluate(&local);
             if local_verdict.decision == Decision::Allow {
                 location = Location::Local;
                 capability = local;

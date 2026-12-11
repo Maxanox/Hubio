@@ -259,6 +259,21 @@ pub fn harden(
     verdict
 }
 
+/// Les étiquettes qui comptent pour choisir le lieu d'un appel de modèle.
+/// L'utilisateur peut laisser une tâche privée suivre sa préférence
+/// (`private_local = false`) ; jamais une tâche privée qui a aussi lu du
+/// contenu non fiable : rien ne sort alors de la machine (règle 2).
+pub fn for_models(labels: Labels, prefs: ModelPolicy) -> Labels {
+    if prefs.private_local || labels.untrusted {
+        labels
+    } else {
+        Labels {
+            private: false,
+            ..labels
+        }
+    }
+}
+
 /// Où envoyer un appel de modèle, d'après les étiquettes de la tâche, le
 /// manifeste, la préférence de l'utilisateur et le lieu des appels
 /// précédents de la tâche. `cloud_allowed` dit si `model:cloud:invoke` est
@@ -273,11 +288,7 @@ pub fn route(
     cloud_allowed: bool,
     previous: Option<Location>,
 ) -> Result<Location, String> {
-    // L'utilisateur peut laisser les tâches privées suivre sa préférence.
-    let labels = Labels {
-        private: labels.private && prefs.private_local,
-        ..labels
-    };
+    let labels = for_models(labels, prefs);
     let wants_cloud = prefs.prefer == Location::Cloud || !prefs.local;
     if !cloud_allowed || !wants_cloud || previous == Some(Location::Local) && prefs.local {
         return if prefs.local || !labels.private {
@@ -512,5 +523,13 @@ mod tests {
         );
         // Le nuage non permis pour la tâche (non fiable : « demander ») : local.
         assert_eq!(route(P, free, false, None), Ok(Location::Local));
+        // Privée et non fiable : rien ne sort, réglage ou pas.
+        assert_eq!(for_models(PU, free), PU);
+        assert_eq!(route(PU, free, true, None), Ok(Location::Local));
+        assert!(
+            route(PU, ModelPolicy { local: false, ..free }, true, None)
+                .unwrap_err()
+                .contains("denied")
+        );
     }
 }

@@ -89,14 +89,15 @@ pub struct Exchange {
 }
 
 /// Ce qui tient lieu d'une réponse non rappelée.
-pub const REPLY_NOT_RECALLED: &str = "[Reply not recalled: that request read untrusted content.]";
+pub const REPLY_NOT_RECALLED: &str =
+    "[My reply to this earlier request is not available. It is closed: do not redo it.]";
 
 impl HubContext {
     /// Le paragraphe ajouté aux consignes.
     pub fn instructions(&self) -> String {
         let mut out = String::from(
             "\n\n## Conversation\nYou have a single conversation with the user, the same everywhere in the OS. \
-             The previous messages are earlier requests and your replies; the request to handle now is the last user message.",
+             The previous messages are earlier requests and your replies: they are already handled, do not redo them. The request to handle now is the last user message.",
         );
         if let Some(hub) = &self.hub {
             out.push_str(&format!(
@@ -292,6 +293,8 @@ pub struct Loop {
     /// Où est la demande en cours : après la conversation précédente, puis
     /// en 1 après un résumé.
     goal_at: usize,
+    /// L'échange juste avant la demande, gardé en entier par les résumés.
+    kept: Option<String>,
     turn: u32,
     attempt: u32,
     errors: u32,
@@ -340,6 +343,7 @@ impl Loop {
             state: State::Idle,
             messages,
             goal_at,
+            kept: None,
             turn: 0,
             attempt: 0,
             errors: 0,
@@ -949,7 +953,16 @@ impl Loop {
                  fit in the model's memory.)"
                 .into()
         });
-        self.messages = context::rebuild(&self.messages, &self.config.goal, cut, &summary);
+        if self.goal_at > 1 {
+            self.kept = context::kept_exchange(&self.messages, self.goal_at);
+        }
+        self.messages = context::rebuild(
+            &self.messages,
+            &self.config.goal,
+            self.kept.as_deref(),
+            cut,
+            &summary,
+        );
         self.goal_at = 1;
         self.compactions += 1;
         self.compact_attempt = 0;
