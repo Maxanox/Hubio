@@ -840,6 +840,10 @@ impl Core {
                 p.id < task
                     && p.agent.as_ref() == Some(agent)
                     && p.parent.is_none()
+                    // Une tâche de réveil n'est pas une demande de
+                    // l'utilisateur : son texte reprend le résultat d'un
+                    // thread, qui ne doit pas revenir avec sa voix.
+                    && p.wake.is_none()
                     && p.hub.as_deref() == Some(hub.as_str())
                     && matches!(
                         p.state,
