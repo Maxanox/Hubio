@@ -394,6 +394,8 @@ pub enum WakeReason {
     Done,
     /// Le thread est arrêté faute de budget.
     Budget,
+    /// Le thread a échoué (l'agent a renoncé).
+    Failed,
 }
 
 /// Ce qui a créé une tâche de réveil : le cœur, parce que des threads de

@@ -222,6 +222,12 @@ pub enum Effect {
         ms: u64,
         effect: Box<Effect>,
     },
+    /// Renoncer : la tâche passe en échec dans le cœur, avec la raison
+    /// (`fail_task`). Une boucle qui attendrait en silence garderait la
+    /// tâche « en cours » pour toujours, et bloquerait les suivantes.
+    Fail {
+        reason: String,
+    },
     Complete {
         summary: String,
     },
@@ -234,8 +240,6 @@ pub enum Waiting {
     Approval,
     Paused,
     Budget,
-    /// Trop d'erreurs : l'utilisateur doit regarder (reprendre ou arrêter).
-    Attention,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,6 +247,9 @@ pub enum Waiting {
 pub enum Outcome {
     Done,
     Cancelled,
+    /// La boucle a renoncé (le modèle ne répond plus, trop d'erreurs) et l'a
+    /// dit au cœur : la tâche est en échec, avec la raison.
+    Failed,
 }
 
 /// L'état de la boucle.
@@ -415,6 +422,14 @@ impl Loop {
         vec![Effect::Wait]
     }
 
+    /// Renonce : rien ne relancerait la boucle, autant le dire.
+    fn fail(&mut self, reason: impl Into<String>) -> Vec<Effect> {
+        self.state = State::Finished(Outcome::Failed);
+        vec![Effect::Fail {
+            reason: reason.into(),
+        }]
+    }
+
     fn finish(&mut self, outcome: Outcome) -> Vec<Effect> {
         self.state = State::Finished(outcome);
         Vec::new()
@@ -487,9 +502,7 @@ impl Loop {
                         effect: Box::new(effect),
                     }];
                 }
-                self.attempt += 1;
-                let retry = self.invoke();
-                self.suspend(Waiting::Attention, None, retry)
+                self.fail(format!("Le modèle ne répond pas : {}", error.detail))
             }
             Event::ModelDenied {
                 op,
@@ -533,7 +546,8 @@ impl Loop {
             };
             return self.suspend(why, None, retry);
         }
-        self.suspend(Waiting::Attention, None, retry)
+        let _ = retry;
+        self.fail(format!("Le cœur a refusé l'appel du modèle : {reason}"))
     }
 
     fn on_reply(&mut self, reply: ChatReply) -> Vec<Effect> {
@@ -652,10 +666,7 @@ impl Loop {
         // d'erreurs de suite (l'utilisateur regarde d'abord).
         self.close_turn();
         if self.errors >= self.config.max_errors {
-            self.turn += 1;
-            self.attempt = 0;
-            let retry = self.invoke();
-            return self.suspend(Waiting::Attention, None, retry);
+            return self.fail("Trop d'erreurs d'outils de suite : l'agent a renoncé.");
         }
         self.next_turn()
     }
@@ -1212,17 +1223,12 @@ mod tests {
             assert_eq!(r.op, format!("7.1.0r{}", i + 1));
             op = r.op.clone();
         }
+        // Après les réessais, la boucle renonce et le dit : la tâche ne
+        // reste pas « en cours » sans personne pour la relancer.
         let e = l.step(Event::ModelFailed { op, error });
-        assert_eq!(e, vec![Effect::Wait]);
-        assert!(matches!(
-            l.state(),
-            State::Suspended {
-                reason: Waiting::Attention,
-                ..
-            }
-        ));
-        let e = l.step(Event::Resumed);
-        assert!(matches!(&e[0], Effect::InvokeModel(_)));
+        assert!(matches!(&e[0], Effect::Fail { reason } if reason.contains("Le modèle ne répond pas")));
+        assert_eq!(l.state(), &State::Finished(Outcome::Failed));
+        assert!(l.step(Event::Resumed).is_empty());
     }
 
     #[test]

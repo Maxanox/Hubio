@@ -284,6 +284,15 @@ pub enum Request {
         task: TaskId,
         summary: String,
     },
+    /// L'agent renonce à sa tâche (le modèle ne répond plus, trop
+    /// d'erreurs) : elle passe en échec, avec la raison montrée à
+    /// l'utilisateur.
+    FailTask {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<ComponentId>,
+        task: TaskId,
+        reason: String,
+    },
     /// L'arrêt est possible à tout moment : les demandes en attente sont refusées.
     CancelTask {
         task: TaskId,
@@ -691,6 +700,7 @@ impl Request {
             Request::ListComponents => "list_components",
             Request::CreateTask { .. } => "create_task",
             Request::CompleteTask { .. } => "complete_task",
+            Request::FailTask { .. } => "fail_task",
             Request::CancelTask { .. } => "cancel_task",
             Request::ListTasks => "list_tasks",
             Request::MyTasks { .. } => "my_tasks",
@@ -808,6 +818,7 @@ impl Request {
             | Request::GrantInHub { .. }
             | Request::RevokeInHub { .. } => Audience::User,
             Request::CompleteTask { .. }
+            | Request::FailTask { .. }
             | Request::MyTasks { .. }
             | Request::HubHistory { .. }
             | Request::TaskJournal { .. }

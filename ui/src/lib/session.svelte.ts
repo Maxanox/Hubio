@@ -20,6 +20,15 @@ const ECHANGES = 20;
 
 const vivante = (t: Task) => t.state === 'running' || t.state === 'suspended';
 
+/**
+ * Une demande en file d'attente : un agent mène ses tâches une à la fois,
+ * dans l'ordre. Tant qu'une tâche plus ancienne du même agent est en cours
+ * (ou attend un accord), celle-ci n'a pas commencé.
+ */
+export function enFile(tasks: Task[], t: Task): boolean {
+	return vivante(t) && tasks.some((o) => o.id < t.id && o.agent === t.agent && vivante(o));
+}
+
 function derniereReponse(fil?: Thread): string {
 	if (!fil) return '';
 	for (let i = fil.items.length - 1; i >= 0; i--) {
@@ -83,6 +92,8 @@ class Session {
 				activity: vivante(t) ? activite(this.fils[t.id]) : undefined,
 				since: this.fils[t.id]?.since,
 				model: this.fils[t.id]?.model,
+				error: this.fils[t.id]?.error,
+				queued: enFile(this.tasks, t),
 				threads: this.tasks.filter((c) => c.parent === t.id),
 				wake: t.wake ? this.tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
 			}))
@@ -196,7 +207,7 @@ class Session {
 	commande = (nom: string) => {
 		if (nom === 'clear') this.effacer();
 		else if (nom === 'stop') {
-			const enCours = this.exchanges.findLast((e) => e.working);
+			const enCours = this.exchanges.find((e) => e.working && !e.queued);
 			if (enCours) this.arreter(enCours.task.id);
 		}
 	};

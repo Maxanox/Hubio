@@ -21,7 +21,8 @@
 		accords = [],
 		agentName,
 		onthread,
-		onresolve
+		onresolve,
+		onstop
 	}: {
 		ex: Exchange;
 		/** Les tâches qui attendent un accord (les accords s'affichent alors sur place). */
@@ -30,6 +31,8 @@
 		agentName: (id?: string) => string | undefined;
 		onthread: (task: number) => void;
 		onresolve?: (request: number, decision: Resolution) => void;
+		/** Retirer une demande de la file d'attente. */
+		onstop?: (task: number) => void;
 	} = $props();
 
 	const attend = $derived(!!waiting?.has(ex.task.id) && !!onresolve);
@@ -53,7 +56,12 @@
 				/>
 			{/each}
 		{/each}
-		{#if attend}
+		{#if ex.queued}
+			<p class="note">
+				En file d'attente : Hubio finit d'abord la demande précédente.
+				{#if onstop}<button class="retirer" onclick={() => onstop(ex.task.id)}>Retirer</button>{/if}
+			</p>
+		{:else if attend}
 			{#each accords.filter((a) => a.task === ex.task.id) as a (a.request)}
 				<AccordRow request={a} {agentName} onresolve={onresolve!} onopen={onthread} />
 			{/each}
@@ -61,8 +69,8 @@
 			<Activite label={ex.activity ?? 'Hubio travaille'} since={ex.since} />
 		{:else if ex.task.state === 'cancelled'}
 			<p class="note">Arrêté.</p>
-		{:else if !ex.reply && ex.task.state === 'failed'}
-			<p class="note echec">Hubio n'a pas pu répondre.</p>
+		{:else if ex.task.state === 'failed'}
+			<p class="note echec">Hubio n'a pas pu répondre.{#if ex.error}&nbsp;{ex.error}{/if}</p>
 		{/if}
 		{#if ex.model && !ex.working && ex.reply}
 			<p class="modele" title="Le modèle qui a écrit cette réponse">
@@ -117,5 +125,18 @@
 	}
 	.echec {
 		color: var(--hb-danger);
+	}
+	.retirer {
+		margin-left: 0.375rem;
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: var(--hb-text-2);
+		text-decoration: underline;
+		cursor: pointer;
+	}
+	.retirer:hover {
+		color: var(--hb-text);
 	}
 </style>

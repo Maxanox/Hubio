@@ -1395,6 +1395,37 @@ mod tests {
     /// peut choisir de se taire. Un thread arrêté par l'utilisateur ne
     /// réveille personne, et la chaîne des réveils est bornée.
     #[test]
+    fn an_agent_that_gives_up_fails_its_task() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let sorter = Peer::Agent("org.hubio.file-sorter".parse().unwrap());
+        let task = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Ouvre YouTube", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let refused = |core: &mut Core, peer: &Peer, v: Value| {
+            !core.handle_as(peer, serde_json::from_value(v).unwrap()).ok
+        };
+        let fail = json!({"method": "fail_task", "params": {"task": task, "reason": "Le modèle ne répond pas : délai dépassé"}});
+        // Seul l'agent de la tâche peut y renoncer.
+        assert!(refused(&mut core, &sorter, fail.clone()));
+        assert!(refused(&mut core, &Peer::User, fail.clone()));
+        let t = run(&mut core, &hubio, fail.clone());
+        assert_eq!(t["state"], "failed");
+        // Elle n'est plus en cours : l'agent passe à la suivante.
+        assert_eq!(core.tasks[&task].state, crate::core::TaskState::Failed);
+        assert!(refused(&mut core, &hubio, fail));
+        let events = core.events.get(&task).unwrap();
+        let last = events.last().unwrap();
+        assert_eq!(last.kind, "task_failed");
+        assert_eq!(last.body["reason"], "Le modèle ne répond pas : délai dépassé");
+    }
+
+    #[test]
     fn a_finished_thread_wakes_the_orchestrator() {
         use crate::core::{MAX_WAKE_DEPTH, WAKE_BUDGET};
         let f = fixture();

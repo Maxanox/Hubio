@@ -12,7 +12,7 @@
 	import { resolve } from '$app/paths';
 	import { parametres, voirThreads } from '#lib/navigation.js';
 	import { memo } from '#lib/memo.js';
-	import { session } from '#lib/session.svelte.js';
+	import { enFile, session } from '#lib/session.svelte.js';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -175,6 +175,8 @@
 			activity: vivante(t) ? activite(fils[t.id]) : undefined,
 			since: fils[t.id]?.since,
 			model: fils[t.id]?.model,
+			error: fils[t.id]?.error,
+			queued: enFile(tasks, t),
 			threads: tasks.filter((c) => c.parent === t.id),
 			wake: t.wake ? tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
 		}))
@@ -338,7 +340,7 @@
 	function commande(nom: string) {
 		if (nom === 'clear') session.effacer(id);
 		else if (nom === 'stop') {
-			const enCours = exchanges.findLast((e) => e.working);
+			const enCours = exchanges.find((e) => e.working && !e.queued);
 			if (enCours) agir(() => core.cancelTask(enCours.task.id));
 		}
 	}
