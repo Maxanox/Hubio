@@ -7,7 +7,7 @@
 # les adresses hubio:// de Hubio.
 id = "com.youtube.web"
 name = "YouTube"
-version = "0.1.0"
+version = "0.2.0"
 kind = "app"
 entry = "https://www.youtube.com/"
 capabilities = [
@@ -18,5 +18,7 @@ capabilities = [
   "web:www.gstatic.com:browse",  # scripts partagés de Google
   "web:fonts.gstatic.com:browse",
   "web:jnn-pa.googleapis.com:browse", # API appelée par le lecteur
+  "web:fonts.googleapis.com:browse",  # polices (Roboto)
+  "web:www.google.com:browse",        # page de consentement, script anti-robot (/js/th)
   "web:accounts.google.com:browse",   # compte Google (connexion)
 ]

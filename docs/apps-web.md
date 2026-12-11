@@ -85,7 +85,9 @@ Exemples dans `examples/web-apps/` : YouTube, Twitch, Spotify, chacun avec son
 ## Démo
 
 `scripts/demo.sh` copie les exemples dans `~/Downloads/apps-web/` du dossier
-de démo et les installe une fois (`install_component`). Approuve ensuite les
+de démo et les installe (`install_component`), puis les met à jour quand la
+version d'un exemple change ; une mise à jour qui demande de nouveaux
+domaines redevient « à approuver ». Approuve ensuite les
 droits de l'app depuis l'accueil, puis ouvre-la.
 
 ## Ce qui marche, ce qui ne marche pas (Servo 0.8)
