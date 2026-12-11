@@ -11,8 +11,8 @@
 
 <section class="flex flex-col gap-2">
 	<div>
-		<h2 class="hb-heading">Journal d'audit</h2>
-		<p class="hb-hint">Chaque demande, décision et action, chaînée par empreintes SHA-256.</p>
+		<h2 class="hb-heading">Audit log</h2>
+		<p class="hb-hint">Every request, decision and action, chained by SHA-256 hashes.</p>
 	</div>
 	<ul class="journal">
 		{#each entries as e (e.seq)}
@@ -23,7 +23,7 @@
 				<span class="detail">{describe(e)}</span>
 			</li>
 		{:else}
-			<li class="rien">Rien pour l'instant.</li>
+			<li class="rien">Nothing yet.</li>
 		{/each}
 	</ul>
 </section>

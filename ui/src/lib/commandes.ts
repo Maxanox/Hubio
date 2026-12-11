@@ -10,8 +10,8 @@ export interface Commande {
 }
 
 export const COMMANDES: Commande[] = [
-	{ nom: 'clear', description: 'Efface cette conversation (Hubio repart de zéro)' },
-	{ nom: 'stop', description: 'Arrête la réponse en cours' }
+	{ nom: 'clear', description: 'Clear this conversation (Hubio starts over)' },
+	{ nom: 'stop', description: 'Stop the current reply' }
 ];
 
 /** La commande d'un message (« /clear »), s'il en est une ; `connue` dit si elle existe. */

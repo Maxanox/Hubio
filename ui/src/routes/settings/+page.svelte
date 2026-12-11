@@ -20,9 +20,9 @@
 	import { reduireMouvement } from '#lib/mouvement.js';
 
 	const SECTIONS = [
-		['modeles', 'Modèles', CpuIcon],
+		['modeles', 'Models', CpuIcon],
 		['interface', 'Interface', SparklesIcon],
-		['apropos', 'À propos', InfoIcon]
+		['apropos', 'About', InfoIcon]
 	] as const;
 
 	let section: (typeof SECTIONS)[number][0] = $state('modeles');
@@ -107,7 +107,7 @@
 				if (cle.trim() !== '') change.cloud.api_key = cle.trim();
 			}
 			remplir(await core.setSettings(change));
-			message = 'Réglages enregistrés.';
+			message = 'Settings saved.';
 		} catch (e) {
 			erreur = String(e);
 		} finally {
@@ -129,7 +129,7 @@
 		message = '';
 		try {
 			const r = await core.testCloud();
-			message = `${nomFournisseur(cloud?.provider ?? '')} (${r.model}) a répondu : la clé marche.`;
+			message = `${nomFournisseur(cloud?.provider ?? '')} (${r.model}) replied: the key works.`;
 		} catch (e) {
 			erreur = String(e);
 		} finally {
@@ -147,7 +147,7 @@
 					cloud: { provider: cloud?.provider ?? '', model: cloud?.model ?? '', forget_key: true }
 				})
 			);
-			message = 'Clé oubliée.';
+			message = 'Key forgotten.';
 		} catch (e) {
 			erreur = String(e);
 		} finally {
@@ -159,7 +159,7 @@
 </script>
 
 <div class="hb-page">
-	<PageBar title="Réglages" note="Comment Hubio travaille pour toi." />
+	<PageBar title="Settings" note="How Hubio works for you." />
 
 	<div class="hb-body side-left">
 		<nav class="hb-side">
@@ -172,7 +172,7 @@
 			<!-- Les apps, agents et services se gèrent sur leur propre page. -->
 			<a class="hb-row" href={resolve('/components')}>
 				<BlocksIcon class="size-4" color={ink.muted} />
-				<span class="hb-row-title">Composants</span>
+				<span class="hb-row-title">Components</span>
 			</a>
 		</nav>
 
@@ -183,16 +183,16 @@
 
 				{#if section === 'modeles'}
 					<header>
-						<h1 class="hb-title">Modèles</h1>
+						<h1 class="hb-title">Models</h1>
 						<p class="hb-text">
-							Où réfléchissent tes agents : sur ta machine, ou chez un fournisseur dans le nuage.
+							Where your agents think: on your machine, or with a cloud provider.
 						</p>
 					</header>
 
 					{#if settings}
 						<!-- Où tournent les modèles -->
 						<section class="flex flex-col gap-3">
-							<h2 class="hb-label">Préférence</h2>
+							<h2 class="hb-label">Preference</h2>
 							<div class="grid gap-2 sm:grid-cols-2">
 								<button
 									type="button"
@@ -203,8 +203,8 @@
 								>
 									<CpuIcon class="size-4 flex-none" color={ink.accent} />
 									<span class="min-w-0 flex-1">
-										<span class="tuile-titre">Sur cette machine</span>
-										<span class="hb-hint block">Rien ne sort. Plus lent sur un simple processeur.</span>
+										<span class="tuile-titre">On this machine</span>
+										<span class="hb-hint block">Nothing leaves. Slower on a plain CPU.</span>
 									</span>
 									<span class="case">
 										{#if prefs.prefer === 'local'}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
@@ -218,8 +218,8 @@
 								>
 									<CloudIcon class="size-4 flex-none" color={ink.accent} />
 									<span class="min-w-0 flex-1">
-										<span class="tuile-titre">Dans le nuage</span>
-										<span class="hb-hint block">Plus rapide et plus capable, quand c’est permis.</span>
+										<span class="tuile-titre">In the cloud</span>
+										<span class="hb-hint block">Faster and more capable, when allowed.</span>
 									</span>
 									<span class="case">
 										{#if prefs.prefer === 'cloud'}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
@@ -237,9 +237,9 @@
 								}}
 							>
 								<span class="min-w-0 flex-1">
-									<span class="tuile-titre">Un modèle local est installé</span>
+									<span class="tuile-titre">A local model is installed</span>
 									<span class="hb-hint block">
-										Sans lui, une tâche privée attend que tu lèves l’étiquette avant d’appeler un modèle.
+										Without one, a private task waits for you to lift the label before calling a model.
 									</span>
 								</span>
 								<span class="case">
@@ -248,15 +248,15 @@
 							</button>
 							{#if prefs.prefer === 'cloud' && !pret}
 								<p class="hb-hint">
-									Aucun fournisseur prêt pour l’instant : choisis-en un et donne sa clé plus bas, sinon
-									tout reste sur ta machine.
+									No provider is ready yet: pick one and enter its key below, otherwise everything
+									stays on your machine.
 								</p>
 							{/if}
 							<p class="hb-hint flex items-start gap-1.5">
 								<ShieldCheckIcon class="mt-0.5 size-3.5 flex-none" color={ink.ok} />
 								<span>
-									Ce qui touche à tes fichiers personnels (une tâche « privée ») reste sur ta machine,
-									quel que soit ce choix.
+									Anything that touches your personal files (a “private” task) stays on your machine,
+									whatever you choose here.
 								</span>
 							</p>
 						</section>
@@ -266,29 +266,29 @@
 						<!-- Le fournisseur dans le nuage -->
 						<section class="flex flex-col gap-4">
 							<div class="flex items-center gap-2">
-								<h2 class="hb-label flex-1">Fournisseur dans le nuage</h2>
+								<h2 class="hb-label flex-1">Cloud provider</h2>
 								{#if pret}
-									<span class="hb-chip">Prêt</span>
+									<span class="hb-chip">Ready</span>
 								{:else if cloud}
-									<span class="hb-chip">Pas configuré</span>
+									<span class="hb-chip">Not set up</span>
 								{/if}
 							</div>
 
 							{#if !cloud}
 								<p class="hb-hint">
-									Le service des modèles ne répond pas{settings.cloud_error ? ` (${settings.cloud_error})` : ''}.
+									The model service isn't responding{settings.cloud_error ? ` (${settings.cloud_error})` : ''}.
 								</p>
 							{:else}
 								<div class="grid gap-4 sm:grid-cols-2">
 									<div class="hb-field">
-										<label class="hb-label" for="fournisseur">Fournisseur</label>
+										<label class="hb-label" for="fournisseur">Provider</label>
 										<select
 											id="fournisseur"
 											class="hb-input"
 											value={fournisseur}
 											onchange={(e) => choisirFournisseur(e.currentTarget.value)}
 										>
-											<option value="">Aucun</option>
+											<option value="">None</option>
 											{#each fournisseurs as p (p.id)}
 												<option value={p.id}>{p.name}</option>
 											{/each}
@@ -296,7 +296,7 @@
 									</div>
 									{#if choisi}
 										<div class="hb-field">
-											<label class="hb-label" for="modele">Modèle</label>
+											<label class="hb-label" for="modele">Model</label>
 											<select
 												id="modele"
 												class="hb-input"
@@ -310,7 +310,7 @@
 												{#each choisi.models as m (m.id)}
 													<option value={m.id}>{m.name}</option>
 												{/each}
-												<option value="__autre__">Autre…</option>
+												<option value="__autre__">Other…</option>
 											</select>
 										</div>
 									{/if}
@@ -318,7 +318,7 @@
 								{#if choisi}
 									{#if autre}
 										<div class="hb-field">
-											<label class="hb-label" for="modele-autre">Nom exact du modèle</label>
+											<label class="hb-label" for="modele-autre">Exact model name</label>
 											<input
 												id="modele-autre"
 												class="hb-input hb-mono"
@@ -330,7 +330,7 @@
 										</div>
 									{:else if noteModele}<p class="hb-hint -mt-2">{noteModele}</p>{/if}
 									<div class="hb-field">
-										<label class="hb-label" for="cle">Clé d’API</label>
+										<label class="hb-label" for="cle">API key</label>
 										<input
 											id="cle"
 											class="hb-input hb-mono"
@@ -339,15 +339,15 @@
 											spellcheck="false"
 											bind:value={cle}
 											placeholder={cloud.key_set && cloud.provider === fournisseur
-												? `Clé enregistrée ${cloud.key_hint ?? ''} (colle une clé pour la remplacer)`
-												: 'Colle ta clé ici'}
+												? `Key saved ${cloud.key_hint ?? ''} (paste a key to replace it)`
+												: 'Paste your key here'}
 										/>
 										<p class="hb-hint flex items-start gap-1.5">
 											<KeyRoundIcon class="mt-0.5 size-3.5 flex-none" color={ink.muted} />
 											<span>
-												Crée-la sur <span class="hb-mono">{choisi.key_url}</span>. Seul le service
-												des modèles la garde, sur ce disque, lisible par lui seul ; ni les agents ni
-												cette page ne peuvent la relire.
+												Create it at <span class="hb-mono">{choisi.key_url}</span>. Only the model service
+												keeps it, on this disk, readable by it alone; neither agents nor this page can
+												read it back.
 											</span>
 										</p>
 									</div>
@@ -355,38 +355,38 @@
 								{/if}
 								{#if cloud.configured.length > 0}
 									<p class="hb-hint">
-										Aussi configurés par l’administrateur : {cloud.configured.join(', ')}.
+										Also set up by the administrator: {cloud.configured.join(', ')}.
 									</p>
 								{/if}
 							{/if}
 						</section>
 
 						<div class="flex flex-wrap gap-2">
-							<button class="hb-btn primary" onclick={enregistrer} disabled={occupe}>Enregistrer</button>
+							<button class="hb-btn primary" onclick={enregistrer} disabled={occupe}>Save</button>
 							{#if pret || (choisi && cle.trim() !== '')}
 								<button class="hb-btn" onclick={tester} disabled={occupe}>
-									{nuageModifie ? 'Enregistrer et tester' : 'Tester la clé'}
+									{nuageModifie ? 'Save and test' : 'Test the key'}
 								</button>
 							{/if}
 							{#if pret}
-								<button class="hb-btn quiet" onclick={oublier} disabled={occupe}>Oublier la clé</button>
+								<button class="hb-btn quiet" onclick={oublier} disabled={occupe}>Forget the key</button>
 							{/if}
 						</div>
 						{#if !settings.saved}
 							<p class="hb-hint">
-								Le cœur n’a pas de dossier d’état : la préférence sera perdue à son redémarrage.
+								The core has no state folder: the preference will be lost when it restarts.
 							</p>
 						{/if}
 					{:else if !erreur}
-						<p class="hb-hint">Chargement…</p>
+						<p class="hb-hint">Loading…</p>
 					{/if}
 				{:else if section === 'interface'}
 					<header>
 						<h1 class="hb-title">Interface</h1>
-						<p class="hb-text">Comment Hubio bouge à l'écran.</p>
+						<p class="hb-text">How Hubio moves on screen.</p>
 					</header>
 					<section class="flex flex-col gap-3">
-						<h2 class="hb-label">Mouvement</h2>
+						<h2 class="hb-label">Motion</h2>
 						<button
 							type="button"
 							class={['tuile', mouvementReduit && 'coche']}
@@ -394,9 +394,9 @@
 							onclick={basculerMouvement}
 						>
 							<span class="min-w-0 flex-1">
-								<span class="tuile-titre">Réduire les animations</span>
+								<span class="tuile-titre">Reduce animations</span>
 								<span class="hb-hint block">
-									Plus rien ne glisse ni ne se déplace : il ne reste que des fondus très courts.
+									Nothing slides or moves any more: only very short fades remain.
 								</span>
 							</span>
 							<span class="case">
@@ -406,13 +406,13 @@
 					</section>
 				{:else}
 					<header>
-						<h1 class="hb-title">À propos</h1>
-						<p class="hb-text">Hubio, un système où le Web et les agents sont chez eux.</p>
+						<h1 class="hb-title">About</h1>
+						<p class="hb-text">Hubio, a system where the Web and agents are at home.</p>
 					</header>
 					<dl class="fiche">
-						<dt>Version du cœur</dt>
+						<dt>Core version</dt>
 						<dd class="hb-mono">{version || '…'}</dd>
-						<dt>Licence</dt>
+						<dt>License</dt>
 						<dd>Apache-2.0</dd>
 					</dl>
 				{/if}

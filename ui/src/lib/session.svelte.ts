@@ -113,12 +113,12 @@ class Session {
 	modele = $derived.by(() => {
 		for (let i = this.demandes.length - 1; i >= 0; i--) {
 			const m = this.fils[this.demandes[i].id]?.model;
-			if (m) return m.location === 'cloud' ? `${m.model} · nuage` : m.model;
+			if (m) return m.location === 'cloud' ? `${m.model} · cloud` : m.model;
 		}
 		const r = this.reglages;
 		if (!r) return '';
-		if (r.models.prefer === 'cloud' && r.cloud?.key_set && r.cloud.model) return `${r.cloud.model} · nuage`;
-		return r.models.local ? 'Modèle local' : '';
+		if (r.models.prefer === 'cloud' && r.cloud?.key_set && r.cloud.model) return `${r.cloud.model} · cloud`;
+		return r.models.local ? 'Local model' : '';
 	});
 
 	nom = (id?: string) => this.components.find((c) => c.id === id)?.name ?? id;

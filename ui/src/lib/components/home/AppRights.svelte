@@ -54,7 +54,7 @@
 </script>
 
 <div class="voile hb-scrim-in" role="presentation" onclick={onclose}></div>
-<aside class="panneau hb-panel-in" aria-label="Droits de {app.name}">
+<aside class="panneau hb-panel-in" aria-label="Rights of {app.name}">
 	<header class="entete">
 		{#if app.icon}
 			<img class="icone" src={app.icon} alt="" />
@@ -64,18 +64,18 @@
 		<div class="min-w-0 flex-1">
 			<p class="origine">
 				{#if app.origin === 'external'}
-					App installée{app.web ? ' · site Web' : ''}
+					Installed app{app.web ? ' · website' : ''}
 				{:else if app.generated}
-					App générée{app.author ? ` par ${agentName(app.author) ?? app.author}` : ''}{app.task
+					Generated app{app.author ? ` by ${agentName(app.author) ?? app.author}` : ''}{app.task
 						? ` · thread #${app.task}`
 						: ''}
 				{:else}
-					App du système
+					System app
 				{/if}
 			</p>
 			<h2>{app.name}</h2>
 		</div>
-		<button class="fermer" onclick={onclose} aria-label="Fermer">
+		<button class="fermer" onclick={onclose} aria-label="Close">
 			<XIcon class="size-4" color={ink.muted} />
 		</button>
 	</header>
@@ -83,33 +83,33 @@
 	{#if app.description}<p class="texte">{app.description}</p>{/if}
 
 	<section class="flex flex-col gap-3">
-		<h3 class="titre">{app.approved ? 'Droits accordés' : 'Cette app demande à'}</h3>
+		<h3 class="titre">{app.approved ? 'Rights granted' : 'This app asks to'}</h3>
 		{#if app.rights.length === 0}
-			<p class="note">Aucun droit : elle n'affiche que son propre contenu.</p>
+			<p class="note">No rights: it only shows its own content.</p>
 		{:else}
 			<ul class="droits">
 				{#each app.rights as r (r.capability)}
 					<li>
 						<span class="point" class:accorde={r.granted}></span>
 						<span class="flex-1">{r.label}</span>
-						{#if modifie(r.capability)}<span class="modifie">modifie</span>{/if}
+						{#if modifie(r.capability)}<span class="modifie">changes</span>{/if}
 						<code>{r.capability}</code>
 					</li>
 				{/each}
 			</ul>
 			{#if app.web}
 				<p class="note">
-					Cette app ouvre le site {app.web.replace(/^https:\/\//, '').replace(/\/$/, '')} dans Hubio. Elle
-					ne charge que ces domaines, n'a accès ni à tes fichiers ni à Hubio, et tu peux retirer ces droits
-					à tout moment. Vidéo et musique ne jouent pas encore dans le moteur de Hubio.
+					This app opens the site {app.web.replace(/^https:\/\//, '').replace(/\/$/, '')} in Hubio. It
+					only loads these domains, can't reach your files or Hubio, and you can take these rights
+					back at any time. Video and music don't play in Hubio's engine yet.
 				</p>
 			{:else}
 			<p class="note">
 				{agit
-					? 'Cette app peut modifier tes fichiers dans ces limites. Rien n\'est écrasé ni effacé : un fichier remplacé garde sa version précédente, un fichier supprimé va à la corbeille.'
-					: 'Lecture seulement : cette app ne modifie rien.'}
-				Le cœur vérifie et note chaque accès, tes règles « refuser » s'appliquent, et tu peux retirer
-				ces droits à tout moment.
+					? 'This app can change your files within these limits. Nothing is overwritten or erased: a replaced file keeps its previous version, a deleted file goes to the trash.'
+					: 'Read only: this app changes nothing.'}
+				The core checks and logs every access, your “deny” rules apply, and you can take these
+				rights back at any time.
 			</p>
 			{/if}
 		{/if}
@@ -117,15 +117,15 @@
 
 	<div class="flex flex-wrap gap-2">
 		{#if !app.approved}
-			<button class="action oui" disabled={occupe} onclick={approuverEtOuvrir}>Approuver et ouvrir</button>
+			<button class="action oui" disabled={occupe} onclick={approuverEtOuvrir}>Approve and open</button>
 		{:else}
-			<button class="action oui" disabled={occupe} onclick={() => onopen(app)}>Ouvrir</button>
+			<button class="action oui" disabled={occupe} onclick={() => onopen(app)}>Open</button>
 			{#if app.generated && app.rights.length > 0}
-				<button class="action" disabled={occupe} onclick={retirer}>Retirer ses droits</button>
+				<button class="action" disabled={occupe} onclick={retirer}>Revoke its rights</button>
 			{/if}
 		{/if}
 		{#if app.generated}
-			<button class="action danger" disabled={occupe} onclick={supprimer}>Supprimer l'app</button>
+			<button class="action danger" disabled={occupe} onclick={supprimer}>Delete the app</button>
 		{/if}
 	</div>
 	{#if erreur}<p class="erreur">{erreur}</p>{/if}

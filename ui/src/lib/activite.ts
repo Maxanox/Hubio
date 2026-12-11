@@ -5,23 +5,23 @@
 import type { Thread } from './agent-events.js';
 
 const OUTILS: Record<string, string> = {
-	fs_list: 'Parcourt un dossier',
-	fs_read: 'Lit un fichier',
-	fs_stat: 'Regarde un fichier',
-	fs_search: 'Cherche dans tes fichiers',
-	fs_write: 'Écrit un fichier',
-	fs_save: 'Enregistre un fichier',
-	fs_mkdir: 'Crée un dossier',
-	fs_move: 'Déplace un fichier',
-	fs_trash: 'Met un fichier à la corbeille',
-	fs_delete: 'Supprime un fichier',
-	shell_exec: 'Lance une commande',
-	task_delegate: 'Confie le travail à un agent',
-	agents_list: 'Regarde les agents disponibles',
-	agent_create: 'Crée un agent',
-	agent_update: 'Modifie un agent',
-	agent_delete: 'Supprime un agent',
-	hub_history: 'Relit la conversation du hub'
+	fs_list: 'Browsing a folder',
+	fs_read: 'Reading a file',
+	fs_stat: 'Looking at a file',
+	fs_search: 'Searching your files',
+	fs_write: 'Writing a file',
+	fs_save: 'Saving a file',
+	fs_mkdir: 'Creating a folder',
+	fs_move: 'Moving a file',
+	fs_trash: 'Moving a file to the trash',
+	fs_delete: 'Deleting a file',
+	shell_exec: 'Running a command',
+	task_delegate: 'Handing the work to an agent',
+	agents_list: 'Looking at the available agents',
+	agent_create: 'Creating an agent',
+	agent_update: 'Editing an agent',
+	agent_delete: 'Deleting an agent',
+	hub_history: 'Rereading the hub conversation'
 };
 
 /** L'activité en cours d'une tâche vivante, en quelques mots. */
@@ -32,21 +32,21 @@ export function activite(fil: Thread | undefined, nom = 'Hubio'): string {
 			const it = fil.items[i];
 			if (it.item === 'tool_call') {
 				const appel = fil.toolCalls[it.id];
-				if (appel && !appel.status) return OUTILS[appel.tool] ?? `Utilise ${appel.tool}`;
+				if (appel && !appel.status) return OUTILS[appel.tool] ?? `Using ${appel.tool}`;
 				break;
 			}
 			if (it.item === 'message') {
 				const m = fil.messages[it.id];
-				if (m && !m.done) return m.role === 'reasoning' ? 'Réfléchit' : 'Écrit';
+				if (m && !m.done) return m.role === 'reasoning' ? 'Thinking' : 'Writing';
 				break;
 			}
 			if (it.item === 'approval') {
-				if (fil.approvals[it.request]?.approved === undefined) return 'Attend ton accord';
+				if (fil.approvals[it.request]?.approved === undefined) return 'Waiting for your approval';
 				break;
 			}
 		}
 	}
-	return `${nom} travaille`;
+	return `${nom} is working`;
 }
 
 /** Une durée courte : « 12 s », « 1 min 05 s ». */

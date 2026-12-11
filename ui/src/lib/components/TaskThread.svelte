@@ -12,43 +12,43 @@
 	let error = $state('');
 
 	const toolLabel = {
-		done: 'fait',
-		error: 'erreur',
-		denied: 'refusé',
-		indeterminate: 'résultat inconnu'
+		done: 'done',
+		error: 'error',
+		denied: 'denied',
+		indeterminate: 'unknown result'
 	} as const;
 
 	function describe(e: HubioEvent): string {
 		switch (e.type) {
 			case 'run_started':
-				return `Tâche créée${e.agent ? ` pour ${e.agent}` : ''} : « ${e.goal} »`;
+				return `Task created${e.agent ? ` for ${e.agent}` : ''}: “${e.goal}”`;
 			case 'run_suspended':
 				return e.reason === 'paused'
-					? 'En pause'
+					? 'Paused'
 					: e.reason === 'budget'
-						? `Budget épuisé (${e.dimension ?? '?'})`
-						: 'Attend ton accord';
+						? `Budget used up (${e.dimension ?? '?'})`
+						: 'Waiting for your approval';
 			case 'run_resumed':
-				return 'Reprise';
+				return 'Resumed';
 			case 'run_finished':
-				return e.outcome === 'done' ? `Terminée : ${e.summary ?? ''}` : 'Arrêtée';
+				return e.outcome === 'done' ? `Done: ${e.summary ?? ''}` : 'Stopped';
 			case 'run_error':
-				return `Échec : ${e.message}`;
+				return `Failed: ${e.message}`;
 			case 'step_started':
-				return `Étape ${e.step}`;
+				return `Step ${e.step}`;
 			case 'action_denied':
-				return `Refusé par la politique : ${e.capability} (${e.reason})`;
+				return `Denied by policy: ${e.capability} (${e.reason})`;
 			case 'action_reported':
-				return `Compte rendu (${e.outcome}) : ${e.detail}`;
+				return `Report (${e.outcome}): ${e.detail}`;
 			case 'custom':
 				// La boucle a résumé l'ancienne partie de la conversation : la
 				// fenêtre du modèle était presque pleine.
 				if (e.name !== 'context_compacted') return '';
 				return (e.value as { ok?: boolean })?.ok
-					? 'Conversation résumée pour tenir dans la mémoire du modèle'
-					: 'Le résumé de la conversation a échoué';
+					? 'Conversation summarized to fit in the model’s memory'
+					: 'Summarizing the conversation failed';
 			case 'raw':
-				return `Événement ${e.kind}`;
+				return `Event ${e.kind}`;
 			default:
 				return '';
 		}
@@ -90,7 +90,7 @@
 		{#if item.item === 'message'}
 			{@const m = thread.messages[item.id]}
 			<li class={m.role === 'reasoning' ? 'text-muted-foreground italic' : ''}>
-				<span class="font-medium">{m.role === 'user' ? 'Vous' : 'Agent'} :</span>
+				<span class="font-medium">{m.role === 'user' ? 'You' : 'Agent'}:</span>
 				{m.text}{m.done ? '' : '…'}
 			</li>
 		{:else if item.item === 'tool_call'}
@@ -99,8 +99,8 @@
 				<span class="font-mono">{c.tool}</span>
 				<span class="text-muted-foreground break-all">{c.arguments}</span>
 				→
-				{#if c.running}en cours…{:else if c.status}{toolLabel[c.status]}{:else}en attente{/if}
-				{#if c.labels.private}<span class="text-muted-foreground">(privé)</span>{/if}
+				{#if c.running}running…{:else if c.status}{toolLabel[c.status]}{:else}pending{/if}
+				{#if c.labels.private}<span class="text-muted-foreground">(private)</span>{/if}
 			</li>
 		{:else if item.item === 'todo'}
 			<li class="list-none"><TodoCard items={item.items} frozen={!vivant || item !== derniereTodo} /></li>
@@ -110,17 +110,17 @@
 		{:else if item.item === 'approval'}
 			{@const a = thread.approvals[item.request]}
 			<li>
-				Demande {a.request} : {a.capabilities[0]}
+				Request {a.request}: {a.capabilities[0]}
 				{#if a.approved === undefined}
-					<span class="font-medium">attend ton accord</span>
+					<span class="font-medium">waiting for your approval</span>
 				{:else}
 					{a.approved
 						? a.resolution === 'for_task'
-							? 'accordée pour la tâche'
+							? 'granted for the task'
 							: a.resolution === 'for_hub'
-								? 'accordée dans le hub'
-								: 'accordée'
-						: 'refusée'}
+								? 'granted in the hub'
+								: 'granted'
+						: 'denied'}
 				{/if}
 			</li>
 		{:else if describe(item.event)}

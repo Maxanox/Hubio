@@ -33,19 +33,19 @@
 		['service', 'Services']
 	] as const;
 	const ORIGINES: Record<Origin, string> = {
-		system: 'Système',
-		user: 'Créé par toi',
-		external: 'Externe'
+		system: 'System',
+		user: 'Made by you',
+		external: 'External'
 	};
 	const ETATS = {
-		enabled: ['Activé', ''],
-		disabled: ['Désactivé', 'danger'],
-		pending: ['Droits à approuver', 'warn']
+		enabled: ['Enabled', ''],
+		disabled: ['Disabled', 'danger'],
+		pending: ['Rights to approve', 'warn']
 	} as const;
 	const SYSTEME = {
-		running: ['En marche', 'accent'],
-		unreachable: ['Injoignable', 'danger'],
-		not_configured: ['Non configuré', '']
+		running: ['Running', 'accent'],
+		unreachable: ['Unreachable', 'danger'],
+		not_configured: ['Not set up', '']
 	} as const;
 
 	let vue = $state<ComponentsOverview | null>(null);
@@ -134,8 +134,8 @@
 		agir(
 			() => core.setComponentEnabled(c.id, !c.enabled),
 			c.enabled
-				? `${c.name} est désactivé. Il reste installé : tu peux le réactiver ici.`
-				: `${c.name} est réactivé.`
+				? `${c.name} is disabled. It stays installed: you can turn it back on here.`
+				: `${c.name} is enabled again.`
 		);
 	}
 
@@ -148,12 +148,12 @@
 			await charger();
 			voir(c.id);
 			message = c.pending_update
-				? `La v${c.pending_update.version} de ${c.name} peut faire plus que la version en place : elle attend ton accord ci-dessous. La v${c.version} reste en place.`
+				? `v${c.pending_update.version} of ${c.name} can do more than the current version: it needs your approval below. v${c.version} stays in place.`
 				: c.kind === 'app'
-					? `${c.name} est installée. Elle n’a aucun droit tant que tu ne les as pas approuvés.`
+					? `${c.name} is installed. It has no rights until you approve them.`
 					: c.state === 'disabled'
-						? `${c.name} (v${c.version}) est installé, désactivé : vérifie ses droits ci-dessous, puis active-le.`
-						: `${c.name} est mis à jour (v${c.version}).`;
+						? `${c.name} (v${c.version}) is installed, disabled: check its rights below, then enable it.`
+						: `${c.name} is updated (v${c.version}).`;
 		} catch (e) {
 			erreur = (e as Error).message;
 		} finally {
@@ -166,7 +166,7 @@
 			confirmer = true;
 			return;
 		}
-		await agir(() => core.deleteComponent(c.id), `${c.name} est supprimé.`);
+		await agir(() => core.deleteComponent(c.id), `${c.name} is deleted.`);
 		if (!erreur) {
 			choisi = null;
 			panneau = 'systeme';
@@ -175,9 +175,9 @@
 	}
 
 	const sorte = (k: string) =>
-		k === 'app' ? 'App' : k === 'agent' ? 'Agent' : 'Service (outils pour les agents)';
+		k === 'app' ? 'App' : k === 'agent' ? 'Agent' : 'Service (tools for agents)';
 	const date = (ms: number) =>
-		new Date(ms).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+		new Date(ms).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 	const outilsService = (c: ComponentView) =>
 		(c.tools ?? []) as { name: string; description: string }[];
 	const outilsAgent = (c: ComponentView) => (c.tools ?? []) as string[];
@@ -188,9 +188,9 @@
 </script>
 
 <div class="hb-page">
-	<PageBar title="Composants" note="Apps, agents et services : les voir, les gérer.">
+	<PageBar title="Components" note="Apps, agents and services: see them, manage them.">
 		<button class="hb-btn primary" onclick={() => installer()}>
-			<DownloadIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Installer
+			<DownloadIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Install
 		</button>
 	</PageBar>
 
@@ -208,22 +208,22 @@
 							<span class="min-w-0 flex-1">
 								<span class="hb-row-title">{c.name}</span>
 								<span class="hb-row-meta">
-									{ORIGINES[c.origin]}{c.state !== 'enabled' ? ` · ${ETATS[c.state][0]}` : ''}{c.pending_update ? ' · mise à jour à approuver' : ''}
+									{ORIGINES[c.origin]}{c.state !== 'enabled' ? ` · ${ETATS[c.state][0]}` : ''}{c.pending_update ? ' · update to approve' : ''}
 								</span>
 							</span>
 						</button>
 					{:else}
-						<p class="hb-hint px-2">Aucun.</p>
+						<p class="hb-hint px-2">None.</p>
 					{/each}
 				</div>
 			{/each}
 			<div class="flex flex-col gap-1">
-				<h2 class="hb-label px-2 pb-1">Système</h2>
+				<h2 class="hb-label px-2 pb-1">System</h2>
 				<button class={['hb-row', panneau === 'systeme' && 'active']} onclick={systeme}>
 					<span class="pastille"><ServerIcon class="size-4" color={ink.muted} strokeWidth={1.75} /></span>
 					<span class="min-w-0 flex-1">
-						<span class="hb-row-title">Services du système</span>
-						<span class="hb-row-meta">Cœur, modèles, bac à sable</span>
+						<span class="hb-row-title">System services</span>
+						<span class="hb-row-meta">Core, models, sandbox</span>
 					</span>
 				</button>
 			</div>
@@ -235,29 +235,29 @@
 				{#if message}<p class="hb-text">{message}</p>{/if}
 
 				{#if panneau === 'installer'}
-					<h1 class="hb-title">Installer un composant</h1>
+					<h1 class="hb-title">Install a component</h1>
 					<p class="hb-text">
-						Une app, un agent ou un service, depuis un dossier de ton dossier personnel qui contient
-						son <span class="hb-mono">hubio.toml</span>. Hubio le copie chez lui et le marque
-						« externe ». Le même composant en version plus grande le met à jour.
+						An app, an agent or a service, from a folder in your home folder that contains its
+						<span class="hb-mono">hubio.toml</span>. Hubio copies it to its own place and marks it
+						“external”. The same component with a higher version updates it.
 					</p>
 					<div class="hb-field">
-						<label class="hb-label" for="source">Dossier</label>
-						<input id="source" class="hb-input hb-mono" bind:value={source} placeholder="~/Téléchargements/mon-service" autocomplete="off" />
+						<label class="hb-label" for="source">Folder</label>
+						<input id="source" class="hb-input hb-mono" bind:value={source} placeholder="~/Downloads/my-service" autocomplete="off" />
 					</div>
 					<div class="flex gap-2">
 						<button class="hb-btn primary" onclick={lancerInstallation} disabled={occupe || source.trim().length < 3}>
-							Installer
+							Install
 						</button>
-						<button class="hb-btn quiet" onclick={systeme}>Annuler</button>
+						<button class="hb-btn quiet" onclick={systeme}>Cancel</button>
 					</div>
 					<p class="hb-hint">
-						Une app installée n’a aucun droit avant ton approbation. Un agent ou un service arrive
-						désactivé : tu vois ses droits, puis tu l’actives ; chacune de ses actions passe ensuite
-						par tes règles d’autonomie. Un agent installé est toujours déclaratif (ses instructions
-						en Markdown), jamais un programme.
+						An installed app has no rights until you approve it. An agent or a service arrives
+						disabled: you see its rights, then you enable it; each of its actions then goes
+						through your autonomy rules. An installed agent is always declarative (its instructions
+						in Markdown), never a program.
 						{#if vue && !(vue.install.app && vue.install.agent && vue.install.service)}
-							Ce cœur n’a pas de dossier pour :
+							This core has no folder for:
 							{SORTES.filter(([k]) => !vue?.install[k])
 								.map(([, t]) => t.toLowerCase())
 								.join(', ')}.
@@ -276,26 +276,26 @@
 					<div class="flex flex-wrap gap-1.5">
 						<span class="hb-chip">{ORIGINES[c.origin]}</span>
 						<span class={['hb-chip', ETATS[c.state][1]]}>{ETATS[c.state][0]}</span>
-						{#if c.essential}<span class="hb-chip accent">Essentiel</span>{/if}
+						{#if c.essential}<span class="hb-chip accent">Essential</span>{/if}
 					</div>
 
 					{#if c.pending_update}
 						{@const u = c.pending_update}
 						<div class="hb-card attente flex flex-col gap-3 p-4">
 							<p class="hb-text">
-								La <strong>v{u.version}</strong> peut faire plus que la v{c.version}, toujours en place :
+								<strong>v{u.version}</strong> can do more than v{c.version}, which is still in place:
 							</p>
 							<div class="flex flex-wrap gap-1">
 								{#each u.added as cap, i (i)}<span class="hb-chip warn hb-mono">{cap}</span>{/each}
 							</div>
 							<div class="flex flex-wrap gap-2">
 								<button class="hb-btn quiet" disabled={occupe}
-									onclick={() => agir(() => core.resolveComponentUpdate(c.id, u.version, false), `${c.name} reste en v${c.version}.`)}>
-									Refuser
+									onclick={() => agir(() => core.resolveComponentUpdate(c.id, u.version, false), `${c.name} stays at v${c.version}.`)}>
+									Deny
 								</button>
 								<button class="hb-btn primary" disabled={occupe}
-									onclick={() => agir(() => core.resolveComponentUpdate(c.id, u.version, true), `${c.name} passe en v${u.version}.`)}>
-									<ShieldCheckIcon class="size-3.5" color={ink.onLight} /> Autoriser et mettre à jour
+									onclick={() => agir(() => core.resolveComponentUpdate(c.id, u.version, true), `${c.name} moves to v${u.version}.`)}>
+									<ShieldCheckIcon class="size-3.5" color={ink.onLight} /> Allow and update
 								</button>
 							</div>
 						</div>
@@ -305,82 +305,82 @@
 						{#if !c.essential}
 							<button class="hb-btn" onclick={() => basculer(c)} disabled={occupe}>
 								<PowerIcon class="size-3.5" color={c.enabled ? ink.muted : ink.ok} />
-								{c.enabled ? 'Désactiver' : 'Activer'}
+								{c.enabled ? 'Disable' : 'Enable'}
 							</button>
 						{/if}
 						{#if c.kind === 'app' && c.state === 'pending'}
 							<button class="hb-btn primary" disabled={occupe}
-								onclick={() => agir(() => core.approveApp(c.id), `Les droits de ${c.name} sont approuvés.`)}>
-								<ShieldCheckIcon class="size-3.5" color={ink.onLight} /> Approuver ses droits
+								onclick={() => agir(() => core.approveApp(c.id), `${c.name}'s rights are approved.`)}>
+								<ShieldCheckIcon class="size-3.5" color={ink.onLight} /> Approve its rights
 							</button>
 						{/if}
 						{#if c.kind === 'agent'}
 							<a class="hb-btn" href={resolve('/agents/manage') + '?id=' + encodeURIComponent(c.id)}>
 								<PencilIcon class="size-3.5" color={ink.text} />
-								{c.origin === 'user' ? 'Modifier' : 'Instructions'}
+								{c.origin === 'user' ? 'Edit' : 'Instructions'}
 							</a>
 						{/if}
 						{#if c.origin === 'external' && c.installed}
 							<button class="hb-btn" onclick={() => installer(c.installed?.source)}>
-								<RefreshCwIcon class="size-3.5" color={ink.text} /> Mettre à jour
+								<RefreshCwIcon class="size-3.5" color={ink.text} /> Update
 							</button>
 						{/if}
 						{#if c.origin !== 'system'}
 							<button class={['hb-btn', confirmer ? 'danger' : 'quiet']} onclick={() => supprimer(c)} disabled={occupe}>
 								<Trash2Icon class="size-3.5" color={confirmer ? ink.danger : ink.muted} />
-								{confirmer ? 'Confirmer la suppression' : 'Supprimer'}
+								{confirmer ? 'Confirm deletion' : 'Delete'}
 							</button>
 						{/if}
 					</div>
 
 					<dl class="fiche">
-						<dt>Identifiant</dt>
+						<dt>Identifier</dt>
 						<dd class="hb-mono">{c.id}</dd>
-						<dt>Provenance</dt>
+						<dt>Origin</dt>
 						<dd>
-							{#if c.origin === 'system'}Livré avec Hubio : il ne se supprime pas, il se désactive.
-							{:else if c.origin === 'user'}Créé par toi (ou par un agent, à ta demande).
-							{:else if c.installed}Installé depuis <span class="hb-mono">{c.installed.source}</span>, le
+							{#if c.origin === 'system'}Ships with Hubio: it can't be deleted, only disabled.
+							{:else if c.origin === 'user'}Made by you (or by an agent, at your request).
+							{:else if c.installed}Installed from <span class="hb-mono">{c.installed.source}</span> on
 								{date(c.installed.installed_ms)}.
-							{:else}Installé depuis une autre source.{/if}
+							{:else}Installed from another source.{/if}
 						</dd>
 						{#if c.kind === 'service'}
-							<dt>Outils fournis</dt>
+							<dt>Tools provided</dt>
 							<dd class="flex flex-col gap-1.5">
 								{#each outilsService(c) as t (t.name)}
 									<span class="flex items-start gap-2"
 										><span class="hb-chip hb-mono">{t.name}</span>
 										<span class="hb-hint">{t.description}</span></span
 									>
-								{:else}aucun{/each}
-								{#if !c.enabled}<span class="hb-hint">Désactivé : les agents ne voient plus ces outils.</span>{/if}
+								{:else}none{/each}
+								{#if !c.enabled}<span class="hb-hint">Disabled: agents no longer see these tools.</span>{/if}
 							</dd>
-							<dt>Exécution</dt>
-							<dd>{c.runtime === 'wasm' ? 'WebAssembly, isolé (Wasmtime)' : c.runtime}</dd>
+							<dt>Runtime</dt>
+							<dd>{c.runtime === 'wasm' ? 'WebAssembly, isolated (Wasmtime)' : c.runtime}</dd>
 						{/if}
 						{#if c.kind === 'agent'}
-							<dt>Tâches</dt>
-							<dd>{c.tasks?.total ?? 0} au total, {c.tasks?.active ?? 0} en cours</dd>
-							<dt>Outils utilisés</dt>
+							<dt>Tasks</dt>
+							<dd>{c.tasks?.total ?? 0} in total, {c.tasks?.active ?? 0} running</dd>
+							<dt>Tools used</dt>
 							<dd class="flex flex-wrap gap-1">
-								{#each outilsAgent(c) as t, i (i)}<span class="hb-chip hb-mono">{t}</span>{:else}tous ceux que ses droits permettent{/each}
+								{#each outilsAgent(c) as t, i (i)}<span class="hb-chip hb-mono">{t}</span>{:else}all those its rights allow{/each}
 							</dd>
 						{/if}
-						<dt>Droits</dt>
+						<dt>Rights</dt>
 						<dd class="flex flex-wrap gap-1">
-							{#each c.capabilities as cap, i (i)}<span class="hb-chip hb-mono">{cap}</span>{:else}aucun{/each}
+							{#each c.capabilities as cap, i (i)}<span class="hb-chip hb-mono">{cap}</span>{:else}none{/each}
 						</dd>
-						<dt>Fournit</dt>
+						<dt>Provides</dt>
 						<dd class="hb-mono">{c.provides.join(', ') || '—'}</dd>
 					</dl>
 					{#if c.kind === 'app' && c.state === 'pending'}
-						<p class="hb-hint">Tant que tu n’as pas approuvé ses droits, l’app ne lit ni ne modifie rien.</p>
+						<p class="hb-hint">Until you approve its rights, the app reads and changes nothing.</p>
 					{/if}
 				{:else}
-					<h1 class="hb-title">Services du système</h1>
+					<h1 class="hb-title">System services</h1>
 					<p class="hb-text">
-						Ils viennent avec Hubio et tournent en permanence ; le cœur les sonde ici. Les services
-						installables, eux, sont dans la liste : des outils que les agents peuvent utiliser.
+						They ship with Hubio and run all the time; the core checks on them here. Installable
+						services are in the list: tools that agents can use.
 					</p>
 					<div class="flex flex-col">
 						{#each vue?.system ?? [] as s (s.id)}

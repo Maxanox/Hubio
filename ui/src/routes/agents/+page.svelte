@@ -30,7 +30,7 @@
 	async function refresh() {
 		try {
 			const pong = await core.ping();
-			const s = `cœur ${pong.version}`;
+			const s = `core ${pong.version}`;
 			if (status !== s) status = s;
 			const [t, p, a] = await Promise.all([
 				core.listTasks(),
@@ -41,7 +41,7 @@
 			if (change('pending', p)) pending = p;
 			if (change('audit', a)) audit = a;
 		} catch (e) {
-			status = `erreur : ${(e as Error).message}`;
+			status = `error: ${(e as Error).message}`;
 		}
 	}
 
@@ -57,9 +57,9 @@
 </script>
 
 <div class="hb-page">
-	<PageBar title="Activité" note={status}>
-		<a class="hb-btn" href={resolve('/components')}>Composants</a>
-		<a class="hb-btn" href={resolve('/agents/manage')}>Gérer les agents</a>
+	<PageBar title="Activity" note={status}>
+		<a class="hb-btn" href={resolve('/components')}>Components</a>
+		<a class="hb-btn" href={resolve('/agents/manage')}>Manage agents</a>
 	</PageBar>
 
 	<div class="hb-body side-right">

@@ -34,15 +34,15 @@
 </script>
 
 {#if objet.tag === 'Hub'}
-	<a class="hb-object" href={resolve('/hub') + '?id=' + encodeURIComponent(objet.id)} title="Ouvrir le hub">
+	<a class="hb-object" href={resolve('/hub') + '?id=' + encodeURIComponent(objet.id)} title="Open the hub">
 		<LayersIcon class="size-3.5" color={ink.accent} /><span>{nom}</span>
 	</a>
 {:else if objet.tag === 'App'}
-	<a class="hb-object" href={resolve('/app') + '?id=' + encodeURIComponent(objet.id)} title="Ouvrir l'app">
+	<a class="hb-object" href={resolve('/app') + '?id=' + encodeURIComponent(objet.id)} title="Open the app">
 		{#if icone}<img class="icone" src={icone} alt="" />{:else}<AppIcon id={objet.id} kind="app" size="xs" />{/if}<span>{nom}</span>
 	</a>
 {:else if objet.tag === 'Thread' && onthread && /^[0-9]+$/.test(objet.id)}
-	<button type="button" class="hb-object" onclick={() => onthread(Number(objet.id))} title="Ouvrir le thread">
+	<button type="button" class="hb-object" onclick={() => onthread(Number(objet.id))} title="Open the thread">
 		<MessagesIcon class="size-3.5" color={ink.accent} /><span>{nom}</span>
 	</button>
 {:else}

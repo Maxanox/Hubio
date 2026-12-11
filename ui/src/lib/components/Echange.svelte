@@ -72,19 +72,19 @@
 		{/each}
 		{#if ex.queued}
 			<p class="note">
-				En file d'attente : Hubio finit d'abord la demande précédente.
-				{#if onstop}<button class="retirer" onclick={() => onstop(ex.task.id)}>Retirer</button>{/if}
+				Queued: Hubio finishes the previous request first.
+				{#if onstop}<button class="retirer" onclick={() => onstop(ex.task.id)}>Remove</button>{/if}
 			</p>
 		{:else if attend}
 			{#each miens as a (a.request)}
 				<AccordRow request={a} {agentName} inHub={!!ex.task.hub} onresolve={repondre} onopen={onthread} />
 			{/each}
 		{:else if ex.working && !ex.task.questions?.some((q) => q.choice === undefined)}
-			<Activite label={ex.activity ?? 'Hubio travaille'} since={ex.since} />
+			<Activite label={ex.activity ?? 'Hubio is working'} since={ex.since} />
 		{:else if ex.task.state === 'cancelled'}
-			<p class="note">Arrêté.</p>
+			<p class="note">Stopped.</p>
 		{:else if ex.task.state === 'failed'}
-			<p class="note echec">Hubio n'a pas pu répondre.{#if ex.error}&nbsp;{ex.error}{/if}</p>
+			<p class="note echec">Hubio couldn't reply.{#if ex.error}&nbsp;{ex.error}{/if}</p>
 		{/if}
 		{#if ex.threads.length > 0}
 			<!-- Les threads lancés, notés sous la réponse. -->

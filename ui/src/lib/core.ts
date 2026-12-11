@@ -317,7 +317,7 @@ async function call<T>(method: string, params?: unknown): Promise<T> {
       : "?params=" + encodeURIComponent(JSON.stringify(params));
   const response = await fetch("hubio://core/" + method + query);
   const body = await response.json();
-  if (!body.ok) throw new CoreError(body.error ?? "erreur inconnue");
+  if (!body.ok) throw new CoreError(body.error ?? "unknown error");
   return body.result as T;
 }
 
