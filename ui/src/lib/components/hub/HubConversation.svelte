@@ -138,7 +138,7 @@
 							<div class="flex min-w-0 flex-1 flex-col gap-2">
 								{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
 								{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
-								{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} />{/if}
+								{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} {onthread} />{/if}
 								{#each [ex.task, ...ex.threads] as t (t.id)}
 									{#each t.questions ?? [] as q (q.request)}
 										<ChoiceCard
