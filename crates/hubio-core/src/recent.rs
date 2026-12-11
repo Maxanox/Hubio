@@ -80,10 +80,7 @@ impl Core {
         let id = id.trim();
         anyhow::ensure!(!id.is_empty(), "rien à noter");
         anyhow::ensure!(id.chars().count() <= MAX_ID, "identifiant trop long");
-        anyhow::ensure!(
-            !id.chars().any(char::is_control),
-            "identifiant invalide"
-        );
+        anyhow::ensure!(!id.chars().any(char::is_control), "identifiant invalide");
         if kind == UseKind::Hub {
             self.hub(id)?;
         }
