@@ -379,6 +379,17 @@ impl Core {
     }
 
     pub fn register(&mut self, manifest: Manifest) {
+        // Ancienne forme (avant la décision 22) : un nom d'outil seul ne
+        // donne plus rien. On le signale, sans rien réécrire.
+        for c in &manifest.capabilities {
+            if c.kind() == "tool" && c.scope() != "*" && !c.scope().contains(['.', '/']) {
+                eprintln!(
+                    "hubiod : {} déclare {c}, qui ne donne plus l'outil : écris tool:<id du composant>/{}:invoke",
+                    manifest.id,
+                    c.scope()
+                );
+            }
+        }
         self.components.insert(manifest.id.clone(), manifest);
     }
 
@@ -1214,6 +1225,11 @@ impl Core {
                 Response::ok(self.install_component(peer, &source)?)
             }
             Request::DeleteComponent { id } => Response::ok(self.delete_component(peer, id)?),
+            Request::ResolveComponentUpdate {
+                id,
+                version,
+                approve,
+            } => Response::ok(self.resolve_component_update(peer, id, version, approve)?),
             Request::ListApps => Response::ok(self.list_apps()),
             Request::ApproveApp { id } => Response::ok(self.approve_app(peer, id)?),
             Request::RevokeApp { id } => Response::ok(self.revoke_app(peer, id)?),

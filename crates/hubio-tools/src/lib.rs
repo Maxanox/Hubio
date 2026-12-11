@@ -165,6 +165,14 @@ pub trait Tool: Send + Sync {
                 .any(|c| c.kind() == kind && (c.action() == *action || c.action() == "*"))
         })
     }
+    /// Pour l'outil d'un composant : le droit de l'appeler,
+    /// `tool:<id du composant>/<nom>:invoke`. Le nom montré au modèle reste
+    /// court ; le droit, lui, nomme qui fournit l'outil, pour qu'un autre
+    /// composant ne puisse pas se faire passer pour lui. `None` pour un
+    /// outil du système.
+    fn invoke_capability(&self) -> Option<&Capability> {
+        None
+    }
     /// Les capabilities exigées par CET appel. Pure, sans entrée-sortie.
     fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError>;
     /// Exécute l'appel, après autorisation.

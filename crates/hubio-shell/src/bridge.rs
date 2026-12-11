@@ -70,6 +70,7 @@ pub const UI_METHODS: &[&str] = &[
     "set_component_enabled",
     "install_component",
     "delete_component",
+    "resolve_component_update",
     "get_settings",
     "set_settings",
     "test_cloud",

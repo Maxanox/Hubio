@@ -69,6 +69,11 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
+    /// Version du format de ce fichier. Absente : 1. Un cœur qui ne connaît
+    /// pas le format le dit clairement, au lieu de buter sur un champ
+    /// inconnu (les paquets du registre, avec `[bundle]`, viendront en 2).
+    #[serde(default = "default_format", skip_serializing_if = "is_default_format")]
+    pub format: u32,
     pub id: ComponentId,
     pub name: String,
     pub version: semver::Version,
@@ -159,6 +164,25 @@ fn default_plan() -> String {
     "never".into()
 }
 
+/// Le format de `hubio.toml` que ce code comprend.
+pub const MANIFEST_FORMAT: u32 = 1;
+
+fn check_format(format: u32) -> Result<(), ManifestError> {
+    match format {
+        0 => Err(ManifestError::BadFormat(0)),
+        f if f > MANIFEST_FORMAT => Err(ManifestError::Format(f)),
+        _ => Ok(()),
+    }
+}
+
+fn default_format() -> u32 {
+    1
+}
+
+fn is_default_format(f: &u32) -> bool {
+    *f == 1
+}
+
 /// Limites par défaut d'une tâche confiée à l'agent (0 = celles du cœur).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -179,6 +203,12 @@ pub enum ManifestError {
         "identifiant « {0} » invalide : il faut au moins deux libellés [a-z0-9-] séparés par des points"
     )]
     BadId(String),
+    #[error(
+        "format {0} : ce Hubio ne lit que le format {MANIFEST_FORMAT} de hubio.toml ; mets Hubio à jour"
+    )]
+    Format(u32),
+    #[error("format {0} invalide : les formats commencent à 1")]
+    BadFormat(u32),
     #[error("le champ « {0} » est vide")]
     Empty(&'static str),
     #[error("entry « {0} » doit être un chemin relatif sans « .. »")]
@@ -200,6 +230,15 @@ pub enum ManifestError {
 
 impl Manifest {
     pub fn from_toml(text: &str) -> Result<Self, ManifestError> {
+        // Le format d'abord : un champ inconnu d'un format plus récent ne
+        // doit pas masquer la vraie raison.
+        #[derive(Deserialize)]
+        struct Head {
+            #[serde(default = "default_format")]
+            format: u32,
+        }
+        let head: Head = toml::from_str::<toml::Table>(text)?.try_into()?;
+        check_format(head.format)?;
         let manifest: Manifest = toml::from_str(text)?;
         manifest.validate()?;
         Ok(manifest)
@@ -215,6 +254,7 @@ impl Manifest {
     }
 
     fn validate(&self) -> Result<(), ManifestError> {
+        check_format(self.format)?;
         if self.name.trim().is_empty() {
             return Err(ManifestError::Empty("name"));
         }
@@ -321,6 +361,25 @@ mod tests {
         assert!(m.declares(&"fs:~/Downloads/x.pdf:read".parse().unwrap()));
         assert!(!m.declares(&"fs:~/.ssh:read".parse().unwrap()));
         assert!(!m.is_orchestrator());
+    }
+
+    #[test]
+    fn format_defaults_to_1_and_a_newer_one_is_named() {
+        assert_eq!(Manifest::from_toml(SORTER).unwrap().format, 1);
+        let one = format!("format = 1\n{SORTER}");
+        assert_eq!(Manifest::from_toml(&one).unwrap().format, 1);
+        // Un format plus récent, avec ses champs : la vraie raison d'abord.
+        let newer = format!("format = 2\n{SORTER}\n[bundle]\nmembers = [\"agents/a\"]\n");
+        let err = Manifest::from_toml(&newer).unwrap_err().to_string();
+        assert!(
+            err.contains("format 2") && err.contains("mets Hubio à jour"),
+            "{err}"
+        );
+        let zero = Manifest::from_toml(&format!("format = 0\n{SORTER}")).unwrap_err();
+        assert!(zero.to_string().contains("invalide"), "{zero}");
+        // Le format 1 ne s'écrit pas : les manifestes générés restent courts.
+        let written = toml::to_string(&Manifest::from_toml(SORTER).unwrap()).unwrap();
+        assert!(!written.contains("format"), "{written}");
     }
 
     #[test]

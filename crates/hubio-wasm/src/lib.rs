@@ -10,7 +10,7 @@
 //! 1. **Au chargement** : chaque outil exporté doit figurer dans `provides`
 //!    (`tool:<nom>`), ne demander que des droits qui existent (`fs:list`,
 //!    `fs:read`, `fs:write`) et que le manifeste du composant déclare.
-//! 2. **Avant l'appel** : [`Tool::required`] rend `tool:<nom>:invoke` et les
+//! 2. **Avant l'appel** : [`Tool::required`] rend `tool:<id>/<nom>:invoke` et les
 //!    capabilities que le composant dit nécessaires pour CET appel, toutes
 //!    vérifiées contre son manifeste. Le cœur les évalue pour l'agent
 //!    appelant (manifeste de l'agent, règles, autorisations de la tâche) : la
@@ -298,7 +298,7 @@ pub struct WasmTool {
     effect: ToolEffect,
     /// Actions `fs` dont l'outil peut avoir besoin.
     needs: Vec<String>,
-    /// `tool:<nom>:invoke`.
+    /// `tool:<id du composant>/<nom>:invoke`.
     invoke: Capability,
 }
 
@@ -362,7 +362,8 @@ impl WasmTool {
                 t.name
             ));
         }
-        let invoke = Capability::new("tool", &t.name, "invoke").map_err(|e| e.to_string())?;
+        let invoke = Capability::new("tool", &format!("{}/{}", manifest.id, t.name), "invoke")
+            .map_err(|e| e.to_string())?;
         Ok(Self {
             loaded,
             name: t.name,
@@ -455,7 +456,7 @@ impl Tool for WasmTool {
         ("tool", &["invoke"])
     }
 
-    /// Visible pour un agent qui déclare `tool:<nom>:invoke` (ou une
+    /// Visible pour un agent qui déclare `tool:<id>/<nom>:invoke` (ou une
     /// capability qui la couvre) et, pour chaque besoin, une capability `fs`
     /// de cette action.
     fn visible_to(&self, declared: &[Capability]) -> bool {
@@ -465,6 +466,10 @@ impl Tool for WasmTool {
                     .iter()
                     .any(|c| c.kind() == "fs" && (c.action() == action || c.action() == "*"))
             })
+    }
+
+    fn invoke_capability(&self) -> Option<&Capability> {
+        Some(&self.invoke)
     }
 
     fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
@@ -573,12 +578,20 @@ mod tests {
     fn visibility_needs_invoke_and_fs_actions() {
         let stats = tool("text_stats");
         assert!(!stats.visible_to(&caps(&["fs:~/Documents:read"])));
-        assert!(!stats.visible_to(&caps(&["tool:text_stats:invoke"])));
-        assert!(stats.visible_to(&caps(&["tool:text_stats:invoke", "fs:~/Documents:read"])));
+        assert!(!stats.visible_to(&caps(&["tool:org.hubio.text-tools/text_stats:invoke"])));
+        assert!(stats.visible_to(&caps(&[
+            "tool:org.hubio.text-tools/text_stats:invoke",
+            "fs:~/Documents:read"
+        ])));
         assert!(stats.visible_to(&caps(&["tool:*:invoke", "fs:~:*"])));
+        // Tous les outils du composant, par son id.
+        assert!(stats.visible_to(&caps(&["tool:org.hubio.text-tools:invoke", "fs:~:*"])));
         let slug = tool("text_slug");
-        assert!(slug.visible_to(&caps(&["tool:text_slug:invoke"])));
-        assert!(!slug.visible_to(&caps(&["tool:text_stats:invoke"])));
+        assert!(slug.visible_to(&caps(&["tool:org.hubio.text-tools/text_slug:invoke"])));
+        assert!(!slug.visible_to(&caps(&["tool:org.hubio.text-tools/text_stats:invoke"])));
+        // Le nom seul ne suffit plus : il ne dit pas qui fournit l'outil.
+        assert!(!slug.visible_to(&caps(&["tool:text_slug:invoke"])));
+        assert!(!slug.visible_to(&caps(&["tool:org.example.other/text_slug:invoke"])));
     }
 
     #[test]
@@ -590,7 +603,10 @@ mod tests {
         let r: Vec<String> = r.iter().map(ToString::to_string).collect();
         assert_eq!(
             r,
-            ["tool:text_stats:invoke", "fs:~/Documents/rapport.md:read"]
+            [
+                "tool:org.hubio.text-tools/text_stats:invoke",
+                "fs:~/Documents/rapport.md:read"
+            ]
         );
         // Hors du manifeste du composant : refusé avant tout appel.
         let err = stats
@@ -601,7 +617,7 @@ mod tests {
         assert!(err.to_string().contains("~/"), "{err}");
         // Calcul pur : seulement le droit d'invoquer.
         let r = tool("text_slug").required(&json!({"text": "x"})).unwrap();
-        assert_eq!(r, caps(&["tool:text_slug:invoke"]));
+        assert_eq!(r, caps(&["tool:org.hubio.text-tools/text_slug:invoke"]));
     }
 
     #[test]

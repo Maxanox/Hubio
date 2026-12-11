@@ -61,7 +61,7 @@ plus, l'approbation reste ; sinon, elle redevient « à approuver ».
 | `fs:~/<dossier>:write` | créer un fichier ou un dossier sans écraser (`fs_write`, `fs_mkdir`), remplacer un fichier en gardant sa version précédente (`fs_save`) |
 | `fs:~/<dossier>:move` | déplacer un fichier dans un dossier, sans écraser (`fs_move`) |
 | `fs:~/<dossier>:delete` | mettre un fichier à la corbeille de Hubio (`fs_trash`) : rien n'est effacé |
-| `tool:<outil>:invoke` | appeler l'outil d'un composant WASM (ex. `text_stats`), plus les droits `fs` qu'il exige ; ses chemins sont aussi vérifiés contre le manifeste du composant |
+| `tool:<id du composant>/<outil>:invoke` | appeler l'outil d'un composant WASM (ex. `tool:org.hubio.text-tools/text_stats:invoke`), plus les droits `fs` qu'il exige ; ses chemins sont aussi vérifiés contre le manifeste du composant |
 | `system:status:read` | batterie et réseau (`hubio://system/status`) |
 | `task:*:read` | les threads et leur état (`hubio://system/threads`, méthode `app_tasks`) |
 | `ui:window:open` | ouvrir sa fenêtre (ajouté d'office) |
