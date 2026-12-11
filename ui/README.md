@@ -61,3 +61,16 @@ npm run build   # → build/
 `npm run dev` sert la page dans un navigateur ordinaire, mais les appels
 `hubio://` n'y répondent pas : pour l'essayer pour de vrai, lancez
 `scripts/demo.sh` à la racine du dépôt.
+
+## Pages de base, gardées en mémoire
+
+Les pages entre lesquelles on passe par la barre système (Hubs, Apps, puis
+Jeux, Store…) sont des composants de `src/lib/pages/`, listés dans
+`src/lib/pages/base.ts`. Le layout les monte une fois et les garde : passer
+de l'une à l'autre montre une page déjà prête (environ 13 ms de script au
+lieu de 25 à 55, et le défilement comme la saisie restent en place). Le
+`+page.svelte` de leur route est vide.
+
+Pour en ajouter une, suis les quatre étapes écrites en tête de `base.ts`.
+La règle qui compte : la page reçoit `active` et ne sonde, n'écoute et ne
+parle au shell que si elle est vraie.

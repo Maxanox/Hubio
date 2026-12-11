@@ -39,7 +39,8 @@
 		running: number;
 		pending: number;
 		/** Les deux pages d'entrée : les hubs (l'accueil) et la galerie des apps. */
-		section?: 'hubs' | 'apps';
+		/** L'onglet allumé (voir #lib/pages/base.ts). */
+		section?: string;
 		/** À la place du nom : un fil d'Ariane « Apps › Notes » (une app ouverte seule). */
 		app?: { id: string; name: string };
 	} = $props();

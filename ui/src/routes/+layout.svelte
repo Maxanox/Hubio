@@ -10,6 +10,7 @@
 	import { parametres } from '#lib/navigation.js';
 	import { session } from '#lib/session.svelte.js';
 	import TopBar from '#lib/components/home/TopBar.svelte';
+	import { PAGES_DE_BASE, pageDeBase } from '#lib/pages/base.js';
 	import HubioConversation from '#lib/components/home/HubioConversation.svelte';
 	import '../app.css';
 
@@ -46,17 +47,33 @@
 	// une app ouverte seule) ne change que la page dessous, la barre et ses
 	// icônes restent en place. Les autres pages ont leur propre barre (PageBar).
 	const route = $derived(page.route.id);
-	const section = $derived(route === '/' ? 'hubs' : route === '/apps' ? 'apps' : undefined);
+	const base = $derived(pageDeBase(route));
+	const section = $derived(base?.section);
+
+	// Les pages de base (Hubs, Apps…) sont montées une fois et gardées en
+	// mémoire : passer de l'une à l'autre montre une page déjà prête. La
+	// première est montée tout de suite, les autres juste après le premier
+	// affichage (elles restent cachées et ne sondent rien tant qu'on n'y est pas).
+	let montees: string[] = $state([]);
+	$effect(() => {
+		if (base && !montees.includes(base.route)) montees = [...montees, base.route];
+	});
+	onMount(() => {
+		const plusTard = setTimeout(() => (montees = PAGES_DE_BASE.map((p) => p.route)), 800);
+		return () => clearTimeout(plusTard);
+	});
 	const app = $derived.by(() => {
 		if (route !== '/app') return undefined;
 		const id = parametres().get('id') ?? '';
 		return { id, name: memo.apps.find((a) => a.id === id)?.name ?? id };
 	});
-	const avecBarre = $derived(route === '/' || route === '/apps' || route === '/app');
+	const avecBarre = $derived(!!base || route === '/app');
 </script>
 
-{#if avecBarre}
-	<div class="cadre">
+<!-- Toujours le même cadre : les pages de base y restent montées même quand
+     une autre page (un hub, les réglages) est à l'écran. -->
+<div class="cadre">
+	{#if avecBarre}
 		<div class="barre">
 			<TopBar
 				now={session.now}
@@ -67,21 +84,26 @@
 				{app}
 			/>
 		</div>
+	{/if}
+	{#each PAGES_DE_BASE as p (p.route)}
+		{#if montees.includes(p.route)}
+			<div class={['base', p.route !== route && 'cachee']} aria-hidden={p.route !== route}>
+				<p.component active={p.route === route} />
+			</div>
+		{/if}
+	{/each}
+	{#if !base}
 		{#key cle}
 			{@render children()}
 		{/key}
-		<!-- La conversation avec Hubio hors de l'accueil (qui a la sienne dans la
-		     page, sur le même état) : montée ici, elle survit au passage de la
-		     galerie à une app. -->
-		{#if route !== '/'}
-			<HubioConversation side={route === '/app'} />
-		{/if}
-	</div>
-{:else}
-	{#key cle}
-		{@render children()}
-	{/key}
-{/if}
+	{/if}
+	<!-- La conversation avec Hubio hors de l'accueil (qui a la sienne dans la
+	     page, sur le même état) : montée ici, elle survit au passage de la
+	     galerie à une app. -->
+	{#if avecBarre && route !== '/'}
+		<HubioConversation side={route === '/app'} />
+	{/if}
+</div>
 
 <style>
 	/* La barre est posée par-dessus le haut de la page (qui lui laisse sa
@@ -92,6 +114,17 @@
 		--hb-topbar: 2.5rem;
 		/* La largeur de la conversation rangée à droite d'une app. */
 		--hb-chat-side: clamp(22rem, 30vw, 28rem);
+	}
+	/* Une page de base : toujours montée, à l'écran ou cachée. Cachée, elle
+	   garde sa mise en page (visibility, pas display) : la montrer ne coûte
+	   qu'un dessin. */
+	.base {
+		position: absolute;
+		inset: 0;
+	}
+	.base.cachee {
+		visibility: hidden;
+		pointer-events: none;
 	}
 	.barre {
 		position: absolute;
