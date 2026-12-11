@@ -3,13 +3,9 @@
 # ce dossier, puis on approuve ses droits. Voir docs/apps-web.md.
 id = "tv.twitch.web"
 name = "Twitch"
-version = "0.1.0"
+version = "0.2.0"
 kind = "app"
 entry = "https://www.twitch.tv/"
 capabilities = [
-  "web:twitch.tv:browse",        # pages, API (gql.twitch.tv), connexion
-  "web:twitchcdn.net:browse",    # scripts et styles
-  "web:jtvnw.net:browse",        # images (miniatures, avatars)
-  "web:ttvnw.net:browse",        # flux vidéo (usher, video-weaver)
-  "web:live-video.net:browse",   # lecteur et flux vidéo
+  "web:twitch.tv:browse",  # le site, sa connexion (passport.twitch.tv)
 ]

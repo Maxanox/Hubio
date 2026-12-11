@@ -2,28 +2,16 @@
 # Pas un composant du système : on l'installe (provenance externe) depuis
 # ce dossier, puis on approuve ses droits. Voir docs/apps-web.md.
 #
-# Les droits sont les domaines que la vue peut charger (et leurs
-# sous-domaines) ; tout le reste est refusé par le shell, y compris
-# les adresses hubio:// de Hubio.
+# Les droits sont les sites où ses pages peuvent aller (et leurs
+# sous-domaines). Comme dans un navigateur, ces pages chargent leurs
+# images, scripts et vidéos d'où elles veulent (en https) ; elles n'ont
+# jamais accès aux adresses hubio:// de Hubio.
 id = "com.youtube.web"
 name = "YouTube"
-version = "0.3.0"
+version = "0.4.0"
 kind = "app"
 entry = "https://www.youtube.com/"
 capabilities = [
-  "web:youtube.com:browse",      # pages, consentement (consent.youtube.com)
-  "web:ytimg.com:browse",        # scripts, styles, miniatures
-  "web:ggpht.com:browse",        # avatars des chaînes
-  "web:yt3.googleusercontent.com:browse", # avatars des chaînes (résultats de recherche)
-  "web:encrypted-tbn0.gstatic.com:browse", # vignettes des résultats
-  "web:encrypted-tbn1.gstatic.com:browse",
-  "web:encrypted-tbn2.gstatic.com:browse",
-  "web:encrypted-tbn3.gstatic.com:browse",
-  "web:googlevideo.com:browse",  # flux vidéo
-  "web:www.gstatic.com:browse",  # scripts partagés de Google
-  "web:fonts.gstatic.com:browse",
-  "web:jnn-pa.googleapis.com:browse", # API appelée par le lecteur
-  "web:fonts.googleapis.com:browse",  # polices (Roboto)
-  "web:www.google.com:browse",        # page de consentement, script anti-robot (/js/th)
-  "web:accounts.google.com:browse",   # compte Google (connexion)
+  "web:youtube.com:browse",          # le site, et son consentement (consent.youtube.com)
+  "web:accounts.google.com:browse",  # connexion au compte Google
 ]

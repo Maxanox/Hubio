@@ -80,7 +80,7 @@ pub fn describe_capability(c: &Capability) -> String {
         ("task", "read") => "voir les threads et leur état".into(),
         ("ui", "open") => "ouvrir sa fenêtre".into(),
         ("web", "browse") => format!(
-            "ouvrir des pages de {} et de ses sous-domaines (Web)",
+            "ouvrir les pages de {} (et charger les images, scripts et vidéos qu'elles demandent)",
             c.scope()
         ),
         _ => c.to_string(),

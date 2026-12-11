@@ -1,9 +1,13 @@
 //! Apps Web : une app dont l'entrée est un site (`entry = "https://…"`).
 //!
 //! Une app Web n'a pas de fichiers à servir : le shell ouvre le site dans sa
-//! propre vue, plein écran. Ce qu'elle peut charger est borné par ses droits
-//! `web:<domaine>:browse`, un par domaine (le domaine couvre ses
-//! sous-domaines : `web:youtube.com:browse` couvre `www.youtube.com`).
+//! propre vue, plein écran. Ses droits `web:<domaine>:browse` (un par
+//! domaine, sous-domaines compris : `web:youtube.com:browse` couvre
+//! `www.youtube.com`) disent où ses **pages** peuvent aller. Comme dans un
+//! navigateur, ces pages chargent leurs ressources (images, scripts,
+//! vidéos, requêtes, cadres intégrés) depuis toute adresse `https://`
+//! (décision de Maxence, 11 décembre 2026 : la liste stricte de tous les
+//! domaines cassait à chaque changement du site).
 //!
 //! ```toml
 //! id = "com.youtube.web"
@@ -11,7 +15,7 @@
 //! version = "0.1.0"
 //! kind = "app"
 //! entry = "https://www.youtube.com/"
-//! capabilities = ["web:youtube.com:browse", "web:ytimg.com:browse"]
+//! capabilities = ["web:youtube.com:browse", "web:accounts.google.com:browse"]
 //! ```
 //!
 //! Une app Web ne demande que des droits `web` : ni fichiers, ni outils, ni
