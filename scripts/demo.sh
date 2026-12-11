@@ -91,12 +91,16 @@ for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 [[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }
 
 # Apps Web (YouTube, Twitch, Spotify) : des apps externes, installées comme
-# depuis un téléchargement, une seule fois. Leurs droits Web s'approuvent
-# depuis l'accueil avant de les ouvrir. Voir docs/apps-web.md.
+# depuis un téléchargement, puis mises à jour quand la version de l'exemple
+# change. Leurs droits Web s'approuvent depuis la page Apps avant de les
+# ouvrir (de nouveau après une mise à jour qui en demande plus). Voir
+# docs/apps-web.md.
 mkdir -p "$demo/home/Downloads/apps-web"
+version_of() { sed -n 's/^version = "\(.*\)"/\1/p' "$1/hubio.toml" 2>/dev/null; }
 for app in "$root"/examples/web-apps/*/; do
   id=$(basename "$app")
-  [[ -e "$demo/apps/$id" ]] && continue
+  [[ "$(version_of "$demo/apps/$id")" == "$(version_of "$app")" ]] && continue
+  rm -rf "$demo/home/Downloads/apps-web/$id"
   cp -r "$app" "$demo/home/Downloads/apps-web/"
   python3 - "$socket" "~/Downloads/apps-web/$id" <<'PY' || echo "App Web $id non installée."
 import json, socket, sys
