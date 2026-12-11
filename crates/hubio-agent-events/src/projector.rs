@@ -91,6 +91,7 @@ impl Projector {
                     tools: None,
                     pending: Vec::new(),
                     labels: Labels::default(),
+                    todo: Vec::new(),
                 };
                 kinds.push(EventKind::RunStarted {
                     goal: view.goal.clone(),
@@ -301,6 +302,8 @@ impl Projector {
                 kinds.push(EventKind::RunError { message });
             }
             "loop_started" => self.view_mut().tools = from(body, "tools"),
+            // La liste de tâches de l'agent : un `state_delta` (`todo`).
+            "todo_updated" => self.view_mut().todo = from(body, "items").unwrap_or_default(),
             "tool_started" => kinds.push(EventKind::ToolCallRunning {
                 call_id: text(body, "op"),
             }),

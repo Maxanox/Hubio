@@ -234,6 +234,24 @@ html.hb-reduce-motion .hb-dots > i {
 .hb-breathe {
 	animation: hb-breathe 2.4s ease-in-out infinite;
 }
+/* Une tâche en cours dans la liste d'un agent : un anneau qui tourne. */
+@keyframes hb-spin {
+	to { transform: rotate(360deg); }
+}
+.hb-spin {
+	animation: hb-spin 1.1s linear infinite;
+}
+/* Les tâches d'un thread, un point chacune : celui de la tâche en cours
+   sautille. */
+@keyframes hb-hop {
+	0%, 55%, 100% { transform: translateY(0); }
+	28% { transform: translateY(-0.1875rem); }
+}
+.hb-hop {
+	animation: hb-hop 1s ease-in-out infinite;
+}
+html.hb-reduce-motion .hb-spin,
+html.hb-reduce-motion .hb-hop,
 html.hb-reduce-motion .hb-tick,
 html.hb-reduce-motion .hb-nudge,
 html.hb-reduce-motion .hb-breathe {

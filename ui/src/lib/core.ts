@@ -54,6 +54,8 @@ export interface Task {
   grants?: string[];
   /** Étiquettes de ce que la tâche a touché (privé, non fiable). */
   labels: Labels;
+  /** La liste de tâches publiée par l'agent (outil todo_write). */
+  todo?: import('./agent-events.js').TodoItem[];
   /** Le premier chemin non fiable touché. */
   untrusted_from?: string;
   /** Le plan approuvé en vigueur. */

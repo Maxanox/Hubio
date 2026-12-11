@@ -288,6 +288,14 @@ avant le prototype ».
     un réglage de Hubio gardé par le cœur, car Servo ne connaît pas
     `prefers-reduced-motion`. Voir [mouvement.md](mouvement.md).
 
+25. **La liste de tâches d'un agent** (demandé par Maxence le 11 décembre
+    2026 : voir où en est un agent, comme dans les projets de Claude). Un
+    agent publie sa liste avec l'outil `todo_write`, offert à tous. La liste
+    ne sort pas de la tâche, donc l'outil n'exige aucune capability, ne
+    passe pas par la politique et ne coûte pas d'action : c'est le seul
+    outil dans ce cas. Le cœur la garde sur la tâche et dans le fil
+    (`state_delta`). Voir [evenements-agents.md](evenements-agents.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

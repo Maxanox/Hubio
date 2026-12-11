@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TodoCard from './TodoCard.svelte';
 	// Le fil d'une tâche : le protocole d’événements des agents (agent-events.ts), lu par
 	// `task_stream` et replié par `applyEvent`. Relu chaque seconde tant que
 	// la tâche n'est pas finie.
@@ -78,6 +79,9 @@
 		}, 1000);
 		return () => clearInterval(timer);
 	});
+
+	const vivant = $derived(!['done', 'cancelled', 'failed'].includes(thread.state?.status ?? ''));
+	const derniereTodo = $derived(thread.items.findLast((i) => i.item === 'todo'));
 </script>
 
 <ol class="border-border flex flex-col gap-1.5 border-l pl-3 text-xs leading-relaxed">
@@ -97,6 +101,8 @@
 				{#if c.running}en cours…{:else if c.status}{toolLabel[c.status]}{:else}en attente{/if}
 				{#if c.labels.private}<span class="text-muted-foreground">(privé)</span>{/if}
 			</li>
+		{:else if item.item === 'todo'}
+			<li class="list-none"><TodoCard items={item.items} frozen={!vivant || item !== derniereTodo} /></li>
 		{:else if item.item === 'approval'}
 			{@const a = thread.approvals[item.request]}
 			<li>

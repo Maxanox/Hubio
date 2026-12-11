@@ -20,6 +20,7 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import AppIcon from './AppIcon.svelte';
+	import TodoCard from '../TodoCard.svelte';
 	import Activite from '../Activite.svelte';
 	import Reponse from '../Reponse.svelte';
 	import ThreadNote from '../ThreadNote.svelte';
@@ -83,6 +84,7 @@
 					<div class="reponse">
 						<HubioMark />
 						<div class="flex min-w-0 flex-1 flex-col gap-2.5">
+							{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 							{#if ex.reply}
 								<Reponse texte={ex.reply} streaming={ex.working} />
 							{/if}

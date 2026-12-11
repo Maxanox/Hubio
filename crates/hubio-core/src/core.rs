@@ -144,6 +144,9 @@ pub struct Task {
     /// Le plan approuvé en vigueur, s'il y en a un.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<ApprovedPlan>,
+    /// La liste de tâches publiée par l'agent (`todo_write`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub todo: Vec<hubio_protocol::model::TodoItem>,
 }
 
 /// Un plan approuvé par l'utilisateur : chaque étape couvre un seul appel,
@@ -713,6 +716,7 @@ impl Core {
                         untrusted_from: None,
                         model_location: None,
                         tools: None,
+                        todo: Vec::new(),
                         plan: None,
                     },
                 );
@@ -816,6 +820,9 @@ impl Core {
                 if !task.labels.untrusted {
                     task.untrusted_from = None;
                 }
+            }
+            "todo_updated" => {
+                self.task_mut(id)?.todo = serde_json::from_value(body["items"].clone())?;
             }
             "suspended" => self.task_mut(id)?.paused = true,
             "resumed" => self.task_mut(id)?.paused = false,

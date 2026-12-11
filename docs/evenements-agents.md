@@ -112,7 +112,12 @@ après. Un `state_delta` est placé avant l'événement de fin.
   "actions_used": 2,
   "tools": ["fs_list", "fs_move"],
   "pending": [7],
-  "labels": {"private": true}
+  "labels": {"private": true},
+  "todo": [
+    {"title": "Regarder les téléchargements", "status": "done"},
+    {"title": "Proposer un plan de rangement", "status": "in_progress"},
+    {"title": "Déplacer les fichiers", "status": "pending"}
+  ]
 }
 ```
 
@@ -121,12 +126,28 @@ approbation. `actions_used` compte les actions autorisées ; les autres
 dimensions consommées (tokens, durée) se lisent dans `list_tasks`, car elles
 dépendent de l'horloge du cœur.
 
+`todo` est la liste de tâches que l'agent publie avec l'outil `todo_write`
+pour dire où il en est d'un travail long (absente tant qu'il n'en publie
+pas). L'outil prend la liste entière (20 tâches au plus, une seule en
+cours) et remplace la précédente. Il ne sort pas de la tâche : aucune
+capability, aucune demande, aucune action au budget ; le cœur écrit
+`todo_updated` au journal et la garde sur la tâche (`todo` dans
+`list_tasks`). C'est du texte de l'agent, montré tel quel.
+
+Dans l'interface (`TodoCard.svelte`) : à faire en pointillé, en cours avec
+un anneau qui tourne, fait coché. Dans un fil, la carte est mise à jour sur
+place tant que l'utilisateur n'a rien écrit depuis ; sinon une carte neuve
+est posée en bas et l'ancienne reste comme elle était. Sous une réponse de
+Hubio, la notation d'un thread montre un point par tâche, celui de la tâche
+en cours sautille.
+
 ## Traduction du journal
 
 | Journal | Fil |
 |---|---|
 | `task_created` | `run_started`, `state_snapshot` |
 | `loop_started` | `state_delta` (`tools`) |
+| `todo_updated` | `state_delta` (`todo`) |
 | `tool_called` | `tool_call_start`, `tool_call_args`, `tool_call_end`, puis selon le verdict : rien, `approval_requested`, ou `action_denied` + `tool_call_result` (`denied`) |
 | `tool_started` | `tool_call_running` |
 | `tool_returned` | `tool_call_result` |

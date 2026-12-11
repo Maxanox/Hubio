@@ -37,6 +37,7 @@ use hubio_tools::component::{
 };
 use hubio_tools::plan::{PLAN_TOOL, Plan};
 use hubio_tools::task::{AGENTS_TOOL, DELEGATE_TOOL, Delegate};
+use hubio_tools::todo::{TODO_TOOL, Todo};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -344,6 +345,10 @@ impl Core {
         if !wanted.is_empty() && manifest.agent.as_ref().is_some_and(|a| a.plan != "never") {
             wanted.push(PLAN_TOOL.to_owned());
         }
+        // Dire où l'on en est : offert à tout agent.
+        if !wanted.is_empty() {
+            wanted.push(TODO_TOOL.to_owned());
+        }
         self.broker
             .registry
             .names()
@@ -479,6 +484,31 @@ impl Core {
                     "outil non disponible pour cette tâche : {name} ; outils disponibles : {}",
                     tools.join(", ")
                 ),
+            });
+        }
+        // La liste de tâches de l'agent ne sort pas de la tâche : ni
+        // capability, ni politique, ni action au budget. Elle remplace la
+        // précédente, donc rejouer le même appel ne change rien.
+        if name == TODO_TOOL {
+            let todo = match Todo::parse(&arguments) {
+                Ok(todo) => todo,
+                Err(e) => {
+                    return reply(ToolState::Invalid {
+                        message: e.to_string(),
+                    });
+                }
+            };
+            let items = todo.items();
+            if self.task(task)?.todo != items {
+                self.emit(task, "todo_updated", json!({"items": items}))?;
+            }
+            return reply(ToolState::Done {
+                output: ToolOutput {
+                    content: json!({"ok": true, "items": items.len()}).to_string(),
+                    is_error: false,
+                    truncated: false,
+                    labels: Labels::default(),
+                },
             });
         }
         let tool = self.broker.registry.get(&name).expect("validé");
@@ -1242,6 +1272,59 @@ mod tests {
         json!({"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"})
     }
 
+    /// Un agent publie sa liste de tâches : gardée sur la tâche et dans le
+    /// fil, sans demande, sans action au budget, et refusée si mal formée.
+    #[test]
+    fn an_agent_publishes_its_todo_list() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let task = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Prépare mon voyage", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let call = |core: &mut Core, op: &str, args: Value| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": task, "op": op, "name": TODO_TOOL, "arguments": args, "reason": "dire où j'en suis"}}),
+            )
+        };
+        let liste = json!({"items": [
+            {"title": "Lister", "status": "done"},
+            {"title": "Ranger", "status": "in_progress"},
+            {"title": "Conclure", "status": "pending"}
+        ]});
+        let done = call(&mut core, "1", liste.clone());
+        assert_eq!(done["status"], "done", "{done}");
+        let t = core.task(task).unwrap();
+        assert_eq!(t.todo.len(), 3);
+        assert_eq!(t.todo[1].title, "Ranger");
+        assert_eq!(t.used, 0, "la liste ne coûte pas d'action");
+        assert!(core.requests.is_empty(), "aucune demande");
+
+        // La même liste ne réécrit rien ; une liste mal formée est refusée.
+        let last = core.task(task).unwrap().last;
+        call(&mut core, "2", liste);
+        assert_eq!(core.task(task).unwrap().last, last);
+        let deux = json!({"items": [
+            {"title": "a", "status": "in_progress"},
+            {"title": "b", "status": "in_progress"}
+        ]});
+        assert_eq!(call(&mut core, "3", deux)["status"], "invalid");
+
+        // Le fil la porte dans l'état de la tâche.
+        let events = core.events.get(&task).unwrap();
+        let mut projector = hubio_agent_events::Projector::new();
+        for e in events {
+            projector.push(e);
+        }
+        assert_eq!(projector.view().unwrap().todo.len(), 3);
+    }
+
     /// L'orchestrateur liste les agents et lance un thread : une tâche
     /// fille confiée à un autre agent, qui garde ses propres règles.
     #[test]
@@ -1659,7 +1742,13 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             .collect();
         assert_eq!(
             names,
-            ["fs_read", "markdown_outline", "text_slug", "text_stats"]
+            [
+                "fs_read",
+                "markdown_outline",
+                "text_slug",
+                "text_stats",
+                "todo_write"
+            ]
         );
 
         // Lire : autorisé par défaut (invoke et fs:read).

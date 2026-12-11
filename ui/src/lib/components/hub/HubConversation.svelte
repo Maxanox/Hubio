@@ -9,6 +9,7 @@
 	import type { Exchange } from '../home/HubioChat.svelte';
 	import type { NameOf } from '#lib/hubs.js';
 	import HubioMark from '../home/HubioMark.svelte';
+	import TodoCard from '../TodoCard.svelte';
 	import Activite from '../Activite.svelte';
 	import Reponse from '../Reponse.svelte';
 	import ThreadNote from '../ThreadNote.svelte';
@@ -133,6 +134,7 @@
 						<div class="reponse">
 							<HubioMark />
 							<div class="flex min-w-0 flex-1 flex-col gap-2">
+								{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 								{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} />{/if}
 								{#if waiting.has(ex.task.id)}
 									{#each accords.filter((a) => a.task === ex.task.id) as a (a.request)}

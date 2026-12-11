@@ -340,6 +340,25 @@ pub struct ModelInfo {
     pub price_out: u64,
 }
 
+/// Où en est une tâche de la liste d'un agent (`todo_write`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TodoStatus {
+    #[default]
+    Pending,
+    InProgress,
+    Done,
+}
+
+/// Une ligne de la liste de tâches qu'un agent publie pour dire où il en
+/// est. Du texte de l'agent : montré tel quel, il ne donne aucun droit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TodoItem {
+    pub title: String,
+    #[serde(default)]
+    pub status: TodoStatus,
+}
+
 /// Réglages de l'interface (page Réglages). Le cœur ne fait que les garder :
 /// c'est l'interface qui les applique.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

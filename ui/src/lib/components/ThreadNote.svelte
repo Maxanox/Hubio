@@ -20,6 +20,7 @@
 
 	const vivant = $derived(task.state === 'running' || task.state === 'suspended');
 	const attend = $derived(waiting || (task.state === 'suspended' && task.suspended === 'approval'));
+	const faites = $derived(task.todo?.filter((t) => t.status === 'done').length ?? 0);
 	const etat = $derived(
 		attend
 			? 'attend ton accord'
@@ -40,11 +41,17 @@
 <button class={['note', attend && 'attend']} onclick={() => onopen(task.id)} title={agent ? `Ouvrir le thread (${agent})` : 'Ouvrir le thread'}>
 	<span class="coude" aria-hidden="true"></span>
 	<span class="titre">{task.description}</span>
-	{#if attend}
-		<span class="point" aria-hidden="true"></span>
+	{#if vivant && task.todo?.length}
+		<!-- Un point par tâche du thread : faites, en cours (il sautille), à venir. -->
+		<span class="taches" title="{faites} tâche(s) sur {task.todo.length}">
+			{#each task.todo as t, i (i)}
+				<i class={[t.status, t.status === 'in_progress' && !task.suspended && 'hb-hop']}></i>
+			{/each}
+		</span>
 	{:else if vivant && !task.suspended}
 		<span class="hb-dots" aria-hidden="true"><i></i><i></i><i></i></span>
 	{/if}
+	{#if attend}<span class="point" aria-hidden="true"></span>{/if}
 	{#if etat}<span class="etat">{etat}</span>{/if}
 </button>
 
@@ -100,6 +107,28 @@
 		height: 0.4375rem;
 		border-radius: 50%;
 		background: var(--hb-warn);
+	}
+	.taches {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.1875rem;
+		flex: none;
+		padding: 0.1875rem 0;
+	}
+	.taches > i {
+		width: 0.25rem;
+		height: 0.25rem;
+		border-radius: 50%;
+		background: var(--hb-text-3);
+		opacity: 0.45;
+	}
+	.taches > i.done {
+		opacity: 1;
+		background: var(--hb-text-2);
+	}
+	.taches > i.in_progress {
+		opacity: 1;
+		background: var(--hb-accent);
 	}
 	.attend .etat {
 		color: var(--hb-warn);

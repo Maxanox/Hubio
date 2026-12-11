@@ -32,6 +32,14 @@ export interface TaskView {
 	tools?: string[];
 	pending: number[];
 	labels: Labels;
+	/** La liste de tâches publiée par l'agent (outil todo_write). */
+	todo?: TodoItem[];
+}
+
+export type TodoStatus = 'pending' | 'in_progress' | 'done';
+export interface TodoItem {
+	title: string;
+	status: TodoStatus;
 }
 
 export type PatchOp =
@@ -127,6 +135,7 @@ export type Item =
 	| { item: 'message'; id: string }
 	| { item: 'tool_call'; id: string }
 	| { item: 'approval'; request: number }
+	| { item: 'todo'; items: TodoItem[] }
 	| { item: 'event'; event: HubioEvent };
 
 /** Le fil replié. */
@@ -183,6 +192,24 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
 	return root as T;
 }
 
+/**
+ * La liste de tâches a changé. Tant que l'utilisateur n'a rien écrit depuis
+ * la dernière carte, elle est mise à jour sur place ; sinon une carte neuve
+ * est posée en bas du fil, et l'ancienne reste comme elle était.
+ */
+function poserTodo(thread: Thread) {
+	const items = thread.state?.todo ?? [];
+	for (let i = thread.items.length - 1; i >= 0; i--) {
+		const it = thread.items[i];
+		if (it.item === 'todo') {
+			it.items = items;
+			return;
+		}
+		if (it.item === 'message' && thread.messages[it.id]?.role === 'user') break;
+	}
+	if (items.length > 0) thread.items.push({ item: 'todo', items });
+}
+
 /** Replie un événement dans le fil (modifie `thread` et le rend). */
 export function applyEvent(thread: Thread, e: HubioEvent): Thread {
 	thread.last = Math.max(thread.last, e.seq);
@@ -193,6 +220,7 @@ export function applyEvent(thread: Thread, e: HubioEvent): Thread {
 		case 'state_delta':
 			if (!thread.state) throw new Error('delta reçu avant l’état');
 			thread.state = applyPatch(thread.state, e.delta);
+			if (e.delta.some((op) => op.path === '/todo' || op.path.startsWith('/todo/'))) poserTodo(thread);
 			break;
 		case 'text_message_start':
 			thread.items.push({ item: 'message', id: e.message_id });
