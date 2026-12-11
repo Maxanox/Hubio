@@ -55,6 +55,38 @@ export interface NativeApp {
 	running: boolean;
 }
 
+/** Un jeu de la bibliothèque Steam, lu dans les fichiers de Steam. */
+export interface Game {
+	/** L'identifiant Steam (appid). */
+	id: number;
+	name: string;
+	/** Taille sur le disque, en octets. */
+	size: number;
+	/** Prêt à être lancé. */
+	installed: boolean;
+	/** Steam doit le mettre à jour (ou le télécharge). */
+	update: boolean;
+	/** Téléchargement en cours : octets reçus, attendus. */
+	download?: [number, number];
+	/** Dernière partie (secondes depuis 1970), 0 si jamais lancé. */
+	last_played: number;
+	/** Temps de jeu, en minutes. */
+	minutes: number;
+	/** Images disponibles dans le cache de Steam. */
+	art: ('cover' | 'hero' | 'logo' | 'header')[];
+	/** Index de la bibliothèque (dossier) où il est installé. */
+	library: number;
+}
+
+export interface SteamLibrary {
+	/** Steam a été lancé au moins une fois. */
+	found: boolean;
+	/** Un compte est connecté (temps de jeu disponible). */
+	signed_in: boolean;
+	games: Game[];
+	libraries: { path: string; free?: number; total?: number }[];
+}
+
 export class ShellError extends Error {}
 
 async function call(action: string, id?: string | number, query = ''): Promise<any> {
@@ -84,6 +116,12 @@ export const shell = {
 	nativeApps: async (): Promise<NativeApp[]> => (await call('native_apps')).result ?? [],
 	/** Lance une app Linux du système par son identifiant. */
 	launchNative: (id: string) => call('launch_native', id),
+	/** La bibliothèque Steam (vide si Steam n'a jamais été lancé). */
+	games: async (): Promise<SteamLibrary> => (await call('games')).result,
+	/** Lance un jeu dans Steam (qui démarre dans gamescope s'il le faut). */
+	launchGame: (id: number) => call('launch_game', id),
+	/** L'adresse d'une image d'un jeu (cache d'images de Steam). */
+	gameArt: (id: number, kind: Game['art'][number]) => `hubio://shell/game_art?id=${id}&kind=${kind}`,
 	focus: (id: number) => call('focus', id),
 	close: (id: number) => call('close', id),
 	/** Ramène l'accueil devant. */

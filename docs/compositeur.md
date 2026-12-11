@@ -94,6 +94,7 @@ basculeur. Une connexion par requête, une ligne JSON dans chaque sens :
 | `{"op":"home"}` | Ramène l'accueil devant |
 | `{"op":"native_apps"}` | Les apps Linux du système (`id`, `name`, `description`, `category`, `running`) |
 | `{"op":"launch_native","id":"com.valvesoftware.Steam"}` | Lance cette app Linux, ou ramène sa fenêtre devant si elle tourne |
+| `{"op":"launch_native","id":"com.valvesoftware.Steam","url":"steam://rungameid/620"}` | Ouvre cette URL dans l'app (une de ses `urls`, suivie d'un nombre) : par `forward` si elle tourne, sinon au démarrage |
 
 Les apps Linux du système sont une liste fermée : un fichier TOML par app
 dans le dossier donné par `--native-apps` (`/usr/share/hubio/native-apps`

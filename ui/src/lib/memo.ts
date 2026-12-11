@@ -8,7 +8,7 @@
 // d'affichage : le cœur reste la source.
 
 import { core, type AppInfo, type Component, type PendingRequest, type StoreCatalog, type Task } from './core.js';
-import { shell, type NativeApp, type SystemInfo, type WindowInfo } from './shell.js';
+import { shell, type NativeApp, type SteamLibrary, type SystemInfo, type WindowInfo } from './shell.js';
 import { hubs, type HubSummary } from './hubs.js';
 
 export const memo: {
@@ -16,6 +16,7 @@ export const memo: {
 	components: Component[];
 	apps: AppInfo[];
 	natives: NativeApp[];
+	steam: SteamLibrary | null;
 	tasks: Task[];
 	pending: PendingRequest[];
 	hubs: HubSummary[];
@@ -27,6 +28,7 @@ export const memo: {
 	components: [],
 	apps: [],
 	natives: [],
+	steam: null,
 	tasks: [],
 	pending: [],
 	hubs: [],
@@ -41,6 +43,7 @@ export function prechauffer(): void {
 	core.listComponents().then((c) => (memo.components = c), () => {});
 	core.listApps().then((a) => (memo.apps = a), () => {});
 	shell.nativeApps().then((n) => (memo.natives = n), () => {});
+	shell.games().then((g) => (memo.steam = g), () => {});
 	core.listTasks().then((t) => (memo.tasks = t), () => {});
 	core.listPending().then((p) => (memo.pending = p), () => {});
 	hubs.list().then((h) => (memo.hubs = h), () => {});

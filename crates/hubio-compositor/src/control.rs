@@ -59,11 +59,21 @@ pub fn window_number(window: &Window) -> u64 {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ControlRequest {
     List,
-    Focus { id: u64 },
-    Close { id: u64 },
+    Focus {
+        id: u64,
+    },
+    Close {
+        id: u64,
+    },
     Home,
     NativeApps,
-    LaunchNative { id: String },
+    LaunchNative {
+        id: String,
+        /// Une URL à ouvrir dans l'app (ex. `steam://rungameid/620`) : elle
+        /// doit être une de celles que le fichier de l'app déclare.
+        #[serde(default)]
+        url: Option<String>,
+    },
 }
 
 /// Ce qu'a fait `launch_native`.
@@ -179,23 +189,33 @@ impl Hubio {
                 }
                 json!({ "ok": true, "apps": apps })
             }
-            ControlRequest::LaunchNative { id } => match self.launch_native(&id) {
-                Ok(Launched::Started(pid)) => json!({ "ok": true, "pid": pid }),
-                Ok(Launched::Raised) => json!({ "ok": true, "already": true }),
-                Err(err) => json!({ "ok": false, "error": err }),
-            },
+            ControlRequest::LaunchNative { id, url } => {
+                match self.launch_native(&id, url.as_deref()) {
+                    Ok(Launched::Started(pid)) => json!({ "ok": true, "pid": pid }),
+                    Ok(Launched::Raised) => json!({ "ok": true, "already": true }),
+                    Err(err) => json!({ "ok": false, "error": err }),
+                }
+            }
         }
     }
 
     /// Lance une app Linux déclarée par le système. Déjà lancée : on ramène
     /// sa fenêtre devant plutôt que d'en ouvrir une seconde.
-    fn launch_native(&mut self, id: &str) -> Result<Launched, String> {
-        let app = self
+    ///
+    /// Avec `url` : si l'app tourne, sa commande `forward` lui passe l'URL
+    /// (dans le même bac à sable) ; sinon l'app démarre avec l'URL.
+    fn launch_native(&mut self, id: &str, url: Option<&str>) -> Result<Launched, String> {
+        let mut app = self
             .native_apps
             .iter()
             .find(|a| a.id == id)
             .cloned()
             .ok_or_else(|| format!("app Linux inconnue : {id}"))?;
+        if let Some(url) = url
+            && !app.accepts(url)
+        {
+            return Err(format!("{} n'ouvre pas cette URL", app.name));
+        }
         if let Some(pid) = self.native_running.pid(&app.id) {
             let window = self
                 .space
@@ -206,37 +226,79 @@ impl Hubio {
                         .is_some_and(|p| crate::native::descends_from(p, pid))
                 })
                 .cloned();
+            let starting = self
+                .native_running
+                .started(&app.id)
+                .is_some_and(|t| t < crate::native::START_TIMEOUT);
+            if let Some(url) = url
+                && (window.is_some() || starting)
+            {
+                // La fenêtre (gamescope) paraît bien avant que Steam écoute :
+                // passée trop tôt, l'URL lancerait un second Steam hors de
+                // gamescope. On attend que l'app tourne depuis un moment.
+                let ready = self
+                    .native_running
+                    .started(&app.id)
+                    .is_some_and(|t| t >= crate::native::FORWARD_DELAY);
+                if !ready {
+                    return Err(format!("{} démarre, réessaie dans un instant", app.name));
+                }
+                self.forward_url(&app, url)?;
+            }
             if let Some(window) = window {
                 self.space.raise_element(&window, true);
                 self.focus_top();
                 return Ok(Launched::Raised);
             }
-            // Toujours pas de fenêtre après un long moment : bloquée, on relance.
-            if self
-                .native_running
-                .started(&app.id)
-                .is_some_and(|t| t < crate::native::START_TIMEOUT)
-            {
-                return Err(format!("{} démarre déjà", app.name));
+            if starting {
+                // L'URL attend que l'app soit prête ; sans URL, rien à faire.
+                return match url {
+                    Some(_) => Ok(Launched::Raised),
+                    None => Err(format!("{} démarre déjà", app.name)),
+                };
             }
+            // Toujours pas de fenêtre après un long moment : bloquée, on relance.
             tracing::warn!(id = %app.id, "app Linux sans fenêtre depuis trop longtemps : relancée");
             self.native_running.kill(&app.id);
+            self.native_running.kill(&format!("{}#url", app.id));
         }
-        let bwrap = crate::native::find_bwrap()
-            .ok_or("bubblewrap (bwrap) manque : les apps Linux ne se lancent pas sans lui")?;
-        let hidden = crate::native::Hidden::for_session(self.control_socket.as_deref());
-        let mut command = crate::native::sandboxed_command(&app, &hidden, &bwrap);
-        crate::prepare_child(&mut command, self);
-        // prepare_child donne la socket de contrôle : pas à une app Linux.
-        command.env_remove("HUBIO_COMPOSITOR_SOCKET");
-        command.stdin(std::process::Stdio::null());
-        let child = command
-            .spawn()
-            .map_err(|e| format!("lancement de {} : {e}", app.name))?;
+        if let Some(url) = url {
+            let mut exec = app.exec.clone();
+            exec.push(url.to_string());
+            app = app.with_exec(exec);
+        }
+        let child = self.spawn_native(&app)?;
         let pid = child.id();
         tracing::info!(%id, pid, "app Linux lancée");
         self.native_running.push(app.id, child);
         Ok(Launched::Started(pid))
+    }
+
+    /// Passe une URL à l'app qui tourne, par sa commande `forward`.
+    fn forward_url(&mut self, app: &crate::native::NativeApp, url: &str) -> Result<(), String> {
+        let mut exec = app.forward.clone();
+        exec.push(url.to_string());
+        let child = self.spawn_native(&app.with_exec(exec))?;
+        // Un seul passage d'URL à la fois par app ; il se termine seul.
+        let key = format!("{}#url", app.id);
+        self.native_running.kill(&key);
+        self.native_running.push(key, child);
+        Ok(())
+    }
+
+    /// Démarre la commande de l'app dans bubblewrap (sockets de Hubio cachées).
+    fn spawn_native(&self, app: &crate::native::NativeApp) -> Result<std::process::Child, String> {
+        let bwrap = crate::native::find_bwrap()
+            .ok_or("bubblewrap (bwrap) manque : les apps Linux ne se lancent pas sans lui")?;
+        let hidden = crate::native::Hidden::for_session(self.control_socket.as_deref());
+        let mut command = crate::native::sandboxed_command(app, &hidden, &bwrap);
+        crate::prepare_child(&mut command, self);
+        // prepare_child donne la socket de contrôle : pas à une app Linux.
+        command.env_remove("HUBIO_COMPOSITOR_SOCKET");
+        command.stdin(std::process::Stdio::null());
+        command
+            .spawn()
+            .map_err(|e| format!("lancement de {} : {e}", app.name))
     }
 
     /// Les fenêtres, de la plus ancienne à la plus récente au premier plan.
@@ -303,7 +365,17 @@ mod tests {
         assert_eq!(parse(r#"{"op":"native_apps"}"#), ControlRequest::NativeApps);
         assert_eq!(
             parse(r#"{"op":"launch_native","id":"a.b"}"#),
-            ControlRequest::LaunchNative { id: "a.b".into() }
+            ControlRequest::LaunchNative {
+                id: "a.b".into(),
+                url: None
+            }
+        );
+        assert_eq!(
+            parse(r#"{"op":"launch_native","id":"a.b","url":"steam://rungameid/1"}"#),
+            ControlRequest::LaunchNative {
+                id: "a.b".into(),
+                url: Some("steam://rungameid/1".into())
+            }
         );
         // Pas de commande dans la requête : seul l'identifiant compte.
         assert!(serde_json::from_str::<ControlRequest>(r#"{"op":"launch_native"}"#).is_err());

@@ -2957,6 +2957,7 @@ dependencies = [
  "http",
  "hubio-core",
  "hubio-manifest",
+ "rustix 1.1.6",
  "rustls",
  "serde",
  "serde_json",

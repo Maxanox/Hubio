@@ -38,7 +38,7 @@
 		system: SystemInfo | null;
 		running: number;
 		pending: number;
-		/** Les deux pages d'entrée : les hubs (l'accueil) et la galerie des apps. */
+		/** La page de base affichée : hubs (l'accueil), apps, jeux… */
 		/** L'onglet allumé (voir #lib/pages/base.ts). */
 		section?: string;
 		/** À la place du nom : un fil d'Ariane « Apps › Notes » (une app ouverte seule). */
@@ -87,6 +87,7 @@
 			<nav class="sections" aria-label="Main pages" use:glisse={{ actif: 'a.actif', cle: 'sections' }}>
 				<a href={resolve('/')} class={[section === 'hubs' && 'actif']}>Hubs</a>
 				<a href={resolve('/apps')} class={[section === 'apps' && 'actif']}>Apps</a>
+				<a href={resolve('/games')} class={[section === 'games' && 'actif']}>Games</a>
 				<a href={resolve('/store')} class={[section === 'store' && 'actif']}>Store</a>
 			</nav>
 		{:else}
