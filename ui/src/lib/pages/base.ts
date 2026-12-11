@@ -18,6 +18,7 @@
 import type { Component } from 'svelte';
 import Hubs from './Hubs.svelte';
 import Apps from './Apps.svelte';
+import Games from './Games.svelte';
 import Store from './Store.svelte';
 
 export interface PageDeBase {
@@ -31,6 +32,7 @@ export interface PageDeBase {
 export const PAGES_DE_BASE: PageDeBase[] = [
 	{ route: '/', section: 'hubs', component: Hubs },
 	{ route: '/apps', section: 'apps', component: Apps },
+	{ route: '/games', section: 'games', component: Games },
 	{ route: '/store', section: 'store', component: Store }
 ];
 

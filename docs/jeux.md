@@ -14,7 +14,7 @@ comme Hubio. Voir la décision 23 dans [decisions.md](decisions.md).
 | 1. Steam comme une app | Tuile « Steam » dans la page Apps : le compositeur ouvre gamescope dans une fenêtre, Steam en Big Picture dedans | faite, à essayer sur une vraie carte graphique |
 | 2. Mode jeu | Hubio prête tout l'écran à gamescope (mode drm), comme SteamOS, et le reprend en quittant ; surcouche Hubio sur le bouton Steam | à faire |
 | 3. Finitions | Pilote NVIDIA, VRR, HDR, veille, plusieurs écrans | à faire |
-| 4. La page Jeux | Notre bibliothèque (fichiers locaux de Steam, API web, `steam://`), agent Jeux, fiche d'un jeu, mode télé | à faire, maquettes faites |
+| 4. La page Jeux | Notre bibliothèque, onglet « Games » de la barre : jeux installés lus dans les fichiers de Steam, lancement par `steam://rungameid/` | page bureau faite ; restent jeux non installés (API web), agent Jeux, fiche d'un jeu, mode télé |
 
 ## Ce que contient l'image
 
@@ -66,6 +66,36 @@ compositeur. Sans `bwrap`, le lancement est refusé.
 Une app lancée sans fenêtre au bout de 30 secondes est tenue pour bloquée :
 le lancement suivant la tue et la relance. À la sortie du compositeur, les
 apps Linux sont arrêtées.
+
+## La page Jeux
+
+L'onglet « Games » de la barre (Hubs | Apps | Games | Store, route `/games`) montre notre bibliothèque,
+pas l'interface de Steam. Le shell (`crates/hubio-shell/src/steam.rs`) lit ce
+que Steam écrit dans le dossier du compte (`~/.local/share/Steam`, ou
+`HUBIO_STEAM_ROOT` pour un essai) :
+
+| Fichier | Ce qu'on en tire |
+|---|---|
+| `steamapps/libraryfolders.vdf` | les dossiers de bibliothèque (place libre lue sur le disque) |
+| `<bibliothèque>/steamapps/appmanifest_<id>.acf` | un jeu installé : nom, taille, état (`StateFlags`), téléchargement en cours |
+| `config/loginusers.vdf` | le dernier compte connecté |
+| `userdata/<compte>/config/localconfig.vdf` | temps de jeu et dernière partie |
+| `appcache/librarycache/` | jaquette, bannière, logo |
+
+Proton et les runtimes de Steam, installés comme des jeux, sont écartés.
+Actions du shell : `hubio://shell/games`, `hubio://shell/game_art?id=&kind=`
+(cover, hero, logo, header ; seulement le cache d'images de Steam) et
+`hubio://shell/launch_game?id=<nombre>`. Ce dernier demande au compositeur
+`launch_native` avec `url = "steam://rungameid/<id>"` : le compositeur
+n'accepte qu'une URL déclarée dans `urls` du fichier de l'app, suivie d'un
+nombre. Steam fermé, il démarre avec l'URL ; Steam ouvert, la commande
+`forward` (`steam <url>`) la lui passe, dans le même bac à sable.
+
+La page : « Reprendre » (le dernier jeu lancé, sa bannière et Jouer),
+recherche, tri (récents, A à Z, temps de jeu), « Joués récemment » puis toute
+la bibliothèque en jaquettes ; à côté, téléchargements, Steam (ouvrir,
+connexion) et stockage. Cliquer une jaquette lance le jeu. Restent dans
+Steam : connexion, achats, installations, réglages des manettes.
 
 gamescope en fenêtre a besoin de protocoles que le compositeur sert désormais :
 `wp_viewporter`, `wp_presentation`, `zwp_relative_pointer` et

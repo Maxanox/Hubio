@@ -507,6 +507,45 @@ impl Bridge {
                     Some(Err(e)) => BridgeResponse::error(502, e),
                 }
             }
+            // La bibliothèque Steam, lue dans les fichiers de Steam (page Jeux).
+            "games" => BridgeResponse::json(
+                200,
+                &json!({ "ok": true, "result": crate::steam::read(crate::steam::find_root().as_deref()) }),
+            ),
+            // Une image d'un jeu, prise dans le cache d'images de Steam seulement.
+            "game_art" => {
+                let game = id.as_deref().and_then(|i| i.parse::<u32>().ok());
+                let kind = query_param(query, "kind").unwrap_or_default();
+                let found = game
+                    .zip(crate::steam::find_root())
+                    .and_then(|(game, root)| crate::steam::art_bytes(&root, game, &kind));
+                match found {
+                    Some((file, body)) => BridgeResponse {
+                        status: 200,
+                        content_type: content_type(&file),
+                        body,
+                    },
+                    None => BridgeResponse::error(404, "pas d'image"),
+                }
+            }
+            // Lance un jeu : Steam (dans gamescope) reçoit steam://rungameid/<id>.
+            // Seul un nombre passe ; le compositeur vérifie encore l'URL.
+            "launch_game" => {
+                let Some(game) = id.as_deref().and_then(|i| i.parse::<u32>().ok()) else {
+                    return BridgeResponse::error(400, "identifiant de jeu invalide");
+                };
+                let request = json!({
+                    "op": "launch_native",
+                    "id": STEAM_APP,
+                    "url": format!("steam://rungameid/{game}"),
+                });
+                match compositor.request(&request) {
+                    None => BridgeResponse::error(404, "pas de compositeur"),
+                    Some(Ok(answer)) if answer["ok"] == true => ok(),
+                    Some(Ok(answer)) => BridgeResponse::json(422, &answer),
+                    Some(Err(e)) => BridgeResponse::error(502, e),
+                }
+            }
             "windows" => {
                 let mut windows = views.windows_json();
                 if let Some(Ok(answer)) = compositor.request(&json!({ "op": "list" })) {
@@ -920,6 +959,9 @@ fn serve_spa(root: &Path, path: &str) -> BridgeResponse {
     }
 }
 
+/// L'app Linux qui lance les jeux Steam (os/files/usr/share/hubio/native-apps).
+const STEAM_APP: &str = "com.valvesoftware.Steam";
+
 fn serve_file(root: &Path, path: &str) -> BridgeResponse {
     let path = match percent_decode(path) {
         Ok(p) => p,
@@ -993,6 +1035,7 @@ fn content_type(path: &Path) -> &'static str {
         Some("json") => "application/json",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
         Some("wasm") => "application/wasm",
         Some("map") => "application/json",
         Some("txt") => "text/plain; charset=utf-8",

@@ -7,9 +7,15 @@
 # (-gamepadui), fait pour la manette et la télé.
 #
 # Le compositeur ne lance que ce qui est écrit ici : le shell ne donne que
-# l'identifiant.
+# l'identifiant, et pour la page Jeux une URL de la liste `urls` (un préfixe
+# suivi d'un nombre : l'identifiant Steam du jeu).
 id = "com.valvesoftware.Steam"
 name = "Steam"
 description = "Tes jeux Steam, en plein écran, à la manette ou au clavier"
 category = "games"
 exec = ["gamescope", "--backend", "wayland", "--fullscreen", "--steam", "--", "steam", "-gamepadui"]
+# Lancer un jeu précis depuis la page Jeux. Steam fermé : il démarre avec
+# l'URL (ajoutée à exec). Steam ouvert : `steam <url>` la passe à l'instance
+# qui tourne.
+urls = ["steam://rungameid/"]
+forward = ["steam"]

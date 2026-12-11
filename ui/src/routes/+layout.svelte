@@ -30,7 +30,7 @@
 	onMount(() => {
 		// Les pages d'entrée prêtes d'avance (code et dernières données) :
 		// passer des hubs aux apps n'attend ni le réseau interne ni le cœur.
-		for (const id of ['/', '/apps', '/store', '/hub', '/app'] as const) preloadCode(id).catch(() => {});
+		for (const id of ['/', '/apps', '/games', '/store', '/hub', '/app'] as const) preloadCode(id).catch(() => {});
 		prechauffer();
 		chargerMouvement();
 		// Un seul sondage du cœur pour la barre système et la conversation avec

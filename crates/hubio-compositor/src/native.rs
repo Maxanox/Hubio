@@ -47,6 +47,15 @@ pub struct NativeApp {
     /// Variables d'environnement en plus.
     #[serde(default, skip_serializing)]
     pub env: BTreeMap<String, String>,
+    /// Les URL que l'app sait ouvrir : un de ces préfixes suivi d'un nombre
+    /// seulement (ex. `steam://rungameid/` pour lancer un jeu). L'URL
+    /// s'ajoute à la fin de `exec` si l'app ne tourne pas encore.
+    #[serde(default, skip_serializing)]
+    pub urls: Vec<String>,
+    /// La commande qui passe une URL à l'app qui tourne déjà (ex. `steam`,
+    /// qui la transmet à l'instance lancée) ; l'URL s'ajoute à la fin.
+    #[serde(default, skip_serializing)]
+    pub forward: Vec<String>,
 }
 
 /// Un identifiant d'app acceptable : lettres, chiffres, `.`, `-`, `_`.
@@ -76,7 +85,31 @@ impl NativeApp {
         {
             return Err("icon doit être un chemin absolu".into());
         }
+        if !self.urls.is_empty() && self.forward.first().is_none_or(|p| p.trim().is_empty()) {
+            return Err("urls sans forward".into());
+        }
+        if self.urls.iter().any(|u| !u.contains("://")) {
+            return Err("urls : un préfixe d'URL attendu (schéma://…)".into());
+        }
         Ok(())
+    }
+
+    /// L'URL est-elle une de celles que l'app sait ouvrir ? Un préfixe déclaré
+    /// suivi d'un nombre, rien d'autre : pas d'option, pas de chemin.
+    pub fn accepts(&self, url: &str) -> bool {
+        self.urls.iter().any(|prefix| {
+            url.strip_prefix(prefix.as_str()).is_some_and(|rest| {
+                !rest.is_empty() && rest.len() <= 12 && rest.bytes().all(|b| b.is_ascii_digit())
+            })
+        })
+    }
+
+    /// La même app, lancée avec une autre commande (pour une URL).
+    pub fn with_exec(&self, exec: Vec<String>) -> Self {
+        Self {
+            exec,
+            ..self.clone()
+        }
     }
 }
 
@@ -116,6 +149,10 @@ pub fn load_dir(dir: &Path) -> Vec<NativeApp> {
 /// Délai laissé à une app Linux pour ouvrir sa fenêtre. Au-delà, une app lancée
 /// sans fenêtre est tenue pour bloquée : un nouveau lancement la tue et la relance.
 pub const START_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Délai avant de passer une URL à une app qui vient de démarrer (`forward`) :
+/// sa fenêtre paraît avant qu'elle n'écoute (Steam dans gamescope).
+pub const FORWARD_DELAY: Duration = Duration::from_secs(20);
 
 /// Ce qu'une app Linux ne doit pas voir : les sockets de Hubio. Le cœur
 /// reconnaît l'utilisateur au compte du processus (SO_PEERCRED) ; une app Linux
@@ -338,6 +375,8 @@ A = "b"
             icon: None,
             category: None,
             env: BTreeMap::from([("HUBIO_SOCKET".into(), "/run/hubio/hubio.sock".into())]),
+            urls: vec![],
+            forward: vec![],
         };
         let hidden = Hidden {
             dirs: vec![dir.clone(), dir.join("absent")],
@@ -374,6 +413,37 @@ A = "b"
                 .any(|(k, v)| k == "HUBIO_SOCKET" && v.is_none())
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn urls_acceptees() {
+        let app = NativeApp {
+            id: "s".into(),
+            name: "S".into(),
+            description: String::new(),
+            exec: vec!["s".into()],
+            icon: None,
+            category: None,
+            env: BTreeMap::new(),
+            urls: vec!["steam://rungameid/".into()],
+            forward: vec!["steam".into()],
+        };
+        assert!(app.check().is_ok());
+        assert!(app.accepts("steam://rungameid/620"));
+        for bad in [
+            "steam://rungameid/",
+            "steam://rungameid/620 -x",
+            "steam://rungameid/62a",
+            "steam://install/620",
+            "steam://rungameid/1234567890123",
+        ] {
+            assert!(!app.accepts(bad), "{bad}");
+        }
+        let sans_forward = NativeApp {
+            forward: vec![],
+            ..app.clone()
+        };
+        assert!(sans_forward.check().is_err());
     }
 
     #[test]
