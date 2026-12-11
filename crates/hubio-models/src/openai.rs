@@ -444,7 +444,8 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
 
 /// Le refus d'une demande trop longue pour la fenêtre du modèle :
 /// llama-server (`exceed_context_size_error`), OpenAI
-/// (`context_length_exceeded`), Mistral (« … maximum context length »).
+/// (`context_length_exceeded`), Mistral (« … maximum context length »),
+/// Anthropic (« prompt is too long »).
 fn exceeds_context(status: u16, body: &Value, detail: &str) -> bool {
     if status != 400 && status != 413 {
         return false;
@@ -461,6 +462,7 @@ fn exceeds_context(status: u16, body: &Value, detail: &str) -> bool {
         || detail.contains("context length")
         || detail.contains("context size")
         || detail.contains("context window")
+        || detail.contains("prompt is too long")
 }
 
 impl ModelProvider for OpenAiCompatible {
@@ -681,5 +683,25 @@ mod tests {
         assert!(
             matches!(&reply.message.parts[0], Part::ToolCall { name, .. } if name == "fs_move")
         );
+    }
+
+    #[test]
+    fn reconnait_un_contexte_trop_long() {
+        let llama = json!({"error": {"code": 400, "message": "the request exceeds the available context size, try increasing it", "type": "exceed_context_size_error"}});
+        assert!(exceeds_context(
+            400,
+            &llama,
+            "the request exceeds the available context size"
+        ));
+        let mistral =
+            "Prompt contains 140000 tokens, too large for model with 131072 maximum context length";
+        assert!(exceeds_context(400, &Value::Null, mistral));
+        assert!(exceeds_context(
+            400,
+            &Value::Null,
+            "prompt is too long: 210000 tokens > 200000 maximum"
+        ));
+        assert!(!exceeds_context(429, &llama, "rate limit"));
+        assert!(!exceeds_context(400, &Value::Null, "invalid tool schema"));
     }
 }
