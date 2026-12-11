@@ -108,7 +108,7 @@ droits de l'app depuis l'accueil, puis ouvre-la.
 |---|---|---|
 | YouTube | oui : accueil, recherche, miniatures | non : pas de MSE dans Servo, pas de GStreamer dans notre build |
 | Twitch | oui : accueil, chaînes | non : pas de MSE |
-| Spotify | interface ; connexion Google, Facebook, Apple permise (0.3.0) | non : exige les DRM (EME, Widevine), absents de Servo |
+| Spotify | interface ; connexion Google, Facebook, Apple permise (0.4.0 : Google repasse par accounts.youtube.com) | non : exige les DRM (EME, Widevine), absents de Servo |
 
 Ce que Hubio comble pour les apps Web (`engine/servo.rs`) :
 
