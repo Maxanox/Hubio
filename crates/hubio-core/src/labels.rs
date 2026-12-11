@@ -273,6 +273,11 @@ pub fn route(
     cloud_allowed: bool,
     previous: Option<Location>,
 ) -> Result<Location, String> {
+    // L'utilisateur peut laisser les tâches privées suivre sa préférence.
+    let labels = Labels {
+        private: labels.private && prefs.private_local,
+        ..labels
+    };
     let wants_cloud = prefs.prefer == Location::Cloud || !prefs.local;
     if !cloud_allowed || !wants_cloud || previous == Some(Location::Local) && prefs.local {
         return if prefs.local || !labels.private {
@@ -288,10 +293,7 @@ pub fn route(
         return Ok(Location::Local);
     }
     if labels.untrusted {
-        Err(
-            "private task that read untrusted content: the cloud model is denied"
-                .into(),
-        )
+        Err("private task that read untrusted content: the cloud model is denied".into())
     } else {
         Err("private task and no local model: lift the task's “private” label (relabel_task) to allow the cloud".into())
     }
@@ -449,6 +451,7 @@ mod tests {
         let cloud = ModelPolicy {
             prefer: Location::Cloud,
             local: true,
+            private_local: true,
         };
         let none = Labels::default();
         // Préférence locale (défaut) : local.
@@ -475,6 +478,7 @@ mod tests {
         let no_local = ModelPolicy {
             prefer: Location::Local,
             local: false,
+            private_local: true,
         };
         assert_eq!(route(none, no_local, true, None), Ok(Location::Cloud));
         assert!(
@@ -488,5 +492,25 @@ mod tests {
                 .contains("denied")
         );
         assert!(route(P, no_local, false, None).is_err());
+        // L'utilisateur laisse les tâches privées aller dans le nuage.
+        let free = ModelPolicy {
+            private_local: false,
+            ..cloud
+        };
+        assert_eq!(route(P, free, true, None), Ok(Location::Cloud));
+        assert_eq!(
+            route(
+                P,
+                ModelPolicy {
+                    local: false,
+                    ..free
+                },
+                true,
+                None
+            ),
+            Ok(Location::Cloud)
+        );
+        // Le nuage non permis pour la tâche (non fiable : « demander ») : local.
+        assert_eq!(route(P, free, false, None), Ok(Location::Local));
     }
 }

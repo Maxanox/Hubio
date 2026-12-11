@@ -72,8 +72,8 @@ pub fn load(
     let dir = components.join(component.as_str());
     let manifest = Manifest::from_path(dir.join("hubio.toml"))?;
     let entry = dir.join(&manifest.entry);
-    let agents_md = std::fs::read_to_string(&entry)
-        .map_err(|e| anyhow::anyhow!("{}: {e}", entry.display()))?;
+    let agents_md =
+        std::fs::read_to_string(&entry).map_err(|e| anyhow::anyhow!("{}: {e}", entry.display()))?;
     let skills: Vec<_> = manifest
         .agent
         .iter()

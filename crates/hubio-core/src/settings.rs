@@ -226,9 +226,7 @@ impl Core {
                         }
                         self.settings_reply(Ok(status))
                     }
-                    Err(e) => Response::err(format!(
-                        "the cloud provider wasn't set: {e}"
-                    )),
+                    Err(e) => Response::err(format!("the cloud provider wasn't set: {e}")),
                 }
             }
             Ask::Test => {
@@ -265,6 +263,7 @@ mod tests {
         let prefs = ModelPreferences {
             prefer: Location::Cloud,
             local: false,
+            private_local: false,
         };
         let r = core.handle(Request::SetSettings {
             models: Some(prefs),

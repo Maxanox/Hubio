@@ -33,7 +33,7 @@
 	let occupe = $state(false);
 
 	// Le formulaire, recopié des réglages à chaque chargement.
-	let prefs: ModelPreferences = $state({ prefer: 'local', local: true });
+	let prefs: ModelPreferences = $state({ prefer: 'local', local: true, private_local: true });
 	// Réglage d'affichage : appliqué et enregistré dès le clic.
 	let mouvementReduit = $state(false);
 
@@ -252,13 +252,29 @@
 									stays on your machine.
 								</p>
 							{/if}
-							<p class="hb-hint flex items-start gap-1.5">
-								<ShieldCheckIcon class="mt-0.5 size-3.5 flex-none" color={ink.ok} />
-								<span>
-									Anything that touches your personal files (a “private” task) stays on your machine,
-									whatever you choose here.
+							<button
+								type="button"
+								class={['tuile', prefs.private_local && 'coche']}
+								aria-pressed={prefs.private_local}
+								onclick={() => (prefs.private_local = !prefs.private_local)}
+							>
+								<ShieldCheckIcon class="size-4 flex-none" color={ink.ok} />
+								<span class="min-w-0 flex-1">
+									<span class="tuile-titre">Keep private tasks on this machine</span>
+									<span class="hb-hint block">
+										{#if prefs.private_local}
+											Anything that touches your personal files (a “private” task) stays on your
+											machine, whatever you choose above.
+										{:else}
+											Private tasks follow your preference: your files' content can be sent to the
+											cloud provider.
+										{/if}
+									</span>
 								</span>
-							</p>
+								<span class="case">
+									{#if prefs.private_local}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+								</span>
+							</button>
 						</section>
 
 						<hr class="hb-separator" />

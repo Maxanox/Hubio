@@ -433,6 +433,10 @@ pub struct ModelPreferences {
     /// `private` ne peut appeler aucun modèle tant que l'utilisateur n'a pas
     /// levé l'étiquette.
     pub local: bool,
+    /// Une tâche `private` (elle a touché aux fichiers personnels) reste sur
+    /// la machine. Défaut : oui. Désactivé par l'utilisateur, elle suit la
+    /// préférence comme les autres (le reste des étiquettes s'applique).
+    pub private_local: bool,
 }
 
 impl Default for ModelPreferences {
@@ -440,6 +444,7 @@ impl Default for ModelPreferences {
         Self {
             prefer: Location::Local,
             local: true,
+            private_local: true,
         }
     }
 }

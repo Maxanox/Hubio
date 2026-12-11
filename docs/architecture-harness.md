@@ -626,7 +626,7 @@ Avant chaque appel de tour, si le contexte estimé dépasse le seuil, la boucle 
 
 **Affichage.** Le texte du résumé n'est pas une réponse à l'utilisateur : le projecteur d'événements (`hubio-agent-events`) le remplace par un événement `context_compacted`, et le fil de la tâche affiche « Conversation résumée pour tenir dans la mémoire du modèle » (ou « Le résumé de la conversation a échoué »).
 
-**Conversation d'un hub.** Les échanges précédents rappelés par `hub_history` sont bornés à part (6 échanges de 600 caractères), dans les consignes : ils ne grossissent pas avec la tâche.
+**Conversation de l'agent qui converse.** Les échanges précédents rappelés par `hub_history` (6 au plus) entrent entiers, comme de vrais tours (utilisateur, puis réponse), entre les consignes et la demande en cours. La compaction les résume avec le travail ancien quand la fenêtre se remplit : la coupe tombe toujours après la demande, qui reste entière, suivie du résumé.
 
 Limite connue : l'appel de résumé compte un tour dans le budget de la tâche, comme un appel de tour.
 

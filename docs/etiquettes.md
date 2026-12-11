@@ -105,6 +105,11 @@ L'agent demande un palier, jamais un lieu. Le cœur choisit le lieu :
 | Tâche `private` | local |
 | Tâche `private`, pas de modèle local (`local = false`) | refusé : l'utilisateur peut lever `private` |
 | Tâche `private` et `untrusted`, pas de modèle local | refusé, sans demande |
+| Tâche `private`, réglage « Keep private tasks on this machine » désactivé (`private_local = false`) | comme une tâche non privée (le reste des étiquettes s'applique) |
+
+`private_local` (page Réglages, ou `[models]` dans `policy.toml`) est activé par
+défaut. Désactivé, le contenu des fichiers personnels peut partir chez le
+fournisseur dans le nuage : c'est le choix de l'utilisateur, pas d'un agent.
 
 Le lieu est fixé au premier appel et ne change que du nuage vers le local.
 
