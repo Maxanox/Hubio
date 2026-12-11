@@ -10,6 +10,7 @@
 	import { parametres } from '#lib/navigation.js';
 	import { session } from '#lib/session.svelte.js';
 	import TopBar from '#lib/components/home/TopBar.svelte';
+	import HubioConversation from '#lib/components/home/HubioConversation.svelte';
 	import '../app.css';
 
 	let { children }: LayoutProps = $props();
@@ -69,6 +70,12 @@
 		{#key cle}
 			{@render children()}
 		{/key}
+		<!-- La conversation avec Hubio hors de l'accueil (qui a la sienne dans la
+		     page, sur le même état) : montée ici, elle survit au passage de la
+		     galerie à une app. -->
+		{#if route !== '/'}
+			<HubioConversation side={route === '/app'} />
+		{/if}
 	</div>
 {:else}
 	{#key cle}
@@ -83,6 +90,8 @@
 		position: relative;
 		height: 100vh;
 		--hb-topbar: 2.5rem;
+		/* La largeur de la conversation rangée à droite d'une app. */
+		--hb-chat-side: clamp(22rem, 30vw, 28rem);
 	}
 	.barre {
 		position: absolute;

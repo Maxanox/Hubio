@@ -43,7 +43,8 @@
 		available,
 		agentName,
 		onsend,
-		onthread
+		onthread,
+		texte = $bindable('')
 	}: {
 		salutation: string;
 		jour: string;
@@ -55,9 +56,10 @@
 		agentName: (id?: string) => string | undefined;
 		onsend: (text: string) => void;
 		onthread: (id: number) => void;
+		/** Le texte en cours de saisie (le même que dans la conversation des autres pages). */
+		texte?: string;
 	} = $props();
 
-	let texte = $state('');
 	let champ: HTMLInputElement | undefined = $state();
 
 	function envoyer(event: SubmitEvent) {
