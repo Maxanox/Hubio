@@ -232,8 +232,10 @@ avant le prototype ».
     dont l'entrée est un site `https://`, ouverte plein écran dans le moteur
     unique, hors hub. Ses seuls droits : `web:<domaine>:browse`, un par
     domaine (sous-domaines compris). Le shell ne l'ouvre qu'une fois ses
-    droits approuvés, ne charge que ses domaines et lui refuse toute adresse
-    `hubio://`. Installée, elle est de provenance externe. Servo 0.8 n'a ni
+    droits approuvés et lui refuse toute adresse `hubio://`. Ses pages
+    restent sur ses domaines ; leurs ressources viennent de toute adresse
+    https, comme dans un navigateur (choix de Maxence le 11 décembre 2026,
+    la liste stricte de tous les domaines cassait sans arrêt). Installée, elle est de provenance externe. Servo 0.8 n'a ni
     MSE ni EME, et notre build n'a pas GStreamer : on parcourt les sites,
     sans vidéo ni musique. Voir [apps-web.md](apps-web.md).
 

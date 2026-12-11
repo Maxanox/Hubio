@@ -334,9 +334,10 @@ impl Bridge {
         }
     }
 
-    /// Vrai si l'app Web de ce pont peut charger `url` : une adresse
-    /// `https://` dont l'hôte est l'un de ses domaines accordés (ou un
-    /// sous-domaine). Toujours faux pour un autre pont.
+    /// Vrai si l'app Web de ce pont peut afficher `url` comme page (cadre
+    /// principal) : une adresse `https://` dont l'hôte est l'un de ses
+    /// domaines accordés (ou un sous-domaine). Toujours faux pour un autre
+    /// pont.
     pub fn web_allows(&self, url: &str) -> bool {
         let Some(domains) = self.web_access() else {
             return false;
@@ -344,6 +345,17 @@ impl Bridge {
         let domains: Vec<&str> = domains.iter().map(String::as_str).collect();
         hubio_manifest::web::url_host(url)
             .is_some_and(|host| hubio_manifest::web::host_allowed(&host, &domains))
+    }
+
+    /// Vrai si l'app Web de ce pont peut charger `url` comme ressource d'une
+    /// page (image, script, style, vidéo, requête, cadre intégré), comme un
+    /// navigateur : toute adresse `https://` à nom de domaine, une fois
+    /// l'app approuvée. Pas de `http://`, pas d'adresse IP, pas de nom à un
+    /// seul libellé (`localhost`), et jamais `hubio://`. Décision de Maxence
+    /// (11 décembre 2026) : les domaines ne bornent que les pages.
+    pub fn web_allows_resource(&self, url: &str) -> bool {
+        self.web_access().is_some_and(|d| !d.is_empty())
+            && hubio_manifest::web::url_host(url).is_some()
     }
 
     /// Titre et identifiant (`app_id` Wayland) de la fenêtre à ouvrir.
@@ -1149,6 +1161,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         let b = accueil.app_bridge("com.example.video").unwrap();
         assert_eq!(b.web_access(), Some(&[][..]));
         assert!(!b.web_allows("https://www.example.com/"));
+        assert!(!b.web_allows_resource("https://img.examplecdn.net/a.jpg"));
         // L'accueil sert son icône.
         assert_eq!(
             accueil
@@ -1178,6 +1191,12 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         assert!(!b.web_allows("https://tracker.net/p.gif"));
         assert!(!b.web_allows("https://example.com.tracker.net/"));
         assert!(!b.web_allows("hubio://ui/"));
+        // Ses ressources viennent d'où elles veulent, en https, à nom de domaine.
+        assert!(b.web_allows_resource("https://tracker.net/p.gif"));
+        assert!(!b.web_allows_resource("http://tracker.net/p.gif"));
+        assert!(!b.web_allows_resource("https://192.168.1.1/"));
+        assert!(!b.web_allows_resource("https://localhost/"));
+        assert!(!b.web_allows_resource("hubio://core/ping"));
         // Rien de Hubio : ni cœur, ni outils, ni fichiers, ni thème.
         for url in [
             "hubio://core/ping",
@@ -1207,6 +1226,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         let notes = accueil.app_bridge("org.hubio.notes").unwrap();
         assert_eq!(notes.web_access(), None);
         assert!(!notes.web_allows("https://www.example.com/"));
+        assert!(!notes.web_allows_resource("https://www.example.com/"));
     }
 
     #[test]

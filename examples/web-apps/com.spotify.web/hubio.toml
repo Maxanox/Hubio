@@ -5,14 +5,9 @@
 # pas : on peut parcourir le catalogue, pas écouter.
 id = "com.spotify.web"
 name = "Spotify"
-version = "0.1.0"
+version = "0.2.0"
 kind = "app"
 entry = "https://open.spotify.com/"
 capabilities = [
-  "web:spotify.com:browse",      # lecteur, API, connexion (accounts)
-  "web:scdn.co:browse",          # pochettes, polices
-  "web:spotifycdn.com:browse",   # scripts et styles du lecteur
-  "web:pscdn.co:browse",         # images des podcasts
-  "web:www.google.com:browse",   # reCAPTCHA de la page de connexion
-  "web:www.gstatic.com:browse",  # reCAPTCHA
+  "web:spotify.com:browse",  # le lecteur et la connexion (accounts.spotify.com)
 ]

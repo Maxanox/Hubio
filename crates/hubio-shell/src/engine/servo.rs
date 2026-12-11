@@ -683,7 +683,14 @@ impl WebViewDelegate for ViewDelegate {
     fn request_navigation(&self, _: WebView, request: NavigationRequest) {
         let url = request.url.as_str();
         let allowed = match self.bridge.window_identity() {
-            _ if self.bridge.web_access().is_some() => self.bridge.web_allows(url),
+            // Une app Web : toute page https (un cadre intégré peut venir
+            // d'ailleurs) ; le cadre principal est borné à ses domaines au
+            // chargement (load_web_resource), redirections comprises.
+            _ if self.bridge.web_access().is_some() => {
+                self.bridge.web_allows_resource(url)
+                    || url == "about:blank"
+                    || url == "about:srcdoc"
+            }
             _ if !Bridge::is_hubio_url(url) => false,
             _ if self.view.is_none() && self.views.is_some() => true,
             (_, app_id) => url.starts_with(&format!("hubio://app/{app_id}/")),
@@ -703,10 +710,18 @@ impl WebViewDelegate for ViewDelegate {
         // Les adresses locales (`data:`, `blob:`, `about:`) restent à Servo :
         // il dessine les SVG en ligne par des `data:`.
         let answer = if self.bridge.web_access().is_some() && !Bridge::is_hubio_url(&url) {
-            // Une app Web : ses domaines accordés vont au réseau (Servo), le
-            // reste est refusé. Les adresses hubio:// passent par son pont,
-            // qui les refuse toutes.
-            if self.bridge.web_allows(&url)
+            // Une app Web, comme un navigateur : la page (cadre principal)
+            // seulement sur ses domaines accordés ; ses ressources (images,
+            // scripts, vidéos, requêtes, cadres intégrés) depuis toute
+            // adresse https à nom de domaine. Les adresses hubio:// passent
+            // par son pont, qui les refuse toutes.
+            let request = load.request();
+            let allowed = if request.is_for_main_frame {
+                self.bridge.web_allows(&url)
+            } else {
+                self.bridge.web_allows_resource(&url)
+            };
+            if allowed
                 || ["data:", "blob:", "about:"]
                     .iter()
                     .any(|s| url.starts_with(s))
@@ -717,7 +732,18 @@ impl WebViewDelegate for ViewDelegate {
                 "hubio-shell : app Web, chargement refusé : {}",
                 short_url(&url)
             );
-            crate::bridge::BridgeResponse::forbidden("domaine non accordé à cette app")
+            if request.is_for_main_frame {
+                // Un lien vers un autre site : 204, Servo abandonne la
+                // navigation et la page reste (un 403 remplacerait l'app
+                // par une page d'erreur sans retour).
+                crate::bridge::BridgeResponse {
+                    status: 204,
+                    content_type: "text/plain",
+                    body: Vec::new(),
+                }
+            } else {
+                crate::bridge::BridgeResponse::forbidden("domaine non accordé à cette app")
+            }
         } else if Bridge::is_hubio_url(&url) {
             // Le pont de cette WebView : l'accueil, ou l'app qu'elle affiche.
             self.bridge.handle(&url)
