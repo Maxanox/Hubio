@@ -19,6 +19,8 @@
 		model?: { model: string; location?: string };
 		/** Pourquoi la demande a échoué. */
 		error?: string;
+		/** La conversation a été résumée pendant cette demande (fenêtre du modèle presque pleine). */
+		compacted?: boolean;
 		/** La demande attend que Hubio ait fini la précédente (il les prend une à la fois). */
 		queued?: boolean;
 	}

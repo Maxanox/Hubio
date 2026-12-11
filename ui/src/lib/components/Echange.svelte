@@ -61,6 +61,10 @@
 		{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
 		{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 		{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} {onthread} />{/if}
+		{#if ex.compacted && !ex.working}
+			<!-- Rien n'a disparu de l'écran : seul ce que le modèle relit a été résumé. -->
+			<p class="note">Hubio summarized the earlier conversation to keep it in the model's memory.</p>
+		{/if}
 		{#each [ex.task, ...ex.threads] as t (t.id)}
 			{#each t.questions ?? [] as q (q.request)}
 				<ChoiceCard
