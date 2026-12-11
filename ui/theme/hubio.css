@@ -178,8 +178,8 @@ html.hb-reduce-motion .hb-rise-in {
 	animation-name: hb-fade-in;
 }
 
-/* Un agent au travail : trois points qui passent, la seule boucle de
-   l'interface. Immobiles en mouvement réduit. */
+/* Un agent au travail : trois points qui passent ; avec le point qui
+   respire, les seules boucles de l'interface. Immobiles en mouvement réduit. */
 @keyframes hb-dot {
 	0%, 60%, 100% { opacity: 0.3; }
 	30% { opacity: 1; }
@@ -206,6 +206,38 @@ html.hb-reduce-motion .hb-rise-in {
 html.hb-reduce-motion .hb-dots > i {
 	animation: none;
 	opacity: 0.7;
+}
+
+/* Un nombre qui change (composant Compteur) : le nouveau chiffre monte. */
+@keyframes hb-tick {
+	from { opacity: 0; transform: translateY(45%); }
+}
+.hb-tick {
+	display: inline-block;
+	animation: hb-tick var(--hb-motion-2) var(--hb-ease-out);
+}
+/* Une demande d'accord arrive : la cloche s'agite une fois. */
+@keyframes hb-nudge {
+	20% { transform: rotate(-14deg); }
+	45% { transform: rotate(10deg); }
+	70% { transform: rotate(-5deg); }
+}
+.hb-nudge {
+	transform-origin: 50% 15%;
+	animation: hb-nudge var(--hb-motion-3) ease-in-out;
+}
+/* Le point d'un agent au travail : il respire. */
+@keyframes hb-breathe {
+	0%, 100% { opacity: 0.45; transform: scale(0.85); }
+	50% { opacity: 1; transform: scale(1); }
+}
+.hb-breathe {
+	animation: hb-breathe 2.4s ease-in-out infinite;
+}
+html.hb-reduce-motion .hb-tick,
+html.hb-reduce-motion .hb-nudge,
+html.hb-reduce-motion .hb-breathe {
+	animation: none;
 }
 
 /* Le surlignage qui glisse sous l'élément actif d'un groupe (Hubs | Apps,

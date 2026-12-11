@@ -61,6 +61,13 @@ transition de `transform`, de taille ou de position prend un `--hb-move-*`.
   svelte-streamdown (MIT), qui accepte un texte encore incomplet. Sous Servo
   les listes numérotées affichent « 0. » et les compteurs CSS restent à zéro :
   le composant pose lui-même les numéros.
+- **Listes vivantes** : l'action `vivante` de `ui/src/lib/vivante.ts` sur
+  une liste dont les éléments portent `data-vivant={id}` (les threads de
+  l'accueil). Un élément qui change de place, même recréé dans un autre
+  groupe, glisse de l'ancienne à la nouvelle ; un nouveau venu entre en fondu.
+- **Compteurs** : `Compteur.svelte`, le nouveau chiffre monte à sa place
+  (`.hb-tick`). **Cloche** : `.hb-nudge` une fois quand une demande d'accord
+  arrive. **Agent au travail** : `.hb-breathe` sur son point.
 - **Mouvement réduit** : Réglages, Interface, « Réduire les animations ». Le
   cœur garde `interface.reduce_motion` (`get_settings`, `set_settings`),
   l'interface pose `hb-reduce-motion` sur `<html>` (`ui/src/lib/mouvement.ts`) :
