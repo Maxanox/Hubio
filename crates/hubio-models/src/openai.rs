@@ -42,7 +42,21 @@ pub enum Flavor {
     /// caractères alphanumériques, et un résultat d'outil porte le nom de
     /// l'outil.
     Mistral,
+    /// Gemini (couche compatible OpenAI) : chaque appel d'outil peut porter
+    /// une « signature de pensée » (`extra_content.google.thought_signature`)
+    /// qu'il faut renvoyer telle quelle, sinon l'API répond 400 ; la
+    /// réflexion est réglée au plus bas (`reasoning_effort: low`), pour
+    /// ménager le quota gratuit.
+    Gemini,
 }
+
+/// Le chemin des complétions, par défaut.
+pub const DEFAULT_PATH: &str = "/v1/chat/completions";
+
+/// La signature factice que Gemini accepte pour un appel d'outil qu'il n'a
+/// pas produit lui-même (relance de la boucle, autre modèle) : documentée
+/// par Google pour ce cas précis.
+const GEMINI_NO_SIGNATURE: &str = "skip_thought_signature_validator";
 
 impl Endpoint {
     pub fn parse(text: &str) -> anyhow::Result<Self> {
@@ -134,6 +148,9 @@ pub struct OpenAiCompatible {
     endpoint: Endpoint,
     key: Option<String>,
     flavor: Flavor,
+    /// Chemin des complétions (`/v1/chat/completions`, ou
+    /// `/v1beta/openai/chat/completions` chez Gemini…).
+    path: String,
 }
 
 impl OpenAiCompatible {
@@ -150,12 +167,25 @@ impl OpenAiCompatible {
             endpoint,
             key,
             flavor: Flavor::OpenAi,
+            path: DEFAULT_PATH.into(),
         })
     }
 
     pub fn with_flavor(mut self, flavor: Flavor) -> Self {
         self.flavor = flavor;
         self
+    }
+
+    /// Un autre chemin des complétions. Il doit commencer par `/`.
+    pub fn with_path(mut self, path: &str) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            path.starts_with('/')
+                && !path.contains("..")
+                && path.bytes().all(|b| b.is_ascii_graphic()),
+            "chemin invalide : {path}"
+        );
+        self.path = path.into();
+        Ok(self)
     }
 
     /// Le corps de la requête, au format OpenAI.
@@ -177,6 +207,9 @@ impl OpenAiCompatible {
             // (c'est le défaut, mais on le dit). Pas pour le nuage : l'API
             // d'OpenAI refuse les champs qu'elle ne connaît pas.
             body["cache_prompt"] = json!(true);
+        }
+        if self.flavor == Flavor::Gemini {
+            body["reasoning_effort"] = json!("low");
         }
         if !request.tools.is_empty() {
             body["tools"] = request
@@ -201,7 +234,7 @@ impl OpenAiCompatible {
             context_exceeded: false,
         };
         let request = {
-            let mut builder = Request::post("/v1/chat/completions")
+            let mut builder = Request::post(self.path.as_str())
                 .header("host", self.endpoint.host())
                 .header("content-type", "application/json");
             if let Some(key) = &self.key {
@@ -313,15 +346,31 @@ fn to_openai(
     names: &mut std::collections::HashMap<String, String>,
 ) -> Vec<Value> {
     let call_id = |id: &str| match flavor {
-        Flavor::OpenAi => id.to_owned(),
+        Flavor::OpenAi | Flavor::Gemini => id.to_owned(),
         Flavor::Mistral => mistral_call_id(id),
     };
+    // Gemini : les signatures gardées (parties opaques), par appel.
+    let extras: std::collections::HashMap<String, Value> = m
+        .parts
+        .iter()
+        .filter_map(|p| match p {
+            Part::Opaque { data } => {
+                let v: Value = serde_json::from_str(data).ok()?;
+                let extra = v.get("tool_call_extra")?;
+                Some((
+                    extra["id"].as_str()?.to_owned(),
+                    extra["extra_content"].clone(),
+                ))
+            }
+            _ => None,
+        })
+        .collect();
     let text: String = m.joined_text();
     match m.role {
         Role::System => vec![json!({"role": "system", "content": text})],
         Role::User => vec![json!({"role": "user", "content": text})],
         Role::Assistant => {
-            let calls: Vec<Value> = m
+            let mut calls: Vec<Value> = m
                 .parts
                 .iter()
                 .filter_map(|p| match p {
@@ -331,11 +380,26 @@ fn to_openai(
                         arguments,
                     } => {
                         names.insert(id.clone(), name.clone());
-                        Some(json!({"id": call_id(id), "type": "function", "function": {"name": name, "arguments": arguments}}))
+                        let mut call = json!({"id": call_id(id), "type": "function", "function": {"name": name, "arguments": arguments}});
+                        if flavor == Flavor::Gemini
+                            && let Some(extra) = extras.get(id)
+                        {
+                            call["extra_content"] = extra.clone();
+                        }
+                        Some(call)
                     }
                     _ => None,
                 })
                 .collect();
+            // Gemini exige une signature sur le premier appel de chaque
+            // réponse ; un appel qu'il n'a pas produit n'en a pas.
+            if flavor == Flavor::Gemini
+                && let Some(first) = calls.first_mut()
+                && first.get("extra_content").is_none()
+            {
+                first["extra_content"] =
+                    json!({"google": {"thought_signature": GEMINI_NO_SIGNATURE}});
+            }
             let mut message = json!({"role": "assistant", "content": text});
             if !calls.is_empty() {
                 message["tool_calls"] = Value::Array(calls);
@@ -397,11 +461,19 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
             Value::String(s) => s.clone(),
             other => other.to_string(),
         };
+        let id = call["id"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("call_{i}"));
+        // Gemini : la signature de pensée de l'appel, à renvoyer telle quelle.
+        if let Some(extra) = call.get("extra_content").filter(|e| !e.is_null()) {
+            parts.push(Part::Opaque {
+                data: json!({"tool_call_extra": {"id": id, "extra_content": extra}}).to_string(),
+            });
+        }
         parts.push(Part::ToolCall {
-            id: call["id"]
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("call_{i}")),
+            id,
             name: call["function"]["name"]
                 .as_str()
                 .unwrap_or_default()
@@ -570,6 +642,61 @@ mod tests {
             Endpoint::parse("https://h.example:8443").unwrap().host(),
             "h.example:8443"
         );
+    }
+
+    #[test]
+    fn gemini_thought_signatures_go_back_untouched() {
+        let mut cloud = info();
+        cloud.location = Location::Cloud;
+        let body = json!({
+            "choices": [{"finish_reason": "tool_calls", "message": {
+                "role": "assistant", "content": null,
+                "tool_calls": [
+                    {"id": "a", "type": "function", "function": {"name": "fs_list", "arguments": "{}"},
+                     "extra_content": {"google": {"thought_signature": "SIG-A"}}},
+                    {"id": "b", "type": "function", "function": {"name": "fs_stat", "arguments": "{}"}}
+                ]
+            }}]
+        });
+        let reply = from_openai(&body, &cloud).unwrap();
+        let p = OpenAiCompatible::new(cloud.clone(), "https://g.example", Some("k".into()))
+            .unwrap()
+            .with_flavor(Flavor::Gemini)
+            .with_path("/v1beta/openai/chat/completions")
+            .unwrap();
+        let request = ChatRequest {
+            call: "c".into(),
+            tier: Tier::Default,
+            location: Location::Cloud,
+            messages: vec![
+                reply.message,
+                // Un appel que Gemini n'a pas produit : signature factice.
+                Message {
+                    role: Role::Assistant,
+                    parts: vec![Part::ToolCall {
+                        id: "x".into(),
+                        name: "fs_list".into(),
+                        arguments: "{}".into(),
+                    }],
+                },
+            ],
+            tools: vec![],
+            max_output_tokens: 8,
+            timeout_ms: 1000,
+        };
+        let out = p.body(&request);
+        let calls = &out["messages"][0]["tool_calls"];
+        assert_eq!(
+            calls[0]["extra_content"]["google"]["thought_signature"],
+            "SIG-A"
+        );
+        assert!(calls[1].get("extra_content").is_none());
+        assert_eq!(
+            out["messages"][1]["tool_calls"][0]["extra_content"]["google"]["thought_signature"],
+            GEMINI_NO_SIGNATURE
+        );
+        assert_eq!(out["reasoning_effort"], "low");
+        assert!(p.with_path("pas/un/chemin").is_err());
     }
 
     #[test]

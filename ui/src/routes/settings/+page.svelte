@@ -51,6 +51,8 @@
 	}
 	let fournisseur = $state('');
 	let modele = $state('');
+	// Un modèle hors du catalogue, saisi à la main (nom exact chez le fournisseur).
+	let autre = $state(false);
 	let cle = $state('');
 
 	const fournisseurs: CloudProvider[] = $derived(settings?.cloud?.providers ?? []);
@@ -65,6 +67,8 @@
 		mouvementReduit = s.interface?.reduce_motion ?? false;
 		fournisseur = s.cloud?.provider ?? '';
 		modele = s.cloud?.model ?? '';
+		const p = s.cloud?.providers.find((f) => f.id === s.cloud?.provider);
+		autre = !!p && modele !== '' && !p.models.some((m) => m.id === modele);
 		cle = '';
 	}
 
@@ -81,6 +85,7 @@
 		fournisseur = id;
 		const p = fournisseurs.find((f) => f.id === id);
 		modele = p ? p.default_model : '';
+		autre = false;
 	}
 
 	async function enregistrer() {
@@ -280,16 +285,38 @@
 									{#if choisi}
 										<div class="hb-field">
 											<label class="hb-label" for="modele">Modèle</label>
-											<select id="modele" class="hb-input" bind:value={modele}>
+											<select
+												id="modele"
+												class="hb-input"
+												value={autre ? '__autre__' : modele}
+												onchange={(e) => {
+													const v = e.currentTarget.value;
+													autre = v === '__autre__';
+													modele = autre ? '' : v;
+												}}
+											>
 												{#each choisi.models as m (m.id)}
 													<option value={m.id}>{m.name}</option>
 												{/each}
+												<option value="__autre__">Autre…</option>
 											</select>
 										</div>
 									{/if}
 								</div>
 								{#if choisi}
-									{#if noteModele}<p class="hb-hint -mt-2">{noteModele}</p>{/if}
+									{#if autre}
+										<div class="hb-field">
+											<label class="hb-label" for="modele-autre">Nom exact du modèle</label>
+											<input
+												id="modele-autre"
+												class="hb-input hb-mono"
+												autocomplete="off"
+												spellcheck="false"
+												bind:value={modele}
+												placeholder={choisi.default_model}
+											/>
+										</div>
+									{:else if noteModele}<p class="hb-hint -mt-2">{noteModele}</p>{/if}
 									<div class="hb-field">
 										<label class="hb-label" for="cle">Clé d’API</label>
 										<input

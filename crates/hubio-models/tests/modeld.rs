@@ -190,7 +190,13 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
 
         let empty = core.handle(Request::GetSettings).result.unwrap();
         assert_eq!(empty["cloud"]["provider"], "");
-        assert_eq!(empty["cloud"]["providers"][0]["id"], "mistral");
+        let ids: Vec<&str> = empty["cloud"]["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["gemini", "groq", "mistral"]);
 
         let set = core.handle(Request::SetSettings {
             models: None,
@@ -228,6 +234,38 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
             .result
             .unwrap();
         assert_eq!(v["cloud"]["key_set"], true);
+        // Passer à un autre fournisseur n'emporte pas la clé : elle ne part
+        // jamais chez un autre que le sien.
+        let v = core
+            .handle(Request::SetSettings {
+                models: None,
+                cloud: Some(CloudUpdate {
+                    provider: "gemini".into(),
+                    model: String::new(),
+                    api_key: None,
+                    forget_key: false,
+                }),
+                interface: None,
+            })
+            .result
+            .unwrap();
+        assert_eq!(v["cloud"]["model"], "gemini-3.8-flash");
+        assert_eq!(v["cloud"]["key_set"], false);
+        // Revenir à Mistral retrouve sa clé.
+        let v = core
+            .handle(Request::SetSettings {
+                models: None,
+                cloud: Some(CloudUpdate {
+                    provider: "mistral".into(),
+                    model: "ministral-8b-latest".into(),
+                    api_key: None,
+                    forget_key: false,
+                }),
+                interface: None,
+            })
+            .result
+            .unwrap();
+        assert_eq!(v["cloud"]["key_set"], true);
         // Un fournisseur inconnu est refusé, rien ne change.
         assert!(
             !core
@@ -249,7 +287,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
     .unwrap();
     drop(result);
 
-    let key = state.path().join("modeld").join("cloud-key");
+    let key = state.path().join("modeld").join("cloud-key.mistral");
     assert_eq!(std::fs::read_to_string(&key).unwrap(), "sk-test-abcd9876");
     assert_eq!(
         std::fs::metadata(&key).unwrap().permissions().mode() & 0o777,
