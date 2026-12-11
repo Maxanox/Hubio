@@ -64,6 +64,8 @@ impl PointerConstraintsHandler for Hubio {
     fn new_constraint(&mut self, surface: &WlSurface, pointer: &PointerHandle<Self>) {
         // Toutes les fenêtres sont en plein écran : la contrainte s'active dès
         // que la souris est sur cette surface (sinon, à son arrivée).
+        // Seul le verrouillage change le mouvement (input.rs) : la zone d'un
+        // confinement n'est pas encore appliquée (docs/jeux.md, limites).
         if pointer.current_focus().as_ref() == Some(surface) {
             with_pointer_constraint(surface, pointer, |constraint| {
                 if let Some(constraint) = constraint {

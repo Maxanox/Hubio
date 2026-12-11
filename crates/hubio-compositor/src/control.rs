@@ -200,20 +200,35 @@ impl Hubio {
             let window = self
                 .space
                 .elements()
-                .rfind(|w| self.window_pid(w) == i32::try_from(pid).ok())
+                .rfind(|w| {
+                    self.window_pid(w)
+                        .and_then(|p| u32::try_from(p).ok())
+                        .is_some_and(|p| crate::native::descends_from(p, pid))
+                })
                 .cloned();
-            return match window {
-                Some(window) => {
-                    self.space.raise_element(&window, true);
-                    self.focus_top();
-                    Ok(Launched::Raised)
-                }
-                None => Err(format!("{} démarre déjà", app.name)),
-            };
+            if let Some(window) = window {
+                self.space.raise_element(&window, true);
+                self.focus_top();
+                return Ok(Launched::Raised);
+            }
+            // Toujours pas de fenêtre après un long moment : bloquée, on relance.
+            if self
+                .native_running
+                .started(&app.id)
+                .is_some_and(|t| t < crate::native::START_TIMEOUT)
+            {
+                return Err(format!("{} démarre déjà", app.name));
+            }
+            tracing::warn!(id = %app.id, "app Linux sans fenêtre depuis trop longtemps : relancée");
+            self.native_running.kill(&app.id);
         }
-        let mut command = std::process::Command::new(&app.exec[0]);
-        command.args(&app.exec[1..]).envs(&app.env);
+        let bwrap = crate::native::find_bwrap()
+            .ok_or("bubblewrap (bwrap) manque : les apps Linux ne se lancent pas sans lui")?;
+        let hidden = crate::native::Hidden::for_session(self.control_socket.as_deref());
+        let mut command = crate::native::sandboxed_command(&app, &hidden, &bwrap);
         crate::prepare_child(&mut command, self);
+        // prepare_child donne la socket de contrôle : pas à une app Linux.
+        command.env_remove("HUBIO_COMPOSITOR_SOCKET");
         command.stdin(std::process::Stdio::null());
         let child = command
             .spawn()

@@ -18,12 +18,18 @@ comme Hubio. Voir la décision 23 dans [decisions.md](decisions.md).
 
 ## Ce que contient l'image
 
-`os/Containerfile` ajoute RPM Fusion (free et nonfree) puis : `pipewire`,
-`pipewire-pulseaudio`, `pipewire-alsa`, `wireplumber`, `mesa-vulkan-drivers`,
-`vulkan-loader`, leurs versions `.i686` et celles de `mesa-libGL` et
-`mesa-libEGL` (Steam est un programme 32 bits), `gamescope`, `steam` et
-`steam-devices` (règles udev des manettes : la session du shell sur seat0 y
-a accès).
+`os/Containerfile` ajoute RPM Fusion (free et nonfree) puis :
+
+- le son : `pipewire`, `pipewire-pulseaudio`, `pipewire-alsa`, `wireplumber` ;
+  la session du shell est une vraie session utilisateur (`pam_systemd`
+  `class=user type=wayland`), donc PipeWire et le bus de session démarrent ;
+- les pilotes : `mesa-vulkan-drivers`, `vulkan-loader`, et en 32 bits (Steam
+  est un programme 32 bits) `mesa-dri-drivers.i686`, `mesa-vulkan-drivers.i686`,
+  `vulkan-loader.i686`, `mesa-libGL.i686`, `mesa-libEGL.i686` ; un
+  `dnf upgrade 'mesa-*'` garde les deux architectures à la même version ;
+- `gamescope`, `steam` et `steam-devices` (règles udev des manettes : la
+  session du shell sur seat0 y a accès) ;
+- `bubblewrap`, pour lancer les apps Linux (voir plus bas).
 
 Steam s'installe dans le dossier personnel du compte du shell
 (`/var/lib/hubio-shell`) au premier lancement : il télécharge son runtime,
@@ -49,6 +55,18 @@ l'identifiant voyage : la commande vient toujours du fichier. Si l'app tourne
 déjà, sa fenêtre revient devant (reconnue par le processus du client
 Wayland).
 
+L'app tourne sous le compte du shell, celui que le cœur reconnaît comme
+l'utilisateur. Le compositeur la lance donc dans `bwrap` : tout le système
+reste visible (pilotes, `/dev` pour le GPU et les manettes, le dossier de
+Steam), mais `/run/hubio` est remplacé par un dossier vide et la socket de
+contrôle du compositeur par `/dev/null`, et `HUBIO_SOCKET` n'est pas transmis.
+Steam ne peut donc ni parler au cœur au nom de l'utilisateur ni piloter le
+compositeur. Sans `bwrap`, le lancement est refusé.
+
+Une app lancée sans fenêtre au bout de 30 secondes est tenue pour bloquée :
+le lancement suivant la tue et la relance. À la sortie du compositeur, les
+apps Linux sont arrêtées.
+
 gamescope en fenêtre a besoin de protocoles que le compositeur sert désormais :
 `wp_viewporter`, `wp_presentation`, `zwp_relative_pointer` et
 `zwp_pointer_constraints` (voir [compositeur.md](compositeur.md)).
@@ -64,7 +82,8 @@ Steam à la page Apps si `gamescope` et `steam` sont installés.
   3.16.17 démarre depuis Hubio. Il s'arrête ensuite : le rendu logiciel
   (lavapipe) n'a pas `VK_EXT_physical_device_drm`, que gamescope demande.
   Il faut donc une vraie carte graphique (Linux, pas WSL) pour aller plus
-  loin.
+  loin. Un essai à la main de bubblewrap avec ces options a confirmé qu'une
+  socket cachée n'est plus joignable de l'intérieur.
 
 ## Limites connues
 
@@ -73,6 +92,9 @@ Steam à la page Apps si `gamescope` et `steam` sont installés.
 - En fenêtre (étape 1), l'image passe par deux compositeurs : un peu moins
   fluide, sans VRR ni HDR. C'est l'étape 2 qui donne les performances de
   SteamOS.
-- Steam est une app Linux : il voit le dossier du compte du shell. Les
-  droits réduits (réseau, manettes, dossier Jeux seulement) viendront avec
+- bubblewrap ne cache que les sockets de Hubio : ce n'est pas un bac à sable.
+  Steam voit le dossier du compte du shell (et donc les données de Hubio
+  qui s'y trouvent). Les droits réduits (réseau, manettes, dossier Jeux seulement) viendront avec
   les apps Linux du Store (Flatpak) ou un bac à sable dédié.
+- La zone d'une souris « confinée » (et non verrouillée) n'est pas encore
+  respectée : seul le verrouillage, celui des jeux à la souris, est géré.

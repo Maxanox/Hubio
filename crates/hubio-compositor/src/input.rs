@@ -96,8 +96,25 @@ impl Hubio {
                     return;
                 };
                 let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
-                self.pointer_moved(pos, event.time_msec());
                 let pointer = self.seat.get_pointer().expect("le siège a une souris");
+                let previous = pointer.current_location();
+                if self.pointer_locked() {
+                    // Souris capturée (mode fenêtre) : le curseur reste, le
+                    // jeu reçoit le déplacement en relatif.
+                    let delta = pos - previous;
+                    let under = self.surface_under(previous);
+                    pointer.relative_motion(
+                        self,
+                        under,
+                        &RelativeMotionEvent {
+                            delta,
+                            delta_unaccel: delta,
+                            utime: u64::from(event.time_msec()) * 1000,
+                        },
+                    );
+                } else {
+                    self.pointer_moved(pos, event.time_msec());
+                }
                 pointer.frame(self);
             }
             InputEvent::PointerButton { event, .. } => {
@@ -245,12 +262,33 @@ impl Hubio {
         }
     }
 
+    /// Après un changement de premier plan : la souris passe à la surface
+    /// désormais sous elle (le verrou de l'ancienne tombe, celui de la
+    /// nouvelle s'active).
+    pub fn refresh_pointer_focus(&mut self) {
+        let pointer = self.seat.get_pointer().expect("le siège a une souris");
+        let pos = pointer.current_location();
+        self.pointer_moved(pos, self.start_time.elapsed().as_millis() as u32);
+        pointer.frame(self);
+    }
+
     /// La surface sous la souris a-t-elle capturé la souris (verrou actif) ?
+    /// Seulement si elle est à la fenêtre du premier plan.
     fn pointer_locked(&self) -> bool {
         let pointer = self.seat.get_pointer().expect("le siège a une souris");
         let Some(surface) = pointer.current_focus() else {
             return false;
         };
+        let Some(top) = self.space.elements().next_back() else {
+            return false;
+        };
+        let mut root = surface.clone();
+        while let Some(parent) = smithay::wayland::compositor::get_parent(&root) {
+            root = parent;
+        }
+        if top.toplevel().map(|t| t.wl_surface()) != Some(&root) {
+            return false;
+        }
         with_pointer_constraint(&surface, &pointer, |constraint| {
             constraint.is_some_and(|c| c.is_active() && matches!(&*c, PointerConstraint::Locked(_)))
         })

@@ -98,6 +98,7 @@ fn main() -> Result<()> {
         state.on_idle();
     })?;
 
+    state.native_running.kill_all();
     if let Some(mut child) = state.shell_child.take() {
         let _ = child.kill();
         let _ = child.wait();

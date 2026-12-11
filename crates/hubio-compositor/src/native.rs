@@ -20,7 +20,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -112,21 +113,106 @@ pub fn load_dir(dir: &Path) -> Vec<NativeApp> {
     apps
 }
 
+/// Délai laissé à une app Linux pour ouvrir sa fenêtre. Au-delà, une app lancée
+/// sans fenêtre est tenue pour bloquée : un nouveau lancement la tue et la relance.
+pub const START_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Ce qu'une app Linux ne doit pas voir : les sockets de Hubio. Le cœur
+/// reconnaît l'utilisateur au compte du processus (SO_PEERCRED) ; une app Linux
+/// tourne sous ce même compte, donc elle ne doit pas pouvoir joindre le cœur ni
+/// la socket de contrôle du compositeur.
+pub struct Hidden {
+    /// Dossiers remplacés par un dossier vide.
+    pub dirs: Vec<PathBuf>,
+    /// Fichiers (sockets) remplacés par /dev/null.
+    pub files: Vec<PathBuf>,
+}
+
+impl Hidden {
+    /// Ce qu'il faut cacher dans cette session : /run/hubio (sockets du cœur et
+    /// des services), le dossier de HUBIO_SOCKET s'il est ailleurs, et la socket
+    /// de contrôle du compositeur.
+    pub fn for_session(control_socket: Option<&Path>) -> Self {
+        let mut dirs = vec![PathBuf::from("/run/hubio")];
+        if let Some(socket) = std::env::var_os("HUBIO_SOCKET").map(PathBuf::from)
+            && let Some(parent) = socket.parent().filter(|p| !p.as_os_str().is_empty())
+            && !dirs.iter().any(|d| parent.starts_with(d))
+        {
+            dirs.push(parent.to_path_buf());
+        }
+        let files = control_socket.map(Path::to_path_buf).into_iter().collect();
+        Self { dirs, files }
+    }
+}
+
+/// La commande qui lance l'app dans bubblewrap : tout le système reste visible
+/// (pilotes, Steam, jeux, /dev pour les manettes et le GPU), sauf les sockets
+/// de Hubio. Ce n'est pas un bac à sable complet : c'est le minimum pour que
+/// l'app ne parle pas au cœur au nom de l'utilisateur.
+pub fn sandboxed_command(app: &NativeApp, hidden: &Hidden, bwrap: &Path) -> Command {
+    let mut command = Command::new(bwrap);
+    command.args(["--dev-bind", "/", "/"]);
+    for dir in hidden.dirs.iter().filter(|d| d.is_dir()) {
+        command.arg("--tmpfs").arg(dir);
+    }
+    for file in hidden.files.iter().filter(|f| f.exists()) {
+        command.args(["--ro-bind", "/dev/null"]).arg(file);
+    }
+    command.args(["--die-with-parent", "--"]);
+    command.args(&app.exec);
+    command.envs(&app.env);
+    command.env_remove("HUBIO_SOCKET");
+    command.env_remove("HUBIO_COMPOSITOR_SOCKET");
+    command
+}
+
+/// Cherche bwrap dans le PATH.
+pub fn find_bwrap() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("bwrap"))
+        .find(|candidate| candidate.is_file())
+}
+
+/// Le parent d'un processus, lu dans /proc.
+fn parent_pid(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // Le nom peut contenir des espaces et des parenthèses : on part de la dernière.
+    let rest = &stat[stat.rfind(')')? + 1..];
+    rest.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// `pid` est-il `ancestor` ou un de ses descendants ? (gamescope, Steam, le jeu…
+/// la fenêtre vient souvent d'un petit-enfant du processus lancé.)
+pub fn descends_from(pid: u32, ancestor: u32) -> bool {
+    let mut current = pid;
+    for _ in 0..64 {
+        if current == ancestor {
+            return true;
+        }
+        match parent_pid(current) {
+            Some(parent) if parent != 0 && parent != current => current = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// Les apps Linux lancées, pour les attendre (pas de processus zombie).
 #[derive(Default)]
 pub struct Running {
-    children: Vec<(String, Child)>,
+    children: Vec<(String, Child, Instant)>,
 }
 
 impl Running {
     pub fn push(&mut self, id: String, child: Child) {
-        self.children.push((id, child));
+        self.children.push((id, child, Instant::now()));
     }
 
     /// Ramasse les apps terminées.
     pub fn reap(&mut self) {
         self.children
-            .retain_mut(|(id, child)| match child.try_wait() {
+            .retain_mut(|(id, child, _)| match child.try_wait() {
                 Ok(Some(status)) => {
                     tracing::info!(%id, %status, "app Linux terminée");
                     false
@@ -146,8 +232,37 @@ impl Running {
         self.reap();
         self.children
             .iter()
-            .find(|(i, _)| i == id)
-            .map(|(_, child)| child.id())
+            .find(|(i, _, _)| i == id)
+            .map(|(_, child, _)| child.id())
+    }
+
+    /// Depuis quand l'app tourne.
+    pub fn started(&self, id: &str) -> Option<Duration> {
+        self.children
+            .iter()
+            .find(|(i, _, _)| i == id)
+            .map(|(_, _, at)| at.elapsed())
+    }
+
+    /// Arrête l'app (bwrap --die-with-parent emporte ses enfants).
+    pub fn kill(&mut self, id: &str) {
+        self.children.retain_mut(|(i, child, _)| {
+            if i != id {
+                return true;
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            false
+        });
+    }
+
+    /// Arrête toutes les apps, à la sortie du compositeur.
+    pub fn kill_all(&mut self) {
+        for (_, child, _) in &mut self.children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.children.clear();
     }
 }
 
@@ -207,6 +322,73 @@ A = "b"
         assert!(json.get("exec").is_none() && json.get("env").is_none());
         assert_eq!(json["category"], "games");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn la_commande_cache_les_sockets_de_hubio() {
+        let dir = std::env::temp_dir().join(format!("hubio-hidden-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let control = dir.join("ctl.sock");
+        std::fs::write(&control, "").unwrap();
+        let app = NativeApp {
+            id: "a.b".into(),
+            name: "A".into(),
+            description: String::new(),
+            exec: vec!["jeu".into(), "--x".into()],
+            icon: None,
+            category: None,
+            env: BTreeMap::from([("HUBIO_SOCKET".into(), "/run/hubio/hubio.sock".into())]),
+        };
+        let hidden = Hidden {
+            dirs: vec![dir.clone(), dir.join("absent")],
+            files: vec![control.clone(), dir.join("absent.sock")],
+        };
+        let command = sandboxed_command(&app, &hidden, Path::new("/usr/bin/bwrap"));
+        let args: Vec<String> = command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let d = dir.to_string_lossy().into_owned();
+        let c = control.to_string_lossy().into_owned();
+        assert_eq!(
+            args,
+            [
+                "--dev-bind",
+                "/",
+                "/",
+                "--tmpfs",
+                &d,
+                "--ro-bind",
+                "/dev/null",
+                &c,
+                "--die-with-parent",
+                "--",
+                "jeu",
+                "--x"
+            ]
+        );
+        // Même déclarée par le fichier, la socket du cœur ne passe pas.
+        assert!(
+            command
+                .get_envs()
+                .any(|(k, v)| k == "HUBIO_SOCKET" && v.is_none())
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn ascendance_des_processus() {
+        let me = std::process::id();
+        assert!(descends_from(me, me));
+        assert!(descends_from(me, 1) || parent_pid(me).is_some());
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        assert!(descends_from(child.id(), me));
+        assert!(!descends_from(me, child.id()));
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[test]
