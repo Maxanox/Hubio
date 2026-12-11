@@ -231,6 +231,7 @@ impl Registry {
         registry.add(Arc::new(ask::AskUser));
         registry.add(Arc::new(task::AgentsList));
         registry.add(Arc::new(task::TaskDelegate));
+        registry.add(Arc::new(task::ReplySkip));
         registry.add(Arc::new(app::AppCatalog));
         registry.add(Arc::new(app::AppCreate));
         registry.add(Arc::new(agent::AgentCreate));

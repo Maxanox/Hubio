@@ -304,6 +304,14 @@ avant le prototype ».
     (`answer_question`). Une question n'est jamais un accord : une action
     passe toujours par la politique, quelle que soit la réponse.
 
+27. **Hubio réveillé par ses threads** (discuté avec Maxence le 11 décembre
+    2026). Le réveil est déterministe et tenu par le cœur : un thread qui
+    finit ou qui s'arrête faute de budget fait créer une tâche de réveil
+    pour l'orchestrateur ; rien d'autre ne réveille. Le thread ne décide
+    de rien, et son résultat arrive comme une information étiquetée, pas
+    comme un ordre. L'orchestrateur, lui, décide de parler ou de se taire
+    (`reply_skip`). Voir [accueil.md](accueil.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,
