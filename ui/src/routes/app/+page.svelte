@@ -11,7 +11,6 @@
 	import { core, findView, shell, type AppInfo, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { memo } from '#lib/memo.js';
-	import HubioConversation from '#lib/components/home/HubioConversation.svelte';
 
 	const id = $derived(parametres().get('id') ?? '');
 
@@ -42,6 +41,11 @@
 			shell.viewport(rect).catch(() => (viewport = null));
 		}
 	}
+
+	// La conversation (montée par le layout) se centre sous la colonne de l'app.
+	$effect(() => {
+		session.centre = boite;
+	});
 
 	// La conversation se déplie ou se replie : la zone de l'app change de taille.
 	$effect(() => {
@@ -116,10 +120,6 @@
 				<p class="hb-hint">{app?.name ?? id} s'ouvre…</p>
 			{/if}
 		</main>
-
-		<!-- La même conversation avec Hubio qu'à l'accueil. Dépliée, elle se range
-		     à droite de l'app (un panneau flottant passerait sous sa vue). -->
-		<HubioConversation centre={boite} side />
 	</div>
 </div>
 
@@ -140,8 +140,10 @@
 		flex: 1;
 		min-height: 0;
 	}
+	/* Dépliée, la conversation avec Hubio (layout) se range à droite de l'app :
+	   on lui laisse sa place (un panneau flottant passerait sous la vue). */
 	.corps.epingle {
-		grid-template-columns: minmax(0, 1fr) minmax(22rem, 28rem);
+		padding-right: var(--hb-chat-side);
 	}
 	.zone {
 		min-height: 0;

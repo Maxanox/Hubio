@@ -14,7 +14,6 @@
 	import { memo } from '#lib/memo.js';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import AppRights from '#lib/components/home/AppRights.svelte';
-	import HubioConversation from '#lib/components/home/HubioConversation.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import BotIcon from '@lucide/svelte/icons/bot';
@@ -35,9 +34,7 @@
 	let rechercheActive = $state(false);
 	let erreur = $state('');
 	let droitsDe: string | null = $state(null);
-	let demande = $state('');
 	let note = $state('');
-	let barre: HubioConversation | undefined = $state();
 
 	const nom = session.nom;
 
@@ -91,8 +88,8 @@
 	}
 
 	function creer() {
-		demande = 'Crée-moi une app qui ';
-		setTimeout(() => barre?.focus(), 0);
+		session.brouillon = 'Crée-moi une app qui ';
+		setTimeout(() => session.focus(), 0);
 	}
 
 	async function rafraichir() {
@@ -108,10 +105,11 @@
 
 	/** La boîte du contenu : la grille, où se centre la barre d'intention. */
 	let grille: HTMLElement | undefined = $state();
-	let boite: { x: number; width: number } | null = $state(null);
+	// Donnée à la session : la conversation est montée par le layout.
+	let boite: { x: number; width: number } | null = null;
 	function mesurer() {
 		const r = grille?.getBoundingClientRect();
-		if (r && r.width > 0 && (boite?.x !== r.x || boite?.width !== r.width)) boite = { x: r.x, width: r.width };
+		if (r && r.width > 0 && (boite?.x !== r.x || boite?.width !== r.width)) session.centre = boite = { x: r.x, width: r.width };
 	}
 
 	onMount(() => {
@@ -217,9 +215,6 @@
 		{#if erreur || note || session.erreur}<p class="hb-error">{erreur || note || session.erreur}</p>{/if}
 	</main>
 
-	<!-- La même conversation avec Hubio qu'à l'accueil : elle se déplie
-	     au-dessus de la barre dès qu'on y met le curseur. -->
-	<HubioConversation bind:this={barre} bind:texte={demande} centre={boite} />
 </div>
 
 {#if appDroits}

@@ -131,7 +131,7 @@
 <svelte:window onkeydown={clavier} />
 <svelte:document onpointerdown={clicAilleurs} />
 
-<div bind:this={racine} class={['conversation', pinned ? 'epinglee' : 'flottante', open && 'ouverte']} style={placement}>
+<div bind:this={racine} class={['conversation', pinned ? 'epinglee' : 'flottante', pinned && general && 'fixe', open && 'ouverte']} style={placement}>
 	{#if open || pinned}
 		<section class={['panneau', !pinned && 'hb-rise-in']} aria-label={titre}>
 			<header class="entete">
@@ -255,6 +255,19 @@
 		padding: 0.75rem;
 		border-left: 1px solid var(--hb-line);
 		background: var(--hb-panel);
+	}
+	/* La conversation générale est montée par le layout, hors de la grille de
+	   la page : rangée à droite, elle se pose sur la place que la page lui
+	   laisse (--hb-chat-side), sous la barre système. */
+	.epinglee.fixe {
+		position: fixed;
+		top: var(--hb-topbar, 0);
+		right: 0;
+		bottom: 0;
+		box-sizing: border-box;
+		width: var(--hb-chat-side, 26rem);
+		height: auto;
+		z-index: 20;
 	}
 	.panneau {
 		display: flex;
