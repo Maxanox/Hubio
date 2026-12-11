@@ -62,6 +62,34 @@ pas d'interface de son cru. Ce qui porte un état ou une décision (liste de
 tâches, question à choix) ne passe pas par le texte mais par un outil du
 cœur (`todo_write`, `ask_user`).
 
+### Ce que tu lui désignes : les mentions (@)
+
+Dans tout champ de saisie d'une conversation avec Hubio, `@` ouvre un menu
+de ce qu'on peut désigner : les threads (les plus récents d'abord), les
+hubs, les apps, les agents et, dans un hub, ses fichiers et ses notes. On
+filtre en tapant, on choisit avec les flèches et Entrée (ou d'un clic),
+Échap ferme. À l'envoi, `@Nom` devient la même balise que celles de Hubio
+(`<Hub id="…">`, `<App>`, `<Thread>`, plus `<Agent>` et `<File>`), affichée
+en pastille dans la demande : l'agent reçoit l'identifiant exact, pas un nom
+à deviner. Une mention ne donne aucun droit. (`#lib/mentions.ts`,
+`#lib/objets.ts`, `Objet.svelte`, `Demande.svelte`.) Hubio n'a pas encore de
+contacts : le jour où il en a, ils entrent dans ce menu.
+
+### Une seule conversation, sur tout l'OS
+
+La barre système et la conversation avec Hubio ne sont pas rendues par les
+pages : la barre est montée une seule fois dans le layout
+(`+layout.svelte`), et l'état commun vit dans `#lib/session.svelte.ts`
+(heure, machine, tâches, accords, fils de Hubio ; un seul sondage du cœur).
+Passer de Hubs à Apps ne recrée donc que la page sous la barre. La
+conversation hors hub est la même partout : à l'accueil elle est dans la
+page (les trois derniers échanges), dans la galerie des apps et dans une app
+ouverte seule elle se déplie au-dessus de la barre d'intention dès qu'on y
+met le curseur (`HubioConversation.svelte`), et reste dépliée d'une page à
+l'autre. Devant une app, elle se range en colonne à droite (un panneau
+flottant passerait sous la vue de l'app). Un hub garde sa propre
+conversation ([hubs.md](hubs.md)).
+
 ### Quand un thread réveille Hubio
 
 Hubio rend la main dès qu'il a lancé un thread. Pour qu'il puisse te

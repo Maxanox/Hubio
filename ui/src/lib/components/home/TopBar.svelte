@@ -3,6 +3,10 @@
 	// et de la machine (réseau, batterie). Les pastilles d'agents mènent à la
 	// page des agents.
 	import { resolve } from '$app/paths';
+	import { goto } from '$app/navigation';
+	import { shell } from '#lib';
+	import AppIcon from './AppIcon.svelte';
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { voirThreads } from '#lib/navigation.js';
 	import type { SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.js';
@@ -22,15 +26,13 @@
 	import BatteryLowIcon from '@lucide/svelte/icons/battery-low';
 	import BatteryChargingIcon from '@lucide/svelte/icons/battery-charging';
 
-	import type { Snippet } from 'svelte';
-
 	let {
 		now,
 		system,
 		running,
 		pending,
 		section,
-		children
+		app
 	}: {
 		now: Date;
 		system: SystemInfo | null;
@@ -38,9 +40,15 @@
 		pending: number;
 		/** Les deux pages d'entrée : les hubs (l'accueil) et la galerie des apps. */
 		section?: 'hubs' | 'apps';
-		/** À la place du nom : un fil d'Ariane (une app ouverte seule). */
-		children?: Snippet;
+		/** À la place du nom : un fil d'Ariane « Apps › Notes » (une app ouverte seule). */
+		app?: { id: string; name: string };
 	} = $props();
+
+	async function versGalerie(event: MouseEvent) {
+		event.preventDefault();
+		await shell.home().catch(() => {});
+		goto(resolve('/apps'));
+	}
 
 	// Une demande de plus : la cloche s'agite une fois (pas à l'arrivée sur la page).
 	let avant: number | undefined;
@@ -69,8 +77,11 @@
 <header class="topbar">
 	<div class="flex min-w-0 items-center gap-2">
 		<HubioMark size="sm" />
-		{#if children}
-			{@render children()}
+		{#if app}
+			<a class="miette" href={resolve('/apps')} onclick={versGalerie}>Apps</a>
+			<ChevronRightIcon class="size-3.5" color={ink.faint} />
+			<AppIcon id={app.id} kind="app" size="xs" />
+			<span class="nom app">{app.name}</span>
 		{:else if section}
 			<nav class="sections" aria-label="Pages d'entrée" use:glisse={{ actif: 'a.actif', cle: 'sections' }}>
 				<a href={resolve('/')} class={[section === 'hubs' && 'actif']}>Hubs</a>
@@ -157,6 +168,17 @@
 	.nom {
 		font-weight: 600;
 		letter-spacing: -0.01em;
+		color: var(--hb-text);
+	}
+	.nom.app {
+		font-weight: 500;
+		letter-spacing: 0;
+	}
+	.miette {
+		color: var(--hb-text-2);
+		text-decoration: none;
+	}
+	.miette:hover {
 		color: var(--hb-text);
 	}
 	.machine {

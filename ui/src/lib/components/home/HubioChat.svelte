@@ -17,6 +17,7 @@
 </script>
 
 <script lang="ts">
+	import { mentions, encoder } from '#lib/mentions.js';
 	// L'agent natif : il accueille, on lui parle, il lance des threads. Les
 	// derniers échanges s'affichent au-dessus du champ de saisie.
 	import { resolve } from '$app/paths';
@@ -27,6 +28,7 @@
 	import ChoiceCard from '../ChoiceCard.svelte';
 	import Activite from '../Activite.svelte';
 	import Reponse from '../Reponse.svelte';
+	import Demande from '../Demande.svelte';
 	import ThreadNote from '../ThreadNote.svelte';
 	import HubioMark from './HubioMark.svelte';
 	import { ink } from '#lib/palette.js';
@@ -62,7 +64,7 @@
 		event.preventDefault();
 		const t = texte.trim();
 		if (!t) return;
-		onsend(t);
+		onsend(encoder(t));
 		texte = '';
 	}
 
@@ -84,7 +86,7 @@
 		<ol class="echanges">
 			{#each exchanges as ex (ex.task.id)}
 				<li class="echange hb-enter">
-					{#if !ex.wake}<p class="demande">{ex.task.description}</p>{/if}
+					{#if !ex.wake}<p class="demande"><Demande texte={ex.task.description} {onthread} /></p>{/if}
 					<div class="reponse">
 						<HubioMark />
 						<div class="flex min-w-0 flex-1 flex-col gap-2.5">
@@ -126,6 +128,7 @@
 		<form class="saisie" class:focus={saisieActive} onsubmit={envoyer}>
 			<input
 				bind:this={champ}
+				use:mentions
 				bind:value={texte}
 				placeholder={available ? 'Demande quelque chose à Hubio…' : "L'agent natif n'est pas installé"}
 				aria-label="Message pour Hubio"
@@ -208,6 +211,8 @@
 		color: var(--hb-danger);
 	}
 	.saisie {
+		/* Le menu des mentions (@) se pose au-dessus. */
+		position: relative;
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;

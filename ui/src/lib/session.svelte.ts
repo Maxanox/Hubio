@@ -1,0 +1,182 @@
+// Ce qui reste le même d'une page à l'autre : l'état de la barre système
+// (heure, machine, agents au travail, accords attendus) et la conversation
+// avec Hubio, l'agent natif.
+//
+// Le layout survit aux changements de page (routeur par fragment), les pages
+// non. Tout ce qui doit être continu sur tout l'OS vit donc ici, lu par le
+// layout (la barre du haut, montée une seule fois) et par les pages (la
+// conversation : dans l'accueil, dépliée au-dessus de la barre d'intention
+// ailleurs). Un seul sondage du cœur, tenu par le layout (`suivre`).
+
+import { core, type Component, type PendingRequest, type Task } from './core.js';
+import { applyEvent, newThread, type Thread } from './agent-events.js';
+import { shell, type SystemInfo } from './shell.js';
+import { memo } from './memo.js';
+import { activite } from './activite.js';
+import type { Exchange } from './components/home/HubioChat.svelte';
+
+/** Les échanges avec Hubio gardés sous la main (l'accueil n'en montre que les derniers). */
+const ECHANGES = 20;
+
+const vivante = (t: Task) => t.state === 'running' || t.state === 'suspended';
+
+function derniereReponse(fil?: Thread): string {
+	if (!fil) return '';
+	for (let i = fil.items.length - 1; i >= 0; i--) {
+		const item = fil.items[i];
+		if (item.item === 'message' && fil.messages[item.id]?.role === 'assistant') {
+			return fil.messages[item.id].text;
+		}
+	}
+	return '';
+}
+
+class Session {
+	now = $state(new Date());
+	system: SystemInfo | null = $state(memo.system);
+	components: Component[] = $state(memo.components);
+	tasks: Task[] = $state(memo.tasks);
+	pending: PendingRequest[] = $state(memo.pending);
+	/** Le fil lu de chaque demande à Hubio (ses réponses, ce qu'il fait). */
+	fils: Record<number, Thread> = $state({});
+	/** La conversation dépliée au-dessus de la barre d'intention (hors de l'accueil). */
+	ouverte = $state(false);
+	erreur = $state('');
+
+	/** L'agent natif : l'orchestrateur, celui qui peut déléguer. */
+	hubio = $derived(
+		this.components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
+	);
+	/** Les threads : tout ce qui n'est pas une demande directe à Hubio. */
+	threads = $derived(
+		this.tasks.filter((t) => !this.hubio || t.agent !== this.hubio.id || t.parent !== undefined)
+	);
+	enCours = $derived(this.threads.filter(vivante));
+	/** Les tâches qui attendent un accord. */
+	attendent = $derived(new Set(this.pending.map((p) => p.task)));
+
+	/** La conversation avec Hubio hors de tout hub (celle d'un hub est sur sa page). */
+	demandes = $derived(
+		this.tasks
+			.filter((t) => this.hubio && t.agent === this.hubio.id && !t.hub && t.parent === undefined)
+			.sort((a, b) => a.id - b.id)
+			.slice(-ECHANGES)
+	);
+	exchanges: Exchange[] = $derived(
+		this.demandes
+			// Un réveil où Hubio a choisi de se taire n'est plus montré une fois fini.
+			.filter((t) => !(t.silent && !vivante(t)))
+			.map((t) => ({
+				task: t,
+				reply: derniereReponse(this.fils[t.id]),
+				working: vivante(t),
+				activity: vivante(t) ? activite(this.fils[t.id]) : undefined,
+				threads: this.tasks.filter((c) => c.parent === t.id),
+				wake: t.wake ? this.tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
+			}))
+	);
+
+	nom = (id?: string) => this.components.find((c) => c.id === id)?.name ?? id;
+
+	// Une liste n'est remplacée que si elle a changé (pas de travail inutile
+	// pour Servo quand rien ne bouge).
+	#vu: Record<string, string> = {};
+	#change(cle: string, valeur: unknown): boolean {
+		const json = JSON.stringify(valeur);
+		if (json === this.#vu[cle]) return false;
+		this.#vu[cle] = json;
+		return true;
+	}
+
+	/** Relit le fil des demandes à Hubio encore en cours (ou jamais lues). */
+	async #lireFils() {
+		for (const t of this.demandes) {
+			const connu = this.fils[t.id];
+			if (connu && !vivante(t) && connu.state?.status === t.state) continue;
+			const fil = connu ?? newThread();
+			try {
+				for (;;) {
+					const page = await core.taskStream(t.id, fil.last);
+					for (const e of page.events) applyEvent(fil, e);
+					fil.last = page.last;
+					if (page.events.length === 0) break;
+				}
+				this.fils[t.id] = fil;
+			} catch {
+				this.fils[t.id] = newThread();
+			}
+		}
+	}
+
+	#lecture: Promise<void> | null = null;
+	async #lire() {
+		try {
+			const [t, p] = await Promise.all([core.listTasks(), core.listPending()]);
+			if (this.#change('tasks', t)) this.tasks = memo.tasks = t;
+			if (this.#change('pending', p)) this.pending = memo.pending = p;
+			await this.#lireFils();
+			this.erreur = '';
+		} catch (e) {
+			this.erreur = (e as Error).message;
+		}
+	}
+	/** Relit le cœur (tâches, accords, fils de Hubio). Une lecture à la fois. */
+	async rafraichir(): Promise<void> {
+		// Une lecture déjà partie peut dater d'avant l'action qui nous appelle :
+		// on l'attend, puis on relit.
+		while (this.#lecture) await this.#lecture;
+		this.#lecture = this.#lire();
+		try {
+			await this.#lecture;
+		} finally {
+			this.#lecture = null;
+		}
+	}
+
+	async #lireSysteme() {
+		shell.system().then(
+			(s) => {
+				if (this.#change('system', s)) this.system = memo.system = s;
+			},
+			() => {}
+		);
+		core.listComponents().then(
+			(c) => {
+				if (this.#change('components', c)) this.components = memo.components = c;
+			},
+			() => {}
+		);
+	}
+
+	/** Une demande à Hubio, hors de tout hub. */
+	demander = async (texte: string) => {
+		if (!this.hubio) return;
+		try {
+			await core.createTask(texte, 10, this.hubio.id);
+			await this.rafraichir();
+		} catch (e) {
+			this.erreur = (e as Error).message;
+		}
+	};
+
+	/** Démarre le sondage (appelé une fois, par le layout). Rend de quoi l'arrêter. */
+	suivre(): () => void {
+		this.#lireSysteme();
+		this.rafraichir();
+		const horloge = setInterval(() => {
+			const n = new Date();
+			if (n.getMinutes() !== this.now.getMinutes()) this.now = n;
+		}, 1000);
+		const sondage = setInterval(() => {
+			if (!this.#lecture) this.rafraichir();
+		}, 1500);
+		const systeme = setInterval(() => this.#lireSysteme(), 15000);
+		return () => {
+			clearInterval(horloge);
+			clearInterval(sondage);
+			clearInterval(systeme);
+		};
+	}
+}
+
+export const session = new Session();

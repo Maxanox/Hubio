@@ -851,6 +851,15 @@
 				pinned={epinglee}
 				waiting={attendent}
 				accords={enAttente}
+				mentionnables={() =>
+					(hub?.members ?? [])
+						.filter((m) => m.kind === 'file' || m.kind === 'note')
+						.map((m) => ({
+							tag: 'File' as const,
+							id: m.target,
+							label: m.target.split('/').filter(Boolean).pop() ?? m.target,
+							genre: m.kind === 'note' ? 'note' : 'fichier'
+						}))}
 				agentName={nom}
 				onsend={demander}
 				onthread={(t) => (ouvert = t)}

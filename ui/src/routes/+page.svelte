@@ -1,9 +1,3 @@
-<script lang="ts" module>
-	import type { Thread as Fil } from '#lib';
-	/** Les fils lus des demandes à Hubio, gardés d'une visite à l'autre. */
-	let memoFils: Record<number, Fil> = {};
-</script>
-
 <script lang="ts">
 	// L'accueil de Hubio : on y est accueilli par l'agent natif, Hubio (un
 	// orchestrateur), à qui l'on parle. Il lance des threads, des tâches
@@ -15,22 +9,9 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import {
-		applyEvent,
-		core,
-		newThread,
-		shell,
-		type Component,
-		type PendingRequest,
-		type Resolution,
-		type SystemInfo,
-		type Task,
-		type Thread,
-		type WindowInfo
-	} from '#lib';
-	import { activite } from '#lib/activite.js';
-	import TopBar from '#lib/components/home/TopBar.svelte';
-	import HubioChat, { type Exchange } from '#lib/components/home/HubioChat.svelte';
+	import { core, shell, type Resolution, type WindowInfo } from '#lib';
+	import { session } from '#lib/session.svelte.js';
+	import HubioChat from '#lib/components/home/HubioChat.svelte';
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
 	import WindowDock from '#lib/components/home/WindowDock.svelte';
@@ -38,24 +19,23 @@
 	import { hubs as hubsApi, pendingOf, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
 
-	/** Les échanges avec Hubio affichés au-dessus du champ de saisie. */
+	/** Les échanges avec Hubio affichés au-dessus du champ de saisie (la
+	 *  conversation entière, continue sur tout l'OS, est dans #lib/session). */
 	const ECHANGES = 3;
 
-	let now = $state(new Date());
-	// Au montage, les dernières données lues (memo) : la page s'affiche
-	// remplie tout de suite quand on y revient, le sondage la met à jour.
-	let system: SystemInfo | null = $state(memo.system);
-	let components: Component[] = $state(memo.components);
-	let tasks: Task[] = $state(memo.tasks);
-	let pending: PendingRequest[] = $state(memo.pending);
+	// La barre système, les tâches, les accords et la conversation avec Hubio
+	// sont tenus par la session (le layout les sonde) ; la page ne lit en plus
+	// que les fenêtres et les hubs.
+	const now = $derived(session.now);
+	const tasks = $derived(session.tasks);
+	const pending = $derived(session.pending);
+	const hubio = $derived(session.hubio);
+	const threads = $derived(session.threads);
+	const nom = session.nom;
 	let windows: WindowInfo[] = $state(memo.windows);
 	let compositor = $state(memo.compositor);
 	let erreur = $state('');
 	let hubs: HubSummary[] = $state(memo.hubs);
-	/** Le fil des demandes faites à Hubio, pour lire ses réponses (gardé
-	 *  entre deux visites : un proxy $state repassé à $state reste le même). */
-	let fils: Record<number, Thread> = $state(memoFils);
-	memoFils = fils;
 	/** Le thread ouvert par-dessus l'accueil. */
 	let ouvert: number | null = $state(null);
 
@@ -69,56 +49,13 @@
 		return true;
 	}
 
-	/** L'agent natif : l'orchestrateur, celui qui peut déléguer. */
-	const hubio = $derived(
-		components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
-	);
-	const helpers = $derived(components.filter((c) => c.kind === 'agent' && c.id !== hubio?.id));
-	const nom = (id?: string) => components.find((c) => c.id === id)?.name ?? id;
-	const vivante = (t: Task) => t.state === 'running' || t.state === 'suspended';
-
-	// La conversation de l'accueil : les demandes à Hubio faites hors de tout
-	// hub (celles d'un hub sont sur sa page).
-	const demandes = $derived(
-		tasks
-			.filter((t) => hubio && t.agent === hubio.id && !t.hub && t.parent === undefined)
-			.sort((a, b) => a.id - b.id)
-			.slice(-ECHANGES)
-	);
-	const threads = $derived(
-		tasks.filter((t) => !hubio || t.agent !== hubio.id || t.parent !== undefined)
-	);
+	const helpers = $derived(session.components.filter((c) => c.kind === 'agent' && c.id !== hubio?.id));
 	const nomHub = (id?: string) => (id ? (hubs.find((h) => h.id === id)?.name ?? id) : undefined);
 	/** Les accords en attente, par hub, pour les cartes. */
 	const attenteParHub = $derived(
 		Object.fromEntries(hubs.map((h) => [h.id, pendingOf(h.id, tasks, pending).length]))
 	);
-	const enCours = $derived(threads.filter(vivante));
-
-	function derniereReponse(fil?: Thread): string {
-		if (!fil) return '';
-		for (let i = fil.items.length - 1; i >= 0; i--) {
-			const item = fil.items[i];
-			if (item.item === 'message' && fil.messages[item.id]?.role === 'assistant') {
-				return fil.messages[item.id].text;
-			}
-		}
-		return '';
-	}
-
-	const exchanges: Exchange[] = $derived(
-		demandes
-			// Un réveil où Hubio a choisi de se taire n'est plus montré une fois fini.
-			.filter((t) => !(t.silent && !vivante(t)))
-			.map((t) => ({
-			task: t,
-			reply: derniereReponse(fils[t.id]),
-			working: vivante(t),
-			activity: vivante(t) ? activite(fils[t.id]) : undefined,
-			threads: tasks.filter((c) => c.parent === t.id),
-			wake: t.wake ? tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
-		}))
-	);
+	const exchanges = $derived(session.exchanges.slice(-ECHANGES));
 
 	const salutation = $derived(now.getHours() < 5 || now.getHours() >= 18 ? 'Bonsoir' : 'Bonjour');
 	const jour = $derived.by(() => {
@@ -127,54 +64,21 @@
 		return `${j.charAt(0).toUpperCase() + j.slice(1)} · ${h}`;
 	});
 
-	/** Relit le fil des demandes à Hubio encore en cours (ou jamais lues). */
-	async function lireFils() {
-		for (const t of demandes) {
-			const connu = fils[t.id];
-			if (connu && !vivante(t) && connu.state?.status === t.state) continue;
-			const fil = connu ?? newThread();
-			try {
-				for (;;) {
-					const page = await core.taskStream(t.id, fil.last);
-					for (const e of page.events) applyEvent(fil, e);
-					fil.last = page.last;
-					if (page.events.length === 0) break;
-				}
-				fils[t.id] = fil;
-			} catch {
-				fils[t.id] = newThread();
-			}
-		}
+	/** Après une action : tout relire tout de suite. */
+	async function rafraichir() {
+		await Promise.all([session.rafraichir(), sonder()]);
 	}
 
-	async function rafraichir() {
+	/** Le sondage de la page : les fenêtres et les hubs (le reste, c'est la session). */
+	async function sonder() {
 		try {
-			const [t, p, w, h] = await Promise.all([
-				core.listTasks(),
-				core.listPending(),
-				shell.windows(),
-				hubsApi.list().catch(() => [] as HubSummary[])
-			]);
-			if (change('tasks', t)) tasks = memo.tasks = t;
+			const [w, h] = await Promise.all([shell.windows(), hubsApi.list().catch(() => [] as HubSummary[])]);
 			if (change('hubs', h)) hubs = memo.hubs = h;
-			if (change('pending', p)) pending = memo.pending = p;
 			declarerZone();
 			if (change('windows', w)) {
 				windows = memo.windows = w.windows;
 				compositor = memo.compositor = w.available;
 			}
-			await lireFils();
-		} catch (e) {
-			erreur = (e as Error).message;
-		}
-	}
-
-	async function demander(texte: string) {
-		if (!hubio) return;
-		erreur = '';
-		try {
-			await core.createTask(texte, 10, hubio.id);
-			await rafraichir();
 		} catch (e) {
 			erreur = (e as Error).message;
 		}
@@ -231,34 +135,15 @@
 	}
 
 	onMount(() => {
-		core
-			.listComponents()
-			.then((c) => (components = memo.components = c))
-			.catch((e) => (erreur = (e as Error).message));
-		const lireSysteme = () =>
-			shell
-				.system()
-				.then((s) => {
-					if (change('system', s)) system = memo.system = s;
-				})
-				.catch(() => {});
-		lireSysteme();
-		rafraichir();
-		const horloge = setInterval(() => {
-			const n = new Date();
-			if (n.getMinutes() !== now.getMinutes()) now = n;
-		}, 1000);
-		const sondage = setInterval(rafraichir, 1500);
-		const systeme = setInterval(lireSysteme, 15000);
+		sonder();
+		const sondage = setInterval(sonder, 1500);
 		declarerZone();
 		window.addEventListener('resize', declarerZone);
 		document.addEventListener('pointerdown', clicAccueil, true);
 		return () => {
 			window.removeEventListener('resize', declarerZone);
 			document.removeEventListener('pointerdown', clicAccueil, true);
-			clearInterval(horloge);
 			clearInterval(sondage);
-			clearInterval(systeme);
 		};
 	});
 
@@ -266,8 +151,6 @@
 </script>
 
 <div class="bureau">
-	<TopBar {now} {system} running={enCours.length} pending={pending.length} section="hubs" />
-
 	<div class="colonnes" bind:this={zone}>
 		<main class="principal">
 			<div class="contenu hb-enter">
@@ -278,11 +161,11 @@
 					helpers={helpers.map((h) => ({ id: h.id, name: h.name }))}
 					available={!!hubio}
 					agentName={nom}
-					onsend={demander}
+					onsend={session.demander}
 					onthread={(id) => (ouvert = id)}
 				/>
 				<HubGrid {hubs} attente={attenteParHub} oncreate={creerHub} />
-				{#if erreur}<p class="erreur">{erreur}</p>{/if}
+				{#if erreur || session.erreur}<p class="erreur">{erreur || session.erreur}</p>{/if}
 			</div>
 		</main>
 		<aside class="lateral">
@@ -322,7 +205,10 @@
 	.bureau {
 		display: flex;
 		flex-direction: column;
-		height: 100vh;
+		box-sizing: border-box;
+		height: 100%;
+		/* La barre système (layout) est posée par-dessus le haut de la page. */
+		padding-top: var(--hb-topbar);
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
 		background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
