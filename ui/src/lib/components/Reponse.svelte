@@ -35,6 +35,15 @@
 		onthread?: (id: number) => void;
 	} = $props();
 
+	// En tête de ligne (ou de puce), une balise serait un bloc pour
+	// svelte-streamdown : le texte qui la suit partirait à la ligne. Une
+	// espace sans chasse devant elle la garde dans la phrase.
+	const EN_TETE = new RegExp(
+		`^([ \\t]*(?:(?:[-*+]|\\d+[.)])[ \\t]+)?)(?=<(?:${NOMS.join('|')})\\b)`,
+		'gm'
+	);
+	const contenu = $derived(texte.replace(EN_TETE, '$1\u200B'));
+
 	// Les objets de l'OS qu'un agent peut citer dans sa réponse : la liste
 	// fermée de #lib/objets.ts, rendue en pastilles. Tout autre nom de
 	// balise reste du texte : un agent ne pose pas d'interface de son cru.
@@ -53,7 +62,7 @@
 </script>
 
 <div class="reponse-md" use:numeroter>
-	<Streamdown content={texte} baseTheme="shadcn" static={!streaming} extensions={[objets]}>
+	<Streamdown content={contenu} baseTheme="shadcn" static={!streaming} extensions={[objets]}>
 		<!-- Dans une phrase : notre extension. -->
 		{#snippet children({ token })}
 			{#if token.type === 'hubio-objet'}
@@ -66,7 +75,8 @@
 			{@const id = typeof props?.id === 'string' || typeof props?.id === 'number' ? String(props.id) : ''}
 			{@const tag = NOMS.find((n) => n === token.tagName)}
 			{#if tag && id}
-				<p><Objet objet={{ tag, id, label: typeof props?.label === 'string' ? props.label : '' }} {onthread} /></p>
+				<!-- Pas de paragraphe : dans une puce de liste, la pastille reste sur la ligne de la puce. -->
+				<Objet objet={{ tag, id, label: typeof props?.label === 'string' ? props.label : '' }} {onthread} />
 			{:else if children}
 				{@render children()}
 			{/if}

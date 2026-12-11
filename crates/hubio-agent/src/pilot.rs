@@ -116,9 +116,32 @@ impl<P: Port> Pilot<'_, P> {
         Ok(Event::ToolSettled { op: call.op, state })
     }
 
-    /// Attend un événement de la tâche qui intéresse la boucle.
-    fn wait(&mut self, task: TaskId, after: &mut Seq) -> anyhow::Result<Vec<Event>> {
+    /// Une autre tâche de l'agent est-elle prête à avancer ?
+    fn other_running(&mut self, task: TaskId) -> anyhow::Result<bool> {
+        let tasks = self.call(Request::MyTasks {
+            component: self.component.clone(),
+        })?;
+        Ok(tasks
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|t| t["state"] == "running" && t["id"].as_u64() != Some(task)))
+    }
+
+    /// Attend un événement de la tâche qui intéresse la boucle. Avec
+    /// `yielding` (la tâche est suspendue : elle attend un accord, une
+    /// réponse ou du budget), rend `None` dès qu'une autre tâche de l'agent
+    /// peut avancer : une tâche qui attend quelqu'un ne bloque pas la file.
+    fn wait(
+        &mut self,
+        task: TaskId,
+        after: &mut Seq,
+        yielding: bool,
+    ) -> anyhow::Result<Option<Vec<Event>>> {
         loop {
+            if yielding && self.other_running(task)? {
+                return Ok(None);
+            }
             let events: Vec<TaskEvent> =
                 serde_json::from_value(self.call(Request::WaitEvents {
                     component: self.component.clone(),
@@ -137,7 +160,7 @@ impl<P: Port> Pilot<'_, P> {
                 .filter_map(Event::from_journal)
                 .collect();
             if !mine.is_empty() {
-                return Ok(mine);
+                return Ok(Some(mine));
             }
         }
     }
@@ -162,7 +185,15 @@ impl<P: Port> Pilot<'_, P> {
                     .map(|call| self.tool(task, call))
                     .collect::<anyhow::Result<_>>()?,
                 Effect::CallTool(call) => vec![self.tool(task, call)?],
-                Effect::Wait => self.wait(task, &mut after)?,
+                Effect::Wait => {
+                    let suspended = matches!(machine.state(), State::Suspended { .. });
+                    match self.wait(task, &mut after, suspended)? {
+                        Some(events) => events,
+                        // La tâche reste suspendue dans le cœur ; elle sera
+                        // reprise (rejouée) quand la file sera vide.
+                        None => return Ok(None),
+                    }
+                }
                 Effect::RetryAfter { ms, effect } => {
                     (self.sleep)(ms);
                     queue.push_front(*effect);
@@ -237,12 +268,18 @@ impl<P: Port> Pilot<'_, P> {
             let tasks = self.call(Request::MyTasks {
                 component: self.component.clone(),
             })?;
-            let live: Vec<(TaskId, String)> = tasks
+            let live: Vec<(TaskId, String, bool)> = tasks
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter(|t| t["state"] == "running" || t["state"] == "suspended")
-                .filter_map(|t| Some((t["id"].as_u64()?, t["description"].as_str()?.to_owned())))
+                .filter_map(|t| {
+                    Some((
+                        t["id"].as_u64()?,
+                        t["description"].as_str()?.to_owned(),
+                        t["state"] == "suspended",
+                    ))
+                })
                 .collect();
             after = tasks
                 .as_array()
@@ -250,7 +287,11 @@ impl<P: Port> Pilot<'_, P> {
                 .flatten()
                 .filter_map(|t| t["last"].as_u64())
                 .fold(after, u64::max);
-            if let Some((task, goal)) = live.into_iter().next() {
+            // Celles qui peuvent avancer d'abord (stable : la plus ancienne
+            // en tête), puis celles qui attendent quelqu'un.
+            let mut live = live;
+            live.sort_by_key(|(_, _, suspended)| *suspended);
+            if let Some((task, goal, _)) = live.into_iter().next() {
                 let tools = self.tools(task)?;
                 let mut config = config_for(task, &goal, tools);
                 if config.conversational {

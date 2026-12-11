@@ -22,11 +22,15 @@ const vivante = (t: Task) => t.state === 'running' || t.state === 'suspended';
 
 /**
  * Une demande en file d'attente : un agent mène ses tâches une à la fois,
- * dans l'ordre. Tant qu'une tâche plus ancienne du même agent est en cours
- * (ou attend un accord), celle-ci n'a pas commencé.
+ * dans l'ordre. Tant qu'une tâche plus ancienne du même agent est en cours,
+ * celle-ci n'a pas commencé. Une tâche qui attend quelqu'un (accord, réponse
+ * à une question, budget) ne retient pas la file : l'agent passe à la suivante.
  */
 export function enFile(tasks: Task[], t: Task): boolean {
-	return vivante(t) && tasks.some((o) => o.id < t.id && o.agent === t.agent && vivante(o));
+	return (
+		t.state === 'running' &&
+		tasks.some((o) => o.id < t.id && o.agent === t.agent && o.state === 'running')
+	);
 }
 
 function derniereReponse(fil?: Thread): string {
