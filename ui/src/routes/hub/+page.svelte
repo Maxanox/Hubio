@@ -9,6 +9,10 @@
 	// cadre de confiance ; la vue d'ensemble est une donnée du hub (des
 	// blocs) ; les apps s'ouvrent dans la zone des onglets, dans le même
 	// moteur, chacune dans sa vue isolée.
+	import { resolve } from '$app/paths';
+	import { parametres, voirThreads } from '#lib/navigation.js';
+	import { memo } from '#lib/memo.js';
+	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import {
@@ -65,26 +69,32 @@
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import FileIcon from '@lucide/svelte/icons/file';
 
-	const id = $derived(page.url.searchParams.get('id') ?? '');
+	const id = $derived(parametres().get('id') ?? '');
 
 	let now = $state(new Date());
-	let system: SystemInfo | null = $state(null);
+	// Ce qui ne dépend pas du hub démarre sur les dernières données lues (memo).
+	let system: SystemInfo | null = $state(memo.system);
 	let hub = $state<Hub | null>(null);
 	let introuvable = $state('');
-	let components: Component[] = $state([]);
+	let components: Component[] = $state(memo.components);
 	/** Les apps, et lesquelles savent servir de vue dans un hub (table [hub]). */
-	let appInfos = $state<AppInfo[] | null>(null);
+	let appInfos = $state<AppInfo[] | null>(memo.apps.length ? memo.apps : null);
+	/** Les apps relues depuis le montage (le memo peut dater : une app
+	 *  installée depuis, sa table [hub]…). */
+	let appsLues = false;
 	/** Lit les apps (une fois ; relu au sondage tant que ça échoue). */
 	async function chargerApps() {
-		if (appInfos) return;
+		if (appsLues) return;
 		try {
-			appInfos = await core.listApps();
+			appInfos = memo.apps = await core.listApps();
+			appsLues = true;
 		} catch (e) {
 			erreur = `Apps : ${(e as Error).message}`;
 		}
 	}
-	let tasks: Task[] = $state([]);
-	let pending: PendingRequest[] = $state([]);
+	let tasks: Task[] = $state(memo.tasks);
+	let pending: PendingRequest[] = $state(memo.pending);
+	// Pas les fenêtres du memo : une vue fermée depuis serait « ramenée ».
 	let windows: WindowInfo[] = $state([]);
 	let previews: Record<string, Preview> = $state({});
 	let audit: AuditEntry[] = $state([]);
@@ -377,7 +387,7 @@
 			// Ses vues partent avec lui.
 			await Promise.all(windows.filter((w) => w.hub === id).map((w) => shell.close(w.id).catch(() => {})));
 			await shell.home().catch(() => {});
-			location.assign('/');
+			goto(resolve('/'));
 		} catch (e) {
 			erreur = (e as Error).message;
 		}
@@ -631,7 +641,7 @@
 <div class="hub">
 	<header class="barre">
 		<div class="flex min-w-0 items-center gap-2">
-			<a class="miette" href="/"><HubioMark size="sm" /> Hubs</a>
+			<a class="miette" href={resolve('/')}><HubioMark size="sm" /> Hubs</a>
 			<ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} />
 			{#if hub}
 				<HubIcon id={hub.id} name={hub.name} size="sm" />
@@ -641,13 +651,14 @@
 		</div>
 		<div class="horloge"><span>{date}</span><span class="heure">{heure}</span></div>
 		<div class="flex items-center justify-end gap-0.5">
-			<a class="pastille" href="/agents" title="Threads en cours dans ce hub">
+			<a class="pastille" href={resolve('/agents')} title="Threads en cours dans ce hub">
 				<BotIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				<span class="tabular-nums">{enCoursHub} en cours</span>
 			</a>
 			<a
 				class={['pastille', pendingTotal > 0 && 'alerte']}
-				href="/#threads"
+				href={resolve('/')}
+				onclick={voirThreads}
 				title={pendingTotal > 0 ? `${pendingTotal} demande(s) d'accord, tous hubs confondus` : 'Aucune demande en attente'}
 			>
 				{#if pendingTotal > 0}
@@ -663,7 +674,7 @@
 	{#if !id || introuvable}
 		<div class="perdu">
 			<p class="hb-heading">Ce hub n'existe pas, ou plus.</p>
-			<a class="hb-btn" href="/">Revenir aux hubs</a>
+			<a class="hb-btn" href={resolve('/')}>Revenir aux hubs</a>
 		</div>
 	{:else if hub}
 		<HubTabs

@@ -138,8 +138,18 @@ Les apps invitées passent par la socket de contrôle du compositeur (voir
 
 ## Particularités de Servo 0.8
 
-- `goto` de SvelteKit ne change pas de page sous Servo (l'historique refuse les
-  URL `hubio://`) : l'accueil navigue avec `location.assign`, comme un lien.
+- `history.pushState` refuse de changer le chemin d'une URL `hubio://`
+  (comme le veut la norme pour tout schéma autre que http(s) : seul le
+  fragment peut changer). L'interface utilise donc le routeur par fragment de
+  SvelteKit (`hubio://ui/#/apps`) : passer d'une page à l'autre ne recharge
+  rien, et chaque page démarre sur les dernières données lues
+  (`src/lib/memo.ts`). Avant, chaque passage (Hubs → Apps…) rechargeait toute
+  l'interface : écran vide, code relu, données relues.
+- Servo n'expose pas `IntersectionObserver` (préférence désactivée) : le
+  routeur de SvelteKit plantait au démarrage sans prendre la main sur les
+  liens. `src/app.html` en pose une version qui n'observe rien.
+- `HUBIO_CONSOLE=1` affiche la console des pages (erreurs JS comprises) sur la
+  sortie d'erreur du shell.
 - Servo sélectionne le texte indicatif d'un champ vide qui a le focus : la
   sélection est rendue transparente tant que le champ est vide.
 - Les icônes reçoivent leur couleur à la création (voir `servo-compat.ts`).

@@ -14,7 +14,14 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter({ pages: 'build', assets: 'build', fallback: 'index.html' })
+			adapter: adapter({ pages: 'build', assets: 'build', fallback: 'index.html' }),
+			// Routeur par le fragment (hubio://ui/#/apps) : Servo, comme le veut
+			// la norme, refuse history.pushState vers un autre chemin sur un
+			// schéma qui n'est pas http(s). Avec le routeur par chemin, chaque
+			// passage d'une page à l'autre rechargeait toute l'interface (écran
+			// vide, JS relu, données relues). Par le fragment, seul le contenu
+			// de la page change : passage instantané.
+			router: { type: 'hash' }
 		})
 	]
 });

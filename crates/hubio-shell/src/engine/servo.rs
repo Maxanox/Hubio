@@ -640,6 +640,15 @@ fn convert_key(key: &WinitKey) -> Option<Key> {
 }
 
 impl WebViewDelegate for ViewDelegate {
+    /// La console des pages (`console.log`, erreurs JS) sur la sortie
+    /// d'erreur, avec `HUBIO_CONSOLE=1` : sans outils de développement dans
+    /// Servo, c'est le seul moyen de voir pourquoi une page ne réagit pas.
+    fn show_console_message(&self, _: WebView, level: servo::ConsoleLogLevel, message: String) {
+        if std::env::var_os("HUBIO_CONSOLE").is_some() {
+            eprintln!("hubio-shell : console {level:?} : {message}");
+        }
+    }
+
     fn notify_new_frame_ready(&self, _: WebView) {
         if let Some(window) = self.window.upgrade() {
             window.request_redraw();

@@ -1,3 +1,9 @@
+<script lang="ts" module>
+	import type { Thread as Fil } from '#lib';
+	/** Les fils lus des demandes à Hubio, gardés d'une visite à l'autre. */
+	let memoFils: Record<number, Fil> = {};
+</script>
+
 <script lang="ts">
 	// L'accueil de Hubio : on y est accueilli par l'agent natif, Hubio (un
 	// orchestrateur), à qui l'on parle. Il lance des threads, des tâches
@@ -6,6 +12,8 @@
 	// tournent dans le même moteur : le shell les affiche par-dessus la zone
 	// centrale (entre la barre système et le basculeur, qui restent visibles).
 	// Ctrl+Alt+H ou un clic sur la barre ramène ici.
+	import { resolve } from '$app/paths';
+	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import {
 		applyEvent,
@@ -27,21 +35,26 @@
 	import WindowDock from '#lib/components/home/WindowDock.svelte';
 	import HubGrid from '#lib/components/home/HubGrid.svelte';
 	import { hubs as hubsApi, pendingOf, type HubSummary } from '#lib/hubs.js';
+	import { memo } from '#lib/memo.js';
 
 	/** Les échanges avec Hubio affichés au-dessus du champ de saisie. */
 	const ECHANGES = 3;
 
 	let now = $state(new Date());
-	let system: SystemInfo | null = $state(null);
-	let components: Component[] = $state([]);
-	let tasks: Task[] = $state([]);
-	let pending: PendingRequest[] = $state([]);
-	let windows: WindowInfo[] = $state([]);
-	let compositor = $state(false);
+	// Au montage, les dernières données lues (memo) : la page s'affiche
+	// remplie tout de suite quand on y revient, le sondage la met à jour.
+	let system: SystemInfo | null = $state(memo.system);
+	let components: Component[] = $state(memo.components);
+	let tasks: Task[] = $state(memo.tasks);
+	let pending: PendingRequest[] = $state(memo.pending);
+	let windows: WindowInfo[] = $state(memo.windows);
+	let compositor = $state(memo.compositor);
 	let erreur = $state('');
-	let hubs: HubSummary[] = $state([]);
-	/** Le fil des demandes faites à Hubio, pour lire ses réponses. */
-	let fils: Record<number, Thread> = $state({});
+	let hubs: HubSummary[] = $state(memo.hubs);
+	/** Le fil des demandes faites à Hubio, pour lire ses réponses (gardé
+	 *  entre deux visites : un proxy $state repassé à $state reste le même). */
+	let fils: Record<number, Thread> = $state(memoFils);
+	memoFils = fils;
 	/** Le thread ouvert par-dessus l'accueil. */
 	let ouvert: number | null = $state(null);
 
@@ -136,13 +149,13 @@
 				shell.windows(),
 				hubsApi.list().catch(() => [] as HubSummary[])
 			]);
-			if (change('tasks', t)) tasks = t;
-			if (change('hubs', h)) hubs = h;
-			if (change('pending', p)) pending = p;
+			if (change('tasks', t)) tasks = memo.tasks = t;
+			if (change('hubs', h)) hubs = memo.hubs = h;
+			if (change('pending', p)) pending = memo.pending = p;
 			declarerZone();
 			if (change('windows', w)) {
-				windows = w.windows;
-				compositor = w.available;
+				windows = memo.windows = w.windows;
+				compositor = memo.compositor = w.available;
 			}
 			await lireFils();
 		} catch (e) {
@@ -164,7 +177,7 @@
 	async function creerHub(name: string, description: string): Promise<string | void> {
 		try {
 			const h = await hubsApi.create(name, description);
-			location.assign('/hub?id=' + encodeURIComponent(h.id));
+			goto(resolve('/hub') + '?id=' + encodeURIComponent(h.id));
 		} catch (e) {
 			return (e as Error).message;
 		}
@@ -214,13 +227,13 @@
 	onMount(() => {
 		core
 			.listComponents()
-			.then((c) => (components = c))
+			.then((c) => (components = memo.components = c))
 			.catch((e) => (erreur = (e as Error).message));
 		const lireSysteme = () =>
 			shell
 				.system()
 				.then((s) => {
-					if (change('system', s)) system = s;
+					if (change('system', s)) system = memo.system = s;
 				})
 				.catch(() => {});
 		lireSysteme();

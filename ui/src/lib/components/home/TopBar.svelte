@@ -2,6 +2,8 @@
 	// La barre système de l'accueil : la marque, l'heure, puis l'état des agents
 	// et de la machine (réseau, batterie). Les pastilles d'agents mènent à la
 	// page des agents.
+	import { resolve } from '$app/paths';
+	import { voirThreads } from '#lib/navigation.js';
 	import type { SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.js';
 	import HubioMark from './HubioMark.svelte';
@@ -61,8 +63,8 @@
 			{@render children()}
 		{:else if section}
 			<nav class="sections" aria-label="Pages d'entrée">
-				<a href="/" class={[section === 'hubs' && 'actif']}>Hubs</a>
-				<a href="/apps" class={[section === 'apps' && 'actif']}>Apps</a>
+				<a href={resolve('/')} class={[section === 'hubs' && 'actif']}>Hubs</a>
+				<a href={resolve('/apps')} class={[section === 'apps' && 'actif']}>Apps</a>
 			</nav>
 		{:else}
 			<span class="nom">Hubio</span>
@@ -76,15 +78,16 @@
 	</div>
 
 	<div class="flex items-center justify-end gap-0.5">
-		<a href="/components" class="pastille" title="Composants : apps, agents et services">
+		<a href={resolve('/components')} class="pastille" title="Composants : apps, agents et services">
 			<BlocksIcon class="size-3.5" color={ink.muted} />
 		</a>
-		<a href="/agents" class="pastille" title="Threads en cours (activité et journal d'audit)">
+		<a href={resolve('/agents')} class="pastille" title="Threads en cours (activité et journal d'audit)">
 			<BotIcon class="size-3.5" color={ink.muted} />
 			<span class="tabular-nums">{running}</span>
 		</a>
 		<a
-			href="#threads"
+			href={resolve('/')}
+			onclick={voirThreads}
 			class={['pastille', pending > 0 && 'alerte']}
 			title={pending > 0 ? `${pending} demande(s) d'approbation` : 'Aucune demande en attente'}
 		>
@@ -95,7 +98,7 @@
 				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
 		</a>
-		<a href="/settings" class="pastille" title="Réglages (modèles, clé du nuage)">
+		<a href={resolve('/settings')} class="pastille" title="Réglages (modèles, clé du nuage)">
 			<SettingsIcon class="size-3.5" color={ink.muted} />
 		</a>
 		{#if system}

@@ -2,6 +2,7 @@
 	// Les hubs sur l'accueil : une carte par lieu de travail (un voyage, un
 	// projet), avec ce qu'il contient, ce qui y tourne et ce qui y attend ton
 	// accord. « Nouveau » en crée un sur place.
+	import { resolve } from '$app/paths';
 	import type { HubSummary } from '#lib/hubs.js';
 	import HubIcon from '../hub/HubIcon.svelte';
 	import { ink } from '#lib/palette.js';
@@ -95,7 +96,7 @@
 	{#if hubs.length > 0}
 		<div class="grille">
 			{#each hubs as h (h.id)}
-				<a class="carte" href="/hub?id={encodeURIComponent(h.id)}">
+				<a class="carte" href={resolve('/hub') + '?id=' + encodeURIComponent(h.id)}>
 					<span class="haut">
 						<HubIcon id={h.id} name={h.name} />
 						<span class="flex min-w-0 flex-1 flex-col">
