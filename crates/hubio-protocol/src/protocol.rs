@@ -552,6 +552,15 @@ pub enum Request {
         version: String,
         approve: bool,
     },
+    /// Le catalogue du Store, vérifié par le cœur, avec ce qui est installé.
+    StoreCatalog,
+    /// Actualiser le catalogue depuis le registre (par `hubio-stored`).
+    StoreRefresh,
+    /// Télécharger, vérifier et installer un paquet du Store (provenance
+    /// externe : app à approuver, agent ou service désactivé à l'arrivée).
+    StoreInstall {
+        id: ComponentId,
+    },
     /// Les réglages de Hubio (page Réglages) : où tournent les modèles, le
     /// fournisseur dans le nuage (sans la clé).
     GetSettings,
@@ -735,6 +744,9 @@ impl Request {
             Request::InstallComponent { .. } => "install_component",
             Request::DeleteComponent { .. } => "delete_component",
             Request::ResolveComponentUpdate { .. } => "resolve_component_update",
+            Request::StoreCatalog => "store_catalog",
+            Request::StoreRefresh => "store_refresh",
+            Request::StoreInstall { .. } => "store_install",
             Request::ListApps => "list_apps",
             Request::ApproveApp { .. } => "approve_app",
             Request::RevokeApp { .. } => "revoke_app",
@@ -794,6 +806,9 @@ impl Request {
             | Request::InstallComponent { .. }
             | Request::DeleteComponent { .. }
             | Request::ResolveComponentUpdate { .. }
+            | Request::StoreCatalog
+            | Request::StoreRefresh
+            | Request::StoreInstall { .. }
             | Request::ListApps
             | Request::ApproveApp { .. }
             | Request::RevokeApp { .. }

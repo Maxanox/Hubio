@@ -87,6 +87,7 @@
 			<nav class="sections" aria-label="Main pages" use:glisse={{ actif: 'a.actif', cle: 'sections' }}>
 				<a href={resolve('/')} class={[section === 'hubs' && 'actif']}>Hubs</a>
 				<a href={resolve('/apps')} class={[section === 'apps' && 'actif']}>Apps</a>
+				<a href={resolve('/store')} class={[section === 'store' && 'actif']}>Store</a>
 			</nav>
 		{:else}
 			<span class="nom">Hubio</span>

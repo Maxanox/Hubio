@@ -18,6 +18,7 @@
 import type { Component } from 'svelte';
 import Hubs from './Hubs.svelte';
 import Apps from './Apps.svelte';
+import Store from './Store.svelte';
 
 export interface PageDeBase {
 	/** L'identifiant de la route (`page.route.id`). */
@@ -29,7 +30,8 @@ export interface PageDeBase {
 
 export const PAGES_DE_BASE: PageDeBase[] = [
 	{ route: '/', section: 'hubs', component: Hubs },
-	{ route: '/apps', section: 'apps', component: Apps }
+	{ route: '/apps', section: 'apps', component: Apps },
+	{ route: '/store', section: 'store', component: Store }
 ];
 
 export const pageDeBase = (route: string | null) => PAGES_DE_BASE.find((p) => p.route === route);

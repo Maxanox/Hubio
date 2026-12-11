@@ -1422,7 +1422,10 @@ mod tests {
         let events = core.events.get(&task).unwrap();
         let last = events.last().unwrap();
         assert_eq!(last.kind, "task_failed");
-        assert_eq!(last.body["reason"], "Le modèle ne répond pas : délai dépassé");
+        assert_eq!(
+            last.body["reason"],
+            "Le modèle ne répond pas : délai dépassé"
+        );
     }
 
     #[test]

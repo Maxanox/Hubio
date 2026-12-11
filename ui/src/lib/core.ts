@@ -165,6 +165,40 @@ export interface ComponentView {
   pending_update?: { version: string; added: string[]; capabilities: string[] };
 }
 
+/** Un paquet du Store : vérifié par le cœur (signature du registre ou de son éditeur). */
+export interface StorePackage {
+  id: string;
+  version: string;
+  kind: "app" | "agent" | "service";
+  name: string;
+  summary: string;
+  /** Le nom de l'éditeur, garanti par le registre. */
+  publisher: string;
+  /** Publié par le registre lui-même (et non par un éditeur à qui il délègue). */
+  official: boolean;
+  /** Taille de l'archive, en octets. */
+  size: number;
+  /** La version installée, s'il y en a une. */
+  installed: string | null;
+  update: boolean;
+  /** Un composant du système ou de l'utilisateur porte déjà ce nom. */
+  blocked: string | null;
+}
+
+/** Le catalogue du Store (`store_catalog`). */
+export interface StoreCatalog {
+  configured: boolean;
+  connected?: boolean;
+  registry?: string;
+  refreshed_ms?: number | null;
+  expires_ms?: number | null;
+  expired?: boolean;
+  error?: string | null;
+  /** Les éditeurs écartés à la dernière vérification (fichier expiré, absent, hors de son préfixe). */
+  warnings?: string[];
+  packages: StorePackage[];
+}
+
 /** Un service du système, sondé par le cœur. */
 export interface SystemService {
   id: string;
@@ -381,6 +415,10 @@ export const core = {
     call<{ deleted: string }>("delete_component", { id }),
   resolveComponentUpdate: (id: string, version: string, approve: boolean) =>
     call<ComponentView>("resolve_component_update", { id, version, approve }),
+  /** Le Store (voir crates/hubio-core/src/store.rs) : le cœur vérifie, hubio-stored télécharge. */
+  storeCatalog: () => call<StoreCatalog>("store_catalog"),
+  storeRefresh: () => call<StoreCatalog>("store_refresh"),
+  storeInstall: (id: string) => call<ComponentView>("store_install", { id }),
   /** Réglages de Hubio : le cœur garde la préférence, hubio-modeld la clé. */
   getSettings: () => call<Settings>("get_settings"),
   setSettings: async (change: {

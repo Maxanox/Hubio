@@ -7,7 +7,7 @@
 // dernier, puis le sondage habituel le met à jour. Ce n'est qu'un cache
 // d'affichage : le cœur reste la source.
 
-import { core, type AppInfo, type Component, type PendingRequest, type Task } from './core.js';
+import { core, type AppInfo, type Component, type PendingRequest, type StoreCatalog, type Task } from './core.js';
 import { shell, type NativeApp, type SystemInfo, type WindowInfo } from './shell.js';
 import { hubs, type HubSummary } from './hubs.js';
 
@@ -21,6 +21,7 @@ export const memo: {
 	hubs: HubSummary[];
 	windows: WindowInfo[];
 	compositor: boolean;
+	store: StoreCatalog | null;
 } = {
 	system: null,
 	components: [],
@@ -30,7 +31,8 @@ export const memo: {
 	pending: [],
 	hubs: [],
 	windows: [],
-	compositor: false
+	compositor: false,
+	store: null
 };
 
 /** Lit d'avance ce que les pages d'entrée affichent (appelé au démarrage). */
@@ -42,4 +44,5 @@ export function prechauffer(): void {
 	core.listTasks().then((t) => (memo.tasks = t), () => {});
 	core.listPending().then((p) => (memo.pending = p), () => {});
 	hubs.list().then((h) => (memo.hubs = h), () => {});
+	core.storeCatalog().then((c) => (memo.store = c), () => {});
 }

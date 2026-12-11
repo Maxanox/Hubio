@@ -250,6 +250,10 @@ pub enum Step {
     /// hors verrou ([`SettingsTicket::run`]), puis conclure avec
     /// [`Core::finish_settings`].
     RunSettings(crate::settings::SettingsTicket),
+    /// Store : actualiser le catalogue ou télécharger un paquet par
+    /// `hubio-stored`, hors verrou ([`crate::store::StoreTicket::run`]), puis
+    /// conclure avec [`Core::finish_store`].
+    RunStore(crate::store::StoreTicket),
 }
 
 pub struct Core {
@@ -293,6 +297,7 @@ pub struct Core {
     pub(crate) wasm: Option<hubio_wasm::Runtime>,
     /// Le relais des appels de modèle.
     pub(crate) models: Models,
+    pub(crate) store: crate::store::Store,
     /// `<state>/settings.json`, si le cœur a un état sur disque.
     pub(crate) settings_path: Option<std::path::PathBuf>,
     /// Réglages de l'interface (mouvement réduit…), gardés pour elle.
@@ -364,6 +369,7 @@ impl Core {
             broker: Broker::default(),
             wasm: None,
             models: Models::default(),
+            store: Default::default(),
             settings_path: None,
             interface: Default::default(),
             hubs: Default::default(),
@@ -496,6 +502,10 @@ impl Core {
             Step::RunSettings(ticket) => {
                 let outcome = ticket.run();
                 self.finish_settings(ticket, outcome)
+            }
+            Step::RunStore(ticket) => {
+                let outcome = ticket.run();
+                self.finish_store(ticket, outcome)
             }
         }
     }
@@ -1218,6 +1228,8 @@ impl Core {
                 return self.invoke_model(&component, request);
             }
             Request::GetSettings => return Ok(self.get_settings()),
+            Request::StoreRefresh => return self.store_refresh(peer),
+            Request::StoreInstall { id } => return self.store_install(peer, &id),
             Request::SetSettings {
                 models,
                 interface,
@@ -1323,6 +1335,7 @@ impl Core {
                 version,
                 approve,
             } => Response::ok(self.resolve_component_update(peer, id, version, approve)?),
+            Request::StoreCatalog => Response::ok(self.store_catalog()),
             Request::ListApps => Response::ok(self.list_apps()),
             Request::ApproveApp { id } => Response::ok(self.approve_app(peer, id)?),
             Request::RevokeApp { id } => Response::ok(self.revoke_app(peer, id)?),

@@ -51,7 +51,7 @@ fi
 
 features=()
 [[ $engine == servo ]] && features=(--features servo)
-cargo build -q -p hubio-core -p hubio-models -p hubio-agent
+cargo build -q -p hubio-core -p hubio-models -p hubio-agent -p hubio-registry -p hubio-stored
 cargo build -q -p hubio-shell "${features[@]}"
 [[ $mode == compositeur ]] && cargo build -q -p hubio-compositor
 
@@ -78,6 +78,32 @@ fi
 pids=($! $llama_pid)
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 
+# Le Store : un registre signé local ($demo/registry, clés à part dans
+# $demo/registry-keys), créé une fois, où l'on publie examples/store/ (une
+# nouvelle version dès qu'un exemple change de version). hubio-stored le sert
+# au cœur, qui vérifie tout avec la racine 1.root.json (comme celle de
+# l'image). Voir docs/store.md.
+version_of() { sed -n 's/^version = "\(.*\)"/\1/p' "$1/hubio.toml" 2>/dev/null; }
+registry="$demo/registry"
+registry_tool=("$root/target/debug/hubio-registry")
+if [[ ! -f "$registry/1.root.json" ]]; then
+  "${registry_tool[@]}" init "$registry" --keys "$demo/registry-keys" --name "Hubio (demo)" >/dev/null
+  "${registry_tool[@]}" delegate "$registry" atelier --keys "$demo/registry-keys" \
+    --prefix org.atelier --publisher "Atelier Exemple" >/dev/null
+fi
+for pkg in "$root"/examples/store/*/; do
+  id=$(basename "$pkg")
+  [[ -f "$registry/packages/$id/$(version_of "$pkg").hubio" ]] && continue
+  publisher=()
+  [[ $id == org.atelier.* ]] && publisher=(--publisher atelier)
+  "${registry_tool[@]}" publish "$registry" "$pkg" --keys "$demo/registry-keys" "${publisher[@]}" >/dev/null
+done
+# timestamp.json expire en 7 jours : on le re-signe à chaque démo.
+"${registry_tool[@]}" resign "$registry" --keys "$demo/registry-keys"
+stored_socket="$demo/stored.sock"
+"$root/target/debug/hubio-stored" --socket "$stored_socket" --registry "file:$registry" &
+pids+=($!)
+
 # Une socket laissée par une démo précédente ferait croire que le cœur est
 # déjà prêt : on l'efface, puis on attend que hubiod la recrée.
 rm -f "$socket"
@@ -85,7 +111,7 @@ rm -f "$socket"
 # croit le champ « component » des requêtes (mode développement).
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
   --user-agents "$demo/agents" --user-apps "$demo/apps" --user-services "$demo/services" --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
-  --modeld "$model_socket" &
+  --modeld "$model_socket" --store-root "$registry/1.root.json" --stored "$stored_socket" &
 pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 [[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }
@@ -96,7 +122,6 @@ for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 # ouvrir (de nouveau après une mise à jour qui en demande plus). Voir
 # docs/apps-web.md.
 mkdir -p "$demo/home/Downloads/apps-web"
-version_of() { sed -n 's/^version = "\(.*\)"/\1/p' "$1/hubio.toml" 2>/dev/null; }
 for app in "$root"/examples/web-apps/*/; do
   id=$(basename "$app")
   [[ "$(version_of "$demo/apps/$id")" == "$(version_of "$app")" ]] && continue

@@ -848,9 +848,7 @@ impl Core {
             self.emit(task, "task_cancelled", json!({}))?;
             self.audit(actor, json!({"type": "task_cancelled", "task": task}))?;
         }
-        self.hubs
-            .cleared
-            .insert(String::new(), before);
+        self.hubs.cleared.insert(String::new(), before);
         self.save_hubs()?;
         self.audit(
             actor,
@@ -2037,12 +2035,14 @@ mod tests {
 
         // « /clear » : les échanges d'avant ne sont plus rappelés, ceux
         // d'après le sont ; un agent ne peut pas effacer.
-        assert!(try_run(
-            &mut core,
-            &hubio,
-            json!({"method": "clear_conversation", "params": {"hub": "a"}})
-        )
-        .is_err());
+        assert!(
+            try_run(
+                &mut core,
+                &hubio,
+                json!({"method": "clear_conversation", "params": {"hub": "a"}})
+            )
+            .is_err()
+        );
         // Les demandes encore en cours sont arrêtées par « /clear », d'où
         // qu'elles aient été faites : c'est une seule conversation.
         let pending_here = ask(&mut core, "En cours ici", Some("a"));
@@ -2056,7 +2056,11 @@ mod tests {
             core.tasks[&elsewhere].state,
             crate::core::TaskState::Cancelled
         );
-        let marks = run(&mut core, &Peer::User, json!({"method": "conversation_marks"}));
+        let marks = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "conversation_marks"}),
+        );
         assert_eq!(marks[""], elsewhere);
         let after = ask(&mut core, "Après", Some("a"));
         finish(&mut core, after, "Réponse d'après");
@@ -2112,7 +2116,10 @@ mod tests {
         );
         // Hors d'un hub : la même conversation, sans lieu.
         assert!(h["hub"].is_null());
-        assert_eq!(h["exchanges"].as_array().unwrap().last().unwrap()["request"], "Après");
+        assert_eq!(
+            h["exchanges"].as_array().unwrap().last().unwrap()["request"],
+            "Après"
+        );
         let _ = ids;
     }
 

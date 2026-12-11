@@ -57,8 +57,8 @@ const STATE_FILE: &str = "components.json";
 /// cœur dans son dossier.
 const INSTALL_MARK: &str = ".install.json";
 /// Limites d'une installation.
-const MAX_FILES: usize = 2_000;
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_FILES: usize = hubio_registry::archive::MAX_FILES;
+const MAX_BYTES: u64 = hubio_registry::archive::MAX_UNPACKED;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct ComponentsState {
@@ -463,8 +463,36 @@ impl Core {
 
     pub(crate) fn install_component(&mut self, peer: &Peer, source: &str) -> anyhow::Result<Value> {
         let src = self.install_source(source)?;
+        self.install_dir(peer, &src, source, None)
+    }
+
+    /// Installe le composant du dossier `src`. `source` est noté dans la
+    /// marque d'installation et à l'audit. `expected` : l'identifiant, la
+    /// version et la sorte qu'un registre a signés (Store), que le manifeste
+    /// doit porter.
+    pub(crate) fn install_dir(
+        &mut self,
+        peer: &Peer,
+        src: &Path,
+        source: &str,
+        expected: Option<(&str, &str, &str, &str)>,
+    ) -> anyhow::Result<Value> {
+        let src = src.to_path_buf();
         let manifest = Manifest::from_path(src.join("hubio.toml"))
             .map_err(|e| anyhow::anyhow!("{source}/hubio.toml : {e}"))?;
+        if let Some((id, version, kind, name)) = expected {
+            anyhow::ensure!(
+                manifest.id.as_str() == id
+                    && manifest.version.to_string() == version
+                    && kind_label(manifest.kind) == kind
+                    && manifest.name == name,
+                "le paquet contient {} {} ({}, « {} ») et non {id} {version} ({kind}, « {name} ») comme signé",
+                manifest.id,
+                manifest.version,
+                kind_label(manifest.kind),
+                manifest.name
+            );
+        }
         let id = manifest.id.clone();
         let dir = self.user_dir_for(manifest.kind)?;
         anyhow::ensure!(

@@ -1,0 +1,7 @@
+# App d'exemple du Store : un minuteur de concentration, sans aucun droit.
+id = "org.atelier.focus-timer"
+name = "Focus timer"
+version = "1.0.0"
+kind = "app"
+entry = "index.html"
+capabilities = ["ui:window:open"]
