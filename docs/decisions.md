@@ -263,6 +263,21 @@ avant le prototype ».
     l'utilisateur, l'ancienne version restant en place
     (`resolve_component_update`). Voir [store.md](store.md).
 
+23. **Les jeux : reprendre gamescope et Steam** (demandé par Maxence le
+    11 décembre 2026 : « que Hubio soit full compatible pour lancer des
+    jeux comme SteamOS »). Hubio ne refait pas le compositeur de jeu : il
+    reprend gamescope, Steam et Proton, comme Bazzite sur une Fedora en
+    image. Steam est installé dans l'image (RPM Fusion) plutôt qu'en
+    Flatpak, dont l'emballage est communautaire et se branche moins bien
+    sur gamescope. Étape 1 : Steam est une « app Linux du système » que le
+    compositeur lance dans gamescope, ouvert comme une fenêtre ; les apps
+    Linux du système sont une liste fermée de fichiers dans
+    `/usr/share/hubio/native-apps`, le shell ne donne qu'un identifiant.
+    Étape 2 : un mode jeu où gamescope a tout l'écran. Les jeux auront leur
+    propre page (Jeux, à côté de Hubs, Apps et Store), pas un hub : un hub
+    est lié à un projet et finit par disparaître ; un jeu peut en revanche
+    être une vue dans un hub. Voir [jeux.md](jeux.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

@@ -161,8 +161,20 @@ fn redraw(state: &mut Hubio) {
             false
         }
     };
-    if rendered && let Err(err) = data.backend.submit(Some(&[damage])) {
-        tracing::warn!(?err, "affichage de l'image");
+    if rendered {
+        let mut feedback = crate::render::take_feedback(&state.space, &data.output);
+        match data.backend.submit(Some(&[damage])) {
+            // Pas d'instant précis dans une fenêtre : l'image est tenue pour
+            // affichée dès qu'elle est envoyée à l'hôte.
+            Ok(()) => feedback.presented::<_, smithay::utils::Monotonic>(
+                crate::render::monotonic_now(),
+                smithay::wayland::presentation::Refresh::Unknown,
+                0,
+                smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind::empty(),
+            ),
+            // Image perdue : le retour est abandonné (discarded) en tombant.
+            Err(err) => tracing::warn!(?err, "affichage de l'image"),
+        }
     }
 
     let output = data.output.clone();

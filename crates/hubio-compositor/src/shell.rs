@@ -90,6 +90,9 @@ impl Hubio {
         }
         let focus = top.and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()));
         keyboard.set_focus(self, focus, serial);
+        // La souris suit : sans cela, un jeu qui a capturé la souris la
+        // garderait après Super+H ou Alt+Tab, curseur figé sur le shell.
+        self.refresh_pointer_focus();
     }
 
     /// Alt+Tab : la fenêtre du premier plan passe tout au fond, la suivante

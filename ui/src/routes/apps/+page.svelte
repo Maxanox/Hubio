@@ -8,7 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { core, shell, type AppInfo, type Component, type SystemInfo } from '#lib';
+	import { core, shell, type AppInfo, type Component, type NativeApp, type SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.js';
 	import { memo } from '#lib/memo.js';
 	import TopBar from '#lib/components/home/TopBar.svelte';
@@ -22,6 +22,8 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import GamepadIcon from '@lucide/svelte/icons/gamepad-2';
+	import BoxIcon from '@lucide/svelte/icons/box';
 
 	let now = $state(new Date());
 	// Au montage, les dernières données lues (memo, préchauffé au démarrage) :
@@ -29,6 +31,9 @@
 	let system: SystemInfo | null = $state(memo.system);
 	let components: Component[] = $state(memo.components);
 	let apps: AppInfo[] = $state(memo.apps);
+	/** Les apps Linux du système (Steam dans gamescope…), lancées par le compositeur. */
+	let natives: NativeApp[] = $state(memo.natives);
+	let lancement = $state('');
 	let running = $state(memo.tasks.filter((x) => x.state === 'running').length);
 	let pending = $state(memo.pending.length);
 	let filtre = $state('');
@@ -55,6 +60,9 @@
 			.filter((a) => !filtre.trim() || sansAccents(a.name).includes(sansAccents(filtre.trim())))
 			.sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name, 'fr'))
 	);
+	const nativesVisibles = $derived(
+		natives.filter((a) => !filtre.trim() || sansAccents(a.name).includes(sansAccents(filtre.trim())))
+	);
 	const sousTitre = (a: AppInfo) =>
 		!a.approved ? 'à approuver' : a.generated ? 'générée' : a.origin === 'external' ? 'externe' : '';
 
@@ -75,6 +83,19 @@
 			return;
 		}
 		goto(resolve('/app') + '?id=' + encodeURIComponent(a.id));
+	}
+
+	async function ouvrirNative(a: NativeApp) {
+		lancement = a.id;
+		note = '';
+		try {
+			await shell.launchNative(a.id);
+		} catch (e) {
+			note = (e as Error).message;
+		} finally {
+			// gamescope met quelques secondes à ouvrir sa fenêtre.
+			setTimeout(() => (lancement = ''), 4000);
+		}
 	}
 
 	function creer() {
@@ -124,6 +145,10 @@
 		shell
 			.system()
 			.then((s) => (system = memo.system = s))
+			.catch(() => {});
+		shell
+			.nativeApps()
+			.then((n) => (natives = memo.natives = n))
 			.catch(() => {});
 		// Une app ouverte seule laissée devant (Ctrl+Alt+H ramène ici) : la galerie passe devant.
 		shell.home().catch(() => {});
@@ -188,6 +213,16 @@
 					</button>
 				</li>
 			{/each}
+			{#each nativesVisibles as a (a.id)}
+				{@const Icone = a.category === 'games' ? GamepadIcon : BoxIcon}
+				<li>
+					<button class="tuile" onclick={() => ouvrirNative(a)} title={a.description || a.id} disabled={lancement === a.id}>
+						<span class="icone"><span class="linux"><Icone class="size-8" color={ink.muted} strokeWidth={1.6} data-n={n()} /></span></span>
+						<span class="nom">{a.name}</span>
+						<span class="sous">{lancement === a.id ? 'ouverture…' : 'app Linux'}</span>
+					</button>
+				</li>
+			{/each}
 			{#each systemeVisible as s (s.href)}
 				{@const Icone = s.icone}
 				<li>
@@ -208,7 +243,7 @@
 			{/if}
 		</ul>
 
-		{#if visibles.length === 0 && systemeVisible.length === 0}
+		{#if visibles.length === 0 && nativesVisibles.length === 0 && systemeVisible.length === 0}
 			<p class="hb-hint vide">Aucune app ne s'appelle ainsi.</p>
 		{/if}
 		{#if apps.some((a) => a.hub)}
@@ -321,7 +356,8 @@
 		object-fit: cover;
 	}
 	.marque,
-	.creer {
+	.creer,
+	.linux {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -335,6 +371,11 @@
 	}
 	.creer {
 		border: 1px dashed var(--hb-line-strong);
+	}
+	/* Une app Linux : une tuile neutre, sans la marque de Hubio. */
+	.linux {
+		background: var(--hb-surface-strong);
+		border: 1px solid var(--hb-line);
 	}
 	.vue-hub {
 		position: absolute;

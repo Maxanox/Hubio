@@ -13,12 +13,13 @@ use smithay::{
     desktop::{
         Window,
         space::{Space, SpaceRenderElements, space_render_elements},
+        utils::OutputPresentationFeedback,
     },
     input::pointer::{CursorImageAttributes, CursorImageStatus},
     output::Output,
     reexports::wayland_server::Resource,
     render_elements,
-    utils::{Logical, Point, Scale},
+    utils::{Clock, Logical, Monotonic, Point, Scale},
     wayland::compositor::with_states,
 };
 
@@ -115,4 +116,24 @@ where
         Err(err) => tracing::warn!(?err, "écran sans mode : rien à dessiner"),
     }
     elements
+}
+
+/// Les retours de présentation que les fenêtres attendent pour cette image :
+/// on les enverra quand elle sera vraiment à l'écran (gamescope s'en sert pour
+/// cadencer ses images).
+pub fn take_feedback(space: &Space<Window>, output: &Output) -> OutputPresentationFeedback {
+    let mut feedback = OutputPresentationFeedback::new(output);
+    for window in space.elements() {
+        window.take_presentation_feedback(
+            &mut feedback,
+            |_, _| Some(output.clone()),
+            |_, _| smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind::empty(),
+        );
+    }
+    feedback
+}
+
+/// L'horloge des retours de présentation (CLOCK_MONOTONIC).
+pub fn monotonic_now() -> std::time::Duration {
+    Clock::<Monotonic>::new().now().into()
 }

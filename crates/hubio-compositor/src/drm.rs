@@ -17,7 +17,7 @@ use smithay::{
             gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
         },
         drm::{
-            DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType,
+            DrmDevice, DrmDeviceFd, DrmEvent, DrmEventMetadata, DrmEventTime, DrmNode, NodeType,
             compositor::FrameFlags,
             exporter::gbm::GbmFramebufferExporter,
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
@@ -30,6 +30,7 @@ use smithay::{
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::{all_gpus, primary_gpu},
     },
+    desktop::utils::OutputPresentationFeedback,
     output::{Mode as WlMode, Output, PhysicalProperties},
     reexports::{
         calloop::{
@@ -39,18 +40,26 @@ use smithay::{
         drm::control::{Device as ControlDevice, ModeTypeFlags, connector, crtc},
         input::Libinput,
         rustix::fs::OFlags,
+        wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
     },
-    utils::{DeviceFd, Transform},
+    utils::{DeviceFd, Monotonic, Transform},
+    wayland::presentation::Refresh,
 };
 
 use crate::{
     cursor,
-    render::{CLEAR_COLOR, CursorDraw, HubioElement, output_elements},
+    render::{CLEAR_COLOR, CursorDraw, HubioElement, monotonic_now, output_elements},
     state::{Backend, Hubio},
 };
 
-type HubioDrmOutput =
-    DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+/// La donnée jointe à chaque image envoyée à l'écran : les retours de
+/// présentation à envoyer aux apps quand elle sera affichée.
+type HubioDrmOutput = DrmOutput<
+    GbmAllocator<DrmDeviceFd>,
+    GbmFramebufferExporter<DrmDeviceFd>,
+    Option<OutputPresentationFeedback>,
+    DrmDeviceFd,
+>;
 
 pub struct DrmData {
     session: LibSeatSession,
@@ -59,7 +68,7 @@ pub struct DrmData {
     _manager: DrmOutputManager<
         GbmAllocator<DrmDeviceFd>,
         GbmFramebufferExporter<DrmDeviceFd>,
-        (),
+        Option<OutputPresentationFeedback>,
         DrmDeviceFd,
     >,
     drm_output: HubioDrmOutput,
@@ -253,8 +262,8 @@ pub fn init(event_loop: &mut EventLoop<'static, Hubio>, state: &mut Hubio) -> Re
 
     // L'écran a affiché l'image : on peut préparer la suivante.
     handle
-        .insert_source(drm_notifier, |event, _, state| match event {
-            DrmEvent::VBlank(_crtc) => frame_finished(state),
+        .insert_source(drm_notifier, |event, metadata, state| match event {
+            DrmEvent::VBlank(_crtc) => frame_finished(state, metadata.as_ref()),
             DrmEvent::Error(err) => tracing::warn!(?err, "erreur DRM"),
         })
         .map_err(|e| anyhow!("source DRM : {e}"))?;
@@ -342,12 +351,33 @@ fn pick_connector(
     bail!("aucun écran branché")
 }
 
-fn frame_finished(state: &mut Hubio) {
+fn frame_finished(state: &mut Hubio, metadata: Option<&DrmEventMetadata>) {
     let Backend::Drm(data) = &mut state.backend else {
         return;
     };
-    if let Err(err) = data.drm_output.frame_submitted() {
-        tracing::warn!(?err, "image non affichée");
+    match data.drm_output.frame_submitted() {
+        Ok(Some(Some(mut feedback))) => {
+            // L'instant donné par le noyau si on l'a, sinon maintenant.
+            let (time, seq) = metadata
+                .map(|m| {
+                    let time = match m.time {
+                        DrmEventTime::Monotonic(t) => t,
+                        DrmEventTime::Realtime(_) => monotonic_now(),
+                    };
+                    (time, m.sequence as u64)
+                })
+                .unwrap_or_else(|| (monotonic_now(), 0));
+            feedback.presented::<_, Monotonic>(
+                time,
+                Refresh::fixed(data.refresh),
+                seq,
+                wp_presentation_feedback::Kind::Vsync
+                    | wp_presentation_feedback::Kind::HwClock
+                    | wp_presentation_feedback::Kind::HwCompletion,
+            );
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(?err, "image non affichée"),
     }
     data.frame_pending = false;
     schedule_render(state, Duration::ZERO);
@@ -414,7 +444,8 @@ fn render(state: &mut Hubio) {
 
     let mut queued = false;
     if has_damage {
-        match data.drm_output.queue_frame(()) {
+        let feedback = crate::render::take_feedback(&state.space, &data.output);
+        match data.drm_output.queue_frame(Some(feedback)) {
             Ok(()) => queued = true,
             Err(err) => tracing::warn!(?err, "envoi de l'image à l'écran"),
         }

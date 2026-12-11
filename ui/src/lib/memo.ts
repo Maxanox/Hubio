@@ -8,13 +8,14 @@
 // d'affichage : le cœur reste la source.
 
 import { core, type AppInfo, type Component, type PendingRequest, type Task } from './core.js';
-import { shell, type SystemInfo, type WindowInfo } from './shell.js';
+import { shell, type NativeApp, type SystemInfo, type WindowInfo } from './shell.js';
 import { hubs, type HubSummary } from './hubs.js';
 
 export const memo: {
 	system: SystemInfo | null;
 	components: Component[];
 	apps: AppInfo[];
+	natives: NativeApp[];
 	tasks: Task[];
 	pending: PendingRequest[];
 	hubs: HubSummary[];
@@ -24,6 +25,7 @@ export const memo: {
 	system: null,
 	components: [],
 	apps: [],
+	natives: [],
 	tasks: [],
 	pending: [],
 	hubs: [],
@@ -36,6 +38,7 @@ export function prechauffer(): void {
 	shell.system().then((s) => (memo.system = s), () => {});
 	core.listComponents().then((c) => (memo.components = c), () => {});
 	core.listApps().then((a) => (memo.apps = a), () => {});
+	shell.nativeApps().then((n) => (memo.natives = n), () => {});
 	core.listTasks().then((t) => (memo.tasks = t), () => {});
 	core.listPending().then((p) => (memo.pending = p), () => {});
 	hubs.list().then((h) => (memo.hubs = h), () => {});
