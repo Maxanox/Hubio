@@ -299,6 +299,12 @@ pub struct Loop {
     /// Le fournisseur a refusé un contexte trop long : compacter avant le
     /// prochain appel, seuil ou pas.
     force_compaction: bool,
+    /// Le texte à résumer est divisé par 2^n : l'appel de résumé lui-même
+    /// a été refusé, trop long (passage du nuage au local, par exemple).
+    summary_budget_shift: u32,
+    /// Le modèle a déjà appelé un outil dans cette tâche (même si l'appel
+    /// a disparu du contexte avec une compaction).
+    acted: bool,
     /// Une relance a déjà été faite pour une réponse sans appel d'outil.
     nudged: bool,
 }
@@ -330,6 +336,8 @@ impl Loop {
             compactions: 0,
             compact_attempt: 0,
             force_compaction: false,
+            summary_budget_shift: 0,
+            acted: false,
             nudged: false,
         }
     }
@@ -529,6 +537,11 @@ impl Loop {
 
     fn on_reply(&mut self, reply: ChatReply) -> Vec<Effect> {
         self.messages.push(reply.message.clone());
+        self.acted |= reply
+            .message
+            .parts
+            .iter()
+            .any(|p| matches!(p, Part::ToolCall { .. }));
         let calls: Vec<(String, String, String)> = reply
             .message
             .parts
@@ -770,11 +783,7 @@ impl Loop {
         if self.config.conversational {
             return None;
         }
-        let acted = self
-            .messages
-            .iter()
-            .any(|m| m.parts.iter().any(|p| matches!(p, Part::ToolCall { .. })));
-        (!acted).then_some(
+        (!self.acted).then_some(
             "[Rappel] Tu n'as encore appelé aucun outil, et une réponse sans appel d'outil \
              termine la tâche. Si la demande demande d'agir, appelle maintenant l'outil adapté ; \
              sinon, redonne ta réponse finale.",
@@ -802,9 +811,16 @@ impl Loop {
         }
     }
 
-    fn over_threshold(&self) -> bool {
+    fn threshold(&self) -> Option<u64> {
         context::threshold(self.limits(), self.config.max_output_tokens)
-            .is_some_and(|t| context::estimate(&self.messages, self.measure) > t)
+    }
+
+    fn estimate(&self) -> u64 {
+        context::estimate(&self.messages, self.measure)
+    }
+
+    fn over_threshold(&self) -> bool {
+        self.threshold().is_some_and(|t| self.estimate() > t)
     }
 
     /// Reste-t-il quelque chose à compacter ?
@@ -812,26 +828,60 @@ impl Loop {
         let mut probe = self.messages.clone();
         context::drop_old_tool_results(&mut probe) > 0
             || context::summary_cut(&self.messages).is_some()
+            || context::can_shorten(&self.messages)
     }
 
     /// Compaction (voir [`crate::context`]), avant un appel de tour, quand
     /// le contexte dépasse le seuil du modèle ou que le fournisseur l'a
-    /// refusé. Niveau 1 d'abord (aucun appel) ; s'il ne suffit pas, rend
-    /// l'appel de résumé (niveau 2). Le début du contexte ne change qu'à ce
-    /// moment, ce qui garde le cache de préfixe du modèle le reste du temps.
+    /// refusé. Vise bien en dessous du seuil ([`context::target`]) : niveau
+    /// 1 (aucun appel) ; s'il ne suffit pas, rend l'appel de résumé (niveau
+    /// 2) ; sans partie ancienne à résumer, niveau 3.
     fn compact(&mut self) -> Option<Effect> {
         let forced = std::mem::take(&mut self.force_compaction);
         if !forced && !self.over_threshold() {
             return None;
         }
+        let target = self.threshold().map(context::target);
         let removed = context::drop_old_tool_results(&mut self.messages);
-        if removed > 0 && (forced || !self.over_threshold()) {
-            // Un refus du fournisseur : essayer d'abord le niveau 1 seul ;
-            // s'il ne suffit pas, le prochain refus mènera au résumé.
+        let fits = target.is_some_and(|t| self.estimate() <= t);
+        // Fenêtre inconnue et refus du fournisseur : un niveau à la fois,
+        // le prochain refus mène au suivant.
+        if removed > 0 && (fits || (forced && target.is_none())) {
             return None;
         }
-        context::summary_cut(&self.messages)?;
-        Some(self.compaction_request())
+        if context::summary_cut(&self.messages).is_some() {
+            return Some(self.compaction_request());
+        }
+        self.shorten_tail(target);
+        None
+    }
+
+    /// Niveau 3 : raccourcir les résultats d'outils jusqu'à tenir sous
+    /// `target`, en divisant leur taille par deux à chaque passe. Sans
+    /// cible (fenêtre inconnue), une seule passe : la moitié du plus grand.
+    fn shorten_tail(&mut self, target: Option<u64>) {
+        let largest = self
+            .messages
+            .iter()
+            .flat_map(|m| &m.parts)
+            .filter_map(|p| match p {
+                Part::ToolResult { content, .. } => Some(content.chars().count()),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        let mut cap = match target {
+            Some(t) => (t as usize).saturating_mul(3) / 2,
+            None => largest / 2,
+        };
+        while context::can_shorten(&self.messages) {
+            context::shorten_tool_results(&mut self.messages, cap);
+            let done = target.is_none_or(|t| self.estimate() <= t);
+            if done || cap <= context::MIN_RESULT_CHARS {
+                break;
+            }
+            cap /= 2;
+        }
     }
 
     fn compact_op(&self) -> String {
@@ -853,14 +903,20 @@ impl Loop {
             24_000
         } else {
             let tokens = window.saturating_sub(u64::from(context::SUMMARY_TOKENS) + 1_000);
-            (tokens * 3 * 8 / 10).max(2_000) as usize
+            (tokens * 3 * 8 / 10) as usize
         };
+        let budget_chars = (budget_chars >> self.summary_budget_shift).max(2_000);
         self.state = State::Compacting;
         Effect::InvokeModel(ModelRequest {
             op: self.compact_op(),
             task: self.config.task,
             tier: self.config.tier,
-            messages: context::summary_request(&self.messages, cut, budget_chars),
+            messages: context::summary_request(
+                &self.messages,
+                &self.config.goal,
+                cut,
+                budget_chars,
+            ),
             with_tools: false,
             max_output_tokens: context::SUMMARY_TOKENS,
             purpose: Purpose::Compaction,
@@ -876,15 +932,29 @@ impl Loop {
                  tenir dans la mémoire du modèle.)"
                 .into()
         });
-        self.messages = context::rebuild(&self.messages, cut, &summary);
+        self.messages = context::rebuild(&self.messages, &self.config.goal, cut, &summary);
         self.compactions += 1;
         self.compact_attempt = 0;
+        self.summary_budget_shift = 0;
+        // Les derniers tours seuls dépassent encore la cible : niveau 3.
+        if let Some(target) = self.threshold().map(context::target)
+            && self.estimate() > target
+        {
+            self.shorten_tail(Some(target));
+        }
         vec![self.invoke()]
     }
 
     /// L'appel de résumé a échoué : réessayer s'il y a une chance, sinon
     /// retirer la partie ancienne sans résumé plutôt que de bloquer la tâche.
     fn on_compaction_failed(&mut self, error: &ModelError) -> Vec<Effect> {
+        // Le texte à résumer était trop long pour le modèle : le diviser
+        // par deux, jusqu'à un plancher.
+        if error.context_exceeded && self.summary_budget_shift < 6 {
+            self.summary_budget_shift += 1;
+            self.compact_attempt += 1;
+            return vec![self.compaction_request()];
+        }
         if error.retryable && (self.compact_attempt as usize) < RETRY_MS.len() {
             let ms = RETRY_MS[self.compact_attempt as usize];
             self.compact_attempt += 1;
@@ -1367,9 +1437,10 @@ mod tests {
         assert_eq!(next.purpose, Purpose::Turn);
         assert_eq!(*l.state(), State::Thinking);
         assert_eq!(next.messages[0].joined_text(), "Tu ranges des fichiers.");
-        let (goal, summary) = context::goal_of(&next.messages[1]);
-        assert_eq!(goal, "Range mes téléchargements");
-        assert_eq!(summary.as_deref(), Some("J'ai listé ~ plusieurs fois."));
+        assert_eq!(
+            context::previous_summary(&next.messages[1], "Range mes téléchargements").as_deref(),
+            Some("J'ai listé ~ plusieurs fois.")
+        );
         assert_eq!(next.messages.len(), 2 + context::KEEP_TURNS * 2);
         assert_eq!(next.messages[2].role, Role::Assistant);
     }
@@ -1429,6 +1500,8 @@ mod tests {
             panic!("{e:?}")
         };
         assert_eq!(r.purpose, Purpose::Compaction);
+        // Le résumé lui-même est trop long : moitié moins de texte.
+        let before = r.messages[1].chars();
         let e = l.step(Event::ModelFailed {
             op: r.op.clone(),
             error: too_long,
@@ -1436,13 +1509,51 @@ mod tests {
         let Effect::InvokeModel(r) = &e[0] else {
             panic!("{e:?}")
         };
+        assert_eq!(r.purpose, Purpose::Compaction);
+        assert!(r.op.ends_with("compact0r1"), "{}", r.op);
+        assert!(r.messages[1].chars() <= before);
+        let e = l.step(Event::ModelFailed {
+            op: r.op.clone(),
+            error: ModelError::before_send("modèle cassé"),
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
         assert_eq!(r.purpose, Purpose::Turn);
         assert!(
-            context::goal_of(&r.messages[1])
-                .1
+            context::previous_summary(&r.messages[1], "Range mes téléchargements")
                 .unwrap()
                 .contains("Résumé indisponible")
         );
         assert_eq!(r.messages.len(), 2 + context::KEEP_TURNS * 2);
+    }
+
+    /// Un très gros résultat dans les derniers tours : ni le niveau 1 ni le
+    /// résumé n'y touchent, le niveau 3 le raccourcit sous la cible.
+    #[test]
+    fn un_gros_fichier_recent_est_raccourci() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        // Fenêtre de 8192 : seuil à 6144, cible à 3686 tokens.
+        let e = read_turn(&mut l, "7.1.0", 8_192, 300, "petit");
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        let e = read_turn(&mut l, &r.op, 8_192, 400, &"g".repeat(30_000));
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_eq!(r.purpose, Purpose::Turn);
+        let estimate = context::estimate(&r.messages, l.measure);
+        assert!(estimate <= 3_686, "{estimate}");
+        assert!(r.messages.iter().any(|m| m.joined_text().is_empty()
+            && m.parts.iter().any(|p| matches!(p, Part::ToolResult { content, .. } if content.contains("caractères retirés")))));
+        // Le tour suivant, petit, ne compacte pas à nouveau.
+        let e = read_turn(&mut l, &r.op, 8_192, estimate, "petit");
+        let Effect::InvokeModel(next) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_eq!(next.purpose, Purpose::Turn);
+        assert_eq!(next.messages[..r.messages.len()], r.messages[..]);
     }
 }
