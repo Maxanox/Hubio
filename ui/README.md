@@ -64,8 +64,8 @@ npm run build   # → build/
 
 ## Pages de base, gardées en mémoire
 
-Les pages entre lesquelles on passe par la barre système (Hubs, Apps, puis
-Jeux, Store…) sont des composants de `src/lib/pages/`, listés dans
+Les pages entre lesquelles on passe par la barre système (Home, Hubs, Apps,
+Games, Store) sont des composants de `src/lib/pages/`, listés dans
 `src/lib/pages/base.ts`. Le layout les monte une fois et les garde : passer
 de l'une à l'autre montre une page déjà prête (environ 13 ms de script au
 lieu de 25 à 55, et le défilement comme la saisie restent en place). Le

@@ -1,5 +1,8 @@
 # L'accueil de Hubio
 
+> Depuis décembre 2026, la page d'ouverture est **Home** ([home.md](home.md)) ;
+> les hubs ont leur onglet (`#/hubs`). Ce qui suit décrit la page Hubs.
+
 L'accueil est la page que le shell affiche au démarrage (`hubio://ui/`). On y
 est accueilli par **Hubio, l'agent natif du système**, à qui l'on parle. Il
 confie le travail à d'autres agents, chacun dans un **thread**, et l'accueil
