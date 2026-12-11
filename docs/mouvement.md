@@ -46,6 +46,21 @@ transition de `transform`, de taille ou de position prend un `--hb-move-*`.
   quand le groupe est recréé par un changement de page.
 - **Entrée d'un contenu** : la classe `.hb-enter` sur le corps d'une page ou
   le contenu d'un onglet.
+- **Panneaux et surfaces qui s'ouvrent** : `.hb-panel-in` (panneau latéral,
+  avec `.hb-scrim-in` sur son voile), `.hb-pop-in` (menu, liste déroulante :
+  celle des `<select>` l'a d'office), `.hb-rise-in` (surface qui monte d'une
+  barre, comme la conversation d'un hub). La fermeture est immédiate : sans
+  l'API Web Animations, un `{#if}` ne peut pas attendre une sortie.
+- **Conversation** : un échange entre avec `.hb-enter`. Sous la réponse en
+  cours, `Activite.svelte` dit ce que fait l'agent (« Réfléchit », « Lit un
+  fichier », « Attend ton accord ») avec la durée qui défile ; le libellé
+  vient du fil d'événements (`ui/src/lib/activite.ts`). Les trois points
+  `.hb-dots` sont, avec le point d'un agent au travail, la seule boucle.
+  `ThreadNote.svelte` note sous une réponse le thread qu'elle a lancé.
+- **Texte des réponses** : `Reponse.svelte` le rend en Markdown avec
+  svelte-streamdown (MIT), qui accepte un texte encore incomplet. Sous Servo
+  les listes numérotées affichent « 0. » et les compteurs CSS restent à zéro :
+  le composant pose lui-même les numéros.
 - **Mouvement réduit** : Réglages, Interface, « Réduire les animations ». Le
   cœur garde `interface.reduce_motion` (`get_settings`, `set_settings`),
   l'interface pose `hb-reduce-motion` sur `<html>` (`ui/src/lib/mouvement.ts`) :

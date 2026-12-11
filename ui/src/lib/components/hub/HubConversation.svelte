@@ -9,11 +9,11 @@
 	import type { Exchange } from '../home/HubioChat.svelte';
 	import type { NameOf } from '#lib/hubs.js';
 	import HubioMark from '../home/HubioMark.svelte';
-	import AppIcon from '../home/AppIcon.svelte';
+	import Activite from '../Activite.svelte';
+	import Reponse from '../Reponse.svelte';
+	import ThreadNote from '../ThreadNote.svelte';
 	import { ink } from '#lib/palette.js';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import LoaderIcon from '@lucide/svelte/icons/loader-circle';
 	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
 	import { n } from './Block.svelte';
 
@@ -75,15 +75,6 @@
 		onopen();
 	}
 
-	const etat = (t: Task) =>
-		t.state === 'suspended'
-			? waiting.has(t.id)
-				? 'attend ton accord'
-				: t.suspended === 'paused'
-					? 'en pause'
-					: 'budget épuisé'
-			: { running: 'en cours', done: 'terminé', cancelled: 'arrêté', failed: 'en échec' }[t.state];
-
 	// Le fil défile jusqu'au dernier message quand il en arrive un.
 	const dernier = $derived(
 		exchanges.length === 0
@@ -113,7 +104,7 @@
 
 <div class={['conversation', pinned ? 'epinglee' : 'flottante', open && 'ouverte']} style={placement}>
 	{#if open || pinned}
-		<section class="panneau" aria-label="Conversation de ce hub">
+		<section class={['panneau', !pinned && 'hb-rise-in']} aria-label="Conversation de ce hub">
 			<header class="entete">
 				<HubioMark />
 				<span class="titre">Conversation de ce hub</span>
@@ -137,29 +128,28 @@
 					</p>
 				{/if}
 				{#each exchanges as ex (ex.task.id)}
-					<div class="echange">
+					<div class="echange hb-enter">
 						<p class="demande">{ex.task.description}</p>
 						<div class="reponse">
 							<HubioMark />
 							<div class="flex min-w-0 flex-1 flex-col gap-2">
-								{#if ex.reply}<p class="texte">{ex.reply}</p>{/if}
+								{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} />{/if}
 								{#if waiting.has(ex.task.id)}
 									{#each accords.filter((a) => a.task === ex.task.id) as a (a.request)}
 										<AccordRow request={a} {agentName} {onresolve} onopen={onthread} />
 									{/each}
 								{:else if ex.working}
-									<p class="etat"><LoaderIcon class="size-3.5" color={ink.accent} data-n={n()} /> Hubio travaille…</p>
+									<Activite label={ex.activity ?? 'Hubio travaille'} />
 								{:else if !ex.reply && ex.task.state === 'failed'}
 									<p class="echec">Hubio n'a pas pu répondre.</p>
 								{/if}
-								{#each ex.threads as t (t.id)}
-									<button class={['thread', waiting.has(t.id) && 'attend']} onclick={() => onthread(t.id)}>
-										{#if waiting.has(t.id)}<span class="point"></span>{:else}<AppIcon id={t.agent ?? ''} kind="agent" size="xs" />{/if}
-										<span class="nom">{t.description}</span>
-										<span class={['etiquette', waiting.has(t.id) && 'chaud']} title={agentName(t.agent) ?? ''}>{etat(t)}</span>
-										<ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} />
-									</button>
-								{/each}
+								{#if ex.threads.length > 0}
+									<div class="flex flex-col items-start">
+										{#each ex.threads as t (t.id)}
+											<ThreadNote task={t} waiting={waiting.has(t.id)} agent={agentName(t.agent)} onopen={onthread} />
+										{/each}
+									</div>
+								{/if}
 							</div>
 						</div>
 					</div>
@@ -282,71 +272,9 @@
 		align-items: flex-start;
 		gap: 0.75rem;
 	}
-	.texte {
-		font-size: var(--hb-text-md);
-		line-height: 1.6;
-		color: var(--hb-text);
-		white-space: pre-line;
-	}
-	.etat {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		font-size: var(--hb-text-sm);
-		color: var(--hb-text-2);
-	}
 	.echec {
 		font-size: var(--hb-text-sm);
 		color: var(--hb-danger);
-	}
-	.thread {
-		display: flex;
-		align-items: center;
-		gap: 0.625rem;
-		width: 100%;
-		height: 2.5rem;
-		padding: 0 0.625rem 0 0.75rem;
-		border-radius: var(--hb-radius-md);
-		border: 1px solid var(--hb-line);
-		background: var(--hb-surface);
-		font-family: inherit;
-		font-size: var(--hb-text-sm);
-		color: var(--hb-text);
-		text-align: left;
-		cursor: pointer;
-	}
-	.thread:hover {
-		background: var(--hb-surface-hover);
-	}
-	.thread.attend {
-		border-color: rgb(238 184 92 / 0.4);
-	}
-	.point {
-		flex: none;
-		width: 0.4rem;
-		height: 0.4rem;
-		margin: 0 0.4rem;
-		border-radius: 999px;
-		background: var(--hb-warn);
-	}
-	.nom {
-		flex: 1;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.etiquette {
-		flex: none;
-		max-width: 50%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--hb-text-xs);
-		color: var(--hb-text-3);
-	}
-	.chaud {
-		color: var(--hb-warn);
 	}
 	.saisie {
 		display: flex;

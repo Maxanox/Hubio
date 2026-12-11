@@ -8,6 +8,8 @@
 		reply: string;
 		/** Hubio travaille encore sur cette demande. */
 		working: boolean;
+		/** Ce qu'il fait en ce moment (#lib/activite.js), tant qu'il travaille. */
+		activity?: string;
 		threads: Task[];
 	}
 </script>
@@ -18,12 +20,13 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import AppIcon from './AppIcon.svelte';
+	import Activite from '../Activite.svelte';
+	import Reponse from '../Reponse.svelte';
+	import ThreadNote from '../ThreadNote.svelte';
 	import HubioMark from './HubioMark.svelte';
 	import { ink } from '#lib/palette.js';
-	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import Settings2Icon from '@lucide/svelte/icons/settings-2';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
-	import LoaderIcon from '@lucide/svelte/icons/loader-circle';
 
 	let {
 		salutation,
@@ -75,30 +78,24 @@
 	{#if exchanges.length > 0}
 		<ol class="echanges">
 			{#each exchanges as ex (ex.task.id)}
-				<li class="echange">
+				<li class="echange hb-enter">
 					<p class="demande">{ex.task.description}</p>
 					<div class="reponse">
 						<HubioMark />
 						<div class="flex min-w-0 flex-1 flex-col gap-2.5">
 							{#if ex.reply}
-								<p>{ex.reply}</p>
+								<Reponse texte={ex.reply} streaming={ex.working} />
 							{/if}
 							{#if ex.working}
-								<p class="etat">
-									<LoaderIcon class="size-3.5" color={ink.accent} /> Hubio travaille…
-								</p>
+								<Activite label={ex.activity ?? 'Hubio travaille'} />
 							{:else if !ex.reply && ex.task.state === 'failed'}
 								<p class="echec">Hubio n'a pas pu répondre.</p>
 							{/if}
 							{#if ex.threads.length > 0}
-								<div class="flex flex-wrap gap-2">
+								<!-- Les threads lancés, notés sous la réponse. -->
+								<div class="flex flex-col items-start">
 									{#each ex.threads as t (t.id)}
-										<button class="puce" onclick={() => onthread(t.id)} title="Ouvrir le thread">
-											<AppIcon id={t.agent ?? ''} kind="agent" size="sm" />
-											<span class="truncate">{agentName(t.agent)}</span>
-											<span class="numero">#{t.id}</span>
-											<ArrowRightIcon class="size-3.5" color={ink.faint} />
-										</button>
+										<ThreadNote task={t} agent={agentName(t.agent)} onopen={onthread} />
 									{/each}
 								</div>
 							{/if}
@@ -191,41 +188,8 @@
 		line-height: 1.6;
 		color: var(--hb-text);
 	}
-	.etat {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		font-size: var(--hb-text-sm);
-		color: var(--hb-text-2);
-	}
 	.echec {
 		color: var(--hb-danger);
-	}
-	.puce {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		max-width: 18rem;
-		height: 2.25rem;
-		padding: 0 0.625rem 0 0.25rem;
-		border-radius: var(--hb-radius-md);
-		background: var(--hb-surface);
-		border: 1px solid var(--hb-line);
-		color: var(--hb-text);
-		font-size: var(--hb-text-sm);
-		font-weight: 500;
-		line-height: 1.5;
-		cursor: pointer;
-	}
-	.puce:hover,
-	.puce:focus-visible {
-		background: var(--hb-surface-hover);
-		border-color: var(--hb-line-strong);
-		outline: none;
-	}
-	.numero {
-		font-weight: 400;
-		color: var(--hb-text-3);
 	}
 	.saisie {
 		display: flex;

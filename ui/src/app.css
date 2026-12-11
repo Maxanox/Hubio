@@ -2,6 +2,8 @@
    style « vega »). Les composants sont dans src/lib/components/ui. */
 @import 'tailwindcss';
 @import 'tw-animate-css';
+/* Les classes Tailwind de svelte-streamdown (rendu Markdown des réponses). */
+@source "../node_modules/svelte-streamdown/**/*";
 @import './lib/components/ui/shadcn-svelte.css';
 @import './lib/components/ui/style-vega.css';
 /* Le thème de Hubio (jetons --hb-*, police, classes .hb-*) : la même feuille
