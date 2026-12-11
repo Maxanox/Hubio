@@ -110,7 +110,7 @@ fn signature_fausse_ou_paquet_change_refuses() {
         .update(&mut fetcher(&f.repo), Some(now_s()))
         .unwrap_err();
     assert!(
-        e.to_string().contains("SHA-256") || e.to_string().contains("octets"),
+        e.to_string().contains("SHA-256") || e.to_string().contains("bytes"),
         "{e}"
     );
     // Re-signé par snapshot/timestamp mais pas par la clé targets.
@@ -140,7 +140,7 @@ fn retour_en_arriere_et_expiration_refuses() {
     std::fs::write(f.repo.dir.join("timestamp.json"), &old_ts).unwrap();
     std::fs::write(f.repo.dir.join("snapshot.json"), &old_snap).unwrap();
     let e = t.update(&mut fetcher(&f.repo), Some(now_s())).unwrap_err();
-    assert!(e.to_string().contains("retour en arrière"), "{e}");
+    assert!(e.to_string().contains("rollback"), "{e}");
     // Gel : métadonnées expirées.
     f.repo.resign().unwrap();
     let later = now_s() + 8 * 24 * 3600;
@@ -148,7 +148,7 @@ fn retour_en_arriere_et_expiration_refuses() {
         .trusted
         .update(&mut fetcher(&f.repo), Some(later))
         .unwrap_err();
-    assert!(e.to_string().contains("expiré"), "{e}");
+    assert!(e.to_string().contains("expired"), "{e}");
     // Sans horloge (relecture du cache) : accepté.
     f.trusted.update(&mut fetcher(&f.repo), None).unwrap();
 }
@@ -244,7 +244,7 @@ fn archive_hostile_refusee() {
     b.append(&h, &b"x"[..]).unwrap();
     let bytes = zstd::encode_all(b.into_inner().unwrap().as_slice(), 3).unwrap();
     let e = archive::unpack(&bytes, &tmp.path().join("o")).unwrap_err();
-    assert!(e.to_string().contains("refusé"), "{e}");
+    assert!(e.to_string().contains("refused"), "{e}");
     assert!(!tmp.path().join("o").exists());
     assert!(!tmp.path().join("evil.t").exists());
 

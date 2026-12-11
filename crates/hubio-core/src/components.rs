@@ -486,7 +486,7 @@ impl Core {
                     && manifest.version.to_string() == version
                     && kind_label(manifest.kind) == kind
                     && manifest.name == name,
-                "le paquet contient {} {} ({}, « {} ») et non {id} {version} ({kind}, « {name} ») comme signé",
+                "the package holds {} {} ({}, “{}”) and not {id} {version} ({kind}, “{name}”) as signed",
                 manifest.id,
                 manifest.version,
                 kind_label(manifest.kind),

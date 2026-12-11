@@ -32,7 +32,7 @@ fn main() -> anyhow::Result<()> {
     while let Some(arg) = args.next() {
         let mut value = || {
             args.next()
-                .with_context(|| format!("{arg} attend une valeur"))
+                .with_context(|| format!("{arg} needs a value"))
         };
         match arg.as_str() {
             "--keys" => keys = Some(value()?.into()),
@@ -44,7 +44,7 @@ fn main() -> anyhow::Result<()> {
                 println!("{usage}");
                 return Ok(());
             }
-            other if other.starts_with("--") => bail!("argument inconnu : {other}"),
+            other if other.starts_with("--") => bail!("unknown argument: {other}"),
             _ => positional.push(arg),
         }
     }

@@ -42,7 +42,7 @@ fn read_key(path: &Path) -> anyhow::Result<SigningKey> {
     let text = std::fs::read_to_string(path).with_context(|| format!("{}", path.display()))?;
     let bytes: [u8; 32] = hex::decode(text.trim())?
         .try_into()
-        .map_err(|_| anyhow::anyhow!("{} : clé de mauvaise longueur", path.display()))?;
+        .map_err(|_| anyhow::anyhow!("{}: key of the wrong length", path.display()))?;
     Ok(SigningKey::from_bytes(&bytes))
 }
 
@@ -102,7 +102,7 @@ impl Repo {
         let p = self.dir.join(format!("{n}.root.json"));
         ensure!(
             p.is_file(),
-            "{} : pas de registre ici (init d'abord)",
+            "{}: no registry here (init first)",
             self.dir.display()
         );
         Ok(p)
@@ -113,7 +113,7 @@ impl Repo {
     pub fn init(&self, name: &str) -> anyhow::Result<()> {
         ensure!(
             !self.dir.join("1.root.json").exists(),
-            "{} : un registre existe déjà",
+            "{}: a registry already exists",
             self.dir.display()
         );
         std::fs::create_dir_all(&self.dir)?;
@@ -156,12 +156,12 @@ impl Repo {
     /// Confie à un éditeur les identifiants `prefix` et `prefix.*`.
     pub fn delegate(&self, name: &str, publisher: &str, prefix: &str) -> anyhow::Result<()> {
         metadata::check_role_name(name)?;
-        ensure!(!prefix.is_empty(), "préfixe vide");
+        ensure!(!prefix.is_empty(), "empty prefix");
         let mut targets: Targets = read_signed(&self.dir.join("targets.json"))?;
         let d = targets.delegations.get_or_insert_with(Delegations::default);
         ensure!(
             !d.roles.iter().any(|r| r.name == name),
-            "l'éditeur {name} existe déjà"
+            "publisher {name} already exists"
         );
         let key = metadata::generate_key()?;
         write_key(&self.keys.join(format!("delegated-{name}.key")), &key)?;
@@ -216,7 +216,7 @@ impl Repo {
             ),
         };
         let mut t: Targets = read_signed(&self.dir.join(&file))
-            .with_context(|| format!("{file} : éditeur inconnu ?"))?;
+            .with_context(|| format!("{file}: unknown publisher?"))?;
         t.targets.insert(path.clone(), target);
         t.version += 1;
         t.expires = now_s() + 365 * DAY;
@@ -308,7 +308,7 @@ impl Repo {
     /// la nouvelle clé racine (si `role` est `root`).
     pub fn rotate(&self, role: &str) -> anyhow::Result<()> {
         if ![ROLE_ROOT, ROLE_TARGETS, ROLE_SNAPSHOT, ROLE_TIMESTAMP].contains(&role) {
-            bail!("rôle inconnu : {role}");
+            bail!("unknown role: {role}");
         }
         let current: Root = read_signed(&self.root_path()?)?;
         let old_root_key = self.key(ROLE_ROOT)?;

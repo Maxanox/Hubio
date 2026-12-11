@@ -78,10 +78,10 @@ fn download(client: &mut StoredClient, entry: &CatalogEntry, staging: &Path) -> 
     let t = &entry.target;
     let bytes = client
         .fetch(&entry.path, t.length)?
-        .ok_or_else(|| anyhow::anyhow!("{} manque au registre", entry.path))?;
+        .ok_or_else(|| anyhow::anyhow!("{} is missing from the registry", entry.path))?;
     anyhow::ensure!(
         bytes.len() as u64 == t.length && hubio_registry::metadata::sha256_hex(&bytes) == t.sha256,
-        "{} : le paquet reçu n'est pas celui que le registre a signé",
+        "{}: the package received is not the one the registry signed",
         entry.path
     );
     hubio_registry::archive::unpack(&bytes, staging)
@@ -116,7 +116,7 @@ impl Core {
     pub fn open_store(&mut self, root: &Path, dir: impl Into<PathBuf>) -> anyhow::Result<()> {
         let dir = dir.into();
         let bytes = std::fs::read(root)
-            .map_err(|e| anyhow::anyhow!("racine du registre {} : {e}", root.display()))?;
+            .map_err(|e| anyhow::anyhow!("registry root {}: {e}", root.display()))?;
         let image = Trusted::from_root(&bytes)?;
         std::fs::create_dir_all(&dir)?;
         let _ = std::fs::remove_dir_all(dir.join("staging"));
@@ -128,9 +128,9 @@ impl Core {
             Some(meta) => match image.update(&mut DirFetcher(meta), None) {
                 Ok(t) => t,
                 Err(e) => {
-                    eprintln!("hubiod : état du Store illisible, ignoré : {e:#}");
+                    eprintln!("hubiod: Store state unreadable, ignored: {e:#}");
                     self.store.error = Some(format!(
-                        "l'état vérifié gardé du Store était illisible ({e:#}) : repris depuis la racine"
+                        "the Store's saved verified state was unreadable ({e:#}): started again from the root"
                     ));
                     image
                 }
@@ -150,11 +150,11 @@ impl Core {
     fn store_ready(&self) -> anyhow::Result<(&Trusted, &PathBuf, &PathBuf)> {
         let trusted =
             self.store.trusted.as_ref().ok_or_else(|| {
-                anyhow::anyhow!("le Store n'est pas configuré (hubiod --store-root)")
+                anyhow::anyhow!("the Store is not set up (hubiod --store-root)")
             })?;
         let socket =
             self.store.stored.as_ref().ok_or_else(|| {
-                anyhow::anyhow!("le cœur n'a pas de hubio-stored (hubiod --stored)")
+                anyhow::anyhow!("the core has no hubio-stored (hubiod --stored)")
             })?;
         let dir = self.store.dir.as_ref().expect("ouvert avec la racine");
         Ok((trusted, socket, dir))
@@ -182,8 +182,8 @@ impl Core {
                 });
                 // Un composant du système ou de l'utilisateur garde son nom.
                 let blocked = match origin {
-                    Some(Origin::System) => Some("un composant du système porte ce nom"),
-                    Some(Origin::User) => Some("un composant créé par toi porte ce nom"),
+                    Some(Origin::System) => Some("a system component has this name"),
+                    Some(Origin::User) => Some("a component you created has this name"),
                     _ => None,
                 };
                 json!({
@@ -229,10 +229,10 @@ impl Core {
             .catalog()
             .into_iter()
             .find(|e| e.target.custom.id == id.as_str())
-            .ok_or_else(|| anyhow::anyhow!("{id} n'est pas au catalogue du Store"))?;
+            .ok_or_else(|| anyhow::anyhow!("{id} is not in the Store catalog"))?;
         anyhow::ensure!(
             trusted.entry_expires(&entry).is_some_and(|e| e > now_s()),
-            "le catalogue du Store n'est plus à jour : actualise-le d'abord"
+            "the Store catalog is out of date: refresh it first"
         );
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -256,7 +256,7 @@ impl Core {
                 let current = self.store.trusted.as_ref().map(Trusted::generation);
                 if current.is_some_and(|c| next.generation() < c) {
                     return Response::err(anyhow::anyhow!(
-                        "une actualisation plus récente est passée entre-temps : réessaie"
+                        "a newer refresh happened in the meantime: try again"
                     ));
                 }
                 let saved = match &self.store.dir {
@@ -267,8 +267,8 @@ impl Core {
                 self.store.refreshed_ms = Some(crate::core::now_ms());
                 // Gardé en mémoire, mais pas sur le disque : on le dit.
                 self.store.error = saved.err().map(|e| {
-                    eprintln!("hubiod : état du Store non gardé : {e:#}");
-                    format!("état vérifié non gardé sur le disque : {e:#}")
+                    eprintln!("hubiod: Store state not saved: {e:#}");
+                    format!("verified state not saved to disk: {e:#}")
                 });
                 Response::ok(self.store_catalog())
             }
@@ -288,7 +288,7 @@ impl Core {
                 let _ = std::fs::remove_dir_all(&staging);
                 Response::err(e)
             }
-            (Job::Refresh(_), Ok(None)) => Response::err(anyhow::anyhow!("actualisation vide")),
+            (Job::Refresh(_), Ok(None)) => Response::err(anyhow::anyhow!("empty refresh")),
         }
     }
 
@@ -307,7 +307,7 @@ impl Core {
         });
         anyhow::ensure!(
             still,
-            "{} a changé au catalogue pendant le téléchargement : réessaie",
+            "{} changed in the catalog during the download: try again",
             entry.path
         );
         let info = &entry.target.custom;
@@ -401,7 +401,7 @@ mod tests {
             json!({"method": "store_install", "params": {"id": "org.example.jokes"}}),
         )
         .unwrap_err();
-        assert!(e.contains("pas au catalogue"), "{e}");
+        assert!(e.contains("not in the Store catalog"), "{e}");
 
         let c = call(&mut core, json!({"method": "store_refresh"})).unwrap();
         let p = &c["packages"][0];
@@ -442,7 +442,7 @@ mod tests {
             json!({"method": "store_install", "params": {"id": "org.example.jokes"}}),
         )
         .unwrap_err();
-        assert!(e.contains("comme signé"), "{e}");
+        assert!(e.contains("as signed"), "{e}");
 
         // Une mise à jour qui demande plus attend l'accord.
         agent(
@@ -478,7 +478,7 @@ mod tests {
             json!({"method": "store_install", "params": {"id": "org.example.jokes"}}),
         )
         .unwrap_err();
-        assert!(e.contains("pas celui que le registre a signé"), "{e}");
+        assert!(e.contains("not the one the registry signed"), "{e}");
 
         // Redémarrage : le catalogue vérifié est relu du cache.
         drop(core);
@@ -525,7 +525,7 @@ mod tests {
                 json!({"method": "store_install", "params": {"id": "org.hubio.notes"}}),
             )
             .unwrap_err();
-            assert!(e.contains("système"), "{e}");
+            assert!(e.contains("system"), "{e}");
         }
     }
 }

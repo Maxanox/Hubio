@@ -87,7 +87,7 @@ impl PublicKey {
         let bytes: [u8; 32] = B64
             .decode(&self.ed25519)?
             .try_into()
-            .map_err(|_| anyhow::anyhow!("clé Ed25519 de mauvaise longueur"))?;
+            .map_err(|_| anyhow::anyhow!("Ed25519 key of the wrong length"))?;
         Ok(ed25519_dalek::VerifyingKey::from_bytes(&bytes)?)
     }
 
@@ -213,7 +213,7 @@ impl Fetch for DirFetcher {
         match std::fs::metadata(&file) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.into()),
-            Ok(m) => ensure!(m.len() <= max, "{path} : plus de {max} octets"),
+            Ok(m) => ensure!(m.len() <= max, "{path}: more than {max} bytes"),
         }
         Ok(Some(std::fs::read(file)?))
     }
@@ -251,8 +251,8 @@ fn verify<T: DeserializeOwned>(
     keys: &BTreeMap<String, PublicKey>,
     role: &RoleKeys,
 ) -> anyhow::Result<T> {
-    let envelope: Envelope = serde_json::from_slice(bytes).context("fichier signé illisible")?;
-    ensure!(role.threshold >= 1, "{kind} : seuil nul");
+    let envelope: Envelope = serde_json::from_slice(bytes).context("unreadable signed file")?;
+    ensure!(role.threshold >= 1, "{kind}: zero threshold");
     let mut good = std::collections::BTreeSet::new();
     for s in &envelope.signatures {
         if !role.keyids.contains(&s.keyid) || good.contains(&s.keyid) {
@@ -281,7 +281,7 @@ fn verify<T: DeserializeOwned>(
     }
     ensure!(
         good.len() >= role.threshold as usize,
-        "{kind} : {} signature(s) valide(s) sur {} exigée(s)",
+        "{kind}: {} valid signature(s) out of {} required",
         good.len(),
         role.threshold
     );
@@ -291,21 +291,21 @@ fn verify<T: DeserializeOwned>(
         kind: String,
     }
     let head: Head = serde_json::from_str(&envelope.signed)?;
-    ensure!(head.kind == kind, "{kind} attendu, {} reçu", head.kind);
-    serde_json::from_str(&envelope.signed).with_context(|| format!("{kind} illisible"))
+    ensure!(head.kind == kind, "{kind} expected, {} received", head.kind);
+    serde_json::from_str(&envelope.signed).with_context(|| format!("{kind} unreadable"))
 }
 
 fn role<'a>(root: &'a Root, name: &str) -> anyhow::Result<&'a RoleKeys> {
     root.roles
         .get(name)
-        .ok_or_else(|| anyhow::anyhow!("la racine ne définit pas le rôle {name}"))
+        .ok_or_else(|| anyhow::anyhow!("the root does not define the role {name}"))
 }
 
 fn check_expiry(kind: &str, expires: u64, now: Option<u64>) -> anyhow::Result<()> {
     if let Some(now) = now {
         ensure!(
             expires > now,
-            "{kind} a expiré : le registre n'est plus tenu à jour (ou l'horloge est fausse)"
+            "{kind} has expired: the registry is no longer kept up to date (or the clock is wrong)"
         );
     }
     Ok(())
@@ -314,16 +314,16 @@ fn check_expiry(kind: &str, expires: u64, now: Option<u64>) -> anyhow::Result<()
 fn fetch_exact(fetch: &mut dyn Fetch, path: &str, meta: &MetaRef) -> anyhow::Result<Vec<u8>> {
     let bytes = fetch
         .fetch(path, meta.length)?
-        .ok_or_else(|| anyhow::anyhow!("{path} manque au registre"))?;
+        .ok_or_else(|| anyhow::anyhow!("{path} is missing from the registry"))?;
     ensure!(
         bytes.len() as u64 == meta.length,
-        "{path} : {} octets au lieu de {}",
+        "{path}: {} bytes instead of {}",
         bytes.len(),
         meta.length
     );
     ensure!(
         sha256_hex(&bytes) == meta.sha256,
-        "{path} : empreinte SHA-256 fausse"
+        "{path}: wrong SHA-256 hash"
     );
     Ok(bytes)
 }
@@ -340,7 +340,7 @@ pub fn check_role_name(name: &str) -> anyhow::Result<()> {
             && !name.contains("..")
             // Réservé : le registre lui-même.
             && name != ROLE_TARGETS,
-        "nom de délégation invalide : {name}"
+        "invalid delegation name: {name}"
     );
     Ok(())
 }
@@ -361,22 +361,22 @@ pub fn package_path(id: &str, version: &str) -> String {
 fn check_target(path: &str, t: &Target) -> anyhow::Result<()> {
     ensure!(
         path == package_path(&t.custom.id, &t.custom.version),
-        "{path} : ne correspond pas à {} {}",
+        "{path}: does not match {} {}",
         t.custom.id,
         t.custom.version
     );
     crate::stored::check_path(path)?;
     semver::Version::parse(&t.custom.version)
-        .with_context(|| format!("{path} : version invalide"))?;
+        .with_context(|| format!("{path}: invalid version"))?;
     ensure!(
         matches!(t.custom.kind.as_str(), "app" | "agent" | "service"),
-        "{path} : sorte inconnue {}",
+        "{path}: unknown kind {}",
         t.custom.kind
     );
-    ensure!(t.length <= MAX_PACKAGE, "{path} : paquet trop gros");
+    ensure!(t.length <= MAX_PACKAGE, "{path}: package too big");
     ensure!(
         t.sha256.len() == 64 && t.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
-        "{path} : empreinte invalide"
+        "{path}: invalid hash"
     );
     Ok(())
 }
@@ -421,9 +421,9 @@ pub struct CatalogEntry {
 impl Trusted {
     /// La racine de l'image : elle doit être signée par ses propres clés.
     pub fn from_root(bytes: &[u8]) -> anyhow::Result<Self> {
-        let envelope: Envelope = serde_json::from_slice(bytes).context("racine illisible")?;
+        let envelope: Envelope = serde_json::from_slice(bytes).context("unreadable root")?;
         let unverified: Root =
-            serde_json::from_str(&envelope.signed).context("racine illisible")?;
+            serde_json::from_str(&envelope.signed).context("unreadable root")?;
         let root: Root = verify(
             bytes,
             ROLE_ROOT,
@@ -450,7 +450,7 @@ impl Trusted {
         &self
             .roots
             .last()
-            .expect("au moins la racine de l'image")
+            .expect("at least the image's root")
             .value
     }
 
@@ -535,12 +535,12 @@ impl Trusted {
     pub fn update(&self, fetch: &mut dyn Fetch, now: Option<u64>) -> anyhow::Result<Self> {
         let mut next = self.clone();
         next.rotate_root(fetch)?;
-        check_expiry("la racine du registre", next.root().expires, now)?;
+        check_expiry("the registry root", next.root().expires, now)?;
         // `timestamp.json`.
         let root = next.root().clone();
         let bytes = fetch
             .fetch("timestamp.json", MAX_TIMESTAMP)?
-            .ok_or_else(|| anyhow::anyhow!("timestamp.json manque au registre"))?;
+            .ok_or_else(|| anyhow::anyhow!("timestamp.json is missing from the registry"))?;
         let ts: Timestamp = verify(
             &bytes,
             ROLE_TIMESTAMP,
@@ -550,18 +550,18 @@ impl Trusted {
         if let Some(old) = &next.timestamp {
             ensure!(
                 ts.version >= old.value.version,
-                "timestamp.json recule (v{} après v{}) : retour en arrière refusé",
+                "timestamp.json goes back (v{} after v{}): rollback refused",
                 ts.version,
                 old.value.version
             );
             ensure!(
                 ts.version > old.value.version || bytes == old.bytes,
-                "timestamp.json v{} change sans changer de version",
+                "timestamp.json v{} changes without a new version",
                 ts.version
             );
             ensure!(
                 ts.snapshot.version >= old.value.snapshot.version,
-                "snapshot.json recule : retour en arrière refusé"
+                "snapshot.json goes back: rollback refused"
             );
         }
         check_expiry("timestamp.json", ts.expires, now)?;
@@ -575,7 +575,7 @@ impl Trusted {
                 s.clone()
             }
             old => {
-                ensure!(ts.snapshot.length <= MAX_META, "snapshot.json trop gros");
+                ensure!(ts.snapshot.length <= MAX_META, "snapshot.json too big");
                 let bytes = fetch_exact(fetch, "snapshot.json", &ts.snapshot)?;
                 let s: Snapshot = verify(
                     &bytes,
@@ -585,7 +585,7 @@ impl Trusted {
                 )?;
                 ensure!(
                     s.version == ts.snapshot.version,
-                    "snapshot.json v{} au lieu de v{}",
+                    "snapshot.json v{} instead of v{}",
                     s.version,
                     ts.snapshot.version
                 );
@@ -594,7 +594,7 @@ impl Trusted {
                         if let Some(new) = s.meta.get(name) {
                             ensure!(
                                 new.version >= m.version,
-                                "{name} recule : retour en arrière refusé"
+                                "{name} goes back: rollback refused"
                             );
                         }
                     }
@@ -608,7 +608,7 @@ impl Trusted {
             .value
             .meta
             .get("targets.json")
-            .ok_or_else(|| anyhow::anyhow!("snapshot.json n'annonce pas targets.json"))?
+            .ok_or_else(|| anyhow::anyhow!("snapshot.json does not list targets.json"))?
             .clone();
         let targets = load_targets(
             fetch,
@@ -630,10 +630,10 @@ impl Trusted {
         if let Some(d) = &targets.value.delegations {
             for r in &d.roles {
                 check_role_name(&r.name)?;
-                ensure!(!r.prefix.is_empty(), "{} : préfixe vide", r.name);
+                ensure!(!r.prefix.is_empty(), "{}: empty prefix", r.name);
                 ensure!(
                     !delegated.contains_key(&r.name) && !stale.contains_key(&r.name),
-                    "éditeur {} délégué deux fois",
+                    "publisher {} delegated twice",
                     r.name
                 );
                 let old = next
@@ -669,7 +669,7 @@ impl Trusted {
             };
             // Signée par l'ancienne racine…
             let _: Root = verify(&bytes, ROLE_ROOT, &current.keys, role(&current, ROLE_ROOT)?)
-                .with_context(|| format!("{n}.root.json, clés de la v{}", current.version))?;
+                .with_context(|| format!("{n}.root.json, keys of v{}", current.version))?;
             // … et par la nouvelle.
             let envelope: Envelope = serde_json::from_slice(&bytes)?;
             let unverified: Root = serde_json::from_str(&envelope.signed)?;
@@ -679,10 +679,10 @@ impl Trusted {
                 &unverified.keys,
                 role(&unverified, ROLE_ROOT)?,
             )
-            .with_context(|| format!("{n}.root.json, ses propres clés"))?;
+            .with_context(|| format!("{n}.root.json, its own keys"))?;
             ensure!(
                 new.version == n,
-                "{n}.root.json porte la version {}",
+                "{n}.root.json has version {}",
                 new.version
             );
             for r in [ROLE_TARGETS, ROLE_SNAPSHOT, ROLE_TIMESTAMP] {
@@ -700,7 +700,7 @@ impl Trusted {
             }
             self.roots.push(Verified { bytes, value: new });
         }
-        bail!("plus de {MAX_ROTATIONS} rotations de racine d'un coup")
+        bail!("more than {MAX_ROTATIONS} root rotations at once")
     }
 
     /// Le catalogue : la dernière version de chaque paquet. Le registre
@@ -711,7 +711,7 @@ impl Trusted {
             return Vec::new();
         };
         let name = if self.root().name.is_empty() {
-            "Registre".to_string()
+            "Registry".to_string()
         } else {
             self.root().name.clone()
         };
@@ -763,7 +763,7 @@ fn load_delegated(
     let meta = snapshot
         .meta
         .get(&file)
-        .ok_or_else(|| anyhow::anyhow!("snapshot.json n'annonce pas {file}"))?;
+        .ok_or_else(|| anyhow::anyhow!("snapshot.json does not list {file}"))?;
     let keys = RoleKeys {
         keyids: r.keyids.clone(),
         threshold: r.threshold,
@@ -772,7 +772,7 @@ fn load_delegated(
     check_expiry(&file, v.value.expires, now)?;
     ensure!(
         v.value.delegations.is_none(),
-        "{file} : une délégation ne délègue pas"
+        "{file}: a delegation does not delegate"
     );
     for (path, t) in &v.value.targets {
         check_target(path, t)?;
@@ -797,7 +797,7 @@ fn load_targets(
     if let Some(old) = old {
         ensure!(
             meta.version >= old.value.version,
-            "{path} recule : retour en arrière refusé"
+            "{path} goes back: rollback refused"
         );
         if old.value.version == meta.version
             && old.bytes.len() as u64 == meta.length
@@ -808,12 +808,12 @@ fn load_targets(
             return Ok(old.clone());
         }
     }
-    ensure!(meta.length <= MAX_META, "{path} trop gros");
+    ensure!(meta.length <= MAX_META, "{path} too big");
     let bytes = fetch_exact(fetch, path, meta)?;
     let t: Targets = verify(&bytes, ROLE_TARGETS, keys, role)?;
     ensure!(
         t.version == meta.version,
-        "{path} v{} au lieu de v{}",
+        "{path} v{} instead of v{}",
         t.version,
         meta.version
     );
@@ -823,7 +823,7 @@ fn load_targets(
 /// Une clé privée tirée au hasard.
 pub fn generate_key() -> anyhow::Result<ed25519_dalek::SigningKey> {
     let mut seed = [0u8; 32];
-    getrandom::fill(&mut seed).map_err(|e| anyhow::anyhow!("hasard indisponible : {e}"))?;
+    getrandom::fill(&mut seed).map_err(|e| anyhow::anyhow!("randomness unavailable: {e}"))?;
     Ok(ed25519_dalek::SigningKey::from_bytes(&seed))
 }
 
