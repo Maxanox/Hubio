@@ -334,7 +334,14 @@ impl Projector {
                     Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),
                     other => other.clone(),
                 };
-                if let Some(reply) = result.get("Ok") {
+                if is_compaction(&op) {
+                    // Le résumé du contexte n'est pas une réponse à
+                    // l'utilisateur : une ligne dans le fil, sans le texte.
+                    kinds.push(EventKind::Custom {
+                        name: "context_compacted".into(),
+                        value: json!({"op": op, "ok": result.get("Ok").is_some()}),
+                    });
+                } else if let Some(reply) = result.get("Ok") {
                     let text: String = reply["message"]["parts"]
                         .as_array()
                         .into_iter()
@@ -437,6 +444,14 @@ impl Projector {
             RunStatus::Running
         };
     }
+}
+
+/// L'op d'un appel de résumé de la boucle (`<tâche>.<tour>.compact<n>`,
+/// voir `hubio-agent::context`).
+fn is_compaction(op: &str) -> bool {
+    op.split('.')
+        .nth(2)
+        .is_some_and(|rank| rank.starts_with("compact"))
 }
 
 fn denied_result(call_id: String, reason: String) -> EventKind {

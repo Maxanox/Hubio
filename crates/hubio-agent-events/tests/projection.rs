@@ -274,3 +274,44 @@ fn a_lifted_label_reaches_the_client() {
     assert_eq!(custom[0].0, "label_removed");
     assert_eq!(custom[0].1["reason"], "rien de sensible");
 }
+
+/// Le résumé du contexte (op `<tâche>.<tour>.compact<n>`) donne une ligne
+/// `context_compacted`, jamais un message de l'agent : son texte ne doit pas
+/// passer pour une réponse dans la conversation d'un hub.
+#[test]
+fn a_context_summary_is_not_a_message() {
+    let reply = "{\"Ok\":{\"message\":{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"Notes internes.\"}]},\"stop\":\"end\",\"usage\":{\"input_tokens\":5,\"output_tokens\":2},\"model\":\"m\",\"location\":\"local\"}}";
+    let items = [
+        (
+            "task_created",
+            json!({"description": "Range", "budget": 3, "agent": "org.hubio.file-sorter"}),
+        ),
+        (
+            "model_called",
+            json!({"op": "7.9.compact0", "request": "{}", "location": "local", "reserved": {"turns": 1, "tokens": 100}}),
+        ),
+        (
+            "model_returned",
+            json!({"op": "7.9.compact0", "result": reply, "spent": {"turns": 1, "tokens": 7}}),
+        ),
+    ];
+    let journal: Vec<TaskEvent> = items
+        .into_iter()
+        .enumerate()
+        .map(|(i, (kind, body))| TaskEvent {
+            seq: 1 + i as u64,
+            ts_ms: i as u64,
+            task: 7,
+            kind: kind.into(),
+            op: None,
+            body,
+        })
+        .collect();
+    let events = project(&journal);
+    let t = types(&events);
+    assert!(!t.contains(&"text_message_content".into()), "{t:?}");
+    assert!(events.iter().any(|e| matches!(
+        &e.kind,
+        EventKind::Custom { name, value } if name == "context_compacted" && value["ok"] == true
+    )));
+}

@@ -24,4 +24,7 @@ endpoint = "unix:/run/hubio-llama/llama.sock"
 model = "default"
 tiers = ["small", "default", "large"]
 location = "local"
+# Fenêtre du modèle (le --ctx-size de llama-server) : les agents compactent
+# leur conversation à 75 % de cette taille. `compact_at = <tokens>` règle un
+# autre seuil (comme les 400k de Claude Code pour une fenêtre de 1M).
 context_window = 8192

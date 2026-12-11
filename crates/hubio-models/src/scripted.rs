@@ -45,8 +45,8 @@ use std::sync::Mutex;
 use serde::Deserialize;
 
 use crate::{
-    BoxFuture, ChatReply, ChatRequest, Message, ModelError, ModelInfo, ModelProvider, Part, Role,
-    StopReason, Usage,
+    BoxFuture, ChatReply, ChatRequest, ContextLimits, Message, ModelError, ModelInfo,
+    ModelProvider, Part, Role, StopReason, Usage,
 };
 
 #[derive(Debug, Clone, Deserialize)]
@@ -69,6 +69,9 @@ pub struct ScriptedReply {
     error: Option<String>,
     #[serde(default)]
     retryable: bool,
+    /// Avec `error` : un refus « contexte trop long ».
+    #[serde(default)]
+    context_exceeded: bool,
     #[serde(default)]
     for_tool: Option<String>,
     #[serde(default)]
@@ -234,6 +237,7 @@ impl ModelProvider for Scripted {
                         output_tokens: 0,
                         cost_micro: 0,
                     }),
+                    context_exceeded: reply.context_exceeded,
                 });
             }
             let mut parts = Vec::new();
@@ -268,6 +272,10 @@ impl ModelProvider for Scripted {
                 usage,
                 model: self.info[0].id.clone(),
                 location: self.info[0].location,
+                context: ContextLimits {
+                    window: self.info[0].context_window,
+                    compact_at: self.info[0].compact_at,
+                },
             })
         })
     }
@@ -286,6 +294,7 @@ mod tests {
             tiers: vec![Tier::Small],
             location: Location::Local,
             context_window: 0,
+            compact_at: 0,
             tools: true,
             price_in: 0,
             price_out: 0,
@@ -322,6 +331,7 @@ text = "rangeur 2"
             tiers: vec![Tier::Small],
             location: Location::Local,
             context_window: 0,
+            compact_at: 0,
             tools: true,
             price_in: 0,
             price_out: 0,

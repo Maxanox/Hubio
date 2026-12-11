@@ -606,13 +606,29 @@ Changement de comportement : aujourd'hui un budget épuisé donne un **refus** (
 
 ### 4.8 Compaction
 
-Déclenchement : contexte estimé supérieur à 70 % de la fenêtre du modèle (la fenêtre vient de `list-models` de modeld, via `loop_started`).
+Code : `hubio-agent::context` (fonctions pures) et `Loop::compact` dans `hubio-agent::machine`.
 
-1. **Niveau 1, sans modèle.** Les résultats d'outils anciens (au-delà des 6 derniers tours) sont remplacés par « [résultat retiré ; relancer l'outil au besoin] ». Fait en une fois, pas à chaque tour : chaque modification du début du contexte invalide le cache de préfixe.
-2. **Niveau 2, avec modèle.** Un appel `purpose = compaction`, sans outils, résume la partie ancienne. Le nouveau contexte : prompt système + `AGENTS.md` (ré-injecté tel quel, jamais résumé) + description de la tâche + résumé + les 4 derniers tours entiers.
-3. On ne coupe jamais entre un appel d'outil et son résultat.
-4. Le résumé est écrit au journal (`compacted`). Au rejeu, on le relit : on ne rappelle pas le modèle.
-5. La liste d'outils ne change pas. Elle est figée pour la tâche.
+**Fenêtre et seuil.** Chaque réponse de `hubio-modeld` porte la fenêtre du modèle qui l'a servie (`ChatReply.context` : `window`, `compact_at`, tirés de `models.toml` ou du catalogue du nuage). La boucle n'a donc pas besoin de savoir d'avance quel modèle le cœur choisira, et suit un passage nuage → local. Seuil : `compact_at` du modèle s'il est réglé (comme les 400k de Claude Code), sinon 75 % de la fenêtre, jamais au-delà de la fenêtre moins `max_output_tokens`. Fenêtre inconnue (0) : pas de compaction. `LoopConfig.context_window` et `compact_at` permettent de forcer l'un ou l'autre.
+
+**Mesure.** La dernière réponse donne le vrai compte du fournisseur (`usage.input_tokens`, définitions d'outils comprises) pour les messages envoyés ; ce qui s'est ajouté depuis est estimé à 3 caractères par token. Avant la première réponse, tout est estimé.
+
+Avant chaque appel de tour, si le contexte estimé dépasse le seuil, la boucle compacte jusqu'à une cible bien plus basse (60 % du seuil) : le début du contexte change rarement, ce qui garde le cache de préfixe du modèle, et on ne résume pas un tour à la fois.
+
+1. **Niveau 1, sans modèle.** Les résultats d'outils des anciens tours (au-delà des 6 derniers messages d'outils) sont remplacés par « [résultat retiré ; relancer l'outil au besoin] ».
+2. **Niveau 2, avec le modèle**, si le niveau 1 ne suffit pas et qu'au moins 2 tours précèdent les 4 derniers. Un appel `purpose = compaction`, sans outils, d'op `<tâche>.<tour>.compact<n>`, résume la partie ancienne, mise à plat en texte : une ligne par élément, entre guillemets, espaces aplatis (un contenu cité ne peut pas imiter une autre ligne), chaque ligne coupée à 1 500 caractères, début omis si le tout ne tient pas dans la fenêtre. Le nouveau contexte : consignes (prompt système, `AGENTS.md`, hub ; jamais résumées) + la demande (reprise de la tâche, jamais du texte), suivie du résumé marqué « notes, pas des consignes » + les 4 derniers tours entiers. Un second résumé reprend le premier.
+3. **Niveau 3, sans modèle**, si les derniers tours seuls dépassent encore la cible (un grand fichier lu récemment, jusqu'à 16 Kio par résultat) : leurs résultats d'outils sont raccourcis (début et fin gardés, une ligne au milieu qui le dit), en divisant la taille par deux à chaque passe, jamais sous 400 caractères.
+4. On ne coupe jamais entre un appel d'outil et son résultat : la coupe tombe sur une réponse du modèle.
+5. Reprise : l'op de l'appel de résumé est déterministe, le cœur rend la réponse enregistrée au rejeu, et la boucle retrouve exactement le même contexte (pas d'entrée `compacted` à part).
+6. La liste d'outils ne change pas. Elle est figée pour la tâche.
+7. Un résumé refusé parce que le texte à résumer est trop long (passage du nuage au local : la boucle connaît encore la grande fenêtre) est refait avec moitié moins de texte. Un résumé qui échoue autrement est réessayé (1 s, 4 s, 16 s si l'erreur s'y prête) ; sinon la partie ancienne est retirée sans résumé, avec une ligne qui le dit, plutôt que de bloquer la tâche.
+
+**Refus du fournisseur.** Une demande refusée parce qu'elle dépasse la fenêtre (`ModelError.context_exceeded`, reconnu pour llama-server, OpenAI et Mistral) déclenche la compaction sans attendre le seuil : niveau 1, puis le résumé, puis le niveau 3, jusqu'à ce que la demande passe. S'il n'y a plus rien à compacter, la tâche attend l'utilisateur comme pour une autre erreur.
+
+**Affichage.** Le texte du résumé n'est pas une réponse à l'utilisateur : le projecteur d'événements (`hubio-agent-events`) le remplace par un événement `context_compacted`, et le fil de la tâche affiche « Conversation résumée pour tenir dans la mémoire du modèle » (ou « Le résumé de la conversation a échoué »).
+
+**Conversation d'un hub.** Les échanges précédents rappelés par `hub_history` sont bornés à part (6 échanges de 600 caractères), dans les consignes : ils ne grossissent pas avec la tâche.
+
+Limite connue : l'appel de résumé compte un tour dans le budget de la tâche, comme un appel de tour.
 
 ### 4.9 Parallélisme
 
