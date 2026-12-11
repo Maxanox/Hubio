@@ -418,9 +418,7 @@ impl Core {
                 if let Some(op) = self.models.ops.get_mut(&(id, r.op)) {
                     // Bloc expiré : l'appel est fini, sa réponse perdue.
                     op.result = Some(result.unwrap_or_else(|| {
-                        Err(ModelError::before_send(
-                            "answer expired (retention time)",
-                        ))
+                        Err(ModelError::before_send("answer expired (retention time)"))
                     }));
                 }
             }

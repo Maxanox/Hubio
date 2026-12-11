@@ -316,9 +316,7 @@ impl Core {
 
     fn user_dir(&self) -> anyhow::Result<PathBuf> {
         self.user_agents.clone().ok_or_else(|| {
-            anyhow::anyhow!(
-                "no folder for the user's agents (hubiod --user-agents)"
-            )
+            anyhow::anyhow!("no folder for the user's agents (hubiod --user-agents)")
         })
     }
 

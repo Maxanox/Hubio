@@ -759,10 +759,7 @@ impl WebViewDelegate for ViewDelegate {
             {
                 return;
             }
-            eprintln!(
-                "hubio-shell: web app, load refused: {}",
-                short_url(&url)
-            );
+            eprintln!("hubio-shell: web app, load refused: {}", short_url(&url));
             if request.is_for_main_frame {
                 // Un lien vers un autre site : 204, Servo abandonne la
                 // navigation et la page reste (un 403 remplacerait l'app
@@ -975,9 +972,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 state.home.borrow_mut().take();
                 state.apps_context.borrow_mut().take();
                 if Rc::strong_count(&state) > 1 {
-                    eprintln!(
-                        "hubio-shell: state still referenced, Servo shutdown not guaranteed"
-                    );
+                    eprintln!("hubio-shell: state still referenced, Servo shutdown not guaranteed");
                 }
                 drop(state);
             }

@@ -333,10 +333,7 @@ impl Tool for FsMove {
         let (from, to_dir, name) = Self::paths(args)?;
         let home = ctx.home();
         if !home.symlink_metadata(from.relative())?.is_file() {
-            return Err(ToolError::Failed(format!(
-                "{} is not a file",
-                from.tilde()
-            )));
+            return Err(ToolError::Failed(format!("{} is not a file", from.tilde())));
         }
         home.create_dir_all(to_dir.relative())?;
         let target = free_name(ctx, &to_dir, &name)?;
@@ -510,10 +507,7 @@ impl Tool for FsSave {
                 home.copy(path.relative(), home, backup.relative())?;
             }
             Ok(_) => {
-                return Err(ToolError::Failed(format!(
-                    "{} is not a file",
-                    path.tilde()
-                )));
+                return Err(ToolError::Failed(format!("{} is not a file", path.tilde())));
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -623,10 +617,7 @@ impl Tool for FsTrash {
         }
         let home = ctx.home();
         if !home.symlink_metadata(path.relative())?.is_file() {
-            return Err(ToolError::Failed(format!(
-                "{} is not a file",
-                path.tilde()
-            )));
+            return Err(ToolError::Failed(format!("{} is not a file", path.tilde())));
         }
         home.create_dir_all(trash.relative())?;
         let name = path

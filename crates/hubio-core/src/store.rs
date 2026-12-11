@@ -148,14 +148,16 @@ impl Core {
     }
 
     fn store_ready(&self) -> anyhow::Result<(&Trusted, &PathBuf, &PathBuf)> {
-        let trusted =
-            self.store.trusted.as_ref().ok_or_else(|| {
-                anyhow::anyhow!("the Store is not set up (hubiod --store-root)")
-            })?;
-        let socket =
-            self.store.stored.as_ref().ok_or_else(|| {
-                anyhow::anyhow!("the core has no hubio-stored (hubiod --stored)")
-            })?;
+        let trusted = self
+            .store
+            .trusted
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("the Store is not set up (hubiod --store-root)"))?;
+        let socket = self
+            .store
+            .stored
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("the core has no hubio-stored (hubiod --stored)"))?;
         let dir = self.store.dir.as_ref().expect("ouvert avec la racine");
         Ok((trusted, socket, dir))
     }

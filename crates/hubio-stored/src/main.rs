@@ -179,17 +179,12 @@ fn main() -> anyhow::Result<()> {
     let mut registry: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        let mut value = || {
-            args.next()
-                .with_context(|| format!("{arg} needs a value"))
-        };
+        let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
         match arg.as_str() {
             "--socket" => socket = Some(value()?.into()),
             "--registry" => registry = Some(value()?),
             "-h" | "--help" => {
-                println!(
-                    "hubio-stored --socket PATH --registry https://host/path/|file:/folder"
-                );
+                println!("hubio-stored --socket PATH --registry https://host/path/|file:/folder");
                 return Ok(());
             }
             other => bail!("unknown argument: {other}"),

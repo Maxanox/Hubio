@@ -760,10 +760,7 @@ impl Loop {
                         .skip(index + 1)
                         .filter(|s| s.result.is_none() && !s.read_only)
                     {
-                        s.result = Some((
-                            "not run: the previous action was denied".into(),
-                            true,
-                        ));
+                        s.result = Some(("not run: the previous action was denied".into(), true));
                     }
                 }
                 (format!("denied: {reason}"), true)

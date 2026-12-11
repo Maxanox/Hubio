@@ -641,9 +641,7 @@ impl Bridge {
         // Une app Web s'ouvre sur son site, une fois ses droits approuvés.
         if let Some(start) = manifest.web_start().map(str::to_owned) {
             if hub.is_some() || open.is_some() {
-                return Err(format!(
-                    "{id} is a web app: it does not open in a hub"
-                ));
+                return Err(format!("{id} is a web app: it does not open in a hub"));
             }
             let Role::Home { core, .. } = &self.role else {
                 return Err("only the home screen opens apps".into());
@@ -665,9 +663,7 @@ impl Bridge {
                 return Err(format!("invalid hub identifier: {hub}"));
             }
             if manifest.hub.is_none() {
-                return Err(format!(
-                    "{id} cannot be a view in a hub (no [hub] table)"
-                ));
+                return Err(format!("{id} cannot be a view in a hub (no [hub] table)"));
             }
             // L'adresse le dit à la page, pour l'affichage ; le droit vient du
             // pont de la vue, créé avec ce hub.

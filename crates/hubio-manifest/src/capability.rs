@@ -22,9 +22,7 @@ pub struct Capability {
 pub enum CapabilityError {
     #[error("capability “{0}”: the form type:scope:action is required")]
     Shape(String),
-    #[error(
-        "capability “{0}”: type and action only take [a-z0-9-] (or * for the action)"
-    )]
+    #[error("capability “{0}”: type and action only take [a-z0-9-] (or * for the action)")]
     Charset(String),
     #[error("capability “{0}”: the scope is empty")]
     EmptyScope(String),

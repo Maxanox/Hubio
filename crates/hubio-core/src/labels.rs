@@ -288,10 +288,7 @@ pub fn route(
         return Ok(Location::Local);
     }
     if labels.untrusted {
-        Err(
-            "private task that read untrusted content: the cloud model is denied"
-                .into(),
-        )
+        Err("private task that read untrusted content: the cloud model is denied".into())
     } else {
         Err("private task and no local model: lift the task's “private” label (relabel_task) to allow the cloud".into())
     }
