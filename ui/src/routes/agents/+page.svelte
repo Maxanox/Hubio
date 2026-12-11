@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+	import { parametres } from '#lib/navigation.js';
 	import { onMount } from 'svelte';
 	import { core, type AuditEntry, type Component, type PendingRequest, type Task } from '#lib';
 	import Tasks from '#lib/components/Tasks.svelte';
@@ -7,7 +9,7 @@
 	import PageBar from '#lib/components/PageBar.svelte';
 
 	// Depuis l'accueil, « Confier à un agent » arrive ici avec la tâche à remplir.
-	const proposee = new URLSearchParams(location.search).get('tache') ?? '';
+	const proposee = parametres().get('tache') ?? '';
 
 	let status = $state('…');
 	let tasks: Task[] = $state([]);
@@ -56,8 +58,8 @@
 
 <div class="hb-page">
 	<PageBar title="Activité" note={status}>
-		<a class="hb-btn" href="/components">Composants</a>
-		<a class="hb-btn" href="/agents/manage">Gérer les agents</a>
+		<a class="hb-btn" href={resolve('/components')}>Composants</a>
+		<a class="hb-btn" href={resolve('/agents/manage')}>Gérer les agents</a>
 	</PageBar>
 
 	<div class="hb-body side-right">

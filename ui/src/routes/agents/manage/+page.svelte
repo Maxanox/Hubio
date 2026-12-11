@@ -3,6 +3,8 @@
 	// les modifier, les supprimer. Les agents du système se consultent et se
 	// dupliquent ; seuls ceux de l'utilisateur se modifient. Le cœur vérifie
 	// tout (crates/hubio-core/src/agents.rs) : cette page affiche ses erreurs.
+	import { resolve } from '$app/paths';
+	import { parametres } from '#lib/navigation.js';
 	import { onMount } from 'svelte';
 	import {
 		core,
@@ -46,7 +48,7 @@
 
 	let agents: ComponentView[] = $state([]);
 	let outils: ToolInfo[] = $state([]);
-	let choisi: string | null = $state(new URLSearchParams(location.search).get('id'));
+	let choisi: string | null = $state(parametres().get('id'));
 	let detail: ComponentDetails | null = $state(null);
 	// Le formulaire : null = consultation ; sinon création (id null) ou modification.
 	let form: (AgentDraft & { id: string | null }) | null = $state(null);
@@ -225,7 +227,7 @@
 
 <div class="hb-page">
 	<PageBar title="Agents" note="Les voir, en créer, les modifier.">
-		<a class="hb-btn quiet" href="/components">Tous les composants</a>
+		<a class="hb-btn quiet" href={resolve('/components')}>Tous les composants</a>
 		<button class="hb-btn primary" onclick={nouveau}>
 			<PlusIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Nouvel agent
 		</button>

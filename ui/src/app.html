@@ -4,6 +4,23 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>Hubio</title>
+		<script>
+			// Servo 0.8 n'expose pas IntersectionObserver (derrière une
+			// préférence). Le routeur de SvelteKit en crée un au démarrage (pour
+			// précharger les liens visibles) : sans lui, il plantait avant de
+			// prendre la main sur les liens, et chaque lien rechargeait toute
+			// l'interface. Une version qui n'observe rien suffit.
+			if (!('IntersectionObserver' in window)) {
+				window.IntersectionObserver = class {
+					observe() {}
+					unobserve() {}
+					disconnect() {}
+					takeRecords() {
+						return [];
+					}
+				};
+			}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body>

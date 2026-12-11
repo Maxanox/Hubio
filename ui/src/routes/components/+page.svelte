@@ -6,6 +6,8 @@
 	// services du système, que le cœur sonde sans les gérer (ils viennent avec
 	// l'image). Le cœur vérifie tout (crates/hubio-core/src/components.rs) :
 	// la page affiche ses erreurs.
+	import { resolve } from '$app/paths';
+	import { parametres } from '#lib/navigation.js';
 	import { onMount } from 'svelte';
 	import {
 		core,
@@ -49,9 +51,9 @@
 	let vue = $state<ComponentsOverview | null>(null);
 	// Ce qui est montré à droite : un composant, les services du système, ou
 	// le formulaire d'installation.
-	let choisi: string | null = $state(new URLSearchParams(location.search).get('id'));
+	let choisi: string | null = $state(parametres().get('id'));
 	let panneau: 'composant' | 'systeme' | 'installer' = $state(
-		new URLSearchParams(location.search).get('id') ? 'composant' : 'systeme'
+		parametres().get('id') ? 'composant' : 'systeme'
 	);
 	let source = $state('~/');
 	let erreur = $state('');
@@ -315,7 +317,7 @@
 							</button>
 						{/if}
 						{#if c.kind === 'agent'}
-							<a class="hb-btn" href={`/agents/manage?id=${encodeURIComponent(c.id)}`}>
+							<a class="hb-btn" href={resolve('/agents/manage') + '?id=' + encodeURIComponent(c.id)}>
 								<PencilIcon class="size-3.5" color={ink.text} />
 								{c.origin === 'user' ? 'Modifier' : 'Instructions'}
 							</a>

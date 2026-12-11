@@ -4,24 +4,31 @@
 	// tout le reste (sa vue, dans le même moteur, avec sa portée normale), et
 	// la barre d'intention en bas, centrée sous la colonne que l'app déclare
 	// (Notes : sous l'éditeur, pas sous liste + éditeur).
+	import { resolve } from '$app/paths';
+	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { page } from '$app/state';
+	import { parametres } from '#lib/navigation.js';
 	import { core, findView, shell, type AppInfo, type Component, type SystemInfo, type WindowInfo } from '#lib';
 	import { ink } from '#lib/palette.js';
+	import { memo } from '#lib/memo.js';
 	import TopBar from '#lib/components/home/TopBar.svelte';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import IntentionBar from '#lib/components/home/IntentionBar.svelte';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 
-	const id = $derived(page.url.searchParams.get('id') ?? '');
+	const id = $derived(parametres().get('id') ?? '');
 
 	let now = $state(new Date());
-	let system: SystemInfo | null = $state(null);
-	let components: Component[] = $state([]);
-	let app: AppInfo | null = $state(null);
+	// Démarre sur les dernières données lues (memo) : la barre et le nom de
+	// l'app s'affichent tout de suite, le cœur confirme ensuite.
+	let system: SystemInfo | null = $state(memo.system);
+	let components: Component[] = $state(memo.components);
+	let app: AppInfo | null = $state(memo.apps.find((x) => x.id === parametres().get('id')) ?? null);
+	// Pas les fenêtres du memo : une vue vue « derrière » depuis l'accueil
+	// passerait un instant pour cachée.
 	let windows: WindowInfo[] = $state([]);
-	let running = $state(0);
-	let pending = $state(0);
+	let running = $state(memo.tasks.filter((x) => x.state === 'running').length);
+	let pending = $state(memo.pending.length);
 	let erreur = $state('');
 	let note = $state('');
 	let lancement = 0;
@@ -68,7 +75,7 @@
 	async function versGalerie(event: MouseEvent) {
 		event.preventDefault();
 		await shell.home().catch(() => {});
-		location.assign('/apps');
+		goto(resolve('/apps'));
 	}
 
 	async function envoyer(texte: string) {
@@ -106,7 +113,7 @@
 			.then((a) => {
 				app = a.find((x) => x.id === id) ?? null;
 				if (!app) erreur = `App inconnue : ${id}`;
-				else if (!app.approved) location.assign('/apps');
+				else if (!app.approved) goto(resolve('/apps'));
 				return !!app?.approved;
 			})
 			.catch((e) => {
@@ -136,7 +143,7 @@
 
 <div class="page">
 	<TopBar {now} {system} {running} {pending}>
-		<a class="miette" href="/apps" onclick={versGalerie}>Apps</a>
+		<a class="miette" href={resolve('/apps')} onclick={versGalerie}>Apps</a>
 		<ChevronRightIcon class="size-3.5" color={ink.faint} />
 		{#if id}<AppIcon {id} kind="app" size="xs" />{/if}
 		<span class="nom">{app?.name ?? id}</span>

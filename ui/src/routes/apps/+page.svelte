@@ -5,9 +5,12 @@
 	// tâches). Toucher une app l'ouvre seule, en plein écran (/app), avec sa
 	// portée normale. Une pastille marque les apps qui savent aussi servir de
 	// vue dans un hub (table [hub] de leur manifeste).
+	import { resolve } from '$app/paths';
+	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { core, shell, type AppInfo, type Component, type SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.js';
+	import { memo } from '#lib/memo.js';
 	import TopBar from '#lib/components/home/TopBar.svelte';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import AppRights from '#lib/components/home/AppRights.svelte';
@@ -21,11 +24,13 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 
 	let now = $state(new Date());
-	let system: SystemInfo | null = $state(null);
-	let components: Component[] = $state([]);
-	let apps: AppInfo[] = $state([]);
-	let running = $state(0);
-	let pending = $state(0);
+	// Au montage, les dernières données lues (memo, préchauffé au démarrage) :
+	// la galerie s'affiche remplie dès le passage depuis les hubs.
+	let system: SystemInfo | null = $state(memo.system);
+	let components: Component[] = $state(memo.components);
+	let apps: AppInfo[] = $state(memo.apps);
+	let running = $state(memo.tasks.filter((x) => x.state === 'running').length);
+	let pending = $state(memo.pending.length);
 	let filtre = $state('');
 	let rechercheActive = $state(false);
 	let erreur = $state('');
@@ -55,10 +60,10 @@
 
 	/** Les pages du système, en tuiles de la marque (le seul dégradé). */
 	const systeme = [
-		{ href: '/agents/manage', label: 'Agents', icone: BotIcon },
-		{ href: '/components', label: 'Composants', icone: BlocksIcon },
-		{ href: '/settings', label: 'Réglages', icone: SettingsIcon },
-		{ href: '/agents', label: 'Activité', icone: HistoryIcon }
+		{ href: resolve('/agents/manage'), label: 'Agents', icone: BotIcon },
+		{ href: resolve('/components'), label: 'Composants', icone: BlocksIcon },
+		{ href: resolve('/settings'), label: 'Réglages', icone: SettingsIcon },
+		{ href: resolve('/agents'), label: 'Activité', icone: HistoryIcon }
 	];
 	const systemeVisible = $derived(
 		systeme.filter((s) => !filtre.trim() || sansAccents(s.label).includes(sansAccents(filtre.trim())))
@@ -69,7 +74,7 @@
 			droitsDe = a.id;
 			return;
 		}
-		location.assign('/app?id=' + encodeURIComponent(a.id));
+		goto(resolve('/app') + '?id=' + encodeURIComponent(a.id));
 	}
 
 	function creer() {
@@ -82,7 +87,7 @@
 		try {
 			await core.createTask(texte, 10, hubio.id);
 			// La réponse de Hubio arrive dans la conversation de l'accueil.
-			location.assign('/');
+			goto(resolve('/'));
 		} catch (e) {
 			note = (e as Error).message;
 		}
@@ -91,6 +96,9 @@
 	async function rafraichir() {
 		try {
 			const [a, t, p] = await Promise.all([core.listApps(), core.listTasks(), core.listPending()]);
+			memo.apps = a;
+			memo.tasks = t;
+			memo.pending = p;
 			if (JSON.stringify(a) !== JSON.stringify(apps)) apps = a;
 			running = t.filter((x) => x.state === 'running').length;
 			pending = p.length;
@@ -111,11 +119,11 @@
 	onMount(() => {
 		core
 			.listComponents()
-			.then((c) => (components = c))
+			.then((c) => (components = memo.components = c))
 			.catch((e) => (erreur = (e as Error).message));
 		shell
 			.system()
-			.then((s) => (system = s))
+			.then((s) => (system = memo.system = s))
 			.catch(() => {});
 		// Une app ouverte seule laissée devant (Ctrl+Alt+H ramène ici) : la galerie passe devant.
 		shell.home().catch(() => {});
@@ -220,7 +228,7 @@
 		app={appDroits}
 		agentName={nom}
 		onclose={() => (droitsDe = null)}
-		onopen={(a) => location.assign('/app?id=' + encodeURIComponent(a.id))}
+		onopen={(a) => goto(resolve('/app') + '?id=' + encodeURIComponent(a.id))}
 		onchange={rafraichir}
 	/>
 {/if}

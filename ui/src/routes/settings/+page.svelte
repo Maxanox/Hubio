@@ -4,6 +4,7 @@
 	// cœur (crates/hubio-core/src/settings.rs) : il garde la préférence et
 	// relaie la clé à hubio-modeld, seul à la conserver. La page ne relit
 	// jamais la clé : seulement ses 4 derniers caractères.
+	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { core, type CloudProvider, type ModelPreferences, type Settings } from '#lib';
 	import PageBar from '#lib/components/PageBar.svelte';
@@ -133,7 +134,7 @@
 				</button>
 			{/each}
 			<!-- Les apps, agents et services se gèrent sur leur propre page. -->
-			<a class="hb-row" href="/components">
+			<a class="hb-row" href={resolve('/components')}>
 				<BlocksIcon class="size-4" color={ink.muted} />
 				<span class="hb-row-title">Composants</span>
 			</a>

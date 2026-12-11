@@ -15,6 +15,7 @@
 <script lang="ts">
 	// L'agent natif : il accueille, on lui parle, il lance des threads. Les
 	// derniers échanges s'affichent au-dessus du champ de saisie.
+	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import AppIcon from './AppIcon.svelte';
 	import HubioMark from './HubioMark.svelte';
@@ -132,7 +133,7 @@
 					<span class="aide"><AppIcon id={h.id} kind="agent" size="xs" /> {h.name}</span>
 				{/each}
 			{/if}
-			<a class="gerer" href="/agents/manage" title="Voir, créer et modifier les agents">
+			<a class="gerer" href={resolve('/agents/manage')} title="Voir, créer et modifier les agents">
 				<Settings2Icon class="size-3.5" color={ink.faint} /> Gérer les agents
 			</a>
 		</p>

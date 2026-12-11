@@ -22,7 +22,12 @@ sous `hubio://theme/hubio.css`. Règles pour une page ou un composant :
   latéral (`hb-side`) ;
 - des lignes sans cadre pour les listes, une carte (`hb-card`) seulement pour
   ce qui demande de l'attention ;
-- on tutoie l'utilisateur.
+- on tutoie l'utilisateur ;
+- un lien vers une page se construit avec `resolve('/apps')` de `$app/paths`
+  (routeur par fragment, voir `vite.config.ts`) et on navigue avec `goto`,
+  jamais `href="/apps"` ni `location.assign`, qui rechargeraient toute
+  l'interface ; un `#ancre` ne sert plus d'ancre (`voirThreads` dans
+  `src/lib/navigation.ts` fait défiler à la main).
 
 Deux écarts de Servo sont contournés, voir
 `src/lib/servo-compat.ts` et `docs/essai-servo.md`.
