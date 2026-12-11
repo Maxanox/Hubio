@@ -80,7 +80,7 @@ class Session {
 	/** La conversation avec Hubio hors de tout hub (celle d'un hub est sur sa page). */
 	demandes = $derived(
 		this.tasks
-			.filter((t) => this.hubio && t.agent === this.hubio.id && !t.hub && t.parent === undefined)
+			.filter((t) => this.hubio && t.agent === this.hubio.id && t.parent === undefined)
 			.filter((t) => t.id > (this.marques[''] ?? 0))
 			.sort((a, b) => a.id - b.id)
 			.slice(-ECHANGES)

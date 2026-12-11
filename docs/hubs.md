@@ -134,7 +134,7 @@ La page d'un hub (`/hub?id=<id>`) :
 | Onglets | **Vue d'ensemble**, puis une ressource par onglet (fichier, dossier, note, app, vue ; les agents n'ont pas d'onglet), « + » pour en ranger une ; à droite **Threads**, **Activité** (le journal d'audit du hub) et **Ranger** |
 | Vue d'ensemble | Des blocs sur tout l'écran, dans une grille (voir plus bas) |
 | Accords sur place | Une demande d'accord d'une tâche du hub s'affiche **sur la ressource qu'elle touche**, en pointillés ambre : Autoriser, Dans ce hub (`for_hub`), Voir (le fil du thread), Refuser. Une pastille ambre marque l'onglet de la ressource, et un rappel « N choses attendent ton accord dans ce hub » flotte au-dessus de la barre d'intention |
-| Barre d'intention | Flottante en bas : « Demande quelque chose dans ce hub… ». Elle déplie au-dessus d'elle la **conversation du hub** (Échap la replie) ou se garde ouverte en colonne à droite |
+| Barre d'intention | Flottante en bas : « Demande quelque chose à Hubio, dans « nom du hub »… ». Elle déplie au-dessus d'elle la **conversation avec Hubio**, la même que partout (Échap la replie) ou se garde ouverte en colonne à droite |
 | Onglet d'une app | L'app s'ouvre dans la zone sous les onglets, dans le même moteur (sa propre vue, isolée) ; la barre d'intention reste visible dessous, la conversation se range à droite le temps de l'app. Le clavier suit le dernier clic : un clic dans la barre d'intention lui donne la frappe sans cacher l'app. Une app qui sait servir de vue dans un hub s'y ouvre **comme vue du hub** (étape 3) ; un onglet de note s'ouvre dans Notes, la note seule ; un onglet de fichier ou de dossier montre son aperçu en pleine page |
 
 ![La page d'un hub rendue par Servo : les blocs, un accord en pointillés sur le dossier Notes, le rappel et la barre d'intention](img/hub-accords-sur-place-servo-2026-12-10.webp)
@@ -179,20 +179,25 @@ lecture passe par la racine des données (`cap-std`) : un lien symbolique ne
 sort pas de `~`. Pas d'aperçu d'un chemin caché (`~/.ssh/…`), même rangé
 dans le hub.
 
-### La conversation du hub
+### Une seule conversation avec Hubio, aussi dans un hub
 
-Chaque message de la barre d'intention est une tâche de Hubio dans le hub
-(`create_task` avec `hub`) : le cœur la garde, et les threads qu'elle lance
-en héritent. Pour que ce soit une seule conversation, `hubio-agent-run`
-demande au cœur l'historique du hub (`hub_history {task}`, méthode
-d'agent) et le rappelle à Hubio dans ses consignes : l'identifiant du hub et
-ses six derniers échanges dans ce hub (la demande et le résumé rendu à la
-fin de la tâche, mis sur une ligne, coupés à 600 caractères et présentés
-comme des données citées). C'est le cœur qui décide de ce qui est rendu :
+Décision de Maxence du 11 décembre 2026 : un hub n'a pas sa propre
+conversation. Le champ de la page d'un hub est celui de Hubio, le même que
+partout (même historique, même texte en cours, même « /clear »). Une demande
+faite depuis un hub est une tâche de Hubio qui porte ce hub (`create_task`
+avec `hub`) : les threads qu'elle lance en héritent, et c'est tout ce que le
+hub change.
+
+Pour que ce soit une conversation continue, `hubio-agent-run` demande au
+cœur l'historique (`hub_history {task}`, méthode d'agent) et le rappelle à
+Hubio dans ses consignes : ses six derniers échanges, d'où qu'ils aient été
+faits (la demande et le résumé rendu à la fin de la tâche, mis sur une
+ligne, coupés à 600 caractères et présentés comme des données citées), et
+le hub d'où vient la demande en cours s'il y en a un. C'est le cœur qui décide de ce qui est rendu :
 
 - la réponse d'une tâche non fiable, ou dont l'utilisateur a levé
-  l'étiquette « non fiable », n'est pas rendue (seulement la demande) : un
-  hub ne doit pas devenir un canal d'injection ;
+  l'étiquette « non fiable », n'est pas rendue (seulement la demande) : la
+  conversation ne doit pas devenir un canal d'injection ;
 - les étiquettes des réponses rendues passent à la tâche qui les reçoit
   (événement `labels_added`, journalisé) : une réponse privée garde la
   tâche sur la machine.

@@ -12,14 +12,12 @@
 	import { resolve } from '$app/paths';
 	import { parametres, voirThreads } from '#lib/navigation.js';
 	import { memo } from '#lib/memo.js';
-	import { enFile, session } from '#lib/session.svelte.js';
+	import { session } from '#lib/session.svelte.js';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import {
-		applyEvent,
 		core,
-		newThread,
 		shell,
 		type AuditEntry,
 		type Component,
@@ -27,13 +25,11 @@
 		type Resolution,
 		type SystemInfo,
 		type Task,
-		type Thread,
 		type AppInfo,
 		type LaunchIn,
 		type WindowInfo,
 		findView
 	} from '#lib';
-	import { activite } from '#lib/activite.js';
 	import {
 		blocksOf,
 		hubs,
@@ -100,7 +96,6 @@
 	let windows: WindowInfo[] = $state([]);
 	let previews: Record<string, Preview> = $state({});
 	let audit: AuditEntry[] = $state([]);
-	let fils: Record<number, Thread> = $state({});
 	let erreur = $state('');
 
 	let tab = $state<HubTab>({ kind: 'overview' });
@@ -140,47 +135,14 @@
 	const hubio = $derived(
 		components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
 	);
-	const vivante = (t: Task) => t.state === 'running' || t.state === 'suspended';
 
 	const parts = $derived(splitHubTasks(id, tasks, hubio?.id));
 	const enAttente = $derived(pendingOf(id, tasks, pending));
-	const attendent = $derived(new Set(enAttente.map((p) => p.task)));
 	const blocks = $derived(hub ? blocksOf(hub) : []);
 
-	/** Le dernier message de Hubio dans le fil d'une tâche. */
-	function derniereReponse(fil?: Thread): string {
-		if (!fil) return '';
-		for (let i = fil.items.length - 1; i >= 0; i--) {
-			const item = fil.items[i];
-			if (item.item === 'message' && fil.messages[item.id]?.role === 'assistant') {
-				return fil.messages[item.id].text;
-			}
-		}
-		return '';
-	}
-
-	/** Les échanges montrés (et lus) : les vingt derniers. */
-	const recents = $derived(
-		// Ce que « /clear » a effacé n'est plus montré (le cœur garde la marque).
-		parts.conversation.filter((t) => t.id > (session.marques[id] ?? 0)).slice(-20)
-	);
-	const exchanges: Exchange[] = $derived(
-		recents
-			// Un réveil où Hubio a choisi de se taire n'est plus montré une fois fini.
-			.filter((t) => !(t.silent && !vivante(t)))
-			.map((t) => ({
-			task: t,
-			reply: derniereReponse(fils[t.id]),
-			working: vivante(t),
-			activity: vivante(t) ? activite(fils[t.id]) : undefined,
-			since: fils[t.id]?.since,
-			model: fils[t.id]?.model,
-			error: fils[t.id]?.error,
-			queued: enFile(tasks, t),
-			threads: tasks.filter((c) => c.parent === t.id),
-			wake: t.wake ? tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
-		}))
-	);
+	// La conversation est celle de Hubio, la même partout (#lib/session) :
+	// une demande faite ici porte seulement ce hub comme contexte.
+	const exchanges: Exchange[] = $derived(session.exchanges);
 
 	// ---- Accords sur place ------------------------------------------------
 	// Chaque demande va au premier bloc qui montre ce qu'elle touche : le
@@ -212,25 +174,6 @@
 	);
 
 	// ---- Données ------------------------------------------------------------
-
-	async function lireFils() {
-		for (const t of recents) {
-			const connu = fils[t.id];
-			if (connu && !vivante(t) && connu.state?.status === t.state) continue;
-			const fil = connu ?? newThread();
-			try {
-				for (;;) {
-					const p = await core.taskStream(t.id, fil.last);
-					for (const e of p.events) applyEvent(fil, e);
-					fil.last = p.last;
-					if (p.events.length === 0) break;
-				}
-				fils[t.id] = fil;
-			} catch {
-				fils[t.id] = newThread();
-			}
-		}
-	}
 
 	let dernierApercu = 0;
 	async function lireApercus(force = false) {
@@ -301,7 +244,7 @@
 			mesurerBoite();
 			fermerVuesPerimees();
 			if (!appInfos) chargerApps();
-			await Promise.all([lireFils(), lireApercus()]);
+			await lireApercus();
 			if (tab.kind === 'activity') await lireActivite();
 		} catch (e) {
 			const msg = (e as Error).message;
@@ -337,18 +280,11 @@
 		agir(() => core.resolve(request, decision));
 
 	/** Une commande tapée dans la conversation du hub (#lib/commandes). */
-	function commande(nom: string) {
-		if (nom === 'clear') session.effacer(id);
-		else if (nom === 'stop') {
-			const enCours = exchanges.find((e) => e.working && !e.queued);
-			if (enCours) agir(() => core.cancelTask(enCours.task.id));
-		}
-	}
-
 	async function demander(texte: string) {
 		if (!hubio) return;
 		conversationOuverte = true;
 		await agir(() => hubs.ask(id, hubio!.id, texte));
+		session.rafraichir();
 	}
 
 	async function ajouter(m: HubMember): Promise<string | void> {
@@ -569,7 +505,6 @@
 		untrack(() => {
 			hub = null;
 			previews = {};
-			fils = {};
 			for (const k of Object.keys(vu)) delete vu[k];
 			tab = { kind: 'overview' };
 			arranging = false;
@@ -861,13 +796,14 @@
 			<!-- Une seule conversation : flottante ou épinglée, seul son placement
 			     change (le champ garde le focus et le texte tapé). -->
 			<HubConversation
+				bind:texte={session.brouillon}
 				hubName={hub.name}
 				{exchanges}
 				available={!!hubio}
 				open={conversationOuverte || epinglee}
 				pinned={epinglee}
-				waiting={attendent}
-				accords={enAttente}
+				waiting={session.attendent}
+				accords={session.pending}
 				mentionnables={() =>
 					(hub?.members ?? [])
 						.filter((m) => m.kind === 'file' || m.kind === 'note')
@@ -884,9 +820,9 @@
 				onopen={ouvrirConversation}
 				onclose={() => (conversationOuverte = false)}
 				onpin={epingler}
-				oncommand={commande}
+				oncommand={session.commande}
 				modele={session.modele}
-				onstop={(t) => agir(() => core.cancelTask(t))}
+				onstop={session.arreter}
 				centre={boite}
 			/>
 		</div>
