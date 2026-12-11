@@ -42,6 +42,12 @@ class Session {
 	/** La conversation dépliée au-dessus de la barre d'intention (hors de l'accueil). */
 	ouverte = $state(false);
 	erreur = $state('');
+	/** Le texte en cours de saisie pour Hubio : le même dans tous ses champs. */
+	brouillon = $state('');
+	/** La boîte du contenu de la page (en pixels), où se centre la barre flottante. */
+	centre: { x: number; width: number } | null = $state(null);
+	/** Met le curseur dans le champ de la conversation (posé par elle quand elle est montée). */
+	focus: () => void = () => {};
 
 	/** L'agent natif : l'orchestrateur, celui qui peut déléguer. */
 	hubio = $derived(

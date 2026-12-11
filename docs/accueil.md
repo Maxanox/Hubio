@@ -85,8 +85,10 @@ Passer de Hubs à Apps ne recrée donc que la page sous la barre. La
 conversation hors hub est la même partout : à l'accueil elle est dans la
 page (les trois derniers échanges), dans la galerie des apps et dans une app
 ouverte seule elle se déplie au-dessus de la barre d'intention dès qu'on y
-met le curseur (`HubioConversation.svelte`), et reste dépliée d'une page à
-l'autre. Devant une app, elle se range en colonne à droite (un panneau
+met le curseur (`HubioConversation.svelte`, montée par le layout : elle
+n'est pas recréée de la galerie à une app). Un clic ailleurs ou Échap la
+replie. Le texte en cours de saisie est le même dans tous les champs de
+Hubio, accueil compris (`session.brouillon`). Devant une app, elle se range en colonne à droite (un panneau
 flottant passerait sous la vue de l'app). Un hub garde sa propre
 conversation ([hubs.md](hubs.md)).
 

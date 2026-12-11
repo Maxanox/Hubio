@@ -162,6 +162,7 @@
 					available={!!hubio}
 					agentName={nom}
 					onsend={session.demander}
+					bind:texte={session.brouillon}
 					onthread={(id) => (ouvert = id)}
 				/>
 				<HubGrid {hubs} attente={attenteParHub} oncreate={creerHub} />
