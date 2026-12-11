@@ -90,15 +90,19 @@
 		cle = '';
 	}
 
+	// Le formulaire du nuage diffère-t-il de ce qui est enregistré ?
+	const nuageModifie = $derived(
+		cle.trim() !== '' || fournisseur !== (cloud?.provider ?? '') || modele !== (cloud?.model ?? '')
+	);
+	const nomFournisseur = (id: string) => fournisseurs.find((p) => p.id === id)?.name ?? id;
+
 	async function enregistrer() {
 		occupe = true;
 		erreur = '';
 		message = '';
 		try {
 			const change: Parameters<typeof core.setSettings>[0] = { models: prefs };
-			const nuageChange =
-				cle.trim() !== '' || fournisseur !== (cloud?.provider ?? '') || modele !== (cloud?.model ?? '');
-			if (nuageChange && settings?.cloud) {
+			if (nuageModifie && settings?.cloud) {
 				change.cloud = { provider: fournisseur, model: modele };
 				if (cle.trim() !== '') change.cloud.api_key = cle.trim();
 			}
@@ -113,13 +117,19 @@
 		}
 	}
 
+	// Tester ce qui est à l'écran : enregistrer d'abord si le formulaire a
+	// changé (sinon on testerait l'ancien fournisseur).
 	async function tester() {
+		if (nuageModifie) {
+			await enregistrer();
+			if (erreur) return;
+		}
 		occupe = true;
 		erreur = '';
 		message = '';
 		try {
 			const r = await core.testCloud();
-			message = `${r.model} a répondu : la clé marche.`;
+			message = `${nomFournisseur(cloud?.provider ?? '')} (${r.model}) a répondu : la clé marche.`;
 		} catch (e) {
 			erreur = String(e);
 		} finally {
@@ -353,8 +363,12 @@
 
 						<div class="flex flex-wrap gap-2">
 							<button class="hb-btn primary" onclick={enregistrer} disabled={occupe}>Enregistrer</button>
+							{#if pret || (choisi && cle.trim() !== '')}
+								<button class="hb-btn" onclick={tester} disabled={occupe}>
+									{nuageModifie ? 'Enregistrer et tester' : 'Tester la clé'}
+								</button>
+							{/if}
 							{#if pret}
-								<button class="hb-btn" onclick={tester} disabled={occupe}>Tester la clé</button>
 								<button class="hb-btn quiet" onclick={oublier} disabled={occupe}>Oublier la clé</button>
 							{/if}
 						</div>
