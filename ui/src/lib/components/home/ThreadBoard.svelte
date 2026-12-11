@@ -50,7 +50,13 @@
 
 	const etat = (t: Task): string => {
 		if (t.state === 'suspended')
-			return t.suspended === 'budget' ? 'budget épuisé' : t.suspended === 'paused' ? 'en pause' : 'attend ton accord';
+			return t.suspended === 'budget'
+				? 'budget épuisé'
+				: t.suspended === 'paused'
+					? 'en pause'
+					: t.questions?.some((q) => q.choice === undefined)
+						? 'attend ta réponse'
+						: 'attend ton accord';
 		return { running: 'en cours', done: 'terminé', cancelled: 'arrêté', failed: 'en échec' }[t.state];
 	};
 

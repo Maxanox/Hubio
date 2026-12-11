@@ -359,6 +359,33 @@ pub struct TodoItem {
     pub status: TodoStatus,
 }
 
+/// Un choix proposé à l'utilisateur dans une question d'agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionOption {
+    pub label: String,
+    /// Ce qui se passe si l'utilisateur le choisit.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
+/// Une question qu'un agent pose à l'utilisateur (`ask_user`), avec ses
+/// choix. Du texte de l'agent : montré tel quel, il ne donne aucun droit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    /// Son numéro, dans la même suite que les demandes d'accord.
+    pub request: u64,
+    /// L'appel d'outil qui l'a posée.
+    pub op: String,
+    pub question: String,
+    pub options: Vec<QuestionOption>,
+    /// Le choix que l'agent conseille (rang dans `options`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended: Option<u32>,
+    /// Le choix de l'utilisateur, une fois fait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<u32>,
+}
+
 /// Réglages de l'interface (page Réglages). Le cœur ne fait que les garder :
 /// c'est l'interface qui les applique.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

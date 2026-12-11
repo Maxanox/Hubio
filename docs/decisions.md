@@ -296,6 +296,14 @@ avant le prototype ».
     outil dans ce cas. Le cœur la garde sur la tâche et dans le fil
     (`state_delta`). Voir [evenements-agents.md](evenements-agents.md).
 
+26. **Les questions d'un agent** (demandé par Maxence le 11 décembre 2026 :
+    des propositions A, B, C, dont seule la retenue reste visible). Un
+    agent pose une question avec l'outil `ask_user`, deux à quatre choix.
+    Même régime que `todo_write` : ni capability, ni action au budget. La
+    tâche attend la réponse, que seul l'utilisateur peut donner
+    (`answer_question`). Une question n'est jamais un accord : une action
+    passe toujours par la politique, quelle que soit la réponse.
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

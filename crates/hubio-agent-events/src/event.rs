@@ -243,4 +243,8 @@ pub struct TaskView {
     /// La liste de tâches publiée par l'agent (`todo_write`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todo: Vec<hubio_protocol::model::TodoItem>,
+    /// Les questions posées à l'utilisateur (`ask_user`), avec leur
+    /// réponse une fois donnée.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<hubio_protocol::model::Question>,
 }

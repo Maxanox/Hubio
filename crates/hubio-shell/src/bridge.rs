@@ -55,6 +55,7 @@ pub const UI_METHODS: &[&str] = &[
     "undo_task",
     "list_pending",
     "resolve",
+    "answer_question",
     "request_status",
     "audit_tail",
     "get_component",

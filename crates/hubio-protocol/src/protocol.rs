@@ -447,6 +447,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         decision: Option<Resolution>,
     },
+    /// L'utilisateur répond à la question d'un agent (`ask_user`) :
+    /// `choice` est le rang du choix retenu.
+    AnswerQuestion {
+        request: RequestId,
+        choice: u32,
+    },
     /// Un composant rend compte d'une action faite (ou ratée) après autorisation.
     Report {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -695,6 +701,7 @@ impl Request {
             Request::RequestStatus { .. } => "request_status",
             Request::ListPending => "list_pending",
             Request::Resolve { .. } => "resolve",
+            Request::AnswerQuestion { .. } => "answer_question",
             Request::Report { .. } => "report",
             Request::AuditTail { .. } => "audit_tail",
             Request::GetComponent { .. } => "get_component",
@@ -744,6 +751,7 @@ impl Request {
             | Request::ListTasks
             | Request::ListPending
             | Request::Resolve { .. }
+            | Request::AnswerQuestion { .. }
             | Request::TaskEvents { .. }
             | Request::TaskStream { .. }
             | Request::RelabelTask { .. }

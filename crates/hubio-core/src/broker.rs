@@ -31,6 +31,7 @@ use std::sync::Arc;
 use hubio_manifest::{Capability, ComponentId, Manifest};
 use hubio_tools::agent::{AgentChange, AgentRef, AgentSpec, CREATE_TOOL, DELETE_TOOL, UPDATE_TOOL};
 use hubio_tools::app::{APP_CATALOG_TOOL, APP_CREATE_TOOL};
+use hubio_tools::ask::{ASK_TOOL, Ask, MAX_QUESTIONS};
 use hubio_tools::component::{
     ComponentRef, DELETE_TOOL as C_DELETE, DISABLE_TOOL as C_DISABLE, ENABLE_TOOL as C_ENABLE,
     INSTALL_TOOL as C_INSTALL, InstallArgs, LIST_TOOL as C_LIST,
@@ -348,6 +349,7 @@ impl Core {
         // Dire où l'on en est : offert à tout agent.
         if !wanted.is_empty() {
             wanted.push(TODO_TOOL.to_owned());
+            wanted.push(ASK_TOOL.to_owned());
         }
         self.broker
             .registry
@@ -500,7 +502,10 @@ impl Core {
             };
             let items = todo.items();
             if self.task(task)?.todo != items {
-                self.emit(task, "todo_updated", json!({"items": items}))?;
+                // Du texte de l'agent sur le travail de l'utilisateur : dans
+                // un bloc, comme les arguments d'un outil.
+                let blob = self.journal.put_blob(&serde_json::to_string(&items)?)?;
+                self.emit(task, "todo_updated", json!({"items": blob_ref(&blob)}))?;
             }
             return reply(ToolState::Done {
                 output: ToolOutput {
@@ -510,6 +515,58 @@ impl Core {
                     labels: Labels::default(),
                 },
             });
+        }
+        // Une question à l'utilisateur : elle ne sort pas de la tâche non
+        // plus. La tâche attend la réponse (`answer_question`) ; le même
+        // `op`, rappelé, rend alors le choix retenu.
+        if name == ASK_TOOL {
+            let ask = match Ask::parse(&arguments) {
+                Ok(ask) => ask,
+                Err(e) => {
+                    return reply(ToolState::Invalid {
+                        message: e.to_string(),
+                    });
+                }
+            };
+            let t = self.task(task)?;
+            if let Some(q) = t.questions.iter().find(|q| q.op == op) {
+                return match q.choice.and_then(|c| q.options.get(c as usize)) {
+                    Some(option) => reply(ToolState::Done {
+                        output: ToolOutput {
+                            content: json!({"choice": option.label, "index": q.choice}).to_string(),
+                            is_error: false,
+                            truncated: false,
+                            labels: Labels::default(),
+                        },
+                    }),
+                    None => reply(ToolState::Pending {
+                        request: q.request,
+                        reason: q.question.clone(),
+                    }),
+                };
+            }
+            if t.questions.len() >= MAX_QUESTIONS {
+                return reply(ToolState::Invalid {
+                    message: format!("{MAX_QUESTIONS} questions au plus par tâche"),
+                });
+            }
+            let question = hubio_protocol::model::Question {
+                request: self.next_request,
+                op,
+                question: ask.question.trim().to_owned(),
+                options: ask.options(),
+                recommended: ask.recommended,
+                choice: None,
+            };
+            let request = question.request;
+            let reason = question.question.clone();
+            let blob = self.journal.put_blob(&serde_json::to_string(&question)?)?;
+            self.emit(
+                task,
+                "question_asked",
+                json!({"request": request, "question": blob_ref(&blob)}),
+            )?;
+            return reply(ToolState::Pending { request, reason });
         }
         let tool = self.broker.registry.get(&name).expect("validé");
         let required = if name == PLAN_TOOL {
@@ -615,6 +672,46 @@ impl Core {
                 reply(ToolState::Denied { request, reason })
             }
         }
+    }
+
+    /// L'utilisateur répond à une question d'agent (`ask_user`). Sa réponse
+    /// est de confiance : ce sont ses mots, pas un contenu lu.
+    pub(crate) fn answer_question(
+        &mut self,
+        request: RequestId,
+        choice: u32,
+    ) -> anyhow::Result<Value> {
+        let (task, label) = self
+            .tasks
+            .values()
+            .find_map(|t| {
+                t.questions
+                    .iter()
+                    .find(|q| q.request == request)
+                    .map(|q| (t, q))
+            })
+            .ok_or_else(|| anyhow::anyhow!("question {request} inconnue"))
+            .and_then(|(t, q)| {
+                anyhow::ensure!(
+                    q.choice.is_none(),
+                    "la question {request} a déjà sa réponse"
+                );
+                anyhow::ensure!(!t.state.is_terminal(), "la tâche {} est arrêtée", t.id);
+                let option = q.options.get(choice as usize).ok_or_else(|| {
+                    anyhow::anyhow!("la question {request} n'a pas de choix {choice}")
+                })?;
+                Ok((t.id, option.label.clone()))
+            })?;
+        self.emit(
+            task,
+            "question_answered",
+            json!({"request": request, "choice": choice}),
+        )?;
+        self.audit(
+            "user",
+            json!({"type": "question_answered", "request": request, "task": task, "choice": choice}),
+        )?;
+        Ok(json!({"request": request, "choice": choice, "label": label}))
     }
 
     /// Les capabilities d'un plan : celles de toutes ses étapes, après avoir
@@ -1317,12 +1414,83 @@ mod tests {
         assert_eq!(call(&mut core, "3", deux)["status"], "invalid");
 
         // Le fil la porte dans l'état de la tâche.
-        let events = core.events.get(&task).unwrap();
-        let mut projector = hubio_agent_events::Projector::new();
-        for e in events {
-            projector.push(e);
-        }
-        assert_eq!(projector.view().unwrap().todo.len(), 3);
+        let stream = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "task_stream", "params": {"task": task, "after": 0, "limit": 200, "timeout_ms": 0}}),
+        );
+        let stream = stream["events"].to_string();
+        assert!(
+            stream.contains("/todo") && stream.contains("Conclure"),
+            "{stream}"
+        );
+        // Le texte est dans un bloc, pas dans le corps de l'événement.
+        let raw = serde_json::to_string(core.events.get(&task).unwrap()).unwrap();
+        assert!(!raw.contains("Conclure"));
+    }
+
+    /// Un agent pose une question : la tâche attend, l'utilisateur choisit,
+    /// le même appel rend alors le choix. Rien ne passe par la politique.
+    #[test]
+    fn an_agent_asks_the_user_a_question() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let task = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Range mes photos", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let ask = json!({
+            "question": "Comment ranger les photos ?",
+            "options": [
+                {"label": "Par année", "detail": "Un dossier par année."},
+                {"label": "Par lieu"}
+            ],
+            "recommended": 0
+        });
+        let call = |core: &mut Core| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": task, "op": "q1", "name": ASK_TOOL, "arguments": ask, "reason": "choix de l'utilisateur"}}),
+            )
+        };
+        let pending = call(&mut core);
+        assert_eq!(pending["status"], "pending", "{pending}");
+        let request = pending["request"].as_u64().unwrap();
+        let t = core.task(task).unwrap();
+        assert_eq!(t.state, crate::core::TaskState::Suspended);
+        assert_eq!(t.questions.len(), 1);
+        assert_eq!(t.used, 0, "la question ne coûte pas d'action");
+        // Rappelé avant la réponse : toujours en attente, pas de doublon.
+        assert_eq!(call(&mut core)["status"], "pending");
+        assert_eq!(core.task(task).unwrap().questions.len(), 1);
+
+        // Un agent ne répond pas à la place de l'utilisateur ; un choix hors liste est refusé.
+        let answer = |choice: u32| json!({"method": "answer_question", "params": {"request": request, "choice": choice}});
+        let refused = core.handle_as(&hubio, serde_json::from_value(answer(1)).unwrap());
+        assert!(!refused.ok);
+        let refused = core.handle_as(&Peer::User, serde_json::from_value(answer(7)).unwrap());
+        assert!(!refused.ok);
+
+        run(&mut core, &Peer::User, answer(1));
+        let t = core.task(task).unwrap();
+        assert_eq!(t.state, crate::core::TaskState::Running);
+        assert_eq!(t.questions[0].choice, Some(1));
+        let done = call(&mut core);
+        assert_eq!(done["status"], "done", "{done}");
+        assert!(
+            done["output"]["content"]
+                .as_str()
+                .unwrap()
+                .contains("Par lieu")
+        );
+        // Une seule réponse par question.
+        let again = core.handle_as(&Peer::User, serde_json::from_value(answer(0)).unwrap());
+        assert!(!again.ok);
     }
 
     /// L'orchestrateur liste les agents et lance un thread : une tâche
@@ -1743,6 +1911,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         assert_eq!(
             names,
             [
+                "ask_user",
                 "fs_read",
                 "markdown_outline",
                 "text_slug",

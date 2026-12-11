@@ -56,6 +56,8 @@ export interface Task {
   labels: Labels;
   /** La liste de tâches publiée par l'agent (outil todo_write). */
   todo?: import('./agent-events.js').TodoItem[];
+  /** Les questions posées à l'utilisateur (outil ask_user) et leurs réponses. */
+  questions?: import('./agent-events.js').Question[];
   /** Le premier chemin non fiable touché. */
   untrusted_from?: string;
   /** Le plan approuvé en vigueur. */
@@ -342,6 +344,9 @@ export const core = {
   listPending: () => call<PendingRequest[]>("list_pending"),
   resolve: (request: number, decision: Resolution) =>
     call<RequestState>("resolve", { request, decision }),
+  /** Répondre à la question d'un agent : `choice` est le rang du choix. */
+  answerQuestion: (request: number, choice: number) =>
+    call<{ request: number; choice: number; label: string }>("answer_question", { request, choice }),
   auditTail: (limit: number) => call<AuditEntry[]>("audit_tail", { limit }),
   /** Gérer ses agents (voir crates/hubio-core/src/agents.rs). */
   getComponent: (id: string) => call<ComponentDetails>("get_component", { id }),

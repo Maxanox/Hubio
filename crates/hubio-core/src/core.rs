@@ -147,6 +147,9 @@ pub struct Task {
     /// La liste de tâches publiée par l'agent (`todo_write`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub todo: Vec<hubio_protocol::model::TodoItem>,
+    /// Les questions posées à l'utilisateur (`ask_user`) et leurs réponses.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<hubio_protocol::model::Question>,
 }
 
 /// Un plan approuvé par l'utilisateur : chaque étape couvre un seul appel,
@@ -717,6 +720,7 @@ impl Core {
                         model_location: None,
                         tools: None,
                         todo: Vec::new(),
+                        questions: Vec::new(),
                         plan: None,
                     },
                 );
@@ -821,8 +825,38 @@ impl Core {
                     task.untrusted_from = None;
                 }
             }
+            "question_asked" => {
+                let request: RequestId = serde_json::from_value(body["request"].clone())?;
+                self.next_request = self.next_request.max(request + 1);
+                // Bloc effacé (durée de conservation) : la question n'est plus montrée.
+                if let Some(q) = self
+                    .journal
+                    .render(&body["question"])
+                    .as_str()
+                    .and_then(|s| serde_json::from_str::<hubio_protocol::model::Question>(s).ok())
+                {
+                    self.task_mut(id)?.questions.push(q);
+                }
+            }
+            "question_answered" => {
+                let request: RequestId = serde_json::from_value(body["request"].clone())?;
+                let choice: u32 = serde_json::from_value(body["choice"].clone())?;
+                if let Some(q) = self
+                    .task_mut(id)?
+                    .questions
+                    .iter_mut()
+                    .find(|q| q.request == request)
+                {
+                    q.choice = Some(choice);
+                }
+            }
             "todo_updated" => {
-                self.task_mut(id)?.todo = serde_json::from_value(body["items"].clone())?;
+                self.task_mut(id)?.todo = self
+                    .journal
+                    .render(&body["items"])
+                    .as_str()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .unwrap_or_default();
             }
             "suspended" => self.task_mut(id)?.paused = true,
             "resumed" => self.task_mut(id)?.paused = false,
@@ -868,6 +902,8 @@ impl Core {
         let Some(task) = self.tasks.get_mut(&id) else {
             return;
         };
+        // Une question sans réponse fait attendre la tâche comme un accord.
+        let waiting = waiting || task.questions.iter().any(|q| q.choice.is_none());
         task.last = task.last.max(seq);
         task.budget = task.limits.actions;
         task.used = task.spent.actions.saturating_add(task.reserved.actions);
@@ -1189,6 +1225,9 @@ impl Core {
                     Resolution::Deny
                 });
                 Response::ok(self.resolve(Self::actor(peer).to_owned(), request, decision)?)
+            }
+            Request::AnswerQuestion { request, choice } => {
+                Response::ok(self.answer_question(request, choice)?)
             }
             Request::Report {
                 component,

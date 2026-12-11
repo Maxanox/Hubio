@@ -12,6 +12,27 @@
 # dépendent de ce que l'utilisateur a demandé, et une conversation peut être
 # rejouée autant de fois qu'on veut.
 #
+# Une question à l'utilisateur (outil ask_user) : « Propose-moi un
+# week-end ». Hubio propose trois choix, attend la réponse, puis conclut.
+[[reply]]
+for_tool = "task_delegate"
+step = 0
+when = ["week-end", "weekend"]
+text = "J'ai besoin de savoir ce qui te ferait plaisir."
+[[reply.tool_call]]
+name = "ask_user"
+arguments = '''{"question": "Quel genre de week-end ?", "options": [
+  {"label": "La mer", "detail": "Deux jours à Étretat, falaises et fruits de mer."},
+  {"label": "La montagne", "detail": "Une randonnée dans le Vercors, nuit en refuge."},
+  {"label": "Une ville", "detail": "Lyon à pied, traboules et bouchons."}
+], "recommended": 0}'''
+
+[[reply]]
+for_tool = "task_delegate"
+step = 1
+when = ["week-end", "weekend"]
+text = "C'est noté, je pars là-dessus (modèle simulé de la démo : il pose la question mais ne sait pas en faire plus)."
+
 # 0. Gérer les agents (outil agent_create, après l'accord de l'utilisateur).
 # Le modèle simulé ne sait créer qu'un exemple : le conteur de blagues.
 [[reply]]

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import TodoCard from './TodoCard.svelte';
+	import ChoiceCard from './ChoiceCard.svelte';
 	// Le fil d'une tâche : le protocole d’événements des agents (agent-events.ts), lu par
 	// `task_stream` et replié par `applyEvent`. Relu chaque seconde tant que
 	// la tâche n'est pas finie.
@@ -103,6 +104,9 @@
 			</li>
 		{:else if item.item === 'todo'}
 			<li class="list-none"><TodoCard items={item.items} frozen={!vivant || item !== derniereTodo} /></li>
+		{:else if item.item === 'question'}
+			{@const q = thread.state?.questions?.find((q) => q.request === item.request)}
+			{#if q}<li class="list-none"><ChoiceCard question={q} frozen={!vivant} onanswered={poll} /></li>{/if}
 		{:else if item.item === 'approval'}
 			{@const a = thread.approvals[item.request]}
 			<li>

@@ -10,6 +10,7 @@
 	import type { NameOf } from '#lib/hubs.js';
 	import HubioMark from '../home/HubioMark.svelte';
 	import TodoCard from '../TodoCard.svelte';
+	import ChoiceCard from '../ChoiceCard.svelte';
 	import Activite from '../Activite.svelte';
 	import Reponse from '../Reponse.svelte';
 	import ThreadNote from '../ThreadNote.svelte';
@@ -136,11 +137,20 @@
 							<div class="flex min-w-0 flex-1 flex-col gap-2">
 								{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 								{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} />{/if}
+								{#each [ex.task, ...ex.threads] as t (t.id)}
+									{#each t.questions ?? [] as q (q.request)}
+										<ChoiceCard
+											question={q}
+											title={t.id === ex.task.id ? undefined : t.description}
+											frozen={['done', 'cancelled', 'failed'].includes(t.state)}
+										/>
+									{/each}
+								{/each}
 								{#if waiting.has(ex.task.id)}
 									{#each accords.filter((a) => a.task === ex.task.id) as a (a.request)}
 										<AccordRow request={a} {agentName} {onresolve} onopen={onthread} />
 									{/each}
-								{:else if ex.working}
+								{:else if ex.working && !ex.task.questions?.some((q) => q.choice === undefined)}
 									<Activite label={ex.activity ?? 'Hubio travaille'} />
 								{:else if !ex.reply && ex.task.state === 'failed'}
 									<p class="echec">Hubio n'a pas pu répondre.</p>
