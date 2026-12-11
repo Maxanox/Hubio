@@ -2,11 +2,8 @@
 	// Le texte d'une réponse d'agent, rendu en Markdown (svelte-streamdown :
 	// il supporte un texte encore incomplet, qui arrive par morceaux).
 	import { Streamdown, type Extension } from 'svelte-streamdown';
-	import { resolve } from '$app/paths';
-	import { ink } from '#lib/palette.js';
-	import LayersIcon from '@lucide/svelte/icons/layers';
-	import AppWindowIcon from '@lucide/svelte/icons/app-window';
-	import BotIcon from '@lucide/svelte/icons/bot';
+	import { DEBUT_OBJET, NOMS, objetAuDebut } from '#lib/objets.js';
+	import Objet from './Objet.svelte';
 
 	/** Pose son numéro sur chaque élément d'une liste ordonnée. */
 	function numeroter(node: HTMLElement) {
@@ -38,62 +35,38 @@
 		onthread?: (id: number) => void;
 	} = $props();
 
-	// Les objets de l'OS qu'un agent peut citer dans sa réponse : une liste
-	// fermée (un hub, une app, un thread), rendus en pastilles cliquables.
-	//   <Hub id="voyage">Voyage à Lisbonne</Hub>   <App id="org.hubio.notes" />
-	//   <Thread id={12}>Rangement</Thread>
-	// Tout autre nom de balise reste du texte : un agent ne pose pas
-	// d'interface de son cru.
-	const NOMS = ['Hub', 'App', 'Thread'];
-	const OBJET = /^<(Hub|App|Thread)\s+id=(?:"([^"<>]{1,120})"|\{([0-9]{1,12})\})\s*(?:\/>|>([^<]{0,120})<\/\1>)/;
+	// Les objets de l'OS qu'un agent peut citer dans sa réponse : la liste
+	// fermée de #lib/objets.ts, rendue en pastilles. Tout autre nom de
+	// balise reste du texte : un agent ne pose pas d'interface de son cru.
 	const objets: Extension = {
 		name: 'hubio-objet',
 		level: 'inline',
 		start: (src) => {
-			const i = src.search(/<(Hub|App|Thread)\s/);
+			const i = src.search(DEBUT_OBJET);
 			return i < 0 ? undefined : i;
 		},
 		tokenizer(src) {
-			const m = OBJET.exec(src);
-			if (!m) return undefined;
-			return { type: 'hubio-objet', raw: m[0], tag: m[1], id: m[2] ?? m[3], label: (m[4] ?? '').trim() };
+			const o = objetAuDebut(src);
+			return o ? { type: 'hubio-objet', ...o } : undefined;
 		}
 	};
 </script>
-
-{#snippet objet(tag: string, id: string, label: string)}
-	{#if tag === 'Hub'}
-		<a class="objet" href={resolve('/hub') + '?id=' + encodeURIComponent(id)} title="Ouvrir le hub">
-			<LayersIcon class="size-3.5" color={ink.accent} />
-			<span>{label || id}</span>
-		</a>
-	{:else if tag === 'App'}
-		<a class="objet" href={resolve('/app') + '?id=' + encodeURIComponent(id)} title="Ouvrir l'app">
-			<AppWindowIcon class="size-3.5" color={ink.accent} />
-			<span>{label || id}</span>
-		</a>
-	{:else if tag === 'Thread' && onthread && /^[0-9]+$/.test(id)}
-		<button class="objet" onclick={() => onthread(Number(id))} title="Ouvrir le thread">
-			<BotIcon class="size-3.5" color={ink.accent} />
-			<span>{label || `thread ${id}`}</span>
-		</button>
-	{:else}{label}{/if}
-{/snippet}
 
 <div class="reponse-md" use:numeroter>
 	<Streamdown content={texte} baseTheme="shadcn" static={!streaming} extensions={[objets]}>
 		<!-- Dans une phrase : notre extension. -->
 		{#snippet children({ token })}
 			{#if token.type === 'hubio-objet'}
-				{@render objet(String(token.tag), String(token.id), String(token.label ?? ''))}
+				<Objet objet={{ tag: token.tag, id: String(token.id), label: String(token.label ?? '') }} {onthread} />
 			{/if}
 		{/snippet}
 		<!-- Seule sur sa ligne : une balise est un bloc pour svelte-streamdown.
 		     Un nom hors de la liste ne rend que son texte. -->
 		{#snippet mdx({ token, props, children })}
 			{@const id = typeof props?.id === 'string' || typeof props?.id === 'number' ? String(props.id) : ''}
-			{#if NOMS.includes(token.tagName) && id}
-				<p>{@render objet(token.tagName, id, typeof props?.label === 'string' ? props.label : '')}</p>
+			{@const tag = NOMS.find((n) => n === token.tagName)}
+			{#if tag && id}
+				<p><Objet objet={{ tag, id, label: typeof props?.label === 'string' ? props.label : '' }} {onthread} /></p>
 			{:else if children}
 				{@render children()}
 			{/if}
@@ -119,34 +92,7 @@
 		color: var(--hb-text-2);
 		font-variant-numeric: tabular-nums;
 	}
-	/* Un objet de l'OS cité dans la réponse (hub, app, thread) : une
-	   pastille cliquable, dans le fil du texte. */
-	.reponse-md :global(.objet) {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
-		margin: 0 0.0625rem;
-		padding: 0 0.4375rem;
-		border: 1px solid var(--hb-line);
-		border-radius: var(--hb-radius-sm);
-		background: var(--hb-surface);
-		font: inherit;
-		font-size: var(--hb-text-sm);
-		font-weight: 500;
-		line-height: 1.6;
-		color: var(--hb-text);
-		text-decoration: none;
-		vertical-align: baseline;
-		cursor: pointer;
-		transition:
-			background-color var(--hb-motion-1) var(--hb-ease-out),
-			border-color var(--hb-motion-1) var(--hb-ease-out);
-	}
-	.reponse-md :global(.objet:hover) {
-		background: var(--hb-surface-hover);
-		border-color: var(--hb-line-strong);
-	}
-	.reponse-md :global(.objet p) {
+	.reponse-md :global(.hb-object p) {
 		display: inline;
 		margin: 0;
 	}

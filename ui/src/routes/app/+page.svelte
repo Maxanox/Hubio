@@ -8,34 +8,22 @@
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { parametres } from '#lib/navigation.js';
-	import { core, findView, shell, type AppInfo, type Component, type SystemInfo, type WindowInfo } from '#lib';
-	import { ink } from '#lib/palette.js';
+	import { core, findView, shell, type AppInfo, type WindowInfo } from '#lib';
+	import { session } from '#lib/session.svelte.js';
 	import { memo } from '#lib/memo.js';
-	import TopBar from '#lib/components/home/TopBar.svelte';
-	import AppIcon from '#lib/components/home/AppIcon.svelte';
-	import IntentionBar from '#lib/components/home/IntentionBar.svelte';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import HubioConversation from '#lib/components/home/HubioConversation.svelte';
 
 	const id = $derived(parametres().get('id') ?? '');
 
-	let now = $state(new Date());
-	// Démarre sur les dernières données lues (memo) : la barre et le nom de
-	// l'app s'affichent tout de suite, le cœur confirme ensuite.
-	let system: SystemInfo | null = $state(memo.system);
-	let components: Component[] = $state(memo.components);
+	// Démarre sur les dernières données lues (memo) : le nom de l'app
+	// s'affiche tout de suite, le cœur confirme ensuite.
 	let app: AppInfo | null = $state(memo.apps.find((x) => x.id === parametres().get('id')) ?? null);
 	// Pas les fenêtres du memo : une vue vue « derrière » depuis l'accueil
 	// passerait un instant pour cachée.
 	let windows: WindowInfo[] = $state([]);
-	let running = $state(memo.tasks.filter((x) => x.state === 'running').length);
-	let pending = $state(memo.pending.length);
 	let erreur = $state('');
-	let note = $state('');
 	let lancement = 0;
 
-	const hubio = $derived(
-		components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
-	);
 	const vue = $derived(findView(windows, id));
 	/** Ctrl+Alt+H ou le basculeur a fait passer autre chose devant. */
 	const cachee = $derived(!!vue && !vue.focused && Date.now() - lancement > 3000);
@@ -46,12 +34,20 @@
 	function declarerZone() {
 		if (!zone) return;
 		const r = zone.getBoundingClientRect();
-		const rect = { x: r.x, y: r.y, width: r.width, height: Math.max(0, r.height - 88) };
+		// La conversation rangée à droite prend toute la hauteur : plus de barre flottante à éviter.
+		const reserve = session.ouverte ? 0 : 88;
+		const rect = { x: r.x, y: r.y, width: r.width, height: Math.max(0, r.height - reserve) };
 		if (r.width > 0 && JSON.stringify(rect) !== JSON.stringify(viewport)) {
 			viewport = rect;
 			shell.viewport(rect).catch(() => (viewport = null));
 		}
 	}
+
+	// La conversation se déplie ou se replie : la zone de l'app change de taille.
+	$effect(() => {
+		void session.ouverte;
+		setTimeout(declarerZone, 0);
+	});
 
 	const boite = $derived(
 		vue?.content && viewport
@@ -72,29 +68,10 @@
 		}
 	}
 
-	async function versGalerie(event: MouseEvent) {
-		event.preventDefault();
-		await shell.home().catch(() => {});
-		goto(resolve('/apps'));
-	}
-
-	async function envoyer(texte: string) {
-		if (!hubio) return;
-		try {
-			await core.createTask(texte, 10, hubio.id);
-			note = "Envoyé à Hubio : sa réponse t'attend à l'accueil.";
-			setTimeout(() => (note = ''), 6000);
-		} catch (e) {
-			note = (e as Error).message;
-		}
-	}
-
 	async function rafraichir() {
 		try {
-			const [w, t, p] = await Promise.all([shell.windows(), core.listTasks(), core.listPending()]);
+			const w = await shell.windows();
 			if (JSON.stringify(w.windows) !== JSON.stringify(windows)) windows = w.windows;
-			running = t.filter((x) => x.state === 'running').length;
-			pending = p.length;
 			if (erreur.startsWith('Lecture : ')) erreur = '';
 		} catch (e) {
 			erreur = 'Lecture : ' + (e as Error).message;
@@ -103,10 +80,6 @@
 	}
 
 	onMount(() => {
-		core
-			.listComponents()
-			.then((c) => (components = c))
-			.catch(() => {});
 		// L'app ne s'ouvre qu'une fois connue et ses droits approuvés.
 		const pret = core
 			.listApps()
@@ -120,72 +93,60 @@
 				erreur = (e as Error).message;
 				return false;
 			});
-		shell
-			.system()
-			.then((s) => (system = s))
-			.catch(() => {});
 		Promise.all([pret, rafraichir()]).then(([ok]) => {
 			if (ok) ouvrir();
 		});
 		const sondage = setInterval(rafraichir, 1500);
-		const horloge = setInterval(() => {
-			const d = new Date();
-			if (d.getMinutes() !== now.getMinutes()) now = d;
-		}, 1000);
 		window.addEventListener('resize', declarerZone);
 		return () => {
 			clearInterval(sondage);
-			clearInterval(horloge);
 			window.removeEventListener('resize', declarerZone);
 		};
 	});
 </script>
 
 <div class="page">
-	<TopBar {now} {system} {running} {pending}>
-		<a class="miette" href={resolve('/apps')} onclick={versGalerie}>Apps</a>
-		<ChevronRightIcon class="size-3.5" color={ink.faint} />
-		{#if id}<AppIcon {id} kind="app" size="xs" />{/if}
-		<span class="nom">{app?.name ?? id}</span>
-	</TopBar>
+	<div class={['corps', session.ouverte && 'epingle']}>
+		<main class="zone" bind:this={zone}>
+			{#if erreur}
+				<p class="hb-error">{erreur}</p>
+			{:else if cachee}
+				<button class="hb-btn" onclick={ouvrir}>Revenir à {app?.name ?? id}</button>
+			{:else}
+				<p class="hb-hint">{app?.name ?? id} s'ouvre…</p>
+			{/if}
+		</main>
 
-	<main class="zone" bind:this={zone}>
-		{#if erreur}
-			<p class="hb-error">{erreur}</p>
-		{:else if cachee}
-			<button class="hb-btn" onclick={ouvrir}>Revenir à {app?.name ?? id}</button>
-		{:else}
-			<p class="hb-hint">{app?.name ?? id} s'ouvre…</p>
-		{/if}
-	</main>
-
-	<IntentionBar available={!!hubio} centre={boite} {note} onsend={envoyer} />
+		<!-- La même conversation avec Hubio qu'à l'accueil. Dépliée, elle se range
+		     à droite de l'app (un panneau flottant passerait sous sa vue). -->
+		<HubioConversation centre={boite} side />
+	</div>
 </div>
 
 <style>
 	.page {
 		display: flex;
 		flex-direction: column;
-		height: 100vh;
+		box-sizing: border-box;
+		height: 100%;
+		/* La barre système (layout) est posée par-dessus le haut de la page. */
+		padding-top: var(--hb-topbar);
 		color: var(--hb-text);
 		background: var(--hb-bg);
 	}
-	.zone {
+	.corps {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		flex: 1;
+		min-height: 0;
+	}
+	.corps.epingle {
+		grid-template-columns: minmax(0, 1fr) minmax(22rem, 28rem);
+	}
+	.zone {
 		min-height: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-	}
-	.miette {
-		color: var(--hb-text-2);
-		text-decoration: none;
-	}
-	.miette:hover {
-		color: var(--hb-text);
-	}
-	.nom {
-		font-weight: 500;
-		color: var(--hb-text);
 	}
 </style>

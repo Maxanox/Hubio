@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mentions, encoder, type Mentionnable } from '#lib/mentions.js';
 	// La barre d'intention d'un hub et sa conversation continue avec Hubio.
 	// Flottante en bas de l'écran ; elle déplie la conversation au-dessus
 	// d'elle (Échap la replie), ou se garde ouverte en colonne à droite.
@@ -14,6 +15,7 @@
 	import ChoiceCard from '../ChoiceCard.svelte';
 	import Activite from '../Activite.svelte';
 	import Reponse from '../Reponse.svelte';
+	import Demande from '../Demande.svelte';
 	import ThreadNote from '../ThreadNote.svelte';
 	import { ink } from '#lib/palette.js';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
@@ -31,10 +33,13 @@
 		agentName,
 		onsend,
 		onthread,
+		mentionnables = () => [],
 		onresolve,
 		onopen,
 		onclose,
 		onpin,
+		general = false,
+		texte = $bindable(''),
 		centre = null
 	}: {
 		hubName: string;
@@ -49,10 +54,16 @@
 		agentName: NameOf;
 		onsend: (text: string) => void;
 		onthread: (task: number) => void;
+		/** Ce que le hub ajoute au menu des mentions (@) : ses fichiers et notes. */
+		mentionnables?: () => Mentionnable[];
 		onresolve: (request: number, decision: Resolution) => void;
 		onopen: () => void;
 		onclose: () => void;
 		onpin: (pinned: boolean) => void;
+		/** La conversation générale avec Hubio (hors de tout hub : galerie des
+		 *  apps, app ouverte seule). La page décide seule de la ranger à droite. */
+		general?: boolean;
+		texte?: string;
 		/** La boîte du contenu (où l'on lit ou écrit), en pixels de la page :
 		 *  la barre flottante s'y centre, au lieu de toute la largeur. */
 		centre?: { x: number; width: number } | null;
@@ -64,7 +75,6 @@
 			: `left: ${Math.round(centre.x + centre.width / 2)}px; width: min(50rem, ${Math.round(Math.max(centre.width, 416))}px, calc(100vw - 3rem));`
 	);
 
-	let texte = $state('');
 	let saisieActive = $state(false);
 	let champ: HTMLInputElement | undefined = $state();
 	let fil: HTMLElement | undefined = $state();
@@ -73,7 +83,7 @@
 		event.preventDefault();
 		const t = texte.trim();
 		if (!t || !available) return;
-		onsend(t);
+		onsend(encoder(t));
 		texte = '';
 		onopen();
 	}
@@ -91,28 +101,36 @@
 	});
 
 	function clavier(e: KeyboardEvent) {
-		if (e.key === 'Escape' && open && !pinned) {
+		if (e.key === 'Escape' && open && (!pinned || general)) {
 			onclose();
 			champ?.blur();
 		}
 	}
 
-	/** Donne le focus au champ (raccourci de la page). */
+	/** Donne le focus au champ, curseur à la fin (raccourci de la page). */
 	export function focus() {
 		champ?.focus();
+		const n = champ?.value.length ?? 0;
+		champ?.setSelectionRange(n, n);
 	}
+
+	const titre = $derived(general ? 'Conversation avec Hubio' : 'Conversation de ce hub');
 </script>
 
 <svelte:window onkeydown={clavier} />
 
 <div class={['conversation', pinned ? 'epinglee' : 'flottante', open && 'ouverte']} style={placement}>
 	{#if open || pinned}
-		<section class={['panneau', !pinned && 'hb-rise-in']} aria-label="Conversation de ce hub">
+		<section class={['panneau', !pinned && 'hb-rise-in']} aria-label={titre}>
 			<header class="entete">
 				<HubioMark />
-				<span class="titre">Conversation de ce hub</span>
+				<span class="titre">{titre}</span>
 				<span class="flex-1"></span>
-				{#if pinned}
+				{#if general}
+					<button class="hb-btn quiet" onclick={onclose}>
+						Replier{#if !pinned}&nbsp;<span class="hb-kbd">Échap</span>{/if}
+					</button>
+				{:else if pinned}
 					<button class="hb-btn quiet" onclick={() => onpin(false)} title="Revenir à la barre flottante">
 						Détacher
 					</button>
@@ -126,13 +144,17 @@
 			<div class="fil" bind:this={fil}>
 				{#if exchanges.length === 0}
 					<p class="vide">
+						{#if general}
+							Demande quelque chose à Hubio : il répond ici, et la conversation te suit de l'accueil aux apps.
+						{:else}
 						Ce que tu demandes ici reste dans « {hubName} » : Hubio se souvient de la conversation du hub, et
 						les threads qu'il lance y travaillent.
+						{/if}
 					</p>
 				{/if}
 				{#each exchanges as ex (ex.task.id)}
 					<div class="echange hb-enter">
-						{#if !ex.wake}<p class="demande">{ex.task.description}</p>{/if}
+						{#if !ex.wake}<p class="demande"><Demande texte={ex.task.description} {onthread} /></p>{/if}
 						<div class="reponse">
 							<HubioMark />
 							<div class="flex min-w-0 flex-1 flex-col gap-2">
@@ -176,9 +198,14 @@
 		<HubioMark />
 		<input
 			bind:this={champ}
+			use:mentions={{ extra: mentionnables }}
 			bind:value={texte}
-			placeholder={available ? 'Demande quelque chose dans ce hub…' : "L'agent natif n'est pas installé"}
-			aria-label="Message pour Hubio, dans ce hub"
+			placeholder={available
+				? general
+					? 'Demande quelque chose à Hubio…'
+					: 'Demande quelque chose dans ce hub…'
+				: "L'agent natif n'est pas installé"}
+			aria-label={general ? 'Message pour Hubio' : 'Message pour Hubio, dans ce hub'}
 			autocomplete="off"
 			disabled={!available}
 			onfocus={() => {
@@ -291,6 +318,8 @@
 		color: var(--hb-danger);
 	}
 	.saisie {
+		/* Le menu des mentions (@) se pose au-dessus. */
+		position: relative;
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
@@ -312,6 +341,8 @@
 	}
 	.saisie input {
 		flex: 1;
+		/* Toute la hauteur de la barre : un clic n'importe où dedans y met le curseur. */
+		align-self: stretch;
 		min-width: 0;
 		background: transparent;
 		border: 0;

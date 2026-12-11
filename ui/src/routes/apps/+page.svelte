@@ -8,13 +8,13 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { core, shell, type AppInfo, type Component, type NativeApp, type SystemInfo } from '#lib';
+	import { core, shell, type AppInfo, type NativeApp } from '#lib';
+	import { session } from '#lib/session.svelte.js';
 	import { ink } from '#lib/palette.js';
 	import { memo } from '#lib/memo.js';
-	import TopBar from '#lib/components/home/TopBar.svelte';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import AppRights from '#lib/components/home/AppRights.svelte';
-	import IntentionBar from '#lib/components/home/IntentionBar.svelte';
+	import HubioConversation from '#lib/components/home/HubioConversation.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import BotIcon from '@lucide/svelte/icons/bot';
@@ -25,29 +25,21 @@
 	import GamepadIcon from '@lucide/svelte/icons/gamepad-2';
 	import BoxIcon from '@lucide/svelte/icons/box';
 
-	let now = $state(new Date());
 	// Au montage, les dernières données lues (memo, préchauffé au démarrage) :
 	// la galerie s'affiche remplie dès le passage depuis les hubs.
-	let system: SystemInfo | null = $state(memo.system);
-	let components: Component[] = $state(memo.components);
 	let apps: AppInfo[] = $state(memo.apps);
 	/** Les apps Linux du système (Steam dans gamescope…), lancées par le compositeur. */
 	let natives: NativeApp[] = $state(memo.natives);
 	let lancement = $state('');
-	let running = $state(memo.tasks.filter((x) => x.state === 'running').length);
-	let pending = $state(memo.pending.length);
 	let filtre = $state('');
 	let rechercheActive = $state(false);
 	let erreur = $state('');
 	let droitsDe: string | null = $state(null);
 	let demande = $state('');
 	let note = $state('');
-	let barre: IntentionBar | undefined = $state();
+	let barre: HubioConversation | undefined = $state();
 
-	const hubio = $derived(
-		components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
-	);
-	const nom = (id?: string) => components.find((c) => c.id === id)?.name ?? id;
+	const nom = session.nom;
 
 	const rang = (a: AppInfo) => (a.origin === 'system' ? 0 : a.origin === 'user' ? 1 : 2);
 	const sansAccents = (s: string) =>
@@ -103,26 +95,11 @@
 		setTimeout(() => barre?.focus(), 0);
 	}
 
-	async function envoyer(texte: string) {
-		if (!hubio) return;
-		try {
-			await core.createTask(texte, 10, hubio.id);
-			// La réponse de Hubio arrive dans la conversation de l'accueil.
-			goto(resolve('/'));
-		} catch (e) {
-			note = (e as Error).message;
-		}
-	}
-
 	async function rafraichir() {
 		try {
-			const [a, t, p] = await Promise.all([core.listApps(), core.listTasks(), core.listPending()]);
+			const a = await core.listApps();
 			memo.apps = a;
-			memo.tasks = t;
-			memo.pending = p;
 			if (JSON.stringify(a) !== JSON.stringify(apps)) apps = a;
-			running = t.filter((x) => x.state === 'running').length;
-			pending = p.length;
 			erreur = '';
 		} catch (e) {
 			erreur = (e as Error).message;
@@ -138,14 +115,6 @@
 	}
 
 	onMount(() => {
-		core
-			.listComponents()
-			.then((c) => (components = memo.components = c))
-			.catch((e) => (erreur = (e as Error).message));
-		shell
-			.system()
-			.then((s) => (system = memo.system = s))
-			.catch(() => {});
 		shell
 			.nativeApps()
 			.then((n) => (natives = memo.natives = n))
@@ -158,14 +127,9 @@
 			rafraichir();
 			mesurer();
 		}, 3000);
-		const horloge = setInterval(() => {
-			const d = new Date();
-			if (d.getMinutes() !== now.getMinutes()) now = d;
-		}, 1000);
 		window.addEventListener('resize', mesurer);
 		return () => {
 			clearInterval(sondage);
-			clearInterval(horloge);
 			window.removeEventListener('resize', mesurer);
 		};
 	});
@@ -176,8 +140,6 @@
 </script>
 
 <div class="page">
-	<TopBar {now} {system} {running} {pending} section="apps" />
-
 	<main class="corps hb-enter">
 		<div class="recherche" class:focus={rechercheActive}>
 			<SearchIcon class="size-3.5" color={ink.faint} data-n={n()} />
@@ -252,10 +214,12 @@
 				sait aussi servir de vue dans un hub
 			</p>
 		{/if}
-		{#if erreur}<p class="hb-error">{erreur}</p>{/if}
+		{#if erreur || note || session.erreur}<p class="hb-error">{erreur || note || session.erreur}</p>{/if}
 	</main>
 
-	<IntentionBar bind:this={barre} bind:texte={demande} available={!!hubio} centre={boite} {note} onsend={envoyer} />
+	<!-- La même conversation avec Hubio qu'à l'accueil : elle se déplie
+	     au-dessus de la barre dès qu'on y met le curseur. -->
+	<HubioConversation bind:this={barre} bind:texte={demande} centre={boite} />
 </div>
 
 {#if appDroits}
@@ -272,7 +236,10 @@
 	.page {
 		display: flex;
 		flex-direction: column;
-		height: 100vh;
+		box-sizing: border-box;
+		height: 100%;
+		/* La barre système (layout) est posée par-dessus le haut de la page. */
+		padding-top: var(--hb-topbar);
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
 		background-image: radial-gradient(56rem 28rem at 50% -10rem, rgb(142 150 255 / 0.1), transparent 70%);

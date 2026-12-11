@@ -260,6 +260,89 @@ html.hb-reduce-motion .hb-breathe {
 	animation: none;
 }
 
+/* Un objet de l'OS cité dans un message (hub, app, thread, agent,
+   fichier) : une pastille dans le fil du texte (Objet.svelte). */
+.hb-object {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	margin: 0 0.0625rem;
+	padding: 0 0.4375rem;
+	border: 1px solid var(--hb-line);
+	border-radius: var(--hb-radius-sm);
+	background: var(--hb-surface);
+	font: inherit;
+	font-size: var(--hb-text-sm);
+	font-weight: 500;
+	line-height: 1.6;
+	color: var(--hb-text);
+	text-decoration: none;
+	vertical-align: baseline;
+	cursor: pointer;
+	transition:
+		background-color var(--hb-motion-1) var(--hb-ease-out),
+		border-color var(--hb-motion-1) var(--hb-ease-out);
+}
+.hb-object:hover {
+	background: var(--hb-surface-hover);
+	border-color: var(--hb-line-strong);
+}
+.hb-object.inerte {
+	cursor: default;
+}
+.hb-object.inerte:hover {
+	background: var(--hb-surface);
+	border-color: var(--hb-line);
+}
+
+/* Le menu des mentions (@) au-dessus d'un champ de message
+   (ui/src/lib/mentions.ts). Le parent du champ est positionné. */
+.hb-mention-menu {
+	position: absolute;
+	z-index: 30;
+	left: 0;
+	right: 0;
+	bottom: calc(100% + 0.5rem);
+	display: flex;
+	flex-direction: column;
+	padding: 0.25rem;
+	border-radius: var(--hb-radius-md);
+	background: var(--hb-menu);
+	border: 1px solid var(--hb-line-strong);
+	box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45);
+	transform-origin: bottom left;
+}
+.hb-mention-item {
+	display: flex;
+	align-items: baseline;
+	gap: 0.75rem;
+	margin: 0;
+	padding: 0.4375rem 0.625rem;
+	border: 0;
+	border-radius: var(--hb-radius-sm);
+	background: none;
+	font-family: inherit;
+	font-size: var(--hb-text-sm);
+	color: var(--hb-text);
+	text-align: left;
+	cursor: pointer;
+}
+.hb-mention-item.actif {
+	background: var(--hb-accent-soft, var(--hb-surface-strong));
+}
+.hb-mention-item .nom {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.hb-mention-item .genre {
+	flex: none;
+	font-size: var(--hb-text-xs);
+	color: var(--hb-text-3);
+}
+
 /* Le surlignage qui glisse sous l'élément actif d'un groupe (Hubs | Apps,
    onglets d'un hub). Posé et déplacé par l'action `glisse`
    (ui/src/lib/glisse.ts) ; l'élément actif n'a alors plus de fond à lui. */
