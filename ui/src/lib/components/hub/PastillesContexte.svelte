@@ -73,7 +73,7 @@
 		bottom: 0.625rem;
 		z-index: 1;
 		display: flex;
-		flex-wrap: wrap-reverse;
+		flex-wrap: wrap;
 		justify-content: center;
 		align-items: center;
 		gap: 0.375rem;
