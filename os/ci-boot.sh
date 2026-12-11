@@ -31,7 +31,7 @@ core=no
 shell=no
 while (( SECONDS < deadline )); do
   grep -aqE "Started (hubiod.service|Hubio : cœur)|hubiod : écoute" "$out/serial.log" 2>/dev/null && core=yes
-  grep -aqE "Started (hubio-shell.service|Hubio : shell)|hubio-shell : moteur" "$out/serial.log" 2>/dev/null && shell=yes
+  grep -aqE "Started (hubio-shell.service|Hubio : shell)|hubio-shell: engine" "$out/serial.log" 2>/dev/null && shell=yes
   [[ $core == yes && $shell == yes ]] && break
   kill -0 $qemu 2>/dev/null || { echo "QEMU s'est arrêté"; break; }
   sleep 5
@@ -85,6 +85,6 @@ if [[ -f "$out/screen.png" ]]; then
 fi
 # Le shell doit être reconnu par le cœur (rôle utilisateur), jamais refusé.
 refused=no
-grep -aq "appelant refusé" "$out/serial.log" && refused=yes
+grep -aq "caller refused" "$out/serial.log" && refused=yes
 echo "appelant refusé par le cœur : $refused"
 [[ $core == yes && $identity == yes && $refused == no && $modeld == yes ]]

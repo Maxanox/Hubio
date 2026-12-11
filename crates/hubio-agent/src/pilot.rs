@@ -45,7 +45,7 @@ pub struct Pilot<'a, P: Port> {
 fn result(response: Response) -> anyhow::Result<Value> {
     anyhow::ensure!(
         response.ok,
-        "le cœur refuse : {}",
+        "the core refused: {}",
         response.error.unwrap_or_default()
     );
     Ok(response.result.unwrap_or(Value::Null))

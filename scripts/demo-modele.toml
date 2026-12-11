@@ -122,7 +122,7 @@ text = "I started a thread with the App builder. The app will show up on the hom
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-when = ["tidy", "sort", "download", "organi", "rang", "tri", "téléchargement"]
+when = ["tidy", "sort", "download", "organi", "range ", "trie", "téléchargement"]
 text = "Let me see which agents can help you."
 [[reply.tool_call]]
 name = "agents_list"
@@ -131,7 +131,7 @@ arguments = '{}'
 [[reply]]
 for_tool = "task_delegate"
 step = 1
-when = ["tidy", "sort", "download", "organi", "rang", "tri", "téléchargement"]
+when = ["tidy", "sort", "download", "organi", "range ", "trie", "téléchargement"]
 text = "The File sorter can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
@@ -140,7 +140,7 @@ arguments = '{"agent": "org.hubio.file-sorter", "description": "Tidy up my downl
 [[reply]]
 for_tool = "task_delegate"
 step = 2
-when = ["tidy", "sort", "download", "organi", "rang", "tri", "téléchargement"]
+when = ["tidy", "sort", "download", "organi", "range ", "trie", "téléchargement"]
 text = "I started a thread with the File sorter to tidy up your downloads. It will ask for your approval before moving anything (the demo's simulated model)."
 
 # 2. Une demande de note : il confie le travail à Notes de dossier, qui

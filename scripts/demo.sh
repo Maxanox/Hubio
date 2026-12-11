@@ -27,9 +27,9 @@ for f in electricity-bill.pdf holidays.jpg internship-report.pdf playlist.mp3 no
 done
 # Notes et projets de démonstration (app Notes, agent Notes de dossier), une
 # seule fois : ce que tu modifies d'une démo à l'autre est gardé.
-if [[ ! -e "$demo/home/.notes-demo" ]]; then
+if [[ ! -e "$demo/home/.notes-demo-en" ]]; then
   cp -r "$root/os/files/usr/share/hubio/demo-home/." "$demo/home/"
-  touch "$demo/home/.notes-demo"
+  touch "$demo/home/.notes-demo-en"
 fi
 
 # Sous WSL, Mesa choisit Zink (Vulkan), qui échoue (« ZINK: failed to choose

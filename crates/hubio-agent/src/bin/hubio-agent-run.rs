@@ -238,7 +238,7 @@ fn check(component: &ComponentId) -> anyhow::Result<()> {
         component: Some(other.clone()),
     })?;
     anyhow::ensure!(
-        !spoof.ok && spoof.error.as_deref().unwrap_or("").contains("identité"),
+        !spoof.ok && spoof.error.as_deref().unwrap_or("").contains("identity"),
         "une requête au nom de {other} n'a pas été refusée : {spoof:?}"
     );
 
@@ -253,7 +253,7 @@ fn check(component: &ComponentId) -> anyhow::Result<()> {
                 .error
                 .as_deref()
                 .unwrap_or("")
-                .contains("réservée à l'utilisateur"),
+                .contains("reserved for the user"),
         "resolve n'a pas été refusé à un agent : {resolve:?}"
     );
 
