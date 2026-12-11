@@ -61,10 +61,10 @@
 	);
 	const exchanges = $derived(session.exchanges.slice(-ECHANGES));
 
-	const salutation = $derived(now.getHours() < 5 || now.getHours() >= 18 ? 'Bonsoir' : 'Bonjour');
+	const salutation = $derived(now.getHours() < 5 || now.getHours() >= 18 ? 'Good evening' : 'Hello');
 	const jour = $derived.by(() => {
-		const j = now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-		const h = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+		const j = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+		const h = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 		return `${j.charAt(0).toUpperCase() + j.slice(1)} · ${h}`;
 	});
 

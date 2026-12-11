@@ -50,20 +50,20 @@
 	const visibles = $derived(
 		apps
 			.filter((a) => !filtre.trim() || sansAccents(a.name).includes(sansAccents(filtre.trim())))
-			.sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name, 'fr'))
+			.sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name, 'en'))
 	);
 	const nativesVisibles = $derived(
 		natives.filter((a) => !filtre.trim() || sansAccents(a.name).includes(sansAccents(filtre.trim())))
 	);
 	const sousTitre = (a: AppInfo) =>
-		!a.approved ? 'à approuver' : a.generated ? 'générée' : a.origin === 'external' ? 'externe' : '';
+		!a.approved ? 'to approve' : a.generated ? 'generated' : a.origin === 'external' ? 'external' : '';
 
 	/** Les pages du système, en tuiles de la marque (le seul dégradé). */
 	const systeme = [
 		{ href: resolve('/agents/manage'), label: 'Agents', icone: BotIcon },
-		{ href: resolve('/components'), label: 'Composants', icone: BlocksIcon },
-		{ href: resolve('/settings'), label: 'Réglages', icone: SettingsIcon },
-		{ href: resolve('/agents'), label: 'Activité', icone: HistoryIcon }
+		{ href: resolve('/components'), label: 'Components', icone: BlocksIcon },
+		{ href: resolve('/settings'), label: 'Settings', icone: SettingsIcon },
+		{ href: resolve('/agents'), label: 'Activity', icone: HistoryIcon }
 	];
 	const systemeVisible = $derived(
 		systeme.filter((s) => !filtre.trim() || sansAccents(s.label).includes(sansAccents(filtre.trim())))
@@ -91,7 +91,7 @@
 	}
 
 	function creer() {
-		session.brouillon = 'Crée-moi une app qui ';
+		session.brouillon = 'Make me an app that ';
 		setTimeout(() => session.focus(), 0);
 	}
 
@@ -149,8 +149,8 @@
 			<SearchIcon class="size-3.5" color={ink.faint} data-n={n()} />
 			<input
 				bind:value={filtre}
-				placeholder="Chercher une app"
-				aria-label="Chercher une app"
+				placeholder="Search for an app"
+				aria-label="Search for an app"
 				autocomplete="off"
 				onfocus={() => (rechercheActive = true)}
 				onblur={() => (rechercheActive = false)}
@@ -169,7 +169,7 @@
 								<AppIcon id={a.id} kind="app" size="xl" />
 							{/if}
 							{#if a.hub}
-								<span class="vue-hub" title="Sait aussi servir de vue dans un hub">
+								<span class="vue-hub" title="Can also serve as a view in a hub">
 									<LayersIcon class="size-3" color={ink.muted} data-n={n()} />
 								</span>
 							{/if}
@@ -185,7 +185,7 @@
 					<button class="tuile" onclick={() => ouvrirNative(a)} title={a.description || a.id} disabled={lancement === a.id}>
 						<span class="icone"><span class="linux"><Icone class="size-8" color={ink.muted} strokeWidth={1.6} data-n={n()} /></span></span>
 						<span class="nom">{a.name}</span>
-						<span class="sous">{lancement === a.id ? 'ouverture…' : 'app Linux'}</span>
+						<span class="sous">{lancement === a.id ? 'opening…' : 'Linux app'}</span>
 					</button>
 				</li>
 			{/each}
@@ -202,20 +202,20 @@
 				<li>
 					<button class="tuile" onclick={creer}>
 						<span class="icone"><span class="creer"><PlusIcon class="size-7" color={ink.muted} strokeWidth={1.5} data-n={n()} /></span></span>
-						<span class="nom">Créer une app</span>
-						<span class="sous">avec Hubio</span>
+						<span class="nom">Create an app</span>
+						<span class="sous">with Hubio</span>
 					</button>
 				</li>
 			{/if}
 		</ul>
 
 		{#if visibles.length === 0 && nativesVisibles.length === 0 && systemeVisible.length === 0}
-			<p class="hb-hint vide">Aucune app ne s'appelle ainsi.</p>
+			<p class="hb-hint vide">No app goes by that name.</p>
 		{/if}
 		{#if apps.some((a) => a.hub)}
 			<p class="legende">
 				<span class="vue-hub statique"><LayersIcon class="size-3" color={ink.muted} data-n={n()} /></span>
-				sait aussi servir de vue dans un hub
+				can also serve as a view in a hub
 			</p>
 		{/if}
 		{#if erreur || note || session.erreur}<p class="hb-error">{erreur || note || session.erreur}</p>{/if}
