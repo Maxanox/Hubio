@@ -20,15 +20,15 @@ pub struct Capability {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CapabilityError {
-    #[error("capability « {0} » : il faut la forme type:portée:action")]
+    #[error("capability “{0}”: the form type:scope:action is required")]
     Shape(String),
     #[error(
-        "capability « {0} » : le type et l'action ne prennent que [a-z0-9-] (ou * pour l'action)"
+        "capability “{0}”: type and action only take [a-z0-9-] (or * for the action)"
     )]
     Charset(String),
-    #[error("capability « {0} » : la portée est vide")]
+    #[error("capability “{0}”: the scope is empty")]
     EmptyScope(String),
-    #[error("capability « {0} » : la portée ne doit pas contenir de segment « .. »")]
+    #[error("capability “{0}”: the scope must not contain a “..” segment")]
     ParentSegment(String),
 }
 

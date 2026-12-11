@@ -23,7 +23,7 @@ pub const MAX_UNPACKED: u64 = 64 * 1024 * 1024;
 pub fn pack(dir: &Path) -> anyhow::Result<Vec<u8>> {
     ensure!(
         dir.join("hubio.toml").is_file(),
-        "{} : pas de hubio.toml",
+        "{}: no hubio.toml",
         dir.display()
     );
     let mut files = Vec::new();
@@ -72,7 +72,7 @@ fn walk(root: &Path, rel: &Path, out: &mut Vec<(PathBuf, bool)>) -> anyhow::Resu
         } else if kind.is_file() {
             out.push((path, false));
         } else {
-            bail!("{} : ni fichier ni dossier, refusé", path.display());
+            bail!("{}: neither file nor folder, refused", path.display());
         }
     }
     Ok(())
@@ -80,7 +80,7 @@ fn walk(root: &Path, rel: &Path, out: &mut Vec<(PathBuf, bool)>) -> anyhow::Resu
 
 /// Dépaquette `bytes` dans `dest`, qui ne doit pas exister.
 pub fn unpack(bytes: &[u8], dest: &Path) -> anyhow::Result<()> {
-    ensure!(!dest.exists(), "{} existe déjà", dest.display());
+    ensure!(!dest.exists(), "{} already exists", dest.display());
     std::fs::create_dir_all(dest)?;
     let result = unpack_into(bytes, dest);
     if result.is_err() {
@@ -90,7 +90,7 @@ pub fn unpack(bytes: &[u8], dest: &Path) -> anyhow::Result<()> {
 }
 
 fn unpack_into(bytes: &[u8], dest: &Path) -> anyhow::Result<()> {
-    let decoder = zstd::Decoder::new(bytes).context("archive .hubio illisible")?;
+    let decoder = zstd::Decoder::new(bytes).context("unreadable .hubio archive")?;
     // Une borne sur ce que rend la décompression, quoi que dise l'en-tête.
     let mut archive = tar::Archive::new(decoder.take(MAX_UNPACKED + 1));
     let mut count = 0usize;
@@ -100,18 +100,18 @@ fn unpack_into(bytes: &[u8], dest: &Path) -> anyhow::Result<()> {
         count += 1;
         ensure!(
             count <= MAX_FILES,
-            "plus de {MAX_FILES} fichiers dans l'archive"
+            "more than {MAX_FILES} files in the archive"
         );
         let rel = entry.path()?.into_owned();
         ensure!(
             !rel.as_os_str().is_empty()
                 && rel.components().all(|c| matches!(c, Component::Normal(_))),
-            "chemin refusé dans l'archive : {}",
+            "path refused in the archive: {}",
             rel.display()
         );
         ensure!(
             rel != Path::new(".install.json"),
-            "l'archive ne fournit pas la marque d'installation"
+            "the archive does not provide the install mark"
         );
         let target = dest.join(&rel);
         match entry.header().entry_type() {
@@ -121,26 +121,26 @@ fn unpack_into(bytes: &[u8], dest: &Path) -> anyhow::Result<()> {
                 total += size;
                 ensure!(
                     total <= MAX_UNPACKED,
-                    "archive trop grosse une fois ouverte"
+                    "archive too big once unpacked"
                 );
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
                 ensure!(
                     !target.exists(),
-                    "{} en double dans l'archive",
+                    "{} twice in the archive",
                     rel.display()
                 );
                 let mut file = std::fs::File::create(&target)?;
                 let copied = std::io::copy(&mut (&mut entry).take(size), &mut file)?;
-                ensure!(copied == size, "{} : archive tronquée", rel.display());
+                ensure!(copied == size, "{}: truncated archive", rel.display());
             }
-            other => bail!("{} : type {:?} refusé dans l'archive", rel.display(), other),
+            other => bail!("{}: type {:?} refused in the archive", rel.display(), other),
         }
     }
     ensure!(
         dest.join("hubio.toml").is_file(),
-        "l'archive n'a pas de hubio.toml à sa racine"
+        "the archive has no hubio.toml at its root"
     );
     Ok(())
 }

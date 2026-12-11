@@ -158,10 +158,10 @@ impl Config {
 /// Lit une clé dans les identifiants systemd (`$CREDENTIALS_DIRECTORY`).
 fn credential(name: &str) -> anyhow::Result<String> {
     let dir = std::env::var_os("CREDENTIALS_DIRECTORY")
-        .ok_or_else(|| anyhow::anyhow!("clé {name} demandée, mais pas de CREDENTIALS_DIRECTORY"))?;
+        .ok_or_else(|| anyhow::anyhow!("key {name} requested, but no CREDENTIALS_DIRECTORY"))?;
     anyhow::ensure!(
         !name.contains('/') && !name.starts_with('.'),
-        "nom d'identifiant invalide : {name}"
+        "invalid credential name: {name}"
     );
     Ok(std::fs::read_to_string(Path::new(&dir).join(name))?
         .trim()
@@ -209,11 +209,11 @@ impl Router {
                 }
                 "scripted" => {
                     let script = p.script.as_ref().ok_or_else(|| {
-                        anyhow::anyhow!("fournisseur {} : `script` manquant", p.id)
+                        anyhow::anyhow!("provider {}: `script` missing", p.id)
                     })?;
                     providers.push(Arc::new(scripted::Scripted::from_path(p.info(), script)?));
                 }
-                other => anyhow::bail!("fournisseur {} : type inconnu « {other} »", p.id),
+                other => anyhow::bail!("provider {}: unknown type “{other}”", p.id),
             }
         }
         Ok(Self::new(providers))
@@ -224,7 +224,7 @@ impl Router {
     pub fn with_store(mut self, store: cloud::Store) -> Self {
         match Self::load(&store) {
             Ok(provider) => *self.cloud.get_mut().unwrap_or_else(|e| e.into_inner()) = provider,
-            Err(e) => eprintln!("hubio-modeld : réglage du nuage ignoré : {e}"),
+            Err(e) => eprintln!("hubio-modeld: cloud setting ignored: {e}"),
         }
         self.store = Some(store);
         self
@@ -289,8 +289,8 @@ impl Router {
     pub async fn chat(&self, request: &ChatRequest) -> Result<ChatReply, ModelError> {
         let (provider, info) = self.serve(request.tier, request.location).ok_or_else(|| {
             ModelError::before_send(match request.location {
-                Location::Cloud => "aucun modèle dans le nuage : choisis un fournisseur et donne sa clé dans les Réglages".to_owned(),
-                Location::Local => "aucun modèle local configuré".to_owned(),
+                Location::Cloud => "no cloud model: pick a provider and give its key in Settings".to_owned(),
+                Location::Local => "no local model set up".to_owned(),
             })
         })?;
         let timeout = std::time::Duration::from_millis(request.timeout_ms.into());
@@ -299,7 +299,7 @@ impl Router {
             Err(_) => {
                 return Err(ModelError {
                     retryable: true,
-                    detail: format!("délai dépassé ({} ms)", request.timeout_ms),
+                    detail: format!("timed out ({} ms)", request.timeout_ms),
                     sent: true,
                     usage: None,
                     context_exceeded: false,
@@ -352,7 +352,7 @@ impl Router {
     pub fn set_cloud(&self, update: &CloudUpdate) -> anyhow::Result<CloudStatus> {
         let _one_at_a_time = self.setting.lock().unwrap_or_else(|e| e.into_inner());
         let store = self.store.as_ref().ok_or_else(|| {
-            anyhow::anyhow!("hubio-modeld n'a pas de dossier d'état (--state) : réglage impossible")
+            anyhow::anyhow!("hubio-modeld has no state folder (--state): cannot change settings")
         })?;
         let choice = if update.provider.is_empty() {
             cloud::Choice::default()
@@ -360,7 +360,7 @@ impl Router {
             let entry = cloud::catalog()
                 .into_iter()
                 .find(|e| e.provider.id == update.provider)
-                .ok_or_else(|| anyhow::anyhow!("fournisseur inconnu : {}", update.provider))?;
+                .ok_or_else(|| anyhow::anyhow!("unknown provider: {}", update.provider))?;
             let model = if update.model.is_empty() {
                 entry.provider.default_model.clone()
             } else {
@@ -379,7 +379,7 @@ impl Router {
             .transpose()?;
         anyhow::ensure!(
             !(update.forget_key && key.is_some()),
-            "nouvelle clé et oubli de la clé en même temps"
+            "new key and forgetting the key at the same time"
         );
         // Construire le fournisseur d'abord : rien n'est écrit s'il échoue.
         let effective_key = match (&key, update.forget_key) {
@@ -391,7 +391,7 @@ impl Router {
         // La clé d'abord : si l'écriture du choix échoue ensuite, l'ancien
         // choix reste valable.
         if let Some(k) = &key {
-            anyhow::ensure!(!choice.provider.is_empty(), "une clé sans fournisseur");
+            anyhow::ensure!(!choice.provider.is_empty(), "a key without a provider");
             store.save_key(&choice.provider, k)?;
         } else if update.forget_key {
             store.forget_key(&choice.provider)?;
@@ -409,7 +409,7 @@ impl Router {
             call: "test-cloud".into(),
             tier: Tier::Default,
             location: Location::Cloud,
-            messages: vec![Message::text(Role::User, "Réponds seulement : ok")],
+            messages: vec![Message::text(Role::User, "Reply only: ok")],
             tools: vec![],
             max_output_tokens: 8,
             timeout_ms: 20_000,
@@ -418,7 +418,7 @@ impl Router {
         // test qui réussit doit dire que le nuage répond.
         let (provider, _) = self.pick(Tier::Default, Location::Cloud).ok_or_else(|| {
             ModelError::before_send(
-                "aucun modèle dans le nuage : choisis un fournisseur et donne sa clé",
+                "no cloud model: pick a provider and give its key",
             )
         })?;
         let reply = tokio::time::timeout(
@@ -426,7 +426,7 @@ impl Router {
             provider.chat(&request),
         )
         .await
-        .map_err(|_| ModelError::before_send("délai dépassé (20 s)"))??;
+        .map_err(|_| ModelError::before_send("timed out (20 s)"))??;
         Ok(serde_json::json!({
             "model": reply.model,
             "text": reply.message.joined_text(),

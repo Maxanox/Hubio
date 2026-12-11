@@ -36,9 +36,9 @@ pub const APP_EXTENSIONS: &[&str] = &["html", "css", "js", "mjs", "json", "svg",
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppFile {
-    /// Chemin relatif dans l'app, par exemple "index.html" ou "app.js". Pas de "..", pas de dossier caché.
+    /// Relative path in the app, for example "index.html" or "app.js". No "..", no hidden folder.
     pub path: String,
-    /// Le contenu du fichier (texte).
+    /// The file content (text).
     pub content: String,
 }
 
@@ -46,16 +46,16 @@ pub struct AppFile {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppDraft {
-    /// Le nom de l'app, court, dans la langue de l'utilisateur (ex. "Tableau de bord").
+    /// The app's short name, in the user's language (e.g. "Dashboard").
     pub name: String,
-    /// Ce que fait l'app, en une phrase : l'utilisateur le lit avant d'approuver ses droits.
+    /// What the app does, in one sentence: the user reads it before approving its rights.
     pub description: String,
-    /// Les droits que l'app demande, parmi ceux que donne app_catalog (ex. "tool:org.hubio.text-tools/text_stats:invoke", "fs:~/Downloads:list", "system:status:read", "task:*:read"). Aucun si l'app n'a besoin de rien.
+    /// The rights the app asks for, among those given by app_catalog (e.g. "tool:org.hubio.text-tools/text_stats:invoke", "fs:~/Downloads:list", "system:status:read", "task:*:read"). None if the app needs nothing.
     #[serde(default)]
     pub capabilities: Vec<String>,
-    /// Les fichiers de l'app. Il faut un "index.html", qui charge le SDK par import depuis "hubio://sdk/hubio.js".
+    /// The app's files. An "index.html" is required, loading the SDK by import from "hubio://sdk/hubio.js".
     pub files: Vec<AppFile>,
-    /// Pour réécrire une app déjà générée : son identifiant (ex. "user.tableau-de-bord"). Absent pour une nouvelle app.
+    /// To rewrite an app already generated: its identifier (e.g. "user.dashboard"). Absent for a new app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
 }
@@ -67,17 +67,17 @@ impl AppDraft {
         let name = d.name.trim();
         if name.is_empty() || name.chars().count() > 40 {
             return Err(ToolError::Invalid(
-                "le nom est vide ou trop long (40 caractères au plus)".into(),
+                "the name is empty or too long (40 characters at most)".into(),
             ));
         }
         if d.description.trim().is_empty() || d.description.chars().count() > 300 {
             return Err(ToolError::Invalid(
-                "la description est vide ou trop longue (300 caractères au plus)".into(),
+                "the description is empty or too long (300 characters at most)".into(),
             ));
         }
         if d.files.is_empty() || d.files.len() > MAX_APP_FILES {
             return Err(ToolError::Invalid(format!(
-                "il faut entre 1 et {MAX_APP_FILES} fichiers"
+                "between 1 and {MAX_APP_FILES} files are needed"
             )));
         }
         let mut total = 0;
@@ -86,23 +86,23 @@ impl AppDraft {
             check_path(&f.path)?;
             if !seen.insert(f.path.as_str()) {
                 return Err(ToolError::Invalid(format!(
-                    "fichier en double : {}",
+                    "duplicate file: {}",
                     f.path
                 )));
             }
             if f.content.len() > MAX_APP_FILE {
                 return Err(ToolError::Invalid(format!(
-                    "{} : trop gros (256 Kio au plus)",
+                    "{}: too big (256 KiB at most)",
                     f.path
                 )));
             }
             total += f.content.len();
         }
         if total > MAX_APP_SIZE {
-            return Err(ToolError::Invalid("app trop grosse (1 Mio au plus)".into()));
+            return Err(ToolError::Invalid("app too big (1 MiB at most)".into()));
         }
         if !seen.contains("index.html") {
-            return Err(ToolError::Invalid("il manque index.html".into()));
+            return Err(ToolError::Invalid("index.html is missing".into()));
         }
         for c in &d.capabilities {
             c.parse::<Capability>()
@@ -112,7 +112,7 @@ impl AppDraft {
             && app.parse::<hubio_manifest::ComponentId>().is_err()
         {
             return Err(ToolError::Invalid(format!(
-                "identifiant d'app invalide : {app}"
+                "invalid app identifier: {app}"
             )));
         }
         Ok(d)
@@ -129,32 +129,32 @@ impl AppDraft {
 
 /// Un chemin de fichier d'app : relatif, segments simples, extension connue.
 pub fn check_path(path: &str) -> Result<(), ToolError> {
-    let bad = |why: &str| ToolError::Invalid(format!("chemin « {path} » : {why}"));
+    let bad = |why: &str| ToolError::Invalid(format!("path “{path}”: {why}"));
     if path.is_empty() || path.len() > 120 {
-        return Err(bad("vide ou trop long"));
+        return Err(bad("empty or too long"));
     }
     let segments: Vec<&str> = path.split('/').collect();
     if segments.len() > 3 {
-        return Err(bad("trop de dossiers (2 au plus)"));
+        return Err(bad("too many folders (2 at most)"));
     }
     for s in &segments {
         if s.is_empty() || s.starts_with('.') {
-            return Err(bad("segment vide ou caché"));
+            return Err(bad("empty or hidden segment"));
         }
         if !s
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         {
-            return Err(bad("lettres ASCII, chiffres, - _ . seulement"));
+            return Err(bad("ASCII letters, digits, - _ . only"));
         }
     }
     if segments == ["hubio.toml"] {
-        return Err(bad("le manifeste est écrit par le cœur"));
+        return Err(bad("the manifest is written by the core"));
     }
     let ext = path.rsplit_once('.').map(|(_, e)| e).unwrap_or_default();
     if !APP_EXTENSIONS.contains(&ext) {
         return Err(bad(&format!(
-            "extension refusée (permises : {})",
+            "extension refused (allowed: {})",
             APP_EXTENSIONS.join(", ")
         )));
     }
@@ -181,7 +181,7 @@ impl Tool for AppCatalog {
         APP_CATALOG_TOOL
     }
     fn description(&self) -> &'static str {
-        "Ce dont une app peut se servir : les outils qu'elle peut appeler (nom, description, schéma des arguments, droits), les autres droits possibles, la référence du SDK, et les apps déjà générées."
+        "What an app can use: the tools it can call (name, description, argument schema, rights), the other possible rights, the SDK reference, and the apps already generated."
     }
     fn input_schema(&self) -> Value {
         schema_of::<NoArgs>()
@@ -207,7 +207,7 @@ impl Tool for AppCreate {
         APP_CREATE_TOOL
     }
     fn description(&self) -> &'static str {
-        "Écrit une app (HTML, CSS, JavaScript) dans le dossier des apps générées, ou réécrit une app déjà générée (champ app). L'app apparaît dans l'accueil ; elle ne reçoit ses droits qu'une fois que l'utilisateur les a approuvés. Rend l'identifiant de l'app."
+        "Writes an app (HTML, CSS, JavaScript) into the generated apps folder, or rewrites an already generated app (app field). The app shows up on the home screen; it only gets its rights once the user has approved them. Returns the app's identifier."
     }
     fn input_schema(&self) -> Value {
         schema_of::<AppDraft>()

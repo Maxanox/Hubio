@@ -35,7 +35,7 @@ impl CoreClient {
         let mut answer = String::new();
         anyhow::ensure!(
             self.reader.read_line(&mut answer)? > 0,
-            "le cœur a fermé la connexion"
+            "the core closed the connection"
         );
         Ok(serde_json::from_str(&answer)?)
     }

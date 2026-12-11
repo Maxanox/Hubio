@@ -53,7 +53,7 @@ impl Settings {
     /// démarrer quand même.
     pub fn load_or_default(path: &Path) -> Self {
         Self::load(path).unwrap_or_else(|e| {
-            eprintln!("hubiod : {} illisible, ignoré : {e}", path.display());
+            eprintln!("hubiod: {} unreadable, ignored: {e}", path.display());
             Self::default()
         })
     }
@@ -144,7 +144,7 @@ impl Core {
 
     pub(crate) fn get_settings(&self) -> Step {
         self.settings_ticket(Ask::Get).unwrap_or_else(|| {
-            Step::Reply(self.settings_reply(Err("le cœur n'a pas de hubio-modeld".into())))
+            Step::Reply(self.settings_reply(Err("the core has no hubio-modeld".into())))
         })
     }
 
@@ -158,7 +158,7 @@ impl Core {
         if cloud.is_some() {
             anyhow::ensure!(
                 self.models.socket.is_some(),
-                "le cœur n'a pas de hubio-modeld : impossible de régler le nuage"
+                "the core has no hubio-modeld: can't set up the cloud"
             );
         }
         if let Some(models) = models {
@@ -195,7 +195,7 @@ impl Core {
 
     pub(crate) fn test_cloud(&self) -> anyhow::Result<Step> {
         self.settings_ticket(Ask::Test)
-            .ok_or_else(|| anyhow::anyhow!("le cœur n'a pas de hubio-modeld"))
+            .ok_or_else(|| anyhow::anyhow!("the core has no hubio-modeld"))
     }
 
     /// Second temps d'une demande de réglage : audit et réponse.
@@ -227,7 +227,7 @@ impl Core {
                         self.settings_reply(Ok(status))
                     }
                     Err(e) => Response::err(format!(
-                        "le fournisseur dans le nuage n'a pas été réglé : {e}"
+                        "the cloud provider wasn't set: {e}"
                     )),
                 }
             }

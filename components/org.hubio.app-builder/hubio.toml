@@ -5,7 +5,7 @@
 # fichier de l'utilisateur, et l'app créée n'a aucun droit tant que
 # l'utilisateur ne les a pas approuvés depuis l'accueil.
 id = "org.hubio.app-builder"
-name = "Créateur d'apps"
+name = "App builder"
 version = "0.1.0"
 kind = "agent"
 entry = "AGENTS.md"

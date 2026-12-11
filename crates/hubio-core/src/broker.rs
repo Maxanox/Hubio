@@ -183,7 +183,7 @@ impl Core {
     pub fn set_home(&mut self, dir: impl AsRef<Path>) -> anyhow::Result<()> {
         let dir = dir.as_ref();
         let ctx = ToolContext::open(dir)
-            .map_err(|e| anyhow::anyhow!("racine des données {} : {e}", dir.display()))?;
+            .map_err(|e| anyhow::anyhow!("data root {}: {e}", dir.display()))?;
         self.broker.ctx = Some(Arc::new(ctx));
         self.home_dir = Some(dir.to_path_buf());
         Ok(())
@@ -207,12 +207,12 @@ impl Core {
         let manifest = self
             .components
             .get(app)
-            .ok_or_else(|| anyhow::anyhow!("composant {app} inconnu"))?;
+            .ok_or_else(|| anyhow::anyhow!("unknown component {app}"))?;
         anyhow::ensure!(
             manifest.kind == hubio_manifest::Kind::App,
-            "{app} n'est pas une app"
+            "{app} is not an app"
         );
-        anyhow::ensure!(self.is_enabled(app), "l'app {app} est désactivée");
+        anyhow::ensure!(self.is_enabled(app), "the app {app} is disabled");
         // Une app générée n'a que les droits que l'utilisateur a approuvés
         // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
         let declared = self.app_granted(app);
@@ -228,7 +228,7 @@ impl Core {
         let tool = registry
             .get(name)
             .filter(|t| !wasm || crate::apps::is_component_tool(t.as_ref()))
-            .ok_or_else(|| anyhow::anyhow!("outil inconnu ou interdit aux apps : {name}"))?;
+            .ok_or_else(|| anyhow::anyhow!("tool unknown or not allowed for apps: {name}"))?;
         registry
             .validate(name, &arguments)
             .map_err(|e| anyhow::anyhow!("arguments de {name} : {e}"))?;
@@ -239,10 +239,10 @@ impl Core {
         {
             if generated && manifest.capabilities.iter().any(|d| d.covers(missing)) {
                 anyhow::bail!(
-                    "{app} : droit {missing} pas encore approuvé ; approuve les droits de l'app depuis l'accueil"
+                    "{app}: right {missing} not approved yet; approve the app's rights from the home screen"
                 );
             }
-            anyhow::bail!("{app} n'a pas déclaré {missing} dans son hubio.toml");
+            anyhow::bail!("{app} didn't declare {missing} in its hubio.toml");
         }
         // Ouverte comme vue d'un hub : seulement les ressources du hub
         // (jamais un outil d'un composant WASM).
@@ -250,7 +250,7 @@ impl Core {
             Some(hub) => {
                 let checked = if wasm {
                     Err(anyhow::anyhow!(
-                        "dans un hub, une app n'utilise que des outils de fichiers"
+                        "in a hub, an app only uses file tools"
                     ))
                 } else {
                     self.check_app_in_hub(app, hub, name, &required)
@@ -281,7 +281,7 @@ impl Core {
             .broker
             .ctx
             .clone()
-            .ok_or_else(|| anyhow::anyhow!("pas de racine des données (hubiod --home)"))?;
+            .ok_or_else(|| anyhow::anyhow!("no data root (hubiod --home)"))?;
         let result = tool.run(&ctx, &arguments);
         if tool.effect() != ToolEffect::Read || wasm {
             self.audit(
@@ -328,9 +328,9 @@ impl Core {
             .ctx
             .as_mut()
             .and_then(Arc::get_mut)
-            .ok_or_else(|| anyhow::anyhow!("--sandbox demande --home"))?;
+            .ok_or_else(|| anyhow::anyhow!("--sandbox requires --home"))?;
         ctx.set_shell(executor, workspaces)
-            .map_err(|e| anyhow::anyhow!("dossiers de travail {} : {e}", workspaces.display()))
+            .map_err(|e| anyhow::anyhow!("working folders {}: {e}", workspaces.display()))
     }
 
     /// Les outils qui ont un sens pour ce composant : toutes les actions
@@ -378,7 +378,7 @@ impl Core {
         let t = self.task(task)?;
         anyhow::ensure!(
             t.agent.as_ref() == Some(component),
-            "la tâche {task} n'est pas confiée à {component}"
+            "task {task} is not assigned to {component}"
         );
         if let Some(tools) = &t.tools {
             return Ok(tools.clone());
@@ -386,7 +386,7 @@ impl Core {
         let manifest = self
             .components
             .get(component)
-            .ok_or_else(|| anyhow::anyhow!("composant {component} inconnu"))?;
+            .ok_or_else(|| anyhow::anyhow!("unknown component {component}"))?;
         let tools = self.visible_tools(manifest);
         self.emit(task, "loop_started", json!({"tools": tools}))?;
         Ok(tools)
@@ -413,7 +413,7 @@ impl Core {
         arguments: Value,
         reason: String,
     ) -> anyhow::Result<Step> {
-        anyhow::ensure!(!op.is_empty() && op.len() <= 200, "op vide ou trop long");
+        anyhow::ensure!(!op.is_empty() && op.len() <= 200, "op empty or too long");
         let tools = self.task_tools(component, task)?;
         let key = (task, op.clone());
 
@@ -421,7 +421,7 @@ impl Core {
         if let Some(rec) = self.broker.ops.get(&key) {
             if rec.tool != name || rec.arguments != arguments {
                 return reply(ToolState::Invalid {
-                    message: format!("op « {op} » déjà utilisé pour un autre appel"),
+                    message: format!("op “{op}” already used for another call"),
                 });
             }
             if let Some(output) = &rec.output {
@@ -435,7 +435,7 @@ impl Core {
                 .requests
                 .get(&request)
                 .map(|(_, s)| s.clone())
-                .ok_or_else(|| anyhow::anyhow!("demande {request} inconnue"))?;
+                .ok_or_else(|| anyhow::anyhow!("unknown request {request}"))?;
             return match state {
                 RequestState::Pending { request, reason } => {
                     reply(ToolState::Pending { request, reason })
@@ -446,10 +446,10 @@ impl Core {
                 RequestState::Allowed { .. } => {
                     anyhow::ensure!(
                         !self.broker.in_flight.contains(&key),
-                        "op « {op} » en cours d'exécution"
+                        "op “{op}” is running"
                     );
                     if self.task(task)?.state.is_terminal() {
-                        return denied("tâche arrêtée".into());
+                        return denied("task stopped".into());
                     }
                     self.start(task, op, request, &name, arguments, started)
                 }
@@ -460,10 +460,10 @@ impl Core {
         // être rejoué quand la tâche repartira.
         let t = self.task(task)?;
         if t.state.is_terminal() {
-            return denied("tâche arrêtée".into());
+            return denied("task stopped".into());
         }
         if t.paused {
-            return denied("tâche en pause".into());
+            return denied("task paused".into());
         }
         if let Some(dim) = t.exhausted {
             return denied(budget_reason(dim));
@@ -474,7 +474,7 @@ impl Core {
         }
         anyhow::ensure!(
             self.broker.ctx.is_some(),
-            "le cœur n'a pas de racine des données (hubiod --home)"
+            "the core has no data root (hubiod --home)"
         );
 
         // Contrôles qui font foi : outil connu et disponible, arguments.
@@ -484,7 +484,7 @@ impl Core {
         if !tools.contains(&name) {
             return reply(ToolState::Invalid {
                 message: format!(
-                    "outil non disponible pour cette tâche : {name} ; outils disponibles : {}",
+                    "tool not available for this task: {name}; available tools: {}",
                     tools.join(", ")
                 ),
             });
@@ -522,7 +522,7 @@ impl Core {
             let t = self.task(task)?;
             if t.wake.is_none() {
                 return reply(ToolState::Invalid {
-                    message: "reply_skip ne sert qu'après un réveil par un thread : ici, réponds à l'utilisateur".into(),
+                    message: "reply_skip is only for after being woken by a thread: here, answer the user".into(),
                 });
             }
             if !t.silent {
@@ -568,7 +568,7 @@ impl Core {
             }
             if t.questions.len() >= MAX_QUESTIONS {
                 return reply(ToolState::Invalid {
-                    message: format!("{MAX_QUESTIONS} questions au plus par tâche"),
+                    message: format!("{MAX_QUESTIONS} questions at most per task"),
                 });
             }
             let question = hubio_protocol::model::Question {
@@ -597,7 +597,7 @@ impl Core {
         };
         let required = match required {
             Ok(required) if !required.is_empty() => required,
-            Ok(_) => anyhow::bail!("l'outil {name} n'exige aucune capability"),
+            Ok(_) => anyhow::bail!("tool {name} requires no capability"),
             Err(e) => {
                 return reply(ToolState::Invalid {
                     message: e.to_string(),
@@ -632,13 +632,13 @@ impl Core {
                 }
             })
             .map(|(c, v)| ((*c).clone(), v.clone()))
-            .expect("au moins une capability");
+            .expect("at least one capability");
 
         let request = self.next_request;
         let why = if name == PLAN_TOOL {
             let plan = Plan::parse(&arguments).expect("validé");
             format!(
-                "plan de {} action(s) : {} ; {} ({deciding})",
+                "plan of {} action(s): {}; {} ({deciding})",
                 plan.steps.len(),
                 plan.summary,
                 verdict.reason
@@ -711,15 +711,15 @@ impl Core {
                     .find(|q| q.request == request)
                     .map(|q| (t, q))
             })
-            .ok_or_else(|| anyhow::anyhow!("question {request} inconnue"))
+            .ok_or_else(|| anyhow::anyhow!("unknown question {request}"))
             .and_then(|(t, q)| {
                 anyhow::ensure!(
                     q.choice.is_none(),
-                    "la question {request} a déjà sa réponse"
+                    "question {request} already has its answer"
                 );
-                anyhow::ensure!(!t.state.is_terminal(), "la tâche {} est arrêtée", t.id);
+                anyhow::ensure!(!t.state.is_terminal(), "task {} is stopped", t.id);
                 let option = q.options.get(choice as usize).ok_or_else(|| {
-                    anyhow::anyhow!("la question {request} n'a pas de choix {choice}")
+                    anyhow::anyhow!("question {request} has no choice {choice}")
                 })?;
                 Ok((t.id, option.label.clone()))
             })?;
@@ -748,18 +748,18 @@ impl Core {
             let n = i + 1;
             if !tools.contains(&step.tool) {
                 return Err(ToolError::Invalid(format!(
-                    "étape {n} : outil non disponible pour cette tâche : {}",
+                    "step {n}: tool not available for this task: {}",
                     step.tool
                 )));
             }
             self.broker
                 .registry
                 .validate(&step.tool, &step.arguments)
-                .map_err(|e| ToolError::Invalid(format!("étape {n} : {e}")))?;
+                .map_err(|e| ToolError::Invalid(format!("step {n}: {e}")))?;
             let tool = self.broker.registry.get(&step.tool).expect("validé");
             for c in tool
                 .required(&step.arguments)
-                .map_err(|e| ToolError::Invalid(format!("étape {n} : {e}")))?
+                .map_err(|e| ToolError::Invalid(format!("step {n}: {e}")))?
             {
                 if !required.contains(&c) {
                     required.push(c);
@@ -768,7 +768,7 @@ impl Core {
         }
         if required.is_empty() {
             return Err(ToolError::Invalid(
-                "ce plan ne contient aucune action à approuver".into(),
+                "this plan has no action to approve".into(),
             ));
         }
         Ok(required)
@@ -791,7 +791,7 @@ impl Core {
         if verdict.decision == Decision::Ask {
             verdict = crate::policy::Verdict {
                 decision: Decision::Allow,
-                reason: "prévue dans le plan approuvé".into(),
+                reason: "planned in the approved plan".into(),
             };
         }
         let untrusted = Labels {
@@ -822,10 +822,10 @@ impl Core {
         let t = self.task(task)?;
         anyhow::ensure!(
             t.state.is_terminal() || t.paused,
-            "mettez la tâche {task} en pause ou arrêtez-la avant d'annuler"
+            "pause or stop task {task} before undoing"
         );
         let ctx = self.broker.ctx.clone().ok_or_else(|| {
-            anyhow::anyhow!("le cœur n'a pas de racine des données (hubiod --home)")
+            anyhow::anyhow!("the core has no data root (hubiod --home)")
         })?;
         let writes: Vec<(String, hubio_tools::UndoEntry)> = self
             .events
@@ -868,13 +868,13 @@ impl Core {
         resumed: bool,
     ) -> anyhow::Result<Step> {
         let ctx = self.broker.ctx.clone().ok_or_else(|| {
-            anyhow::anyhow!("le cœur n'a pas de racine des données (hubiod --home)")
+            anyhow::anyhow!("the core has no data root (hubiod --home)")
         })?;
         let tool = self
             .broker
             .registry
             .get(name)
-            .ok_or_else(|| anyhow::anyhow!("outil inconnu : {name}"))?;
+            .ok_or_else(|| anyhow::anyhow!("unknown tool: {name}"))?;
         if !resumed {
             self.emit(task, "tool_started", json!({"op": op}))?;
         }
@@ -918,7 +918,7 @@ impl Core {
             TicketOutcome::Ran(Ok(run)) => (run.output, false, run.labels, run.undo, false),
             TicketOutcome::Ran(Err(e)) => (e.to_string(), true, Labels::default(), None, false),
             TicketOutcome::Indeterminate => (
-                "résultat inconnu : le cœur s'est arrêté pendant cette action ; vérifier l'état avant de recommencer".to_owned(),
+                "unknown result: the core stopped during this action; check the state before trying again".to_owned(),
                 true,
                 Labels::default(),
                 None,
@@ -1003,7 +1003,7 @@ impl Core {
             .requests
             .get(&ticket.request)
             .map(|(p, _)| p.component.clone())
-            .ok_or_else(|| ToolError::Failed("demande inconnue".into()))?;
+            .ok_or_else(|| ToolError::Failed("unknown request".into()))?;
         let json_output = |value: Value| ToolRun {
             output: value.to_string(),
             labels: Labels::default(),
@@ -1026,10 +1026,10 @@ impl Core {
                 let agent: ComponentId = d
                     .agent
                     .parse()
-                    .map_err(|_| ToolError::Invalid(format!("agent invalide : {}", d.agent)))?;
+                    .map_err(|_| ToolError::Invalid(format!("invalid agent: {}", d.agent)))?;
                 if !self.delegable_agents(&caller).any(|m| m.id == agent) {
                     return Err(ToolError::Invalid(format!(
-                        "on ne peut pas confier de tâche à {agent} ; agents possibles : {}",
+                        "a task can't be assigned to {agent}; possible agents: {}",
                         known()
                     )));
                 }
@@ -1072,7 +1072,7 @@ impl Core {
                         .map(|c| {
                             c.trim()
                                 .parse::<Capability>()
-                                .map_err(|e| ToolError::Invalid(format!("droit « {c} » : {e}")))
+                                .map_err(|e| ToolError::Invalid(format!("right “{c}”: {e}")))
                         })
                         .collect::<Result<Vec<_>, _>>()?;
                     if !out.iter().any(|c| c.kind() == "model") {
@@ -1104,7 +1104,7 @@ impl Core {
                     UPDATE_TOOL => {
                         let c = AgentChange::parse(&ticket.arguments)?;
                         let id: ComponentId = c.agent.parse().map_err(|_| {
-                            ToolError::Invalid(format!("agent invalide : {}", c.agent))
+                            ToolError::Invalid(format!("invalid agent: {}", c.agent))
                         })?;
                         let mut draft = self.draft_of(&id).map_err(invalid)?;
                         if let Some(v) = c.name {
@@ -1128,7 +1128,7 @@ impl Core {
                     _ => {
                         let r = AgentRef::parse(&ticket.arguments)?;
                         let id: ComponentId = r.agent.parse().map_err(|_| {
-                            ToolError::Invalid(format!("agent invalide : {}", r.agent))
+                            ToolError::Invalid(format!("invalid agent: {}", r.agent))
                         })?;
                         Ok(json_output(self.delete_agent(&peer, id).map_err(invalid)?))
                     }
@@ -1152,7 +1152,7 @@ impl Core {
                     ComponentRef::parse(args)?
                         .component
                         .parse()
-                        .map_err(|_| ToolError::Invalid("identifiant invalide".into()))
+                        .map_err(|_| ToolError::Invalid("invalid identifier".into()))
                 };
                 let out = match ticket.tool.name() {
                     C_ENABLE => self.set_component_enabled(&peer, id(&ticket.arguments)?, true),
@@ -1171,7 +1171,7 @@ impl Core {
                 self.run_hub_tool(&caller, ticket.task, name, &ticket.arguments)
             }
             other => Err(ToolError::Failed(format!(
-                "outil du cœur inconnu : {other}"
+                "unknown core tool: {other}"
             ))),
         }
     }
@@ -1798,7 +1798,7 @@ mod tests {
         approve(&mut core, &r);
         let r = call(&mut core, "4", DELETE_TOOL, sys);
         assert_eq!(r["output"]["is_error"], true, "{r}");
-        assert!(r["output"]["content"].as_str().unwrap().contains("système"));
+        assert!(r["output"]["content"].as_str().unwrap().contains("system"));
 
         // Supprimer, après accord.
         let del = json!({"agent": "user.conteur-de-blagues"});
@@ -2096,7 +2096,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             stats["output"]["content"]
                 .as_str()
                 .unwrap()
-                .starts_with("2 lignes")
+                .starts_with("2 lines")
         );
 
         // Hors du manifeste du composant : refusé avant d'exécuter.
@@ -2383,7 +2383,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             pending["reason"]
                 .as_str()
                 .unwrap()
-                .contains("contenu non fiable : ~/Downloads"),
+                .contains("untrusted content: ~/Downloads"),
             "{pending}"
         );
 
@@ -2518,7 +2518,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         let invalid = call_tool(&mut core, task, "2.bad", "plan_propose", bad);
         assert_eq!(invalid["status"], "invalid");
         assert!(
-            invalid["message"].as_str().unwrap().starts_with("étape 2"),
+            invalid["message"].as_str().unwrap().starts_with("step 2"),
             "{invalid}"
         );
 
@@ -2528,7 +2528,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             pending["reason"]
                 .as_str()
                 .unwrap()
-                .contains("plan de 6 action(s) : Ranger 6 fichiers")
+                .contains("plan of 6 action(s): Ranger 6 fichiers")
         );
         let listed = run(&mut core, &Peer::User, json!({"method": "list_pending"}));
         assert_eq!(listed[0]["tool"], "plan_propose");

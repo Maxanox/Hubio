@@ -133,10 +133,10 @@ impl Sandbox {
 
     /// Lance une commande et attend sa fin (ou le délai).
     pub fn run(&self, request: &Request) -> anyhow::Result<Reply> {
-        anyhow::ensure!(!request.command.is_empty(), "commande vide");
+        anyhow::ensure!(!request.command.is_empty(), "empty command");
         anyhow::ensure!(
             !request.command.contains('\0'),
-            "commande : caractère nul interdit"
+            "command: null character not allowed"
         );
         let timeout = request.timeout_secs.clamp(1, self.limits.max_timeout);
         let work = self.workspace(request.task)?;
@@ -156,7 +156,7 @@ impl Sandbox {
                 );
                 anyhow::ensure!(
                     Path::new("/work").is_dir(),
-                    "/work manque : il doit exister dans l'image système (point de montage du dossier de travail)"
+                    "/work is missing: it must exist in the system image (mount point of the work folder)"
                 );
                 // Pas de `--pipe` : passer nos descripteurs à systemd par le
                 // bus échoue sur Fedora (« Connection reset by peer »). La
@@ -222,13 +222,13 @@ impl Sandbox {
         let _ = std::fs::remove_dir_all(self.workspaces.join(workspace_name(0)));
         anyhow::ensure!(
             code.exit_code == Some(3),
-            "code de sortie non transmis : {:?}",
+            "exit code not passed on: {:?}",
             code.exit_code
         );
         let out = reply.stdout.trim();
         anyhow::ensure!(
             reply.exit_code == Some(0) && out == "ok sans-réseau isolé",
-            "bac à sable non conforme : code {:?}, sortie « {out} », erreurs « {} »",
+            "sandbox not compliant: code {:?}, output “{out}”, errors “{}”",
             reply.exit_code,
             reply.stderr.trim()
         );
@@ -357,7 +357,7 @@ fn systemd_command(
         "--collect",
         "--service-type=exec",
         &format!("--unit={unit}"),
-        "--description=Hubio : commande d'agent (bac à sable)",
+        "--description=Hubio: agent command (sandbox)",
     ]);
     for p in props {
         cmd.arg("-p").arg(p);
@@ -405,7 +405,7 @@ fn capture(cmd: &mut Command, timeout: Duration, on_timeout: impl Fn()) -> anyho
         .stderr(Stdio::piped());
     let mut child: Child = cmd.spawn().map_err(|e| {
         anyhow::anyhow!(
-            "lancement de {} impossible : {e}",
+            "cannot start {}: {e}",
             cmd.get_program().to_string_lossy()
         )
     })?;
@@ -451,7 +451,7 @@ impl Executor {
         match spec.split_once(':') {
             _ if spec == "bwrap" => Ok(Self::Local(Sandbox::new(Backend::Bwrap, workspaces))),
             Some(("sandboxd", socket)) if !socket.is_empty() => Ok(Self::Daemon(socket.into())),
-            _ => anyhow::bail!("bac à sable inconnu : {spec} (bwrap ou sandboxd:SOCKET)"),
+            _ => anyhow::bail!("unknown sandbox: {spec} (bwrap or sandboxd:SOCKET)"),
         }
     }
 
@@ -475,7 +475,7 @@ enum Wire {
 pub fn call(socket: &Path, request: &Request) -> anyhow::Result<Reply> {
     let mut stream = UnixStream::connect(socket).map_err(|e| {
         anyhow::anyhow!(
-            "hubio-agent-sandboxd ({}) injoignable : {e}",
+            "hubio-agent-sandboxd ({}) unreachable: {e}",
             socket.display()
         )
     })?;
@@ -515,13 +515,13 @@ pub fn serve(listener: UnixListener, sandbox: Sandbox, allowed_uid: u32) -> anyh
 fn handle(stream: &UnixStream, sandbox: &Sandbox, allowed_uid: u32) -> anyhow::Result<Reply> {
     let cred = rustix::net::sockopt::socket_peercred(stream)?;
     let uid = cred.uid.as_raw();
-    anyhow::ensure!(uid == allowed_uid, "appelant refusé (uid {uid})");
+    anyhow::ensure!(uid == allowed_uid, "caller refused (uid {uid})");
     let mut line = String::new();
     BufReader::new(stream.take(1024 * 1024)).read_line(&mut line)?;
     let request: Request = serde_json::from_str(&line)?;
-    anyhow::ensure!(request.task != 0, "tâche 0 réservée au test d'isolation");
+    anyhow::ensure!(request.task != 0, "task 0 is reserved for the isolation test");
     eprintln!(
-        "hubio-agent-sandboxd : tâche {}, commande de {} octets, délai {} s",
+        "hubio-agent-sandboxd: task {}, command of {} bytes, timeout {} s",
         request.task,
         request.command.len(),
         request.timeout_secs
@@ -540,7 +540,7 @@ pub fn uid_of(user: &str) -> anyhow::Result<u32> {
         })
         .find(|(name, _)| *name == user)
         .and_then(|(_, uid)| uid.parse().ok())
-        .ok_or_else(|| anyhow::anyhow!("compte {user} introuvable dans /etc/passwd"))
+        .ok_or_else(|| anyhow::anyhow!("account {user} not found in /etc/passwd"))
 }
 
 #[cfg(test)]
@@ -690,6 +690,6 @@ mod tests {
         let listener = UnixListener::bind(&socket2).unwrap();
         std::thread::spawn(move || serve(listener, sb, me + 1));
         let err = call(&socket2, &req).unwrap_err().to_string();
-        assert!(err.contains("appelant refusé"), "{err}");
+        assert!(err.contains("caller refused"), "{err}");
     }
 }

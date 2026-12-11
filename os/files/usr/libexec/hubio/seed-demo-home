@@ -6,8 +6,8 @@ set -eu
 home="$1"
 [ -e "$home/.seeded" ] && exit 0
 mkdir -p "$home/Downloads"
-for f in facture-edf.pdf vacances.jpg rapport-stage.pdf playlist.mp3 notes.md archive.zip; do
-  echo "fichier de démonstration : $f" > "$home/Downloads/$f"
+for f in electricity-bill.pdf holidays.jpg internship-report.pdf playlist.mp3 notes.md archive.zip; do
+  echo "demo file: $f" > "$home/Downloads/$f"
 done
 cp -r /usr/share/hubio/demo-home/. "$home/"
 touch "$home/.seeded"

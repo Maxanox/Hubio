@@ -3,7 +3,7 @@
 # a le droit de toucher, et jamais au-delà des capabilities ci-dessous.
 # Source dans source/, construite par scripts/build-components.sh.
 id = "org.hubio.text-tools"
-name = "Outils de texte"
+name = "Text tools"
 version = "0.1.0"
 kind = "service"
 entry = "text_tools.wasm"

@@ -66,7 +66,7 @@ pub const SUPPORTED_NEEDS: &[&str] = &["fs:list", "fs:read", "fs:write"];
 pub enum LoadError {
     #[error("{id} : {message}")]
     Invalid { id: String, message: String },
-    #[error("{id} : chargement du composant {path} : {source}")]
+    #[error("{id}: loading component {path}: {source}")]
     Wasm {
         id: String,
         path: String,
@@ -103,7 +103,7 @@ impl Runtime {
         };
         if manifest.kind != Kind::Service {
             return Err(invalid(format!(
-                "un composant WASM doit être de kind = \"service\" (et non {:?})",
+                "a WASM component must be kind = \"service\" (not {:?})",
                 manifest.kind
             )));
         }
@@ -131,7 +131,7 @@ impl Runtime {
             .map_err(|e| invalid(format!("tools.describe : {e}")))?;
         if exported.len() > MAX_TOOLS {
             return Err(invalid(format!(
-                "{} outils exportés, {MAX_TOOLS} au plus",
+                "{} tools exported, {MAX_TOOLS} at most",
                 exported.len()
             )));
         }
@@ -141,7 +141,7 @@ impl Runtime {
         for t in exported {
             let tool = WasmTool::check(Arc::clone(&loaded), t).map_err(&invalid)?;
             if names.contains(&tool.name) {
-                return Err(invalid(format!("outil {} exporté deux fois", tool.name)));
+                return Err(invalid(format!("tool {} exported twice", tool.name)));
             }
             names.push(tool.name.clone());
             tools.push(Arc::new(tool));
@@ -153,7 +153,7 @@ impl Runtime {
                 && !names.iter().any(|n| n == name)
             {
                 return Err(invalid(format!(
-                    "provides annonce {p}, que le composant n'exporte pas"
+                    "provides announces {p}, which the component does not export"
                 )));
             }
         }
@@ -213,11 +213,11 @@ impl HostState {
         let home = self
             .home
             .as_ref()
-            .ok_or("aucun accès aux fichiers en dehors d'un appel d'outil")?;
+            .ok_or("no file access outside a tool call")?;
         let path = HomePath::parse(path).map_err(|e| e.to_string())?;
         let needed = path.capability(action).map_err(|e| e.to_string())?;
         if !self.allowed.iter().any(|c| c.covers(&needed)) {
-            return Err(format!("{needed} n'est pas accordée pour cet appel"));
+            return Err(format!("{needed} is not granted for this call"));
         }
         Ok((path, home))
     }
@@ -270,10 +270,10 @@ impl fs::Host for HostState {
 
     fn write_file(&mut self, path: String, content: Vec<u8>) -> Result<(), String> {
         if self.written.is_some() {
-            return Err("un seul fichier peut être créé par appel d'outil".into());
+            return Err("only one file can be created per tool call".into());
         }
         if content.len() > MAX_IO {
-            return Err(format!("contenu trop long : {MAX_IO} octets au plus"));
+            return Err(format!("content too long: {MAX_IO} bytes at most"));
         }
         let (path, home) = self.check(&path, "write")?;
         let mut options = cap_std::fs::OpenOptions::new();
@@ -315,26 +315,26 @@ impl WasmTool {
         let manifest = &loaded.manifest;
         if !valid_name(&t.name) {
             return Err(format!(
-                "nom d'outil « {} » invalide : [a-z][a-z0-9_]*, 64 caractères au plus",
+                "invalid tool name “{}”: [a-z][a-z0-9_]*, 64 characters at most",
                 t.name
             ));
         }
         if !manifest.provides.contains(&format!("tool:{}", t.name)) {
             return Err(format!(
-                "l'outil {} n'est pas annoncé dans provides (« tool:{} »)",
+                "tool {} is not announced in provides (“tool:{}”)",
                 t.name, t.name
             ));
         }
         let schema: Value = serde_json::from_str(&t.input_schema)
-            .map_err(|e| format!("schéma de {} : JSON invalide : {e}", t.name))?;
+            .map_err(|e| format!("schema of {}: invalid JSON: {e}", t.name))?;
         if schema.get("type").and_then(Value::as_str) != Some("object") {
-            return Err(format!("schéma de {} : il doit décrire un objet", t.name));
+            return Err(format!("schema of {}: it must describe an object", t.name));
         }
         let mut needs = Vec::new();
         for need in &t.needs {
             if !SUPPORTED_NEEDS.contains(&need.as_str()) {
                 return Err(format!(
-                    "{} : droit « {need} » inconnu ; possibles : {}",
+                    "{}: unknown right “{need}”; possible: {}",
                     t.name,
                     SUPPORTED_NEEDS.join(", ")
                 ));
@@ -346,7 +346,7 @@ impl WasmTool {
                 .any(|c| c.kind() == kind && (c.action() == action || c.action() == "*"))
             {
                 return Err(format!(
-                    "{} demande « {need} », que le hubio.toml du composant ne déclare pour aucune portée",
+                    "{} asks for “{need}”, which the component's hubio.toml declares for no scope",
                     t.name
                 ));
             }
@@ -358,7 +358,7 @@ impl WasmTool {
         };
         if effect == ToolEffect::Read && needs.iter().any(|n| n == "write") {
             return Err(format!(
-                "{} demande fs:write mais se dit en lecture seule",
+                "{} asks for fs:write but says it is read-only",
                 t.name
             ));
         }
@@ -397,7 +397,7 @@ impl WasmTool {
             })?;
             if cap.kind() != "fs" || !self.needs.iter().any(|n| n == cap.action()) {
                 return Err(ToolError::Failed(format!(
-                    "{} demande {cap}, hors de ses besoins déclarés",
+                    "{} asks for {cap}, outside its declared needs",
                     self.name
                 )));
             }
@@ -406,7 +406,7 @@ impl WasmTool {
             let cap = path.capability(cap.action())?;
             if !self.loaded.manifest.declares(&cap) {
                 return Err(ToolError::Failed(format!(
-                    "{} demande {cap}, que le hubio.toml de {} ne déclare pas",
+                    "{} asks for {cap}, which the hubio.toml of {} does not declare",
                     self.name, self.loaded.manifest.id
                 )));
             }
@@ -417,7 +417,7 @@ impl WasmTool {
 
     fn trap(&self, e: wasmtime::Error) -> ToolError {
         ToolError::Failed(format!(
-            "le composant {} s'est arrêté pendant {} : {e}",
+            "component {} stopped during {}: {e}",
             self.loaded.manifest.id, self.name
         ))
     }
@@ -612,7 +612,7 @@ mod tests {
         let err = stats
             .required(&json!({"path": "~/secret.txt"}))
             .unwrap_err();
-        assert!(err.to_string().contains("ne déclare pas"), "{err}");
+        assert!(err.to_string().contains("does not declare"), "{err}");
         let err = stats.required(&json!({"path": "/etc/passwd"})).unwrap_err();
         assert!(err.to_string().contains("~/"), "{err}");
         // Calcul pur : seulement le droit d'invoquer.
@@ -626,7 +626,7 @@ mod tests {
         let out = tool("text_stats")
             .run(&ctx, &json!({"path": "~/Documents/rapport.md"}))
             .unwrap();
-        assert!(out.output.starts_with("4 lignes, 8 mots"), "{}", out.output);
+        assert!(out.output.starts_with("4 lines, 8 words"), "{}", out.output);
         assert!(out.output.contains("bonjour (2)"), "{}", out.output);
         assert!(out.undo.is_none());
 
@@ -699,7 +699,7 @@ mod tests {
         assert!(err.contains("provides"), "{err}");
         // Un outil annoncé mais absent.
         let err = load_err(&m.replace(r#""tool:text_slug""#, r#""tool:text_slug", "tool:x""#));
-        assert!(err.contains("n'exporte pas"), "{err}");
+        assert!(err.contains("does not export"), "{err}");
         // Un besoin que le composant ne déclare pas.
         let err = load_err(&m.replace(r#""fs:~/Documents/Notes:write","#, ""));
         assert!(err.contains("fs:write"), "{err}");

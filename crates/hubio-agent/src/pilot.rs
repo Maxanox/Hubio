@@ -45,7 +45,7 @@ pub struct Pilot<'a, P: Port> {
 fn result(response: Response) -> anyhow::Result<Value> {
     anyhow::ensure!(
         response.ok,
-        "le cœur refuse : {}",
+        "the core refused: {}",
         response.error.unwrap_or_default()
     );
     Ok(response.result.unwrap_or(Value::Null))
@@ -298,7 +298,7 @@ impl<P: Port> Pilot<'_, P> {
                     config.hub = self.hub_context(task);
                 }
                 let outcome = self.run_task(config)?;
-                eprintln!("tâche {task} : {outcome:?}");
+                eprintln!("task {task}: {outcome:?}");
                 continue;
             }
             // Rien à faire : attendre qu'il se passe quelque chose.
@@ -354,7 +354,7 @@ mod tests {
         assert_eq!(ctx.hub.as_deref(), Some("a"));
         assert_eq!(ctx.exchanges[0].reply, "L'Hôtel Alfama");
         assert_eq!(ctx.exchanges[1].reply, "");
-        assert!(ctx.instructions().contains("(réponse non rappelée)"));
+        assert!(ctx.instructions().contains("(reply not recalled)"));
 
         let mut sleep = |_| {};
         let mut p = pilot(Cœur(json!({"hub": null, "exchanges": []})), &mut sleep);

@@ -52,7 +52,7 @@ const chemin = (nom) => `${DOSSIER}/${nom}`;
 const nomDe = (path) => path.slice(path.lastIndexOf("/") + 1);
 const estNote = (e) => e.kind === "fichier" && /\.(md|markdown|txt)$/i.test(e.name);
 
-/** Des chemins libres, tirés du titre : « Courses.md », « Courses (2).md »… */
+/** Des chemins libres, tirés du titre : « Groceries.md », « Groceries (2).md »… */
 function* cheminsLibres(titre) {
   const base =
     titre.replace(/[\/\\:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) ||
@@ -98,7 +98,7 @@ async function entreesVisibles() {
         const st = await hubio.call("fs_stat", { path: m.target });
         if (st.exists && st.kind === "fichier") sorties.push({ path: m.target, size: st.size });
       } catch (e) {
-        console.log(`Notes : ${m.target} illisible (${e.message})`);
+        console.log(`Notes: ${m.target} unreadable (${e.message})`);
       }
     }
     return sorties;
@@ -130,7 +130,7 @@ async function rafraichir() {
     change = true;
     if (!connue && !etat.premierChargement && !SEULE) {
       nouvelles.add(e.path);
-      message(`Nouvelle note : ${notes.get(e.path).title}`);
+      message(`New note: ${notes.get(e.path).title}`);
     }
     if (connue && e.path === etat.courante) noteChangeeAilleurs();
   }
@@ -145,7 +145,7 @@ async function rafraichir() {
   etat.premierChargement = false;
   if (premier && SEULE && notes.has(SEULE)) await ouvrir(SEULE);
   else if (premier && SEULE) {
-    ui.vide.querySelector("h2").textContent = "Cette note n'est plus là";
+    ui.vide.querySelector("h2").textContent = "This note is gone";
     afficherNote();
   }
   if (change || premier) afficherListe();
@@ -154,19 +154,19 @@ async function rafraichir() {
 /** La note ouverte a été modifiée par un autre programme (un agent…). */
 function noteChangeeAilleurs() {
   if (etat.modifiee) {
-    message("Cette note a changé ailleurs ; ton enregistrement la remplacera.", true);
+    message("This note changed elsewhere; saving will replace it.", true);
     return;
   }
   etat.brouillon = notes.get(etat.courante).content;
   afficherNote();
-  message("Note mise à jour par un autre programme");
+  message("Note updated by another program");
 }
 
 // ---- Affichage -------------------------------------------------------------------
 
 function afficherListe() {
   const filtre = sansAccents(ui.filtre.value.trim());
-  const toutes = [...notes.values()].sort((a, b) => a.title.localeCompare(b.title, "fr"));
+  const toutes = [...notes.values()].sort((a, b) => a.title.localeCompare(b.title, "en"));
   const visibles = filtre
     ? toutes.filter((n) => sansAccents(`${n.title} ${n.content}`).includes(filtre))
     : toutes;
@@ -180,12 +180,12 @@ function afficherListe() {
     if (nouvelles.has(n.path)) {
       const badge = document.createElement("span");
       badge.className = "nouveau";
-      badge.textContent = "nouveau";
+      badge.textContent = "new";
       t.appendChild(badge);
     }
     const e = document.createElement("div");
     e.className = "e";
-    e.textContent = n.excerpt || "Note vide";
+    e.textContent = n.excerpt || "Empty note";
     b.append(t, e);
     b.addEventListener("click", () => ouvrir(n.path));
     ui.liste.appendChild(b);
@@ -194,14 +194,14 @@ function afficherListe() {
     const p = document.createElement("div");
     p.className = "liste-vide";
     p.textContent = filtre
-      ? "Aucune note ne correspond."
+      ? "No note matches."
       : HUB
-        ? "Pas encore de note dans ce hub. Crée la première avec le bouton + : elle y sera rangée."
-        : "Pas encore de note. Crée la première avec le bouton +.";
+        ? "No notes in this hub yet. Create the first one with the + button: it will be kept here."
+        : "No notes yet. Create the first one with the + button.";
     ui.liste.appendChild(p);
   }
   const n = notes.size;
-  const ou = HUB ? `Hub ${etat.hub ? `« ${etat.hub.name} »` : ""}` : DOSSIER;
+  const ou = HUB ? `Hub ${etat.hub ? `“${etat.hub.name}”` : ""}` : DOSSIER;
   ui.pied.textContent = `${ou} · ${n} note${n > 1 ? "s" : ""}`;
   if (HUB && etat.hub) ui.lieu.textContent = etat.hub.name;
 }
@@ -211,16 +211,16 @@ function afficherNote() {
   ui.note.classList.toggle("cache", !etat.ouverte);
   if (!etat.ouverte) return;
   const titre = markdown.title(etat.brouillon);
-  ui.titre.textContent = titre || (etat.courante ? nomDe(etat.courante) : "Nouvelle note");
+  ui.titre.textContent = titre || (etat.courante ? nomDe(etat.courante) : "New note");
   ui.chemin.textContent = etat.courante
     ? etat.courante
     : HUB
-      ? "Pas encore enregistrée ; sera rangée dans le hub"
-      : "Pas encore enregistrée";
-  ui.etat.textContent = etat.modifiee ? "Modifiée" : "";
+      ? "Not saved yet; will be kept in the hub"
+      : "Not saved yet";
+  ui.etat.textContent = etat.modifiee ? "Edited" : "";
   ui.enregistrer.classList.toggle("cache", !etat.modifiee);
   ui.corbeille.classList.toggle("cache", !etat.courante);
-  ui.basculer.textContent = etat.edition ? "Aperçu" : "Modifier";
+  ui.basculer.textContent = etat.edition ? "Preview" : "Edit";
   ui.apercu.classList.toggle("cache", etat.edition);
   ui.editeur.classList.toggle("cache", !etat.edition);
   if (etat.edition) {
@@ -228,7 +228,7 @@ function afficherNote() {
   } else {
     ui.apercu.innerHTML =
       markdown.render(etat.brouillon) ||
-      '<p class="discret">Note vide. Clique sur « Modifier » pour écrire.</p>';
+      '<p class="discret">Empty note. Click “Edit” to write.</p>';
   }
 }
 
@@ -304,11 +304,11 @@ async function enregistrer() {
           if (!/existe|exists/i.test(e.message)) throw e;
         }
       }
-      if (!ecrite) throw new Error("pas de nom libre pour cette note");
+      if (!ecrite) throw new Error("no free name for this note");
       etat.courante = ecrite;
     }
   } catch (e) {
-    message(`Enregistrement impossible : ${e.message}`, true);
+    message(`Couldn't save: ${e.message}`, true);
     return false;
   }
   const size = new TextEncoder().encode(contenu).length;
@@ -316,7 +316,7 @@ async function enregistrer() {
   etat.modifiee = false;
   afficherListe();
   afficherNote();
-  message("Enregistré");
+  message("Saved");
   return true;
 }
 
@@ -326,12 +326,12 @@ async function mettreALaCorbeille() {
   try {
     await hubio.call("fs_trash", { path });
   } catch (e) {
-    message(`Impossible : ${e.message}`, true);
+    message(`Couldn't do it: ${e.message}`, true);
     return;
   }
   notes.delete(path);
   fermer();
-  message(HUB ? "Note mise à la corbeille, et retirée du hub" : "Note mise à la corbeille (récupérable)");
+  message(HUB ? "Note moved to the trash, and removed from the hub" : "Note moved to the trash (recoverable)");
 }
 
 // ---- Événements ------------------------------------------------------------------
@@ -341,9 +341,9 @@ ui.editeur.addEventListener("input", () => {
   if (!etat.modifiee) {
     etat.modifiee = true;
   }
-  ui.etat.textContent = "Modifiée";
+  ui.etat.textContent = "Edited";
   ui.enregistrer.classList.remove("cache");
-  ui.titre.textContent = markdown.title(etat.brouillon) || "Nouvelle note";
+  ui.titre.textContent = markdown.title(etat.brouillon) || "New note";
 });
 
 // Cocher une case dans l'aperçu modifie la source, puis enregistre.
@@ -386,7 +386,7 @@ async function boucle() {
     ui.liste.innerHTML = "";
     const p = document.createElement("div");
     p.className = "liste-vide";
-    p.textContent = `Notes illisibles : ${e.message}`;
+    p.textContent = `Notes unreadable: ${e.message}`;
     ui.liste.appendChild(p);
   }
   setTimeout(boucle, RAFRAICHIR_MS);

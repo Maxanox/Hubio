@@ -145,12 +145,12 @@ impl Core {
             max_output_tokens,
             purpose: _,
         } = request;
-        anyhow::ensure!(!op.is_empty() && op.len() <= 200, "op vide ou trop long");
-        anyhow::ensure!(!messages.is_empty(), "aucun message");
+        anyhow::ensure!(!op.is_empty() && op.len() <= 200, "op empty or too long");
+        anyhow::ensure!(!messages.is_empty(), "no messages");
         let t = self.task(task)?;
         anyhow::ensure!(
             t.agent.as_ref() == Some(component),
-            "la tâche {task} n'est pas confiée à {component}"
+            "task {task} is not assigned to {component}"
         );
         let key = (task, op.clone());
 
@@ -170,10 +170,10 @@ impl Core {
                 None => {
                     anyhow::ensure!(
                         !self.models.in_flight.contains(&key),
-                        "op « {op} » en cours"
+                        "op “{op}” is running"
                     );
                     if t.state.is_terminal() {
-                        return denied("tâche arrêtée".into());
+                        return denied("task stopped".into());
                     }
                     let request = rec.request.clone();
                     return self.ticket(task, op, request);
@@ -183,17 +183,17 @@ impl Core {
 
         // Refus temporaires : rien n'est enregistré.
         if t.state.is_terminal() {
-            return denied("tâche arrêtée".into());
+            return denied("task stopped".into());
         }
         if t.paused {
-            return denied("tâche en pause".into());
+            return denied("task paused".into());
         }
         if let Some(dim) = t.exhausted {
             return denied(budget_reason(dim));
         }
         if self.models.socket.is_none() {
             return reply(ModelState::Failed {
-                error: ModelError::before_send("le cœur n'a pas de hubio-modeld (hubiod --modeld)"),
+                error: ModelError::before_send("the core has no hubio-modeld (hubiod --modeld)"),
             });
         }
 
@@ -202,7 +202,7 @@ impl Core {
         let manifest = self
             .components
             .get(component)
-            .ok_or_else(|| anyhow::anyhow!("composant {component} inconnu"))?;
+            .ok_or_else(|| anyhow::anyhow!("unknown component {component}"))?;
         let cloud: Capability = "model:cloud:invoke".parse()?;
         let cloud_allowed =
             Self::evaluate_unlabeled(&self.policy, manifest, t, &cloud).decision == Decision::Allow;
@@ -242,7 +242,7 @@ impl Core {
         if verdict.decision != Decision::Allow {
             let reason = if verdict.decision == Decision::Ask {
                 format!(
-                    "{capability} demande un accord ({}) : pas encore pris en charge pour les modèles",
+                    "{capability} needs an approval ({}): not supported for models yet",
                     verdict.reason
                 )
             } else {
@@ -313,7 +313,7 @@ impl Core {
             .models
             .socket
             .clone()
-            .ok_or_else(|| anyhow::anyhow!("le cœur n'a pas de hubio-modeld"))?;
+            .ok_or_else(|| anyhow::anyhow!("the core has no hubio-modeld"))?;
         self.models.in_flight.insert((task, op.clone()));
         Ok(Step::RunModel(ModelTicket {
             task,
@@ -386,7 +386,7 @@ impl Core {
                     .render(&c.request)
                     .as_str()
                     .and_then(|s| serde_json::from_str(s).ok())
-                    .ok_or_else(|| anyhow::anyhow!("model_called {} : requête illisible", c.op))?;
+                    .ok_or_else(|| anyhow::anyhow!("model_called {}: unreadable request", c.op))?;
                 let task = self.task_mut(id)?;
                 task.reserved = budget::add(&task.reserved, &c.reserved);
                 task.model_location = Some(c.location);
@@ -419,7 +419,7 @@ impl Core {
                     // Bloc expiré : l'appel est fini, sa réponse perdue.
                     op.result = Some(result.unwrap_or_else(|| {
                         Err(ModelError::before_send(
-                            "réponse expirée (durée de conservation)",
+                            "answer expired (retention time)",
                         ))
                     }));
                 }

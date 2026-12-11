@@ -44,7 +44,7 @@ fn main() -> anyhow::Result<()> {
     while let Some(arg) = args.next() {
         let mut value = || {
             args.next()
-                .ok_or_else(|| anyhow::anyhow!("{arg} attend une valeur"))
+                .ok_or_else(|| anyhow::anyhow!("{arg} needs a value"))
         };
         match arg.as_str() {
             "--engine" => engine = value()?,
@@ -57,12 +57,12 @@ fn main() -> anyhow::Result<()> {
             "--user-apps" => user_apps = Some(value()?.into()),
             "-h" | "--help" => {
                 println!(
-                    "hubio-shell [--engine {}] [--socket CHEMIN | --embedded-core] [--ui DOSSIER] [--components DOSSIER] [--url URL] [--app ID] [--user-apps DOSSIER]",
+                    "hubio-shell [--engine {}] [--socket PATH | --embedded-core] [--ui DIR] [--components DIR] [--url URL] [--app ID] [--user-apps DIR]",
                     hubio_shell::engine::available().join("|")
                 );
                 return Ok(());
             }
-            other => anyhow::bail!("argument inconnu : {other}"),
+            other => anyhow::bail!("unknown argument: {other}"),
         }
     }
 
@@ -72,7 +72,7 @@ fn main() -> anyhow::Result<()> {
             Ok(client) => Some(CoreLink::Socket(client)),
             Err(e) => {
                 eprintln!(
-                    "hubio-shell : app {id} sans outils, cœur injoignable sur {} ({e})",
+                    "hubio-shell: app {id} without tools, core unreachable at {} ({e})",
                     socket.display()
                 );
                 None
@@ -81,7 +81,7 @@ fn main() -> anyhow::Result<()> {
         let bridge = Arc::new(Bridge::for_app_in(&id, &components, user_apps, core)?);
         let engine = hubio_shell::engine::by_name(&engine)?;
         eprintln!(
-            "hubio-shell : app {id}, moteur {}, départ {url}",
+            "hubio-shell: app {id}, engine {}, start {url}",
             engine.name()
         );
         return engine.run(&url, bridge);
@@ -97,7 +97,7 @@ fn main() -> anyhow::Result<()> {
     } else {
         CoreLink::Socket(CoreClient::connect(&socket).map_err(|e| {
             anyhow::anyhow!(
-                "cœur injoignable sur {} ({e}) ; lancez hubiod ou passez --embedded-core",
+                "core unreachable at {} ({e}); start hubiod or pass --embedded-core",
                 socket.display()
             )
         })?)
@@ -108,6 +108,6 @@ fn main() -> anyhow::Result<()> {
             .with_compositor(Compositor::from_env()),
     );
     let engine = hubio_shell::engine::by_name(&engine)?;
-    eprintln!("hubio-shell : moteur {}, départ {url}", engine.name());
+    eprintln!("hubio-shell: engine {}, start {url}", engine.name());
     engine.run(&url, bridge)
 }

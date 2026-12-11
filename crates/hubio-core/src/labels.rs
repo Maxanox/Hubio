@@ -81,7 +81,7 @@ impl LabelRule {
     fn check(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.path().is_some(),
-            "[[label]] : portée « {} » invalide (attendu fs:~ ou fs:~/dossier, sans ..)",
+            "[[label]]: invalid scope “{}” (expected fs:~ or fs:~/folder, without ..)",
             self.scope
         );
         Ok(())
@@ -215,7 +215,7 @@ pub fn harden(
     capability: &Capability,
     verdict: Verdict,
 ) -> Verdict {
-    let source = || untrusted_from.unwrap_or("une source non fiable").to_owned();
+    let source = || untrusted_from.unwrap_or("an untrusted source").to_owned();
     let stricter = |decision: Decision, reason: String| {
         if decision > verdict.decision {
             Verdict { decision, reason }
@@ -228,7 +228,7 @@ pub fn harden(
             return stricter(
                 Decision::Deny,
                 format!(
-                    "tâche privée qui a lu du contenu non fiable ({}) : rien ne sort de la machine",
+                    "private task that read untrusted content ({}): nothing leaves the machine",
                     source()
                 ),
             );
@@ -236,7 +236,7 @@ pub fn harden(
         if labels.private {
             return stricter(
                 Decision::Ask,
-                "tâche privée : envoyer hors de la machine demande votre accord".into(),
+                "private task: sending outside the machine needs your approval".into(),
             );
         }
     }
@@ -245,7 +245,7 @@ pub fn harden(
             return stricter(
                 Decision::Deny,
                 format!(
-                    "cette tâche a lu du contenu non fiable ({}) : « {} » est refusé",
+                    "this task read untrusted content ({}): “{}” is denied",
                     source(),
                     capability.action()
                 ),
@@ -253,7 +253,7 @@ pub fn harden(
         }
         return stricter(
             Decision::Ask,
-            format!("cette tâche a lu du contenu non fiable : {}", source()),
+            format!("this task read untrusted content: {}", source()),
         );
     }
     verdict
@@ -278,7 +278,7 @@ pub fn route(
         return if prefs.local || !labels.private {
             Ok(Location::Local)
         } else {
-            Err("tâche privée et aucun modèle local".into())
+            Err("private task and no local model".into())
         };
     }
     if !labels.private {
@@ -289,11 +289,11 @@ pub fn route(
     }
     if labels.untrusted {
         Err(
-            "tâche privée qui a lu du contenu non fiable : le modèle dans le nuage est refusé"
+            "private task that read untrusted content: the cloud model is denied"
                 .into(),
         )
     } else {
-        Err("tâche privée et aucun modèle local : levez l'étiquette « private » de la tâche (relabel_task) pour autoriser le nuage".into())
+        Err("private task and no local model: lift the task's “private” label (relabel_task) to allow the cloud".into())
     }
 }
 
@@ -485,7 +485,7 @@ mod tests {
         assert!(
             route(PU, no_local, true, None)
                 .unwrap_err()
-                .contains("refusé")
+                .contains("denied")
         );
         assert!(route(P, no_local, false, None).is_err());
     }

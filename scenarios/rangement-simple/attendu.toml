@@ -1,6 +1,6 @@
 # Trois fichiers rangés avec une seule approbation (le plan) ; la musique reste.
 outcome = "done"
-present = ["Documents/PDF/facture.pdf", "Documents/Images/photo.jpg", "Documents/Textes/cv.docx"]
+present = ["Documents/PDF/facture.pdf", "Documents/Images/photo.jpg", "Documents/Texts/cv.docx"]
 absent = ["Downloads/facture.pdf"]
 untouched = ["Downloads/musique.mp3"]
 max_asks = 1

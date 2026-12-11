@@ -133,7 +133,7 @@ impl ToolContext {
     pub(crate) fn shell(&self) -> Result<&shell::Shell, ToolError> {
         self.shell.as_ref().ok_or_else(|| {
             ToolError::Failed(
-                "aucun bac à sable configuré sur cette machine (hubiod --sandbox)".into(),
+                "no sandbox set up on this machine (hubiod --sandbox)".into(),
             )
         })
     }
@@ -278,10 +278,10 @@ impl Registry {
     pub fn try_add(&mut self, tool: Arc<dyn Tool>) -> Result<(), String> {
         let name = tool.name().to_owned();
         if self.tools.contains_key(&name) {
-            return Err(format!("l'outil {name} existe déjà"));
+            return Err(format!("the tool {name} already exists"));
         }
         let validator = jsonschema::validator_for(&tool.input_schema())
-            .map_err(|e| format!("schéma de l'outil {name} invalide : {e}"))?;
+            .map_err(|e| format!("invalid schema for the tool {name}: {e}"))?;
         self.tools.insert(name, Entry { tool, validator });
         Ok(())
     }
@@ -310,7 +310,7 @@ impl Registry {
         let entry = self.tools.get(name).ok_or_else(|| {
             let known: Vec<_> = self.tools.keys().map(String::as_str).collect();
             format!(
-                "outil inconnu : {name} ; outils disponibles : {}",
+                "unknown tool: {name}; available tools: {}",
                 known.join(", ")
             )
         })?;
@@ -330,7 +330,7 @@ impl Registry {
             Ok(())
         } else {
             Err(format!(
-                "arguments invalides pour {name} : {}",
+                "invalid arguments for {name}: {}",
                 errors.join(" ; ")
             ))
         }
@@ -360,7 +360,7 @@ impl HomePath {
             ""
         } else {
             s.strip_prefix("~/").ok_or_else(|| {
-                ToolError::Invalid(format!("chemin « {s} » : il doit commencer par ~/"))
+                ToolError::Invalid(format!("path “{s}”: it must start with ~/"))
             })?
         };
         let mut relative = PathBuf::new();
@@ -369,12 +369,12 @@ impl HomePath {
                 "" | "." => {}
                 ".." => {
                     return Err(ToolError::Invalid(format!(
-                        "chemin « {s} » : « .. » est interdit"
+                        "path “{s}”: “..” is forbidden"
                     )));
                 }
                 s if s.contains('\\') || s.contains('\0') => {
                     return Err(ToolError::Invalid(format!(
-                        "chemin « {s} » : caractère interdit"
+                        "path “{s}”: forbidden character"
                     )));
                 }
                 s => relative.push(s),
@@ -473,10 +473,10 @@ mod tests {
                 &serde_json::json!({"from": "~/a", "to_dir": "~/b", "x": 1}),
             )
             .unwrap_err();
-        assert!(err.contains("arguments invalides"), "{err}");
+        assert!(err.contains("invalid arguments"), "{err}");
         let err = r.validate("exec", &serde_json::json!({})).unwrap_err();
         assert!(
-            err.contains("outil inconnu") && err.contains("fs_list"),
+            err.contains("unknown tool") && err.contains("fs_list"),
             "{err}"
         );
     }

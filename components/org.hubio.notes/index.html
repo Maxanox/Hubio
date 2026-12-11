@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <meta charset="utf-8">
 <title>Notes</title>
 <!--
@@ -20,11 +20,11 @@
         <span>Notes</span>
         <span id="lieu" class="lieu"></span>
       </div>
-      <button id="nouvelle" class="hb-btn quiet icon" title="Nouvelle note (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+      <button id="nouvelle" class="hb-btn quiet icon" title="New note (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
     </header>
     <div class="recherche">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgb(112,115,128)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="filtre" type="text" placeholder="Rechercher" autocomplete="off">
+      <input id="filtre" type="text" placeholder="Search" autocomplete="off">
     </div>
     <nav id="liste"></nav>
     <footer id="pied">~/Documents/Notes</footer>
@@ -32,10 +32,10 @@
 
   <main id="principal">
     <div id="vide" class="vide">
-      <h2 class="hb-heading">Aucune note ouverte</h2>
-      <p>Choisis une note à gauche, ou crées-en une avec <span class="touches"><kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">N</kbd></span>.</p>
-      <p class="discret">Les agents peuvent écrire ici aussi : demande à Hubio
-        « Fais une note de mes projets », la note apparaîtra dans la liste.</p>
+      <h2 class="hb-heading">No note open</h2>
+      <p>Pick a note on the left, or create one with <span class="touches"><kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">N</kbd></span>.</p>
+      <p class="discret">Agents can write here too: ask Hubio
+        “Make a note of my projects”, and the note will show up in the list.</p>
     </div>
 
     <div id="note" class="cache">
@@ -45,9 +45,9 @@
           <div id="chemin"></div>
         </div>
         <span id="etat"></span>
-        <button id="basculer" class="hb-btn">Modifier</button>
-        <button id="enregistrer" class="hb-btn primary cache">Enregistrer</button>
-        <button id="corbeille" class="hb-btn quiet">Corbeille</button>
+        <button id="basculer" class="hb-btn">Edit</button>
+        <button id="enregistrer" class="hb-btn primary cache">Save</button>
+        <button id="corbeille" class="hb-btn quiet">Trash</button>
       </div>
       <article id="apercu" class="markdown"></article>
       <textarea id="editeur" class="cache" spellcheck="false"></textarea>

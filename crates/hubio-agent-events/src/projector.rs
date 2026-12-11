@@ -305,7 +305,7 @@ impl Projector {
                     .iter()
                     .map(|k| text(body, k))
                     .find(|m| !m.is_empty())
-                    .unwrap_or_else(|| "échec".into());
+                    .unwrap_or_else(|| "failed".into());
                 kinds.push(EventKind::RunError { message });
             }
             "loop_started" => self.view_mut().tools = from(body, "tools"),
@@ -446,10 +446,10 @@ impl Projector {
                 request,
                 approved: false,
                 resolution: None,
-                reason: "tâche arrêtée".into(),
+                reason: "task stopped".into(),
             });
             if let Some(call_id) = self.calls.get(&request) {
-                kinds.push(denied_result(call_id.clone(), "tâche arrêtée".into()));
+                kinds.push(denied_result(call_id.clone(), "task stopped".into()));
             }
         }
     }

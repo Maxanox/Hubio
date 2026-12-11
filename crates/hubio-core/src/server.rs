@@ -44,7 +44,7 @@ pub fn serve_listener(
         let changed = Arc::clone(&changed);
         std::thread::spawn(move || {
             if let Err(e) = handle_connection(stream, &core, &changed, mode) {
-                eprintln!("hubiod : connexion fermée sur erreur : {e}");
+                eprintln!("hubiod: connection closed on error: {e}");
             }
         });
     }
@@ -62,9 +62,9 @@ fn handle_connection(
     let peer = identify(&stream, mode).map_err(|e| e.to_string());
     match &peer {
         Ok(peer) if mode == IdentityMode::Peercred => {
-            eprintln!("hubiod : connexion de {peer:?}");
+            eprintln!("hubiod: connection from {peer:?}");
         }
-        Err(e) => eprintln!("hubiod : appelant refusé : {e}"),
+        Err(e) => eprintln!("hubiod: caller refused: {e}"),
         _ => {}
     }
     let mut writer = stream.try_clone()?;
@@ -74,7 +74,7 @@ fn handle_connection(
             continue;
         }
         let response = match (serde_json::from_str::<Request>(&line), &peer) {
-            (_, Err(e)) => Response::err(format!("identité : appelant refusé : {e}")),
+            (_, Err(e)) => Response::err(format!("identity: caller refused: {e}")),
             (Ok(request), Ok(peer)) => {
                 let mut guard = lock(core);
                 let response = match guard.begin(peer, request) {
@@ -125,7 +125,7 @@ fn handle_connection(
                 changed.notify_all();
                 response
             }
-            (Err(e), Ok(_)) => Response::err(format!("requête illisible : {e}")),
+            (Err(e), Ok(_)) => Response::err(format!("unreadable request: {e}")),
         };
         let mut out = serde_json::to_vec(&response)?;
         out.push(b'\n');
@@ -189,7 +189,7 @@ mod tests {
         let mut client = CoreClient::connect(&path).unwrap();
         let resp = client.call(&Request::Ping).unwrap();
         assert!(!resp.ok);
-        assert!(resp.error.unwrap().starts_with("identité"));
+        assert!(resp.error.unwrap().starts_with("identity"));
     }
 
     #[test]

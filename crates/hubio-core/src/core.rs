@@ -330,7 +330,7 @@ fn is_attach(capability: &Capability) -> bool {
 }
 
 pub(crate) fn budget_reason(dim: Dimension) -> String {
-    format!("budget de la tâche épuisé ({})", dim.label())
+    format!("task budget used up ({})", dim.label())
 }
 
 pub(crate) fn now_ms() -> u64 {
@@ -387,7 +387,7 @@ impl Core {
     ) -> anyhow::Result<usize> {
         anyhow::ensure!(
             self.seq == 0,
-            "le journal doit être ouvert avant toute tâche"
+            "the journal must be open before any task"
         );
         self.load_components_state(dir.as_ref());
         self.load_hubs(dir.as_ref());
@@ -396,7 +396,7 @@ impl Core {
         self.seq = journal::last_seq(&replay.events);
         for event in replay.events {
             if let Err(e) = self.apply(&event) {
-                eprintln!("hubiod : événement {} ignoré au rejeu : {e}", event.seq);
+                eprintln!("hubiod: event {} ignored on replay: {e}", event.seq);
                 continue;
             }
             self.events.entry(event.task).or_default().push(event);
@@ -411,7 +411,7 @@ impl Core {
         for c in &manifest.capabilities {
             if c.kind() == "tool" && c.scope() != "*" && !c.scope().contains(['.', '/']) {
                 eprintln!(
-                    "hubiod : {} déclare {c}, qui ne donne plus l'outil : écris tool:<id du composant>/{}:invoke",
+                    "hubiod: {} declares {c}, which no longer grants the tool: write tool:<component id>/{}:invoke",
                     manifest.id,
                     c.scope()
                 );
@@ -437,14 +437,14 @@ impl Core {
                 let manifest = Manifest::from_path(&path)?;
                 anyhow::ensure!(
                     entry.file_name().to_str() == Some(manifest.id.as_str()),
-                    "{} : le dossier doit s'appeler comme l'id ({})",
+                    "{}: the folder must be named after the id ({})",
                     path.display(),
                     manifest.id
                 );
                 if hubio_wasm::Runtime::is_wasm(&manifest)
                     && let Err(e) = self.load_wasm(&entry.path(), &manifest)
                 {
-                    eprintln!("hubiod : composant {} écarté : {e:#}", manifest.id);
+                    eprintln!("hubiod: component {} skipped: {e:#}", manifest.id);
                     continue;
                 }
                 self.component_dirs
@@ -605,10 +605,10 @@ impl Core {
             (_, Peer::Declared) | (Audience::Any, _) => Ok(()),
             (Audience::User, Peer::User) | (Audience::Agent, Peer::Agent(_)) => Ok(()),
             (Audience::User, Peer::Agent(id)) => anyhow::bail!(
-                "identité : « {method} » est réservée à l'utilisateur, l'appelant est l'agent {id}"
+                "identity: “{method}” is reserved for the user, the caller is agent {id}"
             ),
             (Audience::Agent, Peer::User) => anyhow::bail!(
-                "identité : « {method} » est réservée aux agents, l'appelant est l'utilisateur"
+                "identity: “{method}” is reserved for agents, the caller is the user"
             ),
         }
     }
@@ -624,15 +624,15 @@ impl Core {
             (Peer::Agent(id), Some(declared)) => {
                 anyhow::ensure!(
                     &declared == id,
-                    "identité : la requête se dit {declared}, l'appelant est {id}"
+                    "identity: the request claims to be {declared}, the caller is {id}"
                 );
                 Ok(declared)
             }
             (Peer::Declared, Some(declared)) => Ok(declared),
             (Peer::Declared, None) => {
-                anyhow::bail!("mode déclaré : le champ « component » est requis")
+                anyhow::bail!("declared mode: the “component” field is required")
             }
-            (Peer::User, _) => anyhow::bail!("identité : l'utilisateur n'est pas un composant"),
+            (Peer::User, _) => anyhow::bail!("identity: the user is not a component"),
         }
     }
 
@@ -652,7 +652,7 @@ impl Core {
     pub(crate) fn task(&self, task: TaskId) -> anyhow::Result<&Task> {
         self.tasks
             .get(&task)
-            .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))
+            .ok_or_else(|| anyhow::anyhow!("unknown task {task}"))
     }
 
     // ---- Événements ---------------------------------------------------------
@@ -797,7 +797,7 @@ impl Core {
                             p.capabilities.clone()
                         }
                     })
-                    .ok_or_else(|| anyhow::anyhow!("demande {} inconnue", r.request))?;
+                    .ok_or_else(|| anyhow::anyhow!("unknown request {}", r.request))?;
                 if matches!(r.state, RequestState::Allowed { .. }) {
                     let task = self.task_mut(id)?;
                     task.reserved = budget::add(&task.reserved, &ONE_ACTION);
@@ -896,7 +896,7 @@ impl Core {
                     if pending.task == id && matches!(state, RequestState::Pending { .. }) {
                         *state = RequestState::Denied {
                             request: pending.request,
-                            reason: "tâche arrêtée".into(),
+                            reason: "task stopped".into(),
                         };
                     }
                 }
@@ -915,7 +915,7 @@ impl Core {
     pub(crate) fn task_mut(&mut self, task: TaskId) -> anyhow::Result<&mut Task> {
         self.tasks
             .get_mut(&task)
-            .ok_or_else(|| anyhow::anyhow!("tâche {task} inconnue"))
+            .ok_or_else(|| anyhow::anyhow!("unknown task {task}"))
     }
 
     /// Recalcule l'état d'une tâche vivante d'après ses demandes et sa pause.
@@ -977,26 +977,26 @@ impl Core {
             } => {
                 anyhow::ensure!(
                     !description.trim().is_empty(),
-                    "la tâche n'a pas de description"
+                    "the task has no description"
                 );
                 if let Some(c) = &hub {
                     anyhow::ensure!(
                         !self.hub(c)?.archived,
-                        "le hub {c} est archivé : le ressortir d'abord"
+                        "hub {c} is archived: bring it back first"
                     );
                 }
                 if let Some(agent) = &agent {
                     let manifest = self
                         .components
                         .get(agent)
-                        .ok_or_else(|| anyhow::anyhow!("composant {agent} inconnu"))?;
+                        .ok_or_else(|| anyhow::anyhow!("unknown component {agent}"))?;
                     anyhow::ensure!(
                         manifest.kind == hubio_manifest::Kind::Agent,
-                        "{agent} n'est pas un agent"
+                        "{agent} is not an agent"
                     );
                     anyhow::ensure!(
                         self.is_enabled(agent),
-                        "{agent} est désactivé : réactive-le depuis la page Composants"
+                        "{agent} is disabled: turn it back on from the Components page"
                     );
                 }
                 let id = self.next_task;
@@ -1026,8 +1026,8 @@ impl Core {
                 reason,
             } => {
                 let t = self.task(task)?;
-                anyhow::ensure!(!t.state.is_terminal(), "la tâche {task} est terminée");
-                anyhow::ensure!(!reason.trim().is_empty(), "une raison est exigée");
+                anyhow::ensure!(!t.state.is_terminal(), "task {task} is finished");
+                anyhow::ensure!(!reason.trim().is_empty(), "a reason is required");
                 let remove = remove.minus(remove.minus(t.labels));
                 if !remove.is_empty() {
                     let blob = self.journal.put_blob(&reason)?;
@@ -1049,7 +1049,7 @@ impl Core {
             }
             Request::PauseTask { task } => {
                 let t = self.task(task)?;
-                anyhow::ensure!(!t.state.is_terminal(), "la tâche {task} est terminée");
+                anyhow::ensure!(!t.state.is_terminal(), "task {task} is finished");
                 if !t.paused {
                     self.emit(task, "suspended", json!({"reason": "paused"}))?;
                     self.audit(
@@ -1061,7 +1061,7 @@ impl Core {
             }
             Request::ResumeTask { task } => {
                 let t = self.task(task)?;
-                anyhow::ensure!(!t.state.is_terminal(), "la tâche {task} est terminée");
+                anyhow::ensure!(!t.state.is_terminal(), "task {task} is finished");
                 if t.paused {
                     self.emit(task, "resumed", json!({"reason": "paused"}))?;
                     self.audit(
@@ -1074,7 +1074,7 @@ impl Core {
             Request::ExtendBudget { task, extra } => {
                 anyhow::ensure!(
                     !self.task(task)?.state.is_terminal(),
-                    "la tâche {task} est terminée"
+                    "task {task} is finished"
                 );
                 self.emit(task, "budget_extended", json!({"extra": extra}))?;
                 self.audit(
@@ -1092,11 +1092,11 @@ impl Core {
                 let t = self.task(task)?;
                 anyhow::ensure!(
                     t.agent.as_ref() == Some(&component),
-                    "la tâche {task} n'est pas confiée à {component}"
+                    "task {task} is not assigned to {component}"
                 );
                 anyhow::ensure!(
                     !t.state.is_terminal(),
-                    "la tâche {task} n'est plus en cours"
+                    "task {task} is no longer running"
                 );
                 let hash = self.journal.put_blob(&summary)?;
                 self.emit(task, "task_completed", json!({"summary": blob_ref(&hash)}))?;
@@ -1116,11 +1116,11 @@ impl Core {
                 let t = self.task(task)?;
                 anyhow::ensure!(
                     t.agent.as_ref() == Some(&component),
-                    "la tâche {task} n'est pas confiée à {component}"
+                    "task {task} is not assigned to {component}"
                 );
                 anyhow::ensure!(
                     !t.state.is_terminal(),
-                    "la tâche {task} n'est plus en cours"
+                    "task {task} is no longer running"
                 );
                 let reason: String = reason.chars().take(400).collect();
                 self.emit(task, "task_failed", json!({"reason": reason}))?;
@@ -1154,7 +1154,7 @@ impl Core {
                 let component = Self::caller(peer, component)?;
                 anyhow::ensure!(
                     self.task(task)?.agent.as_ref() == Some(&component),
-                    "la tâche {task} n'est pas confiée à {component}"
+                    "task {task} is not assigned to {component}"
                 );
                 Response::ok(self.task_events(task, after, limit))
             }
@@ -1252,10 +1252,10 @@ impl Core {
                 let (pending, state) = self
                     .requests
                     .get(&request)
-                    .ok_or_else(|| anyhow::anyhow!("demande {request} inconnue"))?;
+                    .ok_or_else(|| anyhow::anyhow!("unknown request {request}"))?;
                 // Un agent ne voit que ses propres demandes.
                 if let Peer::Agent(id) = peer {
-                    anyhow::ensure!(&pending.component == id, "demande {request} inconnue");
+                    anyhow::ensure!(&pending.component == id, "unknown request {request}");
                 }
                 Response::ok(state)
             }
@@ -1291,18 +1291,18 @@ impl Core {
                 let (pending, state) = self
                     .requests
                     .get(&request)
-                    .ok_or_else(|| anyhow::anyhow!("demande {request} inconnue"))?;
+                    .ok_or_else(|| anyhow::anyhow!("unknown request {request}"))?;
                 anyhow::ensure!(
                     pending.component == component,
-                    "la demande {request} n'appartient pas à {component}"
+                    "request {request} doesn't belong to {component}"
                 );
                 anyhow::ensure!(
                     matches!(state, RequestState::Allowed { .. }),
-                    "la demande {request} n'a pas été autorisée"
+                    "request {request} was not allowed"
                 );
                 anyhow::ensure!(
                     !self.reported.contains(&request),
-                    "la demande {request} a déjà fait l'objet d'un compte rendu"
+                    "request {request} has already been reported"
                 );
                 let task = pending.task;
                 let capability = pending.capability.clone();
@@ -1404,7 +1404,7 @@ impl Core {
         let manifest = self
             .components
             .get(&component)
-            .ok_or_else(|| anyhow::anyhow!("composant {component} inconnu"))?;
+            .ok_or_else(|| anyhow::anyhow!("unknown component {component}"))?;
         let t = self.task(task)?;
         let id = self.next_request;
         let mut exhausted = None;
@@ -1414,11 +1414,11 @@ impl Core {
             reason,
         };
         let verdict = if t.state.is_terminal() {
-            deny("tâche arrêtée".into())
+            deny("task stopped".into())
         } else if t.paused {
-            deny("tâche en pause".into())
+            deny("task paused".into())
         } else if t.agent.as_ref().is_some_and(|a| a != &component) {
-            deny("tâche confiée à un autre agent".into())
+            deny("task assigned to another agent".into())
         } else if let Some(dim) = t.exhausted {
             deny(budget_reason(dim))
         } else if let Some(dim) = self.over_budget(t) {
@@ -1492,13 +1492,13 @@ impl Core {
         } else if t.grants.iter().any(|g| g.covers(capability)) {
             Verdict {
                 decision: Decision::Allow,
-                reason: "autorisée pour cette tâche".into(),
+                reason: "allowed for this task".into(),
             }
         } else if t.hub_grants.iter().any(|g| g.covers(capability)) {
             Verdict {
                 decision: Decision::Allow,
                 reason: format!(
-                    "autorisée dans le hub {}",
+                    "allowed in hub {}",
                     t.hub.as_deref().unwrap_or_default()
                 ),
             }
@@ -1581,25 +1581,25 @@ impl Core {
             .as_ref()
             .and_then(|a| self.components.get(a))
             .map(|m| m.name.clone())
-            .unwrap_or_else(|| "un agent".into());
+            .unwrap_or_else(|| "an agent".into());
         let what = match reason {
             WakeReason::Done if summary.trim().is_empty() => {
-                "est terminé, sans résultat écrit.".to_owned()
+                "has finished, with no written result.".to_owned()
             }
-            WakeReason::Done => format!("est terminé. Son résultat :\n\n{}", summary.trim()),
+            WakeReason::Done => format!("has finished. Its result:\n\n{}", summary.trim()),
             WakeReason::Failed => format!(
-                "a échoué : {}. Dis-le à l'utilisateur en une phrase, sans relancer le thread.",
+                "failed: {}. Tell the user in one sentence, without restarting the thread.",
                 summary.trim()
             ),
-            WakeReason::Budget => "est arrêté : son budget est épuisé. L'utilisateur peut le \
-                 prolonger depuis la liste des threads."
+            WakeReason::Budget => "has stopped: its budget is used up. The user can extend \
+                 it from the list of threads."
                 .to_owned(),
         };
         let description = format!(
-            "[Réveil par un thread] Ce message vient du système, pas de l'utilisateur.\n\n\
-             Le thread {child} « {} », que tu avais confié à {agent} pour la demande « {} », {what}\n\n\
-             Dis à l'utilisateur ce qu'il doit en savoir, en une ou deux phrases, sans relancer \
-             le même travail. Si rien ne mérite de le déranger, appelle reply_skip.",
+            "[Woken by a thread] This message comes from the system, not from the user.\n\n\
+             Thread {child} “{}”, which you had assigned to {agent} for the request “{}”, {what}\n\n\
+             Tell the user what they need to know, in one or two sentences, without restarting \
+             the same work. If nothing is worth bothering them, call reply_skip.",
             thread.description, parent.description
         );
         let labels = thread.labels;
@@ -1651,29 +1651,29 @@ impl Core {
         let (pending, state) = self
             .requests
             .get(&request)
-            .ok_or_else(|| anyhow::anyhow!("demande {request} inconnue"))?
+            .ok_or_else(|| anyhow::anyhow!("unknown request {request}"))?
             .clone();
         anyhow::ensure!(
             matches!(state, RequestState::Pending { .. }),
-            "la demande {request} n'attend plus de réponse"
+            "request {request} is no longer waiting for an answer"
         );
         let task = self.task(pending.task)?;
         let hub = task.hub.clone();
         if decision == Resolution::ForHub {
             let Some(c) = &hub else {
                 anyhow::bail!(
-                    "la tâche {} n'est dans aucun hub : choisir « pour cette tâche »",
+                    "task {} is in no hub: choose “for this task”",
                     pending.task
                 );
             };
             anyhow::ensure!(
                 !self.hub(c)?.archived,
-                "le hub {c} est archivé : choisir « pour cette tâche »"
+                "hub {c} is archived: choose “for this task”"
             );
             // Un plan approuvé pour tout un hub serait bien trop large.
             anyhow::ensure!(
                 pending.tool.as_deref() != Some(hubio_tools::plan::PLAN_TOOL),
-                "un plan s'approuve pour la tâche, pas pour tout le hub"
+                "a plan is approved for the task, not for the whole hub"
             );
             anyhow::ensure!(
                 !pending
@@ -1681,7 +1681,7 @@ impl Core {
                     .iter()
                     .chain([&pending.capability])
                     .any(is_attach),
-                "un rattachement à un hub s'approuve une fois"
+                "attaching to a hub is approved once"
             );
         }
         let task = self.task(pending.task)?;
@@ -1689,12 +1689,12 @@ impl Core {
         let new_state = if decision == Resolution::Deny {
             RequestState::Denied {
                 request,
-                reason: "refusée par l'utilisateur".into(),
+                reason: "denied by the user".into(),
             }
         } else if task.state.is_terminal() {
             RequestState::Denied {
                 request,
-                reason: "tâche arrêtée".into(),
+                reason: "task stopped".into(),
             }
         } else if let Some(dim) = task.exhausted.or(over) {
             RequestState::Denied {
@@ -1705,15 +1705,15 @@ impl Core {
             RequestState::Allowed {
                 request,
                 reason: if decision == Resolution::ForTask {
-                    "approuvée par l'utilisateur pour toute la tâche".into()
+                    "approved by the user for the whole task".into()
                 } else if decision == Resolution::ForHub {
                     let id = hub.as_deref().unwrap_or_default();
                     format!(
-                        "approuvée par l'utilisateur dans tout le hub « {} » ({id})",
+                        "approved by the user in the whole hub “{}” ({id})",
                         self.hub_name(id)
                     )
                 } else {
-                    "approuvée par l'utilisateur".into()
+                    "approved by the user".into()
                 },
             }
         };
@@ -2043,7 +2043,7 @@ mod tests {
                 "component": "org.hubio.file-sorter", "task": task, "capability": "fs:~/Downloads/a:read", "reason": "x"}}),
         );
         assert!(!spoof.ok);
-        assert!(spoof.error.unwrap().contains("identité"));
+        assert!(spoof.error.unwrap().contains("identity"));
 
         // Sans `component`, l'identité vient de la socket.
         let ok = as_peer(
@@ -2109,7 +2109,7 @@ mod tests {
         ] {
             let resp = as_peer(&mut core, &sorter(), json);
             assert!(!resp.ok);
-            assert!(resp.error.unwrap().contains("réservée à l'utilisateur"));
+            assert!(resp.error.unwrap().contains("reserved for the user"));
         }
         // L'utilisateur n'agit pas à la place d'un agent.
         let resp = as_peer(
@@ -2117,7 +2117,7 @@ mod tests {
             &Peer::User,
             json!({"method": "complete_task", "params": {"component": "org.hubio.file-sorter", "task": task, "summary": ""}}),
         );
-        assert!(resp.error.unwrap().contains("réservée aux agents"));
+        assert!(resp.error.unwrap().contains("reserved for agents"));
 
         // L'agent suit sa demande ; un autre agent ne la voit pas.
         assert!(
@@ -2245,7 +2245,7 @@ mod tests {
         );
         let denied = ask(&mut core, task, "fs:~/Downloads/a:read");
         assert_eq!(denied["status"], "denied");
-        assert_eq!(denied["reason"], "tâche en pause");
+        assert_eq!(denied["reason"], "task paused");
         call(
             &mut core,
             json!({"method": "resume_task", "params": {"task": task}}),
@@ -2275,7 +2275,7 @@ mod tests {
         // La même capability, ou ce qu'elle couvre : autorisée sans demander.
         let again = ask(&mut core, task, "fs:~/Documents/PDF/a.pdf:write");
         assert_eq!(again["status"], "allowed");
-        assert_eq!(again["reason"], "autorisée pour cette tâche");
+        assert_eq!(again["reason"], "allowed for this task");
         // Autre chose : on redemande.
         assert_eq!(
             ask(&mut core, task, "fs:~/Documents/Images:write")["status"],
@@ -2363,7 +2363,7 @@ mod tests {
         // 3e action : refusée, et la tâche est suspendue, pas arrêtée.
         let third = ask(&mut core, task, "fs:~/Downloads/c:read");
         assert_eq!(third["status"], "denied");
-        assert_eq!(third["reason"], "budget de la tâche épuisé (actions)");
+        assert_eq!(third["reason"], "task budget used up (actions)");
         assert_eq!(
             state(&mut core, task),
             ("suspended".into(), Some("budget".into()))
@@ -2425,7 +2425,7 @@ mod tests {
         );
         std::thread::sleep(Duration::from_millis(60));
         let late = ask(&mut core, task, "fs:~/Downloads/b:read");
-        assert_eq!(late["reason"], "budget de la tâche épuisé (durée)");
+        assert_eq!(late["reason"], "task budget used up (time)");
         // Une limite à 0 n'en est pas une : les actions restent illimitées.
         call(
             &mut core,

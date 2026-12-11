@@ -43,7 +43,7 @@ fn parse<T: for<'de> Deserialize<'de>>(arguments: &str) -> Result<T, ToolError> 
 /// Lit tout un fichier texte (1 Mio au plus).
 fn read_text(path: &str) -> Result<String, ToolError> {
     let bytes = fs::read_file(path, 0, 1024 * 1024).map_err(ToolError::Failed)?;
-    String::from_utf8(bytes).map_err(|_| ToolError::Failed(format!("{path} : pas du texte UTF-8")))
+    String::from_utf8(bytes).map_err(|_| ToolError::Failed(format!("{path}: not UTF-8 text")))
 }
 
 fn stats(text: &str) -> String {
@@ -72,9 +72,9 @@ fn stats(text: &str) -> String {
         .map(|(w, n)| format!("{w} ({n})"))
         .collect();
     format!(
-        "{lines} lignes, {} mots, {chars} caractères. Mots fréquents : {}",
+        "{lines} lines, {} words, {chars} characters. Frequent words: {}",
         words.len(),
-        if top.is_empty() { "aucun".into() } else { top.join(", ") }
+        if top.is_empty() { "none".into() } else { top.join(", ") }
     )
 }
 
@@ -127,22 +127,22 @@ impl Guest for TextTools {
         vec![
             Tool {
                 name: "text_stats".into(),
-                description: "Compte les lignes, mots et caractères d'un fichier texte et donne ses mots les plus fréquents.".into(),
-                input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Fichier texte, par exemple \"~/Documents/rapport.md\"."}},"required":["path"],"additionalProperties":false}"#.into(),
+                description: "Counts the lines, words and characters of a text file and gives its most frequent words.".into(),
+                input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Text file, for example \"~/Documents/report.md\"."}},"required":["path"],"additionalProperties":false}"#.into(),
                 effect: Effect::Read,
                 needs: vec!["fs:read".into()],
             },
             Tool {
                 name: "markdown_outline".into(),
-                description: "Écrit le plan (les titres) d'un fichier Markdown dans un nouveau fichier. Ne remplace jamais un fichier existant.".into(),
-                input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Fichier Markdown à lire, par exemple \"~/Documents/rapport.md\"."},"to":{"type":"string","description":"Nouveau fichier où écrire le plan, par exemple \"~/Documents/Notes/plan-rapport.md\"."}},"required":["path","to"],"additionalProperties":false}"#.into(),
+                description: "Writes the outline (the headings) of a Markdown file to a new file. Never replaces an existing file.".into(),
+                input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Markdown file to read, for example \"~/Documents/report.md\"."},"to":{"type":"string","description":"New file to write the outline to, for example \"~/Documents/Notes/report-outline.md\"."}},"required":["path","to"],"additionalProperties":false}"#.into(),
                 effect: Effect::Write,
                 needs: vec!["fs:read".into(), "fs:write".into()],
             },
             Tool {
                 name: "text_slug".into(),
-                description: "Transforme un titre en nom de fichier sûr (minuscules, sans accents, tirets).".into(),
-                input_schema: r#"{"type":"object","properties":{"text":{"type":"string","description":"Le titre à transformer."}},"required":["text"],"additionalProperties":false}"#.into(),
+                description: "Turns a title into a safe file name (lowercase, no accents, hyphens).".into(),
+                input_schema: r#"{"type":"object","properties":{"text":{"type":"string","description":"The title to turn."}},"required":["text"],"additionalProperties":false}"#.into(),
                 effect: Effect::Read,
                 needs: vec![],
             },
@@ -160,7 +160,7 @@ impl Guest for TextTools {
                 Ok(vec![format!("fs:{}:read", a.path), format!("fs:{}:write", a.to)])
             }
             "text_slug" => Ok(vec![]),
-            _ => Err(ToolError::Invalid(format!("outil inconnu : {name}"))),
+            _ => Err(ToolError::Invalid(format!("unknown tool: {name}"))),
         }
     }
 
@@ -174,16 +174,16 @@ impl Guest for TextTools {
                 let a: OutlineArgs = parse(&arguments)?;
                 let plan = outline(&read_text(&a.path)?);
                 if plan.is_empty() {
-                    return Err(ToolError::Failed(format!("{} : aucun titre", a.path)));
+                    return Err(ToolError::Failed(format!("{}: no headings", a.path)));
                 }
                 fs::write_file(&a.to, plan.as_bytes()).map_err(ToolError::Failed)?;
-                Ok(format!("plan de {} écrit dans {} ({} titres)", a.path, a.to, plan.lines().count()))
+                Ok(format!("outline of {} written to {} ({} headings)", a.path, a.to, plan.lines().count()))
             }
             "text_slug" => {
                 let a: SlugArgs = parse(&arguments)?;
                 Ok(slug(&a.text))
             }
-            _ => Err(ToolError::Invalid(format!("outil inconnu : {name}"))),
+            _ => Err(ToolError::Invalid(format!("unknown tool: {name}"))),
         }
     }
 }
@@ -198,6 +198,6 @@ mod tests {
     fn pure_functions() {
         assert_eq!(slug("Rapport d'activité 2026 !"), "rapport-d-activite-2026");
         assert_eq!(outline("# A\ntexte\n## B\n```\n# pas un titre\n```\n"), "- A\n  - B\n");
-        assert!(stats("bonjour monde bonjour").starts_with("1 lignes, 3 mots"));
+        assert!(stats("bonjour monde bonjour").starts_with("1 lines, 3 words"));
     }
 }

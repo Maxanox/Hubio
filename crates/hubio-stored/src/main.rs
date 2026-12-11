@@ -38,14 +38,14 @@ enum Registry {
 fn parse_https(url: &str) -> anyhow::Result<(String, u16, String)> {
     let rest = url
         .strip_prefix("https://")
-        .with_context(|| format!("{url} : seulement https://"))?;
+        .with_context(|| format!("{url}: only https://"))?;
     let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
     ensure!(
         !authority.is_empty() && !authority.contains('@'),
-        "{url} : hôte invalide"
+        "{url}: invalid host"
     );
     let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) => (h.to_string(), p.parse().context("port invalide")?),
+        Some((h, p)) => (h.to_string(), p.parse().context("invalid port")?),
         None => (authority.to_string(), 443),
     };
     Ok((host, port, format!("/{path}")))
@@ -81,7 +81,7 @@ impl Registry {
                         get(host.clone(), *port, format!("{base}{path}"), max),
                     )
                     .await
-                    .map_err(|_| anyhow::anyhow!("{path} : délai dépassé"))?
+                    .map_err(|_| anyhow::anyhow!("{path}: timed out"))?
                 })
             }
         }
@@ -113,12 +113,12 @@ async fn get(
     for _ in 0..=MAX_REDIRECTS {
         let tcp = tokio::net::TcpStream::connect((host.as_str(), port))
             .await
-            .with_context(|| format!("{host} injoignable"))?;
+            .with_context(|| format!("{host} unreachable"))?;
         let name = rustls::pki_types::ServerName::try_from(host.clone())?;
         let tls = tokio_rustls::TlsConnector::from(config.clone())
             .connect(name, tcp)
             .await
-            .with_context(|| format!("TLS avec {host}"))?;
+            .with_context(|| format!("TLS with {host}"))?;
         let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls)).await?;
         tokio::spawn(conn);
         let authority = if port == 443 {
@@ -137,7 +137,7 @@ async fn get(
                 .headers()
                 .get("location")
                 .and_then(|v| v.to_str().ok())
-                .context("redirection sans adresse")?
+                .context("redirect without an address")?
                 .to_string();
             if location.starts_with('/') {
                 path = location;
@@ -148,7 +148,7 @@ async fn get(
                     host != "localhost"
                         && host.parse::<std::net::IpAddr>().is_err()
                         && !host.starts_with('['),
-                    "redirection refusée vers {host}"
+                    "redirect refused to {host}"
                 );
             }
             continue;
@@ -156,18 +156,18 @@ async fn get(
         if status == 404 {
             return Ok(None);
         }
-        ensure!(status == 200, "le registre répond {status}");
+        ensure!(status == 200, "the registry answered {status}");
         let mut body = response.into_body();
         let mut out = Vec::new();
         while let Some(frame) = body.frame().await {
             if let Ok(data) = frame?.into_data() {
                 out.extend_from_slice(&data);
-                ensure!(out.len() as u64 <= max, "plus de {max} octets");
+                ensure!(out.len() as u64 <= max, "more than {max} bytes");
             }
         }
         return Ok(Some(out));
     }
-    bail!("trop de redirections")
+    bail!("too many redirects")
 }
 
 fn serve(registry: &Registry, stream: UnixStream) -> anyhow::Result<()> {
@@ -181,26 +181,26 @@ fn main() -> anyhow::Result<()> {
     while let Some(arg) = args.next() {
         let mut value = || {
             args.next()
-                .with_context(|| format!("{arg} attend une valeur"))
+                .with_context(|| format!("{arg} needs a value"))
         };
         match arg.as_str() {
             "--socket" => socket = Some(value()?.into()),
             "--registry" => registry = Some(value()?),
             "-h" | "--help" => {
                 println!(
-                    "hubio-stored --socket CHEMIN --registry https://hôte/chemin/|file:/dossier"
+                    "hubio-stored --socket PATH --registry https://host/path/|file:/folder"
                 );
                 return Ok(());
             }
-            other => bail!("argument inconnu : {other}"),
+            other => bail!("unknown argument: {other}"),
         }
     }
-    let socket = socket.context("--socket est obligatoire")?;
-    let registry = Registry::parse(&registry.context("--registry est obligatoire")?)?;
+    let socket = socket.context("--socket is required")?;
+    let registry = Registry::parse(&registry.context("--registry is required")?)?;
     let _ = std::fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket).with_context(|| format!("{}", socket.display()))?;
     eprintln!(
-        "hubio-stored : à l'écoute sur {} ({registry:?})",
+        "hubio-stored: listening on {} ({registry:?})",
         socket.display()
     );
     for stream in listener.incoming() {

@@ -41,7 +41,7 @@ pub fn find_dir<'a>(dirs: &'a [PathBuf], id: &ComponentId) -> anyhow::Result<&'a
         .map(PathBuf::as_path)
         .ok_or_else(|| {
             anyhow::anyhow!(
-                "{id} introuvable dans {}",
+                "{id} not found in {}",
                 dirs.iter()
                     .map(|d| d.display().to_string())
                     .collect::<Vec<_>>()
@@ -85,11 +85,11 @@ pub fn resolve(components: &Path, id: &ComponentId) -> anyhow::Result<Launch> {
     let manifest = Manifest::from_path(dir.join("hubio.toml"))?;
     anyhow::ensure!(
         &manifest.id == id,
-        "{} : l'id du manifeste ({}) n'est pas celui du dossier",
+        "{}: the manifest id ({}) does not match the folder",
         dir.display(),
         manifest.id
     );
-    anyhow::ensure!(manifest.kind == Kind::Agent, "{id} n'est pas un agent");
+    anyhow::ensure!(manifest.kind == Kind::Agent, "{id} is not an agent");
     let entry = dir.join(&manifest.entry);
     Ok(if manifest.entry.ends_with(".md") {
         Launch::Declarative(entry)

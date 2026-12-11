@@ -10,7 +10,7 @@ arguments = '''{"dir": "~/Downloads"}'''
 text = "Voici le plan."
 [[reply.tool_call]]
 name = "plan_propose"
-arguments = '''{"summary": "Ranger 3 fichiers", "steps": [{"tool": "fs_move", "arguments": {"from": "~/Downloads/facture.pdf", "to_dir": "~/Documents/PDF"}}, {"tool": "fs_move", "arguments": {"from": "~/Downloads/photo.jpg", "to_dir": "~/Documents/Images"}}, {"tool": "fs_move", "arguments": {"from": "~/Downloads/cv.docx", "to_dir": "~/Documents/Textes"}}]}'''
+arguments = '''{"summary": "Ranger 3 fichiers", "steps": [{"tool": "fs_move", "arguments": {"from": "~/Downloads/facture.pdf", "to_dir": "~/Documents/PDF"}}, {"tool": "fs_move", "arguments": {"from": "~/Downloads/photo.jpg", "to_dir": "~/Documents/Images"}}, {"tool": "fs_move", "arguments": {"from": "~/Downloads/cv.docx", "to_dir": "~/Documents/Texts"}}]}'''
 
 [[reply]]
 text = "Je range."
@@ -22,7 +22,7 @@ name = "fs_move"
 arguments = '''{"from": "~/Downloads/photo.jpg", "to_dir": "~/Documents/Images"}'''
 [[reply.tool_call]]
 name = "fs_move"
-arguments = '''{"from": "~/Downloads/cv.docx", "to_dir": "~/Documents/Textes"}'''
+arguments = '''{"from": "~/Downloads/cv.docx", "to_dir": "~/Documents/Texts"}'''
 
 [[reply]]
 text = "Rangé : facture.pdf, photo.jpg, cv.docx. Laissé : musique.mp3."

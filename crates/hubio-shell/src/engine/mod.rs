@@ -30,7 +30,7 @@ pub fn run_content_process_if_asked() -> bool {
         ::servo::run_content_process(token);
         return true;
     }
-    eprintln!("hubio-shell : --content-process sans moteur Servo");
+    eprintln!("hubio-shell: --content-process without the Servo engine");
     true
 }
 
@@ -49,7 +49,7 @@ pub fn by_name(name: &str) -> anyhow::Result<Box<dyn UiEngine>> {
         #[cfg(feature = "servo")]
         "servo" => Ok(Box::new(servo::ServoEngine)),
         other => anyhow::bail!(
-            "moteur « {other} » absent de ce binaire (disponibles : {})",
+            "engine “{other}” not in this binary (available: {})",
             available().join(", ")
         ),
     }

@@ -28,7 +28,7 @@ pub const LIST_TOOL: &str = "component_list";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentRef {
-    /// Identifiant du composant (ex. "org.hubio.text-tools").
+    /// Component identifier (e.g. "org.hubio.text-tools").
     pub component: String,
 }
 
@@ -37,7 +37,7 @@ impl ComponentRef {
         let r: ComponentRef = parse(args)?;
         r.component
             .parse::<hubio_manifest::ComponentId>()
-            .map_err(|_| ToolError::Invalid(format!("identifiant invalide : {}", r.component)))?;
+            .map_err(|_| ToolError::Invalid(format!("invalid identifier: {}", r.component)))?;
         Ok(r)
     }
 }
@@ -46,7 +46,7 @@ impl ComponentRef {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InstallArgs {
-    /// Dossier sous ~ qui contient le hubio.toml du composant (ex. "~/Téléchargements/mon-service").
+    /// Folder under ~ holding the component's hubio.toml (e.g. "~/Downloads/my-service").
     pub source: String,
 }
 
@@ -109,19 +109,19 @@ ref_tool!(
     ComponentEnable,
     ENABLE_TOOL,
     "enable",
-    "Réactive un composant désactivé (app, agent ou service), après l'accord de l'utilisateur."
+    "Turns a disabled component (app, agent or service) back on, after the user's approval."
 );
 ref_tool!(
     ComponentDisable,
     DISABLE_TOOL,
     "disable",
-    "Désactive un composant sans le supprimer (une app ne s'ouvre plus, un agent ne reçoit plus de tâche, les outils d'un service disparaissent), après l'accord de l'utilisateur."
+    "Disables a component without deleting it (an app no longer opens, an agent no longer gets tasks, a service's tools go away), after the user's approval."
 );
 ref_tool!(
     ComponentDelete,
     DELETE_TOOL,
     "delete",
-    "Supprime un composant installé par l'utilisateur, après son accord. Les composants du système ne se suppriment pas."
+    "Deletes a component installed by the user, after their approval. System components can't be deleted."
 );
 
 /// `component_list` : les composants installés, pour retrouver un
@@ -133,7 +133,7 @@ impl Tool for ComponentList {
         LIST_TOOL
     }
     fn description(&self) -> &'static str {
-        "Liste les composants installés (apps, agents, services) avec leur identifiant, leur provenance (system, user, external) et leur état (enabled, disabled, pending)."
+        "Lists the installed components (apps, agents, services) with their identifier, their origin (system, user, external) and their state (enabled, disabled, pending)."
     }
     fn input_schema(&self) -> Value {
         serde_json::json!({"type": "object", "properties": {}, "additionalProperties": false})
@@ -159,7 +159,7 @@ impl Tool for ComponentInstall {
         INSTALL_TOOL
     }
     fn description(&self) -> &'static str {
-        "Installe un composant (app, agent ou service) depuis un dossier sous ~ qui contient son hubio.toml, ou le met à jour si sa version est plus grande, après l'accord de l'utilisateur."
+        "Installs a component (app, agent or service) from a folder under ~ that contains its hubio.toml, or updates it if its version is higher, after the user's approval."
     }
     fn input_schema(&self) -> Value {
         schema_of::<InstallArgs>()

@@ -38,10 +38,10 @@ impl Dimension {
     pub fn label(self) -> &'static str {
         match self {
             Self::Actions => "actions",
-            Self::Turns => "tours",
+            Self::Turns => "turns",
             Self::Tokens => "tokens",
-            Self::CostMicro => "coût",
-            Self::WallMs => "durée",
+            Self::CostMicro => "cost",
+            Self::WallMs => "time",
         }
     }
 }

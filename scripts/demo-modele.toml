@@ -18,8 +18,8 @@
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-when = ["[réveil par un thread]"]
-text = "Le thread a fini son travail. Ouvre-le pour voir le détail (modèle simulé de la démo)."
+when = ["[woken by a thread]"]
+text = "The thread has finished its work. Open it to see the details (the demo's simulated model)."
 
 # Une question à l'utilisateur (outil ask_user) : « Propose-moi un
 # week-end ». Hubio propose trois choix, attend la réponse, puis conclut.
@@ -27,68 +27,68 @@ text = "Le thread a fini son travail. Ouvre-le pour voir le détail (modèle sim
 for_tool = "task_delegate"
 step = 0
 when = ["week-end", "weekend"]
-text = "J'ai besoin de savoir ce qui te ferait plaisir."
+text = "I need to know what you'd enjoy."
 [[reply.tool_call]]
 name = "ask_user"
-arguments = '''{"question": "Quel genre de week-end ?", "options": [
-  {"label": "La mer", "detail": "Deux jours à Étretat, falaises et fruits de mer."},
-  {"label": "La montagne", "detail": "Une randonnée dans le Vercors, nuit en refuge."},
-  {"label": "Une ville", "detail": "Lyon à pied, traboules et bouchons."}
+arguments = '''{"question": "What kind of weekend?", "options": [
+  {"label": "The sea", "detail": "Two days in Étretat, cliffs and seafood."},
+  {"label": "The mountains", "detail": "A hike in the Vercors, a night in a mountain hut."},
+  {"label": "A city", "detail": "Lyon on foot, hidden passageways and local bistros."}
 ], "recommended": 0}'''
 
 [[reply]]
 for_tool = "task_delegate"
 step = 1
 when = ["week-end", "weekend"]
-text = "C'est noté, je pars là-dessus (modèle simulé de la démo : il pose la question mais ne sait pas en faire plus)."
+text = "Got it, I'll go with that (the demo's simulated model: it asks the question but can't do more)."
 
 # 0. Gérer les agents (outil agent_create, après l'accord de l'utilisateur).
 # Le modèle simulé ne sait créer qu'un exemple : le conteur de blagues.
 [[reply]]
 for_tool = "agent_create"
 step = 0
-when = ["agent qui raconte", "agent de blague", "agent blague", "agent pour les blagues"]
-text = "Je te propose un agent qui raconte des blagues."
+when = ["agent that tells", "joke agent", "agent for jokes", "agent qui raconte", "agent de blague"]
+text = "Here's an agent that tells jokes."
 [[reply.tool_call]]
 name = "agent_create"
-arguments = '''{"name": "Conteur de blagues", "provides": ["task:tell-jokes"], "instructions": "# Conteur de blagues\n\nTu racontes une blague courte, drôle et bienveillante, en français, sur le thème demandé (ou au hasard). Une seule blague, sans explication.\n"}'''
+arguments = '''{"name": "Joke teller", "provides": ["task:tell-jokes"], "instructions": "# Joke teller\n\nYou tell a short, funny and kind joke, in English, on the requested topic (or a random one). Just one joke, with no explanation.\n"}'''
 
 [[reply]]
 for_tool = "agent_create"
 step = 1
-when = ["agent qui raconte", "agent de blague", "agent blague", "agent pour les blagues"]
-text = "C'est fait : l'agent Conteur de blagues existe. Demande-moi « raconte une blague » et je la lui confie (modèle simulé de la démo)."
+when = ["agent that tells", "joke agent", "agent for jokes", "agent qui raconte", "agent de blague"]
+text = "Done: the Joke teller agent exists. Ask me \"tell me a joke\" and I'll hand it over (the demo's simulated model)."
 
 # Une autre demande d'agent : le modèle simulé ne sait pas l'écrire.
 [[reply]]
 for_tool = "agent_create"
 step = 0
 when = ["agent"]
-text = "Le modèle simulé de la démo ne sait créer qu'un agent d'exemple : demande « fais un agent qui raconte des blagues ». Pour un vrai agent sur mesure, lance la démo avec un vrai modèle : cargo dev demo compositor --model gemma."
+text = "The demo's simulated model can only create one example agent: ask \"make an agent that tells jokes\". For a real custom agent, start the demo with a real model: cargo dev demo compositor --model gemma."
 
 # « Raconte une blague » : un thread pour le conteur (s'il a été créé).
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-when = ["blague"]
-text = "Je confie ça au conteur de blagues."
+when = ["joke", "blague"]
+text = "I'm handing this to the joke teller."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "user.conteur-de-blagues", "description": "Raconte une blague", "budget": 5}'
+arguments = '{"agent": "user.joke-teller", "description": "Tell a joke", "budget": 5}'
 
 [[reply]]
 for_tool = "task_delegate"
 step = 1
-when = ["blague"]
-text = "C'est parti : le conteur de blagues a son thread, sa blague y arrive (si l'agent n'existe pas encore, demande-moi d'abord « fais un agent qui raconte des blagues »)."
+when = ["joke", "blague"]
+text = "Here we go: the joke teller has its thread, and its joke is on the way (if the agent doesn't exist yet, first ask me \"make an agent that tells jokes\")."
 
 # Une demande d'app (« Crée-moi une app tableau de bord ») : il confie le
 # travail au créateur d'apps, qui l'écrit avec le SDK (voir plus bas).
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-when = ["app", "tableau de bord", "widget"]
-text = "Je regarde quels agents peuvent t'aider."
+when = ["app", "dashboard", "widget", "tableau de bord"]
+text = "Let me see which agents can help you."
 [[reply.tool_call]]
 name = "agents_list"
 arguments = '{}'
@@ -97,33 +97,33 @@ arguments = '{}'
 [[reply]]
 for_tool = "task_delegate"
 step = 1
-when = ["carnet"]
-text = "Le créateur d'apps sait faire ça : je lui confie la tâche."
+when = ["notebook", "carnet"]
+text = "The App builder can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.app-builder", "description": "Crée une app carnet de notes qui écrit dans ~/Documents/Notes", "budget": 10}'
+arguments = '{"agent": "org.hubio.app-builder", "description": "Create a notebook app that writes to ~/Documents/Notes", "budget": 10}'
 
 [[reply]]
 for_tool = "task_delegate"
 step = 1
-when = ["app", "tableau de bord", "widget"]
-text = "Le créateur d'apps sait faire ça : je lui confie la tâche."
+when = ["app", "dashboard", "widget", "tableau de bord"]
+text = "The App builder can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.app-builder", "description": "Crée une app tableau de bord avec l’heure, la batterie, le réseau, mes threads et mes téléchargements", "budget": 10}'
+arguments = '{"agent": "org.hubio.app-builder", "description": "Create a dashboard app with the time, the battery, the network, my threads and my downloads", "budget": 10}'
 
 [[reply]]
 for_tool = "task_delegate"
 step = 2
-when = ["app", "tableau de bord", "widget"]
-text = "J'ai lancé un thread confié au créateur d'apps. L'app apparaîtra dans l'accueil ; tu approuveras ses droits avant qu'elle lise ou modifie quoi que ce soit (modèle simulé de la démo)."
+when = ["app", "dashboard", "widget", "tableau de bord"]
+text = "I started a thread with the App builder. The app will show up on the home screen; you'll approve its rights before it reads or changes anything (the demo's simulated model)."
 
 # 1. Une demande de rangement : il lance un thread confié au rangeur.
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-when = ["rang", "tri", "téléchargement", "telechargement", "download", "classe"]
-text = "Je regarde quels agents peuvent t'aider."
+when = ["tidy", "sort", "download", "organi", "range ", "trie", "téléchargement"]
+text = "Let me see which agents can help you."
 [[reply.tool_call]]
 name = "agents_list"
 arguments = '{}'
@@ -131,25 +131,25 @@ arguments = '{}'
 [[reply]]
 for_tool = "task_delegate"
 step = 1
-when = ["rang", "tri", "téléchargement", "telechargement", "download", "classe"]
-text = "Rangement de fichiers sait faire ça : je lui confie la tâche."
+when = ["tidy", "sort", "download", "organi", "range ", "trie", "téléchargement"]
+text = "The File sorter can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.file-sorter", "description": "Range mes téléchargements dans Documents", "budget": 20}'
+arguments = '{"agent": "org.hubio.file-sorter", "description": "Tidy up my downloads into Documents", "budget": 20}'
 
 [[reply]]
 for_tool = "task_delegate"
 step = 2
-when = ["rang", "tri", "téléchargement", "telechargement", "download", "classe"]
-text = "J'ai lancé un thread confié à Rangement de fichiers pour ranger tes téléchargements. Il te demandera ton accord avant de déplacer quoi que ce soit (modèle simulé de la démo)."
+when = ["tidy", "sort", "download", "organi", "range ", "trie", "téléchargement"]
+text = "I started a thread with the File sorter to tidy up your downloads. It will ask for your approval before moving anything (the demo's simulated model)."
 
 # 2. Une demande de note : il confie le travail à Notes de dossier, qui
 # écrit dans ~/Documents/Notes, le dossier de l'app Notes.
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-when = ["note", "projet", "résum", "resum"]
-text = "Je regarde quels agents peuvent t'aider."
+when = ["note", "project", "summar", "projet", "résum"]
+text = "Let me see which agents can help you."
 [[reply.tool_call]]
 name = "agents_list"
 arguments = '{}'
@@ -157,36 +157,36 @@ arguments = '{}'
 [[reply]]
 for_tool = "task_delegate"
 step = 1
-when = ["note", "projet", "résum", "resum"]
-text = "Notes de dossier sait faire ça : je lui confie la tâche."
+when = ["note", "project", "summar", "projet", "résum"]
+text = "Folder notes can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.note-taker", "description": "Fais une note qui résume le dossier ~/Documents/Projets", "budget": 20}'
+arguments = '{"agent": "org.hubio.note-taker", "description": "Make a note that sums up the ~/Documents/Projects folder", "budget": 20}'
 
 [[reply]]
 for_tool = "task_delegate"
 step = 2
-when = ["note", "projet", "résum", "resum"]
-text = "J'ai lancé un thread confié à Notes de dossier. Il te demandera ton accord avant d'écrire la note, que tu retrouveras ensuite dans l'app Notes (modèle simulé de la démo)."
+when = ["note", "project", "summar", "projet", "résum"]
+text = "I started a thread with Folder notes. It will ask for your approval before writing the note, which you'll then find in the Notes app (the demo's simulated model)."
 
 # 3. Tout le reste (salutation, question) : il répond directement, sans
 # lancer de thread (un orchestrateur peut répondre sans outil).
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-text = "Salut ! Je suis Hubio. Dis-moi ce que tu veux faire et je confie le travail au bon agent. Essaie « Range mes téléchargements », « Fais une note de mes projets », « Crée-moi une app tableau de bord » ou « fais un agent qui raconte des blagues » (modèle simulé de la démo, qui ne comprend que ces demandes ; cargo dev demo --model gemma pour un vrai modèle)."
+text = "Hi! I'm Hubio. Tell me what you want to do and I'll hand the work to the right agent. Try \"Tidy up my downloads\", \"Make a note of my projects\", \"Make me a dashboard app\" or \"make an agent that tells jokes\" (the demo's simulated model, which only understands these requests; cargo dev demo --model gemma for a real model)."
 
 # Le rangeur (seul à offrir fs_move), lui aussi sans état.
 [[reply]]
 for_tool = "fs_move"
 step = 0
-text = "Je regarde ce qu'il y a dans les téléchargements."
+text = "Let me look at what's in the downloads."
 [[reply.tool_call]]
 name = "todo_write"
 arguments = '''{"items": [
-  {"title": "Regarder les téléchargements", "status": "in_progress"},
-  {"title": "Proposer un plan de rangement", "status": "pending"},
-  {"title": "Déplacer les fichiers", "status": "pending"}
+  {"title": "Look at the downloads", "status": "in_progress"},
+  {"title": "Propose a tidy-up plan", "status": "pending"},
+  {"title": "Move the files", "status": "pending"}
 ]}'''
 [[reply.tool_call]]
 name = "fs_list"
@@ -195,54 +195,54 @@ arguments = '{"dir": "~/Downloads"}'
 [[reply]]
 for_tool = "fs_move"
 step = 1
-text = "Je propose de ranger les deux PDF et l'image."
+text = "I suggest sorting the two PDFs and the image."
 [[reply.tool_call]]
 name = "todo_write"
 arguments = '''{"items": [
-  {"title": "Regarder les téléchargements", "status": "done"},
-  {"title": "Proposer un plan de rangement", "status": "in_progress"},
-  {"title": "Déplacer les fichiers", "status": "pending"}
+  {"title": "Look at the downloads", "status": "done"},
+  {"title": "Propose a tidy-up plan", "status": "in_progress"},
+  {"title": "Move the files", "status": "pending"}
 ]}'''
 [[reply.tool_call]]
 name = "plan_propose"
-arguments = '''{"summary": "Ranger 2 PDF et 1 image dans Documents", "steps": [
-  {"tool": "fs_move", "arguments": {"from": "~/Downloads/facture-edf.pdf", "to_dir": "~/Documents/PDF"}},
-  {"tool": "fs_move", "arguments": {"from": "~/Downloads/rapport-stage.pdf", "to_dir": "~/Documents/PDF"}},
-  {"tool": "fs_move", "arguments": {"from": "~/Downloads/vacances.jpg", "to_dir": "~/Documents/Images"}}
+arguments = '''{"summary": "Sort 2 PDFs and 1 image into Documents", "steps": [
+  {"tool": "fs_move", "arguments": {"from": "~/Downloads/electricity-bill.pdf", "to_dir": "~/Documents/PDF"}},
+  {"tool": "fs_move", "arguments": {"from": "~/Downloads/internship-report.pdf", "to_dir": "~/Documents/PDF"}},
+  {"tool": "fs_move", "arguments": {"from": "~/Downloads/holidays.jpg", "to_dir": "~/Documents/Images"}}
 ]}'''
 
 [[reply]]
 for_tool = "fs_move"
 step = 2
-text = "Plan approuvé, je range."
+text = "Plan approved, sorting now."
 [[reply.tool_call]]
 name = "todo_write"
 arguments = '''{"items": [
-  {"title": "Regarder les téléchargements", "status": "done"},
-  {"title": "Proposer un plan de rangement", "status": "done"},
-  {"title": "Déplacer les fichiers", "status": "in_progress"}
+  {"title": "Look at the downloads", "status": "done"},
+  {"title": "Propose a tidy-up plan", "status": "done"},
+  {"title": "Move the files", "status": "in_progress"}
 ]}'''
 [[reply.tool_call]]
 name = "fs_move"
-arguments = '{"from": "~/Downloads/facture-edf.pdf", "to_dir": "~/Documents/PDF"}'
+arguments = '{"from": "~/Downloads/electricity-bill.pdf", "to_dir": "~/Documents/PDF"}'
 [[reply.tool_call]]
 name = "fs_move"
-arguments = '{"from": "~/Downloads/rapport-stage.pdf", "to_dir": "~/Documents/PDF"}'
+arguments = '{"from": "~/Downloads/internship-report.pdf", "to_dir": "~/Documents/PDF"}'
 [[reply.tool_call]]
 name = "fs_move"
-arguments = '{"from": "~/Downloads/vacances.jpg", "to_dir": "~/Documents/Images"}'
+arguments = '{"from": "~/Downloads/holidays.jpg", "to_dir": "~/Documents/Images"}'
 [[reply.tool_call]]
 name = "todo_write"
 arguments = '''{"items": [
-  {"title": "Regarder les téléchargements", "status": "done"},
-  {"title": "Proposer un plan de rangement", "status": "done"},
-  {"title": "Déplacer les fichiers", "status": "done"}
+  {"title": "Look at the downloads", "status": "done"},
+  {"title": "Propose a tidy-up plan", "status": "done"},
+  {"title": "Move the files", "status": "done"}
 ]}'''
 
 [[reply]]
 for_tool = "fs_move"
 step = 3
-text = "Rangé : facture-edf.pdf et rapport-stage.pdf dans Documents/PDF, vacances.jpg dans Documents/Images. Laissés en place : playlist.mp3, notes.md, archive.zip (modèle simulé de la démo)."
+text = "Sorted: electricity-bill.pdf and internship-report.pdf into Documents/PDF, holidays.jpg into Documents/Images. Left in place: playlist.mp3, notes.md, archive.zip (the demo's simulated model)."
 
 # Notes de dossier (seul à offrir fs_write), lui aussi sans état : il lit
 # ~/Documents/Projets et écrit une note dans ~/Documents/Notes, qui apparaît
@@ -250,43 +250,43 @@ text = "Rangé : facture-edf.pdf et rapport-stage.pdf dans Documents/PDF, vacanc
 [[reply]]
 for_tool = "fs_write"
 step = 0
-text = "Je regarde ce qu'il y a dans le dossier."
+text = "Let me look at what's in the folder."
 [[reply.tool_call]]
 name = "fs_list"
-arguments = '{"dir": "~/Documents/Projets"}'
+arguments = '{"dir": "~/Documents/Projects"}'
 
 [[reply]]
 for_tool = "fs_write"
 step = 1
-text = "Je lis les trois fichiers."
+text = "Reading the three files."
 [[reply.tool_call]]
 name = "fs_read"
-arguments = '{"path": "~/Documents/Projets/budget-2027.txt"}'
+arguments = '{"path": "~/Documents/Projects/budget-2027.txt"}'
 [[reply.tool_call]]
 name = "fs_read"
-arguments = '{"path": "~/Documents/Projets/hubio-idees.txt"}'
+arguments = '{"path": "~/Documents/Projects/hubio-ideas.txt"}'
 [[reply.tool_call]]
 name = "fs_read"
-arguments = '{"path": "~/Documents/Projets/voyage-lisbonne.txt"}'
+arguments = '{"path": "~/Documents/Projects/trip-to-lisbon.txt"}'
 
 [[reply]]
 for_tool = "fs_write"
 step = 2
-text = "J'écris la note."
+text = "Writing the note."
 [[reply.tool_call]]
 name = "fs_write"
-arguments = '''{"path": "~/Documents/Notes/Projets.md", "content": "# Projets\n\nRésumé du dossier `~/Documents/Projets`, écrit par l'agent Notes de dossier.\n\n- **budget-2027.txt** : le budget mensuel (loyer, courses, transports, épargne) et l'objectif d'épargner 3 600 euros en 2027.\n- **hubio-idees.txt** : des idées pour Hubio (terminal et navigateur, réglages, barre toujours visible).\n- **voyage-lisbonne.txt** : le voyage à Lisbonne du 12 au 16 mars ; vols réservés, hôtel à choisir, 900 euros pour deux.\n\n## À faire\n\n- [ ] Choisir l'hôtel à Lisbonne (Alfama ou Bairro Alto)\n- [ ] Mettre en place l'épargne de 300 euros par mois\n\nTrois projets en cours : un budget serré mais tenable, un voyage presque prêt, et des idées pour la suite de Hubio.\n"}'''
+arguments = '''{"path": "~/Documents/Notes/Projects.md", "content": "# Projects\n\nSummary of the `~/Documents/Projects` folder, written by the Folder notes agent.\n\n- **budget-2027.txt**: the monthly budget (rent, groceries, transport, savings) and the goal of saving 3,600 euros in 2027.\n- **hubio-ideas.txt**: ideas for Hubio (terminal and browser, settings, an always-visible bar).\n- **trip-to-lisbon.txt**: the trip to Lisbon from March 12 to 16; flights booked, hotel to pick, 900 euros for two.\n\n## To do\n\n- [ ] Pick the hotel in Lisbon (Alfama or Bairro Alto)\n- [ ] Set up savings of 300 euros a month\n\nThree projects under way: a tight but workable budget, a trip that's almost ready, and ideas for what's next in Hubio.\n"}'''
 
 [[reply]]
 for_tool = "fs_write"
 step = 3
-text = "Note écrite : ~/Documents/Notes/Projets.md. Elle résume le budget 2027, les idées pour Hubio et le voyage à Lisbonne (modèle simulé de la démo)."
+text = "Note written: ~/Documents/Notes/Projects.md. It sums up the 2027 budget, the ideas for Hubio and the trip to Lisbon (the demo's simulated model)."
 
 # Le conteur de blagues (agent créé par Hubio, sans outil).
 [[reply]]
 step = 0
-when = ["blague"]
-text = "Pourquoi les plongeurs plongent-ils toujours en arrière ? Parce que sinon, ils tombent dans le bateau. (modèle simulé de la démo)"
+when = ["joke", "blague"]
+text = "Why don't skeletons fight each other? They don't have the guts. (the demo's simulated model)"
 
 # Une app qui agit (« Crée-moi une app carnet de notes ») : le créateur
 # d'apps écrit « Carnet », qui écrit et met à la corbeille dans
@@ -295,8 +295,8 @@ text = "Pourquoi les plongeurs plongent-ils toujours en arrière ? Parce que sin
 [[reply]]
 for_tool = "app_create"
 step = 0
-when = ["carnet"]
-text = "Je regarde ce qu'une app peut utiliser."
+when = ["notebook", "carnet"]
+text = "Let me see what an app can use."
 [[reply.tool_call]]
 name = "app_catalog"
 arguments = '{}'
@@ -304,17 +304,17 @@ arguments = '{}'
 [[reply]]
 for_tool = "app_create"
 step = 1
-when = ["carnet"]
-text = "J'écris l'app : ajouter une note, la liste, la corbeille."
+when = ["notebook", "carnet"]
+text = "Writing the app: add a note, the list, the trash."
 [[reply.tool_call]]
 name = "app_create"
-arguments = '''{"name": "Carnet", "description": "Écrire des notes dans ~/Documents/Notes, les relire et les mettre à la corbeille.", "capabilities": ["fs:~/Documents/Notes:list", "fs:~/Documents/Notes:write", "fs:~/Documents/Notes:delete"], "files": [{"path": "index.html", "content": "<!doctype html>\n<html lang=\"fr\">\n<meta charset=\"utf-8\">\n<title>Carnet</title>\n<link rel=\"stylesheet\" href=\"hubio://sdk/hubio.css\">\n<main class=\"h-app\">\n  <header class=\"h-header\">\n    <div>\n      <h1 class=\"h-title\">Carnet</h1>\n      <p class=\"h-muted\">Tes notes dans ~/Documents/Notes</p>\n    </div>\n  </header>\n  <section class=\"h-card h-stack\">\n    <div class=\"h-row\">\n      <input class=\"h-input\" id=\"titre\" placeholder=\"Titre de la note\">\n      <button class=\"h-button h-primary\" id=\"ajouter\">Ajouter</button>\n    </div>\n    <textarea class=\"h-input\" id=\"texte\" rows=\"4\" placeholder=\"Texte\"></textarea>\n    <p class=\"h-error\" id=\"erreur\"></p>\n  </section>\n  <section class=\"h-card\">\n    <h2 class=\"h-subtitle\">Notes</h2>\n    <ul class=\"h-list\" id=\"notes\"></ul>\n  </section>\n</main>\n<script type=\"module\" src=\"app.js\"></script>\n</html>\n"}, {"path": "app.js", "content": "// Carnet : créer, lire et mettre à la corbeille des notes, avec le SDK de Hubio.\nimport { tool, call, list, h, format } from \"hubio://sdk/hubio.js\";\n\nconst dossier = \"~/Documents/Notes\";\nconst notes = tool(\"fs_list\", { dir: dossier });\nconst erreur = document.getElementById(\"erreur\");\nconst agir = async (f) => {\n  erreur.textContent = \"\";\n  try { await f(); notes.refresh(); } catch (e) { erreur.textContent = e.message; }\n};\n\ndocument.getElementById(\"ajouter\").onclick = () => agir(async () => {\n  const titre = document.getElementById(\"titre\").value.trim();\n  if (!titre) throw new Error(\"Donne un titre à la note.\");\n  await call(\"fs_save\", { path: `${dossier}/${titre}.md`, content: document.getElementById(\"texte\").value });\n  document.getElementById(\"titre\").value = \"\";\n  document.getElementById(\"texte\").value = \"\";\n});\n\nlist(\"#notes\", notes, (f) =>\n  h(\"li\", {}, h(\"span\", {}, f.name), h(\"span\", { class: \"h-muted\" }, format.bytes(f.size)),\n    h(\"button\", { class: \"h-button\", onclick: () => agir(() => call(\"fs_trash\", { path: `${dossier}/${f.name}` })) }, \"Corbeille\")),\n  { pick: (d) => d.entries.filter((e) => e.kind === \"fichier\"), empty: \"Aucune note.\" });\n"}]}'''
+arguments = '''{"name": "Notebook", "description": "Write notes to ~/Documents/Notes, read them back and move them to the trash.", "capabilities": ["fs:~/Documents/Notes:list", "fs:~/Documents/Notes:write", "fs:~/Documents/Notes:delete"], "files": [{"path": "index.html", "content": "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Notebook</title>\n<link rel=\"stylesheet\" href=\"hubio://sdk/hubio.css\">\n<main class=\"h-app\">\n  <header class=\"h-header\">\n    <div>\n      <h1 class=\"h-title\">Notebook</h1>\n      <p class=\"h-muted\">Your notes in ~/Documents/Notes</p>\n    </div>\n  </header>\n  <section class=\"h-card h-stack\">\n    <div class=\"h-row\">\n      <input class=\"h-input\" id=\"titre\" placeholder=\"Note title\">\n      <button class=\"h-button h-primary\" id=\"ajouter\">Add</button>\n    </div>\n    <textarea class=\"h-input\" id=\"texte\" rows=\"4\" placeholder=\"Text\"></textarea>\n    <p class=\"h-error\" id=\"erreur\"></p>\n  </section>\n  <section class=\"h-card\">\n    <h2 class=\"h-subtitle\">Notes</h2>\n    <ul class=\"h-list\" id=\"notes\"></ul>\n  </section>\n</main>\n<script type=\"module\" src=\"app.js\"></script>\n</html>\n"}, {"path": "app.js", "content": "// Notebook: create, read and trash notes, with the Hubio SDK.\nimport { tool, call, list, h, format } from \"hubio://sdk/hubio.js\";\n\nconst dossier = \"~/Documents/Notes\";\nconst notes = tool(\"fs_list\", { dir: dossier });\nconst erreur = document.getElementById(\"erreur\");\nconst agir = async (f) => {\n  erreur.textContent = \"\";\n  try { await f(); notes.refresh(); } catch (e) { erreur.textContent = e.message; }\n};\n\ndocument.getElementById(\"ajouter\").onclick = () => agir(async () => {\n  const titre = document.getElementById(\"titre\").value.trim();\n  if (!titre) throw new Error(\"Give the note a title.\");\n  await call(\"fs_save\", { path: `${dossier}/${titre}.md`, content: document.getElementById(\"texte\").value });\n  document.getElementById(\"titre\").value = \"\";\n  document.getElementById(\"texte\").value = \"\";\n});\n\nlist(\"#notes\", notes, (f) =>\n  h(\"li\", {}, h(\"span\", {}, f.name), h(\"span\", { class: \"h-muted\" }, format.bytes(f.size)),\n    h(\"button\", { class: \"h-button\", onclick: () => agir(() => call(\"fs_trash\", { path: `${dossier}/${f.name}` })) }, \"Trash\")),\n  { pick: (d) => d.entries.filter((e) => e.kind === \"fichier\"), empty: \"No notes.\" });\n"}]}'''
 
 [[reply]]
 for_tool = "app_create"
 step = 2
-when = ["carnet"]
-text = "L'app « Carnet » est dans l'accueil. Elle écrit tes notes dans ~/Documents/Notes et peut les mettre à la corbeille ; approuve ses droits pour qu'elle puisse le faire (modèle simulé de la démo)."
+when = ["notebook", "carnet"]
+text = "The \"Notebook\" app is on the home screen. It writes your notes to ~/Documents/Notes and can move them to the trash; approve its rights so it can do that (the demo's simulated model)."
 
 # Le créateur d'apps (seul à offrir app_create), sans état : il regarde ce
 # qu'une app peut utiliser, puis écrit « Mon tableau de bord » (HTML, CSS et
@@ -323,7 +323,7 @@ text = "L'app « Carnet » est dans l'accueil. Elle écrit tes notes dans ~/Docu
 [[reply]]
 for_tool = "app_create"
 step = 0
-text = "Je regarde ce qu'une app peut utiliser."
+text = "Let me see what an app can use."
 [[reply.tool_call]]
 name = "app_catalog"
 arguments = '{}'
@@ -331,12 +331,12 @@ arguments = '{}'
 [[reply]]
 for_tool = "app_create"
 step = 1
-text = "J'écris l'app : l'heure, la batterie, le réseau, les threads et les téléchargements."
+text = "Writing the app: the time, the battery, the network, the threads and the downloads."
 [[reply.tool_call]]
 name = "app_create"
-arguments = '''{"name": "Mon tableau de bord", "description": "L'heure, la batterie, le réseau, les threads des agents et les fichiers de ~/Downloads.", "capabilities": ["system:status:read", "task:*:read", "fs:~/Downloads:list"], "files": [{"path": "index.html", "content": "<!doctype html>\n<html lang=\"fr\">\n<meta charset=\"utf-8\">\n<title>Mon tableau de bord</title>\n<link rel=\"stylesheet\" href=\"hubio://sdk/hubio.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n<main class=\"h-app\">\n  <header class=\"h-header\">\n    <div>\n      <h1 class=\"h-title\" id=\"heure\">--:--</h1>\n      <p class=\"h-muted\" id=\"date\"></p>\n    </div>\n    <span class=\"h-badge\" id=\"reseau\">réseau…</span>\n  </header>\n  <section class=\"h-grid\">\n    <article class=\"h-card\">\n      <p class=\"h-label\">Batterie</p>\n      <p class=\"h-stat\" id=\"batterie\">…</p>\n      <div class=\"h-bar\"><span id=\"jauge\"></span></div>\n    </article>\n    <article class=\"h-card\">\n      <p class=\"h-label\">Threads</p>\n      <p class=\"h-stat\" id=\"actifs\">…</p>\n      <p class=\"h-muted\" id=\"attente\"></p>\n    </article>\n    <article class=\"h-card\">\n      <p class=\"h-label\">Téléchargements</p>\n      <p class=\"h-stat\" id=\"nb-fichiers\">…</p>\n      <p class=\"h-muted\" id=\"poids\"></p>\n    </article>\n  </section>\n  <section class=\"colonnes\">\n    <article class=\"h-card\">\n      <h2 class=\"h-subtitle\">Derniers threads</h2>\n      <ul class=\"h-list\" id=\"threads\"></ul>\n    </article>\n    <article class=\"h-card\">\n      <h2 class=\"h-subtitle\">Dans ~/Downloads</h2>\n      <ul class=\"h-list\" id=\"fichiers\"></ul>\n    </article>\n  </section>\n</main>\n<script type=\"module\" src=\"app.js\"></script>\n</html>\n"}, {"path": "style.css", "content": ".colonnes { display: grid; gap: var(--h-gap); grid-template-columns: 1fr 1fr; margin-top: var(--h-gap); }\n.h-title { font-size: 2.6rem; font-variant-numeric: tabular-nums; }\n.h-list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n#jauge { width: 0; }\n"}, {"path": "app.js", "content": "// Mon tableau de bord : l'heure, la batterie, le réseau, les threads des\n// agents et les fichiers de ~/Downloads, avec le SDK de Hubio.\nimport { clock, battery, network, threads, tool, text, list, bind, derived, h, format } from \"hubio://sdk/hubio.js\";\n\ntext(\"#heure\", clock, (d) => format.time(d));\ntext(\"#date\", clock, (d) => format.date(d));\n\nbind(\"#batterie\", battery, (b, el) => {\n  if (b.error) el.textContent = \"?\";\n  else if (b.loading) el.textContent = \"…\";\n  else el.textContent = b.data ? format.percent(b.data.percent) + (b.data.charging ? \" ↑\" : \"\") : \"secteur\";\n  document.getElementById(\"jauge\").style.width = b.data ? b.data.percent + \"%\" : \"100%\";\n});\n\nbind(\"#reseau\", network, (n, el) => {\n  const kind = n.data ? n.data.kind : null;\n  el.textContent = n.error ? \"réseau : droit manquant\" : { wifi: \"Wi-Fi\", ethernet: \"Ethernet\", none: \"hors ligne\" }[kind] || \"réseau…\";\n  el.dataset.tone = kind && kind !== \"none\" ? \"ok\" : \"warn\";\n});\n\nconst actifs = derived(threads, (t) => (t.data || []).filter((x) => x.state === \"running\" || x.state === \"suspended\"));\nbind(\"#actifs\", actifs, (a, el) => (el.textContent = String(a.length)));\nbind(\"#attente\", threads, (t, el) => {\n  if (t.error) return (el.textContent = t.error);\n  const n = (t.data || []).filter((x) => x.state === \"suspended\" && x.suspended !== \"paused\").length;\n  el.textContent = n ? `${n} t'attend${n > 1 ? \"ent\" : \"\"}` : \"aucun ne t'attend\";\n});\nconst recents = derived(threads, (t) => ({ ...t, data: t.data ? [...t.data].reverse().slice(0, 6) : null }));\nlist(\"#threads\", recents, (t) =>\n  h(\"li\", {}, h(\"span\", {}, t.description || `Thread ${t.id}`), h(\"span\", { class: \"h-badge\" }, format.state(t))),\n  { empty: \"Aucun thread pour l'instant.\" });\n\nconst fichiers = tool(\"fs_list\", { dir: \"~/Downloads\" }, { every: 10000 });\nbind(\"#nb-fichiers\", fichiers, (f, el) => (el.textContent = f.data ? String(f.data.entries.length) : f.error ? \"?\" : \"…\"));\nbind(\"#poids\", fichiers, (f, el) => {\n  if (f.error) return (el.textContent = f.error);\n  if (f.data) el.textContent = format.bytes(f.data.entries.reduce((s, e) => s + (e.size || 0), 0));\n});\nlist(\"#fichiers\", fichiers, (e) =>\n  h(\"li\", {}, h(\"span\", {}, e.name), h(\"span\", { class: \"h-muted\" }, e.kind === \"dossier\" ? \"dossier\" : format.bytes(e.size))),\n  { pick: (d) => d.entries, empty: \"Rien à ranger.\" });\n"}]}'''
+arguments = '''{"name": "My dashboard", "description": "The time, the battery, the network, the agents' threads and the files in ~/Downloads.", "capabilities": ["system:status:read", "task:*:read", "fs:~/Downloads:list"], "files": [{"path": "index.html", "content": "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>My dashboard</title>\n<link rel=\"stylesheet\" href=\"hubio://sdk/hubio.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n<main class=\"h-app\">\n  <header class=\"h-header\">\n    <div>\n      <h1 class=\"h-title\" id=\"heure\">--:--</h1>\n      <p class=\"h-muted\" id=\"date\"></p>\n    </div>\n    <span class=\"h-badge\" id=\"reseau\">network…</span>\n  </header>\n  <section class=\"h-grid\">\n    <article class=\"h-card\">\n      <p class=\"h-label\">Battery</p>\n      <p class=\"h-stat\" id=\"batterie\">…</p>\n      <div class=\"h-bar\"><span id=\"jauge\"></span></div>\n    </article>\n    <article class=\"h-card\">\n      <p class=\"h-label\">Threads</p>\n      <p class=\"h-stat\" id=\"actifs\">…</p>\n      <p class=\"h-muted\" id=\"attente\"></p>\n    </article>\n    <article class=\"h-card\">\n      <p class=\"h-label\">Downloads</p>\n      <p class=\"h-stat\" id=\"nb-fichiers\">…</p>\n      <p class=\"h-muted\" id=\"poids\"></p>\n    </article>\n  </section>\n  <section class=\"colonnes\">\n    <article class=\"h-card\">\n      <h2 class=\"h-subtitle\">Latest threads</h2>\n      <ul class=\"h-list\" id=\"threads\"></ul>\n    </article>\n    <article class=\"h-card\">\n      <h2 class=\"h-subtitle\">In ~/Downloads</h2>\n      <ul class=\"h-list\" id=\"fichiers\"></ul>\n    </article>\n  </section>\n</main>\n<script type=\"module\" src=\"app.js\"></script>\n</html>\n"}, {"path": "style.css", "content": ".colonnes { display: grid; gap: var(--h-gap); grid-template-columns: 1fr 1fr; margin-top: var(--h-gap); }\n.h-title { font-size: 2.6rem; font-variant-numeric: tabular-nums; }\n.h-list li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n#jauge { width: 0; }\n"}, {"path": "app.js", "content": "// My dashboard: the time, the battery, the network, the agents' threads\n// and the files in ~/Downloads, with the Hubio SDK.\nimport { clock, battery, network, threads, tool, text, list, bind, derived, h, format } from \"hubio://sdk/hubio.js\";\n\ntext(\"#heure\", clock, (d) => format.time(d));\ntext(\"#date\", clock, (d) => format.date(d));\n\nbind(\"#batterie\", battery, (b, el) => {\n  if (b.error) el.textContent = \"?\";\n  else if (b.loading) el.textContent = \"…\";\n  else el.textContent = b.data ? format.percent(b.data.percent) + (b.data.charging ? \" ↑\" : \"\") : \"mains\";\n  document.getElementById(\"jauge\").style.width = b.data ? b.data.percent + \"%\" : \"100%\";\n});\n\nbind(\"#reseau\", network, (n, el) => {\n  const kind = n.data ? n.data.kind : null;\n  el.textContent = n.error ? \"network: missing right\" : { wifi: \"Wi-Fi\", ethernet: \"Ethernet\", none: \"offline\" }[kind] || \"network…\";\n  el.dataset.tone = kind && kind !== \"none\" ? \"ok\" : \"warn\";\n});\n\nconst actifs = derived(threads, (t) => (t.data || []).filter((x) => x.state === \"running\" || x.state === \"suspended\"));\nbind(\"#actifs\", actifs, (a, el) => (el.textContent = String(a.length)));\nbind(\"#attente\", threads, (t, el) => {\n  if (t.error) return (el.textContent = t.error);\n  const n = (t.data || []).filter((x) => x.state === \"suspended\" && x.suspended !== \"paused\").length;\n  el.textContent = n ? `${n} waiting for you` : \"none waiting for you\";\n});\nconst recents = derived(threads, (t) => ({ ...t, data: t.data ? [...t.data].reverse().slice(0, 6) : null }));\nlist(\"#threads\", recents, (t) =>\n  h(\"li\", {}, h(\"span\", {}, t.description || `Thread ${t.id}`), h(\"span\", { class: \"h-badge\" }, format.state(t))),\n  { empty: \"No threads yet.\" });\n\nconst fichiers = tool(\"fs_list\", { dir: \"~/Downloads\" }, { every: 10000 });\nbind(\"#nb-fichiers\", fichiers, (f, el) => (el.textContent = f.data ? String(f.data.entries.length) : f.error ? \"?\" : \"…\"));\nbind(\"#poids\", fichiers, (f, el) => {\n  if (f.error) return (el.textContent = f.error);\n  if (f.data) el.textContent = format.bytes(f.data.entries.reduce((s, e) => s + (e.size || 0), 0));\n});\nlist(\"#fichiers\", fichiers, (e) =>\n  h(\"li\", {}, h(\"span\", {}, e.name), h(\"span\", { class: \"h-muted\" }, e.kind === \"dossier\" ? \"folder\" : format.bytes(e.size))),\n  { pick: (d) => d.entries, empty: \"Nothing to sort.\" });\n"}]}'''
 
 [[reply]]
 for_tool = "app_create"
 step = 2
-text = "L'app « Mon tableau de bord » est dans l'accueil. Elle montre l'heure, la batterie, le réseau, tes threads et tes téléchargements ; approuve ses trois droits pour qu'elle reçoive ces données (modèle simulé de la démo)."
+text = "The \"My dashboard\" app is on the home screen. It shows the time, the battery, the network, your threads and your downloads; approve its three rights so it gets this data (the demo's simulated model)."

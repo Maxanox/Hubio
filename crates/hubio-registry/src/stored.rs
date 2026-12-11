@@ -49,7 +49,7 @@ pub fn check_path(path: &str) -> anyhow::Result<()> {
                         b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+')
                     })
             }),
-        "chemin de registre invalide : {path}"
+        "invalid registry path: {path}"
     );
     Ok(())
 }
@@ -74,7 +74,7 @@ impl Fetch for StoredClient {
     fn fetch(&mut self, path: &str, max: u64) -> anyhow::Result<Option<Vec<u8>>> {
         check_path(path)?;
         let stream = UnixStream::connect(&self.socket)
-            .map_err(|e| anyhow::anyhow!("hubio-stored injoignable : {e}"))?;
+            .map_err(|e| anyhow::anyhow!("hubio-stored unreachable: {e}"))?;
         stream.set_read_timeout(Some(self.timeout))?;
         stream.set_write_timeout(Some(self.timeout))?;
         let mut writer = stream.try_clone()?;
@@ -91,13 +91,13 @@ impl Fetch for StoredClient {
             deadline
                 .checked_duration_since(std::time::Instant::now())
                 .filter(|d| !d.is_zero())
-                .ok_or_else(|| anyhow::anyhow!("{path} : délai dépassé ({what})"))
+                .ok_or_else(|| anyhow::anyhow!("{path}: timed out ({what})"))
         };
         let mut line = Vec::new();
         loop {
-            reader.get_ref().set_read_timeout(Some(left("en-tête")?))?;
+            reader.get_ref().set_read_timeout(Some(left("header")?))?;
             let buf = reader.fill_buf()?;
-            ensure!(!buf.is_empty(), "hubio-stored a fermé la connexion");
+            ensure!(!buf.is_empty(), "hubio-stored closed the connection");
             match buf.iter().position(|&b| b == b'\n') {
                 Some(i) => {
                     line.extend_from_slice(&buf[..i]);
@@ -110,27 +110,27 @@ impl Fetch for StoredClient {
                     reader.consume(n);
                 }
             }
-            ensure!(line.len() <= 4096, "hubio-stored : en-tête trop long");
+            ensure!(line.len() <= 4096, "hubio-stored: header too long");
         }
         let head = String::from_utf8(line)?;
         let header: FetchHeader = serde_json::from_str(&head)
-            .map_err(|e| anyhow::anyhow!("hubio-stored : réponse illisible ({e})"))?;
+            .map_err(|e| anyhow::anyhow!("hubio-stored: unreadable reply ({e})"))?;
         if !header.ok {
             if header.not_found {
                 return Ok(None);
             }
             anyhow::bail!(
                 "{path} : {}",
-                header.error.unwrap_or_else(|| "erreur inconnue".into())
+                header.error.unwrap_or_else(|| "unknown error".into())
             );
         }
-        ensure!(header.length <= max, "{path} : plus de {max} octets");
+        ensure!(header.length <= max, "{path}: more than {max} bytes");
         // Un délai pour le fichier entier, pas pour chaque lecture : un
         // téléchargeur qui distille un octet à la fois ne retient pas le cœur.
         let mut bytes = Vec::with_capacity(header.length.min(16 << 20) as usize);
         let mut chunk = vec![0u8; 64 * 1024];
         while (bytes.len() as u64) < header.length {
-            reader.get_ref().set_read_timeout(Some(left("contenu")?))?;
+            reader.get_ref().set_read_timeout(Some(left("content")?))?;
             let want = chunk
                 .len()
                 .min((header.length - bytes.len() as u64) as usize);
@@ -142,7 +142,7 @@ impl Fetch for StoredClient {
         }
         ensure!(
             bytes.len() as u64 == header.length,
-            "{path} : réponse tronquée"
+            "{path}: truncated reply"
         );
         Ok(Some(bytes))
     }
@@ -176,7 +176,7 @@ pub fn serve_connection(
             ),
             Ok(Some(_)) => (
                 FetchHeader {
-                    error: Some(format!("plus de {} octets", request.max)),
+                    error: Some(format!("more than {} bytes", request.max)),
                     ..FetchHeader::default()
                 },
                 Vec::new(),

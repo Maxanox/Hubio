@@ -199,7 +199,7 @@ pub fn slug(name: &str) -> String {
 fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
     anyhow::ensure!(
         blocks.len() <= MAX_BLOCKS,
-        "une vue d'ensemble a au plus {MAX_BLOCKS} blocs"
+        "an overview has at most {MAX_BLOCKS} blocks"
     );
     for b in blocks {
         match (b.kind, &b.member) {
@@ -207,12 +207,12 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
                 hub.members
                     .iter()
                     .any(|x| x.kind == m.kind && x.target == m.target),
-                "{} n'est pas dans le hub {}",
+                "{} is not in hub {}",
                 m.target,
                 hub.id
             ),
-            (BlockKind::Member, None) => anyhow::bail!("un bloc member doit dire quel membre"),
-            (_, Some(_)) => anyhow::bail!("seul un bloc member porte un membre"),
+            (BlockKind::Member, None) => anyhow::bail!("a member block must say which member"),
+            (_, Some(_)) => anyhow::bail!("only a member block carries a member"),
             (_, None) => {}
         }
     }
@@ -221,10 +221,10 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
 
 fn check_name(name: &str) -> anyhow::Result<String> {
     let name = name.trim();
-    anyhow::ensure!(!name.is_empty(), "le hub n'a pas de nom");
+    anyhow::ensure!(!name.is_empty(), "the hub has no name");
     anyhow::ensure!(
         name.chars().count() <= MAX_NAME,
-        "nom trop long ({MAX_NAME} caractères au plus)"
+        "name too long ({MAX_NAME} characters at most)"
     );
     Ok(name.to_owned())
 }
@@ -233,7 +233,7 @@ fn check_description(description: &str) -> anyhow::Result<String> {
     let description = description.trim();
     anyhow::ensure!(
         description.chars().count() <= MAX_DESCRIPTION,
-        "description trop longue ({MAX_DESCRIPTION} caractères au plus)"
+        "description too long ({MAX_DESCRIPTION} characters at most)"
     );
     Ok(description.to_owned())
 }
@@ -245,9 +245,9 @@ impl Core {
         self.hubs = match std::fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
                 // Ne pas écraser un fichier illisible : le garder à côté.
-                let aside = path.with_extension("json.illisible");
+                let aside = path.with_extension("json.unreadable");
                 eprintln!(
-                    "hubiod : {} illisible ({e}) : gardé dans {}, aucun hub",
+                    "hubiod: {} unreadable ({e}): kept in {}, no hubs",
                     path.display(),
                     aside.display()
                 );
@@ -273,14 +273,14 @@ impl Core {
         self.hubs
             .hubs
             .get(id)
-            .ok_or_else(|| anyhow::anyhow!("hub {id} inconnu"))
+            .ok_or_else(|| anyhow::anyhow!("unknown hub {id}"))
     }
 
     fn hub_mut(&mut self, id: &str) -> anyhow::Result<&mut Hub> {
         self.hubs
             .hubs
             .get_mut(id)
-            .ok_or_else(|| anyhow::anyhow!("hub {id} inconnu"))
+            .ok_or_else(|| anyhow::anyhow!("unknown hub {id}"))
     }
 
     /// Change un hub, l'enregistre, et rétablit l'état d'avant si
@@ -366,7 +366,7 @@ impl Core {
             c.grants.retain(|g| g.request != Some(request));
         }
         if let Err(e) = self.save_hubs() {
-            eprintln!("hubiod : hubs.json non réécrit ({e})");
+            eprintln!("hubiod: hubs.json not rewritten ({e})");
         }
         self.sync_hub_grants();
     }
@@ -560,18 +560,18 @@ impl Core {
         let component = |id: &str, kind: Kind| -> anyhow::Result<ComponentId> {
             let id: ComponentId = id
                 .parse()
-                .map_err(|_| anyhow::anyhow!("identifiant invalide : {id}"))?;
+                .map_err(|_| anyhow::anyhow!("invalid identifier: {id}"))?;
             let m = self
                 .components
                 .get(&id)
-                .ok_or_else(|| anyhow::anyhow!("composant {id} inconnu"))?;
+                .ok_or_else(|| anyhow::anyhow!("unknown component {id}"))?;
             anyhow::ensure!(
                 m.kind == kind,
-                "{id} n'est pas {}",
+                "{id} is not {}",
                 if kind == Kind::App {
-                    "une app"
+                    "an app"
                 } else {
-                    "un agent"
+                    "an agent"
                 }
             );
             Ok(id)
@@ -584,7 +584,7 @@ impl Core {
             MemberKind::Agent => component(target, Kind::Agent)?.to_string(),
             MemberKind::View => {
                 let (app, view) = target.split_once('#').ok_or_else(|| {
-                    anyhow::anyhow!("une vue s'écrit <app>#<vue> (ex. org.hubio.notes#list)")
+                    anyhow::anyhow!("a view is written <app>#<view> (e.g. org.hubio.notes#list)")
                 })?;
                 anyhow::ensure!(
                     !view.is_empty()
@@ -592,7 +592,7 @@ impl Core {
                         && view
                             .chars()
                             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'),
-                    "nom de vue invalide : {view}"
+                    "invalid view name: {view}"
                 );
                 format!("{}#{view}", component(app, Kind::App)?)
             }
@@ -632,7 +632,7 @@ impl Core {
         }
         anyhow::ensure!(
             c.members.len() < MAX_MEMBERS,
-            "le hub {id} a déjà {MAX_MEMBERS} membres"
+            "hub {id} already has {MAX_MEMBERS} members"
         );
         if exclusive(member.kind)
             && let Some(other) = self.hubs.hubs.values().find(|o| {
@@ -643,7 +643,7 @@ impl Core {
             })
         {
             anyhow::bail!(
-                "{} est déjà dans le hub « {} » ({}) : le retirer de là d'abord",
+                "{} is already in hub “{}” ({}): remove it from there first",
                 member.target,
                 other.name,
                 other.id
@@ -695,7 +695,7 @@ impl Core {
             }
             Ok(c.members.len() != before)
         })?;
-        anyhow::ensure!(found, "{target} n'est pas dans le hub {id}");
+        anyhow::ensure!(found, "{target} is not in hub {id}");
         self.audit(
             actor,
             json!({"type": "hub_member_removed", "hub": id, "member": {"kind": member.kind, "target": target}}),
@@ -711,7 +711,7 @@ impl Core {
     pub fn preview_hub_member(&self, id: &str, member: &HubMember) -> anyhow::Result<Value> {
         anyhow::ensure!(
             matches!(member.kind, MemberKind::File | MemberKind::Note),
-            "seuls les fichiers et les notes ont un aperçu"
+            "only files and notes have a preview"
         );
         let path = HomePath::parse(member.target.trim()).map_err(|e| anyhow::anyhow!("{e}"))?;
         let target = path.tilde();
@@ -719,20 +719,20 @@ impl Core {
         // (un agent peut en ranger un avec l'accord de l'utilisateur).
         anyhow::ensure!(
             !target.split('/').any(|s| s.starts_with('.') && s != "~"),
-            "pas d'aperçu pour un chemin caché"
+            "no preview for a hidden path"
         );
         anyhow::ensure!(
             self.hub(id)?
                 .members
                 .iter()
                 .any(|m| m.kind == member.kind && m.target == target),
-            "{target} n'est pas dans le hub {id}"
+            "{target} is not in hub {id}"
         );
         let ctx = self
             .broker
             .ctx
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("pas de racine des données (hubiod --home)"))?;
+            .ok_or_else(|| anyhow::anyhow!("no data root (hubiod --home)"))?;
         let home = ctx.home();
         let modified = |m: &cap_std::fs::Metadata| {
             m.modified()
@@ -794,7 +794,7 @@ impl Core {
             }
             let file = home.open_with(path.relative(), &opts)?;
             // Revérifié sur le descripteur ouvert (le chemin a pu changer).
-            anyhow::ensure!(file.metadata()?.is_file(), "{target} n'est plus un fichier");
+            anyhow::ensure!(file.metadata()?.is_file(), "{target} is no longer a file");
             let mut buf = Vec::with_capacity(PREVIEW_BYTES);
             file.take(PREVIEW_BYTES as u64).read_to_end(&mut buf)?;
             truncated = (buf.len() as u64) < meta.len();
@@ -877,7 +877,7 @@ impl Core {
         let t = self.task(task)?;
         anyhow::ensure!(
             t.agent.as_ref() == Some(agent),
-            "la tâche {task} n'est pas confiée à {agent}"
+            "task {task} is not assigned to {agent}"
         );
         if t.parent.is_some() {
             return Ok(json!({"hub": null, "exchanges": []}));
@@ -970,7 +970,7 @@ impl Core {
         if let Some(c) = &hub {
             anyhow::ensure!(
                 !self.hub(c)?.archived,
-                "le hub {c} est archivé : le ressortir d'abord"
+                "hub {c} is archived: bring it back first"
             );
         }
         let moved: Vec<TaskId> = self
@@ -995,7 +995,7 @@ impl Core {
             // Seule la date de changement est en jeu : les tâches ont bougé
             // (journalisé), l'appel ne doit pas échouer pour si peu.
             if let Err(e) = self.save_hubs() {
-                eprintln!("hubiod : hubs.json non réécrit ({e})");
+                eprintln!("hubiod: hubs.json not rewritten ({e})");
             }
             self.audit(
                 actor,
@@ -1053,13 +1053,13 @@ impl Core {
         let m = self
             .components
             .get(component)
-            .ok_or_else(|| anyhow::anyhow!("composant {component} inconnu"))?;
-        anyhow::ensure!(m.kind == Kind::Agent, "{component} n'est pas un agent");
+            .ok_or_else(|| anyhow::anyhow!("unknown component {component}"))?;
+        anyhow::ensure!(m.kind == Kind::Agent, "{component} is not an agent");
         // Un accord ne vaut que pour ce que l'agent déclare : le dire tout
         // de suite plutôt que d'accorder une ligne qui ne servira jamais.
         anyhow::ensure!(
             m.declares(&capability),
-            "{capability} n'est pas déclarée dans le hubio.toml de {component}"
+            "{capability} is not declared in the hubio.toml of {component}"
         );
         self.add_hub_grants(actor, id, component, &[capability], None)?;
         self.get_hub(id)
@@ -1080,7 +1080,7 @@ impl Core {
         })?;
         anyhow::ensure!(
             found,
-            "aucun accord {capability} pour {component} dans {id}"
+            "no {capability} approval for {component} in {id}"
         );
         self.audit(
             actor,
@@ -1102,7 +1102,7 @@ impl Core {
             .get(app)
             .and_then(|m| m.hub.clone())
             .ok_or_else(|| {
-                anyhow::anyhow!("{app} ne sait pas servir de vue dans un hub (pas de table [hub])")
+                anyhow::anyhow!("{app} can't serve as a view in a hub (no [hub] table)")
             })?;
         Ok((section, self.hub(hub)?))
     }
@@ -1158,7 +1158,7 @@ impl Core {
         for cap in required {
             anyhow::ensure!(
                 cap.kind() == "fs",
-                "dans un hub, une app n'utilise que des outils de fichiers ({cap} refusé)"
+                "in a hub, an app only uses file tools ({cap} denied)"
             );
             if covered(cap) {
                 // Un membre lui-même mis à la corbeille quitte le hub ; un
@@ -1174,7 +1174,7 @@ impl Core {
                             })
                         }
                         ("fs_move", "move") => anyhow::bail!(
-                            "dans un hub, {} ne se déplace pas : retire-le du hub d'abord",
+                            "in a hub, {} can't be moved: remove it from the hub first",
                             m.target
                         ),
                         _ => {}
@@ -1190,13 +1190,13 @@ impl Core {
                     MemberKind::File
                 } else {
                     anyhow::bail!(
-                        "dans le hub « {} », {app} ne peut créer que des notes Markdown",
+                        "in hub “{}”, {app} can only create Markdown notes",
                         c.name
                     )
                 };
                 anyhow::ensure!(
                     c.members.len() < MAX_MEMBERS,
-                    "le hub {hub} a déjà {MAX_MEMBERS} membres"
+                    "hub {hub} already has {MAX_MEMBERS} members"
                 );
                 // Ni la même cible, ni un dossier d'un autre hub qui la
                 // contient : le fichier n'appartiendrait plus à un seul hub.
@@ -1209,7 +1209,7 @@ impl Core {
                             matches!(m.kind, MemberKind::File | MemberKind::Note)
                                 && (m.target == cap.scope() || covers(m, cap))
                         })),
-                    "{} existe déjà dans un hub",
+                    "{} already exists in a hub",
                     cap.scope()
                 );
                 follow = HubFollowUp::Add(HubMember {
@@ -1219,7 +1219,7 @@ impl Core {
                 continue;
             }
             anyhow::bail!(
-                "{} n'est pas dans le hub « {} » : dans un hub, {app} ne voit que ses ressources",
+                "{} is not in hub “{}”: in a hub, {app} only sees its resources",
                 cap.scope(),
                 c.name
             );
@@ -1311,14 +1311,14 @@ impl Core {
                 // l'utilisateur seul.
                 if a.archived == Some(false) && self.hub(&a.hub).map_err(invalid)?.archived {
                     return Err(ToolError::Invalid(
-                        "seul l'utilisateur ressort un hub archivé".into(),
+                        "only the user can bring back an archived hub".into(),
                     ));
                 }
                 let blocks = a
                     .blocks
                     .map(|b| {
                         serde_json::from_value::<Vec<HubBlock>>(Value::Array(b))
-                            .map_err(|e| ToolError::Invalid(format!("blocs : {e}")))
+                            .map_err(|e| ToolError::Invalid(format!("blocks: {e}")))
                     })
                     .transpose()?;
                 self.update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
@@ -1343,7 +1343,7 @@ impl Core {
                 let t = self.task(a.task).map_err(invalid)?;
                 if a.task != task && t.parent != Some(task) {
                     return Err(ToolError::Invalid(format!(
-                        "la tâche {} n'est ni la tienne ni un thread que tu as lancé",
+                        "task {} is neither yours nor a thread you started",
                         a.task
                     )));
                 }
@@ -1351,7 +1351,7 @@ impl Core {
                     && current != &a.hub
                 {
                     return Err(ToolError::Invalid(format!(
-                        "la tâche {} est déjà dans le hub {current} : seul l'utilisateur la déplace",
+                        "task {} is already in hub {current}: only the user can move it",
                         a.task
                     )));
                 }
@@ -1364,7 +1364,7 @@ impl Core {
                         .is_some_and(|t| t.hub.as_ref().is_some_and(|c| c != &a.hub))
                 }) {
                     return Err(ToolError::Invalid(format!(
-                        "le thread {other} est dans un autre hub : seul l'utilisateur le déplace"
+                        "thread {other} is in another hub: only the user can move it"
                     )));
                 }
                 self.set_task_hub(&actor, a.task, Some(a.hub))
@@ -1372,7 +1372,7 @@ impl Core {
             }
             other => {
                 return Err(ToolError::Failed(format!(
-                    "outil des hubs inconnu : {other}"
+                    "unknown hub tool: {other}"
                 )));
             }
         };
@@ -1516,7 +1516,7 @@ mod tests {
             json!({"name": "Voyage à Lisbonne"}),
         );
         assert_eq!(c2["id"], "voyage-a-lisbonne-2");
-        assert!(user_err(&mut core, "create_hub", json!({"name": "  "})).contains("nom"));
+        assert!(user_err(&mut core, "create_hub", json!({"name": "  "})).contains("name"));
 
         let renamed = user(
             &mut core,
@@ -1537,7 +1537,7 @@ mod tests {
             json!({"method": "create_task", "params": {"description": "x", "budget": 1, "hub": "voyage-a-lisbonne"}}),
         )
         .unwrap_err();
-        assert!(err.contains("archivé"), "{err}");
+        assert!(err.contains("archived"), "{err}");
 
         user(
             &mut core,
@@ -1587,7 +1587,7 @@ mod tests {
         assert_eq!(c["members"].as_array().unwrap().len(), 1);
         // Un fichier n'est que dans un hub.
         let err = add(&mut core, "b", "file", "~/Downloads/a.pdf").unwrap_err();
-        assert!(err.contains("déjà dans le hub"), "{err}");
+        assert!(err.contains("already in hub"), "{err}");
         // Un agent, une app : dans plusieurs.
         add(&mut core, "a", "agent", "org.hubio.file-sorter").unwrap();
         add(&mut core, "b", "agent", "org.hubio.file-sorter").unwrap();
@@ -1779,7 +1779,7 @@ mod tests {
         assert!(tool(&mut core, Some("a"), "fs_stat", l.clone()).is_ok());
         let courses = json!({"path": "~/Documents/Notes/Courses.md"});
         let refus = tool(&mut core, Some("a"), "fs_read", courses.clone()).unwrap_err();
-        assert!(refus.to_string().contains("pas dans le hub"), "{refus}");
+        assert!(refus.to_string().contains("not in hub"), "{refus}");
         assert!(
             tool(
                 &mut core,
@@ -1973,7 +1973,7 @@ mod tests {
             json!({"method": "preview_hub_member", "params": {"id": "a", "member": {"kind": "file", "target": "~/Downloads"}}}),
         )
         .unwrap_err();
-        assert!(err.contains("réservée"), "{err}");
+        assert!(err.contains("reserved"), "{err}");
     }
 
     /// La conversation d'un hub, servie par le cœur : les demandes
@@ -2202,7 +2202,7 @@ mod tests {
             "resolve",
             json!({"request": pending["request"], "decision": "for_hub"}),
         );
-        assert!(err.contains("aucun hub"), "{err}");
+        assert!(err.contains("no hub"), "{err}");
         user(
             &mut core,
             "resolve",
@@ -2272,7 +2272,7 @@ mod tests {
             "grant_in_hub",
             json!({"id": "lisbonne", "component": "org.hubio.assistant", "capability": "fs:~/Downloads:move"}),
         );
-        assert!(err.contains("pas déclarée"), "{err}");
+        assert!(err.contains("not declared"), "{err}");
 
         // Les accords survivent au redémarrage.
         drop(core);
@@ -2392,7 +2392,7 @@ mod tests {
             "resolve",
             json!({"request": again["request"], "decision": "for_hub"}),
         );
-        assert!(err.contains("une fois"), "{err}");
+        assert!(err.contains("once"), "{err}");
         user(
             &mut core,
             "resolve",

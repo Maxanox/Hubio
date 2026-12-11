@@ -200,18 +200,18 @@ pub struct AgentLimits {
 #[derive(Debug, thiserror::Error)]
 pub enum ManifestError {
     #[error(
-        "identifiant « {0} » invalide : il faut au moins deux libellés [a-z0-9-] séparés par des points"
+        "invalid identifier “{0}”: at least two [a-z0-9-] labels separated by dots are required"
     )]
     BadId(String),
     #[error(
-        "format {0} : ce Hubio ne lit que le format {MANIFEST_FORMAT} de hubio.toml ; mets Hubio à jour"
+        "format {0}: this Hubio only reads hubio.toml format {MANIFEST_FORMAT}; update Hubio"
     )]
     Format(u32),
-    #[error("format {0} invalide : les formats commencent à 1")]
+    #[error("invalid format {0}: formats start at 1")]
     BadFormat(u32),
-    #[error("le champ « {0} » est vide")]
+    #[error("the field “{0}” is empty")]
     Empty(&'static str),
-    #[error("entry « {0} » doit être un chemin relatif sans « .. »")]
+    #[error("entry “{0}” must be a relative path without “..”")]
     BadEntry(String),
     #[error("app Web : {0}")]
     Web(String),
@@ -219,12 +219,12 @@ pub enum ManifestError {
     AgentSection(String),
     #[error("table [hub] : {0}")]
     HubSection(String),
-    #[error("lecture de {path} : {source}")]
+    #[error("reading {path}: {source}")]
     Io {
         path: String,
         source: std::io::Error,
     },
-    #[error("hubio.toml invalide : {0}")]
+    #[error("invalid hubio.toml: {0}")]
     Toml(#[from] toml::de::Error),
 }
 
@@ -275,12 +275,12 @@ impl Manifest {
         if let Some(hub) = &self.hub {
             if self.kind != Kind::App {
                 return Err(ManifestError::HubSection(
-                    "seulement pour kind = \"app\"".into(),
+                    "only for kind = \"app\"".into(),
                 ));
             }
             if hub.opens.is_empty() {
                 return Err(ManifestError::HubSection(
-                    "opens : au moins un type (note, file)".into(),
+                    "opens: at least one type (note, file)".into(),
                 ));
             }
             if let Some(bad) = hub
@@ -289,25 +289,25 @@ impl Manifest {
                 .find(|k| !HUB_RESOURCE_KINDS.contains(&k.as_str()))
             {
                 return Err(ManifestError::HubSection(format!(
-                    "opens : type « {bad} » inconnu (note, file)"
+                    "opens: unknown type “{bad}” (note, file)"
                 )));
             }
         }
         if let Some(agent) = &self.agent {
             if self.kind != Kind::Agent {
                 return Err(ManifestError::AgentSection(
-                    "seulement pour kind = \"agent\"".into(),
+                    "only for kind = \"agent\"".into(),
                 ));
             }
             if !["small", "default", "large"].contains(&agent.tier.as_str()) {
                 return Err(ManifestError::AgentSection(format!(
-                    "tier « {} » : small, default ou large",
+                    "tier “{}”: small, default or large",
                     agent.tier
                 )));
             }
             if !["never", "sensitive", "always"].contains(&agent.plan.as_str()) {
                 return Err(ManifestError::AgentSection(format!(
-                    "plan « {} » : never, sensitive ou always",
+                    "plan “{}”: never, sensitive or always",
                     agent.plan
                 )));
             }
@@ -318,7 +318,7 @@ impl Manifest {
                         .any(|c| matches!(c, std::path::Component::ParentDir))
                 {
                     return Err(ManifestError::AgentSection(format!(
-                        "compétence « {skill} » : chemin relatif sans « .. »"
+                        "skill “{skill}”: relative path without “..”"
                     )));
                 }
             }
@@ -372,11 +372,11 @@ mod tests {
         let newer = format!("format = 2\n{SORTER}\n[bundle]\nmembers = [\"agents/a\"]\n");
         let err = Manifest::from_toml(&newer).unwrap_err().to_string();
         assert!(
-            err.contains("format 2") && err.contains("mets Hubio à jour"),
+            err.contains("format 2") && err.contains("update Hubio"),
             "{err}"
         );
         let zero = Manifest::from_toml(&format!("format = 0\n{SORTER}")).unwrap_err();
-        assert!(zero.to_string().contains("invalide"), "{zero}");
+        assert!(zero.to_string().contains("invalid"), "{zero}");
         // Le format 1 ne s'écrit pas : les manifestes générés restent courts.
         let written = toml::to_string(&Manifest::from_toml(SORTER).unwrap()).unwrap();
         assert!(!written.contains("format"), "{written}");

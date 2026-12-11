@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <meta charset="utf-8">
-<title>Bonjour Hubio</title>
+<title>Hello Hubio</title>
 <!--
   App de démonstration. Elle s'ouvre dans sa propre vue du shell, lancée depuis
   l'accueil, et n'a accès qu'à ses propres fichiers : la page le vérifie en
@@ -30,13 +30,13 @@
 <body class="hb-app">
 <main>
   <div class="icone"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgb(180,150,245)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></div>
-  <h1 class="hb-title">Bonjour Hubio</h1>
+  <h1 class="hb-title">Hello Hubio</h1>
   <p class="hb-text">
-    Cette app tourne dans le moteur de l'accueil, dans sa propre vue isolée.
-    <kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">Alt</kbd> <kbd class="hb-kbd">H</kbd> ramène à l'accueil,
-    <kbd class="hb-kbd">Alt</kbd> <kbd class="hb-kbd">Tab</kbd> passe d'une app à l'autre.
+    This app runs in the home screen's engine, in its own isolated view.
+    <kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">Alt</kbd> <kbd class="hb-kbd">H</kbd> goes back home,
+    <kbd class="hb-kbd">Alt</kbd> <kbd class="hb-kbd">Tab</kbd> switches between apps.
   </p>
-  <div class="hb-card carte">Isolement : <span id="isolement">vérification…</span></div>
+  <div class="hb-card carte">Isolation: <span id="isolement">checking…</span></div>
 </main>
 <script>
   // Une app ne doit pas pouvoir parler au cœur : on s'attend à un refus.
@@ -46,15 +46,15 @@
     .then((j) => {
       if (j.ok) {
         sortie.className = "ko";
-        sortie.textContent = "le cœur a répondu, l'app n'est pas isolée";
+        sortie.textContent = "the core answered, the app is not isolated";
       } else {
         sortie.className = "ok";
-        sortie.textContent = "accès au cœur refusé, comme prévu";
+        sortie.textContent = "access to the core denied, as expected";
       }
     })
     .catch(() => {
       sortie.className = "ok";
-      sortie.textContent = "accès au cœur refusé, comme prévu";
+      sortie.textContent = "access to the core denied, as expected";
     });
 </script>
 </html>

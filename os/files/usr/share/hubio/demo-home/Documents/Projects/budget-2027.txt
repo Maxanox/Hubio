@@ -1,0 +1,3 @@
+Budget 2027
+Rent 850, groceries 350, transport 75, savings 300.
+Goal: put aside 3,600 euros over the year.

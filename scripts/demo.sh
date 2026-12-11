@@ -22,14 +22,14 @@ demo="${HUBIO_DEMO_DIR:-/tmp/hubio-demo}"
 socket="$demo/hubio.sock"
 
 mkdir -p "$demo/home/Downloads"
-for f in facture-edf.pdf vacances.jpg rapport-stage.pdf playlist.mp3 notes.md archive.zip; do
-  [[ -e "$demo/home/Downloads/$f" ]] || echo "fichier de démo : $f" > "$demo/home/Downloads/$f"
+for f in electricity-bill.pdf holidays.jpg internship-report.pdf playlist.mp3 notes.md archive.zip; do
+  [[ -e "$demo/home/Downloads/$f" ]] || echo "demo file: $f" > "$demo/home/Downloads/$f"
 done
 # Notes et projets de démonstration (app Notes, agent Notes de dossier), une
 # seule fois : ce que tu modifies d'une démo à l'autre est gardé.
-if [[ ! -e "$demo/home/.notes-demo" ]]; then
+if [[ ! -e "$demo/home/.notes-demo-en" ]]; then
   cp -r "$root/os/files/usr/share/hubio/demo-home/." "$demo/home/"
-  touch "$demo/home/.notes-demo"
+  touch "$demo/home/.notes-demo-en"
 fi
 
 # Sous WSL, Mesa choisit Zink (Vulkan), qui échoue (« ZINK: failed to choose
@@ -150,9 +150,9 @@ pids+=($supervisor)
 trap 'pkill -P "$supervisor" 2>/dev/null; kill "${pids[@]}" 2>/dev/null || true' EXIT
 
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
-echo "Demandez à Hubio, depuis l'accueil : « Range mes téléchargements » ou « Fais une note de mes projets », puis approuvez les demandes du thread. La note apparaît dans l'app Notes."
+echo "Demandez à Hubio, depuis l'accueil : « Tidy up my downloads » ou « Make a note of my projects », puis approuvez les demandes du thread. La note apparaît dans l'app Notes."
 echo "Vos agents (créer, modifier, supprimer) : page Agents → Gérer, gardés dans $demo/agents."
-echo "Ou : « Crée-moi une app tableau de bord » (elle lit) ou « Crée-moi une app carnet de notes » (elle écrit et met à la corbeille). L'app générée apparaît dans l'accueil (gardée dans $demo/apps) ; approuve ses droits, puis ouvre-la."
+echo "Ou : « Make me a dashboard app » (elle lit) ou « Make me a notebook app » (elle écrit et met à la corbeille). L'app générée apparaît dans l'accueil (gardée dans $demo/apps) ; approuve ses droits, puis ouvre-la."
 shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
   --ui "$root/ui/build" --components "$root/components" --user-apps "$demo/apps")
 if [[ $mode == compositeur ]]; then

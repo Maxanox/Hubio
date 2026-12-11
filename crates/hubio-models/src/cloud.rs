@@ -54,22 +54,21 @@ pub fn catalog() -> Vec<Entry> {
                 id: "gemini".into(),
                 name: "Google Gemini".into(),
                 key_url: "https://aistudio.google.com/apikey".into(),
-                note: "Gratuit sans carte bancaire (Google AI Studio), avec des limites par \
-                       minute et par jour visibles dans AI Studio. Dans l'Union européenne, \
-                       Google applique les conditions de l'offre payante : tes requêtes ne \
-                       servent pas à entraîner ses modèles. Les tâches privées restent sur ta \
-                       machine dans tous les cas."
+                note: "Free with no credit card (Google AI Studio), with per-minute and per-day \
+                       limits shown in AI Studio. In the European Union, Google applies the \
+                       paid tier terms: your requests are not used to train its models. \
+                       Private tasks stay on your machine in every case."
                     .into(),
                 models: vec![
                     model(
                         "gemini-3.8-flash",
                         "Gemini 3.8 Flash",
-                        "Recommandé : gratuit, sait appeler des outils, très grande fenêtre.",
+                        "Recommended: free, can call tools, very large window.",
                     ),
                     model(
                         "gemini-3.1-flash-lite",
                         "Gemini 3.1 Flash-Lite",
-                        "Plus léger, limites gratuites plus larges, un peu moins sûr.",
+                        "Lighter, higher free limits, a little less reliable.",
                     ),
                 ],
                 default_model: "gemini-3.8-flash".into(),
@@ -90,22 +89,21 @@ pub fn catalog() -> Vec<Entry> {
                 id: "groq".into(),
                 name: "Groq".into(),
                 key_url: "https://console.groq.com/keys".into(),
-                note: "Gratuit sans carte bancaire, très rapide, mais serré : 30 requêtes par \
-                       minute, 1 000 par jour et 8 000 tokens par minute. Bien pour des \
-                       échanges courts ; une tâche longue peut devoir attendre une minute \
-                       entre deux tours. Les tâches privées \
-                       restent sur ta machine dans tous les cas."
+                note: "Free with no credit card, very fast, but tight: 30 requests per \
+                       minute, 1,000 per day and 8,000 tokens per minute. Good for short \
+                       exchanges; a long task may have to wait a minute between two turns. \
+                       Private tasks stay on your machine in every case."
                     .into(),
                 models: vec![
                     model(
                         "openai/gpt-oss-120b",
                         "GPT-OSS 120B",
-                        "Recommandé chez Groq : bon pour appeler des outils.",
+                        "Recommended on Groq: good at calling tools.",
                     ),
                     model(
                         "qwen/qwen3.8-27b",
                         "Qwen 3.8 27B",
-                        "Plus petit, mêmes limites gratuites.",
+                        "Smaller, same free limits.",
                     ),
                 ],
                 default_model: "openai/gpt-oss-120b".into(),
@@ -126,31 +124,31 @@ pub fn catalog() -> Vec<Entry> {
                 id: "mistral".into(),
                 name: "Mistral AI".into(),
                 key_url: "https://console.mistral.ai/api-keys".into(),
-                note: "Payant : le mode gratuit de Mistral ne donne plus accès à l'API (erreur \
-                       402). Il faut activer le paiement à l'usage (crédits prépayés) dans \
-                       Admin › Billing. Les tâches privées restent sur ta machine dans tous \
-                       les cas."
+                note: "Paid: Mistral's free mode no longer gives API access (error \
+                       402). You need to turn on pay-as-you-go (prepaid credits) in \
+                       Admin › Billing. Private tasks stay on your machine in every \
+                       case."
                     .into(),
                 models: vec![
                     model(
                         "mistral-small-latest",
                         "Mistral Small 4",
-                        "Fiable pour appeler des outils, rapide, peu coûteux.",
+                        "Reliable at calling tools, fast, cheap.",
                     ),
                     model(
                         "ministral-8b-latest",
                         "Ministral 3 8B",
-                        "Plus léger et plus rapide, un peu moins sûr sur les tâches longues.",
+                        "Lighter and faster, a little less reliable on long tasks.",
                     ),
                     model(
                         "ministral-3b-latest",
                         "Ministral 3 3B",
-                        "Le plus léger : pour des réponses simples.",
+                        "The lightest: for simple answers.",
                     ),
                     model(
                         "mistral-medium-latest",
                         "Mistral Medium 3.5",
-                        "Plus capable, plus cher.",
+                        "More capable, more expensive.",
                     ),
                 ],
                 default_model: "mistral-small-latest".into(),
@@ -211,7 +209,7 @@ impl Store {
                 && provider
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
-            "fournisseur invalide : {provider}"
+            "invalid provider: {provider}"
         );
         Ok(self.dir.join(format!("{LEGACY_KEY}.{provider}")))
     }
@@ -289,11 +287,11 @@ fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 /// (elle part dans un en-tête HTTP).
 pub fn check_key(key: &str) -> anyhow::Result<&str> {
     let key = key.trim();
-    anyhow::ensure!(!key.is_empty(), "clé d'API vide");
-    anyhow::ensure!(key.len() <= 512, "clé d'API trop longue");
+    anyhow::ensure!(!key.is_empty(), "empty API key");
+    anyhow::ensure!(key.len() <= 512, "API key too long");
     anyhow::ensure!(
         key.bytes().all(|b| b.is_ascii_graphic()),
-        "clé d'API invalide : seulement des caractères ASCII visibles, sans espace"
+        "invalid API key: only visible ASCII characters, no spaces"
     );
     Ok(key)
 }
@@ -321,7 +319,7 @@ pub fn provider(choice: &Choice, key: Option<&str>) -> anyhow::Result<Option<Ope
     let entry = catalog()
         .into_iter()
         .find(|e| e.provider.id == choice.provider)
-        .ok_or_else(|| anyhow::anyhow!("fournisseur inconnu : {}", choice.provider))?;
+        .ok_or_else(|| anyhow::anyhow!("unknown provider: {}", choice.provider))?;
     let (window, price_in, price_out) = entry
         .specs
         .iter()
@@ -355,7 +353,7 @@ pub fn check_model(model: &str) -> anyhow::Result<()> {
             && model
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_.:/".contains(&b)),
-        "nom de modèle invalide : « {model} »"
+        "invalid model name: “{model}”"
     );
     Ok(())
 }

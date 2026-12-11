@@ -30,7 +30,7 @@ pub fn account_uid(name: &str) -> anyhow::Result<u32> {
         })
         .find(|(n, _)| *n == name)
         .and_then(|(_, uid)| uid.parse().ok())
-        .ok_or_else(|| anyhow::anyhow!("compte {name} introuvable"))
+        .ok_or_else(|| anyhow::anyhow!("account {name} not found"))
 }
 
 /// Sert les connexions jusqu'à l'arrêt du processus.
@@ -44,7 +44,7 @@ pub async fn serve(
         let router = router.clone();
         tokio::spawn(async move {
             if let Err(e) = connection(stream, router, peers).await {
-                eprintln!("hubio-modeld : connexion : {e}");
+                eprintln!("hubio-modeld: connection: {e}");
             }
         });
     }
@@ -54,13 +54,13 @@ async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> an
     if let Peers::Uid(allowed) = peers {
         let uid = stream.peer_cred()?.uid();
         if uid != allowed {
-            eprintln!("hubio-modeld : pair refusé (uid {uid})");
+            eprintln!("hubio-modeld: peer refused (uid {uid})");
             // Lire la requête avant de répondre : fermer avec des données
             // non lues ferait perdre la réponse au client (RST).
             let (read, mut stream) = stream.into_split();
             let _ = BufReader::new(read).lines().next_line().await;
             let mut out = serde_json::to_vec(&Response::err(format!(
-                "seul le cœur peut appeler hubio-modeld (uid {uid} refusé)"
+                "only the core can call hubio-modeld (uid {uid} refused)"
             )))?;
             out.push(b'\n');
             stream.write_all(&out).await?;
@@ -71,7 +71,7 @@ async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> an
     let mut lines = BufReader::new(read).lines();
     while let Some(line) = lines.next_line().await? {
         let response = match serde_json::from_str::<ModeldRequest>(&line) {
-            Err(e) => Response::err(format!("requête illisible : {e}")),
+            Err(e) => Response::err(format!("unreadable request: {e}")),
             Ok(ModeldRequest::ListModels) => Response::ok(router.models()),
             Ok(ModeldRequest::Count(request)) => Response::ok(router.count(&request)),
             Ok(ModeldRequest::GetCloud) => match router.cloud_status() {
@@ -82,15 +82,15 @@ async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> an
                 Ok(status) => {
                     // Jamais la clé : le fournisseur, le modèle, ce qui a changé.
                     eprintln!(
-                        "hubio-modeld : nuage réglé : « {} » {} (clé {})",
+                        "hubio-modeld: cloud set: “{}” {} (key {})",
                         status.provider,
                         status.model,
                         if update.api_key.is_some() {
-                            "nouvelle"
+                            "new"
                         } else if update.forget_key {
-                            "oubliée"
+                            "forgotten"
                         } else {
-                            "inchangée"
+                            "unchanged"
                         }
                     );
                     Response::ok(status)
@@ -104,7 +104,7 @@ async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> an
             Ok(ModeldRequest::Chat(request)) => match router.chat(&request).await {
                 Ok(reply) => {
                     eprintln!(
-                        "hubio-modeld : appel {} : {} tokens ({})",
+                        "hubio-modeld: call {}: {} tokens ({})",
                         request.call,
                         reply.usage.total(),
                         reply.model
@@ -112,7 +112,7 @@ async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> an
                     Response::ok(reply)
                 }
                 Err(error) => {
-                    eprintln!("hubio-modeld : appel {} : {}", request.call, error.detail);
+                    eprintln!("hubio-modeld: call {}: {}", request.call, error.detail);
                     Response {
                         ok: false,
                         error: Some(error.detail.clone()),
