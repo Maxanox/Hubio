@@ -5,6 +5,16 @@ l'accueil) change les paramètres de Hubio. Elle ne parle qu'au cœur, comme
 toute l'interface ; le cœur garde ce qui le concerne et relaie le reste à
 `hubio-modeld`.
 
+## Interface
+
+| Réglage | Qui le garde | Où |
+|---|---|---|
+| Réduire les animations (`interface.reduce_motion`) | le cœur | `<state>/settings.json` |
+
+Le cœur ne fait que garder ce réglage (il n'est pas audité : il ne change
+aucun droit) ; c'est l'interface qui l'applique, voir
+[mouvement.md](mouvement.md).
+
 ## Modèles
 
 | Réglage | Qui le garde | Où |

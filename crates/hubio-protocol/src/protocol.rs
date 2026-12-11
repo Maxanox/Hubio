@@ -546,6 +546,8 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         models: Option<crate::model::ModelPreferences>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        interface: Option<crate::model::InterfacePreferences>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         cloud: Option<crate::model::CloudUpdate>,
     },
     /// Vérifie le modèle dans le nuage par un tout petit appel.

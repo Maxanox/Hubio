@@ -277,6 +277,8 @@ pub struct Core {
     pub(crate) models: Models,
     /// `<state>/settings.json`, si le cœur a un état sur disque.
     pub(crate) settings_path: Option<std::path::PathBuf>,
+    /// Réglages de l'interface (mouvement réduit…), gardés pour elle.
+    pub(crate) interface: hubio_protocol::model::InterfacePreferences,
     /// Les hubs, et `<state>/hubs.json` qui les garde.
     pub(crate) hubs: crate::hubs::Hubs,
     pub(crate) hubs_path: Option<std::path::PathBuf>,
@@ -345,6 +347,7 @@ impl Core {
             wasm: None,
             models: Models::default(),
             settings_path: None,
+            interface: Default::default(),
             hubs: Default::default(),
             hubs_path: None,
         }
@@ -1132,8 +1135,12 @@ impl Core {
                 return self.invoke_model(&component, request);
             }
             Request::GetSettings => return Ok(self.get_settings()),
-            Request::SetSettings { models, cloud } => {
-                return self.set_settings(Self::actor(peer), models, cloud);
+            Request::SetSettings {
+                models,
+                interface,
+                cloud,
+            } => {
+                return self.set_settings(Self::actor(peer), models, interface, cloud);
             }
             Request::TestCloud => return self.test_cloud(),
             Request::RequestCapability {

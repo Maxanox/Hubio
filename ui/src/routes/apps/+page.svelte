@@ -178,7 +178,7 @@
 <div class="page">
 	<TopBar {now} {system} {running} {pending} section="apps" />
 
-	<main class="corps">
+	<main class="corps hb-enter">
 		<div class="recherche" class:focus={rechercheActive}>
 			<SearchIcon class="size-3.5" color={ink.faint} data-n={n()} />
 			<input
@@ -338,6 +338,14 @@
 		color: var(--hb-text);
 		text-decoration: none;
 		cursor: pointer;
+		transition:
+			background-color var(--hb-motion-1) var(--hb-ease-out),
+			border-color var(--hb-motion-1) var(--hb-ease-out),
+			transform var(--hb-move-1) var(--hb-ease-out);
+	}
+	.tuile:active {
+		transform: scale(0.97);
+		transition-duration: 60ms;
 	}
 	.tuile:hover,
 	.tuile:focus-visible {

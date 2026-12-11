@@ -720,7 +720,7 @@
 							{/if}
 						</div>
 					{/if}
-					<div class="grille" data-boite>
+					<div class="grille hb-enter" data-boite>
 						{#each blocks as b, i (i + ':' + b.kind + ':' + (b.member ? memberKey(b.member) : ''))}
 							<Block
 								block={b}
@@ -751,7 +751,7 @@
 				{:else if tab.kind === 'member' && membreOnglet && !appOnglet}
 					{@const p = previews[memberKey(membreOnglet)]}
 					{@const siens = enAttente.filter((x) => touches(x, membreOnglet))}
-					<div class="hb-column ressource" data-boite>
+					<div class="hb-column ressource hb-enter" data-boite>
 						<div class="flex items-start gap-3">
 							<div class="min-w-0 flex-1">
 								<h1 class="hb-title">{memberName(membreOnglet, nom)}</h1>
@@ -797,7 +797,7 @@
 						<p class="hb-hint">{nom(appOnglet)} s'ouvre ici…</p>
 					</div>
 				{:else if tab.kind === 'threads'}
-					<div class="hb-column" data-boite>
+					<div class="hb-column hb-enter" data-boite>
 						<ThreadBoard
 							threads={parts.threads}
 							pending={enAttente}
@@ -815,7 +815,7 @@
 						{/if}
 					</div>
 				{:else if tab.kind === 'activity'}
-					<div class="hb-column" data-boite>
+					<div class="hb-column hb-enter" data-boite>
 						<div>
 							<h1 class="hb-heading">Activité de « {hub.name} »</h1>
 							<p class="hb-hint">Ce qui s'est passé dans ce hub, le plus récent d'abord (journal d'audit).</p>

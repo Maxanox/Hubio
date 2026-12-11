@@ -16,9 +16,12 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import InfoIcon from '@lucide/svelte/icons/info';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import { reduireMouvement } from '#lib/mouvement.js';
 
 	const SECTIONS = [
 		['modeles', 'Modèles', CpuIcon],
+		['interface', 'Interface', SparklesIcon],
 		['apropos', 'À propos', InfoIcon]
 	] as const;
 
@@ -31,6 +34,21 @@
 
 	// Le formulaire, recopié des réglages à chaque chargement.
 	let prefs: ModelPreferences = $state({ prefer: 'local', local: true });
+	// Réglage d'affichage : appliqué et enregistré dès le clic.
+	let mouvementReduit = $state(false);
+
+	async function basculerMouvement() {
+		const voulu = !mouvementReduit;
+		mouvementReduit = voulu;
+		reduireMouvement(voulu);
+		erreur = '';
+		try {
+			const s = await core.setSettings({ interface: { reduce_motion: voulu } });
+			settings = s;
+		} catch (e) {
+			erreur = String(e);
+		}
+	}
 	let fournisseur = $state('');
 	let modele = $state('');
 	let cle = $state('');
@@ -44,6 +62,7 @@
 	function remplir(s: Settings) {
 		settings = s;
 		prefs = { ...s.models };
+		mouvementReduit = s.interface?.reduce_motion ?? false;
 		fournisseur = s.cloud?.provider ?? '';
 		modele = s.cloud?.model ?? '';
 		cle = '';
@@ -141,7 +160,7 @@
 		</nav>
 
 		<main class="hb-main">
-			<div class="hb-column">
+			<div class="hb-column hb-enter">
 				{#if erreur}<p class="hb-error">{erreur}</p>{/if}
 				{#if message}<p class="hb-text">{message}</p>{/if}
 
@@ -318,6 +337,30 @@
 					{:else if !erreur}
 						<p class="hb-hint">Chargement…</p>
 					{/if}
+				{:else if section === 'interface'}
+					<header>
+						<h1 class="hb-title">Interface</h1>
+						<p class="hb-text">Comment Hubio bouge à l'écran.</p>
+					</header>
+					<section class="flex flex-col gap-3">
+						<h2 class="hb-label">Mouvement</h2>
+						<button
+							type="button"
+							class={['tuile', mouvementReduit && 'coche']}
+							aria-pressed={mouvementReduit}
+							onclick={basculerMouvement}
+						>
+							<span class="min-w-0 flex-1">
+								<span class="tuile-titre">Réduire les animations</span>
+								<span class="hb-hint block">
+									Plus rien ne glisse ni ne se déplace : il ne reste que des fondus très courts.
+								</span>
+							</span>
+							<span class="case">
+								{#if mouvementReduit}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+							</span>
+						</button>
+					</section>
 				{:else}
 					<header>
 						<h1 class="hb-title">À propos</h1>
@@ -353,6 +396,9 @@
 		color: var(--hb-text);
 		text-align: left;
 		cursor: pointer;
+		transition:
+			background-color var(--hb-motion-1) var(--hb-ease-out),
+			border-color var(--hb-motion-1) var(--hb-ease-out);
 	}
 	.tuile:hover {
 		background: var(--hb-surface);

@@ -277,6 +277,16 @@ avant le prototype ».
     propre page (Jeux, à côté de Hubs, Apps et Store), pas un hub : un hub
     est lié à un projet et finit par disparaître ; un jeu peut en revanche
     être une vue dans un hub. Voir [jeux.md](jeux.md).
+24. **Le mouvement de l'interface : sobre, en CSS** (demandé par Maxence le
+    11 décembre 2026 : « un OS smooth et agréable », validé sur une démo
+    interactive). L'interface répond tout de suite et le mouvement
+    accompagne : surlignage qui glisse d'un élément actif à l'autre, contenu
+    qui entre, fond qui se fond au survol. Durées de 200 à 480 ms, une seule
+    courbe, fermetures plus courtes et sans élan. Tout est en transitions
+    CSS réglées par des jetons du thème : Servo 0.8 n'a pas l'API Web
+    Animations, donc pas les transitions de Svelte. Le mouvement réduit est
+    un réglage de Hubio gardé par le cœur, car Servo ne connaît pas
+    `prefers-reduced-motion`. Voir [mouvement.md](mouvement.md).
 
 ## Choix faits en posant le squelette
 

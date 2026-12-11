@@ -279,8 +279,15 @@ export interface CloudStatus {
   configured: string[];
 }
 
+/** Réglages de l'interface : le cœur les garde, l'interface les applique. */
+export interface InterfacePreferences {
+  /** Couper les déplacements animés (voir #lib/mouvement.js). */
+  reduce_motion: boolean;
+}
+
 export interface Settings {
   models: ModelPreferences;
+  interface: InterfacePreferences;
   /** Les réglages sont gardés sur disque (hubiod --state). */
   saved: boolean;
   cloud: CloudStatus | null;
@@ -362,6 +369,7 @@ export const core = {
   getSettings: () => call<Settings>("get_settings"),
   setSettings: async (change: {
     models?: ModelPreferences;
+    interface?: InterfacePreferences;
     cloud?: CloudUpdate;
   }) => {
     try {

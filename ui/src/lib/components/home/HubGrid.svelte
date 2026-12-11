@@ -156,6 +156,14 @@
 		border: 1px solid var(--hb-line);
 		color: var(--hb-text);
 		text-decoration: none;
+		transition:
+			background-color var(--hb-motion-1) var(--hb-ease-out),
+			border-color var(--hb-motion-1) var(--hb-ease-out),
+			transform var(--hb-move-1) var(--hb-ease-out);
+	}
+	.carte:active {
+		transform: scale(0.98);
+		transition-duration: 60ms;
 	}
 	.carte:hover,
 	.carte:focus-visible {
