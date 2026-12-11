@@ -237,6 +237,32 @@ avant le prototype ».
     MSE ni EME, et notre build n'a pas GStreamer : on parcourt les sites,
     sans vidéo ni musique. Voir [apps-web.md](apps-web.md).
 
+22. **Le Store et le registre** (conception validée par Maxence le
+    11 décembre 2026, document « Store et registry de Hubio », maquettes
+    dans `store/` des fichiers du projet). Un seul **Store**, troisième
+    onglet à côté de Hubs et Apps, avec trois sources : le **registre
+    Hubio** pour ce qui a un `hubio.toml` (archives `.hubio`, métadonnées
+    TUF vérifiées par le cœur lui-même, hors ligne, avec des délégations
+    par éditeur ; `hubio-stored`, qui a le réseau, ne fait que
+    télécharger), **Flathub par Flatpak** pour les apps Linux comme
+    Spotify (installation par utilisateur, droits traduits et réduits par
+    Hubio, MPRIS dans la barre ; une app Linux n'est pas un composant), et
+    **Créer avec Hubio**. Une app peut être livrée **avec ses agents** dans
+    un paquet : agents liés à l'app, plafond de droits = le paquet (son
+    dossier de données, les outils de ses services, le modèle de
+    l'utilisateur), droits hors du paquet optionnels en liste fermée et en
+    lecture seule, une approbation à l'installation (les agents arrivent
+    activés), une version et une désinstallation communes ; les étiquettes
+    ne changent pas. Le registre peut retirer une version : le cœur
+    désactive le composant sans rien supprimer. Étape 1, faite : les
+    outils des composants se nomment par leur composant
+    (`tool:<id>/<outil>:invoke`, le modèle voit toujours le nom court) ;
+    `hubio.toml` porte un champ `format` (1 par défaut ; un format plus
+    récent est refusé avec une erreur claire) ; une mise à jour d'agent ou
+    de service qui demande plus de droits attend l'accord de
+    l'utilisateur, l'ancienne version restant en place
+    (`resolve_component_update`). Voir [store.md](store.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

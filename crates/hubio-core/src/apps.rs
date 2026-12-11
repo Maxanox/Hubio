@@ -412,7 +412,9 @@ impl Core {
                     describe(
                         t.as_ref(),
                         vec![
-                            format!("tool:{}:invoke", t.name()),
+                            t.invoke_capability()
+                                .map(ToString::to_string)
+                                .unwrap_or_default(),
                             "fs:~/<dossier>:<action lue ou écrite par l'outil>".into(),
                         ],
                     )
@@ -432,7 +434,7 @@ impl Core {
                 "fs:~/<dossier>:write": "créer des fichiers et dossiers (fs_write, fs_mkdir), remplacer un fichier en gardant sa version précédente (fs_save)",
                 "fs:~/<dossier>:move": "déplacer ou renommer (fs_move, avec write sur le dossier d'arrivée)",
                 "fs:~/<dossier>:delete": "mettre à la corbeille (fs_trash, réversible)",
-                "tool:<outil>:invoke": "appeler un outil d'un composant (ex. text_stats), avec les droits fs qu'il exige",
+                "tool:<id du composant>/<outil>:invoke": "appeler un outil d'un composant (ex. tool:org.hubio.text-tools/text_stats:invoke), avec les droits fs qu'il exige",
                 "system:status:read": "store battery et network du SDK",
                 "task:*:read": "store threads du SDK",
             },
@@ -488,6 +490,7 @@ impl Core {
             }
         };
         let manifest = Manifest {
+            format: hubio_manifest::MANIFEST_FORMAT,
             id: id.clone(),
             name: draft.name.trim().to_owned(),
             version,
@@ -559,13 +562,17 @@ impl Core {
                         .map_err(|e| anyhow::anyhow!("{c} : {e}"))?;
                 }
                 ("tool", "invoke") => {
-                    let t = self
-                        .broker
-                        .registry
-                        .get(c.scope())
-                        .filter(|t| is_component_tool(t.as_ref()))
+                    // Un outil précis, nommé par son composant
+                    // (`<id>/<nom>`) : jamais `*`, ni un composant entier.
+                    let registry = &self.broker.registry;
+                    let t = registry
+                        .names()
+                        .filter_map(|n| registry.get(n))
+                        .find(|t| t.invoke_capability() == Some(c))
                         .ok_or_else(|| {
-                            anyhow::anyhow!("{c} : pas un outil de composant ; voir app_catalog")
+                            anyhow::anyhow!(
+                                "{c} : pas un outil de composant (forme tool:<id du composant>/<outil>:invoke) ; voir app_catalog"
+                            )
                         })?;
                     anyhow::ensure!(
                         t.visible_to(caps),
@@ -573,7 +580,7 @@ impl Core {
                     );
                 }
                 _ => anyhow::bail!(
-                    "{c} : une app ne peut pas demander ce droit (permis : fs:~/…:list|read|write|move|delete, tool:<outil de composant>:invoke, system:status:read, task:*:read)"
+                    "{c} : une app ne peut pas demander ce droit (permis : fs:~/…:list|read|write|move|delete, tool:<id du composant>/<outil>:invoke, system:status:read, task:*:read)"
                 ),
             }
         }
@@ -582,7 +589,7 @@ impl Core {
 }
 
 /// Un outil fourni par un composant WASM (`needs` = `tool:invoke`) : une app
-/// peut l'appeler avec `tool:<nom>:invoke` et les droits `fs` qu'il exige.
+/// peut l'appeler avec `tool:<id>/<nom>:invoke` et les droits `fs` qu'il exige.
 pub(crate) fn is_component_tool(t: &dyn hubio_tools::Tool) -> bool {
     t.needs().0 == "tool"
 }
@@ -1030,7 +1037,7 @@ mod tests {
             "fs:~/Documents:write",
             "fs:~/Documents:move",
             "fs:~/Documents:delete",
-            "tool:text_stats:invoke"
+            "tool:org.hubio.text-tools/text_stats:invoke"
         ]);
         let out = create(&mut f.core, d).unwrap();
         let app = out["app"].as_str().unwrap().to_owned();

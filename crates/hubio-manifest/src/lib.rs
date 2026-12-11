@@ -22,6 +22,6 @@ pub mod web;
 
 pub use capability::{Capability, CapabilityError};
 pub use manifest::{
-    AgentLimits, AgentSection, ComponentId, HUB_RESOURCE_KINDS, HubSection, Kind, Manifest,
-    ManifestError,
+    AgentLimits, AgentSection, ComponentId, HUB_RESOURCE_KINDS, HubSection, Kind, MANIFEST_FORMAT,
+    Manifest, ManifestError,
 };

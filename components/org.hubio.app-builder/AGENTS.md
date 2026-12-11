@@ -37,8 +37,9 @@ message et rappelle-le une fois.
   sans écraser) ;
 - `fs:~/<dossier>:delete` : mettre un fichier à la corbeille (`fs_trash`,
   rien n'est effacé) ;
-- `tool:<outil>:invoke` : appeler l'outil d'un composant WASM listé par
-  `app_catalog` (ex. `text_stats`), avec en plus les droits `fs` que
+- `tool:<id du composant>/<outil>:invoke` : appeler l'outil d'un composant
+  WASM listé par `app_catalog` (ex.
+  `tool:org.hubio.text-tools/text_stats:invoke`), avec en plus les droits `fs` que
   l'outil exige sur les fichiers qu'il lit ou écrit ;
 - `system:status:read` : batterie et réseau ;
 - `task:*:read` : les threads des agents et leur état.

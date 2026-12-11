@@ -43,7 +43,13 @@ l'image ; `/tmp/hubio-demo/…` en démo). Le cœur seul les écrit.
   jour ; un id du système ou créé par l'utilisateur est refusé. Une app
   installée n'a aucun droit avant l'approbation de l'utilisateur ; un agent
   ou un service nouveau arrive désactivé, l'utilisateur voit ses droits puis
-  l'active (une mise à jour garde l'état). Un agent installé est déclaratif
+  l'active (une mise à jour garde l'état). Une mise à jour d'agent ou de
+  service qui demande un droit que l'ancienne version ne couvrait pas
+  **attend ton accord** : elle est gardée à côté (`.<id>.pending`),
+  l'ancienne reste en place, et la page montre les droits ajoutés avec
+  « Refuser » et « Autoriser et mettre à jour » (méthode
+  `resolve_component_update {id, approve}`). Une app, elle, garde ses droits
+  approuvés : ceux qu'une nouvelle version ajoute sont à réapprouver. Un agent installé est déclaratif
   (`entry` en `.md`), jamais un exécutable. Les fichiers copiés prennent les
   droits fixés par le cœur (2750 / 0640), pas ceux de la source.
   L'installation se fait sous le verrou du cœur (copie et compilation) :
@@ -66,6 +72,7 @@ suppressions).
 | `set_component_enabled {id, enabled}` | activer ou désactiver |
 | `install_component {source}` | installer ou mettre à jour depuis `~/…` |
 | `delete_component {id}` | supprimer (agent et app : mêmes règles que `delete_agent`, `delete_app`) |
+| `resolve_component_update {id, approve}` | accepter ou refuser la mise à jour en attente d'un agent ou d'un service (plus de droits) |
 
 `list_components` ne rend plus les composants désactivés.
 

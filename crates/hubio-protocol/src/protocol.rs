@@ -529,6 +529,12 @@ pub enum Request {
     DeleteComponent {
         id: ComponentId,
     },
+    /// Accepter ou refuser la mise à jour en attente d'un agent ou d'un
+    /// service installé, qui demande plus de droits que la version en place.
+    ResolveComponentUpdate {
+        id: ComponentId,
+        approve: bool,
+    },
     /// Les réglages de Hubio (page Réglages) : où tournent les modèles, le
     /// fournisseur dans le nuage (sans la clé).
     GetSettings,
@@ -696,6 +702,7 @@ impl Request {
             Request::SetComponentEnabled { .. } => "set_component_enabled",
             Request::InstallComponent { .. } => "install_component",
             Request::DeleteComponent { .. } => "delete_component",
+            Request::ResolveComponentUpdate { .. } => "resolve_component_update",
             Request::ListApps => "list_apps",
             Request::ApproveApp { .. } => "approve_app",
             Request::RevokeApp { .. } => "revoke_app",
@@ -751,6 +758,7 @@ impl Request {
             | Request::SetComponentEnabled { .. }
             | Request::InstallComponent { .. }
             | Request::DeleteComponent { .. }
+            | Request::ResolveComponentUpdate { .. }
             | Request::ListApps
             | Request::ApproveApp { .. }
             | Request::RevokeApp { .. }

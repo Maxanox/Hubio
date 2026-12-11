@@ -89,10 +89,15 @@ d'autoriser.
 
 ### Ce que voit un agent
 
-Un outil WASM est montré à un agent qui déclare `tool:<nom>:invoke` (ou
-`tool:*:invoke`) et, pour chaque besoin, une capability `fs` de la même
-action. La liste `[agent] tools` d'un agent déclaratif filtre ensuite, comme
-pour les outils du système. Le défaut de `tool:<nom>:invoke` est « autorisé » :
+Un outil WASM est montré à un agent qui déclare `tool:<id du composant>/<nom>:invoke`
+(par exemple `tool:org.hubio.text-tools/text_stats:invoke`), ou
+`tool:<id du composant>:invoke` pour tous ses outils, ou `tool:*:invoke`, et,
+pour chaque besoin, une capability `fs` de la même action. Le droit nomme le
+composant qui fournit l'outil (décision 22) : un autre composant ne peut pas
+se faire passer pour lui, même s'il prenait le même nom d'outil plus tard. Le
+modèle, lui, voit toujours le nom court (`text_stats`). La liste
+`[agent] tools` d'un agent déclaratif filtre ensuite, comme pour les outils du
+système. Le défaut de `tool:…:invoke` est « autorisé » :
 invoquer seul ne touche à rien, et chaque fichier lu ou écrit est évalué à part
 (lire : autorisé par défaut ; écrire : demander).
 

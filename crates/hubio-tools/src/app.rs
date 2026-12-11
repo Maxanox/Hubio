@@ -50,7 +50,7 @@ pub struct AppDraft {
     pub name: String,
     /// Ce que fait l'app, en une phrase : l'utilisateur le lit avant d'approuver ses droits.
     pub description: String,
-    /// Les droits que l'app demande, parmi ceux que donne app_catalog (ex. "tool:fs_list:invoke", "fs:~/Downloads:list", "system:status:read", "task:*:read"). Aucun si l'app n'a besoin de rien.
+    /// Les droits que l'app demande, parmi ceux que donne app_catalog (ex. "tool:org.hubio.text-tools/text_stats:invoke", "fs:~/Downloads:list", "system:status:read", "task:*:read"). Aucun si l'app n'a besoin de rien.
     #[serde(default)]
     pub capabilities: Vec<String>,
     /// Les fichiers de l'app. Il faut un "index.html", qui charge le SDK par import depuis "hubio://sdk/hubio.js".

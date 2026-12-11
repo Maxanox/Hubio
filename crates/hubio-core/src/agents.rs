@@ -93,6 +93,7 @@ pub fn manifest_of(
     draft: &AgentDraft,
 ) -> anyhow::Result<Manifest> {
     let manifest = Manifest {
+        format: hubio_manifest::MANIFEST_FORMAT,
         id,
         name: draft.name.trim().to_owned(),
         version,

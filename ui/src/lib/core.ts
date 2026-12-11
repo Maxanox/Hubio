@@ -153,6 +153,8 @@ export interface ComponentView {
   runtime?: string;
   tasks?: { active: number; total: number };
   approved?: boolean;
+  /** Agent ou service installé : une version plus récente qui demande plus de droits attend ton accord. */
+  pending_update?: { version: string; added: string[]; capabilities: string[] };
 }
 
 /** Un service du système, sondé par le cœur. */
@@ -354,6 +356,8 @@ export const core = {
     call<ComponentView>("install_component", { source }),
   deleteComponent: (id: string) =>
     call<{ deleted: string }>("delete_component", { id }),
+  resolveComponentUpdate: (id: string, approve: boolean) =>
+    call<ComponentView>("resolve_component_update", { id, approve }),
   /** Réglages de Hubio : le cœur garde la préférence, hubio-modeld la clé. */
   getSettings: () => call<Settings>("get_settings"),
   setSettings: async (change: {

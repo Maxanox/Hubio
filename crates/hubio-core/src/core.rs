@@ -1214,6 +1214,9 @@ impl Core {
                 Response::ok(self.install_component(peer, &source)?)
             }
             Request::DeleteComponent { id } => Response::ok(self.delete_component(peer, id)?),
+            Request::ResolveComponentUpdate { id, approve } => {
+                Response::ok(self.resolve_component_update(peer, id, approve)?)
+            }
             Request::ListApps => Response::ok(self.list_apps()),
             Request::ApproveApp { id } => Response::ok(self.approve_app(peer, id)?),
             Request::RevokeApp { id } => Response::ok(self.revoke_app(peer, id)?),

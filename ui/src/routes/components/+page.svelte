@@ -147,8 +147,9 @@
 			const c = await core.installComponent(source.trim());
 			await charger();
 			voir(c.id);
-			message =
-				c.kind === 'app'
+			message = c.pending_update
+				? `La v${c.pending_update.version} de ${c.name} demande plus de droits : elle attend ton accord ci-dessous. La v${c.version} reste en place.`
+				: c.kind === 'app'
 					? `${c.name} est installée. Elle n’a aucun droit tant que tu ne les as pas approuvés.`
 					: c.state === 'disabled'
 						? `${c.name} (v${c.version}) est installé, désactivé : vérifie ses droits ci-dessous, puis active-le.`
@@ -207,7 +208,7 @@
 							<span class="min-w-0 flex-1">
 								<span class="hb-row-title">{c.name}</span>
 								<span class="hb-row-meta">
-									{ORIGINES[c.origin]}{c.state !== 'enabled' ? ` · ${ETATS[c.state][0]}` : ''}
+									{ORIGINES[c.origin]}{c.state !== 'enabled' ? ` · ${ETATS[c.state][0]}` : ''}{c.pending_update ? ' · mise à jour à approuver' : ''}
 								</span>
 							</span>
 						</button>
@@ -277,6 +278,28 @@
 						<span class={['hb-chip', ETATS[c.state][1]]}>{ETATS[c.state][0]}</span>
 						{#if c.essential}<span class="hb-chip accent">Essentiel</span>{/if}
 					</div>
+
+					{#if c.pending_update}
+						{@const u = c.pending_update}
+						<div class="hb-card attente flex flex-col gap-3 p-4">
+							<p class="hb-text">
+								La <strong>v{u.version}</strong> demande plus de droits que la v{c.version}, toujours en place :
+							</p>
+							<div class="flex flex-wrap gap-1">
+								{#each u.added as cap, i (i)}<span class="hb-chip warn hb-mono">{cap}</span>{/each}
+							</div>
+							<div class="flex flex-wrap gap-2">
+								<button class="hb-btn quiet" disabled={occupe}
+									onclick={() => agir(() => core.resolveComponentUpdate(c.id, false), `${c.name} reste en v${c.version}.`)}>
+									Refuser
+								</button>
+								<button class="hb-btn primary" disabled={occupe}
+									onclick={() => agir(() => core.resolveComponentUpdate(c.id, true), `${c.name} passe en v${u.version}.`)}>
+									<ShieldCheckIcon class="size-3.5" color={ink.onLight} /> Autoriser et mettre à jour
+								</button>
+							</div>
+						</div>
+					{/if}
 
 					<div class="flex flex-wrap gap-2">
 						{#if !c.essential}
@@ -381,6 +404,11 @@
 	.compte {
 		font-weight: 400;
 		color: var(--hb-text-3);
+	}
+	.attente {
+		border-style: dashed;
+		border-color: var(--hb-warn);
+		background: var(--hb-warn-soft);
 	}
 	.eteint {
 		opacity: 0.55;

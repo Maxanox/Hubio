@@ -216,7 +216,7 @@ impl Core {
         let declared = self.app_granted(app);
         let generated = self.is_user_app(app);
         // Les outils de fichiers des apps, ou un outil d'un composant WASM
-        // (`tool:<nom>:invoke`, dont les fichiers sont vérifiés contre le
+        // (`tool:<id>/<nom>:invoke`, dont les fichiers sont vérifiés contre le
         // manifeste du composant). Jamais le shell, la délégation, les plans,
         // la gestion des agents ou la création d'apps.
         let (registry, wasm) = match self.broker.app_registry.get(name) {
@@ -1700,7 +1700,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         assert_eq!(
             caps,
             [
-                "tool:markdown_outline:invoke",
+                "tool:org.hubio.text-tools/markdown_outline:invoke",
                 "fs:~/Documents/rapport.md:read",
                 "fs:~/Documents/Notes/plan.md:write"
             ]

@@ -53,7 +53,7 @@ pub fn default_for_action(action: &str) -> Decision {
 /// - l'appel d'un modèle local, autorisé (rien ne sort de la machine ; le
 ///   budget de la tâche borne la consommation). Un modèle dans le nuage
 ///   reste à « demander » ;
-/// - l'appel d'un outil fourni par un composant WASM (`tool:<nom>:invoke`),
+/// - l'appel d'un outil fourni par un composant WASM (`tool:<id>/<nom>:invoke`),
 ///   autorisé : invoquer seul ne touche à rien, et chaque fichier que
 ///   l'outil lira ou écrira est une capability `fs` évaluée à part, dans le
 ///   même appel ;
