@@ -42,10 +42,10 @@
 	<header class="entete">
 		<AppIcon id={task.agent ?? ''} kind="agent" size="sm" />
 		<div class="min-w-0 flex-1">
-			<p class="origine">{agentName(task.agent) ?? 'Sans agent'} · thread #{task.id}</p>
+			<p class="origine">{agentName(task.agent) ?? 'No agent'} · thread #{task.id}</p>
 			<h2>{task.description}</h2>
 		</div>
-		<button class="fermer" onclick={onclose} aria-label="Fermer">
+		<button class="fermer" onclick={onclose} aria-label="Close">
 			<XIcon class="size-4" color={ink.muted} />
 		</button>
 	</header>
@@ -53,17 +53,17 @@
 	<div class="flex flex-wrap gap-2">
 		{#if vivant}
 			{#if task.suspended === 'paused'}
-				<button class="action" onclick={() => agir(() => core.resumeTask(task.id))}>Reprendre</button>
+				<button class="action" onclick={() => agir(() => core.resumeTask(task.id))}>Resume</button>
 			{:else}
-				<button class="action" onclick={() => agir(() => core.pauseTask(task.id))}>Mettre en pause</button>
+				<button class="action" onclick={() => agir(() => core.pauseTask(task.id))}>Pause</button>
 			{/if}
-			<button class="action danger" onclick={() => agir(() => core.cancelTask(task.id))}>Arrêter</button>
+			<button class="action danger" onclick={() => agir(() => core.cancelTask(task.id))}>Stop</button>
 		{/if}
 		{#if !vivant || task.suspended === 'paused'}
 			<button
 				class="action"
-				title="Défaire les écritures de ce thread, de la plus récente à la plus ancienne"
-				onclick={() => agir(() => core.undoTask(task.id))}>Annuler ses écritures</button
+				title="Undo this thread's writes, newest first"
+				onclick={() => agir(() => core.undoTask(task.id))}>Undo its writes</button
 			>
 		{/if}
 	</div>
@@ -74,7 +74,7 @@
 	{/if}
 
 	<div class="flex flex-col gap-3">
-		<h3 class="titre">Fil</h3>
+		<h3 class="titre">Log</h3>
 		<TaskThread task={task.id} />
 	</div>
 </aside>

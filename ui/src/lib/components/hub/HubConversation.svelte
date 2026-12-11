@@ -141,7 +141,7 @@
 		champ?.setSelectionRange(n, n);
 	}
 
-	const titre = 'Conversation avec Hubio';
+	const titre = 'Conversation with Hubio';
 </script>
 
 <svelte:window onkeydown={clavier} />
@@ -156,28 +156,28 @@
 				<span class="flex-1"></span>
 				{#if general}
 					<button class="hb-btn quiet" onclick={onclose}>
-						Replier{#if !pinned}&nbsp;<span class="hb-kbd">Échap</span>{/if}
+						Collapse{#if !pinned}&nbsp;<span class="hb-kbd">Esc</span>{/if}
 					</button>
 				{:else if pinned}
-					<button class="hb-btn quiet" onclick={() => onpin(false)} title="Revenir à la barre flottante">
-						Détacher
+					<button class="hb-btn quiet" onclick={() => onpin(false)} title="Back to the floating bar">
+						Detach
 					</button>
 				{:else}
 					<button class="hb-btn quiet" onclick={() => onpin(true)}>
-						<PanelRightIcon class="size-3.5" color={ink.muted} data-n={n()} /> Garder ouverte à droite
+						<PanelRightIcon class="size-3.5" color={ink.muted} data-n={n()} /> Keep open on the right
 					</button>
-					<button class="hb-btn quiet" onclick={onclose}>Replier <span class="hb-kbd">Échap</span></button>
+					<button class="hb-btn quiet" onclick={onclose}>Collapse <span class="hb-kbd">Esc</span></button>
 				{/if}
 			</header>
 			<div class="fil" bind:this={fil}>
-				{#if inconnue}<p class="vide">Commande inconnue : /{inconnue}. Tape « / » pour voir celles qui existent.</p>{/if}
+				{#if inconnue}<p class="vide">Unknown command: /{inconnue}. Type “/” to see the ones that exist.</p>{/if}
 				{#if exchanges.length === 0}
 					<p class="vide">
 						{#if general}
-							Demande quelque chose à Hubio : il répond ici, et la conversation te suit de l'accueil aux apps.
+							Ask Hubio anything: it replies here, and the conversation follows you from home to your apps.
 						{:else}
-						Demande quelque chose à Hubio : c'est la même conversation partout. Ce que tu demandes ici,
-						il le fait dans « {hubName} », et les threads qu'il lance y travaillent.
+						Ask Hubio anything: it's the same conversation everywhere. What you ask here, it does
+						in “{hubName}”, and the threads it starts work there.
 						{/if}
 					</p>
 				{/if}
@@ -195,9 +195,9 @@
 			use:mentions={{ extra: mentionnables }}
 			bind:value={texte}
 			placeholder={available
-				? 'Demande quelque chose à Hubio…'
-				: "L'agent natif n'est pas installé"}
-			aria-label="Message pour Hubio"
+				? 'Ask Hubio anything…'
+				: 'The native agent is not installed'}
+			aria-label="Message to Hubio"
 			autocomplete="off"
 			disabled={!available}
 			onfocus={() => {
@@ -206,13 +206,13 @@
 			}}
 			onblur={() => (saisieActive = false)}
 		/>
-		{#if modele}<a class="modele" href={resolve('/settings')} title="Le modèle utilisé en ce moment (Réglages)">{modele}</a>{/if}
+		{#if modele}<a class="modele" href={resolve('/settings')} title="The model in use right now (Settings)">{modele}</a>{/if}
 		{#if enCours && !texte.trim()}
-			<button type="button" class="envoyer" aria-label="Arrêter la réponse" title="Arrêter la réponse" onclick={() => onstop(enCours.task.id)}>
+			<button type="button" class="envoyer" aria-label="Stop the reply" title="Stop the reply" onclick={() => onstop(enCours.task.id)}>
 				<SquareIcon class="size-3.5" color={ink.onLight} fill={ink.onLight} data-n={n()} />
 			</button>
 		{:else}
-			<button type="submit" class="envoyer" disabled={!available} aria-label="Envoyer">
+			<button type="submit" class="envoyer" disabled={!available} aria-label="Send">
 				<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} data-n={n()} />
 			</button>
 		{/if}

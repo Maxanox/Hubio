@@ -43,7 +43,7 @@
 					<span class="texte">
 						<span class="label">
 							{option.label}
-							{#if question.recommended === i}<span class="conseil">conseillé</span>{/if}
+							{#if question.recommended === i}<span class="conseil">recommended</span>{/if}
 						</span>
 						{#if option.detail}<span class="detail">{option.detail}</span>{/if}
 					</span>
@@ -61,7 +61,7 @@
 			{/if}
 		{/each}
 	</div>
-	{#if frozen && choisi === undefined}<p class="note">Restée sans réponse.</p>{/if}
+	{#if frozen && choisi === undefined}<p class="note">Left unanswered.</p>{/if}
 	{#if erreur}<p class="note erreur">{erreur}</p>{/if}
 </section>
 

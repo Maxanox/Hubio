@@ -42,22 +42,22 @@
 	);
 
 	const sections = $derived([
-		{ cle: 'attente', titre: "T'attendent", items: attente, vide: 'Rien ne t’attend.' },
-		{ cle: 'encours', titre: 'En cours', items: enCours, vide: '' },
-		{ cle: 'inactifs', titre: 'Inactifs', items: inactifs, vide: '' },
-		{ cle: 'resolus', titre: 'Résolus', items: resolus, vide: '' }
+		{ cle: 'attente', titre: 'Waiting for you', items: attente, vide: 'Nothing is waiting for you.' },
+		{ cle: 'encours', titre: 'Running', items: enCours, vide: '' },
+		{ cle: 'inactifs', titre: 'Idle', items: inactifs, vide: '' },
+		{ cle: 'resolus', titre: 'Resolved', items: resolus, vide: '' }
 	]);
 
 	const etat = (t: Task): string => {
 		if (t.state === 'suspended')
 			return t.suspended === 'budget'
-				? 'budget épuisé'
+				? 'budget used up'
 				: t.suspended === 'paused'
-					? 'en pause'
+					? 'paused'
 					: t.questions?.some((q) => q.choice === undefined)
-						? 'attend ta réponse'
-						: 'attend ton accord';
-		return { running: 'en cours', done: 'terminé', cancelled: 'arrêté', failed: 'en échec' }[t.state];
+						? 'needs your answer'
+						: 'needs your approval';
+		return { running: 'running', done: 'done', cancelled: 'stopped', failed: 'failed' }[t.state];
 	};
 
 	const demandeDe = (t: Task) => pending.find((p) => p.task === t.id);
@@ -70,8 +70,7 @@
 	</header>
 	{#if threads.length === 0}
 		<p class="vide">
-			Aucun thread pour l'instant. Demande quelque chose à Hubio : il confiera le travail à l'agent qui
-			convient.
+			No threads yet. Ask Hubio for something: it will hand the work to the right agent.
 		</p>
 	{/if}
 	{#each sections as s (s.cle)}
@@ -89,12 +88,12 @@
 				{#each s.items as t (t.id)}
 					{@const p = demandeDe(t)}
 					<article data-vivant={t.id} class={['carte', s.cle === 'attente' && 'attente', s.cle === 'resolus' && 'fini']}>
-						<button class="corps" onclick={() => onopen(t.id)} title="Ouvrir le fil du thread">
+						<button class="corps" onclick={() => onopen(t.id)} title="Open the thread's log">
 							<AppIcon id={t.agent ?? ''} kind="agent" size="sm" />
 							<span class="flex min-w-0 flex-1 flex-col text-left">
 								<span class="description">{t.description}</span>
 								<span class="meta">
-									<span class="truncate">{agentName(t.agent) ?? 'sans agent'}</span>
+									<span class="truncate">{agentName(t.agent) ?? 'no agent'}</span>
 									<span class="sep">·</span>
 									<span class={['flex-none', s.cle === 'attente' && 'chaud']}>{etat(t)}</span>
 									{#if t.hub && hubName}
@@ -110,10 +109,10 @@
 								<p title={p.reason}>{p.reason}</p>
 								<div class="flex gap-2">
 									<button class="bouton oui" onclick={() => onresolve(p.request, 'once')}>
-										<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Autoriser
+										<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Allow
 									</button>
 									<button class="bouton non" onclick={() => onresolve(p.request, 'deny')}>
-										<XIcon class="size-3.5" color={ink.muted} /> Refuser
+										<XIcon class="size-3.5" color={ink.muted} /> Deny
 									</button>
 								</div>
 							</div>

@@ -25,19 +25,19 @@
 
 	// Libellés courts : sous Servo, un select ne coupe pas son texte.
 	const TIERS = [
-		['small', 'Petit'],
+		['small', 'Small'],
 		['default', 'Normal'],
-		['large', 'Grand']
+		['large', 'Large']
 	];
 	const PLANS = [
-		['never', 'Jamais'],
-		['sensitive', 'Si sensible'],
-		['always', 'Toujours']
+		['never', 'Never'],
+		['sensitive', 'If sensitive'],
+		['always', 'Always']
 	];
 	const MODELE: AgentDraft = {
 		name: '',
 		instructions:
-			'# Mon agent\n\nTu es un agent de Hubio. Décris ici ta mission, ta méthode et tes règles.\n',
+			'# My agent\n\nYou are a Hubio agent. Describe your mission, your method and your rules here.\n',
 		capabilities: ['model:local:invoke', 'model:cloud:invoke'],
 		tools: [],
 		provides: [],
@@ -70,9 +70,9 @@
 	// La liste, les tiens d'abord, puis les installés, puis ceux du système
 	// (provenance donnée par le cœur ; les désactivés y sont aussi).
 	const groupes = $derived([
-		{ titre: 'À toi', agents: agents.filter((a) => a.origin === 'user') },
-		{ titre: 'Installés', agents: agents.filter((a) => a.origin === 'external') },
-		{ titre: 'Système', agents: agents.filter((a) => a.origin === 'system') }
+		{ titre: 'Yours', agents: agents.filter((a) => a.origin === 'user') },
+		{ titre: 'Installed', agents: agents.filter((a) => a.origin === 'external') },
+		{ titre: 'System', agents: agents.filter((a) => a.origin === 'system') }
 	]);
 
 	async function charger() {
@@ -130,7 +130,7 @@
 		if (!detail) return;
 		const d = brouillon(detail);
 		choisi = null;
-		ouvrir({ ...d, name: `Copie de ${d.name}` }, null);
+		ouvrir({ ...d, name: `Copy of ${d.name}` }, null);
 	}
 
 	const lignes = (t: string) =>
@@ -158,7 +158,7 @@
 				const ok = declares.some(
 					(c) => c[0] === t.needs.kind && (c[c.length - 1] === action || c[c.length - 1] === '*')
 				);
-				const besoin = `${t.needs.kind} : ${action}`;
+				const besoin = `${t.needs.kind}: ${action}`;
 				if (!ok && !out.includes(besoin)) out.push(besoin);
 			}
 		}
@@ -183,7 +183,7 @@
 			const d = form.id ? await core.updateAgent(form.id, draft) : await core.createAgent(draft);
 			await charger();
 			await voir(d.manifest.id);
-			message = 'Enregistré. La prochaine tâche de cet agent suivra cette version.';
+			message = 'Saved. This agent’s next task will follow this version.';
 		} catch (e) {
 			erreur = (e as Error).message;
 		} finally {
@@ -200,7 +200,7 @@
 		occupe = true;
 		try {
 			await core.deleteAgent(detail.manifest.id);
-			message = `${detail.manifest.name} supprimé.`;
+			message = `${detail.manifest.name} deleted.`;
 			detail = null;
 			choisi = null;
 			adresse('?');
@@ -224,10 +224,10 @@
 </script>
 
 <div class="hb-page">
-	<PageBar title="Agents" note="Les voir, en créer, les modifier.">
-		<a class="hb-btn quiet" href={resolve('/components')}>Tous les composants</a>
+	<PageBar title="Agents" note="See them, create them, edit them.">
+		<a class="hb-btn quiet" href={resolve('/components')}>All components</a>
 		<button class="hb-btn primary" onclick={nouveau}>
-			<PlusIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Nouvel agent
+			<PlusIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> New agent
 		</button>
 	</PageBar>
 
@@ -245,7 +245,7 @@
 								<AppIcon id={a.id} kind="agent" size="sm" />
 								<span class="min-w-0 flex-1">
 									<span class="hb-row-title">{a.name}</span>
-									<span class="hb-row-meta">{a.id}{a.enabled ? '' : ' · désactivé'}</span>
+									<span class="hb-row-meta">{a.id}{a.enabled ? '' : ' · disabled'}</span>
 								</span>
 							</button>
 						{/each}
@@ -253,7 +253,7 @@
 				{/if}
 			{/each}
 			{#if agents.length === 0}
-				<p class="hb-hint px-2">Aucun agent.</p>
+				<p class="hb-hint px-2">No agents.</p>
 			{/if}
 		</nav>
 
@@ -264,19 +264,19 @@
 
 				{#if form}
 					<!-- Créer ou modifier -->
-					<h1 class="hb-title">{form.id ? `Modifier ${form.name}` : 'Nouvel agent'}</h1>
+					<h1 class="hb-title">{form.id ? `Edit ${form.name}` : 'New agent'}</h1>
 
 					<div class="flex flex-col gap-5">
 						<div class="hb-field">
-							<label class="hb-label" for="nom">Nom</label>
-							<input id="nom" class="hb-input" bind:value={form.name} placeholder="Résumé des mails" autocomplete="off" />
+							<label class="hb-label" for="nom">Name</label>
+							<input id="nom" class="hb-input" bind:value={form.name} placeholder="Email digest" autocomplete="off" />
 						</div>
 						<div class="hb-field">
 							<label class="hb-label" for="instr">Instructions (AGENTS.md)</label>
 							<textarea id="instr" class="hb-input hb-mono" bind:value={form.instructions} rows="14"></textarea>
 						</div>
 						<div class="hb-field">
-							<span class="hb-label">Outils</span>
+							<span class="hb-label">Tools</span>
 							<div class="grid gap-1.5 sm:grid-cols-2">
 								{#each outils as t (t.name)}
 									{@const coche = form.tools.includes(t.name)}
@@ -300,7 +300,7 @@
 							</div>
 						</div>
 						<div class="hb-field">
-							<label class="hb-label" for="droits">Droits, un par ligne (type:portée:action)</label>
+							<label class="hb-label" for="droits">Rights, one per line (type:scope:action)</label>
 							<textarea
 								id="droits"
 								class="hb-input hb-mono"
@@ -310,53 +310,53 @@
 							></textarea>
 							{#if manquants.length}
 								<p class="hb-hint">
-									Les outils cochés demandent aussi : {manquants.join(', ')} (par exemple
+									The checked tools also need: {manquants.join(', ')} (for example
 									<span class="hb-mono">fs:~/Documents:read</span>).
 								</p>
 							{/if}
 							<p class="hb-hint">
-								Un droit ne fait pas tout : chaque action passe encore par tes règles d’autonomie
-								(autoriser, demander, refuser).
+								A right isn't everything: each action still goes through your autonomy rules
+								(allow, ask, deny).
 							</p>
 						</div>
 						<div class="grid gap-4 sm:grid-cols-3">
 							<div class="hb-field">
-								<label class="hb-label" for="palier">Modèle</label>
+								<label class="hb-label" for="palier">Model</label>
 								<select id="palier" class="hb-input" bind:value={form.tier}>
 									{#each TIERS as [v, l] (v)}<option value={v}>{l}</option>{/each}
 								</select>
 							</div>
 							<div class="hb-field">
-								<label class="hb-label" for="plan">Plan à approuver</label>
+								<label class="hb-label" for="plan">Plan to approve</label>
 								<select id="plan" class="hb-input" bind:value={form.plan}>
 									{#each PLANS as [v, l] (v)}<option value={v}>{l}</option>{/each}
 								</select>
 							</div>
 							<div class="hb-field">
-								<label class="hb-label" for="tours">Tours au plus</label>
+								<label class="hb-label" for="tours">Max turns</label>
 								<input id="tours" class="hb-input" type="number" min="0" max="200" bind:value={form.turns} />
 							</div>
 						</div>
 						<p class="hb-hint -mt-2">
-							Modèle : petit (rapide, local), normal ou grand (le plus capable). Plan : jamais (chaque
-							action sensible est demandée), si une action sensible est prévue, ou toujours (un plan à
-							approuver avant d’agir).
+							Model: small (fast, local), normal or large (most capable). Plan: never (each sensitive
+							action is asked for), if a sensitive action is planned, or always (a plan to approve
+							before acting).
 						</p>
 						<div class="hb-field">
-							<label class="hb-label" for="sait">Ce qu’il sait faire, pour Hubio (un par ligne)</label>
+							<label class="hb-label" for="sait">What it can do, for Hubio (one per line)</label>
 							<textarea
 								id="sait"
 								class="hb-input hb-mono"
 								bind:value={sait}
 								rows="2"
-								placeholder="task:resume-mails"
+								placeholder="task:email-digest"
 							></textarea>
 						</div>
 						<div class="flex gap-2">
-							<button class="hb-btn primary" onclick={enregistrer} disabled={occupe}>Enregistrer</button>
+							<button class="hb-btn primary" onclick={enregistrer} disabled={occupe}>Save</button>
 							<button
 								class="hb-btn quiet"
-								onclick={() => (form?.id ? voir(form.id) : ((form = null), (erreur = '')))}>Annuler</button
+								onclick={() => (form?.id ? voir(form.id) : ((form = null), (erreur = '')))}>Cancel</button
 							>
 						</div>
 					</div>
@@ -369,11 +369,11 @@
 							<h1 class="hb-title">{m.name}</h1>
 							<p class="hb-text flex items-center gap-1.5">
 								{#if detail.editable}
-									À toi
+									Yours
 								{:else if detail.origin === 'external'}
-									<LockIcon class="size-3" color={ink.muted} /> Installé
+									<LockIcon class="size-3" color={ink.muted} /> Installed
 								{:else}
-									<LockIcon class="size-3" color={ink.muted} /> Système
+									<LockIcon class="size-3" color={ink.muted} /> System
 								{/if}
 								· v{m.version}
 							</p>
@@ -383,44 +383,44 @@
 					<div class="flex flex-wrap gap-2">
 						{#if detail.editable}
 							<button class="hb-btn" onclick={() => detail && ouvrir(brouillon(detail), m.id)}>
-								<PencilIcon class="size-3.5" color={ink.text} /> Modifier
+								<PencilIcon class="size-3.5" color={ink.text} /> Edit
 							</button>
 						{/if}
 						{#if m.agent}
 							<button class="hb-btn" onclick={dupliquer}>
-								<CopyIcon class="size-3.5" color={ink.text} /> Dupliquer
+								<CopyIcon class="size-3.5" color={ink.text} /> Duplicate
 							</button>
 						{/if}
 						{#if detail.editable || detail.origin === 'external'}
 							<button class={['hb-btn', confirmer ? 'danger' : 'quiet']} onclick={supprimer} disabled={occupe}>
 								<Trash2Icon class="size-3.5" color={confirmer ? ink.danger : ink.muted} />
-								{confirmer ? 'Confirmer la suppression' : 'Supprimer'}
+								{confirmer ? 'Confirm deletion' : 'Delete'}
 							</button>
 						{/if}
 					</div>
 
 					<dl class="fiche">
-						<dt>Identifiant</dt>
+						<dt>Identifier</dt>
 						<dd class="hb-mono">{m.id}</dd>
-						<dt>Tâches</dt>
-						<dd>{detail.tasks.total} au total, {detail.tasks.active} en cours</dd>
+						<dt>Tasks</dt>
+						<dd>{detail.tasks.total} in total, {detail.tasks.active} running</dd>
 						{#if m.agent}
-							<dt>Modèle</dt>
+							<dt>Model</dt>
 							<dd>{TIERS.find(([v]) => v === m.agent?.tier)?.[1] ?? m.agent.tier}</dd>
-							<dt>Plan à approuver</dt>
+							<dt>Plan to approve</dt>
 							<dd>{PLANS.find(([v]) => v === m.agent?.plan)?.[1] ?? m.agent.plan}</dd>
-							<dt>Tours au plus</dt>
-							<dd>{m.agent.limits.turns || 'limite du système'}</dd>
-							<dt>Outils</dt>
+							<dt>Max turns</dt>
+							<dd>{m.agent.limits.turns || 'system limit'}</dd>
+							<dt>Tools</dt>
 							<dd class="flex flex-wrap gap-1">
-								{#each m.agent.tools as t (t)}<span class="hb-chip hb-mono">{t}</span>{:else}tous ceux que ses droits permettent{/each}
+								{#each m.agent.tools as t (t)}<span class="hb-chip hb-mono">{t}</span>{:else}all those its rights allow{/each}
 							</dd>
 						{/if}
-						<dt>Droits</dt>
+						<dt>Rights</dt>
 						<dd class="flex flex-wrap gap-1">
-							{#each m.capabilities as c (c)}<span class="hb-chip hb-mono">{c}</span>{:else}aucun{/each}
+							{#each m.capabilities as c (c)}<span class="hb-chip hb-mono">{c}</span>{:else}none{/each}
 						</dd>
-						<dt>Sait faire</dt>
+						<dt>Can do</dt>
 						<dd class="hb-mono">{m.provides.join(', ') || '—'}</dd>
 					</dl>
 
@@ -433,17 +433,17 @@
 					{#if !detail.editable}
 						<p class="hb-hint">
 							{detail.origin === 'external'
-								? 'Un agent installé ne se modifie pas ici : il se met à jour en installant une version plus grande (page Composants).'
-								: 'Les agents du système ne se modifient pas.'}
-							Duplique-le pour en faire une version à toi.
+								? 'An installed agent isn’t edited here: it is updated by installing a higher version (Components page).'
+								: 'System agents can’t be edited.'}
+							Duplicate it to make your own version.
 						</p>
 					{/if}
 				{:else}
 					<div class="vide">
-						<h1 class="hb-heading">Aucun agent choisi</h1>
+						<h1 class="hb-heading">No agent selected</h1>
 						<p class="hb-text">
-							Choisis un agent à gauche pour voir ce qu’il fait, ses droits et ses instructions, ou
-							crées-en un.
+							Pick an agent on the left to see what it does, its rights and its instructions, or
+							create one.
 						</p>
 					</div>
 				{/if}

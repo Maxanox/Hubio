@@ -26,16 +26,16 @@
 	});
 
 	const stateLabel = {
-		running: 'en cours',
-		suspended: 'suspendue',
-		done: 'terminée',
-		cancelled: 'arrêtée',
-		failed: 'en échec'
+		running: 'running',
+		suspended: 'suspended',
+		done: 'done',
+		cancelled: 'stopped',
+		failed: 'failed'
 	} as const;
 	const suspendLabel = {
-		approval: 'attend ton accord',
-		paused: 'en pause',
-		budget: 'budget épuisé'
+		approval: 'needs your approval',
+		paused: 'paused',
+		budget: 'budget used up'
 	} as const;
 	const stateTone = {
 		running: 'accent',
@@ -69,7 +69,7 @@
 	async function undo(task: Task) {
 		try {
 			const done = await core.undoTask(task.id);
-			error = done.length ? '' : 'Rien à annuler.';
+			error = done.length ? '' : 'Nothing to undo.';
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
 		}
@@ -78,7 +78,7 @@
 
 	/** Lève l'étiquette « non fiable » : acte explicite, journalisé et audité. */
 	async function lift(task: Task) {
-		await core.relabelTask(task.id, { untrusted: true }, "contenu vérifié par l'utilisateur depuis l'interface");
+		await core.relabelTask(task.id, { untrusted: true }, 'content checked by the user from the interface');
 		onchange();
 	}
 
@@ -103,28 +103,28 @@
 
 <section class="flex flex-col gap-3">
 	<div>
-		<h2 class="hb-heading">Tâches</h2>
-		<p class="hb-hint">Une tâche est toujours créée par toi, avec un budget d'actions.</p>
+		<h2 class="hb-heading">Tasks</h2>
+		<p class="hb-hint">A task is always created by you, with an action budget.</p>
 	</div>
 
 	<form onsubmit={create} class="nouvelle">
 		<input
 			class="hb-input description"
 			bind:value={description}
-			placeholder="Ranger mes téléchargements"
-			aria-label="Description de la tâche"
+			placeholder="Tidy up my downloads"
+			aria-label="Task description"
 			autocomplete="off"
 			required
 		/>
-		<input class="hb-input budget" bind:value={budget} type="number" min="1" title="Budget d'actions" aria-label="Budget d'actions" />
-		<select class="hb-input agent" bind:value={agent} title="Agent chargé de la tâche" aria-label="Agent">
-			<option value="">(sans agent)</option>
+		<input class="hb-input budget" bind:value={budget} type="number" min="1" title="Action budget" aria-label="Action budget" />
+		<select class="hb-input agent" bind:value={agent} title="Agent in charge of the task" aria-label="Agent">
+			<option value="">(no agent)</option>
 			{#each agents as a (a.id)}
 				<option value={a.id}>{a.name}</option>
 			{/each}
 		</select>
 		<button type="submit" class="hb-btn primary creer">
-			<PlusIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Créer
+			<PlusIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> Create
 		</button>
 	</form>
 	{#if error}<p class="hb-error">{error}</p>{/if}
@@ -137,18 +137,18 @@
 					<div class="min-w-0 flex-1">
 						<span class="hb-row-title">{t.description}</span>
 						<span class="hb-row-meta">
-							#{t.id} · {agentName(t.agent) ?? 'sans agent'} ·
-							<span title="Actions consommées ou réservées / limite">{t.used}/{t.budget || '∞'}</span>
+							#{t.id} · {agentName(t.agent) ?? 'no agent'} ·
+							<span title="Actions used or reserved / limit">{t.used}/{t.budget || '∞'}</span>
 						</span>
 					</div>
 					{#if t.plan}
 						<span class="hb-chip" title={t.plan.summary}>plan {t.plan.used.filter(Boolean).length}/{t.plan.steps.length}</span>
 					{/if}
 					{#if t.labels?.private}
-						<span class="hb-chip" title="La tâche a touché des données privées : rien ne sort de la machine sans toi">privé</span>
+						<span class="hb-chip" title="The task touched private data: nothing leaves this machine without you">private</span>
 					{/if}
 					{#if t.labels?.untrusted}
-						<span class="hb-chip danger" title={'Contenu non fiable lu : ' + (t.untrusted_from ?? '?') + '. Les écritures demandent ton accord.'}>non fiable</span>
+						<span class="hb-chip danger" title={'Untrusted content read: ' + (t.untrusted_from ?? '?') + '. Writes need your approval.'}>untrusted</span>
 					{/if}
 					<span class={['hb-chip', t.suspended === 'approval' || t.suspended === 'budget' ? 'warn' : stateTone[t.state]]}>
 						{t.suspended ? suspendLabel[t.suspended] : stateLabel[t.state]}
@@ -156,31 +156,31 @@
 				</div>
 				<div class="actions">
 					<button class="hb-btn quiet" onclick={() => (open = open === t.id ? null : t.id)}>
-						{open === t.id ? 'Masquer le fil' : 'Fil'}
+						{open === t.id ? 'Hide the log' : 'Log'}
 					</button>
 					{#if t.labels?.untrusted && live(t)}
-						<button class="hb-btn quiet" title="J'ai vérifié ce contenu : la tâche redevient fiable (audité)" onclick={() => lift(t)}>Lever « non fiable »</button>
+						<button class="hb-btn quiet" title="I checked this content: the task becomes trusted again (audited)" onclick={() => lift(t)}>Clear “untrusted”</button>
 					{/if}
 					{#if !live(t) || t.suspended === 'paused'}
-						<button class="hb-btn quiet" title="Défaire les écritures de cette tâche, de la plus récente à la plus ancienne" onclick={() => undo(t)}>Annuler ses écritures</button>
+						<button class="hb-btn quiet" title="Undo this task's writes, newest first" onclick={() => undo(t)}>Undo its writes</button>
 					{/if}
 					{#if live(t)}
 						<span class="flex-1"></span>
 						{#if t.suspended === 'budget'}
-							<button class="hb-btn primary" onclick={() => extend(t)}>Prolonger</button>
+							<button class="hb-btn primary" onclick={() => extend(t)}>Extend</button>
 						{/if}
 						{#if t.suspended === 'paused'}
-							<button class="hb-btn" onclick={() => togglePause(t)}>Reprendre</button>
+							<button class="hb-btn" onclick={() => togglePause(t)}>Resume</button>
 						{:else}
-							<button class="hb-btn" onclick={() => togglePause(t)}>Mettre en pause</button>
+							<button class="hb-btn" onclick={() => togglePause(t)}>Pause</button>
 						{/if}
-						<button class="hb-btn danger" onclick={() => cancel(t)}>Arrêter</button>
+						<button class="hb-btn danger" onclick={() => cancel(t)}>Stop</button>
 					{/if}
 				</div>
 				{#if open === t.id}<div class="fil"><TaskThread task={t.id} /></div>{/if}
 			</li>
 		{:else}
-			<li class="hb-hint py-2">Aucune tâche pour l'instant.</li>
+			<li class="hb-hint py-2">No tasks yet.</li>
 		{/each}
 	</ul>
 </section>

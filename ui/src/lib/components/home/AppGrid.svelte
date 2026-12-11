@@ -21,7 +21,7 @@
 <section class="flex flex-col gap-3">
 	<h2 class="titre">Apps</h2>
 	{#if apps.length === 0}
-		<p class="vide">Aucune app installée.</p>
+		<p class="vide">No apps installed.</p>
 	{:else}
 		<ul class="grille">
 			{#each apps as app (app.id)}
@@ -29,8 +29,8 @@
 					<button class="tuile" onclick={() => onopen(app)} title={app.id}>
 						<AppIcon id={app.id} kind="app" />
 						<span class="nom">{app.name}</span>
-						{#if app.open}<span class="ouverte" title="Déjà ouverte"></span>{/if}
-						{#if app.pending}<span class="a-approuver" title="Droits à approuver">à approuver</span>{/if}
+						{#if app.open}<span class="ouverte" title="Already open"></span>{/if}
+						{#if app.pending}<span class="a-approuver" title="Rights to approve">to approve</span>{/if}
 					</button>
 				</li>
 			{/each}

@@ -13,7 +13,7 @@
 	const faites = $derived(items.filter((i) => i.status === 'done').length);
 </script>
 
-<section class="todo" aria-label="Tâches de l'agent : {faites} sur {items.length} faites">
+<section class="todo" aria-label="Agent tasks: {faites} of {items.length} done">
 	<ul>
 		{#each items as item, i (i)}
 			<li class={item.status}>

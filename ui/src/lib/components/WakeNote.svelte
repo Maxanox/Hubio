@@ -11,18 +11,18 @@
 	const seul = $derived(threads.length === 1 ? threads[0] : undefined);
 	const etat = (t: Task) =>
 		t.state === 'done'
-			? 'terminé'
+			? 'done'
 			: t.state === 'failed'
-				? 'échec'
+				? 'failed'
 				: t.state === 'cancelled'
-					? 'arrêté'
+					? 'stopped'
 					: t.suspended === 'budget'
-						? 'budget épuisé'
+						? 'budget used up'
 						: t.suspended === 'paused'
-							? 'en pause'
+							? 'paused'
 							: t.suspended === 'approval'
-								? 't’attend'
-								: 'en cours';
+								? 'needs you'
+								: 'running';
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -32,7 +32,7 @@
 		onclick={() => (seul ? onopen(seul.id) : (survol = !survol))}
 		onfocus={() => (survol = true)}
 		onblur={() => (survol = false)}
-		title={seul ? 'Ouvrir le thread' : undefined}
+		title={seul ? 'Open the thread' : undefined}
 	>
 		<span class="coude" aria-hidden="true"></span>
 		<span class="titre">{seul ? seul.description : `${threads.length} threads`}</span>

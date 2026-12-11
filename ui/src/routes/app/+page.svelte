@@ -76,9 +76,9 @@
 		try {
 			const w = await shell.windows();
 			if (JSON.stringify(w.windows) !== JSON.stringify(windows)) windows = w.windows;
-			if (erreur.startsWith('Lecture : ')) erreur = '';
+			if (erreur.startsWith('Reading: ')) erreur = '';
 		} catch (e) {
-			erreur = 'Lecture : ' + (e as Error).message;
+			erreur = 'Reading: ' + (e as Error).message;
 		}
 		declarerZone();
 	}
@@ -89,7 +89,7 @@
 			.listApps()
 			.then((a) => {
 				app = a.find((x) => x.id === id) ?? null;
-				if (!app) erreur = `App inconnue : ${id}`;
+				if (!app) erreur = `Unknown app: ${id}`;
 				else if (!app.approved) goto(resolve('/apps'));
 				return !!app?.approved;
 			})
@@ -115,9 +115,9 @@
 			{#if erreur}
 				<p class="hb-error">{erreur}</p>
 			{:else if cachee}
-				<button class="hb-btn" onclick={ouvrir}>Revenir à {app?.name ?? id}</button>
+				<button class="hb-btn" onclick={ouvrir}>Back to {app?.name ?? id}</button>
 			{:else}
-				<p class="hb-hint">{app?.name ?? id} s'ouvre…</p>
+				<p class="hb-hint">Opening {app?.name ?? id}…</p>
 			{/if}
 		</main>
 	</div>
