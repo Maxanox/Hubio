@@ -524,9 +524,9 @@ impl Core {
                 Origin::System => {
                     anyhow::bail!("{id} is a system component: it can't be replaced")
                 }
-                Origin::User => anyhow::bail!(
-                    "{id} was made by you: an installed component doesn't replace it"
-                ),
+                Origin::User => {
+                    anyhow::bail!("{id} was made by you: an installed component doesn't replace it")
+                }
                 Origin::External => {}
             }
             anyhow::ensure!(
@@ -866,10 +866,7 @@ fn copy_tree(src: &Path, dst: &Path, budget: &mut (usize, u64)) -> anyhow::Resul
         let meta = std::fs::symlink_metadata(entry.path())?;
         let to = dst.join(entry.file_name());
         if meta.file_type().is_symlink() {
-            anyhow::bail!(
-                "{}: symbolic links are refused",
-                entry.path().display()
-            );
+            anyhow::bail!("{}: symbolic links are refused", entry.path().display());
         } else if meta.is_dir() {
             copy_tree(&entry.path(), &to, budget)?;
         } else if meta.is_file() {

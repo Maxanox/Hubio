@@ -132,9 +132,7 @@ impl ToolContext {
 
     pub(crate) fn shell(&self) -> Result<&shell::Shell, ToolError> {
         self.shell.as_ref().ok_or_else(|| {
-            ToolError::Failed(
-                "no sandbox set up on this machine (hubiod --sandbox)".into(),
-            )
+            ToolError::Failed("no sandbox set up on this machine (hubiod --sandbox)".into())
         })
     }
 
@@ -359,18 +357,15 @@ impl HomePath {
         let rest = if s == "~" {
             ""
         } else {
-            s.strip_prefix("~/").ok_or_else(|| {
-                ToolError::Invalid(format!("path “{s}”: it must start with ~/"))
-            })?
+            s.strip_prefix("~/")
+                .ok_or_else(|| ToolError::Invalid(format!("path “{s}”: it must start with ~/")))?
         };
         let mut relative = PathBuf::new();
         for segment in rest.split('/') {
             match segment {
                 "" | "." => {}
                 ".." => {
-                    return Err(ToolError::Invalid(format!(
-                        "path “{s}”: “..” is forbidden"
-                    )));
+                    return Err(ToolError::Invalid(format!("path “{s}”: “..” is forbidden")));
                 }
                 s if s.contains('\\') || s.contains('\0') => {
                     return Err(ToolError::Invalid(format!(

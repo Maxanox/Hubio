@@ -226,9 +226,7 @@ impl Core {
                         }
                         self.settings_reply(Ok(status))
                     }
-                    Err(e) => Response::err(format!(
-                        "the cloud provider wasn't set: {e}"
-                    )),
+                    Err(e) => Response::err(format!("the cloud provider wasn't set: {e}")),
                 }
             }
             Ask::Test => {

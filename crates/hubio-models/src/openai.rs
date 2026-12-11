@@ -84,9 +84,7 @@ impl Endpoint {
                 port,
             })
         } else {
-            anyhow::bail!(
-                "endpoint “{text}”: unix:/path, http://host:port or https://host"
-            )
+            anyhow::bail!("endpoint “{text}”: unix:/path, http://host:port or https://host")
         }
     }
 
@@ -459,9 +457,7 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
         usage: None,
         context_exceeded: false,
     };
-    let choice = body["choices"]
-        .get(0)
-        .ok_or_else(|| bad("no choices[0]"))?;
+    let choice = body["choices"].get(0).ok_or_else(|| bad("no choices[0]"))?;
     let message = &choice["message"];
     let mut parts = Vec::new();
     if let Some(reasoning) = message["reasoning_content"]

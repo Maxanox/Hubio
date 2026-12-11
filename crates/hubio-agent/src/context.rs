@@ -261,10 +261,7 @@ pub fn summary_request(
         }
     }
 
-    let mut user = format!(
-        "User request:\n{}\n",
-        line(goal, 4 * LINE_CHARS)
-    );
+    let mut user = format!("User request:\n{}\n", line(goal, 4 * LINE_CHARS));
     if let Some(previous) = previous {
         user.push_str(&format!(
             "\nPrevious summary:\n{}\n",

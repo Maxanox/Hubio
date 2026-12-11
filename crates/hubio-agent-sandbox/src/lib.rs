@@ -404,10 +404,7 @@ fn capture(cmd: &mut Command, timeout: Duration, on_timeout: impl Fn()) -> anyho
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child: Child = cmd.spawn().map_err(|e| {
-        anyhow::anyhow!(
-            "cannot start {}: {e}",
-            cmd.get_program().to_string_lossy()
-        )
+        anyhow::anyhow!("cannot start {}: {e}", cmd.get_program().to_string_lossy())
     })?;
     let out = drain(child.stdout.take().expect("stdout"));
     let err = drain(child.stderr.take().expect("stderr"));
@@ -519,7 +516,10 @@ fn handle(stream: &UnixStream, sandbox: &Sandbox, allowed_uid: u32) -> anyhow::R
     let mut line = String::new();
     BufReader::new(stream.take(1024 * 1024)).read_line(&mut line)?;
     let request: Request = serde_json::from_str(&line)?;
-    anyhow::ensure!(request.task != 0, "task 0 is reserved for the isolation test");
+    anyhow::ensure!(
+        request.task != 0,
+        "task 0 is reserved for the isolation test"
+    );
     eprintln!(
         "hubio-agent-sandboxd: task {}, command of {} bytes, timeout {} s",
         request.task,

@@ -139,9 +139,9 @@ impl Core {
     }
 
     fn apps_dir(&self) -> anyhow::Result<PathBuf> {
-        self.user_apps.clone().ok_or_else(|| {
-            anyhow::anyhow!("no folder for generated apps (hubiod --user-apps)")
-        })
+        self.user_apps
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("no folder for generated apps (hubiod --user-apps)"))
     }
 
     /// Une app générée (dans le dossier des apps de l'utilisateur) ?
@@ -368,10 +368,7 @@ impl Core {
                 .iter()
                 .find(|r| r.decision == Decision::Deny && r.capability.covers(c))
             {
-                anyhow::bail!(
-                    "{c} denied by the user's rule {}",
-                    rule.capability
-                );
+                anyhow::bail!("{c} denied by the user's rule {}", rule.capability);
             }
         }
         Ok(())

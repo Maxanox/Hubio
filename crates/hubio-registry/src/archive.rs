@@ -119,18 +119,11 @@ fn unpack_into(bytes: &[u8], dest: &Path) -> anyhow::Result<()> {
             tar::EntryType::Regular | tar::EntryType::Continuous => {
                 let size = entry.header().size()?;
                 total += size;
-                ensure!(
-                    total <= MAX_UNPACKED,
-                    "archive too big once unpacked"
-                );
+                ensure!(total <= MAX_UNPACKED, "archive too big once unpacked");
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                ensure!(
-                    !target.exists(),
-                    "{} twice in the archive",
-                    rel.display()
-                );
+                ensure!(!target.exists(), "{} twice in the archive", rel.display());
                 let mut file = std::fs::File::create(&target)?;
                 let copied = std::io::copy(&mut (&mut entry).take(size), &mut file)?;
                 ensure!(copied == size, "{}: truncated archive", rel.display());

@@ -203,9 +203,7 @@ pub enum ManifestError {
         "invalid identifier “{0}”: at least two [a-z0-9-] labels separated by dots are required"
     )]
     BadId(String),
-    #[error(
-        "format {0}: this Hubio only reads hubio.toml format {MANIFEST_FORMAT}; update Hubio"
-    )]
+    #[error("format {0}: this Hubio only reads hubio.toml format {MANIFEST_FORMAT}; update Hubio")]
     Format(u32),
     #[error("invalid format {0}: formats start at 1")]
     BadFormat(u32),
@@ -274,9 +272,7 @@ impl Manifest {
         }
         if let Some(hub) = &self.hub {
             if self.kind != Kind::App {
-                return Err(ManifestError::HubSection(
-                    "only for kind = \"app\"".into(),
-                ));
+                return Err(ManifestError::HubSection("only for kind = \"app\"".into()));
             }
             if hub.opens.is_empty() {
                 return Err(ManifestError::HubSection(

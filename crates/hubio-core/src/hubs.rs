@@ -1078,10 +1078,7 @@ impl Core {
                 .retain(|g| !(&g.component == component && &g.capability == capability));
             Ok(c.grants.len() != before)
         })?;
-        anyhow::ensure!(
-            found,
-            "no {capability} approval for {component} in {id}"
-        );
+        anyhow::ensure!(found, "no {capability} approval for {component} in {id}");
         self.audit(
             actor,
             json!({"type": "hub_revoked", "hub": id, "component": component, "capability": capability}),
@@ -1189,10 +1186,7 @@ impl Core {
                 } else if section.opens("file") {
                     MemberKind::File
                 } else {
-                    anyhow::bail!(
-                        "in hub “{}”, {app} can only create Markdown notes",
-                        c.name
-                    )
+                    anyhow::bail!("in hub “{}”, {app} can only create Markdown notes", c.name)
                 };
                 anyhow::ensure!(
                     c.members.len() < MAX_MEMBERS,
@@ -1371,9 +1365,7 @@ impl Core {
                     .map_err(invalid)?
             }
             other => {
-                return Err(ToolError::Failed(format!(
-                    "unknown hub tool: {other}"
-                )));
+                return Err(ToolError::Failed(format!("unknown hub tool: {other}")));
             }
         };
         Ok(ToolRun {

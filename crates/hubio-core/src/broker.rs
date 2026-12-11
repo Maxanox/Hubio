@@ -249,9 +249,7 @@ impl Core {
         let follow = match hub {
             Some(hub) => {
                 let checked = if wasm {
-                    Err(anyhow::anyhow!(
-                        "in a hub, an app only uses file tools"
-                    ))
+                    Err(anyhow::anyhow!("in a hub, an app only uses file tools"))
                 } else {
                     self.check_app_in_hub(app, hub, name, &required)
                 };
@@ -702,27 +700,27 @@ impl Core {
         request: RequestId,
         choice: u32,
     ) -> anyhow::Result<Value> {
-        let (task, label) = self
-            .tasks
-            .values()
-            .find_map(|t| {
-                t.questions
-                    .iter()
-                    .find(|q| q.request == request)
-                    .map(|q| (t, q))
-            })
-            .ok_or_else(|| anyhow::anyhow!("unknown question {request}"))
-            .and_then(|(t, q)| {
-                anyhow::ensure!(
-                    q.choice.is_none(),
-                    "question {request} already has its answer"
-                );
-                anyhow::ensure!(!t.state.is_terminal(), "task {} is stopped", t.id);
-                let option = q.options.get(choice as usize).ok_or_else(|| {
-                    anyhow::anyhow!("question {request} has no choice {choice}")
+        let (task, label) =
+            self.tasks
+                .values()
+                .find_map(|t| {
+                    t.questions
+                        .iter()
+                        .find(|q| q.request == request)
+                        .map(|q| (t, q))
+                })
+                .ok_or_else(|| anyhow::anyhow!("unknown question {request}"))
+                .and_then(|(t, q)| {
+                    anyhow::ensure!(
+                        q.choice.is_none(),
+                        "question {request} already has its answer"
+                    );
+                    anyhow::ensure!(!t.state.is_terminal(), "task {} is stopped", t.id);
+                    let option = q.options.get(choice as usize).ok_or_else(|| {
+                        anyhow::anyhow!("question {request} has no choice {choice}")
+                    })?;
+                    Ok((t.id, option.label.clone()))
                 })?;
-                Ok((t.id, option.label.clone()))
-            })?;
         self.emit(
             task,
             "question_answered",
@@ -824,9 +822,11 @@ impl Core {
             t.state.is_terminal() || t.paused,
             "pause or stop task {task} before undoing"
         );
-        let ctx = self.broker.ctx.clone().ok_or_else(|| {
-            anyhow::anyhow!("the core has no data root (hubiod --home)")
-        })?;
+        let ctx = self
+            .broker
+            .ctx
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("the core has no data root (hubiod --home)"))?;
         let writes: Vec<(String, hubio_tools::UndoEntry)> = self
             .events
             .get(&task)
@@ -867,9 +867,11 @@ impl Core {
         arguments: Value,
         resumed: bool,
     ) -> anyhow::Result<Step> {
-        let ctx = self.broker.ctx.clone().ok_or_else(|| {
-            anyhow::anyhow!("the core has no data root (hubiod --home)")
-        })?;
+        let ctx = self
+            .broker
+            .ctx
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("the core has no data root (hubiod --home)"))?;
         let tool = self
             .broker
             .registry

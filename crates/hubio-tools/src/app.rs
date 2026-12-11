@@ -85,10 +85,7 @@ impl AppDraft {
         for f in &d.files {
             check_path(&f.path)?;
             if !seen.insert(f.path.as_str()) {
-                return Err(ToolError::Invalid(format!(
-                    "duplicate file: {}",
-                    f.path
-                )));
+                return Err(ToolError::Invalid(format!("duplicate file: {}", f.path)));
             }
             if f.content.len() > MAX_APP_FILE {
                 return Err(ToolError::Invalid(format!(
@@ -111,9 +108,7 @@ impl AppDraft {
         if let Some(app) = &d.app
             && app.parse::<hubio_manifest::ComponentId>().is_err()
         {
-            return Err(ToolError::Invalid(format!(
-                "invalid app identifier: {app}"
-            )));
+            return Err(ToolError::Invalid(format!("invalid app identifier: {app}")));
         }
         Ok(d)
     }

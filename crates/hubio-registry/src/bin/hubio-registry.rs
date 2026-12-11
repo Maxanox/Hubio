@@ -30,10 +30,7 @@ fn main() -> anyhow::Result<()> {
     let mut publisher: Option<String> = None;
     let mut summary: Option<String> = None;
     while let Some(arg) = args.next() {
-        let mut value = || {
-            args.next()
-                .with_context(|| format!("{arg} needs a value"))
-        };
+        let mut value = || args.next().with_context(|| format!("{arg} needs a value"));
         match arg.as_str() {
             "--keys" => keys = Some(value()?.into()),
             "--name" => name = Some(value()?),

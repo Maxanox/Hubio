@@ -89,9 +89,7 @@ fn work_path(s: &str) -> Result<PathBuf, ToolError> {
         match segment {
             "" | "." => {}
             ".." => {
-                return Err(ToolError::Invalid(format!(
-                    "path “{s}”: “..” is forbidden"
-                )));
+                return Err(ToolError::Invalid(format!("path “{s}”: “..” is forbidden")));
             }
             seg if seg.contains('\0') => {
                 return Err(ToolError::Invalid(format!(
@@ -252,12 +250,13 @@ impl ShellImport {
     fn paths(args: &Value) -> Result<(HomePath, PathBuf), ToolError> {
         let a: ImportArgs = parse(args)?;
         let from = HomePath::parse(&a.from)?;
-        let to = match &a.to {
-            Some(to) => work_path(to)?,
-            None => work_path(from.file_name().ok_or_else(|| {
-                ToolError::Invalid(format!("{} is not a file", from.tilde()))
-            })?)?,
-        };
+        let to =
+            match &a.to {
+                Some(to) => work_path(to)?,
+                None => work_path(from.file_name().ok_or_else(|| {
+                    ToolError::Invalid(format!("{} is not a file", from.tilde()))
+                })?)?,
+            };
         Ok((from, to))
     }
 }

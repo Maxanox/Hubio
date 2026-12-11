@@ -208,9 +208,10 @@ impl Router {
                     providers.push(Arc::new(provider));
                 }
                 "scripted" => {
-                    let script = p.script.as_ref().ok_or_else(|| {
-                        anyhow::anyhow!("provider {}: `script` missing", p.id)
-                    })?;
+                    let script = p
+                        .script
+                        .as_ref()
+                        .ok_or_else(|| anyhow::anyhow!("provider {}: `script` missing", p.id))?;
                     providers.push(Arc::new(scripted::Scripted::from_path(p.info(), script)?));
                 }
                 other => anyhow::bail!("provider {}: unknown type “{other}”", p.id),
@@ -289,7 +290,9 @@ impl Router {
     pub async fn chat(&self, request: &ChatRequest) -> Result<ChatReply, ModelError> {
         let (provider, info) = self.serve(request.tier, request.location).ok_or_else(|| {
             ModelError::before_send(match request.location {
-                Location::Cloud => "no cloud model: pick a provider and give its key in Settings".to_owned(),
+                Location::Cloud => {
+                    "no cloud model: pick a provider and give its key in Settings".to_owned()
+                }
                 Location::Local => "no local model set up".to_owned(),
             })
         })?;
@@ -417,9 +420,7 @@ impl Router {
         // Le fournisseur dans le nuage lui-même, jamais le repli local : un
         // test qui réussit doit dire que le nuage répond.
         let (provider, _) = self.pick(Tier::Default, Location::Cloud).ok_or_else(|| {
-            ModelError::before_send(
-                "no cloud model: pick a provider and give its key",
-            )
+            ModelError::before_send("no cloud model: pick a provider and give its key")
         })?;
         let reply = tokio::time::timeout(
             std::time::Duration::from_millis(request.timeout_ms.into()),

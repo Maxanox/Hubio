@@ -422,8 +422,7 @@ impl Trusted {
     /// La racine de l'image : elle doit être signée par ses propres clés.
     pub fn from_root(bytes: &[u8]) -> anyhow::Result<Self> {
         let envelope: Envelope = serde_json::from_slice(bytes).context("unreadable root")?;
-        let unverified: Root =
-            serde_json::from_str(&envelope.signed).context("unreadable root")?;
+        let unverified: Root = serde_json::from_str(&envelope.signed).context("unreadable root")?;
         let root: Root = verify(
             bytes,
             ROLE_ROOT,
@@ -447,11 +446,7 @@ impl Trusted {
     }
 
     pub fn root(&self) -> &Root {
-        &self
-            .roots
-            .last()
-            .expect("at least the image's root")
-            .value
+        &self.roots.last().expect("at least the image's root").value
     }
 
     /// La version de `timestamp.json` tenue pour vraie (0 : aucune).

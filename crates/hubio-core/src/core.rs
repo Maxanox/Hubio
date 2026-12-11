@@ -385,10 +385,7 @@ impl Core {
         dir: impl AsRef<Path>,
         retention: Duration,
     ) -> anyhow::Result<usize> {
-        anyhow::ensure!(
-            self.seq == 0,
-            "the journal must be open before any task"
-        );
+        anyhow::ensure!(self.seq == 0, "the journal must be open before any task");
         self.load_components_state(dir.as_ref());
         self.load_hubs(dir.as_ref());
         let (journal, replay) = Journal::open(dir, retention)?;
@@ -607,9 +604,9 @@ impl Core {
             (Audience::User, Peer::Agent(id)) => anyhow::bail!(
                 "identity: “{method}” is reserved for the user, the caller is agent {id}"
             ),
-            (Audience::Agent, Peer::User) => anyhow::bail!(
-                "identity: “{method}” is reserved for agents, the caller is the user"
-            ),
+            (Audience::Agent, Peer::User) => {
+                anyhow::bail!("identity: “{method}” is reserved for agents, the caller is the user")
+            }
         }
     }
 
@@ -1094,10 +1091,7 @@ impl Core {
                     t.agent.as_ref() == Some(&component),
                     "task {task} is not assigned to {component}"
                 );
-                anyhow::ensure!(
-                    !t.state.is_terminal(),
-                    "task {task} is no longer running"
-                );
+                anyhow::ensure!(!t.state.is_terminal(), "task {task} is no longer running");
                 let hash = self.journal.put_blob(&summary)?;
                 self.emit(task, "task_completed", json!({"summary": blob_ref(&hash)}))?;
                 self.audit(
@@ -1118,10 +1112,7 @@ impl Core {
                     t.agent.as_ref() == Some(&component),
                     "task {task} is not assigned to {component}"
                 );
-                anyhow::ensure!(
-                    !t.state.is_terminal(),
-                    "task {task} is no longer running"
-                );
+                anyhow::ensure!(!t.state.is_terminal(), "task {task} is no longer running");
                 let reason: String = reason.chars().take(400).collect();
                 self.emit(task, "task_failed", json!({"reason": reason}))?;
                 self.audit(
@@ -1497,10 +1488,7 @@ impl Core {
         } else if t.hub_grants.iter().any(|g| g.covers(capability)) {
             Verdict {
                 decision: Decision::Allow,
-                reason: format!(
-                    "allowed in hub {}",
-                    t.hub.as_deref().unwrap_or_default()
-                ),
+                reason: format!("allowed in hub {}", t.hub.as_deref().unwrap_or_default()),
             }
         } else {
             verdict
@@ -1661,10 +1649,7 @@ impl Core {
         let hub = task.hub.clone();
         if decision == Resolution::ForHub {
             let Some(c) = &hub else {
-                anyhow::bail!(
-                    "task {} is in no hub: choose “for this task”",
-                    pending.task
-                );
+                anyhow::bail!("task {} is in no hub: choose “for this task”", pending.task);
             };
             anyhow::ensure!(
                 !self.hub(c)?.archived,
