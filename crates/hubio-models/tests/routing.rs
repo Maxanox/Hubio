@@ -210,6 +210,24 @@ fn a_private_task_never_reaches_the_cloud() {
     assert_eq!(w.local.lock().unwrap().len(), 2);
 }
 
+/// L'utilisateur laisse les tâches privées aller dans le nuage
+/// (`private_local = false`) : une tâche qui a lu ses notes y va.
+#[test]
+fn private_tasks_may_follow_the_preference() {
+    let w = world();
+    let mut core = core(&w, true);
+    call(
+        &mut core,
+        json!({"method": "set_settings", "params": {"models": {"prefer": "cloud", "local": true, "private_local": false}}}),
+    );
+    let t = task(&mut core);
+    list(&mut core, t, "~/Notes");
+    let r = invoke(&mut core, t, "1");
+    assert_eq!(r["status"], "done", "{r}");
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    assert_eq!(w.local.lock().unwrap().len(), 0);
+}
+
 #[test]
 fn without_a_local_model() {
     let w = world();

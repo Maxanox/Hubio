@@ -263,6 +263,7 @@ mod tests {
         let prefs = ModelPreferences {
             prefer: Location::Cloud,
             local: false,
+            private_local: false,
         };
         let r = core.handle(Request::SetSettings {
             models: Some(prefs),

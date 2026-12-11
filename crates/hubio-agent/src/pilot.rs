@@ -354,7 +354,10 @@ mod tests {
         assert_eq!(ctx.hub.as_deref(), Some("a"));
         assert_eq!(ctx.exchanges[0].reply, "L'Hôtel Alfama");
         assert_eq!(ctx.exchanges[1].reply, "");
-        assert!(ctx.instructions().contains("(reply not recalled)"));
+        assert_eq!(
+            ctx.messages()[3].joined_text(),
+            crate::machine::REPLY_NOT_RECALLED
+        );
 
         let mut sleep = |_| {};
         let mut p = pilot(Cœur(json!({"hub": null, "exchanges": []})), &mut sleep);

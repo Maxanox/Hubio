@@ -294,6 +294,8 @@ export interface ModelPreferences {
   prefer: "local" | "cloud";
   /** Un modèle local est installé sur la machine. */
   local: boolean;
+  /** Les tâches privées (fichiers personnels) restent sur la machine. */
+  private_local: boolean;
 }
 
 export interface CloudModel {
