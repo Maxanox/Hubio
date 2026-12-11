@@ -102,7 +102,13 @@
 		rafraichir();
 	}
 
+	/** Une app ouverte se rouvre comme partout : dans sa vue d'app seule
+	 *  (« Apps › Notes », /app), ou dans son hub si c'est une vue de hub. Pas
+	 *  par-dessus l'accueil, qui gardait sa barre Hubs | Apps et son basculeur. */
 	async function afficher(w: WindowInfo) {
+		if (w.hub) return void goto(resolve('/hub') + '?id=' + encodeURIComponent(w.hub));
+		if (!w.guest && w.app_id) return void goto(resolve('/app') + '?id=' + encodeURIComponent(w.app_id));
+		// Une app Linux invitée a sa propre fenêtre : le compositeur la passe devant.
 		await shell.focus(w.id).catch((e) => (erreur = (e as Error).message));
 		rafraichir();
 	}
