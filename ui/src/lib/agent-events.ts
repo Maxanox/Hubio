@@ -169,6 +169,8 @@ export interface Thread {
 	since?: number;
 	/** Le dernier modèle qui a répondu dans ce fil. */
 	model?: { model: string; location?: string };
+	/** Pourquoi la tâche a échoué (l'agent a renoncé). */
+	error?: string;
 }
 
 export function newThread(): Thread {
@@ -243,6 +245,7 @@ export function applyEvent(thread: Thread, e: HubioEvent): Thread {
 		thread.model = e.value as Thread['model'];
 		return thread;
 	}
+	if (e.type === 'run_error') thread.error = e.message;
 	switch (e.type) {
 		case 'state_snapshot':
 			thread.state = e.snapshot;

@@ -1097,6 +1097,30 @@ impl Core {
                 self.wake_parent(task, hubio_protocol::model::WakeReason::Done, &summary);
                 Response::ok(self.task(task)?)
             }
+            Request::FailTask {
+                component,
+                task,
+                reason,
+            } => {
+                let component = Self::caller(peer, component)?;
+                let t = self.task(task)?;
+                anyhow::ensure!(
+                    t.agent.as_ref() == Some(&component),
+                    "la tâche {task} n'est pas confiée à {component}"
+                );
+                anyhow::ensure!(
+                    !t.state.is_terminal(),
+                    "la tâche {task} n'est plus en cours"
+                );
+                let reason: String = reason.chars().take(400).collect();
+                self.emit(task, "task_failed", json!({"reason": reason}))?;
+                self.audit(
+                    component.as_str(),
+                    json!({"type": "task_failed", "task": task, "reason": reason}),
+                )?;
+                self.wake_parent(task, hubio_protocol::model::WakeReason::Failed, &reason);
+                Response::ok(self.task(task)?)
+            }
             Request::ListTasks => Response::ok(self.tasks.values().collect::<Vec<_>>()),
             Request::HubHistory { component, task } => {
                 let component = Self::caller(peer, component)?;
@@ -1550,6 +1574,10 @@ impl Core {
                 "est terminé, sans résultat écrit.".to_owned()
             }
             WakeReason::Done => format!("est terminé. Son résultat :\n\n{}", summary.trim()),
+            WakeReason::Failed => format!(
+                "a échoué : {}. Dis-le à l'utilisateur en une phrase, sans relancer le thread.",
+                summary.trim()
+            ),
             WakeReason::Budget => "est arrêté : son budget est épuisé. L'utilisateur peut le \
                  prolonger depuis la liste des threads."
                 .to_owned(),

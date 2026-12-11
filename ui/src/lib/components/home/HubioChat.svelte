@@ -17,6 +17,10 @@
 		since?: number;
 		/** Le modèle qui a répondu, et où il tourne. */
 		model?: { model: string; location?: string };
+		/** Pourquoi la demande a échoué. */
+		error?: string;
+		/** La demande attend que Hubio ait fini la précédente (il les prend une à la fois). */
+		queued?: boolean;
 	}
 </script>
 
@@ -85,7 +89,7 @@
 
 	let inconnue = $state('');
 	/** La demande à laquelle Hubio travaille : le bouton d'envoi devient « arrêter » tant que le champ est vide. */
-	const enCours = $derived(exchanges.findLast((e) => e.working));
+	const enCours = $derived(exchanges.find((e) => e.working && !e.queued));
 
 	// Le champ a le focus : son cadre le montre.
 	let saisieActive = $state(false);
@@ -105,7 +109,7 @@
 		<ol class="echanges">
 			{#each exchanges as ex (ex.task.id)}
 				<li>
-					<Echange {ex} {agentName} {onthread} />
+					<Echange {ex} {agentName} {onthread} {onstop} />
 				</li>
 			{/each}
 		</ol>

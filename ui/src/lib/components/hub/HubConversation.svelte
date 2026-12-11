@@ -98,7 +98,7 @@
 
 	let inconnue = $state('');
 	/** La demande à laquelle Hubio travaille : le bouton d'envoi devient « arrêter » tant que le champ est vide. */
-	const enCours = $derived(exchanges.findLast((e) => e.working));
+	const enCours = $derived(exchanges.find((e) => e.working && !e.queued));
 
 	// Le fil défile jusqu'au dernier message quand il en arrive un.
 	const dernier = $derived(
@@ -178,7 +178,7 @@
 					</p>
 				{/if}
 				{#each exchanges as ex (ex.task.id)}
-					<Echange {ex} {waiting} {accords} {agentName} {onthread} {onresolve} />
+					<Echange {ex} {waiting} {accords} {agentName} {onthread} {onresolve} {onstop} />
 				{/each}
 			</div>
 		</section>

@@ -168,6 +168,14 @@ impl<P: Port> Pilot<'_, P> {
                     queue.push_front(*effect);
                     continue;
                 }
+                Effect::Fail { reason } => {
+                    self.call(Request::FailTask {
+                        component: self.component.clone(),
+                        task,
+                        reason,
+                    })?;
+                    Vec::new()
+                }
                 Effect::Complete { summary } => {
                     self.call(Request::CompleteTask {
                         component: self.component.clone(),

@@ -95,6 +95,21 @@ tourne (événement `model_used` du fil). Le chrono de la ligne d'activité
 part de l'heure que le cœur donne à l'activité en cours (`ts_ms`), pas du
 moment où la page s'affiche.
 
+### Une demande à la fois, et jamais « en cours » pour rien
+
+Un agent mène ses tâches une à la fois, dans l'ordre. Une demande envoyée
+pendant que Hubio travaille (ou attend un accord, une réponse) est donc en
+file d'attente : la conversation le dit (« En file d'attente », avec
+« Retirer »), au lieu d'afficher une seconde activité.
+
+Une boucle d'agent ne reste pas en attente sans que le cœur le sache. Quand
+elle renonce (le modèle ne répond plus après ses réessais, le cœur refuse
+l'appel, trop d'erreurs d'outils de suite), elle le dit : `fail_task` met la
+tâche en échec avec la raison, que la conversation affiche, et l'agent passe
+à la demande suivante. Un thread qui échoue réveille Hubio comme un thread
+qui finit. Avant, la boucle attendait une reprise que rien ne déclenchait :
+la demande restait « en cours » pour toujours et bloquait les suivantes.
+
 ### Une seule conversation, sur tout l'OS
 
 La barre système et la conversation avec Hubio ne sont pas rendues par les

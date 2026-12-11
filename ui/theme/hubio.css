@@ -743,3 +743,21 @@ select.hb-input {
 	border: 0;
 	background: var(--hb-line);
 }
+
+/* Les contrôles ne se sélectionnent pas comme du texte : un clic ou un
+   double-clic sur un bouton, un lien de navigation ou une icône n'y laisse
+   pas de surlignage. Le texte des pages, lui, reste sélectionnable. */
+button,
+a,
+svg,
+img,
+nav,
+header,
+label,
+summary,
+.hb-btn,
+.hb-chip,
+.hb-kbd {
+	-webkit-user-select: none;
+	user-select: none;
+}
