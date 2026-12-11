@@ -3,10 +3,14 @@
 
 use smithay::{
     backend::{allocator::dmabuf::Dmabuf, renderer::utils::on_commit_buffer_handler},
-    delegate_compositor, delegate_data_device, delegate_dmabuf, delegate_output, delegate_seat,
-    delegate_shm, delegate_xdg_decoration, delegate_xdg_shell,
+    delegate_compositor, delegate_data_device, delegate_dmabuf, delegate_output,
+    delegate_pointer_constraints, delegate_presentation, delegate_relative_pointer, delegate_seat,
+    delegate_shm, delegate_viewporter, delegate_xdg_decoration, delegate_xdg_shell,
     desktop::{PopupKind, find_popup_root_surface, get_popup_toplevel_coords},
-    input::{Seat, SeatHandler, SeatState, pointer::CursorImageStatus},
+    input::{
+        Seat, SeatHandler, SeatState,
+        pointer::{CursorImageStatus, PointerHandle},
+    },
     reexports::{
         wayland_protocols::xdg::{
             decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode,
@@ -17,7 +21,7 @@ use smithay::{
             protocol::{wl_buffer, wl_output, wl_seat, wl_surface::WlSurface},
         },
     },
-    utils::Serial,
+    utils::{Logical, Point, Serial},
     wayland::{
         buffer::BufferHandler,
         compositor::{
@@ -26,6 +30,7 @@ use smithay::{
         },
         dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
         output::OutputHandler,
+        pointer_constraints::{PointerConstraintsHandler, with_pointer_constraint},
         selection::{
             SelectionHandler,
             data_device::{
@@ -42,6 +47,41 @@ use smithay::{
 };
 
 use crate::state::{Backend, ClientState, Hubio};
+
+// --- Pour gamescope et les jeux --------------------------------------------------
+//
+// wp_viewporter (mise à l'échelle d'une surface), wp_presentation (quand une
+// image a été affichée), zwp_relative_pointer (déplacements bruts de la
+// souris) et zwp_pointer_constraints (souris capturée pour viser). gamescope
+// refuse de démarrer en fenêtre sans eux.
+
+delegate_viewporter!(Hubio);
+delegate_presentation!(Hubio);
+delegate_relative_pointer!(Hubio);
+delegate_pointer_constraints!(Hubio);
+
+impl PointerConstraintsHandler for Hubio {
+    fn new_constraint(&mut self, surface: &WlSurface, pointer: &PointerHandle<Self>) {
+        // Toutes les fenêtres sont en plein écran : la contrainte s'active dès
+        // que la souris est sur cette surface (sinon, à son arrivée).
+        if pointer.current_focus().as_ref() == Some(surface) {
+            with_pointer_constraint(surface, pointer, |constraint| {
+                if let Some(constraint) = constraint {
+                    constraint.activate();
+                }
+            });
+        }
+    }
+
+    fn cursor_position_hint(
+        &mut self,
+        _surface: &WlSurface,
+        _pointer: &PointerHandle<Self>,
+        _location: Point<f64, Logical>,
+    ) {
+        // Le curseur reste où il était quand la souris a été capturée.
+    }
+}
 
 // --- wl_compositor, wl_shm ------------------------------------------------------
 

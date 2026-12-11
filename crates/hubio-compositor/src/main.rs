@@ -17,6 +17,7 @@ mod cursor;
 mod drm;
 mod handlers;
 mod input;
+mod native;
 mod render;
 mod shell;
 mod state;

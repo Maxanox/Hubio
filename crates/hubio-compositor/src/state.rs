@@ -26,10 +26,14 @@ use smithay::{
         compositor::{CompositorClientState, CompositorState},
         dmabuf::{DmabufGlobal, DmabufState},
         output::OutputManagerState,
+        pointer_constraints::PointerConstraintsState,
+        presentation::PresentationState,
+        relative_pointer::RelativePointerManagerState,
         selection::data_device::DataDeviceState,
         shell::xdg::{XdgShellState, decoration::XdgDecorationState},
         shm::ShmState,
         socket::ListeningSocketSource,
+        viewporter::ViewporterState,
     },
 };
 
@@ -63,6 +67,13 @@ pub struct Hubio {
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Hubio>,
     pub data_device_state: DataDeviceState,
+    // Demandés par gamescope (et utiles aux jeux) : mise à l'échelle des
+    // surfaces, retour de présentation des images, souris relative et
+    // capturée (viser à la souris dans un jeu).
+    pub viewporter_state: ViewporterState,
+    pub presentation_state: PresentationState,
+    pub relative_pointer_state: RelativePointerManagerState,
+    pub pointer_constraints_state: PointerConstraintsState,
     pub seat: Seat<Self>,
     /// Ce que le client sous la souris veut comme curseur.
     pub cursor_status: CursorImageStatus,
@@ -77,6 +88,10 @@ pub struct Hubio {
     pub quit_with_shell: bool,
     /// La socket de contrôle (voir `control.rs`), si elle a pu être ouverte.
     pub control_socket: Option<std::path::PathBuf>,
+    /// Les apps Linux déclarées par le système (voir `native.rs`).
+    pub native_apps: Vec<crate::native::NativeApp>,
+    /// Celles qui tournent.
+    pub native_running: crate::native::Running,
 }
 
 impl Hubio {
@@ -93,6 +108,11 @@ impl Hubio {
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let viewporter_state = ViewporterState::new::<Self>(&dh);
+        // Horloge des instants de présentation : CLOCK_MONOTONIC (1).
+        let presentation_state = PresentationState::new::<Self>(&dh, 1);
+        let relative_pointer_state = RelativePointerManagerState::new::<Self>(&dh);
+        let pointer_constraints_state = PointerConstraintsState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
 
@@ -121,6 +141,10 @@ impl Hubio {
             output_manager_state,
             seat_state,
             data_device_state,
+            viewporter_state,
+            presentation_state,
+            relative_pointer_state,
+            pointer_constraints_state,
             seat,
             cursor_status: CursorImageStatus::default_named(),
             suppressed_keys: Vec::new(),
@@ -129,6 +153,12 @@ impl Hubio {
             shell_pid: None,
             quit_with_shell: args.quit_with_shell,
             control_socket: None,
+            native_apps: args
+                .native_apps
+                .as_deref()
+                .map(crate::native::load_dir)
+                .unwrap_or_default(),
+            native_running: crate::native::Running::default(),
         })
     }
 
@@ -152,6 +182,7 @@ impl Hubio {
         self.space.refresh();
         self.popups.cleanup();
         let _ = self.display_handle.flush_clients();
+        self.native_running.reap();
 
         if let Some(child) = self.shell_child.as_mut()
             && let Ok(Some(status)) = child.try_wait()

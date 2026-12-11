@@ -161,9 +161,18 @@ fn redraw(state: &mut Hubio) {
             false
         }
     };
+    let mut feedback = crate::render::take_feedback(&state.space, &data.output);
     if rendered && let Err(err) = data.backend.submit(Some(&[damage])) {
         tracing::warn!(?err, "affichage de l'image");
     }
+    // Pas d'instant précis dans une fenêtre : l'image est tenue pour affichée
+    // dès qu'elle est envoyée à l'hôte.
+    feedback.presented::<_, smithay::utils::Monotonic>(
+        crate::render::monotonic_now(),
+        smithay::wayland::presentation::Refresh::Unknown,
+        0,
+        smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind::empty(),
+    );
 
     let output = data.output.clone();
     let elapsed = state.start_time.elapsed();

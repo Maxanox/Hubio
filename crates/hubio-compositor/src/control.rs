@@ -10,7 +10,12 @@
 //! → {"op":"focus","id":2}      ← {"ok":true}
 //! → {"op":"close","id":2}      ← {"ok":true}
 //! → {"op":"home"}              ← {"ok":true}
+//! → {"op":"native_apps"}       ← {"ok":true,"apps":[{"id":"com.valvesoftware.Steam","name":"Steam","running":false}]}
+//! → {"op":"launch_native","id":"com.valvesoftware.Steam"}  ← {"ok":true,"pid":1234}
 //! ```
+//!
+//! `launch_native` ne lance qu'une app déclarée par le système (voir
+//! `native.rs`) : la commande vient du fichier de l'app, jamais de la requête.
 //!
 //! La socket est créée en 0600 dans `XDG_RUNTIME_DIR` ; son chemin est donné
 //! aux programmes lancés dans le compositeur par `HUBIO_COMPOSITOR_SOCKET`.
@@ -57,6 +62,15 @@ pub enum ControlRequest {
     Focus { id: u64 },
     Close { id: u64 },
     Home,
+    NativeApps,
+    LaunchNative { id: String },
+}
+
+/// Ce qu'a fait `launch_native`.
+enum Launched {
+    Started(u32),
+    /// Elle tournait déjà : sa fenêtre est revenue devant.
+    Raised,
 }
 
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
@@ -156,7 +170,58 @@ impl Hubio {
                 }
                 None => json!({ "ok": false, "error": format!("fenêtre inconnue : {id}") }),
             },
+            ControlRequest::NativeApps => {
+                let mut apps = Vec::new();
+                for app in self.native_apps.clone() {
+                    let mut value = serde_json::to_value(&app).unwrap_or_default();
+                    value["running"] = json!(self.native_running.is_running(&app.id));
+                    apps.push(value);
+                }
+                json!({ "ok": true, "apps": apps })
+            }
+            ControlRequest::LaunchNative { id } => match self.launch_native(&id) {
+                Ok(Launched::Started(pid)) => json!({ "ok": true, "pid": pid }),
+                Ok(Launched::Raised) => json!({ "ok": true, "already": true }),
+                Err(err) => json!({ "ok": false, "error": err }),
+            },
         }
+    }
+
+    /// Lance une app Linux déclarée par le système. Déjà lancée : on ramène
+    /// sa fenêtre devant plutôt que d'en ouvrir une seconde.
+    fn launch_native(&mut self, id: &str) -> Result<Launched, String> {
+        let app = self
+            .native_apps
+            .iter()
+            .find(|a| a.id == id)
+            .cloned()
+            .ok_or_else(|| format!("app Linux inconnue : {id}"))?;
+        if let Some(pid) = self.native_running.pid(&app.id) {
+            let window = self
+                .space
+                .elements()
+                .rfind(|w| self.window_pid(w) == i32::try_from(pid).ok())
+                .cloned();
+            return match window {
+                Some(window) => {
+                    self.space.raise_element(&window, true);
+                    self.focus_top();
+                    Ok(Launched::Raised)
+                }
+                None => Err(format!("{} démarre déjà", app.name)),
+            };
+        }
+        let mut command = std::process::Command::new(&app.exec[0]);
+        command.args(&app.exec[1..]).envs(&app.env);
+        crate::prepare_child(&mut command, self);
+        command.stdin(std::process::Stdio::null());
+        let child = command
+            .spawn()
+            .map_err(|e| format!("lancement de {} : {e}", app.name))?;
+        let pid = child.id();
+        tracing::info!(%id, pid, "app Linux lancée");
+        self.native_running.push(app.id, child);
+        Ok(Launched::Started(pid))
     }
 
     /// Les fenêtres, de la plus ancienne à la plus récente au premier plan.
@@ -220,6 +285,13 @@ mod tests {
             parse(r#"{"op":"close","id":4}"#),
             ControlRequest::Close { id: 4 }
         );
+        assert_eq!(parse(r#"{"op":"native_apps"}"#), ControlRequest::NativeApps);
+        assert_eq!(
+            parse(r#"{"op":"launch_native","id":"a.b"}"#),
+            ControlRequest::LaunchNative { id: "a.b".into() }
+        );
+        // Pas de commande dans la requête : seul l'identifiant compte.
+        assert!(serde_json::from_str::<ControlRequest>(r#"{"op":"launch_native"}"#).is_err());
         assert!(serde_json::from_str::<ControlRequest>(r#"{"op":"rm"}"#).is_err());
     }
 

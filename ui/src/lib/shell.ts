@@ -44,6 +44,17 @@ export interface SystemInfo {
 	compositor: boolean;
 }
 
+/** Une app Linux livrée avec le système (ex. Steam dans gamescope), que le
+ *  compositeur lance dans sa propre fenêtre. */
+export interface NativeApp {
+	id: string;
+	name: string;
+	description: string;
+	/** `games` pour un lanceur de jeux. */
+	category?: string;
+	running: boolean;
+}
+
 export class ShellError extends Error {}
 
 async function call(action: string, id?: string | number, query = ''): Promise<any> {
@@ -69,6 +80,10 @@ export const shell = {
 		const body = await call('windows');
 		return { available: !!body.available, windows: body.windows ?? [] };
 	},
+	/** Les apps Linux du système (vide hors du compositeur Hubio). */
+	nativeApps: async (): Promise<NativeApp[]> => (await call('native_apps')).result ?? [],
+	/** Lance une app Linux du système par son identifiant. */
+	launchNative: (id: string) => call('launch_native', id),
 	focus: (id: number) => call('focus', id),
 	close: (id: number) => call('close', id),
 	/** Ramène l'accueil devant. */

@@ -8,6 +8,8 @@ Usage : hubio-compositor [options] [-- commande du shell...]
 Options :
   --backend <mode>   auto (défaut), winit (dans une fenêtre) ou drm (écran direct)
   --keep-running     ne pas s'arrêter quand le shell se termine
+  --native-apps <dossier>
+                     apps Linux que le shell peut lancer (un .toml par app)
   -h, --help         afficher cette aide
 
 Raccourcis :
@@ -53,6 +55,8 @@ pub struct Args {
     /// S'arrêter quand le shell se termine (vrai par défaut : systemd relance
     /// alors toute la session proprement).
     pub quit_with_shell: bool,
+    /// Le dossier des apps Linux déclarées par le système (voir `native.rs`).
+    pub native_apps: Option<std::path::PathBuf>,
     /// Le shell à lancer, avec ses arguments.
     pub command: Vec<String>,
 }
@@ -68,6 +72,7 @@ impl Args {
         let mut parsed = Args {
             backend: BackendChoice::Auto,
             quit_with_shell: true,
+            native_apps: None,
             command: Vec::new(),
         };
         let mut args = args.into_iter();
@@ -83,6 +88,10 @@ impl Args {
                         "drm" => BackendChoice::Drm,
                         other => return Err(format!("mode d'affichage inconnu : {other}")),
                     };
+                }
+                "--native-apps" => {
+                    let value = args.next().ok_or("--native-apps attend un dossier")?;
+                    parsed.native_apps = Some(value.into());
                 }
                 "--" => {
                     parsed.command = args.collect();
@@ -118,6 +127,15 @@ mod tests {
         assert_eq!(args.backend, BackendChoice::Auto);
         assert!(args.quit_with_shell);
         assert!(args.command.is_empty());
+        assert!(args.native_apps.is_none());
+        let Parsed::Run(args) = parse(&["--native-apps", "/a", "x"]).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            args.native_apps.as_deref(),
+            Some(std::path::Path::new("/a"))
+        );
+        assert_eq!(args.command, ["x"]);
     }
 
     #[test]
@@ -145,6 +163,7 @@ mod tests {
         assert!(parse(&["--backend"]).is_err());
         assert!(parse(&["--backend", "x11"]).is_err());
         assert!(parse(&["--inconnue"]).is_err());
+        assert!(parse(&["--native-apps"]).is_err());
         assert_eq!(parse(&["-h"]).unwrap(), Parsed::Help);
     }
 

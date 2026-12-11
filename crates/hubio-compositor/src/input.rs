@@ -11,6 +11,7 @@ use smithay::{
         pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
     },
     utils::{Logical, Point, SERIAL_COUNTER},
+    wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint},
 };
 
 use crate::state::{Backend, Hubio};
@@ -69,8 +70,15 @@ impl Hubio {
             InputEvent::Keyboard { event, .. } => self.on_key::<I>(event),
             InputEvent::PointerMotion { event, .. } => {
                 let pointer = self.seat.get_pointer().expect("le siège a une souris");
-                let pos = self.clamp_to_output(pointer.current_location() + event.delta());
-                self.pointer_moved(pos, event.time_msec());
+                // Souris capturée par un jeu : le curseur ne bouge plus, seuls
+                // les déplacements relatifs partent vers l'app.
+                let pos = if self.pointer_locked() {
+                    pointer.current_location()
+                } else {
+                    let pos = self.clamp_to_output(pointer.current_location() + event.delta());
+                    self.pointer_moved(pos, event.time_msec());
+                    pos
+                };
                 let under = self.surface_under(pos);
                 pointer.relative_motion(
                     self,
@@ -218,13 +226,34 @@ impl Hubio {
         let under = self.surface_under(pos);
         pointer.motion(
             self,
-            under,
+            under.clone(),
             &MotionEvent {
                 location: pos,
                 serial: SERIAL_COUNTER.next_serial(),
                 time,
             },
         );
+        // Une contrainte en attente sur la surface sous la souris s'active.
+        if let Some((surface, _)) = under {
+            with_pointer_constraint(&surface, &pointer, |constraint| {
+                if let Some(constraint) = constraint
+                    && !constraint.is_active()
+                {
+                    constraint.activate();
+                }
+            });
+        }
+    }
+
+    /// La surface sous la souris a-t-elle capturé la souris (verrou actif) ?
+    fn pointer_locked(&self) -> bool {
+        let pointer = self.seat.get_pointer().expect("le siège a une souris");
+        let Some(surface) = pointer.current_focus() else {
+            return false;
+        };
+        with_pointer_constraint(&surface, &pointer, |constraint| {
+            constraint.is_some_and(|c| c.is_active() && matches!(&*c, PointerConstraint::Locked(_)))
+        })
     }
 
     fn clamp_to_output(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {

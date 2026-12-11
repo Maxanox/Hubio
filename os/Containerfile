@@ -46,6 +46,23 @@ FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 RUN dnf -y install mesa-dri-drivers mesa-libEGL mesa-libgbm libdrm libinput libseat \
       libwayland-egl libwayland-cursor libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
 
+# Les jeux (étape 0, décision 23, docs/jeux.md) : le son (PipeWire), Vulkan
+# et les bibliothèques 32 bits dont Steam a besoin, gamescope (le compositeur
+# de jeu de Valve, qui apporte son propre XWayland) et Steam. Steam et les
+# règles des manettes (steam-devices) viennent de RPM Fusion nonfree.
+ARG FEDORA_VERSION
+RUN dnf -y install \
+      "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_VERSION}.noarch.rpm" \
+      "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VERSION}.noarch.rpm" \
+ && dnf -y install \
+      pipewire pipewire-pulseaudio pipewire-alsa wireplumber \
+      mesa-vulkan-drivers vulkan-loader \
+      mesa-dri-drivers.i686 mesa-vulkan-drivers.i686 vulkan-loader.i686 mesa-libGL.i686 mesa-libEGL.i686 \
+      gamescope steam steam-devices \
+ && dnf clean all
+# Les apps Linux que le compositeur peut lancer (Steam dans gamescope) : une
+# liste fermée, lue dans /usr/share/hubio/native-apps (copié avec os/files).
+
 # tty1 appartient au compositeur : on y désactive la console texte (kmscon),
 # qui lui disputait l'écran. Elle reste sur tty2 à tty6 (Ctrl+Alt+F2).
 RUN systemctl mask kmsconvt@tty1.service
