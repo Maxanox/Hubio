@@ -301,3 +301,22 @@ barre toujours visible au-dessus des apps (protocole layer-shell).
   plan à approuver sont écrits à la main.
 - Les polices Web (`@font-face`, woff2 servi par `hubio://ui/` ou `hubio://theme/`) se chargent :
   Inter est embarquée, le rendu ne dépend plus des polices de la machine.
+
+### Petites mises en page dans une réponse
+
+Un agent peut illustrer sa réponse par un bloc `<View>` : cartes, chiffres,
+jauges, étapes, badges, schéma de boîtes et de flèches. Ce n'est pas du
+HTML. La liste des balises et de leurs attributs est fermée
+(`ui/src/lib/view.ts`), et c'est l'OS qui les rend avec ses composants
+(`AgentView.svelte`, `AgentDiagram.svelte`) : l'agent ne fournit ni style,
+ni script, ni URL. Une balise inconnue ne rend que son texte, un attribut
+inconnu est ignoré, les nombres sont bornés, et un bloc mal formé ou trop
+gros (80 éléments, 6 niveaux, 12 boîtes) s'affiche en simple texte. Le seul
+clic possible ouvre un objet de l'OS (les pastilles). Le bloc est sorti du
+texte avant le Markdown : il ne passe jamais par un analyseur HTML.
+
+### Les accords de Hubio, dans la conversation
+
+Quand Hubio lui-même attend un accord (créer un hub, un agent…), la demande
+s'affiche dans l'échange, avec Autoriser et Refuser, dans toutes les
+conversations (accueil, conversation dépliée, hub).

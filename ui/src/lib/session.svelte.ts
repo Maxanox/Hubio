@@ -8,7 +8,7 @@
 // conversation : dans l'accueil, dépliée au-dessus de la barre d'intention
 // ailleurs). Un seul sondage du cœur, tenu par le layout (`suivre`).
 
-import { core, type Component, type PendingRequest, type Settings, type Task } from './core.js';
+import { core, type Component, type PendingRequest, type Resolution, type Settings, type Task } from './core.js';
 import { applyEvent, newThread, type Thread } from './agent-events.js';
 import { shell, type SystemInfo } from './shell.js';
 import { memo } from './memo.js';
@@ -218,6 +218,12 @@ class Session {
 	/** Arrête une demande en cours (le bouton stop, « /stop »). */
 	arreter = async (task: number) => {
 		await core.cancelTask(task).catch((e) => (this.erreur = (e as Error).message));
+		await this.rafraichir();
+	};
+
+	/** Donne ou refuse un accord demandé par un agent. */
+	resoudre = async (request: number, decision: Resolution) => {
+		await core.resolve(request, decision).catch((e) => (this.erreur = (e as Error).message));
 		await this.rafraichir();
 	};
 
