@@ -7,6 +7,7 @@
 //! - [`broker`] : le courtier, qui exécute les outils des agents ;
 //! - [`hubs`] : les hubs (lieux de travail), leurs membres, leurs
 //!   tâches et leurs accords « dans ce hub » ;
+//! - [`recent`] : ce que l'utilisateur a ouvert dernièrement (page Home) ;
 //! - [`apps`] : les apps générées par les agents, et l'approbation de leurs droits ;
 //! - [`labels`] : étiquettes `private` / `untrusted`, durcissement, routage ;
 //! - [`models`] : le relais des appels de modèle vers `hubio-modeld` ;
@@ -31,6 +32,7 @@ pub mod journal;
 pub mod labels;
 pub mod models;
 pub mod policy;
+pub mod recent;
 pub mod server;
 pub mod settings;
 pub mod store;
