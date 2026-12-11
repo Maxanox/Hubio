@@ -3,7 +3,9 @@
 	// il supporte un texte encore incomplet, qui arrive par morceaux).
 	import { Streamdown, type Extension } from 'svelte-streamdown';
 	import { DEBUT_OBJET, NOMS, objetAuDebut } from '#lib/objets.js';
+	import { decouperVues, lireVue, texteSeul } from '#lib/view.js';
 	import Objet from './Objet.svelte';
+	import AgentView from './AgentView.svelte';
 
 	/** Pose son numéro sur chaque élément d'une liste ordonnée. */
 	function numeroter(node: HTMLElement) {
@@ -42,7 +44,7 @@
 		`^([ \\t]*(?:(?:[-*+]|\\d+[.)])[ \\t]+)?)(?=<(?:${NOMS.join('|')})\\b)`,
 		'gm'
 	);
-	const contenu = $derived(texte.replace(EN_TETE, '$1\u200B'));
+	const lisible = (md: string) => md.replace(EN_TETE, '$1\u200B');
 
 	// Les objets de l'OS qu'un agent peut citer dans sa réponse : la liste
 	// fermée de #lib/objets.ts, rendue en pastilles. Tout autre nom de
@@ -59,29 +61,47 @@
 			return o ? { type: 'hubio-objet', ...o } : undefined;
 		}
 	};
+
+	// Les petites mises en page (`<View>` de #lib/view.ts) sont sorties du
+	// texte avant le Markdown : elles ne passent jamais par son analyseur.
+	const morceaux = $derived(decouperVues(texte));
 </script>
 
 <div class="reponse-md" use:numeroter>
-	<Streamdown content={contenu} baseTheme="shadcn" static={!streaming} extensions={[objets]}>
-		<!-- Dans une phrase : notre extension. -->
-		{#snippet children({ token })}
-			{#if token.type === 'hubio-objet'}
-				<Objet objet={{ tag: token.tag, id: String(token.id), label: String(token.label ?? '') }} {onthread} />
+	{#each morceaux as m, i (i)}
+		{#if m.type === 'vue'}
+			{@const vue = m.complet ? lireVue(m.source) : undefined}
+			{#if vue}
+				<AgentView noeud={vue} {onthread} />
+			{:else if !m.complet && streaming}
+				<p class="vue-attente"><span class="hb-dots"><i></i><i></i><i></i></span> Mise en page…</p>
+			{:else}
+				<!-- Mal formée ou trop grosse : seulement son texte. -->
+				<p>{texteSeul(m.source)}</p>
 			{/if}
-		{/snippet}
-		<!-- Seule sur sa ligne : une balise est un bloc pour svelte-streamdown.
-		     Un nom hors de la liste ne rend que son texte. -->
-		{#snippet mdx({ token, props, children })}
-			{@const id = typeof props?.id === 'string' || typeof props?.id === 'number' ? String(props.id) : ''}
-			{@const tag = NOMS.find((n) => n === token.tagName)}
-			{#if tag && id}
-				<!-- Pas de paragraphe : dans une puce de liste, la pastille reste sur la ligne de la puce. -->
-				<Objet objet={{ tag, id, label: typeof props?.label === 'string' ? props.label : '' }} {onthread} />
-			{:else if children}
-				{@render children()}
-			{/if}
-		{/snippet}
-	</Streamdown>
+		{:else}
+			<Streamdown content={lisible(m.texte)} baseTheme="shadcn" static={!streaming} extensions={[objets]}>
+				<!-- Dans une phrase : notre extension. -->
+				{#snippet children({ token })}
+					{#if token.type === 'hubio-objet'}
+						<Objet objet={{ tag: token.tag, id: String(token.id), label: String(token.label ?? '') }} {onthread} />
+					{/if}
+				{/snippet}
+				<!-- Seule sur sa ligne : une balise est un bloc pour svelte-streamdown.
+				     Un nom hors de la liste ne rend que son texte. -->
+				{#snippet mdx({ token, props, children })}
+					{@const id = typeof props?.id === 'string' || typeof props?.id === 'number' ? String(props.id) : ''}
+					{@const tag = NOMS.find((n) => n === token.tagName)}
+					{#if tag && id}
+						<!-- Pas de paragraphe : dans une puce de liste, la pastille reste sur la ligne de la puce. -->
+						<Objet objet={{ tag, id, label: typeof props?.label === 'string' ? props.label : '' }} {onthread} />
+					{:else if children}
+						{@render children()}
+					{/if}
+				{/snippet}
+			</Streamdown>
+		{/if}
+	{/each}
 </div>
 
 <style>
@@ -101,6 +121,13 @@
 		content: attr(data-n) '. ';
 		color: var(--hb-text-2);
 		font-variant-numeric: tabular-nums;
+	}
+	.vue-attente {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		color: var(--hb-text-2);
+		font-size: var(--hb-text-sm);
 	}
 	.reponse-md :global(.hb-object p) {
 		display: inline;

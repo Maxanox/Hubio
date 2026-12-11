@@ -6,6 +6,7 @@
 	// Le même rendu à l'accueil, dans un hub et dans la conversation dépliée.
 	import type { PendingRequest, Resolution } from '#lib';
 	import type { Exchange } from './home/HubioChat.svelte';
+	import { session } from '#lib/session.svelte.js';
 	import AccordRow from './hub/AccordRow.svelte';
 	import TodoCard from './TodoCard.svelte';
 	import WakeNote from './WakeNote.svelte';
@@ -18,14 +19,18 @@
 	let {
 		ex,
 		waiting,
-		accords = [],
+		accords,
 		agentName,
 		onthread,
 		onresolve,
 		onstop
 	}: {
 		ex: Exchange;
-		/** Les tâches qui attendent un accord (les accords s'affichent alors sur place). */
+		/**
+		 * Les tâches qui attendent un accord, les accords, et de quoi y répondre :
+		 * ils s'affichent sur place, là où on regarde. Par défaut ceux de la
+		 * session (toute conversation avec Hubio les montre).
+		 */
 		waiting?: Set<number>;
 		accords?: PendingRequest[];
 		agentName: (id?: string) => string | undefined;
@@ -35,7 +40,9 @@
 		onstop?: (task: number) => void;
 	} = $props();
 
-	const attend = $derived(!!waiting?.has(ex.task.id) && !!onresolve);
+	const repondre = $derived(onresolve ?? session.resoudre);
+	const miens = $derived((accords ?? session.pending).filter((a) => a.task === ex.task.id));
+	const attend = $derived((waiting ?? session.attendent).has(ex.task.id) && miens.length > 0);
 </script>
 
 <div class="echange hb-enter">
@@ -59,8 +66,8 @@
 				{#if onstop}<button class="retirer" onclick={() => onstop(ex.task.id)}>Retirer</button>{/if}
 			</p>
 		{:else if attend}
-			{#each accords.filter((a) => a.task === ex.task.id) as a (a.request)}
-				<AccordRow request={a} {agentName} onresolve={onresolve!} onopen={onthread} />
+			{#each miens as a (a.request)}
+				<AccordRow request={a} {agentName} inHub={!!ex.task.hub} onresolve={repondre} onopen={onthread} />
 			{/each}
 		{:else if ex.working && !ex.task.questions?.some((q) => q.choice === undefined)}
 			<Activite label={ex.activity ?? 'Hubio travaille'} since={ex.since} />
