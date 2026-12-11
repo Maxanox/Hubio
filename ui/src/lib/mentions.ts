@@ -14,11 +14,14 @@
 
 import type { Action } from 'svelte/action';
 import { memo } from './memo.js';
+import { COMMANDES } from './commandes.js';
 import { balise, type NomObjet, type ObjetCite } from './objets.js';
 
 export interface Mentionnable extends ObjetCite {
 	/** Ce qui s'affiche à droite : « hub », « thread », « app »… */
 	genre: string;
+	/** Une commande (« /clear ») et non un objet : elle remplace le texte du champ. */
+	commande?: string;
 }
 
 const GENRES: Record<NomObjet, string> = {
@@ -132,6 +135,22 @@ export const mentions: Action<HTMLInputElement, MentionsOptions | undefined> = (
 
 	function suivre() {
 		const avant = champ.value.slice(0, curseur());
+		// « / » en tête du champ : les commandes de la conversation.
+		const c = /^\/([a-zA-Z-]{0,20})$/.exec(champ.value);
+		if (c) {
+			debut = 0;
+			const q = c[1].toLowerCase();
+			propositions = COMMANDES.filter((x) => x.nom.startsWith(q) && x.nom !== q).map((x) => ({
+				tag: 'Hub',
+				id: x.nom,
+				label: '/' + x.nom,
+				genre: x.description,
+				commande: x.nom
+			}));
+			if (propositions.length === 0) return fermer();
+			actif = Math.min(actif, propositions.length - 1);
+			return dessiner();
+		}
 		const m = /(^|\s)@([^\s@]{0,40})$/.exec(avant);
 		if (!m) return fermer();
 		debut = avant.length - m[2].length - 1;
@@ -153,6 +172,13 @@ export const mentions: Action<HTMLInputElement, MentionsOptions | undefined> = (
 	function choisir(i: number) {
 		const p = propositions[i];
 		if (!p || debut < 0) return;
+		if (p.commande) {
+			champ.value = '/' + p.commande;
+			fermer();
+			champ.dispatchEvent(new Event('input', { bubbles: true }));
+			champ.setSelectionRange(champ.value.length, champ.value.length);
+			return;
+		}
 		choisies.set(p.label, { tag: p.tag, id: p.id, label: p.label });
 		const fin = curseur();
 		const pose = '@' + p.label + ' ';

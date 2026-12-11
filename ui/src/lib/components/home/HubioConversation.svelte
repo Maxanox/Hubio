@@ -58,6 +58,8 @@
 	onopen={() => (session.ouverte = true)}
 	onclose={() => (session.ouverte = false)}
 	onpin={() => {}}
+	oncommand={session.commande}
+	onstop={session.arreter}
 	centre={session.centre}
 />
 

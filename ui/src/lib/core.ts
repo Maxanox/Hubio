@@ -330,6 +330,11 @@ export const core = {
       agent ? { description, budget, agent } : { description, budget },
     ),
   cancelTask: (task: number) => call<Task>("cancel_task", { task }),
+  /** Efface une conversation avec Hubio (« /clear ») : celle de l'accueil, ou celle d'un hub. */
+  clearConversation: (hub?: string) =>
+    call<{ before: number }>("clear_conversation", hub ? { hub } : {}),
+  /** Jusqu'à quelle tâche chaque conversation a été effacée (clé vide : l'accueil). */
+  conversationMarks: () => call<Record<string, number>>("conversation_marks"),
   pauseTask: (task: number) => call<Task>("pause_task", { task }),
   resumeTask: (task: number) => call<Task>("resume_task", { task }),
   extendBudget: (task: number, extra: Partial<Budget>) =>

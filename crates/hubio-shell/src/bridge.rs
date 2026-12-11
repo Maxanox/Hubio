@@ -77,6 +77,8 @@ pub const UI_METHODS: &[&str] = &[
     "test_cloud",
     "list_hubs",
     "get_hub",
+    "clear_conversation",
+    "conversation_marks",
     "create_hub",
     "update_hub",
     "delete_hub",

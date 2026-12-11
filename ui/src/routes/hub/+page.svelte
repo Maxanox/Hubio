@@ -12,6 +12,7 @@
 	import { resolve } from '$app/paths';
 	import { parametres, voirThreads } from '#lib/navigation.js';
 	import { memo } from '#lib/memo.js';
+	import { session } from '#lib/session.svelte.js';
 	import { goto } from '$app/navigation';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -159,7 +160,10 @@
 	}
 
 	/** Les échanges montrés (et lus) : les vingt derniers. */
-	const recents = $derived(parts.conversation.slice(-20));
+	const recents = $derived(
+		// Ce que « /clear » a effacé n'est plus montré (le cœur garde la marque).
+		parts.conversation.filter((t) => t.id > (session.marques[id] ?? 0)).slice(-20)
+	);
 	const exchanges: Exchange[] = $derived(
 		recents
 			// Un réveil où Hubio a choisi de se taire n'est plus montré une fois fini.
@@ -169,6 +173,8 @@
 			reply: derniereReponse(fils[t.id]),
 			working: vivante(t),
 			activity: vivante(t) ? activite(fils[t.id]) : undefined,
+			since: fils[t.id]?.since,
+			model: fils[t.id]?.model,
 			threads: tasks.filter((c) => c.parent === t.id),
 			wake: t.wake ? tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
 		}))
@@ -327,6 +333,15 @@
 
 	const resoudre = (request: number, decision: Resolution) =>
 		agir(() => core.resolve(request, decision));
+
+	/** Une commande tapée dans la conversation du hub (#lib/commandes). */
+	function commande(nom: string) {
+		if (nom === 'clear') session.effacer(id);
+		else if (nom === 'stop') {
+			const enCours = exchanges.findLast((e) => e.working);
+			if (enCours) agir(() => core.cancelTask(enCours.task.id));
+		}
+	}
 
 	async function demander(texte: string) {
 		if (!hubio) return;
@@ -867,6 +882,8 @@
 				onopen={ouvrirConversation}
 				onclose={() => (conversationOuverte = false)}
 				onpin={epingler}
+				oncommand={commande}
+				onstop={(t) => agir(() => core.cancelTask(t))}
 				centre={boite}
 			/>
 		</div>

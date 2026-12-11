@@ -42,6 +42,9 @@ class Session {
 	/** La conversation dépliée au-dessus de la barre d'intention (hors de l'accueil). */
 	ouverte = $state(false);
 	erreur = $state('');
+	/** Jusqu'à quelle tâche chaque conversation a été effacée (« /clear ») :
+	 *  clé vide pour l'accueil, sinon l'identifiant du hub. Gardé par le cœur. */
+	marques: Record<string, number> = $state({});
 	/** Le texte en cours de saisie pour Hubio : le même dans tous ses champs. */
 	brouillon = $state('');
 	/** La boîte du contenu de la page (en pixels), où se centre la barre flottante. */
@@ -65,6 +68,7 @@ class Session {
 	demandes = $derived(
 		this.tasks
 			.filter((t) => this.hubio && t.agent === this.hubio.id && !t.hub && t.parent === undefined)
+			.filter((t) => t.id > (this.marques[''] ?? 0))
 			.sort((a, b) => a.id - b.id)
 			.slice(-ECHANGES)
 	);
@@ -77,6 +81,8 @@ class Session {
 				reply: derniereReponse(this.fils[t.id]),
 				working: vivante(t),
 				activity: vivante(t) ? activite(this.fils[t.id]) : undefined,
+				since: this.fils[t.id]?.since,
+				model: this.fils[t.id]?.model,
 				threads: this.tasks.filter((c) => c.parent === t.id),
 				wake: t.wake ? this.tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
 			}))
@@ -117,7 +123,12 @@ class Session {
 	#lecture: Promise<void> | null = null;
 	async #lire() {
 		try {
-			const [t, p] = await Promise.all([core.listTasks(), core.listPending()]);
+			const [t, p, m] = await Promise.all([
+				core.listTasks(),
+				core.listPending(),
+				core.conversationMarks().catch(() => this.marques)
+			]);
+			if (this.#change('marques', m)) this.marques = m;
 			if (this.#change('tasks', t)) this.tasks = memo.tasks = t;
 			if (this.#change('pending', p)) this.pending = memo.pending = p;
 			await this.#lireFils();
@@ -162,6 +173,31 @@ class Session {
 			await this.rafraichir();
 		} catch (e) {
 			this.erreur = (e as Error).message;
+		}
+	};
+
+	/** Arrête une demande en cours (le bouton stop, « /stop »). */
+	arreter = async (task: number) => {
+		await core.cancelTask(task).catch((e) => (this.erreur = (e as Error).message));
+		await this.rafraichir();
+	};
+
+	/** Efface une conversation avec Hubio (« /clear ») : celle de l'accueil, ou celle d'un hub. */
+	effacer = async (hub?: string) => {
+		try {
+			await core.clearConversation(hub);
+			await this.rafraichir();
+		} catch (e) {
+			this.erreur = (e as Error).message;
+		}
+	};
+
+	/** Une commande tapée dans la conversation de l'accueil (#lib/commandes). */
+	commande = (nom: string) => {
+		if (nom === 'clear') this.effacer();
+		else if (nom === 'stop') {
+			const enCours = this.exchanges.findLast((e) => e.working);
+			if (enCours) this.arreter(enCours.task.id);
 		}
 	};
 

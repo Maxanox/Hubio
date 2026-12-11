@@ -13,6 +13,10 @@
 		threads: Task[];
 		/** Un réveil : les threads dont l'activité a fait parler Hubio (pas de demande de l'utilisateur). */
 		wake?: Task[];
+		/** Quand l'activité en cours a commencé (heure du cœur, ms). */
+		since?: number;
+		/** Le modèle qui a répondu, et où il tourne. */
+		model?: { model: string; location?: string };
 	}
 </script>
 
@@ -23,14 +27,10 @@
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import AppIcon from './AppIcon.svelte';
-	import TodoCard from '../TodoCard.svelte';
-	import WakeNote from '../WakeNote.svelte';
-	import ChoiceCard from '../ChoiceCard.svelte';
-	import Activite from '../Activite.svelte';
-	import Reponse from '../Reponse.svelte';
-	import Demande from '../Demande.svelte';
-	import ThreadNote from '../ThreadNote.svelte';
+	import Echange from '../Echange.svelte';
 	import HubioMark from './HubioMark.svelte';
+	import { lireCommande } from '#lib/commandes.js';
+	import SquareIcon from '@lucide/svelte/icons/square';
 	import { ink } from '#lib/palette.js';
 	import Settings2Icon from '@lucide/svelte/icons/settings-2';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
@@ -44,6 +44,8 @@
 		agentName,
 		onsend,
 		onthread,
+		oncommand,
+		onstop,
 		texte = $bindable('')
 	}: {
 		salutation: string;
@@ -56,6 +58,10 @@
 		agentName: (id?: string) => string | undefined;
 		onsend: (text: string) => void;
 		onthread: (id: number) => void;
+		/** Une commande tapée dans le champ (« /clear »). */
+		oncommand: (nom: string) => void;
+		/** Arrêter la demande en cours. */
+		onstop: (task: number) => void;
 		/** Le texte en cours de saisie (le même que dans la conversation des autres pages). */
 		texte?: string;
 	} = $props();
@@ -66,9 +72,20 @@
 		event.preventDefault();
 		const t = texte.trim();
 		if (!t) return;
-		onsend(encoder(t));
+		const c = lireCommande(t);
+		if (c) {
+			inconnue = c.connue ? '' : c.nom;
+			if (c.connue) oncommand(c.nom);
+		} else {
+			inconnue = '';
+			onsend(encoder(t));
+		}
 		texte = '';
 	}
+
+	let inconnue = $state('');
+	/** La demande à laquelle Hubio travaille : le bouton d'envoi devient « arrêter » tant que le champ est vide. */
+	const enCours = $derived(exchanges.findLast((e) => e.working));
 
 	// Le champ a le focus : son cadre le montre.
 	let saisieActive = $state(false);
@@ -87,40 +104,8 @@
 	{#if exchanges.length > 0}
 		<ol class="echanges">
 			{#each exchanges as ex (ex.task.id)}
-				<li class="echange hb-enter">
-					{#if !ex.wake}<p class="demande"><Demande texte={ex.task.description} {onthread} /></p>{/if}
-					<div class="reponse">
-						<HubioMark />
-						<div class="flex min-w-0 flex-1 flex-col gap-2.5">
-							{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
-							{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
-							{#if ex.reply}
-								<Reponse texte={ex.reply} streaming={ex.working} {onthread} />
-							{/if}
-							{#each [ex.task, ...ex.threads] as t (t.id)}
-								{#each t.questions ?? [] as q (q.request)}
-									<ChoiceCard
-										question={q}
-										title={t.id === ex.task.id ? undefined : t.description}
-										frozen={['done', 'cancelled', 'failed'].includes(t.state)}
-									/>
-								{/each}
-							{/each}
-							{#if ex.working && !ex.task.questions?.some((q) => q.choice === undefined)}
-								<Activite label={ex.activity ?? 'Hubio travaille'} />
-							{:else if !ex.reply && ex.task.state === 'failed'}
-								<p class="echec">Hubio n'a pas pu répondre.</p>
-							{/if}
-							{#if ex.threads.length > 0}
-								<!-- Les threads lancés, notés sous la réponse. -->
-								<div class="flex flex-col items-start">
-									{#each ex.threads as t (t.id)}
-										<ThreadNote task={t} agent={agentName(t.agent)} onopen={onthread} />
-									{/each}
-								</div>
-							{/if}
-						</div>
-					</div>
+				<li>
+					<Echange {ex} {agentName} {onthread} />
 				</li>
 			{/each}
 		</ol>
@@ -139,10 +124,17 @@
 				onfocus={() => (saisieActive = true)}
 				onblur={() => (saisieActive = false)}
 			/>
-			<button type="submit" class="envoyer" disabled={!available} aria-label="Envoyer">
-				<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} />
-			</button>
+			{#if enCours && !texte.trim()}
+				<button type="button" class="envoyer" aria-label="Arrêter la réponse" title="Arrêter la réponse" onclick={() => onstop(enCours.task.id)}>
+					<SquareIcon class="size-3.5" color={ink.onLight} fill={ink.onLight} />
+				</button>
+			{:else}
+				<button type="submit" class="envoyer" disabled={!available} aria-label="Envoyer">
+					<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} />
+				</button>
+			{/if}
 		</form>
+		{#if inconnue}<p class="inconnue">Commande inconnue : /{inconnue}. Tape « / » pour voir celles qui existent.</p>{/if}
 
 		<p class="aides">
 			{#if helpers.length > 0}
@@ -182,35 +174,17 @@
 		color: var(--hb-text-2);
 	}
 	.echanges {
+		list-style: none;
+		margin: 0;
+		padding: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 1.75rem;
 	}
-	.echange {
-		display: flex;
-		flex-direction: column;
-		gap: 0.875rem;
-	}
-	.demande {
-		align-self: flex-end;
-		max-width: 80%;
-		padding: 0.5rem 0.875rem;
-		border-radius: var(--hb-radius-lg);
-		background: var(--hb-surface-strong);
-		font-size: var(--hb-text-md);
-		line-height: 1.5;
-		color: var(--hb-text);
-	}
-	.reponse {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.75rem;
-		font-size: var(--hb-text-md);
-		line-height: 1.6;
-		color: var(--hb-text);
-	}
-	.echec {
-		color: var(--hb-danger);
+	.inconnue {
+		margin: 0;
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-3);
 	}
 	.saisie {
 		/* Le menu des mentions (@) se pose au-dessus. */

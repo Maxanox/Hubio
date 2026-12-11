@@ -164,6 +164,11 @@ export interface Thread {
 	messages: Record<string, Message>;
 	toolCalls: Record<string, ToolCall>;
 	approvals: Record<number, Approval>;
+	/** Quand l'activité en cours a commencé (heure du cœur, ms) : le chrono
+	 *  de la conversation part de là, pas du moment où la page s'affiche. */
+	since?: number;
+	/** Le dernier modèle qui a répondu dans ce fil. */
+	model?: { model: string; location?: string };
 }
 
 export function newThread(): Thread {
@@ -231,6 +236,13 @@ function poserTodo(thread: Thread) {
 /** Replie un événement dans le fil (modifie `thread` et le rend). */
 export function applyEvent(thread: Thread, e: HubioEvent): Thread {
 	thread.last = Math.max(thread.last, e.seq);
+	// Tout sauf la suite d'un texte ou d'arguments en cours marque un changement d'activité.
+	if (!['text_message_content', 'tool_call_args', 'state_snapshot', 'state_delta'].includes(e.type))
+		thread.since = e.ts_ms;
+	if (e.type === 'custom' && e.name === 'model_used') {
+		thread.model = e.value as Thread['model'];
+		return thread;
+	}
 	switch (e.type) {
 		case 'state_snapshot':
 			thread.state = e.snapshot;
