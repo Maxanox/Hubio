@@ -91,7 +91,7 @@ impl Core {
     pub(crate) fn ensure_enabled(&self, id: &ComponentId) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.is_enabled(id),
-            "{id} est désactivé : réactive-le depuis la page Composants"
+            "{id} is disabled: turn it back on from the Components page"
         );
         Ok(())
     }
@@ -102,7 +102,7 @@ impl Core {
         if self.disabled.remove(id)
             && let Err(e) = self.save_components_state()
         {
-            eprintln!("hubiod : {STATE_FILE} non écrit : {e:#}");
+            eprintln!("hubiod: {STATE_FILE} not written: {e:#}");
         }
     }
 
@@ -112,7 +112,7 @@ impl Core {
         let state: ComponentsState = match std::fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
                 eprintln!(
-                    "hubiod : {} illisible ({e}) : tout est activé",
+                    "hubiod: {} unreadable ({e}): everything is enabled",
                     path.display()
                 );
                 ComponentsState::default()
@@ -149,7 +149,7 @@ impl Core {
             }
             for tool in tools {
                 if let Err(e) = registry.try_add(Arc::clone(tool)) {
-                    eprintln!("hubiod : outil de {id} écarté : {e}");
+                    eprintln!("hubiod: tool of {id} skipped: {e}");
                 }
             }
         }
@@ -174,7 +174,7 @@ impl Core {
                 .any(|(_, ts)| ts.iter().any(|t| t.name() == name));
             anyhow::ensure!(
                 system.get(name).is_none() && !other,
-                "l'outil {name} existe déjà"
+                "the tool {name} already exists"
             );
         }
         Ok(())
@@ -186,10 +186,10 @@ impl Core {
         id: ComponentId,
         enabled: bool,
     ) -> anyhow::Result<Value> {
-        anyhow::ensure!(self.components.contains_key(&id), "composant {id} inconnu");
+        anyhow::ensure!(self.components.contains_key(&id), "unknown component {id}");
         anyhow::ensure!(
             enabled || id.as_str() != NATIVE_AGENT,
-            "Hubio, l'agent natif, ne se désactive pas : il tient l'accueil"
+            "Hubio, the native agent, can't be disabled: it runs the home screen"
         );
         let changed = if enabled {
             self.disabled.remove(&id)
@@ -255,7 +255,7 @@ impl Core {
         let m = self
             .components
             .get(id)
-            .ok_or_else(|| anyhow::anyhow!("composant {id} inconnu"))?;
+            .ok_or_else(|| anyhow::anyhow!("unknown component {id}"))?;
         let origin = self.origin_of(id);
         let enabled = self.is_enabled(id);
         let mut view = json!({
@@ -285,7 +285,7 @@ impl Core {
                 view["runtime"] = json!(if hubio_wasm::Runtime::is_wasm(m) {
                     "wasm"
                 } else {
-                    "autre"
+                    "other"
                 });
             }
             Kind::Agent => {
@@ -360,16 +360,16 @@ impl Core {
         let sandbox = match &self.sandbox_spec {
             Some(spec) => match spec.strip_prefix("sandboxd:") {
                 Some(socket) => json!({"state": probe(Path::new(socket)), "detail": socket}),
-                None => json!({"state": "running", "detail": format!("{spec}, dans le cœur")}),
+                None => json!({"state": "running", "detail": format!("{spec}, in the core")}),
             },
             None => json!({"state": "not_configured", "detail": "hubiod --sandbox"}),
         };
         json!([
-            {"id": "hubiod", "name": "Cœur", "role": "capabilities, tâches, audit, outils",
+            {"id": "hubiod", "name": "Core", "role": "capabilities, tasks, audit, tools",
              "state": "running", "detail": format!("version {}", env!("CARGO_PKG_VERSION"))},
-            {"id": "hubio-modeld", "name": "Modèles", "role": "appels de modèle des agents (local ou nuage)",
+            {"id": "hubio-modeld", "name": "Models", "role": "agents' model calls (local or cloud)",
              "state": modeld["state"], "detail": modeld["detail"]},
-            {"id": "hubio-agent-sandboxd", "name": "Bac à sable", "role": "shell isolé des agents (shell_exec)",
+            {"id": "hubio-agent-sandboxd", "name": "Sandbox", "role": "agents' isolated shell (shell_exec)",
              "state": sandbox["state"], "detail": sandbox["detail"]},
         ])
     }
@@ -393,7 +393,7 @@ impl Core {
             }
             match self.load_service_dir(&entry.path()) {
                 Ok(_) => n += 1,
-                Err(e) => eprintln!("hubiod : service {name} écarté : {e:#}"),
+                Err(e) => eprintln!("hubiod: service {name} skipped: {e:#}"),
             }
         }
         self.user_services = Some(dir);
@@ -403,15 +403,15 @@ impl Core {
     /// Charge un service depuis son dossier (dans celui de l'utilisateur).
     fn load_service_dir(&mut self, path: &Path) -> anyhow::Result<ComponentId> {
         let m = Manifest::from_path(path.join("hubio.toml"))?;
-        anyhow::ensure!(m.kind == Kind::Service, "ce n'est pas un service");
+        anyhow::ensure!(m.kind == Kind::Service, "it isn't a service");
         anyhow::ensure!(
             path.file_name().and_then(|n| n.to_str()) == Some(m.id.as_str()),
-            "le dossier doit s'appeler {}",
+            "the folder must be named {}",
             m.id
         );
         anyhow::ensure!(
             !self.components.contains_key(&m.id),
-            "l'id {} existe déjà",
+            "the id {} already exists",
             m.id
         );
         if hubio_wasm::Runtime::is_wasm(&m) {
@@ -434,7 +434,7 @@ impl Core {
         };
         dir.clone().ok_or_else(|| {
             anyhow::anyhow!(
-                "pas de dossier pour les {}s de l'utilisateur (hubiod {option})",
+                "no folder for the user's {}s (hubiod {option})",
                 kind_label(kind)
             )
         })
@@ -447,7 +447,7 @@ impl Core {
         let home = self
             .home_dir
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("pas de dossier personnel (hubiod --home)"))?;
+            .ok_or_else(|| anyhow::anyhow!("no home folder (hubiod --home)"))?;
         let home = home.canonicalize()?;
         let path = home
             .join(rel.relative())
@@ -455,9 +455,9 @@ impl Core {
             .map_err(|e| anyhow::anyhow!("{source} : {e}"))?;
         anyhow::ensure!(
             path.starts_with(&home),
-            "{source} sort du dossier personnel"
+            "{source} is outside the home folder"
         );
-        anyhow::ensure!(path.is_dir(), "{source} n'est pas un dossier");
+        anyhow::ensure!(path.is_dir(), "{source} is not a folder");
         Ok(path)
     }
 
@@ -497,7 +497,7 @@ impl Core {
         let dir = self.user_dir_for(manifest.kind)?;
         anyhow::ensure!(
             !dir.starts_with(&src),
-            "{source} contient le dossier des composants : choisis le dossier du composant"
+            "{source} contains the components folder: pick the component's own folder"
         );
         // Ce qui démarre : un agent installé est déclaratif (ses
         // instructions en Markdown, lancées par hubio-agent-run), jamais un
@@ -505,7 +505,7 @@ impl Core {
         if manifest.kind == Kind::Agent {
             anyhow::ensure!(
                 manifest.entry.ends_with(".md"),
-                "un agent installé doit être déclaratif (entry = \"AGENTS.md\"), et non {}",
+                "an installed agent must be declarative (entry = \"AGENTS.md\"), not {}",
                 manifest.entry
             );
         }
@@ -515,29 +515,29 @@ impl Core {
             manifest.web_start().is_some()
                 || hubio_tools::HomePath::parse(&format!("~/{}", manifest.entry)).is_ok()
                     && src.join(&manifest.entry).is_file(),
-            "{source} : le fichier d'entrée {} manque",
+            "{source}: the entry file {} is missing",
             manifest.entry
         );
         let previous = self.components.get(&id).cloned();
         if let Some(old) = &previous {
             match self.origin_of(&id) {
                 Origin::System => {
-                    anyhow::bail!("{id} est un composant du système : il ne se remplace pas")
+                    anyhow::bail!("{id} is a system component: it can't be replaced")
                 }
                 Origin::User => anyhow::bail!(
-                    "{id} a été créé par toi : un composant installé ne le remplace pas"
+                    "{id} was made by you: an installed component doesn't replace it"
                 ),
                 Origin::External => {}
             }
             anyhow::ensure!(
                 old.kind == manifest.kind,
-                "{id} est déjà installé comme {} (et non {})",
+                "{id} is already installed as {} (not {})",
                 kind_label(old.kind),
                 kind_label(manifest.kind)
             );
             anyhow::ensure!(
                 manifest.version > old.version,
-                "{id} est déjà en version {} : la mise à jour doit avoir une version plus grande (et non {})",
+                "{id} is already at version {}: the update must have a higher version (not {})",
                 old.version,
                 manifest.version
             );
@@ -546,7 +546,7 @@ impl Core {
         let target = dir.join(id.as_str());
         anyhow::ensure!(
             previous.is_some() || !target.exists(),
-            "{} existe déjà sans être chargé : retire-le d'abord",
+            "{} already exists without being loaded: remove it first",
             target.display()
         );
         let tmp = dir.join(format!(".{id}.install"));
@@ -707,10 +707,10 @@ impl Core {
     ) -> anyhow::Result<Value> {
         let (manifest, pending) = self
             .pending_update(&id)
-            .ok_or_else(|| anyhow::anyhow!("aucune mise à jour de {id} n'attend ton accord"))?;
+            .ok_or_else(|| anyhow::anyhow!("no update of {id} is waiting for your approval"))?;
         anyhow::ensure!(
             manifest.version.to_string() == version,
-            "la mise à jour de {id} en attente est maintenant la v{} : relis ses droits",
+            "the pending update of {id} is now v{}: review its rights again",
             manifest.version
         );
         let previous = self.components.get(&id).cloned();
@@ -728,7 +728,7 @@ impl Core {
             previous
                 .as_ref()
                 .is_some_and(|old| old.kind == manifest.kind && manifest.version > old.version),
-            "la version en attente de {id} ne remplace plus la version installée"
+            "the pending version of {id} no longer replaces the installed version"
         );
         if manifest.kind == Kind::Service && hubio_wasm::Runtime::is_wasm(&manifest) {
             if self.wasm.is_none() {
@@ -765,11 +765,11 @@ impl Core {
         let m = self
             .components
             .get(&id)
-            .ok_or_else(|| anyhow::anyhow!("composant {id} inconnu"))?
+            .ok_or_else(|| anyhow::anyhow!("unknown component {id}"))?
             .clone();
         anyhow::ensure!(
             self.origin_of(&id) != Origin::System,
-            "{id} est un composant du système : il ne se supprime pas (on peut le désactiver)"
+            "{id} is a system component: it can't be deleted (it can be disabled)"
         );
         let pending = self.pending_dir(&id);
         let out = match m.kind {
@@ -817,22 +817,22 @@ pub(crate) fn privilege_changes(old: &Manifest, new: &Manifest) -> Vec<String> {
         .collect();
     for p in &new.provides {
         if p.starts_with("tool:") && !old.provides.contains(p) {
-            out.push(format!("nouvel outil {}", &p["tool:".len()..]));
+            out.push(format!("new tool {}", &p["tool:".len()..]));
         }
     }
     if let (Some(a), Some(b)) = (&old.agent, &new.agent) {
         if a.plan != b.plan && a.plan == "always" {
-            out.push(format!("plan : {} → {}", a.plan, b.plan));
+            out.push(format!("plan: {} → {}", a.plan, b.plan));
         }
         if !a.tools.is_empty() && b.tools.is_empty() {
-            out.push("outils : tous ceux que ses droits permettent".into());
+            out.push("tools: all those its rights allow".into());
         }
         for t in b
             .tools
             .iter()
             .filter(|t| !a.tools.is_empty() && !a.tools.contains(t))
         {
-            out.push(format!("outil {t}"));
+            out.push(format!("tool {t}"));
         }
         let (la, lb) = (&a.limits, &b.limits);
         let higher = |x: u64, y: u64| x != 0 && (y == 0 || y > x);
@@ -841,10 +841,10 @@ pub(crate) fn privilege_changes(old: &Manifest, new: &Manifest) -> Vec<String> {
             || higher(la.tokens, lb.tokens)
             || higher(la.wall_ms, lb.wall_ms)
         {
-            out.push("limites plus hautes".into());
+            out.push("higher limits".into());
         }
     } else if old.agent.is_none() != new.agent.is_none() {
-        out.push("table [agent] changée".into());
+        out.push("[agent] table changed".into());
     }
     out
 }
@@ -855,7 +855,7 @@ pub(crate) fn privilege_changes(old: &Manifest, new: &Manifest) -> Vec<String> {
 fn copy_tree(src: &Path, dst: &Path, budget: &mut (usize, u64)) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     budget.0 += 1;
-    anyhow::ensure!(budget.0 <= MAX_FILES, "plus de {MAX_FILES} fichiers");
+    anyhow::ensure!(budget.0 <= MAX_FILES, "more than {MAX_FILES} files");
     std::fs::create_dir_all(dst)?;
     // Droits fixés par le cœur, pas ceux de la source : le groupe hubio
     // (shell, agents) lit, seul le cœur écrit.
@@ -867,7 +867,7 @@ fn copy_tree(src: &Path, dst: &Path, budget: &mut (usize, u64)) -> anyhow::Resul
         let to = dst.join(entry.file_name());
         if meta.file_type().is_symlink() {
             anyhow::bail!(
-                "{} : les liens symboliques sont refusés",
+                "{}: symbolic links are refused",
                 entry.path().display()
             );
         } else if meta.is_dir() {
@@ -875,8 +875,8 @@ fn copy_tree(src: &Path, dst: &Path, budget: &mut (usize, u64)) -> anyhow::Resul
         } else if meta.is_file() {
             budget.0 += 1;
             budget.1 += meta.len();
-            anyhow::ensure!(budget.0 <= MAX_FILES, "plus de {MAX_FILES} fichiers");
-            anyhow::ensure!(budget.1 <= MAX_BYTES, "plus de 64 Mio");
+            anyhow::ensure!(budget.0 <= MAX_FILES, "more than {MAX_FILES} files");
+            anyhow::ensure!(budget.1 <= MAX_BYTES, "more than 64 MiB");
             std::fs::copy(entry.path(), &to)?;
             std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o640))?;
         }
@@ -1050,12 +1050,12 @@ mod tests {
             &mut core,
             json!({"method": "create_task", "params": {"description": "Ranger", "budget": 5, "agent": "org.hubio.file-sorter"}}),
         );
-        assert!(e.contains("désactivé"), "{e}");
+        assert!(e.contains("disabled"), "{e}");
         let e = err(
             &mut core,
             json!({"method": "set_component_enabled", "params": {"id": NATIVE_AGENT, "enabled": false}}),
         );
-        assert!(e.contains("ne se désactive pas"), "{e}");
+        assert!(e.contains("can't be disabled"), "{e}");
     }
 
     #[test]
@@ -1082,14 +1082,14 @@ mod tests {
             &mut core,
             json!({"method": "update_agent", "params": {"id": "org.example.jokes", "agent": {"name": "X", "instructions": "y", "tools": [], "capabilities": []}}}),
         );
-        assert!(e.contains("autre source"), "{e}");
+        assert!(e.contains("another source"), "{e}");
 
         // Même version : refusée ; plus grande : mise à jour.
         let e = err(
             &mut core,
             json!({"method": "install_component", "params": {"source": "~/Téléchargements/jokes"}}),
         );
-        assert!(e.contains("version plus grande"), "{e}");
+        assert!(e.contains("higher version"), "{e}");
         source(&f, "Téléchargements/jokes", &agent_toml("0.2.0"));
         let v = ok(
             &mut core,
@@ -1181,7 +1181,7 @@ mod tests {
             &mut core,
             json!({"method": "resolve_component_update", "params": {"id": "org.example.jokes", "version": "0.3.0", "approve": true}}),
         );
-        assert!(e.contains("aucune mise à jour"), "{e}");
+        assert!(e.contains("no update"), "{e}");
 
         // Proposée de nouveau, puis acceptée : la 0.3.0 est en place.
         ok(
@@ -1212,7 +1212,7 @@ mod tests {
             Manifest::from_toml(&old).unwrap(),
             Manifest::from_toml(&new).unwrap(),
         );
-        assert_eq!(privilege_changes(&old, &new), ["plan : always → never"]);
+        assert_eq!(privilege_changes(&old, &new), ["plan: always → never"]);
 
         // Supprimé : la mise à jour en attente part avec lui.
         source(&f, "jokes", &with_caps("0.5.0", r#""fs:~/Downloads:read""#));
@@ -1241,12 +1241,12 @@ mod tests {
             &mut core,
             json!({"method": "install_component", "params": {"source": "~/faux"}}),
         );
-        assert!(e.contains("système"), "{e}");
+        assert!(e.contains("system"), "{e}");
         let e = err(
             &mut core,
             json!({"method": "delete_component", "params": {"id": "org.hubio.text-tools"}}),
         );
-        assert!(e.contains("système"), "{e}");
+        assert!(e.contains("system"), "{e}");
         // Un agent installé est déclaratif, jamais un exécutable.
         source(
             &f,
@@ -1258,7 +1258,7 @@ mod tests {
             &mut core,
             json!({"method": "install_component", "params": {"source": "~/bin"}}),
         );
-        assert!(e.contains("déclaratif"), "{e}");
+        assert!(e.contains("declarative"), "{e}");
         // Hors du dossier personnel : refusé.
         let e = err(
             &mut core,
@@ -1367,7 +1367,7 @@ mod tests {
             &mut core,
             json!({"method": "install_component", "params": {"source": "~/svc"}}),
         );
-        assert!(e.contains("existe déjà"), "{e}");
+        assert!(e.contains("already exists"), "{e}");
         assert!(!f.user.join("services/org.example.text").exists());
         let o = ok(&mut core, json!({"method": "components_overview"}));
         assert!(find(&o, "org.example.text").is_none());
@@ -1381,7 +1381,7 @@ mod tests {
             &mut core,
             json!({"method": "install_component", "params": {"source": "~/svc"}}),
         );
-        assert!(e.contains("existe déjà"), "{e}");
+        assert!(e.contains("already exists"), "{e}");
     }
 
     /// Un agent qui détient `component:*:disable` passe par l'outil, avec
@@ -1444,6 +1444,6 @@ mod tests {
                    "arguments": {"component": "org.hubio.notes"}, "reason": "x"}}),
         )
         .expect_err("désactivé");
-        assert!(e.contains("désactivé"), "{e}");
+        assert!(e.contains("disabled"), "{e}");
     }
 }

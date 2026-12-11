@@ -117,7 +117,7 @@ impl AuditLog {
 
 #[derive(Debug, thiserror::Error)]
 pub enum VerifyError {
-    #[error("ligne {line} : {msg}")]
+    #[error("line {line}: {msg}")]
     Broken { line: usize, msg: String },
 }
 
@@ -137,13 +137,13 @@ pub fn verify(path: impl AsRef<Path>) -> anyhow::Result<Vec<Entry>> {
         };
         let entry: Entry = serde_json::from_str(&line).map_err(|e| broken(&e.to_string()))?;
         if entry.prev != prev {
-            return Err(broken("le champ prev ne suit pas l'entrée précédente").into());
+            return Err(broken("the prev field doesn't follow the previous entry").into());
         }
         if entry.digest() != entry.hash {
-            return Err(broken("l'empreinte ne correspond pas au contenu").into());
+            return Err(broken("the hash doesn't match the content").into());
         }
         if entry.seq != entries.len() as u64 {
-            return Err(broken("numéro de séquence inattendu").into());
+            return Err(broken("unexpected sequence number").into());
         }
         prev = entry.hash.clone();
         entries.push(entry);

@@ -70,17 +70,17 @@ pub struct AppGrants(BTreeMap<ComponentId, Vec<Capability>>);
 /// l'utilisateur (l'accueil la montre avant l'approbation).
 pub fn describe_capability(c: &Capability) -> String {
     match (c.kind(), c.action()) {
-        ("fs", "list") => format!("voir la liste des fichiers de {}", c.scope()),
-        ("fs", "read") => format!("lire les fichiers de {} (et y chercher)", c.scope()),
-        ("fs", "write") => format!("créer et modifier des fichiers dans {}", c.scope()),
-        ("fs", "delete") => format!("mettre des fichiers de {} à la corbeille", c.scope()),
-        ("fs", "move") => format!("déplacer des fichiers de {}", c.scope()),
-        ("tool", "invoke") => format!("utiliser l'outil {} d'un composant", c.scope()),
-        ("system", "read") => "voir l'état de la machine (batterie, réseau)".into(),
-        ("task", "read") => "voir les threads et leur état".into(),
-        ("ui", "open") => "ouvrir sa fenêtre".into(),
+        ("fs", "list") => format!("see the list of files in {}", c.scope()),
+        ("fs", "read") => format!("read the files in {} (and search them)", c.scope()),
+        ("fs", "write") => format!("create and edit files in {}", c.scope()),
+        ("fs", "delete") => format!("move files in {} to the trash", c.scope()),
+        ("fs", "move") => format!("move files in {}", c.scope()),
+        ("tool", "invoke") => format!("use the {} tool of a component", c.scope()),
+        ("system", "read") => "see the machine's status (battery, network)".into(),
+        ("task", "read") => "see the threads and their state".into(),
+        ("ui", "open") => "open its window".into(),
         ("web", "browse") => format!(
-            "ouvrir les pages de {} et de ses sous-domaines ; ces pages chargent images, scripts, vidéos et cadres depuis n'importe quel site https",
+            "open the pages of {} and its subdomains; these pages load images, scripts, videos and frames from any https site",
             c.scope()
         ),
         _ => c.to_string(),
@@ -108,13 +108,13 @@ impl Core {
             match Manifest::from_path(&path) {
                 Ok(m) if m.id.as_str() != name || m.kind != Kind::App => {
                     eprintln!(
-                        "hubiod : {} écarté : pas une app nommée {name}",
+                        "hubiod: {} skipped: not an app named {name}",
                         path.display()
                     );
                 }
                 Ok(m) if self.components.contains_key(&m.id) => {
                     eprintln!(
-                        "hubiod : {} écarté : l'id {} existe déjà",
+                        "hubiod: {} skipped: the id {} already exists",
                         path.display(),
                         m.id
                     );
@@ -124,12 +124,12 @@ impl Core {
                     self.register(m);
                     n += 1;
                 }
-                Err(e) => eprintln!("hubiod : {} écarté : {e}", path.display()),
+                Err(e) => eprintln!("hubiod: {} skipped: {e}", path.display()),
             }
         }
         self.app_grants = match std::fs::read_to_string(dir.join(GRANTS)) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                eprintln!("hubiod : {GRANTS} illisible ({e}) : aucune app approuvée");
+                eprintln!("hubiod: {GRANTS} unreadable ({e}): no app approved");
                 AppGrants::default()
             }),
             Err(_) => AppGrants::default(),
@@ -140,7 +140,7 @@ impl Core {
 
     fn apps_dir(&self) -> anyhow::Result<PathBuf> {
         self.user_apps.clone().ok_or_else(|| {
-            anyhow::anyhow!("pas de dossier pour les apps générées (hubiod --user-apps)")
+            anyhow::anyhow!("no folder for generated apps (hubiod --user-apps)")
         })
     }
 
@@ -156,7 +156,7 @@ impl Core {
         self.components
             .get(id)
             .filter(|m| m.kind == Kind::App)
-            .ok_or_else(|| anyhow::anyhow!("app {id} inconnue"))
+            .ok_or_else(|| anyhow::anyhow!("unknown app {id}"))
     }
 
     fn save_grants(&self) -> anyhow::Result<()> {
@@ -253,7 +253,7 @@ impl Core {
         let manifest = self.app_manifest(&id)?.clone();
         anyhow::ensure!(
             self.is_user_app(&id),
-            "{id} est une app du système : ses droits viennent avec elle"
+            "{id} is a system app: its rights come with it"
         );
         self.app_grants
             .0
@@ -269,7 +269,7 @@ impl Core {
     /// `revoke_app` : retire les droits d'une app générée.
     pub(crate) fn revoke_app(&mut self, peer: &Peer, id: ComponentId) -> anyhow::Result<Value> {
         let manifest = self.app_manifest(&id)?.clone();
-        anyhow::ensure!(self.is_user_app(&id), "{id} est une app du système");
+        anyhow::ensure!(self.is_user_app(&id), "{id} is a system app");
         self.app_grants.0.remove(&id);
         self.save_grants()?;
         self.audit(Self::actor(peer), json!({"type": "app_revoked", "app": id}))?;
@@ -281,7 +281,7 @@ impl Core {
         self.app_manifest(&id)?;
         anyhow::ensure!(
             self.is_user_app(&id),
-            "{id} est une app du système : elle ne se supprime pas"
+            "{id} is a system app: it can't be deleted"
         );
         if let Some(path) = self.component_dirs.remove(&id) {
             std::fs::remove_dir_all(&path)?;
@@ -300,7 +300,7 @@ impl Core {
         let manifest = self.app_manifest(id)?;
         anyhow::ensure!(
             self.is_enabled(id),
-            "l'app {id} est désactivée : réactive-la depuis la page Composants"
+            "the app {id} is disabled: turn it back on from the Components page"
         );
         Ok(json!({
             "app": id,
@@ -312,11 +312,11 @@ impl Core {
     }
 
     fn app_holds(&self, app: &ComponentId, wanted: &Capability) -> anyhow::Result<()> {
-        anyhow::ensure!(self.is_enabled(app), "l'app {app} est désactivée");
+        anyhow::ensure!(self.is_enabled(app), "the app {app} is disabled");
         let granted = self.app_granted(app);
         anyhow::ensure!(
             granted.iter().any(|g| g.covers(wanted)),
-            "l'app {app} n'a pas le droit {wanted} ({}){}",
+            "the app {app} doesn't have the right {wanted} ({}){}",
             describe_capability(wanted),
             if self.is_user_app(app)
                 && !self
@@ -325,9 +325,9 @@ impl Core {
                     .iter()
                     .any(|c| c.covers(wanted))
             {
-                " : il n'est pas dans son manifeste"
+                ": it isn't in its manifest"
             } else if self.is_user_app(app) {
-                " : approuve ses droits depuis l'accueil"
+                ": approve its rights from the home screen"
             } else {
                 ""
             }
@@ -369,7 +369,7 @@ impl Core {
                 .find(|r| r.decision == Decision::Deny && r.capability.covers(c))
             {
                 anyhow::bail!(
-                    "{c} refusé par la règle de l'utilisateur {}",
+                    "{c} denied by the user's rule {}",
                     rule.capability
                 );
             }
@@ -398,7 +398,7 @@ impl Core {
                     t.as_ref(),
                     actions
                         .iter()
-                        .map(|a| format!("{kind}:~/<dossier>:{a}"))
+                        .map(|a| format!("{kind}:~/<folder>:{a}"))
                         .collect(),
                 )
             })
@@ -415,7 +415,7 @@ impl Core {
                             t.invoke_capability()
                                 .map(ToString::to_string)
                                 .unwrap_or_default(),
-                            "fs:~/<dossier>:<action lue ou écrite par l'outil>".into(),
+                            "fs:~/<folder>:<action read or written by the tool>".into(),
                         ],
                     )
                 }),
@@ -429,14 +429,14 @@ impl Core {
         json!({
             "tools": tools,
             "capabilities": {
-                "fs:~/<dossier>:list": "lister un dossier (fs_list)",
-                "fs:~/<dossier>:read": "lire les fichiers du dossier, chercher par nom, connaître un fichier (fs_read, fs_search, fs_stat)",
-                "fs:~/<dossier>:write": "créer des fichiers et dossiers (fs_write, fs_mkdir), remplacer un fichier en gardant sa version précédente (fs_save)",
-                "fs:~/<dossier>:move": "déplacer ou renommer (fs_move, avec write sur le dossier d'arrivée)",
-                "fs:~/<dossier>:delete": "mettre à la corbeille (fs_trash, réversible)",
-                "tool:<id du composant>/<outil>:invoke": "appeler un outil d'un composant (ex. tool:org.hubio.text-tools/text_stats:invoke), avec les droits fs qu'il exige",
-                "system:status:read": "store battery et network du SDK",
-                "task:*:read": "store threads du SDK",
+                "fs:~/<folder>:list": "list a folder (fs_list)",
+                "fs:~/<folder>:read": "read the folder's files, search by name, inspect a file (fs_read, fs_search, fs_stat)",
+                "fs:~/<folder>:write": "create files and folders (fs_write, fs_mkdir), replace a file while keeping its previous version (fs_save)",
+                "fs:~/<folder>:move": "move or rename (fs_move, with write on the destination folder)",
+                "fs:~/<folder>:delete": "move to the trash (fs_trash, reversible)",
+                "tool:<component id>/<tool>:invoke": "call a component's tool (e.g. tool:org.hubio.text-tools/text_stats:invoke), with the fs rights it requires",
+                "system:status:read": "the SDK's battery and network stores",
+                "task:*:read": "the SDK's threads store",
             },
             "apps": apps,
         })
@@ -468,7 +468,7 @@ impl Core {
                 if !self.is_user_app(&id) || self.origin_of(&id) == crate::agents::Origin::External
                 {
                     return Err(ToolError::Invalid(format!(
-                        "{id} n'est pas une app générée : on ne peut que la réécrire si elle l'est"
+                        "{id} is not a generated app: only generated apps can be rewritten"
                     )));
                 }
                 let old = self.app_manifest(&id).map_err(invalid)?;
@@ -536,9 +536,9 @@ impl Core {
                 "approved": approved || rights.is_empty(),
                 "rights": rights,
                 "next": if approved || rights.is_empty() {
-                    "L'app est dans l'accueil, prête à ouvrir."
+                    "The app is on the home screen, ready to open."
                 } else {
-                    "L'app est dans l'accueil. L'utilisateur doit approuver ses droits avant qu'elle reçoive des données."
+                    "The app is on the home screen. The user must approve its rights before it gets any data."
                 },
             })
             .to_string(),
@@ -551,7 +551,7 @@ impl Core {
     /// (lister, lire, écrire, déplacer, mettre à la corbeille), les outils
     /// des composants WASM, l'état de la machine, les threads.
     pub(crate) fn check_app_capabilities(&self, caps: &[Capability]) -> anyhow::Result<()> {
-        anyhow::ensure!(caps.len() <= 24, "trop de droits (24 au plus)");
+        anyhow::ensure!(caps.len() <= 24, "too many rights (24 at most)");
         for c in caps {
             match (c.kind(), c.action()) {
                 ("ui", "open") if c.to_string() == WINDOW => {}
@@ -571,16 +571,16 @@ impl Core {
                         .find(|t| t.invoke_capability() == Some(c))
                         .ok_or_else(|| {
                             anyhow::anyhow!(
-                                "{c} : pas un outil de composant (forme tool:<id du composant>/<outil>:invoke) ; voir app_catalog"
+                                "{c}: not a component tool (form tool:<component id>/<tool>:invoke); see app_catalog"
                             )
                         })?;
                     anyhow::ensure!(
                         t.visible_to(caps),
-                        "{c} : l'outil lit ou écrit des fichiers ; ajoute les droits fs qu'il lui faut"
+                        "{c}: the tool reads or writes files; add the fs rights it needs"
                     );
                 }
                 _ => anyhow::bail!(
-                    "{c} : une app ne peut pas demander ce droit (permis : fs:~/…:list|read|write|move|delete, tool:<id du composant>/<outil>:invoke, system:status:read, task:*:read)"
+                    "{c}: an app can't ask for this right (allowed: fs:~/…:list|read|write|move|delete, tool:<component id>/<tool>:invoke, system:status:read, task:*:read)"
                 ),
             }
         }
@@ -605,8 +605,8 @@ fn write_app(
     let tmp = dir.join(format!(".{}.tmp", manifest.id));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
-    let header = "# App générée par un agent, écrite par le cœur Hubio (app_create).\n\
-                  # Ses droits ne valent qu'une fois approuvés par l'utilisateur.\n";
+    let header = "# App generated by an agent, written by the Hubio core (app_create).\n\
+                  # Its rights only count once approved by the user.\n";
     std::fs::write(
         tmp.join("hubio.toml"),
         format!("{header}{}", toml::to_string(manifest)?),
@@ -614,7 +614,7 @@ fn write_app(
     std::fs::write(tmp.join(META), serde_json::to_vec_pretty(meta)?)?;
     for f in &draft.files {
         check_path(&f.path).map_err(|e| anyhow::anyhow!(e.to_string()))?;
-        anyhow::ensure!(f.path != META, "{META} est écrit par le cœur");
+        anyhow::ensure!(f.path != META, "{META} is written by the core");
         let path = tmp.join(&f.path);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -755,7 +755,7 @@ mod tests {
             "fs_list",
             json!({"dir": "~/Downloads"}),
         );
-        assert!(r.error.unwrap().contains("approuve"), "message clair");
+        assert!(r.error.unwrap().contains("approve"), "message clair");
         let r = call(
             &mut f.core,
             json!({"method": "app_tasks", "params": {"app": "user.mon-tableau-de-bord"}}),
@@ -1115,7 +1115,7 @@ mod tests {
             "fs_write",
             json!({"path": "~/Documents/c.md", "content": "c"}),
         );
-        assert!(r.error.unwrap().contains("règle"));
+        assert!(r.error.unwrap().contains("rule"));
         assert!(!f.home.path().join("Documents/c.md").exists());
 
         // Tout est audité, refus compris.

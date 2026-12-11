@@ -560,7 +560,7 @@ impl ModeldClient {
         let mut answer = String::new();
         anyhow::ensure!(
             self.reader.read_line(&mut answer)? > 0,
-            "hubio-modeld a fermé la connexion"
+            "hubio-modeld closed the connection"
         );
         Ok(serde_json::from_str(&answer)?)
     }
@@ -573,12 +573,12 @@ impl ModeldClient {
         timeout: Duration,
     ) -> anyhow::Result<T> {
         let mut client = Self::connect(socket, timeout)
-            .map_err(|e| anyhow::anyhow!("hubio-modeld injoignable : {e}"))?;
+            .map_err(|e| anyhow::anyhow!("hubio-modeld unreachable: {e}"))?;
         let response = client.call(request)?;
         if !response.ok {
             anyhow::bail!(
                 "{}",
-                response.error.unwrap_or_else(|| "erreur inconnue".into())
+                response.error.unwrap_or_else(|| "unknown error".into())
             );
         }
         Ok(serde_json::from_value(
@@ -591,12 +591,12 @@ impl ModeldClient {
     pub fn chat(socket: impl AsRef<Path>, request: &ChatRequest) -> Result<ChatReply, ModelError> {
         let timeout = Duration::from_millis(u64::from(request.timeout_ms) + 5_000);
         let mut client = Self::connect(socket, timeout)
-            .map_err(|e| ModelError::before_send(format!("hubio-modeld injoignable : {e}")))?;
+            .map_err(|e| ModelError::before_send(format!("hubio-modeld unreachable: {e}")))?;
         let response = client
             .call(&ModeldRequest::Chat(request.clone()))
             .map_err(|e| ModelError {
                 retryable: true,
-                detail: format!("échange avec hubio-modeld interrompu : {e}"),
+                detail: format!("exchange with hubio-modeld interrupted: {e}"),
                 // On ne sait pas : compter comme envoyé, par prudence.
                 sent: true,
                 usage: None,
@@ -605,10 +605,10 @@ impl ModeldClient {
         let result = response.result.unwrap_or(Value::Null);
         if response.ok {
             serde_json::from_value(result)
-                .map_err(|e| ModelError::before_send(format!("réponse illisible : {e}")))
+                .map_err(|e| ModelError::before_send(format!("unreadable answer: {e}")))
         } else {
             Err(serde_json::from_value(result).unwrap_or_else(|_| {
-                ModelError::before_send(response.error.unwrap_or_else(|| "erreur inconnue".into()))
+                ModelError::before_send(response.error.unwrap_or_else(|| "unknown error".into()))
             }))
         }
     }

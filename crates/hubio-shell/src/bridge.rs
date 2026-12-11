@@ -1068,7 +1068,7 @@ mod tests {
         let b = Bridge::for_app("org.hubio.hello", repo.join("components"), None).unwrap();
         assert_eq!(
             b.window_identity(),
-            ("Bonjour Hubio".to_owned(), "org.hubio.hello".to_owned())
+            ("Hello Hubio".to_owned(), "org.hubio.hello".to_owned())
         );
         assert_eq!(
             b.handle("hubio://app/org.hubio.hello/index.html").status,
@@ -1363,7 +1363,7 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         assert!(matches!(
             &opened[..],
             [crate::session::ViewCommand::Open(v)]
-                if v.url == "hubio://app/org.hubio.hello/index.html" && v.title == "Bonjour Hubio"
+                if v.url == "hubio://app/org.hubio.hello/index.html" && v.title == "Hello Hubio"
         ));
         let w = json(&b.handle("hubio://shell/windows"));
         assert_eq!(w["windows"][1]["app_id"], "org.hubio.hello");
@@ -1440,7 +1440,7 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
             "%7B%22path%22%3A%22~%2FDocuments%2FNotes%2Fa.md%22%2C%22content%22%3A%22%23%20A%22%7D";
         let r = notes.handle(&format!("hubio://api/fs_write?params={write}"));
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-        // Bonjour Hubio n'a pas le droit d'écrire dans les notes.
+        // Hello Hubio n'a pas le droit d'écrire dans les notes.
         let r = hello.handle(&format!("hubio://api/fs_write?params={write}"));
         assert_eq!(r.status, 422, "{}", String::from_utf8_lossy(&r.body));
         // L'audit nomme l'app qui a écrit.

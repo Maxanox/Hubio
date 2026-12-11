@@ -86,7 +86,7 @@ impl Journal {
         std::fs::create_dir_all(dir.join("blobs"))?;
         let key = load_or_create_key(&dir)?;
         let cipher = XChaCha20Poly1305::new_from_slice(&key)
-            .map_err(|_| anyhow::anyhow!("clé du journal invalide"))?;
+            .map_err(|_| anyhow::anyhow!("invalid journal key"))?;
 
         let mut replay = Replay {
             events: Vec::new(),
@@ -105,7 +105,7 @@ impl Journal {
                 match serde_json::from_str::<TaskEvent>(&line) {
                     Ok(event) => replay.events.push(event),
                     Err(e) => {
-                        eprintln!("hubiod : {} : ligne ignorée ({e})", path.display());
+                        eprintln!("hubiod: {}: line ignored ({e})", path.display());
                         replay.skipped += 1;
                     }
                 }
@@ -164,10 +164,10 @@ impl Journal {
                 if !path.exists() {
                     let mut nonce = [0u8; NONCE_LEN];
                     getrandom::fill(&mut nonce)
-                        .map_err(|e| anyhow::anyhow!("aléa indisponible : {e}"))?;
+                        .map_err(|e| anyhow::anyhow!("randomness unavailable: {e}"))?;
                     let sealed = cipher
                         .encrypt(XNonce::from_slice(&nonce), text.as_bytes())
-                        .map_err(|_| anyhow::anyhow!("chiffrement impossible"))?;
+                        .map_err(|_| anyhow::anyhow!("encryption failed"))?;
                     let tmp = path.with_extension("tmp");
                     let mut file = OpenOptions::new()
                         .create(true)
@@ -244,7 +244,7 @@ fn load_or_create_key(dir: &Path) -> anyhow::Result<[u8; 32]> {
     let path = credential.unwrap_or_else(|| dir.join("journal.key"));
     if !path.exists() {
         let mut key = [0u8; 32];
-        getrandom::fill(&mut key).map_err(|e| anyhow::anyhow!("aléa indisponible : {e}"))?;
+        getrandom::fill(&mut key).map_err(|e| anyhow::anyhow!("randomness unavailable: {e}"))?;
         let mut file = OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -258,7 +258,7 @@ fn load_or_create_key(dir: &Path) -> anyhow::Result<[u8; 32]> {
     bytes
         .as_slice()
         .try_into()
-        .map_err(|_| anyhow::anyhow!("{} : la clé doit faire 32 octets", path.display()))
+        .map_err(|_| anyhow::anyhow!("{}: the key must be 32 bytes", path.display()))
 }
 
 fn purge_blobs(dir: &Path, retention: Duration) -> anyhow::Result<()> {

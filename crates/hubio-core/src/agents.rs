@@ -136,8 +136,8 @@ fn write_agent(dir: &Path, manifest: &Manifest, instructions: &str) -> anyhow::R
     let tmp = dir.join(format!(".{}.tmp", manifest.id));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
-    let header = "# Agent de l'utilisateur, écrit par le cœur Hubio (create_agent).\n\
-                  # Modifiable depuis l'interface : ce fichier sera réécrit.\n";
+    let header = "# User agent, written by the Hubio core (create_agent).\n\
+                  # Editable from the interface: this file will be rewritten.\n";
     std::fs::write(
         tmp.join("hubio.toml"),
         format!("{header}{}", toml::to_string(manifest)?),
@@ -175,27 +175,27 @@ impl Core {
             match Manifest::from_path(&path) {
                 Ok(m) if m.id.as_str() != name => {
                     eprintln!(
-                        "hubiod : {} écarté : le dossier doit s'appeler {}",
+                        "hubiod: {} skipped: the folder must be named {}",
                         path.display(),
                         m.id
                     );
                 }
                 Ok(m) if self.components.contains_key(&m.id) => {
                     eprintln!(
-                        "hubiod : {} écarté : l'id {} existe déjà",
+                        "hubiod: {} skipped: the id {} already exists",
                         path.display(),
                         m.id
                     );
                 }
                 Ok(m) if m.kind != Kind::Agent => {
-                    eprintln!("hubiod : {} écarté : ce n'est pas un agent", path.display());
+                    eprintln!("hubiod: {} skipped: it isn't an agent", path.display());
                 }
                 Ok(m) => {
                     self.component_dirs.insert(m.id.clone(), entry.path());
                     self.register(m);
                     n += 1;
                 }
-                Err(e) => eprintln!("hubiod : {} écarté : {e}", path.display()),
+                Err(e) => eprintln!("hubiod: {} skipped: {e}", path.display()),
             }
         }
         self.user_agents = Some(dir);
@@ -211,7 +211,7 @@ impl Core {
         let manifest = self
             .components
             .get(id)
-            .ok_or_else(|| anyhow::anyhow!("composant {id} inconnu"))?;
+            .ok_or_else(|| anyhow::anyhow!("unknown component {id}"))?;
         let instructions = match (manifest.agent.is_some(), self.component_dirs.get(id)) {
             (true, Some(dir)) => std::fs::read_to_string(dir.join(&manifest.entry)).ok(),
             _ => None,
@@ -263,28 +263,28 @@ impl Core {
 
     /// Vérifie ce que l'utilisateur a composé, au-delà du manifeste.
     fn check_draft(&self, draft: &AgentDraft) -> anyhow::Result<()> {
-        anyhow::ensure!(!draft.name.trim().is_empty(), "l'agent n'a pas de nom");
+        anyhow::ensure!(!draft.name.trim().is_empty(), "the agent has no name");
         anyhow::ensure!(
             draft.name.chars().count() <= 60,
-            "nom trop long (60 caractères au plus)"
+            "name too long (60 characters at most)"
         );
         anyhow::ensure!(
             !draft.instructions.trim().is_empty(),
-            "l'agent n'a pas d'instructions"
+            "the agent has no instructions"
         );
         anyhow::ensure!(
             draft.instructions.len() <= MAX_INSTRUCTIONS,
-            "instructions trop longues (64 Kio au plus)"
+            "instructions too long (64 KiB at most)"
         );
         for tool in &draft.tools {
             let t = self
                 .broker
                 .registry
                 .get(tool.trim())
-                .ok_or_else(|| anyhow::anyhow!("outil inconnu : {tool}"))?;
+                .ok_or_else(|| anyhow::anyhow!("unknown tool: {tool}"))?;
             anyhow::ensure!(
                 t.visible_to(&draft.capabilities),
-                "l'outil {tool} demande des droits {} ({}) que l'agent n'a pas",
+                "the tool {tool} needs {} rights ({}) that the agent doesn't have",
                 t.needs().0,
                 t.needs().1.join(", ")
             );
@@ -317,7 +317,7 @@ impl Core {
     fn user_dir(&self) -> anyhow::Result<PathBuf> {
         self.user_agents.clone().ok_or_else(|| {
             anyhow::anyhow!(
-                "pas de dossier pour les agents de l'utilisateur (hubiod --user-agents)"
+                "no folder for the user's agents (hubiod --user-agents)"
             )
         })
     }
@@ -326,12 +326,12 @@ impl Core {
         let manifest = self
             .components
             .get(id)
-            .ok_or_else(|| anyhow::anyhow!("composant {id} inconnu"))?;
+            .ok_or_else(|| anyhow::anyhow!("unknown component {id}"))?;
         match self.origin(id) {
             Origin::User => {}
-            Origin::System => anyhow::bail!("{id} est un agent du système : il ne se modifie pas"),
+            Origin::System => anyhow::bail!("{id} is a system agent: it can't be edited"),
             Origin::External => anyhow::bail!(
-                "{id} a été installé depuis une autre source : il se met à jour en réinstallant une version plus grande"
+                "{id} was installed from another source: it's updated by installing a higher version"
             ),
         }
         Ok(manifest)
@@ -386,10 +386,10 @@ impl Core {
     }
 
     pub(crate) fn delete_agent(&mut self, peer: &Peer, id: ComponentId) -> anyhow::Result<Value> {
-        anyhow::ensure!(self.components.contains_key(&id), "composant {id} inconnu");
+        anyhow::ensure!(self.components.contains_key(&id), "unknown component {id}");
         match self.origin(&id) {
             Origin::System => {
-                anyhow::bail!("{id} est un agent du système : il ne se modifie pas")
+                anyhow::bail!("{id} is a system agent: it can't be edited")
             }
             // Un agent installé se supprime, mais ne s'édite pas ici : il se
             // met à jour en réinstallant une version plus grande.
@@ -402,7 +402,7 @@ impl Core {
             .count();
         anyhow::ensure!(
             active == 0,
-            "{id} a {active} tâche(s) en cours : arrête-les d'abord"
+            "{id} has {active} running task(s): stop them first"
         );
         let pending = self.pending_dir(&id);
         if let Some(path) = self.component_dirs.remove(&id) {
@@ -532,7 +532,7 @@ mod tests {
             &mut c,
             json!({"method": "delete_agent", "params": {"id": "user.resume-de-dossier"}}),
         );
-        assert!(e.contains("en cours"), "{e}");
+        assert!(e.contains("running"), "{e}");
         ok(
             &mut c,
             json!({"method": "cancel_task", "params": {"task": t["id"]}}),
@@ -577,12 +577,12 @@ mod tests {
             &mut c,
             json!({"method": "update_agent", "params": {"id": "org.hubio.file-sorter", "agent": draft("x")}}),
         );
-        assert!(e.contains("système"), "{e}");
+        assert!(e.contains("system"), "{e}");
         let e = err(
             &mut c,
             json!({"method": "delete_agent", "params": {"id": "org.hubio.file-sorter"}}),
         );
-        assert!(e.contains("système"), "{e}");
+        assert!(e.contains("system"), "{e}");
         assert!(
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../components/org.hubio.file-sorter")
@@ -608,7 +608,7 @@ mod tests {
                 &mut c,
                 json!({"method": "create_agent", "params": {"agent": d}})
             )
-            .contains("inconnu")
+            .contains("unknown")
         );
         let mut d = draft("Mauvais palier");
         d["tier"] = json!("geant");

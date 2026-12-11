@@ -144,7 +144,7 @@ impl Policy {
             return Verdict {
                 decision: Decision::Deny,
                 reason: format!(
-                    "{requested} n'est pas déclarée dans le hubio.toml de {}",
+                    "{requested} is not declared in the hubio.toml of {}",
                     manifest.id
                 ),
             };
@@ -159,7 +159,7 @@ impl Policy {
         if let Some(rule) = strictest {
             return Verdict {
                 decision: rule.decision,
-                reason: format!("règle utilisateur {}", rule.capability),
+                reason: format!("user rule {}", rule.capability),
             };
         }
         // Choisir le nuage (`prefer = "cloud"`, page Réglages ou `[models]`)
@@ -169,12 +169,12 @@ impl Policy {
         if self.models.prefer == Location::Cloud && *requested == cloud_invoke() {
             return Verdict {
                 decision: Decision::Allow,
-                reason: "réglage : modèles dans le nuage préférés".into(),
+                reason: "setting: cloud models preferred".into(),
             };
         }
         Verdict {
             decision: default_for(requested),
-            reason: format!("défaut pour l'action « {} »", requested.action()),
+            reason: format!("default for the action “{}”", requested.action()),
         }
     }
 }
@@ -254,7 +254,7 @@ mod tests {
             );
             let v = p.evaluate(&m, &cap("fs:~/Downloads/private/a.pdf:move"));
             assert_eq!(v.decision, Decision::Deny);
-            assert_eq!(v.reason, "règle utilisateur fs:~/Downloads/private:move");
+            assert_eq!(v.reason, "user rule fs:~/Downloads/private:move");
         }
     }
 

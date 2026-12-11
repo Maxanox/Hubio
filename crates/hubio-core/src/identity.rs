@@ -74,7 +74,7 @@ impl std::str::FromStr for IdentityMode {
         match s {
             "peercred" => Ok(Self::Peercred),
             "declared" => Ok(Self::Declared),
-            other => anyhow::bail!("mode d'identité inconnu : {other} (peercred ou declared)"),
+            other => anyhow::bail!("unknown identity mode: {other} (peercred or declared)"),
         }
     }
 }
@@ -99,10 +99,10 @@ fn identify_pid(pid: i32, proc: &Path) -> anyhow::Result<Peer> {
     let dir = proc.join(pid.to_string());
     let started = start_time(&dir)?;
     let cgroup = std::fs::read_to_string(dir.join("cgroup"))
-        .map_err(|e| anyhow::anyhow!("cgroup du processus {pid} illisible : {e}"))?;
+        .map_err(|e| anyhow::anyhow!("cgroup of process {pid} unreadable: {e}"))?;
     anyhow::ensure!(
         start_time(&dir)? == started,
-        "le processus {pid} a changé pendant son identification"
+        "process {pid} changed during its identification"
     );
     peer_from_cgroup(&cgroup)
 }
@@ -132,11 +132,11 @@ fn start_time(dir: &Path) -> anyhow::Result<u64> {
     let rest = stat
         .rsplit_once(')')
         .map(|(_, rest)| rest)
-        .ok_or_else(|| anyhow::anyhow!("/proc/<pid>/stat illisible"))?;
+        .ok_or_else(|| anyhow::anyhow!("/proc/<pid>/stat unreadable"))?;
     rest.split_whitespace()
         .nth(19)
         .and_then(|f| f.parse().ok())
-        .ok_or_else(|| anyhow::anyhow!("/proc/<pid>/stat : heure de démarrage absente"))
+        .ok_or_else(|| anyhow::anyhow!("/proc/<pid>/stat: start time missing"))
 }
 
 /// Le rôle qui correspond au contenu de `/proc/<pid>/cgroup` (cgroups v2 :
@@ -146,11 +146,11 @@ pub fn peer_from_cgroup(cgroup: &str) -> anyhow::Result<Peer> {
     let path = cgroup
         .lines()
         .find_map(|line| line.strip_prefix("0::"))
-        .ok_or_else(|| anyhow::anyhow!("pas de cgroup v2 pour l'appelant"))?;
+        .ok_or_else(|| anyhow::anyhow!("no cgroup v2 for the caller"))?;
     let unit = path
         .rsplit('/')
         .find(|c| c.ends_with(UNIT_SUFFIX))
-        .ok_or_else(|| anyhow::anyhow!("appelant hors de toute unité systemd ({path})"))?;
+        .ok_or_else(|| anyhow::anyhow!("caller outside any systemd unit ({path})"))?;
     if unit == SHELL_UNIT {
         return Ok(Peer::User);
     }
@@ -160,10 +160,10 @@ pub fn peer_from_cgroup(cgroup: &str) -> anyhow::Result<Peer> {
     {
         let id: ComponentId = id
             .parse()
-            .map_err(|e| anyhow::anyhow!("unité {unit} : identifiant d'agent invalide : {e}"))?;
+            .map_err(|e| anyhow::anyhow!("unit {unit}: invalid agent identifier: {e}"))?;
         return Ok(Peer::Agent(id));
     }
-    anyhow::bail!("appelant non reconnu : unité {unit}")
+    anyhow::bail!("unrecognized caller: unit {unit}")
 }
 
 #[cfg(test)]
