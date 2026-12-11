@@ -85,7 +85,8 @@
 			<span class="nom app">{app.name}</span>
 		{:else if section}
 			<nav class="sections" aria-label="Main pages" use:glisse={{ actif: 'a.actif', cle: 'sections' }}>
-				<a href={resolve('/')} class={[section === 'hubs' && 'actif']}>Hubs</a>
+				<a href={resolve('/')} class={[section === 'home' && 'actif']}>Home</a>
+				<a href={resolve('/hubs')} class={[section === 'hubs' && 'actif']}>Hubs</a>
 				<a href={resolve('/apps')} class={[section === 'apps' && 'actif']}>Apps</a>
 				<a href={resolve('/games')} class={[section === 'games' && 'actif']}>Games</a>
 				<a href={resolve('/store')} class={[section === 'store' && 'actif']}>Store</a>
