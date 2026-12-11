@@ -7,13 +7,18 @@
 # les adresses hubio:// de Hubio.
 id = "com.youtube.web"
 name = "YouTube"
-version = "0.2.0"
+version = "0.3.0"
 kind = "app"
 entry = "https://www.youtube.com/"
 capabilities = [
   "web:youtube.com:browse",      # pages, consentement (consent.youtube.com)
   "web:ytimg.com:browse",        # scripts, styles, miniatures
   "web:ggpht.com:browse",        # avatars des chaînes
+  "web:yt3.googleusercontent.com:browse", # avatars des chaînes (résultats de recherche)
+  "web:encrypted-tbn0.gstatic.com:browse", # vignettes des résultats
+  "web:encrypted-tbn1.gstatic.com:browse",
+  "web:encrypted-tbn2.gstatic.com:browse",
+  "web:encrypted-tbn3.gstatic.com:browse",
   "web:googlevideo.com:browse",  # flux vidéo
   "web:www.gstatic.com:browse",  # scripts partagés de Google
   "web:fonts.gstatic.com:browse",
