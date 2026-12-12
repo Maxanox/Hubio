@@ -21,7 +21,7 @@
 	<ul class="journal">
 		{#each entries as e (e.seq)}
 			<li>
-				<span class="seq">{e.seq}</span>
+				<span class="seq">{e.seq < 0 ? '' : e.seq}</span>
 				<span class="acteur">{e.actor}</span>
 				<span class="type">{e.event.type}</span>
 				<span class="detail">{describe(e)}</span>

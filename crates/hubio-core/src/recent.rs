@@ -86,6 +86,8 @@ impl Core {
         }
         self.recent.note(kind, id, now_ms());
         self.save_recent()?;
+        // La ligne de temps garde chaque ouverture (`timeline.rs`).
+        self.note_moment(kind, id);
         Ok(json!({"noted": true}))
     }
 

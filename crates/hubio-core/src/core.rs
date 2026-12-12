@@ -542,7 +542,10 @@ impl Core {
         // catalogue est à revoir avant la prochaine (`catalog.rs`).
         if !matches!(
             request,
-            Request::Search { .. } | Request::OsSearch { .. } | Request::OsRelated { .. }
+            Request::Search { .. }
+                | Request::OsSearch { .. }
+                | Request::OsRelated { .. }
+                | Request::OsTimeline { .. }
         ) {
             self.index.catalog.dirty = true;
         }
@@ -1396,6 +1399,29 @@ impl Core {
                 hub,
                 limit,
             } => Response::ok(self.os_search(&query, kinds, hub.map(|h| h.to_string()), limit)?),
+            Request::OsTimeline {
+                query,
+                from_ms,
+                to_ms,
+                types,
+                actor,
+                thread,
+                hub,
+                limit,
+            } => {
+                let tasks = thread.map(|t| self.thread_ids(t)).unwrap_or_default();
+                Response::ok(self.os_timeline(&crate::timeline::TimelineQuery {
+                    query,
+                    from_ms,
+                    to_ms,
+                    types,
+                    actor,
+                    tasks,
+                    hub: hub.map(|h| h.to_string()),
+                    target: None,
+                    limit,
+                })?)
+            }
             Request::OsRelated {
                 reference,
                 rel,

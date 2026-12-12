@@ -254,6 +254,7 @@ impl Registry {
         registry.add(Arc::new(os::OsSearch));
         registry.add(Arc::new(os::OsRelated));
         registry.add(Arc::new(os::OsOpen));
+        registry.add(Arc::new(os::OsTimeline));
         for tool in shell::tools() {
             registry.add(tool);
         }

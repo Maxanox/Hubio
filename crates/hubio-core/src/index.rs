@@ -123,6 +123,7 @@ fn prepare(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     crate::catalog::prepare(conn)?;
     crate::content::prepare(conn)?;
+    crate::timeline::prepare(conn)?;
     // Le fil des fichiers écrit dans la même base : on attend son tour.
     conn.busy_timeout(Duration::from_secs(10))?;
     Ok(())
@@ -284,6 +285,14 @@ impl Core {
         }
         // Le catalogue aussi : un thread trop vieux n'y garde pas son titre.
         self.refresh_catalog_now();
+        // La ligne de temps : rattrapée sur le journal d'audit, et sans les
+        // ouvertures trop vieilles.
+        if let Err(e) = self
+            .refresh_timeline()
+            .and_then(|()| self.purge_moments(retention))
+        {
+            eprintln!("hubiod: timeline not brought up to date: {e:#}");
+        }
     }
 
     fn catch_up_index(&mut self) -> anyhow::Result<()> {

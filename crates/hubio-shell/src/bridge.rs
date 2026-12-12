@@ -88,6 +88,7 @@ pub const UI_METHODS: &[&str] = &[
     "search",
     "os_search",
     "os_related",
+    "os_timeline",
     "list_hubs",
     "get_hub",
     "clear_conversation",

@@ -234,6 +234,7 @@ impl Core {
                 self.journal.purge(history.retention())?;
                 self.index.purge(history.retention())?;
                 self.refresh_catalog_now();
+                self.purge_moments(history.retention())?;
                 self.audit(
                     actor,
                     json!({"type": "history_changed", "keep_days": history.keep_days, "before": before.keep_days}),
