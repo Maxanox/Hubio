@@ -18,6 +18,12 @@ use crate::{Labels, Tool, ToolContext, ToolEffect, ToolError, ToolRun, parse, sc
 pub const AGENTS_TOOL: &str = "agents_list";
 /// Lancer une tâche fille confiée à un autre agent.
 pub const DELEGATE_TOOL: &str = "task_delegate";
+/// Ce que fournit l'agent généraliste (`provides`) : celui qu'un
+/// orchestrateur lance quand aucun agent précis ne convient. `agents_list`
+/// le marque `"default": true`.
+pub const GENERAL_TASK: &str = "task:general";
+/// L'agent généraliste du système, le seul marqué `default`.
+pub const GENERAL_AGENT: &str = "org.hubio.general-agent";
 
 /// Ne rien dire à l'utilisateur après un réveil par un thread.
 pub const SKIP_TOOL: &str = "reply_skip";
@@ -51,11 +57,16 @@ pub struct Delegate {
     /// Maximum number of actions (20 by default, 50 at most).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<u32>,
+    /// Only when your task is in no hub: the hub the thread works in (e.g. a hub you just created for this request). Leave it out otherwise: the thread works in your task's hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
 }
 
 impl Delegate {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
-        let d: Delegate = parse(args)?;
+        let mut d: Delegate = parse(args)?;
+        // Le hub approuvé (`hub:<id>:attach`) est celui où le thread démarre.
+        d.hub = d.hub.map(|h| h.trim().to_owned()).filter(|h| !h.is_empty());
         if d.description.trim().is_empty() {
             return Err(ToolError::Invalid("the description is empty".into()));
         }
@@ -149,7 +160,7 @@ impl Tool for AgentsList {
         AGENTS_TOOL
     }
     fn description(&self) -> &'static str {
-        "Lists the agents a task can be assigned to: identifier, name, what they can do."
+        "Lists the agents a task can be assigned to: identifier, name, what they can do. The one marked default (the general agent) takes any request no other agent covers."
     }
     fn input_schema(&self) -> Value {
         schema_of::<NoArgs>()
@@ -290,7 +301,7 @@ impl Tool for TaskDelegate {
         DELEGATE_TOOL
     }
     fn description(&self) -> &'static str {
-        "Starts a thread: a new task assigned to another agent, which carries it out on its own (with its own rights and the user's approvals). Returns the thread's number."
+        "Starts a thread: a new task assigned to another agent, which carries it out on its own (with its own rights and the user's approvals). It works in your task's hub; when your task is in no hub, `hub` starts it in a hub (after the user's approval). Returns the thread's number."
     }
     fn input_schema(&self) -> Value {
         schema_of::<Delegate>()
@@ -303,9 +314,14 @@ impl Tool for TaskDelegate {
     }
     fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
         let d = Delegate::parse(args)?;
-        Capability::new("task", &d.agent, "delegate")
-            .map(|c| vec![c])
-            .map_err(|e| ToolError::Invalid(e.to_string()))
+        let invalid = |e: hubio_manifest::CapabilityError| ToolError::Invalid(e.to_string());
+        let mut caps = vec![Capability::new("task", &d.agent, "delegate").map_err(invalid)?];
+        // Lancer le thread dans un hub, c'est l'y rattacher : le même droit
+        // que `hub_attach_task` (la politique le demande à chaque fois).
+        if let Some(hub) = &d.hub {
+            caps.push(Capability::new("hub", hub, "attach").map_err(invalid)?);
+        }
+        Ok(caps)
     }
     fn run(&self, _ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
         Delegate::parse(args)?;

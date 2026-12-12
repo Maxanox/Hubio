@@ -1,0 +1,32 @@
+# L'agent généraliste : l'agent de base des threads de Hubio. Hubio lui
+# confie toute demande qu'aucun agent précis ne couvre (rédiger une fiche,
+# un plan, un brouillon, répondre à une question qui demande du travail).
+# Il écrit ses notes dans ~/Documents/Notes (l'app Notes les ouvre) ; dans un
+# hub, le cœur range la note créée dans ce hub. Lire ~/Documents est permis
+# quand la demande porte sur les fichiers de l'utilisateur (la tâche devient
+# alors privée) ; écrire une note neuve passe par la politique (par défaut
+# « demander », ou un accord du hub) et ne rend pas la tâche privée.
+id = "org.hubio.general-agent"
+name = "General agent"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = [
+  "fs:~/Documents:list",
+  "fs:~/Documents:read",
+  "fs:~/Documents/Notes:write",
+  "model:local:invoke",
+  # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
+  # pour une tâche privée : le cœur décide du lieu de chaque appel.
+  "model:cloud:invoke",
+]
+# task:general : Hubio le lance par défaut (agents_list le marque default).
+provides = ["task:general", "task:write-note"]
+
+[agent]
+tier = "default"
+tools = ["fs_list", "fs_read", "fs_write"]
+plan = "never"
+
+[agent.limits]
+turns = 12

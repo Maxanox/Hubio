@@ -47,6 +47,12 @@ capabilities `fs:…`), plus celles que l'outil rend lui-même. Le cœur les
 ajoute à la tâche dans l'événement `tool_returned`, **avant** de rendre le
 résultat à l'agent. Une tâche ne perd jamais une étiquette seule.
 
+Exception : une capability d'écriture seule (`fs:…:write` : créer un
+fichier ou un dossier neuf, destination d'un déplacement) ne propage pas les
+étiquettes de son chemin. Le contenu va de la tâche vers le fichier, et
+l'outil ne rend rien de ce qui était là (au plus « existe déjà »). Le
+fichier écrit, lui, hérite des étiquettes de la tâche. Décision 29.
+
 Seul l'utilisateur peut en lever une : méthode `relabel_task` (bouton
 « Lever » dans l'interface), avec une raison. C'est journalisé
 (`label_removed`) et audité. Toucher de nouveau une source étiquetée remet

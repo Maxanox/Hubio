@@ -92,11 +92,15 @@
 				{#snippet mdx({ token, props, children })}
 					{@const id = typeof props?.id === 'string' || typeof props?.id === 'number' ? String(props.id) : ''}
 					{@const tag = NOMS.find((n) => n === token.tagName)}
+					{@const nom = [props?.label, props?.name, props?.title].find((v) => typeof v === 'string')}
 					{#if tag && id}
 						<!-- Pas de paragraphe : dans une puce de liste, la pastille reste sur la ligne de la puce. -->
-						<Objet objet={{ tag, id, label: typeof props?.label === 'string' ? props.label : '' }} {onthread} />
+						<Objet objet={{ tag, id, label: typeof nom === 'string' ? nom : '' }} {onthread} />
 					{:else if children}
 						{@render children()}
+					{:else if typeof nom === 'string'}
+						<!-- Sans identifiant ni contenu : au moins le nom. -->
+						{nom}
 					{/if}
 				{/snippet}
 			</Streamdown>

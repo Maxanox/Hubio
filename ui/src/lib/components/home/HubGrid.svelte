@@ -108,7 +108,7 @@
 						{/if}
 					</span>
 					<span class="meta">
-						{pluriel(h.members, 'ressource')}
+						{pluriel(h.members, 'resource')}
 						<span class="sep">·</span>
 						{#if h.live_tasks > 0}
 							{h.live_tasks} running

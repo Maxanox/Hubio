@@ -353,6 +353,37 @@ avant le prototype ».
     rectangle opaque. Une vue de hub ne flotte pas. Voir
     [flottantes.md](flottantes.md).
 
+29. **L'agent généraliste, agent de base des threads** (demandé par
+    Maxence le 12 décembre 2026 : Hubio refusait d'écrire une fiche de
+    révision parce qu'aucun agent précis ne le faisait). Hubio confie une
+    demande à un agent précis quand il y en a un ; sinon à l'agent
+    généraliste `org.hubio.general-agent` (`provides = ["task:general"]` ;
+    `agents_list` ne marque `default` que lui, jamais un agent installé ou
+    créé qui déclarerait la même chose). Il rédige (fiche, plan, brouillon)
+    et écrit ses notes dans `~/Documents/Notes` (politique ordinaire :
+    « demander », ou un accord du hub). Trois règles du cœur vont avec :
+    - un fichier qu'un agent crée par `fs_write` dans une tâche d'un hub est
+      **rangé dans ce hub** (note si Markdown), sauf si un autre hub le
+      contient déjà ; le hub devient « écrit par un agent » (ce qu'il
+      contient est alors rendu aux agents comme non fiable, définitivement) ;
+      annuler la tâche retire le fichier du hub. Le rangement n'est pas
+      journalisé : un arrêt entre l'écriture et le rangement laisse le
+      fichier hors du hub (risque accepté) ;
+    - `task_delegate` accepte `hub` quand la tâche de l'orchestrateur n'est
+      dans aucun hub : lancer le thread dans un hub, c'est l'y rattacher, la
+      politique voit `hub:<id>:attach` (demandé à chaque fois) ;
+    - **une écriture seule n'étiquette pas la tâche** : une capability
+      `fs:…:write` (fichier ou dossier neuf, destination d'un déplacement)
+      ne propage plus les étiquettes de son chemin. Le contenu va de la
+      tâche vers le fichier ; l'outil ne rend que le chemin et la taille, au
+      plus « existe déjà » (un bit, risque accepté ; de même `fs_mkdir`
+      qui dit si le dossier existait, et `fs_move` qui renomme en « (1) »
+      sur un conflit ; chaque sonde demande un accord d'écriture). Le fichier écrit hérite
+      toujours des étiquettes de la tâche. Ainsi l'agent qui rédige sans
+      rien lire reste dans le nuage si l'utilisateur le préfère, même avec
+      « Keep private tasks on this machine ». Lire ou déplacer depuis un
+      dossier étiqueté étiquette la tâche comme avant.
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

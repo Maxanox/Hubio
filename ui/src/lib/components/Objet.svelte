@@ -33,7 +33,10 @@
 	const icone = $derived(objet.tag === 'App' ? memo.apps.find((a) => a.id === objet.id)?.icon : undefined);
 </script>
 
-{#if objet.tag === 'Hub'}
+{#if !objet.id}
+	<!-- Sans identifiant (balise mal formée) : seulement son nom, dans la phrase. -->
+	{objet.label}
+{:else if objet.tag === 'Hub'}
 	<a class="hb-object" href={resolve('/hub') + '?id=' + encodeURIComponent(objet.id)} title="Open the hub">
 		<LayersIcon class="size-3.5" color={ink.accent} /><span>{nom}</span>
 	</a>
