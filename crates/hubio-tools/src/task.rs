@@ -22,6 +22,8 @@ pub const DELEGATE_TOOL: &str = "task_delegate";
 /// orchestrateur lance quand aucun agent précis ne convient. `agents_list`
 /// le marque `"default": true`.
 pub const GENERAL_TASK: &str = "task:general";
+/// L'agent généraliste du système, le seul marqué `default`.
+pub const GENERAL_AGENT: &str = "org.hubio.general-agent";
 
 /// Ne rien dire à l'utilisateur après un réveil par un thread.
 pub const SKIP_TOOL: &str = "reply_skip";
@@ -62,7 +64,9 @@ pub struct Delegate {
 
 impl Delegate {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
-        let d: Delegate = parse(args)?;
+        let mut d: Delegate = parse(args)?;
+        // Le hub approuvé (`hub:<id>:attach`) est celui où le thread démarre.
+        d.hub = d.hub.map(|h| h.trim().to_owned()).filter(|h| !h.is_empty());
         if d.description.trim().is_empty() {
             return Err(ToolError::Invalid("the description is empty".into()));
         }

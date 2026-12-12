@@ -38,8 +38,8 @@ use hubio_tools::component::{
 };
 use hubio_tools::plan::{PLAN_TOOL, Plan};
 use hubio_tools::task::{
-    AGENTS_TOOL, DELEGATE_TOOL, Delegate, FORWARD_TOOL, Forward, GENERAL_TASK, REDIRECT_TOOL,
-    Redirect, SKIP_TOOL, THREADS_TOOL,
+    AGENTS_TOOL, DELEGATE_TOOL, Delegate, FORWARD_TOOL, Forward, GENERAL_AGENT, GENERAL_TASK,
+    REDIRECT_TOOL, Redirect, SKIP_TOOL, THREADS_TOOL,
 };
 use hubio_tools::todo::{TODO_TOOL, Todo};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
@@ -914,6 +914,17 @@ impl Core {
                 actor,
                 json!({"type": "undo", "task": task, "op": op, "ok": ok, "entry": entry}),
             )?;
+            // Un fichier créé puis retiré quitte aussi le hub où il avait
+            // été rangé (pas de membre mort).
+            if ok && let hubio_tools::UndoEntry::Remove { path } = &entry {
+                let path = path.clone();
+                if let Err(e) = self.forget_removed(actor, &path) {
+                    self.audit(
+                        actor,
+                        json!({"type": "hub_follow_up", "task": task, "path": path, "ok": false, "error": e.to_string()}),
+                    )?;
+                }
+            }
             messages.push(message);
         }
         Ok(messages)
@@ -1096,7 +1107,10 @@ impl Core {
                     .map(|m| {
                         // L'agent généraliste : celui des threads quand aucun
                         // agent précis ne convient.
-                        let general = m.provides.iter().any(|p| p == GENERAL_TASK);
+                        // Seul l'agent du système : un agent installé ou
+                        // créé qui déclare task:general n'attire pas tout.
+                        let general = m.id.as_str() == GENERAL_AGENT
+                            && m.provides.iter().any(|p| p == GENERAL_TASK);
                         json!({"agent": m.id, "name": m.name, "provides": m.provides, "default": general})
                     })
                     .collect(),
@@ -2350,6 +2364,21 @@ mod tests {
         );
         assert_eq!(r["status"], "done", "{r}");
         assert!(core.task(child).unwrap().labels.private);
+
+        // Annuler la tâche retire la note, et du disque et du hub.
+        for method in ["pause_task", "undo_task"] {
+            run(
+                &mut core,
+                &Peer::User,
+                json!({"method": method, "params": {"task": child}}),
+            );
+        }
+        assert!(
+            !f.home
+                .join("Documents/Notes/Riemann hypothesis.md")
+                .exists()
+        );
+        assert!(core.hub("maths-courses").unwrap().members.is_empty());
     }
 
     /// Hubio crée, modifie et supprime un agent : chaque fois l'accord de

@@ -1228,6 +1228,12 @@ impl Core {
     /// Une app ouverte seule a mis `target` à la corbeille : le fichier quitte
     /// les hubs où il était rangé tel quel (pas de membre mort).
     pub(crate) fn forget_trashed(&mut self, app: &ComponentId, target: &str) -> anyhow::Result<()> {
+        self.forget_removed(app.as_str(), target)
+    }
+
+    /// `target` n'existe plus (corbeille, annulation) : il quitte les hubs
+    /// où il était rangé tel quel.
+    pub(crate) fn forget_removed(&mut self, actor: &str, target: &str) -> anyhow::Result<()> {
         let found: Vec<(String, HubMember)> = self
             .hubs
             .hubs
@@ -1250,7 +1256,7 @@ impl Core {
             })
             .collect();
         for (hub, m) in found {
-            self.remove_from_hub(app.as_str(), &hub, &m)?;
+            self.remove_from_hub(actor, &hub, &m)?;
         }
         Ok(())
     }
@@ -1297,11 +1303,14 @@ impl Core {
                 _ => false,
             }) && o.id != hub
         });
-        // Déjà là par un dossier du hub : rien à ajouter.
-        let inside = c.members.iter().any(|m| {
-            m.kind == MemberKind::File
-                && m.target != path
-                && Capability::new("fs", &m.target, "write").is_ok_and(|g| g.covers(&write))
+        // Déjà là, tel quel ou par un dossier du hub : rien à ajouter.
+        let inside = c.members.iter().any(|m| match m.kind {
+            MemberKind::Note => m.target == path,
+            MemberKind::File => {
+                m.target == path
+                    || Capability::new("fs", &m.target, "write").is_ok_and(|g| g.covers(&write))
+            }
+            _ => false,
         });
         if elsewhere || inside {
             return Ok(false);

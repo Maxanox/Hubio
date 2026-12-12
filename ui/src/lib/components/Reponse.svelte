@@ -98,6 +98,9 @@
 						<Objet objet={{ tag, id, label: typeof nom === 'string' ? nom : '' }} {onthread} />
 					{:else if children}
 						{@render children()}
+					{:else if typeof nom === 'string'}
+						<!-- Sans identifiant ni contenu : au moins le nom. -->
+						{nom}
 					{/if}
 				{/snippet}
 			</Streamdown>

@@ -37,7 +37,7 @@ export function attributs(source: string): Record<string, string> {
 		let v = m[2] ?? m[3] ?? m[4] ?? '';
 		// `id={"voyage"}` : les accolades d'une expression qui tient une chaîne.
 		if (m[4] !== undefined) v = v.trim().replace(/^(["'])(.*)\1$/, '$2');
-		if (!(m[1] in out)) out[m[1]] = v.trim();
+		if (!Object.hasOwn(out, m[1])) out[m[1]] = v.trim();
 	}
 	return out;
 }
