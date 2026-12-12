@@ -91,6 +91,14 @@ step = 0
 when = ["[woken by a thread]"]
 text = "The thread has finished its work. Open it to see the details (the demo's simulated model)."
 
+# Le Web sans navigateur (docs/visite.md) : « Open Google ». Hubio donne un
+# lien ; le clic de l'utilisateur ouvre la page en visite, par-dessus.
+[[reply]]
+for_tool = "task_delegate"
+step = 0
+when = ["google"]
+text = "Here it is: [google.com](https://www.google.com/). Click it and the page opens over where you are (the demo's simulated model only knows this one; you can also type an address in Super+K)."
+
 # Une question à l'utilisateur (outil ask_user) : « Propose-moi un
 # week-end ». Hubio propose trois choix, attend la réponse, puis conclut.
 [[reply]]

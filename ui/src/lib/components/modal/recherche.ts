@@ -7,7 +7,7 @@ import type { AppInfo, OsItem, RecentUse, SearchHit, Task } from '#lib';
 import type { HubSummary } from '#lib/hubs.js';
 import type { Ici } from '#lib/ici.js';
 
-export type Sorte = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'note' | 'file' | 'thread' | 'agent';
+export type Sorte = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'note' | 'file' | 'thread' | 'agent' | 'web';
 
 export interface Resultat {
 	cle: string;
@@ -69,6 +69,30 @@ export function decouper(texte: string, requete: string): [string, string, strin
 	const i = sansAccents(texte).indexOf(q);
 	if (i < 0) return [texte, '', ''];
 	return [texte.slice(0, i), texte.slice(i, i + q.length), texte.slice(i + q.length)];
+}
+
+/** L'adresse https que l'utilisateur a tapée, s'il en a tapé une : une
+ *  adresse entière (`https://…`, ou `http://…` qu'on ouvre en https) ou un
+ *  nom de site (`google.com`, `www.lisboacard.org/prices`). Un mot seul,
+ *  une phrase, une adresse IP ou un nom de fichier courant n'en sont pas. */
+export function adresseWeb(requete: string): string | null {
+	const t = requete.trim();
+	if (!t || /\s/.test(t)) return null;
+	const sans = t.replace(/^https?:\/\//i, '');
+	const explicite = sans.length !== t.length;
+	const hote = sans.split(/[/?#]/)[0].toLowerCase();
+	if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(hote)) return null;
+	const fin = hote.slice(hote.lastIndexOf('.') + 1);
+	if (!/^[a-z][a-z0-9-]+$/.test(fin)) return null;
+	// « notes.md », « photo.jpg » : un fichier, sauf adresse écrite en entier.
+	if (!explicite && /^(md|txt|pdf|jpg|jpeg|png|gif|zip|mp3|mp4|doc|docx|csv|json|toml|html|js|ts|rs|py)$/.test(fin))
+		return null;
+	try {
+		const u = new URL('https://' + sans);
+		return u.username || u.password || u.port ? null : u.href;
+	} catch {
+		return null;
+	}
 }
 
 const nomDe = (target: string) => target.split('/').filter(Boolean).pop() ?? target;
@@ -167,6 +191,19 @@ export function grouper(d: Donnees): Groupe[] {
 		return groupes;
 	}
 
+	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
+	const adresse = adresseWeb(d.requete);
+	if (adresse) {
+		ajouter('On the Web', [
+			{
+				cle: 'visit:' + adresse,
+				sorte: 'web',
+				titre: 'Visit ' + new URL(adresse).hostname,
+				sous: adresse.length > 60 ? adresse.slice(0, 60) + '…' : adresse,
+				quoi: 'Visit'
+			}
+		]);
+	}
 	if (d.ici) ajouter(`Here · ${d.ici.nom}`, ici, true);
 	ajouter(
 		'Hubs',
