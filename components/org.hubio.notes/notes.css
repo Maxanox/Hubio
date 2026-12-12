@@ -168,3 +168,9 @@ input:placeholder-shown::selection { background: transparent; }
 /* Une note seule (onglet du hub au nom de la note) : pas de liste. */
 .seule #cote { display: none; }
 .seule #corbeille { display: none; }
+
+/* Formules (KaTeX) : un peu plus grandes que le texte, comme en LaTeX ; une
+   formule en bloc défile seule si elle est plus large que la colonne. */
+.markdown .katex { font-size: 1.1em; }
+.markdown .math-bloc { margin: 0.9em 0; overflow-x: auto; overflow-y: hidden; }
+.markdown .math-bloc .katex-display { margin: 0; }

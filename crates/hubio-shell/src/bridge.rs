@@ -1084,6 +1084,96 @@ const THEME: &[(&str, &[u8])] = &[
         "fonts/inter-latin-ext-600-normal.woff2",
         include_bytes!("../../../ui/theme/fonts/inter-latin-ext-600-normal.woff2"),
     ),
+    // KaTeX (formules mathématiques des notes et des réponses), servi à
+    // toute app sous hubio://theme/katex/ : woff2 seulement (Servo les lit).
+    (
+        "katex/katex.min.js",
+        include_bytes!("../../../ui/theme/katex/katex.min.js"),
+    ),
+    (
+        "katex/katex.min.css",
+        include_bytes!("../../../ui/theme/katex/katex.min.css"),
+    ),
+    (
+        "katex/fonts/KaTeX_AMS-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_AMS-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Caligraphic-Bold.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Caligraphic-Bold.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Caligraphic-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Caligraphic-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Fraktur-Bold.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Fraktur-Bold.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Fraktur-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Fraktur-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Main-Bold.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Main-Bold.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Main-BoldItalic.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Main-BoldItalic.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Main-Italic.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Main-Italic.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Main-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Main-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Math-BoldItalic.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Math-BoldItalic.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Math-Italic.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Math-Italic.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_SansSerif-Bold.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_SansSerif-Bold.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_SansSerif-Italic.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_SansSerif-Italic.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_SansSerif-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_SansSerif-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Script-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Script-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Size1-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Size1-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Size2-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Size2-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Size3-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Size3-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Size4-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Size4-Regular.woff2"),
+    ),
+    (
+        "katex/fonts/KaTeX_Typewriter-Regular.woff2",
+        include_bytes!("../../../ui/theme/katex/fonts/KaTeX_Typewriter-Regular.woff2"),
+    ),
 ];
 
 fn serve_theme(path: &str) -> BridgeResponse {
@@ -1205,6 +1295,20 @@ mod tests {
             200
         );
         assert_eq!(b.handle("hubio://theme/../Cargo.toml").status, 404);
+        // KaTeX, pour les formules : le script, sa feuille et chaque police
+        // que la feuille cite.
+        assert_eq!(b.handle("hubio://theme/katex/katex.min.js").status, 200);
+        let katex = b.handle("hubio://theme/katex/katex.min.css");
+        assert_eq!(katex.status, 200);
+        let katex = String::from_utf8(katex.body).unwrap();
+        for font in katex.split("url(").skip(1) {
+            let font = &font[..font.find(')').unwrap()];
+            assert_eq!(
+                b.handle(&format!("hubio://theme/katex/{font}")).status,
+                200,
+                "{font}"
+            );
+        }
         assert_eq!(
             b.handle("hubio://app/org.hubio.file-sorter/hubio.toml")
                 .status,

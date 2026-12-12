@@ -2,6 +2,9 @@
 	// Le texte d'une réponse d'agent, rendu en Markdown (svelte-streamdown :
 	// il supporte un texte encore incomplet, qui arrive par morceaux).
 	import { Streamdown, type Extension } from 'svelte-streamdown';
+	// Les formules ($…$, $$…$$, \(…\), \[…\]) rendues par KaTeX, en
+	// HTML et CSS seulement (pas de MathML).
+	import KatexMath from 'svelte-streamdown/math';
 	import { DEBUT_OBJET, NOMS, objetAuDebut } from '#lib/objets.js';
 	import { decouperVues, lireVue, texteSeul } from '#lib/view.js';
 	import Objet from './Objet.svelte';
@@ -16,6 +19,38 @@
 					if (li.tagName !== 'LI') continue;
 					const valeur = String(n++);
 					if (li.getAttribute('data-n') !== valeur) li.setAttribute('data-n', valeur);
+				}
+			}
+		};
+		poser();
+		const veille = new MutationObserver(poser);
+		veille.observe(node, { childList: true, subtree: true });
+		return { destroy: () => veille.disconnect() };
+	}
+
+	/**
+	 * Prépare les SVG de KaTeX (trait des racines, flèches, grandes
+	 * accolades) pour Servo, qui les dessine à part, sans la feuille de style
+	 * de la page. Même code que fixMath dans
+	 * components/org.hubio.notes/markdown.js.
+	 * - Couleur du texte en attribut : leur `fill: currentColor` n'y arrive
+	 *   pas (le trait sortirait noir).
+	 * - Tailles en `em` en pixels, et largeur ramenée à celle de leur boîte :
+	 *   KaTeX les fait larges de 400em, rognées par leur boîte ; Servo réduit
+	 *   une image aussi large et le symbole de la racine disparaît.
+	 */
+	function preparerFormules(node: HTMLElement) {
+		const poser = () => {
+			for (const svg of node.querySelectorAll('.katex svg')) {
+				const boite = svg.parentElement;
+				if (!boite) continue;
+				const style = getComputedStyle(boite);
+				if (svg.getAttribute('fill') !== style.color) svg.setAttribute('fill', style.color);
+				const em = parseFloat(style.fontSize);
+				const hauteur = /^([\d.]+)em$/.exec(svg.getAttribute('height') ?? '');
+				if (hauteur) svg.setAttribute('height', `${Number(hauteur[1]) * em}px`);
+				if (/em$/.test(svg.getAttribute('width') ?? '') && boite.offsetWidth > 0) {
+					svg.setAttribute('width', `${Math.ceil(boite.offsetWidth)}px`);
 				}
 			}
 		};
@@ -67,7 +102,7 @@
 	const morceaux = $derived(decouperVues(texte));
 </script>
 
-<div class="reponse-md" use:numeroter>
+<div class="reponse-md" use:numeroter use:preparerFormules>
 	{#each morceaux as m, i (i)}
 		{#if m.type === 'vue'}
 			{@const vue = m.complet ? lireVue(m.source) : undefined}
@@ -80,7 +115,7 @@
 				<p>{texteSeul(m.source)}</p>
 			{/if}
 		{:else}
-			<Streamdown content={lisible(m.texte)} baseTheme="shadcn" static={!streaming} extensions={[objets]}>
+			<Streamdown content={lisible(m.texte)} baseTheme="shadcn" static={!streaming} extensions={[objets]} components={{ math: KatexMath }} katexConfig={{ throwOnError: false }}>
 				<!-- Dans une phrase : notre extension. -->
 				{#snippet children({ token })}
 					{#if token.type === 'hubio-objet'}
