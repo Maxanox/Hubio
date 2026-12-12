@@ -49,6 +49,11 @@ export interface VisitInfo {
 	host: string | null;
 	/** Le site (domaine enregistrable), ex. lisboacard.org. */
 	site: string | null;
+	/** L'hôte demandé, tant que sa page n'est pas affichée : `host` reste
+	 *  celui de la page qu'on voit (ou rien). */
+	pending_host: string | null;
+	/** Vrai sur un site gardé comme app Web : là, rien n'est oublié. */
+	kept: boolean;
 	title: string | null;
 	can_go_back: boolean;
 	can_go_forward: boolean;
@@ -59,7 +64,13 @@ export interface VisitInfo {
 
 /** Vrai pour une adresse qui s'ouvre en visite : une page https. */
 export function visitable(url: string | null | undefined): url is string {
-	return !!url && /^https:\/\/[^/?#@]+\.[^/?#@]+/i.test(url);
+	if (!url || !/^https:\/\//i.test(url)) return false;
+	try {
+		const u = new URL(url);
+		return u.protocol === 'https:' && !u.username && !u.password && u.hostname.includes('.');
+	} catch {
+		return false;
+	}
 }
 
 /** Où ouvrir une app : seule (rien), ou comme vue d'un hub, sur une ressource. */

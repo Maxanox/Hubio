@@ -137,9 +137,9 @@ pub fn is_domain(s: &str) -> bool {
                 && !l.starts_with('-')
                 && !l.ends_with('-')
         })
-        // Le dernier libellé (le domaine de premier niveau) n'est pas un nombre :
-        // pas d'adresse IP.
-        && !labels.last().is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()))
+        // Le dernier libellé (le domaine de premier niveau) ne commence pas
+        // par un chiffre : pas d'adresse IP, sous aucune écriture (`0x1`).
+        && !labels.last().is_some_and(|l| l.as_bytes()[0].is_ascii_digit())
 }
 
 /// Vrai si `host` est l'un des domaines, ou l'un de leurs sous-domaines.
@@ -166,6 +166,13 @@ pub fn url_host(url: &str) -> Option<String> {
     };
     let host = host.to_ascii_lowercase();
     is_domain(host.trim_end_matches('.')).then_some(host)
+}
+
+/// L'hôte d'une adresse qu'on peut visiter : comme [`url_host`], sans point
+/// final (`exemple.com.` est un autre site pour le moteur, qui garderait ses
+/// cookies sous un nom qu'on n'efface pas).
+pub fn visit_host(url: &str) -> Option<String> {
+    url_host(url).filter(|h| !h.ends_with('.'))
 }
 
 #[cfg(test)]

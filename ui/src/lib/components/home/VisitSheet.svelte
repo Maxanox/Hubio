@@ -36,6 +36,9 @@
 	// Hubio ouvert par-dessus tout (Super+K) : le shell cache la visite.
 	const visite = $derived(session.modal ? null : fenetres.visite);
 	const id = $derived(fenetres.visite?.id ?? null);
+	// Dérivé à part : il ne change que quand on change de site, pas à chaque
+	// rafraîchissement de la visite (son cadre change quand la fiche s'ouvre).
+	const hote = $derived(fenetres.visite?.host ?? null);
 
 	/** La feuille : centrée, sous la barre système, comme le modal de Hubio. */
 	const cadre: FloatFrame = $derived.by(() => {
@@ -59,10 +62,16 @@
 		if (id === null) return;
 		shell.visitFrame(cadre).catch(() => {});
 	});
-	// Une nouvelle visite s'ouvre fiche repliée.
+	// Une nouvelle visite, ou un autre site dans la même, s'ouvre fiche repliée.
 	$effect(() => {
 		void id;
+		void hote;
 		fiche = false;
+	});
+	// Une visite apparue pendant que Hubio est ouvert par-dessus tout : le
+	// shell la cache aussi (le modal ne cache que ce qui existait avant lui).
+	$effect(() => {
+		if (session.modal && id !== null) shell.hideFloating(true).catch(() => {});
 	});
 
 	/** L'hôte, le site mis en avant : « shop. » discret, « lisboacard.org » net. */
@@ -70,8 +79,10 @@
 		const host = visite?.host ?? '';
 		const site = visite?.site ?? '';
 		if (site && host.endsWith(site)) return { avant: host.slice(0, host.length - site.length), site };
-		return { avant: '', site: host || 'unknown site' };
+		return { avant: '', site: host };
 	});
+	/** Ce qui se charge, si ce n'est pas encore la page qu'on voit. */
+	const attente = $derived(visite?.pending_host ?? null);
 
 	function fermer() {
 		fenetres.fermerVisite();
@@ -79,9 +90,11 @@
 
 	/** Un lien https cliqué dans l'accueil s'ouvre en visite. */
 	function lien(event: MouseEvent) {
-		if (event.defaultPrevented || event.button !== 0) return;
-		const a = (event.target as Element | null)?.closest?.('a[href]');
-		const href = a?.getAttribute('href');
+		if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		const a = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+		if (!a || a.hasAttribute('download') || a.closest('[contenteditable]')) return;
+		// L'adresse résolue (hôte en ASCII), pas le texte de l'attribut.
+		const href = a.href;
 		if (!visitable(href)) return;
 		event.preventDefault();
 		// Le modal de Hubio cacherait la visite : il se ferme, et l'on
@@ -125,19 +138,35 @@
 			<button class="rond" title="Reload" onclick={() => shell.visitNav('reload')}>
 				<RotateCwIcon class="size-3.5" color={ink.muted} />
 			</button>
-			<button
-				class={['site', fiche && 'ouverte']}
-				title="About this site"
-				aria-expanded={fiche}
-				onclick={() => (fiche = !fiche)}
-			>
-				<LockIcon class="size-3.5" color={ink.ok} />
-				<span class="hote"><span class="avant">{domaine.avant}</span>{domaine.site}</span>
-			</button>
-			<span class="titre">{visite.title ?? (visite.loading ? 'Loading…' : '')}</span>
+			{#if visite.host}
+				<!-- Chez qui l'on est : seulement une fois la page affichée. Le
+				     site ne se tronque jamais ; c'est le début (les
+				     sous-domaines) qui cède la place. -->
+				<button
+					class={['site', fiche && 'ouverte']}
+					title="About this site"
+					aria-expanded={fiche}
+					onclick={() => (fiche = !fiche)}
+				>
+					<LockIcon class="size-3.5" color={ink.ok} />
+					<span class="hote">
+						{#if domaine.avant}<span class="avant"><span>{domaine.avant}</span></span>{/if}
+						<span class="nom">{domaine.site}</span>
+					</span>
+				</button>
+			{:else}
+				<span class="site attente">Opening {attente ?? 'page'}…</span>
+			{/if}
+			<span class="titre">
+				{#if visite.host && attente}
+					Loading {attente}…
+				{:else}
+					{visite.title ?? (visite.loading ? 'Loading…' : '')}
+				{/if}
+			</span>
 			<span class="etat">
 				<EyeIcon class="size-3.5" color={ink.faint} />
-				Visiting · nothing is kept
+				{visite.kept ? 'Visiting · a site you keep' : 'Visiting · nothing is kept'}
 			</span>
 			<button class="fermer" title="Close this visit" onclick={fermer}>
 				<XIcon class="size-4" color={ink.muted} />
@@ -156,8 +185,13 @@
 				<div class="ligne">
 					<EyeIcon class="size-4" color={ink.muted} />
 					<div>
-						<b>Visiting · nothing is kept</b>
-						Cookies and storage from this visit are forgotten when you close it.
+						{#if visite.kept}
+							<b>A site you keep</b>
+							You keep this site as an app: its cookies and sign-in stay.
+						{:else}
+							<b>Visiting · nothing is kept</b>
+							Cookies and storage from this visit are forgotten when you close it.
+						{/if}
 					</div>
 				</div>
 				<div class="ligne">
@@ -244,16 +278,38 @@
 	.site.ouverte {
 		border-color: var(--hb-accent);
 	}
-	.hote {
-		overflow: hidden;
+	.site.attente {
+		background: none;
+		color: var(--hb-text-3);
+		font-weight: 400;
+		cursor: default;
 		white-space: nowrap;
-		text-overflow: ellipsis;
+		overflow: hidden;
 	}
+	.hote {
+		display: flex;
+		min-width: 0;
+		white-space: nowrap;
+	}
+	/* Les sous-domaines : coupés par le début, jamais le site. */
 	.avant {
+		display: flex;
+		justify-content: flex-end;
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
 		color: var(--hb-text-3);
 		font-weight: 400;
 	}
+	.avant span {
+		flex: none;
+	}
+	.nom {
+		flex: none;
+	}
+	/* Le titre vient de la page : discret, à part de la pastille. */
 	.titre {
+		color: var(--hb-text-3);
 		flex: 1;
 		min-width: 0;
 		margin: 0 0.75rem 0 0.35rem;

@@ -34,7 +34,8 @@ use hubio_core::protocol::{Request, Response};
 use serde_json::json;
 
 use crate::session::{
-    Compositor, ContentBox, FloatError, FloatFrame, PipSizes, SystemInfo, Viewport, Views, VisitNav,
+    Compositor, ContentBox, FloatError, FloatFrame, PipSizes, SystemInfo, Viewport, Views, Visit,
+    VisitNav,
 };
 
 /// Décalage des identifiants des fenêtres invitées (compositeur) dans la
@@ -399,7 +400,7 @@ impl Bridge {
         // Une visite va où l'utilisateur l'emmène : toute page https à nom
         // de domaine.
         if self.is_visit() {
-            return hubio_manifest::web::url_host(url).is_some();
+            return hubio_manifest::web::visit_host(url).is_some();
         }
         let Some(domains) = self.web_access() else {
             return false;
@@ -416,7 +417,12 @@ impl Bridge {
     /// seul libellé (`localhost`), et jamais `hubio://`. Décision de Maxence
     /// (11 décembre 2026) : les domaines ne bornent que les pages.
     pub fn web_allows_resource(&self, url: &str) -> bool {
-        (self.is_visit() || self.web_access().is_some_and(|d| !d.is_empty()))
+        // Une visite refuse en plus l'hôte à point final : le moteur le
+        // range à part, sous un nom qu'elle n'effacerait pas.
+        if self.is_visit() {
+            return hubio_manifest::web::visit_host(url).is_some();
+        }
+        self.web_access().is_some_and(|d| !d.is_empty())
             && hubio_manifest::web::url_host(url).is_some()
     }
 
@@ -623,7 +629,9 @@ impl Bridge {
                     ));
                 }
                 // La page Web ouverte en visite, pour le bandeau du site.
-                let visit = views.current_visit().map(|v| v.json());
+                let visit = views
+                    .current_visit()
+                    .map(|v| v.json(&self.kept_web_domains()));
                 BridgeResponse::json(
                     200,
                     &json!({ "ok": true, "available": true, "windows": windows, "visit": visit }),
@@ -665,7 +673,7 @@ impl Bridge {
                     number("bar"),
                 ) {
                     (Some(x), Some(y), Some(width), Some(height), Some(bar))
-                        if width >= 1.0 && height > bar =>
+                        if width >= 1.0 && height > bar.clamp(Visit::BAR_MIN, Visit::BAR_MAX) =>
                     {
                         let frame = FloatFrame {
                             x,
@@ -1521,13 +1529,26 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
         let id = json(&r)["result"]["view"].as_u64().unwrap();
         let visit = views.current_visit().unwrap();
-        assert_eq!(visit.url, "https://www.lisboacard.org/prices?a=1");
+        // L'adresse demandée n'est pas encore celle qu'on affiche.
+        assert_eq!(visit.url, "");
+        assert_eq!(
+            visit.pending.as_deref(),
+            Some("https://www.lisboacard.org/prices?a=1")
+        );
 
         // L'accueil lit chez qui l'on est dans la liste des fenêtres.
         let w = json(&accueil.handle("hubio://shell/windows"));
         assert_eq!(w["visit"]["id"], id);
+        assert_eq!(w["visit"]["host"], serde_json::Value::Null);
+        assert_eq!(w["visit"]["pending_host"], "www.lisboacard.org");
+        // La page est là (dit par le moteur) : le bandeau nomme son site.
+        views.update_visit(id, |v| {
+            v.url = v.pending.take().unwrap();
+        });
+        let w = json(&accueil.handle("hubio://shell/windows"));
         assert_eq!(w["visit"]["site"], "lisboacard.org");
         assert_eq!(w["visit"]["host"], "www.lisboacard.org");
+        assert_eq!(w["visit"]["kept"], false);
         // Elle n'est pas une app ouverte.
         assert_eq!(w["windows"].as_array().unwrap().len(), 1);
 

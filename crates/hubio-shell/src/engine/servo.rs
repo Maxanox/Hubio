@@ -445,35 +445,23 @@ impl State {
                         }
                     }
                 }
-                ViewCommand::CloseVisit { id, seen } => {
-                    // La WebView d'abord (son processus de contenu s'arrête),
-                    // puis la boîte : les cookies et le stockage de chaque
-                    // site contacté pendant la visite, sauf ceux que
-                    // l'utilisateur garde comme apps Web ; et le cache HTTP
-                    // (Servo n'en a qu'un, pour tout le shell).
+                ViewCommand::CloseVisit { id } => {
+                    // La WebView d'abord (son processus de contenu
+                    // s'arrête), puis la boîte. Une page qui s'éteint peut
+                    // encore écrire un cookie : on oublie de nouveau un
+                    // instant plus tard (ForgetVisit).
                     self.apps.borrow_mut().retain(|(i, _)| *i != id);
                     self.visible.borrow_mut().retain(|i| *i != id);
-                    let forget = sites_to_forget(&seen, &self.bridge.kept_web_domains());
-                    let sites: Vec<&str> = forget.iter().map(String::as_str).collect();
-                    if !sites.is_empty() {
-                        self.servo
-                            .site_data_manager()
-                            .clear_site_data(&sites, StorageType::all());
-                    }
-                    self.servo.network_manager().clear_cache();
-                    // Pour un essai (HUBIO_CONSOLE=1) : ce qui reste après
-                    // l'effacement, c'est-à-dire les sites gardés.
-                    if std::env::var_os("HUBIO_CONSOLE").is_some() {
-                        let left = self
-                            .servo
-                            .site_data_manager()
-                            .site_data(StorageType::all())
-                            .len();
-                        eprintln!(
-                            "hubio-shell: visit closed, {} site(s) forgotten, {left} still hold data",
-                            sites.len()
-                        );
-                    }
+                    self.forget(&views.closed_seen(id));
+                    let later = Arc::clone(&views);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(800));
+                        later.forget_again(id);
+                    });
+                }
+                ViewCommand::ForgetVisit { id } => {
+                    self.forget(&views.closed_seen(id));
+                    views.forgotten(id);
                 }
             }
         }
@@ -581,6 +569,33 @@ impl State {
         }
         if changed {
             self.window.request_redraw();
+        }
+    }
+
+    /// Vide la boîte d'une visite : les cookies et le stockage de chaque
+    /// site contacté (`seen`, des hôtes), sous le nom que le moteur leur
+    /// donne, sauf ceux que l'utilisateur garde comme apps Web ; et le cache
+    /// HTTP (Servo n'en a qu'un, pour tout le shell).
+    fn forget(&self, seen: &[String]) {
+        let manager = self.servo.site_data_manager();
+        let stored: Vec<String> = manager
+            .site_data(StorageType::all())
+            .iter()
+            .map(|site| site.name())
+            .collect();
+        let forget = sites_to_forget(&stored, seen, &self.bridge.kept_web_domains());
+        let sites: Vec<&str> = forget.iter().map(String::as_str).collect();
+        if !sites.is_empty() {
+            manager.clear_site_data(&sites, StorageType::all());
+        }
+        self.servo.network_manager().clear_cache();
+        // Pour un essai (HUBIO_CONSOLE=1) : ce qui reste, les sites gardés.
+        if std::env::var_os("HUBIO_CONSOLE").is_some() {
+            eprintln!(
+                "hubio-shell: visit closed, {} site(s) forgotten, {} still hold data",
+                sites.len(),
+                manager.site_data(StorageType::all()).len()
+            );
         }
     }
 
@@ -905,6 +920,11 @@ impl State {
                     ElementState::Pressed => {
                         self.grab.set(Some(target));
                         self.clicked.set(Some((target, self.shown.get())));
+                        // Le geste qui permet à une app Web d'ouvrir un
+                        // lien sortant en visite.
+                        if let (Target::App(id), Some(views)) = (target, &self.views) {
+                            views.note_app_click(id);
+                        }
                         MouseButtonAction::Down
                     }
                     ElementState::Released => {
@@ -1063,7 +1083,12 @@ impl WebViewDelegate for ViewDelegate {
     /// l'on est d'après cette adresse (celle du cadre principal), jamais
     /// d'après ce que la page affiche.
     fn notify_url_changed(&self, _: WebView, url: Url) {
-        self.update_visit(|v| v.url = url.to_string());
+        // La page est là : c'est maintenant, et seulement maintenant, que
+        // le bandeau nomme son site.
+        self.update_visit(|v| {
+            v.url = url.to_string();
+            v.pending = None;
+        });
     }
 
     fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
@@ -1082,7 +1107,12 @@ impl WebViewDelegate for ViewDelegate {
             v.loading = !matches!(
                 status,
                 servo::LoadStatus::Complete | servo::LoadStatus::Stopped
-            )
+            );
+            // Une demande qui n'a pas abouti (réponse sans page) n'est plus
+            // en attente.
+            if !v.loading {
+                v.pending = None;
+            }
         });
     }
 
@@ -1176,13 +1206,16 @@ impl WebViewDelegate for ViewDelegate {
                 return;
             }
             eprintln!("hubio-shell: web page, load refused: {}", short_url(&url));
-            // Un lien d'une app Web vers un autre site : il s'ouvre en
-            // visite par-dessus l'app, qui reste sur sa page.
+            // Un lien d'une app Web vers un autre site, cliqué par
+            // l'utilisateur : il s'ouvre en visite par-dessus l'app, qui
+            // reste sur sa page.
+            // Seulement sur un clic récent de l'utilisateur dans cette
+            // app : un script ou une redirection n'ouvrent rien.
             if request.is_for_main_frame
                 && !self.visit
-                && let Some(views) = &self.views
+                && let (Some(views), Some(app)) = (&self.views, self.view)
             {
-                views.visit(&url);
+                views.visit_from_app(app, &url);
             }
             if request.is_for_main_frame {
                 // Un lien vers un autre site : 204, Servo abandonne la
