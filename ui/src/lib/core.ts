@@ -185,6 +185,8 @@ export interface AppData {
   db: { bytes: number; quota: number };
   /** Copies quotidiennes, la plus récente d'abord (`date` : AAAA-MM-JJ). */
   snapshots: { id: string; date: string }[];
+  /** L'état d'avant la dernière restauration est gardé (id `before-restore`). */
+  before_restore: boolean;
 }
 
 /** Un paquet du Store : vérifié par le cœur (signature du registre ou de son éditeur). */

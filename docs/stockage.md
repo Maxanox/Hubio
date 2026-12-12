@@ -67,12 +67,20 @@ et `hubio.storage.set`.
 - Une instruction par appel. `db_query` ne fait que lire. `db_batch` est une
   transaction (la seule : l'app n'écrit ni `BEGIN`, ni `COMMIT`, ni
   `SAVEPOINT`).
-- L'authorizer de SQLite refuse `ATTACH`, `load_extension`, les tables
+- L'authorizer de SQLite refuse `ATTACH`, `load_extension`, `ANALYZE`, les
+  tables et vues temporaires (elles échapperaient au quota), les tables
   virtuelles autres que FTS5 et les `PRAGMA` hors de `user_version`,
+  `data_version`,
   `table_info`, `table_xinfo`, `table_list`, `index_list`, `index_info`,
   `foreign_keys`, `foreign_key_list`, `foreign_key_check`.
 - Paramètres `?1`, `?2`… : JSON → SQLite (booléen en 0/1, objet ou tableau en
-  texte JSON) ; un BLOB revient en `{"$hex": "…"}`.
+  texte JSON) ; un BLOB revient en `{"$hex": "…"}`. Une réponse fait au
+  plus 4 Mio (`truncated`). `RETURNING` est permis dans `db_exec`.
+- Mode défensif de SQLite (pas d'écriture des tables internes, de FTS5 ou
+  des statistiques) et schéma non fiable (`trusted_schema = OFF`).
+- Limite connue : une requête tourne sous le verrou du cœur. Elle est bornée
+  à une seconde, mais certaines opérations d'un seul tenant (reconstruire un
+  gros index FTS5) ne s'interrompent pas ; les sortir du verrou est à faire.
 
 ## Sauvegarde, restauration, effacement, audit
 
@@ -82,7 +90,8 @@ et `hubio.storage.set`.
 - Page Components, fiche d'une app : la place prise, « Restore as it was
   on … » (l'état présent devient la copie du jour) et « Clear its data ».
   Méthodes du cœur (audience utilisateur) : `app_data`, `app_data_restore`,
-  `app_data_clear`.
+  `app_data_clear`. Avant une restauration, l'état présent est gardé
+  (`before-restore`) : on peut revenir en arrière une fois.
 - Supprimer une app supprime ses données ; la désactiver les garde.
 - Audit : pas une ligne par écriture (c'est l'état de l'app, pas un document),
   mais les refus (`app_storage`, `ok: false`), les quotas pleins, les

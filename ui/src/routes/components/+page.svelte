@@ -424,7 +424,7 @@
 									>Kept by Hubio for this app only, apart from your files. A copy is saved each day, for
 									7 days.</span
 								>
-								{#if donnees.snapshots.length}
+								{#if donnees.snapshots.length || donnees.before_restore}
 									<span class="flex flex-wrap items-center gap-1">
 										<span class="hb-hint">Restore as it was on</span>
 										{#each donnees.snapshots as s (s.id)}
@@ -438,6 +438,17 @@
 													)}>{s.date}</button
 											>
 										{/each}
+										{#if donnees.before_restore}
+											<button
+												class="hb-btn quiet"
+												disabled={occupe}
+												onclick={() =>
+													surDonnees(
+														() => core.restoreAppData(c.id, 'before-restore'),
+														`${c.name}'s data is back as it was before the last restore.`
+													)}>before the last restore</button
+											>
+										{/if}
 									</span>
 								{/if}
 								{#if donnees.kv.bytes || donnees.db.bytes || donnees.snapshots.length}

@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hubio_manifest::{Capability, ComponentId};
+use rusqlite::config::DbConfig;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::limits::Limit;
 use rusqlite::types::{Value as SqlValue, ValueRef};
@@ -55,12 +56,16 @@ pub const DB_QUOTA: u64 = 200 * 1024 * 1024;
 const PAGE_SIZE: u64 = 4096;
 /// Une requête rend au plus 1000 lignes ; `storage_list`, 1000 clés.
 pub const MAX_ROWS: usize = 1000;
+/// Et au plus 4 Mio de valeurs (le reste est coupé, `truncated`).
+pub const MAX_RESULT: usize = 4 * 1024 * 1024;
 /// Au plus 100 instructions par `db_batch`.
 pub const MAX_BATCH: usize = 100;
 /// Une requête s'arrête au bout d'une seconde.
 const QUERY_TIME: Duration = Duration::from_secs(1);
 /// Copies quotidiennes gardées.
 pub const SNAPSHOTS_KEPT: usize = 7;
+/// La copie de l'état d'avant la dernière restauration.
+pub const BEFORE_RESTORE: &str = "before-restore";
 
 /// Les outils que les apps appellent par `hubio://api/<nom>`.
 pub const KV_TOOLS: &[&str] = &[
@@ -82,6 +87,8 @@ pub fn is_storage_tool(name: &str) -> bool {
 /// pour ses migrations, clés étrangères).
 const PRAGMAS: &[&str] = &[
     "user_version",
+    // FTS5 le lit à chaque écriture et recherche.
+    "data_version",
     "table_info",
     "table_xinfo",
     "table_list",
@@ -269,6 +276,12 @@ fn prepare(conn: &Connection, store: Store) -> anyhow::Result<()> {
             conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, 1024 * 1024)?;
             conn.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, 100 * 1024)?;
             conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+            conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, 200)?;
+            // Le SQL vient de l'app : pas d'écriture du schéma ni des tables
+            // internes (FTS5, statistiques), pas de fonctions « non sûres »
+            // dans le schéma.
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+            conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
             conn.authorizer(Some(authorize))?;
         }
     }
@@ -280,6 +293,17 @@ fn authorize(ctx: AuthContext<'_>) -> Authorization {
     use Authorization::{Allow, Deny};
     match ctx.action {
         AuthAction::Attach { .. } | AuthAction::Detach { .. } => Deny,
+        // Les tables temporaires échapperaient au quota (`max_page_count`
+        // ne borne que `main`) ; ANALYZE écrit des tables de statistiques.
+        AuthAction::CreateTempTable { .. }
+        | AuthAction::CreateTempIndex { .. }
+        | AuthAction::CreateTempTrigger { .. }
+        | AuthAction::CreateTempView { .. }
+        | AuthAction::DropTempTable { .. }
+        | AuthAction::DropTempIndex { .. }
+        | AuthAction::DropTempTrigger { .. }
+        | AuthAction::DropTempView { .. }
+        | AuthAction::Analyze { .. } => Deny,
         // Les transactions sont celles de `db_batch`, jamais celles de l'app :
         // une transaction laissée ouverte bloquerait la base.
         AuthAction::Transaction { .. } | AuthAction::Savepoint { .. } => Deny,
@@ -299,7 +323,9 @@ fn authorize(ctx: AuthContext<'_>) -> Authorization {
             }
         }
         AuthAction::Function { function_name } => {
-            if function_name.eq_ignore_ascii_case("load_extension") {
+            if function_name.eq_ignore_ascii_case("load_extension")
+                || function_name.eq_ignore_ascii_case("fts3_tokenizer")
+            {
                 Deny
             } else {
                 Allow
@@ -388,34 +414,56 @@ fn with_deadline<T>(
     })
 }
 
-/// Une instruction qui lit : colonnes et lignes.
+/// Une instruction qui lit : colonnes et lignes (1000 lignes, 4 Mio au
+/// plus).
 fn query(conn: &Connection, sql: &str, params: &[SqlValue]) -> rusqlite::Result<Value> {
     let mut stmt = conn.prepare(sql)?;
+    rows_of(&mut stmt, params)
+}
+
+fn rows_of(stmt: &mut rusqlite::Statement<'_>, params: &[SqlValue]) -> rusqlite::Result<Value> {
     let columns: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
     let n = columns.len();
     let mut rows = stmt.query(rusqlite::params_from_iter(params.iter()))?;
     let mut out = Vec::new();
     let mut truncated = false;
-    while let Some(row) = rows.next()? {
+    let mut size = 0usize;
+    'rows: while let Some(row) = rows.next()? {
         if out.len() == MAX_ROWS {
             truncated = true;
             break;
         }
         let mut line = Vec::with_capacity(n);
         for i in 0..n {
-            line.push(to_json(row.get_ref(i)?));
+            let cell = row.get_ref(i)?;
+            size += match cell {
+                ValueRef::Text(t) | ValueRef::Blob(t) => t.len() * 2,
+                _ => 8,
+            };
+            if size > MAX_RESULT {
+                truncated = true;
+                break 'rows;
+            }
+            line.push(to_json(cell));
         }
         out.push(Value::Array(line));
     }
     Ok(json!({"columns": columns, "rows": out, "truncated": truncated}))
 }
 
-/// Une instruction qui écrit : lignes touchées, dernier rowid.
+/// Une instruction qui écrit : lignes touchées, dernier rowid ; avec
+/// `RETURNING`, aussi les lignes rendues.
 fn exec(conn: &Connection, sql: &str, params: &[SqlValue]) -> rusqlite::Result<Value> {
     let mut stmt = conn.prepare(sql)?;
-    if stmt.readonly() && stmt.column_count() > 0 {
+    if stmt.column_count() > 0 {
+        let readonly = stmt.readonly();
+        let mut out = rows_of(&mut stmt, params)?;
         drop(stmt);
-        return query(conn, sql, params);
+        if !readonly {
+            out["changes"] = json!(conn.changes());
+            out["last_insert_id"] = json!(conn.last_insert_rowid());
+        }
+        return Ok(out);
     }
     let changes = stmt.execute(rusqlite::params_from_iter(params.iter()))?;
     Ok(json!({"changes": changes, "last_insert_id": conn.last_insert_rowid()}))
@@ -662,16 +710,21 @@ impl Core {
                     Ok(results)
                 });
                 conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)?;
+                // Une interruption a déjà tout annulé : on ne défait que ce
+                // qui reste ouvert, et c'est l'erreur de l'instruction qui
+                // compte.
                 let end = match &ran {
                     Ok(_) => conn.execute_batch("COMMIT"),
-                    Err(_) => conn.execute_batch("ROLLBACK"),
+                    Err(_) if !conn.is_autocommit() => conn.execute_batch("ROLLBACK"),
+                    Err(_) => Ok(()),
                 };
-                conn.authorizer(Some(authorize))?;
-                if let Err(e) = end {
+                if end.is_err() && !conn.is_autocommit() {
                     let _ = conn.execute_batch("ROLLBACK");
-                    return Err(e.into());
                 }
-                Ok(json!({"results": ran?}))
+                conn.authorizer(Some(authorize))?;
+                let results = ran?;
+                end?;
+                Ok(json!({"results": results}))
             }
             _ => anyhow::bail!("unknown database tool {name}"),
         }
@@ -717,6 +770,13 @@ impl Core {
                 .map(|d| json!({"id": d.to_string(), "date": day_to_date(*d)}))
                 .collect::<Vec<_>>()
         );
+        out["before_restore"] = json!(self.appdata.app_dir(app).is_some_and(|d| {
+            [Store::Kv, Store::Db].iter().any(|s| {
+                d.join("snapshots")
+                    .join(format!("{}-{BEFORE_RESTORE}.db", s.prefix()))
+                    .exists()
+            })
+        }));
         Ok(out)
     }
 
@@ -741,7 +801,9 @@ impl Core {
     }
 
     /// `app_data_restore` : remet les bases d'une app telles qu'au début
-    /// d'un jour gardé. L'état d'avant devient la copie du jour.
+    /// d'un jour gardé (`snapshot` : l'id d'une copie quotidienne), ou
+    /// telles qu'avant la dernière restauration (`before-restore`). L'état
+    /// présent est toujours gardé avant (`before-restore`).
     pub(crate) fn app_data_restore(
         &mut self,
         peer: &Peer,
@@ -749,39 +811,76 @@ impl Core {
         snapshot: &str,
     ) -> anyhow::Result<Value> {
         anyhow::ensure!(self.components.contains_key(app), "unknown component {app}");
-        let day: u64 = snapshot
-            .parse()
-            .map_err(|_| anyhow::anyhow!("unknown snapshot {snapshot}"))?;
         let dir = self
             .appdata
             .app_dir(app)
             .ok_or_else(|| anyhow::anyhow!("no saved copies without hubiod --state"))?;
         let snaps = dir.join("snapshots");
-        let mut restored = Vec::new();
-        for store in [Store::Kv, Store::Db] {
-            let src = snaps.join(format!("{}-{day}.db", store.prefix()));
-            if !src.exists() {
+        let label = if snapshot == BEFORE_RESTORE {
+            BEFORE_RESTORE.to_owned()
+        } else {
+            let day: u64 = snapshot
+                .parse()
+                .map_err(|_| anyhow::anyhow!("unknown snapshot {snapshot}"))?;
+            day.to_string()
+        };
+        let sources: Vec<(Store, PathBuf)> = [Store::Kv, Store::Db]
+            .into_iter()
+            .map(|store| (store, snaps.join(format!("{}-{label}.db", store.prefix()))))
+            .filter(|(_, src)| src.exists())
+            .collect();
+        anyhow::ensure!(!sources.is_empty(), "unknown snapshot {snapshot}");
+        // L'état présent, gardé à part (dans un fichier temporaire d'abord :
+        // on peut restaurer justement `before-restore`).
+        let mut kept = Vec::new();
+        for (store, _) in &sources {
+            if !dir.join(store.file()).exists() {
                 continue;
             }
-            // L'état présent est gardé comme copie du jour avant d'être
-            // remplacé (sauf si on restaure justement celle-là).
-            if day != today() {
-                self.appdata.snapshot_if_due(app, store)?;
-            }
-            let conn = self.appdata.conn(app, store)?;
-            conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)?;
-            conn.restore(
-                rusqlite::MAIN_DB,
-                &src,
-                None::<fn(rusqlite::backup::Progress)>,
-            )?;
-            self.appdata.close(app);
-            restored.push(store.file());
+            let tmp = snaps.join(format!(".{}-{BEFORE_RESTORE}.tmp", store.prefix()));
+            let _ = std::fs::remove_file(&tmp);
+            self.appdata
+                .conn(app, *store)?
+                .backup(rusqlite::MAIN_DB, &tmp, None)?;
+            kept.push((*store, tmp));
         }
-        anyhow::ensure!(!restored.is_empty(), "unknown snapshot {snapshot}");
+        // La copie passe par l'API de sauvegarde, que l'authorizer ne
+        // regarde pas ; la connexion est refermée quoi qu'il arrive.
+        let mut result = Ok(());
+        for (store, src) in &sources {
+            let r = self.appdata.conn(app, *store).and_then(|c| {
+                c.restore(
+                    rusqlite::MAIN_DB,
+                    src,
+                    None::<fn(rusqlite::backup::Progress)>,
+                )
+                .map_err(anyhow::Error::from)
+            });
+            if let Err(e) = r {
+                result = Err(e);
+                break;
+            }
+        }
+        self.appdata.close(app);
+        for (store, tmp) in kept {
+            if result.is_ok() {
+                std::fs::rename(
+                    &tmp,
+                    snaps.join(format!("{}-{BEFORE_RESTORE}.db", store.prefix())),
+                )?;
+            } else {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+        result?;
+        let date = if snapshot == BEFORE_RESTORE {
+            label
+        } else {
+            day_to_date(label.parse().unwrap_or(0))
+        };
         self.audit(
             Self::actor(peer),
-            json!({"type": "app_data_restored", "app": app, "date": day_to_date(day)}),
+            json!({"type": "app_data_restored", "app": app, "date": date}),
         )?;
         self.app_data(app)
     }
@@ -1128,6 +1227,12 @@ mod tests {
         assert!(snaps.join(format!("kv-{}.db", today())).is_file());
         let data = ok(call(&mut core, "app_data", json!({"app": APP})));
         assert_eq!(data["snapshots"].as_array().unwrap().len(), 2);
+        ok(tool(
+            &mut core,
+            APP,
+            "storage_set",
+            json!({"key": "n", "value": 3}),
+        ));
         ok(call(
             &mut core,
             "app_data_restore",
@@ -1135,6 +1240,18 @@ mod tests {
         ));
         let got = ok(tool(&mut core, APP, "storage_get", json!({"key": "n"})));
         assert_eq!(got["value"], 1);
+        // L'état d'avant (écrit après la copie du jour) n'est pas perdu.
+        let data = ok(call(&mut core, "app_data", json!({"app": APP})));
+        assert_eq!(data["before_restore"], true);
+        ok(call(
+            &mut core,
+            "app_data_restore",
+            json!({"app": APP, "snapshot": BEFORE_RESTORE}),
+        ));
+        let got = ok(tool(&mut core, APP, "storage_get", json!({"key": "n"})));
+        assert_eq!(got["value"], 3);
+        // Et l'authorizer est toujours là après une restauration.
+        assert!(!tool(&mut core, APP, "db_exec", json!({"sql": "BEGIN"})).ok);
         assert!(
             !call(
                 &mut core,
@@ -1166,6 +1283,23 @@ mod tests {
         assert!(run("INSERT INTO t VALUES (1)").is_ok());
         assert!(run("PRAGMA user_version = 3").is_ok());
         assert!(run("CREATE VIRTUAL TABLE f USING fts5(body)").is_ok());
+        assert!(run("INSERT INTO f (body) VALUES ('hello world')").is_ok());
+        let hit = with_deadline(&conn, |c| {
+            query(c, "SELECT body FROM f WHERE f MATCH 'hello'", &[])
+        })
+        .unwrap();
+        assert_eq!(hit["rows"], json!([["hello world"]]));
+        // RETURNING : l'écriture et ses lignes.
+        let r = run("INSERT INTO t VALUES (7) RETURNING a").unwrap();
+        assert_eq!(r["rows"], json!([[7]]));
+        assert_eq!(r["changes"], 1);
+        // Les réponses sont bornées en taille.
+        let big = with_deadline(&conn, |c| {
+            query(c, "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r LIMIT 50) SELECT zeroblob(500000) FROM r", &[])
+        })
+        .unwrap();
+        assert_eq!(big["truncated"], true);
+        assert!(big["rows"].as_array().unwrap().len() < 10);
         for bad in [
             "ATTACH DATABASE '/etc/passwd' AS x",
             "BEGIN",
@@ -1175,6 +1309,10 @@ mod tests {
             "PRAGMA max_page_count = 999999999",
             "PRAGMA journal_mode = DELETE",
             "SELECT load_extension('x')",
+            "CREATE TEMP TABLE big (x)",
+            "UPDATE f_data SET block = x'00'",
+            "ANALYZE",
+            "VACUUM INTO '/tmp/x.db'",
         ] {
             let e = run(bad).expect_err(bad).to_string();
             assert!(!e.is_empty(), "{bad}");

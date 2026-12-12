@@ -201,7 +201,22 @@ const CONTROLS_SCRIPT: &str = include_str!("../../../../ui/theme/controls.js");
 /// sauvegardé ni effaçable. L'app garde ses données par le cœur
 /// (`hubio.storage`, `hubio.db` ; docs/stockage.md).
 const NO_ENGINE_STORAGE_SCRIPT: &str = r#"(() => {
-  if (location.protocol !== "hubio:" || location.host !== "app") return;
+  // L'app, ou un cadre qu'elle crée (about:blank, srcdoc) et qui partage son
+  // origine.
+  const inApp = (w) => {
+    try {
+      return w.location.protocol === "hubio:" && w.location.host === "app";
+    } catch (e) {
+      return false;
+    }
+  };
+  let w = window;
+  let found = inApp(w);
+  while (!found && w.parent && w.parent !== w) {
+    w = w.parent;
+    found = inApp(w);
+  }
+  if (!found) return;
   for (const name of ["localStorage", "sessionStorage", "indexedDB"]) {
     try {
       Object.defineProperty(window, name, {
