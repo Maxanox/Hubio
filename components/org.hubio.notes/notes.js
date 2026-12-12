@@ -6,11 +6,11 @@ const DOSSIER = "~/Documents/Notes";
 const RAFRAICHIR_MS = 3000;
 
 // Ouverte seule (galerie des apps) : toutes les notes de ~/Documents/Notes,
-// rangées par hub (celles des hubs sont dans ce même dossier : une seule
-// source de notes).
+// rangées par hub. Il n'y a pas de notes de hub : un hub étiquette des notes
+// de ce dossier (une note peut être dans plusieurs hubs).
 // Ouverte comme vue d'un hub (?hub=…, table [hub] du hubio.toml) : les seules
-// notes du hub, que le cœur limite de toute façon ; une note créée ici est
-// rangée dans le hub. ?open=<chemin> : cette note seule, sans la liste
+// notes qui portent l'étiquette du hub, que le cœur limite de toute façon ;
+// une note créée ici reçoit l'étiquette. ?open=<chemin> : cette note seule, sans la liste
 // (l'onglet du hub porte le nom de la note).
 const adresse = new URLSearchParams(location.search);
 const HUB = adresse.get("hub");
@@ -21,7 +21,7 @@ const ui = {
   liste: $("liste"), filtre: $("filtre"), pied: $("pied"), vide: $("vide"), note: $("note"),
   titre: $("titre"), chemin: $("chemin"), etat: $("etat"), apercu: $("apercu"),
   editeur: $("editeur"), basculer: $("basculer"), enregistrer: $("enregistrer"),
-  corbeille: $("corbeille"), message: $("message"), lieu: $("lieu"),
+  corbeille: $("corbeille"), retirer: $("retirer"), message: $("message"), lieu: $("lieu"),
 };
 
 /** Les notes connues : chemin (~/…) → { path, name, size, content, title, excerpt }. */
@@ -40,8 +40,8 @@ const etat = {
   hubs: [], // ouverte seule : [{ id, name, members }], les plus récents d'abord
 };
 
-/** Ouverte seule : le hub d'une note ({ id, name }), ou undefined. */
-const hubDe = (path) => etat.hubs.find((h) => h.members.some((m) => m.target === path));
+/** Ouverte seule : les hubs dont une note porte l'étiquette. */
+const hubsDe = (path) => etat.hubs.filter((h) => h.members.some((m) => m.target === path));
 
 // ---- Petits outils -------------------------------------------------------------
 
@@ -206,15 +206,16 @@ function afficherListe() {
     ? toutes.filter((n) => sansAccents(`${n.title} ${n.content}`).includes(filtre))
     : toutes;
   ui.liste.textContent = "";
-  // Ouverte seule : une section par hub (dans l'ordre des hubs), puis les
-  // notes hors des hubs. Dans un hub, une seule liste.
+  // Ouverte seule : une section par hub (dans l'ordre des hubs ; une note à
+  // plusieurs étiquettes est dans chacune), puis les notes sans étiquette.
+  // Dans un hub, une seule liste.
   const groupes = [];
-  if (!HUB && etat.hubs.some((h) => visibles.some((n) => hubDe(n.path) === h))) {
+  if (!HUB && etat.hubs.some((h) => visibles.some((n) => hubsDe(n.path).includes(h)))) {
     for (const h of etat.hubs) {
-      const siennes = visibles.filter((n) => hubDe(n.path) === h);
+      const siennes = visibles.filter((n) => hubsDe(n.path).includes(h));
       if (siennes.length) groupes.push({ titre: h.name, notes: siennes });
     }
-    const sans = visibles.filter((n) => !hubDe(n.path));
+    const sans = visibles.filter((n) => !hubsDe(n.path).length);
     if (sans.length) groupes.push({ titre: "Not in a hub", notes: sans });
   } else {
     groupes.push({ titre: null, notes: visibles });
@@ -250,17 +251,18 @@ function afficherNote() {
   if (!etat.ouverte) return;
   const titre = markdown.title(etat.brouillon);
   ui.titre.textContent = titre || (etat.courante ? nomDe(etat.courante) : "New note");
-  const sonHub = !HUB && etat.courante ? hubDe(etat.courante) : undefined;
+  const sesHubs = !HUB && etat.courante ? hubsDe(etat.courante) : [];
   ui.chemin.textContent = etat.courante
-    ? sonHub
-      ? `In hub “${sonHub.name}” · ${etat.courante}`
+    ? sesHubs.length
+      ? `In ${sesHubs.map((h) => `“${h.name}”`).join(", ")} · ${etat.courante}`
       : etat.courante
     : HUB
-      ? "Not saved yet; will be kept in the hub"
+      ? "Not saved yet; will get this hub's tag"
       : "Not saved yet";
   ui.etat.textContent = etat.modifiee ? "Edited" : "";
   ui.enregistrer.classList.toggle("cache", !etat.modifiee);
   ui.corbeille.classList.toggle("cache", !etat.courante);
+  ui.retirer.classList.toggle("cache", !HUB || !etat.courante);
   ui.basculer.textContent = etat.edition ? "Preview" : "Edit";
   ui.apercu.classList.toggle("cache", etat.edition);
   ui.editeur.classList.toggle("cache", !etat.edition);
@@ -373,7 +375,22 @@ async function mettreALaCorbeille() {
   }
   notes.delete(path);
   fermer();
-  message(HUB ? "Note moved to the trash, and removed from the hub" : "Note moved to the trash (recoverable)");
+  message(HUB ? "Note moved to the trash, and removed from its hubs" : "Note moved to the trash (recoverable)");
+}
+
+/** Dans un hub : la note perd l'étiquette du hub (elle reste dans Notes). */
+async function retirerDuHub() {
+  if (!HUB || !etat.courante || !(await quitterNote())) return;
+  const path = etat.courante;
+  try {
+    await hubio.untag(path);
+  } catch (e) {
+    message(`Couldn't do it: ${e.message}`, true);
+    return;
+  }
+  notes.delete(path);
+  fermer();
+  message("Removed from this hub; the note is still in Notes");
 }
 
 // ---- Événements ------------------------------------------------------------------
@@ -405,6 +422,7 @@ $("nouvelle").addEventListener("click", nouvelle);
 ui.basculer.addEventListener("click", basculer);
 ui.enregistrer.addEventListener("click", enregistrer);
 ui.corbeille.addEventListener("click", mettreALaCorbeille);
+ui.retirer.addEventListener("click", retirerDuHub);
 
 document.addEventListener("keydown", (ev) => {
   if (!ev.ctrlKey || ev.altKey) {

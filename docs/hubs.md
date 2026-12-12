@@ -14,23 +14,31 @@ accords) et `crates/hubio-tools/src/hub.rs` (outils des agents).
 
 | Quoi | Forme | Exemple |
 |---|---|---|
-| **Membres** | `{kind, target}` : des liens, rien n'est déplacé ni copié | `{"kind": "note", "target": "~/Documents/Notes/Lisbonne.md"}` |
+| **Membres** | `{kind, target}` : des liens, rien n'est déplacé ni copié | `{"kind": "file", "target": "~/Documents/Lisbonne"}` |
+| **Notes étiquetées** | `notes: [{path}]` : l'étiquette du hub sur des notes de `~/Documents/Notes` | `~/Documents/Notes/Lisbonne.md` |
 | **Tâches et threads** | le champ `hub` de la tâche, journalisé | la tâche 12 et ses threads |
 | **Accords** | `{component, capability}` : « dans ce hub » | `org.hubio.file-sorter` peut `fs:~/Documents/Lisbonne:write` |
 
 Les sortes de membres (`kind`) :
 
 - `file` : un fichier ou un dossier sous `~` ;
-- `note` : une note, un fichier Markdown de `~/Documents/Notes` (le dossier
-  de l'app Notes ; un `.md` rangé ailleurs est un `file`). Il n'y a qu'une
-  source de notes : Notes seule les montre toutes, rangées par hub ;
 - `app` : une app (`org.hubio.notes`) ;
 - `view` : une vue d'une app, `<app>#<vue>` (`org.hubio.notes#list`). Les
   apps ne déclarent pas encore leurs vues (étape 3) : le cœur vérifie
   seulement que l'app existe ;
 - `agent` : un agent (`org.hubio.file-sorter`).
 
-Un fichier, une note ou une vue n'est que dans **un seul** hub (il faut
+**Il n'y a pas de notes de hub** (décision de Maxence, 2026-12-12). Les
+notes sont celles de l'app Notes (`~/Documents/Notes`) ; un hub **étiquette**
+des notes (`notes` du hub, gardé par le cœur), et sa vue Notes (l'app Notes,
+membre `app`) montre celles qui portent son étiquette. Une note peut porter
+plusieurs étiquettes. `add_to_hub` / `hub_add` avec `kind: "note"` étiquette
+la note (le hub reçoit Notes s'il ne l'a pas) ; `remove_from_hub` avec
+`kind: "note"` retire l'étiquette. Un `.md` hors de `~/Documents/Notes` est
+un `file`. Les anciens membres `note` deviennent des étiquettes au
+chargement (leurs blocs partent).
+
+Un fichier ou une vue n'est que dans **un seul** hub (il faut
 le retirer de l'un pour le mettre dans l'autre) ; une app ou un agent peut
 être dans plusieurs. C'est un choix provisoire (`hubs::exclusive`), en
 attendant que Maxence tranche l'appartenance multiple.
@@ -49,7 +57,7 @@ dorment jusqu'à ce qu'on le ressorte.
   thread y est rattaché : la politique voit `hub:<id>:attach`, comme
   `hub_attach_task`) ;
 - un fichier qu'un agent crée (`fs_write`) dans une tâche d'un hub est
-  rangé dans ce hub (une note s'il est en Markdown dans `~/Documents/Notes`), sauf si un autre hub
+  rangé dans ce hub (une note de `~/Documents/Notes` reçoit son étiquette), sauf si un autre hub
   le contient déjà ; le hub devient « écrit par un agent » (décision 29) ;
 - `set_task_hub` met une tâche **et tous ses threads** dans un hub,
   ou les en sort ;
@@ -267,15 +275,18 @@ où elle était rangée.
 
 `hubio://system/hub` donne à l'app le nom du hub et ses seules ressources
 d'un type qu'elle ouvre (`app_hub`) ; rien pour une app ouverte seule.
+Les notes étiquetées y paraissent comme ressources `note`.
 `hubio://system/hubs` (`app_hubs`) donne, à une app ouverte seule, les hubs
 qui rangent des ressources qu'elle ouvre et peut lire, avec ces ressources.
+`hubio://system/untag?path=` (`app_untag_note`) retire, depuis la vue d'un
+hub, l'étiquette du hub d'une note (rien n'est effacé).
 
-Notes est la première : dans un hub, sa liste montre les notes du hub, une
-note créée y est rangée, et l'onglet d'une note l'ouvre seule, sans la
-liste (l'onglet porte le nom de la note, jamais celui de l'app).
-Ouverte seule, Notes montre toutes les notes du dossier, rangées par hub
-(une section par hub, puis « Not in a hub ») ; une note dit son hub sous son
-titre. La vue d'un hub n'est donc qu'un filtre de Notes.
+Notes est la première : dans un hub, sa liste montre les notes qui portent
+l'étiquette du hub, une note créée y reçoit l'étiquette, et « Remove from
+hub » la retire. Ouverte seule, Notes montre toutes les notes du dossier,
+rangées par hub (une section par étiquette, puis « Not in a hub ») ; une
+note dit ses hubs sous son titre. La vue d'un hub n'est donc qu'un filtre
+de Notes.
 
 ### La page Apps et l'app seule
 
@@ -305,8 +316,8 @@ barre se centre sous l'éditeur, pas sous la liste et l'éditeur.
 
 ## Choix provisoires (points encore ouverts)
 
-- Appartenance multiple : non pour les fichiers, notes et vues ; oui pour
-  les apps et les agents.
+- Appartenance multiple : non pour les fichiers et vues ; oui pour les
+  apps, les agents et les étiquettes de notes.
 - Pas de hub « Système » ni de hub par défaut : une tâche sans
   hub reste possible, et les pages Agents, Composants et Réglages ne
   changent pas.

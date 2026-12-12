@@ -263,7 +263,7 @@
 						'?id=' +
 						encodeURIComponent(r.id ?? '') +
 						'&member=' +
-						encodeURIComponent(r.cle.slice(`in:${r.id}:`.length))
+						encodeURIComponent(r.cle.slice(`in:${r.id}:`.length).split('|')[0])
 				);
 			case 'app': {
 				if (r.cle.startsWith('here:')) {

@@ -100,8 +100,8 @@ When the user asks for a hub and for work in it in the same request ("make
 me a hub for my maths classes with a revision sheet in it"): create the hub
 with `hub_create`, then start the threads with `task_delegate` and `hub` =
 the new hub's identifier. They work in that hub, and the notes they write
-are put in it by themselves. (When your task is already in a hub, its
-threads work there: leave `hub` out.) A thread started in another hub is
+get its tag by themselves (the hub's Notes view shows them). (When your
+task is already in a hub, its threads work there: leave `hub` out.) A thread started in another hub is
 followed from that hub: from here, it no longer shows in `threads_list`.
 
 ## Citing a hub, an app, a thread

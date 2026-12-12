@@ -191,6 +191,19 @@ export function grouper(d: Donnees): Groupe[] {
 				id: h.id
 			});
 		}
+		// Les notes étiquetées : le hub s'ouvre sur sa vue Notes.
+		for (const n of h.notes ?? []) {
+			const nom = nomDe(n.path).replace(/\.md$/i, '');
+			if (!va(nom)) continue;
+			dedans.push({
+				cle: `in:${h.id}:app:org.hubio.notes|${n.path}`,
+				sorte: 'note',
+				titre: nom,
+				sous: `note · ${h.name}`,
+				quoi: 'Open in hub',
+				id: h.id
+			});
+		}
 	}
 	ajouter('In your hubs', dedans);
 	ajouter('Apps', d.apps.filter((a) => va(a.name)).map(resApp));

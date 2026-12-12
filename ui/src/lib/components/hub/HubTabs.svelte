@@ -63,7 +63,8 @@
 	const actif = (t: HubTab) =>
 		t.kind === tab.kind && (t.kind !== 'member' || (tab.kind === 'member' && t.key === tab.key));
 
-	// « + » : ranger un fichier, une note, une app ou un agent.
+	// « + » : ranger un fichier, une app ou un agent, ou étiqueter une note
+	// (elle n'est pas rangée : la vue Notes du hub la montre).
 	let ajout = $state(false);
 	let sorte: HubMember['kind'] = $state('note');
 	let cible = $state('');
@@ -147,7 +148,7 @@
 {#if ajout}
 	<form class="ajout" onsubmit={ajouter}>
 		<div class="sortes" role="radiogroup" aria-label="What to add">
-			{#each [['note', 'A note'], ['file', 'A file or folder'], ['app', 'An app'], ['agent', 'An agent']] as [k, label] (k)}
+			{#each [['note', 'Tag a note'], ['file', 'A file or folder'], ['app', 'An app'], ['agent', 'An agent']] as [k, label] (k)}
 				<button type="button" class={['hb-chip', sorte === k && 'accent']} role="radio" aria-checked={sorte === k} onclick={() => changerSorte(k as HubMember['kind'])}>{label}</button>
 			{/each}
 		</div>
@@ -168,10 +169,14 @@
 				autocomplete="off"
 			/>
 		{/if}
-		<button type="submit" class="hb-btn primary" disabled={!cible.trim()}>Add here</button>
+		<button type="submit" class="hb-btn primary" disabled={!cible.trim()}>{sorte === 'note' ? 'Tag' : 'Add here'}</button>
 		<button type="button" class="hb-btn quiet" onclick={() => (ajout = false)}>Cancel</button>
 		<p class="hb-hint aide">
-			It's only a link: nothing is moved or copied. A file or note lives in one hub only.
+			{#if sorte === 'note'}
+				The note gets this hub's tag and shows in the hub's Notes view. A note can be in several hubs.
+			{:else}
+				It's only a link: nothing is moved or copied. A file lives in one hub only.
+			{/if}
 		</p>
 		{#if erreur}<p class="hb-error aide">{erreur}</p>{/if}
 	</form>

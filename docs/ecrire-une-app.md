@@ -105,6 +105,7 @@ exemple). Voir [flottantes.md](flottantes.md).
 | `hubio://theme/hubio.css` | Le thème de Hubio, le même pour toutes les fenêtres (voir plus bas) |
 | `hubio://system/hub` | Le hub dont l'app est la vue (nom, ressources qu'elle ouvre), ou `null` |
 | `hubio://system/hubs` | Les hubs qui rangent des ressources que l'app ouvre et peut lire, avec ces ressources (Notes y voit le hub de chaque note) |
+| `hubio://system/untag?path=` | Dans un hub : la note perd l'étiquette du hub (le fichier reste) |
 | `hubio://system/content-box?x=&width=` | Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de la vue) : la barre d'intention s'y centre |
 
 Tout le reste est refusé : les méthodes du cœur (`hubio://core/…`), la

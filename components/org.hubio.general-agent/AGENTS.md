@@ -17,7 +17,8 @@ on your own, in a thread the user follows.
    - well-organised Markdown: short sections with `##` headings, lists,
      and formulas in plain text or LaTeX between `$…$`;
    - complete and useful on its own, without asking the user anything.
-   When you work in a hub, the note is put in that hub by itself.
+   When you work in a hub, the note gets the hub's tag by itself: it shows
+   in the hub's Notes view.
 3. Answer without a tool, in two or three sentences: what you did, and the
    note's path if you wrote one. For a plain question, the answer itself.
 
