@@ -193,6 +193,12 @@ base SQLite à elle, gardés par le cœur : voir `docs/stockage.md`. Notes y
 garde la dernière note ouverte et les sections repliées
 (`hubio.storage.get` / `set`).
 
+Pour que ses propres choses (une recette, une tâche, un signet) sortent
+dans la recherche de l'OS (Super+K), une app déclare `index:app:write` et
+les donne avec `hubio.index.put(key, { title, text })` (puis `remove(key)`,
+`clear()`). Elle écrit seulement : une app ne cherche pas dans l'OS. À
+refaire au lancement de l'app (`put` remplace). Voir `docs/catalogue.md`.
+
 ## 4. Ce que fait le cœur
 
 Le pont de la fenêtre (`crates/hubio-shell/src/bridge.rs`) traduit

@@ -204,7 +204,7 @@
 		trouves = [];
 		choses = [];
 		const minuterie = setTimeout(() => {
-			core.osSearch(q, { kinds: ['note', 'file', 'agent', 'conversation'], limit: 12 }).then(
+			core.osSearch(q, { kinds: ['note', 'file', 'agent', 'item', 'conversation'], limit: 12 }).then(
 				(t) => {
 					if (requete.trim() !== q) return;
 					trouves = t.conversations;

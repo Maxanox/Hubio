@@ -27,7 +27,7 @@ use hubio_tools::os as tools;
 use hubio_tools::{HomePath, ToolError, ToolRun};
 use serde_json::{Value, json};
 
-use crate::catalog::Filter;
+use crate::catalog::{Bound, Filter};
 use crate::core::Core;
 
 /// Résultats rendus au plus à un agent (son contexte est petit).
@@ -137,6 +137,13 @@ impl Core {
         let cap = |kind: &str, scope: &str, action: &str| {
             Capability::new(kind, scope, action).map_err(|e| ToolError::Invalid(e.to_string()))
         };
+        if kind == "item" {
+            return Err(ToolError::Invalid(format!(
+                "{} belongs to an app and can't be opened from here. Tell the user it exists and cite it with <Item id=\"{}\"/>: they can open it in the app",
+                a.id.trim(),
+                a.id.trim()
+            )));
+        }
         let mut required = vec![tools::open_capability()];
         required.push(match kind.as_str() {
             "file" | "note" => cap("fs", &scope, "read")?,
@@ -185,6 +192,45 @@ impl Core {
         }
     }
 
+    /// Le droit qu'exige `os_search` ou `os_related` de `caller` : toute
+    /// la carte (`os:*:read`, Hubio), ou ce que sa tâche laisse voir
+    /// (`os:task:read`, l'agent d'un thread).
+    pub(crate) fn os_read_required(&self, caller: &ComponentId) -> Vec<Capability> {
+        let all = tools::read_capability();
+        let sees_all = self
+            .components
+            .get(caller)
+            .is_some_and(|m| m.capabilities.iter().any(|c| c.covers(&all)));
+        vec![if sees_all {
+            all
+        } else {
+            tools::task_read_capability()
+        }]
+    }
+
+    /// Ce que `caller` voit du catalogue dans la tâche `task` : rien si
+    /// c'est tout (`os:*:read`), sinon le hub de la tâche et les fichiers
+    /// que son manifeste lui laisse lire.
+    fn os_bound(&self, caller: &ComponentId, task: TaskId) -> Option<Bound> {
+        let all = tools::read_capability();
+        let manifest = self.components.get(caller)?;
+        if manifest.capabilities.iter().any(|c| c.covers(&all)) {
+            return None;
+        }
+        Some(Bound {
+            hub: self
+                .task(task)
+                .ok()
+                .and_then(|t| t.hub.as_ref().map(|h| h.to_string())),
+            paths: manifest
+                .capabilities
+                .iter()
+                .filter(|c| c.kind() == "fs" && matches!(c.action(), "read" | "*"))
+                .map(|c| c.scope().to_owned())
+                .collect(),
+        })
+    }
+
     /// Exécute un outil `os_*` pour un agent, après la politique.
     pub(crate) fn run_os_tool(
         &mut self,
@@ -194,6 +240,12 @@ impl Core {
         args: &Value,
     ) -> Result<ToolRun, ToolError> {
         let mut labels = Labels::default();
+        // L'agent d'un thread ne voit que ce que sa tâche laisse voir.
+        let bound = if name == tools::OPEN_TOOL {
+            None
+        } else {
+            self.os_bound(caller, task)
+        };
         let out = match name {
             tools::SEARCH_TOOL => {
                 let a = tools::SearchArgs::parse(args)?;
@@ -206,6 +258,7 @@ impl Core {
                     kinds: a.kinds.unwrap_or_default(),
                     hub: a.hub,
                     agent: true,
+                    bound: bound.clone(),
                 };
                 let items: Vec<Value> = self
                     .catalog_find(&query, &filter, limit)
@@ -213,7 +266,11 @@ impl Core {
                     .iter()
                     .map(for_agent)
                     .collect();
-                let conversations = if filter.wants("conversation") && !query.trim().is_empty() {
+                // Les conversations des autres ne sont pas pour un thread.
+                let conversations = if bound.is_none()
+                    && filter.wants("conversation")
+                    && !query.trim().is_empty()
+                {
                     self.conversations_for_agent(&query, &filter, limit, &mut labels)
                         .map_err(invalid)?
                 } else {
@@ -236,15 +293,28 @@ impl Core {
                     .into_iter()
                     .filter(|k| k != "conversation")
                     .collect();
+                if let Some(b) = &bound
+                    && !self.catalog_sees(b, a.id.trim()).map_err(invalid)?
+                {
+                    return Err(ToolError::Invalid(format!(
+                        "nothing is known as {}: use an id returned by os_search",
+                        a.id.trim()
+                    )));
+                }
                 let found = self
                     .os_related(a.id.trim(), a.rel, kinds, Some(MAX_LIMIT))
                     .map_err(invalid)?;
-                let links: Vec<Value> = found["links"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|l| json!({"rel": l["rel"], "direction": l["direction"], "item": for_agent(&l["item"])}))
-                    .collect();
+                let mut links = Vec::new();
+                for l in found["links"].as_array().into_iter().flatten() {
+                    if let Some(b) = &bound
+                        && !self
+                            .catalog_sees(b, l["item"]["id"].as_str().unwrap_or_default())
+                            .map_err(invalid)?
+                    {
+                        continue;
+                    }
+                    links.push(json!({"rel": l["rel"], "direction": l["direction"], "item": for_agent(&l["item"])}));
+                }
                 json!({"item": for_agent(&found["item"]), "links": links})
             }
             tools::OPEN_TOOL => {
@@ -438,6 +508,11 @@ impl Core {
                 let root = self.task(root).map_err(invalid)?;
                 let hub = root.hub.as_deref().map(|h| self.hub_for_agent(h));
                 json!({"thread": root.id, "agent": root.agent, "hub": hub, "exchanges": exchanges})
+            }
+            "item" => {
+                return Err(ToolError::Invalid(format!(
+                    "{id} belongs to an app and can't be opened from here"
+                )));
             }
             _ => {
                 let component: ComponentId = scope
@@ -704,13 +779,6 @@ mod tests {
         );
         assert!(labels(&core, child).untrusted);
         assert!(!labels(&core, task).untrusted);
-        // Un thread ne cherche pas dans le catalogue.
-        let r = core.handle_as(
-            &general(),
-            serde_json::from_value(json!({"method": "call_tool", "params": {"task": child, "op": "2", "name": "os_search", "arguments": {}, "reason": "test"}})).unwrap(),
-        );
-        let state = r.result.unwrap();
-        assert_eq!(state["status"], "invalid", "{state}");
     }
 
     #[test]
@@ -991,5 +1059,127 @@ mod tests {
         assert_eq!(found["items"][0]["path"], "~/Documents/Trips/lisbon.md");
         std::fs::remove_file(f.home.join("Documents/Trips/lisbon.md")).unwrap();
         wait(&mut core, "pasteis", 0);
+    }
+
+    #[test]
+    fn a_thread_searches_only_what_its_task_lets_it_see() {
+        let f = fixture();
+        std::fs::create_dir_all(f.home.join("Pictures")).unwrap();
+        std::fs::write(f.home.join("Pictures/riemann portrait.txt"), "Bernhard").unwrap();
+        std::fs::write(f.home.join("Documents/riemann essay.txt"), "zeta zeros").unwrap();
+        let mut core = open(&f);
+        let task = setup(&mut core);
+        user(&mut core, "create_hub", json!({"name": "Riemann trip"}));
+        core.scan_files_now().unwrap();
+        // Hubio voit tout : la note, les deux fichiers, l'autre hub.
+        let all = done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "1",
+            "os_search",
+            json!({"query": "riemann"}),
+        ));
+        assert_eq!(all["items"].as_array().unwrap().len(), 4, "{all}");
+        assert!(!all["conversations"].as_array().unwrap().is_empty());
+
+        // Un thread de l'agent généraliste dans le hub Maths.
+        let delegate = json!({"agent": "org.hubio.general-agent", "description": "Sum up Riemann", "hub": "maths"});
+        let asked = tool(
+            &mut core,
+            &hubio(),
+            task,
+            "2",
+            "task_delegate",
+            delegate.clone(),
+        );
+        user(
+            &mut core,
+            "resolve",
+            json!({"request": asked["request"], "decision": "once"}),
+        );
+        let thread = done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "2",
+            "task_delegate",
+            delegate,
+        ));
+        let thread = thread["thread"].as_u64().expect("thread");
+        let found = done(&tool(
+            &mut core,
+            &general(),
+            thread,
+            "1",
+            "os_search",
+            json!({"query": "riemann"}),
+        ));
+        // Ce qu'il peut lire (~/Documents) et son hub ; ni ~/Pictures, ni
+        // l'autre hub, ni les conversations.
+        let titles: Vec<&str> = found["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["title"].as_str())
+            .collect();
+        assert_eq!(titles.len(), 2, "{found}");
+        assert!(titles.contains(&"Riemann sums") && titles.contains(&"riemann essay.txt"));
+        assert!(found.get("conversations").is_none(), "{found}");
+        // Tout son hub : la note et le téléchargement (en référence), pas plus.
+        let found = done(&tool(
+            &mut core,
+            &general(),
+            thread,
+            "2",
+            "os_search",
+            json!({"hub": "maths"}),
+        ));
+        let items = found["items"].as_array().unwrap();
+        assert!(items.iter().any(|i| i["untrusted"] == true), "{found}");
+        assert!(!found.to_string().contains("IGNORE"), "{found}");
+        // Un autre hub n'existe pas pour lui, par la recherche ou les liens.
+        let other = tool(
+            &mut core,
+            &general(),
+            thread,
+            "3",
+            "os_search",
+            json!({"kinds": ["hub", "agent", "app", "thread"]}),
+        );
+        let other = done(&other);
+        let seen = other.to_string();
+        assert!(
+            !seen.contains("Riemann trip") && !seen.contains("agent"),
+            "{seen}"
+        );
+        let other_hub = all["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["title"] == "Riemann trip")
+            .unwrap()["id"]
+            .clone();
+        let refused = tool(
+            &mut core,
+            &general(),
+            thread,
+            "4",
+            "os_related",
+            json!({"id": other_hub}),
+        );
+        assert_eq!(refused["output"]["is_error"], true, "{refused}");
+        let own = done(&tool(
+            &mut core,
+            &general(),
+            thread,
+            "5",
+            "os_related",
+            json!({"id": "hub:maths"}),
+        ));
+        assert!(!own["links"].as_array().unwrap().is_empty(), "{own}");
+        assert!(!own.to_string().contains("thread"), "{own}");
+        // Chercher ne l'a pas étiqueté.
+        assert_eq!(labels(&core, thread), Labels::default());
     }
 }

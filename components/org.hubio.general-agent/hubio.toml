@@ -8,7 +8,7 @@
 # « demander », ou un accord du hub) et ne rend pas la tâche privée.
 id = "org.hubio.general-agent"
 name = "General agent"
-version = "0.2.0"
+version = "0.3.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -21,6 +21,10 @@ capabilities = [
   # `fs:~/Downloads:read` vaut aussi pour `fs_read` : tout téléchargement,
   # pas seulement celui que Hubio désigne.
   "os:*:open",
+  # Chercher (`os_search`, `os_related`) dans ce que sa tâche laisse voir :
+  # le hub de la tâche et ce qu'il contient, et les fichiers qu'il peut
+  # lire. Jamais toute la carte (c'est `os:*:read`, pour Hubio).
+  "os:task:read",
   "fs:~/Downloads:read",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
@@ -32,7 +36,7 @@ provides = ["task:general", "task:write-note"]
 
 [agent]
 tier = "default"
-tools = ["fs_list", "fs_read", "fs_write", "os_open"]
+tools = ["fs_list", "fs_read", "fs_write", "os_search", "os_related", "os_open"]
 plan = "never"
 
 [agent.limits]

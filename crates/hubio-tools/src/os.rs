@@ -35,6 +35,7 @@ pub const KINDS: &[&str] = &[
     "thread",
     "file",
     "note",
+    "item",
     "conversation",
 ];
 
@@ -69,8 +70,8 @@ pub struct SearchArgs {
     /// out to list the most recent things.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
-    /// Kinds wanted: hub, app, agent, service, thread, file, note,
-    /// conversation. Leave out for all.
+    /// Kinds wanted: hub, app, agent, service, thread, file, note, item
+    /// (something an app made findable), conversation. Leave out for all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kinds: Option<Vec<String>>,
     /// Only what this hub contains (hub identifier, e.g. "trip-to-lisbon").
@@ -134,6 +135,13 @@ impl OpenArgs {
 /// Le droit de chercher dans le catalogue.
 pub fn read_capability() -> Capability {
     Capability::new("os", "*", "read").expect("capability valide")
+}
+
+/// Le droit de chercher dans ce que sa tâche laisse voir (l'agent d'un
+/// thread) : le hub de la tâche et les fichiers qu'il peut lire.
+/// `os:*:read` le couvre.
+pub fn task_read_capability() -> Capability {
+    Capability::new("os", "task", "read").expect("capability valide")
 }
 
 /// Le droit d'ouvrir une chose du catalogue (en plus de celui de la lire).

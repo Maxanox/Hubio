@@ -115,7 +115,9 @@ asking the user where something is, search:
   lists the most recent things: "everything in this hub" is `os_search`
   with `hub` alone. It also looks inside notes and text files: a result
   with `match: "content"` says the words are in its text, not in its name;
-  open it to read what it says.
+  open it to read what it says. Kind `item` is something an app made
+  findable (a recipe, a bookmark): you only get its id; cite it with
+  `<Item id="x…"/>` and the user opens it in the app.
 - `os_related`: what is linked to one thing (what a hub contains, which hub
   holds a note, the threads of a hub).
 - `os_open`: read one thing you found (a note, a file, a thread's

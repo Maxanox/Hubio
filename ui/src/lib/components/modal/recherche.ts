@@ -220,6 +220,20 @@ export function grouper(d: Donnees): Groupe[] {
 	}
 	ajouter('Notes and files', dedans);
 	ajouter('Apps', d.apps.filter((a) => va(a.name)).map(resApp));
+	// Ce que les apps ont donné à chercher : l'app s'ouvre.
+	ajouter(
+		'In apps',
+		(d.choses ?? [])
+			.filter((c) => c.kind === 'item')
+			.map((c) => ({
+				cle: 'app-item:' + c.ref.slice(5),
+				sorte: 'app' as const,
+				titre: c.title,
+				sous: d.apps.find((a) => a.id === c.scope)?.name ?? c.scope,
+				quoi: 'Open app',
+				id: c.scope
+			}))
+	);
 	ajouter(
 		'Agents',
 		(d.choses ?? [])

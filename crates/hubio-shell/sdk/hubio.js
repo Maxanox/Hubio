@@ -7,7 +7,8 @@
 // contre les droits accordés à l'app :
 //
 //   hubio://api/<outil>?params=<JSON>   un outil de fichiers (fs_list, fs_read…),
-//                                       ou des données de l'app (storage.*, db.*)
+//                                       ou des données de l'app (storage.*, db.*,
+//                                       index.*)
 //   hubio://system/status               batterie et réseau  (system:status:read)
 //   hubio://system/threads              les threads          (task:*:read)
 //
@@ -159,6 +160,26 @@ export const storage = {
   /** { bytes, keys, quota } */
   usage() {
     return call("storage_usage", {});
+  },
+};
+
+/** Ce que l'app donne à chercher dans tout l'OS (droit index:app:write) :
+ *  ses propres choses (une recette, une tâche, un signet) sortent dans
+ *  Super+K, sous le nom de l'app. Écrire seulement : une app ne cherche pas
+ *  dans l'OS. 5000 choses au plus ; à redonner au lancement de l'app (`put`
+ *  remplace), l'index de l'OS pouvant être refait. */
+export const index = {
+  /** Ajoute ou remplace la chose `key` : un titre court, et un texte
+   *  cherchable (4000 caractères gardés). */
+  put(key, { title, text = "" }) {
+    return call("index_put", { key, title, text });
+  },
+  remove(key) {
+    return call("index_remove", { key });
+  },
+  /** Retire tout ce que l'app a donné. */
+  clear() {
+    return call("index_clear", {});
   },
 };
 

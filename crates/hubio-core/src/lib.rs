@@ -24,6 +24,7 @@
 //! - [`server`] et [`client`] : le transport.
 
 pub mod agents;
+pub mod app_index;
 pub mod appdata;
 pub mod apps;
 pub mod audit;

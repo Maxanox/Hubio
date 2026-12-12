@@ -188,10 +188,49 @@ approuvé) : champ `agent_named` du hub ; un hub d'avant ce champ suit
 fichier rangé par un agent n'est fiable que si le fichier existe (sinon
 c'est du texte libre).
 
+## Les threads : une recherche bornée
+
+L'agent d'un thread peut chercher lui aussi (`os_search`, `os_related`),
+avec le droit `os:task:read` au lieu de `os:*:read` : le cœur **borne** ce
+qu'il voit, il ne s'en remet pas à l'agent.
+
+- Il voit le hub de sa tâche et ce que ce hub contient ou étiquette (pas
+  ses autres threads : leur titre est la demande d'un autre), et les
+  fichiers et notes que son manifeste lui laisse lire (`fs:<chemin>:read`).
+- Rien d'autre n'existe pour lui : ni les autres hubs, ni les apps et
+  agents hors de son hub, ni les conversations, ni ce que les apps ont
+  donné. Suivre les liens d'une chose qu'il ne voit pas répond comme si
+  elle n'existait pas ; parmi les hubs d'une chose, seul le sien est nommé.
+- Le reste est comme pour Hubio : ce qui n'est pas fiable sort sans nom,
+  le contenu se cherche par mots entiers et sans extrait, chercher
+  n'étiquette pas, lire passe par `os_open` et ses droits.
+
+L'agent généraliste a `os:task:read`. Un outil du catalogue n'entre pas
+dans un plan pour un agent borné.
+
+## Ce que les apps donnent à chercher
+
+`crates/hubio-core/src/app_index.rs` (décision 39). Une app déclare
+`index:app:write` et donne ses propres choses au catalogue par le SDK :
+`hubio.index.put(key, {title, text})`, `remove(key)`, `clear()` (outils
+`index_put`, `index_remove`, `index_clear`).
+
+- **Écrire seulement** : une app contribue, elle ne cherche pas dans l'OS.
+- Chaque chose est une ligne de genre `item`, de référence
+  `item:<app>/<clé>`, liée à son app (`provides`). Une app ne touche qu'à
+  ses lignes ; 5000 au plus, titre de 200 caractères, texte de 4000. Elles
+  partent avec l'app.
+- **Jamais fiable pour un agent** : titre et texte viennent de l'app, et de
+  ce qu'elle a lu. Super+K les montre à l'utilisateur (groupe « In apps »,
+  l'app s'ouvre) ; un agent n'en reçoit que la référence, qu'il cite avec
+  `<Item>`, et ne peut pas l'ouvrir.
+- Le catalogue est une vue : s'il est refait, l'app redonne ses choses à
+  son lancement (`put` remplace).
+
 ## Pas encore
 
-Lots suivants : le texte des PDF et des documents bureautiques ; la recherche bornée des threads et la contribution des
-apps ; la ligne de temps des usages et l'audit ; la recherche par le sens,
+Lots suivants : le texte des PDF et des documents bureautiques ; ouvrir une
+chose d'app à l'endroit précis dans l'app ; la ligne de temps des usages et l'audit ; la recherche par le sens,
 à discuter d'abord. `hub_list` et `hub_get` rendent encore à Hubio ce
 qu'un agent a écrit dans un hub (et l'étiquettent alors non fiable) : ses
 consignes lui font préférer `os_search`.

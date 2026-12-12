@@ -75,6 +75,8 @@
 	const cle = $derived(chose ? chose.ref.slice(chose.kind.length + 1) : '');
 	const comme = $derived.by((): ObjetCite | undefined => {
 		if (!chose) return undefined;
+		// Ce qu'une app a donné à chercher : la pastille de l'app, à son titre.
+		if (chose.kind === 'item') return { tag: 'App', id: chose.scope, label: chose.title };
 		const tag = ({ hub: 'Hub', app: 'App', agent: 'Agent', service: 'Agent', thread: 'Thread' } as const)[
 			chose.kind as 'hub' | 'app' | 'agent' | 'service' | 'thread'
 		];
