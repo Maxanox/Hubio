@@ -7,8 +7,10 @@
   html, body { margin: 0; height: 100%; }
   body { display: flex; align-items: center; justify-content: center; }
   main { text-align: center; }
-  .temps { font-size: 6rem; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-  .etat { color: var(--hb-text-2); margin-bottom: 2rem; }
+  /* Lisible en grand comme dans sa petite fenêtre flottante. */
+  .temps { font-size: min(6rem, 26vmin); font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .etat { color: var(--hb-text-2); margin-bottom: min(2rem, 4vmin); }
+  .boutons { margin-top: min(1rem, 3vmin); }
   .boutons { display: flex; gap: 0.5rem; justify-content: center; }
 </style>
 <body class="hb-app">

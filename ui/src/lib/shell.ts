@@ -22,6 +22,21 @@ export interface WindowInfo {
 	open?: string;
 	/** La colonne où l'on lit ou écrit, que l'app déclare (pixels CSS de sa vue). */
 	content?: { x: number; width: number };
+	/** L'app sait flotter (table [pip] de son manifeste) : ses tailles, en pixels CSS. */
+	pip?: { width: number; height: number; min_width: number; min_height: number };
+	/** Elle flotte, dans ce cadre (pixels CSS de l'accueil, barre de titre comprise). */
+	floating?: FloatFrame;
+}
+
+/** Le cadre d'une app qui flotte : l'accueil y dessine la barre de titre
+ *  (`bar` pixels en haut), le bord et la poignée ; le shell y met l'app et
+ *  arrondit les coins. */
+export interface FloatFrame {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	bar: number;
 }
 
 /** Où ouvrir une app : seule (rien), ou comme vue d'un hub, sur une ressource. */
@@ -132,6 +147,21 @@ export const shell = {
 	close: (id: number) => call('close', id),
 	/** Ramène l'accueil devant. */
 	home: () => call('home'),
+	/** Fait flotter l'app (sans cadre : en bas à droite, à sa taille de
+	 *  départ), ou déplace son cadre. Renvoie le cadre retenu (taille
+	 *  minimale appliquée). */
+	float: async (id: number, frame?: FloatFrame): Promise<FloatFrame> => {
+		let query = '?id=' + id;
+		if (frame) {
+			const r = (n: number) => Math.round(n);
+			query += `&x=${r(frame.x)}&y=${r(frame.y)}&w=${r(frame.width)}&h=${r(frame.height)}&bar=${r(frame.bar)}`;
+		}
+		return (await call('float', undefined, query)).result;
+	},
+	/** Cache les apps qui flottent (Hubio ouvert par-dessus tout), ou les ramène. */
+	hideFloating: (hidden: boolean) => call('float_hidden', undefined, hidden ? '?on=1' : ''),
+	/** L'app ne flotte plus et revient au premier plan. */
+	unfloat: (id: number) => call('float', undefined, `?id=${id}&off=1`),
 	/** Déclare la zone (pixels CSS de la page) où le shell affiche les apps. */
 	viewport: (r: { x: number; y: number; width: number; height: number }) =>
 		call(

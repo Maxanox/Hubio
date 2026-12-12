@@ -763,3 +763,69 @@ summary,
 	-webkit-user-select: none;
 	user-select: none;
 }
+
+/* Le champ flottant d'une conversation (Hubio, un thread) : posé dans le
+   cadre, avec une marge, plutôt que sur toute la largeur. Deux conversations
+   côte à côte ont ainsi leurs champs alignés. Une classe .focus (pas
+   :focus-within, inconnu de Servo) montre qu'on y écrit. */
+.hb-float-input {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	flex: none;
+	box-sizing: border-box;
+	height: 3.5rem;
+	margin: 0.25rem 0.875rem 0.875rem;
+	padding: 0 0.5625rem 0 1rem;
+	border-radius: var(--hb-radius-lg);
+	border: 1px solid var(--hb-line-strong);
+	background: var(--hb-menu);
+	box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.3);
+}
+.hb-float-input.focus {
+	border-color: var(--hb-accent);
+	box-shadow: var(--hb-focus-ring);
+}
+.hb-float-input input,
+.hb-float-input textarea {
+	flex: 1;
+	align-self: stretch;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	border: 0;
+	outline: none;
+	resize: none;
+	color: var(--hb-text);
+	font-family: inherit;
+	font-size: 1rem;
+}
+.hb-float-input textarea {
+	align-self: center;
+	height: 1.5rem;
+	line-height: 1.5rem;
+}
+.hb-float-input input::placeholder,
+.hb-float-input textarea::placeholder {
+	color: var(--hb-text-3);
+}
+.hb-float-input input:placeholder-shown::selection {
+	background: transparent;
+}
+.hb-float-input .send {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 2.25rem;
+	height: 2.25rem;
+	border: 0;
+	border-radius: 0.625rem;
+	background: var(--hb-text);
+	cursor: pointer;
+}
+.hb-float-input .send:disabled {
+	opacity: 0.4;
+	cursor: default;
+}

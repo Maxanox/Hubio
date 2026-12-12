@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use crate::bridge::Bridge;
 
+#[cfg(feature = "servo")]
+mod floating;
 pub mod headless;
 #[cfg(feature = "servo")]
 pub mod servo;

@@ -112,6 +112,7 @@ pub fn manifest_of(
             },
         }),
         hub: None,
+        pip: None,
     };
     // Repasse par le texte : mêmes vérifications qu'un `hubio.toml` écrit à
     // la main (nom, palier, plan…).

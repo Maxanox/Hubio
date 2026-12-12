@@ -2954,6 +2954,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "euclid",
+ "glow",
  "http",
  "hubio-core",
  "hubio-manifest",

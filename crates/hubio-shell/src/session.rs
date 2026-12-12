@@ -45,6 +45,55 @@ pub struct AppView {
     /// pixels CSS de sa vue : l'accueil y centre la barre d'intention.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<ContentBox>,
+    /// L'app sait flotter (table `[pip]` de son manifeste) : ses tailles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pip: Option<PipSizes>,
+    /// Elle flotte, dans ce cadre (pixels CSS de l'accueil).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub floating: Option<FloatFrame>,
+}
+
+/// Les tailles d'une app qui sait flotter, en pixels CSS.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct PipSizes {
+    pub width: f64,
+    pub height: f64,
+    pub min_width: f64,
+    pub min_height: f64,
+}
+
+/// Le cadre d'une app qui flotte, en pixels CSS de l'accueil : l'accueil y
+/// dessine la barre de titre (`bar` pixels en haut) et le bord ; l'app
+/// occupe le reste. Le shell arrondit ses coins.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct FloatFrame {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub bar: f64,
+}
+
+impl FloatFrame {
+    /// La hauteur de la barre de titre par défaut.
+    pub const BAR: f64 = 32.0;
+    /// L'épaisseur du bord autour de l'app.
+    pub const BORDER: f64 = 1.0;
+    /// Le rayon des coins.
+    pub const RADIUS: f64 = 14.0;
+    /// Le coin où l'on attrape pour redimensionner (carré, en bas à droite).
+    pub const GRIP: f64 = 16.0;
+
+    /// La zone de l'app dans le cadre : sous la barre, dans le bord.
+    pub fn content(&self) -> Viewport {
+        let b = Self::BORDER;
+        Viewport {
+            x: self.x + b,
+            y: self.y + self.bar,
+            width: (self.width - 2.0 * b).max(1.0),
+            height: (self.height - self.bar - b).max(1.0),
+        }
+    }
 }
 
 /// La colonne où l'on lit ou écrit dans une app, en pixels CSS de sa vue.
@@ -57,8 +106,9 @@ pub struct ContentBox {
 /// Ce que le moteur doit faire de ses WebViews.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ViewCommand {
-    /// Créer la WebView de cette app (cachée tant qu'elle n'est pas au premier plan).
-    Open(AppView),
+    /// Créer la WebView de cette app (cachée tant qu'elle n'est pas au
+    /// premier plan). Une app qui sait flotter a son propre tampon.
+    Open(Box<AppView>),
     /// Détruire la WebView de cette vue.
     Close(u64),
 }
@@ -80,6 +130,9 @@ struct ViewsState {
     focused: Option<u64>,
     commands: VecDeque<ViewCommand>,
     viewport: Option<Viewport>,
+    /// Les apps qui flottent sont cachées (Hubio est ouvert par-dessus tout,
+    /// Super+K) ; elles gardent leur cadre et reviennent ensuite.
+    floating_hidden: bool,
 }
 
 type Waker = Box<dyn Fn() + Send + Sync>;
@@ -121,20 +174,22 @@ impl Views {
         self.open_in(app_id, None, None, title, url)
     }
 
-    /// Comme [`Views::open`], l'app pouvant être ouverte comme vue d'un hub
-    /// (`hub`) sur une ressource (`open`). Une vue par adresse : la même app
-    /// seule et dans un hub, ou sur deux notes, fait deux vues.
-    pub fn open_in(
+    /// Comme [`Views::open_in`], pour une app qui sait flotter (`pip`).
+    /// Une vue qui flotte déjà reste où elle est.
+    pub fn open_with(
         &self,
         app_id: &str,
         hub: Option<&str>,
         open: Option<&str>,
         title: &str,
         url: &str,
+        pip: Option<PipSizes>,
     ) -> u64 {
         self.change(|s| {
             if let Some(view) = s.open.iter().find(|v| v.app_id == app_id && v.url == url) {
-                s.focused = Some(view.id);
+                if view.floating.is_none() {
+                    s.focused = Some(view.id);
+                }
                 return view.id;
             }
             s.next_id += 1;
@@ -146,22 +201,131 @@ impl Views {
                 hub: hub.map(str::to_owned),
                 open: open.map(str::to_owned),
                 content: None,
+                pip,
+                floating: None,
             };
-            s.commands.push_back(ViewCommand::Open(view.clone()));
+            s.commands
+                .push_back(ViewCommand::Open(Box::new(view.clone())));
             s.open.push(view);
             s.focused = Some(s.next_id);
             s.next_id
         })
     }
 
-    /// Met la vue `id` au premier plan ; faux si elle n'existe pas.
-    pub fn focus(&self, id: u64) -> bool {
+    /// Fait flotter la vue `id` dans `frame` (ou, sans cadre, en bas à
+    /// droite de la zone des apps, à sa taille de départ), ou déplace son
+    /// cadre. Le cadre est ramené à la taille minimale de l'app et repasse
+    /// au-dessus des autres vues flottantes. Si elle était au premier plan,
+    /// l'accueil revient devant.
+    pub fn float(&self, id: u64, frame: Option<FloatFrame>) -> Result<FloatFrame, FloatError> {
         self.change(|s| {
-            let found = s.open.iter().any(|v| v.id == id);
-            if found {
-                s.focused = Some(id);
+            let viewport = s.viewport;
+            let i = s
+                .open
+                .iter()
+                .position(|v| v.id == id)
+                .ok_or(FloatError::NoView)?;
+            let pip = s.open[i].pip.ok_or(FloatError::NotFloatable)?;
+            let mut frame = frame.or(s.open[i].floating).unwrap_or_else(|| {
+                let area = viewport.unwrap_or(Viewport {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1280.0,
+                    height: 800.0,
+                });
+                let margin = 24.0;
+                let width = pip.width + 2.0 * FloatFrame::BORDER;
+                let height = pip.height + FloatFrame::BAR + FloatFrame::BORDER;
+                FloatFrame {
+                    x: (area.x + area.width - width - margin).max(0.0),
+                    y: (area.y + area.height - height - margin).max(0.0),
+                    width,
+                    height,
+                    bar: FloatFrame::BAR,
+                }
+            });
+            frame.bar = frame.bar.clamp(16.0, 64.0);
+            frame.width = frame.width.max(pip.min_width + 2.0 * FloatFrame::BORDER);
+            frame.height = frame
+                .height
+                .max(pip.min_height + frame.bar + FloatFrame::BORDER);
+            let mut view = s.open.remove(i);
+            view.floating = Some(frame);
+            // La dernière de la liste est dessinée par-dessus les autres.
+            s.open.push(view);
+            if s.focused == Some(id) {
+                s.focused = None;
             }
-            found
+            Ok(frame)
+        })
+    }
+
+    /// La vue `id` ne flotte plus et revient au premier plan.
+    pub fn unfloat(&self, id: u64) -> bool {
+        self.change(|s| match s.open.iter_mut().find(|v| v.id == id) {
+            Some(v) if v.floating.is_some() => {
+                v.floating = None;
+                s.focused = Some(id);
+                true
+            }
+            _ => false,
+        })
+    }
+
+    /// Super+P : l'app du premier plan flotte (si elle le sait) ; sinon la
+    /// dernière app qui flotte revient au premier plan.
+    pub fn toggle_float(&self) {
+        if let Some(id) = self.focused() {
+            let _ = self.float(id, None);
+        } else if let Some(id) = self.read(|s| {
+            s.open
+                .iter()
+                .rev()
+                .find(|v| v.floating.is_some())
+                .map(|v| v.id)
+        }) {
+            self.unfloat(id);
+        }
+    }
+
+    /// Les vues qui flottent, de la plus basse à la plus haute : leur id et
+    /// leur cadre.
+    pub fn floating(&self) -> Vec<(u64, FloatFrame)> {
+        self.read(|s| {
+            if s.floating_hidden {
+                return Vec::new();
+            }
+            s.open
+                .iter()
+                .filter_map(|v| v.floating.map(|f| (v.id, f)))
+                .collect()
+        })
+    }
+
+    /// Comme [`Views::open`], l'app pouvant être ouverte comme vue d'un hub
+    /// (`hub`) sur une ressource (`open`). Une vue par adresse : la même app
+    /// seule et dans un hub, ou sur deux notes, fait deux vues.
+    pub fn open_in(
+        &self,
+        app_id: &str,
+        hub: Option<&str>,
+        open: Option<&str>,
+        title: &str,
+        url: &str,
+    ) -> u64 {
+        self.open_with(app_id, hub, open, title, url, None)
+    }
+
+    /// Met la vue `id` au premier plan ; faux si elle n'existe pas.
+    /// Une vue qui flotte revient alors à sa place normale.
+    pub fn focus(&self, id: u64) -> bool {
+        self.change(|s| match s.open.iter_mut().find(|v| v.id == id) {
+            Some(v) => {
+                v.floating = None;
+                s.focused = Some(id);
+                true
+            }
+            None => false,
         })
     }
 
@@ -170,11 +334,21 @@ impl Views {
         self.change(|s| s.focused = None);
     }
 
+    /// Cache (ou ramène) les apps qui flottent, sans changer leur cadre.
+    pub fn hide_floating(&self, hidden: bool) {
+        self.change(|s| s.floating_hidden = hidden);
+    }
+
     /// Alt+Tab : l'app suivante (dans l'ordre d'ouverture), en revenant à
-    /// l'accueil après la dernière.
+    /// l'accueil après la dernière. Les apps qui flottent restent à leur place.
     pub fn next(&self) {
         self.change(|s| {
-            let ids: Vec<u64> = s.open.iter().map(|v| v.id).collect();
+            let ids: Vec<u64> = s
+                .open
+                .iter()
+                .filter(|v| v.floating.is_none())
+                .map(|v| v.id)
+                .collect();
             s.focused = match s.focused.and_then(|f| ids.iter().position(|i| *i == f)) {
                 None => ids.first().copied(),
                 Some(i) => ids.get(i + 1).copied(),
@@ -258,11 +432,20 @@ impl Views {
                     "id": v.id, "title": v.title, "app_id": v.app_id,
                     "home": false, "focused": s.focused == Some(v.id),
                     "hub": v.hub, "open": v.open, "content": v.content,
+                    "pip": v.pip, "floating": v.floating,
                 })
             }))
             .collect()
         })
     }
+}
+
+/// Pourquoi une vue ne peut pas flotter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloatError {
+    NoView,
+    /// L'app ne le déclare pas (pas de table `[pip]`).
+    NotFloatable,
 }
 
 /// Client de la socket de contrôle du compositeur (`HUBIO_COMPOSITOR_SOCKET`).
@@ -486,6 +669,94 @@ mod tests {
         assert_eq!(info.hostname, "hubio");
         assert_eq!(info.network.kind, "none");
         assert_eq!(info.battery, None);
+    }
+
+    #[test]
+    fn une_app_flotte_par_dessus_le_reste() {
+        let views = Views::new();
+        views.set_viewport(Viewport {
+            x: 0.0,
+            y: 40.0,
+            width: 1440.0,
+            height: 860.0,
+        });
+        let notes = views.open("org.hubio.notes", "Notes", "hubio://app/org.hubio.notes/");
+        let pip = PipSizes {
+            width: 320.0,
+            height: 220.0,
+            min_width: 220.0,
+            min_height: 150.0,
+        };
+        let url = "hubio://app/org.atelier.focus-timer/index.html";
+        let timer = views.open_with(
+            "org.atelier.focus-timer",
+            None,
+            None,
+            "Focus timer",
+            url,
+            Some(pip),
+        );
+        assert_eq!(views.focused(), Some(timer));
+        // Une app qui ne le déclare pas ne flotte pas.
+        assert_eq!(views.float(notes, None), Err(FloatError::NotFloatable));
+        assert_eq!(views.float(99, None), Err(FloatError::NoView));
+
+        // Sans cadre : en bas à droite de la zone des apps, à sa taille de
+        // départ, et l'accueil revient devant.
+        let frame = views.float(timer, None).unwrap();
+        assert_eq!((frame.width, frame.height), (322.0, 253.0));
+        assert_eq!(
+            (frame.x, frame.y),
+            (1440.0 - 322.0 - 24.0, 900.0 - 253.0 - 24.0)
+        );
+        assert_eq!(views.focused(), None);
+        assert_eq!(views.floating(), vec![(timer, frame)]);
+        let content = frame.content();
+        assert_eq!((content.width, content.height), (320.0, 220.0));
+
+        // On la déplace ; trop petite, elle reprend sa taille minimale.
+        let moved = views
+            .float(
+                timer,
+                Some(FloatFrame {
+                    x: 10.0,
+                    y: 50.0,
+                    width: 50.0,
+                    height: 50.0,
+                    bar: 32.0,
+                }),
+            )
+            .unwrap();
+        assert_eq!((moved.x, moved.width, moved.height), (10.0, 222.0, 183.0));
+
+        // Alt+Tab passe les apps qui flottent ; rouvrir l'app la laisse flotter.
+        views.focus(notes);
+        views.next();
+        assert_eq!(views.focused(), None);
+        assert_eq!(
+            views.open_with(
+                "org.atelier.focus-timer",
+                None,
+                None,
+                "Focus timer",
+                url,
+                Some(pip)
+            ),
+            timer
+        );
+        assert_eq!(views.focused(), None);
+        assert_eq!(views.windows_json()[2]["floating"]["x"], 10.0);
+
+        // Super+P sans app devant : la dernière qui flotte revient.
+        views.toggle_float();
+        assert_eq!(views.focused(), Some(timer));
+        assert!(views.floating().is_empty());
+        // Super+P de nouveau : elle flotte, à son dernier cadre oublié.
+        views.toggle_float();
+        assert_eq!(views.floating().len(), 1);
+        assert!(views.unfloat(timer));
+        assert!(!views.unfloat(timer));
+        assert!(views.close(timer));
     }
 
     #[test]

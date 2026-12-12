@@ -12,9 +12,11 @@ import { core, type Component, type PendingRequest, type Resolution, type Settin
 import { applyEvent, newThread, type Thread } from './agent-events.js';
 import { shell, type SystemInfo } from './shell.js';
 import { memo } from './memo.js';
-import { activite } from './activite.js';
+import { hubs } from './hubs.js';
+import type { Ici } from './ici.js';
+import { activite, etapes } from './activite.js';
 import { racine, replier } from './threads.js';
-import type { Exchange } from './components/home/HubioChat.svelte';
+import type { Exchange } from './exchange.js';
 
 /** Les échanges avec Hubio gardés sous la main (l'accueil n'en montre que les derniers). */
 const ECHANGES = 20;
@@ -77,6 +79,47 @@ class Session {
 	/** Met le curseur dans le champ de la conversation (posé par elle quand elle est montée). */
 	focus: () => void = () => {};
 
+	/** Hubio (chat, recherche, threads) ouvert par-dessus tout (Super+K). */
+	modal = $state(false);
+	/** Ce que la page à l'écran donne comme contexte à Hubio (#lib/ici) ;
+	 *  null sur une page sans contexte (Home, galeries…). */
+	ici: Ici | null = $state(null);
+	/** Ouvre Hubio par-dessus tout : le raccourci Super+K, le bouton de la barre. */
+	ouvrirModal = () => {
+		this.modal = true;
+	};
+	fermerModal = () => {
+		this.modal = false;
+	};
+	/** Ferme le modal sans ramener l'app qu'il avait cachée : on part ailleurs
+	 *  (un lien, une pastille, un onglet du hub). */
+	fermerSansRetour = () => {
+		this.sansRetour = true;
+		this.modal = false;
+	};
+	/** Une page a mis une app devant pendant que le modal est ouvert : le
+	 *  modal la cache et la ramènera à sa fermeture (posé par le modal). */
+	recacher: () => Promise<boolean> = async () => false;
+	/** Lu (puis remis à faux) par le modal à sa fermeture. */
+	sansRetour = false;
+	/** Quand le modal s'est fermé pour la dernière fois (ms) : il cache l'app
+	 *  devant le temps d'être ouvert, la page ne doit pas croire qu'on l'a quittée. */
+	modalFerme = 0;
+	/** Vrai si le modal est ouvert ou vient de se fermer (l'app revient). */
+	modalRecent = () => this.modal || Date.now() - this.modalFerme < 2000;
+	/** Une demande à Hubio dans le contexte de la page (le hub ouvert), sinon hors de tout hub. */
+	demanderIci = async (texte: string) => {
+		const hub = this.ici?.hub;
+		if (!hub) return this.demander(texte);
+		if (!this.hubio) return;
+		try {
+			await hubs.ask(hub, this.hubio.id, texte);
+			await this.rafraichir();
+		} catch (e) {
+			this.erreur = (e as Error).message;
+		}
+	};
+
 	/** L'agent natif : l'orchestrateur, celui qui peut déléguer. */
 	hubio = $derived(
 		this.components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
@@ -114,6 +157,7 @@ class Session {
 				reply: derniereReponse(this.fils[t.id]),
 				working: vivante(t),
 				activity: vivante(t) ? activite(this.fils[t.id]) : undefined,
+				steps: etapes(this.fils[t.id], this.nom, vivante(t)),
 				since: this.fils[t.id]?.since,
 				model: this.fils[t.id]?.model,
 				error: this.fils[t.id]?.error,

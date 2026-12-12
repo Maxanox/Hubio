@@ -1,0 +1,222 @@
+// Ce que Hubio propose quand on l'ouvre (Super+K) : sans rien taper, ce qui
+// touche la page à l'écran, puis de quoi reprendre, des hubs et des apps ;
+// en tapant, ce qui correspond, la page à l'écran d'abord. Pur : le modal
+// fournit les données et sait ouvrir chaque chose.
+
+import type { AppInfo, RecentUse, Task } from '#lib';
+import type { Hub, HubSummary } from '#lib/hubs.js';
+import type { Ici } from '#lib/ici.js';
+
+export type Sorte = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'note' | 'file' | 'thread';
+
+export interface Resultat {
+	cle: string;
+	sorte: Sorte;
+	titre: string;
+	sous?: string;
+	/** Ce que fait Entrée, à droite (« Open hub », « App »). */
+	quoi: string;
+	/** Pour l'icône : l'identifiant de l'app, du hub ou de l'agent. */
+	id?: string;
+	/** Une étiquette en accent (« you are here »). */
+	ici?: boolean;
+	/** Un accord attend dans ce hub. */
+	attente?: number;
+}
+
+export interface Groupe {
+	titre: string;
+	/** Le groupe de la page à l'écran : surligné. */
+	ici?: boolean;
+	resultats: Resultat[];
+}
+
+export interface Donnees {
+	requete: string;
+	ici: Ici | null;
+	hubs: HubSummary[];
+	/** Les hubs lus en entier (leurs notes et fichiers), quand on les a. */
+	complets: Hub[];
+	apps: AppInfo[];
+	recents: RecentUse[];
+	threads: Task[];
+	/** Il y a une conversation avec Hubio à reprendre : sa dernière demande. */
+	derniere?: string;
+	/** Accords en attente par hub. */
+	attentes: Record<string, number>;
+	agent: (id?: string) => string | undefined;
+}
+
+/** Les pages du système, cherchables comme des apps. */
+export const PAGES = [
+	{ id: 'settings', titre: 'Settings', route: '/settings' },
+	{ id: 'agents', titre: 'Agents', route: '/agents/manage' },
+	{ id: 'components', titre: 'Components', route: '/components' },
+	{ id: 'activity', titre: 'Activity', route: '/agents' }
+] as const;
+
+export const sansAccents = (s: string) =>
+	s
+		.normalize('NFD')
+		.replace(/[̀-ͯ]/g, '')
+		.toLowerCase();
+
+/** Le texte coupé autour de ce qui correspond, pour le surligner. */
+export function decouper(texte: string, requete: string): [string, string, string] {
+	const q = sansAccents(requete.trim());
+	if (!q) return [texte, '', ''];
+	const i = sansAccents(texte).indexOf(q);
+	if (i < 0) return [texte, '', ''];
+	return [texte.slice(0, i), texte.slice(i, i + q.length), texte.slice(i + q.length)];
+}
+
+const nomDe = (target: string) => target.split('/').filter(Boolean).pop() ?? target;
+const MAX = 4;
+
+function etatThread(t: Task): string {
+	if (t.state === 'suspended') return t.suspended === 'paused' ? 'paused' : 'waiting for you';
+	if (t.state === 'running') return 'working';
+	if (t.state === 'done') return 'done';
+	return t.state;
+}
+
+export function grouper(d: Donnees): Groupe[] {
+	const q = sansAccents(d.requete.trim());
+	const va = (s: string) => !q || sansAccents(s).includes(q);
+	const groupes: Groupe[] = [];
+	const ajouter = (titre: string, resultats: Resultat[], ici = false) => {
+		if (resultats.length) groupes.push({ titre, resultats: resultats.slice(0, MAX), ici });
+	};
+	const hubIci = d.ici?.hub;
+	const hubNom = (id?: string) => d.hubs.find((h) => h.id === id)?.name;
+
+	const resHub = (h: HubSummary): Resultat => ({
+		cle: 'hub:' + h.id,
+		sorte: 'hub',
+		titre: h.name,
+		sous: h.live_tasks > 0 ? `${h.live_tasks} working` : h.description || undefined,
+		quoi: h.id === hubIci ? 'You are here' : 'Open hub',
+		id: h.id,
+		ici: h.id === hubIci,
+		attente: d.attentes[h.id]
+	});
+	const resApp = (a: AppInfo): Resultat => ({
+		cle: 'app:' + a.id,
+		sorte: 'app',
+		titre: a.name,
+		sous: a.approved ? undefined : 'rights to approve',
+		quoi: a.web ? 'Web app' : 'App',
+		id: a.id
+	});
+
+	// Ce que la page contient (les notes et fichiers du hub ouvert).
+	const ici = (d.ici?.choses ?? [])
+		.filter((c) => va(c.nom))
+		.map(
+			(c): Resultat => ({
+				cle: 'here:' + c.cle,
+				sorte: c.genre === 'note' ? 'note' : c.genre === 'file' ? 'file' : 'app',
+				titre: c.nom,
+				sous: c.genre,
+				quoi: 'Open here',
+				id: c.cle
+			})
+		);
+
+	if (!q) {
+		if (d.ici) ajouter(`Here · ${d.ici.nom}`, ici, true);
+		const reprendre: Resultat[] = [];
+		if (d.derniere) {
+			reprendre.push({
+				cle: 'conversation',
+				sorte: 'conversation',
+				titre: 'Conversation with Hubio',
+				sous: `“${d.derniere}”`,
+				quoi: 'Continue'
+			});
+		}
+		for (const u of d.recents) {
+			if (u.kind === 'hub' && u.id !== hubIci) {
+				const h = d.hubs.find((x) => x.id === u.id);
+				if (h) reprendre.push(resHub(h));
+			} else if (u.kind === 'app') {
+				const a = d.apps.find((x) => x.id === u.id);
+				if (a) reprendre.push(resApp(a));
+			}
+			if (reprendre.length >= 3) break;
+		}
+		ajouter('Continue', reprendre);
+		const vus = new Set(reprendre.map((r) => r.cle));
+		ajouter(
+			'Hubs',
+			[...d.hubs]
+				.sort((a, b) => b.updated_ms - a.updated_ms)
+				.map(resHub)
+				.filter((r) => !vus.has(r.cle))
+				.slice(0, 3)
+		);
+		ajouter(
+			'Apps',
+			d.apps
+				.filter((a) => a.approved)
+				.map(resApp)
+				.filter((r) => !vus.has(r.cle))
+				.slice(0, 3)
+		);
+		return groupes;
+	}
+
+	if (d.ici) ajouter(`Here · ${d.ici.nom}`, ici, true);
+	ajouter(
+		'Hubs',
+		d.hubs
+			.filter((h) => va(h.name) || va(h.description))
+			// Le hub où l'on est passe devant.
+			.sort((a, b) => Number(b.id === hubIci) - Number(a.id === hubIci))
+			.map(resHub)
+	);
+	const dedans: Resultat[] = [];
+	for (const h of d.complets) {
+		if (h.id === hubIci) continue;
+		for (const m of h.members) {
+			if (m.kind !== 'note' && m.kind !== 'file') continue;
+			const nom = m.kind === 'note' ? nomDe(m.target).replace(/\.md$/i, '') : nomDe(m.target);
+			if (!va(nom)) continue;
+			dedans.push({
+				cle: `in:${h.id}:${m.kind}:${m.target}`,
+				sorte: m.kind,
+				titre: nom,
+				sous: `${m.kind} · ${h.name}`,
+				quoi: 'Open in hub',
+				id: h.id
+			});
+		}
+	}
+	ajouter('In your hubs', dedans);
+	ajouter('Apps', d.apps.filter((a) => va(a.name)).map(resApp));
+	ajouter(
+		'Pages',
+		PAGES.filter((p) => va(p.titre)).map((p) => ({
+			cle: 'page:' + p.id,
+			sorte: 'page' as const,
+			titre: p.titre,
+			quoi: 'Page',
+			id: p.id
+		}))
+	);
+	ajouter(
+		'Threads',
+		d.threads
+			.filter((t) => t.follows === undefined && va(t.description))
+			.sort((a, b) => Number(b.hub === hubIci && !!hubIci) - Number(a.hub === hubIci && !!hubIci) || b.id - a.id)
+			.map((t) => ({
+				cle: 'thread:' + t.id,
+				sorte: 'thread' as const,
+				titre: t.description,
+				sous: [d.agent(t.agent), etatThread(t), hubNom(t.hub)].filter(Boolean).join(' · '),
+				quoi: 'Thread',
+				id: t.agent
+			}))
+	);
+	return groupes;
+}

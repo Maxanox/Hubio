@@ -55,12 +55,15 @@
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
 	import { racine } from '#lib/threads.js';
-	import type { Exchange } from '#lib/components/home/HubioChat.svelte';
-	import HubIcon from '#lib/components/hub/HubIcon.svelte';
+	import HubIcon, { iconeDuHub } from '#lib/components/hub/HubIcon.svelte';
 	import HubTabs, { type HubTab } from '#lib/components/hub/HubTabs.svelte';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
 	import AccordRow from '#lib/components/hub/AccordRow.svelte';
-	import HubConversation from '#lib/components/hub/HubConversation.svelte';
+	import type { Pastille } from '#lib/components/modal/PastillesContexte.svelte';
+	import type { ChoseIci } from '#lib/ici.js';
+	import LayersIcon from '@lucide/svelte/icons/layers';
+	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import BellRingIcon from '@lucide/svelte/icons/bell-ring';
@@ -100,30 +103,10 @@
 	let erreur = $state('');
 
 	let tab = $state<HubTab>({ kind: 'overview' });
+	/** Le membre demandé par l'adresse (&member=), ouvert une seule fois. */
+	let membreDemande = '';
 	let arranging = $state(false);
 	let ouvert: number | null = $state(null);
-	let conversationOuverte = $state(false);
-	/** La conversation gardée ouverte à droite (choix retenu d'une visite à l'autre). */
-	let epinglee = $state(lirePreference());
-
-	function lirePreference(): boolean {
-		try {
-			return localStorage.getItem('hubio.hub.epinglee') === '1';
-		} catch {
-			return false;
-		}
-	}
-	function epingler(on: boolean) {
-		epingleeAuto = false;
-		epinglee = on;
-		conversationOuverte = on;
-		try {
-			localStorage.setItem('hubio.hub.epinglee', on ? '1' : '0');
-		} catch {
-			// Servo sans stockage pour hubio:// : le choix vaut pour la visite.
-		}
-	}
-
 	const vu: Record<string, string> = {};
 	function change(cle: string, valeur: unknown): boolean {
 		const json = JSON.stringify(valeur);
@@ -143,7 +126,6 @@
 
 	// La conversation est celle de Hubio, la même partout (#lib/session) :
 	// une demande faite ici porte seulement ce hub comme contexte.
-	const exchanges: Exchange[] = $derived(session.exchanges);
 
 	// ---- Accords sur place ------------------------------------------------
 	// Chaque demande va au premier bloc qui montre ce qu'elle touche : le
@@ -241,6 +223,12 @@
 				hub = h;
 				if (avant !== h.members.length) dernierApercu = 0;
 			}
+			// Ouvert depuis la recherche de Hubio sur une note ou un fichier (&member=).
+			const voulu = parametres().get('member');
+			if (voulu && voulu !== membreDemande) {
+				membreDemande = voulu;
+				if (h.members.some((m) => memberKey(m) === voulu)) choisir({ kind: 'member', key: voulu });
+			}
 			if (change('tasks', t)) tasks = t;
 			if (change('pending', p)) pending = p;
 			if (change('windows', w.windows)) windows = w.windows;
@@ -283,14 +271,6 @@
 
 	const resoudre = (request: number, decision: Resolution) =>
 		agir(() => core.resolve(request, decision));
-
-	/** Une commande tapée dans la conversation du hub (#lib/commandes). */
-	async function demander(texte: string) {
-		if (!hubio) return;
-		conversationOuverte = true;
-		await agir(() => hubs.ask(id, hubio!.id, texte));
-		session.rafraichir();
-	}
 
 	async function ajouter(m: HubMember): Promise<string | void> {
 		try {
@@ -400,21 +380,15 @@
 		}
 		const c = untrack(() => cible);
 		if (c) {
-			// Une app s'ouvre dans la zone sous les onglets ; la barre
-			// d'intention reste visible en dessous.
-			if (conversationOuverte && !epinglee) conversationOuverte = false;
+			// Une app s'ouvre dans la zone sous les onglets.
 			lancement = Date.now();
 			const deja = findView(windows, c.app, c.where);
 			await (deja ? shell.focus(deja.id) : shell.launch(c.app, c.where)).catch(
 				(e) => (erreur = `${nom(c.app)} : ${(e as Error).message}`)
 			);
+			// Hubio s'est ouvert pendant le lancement : l'app ne passe pas devant lui.
+			if (session.modal) await session.recacher();
 		} else if (avant) {
-			// Rangée à droite seulement le temps de l'app : elle redevient flottante.
-			if (epingleeAuto) {
-				epinglee = false;
-				epingleeAuto = false;
-				conversationOuverte = false;
-			}
 			await shell.home().catch(() => {});
 		}
 		if (next.kind === 'activity') lireActivite();
@@ -426,13 +400,11 @@
 	function suivreApp() {
 		if (tab.kind === 'member' && !membreOnglet) tab = { kind: 'overview' };
 		if (!cible || Date.now() - lancement < 3000) return;
+		// Le modal de Hubio cache l'app le temps d'être ouvert : on ne l'a pas quittée.
+		if (session.modalRecent()) return;
 		const devant = windows.find((w) => w.focused);
 		if (devant && devant.id !== findView(windows, cible.app, cible.where)?.id) {
 			tab = { kind: 'overview' };
-			if (epingleeAuto) {
-				epinglee = false;
-				epingleeAuto = false;
-			}
 		}
 	}
 
@@ -440,16 +412,66 @@
 		choisir({ kind: 'member', key: memberKey(m) });
 	}
 
-	// Une app ouverte pendant que la conversation se déplie : elle se range à
-	// droite, pour ne pas passer sous l'app.
-	let epingleeAuto = false;
-	function ouvrirConversation() {
-		conversationOuverte = true;
-		if ((appOnglet || appDevant()) && !epinglee) {
-			epinglee = true;
-			epingleeAuto = true;
+	// ---- Ce que Hubio voit d'ici (Super+K) -----------------------------------
+
+	/** Le hub donné à Hubio : les demandes faites ici y vont, ses threads et
+	 *  ses ressources passent devant, et les pastilles au-dessus du champ. */
+	$effect(() => {
+		const h = hub;
+		if (!h) return;
+		const aller = (t: HubTab) => () => {
+			session.fermerSansRetour();
+			choisir(t);
+		};
+		const icone = iconeDuHub(h.id, h.name);
+		const pastilles: Pastille[] = [
+			{ cle: 'hub', libelle: h.name, icone: icone.icone, encre: icone.couleur, titre: 'What you ask here, Hubio does in this hub', onclick: aller({ kind: 'overview' }) }
+		];
+		const m = membreOnglet;
+		pastilles.push(
+			m
+				? {
+						cle: 'ouvert',
+						libelle: memberName(m, nom),
+						icone: m.kind === 'note' ? StickyNoteIcon : m.kind === 'file' ? FileIcon : AppWindowIcon,
+						titre: 'Open in this hub right now'
+					}
+				: { cle: 'ouvert', libelle: tab.kind === 'threads' ? 'Threads' : tab.kind === 'activity' ? 'Activity' : 'Overview', icone: LayersIcon }
+		);
+		const fichiers = h.members.filter((x) => x.kind === 'file' || x.kind === 'note').length;
+		if (fichiers > 0) {
+			pastilles.push({
+				cle: 'fichiers',
+				libelle: fichiers === 1 ? '1 file' : `${fichiers} files`,
+				icone: FolderIcon,
+				titre: "This hub's files and notes (type @ to mention one)",
+				onclick: aller({ kind: 'overview' })
+			});
 		}
-	}
+		if (enAttente.length > 0) {
+			pastilles.push({
+				cle: 'accords',
+				libelle: `${enAttente.length} to approve`,
+				icone: BellIcon,
+				attention: true,
+				titre: 'What waits for your approval in this hub',
+				onclick: aller({ kind: 'threads' })
+			});
+		}
+		const choses: ChoseIci[] = h.members
+			.filter((x) => x.kind !== 'agent')
+			.map((x) => ({ cle: memberKey(x), nom: memberName(x, nom), genre: x.kind as ChoseIci['genre'] }));
+		session.ici = {
+			nom: h.name,
+			hub: h.id,
+			pastilles,
+			choses,
+			ouvrir: (cle) => choisir({ kind: 'member', key: cle })
+		};
+	});
+	onMount(() => () => {
+		session.ici = null;
+	});
 
 	/** Les vues de ce hub dont la ressource n'y est plus (retirée, mise à la
 	 *  corbeille) se ferment. */
@@ -482,20 +504,17 @@
 		if (JSON.stringify(b) !== JSON.stringify(boite)) boite = b;
 	}
 
-	/** La zone des apps : le corps sous les onglets, moins la barre flottante. */
+	/** La zone des apps : le corps sous les onglets. */
 	let zone: HTMLElement | undefined = $state();
 	function declarerZone() {
 		if (!zone) return;
 		const r = zone.getBoundingClientRect();
-		const reserve = epinglee ? 0 : 88;
-		const rect = { x: r.x, y: r.y, width: r.width, height: Math.max(0, r.height - reserve) };
+		const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
 		if (r.width > 0 && r.height > 0 && change('zone', rect)) {
 			shell.viewport(rect).catch(() => delete vu['zone']);
 		}
 	}
 	$effect(() => {
-		void epinglee;
-		void conversationOuverte;
 		void tab;
 		void vueOnglet;
 		setTimeout(() => {
@@ -512,6 +531,7 @@
 			previews = {};
 			for (const k of Object.keys(vu)) delete vu[k];
 			tab = { kind: 'overview' };
+			membreDemande = '';
 			arranging = false;
 			dernierApercu = 0;
 			rafraichir();
@@ -655,7 +675,7 @@
 			onarrange={(on) => (arranging = on)}
 		/>
 
-		<div class={['corps', epinglee && 'epingle']}>
+		<div class="corps">
 			<main class="contenu" bind:this={zone}>
 				{#if erreur}<p class="hb-error erreur">{erreur}</p>{/if}
 
@@ -798,42 +818,10 @@
 				{/if}
 			</main>
 
-			<!-- Une seule conversation : flottante ou épinglée, seul son placement
-			     change (le champ garde le focus et le texte tapé). -->
-			<HubConversation
-				bind:texte={session.brouillon}
-				hubName={hub.name}
-				{exchanges}
-				available={!!hubio}
-				open={conversationOuverte || epinglee}
-				pinned={epinglee}
-				waiting={session.attendent}
-				accords={session.pending}
-				mentionnables={() =>
-					(hub?.members ?? [])
-						.filter((m) => m.kind === 'file' || m.kind === 'note')
-						.map((m) => ({
-							tag: 'File' as const,
-							id: m.target,
-							label: m.target.split('/').filter(Boolean).pop() ?? m.target,
-							genre: m.kind === 'note' ? 'note' : 'file'
-						}))}
-				agentName={nom}
-				onsend={demander}
-				onthread={(t) => (ouvert = t)}
-				onresolve={resoudre}
-				onopen={ouvrirConversation}
-				onclose={() => (conversationOuverte = false)}
-				onpin={epingler}
-				oncommand={session.commande}
-				modele={session.modele}
-				onstop={session.arreter}
-				centre={boite}
-			/>
 		</div>
 
-		{#if !epinglee}
-			{#if enAttente.length > 0 && !conversationOuverte && tab.kind === 'overview'}
+		{#if !session.modal}
+			{#if enAttente.length > 0 && tab.kind === 'overview'}
 				<div
 					class="rappel"
 					style={boite ? `left: ${Math.round(boite.x + boite.width / 2)}px` : undefined}
@@ -941,17 +929,11 @@
 		flex: 1;
 		min-height: 0;
 	}
-	.corps.epingle {
-		grid-template-columns: minmax(0, 1fr) minmax(22rem, 28rem);
-	}
 	.contenu {
 		min-height: 0;
 		overflow-y: auto;
-		/* La barre d'intention flotte en bas : de la place pour ne rien cacher. */
-		padding: 1.25rem 1.25rem 7rem;
-	}
-	.epingle .contenu {
-		padding-bottom: 1.5rem;
+		/* Le rappel des accords flotte en bas : de la place pour ne rien cacher. */
+		padding: 1.25rem 1.25rem 4.5rem;
 	}
 	.erreur {
 		margin-bottom: 1rem;
@@ -1045,7 +1027,7 @@
 	.rappel {
 		position: fixed;
 		left: 50%;
-		bottom: 5.5rem;
+		bottom: 1.25rem;
 		z-index: 19;
 		display: flex;
 		align-items: center;
@@ -1064,10 +1046,5 @@
 		height: 1.625rem;
 		border-color: rgb(238 184 92 / 0.45);
 		color: var(--hb-warn);
-	}
-	@media (max-width: 900px) {
-		.corps.epingle {
-			grid-template-columns: minmax(0, 1fr);
-		}
 	}
 </style>

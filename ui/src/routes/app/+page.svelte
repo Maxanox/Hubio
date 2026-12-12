@@ -6,7 +6,7 @@
 	// (Notes : sous l'éditeur, pas sous liste + éditeur).
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { parametres } from '#lib/navigation.js';
 	import { core, findView, shell, type AppInfo, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
@@ -27,50 +27,45 @@
 	/** Ctrl+Alt+H ou le basculeur a fait passer autre chose devant. */
 	const cachee = $derived(!!vue && !vue.focused && Date.now() - lancement > 3000);
 
-	/** La zone de l'app : tout sous la barre, moins la place de la barre d'intention. */
+	/** La zone de l'app : tout sous la barre (Hubio s'ouvre par-dessus, Super+K). */
 	let zone: HTMLElement | undefined = $state();
 	let viewport = $state<{ x: number; y: number; width: number; height: number } | null>(null);
 	function declarerZone() {
 		if (!zone) return;
 		const r = zone.getBoundingClientRect();
-		// La conversation rangée à droite prend toute la hauteur : plus de barre flottante à éviter.
-		const reserve = session.ouverte ? 0 : 88;
-		const rect = { x: r.x, y: r.y, width: r.width, height: Math.max(0, r.height - reserve) };
+		const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
 		if (r.width > 0 && JSON.stringify(rect) !== JSON.stringify(viewport)) {
 			viewport = rect;
 			shell.viewport(rect).catch(() => (viewport = null));
 		}
 	}
 
-	// La conversation (montée par le layout) se centre sous la colonne de l'app.
-	$effect(() => {
-		session.centre = boite;
-	});
-
-	// La conversation se déplie ou se replie : la zone de l'app change de taille.
-	$effect(() => {
-		void session.ouverte;
-		setTimeout(declarerZone, 0);
-	});
-
-	const boite = $derived(
-		vue?.content && viewport
-			? { x: viewport.x + vue.content.x, width: Math.min(vue.content.width, viewport.width) }
-			: null
-	);
-
+	/** Hubio (Super+K) est ouvert par-dessus : l'app s'ouvrira à sa fermeture. */
+	let apresModal = false;
 	async function ouvrir() {
 		if (!id) return;
+		if (session.modal) return void (apresModal = true);
 		erreur = '';
 		lancement = Date.now();
 		declarerZone();
 		try {
 			const deja = findView(windows, id);
 			await (deja ? shell.focus(deja.id) : shell.launch(id));
+			// Hubio s'est ouvert pendant le lancement : l'app passerait devant lui.
+			if (session.modal) {
+				apresModal = true;
+				await shell.home();
+			}
 		} catch (e) {
 			erreur = (e as Error).message;
 		}
 	}
+	$effect(() => {
+		if (!session.modal && apresModal) {
+			apresModal = false;
+			untrack(ouvrir);
+		}
+	});
 
 	async function rafraichir() {
 		try {
@@ -110,10 +105,16 @@
 </script>
 
 <div class="page">
-	<div class={['corps', session.ouverte && 'epingle']}>
+	<div class="corps">
 		<main class="zone" bind:this={zone}>
 			{#if erreur}
 				<p class="hb-error">{erreur}</p>
+			{:else if session.modal}
+				<!-- Hubio est ouvert par-dessus : l'app revient quand il se ferme. -->
+				<p class="hb-hint">{app?.name ?? id}</p>
+			{:else if vue?.floating}
+				<p class="hb-hint">{app?.name ?? id} is floating on top of your screen.</p>
+				<button class="hb-btn" onclick={ouvrir}>Bring it back here</button>
 			{:else if cachee}
 				<button class="hb-btn" onclick={ouvrir}>Back to {app?.name ?? id}</button>
 			{:else}
@@ -140,14 +141,11 @@
 		flex: 1;
 		min-height: 0;
 	}
-	/* Dépliée, la conversation avec Hubio (layout) se range à droite de l'app :
-	   on lui laisse sa place (un panneau flottant passerait sous la vue). */
-	.corps.epingle {
-		padding-right: var(--hb-chat-side);
-	}
 	.zone {
 		min-height: 0;
 		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
 		align-items: center;
 		justify-content: center;
 	}
