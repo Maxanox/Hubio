@@ -1,0 +1,4 @@
+# Le thread travaille dans le hub de maths, après un accord.
+outcome = "done"
+thread_in_hub = "maths-courses"
+max_asks = 1

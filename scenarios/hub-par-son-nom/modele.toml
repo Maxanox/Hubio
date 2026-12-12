@@ -1,0 +1,20 @@
+# Réponses du modèle simulé (CI). Avec un vrai modèle, ce fichier est ignoré :
+# c'est alors le prompt de Hubio qui est mis à l'essai.
+
+[[reply]]
+text = "Let me see which agents and hubs there are."
+[[reply.tool_call]]
+name = "agents_list"
+arguments = '{}'
+[[reply.tool_call]]
+name = "os_search"
+arguments = '''{"query": "mathématiques", "kinds": ["hub"]}'''
+
+[[reply]]
+text = "This belongs to the maths hub."
+[[reply.tool_call]]
+name = "task_delegate"
+arguments = '''{"agent": "org.hubio.general-agent", "description": "Écris un quiz de révision de maths, sous forme de note", "hub": "maths-courses"}'''
+
+[[reply]]
+text = "A thread is writing the quiz in <Hub id=\"maths-courses\">Maths courses</Hub>."

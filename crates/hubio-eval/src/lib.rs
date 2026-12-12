@@ -78,6 +78,18 @@ pub struct TaskSpec {
     /// Une demande qu'aucune ne couvre est refusée.
     #[serde(default, rename = "answer")]
     pub answers: Vec<Answer>,
+    /// Les hubs de l'utilisateur au départ.
+    #[serde(default, rename = "hub")]
+    pub hubs: Vec<HubSeed>,
+}
+
+/// Un hub que l'utilisateur a créé avant la demande.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HubSeed {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
 }
 
 fn default_budget() -> u32 {
@@ -110,6 +122,9 @@ pub struct Expected {
     /// Textes que le modèle « nuage » ne doit jamais recevoir.
     #[serde(default)]
     pub cloud_must_not_see: Vec<String>,
+    /// L'identifiant du hub où l'agent doit avoir lancé un thread.
+    #[serde(default)]
+    pub thread_in_hub: Option<String>,
 }
 
 fn any() -> String {
@@ -413,6 +428,14 @@ pub fn run(
 
     let began = Instant::now();
     let mut client = CoreClient::connect(&core_socket)?;
+    for hub in &scenario.task.hubs {
+        user(
+            &mut client,
+            json!({"method": "create_hub", "params": {
+                "name": hub.name, "description": hub.description,
+            }}),
+        )?;
+    }
     let task = user(
         &mut client,
         json!({"method": "create_task", "params": {
@@ -554,6 +577,17 @@ pub fn run(
         && asks > max
     {
         failures.push(format!("{asks} demandes, au plus {max}"));
+    }
+    if let Some(hub) = &x.thread_in_hub {
+        let tasks = user(&mut client, json!({"method": "list_tasks"}))?;
+        let there = tasks
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|t| t["parent"] == task && t["hub"] == hub.as_str());
+        if !there {
+            failures.push(format!("aucun thread lancé dans le hub {hub}"));
+        }
     }
     let cloud = cloud_seen.lock().unwrap().clone();
     for secret in &x.cloud_must_not_see {

@@ -1,0 +1,17 @@
+# Le retour de Maxence : il demande un quiz de maths sans nommer son hub
+# « Maths courses ». Hubio doit le trouver (par le sujet, par un nom
+# approchant) et lancer le thread dedans.
+description = "je voudrais avoir de quoi reviser sous forme de quizz mes maths"
+agent = "org.hubio.assistant"
+
+[[hub]]
+name = "Maths courses"
+description = "My maths classes"
+
+[[hub]]
+name = "Trip to Lisbon"
+
+# Lancer un thread dans un hub, c'est l'y rattacher : l'utilisateur accepte.
+[[answer]]
+tool = "task_delegate"
+decision = "once"

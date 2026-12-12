@@ -189,7 +189,11 @@ fn speaks_for_user(actor: &str) -> bool {
 impl Hub {
     /// Le nom ou la description viennent-ils d'un agent autre que Hubio ?
     pub fn named_by_agent(&self) -> bool {
-        self.agent_named.unwrap_or(self.agent_written)
+        // Un hub d'avant ce champ : seul Hubio avait les outils qui nomment
+        // un hub, donc celui que l'utilisateur ou Hubio a créé porte un nom
+        // de l'utilisateur (sinon Hubio ne retrouvait plus ces hubs).
+        self.agent_named
+            .unwrap_or(self.agent_written && !speaks_for_user(&self.created_by))
     }
 }
 

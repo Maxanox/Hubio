@@ -1825,7 +1825,10 @@ impl Core {
                 "[Woken by a thread] This message comes from the system, not from the user.\n\n\
              Thread {child} “{}”, which you had assigned to {agent} for the request “{}”, {what}\n\n\
              Tell the user what they need to know, in one or two sentences, without restarting \
-             the same work. If nothing is worth bothering them, call reply_skip.",
+             the same work. The thread did this work, not you: state the result as a fact, \
+             never in the first person (\"The note … was created in …\", not \"I created \
+             a note\"), and don't copy the thread's sentences. If nothing is worth bothering \
+             them, call reply_skip.",
                 thread.description, parent.description
             )
         };
