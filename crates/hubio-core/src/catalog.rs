@@ -27,7 +27,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::core::Core;
-use crate::hubs::{NOTES_APP, NOTES_DIR, is_note_path};
+use crate::hubs::{NOTES_DIR, is_note_path};
 use crate::index::{SearchIndex, fts_terms};
 
 /// La version du schéma : une autre version refait le catalogue.
@@ -51,8 +51,13 @@ struct Item {
     reference: String,
     kind: &'static str,
     title: String,
-    /// Du texte en plus, cherchable (une description, un chemin).
+    /// Du texte en plus, cherchable (la description d'un hub, ce qu'un
+    /// agent sait faire). Jamais un chemin ni un identifiant : ils feraient
+    /// sortir toutes les notes pour « notes », tous les agents pour « hubio ».
     detail: String,
+    /// `archived` (un hub), `disabled` (un composant), ou rien. Pas
+    /// cherchable.
+    state: &'static str,
     /// `user`, ou l'identifiant de l'agent ou de l'app.
     author: String,
     /// `system`, `user` ou `external`.
@@ -85,7 +90,9 @@ pub(crate) struct CatalogState {
     /// À revoir avant la prochaine recherche.
     pub(crate) dirty: bool,
     loaded: bool,
-    known: HashMap<String, (i64, u64)>,
+    /// Par référence : l'identifiant, l'empreinte de la ligne et celle de
+    /// son texte.
+    known: HashMap<String, (i64, u64, u64)>,
     links: u64,
     /// La date du dossier des notes au dernier rapprochement : une note
     /// créée, renommée ou effacée hors du cœur la change.
@@ -156,8 +163,10 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
              updated_ms INTEGER NOT NULL,
              used_ms INTEGER NOT NULL,
              uses INTEGER NOT NULL,
+             state TEXT NOT NULL,
              source TEXT NOT NULL,
-             hash INTEGER NOT NULL
+             hash INTEGER NOT NULL,
+             text_hash INTEGER NOT NULL
          );
          CREATE INDEX IF NOT EXISTS entity_kind ON entity (kind, updated_ms);
          CREATE TABLE IF NOT EXISTS edge (
@@ -186,12 +195,16 @@ impl SearchIndex {
             return Ok(());
         }
         let conn = self.conn()?;
-        let known: HashMap<String, (i64, u64)> = conn
-            .prepare("SELECT ref, id, hash FROM entity WHERE source = ?1")?
+        let known: HashMap<String, (i64, u64, u64)> = conn
+            .prepare("SELECT ref, id, hash, text_hash FROM entity WHERE source = ?1")?
             .query_map([SOURCE], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
-                    (r.get::<_, i64>(1)?, r.get::<_, i64>(2)? as u64),
+                    (
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)? as u64,
+                        r.get::<_, i64>(3)? as u64,
+                    ),
                 ))
             })?
             .collect::<Result<_, _>>()?;
@@ -212,34 +225,40 @@ impl SearchIndex {
         let mut known = std::mem::take(&mut self.catalog.known);
         let old_links = self.catalog.links;
         let mut touched = 0;
+        // Un texte a été remplacé ou effacé : à effacer vraiment du fichier.
+        let mut scrub = false;
         let result = (|| -> anyhow::Result<()> {
             let conn = self.conn()?;
             let tx = conn.unchecked_transaction()?;
             let mut seen: HashSet<&str> = HashSet::with_capacity(items.len());
+            // Une chose neuve reçoit un identifiant : les liens qui la
+            // nomment sont à écrire.
+            let mut born = false;
             for item in &items {
                 if !seen.insert(&item.reference) {
                     continue;
                 }
                 let hash = hash_of(item);
-                let id = match known.get(&item.reference) {
-                    Some((_, h)) if *h == hash => continue,
-                    Some((id, _)) => {
-                        tx.execute("DELETE FROM entity_text WHERE rowid = ?1", [id])?;
-                        Some(*id)
-                    }
-                    None => None,
+                let text_hash = hash_of(&(&item.title, &item.detail));
+                let (id, same_text) = match known.get(&item.reference) {
+                    Some((_, h, _)) if *h == hash => continue,
+                    Some((id, _, t)) => (Some(*id), *t == text_hash),
+                    None => (None, false),
                 };
                 tx.execute(
                     "INSERT INTO entity (id, ref, kind, title, detail, author, origin, private,
-                         untrusted, scope, created_ms, updated_ms, used_ms, uses, source, hash)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                         untrusted, scope, created_ms, updated_ms, used_ms, uses, state, source,
+                         hash, text_hash)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                         ?16, ?17, ?18)
                      ON CONFLICT (ref) DO UPDATE SET
                          kind = excluded.kind, title = excluded.title, detail = excluded.detail,
                          author = excluded.author, origin = excluded.origin,
                          private = excluded.private, untrusted = excluded.untrusted,
                          scope = excluded.scope, created_ms = excluded.created_ms,
                          updated_ms = excluded.updated_ms, used_ms = excluded.used_ms,
-                         uses = excluded.uses, source = excluded.source, hash = excluded.hash",
+                         uses = excluded.uses, state = excluded.state, source = excluded.source,
+                         hash = excluded.hash, text_hash = excluded.text_hash",
                     rusqlite::params![
                         id,
                         item.reference,
@@ -255,8 +274,10 @@ impl SearchIndex {
                         item.updated_ms as i64,
                         item.used_ms as i64,
                         item.uses as i64,
+                        item.state,
                         SOURCE,
                         hash as i64,
+                        text_hash as i64,
                     ],
                 )?;
                 let id: i64 = tx.query_row(
@@ -264,11 +285,21 @@ impl SearchIndex {
                     [&item.reference],
                     |r| r.get(0),
                 )?;
-                tx.execute(
-                    "INSERT INTO entity_text (rowid, title, detail) VALUES (?1, ?2, ?3)",
-                    rusqlite::params![id, item.title, item.detail],
-                )?;
-                known.insert(item.reference.clone(), (id, hash));
+                // Le texte n'est réécrit que s'il a changé (une date qui
+                // bouge ne touche pas à FTS5).
+                if !same_text {
+                    if known.contains_key(&item.reference) {
+                        tx.execute("DELETE FROM entity_text WHERE rowid = ?1", [id])?;
+                        scrub = true;
+                    } else {
+                        born = true;
+                    }
+                    tx.execute(
+                        "INSERT INTO entity_text (rowid, title, detail) VALUES (?1, ?2, ?3)",
+                        rusqlite::params![id, item.title, item.detail],
+                    )?;
+                }
+                known.insert(item.reference.clone(), (id, hash, text_hash));
                 touched += 1;
             }
             let gone: Vec<String> = known
@@ -277,22 +308,24 @@ impl SearchIndex {
                 .cloned()
                 .collect();
             for reference in &gone {
-                let (id, _) = known.remove(reference).expect("connue");
+                let (id, ..) = known.remove(reference).expect("connue");
                 tx.execute("DELETE FROM entity_text WHERE rowid = ?1", [id])?;
                 tx.execute("DELETE FROM edge WHERE src = ?1 OR dst = ?1", [id])?;
                 tx.execute("DELETE FROM entity WHERE id = ?1", [id])?;
                 touched += 1;
+                scrub = true;
             }
             // Les liens sont peu nombreux : réécrits ensemble quand l'un
-            // d'eux change, ou qu'une chose a disparu.
-            if links_hash != old_links || !gone.is_empty() {
+            // d'eux change, qu'une chose a disparu ou qu'une autre est née
+            // (un lien vers une chose pas encore connue n'était pas écrit).
+            if links_hash != old_links || !gone.is_empty() || born {
                 tx.execute("DELETE FROM edge WHERE source = ?1", [SOURCE])?;
                 let mut stmt = tx.prepare(
                     "INSERT OR REPLACE INTO edge (src, rel, dst, ts, by, source)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 )?;
                 for l in &links {
-                    let (Some((src, _)), Some((dst, _))) = (known.get(&l.src), known.get(&l.dst))
+                    let (Some((src, ..)), Some((dst, ..))) = (known.get(&l.src), known.get(&l.dst))
                     else {
                         continue;
                     };
@@ -307,6 +340,14 @@ impl SearchIndex {
                 }
             }
             tx.commit()?;
+            if scrub {
+                // Le texte remplacé ne reste ni dans FTS5, ni dans le WAL
+                // (comme `purge` pour les conversations).
+                conn.execute_batch(
+                    "INSERT INTO entity_text (entity_text) VALUES ('optimize');
+                     PRAGMA wal_checkpoint(TRUNCATE);",
+                )?;
+            }
             Ok(())
         })();
         match result {
@@ -336,7 +377,10 @@ impl SearchIndex {
 
 /// Une ligne lue de `entity`.
 const COLUMNS: &str = "e.id, e.ref, e.kind, e.title, e.detail, e.author, e.origin, e.private, \
-                       e.untrusted, e.scope, e.created_ms, e.updated_ms, e.used_ms, e.uses";
+                       e.untrusted, e.scope, e.created_ms, e.updated_ms, e.used_ms, e.uses, \
+                       e.state";
+/// Le nombre de colonnes de [`COLUMNS`] : la suivante porte ce numéro.
+const NEXT: usize = 15;
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, Value)> {
     let id: i64 = r.get(0)?;
@@ -344,19 +388,25 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, Value)> {
         private: r.get(7)?,
         untrusted: r.get(8)?,
     };
+    let kind: String = r.get(2)?;
     let mut v = json!({
         "ref": r.get::<_, String>(1)?,
-        "kind": r.get::<_, String>(2)?,
         "title": r.get::<_, String>(3)?,
         "author": r.get::<_, String>(5)?,
         "origin": r.get::<_, String>(6)?,
         "labels": labels,
         "updated_ms": r.get::<_, i64>(11)?,
     });
-    let detail: String = r.get(4)?;
-    if !detail.is_empty() {
-        v["detail"] = json!(detail);
+    for (name, col) in [("detail", 4), ("state", 14)] {
+        let text: String = r.get(col)?;
+        if !text.is_empty() {
+            v[name] = json!(text);
+        }
     }
+    if kind == "file" || kind == "note" {
+        v["path"] = json!(r.get::<_, String>(9)?);
+    }
+    v["kind"] = json!(kind);
     for (name, col) in [("created_ms", 10), ("used_ms", 12), ("uses", 13)] {
         let n: i64 = r.get(col)?;
         if n > 0 {
@@ -380,14 +430,37 @@ impl Filter {
     }
 }
 
+/// Les genres de `kinds`, vérifiés, en liste SQL (`'hub', 'note'`) ; tous
+/// si `kinds` est vide. Rien de l'appelant n'entre dans le SQL : seuls les
+/// noms de [`KINDS`] y passent.
+fn kinds_sql(kinds: &[String]) -> String {
+    KINDS
+        .iter()
+        .filter(|k| kinds.is_empty() || kinds.iter().any(|x| x == *k))
+        .map(|k| format!("'{k}'"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 impl Core {
     /// Tout ce que le cœur sait, mis en lignes et en liens.
     fn catalog_snapshot(&self) -> (Vec<Item>, Vec<Link>) {
         let mut items: BTreeMap<String, Item> = BTreeMap::new();
         let mut links = Vec::new();
-        let put = |items: &mut BTreeMap<String, Item>, item: Item| {
-            items.entry(item.reference.clone()).or_insert(item);
-        };
+        // Une chose vue deux fois (une note du dossier, puis étiquetée par
+        // un hub) garde sa première ligne et additionne les étiquettes :
+        // rangée une fois par un agent, elle est non fiable, quel que soit
+        // l'ordre.
+        let put =
+            |items: &mut BTreeMap<String, Item>, item: Item| match items.get_mut(&item.reference) {
+                Some(known) => {
+                    known.private |= item.private;
+                    known.untrusted |= item.untrusted;
+                }
+                None => {
+                    items.insert(item.reference.clone(), item);
+                }
+            };
 
         // Les composants : apps, agents, services.
         for (id, m) in &self.components {
@@ -401,23 +474,26 @@ impl Core {
                 crate::agents::Origin::User => "user",
                 crate::agents::Origin::External => "external",
             };
-            let mut detail = vec![id.to_string()];
-            detail.extend(m.provides.iter().cloned());
-            if !self.is_enabled(id) {
-                detail.push("disabled".into());
-            }
+            // Une app générée : l'agent qui l'a écrite a choisi son nom.
+            let writer = (m.kind == Kind::App && self.is_user_app(id))
+                .then(|| self.app_meta(id).author)
+                .flatten();
             put(
                 &mut items,
                 Item {
                     reference: format!("{kind}:{id}"),
                     kind,
                     title: clip(&m.name, MAX_TITLE),
-                    detail: detail.join(" "),
-                    author: origin.into(),
+                    detail: m.provides.join(" "),
+                    state: if self.is_enabled(id) { "" } else { "disabled" },
+                    author: match &writer {
+                        Some(agent) => agent.to_string(),
+                        None => origin.into(),
+                    },
                     origin,
-                    // Un composant venu d'ailleurs : son nom n'est pas de
-                    // l'utilisateur.
-                    untrusted: origin == "external",
+                    // Un composant venu d'ailleurs, ou écrit par un agent :
+                    // son nom n'est pas de l'utilisateur.
+                    untrusted: origin == "external" || writer.is_some(),
                     scope: id.to_string(),
                     ..Item::default()
                 },
@@ -430,40 +506,34 @@ impl Core {
             .as_ref()
             .map(|h| h.join(NOTES_DIR.trim_start_matches("~/")));
         if let Some(entries) = notes_dir.and_then(|d| std::fs::read_dir(d).ok()) {
-            for entry in entries.flatten().take(MAX_NOTES) {
-                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                    continue;
-                };
-                let path = format!("{NOTES_DIR}/{name}");
-                if !is_note_path(&path) {
-                    continue;
-                }
-                let meta = entry.metadata().ok();
-                if meta.as_ref().is_some_and(|m| !m.is_file()) {
-                    continue;
-                }
+            let notes = entries.flatten().filter_map(|entry| {
+                let path = format!("{NOTES_DIR}/{}", entry.file_name().to_str()?);
+                let meta = entry.metadata().ok()?;
+                (is_note_path(&path) && meta.is_file()).then_some((path, meta))
+            });
+            for (path, meta) in notes.take(MAX_NOTES) {
                 let modified = meta
-                    .and_then(|m| m.modified().ok())
+                    .modified()
+                    .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_millis() as u64);
-                put(&mut items, self.path_item("note", &path, "user", modified));
+                let mut item = self.path_item("note", &path, "user", modified);
+                item.created_ms = 0;
+                put(&mut items, item);
             }
         }
 
         // Les hubs, ce qu'ils contiennent et les notes qu'ils étiquettent.
         for (id, hub) in &self.hubs.hubs {
             let href = format!("hub:{id}");
-            let mut detail = clip(&hub.description, 600);
-            if hub.archived {
-                detail.push_str(" archived");
-            }
             put(
                 &mut items,
                 Item {
                     reference: href.clone(),
                     kind: "hub",
                     title: clip(&hub.name, MAX_TITLE),
-                    detail: detail.trim().to_owned(),
+                    detail: clip(&hub.description, 600),
+                    state: if hub.archived { "archived" } else { "" },
                     author: hub.created_by.clone(),
                     origin: "user",
                     untrusted: hub.agent_written,
@@ -522,24 +592,40 @@ impl Core {
             e.0 = e.0.union(t.labels);
             e.1 = e.1.max(self.task_times(t.id).1);
         }
+        // Ce qui est plus vieux que la durée de conservation n'a plus de
+        // texte (Settings › Privacy) : le titre d'un thread, c'est sa
+        // demande.
+        let cutoff = (crate::core::now_ms() as u128)
+            .checked_sub(self.history.retention().as_millis())
+            .map_or(0, |c| c as u64);
         for t in self.tasks.values() {
-            if t.parent.is_none() || t.follows.is_some() {
+            let Some(parent) = t.parent.filter(|_| t.follows.is_none()) else {
                 continue;
-            }
+            };
             let (more, later) = turns.get(&t.id).copied().unwrap_or_default();
-            let labels = t.labels.union(more);
+            let parent = self.tasks.get(&parent);
+            // Le titre est écrit par la tâche qui a lancé le thread : il en
+            // porte les étiquettes.
+            let labels = t
+                .labels
+                .union(more)
+                .union(parent.map(|p| p.labels).unwrap_or_default());
             let (created, updated) = self.task_times(t.id);
+            let updated = updated.max(later);
             let agent_name = t
                 .agent
                 .as_ref()
                 .and_then(|a| self.components.get(a))
                 .map(|m| m.name.clone());
             let reference = format!("thread:{}", t.id);
-            let title = if t.description.trim().is_empty() {
+            let title = if t.description.trim().is_empty() || updated < cutoff {
                 format!("Thread {}", t.id)
             } else {
                 clip(&t.description, MAX_TITLE)
             };
+            let by = parent
+                .and_then(|p| p.agent.as_ref())
+                .map_or_else(|| "hubio".to_owned(), |a| a.to_string());
             put(
                 &mut items,
                 Item {
@@ -547,13 +633,13 @@ impl Core {
                     kind: "thread",
                     title,
                     detail: agent_name.unwrap_or_default(),
-                    author: "hubio".into(),
+                    author: by.clone(),
                     origin: "user",
                     private: labels.private,
                     untrusted: labels.untrusted,
                     scope: t.hub.as_ref().map(|h| h.to_string()).unwrap_or_default(),
                     created_ms: created,
-                    updated_ms: updated.max(later),
+                    updated_ms: updated,
                     ..Item::default()
                 },
             );
@@ -563,7 +649,7 @@ impl Core {
                     rel: "has_thread",
                     dst: reference.clone(),
                     ts: created,
-                    by: "hubio".into(),
+                    by: by.clone(),
                 });
             }
             if let Some(agent) = &t.agent {
@@ -572,7 +658,7 @@ impl Core {
                     rel: "runs",
                     dst: reference,
                     ts: created,
-                    by: "hubio".into(),
+                    by,
                 });
             }
         }
@@ -589,13 +675,11 @@ impl Core {
                 item.uses = u.count;
             }
         }
-        // Une note étiquetée fait venir l'app Notes dans le hub : rien de
-        // plus à lier ici (`contains` le dit déjà).
-        let _ = NOTES_APP;
         (items.into_values().collect(), links)
     }
 
     /// Un fichier ou une note sous `~`, avec les étiquettes de son chemin.
+    /// Son chemin est sa portée ; seul son nom est cherchable.
     fn path_item(&self, kind: &'static str, path: &str, by: &str, ts: u64) -> Item {
         let labels = self.labels.of_path(path);
         Item {
@@ -609,7 +693,6 @@ impl Core {
                 },
                 MAX_TITLE,
             ),
-            detail: path.to_owned(),
             author: by.to_owned(),
             origin: "user",
             private: labels.private,
@@ -652,13 +735,21 @@ impl Core {
         }
     }
 
-    /// Les hubs liés à chaque chose de `ids` : `[{id, name}]`.
+    /// Rapproche le catalogue tout de suite : au démarrage et quand la
+    /// durée de conservation change, pour que le titre d'un thread trop
+    /// vieux quitte la base sans attendre une recherche.
+    pub(crate) fn refresh_catalog_now(&mut self) {
+        self.index.catalog.dirty = true;
+        self.refresh_catalog();
+    }
+
+    /// Les hubs (non archivés) liés à chaque chose de `ids` : `[{id, name}]`.
     fn hubs_of(&mut self, ids: &[i64]) -> anyhow::Result<HashMap<i64, Vec<Value>>> {
         let mut out: HashMap<i64, Vec<Value>> = HashMap::new();
         let conn = self.index.conn()?;
         let mut stmt = conn.prepare(
             "SELECT h.ref, h.title FROM edge g JOIN entity h ON h.id = g.src
-             WHERE g.dst = ?1 AND h.kind = 'hub' ORDER BY g.ts",
+             WHERE g.dst = ?1 AND h.kind = 'hub' AND h.state = '' ORDER BY g.ts",
         )?;
         for id in ids {
             let hubs: Vec<Value> = stmt
@@ -679,7 +770,8 @@ impl Core {
 
     /// Les choses du catalogue qui correspondent : par le texte (`query`,
     /// mots cherchés comme préfixes dans le titre puis le détail) ou, sans
-    /// texte, les plus récentes ; filtrées par genre et par hub.
+    /// texte, les plus récentes ; filtrées par genre et par hub. Un hub
+    /// archivé n'en sort pas.
     pub(crate) fn catalog_find(
         &mut self,
         query: &str,
@@ -688,6 +780,10 @@ impl Core {
     ) -> anyhow::Result<Vec<Value>> {
         self.refresh_catalog();
         let terms = fts_terms(query);
+        // Du texte, mais aucun mot (« ?? ») : rien ne correspond.
+        if terms.is_empty() && !query.trim().is_empty() {
+            return Ok(Vec::new());
+        }
         let hub = match &filter.hub {
             Some(h) => match self.index.entity_id(&format!("hub:{h}"))? {
                 Some(id) => Some(id),
@@ -695,53 +791,48 @@ impl Core {
             },
             None => None,
         };
-        let kinds: Vec<&str> = KINDS.iter().copied().filter(|k| filter.wants(k)).collect();
+        let kinds = kinds_sql(&filter.kinds);
         if kinds.is_empty() {
             return Ok(Vec::new());
         }
-        // Les genres viennent de `KINDS` : rien de l'appelant dans le SQL.
-        let kinds_sql = kinds
-            .iter()
-            .map(|k| format!("'{k}'"))
-            .collect::<Vec<_>>()
-            .join(", ");
         let hub_sql = if hub.is_some() {
             "AND e.id IN (SELECT dst FROM edge WHERE src = ?2)"
         } else {
             "AND ?2 IS NULL"
         };
+        let keep = format!("e.kind IN ({kinds}) AND e.state != 'archived' {hub_sql}");
         let conn = self.index.conn()?;
-        let rows: Vec<(i64, Value, Option<String>)> = if terms.is_empty() {
+        let rows: Vec<(i64, Value)> = if terms.is_empty() {
             conn.prepare(&format!(
                 "SELECT {COLUMNS} FROM entity e
-                 WHERE e.kind IN ({kinds_sql}) AND ?1 IS NULL {hub_sql}
+                 WHERE ?1 IS NULL AND {keep}
                  ORDER BY max(e.updated_ms, e.used_ms) DESC, e.title LIMIT ?3"
             ))?
-            .query_map(rusqlite::params![None::<String>, hub, limit as i64], |r| {
-                row_json(r).map(|(id, v)| (id, v, None))
-            })?
+            .query_map(
+                rusqlite::params![None::<String>, hub, limit as i64],
+                row_json,
+            )?
             .collect::<Result<_, _>>()?
         } else {
-            // Le titre compte bien plus que le détail ; à pertinence égale,
-            // ce qui a servi dernièrement passe devant.
+            // FTS5 d'abord (CROSS JOIN impose l'ordre : sinon SQLite
+            // parcourt `entity` et interroge FTS5 à chaque ligne). Le titre
+            // compte bien plus que le détail.
             conn.prepare(&format!(
-                "SELECT {COLUMNS}, snippet(entity_text, 1, '', '', '…', 12)
-                 FROM entity_text JOIN entity e ON e.id = entity_text.rowid
-                 WHERE entity_text MATCH ?1 AND e.kind IN ({kinds_sql}) {hub_sql}
-                 ORDER BY bm25(entity_text, 8.0, 1.0), max(e.updated_ms, e.used_ms) DESC
-                 LIMIT ?3"
+                "SELECT {COLUMNS} FROM entity_text CROSS JOIN entity e ON e.id = entity_text.rowid
+                 WHERE entity_text MATCH ?1 AND {keep}
+                 ORDER BY bm25(entity_text, 8.0, 1.0), e.title LIMIT ?3"
             ))?
-            .query_map(rusqlite::params![terms.join(" "), hub, limit as i64], |r| {
-                let (id, v) = row_json(r)?;
-                Ok((id, v, r.get(14)?))
-            })?
+            .query_map(
+                rusqlite::params![terms.join(" "), hub, limit as i64],
+                row_json,
+            )?
             .collect::<Result<_, _>>()?
         };
-        let ids: Vec<i64> = rows.iter().map(|(id, ..)| *id).collect();
+        let ids: Vec<i64> = rows.iter().map(|(id, _)| *id).collect();
         let mut hubs = self.hubs_of(&ids)?;
         Ok(rows
             .into_iter()
-            .map(|(id, mut v, _)| {
+            .map(|(id, mut v)| {
                 if let Some(h) = hubs.remove(&id) {
                     v["hubs"] = json!(h);
                 }
@@ -771,9 +862,19 @@ impl Core {
         let filter = Filter { kinds, hub };
         let items = self.catalog_find(query, &filter, limit)?;
         let conversations = if filter.wants("conversation") && !query.trim().is_empty() {
-            let mut found = self.search(query, Some(limit))?;
-            if let (Some(hub), Some(list)) = (&filter.hub, found.as_array_mut()) {
-                list.retain(|h| h["hub"].as_str() == Some(hub.as_ref()));
+            // Le hub filtre avant la limite : on demande tout ce que
+            // l'index rend.
+            let wide = if filter.hub.is_some() {
+                crate::index::MAX_HITS
+            } else {
+                limit
+            };
+            let mut found = self.search(query, Some(wide))?;
+            if let Some(list) = found.as_array_mut() {
+                if let Some(hub) = &filter.hub {
+                    list.retain(|h| h["hub"].as_str() == Some(hub.as_str()));
+                }
+                list.truncate(limit);
             }
             found
         } else {
@@ -784,7 +885,8 @@ impl Core {
 
     /// `os_related` : ce qui est lié à une chose, dans les deux sens. Chaque
     /// lien : `rel`, `direction` (`out` : de la chose vers l'autre ; `in` :
-    /// de l'autre vers elle), `ts_ms`, `by`, et l'autre chose (`item`).
+    /// de l'autre vers elle), `ts_ms`, `by`, et l'autre chose (`item`), les
+    /// plus récents d'abord.
     pub(crate) fn os_related(
         &mut self,
         reference: &str,
@@ -804,38 +906,42 @@ impl Core {
         let Some(id) = self.index.entity_id(reference)? else {
             anyhow::bail!("nothing is known as {reference}");
         };
+        let kinds = kinds_sql(&kinds);
         let conn = self.index.conn()?;
         let item = conn.query_row(
             &format!("SELECT {COLUMNS} FROM entity e WHERE e.id = ?1"),
             [id],
             |r| row_json(r).map(|(_, v)| v),
         )?;
-        let mut links = Vec::new();
+        let mut links: Vec<(i64, Value)> = Vec::new();
         for (direction, near, far) in [("out", "src", "dst"), ("in", "dst", "src")] {
             let mut stmt = conn.prepare(&format!(
                 "SELECT {COLUMNS}, g.rel, g.ts, g.by FROM edge g JOIN entity e ON e.id = g.{far}
-                 WHERE g.{near} = ?1 AND (?2 IS NULL OR g.rel = ?2)
+                 WHERE g.{near} = ?1 AND (?2 IS NULL OR g.rel = ?2) AND e.kind IN ({kinds})
                  ORDER BY g.ts DESC, e.title LIMIT ?3"
             ))?;
             let rows = stmt.query_map(rusqlite::params![id, rel, limit as i64], |r| {
                 let (_, other) = row_json(r)?;
-                Ok(json!({
-                    "rel": r.get::<_, String>(14)?,
-                    "direction": direction,
-                    "ts_ms": r.get::<_, i64>(15)?,
-                    "by": r.get::<_, String>(16)?,
-                    "item": other,
-                }))
+                let ts: i64 = r.get(NEXT + 1)?;
+                Ok((
+                    ts,
+                    json!({
+                        "rel": r.get::<_, String>(NEXT)?,
+                        "direction": direction,
+                        "ts_ms": ts,
+                        "by": r.get::<_, String>(NEXT + 2)?,
+                        "item": other,
+                    }),
+                ))
             })?;
             for row in rows {
-                let row = row?;
-                let kind = row["item"]["kind"].as_str().unwrap_or_default();
-                if kinds.is_empty() || kinds.iter().any(|k| k == kind) {
-                    links.push(row);
-                }
+                links.push(row?);
             }
         }
+        // Les deux sens ensemble, les plus récents d'abord.
+        links.sort_by_key(|(ts, _)| std::cmp::Reverse(*ts));
         links.truncate(limit);
+        let links: Vec<Value> = links.into_iter().map(|(_, v)| v).collect();
         Ok(json!({"item": item, "links": links}))
     }
 }
@@ -1063,6 +1169,137 @@ mod tests {
             serde_json::from_value(json!({"method": "os_related", "params": {"ref": "hub:none"}}))
                 .unwrap();
         assert!(!core.handle_as(&Peer::User, req).ok);
+    }
+
+    #[test]
+    fn only_names_match_and_archived_hubs_stay_out() {
+        let f = fixture();
+        let mut core = core_at(&f);
+        let hub = maths(&mut core);
+        // Ni le chemin ni l'identifiant ne sont cherchables.
+        for word in ["notes", "documents", "md", "org", "??", "--"] {
+            let found = call(
+                &mut core,
+                "os_search",
+                json!({"query": word, "kinds": ["note", "file"]}),
+            );
+            assert_eq!(refs(&found), Vec::<String>::new(), "{word}");
+        }
+        let org = call(
+            &mut core,
+            "os_search",
+            json!({"query": "org", "kinds": ["agent", "app"]}),
+        );
+        assert_eq!(refs(&org), Vec::<String>::new());
+        // Le chemin reste rendu.
+        let note = call(&mut core, "os_search", json!({"query": "riemann"}));
+        assert_eq!(
+            note["items"][0]["path"],
+            "~/Documents/Notes/Riemann sums.md"
+        );
+        // Archivé : ni le hub, ni son nom sur ses notes.
+        call(
+            &mut core,
+            "update_hub",
+            json!({"id": hub, "archived": true}),
+        );
+        let found = call(&mut core, "os_search", json!({"query": "maths"}));
+        assert_eq!(refs(&found), Vec::<String>::new());
+        let note = call(&mut core, "os_search", json!({"query": "riemann"}));
+        assert!(note["items"][0].get("hubs").is_none(), "{note}");
+    }
+
+    #[test]
+    fn a_link_is_written_when_its_end_appears_later() {
+        let mut index = SearchIndex::default();
+        let item = |reference: &str, kind: &'static str| Item {
+            reference: reference.into(),
+            kind,
+            title: reference.into(),
+            ..Item::default()
+        };
+        let link = || Link {
+            src: "hub:h".into(),
+            rel: "contains",
+            dst: "app:x".into(),
+            ts: 1,
+            by: "user".into(),
+        };
+        let edges = |index: &mut SearchIndex| -> i64 {
+            index
+                .conn()
+                .unwrap()
+                .query_row("SELECT count(*) FROM edge", [], |r| r.get(0))
+                .unwrap()
+        };
+        index
+            .reconcile(vec![item("hub:h", "hub")], vec![link()])
+            .unwrap();
+        assert_eq!(edges(&mut index), 0);
+        let both = || vec![item("hub:h", "hub"), item("app:x", "app")];
+        index.reconcile(both(), vec![link()]).unwrap();
+        assert_eq!(edges(&mut index), 1);
+        // Parti puis revenu.
+        index
+            .reconcile(vec![item("hub:h", "hub")], vec![link()])
+            .unwrap();
+        assert_eq!(edges(&mut index), 0);
+        index.reconcile(both(), vec![link()]).unwrap();
+        assert_eq!(edges(&mut index), 1);
+    }
+
+    #[test]
+    fn a_thread_title_leaves_the_file_with_its_conversation() {
+        let f = fixture();
+        let mut core = core_at(&f);
+        core.open_settings(f.state.join("settings.json")).unwrap();
+        let parent = call(
+            &mut core,
+            "create_task",
+            json!({"description": "ask", "budget": 10, "agent": "org.hubio.assistant"}),
+        );
+        let parent = parent["id"].as_u64().unwrap();
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let req: Request = serde_json::from_value(json!({"method": "call_tool", "params": {
+            "task": parent, "op": "1", "name": "task_delegate", "reason": "test",
+            "arguments": {"agent": "org.hubio.general-agent", "description": "Zanzibarsecret diagnosis letter"},
+        }}))
+        .unwrap();
+        let r = core.handle_as(&hubio, req);
+        assert!(r.ok, "{:?}", r.error);
+        let thread = core.tasks.keys().copied().max().unwrap();
+        assert_ne!(thread, parent);
+        let found = call(
+            &mut core,
+            "os_search",
+            json!({"query": "zanzibarsecret", "kinds": ["thread"]}),
+        );
+        assert_eq!(refs(&found), [format!("thread:{thread}")]);
+        // Tout est plus vieux qu'une conservation nulle : simulé en datant
+        // les événements du thread d'il y a deux jours.
+        for e in core.events.get_mut(&thread).unwrap() {
+            e.ts_ms -= 2 * 86_400_000;
+        }
+        core.index
+            .conn()
+            .unwrap()
+            .execute("UPDATE search SET ts = ts - 2 * 86400000", [])
+            .unwrap();
+        call(
+            &mut core,
+            "set_settings",
+            json!({"history": {"keep_days": 1}}),
+        );
+        let found = call(
+            &mut core,
+            "os_search",
+            json!({"query": "zanzibarsecret", "kinds": ["thread"]}),
+        );
+        assert_eq!(refs(&found), Vec::<String>::new());
+        let mut raw = std::fs::read(f.state.join("index.db")).unwrap();
+        raw.extend(std::fs::read(f.state.join("index.db-wal")).unwrap_or_default());
+        let needle = b"Zanzibarsecret";
+        assert!(!raw.windows(needle.len()).any(|w| w == needle));
     }
 
     #[test]

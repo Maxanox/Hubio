@@ -193,7 +193,7 @@ impl Core {
             .collect()
     }
 
-    fn app_meta(&self, id: &ComponentId) -> AppMeta {
+    pub(crate) fn app_meta(&self, id: &ComponentId) -> AppMeta {
         self.component_dirs
             .get(id)
             .and_then(|d| std::fs::read_to_string(d.join(META)).ok())

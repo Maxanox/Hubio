@@ -132,6 +132,9 @@ impl SearchIndex {
     }
 
     fn open(&mut self, path: &Path) -> anyhow::Result<()> {
+        // Une autre base : ce que le catalogue croyait y avoir écrit ne
+        // vaut plus.
+        self.catalog = Default::default();
         let conn = Connection::open(path)?;
         if let Err(e) = prepare(&conn) {
             // Un index abîmé se refait : ce n'est qu'une vue du journal.
@@ -264,6 +267,8 @@ impl Core {
         if let Err(e) = self.index.purge(retention) {
             eprintln!("hubiod: search index not purged: {e:#}");
         }
+        // Le catalogue aussi : un thread trop vieux n'y garde pas son titre.
+        self.refresh_catalog_now();
     }
 
     fn catch_up_index(&mut self) -> anyhow::Result<()> {
