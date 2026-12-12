@@ -7,7 +7,7 @@
 	// qui visait un autre sujet est renvoyé à Hubio, qui le confie au bon
 	// thread : le chat dit où il est allé. Ce que l'agent a fait en détail
 	// (l'audit de ses tours) se déplie sous l'en-tête.
-	import { core, type AuditEntry, type PendingRequest, type Task } from '#lib';
+	import { core, type AuditEntry, type Change, type PendingRequest, type Task } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { enCours, tours } from '#lib/threads.js';
 	import AppIcon from './AppIcon.svelte';
@@ -108,39 +108,72 @@
 		onchange();
 	}
 
-	/** Ce que « Undo changes » a défait, montré sous les boutons. */
+	/**
+	 * « Undo changes » ouvre la liste des changements du thread (les
+	 * écritures de ses tours, la réponse la plus récente d'abord) : on en
+	 * défait un, ceux d'une réponse, ou tous. Ce qui a été défait (ou
+	 * l'erreur) s'affiche au-dessus de la liste.
+	 */
+	let changements: Change[] | null = $state(null);
 	let defait: { lignes: string[]; erreur?: string } | null = $state(null);
 	let defaire_en_cours = $state(false);
-	// Un autre thread ouvert : le résultat de l'annulation ne le suit pas.
+	// Un autre thread ouvert : la liste et le résultat ne le suivent pas.
 	// (racine est recalculée à chaque rafraîchissement : on compare l'id.)
 	const racineId = $derived(racine.id);
 	$effect(() => {
 		void racineId;
+		changements = null;
 		defait = null;
 	});
-	/**
-	 * Défait les écritures de tout le thread, du tour le plus récent au plus
-	 * ancien (le cœur défait celles d'un tour de la plus récente à la plus
-	 * ancienne). Avant, seul le dernier tour était visé et rien n'était dit :
-	 * un clic sur un thread dont les fichiers avaient été écrits plus tôt,
-	 * ou déjà défaits, ne montrait rien.
-	 */
-	async function defaire() {
+	/** Les changements groupés par réponse, la plus récente d'abord. */
+	const parReponse = $derived.by(() => {
+		const groupes = new Map<number, Change[]>();
+		for (const c of changements ?? []) groupes.set(c.task, [...(groupes.get(c.task) ?? []), c]);
+		return [...groupes.entries()]
+			.sort(([a], [b]) => b - a)
+			.map(([task, liste]) => ({ task, liste: [...liste].reverse() }));
+	});
+	const aDefaire = (liste: Change[]) => liste.some((c) => !c.undone);
+
+	async function voirChangements() {
+		if (changements) {
+			changements = null;
+			defait = null;
+			return;
+		}
+		try {
+			changements = await core.listChanges(racine.id);
+		} catch (e) {
+			erreur = (e as Error).message;
+		}
+	}
+	/** Défait des réponses entières (`op` absent) ou un seul changement. */
+	async function defaire(cibles: { task: number; op?: string }[]) {
 		if (defaire_en_cours) return;
 		defaire_en_cours = true;
 		defait = null;
 		const lignes: string[] = [];
 		try {
-			for (const t of [...fil].sort((a, b) => b.id - a.id)) lignes.push(...(await core.undoTask(t.id)));
+			for (const c of cibles) lignes.push(...(await core.undoTask(c.task, c.op)));
 			defait = { lignes };
 		} catch (e) {
 			defait = { lignes, erreur: (e as Error).message };
 		} finally {
 			defaire_en_cours = false;
 		}
+		changements = await core.listChanges(racine.id).catch(() => changements);
 		if (activite) activite = await core.threadActivity(racine.id).catch(() => activite);
 		onchange();
 	}
+	const toutDefaire = () => defaire(parReponse.filter((g) => aDefaire(g.liste)).map((g) => ({ task: g.task })));
+
+	/** Le changement en clair : ce que l'agent a fait au fichier. */
+	function decrire(c: Change): { verbe: string; detail: string } {
+		if (c.undo.op === 'move_back') return { verbe: 'Moved', detail: `${c.undo.to} → ${c.undo.from}` };
+		return { verbe: 'Created', detail: c.undo.path };
+	}
+	/** La réponse d'un tour : la demande qui l'a lancée. */
+	const demandeDe = (task: number) => session.tasks.find((t) => t.id === task)?.description ?? `Reply #${task}`;
 
 	function touche(e: KeyboardEvent) {
 		if (e.key === 'Enter' && !e.shiftKey) {
@@ -190,28 +223,70 @@
 			{:else}
 				<button
 					class="action"
-					title="Undo the changes this agent made to your files in this thread, newest first"
-					disabled={defaire_en_cours}
-					onclick={defaire}>{defaire_en_cours ? 'Undoing…' : 'Undo changes'}</button
+					title="See the changes this agent made to your files, and undo some or all of them"
+					aria-expanded={changements !== null}
+					onclick={voirChangements}>{changements ? 'Hide changes' : 'Undo changes'}</button
 				>
 			{/if}
 			<button class="action" aria-expanded={activite !== null} onclick={voirActivite}>
 				{activite ? 'Hide what it did' : 'What it did'}
 			</button>
 		</div>
-		{#if defait}
-			<div class="defait" role="status">
-				{#if defait.lignes.length}
-					<p>
-						{defait.lignes.length === 1 ? '1 change undone' : `${defait.lignes.length} changes undone`}
-					</p>
-					<ul>
-						{#each defait.lignes as ligne, i (i)}<li>{ligne}</li>{/each}
-					</ul>
-				{:else if !defait.erreur}
-					<p>Nothing to undo: this thread made no changes to your files, or they were already undone.</p>
+		{#if changements && !vivant}
+			<div class="changements">
+				{#if defait}
+					<div class="defait" role="status">
+						{#if defait.lignes.length}
+							<p>{defait.lignes.length === 1 ? '1 change undone' : `${defait.lignes.length} changes undone`}</p>
+							<ul>
+								{#each defait.lignes as ligne, i (i)}<li>{ligne}</li>{/each}
+							</ul>
+						{:else if !defait.erreur}
+							<p>Nothing left to undo.</p>
+						{/if}
+						{#if defait.erreur}<p class="erreur">{defait.erreur}</p>{/if}
+					</div>
 				{/if}
-				{#if defait.erreur}<p class="erreur">{defait.erreur}</p>{/if}
+				{#if !parReponse.length}
+					<p class="vide">This thread made no changes to your files.</p>
+				{:else}
+					<div class="tete">
+						<p>Changes to your files</p>
+						{#if parReponse.some((g) => aDefaire(g.liste))}
+							<button class="action" disabled={defaire_en_cours} onclick={toutDefaire}>Undo all</button>
+						{/if}
+					</div>
+					{#each parReponse as g (g.task)}
+						<div class="groupe">
+							<div class="tete">
+								<p class="reponse" title={demandeDe(g.task)}>{demandeDe(g.task)}</p>
+								{#if parReponse.length > 1 && aDefaire(g.liste)}
+									<button class="lien" disabled={defaire_en_cours} onclick={() => defaire([{ task: g.task }])}
+										>Undo this reply</button
+									>
+								{/if}
+							</div>
+							<ul>
+								{#each g.liste as c (c.op)}
+									{@const d = decrire(c)}
+									<li class={c.undone ? 'fait' : ''}>
+										<span class="verbe">{d.verbe}</span>
+										<span class="chemin" title={d.detail}>{d.detail}</span>
+										{#if c.undone}
+											<span class="etat">Undone</span>
+										{:else}
+											<button
+												class="lien"
+												disabled={defaire_en_cours}
+												onclick={() => defaire([{ task: c.task, op: c.op }])}>Undo</button
+											>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{/each}
+				{/if}
 			</div>
 		{/if}
 		{#if activite}
@@ -433,6 +508,81 @@
 		cursor: pointer;
 	}
 	.action:disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+	.changements {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		padding: 0.75rem;
+		border: 1px solid var(--hb-line-strong);
+		border-radius: var(--hb-radius-sm);
+		font-size: var(--hb-text-sm);
+	}
+	.changements .tete {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		color: var(--hb-text-2);
+	}
+	.changements .reponse {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.changements .vide {
+		color: var(--hb-text-3);
+	}
+	.groupe ul {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		margin-top: 0.25rem;
+	}
+	.groupe li {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+	}
+	.groupe li.fait .chemin,
+	.groupe li.fait .verbe {
+		color: var(--hb-text-3);
+		text-decoration: line-through;
+	}
+	.groupe .verbe {
+		flex: none;
+		color: var(--hb-text-2);
+	}
+	.groupe .chemin {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text);
+	}
+	.groupe .etat {
+		flex: none;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.lien {
+		flex: none;
+		font-size: var(--hb-text-xs);
+		font-weight: 500;
+		color: var(--hb-accent);
+		cursor: pointer;
+	}
+	.lien:hover {
+		text-decoration: underline;
+	}
+	.lien:disabled {
 		opacity: 0.6;
 		cursor: default;
 	}

@@ -96,7 +96,10 @@ Chaque écriture enregistre de quoi la défaire (déplacement inverse, retrait
 d'un fichier créé). `undo_task` (bouton « Annuler » sur une tâche arrêtée ou
 en pause) les défait de la plus récente à la plus ancienne, sans jamais rien
 détruire : si l'emplacement d'origine est repris, cette annulation échoue et
-le dit ; un dossier n'est retiré que s'il est vide. `fs_trash` met un fichier
+le dit ; un dossier n'est retiré que s'il est vide. `list_changes` donne
+les écritures d'un thread tour par tour, et `undo_task` avec `op` n'en défait
+qu'une : le panneau « Undo changes » d'un thread défait un changement, une
+réponse ou tout le thread. `fs_trash` met un fichier
 dans `~/.hubio/corbeille` au lieu de l'effacer (capability `fs:<chemin>:delete`,
 refusée par défaut).
 

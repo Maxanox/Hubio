@@ -1143,9 +1143,13 @@ impl Core {
                 }
                 Response::ok(self.task(task)?)
             }
-            Request::UndoTask { task } => {
+            Request::UndoTask { task, op } => {
                 let actor = Self::actor(peer).to_owned();
-                Response::ok(self.undo_task(&actor, task)?)
+                Response::ok(self.undo_task(&actor, task, op.as_deref())?)
+            }
+            Request::ListChanges { thread } => {
+                self.task(thread)?;
+                Response::ok(self.list_changes(thread))
             }
             Request::PauseTask { task } => {
                 let t = self.task(task)?;
