@@ -1,7 +1,12 @@
 //! La boucle du démon : une ligne JSON par requête, une ligne par réponse,
 //! comme le protocole du cœur. Un fil (tâche tokio) par connexion.
 
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context;
 
 use hubio_protocol::model::ModeldRequest;
 use hubio_protocol::protocol::Response;
@@ -49,6 +54,54 @@ pub async fn serve(
         });
     }
 }
+
+/// Lie la socket (lisible par tous : le contrôle d'accès se fait par
+/// SO_PEERCRED), après avoir effacé une socket laissée par un ancien démon.
+pub fn bind(socket: &Path) -> anyhow::Result<UnixListener> {
+    let _ = std::fs::remove_file(socket);
+    let listener =
+        UnixListener::bind(socket).with_context(|| format!("socket {}", socket.display()))?;
+    std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o666))?;
+    Ok(listener)
+}
+
+/// Comme [`serve`], avec la socket liée par [`bind`] à un chemin que le démon surveille : si le
+/// fichier de la socket disparaît (effacé par un autre processus, par
+/// exemple une seconde démo lancée puis arrêtée), le démon en recrée une au
+/// même endroit au lieu de rester vivant mais injoignable. Une socket
+/// recréée par un autre processus n'est pas touchée.
+pub async fn serve_path(
+    mut listener: UnixListener,
+    socket: PathBuf,
+    router: Arc<Router>,
+    peers: Peers,
+) -> anyhow::Result<()> {
+    let mut check =
+        tokio::time::interval_at(tokio::time::Instant::now() + SOCKET_CHECK, SOCKET_CHECK);
+    check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                let (stream, _) = accepted?;
+                let router = router.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = connection(stream, router, peers).await {
+                        eprintln!("hubio-modeld: connection: {e}");
+                    }
+                });
+            }
+            _ = check.tick() => {
+                if matches!(std::fs::symlink_metadata(&socket), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+                    eprintln!("hubio-modeld: socket {} removed by someone else: recreated", socket.display());
+                    listener = bind(&socket)?;
+                }
+            }
+        }
+    }
+}
+
+/// Tous les combien le démon vérifie que sa socket existe encore.
+const SOCKET_CHECK: Duration = Duration::from_secs(2);
 
 async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> anyhow::Result<()> {
     if let Peers::Uid(allowed) = peers {

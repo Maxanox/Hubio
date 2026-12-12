@@ -595,6 +595,21 @@ pub enum ModeldRequest {
     TestCloud,
 }
 
+/// Pourquoi modeld ne répond pas, en clair : sans socket, il n'est pas
+/// lancé (ou un autre processus l'a effacée) ; refusée, il s'est arrêté.
+fn unreachable(socket: &Path, e: &std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => format!(
+            "hubio-modeld unreachable: no socket at {} (is it running?)",
+            socket.display()
+        ),
+        std::io::ErrorKind::ConnectionRefused => {
+            format!("hubio-modeld unreachable: it stopped ({e})")
+        }
+        _ => format!("hubio-modeld unreachable: {e}"),
+    }
+}
+
 /// Client synchrone de `hubio-modeld`, pour le cœur. Une connexion par
 /// appel : rien à garder entre deux appels, et un démon relancé ne casse
 /// rien.
@@ -633,8 +648,9 @@ impl ModeldClient {
         request: &ModeldRequest,
         timeout: Duration,
     ) -> anyhow::Result<T> {
+        let socket = socket.as_ref();
         let mut client = Self::connect(socket, timeout)
-            .map_err(|e| anyhow::anyhow!("hubio-modeld unreachable: {e}"))?;
+            .map_err(|e| anyhow::anyhow!("{}", unreachable(socket, &e)))?;
         let response = client.call(request)?;
         if !response.ok {
             anyhow::bail!(
@@ -651,8 +667,9 @@ impl ModeldClient {
     /// ou non chez le fournisseur, c'est modeld qui le dit.
     pub fn chat(socket: impl AsRef<Path>, request: &ChatRequest) -> Result<ChatReply, ModelError> {
         let timeout = Duration::from_millis(u64::from(request.timeout_ms) + 5_000);
+        let socket = socket.as_ref();
         let mut client = Self::connect(socket, timeout)
-            .map_err(|e| ModelError::before_send(format!("hubio-modeld unreachable: {e}")))?;
+            .map_err(|e| ModelError::before_send(unreachable(socket, &e)))?;
         let response = client
             .call(&ModeldRequest::Chat(request.clone()))
             .map_err(|e| ModelError {

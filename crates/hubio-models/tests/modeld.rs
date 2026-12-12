@@ -309,3 +309,42 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
     assert_eq!(cloud.len(), 1);
     assert_eq!(cloud[0].id, "ministral-8b-latest");
 }
+
+/// Une socket effacée par un autre processus (une seconde démo lancée puis
+/// arrêtée) : le démon la recrée, au lieu de rester vivant mais injoignable
+/// (« hubio-modeld unreachable: No such file or directory »).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_socket_is_recreated() {
+    let provider: Arc<dyn ModelProvider> = Arc::new(
+        Scripted::from_toml(
+            info("simulé"),
+            "[[reply]]\ntext = \"ok\"\n[[reply]]\ntext = \"ok\"",
+        )
+        .unwrap(),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("modeld.sock");
+    let listener = server::bind(&socket).unwrap();
+    tokio::spawn(server::serve_path(
+        listener,
+        socket.clone(),
+        Arc::new(Router::new(vec![provider])),
+        Peers::Any,
+    ));
+
+    std::fs::remove_file(&socket).unwrap();
+    let s = socket.clone();
+    let gone = tokio::task::spawn_blocking(move || ModeldClient::chat(&s, &request("x")))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(gone.detail.contains("unreachable"), "{}", gone.detail);
+
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let s = socket.clone();
+    let reply = tokio::task::spawn_blocking(move || ModeldClient::chat(&s, &request("x")))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(reply.message.joined_text(), "ok");
+}

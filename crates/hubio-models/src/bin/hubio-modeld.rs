@@ -74,12 +74,7 @@ async fn main() -> anyhow::Result<()> {
         Peers::Uid(server::account_uid(&peer).with_context(|| format!("--peer {peer}"))?)
     };
 
-    let _ = std::fs::remove_file(&socket);
-    let listener = tokio::net::UnixListener::bind(&socket)
-        .with_context(|| format!("socket {}", socket.display()))?;
-    // Lisible par tous : le contrôle d'accès se fait par SO_PEERCRED.
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o666))?;
+    let listener = server::bind(&socket)?;
     let models: Vec<String> = router.models().iter().map(|m| m.id.clone()).collect();
     eprintln!(
         "hubio-modeld prêt sur {} ({} ; pairs : {peer})",
@@ -87,7 +82,7 @@ async fn main() -> anyhow::Result<()> {
         models.join(", ")
     );
     tokio::select! {
-        r = server::serve(listener, router, peers) => r,
+        r = server::serve_path(listener, socket.clone(), router, peers) => r,
         _ = tokio::signal::ctrl_c() => Ok(()),
     }
 }
