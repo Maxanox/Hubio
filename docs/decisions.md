@@ -340,19 +340,6 @@ avant le prototype ».
     un contenu injecté peut pousser l'agent à renvoyer un message ; seul le
     texte de l'utilisateur passe à Hubio, sans étiquettes, mais il peut
     arriver hors de son contexte. Voir [accueil.md](accueil.md).
-29. **Les apps qui flottent** (demandé par Maxence le 12 décembre 2026 :
-    « certaines apps peuvent rester ouvertes picture-in-picture like »,
-    puis « je veux des coins arrondis »). Seule une app qui le déclare
-    (table `[pip]` de son manifeste, taille de départ et minimale) peut
-    flotter : bouton Float dans la barre ou Super+P, petite fenêtre
-    par-dessus tout, déplaçable, redimensionnable, gardée d'une page à
-    l'autre. Une telle app a son propre tampon (les autres partagent
-    toujours le tampon commun, décision 17). L'accueil dessine le cadre
-    (barre de titre, bord, poignée) ; le shell compose la fenêtre lui-même
-    en OpenGL, coins arrondis et ombre, parce que la copie de Servo est un
-    rectangle opaque. Une vue de hub ne flotte pas. Voir
-    [flottantes.md](flottantes.md).
-
 29. **L'agent généraliste, agent de base des threads** (demandé par
     Maxence le 12 décembre 2026 : Hubio refusait d'écrire une fiche de
     révision parce qu'aucun agent précis ne le faisait). Hubio confie une
@@ -383,6 +370,19 @@ avant le prototype ».
       rien lire reste dans le nuage si l'utilisateur le préfère, même avec
       « Keep private tasks on this machine ». Lire ou déplacer depuis un
       dossier étiqueté étiquette la tâche comme avant.
+
+29 bis. **Les apps qui flottent** (demandé par Maxence le 12 décembre 2026 :
+    « certaines apps peuvent rester ouvertes picture-in-picture like »,
+    puis « je veux des coins arrondis »). Seule une app qui le déclare
+    (table `[pip]` de son manifeste, taille de départ et minimale) peut
+    flotter : bouton Float dans la barre ou Super+P, petite fenêtre
+    par-dessus tout, déplaçable, redimensionnable, gardée d'une page à
+    l'autre. Une telle app a son propre tampon (les autres partagent
+    toujours le tampon commun, décision 17). L'accueil dessine le cadre
+    (barre de titre, bord, poignée) ; le shell compose la fenêtre lui-même
+    en OpenGL, coins arrondis et ombre, parce que la copie de Servo est un
+    rectangle opaque. Une vue de hub ne flotte pas. Voir
+    [flottantes.md](flottantes.md).
 
 30. **Visiter une page du Web, sans navigateur** (demandé par Maxence les
     11 et 12 décembre 2026 : « le but c'est que le navigateur se fonde le
@@ -427,6 +427,38 @@ avant le prototype ».
     qu'un agent a vraiment fait et trahit une modification. Il quitte la
     page Activity (retirée) pour Settings, et chaque thread montre ce que
     son agent a fait.
+
+32. **Tout le texte de l'OS en anglais** (demandé par Maxence le 11
+    décembre 2026 ; on continue de lui parler en français). Pages, apps,
+    erreurs visibles, consignes et outils des agents, manifestes du
+    système : en anglais (PR 96 et 100). Restent en français les
+    commentaires, la documentation et les journaux des démons. Des
+    identifiants d'API gardent leur nom (`kind` de `fs_list` :
+    `fichier`, `dossier`…, la corbeille `~/.hubio/corbeille`) parce que
+    des apps générées en dépendent. Locale de l'interface : en-GB.
+
+33. **La page Home** (demandée par Maxence le 11 décembre 2026, maquettes
+    validées le même jour). Home est le premier onglet de la barre
+    (Home | Hubs | Apps | Games | Store) et la page d'ouverture : une
+    mosaïque vivante (Today n/N, reprendre, récents, jeu, hubs, Continue)
+    et la carte des threads, fixe à droite. Pas de chat dans la page : on
+    parle à Hubio par Super+K (décision 34). L'utilisateur arrange le Home
+    (déplacer, taille S/M/L, épingler, masquer) ; le cœur garde
+    l'arrangement (`get_home_layout`, `set_home_layout`) et ce qu'on a
+    ouvert (`note_use`, `recent_uses`). Par défaut Hubio pourra l'arranger
+    lui-même (jamais un bloc épinglé, toujours annulable). Voir
+    [home.md](home.md).
+
+34. **Hubio par-dessus tout, avec Super+K** (demandé par Maxence les 11 et
+    12 décembre 2026, maquettes validées : « ok je valide go »). Le champ
+    de Hubio n'est plus sur les pages : Super+K (ou Ctrl+Alt+K) ouvre
+    partout le même modal, par-dessus l'app ouverte (cachée le temps du
+    modal, ramenée à sa fermeture). Il réunit la recherche globale (hubs,
+    apps, notes, pages du système) et le chat de Hubio, avec des pastilles
+    du contexte de la page. À droite, la carte des threads : ceux de
+    l'endroit où l'on est passent devant, et cliquer un thread ouvre son
+    chat dans la carte, le même que celui de Hubio (décision 31). Le
+    chemin du raccourci : compositeur → shell → `window.__hubioAsk()`.
 
 ## Choix faits en posant le squelette
 

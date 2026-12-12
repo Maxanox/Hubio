@@ -1,7 +1,11 @@
 <script lang="ts">
 	import type { AuditEntry } from '#lib';
 
-	let { entries }: { entries: AuditEntry[] } = $props();
+	let {
+		entries,
+		title = 'Audit log',
+		hint = 'Every request, decision and action, chained by SHA-256 hashes.'
+	}: { entries: AuditEntry[]; title?: string; hint?: string } = $props();
 
 	function describe(e: AuditEntry): string {
 		const { type: _, ...rest } = e.event;
@@ -11,8 +15,8 @@
 
 <section class="flex flex-col gap-2">
 	<div>
-		<h2 class="hb-heading">Audit log</h2>
-		<p class="hb-hint">Every request, decision and action, chained by SHA-256 hashes.</p>
+		<h2 class="hb-heading">{title}</h2>
+		<p class="hb-hint">{hint}</p>
 	</div>
 	<ul class="journal">
 		{#each entries as e (e.seq)}

@@ -34,7 +34,6 @@
 	/** Ce que l'on vient d'ouvrir, pour « reprendre » sur la page Home. */
 	const OUTILS: Record<string, string> = {
 		'/settings': 'settings',
-		'/agents': 'agents',
 		'/agents/manage': 'agents',
 		'/components': 'components'
 	};

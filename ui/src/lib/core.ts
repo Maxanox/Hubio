@@ -341,9 +341,38 @@ export interface InterfacePreferences {
   reduce_motion: boolean;
 }
 
+/** Les garde-fous des agents (Settings › Limits), 0 = pas de limite. */
+export interface Limits {
+  /** Appels au modèle par réponse. */
+  steps_per_reply: number;
+  /** Durée d'une réponse, en minutes. */
+  minutes_per_reply: number;
+  /** Dépense dans le nuage par jour, en centimes d'euro. */
+  cloud_cents_per_day: number;
+  /** Threads au travail en même temps. */
+  threads_at_once: number;
+}
+
+/** Un thread : la conversation avec un sous-agent de Hubio (`list_threads`). */
+export interface ThreadInfo {
+  id: number;
+  agent?: string;
+  agent_name?: string;
+  about: string;
+  hub?: string;
+  status: "working" | "waiting" | "paused" | "done" | "failed" | "stopped";
+  /** Le tour en cours (sinon le dernier). */
+  current: number;
+  turns: number[];
+  labels: Labels;
+  last: number;
+}
+
 export interface Settings {
   models: ModelPreferences;
   interface: InterfacePreferences;
+  limits: Limits;
+  limits_default: Limits;
   /** Les réglages sont gardés sur disque (hubiod --state). */
   saved: boolean;
   cloud: CloudStatus | null;
@@ -434,6 +463,12 @@ export const core = {
     call<Task>("relabel_task", { task, remove, reason }),
   /** Défait les écritures d'une tâche arrêtée ou en pause. */
   undoTask: (task: number) => call<string[]>("undo_task", { task }),
+  /** Une réponse en pause à sa limite : une réponse de plus. */
+  continueTask: (task: number) => call<Task>("continue_task", { task }),
+  listThreads: () => call<ThreadInfo[]>("list_threads"),
+  /** Ce qu'un agent a fait : dans un thread, ou sans thread dans la conversation de Hubio. */
+  threadActivity: (thread?: number, limit = 200) =>
+    call<AuditEntry[]>("thread_activity", thread === undefined ? { limit } : { thread, limit }),
   listTasks: () => call<Task[]>("list_tasks"),
   listPending: () => call<PendingRequest[]>("list_pending"),
   resolve: (request: number, decision: Resolution) =>
@@ -476,6 +511,7 @@ export const core = {
     models?: ModelPreferences;
     interface?: InterfacePreferences;
     cloud?: CloudUpdate;
+    limits?: Limits;
   }) => {
     try {
       return await call<Settings>("set_settings", change);

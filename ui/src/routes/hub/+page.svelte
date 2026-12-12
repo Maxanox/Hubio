@@ -634,10 +634,10 @@
 		</div>
 		<div class="horloge"><span>{date}</span><span class="heure">{heure}</span></div>
 		<div class="flex items-center justify-end gap-0.5">
-			<a class="pastille" href={resolve('/agents')} title="Threads running in this hub">
+			<button class="pastille" onclick={() => session.ouvrirThread()} title="Threads at work in this hub">
 				<BotIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				<span class="tabular-nums">{enCoursHub} running</span>
-			</a>
+			</button>
 			<a
 				class={['pastille', pendingTotal > 0 && 'alerte']}
 				href={resolve('/')}

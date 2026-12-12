@@ -122,9 +122,9 @@
 	}
 
 	// ---- Les outils du système (pages de l'OS) ----
-	const OUTILS: Record<string, { nom: string; route: '/settings' | '/agents' | '/components'; icone: typeof SettingsIcon }> = {
+	const OUTILS: Record<string, { nom: string; route: '/settings' | '/agents/manage' | '/components'; icone: typeof SettingsIcon }> = {
 		settings: { nom: 'Settings', route: '/settings', icone: SettingsIcon },
-		agents: { nom: 'Agents', route: '/agents', icone: BotIcon },
+		agents: { nom: 'Agents', route: '/agents/manage', icone: BotIcon },
 		components: { nom: 'Components', route: '/components', icone: BlocksIcon }
 	};
 
@@ -525,7 +525,7 @@
 				hubName={(id) => hubDe(id)?.name}
 				onopen={(id) => (ouvert = id)}
 				onresolve={resoudre}
-				onall={() => goto(resolve('/agents'))}
+				onall={() => session.ouvrirThread()}
 			/>
 			{/if}
 		</div>

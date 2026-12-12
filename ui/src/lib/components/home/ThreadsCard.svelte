@@ -47,7 +47,7 @@
 	const demandeDe = (t: Task) => pending.find((p) => p.task === (t.tour ?? t.id));
 	const raison = (t: Task) =>
 		t.suspended === 'budget'
-			? 'Budget used up'
+			? 'Paused at its limit'
 			: t.questions?.some((q) => q.choice === undefined)
 				? 'Needs your answer'
 				: 'Needs your approval';
