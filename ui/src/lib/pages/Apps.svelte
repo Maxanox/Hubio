@@ -18,7 +18,6 @@
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
-	import HistoryIcon from '@lucide/svelte/icons/history';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import GamepadIcon from '@lucide/svelte/icons/gamepad-2';
 	import BoxIcon from '@lucide/svelte/icons/box';
@@ -62,8 +61,7 @@
 	const systeme = [
 		{ href: resolve('/agents/manage'), label: 'Agents', icone: BotIcon },
 		{ href: resolve('/components'), label: 'Components', icone: BlocksIcon },
-		{ href: resolve('/settings'), label: 'Settings', icone: SettingsIcon },
-		{ href: resolve('/agents'), label: 'Activity', icone: HistoryIcon }
+		{ href: resolve('/settings'), label: 'Settings', icone: SettingsIcon }
 	];
 	const systemeVisible = $derived(
 		systeme.filter((s) => !filtre.trim() || sansAccents(s.label).includes(sansAccents(filtre.trim())))

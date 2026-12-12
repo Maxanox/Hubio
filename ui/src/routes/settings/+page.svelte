@@ -1,13 +1,17 @@
 <script lang="ts">
-	// Les réglages de Hubio. Pour l'instant une section : les modèles (où ils
-	// tournent, le fournisseur dans le nuage et sa clé). Tout passe par le
+	// Les réglages de Hubio : les modèles (où ils tournent, le fournisseur
+	// dans le nuage et sa clé), les limites des agents (décision 31), le
+	// journal d'audit, l'interface. Tout passe par le
 	// cœur (crates/hubio-core/src/settings.rs) : il garde la préférence et
 	// relaie la clé à hubio-modeld, seul à la conserver. La page ne relit
 	// jamais la clé : seulement ses 4 derniers caractères.
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
-	import { core, type CloudProvider, type ModelPreferences, type Settings } from '#lib';
+	import { core, type AuditEntry, type CloudProvider, type Limits, type ModelPreferences, type Settings } from '#lib';
 	import PageBar from '#lib/components/PageBar.svelte';
+	import Audit from '#lib/components/Audit.svelte';
+	import GaugeIcon from '@lucide/svelte/icons/gauge';
+	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 	import { ink } from '#lib/palette.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CpuIcon from '@lucide/svelte/icons/cpu';
@@ -21,6 +25,8 @@
 
 	const SECTIONS = [
 		['modeles', 'Models', CpuIcon],
+		['limites', 'Limits', GaugeIcon],
+		['audit', 'Audit log', ScrollTextIcon],
 		['interface', 'Interface', SparklesIcon],
 		['apropos', 'About', InfoIcon]
 	] as const;
@@ -61,8 +67,42 @@
 	const cloud = $derived(settings?.cloud ?? null);
 	const pret = $derived(!!cloud && cloud.provider !== '' && cloud.key_set);
 
+	// Settings › Limits : les garde-fous de chaque réponse d'agent.
+	let limites: Limits = $state({ steps_per_reply: 30, minutes_per_reply: 15, cloud_cents_per_day: 200, threads_at_once: 8 });
+	/** Le plafond du nuage, en euros dans le champ (centimes dans le cœur). */
+	let euros = $state(2);
+	const CHAMPS_LIMITES = [
+		['steps_per_reply', 'Steps per reply', 'Model calls an agent makes for one reply. At the limit it pauses, and you can let it continue.', ''],
+		['minutes_per_reply', 'Minutes per reply', 'How long one reply can keep an agent working.', 'min'],
+		['threads_at_once', 'Threads at once', 'Threads working at the same time. Hubio waits or hands new work to an existing thread.', '']
+	] as const;
+	async function enregistrerLimites(l: Limits) {
+		erreur = '';
+		message = '';
+		try {
+			remplir(await core.setSettings({ limits: l }));
+			message = 'Limits saved.';
+		} catch (e) {
+			erreur = String(e);
+		}
+	}
+	const limitesModifiees = $derived(
+		!!settings &&
+			(JSON.stringify({ ...limites, cloud_cents_per_day: Math.round(euros * 100) }) !== JSON.stringify(settings.limits))
+	);
+
+	// Le journal d'audit : lu quand on ouvre sa section.
+	let audit: AuditEntry[] = $state([]);
+	$effect(() => {
+		if (section === 'audit') core.auditTail(100).then((a) => (audit = a), (e) => (erreur = String(e)));
+	});
+
 	function remplir(s: Settings) {
 		settings = s;
+		if (s.limits) {
+			limites = { ...s.limits };
+			euros = s.limits.cloud_cents_per_day / 100;
+		}
 		prefs = { ...s.models };
 		mouvementReduit = s.interface?.reduce_motion ?? false;
 		fournisseur = s.cloud?.provider ?? '';
@@ -396,6 +436,58 @@
 					{:else if !erreur}
 						<p class="hb-hint">Loading…</p>
 					{/if}
+				{:else if section === 'limites'}
+					<header>
+						<h1 class="hb-title">Limits</h1>
+						<p class="hb-text">
+							Safeguards for every reply of Hubio and its threads. 0 means no limit.
+						</p>
+					</header>
+					<section class="flex flex-col gap-4">
+						{#each CHAMPS_LIMITES as [cle, titre, aide, unite] (cle)}
+							<div class="hb-field">
+								<label class="hb-label" for={cle}>{titre}</label>
+								<div class="flex items-center gap-2">
+									<input id={cle} class="hb-input limite" type="number" min="0" step="1" bind:value={limites[cle]} />
+									{#if unite}<span class="hb-hint">{unite}</span>{/if}
+								</div>
+								<p class="hb-hint">{aide}</p>
+							</div>
+						{/each}
+						<div class="hb-field">
+							<label class="hb-label" for="nuage-jour">Cloud spend per day</label>
+							<div class="flex items-center gap-2">
+								<input id="nuage-jour" class="hb-input limite" type="number" min="0" step="0.5" bind:value={euros} />
+								<span class="hb-hint">€</span>
+							</div>
+							<p class="hb-hint">
+								Only counts with a paid provider. Past it, your local model answers if it can; otherwise
+								agents wait until tomorrow.
+							</p>
+						</div>
+						<div class="flex gap-2">
+							<button
+								class="hb-btn primary"
+								disabled={!limitesModifiees}
+								onclick={() => enregistrerLimites({ ...limites, cloud_cents_per_day: Math.max(0, Math.round(euros * 100)) })}
+								>Save</button
+							>
+							{#if settings?.limits_default}
+								<button class="hb-btn" onclick={() => enregistrerLimites({ ...settings!.limits_default })}>
+									Reset to defaults
+								</button>
+							{/if}
+						</div>
+					</section>
+				{:else if section === 'audit'}
+					<header>
+						<h1 class="hb-title">Audit log</h1>
+						<p class="hb-text">
+							What every agent did, for your security: each request, decision and action, in order. Each
+							line carries the hash of the one before, so a changed or removed line shows.
+						</p>
+					</header>
+					<Audit entries={audit} title="Latest entries" hint="The 100 most recent. Each thread also shows what its agent did." />
 				{:else if section === 'interface'}
 					<header>
 						<h1 class="hb-title">Interface</h1>
@@ -438,6 +530,9 @@
 </div>
 
 <style>
+	.limite {
+		width: 7rem;
+	}
 	header {
 		display: flex;
 		flex-direction: column;

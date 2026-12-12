@@ -65,6 +65,11 @@
 	let pourEcrire = false;
 
 	async function ouvert() {
+		// Ouvert sur un thread (une pastille, la carte des threads du Home).
+		if (session.threadDemande !== null) {
+			thread = session.threadDemande;
+			session.threadDemande = null;
+		}
 		mode = enCours || pourEcrire ? 'chat' : 'search';
 		pourEcrire = false;
 		requete = '';
@@ -217,7 +222,8 @@
 			apps,
 			recents,
 			threads: session.threads,
-			derniere: session.exchanges.at(-1)?.task.description,
+			// La dernière demande de l'utilisateur : un réveil par un thread n'en est pas une.
+			derniere: session.exchanges.findLast((e) => !e.wake)?.task.description,
 			attentes,
 			agent: session.nom
 		})

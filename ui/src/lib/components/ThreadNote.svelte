@@ -36,7 +36,7 @@
 						: task.suspended === 'paused'
 							? 'paused'
 							: task.suspended === 'budget'
-								? 'budget used up'
+								? 'paused at its limit'
 								: ''
 	);
 </script>

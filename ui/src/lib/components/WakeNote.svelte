@@ -17,7 +17,7 @@
 				: t.state === 'cancelled'
 					? 'stopped'
 					: t.suspended === 'budget'
-						? 'budget used up'
+						? 'paused at its limit'
 						: t.suspended === 'paused'
 							? 'paused'
 							: t.suspended === 'approval'

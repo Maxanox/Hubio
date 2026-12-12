@@ -80,8 +80,10 @@ dans son manifeste.
 
 ### L'autonomie des agents, décidée capability par capability
 
-Un agent ne travaille que dans une **tâche créée par l'utilisateur**, avec un
-**budget d'actions**. Chaque demande passe par la politique d'autonomie, qui
+On parle à **Hubio**, l'agent du système, qui lance des **sous-agents** : un
+thread est la conversation avec l'un d'eux. Chaque réponse d'agent a des
+**limites** réglables (pas, durée, dépense dans le nuage). Chaque demande
+passe par la politique d'autonomie, qui
 répond *autorisé*, *demander* ou *refusé*, et tout finit dans un journal
 d'audit chaîné.
 

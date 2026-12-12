@@ -7,12 +7,13 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
-	// Un échange d'une conversation avec Hubio : la demande (une bulle), puis
+	// Un échange d'une conversation avec Hubio ou l'un de ses sous-agents (un
+	// thread, décision 31 : le même chat) : la demande (une bulle), puis
 	// ce que Hubio en fait, dans l'ordre : la notation du thread qui l'a
 	// réveillé, sa liste de tâches, sa réponse, ses questions, les accords
 	// qu'il attend, ce qu'il fait en ce moment, les threads qu'il a lancés.
 	// Le même rendu à l'accueil, dans un hub et dans la conversation dépliée.
-	import type { PendingRequest, Resolution } from '#lib';
+	import { core, type PendingRequest, type Resolution } from '#lib';
 	import type { Exchange } from '#lib/exchange.js';
 	import { session } from '#lib/session.svelte.js';
 	import AccordRow from './hub/AccordRow.svelte';
@@ -32,9 +33,16 @@
 		agentName,
 		onthread,
 		onresolve,
-		onstop
+		onstop,
+		agent = 'Hubio',
+		auteur
 	}: {
 		ex: Exchange;
+		/** Qui répond : Hubio, ou le sous-agent du thread. */
+		agent?: string;
+		/** Qui a écrit la demande quand ce n'est pas l'utilisateur (Hubio confie
+		 *  la première demande d'un thread). */
+		auteur?: string;
 		/**
 		 * Les tâches qui attendent un accord, les accords, et de quoi y répondre :
 		 * ils s'affichent sur place, là où on regarde. Par défaut ceux de la
@@ -54,10 +62,25 @@
 	const repondre = $derived(onresolve ?? session.resoudre);
 	const miens = $derived((accords ?? session.pending).filter((a) => a.task === ex.task.id));
 	const attend = $derived((waiting ?? session.attendent).has(ex.task.id) && miens.length > 0);
+	/** En pause à sa limite d'une réponse (Settings › Limits). */
+	const aSaLimite = $derived(ex.task.exhausted !== undefined && ex.working);
+	let erreurSuite = $state('');
+	async function continuer() {
+		erreurSuite = '';
+		try {
+			await core.continueTask(ex.task.id);
+			await session.rafraichir();
+		} catch (e) {
+			erreurSuite = (e as Error).message;
+		}
+	}
 </script>
 
 <div class={['echange', entre && 'hb-enter']}>
-	{#if !ex.wake}<p class="demande"><Demande texte={ex.task.description} {onthread} /></p>{/if}
+	{#if !ex.wake}
+		{#if auteur}<p class="auteur">{auteur}</p>{/if}
+		<p class={['demande', auteur && 'confiee']}><Demande texte={ex.task.description} {onthread} /></p>
+	{/if}
 	<div class="reponse">
 		{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
 		{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
@@ -65,7 +88,7 @@
 		{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} {onthread} />{/if}
 		{#if ex.compacted && !ex.working}
 			<!-- Rien n'a disparu de l'écran : seul ce que le modèle relit a été résumé. -->
-			<p class="note">Hubio summarized the earlier conversation to keep it in the model's memory.</p>
+			<p class="note">{agent} summarized the earlier conversation to keep it in the model's memory.</p>
 		{/if}
 		{#each [ex.task, ...ex.threads] as t (t.id)}
 			{#each t.questions ?? [] as q (q.request)}
@@ -76,9 +99,15 @@
 				/>
 			{/each}
 		{/each}
-		{#if ex.queued}
+		{#if aSaLimite}
 			<p class="note">
-				Queued: Hubio finishes the previous request first.
+				{agent} paused: it reached its limit for one reply.
+				<button class="retirer" onclick={continuer}>Continue</button>
+				{#if erreurSuite}<span class="echec">{erreurSuite}</span>{/if}
+			</p>
+		{:else if ex.queued}
+			<p class="note">
+				Queued: {agent} finishes the previous request first.
 				{#if onstop}<button class="retirer" onclick={() => onstop(ex.task.id)}>Remove</button>{/if}
 			</p>
 		{:else if attend}
@@ -86,11 +115,11 @@
 				<AccordRow request={a} {agentName} inHub={!!ex.task.hub} onresolve={repondre} onopen={onthread} />
 			{/each}
 		{:else if ex.working && !ex.task.questions?.some((q) => q.choice === undefined)}
-			<Activite label={ex.activity ?? 'Hubio is working'} since={ex.since} />
+			<Activite label={ex.activity ?? `${agent} is working`} since={ex.since} />
 		{:else if ex.task.state === 'cancelled'}
 			<p class="note">Stopped.</p>
 		{:else if ex.task.state === 'failed'}
-			<p class="note echec">Hubio couldn't reply.{#if ex.error}&nbsp;{ex.error}{/if}</p>
+			<p class="note echec">{agent} couldn't reply.{#if ex.error}&nbsp;{ex.error}{/if}</p>
 		{/if}
 		{#if ex.threads.length > 0}
 			<!-- Les threads lancés, notés sous la réponse. -->
@@ -119,6 +148,17 @@
 		font-size: var(--hb-text-md);
 		line-height: 1.5;
 		color: var(--hb-text);
+	}
+	.auteur {
+		align-self: flex-end;
+		margin: 0 0 -0.5rem;
+		font-size: var(--hb-text-xs, 0.75rem);
+		color: var(--hb-text-3);
+	}
+	/* Une demande confiée par Hubio, pas écrite par l'utilisateur. */
+	.demande.confiee {
+		background: transparent;
+		border: 1px solid var(--hb-line-strong);
 	}
 	.reponse {
 		display: flex;

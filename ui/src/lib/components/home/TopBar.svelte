@@ -132,10 +132,10 @@
 		<a href={resolve('/components')} class="pastille" title="Components: apps, agents and services">
 			<BlocksIcon class="size-3.5" color={ink.muted} />
 		</a>
-		<a href={resolve('/agents')} class="pastille" title="Running threads (activity and audit log)">
+		<button class="pastille" onclick={() => session.ouvrirThread()} title="Threads at work">
 			<BotIcon class="size-3.5" color={ink.muted} />
 			<Compteur valeur={running} />
-		</a>
+		</button>
 		<a
 			href={resolve('/')}
 			onclick={voirThreads}

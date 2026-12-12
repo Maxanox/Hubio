@@ -51,8 +51,7 @@ export interface Donnees {
 export const PAGES = [
 	{ id: 'settings', titre: 'Settings', route: '/settings' },
 	{ id: 'agents', titre: 'Agents', route: '/agents/manage' },
-	{ id: 'components', titre: 'Components', route: '/components' },
-	{ id: 'activity', titre: 'Activity', route: '/agents' }
+	{ id: 'components', titre: 'Components', route: '/components' }
 ] as const;
 
 export const sansAccents = (s: string) =>

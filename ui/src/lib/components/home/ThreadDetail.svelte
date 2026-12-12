@@ -1,17 +1,19 @@
 <script lang="ts">
-	// Le fil d'un thread, ouvert par-dessus l'accueil : ce que l'agent a fait,
-	// les accords qu'il attend, de quoi le mettre en pause ou l'arrêter, et un
-	// champ pour y écrire. Chaque message écrit dans le thread est une suite
-	// (une tâche du même agent) : le fil les montre à la suite. Un message qui
-	// visait un autre sujet est renvoyé à Hubio, qui le confie au bon thread :
-	// le fil dit où il est allé.
-	import { core, type PendingRequest, type Task } from '#lib';
+	// Le chat d'un thread : un thread est un sous-agent lancé par Hubio
+	// (décision 31), et son chat est le même que celui de Hubio. Chaque tour
+	// (la demande que Hubio lui a confiée, puis chaque message écrit dedans)
+	// s'affiche comme un échange avec Hubio : la demande en bulle, puis ce
+	// que l'agent fait (étapes, accords, questions) et sa réponse. Un message
+	// qui visait un autre sujet est renvoyé à Hubio, qui le confie au bon
+	// thread : le chat dit où il est allé. Ce que l'agent a fait en détail
+	// (l'audit de ses tours) se déplie sous l'en-tête.
+	import { core, type AuditEntry, type PendingRequest, type Task } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { enCours, tours } from '#lib/threads.js';
 	import AppIcon from './AppIcon.svelte';
-	import HubioMark from './HubioMark.svelte';
-	import TaskThread from '#lib/components/TaskThread.svelte';
-	import Pending from '#lib/components/Pending.svelte';
+	import Echange from '#lib/components/Echange.svelte';
+	import Demande from '#lib/components/Demande.svelte';
+	import JournalAgent from '#lib/components/JournalAgent.svelte';
 	import XIcon from '@lucide/svelte/icons/x';
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import { n } from '../hub/Block.svelte';
@@ -52,10 +54,28 @@
 	/** Le tour qui travaille encore (sinon le dernier) : c'est lui qu'on met en pause ou qu'on arrête. */
 	const dernier = $derived(enCours(fil) ?? racine);
 	const vivant = $derived(dernier.state === 'running' || dernier.state === 'suspended');
-	const ids = $derived(new Set(fil.map((t) => t.id)));
-	const demandes = $derived(pending.filter((p) => ids.has(p.task)));
 	const titre = (id?: number) =>
 		session.tasks.find((t) => t.id === id)?.description ?? (id !== undefined ? `Thread #${id}` : '');
+	const nomAgent = $derived(agentName(racine.agent) ?? 'Agent');
+	/** Le chat : chaque tour du thread, comme un échange avec Hubio. */
+	const echanges = $derived(session.echangesDe(racine.id));
+	// Tant que le chat est ouvert, la session lit les fils de ses tours.
+	$effect(() => session.suivreThread(racine.id));
+
+	/** Ce que l'agent a fait (l'audit de ses tours), déplié à la demande. */
+	let activite: AuditEntry[] | null = $state(null);
+	async function voirActivite() {
+		if (activite) return (activite = null);
+		try {
+			activite = await core.threadActivity(racine.id);
+		} catch (e) {
+			erreur = (e as Error).message;
+		}
+	}
+	/** Qui a écrit la demande d'un tour, quand ce n'est pas l'utilisateur. */
+	const auteur = (t: Task) =>
+		t.follows === undefined ? 'Hubio asked' : t.written_by === 'orchestrator' ? 'Hubio passed this on' : undefined;
+
 	let erreur = $state('');
 	let message = $state('');
 	let envoi = $state(false);
@@ -128,73 +148,59 @@
 		</header>
 
 		<div class="flex flex-wrap gap-2">
-			{#if vivant}
-				{#if dernier.suspended === 'paused'}
-					<button class="action" onclick={() => agir(() => core.resumeTask(dernier.id))}>Resume</button>
-				{:else}
-					<button class="action" onclick={() => agir(() => core.pauseTask(dernier.id))}>Pause</button>
-				{/if}
-				<button class="action danger" onclick={() => agir(() => core.cancelTask(dernier.id))}>Stop</button>
+			{#if vivant && dernier.suspended === 'paused'}
+				<button class="action" onclick={() => agir(() => core.resumeTask(dernier.id))}>Resume</button>
 			{/if}
-			{#if !vivant || dernier.suspended === 'paused'}
+			{#if vivant}
+				<button class="action danger" onclick={() => agir(() => core.cancelTask(dernier.id))}>Stop</button>
+			{:else}
 				<button
 					class="action"
-					title="Undo the writes of this thread's last run, newest first"
-					onclick={() => agir(() => core.undoTask(dernier.id))}>Undo its writes</button
+					title="Undo the changes this agent made in its last reply, newest first"
+					onclick={() => agir(() => core.undoTask(dernier.id))}>Undo changes</button
 				>
 			{/if}
+			<button class="action" aria-expanded={activite !== null} onclick={voirActivite}>
+				{activite ? 'Hide what it did' : 'What it did'}
+			</button>
 		</div>
-
-		{#if demandes.length > 0}
-			<Pending pending={demandes} {agentName} {onchange} />
+		{#if activite}
+			<JournalAgent entries={activite} {agentName} />
 		{/if}
 
-		<div class="flex flex-col gap-3">
-			<h3 class="titre">Log</h3>
-			{#each fil as tour (tour.id)}
-				{#if tour.follows !== undefined}
-					<div class="message">
-						<p class="auteur">
-							{#if tour.written_by === 'orchestrator'}
-								<HubioMark size="sm" />
-								<span>Hubio passed this on</span>
-								{#if tour.forwarded_from !== undefined}
-									{@const depuis = session.tasks.find((t) => t.id === tour.forwarded_from)}
-									{#if depuis?.follows !== undefined}
-										<span class="de">from</span>
-										<button class="hb-object" onclick={() => onopen?.(depuis.follows!)}
-											>{titre(depuis.follows)}</button
+		<div class="chat">
+			{#each echanges as ex (ex.task.id)}
+				{#if ex.task.redirected !== undefined}
+					{@const tour = ex.task}
+					<div class="flex flex-col gap-2">
+						<p class="bulle"><Demande texte={tour.description} onthread={(id) => onopen?.(id)} /></p>
+						<div class="renvoi">
+							<CornerDownRightIcon class="size-3.5 flex-none" color={ink.muted} />
+							<div class="min-w-0">
+								<p>{tour.redirected}</p>
+								<p class="ou">
+									{#if tour.routed_to !== undefined}
+										Hubio gave it to
+										<button class="hb-object" onclick={() => onopen?.(tour.routed_to!)}
+											>{titre(tour.routed_to)}</button
 										>
+									{:else if tour.state === 'running' || tour.state === 'suspended'}
+										Passed to Hubio…
+									{:else}
+										Passed to Hubio: see its reply in your conversation.
 									{/if}
-								{/if}
-							{:else}
-								<span>You</span>
-							{/if}
-						</p>
-						<p class="texte">{tour.description}</p>
-					</div>
-				{/if}
-				{#if tour.redirected !== undefined}
-					<div class="renvoi">
-						<CornerDownRightIcon class="size-3.5 flex-none" color={ink.muted} />
-						<div class="min-w-0">
-							<p>{tour.redirected}</p>
-							<p class="ou">
-								{#if tour.routed_to !== undefined}
-									Hubio gave it to
-									<button class="hb-object" onclick={() => onopen?.(tour.routed_to!)}
-										>{titre(tour.routed_to)}</button
-									>
-								{:else if tour.state === 'running' || tour.state === 'suspended'}
-									Passed to Hubio…
-								{:else}
-									Passed to Hubio: see its reply in your conversation.
-								{/if}
-							</p>
+								</p>
+							</div>
 						</div>
 					</div>
 				{:else}
-					<TaskThread task={tour.id} suite={tour.follows !== undefined} />
+					<Echange
+						{ex}
+						agent={nomAgent}
+						auteur={auteur(ex.task)}
+						{agentName}
+						onthread={(id) => onopen?.(id)}
+					/>
 				{/if}
 			{/each}
 		</div>
@@ -302,38 +308,21 @@
 	.panneau > .erreur {
 		padding: 0 1.5rem 1rem;
 	}
-	/* Un message écrit dans le thread : une ligne d'auteur, puis le texte. */
-	.message {
+	.chat {
 		display: flex;
 		flex-direction: column;
-		gap: 0.25rem;
-		margin-top: 0.25rem;
-		padding: 0.625rem 0.75rem;
-		border-radius: var(--hb-radius-sm);
-		background: var(--hb-surface);
-		border: 1px solid var(--hb-line);
+		gap: 1.5rem;
 	}
-	.auteur {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.375rem;
-		font-size: var(--hb-text-xs);
-		font-weight: 500;
-		color: var(--hb-text-2);
-	}
-	.auteur .de {
-		font-weight: 400;
-		color: var(--hb-text-3);
-	}
-	.auteur .hb-object {
-		font-size: var(--hb-text-xs);
-	}
-	.texte {
-		font-size: var(--hb-text-sm);
-		line-height: 1.55;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+	/* La bulle d'un message renvoyé, comme celle d'une demande. */
+	.bulle {
+		align-self: flex-end;
+		max-width: 85%;
+		margin: 0;
+		padding: 0.5rem 0.875rem;
+		border-radius: var(--hb-radius-lg);
+		background: var(--hb-surface-strong);
+		font-size: var(--hb-text-md);
+		line-height: 1.5;
 	}
 	/* Le message visait un autre sujet : renvoyé à Hubio, et où il est allé. */
 	.renvoi {
@@ -368,11 +357,6 @@
 		margin-bottom: 0.125rem;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
-	}
-	.titre {
-		font-size: var(--hb-text-xs);
-		font-weight: 500;
-		color: var(--hb-text-2);
 	}
 	.erreur {
 		font-size: var(--hb-text-sm);

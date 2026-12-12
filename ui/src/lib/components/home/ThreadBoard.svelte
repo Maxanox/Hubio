@@ -51,7 +51,7 @@
 	const etat = (t: Task): string => {
 		if (t.state === 'suspended')
 			return t.suspended === 'budget'
-				? 'budget used up'
+				? 'paused at its limit'
 				: t.suspended === 'paused'
 					? 'paused'
 					: t.questions?.some((q) => q.choice === undefined)

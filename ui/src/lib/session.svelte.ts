@@ -88,6 +88,13 @@ class Session {
 	ouvrirModal = () => {
 		this.modal = true;
 	};
+	/** Le thread à ouvrir dans la carte de droite du modal (lu puis remis à null). */
+	threadDemande: number | null = $state(null);
+	/** Ouvre le modal sur le chat d'un thread, ou sur la liste des threads. */
+	ouvrirThread = (id?: number) => {
+		this.threadDemande = id ?? null;
+		this.modal = true;
+	};
 	fermerModal = () => {
 		this.modal = false;
 	};
@@ -198,9 +205,45 @@ class Session {
 		return true;
 	}
 
-	/** Relit le fil des demandes à Hubio encore en cours (ou jamais lues). */
+	/** Les threads dont un chat est ouvert : leurs tours sont lus comme ceux de Hubio. */
+	#suivis = new Set<number>();
+	/** Lire les tours d'un thread (son chat est ouvert), jusqu'à `oublier`. */
+	suivreThread = (root: number) => {
+		const neuf = !this.#suivis.has(root);
+		this.#suivis.add(root);
+		if (neuf) this.rafraichir();
+		return () => this.#suivis.delete(root);
+	};
+
+	/**
+	 * Le chat d'un thread : chaque tour (le message de départ confié par
+	 * Hubio, puis chaque message écrit dedans) comme un échange, de la même
+	 * forme que ceux de Hubio (décision 31 : un thread est un sous-agent).
+	 */
+	echangesDe = (root: number): Exchange[] =>
+		this.tasks
+			.filter((t) => t.id === root || t.follows === root)
+			.sort((a, b) => a.id - b.id)
+			.map((t) => ({
+				task: t,
+				reply: derniereReponse(this.fils[t.id]),
+				working: vivante(t),
+				activity: vivante(t) ? activite(this.fils[t.id]) : undefined,
+				steps: etapes(this.fils[t.id], this.nom, vivante(t)),
+				since: this.fils[t.id]?.since,
+				model: this.fils[t.id]?.model,
+				error: this.fils[t.id]?.error,
+				compacted: resumee(this.fils[t.id]),
+				queued: false,
+				threads: []
+			}));
+
+	/** Relit le fil des demandes à Hubio et des threads ouverts encore en cours (ou jamais lus). */
 	async #lireFils() {
-		for (const t of this.demandes) {
+		const tours = this.tasks.filter(
+			(t) => this.#suivis.has(t.id) || (t.follows !== undefined && this.#suivis.has(t.follows))
+		);
+		for (const t of [...this.demandes, ...tours]) {
 			const connu = this.fils[t.id];
 			if (connu && !vivante(t) && connu.state?.status === t.state) continue;
 			const fil = connu ?? newThread();
