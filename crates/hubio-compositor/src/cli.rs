@@ -16,6 +16,7 @@ Raccourcis :
   Alt+Tab / Super+Tab / Ctrl+Alt+N    passer à l'app suivante
   Super+H / Super+Échap / Ctrl+Alt+H  revenir au shell Hubio
   Super+Q / Ctrl+Alt+W                fermer l'app au premier plan
+  Super+K / Ctrl+Alt+K                ouvrir Hubio (chat et recherche) par-dessus tout
   Ctrl+Alt+Retour arrière             quitter le compositeur
   Ctrl+Alt+F1..F12                    changer de console (mode drm)
   (Sous Windows, Windows garde Alt+Tab et la touche Windows : prenez Ctrl+Alt.)

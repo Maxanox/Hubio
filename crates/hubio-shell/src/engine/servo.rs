@@ -472,6 +472,17 @@ impl State {
             _ => String::new(),
         };
         let named = |n: WinitNamedKey| event.logical_key == WinitKey::Named(n);
+        // Super+K : Hubio (chat et recherche) s'ouvre par-dessus tout. C'est
+        // l'accueil qui le dessine ; il reprend le clavier.
+        if (m.super_key() || ctrl_alt) && letter == "k" {
+            if !event.repeat {
+                self.ask();
+            }
+            if suppressed.is_none() {
+                self.suppressed.borrow_mut().push(event.physical_key);
+            }
+            return true;
+        }
         let action: Option<fn(&Views)> = if (ctrl_alt && letter == "h")
             || (m.super_key() && (letter == "h" || named(WinitNamedKey::Escape)))
         {
@@ -495,6 +506,17 @@ impl State {
             self.suppressed.borrow_mut().push(event.physical_key);
         }
         true
+    }
+
+    /// Ouvre Hubio dans l'accueil (`window.__hubioAsk`, posé par l'UI) et
+    /// lui donne le clavier.
+    fn ask(&self) {
+        self.clicked.set(Some((Target::Home, self.shown.get())));
+        if let Some(home) = self.home.borrow().as_ref() {
+            home.webview.set_focused(true);
+            home.webview
+                .evaluate_javascript("window.__hubioAsk && window.__hubioAsk()", |_| {});
+        }
     }
 
     /// Traduit un événement winit en événement d'entrée Servo, pour la page

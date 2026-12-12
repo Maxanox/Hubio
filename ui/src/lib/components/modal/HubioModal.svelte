@@ -1,0 +1,862 @@
+<script lang="ts">
+	// Hubio par-dessus tout (Super+K, ou le bouton de la barre) : le même
+	// partout, monté une fois par le layout. À gauche, la recherche (ouvrir vite
+	// un hub, une app, une note) ou la conversation avec Hubio ; à droite, la
+	// carte des threads, qui devient le chat d'un thread quand on en ouvre un
+	// (une poignée entre les deux partage la largeur). Ce qui touche la page à
+	// l'écran (session.ici, #lib/ici) passe devant : « Here · … », et les
+	// pastilles au-dessus du champ disent ce que Hubio a sous les yeux.
+	// Maquettes validées : /mnt/project-files/modal-k (k1 à k5).
+	import { onMount, tick, untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { core, shell, type AppInfo, type RecentUse } from '#lib';
+	import { hubs, type Hub, type HubSummary } from '#lib/hubs.js';
+	import { memo } from '#lib/memo.js';
+	import { session, enFile } from '#lib/session.svelte.js';
+	import { lireCommande } from '#lib/commandes.js';
+	import { mentions, encoder } from '#lib/mentions.js';
+	import { ink } from '#lib/palette.js';
+	import { n } from '../hub/Block.svelte';
+	import Echange from '../Echange.svelte';
+	import HubioMark from '../home/HubioMark.svelte';
+	import AppIcon from '../home/AppIcon.svelte';
+	import HubIcon from '../hub/HubIcon.svelte';
+	import ThreadDetail from '../home/ThreadDetail.svelte';
+	import PastillesContexte from './PastillesContexte.svelte';
+	import { grouper, decouper, PAGES, type Resultat } from './recherche.js';
+	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
+	import SquareIcon from '@lucide/svelte/icons/square';
+	import SearchIcon from '@lucide/svelte/icons/search';
+	import CornerDownLeftIcon from '@lucide/svelte/icons/corner-down-left';
+	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import FileIcon from '@lucide/svelte/icons/file';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
+
+	// ---- Ouvrir, fermer ------------------------------------------------------
+
+	let mode = $state<'search' | 'chat'>('search');
+	let requete = $state('');
+	let sel = $state(0);
+	/** Le thread ouvert dans la carte de droite. */
+	let thread = $state<number | null>(null);
+	let champ: HTMLInputElement | undefined = $state();
+	let inconnue = $state('');
+	/** L'app qui était devant : cachée le temps du modal, ramenée à la fermeture. */
+	let appCachee: number | null = null;
+
+	/** La demande à laquelle Hubio travaille. */
+	const enCours = $derived(session.exchanges.find((e) => e.working && !e.queued));
+
+	$effect(() => {
+		if (session.modal) untrack(ouvert);
+		else untrack(ferme);
+	});
+
+	/** Ouvert pour écrire à Hubio (un bouton « crée-moi une app » a préparé le texte). */
+	let pourEcrire = false;
+
+	async function ouvert() {
+		mode = enCours || pourEcrire ? 'chat' : 'search';
+		pourEcrire = false;
+		requete = '';
+		sel = 0;
+		inconnue = '';
+		charger();
+		// Une app est dessinée par-dessus l'accueil : on la cache le temps du
+		// modal (le shell rend le clavier à l'accueil), on la ramène ensuite.
+		try {
+			const w = await shell.windows();
+			const devant = w.windows.find((x) => x.focused && !x.home);
+			if (devant) {
+				appCachee = devant.id;
+				await shell.home();
+			}
+		} catch {
+			// Hors du shell (aperçu dans un navigateur) : rien à cacher.
+		}
+		await tick();
+		champ?.focus();
+	}
+
+	function ferme() {
+		session.modalFerme = Date.now();
+		thread = null;
+		const id = appCachee;
+		appCachee = null;
+		if (id !== null) shell.focus(id).catch(() => {});
+	}
+
+	/** Une navigation ferme le modal sans ramener l'app qu'il avait cachée. */
+	function partir(chemin: string) {
+		appCachee = null;
+		session.fermerModal();
+		goto(chemin);
+	}
+
+	function basculer() {
+		if (session.modal) session.fermerModal();
+		else session.ouvrirModal();
+	}
+
+	function clavierGlobal(e: KeyboardEvent) {
+		const k = e.key.toLowerCase() === 'k';
+		if (k && (e.metaKey || (e.ctrlKey && e.altKey))) {
+			e.preventDefault();
+			basculer();
+			return;
+		}
+		if (e.key === 'Escape' && session.modal) {
+			e.preventDefault();
+			session.fermerModal();
+		}
+	}
+
+	onMount(() => {
+		// Le shell appelle ceci à Super+K, même quand une app a le clavier.
+		const w = window as unknown as { __hubioAsk?: () => void };
+		w.__hubioAsk = basculer;
+		// « Écrire à Hubio » depuis une page (le texte est déjà dans le brouillon).
+		session.focus = () => {
+			pourEcrire = true;
+			if (session.modal) {
+				mode = 'chat';
+				tick().then(() => champ?.focus());
+			} else session.ouvrirModal();
+		};
+		return () => {
+			delete w.__hubioAsk;
+			session.focus = () => {};
+		};
+	});
+
+	// ---- Recherche -----------------------------------------------------------
+
+	let listeHubs: HubSummary[] = $state([]);
+	let complets: Hub[] = $state([]);
+	let apps: AppInfo[] = $state(memo.apps);
+	let recents: RecentUse[] = $state([]);
+
+	function charger() {
+		hubs.list().then(
+			(h) => {
+				listeHubs = h;
+				// Les notes et fichiers de chaque hub, pour les trouver par leur nom.
+				Promise.all(h.slice(0, 30).map((x) => hubs.get(x.id).catch(() => null))).then(
+					(c) => (complets = c.filter((x): x is Hub => !!x))
+				);
+			},
+			() => {}
+		);
+		core.listApps().then((a) => (apps = memo.apps = a), () => {});
+		core.recentUses(12).then((r) => (recents = r), () => {});
+	}
+
+	const attentes = $derived.by(() => {
+		const parHub: Record<string, number> = {};
+		for (const p of session.pending) {
+			const hub = session.tasks.find((t) => t.id === p.task)?.hub;
+			if (hub) parHub[hub] = (parHub[hub] ?? 0) + 1;
+		}
+		return parHub;
+	});
+
+	const groupes = $derived(
+		grouper({
+			requete,
+			ici: session.ici,
+			hubs: listeHubs,
+			complets,
+			apps,
+			recents,
+			threads: session.threads,
+			derniere: session.exchanges.at(-1)?.task.description,
+			attentes,
+			agent: session.nom
+		})
+	);
+	const demander: Resultat = $derived({
+		cle: 'ask',
+		sorte: 'ask',
+		titre: 'Ask Hubio',
+		sous: `“${requete.trim()}”`,
+		quoi: 'Tab'
+	});
+	/** Tout ce qu'on peut choisir, dans l'ordre affiché. */
+	const choix = $derived([...(requete.trim() ? [demander] : []), ...groupes.flatMap((g) => g.resultats)]);
+
+	// La première vraie réponse est choisie d'office (« Ask Hubio » reste à Tab).
+	$effect(() => {
+		void requete;
+		sel = untrack(() => (requete.trim() && choix.length > 1 ? 1 : 0));
+	});
+
+	function agir(r: Resultat) {
+		const hubIci = session.ici?.hub;
+		switch (r.sorte) {
+			case 'ask':
+				return envoyer(requete);
+			case 'conversation':
+				mode = 'chat';
+				requete = '';
+				return void tick().then(() => champ?.focus());
+			case 'hub':
+				if (r.id === hubIci) return session.fermerModal();
+				return partir(resolve('/hub') + '?id=' + encodeURIComponent(r.id ?? ''));
+			case 'note':
+			case 'file':
+				if (r.cle.startsWith('here:')) {
+					session.ici?.ouvrir?.(r.cle.slice(5));
+					return session.fermerModal();
+				}
+				// « in:<hub>:<membre> » : le hub s'ouvre sur l'onglet de ce membre.
+				return partir(
+					resolve('/hub') +
+						'?id=' +
+						encodeURIComponent(r.id ?? '') +
+						'&member=' +
+						encodeURIComponent(r.cle.slice(`in:${r.id}:`.length))
+				);
+			case 'app': {
+				if (r.cle.startsWith('here:')) {
+					session.ici?.ouvrir?.(r.cle.slice(5));
+					return session.fermerModal();
+				}
+				const a = apps.find((x) => x.id === r.id);
+				// Une app aux droits pas encore accordés passe par la galerie.
+				return partir(a && !a.approved ? resolve('/apps') : resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
+			}
+			case 'page': {
+				const p = PAGES.find((x) => x.id === r.id);
+				if (p) return partir(resolve(p.route));
+				return;
+			}
+			case 'thread':
+				thread = Number(r.cle.slice(7));
+				return;
+		}
+	}
+
+	function clavierRecherche(e: KeyboardEvent) {
+		if (e.key === 'ArrowDown') {
+			e.preventDefault();
+			sel = Math.min(choix.length - 1, sel + 1);
+		} else if (e.key === 'ArrowUp') {
+			e.preventDefault();
+			sel = Math.max(0, sel - 1);
+		} else if (e.key === 'Tab' && requete.trim()) {
+			e.preventDefault();
+			envoyer(requete);
+		} else if (e.key === 'Enter') {
+			e.preventDefault();
+			const r = choix[sel];
+			if (r) agir(r);
+			else if (requete.trim()) envoyer(requete);
+		}
+	}
+
+	// ---- Conversation --------------------------------------------------------
+
+	async function envoyer(texte: string) {
+		const t = texte.trim();
+		if (!t || !session.hubio) return;
+		const c = lireCommande(t);
+		mode = 'chat';
+		requete = '';
+		session.brouillon = '';
+		if (c) {
+			inconnue = c.connue ? '' : c.nom;
+			if (c.connue) session.commande(c.nom);
+		} else {
+			inconnue = '';
+			await session.demanderIci(encoder(t));
+		}
+		await tick();
+		champ?.focus();
+	}
+
+	let saisie = $state(false);
+	let fil: HTMLElement | undefined = $state();
+	/** Au-delà de cette distance du bas (pixels), on relit plus haut : la
+	 *  réponse qui s'écrit ne fait plus descendre, le bouton rond apparaît. */
+	const SEUIL = 160;
+	let loin = $state(false);
+	function mesurer() {
+		if (fil) loin = fil.scrollHeight - fil.scrollTop - fil.clientHeight > SEUIL;
+	}
+	function enBas() {
+		if (!fil) return;
+		fil.scrollTop = fil.scrollHeight;
+		loin = false;
+	}
+	const dernier = $derived.by(() => {
+		const e = session.exchanges.at(-1);
+		return e ? `${e.reply.length}:${e.working}:${e.activity ?? ''}` : '';
+	});
+	let vus = -1;
+	let modeAvant = '';
+	$effect(() => {
+		void dernier;
+		const nb = session.exchanges.length;
+		const nouveau = nb !== vus || mode !== modeAvant || !session.modal;
+		vus = nb;
+		modeAvant = mode;
+		const suivre = nouveau || !untrack(() => loin);
+		setTimeout(() => (suivre ? enBas() : mesurer()), 0);
+	});
+
+	// ---- Threads -------------------------------------------------------------
+
+	const rang = (s: string) => (s === 'waiting' ? 0 : s === 'running' ? 1 : s === 'queued' ? 2 : 3);
+	function etat(t: (typeof session.threads)[number]): 'waiting' | 'running' | 'queued' | 'done' | 'other' {
+		if (t.state === 'suspended') return 'waiting';
+		if (t.state === 'running') return enFile(session.tasks, t) ? 'queued' : 'running';
+		if (t.state === 'done') return 'done';
+		return 'other';
+	}
+	const LIBELLE = { waiting: 'waiting for you', running: 'working', queued: 'queued', done: 'done', other: 'stopped' };
+	const listeThreads = $derived(
+		session.threads
+			.filter((t) => t.follows === undefined)
+			.map((t) => ({ t, e: etat(t) }))
+			.sort((a, b) => rang(a.e) - rang(b.e) || b.t.id - a.t.id)
+	);
+	const hubIci = $derived(session.ici?.hub);
+	const threadsIci = $derived(hubIci ? listeThreads.filter((x) => x.t.hub === hubIci) : []);
+	const threadsAilleurs = $derived(
+		listeThreads.filter((x) => !hubIci || x.t.hub !== hubIci).filter((x, i) => x.e !== 'done' || i < 12).slice(0, 14)
+	);
+	const tacheOuverte = $derived(session.tasks.find((t) => t.id === thread));
+	const nomHub = (id?: string) => listeHubs.find((h) => h.id === id)?.name;
+
+	// ---- La poignée entre les deux chats ----------------------------------
+
+	function lireLargeur(): number {
+		try {
+			const v = Number(localStorage.getItem('hubio.modal.thread'));
+			return v >= 300 ? v : 450;
+		} catch {
+			return 450;
+		}
+	}
+	let largeur = $state(lireLargeur());
+	let duo: HTMLElement | undefined = $state();
+	let tire = $state(false);
+	function tirer(e: PointerEvent) {
+		e.preventDefault();
+		const x0 = e.clientX;
+		const depart = largeur;
+		const max = (duo?.clientWidth ?? 1200) - 420;
+		tire = true;
+		const bouge = (m: PointerEvent) => {
+			largeur = Math.round(Math.min(max, Math.max(300, depart - (m.clientX - x0))));
+		};
+		const lache = () => {
+			tire = false;
+			window.removeEventListener('pointermove', bouge);
+			window.removeEventListener('pointerup', lache);
+			try {
+				localStorage.setItem('hubio.modal.thread', String(largeur));
+			} catch {
+				// Pas de stockage sous hubio:// : la largeur vaut pour la session.
+			}
+		};
+		window.addEventListener('pointermove', bouge);
+		window.addEventListener('pointerup', lache);
+	}
+
+	const grand = $derived(mode === 'chat' || thread !== null);
+	const iconePage = { settings: SettingsIcon } as Record<string, typeof SettingsIcon>;
+</script>
+
+<svelte:window onkeydown={clavierGlobal} />
+
+{#if session.modal}
+	<div class="voile hb-scrim-in" role="presentation" onclick={() => session.fermerModal()}></div>
+	<div class={['duo hb-rise-in', grand && 'grand', tire && 'tire', tacheOuverte && 'paire']} bind:this={duo} role="dialog" aria-label="Hubio">
+		<section class="modal">
+			{#if mode === 'chat'}
+				<header class="entete">
+					<HubioMark size="sm" />
+					<span class="nom">Hubio</span>
+					<span class="flex-1"></span>
+					<button class="hb-btn quiet petit" onclick={() => ((mode = 'search'), tick().then(() => champ?.focus()))} title="Search hubs, apps and notes">
+						<SearchIcon class="size-3.5" color={ink.muted} data-n={n()} /> Search
+					</button>
+					{#if session.modele}<a class="modele" href={resolve('/settings')} onclick={() => (appCachee = null, session.fermerModal())}>{session.modele}</a>{/if}
+					<span class="hb-kbd">Esc</span>
+				</header>
+				<div class="corps">
+					<div class={['fil', (session.ici?.pastilles.length ?? 0) > 0 && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
+						{#if inconnue}<p class="vide">Unknown command: /{inconnue}. Type “/” to see the ones that exist.</p>{/if}
+						{#if session.exchanges.length === 0}
+							<p class="vide">
+								Ask Hubio anything: it's the same conversation everywhere.
+								{#if session.ici?.hub}What you ask here, it does in “{session.ici.nom}”.{/if}
+							</p>
+						{/if}
+						{#each session.exchanges as ex (ex.task.id)}
+							<Echange
+								{ex}
+								waiting={session.attendent}
+								accords={session.pending}
+								agentName={session.nom}
+								onthread={(id) => (thread = id)}
+								onresolve={session.resoudre}
+								onstop={session.arreter}
+							/>
+						{/each}
+					</div>
+					<PastillesContexte pastilles={session.ici?.pastilles ?? []} {loin} onbas={enBas} />
+				</div>
+				<form
+					class={['hb-float-input', saisie && 'focus']}
+					onsubmit={(e) => {
+						e.preventDefault();
+						envoyer(session.brouillon);
+					}}
+				>
+					<input
+						bind:this={champ}
+						use:mentions
+						bind:value={session.brouillon}
+						placeholder={session.hubio ? 'Reply to Hubio…' : 'The native agent is not installed'}
+						aria-label="Message for Hubio"
+						autocomplete="off"
+						disabled={!session.hubio}
+						onfocus={() => (saisie = true)}
+						onblur={() => (saisie = false)}
+					/>
+					{#if enCours && !session.brouillon.trim()}
+						<button type="button" class="send" aria-label="Stop the reply" title="Stop the reply" onclick={() => session.arreter(enCours.task.id)}>
+							<SquareIcon class="size-3.5" color={ink.onLight} fill={ink.onLight} data-n={n()} />
+						</button>
+					{:else}
+						<button type="submit" class="send" disabled={!session.hubio || !session.brouillon.trim()} aria-label="Send">
+							<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} data-n={n()} />
+						</button>
+					{/if}
+				</form>
+			{:else}
+				<div class="liste">
+					{#each choix as r, i (r.cle)}
+						{@const groupe = groupes.find((g) => g.resultats[0] === r)}
+						{@const [avant, trouve, apres] = decouper(r.titre, requete)}
+						{#if groupe}
+							<p class={['groupe', groupe.ici && 'ici']}>{groupe.titre}</p>
+						{/if}
+						<button class={['resultat', i === sel && 'choisi']} onclick={() => agir(r)} onpointermove={() => (sel = i)}>
+							<span class="icone">
+								{#if r.sorte === 'ask' || r.sorte === 'conversation'}
+									<HubioMark />
+								{:else if r.sorte === 'hub'}
+									<HubIcon id={r.id ?? ''} name={r.titre} size="sm" />
+								{:else if r.sorte === 'app'}
+									<AppIcon id={r.id ?? ''} kind="app" size="sm" />
+								{:else if r.sorte === 'thread'}
+									<AppIcon id={r.id ?? ''} kind="agent" size="sm" />
+								{:else if r.sorte === 'note'}
+									<StickyNoteIcon class="size-4" color={ink.muted} data-n={n()} />
+								{:else if r.sorte === 'file'}
+									<FileIcon class="size-4" color={ink.muted} data-n={n()} />
+								{:else}
+									{@const Icone = iconePage[r.id ?? ''] ?? SettingsIcon}
+									<Icone class="size-4" color={ink.muted} data-n={n()} />
+								{/if}
+							</span>
+							<span class="titre">{avant}<mark>{trouve}</mark>{apres}</span>
+							{#if r.ici}<span class="ici-tag">you are here</span>{/if}
+							{#if r.sous}<span class="sous">{r.sous}</span>{/if}
+							{#if r.attente}<span class="hb-chip warn">{r.attente} to approve</span>{/if}
+							<span class="quoi">
+								{#if r.sorte === 'ask'}<span class="hb-kbd">Tab</span>{:else}{r.quoi}{/if}
+								{#if i === sel && r.sorte !== 'ask'}<CornerDownLeftIcon class="size-3.5" color={ink.muted} data-n={n()} />{/if}
+							</span>
+						</button>
+					{:else}
+						<p class="vide">Type to search your hubs, apps and notes, or to ask Hubio.</p>
+					{/each}
+				</div>
+				<form class={['hb-float-input', saisie && 'focus']} onsubmit={(e) => e.preventDefault()}>
+					<HubioMark />
+					<input
+						bind:this={champ}
+						bind:value={requete}
+						placeholder="Ask Hubio, or search hubs, apps, notes…"
+						aria-label="Ask Hubio or search"
+						autocomplete="off"
+						onkeydown={clavierRecherche}
+						onfocus={() => (saisie = true)}
+						onblur={() => (saisie = false)}
+					/>
+					<span class="hb-kbd">Esc</span>
+				</form>
+			{/if}
+		</section>
+
+		{#if tacheOuverte}
+			<div class="poignee" role="separator" aria-orientation="vertical" aria-label="Resize" onpointerdown={tirer}><span></span></div>
+			<section class="carte chat" style:width="{largeur}px">
+				<ThreadDetail
+					incruste
+					task={tacheOuverte}
+					pending={session.pending}
+					agentName={session.nom}
+					onclose={() => (thread = null)}
+					onback={() => (thread = null)}
+					onchange={() => session.rafraichir()}
+					onopen={(id) => (thread = id)}
+				/>
+			</section>
+		{:else}
+			<section class="carte" aria-label="Threads">
+				<header class="carte-entete">
+					<MessagesSquareIcon class="size-3.5" color={ink.muted} data-n={n()} />
+					<span class="nom">Threads</span>
+					<span class="compte">{listeThreads.length}</span>
+				</header>
+				<div class="threads">
+					{#if threadsIci.length > 0}
+						<p class="groupe ici">Here · {session.ici?.nom}</p>
+						<div class="ici-boite">
+							{#each threadsIci as { t, e } (t.id)}
+								<button class="thread" onclick={() => (thread = t.id)}>
+									<span class={['point', e]}></span>
+									<span class="min-w-0">
+										<span class="t">{t.description}</span>
+										<span class="s">{session.nom(t.agent) ?? 'Agent'} · {LIBELLE[e]}</span>
+									</span>
+								</button>
+							{/each}
+						</div>
+					{/if}
+					{#if threadsAilleurs.length > 0}
+						{#if threadsIci.length > 0}<p class="groupe">Elsewhere</p>{/if}
+						{#each threadsAilleurs as { t, e } (t.id)}
+							<button class="thread" onclick={() => (thread = t.id)}>
+								<span class={['point', e]}></span>
+								<span class="min-w-0">
+									<span class="t">{t.description}</span>
+									<span class="s">{[session.nom(t.agent) ?? 'Agent', LIBELLE[e], nomHub(t.hub)].filter(Boolean).join(' · ')}</span>
+								</span>
+							</button>
+						{/each}
+					{/if}
+					{#if listeThreads.length === 0}
+						<p class="vide">No threads yet. Ask Hubio for something and its threads show up here.</p>
+					{/if}
+				</div>
+			</section>
+		{/if}
+	</div>
+{/if}
+
+<style>
+	.voile {
+		position: fixed;
+		inset: 0;
+		z-index: 40;
+		background: rgb(6 7 10 / 0.62);
+	}
+	/* Le modal et la carte des threads : un groupe centré, posé sur son bas
+	   (la recherche grandit vers le haut) ; en conversation, presque toute la
+	   hauteur. Centré par les marges, pas par un transform (l'entrée en anime un). */
+	.duo {
+		position: fixed;
+		z-index: 41;
+		left: 0;
+		right: 0;
+		bottom: 9rem;
+		box-sizing: border-box;
+		width: min(70rem, calc(100vw - 3rem));
+		max-height: calc(100vh - 12rem);
+		margin: 0 auto;
+		display: flex;
+		align-items: stretch;
+		gap: 0.875rem;
+		color: var(--hb-text);
+	}
+	.duo.grand {
+		top: 4rem;
+		bottom: 3.5rem;
+		max-height: none;
+		width: min(76rem, calc(100vw - 3rem));
+	}
+	.duo.tire {
+		cursor: col-resize;
+		user-select: none;
+	}
+	.modal,
+	.carte {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		border-radius: 1.25rem;
+		border: 1px solid var(--hb-line-strong);
+		background: var(--hb-panel);
+		box-shadow: 0 2.5rem 5.5rem rgb(0 0 0 / 0.6);
+		overflow: hidden;
+	}
+	.modal {
+		flex: 1;
+		min-width: 0;
+	}
+	.carte {
+		flex: none;
+		width: 20.5rem;
+	}
+	.carte.chat {
+		min-width: 18.75rem;
+	}
+	/* La poignée : on la tient et on glisse pour partager la largeur. */
+	.duo.paire {
+		gap: 0;
+	}
+	.poignee {
+		flex: none;
+		width: 1rem;
+		display: grid;
+		place-items: center;
+		cursor: col-resize;
+	}
+	.poignee span {
+		width: 0.25rem;
+		height: 2.75rem;
+		border-radius: 0.125rem;
+		background: var(--hb-line-strong);
+	}
+	.poignee:hover span,
+	.tire .poignee span {
+		background: var(--hb-accent);
+		box-shadow: 0 0 0 0.25rem var(--hb-accent-soft);
+	}
+
+	/* ---- Conversation ---- */
+	.entete,
+	.carte-entete {
+		display: flex;
+		align-items: center;
+		gap: 0.625rem;
+		flex: none;
+		padding: 0.75rem 1rem;
+		border-bottom: 1px solid var(--hb-line);
+		font-size: var(--hb-text-sm);
+	}
+	.carte-entete {
+		border-bottom: 0;
+		padding-bottom: 0.25rem;
+	}
+	.nom {
+		font-weight: 600;
+		color: var(--hb-text);
+	}
+	.compte {
+		color: var(--hb-text-3);
+	}
+	.petit {
+		height: 1.625rem;
+		padding: 0 0.5rem;
+		gap: 0.375rem;
+		font-size: var(--hb-text-xs);
+	}
+	.modele {
+		max-width: 12rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding: 0.1875rem 0.5rem;
+		border-radius: var(--hb-radius-sm);
+		background: var(--hb-surface);
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-2);
+		text-decoration: none;
+	}
+	.corps {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 auto;
+		min-height: 0;
+	}
+	.fil {
+		flex: 1 1 auto;
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+		min-height: 0;
+		overflow-y: auto;
+		padding: 1.125rem 1.375rem 1rem;
+	}
+	.fil > :global(*) {
+		flex: none;
+	}
+	.fil.avec-pastilles {
+		padding-bottom: 3.75rem;
+	}
+	.vide {
+		font-size: var(--hb-text-sm);
+		line-height: 1.55;
+		color: var(--hb-text-3);
+	}
+
+	/* ---- Recherche ---- */
+	.liste {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow-y: auto;
+		display: flex;
+		flex-direction: column;
+		padding: 0.5rem;
+	}
+	.liste .vide {
+		padding: 1rem 0.75rem;
+	}
+	.groupe {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+		padding: 0.625rem 0.625rem 0.3125rem;
+		font-size: var(--hb-text-xs);
+		font-weight: 500;
+		letter-spacing: 0.02em;
+		color: var(--hb-text-3);
+	}
+	.groupe.ici {
+		color: var(--hb-accent);
+	}
+	.resultat {
+		display: flex;
+		align-items: center;
+		gap: 0.6875rem;
+		flex: none;
+		height: 2.75rem;
+		padding: 0 0.625rem;
+		border-radius: 0.6875rem;
+		text-align: left;
+		color: var(--hb-text-2);
+		cursor: pointer;
+	}
+	.resultat.choisi {
+		background: var(--hb-surface-hover);
+	}
+	.icone {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		width: 1.75rem;
+	}
+	.titre {
+		flex: none;
+		max-width: 50%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--hb-text-md);
+		font-weight: 500;
+		color: var(--hb-text);
+	}
+	.titre mark {
+		background: none;
+		color: var(--hb-accent);
+		font-weight: 600;
+	}
+	.ici-tag {
+		flex: none;
+		padding: 0.0625rem 0.4375rem;
+		border-radius: 0.375rem;
+		background: var(--hb-accent-soft);
+		color: var(--hb-accent);
+		font-size: 0.6875rem;
+	}
+	.sous {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.quoi {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
+		flex: none;
+		margin-left: auto;
+		padding-left: 0.5rem;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.choisi .quoi {
+		color: var(--hb-text-2);
+	}
+
+	/* ---- Threads ---- */
+	.threads {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		padding: 0 0 0.75rem;
+	}
+	.threads .groupe {
+		padding: 0.75rem 1rem 0.375rem;
+	}
+	.threads .vide {
+		padding: 0.75rem 1rem;
+	}
+	.ici-boite {
+		margin: 0 0.5rem;
+		padding: 0.125rem 0 0.375rem;
+		border-radius: 0.875rem;
+		border: 1px solid rgb(142 150 255 / 0.18);
+		background: rgb(142 150 255 / 0.07);
+	}
+	.thread {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.625rem;
+		width: 100%;
+		padding: 0.5rem 1rem;
+		text-align: left;
+		cursor: pointer;
+	}
+	.ici-boite .thread {
+		padding: 0.5rem 0.625rem;
+	}
+	.thread:hover {
+		background: var(--hb-surface);
+	}
+	.thread .t {
+		display: block;
+		font-size: var(--hb-text-sm);
+		line-height: 1.35;
+		color: var(--hb-text);
+	}
+	.thread .s {
+		display: block;
+		margin-top: 0.125rem;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.point {
+		flex: none;
+		width: 0.5rem;
+		height: 0.5rem;
+		margin-top: 0.375rem;
+		border-radius: 50%;
+		background: var(--hb-text-3);
+	}
+	.point.running {
+		background: var(--hb-accent);
+		box-shadow: 0 0 0 3px var(--hb-accent-soft);
+	}
+	.point.waiting {
+		background: var(--hb-warn);
+		box-shadow: 0 0 0 3px var(--hb-warn-soft);
+	}
+	.point.queued {
+		background: transparent;
+		border: 1px solid var(--hb-text-3);
+	}
+</style>

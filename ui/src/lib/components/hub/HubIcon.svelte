@@ -38,6 +38,14 @@
 		for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
 		return tints[h % tints.length];
 	}
+
+	/** L'icône et la couleur d'un hub, pour qui l'affiche sans le carré (une pastille). */
+	export function iconeDuHub(id: string, name: string): { icone: typeof LayersIcon; couleur: string } {
+		return {
+			icone: mots.find(([re]) => re.test(name))?.[1] ?? LayersIcon,
+			couleur: `rgb(${teinte(id).join(', ')})`
+		};
+	}
 </script>
 
 <script lang="ts">

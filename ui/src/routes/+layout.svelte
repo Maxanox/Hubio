@@ -11,7 +11,7 @@
 	import { session } from '#lib/session.svelte.js';
 	import TopBar from '#lib/components/home/TopBar.svelte';
 	import { PAGES_DE_BASE, pageDeBase } from '#lib/pages/base.js';
-	import HubioConversation from '#lib/components/home/HubioConversation.svelte';
+	import HubioModal from '#lib/components/modal/HubioModal.svelte';
 	import '../app.css';
 
 	let { children }: LayoutProps = $props();
@@ -113,12 +113,10 @@
 			{@render children()}
 		{/key}
 	{/if}
-	<!-- La conversation avec Hubio hors de l'accueil (qui a la sienne dans la
-	     page, sur le même état) : montée ici, elle survit au passage de la
-	     galerie à une app. -->
-	{#if avecBarre && route !== '/hubs'}
-		<HubioConversation side={route === '/app'} />
-	{/if}
+	<!-- Hubio (chat, recherche, threads) par-dessus tout, sur toutes les pages :
+	     Super+K ou le bouton de la barre. Monté ici, il survit aux changements
+	     de page (la conversation, le texte tapé, la largeur choisie). -->
+	<HubioModal />
 </div>
 
 <style>

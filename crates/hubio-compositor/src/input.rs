@@ -23,6 +23,8 @@ pub enum Action {
     NextWindow,
     Home,
     CloseTop,
+    /// Super+K : ouvrir Hubio (chat et recherche) par-dessus tout.
+    Ask,
     SwitchVt(i32),
 }
 
@@ -48,6 +50,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
             keysyms::KEY_n | keysyms::KEY_N => return Some(Action::NextWindow),
             keysyms::KEY_h | keysyms::KEY_H => return Some(Action::Home),
             keysyms::KEY_w | keysyms::KEY_W => return Some(Action::CloseTop),
+            keysyms::KEY_k | keysyms::KEY_K => return Some(Action::Ask),
             _ => {}
         }
     }
@@ -58,6 +61,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         return match raw {
             keysyms::KEY_h | keysyms::KEY_H | keysyms::KEY_Escape => Some(Action::Home),
             keysyms::KEY_q | keysyms::KEY_Q => Some(Action::CloseTop),
+            keysyms::KEY_k | keysyms::KEY_K => Some(Action::Ask),
             _ => None,
         };
     }
@@ -159,7 +163,12 @@ impl Hubio {
                             if state.shell_handles(&action) {
                                 return FilterResult::Forward;
                             }
-                            state.suppressed_keys.push(keycode);
+                            // Super+K devant une app invitée : on ramène le
+                            // shell et la touche lui est renvoyée (voir plus
+                            // bas) ; son relâchement lui revient aussi.
+                            if action != Action::Ask {
+                                state.suppressed_keys.push(keycode);
+                            }
                             return FilterResult::Intercept(action);
                         }
                         FilterResult::Forward
@@ -181,6 +190,19 @@ impl Hubio {
             && key_state == KeyState::Pressed
         {
             self.run_action(action);
+            if action == Action::Ask {
+                // Le shell est maintenant devant : il reçoit Super+K et
+                // ouvre Hubio lui-même.
+                let keyboard = self.seat.get_keyboard().expect("le siège a un clavier");
+                keyboard.input::<(), _>(
+                    self,
+                    keycode,
+                    key_state,
+                    SERIAL_COUNTER.next_serial(),
+                    time,
+                    |_, _, _| FilterResult::Forward,
+                );
+            }
         }
     }
 
@@ -195,7 +217,10 @@ impl Hubio {
         if top.and_then(|w| self.window_pid(w)) != Some(pid as i32) {
             return false;
         }
-        matches!(action, Action::Home | Action::CloseTop | Action::NextWindow)
+        matches!(
+            action,
+            Action::Home | Action::CloseTop | Action::NextWindow | Action::Ask
+        )
     }
 
     fn run_action(&mut self, action: Action) {
@@ -203,7 +228,7 @@ impl Hubio {
         match action {
             Action::Quit => self.quit(),
             Action::NextWindow => self.cycle_windows(),
-            Action::Home => self.show_home(),
+            Action::Home | Action::Ask => self.show_home(),
             Action::CloseTop => self.close_top(),
             Action::SwitchVt(vt) => {
                 if let Backend::Drm(data) = &mut self.backend {
@@ -358,6 +383,11 @@ mod tests {
             Some(Action::NextWindow)
         );
         assert_eq!(shortcut(&ctrl_alt, sym(keysyms::KEY_h)), Some(Action::Home));
+        assert_eq!(shortcut(&ctrl_alt, sym(keysyms::KEY_k)), Some(Action::Ask));
+        assert_eq!(
+            shortcut(&mods(false, false, true), sym(keysyms::KEY_k)),
+            Some(Action::Ask)
+        );
         assert_eq!(
             shortcut(&ctrl_alt, sym(keysyms::KEY_w)),
             Some(Action::CloseTop)

@@ -27,37 +27,18 @@
 	/** Ctrl+Alt+H ou le basculeur a fait passer autre chose devant. */
 	const cachee = $derived(!!vue && !vue.focused && Date.now() - lancement > 3000);
 
-	/** La zone de l'app : tout sous la barre, moins la place de la barre d'intention. */
+	/** La zone de l'app : tout sous la barre (Hubio s'ouvre par-dessus, Super+K). */
 	let zone: HTMLElement | undefined = $state();
 	let viewport = $state<{ x: number; y: number; width: number; height: number } | null>(null);
 	function declarerZone() {
 		if (!zone) return;
 		const r = zone.getBoundingClientRect();
-		// La conversation rangée à droite prend toute la hauteur : plus de barre flottante à éviter.
-		const reserve = session.ouverte ? 0 : 88;
-		const rect = { x: r.x, y: r.y, width: r.width, height: Math.max(0, r.height - reserve) };
+		const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
 		if (r.width > 0 && JSON.stringify(rect) !== JSON.stringify(viewport)) {
 			viewport = rect;
 			shell.viewport(rect).catch(() => (viewport = null));
 		}
 	}
-
-	// La conversation (montée par le layout) se centre sous la colonne de l'app.
-	$effect(() => {
-		session.centre = boite;
-	});
-
-	// La conversation se déplie ou se replie : la zone de l'app change de taille.
-	$effect(() => {
-		void session.ouverte;
-		setTimeout(declarerZone, 0);
-	});
-
-	const boite = $derived(
-		vue?.content && viewport
-			? { x: viewport.x + vue.content.x, width: Math.min(vue.content.width, viewport.width) }
-			: null
-	);
 
 	async function ouvrir() {
 		if (!id) return;
@@ -110,10 +91,13 @@
 </script>
 
 <div class="page">
-	<div class={['corps', session.ouverte && 'epingle']}>
+	<div class="corps">
 		<main class="zone" bind:this={zone}>
 			{#if erreur}
 				<p class="hb-error">{erreur}</p>
+			{:else if session.modal}
+				<!-- Hubio est ouvert par-dessus : l'app revient quand il se ferme. -->
+				<p class="hb-hint">{app?.name ?? id}</p>
 			{:else if cachee}
 				<button class="hb-btn" onclick={ouvrir}>Back to {app?.name ?? id}</button>
 			{:else}
@@ -139,11 +123,6 @@
 		grid-template-columns: minmax(0, 1fr);
 		flex: 1;
 		min-height: 0;
-	}
-	/* Dépliée, la conversation avec Hubio (layout) se range à droite de l'app :
-	   on lui laisse sa place (un panneau flottant passerait sous la vue). */
-	.corps.epingle {
-		padding-right: var(--hb-chat-side);
 	}
 	.zone {
 		min-height: 0;

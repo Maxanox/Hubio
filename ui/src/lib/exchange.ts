@@ -1,0 +1,26 @@
+// Un échange avec Hubio, tel que la conversation le montre (#lib/session).
+import type { Task } from './core.js';
+
+/** Un échange avec Hubio : la demande (une tâche de l'orchestrateur), sa réponse, les threads lancés. */
+export interface Exchange {
+	task: Task;
+	/** Le dernier message de Hubio ; vide tant qu'il n'a rien dit. */
+	reply: string;
+	/** Hubio travaille encore sur cette demande. */
+	working: boolean;
+	/** Ce qu'il fait en ce moment (#lib/activite.js), tant qu'il travaille. */
+	activity?: string;
+	threads: Task[];
+	/** Un réveil : les threads dont l'activité a fait parler Hubio (pas de demande de l'utilisateur). */
+	wake?: Task[];
+	/** Quand l'activité en cours a commencé (heure du cœur, ms). */
+	since?: number;
+	/** Le modèle qui a répondu, et où il tourne. */
+	model?: { model: string; location?: string };
+	/** Pourquoi la demande a échoué. */
+	error?: string;
+	/** La conversation a été résumée pendant cette demande (fenêtre du modèle presque pleine). */
+	compacted?: boolean;
+	/** La demande attend que Hubio ait fini la précédente (il les prend une à la fois). */
+	queued?: boolean;
+}

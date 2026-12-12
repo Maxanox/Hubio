@@ -13,7 +13,7 @@
 	// qu'il attend, ce qu'il fait en ce moment, les threads qu'il a lancés.
 	// Le même rendu à l'accueil, dans un hub et dans la conversation dépliée.
 	import type { PendingRequest, Resolution } from '#lib';
-	import type { Exchange } from './home/HubioChat.svelte';
+	import type { Exchange } from '#lib/exchange.js';
 	import { session } from '#lib/session.svelte.js';
 	import AccordRow from './hub/AccordRow.svelte';
 	import TodoCard from './TodoCard.svelte';

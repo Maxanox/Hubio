@@ -13,6 +13,8 @@
 	import TaskThread from '#lib/components/TaskThread.svelte';
 	import Pending from '#lib/components/Pending.svelte';
 	import XIcon from '@lucide/svelte/icons/x';
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import { n } from '../hub/Block.svelte';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import CornerDownRightIcon from '@lucide/svelte/icons/corner-down-right';
 	import { ink } from '#lib/palette.js';
@@ -23,7 +25,9 @@
 		agentName,
 		onclose,
 		onchange,
-		onopen
+		onopen,
+		incruste = false,
+		onback
 	}: {
 		task: Task;
 		pending: PendingRequest[];
@@ -32,7 +36,13 @@
 		onchange: () => void;
 		/** Ouvre un autre thread (celui où Hubio a confié un message renvoyé). */
 		onopen?: (id: number) => void;
+		/** Montré dans la carte des threads de Hubio (Super+K) plutôt que par-dessus
+		 *  la page : pas de voile, un retour à la liste, le champ flottant. */
+		incruste?: boolean;
+		/** Revenir à la liste des threads (seulement incrusté). */
+		onback?: () => void;
 	} = $props();
+	let saisie = $state(false);
 
 	/** Le thread : sa tâche de départ, puis chaque message écrit dedans. */
 	const racine = $derived(
@@ -92,8 +102,17 @@
 	}
 </script>
 
-<div class="voile hb-scrim-in" role="presentation" data-garde-conversation onclick={onclose}></div>
-<aside class="panneau hb-panel-in" data-garde-conversation aria-label="Thread {racine.id}">
+{#if !incruste}
+	<div class="voile hb-scrim-in" role="presentation" data-garde-conversation onclick={onclose}></div>
+{/if}
+<aside class={['panneau', incruste ? 'incruste' : 'hb-panel-in']} data-garde-conversation aria-label="Thread {racine.id}">
+	{#if incruste}
+		<div class="retour">
+			<button class="hb-btn quiet" onclick={onback}>
+				<ArrowLeftIcon class="size-3.5" color={ink.text} data-n={n()} /> Threads
+			</button>
+		</div>
+	{/if}
 	<div class="defile" bind:this={defile}>
 		<header class="entete">
 			<AppIcon id={racine.agent ?? ''} kind="agent" size="sm" />
@@ -101,9 +120,11 @@
 				<p class="origine">{agentName(racine.agent) ?? 'No agent'} · thread #{racine.id}</p>
 				<h2>{racine.description}</h2>
 			</div>
-			<button class="fermer" onclick={onclose} aria-label="Close">
-				<XIcon class="size-4" color={ink.muted} />
-			</button>
+			{#if !incruste}
+				<button class="fermer" onclick={onclose} aria-label="Close">
+					<XIcon class="size-4" color={ink.muted} />
+				</button>
+			{/if}
 		</header>
 
 		<div class="flex flex-wrap gap-2">
@@ -180,21 +201,23 @@
 	</div>
 
 	<form
-		class="ecrire"
+		class={incruste ? ['hb-float-input', saisie && 'focus'] : 'ecrire'}
 		onsubmit={(e) => {
 			e.preventDefault();
 			ecrire();
 		}}
 	>
 		<textarea
-			class="hb-input"
+			class={incruste ? '' : 'hb-input'}
 			rows="1"
-			placeholder="Write to this thread…"
+			placeholder={incruste ? `Reply to ${agentName(racine.agent) ?? 'this thread'}…` : 'Write to this thread…'}
 			bind:value={message}
 			onkeydown={touche}
+			onfocus={() => (saisie = true)}
+			onblur={() => (saisie = false)}
 			disabled={envoi}
 		></textarea>
-		<button class="hb-btn primary icon" type="submit" disabled={!message.trim() || envoi} aria-label="Send">
+		<button class={incruste ? 'send' : 'hb-btn primary icon'} type="submit" disabled={!message.trim() || envoi} aria-label="Send">
 			<ArrowUpIcon class="size-4" color={ink.onLight} />
 		</button>
 	</form>
@@ -220,6 +243,30 @@
 		color: var(--hb-text);
 		background: var(--hb-panel);
 		border-left: 1px solid var(--hb-line-strong);
+	}
+	/* Dans la carte des threads de Hubio : elle prend toute la carte. */
+	.panneau.incruste {
+		position: static;
+		width: auto;
+		flex: 1;
+		min-height: 0;
+		background: transparent;
+		border: 0;
+	}
+	.retour {
+		flex: none;
+		padding: 0.625rem 0.75rem;
+		border-bottom: 1px solid var(--hb-line);
+	}
+	.retour .hb-btn {
+		height: 1.75rem;
+		padding: 0 0.625rem 0 0.5rem;
+		gap: 0.375rem;
+		font-size: var(--hb-text-sm);
+		background: var(--hb-surface-hover);
+	}
+	.incruste .defile {
+		padding: 1rem 1.125rem;
 	}
 	.defile {
 		flex: 1;
