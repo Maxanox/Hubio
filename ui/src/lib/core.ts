@@ -429,6 +429,36 @@ async function call<T>(method: string, params?: unknown): Promise<T> {
   return body.result as T;
 }
 
+/** Une chose du catalogue de l'OS (`os_search`, `os_related`). */
+export type OsKind = "hub" | "app" | "agent" | "service" | "thread" | "file" | "note";
+export interface OsItem {
+  /** `genre:clé` (`hub:lisbonne`, `note:~/Documents/Notes/a.md`). */
+  ref: string;
+  kind: OsKind;
+  title: string;
+  detail?: string;
+  author: string;
+  origin: "system" | "user" | "external";
+  labels: { private?: boolean; untrusted?: boolean };
+  /** Les hubs qui la contiennent ou l'étiquettent. */
+  hubs?: { id: string; name: string }[];
+  created_ms?: number;
+  updated_ms: number;
+  used_ms?: number;
+  uses?: number;
+}
+export interface OsFound {
+  items: OsItem[];
+  conversations: SearchHit[];
+}
+export interface OsLink {
+  rel: string;
+  direction: "in" | "out";
+  ts_ms: number;
+  by: string;
+  item: OsItem;
+}
+
 /** Ce que l'utilisateur ouvre (page Home, « reprendre »). */
 export type UseKind = "app" | "native" | "hub" | "tool";
 export interface RecentUse {
@@ -561,6 +591,12 @@ export const core = {
   },
   /** Cherche dans le texte des conversations (index du cœur, crates/hubio-core/src/index.rs). */
   search: (query: string, limit = 8) => call<SearchHit[]>("search", { query, limit }),
+  /** Cherche dans tout l'OS : le catalogue du cœur et le texte des conversations. */
+  osSearch: (query: string, opts: { kinds?: (OsKind | "conversation")[]; hub?: string; limit?: number } = {}) =>
+    call<OsFound>("os_search", { query, ...opts }),
+  /** Ce qui est lié à une chose du catalogue, dans les deux sens. */
+  osRelated: (ref: string, opts: { rel?: string; kinds?: OsKind[]; limit?: number } = {}) =>
+    call<{ item: OsItem; links: OsLink[] }>("os_related", { ref, ...opts }),
   testCloud: () =>
     call<{ model: string; text: string; tokens: number }>("test_cloud"),
 };

@@ -233,6 +233,7 @@ impl Core {
             if before != history {
                 self.journal.purge(history.retention())?;
                 self.index.purge(history.retention())?;
+                self.refresh_catalog_now();
                 self.audit(
                     actor,
                     json!({"type": "history_changed", "keep_days": history.keep_days, "before": before.keep_days}),
@@ -258,6 +259,7 @@ impl Core {
         ticket: SettingsTicket,
         outcome: SettingsOutcome,
     ) -> Response {
+        self.index.catalog.dirty = true;
         let result = outcome.0.map_err(|e| e.to_string());
         match ticket.ask {
             Ask::Get => self.settings_reply(result),

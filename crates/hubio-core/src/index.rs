@@ -43,6 +43,17 @@ fn text_field(kind: &str) -> Option<&'static str> {
     }
 }
 
+/// Les mots d'une recherche, pour FTS5 : chacun entre guillemets (rien n'est
+/// pris pour un opérateur), cherché comme préfixe.
+pub(crate) fn fts_terms(query: &str) -> Vec<String> {
+    query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(12)
+        .map(|w| format!("\"{w}\"*"))
+        .collect()
+}
+
 /// Un texte à indexer.
 struct Entry<'a> {
     text: &'a str,
@@ -64,6 +75,8 @@ struct Hit {
 #[derive(Default)]
 pub struct SearchIndex {
     conn: Option<Connection>,
+    /// Le catalogue de l'OS, dans la même base (`catalog.rs`).
+    pub(crate) catalog: crate::catalog::CatalogState,
 }
 
 impl std::fmt::Debug for SearchIndex {
@@ -104,11 +117,12 @@ fn prepare(conn: &Connection) -> rusqlite::Result<()> {
          );
          INSERT INTO search (search, rank) VALUES ('secure-delete', 1);",
     )?;
+    crate::catalog::prepare(conn)?;
     Ok(())
 }
 
 impl SearchIndex {
-    fn conn(&mut self) -> anyhow::Result<&Connection> {
+    pub(crate) fn conn(&mut self) -> anyhow::Result<&Connection> {
         if self.conn.is_none() {
             let conn = Connection::open_in_memory()?;
             prepare(&conn)?;
@@ -118,6 +132,9 @@ impl SearchIndex {
     }
 
     fn open(&mut self, path: &Path) -> anyhow::Result<()> {
+        // Une autre base : ce que le catalogue croyait y avoir écrit ne
+        // vaut plus.
+        self.catalog = Default::default();
         let conn = Connection::open(path)?;
         if let Err(e) = prepare(&conn) {
             // Un index abîmé se refait : ce n'est qu'une vue du journal.
@@ -199,14 +216,7 @@ impl SearchIndex {
     /// (préfixes) : le meilleur texte de chacune, `(conversation, tâche,
     /// qui, extrait, heure)`, les plus pertinentes d'abord.
     fn find(&mut self, query: &str, limit: usize) -> anyhow::Result<Vec<Hit>> {
-        // Chaque mot entre guillemets (rien n'est pris pour un opérateur
-        // FTS5), cherché comme préfixe.
-        let terms: Vec<String> = query
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .take(12)
-            .map(|w| format!("\"{w}\"*"))
-            .collect();
+        let terms = fts_terms(query);
         if terms.is_empty() {
             return Ok(Vec::new());
         }
@@ -257,6 +267,8 @@ impl Core {
         if let Err(e) = self.index.purge(retention) {
             eprintln!("hubiod: search index not purged: {e:#}");
         }
+        // Le catalogue aussi : un thread trop vieux n'y garde pas son titre.
+        self.refresh_catalog_now();
     }
 
     fn catch_up_index(&mut self) -> anyhow::Result<()> {

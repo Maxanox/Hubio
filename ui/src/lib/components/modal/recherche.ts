@@ -3,11 +3,11 @@
 // en tapant, ce qui correspond, la page à l'écran d'abord. Pur : le modal
 // fournit les données et sait ouvrir chaque chose.
 
-import type { AppInfo, RecentUse, SearchHit, Task } from '#lib';
-import type { Hub, HubSummary } from '#lib/hubs.js';
+import type { AppInfo, OsItem, RecentUse, SearchHit, Task } from '#lib';
+import type { HubSummary } from '#lib/hubs.js';
 import type { Ici } from '#lib/ici.js';
 
-export type Sorte = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'note' | 'file' | 'thread';
+export type Sorte = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'note' | 'file' | 'thread' | 'agent';
 
 export interface Resultat {
 	cle: string;
@@ -35,8 +35,8 @@ export interface Donnees {
 	requete: string;
 	ici: Ici | null;
 	hubs: HubSummary[];
-	/** Les hubs lus en entier (leurs notes et fichiers), quand on les a. */
-	complets: Hub[];
+	/** Ce que le catalogue du cœur trouve dans tout l'OS (notes, fichiers, agents). */
+	choses?: OsItem[];
 	apps: AppInfo[];
 	recents: RecentUse[];
 	threads: Task[];
@@ -176,38 +176,50 @@ export function grouper(d: Donnees): Groupe[] {
 			.sort((a, b) => Number(b.id === hubIci) - Number(a.id === hubIci))
 			.map(resHub)
 	);
+	// Les notes et fichiers de tout l'OS, trouvés par le catalogue du cœur :
+	// dans leur hub s'ils en ont un, sinon dans Notes.
 	const dedans: Resultat[] = [];
-	for (const h of d.complets) {
-		if (h.id === hubIci) continue;
-		for (const m of h.members) {
-			if (m.kind !== 'note' && m.kind !== 'file') continue;
-			const nom = m.kind === 'note' ? nomDe(m.target).replace(/\.md$/i, '') : nomDe(m.target);
-			if (!va(nom)) continue;
+	for (const c of d.choses ?? []) {
+		if (c.kind !== 'note' && c.kind !== 'file') continue;
+		const chemin = c.ref.slice(c.kind.length + 1);
+		// Ce que le hub à l'écran contient est déjà sous « Here ».
+		if (hubIci && c.hubs?.some((h) => h.id === hubIci)) continue;
+		const h = c.hubs?.[0];
+		if (h) {
 			dedans.push({
-				cle: `in:${h.id}:${m.kind}:${m.target}`,
-				sorte: m.kind,
-				titre: nom,
-				sous: `${m.kind} · ${h.name}`,
+				cle: `in:${h.id}:${c.kind === 'note' ? 'app:org.hubio.notes|' : 'file:'}${chemin}`,
+				sorte: c.kind,
+				titre: c.title,
+				sous: `${c.kind} · ${h.name}`,
 				quoi: 'Open in hub',
 				id: h.id
 			});
-		}
-		// Les notes étiquetées : le hub s'ouvre sur sa vue Notes.
-		for (const n of h.notes ?? []) {
-			const nom = nomDe(n.path).replace(/\.md$/i, '');
-			if (!va(nom)) continue;
+		} else if (c.kind === 'note') {
 			dedans.push({
-				cle: `in:${h.id}:app:org.hubio.notes|${n.path}`,
+				cle: 'note:' + chemin,
 				sorte: 'note',
-				titre: nom,
-				sous: `note · ${h.name}`,
-				quoi: 'Open in hub',
-				id: h.id
+				titre: c.title,
+				sous: 'note',
+				quoi: 'Open Notes',
+				id: 'org.hubio.notes'
 			});
 		}
 	}
-	ajouter('In your hubs', dedans);
+	ajouter('Notes and files', dedans);
 	ajouter('Apps', d.apps.filter((a) => va(a.name)).map(resApp));
+	ajouter(
+		'Agents',
+		(d.choses ?? [])
+			.filter((c) => c.kind === 'agent')
+			.map((c) => ({
+				cle: 'agent:' + c.ref.slice(6),
+				sorte: 'agent' as const,
+				titre: c.title,
+				sous: c.origin === 'system' ? undefined : c.origin === 'user' ? 'yours' : 'installed',
+				quoi: 'Agent',
+				id: c.ref.slice(6)
+			}))
+	);
 	ajouter(
 		'Pages',
 		PAGES.filter((p) => va(p.titre)).map((p) => ({

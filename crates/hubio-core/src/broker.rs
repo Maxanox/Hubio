@@ -973,6 +973,7 @@ impl Core {
     /// Dernier temps d'un appel d'outil, sous verrou : journaliser le
     /// résultat, régler l'action, répondre à l'agent.
     pub fn finish_tool(&mut self, ticket: ToolTicket, outcome: TicketOutcome) -> Response {
+        self.index.catalog.dirty = true;
         self.broker
             .in_flight
             .remove(&(ticket.task, ticket.op.clone()));
