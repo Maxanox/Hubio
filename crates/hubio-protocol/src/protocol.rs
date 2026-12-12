@@ -555,6 +555,21 @@ pub enum Request {
     DeleteApp {
         id: ComponentId,
     },
+    /// Les données propres d'une app (clé-valeur, base SQLite) : espace
+    /// utilisé, copies quotidiennes.
+    AppData {
+        app: ComponentId,
+    },
+    /// Efface les données propres d'une app. Audité (`app_data_cleared`).
+    AppDataClear {
+        app: ComponentId,
+    },
+    /// Remet les données d'une app telles qu'une copie quotidienne
+    /// (`snapshot`, l'`id` rendu par `app_data`). Audité.
+    AppDataRestore {
+        app: ComponentId,
+        snapshot: String,
+    },
     /// Pour le pont d'une fenêtre d'app : les droits accordés à l'app.
     AppSession {
         app: ComponentId,
@@ -831,6 +846,9 @@ impl Request {
             Request::ApproveApp { .. } => "approve_app",
             Request::RevokeApp { .. } => "revoke_app",
             Request::DeleteApp { .. } => "delete_app",
+            Request::AppData { .. } => "app_data",
+            Request::AppDataClear { .. } => "app_data_clear",
+            Request::AppDataRestore { .. } => "app_data_restore",
             Request::AppSession { .. } => "app_session",
             Request::AppTasks { .. } => "app_tasks",
             Request::AppHub { .. } => "app_hub",
@@ -903,6 +921,9 @@ impl Request {
             | Request::ApproveApp { .. }
             | Request::RevokeApp { .. }
             | Request::DeleteApp { .. }
+            | Request::AppData { .. }
+            | Request::AppDataClear { .. }
+            | Request::AppDataRestore { .. }
             | Request::AppSession { .. }
             | Request::AppTasks { .. }
             | Request::AppHub { .. }

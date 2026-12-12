@@ -177,6 +177,16 @@ export interface ComponentView {
   pending_update?: { version: string; added: string[]; capabilities: string[] };
 }
 
+/** Les données propres d'une app (clé-valeur, base SQLite), gardées par le
+ * cœur (`app_data`, crates/hubio-core/src/appdata.rs). Tailles en octets. */
+export interface AppData {
+  app: string;
+  kv: { bytes: number; keys?: number; quota: number };
+  db: { bytes: number; quota: number };
+  /** Copies quotidiennes, la plus récente d'abord (`date` : AAAA-MM-JJ). */
+  snapshots: { id: string; date: string }[];
+}
+
 /** Un paquet du Store : vérifié par le cœur (signature du registre ou de son éditeur). */
 export interface StorePackage {
   id: string;
@@ -491,6 +501,11 @@ export const core = {
   approveApp: (id: string) => call<AppInfo>("approve_app", { id }),
   revokeApp: (id: string) => call<AppInfo>("revoke_app", { id }),
   deleteApp: (id: string) => call<{ deleted: string }>("delete_app", { id }),
+  /** Les données propres d'une app : voir, effacer, restaurer une copie du jour. */
+  appData: (app: string) => call<AppData>("app_data", { app }),
+  clearAppData: (app: string) => call<AppData>("app_data_clear", { app }),
+  restoreAppData: (app: string, snapshot: string) =>
+    call<AppData>("app_data_restore", { app, snapshot }),
   /** Gérer les composants, les trois sortes (voir crates/hubio-core/src/components.rs). */
   componentsOverview: () => call<ComponentsOverview>("components_overview"),
   setComponentEnabled: (id: string, enabled: boolean) =>

@@ -64,6 +64,8 @@ plus, l'approbation reste ; sinon, elle redevient « à approuver ».
 | `tool:<id du composant>/<outil>:invoke` | appeler l'outil d'un composant WASM (ex. `tool:org.hubio.text-tools/text_stats:invoke`), plus les droits `fs` qu'il exige ; ses chemins sont aussi vérifiés contre le manifeste du composant |
 | `system:status:read` | batterie et réseau (`hubio://system/status`) |
 | `task:*:read` | les threads et leur état (`hubio://system/threads`, méthode `app_tasks`) |
+| `storage:kv:readwrite` | son clé-valeur à elle (`storage` du SDK), voir `docs/stockage.md` |
+| `storage:db:readwrite` | sa base SQLite à elle (`db` du SDK), voir `docs/stockage.md` |
 | `ui:window:open` | ouvrir sa fenêtre (ajouté d'office) |
 
 Rien d'autre : `app_create` refuse un droit de réseau, de modèle, de shell,

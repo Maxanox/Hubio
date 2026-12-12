@@ -99,6 +99,7 @@ impl Core {
     /// Oublie l'état d'un composant supprimé (un nouveau composant au même
     /// identifiant repart activé).
     pub(crate) fn forget_component_state(&mut self, id: &ComponentId) {
+        self.forget_app_data(id);
         if self.disabled.remove(id)
             && let Err(e) = self.save_components_state()
         {

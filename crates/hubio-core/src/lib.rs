@@ -9,6 +9,7 @@
 //!   tâches et leurs accords « dans ce hub » ;
 //! - [`recent`] : ce que l'utilisateur a ouvert dernièrement (page Home) ;
 //! - [`apps`] : les apps générées par les agents, et l'approbation de leurs droits ;
+//! - [`appdata`] : les données propres de chaque app (clé-valeur, base SQLite) ;
 //! - [`labels`] : étiquettes `private` / `untrusted`, durcissement, routage ;
 //! - [`models`] : le relais des appels de modèle vers `hubio-modeld` ;
 //! - [`audit`] : un journal en lignes JSON, chaîné par empreintes SHA-256 ;
@@ -20,6 +21,7 @@
 //! - [`server`] et [`client`] : le transport.
 
 pub mod agents;
+pub mod appdata;
 pub mod apps;
 pub mod audit;
 pub mod broker;

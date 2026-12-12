@@ -79,6 +79,12 @@ pub fn describe_capability(c: &Capability) -> String {
         ("system", "read") => "see the machine's status (battery, network)".into(),
         ("task", "read") => "see the threads and their state".into(),
         ("ui", "open") => "open its window".into(),
+        ("storage", "readwrite") if c.scope() == "kv" => {
+            "keep its own settings and state on this computer".into()
+        }
+        ("storage", "readwrite") if c.scope() == "db" => {
+            "keep its own database on this computer".into()
+        }
         ("web", "browse") => format!(
             "open the pages of {} and its subdomains; these pages load images, scripts, videos and frames from any https site",
             c.scope()
@@ -436,6 +442,8 @@ impl Core {
                 "tool:<component id>/<tool>:invoke": "call a component's tool (e.g. tool:org.hubio.text-tools/text_stats:invoke), with the fs rights it requires",
                 "system:status:read": "the SDK's battery and network stores",
                 "task:*:read": "the SDK's threads store",
+                "storage:kv:readwrite": "the app's own key-value store (hubio.storage: get, set, delete, list; JSON values, 64 KiB each, 10 MiB in all)",
+                "storage:db:readwrite": "the app's own SQLite database (hubio.db: query, exec, batch; one statement per call, batch = one transaction; no ATTACH/BEGIN; FTS5 allowed; 200 MiB)",
             },
             "apps": apps,
         })
@@ -557,6 +565,7 @@ impl Core {
                 ("ui", "open") if c.to_string() == WINDOW => {}
                 ("system", "read") if c.scope() == "status" => {}
                 ("task", "read") if c.scope() == "*" => {}
+                ("storage", "readwrite") if matches!(c.scope(), "kv" | "db") => {}
                 ("fs", "read" | "list" | "write" | "move" | "delete") => {
                     hubio_tools::HomePath::parse(c.scope())
                         .map_err(|e| anyhow::anyhow!("{c} : {e}"))?;
@@ -580,7 +589,7 @@ impl Core {
                     );
                 }
                 _ => anyhow::bail!(
-                    "{c}: an app can't ask for this right (allowed: fs:~/…:list|read|write|move|delete, tool:<component id>/<tool>:invoke, system:status:read, task:*:read)"
+                    "{c}: an app can't ask for this right (allowed: fs:~/…:list|read|write|move|delete, tool:<component id>/<tool>:invoke, system:status:read, task:*:read, storage:kv:readwrite, storage:db:readwrite)"
                 ),
             }
         }

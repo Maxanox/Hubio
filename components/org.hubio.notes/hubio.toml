@@ -19,6 +19,9 @@ capabilities = [
   "fs:~/Documents/Notes:read",
   "fs:~/Documents/Notes:write",
   "fs:~/Documents/Notes:delete",
+  # Ses réglages à elle (dernière note ouverte, sections repliées), gardés
+  # par le cœur à part (docs/stockage.md). Les notes restent des fichiers.
+  "storage:kv:readwrite",
 ]
 provides = []
 

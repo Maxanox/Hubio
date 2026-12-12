@@ -187,6 +187,12 @@ tiré du titre) et enregistre les suivantes avec `fs_save`.
 Les apps n'ont ni plan, ni délégation, ni shell : ce sont des outils
 d'agents.
 
+Pour son propre état (pas les documents), une app déclare
+`storage:kv:readwrite` ou `storage:db:readwrite` et a un clé-valeur ou une
+base SQLite à elle, gardés par le cœur : voir `docs/stockage.md`. Notes y
+garde la dernière note ouverte et les sections repliées
+(`hubio.storage.get` / `set`).
+
 ## 4. Ce que fait le cœur
 
 Le pont de la fenêtre (`crates/hubio-shell/src/bridge.rs`) traduit

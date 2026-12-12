@@ -11,6 +11,7 @@
 	import { onMount } from 'svelte';
 	import {
 		core,
+		type AppData,
 		type ComponentView,
 		type ComponentsOverview,
 		type Origin,
@@ -60,6 +61,10 @@
 	let message = $state('');
 	let confirmer = $state(false);
 	let occupe = $state(false);
+	// Les données propres de l'app choisie (clé-valeur, base), et la
+	// confirmation avant de les effacer.
+	let donnees = $state<AppData | null>(null);
+	let effacer = $state(false);
 
 	const detail = $derived(vue?.components.find((c) => c.id === choisi) ?? null);
 	const groupes = $derived(
@@ -74,6 +79,42 @@
 				)
 		}))
 	);
+	$effect(() => {
+		const c = detail;
+		donnees = null;
+		effacer = false;
+		if (c?.kind === 'app') {
+			core.appData(c.id).then(
+				(d) => {
+					if (choisi === c.id) donnees = d;
+				},
+				() => {}
+			);
+		}
+	});
+
+	const taille = (n: number) =>
+		n < 1024
+			? `${n} B`
+			: n < 1024 * 1024
+				? `${Math.round(n / 1024)} KiB`
+				: `${(n / (1024 * 1024)).toFixed(1)} MiB`;
+
+	async function surDonnees(f: () => Promise<AppData>, ok: string) {
+		occupe = true;
+		erreur = '';
+		message = '';
+		try {
+			donnees = await f();
+			message = ok;
+		} catch (e) {
+			erreur = (e as Error).message;
+		} finally {
+			occupe = false;
+			effacer = false;
+		}
+	}
+
 	const ordre = (o: Origin) => (o === 'user' ? 0 : o === 'external' ? 1 : 2);
 
 	// Servo 0.8 refuse de réécrire une adresse hubio:// : sans gravité.
@@ -372,6 +413,50 @@
 						</dd>
 						<dt>Provides</dt>
 						<dd class="hb-mono">{c.provides.join(', ') || '—'}</dd>
+						{#if c.kind === 'app' && donnees}
+							<dt>Its data</dt>
+							<dd class="flex flex-col gap-1.5">
+								<span
+									>Settings and state: {taille(donnees.kv.bytes)} of {taille(donnees.kv.quota)} ·
+									Database: {taille(donnees.db.bytes)} of {taille(donnees.db.quota)}</span
+								>
+								<span class="hb-hint"
+									>Kept by Hubio for this app only, apart from your files. A copy is saved each day, for
+									7 days.</span
+								>
+								{#if donnees.snapshots.length}
+									<span class="flex flex-wrap items-center gap-1">
+										<span class="hb-hint">Restore as it was on</span>
+										{#each donnees.snapshots as s (s.id)}
+											<button
+												class="hb-btn quiet"
+												disabled={occupe}
+												onclick={() =>
+													surDonnees(
+														() => core.restoreAppData(c.id, s.id),
+														`${c.name}'s data is back as it was on ${s.date}.`
+													)}>{s.date}</button
+											>
+										{/each}
+									</span>
+								{/if}
+								{#if donnees.kv.bytes || donnees.db.bytes || donnees.snapshots.length}
+									<span>
+										<button
+											class={['hb-btn', effacer ? 'danger' : 'quiet']}
+											disabled={occupe}
+											onclick={() =>
+												effacer
+													? surDonnees(() => core.clearAppData(c.id), `${c.name}'s data is cleared.`)
+													: (effacer = true)}
+										>
+											<Trash2Icon size={14} />
+											{effacer ? 'Confirm: clear its data and copies' : 'Clear its data'}
+										</button>
+									</span>
+								{/if}
+							</dd>
+						{/if}
 					</dl>
 					{#if c.kind === 'app' && c.state === 'pending'}
 						<p class="hb-hint">Until you approve its rights, the app reads and changes nothing.</p>
