@@ -39,7 +39,19 @@ message and call it once more.
   `tool:org.hubio.text-tools/text_stats:invoke`), plus the `fs` rights the
   tool requires on the files it reads or writes;
 - `system:status:read`: battery and network;
-- `task:*:read`: the agents' threads and their state.
+- `task:*:read`: the agents' threads and their state;
+- `storage:kv:readwrite`: the app's own key-value store, kept by Hubio
+  (settings, last view, small state): `storage.get(key, fallback)`,
+  `storage.set(key, value)` (JSON, 64 KiB each), `storage.list(prefix)`,
+  `persisted(key, initial)` (a store that saves itself);
+- `storage:db:readwrite`: the app's own SQLite database (structured data the
+  user doesn't need as files): `db.migrate([[...sql], ...])`,
+  `db.query(sql, params)` → rows as objects, `db.exec(sql, params)`,
+  `db.batch([{sql, params}])` (one transaction). One statement per call, no
+  BEGIN/ATTACH, FTS5 allowed.
+
+Documents the user would open elsewhere or hand to an agent (notes, lists to
+share) stay files; the app's own state goes in `storage` or `db`.
 
 No network, no model, no shell, no delegation. The time needs no right. Ask
 for the most precise folder possible (`~/Documents/Notes`, not `~`) and only
@@ -58,7 +70,7 @@ Load it as a module, and the theme as CSS:
 ```
 
 ```js
-import { clock, battery, network, threads, tool, call, readText,
+import { clock, battery, network, threads, tool, call, readText, storage, persisted, db,
          list, text, bind, h, tabs, toggle, search, filter, derived,
          format } from "hubio://sdk/hubio.js";
 ```

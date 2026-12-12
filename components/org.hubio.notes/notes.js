@@ -40,6 +40,16 @@ const etat = {
   hubs: [], // ouverte seule : [{ id, name, members }], les plus récents d'abord
 };
 
+/** Réglages gardés par le cœur (hubio.storage) : la dernière note ouverte
+ *  (par hub, ou « all » ouverte seule) et les sections repliées. */
+const REGLAGES = {
+  derniere: `last-note/${HUB || "all"}`,
+  repliees: "collapsed-groups",
+};
+/** Sections repliées : id du hub, ou « none » pour « Not in a hub ». */
+let repliees = new Set();
+const garder = (cle, valeur) => hubio.storage.set(cle, valeur).catch(() => {});
+
 /** Ouverte seule : les hubs dont une note porte l'étiquette. */
 const hubsDe = (path) => etat.hubs.filter((h) => h.members.some((m) => m.target === path));
 
@@ -161,6 +171,10 @@ async function rafraichir() {
   else if (premier && SEULE) {
     ui.vide.querySelector("h2").textContent = "This note is gone";
     afficherNote();
+  } else if (premier && !etat.ouverte) {
+    // On reprend là où on en était.
+    const derniere = await hubio.storage.get(REGLAGES.derniere);
+    if (derniere && notes.has(derniere)) await ouvrir(derniere);
   }
   if (change || premier) afficherListe();
 }
@@ -213,21 +227,32 @@ function afficherListe() {
   if (!HUB && etat.hubs.some((h) => visibles.some((n) => hubsDe(n.path).includes(h)))) {
     for (const h of etat.hubs) {
       const siennes = visibles.filter((n) => hubsDe(n.path).includes(h));
-      if (siennes.length) groupes.push({ titre: h.name, notes: siennes });
+      if (siennes.length) groupes.push({ id: h.id, titre: h.name, notes: siennes });
     }
     const sans = visibles.filter((n) => !hubsDe(n.path).length);
-    if (sans.length) groupes.push({ titre: "Not in a hub", notes: sans });
+    if (sans.length) groupes.push({ id: "none", titre: "Not in a hub", notes: sans });
   } else {
     groupes.push({ titre: null, notes: visibles });
   }
   for (const g of groupes) {
+    // Une section se replie (sauf pendant une recherche, qui montre tout).
+    const repliee = Boolean(g.titre) && !filtre && repliees.has(g.id);
     if (g.titre) {
-      const h = document.createElement("div");
+      const h = document.createElement("button");
+      h.type = "button";
       h.className = "groupe";
-      h.textContent = g.titre;
+      h.setAttribute("aria-expanded", String(!repliee));
+      h.textContent = `${repliee ? "▸" : "▾"} ${g.titre}`;
+      if (repliee) h.textContent += ` (${g.notes.length})`;
+      h.addEventListener("click", () => {
+        if (repliees.has(g.id)) repliees.delete(g.id);
+        else repliees.add(g.id);
+        garder(REGLAGES.repliees, [...repliees]);
+        afficherListe();
+      });
       ui.liste.appendChild(h);
     }
-    for (const n of g.notes) ui.liste.appendChild(elementDe(n));
+    if (!repliee) for (const n of g.notes) ui.liste.appendChild(elementDe(n));
   }
   if (!visibles.length) {
     const p = document.createElement("div");
@@ -293,6 +318,7 @@ async function ouvrir(path) {
   Object.assign(etat, {
     courante: path, ouverte: true, edition: false, brouillon: note.content, modifiee: false,
   });
+  if (!SEULE) garder(REGLAGES.derniere, path);
   afficherListe();
   afficherNote();
 }
@@ -310,6 +336,7 @@ async function nouvelle() {
 
 function fermer() {
   Object.assign(etat, { courante: null, ouverte: false, edition: false, brouillon: "", modifiee: false });
+  if (!SEULE) garder(REGLAGES.derniere, null);
   afficherListe();
   afficherNote();
 }
@@ -471,7 +498,10 @@ if (SEULE) document.body.classList.add("seule");
 if (HUB) document.body.classList.add("dans-un-hub");
 afficherListe();
 afficherNote();
-boucle();
+hubio.storage.get(REGLAGES.repliees, []).then((ids) => {
+  repliees = new Set(Array.isArray(ids) ? ids : []);
+  boucle();
+});
 direBoite();
 window.addEventListener("resize", direBoite);
 setInterval(direBoite, 2000);

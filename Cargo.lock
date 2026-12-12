@@ -2844,6 +2844,7 @@ dependencies = [
  "hubio-registry",
  "hubio-tools",
  "hubio-wasm",
+ "rusqlite",
  "rustix 1.1.6",
  "semver",
  "serde",

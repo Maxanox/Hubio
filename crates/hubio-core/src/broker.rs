@@ -216,6 +216,11 @@ impl Core {
             "{app} is not an app"
         );
         anyhow::ensure!(self.is_enabled(app), "the app {app} is disabled");
+        // Ses propres données (clé-valeur, SQLite) : `appdata.rs`, aussi
+        // dans la vue d'un hub (c'est l'état de l'app, pas une ressource).
+        if crate::appdata::is_storage_tool(name) {
+            return self.app_storage(app, name, arguments);
+        }
         // Une app générée n'a que les droits que l'utilisateur a approuvés
         // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
         let declared = self.app_granted(app);

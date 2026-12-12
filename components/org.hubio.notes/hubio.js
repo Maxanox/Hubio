@@ -15,6 +15,7 @@
 // Outils : fs_list, fs_stat, fs_read, fs_search, fs_write (crée, n'écrase
 // jamais), fs_save (crée ou remplace, garde la version précédente),
 // fs_mkdir, fs_move, fs_trash (corbeille, réversible).
+// Données propres de l'app (droit storage:kv:readwrite) : hubio.storage.
 "use strict";
 
 window.hubio = {
@@ -29,6 +30,22 @@ window.hubio = {
     }
     if (!answer.ok) throw new Error(answer.error || "unknown error");
     return answer.result;
+  },
+
+  /** Le clé-valeur de l'app, gardé par le cœur (réglages, état) : valeurs
+   *  JSON. Une erreur (droit absent…) rend `fallback` en lecture. */
+  storage: {
+    async get(key, fallback = null) {
+      try {
+        const r = await window.hubio.call("storage_get", { key });
+        return r.found ? r.value : fallback;
+      } catch {
+        return fallback;
+      }
+    },
+    set(key, value) {
+      return window.hubio.call("storage_set", { key, value });
+    },
   },
 
   /** Le hub dont l'app est la vue : { id, name, opens, members }, ou null

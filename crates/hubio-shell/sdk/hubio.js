@@ -6,7 +6,8 @@
 // que le pont du shell relaie au cœur au nom de l'app, et que le cœur vérifie
 // contre les droits accordés à l'app :
 //
-//   hubio://api/<outil>?params=<JSON>   un outil de fichiers (fs_list, fs_read…)
+//   hubio://api/<outil>?params=<JSON>   un outil de fichiers (fs_list, fs_read…),
+//                                       ou des données de l'app (storage.*, db.*)
 //   hubio://system/status               batterie et réseau  (system:status:read)
 //   hubio://system/threads              les threads          (task:*:read)
 //
@@ -127,6 +128,84 @@ export async function readText(path) {
     offset = part.next_offset;
   }
 }
+
+// ------------------------------------------------ Données propres de l'app
+//
+// Gardées par le cœur, à part pour chaque app, hors du dossier personnel :
+// réglages, état, index, données structurées. Les documents de
+// l'utilisateur restent des fichiers (fs_*). Une copie par jour est gardée
+// 7 jours ; l'utilisateur peut la restaurer ou tout effacer (Components).
+
+/** Clé-valeur de l'app (droit storage:kv:readwrite). Valeurs JSON, 64 Kio
+ *  chacune, 10 Mio en tout. */
+export const storage = {
+  /** La valeur de `key`, ou `fallback` si elle n'existe pas. */
+  async get(key, fallback = null) {
+    const r = await call("storage_get", { key });
+    return r.found ? r.value : fallback;
+  },
+  /** Enregistre `value` (null efface la clé). */
+  set(key, value) {
+    return call("storage_set", { key, value });
+  },
+  delete(key) {
+    return call("storage_delete", { key });
+  },
+  /** Les clés qui commencent par `prefix` ; avec `values`, [{ key, value }]. */
+  async list(prefix = "", { values = false } = {}) {
+    const r = await call("storage_list", { prefix, values });
+    return values ? r.entries : r.keys;
+  },
+  /** { bytes, keys, quota } */
+  usage() {
+    return call("storage_usage", {});
+  },
+};
+
+/** Store Svelte gardé dans le clé-valeur : vaut `initial` le temps de la
+ *  lecture, puis la valeur gardée ; `set` enregistre. */
+export function persisted(key, initial) {
+  const store = writable(initial);
+  storage.get(key, initial).then((v) => store.set(v), () => {});
+  return {
+    subscribe: store.subscribe,
+    set(value) {
+      store.set(value);
+      return storage.set(key, value);
+    },
+    update(fn) {
+      return this.set(fn(get(store)));
+    },
+  };
+}
+
+/** Base SQLite de l'app (droit storage:db:readwrite). Une instruction par
+ *  appel, paramètres `?1`, `?2`… ; pas d'ATTACH ni de BEGIN (batch fait la
+ *  transaction) ; FTS5 permis ; 200 Mio. */
+export const db = {
+  /** Lit : [{ colonne: valeur }] (1000 lignes au plus). */
+  async query(sql, params = []) {
+    const r = await call("db_query", { sql, params });
+    return r.rows.map((row) => Object.fromEntries(r.columns.map((c, i) => [c, row[i]])));
+  },
+  /** Écrit : { changes, last_insert_id }. */
+  exec(sql, params = []) {
+    return call("db_exec", { sql, params });
+  },
+  /** Plusieurs instructions [{ sql, params }] dans une transaction : tout
+   *  ou rien. */
+  batch(statements) {
+    return call("db_batch", { statements });
+  },
+  /** Migrations : `steps[i]` (tableau d'instructions SQL) amène le schéma de
+   *  la version i à i + 1 (PRAGMA user_version). */
+  async migrate(steps) {
+    const [{ user_version: from }] = await this.query("PRAGMA user_version");
+    for (let v = from; v < steps.length; v++) {
+      await this.batch([...steps[v].map((sql) => ({ sql })), { sql: `PRAGMA user_version = ${v + 1}` }]);
+    }
+  },
+};
 
 /** Store de données rafraîchi toutes les `every` ms (0 : une seule fois).
  *  Vaut { loading, data, error } ; `.refresh()` relance la lecture. */

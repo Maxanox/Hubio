@@ -460,6 +460,18 @@ avant le prototype ».
     chat dans la carte, le même que celui de Hubio (décision 31). Le
     chemin du raccourci : compositeur → shell → `window.__hubioAsk()`.
 
+35. **Les données propres des apps : clé-valeur et SQLite gardés par le
+    cœur** (demandé par Maxence le 12 décembre 2026 : « ok fait avec SQLite
+    alors. go »). Une app déclare `storage:kv:readwrite` et/ou
+    `storage:db:readwrite` ; le cœur lui ouvre `kv.db` et `app.db` dans
+    `<state>/appdata/<id>/`, hors de `~`, sans question à l'utilisateur
+    (c'est son seul espace), avec quotas, authorizer SQLite, une copie par
+    jour gardée 7 jours, restauration et effacement depuis Components.
+    Moteur unique SQLite (rusqlite, compilé avec le cœur) pour le clé-valeur
+    comme pour la base : une seule façon de sauvegarder et de compter.
+    Les documents restent des fichiers ; le stockage du moteur est coupé
+    dans les apps. Voir `docs/stockage.md`.
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

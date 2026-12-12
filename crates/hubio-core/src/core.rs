@@ -308,6 +308,8 @@ pub struct Core {
     pub(crate) sandbox_spec: Option<String>,
     /// Les droits approuvés des apps générées.
     pub(crate) app_grants: crate::apps::AppGrants,
+    /// Les données propres des apps (clé-valeur, SQLite) : `appdata.rs`.
+    pub(crate) appdata: crate::appdata::AppData,
     pub(crate) policy: Policy,
     /// Étiquettes des chemins : règles et fichiers écrits par les tâches.
     pub(crate) labels: LabelRules,
@@ -396,6 +398,7 @@ impl Core {
             home_dir: None,
             sandbox_spec: None,
             app_grants: Default::default(),
+            appdata: Default::default(),
             labels: LabelRules::new(policy.labels.clone()),
             policy,
             audit,
@@ -437,6 +440,7 @@ impl Core {
         self.load_hubs(dir.as_ref());
         self.load_recent(dir.as_ref());
         self.load_home(dir.as_ref());
+        self.load_appdata(dir.as_ref());
         let (journal, replay) = Journal::open(dir, retention)?;
         self.journal = journal;
         self.seq = journal::last_seq(&replay.events);
@@ -1455,6 +1459,11 @@ impl Core {
             Request::ApproveApp { id } => Response::ok(self.approve_app(peer, id)?),
             Request::RevokeApp { id } => Response::ok(self.revoke_app(peer, id)?),
             Request::DeleteApp { id } => Response::ok(self.delete_app(peer, id)?),
+            Request::AppData { app } => Response::ok(self.app_data(&app)?),
+            Request::AppDataClear { app } => Response::ok(self.app_data_clear(peer, &app)?),
+            Request::AppDataRestore { app, snapshot } => {
+                Response::ok(self.app_data_restore(peer, &app, &snapshot)?)
+            }
             Request::AppSession { app } => Response::ok(self.app_session(&app)?),
             Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
             Request::AppHub { app, hub } => Response::ok(self.app_hub(&app, &hub)?),
