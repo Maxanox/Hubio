@@ -6,20 +6,50 @@
 // blocs de code (```), citations (>), listes à puces et numérotées, cases à
 // cocher (- [ ] / - [x]), liens (affichés, jamais suivis : la fenêtre d'une
 // app ne quitte pas ses fichiers), lignes horizontales (---) et tableaux
-// simples (| a | b |).
+// simples (| a | b |), formules mathématiques en LaTeX ($…$ et \(…\) dans
+// une ligne, $$…$$ et \[…\] en bloc), rendues par KaTeX quand le thème le
+// fournit (hubio://theme/katex/), sinon laissées en source.
 "use strict";
 
 window.markdown = (() => {
   const escape = (s) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-  // Mise en forme d'une ligne, sur du texte déjà échappé.
+  // Une formule en HTML. KaTeX échappe lui-même la source ; une formule
+  // invalide reste lisible (en rouge, par throwOnError: false).
+  function math(tex, display) {
+    if (window.katex) {
+      try {
+        return window.katex.renderToString(tex, {
+            displayMode: display,
+            output: "html",
+            throwOnError: false,
+          });
+      } catch (_) {
+        // Repli sur la source, plus bas.
+      }
+    }
+    const src = escape(display ? `$$${tex}$$` : `$${tex}$`);
+    return display ? `<pre class="math"><code>${src}</code></pre>` : `<code class="math">${src}</code>`;
+  }
+
+  // Une formule dans la ligne : \(…\), ou $…$ sans espace juste à
+  // l'intérieur ni chiffre juste après (« 5 $ et 10 $ » reste du texte).
+  const INLINE_MATH = /\\\((.+?)\\\)|\$(?!\s)((?:\\\$|[^$])+?)(?<!\s)\$(?!\d)/g;
+
+  // Mise en forme d'une ligne. Le code et les formules sont mis de côté
+  // avant d'échapper le reste : ni l'un ni l'autre n'est mis en forme.
   function inline(text) {
     const codes = [];
-    let s = escape(text).replace(/`([^`]+)`/g, (_, c) => {
-      codes.push(c);
+    const keep = (html) => {
+      codes.push(html);
       return `\u0000${codes.length - 1}\u0000`;
-    });
+    };
+    let s = escape(
+      text
+        .replace(/`([^`]+)`/g, (_, c) => keep(`<code>${escape(c)}</code>`))
+        .replace(INLINE_MATH, (_, a, b) => keep(math(a ?? b, false))),
+    );
     s = s
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/__([^_]+)__/g, "<strong>$1</strong>")
@@ -27,7 +57,7 @@ window.markdown = (() => {
       .replace(/(^|[^\w])_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>")
       .replace(/~~([^~]+)~~/g, "<del>$1</del>")
       .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<span class="lien" title="$2">$1</span>');
-    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
+    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[i]);
   }
 
   const cells = (line) =>
@@ -55,6 +85,20 @@ window.markdown = (() => {
       if (!line.trim()) {
         i++;
         continue;
+      }
+      // Une formule en bloc : $$…$$ ou \[…\], sur une ou plusieurs lignes.
+      const bloc = /^\s*(\$\$|\\\[)/.exec(line);
+      if (bloc) {
+        const fin = bloc[1] === "$$" ? "$$" : "\\]";
+        let tex = line.trim().slice(2);
+        let j = i;
+        while (!tex.trimEnd().endsWith(fin) && j + 1 < lines.length) tex += "\n" + lines[++j];
+        if (tex.trimEnd().endsWith(fin)) {
+          out.push(`<div class="math-bloc">${math(tex.trimEnd().slice(0, -2).trim(), true)}</div>`);
+          i = j + 1;
+          continue;
+        }
+        // Sans fin, la ligne reste du texte.
       }
       const titre = /^(#{1,6})\s+(.*)$/.exec(line);
       if (titre) {
@@ -116,7 +160,7 @@ window.markdown = (() => {
       while (
         i < lines.length &&
         lines[i].trim() &&
-        !/^(#{1,6}\s|\s*```|\s*>|\s*([-*+]|\d+[.)])\s+)/.test(lines[i])
+        !/^(#{1,6}\s|\s*```|\s*>|\s*([-*+]|\d+[.)])\s+|\s*(\$\$|\\\[))/.test(lines[i])
       ) {
         para.push(inline(lines[i++]));
       }
@@ -143,12 +187,38 @@ window.markdown = (() => {
   /** Un court extrait lisible, sans la syntaxe Markdown. */
   function excerpt(source) {
     return source
+      .replace(/^\s*(\$\$|\\\[)[\s\S]*?(\$\$|\\\])\s*$/gm, "") // formules en bloc
       .split("\n")
       .filter((l) => l.trim() && !/^#{1,6}\s/.test(l) && !/^\s*(```|[-*_]{3,}\s*$|\|)/.test(l))
-      .map((l) => l.replace(/^\s*([-*+>]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "").replace(/[*_`#]/g, ""))
+      .map((l) => l.replace(/^\s*([-*+>]|\d+[.)])\s+(\[[ xX]\]\s+)?/, "").replace(/[*_`#$]/g, ""))
       .join(" ")
       .slice(0, 120);
   }
 
-  return { render, toggleTask, title, excerpt };
+  /**
+   * Après la mise en page, prépare les SVG de KaTeX (trait des racines,
+   * flèches, grandes accolades) pour Servo, qui les dessine à part, sans la
+   * feuille de style de la page. Même code que fixMath dans
+   * ui/src/lib/components/Reponse.svelte.
+   * - Couleur du texte en attribut : leur `fill: currentColor` n'y arrive pas
+   *   (le trait sortirait noir).
+   * - Tailles en `em` en pixels, et largeur ramenée à celle de leur boîte :
+   *   KaTeX les fait larges de 400em, rognées par leur boîte ; Servo réduit
+   *   une image aussi large et le symbole de la racine disparaît.
+   */
+  function fixMath(root) {
+    for (const svg of root.querySelectorAll(".katex svg")) {
+      const box = svg.parentElement;
+      const style = getComputedStyle(box);
+      svg.setAttribute("fill", style.color);
+      const em = parseFloat(style.fontSize);
+      const height = /^([\d.]+)em$/.exec(svg.getAttribute("height") || "");
+      if (height) svg.setAttribute("height", `${Number(height[1]) * em}px`);
+      if (/em$/.test(svg.getAttribute("width") || "") && box.offsetWidth > 0) {
+        svg.setAttribute("width", `${Math.ceil(box.offsetWidth)}px`);
+      }
+    }
+  }
+
+  return { render, toggleTask, title, excerpt, fixMath };
 })();

@@ -270,6 +270,7 @@ function afficherNote() {
     ui.apercu.innerHTML =
       markdown.render(etat.brouillon) ||
       '<p class="discret">Empty note. Click “Edit” to write.</p>';
+    markdown.fixMath(ui.apercu);
   }
 }
 
