@@ -645,6 +645,15 @@ pub enum Request {
         cloud: Option<crate::model::CloudUpdate>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limits: Option<crate::model::Limits>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        history: Option<crate::model::History>,
+    },
+    /// Cherche dans le texte des conversations (demandes et réponses) : une
+    /// entrée par conversation, avec un extrait (index du cœur, FTS5).
+    Search {
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<usize>,
     },
     /// Vérifie le modèle dans le nuage par un tout petit appel.
     TestCloud,
@@ -856,6 +865,7 @@ impl Request {
             Request::AppUntagNote { .. } => "app_untag_note",
             Request::GetSettings => "get_settings",
             Request::SetSettings { .. } => "set_settings",
+            Request::Search { .. } => "search",
             Request::TestCloud => "test_cloud",
             Request::ListHubs { .. } => "list_hubs",
             Request::GetHub { .. } => "get_hub",
@@ -931,6 +941,7 @@ impl Request {
             | Request::AppUntagNote { .. }
             | Request::GetSettings
             | Request::SetSettings { .. }
+            | Request::Search { .. }
             | Request::TestCloud
             | Request::ListHubs { .. }
             | Request::GetHub { .. }

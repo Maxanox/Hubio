@@ -7,6 +7,7 @@
 //! - [`broker`] : le courtier, qui exécute les outils des agents ;
 //! - [`hubs`] : les hubs (lieux de travail), leurs membres, leurs
 //!   tâches et leurs accords « dans ce hub » ;
+//! - [`index`] : l'index de recherche des conversations (SQLite FTS5) ;
 //! - [`recent`] : ce que l'utilisateur a ouvert dernièrement (page Home) ;
 //! - [`apps`] : les apps générées par les agents, et l'approbation de leurs droits ;
 //! - [`appdata`] : les données propres de chaque app (clé-valeur, base SQLite) ;
@@ -31,6 +32,7 @@ pub mod core;
 pub mod home;
 pub mod hubs;
 pub mod identity;
+pub mod index;
 pub mod journal;
 pub mod labels;
 pub mod models;

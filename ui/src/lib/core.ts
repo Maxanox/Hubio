@@ -385,10 +385,29 @@ export interface Settings {
   interface: InterfacePreferences;
   limits: Limits;
   limits_default: Limits;
+  /** Combien de jours on garde le texte des conversations (0 : toujours). */
+  history: { keep_days: number };
   /** Les réglages sont gardés sur disque (hubiod --state). */
   saved: boolean;
   cloud: CloudStatus | null;
   cloud_error: string | null;
+}
+
+/** Une conversation où l'on trouve ce qu'on cherche (`search`). */
+export interface SearchHit {
+  /** Le thread, ou null pour la conversation avec Hubio. */
+  thread: number | null;
+  /** Le tour où le texte a été trouvé. */
+  task: number;
+  /** De quoi parle le thread (sa première demande). */
+  about: string | null;
+  agent: string | null;
+  agent_name: string | null;
+  hub: string | null;
+  /** Qui a écrit le texte trouvé : toi, Hubio (une tâche qu'il confie) ou l'agent (sa réponse). */
+  from: "user" | "hubio" | "agent";
+  snippet: string;
+  ts_ms: number;
 }
 
 /** Changer le fournisseur dans le nuage. `api_key` absente : garder la clé. */
@@ -529,6 +548,7 @@ export const core = {
     interface?: InterfacePreferences;
     cloud?: CloudUpdate;
     limits?: Limits;
+    history?: { keep_days: number };
   }) => {
     try {
       return await call<Settings>("set_settings", change);
@@ -539,6 +559,8 @@ export const core = {
       if (change.cloud?.api_key) performance.clearResourceTimings?.();
     }
   },
+  /** Cherche dans le texte des conversations (index du cœur, crates/hubio-core/src/index.rs). */
+  search: (query: string, limit = 8) => call<SearchHit[]>("search", { query, limit }),
   testCloud: () =>
     call<{ model: string; text: string; tokens: number }>("test_cloud"),
 };

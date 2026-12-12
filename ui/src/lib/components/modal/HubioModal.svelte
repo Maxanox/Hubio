@@ -10,7 +10,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { core, shell, type AppInfo, type RecentUse } from '#lib';
+	import { core, shell, type AppInfo, type RecentUse, type SearchHit } from '#lib';
 	import { hubs, type Hub, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
 	import { session, enFile } from '#lib/session.svelte.js';
@@ -188,6 +188,27 @@
 	let complets: Hub[] = $state([]);
 	let apps: AppInfo[] = $state(memo.apps);
 	let recents: RecentUse[] = $state([]);
+	// Le texte des conversations, cherché par le cœur un court instant après
+	// la frappe.
+	let trouves: SearchHit[] = $state([]);
+	$effect(() => {
+		const q = requete.trim();
+		if (q.length < 2) {
+			trouves = [];
+			return;
+		}
+		// Les résultats d'avant ne restent pas sous une autre recherche.
+		trouves = [];
+		const minuterie = setTimeout(() => {
+			core.search(q).then(
+				(t) => {
+					if (requete.trim() === q) trouves = t;
+				},
+				() => {}
+			);
+		}, 180);
+		return () => clearTimeout(minuterie);
+	});
 
 	function charger() {
 		hubs.list().then(
@@ -222,6 +243,7 @@
 			apps,
 			recents,
 			threads: session.threads,
+			trouves,
 			// La dernière demande de l'utilisateur : un réveil par un thread n'en est pas une.
 			derniere: session.exchanges.findLast((e) => !e.wake)?.task.description,
 			attentes,

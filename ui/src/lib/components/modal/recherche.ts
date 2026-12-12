@@ -3,7 +3,7 @@
 // en tapant, ce qui correspond, la page à l'écran d'abord. Pur : le modal
 // fournit les données et sait ouvrir chaque chose.
 
-import type { AppInfo, RecentUse, Task } from '#lib';
+import type { AppInfo, RecentUse, SearchHit, Task } from '#lib';
 import type { Hub, HubSummary } from '#lib/hubs.js';
 import type { Ici } from '#lib/ici.js';
 
@@ -40,6 +40,8 @@ export interface Donnees {
 	apps: AppInfo[];
 	recents: RecentUse[];
 	threads: Task[];
+	/** Ce que l'index du cœur trouve dans le texte des conversations. */
+	trouves?: SearchHit[];
 	/** Il y a une conversation avec Hubio à reprendre : sa dernière demande. */
 	derniere?: string;
 	/** Accords en attente par hub. */
@@ -229,6 +231,33 @@ export function grouper(d: Donnees): Groupe[] {
 				quoi: 'Thread',
 				id: t.agent
 			}))
+	);
+	// Dans le texte des conversations (demandes et réponses) : ce qui n'est
+	// pas déjà sorti par son titre.
+	const dejaLa = new Set(groupes.flatMap((g) => g.resultats.map((r) => r.cle)));
+	ajouter(
+		'In conversations',
+		(d.trouves ?? [])
+			.map(
+				(t): Resultat =>
+					t.thread === null
+						? {
+								cle: 'found:hubio',
+								sorte: 'conversation',
+								titre: 'Conversation with Hubio',
+								sous: `${t.from === 'user' ? 'You' : 'Hubio'}: “${t.snippet}”`,
+								quoi: 'Continue'
+							}
+						: {
+								cle: 'thread:' + t.thread,
+								sorte: 'thread',
+								titre: t.about ?? 'Thread',
+								sous: `${t.from === 'user' ? 'You' : t.from === 'hubio' ? 'Hubio' : (t.agent_name ?? 'Agent')}: “${t.snippet}”`,
+								quoi: 'Thread',
+								id: t.agent ?? undefined
+							}
+			)
+			.filter((r) => !dejaLa.has(r.cle))
 	);
 	return groupes;
 }

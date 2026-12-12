@@ -106,5 +106,47 @@ et `hubio.storage.set`.
   besoin.
 - Exporter les données d'une app ; les inclure dans une sauvegarde du
   système.
-- La base du cœur lui-même (hubs, Home, index des threads et de l'activité
-  pour la recherche) : lot suivant.
+- Chercher dans l'activité (l'audit) depuis Super+K.
+
+# Stockage du cœur
+
+Le cœur garde son état en fichiers sous `<state>` (`/var/lib/hubio`, 0700) :
+
+| Donnée | Où | Forme |
+|---|---|---|
+| Tâches, threads, demandes, accords | `tasks/<id>/journal.jsonl` | journal d'événements, **source de vérité**, rejoué au démarrage |
+| Texte des demandes, réponses, résultats d'outils | `blobs/` | blocs chiffrés (XChaCha20-Poly1305), effacés après la durée de Settings › Privacy |
+| Recherche dans les conversations | `index.db` | SQLite FTS5, **une vue** du journal (décision 36) |
+| Activité | `audit.jsonl` | lignes chaînées par SHA-256, gardées à part |
+| Hubs, Home, récents, composants, réglages | `hubs.json`, `home.json`, `recent.json`, `components.json`, `settings.json` | petits fichiers réécrits d'un coup |
+| Données des apps | `appdata/<id>/` | SQLite par app (plus haut) |
+
+## L'index de recherche (`crates/hubio-core/src/index.rs`)
+
+- Chaque demande (`task_created`) et chaque réponse (`task_completed`) est
+  ajoutée à `index.db` au moment où le cœur l'écrit au journal. L'index
+  garde le numéro du dernier événement lu : au démarrage, il lit ce qui
+  manque ; perdu ou d'une autre version, il se refait depuis le journal.
+- `search {query, limit}` (audience utilisateur) : une entrée par
+  conversation (la conversation avec Hubio, ou un thread), avec un extrait.
+  Mots cherchés comme préfixes, sans accents ni casse ; rien de ce qu'on
+  tape n'est pris pour un opérateur FTS5. Super+K le montre sous « In
+  conversations ». Aucun agent n'y a accès.
+- Le texte indexé est en clair dans `index.db` (lisible du seul compte du
+  cœur), alors que les blocs du journal sont chiffrés. Le chiffrer
+  (SQLCipher, ou la clé du journal) est une piste.
+
+## Garder les conversations (Settings › Privacy)
+
+- 30 jours (défaut), un an ou toujours (`history.keep_days`, 0 = toujours),
+  gardé dans `settings.json`, qui passe devant `hubiod --retention-days`.
+- Raccourcir efface tout de suite les blocs et les entrées d'index plus
+  vieux ; c'est audité (`history_changed`). L'audit n'est pas touché.
+
+## Pourquoi pas tout en SQLite
+
+Le journal d'événements reste en lignes JSON : il est simple, ajouté en fin
+de fichier avec `fsync`, rejoué tel quel, et sert à l'annulation. Les petits
+fichiers d'état (hubs, Home…) sont lus une fois et réécrits rarement : une
+base n'y apporterait rien aujourd'hui. Ce qui manquait, c'était un index :
+c'est la seule base du cœur, et on peut la jeter sans rien perdre.

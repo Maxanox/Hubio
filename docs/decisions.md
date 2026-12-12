@@ -472,6 +472,15 @@ avant le prototype ».
     Les documents restent des fichiers ; le stockage du moteur est coupé
     dans les apps. Voir `docs/stockage.md`.
 
+36. **Chercher dans les conversations, et choisir combien de temps les
+    garder** (lot 3, demandé par Maxence le 12 décembre 2026 : « lot 3 le
+    coeur »). Le cœur tient un index SQLite FTS5 (`<state>/index.db`) du
+    texte des demandes et des réponses, vue reconstruisible du journal, qui
+    reste la source de vérité ; Super+K y cherche (`search`). Settings ›
+    Privacy règle la conservation (30 jours, un an, toujours), qui passe
+    devant `--retention-days`. Les petits fichiers d'état restent en JSON.
+    Voir `docs/stockage.md`.
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

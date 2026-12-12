@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hubio_protocol::model::{
-    CloudStatus, CloudUpdate, InterfacePreferences, Limits, ModelPreferences, ModeldClient,
-    ModeldRequest,
+    CloudStatus, CloudUpdate, History, InterfacePreferences, Limits, ModelPreferences,
+    ModeldClient, ModeldRequest,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,6 +41,9 @@ pub struct Settings {
     /// Absent : les défauts de [`Limits`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limits: Option<Limits>,
+    /// Absent : `hubiod --retention-days` (30 jours par défaut).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history: Option<History>,
 }
 
 impl Settings {
@@ -126,6 +129,9 @@ impl Core {
         if let Some(limits) = settings.limits {
             self.limits = limits;
         }
+        if let Some(history) = settings.history {
+            self.history = history;
+        }
         self.settings_path = Some(path);
         Ok(())
     }
@@ -145,6 +151,7 @@ impl Core {
             "interface": self.interface,
             "limits": self.limits,
             "limits_default": Limits::default(),
+            "history": self.history,
             "saved": self.settings_path.is_some(),
             "cloud": cloud,
             "cloud_error": cloud_error,
@@ -164,6 +171,7 @@ impl Core {
         interface: Option<InterfacePreferences>,
         cloud: Option<CloudUpdate>,
         limits: Option<Limits>,
+        history: Option<History>,
     ) -> anyhow::Result<Step> {
         if cloud.is_some() {
             anyhow::ensure!(
@@ -209,6 +217,25 @@ impl Core {
                 self.audit(
                     actor,
                     json!({"type": "limits_changed", "limits": limits, "before": before}),
+                )?;
+            }
+        }
+        // L'historique des conversations : gardé, audité, et appliqué tout
+        // de suite (ce qui dépasse la nouvelle durée s'efface).
+        if let Some(history) = history {
+            if let Some(path) = &self.settings_path {
+                let mut settings = Settings::load_or_default(path);
+                settings.history = Some(history);
+                settings.save(path)?;
+            }
+            let before = self.history;
+            self.history = history;
+            if before != history {
+                self.journal.purge(history.retention())?;
+                self.index.purge(history.retention())?;
+                self.audit(
+                    actor,
+                    json!({"type": "history_changed", "keep_days": history.keep_days, "before": before.keep_days}),
                 )?;
             }
         }
@@ -297,6 +324,7 @@ mod tests {
             interface: None,
             cloud: None,
             limits: None,
+            history: None,
         });
         assert!(r.ok, "{r:?}");
         let v = r.result.unwrap();
@@ -323,6 +351,7 @@ mod tests {
             }),
             cloud: None,
             limits: None,
+            history: None,
         });
         assert!(r.ok, "{r:?}");
         assert_eq!(r.result.unwrap()["interface"]["reduce_motion"], true);
@@ -354,6 +383,7 @@ mod tests {
             interface: None,
             cloud: None,
             limits: Some(limits),
+            history: None,
         });
         assert!(r.ok, "{r:?}");
         assert_eq!(r.result.unwrap()["limits_default"]["steps_per_reply"], 30);
@@ -378,6 +408,7 @@ mod tests {
                 forget_key: false,
             }),
             limits: None,
+            history: None,
         });
         assert!(!r.ok);
         assert!(!format!("{r:?}").contains("secret-123456"));
@@ -393,6 +424,7 @@ mod tests {
                 forget_key: false,
             }),
             limits: None,
+            history: None,
         };
         assert!(!format!("{request:?}").contains("secret-123456"));
     }
