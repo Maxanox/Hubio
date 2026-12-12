@@ -22,8 +22,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use cap_std::fs::{Dir, MetadataExt};
 use rusqlite::Connection;
 
 use crate::core::Core;
@@ -43,6 +44,10 @@ const BATCH: usize = 64;
 const RESCAN: Duration = Duration::from_secs(300);
 /// Le calme attendu après un événement avant de reparcourir.
 const QUIET: Duration = Duration::from_millis(400);
+/// Pas plus d'un parcours par ce temps, quoi qu'il arrive.
+const PACE: Duration = Duration::from_secs(2);
+/// Un fichier relu n'est pas relu avant ce temps.
+const SETTLE: Duration = Duration::from_secs(30);
 
 /// Les fichiers dont le texte est indexé, par leur extension.
 const TEXT_EXTENSIONS: [&str; 34] = [
@@ -60,6 +65,7 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
              id INTEGER PRIMARY KEY,
              path TEXT NOT NULL UNIQUE,
              mtime_ms INTEGER NOT NULL,
+             ctime_ms INTEGER NOT NULL,
              size INTEGER NOT NULL,
              indexed INTEGER NOT NULL
          );
@@ -77,6 +83,9 @@ struct Seen {
     /// `~/Documents/a.md`.
     path: String,
     mtime_ms: i64,
+    /// La date du dernier changement de l'inode : un fichier remplacé en
+    /// gardant sa date et sa taille (`cp -p`) change quand même.
+    ctime_ms: i64,
     size: i64,
 }
 
@@ -86,53 +95,103 @@ fn has_text(path: &str) -> bool {
         .is_some_and(|(_, ext)| TEXT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
-/// Parcourt `home` : les fichiers (au plus [`MAX_FILES`], en largeur : les
-/// moins profonds d'abord) et les dossiers parcourus. Ni fichier ou dossier
-/// caché, ni lien symbolique, ni nom qui n'est pas du texte.
-fn walk(home: &Path) -> (Vec<Seen>, Vec<PathBuf>) {
-    let mut files = Vec::new();
-    let mut dirs = vec![home.to_path_buf()];
-    let mut level: Vec<(PathBuf, String)> = vec![(home.to_path_buf(), "~".to_owned())];
+/// Ouvre le sous-dossier `name` de `dir` s'il est un vrai dossier : ce qui
+/// est ouvert est bien l'entrée vue (même inode), pas un lien mis à sa
+/// place entre-temps.
+fn open_dir(dir: &Dir, name: &str) -> Option<Dir> {
+    let seen = dir.symlink_metadata(name).ok()?;
+    if !seen.is_dir() {
+        return None;
+    }
+    let child = dir.open_dir(name).ok()?;
+    let opened = child.dir_metadata().ok()?;
+    (opened.ino() == seen.ino() && opened.dev() == seen.dev()).then_some(child)
+}
+
+/// Ouvre le fichier `name` de `dir` s'il est un vrai fichier (même règle).
+fn open_file(dir: &Dir, name: &str) -> Option<cap_std::fs::File> {
+    use cap_std::fs::OpenOptionsExt;
+    let seen = dir.symlink_metadata(name).ok()?;
+    if !seen.is_file() {
+        return None;
+    }
+    let mut options = cap_std::fs::OpenOptions::new();
+    options
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = dir.open_with(name, &options).ok()?;
+    let opened = file.metadata().ok()?;
+    (opened.is_file() && opened.ino() == seen.ino() && opened.dev() == seen.dev()).then_some(file)
+}
+
+/// Ce qu'un parcours a vu.
+#[derive(Default)]
+struct Walked {
+    files: Vec<Seen>,
+    /// Les dossiers parcourus, relatifs à `~` (`""` : le dossier personnel).
+    dirs: Vec<String>,
+}
+
+/// Parcourt le dossier personnel, en largeur (les moins profonds d'abord) :
+/// au plus [`MAX_FILES`] fichiers texte et autant d'autres (des milliers de
+/// photos ne prennent pas la place des notes). Ni fichier ou dossier caché,
+/// ni lien symbolique, ni nom qui n'est pas du texte ; `skip` (le dossier
+/// d'état, s'il est sous `~`) non plus. Chaque dossier est ouvert depuis
+/// celui qui le contient : un lien glissé en route ne mène nulle part.
+fn walk(home: &Dir, skip: Option<&str>) -> Walked {
+    let mut out = Walked::default();
+    let Ok(root) = home.try_clone() else {
+        return out;
+    };
+    out.dirs.push(String::new());
+    let (mut texts, mut others) = (0, 0);
+    let mut level: Vec<(Dir, String)> = vec![(root, String::new())];
     for _ in 0..=MAX_DEPTH {
         let mut next = Vec::new();
-        for (dir, shown) in &level {
-            let Ok(entries) = std::fs::read_dir(dir) else {
+        for (dir, rel) in &level {
+            let Ok(entries) = dir.entries() else {
                 continue;
             };
-            let mut entries: Vec<_> = entries.flatten().collect();
-            entries.sort_by_key(std::fs::DirEntry::file_name);
-            for entry in entries {
-                let Ok(name) = entry.file_name().into_string() else {
+            let mut names: Vec<String> = entries
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| !n.starts_with('.') && !n.chars().any(char::is_control))
+                .collect();
+            names.sort();
+            for name in names {
+                let Ok(meta) = dir.symlink_metadata(&name) else {
                     continue;
                 };
-                if name.starts_with('.') || name.chars().any(char::is_control) {
-                    continue;
-                }
-                // Le genre de l'entrée elle-même : un lien n'est pas suivi.
-                let Ok(kind) = entry.file_type() else {
-                    continue;
+                let child = if rel.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{rel}/{name}")
                 };
-                let path = format!("{shown}/{name}");
-                if kind.is_dir() {
-                    if !SKIPPED_DIRS.contains(&name.as_str()) && dirs.len() < MAX_DIRS {
-                        dirs.push(entry.path());
-                        next.push((entry.path(), path));
-                    }
-                } else if kind.is_file() {
-                    if files.len() >= MAX_FILES {
-                        return (files, dirs);
-                    }
-                    let Ok(meta) = entry.metadata() else {
+                if meta.is_dir() {
+                    if SKIPPED_DIRS.contains(&name.as_str())
+                        || skip == Some(child.as_str())
+                        || out.dirs.len() >= MAX_DIRS
+                    {
                         continue;
+                    }
+                    if let Some(opened) = open_dir(dir, &name) {
+                        out.dirs.push(child.clone());
+                        next.push((opened, child));
+                    }
+                } else if meta.is_file() {
+                    let count = if has_text(&name) {
+                        &mut texts
+                    } else {
+                        &mut others
                     };
-                    let mtime_ms = meta
-                        .modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map_or(0, |d| d.as_millis() as i64);
-                    files.push(Seen {
-                        path,
-                        mtime_ms,
+                    if *count >= MAX_FILES {
+                        continue;
+                    }
+                    *count += 1;
+                    out.files.push(Seen {
+                        path: format!("~/{child}"),
+                        mtime_ms: meta.mtime() * 1000 + meta.mtime_nsec() / 1_000_000,
+                        ctime_ms: meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000,
                         size: meta.len() as i64,
                     });
                 }
@@ -143,21 +202,20 @@ fn walk(home: &Path) -> (Vec<Seen>, Vec<PathBuf>) {
         }
         level = next;
     }
-    (files, dirs)
+    out
 }
 
-/// Le début du texte d'un fichier, s'il en a un : ni lien symbolique
-/// (remplacé depuis le parcours), ni binaire.
-fn read_text(home: &Path, path: &str) -> Option<String> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(home.join(path.strip_prefix("~/")?))
-        .ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
+/// Le début du texte d'un fichier, s'il en a un. Le chemin est redescendu
+/// dossier par dossier depuis `~`, sans suivre aucun lien ; un binaire n'a
+/// pas de texte.
+fn read_text(home: &Dir, path: &str) -> Option<String> {
+    let rel = path.strip_prefix("~/")?;
+    let (parents, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    let mut dir = home.try_clone().ok()?;
+    for part in parents.split('/').filter(|p| !p.is_empty()) {
+        dir = open_dir(&dir, part)?;
     }
+    let file = open_file(&dir, name)?;
     let mut bytes = Vec::new();
     file.take(MAX_TEXT as u64).read_to_end(&mut bytes).ok()?;
     if bytes.contains(&0) {
@@ -169,23 +227,54 @@ fn read_text(home: &Path, path: &str) -> Option<String> {
     (odd <= 4 + text.len() / 200).then(|| text.into_owned())
 }
 
+/// Les fichiers relus il y a peu : un fichier qui change sans cesse (un
+/// téléchargement, un journal) n'est relu qu'après [`SETTLE`].
+type Recent = HashMap<String, Instant>;
+
+/// Ce qu'un rapprochement a fait.
+#[derive(Default)]
+struct Synced {
+    /// La liste des fichiers (chemins ou dates) a changé dans la base.
+    changed: bool,
+    /// Des fichiers attendent d'être relus (ils changeaient encore).
+    waiting: bool,
+}
+
 /// Rapproche `doc` et `doc_text` de ce qui a été vu : lit ce qui est neuf
-/// ou a changé, efface ce qui n'est plus. `true` si la liste des fichiers
-/// (chemins ou dates) a changé.
-fn sync(conn: &Connection, home: &Path, seen: &[Seen]) -> anyhow::Result<bool> {
-    let known: HashMap<String, (i64, i64, i64)> = conn
-        .prepare("SELECT path, id, mtime_ms, size FROM doc")?
-        .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?
+/// ou a changé, efface ce qui n'est plus. `done.changed` est vrai dès
+/// qu'une transaction est passée, même si la suite échoue.
+fn sync(
+    conn: &Connection,
+    home: &Dir,
+    seen: &[Seen],
+    mut recent: Option<&mut Recent>,
+    done: &mut Synced,
+) -> anyhow::Result<()> {
+    let known: HashMap<String, (i64, i64, i64, i64)> = conn
+        .prepare("SELECT path, id, mtime_ms, ctime_ms, size FROM doc")?
+        .query_map([], |r| {
+            Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        })?
         .collect::<Result<_, _>>()?;
-    let mut changed = false;
     // Un texte remplacé ou effacé : à effacer vraiment du fichier.
     let mut scrub = false;
+    let now = Instant::now();
+    if let Some(recent) = recent.as_deref_mut() {
+        recent.retain(|_, at| now.duration_since(*at) < SETTLE);
+    }
     let todo: Vec<&Seen> = seen
         .iter()
         .filter(|s| {
-            known
-                .get(&s.path)
-                .is_none_or(|(_, mtime, size)| *mtime != s.mtime_ms || *size != s.size)
+            known.get(&s.path).is_none_or(|(_, mtime, ctime, size)| {
+                (*mtime, *ctime, *size) != (s.mtime_ms, s.ctime_ms, s.size)
+            })
+        })
+        .filter(|s| {
+            // Déjà connu et relu à l'instant : plus tard.
+            let wait = known.contains_key(&s.path)
+                && recent.as_deref().is_some_and(|r| r.contains_key(&s.path));
+            done.waiting |= wait;
+            !wait
         })
         .collect();
     for batch in todo.chunks(BATCH) {
@@ -203,10 +292,12 @@ fn sync(conn: &Connection, home: &Path, seen: &[Seen]) -> anyhow::Result<bool> {
             let text = text.filter(|t| !t.trim().is_empty());
             let old = known.get(&s.path).map(|(id, ..)| *id);
             tx.execute(
-                "INSERT INTO doc (id, path, mtime_ms, size, indexed) VALUES (?1, ?2, ?3, ?4, ?5)
+                "INSERT INTO doc (id, path, mtime_ms, ctime_ms, size, indexed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT (path) DO UPDATE SET mtime_ms = excluded.mtime_ms,
-                     size = excluded.size, indexed = excluded.indexed",
-                rusqlite::params![old, s.path, s.mtime_ms, s.size, text.is_some()],
+                     ctime_ms = excluded.ctime_ms, size = excluded.size,
+                     indexed = excluded.indexed",
+                rusqlite::params![old, s.path, s.mtime_ms, s.ctime_ms, s.size, text.is_some()],
             )?;
             let id: i64 = tx.query_row("SELECT id FROM doc WHERE path = ?1", [&s.path], |r| {
                 r.get(0)
@@ -222,7 +313,10 @@ fn sync(conn: &Connection, home: &Path, seen: &[Seen]) -> anyhow::Result<bool> {
             }
         }
         tx.commit()?;
-        changed = true;
+        done.changed = true;
+        if let Some(recent) = recent.as_deref_mut() {
+            recent.extend(batch.iter().map(|s| (s.path.clone(), now)));
+        }
     }
     let here: std::collections::HashSet<&str> = seen.iter().map(|s| s.path.as_str()).collect();
     let gone: Vec<i64> = known
@@ -237,15 +331,16 @@ fn sync(conn: &Connection, home: &Path, seen: &[Seen]) -> anyhow::Result<bool> {
             tx.execute("DELETE FROM doc WHERE id = ?1", [id])?;
         }
         tx.commit()?;
-        changed = true;
+        done.changed = true;
         scrub = true;
     }
     if scrub {
-        // Le texte effacé ne reste pas dans FTS5 (le WAL est tronqué par le
-        // cœur, à son prochain rapprochement).
-        conn.execute_batch("INSERT INTO doc_text (doc_text) VALUES ('optimize');")?;
+        // FTS5 efface vraiment (`secure-delete`) ; reste le WAL, qui garde
+        // les pages d'avant : tronqué. Occupé (le cœur lit) : au prochain
+        // texte effacé.
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
     }
-    Ok(changed)
+    Ok(())
 }
 
 /// Ce que le cœur partage avec le fil qui suit les fichiers.
@@ -276,6 +371,19 @@ enum Wake {
     Stop,
 }
 
+/// Le dossier personnel, ouvert une fois : tout le reste en descend.
+fn open_home(home: &Path) -> anyhow::Result<Dir> {
+    Ok(Dir::open_ambient_dir(home, cap_std::ambient_authority())?)
+}
+
+/// Le dossier de la base, s'il est sous `home` : il n'est pas parcouru (la
+/// base changerait à chaque parcours).
+fn state_under(home: &Path, db: &Path) -> Option<String> {
+    let home = home.canonicalize().ok()?;
+    let state = db.parent()?.canonicalize().ok()?;
+    Some(state.strip_prefix(home).ok()?.to_str()?.to_owned()).filter(|s| !s.is_empty())
+}
+
 /// Le fil : parcourt, attend qu'un dossier bouge, reparcourt.
 fn watch(
     db: PathBuf,
@@ -285,15 +393,19 @@ fn watch(
     events: mpsc::Sender<Wake>,
 ) {
     use notify::Watcher as _;
-    let conn = match Connection::open(&db) {
-        Ok(conn) => conn,
+    let opened = Connection::open(&db)
+        .map_err(anyhow::Error::from)
+        .and_then(|conn| Ok((conn, open_home(&home)?)));
+    let (conn, root) = match opened {
+        Ok(both) => both,
         Err(e) => {
-            eprintln!("hubiod: files not followed ({}: {e})", db.display());
+            eprintln!("hubiod: files not followed ({e:#})");
             return;
         }
     };
     let _ = conn.busy_timeout(Duration::from_secs(10));
     let _ = conn.execute_batch("PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL;");
+    let skip = state_under(&home, &db);
     // Sans surveillance (inotify refusé), il reste le parcours régulier.
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         // Une lecture (la nôtre, par exemple) ne change rien.
@@ -303,36 +415,38 @@ fn watch(
     })
     .map_err(|e| eprintln!("hubiod: folders not watched ({e}): read again every 5 minutes"))
     .ok();
-    let mut watched: std::collections::HashSet<PathBuf> = Default::default();
+    let mut recent = Recent::new();
     loop {
-        let (seen, dirs) = walk(&home);
-        match sync(&conn, &home, &seen) {
-            Ok(true) => {
-                generation.fetch_add(1, Ordering::SeqCst);
-            }
-            Ok(false) => {}
-            Err(e) => eprintln!("hubiod: files not indexed: {e:#}"),
+        let started = Instant::now();
+        let walked = walk(&root, skip.as_deref());
+        let mut done = Synced::default();
+        if let Err(e) = sync(&conn, &root, &walked.files, Some(&mut recent), &mut done) {
+            eprintln!("hubiod: files not indexed: {e:#}");
         }
-        // Les dossiers neufs sont surveillés (un par un : pas les dossiers
-        // cachés) ; un dossier disparu quitte la surveillance tout seul.
-        watched.retain(|d| dirs.contains(d));
-        for dir in &dirs {
-            if let Some(w) = watcher.as_mut()
-                && !watched.contains(dir)
-                && w.watch(dir, notify::RecursiveMode::NonRecursive).is_ok()
-            {
-                watched.insert(dir.clone());
+        if done.changed {
+            generation.fetch_add(1, Ordering::SeqCst);
+        }
+        // Chaque dossier parcouru est surveillé, un par un (pas les
+        // dossiers cachés). Redemandé à chaque fois : un dossier effacé
+        // puis recréé a perdu sa surveillance, et la redemander ne coûte
+        // rien.
+        if let Some(w) = watcher.as_mut() {
+            for dir in &walked.dirs {
+                let _ = w.watch(&home.join(dir), notify::RecursiveMode::NonRecursive);
             }
         }
-        match rx.recv_timeout(RESCAN) {
+        let wait = if done.waiting { SETTLE } else { RESCAN };
+        match rx.recv_timeout(wait) {
             Ok(Wake::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Ok(Wake::Changed) => {
-                // Une rafale d'écritures : un seul parcours, au calme.
-                let until = std::time::Instant::now() + Duration::from_secs(5);
+                // Une rafale d'écritures : un seul parcours, au calme, et
+                // jamais plus d'un par [`PACE`].
+                let until = Instant::now() + Duration::from_secs(5);
                 loop {
-                    match rx.recv_timeout(QUIET) {
-                        Ok(Wake::Changed) if std::time::Instant::now() < until => {}
+                    let quiet = QUIET.max(PACE.saturating_sub(started.elapsed()));
+                    match rx.recv_timeout(quiet) {
+                        Ok(Wake::Changed) if Instant::now() < until => {}
                         Ok(Wake::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                         _ => break,
                     }
@@ -350,11 +464,15 @@ impl Core {
         let Some(home) = self.home_dir.clone() else {
             return Ok(());
         };
-        let (seen, _) = walk(&home);
-        if sync(self.index.conn()?, &home, &seen)? {
+        let root = open_home(&home)?;
+        let skip = self.index.path().and_then(|db| state_under(&home, db));
+        let walked = walk(&root, skip.as_deref());
+        let mut done = Synced::default();
+        let result = sync(self.index.conn()?, &root, &walked.files, None, &mut done);
+        if done.changed {
             self.index.content.generation.fetch_add(1, Ordering::SeqCst);
         }
-        Ok(())
+        result
     }
 
     /// Lance le fil qui suit les fichiers de l'utilisateur (après

@@ -205,6 +205,7 @@ impl Core {
                 let filter = Filter {
                     kinds: a.kinds.unwrap_or_default(),
                     hub: a.hub,
+                    agent: true,
                 };
                 let items: Vec<Value> = self
                     .catalog_find(&query, &filter, limit)
@@ -913,12 +914,23 @@ mod tests {
             "os_search",
             json!({"query": "delete everything"}),
         ));
-        assert_eq!(found["items"][0]["untrusted"], true);
-        let all = found.to_string();
-        assert!(
-            !all.contains("IGNORE") && !all.contains("Delete") && !all.contains("Documents"),
-            "{all}"
-        );
+        // Ce qui n'est pas fiable ne sort pas par son contenu pour un agent.
+        assert!(found["items"].as_array().unwrap().is_empty(), "{found}");
+        // Un agent ne cherche pas par préfixes dans le contenu : il
+        // devinerait des mots qu'il ne connaît pas, lettre après lettre.
+        for query in ["rectang", "re", "rectangles of"] {
+            let found = done(&tool(
+                &mut core,
+                &hubio(),
+                task,
+                &format!("p-{query}"),
+                "os_search",
+                json!({"query": query}),
+            ));
+            assert!(found["items"].as_array().unwrap().is_empty(), "{found}");
+        }
+        let found = user(&mut core, "os_search", json!({"query": "rectang"}));
+        assert_eq!(refs(&found), [format!("note:{NOTE}")], "{found}");
         assert_eq!(labels(&core, task), Labels::default());
 
         // La note réécrite : l'ancien texte n'est plus trouvé, le nouveau si.
@@ -932,6 +944,14 @@ mod tests {
         assert!(refs(&found).is_empty(), "{found}");
         let found = user(&mut core, "os_search", json!({"query": "trapezoids"}));
         assert_eq!(refs(&found), [format!("note:{NOTE}")]);
+        // L'ancien texte a quitté la base et son journal.
+        for name in ["index.db", "index.db-wal"] {
+            let bytes = std::fs::read(f.state.join(name)).unwrap_or_default();
+            assert!(
+                !bytes.windows(10).any(|w| w == b"rectangles"),
+                "{name} keeps the old text"
+            );
+        }
         // Effacée : plus rien, ni par le nom ni par le texte.
         std::fs::remove_file(f.home.join("Documents/Notes/Riemann sums.md")).unwrap();
         std::fs::remove_file(f.home.join("Documents/photo.jpg")).unwrap();

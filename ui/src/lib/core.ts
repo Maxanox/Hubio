@@ -434,6 +434,8 @@ export type OsKind = "hub" | "app" | "agent" | "service" | "thread" | "file" | "
 export interface OsItem {
   /** `genre:clé` (`hub:lisbonne`, `note:~/Documents/Notes/a.md`). */
   ref: string;
+  /** L'identifiant opaque (`<Item id="…"/>`). */
+  id: string;
   kind: OsKind;
   title: string;
   detail?: string;

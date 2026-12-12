@@ -208,7 +208,9 @@ export function grouper(d: Donnees): Groupe[] {
 		} else {
 			// Un fichier hors de tout hub : Hubio sait le lire.
 			dedans.push({
-				cle: 'ask-file:' + chemin,
+				// Un nom qui n'est pas de l'utilisateur n'entre pas dans sa
+				// demande : Hubio reçoit la référence.
+				cle: 'ask-file:' + (c.labels.untrusted ? `<Item id="${c.id}"/>` : chemin),
 				sorte: 'file',
 				titre: c.title,
 				sous: chemin.slice(0, chemin.lastIndexOf('/')) + extrait,

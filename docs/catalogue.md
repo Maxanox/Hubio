@@ -76,9 +76,11 @@ conversations.
 `doc_text` (FTS5, son texte).
 
 - **Quoi** : tout le dossier personnel, sauf les fichiers et dossiers
-  cachés, les liens symboliques (jamais suivis) et quelques dossiers de
-  build (`node_modules`, `target`…) ; 8 niveaux, 20 000 fichiers au plus,
-  les moins profonds d'abord. Chaque fichier a sa ligne dans le catalogue
+  cachés, les liens symboliques (jamais suivis : chaque dossier est ouvert
+  depuis celui qui le contient, et ce qui est ouvert doit être l'entrée
+  vue), quelques dossiers de build (`node_modules`, `target`…) et le
+  dossier d'état s'il est sous `~` ; 8 niveaux, 20 000 fichiers texte et
+  20 000 autres au plus, les moins profonds d'abord. Chaque fichier a sa ligne dans le catalogue
   (cherchable par son nom, même hors de tout hub). Le texte est indexé pour
   les notes et les fichiers texte (Markdown, texte, CSV, JSON, code… par
   l'extension) : les 256 premiers Kio, s'ils sont bien du texte. Pas encore
@@ -91,16 +93,22 @@ conversations.
 - **À jour** : rattrapage au démarrage (dates et tailles comparées à la
   base), puis surveillance des dossiers parcourus (inotify, un dossier à la
   fois : pas les dossiers cachés) ; un parcours suit chaque rafale
-  d'écritures, et toutes les cinq minutes à défaut. Un fichier effacé
-  quitte la base, et son texte le fichier de la base.
+  d'écritures (au plus un toutes les deux secondes ; un fichier qui change
+  sans cesse n'est relu que toutes les trente secondes), et toutes les
+  cinq minutes à défaut. Un texte effacé ou réécrit quitte la base et son
+  journal (FTS5 `secure-delete`, WAL tronqué).
 - **Les étiquettes** restent celles du chemin au moment de chercher. Pour
   l'utilisateur (Super+K), un résultat trouvé par son contenu porte
   `match: "content"` et un extrait (`snippet`). Pour un agent, **jamais
   d'extrait** : Hubio apprend qu'une note ou un fichier parle de ce qu'il
   cherche (`match: "content"`), et l'ouvre avec `os_open`, qui vérifie les
-  droits et étiquette la tâche. Chercher n'étiquette donc toujours pas. Ce
-  que Hubio apprend ainsi d'un fichier privé sans l'ouvrir : qu'il contient
-  les mots qu'il a lui-même cherchés (choix assumé, comme pour les noms).
+  droits et étiquette la tâche. Chercher n'étiquette donc toujours pas.
+  Pour qu'il n'en tire pas plus : un agent cherche dans le contenu par
+  **mots entiers** d'au moins trois lettres (par préfixes, il devinerait
+  lettre après lettre des mots qu'il ne connaît pas), et ce qui n'est pas
+  fiable ne sort jamais par son contenu. Reste, choix assumé comme pour les
+  noms : il apprend qu'un fichier privé contient les mots entiers qu'il a
+  lui-même cherchés.
 - Le texte est en clair dans `index.db` (dossier d'état en 0700), comme
   celui des conversations.
 
@@ -119,7 +127,8 @@ Méthodes de l'utilisateur :
 
 Super+K y cherche les notes, les fichiers (par leur nom et par leur
 contenu, avec l'extrait) et les agents de tout l'OS, en plus du texte des
-conversations. Un fichier hors de tout hub amorce une question à Hubio.
+conversations. Un fichier hors de tout hub amorce une question à Hubio
+(avec son chemin, ou sa seule référence `<Item>` s'il n'est pas fiable).
 
 ## Les outils de Hubio
 

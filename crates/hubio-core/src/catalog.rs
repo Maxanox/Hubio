@@ -462,6 +462,37 @@ pub(crate) struct Filter {
     pub kinds: Vec<String>,
     /// Seulement ce qui est lié à ce hub.
     pub hub: Option<String>,
+    /// Un agent cherche : dans le contenu, des mots entiers seulement, et
+    /// rien de ce qui n'est pas fiable.
+    pub agent: bool,
+}
+
+/// Les mots cherchés dans le contenu des fichiers, pour FTS5 ; rien s'il
+/// n'y a pas de quoi chercher. L'utilisateur cherche par préfixes (au moins
+/// deux lettres en tout). Un agent, par mots entiers d'au moins trois
+/// lettres : chercher par préfixes lui ferait deviner, lettre après lettre,
+/// des mots qu'il ne connaît pas, sans jamais ouvrir le fichier.
+fn content_terms(query: &str, agent: bool) -> Option<String> {
+    let words: Vec<&str> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(12)
+        .collect();
+    if agent {
+        if words.is_empty() || words.iter().any(|w| w.chars().count() < 3) {
+            return None;
+        }
+        Some(
+            words
+                .iter()
+                .map(|w| format!("\"{w}\""))
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
+    } else {
+        (words.iter().map(|w| w.chars().count()).sum::<usize>() >= 2)
+            .then(|| fts_terms(query).join(" "))
+    }
 }
 
 impl Filter {
@@ -798,10 +829,15 @@ impl Core {
             return;
         }
         self.index.catalog.notes_stamp = stamp;
-        let files = self.index.files().unwrap_or_else(|e| {
-            eprintln!("hubiod: files not listed: {e:#}");
-            Vec::new()
-        });
+        // La liste illisible : on garde le catalogue tel qu'il est (le
+        // rapprocher d'une liste vide effacerait tous les fichiers).
+        let files = match self.index.files() {
+            Ok(files) => files,
+            Err(e) => {
+                eprintln!("hubiod: files not listed, catalog kept as it is: {e:#}");
+                return;
+            }
+        };
         let (items, links) = self.catalog_snapshot(&files);
         match self.index.reconcile(items, links) {
             Ok(_) => {
@@ -928,30 +964,59 @@ impl Core {
         // ce qui correspond par son nom ; au plus la moitié des résultats si
         // les noms suffisent à les remplir.
         let mut rows = rows;
-        if !terms.is_empty() {
-            let inside: Vec<(i64, Value)> = conn
-                .prepare(&format!(
-                    "SELECT {COLUMNS}, snippet(doc_text, 0, '', '', '…', 16)
+        if let Some(matched) = content_terms(query, filter.agent) {
+            // Un agent n'apprend rien du contenu de ce qui n'est pas fiable.
+            let trusted = if filter.agent {
+                "AND e.untrusted = 0"
+            } else {
+                ""
+            };
+            // Les meilleurs d'abord, sans extrait (snippet() serait calculé
+            // pour chaque texte qui correspond avant la limite) ; une chose
+            // déjà trouvée par son nom n'est pas reprise.
+            let named: HashSet<i64> = rows.iter().map(|(id, _)| *id).collect();
+            let mut inside: Vec<(i64, i64, Value)> = Vec::new();
+            {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT {COLUMNS}, d.id
                      FROM doc_text CROSS JOIN doc d ON d.id = doc_text.rowid
                      CROSS JOIN entity e ON e.ref IN ('note:' || d.path, 'file:' || d.path)
-                     WHERE doc_text MATCH ?1 AND {keep}
-                     ORDER BY bm25(doc_text), e.title LIMIT ?3"
-                ))?
-                .query_map(rusqlite::params![terms.join(" "), hub, limit as i64], |r| {
-                    let (id, mut v) = row_json(r)?;
-                    v["match"] = json!("content");
-                    v["snippet"] = json!(clip(&r.get::<_, String>(NEXT)?, 240));
-                    Ok((id, v))
-                })?
-                .collect::<Result<_, _>>()?;
-            let named: HashSet<i64> = rows.iter().map(|(id, _)| *id).collect();
-            let inside: Vec<(i64, Value)> = inside
-                .into_iter()
-                .filter(|(id, _)| !named.contains(id))
-                .collect();
+                     WHERE doc_text MATCH ?1 AND {keep} {trusted}
+                     ORDER BY doc_text.rank, e.title LIMIT ?3"
+                ))?;
+                let found = stmt.query_map(
+                    rusqlite::params![matched, hub, (limit + named.len() + 8) as i64],
+                    |r| {
+                        let (id, v) = row_json(r)?;
+                        Ok((id, r.get::<_, i64>(NEXT)?, v))
+                    },
+                )?;
+                let mut docs: HashSet<i64> = HashSet::new();
+                for row in found {
+                    let (id, doc, v) = row?;
+                    // Un fichier connu comme note et comme fichier : une fois.
+                    if !named.contains(&id) && docs.insert(doc) && inside.len() < limit {
+                        inside.push((id, doc, v));
+                    }
+                }
+            }
             rows.truncate(limit - inside.len().min(limit / 2));
-            rows.extend(inside);
-            rows.truncate(limit);
+            let room = limit - rows.len();
+            let mut snippet = conn.prepare(
+                "SELECT snippet(doc_text, 0, '', '', '…', 16) FROM doc_text
+                 WHERE doc_text MATCH ?1 AND rowid = ?2",
+            )?;
+            for (id, doc, mut v) in inside.into_iter().take(room) {
+                v["match"] = json!("content");
+                // L'extrait est pour l'utilisateur : un agent ouvre la chose.
+                if !filter.agent {
+                    let text: String = snippet
+                        .query_row(rusqlite::params![matched, doc], |r| r.get(0))
+                        .unwrap_or_default();
+                    v["snippet"] = json!(clip(&text, 240));
+                }
+                rows.push((id, v));
+            }
         }
         let ids: Vec<i64> = rows.iter().map(|(id, _)| *id).collect();
         let mut hubs = self.hubs_of(&ids)?;
@@ -984,7 +1049,11 @@ impl Core {
             );
         }
         let limit = limit.unwrap_or(20).clamp(1, MAX_ITEMS);
-        let filter = Filter { kinds, hub };
+        let filter = Filter {
+            kinds,
+            hub,
+            agent: false,
+        };
         let items = self.catalog_find(query, &filter, limit)?;
         let conversations = if filter.wants("conversation") && !query.trim().is_empty() {
             // Le hub filtre avant la limite : on demande tout ce que

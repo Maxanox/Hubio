@@ -144,7 +144,7 @@ impl SearchIndex {
     }
 
     fn open(&mut self, path: &Path) -> anyhow::Result<()> {
-        self.path = Some(path.to_path_buf());
+        self.path = None;
         // Une autre base : ce que le catalogue croyait y avoir écrit ne
         // vaut plus.
         self.catalog = Default::default();
@@ -159,9 +159,11 @@ impl SearchIndex {
             let conn = Connection::open(path)?;
             prepare(&conn)?;
             self.conn = Some(conn);
+            self.path = Some(path.to_path_buf());
             return Ok(());
         }
         self.conn = Some(conn);
+        self.path = Some(path.to_path_buf());
         Ok(())
     }
 
