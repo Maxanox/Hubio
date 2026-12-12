@@ -1727,12 +1727,26 @@ impl Core {
                         .map_err(|e| ToolError::Invalid(e.to_string()))?,
                     target: a.target,
                 };
-                if name == tools::ADD_TOOL {
+                let hub = a.hub.clone();
+                let done = if name == tools::ADD_TOOL {
                     self.add_to_hub(&actor, &a.hub, &member)
                 } else {
                     self.remove_from_hub(&actor, &a.hub, &member)
+                };
+                // Hubio reçoit le hub entier. Un autre agent (un thread qui
+                // range sa note) n'apprend rien de ce que le hub contient :
+                // ni par la réponse, ni par l'erreur (« déjà dans le hub … »).
+                if speaks_for_user(&actor) {
+                    done.map_err(invalid)?
+                } else {
+                    done.map_err(|_| {
+                        ToolError::Invalid(format!(
+                            "this can't be put in hub {hub} (unknown hub, wrong kind or path, \
+                             or already in a hub)"
+                        ))
+                    })?;
+                    json!({"hub": hub, "kind": member.kind, "target": member.target, "done": true})
                 }
-                .map_err(invalid)?
             }
             tools::ATTACH_TOOL => {
                 let a = tools::AttachArgs::parse(args)?;

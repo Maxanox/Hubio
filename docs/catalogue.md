@@ -122,9 +122,10 @@ Méthodes de l'utilisateur :
   par hub (un hub archivé n'en sort pas) ; `conversations`, ce que l'index trouve dans le texte des
   conversations. Sans `query` : les plus récentes. « Tout ce que contient ce
   hub » est `os_search {hub}`. Les hubs dont le nom ou la description
-  ressemble à un mot cherché passent devant (sans accents, même début sur
-  quatre lettres : « mathématiques » trouve « Maths courses ») ; pour un
-  agent, jamais un hub dont le nom n'est pas fiable.
+  ressemble à un mot cherché sortent aussi (sans accents : « mathématiques »
+  trouve « Maths courses »), devant si `kinds` demande des hubs, après les
+  résultats exacts sinon ; pour un agent, jamais un hub dont le nom n'est
+  pas fiable.
 - `os_related {ref, rel, kinds, limit}` : ce qui est lié à une chose, dans
   les deux sens (`direction` : `out` ou `in`).
 
@@ -203,7 +204,7 @@ qu'il voit, il ne s'en remet pas à l'agent.
   **et** que la politique de l'utilisateur autorise sans demander ; un
   dossier que l'utilisateur refuse ou soumet à accord ne sort pas, même
   rangé dans le hub.
-- Des autres hubs, il ne connaît que le nom et la description (décision
+- Des autres hubs au nom fiable, il ne connaît que le nom et la description (décision
   41 : l'utilisateur lui parle de « mon hub de maths », et l'agent
   généraliste y range sa note avec `hub_add` et un accord). Leur contenu
   n'existe pas pour lui : filtrer par un autre hub, suivre ses liens ou

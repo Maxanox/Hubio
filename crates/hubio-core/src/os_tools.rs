@@ -1397,11 +1397,16 @@ mod tests {
         user(
             &mut core,
             "resolve",
-            json!({"request": asked["request"], "decision": "once"}),
+            json!({"request": asked["request"], "decision": "for_task"}),
         );
-        let added = tool(&mut core, &general(), thread, "2", "hub_add", add);
+        let added = tool(&mut core, &general(), thread, "2", "hub_add", add.clone());
         assert_eq!(added["status"], "done", "{added}");
         assert_eq!(added["output"]["is_error"], false, "{added}");
+        // Il n'apprend rien du hub (sa description, ses tâches), et un
+        // accord « pour la tâche » ne couvre pas le rangement suivant.
+        assert!(!added.to_string().contains("My maths classes"), "{added}");
+        let again = tool(&mut core, &general(), thread, "3", "hub_add", add);
+        assert_eq!(again["status"], "pending", "{again}");
         let hub = user(&mut core, "get_hub", json!({"id": "maths-courses"}));
         assert!(hub.to_string().contains("Riemann sums.md"), "{hub}");
     }

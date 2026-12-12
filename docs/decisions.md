@@ -518,12 +518,16 @@ avant le prototype ».
     rend sa tâche privée. `audit.jsonl` reste la source, intact. Les
     ouvertures suivent la durée de conservation des conversations.
 41. **Un hub se trouve par un nom approchant, et un thread sait qu'il
-    existe.** `os_search` met devant les hubs dont un mot du nom ou de la
-    description ressemble à un mot cherché (sans accents ni majuscules,
-    même début sur quatre lettres : « mathématiques » ou « hub de maths »
-    trouvent « Maths courses »). Un thread voit le nom et la description
-    de tous les hubs, jamais leur contenu (cela amende la décision 39 : il
-    répondait « ce hub n'existe pas »). Hubio regarde les hubs avant de
+    existe.** `os_search` rend aussi les hubs dont un mot du nom ou de la
+    description ressemble à un mot cherché (sans accents ni majuscules, le
+    plus court des deux mots presque entier : « mathématiques » ou « hub
+    de maths » trouvent « Maths courses », pas « computer » et
+    « Comptabilité ») ; devant quand on cherche des hubs, après les
+    résultats exacts sinon. Un thread voit le nom et la description des
+    hubs au nom fiable, jamais leur contenu (cela amende la décision 39 :
+    il répondait « ce hub n'existe pas »). `hub_add` ne rend à un autre
+    agent que Hubio qu'un accusé, et son accord n'est jamais gardé pour la
+    tâche. Hubio regarde les hubs avant de
     lancer un thread et le lance dans celui dont c'est le sujet ; l'agent
     généraliste a `hub_add` (accord à chaque fois) pour y ranger sa note
     quand on le lui demande dans le thread. Un hub d'avant `agent_named`

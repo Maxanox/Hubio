@@ -1697,7 +1697,12 @@ impl Core {
         // règle : seulement « demander ».
         // Rattacher une tâche à un hub lui donne les accords du
         // hub : jamais couvert par un accord, toujours redemandé.
-        if verdict.decision != Decision::Ask || is_attach(capability) {
+        // Ranger dans un hub, pour un autre agent que Hubio : pareil (un
+        // seul accord ne lui ouvre pas tous les rangements suivants).
+        let files_in_hub = capability.kind() == "hub"
+            && capability.action() == "update"
+            && manifest.id.as_str() != crate::components::NATIVE_AGENT;
+        if verdict.decision != Decision::Ask || is_attach(capability) || files_in_hub {
             verdict
         } else if t.grants.iter().any(|g| g.covers(capability)) {
             Verdict {

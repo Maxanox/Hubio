@@ -615,10 +615,31 @@ fn loose_score(wanted: &[String], text: &str) -> usize {
         .filter(|q| {
             words.iter().any(|w| {
                 let same = q.chars().zip(w.chars()).take_while(|(a, b)| a == b).count();
-                same >= 4 || same == q.chars().count().min(w.chars().count())
+                let short = q.chars().count().min(w.chars().count());
+                // « maths » et « mathématiques », pas « computer » et
+                // « comptabilité » : le plus court des deux y passe presque
+                // en entier.
+                same == short || (same >= 4 && same + 1 >= short)
             })
         })
         .count()
+}
+
+#[cfg(test)]
+mod loose_tests {
+    use super::{loose_score, loose_words};
+
+    #[test]
+    fn a_name_is_matched_loosely_but_not_any_shared_start() {
+        let hit = |query: &str, name: &str| loose_score(&loose_words(query), name) > 0;
+        assert!(hit("mathématiques", "Maths courses"));
+        assert!(hit("mon hub de maths", "Maths courses"));
+        assert!(hit("math", "Mathématiques"));
+        assert!(hit("cours", "Maths courses"));
+        assert!(!hit("computer", "Comptabilité"));
+        assert!(!hit("contact list", "Contracts"));
+        assert!(!hit("my hub", "Maths courses"));
+    }
 }
 
 impl Filter {
@@ -1085,7 +1106,8 @@ impl Core {
         // ce qu'il contient : sans cela il répond « ce hub n'existe pas » à
         // l'utilisateur qui lui en parle (décision 41).
         let bound = if filter.bound.is_some() {
-            format!("AND (e.kind = 'hub' OR (1 {bound}))")
+            // Pas un hub au nom non fiable : il le devinerait par préfixes.
+            format!("AND ((e.kind = 'hub' AND e.untrusted = 0) OR (1 {bound}))")
         } else {
             bound
         };
@@ -1124,8 +1146,8 @@ impl Core {
         };
         let mut rows = rows;
         // Les hubs dont le nom ressemble à ce qui est cherché passent
-        // devant : « mathématiques » ou « hub de maths » trouvent « Maths
-        // courses », que les préfixes de FTS5 ne trouvent pas.
+        // sortent aussi : « mathématiques » ou « hub de maths » trouvent
+        // « Maths courses », que les préfixes de FTS5 ne trouvent pas.
         if !terms.is_empty() && hub.is_none() && filter.wants("hub") {
             let wanted = loose_words(query);
             let mut close: Vec<(usize, i64, Value)> = Vec::new();
@@ -1154,12 +1176,17 @@ impl Core {
             }
             close.sort_by_key(|c| std::cmp::Reverse(c.0));
             close.truncate(limit.min(5));
-            if !close.is_empty() {
-                let mut first: Vec<(i64, Value)> =
-                    close.into_iter().map(|(_, id, v)| (id, v)).collect();
-                first.append(&mut rows);
-                first.truncate(limit);
-                rows = first;
+            let mut close: Vec<(i64, Value)> =
+                close.into_iter().map(|(_, id, v)| (id, v)).collect();
+            // Devant quand ce sont des hubs qu'on cherche ; sinon après ce
+            // qui correspond exactement, sans rien en chasser.
+            if filter.kinds.iter().any(|k| k == "hub") {
+                close.append(&mut rows);
+                close.truncate(limit);
+                rows = close;
+            } else {
+                close.truncate(limit.saturating_sub(rows.len()));
+                rows.append(&mut close);
             }
         }
         // Ce qui correspond par son contenu (notes et fichiers texte), après
