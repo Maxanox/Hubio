@@ -33,7 +33,9 @@ use hubio_core::client::CoreClient;
 use hubio_core::protocol::{Request, Response};
 use serde_json::json;
 
-use crate::session::{Compositor, ContentBox, SystemInfo, Viewport, Views};
+use crate::session::{
+    Compositor, ContentBox, FloatError, FloatFrame, PipSizes, SystemInfo, Viewport, Views,
+};
 
 /// Décalage des identifiants des fenêtres invitées (compositeur) dans la
 /// liste du basculeur, pour ne pas les confondre avec les vues du shell.
@@ -475,9 +477,15 @@ impl Bridge {
                 let hub = query_param(query, "hub").filter(|h| !h.is_empty());
                 let open = query_param(query, "open").filter(|o| !o.is_empty());
                 match self.app_entry(&id, hub.as_deref(), open.as_deref()) {
-                    Ok((title, url)) => {
-                        let view =
-                            views.open_in(&id, hub.as_deref(), open.as_deref(), &title, &url);
+                    Ok((title, url, pip)) => {
+                        let view = views.open_with(
+                            &id,
+                            hub.as_deref(),
+                            open.as_deref(),
+                            &title,
+                            &url,
+                            pip,
+                        );
                         shell_to_front();
                         BridgeResponse::json(
                             200,
@@ -598,6 +606,49 @@ impl Bridge {
                 shell_to_front();
                 ok()
             }
+            // Une app qui flotte : `float?id=` (en bas à droite, ou là où
+            // elle flottait), `float?id=&x=&y=&w=&h=&bar=` (son cadre, en
+            // pixels CSS de l'accueil), `float?id=&off=1` (elle revient au
+            // premier plan).
+            "float" => {
+                let Some(window) = window_id().filter(|w| *w < GUEST) else {
+                    return BridgeResponse::error(400, "missing view id");
+                };
+                if query_param(query, "off").is_some() {
+                    return if views.unfloat(window) {
+                        shell_to_front();
+                        ok()
+                    } else {
+                        BridgeResponse::error(404, format!("view {window} is not floating"))
+                    };
+                }
+                let number = |k: &str| {
+                    query_param(query, k)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && (-100_000.0..=100_000.0).contains(v))
+                };
+                let frame = match (number("x"), number("y"), number("w"), number("h")) {
+                    (None, None, None, None) => None,
+                    (Some(x), Some(y), Some(width), Some(height)) => Some(FloatFrame {
+                        x,
+                        y,
+                        width,
+                        height,
+                        bar: number("bar").unwrap_or(FloatFrame::BAR),
+                    }),
+                    _ => return BridgeResponse::error(400, "x, y, w and h expected together"),
+                };
+                match views.float(window, frame) {
+                    Ok(frame) => BridgeResponse::json(200, &json!({ "ok": true, "result": frame })),
+                    Err(FloatError::NoView) => {
+                        BridgeResponse::error(404, format!("no view {window}"))
+                    }
+                    Err(FloatError::NotFloatable) => BridgeResponse::error(
+                        422,
+                        "this app cannot float (no [pip] table in its manifest)",
+                    ),
+                }
+            }
             "viewport" => {
                 let number = |k: &str| {
                     query_param(query, k)
@@ -630,7 +681,7 @@ impl Bridge {
         id: &str,
         hub: Option<&str>,
         open: Option<&str>,
-    ) -> Result<(String, String), String> {
+    ) -> Result<(String, String, Option<PipSizes>), String> {
         if id.parse::<hubio_manifest::ComponentId>().is_err() {
             return Err(format!("invalid component identifier: {id}"));
         }
@@ -641,6 +692,18 @@ impl Bridge {
         if manifest.kind != hubio_manifest::Kind::App {
             return Err(format!("{id} is not an app"));
         }
+        // Une app qui sait flotter (table [pip]), et une vue de hub non :
+        // elle reste dans son hub.
+        let pip = manifest.pip.as_ref().filter(|_| hub.is_none()).map(|p| {
+            let [width, height] = p.start_size();
+            let [min_width, min_height] = p.minimum();
+            PipSizes {
+                width: width.into(),
+                height: height.into(),
+                min_width: min_width.into(),
+                min_height: min_height.into(),
+            }
+        });
         // Une app Web s'ouvre sur son site, une fois ses droits approuvés.
         if let Some(start) = manifest.web_start().map(str::to_owned) {
             if hub.is_some() || open.is_some() {
@@ -658,7 +721,7 @@ impl Bridge {
                     manifest.name
                 ));
             }
-            return Ok((manifest.name, start));
+            return Ok((manifest.name, start, pip));
         }
         let mut url = format!("hubio://app/{id}/{}", manifest.entry);
         if let Some(hub) = hub {
@@ -688,7 +751,7 @@ impl Bridge {
             (Some(hub), None) => format!("{} · {hub}", manifest.name),
             (None, None) => manifest.name,
         };
-        Ok((title, url))
+        Ok((title, url, pip))
     }
 
     fn core_call(&self, method: &str, query: &str) -> BridgeResponse {
@@ -1367,6 +1430,52 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         let r = b.handle("hubio://api/fs_list?params=%7B%22dir%22%3A%22~%2FDownloads%22%7D");
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
         assert_eq!(b.handle("hubio://system/rm").status, 404);
+    }
+
+    #[test]
+    fn an_app_that_declares_it_floats() {
+        let (b, _ui) = bridge();
+        let apps = tempfile::tempdir().unwrap();
+        let dir = apps.path().join("user.chrono");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("hubio.toml"),
+            "id = \"user.chrono\"\nname = \"Chrono\"\nversion = \"1.0.0\"\nkind = \"app\"\n\
+             entry = \"index.html\"\n[pip]\nsize = [300, 200]",
+        )
+        .unwrap();
+        let b = b.with_user_apps(Some(apps.path().to_path_buf()));
+        let views = b.views().unwrap();
+        assert_eq!(
+            b.handle("hubio://shell/launch?id=org.hubio.hello").status,
+            200
+        );
+        let r = b.handle("hubio://shell/launch?id=user.chrono");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let w = json(&b.handle("hubio://shell/windows"));
+        assert_eq!(w["windows"][2]["pip"]["width"], 300.0);
+        assert!(w["windows"][1]["pip"].is_null());
+
+        // Hello ne le déclare pas.
+        assert_eq!(b.handle("hubio://shell/float?id=1").status, 422);
+        assert_eq!(b.handle("hubio://shell/float").status, 400);
+        assert_eq!(b.handle("hubio://shell/float?id=9").status, 404);
+        assert_eq!(b.handle("hubio://shell/float?id=2&x=1").status, 400);
+        assert_eq!(b.handle("hubio://shell/float?id=2&off=1").status, 404);
+
+        let r = b.handle("hubio://shell/float?id=2");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(json(&r)["result"]["width"], 302.0);
+        assert_eq!(views.focused(), None);
+        let r = b.handle("hubio://shell/float?id=2&x=40&y=60&w=400&h=300&bar=30");
+        assert_eq!(json(&r)["result"]["x"], 40.0);
+        assert_eq!(views.floating()[0].1.bar, 30.0);
+        let w = json(&b.handle("hubio://shell/windows"));
+        assert_eq!(w["windows"][2]["floating"]["height"], 300.0);
+
+        assert_eq!(b.handle("hubio://shell/float?id=2&off=1").status, 200);
+        assert_eq!(views.focused(), Some(2));
+        assert!(views.floating().is_empty());
     }
 
     #[test]

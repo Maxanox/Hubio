@@ -95,6 +95,54 @@ pub struct Manifest {
     /// table, l'app s'ouvre seule, avec sa portée normale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<HubSection>,
+    /// App seulement : elle sait flotter en petite fenêtre par-dessus le
+    /// reste (picture-in-picture). Sans cette table, elle ne flotte pas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pip: Option<PipSection>,
+}
+
+/// La table `[pip]` d'une app qui sait flotter en petite fenêtre,
+/// par-dessus les autres, déplaçable et redimensionnable.
+///
+/// ```toml
+/// [pip]
+/// size = [320, 220]      # taille de départ, en pixels CSS (facultatif)
+/// min_size = [220, 150]  # taille minimale (facultatif)
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PipSection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[u32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_size: Option<[u32; 2]>,
+}
+
+impl PipSection {
+    /// Les bornes acceptées pour une taille de `[pip]`, en pixels CSS.
+    pub const MIN: [u32; 2] = [160, 100];
+    pub const MAX: [u32; 2] = [1600, 1200];
+    pub const DEFAULT_SIZE: [u32; 2] = [320, 220];
+    pub const DEFAULT_MIN_SIZE: [u32; 2] = [220, 150];
+
+    /// La taille de départ (celle du manifeste, ou la taille par défaut).
+    pub fn start_size(&self) -> [u32; 2] {
+        let min = self.minimum();
+        let [w, h] = self.size.unwrap_or(Self::DEFAULT_SIZE);
+        [w.max(min[0]), h.max(min[1])]
+    }
+
+    /// La taille minimale (celle du manifeste, ou la taille par défaut,
+    /// jamais plus grande que la taille de départ déclarée).
+    pub fn minimum(&self) -> [u32; 2] {
+        self.min_size.unwrap_or_else(|| match self.size {
+            Some([w, h]) => [
+                w.min(Self::DEFAULT_MIN_SIZE[0]),
+                h.min(Self::DEFAULT_MIN_SIZE[1]),
+            ],
+            None => Self::DEFAULT_MIN_SIZE,
+        })
+    }
 }
 
 /// La table `[hub]` d'une app qui sait servir de vue dans un hub.
@@ -217,6 +265,8 @@ pub enum ManifestError {
     AgentSection(String),
     #[error("table [hub] : {0}")]
     HubSection(String),
+    #[error("table [pip] : {0}")]
+    PipSection(String),
     #[error("reading {path}: {source}")]
     Io {
         path: String,
@@ -287,6 +337,29 @@ impl Manifest {
                 return Err(ManifestError::HubSection(format!(
                     "opens: unknown type “{bad}” (note, file)"
                 )));
+            }
+        }
+        if let Some(pip) = &self.pip {
+            if self.kind != Kind::App {
+                return Err(ManifestError::PipSection("only for kind = \"app\"".into()));
+            }
+            for (name, size) in [("size", pip.size), ("min_size", pip.min_size)] {
+                if let Some([w, h]) = size {
+                    let [min_w, min_h] = PipSection::MIN;
+                    let [max_w, max_h] = PipSection::MAX;
+                    if !(min_w..=max_w).contains(&w) || !(min_h..=max_h).contains(&h) {
+                        return Err(ManifestError::PipSection(format!(
+                            "{name}: from {min_w}×{min_h} to {max_w}×{max_h} CSS pixels"
+                        )));
+                    }
+                }
+            }
+            if let (Some(size), Some(min)) = (pip.size, pip.min_size)
+                && (min[0] > size[0] || min[1] > size[1])
+            {
+                return Err(ManifestError::PipSection(
+                    "min_size larger than size".into(),
+                ));
             }
         }
         if let Some(agent) = &self.agent {
@@ -411,6 +484,37 @@ mod tests {
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = []")).is_err());
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"agent\"]")).is_err());
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"note\"]\nx = 1")).is_err());
+    }
+
+    #[test]
+    fn table_pip() {
+        let app = "id = \"org.atelier.focus-timer\"\nname = \"Focus timer\"\nversion = \"1.0.0\"\nkind = \"app\"\nentry = \"index.html\"";
+        assert!(Manifest::from_toml(app).unwrap().pip.is_none());
+        let m = Manifest::from_toml(&format!("{app}\n[pip]")).unwrap();
+        let pip = m.pip.unwrap();
+        assert_eq!(pip.start_size(), PipSection::DEFAULT_SIZE);
+        assert_eq!(pip.minimum(), PipSection::DEFAULT_MIN_SIZE);
+        let m = Manifest::from_toml(&format!("{app}\n[pip]\nsize = [200, 120]")).unwrap();
+        let pip = m.pip.unwrap();
+        assert_eq!(pip.start_size(), [200, 120]);
+        assert_eq!(pip.minimum(), [200, 120]);
+        let ok = format!("{app}\n[pip]\nsize = [400, 300]\nmin_size = [240, 160]");
+        assert_eq!(
+            Manifest::from_toml(&ok).unwrap().pip.unwrap().minimum(),
+            [240, 160]
+        );
+        for bad in [
+            "size = [10, 10]",
+            "size = [5000, 300]",
+            "size = [300, 200]\nmin_size = [400, 200]",
+            "size = [300, 200]\nx = 1",
+        ] {
+            assert!(
+                Manifest::from_toml(&format!("{app}\n[pip]\n{bad}")).is_err(),
+                "{bad}"
+            );
+        }
+        assert!(Manifest::from_toml(&format!("{SORTER}\n[pip]")).is_err());
     }
 
     #[test]

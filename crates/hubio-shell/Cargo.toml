@@ -11,7 +11,7 @@ repository.workspace = true
 default = []
 # Moteur Servo (essai). Lourd à compiler : désactivé par défaut et hors CI pour
 # l'instant. Seul ce crate dépend de Servo, et seulement derrière cette option.
-servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls", "dep:euclid"]
+servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls", "dep:euclid", "dep:glow"]
 
 [dependencies]
 hubio-core.workspace = true
@@ -27,9 +27,16 @@ url = { version = "2.5", optional = true }
 http = { version = "1.4", optional = true }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["aws_lc_rs"] }
 euclid = { version = "0.22", optional = true }
+# La même version que Servo : le shell compose lui-même les apps qui
+# flottent (coins arrondis, ombre) dans le contexte OpenGL de Servo.
+glow = { version = "0.17", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
 
-[lints]
-workspace = true
+# Les lints du workspace interdisent `unsafe` sans exception possible. Les
+# appels OpenGL (glow) qui composent les apps flottantes en demandent : on
+# l'autorise ici en `deny`, avec un `allow` dans ce seul module
+# (src/engine/floating.rs).
+[lints.rust]
+unsafe_code = "deny"

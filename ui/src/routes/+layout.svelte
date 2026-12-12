@@ -12,6 +12,8 @@
 	import TopBar from '#lib/components/home/TopBar.svelte';
 	import { PAGES_DE_BASE, pageDeBase } from '#lib/pages/base.js';
 	import HubioConversation from '#lib/components/home/HubioConversation.svelte';
+	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
+	import { fenetres } from '#lib/flottantes.svelte.js';
 	import '../app.css';
 
 	let { children }: LayoutProps = $props();
@@ -50,8 +52,14 @@
 		prechauffer();
 		chargerMouvement();
 		// Un seul sondage du cœur pour la barre système et la conversation avec
-		// Hubio, continues d'une page à l'autre.
-		return session.suivre();
+		// Hubio, continues d'une page à l'autre ; un de la session pour les
+		// apps qui flottent.
+		const sessionFinie = session.suivre();
+		const fenetresFinies = fenetres.suivre();
+		return () => {
+			sessionFinie();
+			fenetresFinies();
+		};
 	});
 
 	// Une page change de paramètres (#/hub?id=a → #/hub?id=b) : on la recrée,
@@ -119,6 +127,8 @@
 	{#if avecBarre && route !== '/hubs'}
 		<HubioConversation side={route === '/app'} />
 	{/if}
+	<!-- Les apps qui flottent, par-dessus tout, sur toutes les pages. -->
+	<FloatingFrames />
 </div>
 
 <style>

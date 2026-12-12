@@ -4,7 +4,9 @@
 	// page des agents.
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { shell } from '#lib';
+	import { shell, findView } from '#lib';
+	import { fenetres } from '#lib/flottantes.svelte.js';
+	import PictureInPicture2Icon from '@lucide/svelte/icons/picture-in-picture-2';
 	import AppIcon from './AppIcon.svelte';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { voirThreads } from '#lib/navigation.js';
@@ -51,6 +53,17 @@
 		goto(resolve('/apps'));
 	}
 
+	// L'app ouverte seule sait flotter (table [pip]) : bouton Float.
+	const vue = $derived(app ? findView(fenetres.liste, app.id) : undefined);
+	const flottable = $derived(!!vue?.pip && !vue.floating);
+	async function flotter() {
+		if (!vue) return;
+		await fenetres.flotter(vue.id).catch(() => {});
+		// L'app flotte par-dessus la page d'où l'on venait.
+		if (history.length > 1) history.back();
+		else goto(resolve('/'));
+	}
+
 	// Une demande de plus : la cloche s'agite une fois (pas à l'arrivée sur la page).
 	let avant: number | undefined;
 	let sonne = $state(false);
@@ -83,6 +96,13 @@
 			<ChevronRightIcon class="size-3.5" color={ink.faint} />
 			<AppIcon id={app.id} kind="app" size="xs" />
 			<span class="nom app">{app.name}</span>
+			{#if flottable}
+				<button class="flotter" onclick={flotter} title="Keep {app.name} in a small window on top of everything (Super P)">
+					<PictureInPicture2Icon class="size-3.5" color={ink.accent} />
+					Float
+					<span class="hb-kbd">Super P</span>
+				</button>
+			{/if}
 		{:else if section}
 			<nav class="sections" aria-label="Main pages" use:glisse={{ actif: 'a.actif', cle: 'sections' }}>
 				<a href={resolve('/')} class={[section === 'home' && 'actif']}>Home</a>
@@ -158,6 +178,25 @@
 </header>
 
 <style>
+	.flotter {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		height: 1.6rem;
+		margin-left: 0.5rem;
+		padding: 0 0.3rem 0 0.55rem;
+		border: 1px solid var(--hb-line-strong);
+		border-radius: 0.5rem;
+		background: none;
+		color: var(--hb-text);
+		font: inherit;
+		font-size: var(--hb-text-sm);
+		cursor: pointer;
+	}
+	.flotter:hover {
+		border-color: var(--hb-accent);
+		background: var(--hb-accent-soft);
+	}
 	.topbar {
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;
