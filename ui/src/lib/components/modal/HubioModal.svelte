@@ -113,9 +113,29 @@
 		goto(chemin);
 	}
 
-	function basculer() {
-		if (session.modal) session.fermerModal();
-		else session.ouvrirModal();
+	/** Une app est passée devant le modal ouvert (Alt+Tab, une app lancée) :
+	 *  on la cache à son tour, elle reviendra à la fermeture. Vrai si c'était le cas. */
+	async function recacher(): Promise<boolean> {
+		try {
+			const w = await shell.windows();
+			const devant = w.windows.find((x) => x.focused && !x.home);
+			if (!devant || !session.modal) return false;
+			appCachee = devant.id;
+			await shell.home();
+			if (w.windows.some((x) => x.floating)) await shell.hideFloating(true);
+			await tick();
+			champ?.focus();
+			return true;
+		} catch {
+			return false; // Hors du shell.
+		}
+	}
+
+	async function basculer() {
+		if (!session.modal) return session.ouvrirModal();
+		// Super+K remet le modal devant au lieu de fermer un modal qu'on ne voit pas.
+		if (await recacher()) return;
+		session.fermerModal();
 	}
 
 	function clavierGlobal(e: KeyboardEvent) {
@@ -135,14 +155,20 @@
 		// Le shell appelle ceci à Super+K, même quand une app a le clavier.
 		const w = window as unknown as { __hubioAsk?: () => void };
 		w.__hubioAsk = basculer;
+		session.recacher = recacher;
 		// « Écrire à Hubio » depuis une page (le texte est déjà dans le brouillon).
 		session.focus = () => {
-			pourEcrire = true;
 			if (session.modal) {
 				mode = 'chat';
 				tick().then(() => champ?.focus());
-			} else session.ouvrirModal();
+			} else {
+				pourEcrire = true;
+				session.ouvrirModal();
+			}
 		};
+		// Une page rechargée pendant que le modal était ouvert : les apps qui
+		// flottent restaient cachées.
+		shell.hideFloating(false).catch(() => {});
 		return () => {
 			delete w.__hubioAsk;
 			session.focus = () => {};

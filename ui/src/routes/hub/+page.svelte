@@ -386,6 +386,8 @@
 			await (deja ? shell.focus(deja.id) : shell.launch(c.app, c.where)).catch(
 				(e) => (erreur = `${nom(c.app)} : ${(e as Error).message}`)
 			);
+			// Hubio s'est ouvert pendant le lancement : l'app ne passe pas devant lui.
+			if (session.modal) await session.recacher();
 		} else if (avant) {
 			await shell.home().catch(() => {});
 		}

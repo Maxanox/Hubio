@@ -204,6 +204,10 @@ impl Hubio {
                     time,
                     |_, _, _| FilterResult::Forward,
                 );
+            } else if action == Action::Ask {
+                // Pas de shell devant : la touche reste à nous, son
+                // relâchement aussi (l'app n'en a pas vu l'appui).
+                self.suppressed_keys.push(keycode);
             }
         }
     }

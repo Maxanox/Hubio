@@ -151,7 +151,12 @@ export function cible(outil: string, brut: string, nom: (id?: string) => string 
  * accords demandés, le résumé de la conversation. Sa réponse n'en fait pas
  * partie (elle s'affiche à part).
  */
-export function etapes(fil: Thread | undefined, nom?: (id?: string) => string | undefined): Etape[] {
+export function etapes(
+	fil: Thread | undefined,
+	nom?: (id?: string) => string | undefined,
+	/** La tâche est encore vivante : sinon rien n'est plus « en cours ». */
+	vivante = true
+): Etape[] {
 	if (!fil) return [];
 	const out: Etape[] = [];
 	// La réponse finale (le dernier message de l'agent) n'est pas une étape.
@@ -169,12 +174,13 @@ export function etapes(fil: Thread | undefined, nom?: (id?: string) => string | 
 			if (!m || m.role === 'user') return;
 			if (m.role === 'reasoning') {
 				const t = m.text.trim();
+				const fini = m.done || !vivante;
 				out.push({
 					cle: 'm' + it.id,
 					sorte: 'thought',
-					quoi: m.done ? 'Thought' : 'Thinking',
-					detail: t ? court(m.done ? t : t.slice(-160), 160) : undefined,
-					etat: m.done ? 'done' : 'running'
+					quoi: fini ? 'Thought' : 'Thinking',
+					detail: t ? court(fini ? t : t.slice(-160), 160) : undefined,
+					etat: fini ? 'done' : 'running'
 				});
 			} else if (i !== derniere && m.text.trim()) {
 				out.push({ cle: 'm' + it.id, sorte: 'note', quoi: court(m.text, 160), etat: 'done' });
@@ -182,14 +188,25 @@ export function etapes(fil: Thread | undefined, nom?: (id?: string) => string | 
 		} else if (it.item === 'tool_call') {
 			const c = fil.toolCalls[it.id];
 			if (!c) return;
-			const fini = !!c.status;
-			out.push({
-				cle: 't' + it.id,
-				sorte: 'tool',
-				quoi: fini ? (PASSE[c.tool] ?? `Used ${c.tool}`) : (OUTILS[c.tool] ?? `Using ${c.tool}`),
-				detail: cible(c.tool, c.arguments, nom),
-				etat: !fini ? 'running' : c.status === 'done' ? 'done' : 'error'
-			});
+			const present = OUTILS[c.tool] ?? `Using ${c.tool}`;
+			const etat: EtatEtape = !c.status
+				? vivante
+					? 'running'
+					: 'error'
+				: c.status === 'done'
+					? 'done'
+					: 'error';
+			// Seul un appel réussi se dit au passé : un refus ou un échec ne
+			// doit pas faire croire que c'est fait.
+			const quoi =
+				c.status === 'done'
+					? (PASSE[c.tool] ?? `Used ${c.tool}`)
+					: c.status === 'denied'
+						? `Denied: ${present}`
+						: c.status || !vivante
+							? `Didn't finish: ${present}`
+							: present;
+			out.push({ cle: 't' + it.id, sorte: 'tool', quoi, detail: cible(c.tool, c.arguments, nom), etat });
 		} else if (it.item === 'approval') {
 			const a = fil.approvals[it.request];
 			if (!a) return;
@@ -208,7 +225,12 @@ export function etapes(fil: Thread | undefined, nom?: (id?: string) => string | 
 		} else if (it.item === 'event') {
 			const e = it.event;
 			if (e.type === 'step_started' && /^model:\d+\.\d+\.compact/.test(e.step)) {
-				out.push({ cle: 'c' + e.seq, sorte: 'summary', quoi: 'Summarizing the conversation', etat: 'running' });
+				out.push({
+					cle: 'c' + e.seq,
+					sorte: 'summary',
+					quoi: vivante ? 'Summarizing the conversation' : 'Summarized the conversation',
+					etat: vivante ? 'running' : 'done'
+				});
 			} else if (e.type === 'step_finished' && /^model:\d+\.\d+\.compact/.test(e.step)) {
 				const s = [...out].reverse().find((x) => x.sorte === 'summary' && x.etat === 'running');
 				if (s) {

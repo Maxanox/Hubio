@@ -97,6 +97,9 @@ class Session {
 		this.sansRetour = true;
 		this.modal = false;
 	};
+	/** Une page a mis une app devant pendant que le modal est ouvert : le
+	 *  modal la cache et la ramènera à sa fermeture (posé par le modal). */
+	recacher: () => Promise<boolean> = async () => false;
 	/** Lu (puis remis à faux) par le modal à sa fermeture. */
 	sansRetour = false;
 	/** Quand le modal s'est fermé pour la dernière fois (ms) : il cache l'app
@@ -154,7 +157,7 @@ class Session {
 				reply: derniereReponse(this.fils[t.id]),
 				working: vivante(t),
 				activity: vivante(t) ? activite(this.fils[t.id]) : undefined,
-				steps: etapes(this.fils[t.id], this.nom),
+				steps: etapes(this.fils[t.id], this.nom, vivante(t)),
 				since: this.fils[t.id]?.since,
 				model: this.fils[t.id]?.model,
 				error: this.fils[t.id]?.error,
