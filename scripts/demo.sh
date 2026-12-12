@@ -22,6 +22,17 @@ demo="${HUBIO_DEMO_DIR:-/tmp/hubio-demo}"
 socket="$demo/hubio.sock"
 
 mkdir -p "$demo/home/Downloads"
+# Une seule démo à la fois par dossier : une seconde effacerait les sockets
+# de la première (modeld.sock, hubio.sock), qui resterait ouverte mais
+# injoignable (« hubio-modeld unreachable: No such file or directory »).
+# Le verrou tombe avec le processus, même s'il est tué.
+if command -v flock >/dev/null; then
+  exec {lock}>"$demo/demo.lock"
+  if ! flock -n "$lock"; then
+    echo "Une démo tourne déjà avec $demo : fermez-la d'abord (ou HUBIO_DEMO_DIR=… pour une autre)."
+    exit 1
+  fi
+fi
 for f in electricity-bill.pdf holidays.jpg internship-report.pdf playlist.mp3 notes.md archive.zip; do
   [[ -e "$demo/home/Downloads/$f" ]] || echo "demo file: $f" > "$demo/home/Downloads/$f"
 done
