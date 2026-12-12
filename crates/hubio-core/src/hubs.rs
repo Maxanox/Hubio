@@ -1271,6 +1271,54 @@ impl Core {
         }
     }
 
+    /// Un agent qui travaille dans un hub vient de créer `path` (`fs_write`) :
+    /// le fichier est rangé dans ce hub, comme ce qu'y crée une app. Une note
+    /// Markdown devient une note du hub, le reste un fichier. Rien si un
+    /// autre hub contient déjà ce chemin ou un dossier qui le contient (un
+    /// fichier n'appartient qu'à un hub), ni si le hub est archivé ou plein.
+    /// Rend `true` si le fichier a été rangé.
+    pub(crate) fn add_written_to_hub(
+        &mut self,
+        agent: &ComponentId,
+        hub: &str,
+        path: &str,
+    ) -> anyhow::Result<bool> {
+        let c = self.hub(hub)?;
+        if c.archived || c.members.len() >= MAX_MEMBERS {
+            return Ok(false);
+        }
+        let write = Capability::new("fs", path, "write")?;
+        let elsewhere = self.hubs.hubs.values().any(|o| {
+            o.members.iter().any(|m| match m.kind {
+                MemberKind::Note => m.target == path,
+                MemberKind::File => {
+                    Capability::new("fs", &m.target, "write").is_ok_and(|g| g.covers(&write))
+                }
+                _ => false,
+            }) && o.id != hub
+        });
+        // Déjà là par un dossier du hub : rien à ajouter.
+        let inside = c.members.iter().any(|m| {
+            m.kind == MemberKind::File
+                && m.target != path
+                && Capability::new("fs", &m.target, "write").is_ok_and(|g| g.covers(&write))
+        });
+        if elsewhere || inside {
+            return Ok(false);
+        }
+        let note = path.ends_with(".md") || path.ends_with(".markdown");
+        let member = HubMember {
+            kind: if note {
+                MemberKind::Note
+            } else {
+                MemberKind::File
+            },
+            target: path.to_owned(),
+        };
+        self.add_member(agent.as_str(), hub, &member, true)?;
+        Ok(true)
+    }
+
     /// Exécute un outil `hub_*` pour un agent, après la politique.
     pub(crate) fn run_hub_tool(
         &mut self,

@@ -16,15 +16,41 @@ export interface ObjetCite {
 	label: string;
 }
 
-const CORPS =
-	'<(Hub|App|Thread|Agent|File)\\s+id=(?:"([^"<>]{1,200})"|\\{([0-9]{1,12})\\})\\s*(?:\\/>|>([^<]{0,120})<\\/\\1>)';
+// Une balise d'objet, tolérante : les modèles écrivent parfois des
+// guillemets simples, un attribut de plus (`name`, `label`, `title`),
+// l'attribut ailleurs qu'en premier, une balise vide ou fermée sur
+// elle-même. Elle doit pourtant devenir une pastille, ou au moins garder
+// son nom : sinon le Markdown la prend pour du HTML et l'efface, et la
+// phrase perd le nom du hub ou de l'app (« I created the hub . »).
+const ATTR = `\\s+[A-Za-z][\\w-]{0,30}\\s*=\\s*(?:"[^"<>]{0,200}"|'[^'<>]{0,200}'|\\{[^{}<>]{0,200}\\})`;
+const CORPS = `<(Hub|App|Thread|Agent|File)((?:${ATTR}){0,6})\\s*(?:\\/>|>([^<]{0,120})<\\/\\1\\s*>)`;
 /** Une balise au début du texte (pour l'extension de svelte-streamdown). */
 export const OBJET_AU_DEBUT = new RegExp('^' + CORPS);
 /** Où une balise peut commencer. */
-export const DEBUT_OBJET = /<(Hub|App|Thread|Agent|File)\s/;
+export const DEBUT_OBJET = /<(Hub|App|Thread|Agent|File)[\s/>]/;
+
+/** Les attributs d'une balise : nom → valeur (sans guillemets ni accolades). */
+export function attributs(source: string): Record<string, string> {
+	const out: Record<string, string> = {};
+	const re = /([A-Za-z][\w-]{0,30})\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|\{([^{}<>]*)\})/g;
+	for (let m = re.exec(source); m; m = re.exec(source)) {
+		let v = m[2] ?? m[3] ?? m[4] ?? '';
+		// `id={"voyage"}` : les accolades d'une expression qui tient une chaîne.
+		if (m[4] !== undefined) v = v.trim().replace(/^(["'])(.*)\1$/, '$2');
+		if (!(m[1] in out)) out[m[1]] = v.trim();
+	}
+	return out;
+}
+
+/** Le nom à montrer quand la balise n'en a pas entre ses deux moitiés. */
+function nomDAttribut(a: Record<string, string>): string {
+	return a.label ?? a.name ?? a.title ?? '';
+}
 
 function lire(m: RegExpExecArray): ObjetCite {
-	return { tag: m[1] as NomObjet, id: m[2] ?? m[3], label: (m[4] ?? '').trim() };
+	const a = attributs(m[2] ?? '');
+	const label = (m[3] ?? '').trim() || nomDAttribut(a);
+	return { tag: m[1] as NomObjet, id: a.id ?? '', label };
 }
 
 export function objetAuDebut(src: string): (ObjetCite & { raw: string }) | undefined {

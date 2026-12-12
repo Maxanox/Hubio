@@ -15,6 +15,7 @@
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
 	import TypeIcon from '@lucide/svelte/icons/type';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 
 	const connues = {
 		'org.hubio.hello': HandIcon,
@@ -22,6 +23,7 @@
 		'org.hubio.file-sorter': FolderInputIcon,
 		'org.hubio.note-taker': NotebookPenIcon,
 		'org.hubio.app-builder': BlocksIcon,
+		'org.hubio.general-agent': SparklesIcon,
 		'org.hubio.text-tools': TypeIcon,
 		'hubio:agents': ShieldCheckIcon,
 		'hubio:confier': WandSparklesIcon

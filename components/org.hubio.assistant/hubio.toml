@@ -16,7 +16,7 @@
 # supprime aucun hub et n'y donne aucun accord : c'est l'utilisateur.
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.5.0"
+version = "0.6.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [

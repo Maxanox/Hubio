@@ -152,6 +152,43 @@ step = 1
 when = ["joke", "blague"]
 text = "Here we go: the joke teller has its thread, and its joke is on the way (if the agent doesn't exist yet, first ask me \"make an agent that tells jokes\")."
 
+# Une demande qu'aucun agent précis ne couvre, dans un hub neuf (« Make me
+# a hub for my maths classes with a revision sheet on the Riemann
+# hypothesis ») : Hubio crée le hub, puis lance l'agent généraliste dedans
+# (task_delegate avec hub : un accord). La note écrite y est rangée.
+[[reply]]
+for_tool = "task_delegate"
+step = 0
+when = ["riemann"]
+text = "Let me see which agents can help you."
+[[reply.tool_call]]
+name = "agents_list"
+arguments = '{}'
+
+[[reply]]
+for_tool = "task_delegate"
+step = 1
+when = ["riemann"]
+text = "No agent specialises in revision sheets: the General agent will write it. First, the hub."
+[[reply.tool_call]]
+name = "hub_create"
+arguments = '{"name": "Maths courses", "description": "My maths classes"}'
+
+[[reply]]
+for_tool = "task_delegate"
+step = 2
+when = ["riemann"]
+text = "The hub is ready: I'm starting the General agent in it."
+[[reply.tool_call]]
+name = "task_delegate"
+arguments = '{"agent": "org.hubio.general-agent", "description": "Write a revision sheet on the Riemann hypothesis, as a note", "budget": 10, "hub": "maths-courses"}'
+
+[[reply]]
+for_tool = "task_delegate"
+step = 3
+when = ["riemann"]
+text = "I created the hub <Hub id=\"maths-courses\">Maths courses</Hub> and started a thread with the General agent: it writes the sheet as a note, which you'll find in the hub and in <App id=\"org.hubio.notes\">Notes</App> (the demo's simulated model)."
+
 # Une demande d'app (« Crée-moi une app tableau de bord ») : il confie le
 # travail au créateur d'apps, qui l'écrit avec le SDK (voir plus bas).
 [[reply]]
@@ -313,6 +350,23 @@ arguments = '''{"items": [
 for_tool = "fs_move"
 step = 3
 text = "Sorted: electricity-bill.pdf and internship-report.pdf into Documents/PDF, holidays.jpg into Documents/Images. Left in place: playlist.mp3, notes.md, archive.zip (the demo's simulated model)."
+
+# L'agent généraliste (fs_write aussi, mais demande sur Riemann) : il écrit
+# la fiche sans rien lire (la tâche ne devient pas privée), dans le hub.
+[[reply]]
+for_tool = "fs_write"
+step = 0
+when = ["riemann"]
+text = "Writing the revision sheet."
+[[reply.tool_call]]
+name = "fs_write"
+arguments = '''{"path": "~/Documents/Notes/Riemann hypothesis.md", "content": "# Riemann hypothesis: revision sheet\n\n## The statement\n\nAll non-trivial zeros of the Riemann zeta function have real part 1/2.\n\n## The zeta function\n\n- For Re(s) > 1: $\\zeta(s) = \\sum_{n \\geq 1} 1/n^s$.\n- Euler product: $\\zeta(s) = \\prod_p (1 - p^{-s})^{-1}$, over the primes.\n- It extends to the whole complex plane, except a simple pole at s = 1.\n\n## Zeros\n\n- Trivial zeros: -2, -4, -6, ...\n- Non-trivial zeros: in the critical strip 0 < Re(s) < 1.\n- The hypothesis: they all lie on the critical line Re(s) = 1/2.\n\n## Why it matters\n\n- It gives the best error term in the prime number theorem: $\\pi(x) = \\mathrm{Li}(x) + O(\\sqrt{x} \\log x)$.\n- Many results are proved \"assuming RH\".\n\n## Status\n\n- Stated by Riemann in 1859; still unproven.\n- One of the Clay Millennium Prize problems.\n- Billions of zeros checked numerically: all on the line.\n"}'''
+
+[[reply]]
+for_tool = "fs_write"
+step = 1
+when = ["riemann"]
+text = "The revision sheet is written: ~/Documents/Notes/Riemann hypothesis.md, in the hub (the demo's simulated model)."
 
 # Notes de dossier (seul à offrir fs_write), lui aussi sans état : il lit
 # ~/Documents/Projets et écrit une note dans ~/Documents/Notes, qui apparaît

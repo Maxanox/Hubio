@@ -38,8 +38,8 @@ use hubio_tools::component::{
 };
 use hubio_tools::plan::{PLAN_TOOL, Plan};
 use hubio_tools::task::{
-    AGENTS_TOOL, DELEGATE_TOOL, Delegate, FORWARD_TOOL, Forward, REDIRECT_TOOL, Redirect,
-    SKIP_TOOL, THREADS_TOOL,
+    AGENTS_TOOL, DELEGATE_TOOL, Delegate, FORWARD_TOOL, Forward, GENERAL_TASK, REDIRECT_TOOL,
+    Redirect, SKIP_TOOL, THREADS_TOOL,
 };
 use hubio_tools::todo::{TODO_TOOL, Todo};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
@@ -1027,6 +1027,21 @@ impl Core {
             &actor,
             json!({"type": "tool_returned", "request": ticket.request, "task": ticket.task, "tool": ticket.tool.name(), "is_error": is_error, "undo": undo}),
         )?;
+        // Un fichier qu'un agent crée en travaillant dans un hub est rangé
+        // dans ce hub (la note que l'agent généraliste y écrit, par exemple).
+        // Un échec ici n'annule pas l'écriture, qui a réussi : il est audité.
+        if !is_error
+            && ticket.tool.name() == "fs_write"
+            && let Some(created) = undo.as_ref().map(|u| u.created().to_owned())
+            && let Some(hub) = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone())
+            && let Ok(agent) = actor.parse::<ComponentId>()
+            && let Err(e) = self.add_written_to_hub(&agent, &hub, &created)
+        {
+            self.audit(
+                &actor,
+                json!({"type": "hub_follow_up", "task": ticket.task, "hub": hub, "path": created, "ok": false, "error": e.to_string()}),
+            )?;
+        }
         let output = ToolOutput {
             content,
             is_error,
@@ -1078,7 +1093,12 @@ impl Core {
         match ticket.tool.name() {
             AGENTS_TOOL => Ok(json_output(Value::Array(
                 self.delegable_agents(&caller)
-                    .map(|m| json!({"agent": m.id, "name": m.name, "provides": m.provides}))
+                    .map(|m| {
+                        // L'agent généraliste : celui des threads quand aucun
+                        // agent précis ne convient.
+                        let general = m.provides.iter().any(|p| p == GENERAL_TASK);
+                        json!({"agent": m.id, "name": m.name, "provides": m.provides, "default": general})
+                    })
                     .collect(),
             ))),
             DELEGATE_TOOL => {
@@ -1099,9 +1119,31 @@ impl Core {
                         known()
                     )));
                 }
+                // Le thread travaille dans le hub de la tâche qui le lance ;
+                // hors de tout hub, dans celui qu'elle demande (la politique a
+                // vu `hub:<id>:attach`, comme pour `hub_attach_task`).
+                let here = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
+                let hub = match (here, d.hub.as_deref().map(str::trim)) {
+                    (here, None) => here,
+                    (Some(here), Some(asked)) if here == asked => Some(here),
+                    (Some(here), Some(_)) => {
+                        return Err(ToolError::Invalid(format!(
+                            "your task is in hub {here}: its threads work there; leave hub out"
+                        )));
+                    }
+                    (None, Some(asked)) => {
+                        let c = self
+                            .hub(asked)
+                            .map_err(|e| ToolError::Invalid(format!("{e:#}")))?;
+                        if c.archived {
+                            return Err(ToolError::Invalid(format!(
+                                "hub {asked} is archived: only the user can bring it back"
+                            )));
+                        }
+                        Some(c.id.clone())
+                    }
+                };
                 let id = self.next_task;
-                // Le thread travaille dans le hub de la tâche qui le lance.
-                let hub = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
                 // Lancé pour un message renvoyé par un autre thread.
                 let forwarded_from = self.unrouted_source(ticket.task);
                 let limits = budget::Budget {
@@ -2182,6 +2224,132 @@ mod tests {
         drop(core);
         let core = open(&f);
         assert_eq!(core.task(child).unwrap().parent, Some(parent));
+    }
+
+    /// Aucun agent précis ne convient : Hubio lance l'agent généraliste
+    /// (marqué `default`), dans le hub qu'il vient de créer. La note que
+    /// l'agent y écrit est rangée dans le hub, et l'écrire ne rend pas la
+    /// tâche privée (rien n'a été lu).
+    #[test]
+    fn hubio_lance_l_agent_generaliste_dans_un_hub() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let general = Peer::Agent("org.hubio.general-agent".parse().unwrap());
+        let parent = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Un hub pour mes cours de maths avec une fiche sur Riemann", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let call = |core: &mut Core, peer: &Peer, task: u64, op: &str, name: &str, args: Value| {
+            run(
+                core,
+                peer,
+                json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "demande"}}),
+            )
+        };
+        let approve = |core: &mut Core, r: &Value| {
+            let request = r["request"].as_u64().unwrap();
+            run(
+                core,
+                &Peer::User,
+                json!({"method": "resolve", "params": {"request": request, "decision": "once"}}),
+            );
+        };
+
+        // L'agent généraliste est marqué par défaut, les autres non.
+        let listed = call(&mut core, &hubio, parent, "1", AGENTS_TOOL, json!({}));
+        let agents: Value =
+            serde_json::from_str(listed["output"]["content"].as_str().unwrap()).unwrap();
+        let defaults: Vec<&str> = agents
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["default"] == true)
+            .map(|a| a["agent"].as_str().unwrap())
+            .collect();
+        assert_eq!(defaults, ["org.hubio.general-agent"]);
+
+        // Le hub, créé avec l'accord de l'utilisateur.
+        let create = json!({"name": "Maths courses"});
+        let r = call(&mut core, &hubio, parent, "2", "hub_create", create.clone());
+        approve(&mut core, &r);
+        let r = call(&mut core, &hubio, parent, "2", "hub_create", create);
+        assert_eq!(r["status"], "done", "{r}");
+
+        // Un hub inconnu : refusé sans rien lancer.
+        let bad = json!({"agent": "org.hubio.general-agent", "description": "x", "hub": "nope"});
+        let r = call(&mut core, &hubio, parent, "3", DELEGATE_TOOL, bad);
+        if r["status"] == "pending" {
+            approve(&mut core, &r);
+            let r = call(
+                &mut core,
+                &hubio,
+                parent,
+                "3",
+                DELEGATE_TOOL,
+                json!({"agent": "org.hubio.general-agent", "description": "x", "hub": "nope"}),
+            );
+            assert_eq!(r["output"]["is_error"], true, "{r}");
+        } else {
+            assert_eq!(r["output"]["is_error"], true, "{r}");
+        }
+        assert_eq!(core.tasks.len(), 1);
+
+        // Lancer le thread dans le hub, c'est l'y rattacher : un accord.
+        let args = json!({"agent": "org.hubio.general-agent", "description": "Write a revision sheet on the Riemann hypothesis as a note", "hub": "maths-courses"});
+        let r = call(&mut core, &hubio, parent, "4", DELEGATE_TOOL, args.clone());
+        assert_eq!(r["status"], "pending", "{r}");
+        assert!(r.to_string().contains("hub:maths-courses:attach"), "{r}");
+        approve(&mut core, &r);
+        let r = call(&mut core, &hubio, parent, "4", DELEGATE_TOOL, args);
+        assert_eq!(r["status"], "done", "{r}");
+        let out: Value = serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();
+        let child = out["thread"].as_u64().unwrap();
+        assert_eq!(
+            core.task(child).unwrap().hub.as_deref(),
+            Some("maths-courses")
+        );
+        // Hubio, lui, reste où il était.
+        assert_eq!(core.task(parent).unwrap().hub, None);
+
+        // La note : écrire demande l'accord, puis la note est dans le hub.
+        let note = json!({"path": "~/Documents/Notes/Riemann hypothesis.md", "content": "# Riemann hypothesis"});
+        let r = call(&mut core, &general, child, "w", "fs_write", note.clone());
+        assert_eq!(r["status"], "pending", "{r}");
+        approve(&mut core, &r);
+        let r = call(&mut core, &general, child, "w", "fs_write", note);
+        assert_eq!(r["status"], "done", "{r}");
+        assert!(
+            f.home
+                .join("Documents/Notes/Riemann hypothesis.md")
+                .is_file()
+        );
+        let hub = core.hub("maths-courses").unwrap();
+        assert!(
+            hub.members
+                .iter()
+                .any(|m| m.kind == crate::protocol::MemberKind::Note
+                    && m.target == "~/Documents/Notes/Riemann hypothesis.md"),
+            "{:?}",
+            hub.members
+        );
+        // Écrire seulement ne rend pas la tâche privée : le nuage reste
+        // possible si l'utilisateur le préfère.
+        assert!(!core.task(child).unwrap().labels.private);
+        // Lire, oui.
+        let r = call(
+            &mut core,
+            &general,
+            child,
+            "l",
+            "fs_list",
+            json!({"dir": "~/Documents/Notes"}),
+        );
+        assert_eq!(r["status"], "done", "{r}");
+        assert!(core.task(child).unwrap().labels.private);
     }
 
     /// Hubio crée, modifie et supprime un agent : chaque fois l'accord de

@@ -43,7 +43,12 @@ dorment jusqu'à ce qu'on le ressorte.
 
 - `create_task` accepte `hub` ;
 - un thread lancé par `task_delegate` hérite du hub de la tâche qui le
-  lance ;
+  lance ; si elle n'est dans aucun hub, `task_delegate` accepte `hub` (le
+  thread y est rattaché : la politique voit `hub:<id>:attach`, comme
+  `hub_attach_task`) ;
+- un fichier qu'un agent crée (`fs_write`) dans une tâche d'un hub est
+  rangé dans ce hub (une note s'il est en Markdown), sauf si un autre hub
+  le contient déjà ; le hub devient « écrit par un agent » (décision 29) ;
 - `set_task_hub` met une tâche **et tous ses threads** dans un hub,
   ou les en sort ;
 - supprimer un hub en sort ses tâches.

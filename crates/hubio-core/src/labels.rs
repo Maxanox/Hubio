@@ -174,10 +174,22 @@ impl LabelRules {
     /// Les étiquettes de ce que touche un appel d'outil, d'après ses
     /// capabilities, et le premier chemin non fiable (pour l'expliquer à
     /// l'utilisateur).
+    ///
+    /// Une écriture seule (`write` : créer un fichier ou un dossier neuf,
+    /// destination d'un déplacement) n'étiquette pas la tâche : le contenu va
+    /// de la tâche vers le fichier, et l'outil ne rend rien de ce qui était
+    /// là (au plus « existe déjà »). Le fichier écrit, lui, hérite des
+    /// étiquettes de la tâche. Ainsi l'agent qui rédige une note dans
+    /// `~/Documents/Notes` sans rien lire reste dans le nuage si
+    /// l'utilisateur le préfère. Ce qu'un déplacement emporte est étiqueté
+    /// par sa source (`move`).
     pub fn of_call(&self, capabilities: &[Capability]) -> (Labels, Option<String>) {
         let mut labels = Labels::default();
         let mut source = None;
-        for c in capabilities.iter().filter(|c| c.kind() == "fs") {
+        for c in capabilities
+            .iter()
+            .filter(|c| c.kind() == "fs" && c.action() != "write")
+        {
             let l = self.of_path(c.scope());
             if l.untrusted && source.is_none() {
                 source = Some(c.scope().to_owned());
@@ -344,6 +356,25 @@ mod tests {
         assert_eq!(rules.of_path("~/Documents/a.md"), P);
         assert_eq!(rules.of_path("~/Downloads/a.pdf"), PU);
         assert_eq!(rules.of_path("~/DownloadsX/a.pdf"), P);
+    }
+
+    /// Écrire seulement n'étiquette pas la tâche ; lire, déplacer, oui.
+    #[test]
+    fn a_write_alone_does_not_label_the_task() {
+        let rules = LabelRules::default();
+        let cap = |s: &str| s.parse::<Capability>().unwrap();
+        let (l, _) = rules.of_call(&[cap("fs:~/Documents/Notes/a.md:write")]);
+        assert_eq!(l, Labels::default());
+        let (l, _) = rules.of_call(&[cap("fs:~/Downloads/x:write")]);
+        assert_eq!(l, Labels::default());
+        let (l, _) = rules.of_call(&[cap("fs:~/Documents:read")]);
+        assert_eq!(l, P);
+        let (l, source) = rules.of_call(&[
+            cap("fs:~/Downloads/a.pdf:move"),
+            cap("fs:~/Documents/PDF:write"),
+        ]);
+        assert_eq!(l, PU);
+        assert_eq!(source.as_deref(), Some("~/Downloads/a.pdf"));
     }
 
     #[test]
