@@ -102,6 +102,24 @@ version d'un exemple change ; une mise à jour qui demande de nouveaux
 domaines redevient « à approuver ». Approuve ensuite les
 droits de l'app depuis l'accueil, puis ouvre-la.
 
+## Servo 0.9 (décembre 2026)
+
+Hubio est passé à Servo 0.9.0. Le shell active aussi la plupart des
+fonctions « expérimentales » de Servo, celles que servoshell active avec
+`--enable-experimental-web-platform-features` (Google Docs se charge avec) :
+`execCommand`, `FontFace`, `OffscreenCanvas`, Sanitizer, StorageManager,
+WebGL 2, `aspect-ratio`, `backdrop-filter`, colonnes, requêtes de conteneur,
+polices variables, modes d'écriture verticaux (liste
+`SERVO_EXPERIMENTAL_PREFS` dans `engine/servo.rs`). Restent coupés, tant
+qu'un droit Hubio ne les encadre pas : presse-papiers asynchrone,
+notifications, permissions, gestionnaires de protocoles, dossiers déposés
+(Entries API), et WebGPU. `HUBIO_SERVO_NO_EXPERIMENTAL=1` les coupe toutes
+pour comparer.
+
+Rien ne change pour la vidéo : Servo 0.9 n'a toujours ni MSE ni EME, ni
+`document.all` (le script de compatibilité reste), et l'API Web Animations
+n'y est qu'une ébauche derrière une préférence.
+
 ## Ce qui marche, ce qui ne marche pas (Servo 0.8)
 
 | | Pages | Vidéo, musique |

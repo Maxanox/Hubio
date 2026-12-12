@@ -32,9 +32,6 @@ impl RequestInterceptor {
         let is_for_main_frame = matches!(request.destination, Destination::Document);
         let web_resource_request = WebResourceRequest {
             method: request.method.clone(),
-            // Hubio : l'adresse courante (la cible d'une redirection), et non
-            // la première de la liste, pour que l'embarqueur filtre ce qui
-            // est vraiment chargé. Voir third_party/servo-net/HUBIO.md.
             url: request.current_url(),
             headers: request.headers.clone(),
             destination: request.destination,
