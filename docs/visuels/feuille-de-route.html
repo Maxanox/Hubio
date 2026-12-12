@@ -2,23 +2,33 @@
 <html lang="fr"><head><meta charset="utf-8"><title>Hubio : feuille de route</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  .track { position: relative; margin-top: 44px; }
+  .track { position: relative; margin-top: 48px; }
   .rail { position: absolute; top: 22px; left: 30px; right: 30px; height: 4px; border-radius: 4px;
-    background: linear-gradient(90deg, var(--ok) 0 14%, rgba(255,255,255,.15) 14%); }
+    background: linear-gradient(90deg, var(--ok) 0 50%, var(--agent) 50% 66%, rgba(255,255,255,.15) 66%); }
   .phases { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; position: relative; }
   .ph { position: relative; }
   .pin { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800; font-family: "Inter Display"; font-size: 20px;
     background: #0f1630; border: 3px solid rgba(255,255,255,.25); margin-bottom: 18px; }
-  .ph.cur .pin { border-color: var(--ok); color: var(--ok); box-shadow: 0 0 0 8px rgba(52,211,153,.15); }
-  .ph .box { border-radius: 18px; padding: 20px; border: 1px solid var(--line); background: rgba(255,255,255,.04); min-height: 300px; }
-  .ph.cur .box { border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.07); }
+  .ph.done .pin { border-color: var(--ok); color: var(--ok); }
+  .ph.cur .pin { border-color: var(--agent); color: var(--agent); box-shadow: 0 0 0 8px rgba(167,139,250,.15); }
+  .ph .box { border-radius: 18px; padding: 20px; border: 1px solid var(--line); background: rgba(255,255,255,.04); min-height: 340px; }
+  .ph.done .box { border-color: rgba(52,211,153,.4); background: rgba(52,211,153,.05); }
+  .ph.cur .box { border-color: rgba(167,139,250,.55); background: rgba(167,139,250,.08); }
   .ph h3 { font-size: 18px; }
   .ph .goal { font-size: 13.5px; color: var(--muted); margin: 6px 0 14px; line-height: 1.45; }
   .ph ul { list-style: none; display: flex; flex-direction: column; gap: 7px; }
-  .ph li { font-size: 14px; padding-left: 18px; position: relative; }
-  .ph li::before { content: ""; position: absolute; left: 0; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--c, rgba(255,255,255,.35)); }
-  .here { position: absolute; top: -34px; left: 0; font-size: 12px; font-weight: 700; color: var(--ok); background: rgba(52,211,153,.15); padding: 4px 10px; border-radius: 8px; }
-  .p2 { --c: var(--sys); } .p3 { --c: var(--agent); } .p4 { --c: var(--kernel); } .cur { --c: var(--ok); }
+  .ph li { font-size: 14px; padding-left: 22px; position: relative; line-height: 1.35; }
+  .ph li::before { position: absolute; left: 0; top: 0; font-size: 13px; font-weight: 800; }
+  .ph li.y::before { content: "✓"; color: var(--ok); }
+  .ph li.w::before, .half { content: ""; width: 11px; height: 11px; top: 4px; border-radius: 50%; box-sizing: border-box; border: 2px solid var(--agent); background: linear-gradient(90deg, var(--agent) 50%, transparent 50%); }
+  .half { display: inline-block; margin-right: 8px; vertical-align: -1px; }
+  .ph li.n::before { content: "○"; color: rgba(255,255,255,.4); }
+  .ph li.n { color: var(--muted); }
+  .badge { position: absolute; top: -36px; left: 0; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 8px; }
+  .done .badge { color: var(--ok); background: rgba(52,211,153,.15); }
+  .cur .badge { color: #c4b5fd; background: rgba(167,139,250,.18); }
+  .legend { display: flex; gap: 22px; margin-top: 22px; font-size: 13.5px; color: var(--muted); }
+  .legend b { font-weight: 800; margin-right: 6px; }
 </style></head>
 <body>
 <div class="card">
@@ -28,27 +38,28 @@
   <div class="track">
     <div class="rail"></div>
     <div class="phases">
-      <div class="ph cur">
-        <div class="pin">1</div><span class="here">● nous sommes ici</span>
+      <div class="ph done">
+        <div class="pin">1</div><span class="badge">✓ faite</span>
         <div class="box"><h3>Prototype du paradigme</h3><p class="goal">Montrer qu'une expérience unifiée tient debout.</p>
-          <ul><li>Linux : Fedora bootc 45</li><li>Shell Web avec Servo</li><li>Manifeste et capabilities</li><li>Un agent avec approbation et audit</li><li>Tranche verticale dans QEMU</li></ul></div>
+          <ul><li class="y">Fedora bootc 45, démarre dans QEMU</li><li class="y">Shell Web rendu par Servo</li><li class="y">Manifeste, capabilities, politique</li><li class="y">Approbations et audit chaîné</li><li class="y">Compositeur Wayland Smithay</li></ul></div>
       </div>
-      <div class="ph p2">
-        <div class="pin">2</div>
+      <div class="ph done">
+        <div class="pin">2</div><span class="badge">✓ l'essentiel</span>
         <div class="box"><h3>Runtime de composants</h3><p class="goal">Valider le socle commun.</p>
-          <ul><li>Composants WebAssembly, Wasmtime et WIT</li><li>Isolation par composant</li><li>Événements et cycle de vie</li><li>Compositeur Smithay</li></ul></div>
+          <ul><li class="y">Outils en WebAssembly (Wasmtime, WIT)</li><li class="y">Toutes les apps dans un seul Servo</li><li class="y">Données des apps gardées par le cœur</li><li class="y">Registre signé (TUF) et Store</li><li class="n">Agents et apps en WASM</li><li class="n">Paquets app + agents, Flatpak</li></ul></div>
       </div>
-      <div class="ph p3">
-        <div class="pin">3</div>
-        <div class="box"><h3>Intégration agentique</h3><p class="goal">Un agent qui accomplit des tâches complexes avec les capacités natives de l'OS.</p>
-          <ul><li>Runtime d'agents multi-modèles</li><li>Mémoires et délégation</li><li>Orchestration multi-agents</li><li>Adaptateur MCP</li></ul></div>
+      <div class="ph cur">
+        <div class="pin">3</div><span class="badge">● nous sommes ici</span>
+        <div class="box"><h3>Intégration agentique</h3><p class="goal">Un OS dont l'agent connaît et orchestre tout, sous contrôle.</p>
+          <ul><li class="y">Hubio coordinateur, threads sous-agents</li><li class="y">Modèles locaux et dans le nuage</li><li class="y">Étiquettes privé / non fiable</li><li class="y">Apps générées à la demande</li><li class="w">Hubio omniscient (lots 1 à 3 sur 5)</li><li class="n">Mémoires des agents</li><li class="n">Adaptateur MCP, harnesses tiers</li></ul></div>
       </div>
-      <div class="ph p4">
+      <div class="ph">
         <div class="pin">4</div>
         <div class="box"><h3>Autonomie système</h3><p class="goal">Remplacer Linux pièce par pièce par du Rust.</p>
-          <ul><li>Asterinas, en tête</li><li>ou Redox</li><li>Rien au-dessus ne change, grâce à l'interface Hubio</li></ul></div>
+          <ul><li class="n">Asterinas, en tête</li><li class="n">ou Redox</li><li class="n">Rien au-dessus ne change, grâce à l'interface Hubio</li></ul></div>
       </div>
     </div>
   </div>
+  <div class="legend"><span><b style="color:var(--ok)">✓</b>fait</span><span><span class="half"></span>en cours</span><span><b style="color:rgba(255,255,255,.5)">○</b>prévu</span></div>
 </div>
 </body></html>

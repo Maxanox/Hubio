@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : le paradigme</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .flow { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; margin-top: 30px; align-items: stretch; }
+  .ar { display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--muted); }
+  .col { border-radius: 20px; padding: 18px; border: 1px solid var(--line); background: rgba(255,255,255,.04); display: flex; flex-direction: column; }
+  .col .n { font-family: "JetBrains Mono"; font-size: 12px; color: var(--muted); }
+  .col h2 { font-size: 20px; margin: 4px 0 4px; }
+  .col .sub { font-size: 13.5px; color: var(--muted); line-height: 1.45; margin-bottom: 14px; }
+  .mock { margin-top: auto; border-radius: 14px; background: rgba(8,12,26,.8); border: 1px solid rgba(255,255,255,.12); padding: 12px; font-size: 13px; }
+  .c1 { border-color: rgba(167,139,250,.5); background: linear-gradient(180deg, rgba(167,139,250,.14), rgba(167,139,250,.03)); }
+  .c2 { border-color: rgba(56,189,248,.45); background: linear-gradient(180deg, rgba(56,189,248,.12), rgba(56,189,248,.03)); }
+  .c3 { border-color: rgba(52,211,153,.45); background: linear-gradient(180deg, rgba(52,211,153,.12), rgba(52,211,153,.03)); }
+  .c1 h2 { color: #c4b5fd; } .c2 h2 { color: #7dd3fc; } .c3 h2 { color: #6ee7b7; }
+  .msg { padding: 8px 11px; border-radius: 11px; margin-bottom: 8px; line-height: 1.4; }
+  .me { background: rgba(255,255,255,.08); margin-left: 30px; }
+  .hb { background: rgba(167,139,250,.12); margin-right: 18px; }
+  .input { display: flex; justify-content: space-between; padding: 8px 11px; border-radius: 10px; border: 1px solid rgba(167,139,250,.55); color: var(--muted); }
+  .kbd { font-family: "JetBrains Mono"; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); color: var(--text); }
+  .th { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.05); margin-bottom: 7px; }
+  .th .dot { flex: none; }
+  .th b { font-weight: 600; font-size: 13px; display: block; }
+  .th span { font-size: 11.5px; color: var(--muted); }
+  .th .r { margin-left: auto; font-family: "JetBrains Mono"; font-size: 12px; }
+  .ok { color: var(--ok); } .wait { color: var(--ask); }
+  .hubtitle { display: flex; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 9px; }
+  .tabs { display: flex; gap: 5px; margin-bottom: 9px; }
+  .tabs span { font-size: 11.5px; padding: 3px 8px; border-radius: 7px; background: rgba(255,255,255,.06); }
+  .tabs span:first-child { background: rgba(255,255,255,.14); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .tile { padding: 8px 10px; border-radius: 9px; background: rgba(255,255,255,.05); font-size: 12px; }
+  .tile.grant { border: 1px dashed rgba(251,191,36,.6); color: #fcd34d; }
+  .strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 18px; }
+  .s { border-radius: 16px; padding: 14px 16px; background: rgba(255,255,255,.04); border: 1px solid var(--line); }
+  .s b { font-size: 15px; display: block; margin-bottom: 4px; }
+  .s span { font-size: 13px; color: var(--muted); line-height: 1.45; }
+</style></head>
+<body>
+<div class="card">
+  <div class="eyebrow">Le paradigme</div>
+  <h1>Plus de bureau, plus de navigateur : on demande, Hubio orchestre</h1>
+  <p class="lead">On ne lance plus des logiciels pour faire le travail soi-même. On parle à Hubio, qui confie le travail à des sous-agents, sous les droits qu'on leur donne, et le range là où l'on travaille.</p>
+
+  <div class="flow">
+    <div class="col c1">
+      <span class="n">01</span><h2>Hubio, partout</h2>
+      <p class="sub">Super+K ouvre le même chat par-dessus n'importe quelle page ou app. Une seule conversation, continue sur tout l'OS ; l'endroit où l'on est ne fait que lui donner du contexte.</p>
+      <div class="mock">
+        <div class="msg me">Une fiche de révision sur Riemann, dans mon hub Maths</div>
+        <div class="msg hb">J'ai lancé un thread avec l'agent généraliste. Il te demandera ton accord avant d'écrire la note.</div>
+        <div class="input"><span>Ask Hubio, or search…</span><span class="kbd">Super K</span></div>
+      </div>
+    </div>
+    <div class="ar">→</div>
+    <div class="col c2">
+      <span class="n">02</span><h2>Des threads, des sous-agents</h2>
+      <p class="sub">Chaque thread est un sous-agent lancé par Hubio, avec ses propres droits. On suit son avancement, on lui écrit, on l'arrête. Hubio est réveillé quand il finit.</p>
+      <div class="mock">
+        <div class="th"><span class="dot" style="background:var(--ask)"></span><div><b>Fiche de révision Riemann</b><span>Agent généraliste · t'attend</span></div><span class="r wait">accord</span></div>
+        <div class="th"><span class="dot" style="background:var(--agent)"></span><div><b>Résumer ~/Documents/Projets</b><span>Notes de dossier · au travail</span></div><span class="r">3/5</span></div>
+        <div class="th"><span class="dot" style="background:var(--ok)"></span><div><b>Ranger mes téléchargements</b><span>Rangement de fichiers · fait</span></div><span class="r ok">✓</span></div>
+      </div>
+    </div>
+    <div class="ar">→</div>
+    <div class="col c3">
+      <span class="n">03</span><h2>Le travail atterrit dans un hub</h2>
+      <p class="sub">Un hub, c'est un projet ou un voyage : ses notes, fichiers, apps, threads et accords au même endroit. Ce qu'un agent écrit pour un hub y est rangé tout seul.</p>
+      <div class="mock">
+        <div class="hubtitle">🎓 Maths courses</div>
+        <div class="tabs"><span>Overview</span><span>Notes</span><span>Files</span><span>+</span></div>
+        <div class="tiles"><div class="tile">📝 Riemann hypothesis.md</div><div class="tile">🧵 2 threads</div><div class="tile">📄 Notes · vue du hub</div><div class="tile grant">✍️ écrire ici · accordé</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="strip">
+    <div class="s"><b>🏠 Home · Hubs · Apps · Games · Store</b><span>Cinq lieux à la place d'un bureau. Home reprend là où l'on en était.</span></div>
+    <div class="s"><b>🌐 Le Web fondu dans l'OS</b><span>Un lien s'ouvre en visite, par-dessus, sans barre d'adresse ; YouTube ou Twitch sont des apps.</span></div>
+    <div class="s"><b>✨ Des apps sur demande</b><span>« Fais-moi une app qui… » : du vrai code, isolé, sans droit avant ton accord.</span></div>
+    <div class="s"><b>🔭 Hubio voit tout</b><span>Un catalogue de tout l'OS : une recherche croisée, en une requête.</span></div>
+  </div>
+</div>
+</body></html>
