@@ -6,7 +6,9 @@
 # Modèle : HUBIO_MODEL=gemma lance un vrai modèle local (Gemma 4 E2B par
 # llama-server, téléchargés la première fois : scripts/modele-local.sh) ;
 # HUBIO_MODEL=http://127.0.0.1:8080 (un llama-server lancé avec --jinja) ou
-# unix:/chemin/llama.sock en utilise un déjà lancé. Sans HUBIO_MODEL, un
+# unix:/chemin/llama.sock en utilise un déjà lancé. HUBIO_MODEL=gemini (ou
+# mistral, groq, gemini:<modèle>) choisit ce fournisseur dans le nuage, avec
+# la clé enregistrée dans Settings › Cloud provider. Sans HUBIO_MODEL, un
 # modèle simulé (scripts/demo-modele.toml) joue quelques demandes connues.
 #
 #   scripts/demo.sh              # shell Servo (compile Servo la première fois)
@@ -71,23 +73,59 @@ cargo build -q -p hubio-shell "${features[@]}"
 model_socket="$demo/modeld.sock"
 rm -f "$model_socket"
 llama_pid=""
+cloud=()
 if [[ "${HUBIO_MODEL:-}" == gemma || "${HUBIO_MODEL:-}" == local ]]; then
   llama_port="${HUBIO_LLAMA_PORT:-8089}"
   "$root/scripts/modele-local.sh" "$llama_port" "$demo/llama.log"
   llama_pid=$(cat "$demo/llama.log.pid")
   provider="openai:http://127.0.0.1:$llama_port"
-elif [[ -n "${HUBIO_MODEL:-}" ]]; then
+elif [[ "${HUBIO_MODEL:-}" =~ ^(unix:|https?://) ]]; then
   provider="openai:$HUBIO_MODEL"
+elif [[ -n "${HUBIO_MODEL:-}" ]]; then
+  # Un fournisseur dans le nuage (gemini, mistral, groq, éventuellement
+  # gemini:<modèle>) : choisi comme dans Settings › Cloud provider, avec la
+  # clé enregistrée là. Le modèle simulé reste pour ce qui ne doit pas
+  # sortir de la machine.
+  provider="scripted:$root/scripts/demo-modele.toml"
+  cloud=(--cloud "$HUBIO_MODEL")
+  echo "Modèle dans le nuage : $HUBIO_MODEL (clé : Settings › Cloud provider)."
 else
   provider="scripted:$root/scripts/demo-modele.toml"
   echo "Modèle simulé (cargo dev demo --model gemma pour un vrai modèle local)."
 fi
 # --state : le fournisseur dans le nuage et sa clé, choisis dans la page
 # Réglages, gardés d'une démo à l'autre (fichier 0600).
-"$root/target/debug/hubio-modeld" --socket "$model_socket" --provider "$provider" \
-  --state "$demo/modeld" --peer any &
+# Son journal va dans $demo/modeld.log. S'il s'arrête pendant la démo, on
+# le dit (avec la fin du journal) et on le relance : sinon chaque message à
+# Hubio finirait en « hubio-modeld unreachable ».
+model_log="$demo/modeld.log"
+: > "$model_log"
+(
+  child=""
+  trap '[[ -n $child ]] && kill "$child" 2>/dev/null; exit 0' TERM INT
+  while :; do
+    "$root/target/debug/hubio-modeld" --socket "$model_socket" --provider "$provider" \
+      --state "$demo/modeld" "${cloud[@]}" --peer any 2>>"$model_log" &
+    child=$!
+    code=0
+    wait "$child" || code=$?
+    # Pas même démarré : le script le dit plus bas, sans relancer en boucle.
+    [[ -S $model_socket ]] || exit 1
+    echo "hubio-modeld s'est arrêté (code $code) ; fin de $model_log :" >&2
+    tail -n 15 "$model_log" >&2
+    echo "hubio-modeld relancé." >&2
+    sleep 1
+  done
+) &
 pids=($! $llama_pid)
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
+for _ in $(seq 100); do [[ -S $model_socket ]] && break; sleep 0.1; done
+if [[ ! -S $model_socket ]]; then
+  echo "hubio-modeld n'a pas démarré ; fin de $model_log :"
+  tail -n 15 "$model_log"
+  exit 1
+fi
+echo "Journal de hubio-modeld : $model_log"
 
 # Le Store : un registre signé local ($demo/registry, clés à part dans
 # $demo/registry-keys), créé une fois, où l'on publie examples/store/ (une
@@ -126,6 +164,29 @@ rm -f "$socket"
 pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 [[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }
+# --model gemini (ou un autre fournisseur) : les tâches qui peuvent sortir
+# de la machine vont dans le nuage (Settings › Preference), le reste au
+# modèle simulé.
+if [[ ${#cloud[@]} -gt 0 ]]; then
+  python3 - "$socket" <<'PY' || echo "Préférence « cloud » non posée : choisissez-la dans Settings."
+import json, socket, sys
+def call(method, params=None):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(sys.argv[1])
+    body = {"method": method}
+    if params is not None:
+        body["params"] = params
+    s.sendall((json.dumps(body) + "\n").encode())
+    answer = json.loads(s.makefile().readline())
+    if not answer.get("ok"):
+        sys.exit(f"{method} : {answer.get('error')}")
+    return answer["result"]
+models = call("get_settings")["models"]
+if models.get("prefer") != "cloud":
+    models["prefer"] = "cloud"
+    call("set_settings", {"models": models})
+PY
+fi
 
 # Apps Web (YouTube, Twitch, Spotify) : des apps externes, installées comme
 # depuis un téléchargement, puis mises à jour quand la version de l'exemple

@@ -82,7 +82,17 @@ pub async fn serve_path(
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let (stream, _) = accepted?;
+                // Une erreur d'accept (trop de fichiers ouverts, connexion
+                // abandonnée) ne doit pas arrêter le démon : on la note et on
+                // continue, après une courte pause.
+                let stream = match accepted {
+                    Ok((stream, _)) => stream,
+                    Err(e) => {
+                        eprintln!("hubio-modeld: accept: {e}");
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        continue;
+                    }
+                };
                 let router = router.clone();
                 tokio::spawn(async move {
                     if let Err(e) = connection(stream, router, peers).await {
