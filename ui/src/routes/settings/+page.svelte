@@ -49,7 +49,7 @@
 	const DUREES = [
 		[30, '30 days', 'The default. Older requests, replies and tool results are erased.'],
 		[365, 'One year', 'Enough to find a conversation from last season.'],
-		[0, 'Always', 'Nothing is erased. Kept encrypted on this computer only.']
+		[0, 'Always', 'Nothing is erased. Kept on this computer only.']
 	] as const;
 	async function garderConversations(jours: number) {
 		erreur = '';
@@ -511,8 +511,8 @@
 					<header>
 						<h1 class="hb-title">Privacy</h1>
 						<p class="hb-text">
-							What you say to Hubio and its threads, and what they answer, stays on this computer:
-							encrypted, and searchable from Super+K.
+							What you say to Hubio and its threads, and what they answer, stays on this computer,
+							readable only by Hubio, and searchable from Super+K.
 						</p>
 					</header>
 					<section class="flex flex-col gap-3">

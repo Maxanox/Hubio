@@ -404,8 +404,8 @@ export interface SearchHit {
   agent: string | null;
   agent_name: string | null;
   hub: string | null;
-  /** Le texte trouvé est une demande (`user`) ou une réponse (`agent`). */
-  from: "user" | "agent";
+  /** Qui a écrit le texte trouvé : toi, Hubio (une tâche qu'il confie) ou l'agent (sa réponse). */
+  from: "user" | "hubio" | "agent";
   snippet: string;
   ts_ms: number;
 }

@@ -245,14 +245,14 @@ export function grouper(d: Donnees): Groupe[] {
 								cle: 'found:hubio',
 								sorte: 'conversation',
 								titre: 'Conversation with Hubio',
-								sous: `${t.from === 'agent' ? 'Hubio' : 'You'}: “${t.snippet}”`,
+								sous: `${t.from === 'user' ? 'You' : 'Hubio'}: “${t.snippet}”`,
 								quoi: 'Continue'
 							}
 						: {
 								cle: 'thread:' + t.thread,
 								sorte: 'thread',
 								titre: t.about ?? 'Thread',
-								sous: `${t.from === 'agent' ? (t.agent_name ?? 'Agent') : 'You'}: “${t.snippet}”`,
+								sous: `${t.from === 'user' ? 'You' : t.from === 'hubio' ? 'Hubio' : (t.agent_name ?? 'Agent')}: “${t.snippet}”`,
 								quoi: 'Thread',
 								id: t.agent ?? undefined
 							}

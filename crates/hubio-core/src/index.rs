@@ -25,7 +25,7 @@ use crate::journal::TaskEvent;
 use crate::protocol::TaskId;
 
 /// La version du schéma : une autre version reconstruit l'index.
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 /// Ce que l'index garde d'un texte : 16 Kio (une longue réponse reste
 /// trouvable par son début).
 const MAX_TEXT: usize = 16 * 1024;
@@ -43,6 +43,24 @@ fn text_field(kind: &str) -> Option<&'static str> {
     }
 }
 
+/// Un texte à indexer.
+struct Entry<'a> {
+    text: &'a str,
+    who: &'static str,
+    task: TaskId,
+    conv: TaskId,
+    ts: u64,
+}
+
+/// Le meilleur texte d'une conversation.
+struct Hit {
+    conv: TaskId,
+    task: TaskId,
+    who: String,
+    snippet: String,
+    ts: u64,
+}
+
 #[derive(Default)]
 pub struct SearchIndex {
     conn: Option<Connection>,
@@ -57,8 +75,11 @@ impl std::fmt::Debug for SearchIndex {
 }
 
 fn prepare(conn: &Connection) -> rusqlite::Result<()> {
+    // Ce qu'on efface s'efface vraiment du fichier (pages libres, WAL) :
+    // le texte n'y est pas chiffré.
     conn.execute_batch(
-        "PRAGMA journal_mode = WAL;
+        "PRAGMA secure_delete = ON;
+         PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;
          CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL);",
     )?;
@@ -74,11 +95,14 @@ fn prepare(conn: &Connection) -> rusqlite::Result<()> {
              INSERT INTO meta (key, value) VALUES ('version', {VERSION}), ('seq', 0);"
         ))?;
     }
+    // `who` : user, hubio ou agent ; `conv` : la conversation (le thread,
+    // ou 0 pour la conversation avec Hubio).
     conn.execute_batch(
         "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
-             text, kind UNINDEXED, task UNINDEXED, ts UNINDEXED,
+             text, who UNINDEXED, task UNINDEXED, conv UNINDEXED, ts UNINDEXED,
              tokenize = 'unicode61 remove_diacritics 2'
-         );",
+         );
+         INSERT INTO search (search, rank) VALUES ('secure-delete', 1);",
     )?;
     Ok(())
 }
@@ -116,33 +140,41 @@ impl SearchIndex {
             .conn()?
             .query_row("SELECT value FROM meta WHERE key = 'seq'", [], |r| {
                 r.get::<_, i64>(0)
-            })
-            .unwrap_or(0) as u64)
+            })? as u64)
     }
 
-    fn add(&mut self, event: &TaskEvent, text: &str) -> anyhow::Result<()> {
-        let mut end = text.len().min(MAX_TEXT);
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        let conn = self.conn()?;
-        conn.execute(
-            "INSERT INTO search (text, kind, task, ts) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![
-                &text[..end],
-                event.kind,
-                event.task as i64,
-                event.ts_ms as i64
-            ],
-        )?;
+    /// Vide l'index (un journal plus ancien que l'index : il est refait).
+    fn reset(&mut self) -> anyhow::Result<()> {
+        self.conn()?
+            .execute_batch("DELETE FROM search; UPDATE meta SET value = 0 WHERE key = 'seq';")?;
         Ok(())
     }
 
-    fn set_seq(&mut self, seq: u64) -> anyhow::Result<()> {
-        self.conn()?.execute(
+    /// Ajoute un texte et avance le numéro lu, ensemble.
+    fn add(&mut self, entry: Option<Entry<'_>>, seq: u64) -> anyhow::Result<()> {
+        let conn = self.conn()?;
+        let tx = conn.unchecked_transaction()?;
+        if let Some(e) = entry {
+            let mut end = e.text.len().min(MAX_TEXT);
+            while !e.text.is_char_boundary(end) {
+                end -= 1;
+            }
+            tx.execute(
+                "INSERT INTO search (text, who, task, conv, ts) VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![
+                    &e.text[..end],
+                    e.who,
+                    e.task as i64,
+                    e.conv as i64,
+                    e.ts as i64
+                ],
+            )?;
+        }
+        tx.execute(
             "UPDATE meta SET value = ?1 WHERE key = 'seq' AND value < ?1",
             [seq as i64],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -151,18 +183,22 @@ impl SearchIndex {
         let Some(cutoff) = (now_ms() as u128).checked_sub(retention.as_millis()) else {
             return Ok(0);
         };
-        Ok(self
-            .conn()?
-            .execute("DELETE FROM search WHERE ts < ?1", [cutoff as i64])?)
+        let conn = self.conn()?;
+        let n = conn.execute("DELETE FROM search WHERE ts < ?1", [cutoff as i64])?;
+        if n > 0 {
+            // Le texte effacé ne reste ni dans l'index FTS5, ni dans le WAL.
+            conn.execute_batch(
+                "INSERT INTO search (search) VALUES ('optimize');
+                 PRAGMA wal_checkpoint(TRUNCATE);",
+            )?;
+        }
+        Ok(n)
     }
 
-    /// Les textes qui contiennent tous les mots de `query` (préfixes) :
-    /// `(tâche, sorte, extrait, heure)`, les plus pertinents d'abord.
-    fn find(
-        &mut self,
-        query: &str,
-        limit: usize,
-    ) -> anyhow::Result<Vec<(TaskId, String, String, u64)>> {
+    /// Les conversations dont un texte contient tous les mots de `query`
+    /// (préfixes) : le meilleur texte de chacune, `(conversation, tâche,
+    /// qui, extrait, heure)`, les plus pertinentes d'abord.
+    fn find(&mut self, query: &str, limit: usize) -> anyhow::Result<Vec<Hit>> {
         // Chaque mot entre guillemets (rien n'est pris pour un opérateur
         // FTS5), cherché comme préfixe.
         let terms: Vec<String> = query
@@ -175,19 +211,36 @@ impl SearchIndex {
             return Ok(Vec::new());
         }
         let conn = self.conn()?;
+        let matched = terms.join(" ");
+        // Le meilleur texte de chaque conversation (snippet() ne va pas avec
+        // une fonction de fenêtre : deux temps).
+        let best: Vec<i64> = conn
+            .prepare(
+                "SELECT id FROM (
+                     SELECT rowid AS id, rank AS r,
+                            row_number() OVER (PARTITION BY conv ORDER BY rank) AS n
+                     FROM search WHERE search MATCH ?1
+                 ) WHERE n = 1 ORDER BY r LIMIT ?2",
+            )?
+            .query_map(rusqlite::params![matched, limit as i64], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         let mut stmt = conn.prepare(
-            "SELECT task, kind, snippet(search, 0, '', '', '…', 16), ts
-             FROM search WHERE search MATCH ?1 ORDER BY rank LIMIT ?2",
+            "SELECT conv, task, who, snippet(search, 0, '', '', '…', 16), ts
+             FROM search WHERE search MATCH ?1 AND rowid = ?2",
         )?;
-        let rows = stmt.query_map(rusqlite::params![terms.join(" "), limit as i64], |r| {
-            Ok((
-                r.get::<_, i64>(0)? as TaskId,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, i64>(3)? as u64,
-            ))
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let mut hits = Vec::with_capacity(best.len());
+        for id in best {
+            hits.push(stmt.query_row(rusqlite::params![matched, id], |r| {
+                Ok(Hit {
+                    conv: r.get::<_, i64>(0)? as TaskId,
+                    task: r.get::<_, i64>(1)? as TaskId,
+                    who: r.get(2)?,
+                    snippet: r.get(3)?,
+                    ts: r.get::<_, i64>(4)? as u64,
+                })
+            })?);
+        }
+        Ok(hits)
     }
 }
 
@@ -207,7 +260,13 @@ impl Core {
     }
 
     fn catch_up_index(&mut self) -> anyhow::Result<()> {
-        let from = self.index.last_seq()?;
+        let mut from = self.index.last_seq()?;
+        // Un index plus avancé que le journal (journal remplacé ou perdu) :
+        // il ne correspond plus, on le refait.
+        if from > self.seq {
+            self.index.reset()?;
+            from = 0;
+        }
         let mut pending: Vec<&TaskEvent> = self
             .events
             .values()
@@ -226,63 +285,81 @@ impl Core {
         Ok(())
     }
 
-    /// Ajoute à l'index le texte d'un événement (appelé à chaque `emit`).
-    /// Une erreur ne bloque rien : l'index n'est qu'une vue.
+    /// Ajoute à l'index le texte d'un événement (appelé à chaque `emit`,
+    /// après `apply`). Une erreur ne bloque rien : l'index n'est qu'une vue.
     pub(crate) fn index_event(&mut self, event: &TaskEvent) {
         let text = text_field(&event.kind)
+            // Un réveil par un thread est un message du système, qui
+            // recopie la réponse du thread : déjà indexée.
+            .filter(|_| event.body.get("wake").is_none_or(Value::is_null))
             .and_then(|field| event.body.get(field))
             .and_then(|v| match v.get("$blob").and_then(Value::as_str) {
                 Some(hash) => self.journal.get_blob(hash),
                 None => v.as_str().map(str::to_owned),
             })
             .filter(|t| !t.trim().is_empty());
-        let result = match text {
-            Some(text) => self.index.add(event, &text),
-            None => Ok(()),
-        }
-        .and_then(|()| self.index.set_seq(event.seq));
-        if let Err(e) = result {
+        let who = if event.kind == "task_completed" {
+            "agent"
+        } else {
+            match event.body.get("written_by").and_then(Value::as_str) {
+                Some("user") => "user",
+                Some(_) => "hubio",
+                // Une tâche confiée par Hubio (elle a un parent), ou une
+                // demande de l'utilisateur.
+                None if event.body.get("parent").is_some_and(|p| !p.is_null()) => "hubio",
+                None => "user",
+            }
+        };
+        // La conversation : le thread (sa racine) ; 0, celle avec Hubio.
+        let conv = self
+            .thread_root(event.task)
+            .ok()
+            .filter(|root| self.task(*root).is_ok_and(|t| t.parent.is_some()))
+            .unwrap_or(0);
+        let entry = text.as_deref().map(|text| Entry {
+            text,
+            who,
+            task: event.task,
+            conv,
+            ts: event.ts_ms,
+        });
+        if let Err(e) = self.index.add(entry, event.seq) {
             eprintln!("hubiod: event {} not indexed: {e:#}", event.seq);
         }
     }
 
-    /// `search` : les conversations où l'on trouve `query`. Un résultat par
+    /// `search` : les conversations où l'on trouve `query`. Une entrée par
     /// conversation (la conversation avec Hubio, ou un thread), la plus
     /// pertinente d'abord, avec un extrait.
     pub(crate) fn search(&mut self, query: &str, limit: Option<usize>) -> anyhow::Result<Value> {
         let limit = limit.unwrap_or(8).clamp(1, MAX_HITS);
-        let hits = self.index.find(query, limit * 4)?;
-        let mut seen = std::collections::BTreeSet::new();
+        let hits = self.index.find(query, limit)?;
         let mut out = Vec::new();
-        for (task, kind, snippet, ts) in hits {
-            let Ok(root) = self.thread_root(task) else {
-                continue;
+        for h in hits {
+            let thread = (h.conv != 0).then_some(h.conv);
+            let t = match thread {
+                Some(root) => match self.task(root) {
+                    Ok(t) => Some(t),
+                    Err(_) => continue,
+                },
+                None => None,
             };
-            let Ok(t) = self.task(root) else { continue };
-            // La conversation avec Hubio : ses tours n'ont pas de parent.
-            let thread = t.parent.map(|_| root);
-            if !seen.insert(thread) {
-                continue;
-            }
-            let agent_name = t
-                .agent
+            let agent = t.and_then(|t| t.agent.clone());
+            let agent_name = agent
                 .as_ref()
                 .and_then(|a| self.components.get(a))
                 .map(|m| m.name.clone());
             out.push(json!({
                 "thread": thread,
-                "task": task,
-                "about": if thread.is_some() { Some(t.description.clone()) } else { None },
-                "agent": t.agent,
+                "task": h.task,
+                "about": t.map(|t| t.description.clone()),
+                "agent": agent,
                 "agent_name": agent_name,
-                "hub": t.hub,
-                "from": if kind == "task_completed" { "agent" } else { "user" },
-                "snippet": snippet,
-                "ts_ms": ts,
+                "hub": t.and_then(|t| t.hub.clone()),
+                "from": h.who,
+                "snippet": h.snippet,
+                "ts_ms": h.ts,
             }));
-            if out.len() == limit {
-                break;
-            }
         }
         Ok(json!(out))
     }
@@ -370,21 +447,61 @@ mod tests {
     }
 
     #[test]
+    fn one_hit_per_conversation_and_purged_text_leaves_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.db");
+        let mut index = SearchIndex::default();
+        index.open(&path).unwrap();
+        let mut seq = 0;
+        for i in 0..40 {
+            seq += 1;
+            let text = format!("kyoto turn {i}");
+            let e = Entry {
+                text: &text,
+                who: "user",
+                task: i,
+                conv: 0,
+                ts: 1_000,
+            };
+            index.add(Some(e), seq).unwrap();
+        }
+        let e = Entry {
+            text: "kyoto in a thread",
+            who: "agent",
+            task: 99,
+            conv: 99,
+            ts: now_ms(),
+        };
+        index.add(Some(e), seq + 1).unwrap();
+        let hits = index.find("kyoto", 8).unwrap();
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().any(|h| h.conv == 99));
+        // Purgé : plus rien dans le fichier ni dans le WAL.
+        assert_eq!(index.purge(Duration::from_secs(3600)).unwrap(), 40);
+        drop(index);
+        let mut raw = std::fs::read(&path).unwrap();
+        raw.extend(std::fs::read(dir.path().join("index.db-wal")).unwrap_or_default());
+        let needle = b"turn 1";
+        assert!(!raw.windows(needle.len()).any(|w| w == needle));
+    }
+
+    #[test]
     fn purge_drops_old_entries() {
         let mut index = SearchIndex::default();
-        let event = |seq, ts_ms| TaskEvent {
-            seq,
-            ts_ms,
+        let entry = |text, ts| Entry {
+            text,
+            who: "user",
             task: 1,
-            kind: "task_created".into(),
-            op: None,
-            body: json!({}),
+            conv: 0,
+            ts,
         };
-        index.add(&event(1, 1_000), "ancient words").unwrap();
-        index.add(&event(2, now_ms()), "fresh words").unwrap();
-        assert_eq!(index.find("words", 10).unwrap().len(), 2);
+        index.add(Some(entry("ancient words", 1_000)), 1).unwrap();
+        index.add(Some(entry("fresh words", now_ms())), 2).unwrap();
+        // Une seule conversation : un seul résultat.
+        assert_eq!(index.find("words", 10).unwrap().len(), 1);
         assert_eq!(index.purge(Duration::MAX).unwrap(), 0);
         assert_eq!(index.purge(Duration::from_secs(3600)).unwrap(), 1);
-        assert_eq!(index.find("words", 10).unwrap().len(), 1);
+        assert_eq!(index.find("ancient", 10).unwrap().len(), 0);
+        assert_eq!(index.find("fresh", 10).unwrap().len(), 1);
     }
 }

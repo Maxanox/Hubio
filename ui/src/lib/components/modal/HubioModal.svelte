@@ -197,12 +197,14 @@
 			trouves = [];
 			return;
 		}
+		// Les résultats d'avant ne restent pas sous une autre recherche.
+		trouves = [];
 		const minuterie = setTimeout(() => {
 			core.search(q).then(
 				(t) => {
 					if (requete.trim() === q) trouves = t;
 				},
-				() => (trouves = [])
+				() => {}
 			);
 		}, 180);
 		return () => clearTimeout(minuterie);
