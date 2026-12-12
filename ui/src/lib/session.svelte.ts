@@ -273,7 +273,7 @@ class Session {
 	demander = async (texte: string) => {
 		if (!this.hubio) return;
 		try {
-			await core.createTask(texte, 10, this.hubio.id);
+			await core.createTask(texte, undefined, this.hubio.id);
 			await this.rafraichir();
 		} catch (e) {
 			this.erreur = (e as Error).message;

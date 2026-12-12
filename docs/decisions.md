@@ -384,12 +384,41 @@ avant le prototype ».
       « Keep private tasks on this machine ». Lire ou déplacer depuis un
       dossier étiqueté étiquette la tâche comme avant.
 
+30. **Un thread est un sous-agent de Hubio** (demandé par Maxence le 12
+    décembre 2026 : « un thread c'est juste un agent, un sous-agent lancé
+    par le coordinateur Hubio » ; il ne comprenait pas la page Activity et
+    ses budgets). L'utilisateur voit trois choses : des **agents** (Hubio,
+    le coordinateur, et ses sous-agents), des **threads** (chacun la
+    conversation avec un agent) et l'**activité** (chaque action d'un
+    agent : appel au modèle, outil, fichier, accord, décision du cœur,
+    tirée de l'audit). **Hubio est universel** : un seul chat, continu sur
+    tout l'OS, où que l'on soit ; le hub ou la page ne lui donnent que du
+    contexte. Dessous, le cœur garde une tâche par **tour** (un message et
+    le travail qu'il déclenche), invisible : c'est l'unité du journal, des
+    limites, des droits « pour ce tour » et de l'annulation des écritures.
+    **Plus de budget par tâche** : ni l'utilisateur ni Hubio n'en
+    choisissent. Chaque réponse d'agent a les garde-fous de **Settings ›
+    Limits** (défauts tirés des SDK d'agents, qui limitent les tours de
+    modèle par réponse et la dépense) : 30 appels au modèle et 15 minutes
+    par réponse, 2 € par jour dans le nuage (seulement chez un fournisseur
+    payant), 8 threads au travail en même temps. À sa limite, l'agent fait
+    une pause et l'utilisateur le laisse continuer (`continue_task`) ; un
+    9ᵉ thread est refusé à Hubio, qui confie le travail à un thread
+    existant. Au-delà du plafond du jour, le modèle local sert l'appel s'il
+    le peut, sinon l'appel est refusé. Méthodes : `list_threads`,
+    `thread_activity`, `continue_task` ; `create_task` sans budget ;
+    `task_delegate` sans `budget`. L'audit chaîné reste tel quel : il dit ce
+    qu'un agent a vraiment fait et trahit une modification. Il quitte la
+    page Activity (retirée) pour Settings, et chaque thread montre ce que
+    son agent a fait.
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,
   exécuter = refusé sans règle explicite ; tout le reste = demander. Une
   capability absente du `hubio.toml` est toujours refusée, quelle que soit la
-  règle. Chaque action autorisée consomme une unité du budget de la tâche.
+  règle. Chaque action autorisée consomme une unité du budget de la tâche
+  (sans limite depuis la décision 30, qui borne les appels au modèle).
 - **Dossier d'un composant = son id** (`components/org.hubio.file-sorter/`).
 - **Journal d'audit** : lignes JSON chaînées par SHA-256, vérifiées à
   l'ouverture. Détecte une modification, pas une réécriture complète.

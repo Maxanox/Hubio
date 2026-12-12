@@ -1157,13 +1157,20 @@ impl Core {
                         Some(c.id.clone())
                     }
                 };
+                // Settings › Limits : threads qui travaillent en même temps.
+                let cap = self.limits.threads_at_once as usize;
+                if cap > 0 && self.threads_working() >= cap {
+                    return Err(ToolError::Invalid(format!(
+                        "{cap} threads are already working, the most the user allows at once: \
+                         give this to one of them with thread_forward, or tell the user it will \
+                         start once one finishes"
+                    )));
+                }
                 let id = self.next_task;
                 // Lancé pour un message renvoyé par un autre thread.
                 let forwarded_from = self.unrouted_source(ticket.task);
-                let limits = budget::Budget {
-                    actions: d.budget(),
-                    ..budget::Budget::default()
-                };
+                // Un thread a les limites d'une réponse, comme Hubio.
+                let limits = self.reply_budget();
                 let hash = self
                     .journal
                     .put_blob(&d.description)
@@ -1184,7 +1191,7 @@ impl Core {
                 )
                 .map_err(|e| ToolError::Failed(e.to_string()))?;
                 Ok(json_output(
-                    json!({"thread": id, "agent": agent, "budget": limits.actions, "state": "running", "hub": hub}),
+                    json!({"thread": id, "agent": agent, "state": "running", "hub": hub}),
                 ))
             }
             THREADS_TOOL => {
@@ -1627,9 +1634,100 @@ mod tests {
         );
     }
 
+    /// Décision 30 : un thread est un sous-agent de Hubio, avec les limites
+    /// d'une réponse (Settings › Limits), au plus `threads_at_once` à la
+    /// fois ; à sa limite, il fait une pause et l'utilisateur le laisse
+    /// continuer.
+    #[test]
+    fn threads_are_sub_agents_with_reply_limits() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        core.limits.threads_at_once = 2;
+        // Une demande sans budget a celui d'une réponse.
+        let parent = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Range tout", "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(
+            core.task(parent).unwrap().limits,
+            core.limits.reply_budget()
+        );
+        let delegate = |core: &mut Core, op: &str| {
+            let r = core.handle_as(
+                &hubio,
+                serde_json::from_value(json!({"method": "call_tool", "params": {"task": parent, "op": op, "name": DELEGATE_TOOL, "arguments": {"agent": "org.hubio.file-sorter", "description": format!("Ranger {op}")}, "reason": "x"}})).unwrap(),
+            );
+            r.result.unwrap()
+        };
+        let a = delegate(&mut core, "a");
+        assert_eq!(a["output"]["is_error"], false, "{a}");
+        assert_eq!(delegate(&mut core, "b")["output"]["is_error"], false);
+        let third = delegate(&mut core, "c");
+        assert_eq!(third["output"]["is_error"], true, "{third}");
+        assert!(
+            third.to_string().contains("2 threads are already working"),
+            "{third}"
+        );
+        let first: Value = serde_json::from_str(a["output"]["content"].as_str().unwrap()).unwrap();
+        let first = first["thread"].as_u64().unwrap();
+
+        // Les threads, tels que l'interface les lit.
+        let threads = run(&mut core, &Peer::User, json!({"method": "list_threads"}));
+        let threads = threads.as_array().unwrap();
+        assert_eq!(threads.len(), 2);
+        assert_eq!(threads[1]["id"], first);
+        assert_eq!(threads[1]["status"], "working");
+        assert_eq!(threads[1]["turns"], json!([first]));
+
+        // Ce qu'il a fait : son activité, pas celle de Hubio.
+        let activity = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "thread_activity", "params": {"thread": first}}),
+        );
+        let text = activity.to_string();
+        assert!(
+            text.contains("Ranger a") && !text.contains("Ranger b"),
+            "{text}"
+        );
+        let hubio_activity = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "thread_activity", "params": {}}),
+        );
+        assert!(hubio_activity.to_string().contains("Range tout"));
+
+        // À sa limite, il fait une pause ; « Continue » lui donne une
+        // réponse de plus.
+        core.limit_reached(first, crate::budget::Dimension::Turns)
+            .unwrap();
+        let threads = run(&mut core, &Peer::User, json!({"method": "list_threads"}));
+        assert_eq!(threads[1]["status"], "paused");
+        let before = core.task(first).unwrap().limits.turns;
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "continue_task", "params": {"task": first}}),
+        );
+        let t = core.task(first).unwrap();
+        assert_eq!(t.limits.turns, before + 30);
+        assert!(t.exhausted.is_none());
+        // Pas deux fois : il n'est plus à sa limite.
+        let again = core.handle_as(
+            &Peer::User,
+            serde_json::from_value(json!({"method": "continue_task", "params": {"task": first}}))
+                .unwrap(),
+        );
+        assert!(!again.ok);
+    }
+
     #[test]
     fn a_finished_thread_wakes_the_orchestrator() {
-        use crate::core::{MAX_WAKE_DEPTH, WAKE_BUDGET};
+        use crate::core::{MAX_WAKE_DEPTH, WAKE_STEPS};
         let f = fixture();
         let mut core = open(&f);
         let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
@@ -1681,7 +1779,8 @@ mod tests {
         assert_eq!(w.agent.as_ref().unwrap().as_str(), "org.hubio.assistant");
         assert_eq!(w.parent, None);
         assert_eq!(w.wake.as_ref().unwrap().threads, vec![thread]);
-        assert_eq!(w.limits.actions, WAKE_BUDGET);
+        assert_eq!(w.limits.turns, WAKE_STEPS);
+        assert_eq!(w.limits.actions, 0, "plus de budget d'actions");
         assert!(w.labels.untrusted, "les étiquettes du thread suivent");
         assert!(w.description.contains("Trois fichiers rangés."));
 
@@ -2206,7 +2305,7 @@ mod tests {
         // Ni lui-même, ni un autre orchestrateur.
         assert!(!agents.contains("org.hubio.assistant"));
 
-        let args = json!({"agent": "org.hubio.file-sorter", "description": "Range ~/Downloads", "budget": 5});
+        let args = json!({"agent": "org.hubio.file-sorter", "description": "Range ~/Downloads"});
         let launched = call(&mut core, "2", DELEGATE_TOOL, args.clone());
         assert_eq!(launched["status"], "done", "{launched}");
         let out: Value =
@@ -2215,7 +2314,11 @@ mod tests {
         let t = core.task(child).unwrap();
         assert_eq!(t.parent, Some(parent));
         assert_eq!(t.agent.as_ref().unwrap().as_str(), "org.hubio.file-sorter");
-        assert_eq!(t.limits.actions, 5);
+        // Un thread a les limites d'une réponse (Settings › Limits,
+        // décision 30) : l'orchestrateur ne lui donne plus de budget.
+        assert_eq!(t.limits, core.limits.reply_budget());
+        assert_eq!(t.limits.turns, 30);
+        assert_eq!(t.limits.actions, 0);
         // Rejouer le même op ne relance pas de thread.
         call(&mut core, "2", DELEGATE_TOOL, args);
         assert_eq!(core.tasks.len(), 2);

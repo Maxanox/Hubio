@@ -119,7 +119,31 @@ fn spent_for(request: &ChatRequest, result: &Result<ChatReply, ModelError>) -> B
     }
 }
 
+/// Le jour UTC d'une heure en millisecondes.
+fn day_of(ts_ms: u64) -> u64 {
+    ts_ms / 86_400_000
+}
+
 impl Core {
+    /// Ajoute une dépense dans le nuage au compte du jour.
+    pub(crate) fn add_cloud_spend(&mut self, ts_ms: u64, micro: u64) {
+        let day = day_of(ts_ms);
+        if self.cloud_spend.0 != day {
+            self.cloud_spend = (day, 0);
+        }
+        self.cloud_spend.1 = self.cloud_spend.1.saturating_add(micro);
+    }
+
+    /// La dépense du jour dans le nuage atteint-elle Settings › Limits ?
+    pub(crate) fn cloud_over_cap(&self) -> bool {
+        let cap = u64::from(self.limits.cloud_cents_per_day) * 10_000;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        cap > 0 && self.cloud_spend.0 == day_of(now) && self.cloud_spend.1 >= cap
+    }
+
     /// Indique où joindre `hubio-modeld`.
     pub fn set_modeld(&mut self, socket: impl Into<PathBuf>) {
         self.models.socket = Some(socket.into());
@@ -248,6 +272,32 @@ impl Core {
                 location = Location::Local;
                 capability = local;
                 verdict = local_verdict;
+            }
+        }
+        // Settings › Limits : la dépense du jour dans le nuage. Au-delà, le
+        // modèle local sert l'appel s'il le peut ; sinon l'appel est refusé.
+        if location == Location::Cloud
+            && verdict.decision == Decision::Allow
+            && self.cloud_over_cap()
+        {
+            let local: Capability = "model:local:invoke".parse()?;
+            let local_verdict = evaluate(&local);
+            if self.policy.models.local && local_verdict.decision == Decision::Allow {
+                location = Location::Local;
+                capability = local;
+                verdict = local_verdict;
+            } else {
+                let cents = self.limits.cloud_cents_per_day;
+                let reason = format!(
+                    "today's cloud spend reached the limit set in Settings › Limits (€{}.{:02})",
+                    cents / 100,
+                    cents % 100
+                );
+                self.audit(
+                    component.as_str(),
+                    json!({"type": "model_denied", "task": task, "op": op, "capability": capability, "reason": reason}),
+                )?;
+                return denied(reason);
             }
         }
         if verdict.decision != Decision::Allow {
@@ -423,6 +473,14 @@ impl Core {
                     .get(&(id, r.op.clone()))
                     .map(|op| op.reserved)
                     .unwrap_or_default();
+                let cloud = self
+                    .models
+                    .ops
+                    .get(&(id, r.op.clone()))
+                    .is_some_and(|op| op.request.location == Location::Cloud);
+                if cloud && r.spent.cost_micro > 0 {
+                    self.add_cloud_spend(event.ts_ms, r.spent.cost_micro);
+                }
                 let task = self.task_mut(id)?;
                 task.reserved = budget::sub(&task.reserved, &reserved);
                 task.spent = budget::add(&task.spent, &r.spent);
@@ -436,5 +494,39 @@ impl Core {
             _ => {}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cloud_spend_tests {
+    use crate::audit::AuditLog;
+    use crate::core::Core;
+    use crate::policy::Policy;
+
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
+    }
+
+    /// Settings › Limits : la dépense du jour dans le nuage, remise à zéro
+    /// chaque jour UTC ; 0 = pas de limite.
+    #[test]
+    fn the_daily_cloud_cap_counts_today_only() {
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.limits.cloud_cents_per_day = 200;
+        core.add_cloud_spend(now_ms(), 1_500_000);
+        assert!(!core.cloud_over_cap());
+        core.add_cloud_spend(now_ms(), 500_000);
+        assert!(core.cloud_over_cap(), "2 € dépensés aujourd'hui");
+        // Hier ne compte plus.
+        core.cloud_spend = (core.cloud_spend.0 - 1, 5_000_000);
+        assert!(!core.cloud_over_cap());
+        core.add_cloud_spend(now_ms(), 100);
+        assert_eq!(core.cloud_spend.1, 100);
+        core.limits.cloud_cents_per_day = 0;
+        core.add_cloud_spend(now_ms(), u64::MAX);
+        assert!(!core.cloud_over_cap());
     }
 }

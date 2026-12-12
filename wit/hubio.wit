@@ -380,14 +380,24 @@ interface user {
     use agent-events.{stream-page};
 
     whoami: func() -> peer;
-    /// En JSON, `budget` accepte aussi un nombre (= des actions).
-    create-task: func(description: string, budget: budget, agent: option<component-id>, hub: option<hub-id>) -> result<task, string>;
+    /// En JSON, `budget` accepte aussi un nombre (= des actions). Absent :
+    /// le budget d'une réponse (Settings › Limits).
+    create-task: func(description: string, budget: option<budget>, agent: option<component-id>, hub: option<hub-id>) -> result<task, string>;
     cancel-task: func(task: task-id) -> result<task, string>;
     /// Suspension réversible : les demandes de la tâche sont refusées.
     pause-task: func(task: task-id) -> result<task, string>;
     resume-task: func(task: task-id) -> result<task, string>;
     /// Une tâche suspendue faute de budget repart si ses limites le permettent.
     extend-budget: func(task: task-id, extra: budget) -> result<task, string>;
+    /// Laisse continuer une réponse en pause à sa limite : une réponse de
+    /// plus (Settings › Limits, décision 30).
+    continue-task: func(task: task-id) -> result<task, string>;
+    /// Les threads, chacun la conversation avec un sous-agent de Hubio
+    /// (JSON : id, agent, about, hub, status, current, turns, labels, last).
+    list-threads: func() -> list<string>;
+    /// Ce qu'un agent a fait dans un thread, ou sans thread dans la
+    /// conversation de Hubio : entrées de l'audit, en JSON.
+    thread-activity: func(thread: option<task-id>, limit: u32) -> result<list<string>, string>;
     list-tasks: func() -> list<task>;
     list-pending: func() -> list<pending-request>;
     /// `approve` reste accepté en JSON (true = once).

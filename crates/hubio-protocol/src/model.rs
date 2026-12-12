@@ -423,6 +423,51 @@ pub struct InterfacePreferences {
     pub reduce_motion: bool,
 }
 
+/// Les garde-fous des agents (Settings › Limits). Ils valent pour chaque
+/// réponse d'un agent, Hubio ou un thread : l'utilisateur ne choisit plus de
+/// budget par tâche (décision 30). 0 = pas de limite.
+///
+/// Défauts tirés des pratiques des SDK d'agents : une limite de tours de
+/// modèle par réponse (OpenAI Agents SDK : 10 ; Claude Agent SDK : aucune,
+/// mais un budget conseillé en production) et un plafond de dépense.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Limits {
+    /// Appels au modèle par réponse. Atteint, l'agent fait une pause et
+    /// l'utilisateur peut le laisser continuer.
+    pub steps_per_reply: u32,
+    /// Durée de travail d'une réponse, en minutes.
+    pub minutes_per_reply: u32,
+    /// Dépense dans le nuage par jour (UTC), en centimes d'euro (l'unité
+    /// des coûts du cœur, `cost_micro`). Ne compte que chez un fournisseur
+    /// dont `models.toml` donne les prix ; une offre gratuite coûte 0.
+    pub cloud_cents_per_day: u32,
+    /// Threads qui travaillent en même temps.
+    pub threads_at_once: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            steps_per_reply: 30,
+            minutes_per_reply: 15,
+            cloud_cents_per_day: 200,
+            threads_at_once: 8,
+        }
+    }
+}
+
+impl Limits {
+    /// Le budget d'une réponse : tours de modèle et durée.
+    pub fn reply_budget(&self) -> crate::protocol::Budget {
+        crate::protocol::Budget {
+            turns: self.steps_per_reply,
+            wall_ms: u64::from(self.minutes_per_reply) * 60_000,
+            ..Default::default()
+        }
+    }
+}
+
 /// Où tournent les modèles : le choix de l'utilisateur (page Réglages, ou
 /// `[models]` dans `policy.toml`). Le cœur l'applique à chaque appel, après
 /// les étiquettes : une tâche `private` reste en local quoi qu'il arrive.

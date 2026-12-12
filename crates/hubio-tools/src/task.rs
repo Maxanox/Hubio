@@ -41,11 +41,6 @@ pub const MAX_MESSAGE_CHARS: usize = 4000;
 /// Longueur la plus grande de la ligne qui explique un renvoi.
 pub const MAX_NOTE_CHARS: usize = 300;
 
-/// Budget d'actions d'une tâche fille quand l'orchestrateur n'en donne pas.
-pub const DEFAULT_CHILD_BUDGET: u32 = 20;
-/// Budget d'actions le plus grand qu'un orchestrateur peut donner.
-pub const MAX_CHILD_BUDGET: u32 = 50;
-
 /// Les arguments de `task_delegate`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -54,9 +49,6 @@ pub struct Delegate {
     pub agent: String,
     /// What the agent must do, in one or two clear sentences, in the user's language.
     pub description: String,
-    /// Maximum number of actions (20 by default, 50 at most).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub budget: Option<u32>,
     /// Only when your task is in no hub: the hub the thread works in (e.g. a hub you just created for this request). Leave it out otherwise: the thread works in your task's hub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<String>,
@@ -77,13 +69,6 @@ impl Delegate {
             )));
         }
         Ok(d)
-    }
-
-    /// Le budget retenu : celui demandé, borné.
-    pub fn budget(&self) -> u32 {
-        self.budget
-            .unwrap_or(DEFAULT_CHILD_BUDGET)
-            .clamp(1, MAX_CHILD_BUDGET)
     }
 }
 
@@ -343,12 +328,10 @@ mod tests {
             "task:org.hubio.file-sorter:delegate"
         );
         assert!(delegate_any().covers(&required[0]));
-        assert_eq!(
-            Delegate::parse(&args).unwrap().budget(),
-            DEFAULT_CHILD_BUDGET
-        );
-        let big = json!({"agent": "org.hubio.x", "description": "x", "budget": 999});
-        assert_eq!(Delegate::parse(&big).unwrap().budget(), MAX_CHILD_BUDGET);
+        // Plus de budget par thread (décision 30) : il a les limites d'une
+        // réponse, réglées dans Settings › Limits.
+        let schema = serde_json::to_string(&schemars::schema_for!(Delegate)).unwrap();
+        assert!(!schema.contains("budget"), "{schema}");
     }
 
     #[test]

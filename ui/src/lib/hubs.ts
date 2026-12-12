@@ -108,8 +108,9 @@ export const hubs = {
 	setTaskHub: (task: number, hub?: string) =>
 		call<unknown>('set_task_hub', hub ? { task, hub } : { task }),
 	/** Une demande à Hubio dans un hub : la conversation continue du hub. */
-	ask: (hub: string, agent: string, description: string, budget = 10) =>
-		call<Task>('create_task', { description, budget, agent, hub })
+	/** Le budget d'une réponse vient de Settings › Limits (décision 30). */
+	ask: (hub: string, agent: string, description: string) =>
+		call<Task>('create_task', { description, agent, hub })
 };
 
 // ---- Ce que l'on en montre ------------------------------------------------

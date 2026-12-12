@@ -276,11 +276,13 @@ pub enum Request {
     Whoami,
     /// Composants connus du cœur (lus depuis leurs `hubio.toml`).
     ListComponents,
-    /// Une tâche est toujours créée par l'utilisateur, avec un budget d'actions,
-    /// et peut être confiée à un agent (le seul qui pourra agir pour elle).
+    /// Une demande de l'utilisateur, confiée à un agent (le seul qui pourra
+    /// agir pour elle). Sans `budget`, elle a celui d'une réponse
+    /// (Settings › Limits) : c'est le cas normal depuis la décision 30.
     CreateTask {
         description: String,
-        budget: BudgetSpec,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        budget: Option<BudgetSpec>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<ComponentId>,
         /// Le hub où la tâche travaille ; ses threads en héritent.
@@ -399,6 +401,24 @@ pub enum Request {
     },
     ResumeTask {
         task: TaskId,
+    },
+    /// Laisse continuer une réponse qui a fait une pause à sa limite (pas
+    /// ou durée) : ses limites grandissent d'une réponse de plus
+    /// (Settings › Limits).
+    ContinueTask {
+        task: TaskId,
+    },
+    /// Les threads : chacun est la conversation de l'utilisateur et de
+    /// Hubio avec un sous-agent (décision 30), du plus récent au plus ancien.
+    ListThreads,
+    /// Ce qu'un agent a fait dans un thread (`thread` : sa tâche de départ)
+    /// ou, sans `thread`, dans la conversation de Hubio : les entrées de
+    /// l'audit de ses tours, les plus récentes en dernier.
+    ThreadActivity {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<TaskId>,
+        #[serde(default = "default_limit")]
+        limit: usize,
     },
     /// Ajoute `extra` aux limites de la tâche. Une tâche suspendue faute de
     /// budget repart si ses limites le permettent à nouveau.
@@ -595,6 +615,8 @@ pub enum Request {
         interface: Option<crate::model::InterfacePreferences>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cloud: Option<crate::model::CloudUpdate>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limits: Option<crate::model::Limits>,
     },
     /// Vérifie le modèle dans le nuage par un tout petit appel.
     TestCloud,
@@ -765,6 +787,9 @@ impl Request {
             Request::PauseTask { .. } => "pause_task",
             Request::ResumeTask { .. } => "resume_task",
             Request::ExtendBudget { .. } => "extend_budget",
+            Request::ContinueTask { .. } => "continue_task",
+            Request::ListThreads => "list_threads",
+            Request::ThreadActivity { .. } => "thread_activity",
             Request::ListTools { .. } => "list_tools",
             Request::CallTool { .. } => "call_tool",
             Request::AppTool { .. } => "app_tool",
@@ -841,6 +866,9 @@ impl Request {
             | Request::PauseTask { .. }
             | Request::ResumeTask { .. }
             | Request::ExtendBudget { .. }
+            | Request::ContinueTask { .. }
+            | Request::ListThreads
+            | Request::ThreadActivity { .. }
             | Request::AuditTail { .. }
             | Request::AppTool { .. }
             | Request::GetComponent { .. }
@@ -1026,7 +1054,7 @@ mod tests {
         let Request::CreateTask { budget, .. } = old else {
             panic!()
         };
-        assert_eq!(Budget::from(budget).actions, 5);
+        assert_eq!(Budget::from(budget.unwrap()).actions, 5);
         let new: Request = serde_json::from_str(
             r#"{"method":"create_task","params":{"description":"t","budget":{"actions":2,"wall_ms":600000}}}"#,
         )
@@ -1034,7 +1062,7 @@ mod tests {
         let Request::CreateTask { budget, .. } = new else {
             panic!()
         };
-        assert_eq!(Budget::from(budget).wall_ms, 600_000);
+        assert_eq!(Budget::from(budget.unwrap()).wall_ms, 600_000);
         assert_eq!(
             serde_json::to_string(&Request::Ping).unwrap(),
             r#"{"method":"ping"}"#
