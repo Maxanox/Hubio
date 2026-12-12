@@ -28,6 +28,8 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = ["al
 getrandom = "0.3"
 cap-std = "4.0.3"
 rusqlite.workspace = true
+libc = "0.2"
+notify = "8"
 
 [dev-dependencies]
 tempfile.workspace = true

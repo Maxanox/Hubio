@@ -284,6 +284,11 @@
 				return partir(resolve('/agents/manage'));
 			case 'note':
 			case 'file':
+				// Un fichier hors de tout hub : la question à Hubio est amorcée.
+				if (r.cle.startsWith('ask-file:')) {
+					requete = `About the file ${r.cle.slice(9)}: `;
+					return void tick().then(() => champ?.focus());
+				}
 				// Une note sans hub : l'app Notes.
 				if (r.cle.startsWith('note:')) return partir(resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
 				if (r.cle.startsWith('here:')) {

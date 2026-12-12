@@ -495,6 +495,14 @@ avant le prototype ».
     sous-agents et les apps n'ont pas la carte entière. Plan en six lots,
     la recherche par le sens en dernier et à discuter d'abord. Voir
     `docs/catalogue.md`.
+38. **Le contenu des notes et des fichiers est cherchable, suivi par un fil
+    à part** (lot 3 de la décision 37). Le dossier personnel est parcouru
+    hors du verrou du cœur ; le texte des notes et des fichiers texte va
+    dans `index.db` (FTS5), tenu à jour par inotify et rattrapé au
+    démarrage. L'utilisateur voit l'extrait ; un agent n'en reçoit jamais :
+    Hubio apprend qu'une chose parle de ce qu'il cherche et l'ouvre avec
+    `os_open` (droits, étiquettes), ou la confie à un thread si elle n'est
+    pas fiable. Dépendance : `notify` (inotify). Voir `docs/catalogue.md`.
 
 ## Choix faits en posant le squelette
 

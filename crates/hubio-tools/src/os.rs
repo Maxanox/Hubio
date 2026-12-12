@@ -187,7 +187,7 @@ os_tool!(
     "read",
     read_capability(),
     SearchArgs,
-    "Searches everything in the OS in one call: hubs, apps, agents, services, threads, files, notes, and the text of past conversations. Filter by words, by kind and by hub (\"every note and file of this hub\"). Each result has an id for os_related and os_open. A result marked untrusted comes without its name: cite it with <Item id=\"…\"/>, and start a thread to read it."
+    "Searches everything in the OS in one call: hubs, apps, agents, services, threads, files, notes, the text inside notes and text files, and the text of past conversations. Filter by words, by kind and by hub (\"every note and file of this hub\"). Each result has an id for os_related and os_open; one found by what it says inside has match \"content\": open it to read it. A result marked untrusted comes without its name: cite it with <Item id=\"…\"/>, and start a thread to read it."
 );
 os_tool!(
     OsRelated,

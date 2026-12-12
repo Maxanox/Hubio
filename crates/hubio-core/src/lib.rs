@@ -31,6 +31,7 @@ pub mod broker;
 pub mod budget;
 pub mod catalog;
 pub mod components;
+pub mod content;
 pub mod core;
 pub mod home;
 pub mod hubs;

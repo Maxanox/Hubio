@@ -400,6 +400,8 @@ pub fn run(
     }
     core.set_home(&home)?;
     core.open_state(tmp.path().join("state"), DEFAULT_RETENTION)?;
+    // Le contenu des fichiers de départ est cherchable, comme sous hubiod.
+    core.scan_files_now()?;
     core.set_modeld(&model_socket);
     if let Some(t) = timeouts.model_call {
         core.set_model_timeout(t);

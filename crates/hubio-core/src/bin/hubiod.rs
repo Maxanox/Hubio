@@ -182,6 +182,10 @@ fn main() -> anyhow::Result<()> {
         eprintln!("hubiod : téléchargements du Store par {}", socket.display());
         core.set_stored(socket);
     }
+    // Le contenu des notes et des fichiers, suivi par un fil à part.
+    if let Err(e) = core.watch_files() {
+        eprintln!("hubiod : fichiers non suivis ({e:#})");
+    }
     if identity == IdentityMode::Declared {
         eprintln!("hubiod : mode développement, le champ « component » des requêtes fait foi");
     }

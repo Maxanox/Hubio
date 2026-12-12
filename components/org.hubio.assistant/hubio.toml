@@ -21,7 +21,7 @@
 # il ne peut pas l'ouvrir : il le confie à un thread (docs/catalogue.md).
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.7.0"
+version = "0.7.1"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [

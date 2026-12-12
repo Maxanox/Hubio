@@ -185,12 +185,14 @@ export function grouper(d: Donnees): Groupe[] {
 		// Ce que le hub à l'écran contient est déjà sous « Here ».
 		if (hubIci && c.hubs?.some((h) => h.id === hubIci)) continue;
 		const h = c.hubs?.[0];
+		// Trouvé par son contenu : l'extrait dit pourquoi.
+		const extrait = c.snippet ? ` · “${c.snippet}”` : '';
 		if (h) {
 			dedans.push({
 				cle: `in:${h.id}:${c.kind === 'note' ? 'app:org.hubio.notes|' : 'file:'}${chemin}`,
 				sorte: c.kind,
 				titre: c.title,
-				sous: `${c.kind} · ${h.name}`,
+				sous: `${c.kind} · ${h.name}${extrait}`,
 				quoi: 'Open in hub',
 				id: h.id
 			});
@@ -199,9 +201,20 @@ export function grouper(d: Donnees): Groupe[] {
 				cle: 'note:' + chemin,
 				sorte: 'note',
 				titre: c.title,
-				sous: 'note',
+				sous: 'note' + extrait,
 				quoi: 'Open Notes',
 				id: 'org.hubio.notes'
+			});
+		} else {
+			// Un fichier hors de tout hub : Hubio sait le lire.
+			dedans.push({
+				// Un nom qui n'est pas de l'utilisateur n'entre pas dans sa
+				// demande : Hubio reçoit la référence.
+				cle: 'ask-file:' + (c.labels.untrusted ? `<Item id="${c.id}"/>` : chemin),
+				sorte: 'file',
+				titre: c.title,
+				sous: chemin.slice(0, chemin.lastIndexOf('/')) + extrait,
+				quoi: 'Ask Hubio'
 			});
 		}
 	}

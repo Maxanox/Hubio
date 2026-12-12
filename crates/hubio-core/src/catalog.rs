@@ -14,6 +14,9 @@
 //!   `genre:clé`, son titre, ses dates, son auteur, sa provenance, ses
 //!   étiquettes, sa portée) et `edge` (un lien typé entre deux choses), plus
 //!   `entity_text` (FTS5) pour chercher par le texte.
+//! - **Le contenu** des notes et des fichiers est à côté (`content.rs`) :
+//!   chaque fichier du dossier personnel a sa ligne ici, et une recherche
+//!   par le texte regarde aussi dedans.
 //! - **Qui** : l'utilisateur (`os_search`, `os_related`). Les étiquettes et
 //!   la portée de chaque ligne sont gardées pour borner ce qu'un agent
 //!   pourra en voir.
@@ -380,6 +383,15 @@ impl SearchIndex {
         }
     }
 
+    /// Les fichiers que `content.rs` a parcourus : chemin et date.
+    fn files(&mut self) -> anyhow::Result<Vec<(String, u64)>> {
+        Ok(self
+            .conn()?
+            .prepare("SELECT path, mtime_ms FROM doc")?
+            .query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?
+            .collect::<Result<_, _>>()?)
+    }
+
     /// L'identifiant de ligne d'une chose, par sa référence (`genre:clé`)
     /// ou par son identifiant opaque.
     fn entity_id(&mut self, reference: &str) -> anyhow::Result<Option<i64>> {
@@ -450,6 +462,37 @@ pub(crate) struct Filter {
     pub kinds: Vec<String>,
     /// Seulement ce qui est lié à ce hub.
     pub hub: Option<String>,
+    /// Un agent cherche : dans le contenu, des mots entiers seulement, et
+    /// rien de ce qui n'est pas fiable.
+    pub agent: bool,
+}
+
+/// Les mots cherchés dans le contenu des fichiers, pour FTS5 ; rien s'il
+/// n'y a pas de quoi chercher. L'utilisateur cherche par préfixes (au moins
+/// deux lettres en tout). Un agent, par mots entiers d'au moins trois
+/// lettres : chercher par préfixes lui ferait deviner, lettre après lettre,
+/// des mots qu'il ne connaît pas, sans jamais ouvrir le fichier.
+fn content_terms(query: &str, agent: bool) -> Option<String> {
+    let words: Vec<&str> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(12)
+        .collect();
+    if agent {
+        if words.is_empty() || words.iter().any(|w| w.chars().count() < 3) {
+            return None;
+        }
+        Some(
+            words
+                .iter()
+                .map(|w| format!("\"{w}\""))
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
+    } else {
+        (words.iter().map(|w| w.chars().count()).sum::<usize>() >= 2)
+            .then(|| fts_terms(query).join(" "))
+    }
 }
 
 impl Filter {
@@ -472,7 +515,7 @@ fn kinds_sql(kinds: &[String]) -> String {
 
 impl Core {
     /// Tout ce que le cœur sait, mis en lignes et en liens.
-    fn catalog_snapshot(&self) -> (Vec<Item>, Vec<Link>) {
+    fn catalog_snapshot(&self, files: &[(String, u64)]) -> (Vec<Item>, Vec<Link>) {
         let mut items: BTreeMap<String, Item> = BTreeMap::new();
         let mut links = Vec::new();
         // Une chose vue deux fois (une note du dossier, puis étiquetée par
@@ -550,6 +593,14 @@ impl Core {
                 item.created_ms = 0;
                 put(&mut items, item);
             }
+        }
+
+        // Les fichiers du dossier personnel (`content.rs` les a parcourus).
+        for (path, modified) in files {
+            let kind = if is_note_path(path) { "note" } else { "file" };
+            let mut item = self.path_item(kind, path, "user", *modified);
+            item.created_ms = 0;
+            put(&mut items, item);
         }
 
         // Les hubs, ce qu'ils contiennent et les notes qu'ils étiquettent.
@@ -763,14 +814,36 @@ impl Core {
             .as_ref()
             .and_then(|h| std::fs::metadata(h.join(NOTES_DIR.trim_start_matches("~/"))).ok())
             .and_then(|m| m.modified().ok());
+        // Le fil des fichiers a vu quelque chose changer.
+        let generation = self
+            .index
+            .content
+            .generation
+            .load(std::sync::atomic::Ordering::SeqCst);
         let state = &self.index.catalog;
-        if !state.dirty && state.loaded && state.notes_stamp == stamp {
+        if !state.dirty
+            && state.loaded
+            && state.notes_stamp == stamp
+            && self.index.content.seen == generation
+        {
             return;
         }
         self.index.catalog.notes_stamp = stamp;
-        let (items, links) = self.catalog_snapshot();
+        // La liste illisible : on garde le catalogue tel qu'il est (le
+        // rapprocher d'une liste vide effacerait tous les fichiers).
+        let files = match self.index.files() {
+            Ok(files) => files,
+            Err(e) => {
+                eprintln!("hubiod: files not listed, catalog kept as it is: {e:#}");
+                return;
+            }
+        };
+        let (items, links) = self.catalog_snapshot(&files);
         match self.index.reconcile(items, links) {
-            Ok(_) => self.index.catalog.dirty = false,
+            Ok(_) => {
+                self.index.catalog.dirty = false;
+                self.index.content.seen = generation;
+            }
             Err(e) => eprintln!("hubiod: catalog not brought up to date: {e:#}"),
         }
     }
@@ -887,6 +960,64 @@ impl Core {
             )?
             .collect::<Result<_, _>>()?
         };
+        // Ce qui correspond par son contenu (notes et fichiers texte), après
+        // ce qui correspond par son nom ; au plus la moitié des résultats si
+        // les noms suffisent à les remplir.
+        let mut rows = rows;
+        if let Some(matched) = content_terms(query, filter.agent) {
+            // Un agent n'apprend rien du contenu de ce qui n'est pas fiable.
+            let trusted = if filter.agent {
+                "AND e.untrusted = 0"
+            } else {
+                ""
+            };
+            // Les meilleurs d'abord, sans extrait (snippet() serait calculé
+            // pour chaque texte qui correspond avant la limite) ; une chose
+            // déjà trouvée par son nom n'est pas reprise.
+            let named: HashSet<i64> = rows.iter().map(|(id, _)| *id).collect();
+            let mut inside: Vec<(i64, i64, Value)> = Vec::new();
+            {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT {COLUMNS}, d.id
+                     FROM doc_text CROSS JOIN doc d ON d.id = doc_text.rowid
+                     CROSS JOIN entity e ON e.ref IN ('note:' || d.path, 'file:' || d.path)
+                     WHERE doc_text MATCH ?1 AND {keep} {trusted}
+                     ORDER BY doc_text.rank, e.title LIMIT ?3"
+                ))?;
+                let found = stmt.query_map(
+                    rusqlite::params![matched, hub, (limit + named.len() + 8) as i64],
+                    |r| {
+                        let (id, v) = row_json(r)?;
+                        Ok((id, r.get::<_, i64>(NEXT)?, v))
+                    },
+                )?;
+                let mut docs: HashSet<i64> = HashSet::new();
+                for row in found {
+                    let (id, doc, v) = row?;
+                    // Un fichier connu comme note et comme fichier : une fois.
+                    if !named.contains(&id) && docs.insert(doc) && inside.len() < limit {
+                        inside.push((id, doc, v));
+                    }
+                }
+            }
+            rows.truncate(limit - inside.len().min(limit / 2));
+            let room = limit - rows.len();
+            let mut snippet = conn.prepare(
+                "SELECT snippet(doc_text, 0, '', '', '…', 16) FROM doc_text
+                 WHERE doc_text MATCH ?1 AND rowid = ?2",
+            )?;
+            for (id, doc, mut v) in inside.into_iter().take(room) {
+                v["match"] = json!("content");
+                // L'extrait est pour l'utilisateur : un agent ouvre la chose.
+                if !filter.agent {
+                    let text: String = snippet
+                        .query_row(rusqlite::params![matched, doc], |r| r.get(0))
+                        .unwrap_or_default();
+                    v["snippet"] = json!(clip(&text, 240));
+                }
+                rows.push((id, v));
+            }
+        }
         let ids: Vec<i64> = rows.iter().map(|(id, _)| *id).collect();
         let mut hubs = self.hubs_of(&ids)?;
         Ok(rows
@@ -918,7 +1049,11 @@ impl Core {
             );
         }
         let limit = limit.unwrap_or(20).clamp(1, MAX_ITEMS);
-        let filter = Filter { kinds, hub };
+        let filter = Filter {
+            kinds,
+            hub,
+            agent: false,
+        };
         let items = self.catalog_find(query, &filter, limit)?;
         let conversations = if filter.wants("conversation") && !query.trim().is_empty() {
             // Le hub filtre avant la limite : on demande tout ce que
@@ -1180,7 +1315,7 @@ mod tests {
         // Après un redémarrage : même catalogue, sans rien réécrire.
         let mut core = core_at(&f);
         core.refresh_catalog();
-        let (items, links) = core.catalog_snapshot();
+        let (items, links) = core.catalog_snapshot(&[]);
         assert_eq!(core.index.reconcile(items, links).unwrap(), 0);
         let new = call(&mut core, "os_search", json!({"query": "analysis"}));
         assert_eq!(refs(&new), [format!("hub:{hub}")]);
