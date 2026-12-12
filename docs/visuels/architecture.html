@@ -1,86 +1,113 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><title>Hubio : architecture cible</title>
+<html lang="fr"><head><meta charset="utf-8"><title>Hubio : l'architecture</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  .stack { display: grid; grid-template-columns: 1fr 230px; gap: 18px; margin-top: 30px; }
-  .layers { display: flex; flex-direction: column; gap: 12px; }
-  .layer { border-radius: 18px; padding: 18px 22px; border: 1px solid; position: relative; }
-  .layer .name { font-weight: 700; font-size: 19px; display: flex; align-items: center; gap: 10px; }
-  .layer .num { font-family: "JetBrains Mono"; font-size: 12px; opacity: .7; font-weight: 500; }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .chip { font-size: 13.5px; padding: 6px 11px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); }
-  .xp { border-color: rgba(244,114,182,.45); background: linear-gradient(90deg, rgba(244,114,182,.14), rgba(244,114,182,.04)); }
-  .xp .name { color: #f9a8d4; }
-  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .web { border-color: rgba(56,189,248,.45); background: linear-gradient(90deg, rgba(56,189,248,.15), rgba(56,189,248,.04)); }
-  .web .name { color: #7dd3fc; }
-  .ag { border-color: rgba(167,139,250,.5); background: linear-gradient(90deg, rgba(167,139,250,.16), rgba(167,139,250,.05)); }
-  .ag .name { color: #c4b5fd; }
-  .iface { border-radius: 14px; padding: 13px 22px; text-align: center; font-weight: 700; font-size: 16px;
-    background: repeating-linear-gradient(135deg, rgba(255,255,255,.07) 0 10px, rgba(255,255,255,.03) 10px 20px);
-    border: 1.5px dashed rgba(255,255,255,.45); }
-  .iface span { font-weight: 500; color: var(--muted); }
-  .svc { border-color: rgba(251,191,36,.45); background: linear-gradient(90deg, rgba(251,191,36,.14), rgba(251,191,36,.04)); }
-  .svc .name { color: #fcd34d; }
-  .ker { border-color: rgba(148,163,184,.4); background: linear-gradient(90deg, rgba(148,163,184,.14), rgba(148,163,184,.04)); }
-  .ker .name { color: #cbd5e1; }
-  .side { display: flex; flex-direction: column; gap: 12px; }
-  .side .panel { padding: 16px 18px; }
-  .side h3 { font-size: 15px; margin-bottom: 6px; }
-  .now { display: inline-block; margin-top: 8px; font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: rgba(52,211,153,.15); color: var(--ok); }
+  .grid { display: grid; grid-template-columns: 250px 1fr 250px; gap: 16px; margin-top: 28px; }
+  .box { border-radius: 18px; padding: 16px 18px; border: 1px solid var(--line); background: rgba(255,255,255,.04); }
+  .box h3 { font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .box .bin { font-family: "JetBrains Mono"; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .box p { font-size: 13px; color: var(--muted); line-height: 1.45; margin-top: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { font-size: 12.5px; padding: 5px 9px; border-radius: 9px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.09); }
+  .chip.key { border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.10); color: #a7f3d0; }
+
+  .screen { grid-column: 1 / 4; border-radius: 20px; padding: 16px 18px 18px; border: 1px solid rgba(244,114,182,.45);
+    background: linear-gradient(90deg, rgba(244,114,182,.10), rgba(244,114,182,.03)); }
+  .screen > h3 { color: #f9a8d4; }
+  .servo { margin-top: 12px; border-radius: 16px; padding: 14px 16px; border: 1px solid rgba(56,189,248,.5);
+    background: linear-gradient(90deg, rgba(56,189,248,.14), rgba(56,189,248,.04)); }
+  .servo > h3 { color: #7dd3fc; }
+  .views { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .view { border-radius: 12px; padding: 10px 12px; background: rgba(11,16,32,.65); border: 1px solid rgba(255,255,255,.12); }
+  .view b { font-size: 14px; display: block; }
+  .view span { font-size: 12px; color: var(--muted); }
+  .bridge { display: inline-block; margin-top: 8px; font-family: "JetBrains Mono"; font-size: 11px; padding: 2px 7px; border-radius: 6px;
+    background: rgba(251,191,36,.14); color: #fcd34d; border: 1px solid rgba(251,191,36,.35); }
+  .games { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+
+  .wire { grid-column: 1 / 4; text-align: center; font-family: "JetBrains Mono"; font-size: 13px; color: var(--muted); margin: -4px 0; }
+  .wire b { color: #fcd34d; font-weight: 600; }
+
+  .agents { border-color: rgba(167,139,250,.5); background: linear-gradient(180deg, rgba(167,139,250,.14), rgba(167,139,250,.04)); }
+  .agents h3 { color: #c4b5fd; }
+  .core { border: 1.5px solid rgba(251,191,36,.6); background: linear-gradient(180deg, rgba(251,191,36,.13), rgba(251,191,36,.03));
+    box-shadow: 0 0 0 6px rgba(251,191,36,.06); }
+  .core h3 { color: #fcd34d; font-size: 18px; }
+  .mods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .mod { border-radius: 11px; padding: 9px 11px; background: rgba(11,16,32,.55); border: 1px solid rgba(255,255,255,.1); }
+  .mod b { font-size: 13px; display: block; }
+  .mod span { font-size: 11.5px; color: var(--muted); line-height: 1.35; display: block; margin-top: 2px; }
+  .right { display: flex; flex-direction: column; gap: 12px; }
+  .modeld { border-color: rgba(52,211,153,.5); background: linear-gradient(180deg, rgba(52,211,153,.13), rgba(52,211,153,.03)); }
+  .modeld h3 { color: #6ee7b7; }
+  .kernel { grid-column: 1 / 4; border-radius: 16px; padding: 13px 18px; display: flex; align-items: center; gap: 18px;
+    border: 1px solid rgba(148,163,184,.4); background: linear-gradient(90deg, rgba(148,163,184,.14), rgba(148,163,184,.04)); }
+  .kernel h3 { color: #cbd5e1; font-size: 15px; white-space: nowrap; }
+  .kernel p { margin: 0; }
+  .rule { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
 </style></head>
 <body>
 <div class="card">
-  <div class="eyebrow">Architecture cible</div>
-  <h1>Cinq couches, une seule porte vers le système</h1>
-  <p class="lead">Les applications et les agents ne parlent jamais au noyau : tout passe par l'interface Hubio, décrite en WIT. C'est ce qui permettra de changer de noyau sans rien réécrire au-dessus.</p>
+  <div class="eyebrow">L'architecture du prototype</div>
+  <h1>Un cœur qui gouverne, et personne d'autre ne touche au système</h1>
+  <p class="lead">L'interface, les apps et les agents n'ont ni fichier, ni réseau, ni clé : ils demandent au cœur, qui vérifie les droits, étiquette ce qui est touché et inscrit tout dans un journal chaîné.</p>
 
-  <div class="stack">
-    <div class="layers">
-      <div class="layer xp">
-        <div class="name"><span class="num">05</span>Experience Layer <span class="small" style="font-weight:500">en technologies Web</span></div>
-        <div class="chips"><span class="chip">Navigation par ressources et contextes</span><span class="chip">Dialogue avec les agents</span><span class="chip">Tâches et approbations</span><span class="chip">Surfaces spatiales, en option</span></div>
-      </div>
-      <div class="duo">
-        <div class="layer web">
-          <div class="name"><span class="num">04</span>Unified Web Runtime</div>
-          <div class="chips"><span class="chip">HTML · CSS · JS</span><span class="chip">WebAssembly</span><span class="chip">GPU et composition</span></div>
-        </div>
-        <div class="layer ag">
-          <div class="name"><span class="num">03</span>Agent Runtime</div>
-          <div class="chips"><span class="chip">Exécution des agents</span><span class="chip">Mémoires</span><span class="chip">Délégation</span><span class="chip">Multi-modèles</span></div>
+  <div class="grid">
+    <div class="screen">
+      <h3>🖥️ Compositeur Wayland <span class="bin">hubio-compositor · Smithay</span></h3>
+      <div class="servo">
+        <h3>🌐 Une seule instance de Servo <span class="bin">hubio-shell · une WebView par vue, un processus de contenu chacune</span></h3>
+        <div class="views">
+          <div class="view"><b>Shell de confiance</b><span>Home · Hubs · Apps · Games · Store · Super+K</span><br><span class="bridge">pont : méthodes de l'utilisateur</span></div>
+          <div class="view"><b>Apps et vues de hub</b><span>Notes, apps générées, apps flottantes</span><br><span class="bridge">pont : droits de l'app</span></div>
+          <div class="view"><b>Apps Web</b><span>YouTube, Twitch, Spotify…</span><br><span class="bridge">web:&lt;domaine&gt;:browse</span></div>
+          <div class="view"><b>Visites</b><span>Un lien, sans navigateur</span><br><span class="bridge">aucun pont, rien gardé</span></div>
         </div>
       </div>
-      <div class="iface">🔌 Interface Hubio <span>· spec WIT · capabilities <span class="mono">type:portée:action</span></span></div>
-      <div class="layer svc">
-        <div class="name"><span class="num">02</span>System Services <span class="small" style="font-weight:500">en Rust</span></div>
-        <div class="chips"><span class="chip">Identité et capabilities</span><span class="chip">Composants et cycle de vie</span><span class="chip">IPC et événements</span><span class="chip">Ressources et tâches</span><span class="chip">Audit et supervision</span></div>
-      </div>
-      <div class="layer ker">
-        <div class="name"><span class="num">01</span>Noyau et infrastructure</div>
-        <div class="chips"><span class="chip">Matériel</span><span class="chip">Mémoire</span><span class="chip">Processus</span><span class="chip">Stockage</span><span class="chip">Réseau</span><span class="chip">Isolation</span></div>
+      <div class="games">🎮 Et à côté, gérés par le compositeur : gamescope et Steam, les futures apps Linux invitées (Flatpak).</div>
+    </div>
+
+    <div class="wire">▼ <b>hubio://</b> · JSON sur socket Unix · l'identité vient du pont ou de l'unité systemd (SO_PEERCRED), jamais de la requête ▼</div>
+
+    <div class="box agents">
+      <h3>🤖 Agents</h3>
+      <div class="bin" style="margin-top:4px">hubio-agent@&lt;id&gt;.service</div>
+      <p>Hubio, le coordinateur, et ses sous-agents : un processus confiné par agent. Ils ne font que demander des outils.</p>
+      <div class="chips"><span class="chip">Boucle sans I/O, rejouable</span><span class="chip">Agents en Markdown</span><span class="chip">todo_write · ask_user</span></div>
+      <p style="margin-top:12px">🧰 <b style="color:var(--text)">Shell isolé</b> <span class="bin">hubio-agent-sandboxd</span><br>Un <span class="mono">/work</span> par tâche, sans réseau ni dossier personnel.</p>
+    </div>
+
+    <div class="box core">
+      <h3>⚖️ Le cœur <span class="bin">hubiod · Rust, synchrone</span></h3>
+      <div class="mods">
+        <div class="mod"><b>🔑 Capabilities</b><span>manifeste · politique autorisé / demander / refusé</span></div>
+        <div class="mod"><b>🏷️ Étiquettes</b><span>private · untrusted, posées sur toute la tâche</span></div>
+        <div class="mod"><b>📜 Audit chaîné</b><span>SHA-256 : toute retouche se voit</span></div>
+        <div class="mod"><b>🧵 Tours et threads</b><span>limites, accords, annulation des écritures</span></div>
+        <div class="mod"><b>🗂️ Hubs</b><span>membres, threads, accords « dans ce hub »</span></div>
+        <div class="mod"><b>🔭 Catalogue de l'OS</b><span>index.db : entités, liens, FTS5</span></div>
+        <div class="mod"><b>🗄️ Données des apps</b><span>clé-valeur et SQLite par app, quotas, copies</span></div>
+        <div class="mod"><b>🧩 Composants WASM</b><span>Wasmtime, outils en WIT, sans WASI</span></div>
+        <div class="mod"><b>✍️ Registre signé</b><span>métadonnées TUF vérifiées hors ligne</span></div>
       </div>
     </div>
 
-    <div class="side">
-      <div class="panel">
-        <h3>Moteur Web</h3>
-        <p class="small">Servo, derrière le trait <span class="mono">UiEngine</span>. Repli : WPE WebKit.</p>
-        <span class="now">en essai</span>
+    <div class="right">
+      <div class="box modeld">
+        <h3>🔐 hubio-modeld</h3>
+        <p>Le <b style="color:var(--text)">seul</b> processus qui détient les clés et parle aux modèles.</p>
+        <div class="chips"><span class="chip key">llama.cpp local</span><span class="chip">Gemini</span><span class="chip">Mistral</span><span class="chip">compatible OpenAI</span></div>
       </div>
-      <div class="panel">
-        <h3>Modèles IA</h3>
-        <p class="small">Locaux, cloud ou plusieurs à la fois. Aucun n'est indispensable.</p>
+      <div class="box">
+        <h3>📦 hubio-stored</h3>
+        <p>Télécharge pour le Store. Ne décide de rien : c'est le cœur qui vérifie les signatures.</p>
       </div>
-      <div class="panel">
-        <h3>MCP</h3>
-        <p class="small">Un adaptateur pour les assistants externes, pas la fondation.</p>
-      </div>
-      <div class="panel" style="flex:1">
-        <h3>Noyau</h3>
-        <p class="small">Linux (Fedora bootc) des phases 1 à 3, puis Asterinas ou Redox en phase 4.</p>
-        <span class="now">Linux aujourd'hui</span>
-      </div>
+    </div>
+
+    <div class="kernel">
+      <h3>🐧 Linux · Fedora bootc 45</h3>
+      <p class="small">systemd, une unité par agent, image système atomique. Seul <span class="mono">os/</span> connaît Fedora.</p>
+      <span class="rule">Aucune app ni aucun agent ne parle à Linux</span>
     </div>
   </div>
 </div>
