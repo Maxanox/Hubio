@@ -22,6 +22,7 @@
 	import HubioMark from '../home/HubioMark.svelte';
 	import AppIcon from '../home/AppIcon.svelte';
 	import HubIcon from '../hub/HubIcon.svelte';
+	import { fenetres } from '#lib/flottantes.svelte.js';
 	import ThreadDetail from '../home/ThreadDetail.svelte';
 	import PastillesContexte from './PastillesContexte.svelte';
 	import { grouper, decouper, PAGES, type Resultat } from './recherche.js';
@@ -31,6 +32,7 @@
 	import CornerDownLeftIcon from '@lucide/svelte/icons/corner-down-left';
 	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
 	import FileIcon from '@lucide/svelte/icons/file';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
 
@@ -322,6 +324,11 @@
 			case 'thread':
 				thread = Number(r.cle.slice(7));
 				return;
+			case 'web':
+				// La visite passe par-dessus l'endroit d'où l'on venait : le
+				// modal, qui la cacherait, se ferme.
+				session.fermerModal();
+				return void fenetres.visiter(r.cle.slice(6)).catch(() => {});
 		}
 	}
 
@@ -556,6 +563,8 @@
 									<StickyNoteIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.sorte === 'file'}
 									<FileIcon class="size-4" color={ink.muted} data-n={n()} />
+								{:else if r.sorte === 'web'}
+									<GlobeIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else}
 									{@const Icone = iconePage[r.id ?? ''] ?? SettingsIcon}
 									<Icone class="size-4" color={ink.muted} data-n={n()} />

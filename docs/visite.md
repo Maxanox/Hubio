@@ -16,6 +16,14 @@ app », l'accord des agents, la recherche et le lecteur sont les lots suivants.
   thread) s'ouvre en visite. Ouvert depuis le modal Super+K, il ferme
   d'abord le modal. Les liens à l'intérieur d'une app (une note dans Notes,
   la vue d'un hub) ne sont pas concernés : l'accueil ne les voit pas.
+- Une adresse tapée dans **Super+K** (`google.com`, `www.lisboacard.org/prices`,
+  `https://…`) propose en premier « Visit <site> » (groupe « On the Web ») :
+  Entrée ouvre la visite. Un mot seul ou un nom de fichier (`notes.md`)
+  n'est pas une adresse.
+- **Demandé à Hubio** (« open google ») : il répond par un lien vers la
+  page, et c'est le clic de l'utilisateur qui l'ouvre en visite. Hubio
+  n'ouvre jamais une page lui-même (voir plus bas), et il sait qu'il n'y a
+  pas de navigateur à chercher (`components/org.hubio.assistant/AGENTS.md`).
 - Un lien d'une **app Web** vers un autre site que le sien, **cliqué par
   l'utilisateur**, s'ouvre aussi en visite (avant : il ne faisait rien).
   L'app reste sur sa page. Il faut un clic récent dans cette app, qu'elle
