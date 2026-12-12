@@ -1158,14 +1158,8 @@ impl Core {
                     }
                 };
                 // Settings › Limits : threads qui travaillent en même temps.
-                let cap = self.limits.threads_at_once as usize;
-                if cap > 0 && self.threads_working() >= cap {
-                    return Err(ToolError::Invalid(format!(
-                        "{cap} threads are already working, the most the user allows at once: \
-                         give this to one of them with thread_forward, or tell the user it will \
-                         start once one finishes"
-                    )));
-                }
+                self.check_threads_at_once()
+                    .map_err(|e| ToolError::Invalid(format!("{e:#}")))?;
                 let id = self.next_task;
                 // Lancé pour un message renvoyé par un autre thread.
                 let forwarded_from = self.unrouted_source(ticket.task);
@@ -1780,7 +1774,7 @@ mod tests {
         assert_eq!(w.parent, None);
         assert_eq!(w.wake.as_ref().unwrap().threads, vec![thread]);
         assert_eq!(w.limits.turns, WAKE_STEPS);
-        assert_eq!(w.limits.actions, 0, "plus de budget d'actions");
+        assert_eq!(w.limits.actions, core.limits.reply_budget().actions);
         assert!(w.labels.untrusted, "les étiquettes du thread suivent");
         assert!(w.description.contains("Trois fichiers rangés."));
 
@@ -2318,7 +2312,10 @@ mod tests {
         // décision 30) : l'orchestrateur ne lui donne plus de budget.
         assert_eq!(t.limits, core.limits.reply_budget());
         assert_eq!(t.limits.turns, 30);
-        assert_eq!(t.limits.actions, 0);
+        assert_eq!(
+            t.limits.actions,
+            30 * hubio_protocol::model::ACTIONS_PER_STEP
+        );
         // Rejouer le même op ne relance pas de thread.
         call(&mut core, "2", DELEGATE_TOOL, args);
         assert_eq!(core.tasks.len(), 2);

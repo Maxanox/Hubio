@@ -1146,17 +1146,28 @@ impl Core {
                     t.exhausted.is_some(),
                     "task {task} hasn't reached its limits"
                 );
-                // Une réponse de plus sur chaque dimension limitée : le
-                // budget d'une réponse (Settings › Limits) ou, sans réglage,
-                // la limite de la tâche encore une fois.
+                // Une réponse de plus sur chaque dimension limitée : ce qui
+                // dépasse déjà la limite (une veille pendant la réponse peut
+                // compter des heures), plus le budget d'une réponse
+                // (Settings › Limits) ou, sans réglage, la limite encore une
+                // fois.
                 let reply = self.reply_budget();
-                let or_again = |r: u64, l: u64| if r == 0 { l } else { r };
+                let over = budget::sub(&budget::add(&t.spent, &t.reserved), &t.limits);
+                let more = |r: u64, l: u64, o: u64| if r == 0 { l } else { r }.saturating_add(o);
                 let extra = Budget {
-                    turns: or_again(reply.turns.into(), t.limits.turns.into()) as u32,
-                    wall_ms: or_again(reply.wall_ms, t.limits.wall_ms),
-                    actions: t.limits.actions,
-                    tokens: t.limits.tokens,
-                    cost_micro: t.limits.cost_micro,
+                    turns: more(reply.turns.into(), t.limits.turns.into(), over.turns.into())
+                        .try_into()
+                        .unwrap_or(u32::MAX),
+                    wall_ms: more(reply.wall_ms, t.limits.wall_ms, over.wall_ms),
+                    actions: more(
+                        reply.actions.into(),
+                        t.limits.actions.into(),
+                        over.actions.into(),
+                    )
+                    .try_into()
+                    .unwrap_or(u32::MAX),
+                    tokens: t.limits.tokens.saturating_add(over.tokens),
+                    cost_micro: t.limits.cost_micro.saturating_add(over.cost_micro),
                 };
                 self.emit(task, "budget_extended", json!({"extra": extra}))?;
                 self.audit(

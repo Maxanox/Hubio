@@ -128,7 +128,11 @@ impl Core {
     /// Ajoute une dépense dans le nuage au compte du jour.
     pub(crate) fn add_cloud_spend(&mut self, ts_ms: u64, micro: u64) {
         let day = day_of(ts_ms);
-        if self.cloud_spend.0 != day {
+        // Un jour passé (horloge reculée) ne remet pas le compte à zéro.
+        if day < self.cloud_spend.0 {
+            return;
+        }
+        if day > self.cloud_spend.0 {
             self.cloud_spend = (day, 0);
         }
         self.cloud_spend.1 = self.cloud_spend.1.saturating_add(micro);
@@ -524,6 +528,9 @@ mod cloud_spend_tests {
         core.cloud_spend = (core.cloud_spend.0 - 1, 5_000_000);
         assert!(!core.cloud_over_cap());
         core.add_cloud_spend(now_ms(), 100);
+        assert_eq!(core.cloud_spend.1, 100);
+        // Une dépense datée d'hier (horloge reculée) n'efface pas le jour.
+        core.add_cloud_spend(now_ms() - 86_400_000, 7);
         assert_eq!(core.cloud_spend.1, 100);
         core.limits.cloud_cents_per_day = 0;
         core.add_cloud_spend(now_ms(), u64::MAX);

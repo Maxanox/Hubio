@@ -399,7 +399,8 @@ avant le prototype ».
     **Plus de budget par tâche** : ni l'utilisateur ni Hubio n'en
     choisissent. Chaque réponse d'agent a les garde-fous de **Settings ›
     Limits** (défauts tirés des SDK d'agents, qui limitent les tours de
-    modèle par réponse et la dépense) : 30 appels au modèle et 15 minutes
+    modèle par réponse et la dépense) : 30 appels au modèle (16 actions au
+    plus par appel, pour borner aussi un agent hors de la boucle) et 15 minutes
     par réponse, 2 € par jour dans le nuage (seulement chez un fournisseur
     payant), 8 threads au travail en même temps. À sa limite, l'agent fait
     une pause et l'utilisateur le laisse continuer (`continue_task`) ; un

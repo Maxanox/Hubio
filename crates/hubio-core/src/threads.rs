@@ -48,16 +48,29 @@ impl Core {
         self.limits.reply_budget()
     }
 
-    /// Les threads qui travaillent : tour en cours non fini.
+    /// Les threads au travail : tour en cours non fini, qu'il attende un
+    /// accord ou non (approuvé, il repart), sauf en pause ou à sa limite.
     pub(crate) fn threads_working(&self) -> usize {
         self.tasks
             .values()
             .filter(|t| t.parent.is_some() && t.follows.is_none())
             .filter(|t| {
                 self.current_turn(t.id)
-                    .is_some_and(|c| c.state == TaskState::Running)
+                    .is_some_and(|c| !c.state.is_terminal() && !c.paused && c.exhausted.is_none())
             })
             .count()
+    }
+
+    /// Settings › Limits : Hubio ne met pas un thread de plus au travail.
+    pub(crate) fn check_threads_at_once(&self) -> anyhow::Result<()> {
+        let cap = self.limits.threads_at_once as usize;
+        anyhow::ensure!(
+            cap == 0 || self.threads_working() < cap,
+            "{cap} threads are already working, the most the user allows at once: \
+             give this to one of them with thread_forward, or tell the user it will \
+             start once one finishes"
+        );
+        Ok(())
     }
 
     /// L'état d'un thread tel que l'utilisateur le lit.
@@ -152,14 +165,17 @@ impl Core {
                         .is_some_and(|(p, _)| turns.contains(&p.task))
                 })
         };
-        let all: Vec<_> = self
+        let mut found: Vec<_> = self
             .audit
             .tail(usize::MAX)
             .iter()
+            .rev()
             .filter(|e| mine(e))
+            .take(limit)
             .cloned()
             .collect();
-        Ok(all[all.len().saturating_sub(limit)..].to_vec())
+        found.reverse();
+        Ok(found)
     }
 
     /// La tâche de départ du thread d'une tâche : elle-même, ou celle
@@ -245,6 +261,15 @@ impl Core {
             anyhow::bail!(
                 "thread {root_id} was stopped or ran out of budget: only the user can restart it; start a new thread instead"
             );
+        }
+        // Un thread fini qui repart, sur la demande de Hubio : il compte
+        // parmi ceux au travail.
+        if writer == Writer::Orchestrator
+            && self
+                .current_turn(root_id)
+                .is_none_or(|t| t.state.is_terminal())
+        {
+            self.check_threads_at_once()?;
         }
         // La suite continue le même travail : elle garde ce que le thread a
         // touché (privé, non fiable), comme ses réponses qu'elle relira.

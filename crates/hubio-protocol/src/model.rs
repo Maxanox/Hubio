@@ -423,6 +423,10 @@ pub struct InterfacePreferences {
     pub reduce_motion: bool,
 }
 
+/// Actions (appels d'outils) permises par pas, pour le plafond d'actions
+/// d'une réponse : `max_tool_calls` de la boucle d'agent.
+pub const ACTIONS_PER_STEP: u32 = 16;
+
 /// Les garde-fous des agents (Settings › Limits). Ils valent pour chaque
 /// réponse d'un agent, Hubio ou un thread : l'utilisateur ne choisit plus de
 /// budget par tâche (décision 30). 0 = pas de limite.
@@ -458,11 +462,15 @@ impl Default for Limits {
 }
 
 impl Limits {
-    /// Le budget d'une réponse : tours de modèle et durée.
+    /// Le budget d'une réponse : tours de modèle, durée, et un plafond
+    /// d'actions tiré des tours (un tour de la boucle appelle au plus
+    /// [`ACTIONS_PER_STEP`] outils), pour qu'un agent qui ne passe pas par
+    /// le modèle du cœur reste borné aussi.
     pub fn reply_budget(&self) -> crate::protocol::Budget {
         crate::protocol::Budget {
             turns: self.steps_per_reply,
             wall_ms: u64::from(self.minutes_per_reply) * 60_000,
+            actions: self.steps_per_reply.saturating_mul(ACTIONS_PER_STEP),
             ..Default::default()
         }
     }
