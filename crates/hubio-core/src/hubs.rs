@@ -251,10 +251,15 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
     );
     for b in blocks {
         match (b.kind, &b.member) {
+            // Un bloc de note montre une note étiquetée par le hub.
             (BlockKind::Member, Some(m)) => anyhow::ensure!(
-                hub.members
-                    .iter()
-                    .any(|x| x.kind == m.kind && x.target == m.target),
+                if m.kind == MemberKind::Note {
+                    hub.notes.iter().any(|n| n.path == m.target)
+                } else {
+                    hub.members
+                        .iter()
+                        .any(|x| x.kind == m.kind && x.target == m.target)
+                },
                 "{} is not in hub {}",
                 m.target,
                 hub.id
@@ -305,8 +310,8 @@ impl Core {
             Err(_) => Hubs::default(),
         };
         // Les anciennes « notes de hub » (membres `note`) deviennent des
-        // étiquettes, et le hub reçoit la vue Notes ; leurs blocs et onglets
-        // partent. Un .md rangé hors du dossier des notes devient un fichier.
+        // étiquettes, et le hub reçoit la vue Notes ; leurs blocs restent
+        // (un bloc peut montrer une note étiquetée). Un .md rangé hors du dossier des notes devient un fichier.
         let notes_app = self.components.contains_key(&notes_app());
         for c in self.hubs.hubs.values_mut() {
             let mut tagged = false;
@@ -336,9 +341,6 @@ impl Core {
                 {
                     m.kind = MemberKind::File;
                 }
-            }
-            if let Some(blocks) = &mut c.blocks {
-                blocks.retain(|b| b.member.as_ref().is_none_or(|m| m.kind != MemberKind::Note));
             }
             if tagged
                 && notes_app
@@ -841,6 +843,14 @@ impl Core {
             let found = self.change_hub(id, |c| {
                 let before = c.notes.len();
                 c.notes.retain(|n| n.path != path);
+                // Ses blocs partent avec l'étiquette.
+                if let Some(blocks) = &mut c.blocks {
+                    blocks.retain(|b| {
+                        b.member
+                            .as_ref()
+                            .is_none_or(|m| !(m.kind == MemberKind::Note && m.target == path))
+                    });
+                }
                 Ok(c.notes.len() != before)
             })?;
             anyhow::ensure!(found, "{path} is not tagged with hub {id}");
@@ -2054,7 +2064,7 @@ mod tests {
     }
 
     /// Un hub enregistré avant les étiquettes : sa note devient une note
-    /// étiquetée (son bloc part, la vue Notes arrive) ; un .md rangé hors du
+    /// étiquetée (son bloc reste, la vue Notes arrive) ; un .md rangé hors du
     /// dossier des notes devient un fichier, bloc compris.
     #[test]
     fn les_anciennes_notes_de_hub_deviennent_des_etiquettes() {
@@ -2081,8 +2091,23 @@ mod tests {
         assert_eq!(hub["members"].as_array().unwrap().len(), 2, "{hub}");
         assert_eq!(hub["notes"][0]["path"], "~/Documents/Notes/L.md", "{hub}");
         let blocks = hub["blocks"].as_array().unwrap();
-        assert_eq!(blocks.len(), 1, "{hub}");
+        assert_eq!(blocks.len(), 2, "{hub}");
         assert_eq!(blocks[0]["member"]["kind"], "file", "{hub}");
+        // Le bloc de la note étiquetée reste ; retirer l'étiquette l'enlève.
+        assert_eq!(blocks[1]["member"]["kind"], "note", "{hub}");
+        let hub = user(
+            &mut core,
+            "remove_from_hub",
+            json!({"id": "a", "member": {"kind": "note", "target": "~/Documents/Notes/L.md"}}),
+        );
+        assert_eq!(hub["blocks"].as_array().unwrap().len(), 1, "{hub}");
+        // Pas de bloc pour une note que le hub n'étiquette pas.
+        let refus = user_err(
+            &mut core,
+            "update_hub",
+            json!({"id": "a", "blocks": [{"kind": "member", "size": "tall", "member": {"kind": "note", "target": "~/Documents/Notes/L.md"}}]}),
+        );
+        assert!(refus.contains("not in hub"), "{refus}");
     }
 
     /// L'aperçu d'un fichier ou d'une note du hub : le début du texte, les
