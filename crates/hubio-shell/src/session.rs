@@ -123,6 +123,11 @@ pub enum ViewCommand {
     /// Oublier encore, un instant après : une page qui s'éteint peut avoir
     /// écrit un cookie après le premier effacement.
     ForgetVisit { id: u64 },
+    /// Un processus de contenu a disparu : demander à chaque page si elle
+    /// répond encore.
+    ProbeViews,
+    /// Fermer les pages qui n'ont pas répondu au tour `round`.
+    ReapViews { round: u64 },
 }
 
 /// Une visite : une page Web ouverte par-dessus l'endroit où l'on est, sans
@@ -146,6 +151,9 @@ pub struct Visit {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub loading: bool,
+    /// La page a cessé de répondre (son processus est mort) : la feuille
+    /// reste, avec de quoi la recharger.
+    pub crashed: bool,
     /// Le cadre que l'accueil lui dessine (bandeau du site en haut).
     pub frame: Option<FloatFrame>,
     /// Les hôtes contactés pendant la visite (pages et ressources).
@@ -196,6 +204,7 @@ impl Visit {
             "pending_host": pending_host, "kept": is_kept,
             "title": self.title.as_deref().map(plain), "can_go_back": self.can_go_back,
             "can_go_forward": self.can_go_forward, "loading": self.loading,
+            "crashed": self.crashed,
             "frame": self.frame,
         })
     }
@@ -273,6 +282,7 @@ pub struct Views {
     state: Mutex<ViewsState>,
     /// Réveille le moteur quand quelque chose change.
     waker: Mutex<Option<Waker>>,
+    kept: Mutex<Option<(std::time::Instant, Vec<String>)>>,
 }
 
 impl Views {
@@ -445,10 +455,19 @@ impl Views {
                 // L'adresse affichée ne change que quand la page est là.
                 v.pending = Some(url.to_owned());
                 v.loading = true;
-                s.commands.push_back(ViewCommand::LoadVisit {
-                    id: v.id,
-                    url: url.to_owned(),
-                });
+                // Une page morte n'a plus de WebView : on lui en refait une.
+                let command = if std::mem::take(&mut v.crashed) {
+                    ViewCommand::OpenVisit {
+                        id: v.id,
+                        url: url.to_owned(),
+                    }
+                } else {
+                    ViewCommand::LoadVisit {
+                        id: v.id,
+                        url: url.to_owned(),
+                    }
+                };
+                s.commands.push_back(command);
                 return v.id;
             }
             s.next_id += 1;
@@ -460,6 +479,7 @@ impl Views {
                 can_go_back: false,
                 can_go_forward: false,
                 loading: true,
+                crashed: false,
                 frame: None,
                 seen: Default::default(),
             });
@@ -545,6 +565,14 @@ impl Views {
     }
 
     pub fn visit_nav(&self, nav: VisitNav) -> bool {
+        // Une page morte : recharger, c'est la rouvrir à son adresse.
+        let reopen = self.read(|s| match &s.visit {
+            Some(v) if v.crashed => Some(v.url.clone()),
+            _ => None,
+        });
+        if let Some(url) = reopen {
+            return nav == VisitNav::Reload && self.visit(&url).is_some();
+        }
         self.change(|s| match s.visit.as_ref().map(|v| v.id) {
             Some(id) => {
                 s.commands.push_back(ViewCommand::NavVisit { id, nav });
@@ -552,6 +580,43 @@ impl Views {
             }
             None => false,
         })
+    }
+
+    /// La page de la visite `id` ne répond plus : la feuille reste, sans
+    /// page, et propose de recharger.
+    pub fn visit_crashed(&self, id: u64) {
+        self.change(|s| {
+            if let Some(v) = s.visit.as_mut().filter(|v| v.id == id) {
+                v.crashed = true;
+                v.loading = false;
+                v.pending = None;
+                v.can_go_back = false;
+                v.can_go_forward = false;
+            }
+        });
+    }
+
+    /// Un processus de contenu a disparu : le moteur vérifie ses pages.
+    pub fn probe_views(&self) {
+        self.change(|s| s.commands.push_back(ViewCommand::ProbeViews));
+    }
+
+    pub fn reap_views(&self, round: u64) {
+        self.change(|s| s.commands.push_back(ViewCommand::ReapViews { round }));
+    }
+
+    /// Les domaines gardés (apps Web), relus au plus toutes les trois
+    /// secondes : l'accueil les demande à chaque sondage d'une visite.
+    pub fn kept_cached(&self, read: impl FnOnce() -> Vec<String>) -> Vec<String> {
+        let mut cache = self.kept.lock().expect("verrou des domaines gardés");
+        match cache.as_ref() {
+            Some((at, kept)) if at.elapsed() < std::time::Duration::from_secs(3) => kept.clone(),
+            _ => {
+                let kept = read();
+                *cache = Some((std::time::Instant::now(), kept.clone()));
+                kept
+            }
+        }
     }
 
     /// La visite, telle que l'accueil l'affiche.
@@ -566,7 +631,10 @@ impl Views {
             if s.floating_hidden {
                 return None;
             }
-            s.visit.as_ref().and_then(|v| Some((v.id, v.frame?)))
+            s.visit
+                .as_ref()
+                .filter(|v| !v.crashed)
+                .and_then(|v| Some((v.id, v.frame?)))
         })
     }
 
@@ -1230,6 +1298,26 @@ mod tests {
         // Le clic ne sert qu'une fois, et une visite ouverte n'est pas remplacée.
         views.note_app_click(notes);
         assert_eq!(views.visit_from_app(notes, "https://evil.example/"), None);
+        // La page meurt : la feuille reste, sans page ; recharger la rouvre
+        // à son adresse, dans une nouvelle WebView.
+        views.update_visit(second, |v| {
+            v.url = v.pending.take().unwrap();
+        });
+        views.set_visit_frame(frame);
+        views.take_commands();
+        views.visit_crashed(second);
+        assert_eq!(views.visit_frame(), None);
+        assert_eq!(views.current_visit().unwrap().json(&[])["crashed"], true);
+        assert!(!views.visit_nav(VisitNav::Back));
+        assert!(views.visit_nav(VisitNav::Reload));
+        assert_eq!(
+            views.take_commands(),
+            [ViewCommand::OpenVisit {
+                id: second,
+                url: "https://www.carris.pt/".into()
+            }]
+        );
+        assert!(views.visit_frame().is_some());
         // Super+Q ferme la visite, pas l'app dessous.
         views.close_focused();
         assert_eq!(views.current_visit(), None);

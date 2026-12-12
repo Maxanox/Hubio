@@ -115,7 +115,7 @@
 	<!-- Tout ce qui n'est pas la feuille : un clic dehors la referme. Le shell
 	     assombrit lui-même l'écran derrière la feuille (apps comprises). -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-	<div class="dehors" onclick={fermer}></div>
+	<div class={['dehors', visite.crashed && 'voile']} onclick={fermer}></div>
 	<div
 		class="feuille"
 		style:left="{cadre.x}px"
@@ -202,6 +202,15 @@
 					</div>
 				</div>
 				<div class="adresse" title={visite.url}>{visite.url}</div>
+			</div>
+		{/if}
+		{#if visite.crashed}
+			<!-- Le processus de la page est mort : le shell ne dessine plus
+			     rien ici, la feuille le dit et propose de recommencer. -->
+			<div class="morte">
+				<b>This page stopped working</b>
+				<span>It was too much for the engine. Nothing else is affected.</span>
+				<button class="hb-btn" onclick={() => shell.visitNav('reload')}>Reload</button>
 			</div>
 		{/if}
 	</div>
@@ -341,6 +350,23 @@
 	}
 	.fermer:hover {
 		background: var(--hb-surface-strong);
+	}
+	/* Page morte : le shell ne dessine plus rien, donc plus son voile. */
+	.dehors.voile {
+		background: rgb(0 0 0 / 0.62);
+	}
+	.morte {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.6rem;
+		padding-top: 6rem;
+		color: var(--hb-text-2);
+		font-size: var(--hb-text-sm);
+	}
+	.morte b {
+		color: var(--hb-text);
+		font-size: var(--hb-text-md, 1rem);
 	}
 	/* La fiche du site, dépliée sous le bandeau : la page descend d'autant. */
 	.fiche {

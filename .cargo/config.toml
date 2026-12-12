@@ -2,3 +2,10 @@
 # (sinon : cargo install --path crates/hubio-dev-cli, puis `hubio-dev-cli …`).
 [alias]
 dev = "run -q -p hubio-dev-cli --"
+
+# La pile des threads de style de Servo (Stylo), lue à la compilation :
+# 512 Ko par défaut, que débordent de grandes pages du Web (« thread
+# 'StyleThread' has overflowed its stack », le processus de la page meurt).
+# 8 Mo, comme le thread de script ; la mémoire n'est prise que si elle sert.
+[env]
+SERVO_STYLE_THREAD_STACK_SIZE_KB = "8192"

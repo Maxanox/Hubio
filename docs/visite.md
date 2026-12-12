@@ -75,6 +75,23 @@ assouplie ; en échange, la visite ne laisse rien :
   tout `exemple.com` ;
 - rien n'est écrit dans le cœur : ni historique, ni « récents ».
 
+## Quand la page plante
+
+Chaque page a son processus de contenu : s'il meurt (pile débordée dans le
+moteur, mémoire), le shell et les autres pages continuent. Servo ne
+prévient pas l'embarqueur ; le shell surveille donc ses processus fils
+(`live_children`, toutes les deux secondes) et, dès qu'il en manque un,
+demande à chaque page de répondre (`ProbeViews`) ; celles qui se taisent
+cinq secondes sont fermées (`ReapViews`). Pour une visite, la feuille reste
+et dit « This page stopped working », avec Reload (une nouvelle WebView à la
+même adresse) ; une app est fermée, comme pour un plantage que Servo signale.
+
+La pile des threads de style de Servo (Stylo) est portée de 512 Ko à 8 Mo à
+la compilation (`SERVO_STYLE_THREAD_STACK_SIZE_KB`, dans
+`.cargo/config.toml`) : de grandes pages la débordaient (« thread
+'StyleThread' has overflowed its stack »). Changer cette valeur recompile
+Stylo et ce qui en dépend.
+
 ## Qui peut ouvrir une visite
 
 - l'accueil (`hubio://shell/visit?url=`, réservé à l'accueil comme toutes les

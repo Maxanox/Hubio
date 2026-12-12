@@ -256,6 +256,8 @@ struct State {
     /// La visite montrée au dernier tour : sa vue (rangée avec celles des
     /// apps) et sa feuille.
     visit: Cell<Option<FloatArea>>,
+    /// Le dernier tour de vérification des pages, et celles qui ont répondu.
+    alive: Rc<RefCell<(u64, Vec<u64>)>>,
     /// Les WebViews d'apps montrées au dernier tour (premier plan,
     /// flottantes et visite).
     visible: RefCell<Vec<u64>>,
@@ -490,6 +492,59 @@ impl State {
                         std::thread::sleep(std::time::Duration::from_millis(800));
                         later.forget_again(id);
                     });
+                }
+                ViewCommand::ProbeViews => {
+                    // Chaque page répond « 1 » si son processus vit encore ;
+                    // celles qui se taisent sont fermées dans cinq secondes.
+                    let round = {
+                        let mut alive = self.alive.borrow_mut();
+                        alive.0 += 1;
+                        alive.1.clear();
+                        alive.0
+                    };
+                    for (id, view) in self.apps.borrow().iter() {
+                        let (alive, id) = (Rc::clone(&self.alive), *id);
+                        view.webview.evaluate_javascript("1", move |answer| {
+                            let mut alive = alive.borrow_mut();
+                            if answer.is_ok() && alive.0 == round {
+                                alive.1.push(id);
+                            }
+                        });
+                    }
+                    let later = Arc::clone(&views);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(5));
+                        later.reap_views(round);
+                    });
+                }
+                ViewCommand::ReapViews { round } => {
+                    let dead: Vec<u64> = {
+                        let alive = self.alive.borrow();
+                        if alive.0 != round {
+                            continue;
+                        }
+                        self.apps
+                            .borrow()
+                            .iter()
+                            .map(|(id, _)| *id)
+                            .filter(|id| !alive.1.contains(id))
+                            .collect()
+                    };
+                    let visit = views.current_visit().map(|v| v.id);
+                    for id in dead {
+                        if Some(id) == visit {
+                            // La feuille reste, avec de quoi recharger.
+                            eprintln!("hubio-shell: the visited page stopped responding");
+                            self.apps.borrow_mut().retain(|(i, _)| *i != id);
+                            self.visible.borrow_mut().retain(|i| *i != id);
+                            views.visit_crashed(id);
+                        } else {
+                            eprintln!(
+                                "hubio-shell: the app of view {id} stopped responding, closed"
+                            );
+                            views.close(id);
+                        }
+                    }
                 }
                 ViewCommand::ForgetVisit { id } => {
                     self.forget(&views.closed_seen(id));
@@ -1387,6 +1442,22 @@ impl ApplicationHandler<WakerEvent> for App {
             views.set_waker(move || {
                 let _ = proxy.send_event(WakerEvent::Spin);
             });
+            // Servo ne dit rien quand un processus de contenu meurt (pile
+            // débordée, tué par le système) : sa page resterait une image
+            // figée. On surveille donc le nombre de processus fils vivants ;
+            // dès qu'il baisse, le moteur vérifie ses pages.
+            let watched = Arc::clone(views);
+            std::thread::spawn(move || {
+                let mut before = live_children();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    let now = live_children();
+                    if now < before {
+                        watched.probe_views();
+                    }
+                    before = now;
+                }
+            });
         }
         let size = window.inner_size();
         let user_content = Rc::new(UserContentManager::new(&servo));
@@ -1425,6 +1496,7 @@ impl ApplicationHandler<WakerEvent> for App {
             shown: Cell::new(None),
             floating: RefCell::new(Vec::new()),
             visit: Cell::new(None),
+            alive: Rc::new(RefCell::new((0, Vec::new()))),
             visible: RefCell::new(Vec::new()),
             painter: RefCell::new(None),
             area: Cell::new(None),
@@ -1520,12 +1592,45 @@ fn short_url(url: &str) -> &str {
 /// à aucune WebView.
 struct NoOrphanLoads;
 
+/// Le nombre de processus fils vivants du shell (les processus de contenu
+/// de Servo), lu dans /proc ; un fils mort mais pas encore recueilli
+/// (zombie) ne compte pas. Zéro hors de Linux.
+fn live_children() -> usize {
+    let me = std::process::id().to_string();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .filter_map(|e| std::fs::read_to_string(e.path().join("stat")).ok())
+        .filter(|stat| {
+            // « pid (nom) état père … » : le nom peut contenir des espaces
+            // et des parenthèses, on lit après la dernière.
+            let mut fields = stat
+                .rsplit_once(')')
+                .map_or("", |(_, rest)| rest)
+                .split_whitespace();
+            let state = fields.next();
+            state.is_some_and(|s| s != "Z" && s != "X") && fields.next() == Some(me.as_str())
+        })
+        .count()
+}
+
 impl servo::ServoDelegate for NoOrphanLoads {
     fn load_web_resource(&self, load: WebResourceLoad) {
-        eprintln!(
-            "hubio-shell: off-page request refused: {}",
-            short_url(load.request().url.as_str())
-        );
+        // Des dizaines par page sur un grand site (balises de mesure) : dites
+        // seulement pendant un essai.
+        if std::env::var_os("HUBIO_CONSOLE").is_some() {
+            eprintln!(
+                "hubio-shell: off-page request refused: {}",
+                short_url(load.request().url.as_str())
+            );
+        }
         let response = WebResourceResponse::new(load.request().url.clone().into_url())
             .status_code(StatusCode::FORBIDDEN);
         load.intercept(response).finish();

@@ -640,7 +640,7 @@ impl Bridge {
                 // La page Web ouverte en visite, pour le bandeau du site.
                 let visit = views
                     .current_visit()
-                    .map(|v| v.json(&self.kept_web_domains()));
+                    .map(|v| v.json(&views.kept_cached(|| self.kept_web_domains())));
                 BridgeResponse::json(
                     200,
                     &json!({ "ok": true, "available": true, "windows": windows, "visit": visit }),
