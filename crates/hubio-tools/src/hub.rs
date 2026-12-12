@@ -130,7 +130,7 @@ impl UpdateArgs {
 pub struct MemberArgs {
     /// Hub identifier.
     pub hub: String,
-    /// What to add: "file" (file or folder under ~), "note" (Markdown note under ~), "app", "view" (an app's view, "<app>#<view>") or "agent".
+    /// What to add: "file" (file or folder under ~), "note" (Markdown note in ~/Documents/Notes; a .md elsewhere is a "file"), "app", "view" (an app's view, "<app>#<view>") or "agent".
     pub kind: String,
     /// The path ("~/Documents/Lisbon/flight.pdf") or the identifier ("org.hubio.notes").
     pub target: String,

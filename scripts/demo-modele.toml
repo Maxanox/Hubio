@@ -187,7 +187,7 @@ arguments = '{"agent": "org.hubio.general-agent", "description": "Write a revisi
 for_tool = "task_delegate"
 step = 3
 when = ["riemann"]
-text = "I created the hub <Hub id=\"maths-courses\">Maths courses</Hub> and started a thread with the General agent: it writes the sheet as a note, which you'll find in the hub and in <App id=\"org.hubio.notes\">Notes</App> (the demo's simulated model)."
+text = "I created the hub <Hub id=\"maths-courses\">Maths courses</Hub> and started a thread with the General agent: it writes the sheet as a note, which you'll find in the hub and in <App id=\"org.hubio.notes\">Notes</App>. In short, the hypothesis says\n\n$$\n\\zeta(\\rho) = 0,\\ 0 < \\mathrm{Re}(\\rho) < 1 \\implies \\mathrm{Re}(\\rho) = \\tfrac{1}{2}\n$$\n\nand it would give $\\pi(x) = \\mathrm{Li}(x) + O(\\sqrt{x}\\,\\log x)$ (the demo's simulated model)."
 
 # Une demande d'app (« Crée-moi une app tableau de bord ») : il confie le
 # travail au créateur d'apps, qui l'écrit avec le SDK (voir plus bas).
@@ -360,7 +360,7 @@ when = ["riemann"]
 text = "Writing the revision sheet."
 [[reply.tool_call]]
 name = "fs_write"
-arguments = '''{"path": "~/Documents/Notes/Riemann hypothesis.md", "content": "# Riemann hypothesis: revision sheet\n\n## The statement\n\nAll non-trivial zeros of the Riemann zeta function have real part 1/2.\n\n## The zeta function\n\n- For Re(s) > 1: $\\zeta(s) = \\sum_{n \\geq 1} 1/n^s$.\n- Euler product: $\\zeta(s) = \\prod_p (1 - p^{-s})^{-1}$, over the primes.\n- It extends to the whole complex plane, except a simple pole at s = 1.\n\n## Zeros\n\n- Trivial zeros: -2, -4, -6, ...\n- Non-trivial zeros: in the critical strip 0 < Re(s) < 1.\n- The hypothesis: they all lie on the critical line Re(s) = 1/2.\n\n## Why it matters\n\n- It gives the best error term in the prime number theorem: $\\pi(x) = \\mathrm{Li}(x) + O(\\sqrt{x} \\log x)$.\n- Many results are proved \"assuming RH\".\n\n## Status\n\n- Stated by Riemann in 1859; still unproven.\n- One of the Clay Millennium Prize problems.\n- Billions of zeros checked numerically: all on the line.\n"}'''
+arguments = '''{"path": "~/Documents/Notes/Riemann hypothesis.md", "content": "# Riemann hypothesis: revision sheet\n\n## The statement\n\nAll non-trivial zeros of the Riemann zeta function have real part 1/2.\n\n## The zeta function\n\n$$\n\\zeta(s) = \\sum_{n=1}^{\\infty} \\frac{1}{n^s} = \\prod_{p \\text{ prime}} \\frac{1}{1 - p^{-s}}\n$$\n\n- For Re(s) > 1: $\\zeta(s) = \\sum_{n \\geq 1} 1/n^s$.\n- Euler product: $\\zeta(s) = \\prod_p (1 - p^{-s})^{-1}$, over the primes.\n- It extends to the whole complex plane, except a simple pole at s = 1.\n\n## Zeros\n\n- Trivial zeros: -2, -4, -6, ...\n- Non-trivial zeros: in the critical strip 0 < Re(s) < 1.\n- The hypothesis: they all lie on the critical line Re(s) = 1/2.\n\n## Why it matters\n\n- It gives the best error term in the prime number theorem: $\\pi(x) = \\mathrm{Li}(x) + O(\\sqrt{x} \\log x)$.\n- Many results are proved \"assuming RH\".\n\n## Status\n\n- Stated by Riemann in 1859; still unproven.\n- One of the Clay Millennium Prize problems.\n- Billions of zeros checked numerically: all on the line.\n"}'''
 
 [[reply]]
 for_tool = "fs_write"

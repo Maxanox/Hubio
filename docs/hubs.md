@@ -21,7 +21,9 @@ accords) et `crates/hubio-tools/src/hub.rs` (outils des agents).
 Les sortes de membres (`kind`) :
 
 - `file` : un fichier ou un dossier sous `~` ;
-- `note` : une note (fichier Markdown sous `~`, ouvert par l'app Notes) ;
+- `note` : une note, un fichier Markdown de `~/Documents/Notes` (le dossier
+  de l'app Notes ; un `.md` rangé ailleurs est un `file`). Il n'y a qu'une
+  source de notes : Notes seule les montre toutes, rangées par hub ;
 - `app` : une app (`org.hubio.notes`) ;
 - `view` : une vue d'une app, `<app>#<vue>` (`org.hubio.notes#list`). Les
   apps ne déclarent pas encore leurs vues (étape 3) : le cœur vérifie
@@ -47,7 +49,7 @@ dorment jusqu'à ce qu'on le ressorte.
   thread y est rattaché : la politique voit `hub:<id>:attach`, comme
   `hub_attach_task`) ;
 - un fichier qu'un agent crée (`fs_write`) dans une tâche d'un hub est
-  rangé dans ce hub (une note s'il est en Markdown), sauf si un autre hub
+  rangé dans ce hub (une note s'il est en Markdown dans `~/Documents/Notes`), sauf si un autre hub
   le contient déjà ; le hub devient « écrit par un agent » (décision 29) ;
 - `set_task_hub` met une tâche **et tous ses threads** dans un hub,
   ou les en sort ;
@@ -265,10 +267,15 @@ où elle était rangée.
 
 `hubio://system/hub` donne à l'app le nom du hub et ses seules ressources
 d'un type qu'elle ouvre (`app_hub`) ; rien pour une app ouverte seule.
+`hubio://system/hubs` (`app_hubs`) donne, à une app ouverte seule, les hubs
+qui rangent des ressources qu'elle ouvre et peut lire, avec ces ressources.
 
 Notes est la première : dans un hub, sa liste montre les notes du hub, une
 note créée y est rangée, et l'onglet d'une note l'ouvre seule, sans la
 liste (l'onglet porte le nom de la note, jamais celui de l'app).
+Ouverte seule, Notes montre toutes les notes du dossier, rangées par hub
+(une section par hub, puis « Not in a hub ») ; une note dit son hub sous son
+titre. La vue d'un hub n'est donc qu'un filtre de Notes.
 
 ### La page Apps et l'app seule
 
