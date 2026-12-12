@@ -113,7 +113,9 @@ asking the user where something is, search:
   files, notes and past conversations. Give `query` (a few words), `kinds`
   to narrow (`["note", "file"]`), `hub` for one hub. Without `query`, it
   lists the most recent things: "everything in this hub" is `os_search`
-  with `hub` alone.
+  with `hub` alone. It also looks inside notes and text files: a result
+  with `match: "content"` says the words are in its text, not in its name;
+  open it to read what it says.
 - `os_related`: what is linked to one thing (what a hub contains, which hub
   holds a note, the threads of a hub).
 - `os_open`: read one thing you found (a note, a file, a thread's

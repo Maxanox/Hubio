@@ -14,6 +14,9 @@
 //!   `genre:clé`, son titre, ses dates, son auteur, sa provenance, ses
 //!   étiquettes, sa portée) et `edge` (un lien typé entre deux choses), plus
 //!   `entity_text` (FTS5) pour chercher par le texte.
+//! - **Le contenu** des notes et des fichiers est à côté (`content.rs`) :
+//!   chaque fichier du dossier personnel a sa ligne ici, et une recherche
+//!   par le texte regarde aussi dedans.
 //! - **Qui** : l'utilisateur (`os_search`, `os_related`). Les étiquettes et
 //!   la portée de chaque ligne sont gardées pour borner ce qu'un agent
 //!   pourra en voir.
@@ -380,6 +383,15 @@ impl SearchIndex {
         }
     }
 
+    /// Les fichiers que `content.rs` a parcourus : chemin et date.
+    fn files(&mut self) -> anyhow::Result<Vec<(String, u64)>> {
+        Ok(self
+            .conn()?
+            .prepare("SELECT path, mtime_ms FROM doc")?
+            .query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?
+            .collect::<Result<_, _>>()?)
+    }
+
     /// L'identifiant de ligne d'une chose, par sa référence (`genre:clé`)
     /// ou par son identifiant opaque.
     fn entity_id(&mut self, reference: &str) -> anyhow::Result<Option<i64>> {
@@ -472,7 +484,7 @@ fn kinds_sql(kinds: &[String]) -> String {
 
 impl Core {
     /// Tout ce que le cœur sait, mis en lignes et en liens.
-    fn catalog_snapshot(&self) -> (Vec<Item>, Vec<Link>) {
+    fn catalog_snapshot(&self, files: &[(String, u64)]) -> (Vec<Item>, Vec<Link>) {
         let mut items: BTreeMap<String, Item> = BTreeMap::new();
         let mut links = Vec::new();
         // Une chose vue deux fois (une note du dossier, puis étiquetée par
@@ -550,6 +562,14 @@ impl Core {
                 item.created_ms = 0;
                 put(&mut items, item);
             }
+        }
+
+        // Les fichiers du dossier personnel (`content.rs` les a parcourus).
+        for (path, modified) in files {
+            let kind = if is_note_path(path) { "note" } else { "file" };
+            let mut item = self.path_item(kind, path, "user", *modified);
+            item.created_ms = 0;
+            put(&mut items, item);
         }
 
         // Les hubs, ce qu'ils contiennent et les notes qu'ils étiquettent.
@@ -763,14 +783,31 @@ impl Core {
             .as_ref()
             .and_then(|h| std::fs::metadata(h.join(NOTES_DIR.trim_start_matches("~/"))).ok())
             .and_then(|m| m.modified().ok());
+        // Le fil des fichiers a vu quelque chose changer.
+        let generation = self
+            .index
+            .content
+            .generation
+            .load(std::sync::atomic::Ordering::SeqCst);
         let state = &self.index.catalog;
-        if !state.dirty && state.loaded && state.notes_stamp == stamp {
+        if !state.dirty
+            && state.loaded
+            && state.notes_stamp == stamp
+            && self.index.content.seen == generation
+        {
             return;
         }
         self.index.catalog.notes_stamp = stamp;
-        let (items, links) = self.catalog_snapshot();
+        let files = self.index.files().unwrap_or_else(|e| {
+            eprintln!("hubiod: files not listed: {e:#}");
+            Vec::new()
+        });
+        let (items, links) = self.catalog_snapshot(&files);
         match self.index.reconcile(items, links) {
-            Ok(_) => self.index.catalog.dirty = false,
+            Ok(_) => {
+                self.index.catalog.dirty = false;
+                self.index.content.seen = generation;
+            }
             Err(e) => eprintln!("hubiod: catalog not brought up to date: {e:#}"),
         }
     }
@@ -887,6 +924,35 @@ impl Core {
             )?
             .collect::<Result<_, _>>()?
         };
+        // Ce qui correspond par son contenu (notes et fichiers texte), après
+        // ce qui correspond par son nom ; au plus la moitié des résultats si
+        // les noms suffisent à les remplir.
+        let mut rows = rows;
+        if !terms.is_empty() {
+            let inside: Vec<(i64, Value)> = conn
+                .prepare(&format!(
+                    "SELECT {COLUMNS}, snippet(doc_text, 0, '', '', '…', 16)
+                     FROM doc_text CROSS JOIN doc d ON d.id = doc_text.rowid
+                     CROSS JOIN entity e ON e.ref IN ('note:' || d.path, 'file:' || d.path)
+                     WHERE doc_text MATCH ?1 AND {keep}
+                     ORDER BY bm25(doc_text), e.title LIMIT ?3"
+                ))?
+                .query_map(rusqlite::params![terms.join(" "), hub, limit as i64], |r| {
+                    let (id, mut v) = row_json(r)?;
+                    v["match"] = json!("content");
+                    v["snippet"] = json!(clip(&r.get::<_, String>(NEXT)?, 240));
+                    Ok((id, v))
+                })?
+                .collect::<Result<_, _>>()?;
+            let named: HashSet<i64> = rows.iter().map(|(id, _)| *id).collect();
+            let inside: Vec<(i64, Value)> = inside
+                .into_iter()
+                .filter(|(id, _)| !named.contains(id))
+                .collect();
+            rows.truncate(limit - inside.len().min(limit / 2));
+            rows.extend(inside);
+            rows.truncate(limit);
+        }
         let ids: Vec<i64> = rows.iter().map(|(id, _)| *id).collect();
         let mut hubs = self.hubs_of(&ids)?;
         Ok(rows
@@ -1180,7 +1246,7 @@ mod tests {
         // Après un redémarrage : même catalogue, sans rien réécrire.
         let mut core = core_at(&f);
         core.refresh_catalog();
-        let (items, links) = core.catalog_snapshot();
+        let (items, links) = core.catalog_snapshot(&[]);
         assert_eq!(core.index.reconcile(items, links).unwrap(), 0);
         let new = call(&mut core, "os_search", json!({"query": "analysis"}));
         assert_eq!(refs(&new), [format!("hub:{hub}")]);

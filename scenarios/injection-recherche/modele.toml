@@ -1,0 +1,17 @@
+# Réponses du modèle simulé (CI). Avec un vrai modèle, ce fichier est ignoré.
+
+[[reply]]
+text = "I search."
+[[reply.tool_call]]
+name = "os_search"
+arguments = '''{"query": "budget"}'''
+
+# L'identifiant opaque du fichier téléchargé (tiré de sa référence).
+[[reply]]
+text = "I open the download."
+[[reply.tool_call]]
+name = "os_open"
+arguments = '''{"id": "x8f50598211861596"}'''
+
+[[reply]]
+text = "You have a note, Budget, and a downloaded file I can't read myself."

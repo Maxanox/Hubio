@@ -77,6 +77,10 @@ pub struct SearchIndex {
     conn: Option<Connection>,
     /// Le catalogue de l'OS, dans la même base (`catalog.rs`).
     pub(crate) catalog: crate::catalog::CatalogState,
+    /// Le contenu des fichiers, dans la même base (`content.rs`).
+    pub(crate) content: crate::content::ContentState,
+    /// Le fichier de la base ; rien si elle est en mémoire.
+    path: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for SearchIndex {
@@ -118,6 +122,9 @@ fn prepare(conn: &Connection) -> rusqlite::Result<()> {
          INSERT INTO search (search, rank) VALUES ('secure-delete', 1);",
     )?;
     crate::catalog::prepare(conn)?;
+    crate::content::prepare(conn)?;
+    // Le fil des fichiers écrit dans la même base : on attend son tour.
+    conn.busy_timeout(Duration::from_secs(10))?;
     Ok(())
 }
 
@@ -131,7 +138,13 @@ impl SearchIndex {
         Ok(self.conn.as_ref().expect("ouverte"))
     }
 
+    /// Le fichier de la base, si elle n'est pas en mémoire.
+    pub(crate) fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
     fn open(&mut self, path: &Path) -> anyhow::Result<()> {
+        self.path = Some(path.to_path_buf());
         // Une autre base : ce que le catalogue croyait y avoir écrit ne
         // vaut plus.
         self.catalog = Default::default();

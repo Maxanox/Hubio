@@ -442,6 +442,10 @@ export interface OsItem {
   labels: { private?: boolean; untrusted?: boolean };
   /** Les hubs qui la contiennent ou l'étiquettent. */
   hubs?: { id: string; name: string }[];
+  /** Trouvée par son contenu (une note, un fichier texte) : `content`. */
+  match?: "content";
+  /** L'extrait du contenu qui correspond. */
+  snippet?: string;
   created_ms?: number;
   updated_ms: number;
   used_ms?: number;
