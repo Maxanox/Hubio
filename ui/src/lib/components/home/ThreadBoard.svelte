@@ -97,10 +97,9 @@
 									<span class="truncate">{agentName(t.agent) ?? 'no agent'}</span>
 									<span class="sep">·</span>
 									<span class={['flex-none', s.cle === 'attente' && 'chaud']}>{etat(t)}</span>
+									<!-- Pas de budget affiché : un thread n'en a plus (décision 31). -->
 									{#if t.hub && hubName}
 										<span class="hub" title="Hub {hubName(t.hub)}">{hubName(t.hub)}</span>
-									{:else}
-										<span class="budget">{t.used}/{t.budget || '∞'}</span>
 									{/if}
 								</span>
 							</span>
@@ -239,12 +238,6 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		color: var(--hb-text-3);
-	}
-	.budget {
-		margin-left: auto;
-		padding-left: 0.5rem;
-		flex: none;
-		font-variant-numeric: tabular-nums;
 	}
 	.demande {
 		display: flex;

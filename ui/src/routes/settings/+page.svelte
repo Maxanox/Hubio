@@ -119,7 +119,7 @@
 		if (section !== 'audit') return;
 		const q = chercheAudit.trim();
 		if (!q) {
-			core.auditTail(100).then((a) => (audit = a), (e) => (erreur = String(e)));
+			core.auditTail(100).then((a) => (audit = [...a].reverse()), (e) => (erreur = String(e)));
 			return;
 		}
 		const minuterie = setTimeout(() => {
@@ -537,7 +537,7 @@
 					{#if chercheAudit.trim()}
 						<Audit entries={audit} title="Matching entries" hint="Up to 200, oldest first. Also what you opened (apps, hubs)." />
 					{:else}
-						<Audit entries={audit} title="Latest entries" hint="The 100 most recent. Each thread also shows what its agent did." />
+						<Audit entries={audit} title="Latest entries" hint="The 100 most recent, newest first. Each thread also shows what its agent did." />
 					{/if}
 				{:else if section === 'confidentialite'}
 					<header>

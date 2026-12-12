@@ -208,7 +208,10 @@
 		const minuterie = setTimeout(() => {
 			// Ce que les apps ont donné est cherché à part, avec sa propre
 			// limite : une app bavarde ne prend pas la place des notes.
-			const partout = core.osSearch(q, { kinds: ['note', 'file', 'agent', 'conversation'], limit: 12 });
+			// Un hub créé pendant que le modal est ouvert (par Hubio, juste
+			// avant) doit se trouver aussi : la liste est relue.
+			hubs.list().then((h) => (listeHubs = h), () => {});
+			const partout = core.osSearch(q, { kinds: ['hub', 'note', 'file', 'agent', 'conversation'], limit: 12 });
 			const desApps = core.osSearch(q, { kinds: ['item'], limit: 5 }).catch(() => ({ items: [], conversations: [] }));
 			Promise.all([partout, desApps]).then(
 				([t, a]) => {
@@ -269,9 +272,16 @@
 	const choix = $derived([...(requete.trim() ? [demander] : []), ...groupes.flatMap((g) => g.resultats)]);
 
 	// La première vraie réponse est choisie d'office (« Ask Hubio » reste à Tab).
+	// Les résultats du cœur arrivent après la frappe : tant que l'utilisateur
+	// n'a pas bougé la sélection, elle suit (sinon Entrée partait à Hubio).
+	let selBougee = false;
 	$effect(() => {
 		void requete;
-		sel = untrack(() => (requete.trim() && choix.length > 1 ? 1 : 0));
+		selBougee = false;
+	});
+	$effect(() => {
+		const avecResultats = !!requete.trim() && choix.length > 1;
+		if (!untrack(() => selBougee)) sel = avecResultats ? 1 : 0;
 	});
 
 	function agir(r: Resultat) {
@@ -292,7 +302,12 @@
 			case 'file':
 				// Un fichier hors de tout hub : la question à Hubio est amorcée.
 				if (r.cle.startsWith('ask-file:')) {
-					requete = `About the file ${r.cle.slice(9)}: `;
+					// Le champ montre le nom ; la balise (pour un nom non fiable,
+					// qui ne doit pas entrer dans la demande) la remplace à l'envoi.
+					const ref = r.cle.slice(9);
+					const affiche = ref.startsWith('<') ? `“${r.titre.replace(/[<>“”]/g, '')}”` : ref;
+					amorce = { affiche, ref };
+					requete = `About the file ${affiche}: `;
 					return void tick().then(() => champ?.focus());
 				}
 				// Une note sans hub : l'app Notes.
@@ -339,9 +354,11 @@
 	function clavierRecherche(e: KeyboardEvent) {
 		if (e.key === 'ArrowDown') {
 			e.preventDefault();
+			selBougee = true;
 			sel = Math.min(choix.length - 1, sel + 1);
 		} else if (e.key === 'ArrowUp') {
 			e.preventDefault();
+			selBougee = true;
 			sel = Math.max(0, sel - 1);
 		} else if (e.key === 'Tab' && requete.trim()) {
 			e.preventDefault();
@@ -356,8 +373,13 @@
 
 	// ---- Conversation --------------------------------------------------------
 
+	/** Un fichier choisi dans la recherche : son nom dans le champ, sa référence à l'envoi. */
+	let amorce: { affiche: string; ref: string } | null = null;
+
 	async function envoyer(texte: string) {
-		const t = texte.trim();
+		let t = texte.trim();
+		if (amorce && amorce.affiche !== amorce.ref) t = t.split(amorce.affiche).join(amorce.ref);
+		amorce = null;
 		if (!t || !session.hubio) return;
 		const c = lireCommande(t);
 		mode = 'chat';
@@ -553,7 +575,7 @@
 						{#if groupe}
 							<p class={['groupe', groupe.ici && 'ici']}>{groupe.titre}</p>
 						{/if}
-						<button class={['resultat', i === sel && 'choisi']} onclick={() => agir(r)} onpointermove={() => (sel = i)}>
+						<button class={['resultat', i === sel && 'choisi']} onclick={() => agir(r)} onpointermove={() => ((sel = i), (selBougee = true))}>
 							<span class="icone">
 								{#if r.sorte === 'ask' || r.sorte === 'conversation'}
 									<HubioMark />
