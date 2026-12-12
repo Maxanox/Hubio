@@ -14,6 +14,8 @@
 	import { ink } from '#lib/palette.js';
 	import { glisse } from '#lib/glisse.js';
 	import HubioMark from './HubioMark.svelte';
+	import { session } from '#lib/session.svelte.js';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import Compteur from '../Compteur.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
@@ -123,6 +125,10 @@
 	</div>
 
 	<div class="flex items-center justify-end gap-0.5">
+		<button class="pastille demander" onclick={session.ouvrirModal} title="Chat with Hubio, open a hub or an app">
+			<SparklesIcon class="size-3.5" color={ink.muted} />
+			Ask Hubio <span class="hb-kbd">Super K</span>
+		</button>
 		<a href={resolve('/components')} class="pastille" title="Components: apps, agents and services">
 			<BlocksIcon class="size-3.5" color={ink.muted} />
 		</a>
@@ -281,7 +287,14 @@
 			background-color var(--hb-motion-1) var(--hb-ease-out),
 			color var(--hb-motion-1) var(--hb-ease-out);
 	}
-	a.pastille:hover {
+	.pastille.demander {
+		margin-right: 0.375rem;
+		border: 1px solid var(--hb-line);
+		font-size: var(--hb-text-xs);
+		cursor: pointer;
+	}
+	a.pastille:hover,
+	.pastille.demander:hover {
 		background: var(--hb-surface-hover);
 		color: var(--hb-text);
 	}

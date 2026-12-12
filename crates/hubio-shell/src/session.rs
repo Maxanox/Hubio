@@ -130,6 +130,9 @@ struct ViewsState {
     focused: Option<u64>,
     commands: VecDeque<ViewCommand>,
     viewport: Option<Viewport>,
+    /// Les apps qui flottent sont cachées (Hubio est ouvert par-dessus tout,
+    /// Super+K) ; elles gardent leur cadre et reviennent ensuite.
+    floating_hidden: bool,
 }
 
 type Waker = Box<dyn Fn() + Send + Sync>;
@@ -289,6 +292,9 @@ impl Views {
     /// leur cadre.
     pub fn floating(&self) -> Vec<(u64, FloatFrame)> {
         self.read(|s| {
+            if s.floating_hidden {
+                return Vec::new();
+            }
             s.open
                 .iter()
                 .filter_map(|v| v.floating.map(|f| (v.id, f)))
@@ -326,6 +332,11 @@ impl Views {
     /// Ramène l'accueil devant (les apps restent ouvertes, cachées).
     pub fn home(&self) {
         self.change(|s| s.focused = None);
+    }
+
+    /// Cache (ou ramène) les apps qui flottent, sans changer leur cadre.
+    pub fn hide_floating(&self, hidden: bool) {
+        self.change(|s| s.floating_hidden = hidden);
     }
 
     /// Alt+Tab : l'app suivante (dans l'ordre d'ouverture), en revenant à

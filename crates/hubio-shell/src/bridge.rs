@@ -579,6 +579,12 @@ impl Bridge {
                 shell_to_front();
                 ok()
             }
+            // `float_hidden?on=1` cache les apps qui flottent (le modal de
+            // Hubio est ouvert), `float_hidden` les ramène.
+            "float_hidden" => {
+                views.hide_floating(query_param(query, "on").is_some());
+                ok()
+            }
             "focus" | "close" => {
                 let Some(window) = window_id() else {
                     return BridgeResponse::error(400, "missing window id");
@@ -1469,6 +1475,11 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         assert_eq!(views.focused(), None);
         let r = b.handle("hubio://shell/float?id=2&x=40&y=60&w=400&h=300&bar=30");
         assert_eq!(json(&r)["result"]["x"], 40.0);
+        assert_eq!(views.floating()[0].1.bar, 30.0);
+        // Le modal de Hubio cache les apps qui flottent, puis les ramène.
+        assert_eq!(b.handle("hubio://shell/float_hidden?on=1").status, 200);
+        assert!(views.floating().is_empty());
+        assert_eq!(b.handle("hubio://shell/float_hidden").status, 200);
         assert_eq!(views.floating()[0].1.bar, 30.0);
         let w = json(&b.handle("hubio://shell/windows"));
         assert_eq!(w["windows"][2]["floating"]["height"], 300.0);

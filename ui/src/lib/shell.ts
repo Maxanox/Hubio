@@ -158,6 +158,8 @@ export const shell = {
 		}
 		return (await call('float', undefined, query)).result;
 	},
+	/** Cache les apps qui flottent (Hubio ouvert par-dessus tout), ou les ramène. */
+	hideFloating: (hidden: boolean) => call('float_hidden', undefined, hidden ? '?on=1' : ''),
 	/** L'app ne flotte plus et revient au premier plan. */
 	unfloat: (id: number) => call('float', undefined, `?id=${id}&off=1`),
 	/** Déclare la zone (pixels CSS de la page) où le shell affiche les apps. */

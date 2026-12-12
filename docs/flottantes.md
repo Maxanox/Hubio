@@ -34,6 +34,7 @@ petite : le minuteur dimensionne ses chiffres en `vmin`.
   par le coin en bas à droite.
 - Super+P sans app devant ramène en grand la dernière qui flotte.
 - Alt+Tab passe les apps qui flottent : elles restent où elles sont.
+- Hubio (Super+K) les cache le temps d’être ouvert, puis les ramène à leur place (`hubio://shell/float_hidden?on=1`).
 - Ouvrir l'app depuis la galerie la remet en grand.
 
 ## Comment c'est fait

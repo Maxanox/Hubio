@@ -11,6 +11,7 @@
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { fenetres } from '#lib/flottantes.svelte.js';
+	import { session } from '#lib/session.svelte.js';
 	import type { FloatFrame, WindowInfo } from '#lib';
 	import { ink } from '#lib/palette.js';
 	import AppIcon from './AppIcon.svelte';
@@ -75,7 +76,8 @@
 
 <svelte:window onmousemove={bouger} onmouseup={lacher} />
 
-{#each fenetres.flottantes as w (w.id)}
+<!-- Hubio ouvert par-dessus tout (Super+K) : le shell cache les apps qui flottent. -->
+{#each session.modal ? [] : fenetres.flottantes as w (w.id)}
 	{@const c = cadre(w)}
 	<div
 		class="flottante"

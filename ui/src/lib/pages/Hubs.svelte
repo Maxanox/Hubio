@@ -1,8 +1,7 @@
 <script lang="ts">
-	// L'accueil de Hubio : on y est accueilli par l'agent natif, Hubio (un
-	// orchestrateur), à qui l'on parle. Il lance des threads, des tâches
-	// confiées aux autres agents, que l'accueil range par état. Sous Hubio,
-	// les hubs : les lieux de travail, chacun avec sa page (/hub). Les apps
+	// La page Hubs : tous les hubs, les lieux de travail, chacun avec sa page
+	// (/hub), et les threads rangés par état. On parle à Hubio par-dessus
+	// n'importe quelle page (Super+K, #lib/components/modal). Les apps
 	// tournent dans le même moteur : le shell les affiche par-dessus la zone
 	// centrale (entre la barre système et le basculeur, qui restent visibles).
 	// Ctrl+Alt+H ou un clic sur la barre ramène ici.
@@ -10,7 +9,6 @@
 	import { goto } from '$app/navigation';
 		import { core, shell, type Resolution, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
-	import HubioChat from '#lib/components/home/HubioChat.svelte';
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
 	import WindowDock from '#lib/components/home/WindowDock.svelte';
@@ -22,10 +20,6 @@
 	// (#lib/pages/base.ts). `active` dit si elle est à l'écran : cachée, elle
 	// ne sonde rien et n'écoute rien.
 	let { active = true }: { active?: boolean } = $props();
-
-	/** Les échanges avec Hubio affichés au-dessus du champ de saisie (la
-	 *  conversation entière, continue sur tout l'OS, est dans #lib/session). */
-	const ECHANGES = 3;
 
 	// La barre système, les tâches, les accords et la conversation avec Hubio
 	// sont tenus par la session (le layout les sonde) ; la page ne lit en plus
@@ -53,20 +47,12 @@
 		return true;
 	}
 
-	const helpers = $derived(session.components.filter((c) => c.kind === 'agent' && c.id !== hubio?.id));
 	const nomHub = (id?: string) => (id ? (hubs.find((h) => h.id === id)?.name ?? id) : undefined);
 	/** Les accords en attente, par hub, pour les cartes. */
 	const attenteParHub = $derived(
 		Object.fromEntries(hubs.map((h) => [h.id, pendingOf(h.id, tasks, pending).length]))
 	);
-	const exchanges = $derived(session.exchanges.slice(-ECHANGES));
 
-	const salutation = $derived(now.getHours() < 5 || now.getHours() >= 18 ? 'Good evening' : 'Hello');
-	const jour = $derived.by(() => {
-		const j = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-		const h = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-		return `${j.charAt(0).toUpperCase() + j.slice(1)} · ${h}`;
-	});
 
 	/** Après une action : tout relire tout de suite. */
 	async function rafraichir() {
@@ -168,20 +154,6 @@
 	<div class="colonnes" bind:this={zone}>
 		<main class="principal">
 			<div class="contenu">
-				<HubioChat
-					{salutation}
-					{jour}
-					{exchanges}
-					helpers={helpers.map((h) => ({ id: h.id, name: h.name }))}
-					available={!!hubio}
-					agentName={nom}
-					onsend={session.demander}
-					oncommand={session.commande}
-					onstop={session.arreter}
-					modele={session.modele}
-					bind:texte={session.brouillon}
-					onthread={(id) => (ouvert = id)}
-				/>
 				<HubGrid {hubs} attente={attenteParHub} oncreate={creerHub} />
 				{#if erreur || session.erreur}<p class="erreur">{erreur || session.erreur}</p>{/if}
 			</div>
