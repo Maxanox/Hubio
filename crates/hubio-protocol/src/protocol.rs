@@ -620,6 +620,14 @@ pub enum Request {
         kind: UseKind,
         id: String,
     },
+    /// L'arrangement de la page Home (blocs, tailles, épingles).
+    GetHomeLayout,
+    /// L'utilisateur arrange son Home ; sans `blocks`, retour à l'arrangement
+    /// par défaut. Chaque bloc : `{kind, size: "S"|"M"|"L", pinned?}`.
+    SetHomeLayout {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blocks: Option<Vec<serde_json::Value>>,
+    },
     /// Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord.
     RecentUses {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -796,6 +804,8 @@ impl Request {
             Request::ClearConversation { .. } => "clear_conversation",
             Request::ConversationMarks => "conversation_marks",
             Request::NoteUse { .. } => "note_use",
+            Request::GetHomeLayout => "get_home_layout",
+            Request::SetHomeLayout { .. } => "set_home_layout",
             Request::RecentUses { .. } => "recent_uses",
             Request::CreateHub { .. } => "create_hub",
             Request::UpdateHub { .. } => "update_hub",
@@ -861,6 +871,8 @@ impl Request {
             | Request::ClearConversation { .. }
             | Request::ConversationMarks
             | Request::NoteUse { .. }
+            | Request::GetHomeLayout
+            | Request::SetHomeLayout { .. }
             | Request::RecentUses { .. }
             | Request::CreateHub { .. }
             | Request::UpdateHub { .. }

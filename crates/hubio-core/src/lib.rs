@@ -26,6 +26,7 @@ pub mod broker;
 pub mod budget;
 pub mod components;
 pub mod core;
+pub mod home;
 pub mod hubs;
 pub mod identity;
 pub mod journal;

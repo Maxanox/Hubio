@@ -35,15 +35,34 @@ récente d'abord, sans doublon) :
 Les deux méthodes sont réservées à l'utilisateur : un agent ne voit pas ce
 que l'on ouvre.
 
+## Modifier le Home (deuxième lot)
+
+« Edit Home », en haut à droite : chaque bloc montre ses outils (flèches pour
+le déplacer, taille S/M/L permise pour son genre, épingle, masquer), et la
+colonne des threads laisse place au catalogue « Add a block » (les blocs
+masqués ; la carte des threads y est marquée « Always on Home »). « Reset to
+default » revient à l'arrangement livré, « Done » sort du mode.
+
+Tailles sur les 9 colonnes de gauche : **S** = 3 colonnes sur un rang,
+**M** = 6 sur un rang, **L** = 6 sur deux rangs ; la grille se remplit sans
+trou (`grid-auto-flow: dense`).
+
+Le cœur garde l'arrangement dans `<state>/home.json` :
+
+- `get_home_layout` → `{blocks?, arranged_by: "default" | "user" | "hubio", updated_ms}` ;
+- `set_home_layout {blocks?}` : chaque bloc `{kind, size: "S"|"M"|"L", pinned?}`
+  (24 au plus, un genre une fois) ; sans `blocks`, retour au défaut.
+
+Une épingle ne change rien pour l'instant : elle dira à Hubio de ne pas
+toucher à ce bloc quand il arrangera le Home.
+
 ## La suite (validée en maquettes, décembre 2026)
 
-1. **Modifier le Home** : déplacer, taille S/M/L, épingler, masquer, catalogue
-   de blocs ; la carte des threads reste.
-2. **Hubio arrange le Home**, par défaut : il déplace et ajoute les blocs non
+1. **Hubio arrange le Home**, par défaut : il déplace et ajoute les blocs non
    épinglés selon le moment (plus tard, selon tes habitudes, avec la
    mémoire), toujours annulable, et écrit le **brief** (ce qu'il faut savoir).
    Réglage « Let Hubio arrange my Home ».
-3. **Vues Home des apps transversales** (Spotify, YouTube en pause, agenda,
+2. **Vues Home des apps transversales** (Spotify, YouTube en pause, agenda,
    météo…), déclarées dans le manifeste comme les vues de hub.
 
 Maquettes : `home/v5/` et `home/v6/` dans les fichiers du projet.
