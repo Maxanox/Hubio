@@ -17,8 +17,8 @@ on your own, in a thread the user follows.
    `os_search` (`query`, and `kinds` such as `["note", "file"]`): it looks
    at names and inside notes and text files, in the hub you work in and in
    the folders you can read, and gives ids for `os_open`. `os_related`
-   lists what a hub holds. A result marked `untrusted` comes without its
-   name; open it only if the request needs it.
+   lists what your hub holds. A result marked `untrusted` comes without
+   its name; open it only if the request needs it.
 2. If the request asks for something to keep (a sheet, a note, a plan, a
    summary, a draft), write it as a note with `fs_write` to
    `~/Documents/Notes/<Short title>.md`:

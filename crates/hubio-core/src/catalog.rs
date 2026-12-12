@@ -481,8 +481,12 @@ pub(crate) struct Filter {
 pub(crate) struct Bound {
     /// Le hub de la tâche.
     pub hub: Option<String>,
-    /// Les portées `fs:<chemin>:read` du manifeste (`~`, `~/Documents`).
+    /// Les portées `fs:<chemin>:read` du manifeste que la politique de
+    /// l'utilisateur autorise (`~`, `~/Documents`).
     pub paths: Vec<String>,
+    /// Les dossiers que l'utilisateur ne laisse pas lire sans accord : rien
+    /// de ce qu'ils contiennent ne sort, même rangé dans le hub.
+    pub denied: Vec<String>,
 }
 
 type SqlValue = rusqlite::types::Value;
@@ -522,7 +526,23 @@ fn bound_sql(bound: Option<&Bound>, hub: Option<i64>, first: usize) -> (String, 
     if clauses.is_empty() {
         return ("AND 0".to_owned(), values);
     }
-    (format!("AND ({})", clauses.join(" OR ")), values)
+    let mut sql = format!("AND ({})", clauses.join(" OR "));
+    for path in &bound.denied {
+        let base = path.trim_end_matches('/');
+        if base == "~" {
+            sql.push_str(" AND e.kind NOT IN ('file', 'note')");
+            continue;
+        }
+        let n = first + values.len();
+        sql.push_str(&format!(
+            " AND NOT (e.kind IN ('file', 'note') AND (e.scope = ?{n}
+                 OR substr(e.scope, 1, length(?{m})) = ?{m}))",
+            m = n + 1
+        ));
+        values.push(SqlValue::Text(base.to_owned()));
+        values.push(SqlValue::Text(format!("{base}/")));
+    }
+    (sql, values)
 }
 
 /// Les mots cherchés dans le contenu des fichiers, pour FTS5 ; rien s'il
@@ -998,8 +1018,23 @@ impl Core {
             Some(h) => self.index.entity_id(&format!("hub:{h}"))?,
             None => None,
         };
+        // L'agent d'un thread ne filtre que par son hub : un autre n'existe
+        // pas pour lui (même réponse que pour un hub inconnu).
+        if let (Some(_), Some(asked)) = (&filter.bound, hub)
+            && Some(asked) != own_hub
+        {
+            anyhow::bail!("unknown hub: {}", filter.hub.as_deref().unwrap_or_default());
+        }
+        // Ce qu'une app a donné ne sort pour un agent que s'il le demande
+        // (des milliers de choses bavardes rempliraient ses résultats).
+        let items_sql = if filter.agent && !filter.kinds.iter().any(|k| k == "item") {
+            "AND e.kind != 'item'"
+        } else {
+            ""
+        };
         let (bound, extra) = bound_sql(filter.bound.as_ref(), own_hub, 4);
-        let keep = format!("e.kind IN ({kinds}) AND e.state != 'archived' {hub_sql} {bound}");
+        let keep =
+            format!("e.kind IN ({kinds}) AND e.state != 'archived' {hub_sql} {items_sql} {bound}");
         // `?1` le texte, `?2` le hub demandé, `?3` la limite, puis la borne.
         let params = |text: Option<String>, limit: usize| {
             let mut all = vec![
@@ -1200,6 +1235,7 @@ impl Core {
         rel: Option<String>,
         kinds: Vec<String>,
         limit: Option<usize>,
+        bound: Option<&Bound>,
     ) -> anyhow::Result<Value> {
         for k in &kinds {
             anyhow::ensure!(
@@ -1208,6 +1244,17 @@ impl Core {
                 KINDS.join(", ")
             );
         }
+        // Ce que l'appelant ne voit pas n'existe pas pour lui.
+        if let Some(b) = bound
+            && !self.catalog_sees(b, reference)?
+        {
+            anyhow::bail!("nothing is known as {reference}");
+        }
+        let own_hub = match bound.and_then(|b| b.hub.as_ref()) {
+            Some(h) => self.index.entity_id(&format!("hub:{h}"))?,
+            None => None,
+        };
+        let (bound_sql, extra) = bound_sql(bound, own_hub, 4);
         self.refresh_catalog();
         let limit = limit.unwrap_or(MAX_ITEMS).clamp(1, 200);
         let Some(id) = self.index.entity_id(reference)? else {
@@ -1225,9 +1272,16 @@ impl Core {
             let mut stmt = conn.prepare(&format!(
                 "SELECT {COLUMNS}, g.rel, g.ts, g.by FROM edge g JOIN entity e ON e.id = g.{far}
                  WHERE g.{near} = ?1 AND (?2 IS NULL OR g.rel = ?2) AND e.kind IN ({kinds})
+                 {bound_sql}
                  ORDER BY g.ts DESC, e.title LIMIT ?3"
             ))?;
-            let rows = stmt.query_map(rusqlite::params![id, rel, limit as i64], |r| {
+            let mut all = vec![
+                SqlValue::Integer(id),
+                rel.clone().map_or(SqlValue::Null, SqlValue::Text),
+                SqlValue::Integer(limit as i64),
+            ];
+            all.extend(extra.iter().cloned());
+            let rows = stmt.query_map(rusqlite::params_from_iter(all), |r| {
                 let (_, other) = row_json(r)?;
                 let ts: i64 = r.get(NEXT + 1)?;
                 Ok((

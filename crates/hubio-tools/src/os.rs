@@ -195,7 +195,7 @@ os_tool!(
     "read",
     read_capability(),
     SearchArgs,
-    "Searches everything in the OS in one call: hubs, apps, agents, services, threads, files, notes, the text inside notes and text files, and the text of past conversations. Filter by words, by kind and by hub (\"every note and file of this hub\"). Each result has an id for os_related and os_open; one found by what it says inside has match \"content\": open it to read it. A result marked untrusted comes without its name: cite it with <Item id=\"…\"/>, and start a thread to read it."
+    "Searches, in one call, everything you are allowed to see in the OS: hubs, apps, agents, services, threads, files, notes, the text inside notes and text files, and past conversations (the main assistant sees all of it; an agent working in a thread sees its hub and the folders it can read). Filter by words, by kind and by hub (\"every note and file of this hub\"). Each result has an id for os_related and os_open; one found by what it says inside has match \"content\": open it to read it. A result marked untrusted comes without its name: cite it with <Item id=\"…\"/>."
 );
 os_tool!(
     OsRelated,
@@ -203,7 +203,7 @@ os_tool!(
     "read",
     read_capability(),
     RelatedArgs,
-    "Follows the links of one thing, both ways: what a hub contains, which hubs hold a file or a note, the threads of a hub, the threads an agent ran."
+    "Follows the links of one thing, both ways, within what you are allowed to see: what a hub contains, which hub holds a file or a note and, for the main assistant, the threads of a hub or of an agent."
 );
 // Le cœur ajoute le droit de lire ce qui est ouvert (voir l'en-tête).
 os_tool!(

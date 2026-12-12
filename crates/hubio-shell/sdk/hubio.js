@@ -170,7 +170,7 @@ export const storage = {
  *  remplace), l'index de l'OS pouvant être refait. */
 export const index = {
   /** Ajoute ou remplace la chose `key` : un titre court, et un texte
-   *  cherchable (4000 caractères gardés). */
+   *  cherchable (4000 octets gardés). */
   put(key, { title, text = "" }) {
     return call("index_put", { key, title, text });
   },

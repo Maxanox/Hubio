@@ -28,7 +28,7 @@ pub const INDEX_RIGHT: &str = "index:app:write";
 pub const INDEX_TOOLS: &[&str] = &["index_put", "index_remove", "index_clear"];
 /// Choses au plus par app.
 pub const MAX_ITEMS: i64 = 5000;
-/// Une clé : 200 octets ; un titre : 200 ; un texte : 4000.
+/// Une clé : 200 octets ; un titre : 200 octets ; un texte : 4000 octets.
 pub const MAX_KEY: usize = 200;
 const MAX_TITLE: usize = 200;
 const MAX_TEXT: usize = 4000;
@@ -71,7 +71,16 @@ impl Core {
             "{app} didn't declare {right} in its hubio.toml, or the right is not approved yet"
         );
         self.app_rules_allow(std::slice::from_ref(&right))?;
-        Ok(match self.index_call(app, name, &args) {
+        let result = self.index_call(app, name, &args);
+        // Retirer est audité ; donner une chose, non (comme une écriture
+        // dans son propre clé-valeur).
+        if name != "index_put" {
+            self.audit(
+                app.as_str(),
+                json!({"type": "app_index", "tool": name, "ok": result.is_ok()}),
+            )?;
+        }
+        Ok(match result {
             Ok(v) => Response::ok(v),
             Err(e) => Response::err(e),
         })
@@ -174,8 +183,9 @@ impl Core {
         Ok(out)
     }
 
-    /// Efface ce qu'ont donné les apps qui ne sont plus là (appelé après
-    /// chaque rapprochement du catalogue).
+    /// Efface ce qu'ont donné les apps qui ne sont plus là, sont arrêtées
+    /// ou n'ont plus le droit de contribuer (appelé après chaque
+    /// rapprochement du catalogue).
     pub(crate) fn drop_orphan_items(&mut self) -> anyhow::Result<()> {
         let conn = self.index.conn()?;
         let sources: Vec<String> = conn
@@ -183,9 +193,13 @@ impl Core {
             .query_map([], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
         for source in sources {
-            let here = source
-                .parse::<ComponentId>()
-                .is_ok_and(|id| self.components.contains_key(&id));
+            // Encore là, en service, et avec le droit de contribuer.
+            let right: Capability = INDEX_RIGHT.parse().expect("capability valide");
+            let here = source.parse::<ComponentId>().is_ok_and(|id| {
+                self.components.contains_key(&id)
+                    && self.is_enabled(&id)
+                    && self.app_granted(&id).iter().any(|g| g.covers(&right))
+            });
             if !here {
                 let conn = self.index.conn()?;
                 let tx = conn.unchecked_transaction()?;

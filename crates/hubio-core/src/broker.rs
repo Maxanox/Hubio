@@ -663,7 +663,7 @@ impl Core {
         } else if name == hubio_tools::os::OPEN_TOOL {
             // Ouvrir une chose du catalogue exige le droit de la lire : le
             // cœur seul sait ce que l'identifiant désigne.
-            self.os_open_required(component, &arguments)
+            self.os_open_required(component, task, &arguments)
         } else if [hubio_tools::os::SEARCH_TOOL, hubio_tools::os::RELATED_TOOL]
             .contains(&name.as_str())
         {

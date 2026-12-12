@@ -23,7 +23,9 @@ capabilities = [
   "os:*:open",
   # Chercher (`os_search`, `os_related`) dans ce que sa tâche laisse voir :
   # le hub de la tâche et ce qu'il contient, et les fichiers qu'il peut
-  # lire. Jamais toute la carte (c'est `os:*:read`, pour Hubio).
+  # lire sans accord. Jamais toute la carte (c'est `os:*:read`, pour Hubio).
+  # Des noms de fichiers privés listés rendent la tâche privée, comme
+  # `fs_list`.
   "os:task:read",
   "fs:~/Downloads:read",
   "model:local:invoke",

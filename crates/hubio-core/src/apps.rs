@@ -85,7 +85,9 @@ pub fn describe_capability(c: &Capability) -> String {
         ("storage", "readwrite") if c.scope() == "db" => {
             "keep its own database on this computer".into()
         }
-        ("index", "write") => "make its own items findable from the search (Super+K)".into(),
+        ("index", "write") => {
+            "make its own items findable from the search (Super+K) and known to Hubio".into()
+        }
         ("web", "browse") => format!(
             "open the pages of {} and its subdomains; these pages load images, scripts, videos and frames from any https site",
             c.scope()

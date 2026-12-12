@@ -196,14 +196,21 @@ qu'il voit, il ne s'en remet pas à l'agent.
 
 - Il voit le hub de sa tâche et ce que ce hub contient ou étiquette (pas
   ses autres threads : leur titre est la demande d'un autre), et les
-  fichiers et notes que son manifeste lui laisse lire (`fs:<chemin>:read`).
+  fichiers et notes que son manifeste lui laisse lire (`fs:<chemin>:read`)
+  **et** que la politique de l'utilisateur autorise sans demander ; un
+  dossier que l'utilisateur refuse ou soumet à accord ne sort pas, même
+  rangé dans le hub.
 - Rien d'autre n'existe pour lui : ni les autres hubs, ni les apps et
   agents hors de son hub, ni les conversations, ni ce que les apps ont
   donné. Suivre les liens d'une chose qu'il ne voit pas répond comme si
-  elle n'existait pas ; parmi les hubs d'une chose, seul le sien est nommé.
-- Le reste est comme pour Hubio : ce qui n'est pas fiable sort sans nom,
-  le contenu se cherche par mots entiers et sans extrait, chercher
-  n'étiquette pas, lire passe par `os_open` et ses droits.
+  elle n'existait pas, filtrer par un autre hub aussi, l'ouvrir aussi ;
+  parmi les hubs d'une chose, seul le sien est nommé.
+- Ce qui n'est pas fiable sort sans nom, le contenu se cherche par mots
+  entiers et sans extrait, lire passe par `os_open` et ses droits.
+- **Chercher étiquette un thread** : des noms de fichiers privés listés
+  rendent sa tâche privée, comme `fs_list`. Hubio ne lit jamais de contenu
+  non fiable, un thread peut en avoir lu : « privé et non fiable » doit
+  alors l'empêcher de rien sortir de la machine (règle 4).
 
 L'agent généraliste a `os:task:read`. Un outil du catalogue n'entre pas
 dans un plan pour un agent borné.
@@ -218,12 +225,13 @@ dans un plan pour un agent borné.
 - **Écrire seulement** : une app contribue, elle ne cherche pas dans l'OS.
 - Chaque chose est une ligne de genre `item`, de référence
   `item:<app>/<clé>`, liée à son app (`provides`). Une app ne touche qu'à
-  ses lignes ; 5000 au plus, titre de 200 caractères, texte de 4000. Elles
-  partent avec l'app.
+  ses lignes ; 5000 au plus, titre de 200 octets, texte de 4000. Elles
+  partent avec l'app (retirée, arrêtée, ou droit retiré).
 - **Jamais fiable pour un agent** : titre et texte viennent de l'app, et de
   ce qu'elle a lu. Super+K les montre à l'utilisateur (groupe « In apps »,
-  l'app s'ouvre) ; un agent n'en reçoit que la référence, qu'il cite avec
-  `<Item>`, et ne peut pas l'ouvrir.
+  l'app s'ouvre, cherché à part pour ne pas prendre la place des notes) ;
+  un agent n'en reçoit que la référence, et seulement s'il demande le
+  genre `item` ; il la cite avec `<Item>` et ne peut pas l'ouvrir.
 - Le catalogue est une vue : s'il est refait, l'app redonne ses choses à
   son lancement (`put` remplace).
 
