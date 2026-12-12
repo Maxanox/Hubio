@@ -1,6 +1,6 @@
-# servo-net 0.8.0, patché pour Hubio
+# servo-net 0.9.0, patché pour Hubio
 
-Copie de la crate publiée `servo-net` 0.8.0 (crates.io), avec un seul
+Copie de la crate publiée `servo-net` 0.9.0 (crates.io), avec un seul
 changement, branché par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
 
 - `request_interceptor.rs` : la requête montrée à l'embarqueur

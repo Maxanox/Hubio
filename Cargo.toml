@@ -36,7 +36,7 @@ rusqlite = { version = "0.38", features = ["bundled", "hooks", "limits", "backup
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
-# servo-net 0.8.0 patché : l'embarqueur voit la cible des redirections
+# servo-net 0.9.0 patché : l'embarqueur voit la cible des redirections
 # (apps Web, docs/apps-web.md). Voir third_party/servo-net/HUBIO.md.
 [patch.crates-io]
 servo-net = { path = "third_party/servo-net" }

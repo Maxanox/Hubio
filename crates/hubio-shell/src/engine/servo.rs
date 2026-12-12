@@ -1,4 +1,4 @@
-//! Moteur Servo (crate `servo` 0.8).
+//! Moteur Servo (crate `servo` 0.9).
 //!
 //! Une seule instance de Servo pour tout le shell : l'accueil et chaque app
 //! ouverte sont des WebViews de la même instance, dessinées dans la même
@@ -1035,7 +1035,11 @@ impl State {
                 let (target, local) = self.target_at(self.cursor.get());
                 self.send_to(
                     target,
-                    InputEvent::Wheel(WheelEvent::new(delta, local.into())),
+                    InputEvent::Wheel(WheelEvent::new(
+                        delta,
+                        local.into(),
+                        convert_modifiers(self.modifiers.get()),
+                    )),
                 );
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers.set(m.state()),
@@ -1080,6 +1084,29 @@ impl State {
     }
 }
 
+/// Préférences expérimentales de Servo 0.9 activées par Hubio : la liste de
+/// servoshell (`EXPERIMENTAL_PREFS`), moins `dom_async_clipboard_enabled`,
+/// `dom_entries_api_enabled`, `dom_navigator_protocol_handlers_enabled`,
+/// `dom_notification_enabled`, `dom_permissions_enabled` et
+/// `dom_webgpu_enabled` (voir l'appel), et `dom_webgl2_enabled` (code GPU
+/// encore jeune, exposé à toute page sans bac à sable). À revoir à chaque
+/// version de Servo : un nom inconnu fait paniquer `set_value` au démarrage
+/// (test `experimental_prefs_exist`).
+const SERVO_EXPERIMENTAL_PREFS: &[&str] = &[
+    "dom_exec_command_enabled",
+    "dom_fontface_enabled",
+    "dom_offscreen_canvas_enabled",
+    "dom_sanitizer_enabled",
+    "dom_storage_manager_api_enabled",
+    "layout_css_aspect_ratio_enabled",
+    "layout_css_backdrop_filter_enabled",
+    "layout_css_columns_enabled",
+    "layout_css_container_queries_enabled",
+    "layout_css_ellipse_corners_enabled",
+    "layout_css_font_variations_enabled",
+    "layout_css_writing_mode_enabled",
+];
+
 fn convert_modifiers(m: ModifiersState) -> Modifiers {
     let mut out = Modifiers::empty();
     out.set(Modifiers::SHIFT, m.shift_key());
@@ -1116,7 +1143,7 @@ fn convert_key(key: &WinitKey) -> Option<Key> {
     })
 }
 
-/// Injecté dans les apps Web : ce qui manque à Servo 0.8 et casse de grands
+/// Injecté dans les apps Web : ce qui manque à Servo (0.8 et 0.9) et casse de grands
 /// sites. `document.all` n'existe pas dans Servo, il vaut donc `undefined` ;
 /// les navigateurs en font un objet « presque undefined » (falsy, mais
 /// `document.all !== undefined`). Le nettoyeur de valeurs de YouTube (Resin)
@@ -1416,14 +1443,27 @@ impl ApplicationHandler<WakerEvent> for App {
         };
         // Le mandataire HTTP(S) de la machine (HTTPS_PROXY…) : Servo le lit
         // lui-même dans ses préférences par défaut.
-        // Fonctions du Web que Servo 0.8 garde derrière une préférence et
+        // Fonctions du Web que Servo 0.8 gardait derrière une préférence et
         // dont les grands sites ne se passent pas : sans IntersectionObserver,
         // YouTube et Spotify plantent en boucle et n'affichent rien.
-        let preferences = servo::Preferences {
+        let mut preferences = servo::Preferences {
             dom_intersection_observer_enabled: true,
             dom_indexeddb_enabled: true,
             ..servo::Preferences::default()
         };
+        // Les fonctions « expérimentales » de Servo, celles qu'active
+        // `--enable-experimental-web-platform-features` dans servoshell
+        // (Google Docs en a besoin depuis 0.9), sauf celles qui touchent à
+        // l'OS ou à l'utilisateur et que Hubio doit d'abord encadrer par un
+        // droit : presse-papiers, notifications, permissions, gestionnaires
+        // de protocoles, dossiers déposés. WebGPU et WebGL 2 restent coupés
+        // (accès au GPU, code encore jeune). Désactivables d'un coup par
+        // HUBIO_SERVO_NO_EXPERIMENTAL=1 pour comparer.
+        if std::env::var_os("HUBIO_SERVO_NO_EXPERIMENTAL").is_none() {
+            for pref in SERVO_EXPERIMENTAL_PREFS {
+                preferences.set_value(pref, servo::PrefValue::Bool(true));
+            }
+        }
         let servo = ServoBuilder::default()
             .opts(opts)
             .preferences(preferences)
@@ -1634,5 +1674,18 @@ impl servo::ServoDelegate for NoOrphanLoads {
         let response = WebResourceResponse::new(load.request().url.clone().into_url())
             .status_code(StatusCode::FORBIDDEN);
         load.intercept(response).finish();
+    }
+}
+
+#[cfg(test)]
+mod experimental_prefs_tests {
+    /// Une préférence renommée ou retirée par une nouvelle version de Servo
+    /// ferait paniquer le shell au démarrage : on le voit ici.
+    #[test]
+    fn experimental_prefs_exist() {
+        let mut preferences = servo::Preferences::default();
+        for pref in super::SERVO_EXPERIMENTAL_PREFS {
+            preferences.set_value(pref, servo::PrefValue::Bool(true));
+        }
     }
 }
