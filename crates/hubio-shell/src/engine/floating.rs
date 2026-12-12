@@ -81,6 +81,9 @@ pub struct Floating {
     pub radius: f32,
     /// Le côté du carré de la poignée (en bas à droite), laissé à l'accueil.
     pub grip: f32,
+    /// De combien tout le reste de la fenêtre est assombri derrière elle
+    /// (0 : seulement son ombre). Pour la feuille d'une visite.
+    pub dim: f32,
 }
 
 /// La fenêtre où l'on dessine : son tampon, sa taille en pixels et sa
@@ -117,6 +120,7 @@ uniform vec4 u_window_frame;
 uniform float u_radius;
 uniform float u_grip;
 uniform float u_scale;
+uniform float u_dim;
 out vec4 color;
 
 // Distance signée à un rectangle aux coins arrondis.
@@ -137,7 +141,7 @@ void main() {
     // L'ombre : un peu plus bas que la fenêtre, douce.
     float ds = rounded_box(p - center + vec2(0.0, 10.0 * u_scale), half_size, u_radius);
     float shadow = 0.5 * (1.0 - smoothstep(-8.0 * u_scale, 30.0 * u_scale, ds));
-    vec3 under = sample_in(u_under, u_under_rect, p) * (1.0 - shadow);
+    vec3 under = sample_in(u_under, u_under_rect, p) * (1.0 - max(shadow, u_dim));
     vec4 c = u_content_rect;
     bool in_content = p.x >= c.x && p.y >= c.y && p.x < c.x + c.z && p.y < c.y + c.w;
     bool in_grip = p.x >= u_window_frame.x + u_window_frame.z - u_grip
@@ -267,7 +271,19 @@ impl FloatPainter {
             blit();
             return;
         };
-        let Some(region) = f.frame.grow(SHADOW_MARGIN).clamp(window.0, window.1) else {
+        // Ce qui est redessiné : la fenêtre et son ombre, ou tout l'écran
+        // s'il est assombri derrière elle.
+        let region = if f.dim > 0.0 {
+            GlRect {
+                x: 0,
+                y: 0,
+                width: window.0,
+                height: window.1,
+            }
+        } else {
+            f.frame.grow(SHADOW_MARGIN)
+        };
+        let Some(region) = region.clamp(window.0, window.1) else {
             return;
         };
         unsafe {
@@ -310,6 +326,7 @@ impl FloatPainter {
             set1("u_radius", f.radius);
             set1("u_grip", f.grip);
             set1("u_scale", scale);
+            set1("u_dim", f.dim.clamp(0.0, 1.0));
             let l = gl.get_uniform_location(p, "u_window");
             gl.uniform_2_f32(l.as_ref(), window.0 as f32, window.1 as f32);
             for (unit, (name, texture)) in [

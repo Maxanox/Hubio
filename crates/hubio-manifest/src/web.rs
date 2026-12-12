@@ -110,6 +110,19 @@ pub fn is_grantable_domain(s: &str) -> bool {
     is_domain(s) && psl::domain_str(s).is_some()
 }
 
+/// Le site d'un hôte : son domaine enregistrable (`www.exemple.co.uk` →
+/// `exemple.co.uk`), d'après la liste des suffixes publics. C'est l'unité
+/// des cookies et du stockage d'un site, et le nom que le shell affiche pour
+/// dire chez qui l'on est. `None` si l'hôte n'est pas un nom de domaine ou
+/// n'est qu'un suffixe public.
+pub fn site_of(host: &str) -> Option<String> {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if !is_domain(&host) {
+        return None;
+    }
+    psl::domain_str(&host).map(str::to_owned)
+}
+
 /// Un nom de domaine en minuscules, d'au moins deux libellés : pas de joker,
 /// de port, de chemin ni d'adresse IP nue à un libellé.
 pub fn is_domain(s: &str) -> bool {
@@ -166,6 +179,24 @@ mod tests {
              entry = \"{entry}\"\ncapabilities = [{}]\n",
             caps.join(", ")
         ))
+    }
+
+    #[test]
+    fn the_site_of_a_host_is_its_registrable_domain() {
+        assert_eq!(
+            site_of("www.lisboacard.org").as_deref(),
+            Some("lisboacard.org")
+        );
+        assert_eq!(site_of("News.BBC.co.uk.").as_deref(), Some("bbc.co.uk"));
+        assert_eq!(site_of("lisboacard.org").as_deref(), Some("lisboacard.org"));
+        // Un suffixe public seul, une adresse IP, un nom à un libellé : pas un site.
+        for bad in ["co.uk", "github.io", "192.168.1.10", "localhost", ""] {
+            assert_eq!(site_of(bad), None, "{bad}");
+        }
+        assert_eq!(
+            site_of("someone.github.io").as_deref(),
+            Some("someone.github.io")
+        );
     }
 
     #[test]

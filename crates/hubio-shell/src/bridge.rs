@@ -34,7 +34,7 @@ use hubio_core::protocol::{Request, Response};
 use serde_json::json;
 
 use crate::session::{
-    Compositor, ContentBox, FloatError, FloatFrame, PipSizes, SystemInfo, Viewport, Views,
+    Compositor, ContentBox, FloatError, FloatFrame, PipSizes, SystemInfo, Viewport, Views, VisitNav,
 };
 
 /// Décalage des identifiants des fenêtres invitées (compositeur) dans la
@@ -173,6 +173,11 @@ enum Role {
         /// Sa vue dans le moteur, pour déclarer la boîte de son contenu.
         view: Option<(Arc<Views>, u64)>,
     },
+    /// Une visite : une page Web quelconque, ouverte par l'utilisateur
+    /// par-dessus le reste (voir [`crate::session::Visit`]). Comme une app
+    /// Web, elle n'a aucune adresse `hubio://` ; ses pages vont sur tout
+    /// site `https://` à nom de domaine.
+    Visit,
 }
 
 pub struct Bridge {
@@ -229,7 +234,7 @@ impl Bridge {
     pub fn views(&self) -> Option<Arc<Views>> {
         match &self.role {
             Role::Home { views, .. } => Some(Arc::clone(views)),
-            Role::App { .. } => None,
+            Role::App { .. } | Role::Visit => None,
         }
     }
 
@@ -338,6 +343,46 @@ impl Bridge {
         })
     }
 
+    /// Le pont de la WebView d'une visite : rien de Hubio, le Web `https://`
+    /// seulement. Réservé au pont de l'accueil.
+    pub fn visit_bridge(&self) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            matches!(self.role, Role::Home { .. }),
+            "only the home screen opens a visit"
+        );
+        Ok(Self {
+            role: Role::Visit,
+            ui_root: PathBuf::new(),
+            components_root: PathBuf::new(),
+            user_apps: None,
+        })
+    }
+
+    /// Vrai pour une page du Web (app Web ou visite) : un site tiers, qui ne
+    /// reçoit rien de Hubio (ni adresses `hubio://`, ni scripts injectés).
+    pub fn is_web(&self) -> bool {
+        matches!(self.role, Role::Visit) || self.web_access().is_some()
+    }
+
+    /// Vrai si ce pont est celui d'une visite.
+    pub fn is_visit(&self) -> bool {
+        matches!(self.role, Role::Visit)
+    }
+
+    /// Les domaines Web que l'utilisateur garde : ceux qu'il a accordés à
+    /// ses apps Web. Une visite n'oublie pas leurs cookies en se fermant.
+    /// Réservé au pont de l'accueil ; vide si le cœur ne répond pas (tout
+    /// est alors oublié).
+    pub fn kept_web_domains(&self) -> Vec<String> {
+        let Role::Home { core, .. } = &self.role else {
+            return Vec::new();
+        };
+        all_granted_web_domains(core).unwrap_or_else(|e| {
+            eprintln!("hubio-shell: web rights unreadable: {e}");
+            Vec::new()
+        })
+    }
+
     /// Les domaines accordés, si ce pont est celui d'une app Web.
     pub fn web_access(&self) -> Option<&[String]> {
         match &self.role {
@@ -351,6 +396,11 @@ impl Bridge {
     /// domaines accordés (ou un sous-domaine). Toujours faux pour un autre
     /// pont.
     pub fn web_allows(&self, url: &str) -> bool {
+        // Une visite va où l'utilisateur l'emmène : toute page https à nom
+        // de domaine.
+        if self.is_visit() {
+            return hubio_manifest::web::url_host(url).is_some();
+        }
         let Some(domains) = self.web_access() else {
             return false;
         };
@@ -366,7 +416,7 @@ impl Bridge {
     /// seul libellé (`localhost`), et jamais `hubio://`. Décision de Maxence
     /// (11 décembre 2026) : les domaines ne bornent que les pages.
     pub fn web_allows_resource(&self, url: &str) -> bool {
-        self.web_access().is_some_and(|d| !d.is_empty())
+        (self.is_visit() || self.web_access().is_some_and(|d| !d.is_empty()))
             && hubio_manifest::web::url_host(url).is_some()
     }
 
@@ -375,6 +425,7 @@ impl Bridge {
         match &self.role {
             Role::Home { .. } => ("Hubio".to_owned(), "org.hubio.shell".to_owned()),
             Role::App { id, name, .. } => (name.clone(), id.clone()),
+            Role::Visit => ("Visit".to_owned(), "org.hubio.visit".to_owned()),
         }
     }
 
@@ -389,9 +440,9 @@ impl Bridge {
         let (rest, _fragment) = rest.split_once('#').unwrap_or((rest, ""));
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         let (host, path) = path.split_once('/').unwrap_or((path, ""));
-        // Une app Web (un site tiers) ne touche à rien de Hubio.
-        if self.web_access().is_some() {
-            return BridgeResponse::error(403, "a web app has no access to hubio://");
+        // Un site tiers (app Web ou visite) ne touche à rien de Hubio.
+        if self.is_web() {
+            return BridgeResponse::error(403, "a web page has no access to hubio://");
         }
         // Le thème (feuille de style, police) est le même pour l'accueil et
         // pour toute app : des fichiers fixes, sans rien de la session.
@@ -571,10 +622,83 @@ impl Bridge {
                         },
                     ));
                 }
+                // La page Web ouverte en visite, pour le bandeau du site.
+                let visit = views.current_visit().map(|v| v.json());
                 BridgeResponse::json(
                     200,
-                    &json!({ "ok": true, "available": true, "windows": windows }),
+                    &json!({ "ok": true, "available": true, "windows": windows, "visit": visit }),
                 )
+            }
+            // Une page Web en visite, par-dessus le reste : `visit?url=`
+            // l'ouvre (ou y charge un autre lien), `visit_frame?x=&y=&w=&h=&bar=`
+            // dit où l'accueil dessine sa feuille, `visit_nav?do=back|forward|reload`,
+            // `visit_close`.
+            "visit" => {
+                let Some(url) = query_param(query, "url") else {
+                    return BridgeResponse::error(400, "missing url");
+                };
+                match views.visit(&url) {
+                    Some(view) => {
+                        shell_to_front();
+                        BridgeResponse::json(
+                            200,
+                            &json!({ "ok": true, "result": { "view": view } }),
+                        )
+                    }
+                    None => BridgeResponse::error(
+                        422,
+                        "only https:// pages on a domain name can be visited",
+                    ),
+                }
+            }
+            "visit_frame" => {
+                let number = |k: &str| {
+                    query_param(query, k)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+                };
+                match (
+                    number("x"),
+                    number("y"),
+                    number("w"),
+                    number("h"),
+                    number("bar"),
+                ) {
+                    (Some(x), Some(y), Some(width), Some(height), Some(bar))
+                        if width >= 1.0 && height > bar =>
+                    {
+                        let frame = FloatFrame {
+                            x,
+                            y,
+                            width,
+                            height,
+                            bar,
+                        };
+                        if views.set_visit_frame(frame) {
+                            ok()
+                        } else {
+                            BridgeResponse::error(404, "no visit")
+                        }
+                    }
+                    _ => BridgeResponse::error(400, "x, y, w, h and bar expected (CSS pixels)"),
+                }
+            }
+            "visit_nav" => {
+                let nav = match query_param(query, "do").as_deref() {
+                    Some("back") => VisitNav::Back,
+                    Some("forward") => VisitNav::Forward,
+                    Some("reload") => VisitNav::Reload,
+                    _ => return BridgeResponse::error(400, "do=back, forward or reload"),
+                };
+                if views.visit_nav(nav) {
+                    ok()
+                } else {
+                    BridgeResponse::error(404, "no visit")
+                }
+            }
+            "visit_close" => {
+                views.close_visit();
+                ok()
             }
             "home" => {
                 views.home();
@@ -800,6 +924,26 @@ impl Bridge {
         }
         answer
     }
+}
+
+/// Tous les domaines Web accordés, toutes apps confondues.
+fn all_granted_web_domains(core: &Mutex<CoreLink>) -> anyhow::Result<Vec<String>> {
+    let request: Request = serde_json::from_value(json!({ "method": "list_apps" }))?;
+    let response = core.lock().expect("verrou du lien").call(request)?;
+    anyhow::ensure!(response.ok, "list_apps : {:?}", response.error);
+    let apps = response.result.unwrap_or_default();
+    let caps: Vec<hubio_manifest::Capability> = apps
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|app| app["rights"].as_array().into_iter().flatten())
+        .filter(|r| r["granted"] == true)
+        .filter_map(|r| r["capability"].as_str()?.parse().ok())
+        .collect();
+    Ok(hubio_manifest::web::web_domains(&caps)
+        .into_iter()
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Les domaines Web accordés à l'app `id`, d'après le cœur (`list_apps` :
@@ -1301,8 +1445,14 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
             "{opened:?}"
         );
 
+        // Ses domaines sont gardés : une visite n'oublie pas leurs cookies.
+        let mut kept = accueil.kept_web_domains();
+        kept.sort();
+        assert_eq!(kept, ["example.com", "examplecdn.net"]);
+
         // Approuvée : ses domaines (et sous-domaines), rien d'autre.
         let b = accueil.app_bridge("com.example.video").unwrap();
+        assert!(b.is_web() && !b.is_visit());
         assert!(b.web_allows("https://www.example.com/watch?v=1"));
         assert!(b.web_allows("https://img.examplecdn.net/a.jpg"));
         assert!(!b.web_allows("http://www.example.com/"));
@@ -1345,6 +1495,110 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         assert_eq!(notes.web_access(), None);
         assert!(!notes.web_allows("https://www.example.com/"));
         assert!(!notes.web_allows_resource("https://www.example.com/"));
+    }
+
+    #[test]
+    fn a_visit_goes_anywhere_on_the_web_and_sees_nothing_of_hubio() {
+        let (accueil, _home) = bridge();
+        let views = accueil.views().unwrap();
+        // Seul l'accueil ouvre une visite, et seulement sur une page https.
+        for bad in [
+            "http%3A%2F%2Fexample.com%2F",
+            "hubio%3A%2F%2Fcore%2Fping",
+            "https%3A%2F%2F10.0.0.1%2F",
+            "javascript%3Aalert(1)",
+        ] {
+            let r = accueil.handle(&format!("hubio://shell/visit?url={bad}"));
+            assert_eq!(r.status, 422, "{bad}");
+        }
+        assert_eq!(accueil.handle("hubio://shell/visit").status, 400);
+        assert_eq!(
+            accueil.handle("hubio://shell/visit_nav?do=back").status,
+            404
+        );
+        let r = accueil
+            .handle("hubio://shell/visit?url=https%3A%2F%2Fwww.lisboacard.org%2Fprices%3Fa%3D1");
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let id = json(&r)["result"]["view"].as_u64().unwrap();
+        let visit = views.current_visit().unwrap();
+        assert_eq!(visit.url, "https://www.lisboacard.org/prices?a=1");
+
+        // L'accueil lit chez qui l'on est dans la liste des fenêtres.
+        let w = json(&accueil.handle("hubio://shell/windows"));
+        assert_eq!(w["visit"]["id"], id);
+        assert_eq!(w["visit"]["site"], "lisboacard.org");
+        assert_eq!(w["visit"]["host"], "www.lisboacard.org");
+        // Elle n'est pas une app ouverte.
+        assert_eq!(w["windows"].as_array().unwrap().len(), 1);
+
+        // Son cadre, ses déplacements.
+        assert_eq!(
+            accueil
+                .handle("hubio://shell/visit_frame?x=1&y=2&w=3")
+                .status,
+            400
+        );
+        assert_eq!(
+            accueil
+                .handle("hubio://shell/visit_frame?x=160&y=64&w=1120&h=780&bar=48")
+                .status,
+            200
+        );
+        assert_eq!(views.visit_frame().unwrap().1.bar, 48.0);
+        assert_eq!(
+            accueil.handle("hubio://shell/visit_nav?do=reload").status,
+            200
+        );
+        assert_eq!(
+            accueil.handle("hubio://shell/visit_nav?do=sideways").status,
+            400
+        );
+
+        // Son pont : tout le Web https à nom de domaine, rien de Hubio.
+        let b = accueil.visit_bridge().unwrap();
+        assert!(b.is_web() && b.is_visit());
+        assert_eq!(b.web_access(), None);
+        assert!(b.views().is_none());
+        assert!(b.web_allows("https://www.lisboacard.org/"));
+        assert!(b.web_allows("https://anything.example/page"));
+        assert!(b.web_allows_resource("https://cdn.example.net/a.js"));
+        for bad in [
+            "http://www.lisboacard.org/",
+            "https://192.168.1.1/",
+            "https://localhost/",
+            "https://user@lisboacard.org/",
+            "hubio://ui/",
+            "file:///etc/passwd",
+        ] {
+            assert!(!b.web_allows(bad), "{bad}");
+            assert!(!b.web_allows_resource(bad), "{bad}");
+        }
+        for url in [
+            "hubio://core/ping",
+            "hubio://api/fs_list",
+            "hubio://shell/visit?url=https%3A%2F%2Fa.example%2F",
+            "hubio://theme/hubio.css",
+            "hubio://sdk/hubio.js",
+            "hubio://ui/",
+        ] {
+            assert_eq!(b.handle(url).status, 403, "{url}");
+        }
+        // Une visite n'en ouvre pas une autre, une app non plus.
+        assert!(b.visit_bridge().is_err());
+        assert!(b.kept_web_domains().is_empty());
+        let notes = accueil.app_bridge("org.hubio.notes").unwrap();
+        assert!(notes.visit_bridge().is_err());
+        assert!(!notes.is_web());
+        assert_eq!(
+            notes
+                .handle("hubio://shell/visit?url=https%3A%2F%2Fa.example%2F")
+                .status,
+            403
+        );
+
+        assert_eq!(accueil.handle("hubio://shell/visit_close").status, 200);
+        assert!(views.current_visit().is_none());
+        assert!(json(&accueil.handle("hubio://shell/windows"))["visit"].is_null());
     }
 
     #[test]

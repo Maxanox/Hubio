@@ -13,6 +13,7 @@
 	import { PAGES_DE_BASE, pageDeBase } from '#lib/pages/base.js';
 	import HubioModal from '#lib/components/modal/HubioModal.svelte';
 	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
+	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
 	import { fenetres } from '#lib/flottantes.svelte.js';
 	import '../app.css';
 
@@ -123,6 +124,9 @@
 	{/if}
 	<!-- Les apps qui flottent, par-dessus tout, sur toutes les pages. -->
 	<FloatingFrames />
+	<!-- Une page Web en visite, par-dessus tout (apps flottantes comprises),
+	     sur toutes les pages : un lien https de l'accueil l'ouvre. -->
+	<VisitSheet />
 	<!-- Hubio (chat, recherche, threads) par-dessus tout, sur toutes les pages :
 	     Super+K ou le bouton de la barre. Monté ici, il survit aux changements
 	     de page (la conversation, le texte tapé, la largeur choisie). Il cache

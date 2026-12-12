@@ -384,6 +384,21 @@ avant le prototype ».
       « Keep private tasks on this machine ». Lire ou déplacer depuis un
       dossier étiqueté étiquette la tâche comme avant.
 
+30. **Visiter une page du Web, sans navigateur** (demandé par Maxence les
+    11 et 12 décembre 2026 : « le but c'est que le navigateur se fonde le
+    plus possible avec l'OS », puis « A + C », « ça s'ouvre par-dessus »).
+    Un lien `https://` s'ouvre en **visite** : une feuille par-dessus
+    l'endroit où l'on est, fermée par Échap. Pas de barre d'adresse : le
+    bandeau et la pastille du site sont dessinés par l'accueil. Un lien que
+    l'utilisateur ouvre lui-même se charge **sans approbation** (« oui »,
+    12 décembre), dans une boîte jetable : aucun accès à `hubio://`, et à la
+    fermeture le shell efface cookies et stockage des sites contactés (sauf
+    ceux gardés comme apps Web) et vide le cache. Seuls l'accueil et les
+    liens sortants d'une app Web ouvrent une visite ; une app ordinaire ou
+    un agent, non. Garder une page dans un hub, en faire une app, la
+    recherche avec sources et le lecteur suivent. Voir
+    [visite.md](visite.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

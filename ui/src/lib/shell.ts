@@ -39,6 +39,29 @@ export interface FloatFrame {
 	bar: number;
 }
 
+/** Une page Web en visite : ouverte par-dessus l'endroit où l'on est, sans
+ *  navigateur. Le shell dit chez qui l'on est (`site`, `host`) d'après
+ *  l'adresse de la page, jamais d'après ce qu'elle affiche. */
+export interface VisitInfo {
+	id: number;
+	url: string;
+	/** L'hôte de la page, ex. www.lisboacard.org. */
+	host: string | null;
+	/** Le site (domaine enregistrable), ex. lisboacard.org. */
+	site: string | null;
+	title: string | null;
+	can_go_back: boolean;
+	can_go_forward: boolean;
+	loading: boolean;
+	/** Le cadre que l'accueil lui a donné (bandeau compris). */
+	frame: FloatFrame | null;
+}
+
+/** Vrai pour une adresse qui s'ouvre en visite : une page https. */
+export function visitable(url: string | null | undefined): url is string {
+	return !!url && /^https:\/\/[^/?#@]+\.[^/?#@]+/i.test(url);
+}
+
 /** Où ouvrir une app : seule (rien), ou comme vue d'un hub, sur une ressource. */
 export interface LaunchIn {
 	hub?: string;
@@ -125,10 +148,22 @@ export const shell = {
 		return (await call('launch', undefined, query)).result.view;
 	},
 	/** Les apps ouvertes, l'accueil compris. */
-	windows: async (): Promise<{ available: boolean; windows: WindowInfo[] }> => {
+	windows: async (): Promise<{ available: boolean; windows: WindowInfo[]; visit: VisitInfo | null }> => {
 		const body = await call('windows');
-		return { available: !!body.available, windows: body.windows ?? [] };
+		return { available: !!body.available, windows: body.windows ?? [], visit: body.visit ?? null };
 	},
+	/** Ouvre une page Web en visite, par-dessus le reste (ou charge ce lien
+	 *  dans la visite déjà ouverte). Seulement une page https. */
+	visit: async (url: string): Promise<number> =>
+		(await call('visit', undefined, '?url=' + encodeURIComponent(url))).result.view,
+	/** Dit au shell où l'accueil dessine la feuille de la visite. */
+	visitFrame: (f: FloatFrame) => {
+		const r = (n: number) => Math.round(n);
+		return call('visit_frame', undefined, `?x=${r(f.x)}&y=${r(f.y)}&w=${r(f.width)}&h=${r(f.height)}&bar=${r(f.bar)}`);
+	},
+	visitNav: (action: 'back' | 'forward' | 'reload') => call('visit_nav', undefined, '?do=' + action),
+	/** Ferme la visite : le shell oublie ce que ses sites ont gardé. */
+	visitClose: () => call('visit_close'),
 	/** Les apps Linux du système (vide hors du compositeur Hubio). */
 	nativeApps: async (): Promise<NativeApp[]> => (await call('native_apps')).result ?? [],
 	/** Lance une app Linux du système par son identifiant. */

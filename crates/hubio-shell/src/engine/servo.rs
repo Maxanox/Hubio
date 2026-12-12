@@ -19,6 +19,11 @@
 //! Une app qui sait flotter (table `[pip]`) a son propre tampon : elle peut
 //! être dessinée en même temps que l'app du premier plan, dans une petite
 //! fenêtre aux coins arrondis par-dessus le reste (voir [`super::floating`]).
+//!
+//! Une visite (une page Web ouverte par-dessus le reste, voir
+//! [`crate::session::Visit`]) est dessinée de la même façon, au-dessus de
+//! tout, le reste de l'écran assombri derrière elle. Son bandeau (chez qui
+//! l'on est) est dessiné par l'accueil, jamais par la page.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -30,9 +35,9 @@ use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
     Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
     MouseMoveEvent, NamedKey, NavigationRequest, OffscreenRenderingContext, Opts, RenderingContext,
-    Servo, ServoBuilder, UserContentManager, UserScript, WebResourceLoad, WebResourceResponse,
-    WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
-    WindowRenderingContext,
+    Servo, ServoBuilder, StorageType, UserContentManager, UserScript, WebResourceLoad,
+    WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent,
+    WheelMode, WindowRenderingContext,
 };
 use url::Url;
 use winit::application::ApplicationHandler;
@@ -49,7 +54,7 @@ use winit::window::{Window, WindowId};
 use super::UiEngine;
 use super::floating::{self as pip, FloatPainter, Floating, GlRect};
 use crate::bridge::Bridge;
-use crate::session::{FloatFrame, ViewCommand, Views};
+use crate::session::{FloatFrame, ViewCommand, Views, Visit, VisitNav, sites_to_forget};
 
 pub struct ServoEngine;
 
@@ -216,8 +221,11 @@ struct State {
     shown: Cell<Option<u64>>,
     /// Les apps qui flottent, de la plus basse à la plus haute.
     floating: RefCell<Vec<FloatArea>>,
-    /// Les WebViews d'apps montrées au dernier tour (premier plan et
-    /// flottantes).
+    /// La visite montrée au dernier tour : sa vue (rangée avec celles des
+    /// apps) et sa feuille.
+    visit: Cell<Option<FloatArea>>,
+    /// Les WebViews d'apps montrées au dernier tour (premier plan,
+    /// flottantes et visite).
     visible: RefCell<Vec<u64>>,
     /// Le peintre des apps qui flottent, créé à la première ; `Err` s'il n'a
     /// pas pu l'être (elles sont alors dessinées sans coins arrondis).
@@ -249,6 +257,8 @@ struct ViewDelegate {
     /// La vue de l'app (`None` pour l'accueil).
     view: Option<u64>,
     views: Option<Arc<Views>>,
+    /// Cette vue est la visite : le shell suit sa page pour le bandeau.
+    visit: bool,
 }
 
 impl State {
@@ -258,7 +268,7 @@ impl State {
         context: Rc<OffscreenRenderingContext>,
         delegate: ViewDelegate,
     ) -> View {
-        let content = if delegate.bridge.web_access().is_some() {
+        let content = if delegate.bridge.is_web() {
             &self.web_content
         } else {
             &self.user_content
@@ -345,6 +355,7 @@ impl State {
                         window: Rc::downgrade(&self.window),
                         view: Some(view.id),
                         views: Some(Arc::clone(&views)),
+                        visit: false,
                     };
                     // Une app qui sait flotter a son propre tampon (elle
                     // peut être visible en même temps qu'une autre) ; les
@@ -380,6 +391,90 @@ impl State {
                     }
                     self.visible.borrow_mut().retain(|i| *i != id);
                 }
+                ViewCommand::OpenVisit { id, url } => {
+                    let opened = self
+                        .bridge
+                        .visit_bridge()
+                        .map_err(|e| e.to_string())
+                        .and_then(|b| Ok((b, Url::parse(&url).map_err(|e| e.to_string())?)));
+                    let (bridge, url) = match opened {
+                        Ok(ok) => ok,
+                        Err(e) => {
+                            eprintln!("hubio-shell: visit: {e}");
+                            views.close_visit();
+                            continue;
+                        }
+                    };
+                    let delegate = ViewDelegate {
+                        bridge: Arc::new(bridge),
+                        window: Rc::downgrade(&self.window),
+                        view: Some(id),
+                        views: Some(Arc::clone(&views)),
+                        visit: true,
+                    };
+                    // Son propre tampon : elle est dessinée en même temps
+                    // que ce qu'il y a dessous.
+                    let context = Rc::new(
+                        self.rendering_context
+                            .offscreen_context(self.app_area().size()),
+                    );
+                    let mut created = self.new_view(url, context, delegate);
+                    created.own = true;
+                    created.webview.hide();
+                    self.apps.borrow_mut().push((id, created));
+                }
+                ViewCommand::LoadVisit { id, url } => {
+                    let apps = self.apps.borrow();
+                    let view = apps.iter().find(|(i, _)| *i == id).map(|(_, v)| v);
+                    if let (Some(view), Ok(url)) = (view, Url::parse(&url)) {
+                        view.webview.load(url);
+                    }
+                }
+                ViewCommand::NavVisit { id, nav } => {
+                    let apps = self.apps.borrow();
+                    if let Some((_, view)) = apps.iter().find(|(i, _)| *i == id) {
+                        match nav {
+                            VisitNav::Back if view.webview.can_go_back() => {
+                                view.webview.go_back(1);
+                            }
+                            VisitNav::Forward if view.webview.can_go_forward() => {
+                                view.webview.go_forward(1);
+                            }
+                            VisitNav::Reload => view.webview.reload(),
+                            _ => {}
+                        }
+                    }
+                }
+                ViewCommand::CloseVisit { id, seen } => {
+                    // La WebView d'abord (son processus de contenu s'arrête),
+                    // puis la boîte : les cookies et le stockage de chaque
+                    // site contacté pendant la visite, sauf ceux que
+                    // l'utilisateur garde comme apps Web ; et le cache HTTP
+                    // (Servo n'en a qu'un, pour tout le shell).
+                    self.apps.borrow_mut().retain(|(i, _)| *i != id);
+                    self.visible.borrow_mut().retain(|i| *i != id);
+                    let forget = sites_to_forget(&seen, &self.bridge.kept_web_domains());
+                    let sites: Vec<&str> = forget.iter().map(String::as_str).collect();
+                    if !sites.is_empty() {
+                        self.servo
+                            .site_data_manager()
+                            .clear_site_data(&sites, StorageType::all());
+                    }
+                    self.servo.network_manager().clear_cache();
+                    // Pour un essai (HUBIO_CONSOLE=1) : ce qui reste après
+                    // l'effacement, c'est-à-dire les sites gardés.
+                    if std::env::var_os("HUBIO_CONSOLE").is_some() {
+                        let left = self
+                            .servo
+                            .site_data_manager()
+                            .site_data(StorageType::all())
+                            .len();
+                        eprintln!(
+                            "hubio-shell: visit closed, {} site(s) forgotten, {left} still hold data",
+                            sites.len()
+                        );
+                    }
+                }
             }
         }
 
@@ -397,6 +492,11 @@ impl State {
         }
 
         let focused = self.focused_app();
+        // La visite, si l'accueil a dit où la dessiner et que sa vue existe.
+        let visit = views
+            .visit_frame()
+            .map(|(id, f)| FloatArea::new(id, f))
+            .filter(|v| self.apps.borrow().iter().any(|(i, _)| *i == v.id));
         let floating: Vec<FloatArea> = views
             .floating()
             .into_iter()
@@ -409,6 +509,7 @@ impl State {
             let find = |id| apps.iter().find(|(i, _)| *i == id).map(|(_, v)| v);
             let mut sized: Vec<(u64, Area)> = floating.iter().map(|f| (f.id, f.content)).collect();
             sized.extend(focused.map(|id| (id, area)));
+            sized.extend(visit.map(|v| (v.id, v.content)));
             for (id, place) in sized {
                 if let Some(v) = find(id).filter(|v| v.own)
                     && v.context.size() != place.size()
@@ -421,6 +522,7 @@ impl State {
             let wanted: Vec<u64> = focused
                 .into_iter()
                 .chain(floating.iter().map(|f| f.id))
+                .chain(visit.map(|v| v.id))
                 .collect();
             let mut visible = self.visible.borrow_mut();
             for id in visible.iter().filter(|i| !wanted.contains(i)) {
@@ -456,6 +558,27 @@ impl State {
             self.floating.replace(floating);
             changed = true;
         }
+        let before = self.visit.replace(visit);
+        if before != visit {
+            changed = true;
+            if before.map(|v| v.id) != visit.map(|v| v.id) {
+                // La visite apparaît (ou revient après Hubio) : le clavier
+                // est à elle. Elle disparaît : il revient à ce qui est devant.
+                self.clicked.set(None);
+                let apps = self.apps.borrow();
+                let find = |id| apps.iter().find(|(i, _)| *i == id).map(|(_, v)| v);
+                let front = focused.and_then(find);
+                if let Some(home) = self.home.borrow().as_ref() {
+                    home.webview.set_focused(visit.is_none() && front.is_none());
+                }
+                if let Some(front) = front {
+                    front.webview.set_focused(visit.is_none());
+                }
+                if let Some(v) = visit.and_then(|v| find(v.id)) {
+                    v.webview.set_focused(true);
+                }
+            }
+        }
         if changed {
             self.window.request_redraw();
         }
@@ -483,7 +606,15 @@ impl State {
         if let Some(app) = app {
             app.webview.paint();
         }
-        for f in floating.iter() {
+        // Les fenêtres par-dessus, de la plus basse à la plus haute : les
+        // apps qui flottent, puis la visite, qui assombrit tout le reste.
+        let visit = self.visit.get();
+        let layers: Vec<(FloatArea, f32, f32, f32)> = floating
+            .iter()
+            .map(|f| (*f, FloatFrame::RADIUS as f32, FloatFrame::GRIP as f32, 0.0))
+            .chain(visit.map(|v| (v, Visit::RADIUS as f32, 0.0, Visit::DIM as f32)))
+            .collect();
+        for (f, ..) in layers.iter() {
             if let Some(v) = find(f.id) {
                 v.webview.paint();
             }
@@ -522,13 +653,14 @@ impl State {
         }
         // Les apps qui flottent : le cadre que l'accueil leur dessine est
         // gardé avant que l'app du premier plan ne le recouvre.
-        let shapes: Vec<Floating> = floating
+        let shapes: Vec<Floating> = layers
             .iter()
-            .map(|f| Floating {
+            .map(|(f, radius, grip, dim)| Floating {
                 frame: f.frame.gl(size.height),
                 content: f.content.gl(size.height),
-                radius: FloatFrame::RADIUS as f32,
-                grip: FloatFrame::GRIP as f32,
+                radius: *radius,
+                grip: *grip,
+                dim: *dim,
             })
             .collect();
         let mut painter = self.painter.borrow_mut();
@@ -545,7 +677,7 @@ impl State {
         if let Some(app) = app {
             blit(app, self.area.get().unwrap_or_else(|| self.app_area()));
         }
-        for (index, (f, shape)) in floating.iter().zip(&shapes).enumerate() {
+        for (index, ((f, ..), shape)) in layers.iter().zip(&shapes).enumerate() {
             let Some(view) = find(f.id) else {
                 continue;
             };
@@ -588,6 +720,17 @@ impl State {
     /// La page sous le point `p` (en pixels de la fenêtre), et le point dans
     /// cette page.
     fn target_at(&self, p: DevicePoint) -> (Target, DevicePoint) {
+        // Une visite est par-dessus tout : la page dans sa feuille, tout le
+        // reste à l'accueil (son bandeau, et le dehors, qui la referme).
+        if let Some(v) = self.visit.get() {
+            if v.content.contains(p) {
+                return (
+                    Target::App(v.id),
+                    DevicePoint::new(p.x - v.content.x as f32, p.y - v.content.y as f32),
+                );
+            }
+            return (Target::Home, p);
+        }
         // Les apps qui flottent, de la plus haute à la plus basse : leur
         // barre, leur bord et leur poignée sont à l'accueil.
         for f in self.floating.borrow().iter().rev() {
@@ -619,11 +762,17 @@ impl State {
             Target::Home => p,
             Target::App(id) => {
                 let area = self
-                    .floating
-                    .borrow()
-                    .iter()
-                    .find(|f| f.id == id)
-                    .map(|f| f.content)
+                    .visit
+                    .get()
+                    .filter(|v| v.id == id)
+                    .map(|v| v.content)
+                    .or_else(|| {
+                        self.floating
+                            .borrow()
+                            .iter()
+                            .find(|f| f.id == id)
+                            .map(|f| f.content)
+                    })
                     .unwrap_or_else(|| self.area.get().unwrap_or_else(|| self.app_area()));
                 DevicePoint::new(p.x - area.x as f32, p.y - area.y as f32)
             }
@@ -655,6 +804,16 @@ impl State {
             _ => String::new(),
         };
         let named = |n: WinitNamedKey| event.logical_key == WinitKey::Named(n);
+        // Échap referme la visite, où que soit le clavier.
+        if self.visit.get().is_some() && m.is_empty() && named(WinitNamedKey::Escape) {
+            if !event.repeat {
+                views.close_visit();
+            }
+            if suppressed.is_none() {
+                self.suppressed.borrow_mut().push(event.physical_key);
+            }
+            return true;
+        }
         // Super+K : Hubio (chat et recherche) s'ouvre par-dessus tout. C'est
         // l'accueil qui le dessine ; il reprend le clavier.
         if (m.super_key() || ctrl_alt) && letter == "k" {
@@ -788,8 +947,12 @@ impl State {
                 // plan n'a pas changé depuis, sinon à cette app, sinon à
                 // l'accueil.
                 let shown = self.shown.get();
-                let target = match self.clicked.get() {
-                    Some((t, then)) if then == shown => t,
+                let target = match (self.visit.get(), self.clicked.get()) {
+                    // Une visite a le clavier, sauf après un clic sur son
+                    // bandeau (à l'accueil).
+                    (Some(_), Some((Target::Home, _))) => Target::Home,
+                    (Some(v), _) => Target::App(v.id),
+                    (None, Some((t, then))) if then == shown => t,
                     _ => shown.map_or(Target::Home, Target::App),
                 };
                 self.send_to(
@@ -877,6 +1040,15 @@ const CONSOLE_DETAIL_SCRIPT: &str = r#"(() => {
     console.error('promesse rejetée :', e.reason));
 })();"#;
 
+impl ViewDelegate {
+    /// Si cette vue est la visite, note ce que sa page est devenue.
+    fn update_visit(&self, f: impl FnOnce(&mut Visit)) {
+        if let (true, Some(id), Some(views)) = (self.visit, self.view, &self.views) {
+            views.update_visit(id, f);
+        }
+    }
+}
+
 impl WebViewDelegate for ViewDelegate {
     /// La console des pages (`console.log`, erreurs JS) sur la sortie
     /// d'erreur, avec `HUBIO_CONSOLE=1` : sans outils de développement dans
@@ -885,6 +1057,33 @@ impl WebViewDelegate for ViewDelegate {
         if std::env::var_os("HUBIO_CONSOLE").is_some() {
             eprintln!("hubio-shell : console {level:?} : {message}");
         }
+    }
+
+    /// La visite a changé de page : le bandeau de l'accueil dit chez qui
+    /// l'on est d'après cette adresse (celle du cadre principal), jamais
+    /// d'après ce que la page affiche.
+    fn notify_url_changed(&self, _: WebView, url: Url) {
+        self.update_visit(|v| v.url = url.to_string());
+    }
+
+    fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
+        self.update_visit(|v| v.title = title.filter(|t| !t.trim().is_empty()));
+    }
+
+    fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
+        self.update_visit(|v| {
+            v.can_go_back = current > 0;
+            v.can_go_forward = current + 1 < entries.len();
+        });
+    }
+
+    fn notify_load_status_changed(&self, _: WebView, status: servo::LoadStatus) {
+        self.update_visit(|v| {
+            v.loading = !matches!(
+                status,
+                servo::LoadStatus::Complete | servo::LoadStatus::Stopped
+            )
+        });
     }
 
     fn notify_new_frame_ready(&self, _: WebView) {
@@ -924,7 +1123,7 @@ impl WebViewDelegate for ViewDelegate {
             // Une app Web : toute page https (un cadre intégré peut venir
             // d'ailleurs) ; le cadre principal est borné à ses domaines au
             // chargement (load_web_resource), redirections comprises.
-            _ if self.bridge.web_access().is_some() => {
+            _ if self.bridge.is_web() => {
                 self.bridge.web_allows_resource(url)
                     || url == "about:blank"
                     || url == "about:srcdoc"
@@ -947,7 +1146,7 @@ impl WebViewDelegate for ViewDelegate {
         // page, ni image, ni fetch), refusé ici plutôt que laissé au réseau.
         // Les adresses locales (`data:`, `blob:`, `about:`) restent à Servo :
         // il dessine les SVG en ligne par des `data:`.
-        let answer = if self.bridge.web_access().is_some() && !Bridge::is_hubio_url(&url) {
+        let answer = if self.bridge.is_web() && !Bridge::is_hubio_url(&url) {
             // Une app Web, comme un navigateur : la page (cadre principal)
             // seulement sur ses domaines accordés ; ses ressources (images,
             // scripts, vidéos, requêtes, cadres intégrés) depuis toute
@@ -964,9 +1163,27 @@ impl WebViewDelegate for ViewDelegate {
                     .iter()
                     .any(|s| url.starts_with(s))
             {
+                // Une visite retient chaque site contacté (page ou
+                // ressource) : sa boîte est vidée à la fermeture.
+                if let (true, Some(id), Some(views), Some(host)) = (
+                    self.visit,
+                    self.view,
+                    &self.views,
+                    hubio_manifest::web::url_host(&url),
+                ) {
+                    views.visit_saw(id, &host);
+                }
                 return;
             }
-            eprintln!("hubio-shell: web app, load refused: {}", short_url(&url));
+            eprintln!("hubio-shell: web page, load refused: {}", short_url(&url));
+            // Un lien d'une app Web vers un autre site : il s'ouvre en
+            // visite par-dessus l'app, qui reste sur sa page.
+            if request.is_for_main_frame
+                && !self.visit
+                && let Some(views) = &self.views
+            {
+                views.visit(&url);
+            }
             if request.is_for_main_frame {
                 // Un lien vers un autre site : 204, Servo abandonne la
                 // navigation et la page reste (un 403 remplacerait l'app
@@ -1138,6 +1355,7 @@ impl ApplicationHandler<WakerEvent> for App {
             apps_context: RefCell::new(None),
             shown: Cell::new(None),
             floating: RefCell::new(Vec::new()),
+            visit: Cell::new(None),
             visible: RefCell::new(Vec::new()),
             painter: RefCell::new(None),
             area: Cell::new(None),
@@ -1153,6 +1371,7 @@ impl ApplicationHandler<WakerEvent> for App {
             window: Rc::downgrade(&state.window),
             view: None,
             views,
+            visit: false,
         };
         let context = Rc::new(
             state
