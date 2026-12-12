@@ -1730,6 +1730,38 @@ impl Core {
         budget::exceeds(&t.limits, &committed, &ONE_ACTION)
     }
 
+    /// Settings › Limits, « minutes par réponse » : une tâche qui tourne
+    /// depuis plus longtemps que sa durée permise s'arrête à sa limite
+    /// (« Continue? » dans le chat), même si elle ne demande plus rien.
+    /// Avant, la durée n'était vérifiée qu'à la prochaine action : une
+    /// tâche dont l'agent s'était tu restait « Thinking » sans fin.
+    /// Appelé régulièrement par le serveur. Rend les tâches arrêtées.
+    pub fn enforce_wall_limits(&mut self) -> Vec<TaskId> {
+        let now = now_ms();
+        let over: Vec<TaskId> = self
+            .tasks
+            .iter()
+            .filter(|(_, t)| {
+                t.state == TaskState::Running
+                    && !t.paused
+                    && t.exhausted.is_none()
+                    && t.limits.wall_ms > 0
+                    && t.spent
+                        .wall_ms
+                        .saturating_add(t.reserved.wall_ms)
+                        .saturating_add(now.saturating_sub(t.last_ts))
+                        > t.limits.wall_ms
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for &task in &over {
+            if let Err(e) = self.limit_reached(task, Dimension::WallMs) {
+                eprintln!("hubiod: task {task}: time limit not applied: {e:#}");
+            }
+        }
+        over
+    }
+
     /// Réveille l'orchestrateur qui a lancé le thread `child`, quand ce
     /// thread finit ou s'arrête faute de budget : le cœur lui crée une
     /// tâche de réveil, qu'il mène comme une demande. C'est le cœur qui
@@ -2676,5 +2708,30 @@ mod tests {
             ask(&mut core, task, "fs:~/Downloads/b:read")["status"],
             "allowed"
         );
+    }
+
+    /// Une tâche qui ne demande plus rien s'arrête quand même à sa durée
+    /// (Settings › Limits) : plus de « Thinking » sans fin.
+    #[test]
+    fn a_silent_task_stops_at_its_time_limit() {
+        let mut core = core();
+        let task = call(
+            &mut core,
+            json!({"method": "create_task", "params": {"description": "t", "budget": {"wall_ms": 30}, "agent": "org.hubio.file-sorter"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        assert!(core.enforce_wall_limits().is_empty());
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(core.enforce_wall_limits(), vec![task]);
+        assert_eq!(core.task(task).unwrap().exhausted, Some(Dimension::WallMs));
+        // Une seule fois : la tâche attend « Continue ».
+        assert!(core.enforce_wall_limits().is_empty());
+        call(
+            &mut core,
+            json!({"method": "extend_budget", "params": {"task": task, "extra": {"wall_ms": 60000}}}),
+        );
+        assert!(core.task(task).unwrap().exhausted.is_none());
+        assert!(core.enforce_wall_limits().is_empty());
     }
 }
