@@ -12,6 +12,8 @@
 	import TopBar from '#lib/components/home/TopBar.svelte';
 	import { PAGES_DE_BASE, pageDeBase } from '#lib/pages/base.js';
 	import HubioModal from '#lib/components/modal/HubioModal.svelte';
+	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
+	import { fenetres } from '#lib/flottantes.svelte.js';
 	import '../app.css';
 
 	let { children }: LayoutProps = $props();
@@ -50,8 +52,14 @@
 		prechauffer();
 		chargerMouvement();
 		// Un seul sondage du cœur pour la barre système et la conversation avec
-		// Hubio, continues d'une page à l'autre.
-		return session.suivre();
+		// Hubio, continues d'une page à l'autre ; un de la session pour les
+		// apps qui flottent.
+		const sessionFinie = session.suivre();
+		const fenetresFinies = fenetres.suivre();
+		return () => {
+			sessionFinie();
+			fenetresFinies();
+		};
 	});
 
 	// Une page change de paramètres (#/hub?id=a → #/hub?id=b) : on la recrée,
@@ -113,9 +121,12 @@
 			{@render children()}
 		{/key}
 	{/if}
+	<!-- Les apps qui flottent, par-dessus tout, sur toutes les pages. -->
+	<FloatingFrames />
 	<!-- Hubio (chat, recherche, threads) par-dessus tout, sur toutes les pages :
 	     Super+K ou le bouton de la barre. Monté ici, il survit aux changements
-	     de page (la conversation, le texte tapé, la largeur choisie). -->
+	     de page (la conversation, le texte tapé, la largeur choisie). Il cache
+	     les apps qui flottent le temps d'être ouvert. -->
 	<HubioModal />
 </div>
 

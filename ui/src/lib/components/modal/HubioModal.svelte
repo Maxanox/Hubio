@@ -83,6 +83,9 @@
 				appCachee = devant.id;
 				await shell.home();
 			}
+			// Les apps qui flottent (picture-in-picture) passeraient devant
+			// le modal : cachées aussi, ramenées à la fermeture.
+			if (encore() && w.windows.some((x) => x.floating)) await shell.hideFloating(true);
 		} catch {
 			// Hors du shell (aperçu dans un navigateur) : rien à cacher.
 		}
@@ -100,6 +103,7 @@
 		appCachee = null;
 		const retour = !session.sansRetour;
 		session.sansRetour = false;
+		shell.hideFloating(false).catch(() => {});
 		if (id !== null && retour) shell.focus(id).catch(() => {});
 	}
 

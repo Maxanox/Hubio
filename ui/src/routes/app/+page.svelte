@@ -112,6 +112,9 @@
 			{:else if session.modal}
 				<!-- Hubio est ouvert par-dessus : l'app revient quand il se ferme. -->
 				<p class="hb-hint">{app?.name ?? id}</p>
+			{:else if vue?.floating}
+				<p class="hb-hint">{app?.name ?? id} is floating on top of your screen.</p>
+				<button class="hb-btn" onclick={ouvrir}>Bring it back here</button>
 			{:else if cachee}
 				<button class="hb-btn" onclick={ouvrir}>Back to {app?.name ?? id}</button>
 			{:else}
@@ -141,6 +144,8 @@
 	.zone {
 		min-height: 0;
 		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
 		align-items: center;
 		justify-content: center;
 	}

@@ -81,6 +81,21 @@ que les appels sur les ressources du hub dont l'app ouvre le type (et que
 son manifeste couvre) ; un fichier créé par `fs_write` est rangé dans le
 hub. Voir [hubs.md](hubs.md#les-apps-et-les-hubs-étape-3).
 
+### Flotter par-dessus le reste (facultatif)
+
+Une app qu'on veut garder sous les yeux (un minuteur, un lecteur) peut
+déclarer qu'elle sait **flotter** dans une petite fenêtre par-dessus tout,
+déplaçable et redimensionnable (bouton Float, Super+P) :
+
+```toml
+[pip]
+size = [300, 210]      # taille de départ, en pixels CSS (facultatif)
+min_size = [200, 140]  # taille minimale (facultatif)
+```
+
+Prévoir une mise en page qui reste lisible petite (tailles en `vmin`, par
+exemple). Voir [flottantes.md](flottantes.md).
+
 ## 2. Les adresses d'une fenêtre d'app
 
 | Adresse | Ce qu'elle fait |

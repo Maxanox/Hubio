@@ -15,6 +15,10 @@
 //! que le moteur recopie dans la fenêtre : l'accueil en plein écran, puis
 //! l'app du premier plan dans la zone que l'accueil lui réserve
 //! (`hubio://shell/viewport`), entre sa barre système et son basculeur.
+//!
+//! Une app qui sait flotter (table `[pip]`) a son propre tampon : elle peut
+//! être dessinée en même temps que l'app du premier plan, dans une petite
+//! fenêtre aux coins arrondis par-dessus le reste (voir [`super::floating`]).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -43,8 +47,9 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{Window, WindowId};
 
 use super::UiEngine;
+use super::floating::{self as pip, FloatPainter, Floating, GlRect};
 use crate::bridge::Bridge;
-use crate::session::{ViewCommand, Views};
+use crate::session::{FloatFrame, ViewCommand, Views};
 
 pub struct ServoEngine;
 
@@ -100,6 +105,8 @@ fn graphics_hint() -> &'static str {
 struct View {
     webview: WebView,
     context: Rc<OffscreenRenderingContext>,
+    /// Son propre tampon (une app qui sait flotter), pas le tampon commun.
+    own: bool,
 }
 
 /// Un rectangle de la fenêtre, en pixels physiques, origine en haut à gauche.
@@ -121,6 +128,52 @@ impl Area {
 
     fn size(&self) -> PhysicalSize<u32> {
         PhysicalSize::new(self.width.max(1), self.height.max(1))
+    }
+
+    /// Un rectangle de l'accueil (pixels CSS) en pixels de la fenêtre.
+    fn from_css(x: f64, y: f64, width: f64, height: f64) -> Self {
+        Area {
+            x: x.round() as i32,
+            y: y.round() as i32,
+            width: width.round().max(1.0) as u32,
+            height: height.round().max(1.0) as u32,
+        }
+    }
+
+    /// Le même rectangle en coordonnées OpenGL (origine en bas à gauche).
+    fn gl(&self, window_height: u32) -> GlRect {
+        GlRect {
+            x: self.x,
+            y: window_height as i32 - self.y - self.height as i32,
+            width: self.width as i32,
+            height: self.height as i32,
+        }
+    }
+}
+
+/// Une app qui flotte, en pixels de la fenêtre.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct FloatArea {
+    id: u64,
+    frame: Area,
+    content: Area,
+}
+
+impl FloatArea {
+    fn new(id: u64, f: FloatFrame) -> Self {
+        let c = f.content();
+        Self {
+            id,
+            frame: Area::from_css(f.x, f.y, f.width, f.height),
+            content: Area::from_css(c.x, c.y, c.width, c.height),
+        }
+    }
+
+    /// Le coin où l'on attrape pour redimensionner : à l'accueil.
+    fn in_grip(&self, p: DevicePoint) -> bool {
+        let grip = FloatFrame::GRIP as f32;
+        p.x >= (self.frame.x + self.frame.width as i32) as f32 - grip
+            && p.y >= (self.frame.y + self.frame.height as i32) as f32 - grip
     }
 }
 
@@ -161,6 +214,14 @@ struct State {
     views: Option<Arc<Views>>,
     /// L'app affichée au dernier tour, pour montrer et cacher les WebViews.
     shown: Cell<Option<u64>>,
+    /// Les apps qui flottent, de la plus basse à la plus haute.
+    floating: RefCell<Vec<FloatArea>>,
+    /// Les WebViews d'apps montrées au dernier tour (premier plan et
+    /// flottantes).
+    visible: RefCell<Vec<u64>>,
+    /// Le peintre des apps qui flottent, créé à la première ; `Err` s'il n'a
+    /// pas pu l'être (elles sont alors dessinées sans coins arrondis).
+    painter: RefCell<Option<Result<FloatPainter, ()>>>,
     /// La zone des apps appliquée au dernier tour.
     area: Cell<Option<Area>>,
     cursor: Cell<DevicePoint>,
@@ -207,7 +268,11 @@ impl State {
             .user_content_manager(content.clone())
             .delegate(Rc::new(delegate))
             .build();
-        View { webview, context }
+        View {
+            webview,
+            context,
+            own: false,
+        }
     }
 
     /// La zone des apps : celle que l'accueil a déclarée, bornée à la
@@ -281,17 +346,28 @@ impl State {
                         view: Some(view.id),
                         views: Some(Arc::clone(&views)),
                     };
-                    let context = self
-                        .apps_context
-                        .borrow_mut()
-                        .get_or_insert_with(|| {
-                            Rc::new(
-                                self.rendering_context
-                                    .offscreen_context(self.app_area().size()),
-                            )
-                        })
-                        .clone();
-                    let created = self.new_view(url, context, delegate);
+                    // Une app qui sait flotter a son propre tampon (elle
+                    // peut être visible en même temps qu'une autre) ; les
+                    // autres partagent le tampon commun.
+                    let own = view.pip.is_some();
+                    let context = if own {
+                        Rc::new(
+                            self.rendering_context
+                                .offscreen_context(self.app_area().size()),
+                        )
+                    } else {
+                        self.apps_context
+                            .borrow_mut()
+                            .get_or_insert_with(|| {
+                                Rc::new(
+                                    self.rendering_context
+                                        .offscreen_context(self.app_area().size()),
+                                )
+                            })
+                            .clone()
+                    };
+                    let mut created = self.new_view(url, context, delegate);
+                    created.own = own;
                     created.webview.hide();
                     self.apps.borrow_mut().push((view.id, created));
                 }
@@ -302,6 +378,7 @@ impl State {
                     if self.shown.get() == Some(id) {
                         self.shown.set(None);
                     }
+                    self.visible.borrow_mut().retain(|i| *i != id);
                 }
             }
         }
@@ -309,8 +386,9 @@ impl State {
         let area = self.app_area();
         if self.area.get() != Some(area) {
             self.area.set(Some(area));
-            // Redimensionne le tampon commun, donc toutes les apps.
-            if let Some((_, view)) = self.apps.borrow().first() {
+            // Redimensionne le tampon commun, donc toutes les apps qui le
+            // partagent.
+            if let Some((_, view)) = self.apps.borrow().iter().find(|(_, v)| !v.own) {
                 view.webview.resize(area.size());
             } else if let Some(context) = self.apps_context.borrow().as_ref() {
                 context.resize(area.size());
@@ -319,24 +397,63 @@ impl State {
         }
 
         let focused = self.focused_app();
-        if self.shown.get() != focused {
+        let floating: Vec<FloatArea> = views
+            .floating()
+            .into_iter()
+            .map(|(id, f)| FloatArea::new(id, f))
+            .collect();
+        {
+            // Chaque app qui a son tampon prend la taille de sa place : la
+            // zone des apps au premier plan, son cadre si elle flotte.
             let apps = self.apps.borrow();
             let find = |id| apps.iter().find(|(i, _)| *i == id).map(|(_, v)| v);
-            if let Some(old) = self.shown.get().and_then(find) {
-                old.webview.hide();
-                old.webview.set_focused(false);
+            let mut sized: Vec<(u64, Area)> = floating.iter().map(|f| (f.id, f.content)).collect();
+            sized.extend(focused.map(|id| (id, area)));
+            for (id, place) in sized {
+                if let Some(v) = find(id).filter(|v| v.own)
+                    && v.context.size() != place.size()
+                {
+                    v.webview.resize(place.size());
+                    changed = true;
+                }
             }
-            if let Some(new) = focused.and_then(find) {
-                new.webview.show();
-                new.webview.set_focused(true);
+
+            let wanted: Vec<u64> = focused
+                .into_iter()
+                .chain(floating.iter().map(|f| f.id))
+                .collect();
+            let mut visible = self.visible.borrow_mut();
+            for id in visible.iter().filter(|i| !wanted.contains(i)) {
+                if let Some(v) = find(*id) {
+                    v.webview.hide();
+                    v.webview.set_focused(false);
+                }
             }
-            if let Some(home) = self.home.borrow().as_ref() {
-                home.webview.set_focused(focused.is_none());
+            for id in wanted.iter().filter(|i| !visible.contains(i)) {
+                if let Some(v) = find(*id) {
+                    v.webview.show();
+                }
             }
-            self.shown.set(focused);
-            // Une autre app devant (ou la même, revenue) : le dernier clic ne
-            // dit plus rien, le clavier va à ce qui est devant.
-            self.clicked.set(None);
+            if self.shown.get() != focused {
+                if let Some(new) = focused.and_then(find) {
+                    new.webview.set_focused(true);
+                }
+                if let Some(home) = self.home.borrow().as_ref() {
+                    home.webview.set_focused(focused.is_none());
+                }
+                self.shown.set(focused);
+                // Une autre app devant (ou la même, revenue) : le dernier clic
+                // ne dit plus rien, le clavier va à ce qui est devant.
+                self.clicked.set(None);
+                changed = true;
+            }
+            if *visible != wanted {
+                *visible = wanted;
+                changed = true;
+            }
+        }
+        if *self.floating.borrow() != floating {
+            self.floating.replace(floating);
             changed = true;
         }
         if changed {
@@ -358,14 +475,27 @@ impl State {
             .get()
             .and_then(|id| apps.iter().find(|(i, _)| *i == id))
             .map(|(_, v)| v);
+        let floating = self.floating.borrow();
+        let find = |id: u64| apps.iter().find(|(i, _)| *i == id).map(|(_, v)| v);
         if let Some(home) = home.as_ref() {
             home.webview.paint();
         }
         if let Some(app) = app {
             app.webview.paint();
         }
+        for f in floating.iter() {
+            if let Some(v) = find(f.id) {
+                v.webview.paint();
+            }
+        }
         self.rendering_context.prepare_for_rendering();
         let gl = self.rendering_context.glow_gl_api();
+        let target = pip::Target {
+            framebuffer: pip::bound_framebuffer(&gl),
+            width: size.width as i32,
+            height: size.height as i32,
+            scale: 1.0,
+        };
         let blit = |view: &View, area: Area| {
             if let Some(callback) = view.context.render_to_parent_callback() {
                 // OpenGL compte les lignes depuis le bas de la fenêtre.
@@ -390,8 +520,39 @@ impl State {
                 },
             );
         }
+        // Les apps qui flottent : le cadre que l'accueil leur dessine est
+        // gardé avant que l'app du premier plan ne le recouvre.
+        let shapes: Vec<Floating> = floating
+            .iter()
+            .map(|f| Floating {
+                frame: f.frame.gl(size.height),
+                content: f.content.gl(size.height),
+                radius: FloatFrame::RADIUS as f32,
+                grip: FloatFrame::GRIP as f32,
+            })
+            .collect();
+        let mut painter = self.painter.borrow_mut();
+        if !shapes.is_empty() && painter.is_none() {
+            *painter = Some(FloatPainter::new(&gl).map_err(|e| {
+                eprintln!("hubio-shell: floating windows drawn without rounded corners: {e}");
+            }));
+        }
+        let painter = painter.as_mut().and_then(|p| p.as_mut().ok());
+        let mut painter = painter;
+        if let Some(p) = painter.as_deref_mut() {
+            p.capture_frames(&gl, target, &shapes);
+        }
         if let Some(app) = app {
             blit(app, self.area.get().unwrap_or_else(|| self.app_area()));
+        }
+        for (index, (f, shape)) in floating.iter().zip(&shapes).enumerate() {
+            let Some(view) = find(f.id) else {
+                continue;
+            };
+            match painter.as_deref_mut() {
+                Some(p) => p.draw(&gl, target, index, shape, || blit(view, f.content)),
+                None => blit(view, f.content),
+            }
         }
         self.rendering_context.present();
     }
@@ -427,6 +588,19 @@ impl State {
     /// La page sous le point `p` (en pixels de la fenêtre), et le point dans
     /// cette page.
     fn target_at(&self, p: DevicePoint) -> (Target, DevicePoint) {
+        // Les apps qui flottent, de la plus haute à la plus basse : leur
+        // barre, leur bord et leur poignée sont à l'accueil.
+        for f in self.floating.borrow().iter().rev() {
+            if f.frame.contains(p) {
+                if f.content.contains(p) && !f.in_grip(p) {
+                    return (
+                        Target::App(f.id),
+                        DevicePoint::new(p.x - f.content.x as f32, p.y - f.content.y as f32),
+                    );
+                }
+                return (Target::Home, p);
+            }
+        }
         if let Some(id) = self.shown.get() {
             let area = self.area.get().unwrap_or_else(|| self.app_area());
             if area.contains(p) {
@@ -443,8 +617,14 @@ impl State {
     fn point_in(&self, target: Target, p: DevicePoint) -> DevicePoint {
         match target {
             Target::Home => p,
-            Target::App(_) => {
-                let area = self.area.get().unwrap_or_else(|| self.app_area());
+            Target::App(id) => {
+                let area = self
+                    .floating
+                    .borrow()
+                    .iter()
+                    .find(|f| f.id == id)
+                    .map(|f| f.content)
+                    .unwrap_or_else(|| self.area.get().unwrap_or_else(|| self.app_area()));
                 DevicePoint::new(p.x - area.x as f32, p.y - area.y as f32)
             }
         }
@@ -496,6 +676,8 @@ impl State {
             Some(Views::next)
         } else if (ctrl_alt && letter == "w") || (m.super_key() && letter == "q") {
             Some(Views::close_focused)
+        } else if (ctrl_alt && letter == "p") || (m.super_key() && letter == "p") {
+            Some(Views::toggle_float)
         } else {
             None
         };
@@ -955,6 +1137,9 @@ impl ApplicationHandler<WakerEvent> for App {
             views: views.clone(),
             apps_context: RefCell::new(None),
             shown: Cell::new(None),
+            floating: RefCell::new(Vec::new()),
+            visible: RefCell::new(Vec::new()),
+            painter: RefCell::new(None),
             area: Cell::new(None),
             cursor: Cell::new(DevicePoint::new(0.0, 0.0)),
             grab: Cell::new(None),
@@ -993,6 +1178,7 @@ impl ApplicationHandler<WakerEvent> for App {
             // pour que Servo soit détruit (et arrêté proprement) avant la sortie.
             // Sans ça, mozjs plante à la fin du processus.
             if let App::Running(state) = std::mem::replace(self, App::Closed) {
+                state.painter.borrow_mut().take();
                 state.apps.borrow_mut().clear();
                 state.home.borrow_mut().take();
                 state.apps_context.borrow_mut().take();
