@@ -2342,13 +2342,19 @@ mod tests {
                 .is_file()
         );
         let hub = core.hub("maths-courses").unwrap();
+        // Pas une « note de hub » : la note porte l'étiquette du hub, et le
+        // hub reçoit la vue Notes qui la montre.
         assert!(
-            hub.members
+            hub.notes
                 .iter()
-                .any(|m| m.kind == crate::protocol::MemberKind::Note
-                    && m.target == "~/Documents/Notes/Riemann hypothesis.md"),
+                .any(|n| n.path == "~/Documents/Notes/Riemann hypothesis.md"),
             "{:?}",
-            hub.members
+            hub.notes
+        );
+        assert!(
+            hub.members.iter().any(
+                |m| m.kind == crate::protocol::MemberKind::App && m.target == "org.hubio.notes"
+            )
         );
         // Écrire seulement ne rend pas la tâche privée : le nuage reste
         // possible si l'utilisateur le préfère.
@@ -2378,7 +2384,7 @@ mod tests {
                 .join("Documents/Notes/Riemann hypothesis.md")
                 .exists()
         );
-        assert!(core.hub("maths-courses").unwrap().members.is_empty());
+        assert!(core.hub("maths-courses").unwrap().notes.is_empty());
     }
 
     /// Hubio crée, modifie et supprime un agent : chaque fois l'accord de

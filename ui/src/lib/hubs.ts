@@ -45,6 +45,7 @@ export interface HubSummary {
 	created_ms: number;
 	updated_ms: number;
 	members: number;
+	notes?: number;
 	tasks: number;
 	live_tasks: number;
 	grants: number;
@@ -61,6 +62,9 @@ export interface Hub {
 	created_by: string;
 	members: Member[];
 	grants: HubGrant[];
+	/** Les notes qui portent l'étiquette du hub (pas des membres : la vue
+	 *  Notes du hub les montre ; une note peut être dans plusieurs hubs). */
+	notes?: { path: string; added_ms: number; added_by: string }[];
 	/** Absente : l'interface propose un gabarit (`gabarit`). */
 	blocks?: HubBlock[];
 	agent_written?: boolean;

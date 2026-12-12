@@ -1408,6 +1408,9 @@ impl Core {
             Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
             Request::AppHub { app, hub } => Response::ok(self.app_hub(&app, &hub)?),
             Request::AppHubs { app } => Response::ok(self.app_hubs(&app)?),
+            Request::AppUntagNote { app, hub, path } => {
+                Response::ok(self.app_untag_note(&app, &hub, &path)?)
+            }
             Request::ListHubs { archived } => Response::ok(self.list_hubs(archived)),
             Request::GetHub { id } => Response::ok(self.get_hub(&id)?),
             Request::ClearConversation { hub } => {

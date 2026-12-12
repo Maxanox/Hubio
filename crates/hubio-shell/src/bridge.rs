@@ -474,6 +474,7 @@ impl Bridge {
                 return match path {
                     "hub" => app_hub(core.as_ref(), own, hub.as_deref()),
                     "hubs" => app_hubs(core.as_ref(), own),
+                    "untag" => app_untag(core.as_ref(), own, hub.as_deref(), query),
                     "content-box" => content_box(view.as_ref(), query),
                     _ => app_system(core.as_ref(), own, path),
                 };
@@ -1137,6 +1138,31 @@ fn app_hubs(core: Option<&Arc<Mutex<CoreLink>>>, app: &str) -> BridgeResponse {
         return BridgeResponse::error(503, "core unreachable: this window has no data");
     };
     match serde_json::from_value(json!({"method": "app_hubs", "params": {"app": app}})) {
+        Ok(request) => call(core, request),
+        Err(e) => BridgeResponse::error(400, format!("invalid request: {e}")),
+    }
+}
+
+/// `hubio://system/untag?path=<~/…>` : pour une app ouverte comme vue d'un
+/// hub, retirer l'étiquette du hub d'une note (le hub vient du pont).
+fn app_untag(
+    core: Option<&Arc<Mutex<CoreLink>>>,
+    app: &str,
+    hub: Option<&str>,
+    query: &str,
+) -> BridgeResponse {
+    let Some(hub) = hub else {
+        return BridgeResponse::error(409, "this app is not open in a hub");
+    };
+    let Some(path) = query_param(query, "path") else {
+        return BridgeResponse::error(400, "path is missing");
+    };
+    let Some(core) = core else {
+        return BridgeResponse::error(503, "core unreachable: this window has no data");
+    };
+    match serde_json::from_value(
+        json!({"method": "app_untag_note", "params": {"app": app, "hub": hub, "path": path}}),
+    ) {
         Ok(request) => call(core, request),
         Err(e) => BridgeResponse::error(400, format!("invalid request: {e}")),
     }

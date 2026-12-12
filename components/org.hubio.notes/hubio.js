@@ -47,6 +47,14 @@ window.hubio = {
     return answer.result;
   },
 
+  /** Vue d'un hub : la note `path` perd l'étiquette du hub (le fichier
+   *  reste, et ses autres étiquettes aussi). */
+  async untag(path) {
+    const answer = await (await fetch(`hubio://system/untag?path=${encodeURIComponent(path)}`)).json();
+    if (!answer.ok) throw new Error(answer.error || "unknown error");
+    return answer.result;
+  },
+
   /** Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de
    *  la vue) : il y centre sa barre d'intention. Sans effet si l'app n'est
    *  pas ouverte depuis l'accueil. */

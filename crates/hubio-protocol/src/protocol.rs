@@ -555,6 +555,13 @@ pub enum Request {
     AppHubs {
         app: ComponentId,
     },
+    /// Pour le pont d'une app ouverte comme vue d'un hub (qui ouvre les
+    /// notes) : retirer l'étiquette du hub d'une note (rien n'est effacé).
+    AppUntagNote {
+        app: ComponentId,
+        hub: String,
+        path: String,
+    },
     /// Tous les composants (apps, agents, services) avec leur origine, leur
     /// état et ce qu'ils fournissent, plus l'état des services du système.
     ComponentsOverview,
@@ -803,6 +810,7 @@ impl Request {
             Request::AppTasks { .. } => "app_tasks",
             Request::AppHub { .. } => "app_hub",
             Request::AppHubs { .. } => "app_hubs",
+            Request::AppUntagNote { .. } => "app_untag_note",
             Request::GetSettings => "get_settings",
             Request::SetSettings { .. } => "set_settings",
             Request::TestCloud => "test_cloud",
@@ -871,6 +879,7 @@ impl Request {
             | Request::AppTasks { .. }
             | Request::AppHub { .. }
             | Request::AppHubs { .. }
+            | Request::AppUntagNote { .. }
             | Request::GetSettings
             | Request::SetSettings { .. }
             | Request::TestCloud

@@ -81,7 +81,7 @@
 
 	const titre = $derived.by(() => {
 		if (m) return memberName(m, nameOf);
-		return { resources: 'Files and notes', threads: 'Threads', agents: 'Agents', apps: 'Apps' }[
+		return { resources: 'Files', threads: 'Threads', agents: 'Agents', apps: 'Apps' }[
 			block.kind as 'resources' | 'threads' | 'agents' | 'apps'
 		];
 	});
@@ -224,7 +224,7 @@
 			</p>
 		{:else if block.kind === 'resources'}
 			{#if ressources.length === 0}
-				<p class="hb-hint">No files or notes. Add them with + at the top.</p>
+				<p class="hb-hint">No files. Add them with + at the top.</p>
 			{/if}
 			<ul class="liste">
 				{#each ressources as r (r.kind + r.target)}
