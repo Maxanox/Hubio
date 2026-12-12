@@ -17,7 +17,9 @@ capabilities = [
   "fs:~/Documents/Notes:write",
   # Ouvrir ce que Hubio lui désigne par un identifiant du catalogue
   # (`os_open`), y compris un fichier téléchargé que Hubio ne lit pas
-  # lui-même : le thread devient alors non fiable à sa place.
+  # lui-même : le thread devient alors non fiable (et privé) à sa place.
+  # `fs:~/Downloads:read` vaut aussi pour `fs_read` : tout téléchargement,
+  # pas seulement celui que Hubio désigne.
   "os:*:open",
   "fs:~/Downloads:read",
   "model:local:invoke",

@@ -97,7 +97,7 @@ déclarés dans `crates/hubio-tools/src/os.rs` et exécutés par le cœur
 | `os_related {id, rel, kinds}` | `os:*:read` | Suivre les liens d'une chose |
 | `os_open {id}` | `os:*:open`, plus le droit de lire ce qui est ouvert | Lire une note, un fichier, un hub, les échanges d'un thread, la fiche d'un composant |
 
-Chaque chose est rendue avec un **identifiant opaque** (`id` : `x` et douze
+Chaque chose est rendue avec un **identifiant opaque** (`id` : `x` et seize
 chiffres hexadécimaux, tirés de sa référence : stable, et il ne dit rien du
 nom). Dans une réponse, `<Item id="x…"/>` devient une pastille : c'est
 l'interface qui retrouve le nom, auprès du cœur.
@@ -126,12 +126,22 @@ thread. Donc :
 - Dans les conversations, la réponse d'une tâche non fiable (ou dont
   l'étiquette a été levée) n'est pas rendue, comme dans `hub_history` ; une
   réponse privée rend privée la tâche qui cherche.
-- Un hub où un agent a rangé des choses ne s'ouvre pas en entier pour un
-  orchestrateur : `os_search {hub}` le liste sans risque.
+- Un hub s'ouvre par le catalogue (ses liens, chaque chose passée par la
+  même règle), jamais par `get_hub`, qui rendrait les chemins. Un dossier
+  ne rend pas les noms de ses fichiers. Un lien symbolique (le fichier ou
+  un dossier de son chemin) ne s'ouvre pas : il mènerait ailleurs que là où
+  les droits et les étiquettes ont été jugés. `os_open` ne se met pas dans
+  un plan (ses droits dépendent de ce que l'identifiant désigne).
+- Ce qui n'est pas fiable et n'est ni un fichier ni une note (un thread, un
+  hub, un composant) n'a pas de lecteur : Hubio le cite, l'utilisateur
+  l'ouvre.
 
-Le nom d'un hub est fiable s'il vient de l'utilisateur ou de Hubio (ce que
-Hubio écrit, l'utilisateur l'a demandé ou approuvé) : champ `agent_named`
-du hub.
+Le nom d'un hub est fiable s'il vient de l'utilisateur, ou de Hubio dans
+une tâche fiable (ce qu'il écrit alors, l'utilisateur l'a demandé ou
+approuvé) : champ `agent_named` du hub ; un hub d'avant ce champ suit
+`agent_written`, jusqu'à ce que l'utilisateur le renomme. Le nom d'un
+fichier rangé par un agent n'est fiable que si le fichier existe (sinon
+c'est du texte libre).
 
 ## Pas encore
 

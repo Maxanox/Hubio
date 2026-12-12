@@ -51,7 +51,7 @@ fn check_kinds(kinds: &[String]) -> Result<(), ToolError> {
 }
 
 /// Un identifiant du catalogue : l'identifiant opaque qu'il rend (`x` et
-/// douze chiffres hexadécimaux), ou une référence `kind:key` (`hub:maths`).
+/// seize chiffres hexadécimaux), ou une référence `kind:key` (`hub:maths`).
 fn check_id(id: &str) -> Result<(), ToolError> {
     if id.trim().is_empty() || id.len() > 600 {
         return Err(ToolError::Invalid(
@@ -230,7 +230,7 @@ mod tests {
             ["os:*:read"]
         );
         assert_eq!(
-            caps(&OsRelated, json!({"id": "x0123456789ab"})),
+            caps(&OsRelated, json!({"id": "x0123456789abcdef"})),
             ["os:*:read"]
         );
         assert_eq!(caps(&OsOpen, json!({"id": "hub:maths"})), ["os:*:open"]);

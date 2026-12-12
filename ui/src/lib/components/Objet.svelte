@@ -45,13 +45,23 @@
 	let chose = $state<OsItem | undefined>();
 	let cherchee = $state(false);
 	$effect(() => {
-		if (objet.tag !== 'Item' || !objet.id) return;
+		if (objet.tag !== 'Item') return;
 		const id = objet.id;
+		// Seulement l'identifiant opaque du catalogue : une référence en
+		// clair (`file:~/…`) ferait dire à la pastille ce que l'agent veut.
+		if (!/^x[0-9a-f]{16}$/.test(id)) {
+			cherchee = true;
+			return;
+		}
 		let p = trouvees.get(id);
 		if (!p) {
 			p = core.osRelated(id, { limit: 1 }).then(
 				(r) => r.item,
-				() => undefined
+				() => {
+					// Un échec n'est pas gardé : la prochaine pastille réessaie.
+					trouvees.delete(id);
+					return undefined;
+				}
 			);
 			trouvees.set(id, p);
 		}
@@ -97,7 +107,7 @@
 		</span>
 	{:else if cherchee}
 		<!-- Plus rien sous cet identifiant : le nom donné, s'il y en a un. -->
-		{objet.label}
+		{objet.label || 'an item that is no longer there'}
 	{:else}
 		<span class="hb-object inerte"><span>…</span></span>
 	{/if}

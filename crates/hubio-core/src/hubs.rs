@@ -171,11 +171,12 @@ pub struct Hub {
     /// qu'il contient est alors rendu aux agents comme non fiable.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent_written: bool,
-    /// Un agent autre que Hubio a choisi son nom ou sa description. Ce
-    /// que Hubio écrit, l'utilisateur l'a demandé ou approuvé : comme la
-    /// demande qu'il confie à un thread. Absent (un hub d'avant ce champ) :
-    /// d'après qui l'a créé. Le catalogue ne rend pas à un agent le nom
-    /// d'un tel hub (`catalog.rs`).
+    /// Un agent autre que Hubio a choisi son nom ou sa description, ou
+    /// Hubio dans une tâche non fiable. Ce que Hubio écrit sinon,
+    /// l'utilisateur l'a demandé ou approuvé : comme la demande qu'il confie
+    /// à un thread. Absent (un hub d'avant ce champ) : comme
+    /// `agent_written`. Le catalogue ne rend pas à un agent le nom d'un tel
+    /// hub (`catalog.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_named: Option<bool>,
 }
@@ -188,8 +189,7 @@ fn speaks_for_user(actor: &str) -> bool {
 impl Hub {
     /// Le nom ou la description viennent-ils d'un agent autre que Hubio ?
     pub fn named_by_agent(&self) -> bool {
-        self.agent_named
-            .unwrap_or_else(|| !speaks_for_user(&self.created_by))
+        self.agent_named.unwrap_or(self.agent_written)
     }
 }
 
@@ -637,6 +637,14 @@ impl Core {
             }
             if !speaks_for_user(actor) && (name.is_some() || description.is_some()) {
                 c.agent_named = Some(true);
+            }
+            // L'utilisateur le renomme : le nom est le sien (la description
+            // aussi, s'il la donne ou s'il n'y en a pas).
+            if actor == "user"
+                && name.is_some()
+                && (description.is_some() || c.description.is_empty())
+            {
+                c.agent_named = Some(false);
             }
             Ok(())
         })?;
@@ -1645,6 +1653,9 @@ impl Core {
         let actor = caller.to_string();
         let invalid = |e: anyhow::Error| ToolError::Invalid(format!("{e:#}"));
         let mut labels = Labels::default();
+        // Une tâche non fiable (un réveil par un thread qui l'est) : ce
+        // qu'elle nomme n'est pas fiable non plus, même approuvé.
+        let tainted = self.task(task).is_ok_and(|t| t.labels.untrusted);
         let out = match name {
             tools::LIST_TOOL => {
                 tools::NoArgs::parse(args)?;
@@ -1663,8 +1674,17 @@ impl Core {
             }
             tools::CREATE_TOOL => {
                 let a = tools::CreateArgs::parse(args)?;
-                self.create_hub(&actor, &a.name, &a.description)
-                    .map_err(invalid)?
+                let out = self
+                    .create_hub(&actor, &a.name, &a.description)
+                    .map_err(invalid)?;
+                if let Some(id) = out["id"].as_str().filter(|_| tainted) {
+                    self.change_hub(id, |c| {
+                        c.agent_named = Some(true);
+                        Ok(())
+                    })
+                    .map_err(invalid)?;
+                }
+                out
             }
             tools::UPDATE_TOOL => {
                 let a = tools::UpdateArgs::parse(args)?;
@@ -1682,8 +1702,19 @@ impl Core {
                             .map_err(|e| ToolError::Invalid(format!("blocks: {e}")))
                     })
                     .transpose()?;
-                self.update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
-                    .map_err(invalid)?
+                let renamed = a.name.is_some() || a.description.is_some();
+                let hub = a.hub.clone();
+                let out = self
+                    .update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
+                    .map_err(invalid)?;
+                if tainted && renamed {
+                    self.change_hub(&hub, |c| {
+                        c.agent_named = Some(true);
+                        Ok(())
+                    })
+                    .map_err(invalid)?;
+                }
+                out
             }
             tools::ADD_TOOL | tools::REMOVE_TOOL => {
                 let a = tools::MemberArgs::parse(args)?;

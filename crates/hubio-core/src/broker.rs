@@ -825,6 +825,13 @@ impl Core {
                     step.tool
                 )));
             }
+            // Ses droits dépendent de ce que l'identifiant désigne : le cœur
+            // les calcule à l'appel, pas dans un plan.
+            if step.tool == hubio_tools::os::OPEN_TOOL {
+                return Err(ToolError::Invalid(format!(
+                    "step {n}: os_open can't be part of a plan: call it directly"
+                )));
+            }
             self.broker
                 .registry
                 .validate(&step.tool, &step.arguments)

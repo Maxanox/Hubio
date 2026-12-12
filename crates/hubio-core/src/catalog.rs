@@ -106,16 +106,16 @@ fn hash_of<T: Hash>(v: &T) -> u64 {
 }
 
 /// L'identifiant opaque d'une chose, pour les agents : stable (il ne dépend
-/// que de la référence), et il ne dit rien du nom. Douze chiffres
+/// que de la référence), et il ne dit rien du nom. Seize chiffres
 /// hexadécimaux ne portent pas une consigne.
 pub(crate) fn handle_of(reference: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(reference.as_bytes());
-    format!("x{}", &hex::encode(digest)[..12])
+    format!("x{}", &hex::encode(digest)[..16])
 }
 
 fn is_handle(id: &str) -> bool {
-    id.len() == 13 && id.starts_with('x') && id[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    id.len() == 17 && id.starts_with('x') && id[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn clip(s: &str, max: usize) -> String {
@@ -725,16 +725,25 @@ impl Core {
             author: by.to_owned(),
             origin: "user",
             private: labels.private,
-            // Le nom d'un fichier vaut ce que vaut son chemin : téléchargé,
-            // ou écrit par une tâche non fiable (`labels.written`), il
-            // n'est pas de l'utilisateur. Qui l'a rangé dans un hub n'a pas
-            // choisi son nom.
-            untrusted: labels.untrusted,
+            // Le nom d'un fichier qui existe vaut ce que vaut son chemin :
+            // téléchargé, ou écrit par une tâche non fiable
+            // (`labels.written`), il n'est pas de l'utilisateur ; qui l'a
+            // rangé dans un hub n'a pas choisi son nom. Un chemin qui
+            // n'existe pas est du texte libre de celui qui l'a rangé.
+            untrusted: labels.untrusted || (by != "user" && !self.path_exists(path)),
             scope: path.to_owned(),
             created_ms: ts,
             updated_ms: ts,
             ..Item::default()
         }
+    }
+
+    fn path_exists(&self, path: &str) -> bool {
+        self.home_dir.as_ref().is_some_and(|h| {
+            h.join(path.trim_start_matches("~/"))
+                .symlink_metadata()
+                .is_ok()
+        })
     }
 
     /// Le premier et le dernier événement d'une tâche.
@@ -820,14 +829,25 @@ impl Core {
         let hub = match &filter.hub {
             // Le hub par son identifiant, ou par l'identifiant opaque que le
             // catalogue rend à un agent.
-            Some(h) => match self.index.entity_id(&if is_handle(h) {
-                h.clone()
-            } else {
-                format!("hub:{h}")
-            })? {
-                Some(id) => Some(id),
-                None => anyhow::bail!("unknown hub: {h}"),
-            },
+            Some(h) => {
+                let by_slug = self.index.entity_id(&format!("hub:{h}"))?;
+                let found = match by_slug {
+                    Some(id) => Some(id),
+                    None if is_handle(h) => self.index.entity_id(h)?,
+                    None => None,
+                };
+                let is_hub = |index: &mut SearchIndex, id: i64| -> anyhow::Result<bool> {
+                    Ok(index.conn()?.query_row(
+                        "SELECT kind = 'hub' FROM entity WHERE id = ?1",
+                        [id],
+                        |r| r.get(0),
+                    )?)
+                };
+                match found {
+                    Some(id) if is_hub(&mut self.index, id)? => Some(id),
+                    _ => anyhow::bail!("unknown hub: {h}"),
+                }
+            }
             None => None,
         };
         let kinds = kinds_sql(&filter.kinds);
