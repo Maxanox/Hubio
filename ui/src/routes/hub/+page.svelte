@@ -36,6 +36,7 @@
 		hubViewer,
 		memberApp,
 		memberKey,
+		tagged,
 		memberName,
 		noteLines,
 		pendingOf,
@@ -166,7 +167,7 @@
 	async function lireApercus(force = false) {
 		if (!hub || (!force && Date.now() - dernierApercu < 5000)) return;
 		dernierApercu = Date.now();
-		const montres = hub.members.filter(
+		const montres = [...hub.members, ...tagged(hub)].filter(
 			(m) =>
 				(m.kind === 'file' || m.kind === 'note') &&
 				(blocks.some((b) => sameMember(b.member, m)) ||
@@ -318,7 +319,7 @@
 			kind === 'member'
 				? (() => {
 						const [mk, ...t] = reste.join(':').split('|');
-						return { kind: 'member', member: { kind: mk as HubMember['kind'], target: t.join('|') }, size: 'small' };
+						return { kind: 'member', member: { kind: mk as HubMember['kind'], target: t.join('|') }, size: mk === 'note' ? 'tall' : 'small' };
 					})()
 				: { kind: kind as BlockKind, size: 'small' };
 		ranger([...blocks, block]);
@@ -339,8 +340,19 @@
 
 	// ---- Onglets et apps ------------------------------------------------------
 
+	// Une note étiquetée s'ouvre aussi comme un onglet (depuis son bloc),
+	// le temps qu'on la regarde.
 	const membreOnglet = $derived(
-		tab.kind === 'member' ? hub?.members.find((m) => memberKey(m) === (tab as { key: string }).key) : undefined
+		tab.kind === 'member' && hub
+			? [...hub.members, ...tagged(hub)].find((m) => memberKey(m) === (tab as { key: string }).key)
+			: undefined
+	);
+	const onglets = $derived(
+		hub
+			? membreOnglet?.kind === 'note' && !hub.members.some((m) => sameMember(m, membreOnglet))
+				? [...hub.members, { ...membreOnglet, added_ms: 0, added_by: 'user' }]
+				: hub.members
+			: []
 	);
 	/** L'app affichée dans la zone, si l'onglet en ouvre une, et où : une app
 	 *  qui sait servir de vue dans un hub s'ouvre dans ce hub (droits réduits
@@ -480,7 +492,7 @@
 		for (const w of windows) {
 			if (w.hub !== id) continue;
 			const reste = w.open
-				? hub.members.some((m) => m.target === w.open)
+				? [...hub.members, ...tagged(hub)].some((m) => m.target === w.open)
 				: hub.members.some((m) => m.kind === 'app' && m.target === w.app_id);
 			if (!reste) shell.close(w.id).catch(() => {});
 		}
@@ -578,10 +590,12 @@
 	/** Ce que « Ajouter un bloc » propose : les sortes, puis chaque membre. */
 	const choixBlocs = $derived([
 		['threads', 'Threads'],
-		['resources', 'Files and notes'],
+		['resources', 'Files'],
 		['apps', 'Apps'],
 		['agents', 'Agents'],
-		...(hub?.members ?? []).map((m) => [`member:${m.kind}|${m.target}`, memberName(m, nom)])
+		...(hub?.members ?? []).map((m) => [`member:${m.kind}|${m.target}`, memberName(m, nom)]),
+		// Une note étiquetée, montrée en entier dans son bloc.
+		...(hub ? tagged(hub) : []).map((m) => [`member:note|${m.target}`, `Note · ${memberName(m, nom)}`])
 	]);
 
 	function decrire(e: AuditEntry): string {
@@ -662,7 +676,7 @@
 	{:else if hub}
 		<HubTabs
 			{tab}
-			members={hub.members}
+			members={onglets}
 			{components}
 			threads={parts.threads.length}
 			waiting={enAttente.length}

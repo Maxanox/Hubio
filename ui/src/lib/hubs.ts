@@ -174,16 +174,21 @@ export const sameMember = (a?: HubMember, b?: HubMember) =>
 
 export const memberKey = (m: HubMember) => `${m.kind}:${m.target}`;
 
+/** Les notes étiquetées par le hub, vues comme des membres `note` (pour
+ *  les blocs et l'ouverture ; elles n'ont pas d'onglet à elles). */
+export const tagged = (hub: Hub): HubMember[] =>
+	(hub.notes ?? []).map((n) => ({ kind: 'note', target: n.path }));
+
 /** Les ressources : ce qui a un onglet (pas les agents, qui travaillent). */
 export const isResource = (m: HubMember) => m.kind !== 'agent';
 
 /**
  * Le gabarit de la vue d'ensemble, quand personne ne l'a encore rangée :
- * un bloc par fichier ou note (trois au plus, sinon une liste), les threads,
+ * un bloc par fichier ou note étiquetée (trois au plus, sinon une liste), les threads,
  * puis les apps et les agents s'il y en a.
  */
 export function gabarit(hub: Hub): HubBlock[] {
-	const fichiers = hub.members.filter((m) => m.kind === 'file' || m.kind === 'note');
+	const fichiers = [...tagged(hub), ...hub.members.filter((m) => m.kind === 'file')];
 	const apps = hub.members.filter((m) => m.kind === 'app' || m.kind === 'view');
 	const agents = hub.members.filter((m) => m.kind === 'agent');
 	const blocks: HubBlock[] = [];

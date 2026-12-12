@@ -23,6 +23,7 @@
 	import { ink } from '#lib/palette.js';
 	import AppIcon from '../home/AppIcon.svelte';
 	import AccordRow from './AccordRow.svelte';
+	import Reponse from '../Reponse.svelte';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import FolderIcon from '@lucide/svelte/icons/folder';
@@ -195,11 +196,19 @@
 				{#if preview.text.trim() === ''}
 					<p class="hb-hint">Empty for now.</p>
 				{/if}
-				<div class="note">
-					{#each noteLines(preview.text, lignes) as l, i (i)}
-						<p class={[l.titre && 'sous-titre']}>{l.texte}</p>
-					{/each}
-				</div>
+				{#if m.kind === 'note'}
+					<!-- La note rendue comme dans Notes (Markdown, formules) ; un
+					     clic l'ouvre dans la vue Notes du hub. -->
+					<button class="note-md" onclick={() => m && onopen(m)} title="Open in Notes">
+						<Reponse texte={preview.text} />
+					</button>
+				{:else}
+					<div class="note">
+						{#each noteLines(preview.text, lignes) as l, i (i)}
+							<p class={[l.titre && 'sous-titre']}>{l.texte}</p>
+						{/each}
+					</div>
+				{/if}
 			{:else}
 				<p class="hb-hint">{taille(preview.size ?? 0)} · modified {quand(preview.modified_ms, now)}</p>
 			{/if}
@@ -211,6 +220,23 @@
 					<span class="hb-hint">Open in this hub</span>
 				</span>
 			</button>
+			{#if m.target === 'org.hubio.notes' && (hub.notes ?? []).length > 0}
+				<!-- Les notes étiquetées par le hub : chacune s'ouvre dans Notes. -->
+				<ul class="liste">
+					{#each (hub.notes ?? []).slice(0, lignes) as note (note.path)}
+						{@const nm = { kind: 'note' as const, target: note.path }}
+						<li>
+							<button class="ligne lien-ligne" onclick={() => onopen(nm)}>
+								<StickyNoteIcon class="size-3.5" color={ink.faint} data-n={n()} />
+								<span class="nom">{memberName(nm, nameOf)}</span>
+							</button>
+						</li>
+					{/each}
+				</ul>
+				{#if (hub.notes ?? []).length > lignes}
+					<p class="hb-hint">and {(hub.notes ?? []).length - lignes} more</p>
+				{/if}
+			{/if}
 		{:else if m && m.kind === 'agent'}
 			{@const siens = threads.filter((t) => t.agent === m?.target)}
 			<p class="hb-text">
@@ -450,6 +476,56 @@
 	.note .sous-titre {
 		margin-top: 0.25rem;
 		font-weight: 600;
+		color: var(--hb-text);
+	}
+	.note-md {
+		display: block;
+		width: 100%;
+		max-height: 100%;
+		overflow: hidden;
+		padding: 0;
+		border: 0;
+		background: none;
+		text-align: left;
+		font-family: inherit;
+		color: inherit;
+		cursor: pointer;
+	}
+	.note-md :global(.reponse-md) {
+		font-size: var(--hb-text-sm);
+		line-height: 1.5;
+	}
+	/* Des titres à l'échelle d'un bloc, pas d'une page. */
+	.note-md :global(h1) {
+		margin: 0 0 0.5rem !important;
+		font-size: var(--hb-text-md) !important;
+		font-weight: 600 !important;
+		line-height: 1.35 !important;
+	}
+	.note-md :global(h2),
+	.note-md :global(h3),
+	.note-md :global(h4) {
+		margin: 0.75rem 0 0.25rem !important;
+		font-size: var(--hb-text-sm) !important;
+		font-weight: 600 !important;
+		line-height: 1.4 !important;
+	}
+	.note-md :global(p),
+	.note-md :global(ul),
+	.note-md :global(ol) {
+		margin-top: 0.25rem !important;
+		margin-bottom: 0.25rem !important;
+	}
+	.lien-ligne {
+		width: 100%;
+		border: 0;
+		background: none;
+		font-family: inherit;
+		color: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.lien-ligne:hover .nom {
 		color: var(--hb-text);
 	}
 	.ouvrir {

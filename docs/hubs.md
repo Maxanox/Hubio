@@ -172,8 +172,8 @@ Un bloc : `{"kind", "member"?, "size"}`.
 
 | `kind` | Ce qu'il montre |
 |---|---|
-| `member` | Un membre du hub (`member` obligatoire) : le début d'une note, le contenu d'un dossier, une app ou une vue à ouvrir, ce qu'un agent fait ici |
-| `resources` | Les fichiers et notes du hub |
+| `member` | Un membre du hub (`member` obligatoire) : le contenu d'un dossier, une app ou une vue à ouvrir (le bloc de Notes liste les notes étiquetées), ce qu'un agent fait ici ; ou une note étiquetée (`{kind: "note"}`), rendue comme dans Notes (Markdown, formules), qui part avec son étiquette |
+| `resources` | Les fichiers du hub |
 | `threads` | Les threads du hub et leur état |
 | `agents` | Les agents du hub et ceux qui y travaillent |
 | `apps` | Les apps et vues du hub |
