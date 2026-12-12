@@ -340,6 +340,18 @@ avant le prototype ».
     un contenu injecté peut pousser l'agent à renvoyer un message ; seul le
     texte de l'utilisateur passe à Hubio, sans étiquettes, mais il peut
     arriver hors de son contexte. Voir [accueil.md](accueil.md).
+29. **Les apps qui flottent** (demandé par Maxence le 12 décembre 2026 :
+    « certaines apps peuvent rester ouvertes picture-in-picture like »,
+    puis « je veux des coins arrondis »). Seule une app qui le déclare
+    (table `[pip]` de son manifeste, taille de départ et minimale) peut
+    flotter : bouton Float dans la barre ou Super+P, petite fenêtre
+    par-dessus tout, déplaçable, redimensionnable, gardée d'une page à
+    l'autre. Une telle app a son propre tampon (les autres partagent
+    toujours le tampon commun, décision 17). L'accueil dessine le cadre
+    (barre de titre, bord, poignée) ; le shell compose la fenêtre lui-même
+    en OpenGL, coins arrondis et ombre, parce que la copie de Servo est un
+    rectangle opaque. Une vue de hub ne flotte pas. Voir
+    [flottantes.md](flottantes.md).
 
 ## Choix faits en posant le squelette
 

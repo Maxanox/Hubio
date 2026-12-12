@@ -233,6 +233,8 @@ impl Core {
                 .map(|_| format!("hubio://app/{id}/icon.svg")),
             // Sait servir de vue dans un hub (table [hub] du manifeste).
             "hub": manifest.hub,
+            // Sait flotter en petite fenêtre (table [pip] du manifeste).
+            "pip": manifest.pip,
         })
     }
 
@@ -497,6 +499,7 @@ impl Core {
             provides: Vec::new(),
             agent: None,
             hub: None,
+            pip: None,
         };
         let manifest =
             Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)
