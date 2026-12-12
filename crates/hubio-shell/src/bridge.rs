@@ -416,6 +416,7 @@ impl Bridge {
             if host == "system" {
                 return match path {
                     "hub" => app_hub(core.as_ref(), own, hub.as_deref()),
+                    "hubs" => app_hubs(core.as_ref(), own),
                     "content-box" => content_box(view.as_ref(), query),
                     _ => app_system(core.as_ref(), own, path),
                 };
@@ -971,6 +972,19 @@ fn app_hub(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, hub: Option<&str>) ->
         return BridgeResponse::error(503, "core unreachable: this window has no data");
     };
     match serde_json::from_value(json!({"method": "app_hub", "params": {"app": app, "hub": hub}})) {
+        Ok(request) => call(core, request),
+        Err(e) => BridgeResponse::error(400, format!("invalid request: {e}")),
+    }
+}
+
+/// `hubio://system/hubs` : pour une app ouverte seule ou dans un hub, les
+/// hubs qui rangent des ressources qu'elle ouvre et peut lire (l'app Notes y
+/// voit à quel hub appartient chaque note).
+fn app_hubs(core: Option<&Arc<Mutex<CoreLink>>>, app: &str) -> BridgeResponse {
+    let Some(core) = core else {
+        return BridgeResponse::error(503, "core unreachable: this window has no data");
+    };
+    match serde_json::from_value(json!({"method": "app_hubs", "params": {"app": app}})) {
         Ok(request) => call(core, request),
         Err(e) => BridgeResponse::error(400, format!("invalid request: {e}")),
     }
