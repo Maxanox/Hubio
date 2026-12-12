@@ -302,6 +302,17 @@ export interface AppInfo {
   web?: string | null;
 }
 
+/** Une écriture d'un agent qu'on peut défaire (`list_changes`). */
+export interface Change {
+  task: number;
+  op: string;
+  tool?: string;
+  /** move_back : le fichier a été déplacé de `to` vers `from` ; remove : `path` a été créé. */
+  undo: { op: "move_back"; from: string; to: string } | { op: "remove"; path: string };
+  undone: boolean;
+  ts_ms: number;
+}
+
 export interface AuditEntry {
   seq: number;
   ts_ms: number;
@@ -546,8 +557,11 @@ export const core = {
   /** Lève des étiquettes d'une tâche (acte de l'utilisateur, audité). */
   relabelTask: (task: number, remove: Labels, reason: string) =>
     call<Task>("relabel_task", { task, remove, reason }),
-  /** Défait les écritures d'une tâche arrêtée ou en pause. */
-  undoTask: (task: number) => call<string[]>("undo_task", { task }),
+  /** Défait les écritures d'une tâche arrêtée ou en pause (avec `op` : celle-là seulement). */
+  undoTask: (task: number, op?: string) =>
+    call<string[]>("undo_task", op ? { task, op } : { task }),
+  /** Les écritures défaisables d'un thread, tour par tour, dans l'ordre où elles ont été faites. */
+  listChanges: (thread: number) => call<Change[]>("list_changes", { thread }),
   /** Une réponse en pause à sa limite : une réponse de plus. */
   continueTask: (task: number) => call<Task>("continue_task", { task }),
   listThreads: () => call<ThreadInfo[]>("list_threads"),

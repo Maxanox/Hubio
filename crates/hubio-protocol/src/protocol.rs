@@ -389,10 +389,20 @@ pub enum Request {
         reason: String,
     },
     /// Défait les écritures d'une tâche, de la plus récente à la plus
-    /// ancienne (événements `undone`). La tâche doit être arrêtée ou en
-    /// pause. Rend un message par écriture.
+    /// ancienne (événements `undone`), ou seulement celle de l'opération
+    /// `op` (voir `list_changes`). La tâche doit être arrêtée ou en pause.
+    /// Rend un message par écriture.
     UndoTask {
         task: TaskId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        op: Option<String>,
+    },
+    /// Les écritures qu'on peut défaire dans un thread (`thread` : une de
+    /// ses tâches), tour par tour, dans l'ordre où elles ont été faites :
+    /// la tâche, l'opération, l'outil, comment la défaire, et si elle l'a
+    /// déjà été.
+    ListChanges {
+        thread: TaskId,
     },
     /// Suspend une tâche (réversible) : ses demandes sont refusées tant
     /// qu'elle est en pause.
@@ -874,6 +884,7 @@ impl Request {
             Request::TaskStream { .. } => "task_stream",
             Request::RelabelTask { .. } => "relabel_task",
             Request::UndoTask { .. } => "undo_task",
+            Request::ListChanges { .. } => "list_changes",
             Request::PauseTask { .. } => "pause_task",
             Request::ResumeTask { .. } => "resume_task",
             Request::ExtendBudget { .. } => "extend_budget",
@@ -962,6 +973,7 @@ impl Request {
             | Request::TaskStream { .. }
             | Request::RelabelTask { .. }
             | Request::UndoTask { .. }
+            | Request::ListChanges { .. }
             | Request::PauseTask { .. }
             | Request::ResumeTask { .. }
             | Request::ExtendBudget { .. }

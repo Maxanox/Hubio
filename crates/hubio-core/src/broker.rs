@@ -913,7 +913,12 @@ impl Core {
     /// écriture défaite ne l'est jamais deux fois. Les opérations sont des
     /// renommages et des retraits de fichiers créés par la tâche : courtes,
     /// faites sous verrou.
-    pub(crate) fn undo_task(&mut self, actor: &str, task: TaskId) -> anyhow::Result<Vec<String>> {
+    pub(crate) fn undo_task(
+        &mut self,
+        actor: &str,
+        task: TaskId,
+        only: Option<&str>,
+    ) -> anyhow::Result<Vec<String>> {
         let t = self.task(task)?;
         anyhow::ensure!(
             t.state.is_terminal() || t.paused,
@@ -932,8 +937,15 @@ impl Core {
             .filter(|e| e.kind == "tool_returned")
             .filter_map(|e| serde_json::from_value::<Returned>(e.body.clone()).ok())
             .filter_map(|r| r.undo.map(|u| (r.op, u)))
+            .filter(|(op, _)| only.is_none_or(|o| o == op))
             .filter(|(op, _)| !self.broker.undone.contains(&(task, op.clone())))
             .collect();
+        if let Some(op) = only {
+            anyhow::ensure!(
+                !writes.is_empty(),
+                "nothing to undo for {op} in task {task} (unknown, or already undone)"
+            );
+        }
         let mut messages = Vec::new();
         for (op, entry) in writes.into_iter().rev() {
             let (ok, message) = match hubio_tools::undo(&ctx, &entry) {
@@ -963,6 +975,41 @@ impl Core {
             messages.push(message);
         }
         Ok(messages)
+    }
+
+    /// Les écritures défaisables d'un thread, tour par tour, dans l'ordre
+    /// où elles ont été faites (`list_changes`).
+    pub(crate) fn list_changes(&self, thread: TaskId) -> Vec<Value> {
+        let mut out = Vec::new();
+        for task in self.thread_ids(thread) {
+            let events = self.events.get(&task).into_iter().flatten();
+            let mut tools: BTreeMap<String, String> = BTreeMap::new();
+            for e in events {
+                match e.kind.as_str() {
+                    "tool_called" => {
+                        if let Ok(c) = serde_json::from_value::<Called>(e.body.clone()) {
+                            tools.insert(c.op, c.tool);
+                        }
+                    }
+                    "tool_returned" => {
+                        let Ok(r) = serde_json::from_value::<Returned>(e.body.clone()) else {
+                            continue;
+                        };
+                        let Some(undo) = r.undo else { continue };
+                        out.push(json!({
+                            "task": task,
+                            "op": r.op,
+                            "tool": tools.get(&r.op),
+                            "undo": undo,
+                            "undone": self.broker.undone.contains(&(task, r.op.clone())),
+                            "ts_ms": e.ts_ms,
+                        }));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out
     }
 
     /// Lance l'exécution d'une opération autorisée.
@@ -3397,12 +3444,48 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             &Peer::User,
             json!({"method": "cancel_task", "params": {"task": task}}),
         );
+        // Les changements du thread, puis un seul défait (le plus ancien).
+        let changes = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "list_changes", "params": {"thread": task}}),
+        );
+        let changes = changes.as_array().unwrap().clone();
+        assert_eq!(changes.len(), 6, "{changes:?}");
+        assert!(
+            changes
+                .iter()
+                .all(|c| c["undone"] == false && c["tool"] == "fs_move")
+        );
+        let first = changes[0]["op"].as_str().unwrap().to_owned();
+        let one = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "undo_task", "params": {"task": task, "op": first}}),
+        );
+        assert_eq!(one.as_array().unwrap().len(), 1, "{one}");
+        let changes = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "list_changes", "params": {"thread": task}}),
+        );
+        assert_eq!(changes[0]["undone"], true);
+        assert_eq!(changes[1]["undone"], false);
+        // Une opération déjà défaite : refusée.
+        let r = core.handle_as(
+            &Peer::User,
+            serde_json::from_value(
+                json!({"method": "undo_task", "params": {"task": task, "op": first}}),
+            )
+            .unwrap(),
+        );
+        assert!(!r.ok);
         let undone = run(
             &mut core,
             &Peer::User,
             json!({"method": "undo_task", "params": {"task": task}}),
         );
-        assert_eq!(undone.as_array().unwrap().len(), 6);
+        assert_eq!(undone.as_array().unwrap().len(), 5);
         // Restent les dossiers vides créés par les déplacements.
         assert_eq!(tree(&f.home), before);
         // Une seconde fois : rien à défaire.
