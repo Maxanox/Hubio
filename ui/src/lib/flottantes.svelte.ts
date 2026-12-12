@@ -4,7 +4,7 @@
 // arrondis. Un seul sondage, tenu par le layout (`suivre`), partagé par la
 // barre du haut (bouton Float) et les cadres.
 
-import { shell, type FloatFrame, type WindowInfo } from './shell.js';
+import { shell, type FloatFrame, type VisitInfo, type WindowInfo } from './shell.js';
 
 class Fenetres {
 	/** Les vues ouvertes (l'accueil compris), au dernier sondage. */
@@ -13,13 +13,18 @@ class Fenetres {
 	 *  avant que le shell ne le confirme : id de la vue → cadre. */
 	geste = $state<Record<number, FloatFrame>>({});
 
+	/** La page Web ouverte en visite par-dessus le reste, s'il y en a une. */
+	visite = $state<VisitInfo | null>(null);
+
 	/** Les apps qui flottent, de la plus basse à la plus haute. */
 	flottantes = $derived(this.liste.filter((w) => w.floating));
 
 	async rafraichir() {
 		try {
-			const w = (await shell.windows()).windows;
+			const session = await shell.windows();
+			const w = session.windows;
 			if (JSON.stringify(w) !== JSON.stringify(this.liste)) this.liste = w;
+			if (JSON.stringify(session.visit) !== JSON.stringify(this.visite)) this.visite = session.visit;
 		} catch {
 			// Une app seule (pas d'accès à la session) : rien à afficher.
 		}
@@ -29,7 +34,25 @@ class Fenetres {
 	suivre(): () => void {
 		this.rafraichir();
 		const t = setInterval(() => this.rafraichir(), 1000);
-		return () => clearInterval(t);
+		// Pendant une visite, le bandeau doit suivre la page de près (chez
+		// qui l'on est) : un sondage plus serré, seulement tant qu'elle dure.
+		const pres = setInterval(() => this.visite && this.rafraichir(), 200);
+		return () => {
+			clearInterval(t);
+			clearInterval(pres);
+		};
+	}
+
+	/** Ouvre une page Web en visite, par-dessus l'endroit où l'on est. */
+	async visiter(url: string) {
+		await shell.visit(url);
+		await this.rafraichir();
+	}
+
+	async fermerVisite() {
+		this.visite = null;
+		await shell.visitClose().catch(() => {});
+		await this.rafraichir();
 	}
 
 	/** Fait flotter la vue `id` à sa place par défaut. */

@@ -111,6 +111,128 @@ pub enum ViewCommand {
     Open(Box<AppView>),
     /// Détruire la WebView de cette vue.
     Close(u64),
+    /// Créer la WebView de la visite `id` sur cette adresse.
+    OpenVisit { id: u64, url: String },
+    /// La visite charge une autre adresse (un autre lien ouvert).
+    LoadVisit { id: u64, url: String },
+    /// Reculer, avancer ou recharger dans la visite.
+    NavVisit { id: u64, nav: VisitNav },
+    /// Détruire la WebView de la visite et oublier les sites qu'elle a
+    /// contactés ([`Views::closed_seen`]).
+    CloseVisit { id: u64 },
+    /// Oublier encore, un instant après : une page qui s'éteint peut avoir
+    /// écrit un cookie après le premier effacement.
+    ForgetVisit { id: u64 },
+}
+
+/// Une visite : une page Web ouverte par-dessus l'endroit où l'on est, sans
+/// navigateur. C'est l'utilisateur qui l'ouvre (un lien, une adresse) : elle
+/// se charge sans approbation, dans une boîte jetable. Le shell retient
+/// chaque site contacté pendant la visite et oublie ses cookies et son
+/// stockage à la fermeture (sauf ceux des sites gardés comme apps Web). Une
+/// seule visite à la fois ; un autre lien la remplace dans la même boîte.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Visit {
+    /// L'identifiant de sa vue, pris dans la même suite que les apps.
+    pub id: u64,
+    /// L'adresse de la page affichée (cadre principal), dite par le moteur
+    /// quand la page est vraiment là. Vide tant que rien n'est affiché :
+    /// jamais l'adresse d'une demande, qui peut ne pas aboutir (le bandeau
+    /// nommerait un site au-dessus de la page d'un autre).
+    pub url: String,
+    /// L'adresse demandée, tant que sa page n'est pas affichée.
+    pub pending: Option<String>,
+    pub title: Option<String>,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub loading: bool,
+    /// Le cadre que l'accueil lui dessine (bandeau du site en haut).
+    pub frame: Option<FloatFrame>,
+    /// Les hôtes contactés pendant la visite (pages et ressources).
+    seen: std::collections::BTreeSet<String>,
+}
+
+/// Un texte venu d'une page, pour le bandeau : sans caractères de contrôle
+/// ni de sens d'écriture (une page ne réordonne pas le bandeau), borné.
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+        .take(120)
+        .collect()
+}
+
+impl Visit {
+    /// Le rayon des coins de la feuille.
+    pub const RADIUS: f64 = 20.0;
+    /// De combien le reste de l'écran est assombri derrière elle (0 à 1).
+    pub const DIM: f64 = 0.62;
+    /// La hauteur du bandeau du site : au moins sa ligne, au plus la fiche
+    /// du site dépliée.
+    pub const BAR_MIN: f64 = 40.0;
+    pub const BAR_MAX: f64 = 420.0;
+
+    /// L'hôte de la page affichée.
+    pub fn host(&self) -> Option<String> {
+        hubio_manifest::web::visit_host(&self.url)
+    }
+
+    /// Ce que l'accueil affiche dans le bandeau : chez qui l'on est. Le site
+    /// (domaine enregistrable) est calculé ici, pas par la page.
+    /// `kept` : les domaines que l'utilisateur garde (apps Web) ; sur l'un
+    /// d'eux, la visite n'est pas jetable et le bandeau le dit.
+    pub fn json(&self, kept: &[String]) -> Value {
+        let host = self.host();
+        let site = host.as_deref().and_then(hubio_manifest::web::site_of);
+        let pending_host = self
+            .pending
+            .as_deref()
+            .and_then(hubio_manifest::web::visit_host);
+        let is_kept = host.as_deref().is_some_and(|h| keeps(h, kept));
+        json!({
+            "id": self.id, "url": self.url, "host": host, "site": site,
+            "pending_host": pending_host, "kept": is_kept,
+            "title": self.title.as_deref().map(plain), "can_go_back": self.can_go_back,
+            "can_go_forward": self.can_go_forward, "loading": self.loading,
+            "frame": self.frame,
+        })
+    }
+}
+
+/// Un déplacement dans l'historique de la visite, demandé depuis le bandeau.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisitNav {
+    Back,
+    Forward,
+    Reload,
+}
+
+/// Vrai si `name` (un hôte, ou le nom d'un site dans le moteur) touche un
+/// domaine gardé : lui, l'un de ses sous-domaines, ou le site au-dessus de
+/// lui (le moteur range cookies et stockage par site : un droit sur
+/// `accounts.exemple.com` garde donc tout `exemple.com`).
+fn keeps(name: &str, kept: &[String]) -> bool {
+    let within = |a: &str, b: &str| a == b || a.strip_suffix(b).is_some_and(|r| r.ends_with('.'));
+    kept.iter().any(|k| within(name, k) || within(k, name))
+}
+
+/// Les sites à oublier à la fin d'une visite, parmi ceux dont le moteur
+/// garde des données (`stored`, sous les noms du moteur lui-même : c'est
+/// avec ces noms qu'on efface) : ceux qui sont un hôte contacté ou au-dessus
+/// de l'un d'eux, moins ceux que l'utilisateur garde (apps Web).
+pub fn sites_to_forget(stored: &[String], seen: &[String], kept: &[String]) -> Vec<String> {
+    stored
+        .iter()
+        .filter(|name| {
+            let n = name.trim_end_matches('.').to_ascii_lowercase();
+            seen.iter()
+                .any(|h| *h == n || h.strip_suffix(n.as_str()).is_some_and(|r| r.ends_with('.')))
+                && !keeps(&n, kept)
+        })
+        .cloned()
+        .collect()
 }
 
 /// La zone où l'accueil affiche les apps, en pixels CSS de sa page.
@@ -133,6 +255,13 @@ struct ViewsState {
     /// Les apps qui flottent sont cachées (Hubio est ouvert par-dessus tout,
     /// Super+K) ; elles gardent leur cadre et reviennent ensuite.
     floating_hidden: bool,
+    /// La page Web ouverte par-dessus, s'il y en a une.
+    visit: Option<Visit>,
+    /// La dernière visite fermée et les hôtes qu'elle a contactés, le temps
+    /// que le moteur les oublie.
+    closed: Option<(u64, std::collections::BTreeSet<String>)>,
+    /// Le dernier clic de l'utilisateur dans une app (sa vue, quand).
+    app_click: Option<(u64, std::time::Instant)>,
 }
 
 type Waker = Box<dyn Fn() + Send + Sync>;
@@ -275,6 +404,10 @@ impl Views {
     /// Super+P : l'app du premier plan flotte (si elle le sait) ; sinon la
     /// dernière app qui flotte revient au premier plan.
     pub fn toggle_float(&self) {
+        // Une visite est par-dessus : rien ne bouge dessous.
+        if self.read(|s| s.visit.is_some()) {
+            return;
+        }
         if let Some(id) = self.focused() {
             let _ = self.float(id, None);
         } else if let Some(id) = self.read(|s| {
@@ -300,6 +433,162 @@ impl Views {
                 .filter_map(|v| v.floating.map(|f| (v.id, f)))
                 .collect()
         })
+    }
+
+    /// Ouvre `url` en visite, par-dessus le reste ; une visite déjà ouverte
+    /// charge cette adresse dans la même boîte. L'adresse doit être une
+    /// page `https://` à nom de domaine (vérifié par l'appelant aussi).
+    pub fn visit(&self, url: &str) -> Option<u64> {
+        hubio_manifest::web::visit_host(url)?;
+        Some(self.change(|s| {
+            if let Some(v) = s.visit.as_mut() {
+                // L'adresse affichée ne change que quand la page est là.
+                v.pending = Some(url.to_owned());
+                v.loading = true;
+                s.commands.push_back(ViewCommand::LoadVisit {
+                    id: v.id,
+                    url: url.to_owned(),
+                });
+                return v.id;
+            }
+            s.next_id += 1;
+            s.visit = Some(Visit {
+                id: s.next_id,
+                url: String::new(),
+                pending: Some(url.to_owned()),
+                title: None,
+                can_go_back: false,
+                can_go_forward: false,
+                loading: true,
+                frame: None,
+                seen: Default::default(),
+            });
+            s.commands.push_back(ViewCommand::OpenVisit {
+                id: s.next_id,
+                url: url.to_owned(),
+            });
+            s.next_id
+        }))
+    }
+
+    /// L'utilisateur vient de cliquer dans l'app `id`.
+    pub fn note_app_click(&self, id: u64) {
+        let mut s = self.state.lock().expect("verrou des vues");
+        s.app_click = Some((id, std::time::Instant::now()));
+    }
+
+    /// Une app Web veut aller sur un autre site : ouvert en visite seulement
+    /// si c'est le geste de l'utilisateur, c'est-à-dire si l'app est devant,
+    /// qu'il vient d'y cliquer (ce clic ne sert qu'une fois) et qu'aucune
+    /// visite n'est ouverte (une page ne remplace pas ce qu'il lit). Un
+    /// script, une redirection ou une app cachée n'ouvrent rien.
+    pub fn visit_from_app(&self, app: u64, url: &str) -> Option<u64> {
+        const GESTURE: std::time::Duration = std::time::Duration::from_millis(1500);
+        {
+            let mut s = self.state.lock().expect("verrou des vues");
+            let clicked = s
+                .app_click
+                .is_some_and(|(id, at)| id == app && at.elapsed() <= GESTURE);
+            if !clicked || s.visit.is_some() || s.floating_hidden || s.focused != Some(app) {
+                return None;
+            }
+            s.app_click = None;
+        }
+        self.visit(url)
+    }
+
+    /// Ferme la visite ; faux s'il n'y en a pas. Le moteur oublie les sites
+    /// qu'elle a contactés.
+    pub fn close_visit(&self) -> bool {
+        self.change(|s| match s.visit.take() {
+            Some(v) => {
+                s.closed = Some((v.id, v.seen));
+                s.commands.push_back(ViewCommand::CloseVisit { id: v.id });
+                true
+            }
+            None => false,
+        })
+    }
+
+    /// Les hôtes contactés par la visite fermée `id`, y compris pendant
+    /// qu'elle s'éteint.
+    pub fn closed_seen(&self, id: u64) -> Vec<String> {
+        self.read(|s| match &s.closed {
+            Some((i, seen)) if *i == id => seen.iter().cloned().collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    /// Demande au moteur d'oublier une seconde fois la visite fermée `id`.
+    pub fn forget_again(&self, id: u64) {
+        self.change(|s| s.commands.push_back(ViewCommand::ForgetVisit { id }));
+    }
+
+    /// La visite fermée `id` est oubliée : on ne garde pas sa trace.
+    pub fn forgotten(&self, id: u64) {
+        let mut s = self.state.lock().expect("verrou des vues");
+        if s.closed.as_ref().is_some_and(|(i, _)| *i == id) {
+            s.closed = None;
+        }
+    }
+
+    /// L'accueil dit où il dessine la feuille de la visite.
+    pub fn set_visit_frame(&self, mut frame: FloatFrame) -> bool {
+        frame.bar = frame.bar.clamp(Visit::BAR_MIN, Visit::BAR_MAX);
+        self.change(|s| match s.visit.as_mut() {
+            Some(v) => {
+                v.frame = Some(frame);
+                true
+            }
+            None => false,
+        })
+    }
+
+    pub fn visit_nav(&self, nav: VisitNav) -> bool {
+        self.change(|s| match s.visit.as_ref().map(|v| v.id) {
+            Some(id) => {
+                s.commands.push_back(ViewCommand::NavVisit { id, nav });
+                true
+            }
+            None => false,
+        })
+    }
+
+    /// La visite, telle que l'accueil l'affiche.
+    pub fn current_visit(&self) -> Option<Visit> {
+        self.read(|s| s.visit.clone())
+    }
+
+    /// La visite à dessiner : son id et son cadre. Rien tant que l'accueil
+    /// n'a pas dit où, ni quand Hubio est ouvert par-dessus tout.
+    pub fn visit_frame(&self) -> Option<(u64, FloatFrame)> {
+        self.read(|s| {
+            if s.floating_hidden {
+                return None;
+            }
+            s.visit.as_ref().and_then(|v| Some((v.id, v.frame?)))
+        })
+    }
+
+    /// Le moteur suit la page de la visite `id` (adresse, titre, historique,
+    /// chargement). Ne réveille pas le moteur : seul l'accueil le lit.
+    pub fn update_visit(&self, id: u64, f: impl FnOnce(&mut Visit)) {
+        let mut s = self.state.lock().expect("verrou des vues");
+        if let Some(v) = s.visit.as_mut().filter(|v| v.id == id) {
+            f(v);
+        }
+    }
+
+    /// La visite `id` a contacté cet hôte (page ou ressource) : son site
+    /// sera oublié à la fermeture. Compte encore pendant qu'elle s'éteint.
+    pub fn visit_saw(&self, id: u64, host: &str) {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        let mut s = self.state.lock().expect("verrou des vues");
+        if let Some(v) = s.visit.as_mut().filter(|v| v.id == id) {
+            v.seen.insert(host);
+        } else if let Some((_, seen)) = s.closed.as_mut().filter(|(i, _)| *i == id) {
+            seen.insert(host);
+        }
     }
 
     /// Comme [`Views::open`], l'app pouvant être ouverte comme vue d'un hub
@@ -343,6 +632,10 @@ impl Views {
     /// l'accueil après la dernière. Les apps qui flottent restent à leur place.
     pub fn next(&self) {
         self.change(|s| {
+            // Une visite est par-dessus : rien ne bouge dessous.
+            if s.visit.is_some() {
+                return;
+            }
             let ids: Vec<u64> = s
                 .open
                 .iter()
@@ -359,6 +652,9 @@ impl Views {
     /// Ferme la vue `id` ; faux si elle n'existe pas. L'accueil revient devant
     /// si c'était l'app du premier plan.
     pub fn close(&self, id: u64) -> bool {
+        if self.read(|s| s.visit.as_ref().is_some_and(|v| v.id == id)) {
+            return self.close_visit();
+        }
         self.change(|s| {
             let Some(i) = s.open.iter().position(|v| v.id == id) else {
                 return false;
@@ -374,6 +670,10 @@ impl Views {
 
     /// Ferme l'app du premier plan, s'il y en a une.
     pub fn close_focused(&self) {
+        // Ce qui est devant, c'est d'abord la visite.
+        if self.close_visit() {
+            return;
+        }
         if let Some(id) = self.focused() {
             self.close(id);
         }
@@ -757,6 +1057,186 @@ mod tests {
         assert!(views.unfloat(timer));
         assert!(!views.unfloat(timer));
         assert!(views.close(timer));
+    }
+
+    #[test]
+    fn une_page_web_en_visite() {
+        let views = Views::new();
+        // Seulement une page https à nom de domaine.
+        for bad in [
+            "http://lisboacard.org/",
+            "https://192.168.1.1/",
+            "https://localhost/",
+            "hubio://ui/",
+            "file:///etc/passwd",
+            "https://user@lisboacard.org/",
+            "https://lisboacard.org./",
+            "https://127.0.0.0x1/",
+        ] {
+            assert_eq!(views.visit(bad), None, "{bad}");
+        }
+        assert!(views.take_commands().is_empty());
+        assert!(!views.close_visit());
+
+        let notes = views.open("org.hubio.notes", "Notes", "hubio://app/org.hubio.notes/");
+        let id = views.visit("https://www.lisboacard.org/prices").unwrap();
+        assert_ne!(id, notes);
+        // L'app reste devant : la visite est par-dessus, elle ne prend pas sa place.
+        assert_eq!(views.focused(), Some(notes));
+        assert_eq!(views.list().len(), 1);
+        // Pas dessinée tant que l'accueil n'a pas dit où.
+        assert_eq!(views.visit_frame(), None);
+        let frame = FloatFrame {
+            x: 160.0,
+            y: 64.0,
+            width: 1120.0,
+            height: 780.0,
+            bar: 1000.0,
+        };
+        assert!(views.set_visit_frame(frame));
+        let (shown, f) = views.visit_frame().unwrap();
+        assert_eq!((shown, f.bar), (id, Visit::BAR_MAX));
+        // Hubio ouvert par-dessus tout : la visite est cachée, puis revient.
+        views.hide_floating(true);
+        assert_eq!(views.visit_frame(), None);
+        views.hide_floating(false);
+        assert!(views.visit_frame().is_some());
+
+        // Tant que la page n'est pas là, le bandeau ne nomme aucun site.
+        let json = views.current_visit().unwrap().json(&[]);
+        assert_eq!(json["host"], Value::Null);
+        assert_eq!(json["pending_host"], "www.lisboacard.org");
+        // Une visite par-dessus : les raccourcis ne touchent pas l'app dessous.
+        views.next();
+        views.toggle_float();
+        assert_eq!(views.focused(), Some(notes));
+
+        // Le moteur suit la page ; le site affiché est calculé par le shell.
+        views.update_visit(id, |v| {
+            v.url = "https://shop.lisboacard.org/cart?x=1".into();
+            v.pending = None;
+            v.title = Some("Cart\u{202E}\n".into());
+            v.can_go_back = true;
+            v.loading = false;
+        });
+        views.update_visit(id + 1, |v| v.title = Some("another view".into()));
+        let kept = ["lisboacard.org".to_string()];
+        assert_eq!(views.current_visit().unwrap().json(&kept)["kept"], true);
+        let json = views.current_visit().unwrap().json(&[]);
+        assert_eq!(json["kept"], false);
+        assert_eq!(json["host"], "shop.lisboacard.org");
+
+        assert_eq!(json["site"], "lisboacard.org");
+        assert_eq!(json["title"], "Cart");
+        assert_eq!(json["can_go_back"], true);
+
+        // Les hôtes contactés (pages et ressources).
+        for host in [
+            "www.lisboacard.org",
+            "shop.lisboacard.org",
+            "cdn.tracker.example",
+            "user.github.io",
+            "www.youtube.com",
+        ] {
+            views.visit_saw(id, host);
+        }
+        // Un autre lien : la même visite, la même boîte ; le bandeau garde
+        // le site affiché tant que la nouvelle page n'est pas là.
+        assert_eq!(views.visit("https://www.carris.pt/"), Some(id));
+        let json = views.current_visit().unwrap().json(&[]);
+        assert_eq!(json["host"], "shop.lisboacard.org");
+        assert_eq!(json["pending_host"], "www.carris.pt");
+        assert!(views.visit_nav(VisitNav::Back));
+        assert!(views.close(id));
+        assert_eq!(views.current_visit(), None);
+        assert!(!views.visit_nav(VisitNav::Reload));
+        assert!(!views.set_visit_frame(frame));
+        let commands = views.take_commands();
+        assert_eq!(
+            commands[1..],
+            [
+                ViewCommand::OpenVisit {
+                    id,
+                    url: "https://www.lisboacard.org/prices".into()
+                },
+                ViewCommand::LoadVisit {
+                    id,
+                    url: "https://www.carris.pt/".into()
+                },
+                ViewCommand::NavVisit {
+                    id,
+                    nav: VisitNav::Back
+                },
+                ViewCommand::CloseVisit { id },
+            ]
+        );
+        // Une requête partie pendant que la page s'éteint compte encore.
+        views.visit_saw(id, "late.example");
+        let seen = views.closed_seen(id);
+        assert_eq!(seen.len(), 6);
+        // À la fermeture, on efface sous les noms du moteur : le site de
+        // chaque hôte contacté (un suffixe public comme github.io est rangé
+        // sous l'hôte entier), sauf les sites gardés comme apps Web, et
+        // jamais un site que la visite n'a pas touché.
+        let stored: Vec<String> = [
+            "lisboacard.org",
+            "tracker.example",
+            "user.github.io",
+            "youtube.com",
+            "google.com",
+            "late.example",
+            "elsewhere.org",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            sites_to_forget(
+                &stored,
+                &seen,
+                &["youtube.com".into(), "accounts.google.com".into()]
+            ),
+            [
+                "lisboacard.org",
+                "tracker.example",
+                "user.github.io",
+                "late.example"
+            ]
+        );
+        // Un droit sur un sous-domaine garde tout le site (unité du moteur).
+        assert!(
+            sites_to_forget(
+                &["google.com".into()],
+                &["www.google.com".into()],
+                &["accounts.google.com".into()]
+            )
+            .is_empty()
+        );
+        views.forget_again(id);
+        assert_eq!(views.take_commands(), [ViewCommand::ForgetVisit { id }]);
+        views.forgotten(id);
+        assert!(views.closed_seen(id).is_empty());
+
+        // Une app Web n'ouvre une visite que sur un clic récent de
+        // l'utilisateur dans cette app, devant, et sans visite ouverte.
+        assert_eq!(views.visit_from_app(notes, "https://www.carris.pt/"), None);
+        views.note_app_click(notes);
+        assert_eq!(
+            views.visit_from_app(notes + 50, "https://www.carris.pt/"),
+            None
+        );
+        let second = views
+            .visit_from_app(notes, "https://www.carris.pt/")
+            .unwrap();
+        // Le clic ne sert qu'une fois, et une visite ouverte n'est pas remplacée.
+        views.note_app_click(notes);
+        assert_eq!(views.visit_from_app(notes, "https://evil.example/"), None);
+        // Super+Q ferme la visite, pas l'app dessous.
+        views.close_focused();
+        assert_eq!(views.current_visit(), None);
+        assert_eq!(views.focused(), Some(notes));
+        assert!(second > id);
+        // L'app n'a pas bougé.
+        assert_eq!(views.focused(), Some(notes));
     }
 
     #[test]

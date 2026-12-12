@@ -149,8 +149,8 @@ Ce que Hubio comble pour les apps Web (`engine/servo.rs`) :
 - Une navigation **à l'intérieur** d'un cadre intégré (lien, formulaire)
   est traitée comme une page : bornée aux domaines de l'app. Un formulaire
   de connexion ou de paiement tiers dans un cadre peut donc casser.
-- Un lien de la page vers un autre site ne fait rien (réponse 204, la page
-  reste) : il n'y a pas encore de navigateur où l'ouvrir.
+- Un lien de la page vers un autre site s'ouvre en visite, par-dessus
+  l'app, qui reste sur sa page (voir [visite.md](visite.md)).
 - Comme dans un navigateur, une page peut envoyer ce qu'elle voit à
   n'importe quel site https (traqueurs, régies) : seul ce qu'elle voit est
   en jeu, elle n'a accès ni à tes fichiers ni à Hubio. Un nom de domaine
