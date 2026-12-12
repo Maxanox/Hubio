@@ -20,6 +20,7 @@
 	import WakeNote from './WakeNote.svelte';
 	import ChoiceCard from './ChoiceCard.svelte';
 	import Activite from './Activite.svelte';
+	import Etapes from './Etapes.svelte';
 	import Reponse from './Reponse.svelte';
 	import Demande from './Demande.svelte';
 	import ThreadNote from './ThreadNote.svelte';
@@ -60,6 +61,7 @@
 	<div class="reponse">
 		{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
 		{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
+		<Etapes steps={ex.steps} working={ex.working} n={ex.task.id} />
 		{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} {onthread} />{/if}
 		{#if ex.compacted && !ex.working}
 			<!-- Rien n'a disparu de l'écran : seul ce que le modèle relit a été résumé. -->

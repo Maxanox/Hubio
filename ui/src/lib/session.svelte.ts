@@ -14,7 +14,7 @@ import { shell, type SystemInfo } from './shell.js';
 import { memo } from './memo.js';
 import { hubs } from './hubs.js';
 import type { Ici } from './ici.js';
-import { activite } from './activite.js';
+import { activite, etapes } from './activite.js';
 import { racine, replier } from './threads.js';
 import type { Exchange } from './exchange.js';
 
@@ -154,6 +154,7 @@ class Session {
 				reply: derniereReponse(this.fils[t.id]),
 				working: vivante(t),
 				activity: vivante(t) ? activite(this.fils[t.id]) : undefined,
+				steps: etapes(this.fils[t.id], this.nom),
 				since: this.fils[t.id]?.since,
 				model: this.fils[t.id]?.model,
 				error: this.fils[t.id]?.error,
