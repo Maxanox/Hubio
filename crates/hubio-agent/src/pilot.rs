@@ -273,7 +273,7 @@ impl<P: Port> Pilot<'_, P> {
             let tasks = self.call(Request::MyTasks {
                 component: self.component.clone(),
             })?;
-            let live: Vec<(TaskId, String, bool, bool)> = tasks
+            let live: Vec<(TaskId, String, bool, bool, u32)> = tasks
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -285,6 +285,8 @@ impl<P: Port> Pilot<'_, P> {
                         t["state"] == "suspended",
                         // Une suite de thread : elle relit le thread.
                         t.get("follows").is_some_and(|f| !f.is_null()),
+                        // Les tours permis par le cœur (Settings › Limits).
+                        t["limits"]["turns"].as_u64().unwrap_or(0) as u32,
                     ))
                 })
                 .collect();
@@ -297,10 +299,11 @@ impl<P: Port> Pilot<'_, P> {
             // Celles qui peuvent avancer d'abord (stable : la plus ancienne
             // en tête), puis celles qui attendent quelqu'un.
             let mut live = live;
-            live.sort_by_key(|(_, _, suspended, _)| *suspended);
-            if let Some((task, goal, _, follows)) = live.into_iter().next() {
+            live.sort_by_key(|(_, _, suspended, _, _)| *suspended);
+            if let Some((task, goal, _, follows, turns)) = live.into_iter().next() {
                 let tools = self.tools(task)?;
                 let mut config = config_for(task, &goal, tools);
+                config.max_turns = loop_turns(config.max_turns, turns);
                 if config.conversational || follows {
                     config.hub = self.hub_context(task);
                 }
@@ -370,5 +373,31 @@ mod tests {
         let mut p = pilot(Cœur(json!({"hub": null, "exchanges": []})), &mut sleep);
         let ctx = p.hub_context(9).unwrap();
         assert!(ctx.hub.is_none() && ctx.exchanges.is_empty());
+    }
+}
+
+/// Les tours de la boucle pour une tâche : la limite du cœur (Settings ›
+/// Limits, 0 = sans limite) remplace le défaut de la boucle ; une limite
+/// plus basse déclarée par le manifeste de l'agent reste.
+fn loop_turns(configured: u32, core: u32) -> u32 {
+    use crate::machine::DEFAULT_MAX_TURNS;
+    match (configured, core) {
+        (DEFAULT_MAX_TURNS | 0, core) => core,
+        (declared, 0) => declared,
+        (declared, core) => declared.min(core),
+    }
+}
+
+#[cfg(test)]
+mod loop_turns_tests {
+    use super::loop_turns;
+
+    #[test]
+    fn the_core_limit_replaces_the_default_but_not_a_lower_manifest() {
+        assert_eq!(loop_turns(30, 50), 50);
+        assert_eq!(loop_turns(30, 0), 0);
+        assert_eq!(loop_turns(8, 50), 8);
+        assert_eq!(loop_turns(40, 20), 20);
+        assert_eq!(loop_turns(12, 0), 12);
     }
 }

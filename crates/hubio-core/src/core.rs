@@ -235,8 +235,9 @@ pub struct PendingRequest {
     pub untrusted_from: Option<String>,
 }
 
-/// Budget d'actions d'une tâche de réveil.
-pub const WAKE_BUDGET: u32 = 5;
+/// Pas (appels au modèle) d'une tâche de réveil : Hubio y dit une phrase,
+/// ou confie un message, rien de plus. Bornée aussi par Settings › Limits.
+pub const WAKE_STEPS: u32 = 5;
 /// Profondeur au plus d'une chaîne de réveils.
 pub const MAX_WAKE_DEPTH: u32 = 2;
 
@@ -332,6 +333,10 @@ pub struct Core {
     pub(crate) settings_path: Option<std::path::PathBuf>,
     /// Réglages de l'interface (mouvement réduit…), gardés pour elle.
     pub(crate) interface: hubio_protocol::model::InterfacePreferences,
+    /// Les garde-fous des agents (Settings › Limits, décision 31).
+    pub(crate) limits: hubio_protocol::model::Limits,
+    /// Dépense dans le nuage du jour (jour UTC, millionièmes d'euro).
+    pub(crate) cloud_spend: (u64, u64),
     /// Les hubs, et `<state>/hubs.json` qui les garde.
     pub(crate) hubs: crate::hubs::Hubs,
     pub(crate) hubs_path: Option<std::path::PathBuf>,
@@ -408,6 +413,8 @@ impl Core {
             store: Default::default(),
             settings_path: None,
             interface: Default::default(),
+            limits: Default::default(),
+            cloud_spend: (0, 0),
             hubs: Default::default(),
             hubs_path: None,
             recent: Default::default(),
@@ -1059,7 +1066,9 @@ impl Core {
                     );
                 }
                 let id = self.next_task;
-                let limits = Budget::from(budget);
+                // Le budget d'une réponse (Settings › Limits) ; un budget
+                // donné (outils, essais) passe encore.
+                let limits = budget.map_or_else(|| self.reply_budget(), Budget::from);
                 let hash = self.journal.put_blob(&description)?;
                 self.emit(
                     id,
@@ -1129,6 +1138,47 @@ impl Core {
                     )?;
                 }
                 Response::ok(self.task(task)?)
+            }
+            Request::ContinueTask { task } => {
+                let t = self.task(task)?;
+                anyhow::ensure!(!t.state.is_terminal(), "task {task} is finished");
+                anyhow::ensure!(
+                    t.exhausted.is_some(),
+                    "task {task} hasn't reached its limits"
+                );
+                // Une réponse de plus sur chaque dimension limitée : ce qui
+                // dépasse déjà la limite (une veille pendant la réponse peut
+                // compter des heures), plus le budget d'une réponse
+                // (Settings › Limits) ou, sans réglage, la limite encore une
+                // fois.
+                let reply = self.reply_budget();
+                let over = budget::sub(&budget::add(&t.spent, &t.reserved), &t.limits);
+                let more = |r: u64, l: u64, o: u64| if r == 0 { l } else { r }.saturating_add(o);
+                let extra = Budget {
+                    turns: more(reply.turns.into(), t.limits.turns.into(), over.turns.into())
+                        .try_into()
+                        .unwrap_or(u32::MAX),
+                    wall_ms: more(reply.wall_ms, t.limits.wall_ms, over.wall_ms),
+                    actions: more(
+                        reply.actions.into(),
+                        t.limits.actions.into(),
+                        over.actions.into(),
+                    )
+                    .try_into()
+                    .unwrap_or(u32::MAX),
+                    tokens: t.limits.tokens.saturating_add(over.tokens),
+                    cost_micro: t.limits.cost_micro.saturating_add(over.cost_micro),
+                };
+                self.emit(task, "budget_extended", json!({"extra": extra}))?;
+                self.audit(
+                    Self::actor(peer),
+                    json!({"type": "task_continued", "task": task, "extra": extra}),
+                )?;
+                Response::ok(self.task(task)?)
+            }
+            Request::ListThreads => Response::ok(self.list_threads()),
+            Request::ThreadActivity { thread, limit } => {
+                Response::ok(self.thread_activity(thread, limit)?)
             }
             Request::ExtendBudget { task, extra } => {
                 anyhow::ensure!(
@@ -1298,8 +1348,9 @@ impl Core {
                 models,
                 interface,
                 cloud,
+                limits,
             } => {
-                return self.set_settings(Self::actor(peer), models, interface, cloud);
+                return self.set_settings(Self::actor(peer), models, interface, cloud, limits);
             }
             Request::TestCloud => return self.test_cloud(),
             Request::RequestCapability {
@@ -1678,8 +1729,8 @@ impl Core {
                 "failed: {}. Tell the user in one sentence, without restarting the thread.",
                 summary.trim()
             ),
-            WakeReason::Budget => "has stopped: its budget is used up. The user can extend \
-                 it from the list of threads."
+            WakeReason::Budget => "has paused: it reached its step or time limit for one \
+                 reply. The user can let it continue from the thread."
                 .to_owned(),
             WakeReason::Redirected => String::new(),
         };
@@ -1707,9 +1758,11 @@ impl Core {
             reason,
             depth,
         };
-        let limits = Budget {
-            actions: WAKE_BUDGET,
-            ..Budget::default()
+        let mut limits = self.reply_budget();
+        limits.turns = if limits.turns == 0 {
+            WAKE_STEPS
+        } else {
+            limits.turns.min(WAKE_STEPS)
         };
         let id = self.next_task;
         let hash = self.journal.put_blob(&description)?;
@@ -2000,7 +2053,7 @@ mod tests {
         // Une app ne peut pas recevoir de tâche.
         let resp = core.handle(Request::CreateTask {
             description: "t".into(),
-            budget: 1.into(),
+            budget: Some(1.into()),
             agent: Some("org.hubio.hello".parse().unwrap()),
             hub: None,
         });

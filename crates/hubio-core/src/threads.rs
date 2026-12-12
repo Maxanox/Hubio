@@ -1,7 +1,15 @@
-//! Écrire dans un thread, et renvoyer à l'orchestrateur ce qui n'y a pas sa
-//! place (décision 28, voir `docs/accueil.md`).
+//! Les threads : chacun est la conversation avec un sous-agent que Hubio a
+//! lancé (décision 31). Écrire dans un thread, et renvoyer à l'orchestrateur
+//! ce qui n'y a pas sa place (décision 28, voir `docs/accueil.md`).
 //!
-//! Un thread est une tâche confiée par l'orchestrateur à un agent. Quand
+//! Ce que voit l'utilisateur : des **agents** (Hubio, universel, et ses
+//! sous-agents), des **threads** (une conversation avec un agent) et
+//! l'**activité** (chaque action d'un agent, tirée de l'audit). Dessous, le
+//! cœur garde une tâche par **tour** (un message et le travail qu'il
+//! déclenche) : c'est l'unité du journal, des limites (Settings › Limits),
+//! des droits « pour ce tour » et de l'annulation des écritures.
+//!
+//! Un thread commence par une tâche confiée par l'orchestrateur à un agent. Quand
 //! l'utilisateur y écrit (`write_to_thread`), ou quand l'orchestrateur y
 //! confie un message (`thread_forward`), le cœur crée une **suite du
 //! thread** : une nouvelle tâche, confiée au même agent, qui `follows` la
@@ -19,14 +27,14 @@
 //! montre dans le thread d'où il est parti.
 
 use hubio_manifest::ComponentId;
-use hubio_tools::task::{DEFAULT_CHILD_BUDGET, MAX_MESSAGE_CHARS};
+use hubio_tools::task::MAX_MESSAGE_CHARS;
 use serde_json::{Value, json};
 
 use crate::budget::Budget;
 use crate::core::{Core, Task, TaskState, Writer};
 use crate::journal::blob_ref;
 
-use crate::protocol::{Labels, TaskId};
+use crate::protocol::{Labels, RequestState, TaskId};
 
 /// Threads montrés à l'orchestrateur (`threads_list`, réveil par un renvoi).
 pub const THREADS_SHOWN: usize = 20;
@@ -34,6 +42,142 @@ pub const THREADS_SHOWN: usize = 20;
 const THREADS_IN_WAKE: usize = 8;
 
 impl Core {
+    /// Le budget d'une réponse d'agent : celui de chaque tour (Settings ›
+    /// Limits). L'utilisateur ne choisit plus de budget par tâche.
+    pub(crate) fn reply_budget(&self) -> Budget {
+        self.limits.reply_budget()
+    }
+
+    /// Les threads au travail : tour en cours non fini, qu'il attende un
+    /// accord ou non (approuvé, il repart), sauf en pause ou à sa limite.
+    pub(crate) fn threads_working(&self) -> usize {
+        self.tasks
+            .values()
+            .filter(|t| t.parent.is_some() && t.follows.is_none())
+            .filter(|t| {
+                self.current_turn(t.id)
+                    .is_some_and(|c| !c.state.is_terminal() && !c.paused && c.exhausted.is_none())
+            })
+            .count()
+    }
+
+    /// Settings › Limits : Hubio ne met pas un thread de plus au travail.
+    pub(crate) fn check_threads_at_once(&self) -> anyhow::Result<()> {
+        let cap = self.limits.threads_at_once as usize;
+        anyhow::ensure!(
+            cap == 0 || self.threads_working() < cap,
+            "{cap} threads are already working, the most the user allows at once: \
+             give this to one of them with thread_forward, or tell the user it will \
+             start once one finishes"
+        );
+        Ok(())
+    }
+
+    /// L'état d'un thread tel que l'utilisateur le lit.
+    fn thread_status(&self, turn: &Task) -> &'static str {
+        let waiting = self
+            .requests
+            .values()
+            .any(|(p, s)| p.task == turn.id && matches!(s, RequestState::Pending { .. }));
+        match turn.state {
+            TaskState::Done => "done",
+            TaskState::Failed => "failed",
+            TaskState::Cancelled => "stopped",
+            _ if turn.exhausted.is_some() || turn.paused => "paused",
+            _ if waiting => "waiting",
+            _ => "working",
+        }
+    }
+
+    /// Les threads (`list_threads`), du plus récent au plus ancien : un
+    /// sous-agent, ce qu'on lui a confié, son hub, son état et ses tours.
+    pub(crate) fn list_threads(&self) -> Vec<Value> {
+        let mut roots: Vec<&Task> = self
+            .tasks
+            .values()
+            .filter(|t| t.parent.is_some() && t.follows.is_none())
+            .collect();
+        roots.sort_by_key(|t| std::cmp::Reverse(t.id));
+        roots
+            .into_iter()
+            .map(|t| {
+                let turns = self.thread_turns(t.id);
+                let current = self.current_turn(t.id).unwrap_or(t);
+                let name = t
+                    .agent
+                    .as_ref()
+                    .and_then(|a| self.components.get(a))
+                    .map(|m| m.name.clone());
+                json!({
+                    "id": t.id,
+                    "agent": t.agent,
+                    "agent_name": name,
+                    "about": t.description,
+                    "hub": t.hub,
+                    "status": self.thread_status(current),
+                    "current": current.id,
+                    "turns": turns.iter().map(|x| x.id).collect::<Vec<_>>(),
+                    "labels": turns.iter().fold(Labels::default(), |a, x| a.union(x.labels)),
+                    "last": turns.iter().map(|x| x.last).max().unwrap_or(t.last),
+                })
+            })
+            .collect()
+    }
+
+    /// Ce qu'un agent a fait (`thread_activity`) : les entrées de l'audit des
+    /// tours d'un thread ou, sans `thread`, de la conversation de Hubio.
+    /// Une entrée compte si elle nomme l'un de ces tours (`task`, `thread`)
+    /// ou une demande de l'un d'eux (`request`).
+    pub(crate) fn thread_activity(
+        &self,
+        thread: Option<TaskId>,
+        limit: usize,
+    ) -> anyhow::Result<Vec<crate::audit::Entry>> {
+        let turns: std::collections::BTreeSet<TaskId> = match thread {
+            Some(id) => {
+                let root = self.thread_root(id)?;
+                anyhow::ensure!(
+                    self.task(root)?.parent.is_some(),
+                    "task {id} is not a thread"
+                );
+                self.thread_turns(root).iter().map(|t| t.id).collect()
+            }
+            None => self
+                .tasks
+                .values()
+                .filter(|t| t.parent.is_none())
+                .filter(|t| {
+                    t.agent
+                        .as_ref()
+                        .and_then(|a| self.components.get(a))
+                        .is_some_and(|m| m.is_orchestrator())
+                })
+                .map(|t| t.id)
+                .collect(),
+        };
+        let mine = |e: &crate::audit::Entry| {
+            let id = |k: &str| e.event.get(k).and_then(Value::as_u64);
+            id("task").is_some_and(|t| turns.contains(&t))
+                || (id("task").is_none() && id("thread").is_some_and(|t| turns.contains(&t)))
+                || id("request").is_some_and(|r| {
+                    self.requests
+                        .get(&r)
+                        .is_some_and(|(p, _)| turns.contains(&p.task))
+                })
+        };
+        let mut found: Vec<_> = self
+            .audit
+            .tail(usize::MAX)
+            .iter()
+            .rev()
+            .filter(|e| mine(e))
+            .take(limit)
+            .cloned()
+            .collect();
+        found.reverse();
+        Ok(found)
+    }
+
     /// La tâche de départ du thread d'une tâche : elle-même, ou celle
     /// qu'elle suit.
     pub(crate) fn thread_root(&self, task: TaskId) -> anyhow::Result<TaskId> {
@@ -118,16 +262,22 @@ impl Core {
                 "thread {root_id} was stopped or ran out of budget: only the user can restart it; start a new thread instead"
             );
         }
+        // Un thread fini qui repart, sur la demande de Hubio : il compte
+        // parmi ceux au travail.
+        if writer == Writer::Orchestrator
+            && self
+                .current_turn(root_id)
+                .is_none_or(|t| t.state.is_terminal())
+        {
+            self.check_threads_at_once()?;
+        }
         // La suite continue le même travail : elle garde ce que le thread a
         // touché (privé, non fiable), comme ses réponses qu'elle relira.
         let labels = self
             .thread_turns(root_id)
             .iter()
             .fold(Labels::default(), |acc, t| acc.union(t.labels));
-        let limits = Budget {
-            actions: DEFAULT_CHILD_BUDGET,
-            ..Budget::default()
-        };
+        let limits = self.reply_budget();
         let id = self.next_task;
         let hash = self.journal.put_blob(text)?;
         self.emit(

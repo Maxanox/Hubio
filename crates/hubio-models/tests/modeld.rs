@@ -201,6 +201,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
         let set = core.handle(Request::SetSettings {
             models: None,
             interface: None,
+            limits: None,
             cloud: Some(CloudUpdate {
                 provider: "mistral".into(),
                 model: String::new(),
@@ -224,6 +225,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
             .handle(Request::SetSettings {
                 models: None,
                 interface: None,
+                limits: None,
                 cloud: Some(CloudUpdate {
                     provider: "mistral".into(),
                     model: "ministral-8b-latest".into(),
@@ -246,6 +248,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                     forget_key: false,
                 }),
                 interface: None,
+                limits: None,
             })
             .result
             .unwrap();
@@ -262,6 +265,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                     forget_key: false,
                 }),
                 interface: None,
+                limits: None,
             })
             .result
             .unwrap();
@@ -272,6 +276,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                 .handle(Request::SetSettings {
                     models: None,
                     interface: None,
+                    limits: None,
                     cloud: Some(CloudUpdate {
                         provider: "ailleurs".into(),
                         model: String::new(),

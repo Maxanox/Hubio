@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hubio_protocol::model::{
-    CloudStatus, CloudUpdate, InterfacePreferences, ModelPreferences, ModeldClient, ModeldRequest,
+    CloudStatus, CloudUpdate, InterfacePreferences, Limits, ModelPreferences, ModeldClient,
+    ModeldRequest,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -37,6 +38,9 @@ pub struct Settings {
     /// Absent : les défauts (aucun réglage d'interface changé).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interface: Option<InterfacePreferences>,
+    /// Absent : les défauts de [`Limits`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limits: Option<Limits>,
 }
 
 impl Settings {
@@ -119,6 +123,9 @@ impl Core {
         if let Some(interface) = settings.interface {
             self.interface = interface;
         }
+        if let Some(limits) = settings.limits {
+            self.limits = limits;
+        }
         self.settings_path = Some(path);
         Ok(())
     }
@@ -136,6 +143,8 @@ impl Core {
         Response::ok(json!({
             "models": self.policy.models,
             "interface": self.interface,
+            "limits": self.limits,
+            "limits_default": Limits::default(),
             "saved": self.settings_path.is_some(),
             "cloud": cloud,
             "cloud_error": cloud_error,
@@ -154,6 +163,7 @@ impl Core {
         models: Option<ModelPreferences>,
         interface: Option<InterfacePreferences>,
         cloud: Option<CloudUpdate>,
+        limits: Option<Limits>,
     ) -> anyhow::Result<Step> {
         if cloud.is_some() {
             anyhow::ensure!(
@@ -184,6 +194,23 @@ impl Core {
                 settings.save(path)?;
             }
             self.interface = interface;
+        }
+        // Les garde-fous des agents : gardés et audités (ils bornent ce que
+        // les agents peuvent faire et dépenser).
+        if let Some(limits) = limits {
+            if let Some(path) = &self.settings_path {
+                let mut settings = Settings::load_or_default(path);
+                settings.limits = Some(limits);
+                settings.save(path)?;
+            }
+            let before = self.limits;
+            self.limits = limits;
+            if before != limits {
+                self.audit(
+                    actor,
+                    json!({"type": "limits_changed", "limits": limits, "before": before}),
+                )?;
+            }
         }
         Ok(match cloud {
             Some(update) => self
@@ -269,6 +296,7 @@ mod tests {
             models: Some(prefs),
             interface: None,
             cloud: None,
+            limits: None,
         });
         assert!(r.ok, "{r:?}");
         let v = r.result.unwrap();
@@ -294,6 +322,7 @@ mod tests {
                 reduce_motion: true,
             }),
             cloud: None,
+            limits: None,
         });
         assert!(r.ok, "{r:?}");
         assert_eq!(r.result.unwrap()["interface"]["reduce_motion"], true);
@@ -308,6 +337,35 @@ mod tests {
     }
 
     #[test]
+    fn limits_are_saved_audited_and_reloaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.open_settings(&path).unwrap();
+        let v = core.handle(Request::GetSettings).result.unwrap();
+        assert_eq!(v["limits"]["steps_per_reply"], 30);
+        assert_eq!(v["limits"]["threads_at_once"], 8);
+        let limits = Limits {
+            steps_per_reply: 50,
+            ..Limits::default()
+        };
+        let r = core.handle(Request::SetSettings {
+            models: None,
+            interface: None,
+            cloud: None,
+            limits: Some(limits),
+        });
+        assert!(r.ok, "{r:?}");
+        assert_eq!(r.result.unwrap()["limits_default"]["steps_per_reply"], 30);
+        let audit = serde_json::to_string(&core.audit.tail(100)).unwrap();
+        assert!(audit.contains("limits_changed"), "{audit}");
+        let mut again = Core::new(Policy::default(), AuditLog::in_memory());
+        again.open_settings(&path).unwrap();
+        assert_eq!(again.limits, limits);
+        assert_eq!(again.limits.reply_budget().turns, 50);
+    }
+
+    #[test]
     fn cloud_needs_modeld_and_the_key_never_reaches_the_audit() {
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         let r = core.handle(Request::SetSettings {
@@ -319,6 +377,7 @@ mod tests {
                 api_key: Some(ApiKey("secret-123456".into())),
                 forget_key: false,
             }),
+            limits: None,
         });
         assert!(!r.ok);
         assert!(!format!("{r:?}").contains("secret-123456"));
@@ -333,6 +392,7 @@ mod tests {
                 api_key: Some(ApiKey("secret-123456".into())),
                 forget_key: false,
             }),
+            limits: None,
         };
         assert!(!format!("{request:?}").contains("secret-123456"));
     }

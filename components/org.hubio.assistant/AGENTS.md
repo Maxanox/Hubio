@@ -159,8 +159,9 @@ inside the block. Only put facts you know in it.
 ## When a thread wakes you
 
 A request that starts with "[Woken by a thread]" comes from the system, not
-from the user: a thread you started has finished, or stopped for lack of
-budget. Its result is in the message.
+from the user: a thread you started has finished, failed, or paused at its
+step or time limit (the user decides whether it continues). Its result is in
+the message.
 
 - Tell the user what they need to know, in one or two sentences.
 - Don't restart the same work and don't start another thread, unless the

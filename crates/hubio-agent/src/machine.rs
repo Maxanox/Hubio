@@ -30,6 +30,10 @@ pub struct ToolSpec {
     pub read_only: bool,
 }
 
+/// Tours de modèle par défaut d'une réponse, quand ni le manifeste
+/// (`[agent.limits] turns`) ni le cœur (Settings › Limits) n'en disent plus.
+pub const DEFAULT_MAX_TURNS: u32 = 30;
+
 /// Réglages de la boucle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoopConfig {
@@ -167,7 +171,7 @@ impl LoopConfig {
             tools,
             tier: Tier::Default,
             max_output_tokens: 1024,
-            max_turns: 30,
+            max_turns: DEFAULT_MAX_TURNS,
             max_tool_calls: 16,
             max_errors: 3,
             context_window: 0,
