@@ -593,7 +593,7 @@ Un appel mal formé ne consomme pas d'unité `actions`. Il consomme `turns` et `
 
 | Limite | Défaut | Imposée par | Quand elle est atteinte |
 |---|---|---|---|
-| Tours (`turns`) | 30 | cœur | `Closing` : un dernier tour sans outils pour conclure |
+| Tours (`turns`) | 30 (Settings › Limits) | cœur (réservation) | `Suspended(budget)`, « Continue » (décision 31) ; un réveil par un thread, ou une limite déclarée par le manifeste, garde le dernier tour sans outils (`Closing`) pour conclure |
 | Actions | 200 | cœur | `Suspended(budget)` ; l'utilisateur peut prolonger |
 | Tokens | 200 000 | cœur (réservation) | idem |
 | Coût | 0 (pas de cloud par défaut) | cœur | idem |

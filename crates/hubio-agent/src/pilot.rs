@@ -273,7 +273,7 @@ impl<P: Port> Pilot<'_, P> {
             let tasks = self.call(Request::MyTasks {
                 component: self.component.clone(),
             })?;
-            let live: Vec<(TaskId, String, bool, bool, u32)> = tasks
+            let live: Vec<(TaskId, String, bool, bool, u32, bool)> = tasks
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -287,6 +287,8 @@ impl<P: Port> Pilot<'_, P> {
                         t.get("follows").is_some_and(|f| !f.is_null()),
                         // Les tours permis par le cœur (Settings › Limits).
                         t["limits"]["turns"].as_u64().unwrap_or(0) as u32,
+                        // Un réveil par un thread : il conclut à sa limite.
+                        t.get("wake").is_some_and(|w| !w.is_null()),
                     ))
                 })
                 .collect();
@@ -299,11 +301,11 @@ impl<P: Port> Pilot<'_, P> {
             // Celles qui peuvent avancer d'abord (stable : la plus ancienne
             // en tête), puis celles qui attendent quelqu'un.
             let mut live = live;
-            live.sort_by_key(|(_, _, suspended, _, _)| *suspended);
-            if let Some((task, goal, _, follows, turns)) = live.into_iter().next() {
+            live.sort_by_key(|(_, _, suspended, _, _, _)| *suspended);
+            if let Some((task, goal, _, follows, turns, wake)) = live.into_iter().next() {
                 let tools = self.tools(task)?;
                 let mut config = config_for(task, &goal, tools);
-                config.max_turns = loop_turns(config.max_turns, turns);
+                config.max_turns = loop_turns(config.max_turns, turns, wake);
                 if config.conversational || follows {
                     config.hub = self.hub_context(task);
                 }
@@ -405,15 +407,23 @@ mod tests {
     }
 }
 
-/// Les tours de la boucle pour une tâche : la limite du cœur (Settings ›
-/// Limits, 0 = sans limite) remplace le défaut de la boucle ; une limite
-/// plus basse déclarée par le manifeste de l'agent reste.
-fn loop_turns(configured: u32, core: u32) -> u32 {
+/// Les tours de la boucle pour une tâche. La limite du cœur (Settings ›
+/// Limits, « steps per reply ») n'est pas un dernier tour de la boucle :
+/// c'est le cœur qui met la tâche en pause à cette limite, et l'utilisateur
+/// voit « Continue » (la boucle reprend sans compte de tours à rattraper).
+/// Avant, la boucle concluait d'elle-même au même nombre de tours : Hubio
+/// s'arrêtait au milieu (« Let me see which agents can help you. ») et
+/// « Continue » n'apparaissait jamais. Une limite déclarée par le manifeste
+/// de l'agent reste un dernier tour ; un réveil par un thread aussi, à la
+/// limite du cœur (il doit rapporter, pas attendre un « Continue »).
+fn loop_turns(configured: u32, core: u32, wake: bool) -> u32 {
     use crate::machine::DEFAULT_MAX_TURNS;
     match (configured, core) {
-        (DEFAULT_MAX_TURNS | 0, core) => core,
+        (DEFAULT_MAX_TURNS | 0, core) if wake => core,
+        (DEFAULT_MAX_TURNS | 0, _) => 0,
         (declared, 0) => declared,
-        (declared, core) => declared.min(core),
+        (declared, core) if wake => declared.min(core),
+        (declared, _) => declared,
     }
 }
 
@@ -422,11 +432,19 @@ mod loop_turns_tests {
     use super::loop_turns;
 
     #[test]
-    fn the_core_limit_replaces_the_default_but_not_a_lower_manifest() {
-        assert_eq!(loop_turns(30, 50), 50);
-        assert_eq!(loop_turns(30, 0), 0);
-        assert_eq!(loop_turns(8, 50), 8);
-        assert_eq!(loop_turns(40, 20), 20);
-        assert_eq!(loop_turns(12, 0), 12);
+    fn the_core_limit_pauses_the_task_instead_of_closing_the_loop() {
+        assert_eq!(loop_turns(30, 50, false), 0);
+        assert_eq!(loop_turns(30, 0, false), 0);
+        assert_eq!(loop_turns(8, 50, false), 8);
+        assert_eq!(loop_turns(40, 20, false), 40);
+        assert_eq!(loop_turns(12, 0, false), 12);
+    }
+
+    #[test]
+    fn a_wake_still_concludes_at_the_core_limit() {
+        assert_eq!(loop_turns(30, 5, true), 5);
+        assert_eq!(loop_turns(30, 0, true), 0);
+        assert_eq!(loop_turns(3, 5, true), 3);
+        assert_eq!(loop_turns(8, 5, true), 5);
     }
 }
