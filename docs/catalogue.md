@@ -241,10 +241,13 @@ dans un plan pour un agent borné.
 quand. Une table `moment` (et `moment_text`, FTS5) dans `index.db` :
 
 - **Le journal d'audit**, entrée par entrée (genre, acteur, tâche, hub,
-  outil, décision, chemin touché, et le texte de l'entrée pour la
-  recherche). `audit.jsonl` reste la source et n'est pas touché ; la table
-  est rattrapée par numéro d'entrée avant chaque question, et refaite si le
-  journal a été remplacé.
+  outil, décision, premier chemin touché, et les valeurs de l'entrée pour
+  la recherche ; une décision reprend la tâche et l'outil de sa demande).
+  Le texte des conversations et ce qu'un agent rédige (`description`,
+  `summary`, `reason`…) n'y est **pas** copié : il a sa durée de
+  conservation. `audit.jsonl` reste la source et n'est pas touché ; la
+  table est rattrapée par numéro d'entrée avant chaque question, et refaite
+  si le journal n'est plus le même (empreinte de la dernière entrée lue).
 - **Ce que l'utilisateur a ouvert** (apps, hubs, pages : `note_use`), genre
   `opened`. C'est la seule trace de l'historique des ouvertures ; elle est
   effacée passé la durée de conservation des conversations (Settings ›
@@ -256,8 +259,9 @@ entrée d'audit entière. Settings › Audit log y cherche dans tout le journal.
 
 Hubio a l'outil `os_timeline {last_hours, types, actor, thread, hub, item,
 limit}` (`os:*:read`). Il ne reçoit que **des faits** : l'heure, le genre,
-l'acteur, le thread, le hub, l'outil, la décision, et la chose touchée par
-son identifiant opaque. Jamais le texte de l'entrée (un chemin, une raison
+l'acteur (par son identifiant opaque s'il vient d'ailleurs), le thread, le
+hub, l'outil, la décision, et la chose touchée par son identifiant opaque.
+Seul un orchestrateur y a droit. Jamais le texte de l'entrée (un chemin, une raison
 écrite par un agent), et pas de recherche par le texte. Ce que
 l'utilisateur ouvre et fait est privé : l'appel rend la tâche privée.
 L'agent d'un thread n'y a pas accès.

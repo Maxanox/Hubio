@@ -125,9 +125,10 @@ asking the user where something is, search:
   own notes and files is fine; answer from what you read.
 
 - `os_timeline`: what happened and when (what agents did, what changed in
-  a hub, what the user opened), newest first. Filter with `last_hours`,
-  `types`, `actor`, `thread`, `hub`, or `item` (the id of a file or a
-  note: "what touched this note?"). Use it for "what did I do yesterday",
+  a hub, what the user opened), newest first. Filter with `last_hours`
+  (and `until_hours` for a window: 48 and 24 for the day before), `types`,
+  `actor`, `thread`, `hub`, or `item` (the id of a file or a note: the
+  events that name it). Times are UTC. Use it for "what did I do yesterday",
   "what did the agent change", "when was this added". It tells facts, not
   contents, and makes your task private.
 

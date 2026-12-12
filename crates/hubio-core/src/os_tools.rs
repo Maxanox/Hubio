@@ -358,7 +358,9 @@ impl Core {
                 let a = tools::TimelineArgs::parse(args)?;
                 // Toute la carte, ou rien : la ligne de temps n'est pas pour
                 // l'agent d'un thread.
-                if bound.is_some() {
+                // Et seulement pour l'orchestrateur : ce que l'utilisateur
+                // fait n'est pas pour un agent qui se déclarerait le droit.
+                if bound.is_some() || !self.components.get(caller).is_some_and(delegates) {
                     return Err(ToolError::Invalid(
                         "the timeline is not available in a thread".into(),
                     ));
@@ -394,7 +396,9 @@ impl Core {
                     from_ms: a
                         .last_hours
                         .map(|h| crate::core::now_ms().saturating_sub(u64::from(h) * 3_600_000)),
-                    to_ms: None,
+                    to_ms: a
+                        .until_hours
+                        .map(|h| crate::core::now_ms().saturating_sub(u64::from(h) * 3_600_000)),
                     types: a.types.unwrap_or_default(),
                     actor: a.actor,
                     tasks: a.thread.map(|t| self.thread_ids(t)).unwrap_or_default(),
@@ -1424,6 +1428,23 @@ mod tests {
         let about = about["moments"].as_array().unwrap();
         assert!(!about.is_empty());
         assert!(about.iter().all(|m| m["item"] == note), "{about:?}");
+        // Une décision reprend le thread et l'outil de sa demande.
+        let decided = done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "3",
+            "os_timeline",
+            json!({"types": ["decision"], "thread": task}),
+        ));
+        let decided = decided["moments"].as_array().unwrap();
+        assert!(!decided.is_empty());
+        assert!(
+            decided
+                .iter()
+                .all(|m| m["tool"] == "os_timeline" && m["decision"].is_string()),
+            "{decided:?}"
+        );
         // L'usage de l'utilisateur est privé : la tâche le devient.
         assert!(labels(&core, task).private && !labels(&core, task).untrusted);
         // Pas pour l'agent d'un thread.

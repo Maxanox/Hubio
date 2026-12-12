@@ -124,6 +124,10 @@ pub struct TimelineArgs {
     /// Only what happened in the last N hours (e.g. 24 for the last day).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_hours: Option<u32>,
+    /// Only what happened more than N hours ago (with last_hours: a window,
+    /// e.g. last_hours 48 and until_hours 24 for the day before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_hours: Option<u32>,
     /// Only kinds of events, e.g. tool_called, decision, task_created,
     /// task_completed, hub_member_added, opened (the user opened an app or
     /// a hub). Leave out for all.
@@ -255,7 +259,7 @@ os_tool!(
     "read",
     read_capability(),
     TimelineArgs,
-    "Tells what happened in the OS and when, newest first: what agents did (tool calls, decisions, threads started and finished), what changed in hubs, what the user opened. Filter by time (last_hours), kind, actor, thread, hub, or one file or note (item). Each event gives facts only: time, kind, actor, thread, hub, tool, decision, and the id of the thing touched (cite it with <Item id=\"…\"/>)."
+    "Tells what happened in the OS and when, newest first: what agents did (tool calls, decisions, threads started and finished), what changed in hubs, what the user opened. Filter by time (last_hours, until_hours; times are UTC), kind, actor, thread, hub, or one file or note (item). Each event gives facts only: time, kind, actor, thread, hub, tool, decision, and the id of the thing touched (cite it with <Item id=\"…\"/>)."
 );
 // Le cœur ajoute le droit de lire ce qui est ouvert (voir l'en-tête).
 os_tool!(

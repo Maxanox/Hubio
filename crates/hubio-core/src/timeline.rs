@@ -29,16 +29,54 @@ use crate::index::fts_terms;
 
 /// Au plus 200 moments par réponse.
 pub const MAX_MOMENTS: usize = 200;
-/// Ce qu'on garde du texte d'une entrée.
-const MAX_TEXT: usize = 600;
+/// Ce qu'on garde du texte d'une entrée, et de chacune de ses valeurs.
+const MAX_TEXT: usize = 1200;
+const MAX_VALUE: usize = 200;
+/// La version du schéma.
+const VERSION: &str = "1";
+/// Ce qui n'est pas indexé : le texte des conversations et ce qu'un agent
+/// rédige. Il a sa durée de conservation (Settings › Privacy), que cette
+/// table ne suit pas ; l'entrée d'audit entière reste dans `audit.jsonl`.
+const PROSE: [&str; 9] = [
+    "description",
+    "summary",
+    "reason",
+    "detail",
+    "text",
+    "content",
+    "question",
+    "answer",
+    "why",
+];
 
 /// Les tables de la ligne de temps (appelé par `index::prepare`).
 pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
+    // Sa propre version (la table `meta` de l'index est vidée quand l'index
+    // des conversations change de version) : une autre refait la table.
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS moment_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);",
+    )?;
+    let version: String = conn
+        .query_row(
+            "SELECT value FROM moment_meta WHERE key = 'version'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or_default();
+    if version != VERSION {
+        conn.execute_batch(&format!(
+            "DROP TABLE IF EXISTS moment_text;
+             DROP TABLE IF EXISTS moment;
+             DELETE FROM moment_meta;
+             INSERT INTO moment_meta (key, value) VALUES ('version', '{VERSION}');"
+        ))?;
+    }
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS moment (
              id INTEGER PRIMARY KEY,
              ts INTEGER NOT NULL,
              seq INTEGER,
+             request INTEGER,
              type TEXT NOT NULL,
              actor TEXT NOT NULL,
              task INTEGER,
@@ -49,6 +87,7 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
          );
          CREATE INDEX IF NOT EXISTS moment_ts ON moment (ts);
          CREATE INDEX IF NOT EXISTS moment_seq ON moment (seq);
+         CREATE INDEX IF NOT EXISTS moment_request ON moment (request);
          CREATE VIRTUAL TABLE IF NOT EXISTS moment_text USING fts5(
              text,
              tokenize = 'unicode61 remove_diacritics 2'
@@ -83,7 +122,11 @@ fn flatten(v: &Value, depth: usize, out: &mut String) {
     }
     match v {
         Value::String(s) => {
-            out.push_str(s);
+            let mut end = s.len().min(MAX_VALUE);
+            while !s.is_char_boundary(end) {
+                end -= 1;
+            }
+            out.push_str(&s[..end]);
             out.push(' ');
         }
         Value::Number(n) => {
@@ -93,7 +136,7 @@ fn flatten(v: &Value, depth: usize, out: &mut String) {
         Value::Array(a) => a.iter().for_each(|x| flatten(x, depth + 1, out)),
         Value::Object(o) if !o.contains_key("$blob") => o
             .iter()
-            .filter(|(k, _)| !matches!(k.as_str(), "hash" | "prev"))
+            .filter(|(k, _)| !matches!(k.as_str(), "hash" | "prev") && !PROSE.contains(&k.as_str()))
             .for_each(|(_, x)| flatten(x, depth + 1, out)),
         _ => {}
     }
@@ -114,7 +157,7 @@ fn clip(mut s: String, max: usize) -> String {
 /// membre d'un hub, ou la première capability de fichiers.
 fn target_of(event: &Value) -> Option<String> {
     let home = |s: &str| (s == "~" || s.starts_with("~/")).then(|| s.to_owned());
-    let direct = ["path", "from", "note"]
+    let direct = ["path", "from", "to", "note"]
         .iter()
         .filter_map(|k| event[k].as_str())
         .find_map(home);
@@ -125,6 +168,7 @@ fn target_of(event: &Value) -> Option<String> {
                 .as_array()
                 .into_iter()
                 .flatten()
+                .chain(std::iter::once(&event["capability"]))
                 .filter_map(Value::as_str)
                 .filter_map(|c| c.strip_prefix("fs:"))
                 .filter_map(|c| c.rsplit_once(':'))
@@ -163,25 +207,58 @@ pub(crate) fn iso(ts_ms: u64) -> String {
 }
 
 fn insert(conn: &Connection, e: &Entry) -> rusqlite::Result<()> {
+    use rusqlite::OptionalExtension;
     let event = &e.event;
-    let mut text = String::new();
+    // L'acteur et le genre d'abord : ils se cherchent aussi.
+    let mut text = format!(
+        "{} {} ",
+        e.actor,
+        event["type"].as_str().unwrap_or_default()
+    );
     flatten(event, 0, &mut text);
+    let request = event["request"].as_u64().map(|r| r as i64);
+    let mut task = event["task"]
+        .as_u64()
+        .or_else(|| event["thread"].as_u64())
+        .map(|t| t as i64);
+    let mut tool = event["tool"].as_str().map(str::to_owned);
+    let mut target = target_of(event);
+    // Une décision ne nomme que sa demande : la tâche, l'outil et la cible
+    // sont ceux de l'appel qui l'a faite.
+    if let (Some(request), None) = (request, task)
+        && let Some((t, tl, tg)) = conn
+            .query_row(
+                "SELECT task, tool, target FROM moment
+                 WHERE request = ?1 AND task IS NOT NULL ORDER BY id DESC LIMIT 1",
+                [request],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<i64>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
+            .optional()?
+    {
+        task = t;
+        tool = tool.or(tl);
+        target = target.or(tg);
+    }
     conn.execute(
-        "INSERT INTO moment (ts, seq, type, actor, task, hub, tool, decision, target)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO moment (ts, seq, request, type, actor, task, hub, tool, decision, target)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         rusqlite::params![
             e.ts_ms as i64,
             e.seq as i64,
+            request,
             event["type"].as_str().unwrap_or("event"),
             e.actor,
-            event["task"]
-                .as_u64()
-                .or_else(|| event["thread"].as_u64())
-                .map(|t| t as i64),
+            task,
             event["hub"].as_str(),
-            event["tool"].as_str(),
+            tool,
             text_of(&event["decision"]),
-            target_of(event),
+            target,
         ],
     )?;
     conn.execute(
@@ -211,11 +288,26 @@ impl Core {
         let conn = self.index.conn()?;
         let known: Option<i64> = conn.query_row("SELECT max(seq) FROM moment", [], |r| r.get(0))?;
         let mut from = known.map_or(0, |s| s as u64 + 1);
-        if from == next {
+        // La dernière entrée lue est-elle encore celle du journal ? Sinon
+        // c'est un autre journal : tout est refait.
+        let last: String = conn
+            .query_row(
+                "SELECT value FROM moment_meta WHERE key = 'last'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or_default();
+        let same = known.is_none_or(|seq| {
+            let i = entries.partition_point(|e| e.seq < seq as u64);
+            entries
+                .get(i)
+                .is_some_and(|e| e.seq == seq as u64 && e.hash == last)
+        });
+        if same && from == next {
             return Ok(());
         }
         let tx = conn.unchecked_transaction()?;
-        if from > next {
+        if !same || from > next {
             tx.execute_batch(
                 "DELETE FROM moment_text WHERE rowid IN (SELECT id FROM moment WHERE seq IS NOT NULL);
                  DELETE FROM moment WHERE seq IS NOT NULL;",
@@ -225,6 +317,12 @@ impl Core {
         let start = entries.partition_point(|e| e.seq < from);
         for e in &entries[start..] {
             insert(&tx, e)?;
+        }
+        if let Some(e) = entries.last() {
+            tx.execute(
+                "INSERT OR REPLACE INTO moment_meta (key, value) VALUES ('last', ?1)",
+                [&e.hash],
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -267,15 +365,21 @@ impl Core {
             return Ok(());
         };
         let conn = self.index.conn()?;
-        conn.execute(
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
             "DELETE FROM moment_text WHERE rowid IN
                  (SELECT id FROM moment WHERE seq IS NULL AND ts < ?1)",
             [cutoff as i64],
         )?;
-        conn.execute(
+        let n = tx.execute(
             "DELETE FROM moment WHERE seq IS NULL AND ts < ?1",
             [cutoff as i64],
         )?;
+        tx.commit()?;
+        if n > 0 {
+            // Ce qui est effacé ne reste pas dans le WAL.
+            let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        }
         Ok(())
     }
 
@@ -335,7 +439,7 @@ impl Core {
             }
             let marks: Vec<String> = list
                 .into_iter()
-                .take(64)
+                .take(5000)
                 .map(|v| {
                     values.push(v);
                     format!("?{}", values.len())
@@ -400,6 +504,31 @@ impl Core {
         Ok(json!({"moments": out}))
     }
 
+    /// L'acteur, pour un agent : `user`, `core`, l'identifiant d'un
+    /// composant du système ou de l'utilisateur ; pour un composant venu
+    /// d'ailleurs ou qui n'est plus là (son identifiant est du texte choisi
+    /// par un autre), l'identifiant opaque.
+    fn actor_for_agent(&mut self, actor: &str) -> Value {
+        if matches!(actor, "user" | "core") {
+            return json!(actor);
+        }
+        let trusted = actor
+            .parse::<hubio_manifest::ComponentId>()
+            .is_ok_and(|id| {
+                self.components.contains_key(&id)
+                    && !matches!(self.origin_of(&id), crate::agents::Origin::External)
+            });
+        if trusted {
+            return json!(actor);
+        }
+        let reference = ["agent", "app", "service"]
+            .iter()
+            .map(|k| format!("{k}:{actor}"))
+            .find(|r| self.catalog_item(r).is_ok())
+            .unwrap_or_else(|| format!("component:{actor}"));
+        json!(handle_of(&reference))
+    }
+
     /// Les moments, pour Hubio : des faits, jamais de texte libre. La chose
     /// touchée est rendue par son identifiant opaque (`<Item id="…"/>`).
     pub(crate) fn timeline_for_agent(&mut self, q: &TimelineQuery) -> anyhow::Result<Value> {
@@ -409,7 +538,7 @@ impl Core {
             let mut v = json!({
                 "at": iso(m["ts_ms"].as_u64().unwrap_or(0)),
                 "type": m["type"],
-                "actor": m["actor"],
+                "actor": self.actor_for_agent(m["actor"].as_str().unwrap_or_default()),
             });
             // Le thread (sa racine), pour le citer.
             if let Some(task) = m["task"].as_u64() {
