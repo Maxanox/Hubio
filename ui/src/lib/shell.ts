@@ -54,6 +54,8 @@ export interface VisitInfo {
 	pending_host: string | null;
 	/** Vrai sur un site gardé comme app Web : là, rien n'est oublié. */
 	kept: boolean;
+	/** La page a cessé de répondre : la feuille propose de la recharger. */
+	crashed: boolean;
 	title: string | null;
 	can_go_back: boolean;
 	can_go_forward: boolean;
