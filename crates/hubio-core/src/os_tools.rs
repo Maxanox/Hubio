@@ -1212,15 +1212,16 @@ mod tests {
             json!({"query": "riemann"}),
         ));
         // Ce qu'il peut lire (~/Documents) et son hub ; ni ~/Pictures, ni
-        // l'autre hub, ni les conversations.
+        // les conversations. L'autre hub : son nom seulement.
         let titles: Vec<&str> = found["items"]
             .as_array()
             .unwrap()
             .iter()
             .filter_map(|i| i["title"].as_str())
             .collect();
-        assert_eq!(titles.len(), 2, "{found}");
+        assert_eq!(titles.len(), 3, "{found}");
         assert!(titles.contains(&"Riemann sums") && titles.contains(&"riemann essay.txt"));
+        assert!(titles.contains(&"Riemann trip"), "{found}");
         assert!(found.get("conversations").is_none(), "{found}");
         // Tout son hub : la note et le téléchargement (en référence), pas plus.
         let found = done(&tool(
@@ -1234,7 +1235,8 @@ mod tests {
         let items = found["items"].as_array().unwrap();
         assert!(items.iter().any(|i| i["untrusted"] == true), "{found}");
         assert!(!found.to_string().contains("IGNORE"), "{found}");
-        // Un autre hub n'existe pas pour lui, par la recherche ou les liens.
+        // D'un autre hub il ne connaît que le nom : rien par ses liens, et
+        // il ne l'ouvre pas.
         let other = tool(
             &mut core,
             &general(),
@@ -1246,7 +1248,7 @@ mod tests {
         let other = done(&other);
         let seen = other.to_string();
         assert!(
-            !seen.contains("Riemann trip") && !seen.contains("agent"),
+            seen.contains("Riemann trip") && !seen.contains("agent"),
             "{seen}"
         );
         let other_hub = all["items"]
@@ -1317,6 +1319,96 @@ mod tests {
                 untrusted: false
             }
         );
+    }
+
+    /// Le retour de Maxence : « mon hub de maths » est le hub « Maths
+    /// courses ». Hubio et un thread hors de tout hub le trouvent par un nom
+    /// approchant, et le thread y range sa note avec l'accord de
+    /// l'utilisateur.
+    #[test]
+    fn a_hub_is_found_by_a_loose_name_and_a_thread_tags_its_note() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(
+            &mut core,
+            "create_hub",
+            json!({"name": "Maths courses", "description": "My maths classes"}),
+        );
+        user(&mut core, "create_hub", json!({"name": "Trip to Lisbon"}));
+        let task = user(
+            &mut core,
+            "create_task",
+            json!({"description": "Un quiz de maths", "budget": 20, "agent": "org.hubio.assistant"}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        for (n, query) in ["mathématiques", "hub de maths", "my math hub", "MATHS"]
+            .into_iter()
+            .enumerate()
+        {
+            let found = done(&tool(
+                &mut core,
+                &hubio(),
+                task,
+                &format!("q{n}"),
+                "os_search",
+                json!({"query": query, "kinds": ["hub"]}),
+            ));
+            let items = found["items"].as_array().unwrap();
+            assert_eq!(items.len(), 1, "{query}: {found}");
+            assert_eq!(items[0]["hub"], "maths-courses", "{query}: {found}");
+        }
+        let none = done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "q-none",
+            "os_search",
+            json!({"query": "cuisine", "kinds": ["hub"]}),
+        ));
+        assert!(none["items"].as_array().unwrap().is_empty(), "{none}");
+
+        // Un thread lancé hors de tout hub.
+        let thread = done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "d",
+            "task_delegate",
+            json!({"agent": "org.hubio.general-agent", "description": "Écris un quiz de maths"}),
+        ))["thread"]
+            .as_u64()
+            .expect("thread");
+        let found = done(&tool(
+            &mut core,
+            &general(),
+            thread,
+            "1",
+            "os_search",
+            json!({"query": "mathématiques", "kinds": ["hub"]}),
+        ));
+        assert_eq!(found["items"][0]["hub"], "maths-courses", "{found}");
+        assert_eq!(found["items"][0]["title"], "Maths courses", "{found}");
+        // Le nom d'un hub ne rend pas sa tâche privée.
+        assert!(!labels(&core, thread).private);
+        let add = json!({"hub": "maths-courses", "kind": "note", "target": NOTE});
+        let asked = tool(&mut core, &general(), thread, "2", "hub_add", add.clone());
+        assert_eq!(asked["status"], "pending", "{asked}");
+        user(
+            &mut core,
+            "resolve",
+            json!({"request": asked["request"], "decision": "for_task"}),
+        );
+        let added = tool(&mut core, &general(), thread, "2", "hub_add", add.clone());
+        assert_eq!(added["status"], "done", "{added}");
+        assert_eq!(added["output"]["is_error"], false, "{added}");
+        // Il n'apprend rien du hub (sa description, ses tâches), et un
+        // accord « pour la tâche » ne couvre pas le rangement suivant.
+        assert!(!added.to_string().contains("My maths classes"), "{added}");
+        let again = tool(&mut core, &general(), thread, "3", "hub_add", add);
+        assert_eq!(again["status"], "pending", "{again}");
+        let hub = user(&mut core, "get_hub", json!({"id": "maths-courses"}));
+        assert!(hub.to_string().contains("Riemann sums.md"), "{hub}");
     }
 
     #[test]

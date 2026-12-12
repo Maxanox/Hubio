@@ -1697,7 +1697,12 @@ impl Core {
         // règle : seulement « demander ».
         // Rattacher une tâche à un hub lui donne les accords du
         // hub : jamais couvert par un accord, toujours redemandé.
-        if verdict.decision != Decision::Ask || is_attach(capability) {
+        // Ranger dans un hub, pour un autre agent que Hubio : pareil (un
+        // seul accord ne lui ouvre pas tous les rangements suivants).
+        let files_in_hub = capability.kind() == "hub"
+            && capability.action() == "update"
+            && manifest.id.as_str() != crate::components::NATIVE_AGENT;
+        if verdict.decision != Decision::Ask || is_attach(capability) || files_in_hub {
             verdict
         } else if t.grants.iter().any(|g| g.covers(capability)) {
             Verdict {
@@ -1825,7 +1830,10 @@ impl Core {
                 "[Woken by a thread] This message comes from the system, not from the user.\n\n\
              Thread {child} “{}”, which you had assigned to {agent} for the request “{}”, {what}\n\n\
              Tell the user what they need to know, in one or two sentences, without restarting \
-             the same work. If nothing is worth bothering them, call reply_skip.",
+             the same work. The thread did this work, not you: state the result as a fact, \
+             never in the first person (\"The note … was created in …\", not \"I created \
+             a note\"), and don't copy the thread's sentences. If nothing is worth bothering \
+             them, call reply_skip.",
                 thread.description, parent.description
             )
         };

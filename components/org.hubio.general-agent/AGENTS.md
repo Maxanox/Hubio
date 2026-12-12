@@ -28,6 +28,14 @@ on your own, in a thread the user follows.
    - complete and useful on its own, without asking the user anything.
    When you work in a hub, the note gets the hub's tag by itself: it shows
    in the hub's Notes view.
+   When you work in no hub and the user asks you to put a note in one of
+   their hubs ("put it in my maths hub"): find the hub with `os_search`,
+   `kinds: ["hub"]` and one word of its subject (`"maths"`). Names are
+   matched loosely: "mathématiques" finds a hub called "Maths courses".
+   Then call `hub_add` with the hub's identifier (the `hub` field of the
+   result), `kind: "note"` and the note's path; the user approves. Never
+   say that a hub doesn't exist before you searched for it this way; if
+   several hubs fit, ask which one.
 3. Answer without a tool, in two or three sentences: what you did, and the
    note's path if you wrote one. For a plain question, the answer itself.
 

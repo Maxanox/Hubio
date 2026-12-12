@@ -573,6 +573,75 @@ fn content_terms(query: &str, agent: bool) -> Option<String> {
     }
 }
 
+/// Les mots qui ne disent rien du sujet d'un hub (« my maths hub »).
+const HUB_FILLER: &[&str] = &[
+    "hub", "hubs", "the", "and", "for", "mon", "mes", "des", "les", "une", "dans", "pour", "sur",
+    "with", "avec", "about", "this", "that", "from",
+];
+
+/// Un mot sans majuscules ni accents, pour comparer des noms.
+fn fold(word: &str) -> String {
+    word.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'â' | 'ä' | 'á' | 'ã' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' | 'í' | 'ì' => 'i',
+            'ô' | 'ö' | 'ó' | 'ò' | 'õ' => 'o',
+            'û' | 'ü' | 'ù' | 'ú' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
+/// Les mots d'un texte qui peuvent désigner un sujet : au moins trois
+/// lettres, sans les mots de remplissage.
+fn loose_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .map(fold)
+        .filter(|w| w.chars().count() >= 3 && !HUB_FILLER.contains(&w.as_str()))
+        .take(12)
+        .collect()
+}
+
+/// Combien de mots cherchés ressemblent à un mot de `text` : même début sur
+/// quatre lettres (« mathématiques » et « maths »), ou l'un commence l'autre.
+fn loose_score(wanted: &[String], text: &str) -> usize {
+    let words = loose_words(text);
+    wanted
+        .iter()
+        .filter(|q| {
+            words.iter().any(|w| {
+                let same = q.chars().zip(w.chars()).take_while(|(a, b)| a == b).count();
+                let short = q.chars().count().min(w.chars().count());
+                // « maths » et « mathématiques », pas « computer » et
+                // « comptabilité » : le plus court des deux y passe presque
+                // en entier.
+                same == short || (same >= 4 && same + 1 >= short)
+            })
+        })
+        .count()
+}
+
+#[cfg(test)]
+mod loose_tests {
+    use super::{loose_score, loose_words};
+
+    #[test]
+    fn a_name_is_matched_loosely_but_not_any_shared_start() {
+        let hit = |query: &str, name: &str| loose_score(&loose_words(query), name) > 0;
+        assert!(hit("mathématiques", "Maths courses"));
+        assert!(hit("mon hub de maths", "Maths courses"));
+        assert!(hit("math", "Mathématiques"));
+        assert!(hit("cours", "Maths courses"));
+        assert!(!hit("computer", "Comptabilité"));
+        assert!(!hit("contact list", "Contracts"));
+        assert!(!hit("my hub", "Maths courses"));
+    }
+}
+
 impl Filter {
     pub(crate) fn wants(&self, kind: &str) -> bool {
         self.kinds.is_empty() || self.kinds.iter().any(|k| k == kind)
@@ -1033,6 +1102,15 @@ impl Core {
             ""
         };
         let (bound, extra) = bound_sql(filter.bound.as_ref(), own_hub, 4);
+        // Un thread voit qu'un hub existe (son nom, sa description), jamais
+        // ce qu'il contient : sans cela il répond « ce hub n'existe pas » à
+        // l'utilisateur qui lui en parle (décision 41).
+        let bound = if filter.bound.is_some() {
+            // Pas un hub au nom non fiable : il le devinerait par préfixes.
+            format!("AND ((e.kind = 'hub' AND e.untrusted = 0) OR (1 {bound}))")
+        } else {
+            bound
+        };
         let keep =
             format!("e.kind IN ({kinds}) AND e.state != 'archived' {hub_sql} {items_sql} {bound}");
         // `?1` le texte, `?2` le hub demandé, `?3` la limite, puis la borne.
@@ -1066,10 +1144,54 @@ impl Core {
             .query_map(params(Some(terms.join(" ")), limit), row_json)?
             .collect::<Result<_, _>>()?
         };
+        let mut rows = rows;
+        // Les hubs dont le nom ressemble à ce qui est cherché passent
+        // sortent aussi : « mathématiques » ou « hub de maths » trouvent
+        // « Maths courses », que les préfixes de FTS5 ne trouvent pas.
+        if !terms.is_empty() && hub.is_none() && filter.wants("hub") {
+            let wanted = loose_words(query);
+            let mut close: Vec<(usize, i64, Value)> = Vec::new();
+            if !wanted.is_empty() {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT {COLUMNS} FROM entity e
+                     WHERE e.kind = 'hub' AND e.state != 'archived'
+                     ORDER BY max(e.updated_ms, e.used_ms) DESC, e.title LIMIT 200"
+                ))?;
+                for row in stmt.query_map([], row_json)? {
+                    let (id, v) = row?;
+                    // Un agent ne devine rien du nom qu'il ne reçoit pas.
+                    if filter.agent && v["labels"]["untrusted"] == true {
+                        continue;
+                    }
+                    let text = format!(
+                        "{} {}",
+                        v["title"].as_str().unwrap_or_default(),
+                        v["detail"].as_str().unwrap_or_default()
+                    );
+                    let score = loose_score(&wanted, &text);
+                    if score > 0 && !rows.iter().any(|(known, _)| *known == id) {
+                        close.push((score, id, v));
+                    }
+                }
+            }
+            close.sort_by_key(|c| std::cmp::Reverse(c.0));
+            close.truncate(limit.min(5));
+            let mut close: Vec<(i64, Value)> =
+                close.into_iter().map(|(_, id, v)| (id, v)).collect();
+            // Devant quand ce sont des hubs qu'on cherche ; sinon après ce
+            // qui correspond exactement, sans rien en chasser.
+            if filter.kinds.iter().any(|k| k == "hub") {
+                close.append(&mut rows);
+                close.truncate(limit);
+                rows = close;
+            } else {
+                close.truncate(limit.saturating_sub(rows.len()));
+                rows.append(&mut close);
+            }
+        }
         // Ce qui correspond par son contenu (notes et fichiers texte), après
         // ce qui correspond par son nom ; au plus la moitié des résultats si
         // les noms suffisent à les remplir.
-        let mut rows = rows;
         if let Some(matched) = content_terms(query, filter.agent) {
             // Un agent n'apprend rien du contenu de ce qui n'est pas fiable.
             let trusted = if filter.agent {

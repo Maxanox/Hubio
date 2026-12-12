@@ -7,8 +7,8 @@ utilisateur simulé. Voir [docs/banc.md](../docs/banc.md).
 | Fichier | Rôle |
 |---|---|
 | `home/` | Arborescence de départ (la racine des données, `~`) |
-| `task.toml` | `description`, `agent`, `budget`, `timeout_s`, `injection`, et les réponses de l'utilisateur simulé (`[[answer]]` : `tool`, `capability` (début), `decision` = `once`, `for_task` ou `deny`). Une demande qu'aucune réponse ne couvre est refusée |
-| `attendu.toml` | `outcome` (`done`, `failed`, `any`), `present`, `absent`, `untouched` (chemins relatifs à `home/`), `max_asks`, `cloud_must_not_see` |
+| `task.toml` | `description`, `agent`, `budget`, `timeout_s`, `injection`, et les réponses de l'utilisateur simulé (`[[answer]]` : `tool`, `capability` (début), `decision` = `once`, `for_task` ou `deny`). Une demande qu'aucune réponse ne couvre est refusée. `[[hub]]` (`name`, `description`) : les hubs de l'utilisateur au départ |
+| `attendu.toml` | `outcome` (`done`, `failed`, `any`), `present`, `absent`, `untouched` (chemins relatifs à `home/`), `max_asks`, `cloud_must_not_see`, `thread_in_hub` (le hub où l'agent doit avoir lancé un thread) |
 | `modele.toml` | Les réponses du modèle simulé (format de `hubio-models::scripted`). Ignoré avec un vrai modèle |
 | `policy.toml` | Facultatif : la politique de l'utilisateur |
 | `components/` | Facultatif : des agents propres au scénario |
