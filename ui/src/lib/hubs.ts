@@ -288,6 +288,25 @@ export function proposal(p: PendingRequest): string {
 			return 'Attach a task to this hub';
 		case 'task_delegate':
 			return s('description') || 'Start a thread';
+		// Sans ces cas, la carte montrait la prose du modèle (la raison), coupée.
+		case 'hub_create':
+			return s('name') ? `Create the hub ${s('name')}` : 'Create a hub';
+		case 'agent_create':
+			return s('name') ? `Create the agent ${s('name')}` : 'Create an agent';
+		case 'agent_update':
+			return 'Change an agent';
+		case 'agent_delete':
+			return 'Delete an agent';
+		case 'app_create':
+			return s('name') ? `Create the app ${s('name')}` : 'Create an app';
+		case 'component_install':
+			return 'Install a component';
+		case 'component_delete':
+			return 'Remove a component';
+		case 'component_enable':
+			return 'Turn on a component';
+		case 'component_disable':
+			return 'Turn off a component';
 		default:
 			return p.reason;
 	}

@@ -6,6 +6,7 @@
 import type { AppInfo, OsItem, RecentUse, SearchHit, Task } from '#lib';
 import type { HubSummary } from '#lib/hubs.js';
 import type { Ici } from '#lib/ici.js';
+import { sansBalises } from '#lib/objets.js';
 
 export type Sorte = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'note' | 'file' | 'thread' | 'agent' | 'web';
 
@@ -105,6 +106,18 @@ function etatThread(t: Task): string {
 	return t.state;
 }
 
+/**
+ * L'extrait d'une conversation tel qu'on le lit : les pastilles (`<Hub …>`)
+ * remplacées par leur nom, une balise coupée par l'extrait retirée.
+ */
+export function extraitLisible(snippet: string): string {
+	return sansBalises(snippet)
+		.replace(/<\/?[A-Za-z][^>]*$/, '')
+		.replace(/^[^<]*?\/?>/, (m) => (/[="]/.test(m) ? '' : m))
+		.replace(/<\/?[A-Z][A-Za-z]*(\s[^>]*)?\/?>/g, '')
+		.trim();
+}
+
 export function grouper(d: Donnees): Groupe[] {
 	const q = sansAccents(d.requete.trim());
 	const va = (s: string) => !q || sansAccents(s).includes(q);
@@ -194,23 +207,51 @@ export function grouper(d: Donnees): Groupe[] {
 	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
 	const adresse = adresseWeb(d.requete);
 	if (adresse) {
-		ajouter('On the Web', [
-			{
-				cle: 'visit:' + adresse,
-				sorte: 'web',
-				titre: 'Visit ' + new URL(adresse).hostname,
-				sous: adresse.length > 60 ? adresse.slice(0, 60) + '…' : adresse,
-				quoi: 'Visit'
+		// Le site d'une app Web installée : l'app d'abord (« youtube.com »
+		// ouvre l'app YouTube), la visite ensuite ; l'inverse pour une page
+		// précise du site.
+		const hote = (u: string) => {
+			try {
+				return new URL(u.includes('://') ? u : 'https://' + u).hostname.replace(/^www\./, '');
+			} catch {
+				return '';
 			}
-		]);
+		};
+		const site = hote(adresse);
+		const duSite = (h: string) => !!site && (h === site || h.endsWith('.' + site));
+		const sesApps = d.apps.filter((a) => a.web && duSite(hote(a.web))).map(resApp);
+		const visite: Resultat = {
+			cle: 'visit:' + adresse,
+			sorte: 'web',
+			titre: 'Visit ' + new URL(adresse).hostname,
+			sous: adresse.length > 60 ? adresse.slice(0, 60) + '…' : adresse,
+			quoi: 'Visit'
+		};
+		// Une page précise du site (une vidéo) : la visite d'abord.
+		const racine = new URL(adresse).pathname === '/' && !new URL(adresse).search;
+		ajouter('On the Web', racine ? [...sesApps, visite] : [visite, ...sesApps]);
 	}
+	// Le nom exact d'une app (« Notes ») : les apps passent devant, Entrée
+	// l'ouvre (et non un fichier qui porte le même mot).
+	const appsTrouvees = d.apps.filter((a) => va(a.name)).map(resApp);
+	const appsDevant = d.apps.some((a) => sansAccents(a.name) === q);
+	const vuesSurLeWeb = new Set(groupes.flatMap((g) => g.resultats.map((r) => r.cle)));
+	if (appsDevant) ajouter('Apps', appsTrouvees.filter((r) => !vuesSurLeWeb.has(r.cle)));
 	if (d.ici) ajouter(`Here · ${d.ici.nom}`, ici, true);
+	// Les hubs : ceux dont le nom contient la recherche, et ceux que le
+	// catalogue du cœur trouve par un nom approchant (« math course » →
+	// « Maths courses »), dans son ordre.
+	const parCatalogue = (d.choses ?? []).filter((c) => c.kind === 'hub').map((c) => c.ref.slice('hub:'.length));
+	const rang = (id: string) => {
+		const i = parCatalogue.indexOf(id);
+		return i < 0 ? parCatalogue.length : i;
+	};
 	ajouter(
 		'Hubs',
 		d.hubs
-			.filter((h) => va(h.name) || va(h.description))
+			.filter((h) => va(h.name) || va(h.description) || parCatalogue.includes(h.id))
 			// Le hub où l'on est passe devant.
-			.sort((a, b) => Number(b.id === hubIci) - Number(a.id === hubIci))
+			.sort((a, b) => Number(b.id === hubIci) - Number(a.id === hubIci) || rang(a.id) - rang(b.id))
 			.map(resHub)
 	);
 	// Les notes et fichiers de tout l'OS, trouvés par le catalogue du cœur :
@@ -256,7 +297,7 @@ export function grouper(d: Donnees): Groupe[] {
 		}
 	}
 	ajouter('Notes and files', dedans);
-	ajouter('Apps', d.apps.filter((a) => va(a.name)).map(resApp));
+	if (!appsDevant) ajouter('Apps', appsTrouvees.filter((r) => !vuesSurLeWeb.has(r.cle)));
 	// Ce que les apps ont donné à chercher : l'app s'ouvre.
 	ajouter(
 		'In apps',
@@ -321,14 +362,14 @@ export function grouper(d: Donnees): Groupe[] {
 								cle: 'found:hubio',
 								sorte: 'conversation',
 								titre: 'Conversation with Hubio',
-								sous: `${t.from === 'user' ? 'You' : 'Hubio'}: “${t.snippet}”`,
+								sous: `${t.from === 'user' ? 'You' : 'Hubio'}: “${extraitLisible(t.snippet)}”`,
 								quoi: 'Continue'
 							}
 						: {
 								cle: 'thread:' + t.thread,
 								sorte: 'thread',
 								titre: t.about ?? 'Thread',
-								sous: `${t.from === 'user' ? 'You' : t.from === 'hubio' ? 'Hubio' : (t.agent_name ?? 'Agent')}: “${t.snippet}”`,
+								sous: `${t.from === 'user' ? 'You' : t.from === 'hubio' ? 'Hubio' : (t.agent_name ?? 'Agent')}: “${extraitLisible(t.snippet)}”`,
 								quoi: 'Thread',
 								id: t.agent ?? undefined
 							}
