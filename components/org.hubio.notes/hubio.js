@@ -39,6 +39,14 @@ window.hubio = {
     return answer.result;
   },
 
+  /** Les hubs qui rangent des ressources que l'app ouvre (table [hub]) :
+   *  [{ id, name, members: [{ kind, target }] }], les plus récents d'abord. */
+  async hubs() {
+    const answer = await (await fetch("hubio://system/hubs")).json();
+    if (!answer.ok) throw new Error(answer.error || "unknown error");
+    return answer.result;
+  },
+
   /** Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de
    *  la vue) : il y centre sa barre d'intention. Sans effet si l'app n'est
    *  pas ouverte depuis l'accueil. */

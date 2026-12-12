@@ -62,6 +62,12 @@ html, body { margin: 0; height: 100%; }
   display: inline-block; margin-left: 0.375rem; padding: 0 0.375rem; border-radius: 0.3rem;
   font-size: 0.6875rem; font-weight: 500; color: var(--hb-accent); background: var(--hb-accent-soft);
 }
+/* Ouverte seule : le nom du hub au-dessus de ses notes. */
+.groupe {
+  padding: 0.75rem 0.5rem 0.25rem; font-size: var(--hb-text-xs); font-weight: 500;
+  color: var(--hb-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.groupe:first-child { padding-top: 0.25rem; }
 .liste-vide { padding: 0.5rem; font-size: var(--hb-text-sm); color: var(--hb-text-3); line-height: 1.55; }
 #pied {
   flex: none; padding: 0.625rem 1rem; font-size: var(--hb-text-xs); color: var(--hb-text-3);
