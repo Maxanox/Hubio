@@ -66,7 +66,7 @@ cette tâche », règles, défauts). Elles ne peuvent que durcir un verdict.
 | # | Condition | Effet |
 |---|---|---|
 | 1 | Tâche `private` | Modèle dans le nuage ou sortie réseau : « demander » au mieux |
-| 2 | Tâche `untrusted` | Toute écriture permise (règle `allow` ou « pour cette tâche ») redevient « demander », avec la source du contenu non fiable. Les lectures restent permises |
+| 2 | Tâche `untrusted` | Toute écriture permise (règle `allow` ou « pour cette tâche ») redevient « demander », avec la source du contenu non fiable. Les lectures restent permises, et l'appel du modèle aussi (son lieu suit le routage plus bas) |
 | 3 | Tâche `untrusted` | `delete`, `exec`, `delegate` : refusés, même avec une règle `allow` |
 | 4 | Tâche `private` et `untrusted` | Toute sortie de la machine est refusée, sans demande |
 | 5 | Étape d'un plan approuvé, arguments identiques | Permise (voir plus bas) |
