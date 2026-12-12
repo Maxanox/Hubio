@@ -112,8 +112,29 @@
 
 	// Le journal d'audit : lu quand on ouvre sa section.
 	let audit: AuditEntry[] = $state([]);
+	// Chercher dans tout le journal, et dans ce qu'on a ouvert (la ligne de
+	// temps du cœur) ; sans rien taper, les 100 dernières entrées.
+	let chercheAudit = $state('');
 	$effect(() => {
-		if (section === 'audit') core.auditTail(100).then((a) => (audit = a), (e) => (erreur = String(e)));
+		if (section !== 'audit') return;
+		const q = chercheAudit.trim();
+		if (!q) {
+			core.auditTail(100).then((a) => (audit = a), (e) => (erreur = String(e)));
+			return;
+		}
+		const minuterie = setTimeout(() => {
+			core.osTimeline({ query: q, limit: 200 }).then(
+				(t) => {
+					if (chercheAudit.trim() !== q) return;
+					// Une ouverture n'a pas de numéro d'audit : un numéro négatif, à elle.
+					audit = t.moments
+						.map((m) => ({ seq: m.seq ?? -m.id, ts_ms: m.ts_ms, actor: m.actor, event: m.event, prev: '', hash: '' }))
+						.reverse();
+				},
+				(e) => (erreur = String(e))
+			);
+		}, 200);
+		return () => clearTimeout(minuterie);
 	});
 
 	function remplir(s: Settings) {
@@ -506,7 +527,18 @@
 							line carries the hash of the one before, so a changed or removed line shows.
 						</p>
 					</header>
-					<Audit entries={audit} title="Latest entries" hint="The 100 most recent. Each thread also shows what its agent did." />
+					<input
+						class="hb-input"
+						type="search"
+						placeholder="Search the whole log: an agent, a tool, a file, a hub…"
+						aria-label="Search the audit log"
+						bind:value={chercheAudit}
+					/>
+					{#if chercheAudit.trim()}
+						<Audit entries={audit} title="Matching entries" hint="Up to 200, oldest first. Also what you opened (apps, hubs)." />
+					{:else}
+						<Audit entries={audit} title="Latest entries" hint="The 100 most recent. Each thread also shows what its agent did." />
+					{/if}
 				{:else if section === 'confidentialite'}
 					<header>
 						<h1 class="hb-title">Privacy</h1>

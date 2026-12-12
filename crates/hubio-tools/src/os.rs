@@ -24,7 +24,8 @@ pub const RELATED_TOOL: &str = "os_related";
 pub const OPEN_TOOL: &str = "os_open";
 
 /// Les noms de tous les outils du catalogue.
-pub const TOOLS: &[&str] = &[SEARCH_TOOL, RELATED_TOOL, OPEN_TOOL];
+pub const TIMELINE_TOOL: &str = "os_timeline";
+pub const TOOLS: &[&str] = &[SEARCH_TOOL, RELATED_TOOL, OPEN_TOOL, TIMELINE_TOOL];
 
 /// Les genres qu'on peut demander.
 pub const KINDS: &[&str] = &[
@@ -112,6 +113,49 @@ impl RelatedArgs {
         let a: RelatedArgs = parse(args)?;
         check_id(&a.id)?;
         check_kinds(a.kinds.as_deref().unwrap_or_default())?;
+        Ok(a)
+    }
+}
+
+/// Les arguments de `os_timeline`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineArgs {
+    /// Only what happened in the last N hours (e.g. 24 for the last day).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_hours: Option<u32>,
+    /// Only kinds of events, e.g. tool_called, decision, task_created,
+    /// task_completed, hub_member_added, opened (the user opened an app or
+    /// a hub). Leave out for all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub types: Option<Vec<String>>,
+    /// Only what this actor did: "user", "core", or a component id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor: Option<String>,
+    /// Only what happened in this thread (its number).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<u64>,
+    /// Only what happened in this hub (hub identifier).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<String>,
+    /// Only what touched this file or note (an id returned by os_search).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// How many events at most (30 by default, 100 at most), newest first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+impl TimelineArgs {
+    pub fn parse(args: &Value) -> Result<Self, ToolError> {
+        let a: TimelineArgs = parse(args)?;
+        if let Some(id) = &a.item {
+            check_id(id)?;
+        }
+        let short = |s: &Option<String>| s.as_ref().is_none_or(|s| s.len() <= 200);
+        if !short(&a.actor) || !short(&a.hub) || a.types.as_ref().is_some_and(|t| t.len() > 20) {
+            return Err(ToolError::Invalid("a filter is too long".into()));
+        }
         Ok(a)
     }
 }
@@ -204,6 +248,14 @@ os_tool!(
     read_capability(),
     RelatedArgs,
     "Follows the links of one thing, both ways, within what you are allowed to see: what a hub contains, which hub holds a file or a note and, for the main assistant, the threads of a hub or of an agent."
+);
+os_tool!(
+    OsTimeline,
+    TIMELINE_TOOL,
+    "read",
+    read_capability(),
+    TimelineArgs,
+    "Tells what happened in the OS and when, newest first: what agents did (tool calls, decisions, threads started and finished), what changed in hubs, what the user opened. Filter by time (last_hours), kind, actor, thread, hub, or one file or note (item). Each event gives facts only: time, kind, actor, thread, hub, tool, decision, and the id of the thing touched (cite it with <Item id=\"…\"/>)."
 );
 // Le cœur ajoute le droit de lire ce qui est ouvert (voir l'en-tête).
 os_tool!(

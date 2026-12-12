@@ -685,6 +685,29 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<usize>,
     },
+    /// La ligne de temps de l'OS : le journal d'audit et ce que
+    /// l'utilisateur a ouvert, par le texte, la date, le genre, l'acteur,
+    /// le thread ou le hub ; les plus récents d'abord.
+    OsTimeline {
+        #[serde(default)]
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_ms: Option<u64>,
+        /// Les genres voulus (`tool_called`, `decision`, `opened`…).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        types: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        actor: Option<String>,
+        /// Un thread : toutes ses tâches.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread: Option<TaskId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hub: Option<HubId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<usize>,
+    },
     /// Vérifie le modèle dans le nuage par un tout petit appel.
     TestCloud,
     /// Les hubs (sans les archivés, sauf `archived`).
@@ -898,6 +921,7 @@ impl Request {
             Request::Search { .. } => "search",
             Request::OsSearch { .. } => "os_search",
             Request::OsRelated { .. } => "os_related",
+            Request::OsTimeline { .. } => "os_timeline",
             Request::TestCloud => "test_cloud",
             Request::ListHubs { .. } => "list_hubs",
             Request::GetHub { .. } => "get_hub",
@@ -976,6 +1000,7 @@ impl Request {
             | Request::Search { .. }
             | Request::OsSearch { .. }
             | Request::OsRelated { .. }
+            | Request::OsTimeline { .. }
             | Request::TestCloud
             | Request::ListHubs { .. }
             | Request::GetHub { .. }

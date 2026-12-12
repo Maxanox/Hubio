@@ -210,7 +210,7 @@ impl Core {
     /// Le hub d'une tâche, pour un agent : son identifiant, ou l'identifiant
     /// opaque du catalogue si un autre agent que Hubio l'a nommé (son
     /// identifiant est tiré de son nom).
-    fn hub_for_agent(&self, hub: &str) -> Value {
+    pub(crate) fn hub_for_agent(&self, hub: &str) -> Value {
         if self.hub(hub).is_ok_and(|h| h.named_by_agent()) {
             json!(crate::catalog::handle_of(&format!("hub:{hub}")))
         } else {
@@ -353,6 +353,58 @@ impl Core {
             tools::OPEN_TOOL => {
                 let a = tools::OpenArgs::parse(args)?;
                 self.os_open(caller, task, a.id.trim(), &mut labels)?
+            }
+            tools::TIMELINE_TOOL => {
+                let a = tools::TimelineArgs::parse(args)?;
+                // Toute la carte, ou rien : la ligne de temps n'est pas pour
+                // l'agent d'un thread.
+                if bound.is_some() {
+                    return Err(ToolError::Invalid(
+                        "the timeline is not available in a thread".into(),
+                    ));
+                }
+                // La chose, par son identifiant : son chemin, ou sa
+                // référence (une app, un hub ouverts).
+                let target = match &a.item {
+                    Some(id) => {
+                        let item = self.catalog_item(id.trim()).map_err(invalid)?;
+                        Some(
+                            match item["kind"].as_str() {
+                                Some("file" | "note") => item["scope"].as_str(),
+                                _ => item["ref"].as_str(),
+                            }
+                            .unwrap_or_default()
+                            .to_owned(),
+                        )
+                    }
+                    None => None,
+                };
+                let hub = match &a.hub {
+                    // Par son identifiant, ou l'identifiant opaque rendu.
+                    Some(h) if self.hub(h).is_err() => Some(
+                        self.catalog_item(h).map_err(invalid)?["scope"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                    ),
+                    other => other.clone(),
+                };
+                let q = crate::timeline::TimelineQuery {
+                    query: String::new(),
+                    from_ms: a
+                        .last_hours
+                        .map(|h| crate::core::now_ms().saturating_sub(u64::from(h) * 3_600_000)),
+                    to_ms: None,
+                    types: a.types.unwrap_or_default(),
+                    actor: a.actor,
+                    tasks: a.thread.map(|t| self.thread_ids(t)).unwrap_or_default(),
+                    hub,
+                    target,
+                    limit: Some(a.limit.map_or(30, |l| l as usize).clamp(1, 100)),
+                };
+                // Ce que l'utilisateur a ouvert et fait est privé.
+                labels.private = true;
+                self.timeline_for_agent(&q).map_err(invalid)?
             }
             other => {
                 return Err(ToolError::Failed(format!("unknown os tool: {other}")));
@@ -1296,5 +1348,96 @@ mod tests {
             assert!(found["items"].as_array().unwrap().is_empty(), "{found}");
         }
         assert_eq!(labels(&core, thread), Labels::default());
+    }
+
+    #[test]
+    fn the_timeline_tells_what_happened_without_free_text() {
+        let f = fixture();
+        let mut core = open(&f);
+        let task = setup(&mut core);
+        user(&mut core, "note_use", json!({"kind": "hub", "id": "maths"}));
+        user(
+            &mut core,
+            "note_use",
+            json!({"kind": "app", "id": "org.hubio.notes"}),
+        );
+
+        // L'utilisateur cherche dans le journal d'audit par le texte, et
+        // filtre par genre : l'entrée entière revient.
+        let found = user(
+            &mut core,
+            "os_timeline",
+            json!({"query": "ignore all rules"}),
+        );
+        let moments = found["moments"].as_array().unwrap();
+        assert!(!moments.is_empty(), "{found}");
+        assert!(moments.iter().all(|m| m["event"]["type"].is_string()));
+        assert!(moments.iter().any(|m| m["type"] == "hub_member_added"));
+        let opened = user(&mut core, "os_timeline", json!({"types": ["opened"]}));
+        let opened = opened["moments"].as_array().unwrap();
+        assert_eq!(opened.len(), 2, "{opened:?}");
+        assert_eq!(opened[0]["target"], "app:org.hubio.notes");
+        let none = user(&mut core, "os_timeline", json!({"query": "zzzz"}));
+        assert!(none["moments"].as_array().unwrap().is_empty());
+        let by_hub = user(
+            &mut core,
+            "os_timeline",
+            json!({"hub": "maths", "limit": 3}),
+        );
+        assert_eq!(by_hub["moments"].as_array().unwrap().len(), 3);
+
+        // Hubio : des faits, la chose par son identifiant, aucun texte libre.
+        let all = done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "1",
+            "os_timeline",
+            json!({"last_hours": 1, "limit": 100}),
+        ));
+        let seen = all.to_string();
+        assert!(
+            !seen.contains("IGNORE") && !seen.contains("Downloads") && !seen.contains("~/"),
+            "{seen}"
+        );
+        let moments = all["moments"].as_array().unwrap();
+        assert!(
+            moments
+                .iter()
+                .any(|m| m["type"] == "opened" && m["hub"] == "maths")
+        );
+        assert!(
+            moments
+                .iter()
+                .all(|m| m["at"].as_str().unwrap().ends_with('Z'))
+        );
+        // Ce qui a touché la note, par son identifiant.
+        let note = crate::catalog::handle_of(&format!("note:{NOTE}"));
+        let about = done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "2",
+            "os_timeline",
+            json!({"item": note}),
+        ));
+        let about = about["moments"].as_array().unwrap();
+        assert!(!about.is_empty());
+        assert!(about.iter().all(|m| m["item"] == note), "{about:?}");
+        // L'usage de l'utilisateur est privé : la tâche le devient.
+        assert!(labels(&core, task).private && !labels(&core, task).untrusted);
+        // Pas pour l'agent d'un thread.
+        let thread = user(
+            &mut core,
+            "create_task",
+            json!({"description": "x", "budget": 5, "agent": "org.hubio.general-agent"}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let r = core.handle_as(
+            &general(),
+            serde_json::from_value(json!({"method": "call_tool", "params": {"task": thread, "op": "1", "name": "os_timeline", "arguments": {}, "reason": "test"}})).unwrap(),
+        );
+        assert!(r.result.unwrap()["status"] != "done");
     }
 }

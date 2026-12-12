@@ -456,6 +456,21 @@ export interface OsItem {
   used_ms?: number;
   uses?: number;
 }
+/** Un moment de la ligne de temps : une entrée du journal d'audit
+ *  (`seq`), ou une ouverture par l'utilisateur (`type: "opened"`). */
+export interface OsMoment {
+  id: number;
+  ts_ms: number;
+  seq: number | null;
+  type: string;
+  actor: string;
+  task: number | null;
+  hub: string | null;
+  tool: string | null;
+  decision: string | null;
+  target: string | null;
+  event: { type: string; [key: string]: unknown };
+}
 export interface OsFound {
   items: OsItem[];
   conversations: SearchHit[];
@@ -601,6 +616,9 @@ export const core = {
   /** Cherche dans le texte des conversations (index du cœur, crates/hubio-core/src/index.rs). */
   search: (query: string, limit = 8) => call<SearchHit[]>("search", { query, limit }),
   /** Cherche dans tout l'OS : le catalogue du cœur et le texte des conversations. */
+  osTimeline: (
+    opts: { query?: string; from_ms?: number; to_ms?: number; types?: string[]; actor?: string; thread?: number; hub?: string; limit?: number } = {},
+  ) => call<{ moments: OsMoment[] }>("os_timeline", opts),
   osSearch: (query: string, opts: { kinds?: (OsKind | "conversation")[]; hub?: string; limit?: number } = {}) =>
     call<OsFound>("os_search", { query, ...opts }),
   /** Ce qui est lié à une chose du catalogue, dans les deux sens. */

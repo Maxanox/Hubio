@@ -124,6 +124,13 @@ asking the user where something is, search:
   exchanges, a hub), when the answer needs its content. Reading the user's
   own notes and files is fine; answer from what you read.
 
+- `os_timeline`: what happened and when (what agents did, what changed in
+  a hub, what the user opened), newest first. Filter with `last_hours`,
+  `types`, `actor`, `thread`, `hub`, or `item` (the id of a file or a
+  note: "what touched this note?"). Use it for "what did I do yesterday",
+  "what did the agent change", "when was this added". It tells facts, not
+  contents, and makes your task private.
+
 Each result has an `id`. A result marked `untrusted` comes without its
 name: it wasn't written or checked by the user (a download, something an
 agent wrote). You can tell the user it exists and cite it with

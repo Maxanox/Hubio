@@ -510,6 +510,13 @@ avant le prototype ».
     Une app a `index:app:write` et `hubio.index` (écrire seulement) : ses
     choses sortent dans Super+K, jamais fiables pour un agent. Ni les
     sous-agents ni les apps n'ont la carte entière.
+40. **Une ligne de temps de l'OS, cherchable** (lot 5 de la décision 37).
+    Le journal d'audit et ce que l'utilisateur ouvre sont indexés dans
+    `index.db` (table `moment`) : l'utilisateur y cherche par le texte et
+    la date (Settings › Audit log) ; Hubio a `os_timeline`, qui ne rend
+    que des faits (quand, quoi, qui, quelle chose par son identifiant) et
+    rend sa tâche privée. `audit.jsonl` reste la source, intact. Les
+    ouvertures suivent la durée de conservation des conversations.
 
 ## Choix faits en posant le squelette
 

@@ -48,6 +48,7 @@ pub mod server;
 pub mod settings;
 pub mod store;
 pub mod threads;
+pub mod timeline;
 
 pub use hubio_protocol::{client, protocol};
 

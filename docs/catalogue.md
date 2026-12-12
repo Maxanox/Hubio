@@ -235,10 +235,37 @@ dans un plan pour un agent borné.
 - Le catalogue est une vue : s'il est refait, l'app redonne ses choses à
   son lancement (`put` remplace).
 
+## La ligne de temps
+
+`crates/hubio-core/src/timeline.rs` (décision 40) : ce qui s'est passé, et
+quand. Une table `moment` (et `moment_text`, FTS5) dans `index.db` :
+
+- **Le journal d'audit**, entrée par entrée (genre, acteur, tâche, hub,
+  outil, décision, chemin touché, et le texte de l'entrée pour la
+  recherche). `audit.jsonl` reste la source et n'est pas touché ; la table
+  est rattrapée par numéro d'entrée avant chaque question, et refaite si le
+  journal a été remplacé.
+- **Ce que l'utilisateur a ouvert** (apps, hubs, pages : `note_use`), genre
+  `opened`. C'est la seule trace de l'historique des ouvertures ; elle est
+  effacée passé la durée de conservation des conversations (Settings ›
+  Privacy). Le journal d'audit, lui, est gardé à part.
+
+`os_timeline {query, from_ms, to_ms, types, actor, thread, hub, limit}`
+(utilisateur) rend les moments, les plus récents d'abord, chacun avec son
+entrée d'audit entière. Settings › Audit log y cherche dans tout le journal.
+
+Hubio a l'outil `os_timeline {last_hours, types, actor, thread, hub, item,
+limit}` (`os:*:read`). Il ne reçoit que **des faits** : l'heure, le genre,
+l'acteur, le thread, le hub, l'outil, la décision, et la chose touchée par
+son identifiant opaque. Jamais le texte de l'entrée (un chemin, une raison
+écrite par un agent), et pas de recherche par le texte. Ce que
+l'utilisateur ouvre et fait est privé : l'appel rend la tâche privée.
+L'agent d'un thread n'y a pas accès.
+
 ## Pas encore
 
 Lots suivants : le texte des PDF et des documents bureautiques ; ouvrir une
-chose d'app à l'endroit précis dans l'app ; la ligne de temps des usages et l'audit ; la recherche par le sens,
+chose d'app à l'endroit précis dans l'app ; la recherche par le sens,
 à discuter d'abord. `hub_list` et `hub_get` rendent encore à Hubio ce
 qu'un agent a écrit dans un hub (et l'étiquettent alors non fiable) : ses
 consignes lui font préférer `os_search`.
