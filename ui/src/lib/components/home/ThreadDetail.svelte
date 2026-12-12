@@ -108,6 +108,40 @@
 		onchange();
 	}
 
+	/** Ce que « Undo changes » a défait, montré sous les boutons. */
+	let defait: { lignes: string[]; erreur?: string } | null = $state(null);
+	let defaire_en_cours = $state(false);
+	// Un autre thread ouvert : le résultat de l'annulation ne le suit pas.
+	// (racine est recalculée à chaque rafraîchissement : on compare l'id.)
+	const racineId = $derived(racine.id);
+	$effect(() => {
+		void racineId;
+		defait = null;
+	});
+	/**
+	 * Défait les écritures de tout le thread, du tour le plus récent au plus
+	 * ancien (le cœur défait celles d'un tour de la plus récente à la plus
+	 * ancienne). Avant, seul le dernier tour était visé et rien n'était dit :
+	 * un clic sur un thread dont les fichiers avaient été écrits plus tôt,
+	 * ou déjà défaits, ne montrait rien.
+	 */
+	async function defaire() {
+		if (defaire_en_cours) return;
+		defaire_en_cours = true;
+		defait = null;
+		const lignes: string[] = [];
+		try {
+			for (const t of [...fil].sort((a, b) => b.id - a.id)) lignes.push(...(await core.undoTask(t.id)));
+			defait = { lignes };
+		} catch (e) {
+			defait = { lignes, erreur: (e as Error).message };
+		} finally {
+			defaire_en_cours = false;
+		}
+		if (activite) activite = await core.threadActivity(racine.id).catch(() => activite);
+		onchange();
+	}
+
 	function touche(e: KeyboardEvent) {
 		if (e.key === 'Enter' && !e.shiftKey) {
 			e.preventDefault();
@@ -156,14 +190,30 @@
 			{:else}
 				<button
 					class="action"
-					title="Undo the changes this agent made in its last reply, newest first"
-					onclick={() => agir(() => core.undoTask(dernier.id))}>Undo changes</button
+					title="Undo the changes this agent made to your files in this thread, newest first"
+					disabled={defaire_en_cours}
+					onclick={defaire}>{defaire_en_cours ? 'Undoing…' : 'Undo changes'}</button
 				>
 			{/if}
 			<button class="action" aria-expanded={activite !== null} onclick={voirActivite}>
 				{activite ? 'Hide what it did' : 'What it did'}
 			</button>
 		</div>
+		{#if defait}
+			<div class="defait" role="status">
+				{#if defait.lignes.length}
+					<p>
+						{defait.lignes.length === 1 ? '1 change undone' : `${defait.lignes.length} changes undone`}
+					</p>
+					<ul>
+						{#each defait.lignes as ligne, i (i)}<li>{ligne}</li>{/each}
+					</ul>
+				{:else if !defait.erreur}
+					<p>Nothing to undo: this thread made no changes to your files, or they were already undone.</p>
+				{/if}
+				{#if defait.erreur}<p class="erreur">{defait.erreur}</p>{/if}
+			</div>
+		{/if}
 		{#if activite}
 			<JournalAgent entries={activite} {agentName} />
 		{/if}
@@ -381,6 +431,27 @@
 		border: 1px solid var(--hb-line-strong);
 		color: var(--hb-text);
 		cursor: pointer;
+	}
+	.action:disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+	.defait {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		padding: 0.5rem 0.75rem;
+		border-radius: var(--hb-radius-sm);
+		background: var(--hb-surface);
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-2);
+	}
+	.defait ul {
+		margin: 0;
+		padding-left: 1rem;
+		list-style: disc;
+		color: var(--hb-text-3);
+		font-size: var(--hb-text-xs);
 	}
 	.action:hover {
 		background: var(--hb-surface-hover);

@@ -13,9 +13,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::Core;
+
+/// Tous les combien la limite de durée des tâches est vérifiée.
+const WALL_CHECK: Duration = Duration::from_secs(5);
 use crate::core::Step;
 use crate::identity::{IdentityMode, identify};
 use crate::protocol::{Request, Response};
@@ -38,6 +41,21 @@ pub fn serve_listener(
     mode: IdentityMode,
 ) -> anyhow::Result<()> {
     let changed = Arc::new(Condvar::new());
+    // La limite de durée par réponse, appliquée même à une tâche qui ne
+    // demande plus rien (agent arrêté, attente sans fin).
+    {
+        let core = Arc::clone(&core);
+        let changed = Arc::clone(&changed);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(WALL_CHECK);
+                let stopped = lock(&core).enforce_wall_limits();
+                if !stopped.is_empty() {
+                    changed.notify_all();
+                }
+            }
+        });
+    }
     for stream in listener.incoming() {
         let stream = stream?;
         let core = Arc::clone(&core);

@@ -108,6 +108,7 @@ L'agent demande un palier, jamais un lieu. Le cœur choisit le lieu :
 |---|---|
 | Préférence locale (défaut), ou nuage non déclaré, ou non autorisé | local |
 | `prefer = "cloud"`, `model:cloud:invoke` déclarée (et pas refusée par une règle), tâche non privée | nuage |
+| Tâche `untrusted` non privée, nuage préféré | local s'il existe, sinon nuage |
 | Tâche `private` | local |
 | Tâche `private`, pas de modèle local (`local = false`) | refusé : l'utilisateur peut lever `private` |
 | Tâche `private` et `untrusted`, pas de modèle local | refusé, sans demande |

@@ -278,6 +278,20 @@ impl Core {
                 verdict = local_verdict;
             }
         }
+        // Pas de modèle local pour la servir : une tâche non fiable mais non
+        // privée reste permise dans le nuage (routage, docs/etiquettes.md).
+        // Le « demander » de la règle 2 vise les écritures, et un appel de
+        // modèle ne sait pas demander : refusé, il laissait la réponse de
+        // Hubio sur « Thinking » dès qu'il avait lu un hub écrit par un agent.
+        if location == Location::Cloud
+            && verdict.decision == Decision::Ask
+            && model_labels.untrusted
+            && !model_labels.private
+            && Self::evaluate_unlabeled(&self.policy, manifest, t, &capability).decision
+                == Decision::Allow
+        {
+            verdict.decision = Decision::Allow;
+        }
         // Settings › Limits : la dépense du jour dans le nuage. Au-delà, le
         // modèle local sert l'appel s'il le peut ; sinon l'appel est refusé.
         if location == Location::Cloud

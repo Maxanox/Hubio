@@ -580,13 +580,18 @@ impl Loop {
         if reason.contains("task stopped") {
             return self.finish(Outcome::Cancelled);
         }
+        // Refus temporaire (`request` = 0) : seuls la pause et le budget se
+        // lèvent (reprise, « Continue »). Tout autre refus non enregistré
+        // (étiquettes, plafond du nuage, accord non pris en charge) ne se
+        // lèvera pas tout seul : attendre laissait la demande « Thinking »
+        // sans fin et sans rien dire.
         if request == 0 {
-            let why = if reason.contains("pause") {
-                Waiting::Paused
-            } else {
-                Waiting::Budget
-            };
-            return self.suspend(why, None, retry);
+            if reason.contains("pause") {
+                return self.suspend(Waiting::Paused, None, retry);
+            }
+            if reason.contains("budget") {
+                return self.suspend(Waiting::Budget, None, retry);
+            }
         }
         let _ = retry;
         self.fail(format!("The core refused the model call: {reason}"))
@@ -1385,6 +1390,34 @@ mod tests {
         });
         assert!(e.is_empty());
         assert_eq!(l.state(), &State::Finished(Outcome::Cancelled));
+    }
+
+    /// Un refus qui ne se lèvera pas tout seul (étiquettes, plafond du nuage)
+    /// fait échouer la tâche en le disant, au lieu d'attendre sans fin.
+    #[test]
+    fn a_lasting_model_denial_fails_instead_of_waiting_forever() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let e = l.step(Event::ModelDenied {
+            op: "7.1.0".into(),
+            request: 0,
+            reason: "private task and no local model".into(),
+        });
+        assert!(
+            matches!(&e[0], Effect::Fail { reason } if reason.contains("private task and no local model")),
+            "{e:?}"
+        );
+        assert_eq!(l.state(), &State::Finished(Outcome::Failed));
+
+        // Le budget, lui, attend « Continue ».
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let e = l.step(Event::ModelDenied {
+            op: "7.1.0".into(),
+            request: 0,
+            reason: "task budget used up (turns)".into(),
+        });
+        assert_eq!(e, vec![Effect::Wait]);
     }
 
     #[test]

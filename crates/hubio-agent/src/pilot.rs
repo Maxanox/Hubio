@@ -307,8 +307,37 @@ impl<P: Port> Pilot<'_, P> {
                 if config.conversational || follows {
                     config.hub = self.hub_context(task);
                 }
-                let outcome = self.run_task(config)?;
-                eprintln!("task {task}: {outcome:?}");
+                // Une panique dans la boucle compte comme une erreur : sinon
+                // le processus meurt, est relancé et rejoue la même panique.
+                let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.run_task(config)
+                }))
+                .unwrap_or_else(|panic| {
+                    let what = panic
+                        .downcast_ref::<String>()
+                        .map(String::as_str)
+                        .or_else(|| panic.downcast_ref::<&str>().copied())
+                        .unwrap_or("panic");
+                    Err(anyhow::anyhow!("internal error: {what}"))
+                });
+                match run {
+                    Ok(outcome) => eprintln!("task {task}: {outcome:?}"),
+                    // Une erreur dans la boucle d'une tâche (réponse du cœur
+                    // illisible, refus inattendu) : la tâche échoue et le dit.
+                    // Avant, le processus s'arrêtait, était relancé, rejouait
+                    // la tâche et retombait sur la même erreur : la demande
+                    // restait « Thinking » sans fin. Si même l'échec ne passe
+                    // pas, le cœur est injoignable : on rend la main.
+                    Err(e) => {
+                        eprintln!("task {task}: error: {e:#}");
+                        self.call(Request::FailTask {
+                            component: self.component.clone(),
+                            task,
+                            reason: format!("The agent hit an error: {e:#}"),
+                        })
+                        .map_err(|fail| e.context(format!("failing task {task}: {fail:#}")))?;
+                    }
+                }
                 continue;
             }
             // Rien à faire : attendre qu'il se passe quelque chose.
