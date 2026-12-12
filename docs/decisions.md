@@ -503,6 +503,13 @@ avant le prototype ».
     Hubio apprend qu'une chose parle de ce qu'il cherche et l'ouvre avec
     `os_open` (droits, étiquettes), ou la confie à un thread si elle n'est
     pas fiable. Dépendance : `notify` (inotify). Voir `docs/catalogue.md`.
+39. **Les threads cherchent dans ce que leur tâche laisse voir, et les apps
+    donnent leurs choses à chercher** (lot 4 de la décision 37). Un agent
+    de thread a `os:task:read` : le cœur borne `os_search` et `os_related`
+    au hub de sa tâche et aux fichiers que son manifeste lui laisse lire.
+    Une app a `index:app:write` et `hubio.index` (écrire seulement) : ses
+    choses sortent dans Super+K, jamais fiables pour un agent. Ni les
+    sous-agents ni les apps n'ont la carte entière.
 
 ## Choix faits en posant le squelette
 

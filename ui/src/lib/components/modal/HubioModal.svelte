@@ -204,11 +204,15 @@
 		trouves = [];
 		choses = [];
 		const minuterie = setTimeout(() => {
-			core.osSearch(q, { kinds: ['note', 'file', 'agent', 'conversation'], limit: 12 }).then(
-				(t) => {
+			// Ce que les apps ont donné est cherché à part, avec sa propre
+			// limite : une app bavarde ne prend pas la place des notes.
+			const partout = core.osSearch(q, { kinds: ['note', 'file', 'agent', 'conversation'], limit: 12 });
+			const desApps = core.osSearch(q, { kinds: ['item'], limit: 5 }).catch(() => ({ items: [], conversations: [] }));
+			Promise.all([partout, desApps]).then(
+				([t, a]) => {
 					if (requete.trim() !== q) return;
 					trouves = t.conversations;
-					choses = t.items;
+					choses = [...t.items, ...a.items];
 				},
 				() => {}
 			);

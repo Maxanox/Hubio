@@ -35,6 +35,7 @@ pub const KINDS: &[&str] = &[
     "thread",
     "file",
     "note",
+    "item",
     "conversation",
 ];
 
@@ -69,8 +70,8 @@ pub struct SearchArgs {
     /// out to list the most recent things.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
-    /// Kinds wanted: hub, app, agent, service, thread, file, note,
-    /// conversation. Leave out for all.
+    /// Kinds wanted: hub, app, agent, service, thread, file, note, item
+    /// (something an app made findable), conversation. Leave out for all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kinds: Option<Vec<String>>,
     /// Only what this hub contains (hub identifier, e.g. "trip-to-lisbon").
@@ -136,6 +137,13 @@ pub fn read_capability() -> Capability {
     Capability::new("os", "*", "read").expect("capability valide")
 }
 
+/// Le droit de chercher dans ce que sa tâche laisse voir (l'agent d'un
+/// thread) : le hub de la tâche et les fichiers qu'il peut lire.
+/// `os:*:read` le couvre.
+pub fn task_read_capability() -> Capability {
+    Capability::new("os", "task", "read").expect("capability valide")
+}
+
 /// Le droit d'ouvrir une chose du catalogue (en plus de celui de la lire).
 pub fn open_capability() -> Capability {
     Capability::new("os", "*", "open").expect("capability valide")
@@ -187,7 +195,7 @@ os_tool!(
     "read",
     read_capability(),
     SearchArgs,
-    "Searches everything in the OS in one call: hubs, apps, agents, services, threads, files, notes, the text inside notes and text files, and the text of past conversations. Filter by words, by kind and by hub (\"every note and file of this hub\"). Each result has an id for os_related and os_open; one found by what it says inside has match \"content\": open it to read it. A result marked untrusted comes without its name: cite it with <Item id=\"…\"/>, and start a thread to read it."
+    "Searches, in one call, everything you are allowed to see in the OS: hubs, apps, agents, services, threads, files, notes, the text inside notes and text files, and past conversations (the main assistant sees all of it; an agent working in a thread sees its hub and the folders it can read). Filter by words, by kind and by hub (\"every note and file of this hub\"). Each result has an id for os_related and os_open; one found by what it says inside has match \"content\": open it to read it. A result marked untrusted comes without its name: cite it with <Item id=\"…\"/>."
 );
 os_tool!(
     OsRelated,
@@ -195,7 +203,7 @@ os_tool!(
     "read",
     read_capability(),
     RelatedArgs,
-    "Follows the links of one thing, both ways: what a hub contains, which hubs hold a file or a note, the threads of a hub, the threads an agent ran."
+    "Follows the links of one thing, both ways, within what you are allowed to see: what a hub contains, which hub holds a file or a note and, for the main assistant, the threads of a hub or of an agent."
 );
 // Le cœur ajoute le droit de lire ce qui est ouvert (voir l'en-tête).
 os_tool!(

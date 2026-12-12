@@ -221,6 +221,10 @@ impl Core {
         if crate::appdata::is_storage_tool(name) {
             return self.app_storage(app, name, arguments);
         }
+        // Ce qu'elle donne à chercher dans tout l'OS (`app_index.rs`).
+        if crate::app_index::is_index_tool(name) {
+            return self.app_index(app, name, arguments);
+        }
         // Une app générée n'a que les droits que l'utilisateur a approuvés
         // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
         let declared = self.app_granted(app);
@@ -659,7 +663,18 @@ impl Core {
         } else if name == hubio_tools::os::OPEN_TOOL {
             // Ouvrir une chose du catalogue exige le droit de la lire : le
             // cœur seul sait ce que l'identifiant désigne.
-            self.os_open_required(component, &arguments)
+            self.os_open_required(component, task, &arguments)
+        } else if [hubio_tools::os::SEARCH_TOOL, hubio_tools::os::RELATED_TOOL]
+            .contains(&name.as_str())
+        {
+            // Toute la carte pour qui en a le droit ; sinon ce que la tâche
+            // laisse voir (le cœur borne les résultats).
+            self.broker
+                .registry
+                .get(&name)
+                .expect("validé")
+                .required(&arguments)
+                .map(|_| self.os_read_required(component))
         } else {
             self.broker
                 .registry

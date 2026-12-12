@@ -1401,7 +1401,7 @@ impl Core {
                 rel,
                 kinds,
                 limit,
-            } => Response::ok(self.os_related(&reference, rel, kinds, limit)?),
+            } => Response::ok(self.os_related(&reference, rel, kinds, limit, None)?),
             Request::TestCloud => return self.test_cloud(),
             Request::RequestCapability {
                 component,

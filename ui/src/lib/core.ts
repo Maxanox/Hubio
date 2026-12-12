@@ -430,7 +430,7 @@ async function call<T>(method: string, params?: unknown): Promise<T> {
 }
 
 /** Une chose du catalogue de l'OS (`os_search`, `os_related`). */
-export type OsKind = "hub" | "app" | "agent" | "service" | "thread" | "file" | "note";
+export type OsKind = "hub" | "app" | "agent" | "service" | "thread" | "file" | "note" | "item";
 export interface OsItem {
   /** `genre:clé` (`hub:lisbonne`, `note:~/Documents/Notes/a.md`). */
   ref: string;
@@ -442,6 +442,9 @@ export interface OsItem {
   author: string;
   origin: "system" | "user" | "external";
   labels: { private?: boolean; untrusted?: boolean };
+  /** Ce qui sert aux droits : un chemin, un hub, un composant (pour
+   *  `item`, l'app qui l'a donnée). */
+  scope: string;
   /** Les hubs qui la contiennent ou l'étiquettent. */
   hubs?: { id: string; name: string }[];
   /** Trouvée par son contenu (une note, un fichier texte) : `content`. */
