@@ -39,6 +39,7 @@ pub mod index;
 pub mod journal;
 pub mod labels;
 pub mod models;
+pub mod os_tools;
 pub mod policy;
 pub mod recent;
 pub mod server;

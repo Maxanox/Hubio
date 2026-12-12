@@ -32,6 +32,7 @@ pub mod ask;
 pub mod component;
 mod fs;
 pub mod hub;
+pub mod os;
 pub mod plan;
 pub mod shell;
 pub mod task;
@@ -250,6 +251,9 @@ impl Registry {
         registry.add(Arc::new(hub::HubAdd));
         registry.add(Arc::new(hub::HubRemove));
         registry.add(Arc::new(hub::HubAttachTask));
+        registry.add(Arc::new(os::OsSearch));
+        registry.add(Arc::new(os::OsRelated));
+        registry.add(Arc::new(os::OsOpen));
         for tool in shell::tools() {
             registry.add(tool);
         }

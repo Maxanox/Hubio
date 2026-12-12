@@ -654,12 +654,20 @@ impl Core {
             )?;
             return reply(ToolState::Pending { request, reason });
         }
-        let tool = self.broker.registry.get(&name).expect("validé");
         let required = if name == PLAN_TOOL {
             self.plan_required(&arguments, &tools)
+        } else if name == hubio_tools::os::OPEN_TOOL {
+            // Ouvrir une chose du catalogue exige le droit de la lire : le
+            // cœur seul sait ce que l'identifiant désigne.
+            self.os_open_required(component, &arguments)
         } else {
-            tool.required(&arguments)
+            self.broker
+                .registry
+                .get(&name)
+                .expect("validé")
+                .required(&arguments)
         };
+        let t = self.task(task)?;
         let required = match required {
             Ok(required) if !required.is_empty() => required,
             Ok(_) => anyhow::bail!("tool {name} requires no capability"),
@@ -815,6 +823,13 @@ impl Core {
                 return Err(ToolError::Invalid(format!(
                     "step {n}: tool not available for this task: {}",
                     step.tool
+                )));
+            }
+            // Ses droits dépendent de ce que l'identifiant désigne : le cœur
+            // les calcule à l'appel, pas dans un plan.
+            if step.tool == hubio_tools::os::OPEN_TOOL {
+                return Err(ToolError::Invalid(format!(
+                    "step {n}: os_open can't be part of a plan: call it directly"
                 )));
             }
             self.broker
@@ -1092,6 +1107,7 @@ impl Core {
                 | C_DELETE
                 | C_LIST
         ) || hubio_tools::hub::TOOLS.contains(&name)
+            || hubio_tools::os::TOOLS.contains(&name)
     }
 
     /// Exécute un outil d'orchestration, sous verrou : il ne touche qu'à
@@ -1375,6 +1391,10 @@ impl Core {
             // Les hubs : les méthodes de l'utilisateur (module `hubs`).
             name if hubio_tools::hub::TOOLS.contains(&name) => {
                 self.run_hub_tool(&caller, ticket.task, name, &ticket.arguments)
+            }
+            // Le catalogue de l'OS (module `os_tools`).
+            name if hubio_tools::os::TOOLS.contains(&name) => {
+                self.run_os_tool(&caller, ticket.task, name, &ticket.arguments)
             }
             other => Err(ToolError::Failed(format!(
                 "unknown core tool: {other}"

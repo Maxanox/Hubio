@@ -14,9 +14,14 @@
 # y rattacher une tâche avec son accord (politique par défaut ;
 # rattacher, qui donne les accords du hub, est redemandé à chaque fois). Il ne
 # supprime aucun hub et n'y donne aucun accord : c'est l'utilisateur.
+# Il sait enfin où est tout : il cherche dans le catalogue de l'OS
+# (`os:*:read`, outils `os_search`, `os_related`) et ouvre ce qu'il y trouve
+# (`os:*:open`, outil `os_open`, son seul moyen de lire un fichier : d'où
+# `fs:~:read`). Ce qui n'est pas fiable ne lui est rendu qu'en référence, et
+# il ne peut pas l'ouvrir : il le confie à un thread (docs/catalogue.md).
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.6.0"
+version = "0.7.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -34,6 +39,9 @@ capabilities = [
   "hub:new:create",
   "hub:*:update",
   "hub:*:attach",
+  "os:*:read",
+  "os:*:open",
+  "fs:~:read",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.
@@ -46,7 +54,8 @@ tier = "small"
 tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agent_create", "agent_update", "agent_delete",
          "component_list", "component_enable", "component_disable", "component_install",
          "component_delete", "hub_list", "hub_get", "hub_create", "hub_update",
-         "hub_add", "hub_remove", "hub_attach_task"]
+         "hub_add", "hub_remove", "hub_attach_task",
+         "os_search", "os_related", "os_open"]
 plan = "never"
 
 [agent.limits]

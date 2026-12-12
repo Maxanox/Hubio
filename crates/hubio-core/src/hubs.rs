@@ -171,6 +171,26 @@ pub struct Hub {
     /// qu'il contient est alors rendu aux agents comme non fiable.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub agent_written: bool,
+    /// Un agent autre que Hubio a choisi son nom ou sa description, ou
+    /// Hubio dans une tâche non fiable. Ce que Hubio écrit sinon,
+    /// l'utilisateur l'a demandé ou approuvé : comme la demande qu'il confie
+    /// à un thread. Absent (un hub d'avant ce champ) : comme
+    /// `agent_written`. Le catalogue ne rend pas à un agent le nom d'un tel
+    /// hub (`catalog.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_named: Option<bool>,
+}
+
+/// `actor` écrit-il pour l'utilisateur : lui-même, ou Hubio ?
+fn speaks_for_user(actor: &str) -> bool {
+    actor == "user" || actor == crate::components::NATIVE_AGENT
+}
+
+impl Hub {
+    /// Le nom ou la description viennent-ils d'un agent autre que Hubio ?
+    pub fn named_by_agent(&self) -> bool {
+        self.agent_named.unwrap_or(self.agent_written)
+    }
 }
 
 /// Ce que le cœur garde sur disque.
@@ -568,6 +588,7 @@ impl Core {
                 notes: Vec::new(),
                 blocks: None,
                 agent_written: actor != "user",
+                agent_named: Some(!speaks_for_user(actor)),
             },
         );
         if let Err(e) = self.save_hubs() {
@@ -613,6 +634,17 @@ impl Core {
             // déjà vérifiés) : les ranger ne rend pas le hub non fiable.
             if actor != "user" && (name.is_some() || description.is_some()) {
                 c.agent_written = true;
+            }
+            if !speaks_for_user(actor) && (name.is_some() || description.is_some()) {
+                c.agent_named = Some(true);
+            }
+            // L'utilisateur le renomme : le nom est le sien (la description
+            // aussi, s'il la donne ou s'il n'y en a pas).
+            if actor == "user"
+                && name.is_some()
+                && (description.is_some() || c.description.is_empty())
+            {
+                c.agent_named = Some(false);
             }
             Ok(())
         })?;
@@ -919,6 +951,18 @@ impl Core {
             },
             "{target} is not in hub {id}"
         );
+        self.preview_path(&path, PREVIEW_BYTES)
+    }
+
+    /// Le début d'un fichier texte (`max` octets au plus), ou les entrées
+    /// d'un dossier, par la racine des données (`cap-std`). À l'appelant de
+    /// vérifier qu'on a le droit de le lire.
+    pub(crate) fn preview_path(&self, path: &HomePath, max: usize) -> anyhow::Result<Value> {
+        let target = path.tilde();
+        anyhow::ensure!(
+            !target.split('/').any(|s| s.starts_with('.') && s != "~"),
+            "no preview for a hidden path"
+        );
         let ctx = self
             .broker
             .ctx
@@ -986,8 +1030,8 @@ impl Core {
             let file = home.open_with(path.relative(), &opts)?;
             // Revérifié sur le descripteur ouvert (le chemin a pu changer).
             anyhow::ensure!(file.metadata()?.is_file(), "{target} is no longer a file");
-            let mut buf = Vec::with_capacity(PREVIEW_BYTES);
-            file.take(PREVIEW_BYTES as u64).read_to_end(&mut buf)?;
+            let mut buf = Vec::with_capacity(max);
+            file.take(max as u64).read_to_end(&mut buf)?;
             truncated = (buf.len() as u64) < meta.len();
             // Couper sur une frontière de caractère ; un fichier binaire n'a
             // pas d'aperçu.
@@ -1609,6 +1653,9 @@ impl Core {
         let actor = caller.to_string();
         let invalid = |e: anyhow::Error| ToolError::Invalid(format!("{e:#}"));
         let mut labels = Labels::default();
+        // Une tâche non fiable (un réveil par un thread qui l'est) : ce
+        // qu'elle nomme n'est pas fiable non plus, même approuvé.
+        let tainted = self.task(task).is_ok_and(|t| t.labels.untrusted);
         let out = match name {
             tools::LIST_TOOL => {
                 tools::NoArgs::parse(args)?;
@@ -1627,8 +1674,17 @@ impl Core {
             }
             tools::CREATE_TOOL => {
                 let a = tools::CreateArgs::parse(args)?;
-                self.create_hub(&actor, &a.name, &a.description)
-                    .map_err(invalid)?
+                let out = self
+                    .create_hub(&actor, &a.name, &a.description)
+                    .map_err(invalid)?;
+                if let Some(id) = out["id"].as_str().filter(|_| tainted) {
+                    self.change_hub(id, |c| {
+                        c.agent_named = Some(true);
+                        Ok(())
+                    })
+                    .map_err(invalid)?;
+                }
+                out
             }
             tools::UPDATE_TOOL => {
                 let a = tools::UpdateArgs::parse(args)?;
@@ -1646,8 +1702,19 @@ impl Core {
                             .map_err(|e| ToolError::Invalid(format!("blocks: {e}")))
                     })
                     .transpose()?;
-                self.update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
-                    .map_err(invalid)?
+                let renamed = a.name.is_some() || a.description.is_some();
+                let hub = a.hub.clone();
+                let out = self
+                    .update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
+                    .map_err(invalid)?;
+                if tainted && renamed {
+                    self.change_hub(&hub, |c| {
+                        c.agent_named = Some(true);
+                        Ok(())
+                    })
+                    .map_err(invalid)?;
+                }
+                out
             }
             tools::ADD_TOOL | tools::REMOVE_TOOL => {
                 let a = tools::MemberArgs::parse(args)?;
