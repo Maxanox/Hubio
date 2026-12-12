@@ -190,7 +190,9 @@ impl Hubio {
             && key_state == KeyState::Pressed
         {
             self.run_action(action);
-            if action == Action::Ask {
+            // Sans shell devant (pas de shell), la touche n'irait qu'à l'app
+            // qu'on vient de quitter : on ne la renvoie pas.
+            if action == Action::Ask && self.shell_handles(&action) {
                 // Le shell est maintenant devant : il reçoit Super+K et
                 // ouvre Hubio lui-même.
                 let keyboard = self.seat.get_keyboard().expect("le siège a un clavier");

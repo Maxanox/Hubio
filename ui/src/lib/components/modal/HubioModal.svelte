@@ -49,8 +49,15 @@
 	/** La demande à laquelle Hubio travaille. */
 	const enCours = $derived(session.exchanges.find((e) => e.working && !e.queued));
 
+	/** Ouvert à l'image d'avant : on n'agit que sur un vrai changement (pas au montage). */
+	let etaitOuvert = false;
+	/** Une ouverture ou une fermeture plus récente rend caduque celle en cours. */
+	let generation = 0;
 	$effect(() => {
-		if (session.modal) untrack(ouvert);
+		const ouvre = session.modal;
+		if (ouvre === etaitOuvert) return;
+		etaitOuvert = ouvre;
+		if (ouvre) untrack(ouvert);
 		else untrack(ferme);
 	});
 
@@ -66,32 +73,39 @@
 		charger();
 		// Une app est dessinée par-dessus l'accueil : on la cache le temps du
 		// modal (le shell rend le clavier à l'accueil), on la ramène ensuite.
+		const g = ++generation;
+		const encore = () => g === generation && session.modal;
 		try {
 			const w = await shell.windows();
 			const devant = w.windows.find((x) => x.focused && !x.home);
-			if (devant) {
+			// Fermé entre-temps : rien à cacher (sinon l'app resterait cachée).
+			if (devant && encore()) {
 				appCachee = devant.id;
 				await shell.home();
 			}
 		} catch {
 			// Hors du shell (aperçu dans un navigateur) : rien à cacher.
 		}
+		if (!encore()) return;
 		await tick();
 		champ?.focus();
 	}
 
 	function ferme() {
+		++generation;
 		session.modalFerme = Date.now();
 		thread = null;
+		arreterGlisser();
 		const id = appCachee;
 		appCachee = null;
-		if (id !== null) shell.focus(id).catch(() => {});
+		const retour = !session.sansRetour;
+		session.sansRetour = false;
+		if (id !== null && retour) shell.focus(id).catch(() => {});
 	}
 
 	/** Une navigation ferme le modal sans ramener l'app qu'il avait cachée. */
 	function partir(chemin: string) {
-		appCachee = null;
-		session.fermerModal();
+		session.fermerSansRetour();
 		goto(chemin);
 	}
 
@@ -207,8 +221,9 @@
 			case 'note':
 			case 'file':
 				if (r.cle.startsWith('here:')) {
-					session.ici?.ouvrir?.(r.cle.slice(5));
-					return session.fermerModal();
+					// La page ouvre ce membre elle-même : l'app cachée ne revient pas.
+					session.fermerSansRetour();
+					return void session.ici?.ouvrir?.(r.cle.slice(5));
 				}
 				// « in:<hub>:<membre> » : le hub s'ouvre sur l'onglet de ce membre.
 				return partir(
@@ -220,8 +235,9 @@
 				);
 			case 'app': {
 				if (r.cle.startsWith('here:')) {
-					session.ici?.ouvrir?.(r.cle.slice(5));
-					return session.fermerModal();
+					// La page ouvre ce membre elle-même : l'app cachée ne revient pas.
+					session.fermerSansRetour();
+					return void session.ici?.ouvrir?.(r.cle.slice(5));
 				}
 				const a = apps.find((x) => x.id === r.id);
 				// Une app aux droits pas encore accordés passe par la galerie.
@@ -343,8 +359,11 @@
 	let largeur = $state(lireLargeur());
 	let duo: HTMLElement | undefined = $state();
 	let tire = $state(false);
+	/** Arrête un glisser en cours (relâché, annulé ou modal fermé). */
+	let arreterGlisser = () => {};
 	function tirer(e: PointerEvent) {
 		e.preventDefault();
+		arreterGlisser();
 		const x0 = e.clientX;
 		const depart = largeur;
 		const max = (duo?.clientWidth ?? 1200) - 420;
@@ -353,17 +372,23 @@
 			largeur = Math.round(Math.min(max, Math.max(300, depart - (m.clientX - x0))));
 		};
 		const lache = () => {
-			tire = false;
-			window.removeEventListener('pointermove', bouge);
-			window.removeEventListener('pointerup', lache);
+			arreterGlisser();
 			try {
 				localStorage.setItem('hubio.modal.thread', String(largeur));
 			} catch {
 				// Pas de stockage sous hubio:// : la largeur vaut pour la session.
 			}
 		};
+		arreterGlisser = () => {
+			tire = false;
+			window.removeEventListener('pointermove', bouge);
+			window.removeEventListener('pointerup', lache);
+			window.removeEventListener('pointercancel', lache);
+			arreterGlisser = () => {};
+		};
 		window.addEventListener('pointermove', bouge);
 		window.addEventListener('pointerup', lache);
+		window.addEventListener('pointercancel', lache);
 	}
 
 	const grand = $derived(mode === 'chat' || thread !== null);
@@ -384,7 +409,7 @@
 					<button class="hb-btn quiet petit" onclick={() => ((mode = 'search'), tick().then(() => champ?.focus()))} title="Search hubs, apps and notes">
 						<SearchIcon class="size-3.5" color={ink.muted} data-n={n()} /> Search
 					</button>
-					{#if session.modele}<a class="modele" href={resolve('/settings')} onclick={() => (appCachee = null, session.fermerModal())}>{session.modele}</a>{/if}
+					{#if session.modele}<a class="modele" href={resolve('/settings')} onclick={() => session.fermerSansRetour()}>{session.modele}</a>{/if}
 					<span class="hb-kbd">Esc</span>
 				</header>
 				<div class="corps">

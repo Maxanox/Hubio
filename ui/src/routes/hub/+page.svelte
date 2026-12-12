@@ -418,7 +418,7 @@
 		const h = hub;
 		if (!h) return;
 		const aller = (t: HubTab) => () => {
-			session.fermerModal();
+			session.fermerSansRetour();
 			choisir(t);
 		};
 		const icone = iconeDuHub(h.id, h.name);

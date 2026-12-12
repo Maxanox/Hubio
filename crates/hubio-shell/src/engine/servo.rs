@@ -334,6 +334,9 @@ impl State {
                 home.webview.set_focused(focused.is_none());
             }
             self.shown.set(focused);
+            // Une autre app devant (ou la même, revenue) : le dernier clic ne
+            // dit plus rien, le clavier va à ce qui est devant.
+            self.clicked.set(None);
             changed = true;
         }
         if changed {

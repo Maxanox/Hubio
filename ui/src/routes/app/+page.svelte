@@ -6,7 +6,7 @@
 	// (Notes : sous l'éditeur, pas sous liste + éditeur).
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { parametres } from '#lib/navigation.js';
 	import { core, findView, shell, type AppInfo, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
@@ -40,18 +40,32 @@
 		}
 	}
 
+	/** Hubio (Super+K) est ouvert par-dessus : l'app s'ouvrira à sa fermeture. */
+	let apresModal = false;
 	async function ouvrir() {
 		if (!id) return;
+		if (session.modal) return void (apresModal = true);
 		erreur = '';
 		lancement = Date.now();
 		declarerZone();
 		try {
 			const deja = findView(windows, id);
 			await (deja ? shell.focus(deja.id) : shell.launch(id));
+			// Hubio s'est ouvert pendant le lancement : l'app passerait devant lui.
+			if (session.modal) {
+				apresModal = true;
+				await shell.home();
+			}
 		} catch (e) {
 			erreur = (e as Error).message;
 		}
 	}
+	$effect(() => {
+		if (!session.modal && apresModal) {
+			apresModal = false;
+			untrack(ouvrir);
+		}
+	});
 
 	async function rafraichir() {
 		try {

@@ -91,6 +91,14 @@ class Session {
 	fermerModal = () => {
 		this.modal = false;
 	};
+	/** Ferme le modal sans ramener l'app qu'il avait cachée : on part ailleurs
+	 *  (un lien, une pastille, un onglet du hub). */
+	fermerSansRetour = () => {
+		this.sansRetour = true;
+		this.modal = false;
+	};
+	/** Lu (puis remis à faux) par le modal à sa fermeture. */
+	sansRetour = false;
 	/** Quand le modal s'est fermé pour la dernière fois (ms) : il cache l'app
 	 *  devant le temps d'être ouvert, la page ne doit pas croire qu'on l'a quittée. */
 	modalFerme = 0;
