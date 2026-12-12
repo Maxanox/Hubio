@@ -33,9 +33,9 @@ Les étiquettes d'une ligne disent d'où vient **son titre** :
 
 | Genre | `private` | `untrusted` |
 |---|---|---|
-| fichier, note | celles de son chemin | celles de son chemin, ou rangé au moins une fois par un agent ou une app |
-| hub | non | un agent y a écrit (`agent_written`) |
-| app, agent, service | non | venu d'ailleurs (`external`), ou app écrite par un agent |
+| fichier, note | celles de son chemin | celles de son chemin (téléchargé, ou écrit par une tâche non fiable) |
+| hub | non | un agent autre que Hubio l'a nommé (`agent_named`) |
+| app, agent, service | non | venu d'ailleurs (`external`) |
 | thread | celles de ses tours et de la tâche qui l'a lancé | de même |
 
 Les liens (table `edge`) sont typés et vont dans un sens :
@@ -71,7 +71,7 @@ conversations.
 
 ## Chercher
 
-Méthodes de l'utilisateur (aucun agent n'y a accès pour l'instant) :
+Méthodes de l'utilisateur :
 
 - `os_search {query, kinds, hub, limit}` : `items`, les choses qui
   correspondent (mots cherchés comme préfixes, le titre compte plus que le
@@ -85,10 +85,59 @@ Méthodes de l'utilisateur (aucun agent n'y a accès pour l'instant) :
 Super+K y cherche les notes, les fichiers et les agents de tout l'OS, en
 plus du texte des conversations.
 
+## Les outils de Hubio
+
+Hubio (et lui seul : `os:*:read`) interroge le catalogue par trois outils,
+déclarés dans `crates/hubio-tools/src/os.rs` et exécutés par le cœur
+(`crates/hubio-core/src/os_tools.rs`) :
+
+| Outil | Droit | Rôle |
+|---|---|---|
+| `os_search {query, kinds, hub, limit}` | `os:*:read` | Chercher dans tout l'OS, conversations comprises |
+| `os_related {id, rel, kinds}` | `os:*:read` | Suivre les liens d'une chose |
+| `os_open {id}` | `os:*:open`, plus le droit de lire ce qui est ouvert | Lire une note, un fichier, un hub, les échanges d'un thread, la fiche d'un composant |
+
+Chaque chose est rendue avec un **identifiant opaque** (`id` : `x` et douze
+chiffres hexadécimaux, tirés de sa référence : stable, et il ne dit rien du
+nom). Dans une réponse, `<Item id="x…"/>` devient une pastille : c'est
+l'interface qui retrouve le nom, auprès du cœur.
+
+**Savoir où est tout, sans tout lire.** Une tâche qui lit du contenu non
+fiable ne peut plus déléguer (règle 3 de [etiquettes.md](etiquettes.md)) :
+si Hubio lisait un fichier téléchargé, il ne pourrait plus lancer de
+thread. Donc :
+
+- Une chose **non fiable** (son nom ne vient ni de l'utilisateur ni de
+  Hubio) n'est rendue à un agent qu'**en référence** : son `id`, son genre,
+  ses dates, ses hubs. Ni son nom ni son chemin : un nom de fichier peut
+  porter une consigne. Chercher n'étiquette donc pas la tâche.
+- Un orchestrateur **ne peut pas ouvrir** ce qui n'est pas fiable : le cœur
+  refuse avant toute étiquette, et lui dit de confier la lecture à un
+  thread, à qui il passe l'`id`. L'agent généraliste a `os_open` pour cela
+  (et `fs:~/Downloads:read`) : c'est lui qui devient non fiable.
+- `os_open` exige le droit de lire ce qu'il ouvre : `fs:<chemin>:read` pour
+  un fichier ou une note, `hub:<id>:read` pour un hub, `os:*:read` pour un
+  thread ou un composant. Le cœur le calcule d'après le catalogue ; la
+  politique décide comme pour `fs_read`. Le contenu lu étiquette la tâche
+  (une note sous `~` : privée, donc modèle local, ou nuage selon
+  `private_local`).
+- Les noms et chemins de ce qui est fiable ne sont pas étiquetés « privé »,
+  comme pour `hub_get` et `component_list` : seul le contenu l'est.
+- Dans les conversations, la réponse d'une tâche non fiable (ou dont
+  l'étiquette a été levée) n'est pas rendue, comme dans `hub_history` ; une
+  réponse privée rend privée la tâche qui cherche.
+- Un hub où un agent a rangé des choses ne s'ouvre pas en entier pour un
+  orchestrateur : `os_search {hub}` le liste sans risque.
+
+Le nom d'un hub est fiable s'il vient de l'utilisateur ou de Hubio (ce que
+Hubio écrit, l'utilisateur l'a demandé ou approuvé) : champ `agent_named`
+du hub.
+
 ## Pas encore
 
-Lots suivants : les outils de Hubio sur le catalogue (avec les étiquettes,
-et le contenu non fiable rendu en référence seulement) ; le contenu des
-notes et des fichiers, et la surveillance des dossiers ; la recherche bornée
-des threads et la contribution des apps ; la ligne de temps des usages et
-l'audit ; la recherche par le sens, à discuter d'abord.
+Lots suivants : le contenu des notes et des fichiers, et la surveillance
+des dossiers ; la recherche bornée des threads et la contribution des
+apps ; la ligne de temps des usages et l'audit ; la recherche par le sens,
+à discuter d'abord. `hub_list` et `hub_get` rendent encore à Hubio ce
+qu'un agent a écrit dans un hub (et l'étiquettent alors non fiable) : ses
+consignes lui font préférer `os_search`.

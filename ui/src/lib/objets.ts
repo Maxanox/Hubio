@@ -6,8 +6,11 @@
 //   <Hub id="voyage">Voyage à Lisbonne</Hub>     <App id="org.hubio.notes">Notes</App>
 //   <Thread id={12}>Rangement</Thread>           <Agent id="org.hubio.file-sorter">Rangement</Agent>
 //   <File id="~/Documents/budget.txt">budget.txt</File>
+//   <Item id="x3f2a91c04b7d"/> : n'importe quelle chose du catalogue de l'OS, par
+//   l'identifiant opaque que `os_search` rend à un agent. C'est l'interface qui
+//   retrouve son nom (un agent ne reçoit pas le nom de ce qui n'est pas fiable).
 
-export const NOMS = ['Hub', 'App', 'Thread', 'Agent', 'File'] as const;
+export const NOMS = ['Hub', 'App', 'Thread', 'Agent', 'File', 'Item'] as const;
 export type NomObjet = (typeof NOMS)[number];
 
 export interface ObjetCite {
@@ -23,11 +26,11 @@ export interface ObjetCite {
 // son nom : sinon le Markdown la prend pour du HTML et l'efface, et la
 // phrase perd le nom du hub ou de l'app (« I created the hub . »).
 const ATTR = `\\s+[A-Za-z][\\w-]{0,30}\\s*=\\s*(?:"[^"<>]{0,200}"|'[^'<>]{0,200}'|\\{[^{}<>]{0,200}\\})`;
-const CORPS = `<(Hub|App|Thread|Agent|File)((?:${ATTR}){0,6})\\s*(?:\\/>|>([^<]{0,120})<\\/\\1\\s*>)`;
+const CORPS = `<(Hub|App|Thread|Agent|File|Item)((?:${ATTR}){0,6})\\s*(?:\\/>|>([^<]{0,120})<\\/\\1\\s*>)`;
 /** Une balise au début du texte (pour l'extension de svelte-streamdown). */
 export const OBJET_AU_DEBUT = new RegExp('^' + CORPS);
 /** Où une balise peut commencer. */
-export const DEBUT_OBJET = /<(Hub|App|Thread|Agent|File)[\s/>]/;
+export const DEBUT_OBJET = /<(Hub|App|Thread|Agent|File|Item)[\s/>]/;
 
 /** Les attributs d'une balise : nom → valeur (sans guillemets ni accolades). */
 export function attributs(source: string): Record<string, string> {

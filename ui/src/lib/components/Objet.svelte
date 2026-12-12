@@ -1,9 +1,18 @@
+<script lang="ts" module>
+	import type { OsItem } from '#lib';
+	// Les choses du catalogue déjà retrouvées par leur identifiant
+	// (`<Item id="…"/>`) : une même pastille revient souvent.
+	const trouvees = new Map<string, Promise<OsItem | undefined>>();
+</script>
+
 <script lang="ts">
 	// Un objet de l'OS cité dans un message (voir #lib/objets.ts) : une
 	// pastille dans le fil du texte. Un hub, une app et un thread s'ouvrent
 	// d'un clic ; un agent et un fichier sont seulement nommés.
 	import { resolve } from '$app/paths';
+	import { core } from '#lib';
 	import { sansBalises, type ObjetCite } from '#lib/objets.js';
+	import Self from './Objet.svelte';
 	import { memo } from '#lib/memo.js';
 	import AppIcon from './home/AppIcon.svelte';
 	import { ink } from '#lib/palette.js';
@@ -11,6 +20,7 @@
 	import MessagesIcon from '@lucide/svelte/icons/messages-square';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import FileIcon from '@lucide/svelte/icons/file';
+	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
 
 	let { objet, onthread }: { objet: ObjetCite; onthread?: (id: number) => void } = $props();
 
@@ -29,11 +39,69 @@
 			(connu ? sansBalises(connu).slice(0, 60) : '') ||
 			(objet.tag === 'Thread' ? `thread ${objet.id}` : objet.id)
 	);
+	// `<Item id="…"/>` : le cœur dit ce que c'est. Un hub, une app, un agent
+	// ou un thread deviennent leur pastille ; une note ou un fichier
+	// s'ouvrent dans leur hub.
+	let chose = $state<OsItem | undefined>();
+	let cherchee = $state(false);
+	$effect(() => {
+		if (objet.tag !== 'Item' || !objet.id) return;
+		const id = objet.id;
+		let p = trouvees.get(id);
+		if (!p) {
+			p = core.osRelated(id, { limit: 1 }).then(
+				(r) => r.item,
+				() => undefined
+			);
+			trouvees.set(id, p);
+		}
+		p.then((c) => {
+			if (objet.id === id) {
+				chose = c;
+				cherchee = true;
+			}
+		});
+	});
+	const cle = $derived(chose ? chose.ref.slice(chose.kind.length + 1) : '');
+	const comme = $derived.by((): ObjetCite | undefined => {
+		if (!chose) return undefined;
+		const tag = ({ hub: 'Hub', app: 'App', agent: 'Agent', service: 'Agent', thread: 'Thread' } as const)[
+			chose.kind as 'hub' | 'app' | 'agent' | 'service' | 'thread'
+		];
+		return tag ? { tag, id: cle, label: chose.kind === 'thread' ? '' : chose.title } : undefined;
+	});
+	const dansHub = $derived(chose?.hubs?.[0]);
+
 	/** L'icône que l'app fournit (toujours en <img> : son SVG ne s'exécute pas). */
 	const icone = $derived(objet.tag === 'App' ? memo.apps.find((a) => a.id === objet.id)?.icon : undefined);
 </script>
 
-{#if !objet.id}
+{#if objet.tag === 'Item'}
+	{#if comme}
+		<Self objet={comme} {onthread} />
+	{:else if chose && dansHub}
+		<a
+			class="hb-object"
+			href={resolve('/hub') +
+				'?id=' +
+				encodeURIComponent(dansHub.id) +
+				'&member=' +
+				encodeURIComponent(chose.kind === 'note' ? 'app:org.hubio.notes' : 'file:' + cle)}
+			title={`Open in ${dansHub.name}`}
+		>
+			{#if chose.kind === 'note'}<StickyNoteIcon class="size-3.5" color={ink.accent} />{:else}<FileIcon class="size-3.5" color={ink.accent} />{/if}<span>{chose.title}</span>
+		</a>
+	{:else if chose}
+		<span class="hb-object inerte" title={cle}>
+			{#if chose.kind === 'note'}<StickyNoteIcon class="size-3.5" color={ink.accent} />{:else}<FileIcon class="size-3.5" color={ink.accent} />{/if}<span>{chose.title}</span>
+		</span>
+	{:else if cherchee}
+		<!-- Plus rien sous cet identifiant : le nom donné, s'il y en a un. -->
+		{objet.label}
+	{:else}
+		<span class="hb-object inerte"><span>…</span></span>
+	{/if}
+{:else if !objet.id}
 	<!-- Sans identifiant (balise mal formée) : seulement son nom, dans la phrase. -->
 	{objet.label}
 {:else if objet.tag === 'Hub'}

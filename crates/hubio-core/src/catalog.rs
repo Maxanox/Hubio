@@ -31,7 +31,7 @@ use crate::hubs::{NOTES_DIR, is_note_path};
 use crate::index::{SearchIndex, fts_terms};
 
 /// La version du schéma : une autre version refait le catalogue.
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 /// D'où vient une ligne : ce module ne touche qu'aux siennes.
 const SOURCE: &str = "core";
 /// Au plus 50 résultats.
@@ -105,6 +105,19 @@ fn hash_of<T: Hash>(v: &T) -> u64 {
     h.finish()
 }
 
+/// L'identifiant opaque d'une chose, pour les agents : stable (il ne dépend
+/// que de la référence), et il ne dit rien du nom. Douze chiffres
+/// hexadécimaux ne portent pas une consigne.
+pub(crate) fn handle_of(reference: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(reference.as_bytes());
+    format!("x{}", &hex::encode(digest)[..12])
+}
+
+fn is_handle(id: &str) -> bool {
+    id.len() == 13 && id.starts_with('x') && id[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn clip(s: &str, max: usize) -> String {
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if s.len() <= max {
@@ -151,6 +164,7 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
         "CREATE TABLE IF NOT EXISTS entity (
              id INTEGER PRIMARY KEY,
              ref TEXT NOT NULL UNIQUE,
+             handle TEXT NOT NULL,
              kind TEXT NOT NULL,
              title TEXT NOT NULL,
              detail TEXT NOT NULL,
@@ -169,6 +183,7 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
              text_hash INTEGER NOT NULL
          );
          CREATE INDEX IF NOT EXISTS entity_kind ON entity (kind, updated_ms);
+         CREATE INDEX IF NOT EXISTS entity_handle ON entity (handle);
          CREATE TABLE IF NOT EXISTS edge (
              src INTEGER NOT NULL,
              rel TEXT NOT NULL,
@@ -248,9 +263,9 @@ impl SearchIndex {
                 tx.execute(
                     "INSERT INTO entity (id, ref, kind, title, detail, author, origin, private,
                          untrusted, scope, created_ms, updated_ms, used_ms, uses, state, source,
-                         hash, text_hash)
+                         hash, text_hash, handle)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                         ?16, ?17, ?18)
+                         ?16, ?17, ?18, ?19)
                      ON CONFLICT (ref) DO UPDATE SET
                          kind = excluded.kind, title = excluded.title, detail = excluded.detail,
                          author = excluded.author, origin = excluded.origin,
@@ -278,6 +293,7 @@ impl SearchIndex {
                         SOURCE,
                         hash as i64,
                         text_hash as i64,
+                        handle_of(&item.reference),
                     ],
                 )?;
                 let id: i64 = tx.query_row(
@@ -364,13 +380,22 @@ impl SearchIndex {
         }
     }
 
+    /// L'identifiant de ligne d'une chose, par sa référence (`genre:clé`)
+    /// ou par son identifiant opaque.
     fn entity_id(&mut self, reference: &str) -> anyhow::Result<Option<i64>> {
         use rusqlite::OptionalExtension;
+        let column = if is_handle(reference) {
+            "handle"
+        } else {
+            "ref"
+        };
         Ok(self
             .conn()?
-            .query_row("SELECT id FROM entity WHERE ref = ?1", [reference], |r| {
-                r.get(0)
-            })
+            .query_row(
+                &format!("SELECT id FROM entity WHERE {column} = ?1"),
+                [reference],
+                |r| r.get(0),
+            )
             .optional()?)
     }
 }
@@ -378,9 +403,9 @@ impl SearchIndex {
 /// Une ligne lue de `entity`.
 const COLUMNS: &str = "e.id, e.ref, e.kind, e.title, e.detail, e.author, e.origin, e.private, \
                        e.untrusted, e.scope, e.created_ms, e.updated_ms, e.used_ms, e.uses, \
-                       e.state";
+                       e.state, e.handle";
 /// Le nombre de colonnes de [`COLUMNS`] : la suivante porte ce numéro.
-const NEXT: usize = 15;
+const NEXT: usize = 16;
 
 fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, Value)> {
     let id: i64 = r.get(0)?;
@@ -407,6 +432,9 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, Value)> {
         v["path"] = json!(r.get::<_, String>(9)?);
     }
     v["kind"] = json!(kind);
+    // L'identifiant qu'un agent reçoit (`<Item id="…"/>` dans une réponse).
+    v["id"] = json!(r.get::<_, String>(15)?);
+    v["scope"] = json!(r.get::<_, String>(9)?);
     for (name, col) in [("created_ms", 10), ("used_ms", 12), ("uses", 13)] {
         let n: i64 = r.get(col)?;
         if n > 0 {
@@ -425,7 +453,7 @@ pub(crate) struct Filter {
 }
 
 impl Filter {
-    fn wants(&self, kind: &str) -> bool {
+    pub(crate) fn wants(&self, kind: &str) -> bool {
         self.kinds.is_empty() || self.kinds.iter().any(|k| k == kind)
     }
 }
@@ -491,9 +519,10 @@ impl Core {
                         None => origin.into(),
                     },
                     origin,
-                    // Un composant venu d'ailleurs, ou écrit par un agent :
-                    // son nom n'est pas de l'utilisateur.
-                    untrusted: origin == "external" || writer.is_some(),
+                    // Un composant venu d'ailleurs : son nom n'est pas de
+                    // l'utilisateur. (Une app générée, l'utilisateur l'a
+                    // demandée et en approuve les droits sous ce nom.)
+                    untrusted: origin == "external",
                     scope: id.to_string(),
                     ..Item::default()
                 },
@@ -536,7 +565,7 @@ impl Core {
                     state: if hub.archived { "archived" } else { "" },
                     author: hub.created_by.clone(),
                     origin: "user",
-                    untrusted: hub.agent_written,
+                    untrusted: hub.named_by_agent(),
                     scope: id.to_string(),
                     created_ms: hub.created_ms,
                     updated_ms: hub.updated_ms,
@@ -696,9 +725,11 @@ impl Core {
             author: by.to_owned(),
             origin: "user",
             private: labels.private,
-            // Un fichier qu'un agent ou une app a rangé là : son nom n'est
-            // pas de l'utilisateur.
-            untrusted: labels.untrusted || by != "user",
+            // Le nom d'un fichier vaut ce que vaut son chemin : téléchargé,
+            // ou écrit par une tâche non fiable (`labels.written`), il
+            // n'est pas de l'utilisateur. Qui l'a rangé dans un hub n'a pas
+            // choisi son nom.
+            untrusted: labels.untrusted,
             scope: path.to_owned(),
             created_ms: ts,
             updated_ms: ts,
@@ -748,7 +779,7 @@ impl Core {
         let mut out: HashMap<i64, Vec<Value>> = HashMap::new();
         let conn = self.index.conn()?;
         let mut stmt = conn.prepare(
-            "SELECT h.ref, h.title FROM edge g JOIN entity h ON h.id = g.src
+            "SELECT h.ref, h.title, h.untrusted, h.handle FROM edge g JOIN entity h ON h.id = g.src
              WHERE g.dst = ?1 AND h.kind = 'hub' AND h.state = '' ORDER BY g.ts",
         )?;
         for id in ids {
@@ -758,6 +789,8 @@ impl Core {
                     Ok(json!({
                         "id": reference.strip_prefix("hub:").unwrap_or(&reference),
                         "name": r.get::<_, String>(1)?,
+                        "untrusted": r.get::<_, bool>(2)?,
+                        "handle": r.get::<_, String>(3)?,
                     }))
                 })?
                 .collect::<Result<_, _>>()?;
@@ -785,7 +818,13 @@ impl Core {
             return Ok(Vec::new());
         }
         let hub = match &filter.hub {
-            Some(h) => match self.index.entity_id(&format!("hub:{h}"))? {
+            // Le hub par son identifiant, ou par l'identifiant opaque que le
+            // catalogue rend à un agent.
+            Some(h) => match self.index.entity_id(&if is_handle(h) {
+                h.clone()
+            } else {
+                format!("hub:{h}")
+            })? {
                 Some(id) => Some(id),
                 None => anyhow::bail!("unknown hub: {h}"),
             },
@@ -881,6 +920,19 @@ impl Core {
             json!([])
         };
         Ok(json!({"items": items, "conversations": conversations}))
+    }
+
+    /// Une chose du catalogue, par sa référence ou son identifiant opaque.
+    pub(crate) fn catalog_item(&mut self, id: &str) -> anyhow::Result<Value> {
+        self.refresh_catalog();
+        let Some(row) = self.index.entity_id(id)? else {
+            anyhow::bail!("nothing is known as {id}: use an id returned by os_search");
+        };
+        Ok(self.index.conn()?.query_row(
+            &format!("SELECT {COLUMNS} FROM entity e WHERE e.id = ?1"),
+            [row],
+            |r| row_json(r).map(|(_, v)| v),
+        )?)
     }
 
     /// `os_related` : ce qui est lié à une chose, dans les deux sens. Chaque

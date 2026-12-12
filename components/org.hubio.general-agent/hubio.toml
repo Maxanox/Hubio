@@ -8,13 +8,18 @@
 # « demander », ou un accord du hub) et ne rend pas la tâche privée.
 id = "org.hubio.general-agent"
 name = "General agent"
-version = "0.1.0"
+version = "0.2.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
   "fs:~/Documents:list",
   "fs:~/Documents:read",
   "fs:~/Documents/Notes:write",
+  # Ouvrir ce que Hubio lui désigne par un identifiant du catalogue
+  # (`os_open`), y compris un fichier téléchargé que Hubio ne lit pas
+  # lui-même : le thread devient alors non fiable à sa place.
+  "os:*:open",
+  "fs:~/Downloads:read",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.
@@ -25,7 +30,7 @@ provides = ["task:general", "task:write-note"]
 
 [agent]
 tier = "default"
-tools = ["fs_list", "fs_read", "fs_write"]
+tools = ["fs_list", "fs_read", "fs_write", "os_open"]
 plan = "never"
 
 [agent.limits]
