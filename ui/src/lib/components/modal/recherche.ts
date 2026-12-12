@@ -169,7 +169,7 @@ export function grouper(d: Donnees): Groupe[] {
 				cle: 'conversation',
 				sorte: 'conversation',
 				titre: 'Conversation with Hubio',
-				sous: `“${d.derniere}”`,
+				sous: `“${extraitLisible(d.derniere)}”`,
 				quoi: 'Continue'
 			});
 		}
