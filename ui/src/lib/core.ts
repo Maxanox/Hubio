@@ -378,6 +378,19 @@ export interface RecentUse {
   count: number;
 }
 
+export type HomeBlockSize = "S" | "M" | "L";
+export interface HomeBlock {
+  kind: string;
+  size: HomeBlockSize;
+  /** Épinglé : Hubio ne le déplace pas quand il arrange le Home. */
+  pinned?: boolean;
+}
+export interface HomeLayout {
+  blocks?: HomeBlock[];
+  arranged_by: "default" | "user" | "hubio";
+  updated_ms: number;
+}
+
 export const core = {
   ping: () => call<{ pong: boolean; version: string }>("ping"),
   listComponents: () => call<Component[]>("list_components"),
@@ -400,6 +413,11 @@ export const core = {
   /** Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord. */
   recentUses: (limit?: number) =>
     call<RecentUse[]>("recent_uses", limit ? { limit } : {}),
+  /** L'arrangement de la page Home (`blocks` absent : celui par défaut). */
+  getHomeLayout: () => call<HomeLayout>("get_home_layout"),
+  /** Arrange le Home ; `null` revient à l'arrangement par défaut. */
+  setHomeLayout: (blocks: HomeBlock[] | null) =>
+    call<HomeLayout>("set_home_layout", blocks ? { blocks } : {}),
   pauseTask: (task: number) => call<Task>("pause_task", { task }),
   resumeTask: (task: number) => call<Task>("resume_task", { task }),
   extendBudget: (task: number, extra: Partial<Budget>) =>

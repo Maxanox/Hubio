@@ -10,7 +10,7 @@
 	// Hubio (avec le brief) et les vues Home des apps transversales.
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-	import { core, shell, type Game, type RecentUse, type Resolution, type Task, type WindowInfo } from '#lib';
+	import { core, shell, type Game, type HomeBlock, type HomeBlockSize, type RecentUse, type Resolution, type Task, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
@@ -28,6 +28,13 @@
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import GamepadIcon from '@lucide/svelte/icons/gamepad-2';
 	import CheckIcon from '@lucide/svelte/icons/check';
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
+	import PinIcon from '@lucide/svelte/icons/pin';
+	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import LockIcon from '@lucide/svelte/icons/lock';
 
 	// Page de base : montée une fois par le layout et gardée en mémoire
 	// (#lib/pages/base.ts). Cachée, elle ne sonde rien.
@@ -49,6 +56,70 @@
 	const salutation = $derived(
 		now.getHours() < 5 || now.getHours() >= 18 ? 'Good evening' : now.getHours() < 12 ? 'Good morning' : 'Hello'
 	);
+
+	// ---- L'arrangement : quels blocs, dans quel ordre, de quelle taille ----
+	// S : 3 colonnes sur 1 rang ; M : 6 sur 1 ; L : 6 sur 2 (sur les 9
+	// colonnes de gauche, la carte des threads tenant les 3 de droite).
+	const GENRES: Record<string, { nom: string; quoi: string; tailles: HomeBlockSize[] }> = {
+		today: { nom: 'Today', quoi: 'What waits for you, what moves forward', tailles: ['M', 'L'] },
+		pickup: { nom: 'Pick up', quoi: 'The hubs and apps you opened last', tailles: ['S', 'M'] },
+		recent: { nom: 'Recent apps and tools', quoi: 'Icons, one click away', tailles: ['S', 'M'] },
+		game: { nom: 'Game in progress', quoi: 'The game you played last, with Play', tailles: ['S', 'M'] },
+		hubs: { nom: 'Hubs', quoi: 'Your hubs and their threads done', tailles: ['S', 'M'] },
+		continue: { nom: 'Continue', quoi: 'The last app you opened, in big', tailles: ['S', 'M'] }
+	};
+	const DEFAUT: HomeBlock[] = [
+		{ kind: 'today', size: 'L' },
+		{ kind: 'pickup', size: 'S' },
+		{ kind: 'recent', size: 'S' },
+		{ kind: 'game', size: 'S' },
+		{ kind: 'hubs', size: 'S' },
+		{ kind: 'continue', size: 'S' }
+	];
+	/** L'arrangement enregistré (null : celui par défaut). */
+	let enregistre: HomeBlock[] | null = $state(null);
+	let edition = $state(false);
+	const blocs = $derived((enregistre ?? DEFAUT).filter((b) => GENRES[b.kind]));
+	const absents = $derived(Object.keys(GENRES).filter((k) => !blocs.some((b) => b.kind === k)));
+
+	async function enregistrer(liste: HomeBlock[] | null) {
+		const avant = enregistre;
+		enregistre = liste;
+		try {
+			const r = await core.setHomeLayout(liste);
+			enregistre = r.blocks ?? null;
+		} catch (e) {
+			enregistre = avant;
+			erreur = (e as Error).message;
+		}
+	}
+	const copie = () => blocs.map((b) => ({ ...b }));
+	function deplacer(i: number, sens: -1 | 1) {
+		const l = copie();
+		[l[i], l[i + sens]] = [l[i + sens], l[i]];
+		enregistrer(l);
+	}
+	function redimensionner(i: number, taille: HomeBlockSize) {
+		const l = copie();
+		l[i].size = taille;
+		enregistrer(l);
+	}
+	function epingler(i: number) {
+		const l = copie();
+		l[i].pinned = !l[i].pinned;
+		enregistrer(l);
+	}
+	function masquer(i: number) {
+		const l = copie();
+		l.splice(i, 1);
+		enregistrer(l);
+	}
+	function ajouter(kind: string) {
+		enregistrer([...copie(), { kind, size: GENRES[kind].tailles[0] }]);
+	}
+	function reinitialiser() {
+		enregistrer(null);
+	}
 
 	// ---- Les outils du système (pages de l'OS) ----
 	const OUTILS: Record<string, { nom: string; route: '/settings' | '/agents' | '/components'; icone: typeof SettingsIcon }> = {
@@ -79,6 +150,9 @@
 	const reprendre = $derived(connus.filter((u) => u.kind !== 'tool').slice(0, 4));
 	/** Apps et outils récents, en icônes. */
 	const icones = $derived(connus.filter((u) => u.kind !== 'hub').slice(0, 8));
+
+	/** La dernière app ouverte (pas un outil). */
+	const derniere = $derived(icones.find((u) => u.kind !== 'tool'));
 
 	/** Le jeu en cours : le dernier lancé dans Steam. */
 	const jeu = $derived(jeux.filter((g) => g.last_played > 0).sort((a, b) => b.last_played - a.last_played)[0]);
@@ -187,6 +261,7 @@
 	}
 	$effect(() => {
 		if (!active) return;
+		core.getHomeLayout().then((h) => (enregistre = h.blocks ?? null), () => {});
 		sonder();
 		sonderJeux();
 		const a = setInterval(sonder, 3000);
@@ -202,15 +277,9 @@
 		g.art.includes('header') ? shell.gameArt(g.id, 'header') : g.art.includes('hero') ? shell.gameArt(g.id, 'hero') : null;
 </script>
 
-<div class="home">
-	<header class="tete">
-		<h1>{salutation}</h1>
-		{#if erreur || session.erreur}<p class="erreur">{erreur || session.erreur}</p>{/if}
-	</header>
-
-	<div class="grille">
-		<!-- Vue d'ensemble : ce qui attend, ce qui avance. -->
-		<section class="bloc apercu">
+<!-- Le contenu de chaque genre de bloc ; la grille les pose dans l'ordre de
+     l'arrangement (le sien, sinon celui par défaut). -->
+{#snippet today()}
 			<h2 class="etiquette">Today</h2>
 			<p class="titre">{titre}<br /><span class="sous">{sousTitre}</span></p>
 			{#if attendent.length + avancent.length > 0}
@@ -244,10 +313,9 @@
 					{#if finis > 0}<CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> {finis} done{/if}
 				</span>
 			</footer>
-		</section>
+{/snippet}
 
-		<!-- Reprendre : les derniers hubs et apps ouverts. -->
-		<section class="bloc reprendre">
+{#snippet pickup()}
 			<h2 class="etiquette">Pick up</h2>
 			{#if reprendre.length === 0}
 				<p class="vide">The hubs and apps you open will show up here.</p>
@@ -269,10 +337,9 @@
 					{/each}
 				</ul>
 			{/if}
-		</section>
+{/snippet}
 
-		<!-- Apps et outils récents. -->
-		<section class="bloc icones">
+{#snippet recent()}
 			<header class="entete">
 				<h2 class="etiquette">Recent apps and tools</h2>
 				<a class="tout" href={resolve('/apps')}>All <ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} /></a>
@@ -297,12 +364,17 @@
 					{/each}
 				</div>
 			{/if}
-		</section>
+{/snippet}
 
-		<!-- Le jeu en cours, à reprendre en un clic. -->
-		{#if jeu}
+{#snippet game()}
+		{#if !jeu}
+				<header class="entete">
+					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} /> Games</h2>
+				</header>
+				<p class="vide">The game you played last will be here, ready to resume.</p>
+				<footer class="pied"><a class="hb-btn" href={resolve('/games')}>Open Games</a></footer>
+		{:else}
 			{@const image = art(jeu)}
-			<section class="bloc jeu">
 				<header class="entete">
 					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} /> Games</h2>
 					<span class="quand">{ilYa(jeu.last_played * 1000)}</span>
@@ -319,11 +391,10 @@
 					</button>
 					<a class="discret" href={resolve('/games')}>Library</a>
 				</footer>
-			</section>
 		{/if}
+{/snippet}
 
-		<!-- Les hubs, avec leurs threads faits sur le total. -->
-		<section class="bloc hubs">
+{#snippet hubsBloc()}
 			<header class="entete">
 				<h2 class="etiquette">Hubs</h2>
 				<a class="tout" href={resolve('/hubs')}>All <ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} /></a>
@@ -345,12 +416,14 @@
 					{/each}
 				</ul>
 			{/if}
-		</section>
+{/snippet}
 
-		<!-- La dernière app ouverte, en grand. -->
-		{#if icones.find((u) => u.kind !== 'tool')}
-			{@const u = icones.find((u) => u.kind !== 'tool')!}
-			<section class="bloc derniere">
+{#snippet continuer()}
+		{#if !derniere}
+				<header class="entete"><h2 class="etiquette">Continue</h2></header>
+				<p class="vide">The last app you opened will be here.</p>
+		{:else}
+			{@const u = derniere}
 				<header class="entete">
 					<h2 class="etiquette">Continue</h2>
 					{#if ouverte(u)}<span class="vivant">open</span>{:else}<span class="quand">{ilYa(u.at_ms)}</span>{/if}
@@ -365,10 +438,87 @@
 						<ArrowRightIcon class="size-3.5" color={ink.text} data-n={n()} /> Resume
 					</button>
 				</footer>
-			</section>
 		{/if}
+{/snippet}
+
+<div class="home">
+	<header class="tete">
+		<h1>{salutation}</h1>
+		{#if erreur || session.erreur}<p class="erreur">{erreur || session.erreur}</p>{/if}
+		<span class="espace"></span>
+		{#if edition}
+			<span class="aide">Move blocks with the arrows. Pinned blocks stay put when Hubio arranges.</span>
+			<button class="hb-btn quiet" onclick={reinitialiser}>
+				<RotateCcwIcon class="size-3.5" color={ink.muted} data-n={n()} /> Reset to default
+			</button>
+			<button class="hb-btn primary" onclick={() => (edition = false)}>Done</button>
+		{:else}
+			<button class="hb-btn quiet" onclick={() => (edition = true)}>
+				<LayoutGridIcon class="size-3.5" color={ink.muted} data-n={n()} /> Edit Home
+			</button>
+		{/if}
+	</header>
+
+	<div class="grille">
+		<div class="blocs">
+			{#each blocs as b, i (b.kind)}
+				<section class={['bloc', `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'epingle']}>
+					<div class="contenu" inert={edition}>
+						{#if b.kind === 'today'}{@render today()}
+						{:else if b.kind === 'pickup'}{@render pickup()}
+						{:else if b.kind === 'recent'}{@render recent()}
+						{:else if b.kind === 'game'}{@render game()}
+						{:else if b.kind === 'hubs'}{@render hubsBloc()}
+						{:else if b.kind === 'continue'}{@render continuer()}{/if}
+					</div>
+					{#if edition}
+						<div class="outils">
+							<button class="outil-btn" title="Move earlier" disabled={i === 0} onclick={() => deplacer(i, -1)}>
+								<ArrowLeftIcon class="size-3.5" color={ink.muted} data-n={n()} />
+							</button>
+							<button class="outil-btn" title="Move later" disabled={i === blocs.length - 1} onclick={() => deplacer(i, 1)}>
+								<ArrowRightIcon class="size-3.5" color={ink.muted} data-n={n()} />
+							</button>
+							<span class="tailles">
+								{#each GENRES[b.kind].tailles as t (t)}
+									<button class={[t === b.size && 'choisie']} onclick={() => redimensionner(i, t)}>{t}</button>
+								{/each}
+							</span>
+							<button class={['outil-btn', b.pinned && 'actif']} title={b.pinned ? 'Unpin' : 'Pin: Hubio will not move it'} onclick={() => epingler(i)}>
+								<PinIcon class="size-3.5" color={b.pinned ? ink.accent : ink.muted} data-n={n()} />
+							</button>
+							<button class="outil-btn" title="Hide" onclick={() => masquer(i)}>
+								<EyeOffIcon class="size-3.5" color={ink.muted} data-n={n()} />
+							</button>
+						</div>
+					{:else if b.pinned}
+						<span class="punaise" title="Pinned"><PinIcon class="size-3" color={ink.faint} data-n={n()} /></span>
+					{/if}
+				</section>
+			{/each}
+		</div>
 
 		<div class="threads">
+			{#if edition}
+				<section class="catalogue">
+					<h2>Add a block</h2>
+					{#if absents.length === 0}<p class="vide">Every block is on Home.</p>{/if}
+					<ul>
+						{#each absents as k (k)}
+							<li>
+								<span class="texte">{GENRES[k].nom}<span class="sous">{GENRES[k].quoi}</span></span>
+								<button class="outil-btn" title="Add" onclick={() => ajouter(k)}>
+									<PlusIcon class="size-3.5" color={ink.text} data-n={n()} />
+								</button>
+							</li>
+						{/each}
+						<li class="verrou">
+							<span class="texte">Threads<span class="sous">Always on Home, on the right</span></span>
+							<LockIcon class="size-3.5" color={ink.faint} data-n={n()} />
+						</li>
+					</ul>
+				</section>
+			{:else}
 			<ThreadsCard
 				{threads}
 				{pending}
@@ -377,6 +527,7 @@
 				onresolve={resoudre}
 				onall={() => goto(resolve('/agents'))}
 			/>
+			{/if}
 		</div>
 	</div>
 </div>
@@ -397,8 +548,8 @@
 		height: 100%;
 		overflow-y: auto;
 		/* La barre système (layout) est posée par-dessus le haut de la page ;
-		   en bas, la place de la barre de Hubio. */
-		padding: calc(var(--hb-topbar) + 1.75rem) 2rem 6.5rem;
+		   */
+		padding: calc(var(--hb-topbar) + 1.75rem) 2rem 2rem;
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
 		background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
@@ -422,55 +573,176 @@
 		color: var(--hb-danger);
 	}
 
-	/* Douze colonnes : les blocs sur les neuf premières, la carte des threads
-	   sur les trois dernières, du haut en bas. */
+	/* Douze colonnes : les blocs sur les neuf premières (dans l'ordre de
+	   l'arrangement, sans trou : dense), la carte des threads sur les trois
+	   dernières, aussi haute que les blocs. */
 	.grille {
 		display: grid;
 		grid-template-columns: repeat(12, minmax(0, 1fr));
-		grid-auto-rows: minmax(11.5rem, auto);
 		gap: 0.9rem;
 		max-width: 96rem;
 		margin: 0 auto;
 	}
-	.apercu {
-		grid-column: 1 / span 5;
-		grid-row: 1 / span 2;
+	.blocs {
+		grid-column: 1 / span 9;
+		display: grid;
+		grid-template-columns: repeat(9, minmax(0, 1fr));
+		grid-auto-rows: minmax(11.5rem, auto);
+		grid-auto-flow: row dense;
+		gap: 0.9rem;
 	}
-	.reprendre {
-		grid-column: 6 / span 4;
-		grid-row: 1;
-	}
-	.icones {
-		grid-column: 6 / span 4;
-		grid-row: 2;
-	}
-	.jeu,
-	.hubs,
-	.derniere {
+	.t-S {
 		grid-column: span 3;
-		grid-row: 3;
+	}
+	.t-M {
+		grid-column: span 6;
+	}
+	.t-L {
+		grid-column: span 6;
+		grid-row: span 2;
 	}
 	.threads {
 		grid-column: 10 / span 3;
-		grid-row: 1 / span 3;
-		display: flex;
-		flex-direction: column;
-		min-height: 0;
+		position: relative;
+		min-height: 24rem;
 	}
 	.threads > :global(*) {
-		flex: 1;
+		position: absolute;
+		inset: 0;
 	}
 
 	.bloc {
+		position: relative;
 		display: flex;
-		flex-direction: column;
-		gap: 0.6rem;
 		min-width: 0;
-		padding: 1.1rem 1.2rem;
 		border: 1px solid var(--hb-line);
 		border-radius: 1rem;
 		background: var(--hb-panel);
 	}
+	.contenu {
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+		flex: 1;
+		min-width: 0;
+		padding: 1.1rem 1.2rem;
+		overflow: hidden;
+	}
+	.b-today .contenu {
+		gap: 1rem;
+	}
+	.b-today {
+		background: linear-gradient(160deg, rgb(142 150 255 / 0.08), transparent 55%), var(--hb-panel);
+		border-color: rgb(142 150 255 / 0.2);
+	}
+
+	/* Modifier le Home */
+	.espace {
+		flex: 1;
+	}
+	.aide {
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-3);
+	}
+	.bloc.edition {
+		border-style: dashed;
+		border-color: var(--hb-line-strong);
+	}
+	.bloc.edition .contenu {
+		opacity: 0.45;
+	}
+	.outils {
+		position: absolute;
+		top: 0.6rem;
+		right: 0.6rem;
+		display: flex;
+		align-items: center;
+		gap: 0.15rem;
+		padding: 0.2rem;
+		border: 1px solid var(--hb-line-strong);
+		border-radius: 0.6rem;
+		background: var(--hb-menu);
+	}
+	.outil-btn {
+		display: grid;
+		place-items: center;
+		width: 1.6rem;
+		height: 1.6rem;
+		border-radius: 0.4rem;
+	}
+	.outil-btn:hover:not(:disabled),
+	.outil-btn.actif {
+		background: var(--hb-surface-strong);
+	}
+	.outil-btn:disabled {
+		opacity: 0.35;
+	}
+	.tailles {
+		display: inline-flex;
+		margin: 0 0.15rem;
+		padding: 0.1rem;
+		border-radius: 0.45rem;
+		background: var(--hb-surface);
+	}
+	.tailles button {
+		min-width: 1.5rem;
+		height: 1.4rem;
+		border-radius: 0.35rem;
+		font-size: var(--hb-text-xs);
+		font-weight: 500;
+		color: var(--hb-text-3);
+	}
+	.tailles button.choisie {
+		background: var(--hb-surface-strong);
+		color: var(--hb-text);
+	}
+	.punaise {
+		position: absolute;
+		top: 0.75rem;
+		right: 0.75rem;
+		display: grid;
+	}
+	.catalogue {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		padding: 1.1rem;
+		overflow-y: auto;
+		border: 1px solid var(--hb-line);
+		border-radius: 1rem;
+		background: var(--hb-panel);
+	}
+	.catalogue h2 {
+		margin: 0;
+		font-size: var(--hb-text-md);
+		font-weight: 600;
+	}
+	.catalogue ul {
+		display: flex;
+		flex-direction: column;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.catalogue li {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		padding: 0.6rem 0;
+		border-top: 1px solid var(--hb-line);
+	}
+	.catalogue li .texte {
+		display: flex;
+		flex-direction: column;
+		white-space: normal;
+	}
+	.catalogue .outil-btn {
+		background: var(--hb-surface-strong);
+	}
+	.catalogue .verrou {
+		opacity: 0.7;
+	}
+
 	.entete {
 		display: flex;
 		align-items: center;
@@ -524,11 +796,6 @@
 	}
 
 	/* Vue d'ensemble */
-	.apercu {
-		gap: 1rem;
-		background: linear-gradient(160deg, rgb(142 150 255 / 0.08), transparent 55%), var(--hb-panel);
-		border-color: rgb(142 150 255 / 0.2);
-	}
 	.titre {
 		margin: 0.25rem 0 0;
 		font-size: 1.65rem;
@@ -697,12 +964,17 @@
 
 	/* Fenêtre étroite : une colonne. */
 	@media (max-width: 1000px) {
-		.grille {
+		.grille,
+		.blocs {
 			grid-template-columns: minmax(0, 1fr);
 		}
-		.grille > * {
+		.grille > *,
+		.blocs > * {
 			grid-column: 1 !important;
 			grid-row: auto !important;
+		}
+		.threads > :global(*) {
+			position: static;
 		}
 	}
 </style>

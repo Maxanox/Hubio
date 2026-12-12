@@ -338,6 +338,9 @@ pub struct Core {
     /// Ce que l'utilisateur a ouvert dernièrement, et `<state>/recent.json`.
     pub(crate) recent: crate::recent::Recent,
     pub(crate) recent_path: Option<std::path::PathBuf>,
+    /// L'arrangement de la page Home, et `<state>/home.json`.
+    pub(crate) home: crate::home::HomeLayout,
+    pub(crate) home_path: Option<std::path::PathBuf>,
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -409,6 +412,8 @@ impl Core {
             hubs_path: None,
             recent: Default::default(),
             recent_path: None,
+            home: Default::default(),
+            home_path: None,
         }
     }
 
@@ -424,6 +429,7 @@ impl Core {
         self.load_components_state(dir.as_ref());
         self.load_hubs(dir.as_ref());
         self.load_recent(dir.as_ref());
+        self.load_home(dir.as_ref());
         let (journal, replay) = Journal::open(dir, retention)?;
         self.journal = journal;
         self.seq = journal::last_seq(&replay.events);
@@ -1409,6 +1415,14 @@ impl Core {
             Request::ConversationMarks => Response::ok(self.conversation_marks()),
             Request::NoteUse { kind, id } => Response::ok(self.note_use(kind, &id)?),
             Request::RecentUses { limit } => Response::ok(self.recent_uses(limit)),
+            Request::GetHomeLayout => Response::ok(self.get_home_layout()),
+            Request::SetHomeLayout { blocks } => {
+                let blocks = blocks
+                    .map(|b| serde_json::from_value(Value::Array(b)))
+                    .transpose()
+                    .map_err(|e| anyhow::anyhow!("invalid Home blocks: {e}"))?;
+                Response::ok(self.set_home_layout(blocks)?)
+            }
             Request::CreateHub { name, description } => {
                 Response::ok(self.create_hub(Self::actor(peer), &name, &description)?)
             }
