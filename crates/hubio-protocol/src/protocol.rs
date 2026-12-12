@@ -655,6 +655,36 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<usize>,
     },
+    /// Cherche dans tout l'OS (le catalogue du cœur) : hubs, apps, agents,
+    /// services, threads, fichiers et notes, par le texte, par genre et par
+    /// hub ; plus le texte des conversations. Sans `query` : les plus
+    /// récents.
+    OsSearch {
+        #[serde(default)]
+        query: String,
+        /// Les genres voulus (`hub`, `app`, `agent`, `service`, `thread`,
+        /// `file`, `note`, `conversation`). Vide : tous.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kinds: Vec<String>,
+        /// Seulement ce qui est lié à ce hub.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hub: Option<HubId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<usize>,
+    },
+    /// Ce qui est lié à une chose du catalogue (`ref` : `genre:clé`, comme
+    /// `os_search` la rend), dans les deux sens.
+    OsRelated {
+        #[serde(rename = "ref")]
+        reference: String,
+        /// Un seul type de lien (`contains`, `tags`, `has_thread`, `runs`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rel: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kinds: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<usize>,
+    },
     /// Vérifie le modèle dans le nuage par un tout petit appel.
     TestCloud,
     /// Les hubs (sans les archivés, sauf `archived`).
@@ -866,6 +896,8 @@ impl Request {
             Request::GetSettings => "get_settings",
             Request::SetSettings { .. } => "set_settings",
             Request::Search { .. } => "search",
+            Request::OsSearch { .. } => "os_search",
+            Request::OsRelated { .. } => "os_related",
             Request::TestCloud => "test_cloud",
             Request::ListHubs { .. } => "list_hubs",
             Request::GetHub { .. } => "get_hub",
@@ -942,6 +974,8 @@ impl Request {
             | Request::GetSettings
             | Request::SetSettings { .. }
             | Request::Search { .. }
+            | Request::OsSearch { .. }
+            | Request::OsRelated { .. }
             | Request::TestCloud
             | Request::ListHubs { .. }
             | Request::GetHub { .. }

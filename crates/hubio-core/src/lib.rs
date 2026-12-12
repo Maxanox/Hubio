@@ -8,6 +8,8 @@
 //! - [`hubs`] : les hubs (lieux de travail), leurs membres, leurs
 //!   tâches et leurs accords « dans ce hub » ;
 //! - [`index`] : l'index de recherche des conversations (SQLite FTS5) ;
+//! - [`catalog`] : le catalogue de l'OS (tout ce qui existe et ses liens), dans
+//!   la même base que l'index ;
 //! - [`recent`] : ce que l'utilisateur a ouvert dernièrement (page Home) ;
 //! - [`apps`] : les apps générées par les agents, et l'approbation de leurs droits ;
 //! - [`appdata`] : les données propres de chaque app (clé-valeur, base SQLite) ;
@@ -27,6 +29,7 @@ pub mod apps;
 pub mod audit;
 pub mod broker;
 pub mod budget;
+pub mod catalog;
 pub mod components;
 pub mod core;
 pub mod home;

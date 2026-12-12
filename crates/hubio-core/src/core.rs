@@ -538,6 +538,14 @@ impl Core {
     /// Premier temps du traitement, sous verrou. Ne fait aucune entrée-sortie
     /// longue : ce qui en demande est rendu au serveur sous forme de [`Step`].
     pub fn begin(&mut self, peer: &Peer, request: Request) -> Step {
+        // Tout ce qui n'est pas une recherche a pu changer l'état : le
+        // catalogue est à revoir avant la prochaine (`catalog.rs`).
+        if !matches!(
+            request,
+            Request::Search { .. } | Request::OsSearch { .. } | Request::OsRelated { .. }
+        ) {
+            self.index.catalog.dirty = true;
+        }
         match self.dispatch(peer, request) {
             Ok(step) => step,
             Err(e) => Step::Reply(Response::err(e)),
@@ -1382,6 +1390,18 @@ impl Core {
                 );
             }
             Request::Search { query, limit } => Response::ok(self.search(&query, limit)?),
+            Request::OsSearch {
+                query,
+                kinds,
+                hub,
+                limit,
+            } => Response::ok(self.os_search(&query, kinds, hub.map(|h| h.to_string()), limit)?),
+            Request::OsRelated {
+                reference,
+                rel,
+                kinds,
+                limit,
+            } => Response::ok(self.os_related(&reference, rel, kinds, limit)?),
             Request::TestCloud => return self.test_cloud(),
             Request::RequestCapability {
                 component,

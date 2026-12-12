@@ -10,8 +10,8 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { core, shell, type AppInfo, type RecentUse, type SearchHit } from '#lib';
-	import { hubs, type Hub, type HubSummary } from '#lib/hubs.js';
+	import { core, shell, type AppInfo, type OsItem, type RecentUse, type SearchHit } from '#lib';
+	import { hubs, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
 	import { session, enFile } from '#lib/session.svelte.js';
 	import { lireCommande } from '#lib/commandes.js';
@@ -185,24 +185,30 @@
 	// ---- Recherche -----------------------------------------------------------
 
 	let listeHubs: HubSummary[] = $state([]);
-	let complets: Hub[] = $state([]);
 	let apps: AppInfo[] = $state(memo.apps);
 	let recents: RecentUse[] = $state([]);
 	// Le texte des conversations, cherché par le cœur un court instant après
 	// la frappe.
 	let trouves: SearchHit[] = $state([]);
+	// Ce que le catalogue du cœur trouve dans tout l'OS (notes, fichiers,
+	// agents), cherché en même temps.
+	let choses: OsItem[] = $state([]);
 	$effect(() => {
 		const q = requete.trim();
 		if (q.length < 2) {
 			trouves = [];
+			choses = [];
 			return;
 		}
 		// Les résultats d'avant ne restent pas sous une autre recherche.
 		trouves = [];
+		choses = [];
 		const minuterie = setTimeout(() => {
-			core.search(q).then(
+			core.osSearch(q, { kinds: ['note', 'file', 'agent', 'conversation'], limit: 12 }).then(
 				(t) => {
-					if (requete.trim() === q) trouves = t;
+					if (requete.trim() !== q) return;
+					trouves = t.conversations;
+					choses = t.items;
 				},
 				() => {}
 			);
@@ -214,10 +220,6 @@
 		hubs.list().then(
 			(h) => {
 				listeHubs = h;
-				// Les notes et fichiers de chaque hub, pour les trouver par leur nom.
-				Promise.all(h.slice(0, 30).map((x) => hubs.get(x.id).catch(() => null))).then(
-					(c) => (complets = c.filter((x): x is Hub => !!x))
-				);
 			},
 			() => {}
 		);
@@ -239,7 +241,7 @@
 			requete,
 			ici: session.ici,
 			hubs: listeHubs,
-			complets,
+			choses,
 			apps,
 			recents,
 			threads: session.threads,
@@ -278,8 +280,12 @@
 			case 'hub':
 				if (r.id === hubIci) return session.fermerModal();
 				return partir(resolve('/hub') + '?id=' + encodeURIComponent(r.id ?? ''));
+			case 'agent':
+				return partir(resolve('/agents/manage'));
 			case 'note':
 			case 'file':
+				// Une note sans hub : l'app Notes.
+				if (r.cle.startsWith('note:')) return partir(resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
 				if (r.cle.startsWith('here:')) {
 					// La page ouvre ce membre elle-même : l'app cachée ne revient pas.
 					session.fermerSansRetour();
@@ -539,7 +545,7 @@
 									<HubIcon id={r.id ?? ''} name={r.titre} size="sm" />
 								{:else if r.sorte === 'app'}
 									<AppIcon id={r.id ?? ''} kind="app" size="sm" />
-								{:else if r.sorte === 'thread'}
+								{:else if r.sorte === 'thread' || r.sorte === 'agent'}
 									<AppIcon id={r.id ?? ''} kind="agent" size="sm" />
 								{:else if r.sorte === 'note'}
 									<StickyNoteIcon class="size-4" color={ink.muted} data-n={n()} />

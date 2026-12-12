@@ -136,6 +136,9 @@ Le cœur garde son état en fichiers sous `<state>` (`/var/lib/hubio`, 0700) :
   cœur), alors que les blocs du journal sont chiffrés. Le chiffrer
   (SQLCipher, ou la clé du journal) est une piste.
 
+La même base porte le catalogue de l'OS (tout ce qui existe et ses liens) :
+voir [catalogue.md](catalogue.md).
+
 ## Garder les conversations (Settings › Privacy)
 
 - 30 jours (défaut), un an ou toujours (`history.keep_days`, 0 = toujours),

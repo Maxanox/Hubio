@@ -394,6 +394,7 @@ impl Core {
         ticket: ModelTicket,
         result: Result<ChatReply, ModelError>,
     ) -> Response {
+        self.index.catalog.dirty = true;
         self.models
             .in_flight
             .remove(&(ticket.task, ticket.op.clone()));

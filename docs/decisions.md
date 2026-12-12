@@ -481,6 +481,21 @@ avant le prototype ».
     devant `--retention-days`. Les petits fichiers d'état restent en JSON.
     Voir `docs/stockage.md`.
 
+37. **Hubio omniscient : un catalogue de tout l'OS dans la base du cœur**
+    (demandé par Maxence le 12 décembre 2026 : « il faut faire en sorte que
+    Hubio soit littéralement omniscient au sein de l'OS »). Le cœur tient
+    dans `index.db` une carte de tout ce qui existe (hubs, apps, agents,
+    services, threads, fichiers, notes) et des liens entre ces choses
+    (tables `entity` et `edge`, texte en FTS5) : une vue reconstruisible,
+    rapprochée de l'état du cœur avant chaque recherche. Une recherche
+    croisée (« tout ce que contient ce hub ») est une seule requête
+    (`os_search`, `os_related`). Hubio recevra des outils sur ce catalogue ;
+    le contenu non fiable ne lui est rendu qu'en référence (il lance un
+    thread pour le lire, sinon il ne pourrait plus déléguer) ; les
+    sous-agents et les apps n'ont pas la carte entière. Plan en six lots,
+    la recherche par le sens en dernier et à discuter d'abord. Voir
+    `docs/catalogue.md`.
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

@@ -250,6 +250,7 @@ impl Core {
 
     /// Conclut une actualisation ou une installation, sous le verrou.
     pub fn finish_store(&mut self, ticket: StoreTicket, outcome: StoreOutcome) -> Response {
+        self.index.catalog.dirty = true;
         match (ticket.job, outcome.0) {
             (Job::Refresh(_), Ok(Some(next))) => {
                 // Une autre actualisation, plus récente, a pu passer
