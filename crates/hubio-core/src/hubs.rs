@@ -63,6 +63,21 @@ const PREVIEW_SCAN: usize = 2000;
 const PREVIEW_BYTES: usize = 4096;
 const PREVIEW_ENTRIES: usize = 30;
 
+/// Le dossier des notes, celui de l'app Notes. Une note d'un hub est
+/// toujours un fichier Markdown de ce dossier : l'app Notes, ouverte seule,
+/// montre ainsi toutes les notes, celles des hubs comprises (une seule
+/// source). Un `.md` rangé ailleurs dans un hub y est un simple fichier.
+pub const NOTES_DIR: &str = "~/Documents/Notes";
+
+/// `path` (`~/…`, normalisé) est-il une note : un fichier Markdown
+/// directement dans [`NOTES_DIR`] ?
+pub fn is_note_path(path: &str) -> bool {
+    let markdown = path.ends_with(".md") || path.ends_with(".markdown");
+    path.strip_prefix(NOTES_DIR)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(|name| markdown && !name.is_empty() && !name.contains('/'))
+}
+
 /// Un fichier, une note ou une vue n'appartiennent qu'à un seul hub ;
 /// une app ou un agent servent dans plusieurs. Le seul endroit à changer si
 /// l'utilisateur veut l'appartenance multiple.
@@ -256,6 +271,25 @@ impl Core {
             }),
             Err(_) => Hubs::default(),
         };
+        // Avant la règle « une note vit dans ~/Documents/Notes », un .md
+        // rangé ailleurs était une note : il redevient un fichier (et ses
+        // blocs avec lui), que l'app Notes n'aurait jamais montré.
+        for c in self.hubs.hubs.values_mut() {
+            let stray =
+                |kind: MemberKind, target: &str| kind == MemberKind::Note && !is_note_path(target);
+            for m in &mut c.members {
+                if stray(m.kind, &m.target) {
+                    m.kind = MemberKind::File;
+                }
+            }
+            for b in c.blocks.iter_mut().flatten() {
+                if let Some(m) = &mut b.member
+                    && stray(m.kind, &m.target)
+                {
+                    m.kind = MemberKind::File;
+                }
+            }
+        }
         self.hubs_path = Some(path);
     }
 
@@ -577,9 +611,19 @@ impl Core {
             Ok(id)
         };
         let target = match member.kind {
-            MemberKind::File | MemberKind::Note => HomePath::parse(target)
+            MemberKind::File => HomePath::parse(target)
                 .map_err(|e: ToolError| anyhow::anyhow!("{e}"))?
                 .tilde(),
+            MemberKind::Note => {
+                let path = HomePath::parse(target)
+                    .map_err(|e: ToolError| anyhow::anyhow!("{e}"))?
+                    .tilde();
+                anyhow::ensure!(
+                    is_note_path(&path),
+                    "a note is a Markdown file in {NOTES_DIR} (where the Notes app shows it); add {path} as a file instead"
+                );
+                path
+            }
             MemberKind::App => component(target, Kind::App)?.to_string(),
             MemberKind::Agent => component(target, Kind::Agent)?.to_string(),
             MemberKind::View => {
@@ -1128,6 +1172,37 @@ impl Core {
         Ok(json!({"id": c.id, "name": c.name, "opens": section.opens, "members": members}))
     }
 
+    /// `app_hubs` (pour le pont d'une app ouverte seule) : les hubs qui
+    /// rangent des ressources que l'app ouvre (types de sa table `[hub]`) et
+    /// peut lire, avec ces ressources seulement. L'app Notes y voit à quel hub
+    /// appartient chaque note. Rien pour une app sans table `[hub]`.
+    pub fn app_hubs(&self, app: &ComponentId) -> anyhow::Result<Value> {
+        let Some(section) = self.components.get(app).and_then(|m| m.hub.clone()) else {
+            return Ok(json!([]));
+        };
+        let granted = self.app_granted(app);
+        let readable = |target: &str| {
+            Capability::new("fs", target, "read")
+                .is_ok_and(|want| granted.iter().any(|g| g.covers(&want)))
+        };
+        let mut hubs: Vec<&Hub> = self.hubs.hubs.values().filter(|c| !c.archived).collect();
+        hubs.sort_by_key(|c| std::cmp::Reverse(c.updated_ms));
+        let out: Vec<Value> = hubs
+            .into_iter()
+            .filter_map(|c| {
+                let members: Vec<Value> = c
+                    .members
+                    .iter()
+                    .filter(|m| section.opens(kind_name(m.kind)) && readable(&m.target))
+                    .map(|m| json!({"kind": m.kind, "target": m.target}))
+                    .collect();
+                (!members.is_empty())
+                    .then(|| json!({"id": c.id, "name": c.name, "members": members}))
+            })
+            .collect();
+        Ok(Value::Array(out))
+    }
+
     /// Vérifie qu'un appel d'outil d'une app ouverte dans le hub `hub` reste
     /// dans les ressources du hub dont elle ouvre le type. Chaque capability
     /// exigée doit être couverte par l'un de ces membres (un dossier couvre
@@ -1184,8 +1259,7 @@ impl Core {
                 continue;
             }
             if name == "fs_write" && cap.action() == "write" && required.len() == 1 {
-                let note = cap.scope().ends_with(".md") || cap.scope().ends_with(".markdown");
-                let kind = if note && section.opens("note") {
+                let kind = if is_note_path(cap.scope()) && section.opens("note") {
                     MemberKind::Note
                 } else if section.opens("file") {
                     MemberKind::File
@@ -1315,9 +1389,8 @@ impl Core {
         if elsewhere || inside {
             return Ok(false);
         }
-        let note = path.ends_with(".md") || path.ends_with(".markdown");
         let member = HubMember {
-            kind: if note {
+            kind: if is_note_path(path) {
                 MemberKind::Note
             } else {
                 MemberKind::File
@@ -1776,6 +1849,41 @@ mod tests {
         assert_ne!(out["status"], "done", "{out}");
     }
 
+    #[test]
+    fn une_note_vit_dans_le_dossier_des_notes() {
+        assert!(is_note_path("~/Documents/Notes/Riemann hypothesis.md"));
+        assert!(is_note_path("~/Documents/Notes/a.markdown"));
+        assert!(!is_note_path("~/Documents/Notes"));
+        assert!(!is_note_path("~/Documents/Notes/"));
+        assert!(!is_note_path("~/Documents/Notes/Sous/X.md"));
+        assert!(!is_note_path("~/Documents/NotesX/a.md"));
+        assert!(!is_note_path("~/Documents/Maths/Riemann.md"));
+        assert!(!is_note_path("~/Documents/Notes/a.txt"));
+    }
+
+    /// Un hub enregistré avant la règle : son .md rangé hors du dossier des
+    /// notes redevient un fichier, bloc compris ; une vraie note reste.
+    #[test]
+    fn une_ancienne_note_hors_du_dossier_redevient_un_fichier() {
+        let f = fixture();
+        std::fs::create_dir_all(&f.state).unwrap();
+        let membre = |kind: &str, target: &str| json!({"kind": kind, "target": target, "added_ms": 1, "added_by": "user"});
+        let hubs = json!({"hubs": {"a": {
+            "id": "a", "name": "A", "created_ms": 1, "updated_ms": 1, "created_by": "user",
+            "members": [
+                membre("note", "~/Documents/Maths/Riemann.md"),
+                membre("note", "~/Documents/Notes/L.md"),
+            ],
+            "blocks": [{"kind": "member", "member": {"kind": "note", "target": "~/Documents/Maths/Riemann.md"}}],
+        }}});
+        std::fs::write(f.state.join(STATE_FILE), hubs.to_string()).unwrap();
+        let mut core = open(&f);
+        let hub = user(&mut core, "get_hub", json!({"id": "a"}));
+        assert_eq!(hub["members"][0]["kind"], "file", "{hub}");
+        assert_eq!(hub["members"][1]["kind"], "note", "{hub}");
+        assert_eq!(hub["blocks"][0]["member"]["kind"], "file", "{hub}");
+    }
+
     /// L'aperçu d'un fichier ou d'une note du hub : le début du texte, les
     /// entrées d'un dossier ; rien pour ce qui n'est pas dans le hub, et
     /// Une app ouverte comme vue d'un hub ne voit que les ressources du hub
@@ -1909,22 +2017,40 @@ mod tests {
                 .iter()
                 .any(|m| m["target"] == "~/Documents/Notes/L.md")
         );
-        // Une note ne couvre qu'elle-même, même rangée sous un nom de dossier.
-        user(
-            &mut core,
-            "add_to_hub",
-            json!({"id": "a", "member": {"kind": "note", "target": "~/Documents/Notes/Sous"}}),
-        );
-        std::fs::create_dir_all(f.home.join("Documents/Notes/Sous")).unwrap();
-        std::fs::write(f.home.join("Documents/Notes/Sous/X.md"), "x").unwrap();
-        assert!(
-            tool(
+        // Une note est un Markdown du dossier des notes, rien d'autre : ni un
+        // nom de dossier, ni un sous-dossier, ni un .md rangé ailleurs (un
+        // simple fichier, que Notes ne montrerait pas).
+        for target in [
+            "~/Documents/Notes/Sous",
+            "~/Documents/Notes/Sous/X.md",
+            "~/Documents/Maths/Riemann.md",
+        ] {
+            let refus = user_err(
                 &mut core,
-                Some("a"),
-                "fs_read",
-                json!({"path": "~/Documents/Notes/Sous/X.md"})
-            )
-            .is_err()
+                "add_to_hub",
+                json!({"id": "a", "member": {"kind": "note", "target": target}}),
+            );
+            assert!(refus.contains("as a file"), "{refus}");
+        }
+        // Notes ouverte seule voit à quel hub appartient chaque note (pas le
+        // dossier ~/Downloads, qu'elle n'ouvre pas).
+        let hubs = user(&mut core, "app_hubs", json!({"app": "org.hubio.notes"}));
+        let hubs = hubs.as_array().unwrap();
+        let a = hubs.iter().find(|h| h["id"] == "a").unwrap();
+        assert_eq!(a["name"], "A");
+        let cibles: Vec<&str> = a["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["target"].as_str().unwrap())
+            .collect();
+        assert_eq!(cibles, ["~/Documents/Notes/Plage.md"]);
+        let b = hubs.iter().find(|h| h["id"] == "b").unwrap();
+        assert_eq!(b["members"][0]["target"], "~/Documents/Notes/Courses.md");
+        // Une app sans table [hub] : aucun hub.
+        assert_eq!(
+            user(&mut core, "app_hubs", json!({"app": "org.hubio.hello"})),
+            json!([])
         );
         // Pas de création dans un dossier rangé dans un autre hub.
         user(

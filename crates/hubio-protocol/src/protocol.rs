@@ -549,6 +549,12 @@ pub enum Request {
         app: ComponentId,
         hub: String,
     },
+    /// Pour le pont d'une app ouverte seule : les hubs qui rangent des
+    /// ressources qu'elle ouvre, avec ces ressources (l'app Notes y voit à
+    /// quel hub appartient chaque note).
+    AppHubs {
+        app: ComponentId,
+    },
     /// Tous les composants (apps, agents, services) avec leur origine, leur
     /// état et ce qu'ils fournissent, plus l'état des services du système.
     ComponentsOverview,
@@ -796,6 +802,7 @@ impl Request {
             Request::AppSession { .. } => "app_session",
             Request::AppTasks { .. } => "app_tasks",
             Request::AppHub { .. } => "app_hub",
+            Request::AppHubs { .. } => "app_hubs",
             Request::GetSettings => "get_settings",
             Request::SetSettings { .. } => "set_settings",
             Request::TestCloud => "test_cloud",
@@ -863,6 +870,7 @@ impl Request {
             | Request::AppSession { .. }
             | Request::AppTasks { .. }
             | Request::AppHub { .. }
+            | Request::AppHubs { .. }
             | Request::GetSettings
             | Request::SetSettings { .. }
             | Request::TestCloud

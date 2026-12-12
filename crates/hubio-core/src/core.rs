@@ -1407,6 +1407,7 @@ impl Core {
             Request::AppSession { app } => Response::ok(self.app_session(&app)?),
             Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
             Request::AppHub { app, hub } => Response::ok(self.app_hub(&app, &hub)?),
+            Request::AppHubs { app } => Response::ok(self.app_hubs(&app)?),
             Request::ListHubs { archived } => Response::ok(self.list_hubs(archived)),
             Request::GetHub { id } => Response::ok(self.get_hub(&id)?),
             Request::ClearConversation { hub } => {

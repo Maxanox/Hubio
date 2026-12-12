@@ -5,7 +5,9 @@
 const DOSSIER = "~/Documents/Notes";
 const RAFRAICHIR_MS = 3000;
 
-// Ouverte seule (galerie des apps) : toutes les notes de ~/Documents/Notes.
+// Ouverte seule (galerie des apps) : toutes les notes de ~/Documents/Notes,
+// rangées par hub (celles des hubs sont dans ce même dossier : une seule
+// source de notes).
 // Ouverte comme vue d'un hub (?hub=…, table [hub] du hubio.toml) : les seules
 // notes du hub, que le cœur limite de toute façon ; une note créée ici est
 // rangée dans le hub. ?open=<chemin> : cette note seule, sans la liste
@@ -35,7 +37,11 @@ const etat = {
   premierChargement: true,
   dossierAbsent: false,
   hub: null, // { id, name, members } quand l'app est une vue de hub
+  hubs: [], // ouverte seule : [{ id, name, members }], les plus récents d'abord
 };
+
+/** Ouverte seule : le hub d'une note ({ id, name }), ou undefined. */
+const hubDe = (path) => etat.hubs.find((h) => h.members.some((m) => m.target === path));
 
 // ---- Petits outils -------------------------------------------------------------
 
@@ -103,6 +109,13 @@ async function entreesVisibles() {
     }
     return sorties;
   }
+  // Le hub de chaque note ; sans lui, la liste reste à plat.
+  try {
+    etat.hubs = (await hubio.hubs()) || [];
+  } catch (e) {
+    console.log(`Notes: hubs unknown (${e.message})`);
+    etat.hubs = [];
+  }
   try {
     const entrees = (await hubio.call("fs_list", { dir: DOSSIER })).entries.filter(estNote);
     etat.dossierAbsent = false;
@@ -119,8 +132,9 @@ async function entreesVisibles() {
 
 /** Relit les notes ; ne relit que celles dont la taille a changé. */
 async function rafraichir() {
+  const avant = JSON.stringify(etat.hubs);
   const entrees = await entreesVisibles();
-  let change = false;
+  let change = JSON.stringify(etat.hubs) !== avant;
   const vus = new Set();
   for (const e of entrees) {
     vus.add(e.path);
@@ -164,6 +178,27 @@ function noteChangeeAilleurs() {
 
 // ---- Affichage -------------------------------------------------------------------
 
+/** Le bouton d'une note dans la liste. */
+function elementDe(n) {
+  const b = document.createElement("button");
+  b.className = "element" + (n.path === etat.courante ? " actif" : "");
+  const t = document.createElement("div");
+  t.className = "t";
+  t.textContent = n.title;
+  if (nouvelles.has(n.path)) {
+    const badge = document.createElement("span");
+    badge.className = "nouveau";
+    badge.textContent = "new";
+    t.appendChild(badge);
+  }
+  const e = document.createElement("div");
+  e.className = "e";
+  e.textContent = n.excerpt || "Empty note";
+  b.append(t, e);
+  b.addEventListener("click", () => ouvrir(n.path));
+  return b;
+}
+
 function afficherListe() {
   const filtre = sansAccents(ui.filtre.value.trim());
   const toutes = [...notes.values()].sort((a, b) => a.title.localeCompare(b.title, "en"));
@@ -171,24 +206,27 @@ function afficherListe() {
     ? toutes.filter((n) => sansAccents(`${n.title} ${n.content}`).includes(filtre))
     : toutes;
   ui.liste.textContent = "";
-  for (const n of visibles) {
-    const b = document.createElement("button");
-    b.className = "element" + (n.path === etat.courante ? " actif" : "");
-    const t = document.createElement("div");
-    t.className = "t";
-    t.textContent = n.title;
-    if (nouvelles.has(n.path)) {
-      const badge = document.createElement("span");
-      badge.className = "nouveau";
-      badge.textContent = "new";
-      t.appendChild(badge);
+  // Ouverte seule : une section par hub (dans l'ordre des hubs), puis les
+  // notes hors des hubs. Dans un hub, une seule liste.
+  const groupes = [];
+  if (!HUB && etat.hubs.some((h) => visibles.some((n) => hubDe(n.path) === h))) {
+    for (const h of etat.hubs) {
+      const siennes = visibles.filter((n) => hubDe(n.path) === h);
+      if (siennes.length) groupes.push({ titre: h.name, notes: siennes });
     }
-    const e = document.createElement("div");
-    e.className = "e";
-    e.textContent = n.excerpt || "Empty note";
-    b.append(t, e);
-    b.addEventListener("click", () => ouvrir(n.path));
-    ui.liste.appendChild(b);
+    const sans = visibles.filter((n) => !hubDe(n.path));
+    if (sans.length) groupes.push({ titre: "Not in a hub", notes: sans });
+  } else {
+    groupes.push({ titre: null, notes: visibles });
+  }
+  for (const g of groupes) {
+    if (g.titre) {
+      const h = document.createElement("div");
+      h.className = "groupe";
+      h.textContent = g.titre;
+      ui.liste.appendChild(h);
+    }
+    for (const n of g.notes) ui.liste.appendChild(elementDe(n));
   }
   if (!visibles.length) {
     const p = document.createElement("div");
@@ -212,8 +250,11 @@ function afficherNote() {
   if (!etat.ouverte) return;
   const titre = markdown.title(etat.brouillon);
   ui.titre.textContent = titre || (etat.courante ? nomDe(etat.courante) : "New note");
+  const sonHub = !HUB && etat.courante ? hubDe(etat.courante) : undefined;
   ui.chemin.textContent = etat.courante
-    ? etat.courante
+    ? sonHub
+      ? `In hub “${sonHub.name}” · ${etat.courante}`
+      : etat.courante
     : HUB
       ? "Not saved yet; will be kept in the hub"
       : "Not saved yet";
@@ -229,6 +270,7 @@ function afficherNote() {
     ui.apercu.innerHTML =
       markdown.render(etat.brouillon) ||
       '<p class="discret">Empty note. Click “Edit” to write.</p>';
+    markdown.fixMath(ui.apercu);
   }
 }
 

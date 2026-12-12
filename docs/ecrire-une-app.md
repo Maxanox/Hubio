@@ -104,6 +104,7 @@ exemple). Voir [flottantes.md](flottantes.md).
 | `hubio://api/<outil>?params=<JSON encodé>` | Un outil de fichiers, exécuté par le cœur |
 | `hubio://theme/hubio.css` | Le thème de Hubio, le même pour toutes les fenêtres (voir plus bas) |
 | `hubio://system/hub` | Le hub dont l'app est la vue (nom, ressources qu'elle ouvre), ou `null` |
+| `hubio://system/hubs` | Les hubs qui rangent des ressources que l'app ouvre et peut lire, avec ces ressources (Notes y voit le hub de chaque note) |
 | `hubio://system/content-box?x=&width=` | Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de la vue) : la barre d'intention s'y centre |
 
 Tout le reste est refusé : les méthodes du cœur (`hubio://core/…`), la
@@ -131,6 +132,23 @@ rayons, tailles de texte) et des classes pour les éléments courants :
 pour qu'une app ait l'allure du système : aucune couleur en dur, toujours un
 jeton ; une liste dans un panneau latéral, le contenu dans une colonne de
 lecture de 44rem. `notes.css` ne contient que la mise en page de Notes.
+
+Le shell sert aussi KaTeX (source : `ui/theme/katex/`, version 0.16) pour
+afficher des formules mathématiques. Notes s'en sert pour les `$…$` et
+`$$…$$` de ses notes :
+
+```html
+<link rel="stylesheet" href="hubio://theme/katex/katex.min.css">
+<script src="hubio://theme/katex/katex.min.js"></script>
+<!-- puis : katex.renderToString(tex, { output: "html", throwOnError: false }) -->
+```
+
+Rendre en `output: "html"` (c'est ce qui est vérifié sous Servo), puis, une
+fois le HTML dans la page, passer sur ses SVG comme `fixMath` dans
+`components/org.hubio.notes/markdown.js` : Servo dessine un SVG en ligne
+sans la feuille de style de la page (le trait d'une racine sortirait noir)
+et réduit les SVG de 400em de large de KaTeX (le symbole de la racine
+disparaîtrait).
 
 ## 3. Appeler un outil
 

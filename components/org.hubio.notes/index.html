@@ -10,6 +10,8 @@
 -->
 <!-- Le thème de Hubio (police, jetons --hb-*, classes .hb-*), servi par le shell. -->
 <link rel="stylesheet" href="hubio://theme/hubio.css">
+<!-- KaTeX, servi par le shell : les formules des notes ($…$, $$…$$). -->
+<link rel="stylesheet" href="hubio://theme/katex/katex.min.css">
 <link rel="stylesheet" href="notes.css">
 <body class="hb-app">
 <div id="app">
@@ -57,6 +59,7 @@
 <div id="message" class="cache"></div>
 
 <script src="hubio.js"></script>
+<script src="hubio://theme/katex/katex.min.js"></script>
 <script src="markdown.js"></script>
 <script src="notes.js"></script>
 </body>
