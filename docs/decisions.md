@@ -384,7 +384,22 @@ avant le prototype ».
       « Keep private tasks on this machine ». Lire ou déplacer depuis un
       dossier étiqueté étiquette la tâche comme avant.
 
-30. **Un thread est un sous-agent de Hubio** (demandé par Maxence le 12
+30. **Visiter une page du Web, sans navigateur** (demandé par Maxence les
+    11 et 12 décembre 2026 : « le but c'est que le navigateur se fonde le
+    plus possible avec l'OS », puis « A + C », « ça s'ouvre par-dessus »).
+    Un lien `https://` s'ouvre en **visite** : une feuille par-dessus
+    l'endroit où l'on est, fermée par Échap. Pas de barre d'adresse : le
+    bandeau et la pastille du site sont dessinés par l'accueil. Un lien que
+    l'utilisateur ouvre lui-même se charge **sans approbation** (« oui »,
+    12 décembre), dans une boîte jetable : aucun accès à `hubio://`, et à la
+    fermeture le shell efface cookies et stockage des sites contactés (sauf
+    ceux gardés comme apps Web) et vide le cache. Seuls l'accueil et les
+    liens sortants d'une app Web ouvrent une visite ; une app ordinaire ou
+    un agent, non. Garder une page dans un hub, en faire une app, la
+    recherche avec sources et le lecteur suivent. Voir
+    [visite.md](visite.md).
+
+31. **Un thread est un sous-agent de Hubio** (demandé par Maxence le 12
     décembre 2026 : « un thread c'est juste un agent, un sous-agent lancé
     par le coordinateur Hubio » ; il ne comprenait pas la page Activity et
     ses budgets). L'utilisateur voit trois choses : des **agents** (Hubio,
@@ -419,7 +434,7 @@ avant le prototype ».
   exécuter = refusé sans règle explicite ; tout le reste = demander. Une
   capability absente du `hubio.toml` est toujours refusée, quelle que soit la
   règle. Chaque action autorisée consomme une unité du budget de la tâche
-  (sans limite depuis la décision 30, qui borne les appels au modèle).
+  (sans limite depuis la décision 31, qui borne les appels au modèle).
 - **Dossier d'un composant = son id** (`components/org.hubio.file-sorter/`).
 - **Journal d'audit** : lignes JSON chaînées par SHA-256, vérifiées à
   l'ouverture. Détecte une modification, pas une réécriture complète.

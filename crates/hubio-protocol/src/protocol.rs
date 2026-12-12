@@ -278,7 +278,7 @@ pub enum Request {
     ListComponents,
     /// Une demande de l'utilisateur, confiée à un agent (le seul qui pourra
     /// agir pour elle). Sans `budget`, elle a celui d'une réponse
-    /// (Settings › Limits) : c'est le cas normal depuis la décision 30.
+    /// (Settings › Limits) : c'est le cas normal depuis la décision 31.
     CreateTask {
         description: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -409,7 +409,7 @@ pub enum Request {
         task: TaskId,
     },
     /// Les threads : chacun est la conversation de l'utilisateur et de
-    /// Hubio avec un sous-agent (décision 30), du plus récent au plus ancien.
+    /// Hubio avec un sous-agent (décision 31), du plus récent au plus ancien.
     ListThreads,
     /// Ce qu'un agent a fait dans un thread (`thread` : sa tâche de départ)
     /// ou, sans `thread`, dans la conversation de Hubio : les entrées de

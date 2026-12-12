@@ -2309,7 +2309,7 @@ mod tests {
         assert_eq!(t.parent, Some(parent));
         assert_eq!(t.agent.as_ref().unwrap().as_str(), "org.hubio.file-sorter");
         // Un thread a les limites d'une réponse (Settings › Limits,
-        // décision 30) : l'orchestrateur ne lui donne plus de budget.
+        // décision 31) : l'orchestrateur ne lui donne plus de budget.
         assert_eq!(t.limits, core.limits.reply_budget());
         assert_eq!(t.limits.turns, 30);
         assert_eq!(

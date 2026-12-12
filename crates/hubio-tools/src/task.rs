@@ -328,7 +328,7 @@ mod tests {
             "task:org.hubio.file-sorter:delegate"
         );
         assert!(delegate_any().covers(&required[0]));
-        // Plus de budget par thread (décision 30) : il a les limites d'une
+        // Plus de budget par thread (décision 31) : il a les limites d'une
         // réponse, réglées dans Settings › Limits.
         let schema = serde_json::to_string(&schemars::schema_for!(Delegate)).unwrap();
         assert!(!schema.contains("budget"), "{schema}");

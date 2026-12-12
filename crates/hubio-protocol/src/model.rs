@@ -429,7 +429,7 @@ pub const ACTIONS_PER_STEP: u32 = 16;
 
 /// Les garde-fous des agents (Settings › Limits). Ils valent pour chaque
 /// réponse d'un agent, Hubio ou un thread : l'utilisateur ne choisit plus de
-/// budget par tâche (décision 30). 0 = pas de limite.
+/// budget par tâche (décision 31). 0 = pas de limite.
 ///
 /// Défauts tirés des pratiques des SDK d'agents : une limite de tours de
 /// modèle par réponse (OpenAI Agents SDK : 10 ; Claude Agent SDK : aucune,

@@ -333,7 +333,7 @@ pub struct Core {
     pub(crate) settings_path: Option<std::path::PathBuf>,
     /// Réglages de l'interface (mouvement réduit…), gardés pour elle.
     pub(crate) interface: hubio_protocol::model::InterfacePreferences,
-    /// Les garde-fous des agents (Settings › Limits, décision 30).
+    /// Les garde-fous des agents (Settings › Limits, décision 31).
     pub(crate) limits: hubio_protocol::model::Limits,
     /// Dépense dans le nuage du jour (jour UTC, millionièmes d'euro).
     pub(crate) cloud_spend: (u64, u64),

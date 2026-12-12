@@ -83,9 +83,11 @@
 				appCachee = devant.id;
 				await shell.home();
 			}
-			// Les apps qui flottent (picture-in-picture) passeraient devant
-			// le modal : cachées aussi, ramenées à la fermeture.
-			if (encore() && w.windows.some((x) => x.floating)) await shell.hideFloating(true);
+			// Les apps qui flottent (picture-in-picture) et la page en
+			// visite passeraient devant le modal : cachées aussi, ramenées
+			// à la fermeture.
+			if (encore() && (w.visit || w.windows.some((x) => x.floating)))
+				await shell.hideFloating(true);
 		} catch {
 			// Hors du shell (aperçu dans un navigateur) : rien à cacher.
 		}
@@ -122,7 +124,7 @@
 			if (!devant || !session.modal) return false;
 			appCachee = devant.id;
 			await shell.home();
-			if (w.windows.some((x) => x.floating)) await shell.hideFloating(true);
+			if (w.visit || w.windows.some((x) => x.floating)) await shell.hideFloating(true);
 			await tick();
 			champ?.focus();
 			return true;

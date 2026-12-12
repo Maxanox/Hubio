@@ -1,5 +1,5 @@
 //! Les threads : chacun est la conversation avec un sous-agent que Hubio a
-//! lancé (décision 30). Écrire dans un thread, et renvoyer à l'orchestrateur
+//! lancé (décision 31). Écrire dans un thread, et renvoyer à l'orchestrateur
 //! ce qui n'y a pas sa place (décision 28, voir `docs/accueil.md`).
 //!
 //! Ce que voit l'utilisateur : des **agents** (Hubio, universel, et ses

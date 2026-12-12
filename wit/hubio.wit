@@ -390,7 +390,7 @@ interface user {
     /// Une tâche suspendue faute de budget repart si ses limites le permettent.
     extend-budget: func(task: task-id, extra: budget) -> result<task, string>;
     /// Laisse continuer une réponse en pause à sa limite : une réponse de
-    /// plus (Settings › Limits, décision 30).
+    /// plus (Settings › Limits, décision 31).
     continue-task: func(task: task-id) -> result<task, string>;
     /// Les threads, chacun la conversation avec un sous-agent de Hubio
     /// (JSON : id, agent, about, hub, status, current, turns, labels, last).
