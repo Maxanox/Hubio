@@ -152,6 +152,13 @@ fn main() -> anyhow::Result<()> {
         }
     }
     if let Some(dir) = state {
+        // La durée choisie dans Settings › Privacy passe devant
+        // --retention-days.
+        if let Some(history) =
+            hubio_core::settings::Settings::load_or_default(&dir.join("settings.json")).history
+        {
+            retention = history.retention();
+        }
         let n = core.open_state(&dir, retention)?;
         // Les réglages (page Réglages) passent devant `[models]` de la politique.
         core.open_settings(dir.join("settings.json"))?;

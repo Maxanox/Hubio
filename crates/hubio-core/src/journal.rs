@@ -152,6 +152,15 @@ impl Journal {
         Ok(())
     }
 
+    /// Efface les blocs plus vieux que `retention` (réglage changé en
+    /// cours de route ; au démarrage, [`Journal::open`] le fait).
+    pub fn purge(&self, retention: Duration) -> anyhow::Result<()> {
+        if let Store::Disk { dir, .. } = &self.store {
+            purge_blobs(&dir.join("blobs"), retention)?;
+        }
+        Ok(())
+    }
+
     /// Range un contenu dans un bloc chiffré et rend son empreinte.
     pub fn put_blob(&mut self, text: &str) -> anyhow::Result<String> {
         let hash = hex::encode(Sha256::digest(text.as_bytes()));

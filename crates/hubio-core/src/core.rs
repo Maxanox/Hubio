@@ -310,6 +310,10 @@ pub struct Core {
     pub(crate) app_grants: crate::apps::AppGrants,
     /// Les données propres des apps (clé-valeur, SQLite) : `appdata.rs`.
     pub(crate) appdata: crate::appdata::AppData,
+    /// L'index de recherche des conversations (`index.rs`).
+    pub(crate) index: crate::index::SearchIndex,
+    /// Combien de temps on garde le texte des conversations.
+    pub(crate) history: hubio_protocol::model::History,
     pub(crate) policy: Policy,
     /// Étiquettes des chemins : règles et fichiers écrits par les tâches.
     pub(crate) labels: LabelRules,
@@ -399,6 +403,8 @@ impl Core {
             sandbox_spec: None,
             app_grants: Default::default(),
             appdata: Default::default(),
+            index: Default::default(),
+            history: Default::default(),
             labels: LabelRules::new(policy.labels.clone()),
             policy,
             audit,
@@ -441,6 +447,15 @@ impl Core {
         self.load_recent(dir.as_ref());
         self.load_home(dir.as_ref());
         self.load_appdata(dir.as_ref());
+        let state_dir = dir.as_ref().to_path_buf();
+        // Settings › Privacy part de --retention-days, jusqu'à `open_settings`.
+        self.history = hubio_protocol::model::History {
+            keep_days: if retention == Duration::MAX {
+                0
+            } else {
+                (retention.as_secs() / 86_400).max(1) as u32
+            },
+        };
         let (journal, replay) = Journal::open(dir, retention)?;
         self.journal = journal;
         self.seq = journal::last_seq(&replay.events);
@@ -452,6 +467,7 @@ impl Core {
             self.events.entry(event.task).or_default().push(event);
         }
         self.sync_hub_grants();
+        self.load_index(&state_dir, retention);
         Ok(self.tasks.len())
     }
 
@@ -721,6 +737,7 @@ impl Core {
         self.journal.append(&event)?;
         self.seq = event.seq;
         self.apply(&event)?;
+        self.index_event(&event);
         self.events.entry(task).or_default().push(event);
         Ok(self.seq)
     }
@@ -1353,9 +1370,18 @@ impl Core {
                 interface,
                 cloud,
                 limits,
+                history,
             } => {
-                return self.set_settings(Self::actor(peer), models, interface, cloud, limits);
+                return self.set_settings(
+                    Self::actor(peer),
+                    models,
+                    interface,
+                    cloud,
+                    limits,
+                    history,
+                );
             }
+            Request::Search { query, limit } => Response::ok(self.search(&query, limit)?),
             Request::TestCloud => return self.test_cloud(),
             Request::RequestCapability {
                 component,

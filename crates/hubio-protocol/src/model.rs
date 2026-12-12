@@ -423,6 +423,32 @@ pub struct InterfacePreferences {
     pub reduce_motion: bool,
 }
 
+/// L'historique des conversations (Settings › Privacy) : combien de jours
+/// on garde le texte des demandes, des réponses et des résultats d'outils
+/// (les blocs du journal, et l'index de recherche). 0 : toujours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct History {
+    pub keep_days: u32,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self { keep_days: 30 }
+    }
+}
+
+impl History {
+    /// La durée de conservation ; `Duration::MAX` pour « toujours ».
+    pub fn retention(self) -> std::time::Duration {
+        if self.keep_days == 0 {
+            std::time::Duration::MAX
+        } else {
+            std::time::Duration::from_secs(u64::from(self.keep_days) * 24 * 3600)
+        }
+    }
+}
+
 /// Actions (appels d'outils) permises par pas, pour le plafond d'actions
 /// d'une réponse : `max_tool_calls` de la boucle d'agent.
 pub const ACTIONS_PER_STEP: u32 = 16;

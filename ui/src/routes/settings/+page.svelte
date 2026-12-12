@@ -21,12 +21,14 @@
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import LockIcon from '@lucide/svelte/icons/lock';
 	import { reduireMouvement } from '#lib/mouvement.js';
 
 	const SECTIONS = [
 		['modeles', 'Models', CpuIcon],
 		['limites', 'Limits', GaugeIcon],
 		['audit', 'Audit log', ScrollTextIcon],
+		['confidentialite', 'Privacy', LockIcon],
 		['interface', 'Interface', SparklesIcon],
 		['apropos', 'About', InfoIcon]
 	] as const;
@@ -42,6 +44,23 @@
 	let prefs: ModelPreferences = $state({ prefer: 'local', local: true, private_local: true });
 	// Réglage d'affichage : appliqué et enregistré dès le clic.
 	let mouvementReduit = $state(false);
+
+	// Combien de temps on garde les conversations : appliqué dès le clic.
+	const DUREES = [
+		[30, '30 days', 'The default. Older requests, replies and tool results are erased.'],
+		[365, 'One year', 'Enough to find a conversation from last season.'],
+		[0, 'Always', 'Nothing is erased. Kept encrypted on this computer only.']
+	] as const;
+	async function garderConversations(jours: number) {
+		erreur = '';
+		message = '';
+		try {
+			settings = await core.setSettings({ history: { keep_days: jours } });
+			message = jours ? `Conversations are kept ${jours} days.` : 'Conversations are kept.';
+		} catch (e) {
+			erreur = String(e);
+		}
+	}
 
 	async function basculerMouvement() {
 		const voulu = !mouvementReduit;
@@ -488,6 +507,37 @@
 						</p>
 					</header>
 					<Audit entries={audit} title="Latest entries" hint="The 100 most recent. Each thread also shows what its agent did." />
+				{:else if section === 'confidentialite'}
+					<header>
+						<h1 class="hb-title">Privacy</h1>
+						<p class="hb-text">
+							What you say to Hubio and its threads, and what they answer, stays on this computer:
+							encrypted, and searchable from Super+K.
+						</p>
+					</header>
+					<section class="flex flex-col gap-3">
+						<h2 class="hb-label">Keep conversations</h2>
+						{#each DUREES as [jours, titre, aide] (jours)}
+							{@const coche = (settings?.history?.keep_days ?? 30) === jours}
+							<button
+								type="button"
+								class={['tuile', coche && 'coche']}
+								aria-pressed={coche}
+								onclick={() => garderConversations(jours)}
+							>
+								<span class="min-w-0 flex-1">
+									<span class="tuile-titre">{titre}</span>
+									<span class="hb-hint block">{aide}</span>
+								</span>
+								<span class="case">
+									{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+								</span>
+							</button>
+						{/each}
+						<p class="hb-hint">
+							A shorter time erases older conversations right away. The audit log is kept apart.
+						</p>
+					</section>
 				{:else if section === 'interface'}
 					<header>
 						<h1 class="hb-title">Interface</h1>
