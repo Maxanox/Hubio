@@ -252,12 +252,7 @@ pub fn harden(
             );
         }
     }
-    // Règles 2 et 3 : les écritures et actions. Appeler le modèle n'en est
-    // pas une : sans `private`, le nuage reste permis à une tâche non fiable
-    // (règles 1 et 4 pour le reste). Avant, `model:cloud:invoke` devenait
-    // « demander », ce que les modèles ne savent pas faire : la réponse de
-    // Hubio restait bloquée dès qu'il avait lu un hub écrit par un agent.
-    if labels.untrusted && !is_read(capability) && capability.kind() != "model" {
+    if labels.untrusted && !is_read(capability) {
         if matches!(capability.action(), "delete" | "exec" | "delegate") {
             return stricter(
                 Decision::Deny,
@@ -476,8 +471,6 @@ mod tests {
             harden(Labels::default(), None, &cloud, allow()).decision,
             Decision::Allow
         );
-        // Non fiable sans privé : le nuage reste permis (routage).
-        assert_eq!(harden(U, None, &cloud, allow()).decision, Decision::Allow);
         // Un modèle local n'est pas une sortie.
         assert_eq!(
             harden(PU, None, &cap("model:local:invoke"), allow()).decision,
