@@ -267,7 +267,8 @@ export function grouper(d: Donnees): Groupe[] {
 		const extrait = c.snippet ? ` · “${c.snippet}”` : '';
 		if (h) {
 			dedans.push({
-				cle: `in:${h.id}:${c.kind === 'note' ? 'app:org.hubio.notes|' : 'file:'}${chemin}`,
+				// Une note du hub s'ouvre seule, dans son onglet (Notes, sur elle).
+				cle: `in:${h.id}:${c.kind}:${chemin}`,
 				sorte: c.kind,
 				titre: c.title,
 				sous: `${c.kind} · ${h.name}${extrait}`,

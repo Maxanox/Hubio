@@ -168,6 +168,12 @@
 		color: var(--hb-text-2);
 		font-size: var(--hb-text-sm);
 	}
+	/* Liste « lâche » (lignes vides entre les éléments) : chaque élément
+	   commence par un paragraphe, et la puce (à l'intérieur) restait seule sur
+	   sa ligne au-dessus du texte. */
+	.reponse-md :global(li > p:first-child) {
+		display: inline;
+	}
 	.reponse-md :global(.hb-object p) {
 		display: inline;
 		margin: 0;

@@ -277,6 +277,11 @@ impl Core {
             .thread_turns(root_id)
             .iter()
             .fold(Labels::default(), |acc, t| acc.union(t.labels));
+        // Et l'accord de l'utilisateur pour le nuage, s'il l'a donné au thread.
+        let consent = self
+            .thread_turns(root_id)
+            .iter()
+            .any(|t| t.cloud_consent == Some(true));
         let limits = self.reply_budget();
         let id = self.next_task;
         let hash = self.journal.put_blob(text)?;
@@ -289,6 +294,9 @@ impl Core {
         )?;
         if labels != Labels::default() {
             self.emit(id, "labels_added", json!({"add": labels, "from": "thread"}))?;
+        }
+        if consent {
+            self.emit(id, "cloud_consent", json!({"from": root_id}))?;
         }
         self.audit(
             actor,

@@ -138,6 +138,11 @@ pub struct Task {
     /// ne change que du nuage vers le local.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_location: Option<hubio_protocol::model::Location>,
+    /// L'utilisateur a dit si cette tâche privée peut aller dans le nuage
+    /// faute de modèle local (carte « Send to … ? », [`CLOUD_PRIVATE`]) :
+    /// `Some(true)` l'y laisse aller, `Some(false)` ne redemande plus.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud_consent: Option<bool>,
     /// Les outils de la tâche, figés au premier `list_tools` ou `call_tool`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<String>>,
@@ -238,6 +243,12 @@ pub struct PendingRequest {
 /// Pas (appels au modèle) d'une tâche de réveil : Hubio y dit une phrase,
 /// ou confie un message, rien de plus. Bornée aussi par Settings › Limits.
 pub const WAKE_STEPS: u32 = 5;
+
+/// La capability de la carte « Send to … ? » : une tâche privée, sans modèle
+/// local pour la servir, ne va dans le nuage qu'avec cet accord de
+/// l'utilisateur, pour elle seule. Aucun agent ne la déclare : seul le cœur
+/// la demande.
+pub const CLOUD_PRIVATE: &str = "model:cloud:private";
 /// Profondeur au plus d'une chaîne de réveils.
 pub const MAX_WAKE_DEPTH: u32 = 2;
 
@@ -818,6 +829,7 @@ impl Core {
                         labels: Labels::default(),
                         untrusted_from: None,
                         model_location: None,
+                        cloud_consent: None,
                         tools: None,
                         todo: Vec::new(),
                         questions: Vec::new(),
@@ -884,7 +896,9 @@ impl Core {
                         }
                     })
                     .ok_or_else(|| anyhow::anyhow!("unknown request {}", r.request))?;
-                if matches!(r.state, RequestState::Allowed { .. }) {
+                let cloud_private = granted.iter().any(|c| c.to_string() == CLOUD_PRIVATE);
+                // Un accord pour le nuage n'est pas une action : rien à réserver.
+                if matches!(r.state, RequestState::Allowed { .. }) && !cloud_private {
                     let task = self.task_mut(id)?;
                     task.reserved = budget::add(&task.reserved, &ONE_ACTION);
                     // « Pour ce hub » n'est gardé que par le hub :
@@ -896,6 +910,12 @@ impl Core {
                             }
                         }
                     }
+                }
+                // La carte « Send to … ? » d'une tâche privée sans modèle
+                // local : la réponse vaut pour toute la tâche.
+                if cloud_private {
+                    self.task_mut(id)?.cloud_consent =
+                        Some(matches!(r.state, RequestState::Allowed { .. }));
                 }
                 if let Some((_, state)) = self.requests.get_mut(&r.request) {
                     *state = r.state;
@@ -922,6 +942,11 @@ impl Core {
             }
             // Le rappel de la conversation d'un hub (`hub_history`) :
             // la tâche prend les étiquettes des réponses rappelées.
+            // Accord hérité (réveil ou suite d'un thread que l'utilisateur
+            // a laissé aller dans le nuage).
+            "cloud_consent" => {
+                self.task_mut(id)?.cloud_consent = Some(true);
+            }
             "labels_added" => {
                 let add: Labels = serde_json::from_value(body["add"].clone())?;
                 let task = self.task_mut(id)?;
@@ -1880,6 +1905,7 @@ impl Core {
         } else {
             thread.labels
         };
+        let consent = reason != WakeReason::Redirected && thread.cloud_consent == Some(true);
         let hub = parent.hub.clone();
         let wake = Wake {
             threads: vec![child],
@@ -1903,6 +1929,9 @@ impl Core {
         // fiable ou privé garde ses règles dans la tâche de réveil.
         if labels != Labels::default() {
             self.emit(id, "labels_added", json!({"add": labels}))?;
+        }
+        if consent {
+            self.emit(id, "cloud_consent", json!({"from": child}))?;
         }
         self.audit(
             "core",
@@ -1959,6 +1988,10 @@ impl Core {
                     .chain([&pending.capability])
                     .any(is_attach),
                 "attaching to a hub is approved once"
+            );
+            anyhow::ensure!(
+                pending.capability.to_string() != CLOUD_PRIVATE,
+                "sending a private task to the cloud is approved for that task only"
             );
         }
         let task = self.task(pending.task)?;
