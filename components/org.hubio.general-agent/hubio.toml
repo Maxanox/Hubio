@@ -46,3 +46,5 @@ plan = "never"
 
 [agent.limits]
 turns = 12
+# Une note ou un document s'écrit d'un seul appel d'outil.
+output-tokens = 8192

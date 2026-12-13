@@ -121,6 +121,9 @@ pub fn loop_config(
         if agent.limits.turns > 0 {
             config.max_turns = agent.limits.turns;
         }
+        if agent.limits.output_tokens > 0 {
+            config.max_output_tokens = agent.limits.output_tokens;
+        }
     }
     config
 }

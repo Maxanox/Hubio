@@ -243,6 +243,10 @@ pub struct AgentLimits {
     pub tokens: u64,
     #[serde(default)]
     pub wall_ms: u64,
+    /// Tokens de sortie d'un appel de modèle (0 = la valeur de la boucle,
+    /// 1024). Plus pour un agent qui écrit beaucoup d'un coup (une app).
+    #[serde(default)]
+    pub output_tokens: u32,
 }
 
 #[derive(Debug, thiserror::Error)]

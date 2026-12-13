@@ -33,6 +33,8 @@ pub struct ToolSpec {
 /// Tours de modèle par défaut d'une réponse, quand ni le manifeste
 /// (`[agent.limits] turns`) ni le cœur (Settings › Limits) n'en disent plus.
 pub const DEFAULT_MAX_TURNS: u32 = 30;
+/// Réponses coupées d'affilée (sans appel d'outil) tolérées avant d'échouer.
+const MAX_CUT_OFF: u32 = 2;
 
 /// Réglages de la boucle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,6 +355,9 @@ pub struct Loop {
     acted: bool,
     /// Une relance a déjà été faite pour une réponse sans appel d'outil.
     nudged: bool,
+    /// Réponses coupées d'affilée par la limite de sortie, sans appel
+    /// d'outil : au-delà de `MAX_CUT_OFF`, la boucle renonce et le dit.
+    cut_off: u32,
 }
 
 const RETRY_MS: [u64; 3] = [1_000, 4_000, 16_000];
@@ -389,6 +394,7 @@ impl Loop {
             summary_budget_shift: 0,
             acted: false,
             nudged: false,
+            cut_off: 0,
         }
     }
 
@@ -618,7 +624,22 @@ impl Loop {
             })
             .collect();
         let closing = self.config.max_turns > 0 && self.turn >= self.config.max_turns;
+        if calls.is_empty() && reply.stop == StopReason::MaxTokens {
+            self.cut_off += 1;
+        } else {
+            self.cut_off = 0;
+        }
         if calls.is_empty() || closing {
+            // Coupée encore et encore (la sortie ne tient pas dans la limite,
+            // ou la réflexion du modèle la mange) : un échec clair vaut mieux
+            // qu'une tâche « terminée » sur un bout de réponse, que Hubio
+            // prendrait pour un succès.
+            if self.cut_off > MAX_CUT_OFF || (closing && self.cut_off > 0) {
+                return self.fail(format!(
+                    "The model's reply kept going over its output limit ({} tokens): nothing was finished.",
+                    self.config.max_output_tokens
+                ));
+            }
             if reply.stop == StopReason::MaxTokens && !closing {
                 self.messages.push(Message::text(
                     Role::User,
@@ -1230,6 +1251,33 @@ mod tests {
                 labels: Labels::default(),
             },
         }
+    }
+
+    #[test]
+    fn a_reply_cut_off_again_and_again_fails_the_task() {
+        let mut l = Loop::new(config());
+        let mut e = l.step(Event::Start);
+        for round in 0..=MAX_CUT_OFF {
+            let Effect::InvokeModel(r) = &e[0] else {
+                panic!("{e:?}")
+            };
+            let mut cut = reply(vec![Part::Text {
+                text: "<!DOCTYPE html><html>".into(),
+            }]);
+            cut.stop = StopReason::MaxTokens;
+            e = l.step(Event::ModelReplied {
+                op: r.op.clone(),
+                reply: cut,
+            });
+            if round < MAX_CUT_OFF {
+                assert!(matches!(&e[0], Effect::InvokeModel(_)), "{e:?}");
+            }
+        }
+        assert!(
+            matches!(&e[0], Effect::Fail { reason } if reason.contains("output limit (1024 tokens)")),
+            "{e:?}"
+        );
+        assert_eq!(l.state(), &State::Finished(Outcome::Failed));
     }
 
     #[test]

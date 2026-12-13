@@ -62,7 +62,7 @@ pour saisir le nom exact d'un modèle hors catalogue.
 
 | Fournisseur | Gratuit ? | Modèles proposés | Écarts au format OpenAI |
 |---|---|---|---|
-| Google Gemini (recommandé) | oui, sans carte bancaire ; dans l'UE, les requêtes ne servent pas à l'entraînement | `gemini-3.8-flash`, `gemini-3.1-flash-lite` | chemin `/v1beta/openai/chat/completions` ; signature de pensée de chaque appel d'outil (`extra_content.google.thought_signature`) gardée dans une partie opaque et renvoyée telle quelle, signature factice documentée pour un appel qu'il n'a pas produit ; `reasoning_effort: low` |
+| Google Gemini (recommandé) | oui, sans carte bancaire ; dans l'UE, les requêtes ne servent pas à l'entraînement | `gemini-3.5-flash-lite` (par défaut, ~500 requêtes/jour gratuites), `gemini-3.8-flash` (20 requêtes/jour seulement : quelques messages), `gemini-3.1-flash-lite` | chemin `/v1beta/openai/chat/completions` ; signature de pensée de chaque appel d'outil (`extra_content.google.thought_signature`) gardée dans une partie opaque et renvoyée telle quelle, signature factice documentée pour un appel qu'il n'a pas produit ; `reasoning_effort: low` |
 | Groq | oui, sans carte bancaire, mais 30 requêtes/min, 1 000/jour, 8 000 tokens/min | `openai/gpt-oss-120b`, `qwen/qwen3.8-27b` | chemin `/openai/v1/chat/completions` ; fenêtre réglée à 8 000 tokens (le plafond par minute) |
 | Mistral AI | non : le mode Free ne sert plus l'API (402 « You need a subscription »), il faut le paiement à l'usage | `mistral-small-latest`, `ministral-8b-latest`, `ministral-3b-latest`, `mistral-medium-latest` | identifiants d'appels d'outil de 9 caractères, nom de l'outil sur les résultats |
 
@@ -90,3 +90,7 @@ dans Hubio.
 
 `scripts/demo.sh` lance `hubio-modeld --state /tmp/hubio-demo/modeld` : le
 réglage du nuage et la clé sont gardés d'une démo à l'autre.
+
+Derrière un proxy qui re-chiffre le HTTPS (machine de développement, conteneur
+d'essai), `hubio-modeld` ajoute aux racines de Mozilla les autorités du
+fichier nommé par `SSL_CERT_FILE`, s'il est posé. L'image ne le pose pas.

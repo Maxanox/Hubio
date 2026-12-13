@@ -127,9 +127,19 @@ fn tls_config() -> anyhow::Result<std::sync::Arc<rustls::ClientConfig>> {
     if let Some(config) = CONFIG.get() {
         return Ok(config.clone());
     }
-    let roots = rustls::RootCertStore {
+    let mut roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
+    // Une autorité de plus, seulement si SSL_CERT_FILE la nomme (machine de
+    // développement derrière un proxy qui re-chiffre, par exemple). L'image
+    // ne la pose pas : hubio-modeld n'y garde que les racines de Mozilla.
+    if let Some(path) = std::env::var_os("SSL_CERT_FILE") {
+        let added = extra_roots(&mut roots, std::path::Path::new(&path))?;
+        eprintln!(
+            "hubio-modeld: {added} extra root certificate(s) from SSL_CERT_FILE ({})",
+            std::path::Path::new(&path).display()
+        );
+    }
     let config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
     ))
@@ -137,6 +147,17 @@ fn tls_config() -> anyhow::Result<std::sync::Arc<rustls::ClientConfig>> {
     .with_root_certificates(roots)
     .with_no_client_auth();
     Ok(CONFIG.get_or_init(|| std::sync::Arc::new(config)).clone())
+}
+
+/// Ajoute aux racines les certificats PEM d'un fichier ; rend leur nombre.
+fn extra_roots(roots: &mut rustls::RootCertStore, path: &std::path::Path) -> anyhow::Result<usize> {
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    let certs = CertificateDer::pem_file_iter(path)
+        .map_err(|e| anyhow::anyhow!("SSL_CERT_FILE {}: {e}", path.display()))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| anyhow::anyhow!("SSL_CERT_FILE {}: {e}", path.display()))?;
+    let (added, _ignored) = roots.add_parsable_certificates(certs);
+    Ok(added)
 }
 
 pub struct OpenAiCompatible {

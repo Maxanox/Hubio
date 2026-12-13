@@ -55,3 +55,28 @@ export function couleurIcones(nom: string): void {
 export function couleurIcone(nom: string): string | undefined {
 	return estServo() ? couleurTheme(nom) : undefined;
 }
+
+/**
+ * Sous Servo, l'événement `input` d'un champ peut arriver après la touche
+ * suivante : en tapant vite puis Entrée, l'état lié (`bind:value`) n'a pas
+ * encore les dernières lettres et le message part tronqué (« Open G » au lieu
+ * de « Open Google », « epsilo » au lieu de « epsilon »). Le champ, lui, a déjà
+ * tout. Avant qu'une page ne traite Entrée ou Tab (écoute en capture, donc
+ * avant les gestionnaires des composants et l'envoi du formulaire), on
+ * redonne au champ actif un `input` : l'état suit le champ. Les `input` en
+ * retard qui arrivent ensuite ne changent plus rien.
+ */
+export function champsAJour(): void {
+	if (!estServo()) return;
+	window.addEventListener(
+		'keydown',
+		(e) => {
+			if (e.key !== 'Enter' && e.key !== 'Tab') return;
+			const el = e.target;
+			if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+				el.dispatchEvent(new Event('input', { bubbles: true }));
+			}
+		},
+		{ capture: true }
+	);
+}
