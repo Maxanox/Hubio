@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { afterNavigate, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
-	import { couleurIcones } from '#lib/servo-compat.js';
+	import { champsAJour, couleurIcones } from '#lib/servo-compat.js';
 	import { core, shell, type UseKind } from '#lib';
 	import { memo, prechauffer } from '#lib/memo.js';
 	import { chargerMouvement } from '#lib/mouvement.js';
@@ -21,6 +21,8 @@
 
 	// Sous Servo, les icônes prennent par défaut la couleur du texte du thème.
 	couleurIcones('foreground');
+	// Sous Servo, Entrée ne doit pas partir avant les dernières lettres tapées.
+	champsAJour();
 
 	// Une page de l'accueil qui s'ouvre doit se voir : le shell ramène
 	// l'accueil devant les apps (dans une app seule, l'appel est refusé).

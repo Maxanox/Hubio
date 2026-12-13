@@ -41,12 +41,14 @@ message and call it once more.
 - `system:status:read`: battery and network;
 - `task:*:read`: the agents' threads and their state;
 - `storage:kv:readwrite`: the app's own key-value store, kept by Hubio
-  (settings, last view, small state): `storage.get(key, fallback)`,
-  `storage.set(key, value)` (JSON, 64 KiB each), `storage.list(prefix)`,
-  `persisted(key, initial)` (a store that saves itself);
+  (settings, last view, small state): `await storage.get(key, fallback)`,
+  `await storage.set(key, value)` (JSON, 64 KiB each),
+  `await storage.list(prefix)` — all return promises: always `await` them,
+  never show their result directly — or `persisted(key, initial)` (a store
+  that saves itself);
 - `storage:db:readwrite`: the app's own SQLite database (structured data the
   user doesn't need as files): `db.migrate([[...sql], ...])`,
-  `db.query(sql, params)` → rows as objects, `db.exec(sql, params)`,
+  `await db.query(sql, params)` → rows as objects, `db.exec(sql, params)`,
   `db.batch([{sql, params}])` (one transaction). One statement per call, no
   BEGIN/ATTACH, FTS5 allowed.
 

@@ -255,7 +255,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
             })
             .result
             .unwrap();
-        assert_eq!(v["cloud"]["model"], "gemini-3.8-flash");
+        assert_eq!(v["cloud"]["model"], "gemini-3.5-flash-lite");
         assert_eq!(v["cloud"]["key_set"], false);
         // Revenir à Mistral retrouve sa clé.
         let v = core

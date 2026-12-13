@@ -25,3 +25,6 @@ plan = "never"
 
 [agent.limits]
 turns = 8
+# Une app s'écrit d'un seul appel d'outil (HTML, CSS, JS) : 1024 tokens
+# de sortie n'y suffisent pas.
+output-tokens = 16384

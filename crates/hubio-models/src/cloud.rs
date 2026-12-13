@@ -61,17 +61,25 @@ pub fn catalog() -> Vec<Entry> {
                     .into(),
                 models: vec![
                     model(
+                        "gemini-3.5-flash-lite",
+                        "Gemini 3.5 Flash-Lite",
+                        "Recommended: free up to about 500 requests a day, can call tools.",
+                    ),
+                    model(
                         "gemini-3.8-flash",
                         "Gemini 3.8 Flash",
-                        "Recommended: free, can call tools, very large window.",
+                        "Smarter, but only 20 free requests a day: a few messages to Hubio.",
                     ),
                     model(
                         "gemini-3.1-flash-lite",
                         "Gemini 3.1 Flash-Lite",
-                        "Lighter, higher free limits, a little less reliable.",
+                        "Older and lighter, same free limits as 3.5 Flash-Lite.",
                     ),
                 ],
-                default_model: "gemini-3.8-flash".into(),
+                // Un message à Hubio fait 3 à 6 appels : les 20 requêtes par
+                // jour de l'offre gratuite de 3.8 Flash partent en quelques
+                // messages (essai du 2026-12-13).
+                default_model: "gemini-3.5-flash-lite".into(),
             },
             endpoint: "https://generativelanguage.googleapis.com",
             path: "/v1beta/openai/chat/completions",
@@ -80,6 +88,7 @@ pub fn catalog() -> Vec<Entry> {
             // Fenêtre volontairement réduite : le résumé arrive plus tôt et
             // ménage le quota gratuit (tokens par minute).
             specs: &[
+                ("gemini-3.5-flash-lite", 128_000, 0, 0),
                 ("gemini-3.8-flash", 128_000, 0, 0),
                 ("gemini-3.1-flash-lite", 128_000, 0, 0),
             ],
