@@ -133,7 +133,7 @@ fn tls_config() -> anyhow::Result<std::sync::Arc<rustls::ClientConfig>> {
     // Une autorité de plus, seulement si SSL_CERT_FILE la nomme (machine de
     // développement derrière un proxy qui re-chiffre, par exemple). L'image
     // ne la pose pas : hubio-modeld n'y garde que les racines de Mozilla.
-    if let Some(path) = std::env::var_os("SSL_CERT_FILE") {
+    if let Some(path) = std::env::var_os("SSL_CERT_FILE").filter(|p| !p.is_empty()) {
         let added = extra_roots(&mut roots, std::path::Path::new(&path))?;
         eprintln!(
             "hubio-modeld: {added} extra root certificate(s) from SSL_CERT_FILE ({})",
@@ -147,6 +147,18 @@ fn tls_config() -> anyhow::Result<std::sync::Arc<rustls::ClientConfig>> {
     .with_root_certificates(roots)
     .with_no_client_auth();
     Ok(CONFIG.get_or_init(|| std::sync::Arc::new(config)).clone())
+}
+
+/// Les tokens de sortie demandés, au plus la moitié de la fenêtre connue du
+/// modèle (un petit modèle local ou Groq refuserait 16K tokens de sortie).
+fn output_cap(asked: u32, window: u64) -> u32 {
+    if window == 0 {
+        asked
+    } else {
+        asked
+            .min(u32::try_from(window / 2).unwrap_or(u32::MAX))
+            .max(1)
+    }
 }
 
 /// Ajoute aux racines les certificats PEM d'un fichier ; rend leur nombre.
@@ -218,7 +230,7 @@ impl OpenAiCompatible {
         let mut body = json!({
             "model": self.info[0].id,
             "messages": messages,
-            "max_tokens": request.max_output_tokens,
+            "max_tokens": output_cap(request.max_output_tokens, self.info[0].context_window),
             "stream": false,
         });
         if self.info[0].location == Location::Local {

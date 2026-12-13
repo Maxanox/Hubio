@@ -605,11 +605,12 @@ impl Loop {
 
     fn on_reply(&mut self, reply: ChatReply) -> Vec<Effect> {
         self.messages.push(reply.message.clone());
-        self.acted |= reply
-            .message
-            .parts
-            .iter()
-            .any(|p| matches!(p, Part::ToolCall { .. }));
+        self.acted |= reply.stop != StopReason::MaxTokens
+            && reply
+                .message
+                .parts
+                .iter()
+                .any(|p| matches!(p, Part::ToolCall { .. }));
         let calls: Vec<(String, String, String)> = reply
             .message
             .parts
@@ -624,22 +625,25 @@ impl Loop {
             })
             .collect();
         let closing = self.config.max_turns > 0 && self.turn >= self.config.max_turns;
-        if calls.is_empty() && reply.stop == StopReason::MaxTokens {
+        // Coupée par la limite de sortie, avec ou sans appel d'outil (un
+        // appel coupé a des arguments tronqués : on ne le lance pas).
+        let cut = reply.stop == StopReason::MaxTokens;
+        if cut {
             self.cut_off += 1;
         } else {
             self.cut_off = 0;
         }
+        // Coupée encore et encore (la sortie ne tient pas dans la limite, ou
+        // la réflexion du modèle la mange) : un échec clair vaut mieux qu'une
+        // tâche « terminée » sur un bout de réponse, que Hubio prendrait pour
+        // un succès. Au dernier tour, seulement si rien n'a été fait.
+        if self.cut_off > MAX_CUT_OFF || (closing && cut && !self.acted) {
+            return self.fail(format!(
+                "The model's reply kept going over its output limit ({} tokens): nothing was finished.",
+                self.config.max_output_tokens
+            ));
+        }
         if calls.is_empty() || closing {
-            // Coupée encore et encore (la sortie ne tient pas dans la limite,
-            // ou la réflexion du modèle la mange) : un échec clair vaut mieux
-            // qu'une tâche « terminée » sur un bout de réponse, que Hubio
-            // prendrait pour un succès.
-            if self.cut_off > MAX_CUT_OFF || (closing && self.cut_off > 0) {
-                return self.fail(format!(
-                    "The model's reply kept going over its output limit ({} tokens): nothing was finished.",
-                    self.config.max_output_tokens
-                ));
-            }
             if reply.stop == StopReason::MaxTokens && !closing {
                 self.messages.push(Message::text(
                     Role::User,
@@ -665,7 +669,12 @@ impl Loop {
                 read_only: false,
                 result: None,
             };
-            if rank >= self.config.max_tool_calls {
+            if cut {
+                slot.result = Some((
+                    "[Reply cut off] Your reply went over the output limit, so this call was not run: make it shorter (or split it).".into(),
+                    true,
+                ));
+            } else if rank >= self.config.max_tool_calls {
                 slot.result = Some((
                     format!(
                         "not run: at most {} tool calls per turn",
@@ -1251,6 +1260,27 @@ mod tests {
                 labels: Labels::default(),
             },
         }
+    }
+
+    #[test]
+    fn a_tool_call_cut_off_is_not_run() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let mut cut = reply(vec![call("a", "fs_list", r#"{"path":"~/Down"#)]);
+        cut.stop = StopReason::MaxTokens;
+        let e = l.step(Event::ModelReplied {
+            op: "7.1.0".into(),
+            reply: cut,
+        });
+        // Pas d'appel d'outil : le modèle est rappelé, averti de la coupure.
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert!(
+            format!("{:?}", r.messages.last()).contains("[Reply cut off]"),
+            "{:?}",
+            r.messages.last()
+        );
     }
 
     #[test]

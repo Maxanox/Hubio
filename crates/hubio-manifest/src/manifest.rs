@@ -231,6 +231,9 @@ fn is_default_format(f: &u32) -> bool {
     *f == 1
 }
 
+/// Plafond de `[agent.limits] output-tokens`.
+pub const MAX_OUTPUT_TOKENS: u32 = 32_768;
+
 /// Limites par défaut d'une tâche confiée à l'agent (0 = celles du cœur).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -376,6 +379,12 @@ impl Manifest {
                 return Err(ManifestError::AgentSection(format!(
                     "tier “{}”: small, default or large",
                     agent.tier
+                )));
+            }
+            if agent.limits.output_tokens > MAX_OUTPUT_TOKENS {
+                return Err(ManifestError::AgentSection(format!(
+                    "limits.output-tokens {}: at most {MAX_OUTPUT_TOKENS}",
+                    agent.limits.output_tokens
                 )));
             }
             if !["never", "sensitive", "always"].contains(&agent.plan.as_str()) {

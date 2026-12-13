@@ -68,14 +68,27 @@ export function couleurIcone(nom: string): string | undefined {
  */
 export function champsAJour(): void {
 	if (!estServo()) return;
+	// La dernière valeur que la page a vue passer dans un `input`, par champ :
+	// on ne redonne un `input` que si le champ a changé depuis (sinon un
+	// menu de mentions, remis à zéro à chaque saisie, perdrait sa sélection).
+	const vues = new WeakMap<EventTarget, string>();
+	window.addEventListener(
+		'input',
+		(e) => {
+			const el = e.target;
+			if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) vues.set(el, el.value);
+		},
+		{ capture: true }
+	);
 	window.addEventListener(
 		'keydown',
 		(e) => {
 			if (e.key !== 'Enter' && e.key !== 'Tab') return;
+			if (e.isComposing || e.keyCode === 229) return;
 			const el = e.target;
-			if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-				el.dispatchEvent(new Event('input', { bubbles: true }));
-			}
+			if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
+			if (vues.get(el) === el.value) return;
+			el.dispatchEvent(new Event('input', { bubbles: true }));
 		},
 		{ capture: true }
 	);
