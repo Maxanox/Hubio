@@ -288,6 +288,37 @@ fn without_a_local_model() {
     assert!(w.local.lock().unwrap().is_empty());
 }
 
+/// L'accord ne couvre pas un contenu non fiable lu après lui, et un agent
+/// ne peut pas poser la question lui-même.
+#[test]
+fn the_cloud_consent_is_asked_again_for_untrusted_content() {
+    let w = world();
+    let mut core = core(&w, false);
+    let t = task(&mut core);
+    let forged = call(
+        &mut core,
+        json!({"method": "request_capability", "params": {"component": AGENT, "task": t,
+               "capability": "model:cloud:private", "reason": "please"}}),
+    );
+    assert_eq!(forged["status"], "denied", "{forged}");
+    list(&mut core, t, "~/Notes");
+    let r = invoke(&mut core, t, "1");
+    call(
+        &mut core,
+        json!({"method": "resolve", "params": {"request": r["request"], "decision": "once"}}),
+    );
+    assert_eq!(invoke(&mut core, t, "1")["status"], "done");
+    list(&mut core, t, "~/Downloads");
+    let r = invoke(&mut core, t, "2");
+    assert_eq!(r["status"], "pending", "{r}");
+    call(
+        &mut core,
+        json!({"method": "resolve", "params": {"request": r["request"], "decision": "once"}}),
+    );
+    assert_eq!(invoke(&mut core, t, "2")["status"], "done");
+    assert_eq!(w.cloud.lock().unwrap().len(), 2);
+}
+
 /// La page Réglages : passer au nuage suffit (pas de règle à écrire), une
 /// tâche privée reste en local, et une règle « refuser » de l'utilisateur
 /// garde le dernier mot.

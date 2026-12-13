@@ -143,6 +143,10 @@ pub struct Task {
     /// `Some(true)` l'y laisse aller, `Some(false)` ne redemande plus.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cloud_consent: Option<bool>,
+    /// L'accord couvrait-il aussi du contenu non fiable (déjà lu quand
+    /// l'utilisateur a dit oui) ? Sinon, en lire après redemande.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cloud_consent_untrusted: bool,
     /// Les outils de la tâche, figés au premier `list_tools` ou `call_tool`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<String>>,
@@ -830,6 +834,7 @@ impl Core {
                         untrusted_from: None,
                         model_location: None,
                         cloud_consent: None,
+                        cloud_consent_untrusted: false,
                         tools: None,
                         todo: Vec::new(),
                         questions: Vec::new(),
@@ -896,7 +901,10 @@ impl Core {
                         }
                     })
                     .ok_or_else(|| anyhow::anyhow!("unknown request {}", r.request))?;
-                let cloud_private = granted.iter().any(|c| c.to_string() == CLOUD_PRIVATE);
+                // Seule la carte du cœur (pas un appel d'outil) porte l'accord.
+                let cloud_private = self.requests.get(&r.request).is_some_and(|(p, _)| {
+                    p.tool.is_none() && p.capability.to_string() == CLOUD_PRIVATE
+                });
                 // Un accord pour le nuage n'est pas une action : rien à réserver.
                 if matches!(r.state, RequestState::Allowed { .. }) && !cloud_private {
                     let task = self.task_mut(id)?;
@@ -914,8 +922,13 @@ impl Core {
                 // La carte « Send to … ? » d'une tâche privée sans modèle
                 // local : la réponse vaut pour toute la tâche.
                 if cloud_private {
-                    self.task_mut(id)?.cloud_consent =
-                        Some(matches!(r.state, RequestState::Allowed { .. }));
+                    let task = self.task_mut(id)?;
+                    if r.decision == Resolution::Deny {
+                        task.cloud_consent = Some(false);
+                    } else if matches!(r.state, RequestState::Allowed { .. }) {
+                        task.cloud_consent = Some(true);
+                        task.cloud_consent_untrusted = task.labels.untrusted;
+                    }
                 }
                 if let Some((_, state)) = self.requests.get_mut(&r.request) {
                     *state = r.state;
@@ -945,7 +958,10 @@ impl Core {
             // Accord hérité (réveil ou suite d'un thread que l'utilisateur
             // a laissé aller dans le nuage).
             "cloud_consent" => {
-                self.task_mut(id)?.cloud_consent = Some(true);
+                let untrusted = body["untrusted"].as_bool().unwrap_or(false);
+                let task = self.task_mut(id)?;
+                task.cloud_consent = Some(true);
+                task.cloud_consent_untrusted = untrusted;
             }
             "labels_added" => {
                 let add: Labels = serde_json::from_value(body["add"].clone())?;
@@ -1652,7 +1668,10 @@ impl Core {
             decision: Decision::Deny,
             reason,
         };
-        let verdict = if t.state.is_terminal() {
+        let verdict = if capability.to_string() == CLOUD_PRIVATE {
+            // Seul le cœur pose cette question, avec ses mots à lui.
+            deny("only the core asks to send a private task to the cloud".into())
+        } else if t.state.is_terminal() {
             deny("task stopped".into())
         } else if t.paused {
             deny("task paused".into())
@@ -1905,7 +1924,8 @@ impl Core {
         } else {
             thread.labels
         };
-        let consent = reason != WakeReason::Redirected && thread.cloud_consent == Some(true);
+        let consent = (reason != WakeReason::Redirected && thread.cloud_consent == Some(true))
+            .then_some(thread.cloud_consent_untrusted);
         let hub = parent.hub.clone();
         let wake = Wake {
             threads: vec![child],
@@ -1930,8 +1950,12 @@ impl Core {
         if labels != Labels::default() {
             self.emit(id, "labels_added", json!({"add": labels}))?;
         }
-        if consent {
-            self.emit(id, "cloud_consent", json!({"from": child}))?;
+        if let Some(untrusted) = consent {
+            self.emit(
+                id,
+                "cloud_consent",
+                json!({"from": child, "untrusted": untrusted}),
+            )?;
         }
         self.audit(
             "core",
@@ -1995,7 +2019,15 @@ impl Core {
             );
         }
         let task = self.task(pending.task)?;
-        let over = self.over_budget(task);
+        // L'accord pour le nuage n'est pas une action : le budget ne le
+        // change pas en refus (qui ne se redemanderait plus).
+        let consent_card =
+            pending.tool.is_none() && pending.capability.to_string() == CLOUD_PRIVATE;
+        let over = if consent_card {
+            None
+        } else {
+            self.over_budget(task)
+        };
         let new_state = if decision == Resolution::Deny {
             RequestState::Denied {
                 request,
@@ -2006,7 +2038,7 @@ impl Core {
                 request,
                 reason: "task stopped".into(),
             }
-        } else if let Some(dim) = task.exhausted.or(over) {
+        } else if let Some(dim) = task.exhausted.filter(|_| !consent_card).or(over) {
             RequestState::Denied {
                 request,
                 reason: budget_reason(dim),

@@ -278,10 +278,17 @@ impl Core {
             .iter()
             .fold(Labels::default(), |acc, t| acc.union(t.labels));
         // Et l'accord de l'utilisateur pour le nuage, s'il l'a donné au thread.
-        let consent = self
-            .thread_turns(root_id)
-            .iter()
-            .any(|t| t.cloud_consent == Some(true));
+        // Seulement pour un message de l'utilisateur : Hubio ne relance pas
+        // de lui-même du travail privé dans le nuage.
+        let consent = (writer == Writer::User)
+            .then(|| {
+                self.thread_turns(root_id)
+                    .iter()
+                    .filter(|t| t.cloud_consent == Some(true))
+                    .map(|t| t.cloud_consent_untrusted)
+                    .reduce(|a, b| a || b)
+            })
+            .flatten();
         let limits = self.reply_budget();
         let id = self.next_task;
         let hash = self.journal.put_blob(text)?;
@@ -295,8 +302,12 @@ impl Core {
         if labels != Labels::default() {
             self.emit(id, "labels_added", json!({"add": labels, "from": "thread"}))?;
         }
-        if consent {
-            self.emit(id, "cloud_consent", json!({"from": root_id}))?;
+        if let Some(untrusted) = consent {
+            self.emit(
+                id,
+                "cloud_consent",
+                json!({"from": root_id, "untrusted": untrusted}),
+            )?;
         }
         self.audit(
             actor,

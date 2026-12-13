@@ -292,7 +292,13 @@ impl Core {
         // L'utilisateur a laissé cette tâche privée aller dans le nuage
         // (carte « Send to the cloud? ») : « privé » ne compte plus pour le
         // lieu ni pour durcir l'appel ; « non fiable » reste.
-        let consent = t.cloud_consent == Some(true);
+        // L'accord ne vaut que sans modèle local (sinon le local sert la
+        // tâche privée, comme sans accord) et pour ce qu'il couvrait : du
+        // contenu non fiable lu après redemande.
+        let consent = t.cloud_consent == Some(true)
+            && !self.policy.models.local
+            && (!t.labels.untrusted || t.cloud_consent_untrusted);
+        let reask = t.cloud_consent == Some(true) && !consent && !self.policy.models.local;
         let task_labels = if consent {
             Labels {
                 private: false,
@@ -312,7 +318,7 @@ impl Core {
             // l'utilisateur décide, une fois pour la tâche (décision de
             // Maxence, 2026-12-13). Un refus ne se redemande pas.
             Err(_)
-                if t.cloud_consent.is_none()
+                if (t.cloud_consent.is_none() || reask)
                     && cloud_allowed
                     && !self.policy.models.local
                     && t.labels.private =>
