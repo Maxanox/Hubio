@@ -233,37 +233,90 @@ fn without_a_local_model() {
     let w = world();
     let mut core = core(&w, false);
 
-    // Privé : refusé, avec la marche à suivre ; rien n'est envoyé.
+    // Privé : l'utilisateur décide (carte « Send to the cloud? ») ; rien
+    // n'est envoyé avant sa réponse, et la même op attend.
     let t = task(&mut core);
     list(&mut core, t, "~/Notes");
     let r = invoke(&mut core, t, "1");
-    assert_eq!(r["status"], "denied");
-    assert!(
-        r["reason"].as_str().unwrap().contains("relabel_task"),
-        "{r}"
+    assert_eq!(r["status"], "pending", "{r}");
+    let request = r["request"].as_u64().unwrap();
+    // Redemander ne fait pas une seconde carte.
+    assert_eq!(invoke(&mut core, t, "1")["request"], request);
+    let pending = call(&mut core, json!({"method": "list_pending"}));
+    assert_eq!(pending.as_array().unwrap().len(), 1, "{pending}");
+    assert_eq!(pending[0]["capability"], "model:cloud:private");
+    assert!(w.cloud.lock().unwrap().is_empty());
+    // Pas « pour tout le hub ».
+    let refused = core.handle(
+        serde_json::from_value(
+            json!({"method": "resolve", "params": {"request": request, "decision": "for_hub"}}),
+        )
+        .unwrap(),
     );
-    // L'utilisateur lève « private » : le nuage devient possible.
+    assert!(!refused.ok);
+    // Accordé une fois : toute la tâche peut aller dans le nuage.
     call(
         &mut core,
-        json!({"method": "relabel_task", "params": {"task": t, "remove": {"private": true}, "reason": "ces notes peuvent partir"}}),
+        json!({"method": "resolve", "params": {"request": request, "decision": "once"}}),
     );
+    assert_eq!(invoke(&mut core, t, "1")["status"], "done");
     assert_eq!(invoke(&mut core, t, "2")["status"], "done");
-    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    assert_eq!(w.cloud.lock().unwrap().len(), 2);
 
-    // Privé et non fiable : refusé sans demande.
+    // Privé et non fiable : pareil, et un refus ne se redemande pas.
     let t = task(&mut core);
     list(&mut core, t, "~/Downloads");
     let r = invoke(&mut core, t, "1");
-    assert_eq!(r["status"], "denied");
-    assert!(r["reason"].as_str().unwrap().contains("denied"), "{r}");
+    assert_eq!(r["status"], "pending", "{r}");
+    call(
+        &mut core,
+        json!({"method": "resolve", "params": {"request": r["request"], "decision": "deny"}}),
+    );
+    let r = invoke(&mut core, t, "1");
+    assert_eq!(r["status"], "denied", "{r}");
+    assert!(
+        r["reason"].as_str().unwrap().contains("off the cloud"),
+        "{r}"
+    );
     assert!(
         call(&mut core, json!({"method": "list_pending"}))
             .as_array()
             .unwrap()
             .is_empty()
     );
-    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    assert_eq!(w.cloud.lock().unwrap().len(), 2);
     assert!(w.local.lock().unwrap().is_empty());
+}
+
+/// L'accord ne couvre pas un contenu non fiable lu après lui, et un agent
+/// ne peut pas poser la question lui-même.
+#[test]
+fn the_cloud_consent_is_asked_again_for_untrusted_content() {
+    let w = world();
+    let mut core = core(&w, false);
+    let t = task(&mut core);
+    let forged = call(
+        &mut core,
+        json!({"method": "request_capability", "params": {"component": AGENT, "task": t,
+               "capability": "model:cloud:private", "reason": "please"}}),
+    );
+    assert_eq!(forged["status"], "denied", "{forged}");
+    list(&mut core, t, "~/Notes");
+    let r = invoke(&mut core, t, "1");
+    call(
+        &mut core,
+        json!({"method": "resolve", "params": {"request": r["request"], "decision": "once"}}),
+    );
+    assert_eq!(invoke(&mut core, t, "1")["status"], "done");
+    list(&mut core, t, "~/Downloads");
+    let r = invoke(&mut core, t, "2");
+    assert_eq!(r["status"], "pending", "{r}");
+    call(
+        &mut core,
+        json!({"method": "resolve", "params": {"request": r["request"], "decision": "once"}}),
+    );
+    assert_eq!(invoke(&mut core, t, "2")["status"], "done");
+    assert_eq!(w.cloud.lock().unwrap().len(), 2);
 }
 
 /// La page Réglages : passer au nuage suffit (pas de règle à écrire), une

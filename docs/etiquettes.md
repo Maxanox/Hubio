@@ -113,8 +113,7 @@ L'agent demande un palier, jamais un lieu. Le cœur choisit le lieu :
 | `prefer = "cloud"`, `model:cloud:invoke` déclarée (et pas refusée par une règle), tâche non privée | nuage |
 | Tâche `untrusted` non privée, nuage préféré | local s'il existe, sinon nuage |
 | Tâche `private` | local |
-| Tâche `private`, pas de modèle local (`local = false`) | refusé : l'utilisateur peut lever `private` |
-| Tâche `private` et `untrusted`, pas de modèle local | refusé, sans demande |
+| Tâche `private` (et peut-être `untrusted`), pas de modèle local (`local = false`) | carte « Send this task to the cloud model » (`model:cloud:private`, demandée par le cœur seul) : oui → nuage pour cette tâche, son réveil et les suites écrites par l'utilisateur ; non → refusé, sans redemander. Un contenu non fiable lu après le oui fait redemander. |
 | Tâche `private`, réglage « Keep private tasks on this machine » désactivé (`private_local = false`) | comme une tâche non privée (le reste des étiquettes s'applique) |
 
 `private_local` (page Réglages, ou `[models]` dans `policy.toml`) est activé par

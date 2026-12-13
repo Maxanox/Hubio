@@ -203,6 +203,12 @@ pub enum Event {
         request: RequestId,
         reason: String,
     },
+    /// L'appel attend l'accord de l'utilisateur (demande `request`) : la
+    /// même op se refait quand elle est résolue.
+    ModelPending {
+        op: String,
+        request: RequestId,
+    },
     ToolSettled {
         op: String,
         state: ToolState,
@@ -566,6 +572,16 @@ impl Loop {
                 }
                 let retry = self.invoke();
                 self.denied(request, &reason, retry)
+            }
+            Event::ModelPending { op, request } => {
+                let retry = if self.state == State::Compacting && op == self.compact_op() {
+                    self.compaction_request()
+                } else if self.state == State::Thinking && op == self.op(0) {
+                    self.invoke()
+                } else {
+                    return Vec::new();
+                };
+                self.suspend(Waiting::Approval, Some(request), retry)
             }
             Event::ToolSettled { op, state } => self.on_tool(op, state),
         }
@@ -1260,6 +1276,23 @@ mod tests {
                 labels: Labels::default(),
             },
         }
+    }
+
+    #[test]
+    fn a_model_call_waiting_for_approval_is_redone_once_resolved() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let e = l.step(Event::ModelPending {
+            op: "7.1.0".into(),
+            request: 9,
+        });
+        assert!(matches!(&e[0], Effect::Wait), "{e:?}");
+        assert!(l.step(Event::Resolved { request: 8 }).is_empty());
+        let e = l.step(Event::Resolved { request: 9 });
+        assert!(
+            matches!(&e[0], Effect::InvokeModel(r) if r.op == "7.1.0"),
+            "{e:?}"
+        );
     }
 
     #[test]

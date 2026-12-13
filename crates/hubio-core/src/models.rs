@@ -35,7 +35,7 @@ use crate::core::{Core, Step, budget_reason};
 use crate::journal::blob_ref;
 use crate::labels;
 use crate::policy::Decision;
-use crate::protocol::{Response, TaskEvent, TaskId};
+use crate::protocol::{Labels, RequestState, Response, TaskEvent, TaskId};
 
 /// Délai d'un appel de modèle par défaut.
 pub const DEFAULT_TIMEOUT_MS: u32 = 120_000;
@@ -159,6 +159,61 @@ impl Core {
         self.models.timeout_ms = timeout.as_millis().clamp(1, u32::MAX.into()) as u32;
     }
 
+    /// La carte « Send to the cloud? » d'une tâche privée sans modèle local :
+    /// une demande en attente (une seule par tâche), que la boucle attend
+    /// avant de refaire la même op.
+    fn ask_cloud_consent(
+        &mut self,
+        component: &ComponentId,
+        task: TaskId,
+        op: &str,
+    ) -> anyhow::Result<Step> {
+        let capability: Capability = crate::core::CLOUD_PRIVATE.parse()?;
+        if let Some(request) = self.requests.iter().find_map(|(id, (p, state))| {
+            (p.task == task
+                && p.capability == capability
+                && matches!(state, RequestState::Pending { .. }))
+            .then_some(*id)
+        }) {
+            return reply(ModelState::Pending {
+                request,
+                reason: "waiting for your answer: send this task to the cloud?".into(),
+            });
+        }
+        let t = self.task(task)?;
+        let read = match (&t.untrusted_from, t.labels.untrusted) {
+            (Some(from), true) => format!("your private files and untrusted content ({from})"),
+            (None, true) => "your private files and untrusted content".to_owned(),
+            _ => "your private files".to_owned(),
+        };
+        let reason = format!(
+            "This task read {read} and there is no local model: send it to the cloud model \
+             chosen in Settings to continue? Only for this task."
+        );
+        let request = self.next_request;
+        let state = RequestState::Pending {
+            request,
+            reason: "private task without a local model".into(),
+        };
+        let hash = self.journal.put_blob(&reason)?;
+        self.emit(
+            task,
+            "capability_requested",
+            json!({"request": request, "component": component, "capability": capability,
+                   "reason": blob_ref(&hash), "state": state}),
+        )?;
+        self.audit(
+            component.as_str(),
+            json!({"type": "capability_requested", "request": request, "task": task, "op": op,
+                   "capability": capability, "reason": reason}),
+        )?;
+        self.audit(
+            "core",
+            json!({"type": "decision", "request": request, "decision": "ask", "why": "private task without a local model"}),
+        )?;
+        reply(ModelState::Pending { request, reason })
+    }
+
     pub(crate) fn invoke_model(
         &mut self,
         component: &ComponentId,
@@ -234,14 +289,49 @@ impl Core {
         let cloud: Capability = "model:cloud:invoke".parse()?;
         let cloud_allowed =
             Self::evaluate_unlabeled(&self.policy, manifest, t, &cloud).decision == Decision::Allow;
+        // L'utilisateur a laissé cette tâche privée aller dans le nuage
+        // (carte « Send to the cloud? ») : « privé » ne compte plus pour le
+        // lieu ni pour durcir l'appel ; « non fiable » reste.
+        // L'accord ne vaut que sans modèle local (sinon le local sert la
+        // tâche privée, comme sans accord) et pour ce qu'il couvrait : du
+        // contenu non fiable lu après redemande.
+        let consent = t.cloud_consent == Some(true)
+            && !self.policy.models.local
+            && (!t.labels.untrusted || t.cloud_consent_untrusted);
+        let reask = t.cloud_consent == Some(true) && !consent && !self.policy.models.local;
+        let task_labels = if consent {
+            Labels {
+                private: false,
+                ..t.labels
+            }
+        } else {
+            t.labels
+        };
         let location = match labels::route(
-            t.labels,
+            task_labels,
             self.policy.models,
             cloud_allowed,
             t.model_location,
         ) {
             Ok(location) => location,
+            // Privée, sans modèle local, mais le nuage lui serait permis :
+            // l'utilisateur décide, une fois pour la tâche (décision de
+            // Maxence, 2026-12-13). Un refus ne se redemande pas.
+            Err(_)
+                if (t.cloud_consent.is_none() || reask)
+                    && cloud_allowed
+                    && !self.policy.models.local
+                    && t.labels.private =>
+            {
+                return self.ask_cloud_consent(component, task, &op);
+            }
             Err(reason) => {
+                let reason = if t.cloud_consent == Some(false) {
+                    "you chose to keep this private task off the cloud, and there is no local model"
+                        .to_owned()
+                } else {
+                    reason
+                };
                 self.audit(
                     component.as_str(),
                     json!({"type": "model_denied", "task": task, "op": op, "labels": t.labels, "reason": reason}),
@@ -253,7 +343,7 @@ impl Core {
         let mut capability: Capability = format!("model:{}:invoke", location.as_str()).parse()?;
         // Les étiquettes durcissent l'appel ; « privé » ne compte pas si
         // l'utilisateur laisse les tâches privées aller dans le nuage.
-        let model_labels = labels::for_models(t.labels, self.policy.models);
+        let model_labels = labels::for_models(task_labels, self.policy.models);
         let evaluate = |capability: &Capability| {
             labels::harden(
                 model_labels,

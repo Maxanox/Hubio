@@ -314,6 +314,12 @@ pub enum ModelState {
     Failed {
         error: ModelError,
     },
+    /// En attente de l'accord de l'utilisateur (demande `request`) : la même
+    /// op se refait une fois la demande résolue.
+    Pending {
+        request: RequestId,
+        reason: String,
+    },
 }
 
 /// Un modèle que `hubio-modeld` sait servir.

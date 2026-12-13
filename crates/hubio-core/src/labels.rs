@@ -23,7 +23,9 @@
 //!   3. tâche `untrusted` : `delete`, `exec`, `delegate` sont refusés ;
 //!   4. tâche `private` **et** `untrusted` : toute sortie de la machine est
 //!      refusée, sans demande (c'est la combinaison de l'exfiltration).
-//! - **Routage** du modèle ([`route`]) : une tâche `private` reste en local.
+//! - **Routage** du modèle ([`route`]) : une tâche `private` reste en local ;
+//!   sans modèle local, le cœur demande à l'utilisateur s'il l'envoie dans
+//!   le nuage (carte `model:cloud:private`, voir `models.rs`).
 
 use std::collections::BTreeMap;
 
@@ -293,7 +295,8 @@ pub fn for_models(labels: Labels, prefs: ModelPolicy) -> Labels {
 ///
 /// Le lieu ne change que dans un sens : nuage → local quand `private`
 /// apparaît. Une tâche `private` sans modèle local ne peut rien appeler
-/// tant que l'utilisateur n'a pas levé l'étiquette : `Err(raison)`.
+/// tant que l'utilisateur n'a pas levé l'étiquette ou accepté la carte du
+/// cœur (qui appelle alors `route` sans `private`) : `Err(raison)`.
 pub fn route(
     labels: Labels,
     prefs: ModelPolicy,

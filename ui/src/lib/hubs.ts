@@ -308,6 +308,8 @@ export function proposal(p: PendingRequest): string {
 		case 'component_disable':
 			return 'Turn off a component';
 		default:
+			// Une tâche privée sans modèle local : l'envoyer dans le nuage ?
+			if (!p.tool && p.capability === 'model:cloud:private') return 'Send this task to the cloud model';
 			return p.reason;
 	}
 }

@@ -117,6 +117,10 @@
 	}
 
 	/** Une navigation ferme le modal sans ramener l'app qu'il avait cachée. */
+	/** Le membre d'une clé « in:<hub>:… » : une app porte « |<chemin> » après
+	 *  son id ; une note ou un fichier est son chemin entier (même avec « | »). */
+	const membreDe = (cle: string) => (cle.startsWith('app:') ? cle.split('|')[0] : cle);
+
 	function partir(chemin: string) {
 		session.fermerSansRetour();
 		goto(chemin);
@@ -323,7 +327,7 @@
 						'?id=' +
 						encodeURIComponent(r.id ?? '') +
 						'&member=' +
-						encodeURIComponent(r.cle.slice(`in:${r.id}:`.length).split('|')[0])
+						encodeURIComponent(membreDe(r.cle.slice(`in:${r.id}:`.length)))
 				);
 			case 'app': {
 				if (r.cle.startsWith('here:')) {

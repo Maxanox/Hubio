@@ -228,7 +228,9 @@
 			const voulu = parametres().get('member');
 			if (voulu && voulu !== membreDemande) {
 				membreDemande = voulu;
-				if (h.members.some((m) => memberKey(m) === voulu)) choisir({ kind: 'member', key: voulu });
+				// Une note étiquetée par le hub n'est pas un membre, mais s'ouvre pareil.
+				if ([...h.members, ...tagged(h)].some((m) => memberKey(m) === voulu))
+					choisir({ kind: 'member', key: voulu });
 			}
 			if (change('tasks', t)) tasks = t;
 			if (change('pending', p)) pending = p;

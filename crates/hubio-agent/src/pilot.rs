@@ -101,6 +101,7 @@ impl<P: Port> Pilot<'_, P> {
                 request,
                 reason,
             },
+            ModelState::Pending { request, .. } => Event::ModelPending { op, request },
         })
     }
 
