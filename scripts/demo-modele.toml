@@ -7,6 +7,61 @@
 #   llama-server -m modele.gguf --jinja --port 8080 &
 #   HUBIO_MODEL=http://127.0.0.1:8080 scripts/demo.sh
 
+# Hubio sur le Home (org.hubio.home), lancé par le cœur quand la journée
+# change, quand un thread attend ou finit, ou par « Arrange now » : il lit
+# le Home, écrit un brief (sans fait inventé : le modèle simulé n'en voit
+# aucun) et ne déplace rien. Sa demande commence toujours par « Refresh the
+# user's Home ».
+[[reply]]
+for_tool = "home_arrange"
+step = 0
+when = ["refresh the user's home"]
+text = ""
+[[reply.tool_call]]
+name = "home_get"
+arguments = '{}'
+
+[[reply]]
+for_tool = "home_arrange"
+step = 1
+when = ["refresh the user's home"]
+text = ""
+[[reply.tool_call]]
+name = "home_brief"
+arguments = '{"headline": "Your Home is up to date.", "subline": "Written by the demo\u2019s simulated model, which sees no facts.", "points": []}'
+
+[[reply]]
+for_tool = "home_arrange"
+step = 2
+when = ["refresh the user's home"]
+text = "Wrote the brief; the blocks already suit the moment."
+
+# Hubio, à la demande (« update the brief », « met à jour le brief ») : il
+# le fait lui-même avec ses outils du Home, sans lancer de thread.
+[[reply]]
+for_tool = "task_delegate"
+step = 0
+when = ["brief"]
+text = ""
+[[reply.tool_call]]
+name = "home_get"
+arguments = '{}'
+
+[[reply]]
+for_tool = "task_delegate"
+step = 1
+when = ["brief"]
+text = ""
+[[reply.tool_call]]
+name = "home_brief"
+arguments = '{"headline": "Your Home is up to date.", "subline": "Written by the demo\u2019s simulated model, which sees no facts.", "points": []}'
+
+[[reply]]
+for_tool = "task_delegate"
+step = 2
+when = ["brief"]
+text = "I rewrote the brief on your Home (the demo's simulated model sees no facts, so it stays short)."
+
 # Hubio, l'agent natif (orchestrateur) : il ne sert que les requêtes qui
 # offrent task_delegate. Ses réponses sont « sans état » (step, when) : elles
 # dépendent de ce que l'utilisateur a demandé, et une conversation peut être

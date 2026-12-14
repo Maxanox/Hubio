@@ -544,6 +544,22 @@ avant le prototype ».
     un hub où il a rangé quelque chose, une app réécrite depuis restent en
     place, et le résultat dit à l'agent ce qui ne l'a pas été. Voir
     `docs/etiquettes.md`, « Annuler ».
+43. **Hubio arrange le Home et écrit son brief, de lui-même et à la
+    demande** (lot 3 du Home, maquettes v6 validées le 2026-12-11). Le cœur
+    lance un passage quand la journée change (matin, après-midi, soir,
+    nuit), quand un thread attend l'utilisateur ou finit (au plus toutes
+    les 20 minutes), et sur « Arrange now » ; 12 par jour au plus. Un
+    passage est une tâche de `org.hubio.home`, un Hubio réduit au Home
+    (`home:*` et le modèle seulement), marquée `purpose: "home"` et cachée
+    des threads ; à la demande, Hubio lui-même a les mêmes outils
+    (`home_get`, `home_arrange`, `home_brief`). Le réglage « Let Hubio
+    arrange my Home » est l'accord (politique : `home:…` autorisé) ; le
+    cœur vérifie les sous-réglages pour un passage de lui-même, et toujours
+    les épingles. Chaque arrangement s'annonce avec Undo / Keep / Don't do
+    this again (défait et met les blocs hors de portée) ; tout se défait
+    aussi par `changes_undo`. `home_get` ne donne pas ce que l'utilisateur
+    ouvre (`recent_uses` reste à lui) : les habitudes attendent la mémoire.
+    Voir `docs/home.md`.
 
 ## Choix faits en posant le squelette
 

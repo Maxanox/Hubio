@@ -4,8 +4,8 @@
 //!
 //! Un changement défaisable est un `tool_returned` qui porte une entrée
 //! d'annulation ([`UndoEntry`]) : fichier créé ou déplacé (défait par
-//! `hubio-tools`), app générée créée, hub créé, changé ou rempli (défaits
-//! ici, par le cœur).
+//! `hubio-tools`), app générée créée, hub créé, changé ou rempli, Home
+//! arrangé ou brief écrit (défaits ici, par le cœur).
 //!
 //! Ce qu'un agent peut défaire : les changements de son thread (tous ses
 //! tours) ; pour Hubio, ceux de ses réponses récentes et des threads qu'il a
@@ -149,6 +149,9 @@ impl Core {
                 }
                 format!("{} the hub “{}”", what.join(" and "), self.hub_name(hub))
             }
+            UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
+                Core::describe_home_change(entry).unwrap_or_default()
+            }
         }
     }
 
@@ -157,6 +160,9 @@ impl Core {
     /// `by_agent` : c'est un agent qui défait (pas l'utilisateur).
     fn undo_blocked(&self, change: &Change, entry: &UndoEntry, by_agent: bool) -> Option<String> {
         match entry {
+            UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
+                self.home_undo_blocked(entry)
+            }
             UndoEntry::Remove { path } if by_agent => {
                 let ctx = self.broker.ctx.as_ref()?;
                 hubio_tools::changed_since(ctx, entry, change.ts_ms).then(|| {
@@ -353,6 +359,9 @@ impl Core {
                 self.hub(hub)?;
                 self.restore_hub(actor, hub, name.clone(), description.clone(), *archived)?;
                 Ok(format!("hub “{}” put back as it was", self.hub_name(hub)))
+            }
+            UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
+                self.home_undo(entry)
             }
             UndoEntry::MoveBack { .. } | UndoEntry::Remove { .. } => {
                 anyhow::bail!("a change to files is undone by hubio-tools")

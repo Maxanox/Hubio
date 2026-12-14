@@ -21,7 +21,7 @@
 # il ne peut pas l'ouvrir : il le confie à un thread (docs/catalogue.md).
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.9.0"
+version = "0.10.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -42,6 +42,12 @@ capabilities = [
   "os:*:read",
   "os:*:open",
   "fs:~:read",
+  # Le Home : le lire, l'arranger et écrire son brief quand l'utilisateur
+  # le lui demande (outils home_*). Ses passages de lui-même sur le Home
+  # sont ceux de l'agent org.hubio.home.
+  "home:main:read",
+  "home:layout:update",
+  "home:brief:write",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.
@@ -55,7 +61,8 @@ tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agen
          "component_list", "component_enable", "component_disable", "component_install",
          "component_delete", "hub_list", "hub_get", "hub_create", "hub_update",
          "hub_add", "hub_remove", "hub_attach_task",
-         "os_search", "os_related", "os_open", "os_timeline"]
+         "os_search", "os_related", "os_open", "os_timeline",
+         "home_get", "home_arrange", "home_brief"]
 plan = "never"
 
 [agent.limits]

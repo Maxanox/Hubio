@@ -31,6 +31,7 @@ pub mod app;
 pub mod ask;
 pub mod component;
 mod fs;
+pub mod home;
 pub mod hub;
 pub mod os;
 pub mod plan;
@@ -98,6 +99,21 @@ pub enum UndoEntry {
         to_description: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to_archived: Option<bool>,
+    },
+    /// Rendre au Home l'arrangement d'avant `home_arrange` (`blocks` :
+    /// `None` pour l'arrangement par défaut). `to_ms` : l'heure du
+    /// changement ; si le Home a été arrangé depuis, rien n'est rendu.
+    HomeLayoutRestore {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blocks: Option<Value>,
+        arranged_by: String,
+        to_ms: u64,
+    },
+    /// Rendre au Home le brief d'avant `home_brief` (`None` : pas de brief).
+    HomeBriefRestore {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brief: Option<Value>,
+        to_ms: u64,
     },
 }
 
@@ -287,6 +303,9 @@ impl Registry {
         registry.add(Arc::new(hub::HubAdd));
         registry.add(Arc::new(hub::HubRemove));
         registry.add(Arc::new(hub::HubAttachTask));
+        registry.add(Arc::new(home::HomeGet));
+        registry.add(Arc::new(home::HomeArrange));
+        registry.add(Arc::new(home::HomeBrief));
         registry.add(Arc::new(os::OsSearch));
         registry.add(Arc::new(os::OsRelated));
         registry.add(Arc::new(os::OsOpen));
