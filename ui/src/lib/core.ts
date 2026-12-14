@@ -376,6 +376,8 @@ export interface CloudStatus {
 export interface InterfacePreferences {
   /** Couper les déplacements animés (voir #lib/mouvement.js). */
   reduce_motion: boolean;
+  /** Le moteur des recherches Web lancées par l'utilisateur (Super+T). */
+  web_search: "duckduckgo" | "google" | "bing" | "brave" | "ecosia";
 }
 
 /** Les garde-fous des agents (Settings › Limits), 0 = pas de limite. */

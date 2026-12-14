@@ -8,7 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { core, type AuditEntry, type CloudProvider, type Limits, type Memories, type Memory, type MemorySettings, type ModelPreferences, type Settings } from '#lib';
+	import { core, type AuditEntry, type CloudProvider, type Limits, type Memories, type Memory, type MemorySettings, type ModelPreferences, type Settings, type InterfacePreferences } from '#lib';
 	import BrainIcon from '@lucide/svelte/icons/brain';
 	import PageBar from '#lib/components/PageBar.svelte';
 	import Audit from '#lib/components/Audit.svelte';
@@ -26,6 +26,7 @@
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import { reduireMouvement } from '#lib/mouvement.js';
 	import SafetySettings from '#lib/components/SafetySettings.svelte';
+	import { MOTEURS } from '#lib/components/modal/recherche.js';
 
 	const SECTIONS = [
 		['modeles', 'Models', CpuIcon],
@@ -80,8 +81,20 @@
 		reduireMouvement(voulu);
 		erreur = '';
 		try {
-			const s = await core.setSettings({ interface: { reduce_motion: voulu } });
+			const s = await core.setSettings({ interface: { web_search: moteur, reduce_motion: voulu } });
 			settings = s;
+		} catch (e) {
+			erreur = String(e);
+		}
+	}
+
+	// Le moteur des recherches Web (Super+T) : appliqué dès le clic.
+	let moteur = $state<InterfacePreferences['web_search']>('duckduckgo');
+	async function choisirMoteur(m: InterfacePreferences['web_search']) {
+		moteur = m;
+		erreur = '';
+		try {
+			settings = await core.setSettings({ interface: { reduce_motion: mouvementReduit, web_search: m } });
 		} catch (e) {
 			erreur = String(e);
 		}
@@ -193,6 +206,7 @@
 		}
 		prefs = { ...s.models };
 		mouvementReduit = s.interface?.reduce_motion ?? false;
+		moteur = s.interface?.web_search ?? 'duckduckgo';
 		fournisseur = s.cloud?.provider ?? '';
 		modele = s.cloud?.model ?? '';
 		const p = s.cloud?.providers.find((f) => f.id === s.cloud?.provider);
@@ -798,7 +812,7 @@
 				{:else if section === 'interface'}
 					<header>
 						<h1 class="hb-title">Interface</h1>
-						<p class="hb-text">How Hubio moves on screen.</p>
+						<p class="hb-text">How Hubio moves on screen, and searches the Web.</p>
 					</header>
 					<section class="flex flex-col gap-3">
 						<h2 class="hb-label">Motion</h2>
@@ -818,6 +832,29 @@
 								{#if mouvementReduit}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 							</span>
 						</button>
+					</section>
+					<section class="flex flex-col gap-3">
+						<h2 class="hb-label">Web search</h2>
+						{#each Object.entries(MOTEURS) as [id, m] (id)}
+							{@const coche = moteur === id}
+							<button
+								type="button"
+								class={['tuile', coche && 'coche']}
+								aria-pressed={coche}
+								onclick={() => choisirMoteur(id as InterfacePreferences['web_search'])}
+							>
+								<span class="min-w-0 flex-1">
+									<span class="tuile-titre">{m.nom}</span>
+								</span>
+								<span class="case">
+									{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+								</span>
+							</button>
+						{/each}
+						<p class="hb-hint">
+							Super+T searches the Web with it, and so does “Search the Web” in Super+K. The results open over what
+							you were doing.
+						</p>
 					</section>
 				{:else}
 					<header>

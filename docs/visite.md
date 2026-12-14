@@ -19,7 +19,15 @@ app », l'accord des agents, la recherche et le lecteur sont les lots suivants.
 - Une adresse tapée dans **Super+K** (`google.com`, `www.lisboacard.org/prices`,
   `https://…`) propose en premier « Visit <site> » (groupe « On the Web ») :
   Entrée ouvre la visite. Un mot seul ou un nom de fichier (`notes.md`)
-  n'est pas une adresse.
+  n'est pas une adresse. Pour tout autre texte, « Search the Web » arrive
+  en dernier.
+- **Super+T** (Ctrl+Alt+T) cherche sur le Web, comme la recherche rapide
+  d'un navigateur : une adresse propose « Visit <site> » (et l'app Web du
+  site si elle est installée), le reste se cherche avec le moteur de
+  Settings › Interface (DuckDuckGo par défaut ; Google, Bing, Brave Search,
+  Ecosia), la page des résultats s'ouvrant en visite. C'est l'utilisateur
+  qui lance la recherche : même règle qu'un lien qu'il ouvre (boîte
+  jetable, sans approbation). Tab pose la question à Hubio.
 - **Demandé à Hubio** (« open google ») : il répond par un lien vers la
   page, et c'est le clic de l'utilisateur qui l'ouvre en visite. Hubio
   n'ouvre jamais une page lui-même (voir plus bas), et il sait qu'il n'y a

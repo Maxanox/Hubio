@@ -1,7 +1,9 @@
 <script lang="ts">
-	// Hubio par-dessus tout (Super+K, ou le bouton de la barre) : le même
-	// partout, monté une fois par le layout. À gauche, la recherche (ouvrir vite
-	// un hub, une app, une note) ou la conversation avec Hubio ; à droite, la
+	// Hubio par-dessus tout, le même partout, monté une fois par le layout.
+	// Trois portes : Super+K cherche partout (ouvrir vite un hub, une app, une
+	// note), Super+J ouvre la conversation avec Hubio, Super+T cherche sur le
+	// Web (la page s'ouvre en visite, docs/visite.md). Le même raccourci une
+	// seconde fois ferme ; un autre passe à sa vue. À droite, la
 	// carte des threads, qui devient le chat d'un thread quand on en ouvre un
 	// (une poignée entre les deux partage la largeur). Ce qui touche la page à
 	// l'écran (session.ici, #lib/ici) passe devant : « Here · … », et les
@@ -13,7 +15,7 @@
 	import { core, shell, type AppInfo, type OsItem, type RecentUse, type SearchHit } from '#lib';
 	import { hubs, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
-	import { session, enFile } from '#lib/session.svelte.js';
+	import { session, enFile, type VueModal } from '#lib/session.svelte.js';
 	import { lireCommande } from '#lib/commandes.js';
 	import { mentions, encoder } from '#lib/mentions.js';
 	import { autogrow } from '#lib/autogrow.js';
@@ -26,7 +28,7 @@
 	import { fenetres } from '#lib/flottantes.svelte.js';
 	import ThreadDetail from '../home/ThreadDetail.svelte';
 	import PastillesContexte from './PastillesContexte.svelte';
-	import { grouper, decouper, PAGES, type Resultat } from './recherche.js';
+	import { grouper, grouperWeb, decouper, PAGES, MOTEURS, type Moteur, type Resultat } from './recherche.js';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -39,7 +41,7 @@
 
 	// ---- Ouvrir, fermer ------------------------------------------------------
 
-	let mode = $state<'search' | 'chat'>('search');
+	let mode = $state<VueModal>('search');
 	let requete = $state('');
 	let sel = $state(0);
 	/** Le thread ouvert dans la carte de droite. */
@@ -73,7 +75,13 @@
 			thread = session.threadDemande;
 			session.threadDemande = null;
 		}
-		mode = enCours || pourEcrire ? 'chat' : 'search';
+		// La vue du raccourci (Super+K, J ou T) ; sinon la conversation si
+		// Hubio y travaille. Super+J ouvre la conversation de là où l'on est :
+		// aujourd'hui la même partout (décision 31) ; si chaque hub a un jour
+		// la sienne (thread « coordinateur par hub »), c'est elle qu'il ouvrira.
+		const vue = session.vueDemandee;
+		session.vueDemandee = null;
+		mode = pourEcrire ? 'chat' : (vue ?? (enCours ? 'chat' : 'search'));
 		pourEcrire = false;
 		requete = '';
 		sel = 0;
@@ -145,18 +153,31 @@
 		}
 	}
 
-	async function basculer() {
-		if (!session.modal) return session.ouvrirModal();
-		// Super+K remet le modal devant au lieu de fermer un modal qu'on ne voit pas.
-		if (await recacher()) return;
+	/** Passe à une autre vue sans fermer : ce qui est tapé dans la recherche
+	 *  suit (tapé dans Super+K, cherché sur le Web par Super+T). */
+	function changer(vue: VueModal) {
+		mode = vue;
+		sel = 0;
+		tick().then(() => champ?.focus());
+	}
+
+	async function basculer(vue: VueModal = 'search') {
+		if (!session.modal) return session.ouvrirModal(vue);
+		// Le raccourci remet le modal devant au lieu de fermer un modal qu'on ne voit pas.
+		if (await recacher()) return changer(vue);
+		if (mode !== vue) return changer(vue);
 		session.fermerModal();
 	}
 
+	/** La vue d'un raccourci tapé dans la page (hors du shell, ou si le
+	 *  shell ne l'a pas pris) : Super ou Ctrl+Alt avec K, J ou T. */
+	const VUES: Record<string, VueModal> = { k: 'search', j: 'chat', t: 'web' };
+
 	function clavierGlobal(e: KeyboardEvent) {
-		const k = e.key.toLowerCase() === 'k';
-		if (k && (e.metaKey || (e.ctrlKey && e.altKey))) {
+		const vue = VUES[e.key.toLowerCase()] ?? VUES[e.code.replace(/^Key/, '').toLowerCase()];
+		if (vue && (e.metaKey || (e.ctrlKey && e.altKey))) {
 			e.preventDefault();
-			basculer();
+			basculer(vue);
 			return;
 		}
 		if (e.key === 'Escape' && session.modal) {
@@ -166,9 +187,10 @@
 	}
 
 	onMount(() => {
-		// Le shell appelle ceci à Super+K, même quand une app a le clavier.
-		const w = window as unknown as { __hubioAsk?: () => void };
-		w.__hubioAsk = basculer;
+		// Le shell appelle ceci à Super+K, J ou T (avec la vue), même quand une
+		// app a le clavier.
+		const w = window as unknown as { __hubioAsk?: (vue?: VueModal) => void };
+		w.__hubioAsk = (vue) => basculer(vue === 'chat' || vue === 'web' ? vue : 'search');
 		session.recacher = recacher;
 		// « Écrire à Hubio » depuis une page (le texte est déjà dans le brouillon).
 		session.focus = () => {
@@ -239,7 +261,17 @@
 		);
 		core.listApps().then((a) => (apps = memo.apps = a), () => {});
 		core.recentUses(12).then((r) => (recents = r), () => {});
+		core.getSettings().then(
+			(s) => {
+				const m = s.interface?.web_search;
+				if (m && m in MOTEURS) moteur = m;
+			},
+			() => {}
+		);
 	}
+
+	/** Le moteur des recherches Web (Settings › Interface). */
+	let moteur = $state<Moteur>('duckduckgo');
 
 	const attentes = $derived.by(() => {
 		const parHub: Record<string, number> = {};
@@ -251,7 +283,9 @@
 	});
 
 	const groupes = $derived(
-		grouper({
+		mode === 'web'
+			? grouperWeb({ requete, apps, moteur })
+			: grouper({
 			requete,
 			ici: session.ici,
 			hubs: listeHubs,
@@ -263,7 +297,8 @@
 			// La dernière demande de l'utilisateur : un réveil par un thread n'en est pas une.
 			derniere: session.exchanges.findLast((e) => !e.wake)?.task.description,
 			attentes,
-			agent: session.nom
+			agent: session.nom,
+			moteur
 		})
 	);
 	const demander: Resultat = $derived({
@@ -285,7 +320,10 @@
 		selBougee = false;
 	});
 	$effect(() => {
-		const avecResultats = !!requete.trim() && choix.length > 1;
+		// Dans Super+K, « Search the Web » (en dernier) ne prend pas Entrée à
+		// Hubio : sans autre résultat, Entrée lui pose la question.
+		const avecResultats =
+			!!requete.trim() && choix.slice(1).some((r) => mode === 'web' || !r.cle.startsWith('search:'));
 		if (!untrack(() => selBougee)) sel = avecResultats ? 1 : 0;
 	});
 
@@ -349,10 +387,11 @@
 				thread = Number(r.cle.slice(7));
 				return;
 			case 'web':
-				// La visite passe par-dessus l'endroit d'où l'on venait : le
+				// « visit:<adresse> » ou « search:<page des résultats> ». La
+				// visite passe par-dessus l'endroit d'où l'on venait : le
 				// modal, qui la cacherait, se ferme.
 				session.fermerModal();
-				return void fenetres.visiter(r.cle.slice(6)).catch(() => {});
+				return void fenetres.visiter(r.cle.slice(r.cle.indexOf(':') + 1)).catch(() => {});
 		}
 	}
 
@@ -507,7 +546,7 @@
 		window.addEventListener('pointercancel', lache);
 	}
 
-	const grand = $derived(mode === 'chat' || thread !== null);
+	const grand = $derived(mode === 'chat' || (mode === 'search' && thread !== null));
 	const iconePage = { settings: SettingsIcon } as Record<string, typeof SettingsIcon>;
 </script>
 
@@ -515,7 +554,7 @@
 
 {#if session.modal}
 	<div class="voile hb-scrim-in" role="presentation" onclick={() => session.fermerModal()}></div>
-	<div class={['duo hb-rise-in', grand && 'grand', tire && 'tire', tacheOuverte && 'paire']} bind:this={duo} role="dialog" aria-label="Hubio">
+	<div class={['duo hb-rise-in', grand && 'grand', tire && 'tire', tacheOuverte && mode !== 'web' && 'paire', mode === 'web' && 'web']} bind:this={duo} role="dialog" aria-label="Hubio">
 		<section class="modal">
 			{#if mode === 'chat'}
 				<header class="entete">
@@ -621,16 +660,24 @@
 							</span>
 						</button>
 					{:else}
-						<p class="vide">Type to search your hubs, apps and notes, or to ask Hubio.</p>
+						{#if mode === 'web'}
+							<p class="vide">Search the Web with {MOTEURS[moteur].nom}, or type an address. The page opens over what you were doing.</p>
+						{:else}
+							<p class="vide">Type to search your hubs, apps and notes, or to ask Hubio.</p>
+						{/if}
 					{/each}
 				</div>
 				<form class={['hb-float-input', saisie && 'focus']} onsubmit={(e) => e.preventDefault()}>
-					<HubioMark />
+					{#if mode === 'web'}
+						<span class="globe"><GlobeIcon class="size-4" color={ink.muted} data-n={n()} /></span>
+					{:else}
+						<HubioMark />
+					{/if}
 					<input
 						bind:this={champ}
 						bind:value={requete}
-						placeholder="Ask Hubio, or search hubs, apps, notes…"
-						aria-label="Ask Hubio or search"
+						placeholder={mode === 'web' ? 'Search the Web or type an address…' : 'Ask Hubio, or search hubs, apps, notes…'}
+						aria-label={mode === 'web' ? 'Search the Web' : 'Ask Hubio or search'}
 						autocomplete="off"
 						onkeydown={clavierRecherche}
 						onfocus={() => (saisie = true)}
@@ -641,7 +688,9 @@
 			{/if}
 		</section>
 
-		{#if tacheOuverte}
+		{#if mode === 'web'}
+			<!-- Chercher sur le Web : une barre seule, sans la carte des threads. -->
+		{:else if tacheOuverte}
 			<div class="poignee" role="separator" aria-orientation="vertical" aria-label="Resize" onpointerdown={tirer}><span></span></div>
 			<section class="carte chat" style:width="{largeur}px">
 				<ThreadDetail
@@ -728,6 +777,17 @@
 		bottom: 3.5rem;
 		max-height: none;
 		width: min(76rem, calc(100vw - 3rem));
+	}
+	/* Chercher sur le Web : une barre étroite, comme une barre d'adresse. */
+	.duo.web {
+		width: min(44rem, calc(100vw - 3rem));
+	}
+	.globe {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		width: 1.75rem;
 	}
 	.duo.tire {
 		cursor: col-resize;

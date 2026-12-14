@@ -58,6 +58,10 @@ function resumee(fil?: Thread): boolean {
 	);
 }
 
+/** Les vues du modal de Hubio : chercher partout (Super+K), la conversation
+ *  (Super+J), chercher sur le Web (Super+T). */
+export type VueModal = 'search' | 'chat' | 'web';
+
 class Session {
 	now = $state(new Date());
 	system: SystemInfo | null = $state(memo.system);
@@ -79,13 +83,18 @@ class Session {
 	/** Met le curseur dans le champ de la conversation (posé par elle quand elle est montée). */
 	focus: () => void = () => {};
 
-	/** Hubio (chat, recherche, threads) ouvert par-dessus tout (Super+K). */
+	/** Hubio (chat, recherche, threads) ouvert par-dessus tout : Super+K
+	 *  (chercher partout), Super+J (parler à Hubio), Super+T (le Web). */
 	modal = $state(false);
+	/** La vue sur laquelle ouvrir le modal (lue puis remise à null par lui) ;
+	 *  null : la recherche, ou la conversation si Hubio y travaille. */
+	vueDemandee: VueModal | null = null;
 	/** Ce que la page à l'écran donne comme contexte à Hubio (#lib/ici) ;
 	 *  null sur une page sans contexte (Home, galeries…). */
 	ici: Ici | null = $state(null);
-	/** Ouvre Hubio par-dessus tout : le raccourci Super+K, le bouton de la barre. */
-	ouvrirModal = () => {
+	/** Ouvre Hubio par-dessus tout : les raccourcis, les boutons de la barre. */
+	ouvrirModal = (vue?: VueModal) => {
+		this.vueDemandee = vue ?? null;
 		this.modal = true;
 	};
 	/** Le thread à ouvrir dans la carte de droite du modal (lu puis remis à null). */
