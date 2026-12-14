@@ -204,7 +204,7 @@
 			</button>
 		</div>
 	{/if}
-	<div class="defile" bind:this={defile}>
+	<div class={['defile', incruste && 'hb-chat-fil']} bind:this={defile}>
 		<header class="entete">
 			<AppIcon id={racine.agent ?? ''} kind="agent" size="sm" />
 			<div class="min-w-0 flex-1">
@@ -336,7 +336,7 @@
 	</div>
 
 	<form
-		class={incruste ? ['hb-float-input', saisie && 'focus'] : 'ecrire'}
+		class={incruste ? ['hb-float-input hb-chat-champ', saisie && 'focus'] : 'ecrire'}
 		onsubmit={(e) => {
 			e.preventDefault();
 			ecrire();
@@ -402,7 +402,8 @@
 		background: var(--hb-surface-hover);
 	}
 	.incruste .defile {
-		padding: 1rem 1.125rem;
+		/* Colonne de lecture centrée (.hb-chat-fil du thème). */
+		padding: 1rem max(1.125rem, calc((100% - var(--hb-chat-col)) / 2));
 	}
 	.defile {
 		flex: 1;
