@@ -16,6 +16,7 @@
 	import { session, enFile } from '#lib/session.svelte.js';
 	import { lireCommande } from '#lib/commandes.js';
 	import { mentions, encoder } from '#lib/mentions.js';
+	import { autogrow } from '#lib/autogrow.js';
 	import { ink } from '#lib/palette.js';
 	import { n } from '../hub/Block.svelte';
 	import Echange from '../Echange.svelte';
@@ -43,7 +44,7 @@
 	let sel = $state(0);
 	/** Le thread ouvert dans la carte de droite. */
 	let thread = $state<number | null>(null);
-	let champ: HTMLInputElement | undefined = $state();
+	let champ: HTMLInputElement | HTMLTextAreaElement | undefined = $state();
 	let inconnue = $state('');
 	/** L'app qui était devant : cachée le temps du modal, ramenée à la fermeture. */
 	let appCachee: number | null = null;
@@ -400,6 +401,13 @@
 		champ?.focus();
 	}
 
+	/** Entrée envoie, Maj+Entrée va à la ligne (le menu des mentions passe avant). */
+	function toucheChat(e: KeyboardEvent) {
+		if (e.key !== 'Enter' || e.shiftKey || e.defaultPrevented || e.isComposing) return;
+		e.preventDefault();
+		envoyer(session.brouillon);
+	}
+
 	let saisie = $state(false);
 	let fil: HTMLElement | undefined = $state();
 	/** Au-delà de cette distance du bas (pixels), on relit plus haut : la
@@ -550,17 +558,20 @@
 						envoyer(session.brouillon);
 					}}
 				>
-					<input
+					<textarea
 						bind:this={champ}
 						use:mentions
+						use:autogrow={{ value: session.brouillon }}
+						rows="1"
 						bind:value={session.brouillon}
 						placeholder={session.hubio ? 'Reply to Hubio…' : 'The native agent is not installed'}
 						aria-label="Message for Hubio"
 						autocomplete="off"
 						disabled={!session.hubio}
+						onkeydown={toucheChat}
 						onfocus={() => (saisie = true)}
 						onblur={() => (saisie = false)}
-					/>
+					></textarea>
 					{#if enCours && !session.brouillon.trim()}
 						<button type="button" class="send" aria-label="Stop the reply" title="Stop the reply" onclick={() => session.arreter(enCours.task.id)}>
 							<SquareIcon class="size-3.5" color={ink.onLight} fill={ink.onLight} data-n={n()} />

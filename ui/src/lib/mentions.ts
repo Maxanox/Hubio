@@ -7,7 +7,7 @@
 // Une mention ne donne aucun droit : c'est une référence. L'agent qui veut
 // lire l'objet passe par ses outils et par la politique, comme toujours.
 //
-//   <input use:mentions={{ extra: () => fichiersDuHub }} />
+//   <input use:mentions={{ extra: () => fichiersDuHub }} />  (ou un <textarea>)
 //
 // Le menu est posé dans le parent du champ (qui doit être positionné) et
 // dessiné par les classes `.hb-mention-*` du thème.
@@ -86,7 +86,7 @@ export interface MentionsOptions {
 
 const MAX = 8;
 
-export const mentions: Action<HTMLInputElement, MentionsOptions | undefined> = (champ, options) => {
+export const mentions: Action<HTMLInputElement | HTMLTextAreaElement, MentionsOptions | undefined> = (champ: HTMLInputElement | HTMLTextAreaElement, options) => {
 	let opts = options ?? {};
 	let menu: HTMLDivElement | undefined;
 	let propositions: Mentionnable[] = [];
@@ -191,7 +191,8 @@ export const mentions: Action<HTMLInputElement, MentionsOptions | undefined> = (
 		champ.setSelectionRange(place, place);
 	}
 
-	function touche(e: KeyboardEvent) {
+	function touche(ev: Event) {
+		const e = ev as KeyboardEvent;
 		if (!menu) return;
 		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
 			e.preventDefault();

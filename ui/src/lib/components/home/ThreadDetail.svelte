@@ -20,6 +20,7 @@
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import CornerDownRightIcon from '@lucide/svelte/icons/corner-down-right';
 	import { ink } from '#lib/palette.js';
+	import { autogrow } from '#lib/autogrow.js';
 
 	let {
 		task,
@@ -176,7 +177,7 @@
 	const demandeDe = (task: number) => session.tasks.find((t) => t.id === task)?.description ?? `Reply #${task}`;
 
 	function touche(e: KeyboardEvent) {
-		if (e.key === 'Enter' && !e.shiftKey) {
+		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
 			e.preventDefault();
 			ecrire();
 		}
@@ -343,6 +344,7 @@
 			rows="1"
 			placeholder={incruste ? `Reply to ${agentName(racine.agent) ?? 'this thread'}…` : 'Write to this thread…'}
 			bind:value={message}
+			use:autogrow={{ value: message }}
 			onkeydown={touche}
 			onfocus={() => (saisie = true)}
 			onblur={() => (saisie = false)}
@@ -423,7 +425,6 @@
 	}
 	.ecrire textarea {
 		min-height: 2.25rem;
-		max-height: 8rem;
 		resize: none;
 	}
 	.ecrire .hb-btn {
