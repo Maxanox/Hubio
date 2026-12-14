@@ -178,6 +178,17 @@ fn reply(state: ToolState) -> anyhow::Result<Step> {
     Ok(Step::Reply(Response::ok(state)))
 }
 
+/// Le nom d'un outil tel qu'on le montre : un nom inventé par le modèle
+/// peut être n'importe quoi (long, avec des espaces ou des balises).
+fn shown_tool_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+        .take(64)
+        .collect();
+    if clean.is_empty() { "?".into() } else { clean }
+}
+
 fn denied(reason: String) -> anyhow::Result<Step> {
     reply(ToolState::Denied { request: 0, reason })
 }
@@ -431,7 +442,70 @@ impl Core {
             .collect())
     }
 
+    /// Un appel d'outil d'un agent. Un appel refusé d'emblée (outil inconnu
+    /// ou absent de la tâche, arguments invalides) est gardé au journal et
+    /// à l'audit (`tool_rejected`) : sinon le fil n'en montre rien, et
+    /// « trop d'erreurs d'outils » tombait sans qu'on sache lesquelles.
     pub(crate) fn call_tool(
+        &mut self,
+        component: &ComponentId,
+        task: TaskId,
+        op: String,
+        name: String,
+        arguments: Value,
+        reason: String,
+    ) -> anyhow::Result<Step> {
+        let step = self.check_and_call_tool(
+            component,
+            task,
+            op.clone(),
+            name.clone(),
+            arguments.clone(),
+            reason,
+        )?;
+        if let Step::Reply(Response {
+            result: Some(result),
+            ..
+        }) = &step
+            && let Ok(ToolState::Invalid { message }) =
+                serde_json::from_value::<ToolState>(result.clone())
+        {
+            self.record_rejected(component, task, &op, &name, &arguments, &message)?;
+        }
+        Ok(step)
+    }
+
+    /// Garde un appel refusé d'emblée : le nom de l'outil vient du modèle
+    /// (il peut l'inventer), d'où un nom borné ; arguments et message en
+    /// blocs, comme ceux d'un appel normal.
+    fn record_rejected(
+        &mut self,
+        component: &ComponentId,
+        task: TaskId,
+        op: &str,
+        name: &str,
+        arguments: &Value,
+        message: &str,
+    ) -> anyhow::Result<()> {
+        if !self.tasks.contains_key(&task) {
+            return Ok(());
+        }
+        let tool = shown_tool_name(name);
+        let args_blob = self.journal.put_blob(&arguments.to_string())?;
+        let message_blob = self.journal.put_blob(message)?;
+        self.emit(
+            task,
+            "tool_rejected",
+            json!({"op": op, "tool": tool, "arguments": blob_ref(&args_blob), "message": blob_ref(&message_blob)}),
+        )?;
+        let short: String = message.chars().take(300).collect();
+        self.audit(
+            component.as_str(),
+            json!({"type": "tool_rejected", "task": task, "tool": tool, "message": short}),
+        )
+    }
+
+    fn check_and_call_tool(
         &mut self,
         component: &ComponentId,
         task: TaskId,
@@ -505,6 +579,16 @@ impl Core {
         );
 
         // Contrôles qui font foi : outil connu et disponible, arguments.
+        // Un outil inconnu (inventé par le modèle : `web_search`…) : la
+        // liste donnée est celle de la tâche, pas tout le registre.
+        if self.broker.registry.get(&name).is_none() {
+            return reply(ToolState::Invalid {
+                message: format!(
+                    "unknown tool: {name}; available tools: {}",
+                    tools.join(", ")
+                ),
+            });
+        }
         if let Err(message) = self.broker.registry.validate(&name, &arguments) {
             return reply(ToolState::Invalid { message });
         }
@@ -1734,6 +1818,76 @@ mod tests {
 
     fn move_a() -> Value {
         json!({"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"})
+    }
+
+    /// Un outil inventé par le modèle (`web_search`) est refusé avec la
+    /// liste des outils de la tâche, et gardé au journal et à l'audit
+    /// (`tool_rejected`) : sans quoi le fil ne montrait rien, et « trop
+    /// d'erreurs d'outils » tombait sans qu'on sache lesquelles.
+    #[test]
+    fn a_rejected_tool_call_is_journaled_and_audited() {
+        let f = fixture();
+        let mut core = open(&f);
+        let task = new_task(&mut core);
+        let r = call_tool(
+            &mut core,
+            task,
+            "1.1.1",
+            "web_search",
+            json!({"query": "vols Barcelone"}),
+        );
+        assert_eq!(r["status"], "invalid", "{r}");
+        let message = r["message"].as_str().unwrap();
+        assert!(message.starts_with("unknown tool: web_search"), "{message}");
+        assert!(message.contains("fs_move"), "{message}");
+        assert!(
+            !message.contains("agent_create"),
+            "outils de la tâche seulement : {message}"
+        );
+        // Arguments invalides pour un outil connu : gardés aussi.
+        let r = call_tool(&mut core, task, "1.1.2", "fs_move", json!({"de": "x"}));
+        assert_eq!(r["status"], "invalid", "{r}");
+
+        let events = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "task_events", "params": {"task": task}}),
+        );
+        let rejected: Vec<_> = events
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "tool_rejected")
+            .collect();
+        assert_eq!(rejected.len(), 2, "{events}");
+        assert_eq!(rejected[0]["body"]["tool"], "web_search");
+        assert_eq!(rejected[1]["body"]["tool"], "fs_move");
+        let audit = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "audit_tail", "params": {"limit": 50}}),
+        )
+        .to_string();
+        assert!(
+            audit.contains("tool_rejected") && audit.contains("web_search"),
+            "{audit}"
+        );
+        // Un nom inventé est borné avant d'être montré.
+        let r = call_tool(&mut core, task, "1.1.3", "<b>web search</b>", json!({}));
+        assert_eq!(r["status"], "invalid", "{r}");
+        let events = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "task_events", "params": {"task": task}}),
+        );
+        let last = events
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|e| e["kind"] == "tool_rejected")
+            .unwrap()
+            .clone();
+        assert_eq!(last["body"]["tool"], "bwebsearchb", "{last}");
     }
 
     /// Un thread qui finit réveille l'orchestrateur : le cœur lui crée une

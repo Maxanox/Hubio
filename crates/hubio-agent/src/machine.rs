@@ -343,6 +343,10 @@ struct Slot {
     call: Option<ToolCall>,
     read_only: bool,
     result: Option<(String, bool)>,
+    /// Refusé d'emblée : outil inconnu, absent ou arguments invalides.
+    rejected: bool,
+    /// L'outil a tourné (même s'il a rendu une erreur).
+    ran: bool,
 }
 
 /// La boucle.
@@ -359,6 +363,9 @@ pub struct Loop {
     turn: u32,
     attempt: u32,
     errors: u32,
+    /// La dernière erreur d'outil (« outil : message »), dite à
+    /// l'utilisateur si la boucle renonce.
+    last_error: Option<String>,
     slots: Vec<Slot>,
     /// Les derniers appels (nom + arguments), pour voir les répétitions.
     recent: Vec<String>,
@@ -411,6 +418,7 @@ impl Loop {
             turn: 0,
             attempt: 0,
             errors: 0,
+            last_error: None,
             slots: Vec::new(),
             recent: Vec::new(),
             limits: ContextLimits::default(),
@@ -699,13 +707,14 @@ impl Loop {
             return vec![Effect::Complete { summary }];
         }
         self.slots.clear();
-        let mut malformed = 0;
         for (rank, (call_id, name, raw)) in calls.into_iter().enumerate() {
             let mut slot = Slot {
                 call_id,
                 call: None,
                 read_only: false,
                 result: None,
+                rejected: false,
+                ran: false,
             };
             if cut {
                 slot.result = Some((
@@ -720,10 +729,15 @@ impl Loop {
                     ),
                     true,
                 ));
-            } else if let Some(spec) = self.config.tools.iter().find(|t| t.name == name) {
+            } else {
+                // Un outil inconnu part aussi au cœur, qui le refuse et le
+                // garde au journal (`tool_rejected`) : l'utilisateur voit
+                // l'étape en échec, avec la raison. Rien à lancer : comme
+                // une lecture.
+                let spec = self.config.tools.iter().find(|t| t.name == name);
                 match parse_arguments(&raw) {
                     Ok(arguments) => {
-                        slot.read_only = spec.read_only;
+                        slot.read_only = spec.is_none_or(|s| s.read_only);
                         slot.call = Some(ToolCall {
                             op: self.op(rank + 1),
                             reason: reply.message.joined_text().chars().take(300).collect(),
@@ -732,26 +746,14 @@ impl Loop {
                         });
                     }
                     Err(e) => {
-                        malformed += 1;
-                        slot.result =
-                            Some((format!("unreadable arguments (JSON expected): {e}"), true));
+                        let message = format!("unreadable arguments (JSON expected): {e}");
+                        self.last_error = Some(format!("{name}: {message}"));
+                        slot.rejected = true;
+                        slot.result = Some((message, true));
                     }
                 }
-            } else {
-                malformed += 1;
-                let known: Vec<&str> = self.config.tools.iter().map(|t| t.name.as_str()).collect();
-                slot.result = Some((
-                    format!(
-                        "unknown tool: {name}; available tools: {}",
-                        known.join(", ")
-                    ),
-                    true,
-                ));
             }
             self.slots.push(slot);
-        }
-        if malformed > 0 {
-            self.errors += 1;
         }
         self.state = State::Acting;
         self.dispatch()
@@ -777,11 +779,29 @@ impl Loop {
         {
             return vec![Effect::CallTool(write)];
         }
-        // Tous les appels ont un résultat : tour suivant, sauf après trop
-        // d'erreurs de suite (l'utilisateur regarde d'abord).
+        // Tous les appels ont un résultat. Un tour où un outil a tourné
+        // remet le compte à zéro ; un tour où rien n'a tourné et où un appel
+        // a été refusé d'emblée compte une erreur (et non une par appel :
+        // trois appels inventés dans le même tour ne sont qu'un faux pas).
+        if self.slots.iter().any(|s| s.ran) {
+            self.errors = 0;
+        } else if self.slots.iter().any(|s| s.rejected) {
+            self.errors += 1;
+        }
         self.close_turn();
+        // Trop d'erreurs de suite : on renonce, en disant laquelle.
         if self.errors >= self.config.max_errors {
-            return self.fail("Too many tool errors in a row: the agent gave up.");
+            let last = self
+                .last_error
+                .as_deref()
+                .map(|e| {
+                    let e: String = e.chars().take(240).collect();
+                    format!(" Last error: {e}")
+                })
+                .unwrap_or_default();
+            return self.fail(format!(
+                "Too many tool errors in a row: the agent gave up.{last}"
+            ));
         }
         self.next_turn()
     }
@@ -823,11 +843,12 @@ impl Loop {
         let read_only = self.slots[index].read_only;
         let result = match state {
             ToolState::Done { output } => {
-                self.errors = 0;
+                self.slots[index].ran = true;
                 (output.content, output.is_error)
             }
             ToolState::Invalid { message } => {
-                self.errors += 1;
+                self.slots[index].rejected = true;
+                self.last_error = Some(format!("{}: {message}", call.name));
                 (message, true)
             }
             ToolState::Indeterminate { message } => (message, true),
@@ -1472,7 +1493,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_tools_and_bad_json_become_error_results() {
+    fn unknown_tools_go_to_the_core_and_bad_json_becomes_an_error_result() {
         let mut l = Loop::new(config());
         l.step(Event::Start);
         let e = l.step(Event::ModelReplied {
@@ -1482,12 +1503,108 @@ mod tests {
                 call("b", "fs_move", "pas du json"),
             ]),
         });
+        // L'outil inconnu part au cœur (qui le refuse et le garde au
+        // journal), comme une lecture ; le JSON illisible reste ici.
+        let Effect::CallTools(calls) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "fs_delete");
+        let e = l.step(Event::ToolSettled {
+            op: calls[0].op.clone(),
+            state: ToolState::Invalid {
+                message: "unknown tool: fs_delete; available tools: fs_list, fs_move".into(),
+            },
+        });
         let Effect::InvokeModel(r) = &e[0] else {
             panic!("{e:?}")
         };
         let text = format!("{:?}", r.messages.last().unwrap());
         assert!(text.contains("unknown tool: fs_delete"));
         assert!(text.contains("unreadable arguments"));
+    }
+
+    /// Trois tours de suite sans qu'aucun outil ne tourne : la boucle
+    /// renonce et dit quel outil a échoué, et pourquoi. Plusieurs appels
+    /// refusés dans le même tour ne comptent qu'une fois.
+    #[test]
+    fn giving_up_names_the_failing_tool_and_counts_turns_not_calls() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let mut last = Vec::new();
+        for turn in 1..=3 {
+            let e = l.step(Event::ModelReplied {
+                op: format!("7.{turn}.0"),
+                reply: reply(vec![
+                    call("a", "web_search", r#"{"query":"vols Barcelone"}"#),
+                    call("b", "flights_search", r#"{"to":"BCN"}"#),
+                ]),
+            });
+            let Effect::CallTools(calls) = &e[0] else {
+                panic!("{e:?}")
+            };
+            assert_eq!(calls.len(), 2);
+            for c in calls.clone() {
+                last = l.step(Event::ToolSettled {
+                    op: c.op.clone(),
+                    state: ToolState::Invalid {
+                        message: format!(
+                            "unknown tool: {}; available tools: fs_list, fs_move",
+                            c.name
+                        ),
+                    },
+                });
+            }
+            if turn < 3 {
+                assert!(
+                    matches!(last[0], Effect::InvokeModel(_)),
+                    "tour {turn} : {last:?}"
+                );
+            }
+        }
+        let [Effect::Fail { reason }] = last.as_slice() else {
+            panic!("{last:?}")
+        };
+        assert!(
+            reason.starts_with("Too many tool errors in a row"),
+            "{reason}"
+        );
+        assert!(reason.contains("flights_search: unknown tool"), "{reason}");
+    }
+
+    /// Un outil qui a tourné dans le tour remet le compte à zéro.
+    #[test]
+    fn a_tool_that_ran_resets_the_error_count() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        for turn in 1..=4 {
+            let mut parts = vec![call("a", "web_search", "{}")];
+            if turn == 3 {
+                parts.push(call("b", "fs_list", r#"{"path":"~"}"#));
+            }
+            let e = l.step(Event::ModelReplied {
+                op: format!("7.{turn}.0"),
+                reply: reply(parts),
+            });
+            let Effect::CallTools(calls) = &e[0] else {
+                panic!("{e:?}")
+            };
+            let mut last = Vec::new();
+            for c in calls.clone() {
+                let state = if c.name == "fs_list" {
+                    done("[]")
+                } else {
+                    ToolState::Invalid {
+                        message: "unknown tool".into(),
+                    }
+                };
+                last = l.step(Event::ToolSettled { op: c.op, state });
+            }
+            assert!(
+                matches!(last[0], Effect::InvokeModel(_)),
+                "tour {turn} : {last:?}"
+            );
+        }
     }
 
     #[test]

@@ -229,14 +229,21 @@ export function etapes(
 					? (PASSE[c.tool] ?? `Used ${c.tool}`)
 					: c.status === 'denied'
 						? `Denied: ${present}`
-						: c.status || !vivante
-							? `Didn't finish: ${present}`
-							: present;
+						: c.status === 'error'
+							? `Failed: ${present}`
+							: c.status || !vivante
+								? `Didn't finish: ${present}`
+								: present;
+			// Un échec dit pourquoi (outil inventé par le modèle, arguments
+			// invalides, fichier absent…) : sinon « trop d'erreurs » tombe
+			// sans que l'on sache lesquelles.
+			const sur = cible(c.tool, c.arguments, nom);
+			const pourquoi = c.status === 'error' && c.result ? court(c.result, 120) : undefined;
 			out.push({
 				cle: 't' + it.id,
 				sorte: 'tool',
 				quoi,
-				detail: cible(c.tool, c.arguments, nom),
+				detail: [sur, pourquoi].filter(Boolean).join(' · ') || undefined,
 				etat,
 				outil: c.tool,
 				...(c.tool === 'memory_save' && c.status === 'done' ? { souvenir: souvenir(c.result) } : {})

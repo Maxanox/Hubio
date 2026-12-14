@@ -53,6 +53,8 @@ export function decrire(e: AuditEntry, nom: (id?: string) => string | undefined)
 			return l(`${qui} wasn't allowed to call the model`, court(ev.reason), 'danger');
 		case 'tool_called':
 			return l(`${qui} used ${ev.tool}`, [cibles(ev.capabilities), court(ev.reason, 60)].filter(Boolean).join(' · '));
+		case 'tool_rejected':
+			return l(`${qui} couldn't use ${ev.tool}`, court(ev.message), 'danger');
 		case 'tool_returned':
 			return l(ev.is_error ? `${ev.tool} failed` : `${ev.tool} done`, undefined, ev.is_error ? 'danger' : undefined);
 		case 'decision':

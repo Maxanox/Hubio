@@ -166,6 +166,7 @@ journal, comme les arguments d'un outil : ils s'effacent avec eux.
 | `tool_called` | `tool_call_start`, `tool_call_args`, `tool_call_end`, puis selon le verdict : rien, `approval_requested`, ou `action_denied` + `tool_call_result` (`denied`) |
 | `tool_started` | `tool_call_running` |
 | `tool_returned` | `tool_call_result` |
+| `tool_rejected` | `tool_call_start`, `tool_call_args`, `tool_call_end`, `tool_call_result` (`error`, avec la raison) : appel refusé d'emblée (outil inconnu ou absent, arguments invalides) |
 | `capability_requested` | rien, `approval_requested` ou `action_denied` |
 | `request_resolved` | `approval_resolved` (et `tool_call_result` `denied` si refusé) |
 | `action_reported` | `action_reported` |
