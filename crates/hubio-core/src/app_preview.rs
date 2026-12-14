@@ -194,18 +194,51 @@ impl Core {
         }
     }
 
-    /// L'aperçu d'une app, pour l'interface : `{label, card, updated_ms}`,
-    /// `card` nul tant que l'app n'en a pas donné. `None` : pas d'aperçu
-    /// déclaré.
-    pub(crate) fn preview_view(&self, app: &str) -> Option<Value> {
+    /// L'aperçu d'une app, pour l'interface : `{label, card, updated_ms,
+    /// resources}`, `card` nul tant que l'app n'en a pas donné. `None` : pas
+    /// d'aperçu déclaré. Avec `hub` et `resources = true` : les ressources
+    /// du hub que l'app ouvre (`[{kind, target}]`, les plus récentes
+    /// d'abord), lues ici, donc à jour même app fermée.
+    pub(crate) fn preview_view(&self, app: &str, hub: Option<&str>) -> Option<Value> {
+        use crate::protocol::MemberKind;
         let id: ComponentId = app.parse().ok()?;
-        let label = &self.components.get(&id)?.preview.as_ref()?.label;
+        let manifest = self.components.get(&id)?;
+        let declared = manifest.preview.as_ref()?;
         let stored = self.app_previews.0.get(&id);
-        Some(json!({
-            "label": label,
+        let mut v = json!({
+            "label": declared.label,
             "card": stored.map(|s| &s.card),
             "updated_ms": stored.map(|s| s.updated_ms),
-        }))
+        });
+        if let (true, Some(section), Some(c)) = (
+            declared.resources,
+            manifest.hub.as_ref(),
+            hub.and_then(|h| self.hubs.hubs.get(h)),
+        ) {
+            let mut list: Vec<(u64, MemberKind, &str)> = Vec::new();
+            if section.opens("note") {
+                list.extend(
+                    c.notes
+                        .iter()
+                        .map(|n| (n.added_ms, MemberKind::Note, n.path.as_str())),
+                );
+            }
+            if section.opens("file") {
+                list.extend(
+                    c.members
+                        .iter()
+                        .filter(|m| m.kind == MemberKind::File)
+                        .map(|m| (m.added_ms, m.kind, m.target.as_str())),
+                );
+            }
+            list.sort_by_key(|x| std::cmp::Reverse(x.0));
+            v["resources"] = json!(
+                list.iter()
+                    .map(|(_, kind, target)| json!({"kind": kind, "target": target}))
+                    .collect::<Vec<_>>()
+            );
+        }
+        Some(v)
     }
 
     /// L'app est supprimée : son aperçu aussi.

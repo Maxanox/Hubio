@@ -679,7 +679,7 @@ impl Core {
             .members
             .iter()
             .filter(|m| m.kind == MemberKind::App)
-            .filter_map(|m| Some((m.target.clone(), self.preview_view(&m.target)?)))
+            .filter_map(|m| Some((m.target.clone(), self.preview_view(&m.target, Some(id))?)))
             .collect();
         v["previews"] = Value::Object(previews);
         Ok(v)
@@ -1975,8 +1975,8 @@ impl Core {
                         .iter()
                         .filter_map(|b| b.member.as_ref())
                         .filter(|m| m.kind == MemberKind::App)
-                        .map(|m| match self.preview_view(&m.target) {
-                            Some(p) if p["card"].is_null() => format!(
+                        .map(|m| match self.preview_view(&m.target, Some(&hub)) {
+                            Some(p) if p["card"].is_null() && p.get("resources").is_none() => format!(
                                 "{}: its preview ({}) appears once the app has given it (when it next runs)",
                                 m.target,
                                 p["label"].as_str().unwrap_or_default()
@@ -2511,11 +2511,12 @@ mod tests {
         assert_eq!(blocks.len(), 4, "{out}");
         assert_eq!(&blocks[..3], &template[..], "{out}");
         assert!(out.get("removed_blocks").is_none(), "{out}");
+        // Notes a son aperçu : les notes du hub, listées par le cœur.
         assert!(
             out["app_blocks"][0]
                 .as_str()
                 .unwrap()
-                .contains("no preview"),
+                .contains("shows its preview (Notes)"),
             "{out}"
         );
         // Ajouté deux fois : une seule fois.
@@ -2534,6 +2535,18 @@ mod tests {
             json!({"hub": "a", "blocks": [app], "add_blocks": [app]}),
         );
         assert_ne!(out["status"], "done", "{out}");
+        // L'aperçu de Notes suit les notes du hub.
+        user(
+            &mut core,
+            "add_to_hub",
+            json!({"id": "a", "member": {"kind": "note", "target": "~/Documents/Notes/Cours.md"}}),
+        );
+        let c = user(&mut core, "get_hub", json!({"id": "a"}));
+        assert_eq!(
+            c["previews"]["org.hubio.notes"]["resources"],
+            json!([{"kind": "note", "target": "~/Documents/Notes/Cours.md"}]),
+            "{c}"
+        );
     }
 
     #[test]
