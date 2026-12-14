@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { touche } from '#lib/raccourcis.svelte.js';
 	// La barre système de l'accueil : la marque, l'heure, puis l'état des agents
 	// et de la machine (réseau, batterie). Les pastilles d'agents mènent à la
 	// page des agents.
@@ -126,12 +127,12 @@
 	</div>
 
 	<div class="flex items-center justify-end gap-0.5">
-		<button class="pastille" onclick={() => session.ouvrirModal('search')} title="Search hubs, apps and notes (Super+K)">
+		<button class="pastille" onclick={() => session.ouvrirModal('search')} title="Search hubs, apps and notes ({touche('search', '+')})">
 			<SearchIcon class="size-3.5" color={ink.muted} />
 		</button>
 		<button class="pastille demander" onclick={() => session.ouvrirModal('chat')} title="Chat with Hubio">
 			<SparklesIcon class="size-3.5" color={ink.muted} />
-			Ask Hubio <span class="hb-kbd">Super J</span>
+			Ask Hubio {#if touche('chat')}<span class="hb-kbd">{touche('chat')}</span>{/if}
 		</button>
 		<a href={resolve('/components')} class="pastille" title="Components: apps, agents and services">
 			<BlocksIcon class="size-3.5" color={ink.muted} />
@@ -155,7 +156,7 @@
 				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
 		</a>
-		<a href={resolve('/settings')} class="pastille" title="Settings (Super+S)">
+		<a href={resolve('/settings')} class="pastille" title="Settings ({touche('settings', '+')})">
 			<SettingsIcon class="size-3.5" color={ink.muted} />
 		</a>
 		{#if system}

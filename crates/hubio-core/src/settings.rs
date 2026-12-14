@@ -22,6 +22,9 @@ use hubio_protocol::model::{
     CloudStatus, CloudUpdate, History, InterfacePreferences, Limits, ModelPreferences,
     ModeldClient, ModeldRequest, WEB_ENGINES, WebSearchPreferences,
 };
+use hubio_protocol::shortcuts::{
+    Combo, KEYS, Keymap, ShortcutAction, ShortcutOverrides, check_overrides,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -51,6 +54,9 @@ pub struct Settings {
     /// Absent : DuckDuckGo, avec les autres moteurs en repli.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub web: Option<WebSearchPreferences>,
+    /// Absent : les raccourcis par défaut. Seulement les actions changées.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shortcuts: Option<ShortcutOverrides>,
 }
 
 impl Settings {
@@ -122,6 +128,52 @@ impl SettingsTicket {
     }
 }
 
+/// Settings › Shortcuts : les raccourcis effectifs (`bindings`, que le
+/// shell applique), les actions avec leurs défauts, ce qui a changé, et ce
+/// que l'éditeur doit savoir des combinaisons (refusées, déjà prises par
+/// les apps) pour prévenir avant d'enregistrer.
+fn shortcuts_reply(overrides: &ShortcutOverrides) -> Value {
+    let keymap = Keymap::from_overrides(overrides);
+    let actions: Vec<Value> = ShortcutAction::ALL
+        .iter()
+        .map(|a| {
+            json!({
+                "id": a.id(),
+                "name": a.name(),
+                "combos": keymap.bindings[a.id()],
+                "defaults": a.defaults().iter().map(|c| c.parse::<Combo>().map(|c| c.to_string()).unwrap_or_default()).collect::<Vec<_>>(),
+                "changed": overrides.contains_key(a.id()),
+            })
+        })
+        .collect();
+    // Les combinaisons usuelles à Ctrl et Ctrl+Shift, pour que l'éditeur
+    // sache lesquelles sont refusées ou déjà prises, sans tout redemander.
+    let mut notes = serde_json::Map::new();
+    let keys = ('A'..='Z')
+        .map(String::from)
+        .chain(('0'..='9').map(String::from))
+        .chain(KEYS.iter().map(|(k, _)| (*k).to_owned()))
+        .chain((1..=12).map(|n| format!("F{n}")));
+    for key in keys {
+        for (ctrl, alt, shift, logo) in [
+            (true, false, false, false),
+            (true, false, true, false),
+            (true, true, false, false),
+            (false, true, false, false),
+        ] {
+            let Some(combo) = Combo::new(ctrl, alt, shift, logo, &key) else {
+                continue;
+            };
+            if let Some(why) = combo.refused() {
+                notes.insert(combo.to_string(), json!({"refused": why}));
+            } else if let Some(why) = combo.warning() {
+                notes.insert(combo.to_string(), json!({"warning": why}));
+            }
+        }
+    }
+    json!({ "bindings": keymap.bindings, "actions": actions, "notes": notes })
+}
+
 impl Core {
     /// Charge `<state>/settings.json` et l'applique. À appeler au démarrage.
     pub fn open_settings(&mut self, path: impl Into<PathBuf>) -> anyhow::Result<()> {
@@ -138,6 +190,12 @@ impl Core {
         }
         if let Some(history) = settings.history {
             self.history = history;
+        }
+        if let Some(shortcuts) = settings.shortcuts {
+            match check_overrides(&shortcuts) {
+                Ok(clean) => self.shortcuts = clean,
+                Err(e) => eprintln!("hubiod: shortcuts ignored: {e}"),
+            }
         }
         if let Some(web) = settings.web.filter(|w| w.check().is_ok()) {
             self.web.set(web);
@@ -182,6 +240,7 @@ impl Core {
                 .map(|(id, name, note)| json!({"id": id, "name": name, "note": note}))
                 .collect::<Vec<_>>(),
             "web_available": self.broker.ctx.as_ref().is_some_and(|c| c.has_web()),
+            "shortcuts": shortcuts_reply(&self.shortcuts),
             "saved": self.settings_path.is_some(),
             "cloud": cloud,
             "cloud_error": cloud_error,
@@ -204,10 +263,15 @@ impl Core {
         limits: Option<Limits>,
         history: Option<History>,
         web: Option<WebSearchPreferences>,
+        shortcuts: Option<ShortcutOverrides>,
     ) -> anyhow::Result<Step> {
         if let Some(web) = &web {
             web.check().map_err(|e| anyhow::anyhow!(e))?;
         }
+        // Vérifiés avant tout changement : une erreur ne change rien.
+        let shortcuts = shortcuts
+            .map(|s| check_overrides(&s).map_err(|e| anyhow::anyhow!(e)))
+            .transpose()?;
         if cloud.is_some() {
             anyhow::ensure!(
                 self.models.socket.is_some(),
@@ -309,6 +373,15 @@ impl Core {
                     json!({"type": "web_search_changed", "engine": web.engine, "fallback": web.fallback, "searxng": !web.searxng.is_empty(), "before": before.engine}),
                 )?;
             }
+        }
+        // Les raccourcis : gardés, pas audités (ils ne changent aucun droit).
+        if let Some(shortcuts) = shortcuts {
+            if let Some(path) = &self.settings_path {
+                let mut settings = Settings::load_or_default(path);
+                settings.shortcuts = (!shortcuts.is_empty()).then(|| shortcuts.clone());
+                settings.save(path)?;
+            }
+            self.shortcuts = shortcuts;
         }
         Ok(match cloud {
             Some(update) => self
@@ -508,6 +581,45 @@ mod tests {
     }
 
     #[test]
+    fn shortcuts_are_checked_saved_and_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.open_settings(&path).unwrap();
+        let set = |core: &mut Core, shortcuts: serde_json::Value| {
+            let request: Request = serde_json::from_value(
+                json!({"method": "set_settings", "params": {"shortcuts": shortcuts}}),
+            )
+            .unwrap();
+            core.handle(request)
+        };
+        // Ctrl+J est à « Talk to Hubio » : refusée pour une autre action.
+        let r = set(&mut core, json!({"search": ["Ctrl+J"]}));
+        assert!(!r.ok && r.error.unwrap().contains("used twice"));
+        let r = set(&mut core, json!({"web": ["Ctrl+C"]}));
+        assert!(!r.ok && r.error.unwrap().contains("paste"));
+        let r = set(&mut core, json!({"search": ["ctrl+k", "Super+K"]}));
+        assert!(r.ok, "{r:?}");
+        let result = r.result.unwrap();
+        assert_eq!(
+            result["shortcuts"]["bindings"]["search"],
+            json!(["Ctrl+K", "Super+K"])
+        );
+        assert_eq!(result["shortcuts"]["bindings"]["chat"][0], json!("Ctrl+J"));
+        assert!(result["shortcuts"]["notes"]["Ctrl+K"]["warning"].is_string());
+        assert!(result["shortcuts"]["notes"]["Ctrl+V"]["refused"].is_string());
+
+        let mut again = Core::new(Policy::default(), AuditLog::in_memory());
+        again.open_settings(&path).unwrap();
+        assert_eq!(again.shortcuts["search"], ["Ctrl+K", "Super+K"]);
+
+        // `{}` : les défauts reviennent, et le fichier n'en garde rien.
+        assert!(set(&mut core, json!({})).ok);
+        assert!(core.shortcuts.is_empty());
+        assert!(Settings::load(&path).unwrap().shortcuts.is_none());
+    }
+
+    #[test]
     fn safety_is_saved_audited_and_red_needs_confirmation() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
@@ -568,6 +680,7 @@ mod tests {
             limits: None,
             history: None,
             web: None,
+            shortcuts: None,
         });
         assert!(r.ok, "{r:?}");
         assert_eq!(
@@ -608,6 +721,7 @@ mod tests {
             limits: None,
             history: None,
             web: None,
+            shortcuts: None,
         });
         assert!(r.ok, "{r:?}");
         let v = r.result.unwrap();
@@ -643,6 +757,7 @@ mod tests {
             limits: None,
             history: None,
             web: None,
+            shortcuts: None,
         });
         assert!(r.ok, "{r:?}");
         assert_eq!(r.result.unwrap()["interface"]["reduce_motion"], true);
@@ -678,6 +793,7 @@ mod tests {
             limits: Some(limits),
             history: None,
             web: None,
+            shortcuts: None,
         });
         assert!(r.ok, "{r:?}");
         assert_eq!(r.result.unwrap()["limits_default"]["steps_per_reply"], 30);
@@ -704,6 +820,7 @@ mod tests {
             limits: None,
             history: None,
             web: None,
+            shortcuts: None,
         });
         assert!(!r.ok);
         assert!(!format!("{r:?}").contains("secret-123456"));
@@ -721,6 +838,7 @@ mod tests {
             limits: None,
             history: None,
             web: None,
+            shortcuts: None,
         };
         assert!(!format!("{request:?}").contains("secret-123456"));
     }

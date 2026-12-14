@@ -3,6 +3,7 @@
 // cœur. Les types suivent wit/hubio.wit (interface « user »).
 
 import type { Labels, StreamPage } from "./agent-events.js";
+import { retenirRaccourcis, type ShortcutSettings } from "./raccourcis.svelte.js";
 
 export type TaskState =
   | "running"
@@ -475,6 +476,8 @@ export interface Settings {
   web_engines: { id: string; name: string; note: string }[];
   /** hubio-webd est branché (sinon les agents n'ont pas le Web). */
   web_available: boolean;
+  /** Settings › Shortcuts : les raccourcis de l'OS, appliqués par le shell. */
+  shortcuts: ShortcutSettings;
   /** Les réglages sont gardés sur disque (hubiod --state). */
   saved: boolean;
   cloud: CloudStatus | null;
@@ -800,7 +803,7 @@ export const core = {
   storeRefresh: () => call<StoreCatalog>("store_refresh"),
   storeInstall: (id: string) => call<ComponentView>("store_install", { id }),
   /** Réglages de Hubio : le cœur garde la préférence, hubio-modeld la clé. */
-  getSettings: () => call<Settings>("get_settings"),
+  getSettings: () => call<Settings>("get_settings").then(retenirRaccourcis),
   setSettings: async (change: {
     models?: ModelPreferences;
     interface?: InterfacePreferences;
@@ -808,9 +811,11 @@ export const core = {
     limits?: Limits;
     history?: { keep_days: number };
     web?: WebSearchPreferences;
+    /** Les actions changées et leurs combinaisons ; `{}` remet les défauts. */
+    shortcuts?: Record<string, string[]>;
   }) => {
     try {
-      return await call<Settings>("set_settings", change);
+      return retenirRaccourcis(await call<Settings>("set_settings", change));
     } finally {
       // Le pont du shell ne prend que des URL : la clé y passe (dans le
       // processus, jamais sur le réseau ni dans un journal). On efface la

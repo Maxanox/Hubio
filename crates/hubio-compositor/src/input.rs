@@ -14,6 +14,8 @@ use smithay::{
     wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint},
 };
 
+use hubio_protocol::shortcuts::{Combo, Keymap, ShortcutAction};
+
 use crate::state::{Backend, Hubio};
 
 /// Ce qu'un raccourci demande au compositeur.
@@ -31,8 +33,15 @@ pub enum Action {
     SwitchVt(i32),
 }
 
-/// Le raccourci correspondant à une touche, s'il y en a un.
-pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
+/// Le raccourci correspondant à une touche, s'il y en a un. `sym` est la
+/// touche sans modificateurs (en lettres latines si la disposition en a
+/// d'autres), `keycode` sa place (pour les chiffres d'un clavier AZERTY).
+pub fn shortcut(
+    mods: &ModifiersState,
+    sym: Keysym,
+    keycode: u32,
+    keymap: &Keymap,
+) -> Option<Action> {
     let raw = sym.raw();
     // Certaines dispositions donnent directement XF86Switch_VT_n avec Ctrl+Alt.
     if (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&raw) {
@@ -47,34 +56,45 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
         if (keysyms::KEY_F1..=keysyms::KEY_F12).contains(&raw) {
             return Some(Action::SwitchVt((raw - keysyms::KEY_F1 + 1) as i32));
         }
-        // Variantes Ctrl+Alt : dans une fenêtre sous Windows (WSLg), Windows
-        // garde Alt+Tab et la touche Windows pour lui.
-        match raw {
-            keysyms::KEY_n | keysyms::KEY_N => return Some(Action::NextWindow),
-            keysyms::KEY_h | keysyms::KEY_H => return Some(Action::Home),
-            keysyms::KEY_w | keysyms::KEY_W => return Some(Action::CloseTop),
-            keysyms::KEY_k | keysyms::KEY_K => return Some(Action::Ask),
-            keysyms::KEY_j | keysyms::KEY_J => return Some(Action::Ask),
-            keysyms::KEY_t | keysyms::KEY_T => return Some(Action::Ask),
-            keysyms::KEY_s | keysyms::KEY_S => return Some(Action::Ask),
-            _ => {}
+    }
+    // Les raccourcis de Settings › Shortcuts (Ctrl+Space, Super+K,
+    // Ctrl+Alt+K…). Faire flotter une app ne concerne que les apps du
+    // shell : la touche passe.
+    let combo = combo_of(mods, raw, keycode)?;
+    match keymap.action_for(&combo)? {
+        ShortcutAction::Search
+        | ShortcutAction::Chat
+        | ShortcutAction::Web
+        | ShortcutAction::Settings => Some(Action::Ask),
+        ShortcutAction::Home => Some(Action::Home),
+        ShortcutAction::NextWindow => Some(Action::NextWindow),
+        ShortcutAction::CloseApp => Some(Action::CloseTop),
+        ShortcutAction::Float => None,
+    }
+}
+
+/// La combinaison d'une touche, au format de Settings › Shortcuts.
+fn combo_of(mods: &ModifiersState, raw: u32, keycode: u32) -> Option<Combo> {
+    let make = |key: &str| Combo::new(mods.ctrl, mods.alt, mods.shift, mods.logo, key);
+    let named = match raw {
+        keysyms::KEY_Tab | keysyms::KEY_ISO_Left_Tab => Some("Tab".to_owned()),
+        keysyms::KEY_Escape => Some("Escape".to_owned()),
+        keysyms::KEY_Return | keysyms::KEY_KP_Enter => Some("Enter".to_owned()),
+        f if (keysyms::KEY_F1..=keysyms::KEY_F12).contains(&f) => {
+            Some(format!("F{}", f - keysyms::KEY_F1 + 1))
         }
+        c if (0x20..0x7f).contains(&c) => char::from_u32(c).map(String::from),
+        _ => None,
+    };
+    if let Some(combo) = named.as_deref().and_then(make) {
+        return Some(combo);
     }
-    if (mods.alt || mods.logo) && raw == keysyms::KEY_Tab {
-        return Some(Action::NextWindow);
+    // Les chiffres de la rangée du haut (codes evdev 2 à 11, + 8 pour xkb).
+    match keycode {
+        10..=18 => make(&(keycode - 9).to_string()),
+        19 => make("0"),
+        _ => None,
     }
-    if mods.logo {
-        return match raw {
-            keysyms::KEY_h | keysyms::KEY_H | keysyms::KEY_Escape => Some(Action::Home),
-            keysyms::KEY_q | keysyms::KEY_Q => Some(Action::CloseTop),
-            keysyms::KEY_k | keysyms::KEY_K => Some(Action::Ask),
-            keysyms::KEY_j | keysyms::KEY_J => Some(Action::Ask),
-            keysyms::KEY_t | keysyms::KEY_T => Some(Action::Ask),
-            keysyms::KEY_s | keysyms::KEY_S => Some(Action::Ask),
-            _ => None,
-        };
-    }
-    None
 }
 
 impl Hubio {
@@ -166,7 +186,12 @@ impl Hubio {
             |state, mods, handle| {
                 match key_state {
                     KeyState::Pressed => {
-                        if let Some(action) = shortcut(mods, handle.modified_sym()) {
+                        let sym = handle
+                            .raw_latin_sym_or_raw_current_sym()
+                            .unwrap_or_else(|| handle.modified_sym());
+                        if let Some(action) =
+                            shortcut(mods, sym, handle.raw_code().raw(), &state.keymap)
+                        {
                             // Le shell gère lui-même ses apps (une WebView par
                             // app) : quand il est devant, il reçoit ces raccourcis.
                             if state.shell_handles(&action) {
@@ -362,83 +387,95 @@ mod tests {
         Keysym::new(raw)
     }
 
+    fn sc(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
+        shortcut(mods, sym, 0, &Keymap::default())
+    }
+
+    #[test]
+    fn les_variantes_ctrl_et_les_raccourcis_changes() {
+        let ctrl = mods(true, false, false);
+        assert_eq!(sc(&ctrl, sym(keysyms::KEY_space)), Some(Action::Ask));
+        assert_eq!(sc(&ctrl, sym(keysyms::KEY_j)), Some(Action::Ask));
+        assert_eq!(sc(&ctrl, sym(keysyms::KEY_comma)), Some(Action::Ask));
+        assert_eq!(sc(&ctrl, sym(keysyms::KEY_w)), Some(Action::CloseTop));
+        assert_eq!(sc(&ctrl, sym(keysyms::KEY_Tab)), Some(Action::NextWindow));
+        // Ctrl+S, Ctrl+K restent à l'app.
+        assert_eq!(sc(&ctrl, sym(keysyms::KEY_s)), None);
+        assert_eq!(sc(&ctrl, sym(keysyms::KEY_k)), None);
+        // Un raccourci changé dans Settings › Shortcuts.
+        let mut o = hubio_protocol::shortcuts::ShortcutOverrides::new();
+        o.insert("home".into(), vec!["Ctrl+1".into()]);
+        let keymap = Keymap::from_overrides(&o);
+        // AZERTY : la touche 1 donne « & », sa place (code 10) dit 1.
+        assert_eq!(
+            shortcut(&ctrl, sym(keysyms::KEY_ampersand), 10, &keymap),
+            Some(Action::Home)
+        );
+        assert_eq!(
+            shortcut(&mods(false, false, true), sym(keysyms::KEY_h), 0, &keymap),
+            None
+        );
+    }
+
     #[test]
     fn raccourcis() {
         assert_eq!(
-            shortcut(&mods(true, true, false), sym(keysyms::KEY_BackSpace)),
+            sc(&mods(true, true, false), sym(keysyms::KEY_BackSpace)),
             Some(Action::Quit)
         );
         assert_eq!(
-            shortcut(&mods(false, true, false), sym(keysyms::KEY_Tab)),
+            sc(&mods(false, true, false), sym(keysyms::KEY_Tab)),
             Some(Action::NextWindow)
         );
         assert_eq!(
-            shortcut(&mods(false, false, true), sym(keysyms::KEY_Tab)),
+            sc(&mods(false, false, true), sym(keysyms::KEY_Tab)),
             Some(Action::NextWindow)
         );
         assert_eq!(
-            shortcut(&mods(false, false, true), sym(keysyms::KEY_h)),
+            sc(&mods(false, false, true), sym(keysyms::KEY_h)),
             Some(Action::Home)
         );
         assert_eq!(
-            shortcut(&mods(false, false, true), sym(keysyms::KEY_Escape)),
+            sc(&mods(false, false, true), sym(keysyms::KEY_Escape)),
             Some(Action::Home)
         );
         assert_eq!(
-            shortcut(&mods(false, false, true), sym(keysyms::KEY_q)),
+            sc(&mods(false, false, true), sym(keysyms::KEY_q)),
             Some(Action::CloseTop)
         );
         assert_eq!(
-            shortcut(&mods(true, true, false), sym(keysyms::KEY_F3)),
+            sc(&mods(true, true, false), sym(keysyms::KEY_F3)),
             Some(Action::SwitchVt(3))
         );
         let ctrl_alt = mods(true, true, false);
+        assert_eq!(sc(&ctrl_alt, sym(keysyms::KEY_n)), Some(Action::NextWindow));
+        assert_eq!(sc(&ctrl_alt, sym(keysyms::KEY_h)), Some(Action::Home));
+        assert_eq!(sc(&ctrl_alt, sym(keysyms::KEY_k)), Some(Action::Ask));
         assert_eq!(
-            shortcut(&ctrl_alt, sym(keysyms::KEY_n)),
-            Some(Action::NextWindow)
-        );
-        assert_eq!(shortcut(&ctrl_alt, sym(keysyms::KEY_h)), Some(Action::Home));
-        assert_eq!(shortcut(&ctrl_alt, sym(keysyms::KEY_k)), Some(Action::Ask));
-        assert_eq!(
-            shortcut(&mods(false, false, true), sym(keysyms::KEY_k)),
+            sc(&mods(false, false, true), sym(keysyms::KEY_k)),
             Some(Action::Ask)
         );
         // Super+J (Hubio), Super+T (le Web) et Super+S (les réglages) passent
         // par le même chemin.
         for key in [keysyms::KEY_j, keysyms::KEY_t, keysyms::KEY_s] {
-            assert_eq!(shortcut(&ctrl_alt, sym(key)), Some(Action::Ask));
-            assert_eq!(
-                shortcut(&mods(false, false, true), sym(key)),
-                Some(Action::Ask)
-            );
+            assert_eq!(sc(&ctrl_alt, sym(key)), Some(Action::Ask));
+            assert_eq!(sc(&mods(false, false, true), sym(key)), Some(Action::Ask));
         }
+        assert_eq!(sc(&ctrl_alt, sym(keysyms::KEY_w)), Some(Action::CloseTop));
         assert_eq!(
-            shortcut(&ctrl_alt, sym(keysyms::KEY_w)),
-            Some(Action::CloseTop)
-        );
-        assert_eq!(
-            shortcut(&mods(true, true, false), sym(keysyms::KEY_XF86Switch_VT_2)),
+            sc(&mods(true, true, false), sym(keysyms::KEY_XF86Switch_VT_2)),
             Some(Action::SwitchVt(2))
         );
     }
 
     #[test]
     fn les_touches_ordinaires_vont_a_l_app() {
+        assert_eq!(sc(&mods(false, false, false), sym(keysyms::KEY_Tab)), None);
+        assert_eq!(sc(&mods(false, false, false), sym(keysyms::KEY_q)), None);
         assert_eq!(
-            shortcut(&mods(false, false, false), sym(keysyms::KEY_Tab)),
+            sc(&mods(true, false, false), sym(keysyms::KEY_BackSpace)),
             None
         );
-        assert_eq!(
-            shortcut(&mods(false, false, false), sym(keysyms::KEY_q)),
-            None
-        );
-        assert_eq!(
-            shortcut(&mods(true, false, false), sym(keysyms::KEY_BackSpace)),
-            None
-        );
-        assert_eq!(
-            shortcut(&mods(false, false, false), sym(keysyms::KEY_F3)),
-            None
-        );
+        assert_eq!(sc(&mods(false, false, false), sym(keysyms::KEY_F3)), None);
     }
 }

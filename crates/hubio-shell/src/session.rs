@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use hubio_protocol::shortcuts::{Combo, Keymap, ShortcutAction};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -283,6 +284,11 @@ pub struct Views {
     /// Réveille le moteur quand quelque chose change.
     waker: Mutex<Option<Waker>>,
     kept: Mutex<Option<(std::time::Instant, Vec<String>)>>,
+    /// Les raccourcis de l'OS (Settings › Shortcuts), lus dans les
+    /// réglages du cœur ; les défauts tant que l'accueil ne les a pas lus.
+    keymap: Mutex<Keymap>,
+    /// Settings › Shortcuts enregistre une touche : la page la reçoit.
+    shortcuts_paused: std::sync::atomic::AtomicBool,
 }
 
 impl Views {
@@ -293,6 +299,37 @@ impl Views {
     /// Le moteur s'inscrit pour être réveillé à chaque changement.
     pub fn set_waker(&self, waker: impl Fn() + Send + Sync + 'static) {
         *self.waker.lock().expect("verrou du réveil") = Some(Box::new(waker));
+    }
+
+    /// Les raccourcis à appliquer désormais. Vrai s'ils ont changé.
+    pub fn set_keymap(&self, keymap: Keymap) -> bool {
+        let mut current = self.keymap.lock().expect("verrou des raccourcis");
+        if *current == keymap {
+            return false;
+        }
+        *current = keymap;
+        true
+    }
+
+    /// Les raccourcis laissent passer les touches jusqu'à l'accueil, le
+    /// temps que Settings › Shortcuts en enregistre un.
+    pub fn pause_shortcuts(&self, paused: bool) {
+        self.shortcuts_paused
+            .store(paused, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// L'action de l'OS liée à cette combinaison, s'il y en a une.
+    pub fn shortcut(&self, combo: &Combo) -> Option<ShortcutAction> {
+        if self
+            .shortcuts_paused
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return None;
+        }
+        self.keymap
+            .lock()
+            .expect("verrou des raccourcis")
+            .action_for(combo)
     }
 
     fn change<T>(&self, f: impl FnOnce(&mut ViewsState) -> T) -> T {

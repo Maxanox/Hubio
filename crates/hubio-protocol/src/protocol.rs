@@ -660,6 +660,11 @@ pub enum Request {
         /// Settings › Web search.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         web: Option<crate::model::WebSearchPreferences>,
+        /// Settings › Shortcuts : les actions changées et leurs
+        /// combinaisons (une liste vide : aucune). Remplace tous les choix
+        /// précédents ; `{}` remet les défauts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shortcuts: Option<crate::shortcuts::ShortcutOverrides>,
     },
     /// Settings › Safety : le profil (Strict, Balanced, Open), chaque case
     /// avec sa valeur, celle du profil, ses choix et sa couleur.

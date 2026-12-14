@@ -5,6 +5,7 @@
 //! - [`client`] : un client synchrone pour parler au cœur ;
 //! - [`budget`] : les calculs du budget à plusieurs dimensions (purs) ;
 //! - [`model`] : les appels de modèle (agent → cœur → `hubio-modeld`).
+//! - [`shortcuts`] : les raccourcis clavier (Settings › Shortcuts).
 //!
 //! Cette crate ne dépend que du manifeste : un agent, `hubio-modeld` ou le
 //! shell peuvent parler au cœur sans tirer `hubio-core` entier.
@@ -14,3 +15,4 @@ pub mod budget;
 pub mod client;
 pub mod model;
 pub mod protocol;
+pub mod shortcuts;

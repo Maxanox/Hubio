@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use http::{HeaderMap, StatusCode};
+use hubio_protocol::shortcuts::{Combo, ShortcutAction};
 use servo::{
     Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
     Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
@@ -901,13 +902,6 @@ impl State {
             return false;
         }
         let m = self.modifiers.get();
-        let ctrl_alt = m.control_key() && m.alt_key();
-        // La lettre sans les modificateurs : avec Ctrl+Alt (AltGr sur un
-        // clavier français), la touche T donnerait « ŧ » et non « t ».
-        let letter = match event.key_without_modifiers() {
-            WinitKey::Character(c) => c.to_lowercase(),
-            _ => String::new(),
-        };
         let named = |n: WinitNamedKey| event.logical_key == WinitKey::Named(n);
         // Échap referme la visite, où que soit le clavier.
         if self.visit.get().is_some() && m.is_empty() && named(WinitNamedKey::Escape) {
@@ -919,48 +913,23 @@ impl State {
             }
             return true;
         }
-        // Hubio s'ouvre par-dessus tout : Super+K pour chercher partout,
-        // Super+J pour lui parler, Super+T pour chercher sur le Web. C'est
-        // l'accueil qui le dessine ; il reprend le clavier. Super+S ouvre les
-        // réglages de la même façon, dans un modal plus grand.
-        let view = match letter.as_str() {
-            "k" => Some("search"),
-            "j" => Some("chat"),
-            "t" => Some("web"),
-            "s" => Some("settings"),
-            _ => None,
-        };
-        if let Some(view) = view
-            && (m.super_key() || ctrl_alt)
-        {
-            if !event.repeat {
-                self.ask(view);
-            }
-            if suppressed.is_none() {
-                self.suppressed.borrow_mut().push(event.physical_key);
-            }
-            return true;
-        }
-        let action: Option<fn(&Views)> = if (ctrl_alt && letter == "h")
-            || (m.super_key() && (letter == "h" || named(WinitNamedKey::Escape)))
-        {
-            Some(Views::home)
-        } else if ((m.alt_key() || m.super_key()) && named(WinitNamedKey::Tab))
-            || (ctrl_alt && letter == "n")
-        {
-            Some(Views::next)
-        } else if (ctrl_alt && letter == "w") || (m.super_key() && letter == "q") {
-            Some(Views::close_focused)
-        } else if (ctrl_alt && letter == "p") || (m.super_key() && letter == "p") {
-            Some(Views::toggle_float)
-        } else {
-            None
-        };
-        let Some(action) = action else {
+        // Les raccourcis de Settings › Shortcuts : Ctrl+Space, Super+K ou
+        // Ctrl+Alt+K pour chercher partout, etc. Hubio s'ouvre par-dessus
+        // tout (c'est l'accueil qui le dessine, il reprend le clavier).
+        let Some(action) = combo_of(event, m).and_then(|c| views.shortcut(&c)) else {
             return false;
         };
         if !event.repeat {
-            action(views);
+            match action {
+                ShortcutAction::Search => self.ask("search"),
+                ShortcutAction::Chat => self.ask("chat"),
+                ShortcutAction::Web => self.ask("web"),
+                ShortcutAction::Settings => self.ask("settings"),
+                ShortcutAction::Home => views.home(),
+                ShortcutAction::NextWindow => views.next(),
+                ShortcutAction::CloseApp => views.close_focused(),
+                ShortcutAction::Float => views.toggle_float(),
+            }
         }
         if suppressed.is_none() {
             self.suppressed.borrow_mut().push(event.physical_key);
@@ -1125,6 +1094,65 @@ const SERVO_EXPERIMENTAL_PREFS: &[&str] = &[
     "layout_css_font_variations_enabled",
     "layout_css_writing_mode_enabled",
 ];
+
+/// La combinaison d'une touche appuyée, pour les raccourcis de l'OS. La
+/// touche est lue sans les modificateurs (avec Ctrl+Alt, AltGr sur un
+/// clavier français, T donnerait « ŧ ») ; à défaut (les chiffres d'un
+/// clavier AZERTY), sa place sur un clavier QWERTY.
+fn combo_of(event: &winit::event::KeyEvent, m: ModifiersState) -> Option<Combo> {
+    use winit::keyboard::{KeyCode, PhysicalKey};
+    let named = match event.key_without_modifiers() {
+        WinitKey::Named(n) => match n {
+            WinitNamedKey::Space => Some("Space".to_owned()),
+            WinitNamedKey::Tab => Some("Tab".to_owned()),
+            WinitNamedKey::Escape => Some("Escape".to_owned()),
+            WinitNamedKey::Enter => Some("Enter".to_owned()),
+            other => {
+                let text = format!("{other:?}");
+                text.strip_prefix('F')
+                    .and_then(|n| n.parse::<u8>().ok())
+                    .map(|_| text.clone())
+            }
+        },
+        WinitKey::Character(c) => Some(c.to_string()),
+        _ => None,
+    };
+    let make = |key: &str| {
+        Combo::new(
+            m.control_key(),
+            m.alt_key(),
+            m.shift_key(),
+            m.super_key(),
+            key,
+        )
+    };
+    if let Some(combo) = named.as_deref().and_then(make) {
+        return Some(combo);
+    }
+    let PhysicalKey::Code(code) = event.physical_key else {
+        return None;
+    };
+    let code = match code {
+        KeyCode::Digit0 => "0",
+        KeyCode::Digit1 => "1",
+        KeyCode::Digit2 => "2",
+        KeyCode::Digit3 => "3",
+        KeyCode::Digit4 => "4",
+        KeyCode::Digit5 => "5",
+        KeyCode::Digit6 => "6",
+        KeyCode::Digit7 => "7",
+        KeyCode::Digit8 => "8",
+        KeyCode::Digit9 => "9",
+        KeyCode::Comma => "Comma",
+        KeyCode::Period => "Period",
+        KeyCode::Slash => "Slash",
+        KeyCode::Semicolon => "Semicolon",
+        KeyCode::Minus => "Minus",
+        KeyCode::Equal => "Equal",
+        _ => return None,
+    };
+    make(code)
+}
 
 fn convert_modifiers(m: ModifiersState) -> Modifiers {
     let mut out = Modifiers::empty();
