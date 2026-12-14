@@ -379,6 +379,8 @@ pub struct Core {
     /// L'arrangement de la page Home, et `<state>/home.json`.
     pub(crate) home: crate::home::HomeLayout,
     pub(crate) home_path: Option<std::path::PathBuf>,
+    /// Ce que Hubio sait de l'utilisateur (`memory.rs`, `<state>/memory.db`).
+    pub(crate) memory: crate::memory::Memory,
     /// Les aperçus donnés par les apps (`app_preview.rs`), et leur fichier.
     pub(crate) app_previews: crate::app_preview::AppPreviews,
     pub(crate) app_previews_path: Option<std::path::PathBuf>,
@@ -460,6 +462,7 @@ impl Core {
             recent_path: None,
             home: Default::default(),
             home_path: None,
+            memory: Default::default(),
             app_previews: Default::default(),
             app_previews_path: None,
         }
@@ -501,6 +504,8 @@ impl Core {
         }
         self.sync_hub_grants();
         self.load_index(&state_dir, retention);
+        // Après le journal, qui crée le dossier d'état (0700).
+        self.load_memory(&state_dir);
         Ok(self.tasks.len())
     }
 
@@ -1647,6 +1652,18 @@ impl Core {
                 clear_hands_off,
             )?),
             Request::HomeRespond { action } => Response::ok(self.home_respond(&action)?),
+            Request::ListMemories => Response::ok(self.list_memories()?),
+            Request::SaveMemory { id, text, kind } => {
+                Response::ok(self.save_memory(id, &text, kind)?)
+            }
+            Request::ConfirmMemory { id } => Response::ok(self.confirm_memory(&id)?),
+            Request::DeleteMemory { id } => Response::ok(self.delete_memory(&id)?),
+            Request::ClearMemories => Response::ok(self.clear_memories()?),
+            Request::SetMemorySettings {
+                enabled,
+                write,
+                recall,
+            } => Response::ok(self.set_memory_settings(enabled, write, recall)?),
             Request::CreateHub { name, description } => {
                 Response::ok(self.create_hub(Self::actor(peer), &name, &description)?)
             }

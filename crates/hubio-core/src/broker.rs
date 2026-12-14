@@ -1173,6 +1173,7 @@ impl Core {
                 | C_LIST
         ) || hubio_tools::hub::TOOLS.contains(&name)
             || hubio_tools::home::TOOLS.contains(&name)
+            || hubio_tools::memory::TOOLS.contains(&name)
             || hubio_tools::os::TOOLS.contains(&name)
     }
 
@@ -1346,6 +1347,9 @@ impl Core {
                 Ok(json_output(
                     json!({"thread": root, "message": id, "agent": agent, "state": "running"}),
                 ))
+            }
+            name if hubio_tools::memory::TOOLS.contains(&name) => {
+                self.run_memory_tool(&caller, ticket.task, &ticket.op, name, &ticket.arguments)
             }
             hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
             hubio_tools::home::ARRANGE_TOOL => {

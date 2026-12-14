@@ -33,6 +33,7 @@ pub mod component;
 mod fs;
 pub mod home;
 pub mod hub;
+pub mod memory;
 pub mod os;
 pub mod plan;
 pub mod shell;
@@ -115,6 +116,14 @@ pub enum UndoEntry {
         brief: Option<Value>,
         to_ms: u64,
     },
+    /// Retirer le souvenir `id` que `memory_save` a écrit. `to_ms` : l'heure
+    /// de l'écriture ; si le souvenir a changé depuis, rien n'est retiré.
+    MemoryRemove { id: u64, to_ms: u64 },
+    /// Rendre au souvenir `id` ce qu'il était avant `memory_update`
+    /// (`before` : sa ligne d'avant).
+    MemoryRestore { id: u64, before: Value, to_ms: u64 },
+    /// Rendre le souvenir `id` que `memory_forget` a oublié.
+    MemoryUnforget { id: u64, to_ms: u64 },
 }
 
 impl UndoEntry {
@@ -306,6 +315,10 @@ impl Registry {
         registry.add(Arc::new(home::HomeGet));
         registry.add(Arc::new(home::HomeArrange));
         registry.add(Arc::new(home::HomeBrief));
+        registry.add(Arc::new(memory::MemorySave));
+        registry.add(Arc::new(memory::MemoryUpdate));
+        registry.add(Arc::new(memory::MemoryForget));
+        registry.add(Arc::new(memory::MemoryRead));
         registry.add(Arc::new(os::OsSearch));
         registry.add(Arc::new(os::OsRelated));
         registry.add(Arc::new(os::OsOpen));

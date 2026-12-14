@@ -7,7 +7,8 @@
 	// jamais la clé : seulement ses 4 derniers caractères.
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
-	import { core, type AuditEntry, type CloudProvider, type Limits, type ModelPreferences, type Settings } from '#lib';
+	import { core, type AuditEntry, type CloudProvider, type Limits, type Memories, type Memory, type MemorySettings, type ModelPreferences, type Settings } from '#lib';
+	import BrainIcon from '@lucide/svelte/icons/brain';
 	import PageBar from '#lib/components/PageBar.svelte';
 	import Audit from '#lib/components/Audit.svelte';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
@@ -27,6 +28,7 @@
 	const SECTIONS = [
 		['modeles', 'Models', CpuIcon],
 		['limites', 'Limits', GaugeIcon],
+		['memoire', 'Memory', BrainIcon],
 		['audit', 'Audit log', ScrollTextIcon],
 		['confidentialite', 'Privacy', LockIcon],
 		['interface', 'Interface', SparklesIcon],
@@ -137,6 +139,42 @@
 		return () => clearTimeout(minuterie);
 	});
 
+	// Settings › Memory : ce que Hubio sait de vous (memory.rs du cœur).
+	let memoires = $state<Memories | null>(null);
+	let nouveau = $state('');
+	let edition = $state<{ id: string; texte: string } | null>(null);
+	let toutOublier = $state(false);
+	$effect(() => {
+		if (section !== 'memoire') return;
+		core.listMemories().then((m) => (memoires = m), (e) => (erreur = String(e)));
+	});
+	async function memoire(action: () => Promise<Memories>, fait = '') {
+		erreur = '';
+		message = '';
+		try {
+			memoires = await action();
+			message = fait;
+		} catch (e) {
+			erreur = String(e);
+		}
+	}
+	const reglageMemoire = (s: Partial<MemorySettings>) => memoire(() => core.setMemorySettings(s));
+	const ECRITURE = [
+		['explicit', 'When it is clear', 'Hubio remembers what you tell it that will still matter. You see “Noted” under its reply and can undo it.'],
+		['ask', 'Ask me each time', 'Each memory waits for your approval.']
+	] as const;
+	const RAPPEL = [
+		['confirmed', 'Only what I confirmed', 'What you wrote or confirmed here.'],
+		['user', 'What I told Hubio myself', 'Plus what you confirmed. Not what Hubio learned while reading your files or a thread’s work. The default.'],
+		['all', 'Everything it remembers', 'Private memories included: they make the request private, so with “Keep private tasks on this machine” it stays local or asks before going to the cloud. Never what came from untrusted content.'],
+		['off', 'Nothing', 'Hubio looks in its memory only when it needs to.']
+	] as const;
+	const ORIGINE: Record<Memory['origin'], string> = {
+		user: 'Written by you',
+		chat: 'Remembered while you talked',
+		wake: 'Remembered after a thread'
+	};
+
 	function remplir(s: Settings) {
 		settings = s;
 		if (s.limits) {
@@ -235,7 +273,13 @@
 		}
 	}
 
-	onMount(charger);
+	onMount(() => {
+		// « Noted » sous une réponse ouvre Settings › Memory.
+		const voulue = new URLSearchParams(location.search).get('section');
+		const connue = SECTIONS.find(([id]) => id === voulue);
+		if (connue) section = connue[0];
+		charger();
+	});
 </script>
 
 <div class="hb-page">
@@ -539,6 +583,140 @@
 					{:else}
 						<Audit entries={audit} title="Latest entries" hint="The 100 most recent, newest first. Each thread also shows what its agent did." />
 					{/if}
+				{:else if section === 'memoire'}
+					<header>
+						<h1 class="hb-title">Memory</h1>
+						<p class="hb-text">
+							What Hubio remembers about you from one conversation to the next. Kept on this computer,
+							for as long as you don't forget it.
+						</p>
+					</header>
+					{#if memoires}
+						{@const s = memoires.settings}
+						<section class="flex flex-col gap-3">
+							<button
+								type="button"
+								class={['tuile', s.enabled && 'coche']}
+								aria-pressed={s.enabled}
+								onclick={() => reglageMemoire({ enabled: !s.enabled })}
+							>
+								<span class="min-w-0 flex-1">
+									<span class="tuile-titre">Let Hubio remember</span>
+									<span class="hb-hint block">Off: Hubio neither remembers nor recalls anything. Nothing is erased.</span>
+								</span>
+								<span class="case">
+									{#if s.enabled}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+								</span>
+							</button>
+						</section>
+						<section class="flex flex-col gap-3">
+							<h2 class="hb-label">When Hubio remembers</h2>
+							{#each ECRITURE as [id, titre, aide] (id)}
+								{@const coche = s.write === id}
+								<button
+									type="button"
+									class={['tuile', coche && 'coche']}
+									aria-pressed={coche}
+									disabled={!s.enabled}
+									onclick={() => reglageMemoire({ write: id })}
+								>
+									<span class="min-w-0 flex-1">
+										<span class="tuile-titre">{titre}</span>
+										<span class="hb-hint block">{aide}</span>
+									</span>
+									<span class="case">
+										{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+									</span>
+								</button>
+							{/each}
+						</section>
+						<section class="flex flex-col gap-3">
+							<h2 class="hb-label">What Hubio recalls at the start of each request</h2>
+							{#each RAPPEL as [id, titre, aide] (id)}
+								{@const coche = s.recall === id}
+								<button
+									type="button"
+									class={['tuile', coche && 'coche']}
+									aria-pressed={coche}
+									disabled={!s.enabled}
+									onclick={() => reglageMemoire({ recall: id })}
+								>
+									<span class="min-w-0 flex-1">
+										<span class="tuile-titre">{titre}</span>
+										<span class="hb-hint block">{aide}</span>
+									</span>
+									<span class="case">
+										{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+									</span>
+								</button>
+							{/each}
+						</section>
+						<section class="flex flex-col gap-3">
+							<h2 class="hb-label">What Hubio remembers ({memoires.memories.length})</h2>
+							<form
+								class="flex gap-2"
+								onsubmit={(e) => {
+									e.preventDefault();
+									const t = nouveau.trim();
+									if (!t) return;
+									memoire(() => core.saveMemory(t), 'Remembered.').then(() => (nouveau = ''));
+								}}
+							>
+								<input class="hb-input flex-1" placeholder="Something Hubio should know about you" bind:value={nouveau} maxlength="400" />
+								<button type="submit" class="hb-btn primary" disabled={!nouveau.trim()}>Add</button>
+							</form>
+							{#each memoires.memories as m (m.id)}
+								<div class="souvenir">
+									{#if edition?.id === m.id}
+										<form
+											class="flex gap-2"
+											onsubmit={(e) => {
+												e.preventDefault();
+												const t = edition?.texte.trim();
+												if (t) memoire(() => core.saveMemory(t, m.id, m.kind), 'Saved.').then(() => (edition = null));
+											}}
+										>
+											<input class="hb-input flex-1" bind:value={edition.texte} maxlength="400" />
+											<button type="submit" class="hb-btn primary">Save</button>
+											<button type="button" class="hb-btn quiet" onclick={() => (edition = null)}>Cancel</button>
+										</form>
+									{:else}
+										<p class="souvenir-texte">{m.text}</p>
+										<p class="hb-hint">
+											{m.kind === 'preference' ? 'Preference' : 'Fact'}{m.hub ? ` · hub ${m.hub}` : ''} · {ORIGINE[m.origin]}
+											{#if m.labels.private} · Private{/if}
+											{#if m.labels.untrusted} · From untrusted content{/if}
+											{#if m.confirmed} · Confirmed{/if}
+											· {m.recalled ? 'Recalled' : 'Not recalled'}
+										</p>
+										<div class="flex gap-2">
+											<button type="button" class="hb-btn quiet" onclick={() => (edition = { id: m.id, texte: m.text })}>Edit</button>
+											{#if !m.confirmed}
+												<button type="button" class="hb-btn quiet" onclick={() => memoire(() => core.confirmMemory(m.id), 'Confirmed.')}>Confirm</button>
+											{/if}
+											<button type="button" class="hb-btn quiet" onclick={() => memoire(() => core.deleteMemory(m.id), 'Forgotten.')}>Forget</button>
+										</div>
+									{/if}
+								</div>
+							{:else}
+								<p class="hb-hint">Nothing yet. Tell Hubio something about you, or add it here.</p>
+							{/each}
+							<p class="hb-hint">
+								Forget erases the memory for good; the conversation it came from stays as it is. Editing a memory
+								makes it yours: it no longer carries the labels of what Hubio had read.
+							</p>
+							{#if memoires.memories.length}
+								<div class="flex gap-2">
+									{#if toutOublier}
+										<button type="button" class="hb-btn primary" onclick={() => memoire(() => core.clearMemories(), 'Everything was forgotten.').then(() => (toutOublier = false))}>Forget everything</button>
+										<button type="button" class="hb-btn quiet" onclick={() => (toutOublier = false)}>Keep</button>
+									{:else}
+										<button type="button" class="hb-btn quiet" onclick={() => (toutOublier = true)}>Forget everything…</button>
+									{/if}
+								</div>
+							{/if}
+						</section>
+					{/if}
 				{:else if section === 'confidentialite'}
 					<header>
 						<h1 class="hb-title">Privacy</h1>
@@ -665,6 +843,18 @@
 	.coche .case {
 		border-color: transparent;
 		background: var(--hb-text);
+	}
+	.souvenir {
+		display: flex;
+		flex-direction: column;
+		gap: 0.375rem;
+		padding: 0.625rem 0;
+		border-top: 1px solid var(--hb-line);
+	}
+	.souvenir-texte {
+		margin: 0;
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text);
 	}
 	.fiche {
 		display: grid;

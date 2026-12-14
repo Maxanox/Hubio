@@ -1035,7 +1035,7 @@ Taille : S ≈ 2 à 3 jours, M ≈ 1 semaine, L ≈ 2 semaines, pour une personn
 | Harnesses tiers via ACP (goose d'abord) | Demande Landlock, relais de modèle par unité, serveur MCP | Identité par unité (étape 1) ; modeld sait déjà servir un pair identifié |
 | MCP (`rmcp`), dans les deux sens | Spec qui bouge ; pas nécessaire à la boucle | Le trait `Tool` suffit à envelopper un outil MCP plus tard |
 | Agents en Wasm | Phase 2, après les outils | Les outils WASM sont faits : `crates/hubio-wasm`, [composants-wasm.md](composants-wasm.md) |
-| RAG, embeddings, mémoire longue | À rediscuter, noté dans l'état de l'art | Rien |
+| RAG, embeddings | Lot M2 de la proposition « Mémoire et RAG natifs » | Mémoire longue faite (décision 44, `docs/memoire.md`) |
 | Sous-agents et délégation | Multi-agents hors périmètre | `op-id` et journal par tâche se prêtent à des tâches filles |
 | Outils Web (`web_fetch`, `web_search`) | Demandent un service réseau séparé | Étiquette `untrusted` et effet `external` déjà dans les types |
 | Lecture en quarantaine (double modèle) | Utile seulement après retour d'usage | `purpose = extraction` et `output-schema` déjà dans `model-request` |

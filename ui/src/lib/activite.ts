@@ -21,7 +21,11 @@ const OUTILS: Record<string, string> = {
 	agent_create: 'Creating an agent',
 	agent_update: 'Editing an agent',
 	agent_delete: 'Deleting an agent',
-	hub_history: 'Rereading the hub conversation'
+	hub_history: 'Rereading the hub conversation',
+	memory_save: 'Remembering',
+	memory_update: 'Correcting a memory',
+	memory_forget: 'Forgetting a memory',
+	memory_read: 'Looking at what it remembers'
 };
 
 /** L'activité en cours d'une tâche vivante, en quelques mots. */
@@ -87,6 +91,8 @@ export interface Etape {
 	/** Sur quoi (« ~/Documents/plan.md », « Folder notes: … »). */
 	detail?: string;
 	etat: EtatEtape;
+	/** L'outil, pour une étape d'outil. */
+	outil?: string;
 }
 
 const PASSE: Record<string, string> = {
@@ -108,7 +114,11 @@ const PASSE: Record<string, string> = {
 	agent_delete: 'Deleted an agent',
 	hub_history: 'Reread the hub conversation',
 	todo_write: 'Updated the plan',
-	ask_user: 'Asked you a question'
+	ask_user: 'Asked you a question',
+	memory_save: 'Noted',
+	memory_update: 'Corrected a memory',
+	memory_forget: 'Forgot a memory',
+	memory_read: 'Looked at what it remembers'
 };
 
 /** Les arguments qui disent sur quoi porte un appel, dans l'ordre où les chercher. */
@@ -138,6 +148,8 @@ export function cible(outil: string, brut: string, nom: (id?: string) => string 
 		return court([qui, quoi].filter(Boolean).join(': '));
 	}
 	if (outil === 'todo_write') return undefined;
+	// Ce que Hubio retient : le texte du souvenir, entier ou presque.
+	if ((outil === 'memory_save' || outil === 'memory_update') && typeof a.text === 'string') return court(a.text, 160);
 	for (const k of CLES) {
 		const v = a[k];
 		if (typeof v === 'string' && v.trim()) return court(v);
@@ -206,7 +218,7 @@ export function etapes(
 						: c.status || !vivante
 							? `Didn't finish: ${present}`
 							: present;
-			out.push({ cle: 't' + it.id, sorte: 'tool', quoi, detail: cible(c.tool, c.arguments, nom), etat });
+			out.push({ cle: 't' + it.id, sorte: 'tool', quoi, detail: cible(c.tool, c.arguments, nom), etat, outil: c.tool });
 		} else if (it.item === 'approval') {
 			const a = fil.approvals[it.request];
 			if (!a) return;

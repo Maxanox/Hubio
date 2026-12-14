@@ -7,6 +7,7 @@
 
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { resolve } from '$app/paths';
 	// Un échange d'une conversation avec Hubio ou l'un de ses sous-agents (un
 	// thread, décision 31 : le même chat) : la demande (une bulle), puis
 	// ce que Hubio en fait, dans l'ordre : la notation du thread qui l'a
@@ -57,6 +58,9 @@
 		onstop?: (task: number) => void;
 	} = $props();
 
+	// Les souvenirs retenus pendant cette réponse (memory_save réussi).
+	const notes = $derived(ex.steps.filter((s) => s.outil === 'memory_save' && s.etat === 'done' && s.detail));
+
 	const entre = untrack(() => ex.working && !montres.has(ex.task.id));
 	untrack(() => montres.add(ex.task.id));
 	const repondre = $derived(onresolve ?? session.resoudre);
@@ -86,6 +90,14 @@
 		{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 		<Etapes steps={ex.steps} working={ex.working} n={ex.task.id} />
 		{#if ex.reply}<Reponse texte={ex.reply} streaming={ex.working} {onthread} />{/if}
+		<!-- Ce que Hubio a retenu : tiré de l'événement de l'outil (memory_save
+		     réussi), jamais de son texte. Se corrige ou s'oublie dans Settings › Memory. -->
+		{#each notes as s (s.cle)}
+			<p class="note">
+				Noted: {s.detail}
+				· <a class="lien" href={resolve('/settings') + '?section=memoire'}>Memory</a>
+			</p>
+		{/each}
 		{#if ex.compacted && !ex.working}
 			<!-- Rien n'a disparu de l'écran : seul ce que le modèle relit a été résumé. -->
 			<p class="note">{agent} summarized the earlier conversation to keep it in the model's memory.</p>
@@ -174,6 +186,10 @@
 		font-size: var(--hb-text-md);
 		line-height: 1.6;
 		color: var(--hb-text);
+	}
+	.note .lien {
+		color: inherit;
+		text-decoration: underline;
 	}
 	.note {
 		margin: 0;
