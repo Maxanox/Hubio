@@ -819,7 +819,8 @@ summary,
 .hb-float-input textarea::placeholder {
 	color: var(--hb-text-3);
 }
-.hb-float-input input:placeholder-shown::selection {
+.hb-float-input input:placeholder-shown::selection,
+.hb-float-input textarea:placeholder-shown::selection {
 	background: transparent;
 }
 .hb-float-input .send {

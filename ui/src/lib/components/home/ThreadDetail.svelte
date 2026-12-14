@@ -449,6 +449,11 @@
 		background: var(--hb-surface-strong);
 		font-size: var(--hb-text-md);
 		line-height: 1.5;
+		white-space: pre-wrap;
+		overflow-wrap: break-word;
+	}
+	.bulle :global(.hb-object) {
+		white-space: normal;
 	}
 	/* Le message visait un autre sujet : renvoyé à Hubio, et où il est allé. */
 	.renvoi {
