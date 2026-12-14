@@ -421,7 +421,7 @@ mod tests {
     use crate::audit::AuditLog;
     use crate::policy::Policy;
     use crate::protocol::Request;
-    use hubio_protocol::model::{ApiKey, Location};
+    use hubio_protocol::model::{ApiKey, Location, WebSearch};
 
     fn safety(core: &mut Core, params: serde_json::Value) -> serde_json::Value {
         let request: Request =
@@ -549,10 +549,12 @@ mod tests {
         core.open_settings(&path).unwrap();
         let v = core.handle(Request::GetSettings).result.unwrap();
         assert_eq!(v["interface"]["reduce_motion"], false);
+        assert_eq!(v["interface"]["web_search"], "duckduckgo");
         let r = core.handle(Request::SetSettings {
             models: None,
             interface: Some(InterfacePreferences {
                 reduce_motion: true,
+                web_search: WebSearch::Google,
             }),
             cloud: None,
             limits: None,
@@ -567,6 +569,7 @@ mod tests {
         let mut again = Core::new(Policy::default(), AuditLog::in_memory());
         again.open_settings(&path).unwrap();
         assert!(again.interface.reduce_motion);
+        assert_eq!(again.interface.web_search, WebSearch::Google);
         assert_eq!(again.policy.models, ModelPreferences::default());
     }
 

@@ -427,6 +427,21 @@ pub struct InterfacePreferences {
     /// Couper les déplacements animés de l'interface (les fondus courts
     /// restent). Servo ne connaît pas `prefers-reduced-motion`.
     pub reduce_motion: bool,
+    /// Le moteur des recherches Web que l'utilisateur lance lui-même
+    /// (Super+T, « Search the Web » de Super+K).
+    pub web_search: WebSearch,
+}
+
+/// Un moteur de recherche Web : la page de ses résultats s'ouvre en visite.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WebSearch {
+    #[default]
+    Duckduckgo,
+    Google,
+    Bing,
+    Brave,
+    Ecosia,
 }
 
 /// L'historique des conversations (Settings › Privacy) : combien de jours

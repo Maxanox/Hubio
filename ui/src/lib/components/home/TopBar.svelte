@@ -16,6 +16,7 @@
 	import HubioMark from './HubioMark.svelte';
 	import { session } from '#lib/session.svelte.js';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import SearchIcon from '@lucide/svelte/icons/search';
 	import Compteur from '../Compteur.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
@@ -125,9 +126,12 @@
 	</div>
 
 	<div class="flex items-center justify-end gap-0.5">
-		<button class="pastille demander" onclick={session.ouvrirModal} title="Chat with Hubio, open a hub or an app">
+		<button class="pastille" onclick={() => session.ouvrirModal('search')} title="Search hubs, apps and notes (Super+K)">
+			<SearchIcon class="size-3.5" color={ink.muted} />
+		</button>
+		<button class="pastille demander" onclick={() => session.ouvrirModal('chat')} title="Chat with Hubio">
 			<SparklesIcon class="size-3.5" color={ink.muted} />
-			Ask Hubio <span class="hb-kbd">Super K</span>
+			Ask Hubio <span class="hb-kbd">Super J</span>
 		</button>
 		<a href={resolve('/components')} class="pastille" title="Components: apps, agents and services">
 			<BlocksIcon class="size-3.5" color={ink.muted} />
