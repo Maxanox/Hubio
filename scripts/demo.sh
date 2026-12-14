@@ -8,8 +8,14 @@
 # HUBIO_MODEL=http://127.0.0.1:8080 (un llama-server lancé avec --jinja) ou
 # unix:/chemin/llama.sock en utilise un déjà lancé. HUBIO_MODEL=gemini (ou
 # mistral, groq, gemini:<modèle>) choisit ce fournisseur dans le nuage, avec
-# la clé enregistrée dans Settings › Cloud provider. Sans HUBIO_MODEL, un
-# modèle simulé (scripts/demo-modele.toml) joue quelques demandes connues.
+# la clé enregistrée dans Settings › Cloud provider. HUBIO_MODEL=simulated :
+# un modèle simulé (scripts/demo-modele.toml) joue quelques demandes connues.
+# Sans HUBIO_MODEL, la démo reprend le modèle de la fois précédente (gardé
+# dans $demo/model) ; la toute première fois, le modèle simulé.
+#
+# Le dossier de démo est gardé d'un redémarrage à l'autre
+# (~/.local/state/hubio-demo) : dans /tmp, Ubuntu sous WSL l'effaçait à chaque
+# démarrage, et avec lui la clé, les réglages et le choix du modèle.
 #
 #   scripts/demo.sh              # shell Servo (compile Servo la première fois)
 #   scripts/demo.sh compositeur  # shell Servo en plein écran dans le compositeur Hubio
@@ -20,9 +26,17 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 mode="${1:-servo}"
 engine="$mode"
 [[ $mode == compositeur ]] && engine=servo
-demo="${HUBIO_DEMO_DIR:-/tmp/hubio-demo}"
+demo="${HUBIO_DEMO_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/hubio-demo}"
 socket="$demo/hubio.sock"
 
+# L'ancien dossier de démo (/tmp/hubio-demo), repris une fois s'il existe
+# encore : clé, réglages, agents, apps et notes.
+if [[ -z "${HUBIO_DEMO_DIR:-}" && ! -e "$demo" && -d /tmp/hubio-demo/state ]]; then
+  mkdir -p "$(dirname "$demo")"
+  cp -a /tmp/hubio-demo "$demo"
+  rm -f "$demo"/*.sock "$demo/demo.lock"
+  echo "Dossier de démo repris de /tmp/hubio-demo : $demo"
+fi
 mkdir -p "$demo/home/Downloads"
 # Une seule démo à la fois par dossier : une seconde effacerait les sockets
 # de la première (modeld.sock, hubio.sock), qui resterait ouverte mais
@@ -70,6 +84,17 @@ cargo build -q -p hubio-shell "${features[@]}"
 
 # hubio-modeld : le seul qui parle au modèle. Hors de l'image, il accepte
 # tous les pairs.
+# Le modèle : celui demandé, sinon celui de la fois précédente.
+model_file="$demo/model"
+if [[ -z "${HUBIO_MODEL:-}" && -s $model_file ]]; then
+  HUBIO_MODEL=$(<"$model_file")
+  echo "Modèle de la démo précédente : $HUBIO_MODEL (--model simulated pour le modèle simulé)."
+fi
+[[ ${HUBIO_MODEL:-} == scripted ]] && HUBIO_MODEL=simulated
+if [[ -n "${HUBIO_MODEL:-}" ]]; then
+  echo "$HUBIO_MODEL" > "$model_file"
+fi
+[[ ${HUBIO_MODEL:-} == simulated ]] && HUBIO_MODEL=""
 model_socket="$demo/modeld.sock"
 rm -f "$model_socket"
 llama_pid=""
@@ -84,14 +109,15 @@ elif [[ "${HUBIO_MODEL:-}" =~ ^(unix:|https?://) ]]; then
 elif [[ -n "${HUBIO_MODEL:-}" ]]; then
   # Un fournisseur dans le nuage (gemini, mistral, groq, éventuellement
   # gemini:<modèle>) : choisi comme dans Settings › Cloud provider, avec la
-  # clé enregistrée là. Le modèle simulé reste pour ce qui ne doit pas
-  # sortir de la machine.
+  # clé enregistrée là. hubio-modeld veut un fournisseur local : le modèle
+  # simulé, mais le cœur ne l'appelle jamais (« pas de modèle local » posé
+  # plus bas) ; une tâche privée demande avant d'aller dans le nuage.
   provider="scripted:$root/scripts/demo-modele.toml"
   cloud=(--cloud "$HUBIO_MODEL")
   echo "Modèle dans le nuage : $HUBIO_MODEL (clé : Settings › Cloud provider)."
 else
   provider="scripted:$root/scripts/demo-modele.toml"
-  echo "Modèle simulé (cargo dev demo --model gemma pour un vrai modèle local)."
+  echo "Modèle simulé (cargo dev demo --model gemini, ou --model gemma, pour un vrai modèle ; gardé pour les démos suivantes)."
 fi
 # --state : le fournisseur dans le nuage et sa clé, choisis dans la page
 # Réglages, gardés d'une démo à l'autre (fichier 0600).
@@ -164,11 +190,12 @@ rm -f "$socket"
 pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 [[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }
-# --model gemini (ou un autre fournisseur) : les tâches qui peuvent sortir
-# de la machine vont dans le nuage (Settings › Preference), le reste au
-# modèle simulé.
-if [[ ${#cloud[@]} -gt 0 ]]; then
-  python3 - "$socket" <<'PY' || echo "Préférence « cloud » non posée : choisissez-la dans Settings."
+# Où tournent les modèles, d'après le modèle de la démo : avec un
+# fournisseur dans le nuage, tout va au nuage et il n'y a pas de modèle
+# local (le modèle simulé ne répond jamais à la place de Gemini) ; sinon,
+# tout va au modèle local (simulé ou Gemma).
+if [[ ${#cloud[@]} -gt 0 ]]; then where=cloud; else where=local; fi
+python3 - "$socket" "$where" <<'PY' || echo "Réglage des modèles non posé : choisissez-le dans Settings."
 import json, socket, sys
 def call(method, params=None):
     s = socket.socket(socket.AF_UNIX)
@@ -182,11 +209,11 @@ def call(method, params=None):
         sys.exit(f"{method} : {answer.get('error')}")
     return answer["result"]
 models = call("get_settings")["models"]
-if models.get("prefer") != "cloud":
-    models["prefer"] = "cloud"
+wanted = {"prefer": sys.argv[2], "local": sys.argv[2] == "local"}
+if any(models.get(k) != v for k, v in wanted.items()):
+    models.update(wanted)
     call("set_settings", {"models": models})
 PY
-fi
 
 # Apps Web (YouTube, Twitch, Spotify) : des apps externes, installées comme
 # depuis un téléchargement, puis mises à jour quand la version de l'exemple

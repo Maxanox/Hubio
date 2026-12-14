@@ -142,7 +142,7 @@ text = "Done: the Joke teller agent exists. Ask me \"tell me a joke\" and I'll h
 for_tool = "agent_create"
 step = 0
 when = ["agent"]
-text = "The demo's simulated model can only create one example agent: ask \"make an agent that tells jokes\". For a real custom agent, start the demo with a real model: cargo dev demo compositor --model gemma."
+text = "The demo's simulated model can only create one example agent: ask \"make an agent that tells jokes\". For a real custom agent, start the demo with a real model: cargo dev demo --model gemini."
 
 # « Raconte une blague » : un thread pour le conteur (s'il a été créé).
 [[reply]]
@@ -289,7 +289,7 @@ text = "I started a thread with Folder notes. It will ask for your approval befo
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-text = "Hi! I'm Hubio. Tell me what you want to do and I'll hand the work to the right agent. Try \"Tidy up my downloads\", \"Make a note of my projects\", \"Make me a dashboard app\" or \"make an agent that tells jokes\" (the demo's simulated model, which only understands these requests; cargo dev demo --model gemma for a real model)."
+text = "Hi! I'm Hubio. Tell me what you want to do and I'll hand the work to the right agent. Try \"Tidy up my downloads\", \"Make a note of my projects\", \"Make me a dashboard app\" or \"make an agent that tells jokes\" (the demo's simulated model, which only understands these requests; cargo dev demo --model gemini for a real model)."
 
 # Le rangeur (seul à offrir fs_move), lui aussi sans état.
 [[reply]]

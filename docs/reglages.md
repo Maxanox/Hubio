@@ -88,8 +88,13 @@ dans Hubio.
 
 ## Démo
 
-`scripts/demo.sh` lance `hubio-modeld --state /tmp/hubio-demo/modeld` : le
-réglage du nuage et la clé sont gardés d'une démo à l'autre.
+`scripts/demo.sh` lance `hubio-modeld --state ~/.local/state/hubio-demo/modeld` : le
+réglage du nuage et la clé sont gardés d'une démo à l'autre, comme le modèle
+choisi par `--model` (`cargo dev demo` sans `--model` reprend le précédent).
+Avec un fournisseur dans le nuage, la démo pose `prefer = "cloud"` et
+`local = false` : le modèle simulé, que `hubio-modeld` garde comme fournisseur
+local, n'est jamais appelé. Sans clé ou sans droit au nuage, l'appel échoue et
+l'erreur s'affiche ; plus aucun repli silencieux du nuage vers le local.
 
 Derrière un proxy qui re-chiffre le HTTPS (machine de développement, conteneur
 d'essai), `hubio-modeld` ajoute aux racines de Mozilla les autorités du

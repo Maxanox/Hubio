@@ -20,7 +20,7 @@ Quelle que soit la sorte (décision de Maxence, 2026-12-10) :
 
 Les dossiers de l'utilisateur : `hubiod --user-apps`, `--user-agents`,
 `--user-services` (`/var/lib/hubio-apps`, `-agents`, `-services` dans
-l'image ; `/tmp/hubio-demo/…` en démo). Le cœur seul les écrit.
+l'image ; `~/.local/state/hubio-demo/…` en démo). Le cœur seul les écrit.
 
 ## Ce que la page montre et fait
 

@@ -306,10 +306,15 @@ pub fn route(
     let labels = for_models(labels, prefs);
     let wants_cloud = prefs.prefer == Location::Cloud || !prefs.local;
     if !cloud_allowed || !wants_cloud || previous == Some(Location::Local) && prefs.local {
-        return if prefs.local || !labels.private {
+        // Sans modèle local, « local » n'existe pas : jamais de repli
+        // silencieux vers un autre modèle (le modèle simulé de la démo, par
+        // exemple), l'appel est refusé et la raison s'affiche.
+        return if prefs.local {
             Ok(Location::Local)
-        } else {
+        } else if labels.private {
             Err("private task and no local model".into())
+        } else {
+            Err("this agent may not use the cloud model, and there is no local model".into())
         };
     }
     if !labels.private {
@@ -537,6 +542,13 @@ mod tests {
                 .contains("denied")
         );
         assert!(route(P, no_local, false, None).is_err());
+        // Sans modèle local ni droit au nuage : refusé, jamais « local »
+        // (le modèle simulé de la démo répondait à la place de Gemini).
+        assert!(
+            route(none, no_local, false, None)
+                .unwrap_err()
+                .contains("no local model")
+        );
         // L'utilisateur laisse les tâches privées aller dans le nuage.
         let free = ModelPolicy {
             private_local: false,

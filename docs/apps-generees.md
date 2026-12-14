@@ -19,7 +19,7 @@ elle s'ouvre dans le shell et reçoit ses données.
 | Qui écrit | `org.hubio.app-builder` (« Créateur d'apps »), agent déclaratif qui détient `app:*:create` |
 | Quoi | du vrai code : HTML, CSS, JavaScript (modules), 16 fichiers et 1 Mio au plus |
 | Avec quoi | le SDK servi par le shell : `hubio://sdk/hubio.js` et `hubio://sdk/hubio.css` |
-| Où | le dossier des apps générées : `hubiod --user-apps` (`/var/lib/hubio-apps` dans l'image, `/tmp/hubio-demo/apps` en démo), écrit par le cœur seul |
+| Où | le dossier des apps générées : `hubiod --user-apps` (`/var/lib/hubio-apps` dans l'image, `~/.local/state/hubio-demo/apps` en démo), écrit par le cœur seul |
 | Dans un hub | une app créée (ou réécrite) dans un thread d'un hub est rangée dans ce hub par le cœur, avec un bloc Apps si la vue d'ensemble est rangée ; `app_create` le dit (`hub`, `in_hub`) et `app_catalog` liste les `hubs` de chaque app |
 | Lancement | comme toute app : une WebView du moteur de l'accueil, avec son origine et son propre pont (décision 17) |
 | Droits | aucun avant l'approbation de l'utilisateur, puis ceux de son manifeste, vérifiés par le cœur à chaque accès |
@@ -166,7 +166,7 @@ Demande à Hubio « Crée-moi une app tableau de bord ». Avec le modèle simul�
 le créateur d'apps écrit « Mon tableau de bord » : l'heure, la batterie, le
 réseau, les threads et les fichiers de `~/Downloads`. Approuve ses trois
 droits depuis l'accueil, puis ouvre-la. Les apps générées restent dans
-`/tmp/hubio-demo/apps` d'une démo à l'autre.
+`~/.local/state/hubio-demo/apps` d'une démo à l'autre.
 
 Pour une app qui agit, demande « Crée-moi une app carnet de notes » : le
 créateur écrit « Carnet », qui demande de lister, d'écrire et de mettre à la

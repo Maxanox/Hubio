@@ -315,7 +315,7 @@ Avec `--model gemma`, `scripts/modele-local.sh` lance `llama-server`
 (celui du PATH, sinon la dernière version précompilée de llama.cpp,
 téléchargée dans `~/.cache/hubio/llama.cpp`) avec Gemma 4 E2B en Q4_0
 (environ 2,8 Go, téléchargé par llama-server la première fois). Journal :
-`/tmp/hubio-demo/llama.log`. `HUBIO_GGUF` change de modèle (dépôt
+`~/.local/state/hubio-demo/llama.log`. `HUBIO_GGUF` change de modèle (dépôt
 Hugging Face `org/nom:quant` ou fichier `.gguf`), `LLAMA_ARGS` ajoute des
 options (`-ngl 99` avec un GPU).
 

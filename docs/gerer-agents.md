@@ -66,7 +66,7 @@ Hubio, l'agent natif, détient `agent:*:create`, `agent:*:update` et
   nouvelle tâche** : une modification vaut pour la tâche suivante.
 - Démo (`cargo dev demo`) : `hubio-agent-run --supervise` lance un processus
   par agent, en démarre un pour chaque agent créé et arrête celui d'un agent
-  supprimé. Les agents créés restent dans `/tmp/hubio-demo/agents`.
+  supprimé. Les agents créés restent dans `~/.local/state/hubio-demo/agents`.
 - Image : chaque agent a son unité `hubio-agent@<id>.service` (son identité).
   `hubio-agents.path` surveille `/var/lib/hubio-agents` et lance
   `/usr/libexec/hubio/agents-sync`, qui démarre les unités des agents créés

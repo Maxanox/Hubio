@@ -291,8 +291,12 @@ cargo dev image && cargo dev vm   # l'image système, puis la VM QEMU
 cargo dev check                   # format, clippy et tests, comme la CI
 ```
 
-Sans `--model`, un modèle simulé joue quelques demandes connues. La démo
-travaille dans un dossier personnel jetable (`/tmp/hubio-demo`). Il faut Rust
+Sans `--model`, la démo reprend le modèle de la fois précédente ; la toute
+première fois (ou avec `--model simulated`), un modèle simulé joue quelques
+demandes connues. Avec un modèle dans le nuage, il n'y a pas de modèle local :
+le modèle simulé ne répond jamais à sa place, une erreur s'affiche (clé
+absente, quota…). La démo travaille dans un dossier personnel de démo, gardé
+d'un redémarrage à l'autre (`~/.local/state/hubio-demo`). Il faut Rust
 stable et Node.js 22 (pour compiler l'interface SvelteKit, une seule fois) ; la
 première compilation de Servo est longue (voir
 [docs/essai-servo.md](docs/essai-servo.md)).

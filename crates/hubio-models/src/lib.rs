@@ -275,15 +275,13 @@ impl Router {
         candidates.into_iter().nth(at_tier.unwrap_or(0))
     }
 
-    /// Le fournisseur d'un appel. Sans modèle dans le nuage (l'utilisateur
-    /// préfère le nuage mais n'a encore rien configuré), un appel « nuage »
-    /// est servi en local : c'est toujours permis, rien ne sort. L'inverse
-    /// n'arrive jamais.
+    /// Le fournisseur d'un appel, toujours au lieu demandé. Sans modèle
+    /// dans le nuage (pas de fournisseur ou pas de clé), un appel « nuage »
+    /// échoue avec une raison lisible au lieu d'être servi en local sans le
+    /// dire : l'utilisateur a choisi le nuage, et dans la démo le modèle
+    /// local est le modèle simulé, qui répondait alors à la place de Gemini.
     fn serve(&self, tier: Tier, location: Location) -> Option<(Provider, ModelInfo)> {
-        self.pick(tier, location).or_else(|| match location {
-            Location::Cloud => self.pick(tier, Location::Local),
-            Location::Local => None,
-        })
+        self.pick(tier, location)
     }
 
     /// Un appel : choix du fournisseur, appel, coût.
@@ -291,7 +289,8 @@ impl Router {
         let (provider, info) = self.serve(request.tier, request.location).ok_or_else(|| {
             ModelError::before_send(match request.location {
                 Location::Cloud => {
-                    "no cloud model: pick a provider and give its key in Settings".to_owned()
+                    "no cloud model: pick a provider and give its key in Settings › Cloud provider"
+                        .to_owned()
                 }
                 Location::Local => "no local model set up".to_owned(),
             })
@@ -479,10 +478,9 @@ mod tests {
                 .provider,
             "moyen"
         );
-        // Jamais un autre lieu…
+        // Jamais un autre lieu, même un appel « nuage » sans aucun modèle
+        // dans le nuage : il échoue en le disant, sans repli local.
         assert!(router.pick(Tier::Default, Location::Cloud).is_none());
-        // … sauf un appel « nuage » sans aucun modèle dans le nuage, servi
-        // en local (rien ne sort). L'inverse jamais.
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()
@@ -496,8 +494,9 @@ mod tests {
             max_output_tokens: 8,
             timeout_ms: 1000,
         };
-        let reply = rt.block_on(router.chat(&request)).unwrap();
-        assert_eq!(reply.location, Location::Local);
+        let error = rt.block_on(router.chat(&request)).unwrap_err();
+        assert!(error.detail.contains("no cloud model"), "{}", error.detail);
+        assert!(!error.sent);
         assert!(rt.block_on(router.test_cloud()).is_err());
     }
 
