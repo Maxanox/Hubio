@@ -657,6 +657,9 @@ pub enum Request {
         limits: Option<crate::model::Limits>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         history: Option<crate::model::History>,
+        /// Settings › Web search.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        web: Option<crate::model::WebSearchPreferences>,
     },
     /// Settings › Safety : le profil (Strict, Balanced, Open), chaque case
     /// avec sa valeur, celle du profil, ses choix et sa couleur.

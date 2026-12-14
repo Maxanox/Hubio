@@ -78,7 +78,7 @@ fi
 
 features=()
 [[ $engine == servo ]] && features=(--features servo)
-cargo build -q -p hubio-core -p hubio-models -p hubio-agent -p hubio-registry -p hubio-stored
+cargo build -q -p hubio-core -p hubio-models -p hubio-agent -p hubio-registry -p hubio-stored -p hubio-web
 cargo build -q -p hubio-shell "${features[@]}"
 [[ $mode == compositeur ]] && cargo build -q -p hubio-compositor
 
@@ -178,6 +178,13 @@ done
 stored_socket="$demo/stored.sock"
 "$root/target/debug/hubio-stored" --socket "$stored_socket" --registry "file:$registry" &
 pids+=($!)
+# hubio-webd : la recherche et la lecture du Web des agents (web_search,
+# web_read), sans clé d'API ; le moteur se choisit dans Settings › Web
+# search. Son journal va dans $demo/webd.log.
+webd_socket="$demo/webd.sock"
+rm -f "$webd_socket"
+"$root/target/debug/hubio-webd" --socket "$webd_socket" 2>>"$demo/webd.log" &
+pids+=($!)
 
 # Une socket laissée par une démo précédente ferait croire que le cœur est
 # déjà prêt : on l'efface, puis on attend que hubiod la recrée.
@@ -186,7 +193,7 @@ rm -f "$socket"
 # croit le champ « component » des requêtes (mode développement).
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
   --user-agents "$demo/agents" --user-apps "$demo/apps" --user-services "$demo/services" --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
-  --modeld "$model_socket" --store-root "$registry/1.root.json" --stored "$stored_socket" &
+  --modeld "$model_socket" --webd "$webd_socket" --store-root "$registry/1.root.json" --stored "$stored_socket" &
 pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 [[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }

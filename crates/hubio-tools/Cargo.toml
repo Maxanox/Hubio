@@ -17,6 +17,7 @@ schemars = "1"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+url = "2"
 
 [dev-dependencies]
 tempfile.workspace = true

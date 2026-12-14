@@ -203,6 +203,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
             interface: None,
             limits: None,
             history: None,
+            web: None,
             cloud: Some(CloudUpdate {
                 provider: "mistral".into(),
                 model: String::new(),
@@ -228,6 +229,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                 interface: None,
                 limits: None,
                 history: None,
+                web: None,
                 cloud: Some(CloudUpdate {
                     provider: "mistral".into(),
                     model: "ministral-8b-latest".into(),
@@ -252,6 +254,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                 interface: None,
                 limits: None,
                 history: None,
+                web: None,
             })
             .result
             .unwrap();
@@ -270,6 +273,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                 interface: None,
                 limits: None,
                 history: None,
+                web: None,
             })
             .result
             .unwrap();
@@ -282,6 +286,7 @@ async fn cloud_settings_keep_the_key_inside_modeld() {
                     interface: None,
                     limits: None,
                     history: None,
+                    web: None,
                     cloud: Some(CloudUpdate {
                         provider: "ailleurs".into(),
                         model: String::new(),

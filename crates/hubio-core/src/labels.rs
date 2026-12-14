@@ -199,6 +199,22 @@ impl LabelRules {
             }
             labels = labels.union(l);
         }
+        // Ce qui vient du Web (`web_search`, `web_read`) : non fiable, et
+        // la source dit d'où (`net:www.example.org:read` → « the Web
+        // (www.example.org) »).
+        for c in capabilities
+            .iter()
+            .filter(|c| c.kind() == "net" && c.action() == "read")
+        {
+            labels.untrusted = true;
+            if source.is_none() {
+                source = Some(if c.scope() == "search" {
+                    "a Web search".to_owned()
+                } else {
+                    format!("the Web ({})", c.scope())
+                });
+            }
+        }
         (labels, source)
     }
 

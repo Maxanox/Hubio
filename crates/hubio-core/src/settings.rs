@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use hubio_protocol::model::{
     CloudStatus, CloudUpdate, History, InterfacePreferences, Limits, ModelPreferences,
-    ModeldClient, ModeldRequest,
+    ModeldClient, ModeldRequest, WEB_ENGINES, WebSearchPreferences,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -48,6 +48,9 @@ pub struct Settings {
     /// Absent : `[safety]` de `policy.toml` (Balanced par défaut).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub safety: Option<Safety>,
+    /// Absent : DuckDuckGo, avec les autres moteurs en repli.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub web: Option<WebSearchPreferences>,
 }
 
 impl Settings {
@@ -136,6 +139,9 @@ impl Core {
         if let Some(history) = settings.history {
             self.history = history;
         }
+        if let Some(web) = settings.web.filter(|w| w.check().is_ok()) {
+            self.web.set(web);
+        }
         match settings.safety {
             // Le dernier choix de l'utilisateur fait foi : `private_local`
             // suit la case, jamais l'inverse.
@@ -170,6 +176,12 @@ impl Core {
             "limits": self.limits,
             "limits_default": Limits::default(),
             "history": self.history,
+            "web": self.web.get(),
+            "web_engines": WEB_ENGINES
+                .iter()
+                .map(|(id, name, note)| json!({"id": id, "name": name, "note": note}))
+                .collect::<Vec<_>>(),
+            "web_available": self.broker.ctx.as_ref().is_some_and(|c| c.has_web()),
             "saved": self.settings_path.is_some(),
             "cloud": cloud,
             "cloud_error": cloud_error,
@@ -182,6 +194,7 @@ impl Core {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn set_settings(
         &mut self,
         actor: &str,
@@ -190,7 +203,11 @@ impl Core {
         cloud: Option<CloudUpdate>,
         limits: Option<Limits>,
         history: Option<History>,
+        web: Option<WebSearchPreferences>,
     ) -> anyhow::Result<Step> {
+        if let Some(web) = &web {
+            web.check().map_err(|e| anyhow::anyhow!(e))?;
+        }
         if cloud.is_some() {
             anyhow::ensure!(
                 self.models.socket.is_some(),
@@ -272,6 +289,24 @@ impl Core {
                 self.audit(
                     actor,
                     json!({"type": "history_changed", "keep_days": history.keep_days, "before": before.keep_days}),
+                )?;
+            }
+        }
+        // Le moteur de recherche des agents : gardé et audité (les
+        // recherches des agents partent chez lui).
+        if let Some(mut web) = web {
+            web.searxng = web.searxng.trim().to_owned();
+            if let Some(path) = &self.settings_path {
+                let mut settings = Settings::load_or_default(path);
+                settings.web = Some(web.clone());
+                settings.save(path)?;
+            }
+            let before = self.web.get();
+            if before != web {
+                self.web.set(web.clone());
+                self.audit(
+                    actor,
+                    json!({"type": "web_search_changed", "engine": web.engine, "fallback": web.fallback, "searxng": !web.searxng.is_empty(), "before": before.engine}),
                 )?;
             }
         }
@@ -431,6 +466,47 @@ mod tests {
         r.result.unwrap()
     }
 
+    /// Settings › Web search : gardé, relu au démarrage, partagé avec les
+    /// outils ; un moteur inconnu ou SearXNG sans adresse est refusé.
+    #[test]
+    fn web_search_settings_are_saved_and_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.open_settings(&path).unwrap();
+        assert_eq!(core.web.get().engine, "duckduckgo");
+        let set = |core: &mut Core, web: serde_json::Value| {
+            let request: Request =
+                serde_json::from_value(json!({"method": "set_settings", "params": {"web": web}}))
+                    .unwrap();
+            core.handle(request)
+        };
+        let r = set(
+            &mut core,
+            json!({"engine": "altavista", "fallback": true, "searxng": ""}),
+        );
+        assert!(!r.ok && r.error.unwrap().contains("unknown search engine"));
+        let r = set(
+            &mut core,
+            json!({"engine": "searxng", "fallback": true, "searxng": ""}),
+        );
+        assert!(!r.ok && r.error.unwrap().contains("SearXNG address"));
+        let r = set(
+            &mut core,
+            json!({"engine": "bing", "fallback": false, "searxng": " https://searx.example.org/ "}),
+        );
+        assert!(r.ok, "{r:?}");
+        assert_eq!(r.result.unwrap()["web"]["engine"], "bing");
+        assert_eq!(core.web.get().engines(), ["bing"]);
+        let mut again = Core::new(Policy::default(), AuditLog::in_memory());
+        again.open_settings(&path).unwrap();
+        let web = again.web.get();
+        assert_eq!(
+            (web.engine.as_str(), web.fallback, web.searxng.as_str()),
+            ("bing", false, "https://searx.example.org/")
+        );
+    }
+
     #[test]
     fn safety_is_saved_audited_and_red_needs_confirmation() {
         let dir = tempfile::tempdir().unwrap();
@@ -491,6 +567,7 @@ mod tests {
             cloud: None,
             limits: None,
             history: None,
+            web: None,
         });
         assert!(r.ok, "{r:?}");
         assert_eq!(
@@ -530,6 +607,7 @@ mod tests {
             cloud: None,
             limits: None,
             history: None,
+            web: None,
         });
         assert!(r.ok, "{r:?}");
         let v = r.result.unwrap();
@@ -564,6 +642,7 @@ mod tests {
             cloud: None,
             limits: None,
             history: None,
+            web: None,
         });
         assert!(r.ok, "{r:?}");
         assert_eq!(r.result.unwrap()["interface"]["reduce_motion"], true);
@@ -598,6 +677,7 @@ mod tests {
             cloud: None,
             limits: Some(limits),
             history: None,
+            web: None,
         });
         assert!(r.ok, "{r:?}");
         assert_eq!(r.result.unwrap()["limits_default"]["steps_per_reply"], 30);
@@ -623,6 +703,7 @@ mod tests {
             }),
             limits: None,
             history: None,
+            web: None,
         });
         assert!(!r.ok);
         assert!(!format!("{r:?}").contains("secret-123456"));
@@ -639,6 +720,7 @@ mod tests {
             }),
             limits: None,
             history: None,
+            web: None,
         };
         assert!(!format!("{request:?}").contains("secret-123456"));
     }

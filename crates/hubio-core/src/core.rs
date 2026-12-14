@@ -103,6 +103,13 @@ pub struct Task {
     pub spent: Budget,
     /// Promis à des opérations pas encore réglées.
     pub reserved: Budget,
+    /// Les adresses que `web_search` et `web_read` ont rendues à cette
+    /// tâche. Une tâche non fiable lit sans demander une adresse de cette
+    /// liste ; une autre (écrite par l'agent, peut-être sous la dictée
+    /// d'une page) pourrait emporter des données : elle demande. En
+    /// mémoire seulement : après un redémarrage, l'agent redemande.
+    #[serde(skip)]
+    pub web_links: std::collections::BTreeSet<String>,
     /// La dimension épuisée, quand la tâche est suspendue faute de budget.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exhausted: Option<Dimension>,
@@ -347,6 +354,9 @@ pub struct Core {
     pub(crate) index: crate::index::SearchIndex,
     /// Combien de temps on garde le texte des conversations.
     pub(crate) history: hubio_protocol::model::History,
+    /// Settings › Web search, partagé avec les outils `web_*` (qui le lisent
+    /// hors verrou, dans le contexte des outils).
+    pub(crate) web: hubio_tools::web::SharedPreferences,
     pub(crate) policy: Policy,
     /// Étiquettes des chemins : règles et fichiers écrits par les tâches.
     pub(crate) labels: LabelRules,
@@ -443,6 +453,7 @@ impl Core {
             appdata: Default::default(),
             index: Default::default(),
             history: Default::default(),
+            web: Default::default(),
             labels: LabelRules::new(policy.labels.clone()),
             policy,
             audit,
@@ -854,6 +865,7 @@ impl Core {
                         limits,
                         spent: Budget::default(),
                         reserved: Budget::default(),
+                        web_links: Default::default(),
                         exhausted: None,
                         last_ts: event.ts_ms,
                         state: TaskState::Running,
@@ -1482,6 +1494,7 @@ impl Core {
                 cloud,
                 limits,
                 history,
+                web,
             } => {
                 return self.set_settings(
                     Self::actor(peer),
@@ -1490,6 +1503,7 @@ impl Core {
                     cloud,
                     limits,
                     history,
+                    web,
                 );
             }
             Request::Search { query, limit } => Response::ok(self.search(&query, limit)?),

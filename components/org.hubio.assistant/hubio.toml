@@ -17,11 +17,15 @@
 # Il sait enfin où est tout : il cherche dans le catalogue de l'OS
 # (`os:*:read`, outils `os_search`, `os_related`) et ouvre ce qu'il y trouve
 # (`os:*:open`, outil `os_open`, son seul moyen de lire un fichier : d'où
-# `fs:~:read`). Ce qui n'est pas fiable ne lui est rendu qu'en référence, et
-# il ne peut pas l'ouvrir : il le confie à un thread (docs/catalogue.md).
+# `fs:~:read`). Ce qui n'est pas fiable dans le catalogue ne lui est rendu
+# qu'en référence, et il ne peut pas l'ouvrir : il le confie à un thread
+# (docs/catalogue.md). Exception : le Web (`net:*:read`, `web_search`,
+# `web_read`), qu'il lit pour une question rapide ; sa tâche devient alors
+# non fiable (il ne délègue plus, ne change plus rien sans accord) et une
+# adresse qu'il compose lui-même demande (docs/recherche-web.md).
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.10.1"
+version = "0.11.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -53,6 +57,11 @@ capabilities = [
   "home:main:read",
   "home:layout:update",
   "home:brief:write",
+  # Le Web (outils web_search, web_read, par hubio-webd) : pour une
+  # réponse rapide avec ses sources. Ce qui revient rend la réponse non
+  # fiable (plus de délégation ni de mémoire dans ce tour, Settings ›
+  # Safety) : un travail sur le Web part dans un thread.
+  "net:*:read",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.
@@ -68,7 +77,8 @@ tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agen
          "hub_add", "hub_remove", "hub_attach_task",
          "os_search", "os_related", "os_open", "os_timeline",
          "home_get", "home_arrange", "home_brief",
-         "memory_save", "memory_update", "memory_forget", "memory_read"]
+         "memory_save", "memory_update", "memory_forget", "memory_read",
+         "web_search", "web_read"]
 plan = "never"
 
 [agent.limits]

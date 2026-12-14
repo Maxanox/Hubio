@@ -469,10 +469,24 @@ export interface Settings {
   limits_default: Limits;
   /** Combien de jours on garde le texte des conversations (0 : toujours). */
   history: { keep_days: number };
+  /** Settings › Web search : le moteur des agents, sans clé d'API. */
+  web: WebSearchPreferences;
+  /** Les moteurs connus, dans l'ordre de repli. */
+  web_engines: { id: string; name: string; note: string }[];
+  /** hubio-webd est branché (sinon les agents n'ont pas le Web). */
+  web_available: boolean;
   /** Les réglages sont gardés sur disque (hubiod --state). */
   saved: boolean;
   cloud: CloudStatus | null;
   cloud_error: string | null;
+}
+
+export interface WebSearchPreferences {
+  engine: string;
+  /** Essayer les autres moteurs quand celui-ci échoue. */
+  fallback: boolean;
+  /** L'adresse d'une instance SearXNG, vide sinon. */
+  searxng: string;
 }
 
 /** Une conversation où l'on trouve ce qu'on cherche (`search`). */
@@ -793,6 +807,7 @@ export const core = {
     cloud?: CloudUpdate;
     limits?: Limits;
     history?: { keep_days: number };
+    web?: WebSearchPreferences;
   }) => {
     try {
       return await call<Settings>("set_settings", change);

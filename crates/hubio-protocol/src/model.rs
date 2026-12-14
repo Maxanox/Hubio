@@ -457,6 +457,119 @@ pub enum WebSearch {
     Ecosia,
 }
 
+/// Settings › Web search : le moteur que les agents utilisent (sans clé
+/// d'API : `hubio-webd` lit sa page de résultats), et ceux à essayer
+/// ensuite quand il échoue (captcha, page changée).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebSearchPreferences {
+    /// L'identifiant du moteur (voir [`WEB_ENGINES`]).
+    pub engine: String,
+    /// Essayer les autres moteurs, dans l'ordre de [`WEB_ENGINES`], quand
+    /// celui-ci ne donne rien.
+    pub fallback: bool,
+    /// L'adresse d'une instance SearXNG (moteur `searxng`), vide sinon.
+    pub searxng: String,
+}
+
+impl Default for WebSearchPreferences {
+    fn default() -> Self {
+        Self {
+            engine: WEB_ENGINES[0].0.into(),
+            fallback: true,
+            searxng: String::new(),
+        }
+    }
+}
+
+/// Les moteurs connus, dans l'ordre où les essayer : identifiant, nom, et
+/// ce qu'il faut en savoir (affiché dans Settings). Les mêmes que
+/// `hubio_web::Engine::ALL`.
+pub const WEB_ENGINES: [(&str, &str, &str); 9] = [
+    (
+        "duckduckgo",
+        "DuckDuckGo",
+        "Default. Simple results page, rarely blocked.",
+    ),
+    ("bing", "Bing", ""),
+    ("brave", "Brave Search", "Its links go through Brave first."),
+    (
+        "mojeek",
+        "Mojeek",
+        "Independent index; sometimes asks for a captcha.",
+    ),
+    (
+        "startpage",
+        "Startpage",
+        "Google results; often blocks automated searches.",
+    ),
+    ("qwant", "Qwant", "Often blocks automated searches."),
+    ("ecosia", "Ecosia", ""),
+    (
+        "google",
+        "Google",
+        "Usually asks for JavaScript or a captcha: last resort.",
+    ),
+    (
+        "searxng",
+        "SearXNG",
+        "Your own or a public instance: set its address.",
+    ),
+];
+
+impl WebSearchPreferences {
+    /// Les moteurs à essayer, dans l'ordre : le choisi, puis (avec
+    /// `fallback`) les autres. SearXNG seulement si son adresse est posée.
+    pub fn engines(&self) -> Vec<String> {
+        let known = |id: &str| WEB_ENGINES.iter().any(|(e, _, _)| *e == id);
+        let usable = |id: &str| id != "searxng" || !self.searxng.trim().is_empty();
+        let first = if known(&self.engine) && usable(&self.engine) {
+            self.engine.as_str()
+        } else {
+            WEB_ENGINES[0].0
+        };
+        let mut out = vec![first.to_owned()];
+        if self.fallback {
+            out.extend(
+                WEB_ENGINES
+                    .iter()
+                    .map(|(id, _, _)| *id)
+                    .filter(|id| *id != first && usable(id))
+                    .map(str::to_owned),
+            );
+        }
+        out
+    }
+
+    /// Une valeur reçue de l'interface, vérifiée : moteur connu, adresse
+    /// SearXNG en http(s) si elle est posée.
+    pub fn check(&self) -> Result<(), String> {
+        if !WEB_ENGINES.iter().any(|(e, _, _)| *e == self.engine) {
+            return Err(format!("unknown search engine: {}", self.engine));
+        }
+        let s = self.searxng.trim();
+        if !s.is_empty() {
+            let rest = s
+                .strip_prefix("https://")
+                .or_else(|| s.strip_prefix("http://"))
+                .ok_or("the SearXNG address must start with https:// or http://")?;
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            if authority.is_empty()
+                || authority.contains(['@', '\\', ' '])
+                || s.chars().any(char::is_whitespace)
+            {
+                return Err(
+                    "the SearXNG address needs a host, without a user name or password".into(),
+                );
+            }
+        }
+        if self.engine == "searxng" && s.is_empty() {
+            return Err("set the SearXNG address to use it".into());
+        }
+        Ok(())
+    }
+}
+
 /// L'historique des conversations (Settings › Privacy) : combien de jours
 /// on garde le texte des demandes, des réponses et des résultats d'outils
 /// (les blocs du journal, et l'index de recherche). 0 : toujours.

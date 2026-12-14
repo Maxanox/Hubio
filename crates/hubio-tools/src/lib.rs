@@ -39,6 +39,7 @@ pub mod plan;
 pub mod shell;
 pub mod task;
 pub mod todo;
+pub mod web;
 
 pub use fs::{TRASH, changed_since, undo};
 
@@ -169,6 +170,7 @@ impl From<std::io::Error> for ToolError {
 pub struct ToolContext {
     home: cap_std::fs::Dir,
     shell: Option<shell::Shell>,
+    web: Option<web::Web>,
 }
 
 impl ToolContext {
@@ -176,7 +178,11 @@ impl ToolContext {
     /// fichiers : tout le reste passe par ce dossier.
     pub fn open(home: impl AsRef<Path>) -> std::io::Result<Self> {
         let home = cap_std::fs::Dir::open_ambient_dir(home, cap_std::ambient_authority())?;
-        Ok(Self { home, shell: None })
+        Ok(Self {
+            home,
+            shell: None,
+            web: None,
+        })
     }
 
     /// Configure le bac à sable des commandes (`shell_exec`) : qui les
@@ -324,6 +330,8 @@ impl Registry {
         registry.add(Arc::new(os::OsRelated));
         registry.add(Arc::new(os::OsOpen));
         registry.add(Arc::new(os::OsTimeline));
+        registry.add(Arc::new(web::WebSearch));
+        registry.add(Arc::new(web::WebRead));
         for tool in shell::tools() {
             registry.add(tool);
         }

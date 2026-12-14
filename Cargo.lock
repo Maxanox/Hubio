@@ -1859,6 +1859,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ego-tree"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7bd50d24b1b75aa817bb0339cb9f2e0e664bdfab1e160a69a0fda9145b77fab2"
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2412,6 +2418,15 @@ checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
 dependencies = [
  "rustix 1.1.6",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "getopts"
+version = "0.2.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cfe4fbac503b8d1f88e6676011885f34b7174f46e59956bba534ba83abded4df"
+dependencies = [
+ "unicode-width",
 ]
 
 [[package]]
@@ -2989,6 +3004,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]
@@ -3002,6 +3018,30 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "wasmtime",
+]
+
+[[package]]
+name = "hubio-web"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "bytes",
+ "ego-tree",
+ "flate2",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "regex",
+ "rustls",
+ "scraper",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "url",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -6457,6 +6497,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "scraper"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6844b5f49a5579f12ba4f89d9f7eec6d71889e4aa0bc7181821040ce66f08fff"
+dependencies = [
+ "cssparser",
+ "ego-tree",
+ "getopts",
+ "html5ever",
+ "precomputed-hash",
+ "selectors 0.41.0",
+]
+
+[[package]]
 name = "sctk-adwaita"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6527,6 +6581,23 @@ dependencies = [
 
 [[package]]
 name = "selectors"
+version = "0.41.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8322aebea94a6cc288ff884e8a49bdbceef60206c400c6c46d22e62fc4fd91a6"
+dependencies = [
+ "bitflags 2.13.2",
+ "cssparser",
+ "derive_more",
+ "log",
+ "new_debug_unreachable",
+ "precomputed-hash",
+ "rustc-hash",
+ "servo_arc 0.5.0",
+ "smallvec",
+]
+
+[[package]]
+name = "selectors"
 version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "474a2075f58859e8482495e1a2ae9634754ee383ad09a3c4093b8d9a51910fa3"
@@ -6539,7 +6610,7 @@ dependencies = [
  "new_debug_unreachable",
  "precomputed-hash",
  "rustc-hash",
- "servo_arc",
+ "servo_arc 0.6.0",
  "smallvec",
  "to_shmem",
  "to_shmem_derive",
@@ -7133,7 +7204,7 @@ dependencies = [
  "servo-profile-traits",
  "servo-tracing",
  "servo-url",
- "servo_arc",
+ "servo_arc 0.6.0",
  "skrifa 0.49.0",
  "smallvec",
  "stylo",
@@ -7169,7 +7240,7 @@ dependencies = [
  "servo-malloc-size-of",
  "servo-profile-traits",
  "servo-url",
- "servo_arc",
+ "servo_arc 0.6.0",
  "skrifa 0.49.0",
  "stylo",
  "uuid",
@@ -7246,7 +7317,7 @@ dependencies = [
  "phf",
  "rayon",
  "rustc-hash",
- "selectors",
+ "selectors 0.43.0",
  "serde",
  "servo-base",
  "servo-config",
@@ -7264,7 +7335,7 @@ dependencies = [
  "servo-script-traits",
  "servo-tracing",
  "servo-url",
- "servo_arc",
+ "servo_arc 0.6.0",
  "smallvec",
  "strum",
  "stylo",
@@ -7298,7 +7369,7 @@ dependencies = [
  "malloc_size_of_derive",
  "parking_lot",
  "rustc-hash",
- "selectors",
+ "selectors 0.43.0",
  "serde",
  "servo-background-hang-monitor-api",
  "servo-base",
@@ -7311,7 +7382,7 @@ dependencies = [
  "servo-profile-traits",
  "servo-script-traits",
  "servo-url",
- "servo_arc",
+ "servo_arc 0.6.0",
  "stylo",
  "stylo_traits",
  "uuid",
@@ -7350,7 +7421,7 @@ dependencies = [
  "serde_core",
  "servo-allocator",
  "servo-hyper-serde",
- "servo_arc",
+ "servo_arc 0.6.0",
  "skrifa 0.49.0",
  "smallvec",
  "string_cache",
@@ -7612,7 +7683,7 @@ dependencies = [
  "servo-profile-traits",
  "servo-tracing",
  "servo-url",
- "servo_arc",
+ "servo_arc 0.6.0",
  "sha1 0.11.0",
  "sha2 0.11.3",
  "smallvec",
@@ -7669,7 +7740,7 @@ dependencies = [
  "servo-pixels",
  "servo-profile-traits",
  "servo-url",
- "servo_arc",
+ "servo_arc 0.6.0",
  "sys-locale",
  "tokio",
  "url",
@@ -7854,7 +7925,7 @@ dependencies = [
  "regex",
  "resvg",
  "rustc-hash",
- "selectors",
+ "selectors 0.43.0",
  "serde",
  "serde_json",
  "servo-background-hang-monitor-api",
@@ -7889,7 +7960,7 @@ dependencies = [
  "servo-url",
  "servo-webvtt",
  "servo-xpath",
- "servo_arc",
+ "servo_arc 0.6.0",
  "smallvec",
  "strum",
  "stylo",
@@ -7947,7 +8018,7 @@ dependencies = [
  "servo-malloc-size-of",
  "servo-profile-traits",
  "servo-url",
- "servo_arc",
+ "servo_arc 0.6.0",
  "smallvec",
  "string_cache",
  "strum",
@@ -8087,7 +8158,7 @@ dependencies = [
  "malloc_size_of_derive",
  "serde",
  "servo-malloc-size-of",
- "servo_arc",
+ "servo_arc 0.6.0",
  "url",
  "uuid",
 ]
@@ -8140,6 +8211,15 @@ dependencies = [
  "malloc_size_of_derive",
  "markup5ever",
  "servo-malloc-size-of",
+]
+
+[[package]]
+name = "servo_arc"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b4eceb519ec34d8290aaf6e46f435102f2bfa63f22b05a144fb16ab266d3b198"
+dependencies = [
+ "stable_deref_trait",
 ]
 
 [[package]]
@@ -8577,9 +8657,9 @@ dependencies = [
  "rayon",
  "rayon-core",
  "rustc-hash",
- "selectors",
+ "selectors 0.43.0",
  "serde",
- "servo_arc",
+ "servo_arc 0.6.0",
  "siphasher",
  "smallbitvec",
  "smallvec",
@@ -8647,8 +8727,8 @@ dependencies = [
  "euclid",
  "hashbrown 0.17.2",
  "parking_lot",
- "selectors",
- "servo_arc",
+ "selectors 0.43.0",
+ "servo_arc 0.6.0",
  "smallbitvec",
  "smallvec",
  "string_cache",
@@ -8676,9 +8756,9 @@ dependencies = [
  "cssparser",
  "euclid",
  "malloc_size_of_derive",
- "selectors",
+ "selectors 0.43.0",
  "serde",
- "servo_arc",
+ "servo_arc 0.6.0",
  "stylo_atoms",
  "stylo_malloc_size_of",
  "thin-vec",
@@ -9060,7 +9140,7 @@ checksum = "c542ebb3b1d82d6567b3bc827a826d415c5c9565dec5bc985b9879bf2572567c"
 dependencies = [
  "cssparser",
  "hashbrown 0.17.2",
- "servo_arc",
+ "servo_arc 0.6.0",
  "smallbitvec",
  "smallvec",
  "string_cache",

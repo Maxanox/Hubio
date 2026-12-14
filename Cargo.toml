@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/hubio-manifest", "crates/hubio-protocol", "crates/hubio-agent-events", "crates/hubio-models", "crates/hubio-core", "crates/hubio-shell", "crates/hubio-agent-sandbox", "crates/hubio-tools", "crates/hubio-agent", "crates/hubio-agent-sorter", "crates/hubio-eval", "crates/hubio-compositor", "crates/hubio-wasm", "crates/hubio-dev-cli", "crates/hubio-registry", "crates/hubio-stored"]
+members = ["crates/hubio-manifest", "crates/hubio-protocol", "crates/hubio-agent-events", "crates/hubio-models", "crates/hubio-core", "crates/hubio-shell", "crates/hubio-agent-sandbox", "crates/hubio-tools", "crates/hubio-agent", "crates/hubio-agent-sorter", "crates/hubio-eval", "crates/hubio-compositor", "crates/hubio-wasm", "crates/hubio-dev-cli", "crates/hubio-registry", "crates/hubio-stored", "crates/hubio-web"]
 # Copies patchées de crates tierces (voir chacune son HUBIO.md) : hors du
 # workspace, ni lint ni test de Hubio.
 exclude = ["third_party/servo-net"]

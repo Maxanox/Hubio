@@ -23,8 +23,8 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 NoNewPrivileges=yes
-# Le seul service Hubio qui a le réseau : la socket de llama-server, et les
-# fournisseurs HTTP(S).
+# Réseau : la socket de llama-server, et les fournisseurs HTTP(S) (avec
+# hubio-webd, les seuls services Hubio qui ont le réseau).
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallFilter=@system-service
 Restart=on-failure

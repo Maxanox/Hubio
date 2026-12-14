@@ -1,0 +1,34 @@
+[Unit]
+Description=Hubio : recherche et lecture du Web pour les agents (sans clé d'API)
+
+[Service]
+ExecStart=/usr/bin/hubio-webd --socket /run/hubio-webd/webd.sock
+User=hubio-webd
+Group=hubio-webd
+# La socket n'est ouverte qu'au groupe hubio-webd (le coeur seul en est
+# membre) : ni le shell ni les agents ne la joignent.
+RuntimeDirectory=hubio-webd
+RuntimeDirectoryMode=0750
+UMask=0007
+# Ne voit ni les données de l'utilisateur, ni les clés, ni le reste du
+# système : il lit des pages Web et les rend en texte, rien d'autre. Il
+# refuse lui-même les adresses de la machine et du réseau local.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+MemoryMax=256M
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

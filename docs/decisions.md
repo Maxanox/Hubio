@@ -612,6 +612,20 @@ avant le prototype ».
     réglage peut retirer ; instructions et modèle par hub ; une file par
     conversation. Voir [hubs.md](hubs.md).
 
+48. **Les agents cherchent sur le Web sans clé d'API.** Demande de Maxence
+    (14 décembre 2026) : « plutôt que mettre une api key », la plupart des
+    moteurs directement, un par défaut et une liste à choisir dans les
+    réglages. `hubio-webd` (nouveau service, seul à avoir le réseau pour
+    les agents) lit la page de résultats du moteur, à la manière de SearXNG :
+    DuckDuckGo par défaut, puis Bing, Brave, Mojeek, Startpage, Qwant,
+    Ecosia, Google et une instance SearXNG au choix ; un moteur qui échoue
+    (captcha, page changée) cède la place au suivant, et l'agent dit
+    lesquels ont échoué. Outils `web_search` et `web_read` (droits
+    `net:search:read`, `net:<hôte>:read`), pour Hubio (réponse rapide) et
+    l'agent généraliste. Tout ce qui revient est non fiable ; une tâche
+    privée demande avant de chercher (Settings › Safety). Voir
+    `docs/recherche-web.md`.
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,
