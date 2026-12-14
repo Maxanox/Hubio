@@ -155,7 +155,7 @@
 				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
 		</a>
-		<a href={resolve('/settings')} class="pastille" title="Settings (models, cloud key)">
+		<a href={resolve('/settings')} class="pastille" title="Settings (Super+S)">
 			<SettingsIcon class="size-3.5" color={ink.muted} />
 		</a>
 		{#if system}

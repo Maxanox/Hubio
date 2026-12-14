@@ -266,6 +266,7 @@
 	function ouvrir(u: RecentUse) {
 		if (u.kind === 'hub') return void goto(resolve('/hub') + '?id=' + encodeURIComponent(u.id));
 		if (u.kind === 'app') return void goto(resolve('/app') + '?id=' + encodeURIComponent(u.id));
+		if (u.kind === 'tool' && u.id === 'settings') return session.ouvrirReglages();
 		if (u.kind === 'tool') return void goto(resolve(OUTILS[u.id].route));
 		shell.launchNative(u.id).catch((e) => (erreur = (e as Error).message));
 	}

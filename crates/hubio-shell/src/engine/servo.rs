@@ -921,11 +921,13 @@ impl State {
         }
         // Hubio s'ouvre par-dessus tout : Super+K pour chercher partout,
         // Super+J pour lui parler, Super+T pour chercher sur le Web. C'est
-        // l'accueil qui le dessine ; il reprend le clavier.
+        // l'accueil qui le dessine ; il reprend le clavier. Super+S ouvre les
+        // réglages de la même façon, dans un modal plus grand.
         let view = match letter.as_str() {
             "k" => Some("search"),
             "j" => Some("chat"),
             "t" => Some("web"),
+            "s" => Some("settings"),
             _ => None,
         };
         if let Some(view) = view
@@ -967,15 +969,18 @@ impl State {
     }
 
     /// Ouvre Hubio dans l'accueil (`window.__hubioAsk`, posé par l'UI) sur
-    /// une vue (`search`, `chat` ou `web`) et lui donne le clavier.
+    /// une vue (`search`, `chat` ou `web`), ou les réglages (`settings` :
+    /// `window.__hubioSettings`), et lui donne le clavier.
     fn ask(&self, view: &'static str) {
         self.clicked.set(Some((Target::Home, self.shown.get())));
         if let Some(home) = self.home.borrow().as_ref() {
             home.webview.set_focused(true);
-            home.webview.evaluate_javascript(
-                format!("window.__hubioAsk && window.__hubioAsk('{view}')"),
-                |_| {},
-            );
+            let script = if view == "settings" {
+                "window.__hubioSettings && window.__hubioSettings()".to_string()
+            } else {
+                format!("window.__hubioAsk && window.__hubioAsk('{view}')")
+            };
+            home.webview.evaluate_javascript(script, |_| {});
         }
     }
 

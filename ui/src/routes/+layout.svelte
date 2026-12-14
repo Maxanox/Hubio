@@ -12,6 +12,7 @@
 	import TopBar from '#lib/components/home/TopBar.svelte';
 	import { PAGES_DE_BASE, pageDeBase } from '#lib/pages/base.js';
 	import HubioModal from '#lib/components/modal/HubioModal.svelte';
+	import SettingsModal from '#lib/components/modal/SettingsModal.svelte';
 	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
 	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
 	import { fenetres } from '#lib/flottantes.svelte.js';
@@ -35,7 +36,6 @@
 
 	/** Ce que l'on vient d'ouvrir, pour « reprendre » sur la page Home. */
 	const OUTILS: Record<string, string> = {
-		'/settings': 'settings',
 		'/agents/manage': 'agents',
 		'/components': 'components'
 	};
@@ -45,6 +45,22 @@
 		const usage: [UseKind, string] | null =
 			r === '/app' && id ? ['app', id] : r === '/hub' && id ? ['hub', id] : OUTILS[r] ? ['tool', OUTILS[r]] : null;
 		if (usage) core.noteUse(...usage).catch(() => {});
+	}
+
+	// Les réglages sont un modal (Super+S) : un lien #/settings?section=…
+	// (la roue crantée, « Noted », une carte d'accord) l'ouvre par-dessus la
+	// page au lieu d'en changer.
+	function lienReglages(e: MouseEvent) {
+		if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		const a = (e.target as Element | null)?.closest?.('a[href]');
+		const href = a?.getAttribute('href') ?? '';
+		const i = href.indexOf('#/settings');
+		if (i < 0) return;
+		const reste = href.slice(i + '#/settings'.length);
+		if (reste !== '' && !reste.startsWith('?')) return;
+		e.preventDefault();
+		const p = new URLSearchParams(reste.slice(1));
+		session.ouvrirReglages(p.get('section') ?? '', p.get('cell') ?? '');
 	}
 
 	onMount(() => {
@@ -58,9 +74,11 @@
 		// apps qui flottent.
 		const sessionFinie = session.suivre();
 		const fenetresFinies = fenetres.suivre();
+		window.addEventListener('click', lienReglages, true);
 		return () => {
 			sessionFinie();
 			fenetresFinies();
+			window.removeEventListener('click', lienReglages, true);
 		};
 	});
 
@@ -133,6 +151,8 @@
 	     de page (la conversation, le texte tapé, la largeur choisie). Il cache
 	     les apps qui flottent le temps d'être ouvert. -->
 	<HubioModal />
+	<!-- Les réglages, par-dessus tout eux aussi : Super+S, la roue crantée. -->
+	<SettingsModal />
 </div>
 
 <style>

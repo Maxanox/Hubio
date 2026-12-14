@@ -26,6 +26,7 @@ pub enum Action {
     /// Super+K (chercher partout), Super+J (parler à Hubio), Super+T
     /// (chercher sur le Web) : Hubio s'ouvre par-dessus tout. C'est le shell
     /// qui le dessine : il reçoit la touche et choisit lui-même la vue.
+    /// Super+S (les réglages) passe par le même chemin.
     Ask,
     SwitchVt(i32),
 }
@@ -55,6 +56,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
             keysyms::KEY_k | keysyms::KEY_K => return Some(Action::Ask),
             keysyms::KEY_j | keysyms::KEY_J => return Some(Action::Ask),
             keysyms::KEY_t | keysyms::KEY_T => return Some(Action::Ask),
+            keysyms::KEY_s | keysyms::KEY_S => return Some(Action::Ask),
             _ => {}
         }
     }
@@ -68,6 +70,7 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
             keysyms::KEY_k | keysyms::KEY_K => Some(Action::Ask),
             keysyms::KEY_j | keysyms::KEY_J => Some(Action::Ask),
             keysyms::KEY_t | keysyms::KEY_T => Some(Action::Ask),
+            keysyms::KEY_s | keysyms::KEY_S => Some(Action::Ask),
             _ => None,
         };
     }
@@ -400,8 +403,9 @@ mod tests {
             shortcut(&mods(false, false, true), sym(keysyms::KEY_k)),
             Some(Action::Ask)
         );
-        // Super+J (Hubio) et Super+T (le Web) passent par le même chemin.
-        for key in [keysyms::KEY_j, keysyms::KEY_t] {
+        // Super+J (Hubio), Super+T (le Web) et Super+S (les réglages) passent
+        // par le même chemin.
+        for key in [keysyms::KEY_j, keysyms::KEY_t, keysyms::KEY_s] {
             assert_eq!(shortcut(&ctrl_alt, sym(key)), Some(Action::Ask));
             assert_eq!(
                 shortcut(&mods(false, false, true), sym(key)),
