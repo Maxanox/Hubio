@@ -657,7 +657,7 @@
 					<span class="hb-kbd">Esc</span>
 				</header>
 				<div class="corps">
-					<div class={['fil', !session.omniscient && (session.ici?.pastilles.length ?? 0) > 0 && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
+					<div class={['fil hb-chat-fil', !session.omniscient && (session.ici?.pastilles.length ?? 0) > 0 && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
 						{#if inconnue}<p class="vide">Unknown command: /{inconnue}. Type “/” to see the ones that exist.</p>{/if}
 						{#if session.exchanges.length === 0}
 							<p class="vide">
@@ -683,7 +683,7 @@
 					<PastillesContexte pastilles={session.omniscient ? [] : (session.ici?.pastilles ?? [])} {loin} onbas={enBas} />
 				</div>
 				<form
-					class={['hb-float-input', saisie && 'focus']}
+					class={['hb-float-input hb-chat-champ', saisie && 'focus']}
 					onsubmit={(e) => {
 						e.preventDefault();
 						envoyer(session.brouillon);
@@ -1045,7 +1045,8 @@
 		gap: 1.25rem;
 		min-height: 0;
 		overflow-y: auto;
-		padding: 1.125rem 1.375rem 1rem;
+		/* Colonne de lecture centrée (.hb-chat-fil du thème). */
+		padding: 1.125rem max(1.375rem, calc((100% - var(--hb-chat-col)) / 2)) 1rem;
 	}
 	.fil > :global(*) {
 		flex: none;

@@ -764,11 +764,35 @@ summary,
 	user-select: none;
 }
 
+/* Une conversation (Hubio, un thread), comme dans l'app Claude : le texte
+   un cran plus grand, et une colonne de lecture centrée qui ne s'étire pas
+   avec le cadre. .hb-chat-fil sur le fil qui défile (la barre de défilement
+   reste au bord ; ses marges sont posées par le composant, avec
+   max(…, (100% - var(--hb-chat-col)) / 2)), .hb-chat-champ sur son .hb-float-input. Les tailles passent
+   par les jetons, redéfinis ici pour tout ce que le fil contient. */
+.hb-chat-fil,
+.hb-chat-champ {
+	--hb-text-xs: 0.8125rem;
+	--hb-text-sm: 0.9375rem;
+	--hb-text-md: 1.0625rem;
+	--hb-chat-col: 46rem;
+}
+.hb-float-input.hb-chat-champ {
+	margin-left: max(0.875rem, calc((100% - var(--hb-chat-col)) / 2 - 0.5rem));
+	margin-right: max(0.875rem, calc((100% - var(--hb-chat-col)) / 2 - 0.5rem));
+}
+.hb-float-input.hb-chat-champ textarea {
+	font-size: var(--hb-text-md);
+}
+
 /* Le champ flottant d'une conversation (Hubio, un thread) : posé dans le
    cadre, avec une marge, plutôt que sur toute la largeur. Deux conversations
    côte à côte ont ainsi leurs champs alignés. Une classe .focus (pas
    :focus-within, inconnu de Servo) montre qu'on y écrit. */
 .hb-float-input {
+	/* Le menu des mentions et des commandes (.hb-mention-menu) se pose
+	   juste au-dessus du champ. */
+	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
