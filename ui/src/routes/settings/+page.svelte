@@ -80,7 +80,7 @@
 		reduireMouvement(voulu);
 		erreur = '';
 		try {
-			const s = await core.setSettings({ interface: { reduce_motion: voulu } });
+			const s = await core.setInterface({ reduce_motion: voulu });
 			settings = s;
 		} catch (e) {
 			erreur = String(e);

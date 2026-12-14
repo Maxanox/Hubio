@@ -427,6 +427,19 @@ pub struct InterfacePreferences {
     /// Couper les déplacements animés de l'interface (les fondus courts
     /// restent). Servo ne connaît pas `prefers-reduced-motion`.
     pub reduce_motion: bool,
+    /// La taille du modal de Hubio (Super+K) en conversation, choisie à la
+    /// souris. Absente : la taille par défaut.
+    pub modal: Option<ModalLayout>,
+}
+
+/// La place du modal de Hubio en conversation : ses marges à gauche et à
+/// droite en millièmes de la largeur de l'écran (il peut donc être décentré),
+/// et la largeur de la carte d'un thread ouvert, en pixels CSS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModalLayout {
+    pub left: u16,
+    pub right: u16,
+    pub thread: u16,
 }
 
 /// L'historique des conversations (Settings › Privacy) : combien de jours
