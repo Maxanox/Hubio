@@ -315,3 +315,36 @@ fn a_context_summary_is_not_a_message() {
         EventKind::Custom { name, value } if name == "context_compacted" && value["ok"] == true
     )));
 }
+
+/// Un appel refusé d'emblée par le cœur (`tool_rejected` : outil inventé,
+/// arguments invalides) devient une étape d'outil en erreur, avec la raison.
+#[test]
+fn a_rejected_call_is_a_failed_step() {
+    let source = TaskEvent {
+        seq: 3,
+        ts_ms: 1_000,
+        task: 7,
+        kind: "tool_rejected".into(),
+        op: None,
+        body: json!({"op": "7.4.1", "tool": "web_search", "arguments": "{\"query\":\"vols\"}", "message": "unknown tool: web_search; available tools: fs_list"}),
+    };
+    let created = TaskEvent {
+        seq: 2,
+        ts_ms: 900,
+        task: 7,
+        kind: "task_created".into(),
+        op: None,
+        body: json!({"description": "Vols pour Barcelone", "agent": "org.hubio.general-agent"}),
+    };
+    let mut projector = Projector::new();
+    let mut thread = Thread::new();
+    for source in [&created, &source] {
+        for event in projector.push(source) {
+            thread.apply(&event).unwrap();
+        }
+    }
+    let call = &thread.tool_calls["7.4.1"];
+    assert_eq!(call.tool, "web_search");
+    assert_eq!(call.status, Some(ToolStatus::Error));
+    assert!(call.result.as_deref().unwrap().starts_with("unknown tool"));
+}

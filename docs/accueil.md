@@ -113,7 +113,17 @@ elle renonce (le modèle ne répond plus après ses réessais, le cœur refuse
 l'appel, trop d'erreurs d'outils de suite), elle le dit : `fail_task` met la
 tâche en échec avec la raison, que la conversation affiche, et l'agent passe
 à la demande suivante. Un thread qui échoue réveille Hubio comme un thread
-qui finit. Avant, la boucle attendait une reprise que rien ne déclenchait :
+qui finit.
+
+« Trop d'erreurs d'outils de suite » compte des tours, pas des appels : un
+tour où aucun outil n'a tourné et où le cœur a refusé un appel d'emblée
+(outil inventé par le modèle, comme `web_search`, outil absent de la tâche,
+arguments invalides) compte une erreur ; un outil qui tourne remet le compte
+à zéro ; trois de suite, la boucle renonce, et la raison nomme la dernière
+erreur (« Last error: web_search: unknown tool… »). Ces appels refusés vont
+tous au cœur, qui les garde au journal et à l'audit (`tool_rejected`) : le
+fil les montre en étape « Failed », avec la raison. Avant, ils ne laissaient
+aucune trace. Avant, la boucle attendait une reprise que rien ne déclenchait :
 la demande restait « en cours » pour toujours et bloquait les suivantes.
 
 ### Une seule conversation, sur tout l'OS
