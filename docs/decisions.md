@@ -598,6 +598,20 @@ avant le prototype ».
     Windows. Si chaque hub a un jour sa conversation (thread « coordinateur
     par hub »), Super+J ouvrira celle de l'endroit où l'on est.
 
+47. **Un seul Hubio, une conversation par hub** (demandé par Maxence le
+    14 décembre 2026 : « un coordinateur par hub » ; il a choisi l'option
+    hybride, « l'option me va »). Hubio reste un seul agent, universel et
+    omniscient (mêmes outils, même mémoire partout), mais sa conversation
+    est rangée par hub : une demande faite dans un hub ne rappelle que les
+    échanges de ce hub, une demande hors de tout hub ceux de **Hubio
+    Omniscient** (le nom choisi par Maxence). Chaque conversation a son
+    « /clear ». Remplace la partie « un seul chat » des décisions 31 et 34 ;
+    la recherche et le catalogue restent globaux. Suite prévue : le résumé
+    de chaque hub, que Hubio Omniscient lit (pas les échanges entiers) ;
+    passer une demande d'Omniscient à un hub, avec une confirmation qu'un
+    réglage peut retirer ; instructions et modèle par hub ; une file par
+    conversation. Voir [hubs.md](hubs.md).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

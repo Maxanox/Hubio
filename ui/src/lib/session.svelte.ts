@@ -74,8 +74,12 @@ class Session {
 	ouverte = $state(false);
 	erreur = $state('');
 	/** Jusqu'à quelle tâche chaque conversation a été effacée (« /clear ») :
-	 *  clé vide pour l'accueil, sinon l'identifiant du hub. Gardé par le cœur. */
+	 *  clé vide pour Hubio Omniscient (hors hub), sinon l'identifiant du hub.
+	 *  Gardé par le cœur. */
 	marques: Record<string, number> = $state({});
+	/** Dans un hub, on a basculé sur Hubio Omniscient (la conversation hors
+	 *  de tout hub) au lieu de celle du hub (décision 47). */
+	omniscient = $state(false);
 	/** Le texte en cours de saisie pour Hubio : le même dans tous ses champs. */
 	brouillon = $state('');
 	/** La boîte du contenu de la page (en pixels), où se centre la barre flottante. */
@@ -125,7 +129,7 @@ class Session {
 	modalRecent = () => this.modal || Date.now() - this.modalFerme < 2000;
 	/** Une demande à Hubio dans le contexte de la page (le hub ouvert), sinon hors de tout hub. */
 	demanderIci = async (texte: string) => {
-		const hub = this.ici?.hub;
+		const hub = this.conversation;
 		if (!hub) return this.demander(texte);
 		if (!this.hubio) return;
 		try {
@@ -159,11 +163,15 @@ class Session {
 		)
 	);
 
-	/** La conversation avec Hubio hors de tout hub (celle d'un hub est sur sa page). */
+	/** La conversation avec Hubio qu'on regarde : celle du hub de la page,
+	 *  sinon (ou si l'on a basculé) celle de Hubio Omniscient, hors de tout
+	 *  hub. Une par hub (décision 47). */
+	conversation: string | undefined = $derived(this.omniscient ? undefined : (this.ici?.hub ?? undefined));
 	demandes = $derived(
 		this.tasks
 			.filter((t) => this.hubio && t.agent === this.hubio.id && t.parent === undefined)
-			.filter((t) => t.id > (this.marques[''] ?? 0))
+			.filter((t) => (t.conversation ?? undefined) === this.conversation)
+			.filter((t) => t.id > (this.marques[this.conversation ?? ''] ?? 0))
 			.sort((a, b) => a.id - b.id)
 			.slice(-ECHANGES)
 	);
@@ -347,8 +355,9 @@ class Session {
 		await this.rafraichir();
 	};
 
-	/** Efface une conversation avec Hubio (« /clear ») : celle de l'accueil, ou celle d'un hub. */
-	effacer = async (hub?: string) => {
+	/** Efface une conversation avec Hubio (« /clear ») : celle qu'on regarde
+	 *  (un hub, ou Hubio Omniscient), les autres ne bougent pas. */
+	effacer = async (hub: string | undefined = this.conversation) => {
 		try {
 			await core.clearConversation(hub);
 			await this.rafraichir();

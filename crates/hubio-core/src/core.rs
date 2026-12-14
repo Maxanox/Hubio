@@ -120,6 +120,12 @@ pub struct Task {
     /// threads en héritent à leur création.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hub: Option<HubId>,
+    /// La conversation de Hubio où cette demande figure (décision 47) : le
+    /// hub où elle a été faite, ou aucun (Hubio Omniscient). Fixée à la
+    /// création : ranger la tâche dans un autre hub, ou supprimer son hub,
+    /// ne la fait pas changer de conversation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation: Option<HubId>,
     /// Les accords de ce hub qui valent pour l'agent de la tâche,
     /// recopiés par [`Core::sync_hub_grants`].
     #[serde(skip)]
@@ -825,6 +831,12 @@ impl Core {
                     Value::Null => None,
                     v => Some(serde_json::from_value(v.clone())?),
                 };
+                // Absent des anciens journaux : le hub de la création.
+                let conversation: Option<HubId> = match body.get("conversation") {
+                    None => hub.clone(),
+                    Some(Value::Null) => None,
+                    Some(v) => Some(serde_json::from_value(v.clone())?),
+                };
                 let limits: Budget = match body.get("limits") {
                     Some(limits) => serde_json::from_value(limits.clone())?,
                     None => Budget {
@@ -849,6 +861,7 @@ impl Core {
                         agent,
                         parent,
                         hub,
+                        conversation,
                         hub_grants: Vec::new(),
                         last: event.seq,
                         paused: false,
@@ -2027,6 +2040,13 @@ impl Core {
         let consent = (reason != WakeReason::Redirected && thread.cloud_consent == Some(true))
             .then_some(thread.cloud_consent_untrusted);
         let hub = parent.hub.clone();
+        // La conversation où Hubio répond : celle de sa demande ; pour un
+        // renvoi, celle du hub où l'utilisateur a écrit (le thread).
+        let conversation = if reason == WakeReason::Redirected {
+            thread.hub.clone()
+        } else {
+            parent.conversation.clone()
+        };
         let wake = Wake {
             threads: vec![child],
             reason,
@@ -2043,7 +2063,7 @@ impl Core {
         self.emit(
             id,
             "task_created",
-            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": orchestrator, "hub": hub, "wake": wake}),
+            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": orchestrator, "hub": hub, "conversation": conversation, "wake": wake}),
         )?;
         // Ce que le thread a touché suit son résultat : un contenu non
         // fiable ou privé garde ses règles dans la tâche de réveil.

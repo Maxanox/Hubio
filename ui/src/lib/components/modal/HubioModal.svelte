@@ -76,9 +76,9 @@
 			session.threadDemande = null;
 		}
 		// La vue du raccourci (Super+K, J ou T) ; sinon la conversation si
-		// Hubio y travaille. Super+J ouvre la conversation de là où l'on est :
-		// aujourd'hui la même partout (décision 31) ; si chaque hub a un jour
-		// la sienne (thread « coordinateur par hub »), c'est elle qu'il ouvrira.
+		// Hubio y travaille. Super+J ouvre la conversation de là où l'on est
+		// (décision 47) : celle du hub de la page, sinon Hubio Omniscient.
+		session.omniscient = false;
 		const vue = session.vueDemandee;
 		session.vueDemandee = null;
 		mode = pourEcrire ? 'chat' : (vue ?? (enCours ? 'chat' : 'search'));
@@ -166,7 +166,17 @@
 		// Le raccourci remet le modal devant au lieu de fermer un modal qu'on ne voit pas.
 		if (await recacher()) return changer(vue);
 		if (mode !== vue) return changer(vue);
+		// Dans un hub, Super+J dans la conversation passe de celle du hub à
+		// Hubio Omniscient et retour (décision 47) ; Échap ferme.
+		if (vue === 'chat' && session.ici?.hub) return changerConversation(!session.omniscient);
 		session.fermerModal();
+	}
+
+	/** Passe de la conversation du hub à Hubio Omniscient (ou l'inverse). */
+	function changerConversation(omniscient: boolean) {
+		session.omniscient = omniscient;
+		void session.rafraichir();
+		tick().then(() => champ?.focus());
 	}
 
 	/** La vue d'un raccourci tapé dans la page (hors du shell, ou si le
@@ -467,12 +477,15 @@
 	});
 	let vus = -1;
 	let modeAvant = '';
+	let convAvant = '';
 	$effect(() => {
 		void dernier;
 		const nb = session.exchanges.length;
-		const nouveau = nb !== vus || mode !== modeAvant || !session.modal;
+		const conv = session.conversation ?? '';
+		const nouveau = nb !== vus || mode !== modeAvant || conv !== convAvant || !session.modal;
 		vus = nb;
 		modeAvant = mode;
+		convAvant = conv;
 		const suivre = nouveau || !untrack(() => loin);
 		setTimeout(() => (suivre ? enBas() : mesurer()), 0);
 	});
@@ -616,6 +629,14 @@
 				<header class="entete">
 					<HubioMark size="sm" />
 					<span class="nom">Hubio</span>
+					{#if session.ici?.hub}
+						<!-- Une conversation par hub (décision 47) : celle du hub, ou Hubio Omniscient. -->
+						<span class="bascule" role="tablist" aria-label="Conversation">
+							<button role="tab" aria-selected={!session.omniscient} class={[!session.omniscient && 'on']} onclick={() => changerConversation(false)}>{session.ici.nom}</button>
+							<button role="tab" aria-selected={session.omniscient} class={[session.omniscient && 'on']} onclick={() => changerConversation(true)}>Omniscient</button>
+						</span>
+						<span class="hb-kbd" title="Switch conversation">Super J</span>
+					{/if}
 					<span class="flex-1"></span>
 					<button class="hb-btn quiet petit" onclick={() => ((mode = 'search'), tick().then(() => champ?.focus()))} title="Search hubs, apps and notes">
 						<SearchIcon class="size-3.5" color={ink.muted} data-n={n()} /> Search
@@ -624,12 +645,15 @@
 					<span class="hb-kbd">Esc</span>
 				</header>
 				<div class="corps">
-					<div class={['fil', (session.ici?.pastilles.length ?? 0) > 0 && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
+					<div class={['fil', !session.omniscient && (session.ici?.pastilles.length ?? 0) > 0 && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
 						{#if inconnue}<p class="vide">Unknown command: /{inconnue}. Type “/” to see the ones that exist.</p>{/if}
 						{#if session.exchanges.length === 0}
 							<p class="vide">
-								Ask Hubio anything: it's the same conversation everywhere.
-								{#if session.ici?.hub}What you ask here, it does in “{session.ici.nom}”.{/if}
+								{#if session.conversation}
+									This is your conversation with Hubio in “{session.ici?.nom}”: it only remembers what was said here.
+								{:else}
+									This is Hubio Omniscient, your conversation outside any hub. Ask it anything.
+								{/if}
 							</p>
 						{/if}
 						{#each session.exchanges as ex (ex.task.id)}
@@ -644,7 +668,7 @@
 							/>
 						{/each}
 					</div>
-					<PastillesContexte pastilles={session.ici?.pastilles ?? []} {loin} onbas={enBas} />
+					<PastillesContexte pastilles={session.omniscient ? [] : (session.ici?.pastilles ?? [])} {loin} onbas={enBas} />
 				</div>
 				<form
 					class={['hb-float-input', saisie && 'focus']}
@@ -659,7 +683,11 @@
 						use:autogrow={{ value: session.brouillon }}
 						rows="1"
 						bind:value={session.brouillon}
-						placeholder={session.hubio ? 'Reply to Hubio…' : 'The native agent is not installed'}
+						placeholder={!session.hubio
+							? 'The native agent is not installed'
+							: session.conversation
+								? `Ask Hubio about ${session.ici?.nom ?? 'this hub'}…`
+								: 'Ask Hubio Omniscient…'}
 						aria-label="Message for Hubio"
 						autocomplete="off"
 						disabled={!session.hubio}
@@ -945,6 +973,28 @@
 	.nom {
 		font-weight: 600;
 		color: var(--hb-text);
+	}
+	.bascule {
+		display: inline-flex;
+		padding: 2px;
+		margin-left: 4px;
+		border-radius: 9px;
+		background: var(--hb-surface);
+	}
+	.bascule button {
+		max-width: 180px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding: 2px 10px;
+		border-radius: 7px;
+		font-size: 12.5px;
+		color: var(--hb-text-2);
+	}
+	.bascule button.on {
+		background: var(--hb-surface-strong);
+		color: var(--hb-text);
+		font-weight: 500;
 	}
 	.compte {
 		color: var(--hb-text-3);
