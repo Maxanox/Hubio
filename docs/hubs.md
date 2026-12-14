@@ -241,7 +241,7 @@ dans le hub.
 
 ### Un seul Hubio, une conversation par hub
 
-Décision de Maxence du 14 décembre 2026 (décision 46, qui remplace celle du
+Décision de Maxence du 14 décembre 2026 (décision 47, qui remplace celle du
 11 décembre où un hub n'avait pas sa conversation) : Hubio reste un seul
 agent, avec les mêmes outils et la même mémoire partout, mais sa
 conversation est **rangée par hub**. Une demande faite depuis un hub est une
@@ -251,7 +251,7 @@ héritent. Hors de tout hub, c'est la conversation de **Hubio Omniscient**.
 Chaque conversation a son « /clear » (`clear_conversation {hub?}`), qui
 n'arrête que les demandes en cours de cette conversation ; la marque est
 gardée par hub dans `hubs.json` (`cleared`, clé vide pour Hubio
-Omniscient). Un ancien fichier, d'avant la décision 46, où un « /clear »
+Omniscient). Un ancien fichier, d'avant la décision 47, où un « /clear »
 valait pour tout, donne sa marque à chaque conversation à la lecture.
 
 `hubio-agent-run` demande au cœur l'historique (`hub_history {task}`,

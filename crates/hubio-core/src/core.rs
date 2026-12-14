@@ -120,7 +120,7 @@ pub struct Task {
     /// threads en héritent à leur création.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hub: Option<HubId>,
-    /// La conversation de Hubio où cette demande figure (décision 46) : le
+    /// La conversation de Hubio où cette demande figure (décision 47) : le
     /// hub où elle a été faite, ou aucun (Hubio Omniscient). Fixée à la
     /// création : ranger la tâche dans un autre hub, ou supprimer son hub,
     /// ne la fait pas changer de conversation.

@@ -216,7 +216,7 @@ pub struct Hubs {
     /// Omniscient, hors de tout hub).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cleared: BTreeMap<String, TaskId>,
-    /// Vrai depuis que chaque hub a sa conversation (décision 46). Avant,
+    /// Vrai depuis que chaque hub a sa conversation (décision 47). Avant,
     /// un « /clear » valait pour toutes : à la lecture d'un ancien fichier,
     /// chaque hub reprend la marque commune.
     #[serde(default)]
@@ -1300,7 +1300,7 @@ impl Core {
     /// La conversation d'une demande faite à un agent qui converse (méthode
     /// d'agent `hub_history`) : ses demandes précédentes (des tâches sans
     /// parent, finies) et le résumé rendu à leur fin. Hubio est un seul agent,
-    /// mais sa conversation est rangée par hub (décision 46) : une demande
+    /// mais sa conversation est rangée par hub (décision 47) : une demande
     /// faite dans un hub ne rappelle que les échanges de ce hub, une demande
     /// hors de tout hub (Hubio Omniscient) que ceux d'hors de tout hub. La
     /// mémoire (souvenirs) reste la même partout.

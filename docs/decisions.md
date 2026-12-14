@@ -598,7 +598,7 @@ avant le prototype ».
     Windows. Si chaque hub a un jour sa conversation (thread « coordinateur
     par hub »), Super+J ouvrira celle de l'endroit où l'on est.
 
-46. **Un seul Hubio, une conversation par hub** (demandé par Maxence le
+47. **Un seul Hubio, une conversation par hub** (demandé par Maxence le
     14 décembre 2026 : « un coordinateur par hub » ; il a choisi l'option
     hybride, « l'option me va »). Hubio reste un seul agent, universel et
     omniscient (mêmes outils, même mémoire partout), mais sa conversation

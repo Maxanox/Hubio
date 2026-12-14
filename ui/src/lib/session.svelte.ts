@@ -78,7 +78,7 @@ class Session {
 	 *  Gardé par le cœur. */
 	marques: Record<string, number> = $state({});
 	/** Dans un hub, on a basculé sur Hubio Omniscient (la conversation hors
-	 *  de tout hub) au lieu de celle du hub (décision 46). */
+	 *  de tout hub) au lieu de celle du hub (décision 47). */
 	omniscient = $state(false);
 	/** Le texte en cours de saisie pour Hubio : le même dans tous ses champs. */
 	brouillon = $state('');
@@ -165,7 +165,7 @@ class Session {
 
 	/** La conversation avec Hubio qu'on regarde : celle du hub de la page,
 	 *  sinon (ou si l'on a basculé) celle de Hubio Omniscient, hors de tout
-	 *  hub. Une par hub (décision 46). */
+	 *  hub. Une par hub (décision 47). */
 	conversation: string | undefined = $derived(this.omniscient ? undefined : (this.ici?.hub ?? undefined));
 	demandes = $derived(
 		this.tasks

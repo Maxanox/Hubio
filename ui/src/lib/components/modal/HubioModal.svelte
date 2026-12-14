@@ -77,7 +77,7 @@
 		}
 		// La vue du raccourci (Super+K, J ou T) ; sinon la conversation si
 		// Hubio y travaille. Super+J ouvre la conversation de là où l'on est
-		// (décision 46) : celle du hub de la page, sinon Hubio Omniscient.
+		// (décision 47) : celle du hub de la page, sinon Hubio Omniscient.
 		session.omniscient = false;
 		const vue = session.vueDemandee;
 		session.vueDemandee = null;
@@ -167,7 +167,7 @@
 		if (await recacher()) return changer(vue);
 		if (mode !== vue) return changer(vue);
 		// Dans un hub, Super+J dans la conversation passe de celle du hub à
-		// Hubio Omniscient et retour (décision 46) ; Échap ferme.
+		// Hubio Omniscient et retour (décision 47) ; Échap ferme.
 		if (vue === 'chat' && session.ici?.hub) return changerConversation(!session.omniscient);
 		session.fermerModal();
 	}
@@ -630,7 +630,7 @@
 					<HubioMark size="sm" />
 					<span class="nom">Hubio</span>
 					{#if session.ici?.hub}
-						<!-- Une conversation par hub (décision 46) : celle du hub, ou Hubio Omniscient. -->
+						<!-- Une conversation par hub (décision 47) : celle du hub, ou Hubio Omniscient. -->
 						<span class="bascule" role="tablist" aria-label="Conversation">
 							<button role="tab" aria-selected={!session.omniscient} class={[!session.omniscient && 'on']} onclick={() => changerConversation(false)}>{session.ici.nom}</button>
 							<button role="tab" aria-selected={session.omniscient} class={[session.omniscient && 'on']} onclick={() => changerConversation(true)}>Omniscient</button>

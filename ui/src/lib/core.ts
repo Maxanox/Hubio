@@ -48,7 +48,7 @@ export interface Task {
   parent?: number;
   /** Le hub où la tâche travaille ; ses threads en héritent. */
   hub?: string;
-  /** La conversation de Hubio où figure la demande (décision 46) : le hub où
+  /** La conversation de Hubio où figure la demande (décision 47) : le hub où
    *  elle a été faite, absente pour Hubio Omniscient. Ne change pas ensuite. */
   conversation?: string;
   /** Dernier événement du journal de la tâche. */
