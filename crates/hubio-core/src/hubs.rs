@@ -296,6 +296,89 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Le gabarit de la vue d'ensemble, quand personne ne l'a encore rangée (le
+/// même que `gabarit` dans ui/src/lib/hubs.ts) : un bloc par fichier ou
+/// note étiquetée (trois au plus, sinon la liste), les threads, puis les
+/// apps et les agents s'il y en a.
+pub fn overview_template(hub: &Hub) -> Vec<HubBlock> {
+    use crate::protocol::BlockSize;
+    let files: Vec<HubMember> = hub
+        .notes
+        .iter()
+        .map(|n| HubMember {
+            kind: MemberKind::Note,
+            target: n.path.clone(),
+        })
+        .chain(
+            hub.members
+                .iter()
+                .filter(|m| m.kind == MemberKind::File)
+                .map(|m| HubMember {
+                    kind: m.kind,
+                    target: m.target.clone(),
+                }),
+        )
+        .collect();
+    let has = |k: &[MemberKind]| hub.members.iter().any(|m| k.contains(&m.kind));
+    let mut blocks = Vec::new();
+    if (1..=3).contains(&files.len()) {
+        for m in files {
+            let size = if m.kind == MemberKind::Note {
+                BlockSize::Tall
+            } else {
+                BlockSize::Small
+            };
+            blocks.push(HubBlock {
+                kind: BlockKind::Member,
+                member: Some(m),
+                size,
+            });
+        }
+    } else if files.len() > 3 {
+        blocks.push(HubBlock {
+            kind: BlockKind::Resources,
+            member: None,
+            size: BlockSize::Wide,
+        });
+    }
+    let threads = if blocks.is_empty() {
+        BlockSize::Wide
+    } else {
+        BlockSize::Small
+    };
+    blocks.push(HubBlock {
+        kind: BlockKind::Threads,
+        member: None,
+        size: threads,
+    });
+    for (kinds, kind) in [
+        (&[MemberKind::App, MemberKind::View][..], BlockKind::Apps),
+        (&[MemberKind::Agent][..], BlockKind::Agents),
+    ] {
+        if has(kinds) {
+            blocks.push(HubBlock {
+                kind,
+                member: None,
+                size: BlockSize::Small,
+            });
+        }
+    }
+    blocks
+}
+
+/// La vue d'ensemble qu'on voit : celle rangée, sinon le gabarit.
+pub fn overview(hub: &Hub) -> Vec<HubBlock> {
+    match &hub.blocks {
+        Some(b) if !b.is_empty() => b.clone(),
+        _ => overview_template(hub),
+    }
+}
+
+/// Deux blocs montrent-ils la même chose (même sorte, même membre) ?
+fn same_block(a: &HubBlock, b: &HubBlock) -> bool {
+    a.kind == b.kind && a.member == b.member
+}
+
 /// Une vue d'ensemble rangée (par l'utilisateur ou un agent) ne montre que
 /// ses blocs : un membre ajouté ensuite n'y paraîtrait pas, et l'utilisateur
 /// ne le verrait pas (« je ne la vois pas »). Ajoute le bloc qui le montre
@@ -580,6 +663,25 @@ impl Core {
         let c = self.hub(id)?;
         let mut v = serde_json::to_value(c)?;
         v["tasks"] = Value::Array(self.hub_tasks(id));
+        // Ce que la vue d'ensemble montre vraiment (le gabarit tant que
+        // personne ne l'a rangée) : un agent qui y ajoute un bloc part de là.
+        v["overview"] = serde_json::to_value(overview(c))?;
+        Ok(v)
+    }
+
+    /// `get_hub` pour l'interface : avec les aperçus des apps du hub
+    /// (`app_preview.rs`), que les agents ne reçoivent pas (ils viennent
+    /// des apps).
+    pub fn get_hub_view(&self, id: &str) -> anyhow::Result<Value> {
+        let mut v = self.get_hub(id)?;
+        let previews: serde_json::Map<String, Value> = self
+            .hub(id)?
+            .members
+            .iter()
+            .filter(|m| m.kind == MemberKind::App)
+            .filter_map(|m| Some((m.target.clone(), self.preview_view(&m.target)?)))
+            .collect();
+        v["previews"] = Value::Object(previews);
         Ok(v)
     }
 
@@ -1761,18 +1863,76 @@ impl Core {
                         "only the user can bring back an archived hub".into(),
                     ));
                 }
-                let blocks = a
-                    .blocks
-                    .map(|b| {
-                        serde_json::from_value::<Vec<HubBlock>>(Value::Array(b))
-                            .map_err(|e| ToolError::Invalid(format!("blocks: {e}")))
-                    })
-                    .transpose()?;
+                let read = |field: &str, b: Vec<Value>| {
+                    serde_json::from_value::<Vec<HubBlock>>(Value::Array(b))
+                        .map_err(|e| ToolError::Invalid(format!("{field}: {e}")))
+                };
+                if a.blocks.is_some() && a.add_blocks.is_some() {
+                    return Err(ToolError::Invalid(
+                        "give blocks (replaces the whole overview) or add_blocks (adds to it), not both".into(),
+                    ));
+                }
+                let before = overview(self.hub(&a.hub).map_err(invalid)?);
+                let added = a.add_blocks.map(|b| read("add_blocks", b)).transpose()?;
+                let blocks = match (a.blocks.map(|b| read("blocks", b)).transpose()?, &added) {
+                    (Some(b), _) => Some(b),
+                    // Ajouter : la vue d'ensemble telle qu'on la voit, plus
+                    // les blocs qu'elle n'a pas encore.
+                    (None, Some(add)) => {
+                        let mut all = before.clone();
+                        for b in add {
+                            if !all.iter().any(|x| same_block(x, b)) {
+                                all.push(b.clone());
+                            }
+                        }
+                        Some(all)
+                    }
+                    (None, None) => None,
+                };
+                let shown = blocks.clone();
                 let renamed = a.name.is_some() || a.description.is_some();
                 let hub = a.hub.clone();
-                let out = self
+                let mut out = self
                     .update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
                     .map_err(invalid)?;
+                if let Some(after) = shown {
+                    // Ce que la vue d'ensemble ne montre plus : l'agent doit
+                    // le dire (jamais en silence).
+                    let dropped: Vec<&HubBlock> = before
+                        .iter()
+                        .filter(|b| !after.iter().any(|x| same_block(x, b)))
+                        .collect();
+                    if !dropped.is_empty() {
+                        out["removed_blocks"] = json!(dropped);
+                    }
+                    // Une app montrée sans aperçu : son bloc n'est qu'un
+                    // bouton pour l'ouvrir. L'agent ne doit pas parler
+                    // d'aperçu.
+                    let notes: Vec<String> = after
+                        .iter()
+                        .filter_map(|b| b.member.as_ref())
+                        .filter(|m| m.kind == MemberKind::App)
+                        .map(|m| match self.preview_view(&m.target) {
+                            Some(p) if p["card"].is_null() => format!(
+                                "{}: its preview ({}) appears once the app has given it (when it next runs)",
+                                m.target,
+                                p["label"].as_str().unwrap_or_default()
+                            ),
+                            Some(p) => format!(
+                                "{}: shows its preview ({})",
+                                m.target,
+                                p["label"].as_str().unwrap_or_default()
+                            ),
+                            None => format!(
+                                "{}: this app has no preview, its block only shows a button to open it",
+                                m.target
+                            ),
+                        })
+                        .collect();
+                    if !notes.is_empty() {
+                        out["app_blocks"] = json!(notes);
+                    }
+                }
                 if tainted && renamed {
                     self.change_hub(&hub, |c| {
                         c.agent_named = Some(true);
@@ -2194,6 +2354,74 @@ mod tests {
             "2",
             "hub_update",
             json!({"hub": "a", "blocks": [{"kind": "member"}]}),
+        );
+        assert_ne!(out["status"], "done", "{out}");
+    }
+
+    /// Un agent qui veut montrer une chose de plus l'ajoute (add_blocks) :
+    /// la vue d'ensemble garde ce qu'elle montrait, gabarit compris. S'il
+    /// la remplace (blocks), le résultat dit ce qui n'y est plus ; un bloc
+    /// d'app sans aperçu est dit tel.
+    #[test]
+    fn un_agent_ajoute_un_bloc_sans_effacer_la_vue() {
+        let f = fixture();
+        let mut core = open_with(&f, "[defaults]\nwrite = \"allow\"\n");
+        user(&mut core, "create_hub", json!({"name": "A"}));
+        for (kind, target) in [("file", "~/Downloads"), ("app", "org.hubio.notes")] {
+            user(
+                &mut core,
+                "add_to_hub",
+                json!({"id": "a", "member": {"kind": kind, "target": target}}),
+            );
+        }
+        let c = user(&mut core, "get_hub", json!({"id": "a"}));
+        let template = c["overview"].as_array().unwrap().clone();
+        assert_eq!(template.len(), 3, "{c}");
+        assert!(c.get("blocks").is_none());
+
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let t = task(&mut core, "org.hubio.assistant", Some("a"));
+        let done = |core: &mut Core, id: &str, args: Value| -> Value {
+            let mut out = call_tool(core, &hubio, t, id, "hub_update", args.clone());
+            if out["status"] == "pending" {
+                let request = out["request"].as_u64().unwrap();
+                user(
+                    core,
+                    "resolve",
+                    json!({"request": request, "decision": "once"}),
+                );
+                out = call_tool(core, &hubio, t, id, "hub_update", args);
+            }
+            assert_eq!(out["status"], "done", "{out}");
+            serde_json::from_str(out["output"]["content"].as_str().unwrap()).unwrap()
+        };
+        let app = json!({"kind": "member", "member": {"kind": "app", "target": "org.hubio.notes"}, "size": "wide"});
+        let out = done(&mut core, "1", json!({"hub": "a", "add_blocks": [app]}));
+        let blocks = out["blocks"].as_array().unwrap();
+        assert_eq!(blocks.len(), 4, "{out}");
+        assert_eq!(&blocks[..3], &template[..], "{out}");
+        assert!(out.get("removed_blocks").is_none(), "{out}");
+        assert!(
+            out["app_blocks"][0]
+                .as_str()
+                .unwrap()
+                .contains("no preview"),
+            "{out}"
+        );
+        // Ajouté deux fois : une seule fois.
+        let out = done(&mut core, "2", json!({"hub": "a", "add_blocks": [app]}));
+        assert_eq!(out["blocks"].as_array().unwrap().len(), 4, "{out}");
+        // Remplacer : ce qui part est dit.
+        let out = done(&mut core, "3", json!({"hub": "a", "blocks": [app]}));
+        assert_eq!(out["removed_blocks"].as_array().unwrap().len(), 3, "{out}");
+        // Les deux à la fois : refusé.
+        let out = call_tool(
+            &mut core,
+            &hubio,
+            t,
+            "4",
+            "hub_update",
+            json!({"hub": "a", "blocks": [app], "add_blocks": [app]}),
         );
         assert_ne!(out["status"], "done", "{out}");
     }

@@ -99,6 +99,34 @@ pub struct Manifest {
     /// reste (picture-in-picture). Sans cette table, elle ne flotte pas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pip: Option<PipSection>,
+    /// App seulement : elle publie un aperçu (une petite carte de données,
+    /// son dernier score, ses tâches du jour) que la vue d'ensemble d'un hub
+    /// montre dans le bloc de l'app. Sans cette table, le bloc ne propose
+    /// que de l'ouvrir.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<PreviewSection>,
+}
+
+/// La table `[preview]` d'une app qui publie un aperçu pour les hubs.
+///
+/// ```toml
+/// [preview]
+/// label = "Last score"
+/// ```
+///
+/// L'app donne sa carte par le SDK (`preview.set`, outil `preview_set`) :
+/// une donnée (titre, valeur, lignes), jamais du code ; le cadre de
+/// confiance la dessine.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewSection {
+    /// Ce que montre l'aperçu, en quelques mots (« Last score »).
+    pub label: String,
+}
+
+impl PreviewSection {
+    /// Longueur maximale de `label`, en caractères.
+    pub const MAX_LABEL: usize = 60;
 }
 
 /// La table `[pip]` d'une app qui sait flotter en petite fenêtre,
@@ -274,6 +302,8 @@ pub enum ManifestError {
     HubSection(String),
     #[error("table [pip] : {0}")]
     PipSection(String),
+    #[error("table [preview] : {0}")]
+    PreviewSection(String),
     #[error("reading {path}: {source}")]
     Io {
         path: String,
@@ -367,6 +397,23 @@ impl Manifest {
                 return Err(ManifestError::PipSection(
                     "min_size larger than size".into(),
                 ));
+            }
+        }
+        if let Some(preview) = &self.preview {
+            if self.kind != Kind::App {
+                return Err(ManifestError::PreviewSection(
+                    "only for kind = \"app\"".into(),
+                ));
+            }
+            let n = preview.label.trim().chars().count();
+            if n == 0
+                || n > PreviewSection::MAX_LABEL
+                || preview.label.chars().any(char::is_control)
+            {
+                return Err(ManifestError::PreviewSection(format!(
+                    "label: 1 to {} characters, on one line",
+                    PreviewSection::MAX_LABEL
+                )));
             }
         }
         if let Some(agent) = &self.agent {
@@ -497,6 +544,18 @@ mod tests {
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = []")).is_err());
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"agent\"]")).is_err());
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"note\"]\nx = 1")).is_err());
+    }
+
+    #[test]
+    fn table_preview() {
+        let app = "id = \"user.quiz\"\nname = \"Quiz\"\nversion = \"1.0.0\"\nkind = \"app\"\nentry = \"index.html\"";
+        assert!(Manifest::from_toml(app).unwrap().preview.is_none());
+        let m = Manifest::from_toml(&format!("{app}\n[preview]\nlabel = \"Last score\"")).unwrap();
+        assert_eq!(m.preview.unwrap().label, "Last score");
+        assert!(Manifest::from_toml(&format!("{app}\n[preview]\nlabel = \"\"")).is_err());
+        assert!(Manifest::from_toml(&format!("{app}\n[preview]")).is_err());
+        assert!(Manifest::from_toml(&format!("{app}\n[preview]\nlabel = \"x\"\ny = 1")).is_err());
+        assert!(Manifest::from_toml(&format!("{SORTER}\n[preview]\nlabel = \"x\"")).is_err());
     }
 
     #[test]

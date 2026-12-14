@@ -225,6 +225,10 @@ impl Core {
         if crate::app_index::is_index_tool(name) {
             return self.app_index(app, name, arguments);
         }
+        // Sa carte d'aperçu pour les hubs (`app_preview.rs`).
+        if crate::app_preview::is_preview_tool(name) {
+            return self.app_preview(app, name, arguments);
+        }
         // Une app générée n'a que les droits que l'utilisateur a approuvés
         // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
         let declared = self.app_granted(app);

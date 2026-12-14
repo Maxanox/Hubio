@@ -69,6 +69,26 @@ export interface Hub {
 	blocks?: HubBlock[];
 	agent_written?: boolean;
 	tasks: { id: number; description: string; state: string; agent?: string; parent?: number }[];
+	/** Les aperçus des apps du hub qui en déclarent un ([preview]) ; `card`
+	 *  nul tant que l'app n'a pas donné le sien. */
+	previews?: Record<string, AppPreview>;
+}
+
+/** La carte qu'une app donne pour les hubs (`preview.set` du SDK) : du
+ *  texte, que le bloc de l'app dessine. */
+export interface PreviewCard {
+	title?: string;
+	value?: string;
+	caption?: string;
+	items?: { label: string; value?: string }[];
+	progress?: number;
+}
+
+export interface AppPreview {
+	/** Ce que montre l'aperçu (table [preview] du manifeste). */
+	label: string;
+	card: PreviewCard | null;
+	updated_ms: number | null;
 }
 
 /** L'aperçu d'un fichier ou d'une note (`preview_hub_member`). */
@@ -283,7 +303,11 @@ export function proposal(p: PendingRequest): string {
 		case 'hub_remove':
 			return `Remove ${nom(s('target'))} from this hub`;
 		case 'hub_update':
-			return Array.isArray(a.blocks) ? 'Arrange the overview' : 'Edit this hub';
+			return Array.isArray(a.add_blocks)
+				? 'Add to the overview'
+				: Array.isArray(a.blocks)
+					? 'Arrange the overview'
+					: 'Edit this hub';
 		case 'hub_attach_task':
 			return 'Attach a task to this hub';
 		case 'task_delegate':
