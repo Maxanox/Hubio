@@ -148,6 +148,12 @@
 		font-size: var(--hb-text-md);
 		line-height: 1.5;
 		color: var(--hb-text);
+		/* Les retours à la ligne écrits avec Maj+Entrée restent visibles. */
+		white-space: pre-wrap;
+		overflow-wrap: break-word;
+	}
+	.demande :global(.hb-object) {
+		white-space: normal;
 	}
 	.auteur {
 		align-self: flex-end;
