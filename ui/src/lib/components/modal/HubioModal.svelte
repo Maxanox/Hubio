@@ -93,6 +93,10 @@
 		const encore = () => g === generation && session.modal;
 		try {
 			const w = await shell.windows();
+			// Venu des réglages : l'app qu'ils cachaient est à nous maintenant.
+			const transmise = session.appTransmise;
+			session.appTransmise = null;
+			if (transmise !== null && encore()) appCachee = transmise;
 			const devant = w.windows.find((x) => x.focused && !x.home);
 			// Fermé entre-temps : rien à cacher (sinon l'app resterait cachée).
 			if (devant && encore()) {
@@ -121,6 +125,12 @@
 		appCachee = null;
 		const retour = !session.sansRetour;
 		session.sansRetour = false;
+		// Les réglages prennent la place : l'app reste cachée, ils la ramèneront.
+		if (session.relais) {
+			session.relais = false;
+			session.appTransmise = id;
+			return;
+		}
 		shell.hideFloating(false).catch(() => {});
 		if (id !== null && retour) shell.focus(id).catch(() => {});
 	}
@@ -389,6 +399,8 @@
 				return partir(a && !a.approved ? resolve('/apps') : resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
 			}
 			case 'page': {
+				// Les réglages s'ouvrent à la place de Hubio, par-dessus la même page.
+				if (r.id === 'settings') return session.ouvrirReglages();
 				const p = PAGES.find((x) => x.id === r.id);
 				if (p) return partir(resolve(p.route));
 				return;
@@ -641,7 +653,7 @@
 					<button class="hb-btn quiet petit" onclick={() => ((mode = 'search'), tick().then(() => champ?.focus()))} title="Search hubs, apps and notes">
 						<SearchIcon class="size-3.5" color={ink.muted} data-n={n()} /> Search
 					</button>
-					{#if session.modele}<a class="modele" href={resolve('/settings')} onclick={() => session.fermerSansRetour()}>{session.modele}</a>{/if}
+					{#if session.modele}<button type="button" class="modele" title="Settings › Models" onclick={() => session.ouvrirReglages('modeles')}>{session.modele}</button>{/if}
 					<span class="hb-kbd">Esc</span>
 				</header>
 				<div class="corps">
@@ -1016,6 +1028,8 @@
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-2);
 		text-decoration: none;
+		border: 0;
+		cursor: pointer;
 	}
 	.corps {
 		position: relative;

@@ -98,6 +98,10 @@ class Session {
 	ici: Ici | null = $state(null);
 	/** Ouvre Hubio par-dessus tout : les raccourcis, les boutons de la barre. */
 	ouvrirModal = (vue?: VueModal) => {
+		if (this.modalReglages) {
+			this.relais = true;
+			this.modalReglages = null;
+		}
 		this.vueDemandee = vue ?? null;
 		this.modal = true;
 	};
@@ -106,7 +110,7 @@ class Session {
 	/** Ouvre le modal sur le chat d'un thread, ou sur la liste des threads. */
 	ouvrirThread = (id?: number) => {
 		this.threadDemande = id ?? null;
-		this.modal = true;
+		this.ouvrirModal();
 	};
 	fermerModal = () => {
 		this.modal = false;
@@ -116,6 +120,25 @@ class Session {
 	fermerSansRetour = () => {
 		this.sansRetour = true;
 		this.modal = false;
+	};
+	/** Les réglages ouverts (modal) par-dessus tout (Super+S, la roue crantée, un lien
+	 *  #/settings?section=…) : la section et la case visées, ou null. Un
+	 *  compteur recrée la page à chaque ouverture (elle lit sa section au montage). */
+	modalReglages: { section: string; cell: string; n: number } | null = $state(null);
+	/** L'app que l'un des deux modals avait cachée, passée à l'autre quand on
+	 *  va de Hubio aux réglages (ou l'inverse) : elle revient à la fermeture. */
+	appTransmise: number | null = null;
+	/** Vrai pendant qu'un modal se ferme pour laisser place à l'autre. */
+	relais = false;
+	ouvrirReglages = (section = '', cell = '') => {
+		if (this.modal) {
+			this.relais = true;
+			this.modal = false;
+		}
+		this.modalReglages = { section, cell, n: (this.modalReglages?.n ?? 0) + 1 };
+	};
+	fermerReglages = () => {
+		this.modalReglages = null;
 	};
 	/** Une page a mis une app devant pendant que le modal est ouvert : le
 	 *  modal la cache et la ramènera à sa fermeture (posé par le modal). */
