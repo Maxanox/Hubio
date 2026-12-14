@@ -9,6 +9,7 @@
 	// l'écran (session.ici, #lib/ici) passe devant : « Here · … », et les
 	// pastilles au-dessus du champ disent ce que Hubio a sous les yeux.
 	// Maquettes validées : /mnt/project-files/modal-k (k1 à k5).
+	import { actionDe, enregistrement, type ShortcutAction } from '#lib/raccourcis.svelte.js';
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -190,12 +191,13 @@
 	}
 
 	/** La vue d'un raccourci tapé dans la page (hors du shell, ou si le
-	 *  shell ne l'a pas pris) : Super ou Ctrl+Alt avec K, J ou T. */
-	const VUES: Record<string, VueModal> = { k: 'search', j: 'chat', t: 'web' };
+	 *  shell ne l'a pas pris) : voir Settings › Shortcuts. */
+	const VUES: Partial<Record<ShortcutAction, VueModal>> = { search: 'search', chat: 'chat', web: 'web' };
 
 	function clavierGlobal(e: KeyboardEvent) {
-		const vue = VUES[e.key.toLowerCase()] ?? VUES[e.code.replace(/^Key/, '').toLowerCase()];
-		if (vue && (e.metaKey || (e.ctrlKey && e.altKey))) {
+		const action = enregistrement.actif ? null : actionDe(e);
+		const vue = action ? VUES[action] : undefined;
+		if (vue) {
 			e.preventDefault();
 			basculer(vue);
 			return;

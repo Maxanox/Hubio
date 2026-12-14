@@ -79,6 +79,9 @@ pub struct Hubio {
     pub cursor_status: CursorImageStatus,
     /// Touches de raccourci enfoncées : leur relâchement n'est pas transmis.
     pub suppressed_keys: Vec<Keycode>,
+    /// Les raccourcis de l'OS (Settings › Shortcuts), donnés par le shell
+    /// (`{"op":"shortcuts"}`) ; les défauts jusque-là.
+    pub keymap: hubio_protocol::shortcuts::Keymap,
 
     pub backend: Backend,
 
@@ -148,6 +151,7 @@ impl Hubio {
             seat,
             cursor_status: CursorImageStatus::default_named(),
             suppressed_keys: Vec::new(),
+            keymap: Default::default(),
             backend: Backend::Aucun,
             shell_child: None,
             shell_pid: None,

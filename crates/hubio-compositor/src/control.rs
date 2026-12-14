@@ -12,6 +12,7 @@
 //! → {"op":"home"}              ← {"ok":true}
 //! → {"op":"native_apps"}       ← {"ok":true,"apps":[{"id":"com.valvesoftware.Steam","name":"Steam","running":false}]}
 //! → {"op":"launch_native","id":"com.valvesoftware.Steam"}  ← {"ok":true,"pid":1234}
+//! → {"op":"shortcuts","bindings":{"search":["Ctrl+Space","Super+K"],…}}  ← {"ok":true}
 //! ```
 //!
 //! `launch_native` ne lance qu'une app déclarée par le système (voir
@@ -73,6 +74,11 @@ pub enum ControlRequest {
         /// doit être une de celles que le fichier de l'app déclare.
         #[serde(default)]
         url: Option<String>,
+    },
+    /// Les raccourcis de Settings › Shortcuts, envoyés par le shell quand
+    /// ils changent : chaque action (`search`, `home`…) et ses combinaisons.
+    Shortcuts {
+        bindings: std::collections::BTreeMap<String, Vec<String>>,
     },
 }
 
@@ -159,6 +165,10 @@ impl Hubio {
     pub fn control(&mut self, request: ControlRequest) -> serde_json::Value {
         match request {
             ControlRequest::List => json!({ "ok": true, "windows": self.window_list() }),
+            ControlRequest::Shortcuts { bindings } => {
+                self.keymap = hubio_protocol::shortcuts::Keymap { bindings };
+                json!({ "ok": true })
+            }
             ControlRequest::Home => {
                 self.show_home();
                 json!({ "ok": true })

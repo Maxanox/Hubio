@@ -2820,6 +2820,7 @@ name = "hubio-compositor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "hubio-protocol",
  "serde",
  "serde_json",
  "smithay",
@@ -2962,6 +2963,7 @@ dependencies = [
  "http",
  "hubio-core",
  "hubio-manifest",
+ "hubio-protocol",
  "rustix 1.1.6",
  "rustls",
  "serde",

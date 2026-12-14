@@ -208,6 +208,9 @@ export const shell = {
 	},
 	/** Cache les apps qui flottent (Hubio ouvert par-dessus tout), ou les ramène. */
 	hideFloating: (hidden: boolean) => call('float_hidden', undefined, hidden ? '?on=1' : ''),
+	/** Settings › Shortcuts enregistre une touche : le shell laisse passer
+	 *  ses raccourcis jusqu'à la page (`on`), puis les reprend. */
+	pauseShortcuts: (paused: boolean) => call('shortcuts_paused', undefined, paused ? '?on=1' : ''),
 	/** L'app ne flotte plus et revient au premier plan. */
 	unfloat: (id: number) => call('float', undefined, `?id=${id}&off=1`),
 	/** Déclare la zone (pixels CSS de la page) où le shell affiche les apps. */

@@ -382,6 +382,8 @@ pub struct Core {
     pub(crate) settings_path: Option<std::path::PathBuf>,
     /// Réglages de l'interface (mouvement réduit…), gardés pour elle.
     pub(crate) interface: hubio_protocol::model::InterfacePreferences,
+    /// Settings › Shortcuts : les actions changées par l'utilisateur.
+    pub(crate) shortcuts: hubio_protocol::shortcuts::ShortcutOverrides,
     /// Les garde-fous des agents (Settings › Limits, décision 31).
     pub(crate) limits: hubio_protocol::model::Limits,
     /// Dépense dans le nuage du jour (jour UTC, millionièmes d'euro).
@@ -471,6 +473,7 @@ impl Core {
             store: Default::default(),
             settings_path: None,
             interface: Default::default(),
+            shortcuts: Default::default(),
             limits: Default::default(),
             cloud_spend: (0, 0),
             hubs: Default::default(),
@@ -1495,6 +1498,7 @@ impl Core {
                 limits,
                 history,
                 web,
+                shortcuts,
             } => {
                 return self.set_settings(
                     Self::actor(peer),
@@ -1504,6 +1508,7 @@ impl Core {
                     limits,
                     history,
                     web,
+                    shortcuts,
                 );
             }
             Request::Search { query, limit } => Response::ok(self.search(&query, limit)?),

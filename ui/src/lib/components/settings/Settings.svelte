@@ -24,6 +24,9 @@
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
+	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
+	import ShortcutSettings from './ShortcutSettings.svelte';
+	import { touche } from '#lib/raccourcis.svelte.js';
 	import { reduireMouvement } from '#lib/mouvement.js';
 	import SafetySettings from '#lib/components/SafetySettings.svelte';
 	import { MOTEURS } from '#lib/components/modal/recherche.js';
@@ -50,6 +53,7 @@
 		['audit', 'Audit log', ScrollTextIcon],
 		['confidentialite', 'Privacy', LockIcon],
 		['interface', 'Interface', SparklesIcon],
+		['raccourcis', 'Shortcuts', KeyboardIcon],
 		['apropos', 'About', InfoIcon]
 	] as const;
 	type Section = (typeof SECTIONS)[number][0];
@@ -819,7 +823,7 @@
 					{/if}
 					{#if settings}
 						<section class="flex flex-col gap-3">
-							<h2 class="hb-label">When you search (Super+T)</h2>
+							<h2 class="hb-label">When you search ({touche('web', '+')})</h2>
 							{#each Object.entries(MOTEURS) as [id, m] (id)}
 								{@const coche = moteur === id}
 								<button
@@ -837,7 +841,7 @@
 								</button>
 							{/each}
 							<p class="hb-hint">
-								Super+T searches the Web with it, and so does “Search the Web” in Super+K. The results open over what
+								{touche('web', '+')} searches the Web with it, and so does “Search the Web” in {touche('search', '+')}. The results open over what
 								you were doing.
 							</p>
 						</section>
@@ -926,7 +930,7 @@
 						<h1 class="hb-title">Privacy</h1>
 						<p class="hb-text">
 							What you say to Hubio and its threads, and what they answer, stays on this computer,
-							readable only by Hubio, and searchable from Super+K.
+							readable only by Hubio, and searchable from {touche('search', '+')}.
 						</p>
 					</header>
 					<section class="flex flex-col gap-3">
@@ -976,6 +980,19 @@
 							</span>
 						</button>
 					</section>
+				{:else if section === 'raccourcis'}
+					<header>
+						<h1 class="hb-title">Shortcuts</h1>
+						<p class="hb-text">
+							They work everywhere, over any app. The Ctrl ones also work in a VM or a window on
+							Windows, which keeps the Windows key (Super) for itself. Hubio takes a shortcut before the
+							app in front: the defaults avoid the usual ones (Ctrl+S, Ctrl+K…), and Settings open with
+							Ctrl and the comma key, as in most apps.
+						</p>
+					</header>
+					{#if settings}
+						<ShortcutSettings {settings} onchange={(s) => (settings = s)} />
+					{/if}
 				{:else}
 					<header>
 						<h1 class="hb-title">About</h1>

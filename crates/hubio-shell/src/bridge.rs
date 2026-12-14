@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex};
 use hubio_core::Core;
 use hubio_core::client::CoreClient;
 use hubio_core::protocol::{Request, Response};
+use hubio_protocol::shortcuts::Keymap;
 use serde_json::json;
 
 use crate::session::{
@@ -735,6 +736,12 @@ impl Bridge {
             }
             // `float_hidden?on=1` cache les apps qui flottent (le modal de
             // Hubio est ouvert), `float_hidden` les ramène.
+            // `shortcuts_paused?on=1` : Settings › Shortcuts enregistre une
+            // touche, les raccourcis la laissent arriver à la page.
+            "shortcuts_paused" => {
+                views.pause_shortcuts(query_param(query, "on").is_some());
+                ok()
+            }
             "float_hidden" => {
                 views.hide_floating(query_param(query, "on").is_some());
                 ok()
@@ -944,6 +951,30 @@ impl Bridge {
             Ok(r) => r,
             Err(e) => return BridgeResponse::error(400, format!("invalid request: {e}")),
         };
+        // Les réglages portent les raccourcis (Settings › Shortcuts) : le
+        // shell les applique dès que l'accueil les lit ou les change, et les
+        // passe au compositeur pour les fenêtres des apps Linux.
+        if matches!(method, "get_settings" | "set_settings") {
+            return match core.lock().expect("verrou du lien").call(request) {
+                Ok(r) => {
+                    if r.ok
+                        && let Role::Home {
+                            views, compositor, ..
+                        } = &self.role
+                        && let Some(bindings) = r
+                            .result
+                            .as_ref()
+                            .and_then(|v| v.pointer("/shortcuts/bindings"))
+                        && let Ok(keymap) =
+                            serde_json::from_value::<Keymap>(json!({ "bindings": bindings }))
+                    {
+                        apply_keymap(views, compositor, keymap);
+                    }
+                    BridgeResponse::json(if r.ok { 200 } else { 422 }, &r)
+                }
+                Err(e) => BridgeResponse::error(502, format!("core unreachable: {e}")),
+            };
+        }
         let answer = call(core, request);
         if let (Some(id), 200, Role::Home { views, .. }) = (withdrawn, answer.status, &self.role) {
             for view in views.list().into_iter().filter(|v| v.app_id == id) {
@@ -1014,6 +1045,18 @@ fn params(query: &str) -> Result<Option<serde_json::Value>, BridgeResponse> {
         .and_then(|p| serde_json::from_str(&p).map_err(|e| e.to_string()))
         .map(Some)
         .map_err(|e| BridgeResponse::error(400, format!("unreadable params: {e}")))
+}
+
+/// Applique des raccourcis dans le shell, et les passe au compositeur
+/// (s'il y en a un) quand ils changent.
+fn apply_keymap(views: &Views, compositor: &Compositor, keymap: Keymap) {
+    let bindings = keymap.bindings.clone();
+    if views.set_keymap(keymap)
+        && let Some(Err(e)) =
+            compositor.request(&json!({ "op": "shortcuts", "bindings": bindings }))
+    {
+        eprintln!("hubio-shell: shortcuts not passed to the compositor: {e}");
+    }
 }
 
 fn call(core: &Mutex<CoreLink>, request: Request) -> BridgeResponse {

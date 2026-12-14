@@ -5,6 +5,7 @@
 	// passer sous le modal : elle est cachée le temps qu'il est ouvert, puis
 	// ramenée. Passer de Hubio aux réglages (ou l'inverse) se fait sans la
 	// ramener entre les deux (session.relais, session.appTransmise).
+	import { actionDe, enregistrement } from '#lib/raccourcis.svelte.js';
 	import { onMount, tick, untrack } from 'svelte';
 	import { core, shell } from '#lib';
 	import { session } from '#lib/session.svelte.js';
@@ -102,8 +103,9 @@
 	}
 
 	function clavierGlobal(e: KeyboardEvent) {
-		const s = e.key.toLowerCase() === 's' || e.code === 'KeyS';
-		if (s && (e.metaKey || (e.ctrlKey && e.altKey))) {
+		// Le raccourci des réglages (Settings › Shortcuts), quand le shell ne
+		// l'a pas pris (hors de Servo).
+		if (!enregistrement.actif && actionDe(e) === 'settings') {
 			e.preventDefault();
 			basculer();
 			return;
