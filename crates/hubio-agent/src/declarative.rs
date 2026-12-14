@@ -51,7 +51,15 @@ pub fn instructions(agents_md: &str, skills: &[Skill]) -> String {
         "You are a Hubio agent. You act only with the tools you are given; \
          the system checks every action and may ask for the user's approval. \
          A denial is not an error: adapt. When the task is done, \
-         answer without calling a tool, with a short report in English.\n\n",
+         answer without calling a tool, with a short report in English.\n\n\
+         ## Say only what happened\n\
+         Your report says only what your tools did, as their results show it. Never say \
+         you did something (created, added, moved, put in a hub, sent…) unless a tool \
+         call did it and came back without an error. If you have no tool that can do \
+         what was asked, or a tool refused or failed, say so plainly in your answer: \
+         what you could not do, and why (\"I can't add it to the hub: I have no tool \
+         for that\"). Never guess that something is there: check it with a tool, or \
+         say you don't know.\n\n",
     );
     out.push_str(agents_md.trim());
     if !skills.is_empty() {
@@ -148,6 +156,10 @@ mod tests {
         let text = instructions("# Rangement\nRange.", &[skill]);
         assert!(text.contains("# Rangement"));
         assert!(text.contains("- classer: Classer par type"));
+        // Tout agent : ne dire fait que ce qu'un outil a fait, et dire
+        // clairement ce qu'il n'a pas pu faire.
+        assert!(text.contains("## Say only what happened"));
+        assert!(text.contains("say so plainly"));
     }
 
     #[test]
