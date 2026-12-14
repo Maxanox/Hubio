@@ -79,9 +79,16 @@
 
 	// Le moteur de recherche des agents : appliqué dès le choix. L'adresse
 	// SearXNG s'enregistre avec son bouton.
+	// Remise à l'adresse enregistrée seulement quand celle-ci change : un
+	// autre réglage ne vide pas ce qui est en train d'être tapé.
 	let searxng = $state('');
+	let searxngEnregistre: string | undefined;
 	$effect(() => {
-		if (settings?.web) searxng = settings.web.searxng;
+		const enregistre = settings?.web?.searxng;
+		if (enregistre !== undefined && enregistre !== searxngEnregistre) {
+			searxngEnregistre = enregistre;
+			searxng = enregistre;
+		}
 	});
 	async function reglerWeb(change: Partial<WebSearchPreferences>, dit: string) {
 		if (!settings) return;

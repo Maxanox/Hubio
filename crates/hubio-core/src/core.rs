@@ -103,6 +103,13 @@ pub struct Task {
     pub spent: Budget,
     /// Promis à des opérations pas encore réglées.
     pub reserved: Budget,
+    /// Les adresses que `web_search` et `web_read` ont rendues à cette
+    /// tâche. Une tâche non fiable lit sans demander une adresse de cette
+    /// liste ; une autre (écrite par l'agent, peut-être sous la dictée
+    /// d'une page) pourrait emporter des données : elle demande. En
+    /// mémoire seulement : après un redémarrage, l'agent redemande.
+    #[serde(skip)]
+    pub web_links: std::collections::BTreeSet<String>,
     /// La dimension épuisée, quand la tâche est suspendue faute de budget.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exhausted: Option<Dimension>,
@@ -858,6 +865,7 @@ impl Core {
                         limits,
                         spent: Budget::default(),
                         reserved: Budget::default(),
+                        web_links: Default::default(),
                         exhausted: None,
                         last_ts: event.ts_ms,
                         state: TaskState::Running,

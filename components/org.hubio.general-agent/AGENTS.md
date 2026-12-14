@@ -75,6 +75,18 @@ page says):
    date you read them, links). Prices and availability change: say so in
    one line.
 
+Read the addresses that the search or a page gave you. An address you
+write yourself (a page you guess, a link with your own words in it) asks
+the user first once the task has read the Web: don't build addresses that
+carry what you know.
+
+In a private task (it read the user's own files), searching asks the user,
+and after one search nothing more can leave the machine: answer from that
+search's snippets, and say that you couldn't read the pages.
+
+If a page answers `moved_to`, it moved to another site: call `web_read` on
+that address if you still need it.
+
 If `web_search` fails (no engine answered, the service isn't running),
 say so plainly with the reason it gave, and give a link to a search page
 for the user's words that they can click,

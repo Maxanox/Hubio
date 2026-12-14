@@ -84,6 +84,10 @@ pub struct ReadResult {
     pub title: String,
     pub text: String,
     pub truncated: bool,
+    /// La page redirige vers un autre site : rien n'est lu, l'agent
+    /// rappelle `web_read` sur cette adresse (et le cœur vérifie ce droit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_to: Option<String>,
 }
 
 /// Cherche avec le premier moteur de la liste qui donne des résultats.
@@ -157,6 +161,7 @@ async fn search_one(
         // par l'utilisateur, est permise ; jamais un lien de page.
         allow_local: engine == Engine::Searxng,
         accept: (engine == Engine::Searxng).then(|| "application/json".into()),
+        same_site: false,
     };
     let page = http::get(&url, &options).await.map_err(|e| e.to_string())?;
     let body = page.text();
@@ -172,6 +177,9 @@ async fn search_one(
     }
     if engine == Engine::Searxng && page.content_type.contains("json") {
         return searxng_json(&body, limit);
+    }
+    if extract::too_deep(&body) {
+        return Err("unreadable page (nested too deeply)".into());
     }
     let results = extract::results(engine, &body, &page.url, limit);
     if results.is_empty() && extract::looks_blocked(&body) {
@@ -209,9 +217,22 @@ pub async fn read(request: &ReadRequest) -> Result<ReadResult, String> {
     let url = Url::parse(request.url.trim()).map_err(|e| format!("bad address: {e}"))?;
     let options = http::Options {
         languages: request.languages.clone(),
+        same_site: true,
         ..Default::default()
     };
-    let page = http::get(&url, &options).await.map_err(|e| e.to_string())?;
+    let page = match http::get(&url, &options).await {
+        Ok(page) => page,
+        Err(http::FetchError::Moved(to)) => {
+            return Ok(ReadResult {
+                url: url.to_string(),
+                title: String::new(),
+                text: String::new(),
+                truncated: false,
+                moved_to: Some(to.to_string()),
+            });
+        }
+        Err(e) => return Err(e.to_string()),
+    };
     if page.status >= 400 {
         return Err(format!("the site answered HTTP {}", page.status));
     }
@@ -219,6 +240,9 @@ pub async fn read(request: &ReadRequest) -> Result<ReadResult, String> {
     let max = request.max_chars.unwrap_or(MAX_TEXT).clamp(500, MAX_TEXT);
     let body = page.text();
     let article = if ct.contains("html") || (ct.is_empty() && body.trim_start().starts_with('<')) {
+        if extract::too_deep(&body) {
+            return Err("this page is nested too deeply to be read".into());
+        }
         extract::article(&body, max)
     } else if ct.starts_with("text/") || ct.contains("json") || ct.contains("xml") {
         let truncated = body.chars().count() > max;
@@ -228,9 +252,17 @@ pub async fn read(request: &ReadRequest) -> Result<ReadResult, String> {
             truncated,
         }
     } else {
+        // Le type vient du site : seulement sa forme, sans rien d'autre.
+        let essence: String = ct
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || "/+.-".contains(*c))
+            .take(60)
+            .collect();
         return Err(format!(
-            "this page is not text ({}): it can't be read here",
-            page.content_type
+            "this page is not text ({essence}): it can't be read here"
         ));
     };
     Ok(ReadResult {
@@ -238,6 +270,7 @@ pub async fn read(request: &ReadRequest) -> Result<ReadResult, String> {
         title: article.title,
         text: article.text,
         truncated: article.truncated,
+        moved_to: None,
     })
 }
 

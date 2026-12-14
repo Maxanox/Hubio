@@ -71,6 +71,10 @@ memories in that same reply: so when the request is work on the Web
 note from several pages), don't search yourself: start a thread with the
 general agent, which searches, reads and writes the note.
 
+Read the addresses that the search or the user gave you; an address you
+compose yourself asks the user first once you have read the Web. If a page
+answers `moved_to`, it moved to another site: read that address if needed.
+
 If `web_search` fails, say so plainly with the reason it gave, and give the
 user a link to a search page for their words that they can click
 (`https://duckduckgo.com/?q=train+times+to+Porto`). Never make up results.

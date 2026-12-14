@@ -548,8 +548,20 @@ impl WebSearchPreferences {
             return Err(format!("unknown search engine: {}", self.engine));
         }
         let s = self.searxng.trim();
-        if !s.is_empty() && !(s.starts_with("https://") || s.starts_with("http://")) {
-            return Err("the SearXNG address must start with https:// or http://".into());
+        if !s.is_empty() {
+            let rest = s
+                .strip_prefix("https://")
+                .or_else(|| s.strip_prefix("http://"))
+                .ok_or("the SearXNG address must start with https:// or http://")?;
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            if authority.is_empty()
+                || authority.contains(['@', '\\', ' '])
+                || s.chars().any(char::is_whitespace)
+            {
+                return Err(
+                    "the SearXNG address needs a host, without a user name or password".into(),
+                );
+            }
         }
         if self.engine == "searxng" && s.is_empty() {
             return Err("set the SearXNG address to use it".into());

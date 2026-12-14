@@ -3004,6 +3004,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]
@@ -3026,6 +3027,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytes",
+ "ego-tree",
  "flate2",
  "http-body-util",
  "hyper",

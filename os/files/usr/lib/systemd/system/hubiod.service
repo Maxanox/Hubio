@@ -3,6 +3,8 @@ Description=Hubio : cœur (capabilities, tâches, audit)
 # Le cœur relaie les appels de modèle des agents à hubio-modeld.
 Wants=hubio-modeld.service
 After=hubio-modeld.service
+Wants=hubio-webd.service
+After=hubio-webd.service
 # Les commandes du shell isolé des agents passent par hubio-agent-sandboxd.
 Wants=hubio-agent-sandboxd.service
 After=hubio-agent-sandboxd.service
@@ -17,8 +19,9 @@ ExecStart=/usr/bin/hubiod --socket /run/hubio/hubio.sock --components /usr/share
 RuntimeDirectory=hubio
 StateDirectory=hubio
 # Bac à sable systemd : le cœur n'a besoin que de son état (journal, données
-# de l'utilisateur), de sa socket et de celle de hubio-modeld. Aucun réseau :
-# les modèles passent par hubio-modeld.
+# de l'utilisateur), de sa socket et de celles de hubio-modeld et de
+# hubio-webd. Aucun réseau : les modèles passent par hubio-modeld, le Web
+# par hubio-webd.
 User=hubiod
 Group=hubio
 # Le groupe du bac à sable : lire et écrire les dossiers de travail des tâches.

@@ -46,6 +46,9 @@ pub enum FetchError {
     Refused(String),
     Network(String),
     Status(u16),
+    /// Redirigée vers un autre site, que l'appelant n'a pas permis
+    /// ([`Options::same_site`]).
+    Moved(Url),
 }
 
 impl std::fmt::Display for FetchError {
@@ -53,6 +56,7 @@ impl std::fmt::Display for FetchError {
         match self {
             FetchError::Refused(m) | FetchError::Network(m) => f.write_str(m),
             FetchError::Status(s) => write!(f, "the site answered HTTP {s}"),
+            FetchError::Moved(u) => write!(f, "the page moved to another site: {u}"),
         }
     }
 }
@@ -72,9 +76,11 @@ pub fn is_public(ip: IpAddr) -> bool {
                 || v4.is_unspecified()
                 || v4.is_broadcast()
                 || v4.is_documentation()
+                || v4.is_multicast()
                 || o[0] == 0
                 || (o[0] == 100 && (o[1] & 0xc0) == 64) // 100.64/10 (CGNAT)
                 || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                || (o[0] == 192 && o[1] == 88 && o[2] == 99) // 6to4 relais
                 || (o[0] == 198 && (o[1] & 0xfe) == 18) // 198.18/15
                 || o[0] >= 240)
         }
@@ -83,10 +89,26 @@ pub fn is_public(ip: IpAddr) -> bool {
                 return is_public(IpAddr::V4(v4));
             }
             let s = v6.segments();
+            let embedded = |hi: u16, lo: u16| {
+                std::net::Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8)
+            };
+            // Une IPv4 cachée dans l'IPv6 : ::a.b.c.d (compatible),
+            // 64:ff9b::/96 (NAT64), 2002::/16 (6to4). Elle est jugée seule.
+            if s[..6] == [0, 0, 0, 0, 0, 0] && !(v6.is_loopback() || v6.is_unspecified()) {
+                return is_public(IpAddr::V4(embedded(s[6], s[7])));
+            }
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return is_public(IpAddr::V4(embedded(s[6], s[7])));
+            }
+            if s[0] == 0x2002 {
+                return is_public(IpAddr::V4(embedded(s[1], s[2])));
+            }
             !(v6.is_loopback()
                 || v6.is_unspecified()
+                || v6.is_multicast()
                 || (s[0] & 0xfe00) == 0xfc00 // fc00::/7
                 || (s[0] & 0xffc0) == 0xfe80 // fe80::/10
+                || (s[0] & 0xffc0) == 0xfec0 // fec0::/10 (site local)
                 || (s[0] == 0x2001 && s[1] == 0x0db8))
         }
     }
@@ -168,6 +190,16 @@ pub struct Options {
     pub allow_local: bool,
     /// Un `Accept` particulier (JSON pour SearXNG).
     pub accept: Option<String>,
+    /// Ne suivre que les redirections vers le même site (même hôte, au
+    /// `www.` près) : une page lue par un agent ne l'emmène pas ailleurs
+    /// que là où il a le droit d'aller ([`FetchError::Moved`] sinon).
+    pub same_site: bool,
+}
+
+/// Deux hôtes du même site : égaux, au `www.` près.
+pub fn same_site(a: &str, b: &str) -> bool {
+    let bare = |h: &str| h.strip_prefix("www.").unwrap_or(h).to_ascii_lowercase();
+    bare(a) == bare(b)
 }
 
 /// Lit une adresse : GET, redirections suivies (chaque hôte revérifié).
@@ -184,21 +216,43 @@ pub async fn get(url: &Url, options: &Options) -> Result<Page, FetchError> {
 }
 
 async fn get_inner(mut url: Url, options: &Options) -> Result<Page, FetchError> {
+    let first = url.clone();
     for _ in 0..=MAX_REDIRECTS {
         check_url(&url)?;
-        let (status, headers, body) = once(&url, options).await?;
-        if (300..400).contains(&status)
-            && let Some(location) = headers.get("location")
-        {
-            url = url
+        // Une adresse locale n'est permise qu'à l'adresse choisie par
+        // l'utilisateur (son instance SearXNG), jamais là où elle redirige.
+        let local = options.allow_local
+            && url.host_str() == first.host_str()
+            && url.port_or_known_default() == first.port_or_known_default();
+        let (status, headers, body) = once(&url, options, local).await?;
+        if (300..400).contains(&status) && status != 304 {
+            let location = headers.get("location").ok_or_else(|| {
+                FetchError::Refused(format!("HTTP {status} without a destination"))
+            })?;
+            let next = url
                 .join(location)
                 .map_err(|e| FetchError::Refused(format!("bad redirection: {e}")))?;
+            if url.scheme() == "https" && next.scheme() != "https" {
+                return Err(FetchError::Refused(
+                    "the site redirects from https to an unencrypted address: not followed".into(),
+                ));
+            }
+            if options.same_site
+                && !same_site(
+                    first.host_str().unwrap_or_default(),
+                    next.host_str().unwrap_or_default(),
+                )
+            {
+                check_url(&next)?;
+                return Err(FetchError::Moved(next));
+            }
+            url = next;
             continue;
         }
         let content_type = headers.get("content-type").cloned().unwrap_or_default();
         let body = if headers
             .get("content-encoding")
-            .is_some_and(|e| e.eq_ignore_ascii_case("gzip"))
+            .is_some_and(|e| e.eq_ignore_ascii_case("gzip") || e.eq_ignore_ascii_case("x-gzip"))
         {
             gunzip(&body)?
         } else {
@@ -223,19 +277,28 @@ fn gunzip(body: &[u8]) -> Result<Vec<u8>, FetchError> {
         .take(MAX_BODY as u64 + 1)
         .read_to_end(&mut out)
         .map_err(|e| FetchError::Network(format!("unreadable compressed page: {e}")))?;
-    out.truncate(MAX_BODY);
+    if out.len() > MAX_BODY {
+        return Err(FetchError::Refused(format!(
+            "the page is larger than {} MB",
+            MAX_BODY / (1024 * 1024)
+        )));
+    }
     Ok(out)
 }
 
 type Headers = std::collections::BTreeMap<String, String>;
 
-async fn once(url: &Url, options: &Options) -> Result<(u16, Headers, Vec<u8>), FetchError> {
+async fn once(
+    url: &Url,
+    options: &Options,
+    allow_local: bool,
+) -> Result<(u16, Headers, Vec<u8>), FetchError> {
     let host = url.host_str().expect("vérifié").to_owned();
     let https = url.scheme() == "https";
     let port = url
         .port_or_known_default()
         .unwrap_or(if https { 443 } else { 80 });
-    let addrs = resolve(&host, port, options.allow_local).await?;
+    let addrs = resolve(&host, port, allow_local).await?;
     let mut last = None;
     let mut tcp = None;
     for addr in &addrs {
@@ -325,7 +388,11 @@ async fn once(url: &Url, options: &Options) -> Result<(u16, Headers, Vec<u8>), F
 
     if https {
         let config = tls_config()?;
-        let name = rustls::pki_types::ServerName::try_from(host.clone())
+        let bare = host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_owned();
+        let name = rustls::pki_types::ServerName::try_from(bare)
             .map_err(|e| FetchError::Refused(format!("host name {host}: {e}")))?;
         let tls = tokio_rustls::TlsConnector::from(config)
             .connect(name, tcp)
@@ -355,10 +422,22 @@ mod tests {
             "fe80::1",
             "fd00::1",
             "::ffff:192.168.1.1",
+            "224.0.0.1",
+            "ff02::1",
+            "64:ff9b::c0a8:101",
+            "::c0a8:101",
+            "2002:c0a8:101::1",
+            "fec0::1",
+            "192.88.99.1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["1.1.1.1", "142.250.1.1", "2606:4700::1111"] {
+        for ip in [
+            "1.1.1.1",
+            "142.250.1.1",
+            "2606:4700::1111",
+            "64:ff9b::101:101",
+        ] {
             assert!(is_public(ip.parse().unwrap()), "{ip}");
         }
     }
@@ -373,5 +452,11 @@ mod tests {
             assert!(check_url(&Url::parse(bad).unwrap()).is_err(), "{bad}");
         }
         assert!(check_url(&Url::parse("https://example.org/a?b=c").unwrap()).is_ok());
+    }
+
+    #[test]
+    fn www_is_the_same_site() {
+        assert!(same_site("www.example.org", "example.org"));
+        assert!(!same_site("example.org", "evil.org"));
     }
 }

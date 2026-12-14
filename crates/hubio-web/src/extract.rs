@@ -51,7 +51,14 @@ pub fn results(engine: Engine, html: &str, page: &Url, limit: usize) -> Vec<Hit>
     if !known.is_empty() {
         return known;
     }
-    generic(engine, &doc, page, limit)
+    // Sans la mise en page connue, une page de blocage (captcha,
+    // consentement) a encore des liens qui sortent (aide, confidentialité) :
+    // ce ne sont pas des résultats, et le moteur suivant doit être essayé.
+    if looks_blocked(html) {
+        return Vec::new();
+    }
+    let found = generic(engine, &doc, page, limit);
+    if found.len() < 2 { Vec::new() } else { found }
 }
 
 fn accept(engine: Engine, href: &str, page: &Url) -> Option<Url> {
@@ -242,6 +249,63 @@ fn in_chrome(a: ElementRef) -> bool {
     })
 }
 
+/// Imbrication au-delà de laquelle une page n'est pas analysée : le
+/// parseur HTML met un temps qui croît comme le carré de la profondeur
+/// (une seconde vers 20 000 niveaux), et une vraie page dépasse rarement
+/// quelques dizaines.
+pub const MAX_DEPTH: usize = 4_000;
+
+/// Une estimation rapide de la profondeur d'une page, sans l'analyser :
+/// balises ouvrantes moins fermantes, hors éléments vides, éléments que
+/// HTML ferme d'eux-mêmes (`<p>`, `<li>`…) et contenu des scripts.
+pub fn too_deep(html: &str) -> bool {
+    const IMPLIED: &[&str] = &[
+        "p", "li", "dt", "dd", "option", "optgroup", "tr", "td", "th", "thead", "tbody", "tfoot",
+        "rb", "rt", "rp", "colgroup", "caption", "html", "head", "body", "area", "base", "br",
+        "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr", "param",
+        "keygen",
+    ];
+    let b = html.as_bytes();
+    let lower = html.to_ascii_lowercase();
+    let mut depth: isize = 0;
+    let mut i = 0;
+    while i + 1 < b.len() {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let closing = b[i + 1] == b'/';
+        let start = i + 1 + usize::from(closing);
+        let mut end = start;
+        while end < b.len() && b[end].is_ascii_alphanumeric() {
+            end += 1;
+        }
+        if end == start {
+            i += 1;
+            continue;
+        }
+        let name = &lower[start..end];
+        let gt = lower[end..].find('>').map_or(b.len(), |g| end + g);
+        if closing {
+            if !IMPLIED.contains(&name) {
+                depth -= 1;
+            }
+        } else if name == "script" || name == "style" {
+            // Le contenu d'un script n'est pas du HTML.
+            let close = format!("</{name}");
+            i = lower[gt..].find(&close).map_or(b.len(), |c| gt + c);
+            continue;
+        } else if !IMPLIED.contains(&name) && !(gt > 0 && b[gt - 1] == b'/') {
+            depth += 1;
+            if depth > MAX_DEPTH as isize {
+                return true;
+            }
+        }
+        i = gt;
+    }
+    false
+}
+
 /// La page ressemble-t-elle à un blocage (captcha, trafic inhabituel) ?
 pub fn looks_blocked(html: &str) -> bool {
     let lower = html.to_ascii_lowercase();
@@ -271,9 +335,13 @@ pub struct Article {
 }
 
 const SKIP: &[&str] = &[
-    "script", "style", "noscript", "template", "svg", "canvas", "iframe", "nav", "header",
-    "footer", "aside", "form", "button", "select", "option", "head", "dialog", "menu",
+    "script", "style", "noscript", "template", "svg", "canvas", "iframe", "nav", "footer", "aside",
+    "button", "select", "option", "head", "dialog", "menu",
 ];
+
+/// Sautés seulement quand on lit tout le `<body>` (l'en-tête du site) ; dans
+/// un `<article>`, l'en-tête porte le titre.
+const SKIP_IN_BODY: &[&str] = &["header"];
 
 const BLOCK: &[&str] = &[
     "p",
@@ -323,7 +391,14 @@ pub fn article(html: &str, max: usize) -> Article {
         };
         let mut t = String::new();
         for e in doc.select(&sel) {
-            walk(e, &mut t);
+            // Un <article> dans un autre n'est pas lu deux fois.
+            let nested = e
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(|a| sel.matches(&a));
+            if !nested {
+                walk(e, root == "body", &mut t);
+            }
         }
         let t = tidy(&t);
         if t.chars().count() >= 400 || root == "body" {
@@ -332,8 +407,10 @@ pub fn article(html: &str, max: usize) -> Article {
         }
     }
     if text.is_empty() {
-        // Pas de <body> (texte brut, fragment) : tout le texte.
-        text = tidy(&doc.root_element().text().collect::<Vec<_>>().join(" "));
+        // Pas de <body> (texte brut, fragment) : tout le texte lisible.
+        let mut t = String::new();
+        walk(doc.root_element(), false, &mut t);
+        text = tidy(&t);
     }
     let truncated = text.chars().count() > max;
     if truncated {
@@ -346,40 +423,66 @@ pub fn article(html: &str, max: usize) -> Article {
     }
 }
 
-fn walk(e: ElementRef, out: &mut String) {
-    let name = e.value().name();
-    if SKIP.contains(&name)
-        || e.value().attr("hidden").is_some()
-        || e.value().attr("aria-hidden") == Some("true")
-    {
-        return;
-    }
-    let block = BLOCK.contains(&name);
-    if block {
-        out.push('\n');
-    }
-    if let Some(level) = name.strip_prefix('h').and_then(|n| n.parse::<usize>().ok())
-        && (1..=6).contains(&level)
-    {
-        out.push_str(&"#".repeat(level));
-        out.push(' ');
-    }
-    if name == "li" {
-        out.push_str("- ");
-    }
-    for child in e.children() {
-        match child.value() {
-            Node::Text(t) => out.push_str(t),
-            Node::Element(_) => {
-                if let Some(c) = ElementRef::wrap(child) {
-                    walk(c, out);
+fn skipped(e: &scraper::node::Element, in_body: bool) -> bool {
+    let name = e.name();
+    SKIP.contains(&name)
+        || (in_body && SKIP_IN_BODY.contains(&name))
+        || e.attr("hidden").is_some()
+        || e.attr("aria-hidden") == Some("true")
+}
+
+/// Le texte d'un élément, parcouru sans récursion : une page piégée de
+/// milliers d'éléments imbriqués ne fait pas déborder la pile.
+fn walk(root: ElementRef, in_body: bool, out: &mut String) {
+    use ego_tree::iter::Edge;
+    // Profondeur dans un élément sauté (0 : on lit).
+    let mut skipping = 0usize;
+    for edge in root.traverse() {
+        match edge {
+            Edge::Open(node) => {
+                if skipping > 0 {
+                    if node.value().is_element() {
+                        skipping += 1;
+                    }
+                    continue;
+                }
+                match node.value() {
+                    Node::Text(t) => out.push_str(t),
+                    Node::Element(e) => {
+                        if skipped(e, in_body) {
+                            skipping = 1;
+                            continue;
+                        }
+                        let name = e.name();
+                        if BLOCK.contains(&name) {
+                            out.push('\n');
+                        }
+                        if let Some(level) =
+                            name.strip_prefix('h').and_then(|n| n.parse::<usize>().ok())
+                            && (1..=6).contains(&level)
+                        {
+                            out.push_str(&"#".repeat(level));
+                            out.push(' ');
+                        }
+                        if name == "li" {
+                            out.push_str("- ");
+                        }
+                    }
+                    _ => {}
                 }
             }
-            _ => {}
+            Edge::Close(node) => {
+                if let Node::Element(e) = node.value() {
+                    if skipping > 0 {
+                        skipping -= 1;
+                        continue;
+                    }
+                    if BLOCK.contains(&e.name()) {
+                        out.push('\n');
+                    }
+                }
+            }
         }
-    }
-    if block {
-        out.push('\n');
     }
 }
 
@@ -452,13 +555,16 @@ mod tests {
   <span>Des vols directs vers Barcelone depuis Paris, Lyon et Nice, à partir de 45 €.</span>
 </div>
 <div class="new-result-card">
+  <a href="https://www.vueling.com/fr">Vueling : billets pas chers</a>
+</div>
+<div class="new-result-card">
   <a href="https://www.mojeek.com/search?q=more">More results from Mojeek</a>
 </div></section>
 <footer><a href="https://example.org/privacy">Privacy policy of the site</a></footer>
 </body></html>"#;
         let page = Url::parse("https://www.mojeek.com/search?q=vols").unwrap();
         let hits = results(Engine::Mojeek, html, &page, 10);
-        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits.len(), 2, "{hits:?}");
         assert_eq!(hits[0].url, "https://www.iberia.com/fr/vols-barcelone/");
         assert!(hits[0].snippet.contains("Des vols directs"), "{hits:?}");
     }
@@ -517,5 +623,45 @@ mod tests {
         let short = article(html, 20);
         assert!(short.truncated);
         assert_eq!(short.text.chars().count(), 20);
+    }
+
+    #[test]
+    fn pathological_nesting_is_spotted_without_parsing() {
+        let deep = format!("<body>{}x</body>", "<div>".repeat(MAX_DEPTH + 1));
+        assert!(too_deep(&deep));
+        let ok = format!(
+            "<body><script>if (a<b && c<d) {{}}</script>{}<div><img src=x><br/></div></body>",
+            "<p>para<li>item".repeat(50_000)
+        );
+        assert!(!too_deep(&ok));
+    }
+
+    #[test]
+    fn deeply_nested_pages_do_not_overflow_the_stack() {
+        let depth = 3_000;
+        let html = format!(
+            "<html><body>{}deep text{}</body></html>",
+            "<div>".repeat(depth),
+            "</div>".repeat(depth)
+        );
+        let a = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || article(&html, 1000))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(a.text.contains("deep text"));
+    }
+
+    #[test]
+    fn an_article_keeps_its_header_and_is_read_once() {
+        let body = "Lorem ipsum dolor sit amet. ".repeat(20);
+        let html = format!(
+            "<html><body><header>Site menu</header><article><header><h1>The title</h1></header><article><p>Unique-mark. {body}</p></article></article></body></html>"
+        );
+        let a = article(&html, 10_000);
+        assert!(a.text.contains("# The title"), "{}", a.text);
+        assert!(!a.text.contains("Site menu"));
+        assert_eq!(a.text.matches("Unique-mark").count(), 1);
     }
 }

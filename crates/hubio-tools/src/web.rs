@@ -96,7 +96,8 @@ impl Web {
         line.push('\n');
         stream.write_all(line.as_bytes()).map_err(unreachable)?;
         let mut answer = String::new();
-        BufReader::new(stream)
+        // Une réponse tient en quelques dizaines de Ko : au plus 1 Mo.
+        BufReader::new(std::io::Read::take(stream, 1024 * 1024))
             .read_line(&mut answer)
             .map_err(|e| ToolError::Failed(format!("no answer from the web service: {e}")))?;
         let v: Value = serde_json::from_str(&answer).map_err(|e| {
@@ -228,31 +229,39 @@ pub struct ReadArgs {
     pub url: String,
 }
 
-/// L'hôte d'une adresse http(s), en minuscules.
-fn host_of(url: &str) -> Result<String, ToolError> {
-    let rest = url
-        .trim()
-        .strip_prefix("https://")
-        .or_else(|| url.trim().strip_prefix("http://"))
-        .ok_or_else(|| ToolError::Invalid(format!("“{url}” is not an http(s) address")))?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = authority.rsplit('@').next().unwrap_or("");
-    let host = if host.starts_with('[') {
-        host.split(']')
-            .next()
-            .map(|h| format!("{h}]"))
-            .unwrap_or_default()
-    } else {
-        host.split(':').next().unwrap_or("").to_owned()
-    };
-    let host = host.to_ascii_lowercase();
-    if host.is_empty()
-        || host.contains("..")
-        || host.chars().any(|c| c.is_whitespace() || c == '\\')
-    {
-        return Err(ToolError::Invalid(format!("“{url}” has no valid host")));
+/// Une adresse à lire, comprise une fois pour toutes : la même analyse
+/// (WHATWG, crate `url`) que celle de `hubio-webd`, pour que le droit
+/// demandé (`net:<hôte>:read`) nomme l'hôte réellement lu. Rend l'adresse
+/// normalisée (c'est elle qui part) et son hôte, en minuscules, sans point
+/// final. Un hôte sans point (`search`, `intranet`) est refusé : ce n'est
+/// pas une adresse du Web, et `net:search:read` est le droit de chercher.
+pub fn web_address(raw: &str) -> Result<(String, String), ToolError> {
+    let invalid = |why: &str| ToolError::Invalid(format!("“{}”: {why}", raw.trim()));
+    let url = url::Url::parse(raw.trim()).map_err(|_| invalid("not a valid address"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(invalid("only http(s) addresses can be read"));
     }
-    Ok(host)
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(invalid(
+            "an address with a user name or password is not read",
+        ));
+    }
+    let host = match url.host() {
+        Some(url::Host::Domain(d)) => d.trim_end_matches('.').to_ascii_lowercase(),
+        Some(url::Host::Ipv4(ip)) => ip.to_string(),
+        Some(url::Host::Ipv6(_)) | None => {
+            return Err(invalid("give the site's name, not an IPv6 address"));
+        }
+    };
+    if !host.contains('.') {
+        return Err(invalid("no valid Web host"));
+    }
+    let mut url = url;
+    if url.host_str() != Some(host.as_str()) {
+        url.set_host(Some(&host))
+            .map_err(|_| invalid("no valid Web host"))?;
+    }
+    Ok((url.to_string(), host))
 }
 
 /// `web_read` : lire une page.
@@ -276,17 +285,23 @@ impl Tool for WebRead {
     }
     fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
         let a: ReadArgs = parse(args)?;
-        let host = host_of(&a.url)?;
+        let (_, host) = web_address(&a.url)?;
         Capability::new("net", &host, "read")
             .map(|c| vec![c])
             .map_err(|e| ToolError::Invalid(e.to_string()))
     }
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
         let a: ReadArgs = parse(args)?;
+        // L'adresse normalisée, celle dont l'hôte a été autorisé.
+        let (url, _) = web_address(&a.url)?;
         let web = ctx.web()?;
-        let r = web.call("read", json!({"url": a.url.trim()}), READ_TIMEOUT)?;
+        let r = web.call("read", json!({"url": url}), READ_TIMEOUT)?;
         let mut out = r.clone();
-        out["note"] = json!(UNTRUSTED_NOTE);
+        out["note"] = json!(if r["moved_to"].is_string() {
+            "This page moved to another site (moved_to): nothing was read. Call web_read on moved_to if you still need it."
+        } else {
+            UNTRUSTED_NOTE
+        });
         Ok(ToolRun {
             output: out.to_string(),
             labels: Labels {
@@ -320,7 +335,29 @@ mod tests {
                 .required(&json!({"url": "javascript:alert(1)"}))
                 .is_err()
         );
-        assert_eq!(host_of("https://user@[::1]:8080/x").unwrap(), "[::1]");
+        assert!(web_address("https://user@example.org/x").is_err());
+        assert!(web_address("https://[::1]:8080/x").is_err());
+        assert!(web_address("https://search/").is_err());
+    }
+
+    /// Deux analyses d'une même adresse ne doivent jamais diverger : le
+    /// droit vérifié nomme l'hôte que hubio-webd lit.
+    #[test]
+    fn the_checked_host_is_the_host_read() {
+        for (raw, host) in [
+            ("https://evil.com\\@allowed.com/x", "evil.com"),
+            ("https://%65vil.com/", "evil.com"),
+            ("https://evil.com./", "evil.com"),
+            ("HTTPS://WWW.Example.ORG/a", "www.example.org"),
+        ] {
+            let (url, h) = web_address(raw).unwrap_or_else(|e| panic!("{raw}: {e}"));
+            assert_eq!(h, host, "{raw}");
+            assert_eq!(
+                url::Url::parse(&url).unwrap().host_str(),
+                Some(host),
+                "{raw}"
+            );
+        }
     }
 
     #[test]

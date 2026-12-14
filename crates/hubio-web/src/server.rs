@@ -90,8 +90,17 @@ pub async fn serve(socket: &Path) -> anyhow::Result<()> {
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let (stream, _) = accepted?;
-                tokio::spawn(serve_one(stream));
+                match accepted {
+                    Ok((stream, _)) => {
+                        tokio::spawn(serve_one(stream));
+                    }
+                    // Trop de fichiers ouverts, par exemple : on attend un
+                    // peu plutôt que d'arrêter le service.
+                    Err(e) => {
+                        eprintln!("hubio-webd: accept: {e}");
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    }
+                }
             }
             _ = tokio::signal::ctrl_c() => break,
             _ = term.recv() => break,

@@ -1,6 +1,5 @@
 [Unit]
 Description=Hubio : recherche et lecture du Web pour les agents (sans clé d'API)
-Before=hubiod.service
 
 [Service]
 ExecStart=/usr/bin/hubio-webd --socket /run/hubio-webd/webd.sock
@@ -22,6 +21,10 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectProc=invisible
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 SystemCallFilter=@system-service
 MemoryMax=256M
