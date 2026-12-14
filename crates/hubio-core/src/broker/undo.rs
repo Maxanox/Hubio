@@ -133,6 +133,7 @@ impl Core {
                 name,
                 description,
                 archived,
+                ..
             } => {
                 let mut what = Vec::new();
                 if name.is_some() {
@@ -164,11 +165,14 @@ impl Core {
             }
             UndoEntry::DeleteHub { hub } => {
                 let c = self.hub(hub).ok()?;
+                // Supprimer un hub ne se rattrape pas : seulement s'il n'a
+                // rien de l'utilisateur (chose rangée, accord donné pour ce hub).
                 let user = c.members.iter().any(|m| m.added_by == "user")
-                    || c.notes.iter().any(|n| n.added_by == "user");
+                    || c.notes.iter().any(|n| n.added_by == "user")
+                    || !c.grants.is_empty();
                 user.then(|| {
                     format!(
-                        "the user put things in the hub “{}” since: left in place",
+                        "the user has made the hub “{}” theirs since (things put in it, or rights given for it): left in place",
                         c.name
                     )
                 })
@@ -176,11 +180,51 @@ impl Core {
             UndoEntry::DeleteApp { app } => {
                 let id = app.parse::<ComponentId>().ok()?;
                 self.components.get(&id)?;
+                // Seulement l'app écrite dans ce thread : pas une autre au même
+                // identifiant, ni une version réécrite ailleurs depuis.
                 let last = self.app_meta(&id).task;
-                (last.is_some() && last != Some(change.task)).then(|| {
+                let same = last.is_some_and(|l| {
+                    self.thread_root(l).ok() == self.thread_root(change.task).ok()
+                });
+                (!same).then(|| {
+                    format!("the app {app} was rewritten or replaced since: left in place")
+                })
+            }
+            UndoEntry::HubRestore {
+                hub,
+                to_name,
+                to_description,
+                to_archived,
+                ..
+            } => {
+                let c = self.hub(hub).ok()?;
+                let changed = to_name.as_ref().is_some_and(|n| *n != c.name)
+                    || to_description.as_ref().is_some_and(|d| *d != c.description)
+                    || to_archived.is_some_and(|a| a != c.archived);
+                changed.then(|| {
                     format!(
-                        "the app {app} was rewritten since (reply #{}): left in place",
-                        last.unwrap_or_default()
+                        "the hub “{}” was changed again since: left as it is",
+                        c.name
+                    )
+                })
+            }
+            UndoEntry::HubRemove { hub, kind, target } => {
+                let c = self.hub(hub).ok()?;
+                let by_user = if kind == "note" {
+                    c.notes
+                        .iter()
+                        .any(|n| n.path == *target && n.added_by == "user")
+                } else {
+                    c.members.iter().any(|m| {
+                        crate::hubs::kind_name(m.kind) == kind
+                            && m.target == *target
+                            && m.added_by == "user"
+                    })
+                };
+                by_user.then(|| {
+                    format!(
+                        "the user put {target} in the hub “{}” again: left there",
+                        c.name
                     )
                 })
             }
@@ -188,8 +232,10 @@ impl Core {
         }
     }
 
-    /// Défait une entrée et le journalise (`undone`, réussi ou non : une
-    /// écriture défaite ne l'est jamais deux fois). Rend (réussi, message).
+    /// Défait une entrée et le journalise (`undone`, réussi ou non). Une
+    /// écriture défaite ne l'est jamais deux fois ; un essai raté peut être
+    /// refait. Rend (réussi, message). Des opérations courtes (renommages,
+    /// retraits), faites sous le verrou du cœur comme `undo_task`.
     pub(crate) fn undo_entry(
         &mut self,
         actor: &str,
@@ -302,6 +348,7 @@ impl Core {
                 name,
                 description,
                 archived,
+                ..
             } => {
                 self.hub(hub)?;
                 self.restore_hub(actor, hub, name.clone(), description.clone(), *archived)?;
@@ -539,9 +586,13 @@ impl Core {
                 not_undone.push(json!({"id": id, "did": did, "why": "already undone"}));
                 continue;
             }
-            let t = self.task(c.task).map_err(failed)?;
-            let busy = c.task != task && !(t.state.is_terminal() || t.paused);
-            if busy || self.broker.in_flight.contains(&(c.task, c.op.clone())) {
+            // Le thread travaille-t-il encore (son tour en cours, pas celui
+            // du changement) ? Sauf si c'est l'appelant qui défait le sien.
+            let root = self.thread_root(c.task).map_err(failed)?;
+            let busy = self
+                .current_turn(root)
+                .is_some_and(|cur| cur.id != task && !(cur.state.is_terminal() || cur.paused));
+            if busy {
                 not_undone.push(json!({"id": id, "did": did, "why": "its thread is still working: undo it once the thread has finished"}));
                 continue;
             }
@@ -549,9 +600,11 @@ impl Core {
                 not_undone.push(json!({"id": id, "did": did, "why": why}));
                 continue;
             }
-            let (ok, message) = self
-                .undo_entry(caller.as_str(), c.task, &c.op, &entry)
-                .map_err(failed)?;
+            // Une erreur du journal ne cache pas ce qui est déjà défait.
+            let (ok, message) = match self.undo_entry(caller.as_str(), c.task, &c.op, &entry) {
+                Ok(r) => r,
+                Err(e) => (false, format!("{e:#}")),
+            };
             if ok {
                 undone.push(json!({"id": id, "did": did, "result": message}));
             } else {

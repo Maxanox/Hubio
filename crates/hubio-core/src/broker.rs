@@ -1533,10 +1533,13 @@ impl Core {
                 };
                 self.requests.insert(c.request, (pending, c.state));
             }
-            // Une écriture défaite (réussie ou non) ne se rejoue pas.
+            // Une écriture défaite ne se rejoue pas. Un essai qui a échoué
+            // (dossier pas vide, emplacement repris) pourra être refait.
             "undone" => {
                 let op: String = serde_json::from_value(body["op"].clone())?;
-                self.broker.undone.insert((id, op));
+                if body["ok"] != json!(false) {
+                    self.broker.undone.insert((id, op));
+                }
             }
             "tool_started" => {
                 let op: String = serde_json::from_value(body["op"].clone())?;
@@ -3703,6 +3706,58 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             json!({"method": "undo_task", "params": {"task": sheet}}),
         );
         assert!(!path.exists());
+
+        // Hubio archive un hub, l'utilisateur le ressort : défaire
+        // l'archivage ne touche plus à rien ; tant qu'il ne l'a pas ressorti,
+        // il le ressort.
+        let tidy = ask(&mut core, "archive les hubs");
+        content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "h",
+            "hub_create",
+            json!({"name": "Old"}),
+        ));
+        content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "a",
+            "hub_update",
+            json!({"hub": "old", "archived": true}),
+        ));
+        content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "h2",
+            "hub_create",
+            json!({"name": "Old two"}),
+        ));
+        content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "a2",
+            "hub_update",
+            json!({"hub": "old-two", "archived": true}),
+        ));
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "update_hub", "params": {"id": "old", "archived": false}}),
+        );
+        let r = content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "u",
+            UNDO_TOOL,
+            json!({"changes": [format!("{tidy}:a"), format!("{tidy}:a2")]}),
+        ));
+        assert!(r["not_undone"].to_string().contains("changed again"), "{r}");
+        assert!(!core.hub("old-two").unwrap().archived, "{r}");
 
         // Une tâche qui a lu du contenu non fiable demande avant de défaire.
         let tainted = ask(&mut core, "range un hub");

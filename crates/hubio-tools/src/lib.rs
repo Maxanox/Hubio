@@ -82,6 +82,8 @@ pub enum UndoEntry {
         target: String,
     },
     /// Rendre au hub ce que `hub_update` a changé (`None` : inchangé).
+    /// `to_*` : ce que l'agent y a mis ; si le hub a changé depuis
+    /// (l'utilisateur l'a renommé, archivé…), rien n'est rendu.
     HubRestore {
         hub: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,6 +92,12 @@ pub enum UndoEntry {
         description: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         archived: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_archived: Option<bool>,
     },
 }
 

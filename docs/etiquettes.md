@@ -118,7 +118,10 @@ défaut et durci par les étiquettes (demandé pour une tâche non fiable).
 Avant d'essayer, sans rien journaliser, le cœur laisse en place : un fichier
 modifié après l'écriture de l'agent (l'utilisateur peut le défaire depuis le
 thread), un hub où l'utilisateur a rangé quelque chose, une app réécrite
-depuis par une autre réponse, le changement d'un thread qui travaille encore.
+depuis par un autre thread, un hub changé encore depuis (renommé, ressorti
+des archives…), un membre que l'utilisateur a rangé de nouveau, le
+changement d'un thread qui travaille encore. Un essai qui échoue (dossier pas
+vide, emplacement repris) peut être refait plus tard.
 
 ## Routage du modèle
 

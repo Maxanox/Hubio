@@ -1825,6 +1825,9 @@ impl Core {
                         .archived
                         .filter(|x| *x != before.archived)
                         .map(|_| before.archived),
+                    to_name: None,
+                    to_description: None,
+                    to_archived: None,
                 };
                 let out = self
                     .update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
@@ -1837,14 +1840,26 @@ impl Core {
                     .map_err(invalid)?;
                 }
                 if let UndoEntry::HubRestore {
+                    hub,
                     name,
                     description,
                     archived,
                     ..
-                } = &restore
+                } = restore
                     && (name.is_some() || description.is_some() || archived.is_some())
                 {
-                    undo = Some(restore);
+                    // Ce que le hub est devenu : l'annulation n'écrase pas un
+                    // changement fait depuis par l'utilisateur.
+                    let after = self.hub(&hub).map_err(invalid)?;
+                    undo = Some(UndoEntry::HubRestore {
+                        to_name: name.as_ref().map(|_| after.name.clone()),
+                        to_description: description.as_ref().map(|_| after.description.clone()),
+                        to_archived: archived.map(|_| after.archived),
+                        hub,
+                        name,
+                        description,
+                        archived,
+                    });
                 }
                 out
             }
