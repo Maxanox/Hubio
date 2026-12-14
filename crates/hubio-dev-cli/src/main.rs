@@ -123,11 +123,12 @@ struct Demo {
     /// downloaded on first use), or the URL of a running llama-server
     /// (http://127.0.0.1:8080, started with --jinja) or unix:/path.sock, or
     /// a cloud provider (gemini, mistral, groq, or gemini:<model>) with the
-    /// key saved in Settings › Cloud provider.
-    /// Without it, a scripted model plays a few known requests.
+    /// key saved in Settings › Cloud provider, or `simulated` for a scripted
+    /// model that plays a few known requests. Kept for the next demos:
+    /// without it, the demo reuses the previous one (simulated the first time).
     #[arg(long, value_name = "URL", env = "HUBIO_MODEL")]
     model: Option<String>,
-    /// Demo folder (default: /tmp/hubio-demo)
+    /// Demo folder (default: ~/.local/state/hubio-demo, kept across reboots)
     #[arg(long, value_name = "DIR")]
     dir: Option<PathBuf>,
     /// Rebuild the UI even if ui/build already exists

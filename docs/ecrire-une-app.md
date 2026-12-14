@@ -266,7 +266,7 @@ rejouer, mets-la à la corbeille depuis l'app.
 Une fenêtre d'app seule, sans l'accueil :
 
 ```bash
-hubio-shell --engine servo --socket /tmp/hubio-demo/hubio.sock \
+hubio-shell --engine servo --socket ~/.local/state/hubio-demo/hubio.sock \
   --components components --app org.hubio.notes \
   --url hubio://app/org.hubio.notes/index.html
 ```
