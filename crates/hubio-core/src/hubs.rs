@@ -1878,6 +1878,8 @@ impl Core {
                     (Some(b), _) => Some(b),
                     // Ajouter : la vue d'ensemble telle qu'on la voit, plus
                     // les blocs qu'elle n'a pas encore.
+                    // Rien de neuf : la vue reste telle quelle (le gabarit
+                    // n'est pas figé pour rien).
                     (None, Some(add)) => {
                         let mut all = before.clone();
                         for b in add {
@@ -1885,17 +1887,19 @@ impl Core {
                                 all.push(b.clone());
                             }
                         }
-                        Some(all)
+                        (all.len() > before.len()).then_some(all)
                     }
                     (None, None) => None,
                 };
-                let shown = blocks.clone();
+                let shown = blocks.is_some() || added.is_some();
                 let renamed = a.name.is_some() || a.description.is_some();
                 let hub = a.hub.clone();
                 let mut out = self
                     .update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
                     .map_err(invalid)?;
-                if let Some(after) = shown {
+                if shown {
+                    // Ce que la vue montre maintenant (`[]` : le gabarit).
+                    let after = overview(self.hub(&hub).map_err(invalid)?);
                     // Ce que la vue d'ensemble ne montre plus : l'agent doit
                     // le dire (jamais en silence).
                     let dropped: Vec<&HubBlock> = before

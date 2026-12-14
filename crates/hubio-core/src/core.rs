@@ -1619,20 +1619,18 @@ impl Core {
                 description,
                 archived,
                 blocks,
-            } => Response::ok(self.update_hub(
-                Self::actor(peer),
-                &id,
-                name,
-                description,
-                archived,
-                blocks,
-            )?),
+            } => {
+                self.update_hub(Self::actor(peer), &id, name, description, archived, blocks)?;
+                Response::ok(self.get_hub_view(&id)?)
+            }
             Request::DeleteHub { id } => Response::ok(self.delete_hub(Self::actor(peer), &id)?),
             Request::AddToHub { id, member } => {
-                Response::ok(self.add_to_hub(Self::actor(peer), &id, &member)?)
+                self.add_to_hub(Self::actor(peer), &id, &member)?;
+                Response::ok(self.get_hub_view(&id)?)
             }
             Request::RemoveFromHub { id, member } => {
-                Response::ok(self.remove_from_hub(Self::actor(peer), &id, &member)?)
+                self.remove_from_hub(Self::actor(peer), &id, &member)?;
+                Response::ok(self.get_hub_view(&id)?)
             }
             Request::PreviewHubMember { id, member } => {
                 Response::ok(self.preview_hub_member(&id, &member)?)

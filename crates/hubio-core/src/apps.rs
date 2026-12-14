@@ -549,6 +549,15 @@ impl Core {
             task: Some(task),
         };
         let path = write_app(&dir, &manifest, &meta, &draft).map_err(failed)?;
+        // L'aperçu change de sens : l'ancienne carte ne vaut plus.
+        let relabeled = self
+            .components
+            .get(&id)
+            .and_then(|m| m.preview.as_ref())
+            .is_some_and(|old| manifest.preview.as_ref().map(|p| &p.label) != Some(&old.label));
+        if relabeled {
+            self.forget_app_preview(&id);
+        }
         let updated = draft.app.is_some();
         self.component_dirs.insert(id.clone(), path);
         self.register(manifest.clone());

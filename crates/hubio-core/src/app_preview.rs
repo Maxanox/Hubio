@@ -84,9 +84,19 @@ pub struct StoredPreview {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AppPreviews(pub BTreeMap<ComponentId, StoredPreview>);
 
-/// Un texte d'une ligne, sans caractère de contrôle, borné.
+/// Un caractère qui change l'ordre d'affichage (U+202A–202E, U+2066–2069,
+/// marques LRM/RLM) : une app pourrait maquiller le texte de sa carte.
+fn bidi(c: char) -> bool {
+    matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Un texte d'une ligne, sans caractère de contrôle ni de sens, borné.
 fn line(field: &str, text: &str, max: usize) -> anyhow::Result<String> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    anyhow::ensure!(
+        !text.chars().any(|c| c.is_control() || bidi(c)),
+        "{field}: no control or direction character"
+    );
     anyhow::ensure!(
         !text.is_empty() && text.chars().count() <= max,
         "{field}: 1 to {max} characters"
@@ -221,6 +231,8 @@ mod tests {
         assert!(PreviewCard::parse(&json!({"value": "x", "html": "<b>"})).is_err());
         assert!(PreviewCard::parse(&json!({"value": "x", "progress": 2})).is_err());
         assert!(PreviewCard::parse(&json!({"value": "x".repeat(41)})).is_err());
+        assert!(PreviewCard::parse(&json!({"value": "a\u{202E}b"})).is_err());
+        assert!(PreviewCard::parse(&json!({"value": "a\u{0000}b"})).is_err());
         let items: Vec<Value> = (0..7).map(|i| json!({"label": format!("{i}")})).collect();
         assert!(PreviewCard::parse(&json!({"items": items})).is_err());
     }

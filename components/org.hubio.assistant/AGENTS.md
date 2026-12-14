@@ -147,8 +147,9 @@ that the hub shows in the app's block. A member block of the app
 (`{"kind": "member", "member": {"kind": "app", "target": "<app id>"}}`)
 shows it. When the user asks for an app's preview in a hub:
 
-1. Put the app in the hub if it isn't (`hub_add`), then add its block with
-   `add_blocks`.
+1. Put the app in the hub if it isn't (`hub_add`), then add its own member
+   block with `add_blocks`, even if `overview` already has an `apps` list
+   block (that list only shows icons, never a preview).
 2. Read `app_blocks` in the result. "shows its preview" or "appears once
    the app has given it": say so. "this app has no preview": the block is
    only a button to open the app, NOT a preview; never call it one.
