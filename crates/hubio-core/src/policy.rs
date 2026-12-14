@@ -193,16 +193,18 @@ impl Policy {
                 reason: format!("user rule {}", rule.capability),
             };
         }
-        // Choisir le nuage (`prefer = "cloud"`, page Réglages ou `[models]`)
-        // vaut accord pour l'appeler. Une règle écrite par l'utilisateur
-        // passe avant (plus haut), et les étiquettes durcissent ensuite : une
-        // tâche `private` reste en local.
+        // Settings › Memory, écriture « ask » : une règle écrite par
+        // l'utilisateur passe avant (plus haut).
         if self.memory_ask && requested.kind() == "memory" && requested.action() != "read" {
             return Verdict {
                 decision: Decision::Ask,
                 reason: "setting: Hubio asks before changing its memory".into(),
             };
         }
+        // Choisir le nuage (`prefer = "cloud"`, page Réglages ou `[models]`)
+        // vaut accord pour l'appeler. Une règle écrite par l'utilisateur
+        // passe avant (plus haut), et les étiquettes durcissent ensuite : une
+        // tâche `private` reste en local.
         if self.models.prefer == Location::Cloud && *requested == cloud_invoke() {
             return Verdict {
                 decision: Decision::Allow,

@@ -93,6 +93,20 @@ export interface Etape {
 	etat: EtatEtape;
 	/** L'outil, pour une étape d'outil. */
 	outil?: string;
+	/** memory_save réussi : rappelé d'office ou non, ou déjà retenu (tiré du résultat de l'outil). */
+	souvenir?: 'recalled' | 'not_recalled' | 'known';
+}
+
+/** Ce que dit le résultat de memory_save (JSON du cœur, memory.rs). */
+function souvenir(result?: string): Etape['souvenir'] {
+	if (!result) return undefined;
+	try {
+		const r = JSON.parse(result);
+		if (r?.note === 'Already remembered.') return 'known';
+		return r?.recalled === false ? 'not_recalled' : 'recalled';
+	} catch {
+		return undefined;
+	}
 }
 
 const PASSE: Record<string, string> = {
@@ -218,7 +232,15 @@ export function etapes(
 						: c.status || !vivante
 							? `Didn't finish: ${present}`
 							: present;
-			out.push({ cle: 't' + it.id, sorte: 'tool', quoi, detail: cible(c.tool, c.arguments, nom), etat, outil: c.tool });
+			out.push({
+				cle: 't' + it.id,
+				sorte: 'tool',
+				quoi,
+				detail: cible(c.tool, c.arguments, nom),
+				etat,
+				outil: c.tool,
+				...(c.tool === 'memory_save' && c.status === 'done' ? { souvenir: souvenir(c.result) } : {})
+			});
 		} else if (it.item === 'approval') {
 			const a = fil.approvals[it.request];
 			if (!a) return;

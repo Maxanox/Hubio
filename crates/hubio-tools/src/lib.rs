@@ -119,9 +119,10 @@ pub enum UndoEntry {
     /// Retirer le souvenir `id` que `memory_save` a écrit. `to_ms` : l'heure
     /// de l'écriture ; si le souvenir a changé depuis, rien n'est retiré.
     MemoryRemove { id: u64, to_ms: u64 },
-    /// Rendre au souvenir `id` ce qu'il était avant `memory_update`
-    /// (`before` : sa ligne d'avant).
-    MemoryRestore { id: u64, before: Value, to_ms: u64 },
+    /// Rendre au souvenir `id` ce qu'il était avant `memory_update` :
+    /// `version` est sa ligne d'avant, gardée dans `memory.db` (jamais le
+    /// texte ici : cette entrée va au journal et à l'audit).
+    MemoryRestore { id: u64, version: u64, to_ms: u64 },
     /// Rendre le souvenir `id` que `memory_forget` a oublié.
     MemoryUnforget { id: u64, to_ms: u64 },
 }

@@ -591,7 +591,12 @@
 							for as long as you don't forget it.
 						</p>
 					</header>
-					{#if memoires}
+					{#if memoires?.unavailable}
+						<p class="hb-text">
+							Memory is unavailable: its database could not be opened ({memoires.unavailable}). Hubio neither
+							remembers nor recalls anything until it can.
+						</p>
+					{:else if memoires}
 						{@const s = memoires.settings}
 						<section class="flex flex-col gap-3">
 							<button
@@ -673,11 +678,11 @@
 											onsubmit={(e) => {
 												e.preventDefault();
 												const t = edition?.texte.trim();
-												if (t) memoire(() => core.saveMemory(t, m.id, m.kind), 'Saved.').then(() => (edition = null));
+												if (t && t !== m.text) memoire(() => core.saveMemory(t, m.id, m.kind), 'Saved.').then(() => (edition = null));
 											}}
 										>
 											<input class="hb-input flex-1" bind:value={edition.texte} maxlength="400" />
-											<button type="submit" class="hb-btn primary">Save</button>
+											<button type="submit" class="hb-btn primary" disabled={!edition.texte.trim() || edition.texte.trim() === m.text}>Save</button>
 											<button type="button" class="hb-btn quiet" onclick={() => (edition = null)}>Cancel</button>
 										</form>
 									{:else}
@@ -691,8 +696,13 @@
 										</p>
 										<div class="flex gap-2">
 											<button type="button" class="hb-btn quiet" onclick={() => (edition = { id: m.id, texte: m.text })}>Edit</button>
-											{#if !m.confirmed}
-												<button type="button" class="hb-btn quiet" onclick={() => memoire(() => core.confirmMemory(m.id), 'Confirmed.')}>Confirm</button>
+											{#if !m.confirmed && !m.labels.untrusted}
+												<button
+													type="button"
+													class="hb-btn quiet"
+													title={m.labels.private ? 'Recalled from now on: it makes each request private' : undefined}
+													onclick={() => memoire(() => core.confirmMemory(m.id), 'Confirmed.')}>Confirm</button
+												>
 											{/if}
 											<button type="button" class="hb-btn quiet" onclick={() => memoire(() => core.deleteMemory(m.id), 'Forgotten.')}>Forget</button>
 										</div>
@@ -703,9 +713,27 @@
 							{/each}
 							<p class="hb-hint">
 								Forget erases the memory for good; the conversation it came from stays as it is. Editing a memory
-								makes it yours: it no longer carries the labels of what Hubio had read.
+								makes it yours: it no longer carries the labels of what Hubio had read. Confirming a private memory
+								has it recalled, which makes each request private.
 							</p>
-							{#if memoires.memories.length}
+							{#if memoires.set_aside.length}
+								<h2 class="hb-label">Set aside by Hubio ({memoires.set_aside.length})</h2>
+								{#each memoires.set_aside as m (m.id)}
+									<div class="souvenir">
+										<p class="souvenir-texte">{m.text}</p>
+										<p class="hb-hint">
+											Hubio forgot it; it can still be undone{m.labels.untrusted ? ' · From untrusted content' : ''}
+										</p>
+										<div class="flex gap-2">
+											{#if !m.labels.untrusted}
+												<button type="button" class="hb-btn quiet" onclick={() => memoire(() => core.confirmMemory(m.id), 'Restored.')}>Restore</button>
+											{/if}
+											<button type="button" class="hb-btn quiet" onclick={() => memoire(() => core.deleteMemory(m.id), 'Forgotten.')}>Forget for good</button>
+										</div>
+									</div>
+								{/each}
+							{/if}
+							{#if memoires.memories.length || memoires.set_aside.length}
 								<div class="flex gap-2">
 									{#if toutOublier}
 										<button type="button" class="hb-btn primary" onclick={() => memoire(() => core.clearMemories(), 'Everything was forgotten.').then(() => (toutOublier = false))}>Forget everything</button>

@@ -426,10 +426,24 @@ export interface MemorySettings {
   recall: "confirmed" | "user" | "all" | "off";
 }
 
+/** Un souvenir que Hubio a mis de côté (`memory_forget`) : défaisable, effacé avec les journaux. */
+export interface SetAsideMemory {
+  id: string;
+  kind: "fact" | "preference";
+  text: string;
+  hub?: string | null;
+  origin: "user" | "chat" | "wake";
+  labels: { private?: boolean; untrusted?: boolean };
+  updated_ms: number;
+}
+
 export interface Memories {
   settings: MemorySettings;
   memories: Memory[];
+  set_aside: SetAsideMemory[];
   max: number;
+  /** La base des souvenirs n'a pas pu s'ouvrir : la mémoire est indisponible. */
+  unavailable?: string | null;
 }
 
 export interface Settings {

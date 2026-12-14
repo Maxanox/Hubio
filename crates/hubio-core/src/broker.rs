@@ -776,9 +776,17 @@ impl Core {
             planned,
         };
         self.emit(task, "tool_called", serde_json::to_value(called)?)?;
+        // La raison d'un appel à la mémoire peut citer le souvenir : pas à
+        // l'audit, que « Forget » n'efface pas (elle reste dans le journal,
+        // qui suit la conservation de l'historique).
+        let audited_reason = if hubio_tools::memory::TOOLS.contains(&name.as_str()) {
+            Value::Null
+        } else {
+            json!(reason)
+        };
         self.audit(
             component.as_str(),
-            json!({"type": "tool_called", "request": request, "task": task, "tool": name, "capabilities": required, "reason": reason}),
+            json!({"type": "tool_called", "request": request, "task": task, "tool": name, "capabilities": required, "reason": audited_reason}),
         )?;
         self.audit(
             "core",
@@ -1096,7 +1104,13 @@ impl Core {
         let (touched, source) = self.labels.of_call(&capabilities);
         let labels = labels.union(touched);
         let (content, truncated) = hubio_tools::truncate(content);
-        let blob = self.journal.put_blob(&content)?;
+        let blob = match self.journal.put_blob(&content) {
+            Ok(b) => b,
+            Err(e) => {
+                self.forget_unrecorded(undo.as_ref());
+                return Err(e);
+            }
+        };
         let returned = Returned {
             op: ticket.op.clone(),
             request: ticket.request,
@@ -1108,11 +1122,13 @@ impl Core {
             undo: undo.clone(),
             indeterminate,
         };
-        self.emit(
-            ticket.task,
-            "tool_returned",
-            serde_json::to_value(returned)?,
-        )?;
+        if let Err(e) = serde_json::to_value(returned)
+            .map_err(anyhow::Error::from)
+            .and_then(|v| self.emit(ticket.task, "tool_returned", v))
+        {
+            self.forget_unrecorded(undo.as_ref());
+            return Err(e);
+        }
         let actor = self
             .requests
             .get(&ticket.request)

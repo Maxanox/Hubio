@@ -22,7 +22,17 @@ l'utilisateur, et ses dates. 500 souvenirs au plus.
 | `wake` | retenu par Hubio réveillé par un thread |
 
 La durée de conservation de l'historique (Settings › Privacy) ne s'y
-applique pas : un souvenir reste jusqu'à ce qu'on l'oublie.
+applique pas : un souvenir reste jusqu'à ce qu'on l'oublie. Elle s'applique
+à ce qui sert à défaire : la ligne d'avant une correction de Hubio (table
+`memory_history`) et les souvenirs que Hubio a mis de côté, effacés au
+démarrage quand les journaux qui permettaient de les défaire sont partis.
+
+Pas de WAL (`journal_mode=DELETE`, `secure_delete`) : un texte effacé ne
+traîne pas dans un fichier à côté. Les identifiants ne reviennent jamais
+(`AUTOINCREMENT`). Si la base ne s'ouvre pas, la mémoire est
+**indisponible** (outils en erreur, Settings le dit) plutôt que gardée en
+mémoire vive pour se perdre au redémarrage ; des réglages illisibles
+éteignent la mémoire.
 
 ## Qui écrit
 
@@ -53,6 +63,11 @@ correction les ajoute, jamais ne les retire. Seul l'utilisateur en fait un
 souvenir à lui, en réécrivant son texte dans Settings › Memory (sans
 étiquette, confirmé). Confirmer garde les étiquettes.
 
+- Une tâche dont l'utilisateur a retiré l'étiquette « non fiable »
+  (`relabel_task`) écrit quand même un souvenir non fiable, comme le rappel
+  de la conversation ignore sa réponse.
+- « Already remembered » ne compare qu'aux souvenirs que la tâche pourrait
+  lire sans changer d'étiquette : il ne trahit pas un souvenir privé.
 - `memory_read` rend un souvenir non fiable par son identifiant seulement,
   jamais son texte (comme `os_search`) ; ce qu'il rend de privé rend la
   tâche privée.
@@ -81,8 +96,14 @@ consignes.
   souvenirs avec leur origine, leurs étiquettes et s'ils sont rappelés ;
   ajouter, modifier, confirmer, oublier, tout oublier.
 - **« Noted: … »** sous une réponse : tiré de l'événement d'un
-  `memory_save` réussi, jamais du texte du modèle. Le lien ouvre
-  Settings › Memory.
+  `memory_save` réussi, jamais du texte du modèle, avec « not recalled
+  automatically » quand le résultat de l'outil le dit (`recalled`). Le lien
+  ouvre Settings › Memory.
+- Un souvenir non fiable ne se confirme pas (le réécrire) ; les souvenirs
+  mis de côté par Hubio s'affichent à part : « Restore » ou « Forget for
+  good ».
+- Seul un passage de Hubio dans une conversation écrit : un passage pour le
+  Home (`purpose`) peut seulement relire.
 
 ## Oublier
 
@@ -90,7 +111,10 @@ consignes.
 `secure_delete`). La conversation d'où le souvenir vient n'est pas touchée
 (choix de Maxence) : son texte reste dans le journal (chiffré) et l'index
 jusqu'à la fin de sa conservation. L'audit ne garde jamais le texte d'un
-souvenir, seulement son identifiant.
+souvenir, seulement son identifiant : ni l'entrée d'annulation (qui pointe
+une version de `memory_history`), ni la raison donnée à l'appel d'un outil
+`memory_*`. Si le résultat d'un outil ne peut pas être journalisé, le
+changement est défait aussitôt (il ne se déferait plus).
 
 ## Pas encore
 

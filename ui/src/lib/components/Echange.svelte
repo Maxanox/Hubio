@@ -59,7 +59,9 @@
 	} = $props();
 
 	// Les souvenirs retenus pendant cette réponse (memory_save réussi).
-	const notes = $derived(ex.steps.filter((s) => s.outil === 'memory_save' && s.etat === 'done' && s.detail));
+	const notes = $derived(
+		ex.steps.filter((s) => s.outil === 'memory_save' && s.etat === 'done' && s.detail && s.souvenir !== 'known')
+	);
 
 	const entre = untrack(() => ex.working && !montres.has(ex.task.id));
 	untrack(() => montres.add(ex.task.id));
@@ -95,6 +97,7 @@
 		{#each notes as s (s.cle)}
 			<p class="note">
 				Noted: {s.detail}
+				{#if s.souvenir === 'not_recalled'}(not recalled automatically){/if}
 				· <a class="lien" href={resolve('/settings') + '?section=memoire'}>Memory</a>
 			</p>
 		{/each}
