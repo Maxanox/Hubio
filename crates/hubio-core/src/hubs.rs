@@ -57,6 +57,12 @@ const MAX_MEMBERS: usize = 500;
 pub const MAX_BLOCKS: usize = 24;
 /// Les échanges précédents rappelés à un agent qui converse dans un hub.
 pub const HISTORY_EXCHANGES: usize = 6;
+
+/// La clé d'une conversation avec Hubio dans `cleared` : l'identifiant du
+/// hub, ou la clé vide pour Hubio Omniscient (hors de tout hub).
+pub fn conversation_key(hub: Option<&str>) -> &str {
+    hub.unwrap_or("")
+}
 /// Entrées d'un dossier parcourues au plus pour un aperçu.
 const PREVIEW_SCAN: usize = 2000;
 /// Le début d'un texte montré dans un bloc, et les entrées d'un dossier.
@@ -206,9 +212,15 @@ pub struct Hubs {
     #[serde(default)]
     pub retired: BTreeSet<HubId>,
     /// Les conversations effacées par l'utilisateur (« /clear ») : la
-    /// dernière tâche d'avant l'effacement, par hub (clé vide : l'accueil).
+    /// dernière tâche d'avant l'effacement, par hub (clé vide : Hubio
+    /// Omniscient, hors de tout hub).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cleared: BTreeMap<String, TaskId>,
+    /// Vrai depuis que chaque hub a sa conversation (décision 46). Avant,
+    /// un « /clear » valait pour toutes : à la lecture d'un ancien fichier,
+    /// chaque hub reprend la marque commune.
+    #[serde(default)]
+    pub conversations_by_hub: bool,
 }
 
 fn notes_app() -> ComponentId {
@@ -492,6 +504,15 @@ impl Core {
                     added_by: "user".into(),
                 });
             }
+        }
+        if !self.hubs.conversations_by_hub {
+            let common = self.hubs.cleared.values().copied().max();
+            if let Some(common) = common {
+                for key in std::iter::once(String::new()).chain(self.hubs.hubs.keys().cloned()) {
+                    self.hubs.cleared.insert(key, common);
+                }
+            }
+            self.hubs.conversations_by_hub = true;
         }
         self.hubs_path = Some(path);
     }
@@ -1229,10 +1250,10 @@ impl Core {
         )
     }
 
-    /// L'utilisateur efface sa conversation avec l'agent natif. Il n'y en a
-    /// qu'une, la même partout : `hub` dit seulement d'où vient la commande.
-    /// Rien n'est supprimé : les échanges d'avant ne sont plus affichés ni
-    /// rappelés à l'agent.
+    /// L'utilisateur efface une conversation avec l'agent natif : celle d'un
+    /// hub (`hub`), ou celle de Hubio Omniscient, hors de tout hub (sans
+    /// `hub`). Les autres conversations ne bougent pas. Rien n'est supprimé :
+    /// les échanges d'avant ne sont plus affichés ni rappelés à l'agent.
     pub fn clear_conversation(&mut self, actor: &str, hub: Option<&str>) -> anyhow::Result<Value> {
         if let Some(id) = hub {
             self.hub(id)?;
@@ -1247,6 +1268,7 @@ impl Core {
             .filter(|t| {
                 !t.state.is_terminal()
                     && t.parent.is_none()
+                    && t.hub.as_deref() == hub
                     && t.agent
                         .as_ref()
                         .and_then(|a| self.components.get(a))
@@ -1258,7 +1280,9 @@ impl Core {
             self.emit(task, "task_cancelled", json!({}))?;
             self.audit(actor, json!({"type": "task_cancelled", "task": task}))?;
         }
-        self.hubs.cleared.insert(String::new(), before);
+        self.hubs
+            .cleared
+            .insert(conversation_key(hub).to_owned(), before);
         self.save_hubs()?;
         self.audit(
             actor,
@@ -1267,16 +1291,19 @@ impl Core {
         Ok(json!({"hub": hub, "before": before}))
     }
 
-    /// Jusqu'à quelle tâche chaque conversation a été effacée.
+    /// Jusqu'à quelle tâche chaque conversation a été effacée : clé vide
+    /// pour Hubio Omniscient, sinon l'identifiant du hub.
     pub fn conversation_marks(&self) -> Value {
         json!(self.hubs.cleared)
     }
 
     /// La conversation d'une demande faite à un agent qui converse (méthode
     /// d'agent `hub_history`) : ses demandes précédentes (des tâches sans
-    /// parent, finies) et le résumé rendu à leur fin. C'est une seule
-    /// conversation, la même partout : une demande faite depuis un hub y
-    /// figure comme les autres, `hub` dit seulement d'où vient celle en cours.
+    /// parent, finies) et le résumé rendu à leur fin. Hubio est un seul agent,
+    /// mais sa conversation est rangée par hub (décision 46) : une demande
+    /// faite dans un hub ne rappelle que les échanges de ce hub, une demande
+    /// hors de tout hub (Hubio Omniscient) que ceux d'hors de tout hub. La
+    /// mémoire (souvenirs) reste la même partout.
     ///
     /// La réponse d'une tâche non fiable, ou dont l'utilisateur a levé
     /// l'étiquette « non fiable », n'est pas rendue : la conversation ne doit
@@ -1297,8 +1324,14 @@ impl Core {
             return Ok(json!({"hub": null, "exchanges": []}));
         }
         let hub = t.hub.clone();
-        // Ce que l'utilisateur a effacé (« /clear ») n'est plus rappelé.
-        let cleared = self.hubs.cleared.values().copied().max().unwrap_or(0);
+        // Ce que l'utilisateur a effacé (« /clear ») de cette conversation
+        // n'est plus rappelé.
+        let cleared = self
+            .hubs
+            .cleared
+            .get(conversation_key(hub.as_deref()))
+            .copied()
+            .unwrap_or(0);
         let mut before: Vec<&crate::core::Task> = self
             .tasks
             .values()
@@ -1307,6 +1340,8 @@ impl Core {
                     && p.id > cleared
                     && p.agent.as_ref() == Some(agent)
                     && p.parent.is_none()
+                    // La conversation de ce hub, ou celle d'hors de tout hub.
+                    && p.hub == hub
                     // Une tâche de réveil n'est pas une demande de
                     // l'utilisateur : son texte reprend le résultat d'un
                     // thread, qui ne doit pas revenir avec sa voix.
@@ -2968,8 +3003,8 @@ mod tests {
             )
             .is_err()
         );
-        // Les demandes encore en cours sont arrêtées par « /clear », d'où
-        // qu'elles aient été faites : c'est une seule conversation.
+        // « /clear » dans un hub n'arrête que les demandes de ce hub : chaque
+        // hub a sa conversation, Hubio Omniscient (hors hub) aussi.
         let pending_here = ask(&mut core, "En cours ici", Some("a"));
         let elsewhere = ask(&mut core, "En cours ailleurs", None);
         user(&mut core, "clear_conversation", json!({"hub": "a"}));
@@ -2979,14 +3014,16 @@ mod tests {
         );
         assert_eq!(
             core.tasks[&elsewhere].state,
-            crate::core::TaskState::Cancelled
+            crate::core::TaskState::Running
         );
         let marks = run(
             &mut core,
             &Peer::User,
             json!({"method": "conversation_marks"}),
         );
-        assert_eq!(marks[""], elsewhere);
+        assert_eq!(marks["a"], elsewhere);
+        assert!(marks[""].is_null());
+        finish(&mut core, elsewhere, "Réponse d'ailleurs");
         let after = ask(&mut core, "Après", Some("a"));
         finish(&mut core, after, "Réponse d'après");
         let next = ask(&mut core, "Encore", Some("a"));
@@ -3039,13 +3076,49 @@ mod tests {
             &hubio,
             json!({"method": "hub_history", "params": {"task": loose}}),
         );
-        // Hors d'un hub : la même conversation, sans lieu.
+        // Hors d'un hub : la conversation de Hubio Omniscient, sans rien
+        // de ce qui s'est dit dans les hubs.
         assert!(h["hub"].is_null());
-        assert_eq!(
-            h["exchanges"].as_array().unwrap().last().unwrap()["request"],
-            "Après"
+        let ex3 = h["exchanges"].as_array().unwrap();
+        assert_eq!(ex3.len(), 1);
+        assert_eq!(ex3[0]["request"], "En cours ailleurs");
+        // Le hub B : seulement ce qui s'y est dit.
+        let in_b = ask(&mut core, "Et dans B ?", Some("b"));
+        let h = run(
+            &mut core,
+            &hubio,
+            json!({"method": "hub_history", "params": {"task": in_b}}),
         );
+        let ex4 = h["exchanges"].as_array().unwrap();
+        assert_eq!(ex4.len(), 1);
+        assert_eq!(ex4[0]["request"], "Ailleurs");
+        // « /clear » hors hub n'efface pas la conversation de B.
+        user(&mut core, "clear_conversation", json!({}));
+        let h = run(
+            &mut core,
+            &hubio,
+            json!({"method": "hub_history", "params": {"task": in_b}}),
+        );
+        assert_eq!(h["exchanges"].as_array().unwrap().len(), 1);
         let _ = ids;
+    }
+
+    /// Un « /clear » fait quand il n'y avait qu'une conversation vaut, à la
+    /// lecture, pour chaque hub et pour Hubio Omniscient.
+    #[test]
+    fn un_ancien_clear_vaut_pour_chaque_conversation() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(&mut core, "create_hub", json!({"name": "A"}));
+        core.hubs.cleared.clear();
+        core.hubs.cleared.insert(String::new(), 7);
+        core.hubs.conversations_by_hub = false;
+        core.save_hubs().unwrap();
+        drop(core);
+        let core = open(&f);
+        assert_eq!(core.hubs.cleared.get("a"), Some(&7));
+        assert_eq!(core.hubs.cleared.get(""), Some(&7));
+        assert!(core.hubs.conversations_by_hub);
     }
 
     /// Une tâche dans un hub ; ses threads en héritent, la déplacer

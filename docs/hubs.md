@@ -239,19 +239,25 @@ lecture passe par la racine des données (`cap-std`) : un lien symbolique ne
 sort pas de `~`. Pas d'aperçu d'un chemin caché (`~/.ssh/…`), même rangé
 dans le hub.
 
-### Une seule conversation avec Hubio, aussi dans un hub
+### Un seul Hubio, une conversation par hub
 
-Décision de Maxence du 11 décembre 2026 : un hub n'a pas sa propre
-conversation. Le champ de la page d'un hub est celui de Hubio, le même que
-partout (même historique, même texte en cours, même « /clear »). Une demande
-faite depuis un hub est une tâche de Hubio qui porte ce hub (`create_task`
-avec `hub`) : les threads qu'elle lance en héritent, et c'est tout ce que le
-hub change.
+Décision de Maxence du 14 décembre 2026 (décision 46, qui remplace celle du
+11 décembre où un hub n'avait pas sa conversation) : Hubio reste un seul
+agent, avec les mêmes outils et la même mémoire partout, mais sa
+conversation est **rangée par hub**. Une demande faite depuis un hub est une
+tâche de Hubio qui porte ce hub (`create_task` avec `hub`) : elle ne
+rappelle que les échanges de ce hub, et les threads qu'elle lance en
+héritent. Hors de tout hub, c'est la conversation de **Hubio Omniscient**.
+Chaque conversation a son « /clear » (`clear_conversation {hub?}`), qui
+n'arrête que les demandes en cours de cette conversation ; la marque est
+gardée par hub dans `hubs.json` (`cleared`, clé vide pour Hubio
+Omniscient). Un ancien fichier, d'avant la décision 46, où un « /clear »
+valait pour tout, donne sa marque à chaque conversation à la lecture.
 
-Pour que ce soit une conversation continue, `hubio-agent-run` demande au
-cœur l'historique (`hub_history {task}`, méthode d'agent) et le rappelle à
-Hubio dans ses consignes : ses six derniers échanges, d'où qu'ils aient été
-faits (la demande et le résumé rendu à la fin de la tâche, mis sur une
+`hubio-agent-run` demande au cœur l'historique (`hub_history {task}`,
+méthode d'agent) et le rappelle à Hubio dans ses consignes : les six
+derniers échanges de la conversation de la demande (même hub, ou hors de
+tout hub) (la demande et le résumé rendu à la fin de la tâche, mis sur une
 ligne, coupés à 600 caractères et présentés comme des données citées), et
 le hub d'où vient la demande en cours s'il y en a un. C'est le cœur qui décide de ce qui est rendu :
 

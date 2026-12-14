@@ -141,7 +141,9 @@ impl HubContext {
             return out;
         }
         let mut out = String::from(
-            "\n\n## Conversation\nYou have a single conversation with the user, the same everywhere in the OS. \
+            "\n\n## Conversation\nYour conversation with the user is kept per hub: in a hub, the previous messages \
+             are only what was said in that hub; outside any hub, you are Hubio Omniscient and they are only what \
+             was said outside any hub. Your tools and your memory are the same everywhere. \
              The previous messages are earlier requests and your replies: they are already handled, do not redo them. The request to handle now is the last user message.",
         );
         if let Some(hub) = &self.hub {
