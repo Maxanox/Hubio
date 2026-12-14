@@ -69,9 +69,10 @@ ou 🗺️ (prévu). Chaque fonction renvoie à sa décision dans
 
 ### 🪄 Hubio, partout, dans une seule conversation
 
-**Super+K** ouvre le même modal par-dessus n'importe quelle page ou app : la
-recherche globale (hubs, apps, notes, conversations, pages du système) et le
-chat de Hubio, avec des pastilles qui disent ce qu'il voit de la page. Il n'y a
+Le même modal s'ouvre par-dessus n'importe quelle page ou app : **Super+K**
+pour la recherche globale (hubs, apps, notes, conversations, pages du
+système), **Super+J** pour le chat de Hubio, avec des pastilles qui disent ce
+qu'il voit de la page, **Super+T** pour chercher sur le Web. Il n'y a
 pas un chat par app ou par hub : **un seul Hubio, continu sur tout l'OS**,
 l'endroit où l'on est ne faisant que lui donner du contexte.
 

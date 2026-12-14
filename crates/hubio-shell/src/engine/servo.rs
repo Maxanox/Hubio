@@ -45,6 +45,7 @@ use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey as WinitNamedKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::platform::wayland::WindowAttributesExtWayland as WaylandAttributes;
 use winit::platform::x11::EventLoopBuilderExtX11;
 use winit::platform::x11::WindowAttributesExtX11 as X11Attributes;
@@ -901,7 +902,9 @@ impl State {
         }
         let m = self.modifiers.get();
         let ctrl_alt = m.control_key() && m.alt_key();
-        let letter = match &event.logical_key {
+        // La lettre sans les modificateurs : avec Ctrl+Alt (AltGr sur un
+        // clavier français), la touche T donnerait « ŧ » et non « t ».
+        let letter = match event.key_without_modifiers() {
             WinitKey::Character(c) => c.to_lowercase(),
             _ => String::new(),
         };
@@ -916,11 +919,20 @@ impl State {
             }
             return true;
         }
-        // Super+K : Hubio (chat et recherche) s'ouvre par-dessus tout. C'est
+        // Hubio s'ouvre par-dessus tout : Super+K pour chercher partout,
+        // Super+J pour lui parler, Super+T pour chercher sur le Web. C'est
         // l'accueil qui le dessine ; il reprend le clavier.
-        if (m.super_key() || ctrl_alt) && letter == "k" {
+        let view = match letter.as_str() {
+            "k" => Some("search"),
+            "j" => Some("chat"),
+            "t" => Some("web"),
+            _ => None,
+        };
+        if let Some(view) = view
+            && (m.super_key() || ctrl_alt)
+        {
             if !event.repeat {
-                self.ask();
+                self.ask(view);
             }
             if suppressed.is_none() {
                 self.suppressed.borrow_mut().push(event.physical_key);
@@ -954,14 +966,16 @@ impl State {
         true
     }
 
-    /// Ouvre Hubio dans l'accueil (`window.__hubioAsk`, posé par l'UI) et
-    /// lui donne le clavier.
-    fn ask(&self) {
+    /// Ouvre Hubio dans l'accueil (`window.__hubioAsk`, posé par l'UI) sur
+    /// une vue (`search`, `chat` ou `web`) et lui donne le clavier.
+    fn ask(&self, view: &'static str) {
         self.clicked.set(Some((Target::Home, self.shown.get())));
         if let Some(home) = self.home.borrow().as_ref() {
             home.webview.set_focused(true);
-            home.webview
-                .evaluate_javascript("window.__hubioAsk && window.__hubioAsk()", |_| {});
+            home.webview.evaluate_javascript(
+                format!("window.__hubioAsk && window.__hubioAsk('{view}')"),
+                |_| {},
+            );
         }
     }
 

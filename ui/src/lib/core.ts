@@ -376,7 +376,9 @@ export interface CloudStatus {
 export interface InterfacePreferences {
   /** Couper les déplacements animés (voir #lib/mouvement.js). */
   reduce_motion: boolean;
-  /** La taille du modal de Hubio en conversation (voir #lib/modal-taille). */
+  /** Le moteur des recherches Web lancées par l'utilisateur (Super+T). */
+  web_search: "duckduckgo" | "google" | "bing" | "brave" | "ecosia";
+  /** La taille du modal de Hubio en conversation (voir modal/HubioModal.svelte). */
   modal?: ModalLayout | null;
 }
 
@@ -803,7 +805,7 @@ export const core = {
   setInterface: async (change: Partial<InterfacePreferences>) => {
     const avant = (await call<Settings>("get_settings")).interface;
     return call<Settings>("set_settings", {
-      interface: { ...{ reduce_motion: false, modal: null }, ...avant, ...change },
+      interface: { ...{ reduce_motion: false, web_search: "duckduckgo" as const, modal: null }, ...avant, ...change },
     });
   },
   /** Settings › Safety (crates/hubio-core/src/safety.rs) : profil et cases. */

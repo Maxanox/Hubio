@@ -23,7 +23,9 @@ pub enum Action {
     NextWindow,
     Home,
     CloseTop,
-    /// Super+K : ouvrir Hubio (chat et recherche) par-dessus tout.
+    /// Super+K (chercher partout), Super+J (parler à Hubio), Super+T
+    /// (chercher sur le Web) : Hubio s'ouvre par-dessus tout. C'est le shell
+    /// qui le dessine : il reçoit la touche et choisit lui-même la vue.
     Ask,
     SwitchVt(i32),
 }
@@ -51,6 +53,8 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
             keysyms::KEY_h | keysyms::KEY_H => return Some(Action::Home),
             keysyms::KEY_w | keysyms::KEY_W => return Some(Action::CloseTop),
             keysyms::KEY_k | keysyms::KEY_K => return Some(Action::Ask),
+            keysyms::KEY_j | keysyms::KEY_J => return Some(Action::Ask),
+            keysyms::KEY_t | keysyms::KEY_T => return Some(Action::Ask),
             _ => {}
         }
     }
@@ -62,6 +66,8 @@ pub fn shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Action> {
             keysyms::KEY_h | keysyms::KEY_H | keysyms::KEY_Escape => Some(Action::Home),
             keysyms::KEY_q | keysyms::KEY_Q => Some(Action::CloseTop),
             keysyms::KEY_k | keysyms::KEY_K => Some(Action::Ask),
+            keysyms::KEY_j | keysyms::KEY_J => Some(Action::Ask),
+            keysyms::KEY_t | keysyms::KEY_T => Some(Action::Ask),
             _ => None,
         };
     }
@@ -394,6 +400,14 @@ mod tests {
             shortcut(&mods(false, false, true), sym(keysyms::KEY_k)),
             Some(Action::Ask)
         );
+        // Super+J (Hubio) et Super+T (le Web) passent par le même chemin.
+        for key in [keysyms::KEY_j, keysyms::KEY_t] {
+            assert_eq!(shortcut(&ctrl_alt, sym(key)), Some(Action::Ask));
+            assert_eq!(
+                shortcut(&mods(false, false, true), sym(key)),
+                Some(Action::Ask)
+            );
+        }
         assert_eq!(
             shortcut(&ctrl_alt, sym(keysyms::KEY_w)),
             Some(Action::CloseTop)

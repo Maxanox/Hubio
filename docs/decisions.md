@@ -584,6 +584,19 @@ avant le prototype ».
     case rouge (un contenu non fiable pourrait prendre la main) ne s'applique
     qu'après une confirmation, même en Open (Maxence : « oui ok ça
     demande »). Aucun agent ne change ces réglages. Voir `docs/securite.md`.
+46. **Trois raccourcis pour Hubio : chercher, parler, le Web.** Demande de
+    Maxence (14 décembre 2026). **Super+K** cherche partout (hubs, apps,
+    notes, threads, conversations ; Tab demande encore à Hubio), **Super+J**
+    ouvre la conversation avec Hubio, **Super+T** cherche sur le Web comme
+    la recherche rapide d'un navigateur (Dia) : une adresse s'ouvre en
+    visite, le reste dans le moteur choisi (Settings › Interface,
+    DuckDuckGo par défaut), la page des résultats en visite par-dessus ;
+    Tab pose la question à Hubio (la « réponse d'abord » de la décision
+    « A + C », qui gagnera une vraie recherche quand Hubio aura un outil
+    Web). Même modal, trois vues : le même raccourci referme, un autre
+    passe à sa vue en gardant le texte tapé. Variantes Ctrl+Alt+K/J/T sous
+    Windows. Si chaque hub a un jour sa conversation (thread « coordinateur
+    par hub »), Super+J ouvrira celle de l'endroit où l'on est.
 
 ## Choix faits en posant le squelette
 

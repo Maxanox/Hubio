@@ -430,6 +430,9 @@ pub struct InterfacePreferences {
     /// La taille du modal de Hubio (Super+K) en conversation, choisie à la
     /// souris. Absente : la taille par défaut.
     pub modal: Option<ModalLayout>,
+    /// Le moteur des recherches Web que l'utilisateur lance lui-même
+    /// (Super+T, « Search the Web » de Super+K).
+    pub web_search: WebSearch,
 }
 
 /// La place du modal de Hubio en conversation : ses marges à gauche et à
@@ -440,6 +443,18 @@ pub struct ModalLayout {
     pub left: u16,
     pub right: u16,
     pub thread: u16,
+}
+
+/// Un moteur de recherche Web : la page de ses résultats s'ouvre en visite.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WebSearch {
+    #[default]
+    Duckduckgo,
+    Google,
+    Bing,
+    Brave,
+    Ecosia,
 }
 
 /// L'historique des conversations (Settings › Privacy) : combien de jours

@@ -48,6 +48,37 @@ export interface Donnees {
 	/** Accords en attente par hub. */
 	attentes: Record<string, number>;
 	agent: (id?: string) => string | undefined;
+	/** Le moteur de « Search the Web » (Settings › Interface). */
+	moteur?: Moteur;
+}
+
+/** Les moteurs de recherche Web proposés (Settings › Interface) : la page
+ *  de leurs résultats s'ouvre en visite. Les clés sont celles du cœur
+ *  (`interface.web_search`). */
+export const MOTEURS = {
+	duckduckgo: { nom: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
+	google: { nom: 'Google', url: 'https://www.google.com/search?q=' },
+	bing: { nom: 'Bing', url: 'https://www.bing.com/search?q=' },
+	brave: { nom: 'Brave Search', url: 'https://search.brave.com/search?q=' },
+	ecosia: { nom: 'Ecosia', url: 'https://www.ecosia.org/search?q=' }
+} as const;
+export type Moteur = keyof typeof MOTEURS;
+
+/** L'adresse de la page des résultats pour une recherche. */
+export function urlRecherche(moteur: Moteur, requete: string): string {
+	return (MOTEURS[moteur] ?? MOTEURS.duckduckgo).url + encodeURIComponent(requete.trim());
+}
+
+/** Chercher sur le Web : la page des résultats, ouverte en visite. */
+function resRecherche(moteur: Moteur, requete: string): Resultat {
+	const q = requete.trim();
+	return {
+		cle: 'search:' + urlRecherche(moteur, q),
+		sorte: 'web',
+		titre: q,
+		sous: 'Search with ' + (MOTEURS[moteur] ?? MOTEURS.duckduckgo).nom,
+		quoi: 'Search'
+	};
 }
 
 /** Les pages du système, cherchables comme des apps. */
@@ -205,32 +236,8 @@ export function grouper(d: Donnees): Groupe[] {
 	}
 
 	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
-	const adresse = adresseWeb(d.requete);
-	if (adresse) {
-		// Le site d'une app Web installée : l'app d'abord (« youtube.com »
-		// ouvre l'app YouTube), la visite ensuite ; l'inverse pour une page
-		// précise du site.
-		const hote = (u: string) => {
-			try {
-				return new URL(u.includes('://') ? u : 'https://' + u).hostname.replace(/^www\./, '');
-			} catch {
-				return '';
-			}
-		};
-		const site = hote(adresse);
-		const duSite = (h: string) => !!site && (h === site || h.endsWith('.' + site));
-		const sesApps = d.apps.filter((a) => a.web && duSite(hote(a.web))).map(resApp);
-		const visite: Resultat = {
-			cle: 'visit:' + adresse,
-			sorte: 'web',
-			titre: 'Visit ' + new URL(adresse).hostname,
-			sous: adresse.length > 60 ? adresse.slice(0, 60) + '…' : adresse,
-			quoi: 'Visit'
-		};
-		// Une page précise du site (une vidéo) : la visite d'abord.
-		const racine = new URL(adresse).pathname === '/' && !new URL(adresse).search;
-		ajouter('On the Web', racine ? [...sesApps, visite] : [visite, ...sesApps]);
-	}
+	const versLeSite = siteTape(d.requete, d.apps, resApp);
+	if (versLeSite) ajouter('On the Web', versLeSite);
 	// Le nom exact d'une app (« Notes ») : les apps passent devant, Entrée
 	// l'ouvre (et non un fichier qui porte le même mot).
 	const appsTrouvees = d.apps.filter((a) => va(a.name)).map(resApp);
@@ -377,5 +384,66 @@ export function grouper(d: Donnees): Groupe[] {
 			)
 			.filter((r) => !dejaLa.has(r.cle))
 	);
+	// En dernier, chercher sur le Web ce qu'on a tapé (sans prendre la place
+	// d'une adresse, déjà proposée en tête).
+	if (!versLeSite && d.moteur) ajouter('On the Web', [resRecherche(d.moteur, d.requete)]);
+	return groupes;
+}
+
+/** Une adresse tapée : la visite du site, et les apps Web installées de ce
+ *  site (« youtube.com » ouvre l'app YouTube d'abord). Null sans adresse. */
+function siteTape(requete: string, apps: AppInfo[], resApp: (a: AppInfo) => Resultat): Resultat[] | null {
+	const adresse = adresseWeb(requete);
+	if (!adresse) return null;
+	const hote = (u: string) => {
+		try {
+			return new URL(u.includes('://') ? u : 'https://' + u).hostname.replace(/^www\./, '');
+		} catch {
+			return '';
+		}
+	};
+	const site = hote(adresse);
+	const duSite = (h: string) => !!site && (h === site || h.endsWith('.' + site));
+	const sesApps = apps.filter((a) => a.web && duSite(hote(a.web))).map(resApp);
+	const visite: Resultat = {
+		cle: 'visit:' + adresse,
+		sorte: 'web',
+		titre: 'Visit ' + new URL(adresse).hostname,
+		sous: adresse.length > 60 ? adresse.slice(0, 60) + '…' : adresse,
+		quoi: 'Visit'
+	};
+	// Une page précise du site (une vidéo) : la visite d'abord.
+	const racine = new URL(adresse).pathname === '/' && !new URL(adresse).search;
+	return racine ? [...sesApps, visite] : [visite, ...sesApps];
+}
+
+/**
+ * Super+T, chercher sur le Web : une adresse tapée s'ouvre en visite (ou dans
+ * l'app Web du site) ; le reste se cherche avec le moteur choisi, la page des
+ * résultats en visite par-dessus. Les apps Web dont le nom correspond suivent
+ * (« youtube » : l'app YouTube). « Ask Hubio » (Tab) est ajouté par le modal.
+ */
+export function grouperWeb(d: { requete: string; apps: AppInfo[]; moteur: Moteur }): Groupe[] {
+	const q = sansAccents(d.requete.trim());
+	if (!q) return [];
+	const groupes: Groupe[] = [];
+	const resApp = (a: AppInfo): Resultat => ({
+		cle: 'app:' + a.id,
+		sorte: 'app',
+		titre: a.name,
+		sous: a.approved ? a.web?.replace(/^https?:\/\//, '').replace(/\/$/, '') : 'rights to approve',
+		quoi: 'Web app',
+		id: a.id
+	});
+	const site = siteTape(d.requete, d.apps, resApp);
+	if (site) groupes.push({ titre: 'Go to', resultats: site.slice(0, MAX) });
+	else groupes.push({ titre: 'Search the Web', resultats: [resRecherche(d.moteur, d.requete)] });
+	const vues = new Set(groupes.flatMap((g) => g.resultats.map((r) => r.cle)));
+	const webApps = d.apps
+		.filter((a) => a.web && sansAccents(a.name).includes(q))
+		.map(resApp)
+		.filter((r) => !vues.has(r.cle))
+		.slice(0, MAX);
+	if (webApps.length) groupes.push({ titre: 'Web apps', resultats: webApps });
 	return groupes;
 }
