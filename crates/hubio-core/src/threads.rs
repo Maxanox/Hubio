@@ -74,7 +74,7 @@ impl Core {
     }
 
     /// L'état d'un thread tel que l'utilisateur le lit.
-    fn thread_status(&self, turn: &Task) -> &'static str {
+    pub(crate) fn thread_status(&self, turn: &Task) -> &'static str {
         let waiting = self
             .requests
             .values()

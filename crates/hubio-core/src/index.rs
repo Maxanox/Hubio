@@ -328,6 +328,13 @@ impl Core {
             // Un réveil par un thread est un message du système, qui
             // recopie la réponse du thread : déjà indexée.
             .filter(|_| event.body.get("wake").is_none_or(Value::is_null))
+            // Un passage de Hubio sur le Home (`purpose`), ni la demande du
+            // cœur ni son compte rendu ne sont une conversation.
+            .filter(|_| {
+                event.kind != "task_completed"
+                    || self.task(event.task).is_ok_and(|t| t.purpose.is_none())
+            })
+            .filter(|_| event.body.get("purpose").is_none_or(Value::is_null))
             .and_then(|field| event.body.get(field))
             .and_then(|v| match v.get("$blob").and_then(Value::as_str) {
                 Some(hash) => self.journal.get_blob(hash),

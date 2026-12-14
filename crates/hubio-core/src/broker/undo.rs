@@ -4,8 +4,8 @@
 //!
 //! Un changement défaisable est un `tool_returned` qui porte une entrée
 //! d'annulation ([`UndoEntry`]) : fichier créé ou déplacé (défait par
-//! `hubio-tools`), app générée créée, hub créé, changé ou rempli (défaits
-//! ici, par le cœur).
+//! `hubio-tools`), app générée créée, hub créé, changé ou rempli, Home
+//! arrangé ou brief écrit (défaits ici, par le cœur).
 //!
 //! Ce qu'un agent peut défaire : les changements de son thread (tous ses
 //! tours) ; pour Hubio, ceux de ses réponses récentes et des threads qu'il a
@@ -149,6 +149,9 @@ impl Core {
                 }
                 format!("{} the hub “{}”", what.join(" and "), self.hub_name(hub))
             }
+            UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
+                Core::describe_home_change(entry).unwrap_or_default()
+            }
         }
     }
 
@@ -157,6 +160,9 @@ impl Core {
     /// `by_agent` : c'est un agent qui défait (pas l'utilisateur).
     fn undo_blocked(&self, change: &Change, entry: &UndoEntry, by_agent: bool) -> Option<String> {
         match entry {
+            UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
+                self.home_undo_blocked(entry)
+            }
             UndoEntry::Remove { path } if by_agent => {
                 let ctx = self.broker.ctx.as_ref()?;
                 hubio_tools::changed_since(ctx, entry, change.ts_ms).then(|| {
@@ -354,6 +360,9 @@ impl Core {
                 self.restore_hub(actor, hub, name.clone(), description.clone(), *archived)?;
                 Ok(format!("hub “{}” put back as it was", self.hub_name(hub)))
             }
+            UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
+                self.home_undo(entry)
+            }
             UndoEntry::MoveBack { .. } | UndoEntry::Remove { .. } => {
                 anyhow::bail!("a change to files is undone by hubio-tools")
             }
@@ -382,7 +391,18 @@ impl Core {
                 .collect();
             mine.sort_unstable();
             let skip = mine.len().saturating_sub(RECENT_REPLIES);
-            mine.split_off(skip)
+            let mut base = mine.split_off(skip);
+            // Ses passages sur le Home (agent du Home) : Hubio les défait aussi.
+            let mut passes: Vec<TaskId> = self
+                .tasks
+                .values()
+                .filter(|o| o.purpose.as_deref() == Some(crate::home::HOME_PURPOSE))
+                .map(|o| o.id)
+                .collect();
+            passes.sort_unstable();
+            let skip = passes.len().saturating_sub(RECENT_REPLIES);
+            base.extend(passes.split_off(skip));
+            base
         } else {
             self.thread_ids(task)
         };

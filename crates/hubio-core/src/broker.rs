@@ -784,6 +784,12 @@ impl Core {
             "core",
             json!({"type": "decision", "request": request, "decision": verdict.decision, "why": why}),
         )?;
+        // Un thread attend l'utilisateur : le brief du Home doit le dire.
+        if matches!(state, RequestState::Pending { .. })
+            && self.tasks.get(&task).is_some_and(|t| t.parent.is_some())
+        {
+            self.home_note_event("a thread is waiting for the user's approval");
+        }
 
         match state {
             RequestState::Allowed { .. } => self.start(task, op, request, &name, arguments, false),
@@ -1166,6 +1172,7 @@ impl Core {
                 | C_DELETE
                 | C_LIST
         ) || hubio_tools::hub::TOOLS.contains(&name)
+            || hubio_tools::home::TOOLS.contains(&name)
             || hubio_tools::os::TOOLS.contains(&name)
     }
 
@@ -1340,6 +1347,13 @@ impl Core {
                     json!({"thread": root, "message": id, "agent": agent, "state": "running"}),
                 ))
             }
+            hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
+            hubio_tools::home::ARRANGE_TOOL => {
+                self.home_arrange_tool(&caller, ticket.task, &ticket.op, &ticket.arguments)
+            }
+            hubio_tools::home::BRIEF_TOOL => {
+                self.home_brief_tool(&caller, ticket.task, &ticket.op, &ticket.arguments)
+            }
             CHANGES_TOOL => self.changes_list_tool(&caller, ticket.task, &ticket.arguments),
             UNDO_TOOL => self.changes_undo_tool(&caller, ticket.task, &ticket.arguments),
             APP_CATALOG_TOOL => Ok(json_output(self.app_catalog())),
@@ -1473,6 +1487,8 @@ impl Core {
             m.kind == hubio_manifest::Kind::Agent
                 && &m.id != caller
                 && !m.is_orchestrator()
+                // Hubio sur le Home : lancé par le cœur seulement.
+                && m.id.as_str() != crate::home::HOME_AGENT
                 && self.is_enabled(&m.id)
         })
     }

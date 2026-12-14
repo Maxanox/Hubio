@@ -53,16 +53,103 @@ Le cœur garde l'arrangement dans `<state>/home.json` :
 - `set_home_layout {blocks?}` : chaque bloc `{kind, size: "S"|"M"|"L", pinned?}`
   (24 au plus, un genre une fois) ; sans `blocks`, retour au défaut.
 
-Une épingle ne change rien pour l'instant : elle dira à Hubio de ne pas
-toucher à ce bloc quand il arrangera le Home.
+Une épingle dit à Hubio de ne jamais toucher à ce bloc : même place, même
+taille, toujours affiché (vérifié par le cœur).
 
-## La suite (validée en maquettes, décembre 2026)
+## Hubio arrange le Home et écrit le brief (troisième lot)
 
-1. **Hubio arrange le Home**, par défaut : il déplace et ajoute les blocs non
-   épinglés selon le moment (plus tard, selon tes habitudes, avec la
-   mémoire), toujours annulable, et écrit le **brief** (ce qu'il faut savoir).
-   Réglage « Let Hubio arrange my Home ».
-2. **Vues Home des apps transversales** (Spotify, YouTube en pause, agenda,
-   météo…), déclarées dans le manifeste comme les vues de hub.
+Par défaut, Hubio tient le Home à jour (maquettes `home/v6/`, validées le
+2026-12-11) :
+
+- **le brief** : le bloc Today devient « Evening brief · Written by Hubio » :
+  une phrase (ce qu'il faut savoir maintenant), une seconde plus discrète, et
+  jusqu'à six points. Un point qui parle d'un thread montre son avancement en
+  direct (`3/5 steps`, `waiting for you`, `done`) et l'ouvre d'un clic.
+  « Undo » remet le brief d'avant. Sans brief (réglage coupé, jamais écrit),
+  Today montre ce que l'interface calcule elle-même, comme avant ;
+- **l'arrangement** : Hubio déplace, redimensionne, ajoute ou masque des
+  blocs selon le moment (le soir et le week-end, le jeu en cours plus haut ;
+  aux heures de travail, Pick up et Hubs). Chaque arrangement s'annonce en
+  haut du Home : « **Moved Games up.** It's Friday evening. », le détail
+  (« Hubs moved down · 2 pinned blocks untouched »), et **Undo**, **Keep**,
+  **Don't do this again** (défait, et Hubio ne touche plus de lui-même à ces
+  blocs ; « Give back » dans le menu les lui rend).
+
+### Quand
+
+- **quand la journée change** : matin (5 h), après-midi (12 h), soir
+  (18 h), nuit (23 h), à l'heure locale de la machine ;
+- **quand un thread attend l'utilisateur** (un accord) **ou finit**, au plus
+  une fois toutes les 20 minutes ;
+- **à la demande** : « Arrange now » dans le menu « Arranged by Hubio », ou
+  en le demandant à Hubio dans sa conversation (« update the brief », « put
+  the game higher »).
+
+Au plus 12 passages par jour (hors demandes), jamais deux en même temps,
+au moins 5 minutes entre deux. Le cœur vérifie toutes les 5 secondes s'il est
+temps (`home_tick`, fil de `serve_listener`).
+
+### Qui
+
+Un passage est une tâche de l'agent `org.hubio.home` (« Hubio (Home) »), que
+le cœur crée lui-même, marquée `purpose: "home"` : l'interface ne la montre
+ni comme un thread ni dans la conversation. C'est Hubio pour l'utilisateur ;
+dessous, un agent réduit au Home (`home:*` et le modèle, rien d'autre), pour
+qu'un travail lancé sans demande ne puisse rien faire d'autre. Hubio ne peut
+pas lui confier de thread. À la demande, c'est Hubio lui-même
+(`org.hubio.assistant`) qui appelle les mêmes outils.
+
+### Outils et droits
+
+| Outil | Droit | Rôle |
+|---|---|---|
+| `home_get` | `home:main:read` | Le moment, les blocs (épinglés ou non), ceux qu'on peut ajouter, ce que Hubio peut faire, le brief, et les faits du brief : threads (sujet, état, `n/N`), accords attendus, hubs |
+| `home_arrange` | `home:layout:update` | Tous les blocs dans leur nouvel ordre, un `summary` et une `reason` |
+| `home_brief` | `home:brief:write` | `headline`, `subline`, `points` (`text`, `thread?`, `waiting?`) |
+
+La politique autorise `home:…` par défaut : le réglage est l'accord. Une
+tâche qui a lu du contenu non fiable demande (étiquettes, règle 2).
+`home_get` ne donne pas ce que l'utilisateur a ouvert (`recent_uses` reste
+réservé à l'utilisateur) : les habitudes viendront avec la mémoire.
+
+Le cœur refuse :
+
+- de bouger, redimensionner ou masquer un bloc épinglé (toujours, même à la
+  demande) ;
+- pour un passage de lui-même : ce que les réglages ne permettent pas, et
+  les blocs mis hors de portée par « Don't do this again » ;
+- un arrangement qui ne change rien, un genre ou une taille inconnus.
+
+### Réglages
+
+« Arranged by Hubio » (en haut à droite) ouvre : **Let Hubio arrange my
+Home** (sans lui, aucun passage), puis **Move and resize blocks**, **Add and
+hide blocks**, **Write the brief**, les blocs laissés tranquilles (« Give
+back »), « Arrange now » et « Edit Home ». « Use my habits » attend la
+mémoire.
+
+### Annuler
+
+Chaque arrangement et chaque brief se défont : sur le Home (Undo), ou par
+Hubio (`changes_list`, `changes_undo` : entrées `home_layout_restore` et
+`home_brief_restore`). Rien n'est rendu si le Home a été arrangé depuis
+(ou un brief plus récent écrit).
+
+### Méthodes du cœur (utilisateur)
+
+- `get_home_layout` → en plus : `settings {arrange, move, add_hide, brief}`,
+  `brief?`, `change?` (l'arrangement annoncé), `hands_off`, `schedule`,
+  `last_run {task, state}` ;
+- `set_home_settings {arrange?, move?, add_hide?, brief?, clear_hands_off?}` ;
+- `home_respond {action: "undo" | "keep" | "stop" | "undo_brief" | "refresh"}`.
+
+`<state>/home.json` garde le tout.
+
+## La suite
+
+- **Vues Home des apps transversales** (Spotify, YouTube en pause, agenda,
+  météo…), déclarées dans le manifeste comme les vues de hub.
+- **Habitudes** : avec la mémoire, Hubio arrangera selon ce que
+  l'utilisateur fait d'habitude (« games on Friday evening »).
 
 Maquettes : `home/v5/` et `home/v6/` dans les fichiers du projet.

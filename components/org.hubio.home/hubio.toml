@@ -1,0 +1,34 @@
+# Hubio sur le Home : l'agent que le cœur lance de lui-même pour arranger
+# la page Home et écrire son brief, quand la journée change (matin,
+# après-midi, soir, nuit), quand un thread attend l'utilisateur ou finit, ou
+# quand l'utilisateur le demande depuis le Home (docs/home.md). C'est Hubio
+# pour l'utilisateur (« Arranged by Hubio », « Written by Hubio ») ; dessous,
+# un agent réduit au Home, pour qu'un passage qui part sans demande de
+# l'utilisateur ne puisse rien faire d'autre : il lit l'état du Home et les
+# faits du brief (sujets et avancement des threads, accords attendus, hubs),
+# arrange les blocs et écrit le brief. Le réglage « Let Hubio arrange my
+# Home » est l'accord de l'utilisateur ; le cœur vérifie chaque
+# sous-réglage, ne laisse jamais bouger un bloc épinglé, et tout se défait.
+id = "org.hubio.home"
+name = "Hubio (Home)"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = [
+  "home:main:read",
+  "home:layout:update",
+  "home:brief:write",
+  "model:local:invoke",
+  # Le nuage seulement si l'utilisateur le préfère (Réglages) : le cœur
+  # décide du lieu de chaque appel.
+  "model:cloud:invoke",
+]
+provides = ["home:arrange"]
+
+[agent]
+tier = "small"
+tools = ["home_get", "home_brief", "home_arrange"]
+plan = "never"
+
+[agent.limits]
+turns = 5

@@ -69,6 +69,8 @@ pub fn default_for_action(action: &str) -> Decision {
 ///   l'historique reste) ;
 /// - voir et défaire ses propres changements (`task:*:changes|undo`, voir
 ///   [`is_implicit`]), autorisé ;
+/// - le Home (`home:…`, outils `home_*`), autorisé : le réglage « Let
+///   Hubio arrange my Home » tient lieu d'accord, et tout se défait ;
 /// - l'écriture d'une app générée (`app:*:create`), autorisée : le cœur
 ///   l'écrit dans le dossier des apps générées, hors des données de
 ///   l'utilisateur, et l'app n'a aucun droit tant que l'utilisateur ne les a
@@ -85,6 +87,10 @@ pub fn default_for(capability: &Capability) -> Decision {
         || (capability.kind() == "tool" && invoke)
         || (capability.kind() == "task" && capability.action() == "delegate")
         || (capability.kind() == "app" && capability.action() == "create")
+        // Le Home : le réglage « Let Hubio arrange my Home » est l'accord
+        // de l'utilisateur, vérifié par le cœur (module `home`), et tout
+        // se défait. Une tâche non fiable demande (étiquettes, règle 2).
+        || capability.kind() == "home"
         // Défaire ce que l'agent a lui-même fait : rien de l'utilisateur
         // n'est touché (le cœur laisse en place ce qui a changé depuis).
         // Une tâche non fiable demande (étiquettes, règle 2).

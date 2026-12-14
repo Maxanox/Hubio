@@ -29,6 +29,7 @@ getrandom = "0.3"
 cap-std = "4.0.3"
 rusqlite.workspace = true
 libc = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 notify = "8"
 
 [dev-dependencies]

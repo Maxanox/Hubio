@@ -98,6 +98,8 @@ pub const UI_METHODS: &[&str] = &[
     "recent_uses",
     "get_home_layout",
     "set_home_layout",
+    "set_home_settings",
+    "home_respond",
     "create_hub",
     "update_hub",
     "delete_hub",

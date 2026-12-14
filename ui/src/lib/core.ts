@@ -72,6 +72,9 @@ export interface Task {
   routed_to?: number;
   /** Lancée par Hubio pour un message renvoyé par un autre thread : la suite d'où il vient. */
   forwarded_from?: number;
+  /** Une tâche que le système lance de lui-même (`home` : Hubio arrange le
+   *  Home) : pas un thread ni une réponse de la conversation. */
+  purpose?: string;
   /** Côté interface seulement (#lib/threads.js) : le dernier tour d'un thread replié, celui qui attend. */
   tour?: number;
   /** Le premier chemin non fiable touché. */
@@ -519,11 +522,61 @@ export interface HomeBlock {
   /** Épinglé : Hubio ne le déplace pas quand il arrange le Home. */
   pinned?: boolean;
 }
+/** Ce que l'utilisateur laisse Hubio faire de lui-même sur son Home. */
+export interface HomeSettings {
+  /** « Let Hubio arrange my Home » : sans lui, Hubio ne passe pas. */
+  arrange: boolean;
+  /** Déplacer et redimensionner les blocs. */
+  move: boolean;
+  /** Ajouter et masquer des blocs. */
+  add_hide: boolean;
+  /** Écrire le brief. */
+  brief: boolean;
+}
+export interface HomeBriefPoint {
+  text: string;
+  /** Le thread dont parle le point : son avancement se lit en direct. */
+  thread?: number;
+  /** L'utilisateur a quelque chose à faire. */
+  waiting?: boolean;
+}
+/** Le brief écrit par Hubio (bloc Today). */
+export interface HomeBrief {
+  headline: string;
+  subline?: string;
+  points: HomeBriefPoint[];
+  updated_ms: number;
+  moment: string;
+  task: number;
+  /** Écrit à la demande de l'utilisateur. */
+  asked?: boolean;
+}
+/** Le dernier arrangement de Hubio, tant que l'utilisateur n'a pas répondu. */
+export interface HomeChange {
+  summary: string;
+  reason?: string;
+  details: string[];
+  touched: string[];
+  pinned_untouched: number;
+  /** À la demande de l'utilisateur. */
+  asked?: boolean;
+  task: number;
+  at_ms: number;
+}
 export interface HomeLayout {
   blocks?: HomeBlock[];
   arranged_by: "default" | "user" | "hubio";
   updated_ms: number;
+  settings: HomeSettings;
+  brief?: HomeBrief;
+  change?: HomeChange;
+  /** Les blocs que Hubio ne touche plus de lui-même (« Don't do this again »). */
+  hands_off?: string[];
+  /** Le dernier passage de Hubio sur le Home. */
+  last_run?: { task: number; state: TaskState } | null;
+  schedule?: { last_run_ms: number };
 }
+export type HomeAction = "undo" | "keep" | "stop" | "undo_brief" | "refresh";
 
 export const core = {
   ping: () => call<{ pong: boolean; version: string }>("ping"),
@@ -554,6 +607,13 @@ export const core = {
   /** Arrange le Home ; `null` revient à l'arrangement par défaut. */
   setHomeLayout: (blocks: HomeBlock[] | null) =>
     call<HomeLayout>("set_home_layout", blocks ? { blocks } : {}),
+  /** « Let Hubio arrange my Home » et ce qu'il permet. */
+  setHomeSettings: (
+    settings: Partial<HomeSettings> & { clear_hands_off?: boolean },
+  ) => call<HomeLayout>("set_home_settings", settings),
+  /** Undo / Keep / Don't do this again, défaire le brief, ou un passage maintenant. */
+  homeRespond: (action: HomeAction) =>
+    call<HomeLayout>("home_respond", { action }),
   pauseTask: (task: number) => call<Task>("pause_task", { task }),
   resumeTask: (task: number) => call<Task>("resume_task", { task }),
   extendBudget: (task: number, extra: Partial<Budget>) =>

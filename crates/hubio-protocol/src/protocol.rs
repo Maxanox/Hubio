@@ -750,6 +750,27 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         blocks: Option<Vec<serde_json::Value>>,
     },
+    /// « Let Hubio arrange my Home » et ce qu'il permet (`move`,
+    /// `add_hide`, `brief`) ; `clear_hands_off` rend à Hubio les blocs mis
+    /// hors de sa portée par « Don't do this again ».
+    SetHomeSettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arrange: Option<bool>,
+        #[serde(default, rename = "move", skip_serializing_if = "Option::is_none")]
+        move_blocks: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        add_hide: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brief: Option<bool>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        clear_hands_off: bool,
+    },
+    /// La réponse de l'utilisateur à Hubio sur le Home : `undo`, `keep`,
+    /// `stop` (défaire et ne plus toucher à ces blocs), `undo_brief`,
+    /// `refresh` (un passage de Hubio maintenant).
+    HomeRespond {
+        action: String,
+    },
     /// Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord.
     RecentUses {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -941,6 +962,8 @@ impl Request {
             Request::NoteUse { .. } => "note_use",
             Request::GetHomeLayout => "get_home_layout",
             Request::SetHomeLayout { .. } => "set_home_layout",
+            Request::SetHomeSettings { .. } => "set_home_settings",
+            Request::HomeRespond { .. } => "home_respond",
             Request::RecentUses { .. } => "recent_uses",
             Request::CreateHub { .. } => "create_hub",
             Request::UpdateHub { .. } => "update_hub",
@@ -1021,6 +1044,8 @@ impl Request {
             | Request::NoteUse { .. }
             | Request::GetHomeLayout
             | Request::SetHomeLayout { .. }
+            | Request::SetHomeSettings { .. }
+            | Request::HomeRespond { .. }
             | Request::RecentUses { .. }
             | Request::CreateHub { .. }
             | Request::UpdateHub { .. }
