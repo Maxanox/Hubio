@@ -296,6 +296,35 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Une vue d'ensemble rangée (par l'utilisateur ou un agent) ne montre que
+/// ses blocs : un membre ajouté ensuite n'y paraîtrait pas, et l'utilisateur
+/// ne le verrait pas (« je ne la vois pas »). Ajoute le bloc qui le montre
+/// (apps, ressources, agents) s'il manque et qu'il reste de la place. Sans
+/// vue rangée, le gabarit de l'interface le montre déjà.
+fn show_in_overview(hub: &mut Hub, member: &HubMember) {
+    let Some(blocks) = hub.blocks.as_mut() else {
+        return;
+    };
+    let list = match member.kind {
+        MemberKind::App | MemberKind::View => BlockKind::Apps,
+        MemberKind::File | MemberKind::Note => BlockKind::Resources,
+        MemberKind::Agent => BlockKind::Agents,
+    };
+    let shown = blocks.iter().any(|b| {
+        b.kind == list
+            || b.member
+                .as_ref()
+                .is_some_and(|m| m.kind == member.kind && m.target == member.target)
+    });
+    if !shown && blocks.len() < MAX_BLOCKS {
+        blocks.push(HubBlock {
+            kind: list,
+            member: None,
+            size: Default::default(),
+        });
+    }
+}
+
 fn check_name(name: &str) -> anyhow::Result<String> {
     let name = name.trim();
     anyhow::ensure!(!name.is_empty(), "the hub has no name");
@@ -809,6 +838,7 @@ impl Core {
         self.change_hub(id, |c| {
             c.members.push(entry);
             c.agent_written |= by_agent;
+            show_in_overview(c, &member);
             Ok(())
         })?;
         self.audit(
@@ -857,6 +887,13 @@ impl Core {
                 });
             }
             c.agent_written |= by_agent;
+            show_in_overview(
+                c,
+                &HubMember {
+                    kind: MemberKind::Note,
+                    target: path.to_owned(),
+                },
+            );
             Ok(())
         })?;
         self.audit(
@@ -1641,6 +1678,31 @@ impl Core {
         let member = HubMember {
             kind: MemberKind::File,
             target: path.to_owned(),
+        };
+        self.add_member(agent.as_str(), hub, &member, true)?;
+        Ok(true)
+    }
+
+    /// Un agent vient de créer (ou de réécrire) l'app `app` dans une tâche
+    /// du hub `hub` : l'app est rangée dans ce hub. Rien si elle y est déjà
+    /// ou si le hub est archivé. Rend `true` si elle vient d'y entrer.
+    pub(crate) fn add_app_to_hub(
+        &mut self,
+        agent: &ComponentId,
+        hub: &str,
+        app: &ComponentId,
+    ) -> anyhow::Result<bool> {
+        let c = self.hub(hub)?;
+        if c.archived
+            || c.members
+                .iter()
+                .any(|m| m.kind == MemberKind::App && m.target == app.as_str())
+        {
+            return Ok(false);
+        }
+        let member = HubMember {
+            kind: MemberKind::App,
+            target: app.to_string(),
         };
         self.add_member(agent.as_str(), hub, &member, true)?;
         Ok(true)

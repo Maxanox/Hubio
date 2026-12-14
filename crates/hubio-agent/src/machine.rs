@@ -115,13 +115,21 @@ impl HubContext {
                  thread's request and your earlier replies: they are already handled, do not redo them. \
                  The last user message is new: it continues the same thread."
             );
+            if let Some(hub) = &self.hub {
+                out.push_str(&format!(
+                    " This thread works in the hub `{hub}`: what it creates there (notes, files, apps) is put \
+                     in that hub by itself."
+                ));
+            }
             if self.from_user {
                 out.push_str(
                     " The user wrote it in this thread. First decide whether it belongs here: a follow-up, \
-                     a correction or a question about this thread's work does. If it is about something \
-                     else (another subject, another thread's work, something for Hubio), do none of it: \
-                     call thread_redirect with one short line saying what it is about, then end with that \
-                     line. The user won't have to repeat it: Hubio gives it to the right thread.",
+                     a correction or a question about this thread's work does, and so does a question about \
+                     its result (where it is, whether it is in the hub, why the user can't see it, a change \
+                     to it): answer it here, from what your tools tell you, never from a guess. If it is \
+                     about something else (another subject, another thread's work, something for Hubio), \
+                     do none of it: call thread_redirect with one short line saying what it is about, then \
+                     end with that line. The user won't have to repeat it: Hubio gives it to the right thread.",
                 );
             } else {
                 out.push_str(" Hubio, the OS's main agent, passed it to you for the user.");
@@ -1173,7 +1181,11 @@ mod tests {
         let text = ctx.instructions();
         assert!(text.contains("thread 12"));
         assert!(text.contains("thread_redirect"));
-        assert!(!text.contains("hub `lisbonne`"));
+        assert!(!text.contains("which the user is looking at"));
+        // Le hub du thread : ce qu'il crée y va, et une question sur son
+        // résultat (« tu l'as ajouté au hub ? ») reste dans le thread.
+        assert!(text.contains("works in the hub `lisbonne`"));
+        assert!(text.contains("whether it is in the hub"));
         ctx.from_user = false;
         assert!(!ctx.instructions().contains("thread_redirect"));
         assert_eq!(ctx.messages().len(), 2);
