@@ -238,6 +238,32 @@ impl Projector {
                 });
                 self.verdict(body, Some(call_id), kinds);
             }
+            // Un appel refusé d'emblée par le cœur (outil inconnu ou absent
+            // de la tâche, arguments invalides) : une étape en erreur, avec
+            // la raison, pour que l'on voie ce qui a échoué.
+            "tool_rejected" => {
+                let call_id = text(body, "op");
+                kinds.push(EventKind::ToolCallStart {
+                    call_id: call_id.clone(),
+                    tool: text(body, "tool"),
+                    parent_message_id: None,
+                });
+                kinds.push(EventKind::ToolCallArgs {
+                    call_id: call_id.clone(),
+                    delta: text(body, "arguments"),
+                });
+                kinds.push(EventKind::ToolCallEnd {
+                    call_id: call_id.clone(),
+                });
+                kinds.push(EventKind::ToolCallResult {
+                    call_id,
+                    status: ToolStatus::Error,
+                    content: text(body, "message"),
+                    truncated: false,
+                    labels: Labels::default(),
+                    undoable: false,
+                });
+            }
             "request_resolved" => {
                 let request: RequestId = from(body, "request").unwrap_or(0);
                 let approved = body["state"]["status"] == "allowed";
