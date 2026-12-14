@@ -12,7 +12,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { core, shell, type AppInfo, type OsItem, type RecentUse, type SearchHit } from '#lib';
+	import { core, shell, type AppInfo, type ModalLayout, type OsItem, type RecentUse, type SearchHit } from '#lib';
 	import { hubs, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
 	import { session, enFile, type VueModal } from '#lib/session.svelte.js';
@@ -501,60 +501,116 @@
 	const tacheOuverte = $derived(session.tasks.find((t) => t.id === thread));
 	const nomHub = (id?: string) => listeHubs.find((h) => h.id === id)?.name;
 
-	// ---- La poignée entre les deux chats ----------------------------------
+	// ---- La taille du modal en conversation ---------------------------------
+	// En conversation, le modal prend presque toute la largeur. On le règle à la
+	// souris : une poignée à chaque bord (il peut être décentré), une entre les
+	// deux chats. Le cœur garde le choix (interface.modal) : les marges en
+	// millièmes de l'écran, la carte du thread en pixels. Double-clic sur un
+	// bord : la taille par défaut.
 
-	function lireLargeur(): number {
-		try {
-			const v = Number(localStorage.getItem('hubio.modal.thread'));
-			return v >= 300 ? v : 450;
-		} catch {
-			return 450;
+	const DEFAUT: ModalLayout = { left: 40, right: 40, thread: 450 };
+	/** Largeur minimale du modal en conversation, et marge minimale à un bord. */
+	const MIN = 760;
+	const BORD = 8;
+	let ecran = $state(typeof window === 'undefined' ? 1280 : window.innerWidth);
+	let gauche = $state(DEFAUT.left);
+	let droite = $state(DEFAUT.right);
+	let largeur = $state(DEFAUT.thread);
+	onMount(() => {
+		core.getSettings().then(
+			(s) => {
+				const m = s.interface?.modal;
+				if (!m) return;
+				gauche = m.left;
+				droite = m.right;
+				largeur = Math.max(300, m.thread);
+			},
+			() => {}
+		);
+	});
+	/** Les marges en pixels, tenues dans l'écran quelle que soit sa taille. */
+	const marges = $derived.by(() => {
+		let l = Math.max(BORD, (gauche * ecran) / 1000);
+		let r = Math.max(BORD, (droite * ecran) / 1000);
+		const trop = MIN - (ecran - l - r);
+		if (trop > 0) {
+			// Trop étroit : on rend la place aux deux bords à parts égales.
+			const pris = Math.min(trop, l - BORD + (r - BORD));
+			const part = l - BORD + (r - BORD) || 1;
+			l -= (pris * (l - BORD)) / part;
+			r -= (pris * (r - BORD)) / part;
 		}
+		return { l: Math.round(l), r: Math.round(r) };
+	});
+	function sauver() {
+		core.setInterface({ modal: { left: gauche, right: droite, thread: largeur } }).catch(() => {
+			// Le cœur ne répond pas : la taille vaut pour la session.
+		});
 	}
-	let largeur = $state(lireLargeur());
+
 	let duo: HTMLElement | undefined = $state();
 	let tire = $state(false);
 	/** Arrête un glisser en cours (relâché, annulé ou modal fermé). */
 	let arreterGlisser = () => {};
-	function tirer(e: PointerEvent) {
+	/** Suit la souris depuis `e` : `bouge` reçoit le déplacement en x. */
+	function glisser(e: PointerEvent, bouge: (dx: number) => void) {
 		e.preventDefault();
 		arreterGlisser();
 		const x0 = e.clientX;
-		const depart = largeur;
-		const max = (duo?.clientWidth ?? 1200) - 420;
 		tire = true;
-		const bouge = (m: PointerEvent) => {
-			largeur = Math.round(Math.min(max, Math.max(300, depart - (m.clientX - x0))));
-		};
+		const suit = (m: PointerEvent) => bouge(m.clientX - x0);
 		const lache = () => {
 			arreterGlisser();
-			try {
-				localStorage.setItem('hubio.modal.thread', String(largeur));
-			} catch {
-				// Pas de stockage sous hubio:// : la largeur vaut pour la session.
-			}
+			sauver();
 		};
 		arreterGlisser = () => {
 			tire = false;
-			window.removeEventListener('pointermove', bouge);
+			window.removeEventListener('pointermove', suit);
 			window.removeEventListener('pointerup', lache);
 			window.removeEventListener('pointercancel', lache);
 			arreterGlisser = () => {};
 		};
-		window.addEventListener('pointermove', bouge);
+		window.addEventListener('pointermove', suit);
 		window.addEventListener('pointerup', lache);
 		window.addEventListener('pointercancel', lache);
+	}
+	/** La poignée entre les deux chats : la largeur de la carte du thread. */
+	function tirer(e: PointerEvent) {
+		const depart = largeur;
+		const max = (duo?.clientWidth ?? 1200) - 420;
+		glisser(e, (dx) => (largeur = Math.round(Math.min(max, Math.max(300, depart - dx)))));
+	}
+	/** Une poignée au bord : déplace ce bord, l'autre ne bouge pas. */
+	function tirerBord(cote: 'gauche' | 'droite', e: PointerEvent) {
+		const { l, r } = marges;
+		const enMille = (px: number) => Math.round((px * 1000) / ecran);
+		glisser(e, (dx) => {
+			if (cote === 'gauche') gauche = enMille(Math.min(ecran - r - MIN, Math.max(BORD, l + dx)));
+			else droite = enMille(Math.min(ecran - l - MIN, Math.max(BORD, r - dx)));
+		});
+	}
+	function tailleParDefaut() {
+		gauche = DEFAUT.left;
+		droite = DEFAUT.right;
+		sauver();
 	}
 
 	const grand = $derived(mode === 'chat' || (mode === 'search' && thread !== null));
 	const iconePage = { settings: SettingsIcon } as Record<string, typeof SettingsIcon>;
 </script>
 
-<svelte:window onkeydown={clavierGlobal} />
+<svelte:window onkeydown={clavierGlobal} bind:innerWidth={ecran} />
 
 {#if session.modal}
 	<div class="voile hb-scrim-in" role="presentation" onclick={() => session.fermerModal()}></div>
-	<div class={['duo hb-rise-in', grand && 'grand', tire && 'tire', tacheOuverte && mode !== 'web' && 'paire', mode === 'web' && 'web']} bind:this={duo} role="dialog" aria-label="Hubio">
+	<div class={['duo hb-rise-in', grand && 'grand', tire && 'tire', tacheOuverte && mode !== 'web' && 'paire', mode === 'web' && 'web']} bind:this={duo} role="dialog" aria-label="Hubio"
+		style:left={grand ? `${marges.l}px` : null}
+		style:right={grand ? `${marges.r}px` : null}
+	>
+		{#if grand}
+			<div class="bord gauche" role="separator" aria-orientation="vertical" aria-label="Resize from the left" title="Drag to resize · double-click to reset" onpointerdown={(e) => tirerBord('gauche', e)} ondblclick={tailleParDefaut}><span></span></div>
+			<div class="bord droite" role="separator" aria-orientation="vertical" aria-label="Resize from the right" title="Drag to resize · double-click to reset" onpointerdown={(e) => tirerBord('droite', e)} ondblclick={tailleParDefaut}><span></span></div>
+		{/if}
 		<section class="modal">
 			{#if mode === 'chat'}
 				<header class="entete">
@@ -772,11 +828,13 @@
 		gap: 0.875rem;
 		color: var(--hb-text);
 	}
+	/* En conversation : les bords viennent des marges choisies (style en ligne). */
 	.duo.grand {
 		top: 4rem;
 		bottom: 3.5rem;
 		max-height: none;
-		width: min(76rem, calc(100vw - 3rem));
+		width: auto;
+		margin: 0;
 	}
 	/* Chercher sur le Web : une barre étroite, comme une barre d'adresse. */
 	.duo.web {
@@ -814,6 +872,37 @@
 	}
 	.carte.chat {
 		min-width: 18.75rem;
+		max-width: calc(100% - 27rem);
+	}
+	/* Les poignées des bords, à cheval sur le bord du modal. */
+	.bord {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		z-index: 1;
+		width: 1rem;
+		display: grid;
+		place-items: center;
+		cursor: col-resize;
+	}
+	.bord.gauche {
+		left: -1rem;
+	}
+	.bord.droite {
+		right: -1rem;
+	}
+	.bord span {
+		width: 0.25rem;
+		height: 2.75rem;
+		border-radius: 0.125rem;
+		background: var(--hb-line-strong);
+		opacity: 0.55;
+	}
+	.bord:hover span,
+	.tire .bord span {
+		opacity: 1;
+		background: var(--hb-accent);
+		box-shadow: 0 0 0 0.25rem var(--hb-accent-soft);
 	}
 	/* La poignée : on la tient et on glisse pour partager la largeur. */
 	.duo.paire {

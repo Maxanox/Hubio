@@ -81,7 +81,7 @@
 		reduireMouvement(voulu);
 		erreur = '';
 		try {
-			const s = await core.setSettings({ interface: { web_search: moteur, reduce_motion: voulu } });
+			const s = await core.setInterface({ reduce_motion: voulu });
 			settings = s;
 		} catch (e) {
 			erreur = String(e);
@@ -94,7 +94,7 @@
 		moteur = m;
 		erreur = '';
 		try {
-			settings = await core.setSettings({ interface: { reduce_motion: mouvementReduit, web_search: m } });
+			settings = await core.setInterface({ web_search: m });
 		} catch (e) {
 			erreur = String(e);
 		}

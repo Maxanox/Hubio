@@ -421,7 +421,7 @@ mod tests {
     use crate::audit::AuditLog;
     use crate::policy::Policy;
     use crate::protocol::Request;
-    use hubio_protocol::model::{ApiKey, Location, WebSearch};
+    use hubio_protocol::model::{ApiKey, Location, ModalLayout, WebSearch};
 
     fn safety(core: &mut Core, params: serde_json::Value) -> serde_json::Value {
         let request: Request =
@@ -555,6 +555,11 @@ mod tests {
             interface: Some(InterfacePreferences {
                 reduce_motion: true,
                 web_search: WebSearch::Google,
+                modal: Some(ModalLayout {
+                    left: 30,
+                    right: 120,
+                    thread: 520,
+                }),
             }),
             cloud: None,
             limits: None,
@@ -570,6 +575,7 @@ mod tests {
         again.open_settings(&path).unwrap();
         assert!(again.interface.reduce_motion);
         assert_eq!(again.interface.web_search, WebSearch::Google);
+        assert_eq!(again.interface.modal.map(|m| m.right), Some(120));
         assert_eq!(again.policy.models, ModelPreferences::default());
     }
 
