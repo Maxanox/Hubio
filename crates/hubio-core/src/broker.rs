@@ -784,6 +784,12 @@ impl Core {
             "core",
             json!({"type": "decision", "request": request, "decision": verdict.decision, "why": why}),
         )?;
+        // Un thread attend l'utilisateur : le brief du Home doit le dire.
+        if matches!(state, RequestState::Pending { .. })
+            && self.tasks.get(&task).is_some_and(|t| t.parent.is_some())
+        {
+            self.home_note_event("a thread is waiting for the user's approval");
+        }
 
         match state {
             RequestState::Allowed { .. } => self.start(task, op, request, &name, arguments, false),
@@ -1341,7 +1347,7 @@ impl Core {
                     json!({"thread": root, "message": id, "agent": agent, "state": "running"}),
                 ))
             }
-            hubio_tools::home::GET_TOOL => self.home_get_tool(ticket.task),
+            hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
             hubio_tools::home::ARRANGE_TOOL => {
                 self.home_arrange_tool(&caller, ticket.task, &ticket.op, &ticket.arguments)
             }

@@ -210,16 +210,21 @@
 	// ---- Le brief de Hubio, et ce qu'il fait du Home ----
 	const reglage = $derived(home?.settings);
 	/** Le brief s'affiche tant que Hubio a le droit de l'écrire. */
-	const brief = $derived(reglage?.arrange && reglage.brief ? home?.brief : undefined);
+	const brief = $derived(home?.brief && (home.brief.asked || (reglage?.arrange && reglage.brief)) ? home.brief : undefined);
 	const MOMENTS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
 	const nomBrief = $derived(brief ? `${MOMENTS[brief.moment] ?? 'Your'} brief` : 'Today');
 	/** Le thread dont parle un point, au dernier état connu. */
 	const threadDe = (p: HomeBriefPoint) =>
 		p.thread === undefined ? undefined : threads.find((t) => (t.follows ?? t.id) === p.thread);
 	const enAttente = (t?: Task) => !!t && (session.attendent.has(t.id) || (t.state === 'suspended' && t.suspended !== 'paused'));
-	const briefAttend = $derived(brief?.points.some((p) => p.waiting || enAttente(threadDe(p))) ?? false);
+	/** Un point attend l'utilisateur : d'après l'état en direct de son thread s'il en a un. */
+	const attendPoint = (p: HomeBriefPoint) => {
+		const t = threadDe(p);
+		return t ? enAttente(t) : !!p.waiting && p.thread === undefined;
+	};
+	const briefAttend = $derived(brief?.points.some(attendPoint) ?? false);
 	/** Hubio passe sur le Home en ce moment. */
-	const arrange = $derived(home?.last_run?.state === 'running');
+	const arrange = $derived(!!home?.last_run && !['done', 'failed', 'cancelled'].includes(home.last_run.state));
 	const heure = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 	const NOMS = $derived(Object.fromEntries(Object.entries(GENRES).map(([k, g]) => [k, g.nom])));
 
@@ -238,7 +243,7 @@
 		}
 	}
 	function revoirBrief() {
-		const p = brief?.points.find((x) => x.waiting || enAttente(threadDe(x)));
+		const p = brief?.points.find(attendPoint);
 		const t = p ? threadDe(p) : undefined;
 		if (t) ouvert = t.id;
 		else revoir();
@@ -298,7 +303,7 @@
 			core.getHomeLayout().catch(() => null)
 		]);
 		// Hubio a pu arranger le Home ou réécrire le brief entre-temps.
-		if (l && change('home', l)) recevoir(l);
+		if (l && !edition && change('home', l)) recevoir(l);
 		if (change('recents', r)) recents = r;
 		if (change('hubs', h)) hubs = memo.hubs = h;
 		if (change('windows', w.windows)) windows = memo.windows = w.windows;
@@ -343,7 +348,7 @@
 					{#each brief.points as p, i (i)}
 						{@const t = threadDe(p)}
 						{@const a = t ? avancement(t) : null}
-						{@const attend = p.waiting || enAttente(t)}
+						{@const attend = attendPoint(p)}
 						<li>
 							<button disabled={!t} onclick={() => t && (ouvert = t.id)}>
 								<span class={['puce', attend && 'attente']}></span>
@@ -526,6 +531,8 @@
 		{/if}
 {/snippet}
 
+<svelte:window onkeydown={(e) => e.key === 'Escape' && reglages && (reglages = false)} />
+
 <div class="home">
 	<header class="tete">
 		<h1>{salutation}</h1>
@@ -543,12 +550,14 @@
 				<div class="annonce">
 					<span class="marque grande-marque"><SparklesIcon class="size-4" color={ink.accent} data-n={n()} /></span>
 					<span class="dit">
-						<span class="l1"><b>{c.summary.replace(/\.$/, '')}.</b>{#if c.reason} {c.reason.replace(/\.$/, '')}.{/if}</span>
+						<span class="l1"><b>{c.summary.replace(/\.$/, '')}.</b>{#if c.reason}{' '}{c.reason.replace(/\.$/, '')}.{/if}</span>
 						<span class="l2">{[...c.details, ...(c.pinned_untouched > 0 ? [`${c.pinned_untouched} pinned ${c.pinned_untouched === 1 ? 'block' : 'blocks'} untouched`] : [])].join(' · ')}</span>
 					</span>
 					<button class="hb-btn" onclick={() => repondre('undo')}><Undo2Icon class="size-3.5" color={ink.text} data-n={n()} /> Undo</button>
 					<button class="hb-btn primary" onclick={() => repondre('keep')}>Keep</button>
-					<button class="non" title="Undo, and Hubio won't touch these blocks again" onclick={() => repondre('stop')}>Don't do this again</button>
+					{#if !c.asked}
+						<button class="non" title="Undo, and Hubio won't touch these blocks on its own again" onclick={() => repondre('stop')}>Don't do this again</button>
+					{/if}
 				</div>
 			{/if}
 			<span class="ancre">
@@ -572,7 +581,7 @@
 						<div class="ligne"><span class="x">Move and resize blocks</span><Toggle label="Move and resize blocks" disabled={!reglage.arrange} on={reglage.move} onchange={(v) => regler({ move: v })} /></div>
 						<div class="ligne"><span class="x">Add and hide blocks</span><Toggle label="Add and hide blocks" disabled={!reglage.arrange} on={reglage.add_hide} onchange={(v) => regler({ add_hide: v })} /></div>
 						<div class="ligne"><span class="x">Write the brief</span><Toggle label="Write the brief" disabled={!reglage.arrange} on={reglage.brief} onchange={(v) => regler({ brief: v })} /></div>
-						<p class="note"><PinIcon class="size-3.5" color={ink.accent} data-n={n()} /> Pinned blocks never move. Every change can be undone.</p>
+						<p class="note"><PinIcon class="size-3.5" color={ink.accent} data-n={n()} /> Pinned blocks never move. Hubio's last change can always be undone.</p>
 						{#if home?.hands_off?.length}
 							<div class="ligne">
 								<span class="x">Left alone<small>{home.hands_off.map((k) => NOMS[k] ?? k).join(', ')}</small></span>
@@ -583,7 +592,7 @@
 						<div class="ligne"><span class="x">When your day changes<small>Morning, afternoon, evening, and when a thread waits or finishes</small></span></div>
 						<div class="ligne eteinte"><span class="x">Use my habits<small>e.g. games on Friday evening</small></span><span class="bientot">Coming with memory</span></div>
 						<div class="pied-menu">
-							<button class="hb-btn" disabled={arrange} onclick={() => repondre('refresh')}>
+							<button class="hb-btn" disabled={arrange || !reglage.arrange} onclick={() => repondre('refresh')}>
 								<SparklesIcon class="size-3.5" color={ink.accent} data-n={n()} /> {arrange ? 'Arranging…' : 'Arrange now'}
 							</button>
 							{#if home?.schedule?.last_run_ms}<span class="discret">Last {heure(home.schedule.last_run_ms)}</span>{/if}
@@ -945,6 +954,10 @@
 	}
 	.pied-menu .discret {
 		margin-left: 0;
+		white-space: nowrap;
+	}
+	.menu .ligne + .ligne {
+		margin-top: 0.35rem;
 	}
 	.pied-menu > :last-child {
 		margin-left: auto;
@@ -1162,6 +1175,9 @@
 		color: var(--hb-text);
 	}
 	.nN {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
 		flex: none;
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-3);

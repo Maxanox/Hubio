@@ -235,8 +235,10 @@ mod tests {
         let many: Vec<_> = (0..7).map(|i| json!({"text": format!("p{i}")})).collect();
         assert!(BriefArgs::parse(&json!({"headline": "h", "points": many})).is_err());
         assert!(
-            BriefArgs::parse(&json!({"headline": "h", "points": [{"text": "a", "thread": 3, "waiting": true}]}))
-                .is_ok()
+            BriefArgs::parse(
+                &json!({"headline": "h", "points": [{"text": "a", "thread": 3, "waiting": true}]})
+            )
+            .is_ok()
         );
     }
 }

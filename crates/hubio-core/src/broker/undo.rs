@@ -391,7 +391,18 @@ impl Core {
                 .collect();
             mine.sort_unstable();
             let skip = mine.len().saturating_sub(RECENT_REPLIES);
-            mine.split_off(skip)
+            let mut base = mine.split_off(skip);
+            // Ses passages sur le Home (agent du Home) : Hubio les défait aussi.
+            let mut passes: Vec<TaskId> = self
+                .tasks
+                .values()
+                .filter(|o| o.purpose.as_deref() == Some(crate::home::HOME_PURPOSE))
+                .map(|o| o.id)
+                .collect();
+            passes.sort_unstable();
+            let skip = passes.len().saturating_sub(RECENT_REPLIES);
+            base.extend(passes.split_off(skip));
+            base
         } else {
             self.thread_ids(task)
         };

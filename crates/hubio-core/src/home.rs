@@ -47,7 +47,7 @@ pub const HOME_AGENT: &str = "org.hubio.home";
 pub const HOME_PURPOSE: &str = "home";
 /// Entre deux passages provoqués par un événement (un thread qui attend ou
 /// finit), au moins.
-const EVENT_GAP_MS: u64 = 20 * 60 * 1000;
+const EVENT_GAP_MS: u64 = 10 * 60 * 1000;
 /// Entre deux passages, quel qu'en soit le motif (sauf demande de
 /// l'utilisateur), au moins.
 const MIN_GAP_MS: u64 = 5 * 60 * 1000;
@@ -126,7 +126,14 @@ const KINDS: &[(&str, &str, &str, &[BlockSize])] = &[
     ),
 ];
 
-fn kind_info(kind: &str) -> Option<&'static (&'static str, &'static str, &'static str, &'static [BlockSize])> {
+fn kind_info(
+    kind: &str,
+) -> Option<&'static (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [BlockSize],
+)> {
     KINDS.iter().find(|k| k.0 == kind)
 }
 
@@ -226,6 +233,10 @@ pub struct Brief {
     pub moment: String,
     pub task: TaskId,
     pub op: String,
+    /// Écrit à la demande de l'utilisateur : montré même si le réglage
+    /// « Write the brief » est coupé.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asked: bool,
 }
 
 /// Le dernier arrangement de Hubio, montré sur le Home tant que
@@ -242,6 +253,9 @@ pub struct HomeChange {
     /// Les blocs épinglés laissés en place.
     #[serde(default)]
     pub pinned_untouched: usize,
+    /// À la demande de l'utilisateur (pas de « Don't do this again »).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asked: bool,
     pub task: TaskId,
     pub op: String,
     pub at_ms: u64,
@@ -315,6 +329,15 @@ fn check(blocks: &[HomeBlock]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Qui touche au Home.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Un passage de Hubio de lui-même : les réglages s'appliquent.
+    Pass,
+    /// Hubio, à la demande de l'utilisateur dans sa conversation.
+    Asked,
+}
+
 /// Ce qu'un passage de Hubio peut changer.
 #[derive(Debug, Clone, Copy)]
 struct Allowed<'a> {
@@ -335,13 +358,16 @@ fn block_name(kind: &str) -> &str {
     kind_info(kind).map_or(kind, |k| k.1)
 }
 
+/// Les blocs arrangés, ce qui a changé (en clair), les genres touchés.
+type Arranged = (Vec<HomeBlock>, Vec<String>, Vec<String>);
+
 /// Vérifie l'arrangement que propose Hubio et le rend, épingles comprises,
 /// avec ce qui a changé (en clair) et les genres touchés.
 fn agent_arrangement(
     before: &[HomeBlock],
     asked: &[hubio_tools::home::Block],
     allowed: Allowed<'_>,
-) -> Result<(Vec<HomeBlock>, Vec<String>, Vec<String>), String> {
+) -> Result<Arranged, String> {
     let mut after = Vec::with_capacity(asked.len());
     for b in asked {
         let Some(info) = kind_info(&b.kind) else {
@@ -358,7 +384,11 @@ fn agent_arrangement(
                     "“{}” can't be size {:?}: allowed {}",
                     b.kind,
                     b.size,
-                    info.3.iter().map(|s| size_name(*s)).collect::<Vec<_>>().join(", ")
+                    info.3
+                        .iter()
+                        .map(|s| size_name(*s))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             })?;
         let pinned = before.iter().any(|o| o.kind == b.kind && o.pinned);
@@ -439,6 +469,10 @@ fn agent_arrangement(
                 let down = rank_a > rank_b;
                 if size_changed || up || down {
                     moved = true;
+                }
+                // Un bloc poussé vers le bas par un autre qui monte n'a
+                // pas été choisi : « Don't do this again » ne le fige pas.
+                if size_changed || up {
                     touched.push(a.kind.clone());
                 }
                 if up {
@@ -467,7 +501,7 @@ fn agent_arrangement(
             details.push(format!("{} hidden", block_name(&b.kind)));
         }
     }
-    if touched.is_empty() {
+    if touched.is_empty() && !moved {
         return Err(
             "this is the Home as it already is: nothing to change, don't call home_arrange".into(),
         );
@@ -668,14 +702,12 @@ impl Core {
                 self.save_home()?;
             }
             "undo" | "stop" => {
-                let change = self
-                    .home
-                    .change
-                    .clone()
-                    .ok_or_else(|| anyhow::anyhow!("Hubio's last arrangement was already answered"))?;
+                let change = self.home.change.clone().ok_or_else(|| {
+                    anyhow::anyhow!("Hubio's last arrangement was already answered")
+                })?;
                 let (ok, message) = self.undo_op("user", change.task, &change.op)?;
                 anyhow::ensure!(ok, "{message}");
-                if action == "stop" {
+                if action == "stop" && !change.asked {
                     for k in change.touched {
                         if !self.home.hands_off.contains(&k) {
                             self.home.hands_off.push(k);
@@ -695,11 +727,25 @@ impl Core {
                 anyhow::ensure!(ok, "{message}");
             }
             "refresh" => {
+                anyhow::ensure!(
+                    self.home.settings.arrange,
+                    "turn on “Let Hubio arrange my Home” first"
+                );
+                let agent: ComponentId = HOME_AGENT.parse().expect("identifiant valide");
+                anyhow::ensure!(
+                    self.components.contains_key(&agent) && self.is_enabled(&agent),
+                    "Hubio's Home agent ({HOME_AGENT}) is missing or turned off (Components)"
+                );
                 self.home.schedule.requested = true;
                 self.save_home()?;
-                self.home_tick(now_ms())?;
+                anyhow::ensure!(
+                    self.home_tick(now_ms())?.is_some(),
+                    "Hubio is already arranging the Home"
+                );
             }
-            other => anyhow::bail!("unknown action {other}: undo, keep, stop, undo_brief or refresh"),
+            other => {
+                anyhow::bail!("unknown action {other}: undo, keep, stop, undo_brief or refresh")
+            }
         }
         self.audit("user", json!({"type": "home_respond", "action": action}))?;
         Ok(self.get_home_layout())
@@ -726,21 +772,40 @@ impl Core {
         self.undo_entry(actor, task, op, &entry)
     }
 
-    /// Un passage de Hubio, ou Hubio à la demande de l'utilisateur ?
-    fn home_run_of(&self, task: TaskId) -> bool {
-        self.tasks
+    /// Qui touche au Home : un passage de Hubio (l'agent du Home, sur une
+    /// tâche que le cœur a lancée), ou Hubio dans sa conversation, à la
+    /// demande de l'utilisateur (une réponse, pas un thread ni un réveil).
+    /// Personne d'autre : un autre agent qui déclarerait `home:…` est
+    /// refusé ici.
+    fn home_mode(&self, caller: &ComponentId, task: TaskId) -> Result<Mode, ToolError> {
+        let t = self
+            .tasks
             .get(&task)
-            .is_some_and(|t| t.purpose.as_deref() == Some(HOME_PURPOSE))
+            .ok_or_else(|| ToolError::Failed(format!("unknown task {task}")))?;
+        let pass = t.purpose.as_deref() == Some(HOME_PURPOSE);
+        match caller.as_str() {
+            HOME_AGENT if pass => Ok(Mode::Pass),
+            crate::components::NATIVE_AGENT if !pass && t.parent.is_none() && t.wake.is_none() => {
+                Ok(Mode::Asked)
+            }
+            _ => Err(ToolError::Invalid(
+                "only Hubio changes the Home: when the user asks it, or on its own passes".into(),
+            )),
+        }
     }
 
     // ---- Les outils des agents ----
 
     /// `home_get` : ce que Hubio doit savoir pour arranger le Home et
     /// écrire le brief.
-    pub(crate) fn home_get_tool(&self, task: TaskId) -> Result<ToolRun, ToolError> {
+    pub(crate) fn home_get_tool(
+        &self,
+        caller: &ComponentId,
+        task: TaskId,
+    ) -> Result<ToolRun, ToolError> {
         let now = now_ms();
         let local = LocalTime::at(now);
-        let scheduled = self.home_run_of(task);
+        let scheduled = self.home_mode(caller, task)? == Mode::Pass;
         let s = self.home.settings;
         let blocks = self.home_blocks();
         let shown: Vec<Value> = blocks
@@ -815,17 +880,32 @@ impl Core {
                     .iter()
                     .filter(|i| i.status == TodoStatus::Done)
                     .count();
-                let steps = (!current.todo.is_empty())
-                    .then(|| format!("{done}/{}", current.todo.len()));
+                let steps =
+                    (!current.todo.is_empty()).then(|| format!("{done}/{}", current.todo.len()));
                 let last_ms = self
                     .thread_turns(t.id)
                     .iter()
                     .map(|x| x.last_ts_ms())
                     .max()
                     .unwrap_or(0);
+                // Le sujet est écrit par la tâche de Hubio qui a lancé le
+                // thread, avant que le thread ne lise quoi que ce soit : il
+                // porte les étiquettes de cette tâche. Privé ou non fiable,
+                // il ne sort pas (l'agent du Home peut appeler un modèle du
+                // nuage) ; ce que le thread a lu depuis n'y est pas.
+                let labels = t
+                    .parent
+                    .and_then(|p| self.tasks.get(&p))
+                    .map(|p| p.labels)
+                    .unwrap_or_default();
+                let about = if labels.private || labels.untrusted {
+                    "(a private thread)".to_owned()
+                } else {
+                    t.description.chars().take(140).collect::<String>()
+                };
                 json!({
                     "thread": t.id,
-                    "about": t.description.chars().take(140).collect::<String>(),
+                    "about": about,
                     "status": self.thread_status(current),
                     "steps": steps,
                     "hub": t.hub.as_ref().map(|h| self.hub_name(h)),
@@ -862,7 +942,7 @@ impl Core {
         args: &Value,
     ) -> Result<ToolRun, ToolError> {
         let a = ArrangeArgs::parse(args)?;
-        let scheduled = self.home_run_of(task);
+        let scheduled = self.home_mode(caller, task)? == Mode::Pass;
         let s = self.home.settings;
         if scheduled && !s.arrange {
             return Err(ToolError::Invalid(
@@ -886,12 +966,12 @@ impl Core {
         };
         let (after, details, touched) =
             agent_arrangement(&before, &a.blocks, allowed).map_err(ToolError::Invalid)?;
+        let at = now_ms().max(self.home.updated_ms + 1);
         let undo = UndoEntry::HomeLayoutRestore {
             blocks: self.home.blocks.as_ref().map(|b| json!(b)),
             arranged_by: self.home.arranged_by.name().into(),
-            to_ms: 0,
+            to_ms: at,
         };
-        let at = now_ms().max(self.home.updated_ms + 1);
         let pinned_untouched = before.iter().filter(|b| b.pinned).count();
         self.home.blocks = Some(after);
         self.home.arranged_by = ArrangedBy::Hubio;
@@ -902,6 +982,7 @@ impl Core {
             details: details.clone(),
             touched,
             pinned_untouched,
+            asked: !scheduled,
             task,
             op: op.to_owned(),
             at_ms: at,
@@ -912,18 +993,6 @@ impl Core {
             caller.as_str(),
             json!({"type": "home_arranged", "task": task, "summary": a.summary, "details": details}),
         );
-        let undo = match undo {
-            UndoEntry::HomeLayoutRestore {
-                blocks,
-                arranged_by,
-                ..
-            } => UndoEntry::HomeLayoutRestore {
-                blocks,
-                arranged_by,
-                to_ms: at,
-            },
-            other => other,
-        };
         Ok(ToolRun {
             output: json!({"ok": true, "changed": details,
                            "note": "The user sees your summary on the Home with Undo, Keep and Don't do this again."})
@@ -943,7 +1012,8 @@ impl Core {
     ) -> Result<ToolRun, ToolError> {
         let a = BriefArgs::parse(args)?;
         let s = self.home.settings;
-        if self.home_run_of(task) && !(s.arrange && s.brief) {
+        let scheduled = self.home_mode(caller, task)? == Mode::Pass;
+        if scheduled && !(s.arrange && s.brief) {
             return Err(ToolError::Invalid(
                 "the user doesn't let you write the brief on your own (Home settings)".into(),
             ));
@@ -977,6 +1047,7 @@ impl Core {
             moment: LocalTime::at(now).moment().to_owned(),
             task,
             op: op.to_owned(),
+            asked: !scheduled,
         });
         self.save_home()
             .map_err(|e| ToolError::Failed(e.to_string()))?;
@@ -985,7 +1056,9 @@ impl Core {
             json!({"type": "home_brief", "task": task, "headline": a.headline, "points": a.points.len()}),
         );
         Ok(ToolRun {
-            output: json!({"ok": true, "note": "The brief is on the Home now."}).to_string(),
+            output:
+                json!({"ok": true, "note": "The brief is on the Home now, in the Today block."})
+                    .to_string(),
             labels: crate::protocol::Labels::default(),
             undo: Some(UndoEntry::HomeBriefRestore {
                 brief: previous,
@@ -1077,28 +1150,33 @@ impl Core {
         if !self.components.contains_key(&agent) || !self.is_enabled(&agent) {
             return Ok(None);
         }
-        let sched = &self.home.schedule;
-        let requested = sched.requested;
-        if !self.home.settings.arrange && !requested {
+        if !self.home.settings.arrange {
             return Ok(None);
         }
-        // Un passage en cours n'en lance pas un autre.
-        if let Some(t) = sched.task.and_then(|t| self.tasks.get(&t))
-            && !t.state.is_terminal()
-            && now.saturating_sub(sched.last_run_ms) < RUN_TIMEOUT_MS
-        {
+        let sched = &self.home.schedule;
+        let requested = sched.requested;
+        // Un passage en cours n'en lance pas un autre ; trop vieux, il est
+        // arrêté (il attend sans doute quelque chose qui ne viendra pas).
+        let previous = sched
+            .task
+            .filter(|t| self.tasks.get(t).is_some_and(|t| !t.state.is_terminal()));
+        if previous.is_some() && now.saturating_sub(sched.last_run_ms) < RUN_TIMEOUT_MS {
+            if requested {
+                self.home.schedule.requested = false;
+                self.save_home()?;
+            }
             return Ok(None);
         }
         let local = LocalTime::at(now);
         let moment_key = format!("{} {}", local.day_key(), local.moment());
         let since = now.saturating_sub(sched.last_run_ms);
+        let held = since < MIN_GAP_MS
+            || (sched.day == local.day_key() && sched.runs_today >= MAX_RUNS_PER_DAY);
         let reason = if requested {
             Some("the user asked for it from the Home".to_owned())
-        } else if since < MIN_GAP_MS {
+        } else if held {
             None
-        } else if sched.day == local.day_key() && sched.runs_today >= MAX_RUNS_PER_DAY {
-            None
-        } else if sched.moment != moment_key {
+        } else if sched.moment != moment_key && local.moment() != "night" {
             Some(format!("it's {} now", local.moment()))
         } else if let Some(e) = &sched.pending_event
             && since >= EVENT_GAP_MS
@@ -1112,14 +1190,24 @@ impl Core {
         };
         let s = self.home.settings;
         let mut may = Vec::new();
-        if s.move_blocks || requested {
+        if s.move_blocks {
             may.push("move and resize blocks");
         }
-        if s.add_hide || requested {
+        if s.add_hide {
             may.push("add and hide blocks");
         }
-        if s.brief || requested {
+        if s.brief {
             may.push("write the brief");
+        }
+        if may.is_empty() {
+            may.push("only look (the user turned everything off)");
+        }
+        if let Some(old) = previous {
+            self.emit(old, "task_cancelled", json!({}))?;
+            self.audit(
+                "hubiod",
+                json!({"type": "task_cancelled", "task": old, "why": "Home pass timed out"}),
+            )?;
         }
         let description = format!(
             "Refresh the user's Home ({reason}; {}). You may {}. Call home_get, then write the brief \
@@ -1314,7 +1402,11 @@ mod tests {
         assert_eq!(t(19).moment(), "evening");
         assert_eq!(t(23).moment(), "night");
         assert_eq!(t(2).moment(), "night");
-        assert!(t(19).describe().starts_with("Monday 14 December 2026, 19:00 (evening"));
+        assert!(
+            t(19)
+                .describe()
+                .starts_with("Monday 14 December 2026, 19:00 (evening")
+        );
     }
 
     // ---- Avec le cœur ----
@@ -1333,7 +1425,8 @@ mod tests {
         core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
             .unwrap();
         core.set_home(&home).unwrap();
-        core.open_state(dir.join("state"), DEFAULT_RETENTION).unwrap();
+        core.open_state(dir.join("state"), DEFAULT_RETENTION)
+            .unwrap();
         core
     }
 
@@ -1375,7 +1468,11 @@ mod tests {
         let h = user(core, "get_home_layout", json!({}));
         h["blocks"]
             .as_array()
-            .map(|b| b.iter().map(|x| x["kind"].as_str().unwrap().to_owned()).collect())
+            .map(|b| {
+                b.iter()
+                    .map(|x| x["kind"].as_str().unwrap().to_owned())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -1393,7 +1490,11 @@ mod tests {
     fn hubio_arrange_le_home_et_ecrit_le_brief() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
-        let t = user(&mut core, "create_task", json!({"description": "update the Home brief", "agent": HUBIO}))["id"]
+        let t = user(
+            &mut core,
+            "create_task",
+            json!({"description": "update the Home brief", "agent": HUBIO}),
+        )["id"]
             .as_u64()
             .unwrap();
         let got = tool(&mut core, HUBIO, t, "1", "home_get", json!({}));
@@ -1427,7 +1528,14 @@ mod tests {
         let content = listed.to_string();
         assert!(content.contains("wrote the Home's brief"), "{content}");
         let id = format!("{t}:2");
-        let undone = tool(&mut core, HUBIO, t, "5", "changes_undo", json!({"changes": [id]}));
+        let undone = tool(
+            &mut core,
+            HUBIO,
+            t,
+            "5",
+            "changes_undo",
+            json!({"changes": [id]}),
+        );
         assert!(ok(&undone), "{undone}");
         let h = user(&mut core, "get_home_layout", json!({}));
         assert!(h.get("brief").is_none(), "{h}");
@@ -1443,7 +1551,11 @@ mod tests {
             "set_home_layout",
             json!({"blocks": [{"kind": "today", "size": "L", "pinned": true}, {"kind": "game", "size": "S"}]}),
         );
-        let t = user(&mut core, "create_task", json!({"description": "x", "agent": HUBIO}))["id"]
+        let t = user(
+            &mut core,
+            "create_task",
+            json!({"description": "x", "agent": HUBIO}),
+        )["id"]
             .as_u64()
             .unwrap();
         let out = tool(
@@ -1480,7 +1592,10 @@ mod tests {
         let now = crate::core::now_ms();
         let t = core.home_tick(now).unwrap().expect("un passage");
         assert_eq!(core.task(t).unwrap().purpose.as_deref(), Some(HOME_PURPOSE));
-        assert_eq!(core.task(t).unwrap().agent.as_ref().unwrap().as_str(), HOME_AGENT);
+        assert_eq!(
+            core.task(t).unwrap().agent.as_ref().unwrap().as_str(),
+            HOME_AGENT
+        );
         // Pas de second passage tant que le premier travaille.
         assert_eq!(core.home_tick(now + 60_000).unwrap(), None);
         // Le passage ne peut pas déplacer si l'utilisateur ne le permet pas.
@@ -1493,23 +1608,57 @@ mod tests {
         // « Don't do this again » : défait, et le jeu est hors de portée.
         user(&mut core, "home_respond", json!({"action": "stop"}));
         let h = user(&mut core, "get_home_layout", json!({}));
-        assert!(h["hands_off"].as_array().unwrap().iter().any(|k| k == "game"), "{h}");
+        assert_eq!(h["hands_off"], json!(["game"]), "{h}");
         assert!(h.get("blocks").is_none());
         let out = tool(&mut core, HOME_AGENT, t, "3", "home_arrange", games_first());
         assert!(!ok(&out), "{out}");
         // Mais Hubio, à la demande de l'utilisateur, peut encore.
-        let mine = user(&mut core, "create_task", json!({"description": "games up", "agent": HUBIO}))["id"]
+        let mine = user(
+            &mut core,
+            "create_task",
+            json!({"description": "games up", "agent": HUBIO}),
+        )["id"]
             .as_u64()
             .unwrap();
         let out = tool(&mut core, HUBIO, mine, "1", "home_arrange", games_first());
         assert!(ok(&out), "{out}");
-        // Réglage coupé : plus aucun passage, sauf demandé depuis le Home.
-        user(&mut core, "set_home_settings", json!({"arrange": false}));
+        // Un autre agent ne touche pas au Home, même s'il le déclarait ;
+        // l'agent du Home non plus hors d'un passage.
+        let other = user(
+            &mut core,
+            "create_task",
+            json!({"description": "x", "agent": HOME_AGENT}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let out = tool(&mut core, HOME_AGENT, other, "1", "home_get", json!({}));
+        assert!(!ok(&out), "{out}");
+        // « Arrange now » pendant un passage : refusé, rien de lancé.
+        assert!(
+            run(
+                &mut core,
+                &Peer::User,
+                "home_respond",
+                json!({"action": "refresh"})
+            )
+            .is_err()
+        );
         user(&mut core, "cancel_task", json!({"task": t}));
-        assert_eq!(core.home_tick(now + 3_600_000 * 7).unwrap(), None);
         user(&mut core, "home_respond", json!({"action": "refresh"}));
         let h = user(&mut core, "get_home_layout", json!({}));
         assert_ne!(h["schedule"]["task"], json!(t), "{h}");
+        // Réglage coupé : plus aucun passage, même demandé.
+        user(&mut core, "set_home_settings", json!({"arrange": false}));
+        assert_eq!(core.home_tick(now + 3_600_000 * 7).unwrap(), None);
+        assert!(
+            run(
+                &mut core,
+                &Peer::User,
+                "home_respond",
+                json!({"action": "refresh"})
+            )
+            .is_err()
+        );
         // Hubio ne confie pas de thread à l'agent du Home.
         let agents = tool(&mut core, HUBIO, mine, "2", "agents_list", json!({}));
         assert!(!agents.to_string().contains(HOME_AGENT), "{agents}");

@@ -548,6 +548,8 @@ export interface HomeBrief {
   updated_ms: number;
   moment: string;
   task: number;
+  /** Écrit à la demande de l'utilisateur. */
+  asked?: boolean;
 }
 /** Le dernier arrangement de Hubio, tant que l'utilisateur n'a pas répondu. */
 export interface HomeChange {
@@ -556,6 +558,8 @@ export interface HomeChange {
   details: string[];
   touched: string[];
   pinned_untouched: number;
+  /** À la demande de l'utilisateur. */
+  asked?: boolean;
   task: number;
   at_ms: number;
 }

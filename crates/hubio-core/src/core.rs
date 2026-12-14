@@ -1531,7 +1531,17 @@ impl Core {
                 } else {
                     Resolution::Deny
                 });
-                Response::ok(self.resolve(Self::actor(peer).to_owned(), request, decision)?)
+                let thread = self
+                    .requests
+                    .get(&request)
+                    .and_then(|(p, _)| self.tasks.get(&p.task))
+                    .is_some_and(|t| t.parent.is_some());
+                let out = self.resolve(Self::actor(peer).to_owned(), request, decision)?;
+                // Un thread n'attend plus : le brief du Home doit le dire.
+                if thread {
+                    self.home_note_event("the user answered a thread's approval");
+                }
+                Response::ok(out)
             }
             Request::AnswerQuestion { request, choice } => {
                 Response::ok(self.answer_question(request, choice)?)

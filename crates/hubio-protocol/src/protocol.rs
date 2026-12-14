@@ -768,7 +768,9 @@ pub enum Request {
     /// La réponse de l'utilisateur à Hubio sur le Home : `undo`, `keep`,
     /// `stop` (défaire et ne plus toucher à ces blocs), `undo_brief`,
     /// `refresh` (un passage de Hubio maintenant).
-    HomeRespond { action: String },
+    HomeRespond {
+        action: String,
+    },
     /// Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord.
     RecentUses {
         #[serde(default, skip_serializing_if = "Option::is_none")]
