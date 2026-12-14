@@ -35,6 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::policy::{Decision, Verdict};
 use crate::protocol::Labels;
+use crate::safety::{Cell, Choice, Safety, untrusted_cell};
 
 /// Une étiquette, telle qu'on l'écrit dans `policy.toml`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,7 +213,12 @@ impl LabelRules {
 
 /// Une sortie de la machine : réseau, ou modèle hors de la machine.
 fn is_external(capability: &Capability) -> bool {
-    capability.kind() == "net" || (capability.kind() == "model" && capability.scope() != "local")
+    capability.kind() == "net" || is_cloud_model(capability)
+}
+
+/// Un appel de modèle qui sort de la machine.
+fn is_cloud_model(capability: &Capability) -> bool {
+    capability.kind() == "model" && capability.scope() != "local"
 }
 
 /// Une action qui ne change rien.
@@ -222,70 +228,117 @@ fn is_read(capability: &Capability) -> bool {
         || (capability.kind() == "task" && capability.action() == "changes")
 }
 
-/// Durcit un verdict d'après les étiquettes de la tâche (règles 1 à 4).
-/// Ne rend jamais un verdict plus permissif.
+/// Durcit un verdict d'après les étiquettes de la tâche (règles 1 à 4),
+/// telles que Settings › Safety les règle (module [`crate::safety`] ; le
+/// profil Balanced est le comportement historique). Ne rend jamais un
+/// verdict plus permissif.
 pub fn harden(
     labels: Labels,
     untrusted_from: Option<&str>,
     capability: &Capability,
     verdict: Verdict,
+    safety: &Safety,
 ) -> Verdict {
     let source = || untrusted_from.unwrap_or("an untrusted source").to_owned();
-    let stricter = |decision: Decision, reason: String| {
+    let stricter = |decision: Decision, reason: String, cell: Cell| {
         if decision > verdict.decision {
-            Verdict { decision, reason }
+            Verdict {
+                decision,
+                reason: format!("{reason} ({})", Safety::cite(cell)),
+            }
         } else {
             verdict.clone()
         }
     };
-    if is_external(capability) {
+    if is_cloud_model(capability) {
+        // Le lieu du modèle : les cases model.* (le routage choisit le
+        // local avant d'en arriver là quand il le faut).
         if labels.private && labels.untrusted {
+            if safety.get(Cell::ModelBoth) == Choice::Cloud {
+                return verdict;
+            }
             return stricter(
                 Decision::Deny,
                 format!(
                     "private task that read untrusted content ({}): nothing leaves the machine",
                     source()
                 ),
+                Cell::ModelBoth,
+            );
+        }
+        if labels.private {
+            if safety.get(Cell::ModelPrivate) == Choice::Cloud {
+                return verdict;
+            }
+            return stricter(
+                Decision::Ask,
+                "private task: sending outside the machine needs your approval".into(),
+                Cell::ModelPrivate,
+            );
+        }
+        if labels.untrusted && safety.get(Cell::ModelUntrusted) != Choice::Cloud {
+            return stricter(
+                Decision::Ask,
+                format!("this task read untrusted content: {}", source()),
+                Cell::ModelUntrusted,
+            );
+        }
+        return verdict;
+    }
+    if is_external(capability) {
+        if labels.private && labels.untrusted {
+            return stricter(
+                safety.decision(Cell::BothNetwork),
+                format!(
+                    "private task that read untrusted content ({}): nothing leaves the machine",
+                    source()
+                ),
+                Cell::BothNetwork,
             );
         }
         if labels.private {
             return stricter(
-                Decision::Ask,
+                safety.decision(Cell::PrivateNetwork),
                 "private task: sending outside the machine needs your approval".into(),
+                Cell::PrivateNetwork,
             );
         }
     }
     if labels.untrusted && !is_read(capability) {
-        if matches!(capability.action(), "delete" | "exec" | "delegate") {
-            return stricter(
-                Decision::Deny,
-                format!(
-                    "this task read untrusted content ({}): “{}” is denied",
-                    source(),
-                    capability.action()
-                ),
-            );
-        }
-        return stricter(
-            Decision::Ask,
-            format!("this task read untrusted content: {}", source()),
-        );
+        let cell = untrusted_cell(capability);
+        let decision = safety.decision(cell);
+        let reason = if decision == Decision::Deny {
+            format!(
+                "this task read untrusted content ({}): “{}” is denied",
+                source(),
+                capability.action()
+            )
+        } else {
+            format!("this task read untrusted content: {}", source())
+        };
+        return stricter(decision, reason, cell);
     }
     verdict
 }
 
 /// Les étiquettes qui comptent pour choisir le lieu d'un appel de modèle.
-/// L'utilisateur peut laisser une tâche privée suivre sa préférence
-/// (`private_local = false`) ; jamais une tâche privée qui a aussi lu du
-/// contenu non fiable : rien ne sort alors de la machine (règle 2).
-pub fn for_models(labels: Labels, prefs: ModelPolicy) -> Labels {
-    if prefs.private_local || labels.untrusted {
-        labels
+/// L'utilisateur peut laisser une tâche privée suivre sa préférence (case
+/// `model.private` à « cloud », ex-`private_local = false`) ; une tâche
+/// privée qui a aussi lu du contenu non fiable seulement si la case
+/// `model.both` le dit (Balanced : jamais).
+pub fn for_models(labels: Labels, safety: &Safety) -> Labels {
+    let free = if labels.untrusted {
+        safety.get(Cell::ModelBoth) == Choice::Cloud
     } else {
+        safety.get(Cell::ModelPrivate) == Choice::Cloud
+    };
+    if labels.private && free {
         Labels {
             private: false,
             ..labels
         }
+    } else {
+        labels
     }
 }
 
@@ -301,10 +354,11 @@ pub fn for_models(labels: Labels, prefs: ModelPolicy) -> Labels {
 pub fn route(
     labels: Labels,
     prefs: ModelPolicy,
+    safety: &Safety,
     cloud_allowed: bool,
     previous: Option<Location>,
 ) -> Result<Location, String> {
-    let labels = for_models(labels, prefs);
+    let labels = for_models(labels, safety);
     let wants_cloud = prefs.prefer == Location::Cloud || !prefs.local;
     if !cloud_allowed || !wants_cloud || previous == Some(Location::Local) && prefs.local {
         // Sans modèle local, « local » n'existe pas : jamais de repli
@@ -337,6 +391,25 @@ mod tests {
 
     fn cap(s: &str) -> Capability {
         s.parse().unwrap()
+    }
+
+    /// Settings › Safety tels que l'ancien `private_local` les donne.
+    fn sf(models: ModelPolicy) -> Safety {
+        let mut policy = crate::policy::Policy {
+            models,
+            ..Default::default()
+        };
+        policy.sync_private_local();
+        policy.safety
+    }
+
+    fn route_p(
+        labels: Labels,
+        prefs: ModelPolicy,
+        cloud_allowed: bool,
+        previous: Option<Location>,
+    ) -> Result<Location, String> {
+        route(labels, prefs, &sf(prefs), cloud_allowed, previous)
     }
 
     fn allow() -> Verdict {
@@ -449,10 +522,17 @@ mod tests {
             Some("~/Downloads/a.pdf"),
             &cap("fs:~/Documents:write"),
             allow(),
+            &Safety::default(),
         );
         assert_eq!(v.decision, Decision::Ask);
         assert!(v.reason.contains("~/Downloads/a.pdf"));
-        let v = harden(U, None, &cap("fs:~/Documents:read"), allow());
+        let v = harden(
+            U,
+            None,
+            &cap("fs:~/Documents:read"),
+            allow(),
+            &Safety::default(),
+        );
         assert_eq!(v.decision, Decision::Allow);
     }
 
@@ -460,7 +540,7 @@ mod tests {
     fn rule_3_untrusted_delete_exec_delegate_denied() {
         for c in ["fs:~/Downloads:delete", "exec:*:exec", "agent:*:delegate"] {
             assert_eq!(
-                harden(U, None, &cap(c), allow()).decision,
+                harden(U, None, &cap(c), allow(), &Safety::default()).decision,
                 Decision::Deny,
                 "{c}"
             );
@@ -470,19 +550,39 @@ mod tests {
     #[test]
     fn rules_1_and_4_external() {
         let cloud = cap("model:cloud:invoke");
-        assert_eq!(harden(P, None, &cloud, allow()).decision, Decision::Ask);
-        assert_eq!(harden(PU, None, &cloud, allow()).decision, Decision::Deny);
         assert_eq!(
-            harden(PU, None, &cap("net:example.org:send"), allow()).decision,
+            harden(P, None, &cloud, allow(), &Safety::default()).decision,
+            Decision::Ask
+        );
+        assert_eq!(
+            harden(PU, None, &cloud, allow(), &Safety::default()).decision,
             Decision::Deny
         );
         assert_eq!(
-            harden(Labels::default(), None, &cloud, allow()).decision,
+            harden(
+                PU,
+                None,
+                &cap("net:example.org:send"),
+                allow(),
+                &Safety::default()
+            )
+            .decision,
+            Decision::Deny
+        );
+        assert_eq!(
+            harden(Labels::default(), None, &cloud, allow(), &Safety::default()).decision,
             Decision::Allow
         );
         // Un modèle local n'est pas une sortie.
         assert_eq!(
-            harden(PU, None, &cap("model:local:invoke"), allow()).decision,
+            harden(
+                PU,
+                None,
+                &cap("model:local:invoke"),
+                allow(),
+                &Safety::default()
+            )
+            .decision,
             Decision::Allow
         );
     }
@@ -493,7 +593,13 @@ mod tests {
             decision: Decision::Deny,
             reason: "manifeste".into(),
         };
-        let v = harden(U, None, &cap("fs:~/Documents:write"), deny.clone());
+        let v = harden(
+            U,
+            None,
+            &cap("fs:~/Documents:write"),
+            deny.clone(),
+            &Safety::default(),
+        );
         assert_eq!(v, deny);
     }
 
@@ -507,22 +613,22 @@ mod tests {
         let none = Labels::default();
         // Préférence locale (défaut) : local.
         assert_eq!(
-            route(none, ModelPolicy::default(), true, None),
+            route_p(none, ModelPolicy::default(), true, None),
             Ok(Location::Local)
         );
         // Nuage préféré et permis.
-        assert_eq!(route(none, cloud, true, None), Ok(Location::Cloud));
-        assert_eq!(route(U, cloud, true, None), Ok(Location::Cloud));
+        assert_eq!(route_p(none, cloud, true, None), Ok(Location::Cloud));
+        assert_eq!(route_p(U, cloud, true, None), Ok(Location::Cloud));
         // Pas déclaré ou pas permis : local.
-        assert_eq!(route(none, cloud, false, None), Ok(Location::Local));
+        assert_eq!(route_p(none, cloud, false, None), Ok(Location::Local));
         // Privé : local.
         assert_eq!(
-            route(P, cloud, true, Some(Location::Cloud)),
+            route_p(P, cloud, true, Some(Location::Cloud)),
             Ok(Location::Local)
         );
         // Une fois en local, la tâche y reste.
         assert_eq!(
-            route(none, cloud, true, Some(Location::Local)),
+            route_p(none, cloud, true, Some(Location::Local)),
             Ok(Location::Local)
         );
         // Sans modèle local.
@@ -531,22 +637,22 @@ mod tests {
             local: false,
             private_local: true,
         };
-        assert_eq!(route(none, no_local, true, None), Ok(Location::Cloud));
+        assert_eq!(route_p(none, no_local, true, None), Ok(Location::Cloud));
         assert!(
-            route(P, no_local, true, None)
+            route_p(P, no_local, true, None)
                 .unwrap_err()
                 .contains("relabel_task")
         );
         assert!(
-            route(PU, no_local, true, None)
+            route_p(PU, no_local, true, None)
                 .unwrap_err()
                 .contains("denied")
         );
-        assert!(route(P, no_local, false, None).is_err());
+        assert!(route_p(P, no_local, false, None).is_err());
         // Sans modèle local ni droit au nuage : refusé, jamais « local »
         // (le modèle simulé de la démo répondait à la place de Gemini).
         assert!(
-            route(none, no_local, false, None)
+            route_p(none, no_local, false, None)
                 .unwrap_err()
                 .contains("no local model")
         );
@@ -555,9 +661,9 @@ mod tests {
             private_local: false,
             ..cloud
         };
-        assert_eq!(route(P, free, true, None), Ok(Location::Cloud));
+        assert_eq!(route_p(P, free, true, None), Ok(Location::Cloud));
         assert_eq!(
-            route(
+            route_p(
                 P,
                 ModelPolicy {
                     local: false,
@@ -569,12 +675,12 @@ mod tests {
             Ok(Location::Cloud)
         );
         // Le nuage non permis pour la tâche (non fiable : « demander ») : local.
-        assert_eq!(route(P, free, false, None), Ok(Location::Local));
+        assert_eq!(route_p(P, free, false, None), Ok(Location::Local));
         // Privée et non fiable : rien ne sort, réglage ou pas.
-        assert_eq!(for_models(PU, free), PU);
-        assert_eq!(route(PU, free, true, None), Ok(Location::Local));
+        assert_eq!(for_models(PU, &sf(free)), PU);
+        assert_eq!(route_p(PU, free, true, None), Ok(Location::Local));
         assert!(
-            route(
+            route_p(
                 PU,
                 ModelPolicy {
                     local: false,

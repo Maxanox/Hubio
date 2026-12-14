@@ -1,0 +1,609 @@
+//! Settings › Safety : ce que déclenchent les étiquettes et les défauts par
+//! action, réglables case par case (décision 43, `docs/securite.md`).
+//!
+//! Les étiquettes `private` / `untrusted` restent toujours calculées,
+//! montrées et auditées (module [`crate::labels`]) ; seuls leurs **effets**
+//! se règlent ici. Trois profils tout prêts placent le curseur contrôle ↔
+//! tranquillité :
+//!
+//! - **Strict** : plus de demandes, rien de privé ou de non fiable dans le
+//!   nuage ;
+//! - **Balanced** (défaut d'une installation neuve) : le comportement
+//!   historique de Hubio, case par case (règles 1 à 4 des étiquettes,
+//!   défauts de `policy.rs`, routage des modèles) ;
+//! - **Open** : tout permis, dans le nuage aussi. Ses cases **rouges**
+//!   (celles où un contenu piégé pourrait prendre la main) ne s'appliquent
+//!   qu'une fois levées par l'utilisateur (`lift_red`), avec confirmation.
+//!
+//! Changer une case fait passer en « Custom » (des `overrides` par-dessus le
+//! profil). Un agent ne change jamais ces réglages : seule l'interface de
+//! l'utilisateur appelle `set_safety`.
+
+use std::collections::BTreeMap;
+
+use hubio_manifest::Capability;
+use serde::{Deserialize, Serialize};
+
+use crate::policy::Decision;
+
+/// Un profil tout prêt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Profile {
+    Strict,
+    #[default]
+    Balanced,
+    Open,
+}
+
+impl Profile {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "strict" => Some(Self::Strict),
+            "balanced" => Some(Self::Balanced),
+            "open" => Some(Self::Open),
+            _ => None,
+        }
+    }
+}
+
+/// La valeur d'une case. Chaque case n'accepte que certaines valeurs
+/// ([`Cell::choices`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Choice {
+    Allow,
+    Ask,
+    Deny,
+    /// Modèle : dans le nuage, même avec cette étiquette.
+    Cloud,
+    /// Modèle : le local s'il existe, sinon le nuage.
+    LocalFirst,
+    /// Modèle : le local seulement ; sans modèle local, la carte « Send this
+    /// task to the cloud model » pour une tâche privée, un refus sinon.
+    LocalOnly,
+    /// Plafond de dépense atteint : le modèle local s'il existe, sinon arrêt.
+    SwitchToLocal,
+    /// Plafond de dépense atteint : arrêt.
+    Stop,
+    /// Mémoire vers le nuage : jamais.
+    No,
+    /// Mémoire vers le nuage : seulement ce que l'utilisateur a dit lui-même.
+    Said,
+    /// Mémoire vers le nuage : toute.
+    Yes,
+}
+
+impl Choice {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Choice::Allow => "allow",
+            Choice::Ask => "ask",
+            Choice::Deny => "deny",
+            Choice::Cloud => "cloud",
+            Choice::LocalFirst => "local_first",
+            Choice::LocalOnly => "local_only",
+            Choice::SwitchToLocal => "switch_to_local",
+            Choice::Stop => "stop",
+            Choice::No => "no",
+            Choice::Said => "said",
+            Choice::Yes => "yes",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::String(s.into())).ok()
+    }
+
+    /// La décision d'une case d'action.
+    pub fn decision(self) -> Decision {
+        match self {
+            Choice::Allow => Decision::Allow,
+            Choice::Ask => Decision::Ask,
+            _ => Decision::Deny,
+        }
+    }
+}
+
+macro_rules! cells {
+    ($( $v:ident = $id:literal ),* $(,)?) => {
+        /// Une case du tableau. L'identifiant (`untrusted.write`…) est celui
+        /// des `overrides`, de l'audit et des raisons affichées.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum Cell { $($v),* }
+
+        impl Cell {
+            pub const ALL: &'static [Cell] = &[$(Cell::$v),*];
+
+            pub fn id(self) -> &'static str {
+                match self { $(Cell::$v => $id),* }
+            }
+
+            pub fn parse(s: &str) -> Option<Self> {
+                match s { $($id => Some(Cell::$v),)* _ => None }
+            }
+        }
+    };
+}
+
+cells! {
+    // Ce que les agents font seuls (sans étiquette).
+    BaseWrite = "base.write",
+    BaseDelete = "base.delete",
+    BaseShell = "base.shell",
+    BaseDelegate = "base.delegate",
+    BaseApps = "base.apps",
+    BaseHubs = "base.hubs",
+    BaseAgents = "base.agents",
+    BaseNetwork = "base.network",
+    // Tâche qui a lu du contenu non fiable.
+    UntrustedWrite = "untrusted.write",
+    UntrustedShell = "untrusted.shell",
+    UntrustedDestructive = "untrusted.destructive",
+    UntrustedAgents = "untrusted.agents",
+    UntrustedNetwork = "untrusted.network",
+    UntrustedUndo = "untrusted.undo",
+    // Sorties de la machine d'une tâche privée.
+    PrivateNetwork = "private.network",
+    BothNetwork = "both.network",
+    // Où tourne le modèle.
+    ModelPrivate = "model.private",
+    ModelUntrusted = "model.untrusted",
+    ModelBoth = "model.both",
+    ModelSpendCap = "model.spend_cap",
+    // Mémoire (prend effet avec le lot M1).
+    MemoryCloud = "memory.cloud",
+}
+
+use Choice::*;
+
+impl Cell {
+    /// Les valeurs permises, de la plus sûre à la plus ouverte.
+    pub fn choices(self) -> &'static [Choice] {
+        match self {
+            Cell::ModelPrivate => &[LocalOnly, Cloud],
+            Cell::ModelUntrusted => &[LocalOnly, LocalFirst, Cloud],
+            Cell::ModelBoth => &[Deny, LocalOnly, Cloud],
+            Cell::ModelSpendCap => &[Stop, SwitchToLocal],
+            Cell::MemoryCloud => &[No, Said, Yes],
+            _ => &[Deny, Ask, Allow],
+        }
+    }
+
+    /// La valeur de chaque profil, rouges comprises pour Open.
+    pub fn profile_value(self, profile: Profile) -> Choice {
+        let [strict, balanced, open] = match self {
+            Cell::BaseWrite => [Ask, Ask, Allow],
+            Cell::BaseDelete => [Deny, Deny, Allow],
+            Cell::BaseShell => [Deny, Ask, Allow],
+            Cell::BaseDelegate => [Ask, Allow, Allow],
+            Cell::BaseApps => [Ask, Allow, Allow],
+            Cell::BaseHubs => [Ask, Ask, Allow],
+            Cell::BaseAgents => [Ask, Ask, Allow],
+            Cell::BaseNetwork => [Deny, Ask, Allow],
+            Cell::UntrustedWrite => [Ask, Ask, Allow],
+            Cell::UntrustedShell => [Deny, Ask, Allow],
+            Cell::UntrustedDestructive => [Deny, Deny, Allow],
+            Cell::UntrustedAgents => [Deny, Ask, Allow],
+            Cell::UntrustedNetwork => [Deny, Ask, Allow],
+            Cell::UntrustedUndo => [Ask, Ask, Allow],
+            Cell::PrivateNetwork => [Deny, Ask, Allow],
+            Cell::BothNetwork => [Deny, Deny, Allow],
+            Cell::ModelPrivate => [LocalOnly, LocalOnly, Cloud],
+            Cell::ModelUntrusted => [LocalOnly, LocalFirst, Cloud],
+            Cell::ModelBoth => [Deny, LocalOnly, Cloud],
+            Cell::ModelSpendCap => [Stop, SwitchToLocal, SwitchToLocal],
+            Cell::MemoryCloud => [No, Said, Yes],
+        };
+        match profile {
+            Profile::Strict => strict,
+            Profile::Balanced => balanced,
+            Profile::Open => open,
+        }
+    }
+
+    /// Une case qui relâche ce qu'un contenu non fiable peut faire : plus
+    /// ouverte que Balanced, elle est rouge (prise de contrôle possible).
+    fn red_capable(self) -> bool {
+        matches!(
+            self,
+            Cell::UntrustedWrite
+                | Cell::UntrustedShell
+                | Cell::UntrustedDestructive
+                | Cell::UntrustedAgents
+                | Cell::UntrustedNetwork
+                | Cell::BothNetwork
+        )
+    }
+
+    /// Ce qu'on risque, en une ligne, pour la confirmation d'une case rouge.
+    pub fn risk(self) -> &'static str {
+        match self {
+            Cell::UntrustedWrite => {
+                "Content you didn't write could make an agent change your files without asking."
+            }
+            Cell::UntrustedShell => {
+                "Content you didn't write could make an agent run commands without asking."
+            }
+            Cell::UntrustedDestructive => {
+                "Content you didn't write could make an agent delete things or start threads."
+            }
+            Cell::UntrustedAgents => {
+                "Content you didn't write could create agents or install components that stay."
+            }
+            Cell::UntrustedNetwork => "Content you didn't write could make an agent send data out.",
+            Cell::BothNetwork => {
+                "A task that read your private files and untrusted content could send them out."
+            }
+            Cell::ModelBoth => {
+                "Untrusted content would see your private files and could act on them."
+            }
+            _ => "",
+        }
+    }
+}
+
+/// Rang d'une valeur dans [`Cell::choices`] : plus grand = plus ouvert.
+fn openness(cell: Cell, choice: Choice) -> usize {
+    cell.choices()
+        .iter()
+        .position(|c| *c == choice)
+        .unwrap_or(0)
+}
+
+/// Couleur d'une case : rouge (prise de contrôle) ou ambre (vie privée).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Color {
+    Red,
+    Amber,
+}
+
+/// Les réglages de sécurité de l'utilisateur (`safety` de
+/// `<state>/settings.json`, ou `[safety]` de `policy.toml`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Safety {
+    pub profile: Profile,
+    /// Open : les cases rouges du profil s'appliquent (confirmé par
+    /// l'utilisateur). Sinon elles gardent la valeur de Balanced.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lift_red: bool,
+    /// Les cases changées à la main, par identifiant (`Custom`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: BTreeMap<String, Choice>,
+}
+
+impl Safety {
+    /// Vérifie les identifiants et les valeurs des `overrides`.
+    pub fn check(&self) -> anyhow::Result<()> {
+        for (id, choice) in &self.overrides {
+            let cell = Cell::parse(id).ok_or_else(|| anyhow::anyhow!("unknown setting “{id}”"))?;
+            anyhow::ensure!(
+                cell.choices().contains(choice),
+                "“{}” is not a value for {id}",
+                choice.as_str()
+            );
+        }
+        Ok(())
+    }
+
+    /// La valeur du profil pour une case, avant les `overrides`.
+    pub fn profile_value(&self, cell: Cell) -> Choice {
+        let value = cell.profile_value(self.profile);
+        if cell.red_capable()
+            && !self.lift_red
+            && openness(cell, value) > openness(cell, cell.profile_value(Profile::Balanced))
+        {
+            cell.profile_value(Profile::Balanced)
+        } else {
+            value
+        }
+    }
+
+    /// La valeur effective d'une case.
+    pub fn get(&self, cell: Cell) -> Choice {
+        self.overrides
+            .get(cell.id())
+            .copied()
+            .filter(|c| cell.choices().contains(c))
+            .unwrap_or_else(|| self.profile_value(cell))
+    }
+
+    pub fn decision(&self, cell: Cell) -> Decision {
+        self.get(cell).decision()
+    }
+
+    pub fn is_custom(&self) -> bool {
+        self.overrides
+            .iter()
+            .any(|(id, c)| Cell::parse(id).is_some_and(|cell| self.profile_value(cell) != *c))
+    }
+
+    /// Une sortie d'une tâche non fiable est-elle permise sans demande ?
+    fn untrusted_exit_open(&self) -> bool {
+        [
+            Cell::UntrustedWrite,
+            Cell::UntrustedShell,
+            Cell::UntrustedDestructive,
+            Cell::UntrustedAgents,
+            Cell::UntrustedNetwork,
+            Cell::BothNetwork,
+        ]
+        .iter()
+        .any(|c| self.get(*c) == Allow)
+    }
+
+    pub fn color(&self, cell: Cell) -> Option<Color> {
+        let value = self.get(cell);
+        let balanced = cell.profile_value(Profile::Balanced);
+        if cell.red_capable() {
+            return (openness(cell, value) > openness(cell, balanced)).then_some(Color::Red);
+        }
+        match (cell, value) {
+            // Une tâche privée qui a lu du non fiable, dans le nuage : la vie
+            // privée seulement, tant qu'aucune sortie d'une tâche non fiable
+            // n'est ouverte ; sinon le contenu piégé voit tes données et agit.
+            (Cell::ModelBoth, Cloud) if self.untrusted_exit_open() => Some(Color::Red),
+            (Cell::ModelBoth | Cell::ModelPrivate, Cloud)
+            | (Cell::MemoryCloud, Yes)
+            | (Cell::PrivateNetwork, Allow) => Some(Color::Amber),
+            _ => None,
+        }
+    }
+
+    /// Les cases rouges de ces réglages.
+    pub fn red(&self) -> Vec<Cell> {
+        Cell::ALL
+            .iter()
+            .copied()
+            .filter(|c| self.color(*c) == Some(Color::Red))
+            .collect()
+    }
+
+    /// Les cases qui deviendraient rouges si l'utilisateur levait les
+    /// rouges du profil (Open).
+    pub fn red_candidates(&self) -> Vec<Cell> {
+        let lifted = Safety {
+            lift_red: true,
+            ..self.clone()
+        };
+        let now = self.red();
+        lifted
+            .red()
+            .into_iter()
+            .filter(|c| !now.contains(c))
+            .collect()
+    }
+
+    /// La raison affichée d'une décision prise par une case.
+    pub fn cite(cell: Cell) -> String {
+        format!("Settings › Safety › {}", cell.id())
+    }
+}
+
+/// Les cases de base : ce que les agents font sans étiquette. `None` : le
+/// défaut fixe de [`crate::policy::default_for`] s'applique.
+pub fn base_cell(capability: &Capability) -> Option<Cell> {
+    let (kind, action) = (capability.kind(), capability.action());
+    let read = matches!(action, "read" | "list" | "open");
+    match kind {
+        "agent" => Some(Cell::BaseAgents),
+        "component" if action != "list" => Some(Cell::BaseAgents),
+        "hub" if matches!(action, "create" | "update" | "attach") => Some(Cell::BaseHubs),
+        "task" if action == "delegate" => Some(Cell::BaseDelegate),
+        "app" if action == "create" => Some(Cell::BaseApps),
+        "shell" => Some(Cell::BaseShell),
+        "net" if !read => Some(Cell::BaseNetwork),
+        "fs" if action == "delete" => Some(Cell::BaseDelete),
+        "fs" if !read && action != "exec" => Some(Cell::BaseWrite),
+        _ => None,
+    }
+}
+
+/// La case qui durcit une action d'une tâche non fiable (hors sorties de la
+/// machine et lectures).
+pub fn untrusted_cell(capability: &Capability) -> Cell {
+    let (kind, action) = (capability.kind(), capability.action());
+    if matches!(action, "delete" | "exec" | "delegate") {
+        Cell::UntrustedDestructive
+    } else if kind == "shell" {
+        Cell::UntrustedShell
+    } else if matches!(kind, "agent" | "component") {
+        Cell::UntrustedAgents
+    } else if kind == "task" && action == "undo" {
+        Cell::UntrustedUndo
+    } else if kind == "net" {
+        Cell::UntrustedNetwork
+    } else {
+        Cell::UntrustedWrite
+    }
+}
+
+/// Ce que l'interface affiche : chaque case, sa valeur, celle du profil,
+/// celle de Balanced, ses choix et sa couleur.
+pub fn describe(safety: &Safety) -> serde_json::Value {
+    let cells: Vec<_> = Cell::ALL
+        .iter()
+        .map(|c| {
+            serde_json::json!({
+                "id": c.id(),
+                "value": safety.get(*c),
+                "profile_value": safety.profile_value(*c),
+                "balanced": c.profile_value(Profile::Balanced),
+                "choices": c.choices(),
+                "color": safety.color(*c),
+                "risk": (!c.risk().is_empty()).then(|| c.risk()),
+            })
+        })
+        .collect();
+    let candidates: Vec<_> = safety
+        .red_candidates()
+        .iter()
+        .map(|c| serde_json::json!({"id": c.id(), "risk": c.risk()}))
+        .collect();
+    serde_json::json!({
+        "profile": safety.profile,
+        "custom": safety.is_custom(),
+        "lift_red": safety.lift_red,
+        "overrides": safety.overrides,
+        "cells": cells,
+        "red_candidates": candidates,
+    })
+}
+
+/// Une demande de changement (`set_safety`), avant validation.
+#[derive(Debug, Clone, Default)]
+pub struct Change {
+    pub profile: Option<String>,
+    pub lift_red: Option<bool>,
+    /// `None` retire la case des `overrides` (retour à la valeur du profil).
+    pub overrides: BTreeMap<String, Option<String>>,
+}
+
+impl Change {
+    /// Les réglages après ce changement. Choisir un profil efface les cases
+    /// changées à la main ; `lift_red` repart de non, sauf s'il est donné.
+    pub fn apply(&self, current: &Safety) -> anyhow::Result<Safety> {
+        let mut next = current.clone();
+        if let Some(profile) = &self.profile {
+            next.profile = Profile::parse(profile)
+                .ok_or_else(|| anyhow::anyhow!("unknown profile “{profile}”"))?;
+            next.overrides.clear();
+            next.lift_red = false;
+        }
+        if let Some(lift) = self.lift_red {
+            next.lift_red = lift;
+        }
+        for (id, value) in &self.overrides {
+            let cell = Cell::parse(id).ok_or_else(|| anyhow::anyhow!("unknown setting “{id}”"))?;
+            match value {
+                None => {
+                    next.overrides.remove(id);
+                }
+                Some(v) => {
+                    let choice = Choice::parse(v)
+                        .filter(|c| cell.choices().contains(c))
+                        .ok_or_else(|| anyhow::anyhow!("“{v}” is not a value for {id}"))?;
+                    if choice == next.profile_value(cell) {
+                        next.overrides.remove(id);
+                    } else {
+                        next.overrides.insert(id.clone(), choice);
+                    }
+                }
+            }
+        }
+        // Une case laissée à la valeur du profil n'est plus une exception.
+        let base = Safety {
+            overrides: BTreeMap::new(),
+            ..next.clone()
+        };
+        next.overrides
+            .retain(|id, c| Cell::parse(id).is_some_and(|cell| base.profile_value(cell) != *c));
+        Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cap(s: &str) -> Capability {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn balanced_base_cells_match_the_fixed_defaults() {
+        let safety = Safety::default();
+        for c in [
+            "fs:~/Documents:write",
+            "fs:~/Documents:move",
+            "fs:~/Documents:delete",
+            "shell:sandbox:run",
+            "task:*:delegate",
+            "app:*:create",
+            "hub:new:create",
+            "hub:*:update",
+            "hub:*:attach",
+            "agent:new:create",
+            "agent:*:delete",
+            "component:x:install",
+            "net:example.org:send",
+        ] {
+            let c = cap(c);
+            let cell = base_cell(&c).expect("a base cell");
+            assert_eq!(safety.decision(cell), crate::policy::default_for(&c), "{c}");
+        }
+        for c in ["fs:~/Documents:read", "model:local:invoke", "tool:*:invoke"] {
+            assert_eq!(base_cell(&cap(c)), None, "{c}");
+        }
+    }
+
+    #[test]
+    fn open_keeps_red_cells_safe_until_lifted() {
+        let open = Safety {
+            profile: Profile::Open,
+            ..Safety::default()
+        };
+        assert_eq!(open.get(Cell::BaseWrite), Allow);
+        assert_eq!(open.get(Cell::UntrustedWrite), Ask);
+        assert_eq!(open.get(Cell::BothNetwork), Deny);
+        assert_eq!(open.get(Cell::ModelBoth), Cloud);
+        assert_eq!(open.color(Cell::ModelBoth), Some(Color::Amber));
+        assert!(open.red().is_empty());
+        assert!(open.red_candidates().contains(&Cell::UntrustedDestructive));
+        assert!(open.red_candidates().contains(&Cell::ModelBoth));
+
+        let lifted = Safety {
+            lift_red: true,
+            ..open
+        };
+        assert_eq!(lifted.get(Cell::UntrustedDestructive), Allow);
+        assert_eq!(lifted.color(Cell::ModelBoth), Some(Color::Red));
+        assert!(lifted.red_candidates().is_empty());
+    }
+
+    #[test]
+    fn choosing_a_profile_clears_overrides_and_values_equal_to_the_profile_vanish() {
+        let mut change = Change::default();
+        change
+            .overrides
+            .insert("base.write".into(), Some("allow".into()));
+        let custom = change.apply(&Safety::default()).unwrap();
+        assert!(custom.is_custom());
+        assert_eq!(custom.get(Cell::BaseWrite), Allow);
+
+        let mut back = Change::default();
+        back.overrides
+            .insert("base.write".into(), Some("ask".into()));
+        assert!(!back.apply(&custom).unwrap().is_custom());
+
+        let profile = Change {
+            profile: Some("strict".into()),
+            ..Change::default()
+        };
+        let strict = profile.apply(&custom).unwrap();
+        assert!(strict.overrides.is_empty());
+        assert_eq!(strict.get(Cell::BaseShell), Deny);
+    }
+
+    #[test]
+    fn bad_settings_are_refused() {
+        let mut change = Change::default();
+        change
+            .overrides
+            .insert("model.private".into(), Some("allow".into()));
+        assert!(change.apply(&Safety::default()).is_err());
+        let mut change = Change::default();
+        change.overrides.insert("nope".into(), Some("allow".into()));
+        assert!(change.apply(&Safety::default()).is_err());
+        assert!(
+            Change {
+                profile: Some("yolo".into()),
+                ..Change::default()
+            }
+            .apply(&Safety::default())
+            .is_err()
+        );
+    }
+}

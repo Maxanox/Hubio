@@ -6,6 +6,7 @@
 	// relaie la clé à hubio-modeld, seul à la conserver. La page ne relit
 	// jamais la clé : seulement ses 4 derniers caractères.
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { core, type AuditEntry, type CloudProvider, type Limits, type ModelPreferences, type Settings } from '#lib';
 	import PageBar from '#lib/components/PageBar.svelte';
@@ -23,9 +24,11 @@
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import { reduireMouvement } from '#lib/mouvement.js';
+	import SafetySettings from '#lib/components/SafetySettings.svelte';
 
 	const SECTIONS = [
 		['modeles', 'Models', CpuIcon],
+		['securite', 'Safety', ShieldCheckIcon],
 		['limites', 'Limits', GaugeIcon],
 		['audit', 'Audit log', ScrollTextIcon],
 		['confidentialite', 'Privacy', LockIcon],
@@ -33,7 +36,14 @@
 		['apropos', 'About', InfoIcon]
 	] as const;
 
-	let section: (typeof SECTIONS)[number][0] = $state('modeles');
+	// ?section=securite&cell=untrusted.write : ouvert depuis une carte d'accord.
+	// Le routeur est en mode hash (#/settings?section=…) dans le shell.
+	const params = page.url.hash.startsWith('#/')
+		? new URL(page.url.hash.slice(1), 'http://hubio').searchParams
+		: page.url.searchParams;
+	const voulue = SECTIONS.find(([id]) => id === params.get('section'))?.[0];
+	let section: (typeof SECTIONS)[number][0] = $state(voulue ?? 'modeles');
+	const caseVisee = params.get('cell') ?? '';
 	let settings = $state<Settings | null>(null);
 	let version = $state('');
 	let erreur = $state('');
@@ -476,6 +486,8 @@
 					{:else if !erreur}
 						<p class="hb-hint">Loading…</p>
 					{/if}
+				{:else if section === 'securite'}
+					<SafetySettings focus={caseVisee} />
 				{:else if section === 'limites'}
 					<header>
 						<h1 class="hb-title">Limits</h1>

@@ -544,6 +544,16 @@ avant le prototype ».
     un hub où il a rangé quelque chose, une app réécrite depuis restent en
     place, et le résultat dit à l'agent ce qui ne l'a pas été. Voir
     `docs/etiquettes.md`, « Annuler ».
+43. **La sécurité se règle finement : étiquettes fixes, effets réglables.**
+    Demande de Maxence (14 décembre 2026) : un curseur contrôle ↔
+    tranquillité, et tout réglable. Les étiquettes restent toujours
+    calculées, montrées et auditées ; ce qu'elles déclenchent (règles 1 à 4,
+    routage du modèle) et les défauts par genre d'action deviennent des
+    cases de Settings › Safety. Profils Strict, Balanced (défaut, le
+    comportement d'avant) et Open (tout permis, dans le nuage aussi) ; une
+    case rouge (un contenu non fiable pourrait prendre la main) ne s'applique
+    qu'après une confirmation, même en Open (Maxence : « oui ok ça
+    demande »). Aucun agent ne change ces réglages. Voir `docs/securite.md`.
 
 ## Choix faits en posant le squelette
 

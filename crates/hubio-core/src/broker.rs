@@ -902,23 +902,43 @@ impl Core {
                 reason: "planned in the approved plan".into(),
             };
         }
+        let safety = &policy.safety;
+        let full = crate::labels::harden(
+            t.labels,
+            t.untrusted_from.as_deref(),
+            capability,
+            verdict.clone(),
+            safety,
+        );
+        if !t.labels.untrusted || full.decision == Decision::Allow {
+            return full;
+        }
+        // Le plan lève ce que le contenu non fiable ferait demander (la case
+        // est à « ask » : l'utilisateur a vu l'appel exact) ; jamais un refus
+        // réglé par l'utilisateur, ni les sorties de la machine (règles 1
+        // et 4), ni une case du modèle. La règle 3 (supprimer, exécuter,
+        // déléguer) ne cède que pour un plan approuvé avant le contenu non
+        // fiable (règle 5).
         let untrusted = Labels {
             private: false,
             untrusted: true,
         };
-        let verdict = crate::labels::harden(t.labels.minus(untrusted), None, capability, verdict);
-        if t.labels.untrusted
-            && !plan.before_untrusted
-            && matches!(capability.action(), "delete" | "exec" | "delegate")
-        {
-            return crate::labels::harden(
-                untrusted,
-                t.untrusted_from.as_deref(),
-                capability,
-                verdict,
-            );
+        let without =
+            crate::labels::harden(t.labels.minus(untrusted), None, capability, verdict, safety);
+        let external = capability.kind() == "net"
+            || (capability.kind() == "model" && capability.scope() != "local");
+        if external || without.decision != Decision::Allow {
+            return full;
         }
-        verdict
+        let cell = crate::safety::untrusted_cell(capability);
+        let lifted = match safety.get(cell) {
+            crate::safety::Choice::Ask => true,
+            crate::safety::Choice::Deny => {
+                cell == crate::safety::Cell::UntrustedDestructive && plan.before_untrusted
+            }
+            _ => false,
+        };
+        if lifted { without } else { full }
     }
 
     /// Défait les écritures d'une tâche, de la plus récente à la plus
@@ -3330,6 +3350,45 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         walk(root, root, &mut out);
         out.sort();
         out
+    }
+
+    /// Settings › Safety : un plan approuvé lève ce que le contenu non
+    /// fiable ferait demander, jamais un refus réglé par l'utilisateur.
+    #[test]
+    fn an_approved_plan_never_lifts_a_safety_deny() {
+        let f = fixture();
+        let mut core = open(&f);
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "set_safety", "params": {"overrides": {"untrusted.write": "deny"}}}),
+        );
+        let task = new_task(&mut core);
+        call_tool(
+            &mut core,
+            task,
+            "1.list",
+            "fs_list",
+            json!({"dir": "~/Downloads"}),
+        );
+        let step = json!({"from": "~/Downloads/a.pdf", "to_dir": "~/Documents/PDF"});
+        let plan = json!({"summary": "Ranger", "steps": [{"tool": "fs_move", "arguments": step}]});
+        let pending = call_tool(&mut core, task, "2.plan", "plan_propose", plan.clone());
+        if pending["status"] == "pending" {
+            run(
+                &mut core,
+                &Peer::User,
+                json!({"method": "resolve", "params": {"request": pending["request"], "approve": true}}),
+            );
+            call_tool(&mut core, task, "2.plan", "plan_propose", plan);
+        }
+        let r = call_tool(&mut core, task, "3.move", "fs_move", step);
+        assert_eq!(r["status"], "denied", "{r}");
+        assert!(
+            r["reason"].as_str().unwrap().contains("untrusted.write"),
+            "{r}"
+        );
+        assert!(f.home.join("Downloads/a.pdf").exists());
     }
 
     #[test]

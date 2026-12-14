@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 
 use crate::core::{Core, Step};
 use crate::protocol::Response;
+use crate::safety::{Cell, Safety};
 
 /// Le fichier `<state>/settings.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +45,9 @@ pub struct Settings {
     /// Absent : `hubiod --retention-days` (30 jours par défaut).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history: Option<History>,
+    /// Absent : `[safety]` de `policy.toml` (Balanced par défaut).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub safety: Option<Safety>,
 }
 
 impl Settings {
@@ -132,6 +136,13 @@ impl Core {
         if let Some(history) = settings.history {
             self.history = history;
         }
+        if let Some(safety) = settings.safety {
+            match safety.check() {
+                Ok(()) => self.policy.safety = safety,
+                Err(e) => eprintln!("hubiod: safety settings ignored: {e}"),
+            }
+        }
+        self.policy.sync_private_local();
         self.settings_path = Some(path);
         Ok(())
     }
@@ -180,6 +191,21 @@ impl Core {
             );
         }
         if let Some(models) = models {
+            // « Keep private tasks on this machine » est la case
+            // model.private de Settings › Safety.
+            if models.private_local != self.policy.models.private_local {
+                let value = if models.private_local {
+                    "local_only"
+                } else {
+                    "cloud"
+                };
+                let change = crate::safety::Change {
+                    overrides: [(Cell::ModelPrivate.id().to_owned(), Some(value.to_owned()))]
+                        .into(),
+                    ..Default::default()
+                };
+                self.change_safety(actor, &change)?;
+            }
             if let Some(path) = &self.settings_path {
                 let mut settings = Settings::load_or_default(path);
                 settings.models = Some(models);
@@ -187,6 +213,7 @@ impl Core {
             }
             let before = self.policy.models;
             self.policy.models = models;
+            self.policy.sync_private_local();
             if before != models {
                 self.audit(
                     actor,
@@ -247,6 +274,77 @@ impl Core {
                 .expect("socket vérifiée plus haut"),
             None => self.get_settings(),
         })
+    }
+
+    pub(crate) fn get_safety(&self) -> Response {
+        Response::ok(crate::safety::describe(&self.policy.safety))
+    }
+
+    /// Change Settings › Safety (interface de l'utilisateur seulement). Une
+    /// case qui deviendrait rouge demande `confirm_red` : sinon rien ne
+    /// change et la réponse dit lesquelles, avec leur risque.
+    pub(crate) fn set_safety(
+        &mut self,
+        actor: &str,
+        change: &crate::safety::Change,
+        confirm_red: bool,
+    ) -> anyhow::Result<Response> {
+        let next = change.apply(&self.policy.safety)?;
+        let before = self.policy.safety.red();
+        let new_red: Vec<Cell> = next
+            .red()
+            .into_iter()
+            .filter(|c| !before.contains(c))
+            .collect();
+        if !new_red.is_empty() && !confirm_red {
+            let cells: Vec<_> = new_red
+                .iter()
+                .map(|c| json!({"id": c.id(), "risk": c.risk()}))
+                .collect();
+            return Ok(Response::ok(json!({"needs_confirmation": cells})));
+        }
+        self.change_safety(actor, change)?;
+        Ok(self.get_safety())
+    }
+
+    /// Applique, enregistre et audite un changement de Settings › Safety
+    /// (une ligne d'audit par case changée).
+    fn change_safety(&mut self, actor: &str, change: &crate::safety::Change) -> anyhow::Result<()> {
+        let before = self.policy.safety.clone();
+        let next = change.apply(&before)?;
+        if next == before {
+            return Ok(());
+        }
+        self.policy.safety = next.clone();
+        // L'ancien réglage suit la case (et non l'inverse : il vient de changer).
+        self.policy.models.private_local =
+            next.get(Cell::ModelPrivate) == crate::safety::Choice::LocalOnly;
+        if let Some(path) = &self.settings_path {
+            let mut settings = Settings::load_or_default(path);
+            settings.safety = Some(next.clone());
+            // Que l'ancien `private_local` ne remette pas la case au
+            // prochain démarrage.
+            if let Some(models) = settings.models.as_mut() {
+                models.private_local = self.policy.models.private_local;
+            }
+            settings.save(path)?;
+        }
+        if before.profile != next.profile || before.lift_red != next.lift_red {
+            self.audit(
+                actor,
+                json!({"type": "safety_profile_changed", "profile": next.profile, "lift_red": next.lift_red, "before": before.profile, "before_lift_red": before.lift_red}),
+            )?;
+        }
+        for cell in Cell::ALL {
+            let (old, new) = (before.get(*cell), next.get(*cell));
+            if old != new {
+                self.audit(
+                    actor,
+                    json!({"type": "safety_changed", "setting": cell.id(), "value": new, "before": old, "red": next.color(*cell) == Some(crate::safety::Color::Red)}),
+                )?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn test_cloud(&self) -> anyhow::Result<Step> {
@@ -310,6 +408,96 @@ mod tests {
     use crate::policy::Policy;
     use crate::protocol::Request;
     use hubio_protocol::model::{ApiKey, Location};
+
+    fn safety(core: &mut Core, params: serde_json::Value) -> serde_json::Value {
+        let request: Request =
+            serde_json::from_value(json!({"method": "set_safety", "params": params})).unwrap();
+        let r = core.handle(request);
+        assert!(r.ok, "{r:?}");
+        r.result.unwrap()
+    }
+
+    #[test]
+    fn safety_is_saved_audited_and_red_needs_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.open_settings(&path).unwrap();
+
+        // Une case rouge : rien ne change sans confirmation.
+        let r = safety(
+            &mut core,
+            json!({"overrides": {"untrusted.destructive": "allow"}}),
+        );
+        assert_eq!(
+            r["needs_confirmation"][0]["id"], "untrusted.destructive",
+            "{r}"
+        );
+        assert_eq!(core.policy.safety, Safety::default());
+        let r = safety(
+            &mut core,
+            json!({"overrides": {"untrusted.destructive": "allow"}, "confirm_red": true}),
+        );
+        assert_eq!(r["custom"], true, "{r}");
+        let cell = r["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == "untrusted.destructive")
+            .unwrap()
+            .clone();
+        assert_eq!(cell["value"], "allow");
+        assert_eq!(cell["color"], "red");
+
+        // Une case plus stricte, sans confirmation ; gardée au redémarrage.
+        safety(&mut core, json!({"overrides": {"base.apps": "ask"}}));
+        let mut again = Core::new(Policy::default(), AuditLog::in_memory());
+        again.open_settings(&path).unwrap();
+        assert_eq!(again.policy.safety, core.policy.safety);
+        assert_eq!(
+            again.policy.safety.get(Cell::BaseApps),
+            crate::safety::Choice::Ask
+        );
+    }
+
+    #[test]
+    fn private_local_and_the_model_private_cell_agree() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.open_settings(&path).unwrap();
+        let prefs = ModelPreferences {
+            prefer: Location::Cloud,
+            local: true,
+            private_local: false,
+        };
+        let r = core.handle(Request::SetSettings {
+            models: Some(prefs),
+            interface: None,
+            cloud: None,
+            limits: None,
+            history: None,
+        });
+        assert!(r.ok, "{r:?}");
+        assert_eq!(
+            core.policy.safety.get(Cell::ModelPrivate),
+            crate::safety::Choice::Cloud
+        );
+        // Remis par Settings › Safety : l'ancien réglage suit, et ne remet
+        // pas la case au redémarrage.
+        safety(
+            &mut core,
+            json!({"overrides": {"model.private": "local_only"}}),
+        );
+        assert!(core.policy.models.private_local);
+        let mut again = Core::new(Policy::default(), AuditLog::in_memory());
+        again.open_settings(&path).unwrap();
+        assert!(again.policy.models.private_local);
+        assert_eq!(
+            again.policy.safety.get(Cell::ModelPrivate),
+            crate::safety::Choice::LocalOnly
+        );
+    }
 
     #[test]
     fn preferences_are_saved_and_reloaded() {

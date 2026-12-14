@@ -2,7 +2,8 @@
 	// Les demandes d'accord : ce qu'un agent ne peut pas faire sans toi. Une
 	// carte par demande, comme sur l'accueil : la raison, le détail, puis les
 	// réponses possibles.
-	import { core, type PendingRequest } from '#lib';
+	import { resolve as chemin } from '$app/paths';
+	import { core, safetyCell, type PendingRequest } from '#lib';
 	import { ink } from '#lib/palette.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -47,6 +48,11 @@
 		<article class="hb-card carte">
 			<p class="hb-hint">{agentName(p.component) ?? p.component} asks for your approval</p>
 			<p class="raison">{p.reason}</p>
+			{#if safetyCell(p.why)}
+				<a class="hb-hint reglage" href={chemin('/settings') + '?section=securite&cell=' + safetyCell(p.why)}
+					>Asked because of Settings › Safety. Change this rule</a
+				>
+			{/if}
 			{#if p.labels?.untrusted}
 				<p class="hb-error">
 					Careful: this task read untrusted content ({p.untrusted_from ?? '?'}). Check that the

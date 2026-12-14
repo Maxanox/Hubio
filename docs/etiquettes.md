@@ -62,6 +62,9 @@ l'étiquette.
 
 Appliquées après la politique ordinaire (manifeste, autorisations « pour
 cette tâche », règles, défauts). Elles ne peuvent que durcir un verdict.
+Leurs effets se règlent dans Settings › Safety (décision 43,
+[securite.md](securite.md)) ; le tableau ci-dessous est le profil Balanced,
+celui d'une installation neuve.
 
 | # | Condition | Effet |
 |---|---|---|
@@ -137,7 +140,9 @@ L'agent demande un palier, jamais un lieu. Le cœur choisit le lieu :
 | Tâche `private`, réglage « Keep private tasks on this machine » désactivé (`private_local = false`) | comme une tâche non privée (le reste des étiquettes s'applique) |
 
 `private_local` (page Réglages, ou `[models]` dans `policy.toml`) est activé par
-défaut. Désactivé, le contenu des fichiers personnels peut partir chez le
+défaut. C'est la case `model.private` de Settings › Safety ; les cases
+`model.untrusted`, `model.both` et `model.spend_cap` règlent les autres lignes
+de ce tableau (voir [securite.md](securite.md)). Désactivé, le contenu des fichiers personnels peut partir chez le
 fournisseur dans le nuage : c'est le choix de l'utilisateur, pas d'un agent.
 
 Le lieu est fixé au premier appel et ne change que du nuage vers le local.

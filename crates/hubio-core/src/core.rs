@@ -1425,6 +1425,24 @@ impl Core {
                 return self.invoke_model(&component, request);
             }
             Request::GetSettings => return Ok(self.get_settings()),
+            Request::GetSafety => return Ok(Step::Reply(self.get_safety())),
+            Request::SetSafety {
+                profile,
+                lift_red,
+                overrides,
+                confirm_red,
+            } => {
+                let change = crate::safety::Change {
+                    profile,
+                    lift_red,
+                    overrides,
+                };
+                return Ok(Step::Reply(self.set_safety(
+                    Self::actor(peer),
+                    &change,
+                    confirm_red,
+                )?));
+            }
             Request::StoreRefresh => return self.store_refresh(peer),
             Request::StoreInstall { id } => return self.store_install(peer, &id),
             Request::SetSettings {
@@ -1501,11 +1519,19 @@ impl Core {
                 }
                 Response::ok(state)
             }
+            // `why` : la raison du cœur (la règle ou la case de Settings ›
+            // Safety qui a fait demander), pour que la carte y renvoie.
             Request::ListPending => Response::ok(
                 self.requests
                     .values()
-                    .filter(|(_, s)| matches!(s, RequestState::Pending { .. }))
-                    .map(|(p, _)| p)
+                    .filter_map(|(p, s)| match s {
+                        RequestState::Pending { reason, .. } => {
+                            let mut v = serde_json::to_value(p).unwrap_or_default();
+                            v["why"] = json!(reason);
+                            Some(v)
+                        }
+                        _ => None,
+                    })
                     .collect::<Vec<_>>(),
             ),
             Request::Resolve {
@@ -1733,7 +1759,13 @@ impl Core {
         capability: &Capability,
     ) -> Verdict {
         let verdict = Self::evaluate_unlabeled(policy, manifest, t, capability);
-        labels::harden(t.labels, t.untrusted_from.as_deref(), capability, verdict)
+        labels::harden(
+            t.labels,
+            t.untrusted_from.as_deref(),
+            capability,
+            verdict,
+            &policy.safety,
+        )
     }
 
     /// Politique ordinaire et autorisations « pour cette tâche », sans les

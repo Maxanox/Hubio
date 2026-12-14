@@ -99,6 +99,8 @@ export interface PendingRequest {
   /** Étiquettes de la tâche au moment de la demande. */
   labels: Labels;
   untrusted_from?: string;
+  /** La raison du cœur : la règle ou la case de Settings › Safety qui fait demander. */
+  why?: string;
   /** Pour un appel d'outil : l'outil et ses arguments (un plan pour plan_propose). */
   tool?: string;
   arguments?: Record<string, unknown>;
@@ -438,6 +440,46 @@ export interface CloudUpdate {
   forget_key?: boolean;
 }
 
+/** La case de Settings › Safety citée dans une raison du cœur, s'il y en a une. */
+export function safetyCell(why: string | undefined): string | null {
+  return why?.match(/Settings › Safety › ([a-z_]+\.[a-z_]+)/)?.[1] ?? null;
+}
+
+export type SafetyProfile = "strict" | "balanced" | "open";
+export type SafetyChoice =
+  | "allow"
+  | "ask"
+  | "deny"
+  | "cloud"
+  | "local_first"
+  | "local_only"
+  | "switch_to_local"
+  | "stop"
+  | "no"
+  | "said"
+  | "yes";
+export interface SafetyRisk {
+  id: string;
+  risk: string;
+}
+export interface SafetyCell {
+  id: string;
+  value: SafetyChoice;
+  profile_value: SafetyChoice;
+  balanced: SafetyChoice;
+  choices: SafetyChoice[];
+  color: "red" | "amber" | null;
+  risk: string | null;
+}
+export interface SafetyView {
+  profile: SafetyProfile;
+  custom: boolean;
+  lift_red: boolean;
+  overrides: Record<string, SafetyChoice>;
+  cells: SafetyCell[];
+  red_candidates: SafetyRisk[];
+}
+
 async function call<T>(method: string, params?: unknown): Promise<T> {
   const query =
     params === undefined
@@ -636,6 +678,15 @@ export const core = {
       if (change.cloud?.api_key) performance.clearResourceTimings?.();
     }
   },
+  /** Settings › Safety (crates/hubio-core/src/safety.rs) : profil et cases. */
+  getSafety: () => call<SafetyView>("get_safety"),
+  /** Une réponse avec `needs_confirmation` : rien n'a changé, il faut confirmer les cases rouges. */
+  setSafety: (change: {
+    profile?: SafetyProfile;
+    lift_red?: boolean;
+    overrides?: Record<string, SafetyChoice | null>;
+    confirm_red?: boolean;
+  }) => call<SafetyView | { needs_confirmation: SafetyRisk[] }>("set_safety", change),
   /** Cherche dans le texte des conversations (index du cœur, crates/hubio-core/src/index.rs). */
   search: (query: string, limit = 8) => call<SearchHit[]>("search", { query, limit }),
   /** Cherche dans tout l'OS : le catalogue du cœur et le texte des conversations. */

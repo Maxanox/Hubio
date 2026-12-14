@@ -36,6 +36,7 @@ use crate::journal::blob_ref;
 use crate::labels;
 use crate::policy::Decision;
 use crate::protocol::{Labels, RequestState, Response, TaskEvent, TaskId};
+use crate::safety::{Cell, Choice};
 
 /// Délai d'un appel de modèle par défaut.
 pub const DEFAULT_TIMEOUT_MS: u32 = 120_000;
@@ -310,6 +311,7 @@ impl Core {
         let location = match labels::route(
             task_labels,
             self.policy.models,
+            &self.policy.safety,
             cloud_allowed,
             t.model_location,
         ) {
@@ -321,7 +323,11 @@ impl Core {
                 if (t.cloud_consent.is_none() || reask)
                     && cloud_allowed
                     && !self.policy.models.local
-                    && t.labels.private =>
+                    && t.labels.private
+                    // Settings › Safety › model.both à « deny » : une tâche
+                    // privée qui a lu du non fiable ne part jamais, sans carte.
+                    && !(t.labels.untrusted
+                        && self.policy.safety.get(Cell::ModelBoth) == Choice::Deny) =>
             {
                 return self.ask_cloud_consent(component, task, &op);
             }
@@ -343,13 +349,14 @@ impl Core {
         let mut capability: Capability = format!("model:{}:invoke", location.as_str()).parse()?;
         // Les étiquettes durcissent l'appel ; « privé » ne compte pas si
         // l'utilisateur laisse les tâches privées aller dans le nuage.
-        let model_labels = labels::for_models(task_labels, self.policy.models);
+        let model_labels = labels::for_models(task_labels, &self.policy.safety);
         let evaluate = |capability: &Capability| {
             labels::harden(
                 model_labels,
                 t.untrusted_from.as_deref(),
                 capability,
                 Self::evaluate_unlabeled(&self.policy, manifest, t, capability),
+                &self.policy.safety,
             )
         };
         let mut verdict = evaluate(&capability);
@@ -377,6 +384,7 @@ impl Core {
             && verdict.decision == Decision::Ask
             && model_labels.untrusted
             && !model_labels.private
+            && self.policy.safety.get(Cell::ModelUntrusted) == Choice::LocalFirst
             && Self::evaluate_unlabeled(&self.policy, manifest, t, &capability).decision
                 == Decision::Allow
         {
@@ -390,7 +398,8 @@ impl Core {
         {
             let local: Capability = "model:local:invoke".parse()?;
             let local_verdict = evaluate(&local);
-            if self.policy.models.local && local_verdict.decision == Decision::Allow {
+            let switch = self.policy.safety.get(Cell::ModelSpendCap) == Choice::SwitchToLocal;
+            if switch && self.policy.models.local && local_verdict.decision == Decision::Allow {
                 location = Location::Local;
                 capability = local;
                 verdict = local_verdict;
