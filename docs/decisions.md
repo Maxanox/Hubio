@@ -560,6 +560,20 @@ avant le prototype ».
     aussi par `changes_undo`. `home_get` ne donne pas ce que l'utilisateur
     ouvre (`recent_uses` reste à lui) : les habitudes attendent la mémoire.
     Voir `docs/home.md`.
+44. **Hubio se souvient de l'utilisateur** (lot M1 de la proposition
+    « Mémoire et RAG natifs », 2026-12-14). Des souvenirs courts (faits,
+    préférences) dans `<state>/memory.db`, base source à côté d'`index.db`.
+    Seul Hubio écrit (`memory_save`, `memory_update`, `memory_forget`,
+    `memory_read`, droits `memory:*:…`, autorisés par défaut : le réglage
+    est l'accord, tout se défait) ; l'utilisateur voit, écrit, corrige et
+    oublie dans Settings › Memory. Un souvenir garde les étiquettes de la
+    tâche qui l'a écrit ; seul l'utilisateur, en le réécrivant, en fait un
+    souvenir à lui. Rappel d'office au début de chaque demande, selon le
+    réglage (`confirmed`, `user` par défaut, `all`, `off`), jamais un
+    souvenir non fiable ; un souvenir privé rend la tâche privée. « Noted »
+    vient de l'événement de l'outil, pas du modèle. « Forget » efface le
+    souvenir pour de bon, pas la conversation d'où il vient. Les souvenirs
+    ne suivent pas la durée de l'historique. Voir `docs/memoire.md`.
 
 ## Choix faits en posant le squelette
 

@@ -152,6 +152,11 @@ impl Core {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 Core::describe_home_change(entry).unwrap_or_default()
             }
+            UndoEntry::MemoryRemove { .. }
+            | UndoEntry::MemoryRestore { .. }
+            | UndoEntry::MemoryUnforget { .. } => {
+                Core::describe_memory_change(entry).unwrap_or_default()
+            }
         }
     }
 
@@ -163,6 +168,9 @@ impl Core {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 self.home_undo_blocked(entry)
             }
+            UndoEntry::MemoryRemove { .. }
+            | UndoEntry::MemoryRestore { .. }
+            | UndoEntry::MemoryUnforget { .. } => self.memory_undo_blocked(entry),
             UndoEntry::Remove { path } if by_agent => {
                 let ctx = self.broker.ctx.as_ref()?;
                 hubio_tools::changed_since(ctx, entry, change.ts_ms).then(|| {
@@ -363,6 +371,9 @@ impl Core {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 self.home_undo(entry)
             }
+            UndoEntry::MemoryRemove { .. }
+            | UndoEntry::MemoryRestore { .. }
+            | UndoEntry::MemoryUnforget { .. } => self.memory_undo(entry),
             UndoEntry::MoveBack { .. } | UndoEntry::Remove { .. } => {
                 anyhow::bail!("a change to files is undone by hubio-tools")
             }

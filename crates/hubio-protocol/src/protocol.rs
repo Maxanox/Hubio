@@ -771,6 +771,38 @@ pub enum Request {
     HomeRespond {
         action: String,
     },
+    /// Ce que Hubio sait de l'utilisateur (Settings › Memory) : les
+    /// souvenirs et les réglages de la mémoire.
+    ListMemories,
+    /// L'utilisateur écrit un souvenir (`id` absent) ou en réécrit un : le
+    /// texte devient le sien (confirmé, sans étiquette).
+    SaveMemory {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+    },
+    /// L'utilisateur confirme un souvenir écrit par Hubio.
+    ConfirmMemory {
+        id: String,
+    },
+    /// L'utilisateur oublie un souvenir, pour de bon.
+    DeleteMemory {
+        id: String,
+    },
+    /// L'utilisateur oublie tout.
+    ClearMemories,
+    /// Les réglages de la mémoire : `enabled`, `write` (`ask`, `explicit`),
+    /// `recall` (`confirmed`, `user`, `all`, `off`).
+    SetMemorySettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        write: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recall: Option<String>,
+    },
     /// Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord.
     RecentUses {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -964,6 +996,12 @@ impl Request {
             Request::SetHomeLayout { .. } => "set_home_layout",
             Request::SetHomeSettings { .. } => "set_home_settings",
             Request::HomeRespond { .. } => "home_respond",
+            Request::ListMemories => "list_memories",
+            Request::SaveMemory { .. } => "save_memory",
+            Request::ConfirmMemory { .. } => "confirm_memory",
+            Request::DeleteMemory { .. } => "delete_memory",
+            Request::ClearMemories => "clear_memories",
+            Request::SetMemorySettings { .. } => "set_memory_settings",
             Request::RecentUses { .. } => "recent_uses",
             Request::CreateHub { .. } => "create_hub",
             Request::UpdateHub { .. } => "update_hub",
@@ -1046,6 +1084,12 @@ impl Request {
             | Request::SetHomeLayout { .. }
             | Request::SetHomeSettings { .. }
             | Request::HomeRespond { .. }
+            | Request::ListMemories
+            | Request::SaveMemory { .. }
+            | Request::ConfirmMemory { .. }
+            | Request::DeleteMemory { .. }
+            | Request::ClearMemories
+            | Request::SetMemorySettings { .. }
             | Request::RecentUses { .. }
             | Request::CreateHub { .. }
             | Request::UpdateHub { .. }

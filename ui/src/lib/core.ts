@@ -403,6 +403,49 @@ export interface ThreadInfo {
   last: number;
 }
 
+/** Un souvenir de Hubio (Settings › Memory, `memory.rs` du cœur). */
+export interface Memory {
+  id: string;
+  kind: "fact" | "preference";
+  text: string;
+  hub?: string | null;
+  /** `user` : écrit dans Settings ; `chat` : retenu par Hubio pendant une demande ; `wake` : réveillé par un thread. */
+  origin: "user" | "chat" | "wake";
+  task?: number | null;
+  labels: { private?: boolean; untrusted?: boolean };
+  confirmed: boolean;
+  /** Rappelé d'office à Hubio avec les réglages actuels. */
+  recalled: boolean;
+  created_ms: number;
+  updated_ms: number;
+}
+
+export interface MemorySettings {
+  enabled: boolean;
+  write: "ask" | "explicit";
+  recall: "confirmed" | "user" | "all" | "off";
+}
+
+/** Un souvenir que Hubio a mis de côté (`memory_forget`) : défaisable, effacé avec les journaux. */
+export interface SetAsideMemory {
+  id: string;
+  kind: "fact" | "preference";
+  text: string;
+  hub?: string | null;
+  origin: "user" | "chat" | "wake";
+  labels: { private?: boolean; untrusted?: boolean };
+  updated_ms: number;
+}
+
+export interface Memories {
+  settings: MemorySettings;
+  memories: Memory[];
+  set_aside: SetAsideMemory[];
+  max: number;
+  /** La base des souvenirs n'a pas pu s'ouvrir : la mémoire est indisponible. */
+  unavailable?: string | null;
+}
+
 export interface Settings {
   models: ModelPreferences;
   interface: InterfacePreferences;
@@ -614,6 +657,17 @@ export const core = {
   /** Undo / Keep / Don't do this again, défaire le brief, ou un passage maintenant. */
   homeRespond: (action: HomeAction) =>
     call<HomeLayout>("home_respond", { action }),
+  /** Settings › Memory : ce que Hubio sait de l'utilisateur. */
+  listMemories: () => call<Memories>("list_memories"),
+  /** Écrire un souvenir (sans `id`) ou en réécrire un : il devient le vôtre. */
+  saveMemory: (text: string, id?: string, kind?: Memory["kind"]) =>
+    call<Memories>("save_memory", { text, ...(id ? { id } : {}), ...(kind ? { kind } : {}) }),
+  confirmMemory: (id: string) => call<Memories>("confirm_memory", { id }),
+  /** Oublier pour de bon (pas d'annulation). */
+  deleteMemory: (id: string) => call<Memories>("delete_memory", { id }),
+  clearMemories: () => call<Memories>("clear_memories"),
+  setMemorySettings: (settings: Partial<MemorySettings>) =>
+    call<Memories>("set_memory_settings", settings),
   pauseTask: (task: number) => call<Task>("pause_task", { task }),
   resumeTask: (task: number) => call<Task>("resume_task", { task }),
   extendBudget: (task: number, extra: Partial<Budget>) =>

@@ -91,6 +91,11 @@ pub fn default_for(capability: &Capability) -> Decision {
         // de l'utilisateur, vérifié par le cœur (module `home`), et tout
         // se défait. Une tâche non fiable demande (étiquettes, règle 2).
         || capability.kind() == "home"
+        // La mémoire de Hubio : le réglage Settings › Memory est l'accord
+        // (« ask » y redemande chaque souvenir, voir `Policy::evaluate`), et
+        // tout se défait. Une tâche non fiable demande pour écrire et ne
+        // peut pas oublier (étiquettes, règles 2 et 3).
+        || capability.kind() == "memory"
         // Défaire ce que l'agent a lui-même fait : rien de l'utilisateur
         // n'est touché (le cœur laisse en place ce qui a changé depuis).
         // Une tâche non fiable demande (étiquettes, règle 2).
@@ -141,6 +146,11 @@ pub struct Policy {
     pub labels: Vec<LabelRule>,
     #[serde(default)]
     pub models: ModelPolicy,
+    /// Settings › Memory : chaque souvenir demande l'accord de
+    /// l'utilisateur (« ask »). Tenu par le cœur (`memory.rs`), pas écrit
+    /// dans `policy.toml`.
+    #[serde(skip)]
+    pub memory_ask: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +191,14 @@ impl Policy {
             return Verdict {
                 decision: rule.decision,
                 reason: format!("user rule {}", rule.capability),
+            };
+        }
+        // Settings › Memory, écriture « ask » : une règle écrite par
+        // l'utilisateur passe avant (plus haut).
+        if self.memory_ask && requested.kind() == "memory" && requested.action() != "read" {
+            return Verdict {
+                decision: Decision::Ask,
+                reason: "setting: Hubio asks before changing its memory".into(),
             };
         }
         // Choisir le nuage (`prefer = "cloud"`, page Réglages ou `[models]`)
