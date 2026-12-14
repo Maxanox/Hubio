@@ -25,6 +25,7 @@
 
 pub mod agents;
 pub mod app_index;
+pub mod app_preview;
 pub mod appdata;
 pub mod apps;
 pub mod audit;

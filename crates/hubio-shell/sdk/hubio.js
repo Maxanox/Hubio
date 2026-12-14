@@ -8,7 +8,7 @@
 //
 //   hubio://api/<outil>?params=<JSON>   un outil de fichiers (fs_list, fs_read…),
 //                                       ou des données de l'app (storage.*, db.*,
-//                                       index.*)
+//                                       index.*, preview.*)
 //   hubio://system/status               batterie et réseau  (system:status:read)
 //   hubio://system/threads              les threads          (task:*:read)
 //
@@ -180,6 +180,28 @@ export const index = {
   /** Retire tout ce que l'app a donné. */
   clear() {
     return call("index_clear", {});
+  },
+};
+
+/** L'aperçu de l'app dans les hubs (table [preview] de son hubio.toml) :
+ *  une petite carte que la vue d'ensemble d'un hub montre dans le bloc de
+ *  l'app, dessinée par Hubio (du texte, jamais du HTML). À redonner quand
+ *  ce qu'elle montre change (une partie finie) et au lancement de l'app.
+ *
+ *    await preview.set({ title: "Last score", value: "8/10",
+ *                        caption: "Quantum basics, 2 min",
+ *                        items: [{ label: "Best", value: "9/10" }],
+ *                        progress: 0.8 });
+ *
+ *  Tout est facultatif sauf une chose à montrer (value, caption ou items) ;
+ *  title ≤ 60 caractères, value ≤ 40, caption ≤ 160, 6 lignes au plus,
+ *  progress de 0 à 1. */
+export const preview = {
+  set(card) {
+    return call("preview_set", card);
+  },
+  clear() {
+    return call("preview_clear", {});
   },
 };
 

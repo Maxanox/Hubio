@@ -1,0 +1,239 @@
+//! L'aperçu d'une app dans les hubs : une petite carte de données (son
+//! dernier score, ses tâches du jour) que la vue d'ensemble d'un hub montre
+//! dans le bloc de l'app. Voir docs/hubs.md, « Aperçu d'une app ».
+//!
+//! - **Déclaré** : l'app porte une table `[preview]` (`label`, ce que montre
+//!   l'aperçu) dans son `hubio.toml`. Sans elle, `preview_set` est refusé
+//!   et le bloc de l'app ne propose que de l'ouvrir.
+//! - **Donné par l'app** : `hubio.preview.set({...})` (SDK), outil
+//!   `preview_set`, quand ce qu'elle veut montrer change (une partie finie,
+//!   à son lancement). `preview_clear` l'efface.
+//! - **Une donnée, jamais du code** : titre, valeur, légende, quelques
+//!   lignes, une barre de progression. Le cadre de confiance (l'interface du
+//!   shell) la dessine, en texte.
+//! - **Pour l'utilisateur seulement** : la carte vient de l'app (peut-être
+//!   de ce qu'elle a lu) ; aucun agent ne la reçoit. Hubio sait seulement si
+//!   une app a un aperçu (le `label`).
+//! - **Pas de droit à approuver** : l'app n'écrit que sa propre carte,
+//!   montrée seulement à l'utilisateur.
+//! - **Où** : `<state>/app-previews.json` (sans `--state`, en mémoire).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use hubio_manifest::ComponentId;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::core::{Core, now_ms};
+use crate::protocol::Response;
+
+const STATE_FILE: &str = "app-previews.json";
+/// Les outils que les apps appellent par `hubio://api/<nom>`.
+pub const PREVIEW_TOOLS: &[&str] = &["preview_set", "preview_clear"];
+const MAX_TITLE: usize = 60;
+const MAX_VALUE: usize = 40;
+const MAX_CAPTION: usize = 160;
+const MAX_LABEL: usize = 60;
+/// Lignes d'une carte, au plus.
+pub const MAX_ITEMS: usize = 6;
+
+/// Vrai si `name` est un outil d'aperçu.
+pub fn is_preview_tool(name: &str) -> bool {
+    PREVIEW_TOOLS.contains(&name)
+}
+
+/// Une ligne de la carte : « Quantum basics · 8/10 ».
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewItem {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+/// La carte qu'une app donne. Tout est facultatif, mais elle montre au
+/// moins une chose (`value`, `caption` ou une ligne).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewCard {
+    /// Le titre de la carte (sinon, le `label` du manifeste).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// La donnée principale, en grand : « 8/10 », « 3 tasks ».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// Une phrase sous la valeur : « Quantum basics, yesterday ».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    /// Quelques lignes (libellé, valeur).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<PreviewItem>,
+    /// Une barre de progression, de 0 à 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<f64>,
+}
+
+/// Une carte gardée, avec sa date.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredPreview {
+    pub card: PreviewCard,
+    pub updated_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AppPreviews(pub BTreeMap<ComponentId, StoredPreview>);
+
+/// Un caractère qui change l'ordre d'affichage (U+202A–202E, U+2066–2069,
+/// marques LRM/RLM) : une app pourrait maquiller le texte de sa carte.
+fn bidi(c: char) -> bool {
+    matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Un texte d'une ligne, sans caractère de contrôle ni de sens, borné.
+fn line(field: &str, text: &str, max: usize) -> anyhow::Result<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    anyhow::ensure!(
+        !text.chars().any(|c| c.is_control() || bidi(c)),
+        "{field}: no control or direction character"
+    );
+    anyhow::ensure!(
+        !text.is_empty() && text.chars().count() <= max,
+        "{field}: 1 to {max} characters"
+    );
+    Ok(text)
+}
+
+impl PreviewCard {
+    /// Lit et normalise la carte (espaces, bornes) ; refuse une carte vide.
+    pub fn parse(args: &Value) -> anyhow::Result<Self> {
+        let mut c: PreviewCard = serde_json::from_value(args.clone())
+            .map_err(|e| anyhow::anyhow!("preview card: {e}"))?;
+        let opt =
+            |f: &str, v: &Option<String>, max| v.as_deref().map(|t| line(f, t, max)).transpose();
+        c.title = opt("title", &c.title, MAX_TITLE)?;
+        c.value = opt("value", &c.value, MAX_VALUE)?;
+        c.caption = opt("caption", &c.caption, MAX_CAPTION)?;
+        anyhow::ensure!(c.items.len() <= MAX_ITEMS, "items: {MAX_ITEMS} at most");
+        for i in &mut c.items {
+            i.label = line("items.label", &i.label, MAX_LABEL)?;
+            i.value = opt("items.value", &i.value, MAX_VALUE)?;
+        }
+        if let Some(p) = c.progress {
+            anyhow::ensure!(
+                p.is_finite() && (0.0..=1.0).contains(&p),
+                "progress: a number from 0 to 1"
+            );
+        }
+        anyhow::ensure!(
+            c.value.is_some() || c.caption.is_some() || !c.items.is_empty(),
+            "an empty preview: give at least value, caption or items"
+        );
+        Ok(c)
+    }
+}
+
+impl Core {
+    pub(crate) fn load_app_previews(&mut self, dir: &Path) {
+        let path = dir.join(STATE_FILE);
+        // Ce ne sont que des aperçus : illisibles, les apps les redonnent.
+        self.app_previews = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        self.app_previews_path = Some(path);
+    }
+
+    fn save_app_previews(&self) -> anyhow::Result<()> {
+        let Some(path) = &self.app_previews_path else {
+            return Ok(());
+        };
+        let tmp: PathBuf = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.app_previews)?)?;
+        std::fs::rename(tmp, path)?;
+        Ok(())
+    }
+
+    /// Un outil `preview_*` appelé par une app (voir `broker.rs`).
+    pub(crate) fn app_preview(
+        &mut self,
+        app: &ComponentId,
+        name: &str,
+        args: Value,
+    ) -> anyhow::Result<Response> {
+        let declared = self
+            .components
+            .get(app)
+            .is_some_and(|m| m.preview.is_some());
+        anyhow::ensure!(
+            declared,
+            "{app} declares no preview: add a [preview] table (label) to its hubio.toml"
+        );
+        match name {
+            "preview_set" => {
+                let card = PreviewCard::parse(&args)?;
+                let stored = StoredPreview {
+                    card,
+                    updated_ms: now_ms(),
+                };
+                // La même carte : rien à écrire (une app la redonne à chaque
+                // lancement).
+                if self.app_previews.0.get(app).map(|s| &s.card) != Some(&stored.card) {
+                    self.app_previews.0.insert(app.clone(), stored);
+                    self.save_app_previews()?;
+                }
+                Ok(Response::ok(json!({"ok": true})))
+            }
+            "preview_clear" => {
+                if self.app_previews.0.remove(app).is_some() {
+                    self.save_app_previews()?;
+                }
+                Ok(Response::ok(json!({"ok": true})))
+            }
+            _ => anyhow::bail!("unknown preview tool {name}"),
+        }
+    }
+
+    /// L'aperçu d'une app, pour l'interface : `{label, card, updated_ms}`,
+    /// `card` nul tant que l'app n'en a pas donné. `None` : pas d'aperçu
+    /// déclaré.
+    pub(crate) fn preview_view(&self, app: &str) -> Option<Value> {
+        let id: ComponentId = app.parse().ok()?;
+        let label = &self.components.get(&id)?.preview.as_ref()?.label;
+        let stored = self.app_previews.0.get(&id);
+        Some(json!({
+            "label": label,
+            "card": stored.map(|s| &s.card),
+            "updated_ms": stored.map(|s| s.updated_ms),
+        }))
+    }
+
+    /// L'app est supprimée : son aperçu aussi.
+    pub(crate) fn forget_app_preview(&mut self, app: &ComponentId) {
+        if self.app_previews.0.remove(app).is_some()
+            && let Err(e) = self.save_app_previews()
+        {
+            eprintln!("hubiod: {STATE_FILE} not written: {e:#}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn carte() {
+        let c = PreviewCard::parse(&json!({"title": " Last  score ", "value": "8/10", "items": [{"label": "Quantum basics", "value": "8/10"}], "progress": 0.8})).unwrap();
+        assert_eq!(c.title.as_deref(), Some("Last score"));
+        assert!(PreviewCard::parse(&json!({})).is_err());
+        assert!(PreviewCard::parse(&json!({"title": "x"})).is_err());
+        assert!(PreviewCard::parse(&json!({"value": "x", "html": "<b>"})).is_err());
+        assert!(PreviewCard::parse(&json!({"value": "x", "progress": 2})).is_err());
+        assert!(PreviewCard::parse(&json!({"value": "x".repeat(41)})).is_err());
+        assert!(PreviewCard::parse(&json!({"value": "a\u{202E}b"})).is_err());
+        assert!(PreviewCard::parse(&json!({"value": "a\u{0000}b"})).is_err());
+        let items: Vec<Value> = (0..7).map(|i| json!({"label": format!("{i}")})).collect();
+        assert!(PreviewCard::parse(&json!({"items": items})).is_err());
+    }
+}

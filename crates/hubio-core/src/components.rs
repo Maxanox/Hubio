@@ -100,6 +100,7 @@ impl Core {
     /// identifiant repart activé).
     pub(crate) fn forget_component_state(&mut self, id: &ComponentId) {
         self.forget_app_data(id);
+        self.forget_app_preview(id);
         if self.disabled.remove(id)
             && let Err(e) = self.save_components_state()
         {

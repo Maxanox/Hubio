@@ -111,9 +111,12 @@ pub struct UpdateArgs {
     /// true to archive the hub (optional; only the user can bring it back).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived: Option<bool>,
-    /// The hub overview, in order (optional; [] goes back to the template). Each block: {"kind": "member"|"resources"|"threads"|"agents"|"apps", "member": {"kind", "target"} for "member" only, "size": "small"|"wide"|"tall"|"large"}. A "member" block shows a member already in the hub.
+    /// REPLACES the whole overview, in order (optional; [] goes back to the template): only when the user asks to rearrange it or to remove blocks. To show one more thing, use add_blocks. Each block: {"kind": "member"|"resources"|"threads"|"agents"|"apps", "member": {"kind", "target"} for "member" only, "size": "small"|"wide"|"tall"|"large"}. A "member" block shows a member already in the hub (an app's block shows its preview if the app has one). hub_get's "overview" is what the overview shows now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocks: Option<Vec<Value>>,
+    /// Blocks to ADD at the end of the overview, keeping every block already there (optional; same form as blocks). The usual way to show something more, e.g. an app's preview: [{"kind": "member", "member": {"kind": "app", "target": "<app id>"}, "size": "wide"}].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_blocks: Option<Vec<Value>>,
 }
 
 impl UpdateArgs {
@@ -261,7 +264,7 @@ hub_tool!(
     "update",
     ToolEffect::Write,
     UpdateArgs,
-    "Renames, describes, archives a hub or arranges its overview (its blocks), after the user's approval. Only the user can bring back an archived hub.",
+    "Renames, describes, archives a hub, adds blocks to its overview (add_blocks) or rearranges it (blocks), after the user's approval. Only the user can bring back an archived hub.",
     |a| a.hub
 );
 hub_tool!(

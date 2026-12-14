@@ -32,6 +32,31 @@ app.
 If `app_create` refuses (unknown right, file refused…), fix it from the
 message and call it once more.
 
+## Preview in the hubs
+
+An app can publish a preview: a small card that a hub's overview shows in
+the app's block (a last score, today's tasks, a counter). When the user
+asks for one ("show my last score in the hub"), or when the app has an
+obvious summary, give `app_create` a `preview` (what it shows, in a few
+words, e.g. "Last score") and have the app call the SDK:
+
+```js
+import { preview } from "hubio://sdk/hubio.js";
+await preview.set({ title: "Last score", value: "8/10",
+                    caption: "Quantum basics", items: [{ label: "Best", value: "9/10" }],
+                    progress: 0.8 });
+```
+
+Call it when what it shows changes (a quiz finished) and once when the app
+starts (from its saved state), so the hub is right even before the next
+change. Text only (no HTML); `title` ≤ 60 characters, `value` ≤ 40,
+`caption` ≤ 160, 6 `items` at most, `progress` from 0 to 1, at least one of
+`value`, `caption`, `items`. No right is needed. To add a preview to an
+existing app, rewrite it (`app` = its identifier) with the same files plus
+the `preview.set` calls; keep its state in `storage` (`storage:kv:readwrite`)
+if it must remember the last result. Say that the preview shows in the hub
+once the app has run.
+
 ## Possible rights
 
 - `fs:~/<folder>:list`: list a folder (`fs_list`);
@@ -82,7 +107,7 @@ Load it as a module, and the theme as CSS:
 ```
 
 ```js
-import { clock, battery, network, threads, tool, call, readText, storage, persisted, db,
+import { clock, battery, network, threads, tool, call, readText, storage, persisted, db, preview,
          list, text, bind, h, tabs, toggle, search, filter, derived,
          format } from "hubio://sdk/hubio.js";
 ```

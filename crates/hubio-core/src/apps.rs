@@ -244,6 +244,8 @@ impl Core {
             "hub": manifest.hub,
             // Sait flotter en petite fenêtre (table [pip] du manifeste).
             "pip": manifest.pip,
+            // Publie un aperçu pour les hubs (table [preview]).
+            "preview": manifest.preview.as_ref().map(|p| &p.label),
         })
     }
 
@@ -447,7 +449,7 @@ impl Core {
                     })
                     .map(|c| c.id.as_str())
                     .collect();
-                json!({"app": m.id, "name": m.name, "description": self.app_meta(&m.id).description, "capabilities": m.capabilities, "hubs": hubs})
+                json!({"app": m.id, "name": m.name, "description": self.app_meta(&m.id).description, "capabilities": m.capabilities, "hubs": hubs, "preview": m.preview.as_ref().map(|p| &p.label)})
             })
             .collect();
         json!({
@@ -466,6 +468,7 @@ impl Core {
                 "index:app:write": "make the app's own items findable from the OS search (hubio.index: put(key, {title, text}), remove(key), clear(); write-only, 5000 items; put them again when the app starts)",
             },
             "apps": apps,
+            "preview": "an app can publish a preview card for the hubs' overviews: give app_create a `preview` (what it shows, e.g. \"Last score\") and call `preview.set({title, value, caption, items: [{label, value}], progress})` from the SDK when it changes and at start. No right needed. `apps[].preview` is the app's current preview, if any.",
         })
     }
 
@@ -487,7 +490,7 @@ impl Core {
         if !capabilities.contains(&window) {
             capabilities.insert(0, window);
         }
-        let (id, version, before) = match &draft.app {
+        let (id, version, before, kept_preview) = match &draft.app {
             Some(app) => {
                 let id: ComponentId = app.parse().map_err(|e: hubio_manifest::ManifestError| {
                     ToolError::Invalid(e.to_string())
@@ -501,7 +504,8 @@ impl Core {
                 let old = self.app_manifest(&id).map_err(invalid)?;
                 let mut v = old.version.clone();
                 v.patch += 1;
-                (id.clone(), v, self.app_granted(&id))
+                let kept = old.preview.clone();
+                (id.clone(), v, self.app_granted(&id), kept)
             }
             None => {
                 let base = slug(&draft.name);
@@ -513,7 +517,7 @@ impl Core {
                     .filter_map(|s| s.parse::<ComponentId>().ok())
                     .find(|id| !self.components.contains_key(id) && !dir.join(id.as_str()).exists())
                     .expect("un identifiant libre finit par se trouver");
-                (id, semver::Version::new(0, 1, 0), Vec::new())
+                (id, semver::Version::new(0, 1, 0), Vec::new(), None)
             }
         };
         let manifest = Manifest {
@@ -528,6 +532,13 @@ impl Core {
             agent: None,
             hub: None,
             pip: None,
+            // Une réécriture sans `preview` garde l'aperçu de l'app.
+            preview: match &draft.preview {
+                Some(label) => Some(hubio_manifest::PreviewSection {
+                    label: label.trim().to_owned(),
+                }),
+                None => kept_preview,
+            },
         };
         let manifest =
             Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)
@@ -538,6 +549,15 @@ impl Core {
             task: Some(task),
         };
         let path = write_app(&dir, &manifest, &meta, &draft).map_err(failed)?;
+        // L'aperçu change de sens : l'ancienne carte ne vaut plus.
+        let relabeled = self
+            .components
+            .get(&id)
+            .and_then(|m| m.preview.as_ref())
+            .is_some_and(|old| manifest.preview.as_ref().map(|p| &p.label) != Some(&old.label));
+        if relabeled {
+            self.forget_app_preview(&id);
+        }
         let updated = draft.app.is_some();
         self.component_dirs.insert(id.clone(), path);
         self.register(manifest.clone());
@@ -595,6 +615,8 @@ impl Core {
                 "rights": rights,
                 "hub": hub,
                 "in_hub": in_hub,
+                // L'aperçu déclaré (`[preview]`), à donner par `preview.set`.
+                "preview": manifest.preview.as_ref().map(|p| &p.label),
                 "next": if approved || rights.is_empty() {
                     format!("{place}, ready to open.")
                 } else {
@@ -779,6 +801,82 @@ mod tests {
             core,
             json!({"method": "app_tool", "params": {"app": app, "name": name, "arguments": args}}),
         )
+    }
+
+    /// Une app qui déclare un aperçu ([preview]) donne sa carte par
+    /// `preview_set` ; l'interface la reçoit avec le hub (pas les agents) ;
+    /// une app sans [preview] ne peut pas en donner ; une réécriture sans
+    /// `preview` garde l'aperçu.
+    #[test]
+    fn une_app_donne_son_apercu_au_hub() {
+        let mut f = fixture();
+        let mut d = draft();
+        d["capabilities"] = json!([]);
+        d["preview"] = json!("Last score");
+        let out = create(&mut f.core, d.clone()).unwrap();
+        assert_eq!(out["preview"], "Last score", "{out}");
+        let app = out["app"].as_str().unwrap().to_owned();
+        let plain = create(&mut f.core, json!({"name": "Sans aperçu", "description": "x", "files": [{"path": "index.html", "content": ""}]})).unwrap();
+        let plain = plain["app"].as_str().unwrap().to_owned();
+        ok(
+            &mut f.core,
+            json!({"method": "create_hub", "params": {"name": "Physique"}}),
+        );
+        for a in [&app, &plain] {
+            ok(
+                &mut f.core,
+                json!({"method": "add_to_hub", "params": {"id": "physique", "member": {"kind": "app", "target": a}}}),
+            );
+        }
+        let hub = ok(
+            &mut f.core,
+            json!({"method": "get_hub", "params": {"id": "physique"}}),
+        );
+        assert_eq!(hub["previews"][&app]["label"], "Last score", "{hub}");
+        assert!(hub["previews"][&app]["card"].is_null(), "{hub}");
+        assert!(hub["previews"].get(&plain).is_none(), "{hub}");
+
+        let card = json!({"value": "8/10", "caption": "Quantum basics", "items": [{"label": "Best", "value": "9/10"}], "progress": 0.8});
+        let r = app_tool(&mut f.core, &app, "preview_set", card.clone());
+        assert!(r.ok, "{:?}", r.error);
+        let hub = ok(
+            &mut f.core,
+            json!({"method": "get_hub", "params": {"id": "physique"}}),
+        );
+        assert_eq!(hub["previews"][&app]["card"]["value"], "8/10", "{hub}");
+        // Les agents ne reçoivent pas la carte (elle vient de l'app).
+        assert!(
+            f.core
+                .get_hub("physique")
+                .unwrap()
+                .get("previews")
+                .is_none()
+        );
+        // Sans [preview], ou une carte mal formée : refusé.
+        assert!(!app_tool(&mut f.core, &plain, "preview_set", card).ok);
+        assert!(!app_tool(&mut f.core, &app, "preview_set", json!({"html": "<b>"})).ok);
+        // Réécrite sans `preview` : l'aperçu reste.
+        let mut again = d.clone();
+        again.as_object_mut().unwrap().remove("preview");
+        again["app"] = json!(app);
+        let out = create(&mut f.core, again).unwrap();
+        assert_eq!(out["preview"], "Last score", "{out}");
+        let catalog = f.core.app_catalog();
+        assert!(
+            catalog["apps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a["app"] == app && a["preview"] == "Last score"),
+            "{catalog}"
+        );
+        // Effacée par l'app.
+        assert!(app_tool(&mut f.core, &app, "preview_clear", json!({})).ok);
+        let hub = ok(
+            &mut f.core,
+            json!({"method": "get_hub", "params": {"id": "physique"}}),
+        );
+        assert!(hub["previews"][&app]["card"].is_null(), "{hub}");
     }
 
     /// Une app créée dans un thread d'un hub va dans ce hub, et dans sa vue

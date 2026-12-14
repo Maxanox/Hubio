@@ -367,6 +367,9 @@ pub struct Core {
     /// L'arrangement de la page Home, et `<state>/home.json`.
     pub(crate) home: crate::home::HomeLayout,
     pub(crate) home_path: Option<std::path::PathBuf>,
+    /// Les aperçus donnés par les apps (`app_preview.rs`), et leur fichier.
+    pub(crate) app_previews: crate::app_preview::AppPreviews,
+    pub(crate) app_previews_path: Option<std::path::PathBuf>,
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -445,6 +448,8 @@ impl Core {
             recent_path: None,
             home: Default::default(),
             home_path: None,
+            app_previews: Default::default(),
+            app_previews_path: None,
         }
     }
 
@@ -462,6 +467,7 @@ impl Core {
         self.load_recent(dir.as_ref());
         self.load_home(dir.as_ref());
         self.load_appdata(dir.as_ref());
+        self.load_app_previews(dir.as_ref());
         let state_dir = dir.as_ref().to_path_buf();
         // Settings › Privacy part de --retention-days, jusqu'à `open_settings`.
         self.history = hubio_protocol::model::History {
@@ -1589,7 +1595,7 @@ impl Core {
                 Response::ok(self.app_untag_note(&app, &hub, &path)?)
             }
             Request::ListHubs { archived } => Response::ok(self.list_hubs(archived)),
-            Request::GetHub { id } => Response::ok(self.get_hub(&id)?),
+            Request::GetHub { id } => Response::ok(self.get_hub_view(&id)?),
             Request::ClearConversation { hub } => {
                 Response::ok(self.clear_conversation(Self::actor(peer), hub.as_deref())?)
             }
@@ -1613,20 +1619,18 @@ impl Core {
                 description,
                 archived,
                 blocks,
-            } => Response::ok(self.update_hub(
-                Self::actor(peer),
-                &id,
-                name,
-                description,
-                archived,
-                blocks,
-            )?),
+            } => {
+                self.update_hub(Self::actor(peer), &id, name, description, archived, blocks)?;
+                Response::ok(self.get_hub_view(&id)?)
+            }
             Request::DeleteHub { id } => Response::ok(self.delete_hub(Self::actor(peer), &id)?),
             Request::AddToHub { id, member } => {
-                Response::ok(self.add_to_hub(Self::actor(peer), &id, &member)?)
+                self.add_to_hub(Self::actor(peer), &id, &member)?;
+                Response::ok(self.get_hub_view(&id)?)
             }
             Request::RemoveFromHub { id, member } => {
-                Response::ok(self.remove_from_hub(Self::actor(peer), &id, &member)?)
+                self.remove_from_hub(Self::actor(peer), &id, &member)?;
+                Response::ok(self.get_hub_view(&id)?)
             }
             Request::PreviewHubMember { id, member } => {
                 Response::ok(self.preview_hub_member(&id, &member)?)

@@ -94,6 +94,8 @@
 		return m.kind === 'app' ? 'app' : 'agent';
 	});
 
+	/** L'aperçu d'une app qui en publie un (table [preview]). */
+	const apercu = $derived(m?.kind === 'app' ? hub.previews?.[m.target] : undefined);
 	const ressources = $derived(hub.members.filter((x) => x.kind === 'file' || x.kind === 'note'));
 	const apps = $derived(hub.members.filter((x) => x.kind === 'app' || x.kind === 'view'));
 	/** Les agents du hub, et ceux qui y travaillent sans en être membres. */
@@ -212,6 +214,38 @@
 			{:else}
 				<p class="hb-hint">{taille(preview.size ?? 0)} · modified {quand(preview.modified_ms, now)}</p>
 			{/if}
+		{:else if m && m.kind === 'app' && apercu}
+			<!-- L'aperçu donné par l'app (preview.set) : du texte, dessiné ici. -->
+			{@const carte = apercu.card}
+			<button class="apercu" onclick={() => m && onopen(m)} title="Open">
+				<span class="apercu-titre">{carte?.title ?? apercu.label}</span>
+				{#if !carte}
+					<span class="hb-hint">Nothing yet: the app shows it here once it has run.</span>
+				{:else}
+					{#if carte.value}
+						<span class="apercu-valeur">{carte.value}</span>
+					{/if}
+					{#if carte.caption}
+						<span class="hb-hint">{carte.caption}</span>
+					{/if}
+					{#if typeof carte.progress === 'number'}
+						<span class="apercu-barre"><span style="width: {Math.round(carte.progress * 100)}%"></span></span>
+					{/if}
+					{#if (carte.items ?? []).length > 0}
+						<span class="apercu-lignes">
+							{#each (carte.items ?? []).slice(0, lignes) as l, i (i)}
+								<span class="ligne">
+									<span class="nom">{l.label}</span>
+									{#if l.value}<span class="quand">{l.value}</span>{/if}
+								</span>
+							{/each}
+						</span>
+					{/if}
+					{#if apercu.updated_ms}
+						<span class="apercu-quand">Updated {quand(apercu.updated_ms, now)}</span>
+					{/if}
+				{/if}
+			</button>
 		{:else if m && (m.kind === 'app' || m.kind === 'view')}
 			<button class="ouvrir" onclick={() => m && onopen(m)}>
 				<AppIcon id={m.target.split('#')[0]} kind="app" />
@@ -551,6 +585,64 @@
 		padding: 0.375rem 0.5rem;
 		border: 1px solid var(--hb-line);
 		background: var(--hb-surface);
+	}
+	.apercu {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.375rem;
+		width: 100%;
+		padding: 0.5rem;
+		margin: 0 -0.5rem;
+		border: 0;
+		border-radius: var(--hb-radius-md);
+		background: none;
+		font-family: inherit;
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text);
+		text-align: left;
+		cursor: pointer;
+	}
+	.apercu:hover {
+		background: var(--hb-surface-hover);
+	}
+	.apercu-titre {
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+	.apercu-valeur {
+		font-size: 1.75rem;
+		font-weight: 600;
+		line-height: 1.1;
+		color: var(--hb-text);
+	}
+	.apercu-barre {
+		display: block;
+		height: 0.375rem;
+		border-radius: 999px;
+		background: var(--hb-surface-strong);
+		overflow: hidden;
+	}
+	.apercu-barre span {
+		display: block;
+		height: 100%;
+		background: var(--hb-accent);
+	}
+	.apercu-lignes {
+		display: flex;
+		flex-direction: column;
+		gap: 0.125rem;
+	}
+	.apercu-lignes .ligne {
+		min-height: 1.5rem;
+		padding: 0;
+		margin: 0;
+	}
+	.apercu-quand {
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
 	}
 	.apps {
 		display: flex;

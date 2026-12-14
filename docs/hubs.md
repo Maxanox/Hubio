@@ -184,6 +184,44 @@ range ne rend pas le hub non fiable. Au plus 24 blocs ; un bloc `member` doit mo
 membre du hub, et retirer le membre retire son bloc. `update_hub` avec
 `blocks: []` revient au gabarit.
 
+`get_hub` rend aussi `overview`, la vue d'ensemble telle qu'on la voit (le
+gabarit tant que personne ne l'a rangée, calculé par le cœur comme par
+l'interface). Un agent qui veut montrer une chose de plus passe
+`add_blocks` à `hub_update` : ses blocs s'ajoutent à la fin, rien ne part
+(un bloc déjà là n'est pas doublé). `blocks` remplace toute la vue : le
+résultat dit alors ce qui n'y est plus (`removed_blocks`), pour que l'agent
+ne le taise pas. Vu dans la démo (14 décembre 2026) : à « je voudrais un
+aperçu de mon quiz dans le hub », un modèle avait remplacé toute la vue
+par le seul bloc de l'app.
+
+### Aperçu d'une app
+
+Une app peut publier un **aperçu** : une petite carte de données (son
+dernier score, ses tâches du jour) que son bloc `member` montre dans la vue
+d'ensemble. Elle le déclare dans son manifeste :
+
+```toml
+[preview]
+label = "Last score"   # ce que montre l'aperçu, 60 caractères au plus
+```
+
+et donne sa carte par le SDK, quand elle change et à son lancement :
+`preview.set({title, value, caption, items: [{label, value}], progress})`
+(outil `preview_set` ; `preview_clear` l'efface). La carte est une donnée,
+jamais du code : le cadre la dessine en texte (titre, valeur en grand,
+légende, barre, six lignes au plus). Pas de droit à approuver : l'app
+n'écrit que sa carte, montrée seulement à l'utilisateur. Le cœur la garde
+dans `<state>/app-previews.json` et la joint à `get_hub` pour l'interface
+(`previews`, par app membre) ; un agent ne la reçoit jamais (elle vient de
+l'app), il sait seulement si l'app a un aperçu. Code : `app_preview.rs`.
+
+Le créateur d'apps ajoute un aperçu à une app générée (champ `preview` de
+`app_create`, une réécriture sans ce champ garde l'aperçu). Dans le résultat
+de `hub_update`, `app_blocks` dit pour chaque bloc d'app s'il montre un
+aperçu, s'il attend que l'app le donne, ou si l'app n'en a pas (le bloc
+n'est alors qu'un bouton pour l'ouvrir, et Hubio ne doit pas parler
+d'aperçu).
+
 ### L'aperçu des fichiers et notes
 
 `preview_hub_member {id, member}` (méthode de l'utilisateur) rend, pour un
@@ -237,8 +275,8 @@ opens = ["note"]   # note, file
 ```
 
 - Deux formats seulement : l'**aperçu** (la carte de la vue d'ensemble,
-  facultatif : sans aperçu fourni par l'app, le cadre dessine la carte par
-  défaut, comme aujourd'hui pour une note) et la **vue ouverte**, une seule
+  facultatif, table `[preview]`, voir « Aperçu d'une app » : sans aperçu
+  fourni par l'app, le cadre dessine la carte par défaut) et la **vue ouverte**, une seule
   page responsive qui s'adapte à la moitié ou au plein écran.
 
 ### Une app ouverte dans un hub

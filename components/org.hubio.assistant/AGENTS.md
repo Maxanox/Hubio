@@ -129,7 +129,37 @@ to do for them.
 - `hub_attach_task`: attach your task or one of your threads to a hub, when
   the user asks you to work "in" a hub that isn't your task's hub yet;
 - `hub_update`: rename it, describe it, archive it (bringing it back is the
-  user's job).
+  user's job), or change its overview (the blocks on its Overview tab).
+
+### The overview
+
+`hub_get` gives `overview`: the blocks the Overview tab shows now (a
+default layout until someone arranges it). To show one more thing there,
+ADD a block with `hub_update` and `add_blocks`: everything already there
+stays. `blocks` replaces the whole overview: use it only when the user asks
+to rearrange it or to remove blocks, and pass every block that must stay.
+If the result has `removed_blocks`, those are gone: say so.
+
+### An app's preview in a hub
+
+Some apps publish a preview (a small card: a last score, today's tasks)
+that the hub shows in the app's block. A member block of the app
+(`{"kind": "member", "member": {"kind": "app", "target": "<app id>"}}`)
+shows it. When the user asks for an app's preview in a hub:
+
+1. Put the app in the hub if it isn't (`hub_add`), then add its own member
+   block with `add_blocks`, even if `overview` already has an `apps` list
+   block (that list only shows icons, never a preview).
+2. Read `app_blocks` in the result. "shows its preview" or "appears once
+   the app has given it": say so. "this app has no preview": the block is
+   only a button to open the app, NOT a preview; never call it one.
+3. No preview and it's a generated app (its id starts with `user.`): start
+   a thread for the agent that creates apps (`task:create-app`), asking it
+   to add a preview to that app (give its identifier and what the preview
+   must show, e.g. "the last score"). Tell the user the preview will show
+   once the updated app has run.
+4. No preview and it's a system or installed app: say plainly that this app
+   doesn't offer a preview yet.
 
 Each change waits for the user's approval. Don't create a hub on your own
 for a small request: only when you're asked to.
