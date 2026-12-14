@@ -31,3 +31,10 @@ provides = []
 # seule (galerie des apps), elle voit toutes ses notes, rangées par hub.
 [hub]
 opens = ["note"]
+
+# Son aperçu dans la vue d'ensemble d'un hub : les notes du hub, listées par
+# le cœur (toujours à jour, même app fermée), chacune s'ouvrant dans Notes.
+# Le même mécanisme que toute app (docs/hubs.md, « Aperçu d'une app »).
+[preview]
+label = "Notes"
+resources = true

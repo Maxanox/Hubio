@@ -112,16 +112,24 @@ pub struct Manifest {
 /// ```toml
 /// [preview]
 /// label = "Last score"
+/// resources = true   # facultatif, avec [hub]
 /// ```
 ///
-/// L'app donne sa carte par le SDK (`preview.set`, outil `preview_set`) :
-/// une donnée (titre, valeur, lignes), jamais du code ; le cadre de
-/// confiance la dessine.
+/// Deux sources, cumulables, pour la même carte : ce que l'app donne par le
+/// SDK (`preview.set`, outil `preview_set` : titre, valeur, lignes, jamais
+/// du code), et, avec `resources = true`, les ressources du hub que l'app
+/// ouvre (sa table `[hub]`), listées par le cœur, donc toujours à jour même
+/// app fermée (c'est l'aperçu de Notes : les notes du hub). Le cadre de
+/// confiance dessine la carte.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PreviewSection {
     /// Ce que montre l'aperçu, en quelques mots (« Last score »).
     pub label: String,
+    /// La carte liste aussi les ressources du hub que l'app ouvre (types
+    /// de sa table `[hub]`), chacune s'ouvrant dans l'app.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resources: bool,
 }
 
 impl PreviewSection {
@@ -415,6 +423,11 @@ impl Manifest {
                     PreviewSection::MAX_LABEL
                 )));
             }
+            if preview.resources && self.hub.is_none() {
+                return Err(ManifestError::PreviewSection(
+                    "resources = true needs a [hub] table (the types the app opens)".into(),
+                ));
+            }
         }
         if let Some(agent) = &self.agent {
             if self.kind != Kind::Agent {
@@ -556,6 +569,18 @@ mod tests {
         assert!(Manifest::from_toml(&format!("{app}\n[preview]")).is_err());
         assert!(Manifest::from_toml(&format!("{app}\n[preview]\nlabel = \"x\"\ny = 1")).is_err());
         assert!(Manifest::from_toml(&format!("{SORTER}\n[preview]\nlabel = \"x\"")).is_err());
+        // resources = true : seulement avec [hub].
+        assert!(
+            Manifest::from_toml(&format!(
+                "{app}\n[preview]\nlabel = \"x\"\nresources = true"
+            ))
+            .is_err()
+        );
+        let m = Manifest::from_toml(&format!(
+            "{app}\n[hub]\nopens = [\"note\"]\n[preview]\nlabel = \"Notes\"\nresources = true"
+        ))
+        .unwrap();
+        assert!(m.preview.unwrap().resources);
     }
 
     #[test]

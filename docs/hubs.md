@@ -205,7 +205,12 @@ d'ensemble. Elle le déclare dans son manifeste :
 label = "Last score"   # ce que montre l'aperçu, 60 caractères au plus
 ```
 
-et donne sa carte par le SDK, quand elle change et à son lancement :
+Avec `resources = true` (et une table `[hub]`), la carte liste aussi les
+ressources du hub que l'app ouvre, lues par le cœur (donc à jour même app
+fermée), chacune s'ouvrant dans l'app. C'est l'aperçu de Notes (les notes
+du hub) : plus aucun bloc d'app n'est dessiné à part.
+
+L'app donne sa carte par le SDK, quand elle change et à son lancement :
 `preview.set({title, value, caption, items: [{label, value}], progress})`
 (outil `preview_set` ; `preview_clear` l'efface). La carte est une donnée,
 jamais du code : le cadre la dessine en texte (titre, valeur en grand,
@@ -215,7 +220,9 @@ dans `<state>/app-previews.json` et la joint à `get_hub` pour l'interface
 (`previews`, par app membre) ; un agent ne la reçoit jamais (elle vient de
 l'app), il sait seulement si l'app a un aperçu. Code : `app_preview.rs`.
 
-Le créateur d'apps ajoute un aperçu à une app générée (champ `preview` de
+Le créateur d'apps donne un aperçu à toute app qui a quelque chose à
+montrer d'un coup d'œil, de lui-même, et le dit à l'utilisateur (demande
+de Maxence du 14 décembre 2026). Il ajoute un aperçu à une app générée (champ `preview` de
 `app_create`, une réécriture sans ce champ garde l'aperçu). Dans le résultat
 de `hub_update`, `app_blocks` dit pour chaque bloc d'app s'il montre un
 aperçu, s'il attend que l'app le donne, ou si l'app n'en a pas (le bloc

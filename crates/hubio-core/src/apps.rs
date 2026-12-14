@@ -468,7 +468,7 @@ impl Core {
                 "index:app:write": "make the app's own items findable from the OS search (hubio.index: put(key, {title, text}), remove(key), clear(); write-only, 5000 items; put them again when the app starts)",
             },
             "apps": apps,
-            "preview": "an app can publish a preview card for the hubs' overviews: give app_create a `preview` (what it shows, e.g. \"Last score\") and call `preview.set({title, value, caption, items: [{label, value}], progress})` from the SDK when it changes and at start. No right needed. `apps[].preview` is the app's current preview, if any.",
+            "preview": "an app can publish a preview card for the hubs' overviews (give every app that has something worth a glance one, and say so to the user): give app_create a `preview` (what it shows, e.g. \"Last score\") and call `preview.set({title, value, caption, items: [{label, value}], progress})` from the SDK when it changes and at start. No right needed. `apps[].preview` is the app's current preview, if any.",
         })
     }
 
@@ -536,6 +536,7 @@ impl Core {
             preview: match &draft.preview {
                 Some(label) => Some(hubio_manifest::PreviewSection {
                     label: label.trim().to_owned(),
+                    resources: false,
                 }),
                 None => kept_preview,
             },

@@ -215,37 +215,64 @@
 				<p class="hb-hint">{taille(preview.size ?? 0)} · modified {quand(preview.modified_ms, now)}</p>
 			{/if}
 		{:else if m && m.kind === 'app' && apercu}
-			<!-- L'aperçu donné par l'app (preview.set) : du texte, dessiné ici. -->
+			<!-- L'aperçu de l'app (table [preview]) : la carte qu'elle donne
+			     (preview.set), du texte dessiné ici, et/ou les ressources du hub
+			     qu'elle ouvre (listées par le cœur, chacune s'ouvre dans l'app). -->
 			{@const carte = apercu.card}
-			<button class="apercu" onclick={() => m && onopen(m)} title="Open">
-				<span class="apercu-titre">{carte?.title ?? apercu.label}</span>
-				{#if !carte}
-					<span class="hb-hint">Nothing yet: the app shows it here once it has run.</span>
-				{:else}
-					{#if carte.value}
-						<span class="apercu-valeur">{carte.value}</span>
+			{@const liees = apercu.resources}
+			{#if carte || !liees}
+				<button class="apercu" onclick={() => m && onopen(m)} title="Open">
+					<span class="apercu-titre">{carte?.title ?? apercu.label}</span>
+					{#if !carte}
+						<span class="hb-hint">Nothing yet: the app shows it here once it has run.</span>
+					{:else}
+						{#if carte.value}
+							<span class="apercu-valeur">{carte.value}</span>
+						{/if}
+						{#if carte.caption}
+							<span class="hb-hint">{carte.caption}</span>
+						{/if}
+						{#if typeof carte.progress === 'number'}
+							<span class="apercu-barre"><span style="width: {Math.round(carte.progress * 100)}%"></span></span>
+						{/if}
+						{#if (carte.items ?? []).length > 0}
+							<span class="apercu-lignes">
+								{#each (carte.items ?? []).slice(0, lignes) as l, i (i)}
+									<span class="ligne">
+										<span class="nom">{l.label}</span>
+										{#if l.value}<span class="quand">{l.value}</span>{/if}
+									</span>
+								{/each}
+							</span>
+						{/if}
+						{#if apercu.updated_ms}
+							<span class="apercu-quand">Updated {quand(apercu.updated_ms, now)}</span>
+						{/if}
 					{/if}
-					{#if carte.caption}
-						<span class="hb-hint">{carte.caption}</span>
-					{/if}
-					{#if typeof carte.progress === 'number'}
-						<span class="apercu-barre"><span style="width: {Math.round(carte.progress * 100)}%"></span></span>
-					{/if}
-					{#if (carte.items ?? []).length > 0}
-						<span class="apercu-lignes">
-							{#each (carte.items ?? []).slice(0, lignes) as l, i (i)}
-								<span class="ligne">
-									<span class="nom">{l.label}</span>
-									{#if l.value}<span class="quand">{l.value}</span>{/if}
-								</span>
-							{/each}
-						</span>
-					{/if}
-					{#if apercu.updated_ms}
-						<span class="apercu-quand">Updated {quand(apercu.updated_ms, now)}</span>
-					{/if}
+				</button>
+			{/if}
+			{#if liees}
+				{#if liees.length === 0}
+					<p class="hb-hint">Nothing in this hub yet. <button class="lien" onclick={() => m && onopen(m)}>Open {titre}</button></p>
 				{/if}
-			</button>
+				<ul class="liste">
+					{#each liees.slice(0, lignes) as r (r.kind + r.target)}
+						<li>
+							<button class="ligne lien-ligne" onclick={() => onopen(r)}>
+								{#if r.kind === 'note'}
+									<StickyNoteIcon class="size-3.5" color={ink.faint} data-n={n()} />
+								{:else}
+									<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
+								{/if}
+								<span class="nom">{memberName(r, nameOf)}</span>
+							</button>
+						</li>
+					{/each}
+				</ul>
+				{#if liees.length > lignes}
+					<p class="hb-hint">and {liees.length - lignes} more</p>
+				{/if}
+			{/if}
 		{:else if m && (m.kind === 'app' || m.kind === 'view')}
 			<button class="ouvrir" onclick={() => m && onopen(m)}>
 				<AppIcon id={m.target.split('#')[0]} kind="app" />
@@ -254,23 +281,6 @@
 					<span class="hb-hint">Open in this hub</span>
 				</span>
 			</button>
-			{#if m.target === 'org.hubio.notes' && (hub.notes ?? []).length > 0}
-				<!-- Les notes étiquetées par le hub : chacune s'ouvre dans Notes. -->
-				<ul class="liste">
-					{#each (hub.notes ?? []).slice(0, lignes) as note (note.path)}
-						{@const nm = { kind: 'note' as const, target: note.path }}
-						<li>
-							<button class="ligne lien-ligne" onclick={() => onopen(nm)}>
-								<StickyNoteIcon class="size-3.5" color={ink.faint} data-n={n()} />
-								<span class="nom">{memberName(nm, nameOf)}</span>
-							</button>
-						</li>
-					{/each}
-				</ul>
-				{#if (hub.notes ?? []).length > lignes}
-					<p class="hb-hint">and {(hub.notes ?? []).length - lignes} more</p>
-				{/if}
-			{/if}
 		{:else if m && m.kind === 'agent'}
 			{@const siens = threads.filter((t) => t.agent === m?.target)}
 			<p class="hb-text">

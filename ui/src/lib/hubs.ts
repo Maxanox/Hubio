@@ -89,6 +89,9 @@ export interface AppPreview {
 	label: string;
 	card: PreviewCard | null;
 	updated_ms: number | null;
+	/** `[preview] resources = true` : les ressources du hub que l'app
+	 *  ouvre (les plus récentes d'abord), chacune s'ouvre dans l'app. */
+	resources?: HubMember[];
 }
 
 /** L'aperçu d'un fichier ou d'une note (`preview_hub_member`). */
