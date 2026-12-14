@@ -1268,7 +1268,7 @@ impl Core {
             .filter(|t| {
                 !t.state.is_terminal()
                     && t.parent.is_none()
-                    && t.hub.as_deref() == hub
+                    && t.conversation.as_deref() == hub
                     && t.agent
                         .as_ref()
                         .and_then(|a| self.components.get(a))
@@ -1324,12 +1324,13 @@ impl Core {
             return Ok(json!({"hub": null, "exchanges": []}));
         }
         let hub = t.hub.clone();
+        let conversation = t.conversation.clone();
         // Ce que l'utilisateur a effacé (« /clear ») de cette conversation
         // n'est plus rappelé.
         let cleared = self
             .hubs
             .cleared
-            .get(conversation_key(hub.as_deref()))
+            .get(conversation_key(conversation.as_deref()))
             .copied()
             .unwrap_or(0);
         let mut before: Vec<&crate::core::Task> = self
@@ -1341,7 +1342,7 @@ impl Core {
                     && p.agent.as_ref() == Some(agent)
                     && p.parent.is_none()
                     // La conversation de ce hub, ou celle d'hors de tout hub.
-                    && p.hub == hub
+                    && p.conversation == conversation
                     // Une tâche de réveil n'est pas une demande de
                     // l'utilisateur : son texte reprend le résultat d'un
                     // thread, qui ne doit pas revenir avec sa voix.
@@ -3100,6 +3101,38 @@ mod tests {
             json!({"method": "hub_history", "params": {"task": in_b}}),
         );
         assert_eq!(h["exchanges"].as_array().unwrap().len(), 1);
+        // Une demande d'Omniscient rangée ensuite dans B reste dans la
+        // conversation d'Omniscient : elle ne change pas de conversation.
+        let moved = ask(&mut core, "Range ça dans B", None);
+        user(
+            &mut core,
+            "set_task_hub",
+            json!({"task": moved, "hub": "b"}),
+        );
+        finish(&mut core, moved, "Rangé");
+        assert_eq!(core.tasks[&moved].hub.as_deref(), Some("b"));
+        assert_eq!(core.tasks[&moved].conversation, None);
+        let later = ask(&mut core, "Et maintenant ?", None);
+        let h = run(
+            &mut core,
+            &hubio,
+            json!({"method": "hub_history", "params": {"task": later}}),
+        );
+        assert_eq!(
+            h["exchanges"].as_array().unwrap().last().unwrap()["request"],
+            "Range ça dans B"
+        );
+        let h = run(
+            &mut core,
+            &hubio,
+            json!({"method": "hub_history", "params": {"task": in_b}}),
+        );
+        assert_eq!(h["exchanges"].as_array().unwrap().len(), 1);
+        // Relu depuis le journal : pareil.
+        drop(core);
+        let core = open(&f);
+        assert_eq!(core.tasks[&moved].conversation, None);
+        assert_eq!(core.tasks[&in_b].conversation.as_deref(), Some("b"));
         let _ = ids;
     }
 

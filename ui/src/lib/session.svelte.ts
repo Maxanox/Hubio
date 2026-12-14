@@ -170,7 +170,7 @@ class Session {
 	demandes = $derived(
 		this.tasks
 			.filter((t) => this.hubio && t.agent === this.hubio.id && t.parent === undefined)
-			.filter((t) => (t.hub ?? undefined) === this.conversation)
+			.filter((t) => (t.conversation ?? undefined) === this.conversation)
 			.filter((t) => t.id > (this.marques[this.conversation ?? ''] ?? 0))
 			.sort((a, b) => a.id - b.id)
 			.slice(-ECHANGES)

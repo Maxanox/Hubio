@@ -168,11 +168,15 @@
 		if (mode !== vue) return changer(vue);
 		// Dans un hub, Super+J dans la conversation passe de celle du hub à
 		// Hubio Omniscient et retour (décision 46) ; Échap ferme.
-		if (vue === 'chat' && session.ici?.hub) {
-			session.omniscient = !session.omniscient;
-			return tick().then(() => champ?.focus());
-		}
+		if (vue === 'chat' && session.ici?.hub) return changerConversation(!session.omniscient);
 		session.fermerModal();
+	}
+
+	/** Passe de la conversation du hub à Hubio Omniscient (ou l'inverse). */
+	function changerConversation(omniscient: boolean) {
+		session.omniscient = omniscient;
+		void session.rafraichir();
+		tick().then(() => champ?.focus());
 	}
 
 	/** La vue d'un raccourci tapé dans la page (hors du shell, ou si le
@@ -473,12 +477,15 @@
 	});
 	let vus = -1;
 	let modeAvant = '';
+	let convAvant = '';
 	$effect(() => {
 		void dernier;
 		const nb = session.exchanges.length;
-		const nouveau = nb !== vus || mode !== modeAvant || !session.modal;
+		const conv = session.conversation ?? '';
+		const nouveau = nb !== vus || mode !== modeAvant || conv !== convAvant || !session.modal;
 		vus = nb;
 		modeAvant = mode;
+		convAvant = conv;
 		const suivre = nouveau || !untrack(() => loin);
 		setTimeout(() => (suivre ? enBas() : mesurer()), 0);
 	});
@@ -625,8 +632,8 @@
 					{#if session.ici?.hub}
 						<!-- Une conversation par hub (décision 46) : celle du hub, ou Hubio Omniscient. -->
 						<span class="bascule" role="tablist" aria-label="Conversation">
-							<button role="tab" aria-selected={!session.omniscient} class={[!session.omniscient && 'on']} onclick={() => ((session.omniscient = false), champ?.focus())}>{session.ici.nom}</button>
-							<button role="tab" aria-selected={session.omniscient} class={[session.omniscient && 'on']} onclick={() => ((session.omniscient = true), champ?.focus())}>Omniscient</button>
+							<button role="tab" aria-selected={!session.omniscient} class={[!session.omniscient && 'on']} onclick={() => changerConversation(false)}>{session.ici.nom}</button>
+							<button role="tab" aria-selected={session.omniscient} class={[session.omniscient && 'on']} onclick={() => changerConversation(true)}>Omniscient</button>
 						</span>
 						<span class="hb-kbd" title="Switch conversation">Super J</span>
 					{/if}
@@ -638,7 +645,7 @@
 					<span class="hb-kbd">Esc</span>
 				</header>
 				<div class="corps">
-					<div class={['fil', (session.ici?.pastilles.length ?? 0) > 0 && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
+					<div class={['fil', !session.omniscient && (session.ici?.pastilles.length ?? 0) > 0 && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
 						{#if inconnue}<p class="vide">Unknown command: /{inconnue}. Type “/” to see the ones that exist.</p>{/if}
 						{#if session.exchanges.length === 0}
 							<p class="vide">
