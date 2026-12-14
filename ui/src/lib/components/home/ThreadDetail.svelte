@@ -170,7 +170,10 @@
 	/** Le changement en clair : ce que l'agent a fait au fichier. */
 	function decrire(c: Change): { verbe: string; detail: string } {
 		if (c.undo.op === 'move_back') return { verbe: 'Moved', detail: `${c.undo.to} → ${c.undo.from}` };
-		return { verbe: 'Created', detail: c.undo.path };
+		if (c.undo.op === 'remove') return { verbe: 'Created', detail: c.undo.path };
+		// Une app, un hub : la phrase du cœur (« created the hub “Maths” »).
+		const [verbe, ...reste] = (c.what ?? c.undo.op).split(' ');
+		return { verbe: verbe.charAt(0).toUpperCase() + verbe.slice(1), detail: reste.join(' ') };
 	}
 	/** La réponse d'un tour : la demande qui l'a lancée. */
 	const demandeDe = (task: number) => session.tasks.find((t) => t.id === task)?.description ?? `Reply #${task}`;
@@ -223,7 +226,7 @@
 			{:else}
 				<button
 					class="action"
-					title="See the changes this agent made to your files, and undo some or all of them"
+					title="See the changes this agent made (files, apps, hubs), and undo some or all of them"
 					aria-expanded={changements !== null}
 					onclick={voirChangements}>{changements ? 'Hide changes' : 'Undo changes'}</button
 				>
@@ -248,10 +251,10 @@
 					</div>
 				{/if}
 				{#if !parReponse.length}
-					<p class="vide">This thread made no changes to your files.</p>
+					<p class="vide">This thread made no changes that can be undone.</p>
 				{:else}
 					<div class="tete">
-						<p>Changes to your files</p>
+						<p>Changes</p>
 						{#if parReponse.some((g) => aDefaire(g.liste))}
 							<button class="action" disabled={defaire_en_cours} onclick={toutDefaire}>Undo all</button>
 						{/if}

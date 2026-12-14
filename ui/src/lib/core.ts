@@ -307,8 +307,17 @@ export interface Change {
   task: number;
   op: string;
   tool?: string;
-  /** move_back : le fichier a été déplacé de `to` vers `from` ; remove : `path` a été créé. */
-  undo: { op: "move_back"; from: string; to: string } | { op: "remove"; path: string };
+  /** Le changement en clair, écrit par le cœur (« created the hub “Maths” »). */
+  what?: string;
+  /** move_back : le fichier a été déplacé de `to` vers `from` ; remove : `path` a été créé ;
+   * les autres (app, hub) sont défaits par le cœur. */
+  undo:
+    | { op: "move_back"; from: string; to: string }
+    | { op: "remove"; path: string }
+    | { op: "delete_app"; app: string }
+    | { op: "delete_hub"; hub: string }
+    | { op: "hub_remove"; hub: string; kind: string; target: string }
+    | { op: "hub_restore"; hub: string };
   undone: boolean;
   ts_ms: number;
 }
