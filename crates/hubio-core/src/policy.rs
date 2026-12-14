@@ -67,6 +67,8 @@ pub fn default_for_action(action: &str) -> Decision {
 ///   « demander », suppression comprise (l'utilisateur voit l'agent proposé
 ///   avant qu'il existe ; une suppression ne touche pas aux fichiers et
 ///   l'historique reste) ;
+/// - voir et défaire ses propres changements (`task:*:changes|undo`, voir
+///   [`is_implicit`]), autorisé ;
 /// - l'écriture d'une app générée (`app:*:create`), autorisée : le cœur
 ///   l'écrit dans le dossier des apps générées, hors des données de
 ///   l'utilisateur, et l'app n'a aucun droit tant que l'utilisateur ne les a
@@ -83,11 +85,24 @@ pub fn default_for(capability: &Capability) -> Decision {
         || (capability.kind() == "tool" && invoke)
         || (capability.kind() == "task" && capability.action() == "delegate")
         || (capability.kind() == "app" && capability.action() == "create")
+        // Défaire ce que l'agent a lui-même fait : rien de l'utilisateur
+        // n'est touché (le cœur laisse en place ce qui a changé depuis).
+        // Une tâche non fiable demande (étiquettes, règle 2).
+        || is_implicit(capability)
     {
         Decision::Allow
     } else {
         default_for_action(capability.action())
     }
+}
+
+/// Les droits que tout agent a sans les déclarer : voir et défaire ses
+/// propres changements (`task:<tâche>:changes|undo`, outils `changes_list`
+/// et `changes_undo`). Le cœur ne les demande que pour les tâches de
+/// l'agent (son thread ; pour Hubio, ses réponses et ses threads), et une
+/// règle de l'utilisateur peut toujours les refuser.
+pub fn is_implicit(capability: &Capability) -> bool {
+    capability.kind() == "task" && matches!(capability.action(), "changes" | "undo")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,7 +155,7 @@ impl Policy {
     }
 
     pub fn evaluate(&self, manifest: &Manifest, requested: &Capability) -> Verdict {
-        if !manifest.declares(requested) {
+        if !is_implicit(requested) && !manifest.declares(requested) {
             return Verdict {
                 decision: Decision::Deny,
                 reason: format!(

@@ -532,6 +532,18 @@ avant le prototype ».
     généraliste a `hub_add` (accord à chaque fois) pour y ranger sa note
     quand on le lui demande dans le thread. Un hub d'avant `agent_named`
     que l'utilisateur ou Hubio a créé garde un nom fiable.
+42. **Les agents défont leurs propres changements, comme l'utilisateur.**
+    Tout agent a `changes_list` et `changes_undo` : un thread voit et défait
+    les changements de son thread, Hubio ceux de ses réponses récentes et
+    des threads lancés depuis elles (« undo tout »). Le droit
+    `task:<tâche>:undo` est implicite (pas à déclarer), autorisé par défaut,
+    demandé si la tâche qui défait a lu du contenu non fiable, refusable
+    par une règle. Défaisables en plus des fichiers : app générée créée,
+    hub créé, changé (nom, description, archive) ou rempli par `hub_add`.
+    Rien de l'utilisateur n'est défait : un fichier modifié après l'agent,
+    un hub où il a rangé quelque chose, une app réécrite depuis restent en
+    place, et le résultat dit à l'agent ce qui ne l'a pas été. Voir
+    `docs/etiquettes.md`, « Annuler ».
 
 ## Choix faits en posant le squelette
 

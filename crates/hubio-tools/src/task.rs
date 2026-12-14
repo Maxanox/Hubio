@@ -36,6 +36,14 @@ pub const FORWARD_TOOL: &str = "thread_forward";
 /// l'utilisateur dans un thread (le cœur l'ajoute aux outils de la tâche).
 pub const REDIRECT_TOOL: &str = "thread_redirect";
 
+/// Lister les changements qu'on peut défaire : ceux de son thread, et pour
+/// Hubio ceux de ses réponses et des threads qu'il a lancés.
+pub const CHANGES_TOOL: &str = "changes_list";
+/// Défaire des changements listés par `changes_list`.
+pub const UNDO_TOOL: &str = "changes_undo";
+/// Changements défaits au plus par appel.
+pub const MAX_UNDO: usize = 64;
+
 /// Longueur la plus grande d'un message écrit dans un thread.
 pub const MAX_MESSAGE_CHARS: usize = 4000;
 /// Longueur la plus grande de la ligne qui explique un renvoi.
@@ -123,6 +131,62 @@ impl Redirect {
         let one = self.note.split_whitespace().collect::<Vec<_>>().join(" ");
         one.chars().take(MAX_NOTE_CHARS).collect()
     }
+}
+
+/// Les arguments de `changes_list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChangesArgs {
+    /// Only for Hubio: one thread's number (from threads_list), to see only its changes. Leave it out to see the changes of your recent replies and of the threads you started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<u64>,
+}
+
+impl ChangesArgs {
+    pub fn parse(args: &Value) -> Result<Self, ToolError> {
+        parse(args)
+    }
+}
+
+/// Les arguments de `changes_undo`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UndoArgs {
+    /// The ids of the changes to undo, exactly as changes_list gives them (e.g. ["12:op-3", "14:op-1"]).
+    pub changes: Vec<String>,
+}
+
+impl UndoArgs {
+    pub fn parse(args: &Value) -> Result<Self, ToolError> {
+        let a: UndoArgs = parse(args)?;
+        if a.changes.is_empty() {
+            return Err(ToolError::Invalid(
+                "no change given: call changes_list, then give the ids to undo".into(),
+            ));
+        }
+        if a.changes.len() > MAX_UNDO {
+            return Err(ToolError::Invalid(format!(
+                "{MAX_UNDO} changes at most per call"
+            )));
+        }
+        for id in &a.changes {
+            change_id(id)?;
+        }
+        Ok(a)
+    }
+}
+
+/// Un identifiant de changement : `<tâche>:<op>`.
+pub fn change_id(id: &str) -> Result<(u64, String), ToolError> {
+    id.trim()
+        .split_once(':')
+        .and_then(|(t, op)| Some((t.parse::<u64>().ok()?, op.to_owned())))
+        .filter(|(_, op)| !op.is_empty())
+        .ok_or_else(|| {
+            ToolError::Invalid(format!(
+                "“{id}” is not a change id: give the ids from changes_list (e.g. \"12:op-3\")"
+            ))
+        })
 }
 
 fn delegate_any() -> Capability {
@@ -214,6 +278,68 @@ impl Tool for ThreadsList {
         Ok(vec![delegate_any()])
     }
     fn run(&self, _ctx: &ToolContext, _args: &Value) -> Result<ToolRun, ToolError> {
+        Ok(computed_by_core())
+    }
+}
+
+/// Un droit que le cœur remplace par celui des tâches visées.
+fn undo_any(action: &str) -> Capability {
+    Capability::new("task", "*", action).expect("capability valide")
+}
+
+pub(crate) struct ChangesList;
+
+impl Tool for ChangesList {
+    fn name(&self) -> &'static str {
+        CHANGES_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Lists the changes that can be undone: those made in your thread (for Hubio: in your recent replies and in the threads you started), newest first, each with an id for changes_undo. It also lists what was done that can't be undone."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<ChangesArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    /// Offert à tout agent (le cœur borne ce qu'il voit).
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("task", &[])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        ChangesArgs::parse(args)?;
+        Ok(vec![undo_any("changes")])
+    }
+    fn run(&self, _ctx: &ToolContext, _args: &Value) -> Result<ToolRun, ToolError> {
+        Ok(computed_by_core())
+    }
+}
+
+pub(crate) struct ChangesUndo;
+
+impl Tool for ChangesUndo {
+    fn name(&self) -> &'static str {
+        UNDO_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Undoes changes listed by changes_list (files created or moved, apps created, hubs created or changed, things put in a hub), newest first. Use it when the user asks to undo, or to undo your own mistake. The result says, for each change, whether it was undone: tell the user exactly what was undone and what was not."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<UndoArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("task", &[])
+    }
+    /// Le cœur exige `task:<tâche>:undo` pour chaque tâche visée.
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        UndoArgs::parse(args)?;
+        Ok(vec![undo_any("undo")])
+    }
+    fn run(&self, _ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        UndoArgs::parse(args)?;
         Ok(computed_by_core())
     }
 }

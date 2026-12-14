@@ -684,7 +684,38 @@ pub fn undo(ctx: &ToolContext, entry: &UndoEntry) -> Result<String, ToolError> {
             }
             Ok(format!("{path} removed"))
         }
+        other => Err(ToolError::Failed(format!(
+            "not a change to files: the core undoes it ({other:?})"
+        ))),
     }
+}
+
+/// Le fichier qu'une écriture a créé a-t-il changé depuis `since_ms` ?
+/// (l'utilisateur l'a modifié après l'agent). Un agent qui défait ses
+/// changements le laisse alors en place. `false` si on ne peut pas le dire.
+pub fn changed_since(ctx: &ToolContext, entry: &UndoEntry, since_ms: u64) -> bool {
+    let Some(path) = entry.created() else {
+        return false;
+    };
+    let Ok(p) = HomePath::parse(path) else {
+        return false;
+    };
+    let Ok(meta) = ctx.home().symlink_metadata(p.relative()) else {
+        return false;
+    };
+    if meta.is_dir() {
+        return false;
+    }
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    let ms = modified
+        .into_std()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    // Marge : l'heure de l'événement suit de peu l'écriture.
+    ms > since_ms + 2_000
 }
 
 #[cfg(test)]
