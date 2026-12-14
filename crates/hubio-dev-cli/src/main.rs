@@ -128,6 +128,11 @@ struct Demo {
     /// without it, the demo reuses the previous one (simulated the first time).
     #[arg(long, value_name = "URL", env = "HUBIO_MODEL")]
     model: Option<String>,
+    /// Settings › Safety profile to apply: strict, balanced, open (red
+    /// settings still ask), or open-all (red settings lifted too). Kept in
+    /// the demo folder: without it, the demo keeps the current profile.
+    #[arg(long, value_name = "PROFILE", env = "HUBIO_SAFETY")]
+    safety: Option<String>,
     /// Demo folder (default: ~/.local/state/hubio-demo, kept across reboots)
     #[arg(long, value_name = "DIR")]
     dir: Option<PathBuf>,
@@ -264,6 +269,10 @@ fn run_cli(cli: Cli) -> Result<()> {
             match a.model {
                 Some(m) => c.env("HUBIO_MODEL", m),
                 None => c.env_remove("HUBIO_MODEL"),
+            };
+            match a.safety {
+                Some(p) => c.env("HUBIO_SAFETY", p),
+                None => c.env_remove("HUBIO_SAFETY"),
             };
             if let Some(d) = a.dir {
                 c.env("HUBIO_DEMO_DIR", absolute(&d)?);

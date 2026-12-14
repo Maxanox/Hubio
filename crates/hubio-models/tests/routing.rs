@@ -455,3 +455,107 @@ fn an_untrusted_task_without_a_local_model_uses_the_cloud() {
     assert_eq!(w.cloud.lock().unwrap().len(), 1);
     assert!(w.local.lock().unwrap().is_empty());
 }
+
+fn untrusted_core(w: &World, local: bool) -> Core {
+    let policy = Policy::from_toml(&format!(
+        r#"
+        [[label]]
+        scope = "fs:~/Downloads"
+        remove = ["private"]
+        [models]
+        prefer = "cloud"
+        local = {local}
+        "#
+    ))
+    .unwrap();
+    let mut core = Core::new(policy, AuditLog::in_memory());
+    core.load_components(w.dir.path().join("components"))
+        .unwrap();
+    core.set_home(w.dir.path().join("home")).unwrap();
+    core.set_modeld(&w.socket);
+    core
+}
+
+/// Settings › Safety, profil Open avec les cases rouges levées : une tâche
+/// privée qui a lu du contenu non fiable va dans le nuage, même avec un
+/// modèle local. Lever les rouges demande une confirmation.
+#[test]
+fn the_open_profile_sends_everything_to_the_cloud() {
+    let w = world();
+    let mut core = core(&w, true);
+    let r = call(
+        &mut core,
+        json!({"method": "set_safety", "params": {"profile": "open"}}),
+    );
+    assert_eq!(r["profile"], "open", "{r}");
+    assert!(!r["red_candidates"].as_array().unwrap().is_empty());
+    let r = call(
+        &mut core,
+        json!({"method": "set_safety", "params": {"lift_red": true}}),
+    );
+    assert!(r["needs_confirmation"].is_array(), "{r}");
+    let r = call(
+        &mut core,
+        json!({"method": "set_safety", "params": {"lift_red": true, "confirm_red": true}}),
+    );
+    assert_eq!(r["lift_red"], true, "{r}");
+
+    let t = task(&mut core);
+    list(&mut core, t, "~/Downloads");
+    let r = invoke(&mut core, t, "1");
+    assert_eq!(r["status"], "done", "{r}");
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    assert!(w.local.lock().unwrap().is_empty());
+}
+
+/// Profil Strict sans modèle local : une tâche privée qui a lu du contenu
+/// non fiable est refusée, sans carte « Send to the cloud? ».
+#[test]
+fn strict_refuses_a_private_untrusted_task_without_asking() {
+    let w = world();
+    let mut core = core(&w, false);
+    call(
+        &mut core,
+        json!({"method": "set_safety", "params": {"profile": "strict"}}),
+    );
+    let t = task(&mut core);
+    list(&mut core, t, "~/Downloads");
+    let r = invoke(&mut core, t, "1");
+    assert_ne!(r["status"], "done", "{r}");
+    assert_ne!(r["status"], "pending", "{r}");
+    let pending = call(&mut core, json!({"method": "list_pending"}));
+    assert!(pending.as_array().unwrap().is_empty(), "{pending}");
+    assert!(w.cloud.lock().unwrap().is_empty());
+}
+
+/// Case model.untrusted à « local only » sans modèle local : refusé, au
+/// lieu du nuage de Balanced.
+#[test]
+fn untrusted_local_only_never_falls_back_to_the_cloud() {
+    let w = world();
+    let mut core = untrusted_core(&w, false);
+    call(
+        &mut core,
+        json!({"method": "set_safety", "params": {"overrides": {"model.untrusted": "local_only"}}}),
+    );
+    let t = task(&mut core);
+    list(&mut core, t, "~/Downloads");
+    assert_ne!(invoke(&mut core, t, "1")["status"], "done");
+    assert!(w.cloud.lock().unwrap().is_empty());
+}
+
+/// Case model.untrusted à « cloud » : le nuage, même avec un modèle local.
+#[test]
+fn untrusted_cloud_skips_the_local_model() {
+    let w = world();
+    let mut core = untrusted_core(&w, true);
+    call(
+        &mut core,
+        json!({"method": "set_safety", "params": {"overrides": {"model.untrusted": "cloud"}}}),
+    );
+    let t = task(&mut core);
+    list(&mut core, t, "~/Downloads");
+    assert_eq!(invoke(&mut core, t, "1")["status"], "done");
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    assert!(w.local.lock().unwrap().is_empty());
+}

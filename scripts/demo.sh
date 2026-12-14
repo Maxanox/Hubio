@@ -215,6 +215,30 @@ if any(models.get(k) != v for k, v in wanted.items()):
     call("set_settings", {"models": models})
 PY
 
+# Settings › Safety (docs/securite.md) : HUBIO_SAFETY=strict|balanced|open
+# pose ce profil ; open-all lève aussi les cases rouges. Sans lui, le profil
+# déjà choisi reste (gardé dans $demo/state/settings.json). Choisir un
+# modèle dans le nuage n'implique jamais Open.
+if [[ -n ${HUBIO_SAFETY:-} ]]; then
+  python3 - "$socket" "$HUBIO_SAFETY" <<'PY' || echo "Profil de sécurité non posé : choisissez-le dans Settings › Safety."
+import json, socket, sys
+def call(method, params=None):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(sys.argv[1])
+    s.sendall((json.dumps({"method": method, "params": params or {}}) + "\n").encode())
+    answer = json.loads(s.makefile().readline())
+    if not answer.get("ok"):
+        sys.exit(f"{method} : {answer.get('error')}")
+    return answer["result"]
+wanted = sys.argv[2]
+profile = "open" if wanted == "open-all" else wanted
+call("set_safety", {"profile": profile})
+if wanted == "open-all":
+    call("set_safety", {"lift_red": True, "confirm_red": True})
+print(f"Settings › Safety : {wanted}")
+PY
+fi
+
 # Apps Web (YouTube, Twitch, Spotify) : des apps externes, installées comme
 # depuis un téléchargement, puis mises à jour quand la version de l'exemple
 # change. Leurs droits Web s'approuvent depuis la page Apps avant de les

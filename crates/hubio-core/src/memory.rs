@@ -1040,6 +1040,21 @@ mod tests {
         run(core, &Peer::User, method, params).unwrap()
     }
 
+    /// Settings › Safety : le profil règle aussi la mémoire.
+    #[test]
+    fn the_safety_profile_sets_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = open(dir.path());
+        user(&mut core, "set_safety", json!({"profile": "strict"}));
+        assert_eq!(core.memory.settings.write, WriteMode::Ask);
+        assert!(core.policy.memory_ask);
+        assert_eq!(core.memory.settings.recall, Recall::Confirmed);
+        user(&mut core, "set_safety", json!({"profile": "open"}));
+        assert_eq!(core.memory.settings.write, WriteMode::Explicit);
+        assert!(!core.policy.memory_ask);
+        assert_eq!(core.memory.settings.recall, Recall::All);
+    }
+
     fn tool(core: &mut Core, agent: &str, task: u64, op: &str, name: &str, args: Value) -> Value {
         run(
             core,

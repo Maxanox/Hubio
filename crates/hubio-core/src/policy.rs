@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use hubio_protocol::model::Location;
 
 use crate::labels::{LabelRule, ModelPolicy};
+use crate::safety::{Safety, base_cell};
 
 fn cloud_invoke() -> Capability {
     "model:cloud:invoke".parse().expect("capability valide")
@@ -146,6 +147,9 @@ pub struct Policy {
     pub labels: Vec<LabelRule>,
     #[serde(default)]
     pub models: ModelPolicy,
+    /// Settings › Safety : profil et cases réglées (module [`crate::safety`]).
+    #[serde(default)]
+    pub safety: Safety,
     /// Settings › Memory : chaque souvenir demande l'accord de
     /// l'utilisateur (« ask »). Tenu par le cœur (`memory.rs`), pas écrit
     /// dans `policy.toml`.
@@ -161,12 +165,28 @@ pub struct Verdict {
 
 impl Policy {
     pub fn from_toml(text: &str) -> Result<Self, toml::de::Error> {
-        toml::from_str(text)
+        let mut policy: Self = toml::from_str(text)?;
+        policy.sync_private_local();
+        Ok(policy)
+    }
+
+    /// `[models] private_local` (ancien réglage) et la case `model.private`
+    /// de Settings › Safety disent la même chose : `private_local = false`
+    /// devient la case à « cloud », puis `private_local` suit la case.
+    pub fn sync_private_local(&mut self) {
+        use crate::safety::{Cell, Choice};
+        if !self.models.private_local && self.safety.get(Cell::ModelPrivate) != Choice::Cloud {
+            self.safety
+                .overrides
+                .insert(Cell::ModelPrivate.id().into(), Choice::Cloud);
+        }
+        self.models.private_local = self.safety.get(Cell::ModelPrivate) == Choice::LocalOnly;
     }
 
     pub fn from_path(path: impl AsRef<Path>) -> anyhow::Result<Self> {
         let policy = Self::from_toml(&std::fs::read_to_string(path)?)?;
         crate::labels::check_rules(&policy.labels)?;
+        policy.safety.check()?;
         Ok(policy)
     }
 
@@ -209,6 +229,19 @@ impl Policy {
             return Verdict {
                 decision: Decision::Allow,
                 reason: "setting: cloud models preferred".into(),
+            };
+        }
+        // Settings › Safety : ce que les agents font seuls, par genre
+        // d'action ; le reste garde son défaut fixe.
+        if let Some(cell) = base_cell(requested) {
+            let decision = self.safety.decision(cell);
+            return Verdict {
+                decision,
+                reason: format!(
+                    "{} is “{}”",
+                    Safety::cite(cell),
+                    self.safety.get(cell).as_str()
+                ),
             };
         }
         Verdict {

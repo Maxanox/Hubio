@@ -85,6 +85,8 @@ pub const UI_METHODS: &[&str] = &[
     "store_install",
     "get_settings",
     "set_settings",
+    "get_safety",
+    "set_safety",
     "test_cloud",
     "search",
     "os_search",

@@ -46,6 +46,7 @@ pub mod models;
 pub mod os_tools;
 pub mod policy;
 pub mod recent;
+pub mod safety;
 pub mod server;
 pub mod settings;
 pub mod store;

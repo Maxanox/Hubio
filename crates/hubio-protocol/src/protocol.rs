@@ -658,6 +658,24 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         history: Option<crate::model::History>,
     },
+    /// Settings › Safety : le profil (Strict, Balanced, Open), chaque case
+    /// avec sa valeur, celle du profil, ses choix et sa couleur.
+    GetSafety,
+    /// Change Settings › Safety. `profile` efface les cases changées à la
+    /// main ; `overrides` change des cases (`null` : retour au profil). Un
+    /// changement qui rend une case rouge n'est enregistré qu'avec
+    /// `confirm_red` ; sinon la réponse liste ces cases
+    /// (`needs_confirmation`) et rien ne change.
+    SetSafety {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lift_red: Option<bool>,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        overrides: std::collections::BTreeMap<String, Option<String>>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        confirm_red: bool,
+    },
     /// Cherche dans le texte des conversations (demandes et réponses) : une
     /// entrée par conversation, avec un extrait (index du cœur, FTS5).
     Search {
@@ -982,6 +1000,8 @@ impl Request {
             Request::AppUntagNote { .. } => "app_untag_note",
             Request::GetSettings => "get_settings",
             Request::SetSettings { .. } => "set_settings",
+            Request::GetSafety => "get_safety",
+            Request::SetSafety { .. } => "set_safety",
             Request::Search { .. } => "search",
             Request::OsSearch { .. } => "os_search",
             Request::OsRelated { .. } => "os_related",
@@ -1070,6 +1090,8 @@ impl Request {
             | Request::AppUntagNote { .. }
             | Request::GetSettings
             | Request::SetSettings { .. }
+            | Request::GetSafety
+            | Request::SetSafety { .. }
             | Request::Search { .. }
             | Request::OsSearch { .. }
             | Request::OsRelated { .. }

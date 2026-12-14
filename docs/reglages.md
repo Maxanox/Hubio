@@ -15,6 +15,12 @@ Le cœur ne fait que garder ce réglage (il n'est pas audité : il ne change
 aucun droit) ; c'est l'interface qui l'applique, voir
 [mouvement.md](mouvement.md).
 
+## Sécurité
+
+Settings › Safety : profils Strict / Balanced / Open et une case par cas
+(confirmations des agents, où tourne le modèle, mémoire). Voir
+[securite.md](securite.md). Méthodes `get_safety` / `set_safety`.
+
 ## Modèles
 
 | Réglage | Qui le garde | Où |

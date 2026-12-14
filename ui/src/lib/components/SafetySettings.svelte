@@ -1,0 +1,406 @@
+<script lang="ts">
+	// Settings › Safety (décision 45, docs/securite.md) : le curseur
+	// Strict / Balanced / Open, puis chaque case. Les étiquettes restent
+	// toujours calculées et montrées ; ici se règle seulement ce qu'elles
+	// déclenchent. Le cœur valide tout et refuse une case rouge sans
+	// confirmation (`needs_confirmation`) : la page ne fait que la montrer.
+	import { onMount } from 'svelte';
+	import { core, type SafetyCell, type SafetyChoice, type SafetyProfile, type SafetyRisk, type SafetyView } from '#lib';
+	import { ink } from '#lib/palette.js';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+
+	let { focus = '' }: { focus?: string } = $props();
+
+	let vue = $state<SafetyView | null>(null);
+	let erreur = $state('');
+	let message = $state('');
+	/** Une case rouge en attente de confirmation. */
+	let aConfirmer = $state<{ id: string; value: SafetyChoice; risks: SafetyRisk[] } | null>(null);
+
+	const PROFILS: [SafetyProfile, string, string][] = [
+		['strict', 'Strict', 'Agents ask before almost anything. Nothing private or untrusted reaches the cloud.'],
+		['balanced', 'Balanced', 'The default. Agents ask before changing your files; private content stays on this machine.'],
+		['open', 'Open', 'Everything allowed, in the cloud too, memory included. For testing, or if you want no interruptions.']
+	];
+
+	const CHOIX: Record<SafetyChoice, string> = {
+		allow: 'Allow',
+		ask: 'Ask me',
+		deny: 'Never',
+		cloud: 'Cloud',
+		local_first: 'Local first',
+		local_only: 'Local only',
+		switch_to_local: 'Switch to local',
+		stop: 'Stop'
+	};
+
+	type Ligne = [id: string, titre: string, aide: string];
+	const GROUPES: [string, string, Ligne[]][] = [
+		[
+			'What agents can do',
+			'When nothing they read is private or untrusted.',
+			[
+				['base.write', 'Create and edit files', 'Write, rename and move files and folders.'],
+				['base.delete', 'Delete files', 'Moved to the trash, and can be undone.'],
+				['base.shell', 'Run commands', 'In the sandbox, away from your files.'],
+				['base.delegate', 'Start threads', 'Hand part of the work to another agent.'],
+				['base.apps', 'Create apps', 'Apps get no rights until you approve them.'],
+				['base.hubs', 'Organise hubs', 'Create, rename and fill hubs, attach a thread to a hub.'],
+				['base.agents', 'Agents and components', 'Create, change or delete agents; install components.'],
+				['base.network', 'Send to the network', 'Any request an agent sends out.']
+			]
+		],
+		[
+			'Untrusted content',
+			'After a task read something you did not write (a download, a page, a note written by an agent).',
+			[
+				['untrusted.write', 'Create and edit files', ''],
+				['untrusted.shell', 'Run commands', ''],
+				['untrusted.destructive', 'Delete, or start threads', ''],
+				['untrusted.agents', 'Agents and components', ''],
+				['untrusted.network', 'Send to the network', ''],
+				['untrusted.undo', 'Undo its own changes', '']
+			]
+		],
+		[
+			'Private content',
+			'After a task read your personal files.',
+			[
+				['private.network', 'Send to the network', ''],
+				['both.network', 'Send to the network, after untrusted content too', 'The combination used to leak data.']
+			]
+		],
+		[
+			'Model',
+			'Where agents think. “Local only” without a local model asks you first for a private task.',
+			[
+				['model.private', 'Private task', 'Your files’ content would go to the cloud provider.'],
+				['model.untrusted', 'Untrusted task', '“Local first” uses the cloud when there is no local model.'],
+				['model.both', 'Private and untrusted task', ''],
+				['model.spend_cap', 'Daily cloud spend reached', 'Settings › Limits.']
+			]
+		]
+	];
+
+	const cases = $derived(new Map((vue?.cells ?? []).map((c) => [c.id, c])));
+
+	async function charger() {
+		try {
+			vue = await core.getSafety();
+		} catch (e) {
+			erreur = String(e);
+		}
+	}
+
+	async function envoyer(change: Parameters<typeof core.setSafety>[0], quoi: { id: string; value: SafetyChoice } | null) {
+		erreur = '';
+		message = '';
+		try {
+			const r = await core.setSafety(change);
+			if ('needs_confirmation' in r) {
+				if (quoi) aConfirmer = { ...quoi, risks: r.needs_confirmation };
+				else erreur = 'This change needs a confirmation: change the red settings one by one.';
+				return;
+			}
+			vue = r;
+			aConfirmer = null;
+			message = 'Saved.';
+		} catch (e) {
+			erreur = String(e);
+		}
+	}
+
+	const choisirProfil = (profile: SafetyProfile) => envoyer({ profile }, null);
+	const leverRouges = () => envoyer({ lift_red: true, confirm_red: true }, null);
+	const garderRouges = () => envoyer({ lift_red: false }, null);
+	function choisir(c: SafetyCell, value: SafetyChoice) {
+		if (value === c.value) return;
+		envoyer({ overrides: { [c.id]: value } }, { id: c.id, value });
+	}
+	const confirmer = () =>
+		aConfirmer && envoyer({ overrides: { [aConfirmer.id]: aConfirmer.value }, confirm_red: true }, null);
+	const remettre = (c: SafetyCell) =>
+		envoyer({ overrides: { [c.id]: null } }, { id: c.id, value: c.profile_value });
+
+	onMount(async () => {
+		await charger();
+		if (focus) document.getElementById('safety-' + focus)?.scrollIntoView({ block: 'center' });
+	});
+</script>
+
+<header>
+	<h1 class="hb-title">Safety</h1>
+	<p class="hb-text">
+		How much agents ask before acting, and what may reach the cloud. Hubio always marks what a task
+		read (private, untrusted) and shows it; here you choose what those marks trigger.
+	</p>
+</header>
+
+{#if erreur}<p class="hb-error">{erreur}</p>{/if}
+{#if message}<p class="hb-hint">{message}</p>{/if}
+
+{#if vue}
+	<section class="flex flex-col gap-3">
+		<h2 class="hb-label">
+			Profile{#if vue.custom}<span class="custom">Custom</span>{/if}
+		</h2>
+		<div class="grid gap-2 sm:grid-cols-3">
+			{#each PROFILS as [id, titre, aide] (id)}
+				{@const coche = vue.profile === id}
+				<button type="button" class={['tuile', coche && 'coche']} aria-pressed={coche} onclick={() => choisirProfil(id)}>
+					<span class="min-w-0 flex-1">
+						<span class="tuile-titre">{titre}</span>
+						<span class="hb-hint block">{aide}</span>
+					</span>
+					<span class="case">
+						{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+					</span>
+				</button>
+			{/each}
+		</div>
+		{#if vue.custom}
+			<p class="hb-hint">Some settings differ from the profile. Pick a profile again to reset them.</p>
+		{/if}
+
+		{#if vue.red_candidates.length}
+			<div class="alerte rouge">
+				<p class="alerte-titre">
+					<TriangleAlertIcon class="size-4 flex-none" color={ink.danger} />
+					Also lift the red settings?
+				</p>
+				<p class="hb-hint">
+					Open still asks or refuses in these cases, where content you didn't write could take over an
+					agent. Lift them for no interruptions at all:
+				</p>
+				<ul>
+					{#each vue.red_candidates as r (r.id)}<li class="hb-hint">{r.risk}</li>{/each}
+				</ul>
+				<div class="flex gap-2">
+					<button class="hb-btn danger" onclick={leverRouges}>Lift them</button>
+				</div>
+			</div>
+		{:else if vue.profile === 'open' && vue.lift_red}
+			<div class="alerte rouge">
+				<p class="hb-hint">
+					Red settings are lifted: content you didn't write can act without asking.
+				</p>
+				<div class="flex gap-2"><button class="hb-btn" onclick={garderRouges}>Ask again in those cases</button></div>
+			</div>
+		{/if}
+	</section>
+
+	<p class="hb-hint">
+		The profile also sets Settings › Memory: Strict asks before Hubio remembers anything and recalls
+		only what you confirmed; Open recalls every memory you can trust, private ones included.
+	</p>
+
+	{#each GROUPES as [titre, aide, lignes] (titre)}
+		<hr class="hb-separator" />
+		<section class="flex flex-col gap-1">
+			<h2 class="hb-label">{titre}</h2>
+			<p class="hb-hint">{aide}</p>
+			<div class="lignes">
+				{#each lignes as [id, nom, note] (id)}
+					{@const c = cases.get(id)}
+					{#if c}
+						<div id={'safety-' + id} class={['ligne', c.color, focus === id && 'vise']}>
+							<div class="min-w-0 flex-1">
+								<p class="ligne-titre">
+									{nom}
+									{#if c.color === 'red'}<span class="pastille rouge">Risky</span>{/if}
+									{#if c.color === 'amber'}<span class="pastille ambre">Privacy</span>{/if}
+								</p>
+								{#if note}<p class="hb-hint">{note}</p>{/if}
+								{#if c.value !== c.profile_value}
+									<button class="lien hb-hint" onclick={() => remettre(c)}>
+										Profile: {CHOIX[c.profile_value]} · reset
+									</button>
+								{/if}
+							</div>
+							<div class="segments" role="group" aria-label={nom}>
+								{#each c.choices as v (v)}
+									<button
+										type="button"
+										class={['segment', v === c.value && 'actif']}
+										aria-pressed={v === c.value}
+										onclick={() => choisir(c, v)}>{CHOIX[v]}</button
+									>
+								{/each}
+							</div>
+						</div>
+						{#if aConfirmer?.id === id}
+							<div class="alerte rouge">
+								<p class="alerte-titre">
+									<TriangleAlertIcon class="size-4 flex-none" color={ink.danger} />
+									This setting is risky
+								</p>
+								<ul>
+									{#each aConfirmer.risks as r (r.id)}<li class="hb-hint">{r.risk}</li>{/each}
+								</ul>
+								<div class="flex gap-2">
+									<button class="hb-btn danger" onclick={confirmer}>{CHOIX[aConfirmer.value]} anyway</button>
+									<button class="hb-btn" onclick={() => (aConfirmer = null)}>Cancel</button>
+								</div>
+							</div>
+						{/if}
+					{/if}
+				{/each}
+			</div>
+		</section>
+	{/each}
+{:else if !erreur}
+	<p class="hb-hint">Loading…</p>
+{/if}
+
+<style>
+	header {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+	.custom {
+		margin-left: 0.5rem;
+		padding: 0.05rem 0.4rem;
+		border-radius: 0.3rem;
+		background: var(--hb-accent-soft);
+		color: var(--hb-text);
+		text-transform: none;
+	}
+	.tuile {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.625rem;
+		padding: 0.625rem 0.75rem;
+		border-radius: var(--hb-radius-sm);
+		border: 1px solid var(--hb-line);
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text);
+		text-align: left;
+		cursor: pointer;
+	}
+	.tuile:hover {
+		background: var(--hb-surface);
+	}
+	.tuile.coche {
+		background: var(--hb-surface-hover);
+		border-color: var(--hb-line-strong);
+	}
+	.tuile-titre {
+		display: block;
+		font-weight: 500;
+	}
+	.case {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		width: 1rem;
+		height: 1rem;
+		margin-top: 0.125rem;
+		border-radius: 0.3rem;
+		border: 1px solid var(--hb-line-strong);
+	}
+	.coche .case {
+		border-color: transparent;
+		background: var(--hb-text);
+	}
+	.lignes {
+		display: flex;
+		flex-direction: column;
+		margin-top: 0.5rem;
+	}
+	.ligne {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.625rem 0.5rem;
+		border-top: 1px solid var(--hb-line);
+		border-left: 2px solid transparent;
+	}
+	.ligne.red {
+		border-left-color: var(--hb-danger);
+		background: var(--hb-danger-soft);
+	}
+	.ligne.amber {
+		border-left-color: var(--hb-warn);
+	}
+	.ligne.vise {
+		background: var(--hb-surface-hover);
+	}
+	.ligne-titre {
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text);
+		font-weight: 500;
+	}
+	.pastille {
+		margin-left: 0.375rem;
+		padding: 0.05rem 0.35rem;
+		border-radius: 0.3rem;
+		font-size: var(--hb-text-xs);
+		font-weight: 500;
+	}
+	.pastille.rouge {
+		background: var(--hb-danger-soft);
+		color: var(--hb-danger);
+	}
+	.pastille.ambre {
+		background: var(--hb-warn-soft);
+		color: var(--hb-warn);
+	}
+	.segments {
+		display: flex;
+		flex: none;
+		border: 1px solid var(--hb-line);
+		border-radius: var(--hb-radius-sm);
+		overflow: hidden;
+	}
+	.segment {
+		padding: 0.3rem 0.6rem;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-2);
+		cursor: pointer;
+		white-space: nowrap;
+	}
+	.segment + .segment {
+		border-left: 1px solid var(--hb-line);
+	}
+	.segment:hover {
+		background: var(--hb-surface);
+	}
+	.segment.actif {
+		background: var(--hb-surface-strong);
+		color: var(--hb-text);
+		font-weight: 500;
+	}
+	.lien {
+		text-align: left;
+		cursor: pointer;
+		text-decoration: underline;
+	}
+	.alerte {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		padding: 0.75rem;
+		border-radius: var(--hb-radius-sm);
+		border: 1px solid var(--hb-line);
+	}
+	.alerte.rouge {
+		border-color: var(--hb-danger);
+		background: var(--hb-danger-soft);
+	}
+	.alerte-titre {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
+		color: var(--hb-text);
+	}
+	ul {
+		margin: 0;
+		padding-left: 1.25rem;
+		list-style: disc;
+	}
+</style>
