@@ -62,7 +62,7 @@ l'étiquette.
 
 Appliquées après la politique ordinaire (manifeste, autorisations « pour
 cette tâche », règles, défauts). Elles ne peuvent que durcir un verdict.
-Leurs effets se règlent dans Settings › Safety (décision 43,
+Leurs effets se règlent dans Settings › Safety (décision 45,
 [securite.md](securite.md)) ; le tableau ci-dessous est le profil Balanced,
 celui d'une installation neuve.
 

@@ -50,7 +50,12 @@ pub fn serve_listener(
             loop {
                 std::thread::sleep(WALL_CHECK);
                 let stopped = lock(&core).enforce_wall_limits();
-                if !stopped.is_empty() {
+                // Hubio repasse sur le Home quand c'est le moment (module home).
+                let home = lock(&core).home_tick(crate::core::now_ms());
+                if let Err(e) = &home {
+                    eprintln!("hubiod: Home not refreshed: {e:#}");
+                }
+                if !stopped.is_empty() || matches!(home, Ok(Some(_))) {
                     changed.notify_all();
                 }
             }

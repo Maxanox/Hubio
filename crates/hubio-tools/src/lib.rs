@@ -31,7 +31,9 @@ pub mod app;
 pub mod ask;
 pub mod component;
 mod fs;
+pub mod home;
 pub mod hub;
+pub mod memory;
 pub mod os;
 pub mod plan;
 pub mod shell;
@@ -99,6 +101,30 @@ pub enum UndoEntry {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to_archived: Option<bool>,
     },
+    /// Rendre au Home l'arrangement d'avant `home_arrange` (`blocks` :
+    /// `None` pour l'arrangement par défaut). `to_ms` : l'heure du
+    /// changement ; si le Home a été arrangé depuis, rien n'est rendu.
+    HomeLayoutRestore {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blocks: Option<Value>,
+        arranged_by: String,
+        to_ms: u64,
+    },
+    /// Rendre au Home le brief d'avant `home_brief` (`None` : pas de brief).
+    HomeBriefRestore {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        brief: Option<Value>,
+        to_ms: u64,
+    },
+    /// Retirer le souvenir `id` que `memory_save` a écrit. `to_ms` : l'heure
+    /// de l'écriture ; si le souvenir a changé depuis, rien n'est retiré.
+    MemoryRemove { id: u64, to_ms: u64 },
+    /// Rendre au souvenir `id` ce qu'il était avant `memory_update` :
+    /// `version` est sa ligne d'avant, gardée dans `memory.db` (jamais le
+    /// texte ici : cette entrée va au journal et à l'audit).
+    MemoryRestore { id: u64, version: u64, to_ms: u64 },
+    /// Rendre le souvenir `id` que `memory_forget` a oublié.
+    MemoryUnforget { id: u64, to_ms: u64 },
 }
 
 impl UndoEntry {
@@ -287,6 +313,13 @@ impl Registry {
         registry.add(Arc::new(hub::HubAdd));
         registry.add(Arc::new(hub::HubRemove));
         registry.add(Arc::new(hub::HubAttachTask));
+        registry.add(Arc::new(home::HomeGet));
+        registry.add(Arc::new(home::HomeArrange));
+        registry.add(Arc::new(home::HomeBrief));
+        registry.add(Arc::new(memory::MemorySave));
+        registry.add(Arc::new(memory::MemoryUpdate));
+        registry.add(Arc::new(memory::MemoryForget));
+        registry.add(Arc::new(memory::MemoryRead));
         registry.add(Arc::new(os::OsSearch));
         registry.add(Arc::new(os::OsRelated));
         registry.add(Arc::new(os::OsOpen));

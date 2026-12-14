@@ -1,5 +1,5 @@
 //! Settings › Safety : ce que déclenchent les étiquettes et les défauts par
-//! action, réglables case par case (décision 43, `docs/securite.md`).
+//! action, réglables case par case (décision 45, `docs/securite.md`).
 //!
 //! Les étiquettes `private` / `untrusted` restent toujours calculées,
 //! montrées et auditées (module [`crate::labels`]) ; seuls leurs **effets**
@@ -66,12 +66,6 @@ pub enum Choice {
     SwitchToLocal,
     /// Plafond de dépense atteint : arrêt.
     Stop,
-    /// Mémoire vers le nuage : jamais.
-    No,
-    /// Mémoire vers le nuage : seulement ce que l'utilisateur a dit lui-même.
-    Said,
-    /// Mémoire vers le nuage : toute.
-    Yes,
 }
 
 impl Choice {
@@ -85,9 +79,6 @@ impl Choice {
             Choice::LocalOnly => "local_only",
             Choice::SwitchToLocal => "switch_to_local",
             Choice::Stop => "stop",
-            Choice::No => "no",
-            Choice::Said => "said",
-            Choice::Yes => "yes",
         }
     }
 
@@ -151,8 +142,6 @@ cells! {
     ModelUntrusted = "model.untrusted",
     ModelBoth = "model.both",
     ModelSpendCap = "model.spend_cap",
-    // Mémoire (prend effet avec le lot M1).
-    MemoryCloud = "memory.cloud",
 }
 
 use Choice::*;
@@ -165,7 +154,6 @@ impl Cell {
             Cell::ModelUntrusted => &[LocalOnly, LocalFirst, Cloud],
             Cell::ModelBoth => &[Deny, LocalOnly, Cloud],
             Cell::ModelSpendCap => &[Stop, SwitchToLocal],
-            Cell::MemoryCloud => &[No, Said, Yes],
             _ => &[Deny, Ask, Allow],
         }
     }
@@ -193,7 +181,6 @@ impl Cell {
             Cell::ModelUntrusted => [LocalOnly, LocalFirst, Cloud],
             Cell::ModelBoth => [Deny, LocalOnly, Cloud],
             Cell::ModelSpendCap => [Stop, SwitchToLocal, SwitchToLocal],
-            Cell::MemoryCloud => [No, Said, Yes],
         };
         match profile {
             Profile::Strict => strict,
@@ -345,11 +332,40 @@ impl Safety {
             // privée seulement, tant qu'aucune sortie d'une tâche non fiable
             // n'est ouverte ; sinon le contenu piégé voit tes données et agit.
             (Cell::ModelBoth, Cloud) if self.untrusted_exit_open() => Some(Color::Red),
-            (Cell::ModelBoth | Cell::ModelPrivate, Cloud)
-            | (Cell::MemoryCloud, Yes)
-            | (Cell::PrivateNetwork, Allow) => Some(Color::Amber),
+            (Cell::ModelBoth | Cell::ModelPrivate, Cloud) | (Cell::PrivateNetwork, Allow) => {
+                Some(Color::Amber)
+            }
             _ => None,
         }
+    }
+
+    /// Les cases rouges de `next` qui ne l'étaient pas dans `self`, ou qui
+    /// s'ouvrent davantage : celles qu'il faut confirmer.
+    pub fn newly_red(&self, next: &Safety) -> Vec<Cell> {
+        next.red()
+            .into_iter()
+            .filter(|c| {
+                self.color(*c) != Some(Color::Red)
+                    || openness(*c, next.get(*c)) > openness(*c, self.get(*c))
+            })
+            .collect()
+    }
+
+    /// Garde les cases valides des `overrides` et rend les autres : un
+    /// fichier abîmé ne fait pas perdre tout le réglage.
+    pub fn sanitize(&mut self) -> Vec<String> {
+        let mut bad = Vec::new();
+        self.overrides.retain(|id, c| {
+            let ok = Cell::parse(id).is_some_and(|cell| cell.choices().contains(c));
+            if !ok {
+                bad.push(id.clone());
+            }
+            ok
+        });
+        if self.profile != Profile::Open {
+            self.lift_red = false;
+        }
+        bad
     }
 
     /// Les cases rouges de ces réglages.
@@ -393,8 +409,8 @@ pub fn base_cell(capability: &Capability) -> Option<Cell> {
         "hub" if matches!(action, "create" | "update" | "attach") => Some(Cell::BaseHubs),
         "task" if action == "delegate" => Some(Cell::BaseDelegate),
         "app" if action == "create" => Some(Cell::BaseApps),
-        "shell" => Some(Cell::BaseShell),
-        "net" if !read => Some(Cell::BaseNetwork),
+        "shell" if action == "run" => Some(Cell::BaseShell),
+        "net" if !read && !matches!(action, "delete" | "exec") => Some(Cell::BaseNetwork),
         "fs" if action == "delete" => Some(Cell::BaseDelete),
         "fs" if !read && action != "exec" => Some(Cell::BaseWrite),
         _ => None,
@@ -473,7 +489,7 @@ impl Change {
             next.lift_red = false;
         }
         if let Some(lift) = self.lift_red {
-            next.lift_red = lift;
+            next.lift_red = lift && next.profile == Profile::Open;
         }
         for (id, value) in &self.overrides {
             let cell = Cell::parse(id).ok_or_else(|| anyhow::anyhow!("unknown setting “{id}”"))?;
@@ -585,6 +601,57 @@ mod tests {
         let strict = profile.apply(&custom).unwrap();
         assert!(strict.overrides.is_empty());
         assert_eq!(strict.get(Cell::BaseShell), Deny);
+    }
+
+    #[test]
+    fn opening_an_already_red_cell_further_needs_confirmation() {
+        let mut change = Change::default();
+        change
+            .overrides
+            .insert("untrusted.destructive".into(), Some("ask".into()));
+        let ask = change.apply(&Safety::default()).unwrap();
+        assert_eq!(ask.color(Cell::UntrustedDestructive), Some(Color::Red));
+        let mut change = Change::default();
+        change
+            .overrides
+            .insert("untrusted.destructive".into(), Some("allow".into()));
+        let allow = change.apply(&ask).unwrap();
+        assert_eq!(ask.newly_red(&allow), vec![Cell::UntrustedDestructive]);
+        // Refermer ne demande rien.
+        assert!(allow.newly_red(&ask).is_empty());
+    }
+
+    #[test]
+    fn the_strictest_cell_wins_for_a_private_untrusted_task() {
+        use crate::labels::harden;
+        use crate::policy::Verdict;
+        let mut s = Safety::default();
+        s.overrides.insert("both.network".into(), Allow);
+        s.overrides.insert("untrusted.network".into(), Deny);
+        let pu = crate::protocol::Labels {
+            private: true,
+            untrusted: true,
+        };
+        let allow = Verdict {
+            decision: Decision::Allow,
+            reason: "x".into(),
+        };
+        let v = harden(pu, None, &cap("net:example.org:send"), allow, &s);
+        assert_eq!(v.decision, Decision::Deny);
+    }
+
+    #[test]
+    fn a_damaged_file_keeps_the_valid_cells() {
+        let mut s: Safety = serde_json::from_value(serde_json::json!({
+            "profile": "strict",
+            "overrides": {"base.write": "allow", "nope": "deny", "model.private": "ask"}
+        }))
+        .unwrap();
+        let mut bad = s.sanitize();
+        bad.sort();
+        assert_eq!(bad, vec!["model.private", "nope"]);
+        assert_eq!(s.profile, Profile::Strict);
+        assert_eq!(s.get(Cell::BaseWrite), Allow);
     }
 
     #[test]

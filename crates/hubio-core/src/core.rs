@@ -62,6 +62,13 @@ pub enum TaskState {
     Failed,
 }
 
+impl Task {
+    /// L'heure du dernier événement de la tâche.
+    pub(crate) fn last_ts_ms(&self) -> u64 {
+        self.last_ts
+    }
+}
+
 impl TaskState {
     pub fn is_terminal(self) -> bool {
         matches!(self, Self::Cancelled | Self::Done | Self::Failed)
@@ -188,6 +195,11 @@ pub struct Task {
     /// qui l'a écrite. Un réveil compte sa profondeur depuis elle.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub via: Option<TaskId>,
+    /// Une tâche que le cœur lance de lui-même pour un travail du système,
+    /// pas un thread : `home` (Hubio arrange le Home, voir [`crate::home`]).
+    /// L'interface ne la montre pas comme un thread.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
 }
 
 /// Qui a écrit dans un thread.
@@ -367,6 +379,8 @@ pub struct Core {
     /// L'arrangement de la page Home, et `<state>/home.json`.
     pub(crate) home: crate::home::HomeLayout,
     pub(crate) home_path: Option<std::path::PathBuf>,
+    /// Ce que Hubio sait de l'utilisateur (`memory.rs`, `<state>/memory.db`).
+    pub(crate) memory: crate::memory::Memory,
     /// Les aperçus donnés par les apps (`app_preview.rs`), et leur fichier.
     pub(crate) app_previews: crate::app_preview::AppPreviews,
     pub(crate) app_previews_path: Option<std::path::PathBuf>,
@@ -448,6 +462,7 @@ impl Core {
             recent_path: None,
             home: Default::default(),
             home_path: None,
+            memory: Default::default(),
             app_previews: Default::default(),
             app_previews_path: None,
         }
@@ -489,6 +504,8 @@ impl Core {
         }
         self.sync_hub_grants();
         self.load_index(&state_dir, retention);
+        // Après le journal, qui crée le dossier d'état (0700).
+        self.load_memory(&state_dir);
         Ok(self.tasks.len())
     }
 
@@ -855,6 +872,7 @@ impl Core {
                         forwarded_from: serde_json::from_value(body["forwarded_from"].clone())
                             .unwrap_or(None),
                         via: serde_json::from_value(body["via"].clone()).unwrap_or(None),
+                        purpose: serde_json::from_value(body["purpose"].clone()).unwrap_or(None),
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
@@ -1544,7 +1562,17 @@ impl Core {
                 } else {
                     Resolution::Deny
                 });
-                Response::ok(self.resolve(Self::actor(peer).to_owned(), request, decision)?)
+                let thread = self
+                    .requests
+                    .get(&request)
+                    .and_then(|(p, _)| self.tasks.get(&p.task))
+                    .is_some_and(|t| t.parent.is_some());
+                let out = self.resolve(Self::actor(peer).to_owned(), request, decision)?;
+                // Un thread n'attend plus : le brief du Home doit le dire.
+                if thread {
+                    self.home_note_event("the user answered a thread's approval");
+                }
+                Response::ok(out)
             }
             Request::AnswerQuestion { request, choice } => {
                 Response::ok(self.answer_question(request, choice)?)
@@ -1636,6 +1664,32 @@ impl Core {
                     .map_err(|e| anyhow::anyhow!("invalid Home blocks: {e}"))?;
                 Response::ok(self.set_home_layout(blocks)?)
             }
+            Request::SetHomeSettings {
+                arrange,
+                move_blocks,
+                add_hide,
+                brief,
+                clear_hands_off,
+            } => Response::ok(self.set_home_settings(
+                arrange,
+                move_blocks,
+                add_hide,
+                brief,
+                clear_hands_off,
+            )?),
+            Request::HomeRespond { action } => Response::ok(self.home_respond(&action)?),
+            Request::ListMemories => Response::ok(self.list_memories()?),
+            Request::SaveMemory { id, text, kind } => {
+                Response::ok(self.save_memory(id, &text, kind)?)
+            }
+            Request::ConfirmMemory { id } => Response::ok(self.confirm_memory(&id)?),
+            Request::DeleteMemory { id } => Response::ok(self.delete_memory(&id)?),
+            Request::ClearMemories => Response::ok(self.clear_memories()?),
+            Request::SetMemorySettings {
+                enabled,
+                write,
+                recall,
+            } => Response::ok(self.set_memory_settings(enabled, write, recall)?),
             Request::CreateHub { name, description } => {
                 Response::ok(self.create_hub(Self::actor(peer), &name, &description)?)
             }
@@ -1747,6 +1801,12 @@ impl Core {
             json!({"type": "capability_requested", "request": id, "task": task, "capability": capability, "reason": reason}),
         )?;
         self.audit("core", json!({"type": "decision", "request": id, "decision": verdict.decision, "why": verdict.reason}))?;
+        // Un thread attend l'utilisateur : le brief du Home doit le dire.
+        if verdict.decision == Decision::Ask
+            && self.tasks.get(&task).is_some_and(|t| t.parent.is_some())
+        {
+            self.home_note_event("a thread is waiting for the user's approval");
+        }
         Ok(state)
     }
 
@@ -1861,6 +1921,10 @@ impl Core {
         reason: hubio_protocol::model::WakeReason,
         summary: &str,
     ) -> bool {
+        // Un thread a fini ou s'est arrêté : le brief du Home doit le dire.
+        if self.tasks.get(&child).is_some_and(|t| t.parent.is_some()) {
+            self.home_note_event("a thread finished or stopped");
+        }
         match self.try_wake_parent(child, reason, summary) {
             Ok(woken) => woken,
             Err(e) => {

@@ -72,6 +72,9 @@ export interface Task {
   routed_to?: number;
   /** Lancée par Hubio pour un message renvoyé par un autre thread : la suite d'où il vient. */
   forwarded_from?: number;
+  /** Une tâche que le système lance de lui-même (`home` : Hubio arrange le
+   *  Home) : pas un thread ni une réponse de la conversation. */
+  purpose?: string;
   /** Côté interface seulement (#lib/threads.js) : le dernier tour d'un thread replié, celui qui attend. */
   tour?: number;
   /** Le premier chemin non fiable touché. */
@@ -402,6 +405,49 @@ export interface ThreadInfo {
   last: number;
 }
 
+/** Un souvenir de Hubio (Settings › Memory, `memory.rs` du cœur). */
+export interface Memory {
+  id: string;
+  kind: "fact" | "preference";
+  text: string;
+  hub?: string | null;
+  /** `user` : écrit dans Settings ; `chat` : retenu par Hubio pendant une demande ; `wake` : réveillé par un thread. */
+  origin: "user" | "chat" | "wake";
+  task?: number | null;
+  labels: { private?: boolean; untrusted?: boolean };
+  confirmed: boolean;
+  /** Rappelé d'office à Hubio avec les réglages actuels. */
+  recalled: boolean;
+  created_ms: number;
+  updated_ms: number;
+}
+
+export interface MemorySettings {
+  enabled: boolean;
+  write: "ask" | "explicit";
+  recall: "confirmed" | "user" | "all" | "off";
+}
+
+/** Un souvenir que Hubio a mis de côté (`memory_forget`) : défaisable, effacé avec les journaux. */
+export interface SetAsideMemory {
+  id: string;
+  kind: "fact" | "preference";
+  text: string;
+  hub?: string | null;
+  origin: "user" | "chat" | "wake";
+  labels: { private?: boolean; untrusted?: boolean };
+  updated_ms: number;
+}
+
+export interface Memories {
+  settings: MemorySettings;
+  memories: Memory[];
+  set_aside: SetAsideMemory[];
+  max: number;
+  /** La base des souvenirs n'a pas pu s'ouvrir : la mémoire est indisponible. */
+  unavailable?: string | null;
+}
+
 export interface Settings {
   models: ModelPreferences;
   interface: InterfacePreferences;
@@ -454,10 +500,7 @@ export type SafetyChoice =
   | "local_first"
   | "local_only"
   | "switch_to_local"
-  | "stop"
-  | "no"
-  | "said"
-  | "yes";
+  | "stop";
 export interface SafetyRisk {
   id: string;
   risk: string;
@@ -561,11 +604,61 @@ export interface HomeBlock {
   /** Épinglé : Hubio ne le déplace pas quand il arrange le Home. */
   pinned?: boolean;
 }
+/** Ce que l'utilisateur laisse Hubio faire de lui-même sur son Home. */
+export interface HomeSettings {
+  /** « Let Hubio arrange my Home » : sans lui, Hubio ne passe pas. */
+  arrange: boolean;
+  /** Déplacer et redimensionner les blocs. */
+  move: boolean;
+  /** Ajouter et masquer des blocs. */
+  add_hide: boolean;
+  /** Écrire le brief. */
+  brief: boolean;
+}
+export interface HomeBriefPoint {
+  text: string;
+  /** Le thread dont parle le point : son avancement se lit en direct. */
+  thread?: number;
+  /** L'utilisateur a quelque chose à faire. */
+  waiting?: boolean;
+}
+/** Le brief écrit par Hubio (bloc Today). */
+export interface HomeBrief {
+  headline: string;
+  subline?: string;
+  points: HomeBriefPoint[];
+  updated_ms: number;
+  moment: string;
+  task: number;
+  /** Écrit à la demande de l'utilisateur. */
+  asked?: boolean;
+}
+/** Le dernier arrangement de Hubio, tant que l'utilisateur n'a pas répondu. */
+export interface HomeChange {
+  summary: string;
+  reason?: string;
+  details: string[];
+  touched: string[];
+  pinned_untouched: number;
+  /** À la demande de l'utilisateur. */
+  asked?: boolean;
+  task: number;
+  at_ms: number;
+}
 export interface HomeLayout {
   blocks?: HomeBlock[];
   arranged_by: "default" | "user" | "hubio";
   updated_ms: number;
+  settings: HomeSettings;
+  brief?: HomeBrief;
+  change?: HomeChange;
+  /** Les blocs que Hubio ne touche plus de lui-même (« Don't do this again »). */
+  hands_off?: string[];
+  /** Le dernier passage de Hubio sur le Home. */
+  last_run?: { task: number; state: TaskState } | null;
+  schedule?: { last_run_ms: number };
 }
+export type HomeAction = "undo" | "keep" | "stop" | "undo_brief" | "refresh";
 
 export const core = {
   ping: () => call<{ pong: boolean; version: string }>("ping"),
@@ -596,6 +689,24 @@ export const core = {
   /** Arrange le Home ; `null` revient à l'arrangement par défaut. */
   setHomeLayout: (blocks: HomeBlock[] | null) =>
     call<HomeLayout>("set_home_layout", blocks ? { blocks } : {}),
+  /** « Let Hubio arrange my Home » et ce qu'il permet. */
+  setHomeSettings: (
+    settings: Partial<HomeSettings> & { clear_hands_off?: boolean },
+  ) => call<HomeLayout>("set_home_settings", settings),
+  /** Undo / Keep / Don't do this again, défaire le brief, ou un passage maintenant. */
+  homeRespond: (action: HomeAction) =>
+    call<HomeLayout>("home_respond", { action }),
+  /** Settings › Memory : ce que Hubio sait de l'utilisateur. */
+  listMemories: () => call<Memories>("list_memories"),
+  /** Écrire un souvenir (sans `id`) ou en réécrire un : il devient le vôtre. */
+  saveMemory: (text: string, id?: string, kind?: Memory["kind"]) =>
+    call<Memories>("save_memory", { text, ...(id ? { id } : {}), ...(kind ? { kind } : {}) }),
+  confirmMemory: (id: string) => call<Memories>("confirm_memory", { id }),
+  /** Oublier pour de bon (pas d'annulation). */
+  deleteMemory: (id: string) => call<Memories>("delete_memory", { id }),
+  clearMemories: () => call<Memories>("clear_memories"),
+  setMemorySettings: (settings: Partial<MemorySettings>) =>
+    call<Memories>("set_memory_settings", settings),
   pauseTask: (task: number) => call<Task>("pause_task", { task }),
   resumeTask: (task: number) => call<Task>("resume_task", { task }),
   extendBudget: (task: number, extra: Partial<Budget>) =>

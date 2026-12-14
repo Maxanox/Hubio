@@ -117,6 +117,7 @@ Le cœur garde son état en fichiers sous `<state>` (`/var/lib/hubio`, 0700) :
 | Tâches, threads, demandes, accords | `tasks/<id>/journal.jsonl` | journal d'événements, **source de vérité**, rejoué au démarrage |
 | Texte des demandes, réponses, résultats d'outils | `blobs/` | blocs chiffrés (XChaCha20-Poly1305), effacés après la durée de Settings › Privacy |
 | Recherche dans les conversations | `index.db` | SQLite FTS5, **une vue** du journal (décision 36) |
+| Mémoire de Hubio | `memory.db` | SQLite, **une source** : les souvenirs et leurs étiquettes (décision 44, [memoire.md](memoire.md)) |
 | Activité | `audit.jsonl` | lignes chaînées par SHA-256, gardées à part |
 | Hubs, Home, récents, composants, réglages | `hubs.json`, `home.json`, `recent.json`, `components.json`, `settings.json` | petits fichiers réécrits d'un coup |
 | Données des apps | `appdata/<id>/` | SQLite par app (plus haut) |
@@ -152,4 +153,5 @@ Le journal d'événements reste en lignes JSON : il est simple, ajouté en fin
 de fichier avec `fsync`, rejoué tel quel, et sert à l'annulation. Les petits
 fichiers d'état (hubs, Home…) sont lus une fois et réécrits rarement : une
 base n'y apporterait rien aujourd'hui. Ce qui manquait, c'était un index :
-c'est la seule base du cœur, et on peut la jeter sans rien perdre.
+on peut la jeter sans rien perdre. La mémoire de Hubio (`memory.db`), elle,
+est une source : elle ne se refait pas.

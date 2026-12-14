@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings › Safety (décision 43, docs/securite.md) : le curseur
+	// Settings › Safety (décision 45, docs/securite.md) : le curseur
 	// Strict / Balanced / Open, puis chaque case. Les étiquettes restent
 	// toujours calculées et montrées ; ici se règle seulement ce qu'elles
 	// déclenchent. Le cœur valide tout et refuse une case rouge sans
@@ -32,10 +32,7 @@
 		local_first: 'Local first',
 		local_only: 'Local only',
 		switch_to_local: 'Switch to local',
-		stop: 'Stop',
-		no: 'Never',
-		said: 'What I said',
-		yes: 'All of it'
+		stop: 'Stop'
 	};
 
 	type Ligne = [id: string, titre: string, aide: string];
@@ -83,11 +80,6 @@
 				['model.both', 'Private and untrusted task', ''],
 				['model.spend_cap', 'Daily cloud spend reached', 'Settings › Limits.']
 			]
-		],
-		[
-			'Memory',
-			'Takes effect when Hubio remembers things across conversations.',
-			[['memory.cloud', 'Memory sent to the cloud model', '“What I said”: only what you told Hubio yourself.']]
 		]
 	];
 
@@ -108,6 +100,7 @@
 			const r = await core.setSafety(change);
 			if ('needs_confirmation' in r) {
 				if (quoi) aConfirmer = { ...quoi, risks: r.needs_confirmation };
+				else erreur = 'This change needs a confirmation: change the red settings one by one.';
 				return;
 			}
 			vue = r;
@@ -127,7 +120,8 @@
 	}
 	const confirmer = () =>
 		aConfirmer && envoyer({ overrides: { [aConfirmer.id]: aConfirmer.value }, confirm_red: true }, null);
-	const remettre = (c: SafetyCell) => envoyer({ overrides: { [c.id]: null } }, null);
+	const remettre = (c: SafetyCell) =>
+		envoyer({ overrides: { [c.id]: null } }, { id: c.id, value: c.profile_value });
 
 	onMount(async () => {
 		await charger();
@@ -195,6 +189,11 @@
 			</div>
 		{/if}
 	</section>
+
+	<p class="hb-hint">
+		The profile also sets Settings › Memory: Strict asks before Hubio remembers anything and recalls
+		only what you confirmed; Open recalls every memory you can trust, private ones included.
+	</p>
 
 	{#each GROUPES as [titre, aide, lignes] (titre)}
 		<hr class="hb-separator" />

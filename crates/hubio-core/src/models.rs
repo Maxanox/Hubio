@@ -296,9 +296,10 @@ impl Core {
         // L'accord ne vaut que sans modèle local (sinon le local sert la
         // tâche privée, comme sans accord) et pour ce qu'il couvrait : du
         // contenu non fiable lu après redemande.
+        let both_denied = self.policy.safety.get(Cell::ModelBoth) == Choice::Deny;
         let consent = t.cloud_consent == Some(true)
             && !self.policy.models.local
-            && (!t.labels.untrusted || t.cloud_consent_untrusted);
+            && (!t.labels.untrusted || (t.cloud_consent_untrusted && !both_denied));
         let reask = t.cloud_consent == Some(true) && !consent && !self.policy.models.local;
         let task_labels = if consent {
             Labels {

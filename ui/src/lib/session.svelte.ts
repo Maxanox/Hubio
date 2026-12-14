@@ -134,7 +134,10 @@ class Session {
 	/** Les threads : tout ce qui n'est pas une demande directe à Hubio. Les
 	 *  messages écrits dans un thread (ses suites) en font partie. */
 	threads = $derived(
-		replier(this.tasks).filter((t) => !this.hubio || t.agent !== this.hubio.id || t.parent !== undefined)
+		replier(this.tasks)
+			// Hubio qui arrange le Home de lui-même : pas un thread.
+			.filter((t) => !t.purpose)
+			.filter((t) => !this.hubio || t.agent !== this.hubio.id || t.parent !== undefined)
 	);
 	enCours = $derived(this.threads.filter(vivante));
 	/** Les tâches qui attendent un accord (et le thread d'une suite qui attend). */

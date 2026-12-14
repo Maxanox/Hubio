@@ -259,6 +259,25 @@ impl<P: Port> Pilot<'_, P> {
             exchanges,
             thread: history["thread"].as_u64(),
             from_user: history["written_by"] == "user",
+            memory: history["memory"]
+                .as_array()
+                .map(|all| {
+                    all.iter()
+                        .filter_map(|m| {
+                            let text = m["text"].as_str()?.replace('\n', " ");
+                            let hub = m["hub"]
+                                .as_str()
+                                .map(|h| format!(" (hub {h})"))
+                                .unwrap_or_default();
+                            Some(format!(
+                                "[{}] {}{hub}: {text}",
+                                m["id"].as_str().unwrap_or("?"),
+                                m["kind"].as_str().unwrap_or("fact")
+                            ))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
     }
 

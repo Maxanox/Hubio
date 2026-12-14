@@ -4,7 +4,7 @@ Chacun place son curseur entre contrôle et tranquillité. Les étiquettes
 `private` et `untrusted` (voir [etiquettes.md](etiquettes.md)) restent
 **toujours calculées, montrées et auditées** ; ce qu'elles déclenchent, et ce
 que les agents font seuls, se règle case par case dans Settings › Safety.
-Décision 43. Code : `crates/hubio-core/src/safety.rs` ; page :
+Décision 45. Code : `crates/hubio-core/src/safety.rs` ; page :
 `ui/src/lib/components/SafetySettings.svelte`.
 
 ## Profils
@@ -43,7 +43,16 @@ sont dans le code : une case ajoutée plus tard prend la valeur du profil.
 | `model.untrusted` | modèle d'une tâche non fiable : `local_only` / `local_first` / `cloud` | local_only | local_first | cloud |
 | `model.both` | modèle d'une tâche privée et non fiable : `deny` / `local_only` / `cloud` | deny | local_only | cloud (ambre, rouge si une sortie non fiable est à allow) |
 | `model.spend_cap` | plafond de dépense du jour atteint : `stop` / `switch_to_local` | stop | switch_to_local | switch_to_local |
-| `memory.cloud` | souvenirs vers le modèle dans le nuage : `no` / `said` / `yes` (prend effet avec la mémoire) | no | said | yes (ambre) |
+
+Le profil règle aussi Settings › Memory (décision 44, `docs/memoire.md`) :
+Strict = `write: ask`, `recall: confirmed` ; Balanced = `explicit`, `user` ;
+Open = `explicit`, `all`. Un souvenir privé rappelé rend la tâche privée :
+la case `model.private` décide alors s'il part dans le nuage. Un souvenir non
+fiable n'est jamais rappelé, quel que soit le profil.
+
+Quand plusieurs cases s'appliquent (tâche privée et non fiable), la plus
+stricte gagne : `both.network`, `private.network` et `untrusted.network`
+ensemble ; `model.both` à `cloud` laisse encore jouer `model.untrusted`.
 
 Les autres capabilities gardent leur défaut fixe (`policy::default_for`) :
 lire, modèle local, outils WASM, undo, `exec` hors `fs`.
@@ -109,5 +118,4 @@ Open.
 S3 : exceptions (`[[rule]]`) et sources d'étiquettes (`[[label]]`) dans
 l'interface, choix « Always » sur les cartes (jamais sur une carte posée par
 une étiquette), étiquettes par hub et par app. S4 : bascule selon la source,
-hors ligne, quota du fournisseur. Les autres cases « Memory » avec la
-mémoire (lot M1).
+hors ligne, quota du fournisseur. Des cases plus fines pour la mémoire.

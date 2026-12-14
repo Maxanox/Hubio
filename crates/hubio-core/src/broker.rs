@@ -776,14 +776,28 @@ impl Core {
             planned,
         };
         self.emit(task, "tool_called", serde_json::to_value(called)?)?;
+        // La raison d'un appel à la mémoire peut citer le souvenir : pas à
+        // l'audit, que « Forget » n'efface pas (elle reste dans le journal,
+        // qui suit la conservation de l'historique).
+        let audited_reason = if hubio_tools::memory::TOOLS.contains(&name.as_str()) {
+            Value::Null
+        } else {
+            json!(reason)
+        };
         self.audit(
             component.as_str(),
-            json!({"type": "tool_called", "request": request, "task": task, "tool": name, "capabilities": required, "reason": reason}),
+            json!({"type": "tool_called", "request": request, "task": task, "tool": name, "capabilities": required, "reason": audited_reason}),
         )?;
         self.audit(
             "core",
             json!({"type": "decision", "request": request, "decision": verdict.decision, "why": why}),
         )?;
+        // Un thread attend l'utilisateur : le brief du Home doit le dire.
+        if matches!(state, RequestState::Pending { .. })
+            && self.tasks.get(&task).is_some_and(|t| t.parent.is_some())
+        {
+            self.home_note_event("a thread is waiting for the user's approval");
+        }
 
         match state {
             RequestState::Allowed { .. } => self.start(task, op, request, &name, arguments, false),
@@ -1110,7 +1124,13 @@ impl Core {
         let (touched, source) = self.labels.of_call(&capabilities);
         let labels = labels.union(touched);
         let (content, truncated) = hubio_tools::truncate(content);
-        let blob = self.journal.put_blob(&content)?;
+        let blob = match self.journal.put_blob(&content) {
+            Ok(b) => b,
+            Err(e) => {
+                self.forget_unrecorded(undo.as_ref());
+                return Err(e);
+            }
+        };
         let returned = Returned {
             op: ticket.op.clone(),
             request: ticket.request,
@@ -1122,11 +1142,13 @@ impl Core {
             undo: undo.clone(),
             indeterminate,
         };
-        self.emit(
-            ticket.task,
-            "tool_returned",
-            serde_json::to_value(returned)?,
-        )?;
+        if let Err(e) = serde_json::to_value(returned)
+            .map_err(anyhow::Error::from)
+            .and_then(|v| self.emit(ticket.task, "tool_returned", v))
+        {
+            self.forget_unrecorded(undo.as_ref());
+            return Err(e);
+        }
         let actor = self
             .requests
             .get(&ticket.request)
@@ -1186,6 +1208,8 @@ impl Core {
                 | C_DELETE
                 | C_LIST
         ) || hubio_tools::hub::TOOLS.contains(&name)
+            || hubio_tools::home::TOOLS.contains(&name)
+            || hubio_tools::memory::TOOLS.contains(&name)
             || hubio_tools::os::TOOLS.contains(&name)
     }
 
@@ -1360,6 +1384,16 @@ impl Core {
                     json!({"thread": root, "message": id, "agent": agent, "state": "running"}),
                 ))
             }
+            name if hubio_tools::memory::TOOLS.contains(&name) => {
+                self.run_memory_tool(&caller, ticket.task, &ticket.op, name, &ticket.arguments)
+            }
+            hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
+            hubio_tools::home::ARRANGE_TOOL => {
+                self.home_arrange_tool(&caller, ticket.task, &ticket.op, &ticket.arguments)
+            }
+            hubio_tools::home::BRIEF_TOOL => {
+                self.home_brief_tool(&caller, ticket.task, &ticket.op, &ticket.arguments)
+            }
             CHANGES_TOOL => self.changes_list_tool(&caller, ticket.task, &ticket.arguments),
             UNDO_TOOL => self.changes_undo_tool(&caller, ticket.task, &ticket.arguments),
             APP_CATALOG_TOOL => Ok(json_output(self.app_catalog())),
@@ -1493,6 +1527,8 @@ impl Core {
             m.kind == hubio_manifest::Kind::Agent
                 && &m.id != caller
                 && !m.is_orchestrator()
+                // Hubio sur le Home : lancé par le cœur seulement.
+                && m.id.as_str() != crate::home::HOME_AGENT
                 && self.is_enabled(&m.id)
         })
     }

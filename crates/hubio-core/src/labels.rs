@@ -253,10 +253,7 @@ pub fn harden(
     if is_cloud_model(capability) {
         // Le lieu du modèle : les cases model.* (le routage choisit le
         // local avant d'en arriver là quand il le faut).
-        if labels.private && labels.untrusted {
-            if safety.get(Cell::ModelBoth) == Choice::Cloud {
-                return verdict;
-            }
+        if labels.private && labels.untrusted && safety.get(Cell::ModelBoth) != Choice::Cloud {
             return stricter(
                 Decision::Deny,
                 format!(
@@ -266,10 +263,9 @@ pub fn harden(
                 Cell::ModelBoth,
             );
         }
-        if labels.private {
-            if safety.get(Cell::ModelPrivate) == Choice::Cloud {
-                return verdict;
-            }
+        // Privée et non fiable, nuage permis par model.both : la case
+        // model.untrusted s'applique encore (la plus stricte gagne).
+        if labels.private && !labels.untrusted && safety.get(Cell::ModelPrivate) != Choice::Cloud {
             return stricter(
                 Decision::Ask,
                 "private task: sending outside the machine needs your approval".into(),
@@ -287,8 +283,18 @@ pub fn harden(
     }
     if is_external(capability) {
         if labels.private && labels.untrusted {
+            // La plus stricte des cases qui s'appliquent.
+            let decision = [
+                Cell::BothNetwork,
+                Cell::PrivateNetwork,
+                Cell::UntrustedNetwork,
+            ]
+            .iter()
+            .map(|c| safety.decision(*c))
+            .max()
+            .unwrap_or(Decision::Deny);
             return stricter(
-                safety.decision(Cell::BothNetwork),
+                decision,
                 format!(
                     "private task that read untrusted content ({}): nothing leaves the machine",
                     source()

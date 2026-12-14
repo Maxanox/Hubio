@@ -544,7 +544,37 @@ avant le prototype ».
     un hub où il a rangé quelque chose, une app réécrite depuis restent en
     place, et le résultat dit à l'agent ce qui ne l'a pas été. Voir
     `docs/etiquettes.md`, « Annuler ».
-43. **La sécurité se règle finement : étiquettes fixes, effets réglables.**
+43. **Hubio arrange le Home et écrit son brief, de lui-même et à la
+    demande** (lot 3 du Home, maquettes v6 validées le 2026-12-11). Le cœur
+    lance un passage quand la journée change (matin, après-midi, soir,
+    nuit), quand un thread attend l'utilisateur ou finit (au plus toutes
+    les 20 minutes), et sur « Arrange now » ; 12 par jour au plus. Un
+    passage est une tâche de `org.hubio.home`, un Hubio réduit au Home
+    (`home:*` et le modèle seulement), marquée `purpose: "home"` et cachée
+    des threads ; à la demande, Hubio lui-même a les mêmes outils
+    (`home_get`, `home_arrange`, `home_brief`). Le réglage « Let Hubio
+    arrange my Home » est l'accord (politique : `home:…` autorisé) ; le
+    cœur vérifie les sous-réglages pour un passage de lui-même, et toujours
+    les épingles. Chaque arrangement s'annonce avec Undo / Keep / Don't do
+    this again (défait et met les blocs hors de portée) ; tout se défait
+    aussi par `changes_undo`. `home_get` ne donne pas ce que l'utilisateur
+    ouvre (`recent_uses` reste à lui) : les habitudes attendent la mémoire.
+    Voir `docs/home.md`.
+44. **Hubio se souvient de l'utilisateur** (lot M1 de la proposition
+    « Mémoire et RAG natifs », 2026-12-14). Des souvenirs courts (faits,
+    préférences) dans `<state>/memory.db`, base source à côté d'`index.db`.
+    Seul Hubio écrit (`memory_save`, `memory_update`, `memory_forget`,
+    `memory_read`, droits `memory:*:…`, autorisés par défaut : le réglage
+    est l'accord, tout se défait) ; l'utilisateur voit, écrit, corrige et
+    oublie dans Settings › Memory. Un souvenir garde les étiquettes de la
+    tâche qui l'a écrit ; seul l'utilisateur, en le réécrivant, en fait un
+    souvenir à lui. Rappel d'office au début de chaque demande, selon le
+    réglage (`confirmed`, `user` par défaut, `all`, `off`), jamais un
+    souvenir non fiable ; un souvenir privé rend la tâche privée. « Noted »
+    vient de l'événement de l'outil, pas du modèle. « Forget » efface le
+    souvenir pour de bon, pas la conversation d'où il vient. Les souvenirs
+    ne suivent pas la durée de l'historique. Voir `docs/memoire.md`.
+45. **La sécurité se règle finement : étiquettes fixes, effets réglables.**
     Demande de Maxence (14 décembre 2026) : un curseur contrôle ↔
     tranquillité, et tout réglable. Les étiquettes restent toujours
     calculées, montrées et auditées ; ce qu'elles déclenchent (règles 1 à 4,

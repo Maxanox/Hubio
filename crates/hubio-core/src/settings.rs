@@ -136,13 +136,20 @@ impl Core {
         if let Some(history) = settings.history {
             self.history = history;
         }
-        if let Some(safety) = settings.safety {
-            match safety.check() {
-                Ok(()) => self.policy.safety = safety,
-                Err(e) => eprintln!("hubiod: safety settings ignored: {e}"),
+        match settings.safety {
+            // Le dernier choix de l'utilisateur fait foi : `private_local`
+            // suit la case, jamais l'inverse.
+            Some(mut safety) => {
+                let bad = safety.sanitize();
+                if !bad.is_empty() {
+                    eprintln!("hubiod: safety settings ignored: {}", bad.join(", "));
+                }
+                self.policy.safety = safety;
+                self.policy.models.private_local =
+                    self.policy.safety.get(Cell::ModelPrivate) == crate::safety::Choice::LocalOnly;
             }
+            None => self.policy.sync_private_local(),
         }
-        self.policy.sync_private_local();
         self.settings_path = Some(path);
         Ok(())
     }
@@ -290,12 +297,7 @@ impl Core {
         confirm_red: bool,
     ) -> anyhow::Result<Response> {
         let next = change.apply(&self.policy.safety)?;
-        let before = self.policy.safety.red();
-        let new_red: Vec<Cell> = next
-            .red()
-            .into_iter()
-            .filter(|c| !before.contains(c))
-            .collect();
+        let new_red = self.policy.safety.newly_red(&next);
         if !new_red.is_empty() && !confirm_red {
             let cells: Vec<_> = new_red
                 .iter()
@@ -324,10 +326,22 @@ impl Core {
             settings.safety = Some(next.clone());
             // Que l'ancien `private_local` ne remette pas la case au
             // prochain démarrage.
-            if let Some(models) = settings.models.as_mut() {
-                models.private_local = self.policy.models.private_local;
-            }
+            settings.models = Some(self.policy.models);
             settings.save(path)?;
+        }
+        if before.profile != next.profile {
+            // Settings › Memory suit le profil : Strict demande avant chaque
+            // souvenir et ne rappelle que ce qu'on a confirmé ; Open rappelle
+            // tout (jamais un souvenir non fiable, garde-fou de memory.rs).
+            let (write, recall) = match next.profile {
+                crate::safety::Profile::Strict => ("ask", "confirmed"),
+                crate::safety::Profile::Balanced => ("explicit", "user"),
+                crate::safety::Profile::Open => ("explicit", "all"),
+            };
+            if let Err(e) = self.set_memory_settings(None, Some(write.into()), Some(recall.into()))
+            {
+                eprintln!("hubiod: memory settings not changed with the profile: {e}");
+            }
         }
         if before.profile != next.profile || before.lift_red != next.lift_red {
             self.audit(
