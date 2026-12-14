@@ -25,7 +25,9 @@ const OUTILS: Record<string, string> = {
 	memory_save: 'Remembering',
 	memory_update: 'Correcting a memory',
 	memory_forget: 'Forgetting a memory',
-	memory_read: 'Looking at what it remembers'
+	memory_read: 'Looking at what it remembers',
+	web_search: 'Searching the Web',
+	web_read: 'Reading a web page'
 };
 
 /** L'activité en cours d'une tâche vivante, en quelques mots. */
@@ -132,11 +134,13 @@ const PASSE: Record<string, string> = {
 	memory_save: 'Noted',
 	memory_update: 'Corrected a memory',
 	memory_forget: 'Forgot a memory',
-	memory_read: 'Looked at what it remembers'
+	memory_read: 'Looked at what it remembers',
+	web_search: 'Searched the Web',
+	web_read: 'Read a web page'
 };
 
 /** Les arguments qui disent sur quoi porte un appel, dans l'ordre où les chercher. */
-const CLES = ['path', 'dir', 'from', 'query', 'command', 'name', 'hub', 'id', 'goal', 'description', 'text'];
+const CLES = ['path', 'dir', 'from', 'query', 'url', 'command', 'name', 'hub', 'id', 'goal', 'description', 'text'];
 
 function court(s: string, n = 90): string {
 	const t = s.replace(/\s+/g, ' ').trim();

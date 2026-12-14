@@ -8,7 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { core, type AuditEntry, type CloudProvider, type Limits, type Memories, type Memory, type MemorySettings, type ModelPreferences, type Settings, type InterfacePreferences } from '#lib';
+	import { core, type AuditEntry, type CloudProvider, type Limits, type Memories, type Memory, type MemorySettings, type ModelPreferences, type Settings, type InterfacePreferences, type WebSearchPreferences } from '#lib';
 	import BrainIcon from '@lucide/svelte/icons/brain';
 	import PageBar from '#lib/components/PageBar.svelte';
 	import Audit from '#lib/components/Audit.svelte';
@@ -24,6 +24,7 @@
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import LockIcon from '@lucide/svelte/icons/lock';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import { reduireMouvement } from '#lib/mouvement.js';
 	import SafetySettings from '#lib/components/SafetySettings.svelte';
 	import { MOTEURS } from '#lib/components/modal/recherche.js';
@@ -33,6 +34,7 @@
 		['securite', 'Safety', ShieldCheckIcon],
 		['limites', 'Limits', GaugeIcon],
 		['memoire', 'Memory', BrainIcon],
+		['web', 'Web search', GlobeIcon],
 		['audit', 'Audit log', ScrollTextIcon],
 		['confidentialite', 'Privacy', LockIcon],
 		['interface', 'Interface', SparklesIcon],
@@ -72,6 +74,24 @@
 			message = jours ? `Conversations are kept ${jours} days.` : 'Conversations are kept.';
 		} catch (e) {
 			erreur = String(e);
+		}
+	}
+
+	// Le moteur de recherche des agents : appliqué dès le choix. L'adresse
+	// SearXNG s'enregistre avec son bouton.
+	let searxng = $state('');
+	$effect(() => {
+		if (settings?.web) searxng = settings.web.searxng;
+	});
+	async function reglerWeb(change: Partial<WebSearchPreferences>, dit: string) {
+		if (!settings) return;
+		erreur = '';
+		message = '';
+		try {
+			settings = await core.setSettings({ web: { ...settings.web, ...change } });
+			message = dit;
+		} catch (e) {
+			erreur = String(e).replace(/^Error: /, '');
 		}
 	}
 
@@ -778,6 +798,122 @@
 							{/if}
 						</section>
 					{/if}
+				{:else if section === 'web'}
+					<header>
+						<h1 class="hb-title">Web search</h1>
+						<p class="hb-text">
+							Which engine you search with, and which one Hubio and its threads use. They search without
+							an account or an API key, and read the pages they find. What they read is treated as
+							untrusted, and a private task asks you before anything leaves this computer.
+						</p>
+					</header>
+					{#if settings && !settings.web_available}
+						<p class="hb-hint">The web service (hubio-webd) isn't running: agents can't search the Web on this computer.</p>
+					{/if}
+					{#if settings}
+						<section class="flex flex-col gap-3">
+							<h2 class="hb-label">When you search (Super+T)</h2>
+							{#each Object.entries(MOTEURS) as [id, m] (id)}
+								{@const coche = moteur === id}
+								<button
+									type="button"
+									class={['tuile', coche && 'coche']}
+									aria-pressed={coche}
+									onclick={() => choisirMoteur(id as InterfacePreferences['web_search'])}
+								>
+									<span class="min-w-0 flex-1">
+										<span class="tuile-titre">{m.nom}</span>
+									</span>
+									<span class="case">
+										{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+									</span>
+								</button>
+							{/each}
+							<p class="hb-hint">
+								Super+T searches the Web with it, and so does “Search the Web” in Super+K. The results open over what
+								you were doing.
+							</p>
+						</section>
+						<section class="flex flex-col gap-3">
+							<h2 class="hb-label">When Hubio and its threads search</h2>
+							{#each settings.web_engines as e (e.id)}
+								{@const coche = settings.web.engine === e.id}
+								{@const sansAdresse = e.id === 'searxng' && !settings.web.searxng}
+								<button
+									type="button"
+									class={['tuile', coche && 'coche']}
+									aria-pressed={coche}
+									disabled={sansAdresse}
+									title={sansAdresse ? 'Set its address below first' : undefined}
+									onclick={() => reglerWeb({ engine: e.id }, `Agents now search with ${e.name}.`)}
+								>
+									<span class="min-w-0 flex-1">
+										<span class="tuile-titre">{e.name}</span>
+										{#if e.note}<span class="hb-hint block">{e.note}</span>{/if}
+									</span>
+									<span class="case">
+										{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+									</span>
+								</button>
+							{/each}
+						</section>
+						<section class="flex flex-col gap-3">
+							<h2 class="hb-label">When it fails</h2>
+							<button
+								type="button"
+								class={['tuile', settings.web.fallback && 'coche']}
+								aria-pressed={settings.web.fallback}
+								onclick={() =>
+									reglerWeb(
+										{ fallback: !settings!.web.fallback },
+										settings!.web.fallback ? 'Only the chosen engine is used.' : 'Other engines are tried when it fails.'
+									)}
+							>
+								<span class="min-w-0 flex-1">
+									<span class="tuile-titre">Try the other engines</span>
+									<span class="hb-hint block">
+										Search engines sometimes block automated searches with a captcha. Then the next
+										engine of the list is tried, and the thread says which ones failed.
+									</span>
+								</span>
+								<span class="case">
+									{#if settings.web.fallback}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+								</span>
+							</button>
+						</section>
+						<section class="flex flex-col gap-3">
+							<h2 class="hb-label">SearXNG</h2>
+							<div class="hb-field">
+								<label class="hb-label" for="searxng">Instance address (optional)</label>
+								<input
+									id="searxng"
+									class="hb-input hb-mono"
+									autocomplete="off"
+									spellcheck="false"
+									placeholder="https://searx.example.org/"
+									bind:value={searxng}
+								/>
+							</div>
+							<p class="hb-hint">
+								Your own instance, or a public one that allows the JSON format. It can be on this
+								computer or your local network.
+							</p>
+							<div class="flex gap-2">
+								<button
+									type="button"
+									class="hb-btn"
+									disabled={searxng.trim() === settings.web.searxng}
+									onclick={() =>
+										reglerWeb(
+											searxng.trim()
+												? { searxng: searxng.trim() }
+												: { searxng: '', engine: settings!.web.engine === 'searxng' ? 'duckduckgo' : settings!.web.engine },
+											searxng.trim() ? 'SearXNG address saved.' : 'SearXNG address removed.'
+										)}>Save the address</button
+								>
+							</div>
+						</section>
+					{/if}
 				{:else if section === 'confidentialite'}
 					<header>
 						<h1 class="hb-title">Privacy</h1>
@@ -832,29 +968,6 @@
 								{#if mouvementReduit}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 							</span>
 						</button>
-					</section>
-					<section class="flex flex-col gap-3">
-						<h2 class="hb-label">Web search</h2>
-						{#each Object.entries(MOTEURS) as [id, m] (id)}
-							{@const coche = moteur === id}
-							<button
-								type="button"
-								class={['tuile', coche && 'coche']}
-								aria-pressed={coche}
-								onclick={() => choisirMoteur(id as InterfacePreferences['web_search'])}
-							>
-								<span class="min-w-0 flex-1">
-									<span class="tuile-titre">{m.nom}</span>
-								</span>
-								<span class="case">
-									{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
-								</span>
-							</button>
-						{/each}
-						<p class="hb-hint">
-							Super+T searches the Web with it, and so does “Search the Web” in Super+K. The results open over what
-							you were doing.
-						</p>
 					</section>
 				{:else}
 					<header>

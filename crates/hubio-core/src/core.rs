@@ -347,6 +347,9 @@ pub struct Core {
     pub(crate) index: crate::index::SearchIndex,
     /// Combien de temps on garde le texte des conversations.
     pub(crate) history: hubio_protocol::model::History,
+    /// Settings › Web search, partagé avec les outils `web_*` (qui le lisent
+    /// hors verrou, dans le contexte des outils).
+    pub(crate) web: hubio_tools::web::SharedPreferences,
     pub(crate) policy: Policy,
     /// Étiquettes des chemins : règles et fichiers écrits par les tâches.
     pub(crate) labels: LabelRules,
@@ -443,6 +446,7 @@ impl Core {
             appdata: Default::default(),
             index: Default::default(),
             history: Default::default(),
+            web: Default::default(),
             labels: LabelRules::new(policy.labels.clone()),
             policy,
             audit,
@@ -1482,6 +1486,7 @@ impl Core {
                 cloud,
                 limits,
                 history,
+                web,
             } => {
                 return self.set_settings(
                     Self::actor(peer),
@@ -1490,6 +1495,7 @@ impl Core {
                     cloud,
                     limits,
                     history,
+                    web,
                 );
             }
             Request::Search { query, limit } => Response::ok(self.search(&query, limit)?),

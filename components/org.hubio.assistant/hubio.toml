@@ -21,7 +21,7 @@
 # il ne peut pas l'ouvrir : il le confie à un thread (docs/catalogue.md).
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.10.1"
+version = "0.11.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -53,6 +53,11 @@ capabilities = [
   "home:main:read",
   "home:layout:update",
   "home:brief:write",
+  # Le Web (outils web_search, web_read, par hubio-webd) : pour une
+  # réponse rapide avec ses sources. Ce qui revient rend la réponse non
+  # fiable (plus de délégation ni de mémoire dans ce tour, Settings ›
+  # Safety) : un travail sur le Web part dans un thread.
+  "net:*:read",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.
@@ -68,7 +73,8 @@ tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agen
          "hub_add", "hub_remove", "hub_attach_task",
          "os_search", "os_related", "os_open", "os_timeline",
          "home_get", "home_arrange", "home_brief",
-         "memory_save", "memory_update", "memory_forget", "memory_read"]
+         "memory_save", "memory_update", "memory_forget", "memory_read",
+         "web_search", "web_read"]
 plan = "never"
 
 [agent.limits]

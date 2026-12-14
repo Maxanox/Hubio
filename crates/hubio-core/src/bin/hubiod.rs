@@ -62,6 +62,7 @@ fn main() -> anyhow::Result<()> {
     let mut retention = hubio_core::journal::DEFAULT_RETENTION;
     let mut sandbox: Option<String> = None;
     let mut workspaces: Option<PathBuf> = None;
+    let mut webd: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -81,6 +82,7 @@ fn main() -> anyhow::Result<()> {
             "--state" => state = Some(value()?.into()),
             "--home" => home = Some(value()?.into()),
             "--modeld" => modeld = Some(value()?.into()),
+            "--webd" => webd = Some(value()?.into()),
             "--store-root" => store_root = Some(value()?.into()),
             "--stored" => stored = Some(value()?.into()),
             "--sandbox" => sandbox = Some(value()?),
@@ -92,7 +94,7 @@ fn main() -> anyhow::Result<()> {
             }
             "-h" | "--help" => {
                 println!(
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--model-timeout-s N] [--store-root root.json --stored SOCKET] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
+                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--webd SOCKET] [--model-timeout-s N] [--store-root root.json --stored SOCKET] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
                 );
                 return Ok(());
             }
@@ -142,6 +144,13 @@ fn main() -> anyhow::Result<()> {
         eprintln!(
             "hubiod : shell isolé des agents par {spec}, dossiers de travail dans {}",
             dir.display()
+        );
+    }
+    if let Some(socket) = webd {
+        core.set_webd(&socket)?;
+        eprintln!(
+            "hubiod : recherche et lecture du Web relayées à {}",
+            socket.display()
         );
     }
     if let Some(socket) = modeld {
