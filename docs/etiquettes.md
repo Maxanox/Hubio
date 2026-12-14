@@ -103,6 +103,26 @@ réponse ou tout le thread. `fs_trash` met un fichier
 dans `~/.hubio/corbeille` au lieu de l'effacer (capability `fs:<chemin>:delete`,
 refusée par défaut).
 
+Le cœur défait aussi ses propres changements faits par un agent : app
+générée créée (supprimée, et retirée de ses hubs), hub créé (supprimé),
+hub changé (nom, description, archive rendus) ou rempli (`hub_add` retiré).
+Une réécriture d'app ne se défait pas (sa version d'avant n'est pas gardée).
+
+Les agents défont avec les mêmes entrées (décision 42) : `changes_list`
+donne les changements du périmètre de l'agent (son thread ; pour Hubio, ses
+12 dernières réponses et leurs threads), avec un identifiant
+`<tâche>:<op>` et ce qui ne se défait pas ; `changes_undo` les défait du plus
+récent au plus ancien et rend `undone` et `not_undone` (avec la raison).
+Chaque tâche visée exige `task:<tâche>:undo`, droit implicite autorisé par
+défaut et durci par les étiquettes (demandé pour une tâche non fiable).
+Avant d'essayer, sans rien journaliser, le cœur laisse en place : un fichier
+modifié après l'écriture de l'agent (l'utilisateur peut le défaire depuis le
+thread), un hub où l'utilisateur a rangé quelque chose, une app réécrite
+depuis par un autre thread, un hub changé encore depuis (renommé, ressorti
+des archives…), un membre que l'utilisateur a rangé de nouveau, le
+changement d'un thread qui travaille encore. Un essai qui échoue (dossier pas
+vide, emplacement repris) peut être refait plus tard.
+
 ## Routage du modèle
 
 L'agent demande un palier, jamais un lieu. Le cœur choisit le lieu :

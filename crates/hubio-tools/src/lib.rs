@@ -38,7 +38,7 @@ pub mod shell;
 pub mod task;
 pub mod todo;
 
-pub use fs::{TRASH, undo};
+pub use fs::{TRASH, changed_since, undo};
 
 /// Taille maximale d'un résultat rendu à l'agent.
 pub const MAX_OUTPUT: usize = 16 * 1024;
@@ -60,6 +60,10 @@ pub enum ToolEffect {
 pub use hubio_protocol::protocol::Labels;
 
 /// Comment défaire une écriture.
+///
+/// Les deux premières formes touchent aux fichiers de l'utilisateur et
+/// sont défaites ici ([`undo`]). Les autres touchent à l'état du cœur
+/// (apps générées, hubs) : c'est le cœur qui les défait.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum UndoEntry {
@@ -67,15 +71,45 @@ pub enum UndoEntry {
     MoveBack { from: String, to: String },
     /// Supprimer un fichier ou un dossier vide créé par l'outil.
     Remove { path: String },
+    /// Supprimer l'app générée `app` (créée par `app_create`).
+    DeleteApp { app: String },
+    /// Supprimer le hub `hub` (créé par `hub_create`).
+    DeleteHub { hub: String },
+    /// Retirer du hub ce que `hub_add` y a rangé.
+    HubRemove {
+        hub: String,
+        kind: String,
+        target: String,
+    },
+    /// Rendre au hub ce que `hub_update` a changé (`None` : inchangé).
+    /// `to_*` : ce que l'agent y a mis ; si le hub a changé depuis
+    /// (l'utilisateur l'a renommé, archivé…), rien n'est rendu.
+    HubRestore {
+        hub: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archived: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_description: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_archived: Option<bool>,
+    },
 }
 
 impl UndoEntry {
     /// Le chemin que l'écriture a créé (le fichier déplacé ou écrit) : il
-    /// hérite des étiquettes de la tâche.
-    pub fn created(&self) -> &str {
+    /// hérite des étiquettes de la tâche. `None` pour un changement de
+    /// l'état du cœur.
+    pub fn created(&self) -> Option<&str> {
         match self {
-            UndoEntry::MoveBack { from, .. } => from,
-            UndoEntry::Remove { path } => path,
+            UndoEntry::MoveBack { from, .. } => Some(from),
+            UndoEntry::Remove { path } => Some(path),
+            _ => None,
         }
     }
 }
@@ -234,6 +268,8 @@ impl Registry {
         registry.add(Arc::new(task::ThreadsList));
         registry.add(Arc::new(task::ThreadForward));
         registry.add(Arc::new(task::ThreadRedirect));
+        registry.add(Arc::new(task::ChangesList));
+        registry.add(Arc::new(task::ChangesUndo));
         registry.add(Arc::new(app::AppCatalog));
         registry.add(Arc::new(app::AppCreate));
         registry.add(Arc::new(agent::AgentCreate));

@@ -38,13 +38,15 @@ use hubio_tools::component::{
 };
 use hubio_tools::plan::{PLAN_TOOL, Plan};
 use hubio_tools::task::{
-    AGENTS_TOOL, DELEGATE_TOOL, Delegate, FORWARD_TOOL, Forward, GENERAL_AGENT, GENERAL_TASK,
-    REDIRECT_TOOL, Redirect, SKIP_TOOL, THREADS_TOOL,
+    AGENTS_TOOL, CHANGES_TOOL, DELEGATE_TOOL, Delegate, FORWARD_TOOL, Forward, GENERAL_AGENT,
+    GENERAL_TASK, REDIRECT_TOOL, Redirect, SKIP_TOOL, THREADS_TOOL, UNDO_TOOL,
 };
 use hubio_tools::todo::{TODO_TOOL, Todo};
 use hubio_tools::{Registry, Tool, ToolContext, ToolEffect, ToolError, ToolInfo, ToolRun};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+mod undo;
 
 use crate::budget;
 use crate::core::{ApprovedPlan, Core, PendingRequest, Step, budget_reason};
@@ -365,6 +367,9 @@ impl Core {
             wanted.push(TODO_TOOL.to_owned());
             wanted.push(ASK_TOOL.to_owned());
             wanted.push(SKIP_TOOL.to_owned());
+            // Voir et défaire ses propres changements : tout agent.
+            wanted.push(CHANGES_TOOL.to_owned());
+            wanted.push(UNDO_TOOL.to_owned());
         }
         self.broker
             .registry
@@ -668,6 +673,10 @@ impl Core {
             // Ouvrir une chose du catalogue exige le droit de la lire : le
             // cœur seul sait ce que l'identifiant désigne.
             self.os_open_required(component, task, &arguments)
+        } else if name == CHANGES_TOOL || name == UNDO_TOOL {
+            // Les tâches visées : le cœur seul sait lesquelles sont à
+            // l'agent.
+            self.changes_required(component, task, &name, &arguments)
         } else if [hubio_tools::os::SEARCH_TOOL, hubio_tools::os::RELATED_TOOL]
             .contains(&name.as_str())
         {
@@ -928,11 +937,10 @@ impl Core {
             t.state.is_terminal() || t.paused,
             "pause or stop task {task} before undoing"
         );
-        let ctx = self
-            .broker
-            .ctx
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("the core has no data root (hubiod --home)"))?;
+        anyhow::ensure!(
+            self.broker.ctx.is_some(),
+            "the core has no data root (hubiod --home)"
+        );
         let writes: Vec<(String, hubio_tools::UndoEntry)> = self
             .events
             .get(&task)
@@ -952,30 +960,12 @@ impl Core {
         }
         let mut messages = Vec::new();
         for (op, entry) in writes.into_iter().rev() {
-            let (ok, message) = match hubio_tools::undo(&ctx, &entry) {
-                Ok(m) => (true, m),
-                Err(e) => (false, e.to_string()),
-            };
-            self.emit(
-                task,
-                "undone",
-                json!({"op": op, "ok": ok, "message": message, "entry": entry}),
-            )?;
-            self.audit(
-                actor,
-                json!({"type": "undo", "task": task, "op": op, "ok": ok, "entry": entry}),
-            )?;
-            // Un fichier créé puis retiré quitte aussi le hub où il avait
-            // été rangé (pas de membre mort).
-            if ok && let hubio_tools::UndoEntry::Remove { path } = &entry {
-                let path = path.clone();
-                if let Err(e) = self.forget_removed(actor, &path) {
-                    self.audit(
-                        actor,
-                        json!({"type": "hub_follow_up", "task": task, "path": path, "ok": false, "error": e.to_string()}),
-                    )?;
-                }
+            // Ce qui ne peut pas être défait maintenant reste à défaire.
+            if let Some(why) = self.user_undo_blocked(task, &op, &entry) {
+                messages.push(why);
+                continue;
             }
+            let (_, message) = self.undo_entry(actor, task, &op, &entry)?;
             messages.push(message);
         }
         Ok(messages)
@@ -1004,6 +994,7 @@ impl Core {
                             "task": task,
                             "op": r.op,
                             "tool": tools.get(&r.op),
+                            "what": self.describe_change(&undo),
                             "undo": undo,
                             "undone": self.broker.undone.contains(&(task, r.op.clone())),
                             "ts_ms": e.ts_ms,
@@ -1130,7 +1121,7 @@ impl Core {
         // Un échec ici n'annule pas l'écriture, qui a réussi : il est audité.
         if !is_error
             && ticket.tool.name() == "fs_write"
-            && let Some(created) = undo.as_ref().map(|u| u.created().to_owned())
+            && let Some(created) = undo.as_ref().and_then(|u| u.created()).map(str::to_owned)
             && let Some(hub) = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone())
             && let Ok(agent) = actor.parse::<ComponentId>()
             && let Err(e) = self.add_written_to_hub(&agent, &hub, &created)
@@ -1162,6 +1153,8 @@ impl Core {
                 | DELEGATE_TOOL
                 | THREADS_TOOL
                 | FORWARD_TOOL
+                | CHANGES_TOOL
+                | UNDO_TOOL
                 | CREATE_TOOL
                 | UPDATE_TOOL
                 | DELETE_TOOL
@@ -1347,6 +1340,8 @@ impl Core {
                     json!({"thread": root, "message": id, "agent": agent, "state": "running"}),
                 ))
             }
+            CHANGES_TOOL => self.changes_list_tool(&caller, ticket.task, &ticket.arguments),
+            UNDO_TOOL => self.changes_undo_tool(&caller, ticket.task, &ticket.arguments),
             APP_CATALOG_TOOL => Ok(json_output(self.app_catalog())),
             APP_CREATE_TOOL => self.app_create(&caller, ticket.task, &ticket.arguments),
             // Gérer les agents : les mêmes méthodes, et donc les mêmes
@@ -1542,10 +1537,13 @@ impl Core {
                 };
                 self.requests.insert(c.request, (pending, c.state));
             }
-            // Une écriture défaite (réussie ou non) ne se rejoue pas.
+            // Une écriture défaite ne se rejoue pas. Un essai qui a échoué
+            // (dossier pas vide, emplacement repris) pourra être refait.
             "undone" => {
                 let op: String = serde_json::from_value(body["op"].clone())?;
-                self.broker.undone.insert((id, op));
+                if body["ok"] != json!(false) {
+                    self.broker.undone.insert((id, op));
+                }
             }
             "tool_started" => {
                 let op: String = serde_json::from_value(body["op"].clone())?;
@@ -1598,8 +1596,8 @@ impl Core {
                 }
                 // Le fichier écrit hérite des étiquettes de la tâche.
                 let stamp = task.labels;
-                if let Some(undo) = &r.undo {
-                    self.labels.stamp(undo.created(), stamp);
+                if let Some(created) = r.undo.as_ref().and_then(|u| u.created()) {
+                    self.labels.stamp(created, stamp);
                 }
             }
             _ => {}
@@ -2935,6 +2933,8 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             names,
             [
                 "ask_user",
+                "changes_list",
+                "changes_undo",
                 "fs_read",
                 "markdown_outline",
                 "text_slug",
@@ -3505,5 +3505,282 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             json!({"method": "audit_tail", "params": {"limit": 100}}),
         );
         assert!(audit.to_string().contains("\"undo\""));
+    }
+
+    /// Hubio défait ce que ses threads et lui ont fait (« undo tout ») :
+    /// le fichier, l'app, le hub. Il dit ce qui n'a pas pu l'être. Un
+    /// thread ne défait que son propre travail ; une tâche non fiable
+    /// demande avant de défaire ; un fichier modifié depuis reste en place.
+    #[test]
+    fn hubio_and_threads_undo_what_agents_did() {
+        let f = fixture();
+        let apps = tempfile::tempdir().unwrap();
+        let mut core = open(&f);
+        core.load_user_apps(apps.path()).unwrap();
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let general = Peer::Agent("org.hubio.general-agent".parse().unwrap());
+        let builder = Peer::Agent("org.hubio.app-builder".parse().unwrap());
+        let ask = |core: &mut Core, what: &str| {
+            run(
+                core,
+                &Peer::User,
+                json!({"method": "create_task", "params": {"description": what, "budget": 10, "agent": "org.hubio.assistant"}}),
+            )["id"]
+                .as_u64()
+                .unwrap()
+        };
+        // Appelle un outil, en donnant l'accord s'il est demandé.
+        let call = |core: &mut Core, peer: &Peer, task: u64, op: &str, name: &str, args: Value| {
+            let req = json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "demande"}});
+            let r = run(core, peer, req.clone());
+            if r["status"] == "pending" {
+                let request = r["request"].as_u64().unwrap();
+                run(
+                    core,
+                    &Peer::User,
+                    json!({"method": "resolve", "params": {"request": request, "decision": "once"}}),
+                );
+                return run(core, peer, req);
+            }
+            r
+        };
+        let content = |r: &Value| -> Value {
+            assert_eq!(r["status"], "done", "{r}");
+            serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap()
+        };
+
+        // La demande : un hub, une fiche (thread du généraliste), une app
+        // (thread du créateur d'apps).
+        let reply = ask(
+            &mut core,
+            "Un hub de maths, une fiche Riemann, une app de quiz",
+        );
+        content(&call(
+            &mut core,
+            &hubio,
+            reply,
+            "h",
+            "hub_create",
+            json!({"name": "Maths courses"}),
+        ));
+        let launch = |core: &mut Core, op: &str, agent: &str| {
+            let args = json!({"agent": agent, "description": "travail", "hub": "maths-courses"});
+            content(&call(core, &hubio, reply, op, DELEGATE_TOOL, args))["thread"]
+                .as_u64()
+                .unwrap()
+        };
+        let sheet = launch(&mut core, "d1", "org.hubio.general-agent");
+        let quiz = launch(&mut core, "d2", "org.hubio.app-builder");
+        let note = "~/Documents/Notes/Riemann.md";
+        content(&call(
+            &mut core,
+            &general,
+            sheet,
+            "w",
+            "fs_write",
+            json!({"path": note, "content": "# Riemann"}),
+        ));
+        let draft = json!({"name": "Math Quiz", "description": "Quiz.", "capabilities": [],
+                           "files": [{"path": "index.html", "content": "<p>quiz</p>"}]});
+        let app = content(&call(&mut core, &builder, quiz, "a", "app_create", draft))["app"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            core.hub("maths-courses")
+                .unwrap()
+                .members
+                .iter()
+                .any(|m| m.target == app)
+        );
+        let complete = |core: &mut Core, peer: &Peer, task: u64| {
+            run(
+                core,
+                peer,
+                json!({"method": "complete_task", "params": {"task": task, "summary": "ok"}}),
+            );
+        };
+        complete(&mut core, &general, sheet);
+        complete(&mut core, &builder, quiz);
+        complete(&mut core, &hubio, reply);
+
+        // Un thread ne voit et ne défait que son propre travail.
+        let follow = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "write_to_thread", "params": {"thread": sheet, "text": "undo your note"}}),
+        );
+        let turn = follow["id"]
+            .as_u64()
+            .or(follow["task"].as_u64())
+            .expect("suite du thread");
+        let mine = content(&call(
+            &mut core,
+            &general,
+            turn,
+            "l",
+            CHANGES_TOOL,
+            json!({}),
+        ));
+        let listed = mine.to_string();
+        assert!(listed.contains(&format!("{sheet}:w")), "{listed}");
+        assert!(
+            !listed.contains("Math Quiz") && !listed.contains("created the hub"),
+            "{listed}"
+        );
+        let r = run(
+            &mut core,
+            &general,
+            json!({"method": "call_tool", "params": {"task": turn, "op": "u", "name": UNDO_TOOL, "arguments": {"changes": [format!("{reply}:h")]}, "reason": "x"}}),
+        );
+        assert_eq!(r["status"], "invalid", "{r}");
+
+        // Le fichier a été modifié par l'utilisateur : l'agent le laisse.
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let path = f.home.join("Documents/Notes/Riemann.md");
+        std::fs::write(&path, "# Riemann, avec mes notes").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        complete(&mut core, &general, turn);
+
+        // « undo tout » : Hubio liste, puis défait tout.
+        let undo = ask(&mut core, "undo tout");
+        let list = content(&call(&mut core, &hubio, undo, "l", CHANGES_TOOL, json!({})));
+        let ids: Vec<String> = list["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["changes"].as_array().unwrap().clone())
+            .map(|c| c["id"].as_str().unwrap().to_owned())
+            .collect();
+        for want in [
+            format!("{reply}:h"),
+            format!("{sheet}:w"),
+            format!("{quiz}:a"),
+        ] {
+            assert!(ids.contains(&want), "{want} in {list}");
+        }
+        let done = content(&call(
+            &mut core,
+            &hubio,
+            undo,
+            "u",
+            UNDO_TOOL,
+            json!({"changes": ids}),
+        ));
+        // L'app et le hub sont partis ; la note modifiée est restée, et le
+        // résultat le dit.
+        assert!(
+            !core
+                .components
+                .contains_key(&app.parse::<ComponentId>().unwrap()),
+            "{done}"
+        );
+        assert!(core.hub("maths-courses").is_err(), "{done}");
+        assert!(path.exists());
+        let not = done["not_undone"].to_string();
+        assert!(
+            not.contains("Riemann.md") && not.contains("changed"),
+            "{done}"
+        );
+        assert!(done["next"].as_str().unwrap().contains("NOT undone"));
+        // Rien n'est défait deux fois.
+        let again = content(&call(
+            &mut core,
+            &hubio,
+            undo,
+            "u2",
+            UNDO_TOOL,
+            json!({"changes": [format!("{quiz}:a")]}),
+        ));
+        assert!(
+            again["not_undone"].to_string().contains("already undone"),
+            "{again}"
+        );
+
+        // L'utilisateur, lui, peut retirer la note depuis le thread.
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "undo_task", "params": {"task": sheet}}),
+        );
+        assert!(!path.exists());
+
+        // Hubio archive un hub, l'utilisateur le ressort : défaire
+        // l'archivage ne touche plus à rien ; tant qu'il ne l'a pas ressorti,
+        // il le ressort.
+        let tidy = ask(&mut core, "archive les hubs");
+        content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "h",
+            "hub_create",
+            json!({"name": "Old"}),
+        ));
+        content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "a",
+            "hub_update",
+            json!({"hub": "old", "archived": true}),
+        ));
+        content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "h2",
+            "hub_create",
+            json!({"name": "Old two"}),
+        ));
+        content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "a2",
+            "hub_update",
+            json!({"hub": "old-two", "archived": true}),
+        ));
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "update_hub", "params": {"id": "old", "archived": false}}),
+        );
+        let r = content(&call(
+            &mut core,
+            &hubio,
+            tidy,
+            "u",
+            UNDO_TOOL,
+            json!({"changes": [format!("{tidy}:a"), format!("{tidy}:a2")]}),
+        ));
+        assert!(r["not_undone"].to_string().contains("changed again"), "{r}");
+        assert!(!core.hub("old-two").unwrap().archived, "{r}");
+
+        // Une tâche qui a lu du contenu non fiable demande avant de défaire.
+        let tainted = ask(&mut core, "range un hub");
+        content(&call(
+            &mut core,
+            &hubio,
+            tainted,
+            "h",
+            "hub_create",
+            json!({"name": "Temp"}),
+        ));
+        core.emit(tainted, "labels_added", json!({"add": {"untrusted": true}}))
+            .unwrap();
+        let r = run(
+            &mut core,
+            &hubio,
+            json!({"method": "call_tool", "params": {"task": tainted, "op": "u", "name": UNDO_TOOL, "arguments": {"changes": [format!("{tainted}:h")]}, "reason": "x"}}),
+        );
+        assert_eq!(r["status"], "pending", "{r}");
+        assert!(core.hub("temp").is_ok());
     }
 }

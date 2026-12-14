@@ -219,6 +219,7 @@ fn is_external(capability: &Capability) -> bool {
 fn is_read(capability: &Capability) -> bool {
     matches!(capability.action(), "read" | "list" | "open")
         || (capability.kind() == "model" && capability.scope() == "local")
+        || (capability.kind() == "task" && capability.action() == "changes")
 }
 
 /// Durcit un verdict d'après les étiquettes de la tâche (règles 1 à 4).

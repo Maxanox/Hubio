@@ -625,7 +625,11 @@ impl Core {
             })
             .to_string(),
             labels: Labels::default(),
-            undo: None,
+            // Une app neuve se défait (supprimée) ; une réécriture non : sa
+            // version d'avant n'est pas gardée.
+            undo: (!updated).then(|| hubio_tools::UndoEntry::DeleteApp {
+                app: id.to_string(),
+            }),
         })
     }
 

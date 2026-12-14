@@ -59,7 +59,12 @@ pub fn instructions(agents_md: &str, skills: &[Skill]) -> String {
          what was asked, or a tool refused or failed, say so plainly in your answer: \
          what you could not do, and why (\"I can't add it to the hub: I have no tool \
          for that\"). Never guess that something is there: check it with a tool, or \
-         say you don't know.\n\n",
+         say you don't know.\n\n\
+         ## Undoing your changes\n\
+         When the user asks you to undo what you did, or you notice one of your changes \
+         was a mistake, call changes_list, then changes_undo with the ids of the changes \
+         to undo. Then say exactly what was undone and what was not, as its result \
+         shows it.\n\n",
     );
     out.push_str(agents_md.trim());
     if !skills.is_empty() {

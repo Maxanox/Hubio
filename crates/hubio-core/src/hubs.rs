@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 
 use hubio_manifest::{Capability, ComponentId, Kind};
 use hubio_tools::hub as tools;
-use hubio_tools::{HomePath, ToolError, ToolRun};
+use hubio_tools::{HomePath, ToolError, ToolRun, UndoEntry};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -789,6 +789,38 @@ impl Core {
                    "archived": archived, "blocks": arranged}),
         )?;
         self.get_hub(id)
+    }
+
+    /// Rend à un hub son nom, sa description ou son état d'archive d'avant
+    /// un changement d'agent (annulation de `hub_update`). Les accords
+    /// d'un hub ressorti des archives se réveillent : c'était son état.
+    pub(crate) fn restore_hub(
+        &mut self,
+        actor: &str,
+        id: &str,
+        name: Option<String>,
+        description: Option<String>,
+        archived: Option<bool>,
+    ) -> anyhow::Result<()> {
+        self.change_hub(id, |c| {
+            if let Some(n) = &name {
+                c.name = n.clone();
+            }
+            if let Some(d) = &description {
+                c.description = d.clone();
+            }
+            if let Some(a) = archived {
+                c.archived = a;
+            }
+            Ok(())
+        })?;
+        self.sync_hub_grants();
+        self.audit(
+            actor,
+            json!({"type": "hub_updated", "hub": id, "name": name, "description": description,
+                   "archived": archived, "undo": true}),
+        )?;
+        Ok(())
     }
 
     /// Supprime un hub : ses tâches en sortent (`hub_changed`,
@@ -1824,6 +1856,9 @@ impl Core {
         // Une tâche non fiable (un réveil par un thread qui l'est) : ce
         // qu'elle nomme n'est pas fiable non plus, même approuvé.
         let tainted = self.task(task).is_ok_and(|t| t.labels.untrusted);
+        // Comment défaire ce que l'outil change (`changes_undo`, « Undo
+        // changes »).
+        let mut undo = None;
         let out = match name {
             tools::LIST_TOOL => {
                 tools::NoArgs::parse(args)?;
@@ -1851,6 +1886,9 @@ impl Core {
                         Ok(())
                     })
                     .map_err(invalid)?;
+                }
+                if let Some(id) = out["id"].as_str() {
+                    undo = Some(UndoEntry::DeleteHub { hub: id.to_owned() });
                 }
                 out
             }
@@ -1894,6 +1932,27 @@ impl Core {
                 let shown = blocks.is_some() || added.is_some();
                 let renamed = a.name.is_some() || a.description.is_some();
                 let hub = a.hub.clone();
+                let prev = self.hub(&a.hub).map_err(invalid)?;
+                let restore = UndoEntry::HubRestore {
+                    hub: hub.clone(),
+                    name: a
+                        .name
+                        .as_ref()
+                        .filter(|n| **n != prev.name)
+                        .map(|_| prev.name.clone()),
+                    description: a
+                        .description
+                        .as_ref()
+                        .filter(|d| **d != prev.description)
+                        .map(|_| prev.description.clone()),
+                    archived: a
+                        .archived
+                        .filter(|x| *x != prev.archived)
+                        .map(|_| prev.archived),
+                    to_name: None,
+                    to_description: None,
+                    to_archived: None,
+                };
                 let mut out = self
                     .update_hub(&actor, &a.hub, a.name, a.description, a.archived, blocks)
                     .map_err(invalid)?;
@@ -1944,6 +2003,28 @@ impl Core {
                     })
                     .map_err(invalid)?;
                 }
+                if let UndoEntry::HubRestore {
+                    hub,
+                    name,
+                    description,
+                    archived,
+                    ..
+                } = restore
+                    && (name.is_some() || description.is_some() || archived.is_some())
+                {
+                    // Ce que le hub est devenu : l'annulation n'écrase pas un
+                    // changement fait depuis par l'utilisateur.
+                    let after = self.hub(&hub).map_err(invalid)?;
+                    undo = Some(UndoEntry::HubRestore {
+                        to_name: name.as_ref().map(|_| after.name.clone()),
+                        to_description: description.as_ref().map(|_| after.description.clone()),
+                        to_archived: archived.map(|_| after.archived),
+                        hub,
+                        name,
+                        description,
+                        archived,
+                    });
+                }
                 out
             }
             tools::ADD_TOOL | tools::REMOVE_TOOL => {
@@ -1954,6 +2035,11 @@ impl Core {
                     target: a.target,
                 };
                 let hub = a.hub.clone();
+                // Ce que `hub_add` range vraiment (pas ce qui y était déjà).
+                let added = (name == tools::ADD_TOOL)
+                    .then(|| self.check_member(&member).ok())
+                    .flatten()
+                    .filter(|m| !self.in_hub(&a.hub, m));
                 let done = if name == tools::ADD_TOOL {
                     self.add_to_hub(&actor, &a.hub, &member)
                 } else {
@@ -1962,6 +2048,13 @@ impl Core {
                 // Hubio reçoit le hub entier. Un autre agent (un thread qui
                 // range sa note) n'apprend rien de ce que le hub contient :
                 // ni par la réponse, ni par l'erreur (« déjà dans le hub … »).
+                if let Some(m) = added.filter(|m| done.is_ok() && self.in_hub(&hub, m)) {
+                    undo = Some(UndoEntry::HubRemove {
+                        hub: hub.clone(),
+                        kind: kind_name(m.kind).to_owned(),
+                        target: m.target,
+                    });
+                }
                 if speaks_for_user(&actor) {
                     done.map_err(invalid)?
                 } else {
@@ -2013,7 +2106,20 @@ impl Core {
         Ok(ToolRun {
             output: out.to_string(),
             labels,
-            undo: None,
+            undo,
+        })
+    }
+
+    /// `member` (déjà vérifié) est-il dans le hub `id` ?
+    fn in_hub(&self, id: &str, member: &HubMember) -> bool {
+        self.hub(id).is_ok_and(|c| {
+            if member.kind == MemberKind::Note {
+                c.notes.iter().any(|n| n.path == member.target)
+            } else {
+                c.members
+                    .iter()
+                    .any(|m| m.kind == member.kind && m.target == member.target)
+            }
         })
     }
 }
