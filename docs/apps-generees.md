@@ -20,6 +20,7 @@ elle s'ouvre dans le shell et reçoit ses données.
 | Quoi | du vrai code : HTML, CSS, JavaScript (modules), 16 fichiers et 1 Mio au plus |
 | Avec quoi | le SDK servi par le shell : `hubio://sdk/hubio.js` et `hubio://sdk/hubio.css` |
 | Où | le dossier des apps générées : `hubiod --user-apps` (`/var/lib/hubio-apps` dans l'image, `~/.local/state/hubio-demo/apps` en démo), écrit par le cœur seul |
+| Dans un hub | une app créée (ou réécrite) dans un thread d'un hub est rangée dans ce hub par le cœur, avec un bloc Apps si la vue d'ensemble est rangée ; `app_create` le dit (`hub`, `in_hub`) et `app_catalog` liste les `hubs` de chaque app |
 | Lancement | comme toute app : une WebView du moteur de l'accueil, avec son origine et son propre pont (décision 17) |
 | Droits | aucun avant l'approbation de l'utilisateur, puis ceux de son manifeste, vérifiés par le cœur à chaque accès |
 | Code | `crates/hubio-core/src/apps.rs`, `crates/hubio-tools/src/app.rs`, `crates/hubio-shell/sdk/` |

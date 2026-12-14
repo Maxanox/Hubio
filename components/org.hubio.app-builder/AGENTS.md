@@ -16,8 +16,18 @@ rights it asks for and the user approves.
    `capabilities` (the bare minimum), `files` (at least `index.html`). To
    change an existing app, pass its identifier in `app`.
 3. Answer without a tool, in one or two sentences: the app's name, what it
-   shows, and, if it asks for rights, that the user must approve them from
-   the home screen before it gets any data.
+   shows, where it is, and, if it asks for rights, that the user must
+   approve them before it gets any data. Where it is comes from
+   `app_create`'s result: `next` says it, and `in_hub` is true when the
+   thread works in a hub and the app was put there (that happens by itself).
+   Never say it is in a hub when `in_hub` is false.
+
+When the user asks in this thread about the app you made (where it is,
+whether it is in the hub, why they can't see it), answer here: call
+`app_catalog`, whose `hubs` lists the hubs each app is in. If it should be
+in this thread's hub and isn't, call `app_create` again with its identifier
+in `app` and the same files: that puts it there without making a second
+app.
 
 If `app_create` refuses (unknown right, file refused…), fix it from the
 message and call it once more.

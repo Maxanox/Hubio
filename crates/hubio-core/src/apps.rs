@@ -41,7 +41,7 @@ use crate::agents::{USER_PREFIX, slug};
 use crate::core::Core;
 use crate::identity::Peer;
 use crate::policy::Decision;
-use crate::protocol::Labels;
+use crate::protocol::{Labels, MemberKind};
 
 /// Le fichier des droits approuvés, dans le dossier des apps générées.
 const GRANTS: &str = ".grants.json";
@@ -432,7 +432,23 @@ impl Core {
             .components
             .values()
             .filter(|m| self.is_user_app(&m.id))
-            .map(|m| json!({"app": m.id, "name": m.name, "description": self.app_meta(&m.id).description, "capabilities": m.capabilities}))
+            .map(|m| {
+                // Les hubs où l'app est rangée (identifiants) : le créateur
+                // d'apps peut dire où elle est sans le deviner.
+                let hubs: Vec<&str> = self
+                    .hubs
+                    .hubs
+                    .values()
+                    .filter(|c| {
+                        !c.archived
+                            && c.members
+                                .iter()
+                                .any(|x| x.kind == MemberKind::App && x.target == m.id.as_str())
+                    })
+                    .map(|c| c.id.as_str())
+                    .collect();
+                json!({"app": m.id, "name": m.name, "description": self.app_meta(&m.id).description, "capabilities": m.capabilities, "hubs": hubs})
+            })
             .collect();
         json!({
             "tools": tools,
@@ -540,6 +556,36 @@ impl Core {
             .filter(|c| c.to_string() != WINDOW)
             .map(describe_capability)
             .collect();
+        // Une app créée dans un thread d'un hub va dans ce hub, comme la
+        // note qu'y écrit l'agent généraliste. Un échec ici n'annule pas
+        // l'app, qui existe : il est audité, et le résultat dit qu'elle
+        // n'y est pas (l'agent ne doit pas affirmer le contraire).
+        let hub = self.tasks.get(&task).and_then(|t| t.hub.clone());
+        let in_hub = match &hub {
+            Some(h) => match self.add_app_to_hub(caller, h, &id) {
+                Ok(_) => self.hub(h).is_ok_and(|c| {
+                    c.members
+                        .iter()
+                        .any(|m| m.kind == MemberKind::App && m.target == id.as_str())
+                }),
+                Err(e) => {
+                    self.audit(
+                        caller.as_str(),
+                        json!({"type": "hub_follow_up", "task": task, "hub": h, "app": id, "ok": false, "error": e.to_string()}),
+                    )
+                    .map_err(failed)?;
+                    false
+                }
+            },
+            None => false,
+        };
+        let place = match (&hub, in_hub) {
+            (Some(h), true) => format!("The app is in the hub {h} and in the Apps gallery"),
+            (Some(h), false) => {
+                format!("The app is in the Apps gallery; it could not be put in the hub {h}")
+            }
+            (None, _) => "The app is in the Apps gallery".to_owned(),
+        };
         Ok(ToolRun {
             output: json!({
                 "app": id,
@@ -547,10 +593,12 @@ impl Core {
                 "updated": updated,
                 "approved": approved || rights.is_empty(),
                 "rights": rights,
+                "hub": hub,
+                "in_hub": in_hub,
                 "next": if approved || rights.is_empty() {
-                    "The app is on the home screen, ready to open."
+                    format!("{place}, ready to open.")
                 } else {
-                    "The app is on the home screen. The user must approve its rights before it gets any data."
+                    format!("{place}. The user must approve its rights before it gets any data.")
                 },
             })
             .to_string(),
@@ -727,6 +775,90 @@ mod tests {
             core,
             json!({"method": "app_tool", "params": {"app": app, "name": name, "arguments": args}}),
         )
+    }
+
+    /// Une app créée dans un thread d'un hub va dans ce hub, et dans sa vue
+    /// d'ensemble même rangée ; la réécrire ne la duplique pas ;
+    /// `app_catalog` dit où elle est.
+    #[test]
+    fn une_app_creee_dans_un_hub_y_est_rangee() {
+        let mut f = fixture();
+        let hub = ok(
+            &mut f.core,
+            json!({"method": "create_hub", "params": {"name": "Maths courses"}}),
+        );
+        let hub = hub["id"].as_str().unwrap().to_owned();
+        // Une vue d'ensemble rangée, sans bloc d'apps.
+        ok(
+            &mut f.core,
+            json!({"method": "update_hub", "params": {"id": hub, "blocks": [{"kind": "threads"}]}}),
+        );
+        let task = ok(
+            &mut f.core,
+            json!({"method": "create_task", "params": {"description": "Quiz", "budget": 5, "agent": "org.hubio.app-builder"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        ok(
+            &mut f.core,
+            json!({"method": "set_task_hub", "params": {"task": task, "hub": hub}}),
+        );
+        let made = |core: &mut Core, args: &Value| -> Value {
+            serde_json::from_str(&core.app_create(&builder(), task, args).unwrap().output).unwrap()
+        };
+        let out = made(&mut f.core, &draft());
+        assert_eq!(out["in_hub"], true, "{out}");
+        assert!(out["next"].as_str().unwrap().contains(&hub), "{out}");
+        let c = ok(
+            &mut f.core,
+            json!({"method": "get_hub", "params": {"id": hub}}),
+        );
+        let apps = |c: &Value| {
+            c["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["kind"] == "app" && m["target"] == out["app"])
+                .count()
+        };
+        assert_eq!(apps(&c), 1, "{c}");
+        assert!(
+            c["blocks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["kind"] == "apps"),
+            "{c}"
+        );
+        // Réécrite : toujours une seule fois dans le hub.
+        let mut again = draft();
+        again["app"] = out["app"].clone();
+        let out2 = made(&mut f.core, &again);
+        assert_eq!(out2["in_hub"], true);
+        let c = ok(
+            &mut f.core,
+            json!({"method": "get_hub", "params": {"id": hub}}),
+        );
+        assert_eq!(apps(&c), 1, "{c}");
+        let blocks = c["blocks"].as_array().unwrap();
+        assert_eq!(blocks.iter().filter(|b| b["kind"] == "apps").count(), 1);
+        // Le catalogue du créateur d'apps dit où elle est.
+        let catalog = f.core.app_catalog();
+        let entry = catalog["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["app"] == out["app"])
+            .unwrap()
+            .clone();
+        assert_eq!(entry["hubs"], json!([hub]));
+
+        // Hors hub : pas de hub, et le résultat ne le prétend pas.
+        let mut other = draft();
+        other["name"] = json!("Autre");
+        let out = create(&mut f.core, other).unwrap();
+        assert_eq!(out["in_hub"], false);
+        assert!(out["hub"].is_null());
     }
 
     #[test]
