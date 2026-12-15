@@ -79,6 +79,17 @@ window.hubio = {
     fetch(`hubio://system/content-box?x=${Math.round(x)}&width=${Math.round(width)}`).catch(() => {});
   },
 
+  /** Ce que l'utilisateur regarde (document, texte sélectionné) : Hubio,
+   *  ouvert par-dessus (Super+K), le montre et le joint à sa demande. */
+  context: {
+    set(ctx) {
+      return window.hubio.call("context_set", ctx);
+    },
+    clear() {
+      return window.hubio.call("context_clear", {});
+    },
+  },
+
   /** Lit un fichier texte entier (fs_read rend au plus 16 Kio par appel). */
   async readText(path) {
     let content = "";

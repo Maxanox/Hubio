@@ -238,6 +238,10 @@ impl Core {
         if crate::app_index::is_index_tool(name) {
             return self.app_index(app, name, arguments);
         }
+        // Ce qu'on y regarde, pour Hubio par-dessus (`app_context.rs`).
+        if crate::app_context::is_context_tool(name) {
+            return self.app_context_tool(app, name, arguments);
+        }
         // Sa carte d'aperçu pour les hubs (`app_preview.rs`).
         if crate::app_preview::is_preview_tool(name) {
             return self.app_preview(app, name, arguments);

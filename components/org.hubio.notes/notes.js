@@ -1133,3 +1133,49 @@ hubio.storage.get(REGLAGES.repliees, []).then((ids) => {
 direBoite();
 window.addEventListener("resize", direBoite);
 setInterval(direBoite, 2000);
+
+// ---- Ce que l'utilisateur regarde, pour Hubio ----------------------------------------
+//
+// Le document ouvert et le texte sélectionné (dans le rendu, un bloc en
+// cours d'édition ou la source) : Hubio, ouvert par-dessus (Super+K), le
+// montre en pastille et le joint à la demande. Dit au cœur quand ça change.
+
+let contexteDit = "";
+
+/** Le texte sélectionné dans la page, ou "". */
+function selectionCourante() {
+  const champ = document.activeElement;
+  if (champ && (champ.tagName === "TEXTAREA" || champ.tagName === "INPUT") && champ.id !== "filtre") {
+    const { selectionStart: de, selectionEnd: a } = champ;
+    if (typeof de === "number" && a > de) return champ.value.slice(de, a);
+    return "";
+  }
+  const sel = window.getSelection ? window.getSelection() : null;
+  if (!sel || sel.isCollapsed || !sel.anchorNode || !ui.apercu.contains(sel.anchorNode)) return "";
+  return sel.toString();
+}
+
+function direContexte() {
+  const path = etat.ouverte ? etat.courante : null;
+  const ctx = path
+    ? { path, title: (notes.get(path) || {}).title || undefined, selection: selectionCourante().slice(0, 8001) || undefined }
+    : null;
+  const cle = JSON.stringify(ctx);
+  if (cle === contexteDit) return;
+  contexteDit = cle;
+  (ctx ? hubio.context.set(ctx) : hubio.context.clear()).catch((e) => {
+    // Un cœur plus ancien sans ces outils : on n'insiste pas.
+    console.log(`Docs: context not sent (${e.message})`);
+  });
+}
+
+let contexteMinuteur = 0;
+const direContexteBientot = () => {
+  clearTimeout(contexteMinuteur);
+  contexteMinuteur = setTimeout(direContexte, 120);
+};
+document.addEventListener("selectionchange", direContexteBientot);
+document.addEventListener("mouseup", direContexteBientot);
+document.addEventListener("keyup", direContexteBientot);
+// Servo ne signale pas toujours la sélection : on regarde aussi de temps en temps.
+setInterval(direContexte, 1000);

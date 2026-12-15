@@ -28,7 +28,10 @@
 	import HubIcon from '../hub/HubIcon.svelte';
 	import { fenetres } from '#lib/flottantes.svelte.js';
 	import ThreadDetail from '../home/ThreadDetail.svelte';
-	import PastillesContexte from './PastillesContexte.svelte';
+	import PastillesContexte, { type Pastille } from './PastillesContexte.svelte';
+	import { lireContexte, baliseContexte, extrait, type ContexteApp } from '#lib/contexte-app.js';
+	import TextQuoteIcon from '@lucide/svelte/icons/text-quote';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import { grouper, grouperWeb, decouper, PAGES, MOTEURS, type Moteur, type Resultat } from './recherche.js';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import SquareIcon from '@lucide/svelte/icons/square';
@@ -51,6 +54,9 @@
 	let inconnue = $state('');
 	/** L'app qui était devant : cachée le temps du modal, ramenée à la fermeture. */
 	let appCachee: number | null = null;
+	/** Ce qu'on regardait dans cette app (document, sélection) : joint à la
+	 *  prochaine demande, sauf si l'on retire la pastille. */
+	let contexteApp = $state<ContexteApp | null>(null);
 
 	/** La demande à laquelle Hubio travaille. */
 	const enCours = $derived(session.exchanges.find((e) => e.working && !e.queued));
@@ -99,6 +105,14 @@
 			session.appTransmise = null;
 			if (transmise !== null && encore()) appCachee = transmise;
 			const devant = w.windows.find((x) => x.focused && !x.home);
+			// Ce qu'on y regardait : lu avant qu'elle ne passe derrière.
+			contexteApp = null;
+			const source = devant ?? w.windows.find((x) => x.id === transmise);
+			if (source && !source.guest) {
+				lireContexte(source.app_id).then((c) => {
+					if (encore()) contexteApp = c;
+				});
+			}
 			// Fermé entre-temps : rien à cacher (sinon l'app resterait cachée).
 			if (devant && encore()) {
 				appCachee = devant.id;
@@ -458,7 +472,10 @@
 			if (c.connue) session.commande(c.nom);
 		} else {
 			inconnue = '';
-			await session.demanderIci(encoder(t));
+			// Ce qu'on regardait dans l'app part avec la demande, une fois.
+			const joint = contexteApp ? baliseContexte(contexteApp) : '';
+			contexteApp = null;
+			await session.demanderIci(joint + encoder(t));
 		}
 		await tick();
 		champ?.focus();
@@ -478,6 +495,32 @@
 	const SEUIL = 160;
 	/** Ce que la page ouverte contient, proposé en tête après « # » : ses
 	 *  notes et fichiers (par leur chemin), ses apps. */
+	/** La pastille de ce qu'on regardait dans l'app : un clic la retire. */
+	const pastillesApp = $derived.by((): Pastille[] => {
+		const c = contexteApp?.context;
+		if (!contexteApp || !c) return [];
+		const retirer = () => (contexteApp = null);
+		if (c.selection)
+			return [
+				{
+					cle: 'app-selection',
+					libelle: `“${extrait(c.selection, 36)}” · ${contexteApp.name}`,
+					icone: TextQuoteIcon,
+					titre: `Your selection${c.title ? ` in ${c.title}` : ''} goes with your request. Click to leave it out.`,
+					onclick: retirer
+				}
+			];
+		return [
+			{
+				cle: 'app-doc',
+				libelle: `${c.title ?? c.path ?? contexteApp.name} · ${contexteApp.name}`,
+				icone: FileTextIcon,
+				titre: 'What you have open goes with your request. Click to leave it out.',
+				onclick: retirer
+			}
+		];
+	});
+
 	function chosesIci(): Mentionnable[] {
 		const out: Mentionnable[] = [];
 		for (const c of session.ici?.choses ?? []) {
@@ -673,7 +716,7 @@
 					<span class="hb-kbd">Esc</span>
 				</header>
 				<div class="corps">
-					<div class={['fil hb-chat-fil', !session.omniscient && (session.ici?.pastilles.length ?? 0) > 0 && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
+					<div class={['fil hb-chat-fil', (pastillesApp.length > 0 || (!session.omniscient && (session.ici?.pastilles.length ?? 0) > 0)) && 'avec-pastilles']} bind:this={fil} onscroll={mesurer}>
 						{#if inconnue}<p class="vide">Unknown command: /{inconnue}. Type “/” to see the ones that exist.</p>{/if}
 						{#if session.exchanges.length === 0}
 							<p class="vide">
@@ -696,7 +739,7 @@
 							/>
 						{/each}
 					</div>
-					<PastillesContexte pastilles={session.omniscient ? [] : (session.ici?.pastilles ?? [])} {loin} onbas={enBas} />
+					<PastillesContexte pastilles={[...pastillesApp, ...(session.omniscient ? [] : (session.ici?.pastilles ?? []))]} {loin} onbas={enBas} />
 				</div>
 				<form
 					class={['hb-float-input hb-chat-champ', saisie && 'focus']}

@@ -115,6 +115,7 @@ pub const UI_METHODS: &[&str] = &[
     "add_to_hub",
     "remove_from_hub",
     "preview_hub_member",
+    "app_context",
     "set_task_hub",
     "grant_in_hub",
     "revoke_in_hub",
