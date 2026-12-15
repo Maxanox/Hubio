@@ -152,6 +152,28 @@ Pour les agents, `doc_edit` gagne l'opération `pending` (`after`,
 `before` ou `at`, et `intent`) : elle pose `<!-- hubio:pending intention -->`
 que l'agent remplace ensuite par la section.
 
+## Les tableaux dans Docs
+
+Un tableau d'un doc reste un tableau Markdown (`| a | b |`), un seul bloc.
+Docs le montre comme un petit tableur (`components/org.hubio.notes/tableau.js`) :
+
+- un clic édite une case (son texte est choisi : taper le remplace) ;
+  Entrée descend, Tab avance (au bout, une ligne de plus), Échap annule ;
+- « ⋯ » d'une colonne : trier (nombres comme nombres, vides à la fin),
+  aligner (écrit dans la ligne `---:` du Markdown), insérer, supprimer ;
+  « ⋯ » d'une ligne : insérer au-dessus ou au-dessous, supprimer ;
+- « + Row », « + Column », « Markdown » (le champ texte d'origine), et
+  « + Table » à la fin du doc ;
+- une colonne de nombres s'aligne à droite d'elle-même ;
+- ce qu'un agent a changé se voit case par case (valeur d'avant barrée),
+  lignes ajoutées et retirées comprises (les lignes se suivent par leur
+  première case).
+
+Chaque changement réécrit le bloc entier, colonnes alignées, par `doc_save`
+gardé par l'empreinte du bloc. Les agents l'écrivent comme tout bloc
+(`doc_edit`). Pour des formules, plusieurs feuilles ou beaucoup de lignes :
+l'app Tables (`docs/tables.md`).
+
 ## Suite
 
 L'historique des versions dans Docs (et défaire par la base), puis les
