@@ -684,6 +684,11 @@ pub fn undo(ctx: &ToolContext, entry: &UndoEntry) -> Result<String, ToolError> {
             }
             Ok(format!("{path} removed"))
         }
+        UndoEntry::Revert {
+            path,
+            before,
+            after,
+        } => crate::doc::revert(ctx, path, before, after),
         other => Err(ToolError::Failed(format!(
             "not a change to files: the core undoes it ({other:?})"
         ))),
@@ -694,6 +699,10 @@ pub fn undo(ctx: &ToolContext, entry: &UndoEntry) -> Result<String, ToolError> {
 /// (l'utilisateur l'a modifié après l'agent). Un agent qui défait ses
 /// changements le laisse alors en place. `false` si on ne peut pas le dire.
 pub fn changed_since(ctx: &ToolContext, entry: &UndoEntry, since_ms: u64) -> bool {
+    if matches!(entry, UndoEntry::Revert { .. }) {
+        // Gardé par l'empreinte : `doc::revert` refuse de lui-même.
+        return false;
+    }
     let Some(path) = entry.created() else {
         return false;
     };

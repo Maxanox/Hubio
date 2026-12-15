@@ -2981,6 +2981,47 @@ mod tests {
         assert_eq!(r["status"], "done", "{r}");
         assert!(core.task(child).unwrap().labels.private);
 
+        // Modifier la note par blocs (décision 49) : lire, puis écrire avec
+        // l'accord, comme fs_write.
+        let path = "~/Documents/Notes/Riemann hypothesis.md";
+        let r = call(
+            &mut core,
+            &general,
+            child,
+            "dr",
+            "doc_read",
+            json!({"path": path}),
+        );
+        assert_eq!(r["status"], "done", "{r}");
+        let read: Value = serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();
+        let title = read["content"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .to_owned();
+        let id = title
+            .trim_start_matches("<!-- ")
+            .trim_end_matches(" -->")
+            .to_owned();
+        let edit = json!({"path": path, "edits": [{"op": "insert", "after": id, "markdown": "## Statement"}]});
+        let r = call(&mut core, &general, child, "de", "doc_edit", edit.clone());
+        assert_eq!(r["status"], "pending", "{r}");
+        approve(&mut core, &r);
+        let r = call(&mut core, &general, child, "de", "doc_edit", edit);
+        assert_eq!(r["status"], "done", "{r}");
+        let on_disk =
+            std::fs::read_to_string(f.home.join("Documents/Notes/Riemann hypothesis.md")).unwrap();
+        assert_eq!(on_disk, "# Riemann hypothesis\n\n## Statement\n");
+        // Le changement se défait comme les autres.
+        let changes = core.changes_of(child, false);
+        assert!(
+            changes
+                .iter()
+                .any(|c| matches!(c.undo, Some(hubio_tools::UndoEntry::Revert { .. })))
+        );
+
         // Annuler la tâche retire la note, et du disque et du hub.
         for method in ["pause_task", "undo_task"] {
             run(

@@ -19,7 +19,7 @@ provides = ["task:summarize-folder"]
 
 [agent]
 tier = "small"
-tools = ["fs_list", "fs_read", "fs_write"]
+tools = ["fs_list", "fs_read", "fs_write", "doc_read", "doc_edit"]
 
 [agent.limits]
 turns = 15

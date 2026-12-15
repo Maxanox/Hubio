@@ -111,6 +111,7 @@ impl Core {
         match entry {
             UndoEntry::MoveBack { from, to } => format!("moved {to} to {from}"),
             UndoEntry::Remove { path } => format!("created {path}"),
+            UndoEntry::Revert { path, .. } => format!("edited {path}"),
             UndoEntry::DeleteApp { app } => {
                 let name = app
                     .parse::<ComponentId>()
@@ -258,7 +259,7 @@ impl Core {
         entry: &UndoEntry,
     ) -> anyhow::Result<(bool, String)> {
         let result = match entry {
-            UndoEntry::MoveBack { .. } | UndoEntry::Remove { .. } => {
+            UndoEntry::MoveBack { .. } | UndoEntry::Remove { .. } | UndoEntry::Revert { .. } => {
                 let ctx =
                     self.broker.ctx.clone().ok_or_else(|| {
                         anyhow::anyhow!("the core has no data root (hubiod --home)")
@@ -374,7 +375,7 @@ impl Core {
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
             | UndoEntry::MemoryUnforget { .. } => self.memory_undo(entry),
-            UndoEntry::MoveBack { .. } | UndoEntry::Remove { .. } => {
+            UndoEntry::MoveBack { .. } | UndoEntry::Remove { .. } | UndoEntry::Revert { .. } => {
                 anyhow::bail!("a change to files is undone by hubio-tools")
             }
         }

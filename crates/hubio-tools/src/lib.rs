@@ -30,6 +30,7 @@ pub mod agent;
 pub mod app;
 pub mod ask;
 pub mod component;
+pub mod doc;
 mod fs;
 pub mod home;
 pub mod hub;
@@ -74,6 +75,15 @@ pub enum UndoEntry {
     MoveBack { from: String, to: String },
     /// Supprimer un fichier ou un dossier vide créé par l'outil.
     Remove { path: String },
+    /// Remettre le document `path` tel qu'il était avant `doc_edit` :
+    /// `before` et `after` sont les empreintes du contenu d'avant (gardé
+    /// dans `~/.hubio/versions/edits/<before>.md`) et d'après. Si le
+    /// fichier a changé depuis l'écriture, rien n'est remis.
+    Revert {
+        path: String,
+        before: String,
+        after: String,
+    },
     /// Supprimer l'app générée `app` (créée par `app_create`).
     DeleteApp { app: String },
     /// Supprimer le hub `hub` (créé par `hub_create`).
@@ -136,6 +146,7 @@ impl UndoEntry {
         match self {
             UndoEntry::MoveBack { from, .. } => Some(from),
             UndoEntry::Remove { path } => Some(path),
+            UndoEntry::Revert { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -289,6 +300,9 @@ impl Registry {
             tools: BTreeMap::new(),
         };
         for tool in fs::tools() {
+            registry.add(tool);
+        }
+        for tool in doc::tools() {
             registry.add(tool);
         }
         registry.add(Arc::new(plan::PlanPropose));
