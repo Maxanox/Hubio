@@ -2996,11 +2996,13 @@ dependencies = [
 name = "hubio-tools"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "cap-std",
  "hubio-agent-sandbox",
  "hubio-manifest",
  "hubio-protocol",
  "jsonschema",
+ "rusqlite",
  "schemars 1.2.3",
  "serde",
  "serde_json",

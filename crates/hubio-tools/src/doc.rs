@@ -21,9 +21,11 @@
 //!   « Undo changes » le remettent, seulement si le fichier n'a pas changé
 //!   depuis l'écriture de l'agent ([`UndoEntry::Revert`]).
 //!
-//! Les identifiants ne sont pas encore stables d'une version à l'autre d'un
-//! bloc : ils servent à viser et à garder une écriture, pas à accrocher un
-//! commentaire. Ce sera le rôle de la base de blocs de Docs.
+//! Avec la base des documents du cœur ([`crate::doc_store`], décision 50),
+//! les identifiants sont stables : un bloc modifié garde le sien, et la
+//! garde « l'utilisateur gagne » vient de ce que la tâche a lu (un bloc
+//! changé depuis sa lecture est refusé). Sans base (essais de ce crate),
+//! l'identifiant est l'empreinte du texte du bloc.
 
 use std::sync::Arc;
 
@@ -376,6 +378,13 @@ impl Doc {
         out
     }
 
+    /// Pose des identifiants venus de la base des documents.
+    fn assign(&mut self, ids: Vec<String>) {
+        for (b, id) in self.blocks.iter_mut().zip(ids) {
+            b.id = id;
+        }
+    }
+
     /// La place, dans le document en cours de modification, du bloc que
     /// l'agent nomme : les identifiants sont ceux du document lu (`ids`),
     /// avant l'appel, même après d'autres opérations du même appel.
@@ -385,7 +394,7 @@ impl Doc {
         };
         self.blocks.iter().position(|b| b.orig == Some(at)).ok_or_else(|| {
             ToolError::Invalid(format!(
-                "block {id} was already replaced, changed or deleted by an earlier edit in this call. Ids are those of the document before the call; a block you change gets a new id (see `written` in the result). Nothing was written."
+                "block {id} was already replaced, changed or deleted by an earlier edit in this call: edit each block once per call (ids are those of the document before the call). Nothing was written."
             ))
         })
     }
@@ -578,6 +587,60 @@ fn ok(output: Value) -> ToolRun {
     }
 }
 
+/// Le texte sur lequel on travaille : fins de ligne `\n`, et une fin de
+/// ligne après la dernière (un bloc ajouté ne s'y colle pas).
+fn normalize(text: &str) -> String {
+    let mut work = text.replace("\r\n", "\n");
+    if !work.is_empty() && !work.ends_with('\n') {
+        work.push('\n');
+    }
+    work
+}
+
+fn store_error(e: anyhow::Error) -> ToolError {
+    ToolError::Failed(format!("document store: {e:#}"))
+}
+
+/// Donne aux blocs leurs identifiants stables, si le cœur a une base des
+/// documents (le fichier y est rapproché, ou y entre).
+fn sync_ids(
+    ctx: &ToolContext,
+    path: &HomePath,
+    work: &str,
+    doc: &mut Doc,
+) -> Result<bool, ToolError> {
+    let Some(store) = ctx.docs() else {
+        return Ok(false);
+    };
+    let blocks: Vec<(&str, &str)> = doc
+        .blocks
+        .iter()
+        .map(|b| (b.raw.as_str(), b.sep.as_str()))
+        .collect();
+    let ids = store
+        .sync(
+            &path.tilde(),
+            work,
+            &doc.lead,
+            &blocks,
+            crate::doc_store::Author::Import,
+        )
+        .map_err(store_error)?;
+    doc.assign(ids);
+    Ok(true)
+}
+
+/// Fait entrer un document dans la base des documents (ou l'y rapproche) :
+/// l'import des notes au démarrage du cœur.
+pub fn import(ctx: &ToolContext, path: &str) -> Result<(), ToolError> {
+    let path = HomePath::parse(path)?;
+    check_path(&path)?;
+    let work = normalize(&load(ctx, &path)?);
+    let mut doc = Doc::parse(&work);
+    sync_ids(ctx, &path, &work, &mut doc)?;
+    Ok(())
+}
+
 struct DocRead;
 
 impl Tool for DocRead {
@@ -585,7 +648,7 @@ impl Tool for DocRead {
         READ_TOOL
     }
     fn description(&self) -> &'static str {
-        "Reads a Markdown document as blocks, each with a short id (headings, paragraphs, list items, tables, code). Use it before doc_edit: ids come from the content, so they are valid only for what you just read. For a long document, start with view \"outline\"."
+        "Reads a Markdown document as blocks, each with a short id (headings, paragraphs, list items, tables, code). Use it before doc_edit: you can replace or delete only blocks you have read as they stand now. For a long document, start with view \"outline\"."
     }
     fn input_schema(&self) -> Value {
         schema_of::<ReadArgs>()
@@ -601,11 +664,27 @@ impl Tool for DocRead {
         Ok(vec![HomePath::parse(&a.path)?.capability("read")?])
     }
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        doc_read(ctx, None, args)
+    }
+    fn run_for_task(
+        &self,
+        ctx: &ToolContext,
+        task: u64,
+        args: &Value,
+    ) -> Result<ToolRun, ToolError> {
+        doc_read(ctx, Some(task), args)
+    }
+}
+
+fn doc_read(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRun, ToolError> {
+    {
         let a: ReadArgs = parse(args)?;
         let path = HomePath::parse(&a.path)?;
         check_path(&path)?;
         let text = load(ctx, &path)?;
-        let doc = Doc::parse(&text.replace("\r\n", "\n"));
+        let work = normalize(&text);
+        let mut doc = Doc::parse(&work);
+        sync_ids(ctx, &path, &work, &mut doc)?;
         let outline = match a.view.as_deref() {
             None | Some("full") => false,
             Some("outline") => true,
@@ -621,6 +700,7 @@ impl Tool for DocRead {
         };
         let mut out = String::new();
         let mut next = None;
+        let mut shown = 0;
         for b in &doc.blocks[start..] {
             let piece = if outline {
                 format!("{}  {}  {}\n", b.id, b.kind.name(), preview(&b.raw))
@@ -632,6 +712,17 @@ impl Tool for DocRead {
                 break;
             }
             out.push_str(&piece);
+            shown += 1;
+        }
+        // Ce que la tâche a lu : elle pourra le remplacer ou le supprimer.
+        if let (Some(store), Some(task)) = (ctx.docs(), task) {
+            store.see(
+                task,
+                &path.tilde(),
+                doc.blocks[start..start + shown]
+                    .iter()
+                    .map(|b| (b.id.as_str(), b.raw.as_str())),
+            );
         }
         let mut result = json!({
             "path": path.tilde(),
@@ -688,18 +779,32 @@ struct EditArgs {
     /// The document, for example "~/Documents/Notes/Trip.md".
     path: String,
     /// The edits, applied in order. Block ids are those of your last
-    /// doc_read, i.e. of the document before this call: a block you change
-    /// gets a new id (the result lists them in `written`). Don't copy the
-    /// `<!-- id -->` lines into markdown.
+    /// doc_read, i.e. of the document before this call; edit each block
+    /// once per call. New blocks get ids (the result lists them in
+    /// `written`). Don't copy the `<!-- id -->` lines into markdown.
     edits: Vec<Edit>,
 }
 
-fn apply(doc: &mut Doc, ids: &[String], edit: &Edit) -> Result<(), ToolError> {
+/// Applique une opération. `stable` : identifiants de la base des
+/// documents (un bloc remplacé garde le sien, un bloc neuf n'en a pas
+/// encore) ; sinon, empreintes du texte.
+fn apply(doc: &mut Doc, ids: &[String], edit: &Edit, stable: bool) -> Result<(), ToolError> {
+    let fresh = |mut blocks: Vec<Block>| {
+        if stable {
+            for b in &mut blocks {
+                b.id.clear();
+            }
+        }
+        blocks
+    };
     match edit {
         Edit::Replace { id, markdown } => {
             let at = doc.slot(ids, id)?;
-            let mut new = new_blocks(markdown)?;
+            let mut new = fresh(new_blocks(markdown)?);
             let old = doc.blocks.remove(at);
+            if stable {
+                new[0].id = old.id.clone();
+            }
             let last = new.len() - 1;
             new[last].sep = match doc.blocks.get(at) {
                 // Les lignes vides d'après restent, sauf entre deux éléments
@@ -759,7 +864,7 @@ fn apply(doc: &mut Doc, ids: &[String], edit: &Edit) -> Result<(), ToolError> {
             } else {
                 index
             };
-            let new = new_blocks(markdown)?;
+            let new = fresh(new_blocks(markdown)?);
             if doc.blocks.is_empty() {
                 doc.blocks = new;
                 if let Some(last) = doc.blocks.last_mut() {
@@ -878,7 +983,7 @@ impl Tool for DocEdit {
         EDIT_TOOL
     }
     fn description(&self) -> &'static str {
-        "Edits an existing Markdown document in place, by blocks: replace, insert or delete blocks (ids from doc_read), or replace exact words (replace_text). All edits land or none does. A block the user changed since your read is refused: read again and redo it on what stands. Only the blocks you name change; the user's other changes stay. Undoable."
+        "Edits an existing Markdown document in place, by blocks: replace, insert or delete blocks (ids from doc_read), or replace exact words (replace_text). All edits land or none does. A block the user changed since your read is refused: read again and redo it on what stands. Only the blocks you name change; the user's other changes stay. A changed block keeps its id. Undoable."
     }
     fn input_schema(&self) -> Value {
         schema_of::<EditArgs>()
@@ -901,55 +1006,104 @@ impl Tool for DocEdit {
         Ok(vec![path.capability("read")?, path.capability("write")?])
     }
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
-        let a: EditArgs = parse(args)?;
-        let path = HomePath::parse(&a.path)?;
-        check_path(&path)?;
-        if a.edits.is_empty() {
-            return Err(ToolError::Invalid("edits is empty".into()));
-        }
-        if a.edits.len() > MAX_EDITS {
-            return Err(ToolError::Invalid(format!(
-                "at most {MAX_EDITS} edits per call"
-            )));
-        }
-        let before = load(ctx, &path)?;
-        // Les fins de ligne Windows : on travaille en `\n`, on les remet.
-        let crlf = before.contains("\r\n");
-        // Une dernière ligne sans fin de ligne en reçoit une : un bloc
-        // ajouté après elle ne s'y colle pas.
-        let mut work = if crlf {
-            before.replace("\r\n", "\n")
-        } else {
-            before.clone()
-        };
-        if !work.is_empty() && !work.ends_with('\n') {
-            work.push('\n');
-        }
-        let mut doc = Doc::parse(&work);
-        // Les identifiants nommés dans l'appel sont ceux du document lu.
-        let ids: Vec<String> = doc.blocks.iter().map(|b| b.id.clone()).collect();
-        for (i, b) in doc.blocks.iter_mut().enumerate() {
-            b.orig = Some(i);
-        }
+        doc_edit(ctx, None, args)
+    }
+    fn run_for_task(
+        &self,
+        ctx: &ToolContext,
+        task: u64,
+        args: &Value,
+    ) -> Result<ToolRun, ToolError> {
+        doc_edit(ctx, Some(task), args)
+    }
+}
+
+/// Une opération qui remplace ou supprime un bloc : la tâche doit l'avoir lu
+/// tel qu'il est maintenant (la base des documents le sait).
+fn targets(edit: &Edit) -> Option<&str> {
+    match edit {
+        Edit::Replace { id, .. } | Edit::Delete { id } => Some(id),
+        _ => None,
+    }
+}
+
+fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRun, ToolError> {
+    let a: EditArgs = parse(args)?;
+    let path = HomePath::parse(&a.path)?;
+    check_path(&path)?;
+    if a.edits.is_empty() {
+        return Err(ToolError::Invalid("edits is empty".into()));
+    }
+    if a.edits.len() > MAX_EDITS {
+        return Err(ToolError::Invalid(format!(
+            "at most {MAX_EDITS} edits per call"
+        )));
+    }
+    let before = load(ctx, &path)?;
+    // Les fins de ligne Windows : on travaille en `\n`, on les remet.
+    let crlf = before.contains("\r\n");
+    let work = normalize(&before);
+    let mut doc = Doc::parse(&work);
+    let stable = sync_ids(ctx, &path, &work, &mut doc)?;
+    let tilde = path.tilde();
+    // L'utilisateur gagne : un bloc que la tâche n'a pas lu tel qu'il est
+    // maintenant n'est ni remplacé ni supprimé.
+    let seen = match (ctx.docs(), task) {
+        (Some(store), Some(t)) if stable => Some(store.seen(t, &tilde).unwrap_or_default()),
+        _ => None,
+    };
+    if let Some(seen) = &seen {
         for (n, edit) in a.edits.iter().enumerate() {
-            apply(&mut doc, &ids, edit).map_err(|e| match e {
-                ToolError::Invalid(m) => ToolError::Invalid(format!("edit {n}: {m}")),
-                other => other,
-            })?;
+            let Some(id) = targets(edit) else { continue };
+            let Some(block) = doc.blocks.iter().find(|b| b.id == id) else {
+                continue; // `slot` le dira.
+            };
+            match seen.get(id) {
+                None => {
+                    return Err(ToolError::Invalid(format!(
+                        "edit {n}: you have not read block {id} in this thread: read the document first (doc_read). Nothing was written."
+                    )));
+                }
+                Some(d) if *d != crate::doc_store::block_digest(&block.raw) => {
+                    return Err(ToolError::Invalid(format!(
+                        "edit {n}: block {id} was changed since you read it (now: \"{}\"). Read the document again (doc_read) and redo the edit on what stands now. Nothing was written.",
+                        preview(&block.raw)
+                    )));
+                }
+                Some(_) => {}
+            }
         }
-        let mut after = doc.text();
-        if !after.is_empty() && !after.ends_with('\n') {
-            after.push('\n');
-        }
-        if after == work {
-            return Ok(ok(
-                json!({"path": path.tilde(), "changed": false, "rev": &digest(&before)[..8]}),
-            ));
-        }
-        // Garde-fou : chaque bloc que l'agent n'a pas nommé doit se
-        // retrouver tel quel, dans le même ordre. Sinon une écriture le
-        // fusionnerait avec un voisin ou l'avalerait (bloc de code ouvert).
-        let reparsed = Doc::parse(&after);
+    }
+    // Les identifiants nommés dans l'appel sont ceux du document lu.
+    let ids: Vec<String> = doc.blocks.iter().map(|b| b.id.clone()).collect();
+    let before_raws: std::collections::BTreeMap<String, String> = doc
+        .blocks
+        .iter()
+        .map(|b| (b.id.clone(), b.raw.clone()))
+        .collect();
+    for (i, b) in doc.blocks.iter_mut().enumerate() {
+        b.orig = Some(i);
+    }
+    for (n, edit) in a.edits.iter().enumerate() {
+        apply(&mut doc, &ids, edit, stable).map_err(|e| match e {
+            ToolError::Invalid(m) => ToolError::Invalid(format!("edit {n}: {m}")),
+            other => other,
+        })?;
+    }
+    let mut after = doc.text();
+    if !after.is_empty() && !after.ends_with('\n') {
+        after.push('\n');
+    }
+    if after == work {
+        return Ok(ok(
+            json!({"path": tilde, "changed": false, "rev": &digest(&before)[..8]}),
+        ));
+    }
+    // Garde-fou : chaque bloc que l'agent n'a pas nommé doit se
+    // retrouver tel quel, dans le même ordre. Sinon une écriture le
+    // fusionnerait avec un voisin ou l'avalerait (bloc de code ouvert).
+    let mut reparsed = Doc::parse(&after);
+    {
         let mut rest = reparsed.blocks.iter();
         for kept in doc.blocks.iter().filter(|b| b.orig.is_some()) {
             if !rest.any(|b| b.raw.trim_end() == kept.raw.trim_end()) {
@@ -959,45 +1113,88 @@ impl Tool for DocEdit {
                 )));
             }
         }
-        if crlf {
-            after = after.replace('\n', "\r\n");
-        }
-        if after.len() > MAX_DOC {
-            return Err(ToolError::Invalid("the document would be over 1 MB".into()));
-        }
-        // Relire juste avant d'écrire : si l'utilisateur a enregistré entre
-        // la lecture et maintenant, on ne l'écrase pas.
-        if load(ctx, &path)? != before {
-            return Err(ToolError::Failed(
-                "the document changed while editing: read it again and redo the edit".into(),
-            ));
-        }
-        let before_hash = keep(ctx, &before)?;
-        replace_file(ctx, &path, &after)?;
-        let new = Doc::parse(&after.replace("\r\n", "\n"));
-        let old = Doc::parse(&work);
-        let old_set: std::collections::BTreeSet<String> =
-            old.blocks.iter().map(|b| b.id.clone()).collect();
-        let written: Vec<Value> = new
+    }
+    let lf = after.clone();
+    if crlf {
+        after = after.replace('\n', "\r\n");
+    }
+    if after.len() > MAX_DOC {
+        return Err(ToolError::Invalid("the document would be over 1 MB".into()));
+    }
+    // Relire juste avant d'écrire : si l'utilisateur a enregistré entre
+    // la lecture et maintenant, on ne l'écrase pas.
+    if load(ctx, &path)? != before {
+        return Err(ToolError::Failed(
+            "the document changed while editing: read it again and redo the edit".into(),
+        ));
+    }
+    let before_hash = keep(ctx, &before)?;
+    replace_file(ctx, &path, &after)?;
+    // Les identifiants du texte écrit : ceux des blocs tels que les
+    // opérations les ont laissés, rapprochés du texte relu.
+    if let (Some(store), true) = (ctx.docs(), stable) {
+        let old: Vec<(String, String)> = doc
             .blocks
             .iter()
-            .filter(|b| !old_set.contains(&b.id))
-            .map(|b| json!({"id": b.id, "kind": b.kind.name(), "text": preview(&b.raw)}))
+            .map(|b| (b.id.clone(), b.raw.clone()))
             .collect();
-        let mut done = ok(json!({
-            "path": path.tilde(),
-            "changed": true,
-            "rev": &digest(&after)[..8],
-            "blocks": new.blocks.len(),
-            "written": written,
-        }));
-        done.undo = Some(UndoEntry::Revert {
-            path: path.tilde(),
-            before: before_hash,
-            after: digest(&after),
-        });
-        Ok(done)
+        let raws: Vec<&str> = reparsed.blocks.iter().map(|b| b.raw.as_str()).collect();
+        let kept: Vec<Option<String>> = crate::doc_store::reconcile(&old, &raws)
+            .into_iter()
+            .map(|k| k.filter(|id| !id.is_empty()))
+            .collect();
+        let pairs: Vec<(&str, &str)> = reparsed
+            .blocks
+            .iter()
+            .map(|b| (b.raw.as_str(), b.sep.as_str()))
+            .collect();
+        let author = crate::doc_store::Author::Task(task.unwrap_or_default());
+        match store.commit(&tilde, &lf, &reparsed.lead, &pairs, kept, author) {
+            Ok(ids) => reparsed.assign(ids),
+            // Le fichier est écrit : la prochaine lecture le rapprochera.
+            Err(e) => eprintln!("hubio-tools: document store not updated for {tilde}: {e:#}"),
+        }
     }
+    let new = reparsed;
+    let written: Vec<&Block> = new
+        .blocks
+        .iter()
+        .filter(|b| {
+            before_raws
+                .get(&b.id)
+                .is_none_or(|raw| raw.trim_end() != b.raw.trim_end())
+        })
+        .collect();
+    // La tâche connaît ce qu'elle vient d'écrire, et garde ce qu'elle avait
+    // lu et qui n'a pas bougé.
+    if let (Some(store), Some(t), Some(seen)) = (ctx.docs(), task, &seen) {
+        let mut known = std::collections::BTreeMap::new();
+        for b in &new.blocks {
+            let d = crate::doc_store::block_digest(&b.raw);
+            let is_written = written.iter().any(|w| w.id == b.id);
+            if is_written || seen.get(&b.id) == Some(&d) {
+                known.insert(b.id.clone(), d);
+            }
+        }
+        store.set_seen(t, &tilde, known);
+    }
+    let written: Vec<Value> = written
+        .iter()
+        .map(|b| json!({"id": b.id, "kind": b.kind.name(), "text": preview(&b.raw)}))
+        .collect();
+    let mut done = ok(json!({
+        "path": tilde,
+        "changed": true,
+        "rev": &digest(&after)[..8],
+        "blocks": new.blocks.len(),
+        "written": written,
+    }));
+    done.undo = Some(UndoEntry::Revert {
+        path: path.tilde(),
+        before: before_hash,
+        after: digest(&after),
+    });
+    Ok(done)
 }
 
 /// Défait un `doc_edit` : remet le contenu d'avant, seulement si le fichier
@@ -1047,6 +1244,96 @@ mod tests {
     use crate::Registry;
 
     const NOTE: &str = "---\ntitle: Trip\n---\n\n# Lisbon trip\n\nWe leave on **May 3**.\nBack on May 10.\n\n## To do\n\n- Book flights\n- Find a hotel\n  near Alfama\n  - with a view\n1. First\n2. Second\n\n| Day | Plan |\n| --- | --- |\n| 1 | Belém |\n\n```js\nlet a = 1;\n\nlet b = 2;\n```\n\n$$\nx^2\n$$\n\n> A quote\n> on two lines\n\n---\n\nThe end.\n";
+
+    /// Avec la base des documents : identifiants stables, et la tâche ne
+    /// remplace que ce qu'elle a lu tel qu'il est.
+    #[test]
+    fn with_the_store_ids_stay_and_the_user_still_wins() {
+        let (d, ctx, r) = setup("# Trip\n\nWe leave on May 3.\n\n- Book flights\n");
+        ctx.set_docs(Arc::new(
+            crate::doc_store::DocStore::open(None, Some(d.path().to_path_buf())).unwrap(),
+        ));
+        let p = "~/Documents/Notes/a.md";
+        let tool = |name: &str, task: u64, args: Value| -> Result<Value, ToolError> {
+            r.validate(name, &args).map_err(ToolError::Invalid)?;
+            let out = r.get(name).unwrap().run_for_task(&ctx, task, &args)?;
+            Ok(serde_json::from_str(&out.output).unwrap())
+        };
+        let ids = |v: &Value| -> Vec<String> {
+            v["content"]
+                .as_str()
+                .unwrap()
+                .lines()
+                .filter_map(|l| {
+                    l.strip_prefix("<!-- ")?
+                        .strip_suffix(" -->")
+                        .map(str::to_owned)
+                })
+                .collect()
+        };
+        let first = ids(&tool("doc_read", 1, json!({"path": p})).unwrap());
+        assert_eq!(first.len(), 3);
+        // Une autre tâche n'a rien lu : elle ne remplace rien.
+        let e = tool(
+            "doc_edit",
+            2,
+            json!({"path": p, "edits": [{"op": "delete", "id": first[2]}]}),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("not read"), "{e}");
+        // Remplacer garde l'identifiant.
+        let v = tool(
+            "doc_edit",
+            1,
+            json!({"path": p, "edits": [{"op": "replace", "id": first[1], "markdown": "We leave on May 4."}]}),
+        )
+        .unwrap();
+        assert_eq!(v["written"][0]["id"], first[1]);
+        assert_eq!(read(&d), "# Trip\n\nWe leave on May 4.\n\n- Book flights\n");
+        // La tâche peut retoucher ce qu'elle vient d'écrire sans relire.
+        tool(
+            "doc_edit",
+            1,
+            json!({"path": p, "edits": [{"op": "replace", "id": first[1], "markdown": "We leave on May 5."}]}),
+        )
+        .unwrap();
+        // L'utilisateur change le titre dans son éditeur : l'identifiant reste,
+        // mais la tâche qui ne l'a pas relu est refusée.
+        std::fs::write(
+            d.path().join("Documents/Notes/a.md"),
+            "# Lisbon trip\n\nWe leave on May 5.\n\n- Book flights\n",
+        )
+        .unwrap();
+        let e = tool(
+            "doc_edit",
+            1,
+            json!({"path": p, "edits": [{"op": "replace", "id": first[0], "markdown": "# Porto trip"}]}),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("changed since you read it"), "{e}");
+        assert!(read(&d).starts_with("# Lisbon trip"));
+        let again = ids(&tool("doc_read", 1, json!({"path": p})).unwrap());
+        assert_eq!(
+            again, first,
+            "ids survive edits by the agent and by the user"
+        );
+        // Un bloc ajouté reçoit un identifiant neuf ; les autres gardent le leur.
+        let v = tool(
+            "doc_edit",
+            1,
+            json!({"path": p, "edits": [{"op": "insert", "after": first[2], "markdown": "- Find a hotel"}]}),
+        )
+        .unwrap();
+        let new_id = v["written"][0]["id"].as_str().unwrap().to_owned();
+        assert!(!first.contains(&new_id));
+        let last = ids(&tool("doc_read", 1, json!({"path": p})).unwrap());
+        assert_eq!(last[..3], first[..]);
+        assert_eq!(last[3], new_id);
+        // Les versions : import, agent, agent, l'utilisateur, agent.
+        let versions = ctx.docs().unwrap().versions(p).unwrap();
+        let authors: Vec<&str> = versions.iter().rev().map(|v| v.author.as_str()).collect();
+        assert_eq!(authors, ["import", "agent", "agent", "outside", "agent"]);
+    }
 
     #[test]
     fn parse_round_trips_exactly() {
