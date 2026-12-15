@@ -65,18 +65,26 @@ pas d'interface de son cru. Ce qui porte un état ou une décision (liste de
 tâches, question à choix) ne passe pas par le texte mais par un outil du
 cœur (`todo_write`, `ask_user`).
 
-### Ce que tu lui désignes : les mentions (@)
+### Ce que tu lui désignes : `@` pour les acteurs, `#` pour les contenus
 
-Dans tout champ de saisie d'une conversation avec Hubio, `@` ouvre un menu
-de ce qu'on peut désigner : les threads (les plus récents d'abord), les
-hubs, les apps, les agents et, dans un hub, ses fichiers et ses notes. On
-filtre en tapant, on choisit avec les flèches et Entrée (ou d'un clic),
-Échap ferme. À l'envoi, `@Nom` devient la même balise que celles de Hubio
-(`<Hub id="…">`, `<App>`, `<Thread>`, plus `<Agent>` et `<File>`), affichée
-en pastille dans la demande : l'agent reçoit l'identifiant exact, pas un nom
-à deviner. Une mention ne donne aucun droit. (`#lib/mentions.ts`,
-`#lib/objets.ts`, `Objet.svelte`, `Demande.svelte`.) Hubio n'a pas encore de
-contacts : le jour où il en a, ils entrent dans ce menu.
+Dans tout champ de saisie d'une conversation avec Hubio, deux signes ouvrent
+un menu de ce qu'on peut désigner :
+
+- `@` pour les acteurs : les threads (les plus récents d'abord) et les agents ;
+- `#` pour les contenus : d'abord ce que la page ouverte contient (les notes,
+  fichiers et apps du hub), puis les hubs, les apps, et les notes et fichiers
+  de tout l'OS que le catalogue trouve pour ce qu'on a tapé (`os_search`).
+  Un `#` suivi d'une espace (un titre Markdown) n'ouvre rien.
+
+On filtre en tapant, on choisit avec les flèches et Entrée (ou d'un clic),
+Échap ferme. À l'envoi, `@Nom` ou `#Nom` devient la même balise que celles
+de Hubio (`<Hub id="…">`, `<App>`, `<Thread>`, `<Agent>`, `<File id="chemin">`),
+affichée en pastille dans la demande : l'agent reçoit l'identifiant exact,
+pas un nom à deviner (un chemin de note qu'il peut passer à `doc_read`).
+Une mention ne donne aucun droit. (`#lib/mentions.ts`, `#lib/objets.ts`,
+`Objet.svelte`, `Demande.svelte`.) Hubio n'a pas encore de contacts : le jour
+où il en a, ils entrent dans le menu de `@`. La sélection de l'app ouverte
+envoyée avec la demande viendra ensuite.
 
 ### Les commandes (/)
 

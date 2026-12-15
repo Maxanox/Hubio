@@ -458,7 +458,7 @@
 				cle: 'fichiers',
 				libelle: fichiers === 1 ? '1 file' : `${fichiers} files`,
 				icone: FolderIcon,
-				titre: "This hub's files and notes (type @ to mention one)",
+				titre: "This hub's files and notes (type # to mention one)",
 				onclick: aller({ kind: 'overview' })
 			});
 		}

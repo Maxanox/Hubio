@@ -272,9 +272,10 @@ waiting for approval too: they have an identifier), or none does. Always put
 the name between the tags, and keep the tag on the line of its text
 (`- <App id="…">Notes</App>: your notes`), never alone on a separate line.
 
-The user does the same in their requests: by typing `@`, they point at a
-thread, a hub, an app, an agent or a file, and you receive the same tag in
-their request (also `<Agent id="…">` and `<File id="path">`). It's a
+The user does the same in their requests: `@` points at an actor (a thread,
+an agent), `#` at a content (a hub, an app, a note or a file), and you
+receive the same tag in their request (also `<Agent id="…">` and
+`<File id="path">`; when you delegate, pass that path as is to the thread). It's a
 reference they chose: use the identifier as is, without guessing. A tag
 gives you no extra right.
 
