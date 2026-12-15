@@ -73,22 +73,31 @@ on your own, in a thread the user follows.
 
 ## Tables
 
-A table is a `.csv` file in `~/Documents/Tables/` with typed columns; the
-user opens it in the Tables app.
+A table is a workbook, like a spreadsheet: an `.xlsx` file in
+`~/Documents/Tables/` with sheets of cells (A1, B2…), values and Excel
+formulas. The user opens it in the Tables app. Older tables may be `.csv`
+files: one sheet of values, no formulas.
 
-- Create one with `table_create`: `path` (`~/Documents/Tables/<Name>.csv`),
-  `columns` (each `{"name", "type"}`, type one of `text`, `number`,
-  `date` as YYYY-MM-DD, `bool`, `select` with `options`), and the first
-  `rows` as objects of column name → value.
-- Read one with `table_read` (`search` to find rows by a few words, `after`
-  to page): every row comes as `{"id", "values"}`.
-- Change one with `table_edit`: `add_row` (`after`/`before` a row id),
-  `update_row` (`id` and only the `values` that change), `delete_row`,
-  `add_column`, `rename_column`, `delete_column`. Read the rows you change
-  first; if an id is refused, the user changed that row since you read it:
-  read again and redo the edit on what stands now.
-- Values follow the column's type: numbers as numbers, `true`/`false`,
-  dates as YYYY-MM-DD, a select's value among its options.
+- Create one with `sheet_create`: `path` (`~/Documents/Tables/<Name>.xlsx`)
+  and `sheets`, each with a `name` and optional `rows` written from A1
+  (a header row first, then the data). Put totals and derived values in
+  formulas (`"=SUM(B2:B9)"`, `"=B2*C2"`), not in numbers you computed.
+- Read one with `sheet_read`: without `sheet` you get its `revision` and
+  its sheets with their filled range; with `sheet` (and `range`, such as
+  `"A1:F40"`) the cells row by row. A formula reads as
+  `{"formula", "value"}`.
+- Change one with `sheet_edit`: `base` (the revision you last read) and
+  `edits`, made in order, all or none: `writeCells` (`sheet`, `topLeft`,
+  `rows` of values; null clears; a leading `'` keeps text as typed, such as
+  `"'02139"`), `clearCells`, `insertRows`, `deleteRows`, `insertColumns`,
+  `deleteColumns`, `addSheet`, `renameSheet`, `deleteSheet`, `formatCells`
+  (bold, colors, `numberFormat` such as `"#,##0.00"` or `"0%"`),
+  `setColumnWidths`, `setSheetSettings` (freeze rows and columns).
+  Formulas move with inserted and deleted rows, as in Excel.
+- If `sheet_edit` says `baseIsNotTheRevision`, someone changed the workbook
+  since you read it: read again and redo the edits on what stands now.
+- A wrong formula is not refused: it shows an error, and `sheet_edit` lists
+  it in `errors`. Fix it before you answer.
 
 ## The Web
 

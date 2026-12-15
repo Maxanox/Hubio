@@ -20,6 +20,7 @@ thiserror.workspace = true
 rusqlite.workspace = true
 anyhow.workspace = true
 url = "2"
+ironcalc = "0.9"
 
 [dev-dependencies]
 tempfile.workspace = true

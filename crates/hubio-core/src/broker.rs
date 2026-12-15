@@ -1329,7 +1329,7 @@ impl Core {
         // dans ce hub (la note ou le tableau que l'agent généraliste y écrit).
         // Un échec ici n'annule pas l'écriture, qui a réussi : il est audité.
         if !is_error
-            && matches!(ticket.tool.name(), "fs_write" | "table_create")
+            && matches!(ticket.tool.name(), "fs_write" | "sheet_create")
             && let Some(created) = undo.as_ref().and_then(|u| u.created()).map(str::to_owned)
             && let Some(hub) = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone())
             && let Ok(agent) = actor.parse::<ComponentId>()

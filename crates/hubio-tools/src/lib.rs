@@ -30,6 +30,7 @@ pub mod agent;
 pub mod app;
 pub mod ask;
 pub mod component;
+mod csv;
 pub mod doc;
 pub mod doc_store;
 mod fs;
@@ -38,8 +39,8 @@ pub mod hub;
 pub mod memory;
 pub mod os;
 pub mod plan;
+pub mod sheet;
 pub mod shell;
-pub mod table;
 pub mod task;
 pub mod todo;
 pub mod web;
@@ -320,7 +321,7 @@ impl Registry {
         for tool in doc::tools() {
             registry.add(tool);
         }
-        for tool in table::tools() {
+        for tool in sheet::tools() {
             registry.add(tool);
         }
         registry.add(Arc::new(plan::PlanPropose));
@@ -384,7 +385,7 @@ impl Registry {
         for tool in doc::app_tools() {
             registry.add(tool);
         }
-        for tool in table::app_tools() {
+        for tool in sheet::app_tools() {
             registry.add(tool);
         }
         registry
