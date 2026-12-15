@@ -205,6 +205,24 @@ export const preview = {
   },
 };
 
+/** Ce que l'utilisateur regarde dans l'app : quand il ouvre Hubio par-dessus
+ *  (Super+K), une pastille le montre et ce contexte part avec sa demande
+ *  (s'il ne la retire pas). Rien à déclarer dans le hubio.toml.
+ *
+ *    await context.set({ title: "March budget", path: "~/Documents/budget.csv",
+ *                        selection: "Rent  1200" });
+ *
+ *  Tout est facultatif ; path est un fichier sous ~/ ; la sélection garde
+ *  ses lignes, coupée à 8000 caractères. À redonner quand elle change. */
+export const context = {
+  set(ctx) {
+    return call("context_set", ctx);
+  },
+  clear() {
+    return call("context_clear", {});
+  },
+};
+
 /** Store Svelte gardé dans le clé-valeur : vaut `initial` le temps de la
  *  lecture, puis la valeur gardée ; `set` enregistre. */
 export function persisted(key, initial) {

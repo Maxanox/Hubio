@@ -781,6 +781,9 @@ export const core = {
     call<{ deleted: string }>("delete_agent", { id }),
   /** Les apps et leurs droits ; approuver les droits d'une app générée (voir crates/hubio-core/src/apps.rs). */
   listApps: () => call<AppInfo[]>("list_apps"),
+  /** Ce que l'utilisateur regarde dans une app (document, sélection) : voir #lib/contexte-app. */
+  appContext: (app: string) =>
+    call<import("./contexte-app.js").ContexteApp>("app_context", { app }),
   approveApp: (id: string) => call<AppInfo>("approve_app", { id }),
   revokeApp: (id: string) => call<AppInfo>("revoke_app", { id }),
   deleteApp: (id: string) => call<{ deleted: string }>("delete_app", { id }),

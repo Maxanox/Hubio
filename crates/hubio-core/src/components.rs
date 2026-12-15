@@ -198,6 +198,9 @@ impl Core {
         } else {
             self.disabled.insert(id.clone())
         };
+        if !enabled {
+            self.forget_app_context(&id);
+        }
         if changed {
             if let Err(e) = self.save_components_state() {
                 // Rien n'a changé : on revient à l'état d'avant.

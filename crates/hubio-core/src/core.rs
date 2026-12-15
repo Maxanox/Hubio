@@ -401,6 +401,7 @@ pub struct Core {
     pub(crate) memory: crate::memory::Memory,
     /// Les aperçus donnés par les apps (`app_preview.rs`), et leur fichier.
     pub(crate) app_previews: crate::app_preview::AppPreviews,
+    pub(crate) app_contexts: crate::app_context::AppContexts,
     pub(crate) app_previews_path: Option<std::path::PathBuf>,
 }
 
@@ -484,6 +485,7 @@ impl Core {
             home_path: None,
             memory: Default::default(),
             app_previews: Default::default(),
+            app_contexts: Default::default(),
             app_previews_path: None,
         }
     }
@@ -1721,6 +1723,7 @@ impl Core {
                 Response::ok(self.app_data_restore(peer, &app, &snapshot)?)
             }
             Request::AppSession { app } => Response::ok(self.app_session(&app)?),
+            Request::AppContext { app } => Response::ok(self.app_context(&app)?),
             Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
             Request::AppHub { app, hub } => Response::ok(self.app_hub(&app, &hub)?),
             Request::AppHubs { app } => Response::ok(self.app_hubs(&app)?),

@@ -156,3 +156,32 @@ que l'agent remplace ensuite par la section.
 
 L'historique des versions dans Docs (et défaire par la base), puis les
 commentaires adressés à Hubio, accrochés aux identifiants.
+
+## La sélection avec la demande
+
+Quand on ouvre Hubio par-dessus une app (Super+K, J), il sait ce qu'on y
+regardait : le document ouvert et le texte sélectionné.
+
+- **L'app le dit** au cœur quand ça change : `hubio.context.set({title,
+  path, selection})` (outils d'app `context_set` / `context_clear`, rien à
+  déclarer dans le `hubio.toml`). Docs le fait pour le rendu, un bloc en
+  cours d'édition et la source, et le redit quand sa fenêtre reprend la
+  main. Le cœur le garde en mémoire seulement, par app, borné (titre coupé,
+  sélection coupée à 8000 caractères, `truncated`), sans caractère de
+  contrôle, de sens ni invisible ; `path` doit être un fichier que l'app a
+  le droit de lire (sinon refus, et l'ancien contexte est effacé) ; oublié
+  quand l'app est désactivée ou supprimée
+  (crates/hubio-core/src/app_context.rs).
+- **Le modal le montre** : à l'ouverture, il lit (`app_context`) le
+  contexte de l'app qui était devant, et l'affiche en pastille au-dessus
+  du champ (« “About 900 €…” · Docs », ou le document ouvert). Un clic la
+  retire.
+- **Il part avec la demande**, une fois, depuis la conversation (là où
+  la pastille se voit ; depuis la recherche il reste, montré, pour la
+  suite), en tête du message :
+  `<Viewing app="Docs" id="org.hubio.notes" path="~/…" title="…">texte
+  sélectionné</Viewing>` (une balise d'objet dans le texte est neutralisée).
+  Hubio le lit comme une donnée que l'utilisateur a choisi d'envoyer
+  (« this » = la sélection) ; pour changer le texte, il délègue avec le
+  chemin et le texte, et le thread édite ces blocs (`doc_edit`). La
+  demande l'affiche en citation au-dessus du texte (`Demande.svelte`).

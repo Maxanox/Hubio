@@ -1133,3 +1133,62 @@ hubio.storage.get(REGLAGES.repliees, []).then((ids) => {
 direBoite();
 window.addEventListener("resize", direBoite);
 setInterval(direBoite, 2000);
+
+// ---- Ce que l'utilisateur regarde, pour Hubio ----------------------------------------
+//
+// Le document ouvert et le texte sélectionné (dans le rendu, un bloc en
+// cours d'édition ou la source) : Hubio, ouvert par-dessus (Super+K), le
+// montre en pastille et le joint à la demande. Dit au cœur quand ça change.
+
+let contexteDit = "";
+
+/** Le texte sélectionné dans la page, ou "". */
+function selectionCourante() {
+  const champ = document.activeElement;
+  if (champ && (champ.tagName === "TEXTAREA" || champ.tagName === "INPUT") && champ.id !== "filtre") {
+    const { selectionStart: de, selectionEnd: a } = champ;
+    if (typeof de === "number" && a > de) return champ.value.slice(de, a);
+    return "";
+  }
+  const sel = window.getSelection ? window.getSelection() : null;
+  if (!sel || sel.isCollapsed || !sel.anchorNode) return "";
+  // Seulement dans le document (pas la liste à côté).
+  if (!ui.apercu.contains(sel.anchorNode) || !ui.apercu.contains(sel.focusNode)) return "";
+  return sel.toString();
+}
+
+function direContexte() {
+  const path = etat.ouverte ? etat.courante : null;
+  const ctx = path
+    ? {
+        path,
+        title: (notes.get(path) || {}).title || undefined,
+        // Par caractères (pas d'émoji coupé en deux) ; le cœur coupe à 8000.
+        selection: Array.from(selectionCourante()).slice(0, 8001).join("") || undefined,
+      }
+    : null;
+  const cle = JSON.stringify(ctx);
+  if (cle === contexteDit) return;
+  contexteDit = cle;
+  (ctx ? hubio.context.set(ctx) : hubio.context.clear()).catch((e) => {
+    // Refusé (le cœur a effacé l'ancien) : on redira au prochain changement.
+    contexteDit = "";
+    console.log(`Docs: context not sent (${e.message})`);
+  });
+}
+
+let contexteMinuteur = 0;
+const direContexteBientot = () => {
+  clearTimeout(contexteMinuteur);
+  contexteMinuteur = setTimeout(direContexte, 60);
+};
+document.addEventListener("selectionchange", direContexteBientot);
+document.addEventListener("mouseup", direContexteBientot);
+document.addEventListener("keyup", direContexteBientot);
+// Une autre fenêtre de Docs a pu parler entre-temps : celle qu'on reprend redit.
+window.addEventListener("focus", () => {
+  contexteDit = "";
+  direContexte();
+});
+// Servo ne signale pas toujours la sélection : on regarde aussi de temps en temps.
+setInterval(direContexte, 1000);

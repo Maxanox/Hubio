@@ -455,7 +455,7 @@ impl Core {
                      else if is_thread { format!("thread {root}") }
                      else { format!("your reply #{task}") },
             "agent": agent.and_then(|a| self.components.get(&a).map(|m| m.name.clone())),
-            "about": t.map(|t| t.description.chars().take(120).collect::<String>()),
+            "about": t.map(|t| crate::app_context::without_viewing(&t.description).chars().take(120).collect::<String>()),
             "state": state,
         })
     }

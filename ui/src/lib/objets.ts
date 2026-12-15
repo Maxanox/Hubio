@@ -77,6 +77,8 @@ export function decouper(texte: string): (string | ObjetCite)[] {
 
 /** Le texte sans balises, chaque objet remplacé par son nom (titres, infobulles). */
 export function sansBalises(texte: string): string {
+	// Le contexte joint depuis une app (#lib/contexte-app) : pas un titre.
+	texte = texte.replace(/^<Viewing\b[^>]*>[\s\S]*?<\/Viewing>\s*/, '');
 	return decouper(texte)
 		.map((p) => (typeof p === 'string' ? p : p.label || p.id))
 		.join('');

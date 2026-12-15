@@ -584,6 +584,11 @@ pub enum Request {
     AppSession {
         app: ComponentId,
     },
+    /// Ce que l'utilisateur regarde dans une app (document, sélection), tel
+    /// que l'app l'a dit (`context_set`) : pour la pastille de Hubio.
+    AppContext {
+        app: ComponentId,
+    },
     /// Les threads, pour une app qui détient `task:*:read` (par son pont).
     AppTasks {
         app: ComponentId,
@@ -1002,6 +1007,7 @@ impl Request {
             Request::AppDataClear { .. } => "app_data_clear",
             Request::AppDataRestore { .. } => "app_data_restore",
             Request::AppSession { .. } => "app_session",
+            Request::AppContext { .. } => "app_context",
             Request::AppTasks { .. } => "app_tasks",
             Request::AppHub { .. } => "app_hub",
             Request::AppHubs { .. } => "app_hubs",
@@ -1092,6 +1098,7 @@ impl Request {
             | Request::AppDataClear { .. }
             | Request::AppDataRestore { .. }
             | Request::AppSession { .. }
+            | Request::AppContext { .. }
             | Request::AppTasks { .. }
             | Request::AppHub { .. }
             | Request::AppHubs { .. }
