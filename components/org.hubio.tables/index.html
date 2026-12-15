@@ -3,9 +3,10 @@
 <meta charset="utf-8">
 <title>Tables</title>
 <!--
-  Tables : des tableaux aux colonnes typées, en .csv dans ~/Documents/Tables
-  (docs/tables.md). Tout passe par hubio://api/ (hubio.js), dans la limite
-  des capabilities du hubio.toml.
+  Tables : un tableur. Des classeurs .xlsx (feuilles, cellules A1, formules
+  à la Excel calculées par le cœur) dans ~/Documents/Tables (docs/tables.md).
+  Tout passe par hubio://api/ (hubio.js), dans la limite des capabilities du
+  hubio.toml.
 -->
 <link rel="stylesheet" href="hubio://theme/hubio.css">
 <link rel="stylesheet" href="tables.css">
@@ -18,10 +19,10 @@
         <span>Tables</span>
         <span id="lieu" class="lieu"></span>
       </div>
-      <button id="nouvelle" class="hb-btn quiet icon" title="New table (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+      <button id="nouvelle" class="hb-btn quiet icon" title="New workbook (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
     </header>
     <form id="creer" class="creer cache">
-      <input id="nom" class="hb-input" type="text" placeholder="Table name" autocomplete="off">
+      <input id="nom" class="hb-input" type="text" placeholder="Workbook name" autocomplete="off">
     </form>
     <div class="recherche">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgb(112,115,128)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -33,10 +34,10 @@
 
   <main id="principal">
     <div id="vide" class="vide">
-      <h2 class="hb-heading">No table open</h2>
-      <p>Pick a table on the left, or create one with <span class="touches"><kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">N</kbd></span>.</p>
-      <p class="discret">Agents can fill tables too: ask Hubio
-        “Make a table of my subscriptions”, and it will show up in the list.</p>
+      <h2 class="hb-heading">No workbook open</h2>
+      <p>Pick one on the left, or create one with <span class="touches"><kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">N</kbd></span>.</p>
+      <p class="discret">Agents can build them too: ask Hubio
+        “Make a budget for my trip with totals”, and it will show up in the list.</p>
     </div>
 
     <div id="tableau" class="cache">
@@ -45,14 +46,41 @@
           <div id="titre"></div>
           <div id="chemin"></div>
         </div>
-        <div class="filtre-lignes">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgb(112,115,128)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input id="filtreLignes" type="text" placeholder="Filter rows" autocomplete="off">
-        </div>
-        <button id="supprimerLignes" class="hb-btn quiet cache"></button>
+        <button id="enClasseur" class="hb-btn quiet cache" title="Make an .xlsx copy that keeps formulas and formatting">Save as workbook</button>
         <button id="corbeille" class="hb-btn quiet">Trash</button>
       </div>
-      <div id="zone"></div>
+      <div id="outils" class="outils">
+        <button class="outil" data-f="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+        <button class="outil" data-f="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+        <button class="outil" data-f="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+        <button class="outil" data-f="strike" title="Strikethrough"><s>S</s></button>
+        <span class="outils-trait"></span>
+        <button class="outil" data-menu="couleur" title="Text color"><span class="lettre-couleur">A</span></button>
+        <button class="outil" data-menu="fond" title="Fill color"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></svg></button>
+        <span class="outils-trait"></span>
+        <button class="outil" data-h="left" title="Align left"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h12M3 18h16"/></svg></button>
+        <button class="outil" data-h="center" title="Center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M6 12h12M4 18h16"/></svg></button>
+        <button class="outil" data-h="right" title="Align right"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M9 12h12M5 18h16"/></svg></button>
+        <button class="outil" data-f="wrap" title="Wrap text"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h15a3 3 0 1 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/></svg></button>
+        <span class="outils-trait"></span>
+        <button class="outil large" data-menu="format" title="Number format"><span id="formatNom">General</span> ▾</button>
+        <button class="outil" data-fmt="0%" title="Percent">%</button>
+        <button class="outil" data-fmt="#,##0.00" title="Number with 2 decimals">.00</button>
+        <span class="outils-trait"></span>
+        <button class="outil large" data-menu="figer" title="Freeze rows and columns">Freeze ▾</button>
+      </div>
+      <div class="formule">
+        <div id="adresse" class="adresse">A1</div>
+        <div class="fx">fx</div>
+        <input id="saisie" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="revue" class="revue cache"></div>
+      <div id="zone" tabindex="-1"></div>
+      <div class="onglets">
+        <div id="onglets" class="onglets-liste"></div>
+        <button id="ajoutFeuille" class="onglet-ajout" title="Add a sheet">+</button>
+        <div id="statut" class="statut"></div>
+      </div>
     </div>
   </main>
 </div>

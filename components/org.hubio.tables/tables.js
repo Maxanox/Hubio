@@ -1,28 +1,57 @@
-// Tables : la logique de l'app. Tout accès aux tableaux passe par
-// hubio.call (hubio.js), donc par le cœur, qui vérifie les droits de l'app.
+// Tables : un tableur. Tout accès aux classeurs passe par hubio.call
+// (hubio.js), donc par le cœur, qui vérifie les droits de l'app.
 //
-// Un tableau est un fichier .csv à colonnes typées (texte, nombre, date,
-// oui/non, liste). Le cœur garde chaque ligne avec un identifiant stable et
-// sait qui l'a changée en dernier (table_rows) : l'app édite une cellule à
-// la fois (table_save, gardé par l'empreinte de la ligne : une ligne qu'un
-// agent a changée entre-temps n'est pas écrasée). Ce qu'un agent a changé
-// depuis la dernière visite est marqué (cellules d'avant barrées, lignes
-// ajoutées, lignes retirées en fantôme), et se défait ligne par ligne.
+// Un classeur est un fichier .xlsx : des feuilles de cellules (A1, B2…), des
+// valeurs et des formules à la Excel, que le cœur calcule (IronCalc). L'app
+// montre une feuille (sheet_view : valeurs affichées, formules, apparence,
+// largeurs, volets figés) et l'écrit par les mêmes éditions que les agents
+// (sheet_save, gardé par la révision montrée : rien n'écrase ce qu'un agent
+// vient d'écrire). Ce qu'un agent a changé depuis la dernière visite est
+// marqué cellule par cellule, avec la valeur d'avant, et se défait.
+// Un .csv s'ouvre aussi, en valeurs seulement.
 "use strict";
 
 const DOSSIER = "~/Documents/Tables";
 const RAFRAICHIR_MS = 3000;
-const TYPES = [
-  ["text", "Text", "Aa"],
-  ["number", "Number", "#"],
-  ["date", "Date", "◷"],
-  ["bool", "Yes / no", "✓"],
-  ["select", "Choice", "▾"],
-];
-const typeDe = (t) => TYPES.find((x) => x[0] === t) || TYPES[0];
+const LARGEUR = 90; // largeur d'une colonne par défaut, en px (celle du cœur)
+const HAUTEUR = 26; // hauteur d'une ligne, en px
+const MAX_EDITS = 64; // éditions par appel (celles du cœur)
 
-// Ouverte seule : tous les tableaux de ~/Documents/Tables. Vue d'un hub
-// (?hub=…) : les tableaux rangés dans le hub ; ?open=<chemin> : celui-là seul.
+const FORMATS = [
+  ["general", "General", "1234.5"],
+  ["#,##0", "Number", "1,235"],
+  ["#,##0.00", "Number, 2 decimals", "1,234.50"],
+  ["0%", "Percent", "12%"],
+  ["0.00%", "Percent, 2 decimals", "12.34%"],
+  ["$#,##0.00", "Dollars", "$1,234.50"],
+  ['#,##0.00" €"', "Euros", "1,234.50 €"],
+  ["yyyy-mm-dd", "Date", "2026-12-15"],
+  ["d mmm yyyy", "Long date", "15 Dec 2026"],
+  ["@", "Plain text", "0042"],
+];
+const COULEURS = [
+  ["", "Default"],
+  ["#E5484D", "Red"],
+  ["#F5A524", "Amber"],
+  ["#46A758", "Green"],
+  ["#3E9BDB", "Blue"],
+  ["#8E96FF", "Periwinkle"],
+  ["#A78BFA", "Violet"],
+  ["#A0A3AF", "Gray"],
+];
+const FONDS = [
+  ["", "None"],
+  ["#4A2426", "Red"],
+  ["#4A3A1C", "Amber"],
+  ["#1F3D2A", "Green"],
+  ["#1D3448", "Blue"],
+  ["#2C2F55", "Periwinkle"],
+  ["#2E2E36", "Gray"],
+  ["#F3F3F3", "Light"],
+];
+
+// Ouverte seule : tous les classeurs de ~/Documents/Tables. Vue d'un hub
+// (?hub=…) : ceux rangés dans le hub ; ?open=<chemin> : celui-là seul.
 const adresse = new URLSearchParams(location.search);
 const HUB = adresse.get("hub");
 const SEULE = HUB ? adresse.get("open") : null;
@@ -32,33 +61,43 @@ const ui = {
   liste: $("liste"), filtre: $("filtre"), pied: $("pied"), vide: $("vide"), tableau: $("tableau"),
   titre: $("titre"), chemin: $("chemin"), zone: $("zone"), corbeille: $("corbeille"),
   message: $("message"), lieu: $("lieu"), nouvelle: $("nouvelle"), creer: $("creer"), nom: $("nom"),
-  filtreLignes: $("filtreLignes"), supprimerLignes: $("supprimerLignes"), menu: $("menu"),
+  menu: $("menu"), outils: $("outils"), adresse: $("adresse"), saisie: $("saisie"), revue: $("revue"),
+  onglets: $("onglets"), ajoutFeuille: $("ajoutFeuille"), statut: $("statut"), enClasseur: $("enClasseur"),
+  formatNom: $("formatNom"),
 };
 
-/** Les tableaux connus : chemin (~/…) → { path, name, size }. */
+/** Les classeurs connus : chemin (~/…) → { path, name, ext, size }. */
 const tables = new Map();
 const etat = {
-  courante: null, // chemin du tableau ouvert
-  data: null, // la réponse de table_rows : { rev, columns, rows, removed }
-  vu: Infinity, // la version vue par l'utilisateur (Infinity : pas encore lue)
+  courante: null, // chemin du classeur ouvert
+  feuille: null, // la feuille montrée
+  data: null, // la réponse de sheet_view
+  cellules: new Map(), // "B3" → cellule de data.cells
+  styles: [],
+  vu: Infinity, // la révision vue par l'utilisateur (Infinity : pas encore lue)
   hub: null,
   premier: true,
   dossierAbsent: false,
-  actif: null, // la cellule active : { id, col }
-  edition: null, // la cellule éditée : { id, col }
-  lignes: new Set(), // les lignes sélectionnées (par leur numéro)
-  ancre: null, // la dernière ligne cliquée (pour Maj+clic)
-  tri: null, // { col, sens: 1 | -1 } : vue seulement, le fichier ne change pas
+  actif: { r: 1, c: 1 }, // la cellule active
+  fin: { r: 1, c: 1 }, // l'autre coin de la sélection
+  glisse: false, // on étend la sélection à la souris
+  edition: null, // { r, c, champ, barre }
+  lignesMin: 0, // lignes et colonnes demandées en plus (en défilant)
+  colsMin: 0,
   change: -1, // le changement montré par ‹ ›
   occupe: false, // une écriture est en route
+  defaire: [], // ce que l'utilisateur peut défaire (Ctrl+Z) : des éditions
 };
 
-/** Pendant qu'on redessine : un champ retiré ne s'enregistre pas. */
-let redessin = false;
+/** Les cases de la grille dessinée : td[ligne][colonne]. */
+let cases = [];
+let enTetesCol = [];
+let enTetesLig = [];
 
 const REGLAGES = {
   derniere: `last-table/${HUB || "all"}`,
   vu: (path) => `seen-rev/${path}`,
+  feuille: (path) => `last-sheet/${path}`,
 };
 const garder = (cle, valeur) => hubio.storage.set(cle, valeur).catch(() => {});
 
@@ -73,8 +112,9 @@ function message(texte, erreur = false) {
 }
 
 const sansAccents = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const estTableau = (nom) => /\.csv$/i.test(nom);
-const nomDe = (path) => path.split("/").pop().replace(/\.csv$/i, "");
+const estTableau = (nom) => /\.(xlsx|csv)$/i.test(nom);
+const extDe = (path) => (/\.csv$/i.test(path) ? "csv" : "xlsx");
+const nomDe = (path) => path.split("/").pop().replace(/\.(xlsx|csv)$/i, "");
 const el = (tag, classe, texte) => {
   const e = document.createElement(tag);
   if (classe) e.className = classe;
@@ -96,29 +136,63 @@ function ilYa(ms) {
 /** Une raison lisible d'un refus du cœur. */
 function raison(e) {
   const m = String(e.message || e);
-  if (/changed since|fingerprint|not as read|\bbase\b/i.test(m)) {
-    return "This row changed in the meantime (an agent?): it was reloaded, try again.";
+  if (/baseIsNotTheRevision/.test(m)) {
+    return "The sheet changed in the meantime (an agent?): it was reloaded, try again.";
   }
   return m.replace(/^edit \d+: /, "");
 }
 
-/** La valeur d'une cellule en texte (pour l'afficher, la chercher, la dire). */
-function texteDe(v) {
-  if (v == null) return "";
-  if (typeof v === "boolean") return v ? "Yes" : "No";
-  return String(v);
+// Adresses : colonne 1 = A, 27 = AA.
+function lettre(c) {
+  let s = "";
+  for (let n = c; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+}
+function numeroCol(l) {
+  let n = 0;
+  for (const ch of l.toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n;
+}
+const nomCase = (r, c) => `${lettre(c)}${r}`;
+function lireCase(a) {
+  const m = /^([A-Z]+)(\d+)$/i.exec(a || "");
+  return m ? { r: Number(m[2]), c: numeroCol(m[1]) } : null;
+}
+function lirePlage(p) {
+  const [a, b] = String(p || "").split(":");
+  const x = lireCase(a);
+  const y = lireCase(b || a);
+  return x && y ? { r1: x.r, c1: x.c, r2: y.r, c2: y.c } : null;
+}
+/** La sélection : { r1, c1, r2, c2 } du haut à gauche au bas à droite. */
+function plage() {
+  const { actif: a, fin: f } = etat;
+  return { r1: Math.min(a.r, f.r), c1: Math.min(a.c, f.c), r2: Math.max(a.r, f.r), c2: Math.max(a.c, f.c) };
+}
+const texteDePlage = (p) =>
+  p.r1 === p.r2 && p.c1 === p.c2 ? nomCase(p.r1, p.c1) : `${nomCase(p.r1, p.c1)}:${nomCase(p.r2, p.c2)}`;
+
+/** Les dimensions dessinées (lignes, colonnes). */
+function dimensions() {
+  const p = lirePlage(etat.data?.range);
+  return p ? { lignes: p.r2, cols: p.c2 } : { lignes: 60, cols: 12 };
 }
 
-/** Une valeur affichée : les nombres avec séparateurs, le reste tel quel. */
-function affiche(col, v) {
-  if (v == null || v === "") return "";
-  if (col.type === "number" && typeof v === "number") {
-    return v.toLocaleString("en", { maximumFractionDigits: 10 });
-  }
-  return texteDe(v);
+const celluleEn = (r, c) => etat.cellules.get(nomCase(r, c));
+const styleDe = (cel) => (cel && cel.s != null ? etat.styles[cel.s] || {} : {});
+const enCsv = () => etat.data?.kind === "csv";
+
+// Couleurs : une couleur très sombre (le noir d'un fichier Excel) ne se lit
+// pas sur le fond sombre de Hubio ; un fond clair demande un texte sombre.
+function clarte(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
-// ---- La liste des tableaux -----------------------------------------------------
+// ---- La liste des classeurs ----------------------------------------------------
 
 async function entreesVisibles() {
   if (HUB) {
@@ -160,7 +234,10 @@ async function rafraichir() {
     const connue = tables.get(e.path);
     if (connue && connue.size === e.size) continue;
     if (!connue && !etat.premier && !SEULE) message(`New table: ${nomDe(e.path)}`);
-    tables.set(e.path, { path: e.path, name: nomDe(e.path), size: e.size, nouveau: !connue && !etat.premier });
+    tables.set(e.path, {
+      path: e.path, name: nomDe(e.path), ext: extDe(e.path), size: e.size,
+      nouveau: connue ? connue.nouveau : !etat.premier,
+    });
     change = true;
   }
   for (const path of [...tables.keys()]) {
@@ -180,19 +257,20 @@ async function rafraichir() {
     if (derniere && tables.has(derniere)) await ouvrir(derniere);
   }
   if (change || premier) afficherListe();
-  // Le tableau ouvert : relu de temps en temps (un agent y écrit peut-être).
-  if (etat.courante && !premier && !etat.edition && !etat.occupe) await charger(true);
+  // Le classeur ouvert : relu de temps en temps (un agent y écrit peut-être).
+  if (etat.courante && !premier && !etat.edition && !etat.occupe && !etat.glisse) await charger(true);
 }
 
 function afficherListe() {
   const filtre = sansAccents(ui.filtre.value.trim());
-  const toutes = [...tables.values()].sort((a, b) => a.name.localeCompare(b.name, "en"));
+  const toutes = [...tables.values()].sort((a, b) => a.name.localeCompare(b.name, "en") || a.ext.localeCompare(b.ext));
   const visibles = filtre ? toutes.filter((t) => sansAccents(t.name).includes(filtre)) : toutes;
   ui.liste.textContent = "";
   for (const t of visibles) {
     const b = el("button", `element${t.path === etat.courante ? " actif" : ""}`);
     b.type = "button";
     const ligne = el("div", "t", t.name);
+    if (t.ext === "csv") ligne.appendChild(el("span", "ext", "csv"));
     if (t.nouveau) ligne.appendChild(el("span", "nouveau", "new"));
     b.appendChild(ligne);
     b.addEventListener("click", () => ouvrir(t.path));
@@ -219,24 +297,31 @@ function afficherListe() {
 
 // ---- Ouvrir, créer, fermer ---------------------------------------------------------
 
-async function ouvrir(path) {
+async function ouvrir(path, feuille = null) {
   if (etat.edition) await validerEdition();
   etat.courante = path;
   etat.data = null;
+  etat.cellules = new Map();
   etat.vu = Infinity;
-  etat.actif = null;
-  etat.lignes.clear();
-  etat.tri = null;
+  etat.feuille = feuille;
+  etat.actif = { r: 1, c: 1 };
+  etat.fin = { r: 1, c: 1 };
+  etat.lignesMin = 0;
+  etat.colsMin = 0;
   etat.change = -1;
-  ui.filtreLignes.value = "";
+  etat.defaire = [];
   const t = tables.get(path);
   if (t) t.nouveau = false;
   garder(REGLAGES.derniere, path);
   afficherListe();
-  afficherTableau();
-  const vu = await hubio.storage.get(REGLAGES.vu(path), 0).catch(() => 0);
+  afficherClasseur();
+  const [vu, derniere] = await Promise.all([
+    hubio.storage.get(REGLAGES.vu(path), 0).catch(() => 0),
+    feuille ? Promise.resolve(feuille) : hubio.storage.get(REGLAGES.feuille(path), null).catch(() => null),
+  ]);
   if (path !== etat.courante) return;
   etat.vu = Number(vu) || 0;
+  etat.feuille = derniere || null;
   await charger();
   direContexte();
 }
@@ -245,40 +330,60 @@ function fermer() {
   etat.courante = null;
   etat.data = null;
   etat.edition = null;
-  etat.actif = null;
-  etat.lignes.clear();
   afficherListe();
-  afficherTableau();
+  afficherClasseur();
   direContexte();
 }
 
-/** Relit le tableau ouvert. `doux` : seulement s'il a changé. */
+/** La plage à demander : ce qui est rempli, plus une marge, plus ce qu'on a fait défiler. */
+function plageDemandee() {
+  const d = etat.data;
+  if (!d || d.sheet !== etat.feuille) return undefined;
+  const rempli = lirePlage(d.filledRange);
+  const lignes = Math.min(2000, Math.max(60, (rempli ? rempli.r2 : 0) + 30, etat.lignesMin));
+  const cols = Math.min(200, Math.max(12, (rempli ? rempli.c2 : 0) + 4, etat.colsMin));
+  // Pas plus de 40 000 cellules à la fois (le cœur refuse au-delà).
+  const l = Math.min(lignes, Math.floor(40000 / cols));
+  return `A1:${nomCase(l, cols)}`;
+}
+
+/** Relit la feuille montrée. `doux` : ne redessine que si elle a changé. */
 async function charger(doux = false) {
   const path = etat.courante;
   if (!path || etat.vu === Infinity) return;
   try {
-    const r = await hubio.call("table_rows", { path, since: Math.max(0, etat.vu) });
+    const args = { path, since: Math.max(0, etat.vu) };
+    if (etat.feuille) args.sheet = etat.feuille;
+    const range = plageDemandee();
+    if (range) args.range = range;
+    const r = await hubio.call("sheet_view", args);
     if (path !== etat.courante) return;
-    // Un tableau recréé au même chemin repart de zéro.
-    if (etat.vu > r.rev) {
+    // Un classeur recréé au même chemin repart de zéro.
+    if (etat.vu > r.revision) {
       etat.vu = 0;
       return charger(doux);
     }
     const avant = etat.data ? JSON.stringify(etat.data) : "";
+    const autreFeuille = etat.data && etat.data.sheet !== r.sheet;
     etat.data = r;
+    etat.feuille = r.sheet;
     if (doux && avant === JSON.stringify(r)) return;
-    // Ce qui n'existe plus n'est plus sélectionné.
-    const ids = new Set(r.rows.map((x) => x.id));
-    if (etat.actif && (!ids.has(etat.actif.id) || !r.columns.some((c) => c.name === etat.actif.col))) {
-      etat.actif = null;
+    etat.cellules = new Map(r.cells.map((x) => [x.a, x]));
+    etat.styles = r.styles || [];
+    if (autreFeuille) {
+      etat.actif = { r: 1, c: 1 };
+      etat.fin = { r: 1, c: 1 };
     }
-    for (const id of [...etat.lignes]) if (!ids.has(id)) etat.lignes.delete(id);
-    if (etat.edition && !ids.has(etat.edition.id)) etat.edition = null;
-    if (!etat.edition) afficherTableau();
+    if (!etat.edition) afficherClasseur();
   } catch (e) {
     if (path !== etat.courante) return;
+    // Une feuille disparue (renommée par un agent ?) : la première.
+    if (etat.feuille && /no sheet|not a sheet|unknown sheet/i.test(e.message)) {
+      etat.feuille = null;
+      return charger(doux);
+    }
     etat.data = null;
-    afficherTableau(`This table can't be read: ${raison(e)}`);
+    afficherClasseur(`This table can't be read: ${raison(e)}`);
   }
 }
 
@@ -286,29 +391,52 @@ async function creer(nom) {
   const propre = nom.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
   if (!propre) return;
   for (let i = 1; i < 100; i++) {
-    const path = `${DOSSIER}/${i === 1 ? propre : `${propre} (${i})`}.csv`;
+    const path = `${DOSSIER}/${i === 1 ? propre : `${propre} (${i})`}.xlsx`;
     if (tables.has(path)) continue;
     try {
-      await hubio.call("table_create", {
-        path,
-        columns: [
-          { name: "Name", type: "text" },
-          { name: "Notes", type: "text" },
-        ],
-        rows: [{}],
-      });
+      await hubio.call("sheet_create", { path, sheets: [{ name: "Sheet1" }] });
     } catch (e) {
       if (/already exists/i.test(e.message)) continue;
       message(raison(e), true);
       return;
     }
-    tables.set(path, { path, name: nomDe(path), size: 0 });
+    tables.set(path, { path, name: nomDe(path), ext: "xlsx", size: 0 });
     await ouvrir(path);
-    etat.actif = { id: etat.data?.rows[0]?.id, col: "Name" };
-    if (etat.actif.id) commencerEdition(etat.actif.id, "Name");
+    ui.zone.focus();
     return;
   }
   message("Pick another name.", true);
+}
+
+/** Un .csv devient un classeur .xlsx à côté (les valeurs telles quelles). */
+async function enClasseur() {
+  const d = etat.data;
+  if (!d || !enCsv()) return;
+  const rempli = lirePlage(d.filledRange);
+  const rows = [];
+  if (rempli) {
+    for (let r = 1; r <= rempli.r2; r++) {
+      const ligne = [];
+      for (let c = 1; c <= rempli.c2; c++) ligne.push(celluleEn(r, c)?.in ?? null);
+      rows.push(ligne);
+    }
+  }
+  const base = etat.courante.replace(/\.csv$/i, "");
+  for (let i = 1; i < 100; i++) {
+    const path = `${i === 1 ? base : `${base} (${i})`}.xlsx`;
+    if (tables.has(path)) continue;
+    try {
+      await hubio.call("sheet_create", { path, sheets: [{ name: d.sheet, rows }] });
+    } catch (e) {
+      if (/already exists/i.test(e.message)) continue;
+      message(raison(e), true);
+      return;
+    }
+    tables.set(path, { path, name: nomDe(path), ext: "xlsx", size: 0 });
+    await ouvrir(path);
+    message("Saved as a workbook: formulas and formatting work here.");
+    return;
+  }
 }
 
 function montrerCreer() {
@@ -342,15 +470,24 @@ async function mettreALaCorbeille() {
 
 // ---- Écrire ---------------------------------------------------------------------
 
-/** Envoie des opérations au cœur, puis relit. Rend vrai si c'est passé. */
-async function enregistrer(edits) {
+/**
+ * Envoie des éditions au cœur (par lots de 64, chacun gardé par la révision
+ * du précédent), puis relit. `defaire` : les éditions qui remettent l'état
+ * d'avant (Ctrl+Z). Rend vrai si tout est passé.
+ */
+async function enregistrer(edits, defaire = null) {
   const path = etat.courante;
-  if (!path || !edits.length) return false;
+  if (!path || !etat.data || !edits.length) return false;
   etat.occupe = true;
+  let base = etat.data.revision;
   try {
-    // D'un seul appel (tout ou rien) jusqu'à 200 opérations, la limite du cœur.
-    for (let i = 0; i < edits.length; i += 200) {
-      await hubio.call("table_save", { path, edits: edits.slice(i, i + 200) });
+    for (let i = 0; i < edits.length; i += MAX_EDITS) {
+      const r = await hubio.call("sheet_save", { path, base, edits: edits.slice(i, i + MAX_EDITS) });
+      base = r.revision;
+    }
+    if (defaire && defaire.length) {
+      etat.defaire.push(defaire);
+      if (etat.defaire.length > 50) etat.defaire.shift();
     }
     return true;
   } catch (e) {
@@ -358,528 +495,715 @@ async function enregistrer(edits) {
     return false;
   } finally {
     etat.occupe = false;
-    await charger();
+    if (path === etat.courante) await charger();
   }
 }
 
-const ligneDe = (id) => etat.data?.rows.find((r) => r.id === id);
-const colonneDe = (nom) => etat.data?.columns.find((c) => c.name === nom);
-
-async function ecrireCellule(id, col, valeur) {
-  const r = ligneDe(id);
-  if (!r) return;
-  const avant = r.values[col];
-  if (texteDe(avant) === texteDe(valeur) && (avant ?? "") === (valeur ?? "")) return;
-  await enregistrer([{ op: "update_row", id, base: r.base, values: { [col]: valeur } }]);
-}
-
-async function ajouterLigne(apres) {
-  const dernier = etat.data?.rows[etat.data.rows.length - 1];
-  const after = apres || dernier?.id;
-  const ok = await enregistrer([after ? { op: "add_row", values: {}, after } : { op: "add_row", values: {} }]);
-  if (!ok || !etat.data) return;
-  // La ligne neuve : juste après `after`, ou la dernière.
-  const i = after ? etat.data.rows.findIndex((r) => r.id === after) + 1 : etat.data.rows.length - 1;
-  const neuve = etat.data.rows[i];
-  if (neuve) {
-    etat.actif = { id: neuve.id, col: etat.data.columns[0].name };
-    commencerEdition(neuve.id, etat.data.columns[0].name);
+/** Ce qu'il faut écrire pour remettre une plage comme elle est. */
+function remettrePlage(p) {
+  const rows = [];
+  for (let r = p.r1; r <= p.r2; r++) {
+    const ligne = [];
+    for (let c = p.c1; c <= p.c2; c++) ligne.push(celluleEn(r, c)?.in ?? null);
+    rows.push(ligne);
   }
+  return { kind: "writeCells", sheet: etat.feuille, topLeft: nomCase(p.r1, p.c1), rows };
 }
 
-async function supprimerLignes() {
-  const ids = [...etat.lignes];
-  const edits = ids.map((id) => ligneDe(id)).filter(Boolean).map((r) => ({ op: "delete_row", id: r.id, base: r.base }));
-  etat.lignes.clear();
-  if (await enregistrer(edits)) message(`${edits.length} row${edits.length > 1 ? "s" : ""} deleted.`);
-}
-
-// ---- Ce qu'un agent a changé ---------------------------------------------------------
-//
-// Depuis la dernière visite : un trait dans la marge des lignes changées,
-// dans une ligne retouchée la valeur d'avant barrée au-dessus de la neuve,
-// les lignes retirées en fantôme à leur place. Chaque ligne se défait d'un
-// clic (↺) ; « Keep all » garde tout.
-
-const parAgent = (r) => r.by === "agent" && (r.change === "edited" || r.change === "added");
-const retirees = () => etat.data?.removed || [];
-
-function operationDefaire(r) {
-  if (r.change === "added") return { op: "delete_row", id: r.id, base: r.base };
-  if (r.change === "edited" && r.before) {
-    // Seulement les valeurs qui ont changé, dans les colonnes qui existent encore.
-    const values = {};
-    for (const c of etat.data.columns) {
-      if (c.name in r.before && texteDe(r.before[c.name]) !== texteDe(r.values[c.name])) {
-        values[c.name] = r.before[c.name];
-      }
+/** Écrit des valeurs (comme tapées) à partir d'une cellule. */
+async function ecrire(r, c, rows) {
+  const largeur = Math.max(...rows.map((l) => l.length));
+  const p = { r1: r, c1: c, r2: r + rows.length - 1, c2: c + largeur - 1 };
+  const avant = remettrePlage(p);
+  const valeurs = rows.map((l) => {
+    const pleine = l.map((v) => (v === "" || v == null ? null : v));
+    while (pleine.length < largeur) pleine.push(null);
+    return pleine;
+  });
+  // Tout de suite à l'écran, en attendant le calcul du cœur.
+  for (let i = 0; i < valeurs.length; i++) {
+    for (let j = 0; j < largeur; j++) {
+      const td = cases[r + i]?.[c + j];
+      if (td) td.firstChild.textContent = valeurs[i][j] ?? "";
     }
-    return Object.keys(values).length ? { op: "update_row", id: r.id, base: r.base, values } : null;
   }
-  return null;
+  return enregistrer([{ kind: "writeCells", sheet: etat.feuille, topLeft: nomCase(r, c), rows: valeurs }], [avant]);
 }
 
-function operationRemettre(g) {
-  const values = {};
-  for (const c of etat.data.columns) if (g.values && c.name in g.values) values[c.name] = g.values[c.name];
-  const premier = etat.data.rows[0];
-  if (g.after && ligneDe(g.after)) return { op: "add_row", values, after: g.after };
-  if (!g.after && premier) return { op: "add_row", values, before: premier.id };
-  return { op: "add_row", values };
+async function effacerSelection() {
+  const p = plage();
+  const vide = [...etat.cellules.values()].every((x) => {
+    const q = lireCase(x.a);
+    return !x.in || q.r < p.r1 || q.r > p.r2 || q.c < p.c1 || q.c > p.c2;
+  });
+  if (vide) return;
+  await enregistrer([{ kind: "clearCells", sheet: etat.feuille, range: texteDePlage(p) }], [remettrePlage(p)]);
 }
 
-/** Tout défaire : les lignes retirées d'abord (leurs ancres existent encore),
- *  celles qui suivent une ligne à rebours (chacune se pose juste après
- *  elle), celles du haut dans l'ordre (chacune avant la première ligne
- *  d'origine), puis le reste. */
-function toutDefaire() {
-  const ops = [];
-  for (const g of retirees().filter((g) => !g.after || !ligneDe(g.after))) ops.push(operationRemettre(g));
-  for (const g of [...retirees()].reverse().filter((g) => g.after && ligneDe(g.after))) ops.push(operationRemettre(g));
-  for (const r of etat.data.rows.filter(parAgent)) {
-    const op = operationDefaire(r);
-    if (op) ops.push(op);
+async function defaireDernier() {
+  const edits = etat.defaire.pop();
+  if (!edits) {
+    message("Nothing to undo.");
+    return;
   }
-  return ops;
+  const ok = await enregistrer(edits);
+  if (!ok) etat.defaire.push(edits);
 }
 
-function marquerVu() {
-  if (!etat.courante || !etat.data) return;
-  etat.vu = etat.data.rev;
+async function formater(format) {
+  if (enCsv()) {
+    message("A .csv keeps values only: use “Save as workbook” for formatting.", true);
+    return;
+  }
+  await enregistrer([{ kind: "formatCells", sheet: etat.feuille, ranges: [texteDePlage(plage())], format }]);
+}
+
+function basculer(cle, f) {
+  const s = styleDe(celluleEn(etat.actif.r, etat.actif.c));
+  formater({ [f]: !s[cle] });
+}
+
+// ---- Ce qu'un agent a changé -----------------------------------------------------
+//
+// sheet_view donne, depuis la révision vue, chaque cellule qu'un agent a
+// changée (et que l'utilisateur n'a pas retouchée) : sa feuille, son
+// adresse, son contenu d'avant. Défaire = réécrire le contenu d'avant.
+
+const changements = () => etat.data?.changes || [];
+const changementsIci = () => changements().filter((x) => x.sheet === etat.feuille);
+const changementEn = (r, c) => changementsIci().find((x) => x.cell === nomCase(r, c));
+
+function editionDefaire(x) {
+  return { kind: "writeCells", sheet: x.sheet, topLeft: x.cell, rows: [[x.before ?? null]] };
+}
+
+async function defaireChangement(x) {
+  await enregistrer([editionDefaire(x)]);
+}
+
+async function toutDefaire() {
+  const tous = changements();
+  if (!tous.length) return;
+  const ok = await enregistrer(tous.map(editionDefaire));
+  if (ok) message(`${tous.length} change${tous.length === 1 ? "" : "s"} undone.`);
+}
+
+async function toutGarder() {
+  if (!etat.data) return;
+  etat.vu = etat.data.revision;
   etat.change = -1;
-  garder(REGLAGES.vu(etat.courante), etat.vu);
-  charger();
+  await garder(REGLAGES.vu(etat.courante), etat.vu);
+  await charger();
 }
 
 function allerAuChange(pas) {
-  const liste = [...ui.zone.querySelectorAll("tr.change")];
+  const liste = changements();
   if (!liste.length) return;
   etat.change = (etat.change + pas + liste.length) % liste.length;
-  for (const x of ui.zone.querySelectorAll("tr.vise")) x.classList.remove("vise");
-  liste[etat.change].classList.add("vise");
-  liste[etat.change].scrollIntoView({ block: "center", behavior: "smooth" });
+  const x = liste[etat.change];
+  const q = lireCase(x.cell);
+  if (x.sheet !== etat.feuille) {
+    changerDeFeuille(x.sheet).then(() => choisir(q.r, q.c));
+  } else {
+    choisir(q.r, q.c);
+  }
 }
 
 function barreRevue() {
-  const changes = etat.data.rows.filter(parAgent);
-  const n = changes.length + retirees().length;
-  if (!n) return null;
-  const barre = el("div", "revue");
-  barre.appendChild(el("span", "revue-point"));
-  const quand = Math.max(0, ...changes.map((r) => r.at || 0));
-  barre.appendChild(
-    el("span", "revue-texte", `An agent changed ${n} row${n > 1 ? "s" : ""}` + (quand ? ` · ${ilYa(quand)}` : "")),
-  );
+  const liste = changements();
+  ui.revue.textContent = "";
+  ui.revue.classList.toggle("cache", !liste.length);
+  if (!liste.length) return;
+  const ici = changementEn(etat.actif.r, etat.actif.c);
+  ui.revue.appendChild(el("span", "revue-point"));
+  const texte = el("span", "revue-texte");
+  if (ici) {
+    const avant = ici.before == null || ici.before === "" ? "empty" : `“${ici.before}”`;
+    texte.textContent = `${ici.cell} was ${avant} before the agent (${ilYa(ici.at)})`;
+  } else {
+    const feuilles = new Set(liste.map((x) => x.sheet)).size;
+    texte.textContent = `An agent changed ${liste.length} cell${liste.length === 1 ? "" : "s"}${
+      feuilles > 1 ? ` in ${feuilles} sheets` : ""
+    }`;
+  }
+  ui.revue.appendChild(texte);
   const nav = el("span", "revue-nav");
-  for (const [signe, pas, titre] of [["‹", -1, "Previous change"], ["›", 1, "Next change"]]) {
-    const b = el("button", "hb-btn quiet revue-fleche", signe);
+  for (const [t, pas, titre] of [["‹", -1, "Previous change"], ["›", 1, "Next change"]]) {
+    const b = el("button", "hb-btn quiet revue-fleche", t);
     b.title = titre;
     b.addEventListener("click", () => allerAuChange(pas));
     nav.appendChild(b);
   }
-  barre.appendChild(nav);
-  if (toutDefaire().length) {
-    const d = el("button", "hb-btn quiet", "Undo all");
-    d.addEventListener("click", () => enregistrer(toutDefaire()));
-    barre.appendChild(d);
+  ui.revue.appendChild(nav);
+  if (ici) {
+    const b = el("button", "hb-btn quiet", "Undo this");
+    b.addEventListener("click", () => defaireChangement(ici));
+    ui.revue.appendChild(b);
   }
-  const k = el("button", "hb-btn primary", "Keep all");
-  k.addEventListener("click", marquerVu);
-  barre.appendChild(k);
-  return barre;
+  const tout = el("button", "hb-btn quiet", "Undo all");
+  tout.addEventListener("click", toutDefaire);
+  ui.revue.appendChild(tout);
+  const garde = el("button", "hb-btn primary", "Keep all");
+  garde.addEventListener("click", toutGarder);
+  ui.revue.appendChild(garde);
 }
 
 // ---- La grille ------------------------------------------------------------------------
 
-/** Les lignes montrées : filtrées, triées (la vue seulement). */
-function lignesMontrees() {
-  let rows = etat.data.rows.map((r, i) => ({ r, n: i + 1 }));
-  const f = sansAccents(ui.filtreLignes.value.trim());
-  if (f) rows = rows.filter(({ r }) => sansAccents(Object.values(r.values).map(texteDe).join(" ")).includes(f));
-  if (etat.tri) {
-    const { col, sens } = etat.tri;
-    const c = colonneDe(col);
-    const cle = (v) => (v == null || v === "" ? null : v);
-    rows.sort((a, b) => {
-      const x = cle(a.r.values[col]);
-      const y = cle(b.r.values[col]);
-      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1; // vides à la fin
-      if (c && (c.type === "number" || c.type === "bool")) return (Number(x) - Number(y)) * sens;
-      return String(x).localeCompare(String(y), "en", { numeric: true }) * sens;
-    });
-  }
-  return rows;
-}
-
-/** Redessine le tableau. Un champ retiré par le redessin ne s'enregistre
- *  pas (son blur n'est pas une sortie de l'utilisateur). */
-function afficherTableau(erreur) {
-  const avant = redessin;
-  redessin = true;
-  try {
-    dessiner(erreur);
-  } finally {
-    redessin = avant;
-  }
-}
-
-function dessiner(erreur) {
-  const ouvert = Boolean(etat.courante);
+function afficherClasseur(erreur) {
+  const ouvert = !!etat.courante;
   ui.vide.classList.toggle("cache", ouvert);
   ui.tableau.classList.toggle("cache", !ouvert);
   if (!ouvert) return;
-  ui.titre.textContent = nomDe(etat.courante);
+  const t = tables.get(etat.courante);
+  ui.titre.textContent = t ? t.name : nomDe(etat.courante);
   ui.chemin.textContent = etat.courante;
-  document.title = `${nomDe(etat.courante)} · Tables`;
-  const n = etat.lignes.size;
-  ui.supprimerLignes.classList.toggle("cache", !n);
-  ui.supprimerLignes.textContent = `Delete ${n} row${n > 1 ? "s" : ""}`;
-  ui.zone.textContent = "";
-  if (erreur) {
-    ui.zone.appendChild(el("div", "vide", erreur));
+  ui.enClasseur.classList.toggle("cache", !enCsv());
+  ui.outils.classList.toggle("eteint", enCsv());
+  if (erreur || !etat.data) {
+    cases = [];
+    ui.zone.textContent = "";
+    ui.zone.appendChild(el("div", erreur ? "chargement erreur" : "chargement", erreur || "Loading…"));
+    ui.onglets.textContent = "";
+    barreRevue();
     return;
   }
-  if (!etat.data) {
-    ui.zone.appendChild(el("div", "chargement", "Loading…"));
-    return;
-  }
-  const revue = barreRevue();
-  if (revue) ui.zone.appendChild(revue);
-  const cols = etat.data.columns;
-  const grille = el("table", "grille");
-  // ---- En-tête : le nom et le type de chaque colonne ; un clic ouvre son menu.
-  const tete = el("thead");
-  const tr = el("tr");
-  tr.appendChild(el("th", "num"));
-  for (const c of cols) {
-    const th = el("th", `col t-${c.type || "text"}`);
-    const b = el("button", "entete-col");
+  dessinerOnglets();
+  dessinerGrille();
+  barreRevue();
+  peindreSelection();
+}
+
+function dessinerOnglets() {
+  ui.onglets.textContent = "";
+  const parFeuille = new Map();
+  for (const x of changements()) parFeuille.set(x.sheet, (parFeuille.get(x.sheet) || 0) + 1);
+  for (const nom of etat.data.sheets) {
+    const b = el("button", `onglet${nom === etat.feuille ? " actif" : ""}`);
     b.type = "button";
-    b.appendChild(el("span", "type", typeDe(c.type)[2]));
-    b.appendChild(el("span", "nom-col", c.name));
-    if (etat.tri && etat.tri.col === c.name) b.appendChild(el("span", "tri", etat.tri.sens > 0 ? "↑" : "↓"));
-    b.title = `${c.name} · ${typeDe(c.type)[1]}${c.options?.length ? `: ${c.options.join(", ")}` : ""}`;
-    b.addEventListener("click", (e) => menuColonne(c, e.currentTarget));
-    th.appendChild(b);
+    b.appendChild(el("span", "", nom));
+    if (parFeuille.get(nom)) b.appendChild(el("span", "onglet-point"));
+    b.addEventListener("click", () => {
+      if (nom === etat.feuille) menuFeuille(nom, b);
+      else changerDeFeuille(nom);
+    });
+    b.addEventListener("dblclick", () => renommerFeuille(nom, b));
+    b.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      menuFeuille(nom, b);
+    });
+    ui.onglets.appendChild(b);
+  }
+  ui.ajoutFeuille.classList.toggle("cache", enCsv());
+}
+
+async function changerDeFeuille(nom) {
+  if (etat.edition) await validerEdition();
+  etat.feuille = nom;
+  etat.lignesMin = 0;
+  etat.colsMin = 0;
+  etat.actif = { r: 1, c: 1 };
+  etat.fin = { r: 1, c: 1 };
+  garder(REGLAGES.feuille(etat.courante), nom);
+  await charger();
+  direContexte();
+}
+
+function dessinerGrille() {
+  const d = etat.data;
+  const { lignes, cols } = dimensions();
+  const defilement = { top: ui.zone.scrollTop, left: ui.zone.scrollLeft };
+  const table = el("table", "grille");
+  const groupe = el("colgroup");
+  const premiere = el("col");
+  premiere.style.width = "44px";
+  groupe.appendChild(premiere);
+  let largeurTotale = 44;
+  for (let c = 1; c <= cols; c++) {
+    const col = el("col");
+    const w = Number(d.widths?.[lettre(c)]) || LARGEUR;
+    col.style.width = `${w}px`;
+    largeurTotale += w;
+    groupe.appendChild(col);
+  }
+  table.style.width = `${largeurTotale}px`;
+  table.appendChild(groupe);
+
+  const thead = el("thead");
+  const tr = el("tr");
+  const coin = el("th", "coin");
+  coin.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    choisirPlage({ r: 1, c: 1 }, { r: lignes, c: cols });
+  });
+  tr.appendChild(coin);
+  enTetesCol = [null];
+  for (let c = 1; c <= cols; c++) {
+    const th = el("th", "lettre", lettre(c));
+    th.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const p = plage();
+      if (e.button === 0 && p.r1 === 1 && p.r2 === lignes && p.c1 === c && p.c2 === c && !e.shiftKey) {
+        menuColonne(c, th);
+        return;
+      }
+      if (e.shiftKey) choisirPlage({ r: 1, c: etat.actif.c }, { r: lignes, c });
+      else choisirPlage({ r: 1, c }, { r: lignes, c });
+    });
+    th.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      menuColonne(c, th);
+    });
+    enTetesCol.push(th);
     tr.appendChild(th);
   }
-  const plus = el("th", "ajout-col");
-  const bp = el("button", "entete-col", "+");
-  bp.type = "button";
-  bp.title = "Add a column";
-  bp.addEventListener("click", (e) => menuNouvelleColonne(e.currentTarget));
-  plus.appendChild(bp);
-  tr.appendChild(plus);
-  tete.appendChild(tr);
-  grille.appendChild(tete);
-  // ---- Les lignes, et les fantômes des lignes retirées à leur place.
-  const corps = el("tbody");
-  const montrees = lignesMontrees();
-  const brut = !etat.tri && !ui.filtreLignes.value.trim();
-  const fantomes = new Map();
-  for (const g of retirees()) {
-    const cle = brut && g.after && ligneDe(g.after) ? g.after : brut && !g.after ? "" : "fin";
-    if (!fantomes.has(cle)) fantomes.set(cle, []);
-    fantomes.get(cle).push(g);
-  }
-  const poserFantomes = (cle) => {
-    for (const g of fantomes.get(cle) || []) corps.appendChild(ligneRetiree(g, cols));
-  };
-  poserFantomes("");
-  for (const { r, n } of montrees) {
-    corps.appendChild(ligne(r, n, cols));
-    poserFantomes(r.id);
-  }
-  poserFantomes("fin");
-  grille.appendChild(corps);
-  const enveloppe = el("div", "enveloppe");
-  enveloppe.appendChild(grille);
-  ui.zone.appendChild(enveloppe);
-  const ajouter = el("button", "ajouter", "+ New row");
-  ajouter.type = "button";
-  ajouter.addEventListener("click", () => ajouterLigne());
-  ui.zone.appendChild(ajouter);
-  if (!montrees.length && !brut) ui.zone.appendChild(el("div", "liste-vide", "No row matches."));
-  // La cellule éditée reprend son champ.
-  if (etat.edition) {
-    const champ = ui.zone.querySelector(".cellule .editeur");
-    if (champ) champ.focus();
-  }
-}
+  thead.appendChild(tr);
+  table.appendChild(thead);
 
-function ligne(r, n, cols) {
-  const tr = el("tr");
-  tr.dataset.id = r.id;
-  const agent = parAgent(r);
-  if (agent) tr.classList.add("change", r.change === "added" ? "ajoutee" : "retouchee");
-  if (etat.lignes.has(r.id)) tr.classList.add("choisie");
-  const num = el("td", "num");
-  const b = el("button", "numero", String(n));
-  b.type = "button";
-  b.title = "Select the row (Shift: a range)";
-  b.addEventListener("click", (e) => choisirLigne(r.id, e));
-  num.appendChild(b);
-  if (agent) {
-    const op = operationDefaire(r);
-    if (op) {
-      const u = el("button", "change-defaire", "↺");
-      u.type = "button";
-      u.title = `${r.change === "added" ? "Remove this row" : "Undo this change"}${r.at ? ` (${ilYa(r.at)})` : ""}`;
-      u.addEventListener("click", () => enregistrer([op]));
-      num.appendChild(u);
-    }
-  }
-  tr.appendChild(num);
-  for (const c of cols) tr.appendChild(cellule(r, c));
-  tr.appendChild(el("td", "fin"));
-  return tr;
-}
-
-function cellule(r, c) {
-  const td = el("td", `cellule t-${c.type || "text"}`);
-  const v = r.values[c.name];
-  const actif = etat.actif && etat.actif.id === r.id && etat.actif.col === c.name;
-  if (actif) td.classList.add("active");
-  if (etat.edition && etat.edition.id === r.id && etat.edition.col === c.name) {
-    td.classList.add("edition");
-    td.appendChild(editeur(r, c));
-    return td;
-  }
-  // Une valeur qu'un agent a changée : celle d'avant, barrée, au-dessus.
-  if (r.change === "edited" && r.by === "agent" && r.before && c.name in r.before) {
-    const avant = r.before[c.name];
-    if (texteDe(avant) !== texteDe(v)) {
-      td.classList.add("modifiee");
-      if (texteDe(avant) !== "") td.appendChild(el("del", "avant", affiche(c, avant)));
-    }
-  }
-  if (c.type === "bool") {
-    const t = el("button", `case${v === true ? " oui" : ""}`);
-    t.type = "button";
-    t.title = v === true ? "Yes" : "No";
-    t.addEventListener("click", (e) => {
-      e.stopPropagation();
-      etat.actif = { id: r.id, col: c.name };
-      ecrireCellule(r.id, c.name, v !== true);
+  const tbody = el("tbody");
+  cases = [null];
+  enTetesLig = [null];
+  for (let r = 1; r <= lignes; r++) {
+    const ligne = el("tr");
+    const th = el("th", "numero", String(r));
+    th.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const p = plage();
+      if (e.button === 0 && p.c1 === 1 && p.c2 === cols && p.r1 === r && p.r2 === r && !e.shiftKey) {
+        menuLigne(r, th);
+        return;
+      }
+      if (e.shiftKey) choisirPlage({ r: etat.actif.r, c: 1 }, { r, c: cols });
+      else choisirPlage({ r, c: 1 }, { r, c: cols });
     });
-    td.appendChild(t);
-  } else if (c.type === "select" && v != null && v !== "") {
-    td.appendChild(el("span", "puce", texteDe(v)));
-  } else {
-    td.appendChild(el("span", "valeur", affiche(c, v)));
+    th.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      menuLigne(r, th);
+    });
+    enTetesLig.push(th);
+    ligne.appendChild(th);
+    const rangee = [null];
+    for (let c = 1; c <= cols; c++) {
+      const td = el("td", "case");
+      td.appendChild(el("div", "v"));
+      peindreCase(td, r, c);
+      td.dataset.r = r;
+      td.dataset.c = c;
+      rangee.push(td);
+      ligne.appendChild(td);
+    }
+    cases.push(rangee);
+    tbody.appendChild(ligne);
   }
-  td.addEventListener("click", () => {
-    if (actif && c.type !== "bool") commencerEdition(r.id, c.name);
-    else activer(r.id, c.name);
-  });
-  td.addEventListener("dblclick", () => c.type !== "bool" && commencerEdition(r.id, c.name));
-  return td;
+  table.appendChild(tbody);
+  ui.zone.textContent = "";
+  ui.zone.appendChild(table);
+  ui.zone.scrollTop = defilement.top;
+  ui.zone.scrollLeft = defilement.left;
+  figer();
 }
 
-function ligneRetiree(g, cols) {
-  const tr = el("tr", "change retiree");
-  const num = el("td", "num");
-  const u = el("button", "change-defaire", "↺");
-  u.type = "button";
-  u.title = "Put this row back";
-  u.addEventListener("click", () => enregistrer([operationRemettre(g)]));
-  num.appendChild(u);
-  tr.appendChild(num);
-  for (const c of cols) {
-    const td = el("td", `cellule t-${c.type || "text"}`);
-    td.appendChild(el("del", "valeur", g.values ? affiche(c, g.values[c.name]) : ""));
-    tr.appendChild(td);
+/** Le contenu et l'apparence d'une case, d'après la cellule du cœur. */
+function peindreCase(td, r, c) {
+  const cel = celluleEn(r, c);
+  const s = styleDe(cel);
+  const v = td.firstChild;
+  v.textContent = cel?.v ?? "";
+  let classe = "case";
+  if (cel?.t === "n") classe += " nombre";
+  else if (cel?.t === "b") classe += " logique";
+  else if (cel?.t === "e") classe += " erreur";
+  if (s.b) classe += " gras";
+  if (s.i) classe += " italique";
+  if (s.wrap) classe += " retour";
+  if (s.h) classe += ` h-${s.h}`;
+  if (changementEn(r, c)) classe += " agent";
+  td.className = classe;
+  const deco = [s.u ? "underline" : "", s.x ? "line-through" : ""].filter(Boolean).join(" ");
+  v.style.textDecoration = deco || "";
+  const fond = s.fill && clarte(s.fill) != null ? s.fill : "";
+  td.style.background = fond;
+  let couleur = s.color && clarte(s.color) != null && clarte(s.color) > 0.3 ? s.color : "";
+  if (fond && clarte(fond) > 0.6) couleur = s.color && clarte(s.color) < 0.5 ? s.color : "#1B1C22";
+  v.style.color = couleur;
+  const x = changementEn(r, c);
+  td.title = x ? `Agent · ${ilYa(x.at)} · was ${x.before == null || x.before === "" ? "empty" : `“${x.before}”`}` : "";
+}
+
+/** Les lignes et colonnes figées restent en haut et à gauche au défilement. */
+function figer() {
+  const d = etat.data;
+  const fr = Math.min(d.frozenRows || 0, cases.length - 1);
+  const fc = Math.min(d.frozenColumns || 0, (cases[1]?.length || 1) - 1);
+  if (!fr && !fc) return;
+  const tete = ui.zone.querySelector("thead tr");
+  let haut = tete ? tete.getBoundingClientRect().height : HAUTEUR;
+  for (let r = 1; r <= fr; r++) {
+    const h = enTetesLig[r].getBoundingClientRect().height;
+    for (const x of [enTetesLig[r], ...cases[r].slice(1)]) {
+      x.style.top = `${haut}px`;
+      x.classList.add("fige-l");
+    }
+    haut += h;
   }
-  tr.appendChild(el("td", "fin"));
-  return tr;
+  if (fr) for (const x of [enTetesLig[fr], ...cases[fr].slice(1)]) x.classList.add("fige-bord-l");
+  let gauche = 44;
+  for (let c = 1; c <= fc; c++) {
+    const w = enTetesCol[c].getBoundingClientRect().width;
+    for (let r = 1; r < cases.length; r++) {
+      cases[r][c].style.left = `${gauche}px`;
+      cases[r][c].classList.add("fige-c");
+      if (c === fc) cases[r][c].classList.add("fige-bord-c");
+    }
+    enTetesCol[c].style.left = `${gauche}px`;
+    enTetesCol[c].classList.add("fige-c");
+    gauche += w;
+  }
+}
+
+/** Marque la sélection, met à jour la barre de formule et le statut. */
+function peindreSelection() {
+  if (!cases.length) return;
+  for (const td of ui.zone.querySelectorAll(".choisie, .active")) td.classList.remove("choisie", "active");
+  for (const th of ui.zone.querySelectorAll("th.dans")) th.classList.remove("dans");
+  const p = plage();
+  const { lignes, cols } = dimensions();
+  for (let r = p.r1; r <= Math.min(p.r2, lignes); r++) {
+    enTetesLig[r]?.classList.add("dans");
+    for (let c = p.c1; c <= Math.min(p.c2, cols); c++) cases[r]?.[c]?.classList.add("choisie");
+  }
+  for (let c = p.c1; c <= Math.min(p.c2, cols); c++) enTetesCol[c]?.classList.add("dans");
+  const td = cases[etat.actif.r]?.[etat.actif.c];
+  if (td) td.classList.add("active");
+  ui.adresse.textContent = texteDePlage(p);
+  const cel = celluleEn(etat.actif.r, etat.actif.c);
+  if (!etat.edition || !etat.edition.barre) ui.saisie.value = cel?.in ?? "";
+  const s = styleDe(cel);
+  for (const b of ui.outils.querySelectorAll("[data-f]")) {
+    const cle = { bold: "b", italic: "i", underline: "u", strike: "x", wrap: "wrap" }[b.dataset.f];
+    b.classList.toggle("allume", !!s[cle]);
+  }
+  for (const b of ui.outils.querySelectorAll("[data-h]")) b.classList.toggle("allume", s.h === b.dataset.h);
+  const fmt = FORMATS.find((f) => f[0] === (s.fmt || "general"));
+  ui.formatNom.textContent = fmt ? fmt[1].replace(", 2 decimals", "") : "Custom";
+  statut();
+  barreRevue();
+}
+
+/** En bas à droite : somme, moyenne et nombre des cellules choisies. */
+function statut() {
+  const p = plage();
+  ui.statut.textContent = "";
+  if (p.r1 === p.r2 && p.c1 === p.c2) return;
+  let n = 0;
+  let nombres = 0;
+  let somme = 0;
+  let lisible = true;
+  for (const cel of etat.cellules.values()) {
+    const q = lireCase(cel.a);
+    if (!cel.in || q.r < p.r1 || q.r > p.r2 || q.c < p.c1 || q.c > p.c2) continue;
+    n++;
+    if (cel.t !== "n") continue;
+    if (typeof cel.n !== "number") lisible = false;
+    else {
+      nombres++;
+      somme += cel.n;
+    }
+  }
+  if (!n) return;
+  const f = (x) => x.toLocaleString("en", { maximumFractionDigits: 6 });
+  const morceaux = [];
+  if (nombres && lisible) morceaux.push(`Sum ${f(somme)}`, `Average ${f(somme / nombres)}`);
+  morceaux.push(`Count ${n}`);
+  ui.statut.textContent = morceaux.join(" · ");
 }
 
 // ---- Choisir, éditer ----------------------------------------------------------------
 
-function activer(id, col) {
-  etat.actif = { id, col };
-  etat.lignes.clear();
-  afficherTableau();
-  direContexte();
+function voir(r, c) {
+  const td = cases[r]?.[c];
+  if (!td) return;
+  const z = ui.zone.getBoundingClientRect();
+  const b = td.getBoundingClientRect();
+  const tete = HAUTEUR + 2;
+  if (b.top < z.top + tete) ui.zone.scrollTop -= z.top + tete - b.top;
+  else if (b.bottom > z.bottom) ui.zone.scrollTop += b.bottom - z.bottom;
+  if (b.left < z.left + 44) ui.zone.scrollLeft -= z.left + 44 - b.left;
+  else if (b.right > z.right) ui.zone.scrollLeft += b.right - z.right;
 }
 
-function choisirLigne(id, e) {
-  const ordre = lignesMontrees().map(({ r }) => r.id);
-  if (e.shiftKey && etat.ancre && ordre.includes(etat.ancre)) {
-    const [a, b] = [ordre.indexOf(etat.ancre), ordre.indexOf(id)].sort((x, y) => x - y);
-    etat.lignes = new Set(ordre.slice(a, b + 1));
-  } else if (e.ctrlKey || e.metaKey) {
-    if (etat.lignes.has(id)) etat.lignes.delete(id);
-    else etat.lignes.add(id);
-    etat.ancre = id;
-  } else {
-    etat.lignes = new Set(etat.lignes.size === 1 && etat.lignes.has(id) ? [] : [id]);
-    etat.ancre = id;
+function choisir(r, c, etendre = false) {
+  const { lignes, cols } = dimensions();
+  r = Math.max(1, r);
+  c = Math.max(1, c);
+  // Au-delà de ce qui est dessiné : on demande plus de lignes ou de colonnes.
+  if (r > lignes || c > cols) {
+    etat.lignesMin = Math.max(etat.lignesMin, r + 30);
+    etat.colsMin = Math.max(etat.colsMin, c + 4);
+    charger().then(() => voir(r, c));
   }
-  etat.actif = null;
-  afficherTableau();
-  direContexte();
-}
-
-/** `debut` : le texte tapé sur la cellule, qui remplace sa valeur. */
-function commencerEdition(id, col, debut = null) {
-  const c = colonneDe(col);
-  if (!c || c.type === "bool") return;
-  etat.actif = { id, col };
-  etat.edition = { id, col, debut };
-  afficherTableau();
-}
-
-function editeur(r, c) {
-  const v = r.values[c.name];
-  let champ;
-  if (c.type === "select") {
-    champ = el("select", "editeur");
-    const vide = el("option", null, "—");
-    vide.value = "";
-    champ.appendChild(vide);
-    for (const o of c.options || []) {
-      const opt = el("option", null, o);
-      opt.value = o;
-      champ.appendChild(opt);
-    }
-    champ.value = texteDe(v);
-    champ.addEventListener("change", () => validerEdition());
-  } else {
-    champ = el("input", "editeur");
-    champ.type = "text";
-    champ.value = v == null ? "" : String(v);
-    if (c.type === "date") champ.placeholder = "YYYY-MM-DD";
-    if (c.type === "number") champ.inputMode = "decimal";
+  if (etendre) etat.fin = { r, c };
+  else {
+    etat.actif = { r, c };
+    etat.fin = { r, c };
   }
-  champ.setAttribute("autocomplete", "off");
-  champ.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      validerEdition(e.shiftKey ? -1 : 1, "ligne");
-    } else if (e.key === "Tab") {
-      e.preventDefault();
-      validerEdition(e.shiftKey ? -1 : 1, "colonne");
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      etat.edition = null;
-      afficherTableau();
-    }
-    e.stopPropagation();
-  });
-  champ.addEventListener("blur", () => {
-    // Le redessin retire le champ : ce n'est pas une sortie de l'utilisateur.
-    if (!redessin && etat.edition) validerEdition();
-  });
-  const debut = etat.edition && etat.edition.debut;
-  if (debut != null && champ.tagName === "INPUT") {
-    champ.value = debut;
-    etat.edition.debut = null;
-  }
-  setTimeout(() => {
-    champ.focus();
-    if (debut != null && champ.setSelectionRange) champ.setSelectionRange(champ.value.length, champ.value.length);
-    else if (champ.select) champ.select();
-  }, 0);
-  return champ;
+  peindreSelection();
+  voir(etendre ? r : etat.actif.r, etendre ? c : etat.actif.c);
+  direContexteBientot();
 }
 
-/** Enregistre la cellule éditée ; `pas` et `sens` : où aller ensuite. */
+function choisirPlage(a, b) {
+  etat.actif = a;
+  etat.fin = b;
+  peindreSelection();
+  direContexteBientot();
+}
+
+function commencerEdition(debut = null, barre = false) {
+  if (!etat.data) return;
+  const { r, c } = etat.actif;
+  etat.fin = { r, c };
+  peindreSelection();
+  if (barre) {
+    etat.edition = { r, c, champ: ui.saisie, barre: true };
+    return;
+  }
+  const td = cases[r]?.[c];
+  if (!td) return;
+  const cel = celluleEn(r, c);
+  const champ = el("input", "editeur");
+  champ.type = "text";
+  champ.spellcheck = false;
+  champ.value = debut != null ? debut : cel?.in ?? "";
+  td.classList.add("edition");
+  td.appendChild(champ);
+  etat.edition = { r, c, champ, barre: false };
+  ui.saisie.value = champ.value;
+  champ.addEventListener("input", () => (ui.saisie.value = champ.value));
+  champ.addEventListener("keydown", touchesEdition);
+  champ.addEventListener("blur", () => setTimeout(() => {
+    if (etat.edition && etat.edition.champ === champ && document.activeElement !== ui.saisie) validerEdition();
+  }, 0));
+  champ.focus();
+  const n = champ.value.length;
+  champ.setSelectionRange(n, n);
+}
+
+function touchesEdition(e) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    validerEdition(e.shiftKey ? -1 : 1, "ligne");
+  } else if (e.key === "Tab") {
+    e.preventDefault();
+    validerEdition(e.shiftKey ? -1 : 1, "col");
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    annulerEdition();
+  }
+}
+
+function finirEdition() {
+  const ed = etat.edition;
+  etat.edition = null;
+  if (ed && !ed.barre) {
+    ed.champ.remove();
+    cases[ed.r]?.[ed.c]?.classList.remove("edition");
+  }
+  return ed;
+}
+
+function annulerEdition() {
+  const ed = finirEdition();
+  if (!ed) return;
+  ui.saisie.value = celluleEn(ed.r, ed.c)?.in ?? "";
+  if (ed.barre) ui.saisie.blur();
+  ui.zone.focus();
+}
+
 async function validerEdition(pas = 0, sens = "ligne") {
   const ed = etat.edition;
   if (!ed) return;
-  const champ = ui.zone.querySelector(".cellule .editeur");
-  const valeur = champ ? champ.value : null;
-  etat.edition = null;
-  const suivant = pas ? voisin(ed, pas, sens) : null;
-  if (suivant) etat.actif = suivant;
-  afficherTableau();
-  if (valeur !== null) {
-    const c = colonneDe(ed.col);
-    const r = ligneDe(ed.id);
-    const avant = r ? r.values[ed.col] : null;
-    const pareil = (avant == null ? "" : String(avant)) === valeur;
-    if (!pareil) await ecrireCellule(ed.id, ed.col, valeur === "" ? null : valeur);
-    else if (c && suivant) afficherTableau();
+  const texte = ed.champ.value;
+  finirEdition();
+  ui.zone.focus();
+  const avant = celluleEn(ed.r, ed.c)?.in ?? "";
+  if (pas) choisir(sens === "ligne" ? ed.r + pas : ed.r, sens === "col" ? ed.c + pas : ed.c);
+  if (texte === avant) return;
+  if (enCsv() && texte.startsWith("=")) {
+    message("A .csv keeps values only: use “Save as workbook” for formulas.", true);
+    return;
   }
-  if (suivant && sens === "colonne") commencerEdition(suivant.id, suivant.col);
-  direContexte();
+  await ecrire(ed.r, ed.c, [[texte]]);
 }
 
-/** La cellule voisine, dans la vue (filtre et tri compris). */
-function voisin(pos, pas, sens) {
-  const ordre = lignesMontrees().map(({ r }) => r.id);
-  const cols = etat.data.columns.map((c) => c.name);
-  let i = ordre.indexOf(pos.id);
-  let j = cols.indexOf(pos.col);
-  if (i < 0 || j < 0) return null;
-  if (sens === "colonne") {
-    j += pas;
-    if (j >= cols.length) {
-      j = 0;
-      i += 1;
-    } else if (j < 0) {
-      j = cols.length - 1;
-      i -= 1;
-    }
-  } else {
-    i += pas;
+// La grille : souris.
+ui.zone.addEventListener("mousedown", (e) => {
+  const td = e.target.closest("td.case");
+  if (!td || e.button !== 0) return;
+  if (etat.edition && !etat.edition.barre && td.contains(etat.edition.champ)) return;
+  e.preventDefault();
+  const r = Number(td.dataset.r);
+  const c = Number(td.dataset.c);
+  // Une formule en cours : un clic ajoute l'adresse de la case.
+  const ed = etat.edition;
+  if (ed && ed.champ.value.startsWith("=") && /[=(,+\-*/:]$/.test(ed.champ.value)) {
+    ed.champ.value += nomCase(r, c);
+    if (!ed.barre) ui.saisie.value = ed.champ.value;
+    ed.champ.focus();
+    return;
   }
-  if (i < 0 || i >= ordre.length) return null;
-  return { id: ordre[i], col: cols[j] };
-}
+  if (ed) validerEdition();
+  ui.zone.focus();
+  choisir(r, c, e.shiftKey);
+  etat.glisse = true;
+});
+ui.zone.addEventListener("mouseover", (e) => {
+  if (!etat.glisse) return;
+  const td = e.target.closest("td.case");
+  if (!td) return;
+  const r = Number(td.dataset.r);
+  const c = Number(td.dataset.c);
+  if (r === etat.fin.r && c === etat.fin.c) return;
+  etat.fin = { r, c };
+  peindreSelection();
+});
+document.addEventListener("mouseup", () => {
+  if (etat.glisse) {
+    etat.glisse = false;
+    direContexteBientot();
+  }
+});
+ui.zone.addEventListener("dblclick", (e) => {
+  const td = e.target.closest("td.case");
+  if (!td) return;
+  choisir(Number(td.dataset.r), Number(td.dataset.c));
+  commencerEdition();
+});
+// Plus bas : plus de lignes.
+ui.zone.addEventListener("scroll", () => {
+  const z = ui.zone;
+  if (etat.occupe || !etat.data) return;
+  const { lignes, cols } = dimensions();
+  if (z.scrollTop + z.clientHeight > z.scrollHeight - 300 && lignes < 2000) {
+    etat.lignesMin = lignes + 60;
+    charger();
+  } else if (z.scrollLeft + z.clientWidth > z.scrollWidth - 200 && cols < 200) {
+    etat.colsMin = cols + 6;
+    charger();
+  }
+});
 
-// Les flèches déplacent la cellule active ; Entrée (ou une lettre) l'édite ;
-// Suppr la vide ; Échap défait la sélection.
+// La barre de formule.
+ui.saisie.addEventListener("focus", () => {
+  if (!etat.data) return;
+  if (etat.edition && !etat.edition.barre) {
+    // On passe de la case à la barre : même texte, même édition.
+    const texte = etat.edition.champ.value;
+    finirEdition();
+    ui.saisie.value = texte;
+  }
+  if (!etat.edition) commencerEdition(null, true);
+});
+ui.saisie.addEventListener("keydown", (e) => {
+  if (!etat.edition) commencerEdition(null, true);
+  touchesEdition(e);
+});
+ui.saisie.addEventListener("blur", () => setTimeout(() => {
+  if (etat.edition && etat.edition.barre && document.activeElement !== ui.saisie) validerEdition();
+}, 0));
+
+// Le clavier, hors édition.
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+  const cible = e.target;
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && e.key.toLowerCase() === "n" && !e.shiftKey) {
     e.preventDefault();
     montrerCreer();
     return;
   }
-  const dansUnChamp = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName);
-  if (dansUnChamp || !etat.data) return;
-  if (e.key === "Escape") {
-    etat.actif = null;
-    etat.lignes.clear();
+  if (e.key === "Escape" && !ui.menu.classList.contains("cache")) {
     fermerMenu();
-    afficherTableau();
-    direContexte();
     return;
   }
-  if ((e.key === "Delete" || e.key === "Backspace") && etat.lignes.size) {
-    e.preventDefault();
-    supprimerLignes();
-    return;
-  }
-  const a = etat.actif;
-  if (!a) return;
-  const fleches = { ArrowDown: [1, "ligne"], ArrowUp: [-1, "ligne"], ArrowRight: [1, "colonne"], ArrowLeft: [-1, "colonne"] };
+  if (!etat.data || etat.edition) return;
+  if (cible && cible !== ui.zone && cible !== document.body && /INPUT|TEXTAREA|BUTTON/.test(cible.tagName)) return;
+  const { r, c } = etat.actif;
+  const f = etat.fin;
+  const fleches = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
   if (fleches[e.key]) {
     e.preventDefault();
-    const v = voisin(a, ...fleches[e.key]);
-    if (v) activer(v.id, v.col);
-    return;
-  }
-  const c = colonneDe(a.col);
-  if (e.key === "Enter" || e.key === "F2") {
+    const [dr, dc] = fleches[e.key];
+    if (e.shiftKey) choisir(f.r + dr, f.c + dc, true);
+    else choisir(r + dr, c + dc);
+  } else if (e.key === "Tab") {
     e.preventDefault();
-    if (c?.type === "bool") ecrireCellule(a.id, a.col, ligneDe(a.id)?.values[a.col] !== true);
-    else commencerEdition(a.id, a.col);
-  } else if (e.key === " " && c?.type === "bool") {
+    choisir(r, c + (e.shiftKey ? -1 : 1));
+  } else if (e.key === "Enter" || e.key === "F2") {
     e.preventDefault();
-    ecrireCellule(a.id, a.col, ligneDe(a.id)?.values[a.col] !== true);
+    commencerEdition();
   } else if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault();
-    ecrireCellule(a.id, a.col, null);
-  } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && c && c.type !== "bool" && c.type !== "select") {
-    // Taper sur une cellule commence à l'éditer avec ce caractère.
+    effacerSelection();
+  } else if (ctrl && e.key.toLowerCase() === "z") {
     e.preventDefault();
-    commencerEdition(a.id, a.col, e.key);
+    defaireDernier();
+  } else if (ctrl && e.key.toLowerCase() === "b") {
+    e.preventDefault();
+    basculer("b", "bold");
+  } else if (ctrl && e.key.toLowerCase() === "i") {
+    e.preventDefault();
+    basculer("i", "italic");
+  } else if (ctrl && e.key.toLowerCase() === "u") {
+    e.preventDefault();
+    basculer("u", "underline");
+  } else if (ctrl && e.key.toLowerCase() === "a") {
+    e.preventDefault();
+    const { lignes, cols } = dimensions();
+    choisirPlage({ r: 1, c: 1 }, { r: lignes, c: cols });
+  } else if (e.key.length === 1 && !ctrl && !e.altKey) {
+    // Taper remplace le contenu : la touche est passée tout de suite (sous
+    // Servo, le champ ne la recevrait pas).
+    e.preventDefault();
+    commencerEdition(e.key);
   }
 });
 
-// ---- Menus des colonnes ------------------------------------------------------------
+// Copier, couper, coller : du texte séparé par des tabulations (Excel, Sheets).
+function texteDeSelection(p, champ = "v") {
+  const lignes = [];
+  for (let r = p.r1; r <= p.r2; r++) {
+    const l = [];
+    for (let c = p.c1; c <= p.c2; c++) l.push(celluleEn(r, c)?.[champ] ?? "");
+    lignes.push(l.join("\t"));
+  }
+  return lignes.join("\n");
+}
+document.addEventListener("copy", (e) => {
+  if (!etat.data || etat.edition || (e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) return;
+  e.preventDefault();
+  e.clipboardData.setData("text/plain", texteDeSelection(plage()));
+});
+document.addEventListener("cut", (e) => {
+  if (!etat.data || etat.edition || (e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) return;
+  e.preventDefault();
+  e.clipboardData.setData("text/plain", texteDeSelection(plage()));
+  effacerSelection();
+});
+document.addEventListener("paste", (e) => {
+  if (!etat.data || etat.edition || (e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) return;
+  const texte = e.clipboardData?.getData("text/plain");
+  if (!texte) return;
+  e.preventDefault();
+  const rows = texte.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+  if (rows.length * Math.max(...rows.map((l) => l.length)) > 10000) {
+    message("Paste at most 10,000 cells at once.", true);
+    return;
+  }
+  const p = plage();
+  ecrire(p.r1, p.c1, rows);
+});
+
+// ---- Barre d'outils, menus ---------------------------------------------------------
 
 function fermerMenu() {
   ui.menu.classList.add("cache");
@@ -888,151 +1212,248 @@ function fermerMenu() {
 
 function ouvrirMenu(ancre, remplir) {
   ui.menu.textContent = "";
+  ui.menu.className = "menu";
   remplir(ui.menu);
   ui.menu.classList.remove("cache");
-  const r = ancre.getBoundingClientRect();
-  const largeur = ui.menu.offsetWidth || 240;
-  ui.menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - largeur - 8))}px`;
-  ui.menu.style.top = `${r.bottom + 4}px`;
+  const b = ancre.getBoundingClientRect();
+  const m = ui.menu.getBoundingClientRect();
+  ui.menu.style.left = `${Math.max(8, Math.min(b.left, window.innerWidth - m.width - 8))}px`;
+  const bas = b.bottom + 4;
+  ui.menu.style.top = `${bas + m.height > window.innerHeight - 8 ? Math.max(8, b.top - m.height - 4) : bas}px`;
 }
 
-function article(menu, texte, action, classe = "") {
-  const b = el("button", `article ${classe}`, texte);
+function article(menu, texte, action, classe = "", indice = "") {
+  const b = el("button", `article ${classe}`);
   b.type = "button";
-  b.addEventListener("click", action);
+  b.appendChild(el("span", "", texte));
+  if (indice) b.appendChild(el("span", "indice", indice));
+  b.addEventListener("click", () => {
+    fermerMenu();
+    action();
+  });
   menu.appendChild(b);
-  return b;
+}
+const trait = (menu) => menu.appendChild(el("div", "menu-trait"));
+const titreMenu = (menu, t) => menu.appendChild(el("div", "menu-titre", t));
+
+function structure(edit) {
+  if (enCsv() && /Sheet$/.test(edit.kind)) {
+    message("A .csv holds one sheet: use “Save as workbook”.", true);
+    return;
+  }
+  enregistrer([edit]);
 }
 
 function menuColonne(c, ancre) {
+  const p = plage();
+  const [a, b] = p.r1 === 1 && p.c1 <= c && c <= p.c2 ? [p.c1, p.c2] : [c, c];
+  const n = b - a + 1;
+  const nom = a === b ? lettre(a) : `${lettre(a)}:${lettre(b)}`;
   ouvrirMenu(ancre, (menu) => {
-    menu.appendChild(el("div", "menu-titre", `${typeDe(c.type)[1]}${c.options?.length ? ` · ${c.options.join(", ")}` : ""}`));
-    article(menu, "Sort ascending", () => trier(c.name, 1));
-    article(menu, "Sort descending", () => trier(c.name, -1));
-    if (etat.tri) article(menu, "Original order", () => trier(null));
-    menu.appendChild(el("div", "menu-trait"));
-    // Renommer : un champ dans le menu.
-    const f = el("form", "menu-champ");
-    const champ = el("input", "hb-input");
-    champ.value = c.name;
-    champ.setAttribute("autocomplete", "off");
-    f.appendChild(champ);
-    f.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const to = champ.value.trim();
-      fermerMenu();
-      if (to && to !== c.name) {
-        if (etat.tri?.col === c.name) etat.tri.col = to;
-        await enregistrer([{ op: "rename_column", name: c.name, to }]);
-      }
-    });
-    menu.appendChild(el("div", "menu-titre", "Rename"));
-    menu.appendChild(f);
-    menu.appendChild(el("div", "menu-trait"));
-    article(menu, "Add a column after", () => menuNouvelleColonne(ancre, c.name));
-    if (etat.data.columns.length > 1) {
-      let arme = false;
-      const sup = article(
-        menu,
-        "Delete column",
-        async () => {
-          if (!arme) {
-            arme = true;
-            sup.textContent = `Delete “${c.name}” and its values?`;
-            return;
-          }
-          fermerMenu();
-          if (etat.tri?.col === c.name) etat.tri = null;
-          await enregistrer([{ op: "delete_column", name: c.name }]);
-        },
-        "danger",
-      );
+    titreMenu(menu, `Column${n > 1 ? "s" : ""} ${nom}`);
+    article(menu, `Insert ${n} left`, () =>
+      structure({ kind: "insertColumns", sheet: etat.feuille, besideColumn: lettre(a), side: "left", count: n }));
+    article(menu, `Insert ${n} right`, () =>
+      structure({ kind: "insertColumns", sheet: etat.feuille, besideColumn: lettre(b), side: "right", count: n }));
+    trait(menu);
+    for (const [t, w] of [["Narrow", 60], ["Normal", LARGEUR], ["Wide", 160], ["Extra wide", 260]]) {
+      article(menu, `Width: ${t}`, () =>
+        structure({ kind: "setColumnWidths", sheet: etat.feuille, columns: `${lettre(a)}:${lettre(b)}`, widthInPixels: w }));
+    }
+    trait(menu);
+    article(menu, `Freeze up to ${lettre(b)}`, () =>
+      structure({ kind: "setSheetSettings", sheet: etat.feuille, lastFrozenColumn: b }));
+    trait(menu);
+    article(menu, `Delete column${n > 1 ? "s" : ""} ${nom}`, () =>
+      structure({ kind: "deleteColumns", sheet: etat.feuille, columns: `${lettre(a)}:${lettre(b)}` }), "danger");
+  });
+}
+
+function menuLigne(r, ancre) {
+  const p = plage();
+  const [a, b] = p.c1 === 1 && p.r1 <= r && r <= p.r2 ? [p.r1, p.r2] : [r, r];
+  const n = b - a + 1;
+  const nom = a === b ? `${a}` : `${a}:${b}`;
+  ouvrirMenu(ancre, (menu) => {
+    titreMenu(menu, `Row${n > 1 ? "s" : ""} ${nom}`);
+    article(menu, `Insert ${n} above`, () =>
+      structure({ kind: "insertRows", sheet: etat.feuille, besideRow: a, side: "above", count: n }));
+    article(menu, `Insert ${n} below`, () =>
+      structure({ kind: "insertRows", sheet: etat.feuille, besideRow: b, side: "below", count: n }));
+    trait(menu);
+    article(menu, `Freeze up to row ${b}`, () =>
+      structure({ kind: "setSheetSettings", sheet: etat.feuille, lastFrozenRow: b }));
+    trait(menu);
+    article(menu, `Delete row${n > 1 ? "s" : ""} ${nom}`, () =>
+      structure({ kind: "deleteRows", sheet: etat.feuille, rows: `${a}:${b}` }), "danger");
+  });
+}
+
+function menuFeuille(nom, ancre) {
+  ouvrirMenu(ancre, (menu) => {
+    titreMenu(menu, nom);
+    article(menu, "Rename", () => renommerFeuille(nom, ancre));
+    if (etat.data.sheets.length > 1) {
+      trait(menu);
+      article(menu, "Delete sheet", () => supprimerFeuille(nom), "danger");
     }
   });
 }
 
-function trier(col, sens) {
-  etat.tri = col ? { col, sens } : null;
-  fermerMenu();
-  afficherTableau();
+let feuilleArmee = { nom: null, t: 0 };
+function supprimerFeuille(nom) {
+  // Deux fois : pas de boîte de dialogue sous Servo.
+  if (feuilleArmee.nom !== nom || Date.now() - feuilleArmee.t > 5000) {
+    feuilleArmee = { nom, t: Date.now() };
+    message(`Delete “${nom}” and its cells? Choose Delete sheet again to confirm.`);
+    return;
+  }
+  feuilleArmee = { nom: null, t: 0 };
+  const reste = etat.data.sheets.find((x) => x !== nom);
+  etat.feuille = reste;
+  enregistrer([{ kind: "deleteSheet", sheet: nom }]);
 }
 
-function menuNouvelleColonne(ancre, apres) {
-  ouvrirMenu(ancre, (menu) => {
-    const f = el("form", "menu-champ colonne-neuve");
-    menu.appendChild(el("div", "menu-titre", "New column"));
-    const nom = el("input", "hb-input");
-    nom.placeholder = "Name";
-    nom.setAttribute("autocomplete", "off");
-    const type = el("select", "hb-input");
-    for (const [v, t] of TYPES) {
-      const o = el("option", null, t);
-      o.value = v;
-      type.appendChild(o);
-    }
-    const options = el("input", "hb-input cache");
-    options.placeholder = "Choices, separated by commas";
-    options.setAttribute("autocomplete", "off");
-    type.addEventListener("change", () => options.classList.toggle("cache", type.value !== "select"));
-    const ok = el("button", "hb-btn primary", "Add");
-    ok.type = "submit";
-    f.append(nom, type, options, ok);
-    f.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const name = nom.value.trim();
-      if (!name) return nom.focus();
-      const column = { name, type: type.value };
-      if (type.value === "select") {
-        column.options = [...new Set(options.value.split(",").map((x) => x.trim()).filter(Boolean))];
-        if (!column.options.length) return options.focus();
+function renommerFeuille(nom, onglet) {
+  if (enCsv()) return;
+  const champ = el("input", "onglet-champ");
+  champ.value = nom;
+  onglet.replaceWith(champ);
+  champ.focus();
+  champ.select();
+  let fini = false;
+  const finir = async (garderNom) => {
+    if (fini) return;
+    fini = true;
+    const neuf = champ.value.trim();
+    if (garderNom && neuf && neuf !== nom) {
+      const ok = await enregistrer([{ kind: "renameSheet", sheet: nom, name: neuf }]);
+      if (ok && etat.feuille === nom) {
+        etat.feuille = neuf;
+        garder(REGLAGES.feuille(etat.courante), neuf);
+        await charger();
       }
-      fermerMenu();
-      const edit = { op: "add_column", column };
-      if (apres) edit.after = apres;
-      await enregistrer([edit]);
-    });
-    menu.appendChild(f);
-    setTimeout(() => nom.focus(), 0);
+    }
+    dessinerOnglets();
+  };
+  champ.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finir(true);
+    if (e.key === "Escape") finir(false);
+  });
+  champ.addEventListener("blur", () => finir(true));
+}
+
+async function ajouterFeuille() {
+  if (!etat.data || enCsv()) return;
+  let n = etat.data.sheets.length + 1;
+  const pris = new Set(etat.data.sheets.map((x) => x.toLowerCase()));
+  while (pris.has(`sheet${n}`)) n++;
+  const nom = `Sheet${n}`;
+  const ok = await enregistrer([{ kind: "addSheet", name: nom }]);
+  if (ok) await changerDeFeuille(nom);
+}
+
+function menuCouleurs(ancre, liste, cle) {
+  ouvrirMenu(ancre, (menu) => {
+    menu.classList.add("etroit");
+    const grille = el("div", "pastilles");
+    for (const [hex, nom] of liste) {
+      const b = el("button", `pastille${hex ? "" : " aucune"}`);
+      b.type = "button";
+      b.title = nom;
+      if (hex) b.style.background = hex;
+      b.addEventListener("click", () => {
+        fermerMenu();
+        formater({ [cle]: hex });
+      });
+      grille.appendChild(b);
+    }
+    menu.appendChild(grille);
   });
 }
+
+function menuFormat(ancre) {
+  ouvrirMenu(ancre, (menu) => {
+    for (const [fmt, nom, exemple] of FORMATS) {
+      article(menu, nom, () => formater({ numberFormat: fmt }), "", exemple);
+    }
+  });
+}
+
+function menuFiger(ancre) {
+  const { r, c } = etat.actif;
+  const d = etat.data;
+  ouvrirMenu(ancre, (menu) => {
+    titreMenu(menu, "Rows");
+    for (const [t, n] of [["No rows", 0], ["1 row", 1], ["2 rows", 2], [`Up to row ${r}`, r]]) {
+      article(menu, t, () => structure({ kind: "setSheetSettings", sheet: etat.feuille, lastFrozenRow: n }),
+        d.frozenRows === n ? "coche" : "");
+    }
+    trait(menu);
+    titreMenu(menu, "Columns");
+    for (const [t, n] of [["No columns", 0], ["1 column", 1], [`Up to ${lettre(c)}`, c]]) {
+      article(menu, t, () => structure({ kind: "setSheetSettings", sheet: etat.feuille, lastFrozenColumn: n }),
+        d.frozenColumns === n ? "coche" : "");
+    }
+  });
+}
+
+ui.outils.addEventListener("mousedown", (e) => e.preventDefault());
+ui.outils.addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b || !etat.data) return;
+  if (b.dataset.f) {
+    const cle = { bold: "b", italic: "i", underline: "u", strike: "x", wrap: "wrap" }[b.dataset.f];
+    basculer(cle, b.dataset.f);
+  } else if (b.dataset.h) {
+    const s = styleDe(celluleEn(etat.actif.r, etat.actif.c));
+    formater({ horizontal: s.h === b.dataset.h ? "general" : b.dataset.h });
+  } else if (b.dataset.fmt) {
+    formater({ numberFormat: b.dataset.fmt });
+  } else if (b.dataset.menu === "couleur") {
+    menuCouleurs(b, COULEURS, "textColor");
+  } else if (b.dataset.menu === "fond") {
+    menuCouleurs(b, FONDS, "fillColor");
+  } else if (b.dataset.menu === "format") {
+    menuFormat(b);
+  } else if (b.dataset.menu === "figer") {
+    menuFiger(b);
+  }
+});
 
 document.addEventListener("mousedown", (e) => {
-  if (!ui.menu.classList.contains("cache") && !ui.menu.contains(e.target) && !e.target.closest(".entete-col")) {
-    fermerMenu();
-  }
+  if (ui.menu.classList.contains("cache") || ui.menu.contains(e.target)) return;
+  if (e.target.closest("th, .outil, .onglet")) return;
+  fermerMenu();
 });
 
 // ---- Ce que l'utilisateur regarde, pour Hubio ----------------------------------------
 //
-// Le tableau ouvert, et la cellule active ou les lignes choisies : Hubio,
-// ouvert par-dessus (Super+K), les montre en pastille et les joint à la
-// demande. Dit au cœur quand ça change.
+// Le classeur ouvert, sa feuille et la plage choisie (avec ses valeurs) :
+// Hubio, ouvert par-dessus (Super+K), les montre en pastille et les joint à
+// la demande. Dit au cœur quand ça change.
 
 let contexteDit = "";
 
-/** Les lignes choisies (ou la cellule active), en texte. */
 function selectionCourante() {
-  // Du texte sélectionné à la souris dans la grille, d'abord.
-  const sel = window.getSelection ? window.getSelection() : null;
-  if (sel && !sel.isCollapsed && sel.anchorNode && ui.zone.contains(sel.anchorNode)) {
-    return sel.toString();
-  }
   if (!etat.data) return "";
-  const cols = etat.data.columns;
-  const dire = (r, n) => `Row ${n}: ` + cols.map((c) => `${c.name}: ${texteDe(r.values[c.name])}`).join(" · ");
-  const rang = (id) => etat.data.rows.findIndex((r) => r.id === id) + 1;
-  if (etat.lignes.size) {
-    return etat.data.rows
-      .filter((r) => etat.lignes.has(r.id))
-      .map((r) => dire(r, rang(r.id)))
-      .join("\n");
+  const p = plage();
+  const { lignes, cols } = dimensions();
+  const q = { r1: p.r1, c1: p.c1, r2: Math.min(p.r2, lignes), c2: Math.min(p.c2, cols) };
+  const ou = `${etat.feuille}!${texteDePlage(p)}`;
+  if (q.r1 === q.r2 && q.c1 === q.c2) {
+    const cel = celluleEn(q.r1, q.c1);
+    if (!cel?.in) return `${ou} (empty)`;
+    return cel.in.startsWith("=") ? `${ou} = ${cel.v}  (formula ${cel.in})` : `${ou}: ${cel.v}`;
   }
-  if (etat.actif) {
-    const r = ligneDe(etat.actif.id);
-    if (!r) return "";
-    return `${etat.actif.col}: ${texteDe(r.values[etat.actif.col])}\n(${dire(r, rang(r.id))})`;
+  // Une colonne ou une ligne entière : seulement la partie remplie.
+  const rempli = lirePlage(etat.data.filledRange);
+  if (rempli) {
+    q.r2 = Math.min(q.r2, rempli.r2);
+    q.c2 = Math.min(q.c2, rempli.c2);
   }
-  return "";
+  if (q.r2 < q.r1 || q.c2 < q.c1) return `${ou} (empty)`;
+  return `${ou}, from ${nomCase(q.r1, q.c1)}, tab-separated:\n${texteDeSelection(q)}`;
 }
 
 function direContexte() {
@@ -1054,17 +1475,15 @@ function direContexte() {
 }
 
 let contexteMinuteur = 0;
-const direContexteBientot = () => {
+function direContexteBientot() {
   clearTimeout(contexteMinuteur);
-  contexteMinuteur = setTimeout(direContexte, 60);
-};
-document.addEventListener("selectionchange", direContexteBientot);
-document.addEventListener("mouseup", direContexteBientot);
+  contexteMinuteur = setTimeout(direContexte, 120);
+}
 window.addEventListener("focus", () => {
   contexteDit = "";
   direContexte();
 });
-setInterval(direContexte, 1000);
+setInterval(direContexte, 1500);
 
 // ---- Démarrage -------------------------------------------------------------------
 
@@ -1103,14 +1522,14 @@ ui.nom.addEventListener("blur", () => setTimeout(() => ui.creer.classList.add("c
 ui.filtre.addEventListener("input", afficherListe);
 ui.filtre.addEventListener("focus", () => ui.filtre.parentElement.classList.add("focus"));
 ui.filtre.addEventListener("blur", () => ui.filtre.parentElement.classList.remove("focus"));
-ui.filtreLignes.addEventListener("input", () => afficherTableau());
 ui.corbeille.addEventListener("click", mettreALaCorbeille);
-ui.supprimerLignes.addEventListener("click", supprimerLignes);
+ui.enClasseur.addEventListener("click", enClasseur);
+ui.ajoutFeuille.addEventListener("click", ajouterFeuille);
 
 if (SEULE) document.body.classList.add("seule");
 if (HUB) document.body.classList.add("dans-un-hub");
 afficherListe();
-afficherTableau();
+afficherClasseur();
 boucle();
 direBoite();
 window.addEventListener("resize", direBoite);

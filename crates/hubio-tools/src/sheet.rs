@@ -861,7 +861,7 @@ impl Tool for SheetRead {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Edit {
-    /// Writes a rectangle of cells from topLeft: each value a number, true/false, text as typed ("50%", "2026-03-15", "'02139" for text), a formula ("=SUM(B2:B9)"), or null to clear.
+    /// Writes a rectangle of cells from topLeft: each value a number, true/false, text as typed ("50%", "2026-03-15", "'02139" for text), a formula ("=SUM(B2:B9)"), or null to clear. A shorter row leaves the cells after it as they are.
     #[serde(rename_all = "camelCase")]
     WriteCells {
         sheet: String,
@@ -1091,10 +1091,8 @@ fn apply(book: &mut Book, e: &Edit, written: &mut usize) -> Result<(), String> {
         } => {
             let i = sheet(book, s)?;
             let (r0, c0) = cell(top_left).map_err(|e| e.to_string())?;
-            let width = rows.first().map_or(0, Vec::len);
-            if rows.iter().any(|r| r.len() != width) {
-                return Err("every row of `rows` has the same length".into());
-            }
+            // Une ligne plus courte laisse les cellules d'après comme elles sont.
+            let width = rows.iter().map(Vec::len).max().unwrap_or(0);
             if i64::from(r0) + rows.len() as i64 - 1 > i64::from(LAST_ROW)
                 || i64::from(c0) + width as i64 - 1 > i64::from(LAST_COLUMN)
             {
@@ -1613,6 +1611,10 @@ impl Tool for SheetView {
                     Ok(CellType::ErrorValue) => "e",
                     _ => "s",
                 });
+                // Le nombre lui-même (pour la somme d'une sélection).
+                if let Ok(CellValue::Number(n)) = model.get_cell_value_by_index(i, r, c) {
+                    v["n"] = json!(n);
+                }
             }
             if !look.is_empty() {
                 let key = Value::Object(look.clone()).to_string();

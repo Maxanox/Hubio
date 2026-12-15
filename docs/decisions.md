@@ -674,6 +674,16 @@ avant le prototype ».
     `table_edit`), gardées comme `doc_edit` (« l'utilisateur gagne ») ;
     l'app Tables édite une cellule à la fois et montre ce qu'un agent a
     changé. Voir `docs/tables.md`.
+53. **Tables devient un tableur (IronCalc, .xlsx).** Demande de Maxence
+    (15 décembre 2026) : « comme le Sheets de Claude ». Un tableau est un
+    classeur `.xlsx` (feuilles, cellules A1, formules à la Excel, mise en
+    forme), calculé par le cœur avec IronCalc (Rust). Les agents
+    l'écrivent par éditions gardées par la révision lue (`sheet_create`,
+    `sheet_read`, `sheet_edit`, comme Claude Sheets), défaisables ; l'app
+    est une grille avec barre de formule, onglets et barre d'outils, et
+    marque cellule par cellule ce qu'un agent a changé. Remplace les
+    `table_*` de la décision 52 ; un `.csv` s'ouvre encore, en valeurs.
+    Voir `docs/tables.md`.
 
 ## Choix faits en posant le squelette
 

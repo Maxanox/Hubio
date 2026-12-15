@@ -399,8 +399,11 @@ impl Core {
             })
         };
         let files = &self.broker.app_registry;
+        // Les outils des classeurs (sheet_*) servent l'app Tables : leurs
+        // schémas, longs, feraient déborder le catalogue.
         let mut tools: Vec<Value> = files
             .names()
+            .filter(|n| !n.starts_with("sheet_"))
             .filter_map(|n| files.get(n))
             .map(|t| {
                 let (kind, actions) = t.needs();
