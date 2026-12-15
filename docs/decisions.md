@@ -659,6 +659,12 @@ avant le prototype ».
     de ce que la tâche a lu : elle ne remplace ni ne supprime un bloc
     qu'elle n'a pas lu tel qu'il est maintenant. Code :
     `crates/hubio-tools/src/doc_store.rs`.
+51. **Notes devient Docs.** Demande de Maxence (15 décembre 2026). L'app
+    garde son identifiant et son dossier ; elle montre le document bloc par
+    bloc, édite un bloc sur place et n'écrit que lui (`doc_save`, gardé par
+    l'empreinte du bloc), surligne ce qu'un agent a écrit depuis la dernière
+    visite, anime les sections « en attente » qu'un agent écrit (`doc_edit`
+    op `pending`). Voir `docs/documents.md`.
 
 ## Choix faits en posant le squelette
 

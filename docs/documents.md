@@ -108,11 +108,37 @@ date ») et l'agent Notes de dossier (il met à jour sa note au lieu d'en
 écrire une deuxième). Un agent les voit s'il déclare des droits de
 fichiers en lecture ou en écriture et les nomme dans `[agent] tools`.
 
+## L'app Docs (l'ancienne Notes, lot 2)
+
+`components/org.hubio.notes` s'appelle maintenant **Docs** (même
+identifiant, même dossier `~/Documents/Notes`, pour ne rien casser des
+hubs ni des réglages). Elle montre un document bloc par bloc :
+
+- **un clic sur un bloc l'édite sur place** (Ctrl+Entrée ou quitter le
+  champ enregistre, Échap annule, un bloc vidé disparaît) ; « + Write
+  more » ajoute à la fin ; cocher une case ne change que son bloc. L'app
+  écrit avec `doc_save` (ci-dessous) : seul ce bloc change, et si un agent
+  l'a changé entre-temps, rien n'est écrasé (l'app montre ce qui est là) ;
+- **ce qu'un agent a écrit depuis la dernière visite est surligné**, avec
+  un bandeau « An agent changed N blocks… · Mark as seen » (la version vue
+  est gardée par l'app, `seen-rev/<chemin>`) ;
+- **une section « en attente »** s'anime (« Hubio is writing: … ») tant
+  que l'agent l'écrit ; l'app relit alors toutes les secondes ;
+- « Source » édite tout le Markdown d'un coup, comme avant (`fs_save` ;
+  la base le rapproche ensuite, version `outside`).
+
+Outils des apps (dans `Registry::for_apps`, pas pour les agents) :
+
+| Outil | Ce qu'il fait | Droit |
+|---|---|---|
+| `doc_blocks` | les blocs : `id`, `kind`, `markdown`, `base` (empreinte), `rev` et `by` (`import`, `agent` + `task`, `user`, `outside`), `pending` pour une section en attente | lire le chemin |
+| `doc_save` | `replace` / `delete` (avec `base`) et `insert`, tout ou rien, version `user` | lire et écrire le chemin |
+
+Pour les agents, `doc_edit` gagne l'opération `pending` (`after`,
+`before` ou `at`, et `intent`) : elle pose `<!-- hubio:pending intention -->`
+que l'agent remplace ensuite par la section.
+
 ## Suite
 
-L'app Docs (lot 2) : un éditeur qui écrit par blocs dans la base,
-sections « en attente » que l'agent remplit sous les yeux de
-l'utilisateur, changements des agents surlignés (chaque bloc sait dans
-quelle version il a changé), historique des versions. Puis commentaires
-adressés à Hubio, accrochés aux identifiants. Les outils gardent la même
-forme.
+L'historique des versions dans Docs (et défaire par la base), puis les
+commentaires adressés à Hubio, accrochés aux identifiants.

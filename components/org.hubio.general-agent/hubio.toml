@@ -8,7 +8,7 @@
 # « demander », ou un accord du hub) et ne rend pas la tâche privée.
 id = "org.hubio.general-agent"
 name = "General agent"
-version = "0.6.0"
+version = "0.7.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [

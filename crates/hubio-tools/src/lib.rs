@@ -377,6 +377,9 @@ impl Registry {
             registry.add(tool);
         }
         registry.add(Arc::new(fs::FsSave));
+        for tool in doc::app_tools() {
+            registry.add(tool);
+        }
         registry
     }
 

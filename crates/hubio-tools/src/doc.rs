@@ -782,6 +782,45 @@ enum Edit {
         #[serde(rename = "with")]
         with_text: String,
     },
+    /// Put a placeholder where you will write a long section (after,
+    /// before or at, like insert): the user sees "Hubio is writing: <intent>"
+    /// there while you work. Then replace it (its id is in `written`) with
+    /// the section.
+    Pending {
+        #[serde(default)]
+        after: Option<String>,
+        #[serde(default)]
+        before: Option<String>,
+        #[serde(default)]
+        at: Option<String>,
+        intent: String,
+    },
+}
+
+/// Le début d'un bloc « en attente » : `<!-- hubio:pending intention -->`.
+pub const PENDING: &str = "<!-- hubio:pending ";
+
+/// Le bloc « en attente » d'une intention (une ligne, sans `--`).
+fn pending_markdown(intent: &str) -> Result<String, ToolError> {
+    let clean: String = intent
+        .replace("--", "-")
+        .replace(['\n', '\r', '<', '>'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let clean: String = clean.chars().take(120).collect();
+    if clean.is_empty() {
+        return Err(ToolError::Invalid("pending: intent is empty".into()));
+    }
+    Ok(format!("{PENDING}{clean} -->"))
+}
+
+/// L'intention d'un bloc « en attente », s'il en est un.
+pub fn pending_intent(raw: &str) -> Option<&str> {
+    raw.trim()
+        .strip_prefix(PENDING)?
+        .strip_suffix("-->")
+        .map(str::trim)
 }
 
 /// Modifie un document par opérations, tout ou rien.
@@ -914,6 +953,20 @@ fn apply(doc: &mut Doc, ids: &[String], edit: &Edit, stable: bool) -> Result<(),
                 }
             }
         }
+        Edit::Pending {
+            after,
+            before,
+            at,
+            intent,
+        } => {
+            let insert = Edit::Insert {
+                after: after.clone(),
+                before: before.clone(),
+                at: at.clone(),
+                markdown: pending_markdown(intent)?,
+            };
+            return apply(doc, ids, &insert, stable);
+        }
         Edit::ReplaceText { find, with_text } => {
             if find.is_empty() {
                 return Err(ToolError::Invalid("replace_text: find is empty".into()));
@@ -1042,12 +1095,33 @@ fn targets(edit: &Edit) -> Option<&str> {
 
 fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRun, ToolError> {
     let a: EditArgs = parse(args)?;
-    let path = HomePath::parse(&a.path)?;
+    edit_doc(ctx, &a.path, &a.edits, Mode::Agent(task))
+}
+
+/// Qui écrit : l'agent d'une tâche (garde : ce que la tâche a lu), ou une
+/// app pour l'utilisateur (garde : l'empreinte de chaque bloc tel que l'app
+/// l'a montré, `base`).
+enum Mode {
+    Agent(Option<u64>),
+    App(std::collections::BTreeMap<String, String>),
+}
+
+fn edit_doc(
+    ctx: &ToolContext,
+    path: &str,
+    edits: &[Edit],
+    mode: Mode,
+) -> Result<ToolRun, ToolError> {
+    let task = match &mode {
+        Mode::Agent(t) => *t,
+        Mode::App(_) => None,
+    };
+    let path = HomePath::parse(path)?;
     check_path(&path)?;
-    if a.edits.is_empty() {
+    if edits.is_empty() {
         return Err(ToolError::Invalid("edits is empty".into()));
     }
-    if a.edits.len() > MAX_EDITS {
+    if edits.len() > MAX_EDITS {
         return Err(ToolError::Invalid(format!(
             "at most {MAX_EDITS} edits per call"
         )));
@@ -1064,13 +1138,14 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
     // L'utilisateur gagne : un bloc que la tâche n'a pas lu tel qu'il est
     // maintenant n'est ni remplacé ni supprimé.
     let seen = match (ctx.docs(), task) {
+        _ if let Mode::App(bases) = &mode => Some(bases.clone()),
         (Some(store), Some(t)) if stable => Some(store.seen(t, &tilde).unwrap_or_default()),
         // Sans tâche, rien n'a été lu : ni remplacement ni suppression.
         (Some(_), None) if stable => Some(Default::default()),
         _ => None,
     };
     if let Some(seen) = &seen {
-        for (n, edit) in a.edits.iter().enumerate() {
+        for (n, edit) in edits.iter().enumerate() {
             let Some(id) = targets(edit) else { continue };
             let Some(block) = doc.blocks.iter().find(|b| b.id == id) else {
                 continue; // `slot` le dira.
@@ -1101,7 +1176,7 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
     for (i, b) in doc.blocks.iter_mut().enumerate() {
         b.orig = Some(i);
     }
-    for (n, edit) in a.edits.iter().enumerate() {
+    for (n, edit) in edits.iter().enumerate() {
         apply(&mut doc, &ids, edit, stable).map_err(|e| match e {
             ToolError::Invalid(m) => ToolError::Invalid(format!("edit {n}: {m}")),
             other => other,
@@ -1145,7 +1220,12 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
             "the document changed while editing: read it again and redo the edit".into(),
         ));
     }
-    let before_hash = keep(ctx, &before)?;
+    // La version d'avant, pour défaire : seulement pour un agent (une app
+    // défait elle-même ; la base garde ses versions).
+    let before_hash = match &mode {
+        Mode::Agent(_) => Some(keep(ctx, &before)?),
+        Mode::App(_) => None,
+    };
     replace_file(ctx, &path, &after)?;
     // Les identifiants du texte écrit : ceux des blocs tels que les
     // opérations les ont laissés, rapprochés du texte relu.
@@ -1165,7 +1245,10 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
             .iter()
             .map(|b| (b.raw.as_str(), b.sep.as_str()))
             .collect();
-        let author = crate::doc_store::Author::Task(task.unwrap_or_default());
+        let author = match &mode {
+            Mode::App(_) => crate::doc_store::Author::User,
+            Mode::Agent(t) => crate::doc_store::Author::Task(t.unwrap_or_default()),
+        };
         match store.commit(&tilde, &lf, &reparsed.lead, &pairs, kept, author) {
             Ok(ids) => reparsed.assign(ids),
             // Le fichier est écrit : la prochaine lecture le rapprochera.
@@ -1181,9 +1264,9 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
                     "rev": &digest(&after)[..8],
                     "note": "written, but the block ids could not be saved: read the document again before other edits",
                 }));
-                done.undo = Some(UndoEntry::Revert {
+                done.undo = before_hash.map(|before| UndoEntry::Revert {
                     path: path.tilde(),
-                    before: before_hash,
+                    before,
                     after: digest(&after),
                 });
                 return Ok(done);
@@ -1208,7 +1291,7 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
         .filter(|b| stable && b.id.is_empty())
         .map(|b| b.raw.trim_end())
         .collect();
-    if let (Some(store), Some(t), Some(seen)) = (ctx.docs(), task, &seen) {
+    if let (Some(store), Some(t), Some(seen), true) = (ctx.docs(), task, &seen, stable) {
         let mut known = std::collections::BTreeMap::new();
         for b in &new.blocks {
             let d = crate::doc_store::block_digest(&b.raw);
@@ -1239,12 +1322,191 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
         "blocks": new.blocks.len(),
         "written": written,
     }));
-    done.undo = Some(UndoEntry::Revert {
+    done.undo = before_hash.map(|before| UndoEntry::Revert {
         path: path.tilde(),
-        before: before_hash,
+        before,
         after: digest(&after),
     });
     Ok(done)
+}
+
+// ---- Pour les apps : doc_blocks et doc_save ---------------------------------
+
+pub const BLOCKS_TOOL: &str = "doc_blocks";
+pub const SAVE_TOOL: &str = "doc_save";
+
+/// Les outils de documents des apps (Docs) : lire les blocs avec qui les a
+/// changés, écrire par blocs pour l'utilisateur.
+pub(crate) fn app_tools() -> Vec<Arc<dyn Tool>> {
+    vec![Arc::new(DocBlocks), Arc::new(DocSave)]
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BlocksArgs {
+    path: String,
+}
+
+struct DocBlocks;
+
+impl Tool for DocBlocks {
+    fn name(&self) -> &'static str {
+        BLOCKS_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "For apps: the document's blocks with their stable ids, Markdown, fingerprint (base for doc_save), and who changed each last."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<BlocksArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["read"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: BlocksArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.path)?.capability("read")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: BlocksArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        check_path(&path)?;
+        let tilde = path.tilde();
+        let held = ctx.docs().map(|s| s.hold(&tilde));
+        let work = normalize(&load(ctx, &path)?);
+        let mut doc = Doc::parse(&work);
+        let stable = sync_ids(ctx, &path, &work, &mut doc)?;
+        // Qui a changé chaque bloc en dernier (sans base : on ne sait pas),
+        // lu sous la même réserve que les blocs.
+        let by = match (ctx.docs(), stable) {
+            (Some(store), true) => store.blocks(&tilde).map_err(store_error)?,
+            _ => None,
+        };
+        drop(held);
+        let rev = by.as_ref().map_or(0, |(rev, _)| *rev);
+        let blocks: Vec<Value> = doc
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                let mut v = json!({
+                    "id": b.id,
+                    "kind": b.kind.name(),
+                    "markdown": b.raw.trim_end(),
+                    "base": crate::doc_store::block_digest(&b.raw),
+                });
+                if let Some(stored) = by.as_ref().and_then(|(_, list)| list.get(i))
+                    && stored.id == b.id
+                {
+                    v["rev"] = json!(stored.rev);
+                    v["by"] = json!(stored.author);
+                    if let Some(t) = stored.task {
+                        v["task"] = json!(t);
+                    }
+                }
+                if let Some(intent) = pending_intent(&b.raw) {
+                    v["pending"] = json!(intent);
+                }
+                v
+            })
+            .collect();
+        Ok(ok(
+            json!({"path": tilde, "rev": rev, "stable": stable, "blocks": blocks}),
+        ))
+    }
+}
+
+/// Une opération d'une app : comme `doc_edit`, avec l'empreinte (`base`)
+/// du bloc tel que l'app l'a montré, pour ne pas écraser un changement
+/// arrivé entre-temps (un agent, une autre fenêtre).
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum AppEdit {
+    Replace {
+        id: String,
+        base: String,
+        markdown: String,
+    },
+    Insert {
+        #[serde(default)]
+        after: Option<String>,
+        #[serde(default)]
+        before: Option<String>,
+        #[serde(default)]
+        at: Option<String>,
+        markdown: String,
+    },
+    Delete {
+        id: String,
+        base: String,
+    },
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SaveArgs {
+    path: String,
+    edits: Vec<AppEdit>,
+}
+
+struct DocSave;
+
+impl Tool for DocSave {
+    fn name(&self) -> &'static str {
+        SAVE_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "For apps: edits a document by blocks for the user (replace, insert, delete), each replaced or deleted block guarded by its fingerprint from doc_blocks."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<SaveArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["read", "write"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: SaveArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        Ok(vec![path.capability("read")?, path.capability("write")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: SaveArgs = parse(args)?;
+        let mut bases = std::collections::BTreeMap::new();
+        let edits: Vec<Edit> = a
+            .edits
+            .into_iter()
+            .map(|e| match e {
+                AppEdit::Replace { id, base, markdown } => {
+                    bases.insert(id.clone(), base);
+                    Edit::Replace { id, markdown }
+                }
+                AppEdit::Insert {
+                    after,
+                    before,
+                    at,
+                    markdown,
+                } => Edit::Insert {
+                    after,
+                    before,
+                    at,
+                    markdown,
+                },
+                AppEdit::Delete { id, base } => {
+                    bases.insert(id.clone(), base);
+                    Edit::Delete { id }
+                }
+            })
+            .collect();
+        let mut run = edit_doc(ctx, &a.path, &edits, Mode::App(bases))?;
+        // L'utilisateur défait dans son app, pas par « Undo changes ».
+        run.undo = None;
+        Ok(run)
+    }
 }
 
 /// Défait un `doc_edit` : remet le contenu d'avant, seulement si le fichier
@@ -1423,6 +1685,73 @@ mod tests {
                 "import", "agent", "agent", "outside", "agent", "agent", "agent"
             ]
         );
+    }
+
+    /// L'app Docs : blocs avec leur auteur, écriture gardée par `base`,
+    /// sections « en attente » d'un agent.
+    #[test]
+    fn docs_app_writes_by_blocks_and_sees_agent_changes() {
+        let (d, ctx, _) = setup("# Trip\n\nWe leave on May 3.\n");
+        ctx.set_docs(Arc::new(
+            crate::doc_store::DocStore::open(None, Some(d.path().to_path_buf())).unwrap(),
+        ));
+        let apps = Registry::for_apps();
+        let agents = Registry::standard();
+        let p = "~/Documents/Notes/a.md";
+        let app = |name: &str, args: Value| -> Result<Value, ToolError> {
+            apps.validate(name, &args).map_err(ToolError::Invalid)?;
+            let out = apps.get(name).unwrap().run(&ctx, &args)?;
+            Ok(serde_json::from_str(&out.output).unwrap())
+        };
+        let agent = |name: &str, args: Value| -> Result<Value, ToolError> {
+            agents.validate(name, &args).map_err(ToolError::Invalid)?;
+            let out = agents.get(name).unwrap().run_for_task(&ctx, 7, &args)?;
+            Ok(serde_json::from_str(&out.output).unwrap())
+        };
+        assert!(apps.get("doc_edit").is_none(), "apps write with doc_save");
+        let b = app("doc_blocks", json!({"path": p})).unwrap();
+        let para = b["blocks"][1].clone();
+        assert_eq!(para["by"], "import");
+        // L'agent pose une section en attente, puis la remplit.
+        let r = agent("doc_read", json!({"path": p})).unwrap();
+        assert!(r["content"].as_str().unwrap().contains("May 3"));
+        let w = agent(
+            "doc_edit",
+            json!({"path": p, "edits": [{"op": "pending", "at": "end", "intent": "Budget -- summary"}]}),
+        )
+        .unwrap();
+        let pending = w["written"][0]["id"].as_str().unwrap().to_owned();
+        let b = app("doc_blocks", json!({"path": p})).unwrap();
+        assert_eq!(b["blocks"][2]["pending"], "Budget - summary");
+        assert_eq!(b["blocks"][2]["by"], "agent");
+        assert_eq!(b["blocks"][2]["task"], 7);
+        agent(
+            "doc_edit",
+            json!({"path": p, "edits": [{"op": "replace", "id": pending, "markdown": "## Budget\n\n900 € in all."}]}),
+        )
+        .unwrap();
+        assert_eq!(
+            read(&d),
+            "# Trip\n\nWe leave on May 3.\n\n## Budget\n\n900 € in all.\n"
+        );
+        // L'utilisateur corrige un bloc dans Docs : gardé par base.
+        let w = app(
+            "doc_save",
+            json!({"path": p, "edits": [{"op": "replace", "id": para["id"], "base": para["base"], "markdown": "We leave on May 4."}]}),
+        )
+        .unwrap();
+        assert_eq!(w["written"][0]["id"], para["id"]);
+        // Une base périmée est refusée : rien n'est écrit.
+        let e = app(
+            "doc_save",
+            json!({"path": p, "edits": [{"op": "delete", "id": para["id"], "base": para["base"]}]}),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("changed since"), "{e}");
+        let b = app("doc_blocks", json!({"path": p})).unwrap();
+        assert_eq!(b["blocks"][1]["by"], "user");
+        assert_eq!(b["blocks"][2]["by"], "agent");
+        assert_eq!(b["blocks"][1]["markdown"], "We leave on May 4.");
     }
 
     #[test]
