@@ -129,6 +129,14 @@ fn number_text(n: f64) -> String {
     }
 }
 
+/// Un nombre qui se relit et se réécrit tel quel (pas `01234`, ni un
+/// identifiant de 17 chiffres que f64 arrondirait).
+fn exact_number(s: &str) -> Option<f64> {
+    let n = parse_number(s)?;
+    let digits = s.chars().filter(char::is_ascii_digit).count();
+    (number_text(n) == s.trim() && digits <= 15).then_some(n)
+}
+
 fn parse_number(s: &str) -> Option<f64> {
     let t = s.trim();
     if t.is_empty() || t.len() > 40 {
@@ -146,7 +154,7 @@ fn to_json(col: &Column, cell: &str) -> Value {
         return Value::Null;
     }
     match col.kind {
-        ColType::Number => match parse_number(cell) {
+        ColType::Number => match exact_number(cell) {
             Some(n) if n.fract() == 0.0 && n.abs() < 1e15 => json!(n as i64),
             Some(n) => serde_json::Number::from_f64(n).map_or_else(|| json!(cell), Value::Number),
             None => json!(cell),
@@ -225,7 +233,7 @@ fn infer(cells: &[&str]) -> ColType {
     if full.is_empty() {
         return ColType::Text;
     }
-    if full.iter().all(|c| parse_number(c).is_some()) {
+    if full.iter().all(|c| exact_number(c).is_some()) {
         ColType::Number
     } else if full.iter().all(|c| is_date(c)) {
         ColType::Date
@@ -289,12 +297,28 @@ fn check_name(name: &str) -> Result<(), ToolError> {
 fn records(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
+    // Comme `fields` : un guillemet n'ouvre qu'au début d'un champ ; dedans,
+    // `""` est un guillemet. Ailleurs (`5" nail`), c'est un caractère.
     let mut quoted = false;
+    let mut start = true;
+    let mut closed = false;
     for c in text.chars() {
         cur.push(c);
-        if c == '"' {
-            quoted = !quoted;
-        } else if c == '\n' && !quoted {
+        let was_closed = std::mem::take(&mut closed);
+        if quoted {
+            if c == '"' {
+                quoted = false;
+                closed = true;
+            }
+            continue;
+        }
+        if c == '"' && (start || was_closed) {
+            quoted = true;
+            start = false;
+            continue;
+        }
+        start = c == ',' || c == '\n';
+        if c == '\n' {
             if cur.trim().is_empty() {
                 cur.clear();
             } else {
@@ -345,8 +369,7 @@ fn record(cells: &[String]) -> String {
         // Une ligne d'une seule cellule vide s'écrit `""` : une ligne blanche
         // ne serait pas relue comme une ligne.
         let needs = c.contains([',', '"', '\n', '\r'])
-            || c.starts_with(' ')
-            || c.ends_with(' ')
+            || c.trim() != c
             || (cells.len() == 1 && c.is_empty());
         if needs {
             out.push('"');
@@ -378,7 +401,8 @@ struct Table {
 impl Table {
     /// Lit le texte (normalisé) avec le schéma connu, s'il y en a un.
     fn parse(text: &str, schema: Option<&[Column]>) -> Table {
-        let recs = records(text);
+        // Un export d'Excel commence par une marque d'ordre (U+FEFF).
+        let recs = records(text.strip_prefix('\u{feff}').unwrap_or(text));
         let mut iter = recs.iter();
         let header = iter.next().map(|h| fields(h)).unwrap_or_default();
         let rows: Vec<Vec<String>> = iter.map(|r| fields(r)).collect();
@@ -649,6 +673,9 @@ fn create(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRun,
         });
     }
     let text = table.text();
+    if text.len() > 1024 * 1024 {
+        return Err(invalid("the table would be over 1 MB"));
+    }
     if let Some(parent) = path.relative().parent()
         && !parent.as_os_str().is_empty()
     {
@@ -672,17 +699,34 @@ fn create(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRun,
     drop(file);
     let raws: Vec<String> = table.rows.iter().map(Table::row_raw).collect();
     let blocks: Vec<(&str, &str)> = raws.iter().map(|r| (r.as_str(), "")).collect();
-    let first = task.map_or(Author::Import, Author::Task);
-    let ids = store
-        .sync(&tilde, &text, &table.header(), &blocks, first)
-        .map_err(store_error)?;
-    store
-        .set_meta(
+    // Un chemin que la base connaît encore (tableau défait ou mis à la
+    // corbeille, base purgée au démarrage seulement) : une version neuve, à
+    // l'auteur de la création, pas une lecture « venue d'ailleurs ».
+    let saved = (|| -> anyhow::Result<Vec<String>> {
+        let ids = if store.blocks(&tilde)?.is_some() {
+            let author = task.map_or(Author::User, Author::Task);
+            let kept = vec![None; blocks.len()];
+            store.commit(&tilde, &text, &table.header(), &blocks, kept, author)?
+        } else {
+            let first = task.map_or(Author::Import, Author::Task);
+            store.sync(&tilde, &text, &table.header(), &blocks, first)?
+        };
+        store.set_meta(
             &tilde,
             SCHEMA_KEY,
             &serde_json::to_string(&table.columns).unwrap_or_default(),
-        )
-        .map_err(store_error)?;
+        )?;
+        Ok(ids)
+    })();
+    let ids = match saved {
+        Ok(ids) => ids,
+        Err(e) => {
+            // Sans ses lignes dans la base, le tableau ne s'éditerait pas :
+            // on retire le fichier tout juste écrit.
+            let _ = ctx.home().remove_file(path.relative());
+            return Err(store_error(e));
+        }
+    };
     if let Some(t) = task {
         store.set_seen(
             t,
@@ -801,13 +845,12 @@ fn read(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRun, T
         }
         matched += 1;
         if rows.len() == limit {
-            next = shown.last().cloned();
-            break;
+            if next.is_none() {
+                next = shown.last().cloned();
+            }
+            continue;
         }
-        let mut row = Map::new();
-        row.insert("id".into(), json!(r.id));
-        row.extend(table.values(r));
-        rows.push(Value::Object(row));
+        rows.push(json!({"id": r.id, "values": table.values(r)}));
         shown.push(r.id.clone());
     }
     if let Some(t) = task {
@@ -1133,10 +1176,7 @@ fn edit_table(
             known.insert(id.clone(), d);
         }
         if (changed || new) && written.len() < 20 {
-            let mut v = Map::new();
-            v.insert("id".into(), json!(id));
-            v.extend(table.values(row));
-            written.push(Value::Object(v));
+            written.push(json!({"id": id, "values": table.values(row)}));
         }
     }
     if let Some(t) = task {
@@ -1210,37 +1250,43 @@ impl Tool for TableRows {
             .as_ref()
             .map(|p| p.later.iter().map(|v| (v.rev, v.ts_ms)).collect())
             .unwrap_or_default();
+        // Chaque ligne, comparée par ses valeurs nommées, lues avec l'en-tête
+        // de sa propre version : une colonne ajoutée, retirée ou déplacée
+        // entre deux versions ne décale pas les valeurs d'avant.
+        let header_now: Vec<String> = table.columns.iter().map(|c| c.name.clone()).collect();
         let now: Vec<(String, String)> = table
             .rows
             .iter()
-            .map(|r| (r.id.clone(), Table::row_raw(r)))
+            .map(|r| (r.id.clone(), named(&header_now, &r.cells)))
             .collect();
         let changes = past.as_ref().map(|p| {
-            let (rows, gone) = crate::doc_store::changes_since(&now, p, |text| {
-                records(text).into_iter().skip(1).collect()
-            });
-            // Les valeurs d'avant, lues avec l'en-tête de la version vue.
-            let header: Vec<String> = records(&p.text)
-                .first()
-                .map(|h| fields(h))
-                .unwrap_or_default();
-            (rows, gone, header)
+            crate::doc_store::changes_since(&now, p, |text| {
+                let recs = records(text.strip_prefix('\u{feff}').unwrap_or(text));
+                let header: Vec<String> = recs
+                    .first()
+                    .map(|h| fields(h).into_iter().map(|n| n.trim().to_owned()).collect())
+                    .unwrap_or_default();
+                recs.iter()
+                    .skip(1)
+                    .map(|r| named(&header, &fields(r)))
+                    .collect()
+            })
         });
-        let old_values = |raw: &str, header: &[String]| -> Value {
-            let cells = fields(raw);
+        let old_values = |unit: &str| -> Value {
+            let cells: BTreeMap<String, String> = serde_json::from_str(unit).unwrap_or_default();
             let mut out = Map::new();
-            for (name, cell) in header.iter().zip(cells) {
+            for (name, cell) in cells {
                 let col = table
                     .columns
                     .iter()
-                    .find(|c| c.name == name.trim())
+                    .find(|c| c.name == name)
                     .cloned()
                     .unwrap_or(Column {
-                        name: name.trim().to_owned(),
+                        name: name.clone(),
                         kind: ColType::Text,
                         options: Vec::new(),
                     });
-                out.insert(col.name.clone(), to_json(&col, &cell));
+                out.insert(name, to_json(&col, &cell));
             }
             Value::Object(out)
         };
@@ -1266,13 +1312,13 @@ impl Tool for TableRows {
                         v["at"] = json!(at);
                     }
                     if s.author == "agent"
-                        && let Some((changed, _, header)) = &changes
+                        && let Some((changed, _)) = &changes
                     {
                         match changed.get(&r.id) {
                             Some(Some(before)) => {
                                 // Une colonne ajoutée ou retirée change le
                                 // texte de chaque ligne, pas ses valeurs.
-                                let old = old_values(before, header);
+                                let old = old_values(before);
                                 let now = table.values(r);
                                 let same = now
                                     .iter()
@@ -1296,15 +1342,31 @@ impl Tool for TableRows {
             "columns": table.columns_json(),
             "rows": rows,
         });
-        if let Some((_, gone, header)) = &changes {
+        if let Some((_, gone)) = &changes {
             out["removed"] = json!(
                 gone.iter()
-                    .map(|(after, raw)| json!({"after": after, "values": old_values(raw, header)}))
+                    .map(|(after, raw)| json!({"after": after, "values": old_values(raw)}))
                     .collect::<Vec<_>>()
             );
         }
         Ok(ok(out))
     }
+}
+
+/// Une ligne comme unité de comparaison : ses valeurs nommées (JSON, clés
+/// triées), indépendantes de l'ordre des colonnes.
+fn named(header: &[String], cells: &[String]) -> String {
+    let map: BTreeMap<&str, &str> = header
+        .iter()
+        .map(String::as_str)
+        .zip(
+            cells
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::repeat("")),
+        )
+        .collect();
+    serde_json::to_string(&map).unwrap_or_default()
 }
 
 /// Une opération de l'app : comme `table_edit`, avec l'empreinte (`base`)
@@ -1439,9 +1501,73 @@ mod tests {
         let blank = Table::parse("A\n\"\"\n", None);
         assert_eq!(blank.rows.len(), 1);
         assert_eq!(blank.text(), "A\n\"\"\n");
+        // Un guillemet au milieu d'un champ est un caractère : pas de fusion.
+        let inch = Table::parse("Item,N\n5\" nail,3\nbolt,4\nscrew 2\" long,9\n", None);
+        assert_eq!(inch.rows.len(), 3);
+        assert_eq!(inch.rows[2].cells, vec!["screw 2\" long", "9"]);
+        // Des identifiants restent du texte, tels quels.
+        let ids = Table::parse("\u{feff}Zip,Id,P\n01234,12345678901234567,1.50\n", None);
+        assert_eq!(ids.columns[0].name, "Zip");
+        assert!(ids.columns.iter().all(|c| c.kind == ColType::Text));
+        assert_eq!(infer(&["12", "3.5"]), ColType::Number);
+        assert_eq!(record(&["\t".to_owned()]), "\"\t\"\n");
         assert!(is_date("2024-02-29") && !is_date("2023-02-29") && !is_date("2024-13-01"));
         assert_eq!(infer(&["1", "2.5", ""]), ColType::Number);
         assert_eq!(infer(&["2024-01-01"]), ColType::Date);
+    }
+
+    #[test]
+    fn before_values_follow_their_own_header_and_ids_stay_apart() {
+        let (d, ctx) = setup();
+        let agents = Registry::standard();
+        let apps = Registry::for_apps();
+        let p = "~/Documents/Tables/T.csv";
+        let agent = |name: &str, args: Value| -> Result<Value, ToolError> {
+            agents.validate(name, &args).map_err(ToolError::Invalid)?;
+            let out = agents.get(name).unwrap().run_for_task(&ctx, 3, &args)?;
+            Ok(serde_json::from_str(&out.output).unwrap())
+        };
+        let app = |name: &str, args: Value| -> Result<Value, ToolError> {
+            apps.validate(name, &args).map_err(ToolError::Invalid)?;
+            let out = apps.get(name).unwrap().run(&ctx, &args)?;
+            Ok(serde_json::from_str(&out.output).unwrap())
+        };
+        // Une colonne « id » ne cache pas l'identifiant de la ligne.
+        let c = agent(
+            "table_create",
+            json!({"path": p, "columns": [{"name": "id"}, {"name": "A"}, {"name": "B"}],
+            "rows": [{"id": "x1", "A": "a1", "B": "b1"}]}),
+        )
+        .unwrap();
+        let row = c["rows"][0].as_str().unwrap().to_owned();
+        let r = agent("table_read", json!({"path": p})).unwrap();
+        assert_eq!(r["rows"][0]["id"], row.as_str());
+        assert_eq!(r["rows"][0]["values"]["id"], "x1");
+        let seen = app("table_rows", json!({"path": p})).unwrap();
+        let rev = seen["rev"].as_i64().unwrap();
+        // L'utilisateur ajoute une colonne M après A, puis l'agent change B.
+        app("table_save", json!({"path": p, "edits": [{"op": "add_column", "column": {"name": "M"}, "after": "A"}]})).unwrap();
+        let base = app("table_rows", json!({"path": p})).unwrap()["rows"][0]["base"].clone();
+        app("table_save", json!({"path": p, "edits": [{"op": "update_row", "id": row, "base": base, "values": {"M": "m1"}}]})).unwrap();
+        agent("table_read", json!({"path": p})).unwrap();
+        agent(
+            "table_edit",
+            json!({"path": p, "edits": [{"op": "update_row", "id": row, "values": {"B": "b2"}}]}),
+        )
+        .unwrap();
+        let out = app("table_rows", json!({"path": p, "since": rev})).unwrap();
+        assert_eq!(out["rows"][0]["change"], "edited");
+        assert_eq!(out["rows"][0]["before"]["B"], "b1");
+        assert_eq!(out["rows"][0]["before"]["M"], "m1");
+        // Recréé au même chemin : les lignes sont de l'agent qui l'a créé.
+        std::fs::remove_file(d.path().join("Documents/Tables/T.csv")).unwrap();
+        agent(
+            "table_create",
+            json!({"path": p, "columns": [{"name": "A"}], "rows": [{"A": "z"}]}),
+        )
+        .unwrap();
+        let again = app("table_rows", json!({"path": p})).unwrap();
+        assert_eq!(again["rows"][0]["by"], "agent");
     }
 
     #[test]
@@ -1499,8 +1625,8 @@ mod tests {
         // Une autre tâche n'a rien lu : pas de mise à jour.
         let r = agent("table_read", 8, json!({"path": p, "search": "rent"})).unwrap();
         assert_eq!(r["rows"].as_array().unwrap().len(), 1);
-        assert_eq!(r["rows"][0]["Amount"], 1200);
-        assert_eq!(r["rows"][0]["Paid"], false);
+        assert_eq!(r["rows"][0]["values"]["Amount"], 1200);
+        assert_eq!(r["rows"][0]["values"]["Paid"], false);
         let rent = r["rows"][0]["id"].as_str().unwrap().to_owned();
         let all = agent("table_read", 9, json!({"path": p})).unwrap();
         let cinema = all["rows"][1]["id"].as_str().unwrap().to_owned();
@@ -1593,6 +1719,6 @@ mod tests {
             .collect();
         assert_eq!(types, ["number", "date", "text", "bool"]);
         assert_eq!(v["columns"][2]["name"], "Column 3");
-        assert_eq!(v["rows"][1]["c"], true);
+        assert_eq!(v["rows"][1]["values"]["c"], true);
     }
 }

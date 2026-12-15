@@ -81,7 +81,7 @@ user opens it in the Tables app.
   `date` as YYYY-MM-DD, `bool`, `select` with `options`), and the first
   `rows` as objects of column name → value.
 - Read one with `table_read` (`search` to find rows by a few words, `after`
-  to page): every row comes with an id.
+  to page): every row comes as `{"id", "values"}`.
 - Change one with `table_edit`: `add_row` (`after`/`before` a row id),
   `update_row` (`id` and only the `values` that change), `delete_row`,
   `add_column`, `rename_column`, `delete_column`. Read the rows you change

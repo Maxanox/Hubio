@@ -96,7 +96,7 @@ function ilYa(ms) {
 /** Une raison lisible d'un refus du cœur. */
 function raison(e) {
   const m = String(e.message || e);
-  if (/changed since|fingerprint|not as read|base/i.test(m)) {
+  if (/changed since|fingerprint|not as read|\bbase\b/i.test(m)) {
     return "This row changed in the meantime (an agent?): it was reloaded, try again.";
   }
   return m.replace(/^edit \d+: /, "");
@@ -348,8 +348,9 @@ async function enregistrer(edits) {
   if (!path || !edits.length) return false;
   etat.occupe = true;
   try {
-    for (let i = 0; i < edits.length; i += 50) {
-      await hubio.call("table_save", { path, edits: edits.slice(i, i + 50) });
+    // D'un seul appel (tout ou rien) jusqu'à 200 opérations, la limite du cœur.
+    for (let i = 0; i < edits.length; i += 200) {
+      await hubio.call("table_save", { path, edits: edits.slice(i, i + 200) });
     }
     return true;
   } catch (e) {
@@ -406,9 +407,13 @@ const retirees = () => etat.data?.removed || [];
 function operationDefaire(r) {
   if (r.change === "added") return { op: "delete_row", id: r.id, base: r.base };
   if (r.change === "edited" && r.before) {
-    // Seulement les colonnes qui existent encore.
+    // Seulement les valeurs qui ont changé, dans les colonnes qui existent encore.
     const values = {};
-    for (const c of etat.data.columns) if (c.name in r.before) values[c.name] = r.before[c.name];
+    for (const c of etat.data.columns) {
+      if (c.name in r.before && texteDe(r.before[c.name]) !== texteDe(r.values[c.name])) {
+        values[c.name] = r.before[c.name];
+      }
+    }
     return Object.keys(values).length ? { op: "update_row", id: r.id, base: r.base, values } : null;
   }
   return null;
@@ -424,10 +429,13 @@ function operationRemettre(g) {
 }
 
 /** Tout défaire : les lignes retirées d'abord (leurs ancres existent encore),
- *  à rebours pour garder leur ordre, puis le reste. */
+ *  celles qui suivent une ligne à rebours (chacune se pose juste après
+ *  elle), celles du haut dans l'ordre (chacune avant la première ligne
+ *  d'origine), puis le reste. */
 function toutDefaire() {
   const ops = [];
-  for (const g of [...retirees()].reverse()) ops.push(operationRemettre(g));
+  for (const g of retirees().filter((g) => !g.after || !ligneDe(g.after))) ops.push(operationRemettre(g));
+  for (const g of [...retirees()].reverse().filter((g) => g.after && ligneDe(g.after))) ops.push(operationRemettre(g));
   for (const r of etat.data.rows.filter(parAgent)) {
     const op = operationDefaire(r);
     if (op) ops.push(op);

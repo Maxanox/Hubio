@@ -25,7 +25,7 @@ Code : `crates/hubio-tools/src/table.rs` (outils), `components/org.hubio.tables/
 | Outil | Ce qu'il fait |
 |---|---|
 | `table_create` | crée le fichier (jamais par-dessus un autre) avec ses colonnes et ses premières lignes ; défaisable (le fichier est retiré) |
-| `table_read` | les colonnes et les lignes avec leur id ; `search` (quelques mots), `after` (page suivante), 200 lignes par défaut |
+| `table_read` | les colonnes et les lignes, chacune `{id, values}` (une colonne peut s'appeler `id`) ; `search` (quelques mots), `after` (page suivante), 200 lignes par défaut |
 | `table_edit` | `add_row` (`after`/`before`), `update_row` (seulement les valeurs qui changent), `delete_row`, `add_column`, `rename_column`, `delete_column` ; tout ou rien, 200 opérations au plus ; défaisable (copie d'avant gardée) |
 
 Garde « l'utilisateur gagne », comme `doc_edit` : changer ou retirer une
@@ -66,6 +66,13 @@ outils et le droit d'écrire dans `~/Documents/Tables`.
 
 - Un changement de colonnes par un agent (ajout, renommage, retrait) n'est
   pas signalé comme tel dans l'app : seules les valeurs des lignes le sont.
+- Défaire un changement de colonnes d'un agent remet le fichier, pas les
+  types gardés à côté : une colonne revenue a un type deviné.
+- Seules les 50 dernières versions d'un tableau sont gardées : après 50
+  éditions, un changement d'agent plus ancien sort de la revue.
+- Un tableau importé : un nombre n'est vu comme tel que s'il se réécrit à
+  l'identique (`01234`, un identifiant de 17 chiffres restent du texte) ;
+  les fichiers séparés par `;` se lisent comme une seule colonne.
 - Le tri et le filtre ne sont que des vues ; pas de formules, pas de
   cellules fusionnées.
 - Vu sous Chromium avec un faux cœur ; pas encore sous Servo.
