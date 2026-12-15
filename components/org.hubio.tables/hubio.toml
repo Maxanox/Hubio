@@ -1,14 +1,15 @@
-# Tables : des tableaux aux colonnes typées (texte, nombre, date, oui/non,
-# liste), rangés en .csv dans ~/Documents/Tables. Voir docs/tables.md.
+# Tables : un tableur. Des classeurs .xlsx (feuilles, cellules A1, formules
+# à la Excel calculées par le cœur avec IronCalc) rangés dans
+# ~/Documents/Tables ; un .csv s'ouvre aussi, en valeurs seulement. Voir
+# docs/tables.md.
 #
-# Le cœur garde chaque ligne avec un identifiant stable (la base des
-# documents, comme Docs) : l'app édite une cellule ou une ligne à la fois
-# (table_save, gardé par l'empreinte de la ligne), et montre ce qu'un agent
-# a changé depuis la dernière visite (table_rows avec `since`). Les agents
-# écrivent dans les mêmes fichiers (table_create, table_edit).
+# L'app montre une feuille (sheet_view) et l'écrit par les mêmes éditions que
+# les agents (sheet_save, gardé par la révision montrée), et marque ce qu'un
+# agent a changé depuis la dernière visite (sheet_view avec `since`). Les
+# agents écrivent dans les mêmes fichiers (sheet_create, sheet_edit).
 id = "org.hubio.tables"
 name = "Tables"
-version = "0.1.0"
+version = "0.2.0"
 kind = "app"
 entry = "index.html"
 capabilities = [
@@ -17,17 +18,17 @@ capabilities = [
   "fs:~/Documents/Tables:read",
   "fs:~/Documents/Tables:write",
   "fs:~/Documents/Tables:delete",
-  # Ses réglages (dernier tableau ouvert, version vue de chaque tableau).
+  # Ses réglages (dernier classeur et feuille ouverts, révision vue de chacun).
   "storage:kv:readwrite",
 ]
 provides = []
 
-# Vue d'un hub : les tableaux du hub (des fichiers .csv rangés dedans). Un
-# tableau créé ici est rangé dans le hub.
+# Vue d'un hub : les classeurs du hub (des fichiers .xlsx ou .csv rangés
+# dedans). Un classeur créé ici est rangé dans le hub.
 [hub]
 opens = ["file"]
 
-# Son aperçu dans la vue d'ensemble d'un hub : les tableaux du hub, listés
+# Son aperçu dans la vue d'ensemble d'un hub : les classeurs du hub, listés
 # par le cœur (seulement ce que l'app sait lire).
 [preview]
 label = "Tables"

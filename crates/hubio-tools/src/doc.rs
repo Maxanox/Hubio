@@ -75,7 +75,7 @@ pub fn digest(text: &str) -> String {
     digest_bytes(text.as_bytes())
 }
 
-fn digest_bytes(bytes: &[u8]) -> String {
+pub(crate) fn digest_bytes(bytes: &[u8]) -> String {
     format!("{:016x}", fnv(bytes))
 }
 
@@ -1013,6 +1013,15 @@ pub(crate) fn replace_file(
     path: &HomePath,
     content: &str,
 ) -> Result<(), ToolError> {
+    replace_bytes(ctx, path, content.as_bytes())
+}
+
+/// Remplace un fichier d'un coup (fichier temporaire puis renommage).
+pub(crate) fn replace_bytes(
+    ctx: &ToolContext,
+    path: &HomePath,
+    content: &[u8],
+) -> Result<(), ToolError> {
     let home = ctx.home();
     let name = path
         .file_name()
@@ -1023,7 +1032,7 @@ pub(crate) fn replace_file(
         let mut options = cap_std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(true);
         let mut file = home.open_with(&temp, &options)?;
-        std::io::Write::write_all(&mut file, content.as_bytes())?;
+        std::io::Write::write_all(&mut file, content)?;
         file.sync_all()?;
     }
     home.rename(&temp, home, path.relative())?;
@@ -1032,17 +1041,20 @@ pub(crate) fn replace_file(
 
 /// Garde `content` dans [`EDITS`], nommé par son empreinte.
 pub(crate) fn keep(ctx: &ToolContext, content: &str) -> Result<String, ToolError> {
-    let hash = digest(content);
+    keep_bytes(ctx, content.as_bytes())
+}
+
+/// Comme [`keep`], pour un fichier qui n'est pas du texte (un classeur).
+pub(crate) fn keep_bytes(ctx: &ToolContext, content: &[u8]) -> Result<String, ToolError> {
+    let hash = digest_bytes(content);
     let backup = HomePath::parse(EDITS)?.join(&format!("{hash}.md"))?;
     let home = ctx.home();
-    let same = home
-        .read(backup.relative())
-        .is_ok_and(|old| old == content.as_bytes());
+    let same = home.read(backup.relative()).is_ok_and(|old| old == content);
     if !same {
         if let Some(dir) = backup.relative().parent() {
             home.create_dir_all(dir)?;
         }
-        replace_file(ctx, &backup, content)?;
+        replace_bytes(ctx, &backup, content)?;
     }
     Ok(hash)
 }
@@ -1610,13 +1622,12 @@ pub(crate) fn revert(
         .home()
         .read(backup.relative())
         .map_err(|_| ToolError::Failed(format!("the version of {path} before the edit is gone")))?;
-    let old = String::from_utf8(old).map_err(|_| ToolError::Failed("bad version".into()))?;
-    if digest(&old) != before {
+    if digest_bytes(&old) != before {
         return Err(ToolError::Failed(format!(
             "the version of {path} before the edit is damaged"
         )));
     }
-    replace_file(ctx, &p, &old)?;
+    replace_bytes(ctx, &p, &old)?;
     Ok(format!("{path} put back as it was before the edit"))
 }
 

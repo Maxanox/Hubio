@@ -8,14 +8,14 @@
 # « demander », ou un accord du hub) et ne rend pas la tâche privée.
 id = "org.hubio.general-agent"
 name = "General agent"
-version = "0.8.0"
+version = "0.9.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
   "fs:~/Documents:list",
   "fs:~/Documents:read",
   "fs:~/Documents/Notes:write",
-  # Ses tableaux (table_create, table_edit), que l'app Tables ouvre.
+  # Ses classeurs (sheet_create, sheet_edit), que l'app Tables ouvre.
   "fs:~/Documents/Tables:write",
   # Ouvrir ce que Hubio lui désigne par un identifiant du catalogue
   # (`os_open`), y compris un fichier téléchargé que Hubio ne lit pas
@@ -47,7 +47,7 @@ provides = ["task:general", "task:write-note"]
 
 [agent]
 tier = "default"
-tools = ["fs_list", "fs_read", "fs_write", "doc_read", "doc_edit", "table_create", "table_read", "table_edit", "os_search", "os_related", "os_open", "hub_add", "web_search", "web_read"]
+tools = ["fs_list", "fs_read", "fs_write", "doc_read", "doc_edit", "sheet_create", "sheet_read", "sheet_edit", "os_search", "os_related", "os_open", "hub_add", "web_search", "web_read"]
 plan = "never"
 
 [agent.limits]

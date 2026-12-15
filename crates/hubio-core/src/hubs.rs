@@ -1693,7 +1693,7 @@ impl Core {
                 }
                 continue;
             }
-            if matches!(name, "fs_write" | "table_create")
+            if matches!(name, "fs_write" | "sheet_create")
                 && cap.action() == "write"
                 && required.len() == 1
             {
