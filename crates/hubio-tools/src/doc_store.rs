@@ -123,6 +123,14 @@ pub struct Version {
     pub text: String,
 }
 
+/// Le document tel qu'il était à une version passée ([`DocStore::since`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Since {
+    pub text: String,
+    /// Les versions d'après, la plus ancienne d'abord.
+    pub later: Vec<Version>,
+}
+
 pub struct DocStore {
     conn: Mutex<Connection>,
     /// Le dossier personnel, pour savoir si l'ancien chemin d'un document
@@ -497,6 +505,54 @@ impl DocStore {
             })?
             .collect::<Result<_, _>>()?;
         Ok(out)
+    }
+
+    /// Le document à la version `since` (la dernière version gardée qui ne
+    /// la dépasse pas, sinon la plus ancienne gardée) et les versions qui ont
+    /// suivi, dans l'ordre : de quoi montrer ce qu'un agent a changé depuis.
+    /// `None` pour un document que la base ne connaît pas.
+    pub fn since(&self, path: &str, since: i64) -> anyhow::Result<Option<Since>> {
+        let conn = self.lock();
+        let Some(doc) = conn
+            .query_row("SELECT doc FROM doc WHERE path = ?1", params![path], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        // La version vue, ou, si elle est partie (purgée, jamais vue), la plus
+        // ancienne gardée : on montre au moins ce qui a changé depuis.
+        let at = |sql: &str| {
+            conn.query_row(sql, params![doc, since], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })
+            .optional()
+        };
+        let Some((base, text)) = at(
+            "SELECT rev, text FROM version WHERE doc = ?1 AND rev <= ?2 ORDER BY rev DESC LIMIT 1",
+        )?
+        .or(at(
+            "SELECT rev, text FROM version WHERE doc = ?1 AND ?2 = ?2 ORDER BY rev LIMIT 1",
+        )?) else {
+            return Ok(None);
+        };
+        let since = base;
+        let mut stmt = conn.prepare(
+            "SELECT rev, ts_ms, author, task, text FROM version WHERE doc = ?1 AND rev > ?2 ORDER BY rev",
+        )?;
+        let later = stmt
+            .query_map(params![doc, since], |r| {
+                Ok(Version {
+                    rev: r.get(0)?,
+                    ts_ms: r.get::<_, i64>(1)? as u64,
+                    author: r.get(2)?,
+                    task: r.get::<_, Option<i64>>(3)?.map(|t| t as u64),
+                    text: r.get(4)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(Some(Since { text, later }))
     }
 
     /// Retient que la tâche a lu ces blocs (identifiant, texte).

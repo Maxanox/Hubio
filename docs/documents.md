@@ -119,9 +119,23 @@ hubs ni des réglages). Elle montre un document bloc par bloc :
   more » ajoute à la fin ; cocher une case ne change que son bloc. L'app
   écrit avec `doc_save` (ci-dessous) : seul ce bloc change, et si un agent
   l'a changé entre-temps, rien n'est écrasé (l'app montre ce qui est là) ;
-- **ce qu'un agent a écrit depuis la dernière visite est surligné**, avec
-  un bandeau « An agent changed N blocks… · Mark as seen » (la version vue
-  est gardée par l'app, `seen-rev/<chemin>`) ;
+- **ce qu'un agent a changé depuis la dernière visite se voit comme une
+  revue** (la version vue est gardée par l'app, `seen-rev/<chemin>`) : un
+  trait dans la marge par passage changé, les mots ajoutés surlignés et les
+  mots retirés barrés dans un bloc retouché, les blocs retirés en fantôme à
+  leur place ; « ↺ » dans la marge défait un changement, la barre du haut
+  dit combien et quand, va de l'un à l'autre (‹ ›), « Undo all » ou
+  « Keep all ». Le cœur fournit ce qu'il faut : `doc_blocks` avec `since`
+  (la version vue) joint à chaque bloc retouché par un agent son texte
+  d'avant (`before`), l'heure du changement (`at`), et les blocs qu'un agent
+  a retirés (`removed`, avec le bloc après lequel ils étaient). Les versions
+  sont suivies une à une : ce que l'utilisateur a changé lui-même
+  entre-temps n'est jamais montré comme le fait d'un agent (son texte
+  devient le point de départ). Chaque bloc dit `change` : `edited` (avec
+  `before`) ou `added`. Jamais vu, ou version vue purgée : depuis la plus
+  ancienne version gardée ; un bloc d'agent qu'on ne sait pas expliquer
+  reste marqué, sans « ↺ » (on ne devine pas ce qu'il y avait). « Undo all »
+  remet d'abord les blocs retirés, puis défait le reste, par paquets de 50 ;
 - **une section « en attente »** s'anime (« Hubio is writing: … ») tant
   que l'agent l'écrit ; l'app relit alors toutes les secondes ;
 - « Source » édite tout le Markdown d'un coup, comme avant (`fs_save` ;

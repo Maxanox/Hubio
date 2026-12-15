@@ -51,6 +51,8 @@ const etat = {
   blocs: null, // les blocs du document ouvert (doc_blocks), ou null
   rev: 0, // sa version dans la base des documents
   vu: 0, // la version vue par l'utilisateur (ce qui est plus récent est surligné)
+  retires: [], // les blocs partis depuis cette version : [{ after, markdown }]
+  change: -1, // le changement montré par ‹ › (rang dans la liste)
   blocEdite: null, // l'identifiant du bloc édité sur place, « + » pour un ajout
   texteBloc: null, // le texte d'un bloc dont l'enregistrement a échoué (on le garde)
   attenteDepuis: 0, // depuis quand une section « en attente » est là
@@ -216,17 +218,23 @@ async function noteChangeeAilleurs() {
 // ---- Blocs ------------------------------------------------------------------------
 
 /** Les blocs du document ouvert, avec qui a changé chacun. */
-async function chargerBlocs() {
+async function chargerBlocs(vu = etat.vu) {
   const path = etat.courante;
   if (!path) {
     etat.blocs = null;
     return;
   }
   try {
-    const r = await hubio.call("doc_blocks", { path });
+    // Depuis la version vue : le cœur joint le texte d'avant de ce qu'un
+    // agent a changé, et ce qu'il a retiré.
+    // Pendant l'ouverture (version vue pas encore lue), ouvrir() charge.
+    if (vu === Infinity) return;
+    const args = { path, since: Math.max(0, Number(vu) || 0) };
+    const r = await hubio.call("doc_blocks", args);
     if (path !== etat.courante) return;
     etat.blocs = r.blocks;
     etat.rev = r.rev;
+    etat.retires = r.removed || [];
     if (etat.vu !== Infinity && etat.vu > etat.rev) etat.vu = 0;
     const attente = r.blocks.some((b) => b.pending);
     if (!attente) etat.attenteDepuis = 0;
@@ -246,6 +254,290 @@ const vuDe = (vu) => {
   const n = Number(vu) || 0;
   return n > etat.rev ? 0 : n;
 };
+
+// ---- Ce qu'un agent a changé -------------------------------------------------------
+//
+// Depuis la dernière visite : un trait dans la marge à gauche de chaque
+// passage changé (les blocs qui se suivent font un seul trait), les mots
+// ajoutés surlignés et les mots retirés barrés dans un bloc retouché, les
+// blocs retirés en fantôme à leur place. Chaque changement se défait d'un
+// clic (« Undo ») ; « Keep all » les garde tous.
+
+/** Il y a quelques minutes, en anglais court. */
+function ilYa(ms) {
+  if (!ms) return "";
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const d = Math.floor(s / 86400);
+  return d === 1 ? "yesterday" : `${d} days ago`;
+}
+
+// Mots, espaces et ponctuation à part : « booked. » → « booked » « . ».
+const mots = (t) => t.match(/\s+|[\p{L}\p{N}_'’-]+|[^\s\p{L}\p{N}]/gu) || [];
+
+/** Les mots communs aux deux textes (plus longue sous-suite commune), ou
+ *  null si c'est trop gros pour comparer mot à mot. */
+function diffMots(avant, apres) {
+  const a = mots(avant);
+  const b = mots(apres);
+  if (a.length * b.length > 250000) return null;
+  const t = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+    }
+  }
+  // Les opérations, rapportées au nouveau texte : ajouts [de, à[, retraits
+  // (le texte parti) à une position.
+  const ops = [];
+  let pos = 0;
+  let communs = 0;
+  let i = 0;
+  let j = 0;
+  const retirer = (txt) => {
+    const der = ops[ops.length - 1];
+    if (der && der.type === "del" && der.at === pos) der.text += txt;
+    else ops.push({ type: "del", at: pos, text: txt });
+  };
+  const ajouter = (txt) => {
+    const der = ops[ops.length - 1];
+    if (der && der.type === "ins" && der.to === pos) der.to += txt.length;
+    else ops.push({ type: "ins", from: pos, to: pos + txt.length });
+    pos += txt.length;
+  };
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      if (a[i].trim()) communs++;
+      pos += b[j].length;
+      i++;
+      j++;
+    } else if (i < a.length && (j >= b.length || t[i + 1][j] >= t[i][j + 1])) {
+      // Le retiré avant l'ajouté, comme on le lit : « 3 » barré puis « 4 ».
+      retirer(a[i++]);
+    } else {
+      ajouter(b[j++]);
+    }
+  }
+  const pleins = (l) => l.filter((m) => m.trim()).length;
+  const ressemblance = communs / Math.max(1, pleins(a), pleins(b));
+  // Des espaces seuls ne valent pas une marque.
+  return { ops: ops.filter((o) => (o.type === "del" ? o.text.trim() : b.join("").slice(o.from, o.to).trim())), ressemblance };
+}
+
+/** Pose les marques d'un diff sur le rendu (nœuds texte de `racine`). */
+function poserMarques(racine, ops) {
+  const noeuds = [];
+  const marche = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT);
+  let debut = 0;
+  for (let n = marche.nextNode(); n; n = marche.nextNode()) {
+    noeuds.push({ n, debut });
+    debut += n.data.length;
+  }
+  // De la fin vers le début : les positions d'avant restent justes.
+  // À la même place, l'ajout d'abord : le retrait coupe le nœud ensuite.
+  const tries = [...ops].sort(
+    (x, y) => (y.at ?? y.from) - (x.at ?? x.from) || (x.type === "ins" ? -1 : 1),
+  );
+  for (const op of tries) {
+    if (op.type === "ins") {
+      for (let k = noeuds.length - 1; k >= 0; k--) {
+        const { n, debut: d } = noeuds[k];
+        const fin = d + n.data.length;
+        if (fin <= op.from || d >= op.to) continue;
+        const de = Math.max(op.from, d) - d;
+        const a = Math.min(op.to, fin) - d;
+        const morceau = n.splitText(de);
+        morceau.splitText(a - de);
+        const ins = document.createElement("ins");
+        morceau.parentNode.insertBefore(ins, morceau);
+        ins.appendChild(morceau);
+      }
+    } else {
+      const k = noeuds.findIndex(({ n, debut: d }) => op.at >= d && op.at <= d + n.data.length);
+      if (k < 0) continue;
+      const { n, debut: d } = noeuds[k];
+      const del = document.createElement("del");
+      del.textContent = op.text;
+      const apres = n.splitText(op.at - d);
+      apres.parentNode.insertBefore(del, apres);
+    }
+  }
+}
+
+const sansMaths = (t) => !/\$|\\\(|\\\[/.test(t);
+
+/** Le texte d'avant, rendu inerte (ses cases ne se cochent pas). */
+function rendreAvant(md) {
+  const div = document.createElement("div");
+  div.className = "avant";
+  div.innerHTML = markdown.render(md.replace(/^ +/, ""));
+  for (const el of div.querySelectorAll("[data-ligne]")) el.removeAttribute("data-ligne");
+  for (const el of div.querySelectorAll("input")) el.disabled = true;
+  return div;
+}
+
+/** Ce qui défait le changement d'un bloc, ou null si on ne sait pas ce
+ *  qu'il y avait avant (version vue purgée : on ne devine pas). */
+function operationDefaire(b) {
+  if (b.change === "edited") return { op: "replace", id: b.id, base: b.base, markdown: b.before };
+  if (b.change === "added") return { op: "delete", id: b.id, base: b.base };
+  return null;
+}
+
+/** Un bloc qu'un agent a écrit ou retouché depuis la dernière visite. */
+function marquerChange(div, b, corps) {
+  div.classList.add("change");
+  let texte = corps;
+  if (b.change === "edited") {
+    const avant = rendreAvant(b.before);
+    const apres = document.createElement("div");
+    apres.innerHTML = corps;
+    const d = sansMaths(b.before + b.markdown) ? diffMots(avant.textContent, apres.textContent) : null;
+    if (d && d.ressemblance >= 0.35) {
+      poserMarques(apres, d.ops);
+      texte = apres.innerHTML;
+    } else {
+      // Trop différent pour comparer mot à mot : l'ancien texte en fantôme.
+      div.appendChild(avant);
+    }
+  }
+  div.dataset.change = b.change || "changed";
+  div.insertAdjacentHTML("beforeend", texte);
+  const op = operationDefaire(b);
+  if (op) {
+    const quoi = b.change === "edited" ? "Edited by an agent" : "Added by an agent";
+    div.appendChild(outilsChange(quoi, b.at, () => [op]));
+  }
+}
+
+/** Un bloc retiré depuis la dernière visite, à sa place. */
+function elementRetire(r) {
+  const div = document.createElement("div");
+  const item = /^\s*([-*+]|\d+[.)])\s/.test(r.markdown);
+  div.className = `bloc change retire${item ? " k-item" : ""}`;
+  const retrait = /^( *)/.exec(r.markdown)[1].length;
+  if (retrait && item) div.style.marginLeft = `${Math.min(retrait, 12) * 0.625}rem`;
+  div.dataset.change = "removed";
+  div.appendChild(rendreAvant(r.markdown));
+  div.appendChild(outilsChange("Removed", 0, () => [operationRemettre(r)]));
+  return div;
+}
+
+function operationRemettre(r) {
+  if (r.after) return { op: "insert", after: r.after, markdown: r.markdown };
+  return { op: "insert", at: "start", markdown: r.markdown };
+}
+
+/** Le bouton « Undo » d'un changement, dans la marge à gauche du trait,
+ *  au survol ; ce qu'il défait et quand se lit dans son infobulle. */
+function outilsChange(quoi, at, operations) {
+  const defaire = document.createElement("button");
+  defaire.className = "change-defaire";
+  defaire.textContent = "↺";
+  defaire.setAttribute("aria-label", "Undo this change");
+  defaire.title = `${at ? `${quoi} ${ilYa(at)}` : quoi}. Click to undo.`;
+  defaire.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    enregistrerBlocs(operations(), null, "");
+  });
+  return defaire;
+}
+
+/** Les changements qui se suivent forment un passage : premier et dernier
+ *  bloc marqués, pour un seul trait dans la marge. */
+function marquerGroupes() {
+  const blocs = [...ui.apercu.querySelectorAll(".bloc")];
+  blocs.forEach((el, k) => {
+    if (!el.classList.contains("change")) return;
+    const avant = blocs[k - 1];
+    const apres = blocs[k + 1];
+    if (!avant || !avant.classList.contains("change")) el.classList.add("debut");
+    if (!apres || !apres.classList.contains("change")) el.classList.add("fin");
+  });
+}
+
+/** Toutes les opérations qui défont les changements montrés : les blocs
+ *  retirés d'abord (leurs voisins sont encore là ; en ordre inverse, pour
+ *  qu'ils reviennent dans l'ordre), puis les blocs écrits ou retouchés. */
+function toutDefaire() {
+  const ops = etat.retires.map(operationRemettre).reverse();
+  for (const b of etat.blocs.filter(parAgent)) {
+    const op = operationDefaire(b);
+    if (op) ops.push(op);
+  }
+  return ops;
+}
+
+/** « Undo all » : par paquets (le cœur en prend 50 par appel). */
+async function toutDefaireParPaquets() {
+  const ops = toutDefaire();
+  for (let i = 0; i < ops.length; i += 50) {
+    const path = etat.courante;
+    try {
+      await hubio.call("doc_save", { path, edits: ops.slice(i, i + 50) });
+    } catch (e) {
+      message(raison(e), true);
+      break;
+    }
+  }
+  await rechargerCourante();
+}
+
+/** Va au changement suivant (pas = 1) ou précédent (-1). */
+function allerAuChange(pas) {
+  const liste = [...ui.apercu.querySelectorAll(".bloc.change.debut")];
+  if (!liste.length) return;
+  etat.change = (etat.change + pas + liste.length) % liste.length;
+  for (const el of ui.apercu.querySelectorAll(".bloc.change.vise")) el.classList.remove("vise");
+  // Le passage entier s'allume, jusqu'à sa fin.
+  let el = liste[etat.change];
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  while (el && el.classList.contains("change")) {
+    el.classList.add("vise");
+    if (el.classList.contains("fin")) break;
+    el = el.nextElementSibling;
+  }
+}
+
+/** La barre de revue, en haut du document, quand un agent a changé des
+ *  choses depuis la dernière visite. */
+function barreRevue() {
+  const changes = etat.blocs.filter(parAgent);
+  const n = changes.length + etat.retires.length;
+  if (!n) return null;
+  const barre = document.createElement("div");
+  barre.className = "revue";
+  const point = document.createElement("span");
+  point.className = "revue-point";
+  const t = document.createElement("span");
+  t.className = "revue-texte";
+  const quand = Math.max(0, ...changes.map((b) => b.at || 0));
+  t.textContent = `An agent made ${n} change${n > 1 ? "s" : ""}` + (quand ? ` · ${ilYa(quand)}` : "");
+  const nav = document.createElement("span");
+  nav.className = "revue-nav";
+  for (const [signe, pas, titre] of [["‹", -1, "Previous change"], ["›", 1, "Next change"]]) {
+    const btn = document.createElement("button");
+    btn.className = "hb-btn quiet revue-fleche";
+    btn.textContent = signe;
+    btn.title = titre;
+    btn.addEventListener("click", () => allerAuChange(pas));
+    nav.appendChild(btn);
+  }
+  const defaire = document.createElement("button");
+  defaire.className = "hb-btn quiet";
+  defaire.textContent = "Undo all";
+  defaire.addEventListener("click", toutDefaireParPaquets);
+  const garderTout = document.createElement("button");
+  garderTout.className = "hb-btn primary";
+  garderTout.textContent = "Keep all";
+  garderTout.addEventListener("click", marquerVu);
+  barre.append(point, t, nav);
+  if (toutDefaire().length) barre.appendChild(defaire);
+  barre.appendChild(garderTout);
+  return barre;
+}
 
 /** Le bloc rendu, ou son éditeur. */
 function elementBloc(b) {
@@ -277,11 +569,12 @@ function elementBloc(b) {
     div.append(point, t, retirer);
     return div;
   }
+  const corps = markdown.render(b.markdown.replace(/^ +/, ""));
   if (parAgent(b)) {
-    div.classList.add("agent");
-    div.title = "Written by an agent since your last visit";
+    marquerChange(div, b, corps);
+  } else {
+    div.innerHTML += corps;
   }
-  div.innerHTML += markdown.render(b.markdown.replace(/^ +/, ""));
   div.addEventListener("click", (ev) => {
     const ligne = ev.target.dataset && ev.target.dataset.ligne;
     if (ligne !== undefined) {
@@ -433,6 +726,8 @@ async function rechargerCourante() {
 function marquerVu() {
   if (!etat.courante) return;
   etat.vu = etat.rev;
+  etat.retires = [];
+  etat.change = -1;
   garder(REGLAGES.vu(etat.courante), etat.rev);
   afficherNote();
 }
@@ -452,20 +747,24 @@ function afficherBlocs() {
 
 function dessinerBlocs() {
   ui.apercu.textContent = "";
-  const changes = etat.blocs.filter(parAgent).length;
-  if (changes) {
-    const bandeau = document.createElement("div");
-    bandeau.className = "changes";
-    const t = document.createElement("span");
-    t.textContent = `An agent changed ${changes} block${changes > 1 ? "s" : ""} since your last visit.`;
-    const vu = document.createElement("button");
-    vu.className = "hb-btn quiet";
-    vu.textContent = "Mark as seen";
-    vu.addEventListener("click", marquerVu);
-    bandeau.append(t, vu);
-    ui.apercu.appendChild(bandeau);
+  const revue = barreRevue();
+  if (revue) ui.apercu.appendChild(revue);
+  // Les blocs retirés reviennent en fantôme à leur place.
+  const retires = new Map();
+  for (const r of etat.retires) {
+    const cle = r.after || "";
+    if (!retires.has(cle)) retires.set(cle, []);
+    retires.get(cle).push(r);
   }
-  for (const b of etat.blocs) ui.apercu.appendChild(elementBloc(b));
+  const fantomes = (cle) => {
+    for (const r of retires.get(cle) || []) ui.apercu.appendChild(elementRetire(r));
+  };
+  fantomes("");
+  for (const b of etat.blocs) {
+    ui.apercu.appendChild(elementBloc(b));
+    fantomes(b.id);
+  }
+  marquerGroupes();
   // Écrire à la fin.
   if (etat.blocEdite === "+") {
     const div = document.createElement("div");
@@ -628,9 +927,14 @@ async function ouvrir(path) {
   afficherNote();
   // Les blocs, et ce que l'utilisateur en a vu (jamais ouvert : tout ce
   // qu'un agent a écrit est nouveau pour lui).
-  const [vu] = await Promise.all([hubio.storage.get(REGLAGES.vu(path), 0), chargerBlocs()]);
+  const vu = await hubio.storage.get(REGLAGES.vu(path), 0).catch(() => 0);
+  if (path !== etat.courante) return;
+  await chargerBlocs(vu);
   if (path !== etat.courante) return;
   etat.vu = vuDe(vu);
+  // Une version vue plus haute que le document (recréé) : depuis le début.
+  if (etat.vu !== (Number(vu) || 0)) await chargerBlocs(etat.vu);
+  if (path !== etat.courante) return;
   if (!etat.blocEdite) afficherNote();
 }
 
