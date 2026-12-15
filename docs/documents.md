@@ -130,8 +130,12 @@ hubs ni des réglages). Elle montre un document bloc par bloc :
   d'avant (`before`), l'heure du changement (`at`), et les blocs qu'un agent
   a retirés (`removed`, avec le bloc après lequel ils étaient). Les versions
   sont suivies une à une : ce que l'utilisateur a changé lui-même
-  entre-temps n'est jamais montré comme le fait d'un agent. Si la version
-  vue a été purgée, seuls les blocs écrits par un agent sont marqués ;
+  entre-temps n'est jamais montré comme le fait d'un agent (son texte
+  devient le point de départ). Chaque bloc dit `change` : `edited` (avec
+  `before`) ou `added`. Jamais vu, ou version vue purgée : depuis la plus
+  ancienne version gardée ; un bloc d'agent qu'on ne sait pas expliquer
+  reste marqué, sans « ↺ » (on ne devine pas ce qu'il y avait). « Undo all »
+  remet d'abord les blocs retirés, puis défait le reste, par paquets de 50 ;
 - **une section « en attente »** s'anime (« Hubio is writing: … ») tant
   que l'agent l'écrit ; l'app relit alors toutes les secondes ;
 - « Source » édite tout le Markdown d'un coup, comme avant (`fs_save` ;

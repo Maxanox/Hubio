@@ -1393,7 +1393,7 @@ impl Tool for DocBlocks {
         let rev = by.as_ref().map_or(0, |(rev, _)| *rev);
         // Ce que l'utilisateur avait vu, si un agent a écrit depuis.
         let past = match (ctx.docs(), &by, a.since) {
-            (Some(store), Some(_), Some(since)) if since > 0 && since < rev => store
+            (Some(store), Some(_), Some(since)) if since >= 0 && since < rev => store
                 .since(&tilde, since)
                 .map_err(store_error)?
                 .filter(|p| p.later.iter().any(|v| v.author == "agent")),
@@ -1427,10 +1427,15 @@ impl Tool for DocBlocks {
                     if let Some(at) = times.get(&stored.rev) {
                         v["at"] = json!(at);
                     }
-                    if stored.author == "agent"
-                        && let Some(before) = changes.as_ref().and_then(|c| c.before.get(&b.id))
-                    {
-                        v["before"] = json!(before);
+                    if stored.author == "agent" {
+                        match changes.as_ref().and_then(|c| c.blocks.get(&b.id)) {
+                            Some(Some(before)) => {
+                                v["change"] = json!("edited");
+                                v["before"] = json!(before);
+                            }
+                            Some(None) => v["change"] = json!("added"),
+                            None => {}
+                        }
                     }
                 }
                 if let Some(intent) = pending_intent(&b.raw) {
@@ -1447,13 +1452,14 @@ impl Tool for DocBlocks {
     }
 }
 
-/// Ce que les agents ont changé depuis une version : pour chaque bloc
-/// qu'un agent a retouché, son texte d'avant la première retouche ; et les
-/// blocs qu'un agent a retirés (avec le bloc d'aujourd'hui après lequel ils
-/// étaient). Les versions sont suivies une à une : ce que l'utilisateur a
-/// changé lui-même entre-temps n'est jamais montré comme le fait d'un agent.
+/// Ce que les agents ont changé depuis une version : chaque bloc qu'un
+/// agent a écrit (`None`) ou retouché (son texte d'avant, `Some`) ; et les
+/// blocs qu'un agent a retirés, dans l'ordre du document, avec le bloc
+/// d'aujourd'hui après lequel ils étaient. Les versions sont suivies une à
+/// une : ce que l'utilisateur a changé lui-même entre-temps n'est jamais
+/// montré comme le fait d'un agent (son texte devient le point de départ).
 struct Changes {
-    before: BTreeMap<String, String>,
+    blocks: BTreeMap<String, Option<String>>,
     removed: Vec<Value>,
 }
 
@@ -1481,8 +1487,6 @@ fn changes_since(doc: &Doc, past: &crate::doc_store::Since) -> Changes {
         .into_iter()
         .map(|r| (fresh(), r))
         .collect();
-    // Numéro → texte d'avant le premier changement d'un agent (None : écrit
-    // par un agent) ; et ce que les agents ont retiré.
     let mut origin: BTreeMap<usize, Option<String>> = BTreeMap::new();
     let mut gone: Vec<Gone> = Vec::new();
     for v in &past.later {
@@ -1492,45 +1496,66 @@ fn changes_since(doc: &Doc, past: &crate::doc_store::Since) -> Changes {
             .iter()
             .map(|(n, r)| (n.to_string(), r.clone()))
             .collect();
+        let was: BTreeMap<usize, &str> = blocks.iter().map(|(n, r)| (*n, r.trim_end())).collect();
         let refs: Vec<&str> = raws.iter().map(String::as_str).collect();
         let paired = crate::doc_store::reconcile(&old, &refs);
         let mut kept = std::collections::BTreeSet::new();
         let mut now = Vec::with_capacity(raws.len());
-        for (raw, id) in raws.into_iter().zip(paired) {
-            match id.and_then(|i| i.parse::<usize>().ok()) {
+        let mut last: Option<usize> = None;
+        for (raw, id) in raws.iter().zip(paired) {
+            let n = match id.and_then(|i| i.parse::<usize>().ok()) {
                 Some(n) => {
                     kept.insert(n);
-                    let was = &blocks.iter().find(|(m, _)| *m == n).expect("paired").1;
-                    if agent && was.trim_end() != raw.trim_end() && !origin.contains_key(&n) {
-                        origin.insert(n, Some(was.trim_end().to_owned()));
+                    let before = was[&n];
+                    if before != raw.trim_end() {
+                        if !agent {
+                            // L'utilisateur l'a changé : son texte compte.
+                            origin.remove(&n);
+                        } else {
+                            origin.entry(n).or_insert_with(|| Some(before.to_owned()));
+                        }
                     }
-                    now.push((n, raw));
+                    n
                 }
                 None => {
                     let n = fresh();
-                    if agent {
+                    // Un bloc retiré qui revient à sa place (« Undo ») n'est
+                    // plus retiré ; ceux qui le suivaient se rattachent à lui.
+                    if let Some(k) = gone
+                        .iter()
+                        .position(|g| g.anchor == last && g.raw == raw.trim_end())
+                    {
+                        let g = gone.remove(k);
+                        for h in gone.iter_mut().skip(k).filter(|h| h.anchor == g.anchor) {
+                            h.anchor = Some(n);
+                        }
+                    } else if agent {
                         origin.insert(n, None);
                     }
-                    now.push((n, raw));
+                    n
                 }
-            }
+            };
+            now.push((n, raw.clone()));
+            last = Some(n);
         }
-        // Les blocs partis : rattachés au bloc d'avant qui reste.
+        // Les blocs partis, dans l'ordre : rattachés au bloc d'avant qui reste.
         let mut anchor: Option<usize> = None;
         for (n, raw) in &blocks {
             if kept.contains(n) {
                 anchor = Some(*n);
                 continue;
             }
-            for g in gone.iter_mut().filter(|g| g.anchor == Some(*n)) {
-                g.anchor = anchor;
-            }
-            // Un bloc écrit par un agent puis retiré n'a jamais été vu.
             let first = origin.remove(n);
+            // Un bloc écrit par un agent puis retiré n'a jamais été vu.
             if agent && !matches!(first, Some(None)) {
                 let raw = first.flatten().unwrap_or_else(|| raw.trim_end().to_owned());
                 gone.push(Gone { anchor, raw });
             }
+            // Ceux qui le suivaient viennent après lui, au bloc d'avant.
+            let (moved, stay): (Vec<Gone>, Vec<Gone>) =
+                gone.drain(..).partition(|g| g.anchor == Some(*n));
+            gone = stay;
+            gone.extend(moved.into_iter().map(|g| Gone { anchor, ..g }));
         }
         blocks = now;
     }
@@ -1546,18 +1571,21 @@ fn changes_since(doc: &Doc, past: &crate::doc_store::Since) -> Changes {
         .zip(crate::doc_store::reconcile(&now, &refs))
         .filter_map(|((n, _), id)| id.map(|id| (*n, id)))
         .collect();
-    let before = origin
-        .iter()
-        .filter_map(|(n, b)| Some((ids.get(n)?.clone(), b.clone()?)))
+    let current: BTreeMap<usize, &str> = blocks.iter().map(|(n, r)| (*n, r.trim_end())).collect();
+    let changed = origin
+        .into_iter()
+        // Revenu à son texte d'avant : plus un changement.
+        .filter(|(n, b)| b.as_deref() != current.get(n).copied())
+        .filter_map(|(n, b)| Some((ids.get(&n)?.clone(), b)))
         .collect();
-    // Un bloc remis depuis (le même texte est là) n'est plus « retiré ».
-    let present: std::collections::BTreeSet<&str> = now.iter().map(|(_, r)| r.trim_end()).collect();
     let removed = gone
         .into_iter()
-        .filter(|g| !present.contains(g.raw.as_str()))
         .map(|g| json!({"after": g.anchor.and_then(|a| ids.get(&a)), "markdown": g.raw}))
         .collect();
-    Changes { before, removed }
+    Changes {
+        blocks: changed,
+        removed,
+    }
 }
 
 /// Une opération d'une app : comme `doc_edit`, avec l'empreinte (`base`)
@@ -1939,6 +1967,8 @@ mod tests {
         let b = app(json!({"path": p, "since": rev}));
         let blocks = b["blocks"].as_array().unwrap();
         assert_eq!(blocks[1]["before"], "We leave on May 3.");
+        assert_eq!(blocks[1]["change"], "edited");
+        assert_eq!(blocks[3]["change"], "added");
         assert!(blocks[1]["at"].as_u64().is_some());
         assert!(
             blocks[3].get("before").is_none(),
@@ -1976,6 +2006,118 @@ mod tests {
             app(json!({"path": p, "since": now}))
                 .get("removed")
                 .is_none()
+        );
+        // Jamais vu (0) : depuis la plus ancienne version gardée.
+        let b = app(json!({"path": p, "since": 0}));
+        assert_eq!(b["blocks"][1]["change"], "edited");
+        assert_eq!(b["blocks"][1]["before"], "We leave on May 3.");
+    }
+
+    /// Agent, puis utilisateur, puis agent sur le même bloc : la retouche de
+    /// l'utilisateur reste la sienne ; deux blocs retirés reviennent dans
+    /// l'ordre ; un `---` retiré parmi deux se voit.
+    #[test]
+    fn docs_app_never_shows_the_users_changes_as_an_agents() {
+        let (d, ctx, _) = setup("# T\n\nPara one.\n\nKeep.\n\nB1.\n\nB2.\n\n---\n\nEnd.\n\n---\n");
+        ctx.set_docs(Arc::new(
+            crate::doc_store::DocStore::open(None, Some(d.path().to_path_buf())).unwrap(),
+        ));
+        let apps = Registry::for_apps();
+        let agents = Registry::standard();
+        let p = "~/Documents/Notes/a.md";
+        let app = |args: Value| -> Value {
+            let out = apps.get("doc_blocks").unwrap().run(&ctx, &args).unwrap();
+            serde_json::from_str(&out.output).unwrap()
+        };
+        let save = |edits: Value| {
+            apps.get("doc_save")
+                .unwrap()
+                .run(&ctx, &json!({"path": p, "edits": edits}))
+                .unwrap();
+        };
+        let agent = |edits: Value| {
+            agents
+                .get("doc_read")
+                .unwrap()
+                .run_for_task(&ctx, 7, &json!({"path": p}))
+                .unwrap();
+            agents
+                .get("doc_edit")
+                .unwrap()
+                .run_for_task(&ctx, 7, &json!({"path": p, "edits": edits}))
+                .unwrap();
+        };
+        let seen = app(json!({"path": p}));
+        let rev = seen["rev"].as_i64().unwrap();
+        let id = |b: &Value, k: usize| b["blocks"][k]["id"].as_str().unwrap().to_owned();
+        agent(json!([{"op": "replace", "id": id(&seen, 1), "markdown": "Para one, two."}]));
+        let b = app(json!({"path": p}));
+        save(
+            json!([{"op": "replace", "id": id(&b, 1), "base": b["blocks"][1]["base"], "markdown": "Para one, two. USER."}]),
+        );
+        agent(json!([
+            {"op": "replace", "id": id(&seen, 1), "markdown": "Para one, two. USER. Agent tail."},
+            {"op": "delete", "id": id(&seen, 3)},
+            {"op": "delete", "id": id(&seen, 4)},
+            {"op": "delete", "id": id(&seen, 5)}
+        ]));
+        let b = app(json!({"path": p, "since": rev}));
+        assert_eq!(b["blocks"][1]["before"], "Para one, two. USER.");
+        let anchor = id(&seen, 2);
+        assert_eq!(
+            b["removed"],
+            json!([
+                {"after": anchor, "markdown": "B1."},
+                {"after": anchor, "markdown": "B2."},
+                {"after": anchor, "markdown": "---"}
+            ])
+        );
+        // Un `---` retiré parmi deux se voit aussi.
+        let c = app(json!({"path": p}));
+        let last = c["blocks"].as_array().unwrap().len() - 1;
+        agent(json!([{"op": "delete", "id": id(&c, last)}]));
+        let b = app(json!({"path": p, "since": rev}));
+        assert_eq!(b["removed"].as_array().unwrap().len(), 4);
+        assert_eq!(b["removed"][3]["markdown"], "---");
+        let end = id(&c, last - 1);
+        save(json!([{"op": "insert", "after": end, "markdown": "---"}]));
+        // « Undo all » : remettre après un bloc, puis le retoucher, d'un coup.
+        let c = app(json!({"path": p}));
+        apps.get("doc_save")
+            .unwrap()
+            .run(
+                &ctx,
+                &json!({"path": p, "edits": [
+                    {"op": "insert", "after": id(&c, 1), "markdown": "Tmp."},
+                    {"op": "replace", "id": id(&c, 1), "base": c["blocks"][1]["base"], "markdown": "Para one, two. USER. Agent tail."}
+                ]}),
+            )
+            .unwrap();
+        let c = app(json!({"path": p}));
+        assert_eq!(c["blocks"][2]["markdown"], "Tmp.");
+        save(json!([{"op": "delete", "id": id(&c, 2), "base": c["blocks"][2]["base"]}]));
+        // B1 remis seul : B2 et le --- le suivent, toujours retirés.
+        save(json!([{"op": "insert", "after": anchor, "markdown": "B1."}]));
+        let b = app(json!({"path": p, "since": rev}));
+        let b1 = id(&b, 3);
+        assert_eq!(b["blocks"][3]["markdown"], "B1.");
+        assert_eq!(
+            b["removed"],
+            json!([{"after": b1, "markdown": "B2."}, {"after": b1, "markdown": "---"}])
+        );
+        // Une retouche de B1 ne le fait pas revenir comme « retiré ».
+        save(
+            json!([{"op": "replace", "id": b1, "base": b["blocks"][3]["base"], "markdown": "B1 changed."}]),
+        );
+        let b = app(json!({"path": p, "since": rev}));
+        assert_eq!(b["removed"].as_array().unwrap().len(), 2);
+        assert!(b["blocks"][3].get("change").is_none());
+        assert!(
+            b["blocks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|x| x["markdown"] != "---" || x.get("change").is_none())
         );
     }
 

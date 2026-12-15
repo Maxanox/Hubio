@@ -242,7 +242,7 @@ input:placeholder-shown::selection { background: transparent; }
   color: var(--hb-text-2); font: inherit; font-size: 0.875rem; line-height: 1; cursor: pointer;
   opacity: 0; pointer-events: none; transition: opacity var(--hb-motion-1) var(--hb-ease-out);
 }
-.bloc.change:hover > .change-defaire { opacity: 1; pointer-events: auto; }
+.bloc.change:hover > .change-defaire, .bloc.change.vise > .change-defaire { opacity: 1; pointer-events: auto; }
 .change-defaire:hover { background: var(--hb-surface-hover); color: var(--hb-text); border-color: var(--hb-accent); }
 .bloc.change.k-h2 > .change-defaire { top: 0; }
 

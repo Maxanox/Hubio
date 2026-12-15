@@ -227,9 +227,9 @@ async function chargerBlocs(vu = etat.vu) {
   try {
     // Depuis la version vue : le cœur joint le texte d'avant de ce qu'un
     // agent a changé, et ce qu'il a retiré.
-    const args = { path };
-    const depuis = Number(vu);
-    if (Number.isFinite(depuis) && depuis > 0) args.since = depuis;
+    // Pendant l'ouverture (version vue pas encore lue), ouvrir() charge.
+    if (vu === Infinity) return;
+    const args = { path, since: Math.max(0, Number(vu) || 0) };
     const r = await hubio.call("doc_blocks", args);
     if (path !== etat.courante) return;
     etat.blocs = r.blocks;
@@ -336,7 +336,10 @@ function poserMarques(racine, ops) {
     debut += n.data.length;
   }
   // De la fin vers le début : les positions d'avant restent justes.
-  const tries = [...ops].sort((x, y) => (y.at ?? y.from) - (x.at ?? x.from));
+  // À la même place, l'ajout d'abord : le retrait coupe le nœud ensuite.
+  const tries = [...ops].sort(
+    (x, y) => (y.at ?? y.from) - (x.at ?? x.from) || (x.type === "ins" ? -1 : 1),
+  );
   for (const op of tries) {
     if (op.type === "ins") {
       for (let k = noeuds.length - 1; k >= 0; k--) {
@@ -365,39 +368,48 @@ function poserMarques(racine, ops) {
 
 const sansMaths = (t) => !/\$|\\\(|\\\[/.test(t);
 
+/** Le texte d'avant, rendu inerte (ses cases ne se cochent pas). */
+function rendreAvant(md) {
+  const div = document.createElement("div");
+  div.className = "avant";
+  div.innerHTML = markdown.render(md.replace(/^ +/, ""));
+  for (const el of div.querySelectorAll("[data-ligne]")) el.removeAttribute("data-ligne");
+  for (const el of div.querySelectorAll("input")) el.disabled = true;
+  return div;
+}
+
+/** Ce qui défait le changement d'un bloc, ou null si on ne sait pas ce
+ *  qu'il y avait avant (version vue purgée : on ne devine pas). */
+function operationDefaire(b) {
+  if (b.change === "edited") return { op: "replace", id: b.id, base: b.base, markdown: b.before };
+  if (b.change === "added") return { op: "delete", id: b.id, base: b.base };
+  return null;
+}
+
 /** Un bloc qu'un agent a écrit ou retouché depuis la dernière visite. */
 function marquerChange(div, b, corps) {
   div.classList.add("change");
   let texte = corps;
-  let retouche = false;
-  if (b.before !== undefined) {
-    const avant = document.createElement("div");
-    avant.innerHTML = markdown.render(b.before.replace(/^ +/, ""));
+  if (b.change === "edited") {
+    const avant = rendreAvant(b.before);
     const apres = document.createElement("div");
     apres.innerHTML = corps;
     const d = sansMaths(b.before + b.markdown) ? diffMots(avant.textContent, apres.textContent) : null;
     if (d && d.ressemblance >= 0.35) {
       poserMarques(apres, d.ops);
       texte = apres.innerHTML;
-      retouche = true;
     } else {
       // Trop différent pour comparer mot à mot : l'ancien texte en fantôme.
-      const fantome = document.createElement("div");
-      fantome.className = "avant";
-      fantome.innerHTML = avant.innerHTML;
-      div.appendChild(fantome);
-      retouche = true;
+      div.appendChild(avant);
     }
   }
-  div.dataset.change = retouche ? "edited" : "added";
+  div.dataset.change = b.change || "changed";
   div.insertAdjacentHTML("beforeend", texte);
-  div.appendChild(
-    outilsChange(retouche ? "Edited by an agent" : "Added by an agent", b.at, () =>
-      retouche
-        ? [{ op: "replace", id: b.id, base: b.base, markdown: b.before }]
-        : [{ op: "delete", id: b.id, base: b.base }],
-    ),
-  );
+  const op = operationDefaire(b);
+  if (op) {
+    const quoi = b.change === "edited" ? "Edited by an agent" : "Added by an agent";
+    div.appendChild(outilsChange(quoi, b.at, () => [op]));
+  }
 }
 
 /** Un bloc retiré depuis la dernière visite, à sa place. */
@@ -408,10 +420,7 @@ function elementRetire(r) {
   const retrait = /^( *)/.exec(r.markdown)[1].length;
   if (retrait && item) div.style.marginLeft = `${Math.min(retrait, 12) * 0.625}rem`;
   div.dataset.change = "removed";
-  const corps = document.createElement("div");
-  corps.className = "avant";
-  corps.innerHTML = markdown.render(r.markdown.replace(/^ +/, ""));
-  div.appendChild(corps);
+  div.appendChild(rendreAvant(r.markdown));
   div.appendChild(outilsChange("Removed", 0, () => [operationRemettre(r)]));
   return div;
 }
@@ -449,15 +458,31 @@ function marquerGroupes() {
   });
 }
 
-/** Toutes les opérations qui défont les changements montrés. */
+/** Toutes les opérations qui défont les changements montrés : les blocs
+ *  retirés d'abord (leurs voisins sont encore là ; en ordre inverse, pour
+ *  qu'ils reviennent dans l'ordre), puis les blocs écrits ou retouchés. */
 function toutDefaire() {
-  const ops = [];
+  const ops = etat.retires.map(operationRemettre).reverse();
   for (const b of etat.blocs.filter(parAgent)) {
-    if (b.before !== undefined) ops.push({ op: "replace", id: b.id, base: b.base, markdown: b.before });
-    else ops.push({ op: "delete", id: b.id, base: b.base });
+    const op = operationDefaire(b);
+    if (op) ops.push(op);
   }
-  for (const r of etat.retires) ops.push(operationRemettre(r));
   return ops;
+}
+
+/** « Undo all » : par paquets (le cœur en prend 50 par appel). */
+async function toutDefaireParPaquets() {
+  const ops = toutDefaire();
+  for (let i = 0; i < ops.length; i += 50) {
+    const path = etat.courante;
+    try {
+      await hubio.call("doc_save", { path, edits: ops.slice(i, i + 50) });
+    } catch (e) {
+      message(raison(e), true);
+      break;
+    }
+  }
+  await rechargerCourante();
 }
 
 /** Va au changement suivant (pas = 1) ou précédent (-1). */
@@ -503,12 +528,14 @@ function barreRevue() {
   const defaire = document.createElement("button");
   defaire.className = "hb-btn quiet";
   defaire.textContent = "Undo all";
-  defaire.addEventListener("click", () => enregistrerBlocs(toutDefaire(), null, ""));
+  defaire.addEventListener("click", toutDefaireParPaquets);
   const garderTout = document.createElement("button");
   garderTout.className = "hb-btn primary";
   garderTout.textContent = "Keep all";
   garderTout.addEventListener("click", marquerVu);
-  barre.append(point, t, nav, defaire, garderTout);
+  barre.append(point, t, nav);
+  if (toutDefaire().length) barre.appendChild(defaire);
+  barre.appendChild(garderTout);
   return barre;
 }
 
@@ -905,6 +932,9 @@ async function ouvrir(path) {
   await chargerBlocs(vu);
   if (path !== etat.courante) return;
   etat.vu = vuDe(vu);
+  // Une version vue plus haute que le document (recréé) : depuis le début.
+  if (etat.vu !== (Number(vu) || 0)) await chargerBlocs(etat.vu);
+  if (path !== etat.courante) return;
   if (!etat.blocEdite) afficherNote();
 }
 

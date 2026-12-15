@@ -508,9 +508,9 @@ impl DocStore {
     }
 
     /// Le document à la version `since` (la dernière version gardée qui ne
-    /// la dépasse pas) et les versions qui ont suivi, dans l'ordre : de quoi
-    /// montrer ce qu'un agent a changé depuis. `None` quand la base n'a plus
-    /// cette version (purgée).
+    /// la dépasse pas, sinon la plus ancienne gardée) et les versions qui ont
+    /// suivi, dans l'ordre : de quoi montrer ce qu'un agent a changé depuis.
+    /// `None` pour un document que la base ne connaît pas.
     pub fn since(&self, path: &str, since: i64) -> anyhow::Result<Option<Since>> {
         let conn = self.lock();
         let Some(doc) = conn
@@ -521,16 +521,23 @@ impl DocStore {
         else {
             return Ok(None);
         };
-        let Some(text) = conn
-            .query_row(
-                "SELECT text FROM version WHERE doc = ?1 AND rev <= ?2 ORDER BY rev DESC LIMIT 1",
-                params![doc, since],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?
-        else {
+        // La version vue, ou, si elle est partie (purgée, jamais vue), la plus
+        // ancienne gardée : on montre au moins ce qui a changé depuis.
+        let at = |sql: &str| {
+            conn.query_row(sql, params![doc, since], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })
+            .optional()
+        };
+        let Some((base, text)) = at(
+            "SELECT rev, text FROM version WHERE doc = ?1 AND rev <= ?2 ORDER BY rev DESC LIMIT 1",
+        )?
+        .or(at(
+            "SELECT rev, text FROM version WHERE doc = ?1 AND ?2 = ?2 ORDER BY rev LIMIT 1",
+        )?) else {
             return Ok(None);
         };
+        let since = base;
         let mut stmt = conn.prepare(
             "SELECT rev, ts_ms, author, task, text FROM version WHERE doc = ?1 AND rev > ?2 ORDER BY rev",
         )?;
