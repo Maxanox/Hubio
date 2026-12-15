@@ -943,7 +943,8 @@ fn apply(doc: &mut Doc, ids: &[String], edit: &Edit, stable: bool) -> Result<(),
                 ));
             };
             let block = &mut doc.blocks[at];
-            block.raw = block.raw.replacen(find.as_str(), with_text, 1);
+            let with_text = with_text.replace("\r\n", "\n");
+            block.raw = block.raw.replacen(find.as_str(), &with_text, 1);
             if !block.raw.ends_with('\n') {
                 block.raw.push('\n');
             }
@@ -1201,6 +1202,12 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
         .collect();
     // La tâche connaît ce qu'elle vient d'écrire, et garde ce qu'elle avait
     // lu et qui n'a pas bougé.
+    let created: std::collections::BTreeSet<&str> = doc
+        .blocks
+        .iter()
+        .filter(|b| stable && b.id.is_empty())
+        .map(|b| b.raw.trim_end())
+        .collect();
     if let (Some(store), Some(t), Some(seen)) = (ctx.docs(), task, &seen) {
         let mut known = std::collections::BTreeMap::new();
         for b in &new.blocks {
@@ -1208,9 +1215,12 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
             // Un bloc écrit compte comme lu s'il est neuf, ou si la tâche
             // l'avait lu tel qu'il était : un replace_text sur un bloc
             // jamais lu, ou changé depuis, ne vaut pas lecture.
-            let read_before = before_raws
-                .get(&b.id)
-                .is_none_or(|raw| seen.get(&b.id) == Some(&crate::doc_store::block_digest(raw)));
+            // Un bloc sans ancien identifiant n'est « neuf » que si les
+            // opérations l'ont créé (pas la moitié d'un bloc coupé en deux).
+            let read_before = match before_raws.get(&b.id) {
+                Some(raw) => seen.get(&b.id) == Some(&crate::doc_store::block_digest(raw)),
+                None => created.contains(b.raw.trim_end()),
+            };
             let is_written = written.iter().any(|w| w.id == b.id);
             if (is_written && read_before) || (!is_written && seen.get(&b.id) == Some(&d)) {
                 known.insert(b.id.clone(), d);
@@ -1246,6 +1256,7 @@ pub(crate) fn revert(
     after: &str,
 ) -> Result<String, ToolError> {
     let p = HomePath::parse(path)?;
+    let _held = ctx.docs().map(|s| s.hold(&p.tilde()));
     let current = match ctx.home().read(p.relative()) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1385,13 +1396,32 @@ mod tests {
         .unwrap_err();
         assert!(e.to_string().contains("not read"), "{e}");
         assert!(read(&d).starts_with("# Lisboa trip"));
+        // Ni en coupant un bloc en deux : la seconde moitié porte la fin
+        // que la tâche n'a pas lue.
+        tool(
+            "doc_edit",
+            4,
+            json!({"path": p, "edits": [{"op": "replace_text", "find": "We leave", "with": "Soon.\n\nWe leave"}]}),
+        )
+        .unwrap();
+        let tail = tool("doc_read", 1, json!({"path": p})).unwrap();
+        let tail_id = ids(&tail)[2].clone();
+        let e = tool(
+            "doc_edit",
+            4,
+            json!({"path": p, "edits": [{"op": "delete", "id": tail_id}]}),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("not read"), "{e}");
         tool("doc_read", 1, json!({"path": p})).unwrap();
         // Les versions : import, agent, agent, l'utilisateur, agent.
         let versions = ctx.docs().unwrap().versions(p).unwrap();
         let authors: Vec<&str> = versions.iter().rev().map(|v| v.author.as_str()).collect();
         assert_eq!(
             authors,
-            ["import", "agent", "agent", "outside", "agent", "agent"]
+            [
+                "import", "agent", "agent", "outside", "agent", "agent", "agent"
+            ]
         );
     }
 

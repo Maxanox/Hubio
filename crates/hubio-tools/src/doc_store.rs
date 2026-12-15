@@ -529,11 +529,15 @@ impl DocStore {
             .collect::<Result<_, _>>()?;
         let mut gone = 0;
         for (doc, path) in paths {
+            // Absent, dans un dossier qui existe : un dossier pas encore
+            // monté (ou le dossier personnel lui-même) ne vide pas la base.
             let missing = path.strip_prefix("~/").is_some_and(|rel| {
-                matches!(
-                    std::fs::symlink_metadata(home.join(rel)),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound
-                )
+                let file = home.join(rel);
+                file.parent().is_some_and(|dir| dir.is_dir())
+                    && matches!(
+                        std::fs::symlink_metadata(&file),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound
+                    )
             });
             if missing {
                 for table in ["block", "version", "doc"] {
