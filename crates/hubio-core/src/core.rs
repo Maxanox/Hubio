@@ -576,6 +576,18 @@ impl Core {
         {
             eprintln!("hubiod: document store not pruned: {e:#}");
         }
+        // Les copies d'avant des agents (undo) suivent la même durée, et ne
+        // passent pas 500 Mo.
+        if let Some(home) = self.home_dir.as_ref()
+            && let Err(e) = hubio_tools::doc::prune_edits(
+                home,
+                self.history.keep_days,
+                hubio_tools::doc::EDITS_MAX_BYTES,
+                std::time::SystemTime::now(),
+            )
+        {
+            eprintln!("hubiod: old edit copies not pruned: {e}");
+        }
     }
 
     pub fn register(&mut self, manifest: Manifest) {

@@ -93,12 +93,15 @@ hub. L'agent généraliste a les trois outils et le droit d'écrire dans
 
 ## Limites
 
-- Ce qu'un agent a changé se compare cellule par cellule, à la même
-  adresse : après une insertion de lignes ou de colonnes (par l'agent ou par
-  l'utilisateur), des cellules déplacées peuvent compter comme changées, ou
-  perdre leur marque. « Undo all » de l'app remet les contenus, pas la
-  structure ; l'agent, lui, peut tout défaire (`changes_undo` remet le
-  fichier d'avant).
+- Ce qu'un agent a changé se compare cellule par cellule, en suivant les
+  lignes : d'une version à l'autre, les lignes sont appariées (début et fin
+  communs, puis plus longue suite commune sur le reste ; une ligne vide ne
+  sert jamais d'ancre). Une ligne insérée est marquée, les lignes qu'elle
+  pousse ne le sont pas ; une ligne retirée perd ses marques. Les colonnes,
+  elles, se comparent encore à la même lettre : insérer une colonne peut
+  marquer les cellules déplacées. « Undo all » de l'app remet les contenus,
+  pas la structure ; l'agent, lui, peut tout défaire (`changes_undo` remet
+  le fichier d'avant).
 - Pas encore : graphiques, mise en forme conditionnelle, tableaux croisés,
   cellules fusionnées dans l'app, validation de données, plusieurs
   utilisateurs en même temps.
