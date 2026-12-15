@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS block(
     rev INTEGER NOT NULL,
     PRIMARY KEY(doc, pos)
 );
+CREATE TABLE IF NOT EXISTS meta(
+    doc TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY(doc, key)
+);
 CREATE TABLE IF NOT EXISTS version(
     doc TEXT NOT NULL,
     rev INTEGER NOT NULL,
@@ -121,12 +127,18 @@ pub struct Version {
     pub author: String,
     pub task: Option<u64>,
     pub text: String,
+    /// Les identifiants de ses blocs, dans l'ordre (versions écrites depuis
+    /// qu'on les garde) : pour suivre un bloc d'une version à l'autre sans
+    /// deviner d'après le texte.
+    pub ids: Option<Vec<String>>,
 }
 
 /// Le document tel qu'il était à une version passée ([`DocStore::since`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Since {
     pub text: String,
+    /// Les identifiants de ses blocs, s'ils ont été gardés.
+    pub ids: Option<Vec<String>>,
     /// Les versions d'après, la plus ancienne d'abord.
     pub later: Vec<Version>,
 }
@@ -267,6 +279,11 @@ impl DocStore {
         conn.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON;")?;
         conn.execute_batch(SCHEMA)?;
         // Une base d'avant l'auteur par bloc : les colonnes s'ajoutent.
+        if let Err(e) = conn.execute("ALTER TABLE version ADD COLUMN ids TEXT", [])
+            && !e.to_string().contains("duplicate column")
+        {
+            return Err(e.into());
+        }
         for column in ["author TEXT NOT NULL DEFAULT 'import'", "task INTEGER"] {
             if let Err(e) = conn.execute(&format!("ALTER TABLE block ADD COLUMN {column}"), [])
                 && !e.to_string().contains("duplicate column")
@@ -388,7 +405,7 @@ impl DocStore {
                         rev,
                         Author::Outside,
                     )?;
-                    add_version(&tx, &doc, rev, Author::Outside, text)?;
+                    add_version(&tx, &doc, rev, Author::Outside, text, &ids)?;
                     ids
                 }
             }
@@ -410,7 +427,7 @@ impl DocStore {
                     params![doc, path, digest, lead, now],
                 )?;
                 write_blocks(&tx, &doc, (blocks, &ids), &[], 1, first)?;
-                add_version(&tx, &doc, 1, first, text)?;
+                add_version(&tx, &doc, 1, first, text, &ids)?;
                 ids
             }
         };
@@ -465,7 +482,7 @@ impl DocStore {
             rev,
             author,
         )?;
-        add_version(&tx, &doc, rev, author, text)?;
+        add_version(&tx, &doc, rev, author, text, &ids)?;
         tx.commit()?;
         Ok(ids)
     }
@@ -490,7 +507,7 @@ impl DocStore {
     pub fn versions(&self, path: &str) -> anyhow::Result<Vec<Version>> {
         let conn = self.lock();
         let mut stmt = conn.prepare(
-            "SELECT v.rev, v.ts_ms, v.author, v.task, v.text FROM version v JOIN doc d ON d.doc = v.doc
+            "SELECT v.rev, v.ts_ms, v.author, v.task, v.text, v.ids FROM version v JOIN doc d ON d.doc = v.doc
              WHERE d.path = ?1 ORDER BY v.rev DESC",
         )?;
         let out = stmt
@@ -501,6 +518,7 @@ impl DocStore {
                     author: r.get(2)?,
                     task: r.get::<_, Option<i64>>(3)?.map(|t| t as u64),
                     text: r.get(4)?,
+                    ids: version_ids(r.get::<_, Option<String>>(5)?),
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -525,21 +543,25 @@ impl DocStore {
         // ancienne gardée : on montre au moins ce qui a changé depuis.
         let at = |sql: &str| {
             conn.query_row(sql, params![doc, since], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    version_ids(r.get::<_, Option<String>>(2)?),
+                ))
             })
             .optional()
         };
-        let Some((base, text)) = at(
-            "SELECT rev, text FROM version WHERE doc = ?1 AND rev <= ?2 ORDER BY rev DESC LIMIT 1",
+        let Some((base, text, ids)) = at(
+            "SELECT rev, text, ids FROM version WHERE doc = ?1 AND rev <= ?2 ORDER BY rev DESC LIMIT 1",
         )?
         .or(at(
-            "SELECT rev, text FROM version WHERE doc = ?1 AND ?2 = ?2 ORDER BY rev LIMIT 1",
+            "SELECT rev, text, ids FROM version WHERE doc = ?1 AND ?2 = ?2 ORDER BY rev LIMIT 1",
         )?) else {
             return Ok(None);
         };
         let since = base;
         let mut stmt = conn.prepare(
-            "SELECT rev, ts_ms, author, task, text FROM version WHERE doc = ?1 AND rev > ?2 ORDER BY rev",
+            "SELECT rev, ts_ms, author, task, text, ids FROM version WHERE doc = ?1 AND rev > ?2 ORDER BY rev",
         )?;
         let later = stmt
             .query_map(params![doc, since], |r| {
@@ -549,10 +571,41 @@ impl DocStore {
                     author: r.get(2)?,
                     task: r.get::<_, Option<i64>>(3)?.map(|t| t as u64),
                     text: r.get(4)?,
+                    ids: version_ids(r.get::<_, Option<String>>(5)?),
                 })
             })?
             .collect::<Result<_, _>>()?;
-        Ok(Some(Since { text, later }))
+        Ok(Some(Since { text, ids, later }))
+    }
+
+    /// Une donnée attachée au document (le schéma d'une table), qui le suit
+    /// s'il est déplacé ; `None` si le document ou la clé est inconnu.
+    pub fn meta(&self, path: &str, key: &str) -> anyhow::Result<Option<String>> {
+        let conn = self.lock();
+        Ok(conn
+            .query_row(
+                "SELECT m.value FROM meta m JOIN doc d ON d.doc = m.doc WHERE d.path = ?1 AND m.key = ?2",
+                params![path, key],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?)
+    }
+
+    /// Attache une donnée au document (déjà dans la base).
+    pub fn set_meta(&self, path: &str, key: &str, value: &str) -> anyhow::Result<()> {
+        let conn = self.lock();
+        let doc: Option<String> = conn
+            .query_row("SELECT doc FROM doc WHERE path = ?1", params![path], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let doc = doc.ok_or_else(|| anyhow::anyhow!("{path} is not in the store"))?;
+        conn.execute(
+            "INSERT INTO meta(doc, key, value) VALUES(?1, ?2, ?3)
+             ON CONFLICT(doc, key) DO UPDATE SET value = excluded.value",
+            params![doc, key, value],
+        )?;
+        Ok(())
     }
 
     /// Retient que la tâche a lu ces blocs (identifiant, texte).
@@ -631,7 +684,7 @@ impl DocStore {
                     )
             });
             if missing {
-                for table in ["block", "version", "doc"] {
+                for table in ["block", "version", "meta", "doc"] {
                     tx.execute(&format!("DELETE FROM {table} WHERE doc = ?1"), params![doc])?;
                 }
                 gone += 1;
@@ -735,16 +788,22 @@ fn write_blocks(
     Ok(())
 }
 
+fn version_ids(json: Option<String>) -> Option<Vec<String>> {
+    json.and_then(|j| serde_json::from_str(&j).ok())
+}
+
 fn add_version(
     tx: &Connection,
     doc: &str,
     rev: i64,
     author: Author,
     text: &str,
+    ids: &[String],
 ) -> rusqlite::Result<()> {
+    let ids = serde_json::to_string(ids).unwrap_or_default();
     tx.execute(
-        "INSERT OR REPLACE INTO version(doc, rev, ts_ms, author, task, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![doc, rev, now_ms() as i64, author.name(), author.task(), text],
+        "INSERT OR REPLACE INTO version(doc, rev, ts_ms, author, task, text, ids) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![doc, rev, now_ms() as i64, author.name(), author.task(), text, ids],
     )?;
     tx.execute(
         "DELETE FROM version WHERE doc = ?1 AND rev <= ?2",
@@ -752,6 +811,158 @@ fn add_version(
     )?;
     Ok(())
 }
+
+/// Un bloc retiré par un agent, rattaché au bloc qui le précédait.
+struct Gone {
+    anchor: Option<usize>,
+    raw: String,
+}
+
+/// Ce que les agents ont changé depuis une version, en suivant les versions
+/// une à une (voir `doc_blocks`) : `parse` découpe un texte en unités (les
+/// blocs d'un document, les lignes d'une table) ; `ids` sont les unités
+/// d'aujourd'hui (identifiant, texte). Rend, par identifiant, le texte
+/// d'avant le changement d'un agent (`None` : écrit par un agent), et les
+/// unités qu'un agent a retirées, dans l'ordre (identifiant de l'unité
+/// d'aujourd'hui qui les précède, texte).
+pub fn changes_since(
+    ids_now: &[(String, String)],
+    past: &Since,
+    parse: impl Fn(&str) -> Vec<String>,
+) -> ChangedUnits {
+    // Les blocs portent un numéro interne d'une version à l'autre.
+    let mut next = 0usize;
+    let mut fresh = || {
+        next += 1;
+        next - 1
+    };
+    let mut blocks: Vec<(usize, String)> = parse(&past.text)
+        .into_iter()
+        .map(|r| (fresh(), r))
+        .collect();
+    // Les identifiants des blocs de la version courante du parcours, quand
+    // la base les a gardés : un bloc se suit alors par son identifiant
+    // (une colonne ajoutée change le texte de chaque ligne d'une table).
+    let with_ids =
+        |ids: &Option<Vec<String>>, n: usize| ids.as_ref().filter(|i| i.len() == n).cloned();
+    let mut ids_of: Option<Vec<String>> = with_ids(&past.ids, blocks.len());
+    let mut origin: BTreeMap<usize, Option<String>> = BTreeMap::new();
+    let mut gone: Vec<Gone> = Vec::new();
+    for v in &past.later {
+        let agent = v.author == "agent";
+        let raws = parse(&v.text);
+        let old: Vec<(String, String)> = blocks
+            .iter()
+            .map(|(n, r)| (n.to_string(), r.clone()))
+            .collect();
+        let was: BTreeMap<usize, &str> = blocks.iter().map(|(n, r)| (*n, r.trim_end())).collect();
+        let refs: Vec<&str> = raws.iter().map(String::as_str).collect();
+        let next_ids = with_ids(&v.ids, raws.len());
+        let paired: Vec<Option<String>> = match (&ids_of, &next_ids) {
+            (Some(prev), Some(next)) => next
+                .iter()
+                .map(|id| {
+                    prev.iter()
+                        .position(|p| p == id)
+                        .map(|k| blocks[k].0.to_string())
+                })
+                .collect(),
+            _ => reconcile(&old, &refs),
+        };
+        ids_of = next_ids;
+        let mut kept = std::collections::BTreeSet::new();
+        let mut now = Vec::with_capacity(raws.len());
+        let mut last: Option<usize> = None;
+        for (raw, id) in raws.iter().zip(paired) {
+            let n = match id.and_then(|i| i.parse::<usize>().ok()) {
+                Some(n) => {
+                    kept.insert(n);
+                    let before = was[&n];
+                    if before != raw.trim_end() {
+                        if !agent {
+                            // L'utilisateur l'a changé : son texte compte.
+                            origin.remove(&n);
+                        } else {
+                            origin.entry(n).or_insert_with(|| Some(before.to_owned()));
+                        }
+                    }
+                    n
+                }
+                None => {
+                    let n = fresh();
+                    // Un bloc retiré qui revient à sa place (« Undo ») n'est
+                    // plus retiré ; ceux qui le suivaient se rattachent à lui.
+                    if let Some(k) = gone
+                        .iter()
+                        .position(|g| g.anchor == last && g.raw == raw.trim_end())
+                    {
+                        let g = gone.remove(k);
+                        for h in gone.iter_mut().skip(k).filter(|h| h.anchor == g.anchor) {
+                            h.anchor = Some(n);
+                        }
+                    } else if agent {
+                        origin.insert(n, None);
+                    }
+                    n
+                }
+            };
+            now.push((n, raw.clone()));
+            last = Some(n);
+        }
+        // Les blocs partis, dans l'ordre : rattachés au bloc d'avant qui reste.
+        let mut anchor: Option<usize> = None;
+        for (n, raw) in &blocks {
+            if kept.contains(n) {
+                anchor = Some(*n);
+                continue;
+            }
+            let first = origin.remove(n);
+            // Un bloc écrit par un agent puis retiré n'a jamais été vu.
+            if agent && !matches!(first, Some(None)) {
+                let raw = first.flatten().unwrap_or_else(|| raw.trim_end().to_owned());
+                gone.push(Gone { anchor, raw });
+            }
+            // Ceux qui le suivaient viennent après lui, au bloc d'avant.
+            let (moved, stay): (Vec<Gone>, Vec<Gone>) =
+                gone.drain(..).partition(|g| g.anchor == Some(*n));
+            gone = stay;
+            gone.extend(moved.into_iter().map(|g| Gone { anchor, ..g }));
+        }
+        blocks = now;
+    }
+    // Les numéros, rapportés aux identifiants du document.
+    let refs: Vec<&str> = blocks.iter().map(|(_, r)| r.as_str()).collect();
+    let mapped: Vec<Option<String>> = match &ids_of {
+        Some(last) => last
+            .iter()
+            .map(|id| ids_now.iter().any(|(i, _)| i == id).then(|| id.clone()))
+            .collect(),
+        None => reconcile(ids_now, &refs),
+    };
+    let ids: BTreeMap<usize, String> = blocks
+        .iter()
+        .zip(mapped)
+        .filter_map(|((n, _), id)| id.map(|id| (*n, id)))
+        .collect();
+    let current: BTreeMap<usize, &str> = blocks.iter().map(|(n, r)| (*n, r.trim_end())).collect();
+    let changed = origin
+        .into_iter()
+        // Revenu à son texte d'avant : plus un changement.
+        .filter(|(n, b)| b.as_deref() != current.get(n).copied())
+        .filter_map(|(n, b)| Some((ids.get(&n)?.clone(), b)))
+        .collect();
+    let removed = gone
+        .into_iter()
+        .map(|g| (g.anchor.and_then(|a| ids.get(&a).cloned()), g.raw))
+        .collect();
+    (changed, removed)
+}
+
+/// Voir [`changes_since`].
+pub type ChangedUnits = (
+    BTreeMap<String, Option<String>>,
+    Vec<(Option<String>, String)>,
+);
 
 #[cfg(test)]
 mod tests {

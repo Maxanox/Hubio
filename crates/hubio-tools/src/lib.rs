@@ -39,6 +39,7 @@ pub mod memory;
 pub mod os;
 pub mod plan;
 pub mod shell;
+pub mod table;
 pub mod task;
 pub mod todo;
 pub mod web;
@@ -319,6 +320,9 @@ impl Registry {
         for tool in doc::tools() {
             registry.add(tool);
         }
+        for tool in table::tools() {
+            registry.add(tool);
+        }
         registry.add(Arc::new(plan::PlanPropose));
         registry.add(Arc::new(todo::TodoWrite));
         registry.add(Arc::new(ask::AskUser));
@@ -378,6 +382,9 @@ impl Registry {
         }
         registry.add(Arc::new(fs::FsSave));
         for tool in doc::app_tools() {
+            registry.add(tool);
+        }
+        for tool in table::app_tools() {
             registry.add(tool);
         }
         registry

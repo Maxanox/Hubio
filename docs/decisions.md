@@ -665,6 +665,15 @@ avant le prototype ».
     l'empreinte du bloc), surligne ce qu'un agent a écrit depuis la dernière
     visite, anime les sections « en attente » qu'un agent écrit (`doc_edit`
     op `pending`). Voir `docs/documents.md`.
+52. **Tables : des tableaux typés que les agents remplissent.** Demande de
+    Maxence (15 décembre 2026). Un tableau est un fichier `.csv` (le format
+    reste lisible partout) ; ses lignes sont des unités de la base des
+    documents (identifiant stable, auteur), ses types de colonnes (texte,
+    nombre, date, oui/non, liste) sont gardés à côté. Les agents
+    l'écrivent par opérations typées (`table_create`, `table_read`,
+    `table_edit`), gardées comme `doc_edit` (« l'utilisateur gagne ») ;
+    l'app Tables édite une cellule à la fois et montre ce qu'un agent a
+    changé. Voir `docs/tables.md`.
 
 ## Choix faits en posant le squelette
 

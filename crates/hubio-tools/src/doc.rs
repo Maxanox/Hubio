@@ -560,7 +560,7 @@ fn check_path(path: &HomePath) -> Result<(), ToolError> {
 }
 
 /// Lit le document (un fichier ordinaire, pas un lien), en texte.
-fn load(ctx: &ToolContext, path: &HomePath) -> Result<String, ToolError> {
+pub(crate) fn load(ctx: &ToolContext, path: &HomePath) -> Result<String, ToolError> {
     let meta = ctx.home().symlink_metadata(path.relative()).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             ToolError::Failed(format!("{} does not exist", path.tilde()))
@@ -582,7 +582,7 @@ fn load(ctx: &ToolContext, path: &HomePath) -> Result<String, ToolError> {
         .map_err(|_| ToolError::Failed(format!("{} is not UTF-8 text", path.tilde())))
 }
 
-fn ok(output: Value) -> ToolRun {
+pub(crate) fn ok(output: Value) -> ToolRun {
     ToolRun {
         output: output.to_string(),
         labels: Labels::default(),
@@ -592,7 +592,7 @@ fn ok(output: Value) -> ToolRun {
 
 /// Le texte sur lequel on travaille : fins de ligne `\n`, et une fin de
 /// ligne après la dernière (un bloc ajouté ne s'y colle pas).
-fn normalize(text: &str) -> String {
+pub(crate) fn normalize(text: &str) -> String {
     let mut work = text.replace("\r\n", "\n");
     if !work.is_empty() && !work.ends_with('\n') {
         work.push('\n');
@@ -600,7 +600,7 @@ fn normalize(text: &str) -> String {
     work
 }
 
-fn store_error(e: anyhow::Error) -> ToolError {
+pub(crate) fn store_error(e: anyhow::Error) -> ToolError {
     ToolError::Failed(format!("document store: {e:#}"))
 }
 
@@ -1008,7 +1008,11 @@ fn apply(doc: &mut Doc, ids: &[String], edit: &Edit, stable: bool) -> Result<(),
     Ok(())
 }
 /// Écrit `content` à la place du fichier, de façon atomique.
-fn replace_file(ctx: &ToolContext, path: &HomePath, content: &str) -> Result<(), ToolError> {
+pub(crate) fn replace_file(
+    ctx: &ToolContext,
+    path: &HomePath,
+    content: &str,
+) -> Result<(), ToolError> {
     let home = ctx.home();
     let name = path
         .file_name()
@@ -1027,7 +1031,7 @@ fn replace_file(ctx: &ToolContext, path: &HomePath, content: &str) -> Result<(),
 }
 
 /// Garde `content` dans [`EDITS`], nommé par son empreinte.
-fn keep(ctx: &ToolContext, content: &str) -> Result<String, ToolError> {
+pub(crate) fn keep(ctx: &ToolContext, content: &str) -> Result<String, ToolError> {
     let hash = digest(content);
     let backup = HomePath::parse(EDITS)?.join(&format!("{hash}.md"))?;
     let home = ctx.home();
@@ -1463,129 +1467,24 @@ struct Changes {
     removed: Vec<Value>,
 }
 
-/// Un bloc retiré par un agent, rattaché au bloc qui le précédait.
-struct Gone {
-    anchor: Option<usize>,
-    raw: String,
-}
-
 fn changes_since(doc: &Doc, past: &crate::doc_store::Since) -> Changes {
-    // Les blocs portent un numéro interne d'une version à l'autre.
-    let mut next = 0usize;
-    let mut fresh = || {
-        next += 1;
-        next - 1
-    };
-    let parse = |text: &str| -> Vec<String> {
-        Doc::parse(&normalize(text))
-            .blocks
-            .into_iter()
-            .map(|b| b.raw)
-            .collect()
-    };
-    let mut blocks: Vec<(usize, String)> = parse(&past.text)
-        .into_iter()
-        .map(|r| (fresh(), r))
-        .collect();
-    let mut origin: BTreeMap<usize, Option<String>> = BTreeMap::new();
-    let mut gone: Vec<Gone> = Vec::new();
-    for v in &past.later {
-        let agent = v.author == "agent";
-        let raws = parse(&v.text);
-        let old: Vec<(String, String)> = blocks
-            .iter()
-            .map(|(n, r)| (n.to_string(), r.clone()))
-            .collect();
-        let was: BTreeMap<usize, &str> = blocks.iter().map(|(n, r)| (*n, r.trim_end())).collect();
-        let refs: Vec<&str> = raws.iter().map(String::as_str).collect();
-        let paired = crate::doc_store::reconcile(&old, &refs);
-        let mut kept = std::collections::BTreeSet::new();
-        let mut now = Vec::with_capacity(raws.len());
-        let mut last: Option<usize> = None;
-        for (raw, id) in raws.iter().zip(paired) {
-            let n = match id.and_then(|i| i.parse::<usize>().ok()) {
-                Some(n) => {
-                    kept.insert(n);
-                    let before = was[&n];
-                    if before != raw.trim_end() {
-                        if !agent {
-                            // L'utilisateur l'a changé : son texte compte.
-                            origin.remove(&n);
-                        } else {
-                            origin.entry(n).or_insert_with(|| Some(before.to_owned()));
-                        }
-                    }
-                    n
-                }
-                None => {
-                    let n = fresh();
-                    // Un bloc retiré qui revient à sa place (« Undo ») n'est
-                    // plus retiré ; ceux qui le suivaient se rattachent à lui.
-                    if let Some(k) = gone
-                        .iter()
-                        .position(|g| g.anchor == last && g.raw == raw.trim_end())
-                    {
-                        let g = gone.remove(k);
-                        for h in gone.iter_mut().skip(k).filter(|h| h.anchor == g.anchor) {
-                            h.anchor = Some(n);
-                        }
-                    } else if agent {
-                        origin.insert(n, None);
-                    }
-                    n
-                }
-            };
-            now.push((n, raw.clone()));
-            last = Some(n);
-        }
-        // Les blocs partis, dans l'ordre : rattachés au bloc d'avant qui reste.
-        let mut anchor: Option<usize> = None;
-        for (n, raw) in &blocks {
-            if kept.contains(n) {
-                anchor = Some(*n);
-                continue;
-            }
-            let first = origin.remove(n);
-            // Un bloc écrit par un agent puis retiré n'a jamais été vu.
-            if agent && !matches!(first, Some(None)) {
-                let raw = first.flatten().unwrap_or_else(|| raw.trim_end().to_owned());
-                gone.push(Gone { anchor, raw });
-            }
-            // Ceux qui le suivaient viennent après lui, au bloc d'avant.
-            let (moved, stay): (Vec<Gone>, Vec<Gone>) =
-                gone.drain(..).partition(|g| g.anchor == Some(*n));
-            gone = stay;
-            gone.extend(moved.into_iter().map(|g| Gone { anchor, ..g }));
-        }
-        blocks = now;
-    }
-    // Les numéros, rapportés aux identifiants du document.
     let now: Vec<(String, String)> = doc
         .blocks
         .iter()
         .map(|b| (b.id.clone(), b.raw.clone()))
         .collect();
-    let refs: Vec<&str> = blocks.iter().map(|(_, r)| r.as_str()).collect();
-    let ids: BTreeMap<usize, String> = blocks
-        .iter()
-        .zip(crate::doc_store::reconcile(&now, &refs))
-        .filter_map(|((n, _), id)| id.map(|id| (*n, id)))
-        .collect();
-    let current: BTreeMap<usize, &str> = blocks.iter().map(|(n, r)| (*n, r.trim_end())).collect();
-    let changed = origin
-        .into_iter()
-        // Revenu à son texte d'avant : plus un changement.
-        .filter(|(n, b)| b.as_deref() != current.get(n).copied())
-        .filter_map(|(n, b)| Some((ids.get(&n)?.clone(), b)))
-        .collect();
+    let (blocks, gone) = crate::doc_store::changes_since(&now, past, |text| {
+        Doc::parse(&normalize(text))
+            .blocks
+            .into_iter()
+            .map(|b| b.raw)
+            .collect()
+    });
     let removed = gone
         .into_iter()
-        .map(|g| json!({"after": g.anchor.and_then(|a| ids.get(&a)), "markdown": g.raw}))
+        .map(|(after, raw)| json!({"after": after, "markdown": raw}))
         .collect();
-    Changes {
-        blocks: changed,
-        removed,
-    }
+    Changes { blocks, removed }
 }
 
 /// Une opération d'une app : comme `doc_edit`, avec l'empreinte (`base`)
