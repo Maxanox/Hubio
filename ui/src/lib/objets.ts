@@ -1,5 +1,5 @@
 // Les objets de l'OS qu'on peut citer dans un message : dans la réponse
-// d'un agent, et dans une demande de l'utilisateur (mention @, voir
+// d'un agent, et dans une demande de l'utilisateur (mention @ ou #, voir
 // `mentions.ts`). Une liste fermée de balises, rendues en pastilles
 // (`Objet.svelte`) ; toute autre balise reste du texte.
 //

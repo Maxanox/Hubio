@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Le texte d'une demande de l'utilisateur : tel qu'il l'a écrit, avec
-	// en pastilles les objets qu'il a mentionnés (@).
+	// en pastilles les objets qu'il a mentionnés (@ ou #).
 	import { decouper } from '#lib/objets.js';
 	import Objet from './Objet.svelte';
 

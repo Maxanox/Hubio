@@ -18,7 +18,7 @@
 	import { memo } from '#lib/memo.js';
 	import { session, enFile, type VueModal } from '#lib/session.svelte.js';
 	import { lireCommande } from '#lib/commandes.js';
-	import { mentions, encoder } from '#lib/mentions.js';
+	import { mentions, encoder, type Mentionnable } from '#lib/mentions.js';
 	import { autogrow } from '#lib/autogrow.js';
 	import { ink } from '#lib/palette.js';
 	import { n } from '../hub/Block.svelte';
@@ -476,6 +476,20 @@
 	/** Au-delà de cette distance du bas (pixels), on relit plus haut : la
 	 *  réponse qui s'écrit ne fait plus descendre, le bouton rond apparaît. */
 	const SEUIL = 160;
+	/** Ce que la page ouverte contient, proposé en tête après « # » : ses
+	 *  notes et fichiers (par leur chemin), ses apps. */
+	function chosesIci(): Mentionnable[] {
+		const out: Mentionnable[] = [];
+		for (const c of session.ici?.choses ?? []) {
+			const deux = c.cle.indexOf(':');
+			const cible = c.cle.slice(deux + 1);
+			if (deux < 0 || !cible || !c.nom) continue;
+			if (c.genre === 'note' || c.genre === 'file') out.push({ tag: 'File', id: cible, label: c.nom, genre: c.genre });
+			else if (c.genre === 'app') out.push({ tag: 'App', id: cible, label: c.nom, genre: 'app' });
+		}
+		return out;
+	}
+
 	let loin = $state(false);
 	function mesurer() {
 		if (fil) loin = fil.scrollHeight - fil.scrollTop - fil.clientHeight > SEUIL;
@@ -693,7 +707,7 @@
 				>
 					<textarea
 						bind:this={champ}
-						use:mentions
+						use:mentions={{ extra: chosesIci }}
 						use:autogrow={{ value: session.brouillon }}
 						rows="1"
 						bind:value={session.brouillon}
