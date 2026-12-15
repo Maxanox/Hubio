@@ -526,7 +526,54 @@ impl Core {
         self.load_index(&state_dir, retention);
         // Après le journal, qui crée le dossier d'état (0700).
         self.load_memory(&state_dir);
+        self.load_docs(&state_dir);
         Ok(self.tasks.len())
+    }
+
+    /// La base des documents (`<état>/docs.db`, décision 50) : branchée aux
+    /// outils `doc_read` et `doc_edit`, puis les notes y entrent (celles qui
+    /// y sont déjà y sont rapprochées de leur fichier).
+    fn load_docs(&mut self, state_dir: &Path) {
+        let Some(ctx) = self.broker.ctx.as_ref() else {
+            return;
+        };
+        let store = match hubio_tools::doc_store::DocStore::open(
+            Some(state_dir.join("docs.db")),
+            self.home_dir.clone(),
+        ) {
+            Ok(s) => std::sync::Arc::new(s),
+            Err(e) => {
+                // Sans base, les outils gardent des identifiants d'empreinte.
+                eprintln!("hubiod: document store not opened ({e:#}): block ids won't be stable");
+                return;
+            }
+        };
+        ctx.set_docs(store);
+        let entries = self
+            .home_dir
+            .as_ref()
+            .map(|h| h.join(crate::hubs::NOTES_DIR.trim_start_matches("~/")))
+            .and_then(|dir| std::fs::read_dir(dir).ok());
+        for entry in entries.into_iter().flatten().flatten() {
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let path = format!("{}/{name}", crate::hubs::NOTES_DIR);
+            if !crate::hubs::is_note_path(&path) || !entry.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            if let Err(e) = hubio_tools::doc::import(ctx, &path) {
+                eprintln!("hubiod: note {path} not imported: {e}");
+            }
+        }
+        // Après l'import (qui retrouve les notes déplacées) : ce dont le
+        // fichier n'existe plus quitte la base, et les vieilles versions
+        // suivent Settings › Privacy.
+        if let Some(store) = ctx.docs()
+            && let Err(e) = store.prune(self.history.keep_days)
+        {
+            eprintln!("hubiod: document store not pruned: {e:#}");
+        }
     }
 
     pub fn register(&mut self, manifest: Manifest) {

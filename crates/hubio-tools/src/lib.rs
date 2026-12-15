@@ -31,6 +31,7 @@ pub mod app;
 pub mod ask;
 pub mod component;
 pub mod doc;
+pub mod doc_store;
 mod fs;
 pub mod home;
 pub mod hub;
@@ -182,6 +183,8 @@ pub struct ToolContext {
     home: cap_std::fs::Dir,
     shell: Option<shell::Shell>,
     web: Option<web::Web>,
+    /// La base des documents du cœur (`doc_store.rs`), posée au démarrage.
+    docs: std::sync::OnceLock<Arc<doc_store::DocStore>>,
 }
 
 impl ToolContext {
@@ -193,7 +196,18 @@ impl ToolContext {
             home,
             shell: None,
             web: None,
+            docs: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Branche la base des documents (une seule fois).
+    pub fn set_docs(&self, store: Arc<doc_store::DocStore>) {
+        let _ = self.docs.set(store);
+    }
+
+    /// La base des documents, si le cœur en a une.
+    pub fn docs(&self) -> Option<&Arc<doc_store::DocStore>> {
+        self.docs.get()
     }
 
     /// Configure le bac à sable des commandes (`shell_exec`) : qui les

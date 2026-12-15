@@ -643,6 +643,22 @@ avant le prototype ».
     de blocs avec des identifiants stables dans le cœur, pour Docs
     (commentaires, sections en attente, `#` dans le chat). Voir
     `docs/documents.md`.
+50. **Les documents ont des blocs à identifiants stables, gardés par le
+    cœur.** Choix de Maxence (15 décembre 2026, « si la tendance c'est le
+    stockage de blocs, pourquoi md ? ») : blocs dans le cœur plutôt que
+    fichiers seuls. `<état>/docs.db` (SQLite) garde, pour chaque document,
+    ses blocs avec un identifiant qui ne change plus (un bloc modifié
+    garde le sien) et ses 50 dernières versions avec leur auteur (un agent
+    et sa tâche, ou un changement venu d'ailleurs). Le fichier Markdown
+    reste à son chemin, tenu à jour : les hubs, la recherche, Notes et
+    l'utilisateur continuent de s'en servir. Un fichier changé ailleurs est
+    rapproché de la base (ce qui est identique, puis ce qui a été retouché
+    sur place, garde son identifiant) ; un fichier déplacé est retrouvé par
+    son contenu. Les notes y entrent au démarrage du cœur. Comme les
+    identifiants ne viennent plus du contenu, « l'utilisateur gagne » vient
+    de ce que la tâche a lu : elle ne remplace ni ne supprime un bloc
+    qu'elle n'a pas lu tel qu'il est maintenant. Code :
+    `crates/hubio-tools/src/doc_store.rs`.
 
 ## Choix faits en posant le squelette
 

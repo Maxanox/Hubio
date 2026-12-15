@@ -35,19 +35,60 @@ doit se retrouver tel quel et dans l'ordre, sinon rien n'est écrit (un bloc
 de code laissé ouvert, deux blocs qui fusionneraient). Les fins de ligne
 Windows sont gardées.
 
-L'identifiant d'un bloc (`b` + 6 chiffres hexadécimaux, `-2` pour un texte
-répété) est l'empreinte de son texte. Il ne survit donc pas à une
-modification du bloc, et c'est voulu : il garde l'écriture. Dans un même
-appel, les identifiants sont ceux du document d'avant l'appel ; un bloc
-changé en reçoit un nouveau (listé dans `written`). Limite connue : pour un
-texte répété (`---`, `- [ ]`), le `-2` suit l'ordre d'apparition.
+### Des identifiants stables : la base des documents (décision 50)
+
+Le cœur garde chaque document en blocs dans `<état>/docs.db` (SQLite,
+`crates/hubio-tools/src/doc_store.rs`). Un bloc a un identifiant (`b` + 6
+chiffres hexadécimaux) **qui ne change plus** : un bloc remplacé ou
+retouché garde le sien, seul un bloc neuf en reçoit un. La base garde aussi
+les 50 dernières versions de chaque document, avec leur auteur : `import`
+(le document entre dans la base), `agent` (un `doc_edit`, avec sa tâche) ou
+`outside` (le fichier a changé hors des outils : l'utilisateur dans Notes,
+une autre app).
+
+Le fichier Markdown reste à son chemin et à jour : les hubs, la recherche,
+Notes et l'utilisateur continuent de s'en servir. À chaque lecture, le
+fichier est rapproché de la base : les blocs identiques gardent leur
+identifiant (même déplacés), puis, entre deux blocs identiques, les blocs
+changés sont appariés dans l'ordre (un paragraphe retouché sur place garde
+le sien). Un fichier déplacé ou renommé est retrouvé par son contenu. Les
+notes de `~/Documents/Notes` entrent dans la base au démarrage du cœur ;
+un autre document, à sa première lecture.
+
+Sans base (les essais de `hubio-tools`), l'identifiant est l'empreinte du
+texte du bloc, comme avant.
+
+Garde-fous de la base :
+
+- un document n'est lu ou écrit que par un appel à la fois (relecture,
+  écriture du fichier et base d'un seul tenant) ;
+- un fichier n'est retrouvé par son contenu que s'il a au moins 64
+  caractères, qu'un seul document disparu a ce contenu et les mêmes blocs
+  (jamais une note vide ou un gabarit court) ;
+- au démarrage, ce dont le fichier n'existe plus quitte la base (son texte
+  avec), et les versions plus vieilles que Settings › Privacy partent, sauf
+  la dernière ; `docs.db` est lisible par l'utilisateur seul ;
+- si la base tombe en panne en route, les outils reviennent aux
+  identifiants d'empreinte plutôt que de ne plus rien lire.
+
+Limites connues : défaire un `doc_edit` remet le fichier, puis la base le
+rapproche (un bloc supprimé puis remis reçoit un nouvel identifiant, et la
+version est notée `outside`) ; un plan (`view: "outline"`, 90 caractères
+par bloc) compte comme une lecture ; un `insert after` vise l'identifiant,
+qui peut avoir glissé sur le bloc voisin si l'utilisateur a supprimé
+l'un et retouché l'autre.
 
 ## Ce qui protège l'utilisateur
 
-- **L'utilisateur gagne.** Un bloc qu'il a modifié depuis la lecture de
-  l'agent a un autre identifiant : l'opération est refusée, rien n'est
-  écrit, l'agent relit et refait son changement sur ce qui est là. Ce
-  qu'il a changé ailleurs reste, puisque seuls les blocs visés bougent.
+- **L'utilisateur gagne.** La base retient ce que chaque tâche a lu (en
+  mémoire). Une tâche ne remplace ni ne supprime un bloc qu'elle n'a pas
+  lu, ou qui a changé depuis sa lecture : l'opération est refusée, rien
+  n'est écrit, l'agent relit et refait son changement sur ce qui est là.
+  Ce qu'elle vient d'écrire, elle le connaît, sauf un `replace_text` sur
+  un bloc qu'elle n'avait pas lu tel quel (la citation garde ce seul
+  remplacement, pas la suite). Ce que l'utilisateur a
+  changé ailleurs reste, puisque seuls les blocs visés bougent. (Sans
+  base : l'identifiant d'un bloc changé n'existe plus, même effet.)
 - **Relecture juste avant l'écriture** : si le fichier a changé pendant
   l'appel, rien n'est écrit.
 - **Défaisable.** Le contenu d'avant est gardé dans
@@ -69,8 +110,9 @@ fichiers en lecture ou en écriture et les nomme dans `[agent] tools`.
 
 ## Suite
 
-Une base de blocs dans le cœur, avec des identifiants stables d'une
-version à l'autre, pour l'app Docs : commentaires adressés à Hubio,
+L'app Docs (lot 2) : un éditeur qui écrit par blocs dans la base,
 sections « en attente » que l'agent remplit sous les yeux de
-l'utilisateur, changements des agents surlignés, `#` dans le chat pour
-citer un document. Les outils gardent la même forme.
+l'utilisateur, changements des agents surlignés (chaque bloc sait dans
+quelle version il a changé), historique des versions. Puis commentaires
+adressés à Hubio, accrochés aux identifiants. Les outils gardent la même
+forme.
