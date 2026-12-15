@@ -10,7 +10,7 @@
 # (org.hubio.note-taker) y écrit ses notes, qui apparaissent dans l'app.
 id = "org.hubio.notes"
 name = "Docs"
-version = "0.2.2"
+version = "0.3.0"
 kind = "app"
 entry = "index.html"
 capabilities = [

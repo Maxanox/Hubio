@@ -56,6 +56,7 @@ const etat = {
   blocEdite: null, // l'identifiant du bloc édité sur place, « + » pour un ajout
   texteBloc: null, // le texte d'un bloc dont l'enregistrement a échoué (on le garde)
   attenteDepuis: 0, // depuis quand une section « en attente » est là
+  cellule: null, // la case de tableau éditée : { id, r, c, texte } (r = 0 : l'en-tête)
 };
 
 /** Pendant qu'on redessine : un champ retiré du document ne s'enregistre pas. */
@@ -211,7 +212,7 @@ async function noteChangeeAilleurs() {
   await chargerBlocs();
   // Un bloc en cours d'édition reste tel quel : son enregistrement dira
   // s'il a changé entre-temps.
-  if (etat.blocEdite) return;
+  if (etat.blocEdite || etat.cellule) return;
   afficherNote();
 }
 
@@ -569,6 +570,10 @@ function elementBloc(b) {
     div.append(point, t, retirer);
     return div;
   }
+  if (b.kind === "table") {
+    const t = tableau.lire(b.markdown);
+    if (t) return elementTableau(div, b, t);
+  }
   const corps = markdown.render(b.markdown.replace(/^ +/, ""));
   if (parAgent(b)) {
     marquerChange(div, b, corps);
@@ -587,6 +592,305 @@ function elementBloc(b) {
     if (ev.target.closest && ev.target.closest("a")) return;
     editerBloc(b.id);
   });
+  return div;
+}
+
+// ---- Les tableaux ------------------------------------------------------------------
+//
+// Un bloc tableau (Markdown) s'édite case par case, comme un petit tableur :
+// un clic édite la case, Entrée descend, Tab avance, Échap annule. Chaque
+// changement réécrit le bloc entier (doc_save, gardé par son empreinte).
+// « Markdown » rend le champ texte d'origine. Ce qu'un agent a changé est
+// marqué case par case (valeur d'avant barrée), lignes ajoutées et retirées.
+
+const copieTableau = (t) => ({ ...t, entete: [...t.entete], aligns: [...t.aligns], lignes: t.lignes.map((l) => [...l]) });
+
+function ajouterTableau() {
+  etat.cellule = { id: "nouveau", r: 0, c: 0, texte: null };
+  const md = "| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |";
+  enregistrerBlocs([{ op: "insert", at: "end", markdown: md }], null, "");
+}
+
+/** Change le tableau `b` : `changer(t)` modifie une copie, puis le bloc s'écrit. */
+function changerTableau(b, t, changer, suite = null) {
+  const neuf = copieTableau(t);
+  changer(neuf);
+  etat.cellule = suite;
+  const md = tableau.ecrire(neuf);
+  if (md === tableau.ecrire(t)) {
+    afficherNote();
+    return;
+  }
+  sauverBloc(b, md);
+}
+
+function menuTableau(ancre, articles) {
+  document.querySelector(".menu-tableau")?.remove();
+  const menu = document.createElement("div");
+  menu.className = "menu-tableau";
+  for (const [texte, action, danger] of articles) {
+    if (!texte) {
+      menu.appendChild(Object.assign(document.createElement("div"), { className: "menu-trait" }));
+      continue;
+    }
+    const a = document.createElement("button");
+    a.className = `article${danger ? " danger" : ""}`;
+    a.textContent = texte;
+    a.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      menu.remove();
+      action();
+    });
+    menu.appendChild(a);
+  }
+  document.body.appendChild(menu);
+  const r = ancre.getBoundingClientRect();
+  const m = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - m.width - 8))}px`;
+  menu.style.top = `${r.bottom + 4 + m.height > window.innerHeight ? r.top - m.height - 4 : r.bottom + 4}px`;
+  setTimeout(() => document.addEventListener("mousedown", function fermer(ev) {
+    if (!menu.contains(ev.target)) {
+      menu.remove();
+      document.removeEventListener("mousedown", fermer);
+    }
+  }), 0);
+}
+
+function menuColonneTableau(b, t, c, ancre) {
+  const nb = (s) => Number(String(s).replace(/[^\d.,-]/g, "").replace(",", "."));
+  const trier = (sens) => (x) => {
+    const nombres = tableau.alignement(x, c) === "right";
+    x.lignes.sort((p, q) => {
+      if (!p[c] !== !q[c]) return p[c] ? -1 : 1; // les vides à la fin
+      return sens * (nombres ? nb(p[c]) - nb(q[c]) : p[c].localeCompare(q[c], undefined, { numeric: true }));
+    });
+  };
+  const aligner = (a) => (x) => (x.aligns[c] = a);
+  menuTableau(ancre, [
+    ["Sort A → Z", () => changerTableau(b, t, trier(1))],
+    ["Sort Z → A", () => changerTableau(b, t, trier(-1))],
+    [""],
+    ["Align left", () => changerTableau(b, t, aligner("left"))],
+    ["Align center", () => changerTableau(b, t, aligner("center"))],
+    ["Align right", () => changerTableau(b, t, aligner("right"))],
+    [""],
+    ["Insert column left", () => changerTableau(b, t, (x) => {
+      x.entete.splice(c, 0, "");
+      x.aligns.splice(c, 0, "");
+      x.lignes.forEach((l) => l.splice(c, 0, ""));
+    }, { id: b.id, r: 0, c, texte: null })],
+    ["Insert column right", () => changerTableau(b, t, (x) => {
+      x.entete.splice(c + 1, 0, "");
+      x.aligns.splice(c + 1, 0, "");
+      x.lignes.forEach((l) => l.splice(c + 1, 0, ""));
+    }, { id: b.id, r: 0, c: c + 1, texte: null })],
+    ...(t.entete.length > 1
+      ? [["Delete column", () => changerTableau(b, t, (x) => {
+          x.entete.splice(c, 1);
+          x.aligns.splice(c, 1);
+          x.lignes.forEach((l) => l.splice(c, 1));
+        }), true]]
+      : []),
+  ]);
+}
+
+function menuLigneTableau(b, t, r, ancre) {
+  const vide = () => t.entete.map(() => "");
+  menuTableau(ancre, [
+    ["Insert row above", () => changerTableau(b, t, (x) => x.lignes.splice(r - 1, 0, vide()), { id: b.id, r, c: 0, texte: null })],
+    ["Insert row below", () => changerTableau(b, t, (x) => x.lignes.splice(r, 0, vide()), { id: b.id, r: r + 1, c: 0, texte: null })],
+    [""],
+    ["Delete row", () => changerTableau(b, t, (x) => x.lignes.splice(r - 1, 1)), true],
+  ]);
+}
+
+/** Le champ d'une case. Valide en quittant la case, ou avec Entrée / Tab. */
+function editeurCase(td, b, t, r, c) {
+  const valeur = r === 0 ? t.entete[c] : t.lignes[r - 1][c];
+  const champ = document.createElement("input");
+  champ.className = "case-editeur";
+  champ.type = "text";
+  champ.spellcheck = false;
+  champ.value = etat.cellule?.texte ?? valeur;
+  td.textContent = "";
+  td.classList.add("editee");
+  td.appendChild(champ);
+  let fini = false;
+  const finir = (garder, suite) => {
+    if (fini) return;
+    fini = true;
+    if (!garder) {
+      etat.cellule = null;
+      afficherNote();
+      return;
+    }
+    changerTableau(b, t, (x) => {
+      if (r === 0) x.entete[c] = champ.value;
+      else x.lignes[r - 1][c] = champ.value;
+      // Tab au bout du tableau : une ligne de plus.
+      if (suite && suite.r > x.lignes.length) x.lignes.push(x.entete.map(() => ""));
+    }, suite);
+  };
+  champ.addEventListener("keydown", (ev) => {
+    ev.stopPropagation();
+    const n = t.entete.length;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      finir(false);
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      const r2 = r + (ev.shiftKey ? -1 : 1);
+      finir(true, r2 >= 0 && r2 <= t.lignes.length ? { id: b.id, r: r2, c, texte: null } : null);
+    } else if (ev.key === "Tab") {
+      ev.preventDefault();
+      let [r2, c2] = ev.shiftKey ? [r, c - 1] : [r, c + 1];
+      if (c2 >= n) [r2, c2] = [r + 1, 0];
+      if (c2 < 0) [r2, c2] = [r - 1, n - 1];
+      finir(true, r2 >= 0 ? { id: b.id, r: r2, c: c2, texte: null } : null);
+    }
+  });
+  champ.addEventListener("blur", () => {
+    if (!redessin && champ.isConnected) finir(true, null);
+  });
+  // Tout le texte choisi : taper le remplace, comme dans un tableur.
+  setTimeout(() => {
+    champ.focus();
+    champ.select();
+  }, 0);
+}
+
+function elementTableau(div, b, t) {
+  div.classList.add("bloc-tableau");
+  let diff = null;
+  if (parAgent(b)) {
+    div.classList.add("change");
+    div.dataset.change = b.change || "changed";
+    const avant = b.change === "edited" ? tableau.lire(b.before || "") : null;
+    if (avant && avant.entete.length === t.entete.length) diff = tableau.comparer(avant, t);
+  }
+  const boite = document.createElement("div");
+  boite.className = "tableau-boite";
+  const table = document.createElement("table");
+  table.className = "tableau-doc";
+  const caseDe = (tag, texte, r, c, avant) => {
+    const td = document.createElement(tag);
+    const a = tableau.alignement(t, c);
+    if (a) td.style.textAlign = a;
+    if (avant !== undefined) {
+      td.classList.add("case-changee");
+      td.title = `Was: ${avant || "(empty)"}`;
+      const del = document.createElement("del");
+      del.className = "avant";
+      del.textContent = avant || "—";
+      td.appendChild(del);
+    }
+    const v = document.createElement("span");
+    v.className = "valeur";
+    v.innerHTML = markdown.inline(texte);
+    td.appendChild(v);
+    td.addEventListener("click", (ev) => {
+      if (ev.target.closest("a, .poignee")) return;
+      ev.stopPropagation();
+      if (etat.blocEdite) return;
+      etat.cellule = { id: b.id, r, c, texte: null };
+      editeurCase(td, b, t, r, c);
+    });
+    if (etat.cellule && etat.cellule.id === b.id && etat.cellule.r === r && etat.cellule.c === c) {
+      setTimeout(() => editeurCase(td, b, t, r, c), 0);
+    }
+    return td;
+  };
+  const thead = document.createElement("thead");
+  const tete = document.createElement("tr");
+  t.entete.forEach((h, c) => {
+    const th = caseDe("th", h, 0, c, diff?.entete[c]);
+    const poignee = document.createElement("button");
+    poignee.className = "poignee";
+    poignee.textContent = "⋯";
+    poignee.title = "Column options";
+    poignee.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      menuColonneTableau(b, t, c, poignee);
+    });
+    th.appendChild(poignee);
+    tete.appendChild(th);
+  });
+  thead.appendChild(tete);
+  const tbody = document.createElement("tbody");
+  const fantome = (cases) => {
+    const tr = document.createElement("tr");
+    tr.className = "ligne-retiree";
+    tr.title = "Removed by an agent";
+    for (const v of cases) {
+      const td = document.createElement("td");
+      const del = document.createElement("del");
+      del.textContent = v;
+      td.appendChild(del);
+      tr.appendChild(td);
+    }
+    return tr;
+  };
+  for (const x of diff?.retirees || []) if (x.apres < 0) tbody.appendChild(fantome(x.cases));
+  t.lignes.forEach((ligne, i) => {
+    const r = i + 1;
+    const tr = document.createElement("tr");
+    const d = diff?.lignes[i];
+    if (d?.ajoutee) {
+      tr.className = "ligne-ajoutee";
+      tr.title = "Added by an agent";
+    }
+    ligne.forEach((v, c) => tr.appendChild(caseDe("td", v, r, c, d && !d.ajoutee ? d.avant[c] : undefined)));
+    const fin = document.createElement("td");
+    fin.className = "fin-ligne";
+    const poignee = document.createElement("button");
+    poignee.className = "poignee";
+    poignee.textContent = "⋯";
+    poignee.title = "Row options";
+    poignee.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      menuLigneTableau(b, t, r, poignee);
+    });
+    fin.appendChild(poignee);
+    tr.appendChild(fin);
+    tbody.appendChild(tr);
+    for (const x of diff?.retirees || []) if (x.apres === i) tbody.appendChild(fantome(x.cases));
+  });
+  table.append(thead, tbody);
+  boite.appendChild(table);
+  div.appendChild(boite);
+  const actions = document.createElement("div");
+  actions.className = "tableau-actions";
+  const bouton = (texte, titre, action) => {
+    const x = document.createElement("button");
+    x.className = "ajouter";
+    x.textContent = texte;
+    x.title = titre;
+    x.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      action();
+    });
+    actions.appendChild(x);
+  };
+  bouton("+ Row", "Add a row", () =>
+    changerTableau(b, t, (x) => x.lignes.push(x.entete.map(() => "")), { id: b.id, r: t.lignes.length + 1, c: 0, texte: null }));
+  bouton("+ Column", "Add a column", () =>
+    changerTableau(b, t, (x) => {
+      x.entete.push("");
+      x.aligns.push("");
+      x.lignes.forEach((l) => l.push(""));
+    }, { id: b.id, r: 0, c: t.entete.length, texte: null }));
+  bouton("Markdown", "Edit this table as Markdown", () => {
+    etat.cellule = null;
+    editerBloc(b.id);
+  });
+  div.appendChild(actions);
+  if (parAgent(b)) {
+    const op = operationDefaire(b);
+    if (op) {
+      const quoi = b.change === "edited" ? "Edited by an agent" : "Added by an agent";
+      div.appendChild(outilsChange(quoi, b.at, () => [op]));
+    }
+  }
   return div;
 }
 
@@ -737,6 +1041,8 @@ function afficherBlocs() {
   // Le texte du bloc en cours d'édition survit au redessin.
   const champ = ui.apercu.querySelector(".bloc-editeur");
   if (champ && etat.blocEdite) etat.texteBloc = champ.value;
+  const caseEditee = ui.apercu.querySelector(".case-editeur");
+  if (caseEditee && etat.cellule) etat.cellule.texte = caseEditee.value;
   redessin = true;
   try {
     dessinerBlocs();
@@ -760,6 +1066,11 @@ function dessinerBlocs() {
     for (const r of retires.get(cle) || []) ui.apercu.appendChild(elementRetire(r));
   };
   fantomes("");
+  // Un tableau qu'on vient d'ajouter : sa première case s'édite.
+  if (etat.cellule && etat.cellule.id === "nouveau") {
+    const t = [...etat.blocs].reverse().find((b) => b.kind === "table");
+    etat.cellule = t ? { id: t.id, r: 0, c: 0, texte: null } : null;
+  }
   for (const b of etat.blocs) {
     ui.apercu.appendChild(elementBloc(b));
     fantomes(b.id);
@@ -782,11 +1093,19 @@ function dessinerBlocs() {
     );
     ui.apercu.appendChild(div);
   } else {
+    const ajouts = document.createElement("div");
+    ajouts.className = "ajouts";
     const plus = document.createElement("button");
     plus.className = "ajouter";
     plus.textContent = etat.blocs.length ? "+ Write more" : "+ Write";
     plus.addEventListener("click", () => editerBloc("+"));
-    ui.apercu.appendChild(plus);
+    const table = document.createElement("button");
+    table.className = "ajouter";
+    table.textContent = "+ Table";
+    table.title = "Add a table at the end";
+    table.addEventListener("click", ajouterTableau);
+    ajouts.append(plus, table);
+    ui.apercu.appendChild(ajouts);
   }
   markdown.fixMath(ui.apercu);
 }

@@ -231,5 +231,5 @@ window.markdown = (() => {
     }
   }
 
-  return { render, toggleTask, title, excerpt, fixMath };
+  return { render, inline, toggleTask, title, excerpt, fixMath };
 })();
