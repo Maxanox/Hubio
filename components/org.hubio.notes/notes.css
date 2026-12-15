@@ -239,3 +239,4 @@ html.hb-reduce-motion .bloc.attente .point { animation: none; }
   color: var(--hb-text-3); font: inherit; font-size: var(--hb-text-sm); cursor: pointer;
 }
 .ajouter:hover { color: var(--hb-text); }
+.bloc.attente .retirer-attente { margin-left: auto; }

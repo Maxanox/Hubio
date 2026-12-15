@@ -52,7 +52,12 @@ const etat = {
   rev: 0, // sa version dans la base des documents
   vu: 0, // la version vue par l'utilisateur (ce qui est plus récent est surligné)
   blocEdite: null, // l'identifiant du bloc édité sur place, « + » pour un ajout
+  texteBloc: null, // le texte d'un bloc dont l'enregistrement a échoué (on le garde)
+  attenteDepuis: 0, // depuis quand une section « en attente » est là
 };
+
+/** Pendant qu'on redessine : un champ retiré du document ne s'enregistre pas. */
+let redessin = false;
 
 /** Réglages gardés par le cœur (hubio.storage) : la dernière note ouverte
  *  (par hub, ou « all » ouverte seule) et les sections repliées. */
@@ -222,6 +227,10 @@ async function chargerBlocs() {
     if (path !== etat.courante) return;
     etat.blocs = r.blocks;
     etat.rev = r.rev;
+    if (etat.vu !== Infinity && etat.vu > etat.rev) etat.vu = 0;
+    const attente = r.blocks.some((b) => b.pending);
+    if (!attente) etat.attenteDepuis = 0;
+    else if (!etat.attenteDepuis) etat.attenteDepuis = Date.now();
   } catch (e) {
     // Un document trop gros, ou illisible par blocs : l'aperçu entier.
     console.log(`Docs: blocks of ${path} unavailable (${e.message})`);
@@ -230,6 +239,13 @@ async function chargerBlocs() {
 }
 
 const parAgent = (b) => b.by === "agent" && b.rev > etat.vu && !b.pending;
+
+/** La version vue, rapportée au document : une version plus haute que la
+ *  sienne (document recréé au même chemin) repart de zéro. */
+const vuDe = (vu) => {
+  const n = Number(vu) || 0;
+  return n > etat.rev ? 0 : n;
+};
 
 /** Le bloc rendu, ou son éditeur. */
 function elementBloc(b) {
@@ -241,7 +257,7 @@ function elementBloc(b) {
   if (retrait && b.kind === "item") div.style.marginLeft = `${Math.min(retrait, 12) * 0.625}rem`;
   if (b.id === etat.blocEdite) {
     div.classList.add("edite");
-    div.appendChild(editeurBloc(b.markdown, (texte) => sauverBloc(b, texte)));
+    div.appendChild(editeurBloc(etat.texteBloc ?? b.markdown, (texte) => sauverBloc(b, texte)));
     return div;
   }
   if (b.pending) {
@@ -250,7 +266,15 @@ function elementBloc(b) {
     point.className = "point";
     const t = document.createElement("span");
     t.textContent = `Hubio is writing: ${b.pending}`;
-    div.append(point, t);
+    // Un agent arrêté en route laisse sa section : on peut la retirer.
+    const retirer = document.createElement("button");
+    retirer.className = "hb-btn quiet retirer-attente";
+    retirer.textContent = "Remove";
+    retirer.title = "Remove this placeholder";
+    retirer.addEventListener("click", () =>
+      enregistrerBlocs([{ op: "delete", id: b.id, base: b.base }], b.id, ""),
+    );
+    div.append(point, t, retirer);
     return div;
   }
   if (parAgent(b)) {
@@ -291,6 +315,7 @@ function editeurBloc(texte, valider) {
     if (garder) valider(champ.value);
     else {
       etat.blocEdite = null;
+      etat.texteBloc = null;
       afficherNote();
     }
   };
@@ -300,12 +325,19 @@ function editeurBloc(texte, valider) {
     if (ev.key === "Escape") {
       ev.preventDefault();
       finir(false);
-    } else if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+    } else if (
+      (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) ||
+      (ev.key.toLowerCase() === "s" && ev.ctrlKey)
+    ) {
       ev.preventDefault();
       finir(true);
     }
   });
-  champ.addEventListener("blur", () => finir(true));
+  // Un champ que le redessin retire ne s'enregistre pas (son texte est
+  // gardé dans etat.texteBloc s'il le faut).
+  champ.addEventListener("blur", () => {
+    if (!redessin && champ.isConnected) finir(true);
+  });
   setTimeout(() => {
     ajuster();
     champ.focus();
@@ -316,36 +348,64 @@ function editeurBloc(texte, valider) {
 
 function editerBloc(id) {
   if (etat.blocEdite) return;
+  // Un glisser pour sélectionner du texte n'ouvre pas l'édition.
+  const sel = window.getSelection && window.getSelection();
+  if (sel && !sel.isCollapsed && String(sel).trim()) return;
   etat.blocEdite = id;
+  etat.texteBloc = null;
   afficherNote();
 }
 
 /** Enregistre le texte d'un bloc (vide : le bloc part). */
 function sauverBloc(b, texte) {
-  if (texte.trim() === b.markdown.trim()) {
-    etat.blocEdite = null;
-    afficherNote();
+  // Seulement les espaces de fin : un retrait (élément de liste) compte.
+  if (texte.trimEnd() === b.markdown.trimEnd()) {
+    if (etat.blocEdite === b.id) {
+      etat.blocEdite = null;
+      etat.texteBloc = null;
+      afficherNote();
+    }
     return;
   }
   const op = texte.trim()
     ? { op: "replace", id: b.id, base: b.base, markdown: texte }
     : { op: "delete", id: b.id, base: b.base };
-  return enregistrerBlocs([op]);
+  return enregistrerBlocs([op], b.id, texte);
 }
 
-async function enregistrerBlocs(edits) {
+/** Ce que l'utilisateur doit lire d'un refus (les messages du cœur parlent
+ *  aux agents). */
+function raison(e) {
+  const m = e.message || String(e);
+  if (/changed since/.test(m)) return "This block changed meanwhile (an agent?). Your text is kept here: check what stands now, then save again.";
+  if (/code block|\$\$ formula/.test(m)) return "Close the code block (```) or the formula ($$) first.";
+  if (/merge into or swallow/.test(m)) return "This text would merge with the next block: add a blank line or close what you opened.";
+  if (/changed while editing/.test(m)) return "The doc changed while saving. Your text is kept: save again.";
+  return `Couldn't save: ${m}`;
+}
+
+/** Écrit des opérations par blocs. `id` : le bloc édité (« + » pour un
+ *  ajout), `texte` : ce que l'utilisateur a tapé, gardé si ça échoue. */
+async function enregistrerBlocs(edits, id, texte) {
   const path = etat.courante;
+  if (!path) return;
+  let reussi = true;
   try {
     await hubio.call("doc_save", { path, edits });
   } catch (e) {
-    message(
-      /changed since/.test(e.message)
-        ? "This block changed meanwhile (an agent?): here is what stands now. Your text was not saved."
-        : `Couldn't save: ${e.message}`,
-      true,
-    );
+    reussi = false;
+    message(raison(e), true);
   }
-  etat.blocEdite = null;
+  if (path !== etat.courante) return;
+  if (etat.blocEdite === id) {
+    if (reussi) {
+      etat.blocEdite = null;
+      etat.texteBloc = null;
+    } else {
+      // On reste dans le champ, avec le texte tapé.
+      etat.texteBloc = texte;
+    }
+  }
   await rechargerCourante();
 }
 
@@ -362,6 +422,10 @@ async function rechargerCourante() {
   }
   await chargerBlocs();
   afficherListe();
+  // Un autre bloc s'édite entre-temps : on ne le détruit pas.
+  if (etat.blocEdite && !etat.texteBloc && !etat.blocs.some((b) => b.id === etat.blocEdite) && etat.blocEdite !== "+") {
+    etat.blocEdite = null;
+  }
   afficherNote();
 }
 
@@ -375,6 +439,18 @@ function marquerVu() {
 
 /** Le document, bloc par bloc, dans l'aperçu. */
 function afficherBlocs() {
+  // Le texte du bloc en cours d'édition survit au redessin.
+  const champ = ui.apercu.querySelector(".bloc-editeur");
+  if (champ && etat.blocEdite) etat.texteBloc = champ.value;
+  redessin = true;
+  try {
+    dessinerBlocs();
+  } finally {
+    redessin = false;
+  }
+}
+
+function dessinerBlocs() {
   ui.apercu.textContent = "";
   const changes = etat.blocs.filter(parAgent).length;
   if (changes) {
@@ -395,13 +471,14 @@ function afficherBlocs() {
     const div = document.createElement("div");
     div.className = "bloc edite";
     div.appendChild(
-      editeurBloc("", (texte) => {
+      editeurBloc(etat.texteBloc ?? "", (texte) => {
         if (!texte.trim()) {
           etat.blocEdite = null;
+          etat.texteBloc = null;
           afficherNote();
           return;
         }
-        enregistrerBlocs([{ op: "insert", at: "end", markdown: texte }]);
+        enregistrerBlocs([{ op: "insert", at: "end", markdown: texte }], "+", texte);
       }),
     );
     ui.apercu.appendChild(div);
@@ -544,7 +621,7 @@ async function ouvrir(path) {
   nouvelles.delete(path);
   Object.assign(etat, {
     courante: path, ouverte: true, edition: false, brouillon: note.content, modifiee: false,
-    blocs: null, blocEdite: null, vu: 0,
+    blocs: null, blocEdite: null, texteBloc: null, vu: Infinity, attenteDepuis: 0,
   });
   if (!SEULE) garder(REGLAGES.derniere, path);
   afficherListe();
@@ -553,8 +630,8 @@ async function ouvrir(path) {
   // qu'un agent a écrit est nouveau pour lui).
   const [vu] = await Promise.all([hubio.storage.get(REGLAGES.vu(path), 0), chargerBlocs()]);
   if (path !== etat.courante) return;
-  etat.vu = Number(vu) || 0;
-  afficherNote();
+  etat.vu = vuDe(vu);
+  if (!etat.blocEdite) afficherNote();
 }
 
 async function nouvelle() {
@@ -562,7 +639,7 @@ async function nouvelle() {
   if (!(await quitterNote())) return;
   Object.assign(etat, {
     courante: null, ouverte: true, edition: true, brouillon: "# ", modifiee: false,
-    blocs: null, blocEdite: null,
+    blocs: null, blocEdite: null, texteBloc: null, vu: 0, rev: 0,
   });
   afficherListe();
   afficherNote();
@@ -572,7 +649,7 @@ async function nouvelle() {
 function fermer() {
   Object.assign(etat, {
     courante: null, ouverte: false, edition: false, brouillon: "", modifiee: false,
-    blocs: null, blocEdite: null,
+    blocs: null, blocEdite: null, texteBloc: null,
   });
   if (!SEULE) garder(REGLAGES.derniere, null);
   afficherListe();
@@ -720,7 +797,9 @@ async function boucle() {
     ui.liste.appendChild(p);
   }
   // Une section en cours d'écriture par un agent : on suit de plus près.
-  const attente = etat.blocs && etat.blocs.some((b) => b.pending);
+  // Pas plus de 5 minutes : un agent arrêté en route ne fait pas tourner
+  // l'app pour rien.
+  const attente = etat.attenteDepuis && Date.now() - etat.attenteDepuis < 5 * 60 * 1000;
   setTimeout(boucle, attente ? 1000 : RAFRAICHIR_MS);
 }
 

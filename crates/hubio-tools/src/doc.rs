@@ -1220,7 +1220,12 @@ fn edit_doc(
             "the document changed while editing: read it again and redo the edit".into(),
         ));
     }
-    let before_hash = keep(ctx, &before)?;
+    // La version d'avant, pour défaire : seulement pour un agent (une app
+    // défait elle-même ; la base garde ses versions).
+    let before_hash = match &mode {
+        Mode::Agent(_) => Some(keep(ctx, &before)?),
+        Mode::App(_) => None,
+    };
     replace_file(ctx, &path, &after)?;
     // Les identifiants du texte écrit : ceux des blocs tels que les
     // opérations les ont laissés, rapprochés du texte relu.
@@ -1259,9 +1264,9 @@ fn edit_doc(
                     "rev": &digest(&after)[..8],
                     "note": "written, but the block ids could not be saved: read the document again before other edits",
                 }));
-                done.undo = Some(UndoEntry::Revert {
+                done.undo = before_hash.map(|before| UndoEntry::Revert {
                     path: path.tilde(),
-                    before: before_hash,
+                    before,
                     after: digest(&after),
                 });
                 return Ok(done);
@@ -1317,9 +1322,9 @@ fn edit_doc(
         "blocks": new.blocks.len(),
         "written": written,
     }));
-    done.undo = Some(UndoEntry::Revert {
+    done.undo = before_hash.map(|before| UndoEntry::Revert {
         path: path.tilde(),
-        before: before_hash,
+        before,
         after: digest(&after),
     });
     Ok(done)
@@ -1373,12 +1378,13 @@ impl Tool for DocBlocks {
         let work = normalize(&load(ctx, &path)?);
         let mut doc = Doc::parse(&work);
         let stable = sync_ids(ctx, &path, &work, &mut doc)?;
-        drop(held);
-        // Qui a changé chaque bloc en dernier (sans base : on ne sait pas).
+        // Qui a changé chaque bloc en dernier (sans base : on ne sait pas),
+        // lu sous la même réserve que les blocs.
         let by = match (ctx.docs(), stable) {
-            (Some(store), true) => store.blocks_by(&tilde).map_err(store_error)?,
+            (Some(store), true) => store.blocks(&tilde).map_err(store_error)?,
             _ => None,
         };
+        drop(held);
         let rev = by.as_ref().map_or(0, |(rev, _)| *rev);
         let blocks: Vec<Value> = doc
             .blocks
@@ -1391,12 +1397,12 @@ impl Tool for DocBlocks {
                     "markdown": b.raw.trim_end(),
                     "base": crate::doc_store::block_digest(&b.raw),
                 });
-                if let Some((stored, author, task)) = by.as_ref().and_then(|(_, list)| list.get(i))
+                if let Some(stored) = by.as_ref().and_then(|(_, list)| list.get(i))
                     && stored.id == b.id
                 {
                     v["rev"] = json!(stored.rev);
-                    v["by"] = json!(author);
-                    if let Some(t) = task {
+                    v["by"] = json!(stored.author);
+                    if let Some(t) = stored.task {
                         v["task"] = json!(t);
                     }
                 }

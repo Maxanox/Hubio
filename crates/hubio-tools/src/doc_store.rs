@@ -77,6 +77,10 @@ pub struct StoredBlock {
     pub raw: String,
     pub sep: String,
     pub rev: i64,
+    /// Qui l'a changé en dernier (`import`, `outside`, `agent`, `user`),
+    /// gardé avec le bloc : les versions, elles, finissent par partir.
+    pub author: String,
+    pub task: Option<u64>,
 }
 
 /// Qui a fait une version.
@@ -254,6 +258,14 @@ impl DocStore {
         // Le texte des notes : pas de WAL, ce qui est effacé ne traîne pas.
         conn.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON;")?;
         conn.execute_batch(SCHEMA)?;
+        // Une base d'avant l'auteur par bloc : les colonnes s'ajoutent.
+        for column in ["author TEXT NOT NULL DEFAULT 'import'", "task INTEGER"] {
+            if let Err(e) = conn.execute(&format!("ALTER TABLE block ADD COLUMN {column}"), [])
+                && !e.to_string().contains("duplicate column")
+            {
+                return Err(e.into());
+            }
+        }
         Ok(Self {
             conn: Mutex::new(conn),
             home,
@@ -357,7 +369,17 @@ impl DocStore {
                     let kept = reconcile(&old, &raws);
                     let ids = self.fill(path, kept);
                     let rev = rev + 1;
-                    write_doc(&tx, &doc, path, text, lead, blocks, &ids, &stored, rev)?;
+                    write_doc(
+                        &tx,
+                        &doc,
+                        path,
+                        text,
+                        lead,
+                        (blocks, &ids),
+                        &stored,
+                        rev,
+                        Author::Outside,
+                    )?;
                     add_version(&tx, &doc, rev, Author::Outside, text)?;
                     ids
                 }
@@ -379,7 +401,7 @@ impl DocStore {
                     "INSERT INTO doc(doc, path, digest, lead, rev, created_ms, updated_ms) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)",
                     params![doc, path, digest, lead, now],
                 )?;
-                write_blocks(&tx, &doc, blocks, &ids, &[], 1)?;
+                write_blocks(&tx, &doc, (blocks, &ids), &[], 1, first)?;
                 add_version(&tx, &doc, 1, first, text)?;
                 ids
             }
@@ -424,7 +446,17 @@ impl DocStore {
         )?;
         let stored = load_blocks(&tx, &doc)?;
         let rev = rev + 1;
-        write_doc(&tx, &doc, path, text, lead, blocks, &ids, &stored, rev)?;
+        write_doc(
+            &tx,
+            &doc,
+            path,
+            text,
+            lead,
+            (blocks, &ids),
+            &stored,
+            rev,
+            author,
+        )?;
         add_version(&tx, &doc, rev, author, text)?;
         tx.commit()?;
         Ok(ids)
@@ -444,46 +476,6 @@ impl DocStore {
             return Ok(None);
         };
         Ok(Some((rev, load_blocks(&conn, &doc)?)))
-    }
-
-    /// Les blocs, chacun avec qui l'a changé en dernier (auteur de sa
-    /// version, tâche) : de quoi surligner ce qu'un agent a écrit.
-    #[allow(clippy::type_complexity)]
-    pub fn blocks_by(
-        &self,
-        path: &str,
-    ) -> anyhow::Result<Option<(i64, Vec<(StoredBlock, String, Option<u64>)>)>> {
-        let conn = self.lock();
-        let Some((doc, rev)) = conn
-            .query_row(
-                "SELECT doc, rev FROM doc WHERE path = ?1",
-                params![path],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
-            )
-            .optional()?
-        else {
-            return Ok(None);
-        };
-        let mut stmt = conn.prepare(
-            "SELECT b.id, b.raw, b.sep, b.rev, COALESCE(v.author, 'import'), v.task FROM block b
-             LEFT JOIN version v ON v.doc = b.doc AND v.rev = b.rev
-             WHERE b.doc = ?1 ORDER BY b.pos",
-        )?;
-        let blocks = stmt
-            .query_map(params![doc], |r| {
-                Ok((
-                    StoredBlock {
-                        id: r.get(0)?,
-                        raw: r.get(1)?,
-                        sep: r.get(2)?,
-                        rev: r.get(3)?,
-                    },
-                    r.get::<_, String>(4)?,
-                    r.get::<_, Option<i64>>(5)?.map(|t| t as u64),
-                ))
-            })?
-            .collect::<Result<_, _>>()?;
-        Ok(Some((rev, blocks)))
     }
 
     /// Les versions du document, la plus récente d'abord.
@@ -626,14 +618,16 @@ fn same_blocks(stored: &[StoredBlock], blocks: &[(&str, &str)]) -> bool {
 }
 
 fn load_blocks(conn: &Connection, doc: &str) -> rusqlite::Result<Vec<StoredBlock>> {
-    let mut stmt =
-        conn.prepare("SELECT id, raw, sep, rev FROM block WHERE doc = ?1 ORDER BY pos")?;
+    let mut stmt = conn
+        .prepare("SELECT id, raw, sep, rev, author, task FROM block WHERE doc = ?1 ORDER BY pos")?;
     stmt.query_map(params![doc], |r| {
         Ok(StoredBlock {
             id: r.get(0)?,
             raw: r.get(1)?,
             sep: r.get(2)?,
             rev: r.get(3)?,
+            author: r.get(4)?,
+            task: r.get::<_, Option<i64>>(5)?.map(|t| t as u64),
         })
     })?
     .collect()
@@ -646,16 +640,16 @@ fn write_doc(
     path: &str,
     text: &str,
     lead: &str,
-    blocks: &[(&str, &str)],
-    ids: &[String],
+    new: (&[(&str, &str)], &[String]),
     stored: &[StoredBlock],
     rev: i64,
+    author: Author,
 ) -> rusqlite::Result<()> {
     tx.execute(
         "UPDATE doc SET path = ?2, digest = ?3, lead = ?4, rev = ?5, updated_ms = ?6 WHERE doc = ?1",
         params![doc, path, crate::doc::digest(text), lead, rev, now_ms() as i64],
     )?;
-    write_blocks(tx, doc, blocks, ids, stored, rev)
+    write_blocks(tx, doc, new, stored, rev, author)
 }
 
 /// Réécrit les blocs ; un bloc dont le texte n'a pas changé garde la version
@@ -663,22 +657,24 @@ fn write_doc(
 fn write_blocks(
     tx: &Connection,
     doc: &str,
-    blocks: &[(&str, &str)],
-    ids: &[String],
+    (blocks, ids): (&[(&str, &str)], &[String]),
     stored: &[StoredBlock],
     rev: i64,
+    author: Author,
 ) -> rusqlite::Result<()> {
     let before: BTreeMap<&str, &StoredBlock> = stored.iter().map(|b| (b.id.as_str(), b)).collect();
     tx.execute("DELETE FROM block WHERE doc = ?1", params![doc])?;
     let mut stmt = tx.prepare(
-        "INSERT INTO block(doc, pos, id, raw, sep, rev) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO block(doc, pos, id, raw, sep, rev, author, task) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )?;
     for (pos, ((raw, sep), id)) in blocks.iter().zip(ids).enumerate() {
-        let changed_at = match before.get(id.as_str()) {
-            Some(b) if b.raw.trim_end() == raw.trim_end() => b.rev,
-            _ => rev,
+        let (changed_at, by, task) = match before.get(id.as_str()) {
+            Some(b) if b.raw.trim_end() == raw.trim_end() => {
+                (b.rev, b.author.clone(), b.task.map(|t| t as i64))
+            }
+            _ => (rev, author.name().to_owned(), author.task()),
         };
-        stmt.execute(params![doc, pos as i64, id, raw, sep, changed_at])?;
+        stmt.execute(params![doc, pos as i64, id, raw, sep, changed_at, by, task])?;
     }
     Ok(())
 }
