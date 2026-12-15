@@ -31,6 +31,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 /// Versions gardées par document.
 pub const KEEP_VERSIONS: i64 = 50;
+/// Un document retrouvé par son contenu après un déplacement : au moins
+/// autant de caractères (une note vide ou un gabarit court ne suffit pas).
+const MIN_REBIND: usize = 64;
 /// Tâches dont on garde ce qu'elles ont lu (en mémoire seulement).
 const SEEN_TASKS: usize = 512;
 
@@ -121,6 +124,9 @@ pub struct DocStore {
     /// Ce que chaque tâche a lu : (tâche, chemin) → identifiant → empreinte.
     seen: Mutex<BTreeMap<(u64, String), BTreeMap<String, String>>>,
     counter: std::sync::atomic::AtomicU64,
+    /// Les chemins en cours de lecture ou d'écriture ([`DocStore::hold`]).
+    busy: Mutex<BTreeSet<String>>,
+    freed: std::sync::Condvar,
 }
 
 impl std::fmt::Debug for DocStore {
@@ -209,13 +215,17 @@ pub fn reconcile(old: &[(String, String)], new: &[&str]) -> Vec<Option<String>> 
         prev = (po + 1, pn + 1);
     }
     // Un bloc déplacé tel quel garde aussi le sien.
-    let mut used: BTreeSet<String> = out.iter().flatten().cloned().collect();
-    for (n, slot) in out.iter_mut().enumerate() {
-        if slot.is_some() {
-            continue;
+    let used: BTreeSet<String> = out.iter().flatten().cloned().collect();
+    let mut free: BTreeMap<&str, std::collections::VecDeque<usize>> = BTreeMap::new();
+    for (o, (id, raw)) in old.iter().enumerate() {
+        if !used.contains(id) {
+            free.entry(raw.trim_end()).or_default().push_back(o);
         }
-        if let Some(o) = (0..n_old).find(|&o| !used.contains(&old[o].0) && same(o, n)) {
-            used.insert(old[o].0.clone());
+    }
+    for (n, slot) in out.iter_mut().enumerate() {
+        if slot.is_none()
+            && let Some(o) = free.get_mut(new[n].trim_end()).and_then(|q| q.pop_front())
+        {
             *slot = Some(old[o].0.clone());
         }
     }
@@ -226,7 +236,16 @@ impl DocStore {
     /// Ouvre (ou crée) la base ; `None` : en mémoire (essais).
     pub fn open(path: Option<PathBuf>, home: Option<PathBuf>) -> anyhow::Result<Self> {
         let conn = match &path {
-            Some(p) => Connection::open(p)?,
+            Some(p) => {
+                let conn = Connection::open(p)?;
+                // Le texte des notes : pour l'utilisateur seul.
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600))?;
+                }
+                conn
+            }
             None => Connection::open_in_memory()?,
         };
         // Le texte des notes : pas de WAL, ce qui est effacé ne traîne pas.
@@ -237,6 +256,8 @@ impl DocStore {
             home,
             seen: Mutex::new(BTreeMap::new()),
             counter: std::sync::atomic::AtomicU64::new(0),
+            busy: Mutex::new(BTreeSet::new()),
+            freed: std::sync::Condvar::new(),
         })
     }
 
@@ -247,7 +268,10 @@ impl DocStore {
                 .counter
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let seed = format!("{path}\u{0}{}\u{0}{n}", now_ms());
-            let id = format!("b{}", &crate::doc::digest(&seed)[10..]);
+            // Deux passes : les bits de poids faible de FNV se ressemblent
+            // d'une graine à la suivante.
+            let mixed = crate::doc::digest(&crate::doc::digest(&seed));
+            let id = format!("b{}", &mixed[..6]);
             if !taken.contains(&id) {
                 return id;
             }
@@ -288,12 +312,27 @@ impl DocStore {
                 .query_map(params![digest], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<Result<_, _>>()?;
             drop(stmt);
-            if let Some(home) = &self.home
-                && let Some((doc, _, rev)) = candidates.into_iter().find(|(_, p, _)| {
-                    p.strip_prefix("~/")
-                        .is_some_and(|rel| !home.join(rel).exists())
-                })
+            // Seulement un contenu assez long pour être reconnu (jamais une
+            // note vide ou un gabarit court), un seul candidat dont le
+            // chemin a disparu, et les mêmes blocs.
+            let gone: Vec<(String, String, i64)> = match &self.home {
+                Some(home) if text.trim().len() >= MIN_REBIND => candidates
+                    .into_iter()
+                    .filter(|(_, p, _)| {
+                        p.strip_prefix("~/").is_some_and(|rel| {
+                            matches!(
+                                std::fs::symlink_metadata(home.join(rel)),
+                                Err(e) if e.kind() == std::io::ErrorKind::NotFound
+                            )
+                        })
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            if let [(doc, _, rev)] = gone.as_slice()
+                && same_blocks(&load_blocks(&tx, doc)?, blocks)
             {
+                let (doc, rev) = (doc.clone(), *rev);
                 tx.execute(
                     "UPDATE doc SET path = ?1 WHERE doc = ?2",
                     params![path, doc],
@@ -304,7 +343,7 @@ impl DocStore {
         let ids = match known {
             Some((doc, old_digest, rev)) => {
                 let stored = load_blocks(&tx, &doc)?;
-                if old_digest == digest && stored.len() == blocks.len() {
+                if old_digest == digest && same_blocks(&stored, blocks) {
                     stored.into_iter().map(|b| b.id).collect()
                 } else {
                     let old: Vec<(String, String)> = stored
@@ -321,8 +360,16 @@ impl DocStore {
                 }
             }
             None => {
-                let doc = self.fresh_id(path, &BTreeSet::new()).replacen('b', "d", 1)
-                    + &crate::doc::digest(path)[..6];
+                let n = self
+                    .counter
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let doc = format!(
+                    "d{}",
+                    crate::doc::digest(&crate::doc::digest(&format!(
+                        "{path}\u{0}{}\u{0}{n}",
+                        now_ms()
+                    )))
+                );
                 let ids = self.fill(path, vec![None; blocks.len()]);
                 let now = now_ms() as i64;
                 tx.execute(
@@ -442,8 +489,93 @@ impl DocStore {
     /// Remplace ce que la tâche sait du document.
     pub fn set_seen(&self, task: u64, path: &str, known: BTreeMap<String, String>) {
         let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        while seen.len() >= SEEN_TASKS && !seen.contains_key(&(task, path.to_owned())) {
+            let Some(k) = seen.keys().next().cloned() else {
+                break;
+            };
+            seen.remove(&k);
+        }
         seen.insert((task, path.to_owned()), known);
     }
+
+    /// Réserve un document le temps de le lire ou de l'écrire : relecture,
+    /// écriture du fichier et enregistrement dans la base ne se mêlent pas
+    /// à ceux d'un autre appel sur le même chemin.
+    pub fn hold(&self, path: &str) -> Held<'_> {
+        let mut busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        while busy.contains(path) {
+            busy = self.freed.wait(busy).unwrap_or_else(|e| e.into_inner());
+        }
+        busy.insert(path.to_owned());
+        Held {
+            store: self,
+            path: path.to_owned(),
+        }
+    }
+
+    /// Le ménage du démarrage : oublie les documents dont le fichier n'existe
+    /// plus (leur texte ne reste pas dans la base), et les versions plus
+    /// vieilles que `keep_days` (0 : toutes gardées), sauf la dernière de
+    /// chaque document. Rend le nombre de documents oubliés.
+    pub fn prune(&self, keep_days: u32) -> anyhow::Result<usize> {
+        let Some(home) = &self.home else {
+            return Ok(0);
+        };
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let paths: Vec<(String, String)> = tx
+            .prepare("SELECT doc, path FROM doc")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut gone = 0;
+        for (doc, path) in paths {
+            let missing = path.strip_prefix("~/").is_some_and(|rel| {
+                matches!(
+                    std::fs::symlink_metadata(home.join(rel)),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound
+                )
+            });
+            if missing {
+                for table in ["block", "version", "doc"] {
+                    tx.execute(&format!("DELETE FROM {table} WHERE doc = ?1"), params![doc])?;
+                }
+                gone += 1;
+            }
+        }
+        if keep_days > 0 {
+            let before = now_ms().saturating_sub(u64::from(keep_days) * 86_400_000) as i64;
+            tx.execute(
+                "DELETE FROM version WHERE ts_ms < ?1
+                 AND rev < (SELECT d.rev FROM doc d WHERE d.doc = version.doc)",
+                params![before],
+            )?;
+        }
+        tx.commit()?;
+        Ok(gone)
+    }
+}
+
+/// Un document réservé par [`DocStore::hold`], libéré à la fin.
+pub struct Held<'a> {
+    store: &'a DocStore,
+    path: String,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut busy = self.store.busy.lock().unwrap_or_else(|e| e.into_inner());
+        busy.remove(&self.path);
+        self.store.freed.notify_all();
+    }
+}
+
+/// Les blocs gardés sont-ils exactement ceux du texte ?
+fn same_blocks(stored: &[StoredBlock], blocks: &[(&str, &str)]) -> bool {
+    stored.len() == blocks.len()
+        && stored
+            .iter()
+            .zip(blocks)
+            .all(|(s, (raw, sep))| s.raw == *raw && s.sep == *sep)
 }
 
 fn load_blocks(conn: &Connection, doc: &str) -> rusqlite::Result<Vec<StoredBlock>> {
@@ -607,19 +739,71 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_file_keeps_its_blocks() {
+    fn a_moved_file_keeps_its_blocks_but_an_empty_one_starts_afresh() {
         let home = tempfile::tempdir().unwrap();
         let store = DocStore::open(None, Some(home.path().to_path_buf())).unwrap();
-        let blocks = [("# A\n", "")];
+        let long = "A paragraph long enough to be recognised after a move, surely.\n";
+        let blocks = [("# A\n", "\n"), (long, "")];
+        let text = format!("# A\n\n{long}");
         let ids = store
-            .sync("~/a.md", "# A\n", "", &blocks, Author::Import)
+            .sync("~/a.md", &text, "", &blocks, Author::Import)
             .unwrap();
         // ~/a.md n'existe pas (dans ce dossier) : le même contenu ailleurs
         // est le même document.
         let moved = store
-            .sync("~/b.md", "# A\n", "", &blocks, Author::Import)
+            .sync("~/b.md", &text, "", &blocks, Author::Import)
             .unwrap();
         assert_eq!(ids, moved);
         assert!(store.blocks("~/a.md").unwrap().is_none());
+        // Une note vide (ou un gabarit court) ne reprend jamais l'histoire
+        // d'une autre.
+        store.sync("~/c.md", "", "", &[], Author::Import).unwrap();
+        store.sync("~/d.md", "", "", &[], Author::Import).unwrap();
+        assert_eq!(store.versions("~/c.md").unwrap().len(), 1);
+        assert_eq!(store.versions("~/d.md").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn prune_forgets_gone_files_and_old_versions() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("kept.md"), "x\n").unwrap();
+        let store = DocStore::open(None, Some(home.path().to_path_buf())).unwrap();
+        store
+            .sync("~/kept.md", "x\n", "", &[("x\n", "")], Author::Import)
+            .unwrap();
+        store
+            .sync("~/kept.md", "y\n", "", &[("y\n", "")], Author::Import)
+            .unwrap();
+        store
+            .sync("~/gone.md", "z\n", "", &[("z\n", "")], Author::Import)
+            .unwrap();
+        // Les versions d'avant : vieilles de deux jours.
+        store
+            .lock()
+            .execute("UPDATE version SET ts_ms = ts_ms - 172800000", [])
+            .unwrap();
+        assert_eq!(store.prune(1).unwrap(), 1);
+        assert!(store.blocks("~/gone.md").unwrap().is_none());
+        let v = store.versions("~/kept.md").unwrap();
+        assert_eq!(v.len(), 1, "only the latest version stays");
+        assert_eq!(v[0].text, "y\n");
+    }
+
+    #[test]
+    fn reconcile_handles_duplicates_and_big_inputs() {
+        let o = old(&["- [ ]\n", "a\n", "- [ ]\n"]);
+        let got = reconcile(&o, &["- [ ]\n", "- [ ]\n", "a\n"]);
+        let unique: BTreeSet<_> = got.iter().flatten().collect();
+        assert_eq!(unique.len(), 3, "{got:?}");
+        // Beaucoup de blocs, tous changés : pas de quadratique coûteux.
+        let many: Vec<(String, String)> = (0..5000)
+            .map(|i| (format!("id{i}"), format!("old {i}\n")))
+            .collect();
+        let fresh: Vec<String> = (0..10000).map(|i| format!("new {i}\n")).collect();
+        let refs: Vec<&str> = fresh.iter().map(String::as_str).collect();
+        let started = std::time::Instant::now();
+        let got = reconcile(&many, &refs);
+        assert_eq!(got.iter().flatten().count(), 5000);
+        assert!(started.elapsed().as_secs() < 20);
     }
 }

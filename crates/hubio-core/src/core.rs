@@ -549,17 +549,12 @@ impl Core {
             }
         };
         ctx.set_docs(store);
-        let Some(dir) = self
+        let entries = self
             .home_dir
             .as_ref()
             .map(|h| h.join(crate::hubs::NOTES_DIR.trim_start_matches("~/")))
-        else {
-            return;
-        };
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
+            .and_then(|dir| std::fs::read_dir(dir).ok());
+        for entry in entries.into_iter().flatten().flatten() {
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
@@ -570,6 +565,14 @@ impl Core {
             if let Err(e) = hubio_tools::doc::import(ctx, &path) {
                 eprintln!("hubiod: note {path} not imported: {e}");
             }
+        }
+        // Après l'import (qui retrouve les notes déplacées) : ce dont le
+        // fichier n'existe plus quitte la base, et les vieilles versions
+        // suivent Settings › Privacy.
+        if let Some(store) = ctx.docs()
+            && let Err(e) = store.prune(self.history.keep_days)
+        {
+            eprintln!("hubiod: document store not pruned: {e:#}");
         }
     }
 

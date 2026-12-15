@@ -58,13 +58,35 @@ un autre document, à sa première lecture.
 Sans base (les essais de `hubio-tools`), l'identifiant est l'empreinte du
 texte du bloc, comme avant.
 
+Garde-fous de la base :
+
+- un document n'est lu ou écrit que par un appel à la fois (relecture,
+  écriture du fichier et base d'un seul tenant) ;
+- un fichier n'est retrouvé par son contenu que s'il a au moins 64
+  caractères, qu'un seul document disparu a ce contenu et les mêmes blocs
+  (jamais une note vide ou un gabarit court) ;
+- au démarrage, ce dont le fichier n'existe plus quitte la base (son texte
+  avec), et les versions plus vieilles que Settings › Privacy partent, sauf
+  la dernière ; `docs.db` est lisible par l'utilisateur seul ;
+- si la base tombe en panne en route, les outils reviennent aux
+  identifiants d'empreinte plutôt que de ne plus rien lire.
+
+Limites connues : défaire un `doc_edit` remet le fichier, puis la base le
+rapproche (un bloc supprimé puis remis reçoit un nouvel identifiant, et la
+version est notée `outside`) ; un plan (`view: "outline"`, 90 caractères
+par bloc) compte comme une lecture ; un `insert after` vise l'identifiant,
+qui peut avoir glissé sur le bloc voisin si l'utilisateur a supprimé
+l'un et retouché l'autre.
+
 ## Ce qui protège l'utilisateur
 
 - **L'utilisateur gagne.** La base retient ce que chaque tâche a lu (en
   mémoire). Une tâche ne remplace ni ne supprime un bloc qu'elle n'a pas
   lu, ou qui a changé depuis sa lecture : l'opération est refusée, rien
   n'est écrit, l'agent relit et refait son changement sur ce qui est là.
-  Ce qu'elle vient d'écrire, elle le connaît. Ce que l'utilisateur a
+  Ce qu'elle vient d'écrire, elle le connaît, sauf un `replace_text` sur
+  un bloc qu'elle n'avait pas lu tel quel (la citation garde ce seul
+  remplacement, pas la suite). Ce que l'utilisateur a
   changé ailleurs reste, puisque seuls les blocs visés bougent. (Sans
   base : l'identifiant d'un bloc changé n'existe plus, même effet.)
 - **Relecture juste avant l'écriture** : si le fichier a changé pendant

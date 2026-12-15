@@ -421,6 +421,8 @@ fn gap(before: Kind, after: Kind) -> &'static str {
 /// Le Markdown d'un agent, découpé en blocs à insérer (fin de ligne finale
 /// assurée, lignes vides du début et de la fin retirées).
 fn new_blocks(markdown: &str) -> Result<Vec<Block>, ToolError> {
+    // Le texte de l'agent en `\n`, comme le document en cours.
+    let markdown = markdown.replace("\r\n", "\n");
     let trimmed = markdown.trim_matches('\n').trim_end();
     if trimmed.trim().is_empty() {
         return Err(ToolError::Invalid(
@@ -617,17 +619,24 @@ fn sync_ids(
         .iter()
         .map(|b| (b.raw.as_str(), b.sep.as_str()))
         .collect();
-    let ids = store
-        .sync(
-            &path.tilde(),
-            work,
-            &doc.lead,
-            &blocks,
-            crate::doc_store::Author::Import,
-        )
-        .map_err(store_error)?;
-    doc.assign(ids);
-    Ok(true)
+    match store.sync(
+        &path.tilde(),
+        work,
+        &doc.lead,
+        &blocks,
+        crate::doc_store::Author::Import,
+    ) {
+        Ok(ids) => {
+            doc.assign(ids);
+            Ok(true)
+        }
+        // La base en panne (disque plein…) : on garde les identifiants
+        // d'empreinte plutôt que de ne plus rien lire.
+        Err(e) => {
+            eprintln!("hubio-tools: {}", store_error(e));
+            Ok(false)
+        }
+    }
 }
 
 /// Fait entrer un document dans la base des documents (ou l'y rapproche) :
@@ -635,6 +644,7 @@ fn sync_ids(
 pub fn import(ctx: &ToolContext, path: &str) -> Result<(), ToolError> {
     let path = HomePath::parse(path)?;
     check_path(&path)?;
+    let _held = ctx.docs().map(|s| s.hold(&path.tilde()));
     let work = normalize(&load(ctx, &path)?);
     let mut doc = Doc::parse(&work);
     sync_ids(ctx, &path, &work, &mut doc)?;
@@ -681,10 +691,12 @@ fn doc_read(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
         let a: ReadArgs = parse(args)?;
         let path = HomePath::parse(&a.path)?;
         check_path(&path)?;
+        let held = ctx.docs().map(|s| s.hold(&path.tilde()));
         let text = load(ctx, &path)?;
         let work = normalize(&text);
         let mut doc = Doc::parse(&work);
-        sync_ids(ctx, &path, &work, &mut doc)?;
+        let stable = sync_ids(ctx, &path, &work, &mut doc)?;
+        drop(held);
         let outline = match a.view.as_deref() {
             None | Some("full") => false,
             Some("outline") => true,
@@ -715,7 +727,7 @@ fn doc_read(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
             shown += 1;
         }
         // Ce que la tâche a lu : elle pourra le remplacer ou le supprimer.
-        if let (Some(store), Some(task)) = (ctx.docs(), task) {
+        if let (Some(store), Some(task), true) = (ctx.docs(), task, stable) {
             store.see(
                 task,
                 &path.tilde(),
@@ -1039,6 +1051,8 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
             "at most {MAX_EDITS} edits per call"
         )));
     }
+    // Relecture, écriture du fichier et base : d'un seul tenant.
+    let _held = ctx.docs().map(|s| s.hold(&path.tilde()));
     let before = load(ctx, &path)?;
     // Les fins de ligne Windows : on travaille en `\n`, on les remet.
     let crlf = before.contains("\r\n");
@@ -1050,6 +1064,8 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
     // maintenant n'est ni remplacé ni supprimé.
     let seen = match (ctx.docs(), task) {
         (Some(store), Some(t)) if stable => Some(store.seen(t, &tilde).unwrap_or_default()),
+        // Sans tâche, rien n'a été lu : ni remplacement ni suppression.
+        (Some(_), None) if stable => Some(Default::default()),
         _ => None,
     };
     if let Some(seen) = &seen {
@@ -1152,7 +1168,25 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
         match store.commit(&tilde, &lf, &reparsed.lead, &pairs, kept, author) {
             Ok(ids) => reparsed.assign(ids),
             // Le fichier est écrit : la prochaine lecture le rapprochera.
-            Err(e) => eprintln!("hubio-tools: document store not updated for {tilde}: {e:#}"),
+            // Les identifiants rendus ne vaudraient rien : la tâche relira.
+            Err(e) => {
+                eprintln!("hubio-tools: document store not updated for {tilde}: {e:#}");
+                if let Some(t) = task {
+                    store.set_seen(t, &tilde, Default::default());
+                }
+                let mut done = ok(json!({
+                    "path": tilde,
+                    "changed": true,
+                    "rev": &digest(&after)[..8],
+                    "note": "written, but the block ids could not be saved: read the document again before other edits",
+                }));
+                done.undo = Some(UndoEntry::Revert {
+                    path: path.tilde(),
+                    before: before_hash,
+                    after: digest(&after),
+                });
+                return Ok(done);
+            }
         }
     }
     let new = reparsed;
@@ -1171,8 +1205,14 @@ fn doc_edit(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRu
         let mut known = std::collections::BTreeMap::new();
         for b in &new.blocks {
             let d = crate::doc_store::block_digest(&b.raw);
+            // Un bloc écrit compte comme lu s'il est neuf, ou si la tâche
+            // l'avait lu tel qu'il était : un replace_text sur un bloc
+            // jamais lu, ou changé depuis, ne vaut pas lecture.
+            let read_before = before_raws
+                .get(&b.id)
+                .is_none_or(|raw| seen.get(&b.id) == Some(&crate::doc_store::block_digest(raw)));
             let is_written = written.iter().any(|w| w.id == b.id);
-            if is_written || seen.get(&b.id) == Some(&d) {
+            if (is_written && read_before) || (!is_written && seen.get(&b.id) == Some(&d)) {
                 known.insert(b.id.clone(), d);
             }
         }
@@ -1329,10 +1369,30 @@ mod tests {
         let last = ids(&tool("doc_read", 1, json!({"path": p})).unwrap());
         assert_eq!(last[..3], first[..]);
         assert_eq!(last[3], new_id);
+        // replace_text ne vaut pas lecture : le titre changé par
+        // l'utilisateur n'a pas été relu par la tâche 3, qui n'a rien lu.
+        tool(
+            "doc_edit",
+            3,
+            json!({"path": p, "edits": [{"op": "replace_text", "find": "Lisbon", "with": "Lisboa"}]}),
+        )
+        .unwrap();
+        let e = tool(
+            "doc_edit",
+            3,
+            json!({"path": p, "edits": [{"op": "delete", "id": first[0]}]}),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("not read"), "{e}");
+        assert!(read(&d).starts_with("# Lisboa trip"));
+        tool("doc_read", 1, json!({"path": p})).unwrap();
         // Les versions : import, agent, agent, l'utilisateur, agent.
         let versions = ctx.docs().unwrap().versions(p).unwrap();
         let authors: Vec<&str> = versions.iter().rev().map(|v| v.author.as_str()).collect();
-        assert_eq!(authors, ["import", "agent", "agent", "outside", "agent"]);
+        assert_eq!(
+            authors,
+            ["import", "agent", "agent", "outside", "agent", "agent"]
+        );
     }
 
     #[test]
