@@ -96,6 +96,10 @@ l'un et retouché l'autre.
   (`revert`) ne remet ce contenu que si le fichier est encore tel que
   l'agent l'a laissé : un changement de l'utilisateur après l'agent n'est
   jamais écrasé, ni par le bouton « Undo changes » ni par `changes_undo`.
+  Ces copies sont nettoyées au démarrage du cœur (`prune_edits`) : plus
+  vieilles que la durée de l'historique (`history.keep_days`, 0 = sans
+  limite d'âge), puis les plus anciennes tant que le dossier dépasse
+  500 Mo. Seuls les fichiers `<16 chiffres hex>.md` sont touchés.
 - Un document modifié par une tâche hérite de ses étiquettes, comme un
   fichier qu'elle écrit.
 - Pas dans `~/.hubio`, pas plus d'1 Mo, seulement `.md`, `.markdown`,
@@ -174,10 +178,26 @@ gardé par l'empreinte du bloc. Les agents l'écrivent comme tout bloc
 (`doc_edit`). Pour des formules, plusieurs feuilles ou beaucoup de lignes :
 l'app Tables (`docs/tables.md`).
 
+## L'historique des versions
+
+Le bouton « History » de Docs liste les versions gardées par la base des
+documents (50 par document) : qui l'a faite (vous, un agent, hors de
+Hubio, l'import), quand, et un extrait. Un clic montre la version entière ;
+« Restore this version » la remet. Outil d'app `doc_versions` :
+
+- `{path}` : la liste, de la plus récente à la plus ancienne.
+- `{path, rev}` : le texte de cette version.
+- `{path, rev, restore: true, current}` : remet cette version, seulement si
+  `current` est encore la dernière révision (sinon « changed since », rien
+  n'est écrit). Les fins de ligne CRLF du fichier sont gardées, les blocs
+  inchangés gardent leur identifiant, et la remise est une nouvelle version
+  de l'utilisateur : rien n'est perdu, on peut revenir en arrière.
+
+Lecture, et écriture pour la remise : comme `doc_save`.
+
 ## Suite
 
-L'historique des versions dans Docs (et défaire par la base), puis les
-commentaires adressés à Hubio, accrochés aux identifiants.
+Les commentaires adressés à Hubio, accrochés aux identifiants.
 
 ## La sélection avec la demande
 

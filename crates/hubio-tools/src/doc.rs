@@ -1055,6 +1055,13 @@ pub(crate) fn keep_bytes(ctx: &ToolContext, content: &[u8]) -> Result<String, To
             home.create_dir_all(dir)?;
         }
         replace_bytes(ctx, &backup, content)?;
+    } else if let Ok(f) = home.open_with(
+        backup.relative(),
+        cap_std::fs::OpenOptions::new().append(true),
+    ) {
+        // Copie déjà là : on la date d'aujourd'hui, pour que le nettoyage
+        // (prune_edits) ne retire pas la copie d'un changement récent.
+        let _ = f.into_std().set_modified(std::time::SystemTime::now());
     }
     Ok(hash)
 }
@@ -1351,11 +1358,16 @@ fn edit_doc(
 
 pub const BLOCKS_TOOL: &str = "doc_blocks";
 pub const SAVE_TOOL: &str = "doc_save";
+pub const VERSIONS_TOOL: &str = "doc_versions";
 
 /// Les outils de documents des apps (Docs) : lire les blocs avec qui les a
 /// changés, écrire par blocs pour l'utilisateur.
 pub(crate) fn app_tools() -> Vec<Arc<dyn Tool>> {
-    vec![Arc::new(DocBlocks), Arc::new(DocSave)]
+    vec![
+        Arc::new(DocBlocks),
+        Arc::new(DocSave),
+        Arc::new(DocVersions),
+    ]
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -1590,6 +1602,175 @@ impl Tool for DocSave {
     }
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct VersionsArgs {
+    path: String,
+    /// A version to read (its text comes back), or to restore with `restore`.
+    #[serde(default)]
+    rev: Option<i64>,
+    /// Restore version `rev`: it becomes the document again, as a new version.
+    #[serde(default)]
+    restore: bool,
+    /// For `restore`: the version the app shows (from doc_blocks): if the
+    /// document changed since, nothing is written.
+    #[serde(default)]
+    current: Option<i64>,
+}
+
+/// L'historique d'un document pour l'app Docs : les versions que la base
+/// garde (qui, quand), le texte de l'une, ou la remettre.
+struct DocVersions;
+
+impl Tool for DocVersions {
+    fn name(&self) -> &'static str {
+        VERSIONS_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "For apps: a document's versions (who wrote each and when), the text of one (`rev`), or restore one (`rev`, `restore`, `current`)."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<VersionsArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["read", "write"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: VersionsArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        let mut caps = vec![path.capability("read")?];
+        if a.restore {
+            caps.push(path.capability("write")?);
+        }
+        Ok(caps)
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: VersionsArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        check_path(&path)?;
+        let tilde = path.tilde();
+        let store = ctx
+            .docs()
+            .ok_or_else(|| ToolError::Failed("no version history here".into()))?;
+        let _held = store.hold(&tilde);
+        // Rapprocher d'abord : une retouche faite ailleurs devient une version.
+        let before = load(ctx, &path)?;
+        let work = normalize(&before);
+        let mut doc = Doc::parse(&work);
+        sync_ids(ctx, &path, &work, &mut doc)?;
+        let versions = store.versions(&tilde).map_err(store_error)?;
+        let Some(rev) = a.rev else {
+            let list: Vec<Value> = versions
+                .iter()
+                .map(|v| {
+                    json!({
+                        "rev": v.rev,
+                        "at": v.ts_ms,
+                        "author": v.author,
+                        "task": v.task,
+                        "chars": v.text.chars().count(),
+                        "excerpt": excerpt(&v.text),
+                    })
+                })
+                .collect();
+            return Ok(ok(json!({"path": tilde, "versions": list})));
+        };
+        let Some(v) = versions.iter().find(|v| v.rev == rev) else {
+            return Err(ToolError::Invalid(format!(
+                "version {rev} of {tilde} is not kept anymore"
+            )));
+        };
+        if !a.restore {
+            return Ok(ok(json!({"path": tilde, "rev": v.rev, "text": v.text})));
+        }
+        let now = versions.first().map_or(0, |v| v.rev);
+        if a.current != Some(now) {
+            return Err(ToolError::Invalid(format!(
+                "{tilde} changed since (now at version {now}): look again before restoring. Nothing was written."
+            )));
+        }
+        if v.text == work {
+            return Ok(ok(json!({"path": tilde, "rev": now, "changed": false})));
+        }
+        let mut after = v.text.clone();
+        if before.contains("\r\n") {
+            after = after.replace('\n', "\r\n");
+        }
+        if after.len() > MAX_DOC {
+            return Err(ToolError::Invalid(format!(
+                "{tilde}: this version is too big to restore here. Nothing was written."
+            )));
+        }
+        replace_file(ctx, &path, &after)?;
+        let reparsed = Doc::parse(&v.text);
+        let old: Vec<(String, String)> = doc
+            .blocks
+            .iter()
+            .map(|b| (b.id.clone(), b.raw.clone()))
+            .collect();
+        let raws: Vec<&str> = reparsed.blocks.iter().map(|b| b.raw.as_str()).collect();
+        let kept: Vec<Option<String>> = crate::doc_store::reconcile(&old, &raws)
+            .into_iter()
+            .map(|k| k.filter(|id| !id.is_empty()))
+            .collect();
+        let pairs: Vec<(&str, &str)> = reparsed
+            .blocks
+            .iter()
+            .map(|b| (b.raw.as_str(), b.sep.as_str()))
+            .collect();
+        store
+            .commit(
+                &tilde,
+                &v.text,
+                &reparsed.lead,
+                &pairs,
+                kept,
+                crate::doc_store::Author::User,
+            )
+            .map_err(store_error)?;
+        let new = store
+            .blocks(&tilde)
+            .map_err(store_error)?
+            .map_or(0, |b| b.0);
+        Ok(ok(
+            json!({"path": tilde, "rev": new, "changed": true, "restored": rev}),
+        ))
+    }
+}
+
+/// Le début d'une version, pour la reconnaître dans une liste.
+fn excerpt(text: &str) -> String {
+    // Texte lisible : sans marques de titre, de liste ni séparateurs de tableau.
+    let flat: String = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty()
+                && !l
+                    .chars()
+                    .all(|c| matches!(c, '-' | '|' | ':' | ' ' | '*' | '='))
+        })
+        .map(|l| {
+            let l = l.trim_start_matches(['#', '>', ' ']);
+            let l = l
+                .strip_prefix("- ")
+                .or_else(|| l.strip_prefix("* "))
+                .unwrap_or(l);
+            l.trim_matches('|')
+                .split('|')
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        })
+        .collect::<Vec<_>>()
+        .join("  ");
+    flat.chars().take(140).collect()
+}
+
 /// Défait un `doc_edit` : remet le contenu d'avant, seulement si le fichier
 /// est encore tel que l'agent l'a laissé.
 pub(crate) fn revert(
@@ -1631,10 +1812,93 @@ pub(crate) fn revert(
     Ok(format!("{path} put back as it was before the edit"))
 }
 
+/// Au plus ce que les copies d'avant (`~/.hubio/versions/edits`) gardent
+/// sur le disque ; au-delà, les plus vieilles partent.
+pub const EDITS_MAX_BYTES: u64 = 500 * 1024 * 1024;
+
+/// Fait le ménage dans les copies d'avant des agents : celles de plus de
+/// `keep_days` jours (0 : sans limite de durée, Settings › Privacy), puis
+/// les plus vieilles tant que le dossier dépasse `max_bytes`. Un undo plus
+/// vieux que sa copie dit alors que la version d'avant est partie. Rend le
+/// nombre de copies retirées.
+pub fn prune_edits(
+    home: &std::path::Path,
+    keep_days: u32,
+    max_bytes: u64,
+    now: std::time::SystemTime,
+) -> std::io::Result<usize> {
+    let dir = home.join(EDITS.trim_start_matches("~/"));
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    };
+    // Seulement nos copies : <16 chiffres hexadécimaux>.md, des fichiers.
+    let mut copies: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let ours = name
+            .strip_suffix(".md")
+            .is_some_and(|h| h.len() == 16 && h.chars().all(|c| c.is_ascii_hexdigit()));
+        let Ok(meta) = entry.metadata() else { continue };
+        if !ours || !meta.is_file() {
+            continue;
+        }
+        copies.push((meta.modified().unwrap_or(now), meta.len(), entry.path()));
+    }
+    copies.sort_by_key(|c| c.0);
+    let limit =
+        (keep_days > 0).then(|| std::time::Duration::from_secs(u64::from(keep_days) * 86_400));
+    let mut total: u64 = copies.iter().map(|c| c.1).sum();
+    let mut gone = 0;
+    for (modified, len, path) in copies {
+        let old = limit.is_some_and(|l| now.duration_since(modified).is_ok_and(|age| age > l));
+        if !old && total <= max_bytes {
+            continue;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(len);
+            gone += 1;
+        }
+    }
+    Ok(gone)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Registry;
+
+    #[test]
+    fn old_and_extra_copies_are_pruned() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join(".hubio/versions/edits");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (i, n) in ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc"]
+            .iter()
+            .enumerate()
+        {
+            std::fs::write(dir.join(format!("{n}.md")), vec![b'x'; 10 * (i + 1)]).unwrap();
+        }
+        std::fs::write(dir.join("notes.txt"), "not ours").unwrap();
+        let now = std::time::SystemTime::now();
+        // Rien de vieux, assez de place : rien ne part.
+        assert_eq!(prune_edits(d.path(), 30, 1000, now).unwrap(), 0);
+        // Trop gros : les plus vieilles partent jusqu'à tenir.
+        let gone = prune_edits(d.path(), 0, 35, now).unwrap();
+        let left: u64 = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name() != "notes.txt")
+            .map(|e| e.metadata().unwrap().len())
+            .sum();
+        assert!(gone >= 1 && left <= 35);
+        // Tout est vieux dans 40 jours ; le fichier étranger reste.
+        let later = now + std::time::Duration::from_secs(40 * 86_400);
+        assert_eq!(prune_edits(d.path(), 30, 1000, later).unwrap(), 3 - gone);
+        assert!(dir.join("notes.txt").exists());
+    }
 
     const NOTE: &str = "---\ntitle: Trip\n---\n\n# Lisbon trip\n\nWe leave on **May 3**.\nBack on May 10.\n\n## To do\n\n- Book flights\n- Find a hotel\n  near Alfama\n  - with a view\n1. First\n2. Second\n\n| Day | Plan |\n| --- | --- |\n| 1 | Belém |\n\n```js\nlet a = 1;\n\nlet b = 2;\n```\n\n$$\nx^2\n$$\n\n> A quote\n> on two lines\n\n---\n\nThe end.\n";
 
@@ -1832,6 +2096,61 @@ mod tests {
         assert_eq!(b["blocks"][1]["by"], "user");
         assert_eq!(b["blocks"][2]["by"], "agent");
         assert_eq!(b["blocks"][1]["markdown"], "We leave on May 4.");
+    }
+
+    /// L'historique de Docs : les versions, le texte de l'une, la remettre
+    /// (gardé par la version montrée).
+    #[test]
+    fn docs_app_lists_and_restores_versions() {
+        let (d, ctx, _) = setup("# Trip\n\nWe leave on May 3.\n");
+        ctx.set_docs(Arc::new(
+            crate::doc_store::DocStore::open(None, Some(d.path().to_path_buf())).unwrap(),
+        ));
+        let apps = Registry::for_apps();
+        let p = "~/Documents/Notes/a.md";
+        let app = |name: &str, args: Value| -> Result<Value, ToolError> {
+            apps.validate(name, &args).map_err(ToolError::Invalid)?;
+            let out = apps.get(name).unwrap().run(&ctx, &args)?;
+            Ok(serde_json::from_str(&out.output).unwrap())
+        };
+        let b = app("doc_blocks", json!({"path": p})).unwrap();
+        let para = b["blocks"][1].clone();
+        app(
+            "doc_save",
+            json!({"path": p, "edits": [{"op": "replace", "id": para["id"], "base": para["base"], "markdown": "We leave on May 4."}]}),
+        )
+        .unwrap();
+        let v = app("doc_versions", json!({"path": p})).unwrap();
+        let list = v["versions"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0]["author"], "user");
+        let first = list[1]["rev"].as_i64().unwrap();
+        let now = list[0]["rev"].as_i64().unwrap();
+        let t = app("doc_versions", json!({"path": p, "rev": first})).unwrap();
+        assert!(t["text"].as_str().unwrap().contains("May 3"));
+        // Une version montrée périmée : rien n'est écrit.
+        let e = app(
+            "doc_versions",
+            json!({"path": p, "rev": first, "restore": true, "current": first}),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("changed since"));
+        let r = app(
+            "doc_versions",
+            json!({"path": p, "rev": first, "restore": true, "current": now}),
+        )
+        .unwrap();
+        assert_eq!(r["changed"], true);
+        assert_eq!(read(&d), "# Trip\n\nWe leave on May 3.\n");
+        let b = app("doc_blocks", json!({"path": p})).unwrap();
+        assert_eq!(b["blocks"][1]["id"], para["id"], "the block keeps its id");
+        assert_eq!(
+            app("doc_versions", json!({"path": p})).unwrap()["versions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
     }
 
     /// Docs montre ce qu'un agent a changé depuis la dernière visite : le

@@ -32,6 +32,7 @@ const ui = {
   titre: $("titre"), chemin: $("chemin"), etat: $("etat"), apercu: $("apercu"),
   editeur: $("editeur"), basculer: $("basculer"), enregistrer: $("enregistrer"),
   corbeille: $("corbeille"), retirer: $("retirer"), message: $("message"), lieu: $("lieu"),
+  histoire: $("histoire"),
 };
 
 /** Les notes connues : chemin (~/…) → { path, name, size, content, title, excerpt }. */
@@ -57,6 +58,7 @@ const etat = {
   texteBloc: null, // le texte d'un bloc dont l'enregistrement a échoué (on le garde)
   attenteDepuis: 0, // depuis quand une section « en attente » est là
   cellule: null, // la case de tableau éditée : { id, r, c, texte } (r = 0 : l'en-tête)
+  histoire: null, // l'historique ouvert : { versions, choisie, texte }
 };
 
 /** Pendant qu'on redessine : un champ retiré du document ne s'enregistre pas. */
@@ -213,6 +215,11 @@ async function noteChangeeAilleurs() {
   // Un bloc en cours d'édition reste tel quel : son enregistrement dira
   // s'il a changé entre-temps.
   if (etat.blocEdite || etat.cellule) return;
+  if (etat.histoire) {
+    // Une version de plus : la liste se met à jour, la lecture reste.
+    chargerHistoire(true);
+    return;
+  }
   afficherNote();
 }
 
@@ -1209,6 +1216,14 @@ function afficherNote() {
   ui.corbeille.classList.toggle("cache", !etat.courante);
   ui.retirer.classList.toggle("cache", !HUB || !etat.courante);
   ui.basculer.textContent = etat.edition ? "Done" : "Source";
+  ui.histoire.classList.toggle("cache", !etat.courante || etat.edition);
+  ui.histoire.textContent = etat.histoire ? "Close history" : "History";
+  if (etat.histoire && !etat.edition) {
+    ui.apercu.classList.remove("cache");
+    ui.editeur.classList.add("cache");
+    dessinerHistoire();
+    return;
+  }
   ui.apercu.classList.toggle("cache", etat.edition);
   ui.editeur.classList.toggle("cache", !etat.edition);
   if (etat.edition) {
@@ -1221,6 +1236,140 @@ function afficherNote() {
       '<p class="discret">Empty doc. Click “Source” to write.</p>';
     markdown.fixMath(ui.apercu);
   }
+}
+
+// ---- L'historique ----------------------------------------------------------------
+//
+// Les versions que le cœur garde (qui, quand), le texte de l'une, et la
+// remettre : elle devient une version de plus, rien n'est perdu.
+
+const AUTEURS = { user: "You", agent: "An agent", outside: "Changed outside Docs", import: "First version" };
+
+function quand(ms) {
+  const d = new Date(ms);
+  const jour = new Date().toDateString() === d.toDateString()
+    ? "Today"
+    : d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  return `${jour}, ${d.toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+async function chargerHistoire(doux = false) {
+  const path = etat.courante;
+  try {
+    const r = await hubio.call("doc_versions", { path });
+    if (path !== etat.courante || !etat.histoire) return;
+    const avant = JSON.stringify(etat.histoire.versions);
+    etat.histoire.versions = r.versions;
+    if (doux && avant === JSON.stringify(r.versions)) return;
+    afficherNote();
+  } catch (e) {
+    message(`History unavailable: ${e.message}`, true);
+    fermerHistoire();
+  }
+}
+
+async function ouvrirHistoire() {
+  if (!etat.courante) return;
+  etat.blocEdite = null;
+  etat.cellule = null;
+  etat.histoire = { versions: null, choisie: null, texte: null };
+  afficherNote();
+  await chargerHistoire();
+}
+
+function fermerHistoire() {
+  etat.histoire = null;
+  afficherNote();
+}
+
+async function choisirVersion(rev) {
+  const h = etat.histoire;
+  if (!h) return;
+  h.choisie = rev;
+  h.texte = null;
+  afficherNote();
+  try {
+    const r = await hubio.call("doc_versions", { path: etat.courante, rev });
+    if (etat.histoire !== h || h.choisie !== rev) return;
+    h.texte = r.text;
+    afficherNote();
+  } catch (e) {
+    message(e.message, true);
+  }
+}
+
+async function remettreVersion(rev) {
+  const path = etat.courante;
+  try {
+    await hubio.call("doc_versions", { path, rev, restore: true, current: etat.histoire.versions[0].rev });
+    message("Restored. The version before is kept in the history.");
+    etat.histoire = null;
+    await rechargerCourante();
+  } catch (e) {
+    message(/changed since/.test(e.message) ? "The doc changed meanwhile: look at the history again." : e.message, true);
+    await rechargerCourante();
+    if (etat.histoire) chargerHistoire();
+  }
+}
+
+function dessinerHistoire() {
+  const h = etat.histoire;
+  ui.apercu.textContent = "";
+  const boite = document.createElement("div");
+  boite.className = "histoire";
+  const liste = document.createElement("div");
+  liste.className = "histoire-liste";
+  if (!h.versions) liste.appendChild(Object.assign(document.createElement("p"), { className: "discret", textContent: "Loading…" }));
+  (h.versions || []).forEach((v, i) => {
+    const b = document.createElement("button");
+    b.className = `version${h.choisie === v.rev ? " choisie" : ""}`;
+    const tete = document.createElement("div");
+    tete.className = "version-tete";
+    const qui = document.createElement("span");
+    qui.className = `qui a-${v.author}`;
+    qui.textContent = i === 0 ? `${AUTEURS[v.author] || v.author} · current` : AUTEURS[v.author] || v.author;
+    const date = document.createElement("span");
+    date.className = "date";
+    date.textContent = quand(v.at);
+    tete.append(qui, date);
+    const ext = document.createElement("div");
+    ext.className = "version-extrait";
+    ext.textContent = v.excerpt || "(empty)";
+    b.append(tete, ext);
+    b.addEventListener("click", () => choisirVersion(v.rev));
+    liste.appendChild(b);
+  });
+  const lecture = document.createElement("div");
+  lecture.className = "histoire-lecture";
+  if (h.choisie == null) {
+    lecture.appendChild(Object.assign(document.createElement("p"), {
+      className: "discret",
+      textContent: "Pick a version to read it. Restoring one keeps the current text in the history.",
+    }));
+  } else {
+    const courante = h.versions && h.versions[0] && h.versions[0].rev === h.choisie;
+    const barre = document.createElement("div");
+    barre.className = "histoire-barre";
+    const v = (h.versions || []).find((x) => x.rev === h.choisie);
+    barre.appendChild(Object.assign(document.createElement("span"), {
+      textContent: v ? `${AUTEURS[v.author] || v.author} · ${quand(v.at)}` : "",
+    }));
+    if (!courante) {
+      const r = document.createElement("button");
+      r.className = "hb-btn primary";
+      r.textContent = "Restore this version";
+      r.addEventListener("click", () => remettreVersion(h.choisie));
+      barre.appendChild(r);
+    }
+    lecture.appendChild(barre);
+    const corps = document.createElement("div");
+    corps.className = "markdown";
+    corps.innerHTML = h.texte == null ? '<p class="discret">Loading…</p>' : markdown.render(h.texte);
+    lecture.appendChild(corps);
+    markdown.fixMath(corps);
+  }
+  boite.append(liste, lecture);
+  ui.apercu.appendChild(boite);
 }
 
 // ---- Actions ---------------------------------------------------------------------
@@ -1239,7 +1388,7 @@ async function ouvrir(path) {
   nouvelles.delete(path);
   Object.assign(etat, {
     courante: path, ouverte: true, edition: false, brouillon: note.content, modifiee: false,
-    blocs: null, blocEdite: null, texteBloc: null, vu: Infinity, attenteDepuis: 0,
+    blocs: null, blocEdite: null, texteBloc: null, vu: Infinity, attenteDepuis: 0, histoire: null,
   });
   if (!SEULE) garder(REGLAGES.derniere, path);
   afficherListe();
@@ -1378,7 +1527,7 @@ ui.editeur.addEventListener("input", () => {
 ui.apercu.addEventListener("click", (ev) => {
   const ligne = ev.target.dataset && ev.target.dataset.ligne;
   // En blocs, chaque bloc coche ses cases lui-même.
-  if (ligne === undefined || etat.blocs) return;
+  if (ligne === undefined || etat.blocs || etat.histoire) return;
   etat.brouillon = markdown.toggleTask(etat.brouillon, Number(ligne));
   etat.modifiee = true;
   afficherNote();
@@ -1390,6 +1539,10 @@ ui.filtre.addEventListener("focus", () => ui.filtre.parentElement.classList.add(
 ui.filtre.addEventListener("blur", () => ui.filtre.parentElement.classList.remove("focus"));
 $("nouvelle").addEventListener("click", nouvelle);
 ui.basculer.addEventListener("click", basculer);
+ui.histoire.addEventListener("click", () => {
+  if (etat.histoire) fermerHistoire();
+  else ouvrirHistoire();
+});
 ui.enregistrer.addEventListener("click", enregistrer);
 ui.corbeille.addEventListener("click", mettreALaCorbeille);
 ui.retirer.addEventListener("click", retirerDuHub);

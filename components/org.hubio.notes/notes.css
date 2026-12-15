@@ -331,3 +331,26 @@ input:placeholder-shown::selection { background: transparent; }
 .menu-tableau .article:hover { background: var(--hb-surface-hover); }
 .menu-tableau .article.danger { color: var(--hb-danger); }
 .menu-tableau .menu-trait { height: 1px; margin: 0.375rem 0; background: var(--hb-line); }
+
+/* ---- L'historique ---- */
+.histoire { display: flex; flex-direction: column; gap: 1rem; }
+.histoire-liste { display: flex; flex-direction: column; gap: 0.125rem; max-height: 16rem; overflow-y: auto; }
+.version {
+  display: block; width: 100%; text-align: left; padding: 0.5rem 0.625rem; border: 0;
+  border-radius: var(--hb-radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.version:hover { background: var(--hb-surface); }
+.version.choisie { background: var(--hb-surface-strong); }
+.version-tete { display: flex; justify-content: space-between; gap: 1rem; font-size: var(--hb-text-sm); }
+.version .qui { font-weight: 500; }
+.version .qui.a-agent { color: var(--hb-accent); }
+.version .date { color: var(--hb-text-3); font-size: var(--hb-text-xs); white-space: nowrap; }
+.version-extrait {
+  margin-top: 0.125rem; font-size: var(--hb-text-xs); color: var(--hb-text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.histoire-lecture { border-top: 1px solid var(--hb-line); padding-top: 1rem; }
+.histoire-barre {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  margin-bottom: 1rem; font-size: var(--hb-text-sm); color: var(--hb-text-2);
+}

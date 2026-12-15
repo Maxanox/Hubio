@@ -1887,35 +1887,178 @@ fn look_of(s: &ironcalc::base::types::Style) -> Map<String, Value> {
 /// Les cellules qu'un agent a changées depuis la version vue : leur contenu
 /// d'avant (`null` : vide), le moment et la tâche. Une retouche de
 /// l'utilisateur après l'agent rend la cellule à l'utilisateur.
+/// Une feuille rangée par ligne : numéro → (colonne → contenu).
+type Rows = BTreeMap<i32, BTreeMap<i32, String>>;
+
+fn rows_of(cells: &BTreeMap<(String, String), String>) -> BTreeMap<String, Rows> {
+    let mut out: BTreeMap<String, Rows> = BTreeMap::new();
+    for ((sheet, a), v) in cells {
+        if let Ok((r, c)) = cell(a) {
+            out.entry(sheet.clone())
+                .or_default()
+                .entry(r)
+                .or_default()
+                .insert(c, v.clone());
+        }
+    }
+    out
+}
+
+/// Où va chaque ligne d'avant dans la feuille d'après : les lignes égales se
+/// suivent (début et fin communs, puis plus longue suite commune au milieu),
+/// celles d'entre deux vont ensemble dans l'ordre ; une ligne d'avant sans
+/// place a été retirée. Ainsi, une ligne insérée ne fait pas paraître
+/// changées toutes celles qu'elle pousse.
+fn row_moves(before: &Rows, after: &Rows) -> BTreeMap<i32, i32> {
+    let last = |r: &Rows| r.keys().next_back().copied().unwrap_or(0);
+    let (n, m) = (last(before), last(after));
+    let key = |rows: &Rows, r: i32| rows.get(&r).cloned().unwrap_or_default();
+    let mut moves = BTreeMap::new();
+    // Début commun.
+    let mut p = 0;
+    while p < n.min(m) && key(before, p + 1) == key(after, p + 1) {
+        p += 1;
+        moves.insert(p, p);
+    }
+    // Fin commune.
+    let mut q = 0;
+    while q < (n - p).min(m - p) && key(before, n - q) == key(after, m - q) {
+        moves.insert(n - q, m - q);
+        q += 1;
+    }
+    let (a0, a1, b0, b1) = (p + 1, n - q, p + 1, m - q);
+    let (la, lb) = ((a1 - a0 + 1).max(0) as usize, (b1 - b0 + 1).max(0) as usize);
+    let mut anchors: Vec<(i32, i32)> = Vec::new();
+    if la > 0 && lb > 0 && la * lb <= 4_000_000 {
+        let ka: Vec<_> = (a0..=a1).map(|r| key(before, r)).collect();
+        let kb: Vec<_> = (b0..=b1).map(|r| key(after, r)).collect();
+        let mut l = vec![vec![0u16; lb + 1]; la + 1];
+        for i in (0..la).rev() {
+            for j in (0..lb).rev() {
+                l[i][j] = if ka[i] == kb[j] && !ka[i].is_empty() {
+                    l[i + 1][j + 1] + 1
+                } else {
+                    l[i + 1][j].max(l[i][j + 1])
+                };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < la && j < lb {
+            if ka[i] == kb[j] && !ka[i].is_empty() {
+                anchors.push((a0 + i as i32, b0 + j as i32));
+                i += 1;
+                j += 1;
+            } else if l[i + 1][j] >= l[i][j + 1] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+    }
+    anchors.push((a1 + 1, b1 + 1));
+    let (mut pa, mut pb) = (a0, b0);
+    for (ra, rb) in anchors {
+        // Entre deux lignes gardées : dans l'ordre.
+        let gap = (ra - pa).min(rb - pb);
+        for k in 0..gap {
+            moves.insert(pa + k, pb + k);
+        }
+        if ra <= a1 {
+            moves.insert(ra, rb);
+        }
+        pa = ra + 1;
+        pb = rb + 1;
+    }
+    moves
+}
+
 fn agent_changes(book: &Book, past: &crate::doc_store::Since) -> Vec<Value> {
     let mut prev = cells_of(&past.text);
-    // (feuille, adresse) → (contenu d'avant, moment, tâche)
+    // (feuille, ligne, colonne) → (contenu d'avant, moment, tâche)
     type Origin = (Option<String>, u64, Option<u64>);
-    let mut origin: BTreeMap<(String, String), Origin> = BTreeMap::new();
+    let mut origin: BTreeMap<(String, i32, i32), Origin> = BTreeMap::new();
     for v in &past.later {
         let next = cells_of(&v.text);
         let agent = v.author == "agent";
-        let keys: Vec<(String, String)> = prev.keys().chain(next.keys()).cloned().collect();
-        for k in keys {
-            if prev.get(&k) == next.get(&k) {
-                continue;
+        let (before_rows, after_rows) = (rows_of(&prev), rows_of(&next));
+        let empty = Rows::new();
+        let mut moved: BTreeMap<(String, i32, i32), Origin> = BTreeMap::new();
+        let sheets: std::collections::BTreeSet<&String> =
+            before_rows.keys().chain(after_rows.keys()).collect();
+        for sheet in sheets {
+            let br = before_rows.get(sheet).unwrap_or(&empty);
+            let ar = after_rows.get(sheet).unwrap_or(&empty);
+            let mut moves = row_moves(br, ar);
+            // Une ligne d'avant sans place, dont le numéro est libre après
+            // (lignes vidées en fin de feuille, feuille vidée, marques sur
+            // des cases vidées) : elle reste où elle est, pour que la revue
+            // montre ce qui a été vidé. Sinon elle a vraiment été retirée.
+            let taken: std::collections::BTreeSet<i32> = moves.values().copied().collect();
+            let marked = origin
+                .keys()
+                .filter(|(s, _, _)| s == sheet)
+                .map(|(_, r, _)| *r);
+            let rows: std::collections::BTreeSet<i32> = br.keys().copied().chain(marked).collect();
+            for r in rows {
+                if !moves.contains_key(&r) && !taken.contains(&r) {
+                    moves.insert(r, r);
+                }
             }
-            if agent {
-                let entry =
-                    origin
-                        .entry(k.clone())
-                        .or_insert((prev.get(&k).cloned(), v.ts_ms, v.task));
-                entry.1 = v.ts_ms;
-                entry.2 = v.task;
-            } else {
-                origin.remove(&k);
+            // Les marques suivent leurs lignes ; une ligne retirée les perd.
+            for ((s, r, c), o) in &origin {
+                if s == sheet
+                    && let Some(nr) = moves.get(r)
+                {
+                    moved.insert((s.clone(), *nr, *c), o.clone());
+                }
+            }
+            let from: BTreeMap<i32, i32> = moves.iter().map(|(a, b)| (*b, *a)).collect();
+            // Chaque case d'après, comparée à celle d'avant de la même ligne.
+            let mut cells: Vec<(i32, i32, Option<String>, Option<String>)> = Vec::new();
+            for (r, cols) in ar {
+                let old = from.get(r).and_then(|o| br.get(o));
+                let mut seen = std::collections::BTreeSet::new();
+                for (c, v) in cols {
+                    seen.insert(*c);
+                    cells.push((*r, *c, old.and_then(|o| o.get(c)).cloned(), Some(v.clone())));
+                }
+                for (c, v) in old.into_iter().flatten() {
+                    if !seen.contains(c) {
+                        cells.push((*r, *c, Some(v.clone()), None));
+                    }
+                }
+            }
+            for (r, old) in br {
+                if let Some(nr) = moves.get(r)
+                    && !ar.contains_key(nr)
+                {
+                    // Une ligne vidée.
+                    for (c, v) in old {
+                        cells.push((*nr, *c, Some(v.clone()), None));
+                    }
+                }
+            }
+            for (r, c, before, after) in cells {
+                if before == after {
+                    continue;
+                }
+                let k = (sheet.clone(), r, c);
+                if agent {
+                    let entry = moved.entry(k).or_insert((before, v.ts_ms, v.task));
+                    entry.1 = v.ts_ms;
+                    entry.2 = v.task;
+                } else {
+                    moved.remove(&k);
+                }
             }
         }
+        origin = moved;
         prev = next;
     }
     let now = cells_of(&book.canonical());
     origin
         .into_iter()
+        .map(|((sheet, r, c), o)| ((sheet, address(r, c)), o))
         .filter(|(k, (before, _, _))| now.get(k) != before.as_ref())
         .take(2_000)
         .map(|((sheet, cell), (before, at, task))| {
@@ -2024,11 +2167,13 @@ mod tests {
         let v = app("sheet_view", json!({"path": p, "since": rev})).unwrap();
         assert_eq!(v["sheets"], json!(["Budget", "Notes"]));
         let changes = v["changes"].as_array().unwrap();
+        // La ligne insérée est marquée, pas celle qu'elle a poussée.
         assert!(
             changes
                 .iter()
-                .any(|c| c["cell"] == "A3" && c["before"] == "Zip")
+                .any(|c| c["cell"] == "A3" && c["before"].is_null())
         );
+        assert!(!changes.iter().any(|c| c["cell"] == "A4"));
         assert!(
             changes
                 .iter()
@@ -2054,6 +2199,114 @@ mod tests {
         // Défaire l'écriture de l'agent : refusé, l'utilisateur a écrit après.
         let ws = agent("sheet_read", json!({"path": p})).unwrap();
         assert!(ws["revision"].as_i64().unwrap() > rev2);
+    }
+
+    #[test]
+    fn inserted_rows_do_not_mark_the_rows_they_push() {
+        let (_d, ctx) = setup();
+        let agents = Registry::standard();
+        let apps = Registry::for_apps();
+        let call = |name: &str, args: Value| -> Value {
+            let out = agents
+                .get(name)
+                .unwrap()
+                .run_for_task(&ctx, 3, &args)
+                .unwrap();
+            serde_json::from_str(&out.output).unwrap()
+        };
+        let p = "~/Documents/Tables/R.xlsx";
+        let rows: Vec<Value> = (1..=8)
+            .map(|i| json!([format!("Item {i}"), i * 10]))
+            .collect();
+        let rev = call(
+            "sheet_create",
+            json!({"path": p, "sheets": [{"name": "S", "rows": rows}]}),
+        )["revision"]
+            .as_i64()
+            .unwrap();
+        // L'agent insère une ligne en 3 et la remplit, puis change B8 (ex-B7).
+        let w = call(
+            "sheet_edit",
+            json!({"path": p, "base": rev, "edits": [
+                {"kind": "insertRows", "sheet": "S", "besideRow": 3, "side": "above", "count": 1},
+                {"kind": "writeCells", "sheet": "S", "topLeft": "A3", "rows": [["New", 5]]},
+                {"kind": "writeCells", "sheet": "S", "topLeft": "B8", "rows": [[71]]}
+            ]}),
+        );
+        assert!(w["revision"].as_i64().unwrap() > rev);
+        let v = apps
+            .get("sheet_view")
+            .unwrap()
+            .run(&ctx, &json!({"path": p, "since": rev}))
+            .unwrap();
+        let v: Value = serde_json::from_str(&v.output).unwrap();
+        let mut cells: Vec<String> = v["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| format!("{}={}", c["cell"].as_str().unwrap(), c["before"]))
+            .collect();
+        cells.sort();
+        assert_eq!(cells, ["A3=null", "B3=null", "B8=\"70\""]);
+    }
+
+    #[test]
+    fn cleared_rows_stay_in_the_review() {
+        let (_d, ctx) = setup();
+        let agents = Registry::standard();
+        let apps = Registry::for_apps();
+        let call = |name: &str, args: Value| -> Value {
+            let out = agents
+                .get(name)
+                .unwrap()
+                .run_for_task(&ctx, 3, &args)
+                .unwrap();
+            serde_json::from_str(&out.output).unwrap()
+        };
+        let view = |since: i64| -> Vec<String> {
+            let v = apps
+                .get("sheet_view")
+                .unwrap()
+                .run(
+                    &ctx,
+                    &json!({"path": "~/Documents/Tables/C.xlsx", "since": since}),
+                )
+                .unwrap();
+            let v: Value = serde_json::from_str(&v.output).unwrap();
+            let mut c: Vec<String> = v["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| format!("{}={}", c["cell"].as_str().unwrap(), c["before"]))
+                .collect();
+            c.sort();
+            c
+        };
+        let p = "~/Documents/Tables/C.xlsx";
+        let rows: Vec<Value> = (1..=4).map(|i| json!([format!("R{i}"), i])).collect();
+        let rev = call(
+            "sheet_create",
+            json!({"path": p, "sheets": [{"name": "S", "rows": rows}]}),
+        )["revision"]
+            .as_i64()
+            .unwrap();
+        // La dernière ligne vidée, puis toute la feuille.
+        let r2 = call(
+            "sheet_edit",
+            json!({"path": p, "base": rev, "edits": [
+                {"kind": "clearCells", "sheet": "S", "range": "A4:B4"}
+            ]}),
+        )["revision"]
+            .as_i64()
+            .unwrap();
+        assert_eq!(view(rev), ["A4=\"R4\"", "B4=\"4\""]);
+        call(
+            "sheet_edit",
+            json!({"path": p, "base": r2, "edits": [
+                {"kind": "clearCells", "sheet": "S", "range": "A1:B3"}
+            ]}),
+        );
+        assert_eq!(view(rev).len(), 8);
     }
 
     #[test]
