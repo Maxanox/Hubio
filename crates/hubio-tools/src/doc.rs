@@ -69,7 +69,11 @@ fn fnv(bytes: &[u8]) -> u64 {
 
 /// L'empreinte d'un contenu entier (16 chiffres hexadécimaux).
 pub fn digest(text: &str) -> String {
-    format!("{:016x}", fnv(text.as_bytes()))
+    digest_bytes(text.as_bytes())
+}
+
+fn digest_bytes(bytes: &[u8]) -> String {
+    format!("{:016x}", fnv(bytes))
 }
 
 // ---- Blocs ------------------------------------------------------------------
@@ -111,6 +115,9 @@ pub(crate) struct Block {
     pub raw: String,
     pub sep: String,
     pub id: String,
+    /// Pendant un `doc_edit` : sa place dans le document lu (`None` pour un
+    /// bloc neuf ou modifié).
+    pub orig: Option<usize>,
 }
 
 /// Un document découpé : `lead` (lignes vides du début) puis les blocs.
@@ -179,6 +186,21 @@ fn fence(line: &str) -> Option<(char, usize)> {
         }
     }
     None
+}
+
+/// Le soulignement d'un titre : `===` (niveau 1) ou `---` (niveau 2).
+fn setext(line: &str) -> Option<u8> {
+    if indent(line) > 3 {
+        return None;
+    }
+    let t = line.trim();
+    if !t.is_empty() && t.chars().all(|c| c == '=') {
+        Some(1)
+    } else if !t.is_empty() && t.chars().all(|c| c == '-') {
+        Some(2)
+    } else {
+        None
+    }
 }
 
 fn is_math(line: &str) -> bool {
@@ -304,16 +326,28 @@ impl Doc {
                 kind = Kind::Item;
             } else {
                 i += 1;
-                while i < lines.len() && !blank(lines[i]) && !starts_block(lines[i]) {
+                let mut k = Kind::Paragraph;
+                while i < lines.len() && !blank(lines[i]) {
+                    // Un titre souligné (`Titre` puis `====` ou `----`) :
+                    // un seul bloc, jamais un paragraphe suivi d'un filet.
+                    if let Some(level) = setext(lines[i]) {
+                        i += 1;
+                        k = Kind::Heading(level);
+                        break;
+                    }
+                    if starts_block(lines[i]) {
+                        break;
+                    }
                     i += 1;
                 }
-                kind = Kind::Paragraph;
+                kind = k;
             }
             blocks.push(Block {
                 kind,
                 raw: lines[start..i].concat(),
                 sep: String::new(),
                 id: String::new(),
+                orig: None,
             });
         }
         let mut doc = Doc { lead, blocks };
@@ -340,6 +374,20 @@ impl Doc {
             out.push_str(&b.sep);
         }
         out
+    }
+
+    /// La place, dans le document en cours de modification, du bloc que
+    /// l'agent nomme : les identifiants sont ceux du document lu (`ids`),
+    /// avant l'appel, même après d'autres opérations du même appel.
+    fn slot(&self, ids: &[String], id: &str) -> Result<usize, ToolError> {
+        let Some(at) = ids.iter().position(|i| i == id) else {
+            return self.find(id);
+        };
+        self.blocks.iter().position(|b| b.orig == Some(at)).ok_or_else(|| {
+            ToolError::Invalid(format!(
+                "block {id} was already replaced, changed or deleted by an earlier edit in this call. Ids are those of the document before the call; a block you change gets a new id (see `written` in the result). Nothing was written."
+            ))
+        })
     }
 
     fn find(&self, id: &str) -> Result<usize, ToolError> {
@@ -370,11 +418,61 @@ fn new_blocks(markdown: &str) -> Result<Vec<Block>, ToolError> {
             "markdown is empty: to remove a block, use the delete op".into(),
         ));
     }
-    let mut doc = Doc::parse(&format!("{trimmed}\n"));
+    // Les repères `<!-- id -->` de doc_read ne font pas partie du texte.
+    let cleaned: String = format!("{trimmed}\n")
+        .split_inclusive('\n')
+        .filter(|l| !is_marker(l))
+        .collect();
+    if cleaned.trim().is_empty() {
+        return Err(ToolError::Invalid(
+            "markdown is empty once the <!-- id --> lines are removed".into(),
+        ));
+    }
+    let mut doc = Doc::parse(&cleaned);
+    if let Some(last) = doc.blocks.last()
+        && !closed(last)
+    {
+        return Err(ToolError::Invalid(
+                "markdown ends inside a code block or a $$ formula: close it (``` or $$), or it would swallow the rest of the document. Nothing was written.".into(),
+            ));
+    }
     if let Some(last) = doc.blocks.last_mut() {
         last.sep.clear();
     }
     Ok(doc.blocks)
+}
+
+/// Une ligne `<!-- b1a2b3c -->` (ou `-2`) telle que doc_read les écrit.
+fn is_marker(line: &str) -> bool {
+    let t = line.trim();
+    let Some(inner) = t
+        .strip_prefix("<!-- b")
+        .and_then(|r| r.strip_suffix(" -->"))
+    else {
+        return false;
+    };
+    let (hex, dup) = inner.split_once('-').unwrap_or((inner, "2"));
+    hex.len() == 6
+        && hex.chars().all(|c| c.is_ascii_hexdigit())
+        && !dup.is_empty()
+        && dup.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Un bloc de code ou une formule se ferme-t-il ?
+fn closed(block: &Block) -> bool {
+    let lines: Vec<&str> = block.raw.lines().collect();
+    match block.kind {
+        Kind::Code => {
+            let Some((c, n)) = fence(lines[0]) else {
+                return true;
+            };
+            lines.len() >= 2
+                && fence(lines[lines.len() - 1]).is_some_and(|(c2, n2)| c2 == c && n2 >= n)
+                && lines[lines.len() - 1].trim().chars().all(|x| x == c)
+        }
+        Kind::Math => lines.len() >= 2 && is_math(lines[lines.len() - 1]),
+        _ => true,
+    }
 }
 
 /// Place `new` entre les blocs `at - 1` et `at` (avant le bloc d'indice
@@ -507,7 +605,7 @@ impl Tool for DocRead {
         let path = HomePath::parse(&a.path)?;
         check_path(&path)?;
         let text = load(ctx, &path)?;
-        let doc = Doc::parse(&text);
+        let doc = Doc::parse(&text.replace("\r\n", "\n"));
         let outline = match a.view.as_deref() {
             None | Some("full") => false,
             Some("outline") => true,
@@ -559,7 +657,9 @@ enum Edit {
     /// Replace the block `id` with new Markdown (one block or several).
     Replace { id: String, markdown: String },
     /// Insert new Markdown after the block `after`, before the block
-    /// `before`, or at `at` ("start" or "end"). Give exactly one of them.
+    /// `before`, or at `at` ("start" or "end"). Give one of them; none
+    /// means the end. After a list item, the new block comes before that
+    /// item's nested items.
     Insert {
         #[serde(default)]
         after: Option<String>,
@@ -588,14 +688,16 @@ struct EditArgs {
     /// The document, for example "~/Documents/Notes/Trip.md".
     path: String,
     /// The edits, applied in order. Block ids are those of your last
-    /// doc_read (or of the `blocks` this tool returned).
+    /// doc_read, i.e. of the document before this call: a block you change
+    /// gets a new id (the result lists them in `written`). Don't copy the
+    /// `<!-- id -->` lines into markdown.
     edits: Vec<Edit>,
 }
 
-fn apply(doc: &mut Doc, edit: &Edit) -> Result<(), ToolError> {
+fn apply(doc: &mut Doc, ids: &[String], edit: &Edit) -> Result<(), ToolError> {
     match edit {
         Edit::Replace { id, markdown } => {
-            let at = doc.find(id)?;
+            let at = doc.slot(ids, id)?;
             let mut new = new_blocks(markdown)?;
             let old = doc.blocks.remove(at);
             let last = new.len() - 1;
@@ -636,8 +738,8 @@ fn apply(doc: &mut Doc, edit: &Edit) -> Result<(), ToolError> {
                 ));
             }
             let index = match (after, before, at.as_deref()) {
-                (Some(id), _, _) => doc.find(id)? + 1,
-                (_, Some(id), _) => doc.find(id)?,
+                (Some(id), _, _) => doc.slot(ids, id)? + 1,
+                (_, Some(id), _) => doc.slot(ids, id)?,
                 (_, _, Some("start")) => 0,
                 (_, _, None | Some("end")) => doc.blocks.len(),
                 (_, _, Some(other)) => {
@@ -668,7 +770,7 @@ fn apply(doc: &mut Doc, edit: &Edit) -> Result<(), ToolError> {
             }
         }
         Edit::Delete { id } => {
-            let at = doc.find(id)?;
+            let at = doc.slot(ids, id)?;
             let old = doc.blocks.remove(at);
             if at > 0 {
                 let next = doc.blocks.get(at).map(|b| b.kind);
@@ -686,6 +788,13 @@ fn apply(doc: &mut Doc, edit: &Edit) -> Result<(), ToolError> {
                     // Dernier bloc retiré : le précédent prend sa fin.
                     None => old.sep,
                 };
+                // Jamais deux blocs collés qui fusionneraient.
+                if let Some(k) = next
+                    && prev.sep.is_empty()
+                    && !gap(prev.kind, k).is_empty()
+                {
+                    prev.sep = "\n".into();
+                }
             }
         }
         Edit::ReplaceText { find, with_text } => {
@@ -706,15 +815,26 @@ fn apply(doc: &mut Doc, edit: &Edit) -> Result<(), ToolError> {
                     preview(find)
                 )));
             }
-            *doc = Doc::parse(&text.replacen(find.as_str(), with_text, 1));
+            // Les mots cités restent dans un seul bloc, qui devient neuf.
+            let Some(at) = doc
+                .blocks
+                .iter()
+                .position(|b| b.raw.contains(find.as_str()))
+            else {
+                return Err(ToolError::Invalid(
+                    "replace_text: quote words inside one block, not across two. Nothing was written.".into(),
+                ));
+            };
+            let block = &mut doc.blocks[at];
+            block.raw = block.raw.replacen(find.as_str(), with_text, 1);
+            if !block.raw.ends_with('\n') {
+                block.raw.push('\n');
+            }
+            block.orig = None;
         }
     }
-    // Les identifiants suivent le contenu : on les recalcule (ceux des
-    // blocs inchangés restent les mêmes).
-    *doc = Doc::parse(&doc.text());
     Ok(())
 }
-
 /// Écrit `content` à la place du fichier, de façon atomique.
 fn replace_file(ctx: &ToolContext, path: &HomePath, content: &str) -> Result<(), ToolError> {
     let home = ctx.home();
@@ -739,7 +859,10 @@ fn keep(ctx: &ToolContext, content: &str) -> Result<String, ToolError> {
     let hash = digest(content);
     let backup = HomePath::parse(EDITS)?.join(&format!("{hash}.md"))?;
     let home = ctx.home();
-    if home.symlink_metadata(backup.relative()).is_err() {
+    let same = home
+        .read(backup.relative())
+        .is_ok_and(|old| old == content.as_bytes());
+    if !same {
         if let Some(dir) = backup.relative().parent() {
             home.create_dir_all(dir)?;
         }
@@ -767,11 +890,15 @@ impl Tool for DocEdit {
         true
     }
     fn needs(&self) -> (&'static str, &'static [&'static str]) {
-        ("fs", &["write"])
+        ("fs", &["read", "write"])
     }
     fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
         let a: EditArgs = parse(args)?;
-        Ok(vec![HomePath::parse(&a.path)?.capability("write")?])
+        // Lire aussi : le résultat (blocs écrits, refus d'une citation) dit
+        // quelque chose de ce que le document contenait, et la tâche doit en
+        // porter les étiquettes, comme après un doc_read.
+        let path = HomePath::parse(&a.path)?;
+        Ok(vec![path.capability("read")?, path.capability("write")?])
     }
     fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
         let a: EditArgs = parse(args)?;
@@ -786,15 +913,26 @@ impl Tool for DocEdit {
             )));
         }
         let before = load(ctx, &path)?;
+        // Les fins de ligne Windows : on travaille en `\n`, on les remet.
+        let crlf = before.contains("\r\n");
         // Une dernière ligne sans fin de ligne en reçoit une : un bloc
         // ajouté après elle ne s'y colle pas.
-        let mut work = before.clone();
+        let mut work = if crlf {
+            before.replace("\r\n", "\n")
+        } else {
+            before.clone()
+        };
         if !work.is_empty() && !work.ends_with('\n') {
             work.push('\n');
         }
         let mut doc = Doc::parse(&work);
+        // Les identifiants nommés dans l'appel sont ceux du document lu.
+        let ids: Vec<String> = doc.blocks.iter().map(|b| b.id.clone()).collect();
+        for (i, b) in doc.blocks.iter_mut().enumerate() {
+            b.orig = Some(i);
+        }
         for (n, edit) in a.edits.iter().enumerate() {
-            apply(&mut doc, edit).map_err(|e| match e {
+            apply(&mut doc, &ids, edit).map_err(|e| match e {
                 ToolError::Invalid(m) => ToolError::Invalid(format!("edit {n}: {m}")),
                 other => other,
             })?;
@@ -808,6 +946,22 @@ impl Tool for DocEdit {
                 json!({"path": path.tilde(), "changed": false, "rev": &digest(&before)[..8]}),
             ));
         }
+        // Garde-fou : chaque bloc que l'agent n'a pas nommé doit se
+        // retrouver tel quel, dans le même ordre. Sinon une écriture le
+        // fusionnerait avec un voisin ou l'avalerait (bloc de code ouvert).
+        let reparsed = Doc::parse(&after);
+        let mut rest = reparsed.blocks.iter();
+        for kept in doc.blocks.iter().filter(|b| b.orig.is_some()) {
+            if !rest.any(|b| b.raw.trim_end() == kept.raw.trim_end()) {
+                return Err(ToolError::Invalid(format!(
+                    "this edit would merge into or swallow the block \"{}\" that you did not name (check blank lines and closed code blocks in your markdown). Nothing was written.",
+                    preview(&kept.raw)
+                )));
+            }
+        }
+        if crlf {
+            after = after.replace('\n', "\r\n");
+        }
         if after.len() > MAX_DOC {
             return Err(ToolError::Invalid("the document would be over 1 MB".into()));
         }
@@ -820,8 +974,8 @@ impl Tool for DocEdit {
         }
         let before_hash = keep(ctx, &before)?;
         replace_file(ctx, &path, &after)?;
-        let new = Doc::parse(&after);
-        let old = Doc::parse(&before);
+        let new = Doc::parse(&after.replace("\r\n", "\n"));
+        let old = Doc::parse(&work);
         let old_set: std::collections::BTreeSet<String> =
             old.blocks.iter().map(|b| b.id.clone()).collect();
         let written: Vec<Value> = new
@@ -864,7 +1018,7 @@ pub(crate) fn revert(
         }
         Err(e) => return Err(e.into()),
     };
-    if digest(&String::from_utf8_lossy(&current)) != after {
+    if digest_bytes(&current) != after {
         return Err(ToolError::Failed(format!(
             "{path} was changed after the edit: left as it is"
         )));
@@ -1127,6 +1281,97 @@ mod tests {
         assert_eq!(read(&d), "# Title\n\n- a\n- a2\n- b\n\nPara\n\nx and x\n");
     }
 
+    fn edit(text: &str, edits: Value) -> Result<String, ToolError> {
+        let (d, ctx, r) = setup(text);
+        call(
+            &r,
+            &ctx,
+            "doc_edit",
+            json!({"path": "~/Documents/Notes/a.md", "edits": edits}),
+        )?;
+        Ok(read(&d))
+    }
+
+    fn ids(text: &str) -> Vec<String> {
+        Doc::parse(text).blocks.into_iter().map(|b| b.id).collect()
+    }
+
+    #[test]
+    fn deleting_never_merges_the_neighbours() {
+        for (text, at, want) in [
+            ("Para1\n# H\nPara2\n", 1, "Para1\n\nPara2\n"),
+            ("- item\n# H\npara\n", 1, "- item\n\npara\n"),
+            ("Para1\n```\ncode\n```\nPara2\n", 1, "Para1\n\nPara2\n"),
+        ] {
+            let id = ids(text)[at].clone();
+            assert_eq!(
+                edit(text, json!([{"op": "delete", "id": id}])).unwrap(),
+                want,
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unclosed_code_block_is_refused() {
+        let text = "A\n\nB\n\nC\n";
+        let a = ids(text)[0].clone();
+        let err = edit(
+            text,
+            json!([{"op": "replace", "id": a, "markdown": "```\ncode"}]),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("close it"), "{err}");
+    }
+
+    #[test]
+    fn setext_headings_stay_one_block() {
+        let text = "Title\n-----\n\nBody\n";
+        let doc = Doc::parse(text);
+        assert_eq!(doc.blocks[0].kind, Kind::Heading(2));
+        let t = doc.blocks[0].id.clone();
+        let out = edit(
+            text,
+            json!([{"op": "insert", "after": t, "markdown": "Hello"}]),
+        )
+        .unwrap();
+        assert_eq!(out, "Title\n-----\n\nHello\n\nBody\n");
+    }
+
+    #[test]
+    fn ids_are_those_of_the_document_before_the_call() {
+        let text = "A\n\n---\n\nB\n\n---\n\nC\n\n---\n\nD\n";
+        let i = ids(text);
+        let (r1, r2) = (i[1].clone(), i[3].clone());
+        assert_eq!(r2, format!("{r1}-2"));
+        let out = edit(
+            text,
+            json!([{"op": "delete", "id": r1}, {"op": "delete", "id": r2}]),
+        )
+        .unwrap();
+        assert_eq!(out, "A\n\nB\n\nC\n\n---\n\nD\n");
+        // Viser deux fois le même bloc : refusé, rien n'est écrit.
+        let a = i[0].clone();
+        let err = edit(
+            text,
+            json!([{"op": "replace", "id": a, "markdown": "A2"}, {"op": "delete", "id": a}]),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("earlier edit in this call"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn crlf_files_stay_crlf_and_markers_are_dropped() {
+        let text = "- x\r\n- y\r\n";
+        let x = ids("- x\n- y\n")[0].clone();
+        let md = format!("<!-- {x} -->\n- new");
+        let out = edit(text, json!([{"op": "insert", "after": x, "markdown": md}])).unwrap();
+        assert_eq!(out, "- x\r\n- new\r\n- y\r\n");
+    }
+
     #[test]
     fn doc_tools_are_for_agents_and_need_file_rights() {
         let r = Registry::standard();
@@ -1134,7 +1379,8 @@ mod tests {
         let caps = edit
             .required(&json!({"path": "~/Documents/Notes/a.md", "edits": []}))
             .unwrap();
-        assert_eq!(caps[0].to_string(), "fs:~/Documents/Notes/a.md:write");
+        assert_eq!(caps[0].to_string(), "fs:~/Documents/Notes/a.md:read");
+        assert_eq!(caps[1].to_string(), "fs:~/Documents/Notes/a.md:write");
         assert!(edit.reversible());
         let read = r.get("doc_read").unwrap();
         assert_eq!(read.effect(), ToolEffect::Read);

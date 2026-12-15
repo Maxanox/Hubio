@@ -638,8 +638,8 @@ avant le prototype ».
     l'utilisateur a changé depuis la lecture n'a plus le même identifiant :
     l'écriture est refusée, l'agent relit. Le contenu d'avant est gardé
     (`~/.hubio/versions/edits/`) et `changes_undo` le remet si le fichier
-    n'a pas changé depuis. Mêmes droits que `fs_write`
-    (`fs:<chemin>:write`). Étape suivante, décidée avec Maxence : une base
+    n'a pas changé depuis. Droits : lire et écrire le chemin (le résultat
+    dit quelque chose du contenu, la tâche en prend les étiquettes). Étape suivante, décidée avec Maxence : une base
     de blocs avec des identifiants stables dans le cœur, pour Docs
     (commentaires, sections en attente, `#` dans le chat). Voir
     `docs/documents.md`.

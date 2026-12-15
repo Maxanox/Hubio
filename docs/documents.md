@@ -9,7 +9,7 @@ le réécrire en entier. Décision 49. Code : `crates/hubio-tools/src/doc.rs`.
 | Outil | Ce qu'il fait | Droit |
 |---|---|---|
 | `doc_read` | rend le document en blocs, chacun précédé de `<!-- id -->` ; `view: "outline"` rend une ligne par bloc (id, genre, premiers mots) ; `from` reprend la lecture d'un long document | `fs:<chemin>:read` |
-| `doc_edit` | applique une liste d'opérations, tout ou rien | `fs:<chemin>:write` |
+| `doc_edit` | applique une liste d'opérations, tout ou rien | `fs:<chemin>:read` et `fs:<chemin>:write` (le résultat dit quelque chose du contenu : la tâche en prend les étiquettes) |
 
 Opérations de `doc_edit` :
 
@@ -27,12 +27,20 @@ Opérations de `doc_edit` :
 
 Titre, paragraphe, élément de liste (un élément imbriqué est un bloc à
 lui), citation, tableau, bloc de code, formule `$$…$$`, filet, en-tête YAML.
-Découper puis recoller redonne le fichier à l'octet près : ce que l'agent
-ne vise pas ne bouge pas, lignes vides comprises.
+Découper puis recoller redonne le fichier à l'octet près. Une écriture ne
+change que les blocs visés ; seules les lignes vides qui les touchent
+peuvent être réglées (une ligne vide entre deux blocs, aucune entre deux
+éléments de liste). Garde-fou : après les opérations, chaque bloc non nommé
+doit se retrouver tel quel et dans l'ordre, sinon rien n'est écrit (un bloc
+de code laissé ouvert, deux blocs qui fusionneraient). Les fins de ligne
+Windows sont gardées.
 
 L'identifiant d'un bloc (`b` + 6 chiffres hexadécimaux, `-2` pour un texte
 répété) est l'empreinte de son texte. Il ne survit donc pas à une
-modification du bloc, et c'est voulu : il garde l'écriture.
+modification du bloc, et c'est voulu : il garde l'écriture. Dans un même
+appel, les identifiants sont ceux du document d'avant l'appel ; un bloc
+changé en reçoit un nouveau (listé dans `written`). Limite connue : pour un
+texte répété (`---`, `- [ ]`), le `-2` suit l'ordre d'apparition.
 
 ## Ce qui protège l'utilisateur
 
