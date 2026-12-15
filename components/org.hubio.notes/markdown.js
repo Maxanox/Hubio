@@ -86,6 +86,13 @@ window.markdown = (() => {
         i++;
         continue;
       }
+      // Une section qu'un agent est en train d'écrire (Docs).
+      const attente = /^\s*<!-- hubio:pending (.*?)\s*-->\s*$/.exec(line);
+      if (attente) {
+        out.push(`<p class="attente-texte">Hubio is writing: ${escape(attente[1])}</p>`);
+        i++;
+        continue;
+      }
       // Une formule en bloc : $$…$$ ou \[…\], sur une ou plusieurs lignes.
       const bloc = /^\s*(\$\$|\\\[)/.exec(line);
       if (bloc) {
@@ -153,7 +160,11 @@ window.markdown = (() => {
           i++;
         }
         const tag = ordered ? "ol" : "ul";
-        out.push(`<${tag}>${items.join("")}</${tag}>`);
+        // Une liste numérotée garde son premier numéro (un bloc de Docs
+        // montre un élément seul : « 3. » reste 3).
+        const debut = ordered ? Number(/^\s*(\d+)/.exec(line)[1]) : 1;
+        const start = ordered && debut !== 1 ? ` start="${debut}"` : "";
+        out.push(`<${tag}${start}>${items.join("")}</${tag}>`);
         continue;
       }
       const para = [];

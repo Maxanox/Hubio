@@ -9,8 +9,8 @@
 # Le dossier est partagé avec les agents : l'agent « Notes de dossier »
 # (org.hubio.note-taker) y écrit ses notes, qui apparaissent dans l'app.
 id = "org.hubio.notes"
-name = "Notes"
-version = "0.1.0"
+name = "Docs"
+version = "0.2.0"
 kind = "app"
 entry = "index.html"
 capabilities = [
@@ -36,5 +36,5 @@ opens = ["note"]
 # le cœur (toujours à jour, même app fermée), chacune s'ouvrant dans Notes.
 # Le même mécanisme que toute app (docs/hubs.md, « Aperçu d'une app »).
 [preview]
-label = "Notes"
+label = "Docs"
 resources = true

@@ -1,5 +1,15 @@
-// Notes : la logique de l'app. Tout accès aux notes passe par hubio.call
-// (hubio.js), donc par le cœur, qui vérifie les droits de l'app.
+// Docs (l'ancienne app Notes) : la logique de l'app. Tout accès aux
+// documents passe par hubio.call (hubio.js), donc par le cœur, qui vérifie
+// les droits de l'app.
+//
+// Un document est gardé en blocs par le cœur (décision 50) : chaque bloc a
+// un identifiant stable et sait qui l'a changé en dernier. L'app le montre
+// bloc par bloc (doc_blocks) : un clic sur un bloc l'édite sur place, et
+// l'enregistrement ne touche que lui (doc_save, gardé par son empreinte :
+// un bloc qu'un agent a changé entre-temps n'est pas écrasé). Ce qu'un agent
+// a écrit depuis la dernière visite est surligné ; une section qu'il est en
+// train d'écrire (bloc « en attente ») s'anime. « Source » édite tout le
+// Markdown d'un coup, comme avant (fs_save).
 "use strict";
 
 const DOSSIER = "~/Documents/Notes";
@@ -38,6 +48,10 @@ const etat = {
   dossierAbsent: false,
   hub: null, // { id, name, members } quand l'app est une vue de hub
   hubs: [], // ouverte seule : [{ id, name, members }], les plus récents d'abord
+  blocs: null, // les blocs du document ouvert (doc_blocks), ou null
+  rev: 0, // sa version dans la base des documents
+  vu: 0, // la version vue par l'utilisateur (ce qui est plus récent est surligné)
+  blocEdite: null, // l'identifiant du bloc édité sur place, « + » pour un ajout
 };
 
 /** Réglages gardés par le cœur (hubio.storage) : la dernière note ouverte
@@ -45,6 +59,7 @@ const etat = {
 const REGLAGES = {
   derniere: `last-note/${HUB || "all"}`,
   repliees: "collapsed-groups",
+  vu: (path) => `seen-rev/${path}`,
 };
 /** Sections repliées : id du hub, ou « none » pour « Not in a hub ». */
 let repliees = new Set();
@@ -114,7 +129,7 @@ async function entreesVisibles() {
         const st = await hubio.call("fs_stat", { path: m.target });
         if (st.exists && st.kind === "fichier") sorties.push({ path: m.target, size: st.size });
       } catch (e) {
-        console.log(`Notes: ${m.target} unreadable (${e.message})`);
+        console.log(`Docs: ${m.target} unreadable (${e.message})`);
       }
     }
     return sorties;
@@ -123,7 +138,7 @@ async function entreesVisibles() {
   try {
     etat.hubs = (await hubio.hubs()) || [];
   } catch (e) {
-    console.log(`Notes: hubs unknown (${e.message})`);
+    console.log(`Docs: hubs unknown (${e.message})`);
     etat.hubs = [];
   }
   try {
@@ -154,7 +169,7 @@ async function rafraichir() {
     change = true;
     if (!connue && !etat.premierChargement && !SEULE) {
       nouvelles.add(e.path);
-      message(`New note: ${notes.get(e.path).title}`);
+      message(`New doc: ${notes.get(e.path).title}`);
     }
     if (connue && e.path === etat.courante) noteChangeeAilleurs();
   }
@@ -169,7 +184,7 @@ async function rafraichir() {
   etat.premierChargement = false;
   if (premier && SEULE && notes.has(SEULE)) await ouvrir(SEULE);
   else if (premier && SEULE) {
-    ui.vide.querySelector("h2").textContent = "This note is gone";
+    ui.vide.querySelector("h2").textContent = "This doc is gone";
     afficherNote();
   } else if (premier && !etat.ouverte) {
     // On reprend là où on en était.
@@ -180,14 +195,224 @@ async function rafraichir() {
 }
 
 /** La note ouverte a été modifiée par un autre programme (un agent…). */
-function noteChangeeAilleurs() {
+async function noteChangeeAilleurs() {
   if (etat.modifiee) {
-    message("This note changed elsewhere; saving will replace it.", true);
+    message("This doc changed elsewhere; saving will replace it.", true);
     return;
   }
   etat.brouillon = notes.get(etat.courante).content;
+  await chargerBlocs();
+  // Un bloc en cours d'édition reste tel quel : son enregistrement dira
+  // s'il a changé entre-temps.
+  if (etat.blocEdite) return;
   afficherNote();
-  message("Note updated by another program");
+}
+
+// ---- Blocs ------------------------------------------------------------------------
+
+/** Les blocs du document ouvert, avec qui a changé chacun. */
+async function chargerBlocs() {
+  const path = etat.courante;
+  if (!path) {
+    etat.blocs = null;
+    return;
+  }
+  try {
+    const r = await hubio.call("doc_blocks", { path });
+    if (path !== etat.courante) return;
+    etat.blocs = r.blocks;
+    etat.rev = r.rev;
+  } catch (e) {
+    // Un document trop gros, ou illisible par blocs : l'aperçu entier.
+    console.log(`Docs: blocks of ${path} unavailable (${e.message})`);
+    etat.blocs = null;
+  }
+}
+
+const parAgent = (b) => b.by === "agent" && b.rev > etat.vu && !b.pending;
+
+/** Le bloc rendu, ou son éditeur. */
+function elementBloc(b) {
+  const div = document.createElement("div");
+  div.className = `bloc k-${b.kind.replace(/\s+/g, "-")}`;
+  div.dataset.id = b.id;
+  // Un élément imbriqué garde son retrait.
+  const retrait = /^( *)/.exec(b.markdown)[1].length;
+  if (retrait && b.kind === "item") div.style.marginLeft = `${Math.min(retrait, 12) * 0.625}rem`;
+  if (b.id === etat.blocEdite) {
+    div.classList.add("edite");
+    div.appendChild(editeurBloc(b.markdown, (texte) => sauverBloc(b, texte)));
+    return div;
+  }
+  if (b.pending) {
+    div.classList.add("attente");
+    const point = document.createElement("span");
+    point.className = "point";
+    const t = document.createElement("span");
+    t.textContent = `Hubio is writing: ${b.pending}`;
+    div.append(point, t);
+    return div;
+  }
+  if (parAgent(b)) {
+    div.classList.add("agent");
+    div.title = "Written by an agent since your last visit";
+  }
+  div.innerHTML += markdown.render(b.markdown.replace(/^ +/, ""));
+  div.addEventListener("click", (ev) => {
+    const ligne = ev.target.dataset && ev.target.dataset.ligne;
+    if (ligne !== undefined) {
+      // Une case à cocher : le bloc seul change.
+      const retire = b.markdown.length - b.markdown.replace(/^ +/, "").length;
+      const texte = b.markdown.slice(0, retire) + markdown.toggleTask(b.markdown.slice(retire), Number(ligne));
+      sauverBloc(b, texte);
+      return;
+    }
+    if (ev.target.closest && ev.target.closest("a")) return;
+    editerBloc(b.id);
+  });
+  return div;
+}
+
+/** Un champ pour éditer un bloc sur place : Ctrl+Entrée ou quitter le champ
+ *  enregistre, Échap annule. */
+function editeurBloc(texte, valider) {
+  const champ = document.createElement("textarea");
+  champ.className = "bloc-editeur";
+  champ.spellcheck = false;
+  champ.value = texte;
+  let fini = false;
+  const ajuster = () => {
+    champ.style.height = "auto";
+    champ.style.height = `${champ.scrollHeight + 2}px`;
+  };
+  const finir = (garder) => {
+    if (fini) return;
+    fini = true;
+    if (garder) valider(champ.value);
+    else {
+      etat.blocEdite = null;
+      afficherNote();
+    }
+  };
+  champ.addEventListener("input", ajuster);
+  champ.addEventListener("keydown", (ev) => {
+    ev.stopPropagation();
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      finir(false);
+    } else if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+      ev.preventDefault();
+      finir(true);
+    }
+  });
+  champ.addEventListener("blur", () => finir(true));
+  setTimeout(() => {
+    ajuster();
+    champ.focus();
+    champ.setSelectionRange(champ.value.length, champ.value.length);
+  }, 0);
+  return champ;
+}
+
+function editerBloc(id) {
+  if (etat.blocEdite) return;
+  etat.blocEdite = id;
+  afficherNote();
+}
+
+/** Enregistre le texte d'un bloc (vide : le bloc part). */
+function sauverBloc(b, texte) {
+  if (texte.trim() === b.markdown.trim()) {
+    etat.blocEdite = null;
+    afficherNote();
+    return;
+  }
+  const op = texte.trim()
+    ? { op: "replace", id: b.id, base: b.base, markdown: texte }
+    : { op: "delete", id: b.id, base: b.base };
+  return enregistrerBlocs([op]);
+}
+
+async function enregistrerBlocs(edits) {
+  const path = etat.courante;
+  try {
+    await hubio.call("doc_save", { path, edits });
+  } catch (e) {
+    message(
+      /changed since/.test(e.message)
+        ? "This block changed meanwhile (an agent?): here is what stands now. Your text was not saved."
+        : `Couldn't save: ${e.message}`,
+      true,
+    );
+  }
+  etat.blocEdite = null;
+  await rechargerCourante();
+}
+
+/** Relit le document ouvert (texte et blocs) après une écriture. */
+async function rechargerCourante() {
+  const path = etat.courante;
+  if (!path) return;
+  try {
+    const { content, size } = await hubio.readText(path);
+    notes.set(path, noteDe(path, size, content));
+    if (path === etat.courante && !etat.modifiee) etat.brouillon = content;
+  } catch (e) {
+    console.log(`Docs: ${path} unreadable (${e.message})`);
+  }
+  await chargerBlocs();
+  afficherListe();
+  afficherNote();
+}
+
+/** L'utilisateur a vu ce que les agents ont écrit. */
+function marquerVu() {
+  if (!etat.courante) return;
+  etat.vu = etat.rev;
+  garder(REGLAGES.vu(etat.courante), etat.rev);
+  afficherNote();
+}
+
+/** Le document, bloc par bloc, dans l'aperçu. */
+function afficherBlocs() {
+  ui.apercu.textContent = "";
+  const changes = etat.blocs.filter(parAgent).length;
+  if (changes) {
+    const bandeau = document.createElement("div");
+    bandeau.className = "changes";
+    const t = document.createElement("span");
+    t.textContent = `An agent changed ${changes} block${changes > 1 ? "s" : ""} since your last visit.`;
+    const vu = document.createElement("button");
+    vu.className = "hb-btn quiet";
+    vu.textContent = "Mark as seen";
+    vu.addEventListener("click", marquerVu);
+    bandeau.append(t, vu);
+    ui.apercu.appendChild(bandeau);
+  }
+  for (const b of etat.blocs) ui.apercu.appendChild(elementBloc(b));
+  // Écrire à la fin.
+  if (etat.blocEdite === "+") {
+    const div = document.createElement("div");
+    div.className = "bloc edite";
+    div.appendChild(
+      editeurBloc("", (texte) => {
+        if (!texte.trim()) {
+          etat.blocEdite = null;
+          afficherNote();
+          return;
+        }
+        enregistrerBlocs([{ op: "insert", at: "end", markdown: texte }]);
+      }),
+    );
+    ui.apercu.appendChild(div);
+  } else {
+    const plus = document.createElement("button");
+    plus.className = "ajouter";
+    plus.textContent = etat.blocs.length ? "+ Write more" : "+ Write";
+    plus.addEventListener("click", () => editerBloc("+"));
+    ui.apercu.appendChild(plus);
+  }
+  markdown.fixMath(ui.apercu);
 }
 
 // ---- Affichage -------------------------------------------------------------------
@@ -207,7 +432,7 @@ function elementDe(n) {
   }
   const e = document.createElement("div");
   e.className = "e";
-  e.textContent = n.excerpt || "Empty note";
+  e.textContent = n.excerpt || "Empty doc";
   b.append(t, e);
   b.addEventListener("click", () => ouvrir(n.path));
   return b;
@@ -258,15 +483,15 @@ function afficherListe() {
     const p = document.createElement("div");
     p.className = "liste-vide";
     p.textContent = filtre
-      ? "No note matches."
+      ? "No doc matches."
       : HUB
-        ? "No notes in this hub yet. Create the first one with the + button: it will be kept here."
-        : "No notes yet. Create the first one with the + button.";
+        ? "No docs in this hub yet. Create the first one with the + button: it will be kept here."
+        : "No docs yet. Create the first one with the + button.";
     ui.liste.appendChild(p);
   }
   const n = notes.size;
   const ou = HUB ? `Hub ${etat.hub ? `“${etat.hub.name}”` : ""}` : DOSSIER;
-  ui.pied.textContent = `${ou} · ${n} note${n > 1 ? "s" : ""}`;
+  ui.pied.textContent = `${ou} · ${n} doc${n > 1 ? "s" : ""}`;
   if (HUB && etat.hub) ui.lieu.textContent = etat.hub.name;
 }
 
@@ -275,7 +500,7 @@ function afficherNote() {
   ui.note.classList.toggle("cache", !etat.ouverte);
   if (!etat.ouverte) return;
   const titre = markdown.title(etat.brouillon);
-  ui.titre.textContent = titre || (etat.courante ? nomDe(etat.courante) : "New note");
+  ui.titre.textContent = titre || (etat.courante ? nomDe(etat.courante) : "New doc");
   const sesHubs = !HUB && etat.courante ? hubsDe(etat.courante) : [];
   ui.chemin.textContent = etat.courante
     ? sesHubs.length
@@ -288,15 +513,17 @@ function afficherNote() {
   ui.enregistrer.classList.toggle("cache", !etat.modifiee);
   ui.corbeille.classList.toggle("cache", !etat.courante);
   ui.retirer.classList.toggle("cache", !HUB || !etat.courante);
-  ui.basculer.textContent = etat.edition ? "Preview" : "Edit";
+  ui.basculer.textContent = etat.edition ? "Done" : "Source";
   ui.apercu.classList.toggle("cache", etat.edition);
   ui.editeur.classList.toggle("cache", !etat.edition);
   if (etat.edition) {
     if (ui.editeur.value !== etat.brouillon) ui.editeur.value = etat.brouillon;
+  } else if (etat.blocs && etat.courante && !etat.modifiee) {
+    afficherBlocs();
   } else {
     ui.apercu.innerHTML =
       markdown.render(etat.brouillon) ||
-      '<p class="discret">Empty note. Click “Edit” to write.</p>';
+      '<p class="discret">Empty doc. Click “Source” to write.</p>';
     markdown.fixMath(ui.apercu);
   }
 }
@@ -317,9 +544,16 @@ async function ouvrir(path) {
   nouvelles.delete(path);
   Object.assign(etat, {
     courante: path, ouverte: true, edition: false, brouillon: note.content, modifiee: false,
+    blocs: null, blocEdite: null, vu: 0,
   });
   if (!SEULE) garder(REGLAGES.derniere, path);
   afficherListe();
+  afficherNote();
+  // Les blocs, et ce que l'utilisateur en a vu (jamais ouvert : tout ce
+  // qu'un agent a écrit est nouveau pour lui).
+  const [vu] = await Promise.all([hubio.storage.get(REGLAGES.vu(path), 0), chargerBlocs()]);
+  if (path !== etat.courante) return;
+  etat.vu = Number(vu) || 0;
   afficherNote();
 }
 
@@ -328,6 +562,7 @@ async function nouvelle() {
   if (!(await quitterNote())) return;
   Object.assign(etat, {
     courante: null, ouverte: true, edition: true, brouillon: "# ", modifiee: false,
+    blocs: null, blocEdite: null,
   });
   afficherListe();
   afficherNote();
@@ -335,15 +570,21 @@ async function nouvelle() {
 }
 
 function fermer() {
-  Object.assign(etat, { courante: null, ouverte: false, edition: false, brouillon: "", modifiee: false });
+  Object.assign(etat, {
+    courante: null, ouverte: false, edition: false, brouillon: "", modifiee: false,
+    blocs: null, blocEdite: null,
+  });
   if (!SEULE) garder(REGLAGES.derniere, null);
   afficherListe();
   afficherNote();
 }
 
-function basculer() {
+async function basculer() {
   if (!etat.ouverte) return;
+  // Quitter la source enregistre (les blocs se relisent ensuite).
+  if (etat.edition && etat.modifiee && etat.courante && !(await enregistrer())) return;
   etat.edition = !etat.edition;
+  etat.blocEdite = null;
   afficherNote();
   if (etat.edition) ui.editeur.focus();
 }
@@ -385,6 +626,7 @@ async function enregistrer() {
   const size = new TextEncoder().encode(contenu).length;
   notes.set(etat.courante, noteDe(etat.courante, size, contenu));
   etat.modifiee = false;
+  await chargerBlocs();
   afficherListe();
   afficherNote();
   message("Saved");
@@ -402,7 +644,7 @@ async function mettreALaCorbeille() {
   }
   notes.delete(path);
   fermer();
-  message(HUB ? "Note moved to the trash, and removed from its hubs" : "Note moved to the trash (recoverable)");
+  message(HUB ? "Doc moved to the trash, and removed from its hubs" : "Doc moved to the trash (recoverable)");
 }
 
 /** Dans un hub : la note perd l'étiquette du hub (elle reste dans Notes). */
@@ -417,7 +659,7 @@ async function retirerDuHub() {
   }
   notes.delete(path);
   fermer();
-  message("Removed from this hub; the note is still in Notes");
+  message("Removed from this hub; the doc is still in Docs");
 }
 
 // ---- Événements ------------------------------------------------------------------
@@ -429,13 +671,14 @@ ui.editeur.addEventListener("input", () => {
   }
   ui.etat.textContent = "Edited";
   ui.enregistrer.classList.remove("cache");
-  ui.titre.textContent = markdown.title(etat.brouillon) || "New note";
+  ui.titre.textContent = markdown.title(etat.brouillon) || "New doc";
 });
 
 // Cocher une case dans l'aperçu modifie la source, puis enregistre.
 ui.apercu.addEventListener("click", (ev) => {
   const ligne = ev.target.dataset && ev.target.dataset.ligne;
-  if (ligne === undefined) return;
+  // En blocs, chaque bloc coche ses cases lui-même.
+  if (ligne === undefined || etat.blocs) return;
   etat.brouillon = markdown.toggleTask(etat.brouillon, Number(ligne));
   etat.modifiee = true;
   afficherNote();
@@ -473,10 +716,12 @@ async function boucle() {
     ui.liste.innerHTML = "";
     const p = document.createElement("div");
     p.className = "liste-vide";
-    p.textContent = `Notes unreadable: ${e.message}`;
+    p.textContent = `Docs unreadable: ${e.message}`;
     ui.liste.appendChild(p);
   }
-  setTimeout(boucle, RAFRAICHIR_MS);
+  // Une section en cours d'écriture par un agent : on suit de plus près.
+  const attente = etat.blocs && etat.blocs.some((b) => b.pending);
+  setTimeout(boucle, attente ? 1000 : RAFRAICHIR_MS);
 }
 
 // La colonne où l'on lit et écrit : l'accueil y centre sa barre d'intention

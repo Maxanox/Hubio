@@ -908,7 +908,7 @@ impl Core {
                     .tilde();
                 anyhow::ensure!(
                     is_note_path(&path),
-                    "a note is a Markdown file in {NOTES_DIR} (where the Notes app shows it); add {path} as a file instead"
+                    "a note is a Markdown file in {NOTES_DIR} (where the Docs app shows it); add {path} as a file instead"
                 );
                 path
             }
@@ -2551,12 +2551,12 @@ mod tests {
         assert_eq!(blocks.len(), 4, "{out}");
         assert_eq!(&blocks[..3], &template[..], "{out}");
         assert!(out.get("removed_blocks").is_none(), "{out}");
-        // Notes a son aperçu : les notes du hub, listées par le cœur.
+        // Docs a son aperçu : les notes du hub, listées par le cœur.
         assert!(
             out["app_blocks"][0]
                 .as_str()
                 .unwrap()
-                .contains("shows its preview (Notes)"),
+                .contains("shows its preview (Docs)"),
             "{out}"
         );
         // Ajouté deux fois : une seule fois.

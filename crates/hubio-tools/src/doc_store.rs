@@ -88,6 +88,8 @@ pub enum Author {
     Outside,
     /// Un agent, par `doc_edit`, pour cette tâche.
     Task(u64),
+    /// L'utilisateur, dans une app qui écrit par blocs (Docs).
+    User,
 }
 
 impl Author {
@@ -96,6 +98,7 @@ impl Author {
             Author::Import => "import",
             Author::Outside => "outside",
             Author::Task(_) => "agent",
+            Author::User => "user",
         }
     }
     fn task(self) -> Option<i64> {
@@ -441,6 +444,46 @@ impl DocStore {
             return Ok(None);
         };
         Ok(Some((rev, load_blocks(&conn, &doc)?)))
+    }
+
+    /// Les blocs, chacun avec qui l'a changé en dernier (auteur de sa
+    /// version, tâche) : de quoi surligner ce qu'un agent a écrit.
+    #[allow(clippy::type_complexity)]
+    pub fn blocks_by(
+        &self,
+        path: &str,
+    ) -> anyhow::Result<Option<(i64, Vec<(StoredBlock, String, Option<u64>)>)>> {
+        let conn = self.lock();
+        let Some((doc, rev)) = conn
+            .query_row(
+                "SELECT doc, rev FROM doc WHERE path = ?1",
+                params![path],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        let mut stmt = conn.prepare(
+            "SELECT b.id, b.raw, b.sep, b.rev, COALESCE(v.author, 'import'), v.task FROM block b
+             LEFT JOIN version v ON v.doc = b.doc AND v.rev = b.rev
+             WHERE b.doc = ?1 ORDER BY b.pos",
+        )?;
+        let blocks = stmt
+            .query_map(params![doc], |r| {
+                Ok((
+                    StoredBlock {
+                        id: r.get(0)?,
+                        raw: r.get(1)?,
+                        sep: r.get(2)?,
+                        rev: r.get(3)?,
+                    },
+                    r.get::<_, String>(4)?,
+                    r.get::<_, Option<i64>>(5)?.map(|t| t as u64),
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(Some((rev, blocks)))
     }
 
     /// Les versions du document, la plus récente d'abord.

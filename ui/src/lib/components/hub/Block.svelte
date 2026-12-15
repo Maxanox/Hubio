@@ -201,7 +201,7 @@
 				{#if m.kind === 'note'}
 					<!-- La note rendue comme dans Notes (Markdown, formules) ; un
 					     clic l'ouvre dans la vue Notes du hub. -->
-					<button class="note-md" onclick={() => m && onopen(m)} title="Open in Notes">
+					<button class="note-md" onclick={() => m && onopen(m)} title="Open in Docs">
 						<Reponse texte={preview.text} />
 					</button>
 				{:else}
