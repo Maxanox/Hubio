@@ -1,0 +1,34 @@
+# Tables : des tableaux aux colonnes typées (texte, nombre, date, oui/non,
+# liste), rangés en .csv dans ~/Documents/Tables. Voir docs/tables.md.
+#
+# Le cœur garde chaque ligne avec un identifiant stable (la base des
+# documents, comme Docs) : l'app édite une cellule ou une ligne à la fois
+# (table_save, gardé par l'empreinte de la ligne), et montre ce qu'un agent
+# a changé depuis la dernière visite (table_rows avec `since`). Les agents
+# écrivent dans les mêmes fichiers (table_create, table_edit).
+id = "org.hubio.tables"
+name = "Tables"
+version = "0.1.0"
+kind = "app"
+entry = "index.html"
+capabilities = [
+  "ui:window:open",
+  "fs:~/Documents/Tables:list",
+  "fs:~/Documents/Tables:read",
+  "fs:~/Documents/Tables:write",
+  "fs:~/Documents/Tables:delete",
+  # Ses réglages (dernier tableau ouvert, version vue de chaque tableau).
+  "storage:kv:readwrite",
+]
+provides = []
+
+# Vue d'un hub : les tableaux du hub (des fichiers .csv rangés dedans). Un
+# tableau créé ici est rangé dans le hub.
+[hub]
+opens = ["file"]
+
+# Son aperçu dans la vue d'ensemble d'un hub : les tableaux du hub, listés
+# par le cœur (seulement ce que l'app sait lire).
+[preview]
+label = "Tables"
+resources = true

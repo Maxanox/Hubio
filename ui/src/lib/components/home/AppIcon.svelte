@@ -16,10 +16,12 @@
 	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
 	import TypeIcon from '@lucide/svelte/icons/type';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import SheetIcon from '@lucide/svelte/icons/sheet';
 
 	const connues = {
 		'org.hubio.hello': HandIcon,
 		'org.hubio.notes': StickyNoteIcon,
+		'org.hubio.tables': SheetIcon,
 		'org.hubio.file-sorter': FolderInputIcon,
 		'org.hubio.note-taker': NotebookPenIcon,
 		'org.hubio.app-builder': BlocksIcon,

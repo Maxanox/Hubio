@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Tables</title>
+<!--
+  Tables : des tableaux aux colonnes typées, en .csv dans ~/Documents/Tables
+  (docs/tables.md). Tout passe par hubio://api/ (hubio.js), dans la limite
+  des capabilities du hubio.toml.
+-->
+<link rel="stylesheet" href="hubio://theme/hubio.css">
+<link rel="stylesheet" href="tables.css">
+<body class="hb-app">
+<div id="app">
+  <aside id="cote">
+    <header class="entete">
+      <div class="marque">
+        <div class="icone-app"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(120,200,160)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg></div>
+        <span>Tables</span>
+        <span id="lieu" class="lieu"></span>
+      </div>
+      <button id="nouvelle" class="hb-btn quiet icon" title="New table (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+    </header>
+    <form id="creer" class="creer cache">
+      <input id="nom" class="hb-input" type="text" placeholder="Table name" autocomplete="off">
+    </form>
+    <div class="recherche">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgb(112,115,128)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="filtre" type="text" placeholder="Search" autocomplete="off">
+    </div>
+    <nav id="liste"></nav>
+    <footer id="pied">~/Documents/Tables</footer>
+  </aside>
+
+  <main id="principal">
+    <div id="vide" class="vide">
+      <h2 class="hb-heading">No table open</h2>
+      <p>Pick a table on the left, or create one with <span class="touches"><kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">N</kbd></span>.</p>
+      <p class="discret">Agents can fill tables too: ask Hubio
+        “Make a table of my subscriptions”, and it will show up in the list.</p>
+    </div>
+
+    <div id="tableau" class="cache">
+      <div class="barre">
+        <div class="titre-note">
+          <div id="titre"></div>
+          <div id="chemin"></div>
+        </div>
+        <div class="filtre-lignes">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="rgb(112,115,128)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="filtreLignes" type="text" placeholder="Filter rows" autocomplete="off">
+        </div>
+        <button id="supprimerLignes" class="hb-btn quiet cache"></button>
+        <button id="corbeille" class="hb-btn quiet">Trash</button>
+      </div>
+      <div id="zone"></div>
+    </div>
+  </main>
+</div>
+<div id="menu" class="menu cache"></div>
+<div id="message" class="cache"></div>
+
+<script src="hubio.js"></script>
+<script src="tables.js"></script>
+</body>
+</html>

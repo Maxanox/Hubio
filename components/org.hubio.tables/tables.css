@@ -1,0 +1,289 @@
+/* Tables suit le thème de Hubio (hubio://theme/hubio.css, chargé avant) :
+   aucune couleur en dur sauf la teinte de son icône, seulement des jetons
+   --hb-*. Même mise en page que Docs : la liste à gauche, le tableau à droite. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+.cache { display: none !important; }
+
+#app { display: flex; height: 100%; }
+
+/* ---- Colonne des notes ---- */
+#cote {
+  width: 19rem; flex: none; display: flex; flex-direction: column;
+  background: rgb(255 255 255 / 0.02); border-right: 1px solid var(--hb-line);
+}
+.entete {
+  display: flex; align-items: center; justify-content: space-between;
+  flex: none; height: 2.5rem; padding: 0 0.5rem 0 1rem;
+  border-bottom: 1px solid var(--hb-line);
+}
+.marque {
+  display: flex; align-items: center; gap: 0.5rem;
+  font-size: var(--hb-text-sm); font-weight: 600; letter-spacing: -0.01em;
+}
+.icone-app {
+  width: 1.5rem; height: 1.5rem; border-radius: 0.45rem;
+  display: flex; align-items: center; justify-content: center;
+  background: rgb(120 200 160 / 0.14); border: 1px solid rgb(120 200 160 / 0.2);
+}
+.recherche {
+  margin: 1rem 1rem 0.75rem; padding: 0 0.625rem; height: 2rem; flex: none;
+  border-radius: var(--hb-radius-sm);
+  display: flex; align-items: center; gap: 0.5rem;
+  background: var(--hb-surface); border: 1px solid var(--hb-line);
+}
+/* Une classe (notes.js) et non :focus-within, que Servo 0.8 ne connaît pas. */
+.recherche.focus {
+  border-color: var(--hb-accent); background: var(--hb-surface-hover); box-shadow: var(--hb-focus-ring);
+}
+.recherche input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  color: var(--hb-text); font: inherit; font-size: var(--hb-text-sm);
+}
+.recherche input::placeholder { color: var(--hb-text-3); }
+#liste { flex: 1; overflow-y: auto; padding: 0 0.5rem; }
+.element {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  padding: 0.5rem; margin-bottom: 0.125rem; border: 0; border-radius: var(--hb-radius-md);
+  background: transparent; color: inherit; font: inherit;
+}
+.element:hover { background: var(--hb-surface); }
+.element.actif { background: var(--hb-surface-strong); }
+.element .t {
+  font-size: var(--hb-text-sm); font-weight: 500; line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.element .e {
+  margin-top: 0.125rem; font-size: var(--hb-text-xs); line-height: 1.4; color: var(--hb-text-3);
+  max-height: 2.8em; overflow: hidden;
+}
+.element .nouveau {
+  display: inline-block; margin-left: 0.375rem; padding: 0 0.375rem; border-radius: 0.3rem;
+  font-size: 0.6875rem; font-weight: 500; color: var(--hb-accent); background: var(--hb-accent-soft);
+}
+/* Ouverte seule : le nom du hub au-dessus de ses notes ; un clic replie. */
+.groupe {
+  display: block; width: 100%; text-align: left; border: 0; background: none; cursor: pointer;
+  font-family: inherit;
+  padding: 0.75rem 0.5rem 0.25rem; font-size: var(--hb-text-xs); font-weight: 500;
+  color: var(--hb-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.groupe:hover { color: var(--hb-text-2); }
+.groupe:first-child { padding-top: 0.25rem; }
+.liste-vide { padding: 0.5rem; font-size: var(--hb-text-sm); color: var(--hb-text-3); line-height: 1.55; }
+#pied {
+  flex: none; padding: 0.625rem 1rem; font-size: var(--hb-text-xs); color: var(--hb-text-3);
+  border-top: 1px solid var(--hb-line);
+}
+
+/* ---- Zone principale ---- */
+#principal {
+  flex: 1; min-width: 0; display: flex; flex-direction: column;
+  background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.1), transparent 70%);
+}
+.vide {
+  margin: auto; max-width: 26rem; padding: 1.5rem; text-align: center;
+  font-size: var(--hb-text-sm); line-height: 1.55; color: var(--hb-text-2);
+}
+.vide p { margin: 0.375rem 0 0; }
+.touches { white-space: nowrap; }
+.discret { font-size: var(--hb-text-xs); color: var(--hb-text-3); }
+
+#tableau { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.barre {
+  display: flex; align-items: center; gap: 0.5rem; flex: none;
+  height: 2.5rem; padding: 0 0.75rem 0 1.25rem;
+  border-bottom: 1px solid var(--hb-line);
+}
+.titre-note { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.625rem; }
+#titre {
+  font-size: var(--hb-text-sm); font-weight: 600; letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#chemin {
+  font-size: var(--hb-text-xs); color: var(--hb-text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#etat { font-size: var(--hb-text-xs); color: var(--hb-text-3); margin-right: 0.25rem; }
+#corbeille:hover { color: var(--hb-danger); background: var(--hb-danger-soft); }
+
+#message {
+  position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%);
+  padding: 0.5rem 0.875rem; border-radius: var(--hb-radius-md); font-size: var(--hb-text-sm);
+  background: rgb(30 31 38); border: 1px solid var(--hb-line-strong);
+}
+#message.erreur { color: var(--hb-danger); }
+
+/* Servo 0.8 sélectionne le texte indicatif d'un champ vide qui a le focus. */
+input:placeholder-shown::selection { background: transparent; }
+
+/* ---- Vue d'un hub ---- */
+.lieu {
+  font-weight: 500; color: var(--hb-text-3); max-width: 9rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lieu:empty { display: none; }
+/* Une note seule (onglet du hub au nom de la note) : pas de liste. */
+.seule #cote { display: none; }
+.seule #corbeille { display: none; }
+
+
+/* ---- Créer un tableau ---- */
+.creer { margin: 0.75rem 1rem 0; }
+.creer .hb-input { width: 100%; }
+
+/* ---- La barre du tableau ---- */
+.filtre-lignes {
+  display: flex; align-items: center; gap: 0.375rem; height: 1.75rem; padding: 0 0.5rem;
+  border-radius: var(--hb-radius-sm); border: 1px solid var(--hb-line); background: var(--hb-surface);
+}
+.filtre-lignes input {
+  width: 9rem; border: 0; outline: 0; background: transparent; color: var(--hb-text);
+  font: inherit; font-size: var(--hb-text-xs);
+}
+.filtre-lignes input::placeholder { color: var(--hb-text-3); }
+#supprimerLignes:hover { color: var(--hb-danger); background: var(--hb-danger-soft); }
+
+/* ---- La grille ---- */
+#zone { flex: 1; min-height: 0; overflow: auto; padding: 1.5rem 1.5rem 4rem 2.5rem; }
+.chargement { color: var(--hb-text-3); font-size: var(--hb-text-sm); }
+.enveloppe { display: inline-block; min-width: 100%; }
+.grille {
+  border-collapse: separate; border-spacing: 0; font-size: var(--hb-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.grille th, .grille td { border-bottom: 1px solid var(--hb-line); }
+.grille th.col, .grille td.cellule { border-right: 1px solid var(--hb-line); }
+.grille thead th {
+  position: sticky; top: -1.5rem; z-index: 2; background: var(--hb-bg);
+  border-top: 1px solid var(--hb-line); text-align: left; font-weight: 500;
+}
+.grille th.col:first-of-type, .grille td.cellule:first-of-type { border-left: 1px solid var(--hb-line); }
+.grille th.num, .grille td.num {
+  position: relative; width: 2.5rem; min-width: 2.5rem; text-align: right; border-bottom-color: transparent;
+}
+.grille thead th.num { border-top-color: transparent; background: transparent; }
+.grille th.ajout-col { border-top-color: transparent; border-bottom-color: transparent; width: 2.5rem; }
+.grille td.fin { border-bottom-color: transparent; }
+.entete-col {
+  display: flex; align-items: center; gap: 0.4375rem; width: 100%;
+  padding: 0.5rem 0.75rem; border: 0; background: transparent; cursor: pointer;
+  color: var(--hb-text-2); font: inherit; font-weight: 500; text-align: left; white-space: nowrap;
+}
+.entete-col:hover { background: var(--hb-surface); color: var(--hb-text); }
+.ajout-col .entete-col { justify-content: center; color: var(--hb-text-3); font-size: 1rem; padding: 0.375rem; }
+.entete-col .type {
+  flex: none; min-width: 1.125rem; text-align: center; font-size: var(--hb-text-xs); color: var(--hb-text-3);
+}
+.entete-col .tri { color: var(--hb-accent); }
+.cellule {
+  position: relative; min-width: 8rem; max-width: 22rem; height: 2.25rem;
+  padding: 0 0.75rem; cursor: default; vertical-align: middle;
+}
+.cellule .valeur { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cellule.t-number { text-align: right; min-width: 6rem; }
+.cellule.t-date { min-width: 7rem; }
+.cellule.t-bool { min-width: 4rem; }
+.cellule:hover { background: var(--hb-surface); }
+.cellule.active { box-shadow: inset 0 0 0 2px var(--hb-accent); background: var(--hb-surface); }
+.cellule.edition { padding: 0; box-shadow: inset 0 0 0 2px var(--hb-accent); }
+.cellule .editeur {
+  width: 100%; height: 2.125rem; padding: 0 0.75rem; border: 0; outline: 0; margin: 0;
+  background: var(--hb-surface-hover); color: var(--hb-text); font: inherit;
+}
+.cellule.t-number .editeur { text-align: right; }
+.puce {
+  display: inline-block; padding: 0.0625rem 0.5rem; border-radius: 999px;
+  background: var(--hb-accent-soft); color: var(--hb-text); font-size: var(--hb-text-xs);
+}
+/* Oui / non : une tuile-bouton (une case à cocher vide est invisible sous Servo). */
+.case {
+  display: block; width: 1rem; height: 1rem; padding: 0; cursor: pointer; border-radius: 0.3rem;
+  border: 1px solid var(--hb-line-strong); background: transparent;
+}
+.case.oui {
+  border-color: transparent;
+  background: var(--hb-text) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='rgb(19,20,26)' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 0.7rem no-repeat;
+}
+.numero {
+  border: 0; background: transparent; cursor: pointer; padding: 0 0.5rem 0 0;
+  color: var(--hb-text-3); font: inherit; font-size: var(--hb-text-xs);
+}
+.numero:hover { color: var(--hb-text); }
+tr.choisie td.cellule { background: var(--hb-accent-soft); }
+tr.choisie .numero { color: var(--hb-accent); font-weight: 600; }
+.ajouter {
+  display: block; margin-top: 0.25rem; margin-left: 0; padding: 0.5rem 0.75rem; border: 0; background: transparent;
+  color: var(--hb-text-3); font: inherit; font-size: var(--hb-text-sm); cursor: pointer;
+}
+.ajouter:hover { color: var(--hb-text); }
+
+/* ---- Ce qu'un agent a changé depuis la dernière visite ----
+   Un trait dans la marge de chaque ligne changée (accent ; rouge pour une
+   ligne retirée), la valeur d'avant barrée au-dessus de la neuve, la neuve
+   soulignée. */
+tr.change td.num::before {
+  content: ""; position: absolute; right: -0.0625rem; top: 0.25rem; bottom: 0.25rem; width: 3px;
+  border-radius: 2px; background: var(--hb-accent); opacity: 0.85;
+}
+tr.change.retiree td.num::before { background: var(--hb-danger); opacity: 0.6; }
+tr.vise td.cellule { background: var(--hb-surface); }
+tr.vise td.num::before { opacity: 1; width: 4px; }
+.cellule.modifiee { height: auto; padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.cellule.modifiee .valeur, .cellule.modifiee .puce {
+  background: var(--hb-accent-soft); border-bottom: 1px solid var(--hb-accent); border-radius: 2px;
+}
+.cellule.modifiee .valeur { display: inline-block; max-width: 100%; padding: 0 0.125rem; }
+.cellule del.avant {
+  display: block; font-size: var(--hb-text-xs); color: var(--hb-text-3);
+  text-decoration: line-through; text-decoration-color: var(--hb-danger);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+tr.retiree td.cellule { cursor: default; }
+tr.retiree del.valeur {
+  display: block; color: var(--hb-text-3); text-decoration: line-through; text-decoration-color: var(--hb-danger);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+tr.retiree td.cellule:hover { background: transparent; }
+/* Au survol : « ↺ » dans la marge (à la place du numéro). */
+.change-defaire {
+  position: absolute; left: -0.25rem; top: 50%; margin-top: -0.75rem; z-index: 1;
+  width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%;
+  border: 1px solid var(--hb-line-strong); background: var(--hb-panel);
+  color: var(--hb-text-2); font: inherit; font-size: 0.875rem; line-height: 1; cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity var(--hb-motion-1) var(--hb-ease-out);
+}
+tr.change:hover .change-defaire, tr.vise .change-defaire { opacity: 1; pointer-events: auto; }
+tr.retiree .change-defaire { opacity: 0.8; pointer-events: auto; }
+.change-defaire:hover { background: var(--hb-surface-hover); color: var(--hb-text); border-color: var(--hb-accent); }
+
+.revue {
+  position: sticky; left: 0; z-index: 3; max-width: 44rem;
+  display: flex; align-items: center; gap: 0.375rem;
+  margin: 0 0 1.25rem; padding: 0.3125rem 0.3125rem 0.3125rem 0.875rem;
+  border-radius: var(--hb-radius-lg); border: 1px solid var(--hb-line-strong);
+  background: var(--hb-panel); font-size: var(--hb-text-sm); color: var(--hb-text-2);
+}
+.revue-point { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--hb-accent); }
+.revue-texte { flex: 1; margin-left: 0.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.revue-nav { display: flex; margin-right: 0.25rem; }
+.revue-fleche { min-width: 2rem; padding-left: 0; padding-right: 0; font-size: 1.125rem; line-height: 1; }
+
+/* ---- Menus des colonnes ---- */
+.menu {
+  position: fixed; z-index: 10; min-width: 15rem; padding: 0.375rem;
+  border-radius: var(--hb-radius-md); border: 1px solid var(--hb-line-strong);
+  background: var(--hb-menu); font-size: var(--hb-text-sm);
+}
+.menu-titre { padding: 0.375rem 0.5rem 0.25rem; font-size: var(--hb-text-xs); color: var(--hb-text-3); }
+.menu-trait { height: 1px; margin: 0.375rem 0; background: var(--hb-line); }
+.article {
+  display: block; width: 100%; text-align: left; padding: 0.4375rem 0.5rem; border: 0; border-radius: var(--hb-radius-sm);
+  background: transparent; color: var(--hb-text); font: inherit; cursor: pointer;
+}
+.article:hover { background: var(--hb-surface-hover); }
+.article.danger { color: var(--hb-danger); }
+.article.danger:hover { background: var(--hb-danger-soft); }
+.menu-champ { display: flex; flex-direction: column; gap: 0.375rem; padding: 0 0.25rem 0.25rem; }
+.menu-champ .hb-input { width: 100%; }
+.colonne-neuve .hb-btn { align-self: flex-end; }

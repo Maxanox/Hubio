@@ -224,10 +224,18 @@ impl Core {
                 );
             }
             if section.opens("file") {
+                // Seulement ce que l'app sait lire (Tables : ses .csv, pas
+                // tous les fichiers du hub).
+                let granted = self.app_granted(&id);
+                let readable = |target: &str| {
+                    hubio_tools::HomePath::parse(target)
+                        .and_then(|h| h.capability("read"))
+                        .is_ok_and(|cap| granted.iter().any(|g| g.covers(&cap)))
+                };
                 list.extend(
                     c.members
                         .iter()
-                        .filter(|m| m.kind == MemberKind::File)
+                        .filter(|m| m.kind == MemberKind::File && readable(&m.target))
                         .map(|m| (m.added_ms, m.kind, m.target.as_str())),
                 );
             }

@@ -1693,7 +1693,10 @@ impl Core {
                 }
                 continue;
             }
-            if name == "fs_write" && cap.action() == "write" && required.len() == 1 {
+            if matches!(name, "fs_write" | "table_create")
+                && cap.action() == "write"
+                && required.len() == 1
+            {
                 let kind = if is_note_path(cap.scope()) && section.opens("note") {
                     MemberKind::Note
                 } else if section.opens("file") {

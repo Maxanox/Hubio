@@ -1326,10 +1326,10 @@ impl Core {
             json!({"type": "tool_returned", "request": ticket.request, "task": ticket.task, "tool": ticket.tool.name(), "is_error": is_error, "undo": undo}),
         )?;
         // Un fichier qu'un agent crée en travaillant dans un hub est rangé
-        // dans ce hub (la note que l'agent généraliste y écrit, par exemple).
+        // dans ce hub (la note ou le tableau que l'agent généraliste y écrit).
         // Un échec ici n'annule pas l'écriture, qui a réussi : il est audité.
         if !is_error
-            && ticket.tool.name() == "fs_write"
+            && matches!(ticket.tool.name(), "fs_write" | "table_create")
             && let Some(created) = undo.as_ref().and_then(|u| u.created()).map(str::to_owned)
             && let Some(hub) = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone())
             && let Ok(agent) = actor.parse::<ComponentId>()
