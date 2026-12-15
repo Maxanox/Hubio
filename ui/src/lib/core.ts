@@ -323,6 +323,7 @@ export interface Change {
   undo:
     | { op: "move_back"; from: string; to: string }
     | { op: "remove"; path: string }
+    | { op: "revert"; path: string; before: string; after: string }
     | { op: "delete_app"; app: string }
     | { op: "delete_hub"; hub: string }
     | { op: "hub_remove"; hub: string; kind: string; target: string }

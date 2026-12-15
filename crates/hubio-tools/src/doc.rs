@@ -1,0 +1,1388 @@
+//! Lire et modifier un document par morceaux : `doc_read` et `doc_edit`.
+//!
+//! Jusqu'ici un agent ne pouvait pas modifier une note existante :
+//! `fs_write` refuse d'écraser un fichier, et `fs_save` est réservé aux
+//! apps. Réécrire tout le fichier serait dangereux (ce que l'utilisateur a
+//! tapé entre la lecture et l'écriture serait perdu). Ces deux outils font
+//! comme les apps « agent-native » (Claude Docs, Notion) :
+//!
+//! - **Lire un plan avec des identifiants.** Le document Markdown est
+//!   découpé en blocs (titre, paragraphe, élément de liste, tableau, bloc de
+//!   code, citation…). Chaque bloc a un identifiant court, calculé d'après
+//!   son contenu (`b` + 6 chiffres hexadécimaux).
+//! - **Écrire par petites opérations** : remplacer, insérer, supprimer un
+//!   bloc, ou remplacer des mots cités exactement. Tout ou rien.
+//! - **L'utilisateur gagne.** L'identifiant d'un bloc vient de son contenu :
+//!   si l'utilisateur a touché ce bloc depuis la lecture, l'identifiant
+//!   n'existe plus et l'écriture est refusée (l'agent relit). Ce qu'il a
+//!   changé ailleurs reste en place, puisque seuls les blocs visés bougent.
+//! - **Toujours défaisable.** Le contenu d'avant est gardé dans
+//!   [`EDITS`] (nommé par son empreinte) ; `changes_undo` et le bouton
+//!   « Undo changes » le remettent, seulement si le fichier n'a pas changé
+//!   depuis l'écriture de l'agent ([`UndoEntry::Revert`]).
+//!
+//! Les identifiants ne sont pas encore stables d'une version à l'autre d'un
+//! bloc : ils servent à viser et à garder une écriture, pas à accrocher un
+//! commentaire. Ce sera le rôle de la base de blocs de Docs.
+
+use std::sync::Arc;
+
+use hubio_manifest::Capability;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::{
+    HomePath, Labels, Tool, ToolContext, ToolEffect, ToolError, ToolRun, UndoEntry, parse,
+    schema_of,
+};
+
+pub const READ_TOOL: &str = "doc_read";
+pub const EDIT_TOOL: &str = "doc_edit";
+
+/// Où `doc_edit` garde le contenu d'avant chaque écriture, nommé par son
+/// empreinte (`<empreinte>.md`) : de quoi la défaire.
+pub const EDITS: &str = "~/.hubio/versions/edits";
+
+/// Un document plus gros n'est pas modifié par morceaux.
+const MAX_DOC: usize = 1024 * 1024;
+/// Ce que `doc_read` rend au plus d'un coup ; la suite avec `from`.
+const READ_BUDGET: usize = 12 * 1024;
+/// Opérations au plus par appel.
+const MAX_EDITS: usize = 50;
+
+pub(crate) fn tools() -> Vec<Arc<dyn Tool>> {
+    vec![Arc::new(DocRead), Arc::new(DocEdit)]
+}
+
+// ---- Empreintes -------------------------------------------------------------
+
+/// FNV-1a sur 64 bits : une empreinte courte et stable, pas un secret.
+fn fnv(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// L'empreinte d'un contenu entier (16 chiffres hexadécimaux).
+pub fn digest(text: &str) -> String {
+    digest_bytes(text.as_bytes())
+}
+
+fn digest_bytes(bytes: &[u8]) -> String {
+    format!("{:016x}", fnv(bytes))
+}
+
+// ---- Blocs ------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    FrontMatter,
+    Heading(u8),
+    Paragraph,
+    Item,
+    Quote,
+    Table,
+    Code,
+    Math,
+    Rule,
+}
+
+impl Kind {
+    fn name(self) -> String {
+        match self {
+            Kind::FrontMatter => "front matter".into(),
+            Kind::Heading(n) => format!("h{n}"),
+            Kind::Paragraph => "paragraph".into(),
+            Kind::Item => "item".into(),
+            Kind::Quote => "quote".into(),
+            Kind::Table => "table".into(),
+            Kind::Code => "code".into(),
+            Kind::Math => "math".into(),
+            Kind::Rule => "rule".into(),
+        }
+    }
+}
+
+/// Un bloc : son texte tel qu'il est dans le fichier (lignes entières, fin
+/// de ligne comprise) et les lignes vides qui le suivent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Block {
+    pub kind: Kind,
+    pub raw: String,
+    pub sep: String,
+    pub id: String,
+    /// Pendant un `doc_edit` : sa place dans le document lu (`None` pour un
+    /// bloc neuf ou modifié).
+    pub orig: Option<usize>,
+}
+
+/// Un document découpé : `lead` (lignes vides du début) puis les blocs.
+/// `lead` + chaque `raw` + `sep` redonne exactement le texte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Doc {
+    pub lead: String,
+    pub blocks: Vec<Block>,
+}
+
+fn blank(line: &str) -> bool {
+    line.trim().is_empty()
+}
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+fn heading_level(line: &str) -> Option<u8> {
+    let t = line.trim_start_matches(' ');
+    if indent(line) > 3 {
+        return None;
+    }
+    let hashes = t.len() - t.trim_start_matches('#').len();
+    let rest = &t[hashes..];
+    ((1..=6).contains(&hashes) && (rest.trim().is_empty() || rest.starts_with([' ', '\t'])))
+        .then_some(hashes as u8)
+}
+
+fn is_rule(line: &str) -> bool {
+    if indent(line) > 3 {
+        return false;
+    }
+    let t: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+    t.len() >= 3 && ['-', '*', '_'].iter().any(|m| t.chars().all(|c| c == *m))
+}
+
+/// Un marqueur d'élément de liste (`- `, `* `, `+ `, `1. `, `2) `), à
+/// n'importe quelle profondeur.
+fn is_item(line: &str) -> bool {
+    let t = line.trim_start_matches(' ');
+    let rest = if let Some(r) = t.strip_prefix(['-', '*', '+']) {
+        r
+    } else {
+        let digits = t.len() - t.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits == 0 || digits > 9 {
+            return false;
+        }
+        match t[digits..].strip_prefix(['.', ')']) {
+            Some(r) => r,
+            None => return false,
+        }
+    };
+    rest.is_empty() || rest == "\n" || rest.starts_with([' ', '\t'])
+}
+
+fn fence(line: &str) -> Option<(char, usize)> {
+    if indent(line) > 3 {
+        return None;
+    }
+    let t = line.trim_start_matches(' ');
+    for c in ['`', '~'] {
+        let n = t.len() - t.trim_start_matches(c).len();
+        if n >= 3 {
+            return Some((c, n));
+        }
+    }
+    None
+}
+
+/// Le soulignement d'un titre : `===` (niveau 1) ou `---` (niveau 2).
+fn setext(line: &str) -> Option<u8> {
+    if indent(line) > 3 {
+        return None;
+    }
+    let t = line.trim();
+    if !t.is_empty() && t.chars().all(|c| c == '=') {
+        Some(1)
+    } else if !t.is_empty() && t.chars().all(|c| c == '-') {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+fn is_math(line: &str) -> bool {
+    line.trim() == "$$"
+}
+
+fn is_table(line: &str) -> bool {
+    line.trim_start().starts_with('|')
+}
+
+fn is_quote(line: &str) -> bool {
+    indent(line) <= 3 && line.trim_start().starts_with('>')
+}
+
+/// Une ligne qui commence un autre bloc (et donc termine un paragraphe).
+fn starts_block(line: &str) -> bool {
+    heading_level(line).is_some()
+        || fence(line).is_some()
+        || is_math(line)
+        || is_quote(line)
+        || is_table(line)
+        || is_item(line)
+        || is_rule(line)
+}
+
+impl Doc {
+    pub(crate) fn parse(text: &str) -> Doc {
+        let lines: Vec<&str> = text.split_inclusive('\n').collect();
+        let mut lead = String::new();
+        let mut blocks: Vec<Block> = Vec::new();
+        let mut i = 0;
+        while i < lines.len() {
+            let line = lines[i];
+            if blank(line) {
+                match blocks.last_mut() {
+                    Some(b) => b.sep.push_str(line),
+                    None => lead.push_str(line),
+                }
+                i += 1;
+                continue;
+            }
+            let start = i;
+            let kind;
+            if i == 0 && line.trim_end() == "---" {
+                // Un en-tête YAML, s'il se ferme.
+                match lines[1..]
+                    .iter()
+                    .position(|l| matches!(l.trim_end(), "---" | "..."))
+                {
+                    Some(end) => {
+                        i = end + 2;
+                        kind = Kind::FrontMatter;
+                    }
+                    None => {
+                        i += 1;
+                        kind = Kind::Rule;
+                    }
+                }
+            } else if let Some(level) = heading_level(line) {
+                i += 1;
+                kind = Kind::Heading(level);
+            } else if let Some((c, n)) = fence(line) {
+                i += 1;
+                while i < lines.len() {
+                    let closing = fence(lines[i]).is_some_and(|(c2, n2)| {
+                        c2 == c && n2 >= n && lines[i].trim().chars().all(|x| x == c)
+                    });
+                    i += 1;
+                    if closing {
+                        break;
+                    }
+                }
+                kind = Kind::Code;
+            } else if is_math(line) {
+                i += 1;
+                while i < lines.len() {
+                    let closing = is_math(lines[i]);
+                    i += 1;
+                    if closing {
+                        break;
+                    }
+                }
+                kind = Kind::Math;
+            } else if is_rule(line) && !is_item(line) {
+                i += 1;
+                kind = Kind::Rule;
+            } else if is_table(line) {
+                while i < lines.len() && is_table(lines[i]) {
+                    i += 1;
+                }
+                kind = Kind::Table;
+            } else if is_quote(line) {
+                while i < lines.len() && is_quote(lines[i]) {
+                    i += 1;
+                }
+                kind = Kind::Quote;
+            } else if is_item(line) {
+                // L'élément et ses lignes de suite : plus indentées que son
+                // marqueur, ou collées sans ouvrir un autre bloc. Un élément
+                // imbriqué est un bloc à lui.
+                let base = indent(line);
+                i += 1;
+                while i < lines.len() {
+                    let l = lines[i];
+                    if blank(l) {
+                        // Une ligne vide suivie d'une suite indentée (liste
+                        // lâche) : la suite reste dans l'élément.
+                        let mut j = i;
+                        while j < lines.len() && blank(lines[j]) {
+                            j += 1;
+                        }
+                        if j < lines.len() && indent(lines[j]) > base && !is_item(lines[j]) {
+                            i = j + 1;
+                            continue;
+                        }
+                        break;
+                    }
+                    if is_item(l) || (indent(l) <= base && starts_block(l)) {
+                        break;
+                    }
+                    i += 1;
+                }
+                kind = Kind::Item;
+            } else {
+                i += 1;
+                let mut k = Kind::Paragraph;
+                while i < lines.len() && !blank(lines[i]) {
+                    // Un titre souligné (`Titre` puis `====` ou `----`) :
+                    // un seul bloc, jamais un paragraphe suivi d'un filet.
+                    if let Some(level) = setext(lines[i]) {
+                        i += 1;
+                        k = Kind::Heading(level);
+                        break;
+                    }
+                    if starts_block(lines[i]) {
+                        break;
+                    }
+                    i += 1;
+                }
+                kind = k;
+            }
+            blocks.push(Block {
+                kind,
+                raw: lines[start..i].concat(),
+                sep: String::new(),
+                id: String::new(),
+                orig: None,
+            });
+        }
+        let mut doc = Doc { lead, blocks };
+        doc.number();
+        doc
+    }
+
+    /// Donne à chaque bloc son identifiant : l'empreinte de son texte, puis
+    /// `-2`, `-3`… pour un même texte répété.
+    fn number(&mut self) {
+        let mut seen = std::collections::BTreeMap::<String, usize>::new();
+        for b in &mut self.blocks {
+            let base = format!("b{:06x}", fnv(b.raw.trim_end().as_bytes()) & 0xff_ffff);
+            let n = seen.entry(base.clone()).or_default();
+            *n += 1;
+            b.id = if *n == 1 { base } else { format!("{base}-{n}") };
+        }
+    }
+
+    pub(crate) fn text(&self) -> String {
+        let mut out = self.lead.clone();
+        for b in &self.blocks {
+            out.push_str(&b.raw);
+            out.push_str(&b.sep);
+        }
+        out
+    }
+
+    /// La place, dans le document en cours de modification, du bloc que
+    /// l'agent nomme : les identifiants sont ceux du document lu (`ids`),
+    /// avant l'appel, même après d'autres opérations du même appel.
+    fn slot(&self, ids: &[String], id: &str) -> Result<usize, ToolError> {
+        let Some(at) = ids.iter().position(|i| i == id) else {
+            return self.find(id);
+        };
+        self.blocks.iter().position(|b| b.orig == Some(at)).ok_or_else(|| {
+            ToolError::Invalid(format!(
+                "block {id} was already replaced, changed or deleted by an earlier edit in this call. Ids are those of the document before the call; a block you change gets a new id (see `written` in the result). Nothing was written."
+            ))
+        })
+    }
+
+    fn find(&self, id: &str) -> Result<usize, ToolError> {
+        self.blocks.iter().position(|b| b.id == id).ok_or_else(|| {
+            ToolError::Invalid(format!(
+                "block {id} is not in the document: it was changed since you read it, or the id is wrong. Read the document again (doc_read) and redo the edit on what stands now. Nothing was written."
+            ))
+        })
+    }
+}
+
+/// Les lignes vides entre deux blocs : aucune entre deux éléments de liste
+/// (sinon la liste devient lâche), une ailleurs.
+fn gap(before: Kind, after: Kind) -> &'static str {
+    if before == Kind::Item && after == Kind::Item {
+        ""
+    } else {
+        "\n"
+    }
+}
+
+/// Le Markdown d'un agent, découpé en blocs à insérer (fin de ligne finale
+/// assurée, lignes vides du début et de la fin retirées).
+fn new_blocks(markdown: &str) -> Result<Vec<Block>, ToolError> {
+    let trimmed = markdown.trim_matches('\n').trim_end();
+    if trimmed.trim().is_empty() {
+        return Err(ToolError::Invalid(
+            "markdown is empty: to remove a block, use the delete op".into(),
+        ));
+    }
+    // Les repères `<!-- id -->` de doc_read ne font pas partie du texte.
+    let cleaned: String = format!("{trimmed}\n")
+        .split_inclusive('\n')
+        .filter(|l| !is_marker(l))
+        .collect();
+    if cleaned.trim().is_empty() {
+        return Err(ToolError::Invalid(
+            "markdown is empty once the <!-- id --> lines are removed".into(),
+        ));
+    }
+    let mut doc = Doc::parse(&cleaned);
+    if let Some(last) = doc.blocks.last()
+        && !closed(last)
+    {
+        return Err(ToolError::Invalid(
+                "markdown ends inside a code block or a $$ formula: close it (``` or $$), or it would swallow the rest of the document. Nothing was written.".into(),
+            ));
+    }
+    if let Some(last) = doc.blocks.last_mut() {
+        last.sep.clear();
+    }
+    Ok(doc.blocks)
+}
+
+/// Une ligne `<!-- b1a2b3c -->` (ou `-2`) telle que doc_read les écrit.
+fn is_marker(line: &str) -> bool {
+    let t = line.trim();
+    let Some(inner) = t
+        .strip_prefix("<!-- b")
+        .and_then(|r| r.strip_suffix(" -->"))
+    else {
+        return false;
+    };
+    let (hex, dup) = inner.split_once('-').unwrap_or((inner, "2"));
+    hex.len() == 6
+        && hex.chars().all(|c| c.is_ascii_hexdigit())
+        && !dup.is_empty()
+        && dup.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Un bloc de code ou une formule se ferme-t-il ?
+fn closed(block: &Block) -> bool {
+    let lines: Vec<&str> = block.raw.lines().collect();
+    match block.kind {
+        Kind::Code => {
+            let Some((c, n)) = fence(lines[0]) else {
+                return true;
+            };
+            lines.len() >= 2
+                && fence(lines[lines.len() - 1]).is_some_and(|(c2, n2)| c2 == c && n2 >= n)
+                && lines[lines.len() - 1].trim().chars().all(|x| x == c)
+        }
+        Kind::Math => lines.len() >= 2 && is_math(lines[lines.len() - 1]),
+        _ => true,
+    }
+}
+
+/// Place `new` entre les blocs `at - 1` et `at` (avant le bloc d'indice
+/// `at`), en réglant les lignes vides de part et d'autre.
+fn splice(doc: &mut Doc, at: usize, mut new: Vec<Block>) {
+    let first = new[0].kind;
+    let last = new[new.len() - 1].kind;
+    let tail = (at == doc.blocks.len() && at > 0).then(|| doc.blocks[at - 1].sep.clone());
+    if at > 0 {
+        let prev = &mut doc.blocks[at - 1];
+        if prev.sep.is_empty() || gap(prev.kind, first).is_empty() {
+            prev.sep = gap(prev.kind, first).to_owned();
+        }
+    }
+    if let Some(next) = doc.blocks.get(at) {
+        new.last_mut().unwrap().sep = gap(last, next.kind).to_owned();
+    } else if tail.is_some() {
+        // À la fin : une ligne vide entre l'ancien dernier bloc et le
+        // nouveau, rien après (les lignes vides de fin ne comptent pas).
+        let prev = &mut doc.blocks[at - 1];
+        prev.sep = gap(prev.kind, first).to_owned();
+        new.last_mut().unwrap().sep = String::new();
+    }
+    doc.blocks.splice(at..at, new);
+}
+
+// ---- doc_read ---------------------------------------------------------------
+
+/// Lit un document par blocs.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReadArgs {
+    /// The document, for example "~/Documents/Notes/Trip.md".
+    path: String,
+    /// "outline": one line per block (id, kind, first words), to find your
+    /// way in a long document. "full" (default): every block in full, each
+    /// after a line `<!-- id -->`.
+    #[serde(default)]
+    view: Option<String>,
+    /// Start at this block id (from `next` of an earlier read).
+    #[serde(default)]
+    from: Option<String>,
+}
+
+fn preview(raw: &str) -> String {
+    let flat = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut end = flat.len().min(90);
+    while !flat.is_char_boundary(end) {
+        end -= 1;
+    }
+    if end < flat.len() {
+        format!("{}…", &flat[..end])
+    } else {
+        flat
+    }
+}
+
+fn check_path(path: &HomePath) -> Result<(), ToolError> {
+    let t = path.tilde();
+    if t.starts_with("~/.hubio") {
+        return Err(ToolError::Invalid(format!("{t}: forbidden")));
+    }
+    let ext = path
+        .file_name()
+        .and_then(|n| n.rsplit_once('.'))
+        .map(|(_, e)| e.to_ascii_lowercase());
+    if !matches!(ext.as_deref(), Some("md" | "markdown" | "txt")) {
+        return Err(ToolError::Invalid(format!(
+            "{t}: doc_read and doc_edit work on Markdown or text documents (.md, .markdown, .txt)"
+        )));
+    }
+    Ok(())
+}
+
+/// Lit le document (un fichier ordinaire, pas un lien), en texte.
+fn load(ctx: &ToolContext, path: &HomePath) -> Result<String, ToolError> {
+    let meta = ctx.home().symlink_metadata(path.relative()).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            ToolError::Failed(format!("{} does not exist", path.tilde()))
+        } else {
+            e.into()
+        }
+    })?;
+    if !meta.is_file() {
+        return Err(ToolError::Failed(format!("{} is not a file", path.tilde())));
+    }
+    if meta.len() as usize > MAX_DOC {
+        return Err(ToolError::Failed(format!(
+            "{} is too large to edit by blocks (over 1 MB)",
+            path.tilde()
+        )));
+    }
+    let bytes = ctx.home().read(path.relative())?;
+    String::from_utf8(bytes)
+        .map_err(|_| ToolError::Failed(format!("{} is not UTF-8 text", path.tilde())))
+}
+
+fn ok(output: Value) -> ToolRun {
+    ToolRun {
+        output: output.to_string(),
+        labels: Labels::default(),
+        undo: None,
+    }
+}
+
+struct DocRead;
+
+impl Tool for DocRead {
+    fn name(&self) -> &'static str {
+        READ_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Reads a Markdown document as blocks, each with a short id (headings, paragraphs, list items, tables, code). Use it before doc_edit: ids come from the content, so they are valid only for what you just read. For a long document, start with view \"outline\"."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<ReadArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Read
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["read"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: ReadArgs = parse(args)?;
+        Ok(vec![HomePath::parse(&a.path)?.capability("read")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: ReadArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        check_path(&path)?;
+        let text = load(ctx, &path)?;
+        let doc = Doc::parse(&text.replace("\r\n", "\n"));
+        let outline = match a.view.as_deref() {
+            None | Some("full") => false,
+            Some("outline") => true,
+            Some(other) => {
+                return Err(ToolError::Invalid(format!(
+                    "unknown view: {other}; \"full\" or \"outline\""
+                )));
+            }
+        };
+        let start = match &a.from {
+            Some(id) => doc.find(id)?,
+            None => 0,
+        };
+        let mut out = String::new();
+        let mut next = None;
+        for b in &doc.blocks[start..] {
+            let piece = if outline {
+                format!("{}  {}  {}\n", b.id, b.kind.name(), preview(&b.raw))
+            } else {
+                format!("<!-- {} -->\n{}\n", b.id, b.raw.trim_end())
+            };
+            if !out.is_empty() && out.len() + piece.len() > READ_BUDGET {
+                next = Some(b.id.clone());
+                break;
+            }
+            out.push_str(&piece);
+        }
+        let mut result = json!({
+            "path": path.tilde(),
+            "rev": &digest(&text)[..8],
+            "blocks": doc.blocks.len(),
+            "view": if outline { "outline" } else { "full" },
+            "content": out,
+        });
+        if let Some(n) = next {
+            result["next"] = json!(n);
+            result["note"] = json!("more blocks follow: call doc_read again with from = next");
+        }
+        Ok(ok(result))
+    }
+}
+
+// ---- doc_edit ---------------------------------------------------------------
+
+/// Une opération de `doc_edit`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+enum Edit {
+    /// Replace the block `id` with new Markdown (one block or several).
+    Replace { id: String, markdown: String },
+    /// Insert new Markdown after the block `after`, before the block
+    /// `before`, or at `at` ("start" or "end"). Give one of them; none
+    /// means the end. After a list item, the new block comes before that
+    /// item's nested items.
+    Insert {
+        #[serde(default)]
+        after: Option<String>,
+        #[serde(default)]
+        before: Option<String>,
+        #[serde(default)]
+        at: Option<String>,
+        markdown: String,
+    },
+    /// Remove the block `id`.
+    Delete { id: String },
+    /// Replace words: `find` must appear exactly once in the document, as
+    /// it stands (quote enough words to be unique). For a small fix inside
+    /// a block.
+    ReplaceText {
+        find: String,
+        #[serde(rename = "with")]
+        with_text: String,
+    },
+}
+
+/// Modifie un document par opérations, tout ou rien.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct EditArgs {
+    /// The document, for example "~/Documents/Notes/Trip.md".
+    path: String,
+    /// The edits, applied in order. Block ids are those of your last
+    /// doc_read, i.e. of the document before this call: a block you change
+    /// gets a new id (the result lists them in `written`). Don't copy the
+    /// `<!-- id -->` lines into markdown.
+    edits: Vec<Edit>,
+}
+
+fn apply(doc: &mut Doc, ids: &[String], edit: &Edit) -> Result<(), ToolError> {
+    match edit {
+        Edit::Replace { id, markdown } => {
+            let at = doc.slot(ids, id)?;
+            let mut new = new_blocks(markdown)?;
+            let old = doc.blocks.remove(at);
+            let last = new.len() - 1;
+            new[last].sep = match doc.blocks.get(at) {
+                // Les lignes vides d'après restent, sauf entre deux éléments
+                // de liste qui doivent rester collés.
+                Some(next) => {
+                    let wanted = gap(new[last].kind, next.kind);
+                    if old.sep.is_empty() || wanted.is_empty() {
+                        wanted.to_owned()
+                    } else {
+                        old.sep
+                    }
+                }
+                None => old.sep,
+            };
+            if at > 0 {
+                let prev = &mut doc.blocks[at - 1];
+                if prev.sep.is_empty() && !gap(prev.kind, new[0].kind).is_empty() {
+                    prev.sep = "\n".into();
+                }
+            }
+            doc.blocks.splice(at..at, new);
+        }
+        Edit::Insert {
+            after,
+            before,
+            at,
+            markdown,
+        } => {
+            let given = [after.is_some(), before.is_some(), at.is_some()]
+                .iter()
+                .filter(|x| **x)
+                .count();
+            if given > 1 {
+                return Err(ToolError::Invalid(
+                    "insert: give only one of after, before or at".into(),
+                ));
+            }
+            let index = match (after, before, at.as_deref()) {
+                (Some(id), _, _) => doc.slot(ids, id)? + 1,
+                (_, Some(id), _) => doc.slot(ids, id)?,
+                (_, _, Some("start")) => 0,
+                (_, _, None | Some("end")) => doc.blocks.len(),
+                (_, _, Some(other)) => {
+                    return Err(ToolError::Invalid(format!(
+                        "insert: at is \"start\" or \"end\", not {other}"
+                    )));
+                }
+            };
+            // Après un en-tête YAML seulement, jamais avant.
+            let index = if index == 0
+                && doc
+                    .blocks
+                    .first()
+                    .is_some_and(|b| b.kind == Kind::FrontMatter)
+            {
+                1
+            } else {
+                index
+            };
+            let new = new_blocks(markdown)?;
+            if doc.blocks.is_empty() {
+                doc.blocks = new;
+                if let Some(last) = doc.blocks.last_mut() {
+                    last.sep.clear();
+                }
+            } else {
+                splice(doc, index, new);
+            }
+        }
+        Edit::Delete { id } => {
+            let at = doc.slot(ids, id)?;
+            let old = doc.blocks.remove(at);
+            if at > 0 {
+                let next = doc.blocks.get(at).map(|b| b.kind);
+                let prev = &mut doc.blocks[at - 1];
+                prev.sep = match next {
+                    Some(k) => {
+                        if prev.sep.is_empty() && !gap(prev.kind, k).is_empty() {
+                            old.sep
+                        } else if gap(prev.kind, k).is_empty() {
+                            String::new()
+                        } else {
+                            prev.sep.clone()
+                        }
+                    }
+                    // Dernier bloc retiré : le précédent prend sa fin.
+                    None => old.sep,
+                };
+                // Jamais deux blocs collés qui fusionneraient.
+                if let Some(k) = next
+                    && prev.sep.is_empty()
+                    && !gap(prev.kind, k).is_empty()
+                {
+                    prev.sep = "\n".into();
+                }
+            }
+        }
+        Edit::ReplaceText { find, with_text } => {
+            if find.is_empty() {
+                return Err(ToolError::Invalid("replace_text: find is empty".into()));
+            }
+            let text = doc.text();
+            let count = text.matches(find.as_str()).count();
+            if count == 0 {
+                return Err(ToolError::Invalid(format!(
+                    "replace_text: \"{}\" is not in the document as it stands (it may have changed since you read it). Read it again. Nothing was written.",
+                    preview(find)
+                )));
+            }
+            if count > 1 {
+                return Err(ToolError::Invalid(format!(
+                    "replace_text: \"{}\" appears {count} times: quote more words so it is unique. Nothing was written.",
+                    preview(find)
+                )));
+            }
+            // Les mots cités restent dans un seul bloc, qui devient neuf.
+            let Some(at) = doc
+                .blocks
+                .iter()
+                .position(|b| b.raw.contains(find.as_str()))
+            else {
+                return Err(ToolError::Invalid(
+                    "replace_text: quote words inside one block, not across two. Nothing was written.".into(),
+                ));
+            };
+            let block = &mut doc.blocks[at];
+            block.raw = block.raw.replacen(find.as_str(), with_text, 1);
+            if !block.raw.ends_with('\n') {
+                block.raw.push('\n');
+            }
+            block.orig = None;
+        }
+    }
+    Ok(())
+}
+/// Écrit `content` à la place du fichier, de façon atomique.
+fn replace_file(ctx: &ToolContext, path: &HomePath, content: &str) -> Result<(), ToolError> {
+    let home = ctx.home();
+    let name = path
+        .file_name()
+        .ok_or_else(|| ToolError::Invalid("path without a file name".into()))?;
+    let parent = path.relative().parent().unwrap_or(std::path::Path::new(""));
+    let temp = parent.join(format!(".{name}.hubio-tmp"));
+    {
+        let mut options = cap_std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        let mut file = home.open_with(&temp, &options)?;
+        std::io::Write::write_all(&mut file, content.as_bytes())?;
+        file.sync_all()?;
+    }
+    home.rename(&temp, home, path.relative())?;
+    Ok(())
+}
+
+/// Garde `content` dans [`EDITS`], nommé par son empreinte.
+fn keep(ctx: &ToolContext, content: &str) -> Result<String, ToolError> {
+    let hash = digest(content);
+    let backup = HomePath::parse(EDITS)?.join(&format!("{hash}.md"))?;
+    let home = ctx.home();
+    let same = home
+        .read(backup.relative())
+        .is_ok_and(|old| old == content.as_bytes());
+    if !same {
+        if let Some(dir) = backup.relative().parent() {
+            home.create_dir_all(dir)?;
+        }
+        replace_file(ctx, &backup, content)?;
+    }
+    Ok(hash)
+}
+
+struct DocEdit;
+
+impl Tool for DocEdit {
+    fn name(&self) -> &'static str {
+        EDIT_TOOL
+    }
+    fn description(&self) -> &'static str {
+        "Edits an existing Markdown document in place, by blocks: replace, insert or delete blocks (ids from doc_read), or replace exact words (replace_text). All edits land or none does. A block the user changed since your read is refused: read again and redo it on what stands. Only the blocks you name change; the user's other changes stay. Undoable."
+    }
+    fn input_schema(&self) -> Value {
+        schema_of::<EditArgs>()
+    }
+    fn effect(&self) -> ToolEffect {
+        ToolEffect::Write
+    }
+    fn reversible(&self) -> bool {
+        true
+    }
+    fn needs(&self) -> (&'static str, &'static [&'static str]) {
+        ("fs", &["read", "write"])
+    }
+    fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
+        let a: EditArgs = parse(args)?;
+        // Lire aussi : le résultat (blocs écrits, refus d'une citation) dit
+        // quelque chose de ce que le document contenait, et la tâche doit en
+        // porter les étiquettes, comme après un doc_read.
+        let path = HomePath::parse(&a.path)?;
+        Ok(vec![path.capability("read")?, path.capability("write")?])
+    }
+    fn run(&self, ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
+        let a: EditArgs = parse(args)?;
+        let path = HomePath::parse(&a.path)?;
+        check_path(&path)?;
+        if a.edits.is_empty() {
+            return Err(ToolError::Invalid("edits is empty".into()));
+        }
+        if a.edits.len() > MAX_EDITS {
+            return Err(ToolError::Invalid(format!(
+                "at most {MAX_EDITS} edits per call"
+            )));
+        }
+        let before = load(ctx, &path)?;
+        // Les fins de ligne Windows : on travaille en `\n`, on les remet.
+        let crlf = before.contains("\r\n");
+        // Une dernière ligne sans fin de ligne en reçoit une : un bloc
+        // ajouté après elle ne s'y colle pas.
+        let mut work = if crlf {
+            before.replace("\r\n", "\n")
+        } else {
+            before.clone()
+        };
+        if !work.is_empty() && !work.ends_with('\n') {
+            work.push('\n');
+        }
+        let mut doc = Doc::parse(&work);
+        // Les identifiants nommés dans l'appel sont ceux du document lu.
+        let ids: Vec<String> = doc.blocks.iter().map(|b| b.id.clone()).collect();
+        for (i, b) in doc.blocks.iter_mut().enumerate() {
+            b.orig = Some(i);
+        }
+        for (n, edit) in a.edits.iter().enumerate() {
+            apply(&mut doc, &ids, edit).map_err(|e| match e {
+                ToolError::Invalid(m) => ToolError::Invalid(format!("edit {n}: {m}")),
+                other => other,
+            })?;
+        }
+        let mut after = doc.text();
+        if !after.is_empty() && !after.ends_with('\n') {
+            after.push('\n');
+        }
+        if after == work {
+            return Ok(ok(
+                json!({"path": path.tilde(), "changed": false, "rev": &digest(&before)[..8]}),
+            ));
+        }
+        // Garde-fou : chaque bloc que l'agent n'a pas nommé doit se
+        // retrouver tel quel, dans le même ordre. Sinon une écriture le
+        // fusionnerait avec un voisin ou l'avalerait (bloc de code ouvert).
+        let reparsed = Doc::parse(&after);
+        let mut rest = reparsed.blocks.iter();
+        for kept in doc.blocks.iter().filter(|b| b.orig.is_some()) {
+            if !rest.any(|b| b.raw.trim_end() == kept.raw.trim_end()) {
+                return Err(ToolError::Invalid(format!(
+                    "this edit would merge into or swallow the block \"{}\" that you did not name (check blank lines and closed code blocks in your markdown). Nothing was written.",
+                    preview(&kept.raw)
+                )));
+            }
+        }
+        if crlf {
+            after = after.replace('\n', "\r\n");
+        }
+        if after.len() > MAX_DOC {
+            return Err(ToolError::Invalid("the document would be over 1 MB".into()));
+        }
+        // Relire juste avant d'écrire : si l'utilisateur a enregistré entre
+        // la lecture et maintenant, on ne l'écrase pas.
+        if load(ctx, &path)? != before {
+            return Err(ToolError::Failed(
+                "the document changed while editing: read it again and redo the edit".into(),
+            ));
+        }
+        let before_hash = keep(ctx, &before)?;
+        replace_file(ctx, &path, &after)?;
+        let new = Doc::parse(&after.replace("\r\n", "\n"));
+        let old = Doc::parse(&work);
+        let old_set: std::collections::BTreeSet<String> =
+            old.blocks.iter().map(|b| b.id.clone()).collect();
+        let written: Vec<Value> = new
+            .blocks
+            .iter()
+            .filter(|b| !old_set.contains(&b.id))
+            .map(|b| json!({"id": b.id, "kind": b.kind.name(), "text": preview(&b.raw)}))
+            .collect();
+        let mut done = ok(json!({
+            "path": path.tilde(),
+            "changed": true,
+            "rev": &digest(&after)[..8],
+            "blocks": new.blocks.len(),
+            "written": written,
+        }));
+        done.undo = Some(UndoEntry::Revert {
+            path: path.tilde(),
+            before: before_hash,
+            after: digest(&after),
+        });
+        Ok(done)
+    }
+}
+
+/// Défait un `doc_edit` : remet le contenu d'avant, seulement si le fichier
+/// est encore tel que l'agent l'a laissé.
+pub(crate) fn revert(
+    ctx: &ToolContext,
+    path: &str,
+    before: &str,
+    after: &str,
+) -> Result<String, ToolError> {
+    let p = HomePath::parse(path)?;
+    let current = match ctx.home().read(p.relative()) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(ToolError::Failed(format!(
+                "{path} no longer exists: nothing to put back"
+            )));
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if digest_bytes(&current) != after {
+        return Err(ToolError::Failed(format!(
+            "{path} was changed after the edit: left as it is"
+        )));
+    }
+    if before.len() != 16 || !before.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(ToolError::Invalid("bad version".into()));
+    }
+    let backup = HomePath::parse(EDITS)?.join(&format!("{before}.md"))?;
+    let old = ctx
+        .home()
+        .read(backup.relative())
+        .map_err(|_| ToolError::Failed(format!("the version of {path} before the edit is gone")))?;
+    let old = String::from_utf8(old).map_err(|_| ToolError::Failed("bad version".into()))?;
+    if digest(&old) != before {
+        return Err(ToolError::Failed(format!(
+            "the version of {path} before the edit is damaged"
+        )));
+    }
+    replace_file(ctx, &p, &old)?;
+    Ok(format!("{path} put back as it was before the edit"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Registry;
+
+    const NOTE: &str = "---\ntitle: Trip\n---\n\n# Lisbon trip\n\nWe leave on **May 3**.\nBack on May 10.\n\n## To do\n\n- Book flights\n- Find a hotel\n  near Alfama\n  - with a view\n1. First\n2. Second\n\n| Day | Plan |\n| --- | --- |\n| 1 | Belém |\n\n```js\nlet a = 1;\n\nlet b = 2;\n```\n\n$$\nx^2\n$$\n\n> A quote\n> on two lines\n\n---\n\nThe end.\n";
+
+    #[test]
+    fn parse_round_trips_exactly() {
+        for text in [
+            NOTE,
+            "",
+            "\n\n",
+            "one line",
+            "\n\nPara\n\n\n\n- a\n\n- b\n",
+            "# T\nno blank after heading\n- item\ntext\n",
+            "```\nunclosed\n",
+            "- a\n\n  continued loose\n- b\n",
+        ] {
+            assert_eq!(Doc::parse(text).text(), text, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn blocks_have_kinds_and_stable_ids() {
+        let doc = Doc::parse(NOTE);
+        let kinds: Vec<String> = doc.blocks.iter().map(|b| b.kind.name()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "front matter",
+                "h1",
+                "paragraph",
+                "h2",
+                "item",
+                "item",
+                "item",
+                "item",
+                "item",
+                "table",
+                "code",
+                "math",
+                "quote",
+                "rule",
+                "paragraph"
+            ]
+        );
+        // L'élément et sa ligne de suite ; l'élément imbriqué à part.
+        assert_eq!(doc.blocks[5].raw, "- Find a hotel\n  near Alfama\n");
+        assert_eq!(doc.blocks[6].raw, "  - with a view\n");
+        // Même contenu, même identifiant ; un autre bloc changé n'y touche pas.
+        let other = Doc::parse(&NOTE.replace("The end.", "The end!"));
+        assert_eq!(doc.blocks[2].id, other.blocks[2].id);
+        assert_ne!(doc.blocks[14].id, other.blocks[14].id);
+        // Un texte répété : identifiants distincts.
+        let twice = Doc::parse("Same\n\nSame\n");
+        assert_ne!(twice.blocks[0].id, twice.blocks[1].id);
+    }
+
+    fn setup(text: &str) -> (tempfile::TempDir, ToolContext, Registry) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("Documents/Notes")).unwrap();
+        std::fs::write(dir.path().join("Documents/Notes/a.md"), text).unwrap();
+        let ctx = ToolContext::open(dir.path()).unwrap();
+        (dir, ctx, Registry::standard())
+    }
+
+    fn call(
+        r: &Registry,
+        ctx: &ToolContext,
+        name: &str,
+        args: Value,
+    ) -> Result<(Value, ToolRun), ToolError> {
+        r.validate(name, &args).map_err(ToolError::Invalid)?;
+        let out = r.get(name).unwrap().run(ctx, &args)?;
+        Ok((serde_json::from_str(&out.output).unwrap(), out))
+    }
+
+    fn id_of(ctx: &ToolContext, r: &Registry, starts: &str) -> String {
+        let (v, _) = call(
+            r,
+            ctx,
+            "doc_read",
+            json!({"path": "~/Documents/Notes/a.md", "view": "outline"}),
+        )
+        .unwrap();
+        let content = v["content"].as_str().unwrap();
+        let line = content
+            .lines()
+            .find(|l| l.split("  ").nth(2).is_some_and(|t| t.starts_with(starts)))
+            .unwrap_or_else(|| panic!("{starts} not in {content}"));
+        line.split("  ").next().unwrap().to_owned()
+    }
+
+    fn read(d: &tempfile::TempDir) -> String {
+        std::fs::read_to_string(d.path().join("Documents/Notes/a.md")).unwrap()
+    }
+
+    #[test]
+    fn read_shows_ids_and_full_blocks() {
+        let (_d, ctx, r) = setup(NOTE);
+        let (v, _) = call(
+            &r,
+            &ctx,
+            "doc_read",
+            json!({"path": "~/Documents/Notes/a.md"}),
+        )
+        .unwrap();
+        let content = v["content"].as_str().unwrap();
+        assert!(content.contains("-->\n# Lisbon trip\n"));
+        assert_eq!(v["blocks"], 15);
+        assert!(v.get("next").is_none());
+        // Pas sur autre chose que du texte, ni dans ~/.hubio.
+        assert!(call(&r, &ctx, "doc_read", json!({"path": "~/Documents/a.pdf"})).is_err());
+        assert!(call(&r, &ctx, "doc_read", json!({"path": "~/.hubio/x.md"})).is_err());
+    }
+
+    #[test]
+    fn edits_touch_only_the_named_blocks_and_undo() {
+        let (d, ctx, r) = setup(NOTE);
+        let hotel = id_of(&ctx, &r, "- Find a hotel");
+        let flights = id_of(&ctx, &r, "- Book flights");
+        let todo = id_of(&ctx, &r, "## To do");
+        let end = id_of(&ctx, &r, "The end.");
+        let (v, run) = call(
+            &r,
+            &ctx,
+            "doc_edit",
+            json!({"path": "~/Documents/Notes/a.md", "edits": [
+                {"op": "replace", "id": hotel, "markdown": "- Find a hotel in Alfama"},
+                {"op": "insert", "after": flights, "markdown": "- Buy a guide"},
+                {"op": "insert", "before": todo, "markdown": "Budget: 900 €."},
+                {"op": "delete", "id": end},
+                {"op": "replace_text", "find": "**May 3**", "with": "**May 4**"}
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(v["changed"], true);
+        let after = read(&d);
+        assert!(
+            after.contains(
+                "We leave on **May 4**.\nBack on May 10.\n\nBudget: 900 €.\n\n## To do\n"
+            )
+        );
+        // L'élément remplacé perd son imbriqué ? Non : seul le bloc visé change.
+        assert!(
+            after.contains(
+                "- Book flights\n- Buy a guide\n- Find a hotel in Alfama\n  - with a view\n"
+            ),
+            "{after}"
+        );
+        assert!(!after.contains("The end."));
+        assert!(after.ends_with("---\n"), "{after:?}");
+        assert!(after.starts_with("---\ntitle: Trip\n---\n"));
+        // Défaire remet tout.
+        let Some(UndoEntry::Revert {
+            path,
+            before,
+            after: a,
+        }) = run.undo
+        else {
+            panic!()
+        };
+        revert(&ctx, &path, &before, &a).unwrap();
+        assert_eq!(read(&d), NOTE);
+    }
+
+    #[test]
+    fn a_block_the_user_changed_is_refused_and_nothing_is_written() {
+        let (d, ctx, r) = setup(NOTE);
+        let flights = id_of(&ctx, &r, "- Book flights");
+        let end = id_of(&ctx, &r, "The end.");
+        // L'utilisateur tape entre la lecture et l'écriture.
+        let user = NOTE.replace("- Book flights", "- Book flights (done)");
+        std::fs::write(d.path().join("Documents/Notes/a.md"), &user).unwrap();
+        let err = call(
+            &r,
+            &ctx,
+            "doc_edit",
+            json!({"path": "~/Documents/Notes/a.md", "edits": [
+                {"op": "delete", "id": end},
+                {"op": "replace", "id": flights, "markdown": "- Flights booked"}
+            ]}),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("changed since you read it"),
+            "{err}"
+        );
+        assert_eq!(read(&d), user);
+        // Un autre bloc, lui, se modifie : le changement de l'utilisateur reste.
+        call(
+            &r,
+            &ctx,
+            "doc_edit",
+            json!({"path": "~/Documents/Notes/a.md", "edits": [{"op": "delete", "id": end}]}),
+        )
+        .unwrap();
+        assert!(read(&d).contains("- Book flights (done)"));
+    }
+
+    #[test]
+    fn undo_refuses_when_the_user_edited_after() {
+        let (d, ctx, r) = setup("Hello\n");
+        let (_, run) = call(&r, &ctx, "doc_edit", json!({"path": "~/Documents/Notes/a.md", "edits": [{"op": "insert", "at": "end", "markdown": "World"}]})).unwrap();
+        assert_eq!(read(&d), "Hello\n\nWorld\n");
+        std::fs::write(d.path().join("Documents/Notes/a.md"), "Hello\n\nWorld!\n").unwrap();
+        let Some(UndoEntry::Revert {
+            path,
+            before,
+            after,
+        }) = run.undo
+        else {
+            panic!()
+        };
+        assert!(revert(&ctx, &path, &before, &after).is_err());
+        assert_eq!(read(&d), "Hello\n\nWorld!\n");
+    }
+
+    #[test]
+    fn quotes_must_be_unique_and_inserts_keep_lists_tight() {
+        let (d, ctx, r) = setup("- a\n- b\n\nx and x\n");
+        let err = call(&r, &ctx, "doc_edit", json!({"path": "~/Documents/Notes/a.md", "edits": [{"op": "replace_text", "find": "x", "with": "y"}]})).unwrap_err();
+        assert!(err.to_string().contains("2 times"));
+        let a = id_of(&ctx, &r, "- a");
+        let b = id_of(&ctx, &r, "- b");
+        call(
+            &r,
+            &ctx,
+            "doc_edit",
+            json!({"path": "~/Documents/Notes/a.md", "edits": [
+                {"op": "insert", "after": a, "markdown": "- a2"},
+                {"op": "insert", "after": b, "markdown": "Para"},
+                {"op": "insert", "at": "start", "markdown": "# Title"}
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(read(&d), "# Title\n\n- a\n- a2\n- b\n\nPara\n\nx and x\n");
+    }
+
+    fn edit(text: &str, edits: Value) -> Result<String, ToolError> {
+        let (d, ctx, r) = setup(text);
+        call(
+            &r,
+            &ctx,
+            "doc_edit",
+            json!({"path": "~/Documents/Notes/a.md", "edits": edits}),
+        )?;
+        Ok(read(&d))
+    }
+
+    fn ids(text: &str) -> Vec<String> {
+        Doc::parse(text).blocks.into_iter().map(|b| b.id).collect()
+    }
+
+    #[test]
+    fn deleting_never_merges_the_neighbours() {
+        for (text, at, want) in [
+            ("Para1\n# H\nPara2\n", 1, "Para1\n\nPara2\n"),
+            ("- item\n# H\npara\n", 1, "- item\n\npara\n"),
+            ("Para1\n```\ncode\n```\nPara2\n", 1, "Para1\n\nPara2\n"),
+        ] {
+            let id = ids(text)[at].clone();
+            assert_eq!(
+                edit(text, json!([{"op": "delete", "id": id}])).unwrap(),
+                want,
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unclosed_code_block_is_refused() {
+        let text = "A\n\nB\n\nC\n";
+        let a = ids(text)[0].clone();
+        let err = edit(
+            text,
+            json!([{"op": "replace", "id": a, "markdown": "```\ncode"}]),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("close it"), "{err}");
+    }
+
+    #[test]
+    fn setext_headings_stay_one_block() {
+        let text = "Title\n-----\n\nBody\n";
+        let doc = Doc::parse(text);
+        assert_eq!(doc.blocks[0].kind, Kind::Heading(2));
+        let t = doc.blocks[0].id.clone();
+        let out = edit(
+            text,
+            json!([{"op": "insert", "after": t, "markdown": "Hello"}]),
+        )
+        .unwrap();
+        assert_eq!(out, "Title\n-----\n\nHello\n\nBody\n");
+    }
+
+    #[test]
+    fn ids_are_those_of_the_document_before_the_call() {
+        let text = "A\n\n---\n\nB\n\n---\n\nC\n\n---\n\nD\n";
+        let i = ids(text);
+        let (r1, r2) = (i[1].clone(), i[3].clone());
+        assert_eq!(r2, format!("{r1}-2"));
+        let out = edit(
+            text,
+            json!([{"op": "delete", "id": r1}, {"op": "delete", "id": r2}]),
+        )
+        .unwrap();
+        assert_eq!(out, "A\n\nB\n\nC\n\n---\n\nD\n");
+        // Viser deux fois le même bloc : refusé, rien n'est écrit.
+        let a = i[0].clone();
+        let err = edit(
+            text,
+            json!([{"op": "replace", "id": a, "markdown": "A2"}, {"op": "delete", "id": a}]),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("earlier edit in this call"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn crlf_files_stay_crlf_and_markers_are_dropped() {
+        let text = "- x\r\n- y\r\n";
+        let x = ids("- x\n- y\n")[0].clone();
+        let md = format!("<!-- {x} -->\n- new");
+        let out = edit(text, json!([{"op": "insert", "after": x, "markdown": md}])).unwrap();
+        assert_eq!(out, "- x\r\n- new\r\n- y\r\n");
+    }
+
+    #[test]
+    fn doc_tools_are_for_agents_and_need_file_rights() {
+        let r = Registry::standard();
+        let edit = r.get("doc_edit").unwrap();
+        let caps = edit
+            .required(&json!({"path": "~/Documents/Notes/a.md", "edits": []}))
+            .unwrap();
+        assert_eq!(caps[0].to_string(), "fs:~/Documents/Notes/a.md:read");
+        assert_eq!(caps[1].to_string(), "fs:~/Documents/Notes/a.md:write");
+        assert!(edit.reversible());
+        let read = r.get("doc_read").unwrap();
+        assert_eq!(read.effect(), ToolEffect::Read);
+    }
+}

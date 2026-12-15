@@ -17,5 +17,7 @@ write a note that sums up what it contains.
 ## Rules
 
 - Don't make anything up: only describe what you read.
-- If the note already exists, pick another name (`… (2).md`).
+- If the note for this folder already exists, update it in place: read it
+  with `doc_read`, then change only the lines that are out of date with
+  `doc_edit` (the user may have added their own words: keep them).
 - Write in English, simply.

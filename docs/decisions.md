@@ -626,6 +626,24 @@ avant le prototype ».
     privée demande avant de chercher (Settings › Safety). Voir
     `docs/recherche-web.md`.
 
+49. **Les agents modifient un document par blocs.** Demande de Maxence
+    (15 décembre 2026, après l'état de l'art des apps « agent-native » de
+    Claude) : laisser les agents modifier une note existante, puis faire
+    de Notes une app Docs et ajouter Tables. Jusqu'ici `fs_write` refusait
+    d'écraser et `fs_save` restait aux apps. Deux outils, `doc_read` et
+    `doc_edit` : le Markdown est découpé en blocs (titre, paragraphe,
+    élément de liste, tableau, code…), chacun avec un identifiant tiré de
+    son contenu ; l'agent remplace, insère ou supprime des blocs, ou
+    remplace des mots cités exactement, tout ou rien. Un bloc que
+    l'utilisateur a changé depuis la lecture n'a plus le même identifiant :
+    l'écriture est refusée, l'agent relit. Le contenu d'avant est gardé
+    (`~/.hubio/versions/edits/`) et `changes_undo` le remet si le fichier
+    n'a pas changé depuis. Droits : lire et écrire le chemin (le résultat
+    dit quelque chose du contenu, la tâche en prend les étiquettes). Étape suivante, décidée avec Maxence : une base
+    de blocs avec des identifiants stables dans le cœur, pour Docs
+    (commentaires, sections en attente, `#` dans le chat). Voir
+    `docs/documents.md`.
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,

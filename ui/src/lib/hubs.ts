@@ -290,6 +290,8 @@ export function proposal(p: PendingRequest): string {
 		case 'fs_write':
 		case 'fs_save':
 			return `${s('path') ? 'Write ' + nom(s('path')) : 'Write a file'}`;
+		case 'doc_edit':
+			return s('path') ? `Edit ${nom(s('path'))}` : 'Edit a document';
 		case 'fs_move':
 			return s('from') ? `Move ${nom(s('from'))}` : 'Move a file';
 		case 'fs_mkdir':

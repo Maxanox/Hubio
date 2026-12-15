@@ -172,6 +172,7 @@
 	function decrire(c: Change): { verbe: string; detail: string } {
 		if (c.undo.op === 'move_back') return { verbe: 'Moved', detail: `${c.undo.to} → ${c.undo.from}` };
 		if (c.undo.op === 'remove') return { verbe: 'Created', detail: c.undo.path };
+		if (c.undo.op === 'revert') return { verbe: 'Edited', detail: c.undo.path };
 		// Une app, un hub : la phrase du cœur (« created the hub “Maths” »).
 		const [verbe, ...reste] = (c.what ?? c.undo.op).split(' ');
 		return { verbe: verbe.charAt(0).toUpperCase() + verbe.slice(1), detail: reste.join(' ') };
