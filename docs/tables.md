@@ -16,9 +16,16 @@ Code : `crates/hubio-tools/src/sheet.rs` (outils), `components/org.hubio.tables/
   formules d'Excel courantes (SUM, AVERAGE, IF, VLOOKUP, XLOOKUP, dates,
   texte…), les erreurs (`#DIV/0!`, `#NAME?`…), les formats de nombre, les
   références qui suivent les lignes et colonnes insérées ou retirées.
+- Un `.xlsx` qui contient ce qu'IronCalc ne garderait pas en l'enregistrant
+  (graphiques, dessins ou images, commentaires, tableaux croisés, macros,
+  validation de données, filtres, protection) s'ouvre en lecture seule :
+  `sheet_edit` le refuse, l'app le dit. Rien n'est perdu sans prévenir.
 - Un `.csv` s'ouvre aussi, en valeurs seulement : une feuille, pas de
   formule ni de mise en forme. L'app propose « Save as workbook », qui en
-  fait un `.xlsx` à côté.
+  fait un `.xlsx` à côté. Ses champs restent le texte du fichier (`50%`,
+  `1,000`, `01234`, `true` se réécrivent tels quels), sauf les nombres
+  écrits comme le tableur les écrirait ; ses fins de ligne, sa marque
+  d'ordre et ses lignes blanches sont gardées.
 - Le fichier est la source de vérité. La base des documents (`docs.db`,
   décision 50) garde, à chaque version, le contenu de chaque cellule en
   texte, l'auteur et le moment : c'est la révision, et ce qui permet de
@@ -35,7 +42,8 @@ Code : `crates/hubio-tools/src/sheet.rs` (outils), `components/org.hubio.tables/
 
 Les éditions : `writeCells` (un rectangle depuis `topLeft` ; un nombre,
 `true`/`false`, du texte tel qu'on le tape, `'` devant pour forcer le texte,
-une formule `=…`, ou `null` pour vider), `clearCells`, `insertRows`,
+une formule `=…`, ou `null` pour vider ; un texte qui commence par `+` ou
+`-` sans être un nombre reste du texte), `clearCells`, `insertRows`,
 `deleteRows`, `insertColumns`, `deleteColumns`, `addSheet`, `renameSheet`,
 `deleteSheet`, `formatCells` (gras, italique, souligné, barré, couleurs,
 alignement, retour à la ligne, `numberFormat`), `setColumnWidths`,

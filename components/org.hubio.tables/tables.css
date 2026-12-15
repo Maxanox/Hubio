@@ -242,6 +242,12 @@ input:placeholder-shown::selection { background: transparent; }
 .revue-nav { display: flex; margin-right: 0.25rem; }
 .revue-fleche { min-width: 2rem; padding-left: 0; padding-right: 0; font-size: 1.125rem; line-height: 1; }
 
+.lecture {
+  flex: none; margin: 0.5rem 0.75rem 0; padding: 0.5rem 0.875rem; border-radius: var(--hb-radius-lg);
+  border: 1px solid var(--hb-line-strong); background: var(--hb-panel);
+  font-size: var(--hb-text-sm); color: var(--hb-text-2);
+}
+
 /* ---- Les onglets des feuilles ---- */
 .onglets {
   display: flex; align-items: center; gap: 0.125rem; flex: none; height: 2.25rem;

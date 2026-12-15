@@ -63,7 +63,7 @@ const ui = {
   message: $("message"), lieu: $("lieu"), nouvelle: $("nouvelle"), creer: $("creer"), nom: $("nom"),
   menu: $("menu"), outils: $("outils"), adresse: $("adresse"), saisie: $("saisie"), revue: $("revue"),
   onglets: $("onglets"), ajoutFeuille: $("ajoutFeuille"), statut: $("statut"), enClasseur: $("enClasseur"),
-  formatNom: $("formatNom"),
+  formatNom: $("formatNom"), lecture: $("lecture"),
 };
 
 /** Les classeurs connus : chemin (~/…) → { path, name, ext, size }. */
@@ -87,6 +87,7 @@ const etat = {
   change: -1, // le changement montré par ‹ ›
   occupe: false, // une écriture est en route
   defaire: [], // ce que l'utilisateur peut défaire (Ctrl+Z) : des éditions
+  renomme: false, // un onglet est en train d'être renommé
 };
 
 /** Les cases de la grille dessinée : td[ligne][colonne]. */
@@ -258,7 +259,9 @@ async function rafraichir() {
   }
   if (change || premier) afficherListe();
   // Le classeur ouvert : relu de temps en temps (un agent y écrit peut-être).
-  if (etat.courante && !premier && !etat.edition && !etat.occupe && !etat.glisse) await charger(true);
+  if (etat.courante && !premier && !etat.edition && !etat.occupe && !etat.glisse && !etat.renomme) {
+    await charger(true);
+  }
 }
 
 function afficherListe() {
@@ -413,6 +416,11 @@ async function enClasseur() {
   const d = etat.data;
   if (!d || !enCsv()) return;
   const rempli = lirePlage(d.filledRange);
+  const montre = lirePlage(d.range);
+  if (rempli && montre && (rempli.r2 > montre.r2 || rempli.c2 > montre.c2 || rempli.r2 * rempli.c2 > 10000)) {
+    message("This .csv is too large to copy from here: ask Hubio to make a workbook from it.", true);
+    return;
+  }
   const rows = [];
   if (rempli) {
     for (let r = 1; r <= rempli.r2; r++) {
@@ -472,21 +480,34 @@ async function mettreALaCorbeille() {
 
 /**
  * Envoie des éditions au cœur (par lots de 64, chacun gardé par la révision
- * du précédent), puis relit. `defaire` : les éditions qui remettent l'état
- * d'avant (Ctrl+Z). Rend vrai si tout est passé.
+ * du précédent), puis relit. Les écritures passent l'une après l'autre : la
+ * suivante part de la révision que la précédente a rendue (taper vite ne
+ * perd rien). `defaire` : une fonction, appelée au moment d'écrire, qui rend
+ * les éditions remettant l'état d'avant (Ctrl+Z). Rend vrai si tout est passé.
  */
-async function enregistrer(edits, defaire = null) {
+let file = Promise.resolve();
+function enregistrer(edits, defaire = null) {
+  const suite = file.then(() => ecrireMaintenant(edits, defaire));
+  file = suite.catch(() => {});
+  return suite;
+}
+
+async function ecrireMaintenant(edits, defaire) {
   const path = etat.courante;
   if (!path || !etat.data || !edits.length) return false;
+  if (etat.data.readOnly) {
+    message(lectureSeule(), true);
+    return false;
+  }
   etat.occupe = true;
-  let base = etat.data.revision;
+  const retour = defaire ? defaire() : null;
   try {
     for (let i = 0; i < edits.length; i += MAX_EDITS) {
-      const r = await hubio.call("sheet_save", { path, base, edits: edits.slice(i, i + MAX_EDITS) });
-      base = r.revision;
+      const r = await hubio.call("sheet_save", { path, base: etat.data.revision, edits: edits.slice(i, i + MAX_EDITS) });
+      if (path === etat.courante && etat.data) etat.data.revision = r.revision;
     }
-    if (defaire && defaire.length) {
-      etat.defaire.push(defaire);
+    if (retour && retour.length) {
+      etat.defaire.push(retour);
       if (etat.defaire.length > 50) etat.defaire.shift();
     }
     return true;
@@ -498,6 +519,9 @@ async function enregistrer(edits, defaire = null) {
     if (path === etat.courante) await charger();
   }
 }
+
+const lectureSeule = () =>
+  `This workbook has ${etat.data.readOnly.join(", ")}, which Tables can't keep yet: it opens read-only here.`;
 
 /** Ce qu'il faut écrire pour remettre une plage comme elle est. */
 function remettrePlage(p) {
@@ -514,7 +538,6 @@ function remettrePlage(p) {
 async function ecrire(r, c, rows) {
   const largeur = Math.max(...rows.map((l) => l.length));
   const p = { r1: r, c1: c, r2: r + rows.length - 1, c2: c + largeur - 1 };
-  const avant = remettrePlage(p);
   const valeurs = rows.map((l) => {
     const pleine = l.map((v) => (v === "" || v == null ? null : v));
     while (pleine.length < largeur) pleine.push(null);
@@ -527,7 +550,8 @@ async function ecrire(r, c, rows) {
       if (td) td.firstChild.textContent = valeurs[i][j] ?? "";
     }
   }
-  return enregistrer([{ kind: "writeCells", sheet: etat.feuille, topLeft: nomCase(r, c), rows: valeurs }], [avant]);
+  return enregistrer([{ kind: "writeCells", sheet: etat.feuille, topLeft: nomCase(r, c), rows: valeurs }], () =>
+    p.r2 - p.r1 + 1 <= 2000 ? [remettrePlage(p)] : null);
 }
 
 async function effacerSelection() {
@@ -537,7 +561,10 @@ async function effacerSelection() {
     return !x.in || q.r < p.r1 || q.r > p.r2 || q.c < p.c1 || q.c > p.c2;
   });
   if (vide) return;
-  await enregistrer([{ kind: "clearCells", sheet: etat.feuille, range: texteDePlage(p) }], [remettrePlage(p)]);
+  // Remettre plus de 10 000 cellules d'un coup : trop pour une écriture.
+  const petit = (p.r2 - p.r1 + 1) * (p.c2 - p.c1 + 1) <= 10000;
+  await enregistrer([{ kind: "clearCells", sheet: etat.feuille, range: texteDePlage(p) }], () =>
+    petit ? [remettrePlage(p)] : null);
 }
 
 async function defaireDernier() {
@@ -546,8 +573,8 @@ async function defaireDernier() {
     message("Nothing to undo.");
     return;
   }
-  const ok = await enregistrer(edits);
-  if (!ok) etat.defaire.push(edits);
+  // Une remise qui échoue (la feuille a changé de forme) est oubliée.
+  await enregistrer(edits);
 }
 
 async function formater(format) {
@@ -582,10 +609,13 @@ async function defaireChangement(x) {
 }
 
 async function toutDefaire() {
-  const tous = changements();
+  // Une feuille que l'agent a retirée ou renommée ne se remet pas ici.
+  const tous = changements().filter((x) => etat.data.sheets.includes(x.sheet));
   if (!tous.length) return;
   const ok = await enregistrer(tous.map(editionDefaire));
-  if (ok) message(`${tous.length} change${tous.length === 1 ? "" : "s"} undone.`);
+  if (!ok) return;
+  if (changements().length >= 2000) message("The first 2,000 changes were undone: Undo all again for the rest.");
+  else message(`${tous.length} change${tous.length === 1 ? "" : "s"} undone.`);
 }
 
 async function toutGarder() {
@@ -659,7 +689,9 @@ function afficherClasseur(erreur) {
   ui.titre.textContent = t ? t.name : nomDe(etat.courante);
   ui.chemin.textContent = etat.courante;
   ui.enClasseur.classList.toggle("cache", !enCsv());
-  ui.outils.classList.toggle("eteint", enCsv());
+  ui.outils.classList.toggle("eteint", enCsv() || !!etat.data?.readOnly);
+  ui.lecture.classList.toggle("cache", !etat.data?.readOnly);
+  if (etat.data?.readOnly) ui.lecture.textContent = lectureSeule();
   if (erreur || !etat.data) {
     cases = [];
     ui.zone.textContent = "";
@@ -961,6 +993,11 @@ function choisirPlage(a, b) {
 
 function commencerEdition(debut = null, barre = false) {
   if (!etat.data) return;
+  if (etat.data.readOnly) {
+    message(lectureSeule(), true);
+    if (barre) ui.saisie.blur();
+    return;
+  }
   const { r, c } = etat.actif;
   etat.fin = { r, c };
   peindreSelection();
@@ -1241,7 +1278,9 @@ function structure(edit) {
     message("A .csv holds one sheet: use “Save as workbook”.", true);
     return;
   }
-  enregistrer([edit]);
+  // Les adresses changent : ce que Ctrl+Z remettrait ne tombe plus juste.
+  if (edit.kind !== "setColumnWidths" && edit.kind !== "setSheetSettings") etat.defaire = [];
+  return enregistrer([edit]);
 }
 
 function menuColonne(c, ancre) {
@@ -1262,7 +1301,7 @@ function menuColonne(c, ancre) {
     }
     trait(menu);
     article(menu, `Freeze up to ${lettre(b)}`, () =>
-      structure({ kind: "setSheetSettings", sheet: etat.feuille, lastFrozenColumn: b }));
+      structure({ kind: "setSheetSettings", sheet: etat.feuille, lastFrozenColumn: lettre(b) }));
     trait(menu);
     article(menu, `Delete column${n > 1 ? "s" : ""} ${nom}`, () =>
       structure({ kind: "deleteColumns", sheet: etat.feuille, columns: `${lettre(a)}:${lettre(b)}` }), "danger");
@@ -1311,6 +1350,7 @@ function supprimerFeuille(nom) {
   feuilleArmee = { nom: null, t: 0 };
   const reste = etat.data.sheets.find((x) => x !== nom);
   etat.feuille = reste;
+  etat.defaire = [];
   enregistrer([{ kind: "deleteSheet", sheet: nom }]);
 }
 
@@ -1318,6 +1358,7 @@ function renommerFeuille(nom, onglet) {
   if (enCsv()) return;
   const champ = el("input", "onglet-champ");
   champ.value = nom;
+  etat.renomme = true;
   onglet.replaceWith(champ);
   champ.focus();
   champ.select();
@@ -1325,8 +1366,10 @@ function renommerFeuille(nom, onglet) {
   const finir = async (garderNom) => {
     if (fini) return;
     fini = true;
+    etat.renomme = false;
     const neuf = champ.value.trim();
     if (garderNom && neuf && neuf !== nom) {
+      etat.defaire = [];
       const ok = await enregistrer([{ kind: "renameSheet", sheet: nom, name: neuf }]);
       if (ok && etat.feuille === nom) {
         etat.feuille = neuf;
@@ -1392,7 +1435,7 @@ function menuFiger(ancre) {
     trait(menu);
     titreMenu(menu, "Columns");
     for (const [t, n] of [["No columns", 0], ["1 column", 1], [`Up to ${lettre(c)}`, c]]) {
-      article(menu, t, () => structure({ kind: "setSheetSettings", sheet: etat.feuille, lastFrozenColumn: n }),
+      article(menu, t, () => structure({ kind: "setSheetSettings", sheet: etat.feuille, lastFrozenColumn: n ? lettre(n) : "" }),
         d.frozenColumns === n ? "coche" : "");
     }
   });

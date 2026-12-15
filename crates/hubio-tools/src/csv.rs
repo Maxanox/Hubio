@@ -29,11 +29,13 @@ pub(crate) fn records(text: &str) -> Vec<String> {
         }
         start = c == ',' || c == '\n';
         if c == '\n' {
+            // Une ligne blanche reste une ligne (vide) : les numéros des
+            // lignes suivent le fichier, et il se réécrit tel quel.
             if cur.trim().is_empty() {
                 cur.clear();
-            } else {
-                out.push(std::mem::take(&mut cur));
+                cur.push('\n');
             }
+            out.push(std::mem::take(&mut cur));
         }
     }
     if !cur.trim().is_empty() {

@@ -201,6 +201,61 @@ struct Book {
     kind: Kind,
     /// Les octets lus sur le disque (pour la copie d'avant).
     bytes: Vec<u8>,
+    /// Ce que le fichier contient et qu'IronCalc ne garderait pas en
+    /// l'enregistrant (graphiques, commentaires…) : le classeur se lit, mais
+    /// ne s'écrit pas ici.
+    lost: Vec<&'static str>,
+}
+
+/// Au plus 100 Mo une fois décompressé (une bombe zip ne passe pas).
+const MAX_UNZIPPED: u64 = 100 * 1024 * 1024;
+
+/// Ce qu'un .xlsx contient et que Tables perdrait en l'enregistrant.
+fn kept_out(bytes: &[u8]) -> Result<Vec<&'static str>, String> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    let mut total = 0u64;
+    let mut lost = std::collections::BTreeSet::new();
+    let mut sheets = Vec::new();
+    for i in 0..z.len() {
+        let f = z.by_index_raw(i).map_err(|e| e.to_string())?;
+        total = total.saturating_add(f.size());
+        let name = f.name().map_err(|e| e.to_string())?.to_lowercase();
+        if name.starts_with("xl/charts/") || name.starts_with("xl/chartsheets/") {
+            lost.insert("charts");
+        } else if name.starts_with("xl/drawings/") || name.starts_with("xl/media/") {
+            lost.insert("drawings or pictures");
+        } else if name.starts_with("xl/comments") || name.starts_with("xl/threadedcomments") {
+            lost.insert("comments");
+        } else if name.starts_with("xl/pivot") {
+            lost.insert("pivot tables");
+        } else if name.starts_with("xl/vbaproject") {
+            lost.insert("macros");
+        } else if name.starts_with("xl/worksheets/sheet") && name.ends_with(".xml") {
+            sheets.push(i);
+        }
+    }
+    if total > MAX_UNZIPPED {
+        return Err("it is over 100 MB once unzipped".into());
+    }
+    for i in sheets {
+        let mut xml = String::new();
+        z.by_index(i)
+            .map_err(|e| e.to_string())?
+            .take(MAX_UNZIPPED)
+            .read_to_string(&mut xml)
+            .map_err(|e| e.to_string())?;
+        for (tag, what) in [
+            ("<dataValidations", "data validation"),
+            ("<autoFilter", "filters"),
+            ("<sheetProtection", "sheet protection"),
+        ] {
+            if xml.contains(tag) {
+                lost.insert(what);
+            }
+        }
+    }
+    Ok(lost.into_iter().collect())
 }
 
 fn read_file(ctx: &ToolContext, path: &HomePath) -> Result<Vec<u8>, ToolError> {
@@ -243,8 +298,16 @@ fn sheet_name_of(path: &HomePath) -> String {
 fn open(ctx: &ToolContext, path: &HomePath) -> Result<Book, ToolError> {
     let kind = kind_of(path)?;
     let bytes = read_file(ctx, path)?;
+    open_bytes(path, kind, bytes)
+}
+
+fn open_bytes(path: &HomePath, kind: Kind, bytes: Vec<u8>) -> Result<Book, ToolError> {
+    let mut lost = Vec::new();
     let model = match kind {
         Kind::Xlsx => {
+            lost = kept_out(&bytes).map_err(|e| {
+                ToolError::Failed(format!("{} can't be read as a workbook: {e}", path.tilde()))
+            })?;
             let name = sheet_name_of(path);
             let wb = ironcalc::import::load_from_xlsx_bytes(&bytes, &name, LOCALE, TIMEZONE)
                 .map_err(|e| {
@@ -288,7 +351,12 @@ fn open(ctx: &ToolContext, path: &HomePath) -> Result<Book, ToolError> {
             um
         }
     };
-    let book = Book { model, kind, bytes };
+    let book = Book {
+        model,
+        kind,
+        bytes,
+        lost,
+    };
     if book.cell_count() > MAX_CELLS {
         return Err(ToolError::Failed(format!(
             "{} has over {MAX_CELLS} cells",
@@ -298,30 +366,25 @@ fn open(ctx: &ToolContext, path: &HomePath) -> Result<Book, ToolError> {
     Ok(book)
 }
 
-/// Une valeur lue d'un .csv entre comme du texte quand le tableur la
-/// changerait : une formule (`=…` venu d'ailleurs ne s'exécute pas), un
-/// nombre qui ne se réécrit pas tel quel (`01234`, `1.50`, un identifiant
-/// de 17 chiffres).
+/// Une valeur lue d'un .csv entre comme du texte, sauf un nombre écrit
+/// tel que le tableur le réécrirait (`12`, `-3.5`) : `50%`, `1,000`,
+/// `true`, une date, `01234`, une formule venue d'ailleurs restent le texte
+/// du fichier, et se réécrivent à l'identique.
 fn csv_input(field: &str) -> String {
-    let t = field.trim();
-    let starts = |c: char| field.starts_with(c);
-    if starts('=') || starts('+') || starts('@') || starts('\'') {
-        return format!("'{field}");
-    }
-    if let Ok(n) = t.parse::<f64>() {
+    if let Ok(n) = field.parse::<f64>()
+        && n.is_finite()
+    {
         let canonical = if n.fract() == 0.0 && n.abs() < 1e15 {
             format!("{}", n as i64)
         } else {
             format!("{n}")
         };
-        let digits = t.chars().filter(char::is_ascii_digit).count();
-        if canonical != field || digits > 15 {
-            return format!("'{field}");
+        let digits = field.chars().filter(char::is_ascii_digit).count();
+        if canonical == field && digits <= 15 {
+            return field.to_owned();
         }
-    } else if starts('-') {
-        return format!("'{field}");
     }
-    field.to_owned()
+    format!("'{field}")
 }
 
 impl Book {
@@ -446,6 +509,39 @@ impl Book {
         out
     }
 
+    /// Ce qu'une cellule écrit dans un .csv : le texte tel qu'il est, un
+    /// nombre mis en forme tel qu'il s'affiche (`50%` reste `50%`).
+    fn csv_field(&self, sheet: u32, r: i32, c: i32, path: &HomePath) -> Result<String, ToolError> {
+        let v = self.input(sheet, r, c).unwrap_or_default();
+        if v.starts_with('=') {
+            return Err(invalid(format!(
+                "{} is a .csv, which keeps values only, not formulas ({} holds one): make an .xlsx workbook for formulas",
+                path.tilde(),
+                address(r, c)
+            )));
+        }
+        if let Some(text) = v.strip_prefix('\'') {
+            return Ok(text.to_owned());
+        }
+        let general = self
+            .model
+            .get_cell_style(sheet, r, c)
+            .map(|s| s.num_fmt.eq_ignore_ascii_case("general"))
+            .unwrap_or(true);
+        if !general
+            && matches!(
+                self.model().get_cell_type(sheet, r, c),
+                Ok(CellType::Number)
+            )
+        {
+            return Ok(self
+                .model()
+                .get_formatted_cell_value(sheet, r, c)
+                .unwrap_or(v));
+        }
+        Ok(v)
+    }
+
     fn to_bytes(&self, path: &HomePath) -> Result<Vec<u8>, ToolError> {
         match self.kind {
             Kind::Xlsx => {
@@ -462,23 +558,41 @@ impl Book {
                     )));
                 }
                 let cells = self.filled(0);
-                let mut out = String::new();
                 let rows = cells.last().map_or(0, |c| c.0);
                 let cols = cells.iter().map(|c| c.1).max().unwrap_or(0);
+                if i64::from(rows) * i64::from(cols) > 5_000_000 {
+                    return Err(invalid(format!(
+                        "{} is a .csv: its cells would span {} (too large for a .csv); make an .xlsx workbook",
+                        path.tilde(),
+                        address(rows, cols)
+                    )));
+                }
+                // Comme le fichier lu : sa marque d'ordre, ses fins de ligne.
+                let crlf = self.bytes.windows(2).any(|w| w == b"\r\n");
+                let mut out = String::new();
+                if self.bytes.starts_with("\u{feff}".as_bytes()) {
+                    out.push('\u{feff}');
+                }
+                let mut next = 0;
                 for r in 1..=rows {
-                    let mut line = Vec::with_capacity(cols as usize);
-                    for c in 1..=cols {
-                        let v = self.input(0, r, c).unwrap_or_default();
-                        if v.starts_with('=') {
-                            return Err(invalid(format!(
-                                "{} is a .csv, which keeps values only, not formulas ({} holds one): make an .xlsx workbook for formulas",
-                                path.tilde(),
-                                address(r, c)
-                            )));
-                        }
-                        line.push(v.strip_prefix('\'').map(str::to_owned).unwrap_or(v));
+                    let start = next;
+                    while next < cells.len() && cells[next].0 == r {
+                        next += 1;
                     }
-                    out.push_str(&crate::csv::record(&line));
+                    let mut record = if start == next {
+                        // Une ligne sans rien : une ligne blanche.
+                        "\n".to_owned()
+                    } else {
+                        let mut line = vec![String::new(); cols as usize];
+                        for &(_, c) in &cells[start..next] {
+                            line[c as usize - 1] = self.csv_field(0, r, c, path)?;
+                        }
+                        crate::csv::record(&line)
+                    };
+                    if crlf {
+                        record = format!("{}\r\n", record.strip_suffix('\n').unwrap_or(&record));
+                    }
+                    out.push_str(&record);
                 }
                 Ok(out.into_bytes())
             }
@@ -644,6 +758,7 @@ fn create(ctx: &ToolContext, task: Option<u64>, args: &Value) -> Result<ToolRun,
             model: um,
             kind: Kind::Xlsx,
             bytes: Vec::new(),
+            lost: Vec::new(),
         };
         let mut edits = Vec::new();
         for s in sheets {
@@ -795,9 +910,15 @@ impl Tool for SheetRead {
                     v
                 })
                 .collect();
-            return Ok(ok(
-                json!({"path": tilde, "revision": rev, "sheets": sheets}),
-            ));
+            let mut out = json!({"path": tilde, "revision": rev, "sheets": sheets});
+            if !book.lost.is_empty() {
+                // Lisible, pas modifiable ici (sheet_edit le refuse).
+                out["readOnly"] = json!(format!(
+                    "has {} that Tables can't keep: it can't be changed here",
+                    book.lost.join(", ")
+                ));
+            }
+            return Ok(ok(out));
         };
         let i = book.sheet(&sheet)?;
         let Some(((r1, c1), (r2, c2))) = (match &a.range {
@@ -980,10 +1101,27 @@ fn typed(v: &Value) -> Result<Option<String>, String> {
             if s.starts_with('=') && s.len() > 8_192 {
                 return Err("a formula holds 8192 bytes at most".into());
             }
-            if s.is_empty() { None } else { Some(s.clone()) }
+            if s.is_empty() {
+                None
+            } else if (s.starts_with('+') || s.starts_with('-')) && !signed_number(s) {
+                // « +33 6 12 », « - item » : du texte, pas une formule.
+                Some(format!("'{s}"))
+            } else {
+                Some(s.clone())
+            }
         }
         _ => return Err("a cell takes a number, true/false, text, a formula or null".into()),
     })
+}
+
+/// Un nombre signé que le tableur lit comme tel : « -12 », « +3.5 »,
+/// « -15% », « -$1,200.50 ». Le reste, après un signe, serait une formule.
+fn signed_number(s: &str) -> bool {
+    let rest = &s[1..];
+    rest.chars().any(|c| c.is_ascii_digit())
+        && rest
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '%' | '$' | '€' | '£'))
 }
 
 fn hex_color(s: &str) -> Result<String, String> {
@@ -1003,6 +1141,23 @@ fn hex_color(s: &str) -> Result<String, String> {
 fn apply_all(book: &mut Book, edits: &[Edit]) -> Result<usize, ToolError> {
     if edits.len() > MAX_EDITS {
         return Err(invalid(format!("{MAX_EDITS} edits at most per call")));
+    }
+    // La mise en forme touche chaque cellule de ses plages : 200 000 au
+    // plus par appel, toutes éditions comprises.
+    let mut styled = 0i64;
+    for e in edits {
+        if let Edit::FormatCells { ranges, .. } = e {
+            for r in ranges {
+                if let Ok(((r1, c1), (r2, c2))) = range(r) {
+                    styled += i64::from(r2 - r1 + 1) * i64::from(c2 - c1 + 1);
+                }
+            }
+        }
+    }
+    if styled > 200_000 {
+        return Err(invalid(
+            "format at most 200000 cells per call (a whole column is 1048576): give smaller ranges",
+        ));
     }
     let mut written = 0usize;
     for (n, e) in edits.iter().enumerate() {
@@ -1116,8 +1271,11 @@ fn apply(book: &mut Book, e: &Edit, written: &mut usize) -> Result<(), String> {
                                 width: 1,
                                 height: 1,
                             };
-                            m.range_clear_contents(&area)
-                                .map_err(|e| format!("{cell_name}: {e}"))?;
+                            // Une cellule déjà vide reste absente du fichier.
+                            if !m.get_model().is_empty_cell(i, r, c).unwrap_or(true) {
+                                m.range_clear_contents(&area)
+                                    .map_err(|e| format!("{cell_name}: {e}"))?;
+                            }
                         }
                     }
                     *written += 1;
@@ -1128,15 +1286,24 @@ fn apply(book: &mut Book, e: &Edit, written: &mut usize) -> Result<(), String> {
         Edit::ClearCells { sheet: s, range: r } => {
             let i = sheet(book, s)?;
             let ((r1, c1), (r2, c2)) = range(r).map_err(|e| e.to_string())?;
-            let area = Area {
-                sheet: i,
-                row: r1,
-                column: c1,
-                width: c2 - c1 + 1,
-                height: r2 - r1 + 1,
-            };
-            book.model.range_clear_contents(&area)?;
-            *written += 1;
+            // Seulement les cellules remplies : une grande plage vide ne
+            // coûte rien et ne crée pas de cellules vides.
+            let filled: Vec<(i32, i32)> = book
+                .filled(i)
+                .into_iter()
+                .filter(|(r, c)| (r1..=r2).contains(r) && (c1..=c2).contains(c))
+                .collect();
+            for (r, c) in filled {
+                let area = Area {
+                    sheet: i,
+                    row: r,
+                    column: c,
+                    width: 1,
+                    height: 1,
+                };
+                book.model.range_clear_contents(&area)?;
+                *written += 1;
+            }
         }
         Edit::InsertRows {
             sheet: s,
@@ -1434,13 +1601,22 @@ fn edit(ctx: &ToolContext, args: &Value, author: Author) -> Result<ToolRun, Tool
             a.base
         )));
     }
+    if !book.lost.is_empty() {
+        return Err(invalid(format!(
+            "{} has {} that Tables can't keep yet: saving it here would lose them, so it is read-only. Make a new workbook with sheet_create for changes.",
+            tilde,
+            book.lost.join(", ")
+        )));
+    }
     let before_canonical = book.canonical();
     let written = apply_all(&mut book, &a.edits)?;
     let after = book.to_bytes(&path)?;
     if after.len() > MAX_FILE {
         return Err(invalid("the workbook would be over 5 MB"));
     }
-    let canonical = book.canonical();
+    // Le contenu tel qu'il se relira du fichier écrit (la prochaine lecture
+    // le compare à celui-ci) : relu des octets, pas du modèle en mémoire.
+    let canonical = open_bytes(&path, book.kind, after.clone())?.canonical();
     // Les formules écrites qui donnent une erreur : l'agent les voit.
     let mut errors = Vec::new();
     for e in &a.edits {
@@ -1577,7 +1753,13 @@ impl Tool for SheetView {
                 ((1, 1), ((er + 30).max(60), (ec + 4).max(12)))
             }
         };
-        let (r2, c2) = (r2.min(LAST_ROW), c2.min(LAST_COLUMN));
+        let (mut r2, mut c2) = (r2.min(LAST_ROW), c2.min(LAST_COLUMN));
+        if a.range.is_none() {
+            // Par défaut, jamais plus que ce qui se montre : 200 colonnes, et
+            // assez de lignes pour rester sous MAX_VIEW cellules.
+            c2 = c2.min(c1 + 199);
+            r2 = r2.min(r1 + (MAX_VIEW as i32 / (c2 - c1 + 1)) - 1);
+        }
         let count = i64::from(r2 - r1 + 1) * i64::from(c2 - c1 + 1);
         if count > MAX_VIEW as i64 {
             return Err(invalid(format!(
@@ -1646,6 +1828,9 @@ impl Tool for SheetView {
             "cells": cells,
             "kind": if book.kind == Kind::Csv { "csv" } else { "xlsx" },
         });
+        if !book.lost.is_empty() {
+            out["readOnly"] = json!(book.lost);
+        }
         if let Some(p) = past {
             out["changes"] = json!(agent_changes(&book, &p));
         }
@@ -1922,5 +2107,115 @@ mod tests {
             std::fs::read(d.path().join("Documents/Tables/U.xlsx")).unwrap(),
             before
         );
+    }
+
+    #[test]
+    fn a_csv_is_rewritten_as_it_was_except_what_changed() {
+        let (d, ctx) = setup();
+        let f = d.path().join("Documents/Tables/Mix.csv");
+        let text = "\u{feff}Item,Share,Cost,Ok\r\nA,50%,\"1,000\",true\r\n\r\nB,1.50€,12,- x\r\n";
+        std::fs::write(&f, text).unwrap();
+        let agents = Registry::standard();
+        let call = |name: &str, args: Value| -> Result<Value, ToolError> {
+            let out = agents.get(name).unwrap().run_for_task(&ctx, 2, &args)?;
+            Ok(serde_json::from_str(&out.output).unwrap())
+        };
+        let p = "~/Documents/Tables/Mix.csv";
+        let r = call("sheet_read", json!({"path": p})).unwrap();
+        let rev = r["revision"].as_i64().unwrap();
+        call(
+            "sheet_edit",
+            json!({"path": p, "base": rev, "edits": [
+                {"kind": "writeCells", "sheet": "Mix", "topLeft": "E4", "rows": [["+33 6 12"]]}
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&f).unwrap(),
+            "\u{feff}Item,Share,Cost,Ok,\r\nA,50%,\"1,000\",true,\r\n\r\nB,1.50€,12,- x,+33 6 12\r\n"
+        );
+    }
+
+    #[test]
+    fn big_ranges_and_stray_cells_stay_cheap() {
+        let (_d, ctx) = setup();
+        let agents = Registry::standard();
+        let apps = Registry::for_apps();
+        let call = |name: &str, args: Value| -> Result<Value, ToolError> {
+            let out = agents.get(name).unwrap().run_for_task(&ctx, 2, &args)?;
+            Ok(serde_json::from_str(&out.output).unwrap())
+        };
+        let p = "~/Documents/Tables/Big.xlsx";
+        let rev = call("sheet_create", json!({"path": p})).unwrap()["revision"]
+            .as_i64()
+            .unwrap();
+        let w = call("sheet_edit", json!({"path": p, "base": rev, "edits": [
+            {"kind": "clearCells", "sheet": "Sheet1", "range": "A1:XFD1048576"},
+            {"kind": "writeCells", "sheet": "Sheet1", "topLeft": "XFD1048576", "rows": [["far"]]},
+            {"kind": "writeCells", "sheet": "Sheet1", "topLeft": "A1", "rows": [["+33 6 12", "-12%", "- item"]]}
+        ]}))
+        .unwrap();
+        let r = call(
+            "sheet_read",
+            json!({"path": p, "sheet": "Sheet1", "range": "A1:C1"}),
+        )
+        .unwrap();
+        assert_eq!(
+            r["rows"]["1"],
+            json!(["+33 6 12", {"number": -0.12, "shown": "-12%"}, "- item"])
+        );
+        let e = call(
+            "sheet_edit",
+            json!({"path": p, "base": w["revision"], "edits": [
+                {"kind": "formatCells", "sheet": "Sheet1", "ranges": ["A:A"], "format": {"bold": true}}
+            ]}),
+        );
+        assert!(e.is_err());
+        let v = apps
+            .get("sheet_view")
+            .unwrap()
+            .run(&ctx, &json!({"path": p}))
+            .unwrap();
+        let v: Value = serde_json::from_str(&v.output).unwrap();
+        assert_eq!(v["range"], "A1:GR200");
+    }
+
+    #[test]
+    fn a_workbook_with_comments_is_read_only() {
+        use std::io::Write;
+        let (d, ctx) = setup();
+        let agents = Registry::standard();
+        let call = |name: &str, args: Value| -> Result<Value, ToolError> {
+            let out = agents.get(name).unwrap().run_for_task(&ctx, 2, &args)?;
+            Ok(serde_json::from_str(&out.output).unwrap())
+        };
+        let p = "~/Documents/Tables/C.xlsx";
+        call(
+            "sheet_create",
+            json!({"path": p, "sheets": [{"name": "S", "rows": [[1]]}]}),
+        )
+        .unwrap();
+        // Le même classeur, avec un commentaire qu'IronCalc ne garde pas.
+        let f = d.path().join("Documents/Tables/C.xlsx");
+        let bytes = std::fs::read(&f).unwrap();
+        let mut src = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for i in 0..src.len() {
+            out.raw_copy_file(src.by_index_raw(i).unwrap()).unwrap();
+        }
+        out.start_file("xl/comments1.xml", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(b"<comments/>").unwrap();
+        std::fs::write(&f, out.finish().unwrap().into_inner()).unwrap();
+        let r = call("sheet_read", json!({"path": p})).unwrap();
+        assert!(r["readOnly"].as_str().unwrap().contains("comments"));
+        let e = call(
+            "sheet_edit",
+            json!({"path": p, "base": r["revision"], "edits": [
+                {"kind": "writeCells", "sheet": "S", "topLeft": "A2", "rows": [[2]]}
+            ]}),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("read-only"));
     }
 }
