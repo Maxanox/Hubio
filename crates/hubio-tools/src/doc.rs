@@ -27,6 +27,7 @@
 //! changé depuis sa lecture est refusé). Sans base (essais de ce crate),
 //! l'identifiant est l'empreinte du texte du bloc.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use hubio_manifest::Capability;
@@ -1345,6 +1346,11 @@ pub(crate) fn app_tools() -> Vec<Arc<dyn Tool>> {
 #[serde(deny_unknown_fields)]
 struct BlocksArgs {
     path: String,
+    /// The version the user last saw: blocks an agent changed since then
+    /// come with their text at that version (`before`), and the blocks an
+    /// agent removed since come in `removed`.
+    #[serde(default)]
+    since: Option<i64>,
 }
 
 struct DocBlocks;
@@ -1384,8 +1390,21 @@ impl Tool for DocBlocks {
             (Some(store), true) => store.blocks(&tilde).map_err(store_error)?,
             _ => None,
         };
-        drop(held);
         let rev = by.as_ref().map_or(0, |(rev, _)| *rev);
+        // Ce que l'utilisateur avait vu, si un agent a écrit depuis.
+        let past = match (ctx.docs(), &by, a.since) {
+            (Some(store), Some(_), Some(since)) if since > 0 && since < rev => store
+                .since(&tilde, since)
+                .map_err(store_error)?
+                .filter(|p| p.later.iter().any(|v| v.author == "agent")),
+            _ => None,
+        };
+        drop(held);
+        let changes = past.as_ref().map(|p| changes_since(&doc, p));
+        let times: BTreeMap<i64, u64> = past
+            .as_ref()
+            .map(|p| p.later.iter().map(|v| (v.rev, v.ts_ms)).collect())
+            .unwrap_or_default();
         let blocks: Vec<Value> = doc
             .blocks
             .iter()
@@ -1405,6 +1424,14 @@ impl Tool for DocBlocks {
                     if let Some(t) = stored.task {
                         v["task"] = json!(t);
                     }
+                    if let Some(at) = times.get(&stored.rev) {
+                        v["at"] = json!(at);
+                    }
+                    if stored.author == "agent"
+                        && let Some(before) = changes.as_ref().and_then(|c| c.before.get(&b.id))
+                    {
+                        v["before"] = json!(before);
+                    }
                 }
                 if let Some(intent) = pending_intent(&b.raw) {
                     v["pending"] = json!(intent);
@@ -1412,10 +1439,125 @@ impl Tool for DocBlocks {
                 v
             })
             .collect();
-        Ok(ok(
-            json!({"path": tilde, "rev": rev, "stable": stable, "blocks": blocks}),
-        ))
+        let mut out = json!({"path": tilde, "rev": rev, "stable": stable, "blocks": blocks});
+        if let Some(c) = changes {
+            out["removed"] = json!(c.removed);
+        }
+        Ok(ok(out))
     }
+}
+
+/// Ce que les agents ont changé depuis une version : pour chaque bloc
+/// qu'un agent a retouché, son texte d'avant la première retouche ; et les
+/// blocs qu'un agent a retirés (avec le bloc d'aujourd'hui après lequel ils
+/// étaient). Les versions sont suivies une à une : ce que l'utilisateur a
+/// changé lui-même entre-temps n'est jamais montré comme le fait d'un agent.
+struct Changes {
+    before: BTreeMap<String, String>,
+    removed: Vec<Value>,
+}
+
+/// Un bloc retiré par un agent, rattaché au bloc qui le précédait.
+struct Gone {
+    anchor: Option<usize>,
+    raw: String,
+}
+
+fn changes_since(doc: &Doc, past: &crate::doc_store::Since) -> Changes {
+    // Les blocs portent un numéro interne d'une version à l'autre.
+    let mut next = 0usize;
+    let mut fresh = || {
+        next += 1;
+        next - 1
+    };
+    let parse = |text: &str| -> Vec<String> {
+        Doc::parse(&normalize(text))
+            .blocks
+            .into_iter()
+            .map(|b| b.raw)
+            .collect()
+    };
+    let mut blocks: Vec<(usize, String)> = parse(&past.text)
+        .into_iter()
+        .map(|r| (fresh(), r))
+        .collect();
+    // Numéro → texte d'avant le premier changement d'un agent (None : écrit
+    // par un agent) ; et ce que les agents ont retiré.
+    let mut origin: BTreeMap<usize, Option<String>> = BTreeMap::new();
+    let mut gone: Vec<Gone> = Vec::new();
+    for v in &past.later {
+        let agent = v.author == "agent";
+        let raws = parse(&v.text);
+        let old: Vec<(String, String)> = blocks
+            .iter()
+            .map(|(n, r)| (n.to_string(), r.clone()))
+            .collect();
+        let refs: Vec<&str> = raws.iter().map(String::as_str).collect();
+        let paired = crate::doc_store::reconcile(&old, &refs);
+        let mut kept = std::collections::BTreeSet::new();
+        let mut now = Vec::with_capacity(raws.len());
+        for (raw, id) in raws.into_iter().zip(paired) {
+            match id.and_then(|i| i.parse::<usize>().ok()) {
+                Some(n) => {
+                    kept.insert(n);
+                    let was = &blocks.iter().find(|(m, _)| *m == n).expect("paired").1;
+                    if agent && was.trim_end() != raw.trim_end() && !origin.contains_key(&n) {
+                        origin.insert(n, Some(was.trim_end().to_owned()));
+                    }
+                    now.push((n, raw));
+                }
+                None => {
+                    let n = fresh();
+                    if agent {
+                        origin.insert(n, None);
+                    }
+                    now.push((n, raw));
+                }
+            }
+        }
+        // Les blocs partis : rattachés au bloc d'avant qui reste.
+        let mut anchor: Option<usize> = None;
+        for (n, raw) in &blocks {
+            if kept.contains(n) {
+                anchor = Some(*n);
+                continue;
+            }
+            for g in gone.iter_mut().filter(|g| g.anchor == Some(*n)) {
+                g.anchor = anchor;
+            }
+            // Un bloc écrit par un agent puis retiré n'a jamais été vu.
+            let first = origin.remove(n);
+            if agent && !matches!(first, Some(None)) {
+                let raw = first.flatten().unwrap_or_else(|| raw.trim_end().to_owned());
+                gone.push(Gone { anchor, raw });
+            }
+        }
+        blocks = now;
+    }
+    // Les numéros, rapportés aux identifiants du document.
+    let now: Vec<(String, String)> = doc
+        .blocks
+        .iter()
+        .map(|b| (b.id.clone(), b.raw.clone()))
+        .collect();
+    let refs: Vec<&str> = blocks.iter().map(|(_, r)| r.as_str()).collect();
+    let ids: BTreeMap<usize, String> = blocks
+        .iter()
+        .zip(crate::doc_store::reconcile(&now, &refs))
+        .filter_map(|((n, _), id)| id.map(|id| (*n, id)))
+        .collect();
+    let before = origin
+        .iter()
+        .filter_map(|(n, b)| Some((ids.get(n)?.clone(), b.clone()?)))
+        .collect();
+    // Un bloc remis depuis (le même texte est là) n'est plus « retiré ».
+    let present: std::collections::BTreeSet<&str> = now.iter().map(|(_, r)| r.trim_end()).collect();
+    let removed = gone
+        .into_iter()
+        .filter(|g| !present.contains(g.raw.as_str()))
+        .map(|g| json!({"after": g.anchor.and_then(|a| ids.get(&a)), "markdown": g.raw}))
+        .collect();
+    Changes { before, removed }
 }
 
 /// Une opération d'une app : comme `doc_edit`, avec l'empreinte (`base`)
@@ -1752,6 +1894,89 @@ mod tests {
         assert_eq!(b["blocks"][1]["by"], "user");
         assert_eq!(b["blocks"][2]["by"], "agent");
         assert_eq!(b["blocks"][1]["markdown"], "We leave on May 4.");
+    }
+
+    /// Docs montre ce qu'un agent a changé depuis la dernière visite : le
+    /// texte d'avant d'un bloc retouché, les blocs partis.
+    #[test]
+    fn docs_app_gets_what_an_agent_changed_since_a_version() {
+        let (d, ctx, _) = setup("# Trip\n\nWe leave on May 3.\n\nOld idea.\n\nEnd.\n");
+        ctx.set_docs(Arc::new(
+            crate::doc_store::DocStore::open(None, Some(d.path().to_path_buf())).unwrap(),
+        ));
+        let apps = Registry::for_apps();
+        let agents = Registry::standard();
+        let p = "~/Documents/Notes/a.md";
+        let app = |args: Value| -> Value {
+            let out = apps.get("doc_blocks").unwrap().run(&ctx, &args).unwrap();
+            serde_json::from_str(&out.output).unwrap()
+        };
+        let seen = app(json!({"path": p}));
+        let rev = seen["rev"].as_i64().unwrap();
+        let ids: Vec<String> = seen["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["id"].as_str().unwrap().to_owned())
+            .collect();
+        let edit = |args: Value| {
+            agents
+                .get("doc_edit")
+                .unwrap()
+                .run_for_task(&ctx, 7, &args)
+                .unwrap();
+        };
+        agents
+            .get("doc_read")
+            .unwrap()
+            .run_for_task(&ctx, 7, &json!({"path": p}))
+            .unwrap();
+        edit(json!({"path": p, "edits": [
+            {"op": "replace", "id": ids[1], "markdown": "We leave on May 4, early."},
+            {"op": "delete", "id": ids[2]},
+            {"op": "insert", "after": ids[3], "markdown": "New line."}
+        ]}));
+        let b = app(json!({"path": p, "since": rev}));
+        let blocks = b["blocks"].as_array().unwrap();
+        assert_eq!(blocks[1]["before"], "We leave on May 3.");
+        assert!(blocks[1]["at"].as_u64().is_some());
+        assert!(
+            blocks[3].get("before").is_none(),
+            "a new block has no before"
+        );
+        assert_eq!(blocks[3]["markdown"], "New line.");
+        assert!(blocks[0].get("before").is_none());
+        assert_eq!(
+            b["removed"],
+            json!([{"after": ids[1], "markdown": "Old idea."}])
+        );
+        // L'utilisateur retire « End. » lui-même, puis remet « Old idea. » :
+        // ni l'un ni l'autre n'est montré comme le fait d'un agent.
+        let save = |edits: Value| {
+            apps.get("doc_save")
+                .unwrap()
+                .run(&ctx, &json!({"path": p, "edits": edits}))
+                .unwrap();
+        };
+        let end = blocks[2].clone();
+        save(json!([{"op": "delete", "id": end["id"], "base": end["base"]}]));
+        let b = app(json!({"path": p, "since": rev}));
+        assert_eq!(
+            b["removed"],
+            json!([{"after": ids[1], "markdown": "Old idea."}])
+        );
+        assert_eq!(b["blocks"][1]["before"], "We leave on May 3.");
+        save(json!([{"op": "insert", "after": ids[1], "markdown": "Old idea."}]));
+        let b = app(json!({"path": p, "since": rev}));
+        assert_eq!(b["removed"], json!([]));
+        // Sans `since`, ou à jour : rien de plus.
+        assert!(app(json!({"path": p})).get("removed").is_none());
+        let now = b["rev"].as_i64().unwrap();
+        assert!(
+            app(json!({"path": p, "since": now}))
+                .get("removed")
+                .is_none()
+        );
     }
 
     #[test]

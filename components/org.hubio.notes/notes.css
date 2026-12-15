@@ -198,42 +198,66 @@ input:placeholder-shown::selection { background: transparent; }
 .bloc.k-h3 { margin-top: 1rem; }
 .bloc.k-h2 > h2 { margin-bottom: 0.5rem; }
 /* Deux éléments de liste de suite restent une liste. */
-.bloc.k-item > ul, .bloc.k-item > ol { margin-bottom: 0; }
-.bloc.k-item > ul > li, .bloc.k-item > ol > li { margin: 0.1rem 0; }
+.bloc.k-item > ul, .bloc.k-item > ol, .bloc.k-item > .avant > ul, .bloc.k-item > .avant > ol { margin-bottom: 0; }
+.bloc.k-item > ul > li, .bloc.k-item > ol > li, .bloc.k-item > .avant > ul > li, .bloc.k-item > .avant > ol > li { margin: 0.1rem 0; }
 .bloc.k-item + .bloc:not(.k-item) { margin-top: 0.75rem; }
-/* Ce qu'un agent a écrit depuis la dernière visite. */
-.bloc.agent {
-  background: var(--hb-accent-soft);
-  box-shadow: inset 2px 0 0 var(--hb-accent);
+/* ---- Ce qu'un agent a changé depuis la dernière visite ----
+   Un trait dans la marge par passage changé (les blocs qui se suivent se
+   rejoignent), les mots ajoutés surlignés, les mots retirés barrés, les
+   blocs retirés en fantôme. Rien ne remplit le bloc : le texte reste lisible. */
+.bloc.change::before {
+  content: ""; position: absolute; left: -0.25rem; top: 0; bottom: 0; width: 3px;
+  background: var(--hb-accent); opacity: 0.85;
 }
-/* Une section qu'un agent est en train d'écrire. */
-.bloc.attente {
-  display: flex; align-items: center; gap: 0.625rem; cursor: default;
-  margin-bottom: 0.75rem; padding: 0.75rem 0.875rem;
-  border: 1px dashed var(--hb-line-strong); color: var(--hb-text-2);
-  font-size: var(--hb-text-sm);
+.bloc.change.debut::before { top: 0.25rem; border-top-left-radius: 2px; border-top-right-radius: 2px; }
+.bloc.change.fin::before { bottom: 0.5rem; border-bottom-left-radius: 2px; border-bottom-right-radius: 2px; }
+/* Le trait passe par-dessus l'air d'un titre ou d'après une liste. */
+.bloc.change.k-h2:not(.debut)::before { top: -1.5rem; }
+.bloc.change.k-h3:not(.debut)::before { top: -1rem; }
+.bloc.k-item + .bloc.change:not(.k-item):not(.debut)::before { top: -0.75rem; }
+.bloc.change.retire::before { background: var(--hb-danger); opacity: 0.6; }
+.bloc.change.vise { background: var(--hb-surface); }
+.bloc.change.vise::before { width: 4px; opacity: 1; }
+.bloc.change ins {
+  text-decoration: none; color: var(--hb-text);
+  background: var(--hb-accent-soft); border-bottom: 1px solid var(--hb-accent);
+  border-radius: 2px; padding: 0 0.0625rem;
 }
-.bloc.attente .point {
-  flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%;
-  background: var(--hb-accent); animation: hb-breathe 2.4s ease-in-out infinite;
+.bloc.change del {
+  color: var(--hb-text-3); text-decoration: line-through;
+  text-decoration-color: var(--hb-danger); padding: 0 0.0625rem;
 }
-html.hb-reduce-motion .bloc.attente .point { animation: none; }
-.markdown .attente-texte { color: var(--hb-text-3); font-style: italic; }
-/* Le bloc édité sur place. */
-.bloc.edite { background: transparent; padding: 0; margin-bottom: 0.75rem; }
-.bloc-editeur {
-  display: block; width: 100%; min-height: 2.5rem; resize: none; margin: 0;
-  padding: 0.5rem 0.625rem; border-radius: var(--hb-radius-sm); outline: 0;
-  border: 1px solid var(--hb-accent); box-shadow: var(--hb-focus-ring);
-  background: var(--hb-surface); color: var(--hb-text);
-  font-family: var(--hb-font-mono); font-size: var(--hb-text-sm); line-height: 1.65;
+/* Le texte d'avant, quand il a trop changé pour comparer mot à mot, et
+   les blocs retirés. */
+.bloc .avant { color: var(--hb-text-3); text-decoration: line-through; text-decoration-color: var(--hb-danger); }
+.bloc .avant > :last-child { margin-bottom: 0.375rem; }
+.bloc.retire { cursor: default; }
+.bloc.retire:not(.k-item) .avant > :last-child { margin-bottom: 0.75rem; }
+.bloc.retire.k-item .avant > :last-child { margin-bottom: 0; }
+/* Au survol : « ↺ » dans la marge, à gauche du trait (jamais sur le texte). */
+.change-defaire {
+  position: absolute; left: -2rem; top: 0.125rem; z-index: 2;
+  width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%;
+  border: 1px solid var(--hb-line-strong); background: var(--hb-panel);
+  color: var(--hb-text-2); font: inherit; font-size: 0.875rem; line-height: 1; cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity var(--hb-motion-1) var(--hb-ease-out);
 }
-.changes {
-  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  margin-bottom: 1.25rem; padding: 0.5rem 0.5rem 0.5rem 0.875rem;
-  border-radius: var(--hb-radius-md); font-size: var(--hb-text-sm);
-  background: var(--hb-accent-soft); color: var(--hb-text-2);
+.bloc.change:hover > .change-defaire { opacity: 1; pointer-events: auto; }
+.change-defaire:hover { background: var(--hb-surface-hover); color: var(--hb-text); border-color: var(--hb-accent); }
+.bloc.change.k-h2 > .change-defaire { top: 0; }
+
+/* La barre de revue : reste en haut quand on fait défiler. */
+.revue {
+  position: sticky; top: -1.5rem; z-index: 3;
+  display: flex; align-items: center; gap: 0.375rem;
+  margin: -1rem 0 1.75rem; padding: 0.3125rem 0.3125rem 0.3125rem 0.875rem;
+  border-radius: var(--hb-radius-lg); border: 1px solid var(--hb-line-strong);
+  background: var(--hb-panel); font-size: var(--hb-text-sm); color: var(--hb-text-2);
 }
+.revue-point { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--hb-accent); }
+.revue-texte { flex: 1; margin-left: 0.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.revue-nav { display: flex; margin-right: 0.25rem; }
+.revue-fleche { min-width: 2rem; padding-left: 0; padding-right: 0; font-size: 1.125rem; line-height: 1; }
 .ajouter {
   display: block; margin-top: 0.25rem; padding: 0.375rem 0; border: 0; background: transparent;
   color: var(--hb-text-3); font: inherit; font-size: var(--hb-text-sm); cursor: pointer;
