@@ -28,6 +28,17 @@ const MAX_PATH: usize = 1024;
 /// Une sélection plus longue est coupée (et le dit).
 pub const MAX_SELECTION: usize = 8000;
 
+/// La demande sans le contexte joint en tête (`<Viewing …>…</Viewing>`),
+/// pour la résumer (titres, « à propos »).
+pub fn without_viewing(text: &str) -> &str {
+    if text.starts_with("<Viewing ")
+        && let Some(end) = text.find("</Viewing>")
+    {
+        return text[end + "</Viewing>".len()..].trim_start();
+    }
+    text
+}
+
 /// Vrai si `name` est un outil de contexte.
 pub fn is_context_tool(name: &str) -> bool {
     CONTEXT_TOOLS.contains(&name)
@@ -53,24 +64,30 @@ pub struct AppContext {
 #[derive(Debug, Clone, Default)]
 pub struct AppContexts(pub BTreeMap<ComponentId, AppContext>);
 
-/// Un caractère qui change l'ordre d'affichage : une app pourrait maquiller
-/// ce que l'utilisateur croit envoyer.
-fn bidi(c: char) -> bool {
-    matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+/// Un caractère qui change l'ordre d'affichage, ou invisible : une app
+/// pourrait maquiller ce que l'utilisateur croit envoyer (ou couper une
+/// balise sans que ça se voie). Il est retiré.
+fn hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200B}'..='\u{200F}'
+            | '\u{061C}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
 }
 
-/// Une ligne : sans contrôle ni caractère de sens, espaces réduits, bornée.
-fn line(field: &str, text: &str, max: usize) -> anyhow::Result<Option<String>> {
+/// Une ligne : sans contrôle ni caractère caché, espaces réduits, coupée.
+fn line(text: &str, max: usize) -> Option<String> {
+    let text: String = text
+        .chars()
+        .filter(|c| !hidden(*c))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    anyhow::ensure!(
-        !text.chars().any(|c| c.is_control() || bidi(c)),
-        "{field}: no control or direction character"
-    );
-    anyhow::ensure!(
-        text.chars().count() <= max,
-        "{field}: {max} characters at most"
-    );
-    Ok((!text.is_empty()).then_some(text))
+    let text: String = text.chars().take(max).collect();
+    (!text.is_empty()).then_some(text)
 }
 
 impl AppContext {
@@ -87,24 +104,22 @@ impl AppContext {
         }
         let a: Args =
             serde_json::from_value(args.clone()).map_err(|e| anyhow::anyhow!("context: {e}"))?;
-        let title = a
-            .title
-            .as_deref()
-            .map(|t| line("title", t, MAX_TITLE))
-            .transpose()?
-            .flatten();
-        let path = a
-            .path
-            .as_deref()
-            .map(|p| line("path", p, MAX_PATH))
-            .transpose()?
-            .flatten();
-        if let Some(p) = &path {
-            anyhow::ensure!(
-                p.starts_with("~/") && !p.split('/').any(|s| s == ".."),
-                "path: a file under ~/"
-            );
-        }
+        let title = a.title.as_deref().and_then(|t| line(t, MAX_TITLE));
+        let path = match a.path.as_deref() {
+            Some(p) => {
+                anyhow::ensure!(
+                    p.chars().count() <= MAX_PATH
+                        && !p.chars().any(|c| c.is_control() || hidden(c)),
+                    "path: a file under ~/"
+                );
+                Some(
+                    hubio_tools::HomePath::parse(p)
+                        .map_err(|_| anyhow::anyhow!("path: a file under ~/"))?
+                        .tilde(),
+                )
+            }
+            None => None,
+        };
         // La sélection garde ses lignes ; seuls les caractères de contrôle
         // (hors retour à la ligne et tabulation) et de sens partent.
         let mut truncated = false;
@@ -112,7 +127,7 @@ impl AppContext {
             let clean: String = s
                 .replace("\r\n", "\n")
                 .chars()
-                .filter(|c| (!c.is_control() || *c == '\n' || *c == '\t') && !bidi(*c))
+                .filter(|c| (!c.is_control() || *c == '\n' || *c == '\t') && !hidden(*c))
                 .collect();
             let trimmed = clean.trim();
             if trimmed.chars().count() > MAX_SELECTION {
@@ -143,7 +158,15 @@ impl Core {
     ) -> anyhow::Result<Response> {
         match name {
             "context_set" => {
-                let ctx = AppContext::parse(&args)?;
+                // Une erreur efface l'ancien contexte : jamais celui d'un
+                // autre document à la place de celui qu'on regarde.
+                let ctx = match self.checked_context(app, &args) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        self.app_contexts.0.remove(app);
+                        return Err(e);
+                    }
+                };
                 if ctx.title.is_none() && ctx.path.is_none() && ctx.selection.is_none() {
                     self.app_contexts.0.remove(app);
                 } else {
@@ -157,6 +180,27 @@ impl Core {
             }
             _ => anyhow::bail!("unknown context tool {name}"),
         }
+    }
+
+    /// Le contexte, avec un document que l'app peut lire : elle ne fait pas
+    /// viser à Hubio un fichier hors de ses droits.
+    fn checked_context(&self, app: &ComponentId, args: &Value) -> anyhow::Result<AppContext> {
+        let ctx = AppContext::parse(args)?;
+        if let Some(p) = &ctx.path {
+            let cap = hubio_tools::HomePath::parse(p)
+                .and_then(|h| h.capability("read"))
+                .map_err(|e| anyhow::anyhow!("path: {e}"))?;
+            anyhow::ensure!(
+                self.app_granted(app).iter().any(|d| d.covers(&cap)),
+                "path: {app} can't read {p}"
+            );
+        }
+        Ok(ctx)
+    }
+
+    /// L'app est supprimée ou désactivée : ce qu'elle disait aussi.
+    pub(crate) fn forget_app_context(&mut self, app: &ComponentId) {
+        self.app_contexts.0.remove(app);
     }
 
     /// `app_context`, pour l'interface : ce que l'app dit qu'on regarde, et
@@ -195,7 +239,11 @@ mod tests {
         assert_eq!(c.selection.unwrap().chars().count(), MAX_SELECTION);
         assert!(AppContext::parse(&json!({"path": "/etc/passwd"})).is_err());
         assert!(AppContext::parse(&json!({"path": "~/a/../../etc"})).is_err());
-        assert!(AppContext::parse(&json!({"title": "a\u{202E}b"})).is_err());
+        // Un titre trop long est coupé, les caractères cachés retirés.
+        let c =
+            AppContext::parse(&json!({"title": format!("a\u{200B}b{}", "c".repeat(300))})).unwrap();
+        assert_eq!(c.title.as_deref().unwrap().chars().count(), MAX_TITLE);
+        assert!(c.title.unwrap().starts_with("abc"));
         assert!(AppContext::parse(&json!({"other": 1})).is_err());
     }
 }

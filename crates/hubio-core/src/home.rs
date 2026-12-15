@@ -901,7 +901,10 @@ impl Core {
                 let about = if labels.private || labels.untrusted {
                     "(a private thread)".to_owned()
                 } else {
-                    t.description.chars().take(140).collect::<String>()
+                    crate::app_context::without_viewing(&t.description)
+                        .chars()
+                        .take(140)
+                        .collect::<String>()
                 };
                 json!({
                     "thread": t.id,

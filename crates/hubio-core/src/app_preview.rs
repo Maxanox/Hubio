@@ -243,6 +243,7 @@ impl Core {
 
     /// L'app est supprimée : son aperçu aussi.
     pub(crate) fn forget_app_preview(&mut self, app: &ComponentId) {
+        self.forget_app_context(app);
         if self.app_previews.0.remove(app).is_some()
             && let Err(e) = self.save_app_previews()
         {

@@ -36,12 +36,13 @@ const attr = (v: string) => v.replace(/["<>\n\r]/g, ' ').trim();
 export function baliseContexte(c: ContexteApp): string {
 	const ctx = c.context;
 	if (!ctx) return '';
-	const attrs = [`app="${attr(c.name)}"`];
+	const attrs = [`app="${attr(c.name)}"`, `id="${attr(c.app)}"`];
 	if (ctx.path) attrs.push(`path="${attr(ctx.path)}"`);
 	if (ctx.title) attrs.push(`title="${attr(ctx.title)}"`);
 	if (ctx.truncated) attrs.push('truncated="true"');
-	// Le texte ne peut pas fermer la balise lui-même.
-	const corps = (ctx.selection ?? '').replace(/<\/?Viewing/gi, (m) => m.replace('<', '‹'));
+	// Le texte ne peut ni fermer la balise ni citer un objet (une balise
+	// <File>, <Thread>… venue de l'app n'est pas une référence choisie).
+	const corps = (ctx.selection ?? '').replace(/<(?=\s*\/?\s*(Viewing|Hub|App|Thread|Agent|File|Item)\b)/gi, '‹');
 	return corps ? `<Viewing ${attrs.join(' ')}>\n${corps}\n</Viewing>\n\n` : `<Viewing ${attrs.join(' ')}></Viewing>\n\n`;
 }
 
