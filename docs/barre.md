@@ -81,4 +81,4 @@ quitté son app (`session.modalRecent` tient compte des menus).
 ## Suite
 
 L'onglet Web, sa barre latérale, le site dans Pulse et le mode focus
-(Ctrl+S) sont faits (lot W1, `docs/web.md`) ; suite : lots W3 à W6 (W2 fait : pages gardées).
+(Ctrl+S) sont faits (lot W1, `docs/web.md`) ; suite : lots W4 à W6 (W2 pages gardées, W3 noms et groupes par Hubio).

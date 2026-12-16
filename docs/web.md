@@ -1,4 +1,4 @@
-# L'onglet Web d'un hub (lots W1, W2)
+# L'onglet Web d'un hub (lots W1, W2, W3)
 
 Le Web vit dans les hubs, façon Dia (décision 59, conception validée par
 Maxence le 16 décembre 2026, voir `docs/barre.md` et la décision 58).
@@ -71,6 +71,38 @@ suit, étapes de connexion comprises ; 16 au plus, l'actuel n'est jamais
 évincé). Sans `--web-data`, tout
 reste en mémoire et disparaît à l'arrêt, comme avant.
 
+## Noms et groupes par Hubio (lot W3)
+
+Quand les pages d'un hub changent (une page ouverte, une navigation, un
+nouveau titre), le cœur attend qu'elles se posent (20 s), puis lance un
+passage de Hubio (au plus un toutes les 2 minutes par hub) : l'agent
+`org.hubio.web-pages` (« Hubio (Web pages) »), réduit à deux outils.
+
+- `web_pages_get` : pour chaque page, un numéro, son titre (160 caractères
+  au plus), son adresse **sans la requête ni le fragment** (site et chemin),
+  son nom et qui l'a donné, son groupe ; et les groupes, avec qui les a
+  faits. Rien d'autre : ni le contenu des pages, ni ce qu'on y a tapé.
+- `web_pages_arrange {names, groups}` : des noms courts (48 caractères) et
+  TOUS les groupes de Hubio (2 pages au moins, 8 groupes au plus), qui
+  remplacent les siens.
+
+Garde-fous du cœur : seul cet agent, sur un passage lancé par le cœur, et
+seulement si « Let Hubio name and group my pages » est coché (Settings ›
+Web pages, par défaut) ; un nom donné par l'utilisateur, un groupe qu'il a
+renommé et une page qu'il a sortie d'un groupe (« Ungroup ») ne sont
+jamais touchés ; Pulse le dit (« Hubio grouped 4 pages in Lisbon trip »,
+des nombres et le nom du hub, jamais un texte de l'agent), avec **Undo**
+(`WebPagesRestore`, refusé si Hubio ou l'utilisateur ont changé les pages
+depuis). Le bouton ✦ de la barre latérale lance un passage tout de suite
+(`web_pages_tidy`). Les titres viennent des sites : l'agent les traite comme
+des données, et il ne peut rien faire d'autre que nommer et grouper.
+
+Dans la barre latérale : les pages gardées, puis les groupes (le nom, « by
+Hubio », renommer, défaire le groupe), puis les pages ouvertes. Le crayon
+d'une page la renomme (vide : son titre revient, et Hubio peut la nommer
+de nouveau). Pulse montre le nom de la page, à côté du domaine qui vient
+toujours du moteur.
+
 ## Le mode focus
 
 Ctrl+S (Settings › Shortcuts, action `web_sidebar`) cache la barre latérale :
@@ -98,6 +130,5 @@ l'accueil par `__hubioPointerLeft`, Servo ne donnant pas de `mouseleave`).
 
 ## Suite
 
-W3 titres et groupes
-par Hubio, W4 Hubio voit les pages du hub, W5 coup d'œil → onglet, W6 pages
-sans hub dans l'onglet Web de Home.
+W4 Hubio voit les pages du hub, W5 coup d'œil → onglet, W6 pages sans hub
+dans l'onglet Web de Home.

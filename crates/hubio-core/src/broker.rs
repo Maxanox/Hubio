@@ -1411,6 +1411,7 @@ impl Core {
                 | C_LIST
         ) || hubio_tools::hub::TOOLS.contains(&name)
             || hubio_tools::home::TOOLS.contains(&name)
+            || hubio_tools::pages::TOOLS.contains(&name)
             || hubio_tools::widget::TOOLS.contains(&name)
             || hubio_tools::memory::TOOLS.contains(&name)
             || hubio_tools::os::TOOLS.contains(&name)
@@ -1591,6 +1592,10 @@ impl Core {
                 self.run_memory_tool(&caller, ticket.task, &ticket.op, name, &ticket.arguments)
             }
             hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
+            hubio_tools::pages::GET_TOOL => self.web_pages_get_tool(&caller, ticket.task),
+            hubio_tools::pages::ARRANGE_TOOL => {
+                self.web_pages_arrange_tool(&caller, ticket.task, &ticket.arguments)
+            }
             hubio_tools::widget::CHECK_TOOL => self.widget_check_tool(&ticket.arguments),
             hubio_tools::widget::SAVE_TOOL => self.widget_save_tool(&caller, &ticket.arguments),
             hubio_tools::widget::DELETE_TOOL => self.widget_delete_tool(&caller, &ticket.arguments),
@@ -1735,6 +1740,7 @@ impl Core {
                 && !m.is_orchestrator()
                 // Hubio sur le Home : lancé par le cœur seulement.
                 && m.id.as_str() != crate::home::HOME_AGENT
+                && m.id.as_str() != crate::web_pages::WEB_PAGES_AGENT
                 && self.is_enabled(&m.id)
         })
     }

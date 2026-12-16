@@ -746,6 +746,14 @@ avant le prototype ».
     entre deux démarrages (`--web-data`) ; ce que rien ne garde plus (apps
     Web, pages gardées, pages ouvertes si « Stay signed in » est coché) est
     oublié à la fermeture d'une page et au démarrage. Voir `docs/web.md`.
+61. **Hubio nomme et groupe les pages d'un hub de lui-même.** Comme pour le
+    Home, le cœur lance un agent réduit (`org.hubio.web-pages`, outils
+    `web_pages_get` / `web_pages_arrange`, droit `pages:hub:*` autorisé par
+    le réglage) quand les pages d'un hub ont changé. Il ne voit que les
+    titres et les adresses sans requête ; ses titres ne sont pas étiquetés
+    « non fiables » parce qu'il ne peut que nommer et grouper, que tout se
+    défait et que Pulse n'affiche jamais son texte. Ce que l'utilisateur a
+    nommé ou défait n'est plus touché. Voir `docs/web.md`.
 
 ## Choix faits en posant le squelette
 
