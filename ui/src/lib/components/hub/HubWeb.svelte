@@ -78,7 +78,7 @@
 		);
 		refresh().then(() => {
 			// Back to the Web tab: its page comes back in front.
-			const p = untrack(() => current);
+			const p = untrack(() => current ?? pages[pages.length - 1]);
 			if (p && !p.focused) shell.focus(p.id).catch(() => {});
 			if (!untrack(() => pages.length)) openField(false);
 		});
@@ -100,11 +100,13 @@
 	// The site in Pulse at rest: the page on screen's domain, said by the shell.
 	$effect(() => {
 		const p = current?.web;
+		const site = p?.site ?? p?.host;
 		pulse.site = p
 			? {
-					site: p.site ?? p.host ?? p.pending_host ?? '',
-					title: p.title ?? '',
-					secure: true,
+					// Until a page shows, only the host asked for, and no lock.
+					site: site ?? p.pending_host ?? '…',
+					title: site ? (p.title ?? '') : '',
+					secure: !!site,
 					loading: p.loading,
 					onclick: () => openField(true)
 				}
@@ -143,6 +145,7 @@
 		error = '';
 		// The keyboard goes back to the page.
 		if (current) shell.focus(current.id).catch(() => {});
+		sidebarLeave();
 	}
 
 	async function submit(e: SubmitEvent) {
@@ -162,6 +165,7 @@
 			typing = false;
 			editing = false;
 			text = '';
+			sidebarLeave();
 			await refresh();
 		} catch (err) {
 			error = (err as Error).message;
@@ -241,6 +245,9 @@
 		peek = on;
 	}
 	function sidebarLeave() {
+		// Crossed the edge onto the page: no peek.
+		clearTimeout(enterTimer);
+		enterTimer = undefined;
 		if (!focus || typing) return;
 		clearTimeout(leaveTimer);
 		leaveTimer = setTimeout(() => (peek = false), 250);

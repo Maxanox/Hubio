@@ -434,6 +434,7 @@
 			// The Web tab brings its page back itself (HubWeb), or shows the
 			// home page with its New tab field.
 			lancement = Date.now();
+			if (avant && !untrack(() => webPages).length) await shell.home().catch(() => {});
 		} else if (avant) {
 			await shell.home().catch(() => {});
 		}

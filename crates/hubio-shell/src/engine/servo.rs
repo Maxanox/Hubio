@@ -415,7 +415,18 @@ impl State {
 
     /// Where the home page is drawn over the app in front, in window pixels.
     fn overlay_area(&self) -> Option<Area> {
-        let v = self.views.as_ref()?.overlay()?;
+        let views = self.views.as_ref()?;
+        // Only over a Web page: a strip left by a Web tab that is gone (a
+        // reloaded home page) never covers an app.
+        let shown = self.shown.get()?;
+        if !views
+            .list()
+            .iter()
+            .any(|v| v.id == shown && v.web.is_some())
+        {
+            return None;
+        }
+        let v = views.overlay()?;
         Some(Area::from_css(
             self.scale.get() as f64,
             v.x,
@@ -1233,6 +1244,17 @@ impl State {
                         if let (Target::App(id), Some(views)) = (target, &self.views) {
                             views.note_app_click(id);
                         }
+                        // A click in an app: a field of the home page (the
+                        // Web tab's address) loses its focus, as it would in
+                        // a browser; the home page keeps no stale selection.
+                        if matches!(target, Target::App(_))
+                            && let Some(home) = self.home.borrow().as_ref()
+                        {
+                            home.webview.evaluate_javascript(
+                                "document.activeElement && document.activeElement !== document.body && document.activeElement.blur && document.activeElement.blur()",
+                                |_| {},
+                            );
+                        }
                         MouseButtonAction::Down
                     }
                     ElementState::Released => {
@@ -1578,8 +1600,11 @@ impl WebViewDelegate for ViewDelegate {
                 eprintln!("hubio-shell: the app of view {id} crashed, closed: {reason}");
                 views.close(id);
             }
-            _ => {
+            (_, views) => {
                 eprintln!("hubio-shell: the home screen crashed, reloading: {reason}");
+                if let Some(views) = views {
+                    views.set_overlay(None);
+                }
                 webview.reload();
             }
         }

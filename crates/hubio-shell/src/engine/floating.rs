@@ -481,7 +481,9 @@ pub struct KeptRegion {
 impl KeptRegion {
     pub fn new(gl: &glow::Context) -> Result<Self, String> {
         unsafe {
+            let bound = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
             let texture = new_texture(gl)?;
+            gl.bind_texture(glow::TEXTURE_2D, bound);
             let framebuffer = gl.create_framebuffer()?;
             Ok(Self {
                 framebuffer,
@@ -494,7 +496,10 @@ impl KeptRegion {
     /// Copies the region `r` of the window (GL coordinates) aside.
     pub fn capture(&mut self, gl: &glow::Context, to: Target, r: GlRect) {
         unsafe {
+            let scissor = gl.is_enabled(glow::SCISSOR_TEST);
+            gl.disable(glow::SCISSOR_TEST);
             if self.size != (r.width, r.height) {
+                let bound = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
                 gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
                 gl.tex_image_2d(
                     glow::TEXTURE_2D,
@@ -515,6 +520,18 @@ impl KeptRegion {
                     Some(self.texture),
                     0,
                 );
+                gl.bind_texture(glow::TEXTURE_2D, bound);
+                let complete =
+                    gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
+                gl.bind_framebuffer(glow::FRAMEBUFFER, to.framebuffer);
+                if !complete {
+                    eprintln!("hubio-shell: overlay region: framebuffer incomplete");
+                    self.size = (0, 0);
+                    if scissor {
+                        gl.enable(glow::SCISSOR_TEST);
+                    }
+                    return;
+                }
                 self.size = (r.width, r.height);
             }
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, to.framebuffer);
@@ -532,6 +549,9 @@ impl KeptRegion {
                 glow::NEAREST,
             );
             gl.bind_framebuffer(glow::FRAMEBUFFER, to.framebuffer);
+            if scissor {
+                gl.enable(glow::SCISSOR_TEST);
+            }
         }
     }
 
@@ -541,6 +561,8 @@ impl KeptRegion {
             return;
         }
         unsafe {
+            let scissor = gl.is_enabled(glow::SCISSOR_TEST);
+            gl.disable(glow::SCISSOR_TEST);
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.framebuffer));
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, to.framebuffer);
             gl.blit_framebuffer(
@@ -556,6 +578,9 @@ impl KeptRegion {
                 glow::NEAREST,
             );
             gl.bind_framebuffer(glow::FRAMEBUFFER, to.framebuffer);
+            if scissor {
+                gl.enable(glow::SCISSOR_TEST);
+            }
         }
     }
 }
