@@ -1,24 +1,24 @@
 <script lang="ts">
-	// « Go anywhere » : le menu du logo de Hubio, tout à gauche de la barre
-	// (Ctrl+G, ou Super seul). Les lieux en tuiles, ce qui tourne, où l'on
-	// était, puis le système (Settings, Calm). Taper filtre tout : lieux,
-	// hubs, apps, outils ; rien ne correspond → la recherche de Hubio, avec
-	// ce qu'on a tapé.
+	// "Go anywhere": the Hubio logo's menu, far left of the bar (Ctrl+Shift+
+	// Space, or Super alone). Places as tiles, what is running, where you
+	// were, then the system (Settings, Calm). Typing filters everything:
+	// places, hubs, apps, tools; when nothing matches → Hubio's search, with
+	// what was typed.
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { core, type RecentUse } from '#lib';
 	import { memo } from '#lib/memo.js';
 	import { hubs } from '#lib/hubs.js';
-	import { fil } from '#lib/fil.svelte.js';
+	import { breadcrumb } from '#lib/breadcrumb.svelte.js';
 	import { fenetres } from '#lib/flottantes.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { touche } from '#lib/raccourcis.svelte.js';
 	import { ink } from '#lib/palette.js';
 	import { iconeDuHub } from '../hub/HubIcon.svelte';
-	import ListeMenu, { type Ligne } from './ListeMenu.svelte';
-	import { LIEUX, OUTILS } from './lieux.js';
+	import MenuList, { type MenuRow } from './MenuList.svelte';
+	import { PLACES, TOOLS } from './places.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
@@ -26,24 +26,25 @@
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 
-	let { actuel }: { /** Le lieu où l'on est (id de LIEUX). */ actuel: string } = $props();
+	let { current }: { /** The place you are in (an id from PLACES). */ current: string } = $props();
 
 	let q = $state('');
-	let champ: HTMLInputElement | undefined = $state();
-	let surligne = $state(0);
+	let field: HTMLInputElement | undefined = $state();
+	let highlighted = $state(0);
 	let recents: RecentUse[] = $state([]);
-	let listeHubs = $state(memo.hubs);
+	let hubList = $state(memo.hubs);
 
 	onMount(() => {
 		core.recentUses(8).then((r) => (recents = r), () => {});
-		hubs.list().then((h) => (memo.hubs = listeHubs = h), () => {});
-		// Le champ ne prend le clavier qu'une fois le menu ouvert (360 ms) :
-		// sinon Servo fait défiler la barre pendant qu'il grandit.
-		const t = setTimeout(() => champ?.focus({ preventScroll: true }), 360);
+		hubs.list().then((h) => (memo.hubs = hubList = h), () => {});
+		// The field takes the keyboard only once the menu is open (360 ms):
+		// otherwise Servo scrolls the bar while it grows. Keys typed before
+		// are kept (see `keydown`).
+		const t = setTimeout(() => field?.focus({ preventScroll: true }), 360);
 		return () => clearTimeout(t);
 	});
 
-	function depuis(ms: number): string {
+	function ago(ms: number): string {
 		const m = Math.round((Date.now() - ms) / 60000);
 		if (m < 2) return 'now';
 		if (m < 60) return `${m} min`;
@@ -51,125 +52,125 @@
 		if (h < 24) return `${h} h`;
 		return h < 48 ? 'yesterday' : `${Math.round(h / 24)} days`;
 	}
-	function reste(fin: number): string {
-		const s = Math.max(0, Math.round((fin - Date.now()) / 1000));
+	function left(end: number): string {
+		const s = Math.max(0, Math.round((end - Date.now()) / 1000));
 		const h = Math.floor(s / 3600);
 		const mm = Math.floor((s % 3600) / 60);
 		const ss = String(s % 60).padStart(2, '0');
 		return h ? `${h}:${String(mm).padStart(2, '0')}:${ss} left` : `${mm}:${ss} left`;
 	}
 
-	const nomApp = (id: string) => memo.apps.find((a) => a.id === id)?.name ?? memo.natives.find((a) => a.id === id)?.name ?? id;
-	const hub = (id: string) => listeHubs.find((h) => h.id === id);
+	const appName = (id: string) => memo.apps.find((a) => a.id === id)?.name ?? memo.natives.find((a) => a.id === id)?.name ?? id;
+	const hub = (id: string) => hubList.find((h) => h.id === id);
 
-	/** Ce qui tourne : les apps ouvertes (avec ce que Pulse en dit), et les threads au travail. */
-	const enMarche = $derived.by((): Ligne[] => {
-		const lignes: Ligne[] = [];
-		const vues = fenetres.liste.filter((w) => !w.home && !w.guest);
-		const vus = new Set<string>();
-		for (const w of vues) {
-			const cle = `${w.app_id}|${w.hub ?? ''}|${w.open ?? ''}`;
-			if (vus.has(cle)) continue;
-			vus.add(cle);
-			const vivant = (pulse.vue?.live ?? []).find((e) => e.source.kind === 'app' && String(e.source.id) === w.app_id);
+	/** What is running: open apps (with what Pulse says about them), and threads at work. */
+	const running = $derived.by((): MenuRow[] => {
+		const rows: MenuRow[] = [];
+		const views = fenetres.liste.filter((w) => !w.home && !w.guest);
+		const seen = new Set<string>();
+		for (const w of views) {
+			const key = `${w.app_id}|${w.hub ?? ''}|${w.open ?? ''}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			const live = (pulse.vue?.live ?? []).find((e) => e.source.kind === 'app' && String(e.source.id) === w.app_id);
 			const h = w.hub ? hub(w.hub) : undefined;
-			lignes.push({
+			rows.push({
 				id: `w:${w.id}`,
-				libelle: h ? `${h.name} › ${nomApp(w.app_id)}` : nomApp(w.app_id),
-				icone: AppWindowIcon,
-				vivant: vivant?.ends_at ? reste(vivant.ends_at) : vivant?.playing ? 'playing' : undefined,
-				droite: w.floating ? 'floating' : vivant ? undefined : 'open'
+				label: h ? `${h.name} › ${appName(w.app_id)}` : appName(w.app_id),
+				icon: AppWindowIcon,
+				live: live?.ends_at ? left(live.ends_at) : live?.playing ? 'playing' : undefined,
+				right: w.floating ? 'floating' : live ? undefined : 'open'
 			});
 		}
 		const n = session.enCours.length;
-		if (n) lignes.push({ id: 'threads', libelle: n === 1 ? '1 thread at work' : `${n} threads at work`, icone: BotIcon, vivant: 'working' });
-		if (lignes.length) lignes[0].groupe = 'Running';
-		return lignes;
+		if (n) rows.push({ id: 'threads', label: n === 1 ? '1 thread at work' : `${n} threads at work`, icon: BotIcon, live: 'working' });
+		if (rows.length) rows[0].group = 'Running';
+		return rows;
 	});
 
-	/** Où l'on était (le cœur garde ce qu'on ouvre, page Home). */
-	const recentes = $derived.by((): Ligne[] => {
-		const lignes: Ligne[] = [];
+	/** Where you were (the core keeps what you open, Home page). */
+	const recent = $derived.by((): MenuRow[] => {
+		const rows: MenuRow[] = [];
 		for (const r of recents) {
 			if (r.kind === 'hub') {
 				const h = hub(r.id);
 				if (!h) continue;
 				const i = iconeDuHub(h.id, h.name);
-				lignes.push({ id: `h:${h.id}`, libelle: h.name, icone: i.icone, couleur: i.couleur, droite: depuis(r.at_ms) });
+				rows.push({ id: `h:${h.id}`, label: h.name, icon: i.icone, color: i.couleur, right: ago(r.at_ms) });
 			} else if (r.kind === 'app') {
 				if (!memo.apps.some((a) => a.id === r.id)) continue;
-				lignes.push({ id: `a:${r.id}`, libelle: nomApp(r.id), icone: AppWindowIcon, droite: depuis(r.at_ms) });
+				rows.push({ id: `a:${r.id}`, label: appName(r.id), icon: AppWindowIcon, right: ago(r.at_ms) });
 			} else if (r.kind === 'tool') {
-				const o = OUTILS.find((x) => x.id === r.id);
-				if (o) lignes.push({ id: `o:${o.id}`, libelle: o.libelle, icone: o.icone, droite: depuis(r.at_ms) });
+				const t = TOOLS.find((x) => x.id === r.id);
+				if (t) rows.push({ id: `o:${t.id}`, label: t.label, icon: t.icon, right: ago(r.at_ms) });
 			}
-			if (lignes.length >= 5) break;
+			if (rows.length >= 5) break;
 		}
-		if (lignes.length) lignes[0].groupe = 'Recent';
-		return lignes;
+		if (rows.length) rows[0].group = 'Recent';
+		return rows;
 	});
 
-	/** Tout ce qu'on peut rejoindre, pour le filtre. */
-	const tout = $derived.by((): Ligne[] => [
-		...LIEUX.map((l) => ({ id: `p:${l.id}`, libelle: l.libelle, icone: l.icone, droite: 'place' })),
-		...listeHubs
+	/** Everything you can reach, for the filter. */
+	const everything = $derived.by((): MenuRow[] => [
+		...PLACES.map((p) => ({ id: `p:${p.id}`, label: p.label, icon: p.icon, right: 'place' })),
+		...hubList
 			.filter((h) => !h.archived)
 			.map((h) => {
 				const i = iconeDuHub(h.id, h.name);
-				return { id: `h:${h.id}`, libelle: h.name, icone: i.icone, couleur: i.couleur, droite: 'hub' };
+				return { id: `h:${h.id}`, label: h.name, icon: i.icone, color: i.couleur, right: 'hub' };
 			}),
-		...(fil.hub?.onglets ?? []).slice(1).map((o) => ({
-			id: `t:${o.cle}`,
-			libelle: `${fil.hub?.nom} › ${o.libelle}`,
-			icone: LayersIcon,
-			droite: 'tab'
+		...(breadcrumb.hub?.tabs ?? []).slice(1).map((t) => ({
+			id: `t:${t.key}`,
+			label: `${breadcrumb.hub?.name} › ${t.label}`,
+			icon: LayersIcon,
+			right: 'tab'
 		})),
-		...memo.apps.map((a) => ({ id: `a:${a.id}`, libelle: a.name, icone: AppWindowIcon, droite: 'app' })),
-		...OUTILS.map((o) => ({ id: `o:${o.id}`, libelle: o.libelle, icone: o.icone, droite: 'tool' }))
+		...memo.apps.map((a) => ({ id: `a:${a.id}`, label: a.name, icon: AppWindowIcon, right: 'app' })),
+		...TOOLS.map((t) => ({ id: `o:${t.id}`, label: t.label, icon: t.icon, right: 'tool' }))
 	]);
 
-	const trouves = $derived.by((): Ligne[] => {
+	const matches = $derived.by((): MenuRow[] => {
 		const t = q.trim().toLowerCase();
 		if (!t) return [];
-		const r = tout.filter((l) => l.libelle.toLowerCase().includes(t)).slice(0, 7);
-		// Rien ici : Hubio cherche partout (ou répond), avec ce qu'on a tapé.
-		r.push({ id: 'ask', libelle: `Search everywhere or ask Hubio: “${q.trim()}”`, icone: SearchIcon, touche: 'Tab', groupe: r.length ? undefined : 'Nothing here' });
+		const r = everything.filter((l) => l.label.toLowerCase().includes(t)).slice(0, 7);
+		// Nothing here: Hubio searches everywhere (or answers), with what was typed.
+		r.push({ id: 'ask', label: `Search everywhere or ask Hubio: “${q.trim()}”`, icon: SearchIcon, key: 'Tab', group: r.length ? undefined : 'Nothing here' });
 		return r;
 	});
 
-	const lignes = $derived(q.trim() ? trouves : [...enMarche, ...recentes]);
+	const rows = $derived(q.trim() ? matches : [...running, ...recent]);
 	$effect(() => {
 		void q;
-		surligne = 0;
+		highlighted = 0;
 	});
 
-	function aller(id: string) {
-		const [k, ...reste] = id.split(':');
-		const v = reste.join(':');
+	function go(id: string) {
+		const [k, ...rest] = id.split(':');
+		const v = rest.join(':');
 		if (k === 'ask') {
-			const texte = q.trim();
-			session.appTransmise = fil.fermer(false);
-			session.texteDemande = texte;
+			const text = q.trim();
+			session.appTransmise = breadcrumb.close(false);
+			session.pendingAskText = text;
 			session.ouvrirModal('search');
 			return;
 		}
 		if (k === 'threads') {
-			session.appTransmise = fil.fermer(false);
+			session.appTransmise = breadcrumb.close(false);
 			session.ouvrirThread();
 			return;
 		}
 		if (k === 't') {
-			fil.fermer(v === fil.hub?.onglet);
-			if (v !== fil.hub?.onglet) fil.hub?.choisir(v);
+			breadcrumb.close(v === breadcrumb.hub?.tab);
+			if (v !== breadcrumb.hub?.tab) breadcrumb.hub?.choose(v);
 			return;
 		}
 		if (k === 'o' && v === 'settings') {
-			session.appTransmise = fil.fermer(false);
+			session.appTransmise = breadcrumb.close(false);
 			session.ouvrirReglages();
 			return;
 		}
-		// Aller là où l'on est déjà : l'app cachée revient, rien d'autre.
-		const cible =
+		// Going where you already are: the hidden app comes back, nothing else.
+		const target =
 			k === 'h' ? `${resolve('/hub')}?id=${encodeURIComponent(v)}`
 			: k === 'a' ? `${resolve('/app')}?id=${encodeURIComponent(v)}`
 			: k === 'w' ? (() => {
@@ -177,90 +178,82 @@
 					return w?.hub ? `${resolve('/hub')}?id=${encodeURIComponent(w.hub)}` : w ? `${resolve('/app')}?id=${encodeURIComponent(w.app_id)}` : null;
 				})()
 			: null;
-		if (cible && (location.hash === cible || location.hash.startsWith(cible + '&'))) {
-			fil.fermer();
+		if (target && (location.hash === target || location.hash.startsWith(target + '&'))) {
+			breadcrumb.close();
 			return;
 		}
-		fil.fermer(false);
-		if (k === 'p') goto(resolve(LIEUX.find((l) => l.id === v)?.route ?? '/'));
-		else if (k === 'h') goto(`${resolve('/hub')}?id=${encodeURIComponent(v)}`);
-		else if (k === 'a') goto(`${resolve('/app')}?id=${encodeURIComponent(v)}`);
+		breadcrumb.close(false);
+		if (target) goto(target);
+		else if (k === 'p') goto(resolve(PLACES.find((p) => p.id === v)?.route ?? '/'));
 		else if (k === 'o') {
-			const o = OUTILS.find((x) => x.id === v);
-			if (o?.id === 'settings') session.ouvrirReglages();
-			else if (o?.route) goto(resolve(o.route));
-		} else if (k === 'w') {
-			const w = fenetres.liste.find((x) => String(x.id) === v);
-			if (!w) return;
-			if (w.hub) goto(`${resolve('/hub')}?id=${encodeURIComponent(w.hub)}`);
-			else goto(`${resolve('/app')}?id=${encodeURIComponent(w.app_id)}`);
+			const t = TOOLS.find((x) => x.id === v);
+			if (t?.route) goto(resolve(t.route));
 		}
 	}
 
-	function systeme(quoi: 'settings' | 'calm') {
-		const cachee = fil.fermer(quoi === 'calm');
-		if (quoi === 'settings') {
-			session.appTransmise = cachee;
+	function system(what: 'settings' | 'calm') {
+		const hidden = breadcrumb.close(what === 'calm');
+		if (what === 'settings') {
+			session.appTransmise = hidden;
 			session.ouvrirReglages();
-		}
-		else pulse.calm(!pulse.calme);
+		} else pulse.calm(!pulse.calme);
 	}
 
-	function clavier(e: KeyboardEvent) {
-		if (fil.menu !== -1) return;
-		// Tapé avant que le champ ait le clavier (360 ms) : rien ne se perd.
-		if (champ && document.activeElement !== champ && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+	function keydown(e: KeyboardEvent) {
+		if (breadcrumb.menu !== -1) return;
+		// Typed before the field has the keyboard (360 ms): nothing is lost.
+		if (field && document.activeElement !== field && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
 			e.preventDefault();
 			q += e.key;
 			return;
 		}
 		if (e.key === 'Escape') {
 			e.preventDefault();
-			fil.fermer();
+			breadcrumb.close();
 		} else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
 			e.preventDefault();
-			const n = lignes.length;
-			if (n) surligne = (surligne + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+			const n = rows.length;
+			if (n) highlighted = (highlighted + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
 		} else if (e.key === 'Enter') {
 			e.preventDefault();
-			const l = lignes[surligne];
-			if (l) aller(l.id);
+			const r = rows[highlighted];
+			if (r) go(r.id);
 		} else if (e.key === 'Tab' && q.trim()) {
 			e.preventDefault();
-			aller('ask');
+			go('ask');
 		}
 	}
 </script>
 
-<svelte:window onkeydown={clavier} />
+<svelte:window onkeydown={keydown} />
 
 <div class="go">
-	<label class="cherche">
-		<SearchIcon class="size-3.5" color={ink.faint} data-n="go-cherche" />
-		<input bind:this={champ} bind:value={q} placeholder="Go anywhere…" aria-label="Go anywhere" autocomplete="off" spellcheck="false" />
+	<label class="search">
+		<SearchIcon class="size-3.5" color={ink.faint} data-n="go-search" />
+		<input bind:this={field} bind:value={q} placeholder="Go anywhere…" aria-label="Go anywhere" autocomplete="off" spellcheck="false" />
 		{#if touche('anywhere')}<span class="hb-kbd">{touche('anywhere')}</span>{/if}
 	</label>
 	{#if !q.trim()}
-		<div class="tuiles">
-			{#each LIEUX as l, i (l.id)}
-				{@const Icone = l.icone}
-				<button class={['tuile', l.id === actuel && 'actuel']} style:animation-delay="{110 + 28 * i}ms" onclick={() => aller(`p:${l.id}`)}>
-					<span class="ic"><Icone class="size-4" color={l.id === actuel ? ink.text : ink.muted} data-n="go-t-{i}" /></span>
-					{l.libelle}
+		<div class="tiles">
+			{#each PLACES as p, i (p.id)}
+				{@const Icon = p.icon}
+				<button class={['tile', p.id === current && 'current']} style:animation-delay="{110 + 28 * i}ms" onclick={() => go(`p:${p.id}`)}>
+					<span class="ic"><Icon class="size-4" color={p.id === current ? ink.text : ink.muted} data-n="go-t-{i}" /></span>
+					{p.label}
 				</button>
 			{/each}
 		</div>
 	{/if}
-	<div class="lignes">
-		<ListeMenu {lignes} {surligne} retard={q.trim() ? 0 : 160} onchoose={(l) => aller(l.id)} onhover={(i) => (surligne = i)} />
+	<div class="rows">
+		<MenuList {rows} {highlighted} delay={q.trim() ? 0 : 160} onchoose={(r) => go(r.id)} onhover={(i) => (highlighted = i)} />
 	</div>
-	<div class="pied">
-		<button style:animation-delay="300ms" onclick={() => systeme('settings')}>
-			<SettingsIcon class="size-3.5" color={ink.muted} data-n="go-p-1" /> Settings
+	<div class="foot">
+		<button style:animation-delay="300ms" onclick={() => system('settings')}>
+			<SettingsIcon class="size-3.5" color={ink.muted} data-n="go-f-1" /> Settings
 			{#if touche('settings')}<span class="hb-kbd">{touche('settings')}</span>{/if}
 		</button>
-		<button style:animation-delay="328ms" class={[pulse.calme && 'on']} onclick={() => systeme('calm')}>
-			<MoonIcon class="size-3.5" color={pulse.calme ? ink.accent : ink.muted} data-n="go-p-2" /> {pulse.calme ? 'Calm is on' : 'Calm'}
+		<button style:animation-delay="328ms" class={[pulse.calme && 'on']} onclick={() => system('calm')}>
+			<MoonIcon class="size-3.5" color={pulse.calme ? ink.accent : ink.muted} data-n="go-f-2" /> {pulse.calme ? 'Calm is on' : 'Calm'}
 		</button>
 	</div>
 </div>
@@ -269,7 +262,7 @@
 	.go {
 		width: 27.5rem;
 	}
-	.cherche {
+	.search {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -279,7 +272,7 @@
 		border-radius: 0.5625rem;
 		background: var(--hb-surface);
 	}
-	.cherche input {
+	.search input {
 		flex: 1;
 		min-width: 0;
 		border: 0;
@@ -289,13 +282,13 @@
 		font: inherit;
 		font-size: var(--hb-text-sm);
 	}
-	.tuiles {
+	.tiles {
 		display: grid;
 		grid-template-columns: repeat(5, 1fr);
 		gap: 0.375rem;
 		padding: 0.25rem 0.25rem 0.375rem;
 	}
-	.tuile {
+	.tile {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -308,17 +301,17 @@
 		font: inherit;
 		font-size: var(--hb-text-xs);
 		cursor: pointer;
-		animation: tuile-entre var(--hb-motion-1) var(--hb-ease-out) both;
+		animation: tile-in var(--hb-motion-1) var(--hb-ease-out) both;
 	}
-	.tuile:hover {
+	.tile:hover {
 		background: var(--hb-surface-hover);
 		color: var(--hb-text);
 	}
-	.tuile.actuel {
+	.tile.current {
 		background: var(--hb-surface);
 		color: var(--hb-text);
 	}
-	.tuile .ic {
+	.tile .ic {
 		display: grid;
 		place-items: center;
 		width: 1.875rem;
@@ -326,18 +319,18 @@
 		border-radius: 0.5625rem;
 		background: var(--hb-surface-hover);
 	}
-	.lignes {
+	.rows {
 		max-height: 22rem;
 		overflow: hidden;
 	}
-	.pied {
+	.foot {
 		display: flex;
 		gap: 0.25rem;
 		margin-top: 0.375rem;
 		padding: 0.375rem 0.125rem 0;
 		border-top: 1px solid var(--hb-line-strong);
 	}
-	.pied button {
+	.foot button {
 		flex: 1;
 		display: flex;
 		align-items: center;
@@ -351,16 +344,16 @@
 		font: inherit;
 		font-size: var(--hb-text-xs);
 		cursor: pointer;
-		animation: tuile-entre var(--hb-motion-1) var(--hb-ease-out) both;
+		animation: tile-in var(--hb-motion-1) var(--hb-ease-out) both;
 	}
-	.pied button:hover {
+	.foot button:hover {
 		background: var(--hb-surface-hover);
 		color: var(--hb-text);
 	}
-	.pied button.on {
+	.foot button.on {
 		color: var(--hb-accent);
 	}
-	@keyframes tuile-entre {
+	@keyframes tile-in {
 		from {
 			opacity: 0;
 			transform: translateY(4px);
@@ -370,8 +363,8 @@
 			transform: none;
 		}
 	}
-	:global(html.hb-reduce-motion) .tuile,
-	:global(html.hb-reduce-motion) .pied button {
+	:global(html.hb-reduce-motion) .tile,
+	:global(html.hb-reduce-motion) .foot button {
 		animation-duration: 1ms;
 		animation-delay: 0ms !important;
 	}
