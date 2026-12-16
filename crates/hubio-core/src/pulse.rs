@@ -1242,7 +1242,6 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
     let a = p.arguments.as_ref().unwrap_or(&empty);
     let s = |k: &str| a[k].as_str().unwrap_or_default();
     let name = |k: &str| d(file_name(s(k)), 40);
-    let some = |k: &str| !s(k).is_empty();
     let some = |k: &str| a[k].as_str().is_some_and(|v| !v.is_empty());
     // La ligne dit tout l'effet : Allow peut se donner sur place.
     let whole = match p.tool.as_deref() {
