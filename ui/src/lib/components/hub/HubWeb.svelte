@@ -43,10 +43,13 @@
 	let {
 		hubId,
 		hubName,
+		askedPage = null,
 		stage = $bindable()
 	}: {
 		hubId: string;
 		hubName: string;
+		/** A page asked for by the address (&page=, a page Hubio cited). */
+		askedPage?: string | null;
 		/** Where the page on screen is drawn (the parent declares it to the shell). */
 		stage?: HTMLElement;
 	} = $props();
@@ -191,8 +194,13 @@
 		Promise.all([refresh(), loadRecords()]).then(() => {
 			// Back to the Web tab: its page comes back in front; after a
 			// restart, the page used last wakes up.
+			loaded = true;
+			const asked = untrack(() => askedPage && records.find((r) => r.id === askedPage));
 			const p = untrack(() => current ?? views[views.length - 1]);
-			if (p) {
+			if (asked) {
+				shownAsked = askedPage;
+				wake(asked);
+			} else if (p) {
 				if (!p.focused) shell.focus(p.id).catch(() => {});
 			} else {
 				const r = untrack(() => [...records].sort((a, b) => b.used_ms - a.used_ms)[0]);
@@ -215,6 +223,21 @@
 
 	$effect(() => {
 		if (front) lastPage[hubId] = front.id;
+	});
+
+	// Another page asked for while the tab is open (a page Hubio cited).
+	let loaded = false;
+	let shownAsked: string | null = null;
+	$effect(() => {
+		const asked = askedPage;
+		if (!asked || asked === shownAsked) return;
+		untrack(() => {
+			if (!loaded) return;
+			const r = records.find((x) => x.id === asked);
+			if (!r) return;
+			shownAsked = asked;
+			wake(r);
+		});
 	});
 
 	// Asked from the tab menu ("New Web page"): the field, ready to type.

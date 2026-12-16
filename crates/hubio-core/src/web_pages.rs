@@ -174,7 +174,28 @@ pub struct WebPages {
     /// Closed pages, the most recent first.
     #[serde(default)]
     pub closed: Vec<WebPageRecord>,
+    /// What open pages showed when the user last opened Hubio over them
+    /// (lot W4): in memory only, never written.
+    #[serde(skip)]
+    pub texts: BTreeMap<String, PageText>,
 }
+
+/// What a page showed, read by the shell when the user opened Hubio over
+/// it. Text from the site: Hubio reads it as untrusted (`os_open`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageText {
+    pub url: String,
+    pub text: String,
+    pub selection: String,
+    pub truncated: bool,
+    pub at_ms: u64,
+}
+
+/// Longest text and selection kept for a page.
+pub const PAGE_TEXT_MAX: usize = 20_000;
+pub const PAGE_SELECTION_MAX: usize = 8_000;
+/// A page's text is given to Hubio this long after it was read.
+const PAGE_TEXT_FRESH_MS: u64 = 30 * 60_000;
 
 impl WebPages {
     /// Archives the open pages not used since `archive_after_hours`.
@@ -261,7 +282,9 @@ impl Core {
         self.web_pages_path = Some(path);
     }
 
-    fn save_web_pages(&self) -> anyhow::Result<()> {
+    fn save_web_pages(&mut self) -> anyhow::Result<()> {
+        // Pages are in the catalog (os_search, os_open: lot W4).
+        self.index.catalog.dirty = true;
         let Some(path) = &self.web_pages_path else {
             return Ok(());
         };
@@ -431,6 +454,7 @@ impl Core {
                 .ok_or_else(|| anyhow::anyhow!("no page {id}"));
         };
         let mut page = self.web_pages.open.remove(index);
+        self.web_pages.texts.remove(&page.id);
         page.closed_ms = Some(now_ms());
         page.archived = false;
         let result = page_json(&page);
@@ -598,6 +622,96 @@ const MAX_RUNS_PER_DAY: u32 = 12;
 const HOLD_AFTER_UNDO_MS: u64 = 12 * 3_600_000;
 
 impl Core {
+    // ---- What Hubio sees of a page (lot W4) ----
+
+    /// The shell read what the page `id` shows (the user opened Hubio over
+    /// it): kept in memory, for `os_open` on that page.
+    pub fn web_page_text_set(
+        &mut self,
+        id: &str,
+        url: &str,
+        text: &str,
+        selection: &str,
+        truncated: bool,
+    ) -> anyhow::Result<Value> {
+        let page = self
+            .web_pages
+            .open
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| anyhow::anyhow!("no open page {id}"))?;
+        // The page went elsewhere since: what it showed is not this page.
+        anyhow::ensure!(
+            site_and_path(&page.url) == site_and_path(url),
+            "the page is no longer at this address"
+        );
+        let cut = |t: &str, max: usize| -> (String, bool) {
+            (t.chars().take(max).collect(), t.chars().count() > max)
+        };
+        let (text, t1) = cut(text, PAGE_TEXT_MAX);
+        let (selection, t2) = cut(selection, PAGE_SELECTION_MAX);
+        let name = page.name.clone();
+        self.web_pages.texts.insert(
+            id.to_owned(),
+            PageText {
+                url: page.url.clone(),
+                text,
+                selection,
+                truncated: truncated || t1 || t2,
+                at_ms: now_ms(),
+            },
+        );
+        Ok(json!({"ok": true, "page": format!("page:{id}"), "name": name}))
+    }
+
+    /// What `os_open` gives of a page: its name, title, address (no query),
+    /// group, and what it showed if the user opened Hubio over it lately.
+    pub(crate) fn page_for_agent(&self, id: &str) -> anyhow::Result<Value> {
+        let p = self
+            .web_pages
+            .open
+            .iter()
+            .chain(&self.web_pages.closed)
+            .find(|p| p.id == id)
+            .ok_or_else(|| anyhow::anyhow!("page:{id} is gone"))?;
+        let group = p
+            .group
+            .as_ref()
+            .and_then(|g| self.web_pages.groups.iter().find(|x| x.id == *g))
+            .map(|g| g.name.clone());
+        let mut out = json!({
+            "name": if p.name.is_empty() { Value::Null } else { json!(p.name) },
+            "title": p.title.chars().take(300).collect::<String>(),
+            "address": format!("https://{}", address_for_agent(&p.url)),
+            "group": group,
+            "kept": p.kept,
+            "open": p.closed_ms.is_none(),
+        });
+        let fresh =
+            self.web_pages.texts.get(id).filter(|t| {
+                t.url == p.url && now_ms().saturating_sub(t.at_ms) < PAGE_TEXT_FRESH_MS
+            });
+        match fresh {
+            Some(t) => {
+                if !t.selection.is_empty() {
+                    out["selection"] = json!(t.selection);
+                }
+                out["shown"] = json!(t.text);
+                if t.truncated {
+                    out["truncated"] = json!(true);
+                }
+            }
+            None => {
+                out["shown"] = Value::Null;
+                out["how_to_read"] = json!(
+                    "Its text is not here: the user has not opened you over this page lately. \
+                     web_read on its address reads the public page (not what the user sees signed in)."
+                );
+            }
+        }
+        Ok(out)
+    }
+
     // ---- What the user changes by hand ----
 
     /// Renames a page (`""`: back to its own title, and Hubio may name it

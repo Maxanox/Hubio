@@ -746,6 +746,14 @@ avant le prototype ».
     entre deux démarrages (`--web-data`) ; ce que rien ne garde plus (apps
     Web, pages gardées, pages ouvertes si « Stay signed in » est coché) est
     oublié à la fermeture d'une page et au démarrage. Voir `docs/web.md`.
+63. **Hubio lit une page sur demande, par une référence.** Ouvert par-dessus
+    une page de l'onglet Web, le modal joint `<Viewing app="Web" page=…>`
+    sans texte ; le shell a lu la page (sélection, texte visible) et le cœur
+    la garde en mémoire seulement. Hubio la lit avec `os_open`, comme une
+    chose non fiable : les règles de Settings › Safety s'appliquent, et
+    aucun texte du site n'entre dans la demande de l'utilisateur. Les pages
+    ouvertes sont dans le catalogue (`page`). Voir `docs/web.md`.
+
 62. **Hubio nomme et groupe les pages d'un hub de lui-même.** Comme pour le
     Home, le cœur lance un agent réduit (`org.hubio.web-pages`, outils
     `web_pages_get` / `web_pages_arrange`, droit `pages:hub:*` autorisé par

@@ -1,4 +1,4 @@
-# L'onglet Web d'un hub (lots W1, W2, W3)
+# L'onglet Web d'un hub (lots W1 à W4)
 
 Le Web vit dans les hubs, façon Dia (décision 59, conception validée par
 Maxence le 16 décembre 2026, voir `docs/barre.md` et la décision 58).
@@ -114,6 +114,35 @@ d'une page la renomme (vide : son titre revient, et Hubio peut la nommer
 de nouveau). Pulse montre le nom de la page, à côté du domaine qui vient
 toujours du moteur.
 
+## Hubio voit les pages du hub (lot W4)
+
+Pas de panneau : Hubio reste dans son modal. Ouvert par-dessus une page de
+l'onglet Web (Ctrl+J, Ctrl+Space), le modal montre une pastille « nom de la
+page · site » ; un clic la retire.
+
+- **Ce que voit le shell** : à l'ouverture, l'accueil demande au shell de
+  lire la page (`page_read?id=`, puis `page_text?id=` jusqu'à la réponse) ;
+  le moteur exécute un script dans la page (`READ_PAGE_SCRIPT` : sélection
+  et `innerText`, 8 000 et 20 000 caractères au plus) et l'accueil le
+  confie au cœur (`web_page_text_set`), qui le garde **en mémoire
+  seulement**, 30 minutes, tant que la page reste à la même adresse (site
+  et chemin) ; fermer la page l'efface.
+- **Ce que reçoit Hubio** : la demande ne porte qu'une référence,
+  `<Viewing app="Web" page="page:p3" site="lisboacard.org"></Viewing>`,
+  jamais le texte ni le titre du site. Hubio appelle `os_open` sur la page :
+  son nom, son titre, son adresse sans requête, son groupe, et ce qu'elle
+  montrait (`shown`, `selection`). Une page sur laquelle on ne l'a pas
+  ouvert n'a pas de texte : `web_read` lit la page publique.
+- **Les autres pages** : chaque page ouverte est une chose du catalogue
+  (`page:<id>`, genre `page`, lien `has_page` depuis son hub) :
+  `os_open` sur le hub les liste, `os_search` les trouve. Elles sont **non
+  fiables** (titres des sites, noms tirés de ces titres) : un agent n'en voit
+  que l'identifiant, et les ouvrir donne l'étiquette « non fiable » à la
+  tâche, avec ce que Settings › Safety en dit (`untrusted.hubio_read`).
+- **Citer une page** : `<Item id="…"/>` devient une pastille (globe + nom) qui
+  ouvre la page dans l'onglet Web de son hub (`#/hub?id=…&tab=web&page=p3`)
+  et ferme le modal.
+
 ## Le mode focus
 
 Ctrl+S (Settings › Shortcuts, action `web_sidebar`) cache la barre latérale :
@@ -141,5 +170,4 @@ l'accueil par `__hubioPointerLeft`, Servo ne donnant pas de `mouseleave`).
 
 ## Suite
 
-W4 Hubio voit les pages du hub, W5 coup d'œil → onglet, W6 pages sans hub
-dans l'onglet Web de Home.
+W5 coup d'œil → onglet, W6 pages sans hub dans l'onglet Web de Home.

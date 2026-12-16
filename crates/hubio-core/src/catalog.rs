@@ -45,10 +45,11 @@ const MAX_NOTES: usize = 5000;
 const MAX_TITLE: usize = 200;
 
 /// Les genres du catalogue.
-pub const KINDS: [&str; 8] = [
+pub const KINDS: [&str; 9] = [
     "hub", "app", "agent", "service", "thread", "file", "note",
     // Ce qu'une app donne à chercher (`app_index.rs`).
-    "item",
+    "item", // The Web pages of the hubs' Web tabs (lot W4).
+    "page",
 ];
 
 /// Une chose de l'OS, telle que le catalogue la garde.
@@ -808,6 +809,49 @@ impl Core {
                     by: n.added_by.clone(),
                 });
                 put(&mut items, item);
+            }
+        }
+
+        // The open Web pages of the hubs (and of Home, without a hub). Their
+        // titles come from the sites, and Hubio's names from those titles:
+        // untrusted.
+        for p in &self.web_pages.open {
+            let reference = format!("page:{}", p.id);
+            let group = p
+                .group
+                .as_ref()
+                .and_then(|g| self.web_pages.groups.iter().find(|x| x.id == *g))
+                .map(|g| g.name.clone())
+                .unwrap_or_default();
+            let site = p.sites.last().cloned().unwrap_or_default();
+            put(
+                &mut items,
+                Item {
+                    reference: reference.clone(),
+                    kind: "page",
+                    title: clip(
+                        if p.name.is_empty() { &p.title } else { &p.name },
+                        MAX_TITLE,
+                    ),
+                    detail: clip(&format!("{site} {} {group}", p.title), 600),
+                    author: "user".into(),
+                    origin: "user",
+                    untrusted: true,
+                    scope: p.hub.clone(),
+                    created_ms: p.opened_ms,
+                    updated_ms: p.used_ms,
+                    used_ms: p.used_ms,
+                    ..Item::default()
+                },
+            );
+            if !p.hub.is_empty() {
+                links.push(Link {
+                    src: format!("hub:{}", p.hub),
+                    rel: "has_page",
+                    dst: reference,
+                    ts: p.opened_ms,
+                    by: "user".into(),
+                });
             }
         }
 

@@ -160,6 +160,9 @@ pub struct ContentBox {
 pub enum ViewCommand {
     /// Forget the Web sites nothing keeps any more (see `web_sweep`).
     SweepSites,
+    /// Read what a Web page shows (its text and the selection) for Hubio,
+    /// when the user opens Hubio over it (`page_read`).
+    ReadPage(u64),
     /// Créer la WebView de cette app (cachée tant qu'elle n'est pas au
     /// premier plan). Une app qui sait flotter a son propre tampon.
     Open(Box<AppView>),
@@ -347,6 +350,9 @@ struct ViewsState {
     overlay: Option<Viewport>,
     /// Le dernier clic de l'utilisateur dans une app (sa vue, quand).
     app_click: Option<(u64, std::time::Instant)>,
+    /// What Web pages showed when last read (`page_read`), by view, until
+    /// the home page takes it (`page_text`).
+    page_reads: Vec<(u64, Value)>,
 }
 
 type Waker = Box<dyn Fn() + Send + Sync>;
@@ -735,6 +741,33 @@ impl Views {
     }
 
     /// Asks the engine to forget the Web sites nothing keeps any more.
+    /// Asks the engine to read what the Web page `id` shows. False if
+    /// `id` is not a Web page of a hub's Web tab.
+    pub fn read_page(&self, id: u64) -> bool {
+        self.change(|s| {
+            s.page_reads.retain(|(v, _)| *v != id);
+            let page = s.open.iter().any(|v| v.id == id && v.web.is_some());
+            if page {
+                s.commands.push_back(ViewCommand::ReadPage(id));
+            }
+            page
+        })
+    }
+
+    /// The engine read the page `id` (see [`page_text_from`]).
+    pub fn page_was_read(&self, id: u64, text: Value) {
+        let mut s = self.state.lock().expect("verrou des vues");
+        s.page_reads.retain(|(v, _)| *v != id);
+        s.page_reads.push((id, text));
+    }
+
+    /// What the page `id` showed, once the engine has read it.
+    pub fn take_page_text(&self, id: u64) -> Option<Value> {
+        let mut s = self.state.lock().expect("verrou des vues");
+        let i = s.page_reads.iter().position(|(v, _)| *v == id)?;
+        Some(s.page_reads.remove(i).1)
+    }
+
     pub fn request_sweep(&self) {
         self.change(|s| s.commands.push_back(ViewCommand::SweepSites));
     }
@@ -1283,6 +1316,37 @@ fn battery(dir: &Path) -> Option<Battery> {
             charging: matches!(status.trim(), "Charging" | "Full"),
         })
     })
+}
+
+/// Longest page text kept for Hubio, and longest selection.
+pub const PAGE_TEXT_MAX: usize = 20_000;
+pub const PAGE_SELECTION_MAX: usize = 8_000;
+
+/// The script that reads what a Web page shows: its selection and its
+/// visible text, as JSON. The page can lie (it runs in the page's world):
+/// what it gives is data from the site, never trusted.
+pub const READ_PAGE_SCRIPT: &str = "(function(){try{var s=String(window.getSelection?window.getSelection():'');\
+var b=document.body?document.body.innerText:'';\
+return JSON.stringify({selection:s.slice(0,8001),text:String(b).slice(0,20001)});}catch(e){return '{}';}})()";
+
+/// The page's answer, checked and cut: `{selection, text, truncated}`.
+pub fn page_text_from(answer: Option<&str>) -> Value {
+    let parsed: Value = answer
+        .and_then(|a| serde_json::from_str(a).ok())
+        .unwrap_or(Value::Null);
+    let cut = |v: &Value, max: usize| -> (String, bool) {
+        let t = v.as_str().unwrap_or("");
+        let clean: String = t
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+            .collect();
+        let long = clean.chars().count() > max;
+        (clean.chars().take(max).collect(), long)
+    };
+    let (selection, cut_sel) = cut(&parsed["selection"], PAGE_SELECTION_MAX);
+    let (text, cut_text) = cut(&parsed["text"], PAGE_TEXT_MAX);
+    json!({"ok": parsed.is_object(), "selection": selection.trim(), "text": text.trim(),
+           "truncated": cut_sel || cut_text})
 }
 
 #[cfg(test)]

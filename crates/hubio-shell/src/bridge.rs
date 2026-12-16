@@ -112,6 +112,7 @@ pub const UI_METHODS: &[&str] = &[
     "web_group_rename",
     "web_group_remove",
     "web_pages_tidy",
+    "web_page_text_set",
     "get_home_layout",
     "widget_action",
     "set_home_layout",
@@ -958,6 +959,22 @@ impl Bridge {
             }
             // The home page closed pages that had no view: forget the sites
             // nothing keeps any more.
+            // What a Web page shows, for Hubio (docs/web.md, lot W4):
+            // `page_read?id=` asks the engine to read it, `page_text?id=`
+            // gives the text once read (`{"pending": true}` until then).
+            "page_read" => match window_id() {
+                Some(page) if views.read_page(page) => ok(),
+                _ => BridgeResponse::error(404, "no such page"),
+            },
+            "page_text" => match window_id().map(|page| views.take_page_text(page)) {
+                Some(Some(text)) => {
+                    BridgeResponse::json(200, &json!({ "ok": true, "result": text }))
+                }
+                Some(None) => {
+                    BridgeResponse::json(200, &json!({ "ok": true, "result": { "pending": true } }))
+                }
+                None => BridgeResponse::error(400, "missing id"),
+            },
             "web_sweep" => {
                 views.request_sweep();
                 ok()

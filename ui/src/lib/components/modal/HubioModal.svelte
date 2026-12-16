@@ -31,6 +31,7 @@
 	import ThreadDetail from '../home/ThreadDetail.svelte';
 	import PastillesContexte, { type Pastille } from './PastillesContexte.svelte';
 	import { lireContexte, baliseContexte, extrait, type ContexteApp } from '#lib/contexte-app.js';
+	import { readPageContext, pageTag, type PageContext } from '#lib/page-context.js';
 	import TextQuoteIcon from '@lucide/svelte/icons/text-quote';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import { grouper, grouperWeb, decouper, PAGES, MOTEURS, type Moteur, type Resultat } from './recherche.js';
@@ -58,6 +59,8 @@
 	/** Ce qu'on regardait dans cette app (document, sélection) : joint à la
 	 *  prochaine demande, sauf si l'on retire la pastille. */
 	let contexteApp = $state<ContexteApp | null>(null);
+	/** The Web page in front (lot W4): goes with the request as a reference. */
+	let pageContext = $state<PageContext | null>(null);
 	/** Sa lecture en cours : une demande envoyée tout de suite l'attend. */
 	let contexteLu: Promise<unknown> = Promise.resolve();
 
@@ -82,6 +85,7 @@
 	async function ouvert() {
 		// Rien de l'ouverture d'avant (l'app, le document ont pu changer).
 		contexteApp = null;
+		pageContext = null;
 		// Ouvert sur un thread (une pastille, la carte des threads du Home).
 		if (session.threadDemande !== null) {
 			thread = session.threadDemande;
@@ -114,7 +118,11 @@
 			const devant = w.windows.find((x) => x.focused && !x.home);
 			// Ce qu'on y regardait (l'app devant, pas celle que des réglages
 			// cachaient) : lu avant qu'elle ne passe derrière.
-			if (devant && !devant.guest) {
+			if (devant?.web?.page) {
+				contexteLu = readPageContext(devant).then((c) => {
+					if (encore()) pageContext = c;
+				});
+			} else if (devant && !devant.guest) {
 				contexteLu = lireContexte(devant.app_id).then((c) => {
 					if (encore()) contexteApp = c;
 				});
@@ -140,6 +148,7 @@
 	function ferme() {
 		++generation;
 		contexteApp = null;
+		pageContext = null;
 		session.modalFerme = Date.now();
 		thread = null;
 		arreterGlisser();
@@ -487,7 +496,9 @@
 			if (montre) {
 				await contexteLu;
 				if (contexteApp) joint = baliseContexte(contexteApp);
+				else if (pageContext) joint = pageTag(pageContext);
 				contexteApp = null;
+				pageContext = null;
 			}
 			await session.demanderIci(joint + encoder(t));
 		}
@@ -511,6 +522,19 @@
 	 *  notes et fichiers (par leur chemin), ses apps. */
 	/** La pastille de ce qu'on regardait dans l'app : un clic la retire. */
 	const pastillesApp = $derived.by((): Pastille[] => {
+		const p = pageContext;
+		if (p) {
+			const retirer = () => (pageContext = null);
+			return [
+				{
+					cle: 'web-page',
+					libelle: p.selection ? `“${extrait(p.selection, 36)}” · ${p.site}` : `${extrait(p.label, 40)} · ${p.site}`,
+					icone: p.selection ? TextQuoteIcon : GlobeIcon,
+					titre: `Goes with your request (click to leave it out): Hubio can read this page${p.selection ? ' and your selection' : ''}, as text from ${p.site}`,
+					onclick: retirer
+				}
+			];
+		}
 		const c = contexteApp?.context;
 		if (!contexteApp || !c) return [];
 		const retirer = () => (contexteApp = null);

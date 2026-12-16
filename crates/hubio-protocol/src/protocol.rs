@@ -737,7 +737,7 @@ pub enum Request {
     OsRelated {
         #[serde(rename = "ref")]
         reference: String,
-        /// Un seul type de lien (`contains`, `tags`, `has_thread`, `runs`).
+        /// Un seul type de lien (`contains`, `tags`, `has_thread`, `has_page`, `runs`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rel: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -952,6 +952,18 @@ pub enum Request {
     /// without a hub).
     WebPagesTidy {
         hub: String,
+    },
+    /// The shell read what the page `id` shows, as the user opened Hubio
+    /// over it (lot W4): Hubio reads it with `os_open`, as untrusted.
+    WebPageTextSet {
+        id: String,
+        url: String,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        selection: String,
+        #[serde(default)]
+        truncated: bool,
     },
     /// Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord.
     RecentUses {
@@ -1171,6 +1183,7 @@ impl Request {
             Request::WebGroupRename { .. } => "web_group_rename",
             Request::WebGroupRemove { .. } => "web_group_remove",
             Request::WebPagesTidy { .. } => "web_pages_tidy",
+            Request::WebPageTextSet { .. } => "web_page_text_set",
             Request::CreateHub { .. } => "create_hub",
             Request::UpdateHub { .. } => "update_hub",
             Request::DeleteHub { .. } => "delete_hub",
@@ -1277,6 +1290,7 @@ impl Request {
             | Request::WebGroupRename { .. }
             | Request::WebGroupRemove { .. }
             | Request::WebPagesTidy { .. }
+            | Request::WebPageTextSet { .. }
             | Request::CreateHub { .. }
             | Request::UpdateHub { .. }
             | Request::DeleteHub { .. }

@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import type { OsItem } from '#lib';
 	// Les choses du catalogue déjà retrouvées par leur identifiant
 	// (`<Item id="…"/>`) : une même pastille revient souvent.
@@ -14,6 +15,7 @@
 	import { sansBalises, type ObjetCite } from '#lib/objets.js';
 	import Self from './Objet.svelte';
 	import { memo } from '#lib/memo.js';
+	import { session } from '#lib/session.svelte.js';
 	import AppIcon from './home/AppIcon.svelte';
 	import { ink } from '#lib/palette.js';
 	import LayersIcon from '@lucide/svelte/icons/layers';
@@ -91,6 +93,20 @@
 {#if objet.tag === 'Item'}
 	{#if comme}
 		<Self objet={comme} {onthread} />
+	{:else if chose && chose.kind === 'page'}
+		<!-- A Web page of a hub's Web tab (lot W4): its name, from the core. -->
+		{#if chose.scope}
+			<a
+				class="hb-object"
+				href={resolve('/hub') + '?id=' + encodeURIComponent(chose.scope) + '&tab=web&page=' + encodeURIComponent(cle)}
+				title="Open the page"
+				onclick={() => session.modal && session.fermerSansRetour()}
+			>
+				<GlobeIcon class="size-3.5" color={ink.accent} /><span>{chose.title}</span>
+			</a>
+		{:else}
+			<span class="hb-object inerte"><GlobeIcon class="size-3.5" color={ink.accent} /><span>{chose.title}</span></span>
+		{/if}
 	{:else if chose && dansHub}
 		<a
 			class="hb-object"

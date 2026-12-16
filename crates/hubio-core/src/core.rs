@@ -1837,6 +1837,20 @@ impl Core {
             }
             Request::WebGroupRemove { id } => Response::ok(self.web_group_remove(&id)?),
             Request::WebPagesTidy { hub } => Response::ok(self.web_pages_tidy(&hub)?),
+            Request::WebPageTextSet {
+                id,
+                url,
+                text,
+                selection,
+                truncated,
+            } => {
+                // Bounded before anything is copied (the core cuts again).
+                anyhow::ensure!(
+                    url.len() <= 8192 && text.len() <= 200_000 && selection.len() <= 100_000,
+                    "too long"
+                );
+                Response::ok(self.web_page_text_set(&id, &url, &text, &selection, truncated)?)
+            }
             Request::WebKeptSites => Response::ok(self.web_kept_sites()?),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
             Request::WidgetAction { app, action } => {

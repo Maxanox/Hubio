@@ -36,6 +36,15 @@ export const WEB_PAGE_APP = 'org.hubio.web';
 /** A Web page of a hub's Web tab, as the shell follows it. The site is
  *  computed by the shell from the page's address, never from what the page
  *  displays. */
+/** What a Web page shows, read for Hubio: text from the site. */
+export interface PageText {
+	pending?: boolean;
+	ok?: boolean;
+	selection?: string;
+	text?: string;
+	truncated?: boolean;
+}
+
 export interface WebPageInfo {
 	/** The address on screen; empty until the first page shows. */
 	url: string;
@@ -225,6 +234,10 @@ export const shell = {
 	/** Loads another address in the Web page `id`. */
 	pageLoad: (id: number, url: string) => call('page_load', undefined, `?id=${id}&url=${encodeURIComponent(url)}`),
 	pageNav: (id: number, action: 'back' | 'forward' | 'reload') => call('page_nav', undefined, `?id=${id}&do=${action}`),
+	/** Asks the engine to read what the Web page `id` shows (lot W4). */
+	pageRead: (id: number) => call('page_read', id),
+	/** What it showed, once read; `{pending: true}` until then. */
+	pageText: async (id: number): Promise<PageText> => (await call('page_text', id)).result,
 	/** The home page draws itself over this part of the app zone (CSS
 	 *  pixels) and gets its clicks; `null`: nowhere. */
 	overlay: (r: { x: number; y: number; width: number; height: number } | null) =>
