@@ -23,15 +23,31 @@
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
 	import XIcon from '@lucide/svelte/icons/x';
+	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
+	import LayersIcon from '@lucide/svelte/icons/layers';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { core } from '#lib';
+	import { hubs, type HubSummary } from '#lib/hubs.js';
+	import { parametres } from '#lib/navigation.js';
 
 	/** La hauteur du bandeau, et celle de la fiche du site dépliée dessous
 	 *  (fixes : le shell place la page juste sous cette hauteur). */
 	const BANDEAU = 48;
 	const FICHE = 172;
+	/** The hubs to open the page in, under the band (lot W5). */
+	const CHOIX_LIGNE = 36;
 
 	let largeur = $state(typeof window === 'undefined' ? 1440 : window.innerWidth);
 	let hauteur = $state(typeof window === 'undefined' ? 900 : window.innerHeight);
 	let fiche = $state(false);
+	/** "Open as a tab" outside a hub: the hubs to choose from. */
+	let choix = $state<HubSummary[] | null>(null);
+	let enOnglet = $state(false);
+	let erreurOnglet = $state('');
+	/** The hub the user is in (the hub page), if any. */
+	const hubIci = $derived(page.route.id === '/hub' ? parametres().get('id') : null);
 
 	// Hubio ouvert par-dessus tout (Super+K) : le shell cache la visite.
 	const visite = $derived(session.modal ? null : fenetres.visite);
@@ -46,7 +62,8 @@
 		const y = grand ? 64 : 12;
 		const bas = grand ? 56 : 12;
 		const width = Math.max(Math.min(1120, largeur - 2 * (grand ? 40 : 12)), 240);
-		const bar = BANDEAU + (fiche ? FICHE : 0);
+		const bar =
+			BANDEAU + (fiche ? FICHE : 0) + (choix ? 12 + CHOIX_LIGNE * Math.max(choix.length, 1) + 28 : 0);
 		return {
 			x: Math.round((largeur - width) / 2),
 			y,
@@ -67,7 +84,52 @@
 		void id;
 		void hote;
 		fiche = false;
+		choix = null;
+		erreurOnglet = '';
 	});
+
+	/** Lot W5: the visit becomes a page of a hub's Web tab. Its site's
+	 *  sign-in stays: the core keeps the page (and its site) before the
+	 *  visit closes, so closing forgets nothing of it. */
+	async function ouvrirEnOnglet(hub: string) {
+		const v = fenetres.visite;
+		if (!v?.url || enOnglet) return;
+		enOnglet = true;
+		erreurOnglet = '';
+		try {
+			const rec = await core.webPageSave({
+				hub,
+				url: v.url,
+				title: v.title ?? undefined,
+				sites: v.site ? [v.site] : []
+			});
+			choix = null;
+			await fenetres.fermerVisite();
+			await goto(
+				resolve('/hub') + '?id=' + encodeURIComponent(hub) + '&tab=web&page=' + encodeURIComponent(rec.id)
+			);
+		} catch (e) {
+			erreurOnglet = (e as Error).message;
+		} finally {
+			enOnglet = false;
+		}
+	}
+
+	/** In a hub: that hub. Elsewhere: choose one. */
+	async function enOngletClic() {
+		if (hubIci) return ouvrirEnOnglet(hubIci);
+		if (choix) {
+			choix = null;
+			return;
+		}
+		fiche = false;
+		try {
+			const h = await hubs.list();
+			choix = [...h].sort((a, b) => b.updated_ms - a.updated_ms).slice(0, 6);
+		} catch (e) {
+			erreurOnglet = (e as Error).message;
+		}
+	}
 	// Une visite apparue pendant que Hubio est ouvert par-dessus tout : le
 	// shell la cache aussi (le modal ne cache que ce qui existait avant lui).
 	$effect(() => {
@@ -157,13 +219,27 @@
 			{:else}
 				<span class="site attente">Opening {attente ?? 'page'}…</span>
 			{/if}
-			<span class="titre">
-				{#if visite.host && attente}
+			<span class={['titre', erreurOnglet && 'erreur']}>
+				{#if erreurOnglet}
+					{erreurOnglet}
+				{:else if visite.host && attente}
 					Loading {attente}…
 				{:else}
 					{visite.title ?? (visite.loading ? 'Loading…' : '')}
 				{/if}
 			</span>
+			{#if visite.url}
+				<button
+					class={['onglet', choix && 'ouverte']}
+					title={hubIci ? 'Keep this page as a tab of this hub (its sign-in stays)' : 'Keep this page as a tab of a hub'}
+					disabled={enOnglet}
+					aria-expanded={hubIci ? undefined : !!choix}
+					onclick={enOngletClic}
+				>
+					<PanelLeftIcon class="size-3.5" color={ink.accent} />
+					<span>Open as a tab</span>
+				</button>
+			{/if}
 			<span class="etat">
 				<EyeIcon class="size-3.5" color={ink.faint} />
 				{visite.kept ? 'Visiting · a site you keep' : 'Visiting · nothing is kept'}
@@ -173,6 +249,18 @@
 				<span class="hb-kbd">Esc</span>
 			</button>
 		</div>
+		{#if choix}
+			<div class="choix">
+				<div class="choix-titre">Open as a tab in…</div>
+				{#each choix as h (h.id)}
+					<button class="choix-ligne" style:height="{CHOIX_LIGNE}px" disabled={enOnglet} onclick={() => ouvrirEnOnglet(h.id)}>
+						<LayersIcon class="size-3.5" color={ink.accent} /><span>{h.name}</span>
+					</button>
+				{:else}
+					<div class="choix-vide" style:height="{CHOIX_LIGNE}px">No hub yet: make one from Home.</div>
+				{/each}
+			</div>
+		{/if}
 		{#if fiche}
 			<div class="fiche" style:height="{FICHE}px">
 				<div class="ligne">
@@ -325,6 +413,70 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
+	}
+	.onglet {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		flex: none;
+		height: 1.75rem;
+		padding: 0 0.6rem;
+		border: 1px solid var(--hb-line);
+		border-radius: 0.5rem;
+		background: none;
+		color: var(--hb-text-2);
+		font: inherit;
+		font-size: var(--hb-text-xs);
+		cursor: pointer;
+		transition: background-color 160ms ease, border-color 160ms ease;
+	}
+	.onglet:hover:not(:disabled),
+	.onglet.ouverte {
+		background: var(--hb-surface-hover);
+		border-color: var(--hb-line-strong);
+	}
+	.choix {
+		box-sizing: border-box;
+		padding: 6px 0.6rem 6px;
+		border-bottom: 1px solid var(--hb-line);
+		background: var(--hb-menu);
+	}
+	.choix-titre {
+		height: 28px;
+		display: flex;
+		align-items: center;
+		padding: 0 0.5rem;
+		color: var(--hb-text-3);
+		font-size: var(--hb-text-xs);
+	}
+	.choix-ligne {
+		display: flex;
+		align-items: center;
+		gap: 0.55rem;
+		width: 100%;
+		box-sizing: border-box;
+		padding: 0 0.5rem;
+		border: 0;
+		border-radius: 0.5rem;
+		background: none;
+		color: var(--hb-text);
+		font: inherit;
+		font-size: var(--hb-text-sm);
+		text-align: left;
+		cursor: pointer;
+	}
+	.choix-ligne:hover:not(:disabled) {
+		background: var(--hb-surface-hover);
+	}
+	.choix-vide {
+		display: flex;
+		align-items: center;
+		padding: 0 0.5rem;
+		color: var(--hb-text-3);
+		font-size: var(--hb-text-sm);
+	}
+	.titre.erreur {
+		color: var(--hb-danger);
 	}
 	.etat {
 		display: inline-flex;

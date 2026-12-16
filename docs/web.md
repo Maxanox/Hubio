@@ -1,4 +1,4 @@
-# L'onglet Web d'un hub (lots W1 à W4)
+# L'onglet Web d'un hub (lots W1 à W5)
 
 Le Web vit dans les hubs, façon Dia (décision 59, conception validée par
 Maxence le 16 décembre 2026, voir `docs/barre.md` et la décision 58).
@@ -148,6 +148,21 @@ page · site » ; un clic la retire.
   ouvre la page dans l'onglet Web de son hub (`#/hub?id=…&tab=web&page=p3`)
   et ferme le modal.
 
+## Du coup d'œil à l'onglet (lot W5)
+
+La visite (une page ouverte par-dessus, rien n'est gardé, `docs/visite.md`)
+a un bouton **Open as a tab** dans son bandeau. Dans un hub, la page devient
+un onglet de l'onglet Web de ce hub ; ailleurs, le bandeau s'agrandit (comme
+la fiche du site) et propose les hubs, les plus récents d'abord.
+
+Ordre des choses, pour garder la connexion faite pendant la visite : le cœur
+enregistre d'abord la page (`web_page_save` avec le site de la visite), puis
+la visite se ferme (le shell n'oublie pas un site qu'une page ouverte
+garde), puis l'accueil va à `#/hub?id=…&tab=web&page=pN`, qui rouvre la
+page dans une vue de page. La page se recharge (un formulaire en cours est
+perdu). Les sauts de connexion vers d'autres sites (SSO) faits pendant la
+visite ne sont pas gardés : seul le site de la page l'est.
+
 ## Le mode focus
 
 Ctrl+S (Settings › Shortcuts, action `web_sidebar`) cache la barre latérale :
@@ -175,4 +190,4 @@ l'accueil par `__hubioPointerLeft`, Servo ne donnant pas de `mouseleave`).
 
 ## Suite
 
-W5 coup d'œil → onglet, W6 pages sans hub dans l'onglet Web de Home.
+W6 pages sans hub dans l'onglet Web de Home.
