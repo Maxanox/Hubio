@@ -233,26 +233,34 @@
 		clearTimeout(survol);
 		clearTimeout(repos);
 		survol = undefined;
+		repos = undefined;
 		regarde = false;
 	}
 	function bouge(e: MouseEvent) {
 		clearTimeout(quitter);
 		if (pulse.ouvert) return;
 		const cible = e.target as Element;
-		if (cible.closest('button') || cible.closest('.pile') || pulse.centre.vue === 'rest') {
+		if (cible.closest('button') || cible.closest('.pile')) {
 			annulerRegard();
+			ancre = null;
 			return;
 		}
-		// 600 ms de repos : chaque mouvement remet le compte à zéro. Le trait
-		// ne part qu'après un premier temps immobile (120 ms), puis se
-		// remplit pendant le reste.
+		// 600 ms de repos (au repos aussi : la vue montre ce qui vient de se
+		// passer, les threads au travail, Calm). Une vraie main tremble : seul
+		// un déplacement de plus de 8 px remet le compte à zéro. Le trait part
+		// après un premier temps immobile (120 ms), puis se remplit.
+		if (ancre && Math.hypot(e.clientX - ancre[0], e.clientY - ancre[1]) <= 8 && (repos || survol)) return;
+		ancre = [e.clientX, e.clientY];
 		annulerRegard();
 		repos = setTimeout(() => {
 			regarde = true;
 			survol = setTimeout(() => ouvrir(true), 480);
 		}, 120);
 	}
+	/** Où le pointeur s'est posé (pour ignorer les tremblements). */
+	let ancre: [number, number] | null = null;
 	function sort() {
+		ancre = null;
 		annulerRegard();
 		eventail = false;
 		if (pulse.ouvert && parSurvol) quitter = minuter(() => fermer(), 250);
@@ -411,7 +419,11 @@
 	const pile = $derived(pulse.pile.slice(0, 3));
 	const enPlus = $derived(Math.max(0, pulse.pile.length - 3));
 	const OPACITE = [1, 0.55, 0.28];
-	const nomDe = (e: PulseEntry) => e.app_name ?? e.parts.map((p) => p.text).join('').slice(0, 40);
+	const nomDe = (e: PulseEntry) => {
+		if (e.app_name) return e.app_name;
+		const t = e.parts.map((p) => p.text).join('');
+		return t.length > 48 ? t.slice(0, 47) + '…' : t;
+	};
 	function clicPile(e: PulseEntry) {
 		if (e.class === 'activity') {
 			pulse.epingler(e.key);
