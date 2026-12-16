@@ -167,6 +167,11 @@ pub struct Task {
     /// l'utilisateur a dit oui) ? Sinon, en lire après redemande.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cloud_consent_untrusted: bool,
+    /// La tâche a lu un dossier que Settings › Safety › Model sources garde
+    /// sur le modèle local (sa portée), ou le cœur l'a passée au local
+    /// (quota, hors ligne : `model_fallback`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_source: Option<String>,
     /// Les outils de la tâche, figés au premier `list_tools` ou `call_tool`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<String>>,
@@ -960,6 +965,7 @@ impl Core {
                         model_location: None,
                         cloud_consent: None,
                         cloud_consent_untrusted: false,
+                        local_source: None,
                         tools: None,
                         todo: Vec::new(),
                         questions: Vec::new(),
@@ -1166,7 +1172,7 @@ impl Core {
                     }
                 }
             }
-            "model_called" | "model_returned" => self.apply_models(event)?,
+            "model_called" | "model_returned" | "model_fallback" => self.apply_models(event)?,
             "loop_started" | "tool_called" | "tool_started" | "tool_returned" | "undone" => {
                 self.apply_broker(event)?;
             }
@@ -1552,6 +1558,7 @@ impl Core {
                 overrides,
                 rules,
                 labels,
+                model_sources,
                 confirm_red,
             } => {
                 let change = crate::safety::Change {
@@ -1559,7 +1566,8 @@ impl Core {
                     lift_red,
                     overrides,
                 };
-                let exceptions = crate::settings::ExceptionsChange::parse(rules, labels)?;
+                let exceptions =
+                    crate::settings::ExceptionsChange::parse(rules, labels, model_sources)?;
                 return Ok(Step::Reply(self.set_safety(
                     Self::actor(peer),
                     &change,

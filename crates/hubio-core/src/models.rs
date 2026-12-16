@@ -418,6 +418,34 @@ impl Core {
                 return denied(reason);
             }
         }
+        // Settings › Safety › Model sources (S4) : une tâche qui a lu un
+        // dossier, qui est dans un hub ou que fait un agent marqués « local »
+        // passe au modèle local. « Local only » sans modèle local : refusé.
+        if location == Location::Cloud
+            && verdict.decision == Decision::Allow
+            && let Some((scope, model)) = self.model_source_for(t)
+        {
+            let local: Capability = "model:local:invoke".parse()?;
+            let local_verdict = evaluate(&local);
+            if self.policy.models.local && local_verdict.decision == Decision::Allow {
+                location = Location::Local;
+                capability = local;
+                verdict = local_verdict;
+                self.audit(
+                    component.as_str(),
+                    json!({"type": "model_switched", "task": task, "op": op, "to": "local", "why": "source", "source": scope}),
+                )?;
+            } else if model == Choice::LocalOnly {
+                let reason = format!(
+                    "this task touched {scope}, which Settings › Safety › Model sources keeps on this machine, and there is no local model"
+                );
+                self.audit(
+                    component.as_str(),
+                    json!({"type": "model_denied", "task": task, "op": op, "capability": capability, "reason": reason}),
+                )?;
+                return denied(reason);
+            }
+        }
         if verdict.decision != Decision::Allow {
             let reason = if verdict.decision == Decision::Ask {
                 format!(
@@ -502,6 +530,72 @@ impl Core {
         }))
     }
 
+    /// La source de Settings › Safety › Model sources qui garde cette
+    /// tâche sur le modèle local, la plus stricte si plusieurs : le dossier
+    /// qu'elle a lu, son hub, son agent.
+    pub(crate) fn model_source_for(&self, t: &crate::core::Task) -> Option<(String, Choice)> {
+        let sources = &self.policy.exceptions.model_sources;
+        sources
+            .iter()
+            .filter(|m| match m.target() {
+                Some(("fs", _)) => t.local_source.as_deref() == Some(m.scope.as_str()),
+                Some(("hub", id)) => t.hub.as_deref() == Some(id),
+                Some(("agent", id)) => t.agent.as_ref().is_some_and(|a| a.as_str() == id),
+                _ => false,
+            })
+            .map(|m| (m.scope.clone(), m.model))
+            .max_by_key(|(_, model)| *model == Choice::LocalOnly)
+    }
+
+    /// Un appel au nuage a échoué pour quota (429) ou parce que le nuage
+    /// est injoignable : Settings › Safety › model.quota / model.offline.
+    /// « switch_to_local » : la tâche passe au modèle local (s'il existe) et
+    /// l'appel se refait aussitôt ; « stop » : l'erreur n'est plus
+    /// réessayée ; « wait » : la boucle réessaie plus tard, comme avant.
+    fn cloud_failure(
+        &mut self,
+        ticket: &ModelTicket,
+        mut error: ModelError,
+    ) -> anyhow::Result<ModelError> {
+        if ticket.request.location != Location::Cloud {
+            return Ok(error);
+        }
+        let offline = !error.sent && error.retryable && !error.detail.starts_with("hubio-modeld");
+        let cell = if error.quota {
+            Cell::ModelQuota
+        } else if offline {
+            Cell::ModelOffline
+        } else {
+            return Ok(error);
+        };
+        let why = if error.quota { "quota" } else { "offline" };
+        match self.policy.safety.get(cell) {
+            Choice::SwitchToLocal if self.policy.models.local => {
+                self.emit(ticket.task, "model_fallback", json!({"why": why}))?;
+                self.audit(
+                    "core",
+                    json!({"type": "model_switched", "task": ticket.task, "op": ticket.op, "to": "local", "why": why}),
+                )?;
+                error.retryable = true;
+                error.detail = format!(
+                    "{} (switching to the local model: {})",
+                    error.detail,
+                    crate::safety::Safety::cite(cell)
+                );
+            }
+            Choice::Stop => {
+                error.retryable = false;
+                error.detail = format!(
+                    "{} ({} is “stop”)",
+                    error.detail,
+                    crate::safety::Safety::cite(cell)
+                );
+            }
+            _ => {}
+        }
+        Ok(error)
+    }
+
     /// Conclut un appel : règle le budget, journalise, audite.
     pub fn finish_model(
         &mut self,
@@ -524,6 +618,10 @@ impl Core {
         result: Result<ChatReply, ModelError>,
     ) -> anyhow::Result<ModelState> {
         let spent = spent_for(&ticket.request, &result);
+        let result = match result {
+            Err(error) => Err(self.cloud_failure(ticket, error)?),
+            ok => ok,
+        };
         let blob = self.journal.put_blob(&serde_json::to_string(&result)?)?;
         let returned = Returned {
             op: ticket.op.clone(),
@@ -578,6 +676,12 @@ impl Core {
                         result: None,
                     },
                 );
+            }
+            // Quota ou hors ligne, Settings › Safety à « switch_to_local » :
+            // la suite de la tâche sur le modèle local (le lieu ne passe
+            // que du nuage vers le local).
+            "model_fallback" => {
+                self.task_mut(id)?.model_location = Some(Location::Local);
             }
             "model_returned" => {
                 let r: Returned = serde_json::from_value(event.body.clone())?;

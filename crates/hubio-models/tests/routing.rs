@@ -74,6 +74,11 @@ struct World {
 const AGENT: &str = "org.test.cloudy";
 
 fn world() -> World {
+    world_with(SCRIPT)
+}
+
+/// Comme `world`, avec le script du fournisseur « nuage ».
+fn world_with(cloud_script: &str) -> World {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path().join("components").join(AGENT);
     std::fs::create_dir_all(&d).unwrap();
@@ -98,7 +103,7 @@ fn world() -> World {
             calls: Arc::clone(&local),
         }),
         Arc::new(Spy {
-            inner: Scripted::from_toml(info("nuage", Location::Cloud), SCRIPT).unwrap(),
+            inner: Scripted::from_toml(info("nuage", Location::Cloud), cloud_script).unwrap(),
             calls: Arc::clone(&cloud),
         }),
     ];
@@ -558,4 +563,129 @@ fn untrusted_cloud_skips_the_local_model() {
     assert_eq!(invoke(&mut core, t, "1")["status"], "done");
     assert_eq!(w.cloud.lock().unwrap().len(), 1);
     assert!(w.local.lock().unwrap().is_empty());
+}
+
+/// Le fournisseur refuse pour quota (429), puis répond.
+const QUOTA: &str = r#"
+[[reply]]
+error = "nuage answered 429: quota"
+retryable = true
+quota = true
+[[reply]]
+text = "2"
+[[reply]]
+text = "3"
+"#;
+
+/// S4, model.quota : « switch_to_local » passe la tâche au modèle local
+/// (l'appel se refait aussitôt) ; « stop » arrête ; « wait » (Balanced)
+/// laisse la boucle réessayer le nuage.
+#[test]
+fn a_quota_error_follows_the_setting() {
+    // Passer au local.
+    let w = world_with(QUOTA);
+    let mut c = core(&w, true);
+    call(
+        &mut c,
+        json!({"method": "set_safety", "params": {"overrides": {"model.quota": "switch_to_local"}}}),
+    );
+    let t = task(&mut c);
+    let r = invoke(&mut c, t, "1");
+    assert_eq!(r["status"], "failed", "{r}");
+    assert_eq!(r["error"]["retryable"], true, "{r}");
+    assert!(
+        r["error"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("local model"),
+        "{r}"
+    );
+    let r = invoke(&mut c, t, "2");
+    assert_eq!(r["status"], "done", "{r}");
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    assert_eq!(w.local.lock().unwrap().len(), 1);
+
+    // Arrêter.
+    let w = world_with(QUOTA);
+    let mut c = core(&w, true);
+    call(
+        &mut c,
+        json!({"method": "set_safety", "params": {"overrides": {"model.quota": "stop"}}}),
+    );
+    let t = task(&mut c);
+    let r = invoke(&mut c, t, "1");
+    assert_eq!(r["error"]["retryable"], false, "{r}");
+
+    // Attendre (Balanced) : réessayé, toujours dans le nuage.
+    let w = world_with(QUOTA);
+    let mut c = core(&w, true);
+    let t = task(&mut c);
+    let r = invoke(&mut c, t, "1");
+    assert_eq!(r["error"]["retryable"], true, "{r}");
+    assert_eq!(invoke(&mut c, t, "2")["status"], "done");
+    assert_eq!(w.cloud.lock().unwrap().len(), 2);
+    assert!(w.local.lock().unwrap().is_empty());
+}
+
+/// S4, Model sources : un agent, un hub ou un dossier lu gardent la tâche
+/// sur le modèle local ; « local only » sans modèle local refuse.
+#[test]
+fn model_sources_keep_a_task_local() {
+    let w = world();
+    let mut c = core(&w, true);
+    let r = call(
+        &mut c,
+        json!({"method": "set_safety", "params": {"model_sources": [{"scope": "fs:~/Public", "model": "local_first"}]}}),
+    );
+    assert_eq!(r["model_sources"][0]["scope"], "fs:~/Public", "{r}");
+    // Pas encore lu : le nuage.
+    let t = task(&mut c);
+    assert_eq!(invoke(&mut c, t, "1")["status"], "done");
+    assert_eq!(w.cloud.lock().unwrap().len(), 1);
+    // ~/Public lu (pas privé) : le local.
+    list(&mut c, t, "~/Public");
+    assert_eq!(invoke(&mut c, t, "2")["status"], "done");
+    assert_eq!(w.local.lock().unwrap().len(), 1);
+
+    // L'agent, « local only », sans modèle local : refusé.
+    let w = world();
+    let mut c = core(&w, false);
+    call(
+        &mut c,
+        json!({"method": "set_safety", "params": {"model_sources": [{"scope": format!("agent:{AGENT}"), "model": "local_only"}]}}),
+    );
+    let t = task(&mut c);
+    let r = invoke(&mut c, t, "1");
+    assert_eq!(r["status"], "denied", "{r}");
+    assert!(w.cloud.lock().unwrap().is_empty());
+    // Une source invalide est refusée.
+    let bad: Request = serde_json::from_value(
+        json!({"method": "set_safety", "params": {"model_sources": [{"scope": "fs:~", "model": "local_only"}]}}),
+    )
+    .unwrap();
+    assert!(!c.handle(bad).ok);
+}
+
+/// Open ne passe jamais au modèle local de lui-même (Maxence : « jamais
+/// le local » dans ses essais).
+#[test]
+fn open_never_switches_to_the_local_model() {
+    let w = world();
+    let mut core = core(&w, true);
+    let r = call(
+        &mut core,
+        json!({"method": "set_safety", "params": {"profile": "open"}}),
+    );
+    for cell in r["cells"].as_array().unwrap() {
+        let id = cell["id"].as_str().unwrap();
+        if id.starts_with("model.") {
+            assert!(
+                !matches!(
+                    cell["value"].as_str(),
+                    Some("switch_to_local" | "local_only" | "local_first")
+                ),
+                "{id}: {cell}"
+            );
+        }
+    }
 }

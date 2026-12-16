@@ -84,6 +84,9 @@ pub struct ScriptedReply {
     /// Avec `error` : un refus « contexte trop long ».
     #[serde(default)]
     context_exceeded: bool,
+    /// Simule un refus pour quota (HTTP 429).
+    #[serde(default)]
+    quota: bool,
     #[serde(default)]
     for_tool: Option<String>,
     #[serde(default)]
@@ -324,6 +327,7 @@ impl ModelProvider for Scripted {
                         cost_micro: 0,
                     }),
                     context_exceeded: reply.context_exceeded,
+                    quota: reply.quota,
                 });
             }
             let mut parts = Vec::new();

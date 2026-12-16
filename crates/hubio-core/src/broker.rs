@@ -1837,7 +1837,7 @@ impl Core {
                         before_untrusted: !task.labels.untrusted,
                     });
                 }
-                if let Some(rec) = self.broker.ops.get_mut(&(id, r.op)) {
+                if let Some(rec) = self.broker.ops.get_mut(&(id, r.op.clone())) {
                     rec.output = Some(ToolOutput {
                         content,
                         is_error: r.is_error,
@@ -1850,8 +1850,31 @@ impl Core {
                     task.reserved = budget::sub(&task.reserved, &budget::ONE_ACTION);
                     task.spent = budget::add(&task.spent, &budget::ONE_ACTION);
                 }
+                // Settings › Safety › Model sources : un dossier lu garde la
+                // tâche sur le modèle local (S4).
+                let read_source = self
+                    .broker
+                    .ops
+                    .get(&(id, r.op.clone()))
+                    .and_then(|rec| self.requests.get(&rec.request))
+                    .and_then(|(p, _)| {
+                        p.capabilities
+                            .iter()
+                            .filter(|c| c.kind() == "fs" && c.action() != "write")
+                            .find_map(|c| {
+                                self.policy
+                                    .exceptions
+                                    .model_sources
+                                    .iter()
+                                    .find(|m| m.covers_path(c.scope()))
+                                    .map(|m| m.scope.clone())
+                            })
+                    });
                 // Une tâche ne perd jamais une étiquette seule.
                 let task = self.task_mut(id)?;
+                if task.local_source.is_none() {
+                    task.local_source = read_source;
+                }
                 task.labels = task.labels.union(r.labels);
                 if r.labels.untrusted && task.untrusted_from.is_none() {
                     task.untrusted_from = r.source.clone();

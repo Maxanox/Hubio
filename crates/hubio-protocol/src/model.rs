@@ -280,6 +280,10 @@ pub struct ModelError {
     /// du modèle : la boucle compacte puis réessaie.
     #[serde(default, skip_serializing_if = "is_false")]
     pub context_exceeded: bool,
+    /// Le fournisseur a refusé pour quota ou débit (HTTP 429) : Settings ›
+    /// Safety › model.quota décide (attendre, passer au local, arrêter).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub quota: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -294,6 +298,7 @@ impl ModelError {
             sent: false,
             usage: None,
             context_exceeded: false,
+            quota: false,
         }
     }
 }
@@ -852,6 +857,7 @@ impl ModeldClient {
                 sent: true,
                 usage: None,
                 context_exceeded: false,
+                quota: false,
             })?;
         let result = response.result.unwrap_or(Value::Null);
         if response.ok {

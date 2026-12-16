@@ -1619,6 +1619,7 @@ mod tests {
             sent: false,
             usage: None,
             context_exceeded: false,
+            quota: false,
         };
         let mut op = "7.1.0".to_string();
         for (i, ms) in [1_000, 4_000, 16_000].into_iter().enumerate() {
@@ -1932,6 +1933,7 @@ mod tests {
             sent: true,
             usage: None,
             context_exceeded: true,
+            quota: false,
         };
         let e = l.step(Event::ModelFailed {
             op: op.clone(),

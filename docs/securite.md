@@ -13,7 +13,7 @@ Décision 45. Code : `crates/hubio-core/src/safety.rs` ; page :
 |---|---|
 | Strict | plus de demandes ; rien de privé ni de non fiable dans le nuage |
 | Balanced | le défaut d'une installation neuve : le comportement historique de Hubio, case par case (des tests le vérifient) |
-| Open | tout permis, dans le nuage aussi, mémoire comprise ; les cases rouges restent à « ask »/« deny » tant que l'utilisateur ne les lève pas (une confirmation, `lift_red`) |
+| Open | tout permis, dans le nuage aussi, mémoire comprise, et jamais de passage au modèle local de lui-même (ni plafond, ni quota, ni hors ligne : Maxence, 16 décembre) ; les cases rouges restent à « ask »/« deny » tant que l'utilisateur ne les lève pas (une confirmation, `lift_red`) |
 
 Changer une case fait passer en « Custom » (`overrides` par-dessus le
 profil) ; choisir un profil efface les cases changées à la main. Les profils
@@ -42,7 +42,9 @@ sont dans le code : une case ajoutée plus tard prend la valeur du profil.
 | `model.private` | modèle d'une tâche privée : `local_only` / `cloud` (ex-`private_local`) | local_only | local_only | cloud (ambre) |
 | `model.untrusted` | modèle d'une tâche non fiable : `local_only` / `local_first` / `cloud` | local_only | local_first | cloud |
 | `model.both` | modèle d'une tâche privée et non fiable : `deny` / `local_only` / `cloud` | deny | local_only | cloud (ambre, rouge si une sortie non fiable est à allow) |
-| `model.spend_cap` | plafond de dépense du jour atteint : `stop` / `switch_to_local` | stop | switch_to_local | switch_to_local |
+| `model.spend_cap` | plafond de dépense du jour atteint : `stop` / `switch_to_local` | stop | switch_to_local | stop |
+| `model.quota` | le fournisseur refuse pour quota (HTTP 429) : `wait` / `switch_to_local` / `stop` | switch_to_local | wait | wait |
+| `model.offline` | le nuage est injoignable : `wait` / `switch_to_local` / `stop` | switch_to_local | wait | wait |
 
 Le profil règle aussi Settings › Memory (décision 44, `docs/memoire.md`) :
 Strict = `write: ask`, `recall: confirmed` ; Balanced = `explicit`, `user` ;
@@ -97,6 +99,29 @@ lire, modèle local, outils WASM, undo, `exec` hors `fs`.
 - Une réponse du modèle ne charge aucune ressource distante en s'affichant :
   le shell refuse tout Web tiers à l'accueil (`load_web_resource`), une
   image Markdown piégée ne part pas.
+
+## Bascule vers le modèle local (S4)
+
+Le lieu ne passe toujours que du nuage vers le local, jamais l'inverse.
+
+- **Quota (`model.quota`) et hors ligne (`model.offline`)**, après un appel
+  au nuage qui échoue : `wait` (Balanced, Open) laisse la boucle réessayer
+  le nuage (1 s, 4 s, 16 s) ; `switch_to_local` passe la tâche au modèle
+  local, s'il existe (événement `model_fallback`, audit `model_switched`),
+  et l'appel se refait aussitôt ; sans modèle local, comme `wait` ; `stop`
+  arrête la réponse (l'erreur ne se réessaie plus). Le quota, c'est une
+  réponse HTTP 429 (`ModelError.quota`) ; hors ligne, un échec avant
+  d'avoir joint le fournisseur (connexion, TLS), pas `hubio-modeld`.
+- **Sources (Settings › Safety › Model sources)** : une tâche qui a lu un
+  dossier (`fs:~/Finance`), qui est dans un hub (`hub:<id>`) ou que fait un
+  agent (`agent:<id>`) passe au modèle local. `local_first` : le local s'il
+  existe, sinon le nuage ; `local_only` : sans modèle local, l'appel est
+  refusé. La plus stricte gagne. `set_safety` prend `model_sources` ;
+  `get_safety` les rend ; audit `model_source_added` / `model_source_removed`.
+- **Jamais de local** : le profil Open ne passe jamais au local de lui-même
+  (plafond à `stop`, quota et hors ligne à `wait`, privé et non fiable
+  dans le nuage). Choisir « On this machine » dans Settings › Models reste
+  un choix à part.
 
 ## Exceptions (S3)
 
@@ -158,7 +183,7 @@ l'interface ; `get_safety` rend `rules` et `label_sources` avec leur
 
 `<state>/settings.json`, clé `safety` : `{ profile, lift_red, overrides }`,
 qui passe devant `[safety]` de `policy.toml` ; clé `exceptions` :
-`{ rules, labels }`, qui s'ajoutent à `[[rule]]` et `[[label]]` de
+`{ rules, labels, model_sources }`, qui s'ajoutent à `[[rule]]` et `[[label]]` de
 `policy.toml`. `[models] private_local = false`
 (ancien réglage) devient `model.private = "cloud"`, et `private_local` suit
 ensuite la case (la tuile « Keep private tasks on this machine » de Settings ›
@@ -179,5 +204,5 @@ Open.
 
 ## Plus tard
 
-Étiquettes par hub et par app (reste de S3). S4 : bascule selon la source,
-hors ligne, quota du fournisseur. Des cases plus fines pour la mémoire.
+Étiquettes par hub et par app (reste de S3). Des cases plus fines pour la
+mémoire.
