@@ -74,6 +74,11 @@
 	--hb-ok-soft: rgb(112 208 150 / 0.14);
 	--hb-danger: rgb(240 128 128);
 	--hb-danger-soft: rgb(240 128 128 / 0.14);
+	/* Bord d'un élément teinté (Pulse) : la teinte, à demi. */
+	--hb-accent-line: rgb(142 150 255 / 0.55);
+	--hb-warn-line: rgb(238 184 92 / 0.55);
+	--hb-ok-line: rgb(112 208 150 / 0.5);
+	--hb-danger-line: rgb(240 128 128 / 0.55);
 	--hb-on-light: rgb(19 20 26);
 
 	/* Le halo d'un champ qui a le focus. */

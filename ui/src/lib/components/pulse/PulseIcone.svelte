@@ -36,26 +36,30 @@
 		'': [ink.muted, 'var(--hb-surface-strong)']
 	};
 	let numero = 0;
+	const suivant = () => numero++;
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import AppIcon from '../home/AppIcon.svelte';
 
 	let { icon, tone = '', app }: { icon: string; tone?: string; app?: string } = $props();
-	// Lus une fois : une couleur réactive ferait clignoter les SVG sous Servo.
-	const [couleur, fond] = untrack(() => teintes[tone] ?? teintes['']);
-	const Icone = untrack(() => icones[icon] ?? SparklesIcon);
-	const n = numero++;
+	// Une ligne mise à jour sur place peut changer d'icône (étape → fini) :
+	// le SVG est alors recréé avec sa couleur ({#key}), jamais recoloré
+	// (une couleur réactive ferait clignoter les SVG sous Servo).
+	const teinte = $derived(teintes[tone] ?? teintes['']);
+	const Icone = $derived(icones[icon] ?? SparklesIcon);
+	const cle = $derived(`${icon}|${tone}|${app ?? ''}`);
 </script>
 
-{#if app}
-	<span class="av app"><AppIcon id={app} kind="app" size="xs" /></span>
-{:else}
-	<span class="av" style:background={fond}>
-		<Icone class="size-3" color={couleur} data-n={n} />
-	</span>
-{/if}
+{#key cle}
+	{#if app}
+		<span class="av app"><AppIcon id={app} kind="app" size="xs" /></span>
+	{:else}
+		<span class="av" style:background={teinte[1]}>
+			<Icone class="size-3" color={teinte[0]} data-n={suivant()} />
+		</span>
+	{/if}
+{/key}
 
 <style>
 	.av {

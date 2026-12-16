@@ -27,11 +27,11 @@ export type Centre =
   | { vue: "entry"; entry: PulseEntry; transient: boolean };
 
 /** Un résumé de plusieurs événements arrivés ensemble. */
-function resume(n: number): PulseEntry {
+function resume(n: number, rank: number): PulseEntry {
   return {
     key: "summary",
     class: "message",
-    rank: 2,
+    rank,
     takes_bar: true,
     kind: "summary",
     source: { kind: "hubio" },
@@ -45,19 +45,29 @@ function resume(n: number): PulseEntry {
 
 class Pulse {
   vue: PulseView | null = $state(null);
-  /** L'événement montré en ce moment, et depuis quand. */
-  transitoire: { entry: PulseEntry; depuis: number } | null = $state(null);
+  /** L'événement montré en ce moment, depuis quand, jusqu'à quand. */
+  transitoire: {
+    entry: PulseEntry;
+    depuis: number;
+    fin: number;
+    total: number;
+  } | null = $state(null);
   /** L'activité que l'utilisateur a mise au centre. */
   epingle: string | null = $state(null);
   /** La vue dépliée. */
   ouvert = $state(false);
   /** Les réponses données dans la vue dépliée, montrées sur place. */
-  resultats: Record<string, { texte: string; ok: boolean }> = $state({});
+  resultats: Record<string, { texte: string; ok: boolean; echec?: boolean }> =
+    $state({});
 
   #vu = -1;
   #file: PulseEntry[] = [];
   #fin: ReturnType<typeof setTimeout> | undefined;
   #vider: ReturnType<typeof setTimeout> | undefined;
+  /** Les lectures du cœur, dans l'ordre : une réponse plus vieille que la
+   *  dernière appliquée est ignorée. */
+  #demande = 0;
+  #applique = 0;
 
   /** Les activités qui peuvent prendre la barre. */
   live = $derived((this.vue?.live ?? []).filter((e) => e.takes_bar));
@@ -91,6 +101,12 @@ class Pulse {
     );
   });
 
+  /** Le rang d'une classe, d'après l'ordre des réglages. */
+  rang(c: PulseEntry["class"]): number {
+    const i = this.vue?.prefs.order.indexOf(c) ?? -1;
+    return i < 0 ? 2 : i;
+  }
+
   /** Relit le cœur (sondage du layout). */
   async lire() {
     const apps = fenetres.liste;
@@ -106,14 +122,18 @@ class Pulse {
       p.battery = Math.round(b.percent);
       p.charging = b.charging;
     }
+    const n = ++this.#demande;
     let v: PulseView;
     try {
       v = await core.pulseView(p);
     } catch {
       return;
     }
-    // Au premier passage, les événements d'avant ne se rejouent pas.
-    if (this.#vu < 0) this.#vu = v.seq;
+    if (n < this.#applique) return;
+    this.#applique = n;
+    // Au premier passage, les événements d'avant ne se rejouent pas ; un
+    // cœur relancé repart de zéro.
+    if (this.#vu < 0 || v.seq < this.#vu) this.#vu = v.seq;
     const neufs = v.events.filter((e) => (e.seq ?? 0) > this.#vu);
     this.#vu = Math.max(this.#vu, v.seq);
     if (
@@ -141,12 +161,16 @@ class Pulse {
     const maintenant = Date.now();
     if (t && t.entry.key === e.key) {
       // La même source : sur place, sans nouvelle entrée.
-      this.transitoire = { entry: e, depuis: t.depuis };
-      this.#minuter(e.duration_ms ?? 4000);
+      const ms = e.duration_ms ?? 4000;
+      this.transitoire = { ...t, entry: e, fin: Date.now() + ms, total: ms };
+      this.#minuter(ms);
       return;
     }
     if (t && maintenant - t.depuis < DWELL) {
-      this.#file.push(e);
+      // La même source déjà en attente : remplacée, pas comptée deux fois.
+      const i = this.#file.findIndex((f) => f.key === e.key);
+      if (i >= 0) this.#file[i] = e;
+      else this.#file.push(e);
       clearTimeout(this.#vider);
       this.#vider = setTimeout(
         () => this.#viderFile(),
@@ -158,8 +182,10 @@ class Pulse {
   }
 
   #montrer(e: PulseEntry) {
-    this.transitoire = { entry: e, depuis: Date.now() };
-    this.#minuter(e.duration_ms ?? 6000);
+    const ms = e.duration_ms ?? 6000;
+    const now = Date.now();
+    this.transitoire = { entry: e, depuis: now, fin: now + ms, total: ms };
+    this.#minuter(ms);
   }
 
   #minuter(ms: number) {
@@ -174,8 +200,18 @@ class Pulse {
     const f = this.#file;
     this.#file = [];
     if (f.length === 0) return;
+    // Un échec ne se fond pas dans un résumé : il passe d'abord, le reste
+    // attend son tour.
+    const echec = f.findIndex((e) => e.class === "failure");
+    if (echec >= 0 && f.length >= 2) {
+      this.#file = f.filter((_, i) => i !== echec);
+      this.#montrer(f[echec]);
+      return;
+    }
     // Plusieurs à la fois : un résumé, les détails attendent dans la vue dépliée.
-    this.#montrer(f.length >= 2 ? resume(f.length) : f[0]);
+    this.#montrer(
+      f.length >= 2 ? resume(f.length, this.rang("message")) : f[0],
+    );
   }
 
   /** Un résultat local (Allow dans la barre) : montré comme un événement. */
@@ -184,8 +220,10 @@ class Pulse {
     this.#montrer(entry);
   }
 
-  /** Le message montré s'efface (on l'a ouvert, on y a répondu). */
-  effacer() {
+  /** Le message montré s'efface (on l'a ouvert, on y a répondu). Avec
+   *  `key`, seulement si c'est bien lui qui est montré. */
+  effacer(key?: string) {
+    if (key !== undefined && this.transitoire?.entry.key !== key) return;
     clearTimeout(this.#fin);
     this.transitoire = null;
     if (this.#file.length) this.#viderFile();
@@ -209,7 +247,11 @@ class Pulse {
   suivre(): () => void {
     this.lire();
     const t = setInterval(() => this.lire(), 1500);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      clearTimeout(this.#fin);
+      clearTimeout(this.#vider);
+    };
   }
 }
 

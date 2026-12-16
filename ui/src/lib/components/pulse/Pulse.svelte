@@ -14,7 +14,8 @@
 	// repos hors d'un bouton (un trait se remplit) ou au clic.
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { tick, untrack } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
+	import { page } from '$app/state';
 	import { core, shell, type PulseAction, type PulseEntry, type PulsePart } from '#lib';
 	import { pulse, type Centre } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
@@ -31,6 +32,10 @@
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 
+	// Plusieurs SVG identiques à l'écran : chacun son data-n (Servo n'en
+	// dessine parfois qu'un).
+	let numero = 0;
+	const suivant = () => numero++;
 	const CONTROLES = {
 		play: PlayIcon,
 		pause: PauseIcon,
@@ -41,7 +46,9 @@
 	} as Record<string, typeof PlayIcon>;
 
 	/** Largeur de la recherche au repos, de la vue dépliée (px). */
-	const REPOS = 300;
+	// Au repos, la pastille prend la place de Pulse dans la barre (300 px,
+	// moins sur un petit écran).
+	let place = $state(300);
 	const PANNEAU = 460;
 	const HAUT = 30;
 
@@ -60,14 +67,17 @@
 	const courante = $derived(couches[couches.length - 1]);
 	const elements = new Map<number, HTMLElement>();
 
-	let largeur = $state(REPOS);
+	let largeur = $state(300);
 	let hauteur = $state(HAUT);
 	let retrecit = $state(false);
 	let pilule: HTMLElement | undefined = $state();
 
 	// Ce que montrait la couche courante (pour la figer quand elle part).
+	// En `pre` : la couche qui part reçoit son instantané avant que le
+	// gabarit ne la redessine avec le nouveau centre (sinon ses nœuds sont
+	// recréés et elle ne s'efface pas, elle disparaît d'un coup).
 	let precedent: Centre = $state.snapshot(pulse.centre) as Centre;
-	$effect(() => {
+	$effect.pre(() => {
 		const c = pulse.centre;
 		const cle = cleDe(c);
 		untrack(() => {
@@ -76,7 +86,7 @@
 				// 1. L'ancien sort (il garde ce qu'il montrait).
 				const partante = { ...avant, snap: precedent, sort: true };
 				couches = [...couches.slice(0, -1), partante, { id: ++n, cle, snap: null, sort: false }];
-				setTimeout(() => (couches = couches.filter((x) => x.id !== partante.id)), 220);
+				minuter(() => (couches = couches.filter((x) => x.id !== partante.id)), 220);
 			}
 		});
 		precedent = $state.snapshot(c) as Centre;
@@ -88,7 +98,7 @@
 		const el = elements.get(courante.id);
 		if (!el) return;
 		const c = pulse.centre;
-		const w = c.vue === 'rest' ? REPOS : c.vue === 'open' ? PANNEAU : Math.min(560, Math.ceil(el.offsetWidth) + 2);
+		const w = c.vue === 'rest' ? place : c.vue === 'open' ? PANNEAU : Math.min(560, Math.ceil(el.offsetWidth) + 2);
 		const h = c.vue === 'open' ? Math.ceil(el.offsetHeight) + 2 : HAUT;
 		retrecit = w < largeur || h < hauteur;
 		largeur = w;
@@ -99,6 +109,7 @@
 		void pulse.vue;
 		void pulse.resultats;
 		void maintenant;
+		void place;
 		void courante.id;
 		mesurer();
 	});
@@ -108,10 +119,11 @@
 		elements.set(id, node);
 		const premier = id === 0;
 		const liste = node.classList.contains('liste');
+		const reduit = document.documentElement.classList.contains('hb-reduce-motion');
 		if (!premier) {
 			node.classList.add('pre');
 			[...node.children].forEach((enfant, i) => {
-				(enfant as HTMLElement).style.transitionDelay = `${(liste ? 40 : 110) + i * (liste ? 45 : 28)}ms`;
+				if (!reduit) (enfant as HTMLElement).style.transitionDelay = `${(liste ? 40 : 110) + i * (liste ? 45 : 28)}ms`;
 			});
 			void node.offsetWidth;
 			requestAnimationFrame(() => node.classList.remove('pre'));
@@ -134,14 +146,22 @@
 		requestAnimationFrame(() => node.classList.remove('neuve'));
 	}
 
-	/** Le trait qui compte la durée d'un message (il part de lui-même). */
-	function sablier(node: HTMLElement, ms: number) {
-		node.style.transform = 'scaleX(1)';
-		void node.offsetWidth;
-		requestAnimationFrame(() => {
-			node.style.transition = `transform ${ms}ms linear`;
-			node.style.transform = 'scaleX(0)';
-		});
+	/** Le trait qui compte le temps qui reste à un message : il part de ce
+	 *  qui reste (un message revenu après une question n'a plus tout son
+	 *  temps) et repart à chaque mise à jour sur place. */
+	function sablier(node: HTMLElement, t: { fin: number; total: number }) {
+		function armer({ fin, total }: { fin: number; total: number }) {
+			const reste = Math.max(0, fin - Date.now());
+			node.style.transition = 'none';
+			node.style.transform = `scaleX(${Math.min(1, reste / Math.max(1, total))})`;
+			void node.offsetWidth;
+			requestAnimationFrame(() => {
+				node.style.transition = `transform ${reste}ms linear`;
+				node.style.transform = 'scaleX(0)';
+			});
+		}
+		armer(t);
+		return { update: armer };
 	}
 
 	// Une question qui arrive : un seul anneau, puis plus rien (pas de boucle).
@@ -152,7 +172,7 @@
 		const q = c.vue === 'entry' && c.entry.class === 'question' ? c.entry.key : '';
 		if (q && q !== questionVue) {
 			anneau = 1;
-			setTimeout(() => (anneau = 2), 380);
+			minuter(() => (anneau = 2), 380);
 		}
 		questionVue = q;
 	});
@@ -160,8 +180,8 @@
 	// ---------------------------------------------------------- Le temps
 	// Un compte à rebours se compte ici (l'app ne redonne pas chaque seconde).
 	let maintenant = $state(Date.now());
+	const compte = $derived((pulse.vue?.live ?? []).some((e) => e.ends_at));
 	$effect(() => {
-		const compte = (pulse.vue?.live ?? []).some((e) => e.ends_at);
 		if (!compte) return;
 		const t = setInterval(() => (maintenant = Date.now()), 1000);
 		return () => clearInterval(t);
@@ -177,6 +197,7 @@
 
 	// ---------------------------------------------------------- Ouvrir
 	let survol: ReturnType<typeof setTimeout> | undefined;
+	let repos: ReturnType<typeof setTimeout> | undefined;
 	let quitter: ReturnType<typeof setTimeout> | undefined;
 	let regarde = $state(false);
 	let parSurvol = false;
@@ -210,6 +231,7 @@
 	}
 	function annulerRegard() {
 		clearTimeout(survol);
+		clearTimeout(repos);
 		survol = undefined;
 		regarde = false;
 	}
@@ -221,15 +243,19 @@
 			annulerRegard();
 			return;
 		}
-		if (!survol) {
+		// 600 ms de repos : chaque mouvement remet le compte à zéro. Le trait
+		// ne part qu'après un premier temps immobile (120 ms), puis se
+		// remplit pendant le reste.
+		annulerRegard();
+		repos = setTimeout(() => {
 			regarde = true;
-			survol = setTimeout(() => ouvrir(true), 600);
-		}
+			survol = setTimeout(() => ouvrir(true), 480);
+		}, 120);
 	}
 	function sort() {
 		annulerRegard();
 		eventail = false;
-		if (pulse.ouvert && parSurvol) quitter = setTimeout(() => fermer(), 250);
+		if (pulse.ouvert && parSurvol) quitter = minuter(() => fermer(), 250);
 	}
 	function clic(e: MouseEvent) {
 		if ((e.target as Element).closest('button')) return;
@@ -241,66 +267,128 @@
 		if (e.key === 'Escape' && pulse.ouvert) fermer();
 	}
 
+	// Les minuteurs du composant, arrêtés s'il est démonté.
+	const minuteurs = new Set<ReturnType<typeof setTimeout>>();
+	function minuter(f: () => void, ms: number) {
+		const t = setTimeout(() => {
+			minuteurs.delete(t);
+			f();
+		}, ms);
+		minuteurs.add(t);
+		return t;
+	}
+	onDestroy(() => {
+		annulerRegard();
+		minuteurs.forEach(clearTimeout);
+		if (pulse.ouvert) fermer();
+	});
+	// Changer de page (un raccourci, un lien d'ailleurs) ferme la vue.
+	$effect(() => {
+		void page.url.hash;
+		untrack(() => pulse.ouvert && fermer(false));
+	});
+
 	// ---------------------------------------------------------- Agir
+	/** Les demandes en cours de réponse : un double clic n'en envoie qu'une. */
+	const enCours = new Set<string>();
+	/** Où montrer le résultat d'une ligne de la vue dépliée. */
+	const cleResultat = (e: PulseEntry) => (e.seq != null ? `ev:${e.seq}` : e.key);
+	const message = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error: /, '');
+
+	/** Le résultat d'une action, sur place dans la vue, ou dans la barre. */
+	function montrer(texte: string, ok: boolean, dansListe: boolean, entree?: PulseEntry, echec = false) {
+		if (dansListe && entree) {
+			// La ligne devient son résultat, sur place ; la vue reste ouverte.
+			const k = cleResultat(entree);
+			pulse.resultats = { ...pulse.resultats, [k]: { texte, ok, echec } };
+			minuter(
+				() => {
+					const { [k]: _, ...r } = pulse.resultats;
+					pulse.resultats = r;
+				},
+				ok ? 2600 : 3200
+			);
+		} else {
+			pulse.dire({
+				key: 'local:result',
+				class: 'message',
+				rank: pulse.rang('message'),
+				takes_bar: true,
+				kind: 'result',
+				source: { kind: 'hubio' },
+				// Refuser n'est pas un échec : neutre ; un échec, en rouge.
+				icon: echec ? 'alert' : ok ? 'check' : 'ask',
+				tone: echec ? 'danger' : ok ? 'ok' : '',
+				parts: [{ text: texte }],
+				duration_ms: ok ? 3000 : 5000
+			});
+		}
+	}
+
 	async function agir(a: PulseAction, dansListe: boolean, entree?: PulseEntry) {
-		switch (a.do) {
-			case 'resolve': {
-				await session.resoudre(a.request, a.decision);
-				const ok = a.decision !== 'deny';
-				const texte = ok ? 'Allowed' : 'Denied: nothing was done';
-				if (dansListe && entree) {
-					// La ligne devient son résultat, sur place ; la vue reste ouverte.
-					pulse.resultats = { ...pulse.resultats, [entree.key]: { texte, ok } };
-					setTimeout(() => {
-						const { [entree.key]: _, ...r } = pulse.resultats;
-						pulse.resultats = r;
-					}, ok ? 2600 : 1800);
-				} else {
-					pulse.dire({
-						key: 'local:resolve',
-						class: 'message',
-						rank: 2,
-						takes_bar: true,
-						kind: 'resolved',
-						source: { kind: 'hubio' },
-						icon: ok ? 'check' : 'ask',
-						tone: ok ? 'ok' : '',
-						parts: [{ text: texte }],
-						duration_ms: 3000
-					});
+		// Répondre dans la vue dépliée la garde ouverte, même ouverte au survol.
+		if (dansListe) {
+			parSurvol = false;
+			clearTimeout(quitter);
+		}
+		const cle = `${a.do}:${'request' in a ? a.request : 'task' in a ? a.task : ''}:${entree?.seq ?? entree?.key ?? ''}`;
+		const unique = a.do === 'resolve' || a.do === 'undo_task' || a.do === 'home_undo';
+		if (unique) {
+			if (enCours.has(cle)) return;
+			enCours.add(cle);
+		}
+		try {
+			switch (a.do) {
+				case 'resolve': {
+					try {
+						await core.resolve(a.request, a.decision);
+						const ok = a.decision !== 'deny';
+						montrer(ok ? 'Allowed' : 'Denied: nothing was done', ok, dansListe, entree);
+					} catch (e) {
+						montrer(`Could not answer: ${message(e)}`, false, dansListe, entree, true);
+					}
+					session.rafraichir();
+					return await pulse.lire();
 				}
-				return pulse.lire();
+				case 'undo_task':
+				case 'home_undo': {
+					try {
+						if (a.do === 'undo_task') await core.undoTask(a.task);
+						else await core.homeRespond('undo');
+						if (entree) pulse.effacer(entree.key);
+						montrer('Undone', true, dansListe, entree);
+					} catch (e) {
+						montrer(`Could not undo: ${message(e)}`, false, dansListe, entree, true);
+					}
+					return await pulse.lire();
+				}
+				case 'control':
+					await core.pulseControl(a.app, a.control).catch(() => {});
+					return await pulse.lire();
+				case 'open_thread':
+					fermer(false);
+					if (entree) pulse.effacer(entree.key);
+					return session.ouvrirThread(a.task);
+				case 'open_chat':
+					fermer(false);
+					if (entree) pulse.effacer(entree.key);
+					return session.ouvrirModal('chat');
+				case 'open_app':
+					fermer(false);
+					return goto(resolve('/app') + '?id=' + encodeURIComponent(a.app));
+				case 'go':
+					// Le résumé : ce qui est arrivé ensemble attend dans la vue dépliée.
+					if (a.href === '#pulse-open') {
+						pulse.effacer('summary');
+						return ouvrir(false);
+					}
+					// Seulement une page de l'OS (« #/store »), jamais une adresse.
+					if (!/^#\/[a-z][a-z0-9/-]*$/.test(a.href)) return;
+					fermer(false);
+					return goto(resolve('/') + a.href.slice(2));
 			}
-			case 'undo_task':
-				await core.undoTask(a.task).catch(() => {});
-				pulse.effacer();
-				return;
-			case 'home_undo':
-				await core.homeRespond('undo').catch(() => {});
-				pulse.effacer();
-				return;
-			case 'control':
-				await core.pulseControl(a.app, a.control).catch(() => {});
-				return pulse.lire();
-			case 'open_thread':
-				fermer(false);
-				pulse.effacer();
-				return session.ouvrirThread(a.task);
-			case 'open_chat':
-				fermer(false);
-				pulse.effacer();
-				return session.ouvrirModal('chat');
-			case 'open_app':
-				fermer(false);
-				return goto(resolve('/app') + '?id=' + encodeURIComponent(a.app));
-			case 'go':
-				// Le résumé : ce qui est arrivé ensemble attend dans la vue dépliée.
-				if (a.href === '#pulse-open') {
-					pulse.effacer();
-					return ouvrir(false);
-				}
-				fermer(false);
-				return goto(resolve('/') + a.href.replace(/^#\/?/, ''));
+		} finally {
+			if (unique) enCours.delete(cle);
 		}
 	}
 
@@ -343,10 +431,19 @@
 	{#if a.do === 'control'}
 		{@const Icone = CONTROLES[a.control] ?? PlayIcon}
 		<button class="mb" title={a.label} aria-label={a.label} onclick={() => agir(a, dansListe, e)}>
-			<Icone class="size-3.5" color={ink.muted} />
+			<Icone class="size-3.5" color={ink.muted} data-n="pc-{suivant()}" />
 		</button>
 	{:else}
 		<button class={['b', primaire && 'p', a.do === 'undo_task' || a.do === 'home_undo' ? 'q' : '']} onclick={() => agir(a, dansListe, e)}>{a.label}</button>
+	{/if}
+{/snippet}
+
+{#snippet ligne(e: PulseEntry)}
+	{#if e.open}
+		{@const o = e.open}
+		<button class="texte lien" onclick={() => agir(o, true, e)}>{@render morceaux(e.parts)}</button>
+	{:else}
+		<span class="texte">{@render morceaux(e.parts)}</span>
 	{/if}
 {/snippet}
 
@@ -369,11 +466,11 @@
 
 {#snippet contenu(c: Centre, transitoire: boolean)}
 	{#if c.vue === 'rest'}
-		<span class="discret"><SearchIcon class="size-3.5" color={ink.faint} /></span>
+		<span class="discret"><SearchIcon class="size-3.5" color={ink.faint} data-n="ps-{suivant()}" /></span>
 		<span class="discret large">Search or ask Hubio</span>
 		{#if touche('search')}<span class="hb-kbd">{touche('search')}</span>{/if}
 	{:else if c.vue === 'calm'}
-		<span class="discret"><MoonIcon class="size-3.5" color={ink.faint} /></span>
+		<span class="discret"><MoonIcon class="size-3.5" color={ink.faint} data-n="pm-{suivant()}" /></span>
 		<span class="discret">{calmTexte}</span>
 		{#if auTravail}<span class="discret">· {auTravail} {auTravail > 1 ? 'threads' : 'thread'} working</span>{/if}
 	{:else if c.vue === 'entry'}
@@ -382,32 +479,32 @@
 		<span class="texte">{@render morceaux(e.parts)}</span>
 		{@render valeur(e)}
 		{#each e.actions ?? [] as a, i (i)}{@render bouton(a, e.class === 'question' && i === 0 && a.do === 'resolve', false, e)}{/each}
-		{#if transitoire && c.transient && e.duration_ms}<i class="temps" use:sablier={e.duration_ms}></i>{/if}
+		{#if transitoire && c.transient && pulse.transitoire && pulse.transitoire.entry.key === e.key}<i class="temps" use:sablier={{ fin: pulse.transitoire.fin, total: pulse.transitoire.total }}></i>{/if}
 	{:else}
 		<div class="ph">
 			<span>Live now</span>
 			<button class={['b', 'calmb', pulse.calme && 'on']} onclick={() => pulse.calm(!pulse.calme)}>
-				<MoonIcon class="size-3" color={pulse.calme ? ink.accent : ink.muted} />
+				{#key pulse.calme}<MoonIcon class="size-3" color={pulse.calme ? ink.accent : ink.muted} data-n="pm-{suivant()}" />{/key}
 				{pulse.calme ? `${calmTexte} · Turn off` : 'Calm'}
 			</button>
 		</div>
 		{#each questions as e (e.key)}
 			{@const r = pulse.resultats[e.key]}
-			<div class={['it', r ? (r.ok ? 'okrow' : '') : 'hl']} use:arrivee>
+			<div class={['it', r ? (r.ok ? 'okrow' : r.echec ? 'koko' : '') : 'hl']} use:arrivee>
 				{#if r}
-					<PulseIcone icon={r.ok ? 'check' : 'ask'} tone={r.ok ? 'ok' : ''} />
+					<PulseIcone icon={r.echec ? 'alert' : r.ok ? 'check' : 'ask'} tone={r.echec ? 'danger' : r.ok ? 'ok' : ''} />
 					<span class="texte">{r.texte}</span>
 				{:else}
 					<PulseIcone icon={e.icon} tone={e.tone} />
-					<button class="texte lien" onclick={() => e.open && agir(e.open, true, e)}>{@render morceaux(e.parts)}</button>
+					{@render ligne(e)}
 					<span class="r">{#each e.actions ?? [] as a, i (i)}{@render bouton(a, i === 0 && a.do === 'resolve', true, e)}{/each}</span>
 				{/if}
 			</div>
 		{/each}
-		{#each Object.keys(pulse.resultats).filter((k) => !questions.some((q) => q.key === k)) as k (k)}
+		{#each Object.keys(pulse.resultats).filter((k) => !k.startsWith('ev:') && !questions.some((q) => q.key === k)) as k (k)}
 			{@const r = pulse.resultats[k]}
-			<div class={['it', r.ok && 'okrow']}>
-				<PulseIcone icon={r.ok ? 'check' : 'ask'} tone={r.ok ? 'ok' : ''} />
+			<div class={['it', r.ok ? 'okrow' : r.echec ? 'koko' : '']}>
+				<PulseIcone icon={r.echec ? 'alert' : r.ok ? 'check' : 'ask'} tone={r.echec ? 'danger' : r.ok ? 'ok' : ''} />
 				<span class="texte">{r.texte}</span>
 			</div>
 		{/each}
@@ -437,25 +534,33 @@
 			<div class="sep"></div>
 			<div class="ph sous"><span>Earlier</span></div>
 			{#each plusTot as e (e.seq)}
+				{@const r = pulse.resultats[cleResultat(e)]}
+				{#if r}
+					<div class={['it', r.ok ? 'okrow' : r.echec ? 'koko' : '']}>
+						<PulseIcone icon={r.echec ? 'alert' : r.ok ? 'check' : 'ask'} tone={r.echec ? 'danger' : r.ok ? 'ok' : ''} />
+						<span class="texte">{r.texte}</span>
+					</div>
+				{:else}
 				<div class="it">
 					<PulseIcone icon={e.icon} tone={e.tone} app={e.source.kind === 'app' ? String(e.source.id) : undefined} />
-					<button class="texte lien" onclick={() => e.open && agir(e.open, true, e)}>{@render morceaux(e.parts)}</button>
+					{@render ligne(e)}
 					<span class="r">
 						{heure(e.at_ms ?? 0)}
 						{#each (e.actions ?? []).filter((a) => a.do === 'undo_task' || a.do === 'home_undo') as a, i (i)}{@render bouton(a, false, true, e)}{/each}
 					</span>
 				</div>
+				{/if}
 			{/each}
 		{/if}
 		<button class="it recherche" onclick={() => { fermer(false); session.ouvrirModal('search'); }}>
-			<SearchIcon class="size-3.5" color={ink.faint} />
+			<SearchIcon class="size-3.5" color={ink.faint} data-n="ps-{suivant()}" />
 			<span class="discret">Search or ask Hubio…</span>
 			{#if touche('search')}<span class="r"><span class="hb-kbd">{touche('search')}</span></span>{/if}
 		</button>
 	{/if}
 {/snippet}
 
-<div class="slot">
+<div class="slot" bind:clientWidth={place}>
 	<div class={['voile', pulse.ouvert && 'on']} role="presentation" onclick={() => fermer()}></div>
 	<div class="rangee" role="presentation" onmousemove={bouge} onmouseleave={sort} onmouseenter={() => clearTimeout(quitter)}>
 	<div
@@ -477,7 +582,12 @@
 		tabindex="0"
 		aria-label={pulse.centre.vue === 'rest' ? 'Search or ask Hubio' : 'Pulse: what is happening now'}
 		onclick={clic}
-		onkeydown={(e) => e.key === 'Enter' && e.target === pilule && clic(e as unknown as MouseEvent)}
+		onkeydown={(e) => {
+			if ((e.key === 'Enter' || e.key === ' ') && e.target === pilule) {
+				e.preventDefault();
+				clic(e as unknown as MouseEvent);
+			}
+		}}
 	>
 		{#each couches as c (c.id)}
 			<div class={['couche', c.sort && 'out', (c.snap ?? pulse.centre).vue === 'open' && 'liste']} use:entree={c.id}>
@@ -496,6 +606,11 @@
 			eventail = false;
 			nomSurvol = '';
 		}}
+		onfocusin={() => (eventail = true)}
+		onfocusout={() => {
+			eventail = false;
+			nomSurvol = '';
+		}}
 	>
 		{#each pile as e, i (e.key)}
 			<button
@@ -505,7 +620,9 @@
 				style:opacity={eventail ? 1 : OPACITE[i]}
 				style:transform={eventail ? 'none' : `scale(${1 - i * 0.1})`}
 				aria-label={nomDe(e)}
+				title={nomDe(e)}
 				onmouseenter={() => (nomSurvol = `${nomDe(e)}${e.class === 'activity' ? ' · click to show' : ' · click to open'}`)}
+				onfocus={() => (nomSurvol = nomDe(e))}
 				onclick={() => clicPile(e)}
 			>
 				<PulseIcone icon={e.icon} tone={e.tone} app={e.source.kind === 'app' ? String(e.source.id) : undefined} />
@@ -522,7 +639,7 @@
 	   dessus, sans pousser le reste de la barre. */
 	.slot {
 		position: relative;
-		width: 300px;
+		width: clamp(180px, 24vw, 300px);
 		height: 2.5rem;
 		z-index: 2;
 	}
@@ -577,16 +694,16 @@
 		box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
 	}
 	.pulse.t-warn {
-		border-color: rgb(238 184 92 / 0.55);
+		border-color: var(--hb-warn-line);
 	}
 	.pulse.t-ok {
-		border-color: rgb(112 208 150 / 0.5);
+		border-color: var(--hb-ok-line);
 	}
 	.pulse.t-acc {
-		border-color: rgb(142 150 255 / 0.55);
+		border-color: var(--hb-accent-line);
 	}
 	.pulse.t-danger {
-		border-color: rgb(240 128 128 / 0.55);
+		border-color: var(--hb-danger-line);
 	}
 	.pulse.big {
 		border-radius: 20px;
@@ -603,14 +720,14 @@
 		border-radius: inherit;
 		pointer-events: none;
 		opacity: 0;
-		box-shadow: 0 0 0 0 rgb(238 184 92 / 0.6);
+		box-shadow: 0 0 0 0 var(--hb-warn-line);
 	}
 	.pulse.ping .anneau {
 		opacity: 1;
 	}
 	.pulse.ping2 .anneau {
 		opacity: 0;
-		box-shadow: 0 0 0 9px rgb(238 184 92 / 0);
+		box-shadow: 0 0 0 9px transparent;
 		transition:
 			box-shadow 700ms var(--hb-ease-out),
 			opacity 700ms var(--hb-ease-out);
@@ -871,10 +988,13 @@
 		transform: translateY(6px);
 	}
 	.it.hl {
-		background: rgb(238 184 92 / 0.08);
+		background: var(--hb-warn-soft);
 	}
 	.it.okrow {
-		background: rgb(112 208 150 / 0.08);
+		background: var(--hb-ok-soft);
+	}
+	.it.koko {
+		background: var(--hb-danger-soft);
 	}
 	.it.vivante:hover {
 		background: var(--hb-surface-hover);
@@ -934,7 +1054,7 @@
 			border-color var(--hb-motion-1) var(--hb-ease-out);
 	}
 	.dot.q {
-		border-color: rgb(238 184 92 / 0.5);
+		border-color: var(--hb-warn-line);
 	}
 	.fan .dot:hover {
 		border-color: var(--hb-accent);
@@ -977,4 +1097,36 @@
 		opacity: 1;
 		transform: none;
 	}
+	/* Au clavier, on voit où l'on est. */
+	.b:focus-visible,
+	.mb:focus-visible,
+	.dot:focus-visible,
+	.lien:focus-visible,
+	.pulse:focus-visible {
+		outline: none;
+		box-shadow: var(--hb-focus-ring);
+	}
+	/* Mouvement réduit (réglage de Hubio) : ni dépassement, ni glissement,
+	   ni trait qui se remplit ; seulement de courts fondus. */
+	:global(html.hb-reduce-motion) .pulse {
+		--grow: linear;
+	}
+	:global(html.hb-reduce-motion) .couche:global(.pre) > :global(*),
+	:global(html.hb-reduce-motion) .couche.out > :global(*),
+	:global(html.hb-reduce-motion) .it:global(.neuve),
+	:global(html.hb-reduce-motion) .nom {
+		transform: none;
+	}
+	:global(html.hb-reduce-motion) .peek,
+	:global(html.hb-reduce-motion) .temps,
+	:global(html.hb-reduce-motion) .anneau {
+		display: none;
+	}
+	:global(html.hb-reduce-motion) .it,
+	:global(html.hb-reduce-motion) .pile,
+	:global(html.hb-reduce-motion) .dot {
+		transition-duration: var(--hb-motion-1);
+		transition-delay: 0s;
+	}
 </style>
+
