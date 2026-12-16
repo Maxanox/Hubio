@@ -884,7 +884,7 @@ mod tests {
         let set = |f: &mut Fixture, card: Value| app_tool(&mut f.core, &app, "widget_set", card);
         let r = set(
             &mut f,
-            json!({"value": "B12", "expires_ms": 2_000_000_000_000u64, "error": "Can't reach the airline",
+            json!({"value": "B12", "expires_ms": 2_000_000_000_000u64,
                    "relevance": {"score": 0.9, "until": 4_000_000_000_000u64},
                    "timeline": [{"at": 1_000, "value": "Boarding"}, {"at": 2_000, "caption": "Gate closed"}]}),
         );
@@ -901,6 +901,7 @@ mod tests {
             (json!([{"at": 1, "expires_ms": 5}]), "changes only"),
             (json!([{"at": 1, "timeline": []}]), "changes only"),
             (json!([{"at": 1}]), "changes nothing"),
+            (json!([{"at": 1, "items": []}]), "changes nothing"),
             (
                 json!([{"at": 1, "view": {"type": "iframe"}}]),
                 "timeline[0]",
@@ -912,6 +913,24 @@ mod tests {
         }
         let r = set(&mut f, json!({"value": "x", "relevance": {"score": 2}}));
         assert!(!r.ok);
+        // `{error}` seul : la carte d'avant reste, avec sa date ; elle ne
+        // compte plus pour le rangement.
+        let r = set(
+            &mut f,
+            json!({"value": "B12", "relevance": {"score": 0.87}, "timeline": [{"at": 0, "value": "x"}]}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        let now = crate::core::now_ms();
+        assert_eq!(f.core.widget_relevance(&kind, now), Some(0.9));
+        let id: ComponentId = app.parse().unwrap();
+        let before = f.core.app_previews.0[&id].updated_ms;
+        let r = set(&mut f, json!({"error": "Can't reach the airline"}));
+        assert!(r.ok, "{:?}", r.error);
+        let kept = &f.core.app_previews.0[&id];
+        assert_eq!(kept.card.value.as_deref(), Some("B12"));
+        assert_eq!(kept.card.error.as_deref(), Some("Can't reach the airline"));
+        assert_eq!(kept.updated_ms, before);
+        assert_eq!(f.core.widget_relevance(&kind, now), None);
     }
 
     /// Une app qui déclare un aperçu ([preview]) donne sa carte par

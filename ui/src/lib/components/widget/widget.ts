@@ -159,6 +159,9 @@ export function cartePour(card: Carte | null | undefined, now: number): Carte | 
 	const c: Carte = { ...card };
 	for (const e of passees) {
 		const { at: _at, ...champs } = e;
+		// Une entrée qui donne `view` remplace aussi les vues par taille
+		// héritées (sinon elle ne se verrait pas).
+		if (champs.view) delete c.views;
 		Object.assign(c, champs);
 	}
 	return c;

@@ -37,9 +37,9 @@ one thing to know now, and a few points.
    - the evening and the weekend: the game in progress higher, bigger;
    - working hours: Pick up and Hubs higher; the game lower or smaller;
    - when threads wait for the user or work: Today first and large;
-   - an app widget with `relevant_now` close to 1 (a flight boarding in
-     an hour, a match starting) higher; one that no longer has it back
-     where it was. `relevant_now` is the app's own estimate: weigh it,
+   - a widget on the Home with `relevant_now` close to 1 (a flight
+     boarding in an hour, a match starting) higher. `relevant_now` is the
+     app's own estimate: weigh it, never add a widget because of it, and
      never let it push a pinned block or Today away.
    Never move, resize or hide a pinned block, nor one marked
    `leave_alone`: keep it at the same position with the same size. Give

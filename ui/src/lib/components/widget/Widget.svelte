@@ -37,8 +37,18 @@
 	const prochain = $derived(prochainChangement(brute, now));
 	$effect(() => {
 		if (prochain === null) return;
-		const dans = Math.min(Math.max(prochain - Date.now(), 0) + 50, 2 ** 31 - 1);
-		const t = setTimeout(() => (now = Date.now()), dans);
+		const cible = prochain;
+		let t: ReturnType<typeof setTimeout>;
+		// Réarmé tant que l'heure n'est pas là (un délai de plus de 24 jours
+		// est coupé, une horloge peut reculer).
+		const armer = () => {
+			const dans = Math.min(Math.max(cible - Date.now(), 0) + 50, 2 ** 31 - 1);
+			t = setTimeout(() => {
+				now = Date.now();
+				if (now < cible) armer();
+			}, dans);
+		};
+		armer();
 		return () => clearTimeout(t);
 	});
 	const perime = $derived(typeof brute?.expires_ms === 'number' && now >= brute.expires_ms);
@@ -54,8 +64,10 @@
 	// Relu à chaque tic : sous l'heure, le compte à rebours passe à la
 	// seconde ; fini, il revient à la minute.
 	const rapide = $derived(vivant(vue) && seconde(vue, now));
+	// Périmée : « updated 3 h ago » avance aussi.
+	const vieillit = $derived(typeof brute?.expires_ms === 'number' && now >= brute.expires_ms && !!updated);
 	$effect(() => {
-		if (!vivant(vue)) return;
+		if (!vivant(vue) && !vieillit) return;
 		const pas = rapide ? 1000 : 30000;
 		const t = setInterval(() => (now = Date.now()), pas);
 		return () => clearInterval(t);

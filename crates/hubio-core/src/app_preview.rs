@@ -114,6 +114,8 @@ pub struct Relevance {
     pub until: Option<u64>,
 }
 
+/// L'importance d'un widget court au plus un jour après son envoi.
+const RELEVANCE_MAX_MS: u64 = 24 * 3600 * 1000;
 /// Au plus tant de cartes à venir.
 const MAX_TIMELINE: usize = 24;
 /// Une heure que JavaScript sait lire.
@@ -185,7 +187,7 @@ impl PreviewCard {
             c.timeline.len() <= MAX_TIMELINE,
             "timeline: {MAX_TIMELINE} entries at most"
         );
-        let mut last = 0;
+        let mut last: Option<u64> = None;
         let mut kept = Vec::with_capacity(c.timeline.len());
         for (i, e) in c.timeline.iter().enumerate() {
             let Some(obj) = e.as_object() else {
@@ -198,8 +200,11 @@ impl PreviewCard {
                 .ok_or_else(|| {
                     anyhow::anyhow!("timeline[{i}].at: required, a time in milliseconds since 1970")
                 })?;
-            anyhow::ensure!(at > last, "timeline[{i}].at: after the entry before it");
-            last = at;
+            anyhow::ensure!(
+                last.is_none_or(|l| at > l),
+                "timeline[{i}].at: after the entry before it"
+            );
+            last = Some(at);
             let mut rest = obj.clone();
             rest.remove("at");
             if let Some(k) = rest.keys().find(|k| !TIMELINE_FIELDS.contains(&k.as_str())) {
@@ -208,10 +213,13 @@ impl PreviewCard {
                     TIMELINE_FIELDS.join(", ")
                 );
             }
-            anyhow::ensure!(!rest.is_empty(), "timeline[{i}]: changes nothing");
             let entry = Self::parse_one(&Value::Object(rest))
                 .map_err(|e| anyhow::anyhow!("timeline[{i}]: {e:#}"))?;
             let mut v = serde_json::to_value(&entry)?;
+            anyhow::ensure!(
+                v.as_object().is_some_and(|o| !o.is_empty()),
+                "timeline[{i}]: changes nothing"
+            );
             v["at"] = Value::from(at);
             kept.push(v);
         }
@@ -318,14 +326,47 @@ impl Core {
         );
         match name {
             "widget_set" | "preview_set" => {
-                let card = PreviewCard::parse(&args)?;
-                let stored = StoredPreview {
-                    card,
-                    updated_ms: now_ms(),
+                let now = now_ms();
+                let before = self.app_previews.0.get(app);
+                // `{error}` seul : la mise à jour a échoué, la carte d'avant
+                // reste avec cette ligne, et sa date (celle des bonnes
+                // données).
+                let only_error = args
+                    .as_object()
+                    .is_some_and(|o| o.len() == 1 && o.contains_key("error"));
+                let stored = if only_error {
+                    let Some(before) = before else {
+                        anyhow::bail!("error: no widget yet to keep; give a card");
+                    };
+                    let mut card = before.card.clone();
+                    card.error = Some(line(
+                        "error",
+                        args["error"].as_str().unwrap_or(""),
+                        MAX_CAPTION,
+                    )?);
+                    StoredPreview {
+                        card,
+                        updated_ms: before.updated_ms,
+                    }
+                } else {
+                    let mut card = PreviewCard::parse(&args)?;
+                    // L'importance ne court pas plus d'un jour : une app ne
+                    // se met pas en tête du Home pour toujours.
+                    if let Some(r) = &mut card.relevance {
+                        r.until = Some(r.until.unwrap_or(u64::MAX).min(now + RELEVANCE_MAX_MS));
+                    }
+                    // Une carte en erreur garde la date des bonnes données.
+                    let updated_ms = match (&card.error, before) {
+                        (Some(_), Some(b)) => b.updated_ms,
+                        _ => now,
+                    };
+                    StoredPreview { card, updated_ms }
                 };
                 // La même carte : rien à écrire (une app la redonne à chaque
-                // lancement).
-                if self.app_previews.0.get(app).map(|s| &s.card) != Some(&stored.card) {
+                // lancement), sauf pour dire que ses données sont fraîches.
+                let same = before.map(|s| &s.card) == Some(&stored.card);
+                let fresh = same && stored.updated_ms > before.map_or(0, |b| b.updated_ms) + 60_000;
+                if !same || fresh {
                     self.app_previews.0.insert(app.clone(), stored);
                     self.save_app_previews()?;
                 }

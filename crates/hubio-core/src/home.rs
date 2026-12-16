@@ -675,8 +675,17 @@ impl Core {
     /// carte.
     pub(crate) fn widget_relevance(&self, kind: &str, now: u64) -> Option<f64> {
         let app: ComponentId = kind.strip_prefix(WIDGET_KIND)?.parse().ok()?;
-        let r = self.app_previews.0.get(&app)?.card.relevance.as_ref()?;
-        r.until.is_none_or(|t| t > now).then_some(r.score)
+        let card = &self.app_previews.0.get(&app)?.card;
+        // Périmée ou en erreur : elle ne compte plus.
+        if card.error.is_some() || card.expires_ms.is_some_and(|t| t <= now) {
+            return None;
+        }
+        let r = card.relevance.as_ref()?;
+        // Un chiffre après la virgule : assez pour ranger, et l'app ne fait
+        // pas passer de texte aux agents par ce nombre.
+        r.until
+            .is_none_or(|t| t > now)
+            .then_some((r.score * 10.0).round() / 10.0)
     }
 
     /// Les widgets que le Home peut montrer, pour l'interface : `{kind, app,
@@ -912,12 +921,9 @@ impl Core {
         let available: Vec<Value> = kinds
             .iter()
             .map(|k| {
-                let mut v = json!({"kind": k.kind, "name": k.name, "shows": k.shows,
+                let v = json!({"kind": k.kind, "name": k.name, "shows": k.shows,
                        "sizes": k.sizes.iter().map(|s| size_name(*s)).collect::<Vec<_>>(),
                        "on_home": blocks.iter().any(|b| b.kind == k.kind)});
-                if let Some(r) = self.widget_relevance(&k.kind, now) {
-                    v["relevant_now"] = json!(r);
-                }
                 v
             })
             .collect();
