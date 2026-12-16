@@ -138,6 +138,9 @@ cells! {
     UntrustedAgents = "untrusted.agents",
     UntrustedNetwork = "untrusted.network",
     UntrustedUndo = "untrusted.undo",
+    // Hubio lit lui-même un contenu non fiable (une note écrite par un
+    // agent, un téléchargement, un thread qui a lu le Web).
+    UntrustedHubioRead = "untrusted.hubio_read",
     // Sorties de la machine d'une tâche privée.
     PrivateNetwork = "private.network",
     BothNetwork = "both.network",
@@ -161,6 +164,7 @@ impl Cell {
             Cell::ModelBoth => &[Deny, LocalOnly, Cloud],
             Cell::ModelSpendCap => &[Stop, SwitchToLocal],
             Cell::ModelQuota | Cell::ModelOffline => &[Wait, SwitchToLocal, Stop],
+            Cell::UntrustedHubioRead => &[Deny, Allow],
             _ => &[Deny, Ask, Allow],
         }
     }
@@ -182,6 +186,10 @@ impl Cell {
             Cell::UntrustedAgents => [Deny, Ask, Allow],
             Cell::UntrustedNetwork => [Deny, Ask, Allow],
             Cell::UntrustedUndo => [Ask, Ask, Allow],
+            // Lire ne relâche rien : la tâche de Hubio prend l'étiquette et
+            // la règle 3 lui retire la délégation pour le reste du tour.
+            // Strict garde la lecture pour un thread.
+            Cell::UntrustedHubioRead => [Deny, Allow, Allow],
             Cell::PrivateNetwork => [Deny, Ask, Allow],
             Cell::BothNetwork => [Deny, Deny, Allow],
             Cell::ModelPrivate => [LocalOnly, LocalOnly, Cloud],

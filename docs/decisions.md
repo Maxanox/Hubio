@@ -755,6 +755,22 @@ avant le prototype ».
     recherche se glisse sur le hub. Plus de chemin à taper ; chaque ajout se
     défait depuis Pulse. Voir `docs/barre.md`.
 
+60. **Hubio lit le résultat d'un thread, même non fiable.** Demande de
+    Maxence (16 décembre 2026) : un thread de l'agent généraliste avait
+    cherché des logements sur le Web et écrit une note ; à « dis-moi ce
+    qu'il y a », Hubio ne pouvait ni ouvrir la note (non fiable, gardée pour
+    un thread) ni le dire, et répétait « la note a été créée ». Désormais :
+    case Settings › Safety › `untrusted.hubio_read` (Strict `deny`,
+    Balanced et Open `allow`) : Hubio ouvre lui-même une chose non fiable
+    avec `os_open`, sa tâche prend l'étiquette et ne délègue plus pour le
+    reste du tour (règle 3), ce qui ne relâche rien de plus qu'un réveil par
+    un thread non fiable. `os_open` accepte aussi un numéro de thread et un
+    chemin sous `~`. Le thread et le réveil rendent les trouvailles
+    elles-mêmes (liste courte avec liens) quand la demande était de
+    chercher ou comparer, et Hubio dit clairement ce qu'il n'a pas pu faire
+    au lieu de redonner un résultat qui ne répond pas
+    ([catalogue.md](catalogue.md), [securite.md](securite.md)).
+
 ## Choix faits en posant le squelette
 
 - **Défauts d'autonomie** : lire, lister, ouvrir = autorisé ; supprimer,
