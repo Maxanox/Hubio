@@ -130,6 +130,7 @@
 	let surligne = $state(0);
 	let champ: HTMLInputElement | undefined = $state();
 
+	let minuteFermeture: ReturnType<typeof setTimeout> | undefined;
 	// Le menu suit fil.menu ; il se referme en rétrécissant (180 ms).
 	$effect(() => {
 		const i = fil.menu;
@@ -137,7 +138,8 @@
 			if (i === null) {
 				if (affiche && !fermant) {
 					fermant = true;
-					setTimeout(() => {
+					clearTimeout(minuteFermeture);
+					minuteFermeture = setTimeout(() => {
 						if (fil.menu === null) affiche = null;
 						fermant = false;
 					}, 180);
@@ -147,6 +149,7 @@
 			const el = i === -1 ? logo : segments[i];
 			if (!el) return;
 			const r = el.getBoundingClientRect();
+			clearTimeout(minuteFermeture);
 			fermant = false;
 			q = '';
 			affiche = { i, depuis: { x: r.x, y: r.y, width: r.width, height: r.height }, rayon: i === -1 ? 6 : 8 };
@@ -245,7 +248,9 @@
 			return;
 		}
 		if (k === 'x') {
+			// Une action du hub se fait sur Overview : on y va (l'app reste ouverte, cachée).
 			fil.fermer(false);
+			if (fil.hub && fil.hub.onglet !== 'overview') fil.hub.choisir('overview');
 			fil.hub?.agir(v);
 			return;
 		}
@@ -258,8 +263,9 @@
 
 	/** La molette sur un segment : le voisin suivant ou précédent. */
 	function molette(i: number, sens: 1 | -1) {
-		if (session.modal) return;
-		const liste = voisins(i).filter((l) => l.id.startsWith('p:') || l.id.startsWith('h:') || l.id.startsWith('t:') || l.id.startsWith('a:'));
+		if (session.modal || session.modalReglages || fil.menu !== null) return;
+		// Pas pour les apps : chaque cran en lancerait une.
+		const liste = voisins(i).filter((l) => l.id.startsWith('p:') || l.id.startsWith('h:') || l.id.startsWith('t:'));
 		const k = liste.findIndex((l) => l.actuel);
 		const suivant = liste[(k + sens + liste.length) % liste.length];
 		if (suivant && !suivant.actuel) choisir(suivant);
@@ -283,9 +289,11 @@
 			return;
 		}
 		if (fil.menu !== null) return;
+		const cible = e.target as HTMLElement | null;
+		const saisie = !!cible && (cible.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(cible.tagName));
 		// Ctrl 1–9 : l'onglet du hub (la place de la touche : AZERTY compris).
 		const chiffre = /^Digit([1-9])$/.exec(e.code) ?? /^([1-9])$/.exec(e.key);
-		if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && chiffre && fil.hub && route === '/hub') {
+		if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && chiffre && fil.hub && route === '/hub' && fil.hub.id === parametres().get('id')) {
 			const o = fil.hub.onglets[Number(chiffre[1]) - 1];
 			if (o) {
 				e.preventDefault();
@@ -294,7 +302,7 @@
 			return;
 		}
 		// Alt ↑ : un niveau plus haut.
-		if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'ArrowUp') {
+		if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'ArrowUp' && !saisie) {
 			if (route === '/hub' && fil.hub && fil.hub.onglet !== 'overview') {
 				e.preventDefault();
 				fil.hub.choisir('overview');

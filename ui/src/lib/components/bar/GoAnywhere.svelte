@@ -148,19 +148,37 @@
 		const v = reste.join(':');
 		if (k === 'ask') {
 			const texte = q.trim();
-			fil.fermer(false);
+			session.appTransmise = fil.fermer(false);
 			session.texteDemande = texte;
 			session.ouvrirModal('search');
 			return;
 		}
 		if (k === 'threads') {
-			fil.fermer(false);
+			session.appTransmise = fil.fermer(false);
 			session.ouvrirThread();
 			return;
 		}
 		if (k === 't') {
-			fil.fermer(false);
-			fil.hub?.choisir(v);
+			fil.fermer(v === fil.hub?.onglet);
+			if (v !== fil.hub?.onglet) fil.hub?.choisir(v);
+			return;
+		}
+		if (k === 'o' && v === 'settings') {
+			session.appTransmise = fil.fermer(false);
+			session.ouvrirReglages();
+			return;
+		}
+		// Aller là où l'on est déjà : l'app cachée revient, rien d'autre.
+		const cible =
+			k === 'h' ? `${resolve('/hub')}?id=${encodeURIComponent(v)}`
+			: k === 'a' ? `${resolve('/app')}?id=${encodeURIComponent(v)}`
+			: k === 'w' ? (() => {
+					const w = fenetres.liste.find((x) => String(x.id) === v);
+					return w?.hub ? `${resolve('/hub')}?id=${encodeURIComponent(w.hub)}` : w ? `${resolve('/app')}?id=${encodeURIComponent(w.app_id)}` : null;
+				})()
+			: null;
+		if (cible && (location.hash === cible || location.hash.startsWith(cible + '&'))) {
+			fil.fermer();
 			return;
 		}
 		fil.fermer(false);
@@ -180,13 +198,22 @@
 	}
 
 	function systeme(quoi: 'settings' | 'calm') {
-		fil.fermer(quoi === 'calm');
-		if (quoi === 'settings') session.ouvrirReglages();
+		const cachee = fil.fermer(quoi === 'calm');
+		if (quoi === 'settings') {
+			session.appTransmise = cachee;
+			session.ouvrirReglages();
+		}
 		else pulse.calm(!pulse.calme);
 	}
 
 	function clavier(e: KeyboardEvent) {
 		if (fil.menu !== -1) return;
+		// Tapé avant que le champ ait le clavier (360 ms) : rien ne se perd.
+		if (champ && document.activeElement !== champ && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+			e.preventDefault();
+			q += e.key;
+			return;
+		}
 		if (e.key === 'Escape') {
 			e.preventDefault();
 			fil.fermer();

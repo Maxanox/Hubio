@@ -284,6 +284,8 @@ struct State {
     /// Super appuyé seul jusqu'ici : relâché sans autre touche, il ouvre
     /// « Go anywhere » (le menu du logo de Hubio).
     super_alone: Cell<bool>,
+    /// Quand Super a été appuyé : un appui long n'est pas « Super seul ».
+    super_since: Cell<Option<std::time::Instant>>,
 }
 
 /// Le délégué d'une WebView : son pont (donc son rôle) et de quoi réveiller
@@ -900,11 +902,22 @@ impl State {
         );
         if is_super {
             if event.state == ElementState::Pressed {
+                // Seul : sans autre modificateur déjà tenu (Ctrl+Super n'est
+                // pas Super seul).
+                let m = self.modifiers.get();
                 if !event.repeat {
-                    self.super_alone.set(true);
+                    self.super_alone
+                        .set(!(m.control_key() || m.alt_key() || m.shift_key()));
+                    self.super_since.set(Some(std::time::Instant::now()));
                 }
-            } else if self.super_alone.replace(false) && !views.shortcuts_paused() {
-                self.ask("anywhere");
+            } else {
+                let held = self
+                    .super_since
+                    .take()
+                    .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(600));
+                if self.super_alone.replace(false) && held && !views.shortcuts_paused() {
+                    self.ask("anywhere");
+                }
             }
             return false;
         }
@@ -1040,6 +1053,7 @@ impl State {
                 );
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                self.super_alone.set(false);
                 let (x, y, mode) = match delta {
                     MouseScrollDelta::LineDelta(dx, dy) => {
                         (*dx as f64 * 76.0, *dy as f64 * 76.0, WheelMode::DeltaLine)
@@ -1058,6 +1072,17 @@ impl State {
                 );
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers.set(m.state()),
+            WindowEvent::Focused(_) => {
+                // Super tenu en entrant ou en sortant de la fenêtre : pas un
+                // Super seul.
+                self.super_alone.set(false);
+            }
+            WindowEvent::KeyboardInput {
+                is_synthetic: true, ..
+            } => {
+                // Touches tenues à la prise du focus (X11) : rien à envoyer.
+                self.super_alone.set(false);
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if self.shortcut(event) {
                     return;
@@ -1104,7 +1129,11 @@ impl State {
 /// (Ctrl 1–9 des onglets d'un hub, AZERTY compris). Les noms de winit sont
 /// ceux du W3C.
 fn code_of(key: winit::keyboard::PhysicalKey) -> Code {
+    use winit::keyboard::KeyCode;
     match key {
+        // winit dit Super, le W3C Meta.
+        winit::keyboard::PhysicalKey::Code(KeyCode::SuperLeft) => Code::MetaLeft,
+        winit::keyboard::PhysicalKey::Code(KeyCode::SuperRight) => Code::MetaRight,
         winit::keyboard::PhysicalKey::Code(c) => format!("{c:?}").parse().unwrap_or(Code::Unidentified),
         _ => Code::Unidentified,
     }
@@ -1632,6 +1661,7 @@ impl ApplicationHandler<WakerEvent> for App {
             modifiers: Cell::new(ModifiersState::empty()),
             suppressed: RefCell::new(Vec::new()),
             super_alone: Cell::new(false),
+            super_since: Cell::new(None),
         });
         let delegate = ViewDelegate {
             bridge: Arc::clone(bridge),

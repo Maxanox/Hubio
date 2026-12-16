@@ -83,14 +83,16 @@ class Fil {
   }
 
   /** Ferme le menu ; `ramener` : l'app cachée revient (on n'est pas parti
-   *  ailleurs). */
-  fermer(ramener = true) {
-    if (this.menu === null) return;
+   *  ailleurs). Sans `ramener`, rend l'app cachée (à passer à un modal par
+   *  session.appTransmise, qui la ramènera à sa fermeture). */
+  fermer(ramener = true): number | null {
+    if (this.menu === null) return null;
     this.menu = null;
     this.ferme = Date.now();
     const id = this.#appCachee;
     this.#appCachee = null;
     if (id !== null && ramener) shell.focus(id).catch(() => {});
+    return ramener ? null : id;
   }
 
   /** Vrai si un menu est ouvert ou vient de se fermer (l'app revient). */
