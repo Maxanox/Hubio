@@ -167,6 +167,11 @@ pub enum Resolution {
     /// tâches et ses threads, présents et à venir. La tâche doit être dans
     /// un hub. Comme `for_task`, ne lève jamais un refus.
     ForHub,
+    /// Pour cette demande, et toujours : une exception de Settings › Safety
+    /// pour cet agent et cette capability exacte (retirable depuis la
+    /// liste). Jamais sur une carte posée par une étiquette : les étiquettes
+    /// s'appliquent après les exceptions, qui ne lèvent jamais un refus.
+    Always,
 }
 
 /// Ce qu'un hub peut contenir.
@@ -686,6 +691,15 @@ pub enum Request {
         lift_red: Option<bool>,
         #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
         overrides: std::collections::BTreeMap<String, Option<String>>,
+        /// Remplace les exceptions de Settings › Safety (`[{capability,
+        /// decision, agent?}]`) ; celles de `policy.toml` ne changent pas.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rules: Option<serde_json::Value>,
+        /// Remplace les sources d'étiquettes de Settings › Safety
+        /// (`[{scope, add, remove}]`). Retirer `untrusted` d'un dossier est
+        /// rouge : `confirm_red`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        labels: Option<serde_json::Value>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         confirm_red: bool,
     },

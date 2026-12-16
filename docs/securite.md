@@ -82,20 +82,70 @@ lire, modèle local, outils WASM, undo, `exec` hors `fs`.
 - Une capability non déclarée dans le manifeste est refusée ; le calcul et
   l'affichage des étiquettes, la règle 6 (un fichier écrit hérite des
   étiquettes) et `relabel_task` ne changent pas.
-- Un plan approuvé (règle 5) lève une case non fiable à `ask`, jamais un
-  `deny` réglé par l'utilisateur, ni une sortie de la machine. La règle 3
-  (`untrusted.destructive` à `deny`) cède seulement pour un plan approuvé
-  avant le contenu non fiable, comme avant.
-- Les accords d'une carte (« for this task », « in this hub ») ne lèvent que
-  la base ; les cases d'étiquettes s'appliquent après eux.
+- Un plan approuvé (règle 5) lève seulement la case non fiable de l'action
+  quand elle est à `ask` : le cœur rejuge l'étape avec cette seule case
+  ouverte, **toutes les étiquettes gardées** (avant S3, il retirait
+  `untrusted` de la tâche avant de durcir). Jamais un `deny` réglé par
+  l'utilisateur, ni une sortie de la machine, ni une case du modèle. La
+  règle 3 (`untrusted.destructive` à `deny`) cède seulement pour un plan
+  approuvé avant le contenu non fiable, et seulement si ce refus n'est pas un
+  choix de l'utilisateur (profil Strict, ou case réglée à la main).
+- Les accords d'une carte (« for this task », « in this hub », « Always »)
+  ne lèvent que la base ; les cases d'étiquettes s'appliquent après eux.
 - Une réponse du modèle ne charge aucune ressource distante en s'affichant :
   le shell refuse tout Web tiers à l'accueil (`load_web_resource`), une
   image Markdown piégée ne part pas.
 
+## Exceptions (S3)
+
+Settings › Safety › Exceptions liste les règles `[[rule]]` : celles de
+`policy.toml`, verrouillées (« Set by policy.toml »), puis celles de
+l'interface, qu'on ajoute et retire. Une exception vise une capability (et ce
+qu'elle couvre), pour tous les agents ou pour un seul (`agent`, l'id du
+composant). Elles passent avant les cases de base ; parmi celles qui couvrent
+une demande, la plus stricte gagne, d'où qu'elle vienne ; les étiquettes
+s'appliquent après.
+
+**« Always » sur une carte d'accord** ajoute une exception `allow` pour cet
+agent et chaque capability exacte qui demandait (`resolve` avec
+`decision: "always"`). Pas de « Always » :
+
+- sur une carte posée par une étiquette (`label_card` dans
+  `list_pending` : une des capabilities, permise sans étiquette, serait
+  durcie par les étiquettes de la tâche) ; « in this hub » non plus, le cœur
+  refuse les deux. Un clic ne doit pas faire croire que la prochaine fois
+  passera, ni rendre silencieuse une tâche sans étiquette ;
+- pour un plan, un rattachement à un hub, un rangement dans un hub par un
+  autre agent que Hubio, la mémoire, la carte « Send this task to the cloud
+  model ».
+
+## Sources d'étiquettes (S3)
+
+Settings › Safety › Label sources montre d'où viennent `private` et
+`untrusted` : les sources du système (`~` privé, `~/Downloads` non fiable) et
+celles de `policy.toml`, verrouillées, puis celles de l'interface. Une
+source vise un dossier sous `~` (jamais `~` entier), y marque ou y retire
+`private` et `untrusted` ; le dossier le plus précis gagne, et à dossier
+égal, celle de l'interface. Les étiquettes posées sur un fichier écrit par
+une tâche (règle 6) ne se retirent pas, et une tâche garde les étiquettes
+qu'elle a déjà.
+
+- Retirer `untrusted` d'un dossier est **rouge** : `set_safety` demande
+  `confirm_red` (`needs_confirmation` avec `label:<dossier>`).
+- Retirer `private` est **ambre**.
+
+`set_safety` prend `rules` et `labels`, qui remplacent les listes de
+l'interface ; `get_safety` rend `rules` et `label_sources` avec leur
+`origin` (`system`, `policy.toml`, `settings`). Audit :
+`safety_rule_added` / `safety_rule_removed` (avec `request` pour « Always »),
+`label_source_added` (avec `red`) / `label_source_removed`.
+
 ## Où c'est gardé
 
 `<state>/settings.json`, clé `safety` : `{ profile, lift_red, overrides }`,
-qui passe devant `[safety]` de `policy.toml`. `[models] private_local = false`
+qui passe devant `[safety]` de `policy.toml` ; clé `exceptions` :
+`{ rules, labels }`, qui s'ajoutent à `[[rule]]` et `[[label]]` de
+`policy.toml`. `[models] private_local = false`
 (ancien réglage) devient `model.private = "cloud"`, et `private_local` suit
 ensuite la case (la tuile « Keep private tasks on this machine » de Settings ›
 Models la change aussi). Chaque changement est audité :
@@ -115,7 +165,5 @@ Open.
 
 ## Plus tard
 
-S3 : exceptions (`[[rule]]`) et sources d'étiquettes (`[[label]]`) dans
-l'interface, choix « Always » sur les cartes (jamais sur une carte posée par
-une étiquette), étiquettes par hub et par app. S4 : bascule selon la source,
+Étiquettes par hub et par app (reste de S3). S4 : bascule selon la source,
 hors ligne, quota du fournisseur. Des cases plus fines pour la mémoire.

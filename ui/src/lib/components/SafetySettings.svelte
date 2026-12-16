@@ -5,7 +5,16 @@
 	// déclenchent. Le cœur valide tout et refuse une case rouge sans
 	// confirmation (`needs_confirmation`) : la page ne fait que la montrer.
 	import { onMount } from 'svelte';
-	import { core, type SafetyCell, type SafetyChoice, type SafetyProfile, type SafetyRisk, type SafetyView } from '#lib';
+	import {
+		core,
+		type LabelSource,
+		type SafetyCell,
+		type SafetyChoice,
+		type SafetyProfile,
+		type SafetyRisk,
+		type SafetyRule,
+		type SafetyView
+	} from '#lib';
 	import { ink } from '#lib/palette.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -15,8 +24,12 @@
 	let vue = $state<SafetyView | null>(null);
 	let erreur = $state('');
 	let message = $state('');
-	/** Une case rouge en attente de confirmation. */
-	let aConfirmer = $state<{ id: string; value: SafetyChoice; risks: SafetyRisk[] } | null>(null);
+	type Changement = Parameters<typeof core.setSafety>[0];
+	/** Un changement rouge en attente de confirmation : `id` dit où
+	 *  l'afficher (une case, ou `labels` pour les sources d'étiquettes). */
+	let aConfirmer = $state<{ id: string; label: string; risks: SafetyRisk[]; change: Changement } | null>(
+		null
+	);
 
 	const PROFILS: [SafetyProfile, string, string][] = [
 		['strict', 'Strict', 'Agents ask before almost anything. Nothing private or untrusted reaches the cloud.'],
@@ -93,21 +106,23 @@
 		}
 	}
 
-	async function envoyer(change: Parameters<typeof core.setSafety>[0], quoi: { id: string; value: SafetyChoice } | null) {
+	async function envoyer(change: Changement, quoi: { id: string; label: string } | null) {
 		erreur = '';
 		message = '';
 		try {
 			const r = await core.setSafety(change);
 			if ('needs_confirmation' in r) {
-				if (quoi) aConfirmer = { ...quoi, risks: r.needs_confirmation };
+				if (quoi) aConfirmer = { ...quoi, risks: r.needs_confirmation, change };
 				else erreur = 'This change needs a confirmation: change the red settings one by one.';
-				return;
+				return false;
 			}
 			vue = r;
 			aConfirmer = null;
 			message = 'Saved.';
+			return true;
 		} catch (e) {
 			erreur = String(e);
+			return false;
 		}
 	}
 
@@ -116,12 +131,87 @@
 	const garderRouges = () => envoyer({ lift_red: false }, null);
 	function choisir(c: SafetyCell, value: SafetyChoice) {
 		if (value === c.value) return;
-		envoyer({ overrides: { [c.id]: value } }, { id: c.id, value });
+		envoyer({ overrides: { [c.id]: value } }, { id: c.id, label: `${CHOIX[value]} anyway` });
 	}
-	const confirmer = () =>
-		aConfirmer && envoyer({ overrides: { [aConfirmer.id]: aConfirmer.value }, confirm_red: true }, null);
+	const confirmer = () => aConfirmer && envoyer({ ...aConfirmer.change, confirm_red: true }, null);
 	const remettre = (c: SafetyCell) =>
-		envoyer({ overrides: { [c.id]: null } }, { id: c.id, value: c.profile_value });
+		envoyer({ overrides: { [c.id]: null } }, { id: c.id, label: `${CHOIX[c.profile_value]} anyway` });
+
+	// --- Exceptions et sources d'étiquettes (S3) ---------------------------
+
+	const ORIGINE: Record<string, string> = {
+		system: 'Built in',
+		'policy.toml': 'Set by policy.toml'
+	};
+	const DECISION: Record<SafetyRule['decision'], string> = { allow: 'Allow', ask: 'Ask me', deny: 'Never' };
+
+	const miennes = $derived((vue?.rules ?? []).filter((r) => r.origin === 'settings'));
+	const sources = $derived((vue?.label_sources ?? []).filter((l) => l.origin === 'settings'));
+	const propre = (r: SafetyRule): SafetyRule => ({
+		capability: r.capability,
+		decision: r.decision,
+		...(r.agent ? { agent: r.agent } : {})
+	});
+	const propreSource = (l: LabelSource): LabelSource => ({ scope: l.scope, add: l.add, remove: l.remove });
+
+	/** Ce qu'une source fait, en clair. */
+	function effet(l: LabelSource): string {
+		const parts: string[] = [];
+		if (l.add.length) parts.push('marks it ' + l.add.join(' and '));
+		if (l.remove.length) parts.push('not ' + l.remove.join(' nor '));
+		return parts.join(', ');
+	}
+
+	let nouvelle = $state<{ capability: string; agent: string; decision: SafetyRule['decision'] }>({
+		capability: '',
+		agent: '',
+		decision: 'ask'
+	});
+	async function ajouterException() {
+		const capability = nouvelle.capability.trim();
+		if (!capability) return;
+		const regle: SafetyRule = { capability, decision: nouvelle.decision };
+		if (nouvelle.agent.trim()) regle.agent = nouvelle.agent.trim();
+		if (await envoyer({ rules: [...miennes.map(propre), regle] }, null))
+			nouvelle = { capability: '', agent: '', decision: 'ask' };
+	}
+	const retirerException = (i: number) =>
+		envoyer({ rules: miennes.filter((_, j) => j !== i).map(propre) }, null);
+
+	type Effet = 'mark' | 'leave' | 'unmark';
+	let dossier = $state('');
+	let prive = $state<Effet>('leave');
+	let nonFiable = $state<Effet>('leave');
+	const EFFETS: [Effet, string][] = [
+		['unmark', 'Not'],
+		['leave', 'As usual'],
+		['mark', 'Mark']
+	];
+	async function ajouterSource() {
+		let path = dossier.trim().replace(/\/+$/, '');
+		if (!path) return;
+		if (!path.startsWith('~')) path = '~/' + path.replace(/^\/+/, '');
+		const source: LabelSource = { scope: 'fs:' + path, add: [], remove: [] };
+		for (const [label, e] of [
+			['private', prive],
+			['untrusted', nonFiable]
+		] as const) {
+			if (e === 'mark') source.add.push(label);
+			if (e === 'unmark') source.remove.push(label);
+		}
+		const autres = sources.filter((l) => l.path !== path).map(propreSource);
+		const ok = await envoyer(
+			{ labels: [...autres, source] },
+			{ id: 'labels', label: 'Remove “untrusted” anyway' }
+		);
+		if (ok) {
+			dossier = '';
+			prive = 'leave';
+			nonFiable = 'leave';
+		}
+	}
+	const retirerSource = (i: number) =>
+		envoyer({ labels: sources.filter((_, j) => j !== i).map(propreSource) }, null);
 
 	onMount(async () => {
 		await charger();
@@ -239,7 +329,7 @@
 									{#each aConfirmer.risks as r (r.id)}<li class="hb-hint">{r.risk}</li>{/each}
 								</ul>
 								<div class="flex gap-2">
-									<button class="hb-btn danger" onclick={confirmer}>{CHOIX[aConfirmer.value]} anyway</button>
+									<button class="hb-btn danger" onclick={confirmer}>{aConfirmer.label}</button>
 									<button class="hb-btn" onclick={() => (aConfirmer = null)}>Cancel</button>
 								</div>
 							</div>
@@ -249,6 +339,126 @@
 			</div>
 		</section>
 	{/each}
+
+	<hr class="hb-separator" />
+	<section id="safety-exceptions" class={['flex flex-col gap-1', focus === 'exceptions' && 'vise']}>
+		<h2 class="hb-label">Exceptions</h2>
+		<p class="hb-hint">
+			Answers for one action, for every agent or just one. “Always” on an approval card adds one here.
+			They come before the settings above; labels still apply after them, and the strictest exception
+			wins.
+		</p>
+		<div class="lignes">
+			{#each vue.rules as r, i (String(r.origin) + i)}
+				{@const mienne = r.origin === 'settings'}
+				<div class="ligne">
+					<div class="min-w-0 flex-1">
+						<p class="ligne-titre hb-mono break-all">{r.capability}</p>
+						<p class="hb-hint">
+							{DECISION[r.decision]} · {r.agent ? r.agent : 'all agents'}
+							{#if !mienne}· {ORIGINE[r.origin ?? ''] ?? r.origin}{/if}
+						</p>
+					</div>
+					{#if mienne}
+						<button class="hb-btn quiet" onclick={() => retirerException(miennes.indexOf(r))}>Remove</button>
+					{/if}
+				</div>
+			{:else}
+				<p class="hb-hint ligne">No exception yet.</p>
+			{/each}
+		</div>
+		<form
+			class="ajout"
+			onsubmit={(e) => {
+				e.preventDefault();
+				ajouterException();
+			}}
+		>
+			<input class="hb-input hb-mono" placeholder="fs:~/Documents/Invoices:write" bind:value={nouvelle.capability} />
+			<input class="hb-input" placeholder="Agent id (empty: all agents)" bind:value={nouvelle.agent} />
+			<div class="segments" role="group" aria-label="Answer">
+				{#each ['allow', 'ask', 'deny'] as const as d (d)}
+					<button
+						type="button"
+						class={['segment', nouvelle.decision === d && 'actif']}
+						aria-pressed={nouvelle.decision === d}
+						onclick={() => (nouvelle.decision = d)}>{DECISION[d]}</button
+					>
+				{/each}
+			</div>
+			<button class="hb-btn" type="submit" disabled={!nouvelle.capability.trim()}>Add</button>
+		</form>
+	</section>
+
+	<hr class="hb-separator" />
+	<section id="safety-labels" class={['flex flex-col gap-1', focus === 'labels' && 'vise']}>
+		<h2 class="hb-label">Label sources</h2>
+		<p class="hb-hint">
+			Which folders make a task private or untrusted. Set folder by folder; the most precise folder
+			wins. Files an agent wrote keep the labels of its task.
+		</p>
+		<div class="lignes">
+			{#each vue.label_sources as l, i (String(l.origin) + i)}
+				{@const mienne = l.origin === 'settings'}
+				<div class={['ligne', l.color]}>
+					<div class="min-w-0 flex-1">
+						<p class="ligne-titre">
+							<span class="hb-mono">{l.path ?? l.scope}</span>
+							{#if l.color === 'red'}<span class="pastille rouge">Risky</span>{/if}
+							{#if l.color === 'amber'}<span class="pastille ambre">Privacy</span>{/if}
+						</p>
+						<p class="hb-hint">
+							{effet(l)}{#if !mienne}&nbsp;· {ORIGINE[l.origin ?? ''] ?? l.origin}{/if}
+						</p>
+					</div>
+					{#if mienne}
+						<button class="hb-btn quiet" onclick={() => retirerSource(sources.indexOf(l))}>Remove</button>
+					{/if}
+				</div>
+			{/each}
+		</div>
+		<form
+			class="ajout"
+			onsubmit={(e) => {
+				e.preventDefault();
+				ajouterSource();
+			}}
+		>
+			<input class="hb-input hb-mono" placeholder="~/Documents/Public" bind:value={dossier} />
+			{#each [['Private', 'private'], ['Untrusted', 'untrusted']] as const as [nom, quoi] (quoi)}
+				{@const valeur = quoi === 'private' ? prive : nonFiable}
+				<div class="segments" role="group" aria-label={nom}>
+					<span class="segment etiquette">{nom}</span>
+					{#each EFFETS as [e, texte] (e)}
+						<button
+							type="button"
+							class={['segment', valeur === e && 'actif']}
+							aria-pressed={valeur === e}
+							onclick={() => (quoi === 'private' ? (prive = e) : (nonFiable = e))}>{texte}</button
+						>
+					{/each}
+				</div>
+			{/each}
+			<button class="hb-btn" type="submit" disabled={!dossier.trim() || (prive === 'leave' && nonFiable === 'leave')}
+				>Add</button
+			>
+		</form>
+		{#if aConfirmer?.id === 'labels'}
+			<div class="alerte rouge">
+				<p class="alerte-titre">
+					<TriangleAlertIcon class="size-4 flex-none" color={ink.danger} />
+					This label source is risky
+				</p>
+				<ul>
+					{#each aConfirmer.risks as r (r.id)}<li class="hb-hint">{r.risk}</li>{/each}
+				</ul>
+				<div class="flex gap-2">
+					<button class="hb-btn danger" onclick={confirmer}>{aConfirmer.label}</button>
+					<button class="hb-btn" onclick={() => (aConfirmer = null)}>Cancel</button>
+				</div>
+			</div>
+		{/if}
+	</section>
 {:else if !erreur}
 	<p class="hb-hint">Loading…</p>
 {/if}
@@ -372,6 +582,27 @@
 		background: var(--hb-surface-strong);
 		color: var(--hb-text);
 		font-weight: 500;
+	}
+	.ajout {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		margin-top: 0.5rem;
+	}
+	.ajout .hb-input {
+		flex: 1 1 12rem;
+		min-width: 0;
+	}
+	.segment.etiquette {
+		color: var(--hb-text-3);
+		cursor: default;
+	}
+	.segment.etiquette:hover {
+		background: none;
+	}
+	section.vise {
+		background: var(--hb-surface-hover);
 	}
 	.lien {
 		text-align: left;

@@ -2,7 +2,7 @@
 	// Un accord attendu, montré sur place : sur la ressource que la demande
 	// touche, en pointillés ambre (la seule couleur de « attend ton accord »).
 	// Autoriser une fois, dans tout le hub, voir le thread, ou refuser.
-	import type { PendingRequest, Resolution } from '#lib';
+	import { canAlways, type PendingRequest, type Resolution } from '#lib';
 	import { proposal, type NameOf } from '#lib/hubs.js';
 	import { ink } from '#lib/palette.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
@@ -27,10 +27,13 @@
 	} = $props();
 
 	const quoi = $derived(proposal(request));
-	// « Dans ce hub » : refusé par le cœur pour un plan et un rattachement.
+	// « Dans ce hub » : refusé par le cœur pour un plan, un rattachement et
+	// une carte posée par une étiquette (contenu non fiable…).
 	const pourLeHub = $derived(
-		inHub && request.tool !== 'plan_propose' && request.tool !== 'hub_attach_task'
+		inHub && !request.label_card && request.tool !== 'plan_propose' && request.tool !== 'hub_attach_task'
 	);
+	// « Always » : une exception pour cet agent et cette action exacte.
+	const toujours = $derived(canAlways(request));
 </script>
 
 <div class="accord" role="group" aria-label="Approval needed: {quoi}">
@@ -53,6 +56,13 @@
 				class="hb-btn"
 				title="Also allow identical requests from this agent, anywhere in this hub"
 				onclick={() => onresolve(request.request, 'for_hub')}>In this hub</button
+			>
+		{/if}
+		{#if toujours}
+			<button
+				class="hb-btn"
+				title="Always allow this exact action for this agent. Remove it any time in Settings › Safety › Exceptions"
+				onclick={() => onresolve(request.request, 'always')}>Always</button
 			>
 		{/if}
 		<button class="hb-btn quiet" onclick={() => onopen(request.task)}>View</button>

@@ -271,10 +271,12 @@ impl Core {
             // sous un dossier permis.
             denied: self
                 .policy
-                .rules
-                .iter()
+                .all_rules()
                 .filter(|r| {
-                    strict && r.decision != crate::policy::Decision::Allow && reads(&r.capability)
+                    strict
+                        && r.applies_to(caller.as_str())
+                        && r.decision != crate::policy::Decision::Allow
+                        && reads(&r.capability)
                 })
                 .map(|r| r.capability.scope().to_owned())
                 .collect(),

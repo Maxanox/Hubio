@@ -65,7 +65,7 @@ export function decrire(e: AuditEntry, nom: (id?: string) => string | undefined)
 					: l('Denied', court(ev.why), 'danger');
 		case 'resolved':
 			return ev.state?.status === 'allowed'
-				? l(`You allowed it${ev.decision === 'for_hub' ? ' in this hub' : ev.decision === 'for_task' ? ' for this reply' : ''}`, undefined, 'ok')
+				? l(`You allowed it${ev.decision === 'for_hub' ? ' in this hub' : ev.decision === 'for_task' ? ' for this reply' : ev.decision === 'always' ? ', always' : ''}`, undefined, 'ok')
 				: l('You denied it', undefined, 'danger');
 		case 'question_answered':
 			return l('You answered its question');

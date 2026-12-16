@@ -31,7 +31,7 @@ export type Dimension = keyof Budget;
  * Réponse à une demande : refuser, autoriser une fois, pour toute la tâche,
  * ou pour le même agent dans tout le hub de la tâche.
  */
-export type Resolution = "deny" | "once" | "for_task" | "for_hub";
+export type Resolution = "deny" | "once" | "for_task" | "for_hub" | "always";
 
 export interface Task {
   id: number;
@@ -112,6 +112,22 @@ export interface PendingRequest {
   /** Pour un appel d'outil : l'outil et ses arguments (un plan pour plan_propose). */
   tool?: string;
   arguments?: Record<string, unknown>;
+  /** Toutes les capabilities qu'exige l'outil. */
+  capabilities?: string[];
+  /** Carte posée par une étiquette : ni « Always » ni « in this hub ». */
+  label_card?: boolean;
+}
+
+/** « Always » a un sens sur cette carte (le cœur refuse sinon). */
+export function canAlways(p: PendingRequest): boolean {
+  const caps = [p.capability, ...(p.capabilities ?? [])];
+  return (
+    !p.label_card &&
+    p.tool !== "plan_propose" &&
+    p.tool !== "hub_attach_task" &&
+    p.capability !== "model:cloud:private" &&
+    !caps.some((c) => c.startsWith("memory:") || c.endsWith(":attach") || (c.startsWith("hub:") && c.endsWith(":update") && p.component !== "org.hubio.assistant"))
+  );
 }
 
 /** Une étape d'un plan : un appel d'outil exact. */
@@ -554,6 +570,25 @@ export interface SafetyView {
   overrides: Record<string, SafetyChoice>;
   cells: SafetyCell[];
   red_candidates: SafetyRisk[];
+  /** Exceptions : celles de policy.toml (verrouillées), puis celles de Settings. */
+  rules: SafetyRule[];
+  /** Sources d'étiquettes : système et policy.toml (verrouillées), puis Settings. */
+  label_sources: LabelSource[];
+}
+export type RuleOrigin = "system" | "policy.toml" | "settings";
+export interface SafetyRule {
+  capability: string;
+  decision: "allow" | "ask" | "deny";
+  agent?: string | null;
+  origin?: RuleOrigin;
+}
+export interface LabelSource {
+  scope: string;
+  path?: string | null;
+  add: ("private" | "untrusted")[];
+  remove: ("private" | "untrusted")[];
+  origin?: RuleOrigin;
+  color?: "red" | "amber" | null;
 }
 
 async function call<T>(method: string, params?: unknown): Promise<T> {
@@ -861,6 +896,10 @@ export const core = {
     profile?: SafetyProfile;
     lift_red?: boolean;
     overrides?: Record<string, SafetyChoice | null>;
+    /** Remplace les exceptions de Settings (pas celles de policy.toml). */
+    rules?: SafetyRule[];
+    /** Remplace les sources d'étiquettes de Settings. */
+    labels?: LabelSource[];
     confirm_red?: boolean;
   }) => call<SafetyView | { needs_confirmation: SafetyRisk[] }>("set_safety", change),
   /** Cherche dans le texte des conversations (index du cœur, crates/hubio-core/src/index.rs). */
