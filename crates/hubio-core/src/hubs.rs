@@ -543,7 +543,7 @@ impl Core {
         self.hubs_path = Some(path);
     }
 
-    fn save_hubs(&self) -> anyhow::Result<()> {
+    pub(crate) fn save_hubs(&self) -> anyhow::Result<()> {
         let Some(path) = &self.hubs_path else {
             return Ok(());
         };

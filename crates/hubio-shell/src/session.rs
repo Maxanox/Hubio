@@ -1046,8 +1046,6 @@ impl Views {
         }))
     }
 
-    /// Loads another address in the Web page `id`; false if there is no
-    /// such page or the address cannot be opened.
     /// A Web page moved to another hub (`None`: Home's Web tab): its view
     /// follows, so that the hub's Web tab shows it.
     pub fn set_page_hub(&self, id: u64, hub: Option<String>) -> bool {
@@ -1062,6 +1060,8 @@ impl Views {
         )
     }
 
+    /// Loads another address in the Web page `id`; false if there is no
+    /// such page or the address cannot be opened.
     pub fn load_page(&self, id: u64, url: &str) -> bool {
         if hubio_manifest::web::visit_host(url).is_none() {
             return false;

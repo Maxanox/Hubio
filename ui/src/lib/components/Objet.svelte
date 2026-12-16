@@ -105,7 +105,15 @@
 				<GlobeIcon class="size-3.5" color={ink.accent} /><span>{chose.title}</span>
 			</a>
 		{:else}
-			<span class="hb-object inerte"><GlobeIcon class="size-3.5" color={ink.accent} /><span>{chose.title}</span></span>
+			<!-- A page without a hub: Home's Web tab (lot W6). -->
+			<a
+				class="hb-object"
+				href={resolve('/web') + '?page=' + encodeURIComponent(cle)}
+				title="Open the page"
+				onclick={() => session.modal && session.fermerSansRetour()}
+			>
+				<GlobeIcon class="size-3.5" color={ink.accent} /><span>{chose.title}</span>
+			</a>
 		{/if}
 	{:else if chose && dansHub}
 		<a

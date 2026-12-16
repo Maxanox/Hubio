@@ -960,11 +960,6 @@ impl Bridge {
                     ),
                 }
             }
-            // The home page closed pages that had no view: forget the sites
-            // nothing keeps any more.
-            // What a Web page shows, for Hubio (docs/web.md, lot W4):
-            // `page_read?id=` asks the engine to read it, `page_text?id=`
-            // gives the text once read (`{"pending": true}` until then).
             // `page_hub?id=&hub=`: the page moved to another hub (no `hub`:
             // Home's Web tab).
             "page_hub" => {
@@ -974,6 +969,9 @@ impl Bridge {
                     _ => BridgeResponse::error(404, "no such page"),
                 }
             }
+            // What a Web page shows, for Hubio (docs/web.md, lot W4):
+            // `page_read?id=` asks the engine to read it, `page_text?id=`
+            // gives the text once read (`{"pending": true}` until then).
             "page_read" => match window_id() {
                 Some(page) if views.read_page(page) => ok(),
                 _ => BridgeResponse::error(404, "no such page"),
@@ -987,6 +985,8 @@ impl Bridge {
                 }
                 None => BridgeResponse::error(400, "missing id"),
             },
+            // The home page closed pages that had no view: forget the sites
+            // nothing keeps any more.
             "web_sweep" => {
                 views.request_sweep();
                 ok()

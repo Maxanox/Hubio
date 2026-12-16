@@ -47,7 +47,7 @@
 	import LayersPlusIcon from '@lucide/svelte/icons/layers-plus';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
+	import { hubs as hubsApi } from '#lib/hubs.js';
 
 	let {
 		hubId,
@@ -485,7 +485,7 @@
 	// ---- Pages without a hub (W6) ------------------------------------------
 	/** The page whose "Move to a hub" list is open, and the hubs. */
 	let moving = $state<string | null>(null);
-	let hubChoice = $state<HubSummary[]>([]);
+	let hubChoice = $state<{ id: string; name: string }[]>([]);
 	async function startMove(row: Row) {
 		if (!row.record) return;
 		if (moving === row.record.id) {
@@ -495,7 +495,9 @@
 		error = '';
 		try {
 			const h = await hubsApi.list();
-			hubChoice = [...h].sort((a, b) => b.updated_ms - a.updated_ms).slice(0, 6);
+			const others = [...h].filter((x) => x.id !== hubId).sort((a, b) => b.updated_ms - a.updated_ms);
+			// From a hub, a page can also go back to Home's Web tab.
+			hubChoice = hubId ? [{ id: '', name: 'Home · no hub' }, ...others] : others;
 			moving = row.record.id;
 		} catch (err) {
 			error = (err as Error).message;
@@ -503,19 +505,40 @@
 	}
 	/** Its view follows the page, so that the hub's Web tab shows it. */
 	async function moveViews(pages: string[], hub: string) {
-		for (const w of views) if (w.web?.page && pages.includes(w.web.page)) await shell.pageHub(w.id, hub).catch(() => {});
+		for (const w of views) if (w.web?.page && pages.includes(w.web.page)) await shell.pageHub(w.id, hub);
 	}
-	async function moveTo(row: Row, hub: HubSummary) {
+	async function moveTo(row: Row, hub: { id: string; name: string }) {
 		if (!row.record) return;
 		moving = null;
+		error = '';
+		const id = row.record.id;
+		const i = rows.findIndex((r) => r.key === row.key);
+		const isCurrent = !!row.view && row.view.id === current?.id;
+		const next = isCurrent ? (rows[i + 1] ?? rows[i - 1]) : undefined;
 		try {
-			await core.webPageMove(row.record.id, hub.id);
-			await moveViews([row.record.id], hub.id);
-			changes++;
-			await Promise.all([refresh(), loadRecords()]);
+			await core.webPageMove(id, hub.id);
 		} catch (err) {
 			error = (err as Error).message;
+			return;
 		}
+		try {
+			await moveViews([id], hub.id);
+		} catch (err) {
+			// The view could not follow: the page goes back where it is shown.
+			await core.webPageMove(id, hubId).catch(() => {});
+			error = (err as Error).message;
+			refresh();
+			return;
+		}
+		changes++;
+		records = records.filter((x) => x.id !== id);
+		if (next && next.key !== row.key) await choose(next);
+		else if (isCurrent) {
+			delete lastPage[hubId];
+			await shell.home().catch(() => {});
+			openField(false);
+		}
+		await Promise.all([refresh(), loadRecords()]);
 	}
 	async function makeHub(g: WebGroup) {
 		error = '';
@@ -868,8 +891,13 @@
 	<div class="stage" bind:this={stage}>
 		{#if !current}
 			<div class="empty">
-				<p class="hb-heading">The Web, in “{hubName}”</p>
-				<p class="hb-hint">Type an address or a search on the left. Pages open here, as tabs of this hub.</p>
+				{#if home}
+					<p class="hb-heading">The Web, outside your hubs</p>
+					<p class="hb-hint">Type an address or a search on the left. Pages that belong to no hub wait here; move one to a hub, or make a group a hub.</p>
+				{:else}
+					<p class="hb-heading">The Web, in “{hubName}”</p>
+					<p class="hb-hint">Type an address or a search on the left. Pages open here, as tabs of this hub.</p>
+				{/if}
 			</div>
 		{/if}
 		{#if focus && !peek}
@@ -1233,6 +1261,10 @@
 		margin: 0 0 0.25rem 1.25rem;
 		padding-left: 0.5rem;
 		border-left: 1px solid var(--hb-line);
+	}
+	.move-list {
+		max-height: 13rem;
+		overflow-y: auto;
 	}
 	.move-list .name {
 		text-align: left;
