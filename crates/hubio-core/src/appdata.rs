@@ -914,6 +914,13 @@ mod tests {
                 r#""ui:window:open", "storage:kv:readwrite", "storage:db:readwrite""#,
             ),
             ("org.example.plain", r#""ui:window:open""#),
+            (
+                "org.example.water",
+                r#""ui:window:open", "storage:kv:readwrite"]
+[widget]
+label = "Water today"
+#"#,
+            ),
         ] {
             let d = comps.path().join(id);
             std::fs::create_dir_all(&d).unwrap();
@@ -951,6 +958,89 @@ mod tests {
     }
 
     const APP: &str = "org.example.counter";
+
+    /// W3 : les actions d'un widget jouées par le cœur, au nom de l'app et
+    /// avec ses droits, sans l'app ; la carte montre aussitôt `then`.
+    #[test]
+    fn widget_actions_run_without_the_app() {
+        let state = tempfile::tempdir().unwrap();
+        let (mut core, _c) = core_with_apps(state.path());
+        let w = "org.example.water";
+        let card = json!({"value": "3 glasses",
+            "items": [{"label": "Morning", "item": "day/2026-12-16"}],
+            "actions": [
+              {"id": "drink", "label": "+1 glass", "icon": "plus", "do": "add", "key": "glasses",
+               "then": {"caption": "Logged"}},
+              {"id": "reset", "label": "Reset", "do": "set", "key": "glasses", "value": 0, "confirm": true},
+              {"id": "log", "label": "Open log", "do": "open", "item": "log"}],
+            "view": {"type": "stack", "children": [
+              {"type": "text", "text": "3", "action": "drink"},
+              {"type": "text", "text": "Log", "item": "log"}]}});
+        ok(tool(&mut core, w, "widget_set", card.clone()));
+        // Deux fois +1 : le compteur de l'app vaut 2, la carte dit « Logged ».
+        for want in [1.0, 2.0] {
+            let r = ok(call(
+                &mut core,
+                "widget_action",
+                json!({"app": w, "action": "drink"}),
+            ));
+            assert_eq!(r["value"], json!(want));
+        }
+        let got = ok(tool(&mut core, w, "storage_get", json!({"key": "glasses"})));
+        assert_eq!(got["value"], json!(2.0));
+        let id: ComponentId = w.parse().unwrap();
+        assert_eq!(
+            core.app_previews.0[&id].card.caption.as_deref(),
+            Some("Logged")
+        );
+        // Ouvrir : rien n'est écrit, l'interface ouvre l'app sur le repère.
+        let r = ok(call(
+            &mut core,
+            "widget_action",
+            json!({"app": w, "action": "log"}),
+        ));
+        assert_eq!(r, json!({"open": true, "item": "log"}));
+        // Une action inconnue, ou une app sans le droit : refusé.
+        assert!(
+            !call(
+                &mut core,
+                "widget_action",
+                json!({"app": w, "action": "nope"})
+            )
+            .ok
+        );
+        // Une brique qui nomme une action absente : refusé.
+        let mut bad = card.clone();
+        bad["view"]["children"][0]["action"] = json!("missing");
+        let r = tool(&mut core, w, "widget_set", bad);
+        assert!(!r.ok && r.error.unwrap().contains("missing"));
+        // Une action incomplète : refusée.
+        for (a, want) in [
+            (
+                json!({"id": "x", "label": "X", "do": "set", "key": "k"}),
+                "value",
+            ),
+            (json!({"id": "x", "label": "X", "do": "add"}), "key"),
+            (
+                json!({"id": "x", "label": "X", "do": "open", "key": "k"}),
+                "only item",
+            ),
+            (json!({"id": "x y", "label": "X", "do": "open"}), "id"),
+            (
+                json!({"id": "x", "label": "X", "do": "add", "key": "k", "then": {"expires_ms": 1}}),
+                "then",
+            ),
+        ] {
+            let r = tool(
+                &mut core,
+                w,
+                "widget_set",
+                json!({"value": "1", "actions": [a]}),
+            );
+            let e = r.error.unwrap_or_default();
+            assert!(!r.ok && e.contains(want), "{want}: {e}");
+        }
+    }
 
     #[test]
     fn key_value_round_trip_and_persistence() {

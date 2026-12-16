@@ -81,7 +81,7 @@ export interface PreviewCard {
 	title?: string;
 	value?: string;
 	caption?: string;
-	items?: { label: string; value?: string }[];
+	items?: { label: string; value?: string; item?: string }[];
 	progress?: number;
 	/** La vue en briques, pour toutes les tailles. */
 	view?: WidgetNode;
@@ -96,6 +96,19 @@ export interface PreviewCard {
 	relevance?: { score: number; until?: number };
 	/** La dernière mise à jour a échoué : la carte d'avant reste, avec cette ligne. */
 	error?: string;
+	/** Les actions du widget (W3). */
+	actions?: WidgetAction[];
+}
+
+/** Une action d'un widget : ouvrir l'app, écrire ou ajouter dans son
+ *  stockage, toujours au toucher, verbe visible. */
+export interface WidgetAction {
+	id: string;
+	label: string;
+	icon?: string;
+	do: 'open' | 'set' | 'add';
+	item?: string;
+	confirm?: boolean;
 }
 
 export interface AppPreview {

@@ -67,7 +67,16 @@ comes next, say it in the card so it stays right without the app running:
 that starts, a flight that boards), `expires_ms` (when the card means
 nothing any more), `error` (when an update fails, call `widget.set({ error: "Can't reach
 the server" })` alone: the old card stays, dimmed, with that line) and `relevance` (`{score: 0 to 1, until}`: how much it matters
-right now, for at most a day, so Hubio can move it up on the Home). See docs/widgets.md. To add a widget to an
+right now, for at most a day, so Hubio can move it up on the Home).
+A row can open the app on one thing (`items: [{ label, item: "task/42" }]`;
+the app reads it with `widget.item()` when it starts). A widget can carry
+up to 4 `actions` the system runs on a tap even when the app is closed:
+`{ id, label, do: "add", key: "glasses", by: 1, then: { value: "4 glasses" } }`
+(add to a number in the app's key-value storage), `do: "set"` (write a
+`value`), `do: "open"` (open the app, on `item`); `confirm: true` for
+anything hard to undo. set/add need the `storage:kv:readwrite` right; the
+app reads the key when it starts and gives its card again. See
+docs/widgets.md. To add a widget to an
 existing app, rewrite it (`app` = its identifier) with the same files plus
 the `widget.set` calls; keep its state in `storage` (`storage:kv:readwrite`)
 if it must remember the last result. Say that the widget shows once the app

@@ -50,7 +50,9 @@
 		declarerZone();
 		try {
 			const deja = findView(windows, id);
-			await (deja ? shell.focus(deja.id) : shell.launch(id));
+			// Un repère (une ligne d'un widget) : l'app s'ouvre dessus.
+			const item = parametres().get('item') ?? '';
+			await (item ? shell.launch(id, { item }) : deja ? shell.focus(deja.id) : shell.launch(id));
 			// Hubio s'est ouvert pendant le lancement : l'app passerait devant lui.
 			if (session.modal) {
 				apresModal = true;

@@ -54,7 +54,60 @@ pub struct PreviewItem {
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// Ce que l'app ouvre quand on touche la ligne (`?item=` dans son
+    /// adresse) : une tâche, une recette.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
 }
+
+/// Ce que fait une action d'un widget, sans l'app : l'ouvrir (sur un
+/// repère), écrire une valeur dans son stockage clé-valeur, ou ajouter à un
+/// nombre de ce stockage. Toujours au toucher de l'utilisateur, avec un
+/// verbe visible.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActionKind {
+    Open,
+    Set,
+    Add,
+}
+
+/// Une action du widget (un bouton, ou une brique qui la nomme).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WidgetAction {
+    pub id: String,
+    /// Le verbe que l'utilisateur lit : « Done », « +1 glass ».
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(rename = "do")]
+    pub kind: ActionKind,
+    /// `open` : ce que l'app ouvre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// `set` / `add` : la clé du stockage de l'app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// `set` : la valeur écrite (JSON).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
+    /// `add` : ce qu'on ajoute (1 par défaut).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<f64>,
+    /// `set` / `add` : ce que la carte montre aussitôt après (les champs
+    /// d'une entrée de `timeline`), avant que l'app ne la redonne.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then: Option<Value>,
+    /// Un second toucher pour confirmer (effacer, finir pour de bon).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirm: bool,
+}
+
+/// Au plus tant d'actions par carte.
+const MAX_ACTIONS: usize = 4;
+/// Le verbe d'une action.
+const MAX_ACTION_LABEL: usize = 24;
 
 /// La carte qu'une app donne. Tout est facultatif, mais elle montre au
 /// moins une chose (`value`, `caption` ou une ligne).
@@ -103,6 +156,10 @@ pub struct PreviewCard {
     /// cette ligne (« Can't reach the server »).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Les actions du widget (W3) : des boutons, ou des briques qui les
+    /// nomment (`action`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<WidgetAction>,
 }
 
 /// L'importance d'un widget pour le rangement du Home.
@@ -224,6 +281,7 @@ impl PreviewCard {
             kept.push(v);
         }
         c.timeline = kept;
+        Self::check_actions(&mut c)?;
         let bytes = serde_json::to_vec(&c)
             .map(|b| b.len())
             .unwrap_or(usize::MAX);
@@ -232,6 +290,140 @@ impl PreviewCard {
             "the widget is {bytes} bytes, {MAX_CARD} at most: give fewer views or simpler bricks"
         );
         Ok(c)
+    }
+
+    /// Les actions : bornées, chacune complète pour ce qu'elle fait ; et
+    /// chaque brique qui en nomme une la trouve.
+    fn check_actions(c: &mut Self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            c.actions.len() <= MAX_ACTIONS,
+            "actions: {MAX_ACTIONS} at most"
+        );
+        let mut ids = Vec::new();
+        for (i, a) in c.actions.iter_mut().enumerate() {
+            let at = |f: &str| format!("actions[{i}].{f}");
+            anyhow::ensure!(
+                crate::widget::action_id(&a.id),
+                "{}: 1 to 32 letters, digits, - or _",
+                at("id")
+            );
+            anyhow::ensure!(!ids.contains(&a.id), "{}: {} twice", at("id"), a.id);
+            ids.push(a.id.clone());
+            a.label = line(&at("label"), &a.label, MAX_ACTION_LABEL)?;
+            if let Some(icon) = &a.icon {
+                anyhow::ensure!(
+                    crate::widget::ICONS.contains(&icon.as_str()),
+                    "{}: an icon of the widget list (docs/widgets.md)",
+                    at("icon")
+                );
+            }
+            match a.kind {
+                ActionKind::Open => {
+                    anyhow::ensure!(
+                        a.key.is_none() && a.value.is_none() && a.by.is_none() && a.then.is_none(),
+                        "actions[{i}]: open takes only item"
+                    );
+                    if let Some(it) = &a.item {
+                        anyhow::ensure!(
+                            crate::widget::item_ref(it),
+                            "{}: 1 to {} characters",
+                            at("item"),
+                            crate::widget::MAX_ITEM
+                        );
+                    }
+                }
+                ActionKind::Set | ActionKind::Add => {
+                    anyhow::ensure!(a.item.is_none(), "actions[{i}]: item goes with open");
+                    let key = a.key.as_deref().unwrap_or("");
+                    anyhow::ensure!(
+                        !key.is_empty() && key.len() <= 128 && !key.chars().any(char::is_control),
+                        "{}: required, the key of the app's storage (128 bytes at most)",
+                        at("key")
+                    );
+                    if a.kind == ActionKind::Set {
+                        anyhow::ensure!(a.by.is_none(), "actions[{i}]: by goes with add");
+                        let v = a.value.as_ref().ok_or_else(|| {
+                            anyhow::anyhow!("{}: required (the value written)", at("value"))
+                        })?;
+                        anyhow::ensure!(
+                            v.to_string().len() <= 1024,
+                            "{}: 1 KB at most",
+                            at("value")
+                        );
+                    } else {
+                        anyhow::ensure!(a.value.is_none(), "actions[{i}]: value goes with set");
+                        let by = a.by.unwrap_or(1.0);
+                        anyhow::ensure!(
+                            by.is_finite() && by.abs() <= 1e9,
+                            "{}: a number from -1e9 to 1e9",
+                            at("by")
+                        );
+                    }
+                    if let Some(then) = &a.then {
+                        let obj = then.as_object().ok_or_else(|| {
+                            anyhow::anyhow!("{}: an object like a timeline entry", at("then"))
+                        })?;
+                        if let Some(k) = obj.keys().find(|k| !TIMELINE_FIELDS.contains(&k.as_str()))
+                        {
+                            anyhow::bail!(
+                                "{}.{k}: then changes only {}",
+                                at("then"),
+                                TIMELINE_FIELDS.join(", ")
+                            );
+                        }
+                        let entry = Self::parse_one(then)
+                            .map_err(|e| anyhow::anyhow!("{}: {e:#}", at("then")))?;
+                        let v = serde_json::to_value(&entry)?;
+                        anyhow::ensure!(
+                            v.as_object().is_some_and(|o| !o.is_empty()),
+                            "{}: changes nothing",
+                            at("then")
+                        );
+                        a.then = Some(v);
+                    }
+                }
+            }
+        }
+        // Les briques qui nomment une action, dans toutes les vues.
+        let mut named = Vec::new();
+        let mut views: Vec<&Value> = c.view.iter().chain(c.views.values()).collect();
+        for e in &c.timeline {
+            views.extend(e.get("view"));
+            if let Some(Value::Object(m)) = e.get("views") {
+                views.extend(m.values());
+            }
+        }
+        for a in &c.actions {
+            if let Some(t) = &a.then {
+                views.extend(t.get("view"));
+                if let Some(Value::Object(m)) = t.get("views") {
+                    views.extend(m.values());
+                }
+            }
+        }
+        for v in views {
+            crate::widget::actions_named(v, &mut named);
+        }
+        if let Some(n) = named.iter().find(|n| !ids.contains(n)) {
+            anyhow::bail!("a brick names the action {n:?}, which is not in actions");
+        }
+        Ok(())
+    }
+
+    /// Une action jouée : la carte montre aussitôt `then`.
+    fn apply(&mut self, patch: &Value) -> anyhow::Result<()> {
+        let mut base = serde_json::to_value(&*self)?;
+        if let (Some(b), Some(p)) = (base.as_object_mut(), patch.as_object()) {
+            if p.contains_key("view") {
+                b.remove("views");
+            }
+            for (k, v) in p {
+                b.insert(k.clone(), v.clone());
+            }
+            b.remove("error");
+        }
+        *self = Self::parse(&base)?;
+        Ok(())
     }
 
     /// La carte seule (ou une entrée de `timeline`), sans ce qui relie les
@@ -248,6 +440,13 @@ impl PreviewCard {
         anyhow::ensure!(c.items.len() <= MAX_ITEMS, "items: {MAX_ITEMS} at most");
         for i in &mut c.items {
             i.label = line("items.label", &i.label, MAX_LABEL)?;
+            if let Some(it) = &i.item {
+                anyhow::ensure!(
+                    crate::widget::item_ref(it),
+                    "items.item: 1 to {} characters, what the app opens",
+                    crate::widget::MAX_ITEM
+                );
+            }
             i.value = opt("items.value", &i.value, MAX_VALUE)?;
         }
         if let Some(p) = c.progress {
@@ -275,6 +474,18 @@ impl PreviewCard {
         }
         anyhow::ensure!(faults.is_empty(), "{}", faults.join("\n"));
         Ok(c)
+    }
+}
+
+/// Le résultat d'un outil de l'app, ou son erreur.
+fn done(r: Response) -> anyhow::Result<Value> {
+    if r.ok {
+        Ok(r.result.unwrap_or(Value::Null))
+    } else {
+        anyhow::bail!(
+            r.error
+                .unwrap_or_else(|| "the app's storage refused".into())
+        )
     }
 }
 
@@ -380,6 +591,56 @@ impl Core {
             }
             _ => anyhow::bail!("unknown preview tool {name}"),
         }
+    }
+
+    /// L'utilisateur touche une action du widget de `app` (méthode de
+    /// l'interface `widget_action`). `open` rend ce que l'interface ouvre ;
+    /// `set` / `add` écrivent dans le stockage de l'app, avec ses droits,
+    /// puis la carte montre `then`.
+    pub(crate) fn widget_action(&mut self, app: &str, action: &str) -> anyhow::Result<Value> {
+        let id: ComponentId = app.parse()?;
+        anyhow::ensure!(self.has_widget(app), "{app} shows no widget");
+        let stored = self
+            .app_previews
+            .0
+            .get(&id)
+            .ok_or_else(|| anyhow::anyhow!("{app} has given no widget yet"))?;
+        let a = stored
+            .card
+            .actions
+            .iter()
+            .find(|a| a.id == action)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("the widget of {app} has no action {action:?}"))?;
+        let key = a.key.clone().unwrap_or_default();
+        let value = match a.kind {
+            ActionKind::Open => {
+                self.audit(
+                    app,
+                    json!({"type": "widget_action", "action": a.id, "do": "open"}),
+                )?;
+                return Ok(json!({"open": true, "item": a.item}));
+            }
+            ActionKind::Set => a.value.clone().unwrap_or(Value::Null),
+            ActionKind::Add => {
+                let got = done(self.app_storage(&id, "storage_get", json!({"key": key}))?)?;
+                let n = got["value"].as_f64().unwrap_or(0.0);
+                json!(n + a.by.unwrap_or(1.0))
+            }
+        };
+        done(self.app_storage(&id, "storage_set", json!({"key": key, "value": value}))?)?;
+        self.audit(
+            app,
+            json!({"type": "widget_action", "action": a.id, "do": a.kind, "key": key}),
+        )?;
+        if let Some(then) = &a.then
+            && let Some(s) = self.app_previews.0.get_mut(&id)
+        {
+            s.card.apply(then)?;
+            s.updated_ms = now_ms();
+            self.save_app_previews()?;
+        }
+        Ok(json!({"done": true, "value": value}))
     }
 
     /// L'aperçu d'une app, pour l'interface : `{label, card, updated_ms,

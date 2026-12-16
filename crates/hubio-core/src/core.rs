@@ -1751,6 +1751,9 @@ impl Core {
             Request::NoteUse { kind, id } => Response::ok(self.note_use(kind, &id)?),
             Request::RecentUses { limit } => Response::ok(self.recent_uses(limit)),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
+            Request::WidgetAction { app, action } => {
+                Response::ok(self.widget_action(&app, &action)?)
+            }
             Request::SetHomeLayout { blocks } => {
                 let blocks = blocks
                     .map(|b| serde_json::from_value(Value::Array(b)))
