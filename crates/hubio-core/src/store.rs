@@ -225,7 +225,7 @@ impl Core {
         }))
     }
 
-    pub(crate) fn store_install(&self, peer: &Peer, id: &ComponentId) -> anyhow::Result<Step> {
+    pub(crate) fn store_install(&mut self, peer: &Peer, id: &ComponentId) -> anyhow::Result<Step> {
         let (trusted, socket, dir) = self.store_ready()?;
         let entry = trusted
             .catalog()
@@ -241,9 +241,12 @@ impl Core {
         let staging = dir
             .join("staging")
             .join(format!("{id}-{}-{n}", crate::core::now_ms()));
+        let socket = socket.clone();
+        // Pulse montre l'installation en cours.
+        self.pulse_install_started(id, &entry.target.custom.name);
         Ok(Step::RunStore(StoreTicket {
             peer: peer.clone(),
-            socket: socket.clone(),
+            socket,
             job: Job::Install(Box::new(entry), staging),
         }))
     }
@@ -282,16 +285,25 @@ impl Core {
             (Job::Install(entry, staging), Ok(_)) => {
                 let result = self.install_from_store(&ticket.peer, &entry, &staging);
                 let _ = std::fs::remove_dir_all(&staging);
+                self.pulse_store_finished(&entry, result.is_ok());
                 match result {
                     Ok(v) => Response::ok(v),
                     Err(e) => Response::err(e),
                 }
             }
-            (Job::Install(_, staging), Err(e)) => {
+            (Job::Install(entry, staging), Err(e)) => {
                 let _ = std::fs::remove_dir_all(&staging);
+                self.pulse_store_finished(&entry, false);
                 Response::err(e)
             }
             (Job::Refresh(_), Ok(None)) => Response::err(anyhow::anyhow!("empty refresh")),
+        }
+    }
+
+    fn pulse_store_finished(&mut self, entry: &CatalogEntry, ok: bool) {
+        let info = &entry.target.custom;
+        if let Ok(id) = info.id.parse::<ComponentId>() {
+            self.pulse_install_finished(&id, &info.name, ok);
         }
     }
 

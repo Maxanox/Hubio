@@ -996,6 +996,11 @@ impl Core {
             caller.as_str(),
             json!({"type": "home_arranged", "task": task, "summary": a.summary, "details": details}),
         );
+        // Rangé de lui-même : Pulse le dit, avec Undo (demandé, la réponse
+        // de Hubio le dit déjà).
+        if scheduled {
+            self.pulse_home_arranged();
+        }
         Ok(ToolRun {
             output: json!({"ok": true, "changed": details,
                            "note": "The user sees your summary on the Home with Undo, Keep and Don't do this again."})

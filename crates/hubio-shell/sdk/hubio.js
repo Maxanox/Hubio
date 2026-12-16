@@ -8,7 +8,7 @@
 //
 //   hubio://api/<outil>?params=<JSON>   un outil de fichiers (fs_list, fs_read…),
 //                                       ou des données de l'app (storage.*, db.*,
-//                                       index.*, preview.*)
+//                                       index.*, preview.*, pulse.*)
 //   hubio://system/status               batterie et réseau  (system:status:read)
 //   hubio://system/threads              les threads          (task:*:read)
 //
@@ -202,6 +202,60 @@ export const preview = {
   },
   clear() {
     return call("preview_clear", {});
+  },
+};
+
+/** Pulse, le centre vivant de la barre du haut : ce que l'app fait en ce
+ *  moment (un minuteur, une musique, un téléchargement), dessiné par Hubio
+ *  (du texte, jamais du HTML). Il faut la table [pulse] (label) et le droit
+ *  "pulse:bar:show" dans le hubio.toml. Le cœur range l'activité parmi les
+ *  autres (une question passe devant) ; l'utilisateur peut la mettre en
+ *  sourdine (Settings › Pulse).
+ *
+ *    await pulse.set({ title: "Focus", value: "Thesis",
+ *                      ends_at: Date.now() + 25 * 60_000,   // compte à rebours
+ *                      controls: ["pause", "stop"] });
+ *    pulse.onControl((control) => { if (control === "pause") pause(); });
+ *    await pulse.done({ title: "Focus is over" });           // un message, 6 s
+ *    await pulse.clear();                                     // fini
+ *
+ *  set : title ≤ 60 caractères, value ≤ 40, caption ≤ 80, progress de 0 à
+ *  1, ends_at (ms, dans les 24 h : Hubio compte lui-même, inutile de
+ *  redonner chaque seconde), playing (musique, vidéo : les barres bougent),
+ *  controls parmi play, pause, previous, next, stop, open (3 au plus).
+ *  Redonner set quand ce qui est montré change ; une mise à jour change la
+ *  ligne sur place, sans nouvelle animation. L'activité s'éteint quand
+ *  l'app se ferme. done : au plus un message toutes les 5 s. */
+export const pulse = {
+  set(activity) {
+    return call("pulse_set", activity);
+  },
+  clear() {
+    return call("pulse_clear", {});
+  },
+  done(message) {
+    return call("pulse_done", message);
+  },
+  /** Appelle fn(control) pour chaque bouton pressé dans Pulse. Rend de
+   *  quoi arrêter d'écouter. */
+  onControl(fn, every = 600) {
+    let stopped = false;
+    let timer = null;
+    const tick = async () => {
+      if (stopped) return;
+      try {
+        const r = await call("pulse_controls", {});
+        for (const p of r.pressed || []) fn(p.control);
+      } catch {
+        // L'app n'a pas (encore) de droit : on réessaie plus tard.
+      }
+      if (!stopped) timer = setTimeout(tick, every);
+    };
+    timer = setTimeout(tick, every);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   },
 };
 

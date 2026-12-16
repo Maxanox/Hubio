@@ -684,6 +684,17 @@ avant le prototype ».
     marque cellule par cellule ce qu'un agent a changé. Remplace les
     `table_*` de la décision 52 ; un `.csv` s'ouvre encore, en valeurs.
     Voir `docs/tables.md`.
+54. **Pulse : le centre vivant de la barre du haut.** Demande de Maxence
+    (validée le 15 décembre 2026). Au repos, la recherche ; quand quelque
+    chose se passe, la barre change de forme quelques secondes (un
+    message de Hubio, une étape d'un thread, une question qui reste, une
+    musique, un minuteur). Le cœur tient le bus d'activité et l'arbitre
+    (rang par classe réglable dans Settings › Pulse, Calm, cadence par
+    source) et met chaque événement en phrase à partir de gabarits :
+    aucun texte libre d'agent, les données d'une source sont marquées
+    comme telles. Les apps passent par la table `[pulse]`, le droit
+    `pulse:bar:show` et le SDK `pulse.set` ; le shell anime (règles de
+    mouvement « OS vivant »). Voir `docs/pulse.md`.
 
 ## Choix faits en posant le squelette
 

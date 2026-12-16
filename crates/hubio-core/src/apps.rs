@@ -88,6 +88,9 @@ pub fn describe_capability(c: &Capability) -> String {
         ("index", "write") => {
             "make its own items findable from the search (Super+K) and known to Hubio".into()
         }
+        ("pulse", "show") => {
+            "show what it is doing live in Pulse, the centre of the top bar (a timer, music, a download)".into()
+        }
         ("web", "browse") => format!(
             "open the pages of {} and its subdomains; these pages load images, scripts, videos and frames from any https site",
             c.scope()
@@ -543,6 +546,7 @@ impl Core {
                 }),
                 None => kept_preview,
             },
+            pulse: None,
         };
         let manifest =
             Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)

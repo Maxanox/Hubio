@@ -105,6 +105,38 @@ pub struct Manifest {
     /// que de l'ouvrir.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<PreviewSection>,
+    /// App seulement : elle montre ce qu'elle fait en direct dans Pulse,
+    /// le centre de la barre du haut (un minuteur, une musique, un
+    /// téléchargement). Il lui faut aussi le droit `pulse:bar:show`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pulse: Option<PulseSection>,
+}
+
+/// La table `[pulse]` d'une app qui montre une activité dans Pulse.
+///
+/// ```toml
+/// capabilities = ["pulse:bar:show"]
+///
+/// [pulse]
+/// label = "Focus timer"
+/// ```
+///
+/// L'app donne son activité par le SDK (`pulse.set`, outil `pulse_set` :
+/// titre, valeur, progression, compte à rebours, boutons d'un vocabulaire
+/// fermé ; jamais du code). Le cœur la range parmi les autres (questions,
+/// messages de Hubio), le shell la dessine. Voir docs/pulse.md.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PulseSection {
+    /// Ce que l'app montre, en quelques mots (« Focus timer »).
+    pub label: String,
+}
+
+impl PulseSection {
+    /// Longueur maximale de `label`, en caractères.
+    pub const MAX_LABEL: usize = 40;
+    /// Le droit qui va avec la table.
+    pub const RIGHT: &'static str = "pulse:bar:show";
 }
 
 /// La table `[preview]` d'une app qui publie un aperçu pour les hubs.
@@ -312,6 +344,8 @@ pub enum ManifestError {
     PipSection(String),
     #[error("table [preview] : {0}")]
     PreviewSection(String),
+    #[error("table [pulse] : {0}")]
+    PulseSection(String),
     #[error("reading {path}: {source}")]
     Io {
         path: String,
@@ -427,6 +461,27 @@ impl Manifest {
                 return Err(ManifestError::PreviewSection(
                     "resources = true needs a [hub] table (the types the app opens)".into(),
                 ));
+            }
+        }
+        if let Some(pulse) = &self.pulse {
+            if self.kind != Kind::App {
+                return Err(ManifestError::PulseSection(
+                    "only for kind = \"app\"".into(),
+                ));
+            }
+            let n = pulse.label.trim().chars().count();
+            if n == 0 || n > PulseSection::MAX_LABEL || pulse.label.chars().any(char::is_control) {
+                return Err(ManifestError::PulseSection(format!(
+                    "label: 1 to {} characters, on one line",
+                    PulseSection::MAX_LABEL
+                )));
+            }
+            let right: Capability = PulseSection::RIGHT.parse().expect("droit valide");
+            if !self.capabilities.iter().any(|c| c.covers(&right)) {
+                return Err(ManifestError::PulseSection(format!(
+                    "add \"{}\" to capabilities",
+                    PulseSection::RIGHT
+                )));
             }
         }
         if let Some(agent) = &self.agent {
@@ -557,6 +612,24 @@ mod tests {
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = []")).is_err());
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"agent\"]")).is_err());
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"note\"]\nx = 1")).is_err());
+    }
+
+    #[test]
+    fn table_pulse() {
+        let app = "id = \"org.example.timer\"\nname = \"Timer\"\nversion = \"1.0.0\"\nkind = \"app\"\nentry = \"index.html\"";
+        assert!(Manifest::from_toml(app).unwrap().pulse.is_none());
+        let with = |caps: &str, table: &str| {
+            Manifest::from_toml(&format!("{app}\ncapabilities = [{caps}]\n[pulse]\n{table}"))
+        };
+        let m = with("\"pulse:bar:show\"", "label = \"Focus timer\"").unwrap();
+        assert_eq!(m.pulse.unwrap().label, "Focus timer");
+        assert!(
+            with("", "label = \"Focus timer\"").is_err(),
+            "le droit manque"
+        );
+        assert!(with("\"pulse:bar:show\"", "label = \"\"").is_err());
+        assert!(with("\"pulse:bar:show\"", "label = \"x\"\ncolor = 1").is_err());
+        assert!(with("\"pulse:bar:show\"", "").is_err());
     }
 
     #[test]
