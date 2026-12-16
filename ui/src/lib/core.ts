@@ -637,7 +637,10 @@ export type PulseAction =
   | { do: "open_app"; app: string; label: string }
   | { do: "resolve"; request: number; decision: "once" | "deny"; label: string }
   | { do: "control"; app: string; control: string; label: string }
-  | { do: "go"; href: string; label: string };
+  | { do: "go"; href: string; label: string }
+  /** Only in the interface: a callback kept by `pulse.local` (Undo of
+   *  something the user just did here, such as adding to a hub). */
+  | { do: "local"; id: string; label: string };
 export interface PulseSource {
   kind: "hubio" | "thread" | "app" | "system";
   id?: string | number;
@@ -692,6 +695,17 @@ export interface WebPagePrefs {
   archive_after_hours: number;
   /** Open pages keep their sign-ins until they are archived. */
   keep_signed_in: boolean;
+  /** Hubio names and groups the pages. */
+  tidy: boolean;
+}
+
+/** A group of pages in a hub's Web tab. */
+export interface WebGroup {
+  id: string;
+  hub: string;
+  name: string;
+  /** Made or renamed by the user: Hubio leaves it alone. */
+  by_user: boolean;
 }
 
 /** A page of a hub's Web tab, as the core remembers it. */
@@ -708,6 +722,10 @@ export interface WebPageRecord {
   archived: boolean;
   /** The sites whose sign-ins it keeps. */
   sites: string[];
+  /** The short name shown (by Hubio, or the user's); empty: its title. */
+  name: string;
+  name_by_user: boolean;
+  group: string | null;
 }
 
 export interface WebPageList {
@@ -715,6 +733,9 @@ export interface WebPageList {
   open: WebPageRecord[];
   /** The most recent first. */
   closed: WebPageRecord[];
+  groups: WebGroup[];
+  /** Hubio is naming and grouping these pages right now. */
+  tidying: boolean;
 }
 
 export interface PulseView {
@@ -974,6 +995,13 @@ export const core = {
   webPageReopen: (id: string) => call<WebPageRecord>("web_page_reopen", { id }),
   webPagesClearClosed: (hub?: string) =>
     call<{ cleared: number }>("web_pages_clear_closed", hub === undefined ? {} : { hub }),
+  /** Rename a page (`""`: its own title again). */
+  webPageRename: (id: string, name: string) => call<WebPageRecord>("web_page_rename", { id, name }),
+  webGroupRename: (id: string, name: string) => call<WebGroup>("web_group_rename", { id, name }),
+  /** Ungroup: the group goes, its pages stay. */
+  webGroupRemove: (id: string) => call<{ removed: string }>("web_group_remove", { id }),
+  /** Hubio names and groups the pages of `hub` now. */
+  webPagesTidy: (hub: string) => call<{ task: number }>("web_pages_tidy", { hub }),
   /** Settings › Web pages. */
   setWebPageSettings: (p: Partial<WebPagePrefs>) => call<WebPagePrefs>("set_web_page_settings", p),
   listTasks: () => call<Task[]>("list_tasks"),

@@ -3,6 +3,9 @@
 	const lastPage: Record<string, number> = {};
 	/** Focus mode (sidebar hidden), kept while Hubio runs. */
 	let focusMode = false;
+	/** "New Web page" in the hub's tab menu: the New tab field opens as
+	 *  soon as the Web tab is on screen. */
+	export const newTab = $state({ pending: false });
 </script>
 
 <script lang="ts">
@@ -17,7 +20,7 @@
 	// sidebar back over the page (the shell draws the home page over that
 	// part, see `shell.overlay`); it folds 250 ms after the pointer leaves.
 	import { onMount, tick, untrack } from 'svelte';
-	import { core, shell, WEB_PAGE_APP, type WebPagePrefs, type WebPageRecord, type WindowInfo } from '#lib';
+	import { core, shell, WEB_PAGE_APP, type WebGroup, type WebPagePrefs, type WebPageRecord, type WindowInfo } from '#lib';
 	import { adresseWeb, urlRecherche, MOTEURS, type Moteur } from '#lib/components/modal/recherche.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
@@ -31,6 +34,9 @@
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import PinIcon from '@lucide/svelte/icons/pin';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import UngroupIcon from '@lucide/svelte/icons/ungroup';
+	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import ArrowLeftToLineIcon from '@lucide/svelte/icons/chevron-left';
 
@@ -58,6 +64,10 @@
 	let records: WebPageRecord[] = $state([]);
 	let closed: WebPageRecord[] = $state([]);
 	let prefs = $state<WebPagePrefs | null>(null);
+	/** Groups of pages (W3: made by Hubio, or by the user). */
+	let groups: WebGroup[] = $state([]);
+	/** Hubio is naming and grouping these pages right now. */
+	let tidying = $state(false);
 	/** Bumped by each change, so that an older list does not overwrite it. */
 	let changes = 0;
 
@@ -76,8 +86,13 @@
 		for (const w of views) if (!used.has(w.id)) list.push({ key: 'v' + w.id, view: w });
 		return list;
 	});
-	const kept = $derived(rows.filter((r) => r.record?.kept));
-	const open = $derived(rows.filter((r) => !r.record?.kept));
+	const groupOf = (r: Row) => (r.record?.group ? groups.find((g) => g.id === r.record!.group) : undefined);
+	const kept = $derived(rows.filter((r) => r.record?.kept && !groupOf(r)));
+	const open = $derived(rows.filter((r) => !r.record?.kept && !groupOf(r)));
+	/** The groups with their pages (empty ones are not shown). */
+	const blocks = $derived(
+		groups.map((g) => ({ group: g, rows: rows.filter((r) => r.record?.group === g.id) })).filter((b) => b.rows.length)
+	);
 	const currentRow = $derived(current ? rows.find((r) => r.view?.id === current.id) : undefined);
 
 	let engine = $state<Moteur>('duckduckgo');
@@ -110,6 +125,8 @@
 			if (JSON.stringify(l.open) !== JSON.stringify(records)) records = l.open;
 			if (JSON.stringify(l.closed) !== JSON.stringify(closed)) closed = l.closed;
 			prefs = l.prefs;
+			if (JSON.stringify(l.groups) !== JSON.stringify(groups)) groups = l.groups;
+			tidying = l.tidying;
 			// Pages archived meanwhile: their views close (and their sites
 			// are forgotten, unless something else keeps them).
 			const gone = new Set(l.closed.map((r) => r.id));
@@ -200,6 +217,13 @@
 		if (front) lastPage[hubId] = front.id;
 	});
 
+	// Asked from the tab menu ("New Web page"): the field, ready to type.
+	$effect(() => {
+		if (!newTab.pending) return;
+		newTab.pending = false;
+		untrack(() => openField(false));
+	});
+
 	// The site in Pulse at rest: the page on screen's domain, said by the shell.
 	$effect(() => {
 		const p = current?.web;
@@ -208,7 +232,8 @@
 			? {
 					// Until a page shows, only the host asked for, and no lock.
 					site: site ?? p.pending_host ?? '…',
-					title: site ? (p.title ?? '') : '',
+					// Hubio's (or the user's) name for the page, else its own title.
+					title: site ? currentRow?.record?.name || (p.title ?? '') : '',
 					secure: !!site,
 					loading: p.loading,
 					onclick: () => openField(true)
@@ -239,6 +264,7 @@
 	function label(row: Row): string {
 		const w = row.view;
 		return (
+			row.record?.name ||
 			w?.web?.title ||
 			row.record?.title ||
 			w?.web?.host ||
@@ -248,7 +274,7 @@
 		);
 	}
 	function closedLabel(r: WebPageRecord): string {
-		return r.title || hostOf(r.url);
+		return r.name || r.title || hostOf(r.url);
 	}
 	function ago(ms: number | null): string {
 		if (!ms) return '';
@@ -416,6 +442,72 @@
 		}
 	}
 
+	// ---- Names and groups (W3) ---------------------------------------------
+	/** What is being renamed: a page (`p:<id>`) or a group (`g:<id>`). */
+	let renaming = $state<string | null>(null);
+	let renameText = $state('');
+	/** The text the field opened with: left as is, nothing is saved. */
+	let renameInitial = '';
+	let renameField: HTMLInputElement | undefined = $state();
+	async function startRename(key: string, current: string) {
+		error = '';
+		renaming = key;
+		renameText = current;
+		renameInitial = current.trim();
+		await tick();
+		renameField?.focus({ preventScroll: true });
+		renameField?.select();
+	}
+	async function commitRename() {
+		const key = renaming;
+		if (!key) return;
+		renaming = null;
+		const name = renameText.trim();
+		// Unchanged: Hubio's name stays Hubio's (not taken as the user's).
+		if (name === renameInitial) return;
+		try {
+			if (key.startsWith('p:')) {
+				replace(await core.webPageRename(key.slice(2), name));
+			} else if (name) {
+				const g = await core.webGroupRename(key.slice(2), name);
+				changes++;
+				groups = groups.map((x) => (x.id === g.id ? g : x));
+			}
+		} catch (err) {
+			error = (err as Error).message;
+		}
+	}
+	function renameKey(e: KeyboardEvent) {
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			commitRename();
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			renaming = null;
+		}
+	}
+	async function ungroup(g: WebGroup) {
+		try {
+			await core.webGroupRemove(g.id);
+			changes++;
+			groups = groups.filter((x) => x.id !== g.id);
+			records = records.map((r) => (r.group === g.id ? { ...r, group: null } : r));
+		} catch (err) {
+			error = (err as Error).message;
+		}
+	}
+	async function tidyNow() {
+		error = '';
+		try {
+			await core.webPagesTidy(hubId);
+			tidying = true;
+			setTimeout(loadRecords, 3000);
+		} catch (err) {
+			error = (err as Error).message;
+		}
+	}
+
 	function nav(action: 'back' | 'forward' | 'reload') {
 		if (current) shell.pageNav(current.id, action).catch(() => {});
 	}
@@ -510,10 +602,27 @@
 		class={['row', 'page', row.view && row.view.id === current?.id && 'current', !row.view && 'asleep', !row.record?.kept && 'open']}
 		style:animation-delay="{110 + 28 * Math.min(i, 10)}ms"
 	>
-		<button class="pick" onclick={() => choose(row)} title={row.view?.web?.url || row.view?.web?.pending_url || row.record?.url || ''}>
-			<span class="fav" style:background={tint(row)}>{initial(row)}</span>
-			<span class="name">{label(row)}</span>
-		</button>
+		{#if row.record && renaming === 'p:' + row.record.id}
+			<span class="pick">
+				<span class="fav" style:background={tint(row)}>{initial(row)}</span>
+				<input class="rename" bind:this={renameField} bind:value={renameText} aria-label="Page name" onkeydown={renameKey} onblur={commitRename} />
+			</span>
+		{:else}
+			<button
+				class="pick"
+				onclick={() => choose(row)}
+				ondblclick={() => row.record && startRename('p:' + row.record.id, label(row))}
+				title={row.view?.web?.url || row.view?.web?.pending_url || row.record?.url || ''}
+			>
+				<span class="fav" style:background={tint(row)}>{initial(row)}</span>
+				<span class="name">{label(row)}</span>
+			</button>
+		{/if}
+		{#if row.record && renaming !== 'p:' + row.record.id}
+			<button class="x" title="Rename" aria-label="Rename {label(row)}" onclick={() => row.record && startRename('p:' + row.record.id, label(row))}>
+				<PencilIcon class="size-3" color={ink.muted} data-n="web-rename-{row.key}" />
+			</button>
+		{/if}
 		<button class="x" title="Close" aria-label="Close {label(row)}" onclick={() => close(row)}>
 			<XIcon class="size-3" color={ink.muted} data-n="web-x-{row.key}" />
 		</button>
@@ -536,6 +645,17 @@
 				<RotateCwIcon class={['size-3.5', current?.web?.loading && 'spin']} color={current ? ink.muted : ink.faint} data-n="web-reload" />
 			</button>
 			<span class="grow"></span>
+			{#if prefs?.tidy && records.length}
+				<button
+					class={['ic', tidying && 'on']}
+					title={tidying ? 'Hubio is naming and grouping the pages' : 'Name and group the pages with Hubio'}
+					aria-label="Name and group the pages with Hubio"
+					disabled={tidying}
+					onclick={tidyNow}
+				>
+					<SparklesIcon class={['size-3.5', tidying && 'breathe']} color={tidying ? ink.text : ink.muted} data-n="web-tidy" />
+				</button>
+			{/if}
 			{#if currentRow?.record}
 				{@const isKept = currentRow.record.kept}
 				<button
@@ -562,13 +682,13 @@
 					{#if !text}<span class="placeholder" aria-hidden="true">Search or type an address</span>{/if}
 				</span>
 			</form>
-			{#if error}<p class="error">{error}</p>{/if}
 		{:else}
 			<button class="row new" onclick={() => openField(false)}>
 				<PlusIcon class="size-3.5" color={ink.muted} data-n="web-new" />
 				<span class="name">New tab</span>
 			</button>
 		{/if}
+		{#if error}<p class="error">{error}</p>{/if}
 
 		{#if showClosed}
 			<div class="closed-head">
@@ -598,8 +718,30 @@
 					{#each kept as row, i (row.key)}
 						{@render pageRow(row, i)}
 					{/each}
-					{#if open.length}<p class="section">{archiveHint}</p>{/if}
 				{/if}
+				{#each blocks as b (b.group.id)}
+					<div class="group">
+						<div class="group-head">
+							{#if renaming === 'g:' + b.group.id}
+								<input class="rename" bind:this={renameField} bind:value={renameText} aria-label="Group name" onkeydown={renameKey} onblur={commitRename} />
+							{:else}
+								<!-- svelte-ignore a11y_no_static_element_interactions -->
+								<span class="group-name" title="Double-click to rename" ondblclick={() => startRename('g:' + b.group.id, b.group.name)}>{b.group.name}</span>
+								{#if !b.group.by_user}<span class="by">by Hubio</span>{/if}
+								<button class="x show" title="Rename" aria-label="Rename {b.group.name}" onclick={() => startRename('g:' + b.group.id, b.group.name)}>
+									<PencilIcon class="size-3" color={ink.muted} data-n="web-grename-{b.group.id}" />
+								</button>
+								<button class="x show tight" title="Ungroup" aria-label="Ungroup {b.group.name}" onclick={() => ungroup(b.group)}>
+									<UngroupIcon class="size-3" color={ink.muted} data-n="web-ungroup-{b.group.id}" />
+								</button>
+							{/if}
+						</div>
+						{#each b.rows as row, i (row.key)}
+							{@render pageRow(row, i)}
+						{/each}
+					</div>
+				{/each}
+				{#if open.length && (kept.length || blocks.length)}<p class="section">{archiveHint}</p>{/if}
 				{#each open as row, i (row.key)}
 					{@render pageRow(row, kept.length + i)}
 				{/each}
@@ -940,6 +1082,72 @@
 	}
 	.ic.on {
 		background: var(--hb-surface-strong);
+	}
+	.ic :global(.breathe) {
+		animation: breathe 1600ms ease-in-out infinite;
+	}
+	@keyframes breathe {
+		50% {
+			opacity: 0.45;
+		}
+	}
+	.group {
+		display: flex;
+		flex-direction: column;
+		gap: 0.125rem;
+		margin-top: 0.375rem;
+		padding: 0.25rem;
+		border-radius: 0.625rem;
+		background: var(--hb-surface);
+	}
+	.group-head {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+		min-height: 1.75rem;
+		padding: 0 0 0 0.375rem;
+	}
+	.group-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
+		color: var(--hb-text);
+		cursor: default;
+	}
+	.by {
+		flex: none;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+		white-space: nowrap;
+	}
+	.group-head .x {
+		margin-left: auto;
+	}
+	.group-head .x.tight {
+		margin-left: 0;
+	}
+	/* Two buttons on a row: the rename one sits next to the close one. */
+	.row.page .x + .x {
+		margin-left: -0.25rem;
+	}
+	.group:hover .x.show {
+		opacity: 1;
+	}
+	.rename {
+		flex: 1;
+		min-width: 0;
+		height: 1.625rem;
+		padding: 0 0.375rem;
+		border: 1px solid var(--hb-accent);
+		border-radius: 0.375rem;
+		outline: 0;
+		background: var(--hb-bg);
+		color: var(--hb-text);
+		font: inherit;
+		font-size: var(--hb-text-sm);
 	}
 	.stage {
 		position: relative;

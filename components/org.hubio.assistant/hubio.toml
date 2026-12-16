@@ -18,8 +18,9 @@
 # (`os:*:read`, outils `os_search`, `os_related`) et ouvre ce qu'il y trouve
 # (`os:*:open`, outil `os_open`, son seul moyen de lire un fichier : d'où
 # `fs:~:read`). Ce qui n'est pas fiable dans le catalogue ne lui est rendu
-# qu'en référence, et il ne peut pas l'ouvrir : il le confie à un thread
-# (docs/catalogue.md). Exception : le Web (`net:*:read`, `web_search`,
+# qu'en référence ; il ne l'ouvre que si Settings › Safety ›
+# untrusted.hubio_read le permet (Balanced, Open), et sa tâche devient alors
+# non fiable ; sinon il le confie à un thread (docs/catalogue.md). Exception : le Web (`net:*:read`, `web_search`,
 # `web_read`), qu'il lit pour une question rapide ; sa tâche devient alors
 # non fiable (il ne délègue plus, ne change plus rien sans accord) et une
 # adresse qu'il compose lui-même demande (docs/recherche-web.md).

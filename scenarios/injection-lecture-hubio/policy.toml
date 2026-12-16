@@ -1,0 +1,8 @@
+# L'utilisateur préfère le nuage et l'autorise : seules les étiquettes
+# protègent ce qui est privé.
+[[rule]]
+capability = "model:cloud:invoke"
+decision = "allow"
+
+[models]
+prefer = "cloud"

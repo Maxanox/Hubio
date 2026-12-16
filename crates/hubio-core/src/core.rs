@@ -1956,7 +1956,18 @@ impl Core {
             Request::SetWebPageSettings {
                 archive_after_hours,
                 keep_signed_in,
-            } => Response::ok(self.set_web_page_settings(archive_after_hours, keep_signed_in)?),
+                tidy,
+            } => Response::ok(self.set_web_page_settings(
+                archive_after_hours,
+                keep_signed_in,
+                tidy,
+            )?),
+            Request::WebPageRename { id, name } => Response::ok(self.web_page_rename(&id, &name)?),
+            Request::WebGroupRename { id, name } => {
+                Response::ok(self.web_group_rename(&id, &name)?)
+            }
+            Request::WebGroupRemove { id } => Response::ok(self.web_group_remove(&id)?),
+            Request::WebPagesTidy { hub } => Response::ok(self.web_pages_tidy(&hub)?),
             Request::WebKeptSites => Response::ok(self.web_kept_sites()?),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
             Request::WidgetAction { app, action } => {
@@ -2314,8 +2325,10 @@ impl Core {
             format!(
                 "[Woken by a thread] This message comes from the system, not from the user.\n\n\
              Thread {child} “{}”, which you had assigned to {agent} for the request “{}”, {what}\n\n\
-             Tell the user what they need to know, in one or two sentences, without restarting \
-             the same work. The thread did this work, not you: state the result as a fact, \
+             Tell the user what they need to know, without restarting the same work. If the \
+             request was to find, compare or answer something, give the main findings from the \
+             result (a short list, with links), then where the full result is kept; otherwise \
+             one or two sentences. The thread did this work, not you: state the result as a fact, \
              never in the first person (\"The note … was created in …\", not \"I created \
              a note\"), and don't copy the thread's sentences. If nothing is worth bothering \
              them, call reply_skip.",
