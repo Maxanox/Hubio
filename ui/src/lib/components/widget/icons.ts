@@ -16,6 +16,17 @@ import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 import ClockIcon from '@lucide/svelte/icons/clock';
 import CloudIcon from '@lucide/svelte/icons/cloud';
 import CloudRainIcon from '@lucide/svelte/icons/cloud-rain';
+import CloudSunIcon from '@lucide/svelte/icons/cloud-sun';
+import CloudMoonIcon from '@lucide/svelte/icons/cloud-moon';
+import CloudSnowIcon from '@lucide/svelte/icons/cloud-snow';
+import CloudLightningIcon from '@lucide/svelte/icons/cloud-lightning';
+import CloudDrizzleIcon from '@lucide/svelte/icons/cloud-drizzle';
+import CloudFogIcon from '@lucide/svelte/icons/cloud-fog';
+import CloudSunRainIcon from '@lucide/svelte/icons/cloud-sun-rain';
+import SnowflakeIcon from '@lucide/svelte/icons/snowflake';
+import UmbrellaIcon from '@lucide/svelte/icons/umbrella';
+import SunriseIcon from '@lucide/svelte/icons/sunrise';
+import DropletsIcon from '@lucide/svelte/icons/droplets';
 import CoffeeIcon from '@lucide/svelte/icons/coffee';
 import DropletIcon from '@lucide/svelte/icons/droplet';
 import DumbbellIcon from '@lucide/svelte/icons/dumbbell';
@@ -76,6 +87,17 @@ export const ICONES: Record<string, Component<any>> = {
 	'clock': ClockIcon,
 	'cloud': CloudIcon,
 	'cloud-rain': CloudRainIcon,
+	'cloud-sun': CloudSunIcon,
+	'cloud-moon': CloudMoonIcon,
+	'cloud-snow': CloudSnowIcon,
+	'cloud-lightning': CloudLightningIcon,
+	'cloud-drizzle': CloudDrizzleIcon,
+	'cloud-fog': CloudFogIcon,
+	'cloud-sun-rain': CloudSunRainIcon,
+	'snowflake': SnowflakeIcon,
+	'umbrella': UmbrellaIcon,
+	'sunrise': SunriseIcon,
+	'droplets': DropletsIcon,
 	'coffee': CoffeeIcon,
 	'droplet': DropletIcon,
 	'dumbbell': DumbbellIcon,

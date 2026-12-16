@@ -246,7 +246,13 @@ demande (« mets sur mon Home mes dépenses du mois »).
 - **Outils** (`widget:*:create`, permis par défaut : rien de
   l'utilisateur n'est touché ; enlever demande `widget:<id>:remove`, que
   la politique soumet à l'utilisateur) :
-  - `widget_check {card}` (`widget:*:read`, une lecture) : les fautes (une par ligne), ou ce que chaque
+  - `widget_check {card}` (`widget:*:read`, une lecture) : la carte en
+    **texte JSON** (essais avec Gemini Flash-Lite : un objet est abîmé par
+    son décodage contraint, le texte passe), ce que le cœur a remis
+    d'aplomb (`fixed` : `view` en texte, nombres entre guillemets, taille
+    hors de l'échelle, icône inventée connue, `relevance` qui n'est pas un
+    objet, `expires_ms` passé, `name`/`request` glissés dans la carte),
+    `now_ms`, et les fautes (une par ligne), ou ce que chaque
     taille dessinera ;
   - `widget_save {id?, name, request, card, size?}` : un widget neuf, posé
     à la fin du Home (taille M par défaut ; si le Home est plein, il
