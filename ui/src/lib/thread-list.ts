@@ -11,7 +11,8 @@ export type ThreadKind = 'waiting' | 'working' | 'queued' | 'paused' | 'done' | 
 /** The thread's state, as lists group it. `tasks`: all tasks, for the queue. */
 export function threadKind(t: Task, tasks: Task[]): ThreadKind {
 	if (t.state === 'suspended') return t.suspended === 'paused' ? 'paused' : 'waiting';
-	if (t.state === 'running') return enFile(tasks, t) ? 'queued' : 'working';
+	// A folded thread: the queue is about its turn in progress.
+	if (t.state === 'running') return enFile(tasks, { ...t, id: t.tour ?? t.id }) ? 'queued' : 'working';
 	if (t.state === 'done') return 'done';
 	return 'stopped';
 }

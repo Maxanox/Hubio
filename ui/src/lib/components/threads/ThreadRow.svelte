@@ -53,17 +53,17 @@
 		<span class="icon" aria-hidden="true">
 			{#if kind === 'working'}
 				<svg viewBox="0 0 18 18" width="18" height="18" data-n={num}>
-					<circle cx="9" cy="9" r="6.5" fill="none" stroke="rgb(142 150 255 / 0.25)" stroke-width="1.6" />
+					<circle cx="9" cy="9" r="6.5" fill="none" stroke={ink.accent} stroke-opacity="0.25" stroke-width="1.6" />
 					<path d="M9 2.5a6.5 6.5 0 0 1 6.5 6.5" fill="none" stroke={ink.accent} stroke-width="1.6" stroke-linecap="round" />
 				</svg>
 			{:else if kind === 'waiting'}
 				<svg viewBox="0 0 18 18" width="18" height="18" data-n={num}>
-					<circle cx="9" cy="9" r="6.5" fill="rgb(238 184 92 / 0.16)" stroke={ink.warn} stroke-width="1.6" />
+					<circle cx="9" cy="9" r="6.5" fill={ink.warn} fill-opacity="0.16" stroke={ink.warn} stroke-width="1.6" />
 					<circle cx="9" cy="9" r="2" fill={ink.warn} />
 				</svg>
 			{:else if kind === 'done'}
 				<svg viewBox="0 0 18 18" width="18" height="18" data-n={num}>
-					<circle cx="9" cy="9" r="6.5" fill="none" stroke="rgb(112 208 150 / 0.6)" stroke-width="1.6" />
+					<circle cx="9" cy="9" r="6.5" fill="none" stroke={ink.ok} stroke-opacity="0.6" stroke-width="1.6" />
 					<path d="M6 9.2l2 2 4-4.2" fill="none" stroke={ink.ok} stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
 				</svg>
 			{:else if kind === 'queued' || kind === 'paused'}

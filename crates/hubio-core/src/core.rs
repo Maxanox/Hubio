@@ -96,6 +96,19 @@ pub fn one_line(text: &str, max: usize) -> String {
     format!("{}…", cut.trim_end_matches([',', ';', ':', ' ']))
 }
 
+/// The line that says how a task ended: the first line of its summary
+/// that is not a heading (a summary often opens with « ## Done »), or the
+/// heading when nothing follows it.
+pub fn outcome_line(summary: &str) -> String {
+    let body: String = summary
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let line = one_line(&body, OUTCOME_CHARS);
+    if line.is_empty() { one_line(summary, OUTCOME_CHARS) } else { line }
+}
+
 /// A short title cut from a request, when the orchestrator gave none (older
 /// threads, direct requests): its first clause, at most a few words.
 pub fn short_title(description: &str) -> String {
@@ -104,12 +117,15 @@ pub fn short_title(description: &str) -> String {
     let end = line
         .char_indices()
         .find(|&(i, c)| {
-            matches!(c, ':' | '(' | ';' | '\n')
-                || (matches!(c, '.' | '!' | '?')
+            (c == '(' && i > 0)
+                || (matches!(c, '.' | '!' | '?' | ':' | ';')
                     && line[i + c.len_utf8()..].starts_with(' '))
         })
         .map_or(line.len(), |(i, _)| i);
     let clause = line[..end].trim().trim_end_matches(['.', ',', ' ']);
+    if clause.is_empty() {
+        return one_line(description, TITLE_CHARS);
+    }
     let words: Vec<&str> = clause.split_whitespace().collect();
     if words.len() <= TITLE_WORDS {
         return one_line(clause, TITLE_CHARS);
@@ -1247,13 +1263,14 @@ impl Core {
                 task.state = TaskState::Done;
                 task.outcome = summary
                     .as_str()
-                    .map(|s| one_line(s, OUTCOME_CHARS))
+                    .map(outcome_line)
                     .filter(|s| !s.is_empty());
             }
+            // Seeing a thread is not activity: it moves neither `last` (hub
+            // lists sort on it) nor the age, so no `refresh` either.
             "thread_seen" => {
-                let task = self.task_mut(id)?;
-                task.seen = Some(event.seq);
-                task.last = task.last.max(event.seq);
+                self.task_mut(id)?.seen = Some(event.seq);
+                return Ok(());
             }
             "task_cancelled" | "task_failed" => {
                 if let Some(reason) = body.get("reason").and_then(Value::as_str) {
@@ -2691,6 +2708,10 @@ mod tests {
             "Planifie le voyage"
         );
         assert_eq!(one_line("\n# Done\nrest", 50), "Done");
+        assert_eq!(outcome_line("## Done\n\n**12 PDF** moved."), "12 PDF moved.");
+        assert_eq!(outcome_line("## Done"), "Done");
+        assert_eq!(short_title("Summarize https://example.com/x"), "Summarize https://example.com/x");
+        assert_eq!(short_title("(draft) Plan the week"), "(draft) Plan the week");
         assert_eq!(one_line("- **12** files moved", 50), "12 files moved");
         let long = one_line(&"word ".repeat(60), 20);
         assert!(long.ends_with('…') && long.chars().count() <= 20, "{long}");

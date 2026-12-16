@@ -2328,7 +2328,10 @@ mod tests {
             &sorter,
             json!({"method": "complete_task", "params": {"task": titled, "summary": "## Fait\n\n**12 PDF** rangés dans ~/Documents/PDF.\n- a.pdf"}}),
         );
-        assert_eq!(core.task(titled).unwrap().outcome.as_deref(), Some("Fait"));
+        assert_eq!(
+            core.task(titled).unwrap().outcome.as_deref(),
+            Some("12 PDF rangés dans ~/Documents/PDF.")
+        );
 
         // Seen: one event, then none while nothing changes; the age stays.
         let age = core.task(titled).unwrap().last_ts_ms();
@@ -2343,7 +2346,7 @@ mod tests {
         let first = seen(&mut core).expect("marked seen");
         assert_eq!(seen(&mut core), Some(first));
         let t = core.task(titled).unwrap();
-        assert_eq!(t.last, first);
+        assert!(t.last < first, "seeing is not activity");
         assert_eq!(t.last_ts_ms(), age);
         // An agent can't mark a thread as seen.
         let r = core.handle_as(

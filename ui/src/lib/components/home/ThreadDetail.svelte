@@ -65,13 +65,16 @@
 	const echanges = $derived(session.echangesDe(racine.id));
 	// Tant que le chat est ouvert, la session lit les fils de ses tours.
 	$effect(() => session.suivreThread(racine.id));
-	// Open is read: lists drop the thread's "new" dot, also for what arrives
-	// while it is open. Asked once per newest event.
-	let seenAsked = 0;
+	// Open is read: lists drop the thread's "new" dot. Asked on open, then
+	// when it stops working while open (an answer, an end, a request), not
+	// at every step. Keyed by thread: this view can switch thread in place.
+	let seenAsked = { root: 0, seq: 0 };
 	$effect(() => {
+		if (vivant && dernier.state === 'running' && seenAsked.root === racine.id) return;
 		const newest = Math.max(...fil.map((t) => t.last));
-		if (newest <= seenAsked || (racine.seen ?? 0) >= newest) return;
-		seenAsked = newest;
+		if (seenAsked.root === racine.id && newest <= seenAsked.seq) return;
+		if ((racine.seen ?? 0) >= newest) return;
+		seenAsked = { root: racine.id, seq: newest };
 		core.markThreadSeen(racine.id).then(() => session.rafraichir(), () => {});
 	});
 
