@@ -169,3 +169,22 @@ et des hubs.
   (`org.hubio.widget-builder`), avec un guide de direction artistique, des
   exemples et un outil qui vérifie la vue avant de la publier ; des widgets
   sans app, nourris par une table, une recherche ou une routine.
+
+## Fraîcheur (W2)
+
+Une carte dit elle-même quand elle change et quand elle ne vaut plus rien,
+pour que le Home reste juste sans réveiller l'app :
+
+| Champ | Effet |
+|---|---|
+| `timeline` | Jusqu'à 24 entrées `{at, …}` en ordre croissant. À partir de `at` (ms depuis 1970), les champs de l'entrée remplacent ceux de la carte ; les entrées passées s'appliquent dans l'ordre. Une entrée ne change que `title`, `value`, `caption`, `items`, `progress`, `view`, `views`, vérifiés comme la carte. Le shell se réveille juste à l'heure de la prochaine entrée. Une entrée qui donne `view` remplace aussi les `views` héritées ; un `value` ou un `caption` ne se voit que si la carte n'a pas de vue en briques ; une entrée n'efface pas un champ (`null` est ignoré). |
+| `expires_ms` | Passé cette heure, la carte est périmée : le shell la pâlit et écrit « Out of date · updated 3 h ago ». |
+| `error` | La dernière mise à jour a échoué (une ligne, 160 caractères). `widget.set({error: "…"})` seul garde la carte d'avant et sa date, pâlie, avec cette ligne en orange ; une carte entière avec `error` garde aussi la date des dernières bonnes données. L'app renvoie la carte sans `error` quand tout va bien. |
+| `relevance` | `{score: 0 à 1, until?}` : l'importance du widget maintenant, au plus 24 h après l'envoi (`until` est borné). Hubio la lit pour les widgets déjà sur le Home (`relevant_now` dans `home_get`, arrondi au dixième, jamais la carte) pour monter un widget qui compte (un vol qui embarque). Une carte périmée ou en erreur ne compte plus. C'est l'estimation de l'app : Hubio n'ajoute jamais un widget pour elle et ne déplace jamais un bloc épinglé. |
+
+Exemple : un vol dont la carte passe seule à « Boarding now ».
+
+```json
+{"title": "Flight", "view": {…}, "relevance": {"score": 0.9, "until": 1765900000000},
+ "timeline": [{"at": 1765896400000, "view": {"type": "text", "text": "Boarding now", "size": 28, "weight": "bold"}}]}
+```

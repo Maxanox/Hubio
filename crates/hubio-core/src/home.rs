@@ -670,6 +670,24 @@ impl Core {
         kinds
     }
 
+    /// L'importance qu'un widget se donne maintenant (0 à 1), si son app en
+    /// a dit une qui court encore. Seul ce nombre va aux agents, jamais la
+    /// carte.
+    pub(crate) fn widget_relevance(&self, kind: &str, now: u64) -> Option<f64> {
+        let app: ComponentId = kind.strip_prefix(WIDGET_KIND)?.parse().ok()?;
+        let card = &self.app_previews.0.get(&app)?.card;
+        // Périmée ou en erreur : elle ne compte plus.
+        if card.error.is_some() || card.expires_ms.is_some_and(|t| t <= now) {
+            return None;
+        }
+        let r = card.relevance.as_ref()?;
+        // Un chiffre après la virgule : assez pour ranger, et l'app ne fait
+        // pas passer de texte aux agents par ce nombre.
+        r.until
+            .is_none_or(|t| t > now)
+            .then_some((r.score * 10.0).round() / 10.0)
+    }
+
     /// Les widgets que le Home peut montrer, pour l'interface : `{kind, app,
     /// name, label, card, updated_ms}` (`card` nul tant que l'app n'en a pas
     /// donné). Jamais pour les agents : la carte vient de l'app.
@@ -890,8 +908,12 @@ impl Core {
             .iter()
             .enumerate()
             .map(|(i, b)| {
-                json!({"position": i + 1, "kind": b.kind, "name": block_name(&kinds, &b.kind), "size": size_name(b.size),
-                       "pinned": b.pinned, "leave_alone": scheduled && self.home.hands_off.contains(&b.kind)})
+                let mut v = json!({"position": i + 1, "kind": b.kind, "name": block_name(&kinds, &b.kind), "size": size_name(b.size),
+                       "pinned": b.pinned, "leave_alone": scheduled && self.home.hands_off.contains(&b.kind)});
+                if let Some(r) = self.widget_relevance(&b.kind, now) {
+                    v["relevant_now"] = json!(r);
+                }
+                v
             })
             .collect();
         // Un widget : le nom de l'app et ce qu'il montre (son `label`),
@@ -899,9 +921,10 @@ impl Core {
         let available: Vec<Value> = kinds
             .iter()
             .map(|k| {
-                json!({"kind": k.kind, "name": k.name, "shows": k.shows,
+                let v = json!({"kind": k.kind, "name": k.name, "shows": k.shows,
                        "sizes": k.sizes.iter().map(|s| size_name(*s)).collect::<Vec<_>>(),
-                       "on_home": blocks.iter().any(|b| b.kind == k.kind)})
+                       "on_home": blocks.iter().any(|b| b.kind == k.kind)});
+                v
             })
             .collect();
         let may = if scheduled {

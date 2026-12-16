@@ -147,3 +147,30 @@ export function vuePour(
 export function enBriques(card: Parameters<typeof vuePour>[0]): boolean {
 	return vuePour(card, 'M') !== undefined;
 }
+
+type Carte = import('#lib/hubs.js').PreviewCard;
+
+/** La carte à montrer à l'instant `now` : la carte, puis chaque entrée
+ *  passée de sa `timeline`, dans l'ordre. */
+export function cartePour(card: Carte | null | undefined, now: number): Carte | null {
+	if (!card) return null;
+	const passees = (card.timeline ?? []).filter((e) => e.at <= now);
+	if (passees.length === 0) return card;
+	const c: Carte = { ...card };
+	for (const e of passees) {
+		const { at: _at, ...champs } = e;
+		// Une entrée qui donne `view` remplace aussi les vues par taille
+		// héritées (sinon elle ne se verrait pas).
+		if (champs.view) delete c.views;
+		Object.assign(c, champs);
+	}
+	return c;
+}
+
+/** La prochaine heure où la carte change d'elle-même (entrée de la
+ *  timeline, péremption), ou null. */
+export function prochainChangement(card: Carte | null | undefined, now: number): number | null {
+	if (!card) return null;
+	const heures = [...(card.timeline ?? []).map((e) => e.at), card.expires_ms ?? 0].filter((t) => t > now);
+	return heures.length ? Math.min(...heures) : null;
+}

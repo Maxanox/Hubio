@@ -100,8 +100,10 @@ exemple). Voir [flottantes.md](flottantes.md).
 
 Une table `[widget]` (`label = "Last score"`) permet à l'app de montrer un
 widget dans le Home et dans les hubs : une carte simple ou un arbre de
-briques, donné par `widget.set(...)` du SDK. Tout est dans
-[widgets.md](widgets.md).
+briques, donné par `widget.set(...)` du SDK. Une carte dit aussi ses
+changements à venir (`timeline`), quand elle se périme (`expires_ms`), un
+échec de mise à jour (`error`) et son importance du moment (`relevance`).
+Tout est dans [widgets.md](widgets.md).
 
 ## 2. Les adresses d'une fenêtre d'app
 

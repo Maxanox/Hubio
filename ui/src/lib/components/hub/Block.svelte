@@ -227,7 +227,7 @@
 			{@const liees = apercu.resources}
 			{#if carte || !liees}
 				<div class={['widget', enBriques(carte) ? 'en-briques' : '']}>
-					<Widget card={carte} label={apercu.label} size={tailleWidget} onopen={() => m && onopen(m)} />
+					<Widget card={carte} label={apercu.label} size={tailleWidget} updated={apercu.updated_ms} onopen={() => m && onopen(m)} />
 				</div>
 			{/if}
 			{#if liees}

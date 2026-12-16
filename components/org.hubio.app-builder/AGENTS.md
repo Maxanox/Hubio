@@ -61,7 +61,13 @@ Call it when what it shows changes (a quiz finished) and once when the app
 starts (from its saved state), so the hub is right even before the next
 change. Text only (no HTML); `title` ≤ 60 characters, `value` ≤ 40,
 `caption` ≤ 160, 6 `items` at most, `progress` from 0 to 1, at least one of
-`value`, `caption`, `items`. No right is needed. To add a widget to an
+`value`, `caption`, `items`. No right is needed. When the app knows what
+comes next, say it in the card so it stays right without the app running:
+`timeline` (up to 24 `{at, value?, caption?, …}` in time order: a match
+that starts, a flight that boards), `expires_ms` (when the card means
+nothing any more), `error` (when an update fails, call `widget.set({ error: "Can't reach
+the server" })` alone: the old card stays, dimmed, with that line) and `relevance` (`{score: 0 to 1, until}`: how much it matters
+right now, for at most a day, so Hubio can move it up on the Home). See docs/widgets.md. To add a widget to an
 existing app, rewrite it (`app` = its identifier) with the same files plus
 the `widget.set` calls; keep its state in `storage` (`storage:kv:readwrite`)
 if it must remember the last result. Say that the widget shows once the app
