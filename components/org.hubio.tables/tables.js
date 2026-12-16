@@ -745,25 +745,25 @@ function dessinerGrille() {
   const d = etat.data;
   const { lignes, cols } = dimensions();
   const defilement = { top: ui.zone.scrollTop, left: ui.zone.scrollLeft };
+  // Un <table> mis en blocs et en lignes flex (tables.css) : sous Servo, une
+  // case de tableau ne sert pas de repère au sticky (en-têtes, volets figés)
+  // ni à un enfant en position: absolute. Les largeurs vont donc sur chaque
+  // case, et non sur un <colgroup>.
   const table = el("table", "grille");
-  const groupe = el("colgroup");
-  const premiere = el("col");
-  premiere.style.width = "44px";
-  groupe.appendChild(premiere);
+  const largeurs = [44];
   let largeurTotale = 44;
   for (let c = 1; c <= cols; c++) {
-    const col = el("col");
     const w = Number(d.widths?.[lettre(c)]) || LARGEUR;
-    col.style.width = `${w}px`;
+    largeurs.push(w);
     largeurTotale += w;
-    groupe.appendChild(col);
   }
+  const largeur = (x, c) => (x.style.width = `${largeurs[c]}px`);
   table.style.width = `${largeurTotale}px`;
-  table.appendChild(groupe);
 
   const thead = el("thead");
   const tr = el("tr");
   const coin = el("th", "coin");
+  largeur(coin, 0);
   coin.addEventListener("mousedown", (e) => {
     e.preventDefault();
     choisirPlage({ r: 1, c: 1 }, { r: lignes, c: cols });
@@ -772,6 +772,7 @@ function dessinerGrille() {
   enTetesCol = [null];
   for (let c = 1; c <= cols; c++) {
     const th = el("th", "lettre", lettre(c));
+    largeur(th, c);
     th.addEventListener("mousedown", (e) => {
       e.preventDefault();
       const p = plage();
@@ -798,6 +799,7 @@ function dessinerGrille() {
   for (let r = 1; r <= lignes; r++) {
     const ligne = el("tr");
     const th = el("th", "numero", String(r));
+    largeur(th, 0);
     th.addEventListener("mousedown", (e) => {
       e.preventDefault();
       const p = plage();
@@ -817,6 +819,7 @@ function dessinerGrille() {
     const rangee = [null];
     for (let c = 1; c <= cols; c++) {
       const td = el("td", "case");
+      largeur(td, c);
       td.appendChild(el("div", "v"));
       peindreCase(td, r, c);
       td.dataset.r = r;
@@ -854,7 +857,7 @@ function peindreCase(td, r, c) {
   const deco = [s.u ? "underline" : "", s.x ? "line-through" : ""].filter(Boolean).join(" ");
   v.style.textDecoration = deco || "";
   const fond = s.fill && clarte(s.fill) != null ? s.fill : "";
-  td.style.background = fond;
+  td.style.backgroundColor = fond; // sans effacer le coin « agent » (background-image)
   let couleur = s.color && clarte(s.color) != null && clarte(s.color) > 0.3 ? s.color : "";
   if (fond && clarte(fond) > 0.6) couleur = s.color && clarte(s.color) < 0.5 ? s.color : "#1B1C22";
   v.style.color = couleur;
@@ -872,10 +875,12 @@ function figer() {
   let haut = tete ? tete.getBoundingClientRect().height : HAUTEUR;
   for (let r = 1; r <= fr; r++) {
     const h = enTetesLig[r].getBoundingClientRect().height;
-    for (const x of [enTetesLig[r], ...cases[r].slice(1)]) {
-      x.style.top = `${haut}px`;
-      x.classList.add("fige-l");
-    }
+    // La ligne entière colle en haut (une case collante resterait prise
+    // dans sa ligne) ; ses cases prennent le fond.
+    const ligne = enTetesLig[r].parentElement;
+    ligne.style.top = `${haut}px`;
+    ligne.classList.add("fige-ligne");
+    for (const x of [enTetesLig[r], ...cases[r].slice(1)]) x.classList.add("fige-l");
     haut += h;
   }
   if (fr) for (const x of [enTetesLig[fr], ...cases[fr].slice(1)]) x.classList.add("fige-bord-l");

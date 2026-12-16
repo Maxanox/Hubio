@@ -169,31 +169,40 @@ input:placeholder-shown::selection { background: transparent; }
 #zone { flex: 1; min-height: 0; overflow: auto; outline: 0; position: relative; }
 .chargement { padding: 1.5rem; color: var(--hb-text-3); font-size: var(--hb-text-sm); }
 .chargement.erreur { color: var(--hb-danger); }
+/* Un <table> mis en blocs : thead/tbody en blocs, chaque ligne en flex, les
+   cases en blocs de largeur donnée (tables.js). Sous Servo, une case de
+   tableau ne sert de repère ni au sticky (en-têtes et volets figés ne
+   restaient pas en place) ni à un enfant en position: absolute. */
 .grille {
-  border-collapse: separate; border-spacing: 0; table-layout: fixed;
-  font-size: var(--hb-text-sm); font-variant-numeric: tabular-nums; user-select: none;
+  display: block; font-size: var(--hb-text-sm); font-variant-numeric: tabular-nums; user-select: none;
 }
+.grille thead, .grille tbody { display: block; }
+.grille tr { display: flex; align-items: stretch; }
+.grille th, .grille td { display: block; flex: none; }
+.grille thead { position: sticky; top: 0; z-index: 6; }
 .grille th {
-  position: sticky; z-index: 2; background: var(--hb-bg); color: var(--hb-text-3);
+  background: var(--hb-bg); color: var(--hb-text-3);
   font-weight: 500; font-size: var(--hb-text-xs); cursor: default;
 }
 .grille thead th {
-  top: 0; height: 1.5rem; text-align: center;
+  height: 1.5rem; line-height: calc(1.5rem - 1px); text-align: center;
   border-bottom: 1px solid var(--hb-line); border-right: 1px solid var(--hb-line);
 }
-.grille thead th.coin { left: 0; z-index: 4; cursor: pointer; }
+.grille thead th.coin { position: sticky; left: 0; z-index: 2; cursor: pointer; }
 .grille th.numero {
-  left: 0; z-index: 3; text-align: center;
+  position: sticky; left: 0; z-index: 3;
+  display: flex; align-items: center; justify-content: center;
   border-right: 1px solid var(--hb-line); border-bottom: 1px solid var(--hb-line);
 }
 .grille th.dans { color: var(--hb-text); background: rgb(142 150 255 / 0.12); }
 .grille th:hover { color: var(--hb-text); }
 .case {
-  position: relative; height: 26px; padding: 0 0.375rem; vertical-align: middle;
+  position: relative; min-height: 26px; padding: 0 0.375rem;
   border-right: 1px solid rgb(255 255 255 / 0.05); border-bottom: 1px solid rgb(255 255 255 / 0.05);
   cursor: cell; overflow: hidden;
 }
-.case .v { white-space: nowrap; overflow: hidden; text-overflow: clip; line-height: 1.35; }
+/* Centrée par la hauteur de ligne (la case n'est plus une case de tableau). */
+.case .v { white-space: nowrap; overflow: hidden; text-overflow: clip; line-height: 25px; }
 .case.nombre .v { text-align: right; }
 .case.logique .v, .case.erreur .v { text-align: center; }
 .case.erreur .v { color: var(--hb-danger); }
@@ -202,34 +211,40 @@ input:placeholder-shown::selection { background: transparent; }
 .case.h-right .v { text-align: right; }
 .case.gras .v { font-weight: 600; }
 .case.italique .v { font-style: italic; }
-.case.retour { height: auto; padding-top: 0.25rem; padding-bottom: 0.25rem; }
-.case.retour .v { white-space: normal; overflow-wrap: anywhere; }
+.case.retour { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.case.retour .v { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .case.choisie { box-shadow: inset 0 0 0 999px rgb(142 150 255 / 0.12); }
 .case.active { box-shadow: inset 0 0 0 2px var(--hb-accent); }
-.case.edition { padding: 0; box-shadow: inset 0 0 0 2px var(--hb-accent); overflow: visible; }
-.case.edition .v { visibility: hidden; height: 0; }
+/* L'éditeur reste dans le flux de la case : sous Servo, une case de tableau
+   (même en position: relative) n'est pas le bloc conteneur d'un enfant en
+   position: absolute ; l'éditeur prenait alors toute la grille (#zone). */
+.case.edition { padding: 0; display: flex; }
+.case.edition .v { display: none; }
+/* Toute la hauteur de la ligne (plus haute si une case voisine passe à la ligne). */
 .case .editeur {
-  position: absolute; left: 0; top: 0; z-index: 5; min-width: 100%; width: 100%; height: 100%;
-  padding: 0 0.375rem; border: 0; outline: 0; margin: 0;
+  flex: 1; align-self: stretch; min-width: 0; min-height: 25px;
+  padding: 0 0.375rem; border: 0; outline: 0; margin: 0; border-radius: 0;
   background: var(--hb-panel); color: var(--hb-text); font: inherit;
   box-shadow: inset 0 0 0 2px var(--hb-accent);
 }
-/* Figé : reste en haut et à gauche au défilement. */
-.grille .fige-l { position: sticky; z-index: 2; background-color: var(--hb-bg); }
+/* Figé : les lignes collent en haut (la ligne entière, tables.js), les
+   colonnes à gauche (chaque case). */
+.grille tr.fige-ligne { position: sticky; z-index: 5; }
+.grille .fige-l { background-color: var(--hb-bg); }
 .grille .fige-c { position: sticky; z-index: 2; background-color: var(--hb-bg); }
-.grille th.fige-l { z-index: 3; }
-.grille thead th.fige-c { z-index: 3; }
-.case.fige-l.fige-c { z-index: 3; }
+.grille thead th.fige-c { z-index: 1; }
 .fige-bord-l { border-bottom: 2px solid var(--hb-line-strong) !important; }
 .fige-bord-c { border-right: 2px solid var(--hb-line-strong) !important; }
 
 /* ---- Ce qu'un agent a changé depuis la dernière visite ----
    Un coin accent dans la case, un fond léger ; la valeur d'avant au survol
    et dans la barre de revue. */
-.case.agent { background-image: linear-gradient(rgb(142 150 255 / 0.1), rgb(142 150 255 / 0.1)); }
-.case.agent::after {
-  content: ""; position: absolute; right: 0; top: 0; width: 0; height: 0;
-  border-top: 7px solid var(--hb-accent); border-left: 7px solid transparent;
+/* Le coin est un dégradé de fond et non un ::after en position: absolute,
+   qui sous Servo se place par rapport à la grille et non à la case. */
+.case.agent {
+  background-image:
+    linear-gradient(225deg, var(--hb-accent) 5px, transparent 5px),
+    linear-gradient(rgb(142 150 255 / 0.1), rgb(142 150 255 / 0.1));
 }
 .revue {
   display: flex; align-items: center; gap: 0.375rem; flex: none;
