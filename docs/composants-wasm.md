@@ -33,7 +33,7 @@ name = "Outils de texte"
 version = "0.1.0"
 kind = "service"
 entry = "text_tools.wasm"
-capabilities = ["fs:~/Documents:read", "fs:~/Documents/Notes:write"]
+capabilities = ["fs:~/Documents:read", "fs:~/Documents/Docs:write"]
 provides = ["tool:text_stats", "tool:markdown_outline", "tool:text_slug"]
 ```
 
@@ -103,7 +103,7 @@ invoquer seul ne touche à rien, et chaque fichier lu ou écrit est évalué à 
 
 ```toml
 # Un agent qui se sert des outils de texte
-capabilities = ["tool:*:invoke", "fs:~/Documents:read", "fs:~/Documents/Notes:write"]
+capabilities = ["tool:*:invoke", "fs:~/Documents:read", "fs:~/Documents/Docs:write"]
 [agent]
 tools = ["fs_list", "text_stats", "markdown_outline"]
 ```

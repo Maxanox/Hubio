@@ -70,7 +70,7 @@ ou 🗺️ (prévu). Chaque fonction renvoie à sa décision dans
 ### 🪄 Hubio, partout, dans une seule conversation
 
 Le même modal s'ouvre par-dessus n'importe quelle page ou app : **Super+K**
-pour la recherche globale (hubs, apps, notes, conversations, pages du
+pour la recherche globale (hubs, apps, docs, conversations, pages du
 système), **Super+J** pour le chat de Hubio, avec des pastilles qui disent ce
 qu'il voit de la page, **Super+T** pour chercher sur le Web. Il n'y a
 pas un chat par app ou par hub : **un seul Hubio, continu sur tout l'OS**,
@@ -88,13 +88,13 @@ questions à choix, on donne un accord sur place, on l'arrête. Quand il finit,
 le cœur réveille Hubio, qui décide s'il faut vous en parler. Un message écrit
 au mauvais thread est renvoyé à Hubio, qui le fait suivre au bon, sans que vous
 ayez à le répéter. Sans agent spécialisé pour une demande, Hubio la confie à
-l'**agent généraliste**, qui rédige fiches, plans et brouillons dans vos notes.
+l'**agent généraliste**, qui rédige fiches, plans et brouillons dans vos docs.
 *(Décisions 14, 25 à 29, 31.)*
 
 ### 🗂️ Des hubs plutôt que des dossiers et des fenêtres
 
 Un **hub** est un lieu de travail : un voyage, un cours, un projet. Il possède
-son contenu (notes, fichiers, apps, threads) et ses **accords** : « cet agent
+son contenu (docs, fichiers, apps, threads) et ses **accords** : « cet agent
 peut écrire ici, dans ce hub », visibles sur la ressource qu'ils touchent. Ce
 qu'un agent écrit pour un hub y est rangé tout seul. Les apps qui le déclarent
 s'ouvrent comme **vues** d'un hub, bornées à son contenu. *(Décisions 18 à 20,
@@ -137,12 +137,12 @@ une app d'un geste, des réponses avec sources et un mode lecture suivent.
   <img src="docs/img/readme/ecrans/visite-web.webp" alt="Une visite de Twitch ouverte par-dessus la page Home, avec le bandeau de Hubio qui indique que rien n'est gardé" width="100%">
 </p>
 
-### 📝 Notes, étiquettes et maths
+### 📝 Docs, étiquettes et maths
 
-**Notes** est l'app de référence : des notes en Markdown dans vos fichiers,
-partagées avec les agents. Il n'y a pas de « notes de hub » à part : un hub
-étiquette des notes de l'app, et sa vue Notes les filtre. Les formules LaTeX
-sont rendues par KaTeX, dans les notes comme dans les réponses de Hubio.
+**Docs** est l'app de référence : des docs en Markdown dans vos fichiers,
+partagées avec les agents. Il n'y a pas de « docs de hub » à part : un hub
+étiquette des docs de l'app, et sa vue Docs les filtre. Les formules LaTeX
+sont rendues par KaTeX, dans les docs comme dans les réponses de Hubio.
 *([docs/ecrire-une-app.md](docs/ecrire-une-app.md).)*
 
 ### 🪟 Des apps qui flottent
@@ -154,7 +154,7 @@ shell compose lui-même en OpenGL. *(Décision 29 bis,
 [docs/flottantes.md](docs/flottantes.md).)*
 
 <p align="center">
-  <img src="docs/img/readme/ecrans/app-flottante.webp" alt="L'app Notes ouverte avec le minuteur Focus timer qui flotte en bas à droite" width="100%">
+  <img src="docs/img/readme/ecrans/app-flottante.webp" alt="L'app Docs ouverte avec le minuteur Focus timer qui flotte en bas à droite" width="100%">
 </p>
 
 ### 🛍️ Un Store signé, 🎮 et des jeux
@@ -171,8 +171,8 @@ et la page **Games** liste vos jeux installés. 🗺️ Le mode jeu plein écran
 ### 🔭 Hubio omniscient 🚧
 
 Hubio doit pouvoir répondre à « qu'est-ce que j'ai sur Lisbonne ? » comme à
-« retrouve la note où je parlais de Riemann ». Le cœur tient un **catalogue de
-tout l'OS** (hubs, apps, agents, threads, fichiers, notes et les liens entre
+« retrouve le doc où je parlais de Riemann ». Le cœur tient un **catalogue de
+tout l'OS** (hubs, apps, agents, threads, fichiers, docs et les liens entre
 eux, avec leur texte en plein texte) : une recherche croisée est une seule
 requête. Hubio a trois outils dessus, `os_search`, `os_related` et `os_open`,
 et Super+K s'en sert aussi. Ce qui n'est pas fiable ne lui revient qu'en
@@ -262,9 +262,9 @@ créé par vous (y compris par Hubio à votre demande), ou installé d'ailleurs.
 QEMU depuis une image Fedora bootc ; le shell Servo tourne en plein écran dans
 le compositeur Smithay ; Home, Hubs, Apps, Games et Store ; Hubio par Super+K,
 ses threads sous-agents, l'agent généraliste ; les étiquettes, accords, limites
-et l'audit chaîné ; Notes, les apps générées et leurs données ; les visites et
+et l'audit chaîné ; Docs, les apps générées et leurs données ; les visites et
 les apps Web ; les apps flottantes ; le registre signé ; le catalogue de l'OS et
-la recherche dans les notes, fichiers et conversations ; des modèles locaux
+la recherche dans les docs, fichiers et conversations ; des modèles locaux
 (llama.cpp) ou dans le nuage.
 
 **Ce qui vient** : la fin de Hubio omniscient (threads bornés, ligne de temps,
@@ -357,7 +357,7 @@ cargo run -p hubio-shell --features servo -- --engine servo --embedded-core
 | [`crates/hubio-eval`](crates/hubio-eval) | Les bancs : scénarios de bout en bout dans [`scenarios/`](scenarios), dont l'injection ([docs/banc.md](docs/banc.md)) |
 | [`crates/hubio-dev-cli`](crates/hubio-dev-cli) | La CLI de développement (`cargo dev`) |
 | [`ui/`](ui) | L'interface du shell en SvelteKit, servie par `hubio://ui/` |
-| [`components/`](components) | Les composants livrés : Hubio, l'agent généraliste, le créateur d'apps, Notes… |
+| [`components/`](components) | Les composants livrés : Hubio, l'agent généraliste, le créateur d'apps, Docs… |
 | [`wit/`](wit) | Les interfaces Hubio en WIT |
 | [`os/`](os) | L'image Fedora bootc 45 et les scripts QEMU. Seul ce dossier connaît Fedora |
 | [`docs/`](docs) | [Décisions](docs/decisions.md), [architecture du harness](docs/architecture-harness.md), [étiquettes](docs/etiquettes.md), [hubs](docs/hubs.md), [catalogue](docs/catalogue.md), [écrire une app](docs/ecrire-une-app.md) et le reste |

@@ -14,7 +14,7 @@ app », l'accord des agents, la recherche et le lecteur sont les lots suivants.
 
 - Un lien `https://` cliqué dans l'accueil (une réponse de Hubio, un
   thread) s'ouvre en visite. Ouvert depuis le modal Super+K, il ferme
-  d'abord le modal. Les liens à l'intérieur d'une app (une note dans Notes,
+  d'abord le modal. Les liens à l'intérieur d'une app (un doc dans Docs,
   la vue d'un hub) ne sont pas concernés : l'accueil ne les voit pas.
 - Une adresse tapée dans **Super+K** (`google.com`, `www.lisboacard.org/prices`,
   `https://…`) propose en premier « Visit <site> » (groupe « On the Web ») :
@@ -69,7 +69,7 @@ assouplie ; en échange, la visite ne laisse rien :
 - elle ne charge que du `https://` vers un nom de domaine (pas d'adresse IP
   sous aucune écriture, pas de nom d'une seule étiquette, pas d'identifiants
   dans l'adresse, pas d'hôte à point final) ;
-- le shell note chaque hôte contacté pendant la visite (pages, ressources,
+- le shell doc chaque hôte contacté pendant la visite (pages, ressources,
   redirections) et, à la fermeture, **efface** les cookies, le stockage
   local et le stockage de session de leurs sites, puis vide le cache HTTP.
   Il efface sous les noms que le moteur donne lui-même aux sites (il lui

@@ -37,7 +37,7 @@ sont dans le code : une case ajoutée plus tard prend la valeur du profil.
 | `untrusted.agents` | agents et composants après un contenu non fiable | deny | ask | allow (rouge) |
 | `untrusted.network` | réseau après un contenu non fiable | deny | ask | allow (rouge) |
 | `untrusted.undo` | défaire ses changements après un contenu non fiable | ask | ask | allow |
-| `untrusted.hubio_read` | Hubio lit lui-même un contenu non fiable (`os_open` : note d'agent, téléchargement, thread qui a lu le Web) ; sa tâche prend l'étiquette et ne délègue plus pour le reste du tour (règle 3). `deny` : il confie la lecture à un thread | deny | allow | allow |
+| `untrusted.hubio_read` | Hubio lit lui-même un contenu non fiable (`os_open` : doc d'agent, téléchargement, thread qui a lu le Web) ; sa tâche prend l'étiquette et ne délègue plus pour le reste du tour (règle 3). `deny` : il confie la lecture à un thread | deny | allow | allow |
 | `private.network` | réseau d'une tâche privée (règle 1) | deny | ask | allow (ambre) |
 | `both.network` | réseau d'une tâche privée et non fiable (règle 4) | deny | deny | allow (rouge) |
 | `model.private` | modèle d'une tâche privée : `local_only` / `cloud` (ex-`private_local`) | local_only | local_only | cloud (ambre) |

@@ -1,5 +1,5 @@
 //! Le catalogue de l'OS : **une carte de tout ce qui existe** (hubs, apps,
-//! agents, services, threads, fichiers, notes) et des liens entre ces
+//! agents, services, threads, fichiers, docs) et des liens entre ces
 //! choses, dans `<state>/index.db`, à côté de l'index des conversations
 //! (`index.rs`). Voir docs/catalogue.md, décision 37.
 //!
@@ -14,7 +14,7 @@
 //!   `genre:clé`, son titre, ses dates, son auteur, sa provenance, ses
 //!   étiquettes, sa portée) et `edge` (un lien typé entre deux choses), plus
 //!   `entity_text` (FTS5) pour chercher par le texte.
-//! - **Le contenu** des notes et des fichiers est à côté (`content.rs`) :
+//! - **Le contenu** des docs et des fichiers est à côté (`content.rs`) :
 //!   chaque fichier du dossier personnel a sa ligne ici, et une recherche
 //!   par le texte regarde aussi dedans.
 //! - **Qui** : l'utilisateur (`os_search`, `os_related`). Les étiquettes et
@@ -30,23 +30,23 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::core::Core;
-use crate::hubs::{NOTES_DIR, is_note_path};
+use crate::hubs::{DOCS_DIR, is_doc_path};
 use crate::index::{SearchIndex, fts_terms};
 
 /// La version du schéma : une autre version refait le catalogue.
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 /// D'où vient une ligne : ce module ne touche qu'aux siennes.
 const SOURCE: &str = "core";
 /// Au plus 50 résultats.
 pub const MAX_ITEMS: usize = 50;
-/// Notes lues au plus dans le dossier des notes.
-const MAX_NOTES: usize = 5000;
+/// Docs lues au plus dans le dossier des docs.
+const MAX_DOCS: usize = 5000;
 /// Ce qu'on garde d'un titre.
 const MAX_TITLE: usize = 200;
 
 /// Les genres du catalogue.
 pub const KINDS: [&str; 8] = [
-    "hub", "app", "agent", "service", "thread", "file", "note",
+    "hub", "app", "agent", "service", "thread", "file", "doc",
     // Ce qu'une app donne à chercher (`app_index.rs`).
     "item",
 ];
@@ -54,13 +54,13 @@ pub const KINDS: [&str; 8] = [
 /// Une chose de l'OS, telle que le catalogue la garde.
 #[derive(Debug, Clone, Default, Hash)]
 struct Item {
-    /// `genre:clé` (`hub:lisbonne`, `note:~/Documents/Notes/a.md`).
+    /// `genre:clé` (`hub:lisbonne`, `doc:~/Documents/Docs/a.md`).
     reference: String,
     kind: &'static str,
     title: String,
     /// Du texte en plus, cherchable (la description d'un hub, ce qu'un
     /// agent sait faire). Jamais un chemin ni un identifiant : ils feraient
-    /// sortir toutes les notes pour « notes », tous les agents pour « hubio ».
+    /// sortir tous les docs pour « docs », tous les agents pour « hubio ».
     detail: String,
     /// `archived` (un hub), `disabled` (un composant), ou rien. Pas
     /// cherchable.
@@ -101,9 +101,9 @@ pub(crate) struct CatalogState {
     /// son texte.
     known: HashMap<String, (i64, u64, u64)>,
     links: u64,
-    /// La date du dossier des notes au dernier rapprochement : une note
+    /// La date du dossier des docs au dernier rapprochement : un doc
     /// créée, renommée ou effacée hors du cœur la change.
-    notes_stamp: Option<std::time::SystemTime>,
+    docs_stamp: Option<std::time::SystemTime>,
 }
 
 fn hash_of<T: Hash>(v: &T) -> u64 {
@@ -144,7 +144,7 @@ fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
-fn note_title(path: &str) -> String {
+fn doc_title(path: &str) -> String {
     let name = file_name(path);
     name.strip_suffix(".md")
         .or_else(|| name.strip_suffix(".markdown"))
@@ -444,7 +444,7 @@ fn row_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, Value)> {
             v[name] = json!(text);
         }
     }
-    if kind == "file" || kind == "note" {
+    if kind == "file" || kind == "doc" {
         v["path"] = json!(r.get::<_, String>(9)?);
     }
     v["kind"] = json!(kind);
@@ -511,12 +511,12 @@ fn bound_sql(bound: Option<&Bound>, hub: Option<i64>, first: usize) -> (String, 
     for path in &bound.paths {
         let base = path.trim_end_matches('/');
         if base == "~" {
-            clauses.push("e.kind IN ('file', 'note')".to_owned());
+            clauses.push("e.kind IN ('file', 'doc')".to_owned());
             continue;
         }
         let n = first + values.len();
         clauses.push(format!(
-            "(e.kind IN ('file', 'note') AND (e.scope = ?{n}
+            "(e.kind IN ('file', 'doc') AND (e.scope = ?{n}
                  OR substr(e.scope, 1, length(?{m})) = ?{m}))",
             m = n + 1
         ));
@@ -530,12 +530,12 @@ fn bound_sql(bound: Option<&Bound>, hub: Option<i64>, first: usize) -> (String, 
     for path in &bound.denied {
         let base = path.trim_end_matches('/');
         if base == "~" {
-            sql.push_str(" AND e.kind NOT IN ('file', 'note')");
+            sql.push_str(" AND e.kind NOT IN ('file', 'doc')");
             continue;
         }
         let n = first + values.len();
         sql.push_str(&format!(
-            " AND NOT (e.kind IN ('file', 'note') AND (e.scope = ?{n}
+            " AND NOT (e.kind IN ('file', 'doc') AND (e.scope = ?{n}
                  OR substr(e.scope, 1, length(?{m})) = ?{m}))",
             m = n + 1
         ));
@@ -648,7 +648,7 @@ impl Filter {
     }
 }
 
-/// Les genres de `kinds`, vérifiés, en liste SQL (`'hub', 'note'`) ; tous
+/// Les genres de `kinds`, vérifiés, en liste SQL (`'hub', 'doc'`) ; tous
 /// si `kinds` est vide. Rien de l'appelant n'entre dans le SQL : seuls les
 /// noms de [`KINDS`] y passent.
 fn kinds_sql(kinds: &[String]) -> String {
@@ -665,7 +665,7 @@ impl Core {
     fn catalog_snapshot(&self, files: &[(String, u64)]) -> (Vec<Item>, Vec<Link>) {
         let mut items: BTreeMap<String, Item> = BTreeMap::new();
         let mut links = Vec::new();
-        // Une chose vue deux fois (une note du dossier, puis étiquetée par
+        // Une chose vue deux fois (un doc du dossier, puis étiqueté par
         // un hub) garde sa première ligne et additionne les étiquettes :
         // rangée une fois par un agent, elle est non fiable, quel que soit
         // l'ordre.
@@ -719,24 +719,24 @@ impl Core {
             );
         }
 
-        // Les notes du dossier des notes, étiquetées ou non.
-        let notes_dir = self
+        // Les docs du dossier des docs, étiquetés ou non.
+        let docs_dir = self
             .home_dir
             .as_ref()
-            .map(|h| h.join(NOTES_DIR.trim_start_matches("~/")));
-        if let Some(entries) = notes_dir.and_then(|d| std::fs::read_dir(d).ok()) {
-            let notes = entries.flatten().filter_map(|entry| {
-                let path = format!("{NOTES_DIR}/{}", entry.file_name().to_str()?);
+            .map(|h| h.join(DOCS_DIR.trim_start_matches("~/")));
+        if let Some(entries) = docs_dir.and_then(|d| std::fs::read_dir(d).ok()) {
+            let docs = entries.flatten().filter_map(|entry| {
+                let path = format!("{DOCS_DIR}/{}", entry.file_name().to_str()?);
                 let meta = entry.metadata().ok()?;
-                (is_note_path(&path) && meta.is_file()).then_some((path, meta))
+                (is_doc_path(&path) && meta.is_file()).then_some((path, meta))
             });
-            for (path, meta) in notes.take(MAX_NOTES) {
+            for (path, meta) in docs.take(MAX_DOCS) {
                 let modified = meta
                     .modified()
                     .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map_or(0, |d| d.as_millis() as u64);
-                let mut item = self.path_item("note", &path, "user", modified);
+                let mut item = self.path_item("doc", &path, "user", modified);
                 item.created_ms = 0;
                 put(&mut items, item);
             }
@@ -744,13 +744,13 @@ impl Core {
 
         // Les fichiers du dossier personnel (`content.rs` les a parcourus).
         for (path, modified) in files {
-            let kind = if is_note_path(path) { "note" } else { "file" };
+            let kind = if is_doc_path(path) { "doc" } else { "file" };
             let mut item = self.path_item(kind, path, "user", *modified);
             item.created_ms = 0;
             put(&mut items, item);
         }
 
-        // Les hubs, ce qu'ils contiennent et les notes qu'ils étiquettent.
+        // Les hubs, ce qu'ils contiennent et les docs qu'ils étiquettent.
         for (id, hub) in &self.hubs.hubs {
             let href = format!("hub:{id}");
             put(
@@ -778,9 +778,9 @@ impl Core {
                     MemberKind::View => {
                         format!("app:{}", m.target.split('#').next().unwrap_or(&m.target))
                     }
-                    MemberKind::File | MemberKind::Note => {
-                        let kind = if is_note_path(&m.target) {
-                            "note"
+                    MemberKind::File | MemberKind::Doc => {
+                        let kind = if is_doc_path(&m.target) {
+                            "doc"
                         } else {
                             "file"
                         };
@@ -798,8 +798,8 @@ impl Core {
                     by: m.added_by.clone(),
                 });
             }
-            for n in &hub.notes {
-                let item = self.path_item("note", &n.path, &n.added_by, n.added_ms);
+            for n in &hub.docs {
+                let item = self.path_item("doc", &n.path, &n.added_by, n.added_ms);
                 links.push(Link {
                     src: href.clone(),
                     rel: "tags",
@@ -905,7 +905,7 @@ impl Core {
         (items.into_values().collect(), links)
     }
 
-    /// Un fichier ou une note sous `~`, avec les étiquettes de son chemin.
+    /// Un fichier ou un doc sous `~`, avec les étiquettes de son chemin.
     /// Son chemin est sa portée ; seul son nom est cherchable.
     fn path_item(&self, kind: &'static str, path: &str, by: &str, ts: u64) -> Item {
         let labels = self.labels.of_path(path);
@@ -913,8 +913,8 @@ impl Core {
             reference: format!("{kind}:{path}"),
             kind,
             title: clip(
-                &if kind == "note" {
-                    note_title(path)
+                &if kind == "doc" {
+                    doc_title(path)
                 } else {
                     file_name(path).to_owned()
                 },
@@ -962,7 +962,7 @@ impl Core {
         let stamp = self
             .home_dir
             .as_ref()
-            .and_then(|h| std::fs::metadata(h.join(NOTES_DIR.trim_start_matches("~/"))).ok())
+            .and_then(|h| std::fs::metadata(h.join(DOCS_DIR.trim_start_matches("~/"))).ok())
             .and_then(|m| m.modified().ok());
         // Le fil des fichiers a vu quelque chose changer.
         let generation = self
@@ -973,12 +973,12 @@ impl Core {
         let state = &self.index.catalog;
         if !state.dirty
             && state.loaded
-            && state.notes_stamp == stamp
+            && state.docs_stamp == stamp
             && self.index.content.seen == generation
         {
             return;
         }
-        self.index.catalog.notes_stamp = stamp;
+        self.index.catalog.docs_stamp = stamp;
         // La liste illisible : on garde le catalogue tel qu'il est (le
         // rapprocher d'une liste vide effacerait tous les fichiers).
         let files = match self.index.files() {
@@ -1192,7 +1192,7 @@ impl Core {
                 rows.append(&mut close);
             }
         }
-        // Ce qui correspond par son contenu (notes et fichiers texte), après
+        // Ce qui correspond par son contenu (docs et fichiers texte), après
         // ce qui correspond par son nom ; au plus la moitié des résultats si
         // les noms suffisent à les remplir.
         if let Some(matched) = content_terms(query, filter.agent) {
@@ -1211,7 +1211,7 @@ impl Core {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT {COLUMNS}, d.id
                      FROM doc_text CROSS JOIN doc d ON d.id = doc_text.rowid
-                     CROSS JOIN entity e ON e.ref IN ('note:' || d.path, 'file:' || d.path)
+                     CROSS JOIN entity e ON e.ref IN ('doc:' || d.path, 'file:' || d.path)
                      WHERE doc_text MATCH ?1 AND {keep} {trusted}
                      ORDER BY doc_text.rank, e.title LIMIT ?3"
                 ))?;
@@ -1225,7 +1225,7 @@ impl Core {
                 let mut docs: HashSet<i64> = HashSet::new();
                 for row in found {
                     let (id, doc, v) = row?;
-                    // Un fichier connu comme note et comme fichier : une fois.
+                    // Un fichier connu comme doc et comme fichier : une fois.
                     if !named.contains(&id) && docs.insert(doc) && inside.len() < limit {
                         inside.push((id, doc, v));
                     }
@@ -1451,11 +1451,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         let state = dir.path().join("state");
-        std::fs::create_dir_all(home.join("Documents/Notes")).unwrap();
+        std::fs::create_dir_all(home.join("Documents/Docs")).unwrap();
         std::fs::create_dir_all(home.join("Documents/Maths")).unwrap();
         std::fs::create_dir_all(&state).unwrap();
-        std::fs::write(home.join("Documents/Notes/Riemann sums.md"), "# Riemann").unwrap();
-        std::fs::write(home.join("Documents/Notes/Groceries.md"), "milk").unwrap();
+        std::fs::write(home.join("Documents/Docs/Riemann sums.md"), "# Riemann").unwrap();
+        std::fs::write(home.join("Documents/Docs/Groceries.md"), "milk").unwrap();
         std::fs::write(home.join("Documents/Maths/exam.pdf"), "pdf").unwrap();
         Fixture {
             _dir: dir,
@@ -1497,7 +1497,7 @@ mod tests {
         call(
             core,
             "add_to_hub",
-            json!({"id": id, "member": {"kind": "note", "target": "~/Documents/Notes/Riemann sums.md"}}),
+            json!({"id": id, "member": {"kind": "doc", "target": "~/Documents/Docs/Riemann sums.md"}}),
         );
         call(
             core,
@@ -1521,25 +1521,25 @@ mod tests {
         let all = call(&mut core, "os_search", json!({"hub": hub}));
         let got = refs(&all);
         for wanted in [
-            "note:~/Documents/Notes/Riemann sums.md",
+            "doc:~/Documents/Docs/Riemann sums.md",
             "file:~/Documents/Maths/exam.pdf",
-            "app:org.hubio.notes",
+            "app:org.hubio.docs",
         ] {
             assert!(got.iter().any(|r| r == wanted), "{wanted} missing: {got:?}");
         }
         assert!(!got.iter().any(|r| r.contains("Groceries")), "{got:?}");
         // Par le texte et par genre, dans tout l'OS.
-        let notes = call(
+        let docs = call(
             &mut core,
             "os_search",
-            json!({"query": "riem", "kinds": ["note"]}),
+            json!({"query": "riem", "kinds": ["doc"]}),
         );
-        assert_eq!(refs(&notes), ["note:~/Documents/Notes/Riemann sums.md"]);
-        assert_eq!(notes["items"][0]["hubs"][0]["name"], "Maths");
-        assert_eq!(notes["items"][0]["labels"]["private"], true);
-        // Une note sans étiquette se trouve aussi, sans hub.
+        assert_eq!(refs(&docs), ["doc:~/Documents/Docs/Riemann sums.md"]);
+        assert_eq!(docs["items"][0]["hubs"][0]["name"], "Maths");
+        assert_eq!(docs["items"][0]["labels"]["private"], true);
+        // Un doc sans étiquette se trouve aussi, sans hub.
         let milk = call(&mut core, "os_search", json!({"query": "groceries"}));
-        assert_eq!(refs(&milk), ["note:~/Documents/Notes/Groceries.md"]);
+        assert_eq!(refs(&milk), ["doc:~/Documents/Docs/Groceries.md"]);
         assert!(milk["items"][0].get("hubs").is_none());
         // Le texte des conversations vient avec.
         let conv = call(&mut core, "os_search", json!({"query": "revision"}));
@@ -1586,8 +1586,8 @@ mod tests {
             );
             let all = call(&mut core, "os_search", json!({"hub": hub}));
             assert!(!refs(&all).iter().any(|r| r.contains("exam.pdf")), "{all}");
-            // Une note créée hors du cœur est vue à la recherche suivante.
-            std::fs::write(f.home.join("Documents/Notes/Fourier.md"), "x").unwrap();
+            // Un doc créé hors du cœur est vue à la recherche suivante.
+            std::fs::write(f.home.join("Documents/Docs/Fourier.md"), "x").unwrap();
             let fourier = call(&mut core, "os_search", json!({"query": "fourier"}));
             assert_eq!(refs(&fourier).len(), 1);
         }
@@ -1629,21 +1629,21 @@ mod tests {
             })
             .collect();
         assert!(
-            rels.contains(&("tags", "note:~/Documents/Notes/Riemann sums.md")),
+            rels.contains(&("tags", "doc:~/Documents/Docs/Riemann sums.md")),
             "{rels:?}"
         );
         assert!(
             rels.contains(&("contains", "file:~/Documents/Maths/exam.pdf")),
             "{rels:?}"
         );
-        // Depuis la note : le hub qui l'étiquette.
-        let of_note = call(
+        // Depuis le doc : le hub qui l'étiquette.
+        let of_doc = call(
             &mut core,
             "os_related",
-            json!({"ref": "note:~/Documents/Notes/Riemann sums.md"}),
+            json!({"ref": "doc:~/Documents/Docs/Riemann sums.md"}),
         );
-        assert_eq!(of_note["links"][0]["direction"], "in");
-        assert_eq!(of_note["links"][0]["item"]["ref"], format!("hub:{hub}"));
+        assert_eq!(of_doc["links"][0]["direction"], "in");
+        assert_eq!(of_doc["links"][0]["item"]["ref"], format!("hub:{hub}"));
         // Par genre.
         let files = call(
             &mut core,
@@ -1663,11 +1663,11 @@ mod tests {
         let mut core = core_at(&f);
         let hub = maths(&mut core);
         // Ni le chemin ni l'identifiant ne sont cherchables.
-        for word in ["notes", "documents", "md", "org", "??", "--"] {
+        for word in ["docs", "documents", "md", "org", "??", "--"] {
             let found = call(
                 &mut core,
                 "os_search",
-                json!({"query": word, "kinds": ["note", "file"]}),
+                json!({"query": word, "kinds": ["doc", "file"]}),
             );
             assert_eq!(refs(&found), Vec::<String>::new(), "{word}");
         }
@@ -1678,12 +1678,12 @@ mod tests {
         );
         assert_eq!(refs(&org), Vec::<String>::new());
         // Le chemin reste rendu.
-        let note = call(&mut core, "os_search", json!({"query": "riemann"}));
+        let doc = call(&mut core, "os_search", json!({"query": "riemann"}));
         assert_eq!(
-            note["items"][0]["path"],
-            "~/Documents/Notes/Riemann sums.md"
+            doc["items"][0]["path"],
+            "~/Documents/Docs/Riemann sums.md"
         );
-        // Archivé : ni le hub, ni son nom sur ses notes.
+        // Archivé : ni le hub, ni son nom sur ses docs.
         call(
             &mut core,
             "update_hub",
@@ -1691,8 +1691,8 @@ mod tests {
         );
         let found = call(&mut core, "os_search", json!({"query": "maths"}));
         assert_eq!(refs(&found), Vec::<String>::new());
-        let note = call(&mut core, "os_search", json!({"query": "riemann"}));
-        assert!(note["items"][0].get("hubs").is_none(), "{note}");
+        let doc = call(&mut core, "os_search", json!({"query": "riemann"}));
+        assert!(doc["items"][0].get("hubs").is_none(), "{doc}");
     }
 
     #[test]

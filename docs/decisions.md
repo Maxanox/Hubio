@@ -106,7 +106,7 @@ avant le prototype ».
     l'app. Un seul outil propre aux apps, `fs_save`, remplace un fichier (la
     version précédente reste dans `~/.hubio/versions`) ; les agents ne l'ont
     jamais et n'écrasent toujours rien. App de référence : Notes
-    (`org.hubio.notes`). Limite connue : les fenêtres d'app tournent sous le
+    (`org.hubio.docs`). Limite connue : les fenêtres d'app tournent sous le
     compte du shell, l'isolement repose donc sur le pont, jusqu'à ce que
     chaque app ait son unité. Voir [ecrire-une-app.md](ecrire-une-app.md).
 
@@ -347,7 +347,7 @@ avant le prototype ».
     généraliste `org.hubio.general-agent` (`provides = ["task:general"]` ;
     `agents_list` ne marque `default` que lui, jamais un agent installé ou
     créé qui déclarerait la même chose). Il rédige (fiche, plan, brouillon)
-    et écrit ses notes dans `~/Documents/Notes` (politique ordinaire :
+    et écrit ses notes dans `~/Documents/Docs` (politique ordinaire :
     « demander », ou un accord du hub). Trois règles du cœur vont avec :
     - un fichier qu'un agent crée par `fs_write` dans une tâche d'un hub est
       **rangé dans ce hub** (note si Markdown), sauf si un autre hub le
@@ -779,6 +779,17 @@ avant le prototype ».
     chercher ou comparer, et Hubio dit clairement ce qu'il n'a pas pu faire
     au lieu de redonner un résultat qui ne répond pas
     ([catalogue.md](catalogue.md), [securite.md](securite.md)).
+
+63. **Plus de notes dans l'OS : tout est un doc de Docs.** Maxence
+    (2026-12-16) : « les notes doivent disparaître de l'OS complètement au
+    profit des docs ». Le membre de hub `note` devient `doc` (`Hub.docs`),
+    le dossier `~/Documents/Notes` devient `~/Documents/Docs`, l'app
+    `org.hubio.notes` devient `org.hubio.docs` et l'agent « Folder notes »
+    (`org.hubio.note-taker`) devient « Folder summaries »
+    (`org.hubio.folder-summarizer`). Au démarrage, le cœur déplace ce qui
+    portait les anciens noms (`crates/hubio-core/src/docs_migration.rs`) ;
+    le journal d'audit garde les siens. Les décisions plus haut parlent
+    encore de notes : c'est leur histoire.
 
 ## Choix faits en posant le squelette
 

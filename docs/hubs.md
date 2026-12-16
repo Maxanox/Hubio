@@ -15,27 +15,27 @@ accords) et `crates/hubio-tools/src/hub.rs` (outils des agents).
 | Quoi | Forme | Exemple |
 |---|---|---|
 | **Membres** | `{kind, target}` : des liens, rien n'est déplacé ni copié | `{"kind": "file", "target": "~/Documents/Lisbonne"}` |
-| **Notes étiquetées** | `notes: [{path}]` : l'étiquette du hub sur des notes de `~/Documents/Notes` | `~/Documents/Notes/Lisbonne.md` |
+| **Docs étiquetées** | `docs: [{path}]` : l'étiquette du hub sur des docs de `~/Documents/Docs` | `~/Documents/Docs/Lisbonne.md` |
 | **Tâches et threads** | le champ `hub` de la tâche, journalisé | la tâche 12 et ses threads |
 | **Accords** | `{component, capability}` : « dans ce hub » | `org.hubio.file-sorter` peut `fs:~/Documents/Lisbonne:write` |
 
 Les sortes de membres (`kind`) :
 
 - `file` : un fichier ou un dossier sous `~` ;
-- `app` : une app (`org.hubio.notes`) ;
-- `view` : une vue d'une app, `<app>#<vue>` (`org.hubio.notes#list`). Les
+- `app` : une app (`org.hubio.docs`) ;
+- `view` : une vue d'une app, `<app>#<vue>` (`org.hubio.docs#list`). Les
   apps ne déclarent pas encore leurs vues (étape 3) : le cœur vérifie
   seulement que l'app existe ;
 - `agent` : un agent (`org.hubio.file-sorter`).
 
-**Il n'y a pas de notes de hub** (décision de Maxence, 2026-12-12). Les
-notes sont celles de l'app Notes (`~/Documents/Notes`) ; un hub **étiquette**
-des notes (`notes` du hub, gardé par le cœur), et sa vue Notes (l'app Notes,
-membre `app`) montre celles qui portent son étiquette. Une note peut porter
-plusieurs étiquettes. `add_to_hub` / `hub_add` avec `kind: "note"` étiquette
-la note (le hub reçoit Notes s'il ne l'a pas) ; `remove_from_hub` avec
-`kind: "note"` retire l'étiquette. Un `.md` hors de `~/Documents/Notes` est
-un `file`. Les anciens membres `note` deviennent des étiquettes au
+**Il n'y a pas de docs de hub** (décision de Maxence, 2026-12-12). Les
+docs sont celles de l'app Docs (`~/Documents/Docs`) ; un hub **étiquette**
+des docs (`docs` du hub, gardé par le cœur), et sa vue Docs (l'app Docs,
+membre `app`) montre celles qui portent son étiquette. Un doc peut porter
+plusieurs étiquettes. `add_to_hub` / `hub_add` avec `kind: "doc"` étiquette
+le doc (le hub reçoit Docs s'il ne l'a pas) ; `remove_from_hub` avec
+`kind: "doc"` retire l'étiquette. Un `.md` hors de `~/Documents/Docs` est
+un `file`. Les anciens membres `doc` deviennent des étiquettes au
 chargement (leurs blocs partent).
 
 Un fichier ou une vue n'est que dans **un seul** hub (il faut
@@ -57,7 +57,7 @@ dorment jusqu'à ce qu'on le ressorte.
   thread y est rattaché : la politique voit `hub:<id>:attach`, comme
   `hub_attach_task`) ;
 - un fichier qu'un agent crée (`fs_write`) dans une tâche d'un hub est
-  rangé dans ce hub (une note de `~/Documents/Notes` reçoit son étiquette), sauf si un autre hub
+  rangé dans ce hub (un doc de `~/Documents/Docs` reçoit son étiquette), sauf si un autre hub
   le contient déjà ; le hub devient « écrit par un agent » (décision 29) ;
 - `set_task_hub` met une tâche **et tous ses threads** dans un hub,
   ou les en sort ;
@@ -103,7 +103,7 @@ Toutes ouvertes à l'interface par le pont `hubio://core/` :
 | `update_hub` | `id`, `name`, `description`, `archived`, `blocks` (facultatifs) |
 | `delete_hub` | `id` |
 | `add_to_hub`, `remove_from_hub` | `id`, `member: {kind, target}` |
-| `preview_hub_member` | `id`, `member: {kind, target}` (fichier ou note du hub) |
+| `preview_hub_member` | `id`, `member: {kind, target}` (fichier ou doc du hub) |
 | `set_task_hub` | `task`, `hub` (absent = sortir) |
 | `grant_in_hub`, `revoke_in_hub` | `id`, `component`, `capability` |
 | `resolve` | `decision: "for_hub"` |
@@ -146,13 +146,13 @@ La page d'un hub (`/hub?id=<id>`) :
 | Zone | Rôle |
 |---|---|
 | Barre | Hubs › le hub (icône, nom, description), l'heure, les threads en cours du hub, les demandes d'accord |
-| Onglets | **Vue d'ensemble**, puis une ressource par onglet (fichier, dossier, note, app, vue ; les agents n'ont pas d'onglet), **Threads**, **Activité** (le journal d'audit du hub). Depuis la décision 58, ils se choisissent par le fil d'Ariane de la barre (menu du dernier segment, Ctrl 1–9), qui porte aussi « Go to or add a tab » (ajouter sans taper de chemin, Ctrl+T, ou glisser un résultat de recherche sur le hub) et « Arrange the overview » : plus de bande d'onglets sous la barre (`docs/barre.md`) |
+| Onglets | **Vue d'ensemble**, puis une ressource par onglet (fichier, dossier, doc, app, vue ; les agents n'ont pas d'onglet), **Threads**, **Activité** (le journal d'audit du hub). Depuis la décision 58, ils se choisissent par le fil d'Ariane de la barre (menu du dernier segment, Ctrl 1–9), qui porte aussi « Go to or add a tab » (ajouter sans taper de chemin, Ctrl+T, ou glisser un résultat de recherche sur le hub) et « Arrange the overview » : plus de bande d'onglets sous la barre (`docs/barre.md`) |
 | Vue d'ensemble | Des blocs sur tout l'écran, dans une grille (voir plus bas) |
 | Accords sur place | Une demande d'accord d'une tâche du hub s'affiche **sur la ressource qu'elle touche**, en pointillés ambre : Autoriser, Dans ce hub (`for_hub`), Voir (le fil du thread), Refuser. Une pastille ambre marque l'onglet de la ressource, et un rappel « N choses attendent ton accord dans ce hub » flotte au-dessus de la barre d'intention |
 | Barre d'intention | Flottante en bas : « Demande quelque chose à Hubio, dans « nom du hub »… ». Elle déplie au-dessus d'elle la **conversation avec Hubio**, la même que partout (Échap la replie) ou se garde ouverte en colonne à droite |
-| Onglet d'une app | L'app s'ouvre dans la zone sous les onglets, dans le même moteur (sa propre vue, isolée) ; la barre d'intention reste visible dessous, la conversation se range à droite le temps de l'app. Le clavier suit le dernier clic : un clic dans la barre d'intention lui donne la frappe sans cacher l'app. Une app qui sait servir de vue dans un hub s'y ouvre **comme vue du hub** (étape 3) ; un onglet de note s'ouvre dans Notes, la note seule ; un onglet de fichier ou de dossier montre son aperçu en pleine page |
+| Onglet d'une app | L'app s'ouvre dans la zone sous les onglets, dans le même moteur (sa propre vue, isolée) ; la barre d'intention reste visible dessous, la conversation se range à droite le temps de l'app. Le clavier suit le dernier clic : un clic dans la barre d'intention lui donne la frappe sans cacher l'app. Une app qui sait servir de vue dans un hub s'y ouvre **comme vue du hub** (étape 3) ; un onglet de doc s'ouvre dans Docs, le doc seule ; un onglet de fichier ou de dossier montre son aperçu en pleine page |
 
-![La page d'un hub rendue par Servo : les blocs, un accord en pointillés sur le dossier Notes, le rappel et la barre d'intention](img/hub-accords-sur-place-servo-2026-12-10.webp)
+![La page d'un hub rendue par Servo : les blocs, un accord en pointillés sur le dossier Docs, le rappel et la barre d'intention](img/hub-accords-sur-place-servo-2026-12-10.webp)
 
 ### Trois couches
 
@@ -162,7 +162,7 @@ La page d'un hub (`/hub?id=<id>`) :
 2. **La vue d'ensemble**, une donnée du hub : la liste `blocks`, rangée par
    l'utilisateur (« Ranger ») ou par un agent (`hub_update`, avec son
    accord). Absente, l'interface propose un gabarit tiré des membres : un
-   bloc par fichier ou note (trois au plus, sinon une liste), les threads,
+   bloc par fichier ou doc (trois au plus, sinon une liste), les threads,
    puis les apps et les agents.
 3. **Les vues** : les apps, chacune dans sa vue isolée. Une app qui le
    déclare s'ouvre comme vue du hub, avec des droits réduits au hub
@@ -172,7 +172,7 @@ Un bloc : `{"kind", "member"?, "size"}`.
 
 | `kind` | Ce qu'il montre |
 |---|---|
-| `member` | Un membre du hub (`member` obligatoire) : le contenu d'un dossier, une app ou une vue à ouvrir (le bloc de Notes liste les notes étiquetées), ce qu'un agent fait ici ; ou une note étiquetée (`{kind: "note"}`), rendue comme dans Notes (Markdown, formules), qui part avec son étiquette |
+| `member` | Un membre du hub (`member` obligatoire) : le contenu d'un dossier, une app ou une vue à ouvrir (le bloc de Docs liste les docs étiquetés), ce qu'un agent fait ici ; ou un doc étiqueté (`{kind: "doc"}`), rendue comme dans Docs (Markdown, formules), qui part avec son étiquette |
 | `resources` | Les fichiers du hub |
 | `threads` | Les threads du hub et leur état |
 | `agents` | Les agents du hub et ceux qui y travaillent |
@@ -209,7 +209,7 @@ label = "Last score"   # ce que montre le widget, 60 caractères au plus
 
 Avec `resources = true` (et une table `[hub]`), la carte liste aussi les
 ressources du hub que l'app ouvre, lues par le cœur (donc à jour même app
-fermée), chacune s'ouvrant dans l'app. C'est l'aperçu de Notes (les notes
+fermée), chacune s'ouvrant dans l'app. C'est l'aperçu de Docs (les docs
 du hub) : plus aucun bloc d'app n'est dessiné à part.
 
 L'app donne sa carte par le SDK, quand elle change et à son lancement :
@@ -233,10 +233,10 @@ aperçu, s'il attend que l'app le donne, ou si l'app n'en a pas (le bloc
 n'est alors qu'un bouton pour l'ouvrir, et Hubio ne doit pas parler
 d'aperçu).
 
-### L'aperçu des fichiers et notes
+### L'aperçu des fichiers et docs
 
 `preview_hub_member {id, member}` (méthode de l'utilisateur) rend, pour un
-fichier ou une note **membre du hub**, le début du texte (4 Ko, rien pour un
+fichier ou un doc **membre du hub**, le début du texte (4 Ko, rien pour un
 fichier binaire ou spécial), ou les 30 entrées les plus récentes d'un
 dossier (fichiers cachés exclus, 2 000 entrées parcourues au plus). La
 lecture passe par la racine des données (`cap-std`) : un lien symbolique ne
@@ -280,7 +280,7 @@ seulement pour une demande de l'utilisateur, pas pour un thread.
 Modèle retenu avec Maxence le 10 décembre 2026 : **l'unité reste l'app**.
 
 - Toute app s'ouvre **seule**, en plein écran, avec sa portée normale
-  (Notes seule = toutes les notes de `~/Documents/Notes`). Jeux, streaming,
+  (Docs seule = toutes les docs de `~/Documents/Docs`). Jeux, streaming,
   apps Linux invitées n'ont rien à déclarer.
 - **Certaines** apps déclarent en plus, dans leur manifeste, qu'elles savent
   servir de **vue dans un hub** : la table `[hub]`, avec les types de
@@ -288,7 +288,7 @@ Modèle retenu avec Maxence le 10 décembre 2026 : **l'unité reste l'app**.
 
 ```toml
 [hub]
-opens = ["note"]   # note, file
+opens = ["doc"]   # doc, file
 ```
 
 - Deux formats seulement : l'**aperçu** (la carte de la vue d'ensemble,
@@ -300,7 +300,7 @@ opens = ["note"]   # note, file
 
 L'accueil ouvre l'app avec `hubio://shell/launch?id=<app>&hub=<hub>`
 (et `&open=<chemin>` pour une ressource seule). Le shell crée une **vue à
-part** (la même app seule et dans un hub, ou sur deux notes, fait deux
+part** (la même app seule et dans un hub, ou sur deux docs, fait deux
 vues) et lui donne un pont qui porte le hub : c'est le pont, pas la page,
 qui le dit au cœur (`app_tool` avec `hub`). La page le lit dans son adresse
 (`?hub=…&open=…`) pour l'affichage seulement.
@@ -318,30 +318,30 @@ Le cœur réduit alors les droits de l'app aux ressources du hub :
   l'utilisateur : le hub ne devient pas « écrit par un agent ») ;
 - un membre mis à la corbeille (`fs_trash`) sort du hub ; un membre ne se
   déplace pas (`fs_move`) depuis une vue de hub ;
-- une note ne couvre qu'elle-même ; un dossier (`file`) couvre ce qu'il
+- un doc ne couvre qu'elle-même ; un dossier (`file`) couvre ce qu'il
   contient ;
 - un refus dû au hub, ou à une règle de l'utilisateur, est audité au nom de
   l'app, avec le hub ;
-- `open` ne sert qu'à l'affichage : une vue « note seule » a les droits de
+- `open` ne sert qu'à l'affichage : une vue « doc seule » a les droits de
   l'app sur tout le hub.
 
-Hors d'un hub aussi, une note mise à la corbeille par une app sort des hubs
+Hors d'un hub aussi, un doc mise à la corbeille par une app sort des hubs
 où elle était rangée.
 
 `hubio://system/hub` donne à l'app le nom du hub et ses seules ressources
 d'un type qu'elle ouvre (`app_hub`) ; rien pour une app ouverte seule.
-Les notes étiquetées y paraissent comme ressources `note`.
+Les docs étiquetés y paraissent comme ressources `doc`.
 `hubio://system/hubs` (`app_hubs`) donne, à une app ouverte seule, les hubs
 qui rangent des ressources qu'elle ouvre et peut lire, avec ces ressources.
 `hubio://system/untag?path=` (`app_untag_note`) retire, depuis la vue d'un
-hub, l'étiquette du hub d'une note (rien n'est effacé).
+hub, l'étiquette du hub d'un doc (rien n'est effacé).
 
-Notes est la première : dans un hub, sa liste montre les notes qui portent
-l'étiquette du hub, une note créée y reçoit l'étiquette, et « Remove from
-hub » la retire. Ouverte seule, Notes montre toutes les notes du dossier,
+Docs est la première : dans un hub, sa liste montre les docs qui portent
+l'étiquette du hub, un doc créé y reçoit l'étiquette, et « Remove from
+hub » la retire. Ouverte seule, Docs montre toutes les docs du dossier,
 rangées par hub (une section par étiquette, puis « Not in a hub ») ; une
-note dit ses hubs sous son titre. La vue d'un hub n'est donc qu'un filtre
-de Notes.
+doc dit ses hubs sous son titre. La vue d'un hub n'est donc qu'un filtre
+de Docs.
 
 ### La page Apps et l'app seule
 
@@ -353,7 +353,7 @@ fichiers posés, ni barre des tâches. Une pastille marque les apps qui savent
 servir de vue dans un hub ; les pages du système (Agents, Composants,
 Réglages, Activité) ont la marque de Hubio ; « Créer une app » prépare la
 demande à Hubio. Toucher une app ouvre `/app?id=<app>` : une barre fine
-« Apps › Notes », puis l'app seule dans tout le reste de l'écran.
+« Apps › Docs », puis l'app seule dans tout le reste de l'écran.
 
 ![La galerie des apps rendue par Servo](img/apps-galerie-servo-2026-12-10.webp)
 
@@ -364,15 +364,15 @@ contenu** (la colonne où l'on lit ou écrit), pas sur toute la largeur de
 l'écran. Une page du cadre marque cette boîte (`data-boite` : la grille des
 blocs, la colonne de lecture) ; une app la déclare
 (`hubio://system/content-box?x=&width=`, en pixels de sa vue), et le shell
-la rend à l'accueil dans `hubio://shell/windows` (`content`). Dans Notes, la
+la rend à l'accueil dans `hubio://shell/windows` (`content`). Dans Docs, la
 barre se centre sous l'éditeur, pas sous la liste et l'éditeur.
 
-![Notes dans un hub : la note seule, la barre centrée sous la colonne de lecture](img/hub-note-dans-notes-servo-2026-12-10.webp)
+![Docs dans un hub : le doc seule, la barre centrée sous la colonne de lecture](img/hub-doc-dans-docs-servo-2026-12-10.webp)
 
 ## Choix provisoires (points encore ouverts)
 
 - Appartenance multiple : non pour les fichiers et vues ; oui pour les
-  apps, les agents et les étiquettes de notes.
+  apps, les agents et les étiquettes de docs.
 - Pas de hub « Système » ni de hub par défaut : une tâche sans
   hub reste possible, et les pages Agents, Composants et Réglages ne
   changent pas.

@@ -213,9 +213,9 @@ fn un_editeur_reste_dans_son_prefixe() {
     assert_eq!(cat[0].role, "atelier");
     // Un paquet hors de son préfixe : tout le fichier est refusé.
     let other = f._tmp.path().join("other");
-    component(&other, "org.hubio.notes", "9.0.0");
+    component(&other, "org.hubio.docs", "9.0.0");
     f.repo
-        .publish(&other, info("org.hubio.notes", "9.0.0"), Some("atelier"))
+        .publish(&other, info("org.hubio.docs", "9.0.0"), Some("atelier"))
         .unwrap();
     // L'éditeur est écarté (ses paquets sortent du catalogue), le registre
     // continue.

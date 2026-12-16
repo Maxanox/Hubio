@@ -72,7 +72,7 @@ plus, l'approbation reste ; sinon, elle redevient « à approuver ».
 Rien d'autre : `app_create` refuse un droit de réseau, de modèle, de shell,
 de délégation, de gestion des agents ou de création d'apps, un chemin hors
 de `~`, ou un outil qui n'est pas ouvert aux apps. Les apps du système
-(Notes) gardent les droits de leur manifeste, installés avec elles.
+(Docs) gardent les droits de leur manifeste, installés avec elles.
 
 ### Les garde-fous d'une app qui agit
 
@@ -168,10 +168,10 @@ réseau, les threads et les fichiers de `~/Downloads`. Approuve ses trois
 droits depuis l'accueil, puis ouvre-la. Les apps générées restent dans
 `~/.local/state/hubio-demo/apps` d'une démo à l'autre.
 
-Pour une app qui agit, demande « Crée-moi une app carnet de notes » : le
+Pour une app qui agit, demande « Crée-moi une app carnet de docs » : le
 créateur écrit « Carnet », qui demande de lister, d'écrire et de mettre à la
-corbeille dans `~/Documents/Notes` (les deux derniers droits marqués
-« modifie »). Une fois approuvée, elle ajoute des notes (`fs_save`) et les
+corbeille dans `~/Documents/Docs` (les deux derniers droits marqués
+« modifie »). Une fois approuvée, elle ajoute des docs (`fs_save`) et les
 met à la corbeille (`fs_trash`) ; chaque action est dans le journal d'audit.
 
 ![L'app Carnet sous Servo](img/app-carnet-servo-2026-12-10.webp)

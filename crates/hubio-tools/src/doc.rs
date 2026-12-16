@@ -1,6 +1,6 @@
 //! Lire et modifier un document par morceaux : `doc_read` et `doc_edit`.
 //!
-//! Jusqu'ici un agent ne pouvait pas modifier une note existante :
+//! Jusqu'ici un agent ne pouvait pas modifier un doc existante :
 //! `fs_write` refuse d'écraser un fichier, et `fs_save` est réservé aux
 //! apps. Réécrire tout le fichier serait dangereux (ce que l'utilisateur a
 //! tapé entre la lecture et l'écriture serait perdu). Ces deux outils font
@@ -517,7 +517,7 @@ fn splice(doc: &mut Doc, at: usize, mut new: Vec<Block>) {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
-    /// The document, for example "~/Documents/Notes/Trip.md".
+    /// The document, for example "~/Documents/Docs/Trip.md".
     path: String,
     /// "outline": one line per block (id, kind, first words), to find your
     /// way in a long document. "full" (default): every block in full, each
@@ -641,7 +641,7 @@ fn sync_ids(
 }
 
 /// Fait entrer un document dans la base des documents (ou l'y rapproche) :
-/// l'import des notes au démarrage du cœur.
+/// l'import des docs au démarrage du cœur.
 pub fn import(ctx: &ToolContext, path: &str) -> Result<(), ToolError> {
     let path = HomePath::parse(path)?;
     check_path(&path)?;
@@ -828,7 +828,7 @@ pub fn pending_intent(raw: &str) -> Option<&str> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct EditArgs {
-    /// The document, for example "~/Documents/Notes/Trip.md".
+    /// The document, for example "~/Documents/Docs/Trip.md".
     path: String,
     /// The edits, applied in order. Block ids are those of your last
     /// doc_read, i.e. of the document before this call; edit each block
@@ -1910,7 +1910,7 @@ mod tests {
         ctx.set_docs(Arc::new(
             crate::doc_store::DocStore::open(None, Some(d.path().to_path_buf())).unwrap(),
         ));
-        let p = "~/Documents/Notes/a.md";
+        let p = "~/Documents/Docs/a.md";
         let tool = |name: &str, task: u64, args: Value| -> Result<Value, ToolError> {
             r.validate(name, &args).map_err(ToolError::Invalid)?;
             let out = r.get(name).unwrap().run_for_task(&ctx, task, &args)?;
@@ -1957,7 +1957,7 @@ mod tests {
         // L'utilisateur change le titre dans son éditeur : l'identifiant reste,
         // mais la tâche qui ne l'a pas relu est refusée.
         std::fs::write(
-            d.path().join("Documents/Notes/a.md"),
+            d.path().join("Documents/Docs/a.md"),
             "# Lisbon trip\n\nWe leave on May 5.\n\n- Book flights\n",
         )
         .unwrap();
@@ -2041,7 +2041,7 @@ mod tests {
         ));
         let apps = Registry::for_apps();
         let agents = Registry::standard();
-        let p = "~/Documents/Notes/a.md";
+        let p = "~/Documents/Docs/a.md";
         let app = |name: &str, args: Value| -> Result<Value, ToolError> {
             apps.validate(name, &args).map_err(ToolError::Invalid)?;
             let out = apps.get(name).unwrap().run(&ctx, &args)?;
@@ -2107,7 +2107,7 @@ mod tests {
             crate::doc_store::DocStore::open(None, Some(d.path().to_path_buf())).unwrap(),
         ));
         let apps = Registry::for_apps();
-        let p = "~/Documents/Notes/a.md";
+        let p = "~/Documents/Docs/a.md";
         let app = |name: &str, args: Value| -> Result<Value, ToolError> {
             apps.validate(name, &args).map_err(ToolError::Invalid)?;
             let out = apps.get(name).unwrap().run(&ctx, &args)?;
@@ -2163,7 +2163,7 @@ mod tests {
         ));
         let apps = Registry::for_apps();
         let agents = Registry::standard();
-        let p = "~/Documents/Notes/a.md";
+        let p = "~/Documents/Docs/a.md";
         let app = |args: Value| -> Value {
             let out = apps.get("doc_blocks").unwrap().run(&ctx, &args).unwrap();
             serde_json::from_str(&out.output).unwrap()
@@ -2253,7 +2253,7 @@ mod tests {
         ));
         let apps = Registry::for_apps();
         let agents = Registry::standard();
-        let p = "~/Documents/Notes/a.md";
+        let p = "~/Documents/Docs/a.md";
         let app = |args: Value| -> Value {
             let out = apps.get("doc_blocks").unwrap().run(&ctx, &args).unwrap();
             serde_json::from_str(&out.output).unwrap()
@@ -2404,8 +2404,8 @@ mod tests {
 
     fn setup(text: &str) -> (tempfile::TempDir, ToolContext, Registry) {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("Documents/Notes")).unwrap();
-        std::fs::write(dir.path().join("Documents/Notes/a.md"), text).unwrap();
+        std::fs::create_dir_all(dir.path().join("Documents/Docs")).unwrap();
+        std::fs::write(dir.path().join("Documents/Docs/a.md"), text).unwrap();
         let ctx = ToolContext::open(dir.path()).unwrap();
         (dir, ctx, Registry::standard())
     }
@@ -2426,7 +2426,7 @@ mod tests {
             r,
             ctx,
             "doc_read",
-            json!({"path": "~/Documents/Notes/a.md", "view": "outline"}),
+            json!({"path": "~/Documents/Docs/a.md", "view": "outline"}),
         )
         .unwrap();
         let content = v["content"].as_str().unwrap();
@@ -2438,7 +2438,7 @@ mod tests {
     }
 
     fn read(d: &tempfile::TempDir) -> String {
-        std::fs::read_to_string(d.path().join("Documents/Notes/a.md")).unwrap()
+        std::fs::read_to_string(d.path().join("Documents/Docs/a.md")).unwrap()
     }
 
     #[test]
@@ -2448,7 +2448,7 @@ mod tests {
             &r,
             &ctx,
             "doc_read",
-            json!({"path": "~/Documents/Notes/a.md"}),
+            json!({"path": "~/Documents/Docs/a.md"}),
         )
         .unwrap();
         let content = v["content"].as_str().unwrap();
@@ -2471,7 +2471,7 @@ mod tests {
             &r,
             &ctx,
             "doc_edit",
-            json!({"path": "~/Documents/Notes/a.md", "edits": [
+            json!({"path": "~/Documents/Docs/a.md", "edits": [
                 {"op": "replace", "id": hotel, "markdown": "- Find a hotel in Alfama"},
                 {"op": "insert", "after": flights, "markdown": "- Buy a guide"},
                 {"op": "insert", "before": todo, "markdown": "Budget: 900 €."},
@@ -2517,12 +2517,12 @@ mod tests {
         let end = id_of(&ctx, &r, "The end.");
         // L'utilisateur tape entre la lecture et l'écriture.
         let user = NOTE.replace("- Book flights", "- Book flights (done)");
-        std::fs::write(d.path().join("Documents/Notes/a.md"), &user).unwrap();
+        std::fs::write(d.path().join("Documents/Docs/a.md"), &user).unwrap();
         let err = call(
             &r,
             &ctx,
             "doc_edit",
-            json!({"path": "~/Documents/Notes/a.md", "edits": [
+            json!({"path": "~/Documents/Docs/a.md", "edits": [
                 {"op": "delete", "id": end},
                 {"op": "replace", "id": flights, "markdown": "- Flights booked"}
             ]}),
@@ -2538,7 +2538,7 @@ mod tests {
             &r,
             &ctx,
             "doc_edit",
-            json!({"path": "~/Documents/Notes/a.md", "edits": [{"op": "delete", "id": end}]}),
+            json!({"path": "~/Documents/Docs/a.md", "edits": [{"op": "delete", "id": end}]}),
         )
         .unwrap();
         assert!(read(&d).contains("- Book flights (done)"));
@@ -2547,9 +2547,9 @@ mod tests {
     #[test]
     fn undo_refuses_when_the_user_edited_after() {
         let (d, ctx, r) = setup("Hello\n");
-        let (_, run) = call(&r, &ctx, "doc_edit", json!({"path": "~/Documents/Notes/a.md", "edits": [{"op": "insert", "at": "end", "markdown": "World"}]})).unwrap();
+        let (_, run) = call(&r, &ctx, "doc_edit", json!({"path": "~/Documents/Docs/a.md", "edits": [{"op": "insert", "at": "end", "markdown": "World"}]})).unwrap();
         assert_eq!(read(&d), "Hello\n\nWorld\n");
-        std::fs::write(d.path().join("Documents/Notes/a.md"), "Hello\n\nWorld!\n").unwrap();
+        std::fs::write(d.path().join("Documents/Docs/a.md"), "Hello\n\nWorld!\n").unwrap();
         let Some(UndoEntry::Revert {
             path,
             before,
@@ -2565,7 +2565,7 @@ mod tests {
     #[test]
     fn quotes_must_be_unique_and_inserts_keep_lists_tight() {
         let (d, ctx, r) = setup("- a\n- b\n\nx and x\n");
-        let err = call(&r, &ctx, "doc_edit", json!({"path": "~/Documents/Notes/a.md", "edits": [{"op": "replace_text", "find": "x", "with": "y"}]})).unwrap_err();
+        let err = call(&r, &ctx, "doc_edit", json!({"path": "~/Documents/Docs/a.md", "edits": [{"op": "replace_text", "find": "x", "with": "y"}]})).unwrap_err();
         assert!(err.to_string().contains("2 times"));
         let a = id_of(&ctx, &r, "- a");
         let b = id_of(&ctx, &r, "- b");
@@ -2573,7 +2573,7 @@ mod tests {
             &r,
             &ctx,
             "doc_edit",
-            json!({"path": "~/Documents/Notes/a.md", "edits": [
+            json!({"path": "~/Documents/Docs/a.md", "edits": [
                 {"op": "insert", "after": a, "markdown": "- a2"},
                 {"op": "insert", "after": b, "markdown": "Para"},
                 {"op": "insert", "at": "start", "markdown": "# Title"}
@@ -2589,7 +2589,7 @@ mod tests {
             &r,
             &ctx,
             "doc_edit",
-            json!({"path": "~/Documents/Notes/a.md", "edits": edits}),
+            json!({"path": "~/Documents/Docs/a.md", "edits": edits}),
         )?;
         Ok(read(&d))
     }
@@ -2679,10 +2679,10 @@ mod tests {
         let r = Registry::standard();
         let edit = r.get("doc_edit").unwrap();
         let caps = edit
-            .required(&json!({"path": "~/Documents/Notes/a.md", "edits": []}))
+            .required(&json!({"path": "~/Documents/Docs/a.md", "edits": []}))
             .unwrap();
-        assert_eq!(caps[0].to_string(), "fs:~/Documents/Notes/a.md:read");
-        assert_eq!(caps[1].to_string(), "fs:~/Documents/Notes/a.md:write");
+        assert_eq!(caps[0].to_string(), "fs:~/Documents/Docs/a.md:read");
+        assert_eq!(caps[1].to_string(), "fs:~/Documents/Docs/a.md:write");
         assert!(edit.reversible());
         let read = r.get("doc_read").unwrap();
         assert_eq!(read.effect(), ToolEffect::Read);

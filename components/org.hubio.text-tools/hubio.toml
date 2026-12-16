@@ -9,6 +9,6 @@ kind = "service"
 entry = "text_tools.wasm"
 capabilities = [
   "fs:~/Documents:read",
-  "fs:~/Documents/Notes:write",
+  "fs:~/Documents/Docs:write",
 ]
 provides = ["tool:text_stats", "tool:markdown_outline", "tool:text_slug"]

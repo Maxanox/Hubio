@@ -760,9 +760,9 @@ async function call<T>(method: string, params?: unknown): Promise<T> {
 }
 
 /** Une chose du catalogue de l'OS (`os_search`, `os_related`). */
-export type OsKind = "hub" | "app" | "agent" | "service" | "thread" | "file" | "note" | "item";
+export type OsKind = "hub" | "app" | "agent" | "service" | "thread" | "file" | "doc" | "item";
 export interface OsItem {
-  /** `genre:clé` (`hub:lisbonne`, `note:~/Documents/Notes/a.md`). */
+  /** `genre:clé` (`hub:lisbonne`, `doc:~/Documents/Docs/a.md`). */
   ref: string;
   /** L'identifiant opaque (`<Item id="…"/>`). */
   id: string;
@@ -777,7 +777,7 @@ export interface OsItem {
   scope: string;
   /** Les hubs qui la contiennent ou l'étiquettent. */
   hubs?: { id: string; name: string }[];
-  /** Trouvée par son contenu (une note, un fichier texte) : `content`. */
+  /** Trouvée par son contenu (un doc, un fichier texte) : `content`. */
   match?: "content";
   /** L'extrait du contenu qui correspond. */
   snippet?: string;

@@ -30,7 +30,7 @@ demo="${HUBIO_DEMO_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/hubio-demo}"
 socket="$demo/hubio.sock"
 
 # L'ancien dossier de démo (/tmp/hubio-demo), repris une fois s'il existe
-# encore : clé, réglages, agents, apps et notes.
+# encore : clé, réglages, agents, apps et docs.
 if [[ -z "${HUBIO_DEMO_DIR:-}" && ! -e "$demo" && -d /tmp/hubio-demo/state ]]; then
   mkdir -p "$(dirname "$demo")"
   cp -a /tmp/hubio-demo "$demo"
@@ -52,11 +52,13 @@ fi
 for f in electricity-bill.pdf holidays.jpg internship-report.pdf playlist.mp3 notes.md archive.zip; do
   [[ -e "$demo/home/Downloads/$f" ]] || echo "demo file: $f" > "$demo/home/Downloads/$f"
 done
-# Notes et projets de démonstration (app Notes, agent Notes de dossier), une
+# Docs et projets de démonstration (app Docs, agent Folder summaries), une
 # seule fois : ce que tu modifies d'une démo à l'autre est gardé.
-if [[ ! -e "$demo/home/.notes-demo-en" ]]; then
+# (.notes-demo-en : le repère d'avant que les notes deviennent des docs ;
+# le cœur déplace alors lui-même ~/Documents/Notes.)
+if [[ ! -e "$demo/home/.docs-demo-en" && ! -e "$demo/home/.notes-demo-en" ]]; then
   cp -r "$root/os/files/usr/share/hubio/demo-home/." "$demo/home/"
-  touch "$demo/home/.notes-demo-en"
+  touch "$demo/home/.docs-demo-en"
 fi
 
 # Sous WSL, Mesa choisit Zink (Vulkan), qui échoue (« ZINK: failed to choose
@@ -280,7 +282,7 @@ pids+=($supervisor)
 trap 'pkill -P "$supervisor" 2>/dev/null; kill "${pids[@]}" 2>/dev/null || true' EXIT
 
 echo "Dossier de démo : $demo/home (Downloads → Documents)"
-echo "Demandez à Hubio, depuis l'accueil : « Tidy up my downloads » ou « Make a note of my projects », puis approuvez les demandes du thread. La note apparaît dans l'app Notes."
+echo "Demandez à Hubio, depuis l'accueil : « Tidy up my downloads » ou « Write a doc about my projects », puis approuvez les demandes du thread. Le doc apparaît dans l'app Docs."
 echo "Vos agents (créer, modifier, supprimer) : page Agents → Gérer, gardés dans $demo/agents."
 echo "Ou : « Make me a dashboard app » (elle lit) ou « Make me a notebook app » (elle écrit et met à la corbeille). L'app générée apparaît dans l'accueil (gardée dans $demo/apps) ; approuve ses droits, puis ouvre-la."
 shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"

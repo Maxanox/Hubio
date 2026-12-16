@@ -33,7 +33,7 @@
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import LayersIcon from '@lucide/svelte/icons/layers';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
@@ -44,7 +44,7 @@
 
 	const ICONS: Record<BreadcrumbTab['icon'], typeof LayersIcon> = {
 		overview: LayersIcon,
-		note: StickyNoteIcon,
+		doc: FileTextIcon,
 		file: FolderIcon,
 		app: AppWindowIcon,
 		threads: MessagesSquareIcon,

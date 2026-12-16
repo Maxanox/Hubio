@@ -68,7 +68,7 @@
 		],
 		[
 			'Untrusted content',
-			'After a task read something you did not write (a download, a page, a note written by an agent).',
+			'After a task read something you did not write (a download, a page, a doc written by an agent).',
 			[
 				['untrusted.write', 'Create and edit files', ''],
 				['untrusted.shell', 'Run commands', ''],
@@ -79,7 +79,7 @@
 				[
 					'untrusted.hubio_read',
 					'Hubio reads it itself',
-					'To answer you about a note an agent wrote or a page a thread read. Hubio can’t start threads for the rest of that reply.'
+					'To answer you about a doc an agent wrote or a page a thread read. Hubio can’t start threads for the rest of that reply.'
 				]
 			]
 		],

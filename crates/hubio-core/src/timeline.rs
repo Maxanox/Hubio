@@ -555,7 +555,7 @@ impl Core {
             // Un fichier ou une note connus du catalogue : leur identifiant.
             if let Some(target) = m["target"].as_str() {
                 let known = if target.starts_with('~') {
-                    ["note", "file"]
+                    ["doc", "file"]
                         .iter()
                         .map(|k| format!("{k}:{target}"))
                         .find(|r| self.catalog_item(r).is_ok())

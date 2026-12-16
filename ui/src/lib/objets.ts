@@ -3,7 +3,7 @@
 // `mentions.ts`). Une liste fermée de balises, rendues en pastilles
 // (`Objet.svelte`) ; toute autre balise reste du texte.
 //
-//   <Hub id="voyage">Voyage à Lisbonne</Hub>     <App id="org.hubio.notes">Notes</App>
+//   <Hub id="voyage">Voyage à Lisbonne</Hub>     <App id="org.hubio.docs">Docs</App>
 //   <Thread id={12}>Rangement</Thread>           <Agent id="org.hubio.file-sorter">Rangement</Agent>
 //   <File id="~/Documents/budget.txt">budget.txt</File>
 //   <Item id="x3f2a91c04b7d"/> : n'importe quelle chose du catalogue de l'OS, par

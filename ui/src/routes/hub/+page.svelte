@@ -39,7 +39,7 @@
 		memberKey,
 		tagged,
 		memberName,
-		noteLines,
+		docLines,
 		pendingOf,
 		quand,
 		sameMember,
@@ -66,7 +66,7 @@
 	import type { Pastille } from '#lib/components/modal/PastillesContexte.svelte';
 	import type { ChoseIci } from '#lib/ici.js';
 	import LayersIcon from '@lucide/svelte/icons/layers';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import FolderIcon from '@lucide/svelte/icons/folder';
@@ -144,12 +144,12 @@
 
 	// ---- Accords sur place ------------------------------------------------
 	// Chaque demande va au premier bloc qui montre ce qu'elle touche : le
-	// bloc du fichier ou de la note, puis la liste des fichiers, sinon les
+	// bloc du fichier ou du doc, puis la liste des fichiers, sinon les
 	// threads. Une demande que rien ne montre reste dans le rappel en bas.
 	const placement = $derived.by(() => {
 		const parBloc: PendingRequest[][] = blocks.map(() => []);
 		const reste: PendingRequest[] = [];
-		const fichiers = hub?.members.filter((m) => m.kind === 'file' || m.kind === 'note') ?? [];
+		const fichiers = hub?.members.filter((m) => m.kind === 'file' || m.kind === 'doc') ?? [];
 		for (const p of enAttente) {
 			let i = blocks.findIndex((b) => b.kind === 'member' && b.member && touches(p, b.member));
 			if (i < 0 && fichiers.some((m) => touches(p, m))) i = blocks.findIndex((b) => b.kind === 'resources');
@@ -183,7 +183,7 @@
 		dernierApercu = Date.now();
 		const montres = [...hub.members, ...tagged(hub)].filter(
 			(m) =>
-				(m.kind === 'file' || m.kind === 'note') &&
+				(m.kind === 'file' || m.kind === 'doc') &&
 				(blocks.some((b) => sameMember(b.member, m)) ||
 					(tab.kind === 'member' && tab.key === memberKey(m)))
 		);
@@ -238,7 +238,7 @@
 				hub = h;
 				if (avant !== h.members.length) dernierApercu = 0;
 			}
-			// Ouvert depuis la recherche de Hubio sur une note ou un fichier (&member=).
+			// Ouvert depuis la recherche de Hubio sur un doc ou un fichier (&member=).
 			const voulu = parametres().get('member');
 			if (!tabRequested) {
 				tabRequested = true;
@@ -252,7 +252,7 @@
 			}
 			if (voulu && voulu !== membreDemande) {
 				membreDemande = voulu;
-				// Une note étiquetée par le hub n'est pas un membre, mais s'ouvre pareil.
+				// Un doc étiqueté par le hub n'est pas un membre, mais s'ouvre pareil.
 				if ([...h.members, ...tagged(h)].some((m) => memberKey(m) === voulu))
 					choisir({ kind: 'member', key: voulu });
 			}
@@ -299,7 +299,7 @@
 	const resoudre = (request: number, decision: Resolution) =>
 		agir(() => core.resolve(request, decision));
 
-	/** True if the hub already has `m` (a member, or a tagged note). */
+	/** True if the hub already has `m` (a member, or a tagged doc). */
 	const has = (m: HubMember) =>
 		!!hub && [...hub.members, ...tagged(hub)].some((x) => sameMember(x, m));
 
@@ -418,7 +418,7 @@
 			kind === 'member'
 				? (() => {
 						const [mk, ...t] = reste.join(':').split('|');
-						return { kind: 'member', member: { kind: mk as HubMember['kind'], target: t.join('|') }, size: mk === 'note' ? 'tall' : 'small' };
+						return { kind: 'member', member: { kind: mk as HubMember['kind'], target: t.join('|') }, size: mk === 'doc' ? 'tall' : 'small' };
 					})()
 				: { kind: kind as BlockKind, size: 'small' };
 		ranger([...blocks, block]);
@@ -439,7 +439,7 @@
 
 	// ---- Onglets et apps ------------------------------------------------------
 
-	// Une note étiquetée s'ouvre aussi comme un onglet (depuis son bloc),
+	// Un doc étiqueté s'ouvre aussi comme un onglet (depuis son bloc),
 	// le temps qu'on la regarde.
 	const membreOnglet = $derived(
 		tab.kind === 'member' && hub
@@ -448,15 +448,15 @@
 	);
 	const onglets = $derived(
 		hub
-			? membreOnglet?.kind === 'note' && !hub.members.some((m) => sameMember(m, membreOnglet))
+			? membreOnglet?.kind === 'doc' && !hub.members.some((m) => sameMember(m, membreOnglet))
 				? [...hub.members, { ...membreOnglet, added_ms: 0, added_by: 'user' }]
 				: hub.members
 			: []
 	);
 	/** L'app affichée dans la zone, si l'onglet en ouvre une, et où : une app
 	 *  qui sait servir de vue dans un hub s'ouvre dans ce hub (droits réduits
-	 *  au hub) ; une note s'ouvre seule dans l'app qui ouvre les notes (Notes),
-	 *  l'onglet portant le nom de la note. Les autres apps s'ouvrent seules. */
+	 *  au hub) ; un doc s'ouvre seule dans l'app qui ouvre les docs (Docs),
+	 *  l'onglet portant le nom du doc. Les autres apps s'ouvrent seules. */
 	const cible = $derived.by((): { app: string; where: LaunchIn } | null => {
 		const m = membreOnglet;
 		// Sans la liste des apps, on ne sait pas si l'app s'ouvre dans le hub :
@@ -503,8 +503,8 @@
 		const quittee = untrack(() => vueOnglet);
 		if (next.kind === 'member') await chargerApps();
 		tab = next;
-		// Une note seule ne se garde pas cachée : sa vue se ferme en partant
-		// (une par note, sinon autant de « Notes » que de notes visitées).
+		// Un doc seule ne se garde pas cachée : sa vue se ferme en partant
+		// (une par doc, sinon autant de « Docs » que de docs visitées).
 		if (quittee?.open && quittee.id !== untrack(() => vueOnglet)?.id) {
 			shell.close(quittee.id).catch(() => {});
 		}
@@ -575,8 +575,8 @@
 			tabs.push({
 				key,
 				label: memberName(m, nom),
-				icon: m.kind === 'note' ? 'note' : m.kind === 'file' ? 'file' : 'app',
-				detail: m.kind === 'note' ? 'Note' : m.kind === 'file' ? 'File' : 'App',
+				icon: m.kind === 'doc' ? 'doc' : m.kind === 'file' ? 'file' : 'app',
+				detail: m.kind === 'doc' ? 'Doc' : m.kind === 'file' ? 'File' : 'App',
 				waiting: (attenteParMembre[key] ?? 0) > 0
 			});
 		}
@@ -640,18 +640,18 @@
 				? {
 						cle: 'ouvert',
 						libelle: memberName(m, nom),
-						icone: m.kind === 'note' ? StickyNoteIcon : m.kind === 'file' ? FileIcon : AppWindowIcon,
+						icone: m.kind === 'doc' ? FileTextIcon : m.kind === 'file' ? FileIcon : AppWindowIcon,
 						titre: 'Open in this hub right now'
 					}
 				: { cle: 'ouvert', libelle: tab.kind === 'threads' ? 'Threads' : tab.kind === 'activity' ? 'Activity' : 'Overview', icone: LayersIcon }
 		);
-		const fichiers = h.members.filter((x) => x.kind === 'file' || x.kind === 'note').length;
+		const fichiers = h.members.filter((x) => x.kind === 'file' || x.kind === 'doc').length;
 		if (fichiers > 0) {
 			pastilles.push({
 				cle: 'fichiers',
 				libelle: fichiers === 1 ? '1 file' : `${fichiers} files`,
 				icone: FolderIcon,
-				titre: "This hub's files and notes (type # to mention one)",
+				titre: "This hub's files and docs (type # to mention one)",
 				onclick: aller({ kind: 'overview' })
 			});
 		}
@@ -695,7 +695,7 @@
 	}
 
 	/** La boîte du contenu, où se centre la barre d'intention flottante : la
-	 *  colonne que l'app de l'onglet déclare (Notes : sous l'éditeur, pas sous
+	 *  colonne que l'app de l'onglet déclare (Docs : sous l'éditeur, pas sous
 	 *  liste + éditeur), sinon l'élément marqué data-boite de la page (la
 	 *  grille des blocs, la colonne de lecture), sinon la zone. */
 	let boite: { x: number; width: number } | null = $state(null);
@@ -802,8 +802,8 @@
 		['apps', 'Apps'],
 		['agents', 'Agents'],
 		...(hub?.members ?? []).map((m) => [`member:${m.kind}|${m.target}`, memberName(m, nom)]),
-		// Une note étiquetée, montrée en entier dans son bloc.
-		...(hub ? tagged(hub) : []).map((m) => [`member:note|${m.target}`, `Note · ${memberName(m, nom)}`])
+		// A doc tagged by the hub, shown whole in its block.
+		...(hub ? tagged(hub) : []).map((m) => [`member:doc|${m.target}`, `Doc · ${memberName(m, nom)}`])
 	]);
 
 	function decrire(e: AuditEntry): string {
@@ -907,7 +907,7 @@
 							<div class="drop-slot"><PlusIcon class="size-4" color={ink.accent} data-n={n()} />Drop to add it here</div>
 						{/if}
 					</div>
-					{#if hub.members.length === 0 && !(hub.notes ?? []).length}
+					{#if hub.members.length === 0 && !(hub.docs ?? []).length}
 						<p class="hb-hint debut">
 							This hub is empty. Press Ctrl Shift A (or click “Overview” at the top) to add a doc, a file, an
 							app or a Web page, drag a search result onto the hub's name, or ask Hubio (“put my Lisbon
@@ -949,7 +949,7 @@
 							{/if}
 						{:else if typeof p.text === 'string'}
 							<div class="texte">
-								{#each noteLines(p.text, 400) as l, i (i)}
+								{#each docLines(p.text, 400) as l, i (i)}
 									<p class={[l.titre && 'sous-titre']}>{l.texte}</p>
 								{/each}
 							</div>

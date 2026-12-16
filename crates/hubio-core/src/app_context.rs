@@ -226,7 +226,7 @@ mod tests {
     fn parses_and_bounds_a_context() {
         let c = AppContext::parse(&json!({
             "title": "  Lisbon\ttrip ",
-            "path": "~/Documents/Notes/Lisbon trip.md",
+            "path": "~/Documents/Docs/Lisbon trip.md",
             "selection": "  We leave\r\non May 4.\u{202E}  "
         }))
         .unwrap();

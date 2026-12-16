@@ -35,7 +35,7 @@ pub const KINDS: &[&str] = &[
     "service",
     "thread",
     "file",
-    "note",
+    "doc",
     "item",
     "conversation",
 ];
@@ -71,7 +71,7 @@ pub struct SearchArgs {
     /// out to list the most recent things.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
-    /// Kinds wanted: hub, app, agent, service, thread, file, note, item
+    /// Kinds wanted: hub, app, agent, service, thread, file, doc (a document of the Docs app), item
     /// (something an app made findable), conversation. Leave out for all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kinds: Option<Vec<String>>,
@@ -142,7 +142,7 @@ pub struct TimelineArgs {
     /// Only what happened in this hub (hub identifier).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<String>,
-    /// Only what touched this file or note (an id returned by os_search).
+    /// Only what touched this file or doc (an id returned by os_search).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
     /// How many events at most (30 by default, 100 at most), newest first.
@@ -244,7 +244,7 @@ os_tool!(
     "read",
     read_capability(),
     SearchArgs,
-    "Searches, in one call, everything you are allowed to see in the OS: hubs, apps, agents, services, threads, files, notes, the text inside notes and text files, and past conversations (the main assistant sees all of it; an agent working in a thread sees its hub and the folders it can read). Filter by words, by kind and by hub (\"every note and file of this hub\"). Each result has an id for os_related and os_open; one found by what it says inside has match \"content\": open it to read it. A result marked untrusted comes without its name: cite it with <Item id=\"…\"/>."
+    "Searches, in one call, everything you are allowed to see in the OS: hubs, apps, agents, services, threads, files, docs (documents of the Docs app: call them docs, never notes), the text inside docs and text files, and past conversations (the main assistant sees all of it; an agent working in a thread sees its hub and the folders it can read). Filter by words, by kind and by hub (\"every doc and file of this hub\"). Each result has an id for os_related and os_open; one found by what it says inside has match \"content\": open it to read it. A result marked untrusted comes without its name: cite it with <Item id=\"…\"/>."
 );
 os_tool!(
     OsRelated,
@@ -252,7 +252,7 @@ os_tool!(
     "read",
     read_capability(),
     RelatedArgs,
-    "Follows the links of one thing, both ways, within what you are allowed to see: what a hub contains, which hub holds a file or a note and, for the main assistant, the threads of a hub or of an agent."
+    "Follows the links of one thing, both ways, within what you are allowed to see: what a hub contains, which hub holds a file or a doc and, for the main assistant, the threads of a hub or of an agent."
 );
 os_tool!(
     OsTimeline,
@@ -260,7 +260,7 @@ os_tool!(
     "read",
     read_capability(),
     TimelineArgs,
-    "Tells what happened in the OS and when, newest first: what agents did (tool calls, decisions, threads started and finished), what changed in hubs, what the user opened. Filter by time (last_hours, until_hours; times are UTC), kind, actor, thread, hub, or one file or note (item). Each event gives facts only: time, kind, actor, thread, hub, tool, decision, and the id of the thing touched (cite it with <Item id=\"…\"/>)."
+    "Tells what happened in the OS and when, newest first: what agents did (tool calls, decisions, threads started and finished), what changed in hubs, what the user opened. Filter by time (last_hours, until_hours; times are UTC), kind, actor, thread, hub, or one file or doc (item). Each event gives facts only: time, kind, actor, thread, hub, tool, decision, and the id of the thing touched (cite it with <Item id=\"…\"/>)."
 );
 // Le cœur ajoute le droit de lire ce qui est ouvert (voir l'en-tête).
 os_tool!(
@@ -269,7 +269,7 @@ os_tool!(
     "open",
     open_capability(),
     OpenArgs,
-    "Opens one thing found by os_search: the text of a note or a file, the content of a hub, the exchanges of a thread (with what it found), the description of an app or an agent. Give the id from os_search or os_related, or a thread's number; never make one up."
+    "Opens one thing found by os_search: the text of a doc or a file, the content of a hub, the exchanges of a thread (with what it found), the description of an app or an agent. Give the id from os_search or os_related, or a thread's number; never make one up."
 );
 
 #[cfg(test)]
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(
             caps(
                 &OsSearch,
-                json!({"query": "riemann", "kinds": ["note"], "hub": "maths"})
+                json!({"query": "riemann", "kinds": ["doc"], "hub": "maths"})
             ),
             ["os:*:read"]
         );

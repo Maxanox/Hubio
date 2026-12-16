@@ -153,7 +153,7 @@ impl PulseSection {
 /// SDK (`preview.set`, outil `preview_set` : titre, valeur, lignes, jamais
 /// du code), et, avec `resources = true`, les ressources du hub que l'app
 /// ouvre (sa table `[hub]`), listées par le cœur, donc toujours à jour même
-/// app fermée (c'est l'aperçu de Notes : les notes du hub). Le cadre de
+/// app fermée (c'est l'aperçu de Docs : les docs du hub). Le cadre de
 /// confiance dessine la carte.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -219,7 +219,7 @@ impl PipSection {
 ///
 /// ```toml
 /// [hub]
-/// opens = ["note"]
+/// opens = ["doc"]
 /// ```
 ///
 /// Dans un hub, l'app ne voit que les ressources du hub dont elle ouvre le
@@ -229,15 +229,26 @@ impl PipSection {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HubSection {
-    /// Les types de ressources que l'app ouvre dans un hub : `note`, `file`.
+    /// Les types de ressources que l'app ouvre dans un hub : `doc`, `file`.
+    /// `note`, the old name of `doc` (an app made before notes became
+    /// docs), is read as `doc`.
+    #[serde(deserialize_with = "resource_kinds")]
     pub opens: Vec<String>,
 }
 
+fn resource_kinds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let kinds = Vec::<String>::deserialize(d)?;
+    Ok(kinds
+        .into_iter()
+        .map(|k| if k == "note" { "doc".to_owned() } else { k })
+        .collect())
+}
+
 /// Les types de ressources qu'une app peut ouvrir dans un hub.
-pub const HUB_RESOURCE_KINDS: &[&str] = &["note", "file"];
+pub const HUB_RESOURCE_KINDS: &[&str] = &["doc", "file"];
 
 impl HubSection {
-    /// Vrai si l'app ouvre ce type de ressource (`note`, `file`).
+    /// Vrai si l'app ouvre ce type de ressource (`doc`, `file`).
     pub fn opens(&self, kind: &str) -> bool {
         self.opens.iter().any(|k| k == kind)
     }
@@ -407,7 +418,7 @@ impl Manifest {
             }
             if hub.opens.is_empty() {
                 return Err(ManifestError::HubSection(
-                    "opens: at least one type (note, file)".into(),
+                    "opens: at least one type (doc, file)".into(),
                 ));
             }
             if let Some(bad) = hub
@@ -416,7 +427,7 @@ impl Manifest {
                 .find(|k| !HUB_RESOURCE_KINDS.contains(&k.as_str()))
             {
                 return Err(ManifestError::HubSection(format!(
-                    "opens: unknown type “{bad}” (note, file)"
+                    "opens: unknown type “{bad}” (doc, file)"
                 )));
             }
         }
@@ -608,7 +619,7 @@ mod tests {
     fn hub_section_for_apps_only() {
         let app = SORTER.replace(r#"kind = "agent""#, r#"kind = "app""#);
         let m = Manifest::from_toml(&format!("{app}\n[hub]\nopens = [\"note\"]")).unwrap();
-        assert!(m.hub.as_ref().unwrap().opens("note"));
+        assert!(m.hub.as_ref().unwrap().opens("doc"));
         assert!(!m.hub.as_ref().unwrap().opens("file"));
         assert!(Manifest::from_toml(&format!("{SORTER}\n[hub]\nopens = [\"note\"]")).is_err());
         assert!(Manifest::from_toml(&format!("{app}\n[hub]\nopens = []")).is_err());
@@ -652,7 +663,7 @@ mod tests {
             .is_err()
         );
         let m = Manifest::from_toml(&format!(
-            "{app}\n[hub]\nopens = [\"note\"]\n[preview]\nlabel = \"Notes\"\nresources = true"
+            "{app}\n[hub]\nopens = [\"note\"]\n[preview]\nlabel = \"Docs\"\nresources = true"
         ))
         .unwrap();
         assert!(m.preview.unwrap().resources);

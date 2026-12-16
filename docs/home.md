@@ -23,8 +23,8 @@ occupent les 9 premières, la carte des threads les 3 dernières, du haut en bas
 
 ## Ce qu'on a ouvert dernièrement
 
-Le layout note chaque ouverture : une app (`/app?id=`), un hub (`/hub?id=`),
-un outil (Settings, Agents, Components) ; `shell.launchNative` note une app
+Le layout doc chaque ouverture : une app (`/app?id=`), un hub (`/hub?id=`),
+un outil (Settings, Agents, Components) ; `shell.launchNative` doc une app
 Linux. Le cœur garde la liste dans `<state>/recent.json` (48 entrées, la plus
 récente d'abord, sans doublon) :
 

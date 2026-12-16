@@ -43,7 +43,7 @@
 //! # arguments, par le numéro du thread de cet agent que cite la demande
 //! # en cours (« thread 3 “…” (Nom de l'agent, …) »), comme dans le message
 //! # d'un réveil par un renvoi.
-//! text = "Confié au <Thread id={{thread:Folder notes}}>thread</Thread>."
+//! text = "Confié au <Thread id={{thread:Folder summaries}}>thread</Thread>."
 //! ```
 //!
 //! Une requête reçoit d'abord la première réponse sans état qui lui
@@ -409,9 +409,9 @@ mod tests {
 
     #[test]
     fn dernier_message_et_numero_de_thread() {
-        let goal = "Here are threads:\n- thread 4 “Tidy” (File sorter, done)\n- thread 7 “Note” (Folder notes, running)";
+        let goal = "Here are threads:\n- thread 4 “Tidy” (File sorter, done)\n- thread 7 “Doc” (Folder summaries, running)";
         assert_eq!(
-            fill_threads(r#"{"thread": {thread:Folder notes}}"#, goal),
+            fill_threads(r#"{"thread": {thread:Folder summaries}}"#, goal),
             r#"{"thread": 7}"#
         );
         assert_eq!(fill_threads("t{thread:File sorter}", goal), "t4");

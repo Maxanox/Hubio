@@ -1403,7 +1403,7 @@ mod tests {
         }
         // Ni réécrire une app du système, ni écrire hors du dossier, ni le manifeste.
         let mut d = draft();
-        d["app"] = json!("org.hubio.notes");
+        d["app"] = json!("org.hubio.docs");
         assert!(create(&mut f.core, d).is_err());
         let mut d = draft();
         d["files"] =
@@ -1417,14 +1417,14 @@ mod tests {
         assert!(
             !call(
                 &mut f.core,
-                json!({"method": "approve_app", "params": {"id": "org.hubio.notes"}})
+                json!({"method": "approve_app", "params": {"id": "org.hubio.docs"}})
             )
             .ok
         );
         assert!(
             !call(
                 &mut f.core,
-                json!({"method": "delete_app", "params": {"id": "org.hubio.notes"}})
+                json!({"method": "delete_app", "params": {"id": "org.hubio.docs"}})
             )
             .ok
         );
@@ -1434,7 +1434,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|a| a["id"] == "org.hubio.notes")
+            .find(|a| a["id"] == "org.hubio.docs")
             .unwrap()
             .clone();
         assert_eq!(notes["approved"], true);

@@ -32,7 +32,7 @@ html, body { margin: 0; height: 100%; }
   display: flex; align-items: center; gap: 0.5rem;
   background: var(--hb-surface); border: 1px solid var(--hb-line);
 }
-/* Une classe (notes.js) et non :focus-within, que Servo 0.8 ne connaît pas. */
+/* Une classe (docs.js de Docs) et non :focus-within, que Servo 0.8 ne connaît pas. */
 .recherche.focus {
   border-color: var(--hb-accent); background: var(--hb-surface-hover); box-shadow: var(--hb-focus-ring);
 }

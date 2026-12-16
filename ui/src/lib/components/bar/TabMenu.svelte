@@ -37,7 +37,7 @@
 
 	const TAB_ICONS: Record<BreadcrumbTab['icon'], typeof LayersIcon> = {
 		overview: LayersIcon,
-		note: FileTextIcon,
+		doc: FileTextIcon,
 		file: FolderIcon,
 		app: AppWindowIcon,
 		threads: MessagesSquareIcon,
@@ -45,7 +45,7 @@
 		web: GlobeIcon
 	};
 	/** What the catalog may add to a hub. */
-	const KINDS = ['note', 'file', 'app', 'agent'] as const;
+	const KINDS = ['doc', 'file', 'app', 'agent'] as const;
 
 	let q = $state('');
 	let field: HTMLInputElement | undefined = $state();
@@ -67,7 +67,7 @@
 		return { kind: c.kind as HubMember['kind'], target: c.ref.slice(c.kind.length + 1) };
 	}
 	function iconOf(c: OsItem): typeof LayersIcon {
-		if (c.kind === 'note') return FileTextIcon;
+		if (c.kind === 'doc') return FileTextIcon;
 		if (c.kind === 'app') return AppWindowIcon;
 		if (c.kind === 'agent') return BotIcon;
 		const name = c.ref.split('/').pop() ?? '';
@@ -80,7 +80,7 @@
 		if (c.kind === 'file' && other) return `in ${other.name}`;
 		if (c.kind === 'agent') return 'agent · no tab';
 		if (c.kind === 'app') return 'app';
-		if (c.kind === 'note') return 'doc';
+		if (c.kind === 'doc') return 'doc';
 		const path = c.ref.slice(5);
 		return path.slice(0, path.lastIndexOf('/')) || path;
 	}
@@ -94,7 +94,7 @@
 			() => {}
 		);
 		// What mentions the hub's name and is not in it yet.
-		core.osSearch(hub.name, { kinds: ['note', 'file'], limit: 12 }).then(
+		core.osSearch(hub.name, { kinds: ['doc', 'file'], limit: 12 }).then(
 			(r) => (suggested = r.items.filter((c) => keep(c)).slice(0, 2)),
 			() => {}
 		);

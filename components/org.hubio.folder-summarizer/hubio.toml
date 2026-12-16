@@ -1,15 +1,15 @@
 # Second agent déclaratif, écrit sans une ligne de Rust : il résume le
-# contenu d'un dossier de ~/Documents dans une note. Il lit librement ses
-# dossiers ; écrire la note passe par la politique (par défaut « demander »).
-id = "org.hubio.note-taker"
-name = "Folder notes"
+# contenu d'un dossier de ~/Documents dans un doc. Il lit librement ses
+# dossiers ; écrire le doc passe par la politique (par défaut « demander »).
+id = "org.hubio.folder-summarizer"
+name = "Folder summaries"
 version = "0.1.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
   "fs:~/Documents:list",
   "fs:~/Documents:read",
-  "fs:~/Documents/Notes:write",
+  "fs:~/Documents/Docs:write",
   "model:local:invoke",
   # Le nuage seulement si l'utilisateur le préfère (Réglages), et jamais
   # pour une tâche privée : le cœur décide du lieu de chaque appel.
