@@ -342,6 +342,13 @@ impl Core {
         if let Some(web) = &web {
             web.check().map_err(|e| anyhow::anyhow!(e))?;
         }
+        if let Some(scale) = interface.and_then(|i| i.scale) {
+            use hubio_protocol::model::{SCALE_MAX, SCALE_MIN};
+            anyhow::ensure!(
+                (SCALE_MIN..=SCALE_MAX).contains(&scale),
+                "interface scale must be between {SCALE_MIN} and {SCALE_MAX} %"
+            );
+        }
         // Vérifiés avant tout changement : une erreur ne change rien.
         let shortcuts = shortcuts
             .map(|s| check_overrides(&s).map_err(|e| anyhow::anyhow!(e)))
@@ -822,6 +829,31 @@ mod tests {
     }
 
     #[test]
+    fn the_interface_scale_is_checked_and_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.open_settings(&path).unwrap();
+        let set = |core: &mut Core, scale: serde_json::Value| {
+            let request: Request = serde_json::from_value(
+                json!({"method": "set_settings", "params": {"interface": {"scale": scale}}}),
+            )
+            .unwrap();
+            core.handle(request)
+        };
+        let r = set(&mut core, json!(900));
+        assert!(!r.ok && r.error.unwrap().contains("between"));
+        assert_eq!(core.interface.scale, None);
+        assert!(set(&mut core, json!(250)).ok);
+        assert_eq!(
+            Settings::load(&path).unwrap().interface.unwrap().scale,
+            Some(250)
+        );
+        assert!(set(&mut core, json!(null)).ok);
+        assert_eq!(core.interface.scale, None);
+    }
+
+    #[test]
     fn shortcuts_are_checked_saved_and_reset() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
@@ -987,6 +1019,7 @@ mod tests {
             models: None,
             interface: Some(InterfacePreferences {
                 reduce_motion: true,
+                scale: Some(150),
                 web_search: WebSearch::Google,
                 modal: Some(ModalLayout {
                     left: 30,

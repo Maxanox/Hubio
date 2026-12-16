@@ -126,8 +126,7 @@ impl AppDraft {
         // Vide : retirer Pulse d'une app réécrite.
         if let Some(label) = d.pulse.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
             let n = label.chars().count();
-            if n > hubio_manifest::PulseSection::MAX_LABEL || label.chars().any(char::is_control)
-            {
+            if n > hubio_manifest::PulseSection::MAX_LABEL || label.chars().any(char::is_control) {
                 return Err(ToolError::Invalid(format!(
                     "pulse: 1 to {} characters, on one line",
                     hubio_manifest::PulseSection::MAX_LABEL

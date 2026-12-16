@@ -289,6 +289,13 @@ pub struct Views {
     keymap: Mutex<Keymap>,
     /// Settings › Shortcuts enregistre une touche : la page la reçoit.
     shortcuts_paused: std::sync::atomic::AtomicBool,
+    /// La taille de l'interface choisie dans Settings › Interface, en pour
+    /// cent ; `None` : automatique (et tant que l'accueil n'a pas lu les
+    /// réglages).
+    scale_setting: Mutex<Option<u16>>,
+    /// L'échelle automatique que le moteur a choisie pour l'écran, en pour
+    /// cent, montrée dans Settings (0 : pas encore connue).
+    auto_scale: std::sync::atomic::AtomicU16,
 }
 
 impl Views {
@@ -309,6 +316,32 @@ impl Views {
         }
         *current = keymap;
         true
+    }
+
+    /// La taille d'interface choisie dans les réglages (`None` :
+    /// automatique). Réveille le moteur si elle change.
+    pub fn set_scale_setting(&self, scale: Option<u16>) {
+        let changed = {
+            let mut current = self.scale_setting.lock().expect("verrou de l'échelle");
+            std::mem::replace(&mut *current, scale) != scale
+        };
+        if changed && let Some(wake) = self.waker.lock().expect("verrou du réveil").as_ref() {
+            wake();
+        }
+    }
+
+    pub fn scale_setting(&self) -> Option<u16> {
+        *self.scale_setting.lock().expect("verrou de l'échelle")
+    }
+
+    /// L'échelle automatique de l'écran, en pour cent (0 : inconnue).
+    pub fn set_auto_scale(&self, percent: u16) {
+        self.auto_scale
+            .store(percent, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn auto_scale(&self) -> u16 {
+        self.auto_scale.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Les raccourcis laissent passer les touches jusqu'à l'accueil, le

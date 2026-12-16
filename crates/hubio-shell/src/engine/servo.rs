@@ -109,8 +109,9 @@ fn graphics_hint() -> &'static str {
     }
 }
 
-/// L'échelle de l'interface : combien de pixels de l'écran pour un pixel
-/// CSS. Dans l'ordre : `HUBIO_SCALE` (ex. `2`, `1.5`) s'il est donné ;
+/// L'échelle automatique de l'interface : combien de pixels de l'écran pour
+/// un pixel CSS, quand Settings › Interface › Size est sur Auto (une taille
+/// choisie là passe avant). Dans l'ordre : `HUBIO_SCALE` (ex. `2`, `1.5`) s'il est donné ;
 /// l'échelle que le système annonce pour l'écran, si elle dépasse 1 ; sinon,
 /// pour un grand écran qui annonce 1 (WSLg, X11 sans Xft.dpi), une échelle
 /// devinée qui lui laisse environ 1600 pixels CSS de large, comme Windows
@@ -124,7 +125,9 @@ fn choose_scale(window: &Window) -> f32 {
             .map(|m| m.size().width)
             .unwrap_or_else(|| window.inner_size().width),
     );
-    eprintln!("hubio-shell: UI scale {scale} ({from}; HUBIO_SCALE=<n> to change it)");
+    eprintln!(
+        "hubio-shell: automatic UI scale {scale} ({from}; Settings › Interface › Size or HUBIO_SCALE=<n> to change it)"
+    );
     scale
 }
 
@@ -316,6 +319,8 @@ struct State {
     /// Pixels physiques par pixel CSS, pour toutes les pages (voir
     /// `choose_scale`).
     scale: Cell<f32>,
+    /// L'échelle automatique de l'écran (`choose_scale`).
+    auto_scale: Cell<f32>,
     cursor: Cell<DevicePoint>,
     /// La cible d'un clic en cours : elle reçoit tout jusqu'au relâchement.
     grab: Cell<Option<Target>>,
@@ -411,7 +416,7 @@ impl State {
         let Some(views) = self.views.clone() else {
             return;
         };
-        let mut changed = false;
+        let mut changed = self.apply_scale();
         for command in views.take_commands() {
             changed = true;
             match command {
@@ -864,10 +869,33 @@ impl State {
     }
 
     /// Change l'échelle de toutes les pages (l'écran a changé de densité).
-    fn rescale(&self, scale: f32) {
-        if self.scale.replace(scale) == scale {
-            return;
+    /// L'écran a changé de densité : nouvelle échelle automatique.
+    fn rescale(&self, auto: f32) {
+        self.auto_scale.set(auto);
+        if let Some(views) = &self.views {
+            views.set_auto_scale((auto * 100.0).round() as u16);
         }
+        if self.apply_scale() {
+            self.sync_views();
+        }
+    }
+
+    /// L'échelle voulue : celle de Settings › Interface, sinon l'automatique.
+    fn wanted_scale(&self) -> f32 {
+        self.views
+            .as_ref()
+            .and_then(|v| v.scale_setting())
+            .map(|p| p as f32 / 100.0)
+            .unwrap_or(self.auto_scale.get())
+    }
+
+    /// Donne l'échelle voulue à toutes les pages. Vrai si elle a changé.
+    fn apply_scale(&self) -> bool {
+        let scale = self.wanted_scale();
+        if self.scale.replace(scale) == scale {
+            return false;
+        }
+        eprintln!("hubio-shell: UI scale {scale}");
         let factor = Scale::new(scale);
         if let Some(home) = self.home.borrow().as_ref() {
             home.webview.set_hidpi_scale_factor(factor);
@@ -876,7 +904,7 @@ impl State {
             view.webview.set_hidpi_scale_factor(factor);
         }
         self.area.set(None);
-        self.sync_views();
+        true
     }
 
     /// Envoie un événement à une page.
@@ -1623,6 +1651,9 @@ impl ApplicationHandler<WakerEvent> for App {
         }
         let size = window.inner_size();
         let scale = choose_scale(&window);
+        if let Some(views) = &views {
+            views.set_auto_scale((scale * 100.0).round() as u16);
+        }
         let user_content = Rc::new(UserContentManager::new(&servo));
         user_content.add_script(Rc::new(UserScript::new(CONTROLS_SCRIPT.to_owned(), None)));
         user_content.add_script(Rc::new(UserScript::new(
@@ -1664,6 +1695,7 @@ impl ApplicationHandler<WakerEvent> for App {
             painter: RefCell::new(None),
             area: Cell::new(None),
             scale: Cell::new(scale),
+            auto_scale: Cell::new(scale),
             cursor: Cell::new(DevicePoint::new(0.0, 0.0)),
             grab: Cell::new(None),
             clicked: Cell::new(None),

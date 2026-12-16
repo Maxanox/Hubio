@@ -977,7 +977,27 @@ impl Bridge {
         // passe au compositeur pour les fenêtres des apps Linux.
         if matches!(method, "get_settings" | "set_settings") {
             return match core.lock().expect("verrou du lien").call(request) {
-                Ok(r) => {
+                Ok(mut r) => {
+                    // La taille de l'interface (Settings › Interface) : le
+                    // shell l'applique, et dit l'échelle automatique.
+                    if r.ok
+                        && let Role::Home { views, .. } = &self.role
+                        && let Some(interface) = r
+                            .result
+                            .as_mut()
+                            .and_then(|v| v.get_mut("interface"))
+                            .and_then(|v| v.as_object_mut())
+                    {
+                        let scale = interface
+                            .get("scale")
+                            .and_then(|s| s.as_u64())
+                            .and_then(|s| u16::try_from(s).ok());
+                        views.set_scale_setting(scale);
+                        let auto = views.auto_scale();
+                        if auto > 0 {
+                            interface.insert("auto_scale".into(), json!(auto));
+                        }
+                    }
                     if r.ok
                         && let Role::Home {
                             views, compositor, ..

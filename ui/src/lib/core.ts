@@ -406,6 +406,12 @@ export interface InterfacePreferences {
   web_search: "duckduckgo" | "google" | "bing" | "brave" | "ecosia";
   /** La taille du modal de Hubio en conversation (voir modal/HubioModal.svelte). */
   modal?: ModalLayout | null;
+  /** La taille de l'interface en pour cent (250 : un pixel CSS = 2,5 pixels
+   *  de l'écran) ; absente ou null : automatique, d'après l'écran. */
+  scale?: number | null;
+  /** L'échelle automatique que le shell a choisie pour l'écran, en pour
+   *  cent (ajoutée par le shell, absente hors du shell). */
+  auto_scale?: number;
 }
 
 /** Marges gauche et droite en millièmes de l'écran, carte du thread en px. */
@@ -983,8 +989,10 @@ export const core = {
    *  entière, on relit donc le reste avant de l'écrire. */
   setInterface: async (change: Partial<InterfacePreferences>) => {
     const avant = (await call<Settings>("get_settings")).interface;
+    // `auto_scale` vient du shell, pas du cœur : il ne se renvoie pas.
+    const { auto_scale: _auto, ...garde } = { ...avant, ...change };
     return call<Settings>("set_settings", {
-      interface: { ...{ reduce_motion: false, web_search: "duckduckgo" as const, modal: null }, ...avant, ...change },
+      interface: { ...{ reduce_motion: false, web_search: "duckduckgo" as const, modal: null, scale: null }, ...garde },
     });
   },
   /** Settings › Safety (crates/hubio-core/src/safety.rs) : profil et cases. */
