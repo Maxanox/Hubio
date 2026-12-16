@@ -1985,6 +1985,8 @@ impl Core {
                 Response::ok(self.web_group_rename(&id, &name)?)
             }
             Request::WebGroupRemove { id } => Response::ok(self.web_group_remove(&id)?),
+            Request::WebPageMove { id, hub } => Response::ok(self.web_page_move(&id, &hub)?),
+            Request::WebGroupMakeHub { id } => Response::ok(self.web_group_make_hub(&id)?),
             Request::WebPagesTidy { hub } => Response::ok(self.web_pages_tidy(&hub)?),
             Request::WebPageTextSet {
                 id,

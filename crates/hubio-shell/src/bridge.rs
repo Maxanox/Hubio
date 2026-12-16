@@ -114,6 +114,8 @@ pub const UI_METHODS: &[&str] = &[
     "web_group_remove",
     "web_pages_tidy",
     "web_page_text_set",
+    "web_page_move",
+    "web_group_make_hub",
     "get_home_layout",
     "widget_action",
     "set_home_layout",
@@ -958,8 +960,15 @@ impl Bridge {
                     ),
                 }
             }
-            // The home page closed pages that had no view: forget the sites
-            // nothing keeps any more.
+            // `page_hub?id=&hub=`: the page moved to another hub (no `hub`:
+            // Home's Web tab).
+            "page_hub" => {
+                let hub = query_param(query, "hub").filter(|h| !h.is_empty());
+                match window_id() {
+                    Some(page) if views.set_page_hub(page, hub) => ok(),
+                    _ => BridgeResponse::error(404, "no such page"),
+                }
+            }
             // What a Web page shows, for Hubio (docs/web.md, lot W4):
             // `page_read?id=` asks the engine to read it, `page_text?id=`
             // gives the text once read (`{"pending": true}` until then).
@@ -976,6 +985,8 @@ impl Bridge {
                 }
                 None => BridgeResponse::error(400, "missing id"),
             },
+            // The home page closed pages that had no view: forget the sites
+            // nothing keeps any more.
             "web_sweep" => {
                 views.request_sweep();
                 ok()

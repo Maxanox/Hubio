@@ -7,7 +7,7 @@
 	// Ctrl+Alt+H ou un clic sur la barre ramène ici.
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
-		import { core, shell, type Resolution, type WindowInfo } from '#lib';
+		import { core, shell, WEB_PAGE_APP, type Resolution, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
@@ -92,6 +92,11 @@
 	 *  (« Apps › Notes », /app), ou dans son hub si c'est une vue de hub. Pas
 	 *  par-dessus l'accueil, qui gardait sa barre Hubs | Apps et son basculeur. */
 	async function afficher(w: WindowInfo) {
+		// A Web page: its hub's Web tab, or Home's for a page without a hub.
+		if (w.app_id === WEB_PAGE_APP) {
+			if (w.hub) return void goto(resolve('/hub') + '?id=' + encodeURIComponent(w.hub) + '&tab=web');
+			return void goto(resolve('/web'));
+		}
 		if (w.hub) return void goto(resolve('/hub') + '?id=' + encodeURIComponent(w.hub));
 		if (!w.guest && w.app_id) return void goto(resolve('/app') + '?id=' + encodeURIComponent(w.app_id));
 		// Une app Linux invitée a sa propre fenêtre : le compositeur la passe devant.

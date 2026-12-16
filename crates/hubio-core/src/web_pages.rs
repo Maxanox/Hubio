@@ -768,6 +768,91 @@ impl Core {
         Ok(result)
     }
 
+    /// Moves an open page to another hub (`""`: Home's Web tab, no hub).
+    /// It leaves its group; its name stays.
+    pub fn web_page_move(&mut self, id: &str, hub: &str) -> anyhow::Result<Value> {
+        self.check_page_hub(hub)?;
+        let page = self
+            .web_pages
+            .open
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| anyhow::anyhow!("no open page {id}"))?;
+        if page.hub == hub {
+            return Ok(page_json(page));
+        }
+        let result = self.move_page_record(id, hub, true);
+        self.save_web_pages()?;
+        Ok(result)
+    }
+
+    /// Moves the record of an open page (not saved). The page leaves its
+    /// group and counts as used now, so it is not archived right after.
+    fn move_page_record(&mut self, id: &str, hub: &str, mark_dest: bool) -> Value {
+        let now = now_ms();
+        let Some(page) = self.web_pages.open.iter_mut().find(|p| p.id == id) else {
+            return Value::Null;
+        };
+        let from = std::mem::replace(&mut page.hub, hub.to_owned());
+        page.group = None;
+        page.group_by_user = false;
+        page.used_ms = now;
+        let result = page_json(page);
+        let from_tidy = self.web_pages.tidy.entry(from).or_default();
+        from_tidy.edited_ms = now;
+        from_tidy.dirty_ms = Some(now);
+        let to_tidy = self.web_pages.tidy.entry(hub.to_owned()).or_default();
+        to_tidy.edited_ms = now;
+        if mark_dest {
+            to_tidy.dirty_ms = Some(now);
+        }
+        result
+    }
+
+    /// "Make it a hub": a new hub named as the group, with the group's
+    /// open pages; the group goes. A name Hubio gave the group (read from
+    /// sites) stays marked as written by an agent on the hub.
+    pub fn web_group_make_hub(&mut self, id: &str) -> anyhow::Result<Value> {
+        let group = self
+            .web_pages
+            .groups
+            .iter()
+            .find(|g| g.id == id)
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("no group {id}"))?;
+        let members: Vec<String> = self
+            .web_pages
+            .open
+            .iter()
+            .filter(|p| p.group.as_deref() == Some(id) && p.hub == group.hub)
+            .map(|p| p.id.clone())
+            .collect();
+        if members.is_empty() {
+            anyhow::bail!("group {id} has no open page");
+        }
+        let mut hub = self.create_hub("user", &group.name, "")?;
+        let hub_id = hub["id"].as_str().unwrap_or_default().to_owned();
+        if !group.by_user
+            && let Some(h) = self.hubs.hubs.get_mut(&hub_id)
+        {
+            h.agent_named = Some(true);
+            self.save_hubs()?;
+            hub = self.get_hub(&hub_id)?;
+        }
+        self.web_pages.groups.retain(|g| g.id != id);
+        for p in self.web_pages.closed.iter_mut() {
+            if p.group.as_deref() == Some(id) {
+                p.group = None;
+            }
+        }
+        for page in &members {
+            // Hubio does not regroup the new hub at once: its name is the group.
+            self.move_page_record(page, &hub_id, false);
+        }
+        self.save_web_pages()?;
+        Ok(json!({"hub": hub, "pages": members}))
+    }
+
     /// Ungroups: the group goes, its pages stay, out of any group (Hubio
     /// does not group them again).
     pub fn web_group_remove(&mut self, id: &str) -> anyhow::Result<Value> {
@@ -1100,6 +1185,7 @@ impl Core {
         for (id, name) in names {
             if let Some(p) = self.web_pages.open.iter_mut().find(|p| p.id == id)
                 && !p.name_by_user
+                && p.hub == hub
             {
                 p.name = name;
             }
@@ -1133,10 +1219,9 @@ impl Core {
             let members: Vec<String> = ids
                 .into_iter()
                 .filter(|id| {
-                    self.web_pages
-                        .open
-                        .iter()
-                        .any(|p| p.id == *id && p.group.is_none() && !p.group_by_user)
+                    self.web_pages.open.iter().any(|p| {
+                        p.id == *id && p.hub == hub && p.group.is_none() && !p.group_by_user
+                    })
                 })
                 .collect();
             if members.len() < 2 {
@@ -1733,5 +1818,72 @@ mod tests {
         );
         assert_eq!(core.web_pages.open[0].name, "");
         assert!(core.web_pages.tidy[&hub].dirty_ms.is_some());
+    }
+
+    #[test]
+    fn pages_without_a_hub_move_and_make_a_hub() {
+        let (mut core, hub) = core_with_hub();
+        let a = ok(
+            &mut core,
+            json!({"method": "web_page_save", "params": {"url": "https://cosmyc.app/", "title": "Dashboard"}}),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let b = ok(
+            &mut core,
+            json!({"method": "web_page_save", "params": {"url": "https://github.com/cosmyc", "title": "Cosmyc"}}),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let home = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": ""}}),
+        );
+        assert_eq!(home["open"].as_array().unwrap().len(), 2);
+        // A group of Home's pages becomes a hub.
+        core.web_pages.next_group += 1;
+        core.web_pages.groups.push(WebGroup {
+            id: "g9".into(),
+            hub: String::new(),
+            name: "Cosmyc".into(),
+            by_user: false,
+        });
+        for p in core.web_pages.open.iter_mut() {
+            p.group = Some("g9".into());
+        }
+        let made = ok(
+            &mut core,
+            json!({"method": "web_group_make_hub", "params": {"id": "g9"}}),
+        );
+        let new_hub = made["hub"]["id"].as_str().unwrap().to_owned();
+        let list = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": new_hub}}),
+        );
+        assert_eq!(list["open"].as_array().unwrap().len(), 2);
+        assert!(core.web_pages.groups.is_empty());
+        // The group's name came from Hubio: the hub says so to agents.
+        assert!(core.hubs.hubs[&new_hub].named_by_agent());
+        // One page moves on, to another hub, then back to Home.
+        ok(
+            &mut core,
+            json!({"method": "web_page_move", "params": {"id": a, "hub": hub}}),
+        );
+        ok(
+            &mut core,
+            json!({"method": "web_page_move", "params": {"id": b, "hub": ""}}),
+        );
+        let home = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": ""}}),
+        );
+        assert_eq!(home["open"][0]["id"], b.as_str());
+        let r = call(
+            &mut core,
+            json!({"method": "web_page_move", "params": {"id": a, "hub": "nowhere"}}),
+        );
+        assert!(!r.ok);
     }
 }

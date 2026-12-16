@@ -956,6 +956,16 @@ pub enum Request {
     WebGroupRemove {
         id: String,
     },
+    /// Moves an open page to a hub (`""`: no hub, Home's Web tab).
+    WebPageMove {
+        id: String,
+        #[serde(default)]
+        hub: String,
+    },
+    /// "Make it a hub": a hub named as the group, with its pages.
+    WebGroupMakeHub {
+        id: String,
+    },
     /// "Tidy now": Hubio names and groups the pages of `hub` (`""`: pages
     /// without a hub).
     WebPagesTidy {
@@ -1191,6 +1201,8 @@ impl Request {
             Request::WebPageRename { .. } => "web_page_rename",
             Request::WebGroupRename { .. } => "web_group_rename",
             Request::WebGroupRemove { .. } => "web_group_remove",
+            Request::WebPageMove { .. } => "web_page_move",
+            Request::WebGroupMakeHub { .. } => "web_group_make_hub",
             Request::WebPagesTidy { .. } => "web_pages_tidy",
             Request::WebPageTextSet { .. } => "web_page_text_set",
             Request::CreateHub { .. } => "create_hub",
@@ -1299,6 +1311,8 @@ impl Request {
             | Request::WebPageRename { .. }
             | Request::WebGroupRename { .. }
             | Request::WebGroupRemove { .. }
+            | Request::WebPageMove { .. }
+            | Request::WebGroupMakeHub { .. }
             | Request::WebPagesTidy { .. }
             | Request::WebPageTextSet { .. }
             | Request::CreateHub { .. }

@@ -1046,6 +1046,20 @@ impl Views {
         }))
     }
 
+    /// A Web page moved to another hub (`None`: Home's Web tab): its view
+    /// follows, so that the hub's Web tab shows it.
+    pub fn set_page_hub(&self, id: u64, hub: Option<String>) -> bool {
+        self.change(
+            |s| match s.open.iter_mut().find(|v| v.id == id && v.web.is_some()) {
+                Some(v) => {
+                    v.hub = hub;
+                    true
+                }
+                None => false,
+            },
+        )
+    }
+
     /// Loads another address in the Web page `id`; false if there is no
     /// such page or the address cannot be opened.
     pub fn load_page(&self, id: u64, url: &str) -> bool {

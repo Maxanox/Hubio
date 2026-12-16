@@ -1,4 +1,4 @@
-# L'onglet Web d'un hub (lots W1 à W5)
+# L'onglet Web d'un hub (lots W1 à W6)
 
 Le Web vit dans les hubs, façon Dia (décision 59, conception validée par
 Maxence le 16 décembre 2026, voir `docs/barre.md` et la décision 58).
@@ -165,6 +165,26 @@ perdu). Les sauts de connexion vers d'autres sites (SSO) faits pendant la
 visite ne sont pas gardés : seul le site de la page l'est. Une page déjà
 ouverte à la même adresse dans ce hub est reprise, pas doublée.
 
+## Les pages sans hub (lot W6)
+
+Une page qui n'appartient à aucun hub (`hub` vide dans `web_pages.json`)
+vit dans l'onglet **Web de Home** : route `#/web`, fil d'Ariane
+`Home › Web` (Home a maintenant deux onglets, `Today` et `Web`, que le
+segment et la molette parcourent comme ceux d'un hub). C'est le
+même composant que l'onglet Web d'un hub (`HubWeb.svelte`, `hubId` vide) ;
+il ne compte pas d'usage récent.
+
+- La visite propose en premier « Home · no hub » dans son choix de hubs :
+  la page part dans l'onglet Web de Home.
+- Hubio range aussi ces pages en groupes (W3, même agent, hub vide).
+- **Make it a hub** sous un groupe : le cœur crée un hub du nom du groupe
+  (`web_group_make_hub`), y déplace les pages ouvertes du groupe, retire le
+  groupe ; l'accueil va à l'onglet Web du nouveau hub.
+- **Move to** (flèche sur une ligne) : la liste des hubs ; le cœur change
+  le hub de la page (`web_page_move`, la page quitte son groupe, les deux
+  hubs sont marqués modifiés pour que Hubio les range de nouveau) et le
+  shell déplace la vue (`page_hub`), sans recharger la page.
+
 ## Le mode focus
 
 Ctrl+S (Settings › Shortcuts, action `web_sidebar`) cache la barre latérale :
@@ -192,4 +212,5 @@ l'accueil par `__hubioPointerLeft`, Servo ne donnant pas de `mouseleave`).
 
 ## Suite
 
-W6 pages sans hub dans l'onglet Web de Home.
+Fiche du site au clic sur Pulse ; Hubio qui propose de ranger une page
+de Home dans le hub qui lui ressemble.

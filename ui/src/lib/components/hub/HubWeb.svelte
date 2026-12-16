@@ -42,6 +42,12 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import ArrowLeftToLineIcon from '@lucide/svelte/icons/chevron-left';
+	import CornerUpRightIcon from '@lucide/svelte/icons/corner-up-right';
+	import LayersIcon from '@lucide/svelte/icons/layers';
+	import LayersPlusIcon from '@lucide/svelte/icons/layers-plus';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { hubs as hubsApi } from '#lib/hubs.js';
 
 	let {
 		hubId,
@@ -59,7 +65,9 @@
 
 	let windows: WindowInfo[] = $state([]);
 	/** The views of this hub's pages, as the shell draws them. */
-	const views = $derived(windows.filter((w) => w.app_id === WEB_PAGE_APP && w.hub === hubId));
+	// Home's Web tab (hubId ""): the pages without a hub (lot W6).
+	const views = $derived(windows.filter((w) => w.app_id === WEB_PAGE_APP && (w.hub ?? '') === hubId));
+	const home = $derived(hubId === '');
 	const front = $derived(views.find((w) => w.focused));
 	/** The page shown: the one in front, or the last one (behind a menu or Hubio). */
 	const current = $derived(front ?? views.find((w) => w.id === lastPage[hubId]));
@@ -366,7 +374,7 @@
 				if (r) replace(r);
 				const id = await shell.pageOpen(url, hubId, r?.id);
 				lastPage[hubId] = id;
-				core.noteUse('hub', hubId).catch(() => {});
+				if (hubId) core.noteUse('hub', hubId).catch(() => {});
 			}
 			typing = false;
 			editing = false;
@@ -469,6 +477,76 @@
 			changes++;
 			closed = [];
 			showClosed = false;
+		} catch (err) {
+			error = (err as Error).message;
+		}
+	}
+
+	// ---- Pages without a hub (W6) ------------------------------------------
+	/** The page whose "Move to a hub" list is open, and the hubs. */
+	let moving = $state<string | null>(null);
+	let hubChoice = $state<{ id: string; name: string }[]>([]);
+	async function startMove(row: Row) {
+		if (!row.record) return;
+		if (moving === row.record.id) {
+			moving = null;
+			return;
+		}
+		error = '';
+		try {
+			const h = await hubsApi.list();
+			const others = [...h].filter((x) => x.id !== hubId).sort((a, b) => b.updated_ms - a.updated_ms);
+			// From a hub, a page can also go back to Home's Web tab.
+			hubChoice = hubId ? [{ id: '', name: 'Home · no hub' }, ...others] : others;
+			moving = row.record.id;
+		} catch (err) {
+			error = (err as Error).message;
+		}
+	}
+	/** Its view follows the page, so that the hub's Web tab shows it. */
+	async function moveViews(pages: string[], hub: string) {
+		for (const w of views) if (w.web?.page && pages.includes(w.web.page)) await shell.pageHub(w.id, hub);
+	}
+	async function moveTo(row: Row, hub: { id: string; name: string }) {
+		if (!row.record) return;
+		moving = null;
+		error = '';
+		const id = row.record.id;
+		const i = rows.findIndex((r) => r.key === row.key);
+		const isCurrent = !!row.view && row.view.id === current?.id;
+		const next = isCurrent ? (rows[i + 1] ?? rows[i - 1]) : undefined;
+		try {
+			await core.webPageMove(id, hub.id);
+		} catch (err) {
+			error = (err as Error).message;
+			return;
+		}
+		try {
+			await moveViews([id], hub.id);
+		} catch (err) {
+			// The view could not follow: the page goes back where it is shown.
+			await core.webPageMove(id, hubId).catch(() => {});
+			error = (err as Error).message;
+			refresh();
+			return;
+		}
+		changes++;
+		records = records.filter((x) => x.id !== id);
+		if (next && next.key !== row.key) await choose(next);
+		else if (isCurrent) {
+			delete lastPage[hubId];
+			await shell.home().catch(() => {});
+			openField(false);
+		}
+		await Promise.all([refresh(), loadRecords()]);
+	}
+	async function makeHub(g: WebGroup) {
+		error = '';
+		try {
+			const r = await core.webGroupMakeHub(g.id);
+			await moveViews(r.pages, r.hub.id);
+			changes++;
+			await goto(resolve('/hub') + '?id=' + encodeURIComponent(r.hub.id) + '&tab=web');
 		} catch (err) {
 			error = (err as Error).message;
 		}
@@ -655,10 +733,28 @@
 				<PencilIcon class="size-3" color={ink.muted} data-n="web-rename-{row.key}" />
 			</button>
 		{/if}
+		{#if home && row.record && renaming !== 'p:' + row.record.id}
+			<button class="x" title="Move to a hub" aria-label="Move {label(row)} to a hub" onclick={() => startMove(row)}>
+				<CornerUpRightIcon class="size-3" color={ink.muted} data-n="web-move-{row.key}" />
+			</button>
+		{/if}
 		<button class="x" title="Close" aria-label="Close {label(row)}" onclick={() => close(row)}>
 			<XIcon class="size-3" color={ink.muted} data-n="web-x-{row.key}" />
 		</button>
 	</div>
+	{#if row.record && moving === row.record.id}
+		<div class="move-list">
+			<p class="section">Move to</p>
+			{#each hubChoice as h (h.id)}
+				<button class="row move" onclick={() => moveTo(row, h)}>
+					<LayersIcon class="size-3.5" color={ink.accent} data-n="web-move-hub-{h.id}" />
+					<span class="name grow">{h.name}</span>
+				</button>
+			{:else}
+				<p class="section">No hub yet.</p>
+			{/each}
+		</div>
+	{/if}
 {/snippet}
 
 <svelte:window onkeydown={keydown} />
@@ -768,6 +864,12 @@
 								</button>
 							{/if}
 						</div>
+						{#if home}
+							<button class="make-hub" onclick={() => makeHub(b.group)} title="A new hub named “{b.group.name}”, with these pages in its Web tab">
+								<LayersPlusIcon class="size-3.5" color={ink.accent} data-n="web-makehub-{b.group.id}" />
+								<span>Make it a hub</span>
+							</button>
+						{/if}
 						{#each b.rows as row, i (row.key)}
 							{@render pageRow(row, i)}
 						{/each}
@@ -789,8 +891,13 @@
 	<div class="stage" bind:this={stage}>
 		{#if !current}
 			<div class="empty">
-				<p class="hb-heading">The Web, in “{hubName}”</p>
-				<p class="hb-hint">Type an address or a search on the left. Pages open here, as tabs of this hub.</p>
+				{#if home}
+					<p class="hb-heading">The Web, outside your hubs</p>
+					<p class="hb-hint">Type an address or a search on the left. Pages that belong to no hub wait here; move one to a hub, or make a group a hub.</p>
+				{:else}
+					<p class="hb-heading">The Web, in “{hubName}”</p>
+					<p class="hb-hint">Type an address or a search on the left. Pages open here, as tabs of this hub.</p>
+				{/if}
 			</div>
 		{/if}
 		{#if focus && !peek}
@@ -1131,6 +1238,36 @@
 		padding: 0.25rem;
 		border-radius: 0.625rem;
 		background: var(--hb-surface);
+	}
+	.make-hub {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		order: 99;
+		margin: 0.15rem 0 0.1rem;
+		padding: 0.25rem 0.375rem;
+		border: 0;
+		border-radius: 0.375rem;
+		background: none;
+		color: var(--hb-accent);
+		font: inherit;
+		font-size: var(--hb-text-xs);
+		cursor: pointer;
+	}
+	.make-hub:hover {
+		background: var(--hb-surface-hover);
+	}
+	.move-list {
+		margin: 0 0 0.25rem 1.25rem;
+		padding-left: 0.5rem;
+		border-left: 1px solid var(--hb-line);
+	}
+	.move-list {
+		max-height: 13rem;
+		overflow-y: auto;
+	}
+	.move-list .name {
+		text-align: left;
 	}
 	.group-head {
 		display: flex;

@@ -39,6 +39,7 @@
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
+	import SunIcon from '@lucide/svelte/icons/sun';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { ink } from '#lib/palette.js';
 
@@ -58,7 +59,17 @@
 		web: 'Web'
 	};
 
-	type Level = SegmentLabel & { kind: 'place' | 'hub' | 'tab' | 'app' };
+	type Level = SegmentLabel & { kind: 'place' | 'hub' | 'tab' | 'app' | 'hometab' };
+
+	/** Home's tabs (lot W6): Today (the Home page) and Web (pages without a hub). */
+	const HOME_TABS = [
+		{ key: 'today', route: '/' as const, label: 'Today', icon: SunIcon },
+		{ key: 'web', route: '/web' as const, label: 'Web', icon: GlobeIcon }
+	];
+	const homeTab = (key: string): Level => {
+		const t = HOME_TABS.find((x) => x.key === key) ?? HOME_TABS[0];
+		return { kind: 'hometab', key: t.key, label: t.label, icon: t.icon };
+	};
 
 	const route = $derived(page.route.id ?? '/');
 	const id = $derived(route === '/hub' || route === '/app' ? (parametres().get('id') ?? '') : '');
@@ -72,7 +83,8 @@
 			const p = PLACES.find((x) => x.id === pid) ?? PLACES[0];
 			return { kind: 'place', key: p.id, label: p.label };
 		};
-		if (base) return [place(base.section)];
+		if (base) return base.section === 'home' ? [place('home'), homeTab('today')] : [place(base.section)];
+		if (route === '/web') return [place('home'), homeTab('web')];
 		if (route === '/app') {
 			const name = memo.apps.find((a) => a.id === id)?.name ?? id;
 			return [place('apps'), { kind: 'app', key: id, label: name, icon: AppWindowIcon }];
@@ -193,6 +205,8 @@
 			list.push({ id: 'h+', label: 'New hub', icon: PlusIcon });
 			return list;
 		}
+		if (n.kind === 'hometab')
+			return HOME_TABS.map((t) => ({ id: `r:${t.key}`, label: t.label, icon: t.icon, current: t.key === n.key }));
 		if (n.kind === 'tab') {
 			const h = breadcrumb.hub;
 			if (!h) return [];
@@ -240,6 +254,7 @@
 		}
 		breadcrumb.close(false);
 		if (k === 'p') await goto(resolve(PLACES.find((x) => x.id === v)?.route ?? '/'));
+		else if (k === 'r') await goto(resolve(HOME_TABS.find((x) => x.key === v)?.route ?? '/'));
 		else if (k === 'h') await goto(hubUrl(v));
 		else if (k === 'h+') await goto(resolve('/hubs'));
 		else if (k === 'a') await goto(`${resolve('/app')}?id=${encodeURIComponent(v)}`);
@@ -249,7 +264,9 @@
 	function wheel(i: number, direction: 1 | -1) {
 		if (session.modal || session.modalReglages || breadcrumb.menu !== null) return;
 		// Not for apps: each notch would launch one.
-		const list = siblings(i).filter((l) => l.id.startsWith('p:') || l.id.startsWith('h:') || l.id.startsWith('t:'));
+		const list = siblings(i).filter(
+			(l) => l.id.startsWith('p:') || l.id.startsWith('h:') || l.id.startsWith('t:') || l.id.startsWith('r:')
+		);
 		const k = list.findIndex((l) => l.current);
 		const next = list[(k + direction + list.length) % list.length];
 		if (next && !next.current) choose(next);

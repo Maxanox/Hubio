@@ -5,6 +5,7 @@
 	// places, hubs, apps, tools; when nothing matches → Hubio's search, with
 	// what was typed.
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { core, WEB_PAGE_APP, type RecentUse } from '#lib';
@@ -181,7 +182,12 @@
 		}
 		if (k === 'wh') {
 			// A hub's Web tab: chosen in place if that hub is on screen.
-			if (breadcrumb.hub?.id === v) {
+			// No hub: Home's Web tab (lot W6).
+			if (!v) {
+				const here = page.route.id === '/web';
+				breadcrumb.close(here);
+				if (!here) goto(resolve('/web'));
+			} else if (breadcrumb.hub?.id === v) {
 				breadcrumb.close(breadcrumb.hub.tab === 'web');
 				if (breadcrumb.hub.tab !== 'web') breadcrumb.hub.choose('web');
 			} else {

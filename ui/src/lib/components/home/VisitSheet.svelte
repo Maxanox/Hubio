@@ -25,6 +25,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 	import LayersIcon from '@lucide/svelte/icons/layers';
+	import HouseIcon from '@lucide/svelte/icons/house';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -63,7 +64,7 @@
 		const bas = grand ? 56 : 12;
 		const width = Math.max(Math.min(1120, largeur - 2 * (grand ? 40 : 12)), 240);
 		const bar =
-			BANDEAU + (fiche ? FICHE : 0) + (choix ? 12 + CHOIX_LIGNE * Math.max(choix.length, 1) + 28 + 1 : 0);
+			BANDEAU + (fiche ? FICHE : 0) + (choix ? 12 + CHOIX_LIGNE * (choix.length + 1) + 28 + 1 : 0);
 		return {
 			x: Math.round((largeur - width) / 2),
 			y,
@@ -108,8 +109,11 @@
 			});
 			choix = null;
 			await fenetres.fermerVisite();
+			// No hub: Home's Web tab (lot W6).
 			await goto(
-				resolve('/hub') + '?id=' + encodeURIComponent(hub) + '&tab=web&page=' + encodeURIComponent(rec.id)
+				hub
+					? resolve('/hub') + '?id=' + encodeURIComponent(hub) + '&tab=web&page=' + encodeURIComponent(rec.id)
+					: resolve('/web') + '?page=' + encodeURIComponent(rec.id)
 			);
 		} catch (e) {
 			erreurOnglet = (e as Error).message;
@@ -260,12 +264,13 @@
 		{#if choix}
 			<div class="choix">
 				<div class="choix-titre">Open as a tab in…</div>
+				<button class="choix-ligne" style:height="{CHOIX_LIGNE}px" disabled={enOnglet} onclick={() => ouvrirEnOnglet('')}>
+					<HouseIcon class="size-3.5" color={ink.muted} /><span>Home</span><span class="choix-detail">no hub</span>
+				</button>
 				{#each choix as h (h.id)}
 					<button class="choix-ligne" style:height="{CHOIX_LIGNE}px" disabled={enOnglet} onclick={() => ouvrirEnOnglet(h.id)}>
 						<LayersIcon class="size-3.5" color={ink.accent} /><span>{h.name}</span>
 					</button>
-				{:else}
-					<div class="choix-vide" style:height="{CHOIX_LIGNE}px">No hub yet: make one from Home.</div>
 				{/each}
 			</div>
 		{/if}
@@ -476,12 +481,9 @@
 	.choix-ligne:hover:not(:disabled) {
 		background: var(--hb-surface-hover);
 	}
-	.choix-vide {
-		display: flex;
-		align-items: center;
-		padding: 0 0.5rem;
+	.choix-detail {
 		color: var(--hb-text-3);
-		font-size: var(--hb-text-sm);
+		font-size: var(--hb-text-xs);
 	}
 	.titre.erreur {
 		color: var(--hb-danger);
