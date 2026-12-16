@@ -3985,6 +3985,25 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         let done = call_tool(&mut core, task, "1.move", "fs_move", move_a());
         assert_eq!(done["status"], "done", "{done}");
 
+        // Un agent changé ou supprimé perd ses exceptions.
+        core.purge_hub_grants("user", &"org.hubio.file-sorter".parse().unwrap())
+            .unwrap();
+        let safety = run(&mut core, &Peer::User, json!({"method": "get_safety"}));
+        assert!(
+            !safety["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["origin"] == "settings"),
+            "{safety}"
+        );
+        // Une exception ne rend pas silencieux ce que le cœur redemande.
+        let r = core.handle_as(
+            &Peer::User,
+            serde_json::from_value(json!({"method": "set_safety", "params": {"rules": [{"capability": "hub:*:attach", "decision": "allow"}]}})).unwrap(),
+        );
+        assert!(!r.ok);
+
         // Retirée depuis la liste : on redemande.
         run(
             &mut core,
@@ -4043,6 +4062,13 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             serde_json::from_value(json!({"method": "set_safety", "params": {"labels": [{"scope": "fs:~", "remove": ["private"]}]}})).unwrap(),
         );
         assert!(!whole.ok);
+        for scope in ["fs:~/", "fs:~//", "fs:~/./"] {
+            let r = core.handle_as(
+                &Peer::User,
+                serde_json::from_value(json!({"method": "set_safety", "params": {"labels": [{"scope": scope, "remove": ["private"]}]}})).unwrap(),
+            );
+            assert!(!r.ok, "{scope}");
+        }
         let lift = json!({"labels": [{"scope": "fs:~/Downloads", "remove": ["untrusted"]}]});
         let r = run(
             &mut core,

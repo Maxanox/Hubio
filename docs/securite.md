@@ -89,7 +89,9 @@ lire, modèle local, outils WASM, undo, `exec` hors `fs`.
   l'utilisateur, ni une sortie de la machine, ni une case du modèle. La
   règle 3 (`untrusted.destructive` à `deny`) cède seulement pour un plan
   approuvé avant le contenu non fiable, et seulement si ce refus n'est pas un
-  choix de l'utilisateur (profil Strict, ou case réglée à la main).
+  choix de l'utilisateur (profil Strict, ou case réglée à la main). En
+  Balanced, ce refus est celui du profil : un plan approuvé avant le contenu
+  non fiable le lève, comme avant S3 ; pour l'empêcher, choisir Strict.
 - Les accords d'une carte (« for this task », « in this hub », « Always »)
   ne lèvent que la base ; les cases d'étiquettes s'appliquent après eux.
 - Une réponse du modèle ne charge aucune ressource distante en s'affichant :
@@ -117,7 +119,17 @@ agent et chaque capability exacte qui demandait (`resolve` avec
   passera, ni rendre silencieuse une tâche sans étiquette ;
 - pour un plan, un rattachement à un hub, un rangement dans un hub par un
   autre agent que Hubio, la mémoire, la carte « Send this task to the cloud
-  model ».
+  model » ;
+- pour une demande directe (`request_capability`, dont l'agent choisit la
+  portée) ou une portée ou une action ouverte (`*`) ;
+- quand il ne changerait rien (règle plus stricte de `policy.toml`,
+  exception déjà là pour cette action, rien qui demandait) : le cœur le dit.
+
+Une exception ne peut pas non plus permettre (`allow`) ce que le cœur
+redemande toujours : rattacher à un hub, ranger dans un hub pour un autre
+agent que Hubio, la mémoire. Les exceptions d'un agent tombent quand il est
+modifié, mis à jour ou supprimé (`safety_rules_purged`), comme ses accords
+de hub.
 
 ## Sources d'étiquettes (S3)
 
@@ -133,6 +145,8 @@ qu'elle a déjà.
 - Retirer `untrusted` d'un dossier est **rouge** : `set_safety` demande
   `confirm_red` (`needs_confirmation` avec `label:<dossier>`).
 - Retirer `private` est **ambre**.
+- Retirer une source de l'interface qui marquait un dossier ne demande pas
+  de confirmation : c'est l'utilisateur qui l'avait ajoutée.
 
 `set_safety` prend `rules` et `labels`, qui remplacent les listes de
 l'interface ; `get_safety` rend `rules` et `label_sources` avec leur

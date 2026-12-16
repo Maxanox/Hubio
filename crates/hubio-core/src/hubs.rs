@@ -625,6 +625,9 @@ impl Core {
         actor: &str,
         component: &ComponentId,
     ) -> anyhow::Result<()> {
+        // Les exceptions « Always » de cet agent tombent avec : un agent
+        // changé ou recréé sous le même id n'hérite de rien.
+        self.purge_exceptions(actor, component)?;
         let mut purged = Vec::new();
         for c in self.hubs.hubs.values_mut() {
             let before = c.grants.len();

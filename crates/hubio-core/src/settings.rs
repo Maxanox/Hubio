@@ -481,7 +481,7 @@ impl Core {
         actor: &str,
         rules: Vec<crate::policy::Rule>,
         request: u64,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Vec<crate::policy::Rule>> {
         let mut next = self.policy.exceptions.clone();
         let mut added = Vec::new();
         for r in rules {
@@ -495,18 +495,51 @@ impl Core {
             }
         }
         if added.is_empty() {
-            return Ok(());
+            return Ok(added);
         }
         next.check()?;
         self.save_exceptions(&next)?;
         self.set_exceptions(next);
-        for r in added {
+        for r in &added {
             self.audit(
                 actor,
                 json!({"type": "safety_rule_added", "capability": r.capability, "decision": r.decision, "agent": r.agent, "request": request}),
             )?;
         }
-        Ok(())
+        Ok(added)
+    }
+
+    /// Retire les exceptions qui visent ce composant (modifié, mis à jour
+    /// ou supprimé), et l'audite.
+    pub(crate) fn purge_exceptions(
+        &mut self,
+        actor: &str,
+        component: &hubio_manifest::ComponentId,
+    ) -> anyhow::Result<()> {
+        let mut next = self.policy.exceptions.clone();
+        let before = next.rules.len();
+        next.rules
+            .retain(|r| r.agent.as_deref() != Some(component.as_str()));
+        if next.rules.len() == before {
+            return Ok(());
+        }
+        self.save_exceptions(&next)?;
+        self.set_exceptions(next);
+        self.audit(
+            actor,
+            json!({"type": "safety_rules_purged", "component": component, "count": before - self.policy.exceptions.rules.len()}),
+        )
+    }
+
+    /// Retire des exceptions ajoutées par « Always » quand la réponse à la
+    /// carte n'a pas pu s'enregistrer.
+    pub(crate) fn drop_exceptions(&mut self, rules: &[crate::policy::Rule]) {
+        let mut next = self.policy.exceptions.clone();
+        next.rules.retain(|r| !rules.contains(r));
+        if let Err(e) = self.save_exceptions(&next) {
+            eprintln!("hubiod: exceptions not saved: {e:#}");
+        }
+        self.set_exceptions(next);
     }
 
     fn save_exceptions(&self, next: &crate::safety::Exceptions) -> anyhow::Result<()> {

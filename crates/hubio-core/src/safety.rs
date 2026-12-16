@@ -545,9 +545,10 @@ impl Exceptions {
         let mut scopes = std::collections::BTreeSet::new();
         for l in &self.labels {
             l.check()?;
+            let path = l.path().unwrap_or_default().trim_end_matches('/');
             anyhow::ensure!(
-                l.path() != Some("~"),
-                "a label source is set folder by folder, not on the whole home folder"
+                path != "~" && !path.split('/').any(|s| s.is_empty() || s == "."),
+                "a label source is set folder by folder (~/folder), not on the whole home folder"
             );
             anyhow::ensure!(
                 !l.add.is_empty() || !l.remove.is_empty(),
@@ -567,6 +568,20 @@ impl Exceptions {
         }
         let mut seen = std::collections::BTreeSet::new();
         for r in &self.rules {
+            // Ce que le cœur redemande toujours (rattacher à un hub, ranger
+            // dans un hub pour un autre agent que Hubio, la mémoire) ne
+            // devient pas silencieux par une exception.
+            let c = &r.capability;
+            let always_asked = c.kind() == "memory"
+                || (c.kind() == "hub"
+                    && (matches!(c.action(), "attach" | "*")
+                        || (c.action() == "update"
+                            && r.agent.as_deref() != Some(crate::components::NATIVE_AGENT))));
+            anyhow::ensure!(
+                !(always_asked && r.decision == crate::policy::Decision::Allow),
+                "{} is asked each time: it can't be allowed by an exception",
+                c
+            );
             anyhow::ensure!(
                 seen.insert((r.capability.to_string(), r.agent.clone())),
                 "the exception {} is there twice",

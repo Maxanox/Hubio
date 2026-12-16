@@ -123,7 +123,9 @@ export function canAlways(p: PendingRequest): boolean {
   const caps = [p.capability, ...(p.capabilities ?? [])];
   return (
     !p.label_card &&
+    !!p.tool &&
     p.tool !== "plan_propose" &&
+    !caps.some((c) => c.split(":").slice(1).join(":").includes("*")) &&
     p.tool !== "hub_attach_task" &&
     p.capability !== "model:cloud:private" &&
     !caps.some((c) => c.startsWith("memory:") || c.endsWith(":attach") || (c.startsWith("hub:") && c.endsWith(":update") && p.component !== "org.hubio.assistant"))

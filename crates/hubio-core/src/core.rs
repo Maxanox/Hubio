@@ -2220,6 +2220,13 @@ impl Core {
         if pending.labels.is_empty() {
             return false;
         }
+        // `web_read` d'une tâche non fiable : la carte vient de l'adresse
+        // composée par l'agent, jugée comme un envoi (voir
+        // `harden_web_link`).
+        if pending.labels.untrusted && pending.tool.as_deref() == Some(hubio_tools::web::READ_TOOL)
+        {
+            return true;
+        }
         let allow = Verdict {
             decision: Decision::Allow,
             reason: String::new(),
@@ -2268,6 +2275,48 @@ impl Core {
                 agent: Some(pending.component.to_string()),
             })
             .collect()
+    }
+
+    /// « Always » doit vraiment permettre la prochaine fois : rien ne
+    /// change sinon (règle plus stricte de `policy.toml`, exception déjà là
+    /// avec une autre réponse, rien qui demandait), et le cœur le dit.
+    fn check_always(&self, pending: &PendingRequest) -> anyhow::Result<()> {
+        let rules = self.always_rules(pending);
+        anyhow::ensure!(
+            !rules.is_empty(),
+            "nothing here is asked by your settings: choose “once”"
+        );
+        for r in &rules {
+            if let Some(other) = self
+                .policy
+                .exceptions
+                .rules
+                .iter()
+                .find(|x| x.capability == r.capability && x.agent == r.agent)
+            {
+                anyhow::bail!(
+                    "an exception already answers “{}” for {}: change it in Settings › Safety",
+                    serde_json::to_value(other.decision)?
+                        .as_str()
+                        .unwrap_or_default(),
+                    r.capability
+                );
+            }
+        }
+        let mut policy = self.policy.clone();
+        policy.exceptions.rules.extend(rules.iter().cloned());
+        if let Some(manifest) = self.components.get(&pending.component) {
+            for r in &rules {
+                let v = policy.evaluate(manifest, &r.capability);
+                anyhow::ensure!(
+                    v.decision == Decision::Allow,
+                    "“Always” would change nothing for {} ({}): choose “once”",
+                    r.capability,
+                    v.reason
+                );
+            }
+        }
+        Ok(())
     }
 
     fn resolve(
@@ -2323,6 +2372,22 @@ impl Core {
                 ),
                 "filing into a hub is approved each time for this agent"
             );
+            // L'agent choisit la portée d'une demande directe : « Always »
+            // seulement pour l'appel d'un outil, et jamais pour une portée
+            // ou une action ouverte (`*`).
+            anyhow::ensure!(
+                pending.tool.is_some(),
+                "“Always” is only for an action of a tool: choose “once” or “for this task”"
+            );
+            anyhow::ensure!(
+                !pending
+                    .capabilities
+                    .iter()
+                    .chain([&pending.capability])
+                    .any(|c| c.scope().contains('*') || c.action() == "*"),
+                "this request is too broad for “Always”"
+            );
+            self.check_always(&pending)?;
         }
         if decision == Resolution::ForHub {
             let Some(c) = &hub else {
@@ -2405,9 +2470,10 @@ impl Core {
         // « Always » : une exception pour cet agent et chaque capability
         // exacte qui demandait. Enregistrée avant la réponse : si elle
         // échoue, la demande reste en attente.
+        let mut always_added = Vec::new();
         if decision == Resolution::Always && matches!(new_state, RequestState::Allowed { .. }) {
             let rules = self.always_rules(&pending);
-            self.add_exceptions(&actor, rules, request)?;
+            always_added = self.add_exceptions(&actor, rules, request)?;
         }
         if decision == Resolution::ForHub
             && matches!(new_state, RequestState::Allowed { .. })
@@ -2437,6 +2503,7 @@ impl Core {
             {
                 self.drop_request_grants(c, request);
             }
+            self.drop_exceptions(&always_added);
             return Err(e);
         }
         self.audit(

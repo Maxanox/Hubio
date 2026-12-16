@@ -133,7 +133,15 @@
 		if (value === c.value) return;
 		envoyer({ overrides: { [c.id]: value } }, { id: c.id, label: `${CHOIX[value]} anyway` });
 	}
-	const confirmer = () => aConfirmer && envoyer({ ...aConfirmer.change, confirm_red: true }, null);
+	async function confirmer() {
+		if (!aConfirmer) return;
+		const sources = aConfirmer.id === 'labels';
+		if ((await envoyer({ ...aConfirmer.change, confirm_red: true }, null)) && sources) {
+			dossier = '';
+			prive = 'leave';
+			nonFiable = 'leave';
+		}
+	}
 	const remettre = (c: SafetyCell) =>
 		envoyer({ overrides: { [c.id]: null } }, { id: c.id, label: `${CHOIX[c.profile_value]} anyway` });
 
@@ -167,16 +175,26 @@
 		agent: '',
 		decision: 'ask'
 	});
+	/** Relit les listes avant de les remplacer : un « Always » donné sur une
+	 *  carte pendant que la page est ouverte ne doit pas être effacé. */
+	async function relire() {
+		vue = await core.getSafety();
+	}
+
 	async function ajouterException() {
 		const capability = nouvelle.capability.trim();
 		if (!capability) return;
+		await relire();
 		const regle: SafetyRule = { capability, decision: nouvelle.decision };
 		if (nouvelle.agent.trim()) regle.agent = nouvelle.agent.trim();
 		if (await envoyer({ rules: [...miennes.map(propre), regle] }, null))
 			nouvelle = { capability: '', agent: '', decision: 'ask' };
 	}
-	const retirerException = (i: number) =>
-		envoyer({ rules: miennes.filter((_, j) => j !== i).map(propre) }, null);
+	async function retirerException(r: SafetyRule) {
+		await relire();
+		const garde = miennes.filter((x) => !(x.capability === r.capability && x.agent === r.agent && x.decision === r.decision));
+		await envoyer({ rules: garde.map(propre) }, null);
+	}
 
 	type Effet = 'mark' | 'leave' | 'unmark';
 	let dossier = $state('');
@@ -190,7 +208,11 @@
 	async function ajouterSource() {
 		let path = dossier.trim().replace(/\/+$/, '');
 		if (!path) return;
-		if (!path.startsWith('~')) path = '~/' + path.replace(/^\/+/, '');
+		if (!path.startsWith('~/')) {
+			erreur = 'Give a folder in your home folder, like ~/Documents/Public.';
+			return;
+		}
+		await relire();
 		const source: LabelSource = { scope: 'fs:' + path, add: [], remove: [] };
 		for (const [label, e] of [
 			['private', prive],
@@ -210,8 +232,10 @@
 			nonFiable = 'leave';
 		}
 	}
-	const retirerSource = (i: number) =>
-		envoyer({ labels: sources.filter((_, j) => j !== i).map(propreSource) }, null);
+	async function retirerSource(l: LabelSource) {
+		await relire();
+		await envoyer({ labels: sources.filter((x) => x.path !== l.path).map(propreSource) }, null);
+	}
 
 	onMount(async () => {
 		await charger();
@@ -360,7 +384,7 @@
 						</p>
 					</div>
 					{#if mienne}
-						<button class="hb-btn quiet" onclick={() => retirerException(miennes.indexOf(r))}>Remove</button>
+						<button class="hb-btn quiet" onclick={() => retirerException(r)}>Remove</button>
 					{/if}
 				</div>
 			{:else}
@@ -412,7 +436,7 @@
 						</p>
 					</div>
 					{#if mienne}
-						<button class="hb-btn quiet" onclick={() => retirerSource(sources.indexOf(l))}>Remove</button>
+						<button class="hb-btn quiet" onclick={() => retirerSource(l)}>Remove</button>
 					{/if}
 				</div>
 			{/each}
