@@ -38,8 +38,11 @@ qui sont à l'écran. Une page a un identifiant (`p12`) que sa vue porte
   après un délai sans usage, réglable dans Settings › Web pages (1 h, 12 h
   par défaut, un jour, une semaine, jamais). Elle reste connectée jusque-là
   si « Stay signed in until a page is archived » est coché (par défaut).
-- **Fermée** (× ou archivée) : dans Closed pages (50 par hub), d'où un clic
-  la rouvre. « Clear » les oublie.
+- **Fermée** (×, Ctrl+W, `window.close()` de la page, ou archivée) : dans
+  Closed pages (50 par hub), d'où un clic la rouvre. « Clear » les oublie.
+  C'est le shell qui la ferme dans la liste du cœur quand il ferme sa vue
+  (`web_page_close`, qui répond pareil pour une page déjà fermée) ; une
+  page dont le processus meurt reste dans la liste, endormie.
 
 Après un redémarrage, les pages reviennent endormies (sans vue) : un clic
 les réveille, et la dernière utilisée se réveille seule à l'arrivée dans
@@ -59,8 +62,13 @@ cookies et stockage des sites entre deux démarrages (écrits à l'arrêt
 propre du shell). Ce qu'on garde : les domaines des apps Web, les sites
 (domaines enregistrables) affichés par une page gardée, et par une page
 ouverte si « Stay signed in » est coché. Le reste est oublié quand une page
-ou une visite se ferme (les sites qu'elle a contactés), et **au démarrage**
-(tout site que rien ne garde, `forget_unkept`). Sans `--web-data`, tout
+ou une visite se ferme (les sites qu'elle a contactés et ceux que la page
+gardait), et **au démarrage** ou quand on ferme une page endormie (action
+`web_sweep` : tout site que rien ne garde et qu'aucune page ou visite à
+l'écran n'a contacté). Si le cœur ne répond pas, rien n'est oublié. Les
+sites d'une page sont ceux que son cadre principal a affichés (le shell les
+suit, étapes de connexion comprises ; 16 au plus, l'actuel n'est jamais
+évincé). Sans `--web-data`, tout
 reste en mémoire et disparaît à l'arrêt, comme avant.
 
 ## Le mode focus

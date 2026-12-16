@@ -78,6 +78,9 @@ pub struct WebPage {
     pub loading: bool,
     /// Its id in the core's list of pages (`web_pages`), if it has one.
     pub page: Option<String>,
+    /// The sites (registrable domains) its main frame has shown, sign-in
+    /// hops included: the core keeps their cookies with the page.
+    pub sites: std::collections::BTreeSet<String>,
     /// The hosts contacted (pages and resources): forgotten on close.
     seen: std::collections::BTreeSet<String>,
 }
@@ -97,7 +100,7 @@ impl WebPage {
             "pending_url": self.pending, "pending_host": pending_host,
             "title": self.title.as_deref().map(plain),
             "can_go_back": self.can_go_back, "can_go_forward": self.can_go_forward,
-            "loading": self.loading, "page": self.page,
+            "loading": self.loading, "page": self.page, "sites": self.sites,
         })
     }
 }
@@ -155,6 +158,8 @@ pub struct ContentBox {
 /// Ce que le moteur doit faire de ses WebViews.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ViewCommand {
+    /// Forget the Web sites nothing keeps any more (see `web_sweep`).
+    SweepSites,
     /// Créer la WebView de cette app (cachée tant qu'elle n'est pas au
     /// premier plan). Une app qui sait flotter a son propre tampon.
     Open(Box<AppView>),
@@ -333,6 +338,9 @@ struct ViewsState {
     /// La dernière visite fermée et les hôtes qu'elle a contactés, le temps
     /// que le moteur les oublie.
     closed: Vec<(u64, std::collections::BTreeSet<String>)>,
+    /// The Web pages just closed and their id in the core's list, until
+    /// the engine tells the core (`take_closed_page`).
+    closed_pages: Vec<(u64, Option<String>)>,
     /// A part of the app zone where the home page is drawn over the app
     /// (the Web tab's sidebar, back over the page in focus mode), CSS
     /// pixels of the home page. Clicks there go to the home page.
@@ -692,6 +700,45 @@ impl Views {
     }
 
     /// La visite fermée `id` est oubliée : on ne garde pas sa trace.
+    /// The core id of the Web page `id` that was just closed, once: the
+    /// engine closes it in the core's list too (Ctrl+W, `window.close()`).
+    pub fn take_closed_page(&self, id: u64) -> Option<String> {
+        let mut s = self.state.lock().expect("verrou des vues");
+        let i = s.closed_pages.iter().position(|(v, _)| *v == id)?;
+        s.closed_pages.remove(i).1
+    }
+
+    /// Closes a view whose content process died. A Web page stays in the
+    /// core's list (asleep): only its view goes.
+    pub fn close_dead(&self, id: u64) -> bool {
+        let closed = self.close(id);
+        let mut s = self.state.lock().expect("verrou des vues");
+        for (v, page) in s.closed_pages.iter_mut() {
+            if *v == id {
+                *page = None;
+            }
+        }
+        closed
+    }
+
+    /// The hosts the open Web pages and the visit have contacted: a sweep
+    /// must not sign them out under the user.
+    pub fn live_seen(&self) -> Vec<String> {
+        self.read(|s| {
+            s.open
+                .iter()
+                .filter_map(|v| v.web.as_ref())
+                .flat_map(|p| p.seen.iter().chain(&p.sites).cloned())
+                .chain(s.visit.iter().flat_map(|v| v.seen.iter().cloned()))
+                .collect()
+        })
+    }
+
+    /// Asks the engine to forget the Web sites nothing keeps any more.
+    pub fn request_sweep(&self) {
+        self.change(|s| s.commands.push_back(ViewCommand::SweepSites));
+    }
+
     pub fn forgotten(&self, id: u64) {
         let mut s = self.state.lock().expect("verrou des vues");
         s.closed.retain(|(i, _)| *i != id);
@@ -886,6 +933,7 @@ impl Views {
             match view.web {
                 // A Web page: its box is forgotten, like a visit's.
                 Some(page) => {
+                    s.closed_pages.push((id, page.page.clone()));
                     s.closed.push((id, page.seen));
                     s.commands.push_back(ViewCommand::CloseVisit { id });
                 }
@@ -997,6 +1045,13 @@ impl Views {
             .and_then(|v| v.web.as_mut())
         {
             f(page);
+            // Each address its main frame shows adds its site.
+            if let Some(site) = hubio_manifest::web::visit_host(&page.url)
+                .and_then(|h| hubio_manifest::web::site_of(&h))
+                && page.sites.len() < 32
+            {
+                page.sites.insert(site);
+            }
         }
     }
 

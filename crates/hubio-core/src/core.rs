@@ -1805,13 +1805,18 @@ impl Core {
                 url,
                 title,
                 kept,
-            } => Response::ok(self.web_page_save(
-                id.as_deref(),
-                hub.as_deref(),
-                &url,
-                title.as_deref(),
-                kept,
-            )?),
+                sites,
+            } => {
+                anyhow::ensure!(sites.len() <= 64, "too many sites");
+                Response::ok(self.web_page_save(
+                    id.as_deref(),
+                    hub.as_deref(),
+                    &url,
+                    title.as_deref(),
+                    kept,
+                    &sites,
+                )?)
+            }
             Request::WebPageClose { id } => Response::ok(self.web_page_close(&id)?),
             Request::WebPageReopen { id } => Response::ok(self.web_page_reopen(&id)?),
             Request::WebPagesClearClosed { hub } => {
@@ -1821,7 +1826,7 @@ impl Core {
                 archive_after_hours,
                 keep_signed_in,
             } => Response::ok(self.set_web_page_settings(archive_after_hours, keep_signed_in)?),
-            Request::WebKeptSites => Response::ok(self.web_kept_sites()),
+            Request::WebKeptSites => Response::ok(self.web_kept_sites()?),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
             Request::WidgetAction { app, action } => {
                 Response::ok(self.widget_action(&app, &action)?)

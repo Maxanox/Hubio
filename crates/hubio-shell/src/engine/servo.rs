@@ -589,7 +589,14 @@ impl State {
                     // instant plus tard (ForgetVisit).
                     self.apps.borrow_mut().retain(|(i, _)| *i != id);
                     self.visible.borrow_mut().retain(|i| *i != id);
-                    self.forget(&views.closed_seen(id));
+                    let mut seen = views.closed_seen(id);
+                    // A page of a hub's Web tab: closed in the core's list
+                    // too (whoever closed it: the sidebar, Ctrl+W, the page
+                    // itself), and the sites it kept are forgotten with it.
+                    if let Some(page) = views.take_closed_page(id) {
+                        seen.extend(self.bridge.close_web_page(&page));
+                    }
+                    self.forget(&seen);
                     let later = Arc::clone(&views);
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(800));
@@ -645,10 +652,11 @@ impl State {
                             eprintln!(
                                 "hubio-shell: the app of view {id} stopped responding, closed"
                             );
-                            views.close(id);
+                            views.close_dead(id);
                         }
                     }
                 }
+                ViewCommand::SweepSites => self.sweep_sites(),
                 ViewCommand::ForgetVisit { id } => {
                     self.forget(&views.closed_seen(id));
                     views.forgotten(id);
@@ -777,7 +785,16 @@ impl State {
             .iter()
             .map(|site| site.name())
             .collect();
-        let forget = sites_to_forget(&stored, seen, &self.bridge.sites_kept_on_close());
+        // Without an answer from the core, nothing is forgotten (rather
+        // than signing out of kept pages and Web apps); the next sweep will.
+        let kept = match self.bridge.sites_kept() {
+            Ok(kept) => kept,
+            Err(e) => {
+                eprintln!("hubio-shell: kept sites unreadable, nothing forgotten: {e}");
+                return;
+            }
+        };
+        let forget = sites_to_forget(&stored, seen, &kept);
         let sites: Vec<&str> = forget.iter().map(String::as_str).collect();
         if !sites.is_empty() {
             manager.clear_site_data(&sites, StorageType::all());
@@ -795,18 +812,29 @@ impl State {
 
     /// At start, with `--web-data`: forgets the sites kept from the last
     /// run that nothing keeps any more (pages closed or archived since, a
-    /// visit cut short by a crash). Nothing if the core does not answer.
+    /// visit cut short by a crash).
     fn forget_unkept(&self) {
-        if self.bridge.web_data().is_none() {
-            return;
+        if self.bridge.web_data().is_some() {
+            self.sweep_sites();
         }
-        let kept = match self.bridge.sites_kept() {
+    }
+
+    /// Forgets every Web site the engine holds data for that nothing keeps:
+    /// not a Web app's, not a kept page's (or an open one's, signed in),
+    /// not contacted by a page or visit on screen. Nothing if the core does
+    /// not answer. At start, and when the home page closes a page that had
+    /// no view (`web_sweep`).
+    fn sweep_sites(&self) {
+        let mut kept = match self.bridge.sites_kept() {
             Ok(kept) => kept,
             Err(e) => {
-                eprintln!("hubio-shell: kept sites unreadable, nothing forgotten at start: {e}");
+                eprintln!("hubio-shell: kept sites unreadable, nothing swept: {e}");
                 return;
             }
         };
+        if let Some(views) = &self.views {
+            kept.extend(views.live_seen());
+        }
         let manager = self.servo.site_data_manager();
         let stored: Vec<String> = manager
             .site_data(StorageType::all())
@@ -819,7 +847,7 @@ impl State {
             manager.clear_site_data(&sites, StorageType::all());
         }
         eprintln!(
-            "hubio-shell: web data: {} site(s) kept, {} forgotten at start",
+            "hubio-shell: web data: {} site(s) kept, {} forgotten",
             stored.len() - sites.len(),
             sites.len()
         );

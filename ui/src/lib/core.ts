@@ -694,6 +694,8 @@ export interface WebPageRecord {
   closed_ms: number | null;
   /** Closed by the archive delay, not by the user. */
   archived: boolean;
+  /** The sites whose sign-ins it keeps. */
+  sites: string[];
 }
 
 export interface WebPageList {
@@ -952,7 +954,7 @@ export const core = {
   /** The pages of a hub's Web tab (`""`: pages without a hub). */
   webPages: (hub?: string) => call<WebPageList>("web_pages", hub === undefined ? {} : { hub }),
   /** Adds a page (no `id`) or updates one; counts as a use. */
-  webPageSave: (p: { id?: string; hub?: string; url: string; title?: string; kept?: boolean }) =>
+  webPageSave: (p: { id?: string; hub?: string; url: string; title?: string; kept?: boolean; sites?: string[] }) =>
     call<WebPageRecord>("web_page_save", p),
   webPageClose: (id: string) => call<WebPageRecord>("web_page_close", { id }),
   webPageReopen: (id: string) => call<WebPageRecord>("web_page_reopen", { id }),

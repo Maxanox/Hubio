@@ -51,6 +51,8 @@ export interface WebPageInfo {
 	loading: boolean;
 	/** Its id in the core's list of pages (`core.webPages`), if it has one. */
 	page?: string | null;
+	/** The sites its main frame has shown (sign-in hops included). */
+	sites?: string[];
 }
 
 /** Le cadre d'une app qui flotte : l'accueil y dessine la barre de titre
@@ -217,6 +219,9 @@ export const shell = {
 					(page ? '&page=' + encodeURIComponent(page) : '')
 			)
 		).result.view,
+	/** Forget the Web sites nothing keeps any more (after closing pages
+	 *  that had no view). */
+	webSweep: () => call('web_sweep'),
 	/** Loads another address in the Web page `id`. */
 	pageLoad: (id: number, url: string) => call('page_load', undefined, `?id=${id}&url=${encodeURIComponent(url)}`),
 	pageNav: (id: number, action: 'back' | 'forward' | 'reload') => call('page_nav', undefined, `?id=${id}&do=${action}`),

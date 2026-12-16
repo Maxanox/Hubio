@@ -903,8 +903,12 @@ pub enum Request {
         title: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<bool>,
+        /// The sites its main frame showed (from the shell).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sites: Vec<String>,
     },
-    /// Closes a page: it goes to its hub's closed pages.
+    /// Closes a page: it goes to its hub's closed pages (closing a closed
+    /// page answers the same).
     WebPageClose {
         id: String,
     },

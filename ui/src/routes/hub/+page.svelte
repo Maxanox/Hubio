@@ -409,14 +409,18 @@
 	const webPages = $derived(windows.filter((w) => w.app_id === WEB_PAGE_APP && w.hub === id));
 	/** This hub's pages as the core remembers them (kept and open, some
 	 *  asleep after a restart), read again when the tab changes. */
-	let webCount = $state(0);
+	let webCount = $state<number | null>(null);
 	$effect(() => {
 		const hubId = id;
 		void tab.kind;
-		core.webPages(hubId).then(
-			(l) => (webCount = l.open.length),
-			() => {}
-		);
+		const read = () =>
+			core.webPages(hubId).then(
+				(l) => (webCount = l.open.length),
+				() => (webCount = null)
+			);
+		read();
+		const t = setInterval(read, 5000);
+		return () => clearInterval(t);
 	});
 	/** Where the Web tab draws its page (HubWeb's stage). */
 	let webStage: HTMLElement | undefined = $state();
@@ -488,7 +492,7 @@
 	$effect(() => {
 		const h = hub;
 		if (!h) return;
-		const nw = Math.max(webPages.length, webCount);
+		const nw = webCount ?? webPages.length;
 		const tabs: BreadcrumbTab[] = [
 			{ key: 'overview', label: 'Overview', icon: 'overview' },
 			{ key: 'web', label: 'Web', icon: 'web', detail: nw ? `${nw} page${nw > 1 ? 's' : ''}` : undefined }

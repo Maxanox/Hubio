@@ -63,12 +63,17 @@
 
 	type Row = { key: string; record?: WebPageRecord; view?: WindowInfo };
 	const rows: Row[] = $derived.by(() => {
-		const known = new Set(records.map((r) => r.id));
+		const used = new Set<number>();
 		const list: Row[] = [...records]
 			.sort((a, b) => Number(b.kept) - Number(a.kept))
-			.map((r) => ({ key: r.id, record: r, view: views.find((w) => w.web?.page === r.id) }));
-		// A view the core does not know (it did not answer): shown all the same.
-		for (const w of views) if (!w.web?.page || !known.has(w.web.page)) list.push({ key: 'v' + w.id, view: w });
+			.map((r) => {
+				const view = views.find((w) => w.web?.page === r.id);
+				if (view) used.add(view.id);
+				return { key: r.id, record: r, view };
+			});
+		// A view the core does not know (it did not answer), or a second view
+		// of the same page: shown all the same, so that it can be closed.
+		for (const w of views) if (!used.has(w.id)) list.push({ key: 'v' + w.id, view: w });
 		return list;
 	});
 	const kept = $derived(rows.filter((r) => r.record?.kept));
@@ -124,6 +129,16 @@
 	 *  core; the page on screen counts as used every few minutes, so it is
 	 *  never archived while one reads it. */
 	const saving = new Set<string>();
+	/** Addresses the core refused (http, an IP…): not sent again. */
+	const refused = new Map<string, string>();
+	function save(id: string, p: { url: string; title?: string; sites?: string[]; kept?: boolean }) {
+		if (saving.has(id)) return Promise.resolve();
+		saving.add(id);
+		return core
+			.webPageSave({ id, ...p })
+			.then(replace)
+			.finally(() => saving.delete(id));
+	}
 	function syncRecords() {
 		const now = Date.now();
 		for (const r of records) {
@@ -131,16 +146,20 @@
 			const url = w?.web?.url;
 			if (!w || !url || saving.has(r.id)) continue;
 			const title = w.web?.title ?? '';
-			const moved = url !== r.url || (title !== '' && title !== r.title);
+			const sites = (w.web?.sites ?? []).filter((x) => !r.sites?.includes(x));
+			const fresh = refused.get(r.id) !== url;
+			const moved = fresh && (url !== r.url || (title !== '' && title !== r.title) || sites.length > 0);
 			const used = w.id === current?.id && now - r.used_ms > 5 * 60_000;
-			if (!moved && !used) continue;
-			// Only https pages are remembered: an http one keeps the last address.
-			if (!url.startsWith('https://')) continue;
-			saving.add(r.id);
-			core
-				.webPageSave({ id: r.id, url, title: title || undefined })
-				.then(replace, () => {})
-				.finally(() => saving.delete(r.id));
+			if (moved) {
+				save(r.id, { url, title: title || undefined, sites: w.web?.sites }).catch(() => {
+					// Only https pages on a domain name are remembered: this one
+					// keeps its last address, and still counts as used.
+					refused.set(r.id, url);
+					if (used) save(r.id, { url: r.url }).catch(() => {});
+				});
+			} else if (used) {
+				save(r.id, { url: r.url }).catch(() => {});
+			}
 		}
 	}
 
@@ -271,10 +290,13 @@
 		sidebarLeave();
 	}
 
+	/** A page being opened (Enter twice, a double click): only one view. */
+	let opening = false;
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		const t = text.trim();
-		if (!t) return;
+		if (!t || opening) return;
+		opening = true;
 		const url = adresseWeb(t) ?? urlRecherche(engine, t);
 		try {
 			if (editing && current) {
@@ -295,18 +317,28 @@
 			await refresh();
 		} catch (err) {
 			error = (err as Error).message;
+		} finally {
+			opening = false;
 		}
 	}
 
 	/** Opens a page that has no view (asleep after a restart, or reopened). */
 	async function wake(r: WebPageRecord) {
+		if (opening) return;
+		opening = true;
 		try {
-			const id = await shell.pageOpen(r.url, hubId, r.id);
+			// Woken elsewhere meanwhile (another mount): that view, not a second.
+			await refresh();
+			const there = views.find((w) => w.web?.page === r.id);
+			const id = there ? there.id : await shell.pageOpen(r.url, hubId, r.id);
+			if (there) await shell.focus(id).catch(() => {});
 			lastPage[hubId] = id;
-			core.webPageSave({ id: r.id, url: r.url }).then(replace, () => {});
+			save(r.id, { url: r.url }).catch(() => {});
 			await refresh();
 		} catch (err) {
 			error = (err as Error).message;
+		} finally {
+			opening = false;
 		}
 	}
 
@@ -326,22 +358,26 @@
 		const isCurrent = !!row.view && row.view.id === current?.id;
 		const next = isCurrent ? (rows[i + 1] ?? rows[i - 1]) : undefined;
 		if (row.record) {
-			try {
-				const r = await core.webPageClose(row.record.id);
-				changes++;
-				records = records.filter((x) => x.id !== r.id);
-				closed = [r, ...closed];
-			} catch {
-				// Not remembered: closed all the same.
-			}
+			// Shown closed at once; the core is told by the shell when it
+			// closes the view (Ctrl+W too), or here for a page asleep.
+			changes++;
+			const r = { ...row.record, closed_ms: Date.now(), archived: false };
+			records = records.filter((x) => x.id !== r.id);
+			closed = [r, ...closed];
 		}
 		if (row.view) await shell.close(row.view.id).catch(() => {});
+		else if (row.record) {
+			await core.webPageClose(row.record.id).catch(() => {});
+			// Its sites lose their sign-ins, unless something else keeps them.
+			shell.webSweep().catch(() => {});
+		}
 		if (next) await choose(next);
 		else if (isCurrent) {
 			delete lastPage[hubId];
 			openField(false);
 		}
 		refresh();
+		setTimeout(loadRecords, 600);
 	}
 
 	/** Keep the page on screen in the hub (or stop keeping it). */
@@ -349,7 +385,8 @@
 		const r = currentRow?.record;
 		if (!r) return;
 		try {
-			replace(await core.webPageSave({ id: r.id, url: r.url, kept: !r.kept }));
+			const url = current?.web?.url;
+			replace(await core.webPageSave({ id: r.id, url: url?.startsWith('https://') ? url : r.url, kept: !r.kept }));
 		} catch (err) {
 			error = (err as Error).message;
 		}

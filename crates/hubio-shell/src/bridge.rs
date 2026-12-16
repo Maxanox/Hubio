@@ -431,20 +431,34 @@ impl Bridge {
         })
     }
 
+    /// Closes the page `page` in the core's list (it may be closed there
+    /// already) and gives the sites it kept, to forget with it.
+    pub fn close_web_page(&self, page: &str) -> Vec<String> {
+        let Role::Home { core, .. } = &self.role else {
+            return Vec::new();
+        };
+        match core_value(
+            core,
+            json!({ "method": "web_page_close", "params": { "id": page } }),
+        ) {
+            Ok(record) => record["sites"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect(),
+            Err(e) => {
+                eprintln!("hubio-shell: page {page} not closed in the core: {e}");
+                Vec::new()
+            }
+        }
+    }
+
     /// The sites whose cookies survive a closed visit or page: those of
     /// the Web apps ([`Self::kept_web_domains`]) and those the hubs' Web
     /// pages keep (kept pages, and open ones until archived if the user
-    /// keeps them signed in). Only the Web apps' if the core does not answer
-    /// about the pages; nothing if it does not answer at all.
-    pub fn sites_kept_on_close(&self) -> Vec<String> {
-        self.sites_kept().unwrap_or_else(|e| {
-            eprintln!("hubio-shell: kept page sites unreadable: {e}");
-            self.kept_web_domains()
-        })
-    }
-
-    /// [`Self::sites_kept_on_close`], or an error if the core does not
-    /// answer (then nothing must be swept).
+    /// keeps them signed in). An error if the core does not answer: then
+    /// nothing must be forgotten.
     pub fn sites_kept(&self) -> anyhow::Result<Vec<String>> {
         let Role::Home { core, .. } = &self.role else {
             anyhow::bail!("not the home bridge");
@@ -937,6 +951,12 @@ impl Bridge {
                         "only https:// pages on a domain name can be opened",
                     ),
                 }
+            }
+            // The home page closed pages that had no view: forget the sites
+            // nothing keeps any more.
+            "web_sweep" => {
+                views.request_sweep();
+                ok()
             }
             "page_load" => {
                 let (Some(page), Some(url)) = (window_id(), query_param(query, "url")) else {

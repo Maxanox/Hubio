@@ -155,7 +155,7 @@ fn page_json(p: &WebPageRecord) -> Value {
     json!({
         "id": p.id, "hub": p.hub, "url": p.url, "title": p.title, "kept": p.kept,
         "used_ms": p.used_ms, "opened_ms": p.opened_ms,
-        "closed_ms": p.closed_ms, "archived": p.archived,
+        "closed_ms": p.closed_ms, "archived": p.archived, "sites": p.sites,
     })
 }
 
@@ -218,7 +218,8 @@ impl Core {
     }
 
     /// Adds a page to `hub` (no `id`) or updates one: its address, title,
-    /// whether it is kept. Each call counts as a use (the archive delay
+    /// whether it is kept, the sites its main frame showed (`sites`, from
+    /// the shell; only registrable domains are taken). Each call counts as a use (the archive delay
     /// starts again). The site of `url` joins the page's sites.
     pub fn web_page_save(
         &mut self,
@@ -227,6 +228,7 @@ impl Core {
         url: &str,
         title: Option<&str>,
         kept: Option<bool>,
+        sites: &[String],
     ) -> anyhow::Result<Value> {
         check_text("address", url, MAX_URL)?;
         let host = hubio_manifest::web::visit_host(url)
@@ -274,11 +276,21 @@ impl Core {
             page.kept = kept;
         }
         page.used_ms = now;
-        if !page.sites.contains(&site) {
-            if page.sites.len() >= MAX_SITES {
-                page.sites.remove(0);
+        // The sites its main frame showed (the shell's list: sign-in hops
+        // too), then the current one, which is never evicted.
+        let others = sites
+            .iter()
+            .map(|s| s.trim_end_matches('.').to_ascii_lowercase())
+            .filter(|s| hubio_manifest::web::site_of(s).as_deref() == Some(s.as_str()));
+        for s in others.chain(std::iter::once(site.clone())) {
+            if page.sites.contains(&s) {
+                continue;
             }
-            page.sites.push(site);
+            if page.sites.len() >= MAX_SITES {
+                let old = page.sites.iter().position(|x| *x != site).unwrap_or(0);
+                page.sites.remove(old);
+            }
+            page.sites.push(s);
         }
         let result = page_json(page);
         self.save_web_pages()?;
@@ -290,12 +302,17 @@ impl Core {
     /// lose their cookies when the shell closes its view, unless another
     /// page keeps them.
     pub fn web_page_close(&mut self, id: &str) -> anyhow::Result<Value> {
-        let index = self
-            .web_pages
-            .open
-            .iter()
-            .position(|p| p.id == id)
-            .ok_or_else(|| anyhow::anyhow!("no open page {id}"))?;
+        let Some(index) = self.web_pages.open.iter().position(|p| p.id == id) else {
+            // Closed already (by the sidebar before the shell, or archived):
+            // the same answer, so that the shell forgets its sites.
+            return self
+                .web_pages
+                .closed
+                .iter()
+                .find(|p| p.id == id)
+                .map(page_json)
+                .ok_or_else(|| anyhow::anyhow!("no page {id}"));
+        };
         let mut page = self.web_pages.open.remove(index);
         page.closed_ms = Some(now_ms());
         page.archived = false;
@@ -356,8 +373,12 @@ impl Core {
     }
 
     /// The sites whose cookies the shell must not forget for the pages.
-    pub fn web_kept_sites(&self) -> Value {
-        json!(self.web_pages.kept_sites())
+    /// Archives the stale pages first: an archived page keeps nothing.
+    pub fn web_kept_sites(&mut self) -> anyhow::Result<Value> {
+        if self.web_pages.archive_stale(now_ms()) {
+            self.save_web_pages()?;
+        }
+        Ok(json!(self.web_pages.kept_sites()))
     }
 
     /// A deleted hub takes its pages with it.
@@ -417,6 +438,13 @@ mod tests {
         );
         let sites = ok(&mut core, json!({"method": "web_kept_sites"}));
         assert_eq!(sites, json!(["example.com", "lisboacard.org"]));
+        // The shell's sign-in hops; not a host, not a public suffix.
+        ok(
+            &mut core,
+            json!({"method": "web_page_save", "params": {"id": id, "url": "https://accounts.example.com/login", "sites": ["sso.net", "www.sso.org", "com"]}}),
+        );
+        let sites = ok(&mut core, json!({"method": "web_kept_sites"}));
+        assert_eq!(sites, json!(["example.com", "lisboacard.org", "sso.net"]));
         let list = ok(
             &mut core,
             json!({"method": "web_pages", "params": {"hub": hub}}),
