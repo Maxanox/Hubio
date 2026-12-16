@@ -395,7 +395,10 @@
 					{#if filtered}
 						<label class="search">
 							<SearchIcon class="size-3.5" color={ink.faint} data-n="trail-search" />
-							<input bind:this={field} bind:value={q} placeholder="Find…" aria-label="Filter" autocomplete="off" spellcheck="false" />
+							<span class="field">
+								<input bind:this={field} bind:value={q} aria-label="Filter" autocomplete="off" spellcheck="false" />
+								{#if !q}<span class="placeholder" aria-hidden="true">Find…</span>{/if}
+							</span>
 						</label>
 					{/if}
 					{#if levels[shown.i]?.kind === 'hub' && !q}<div class="title">Hubs</div>{/if}
@@ -479,6 +482,23 @@
 		margin-bottom: 0.25rem;
 		border-radius: 0.5625rem;
 		background: var(--hb-surface);
+	}
+	/* The placeholder is drawn by the page (see GoAnywhere.svelte). */
+	.field {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		display: flex;
+	}
+	.placeholder {
+		position: absolute;
+		left: 0;
+		top: 50%;
+		transform: translateY(-50%);
+		color: var(--hb-text-3);
+		font-size: var(--hb-text-sm);
+		pointer-events: none;
+		white-space: nowrap;
 	}
 	.search input {
 		flex: 1;
