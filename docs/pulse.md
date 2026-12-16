@@ -116,7 +116,9 @@ pulse.clear().catch(() => {});
 - La pile : ce qui est en cours sans être montré, à droite de la pastille
   (100/55/28 %, puis « +N ») ; elle s'éventaille au survol, un clic met
   l'activité au centre et ce choix tient jusqu'à sa fin.
-- Dépliage : 600 ms de repos hors bouton (un trait se remplit) ou un clic ;
+- Dépliage : 600 ms de repos hors bouton (un trait se remplit) ou un clic,
+  au repos aussi (la vue dit alors ce qui vient de se passer) ; un
+  tremblement de moins de 8 px ne remet pas le compte à zéro ;
   250 ms de grâce en sortant ; Échap ferme. La vue ouverte : questions,
   threads au travail, activités, « Earlier » (5 derniers, avec Undo),
   recherche, bouton Calm. Répondre dans la vue ne la ferme pas.
