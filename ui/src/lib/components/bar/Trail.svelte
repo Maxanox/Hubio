@@ -27,6 +27,7 @@
 	import GoAnywhere from './GoAnywhere.svelte';
 	import TabMenu from './TabMenu.svelte';
 	import { drag } from '#lib/drag.svelte.js';
+	import { actionDe, enregistrement } from '#lib/raccourcis.svelte.js';
 	import { PLACES, TOOLS } from './places.js';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -255,6 +256,12 @@
 	}
 
 	function keydown(e: KeyboardEvent) {
+		// Outside the shell (which takes the key first): the hub's tab menu.
+		if (!enregistrement.actif && actionDe(e) === 'add_tab') {
+			e.preventDefault();
+			addTab();
+			return;
+		}
 		if (session.modal || session.modalReglages) return;
 		if (breadcrumb.menu !== null && breadcrumb.menu >= 0) {
 			// The tab menu has its own keys (TabMenu.svelte).
@@ -303,8 +310,17 @@
 	}
 
 	// The "Go anywhere" shortcut (Ctrl+Shift+Space, Super alone) comes through the shell.
+	/** The "Go to or add a tab" shortcut (Ctrl+Shift+A): only in a hub. */
+	async function addTab() {
+		if (!(route === '/hub' && breadcrumb.hub && breadcrumb.hub.id === id)) return;
+		if (session.modal) session.fermerModal();
+		if (session.modalReglages) session.fermerReglages();
+		await tick();
+		breadcrumb.openTabMenu();
+	}
 	$effect(() => {
-		const w = window as unknown as { __hubioAnywhere?: () => void };
+		const w = window as unknown as { __hubioAnywhere?: () => void; __hubioAddTab?: () => void };
+		w.__hubioAddTab = addTab;
 		w.__hubioAnywhere = async () => {
 			if (session.modal) session.fermerModal();
 			if (session.modalReglages) session.fermerReglages();
@@ -313,10 +329,11 @@
 		};
 		return () => {
 			delete w.__hubioAnywhere;
+			delete w.__hubioAddTab;
 		};
 	});
 
-	// Ctrl+T in a hub: the tab menu, "Go to or add a tab".
+	// Ctrl+Shift+A in a hub: the tab menu, "Go to or add a tab".
 	let asked = breadcrumb.tabMenuAsked;
 	$effect(() => {
 		const n = breadcrumb.tabMenuAsked;

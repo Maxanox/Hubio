@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The tab menu of a hub, "Go to or add a tab" (docs/barre.md): what
-	// grows from the tab segment of the breadcrumb, and what Ctrl+T opens in
-	// a hub. One field, one list:
+	// grows from the tab segment of the breadcrumb, and what Ctrl+Shift+A
+	// (action `add_tab` of Settings › Shortcuts) opens in a hub. One field, one list:
 	// - nothing typed: the hub's tabs, then "Add a tab" (a new Web page, what
 	//   might belong here), then "Arrange the overview";
 	// - typed: the hub's tabs that match ("Go"), then what the OS catalog
@@ -14,6 +14,7 @@
 	import { core, type OsItem } from '#lib';
 	import { breadcrumb, type BreadcrumbHub, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import { session } from '#lib/session.svelte.js';
+	import { touche } from '#lib/raccourcis.svelte.js';
 	import type { HubMember } from '#lib/hubs.js';
 	import { adresseWeb, urlRecherche, MOTEURS, type Moteur } from '#lib/components/modal/recherche.js';
 	import { newTab } from '#lib/components/hub/HubWeb.svelte';
@@ -21,7 +22,7 @@
 	import MenuList, { type MenuRow } from './MenuList.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import LayersIcon from '@lucide/svelte/icons/layers';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import Table2Icon from '@lucide/svelte/icons/table-2';
@@ -36,7 +37,7 @@
 
 	const TAB_ICONS: Record<BreadcrumbTab['icon'], typeof LayersIcon> = {
 		overview: LayersIcon,
-		note: StickyNoteIcon,
+		note: FileTextIcon,
 		file: FolderIcon,
 		app: AppWindowIcon,
 		threads: MessagesSquareIcon,
@@ -66,7 +67,7 @@
 		return { kind: c.kind as HubMember['kind'], target: c.ref.slice(c.kind.length + 1) };
 	}
 	function iconOf(c: OsItem): typeof LayersIcon {
-		if (c.kind === 'note') return StickyNoteIcon;
+		if (c.kind === 'note') return FileTextIcon;
 		if (c.kind === 'app') return AppWindowIcon;
 		if (c.kind === 'agent') return BotIcon;
 		const name = c.ref.split('/').pop() ?? '';
@@ -262,7 +263,7 @@
 	function keydown(e: KeyboardEvent) {
 		// Closing (it shrinks for 180 ms), or Hubio or Settings on top.
 		if (breadcrumb.menu === null || session.modal || session.modalReglages) return;
-		// Typed before the field took the keyboard (Ctrl+T, then at once).
+		// Typed before the field took the keyboard (the shortcut, then at once).
 		if (field && document.activeElement !== field && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
 			e.preventDefault();
 			q += e.key;
@@ -294,7 +295,7 @@
 			<input bind:this={field} bind:value={q} aria-label="Go to or add a tab" autocomplete="off" spellcheck="false" />
 			{#if !q}<span class="placeholder" aria-hidden="true">Go to or add a tab…</span>{/if}
 		</span>
-		<span class="hb-kbd">Ctrl T</span>
+		<span class="hb-kbd">{touche('add_tab') || 'Ctrl Shift A'}</span>
 	</label>
 	<MenuList {rows} {highlighted} onchoose={(r) => choose(r)} onhover={(k) => (highlighted = k)} />
 	{#if error}<p class="error">{error}</p>{/if}

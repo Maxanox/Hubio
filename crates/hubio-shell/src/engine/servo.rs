@@ -1220,6 +1220,7 @@ impl State {
                 ShortcutAction::Float => views.toggle_float(),
                 ShortcutAction::Anywhere => self.ask("anywhere"),
                 ShortcutAction::WebSidebar => {}
+                ShortcutAction::AddTab => self.ask("add_tab"),
             }
         }
         if suppressed.is_none() {
@@ -1239,6 +1240,8 @@ impl State {
                 "window.__hubioSettings && window.__hubioSettings()".to_string()
             } else if view == "anywhere" {
                 "window.__hubioAnywhere && window.__hubioAnywhere()".to_string()
+            } else if view == "add_tab" {
+                "window.__hubioAddTab && window.__hubioAddTab()".to_string()
             } else {
                 format!("window.__hubioAsk && window.__hubioAsk('{view}')")
             };

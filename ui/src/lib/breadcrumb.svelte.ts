@@ -76,8 +76,8 @@ class Breadcrumb {
   menu: number | null = $state(null);
   /** When a menu last closed (ms). */
   closedAt = 0;
-  /** Asks the trail to open the tab menu, field focused (Ctrl+T in a
-   *  hub): bumped by `openTabMenu`, watched by Trail.svelte. */
+  /** Asks the trail to open the tab menu, field focused (Ctrl+Shift+A
+   *  in a hub): bumped by `openTabMenu`, watched by Trail.svelte. */
   tabMenuAsked = $state(0);
   /** The app the menu hid, brought back when it closes. */
   #hiddenApp: number | null = null;
@@ -112,7 +112,7 @@ class Breadcrumb {
     return restore ? null : id;
   }
 
-  /** Opens the hub's tab menu, "Go to or add a tab" (Ctrl+T in a hub). */
+  /** Opens the hub's tab menu, "Go to or add a tab" (Ctrl+Shift+A). */
   openTabMenu() {
     this.tabMenuAsked++;
   }

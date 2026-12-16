@@ -66,7 +66,8 @@ pub fn shortcut(
         | ShortcutAction::Chat
         | ShortcutAction::Web
         | ShortcutAction::Settings
-        | ShortcutAction::Anywhere => Some(Action::Ask),
+        | ShortcutAction::Anywhere
+        | ShortcutAction::AddTab => Some(Action::Ask),
         ShortcutAction::Home => Some(Action::Home),
         ShortcutAction::NextWindow => Some(Action::NextWindow),
         ShortcutAction::CloseApp => Some(Action::CloseTop),

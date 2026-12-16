@@ -54,9 +54,10 @@ ajoute sans quitter le menu (la ligne dit « Added » sur place). Un agent n'a
 pas d'onglet : il est ajouté, le menu reste. Un refus du cœur (un fichier est
 déjà dans un autre hub) s'écrit sous la liste.
 
-**Ctrl+T** (action `web` de Settings › Shortcuts), dans un hub, ouvre ce menu
-au lieu de la recherche Web : c'est le nouvel onglet façon Dia. Hors d'un hub,
-rien ne change.
+**Ctrl+Shift+A** (action `add_tab` de Settings › Shortcuts, aussi Super+A et
+Ctrl+Alt+A) ouvre ce menu, champ prêt, dans un hub ; hors d'un hub, la touche
+ne fait rien. Ctrl+T reste la recherche Web partout (Maxence, 16 décembre
+2026).
 
 Chaque ajout se dit dans Pulse (« Added Tram notes to Lisbon trip ») avec
 **Undo**, qui le retire (action locale `do: "local"` de Pulse, gardée

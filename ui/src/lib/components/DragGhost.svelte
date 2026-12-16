@@ -4,12 +4,12 @@
 	// that takes it. Above everything, Hubio's modal included.
 	import { drag } from '#lib/drag.svelte.js';
 	import { ink } from '#lib/palette.js';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
 
-	const ICONS = { note: StickyNoteIcon, file: FileIcon, app: AppWindowIcon, view: AppWindowIcon, agent: BotIcon };
+	const ICONS = { note: FileTextIcon, file: FileIcon, app: AppWindowIcon, view: AppWindowIcon, agent: BotIcon };
 </script>
 
 {#if drag.item}

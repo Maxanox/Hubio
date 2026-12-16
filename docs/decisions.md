@@ -750,7 +750,8 @@ avant le prototype ».
     Choisi par Maxence le 16 décembre 2026 sur maquettes (piste B + glisser) :
     le menu du segment de l'onglet devient « Go to or add a tab » (aller à
     un onglet ou ajouter ce que le catalogue trouve, une adresse va dans
-    l'onglet Web), ouvert aussi par Ctrl+T dans un hub ; un résultat de
+    l'onglet Web), ouvert aussi par Ctrl+Shift+A dans un hub (Ctrl+T reste
+    la recherche Web) ; un résultat de
     recherche se glisse sur le hub. Plus de chemin à taper ; chaque ajout se
     défait depuis Pulse. Voir `docs/barre.md`.
 
