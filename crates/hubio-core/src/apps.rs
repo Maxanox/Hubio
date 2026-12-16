@@ -380,12 +380,10 @@ impl Core {
     /// droits pour l'app, et c'est lui qui agit dans l'app.
     pub(crate) fn app_rules_allow(&self, required: &[Capability]) -> anyhow::Result<()> {
         for c in required {
-            if let Some(rule) = self
-                .policy
-                .rules
-                .iter()
-                .find(|r| r.decision == Decision::Deny && r.capability.covers(c))
-            {
+            // Une règle visant un seul agent ne vaut pas pour une app.
+            if let Some(rule) = self.policy.all_rules().find(|r| {
+                r.agent.is_none() && r.decision == Decision::Deny && r.capability.covers(c)
+            }) {
                 anyhow::bail!("{c} denied by the user's rule {}", rule.capability);
             }
         }
@@ -1585,6 +1583,7 @@ mod tests {
         f.core.policy.rules.push(crate::policy::Rule {
             capability: "fs:~/Documents:write".parse().unwrap(),
             decision: Decision::Deny,
+            agent: None,
         });
         let r = app_tool(
             &mut f.core,

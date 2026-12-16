@@ -698,6 +698,22 @@ impl Core {
         e.actions.push(Action::HomeUndo { label: "Undo" });
     }
 
+    /// Hubio a posé un widget qu'il a fait sur le Home (W4, `user_widgets.rs`).
+    pub(crate) fn pulse_widget_added(&mut self, name: &str) {
+        let e = self.pulse_push(
+            "widget".into(),
+            PulseClass::Message,
+            "widget_added",
+            Source::Hubio,
+            ("hubio", "accent"),
+            vec![t("Hubio added the widget "), d(name, 40)],
+        );
+        e.open = Some(Action::Go {
+            href: "#/".into(),
+            label: "Open",
+        });
+    }
+
     /// Une installation du Store commence.
     pub(crate) fn pulse_install_started(&mut self, id: &ComponentId, name: &str) {
         self.pulse.system.insert(

@@ -88,6 +88,10 @@ pub fn default_for(capability: &Capability) -> Decision {
         || (capability.kind() == "tool" && invoke)
         || (capability.kind() == "task" && capability.action() == "delegate")
         || (capability.kind() == "app" && capability.action() == "create")
+        // Un widget fait par Hubio : des données que le cœur vérifie, sans
+        // code ni accès aux fichiers ; l'utilisateur l'enlève du Home d'un
+        // geste (W4). L'enlever pour de bon (`widget:<id>:remove`) demande.
+        || (capability.kind() == "widget" && capability.action() == "create")
         // Le Home : le réglage « Let Hubio arrange my Home » est l'accord
         // de l'utilisateur, vérifié par le cœur (module `home`), et tout
         // se défait. Une tâche non fiable demande (étiquettes, règle 2).
@@ -117,10 +121,22 @@ pub fn is_implicit(capability: &Capability) -> bool {
     capability.kind() == "task" && matches!(capability.action(), "changes" | "undo")
 }
 
+/// Une exception de l'utilisateur : la réponse pour une capability (et ce
+/// qu'elle couvre), pour tous les agents ou pour un seul (`agent`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
     pub capability: Capability,
     pub decision: Decision,
+    /// L'agent (ou l'app) que la règle vise ; absent : tous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+}
+
+impl Rule {
+    /// La règle vaut-elle pour ce composant ?
+    pub fn applies_to(&self, component: &str) -> bool {
+        self.agent.as_deref().is_none_or(|a| a == component)
+    }
 }
 
 /// Les règles de l'utilisateur. Leur ordre ne compte pas : parmi celles qui
@@ -141,6 +157,7 @@ pub struct Rule {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Policy {
+    /// Les règles de `policy.toml` (verrouillées dans l'interface).
     #[serde(default, rename = "rule")]
     pub rules: Vec<Rule>,
     #[serde(default, rename = "label")]
@@ -150,6 +167,12 @@ pub struct Policy {
     /// Settings › Safety : profil et cases réglées (module [`crate::safety`]).
     #[serde(default)]
     pub safety: Safety,
+    /// Les exceptions et sources d'étiquettes ajoutées dans Settings ›
+    /// Safety (ou par « Always » sur une carte d'accord), gardées dans
+    /// `settings.json`. Elles s'ajoutent à celles de `policy.toml` : pour
+    /// les décisions, la plus stricte gagne toujours.
+    #[serde(skip)]
+    pub exceptions: crate::safety::Exceptions,
     /// Settings › Memory : chaque souvenir demande l'accord de
     /// l'utilisateur (« ask »). Tenu par le cœur (`memory.rs`), pas écrit
     /// dans `policy.toml`.
@@ -190,6 +213,22 @@ impl Policy {
         Ok(policy)
     }
 
+    /// Toutes les règles de l'utilisateur : `policy.toml`, puis Settings ›
+    /// Safety.
+    pub fn all_rules(&self) -> impl Iterator<Item = &Rule> {
+        self.rules.iter().chain(&self.exceptions.rules)
+    }
+
+    /// Les sources d'étiquettes de l'utilisateur : `policy.toml`, puis
+    /// Settings › Safety (à portée égale, la dernière l'emporte).
+    pub fn all_labels(&self) -> Vec<LabelRule> {
+        self.labels
+            .iter()
+            .chain(&self.exceptions.labels)
+            .cloned()
+            .collect()
+    }
+
     pub fn evaluate(&self, manifest: &Manifest, requested: &Capability) -> Verdict {
         if !is_implicit(requested) && !manifest.declares(requested) {
             return Verdict {
@@ -203,14 +242,16 @@ impl Policy {
         // La plus stricte des règles qui couvrent ; à égalité, la première
         // écrite, pour que la raison affichée soit stable.
         let strictest = self
-            .rules
-            .iter()
-            .filter(|r| r.capability.covers(requested))
+            .all_rules()
+            .filter(|r| r.applies_to(manifest.id.as_str()) && r.capability.covers(requested))
             .reduce(|best, r| if r.decision > best.decision { r } else { best });
         if let Some(rule) = strictest {
             return Verdict {
                 decision: rule.decision,
-                reason: format!("user rule {}", rule.capability),
+                reason: match &rule.agent {
+                    Some(agent) => format!("user rule {} for {agent}", rule.capability),
+                    None => format!("user rule {}", rule.capability),
+                },
             };
         }
         // Settings › Memory, écriture « ask » : une règle écrite par
@@ -351,6 +392,35 @@ mod tests {
         assert_eq!(
             p.evaluate(&m, &cap("fs:~/Downloads/a.pdf:read")).decision,
             Decision::Allow
+        );
+    }
+
+    #[test]
+    fn a_rule_for_one_agent_leaves_the_others_alone() {
+        let mut p = Policy::default();
+        p.exceptions.rules.push(Rule {
+            capability: cap("fs:~/Downloads/a.pdf:move"),
+            decision: Decision::Allow,
+            agent: Some("org.example.other".into()),
+        });
+        let m = sorter();
+        assert_eq!(
+            p.evaluate(&m, &cap("fs:~/Downloads/a.pdf:move")).decision,
+            Decision::Ask
+        );
+        p.exceptions.rules[0].agent = Some("org.hubio.file-sorter".into());
+        let v = p.evaluate(&m, &cap("fs:~/Downloads/a.pdf:move"));
+        assert_eq!(v.decision, Decision::Allow);
+        assert!(v.reason.contains("for org.hubio.file-sorter"));
+        // Une règle de policy.toml plus stricte gagne toujours.
+        p.rules.push(Rule {
+            capability: cap("fs:~/Downloads:move"),
+            decision: Decision::Deny,
+            agent: None,
+        });
+        assert_eq!(
+            p.evaluate(&m, &cap("fs:~/Downloads/a.pdf:move")).decision,
+            Decision::Deny
         );
     }
 

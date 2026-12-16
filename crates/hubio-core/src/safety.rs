@@ -520,6 +520,184 @@ impl Change {
     }
 }
 
+/// Les exceptions et les sources d'étiquettes réglées dans Settings ›
+/// Safety (clé `exceptions` de `settings.json`). Elles s'ajoutent aux
+/// `[[rule]]` et `[[label]]` de `policy.toml`, que l'interface montre
+/// verrouillées.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Exceptions {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<crate::policy::Rule>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<crate::labels::LabelRule>,
+}
+
+/// Le risque d'une source dont on retire `untrusted`.
+pub const UNTRUSTED_REMOVED_RISK: &str = "Content in this folder would no longer count as untrusted: a trap there could make agents act without the usual checks.";
+
+impl Exceptions {
+    /// Vérifie ce que l'interface envoie : une source d'étiquettes vise un
+    /// dossier sous `~` (jamais `~` entier : dossier par dossier), ajoute ou
+    /// retire au moins une étiquette, jamais la même des deux côtés, et
+    /// n'apparaît qu'une fois ; une exception n'apparaît qu'une fois.
+    pub fn check(&self) -> anyhow::Result<()> {
+        let mut scopes = std::collections::BTreeSet::new();
+        for l in &self.labels {
+            l.check()?;
+            let path = l.path().unwrap_or_default().trim_end_matches('/');
+            anyhow::ensure!(
+                path != "~" && !path.split('/').any(|s| s.is_empty() || s == "."),
+                "a label source is set folder by folder (~/folder), not on the whole home folder"
+            );
+            anyhow::ensure!(
+                !l.add.is_empty() || !l.remove.is_empty(),
+                "the label source {} adds or removes nothing",
+                l.scope
+            );
+            anyhow::ensure!(
+                !l.add.iter().any(|a| l.remove.contains(a)),
+                "the label source {} adds and removes the same label",
+                l.scope
+            );
+            anyhow::ensure!(
+                scopes.insert(l.path().unwrap_or_default().trim_end_matches('/')),
+                "the folder {} has two label sources",
+                l.scope
+            );
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for r in &self.rules {
+            // Ce que le cœur redemande toujours (rattacher à un hub, ranger
+            // dans un hub pour un autre agent que Hubio, la mémoire) ne
+            // devient pas silencieux par une exception.
+            let c = &r.capability;
+            let always_asked = c.kind() == "memory"
+                || (c.kind() == "hub"
+                    && (matches!(c.action(), "attach" | "*")
+                        || (c.action() == "update"
+                            && r.agent.as_deref() != Some(crate::components::NATIVE_AGENT))));
+            anyhow::ensure!(
+                !(always_asked && r.decision == crate::policy::Decision::Allow),
+                "{} is asked each time: it can't be allowed by an exception",
+                c
+            );
+            anyhow::ensure!(
+                seen.insert((r.capability.to_string(), r.agent.clone())),
+                "the exception {} is there twice",
+                r.capability
+            );
+            if let Some(agent) = &r.agent {
+                anyhow::ensure!(
+                    !agent.trim().is_empty() && agent.len() <= 200,
+                    "invalid agent for the exception {}",
+                    r.capability
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Garde ce qui est valide (un fichier abîmé ne fait pas tout perdre)
+    /// et rend la description de ce qui a été écarté.
+    pub fn sanitize(&mut self) -> Vec<String> {
+        let mut bad = Vec::new();
+        let mut kept = Exceptions::default();
+        for l in std::mem::take(&mut self.labels) {
+            let mut next = kept.clone();
+            next.labels.push(l.clone());
+            if next.check().is_ok() {
+                kept = next;
+            } else {
+                bad.push(format!("label source {}", l.scope));
+            }
+        }
+        for r in std::mem::take(&mut self.rules) {
+            let mut next = kept.clone();
+            next.rules.push(r.clone());
+            if next.check().is_ok() {
+                kept = next;
+            } else {
+                bad.push(format!("exception {}", r.capability));
+            }
+        }
+        *self = kept;
+        bad
+    }
+
+    /// Couleur d'une source d'étiquettes : retirer `untrusted` est rouge
+    /// (toutes les cases « non fiable » s'éteignent pour ce dossier),
+    /// retirer `private` est ambre (le contenu peut partir chez le
+    /// fournisseur ou sur le réseau comme le reste).
+    pub fn label_color(rule: &crate::labels::LabelRule) -> Option<Color> {
+        use crate::labels::Label;
+        if rule.remove.contains(&Label::Untrusted) {
+            Some(Color::Red)
+        } else if rule.remove.contains(&Label::Private) {
+            Some(Color::Amber)
+        } else {
+            None
+        }
+    }
+
+    /// Les sources de `next` qui retirent `untrusted` d'un dossier où
+    /// `self` ne le retirait pas : à confirmer.
+    pub fn newly_red(&self, next: &Exceptions) -> Vec<String> {
+        let red = |e: &Exceptions| -> std::collections::BTreeSet<String> {
+            e.labels
+                .iter()
+                .filter(|l| Self::label_color(l) == Some(Color::Red))
+                .filter_map(|l| l.path().map(|p| p.trim_end_matches('/').to_owned()))
+                .collect()
+        };
+        let before = red(self);
+        red(next)
+            .into_iter()
+            .filter(|p| !before.contains(p))
+            .collect()
+    }
+}
+
+/// Ce que l'interface affiche des exceptions et des sources d'étiquettes :
+/// celles du système et de `policy.toml` verrouillées, celles de Settings ›
+/// Safety modifiables (`origin` : `system`, `policy.toml`, `settings`).
+pub fn describe_exceptions(
+    locked_rules: &[crate::policy::Rule],
+    locked_labels: &[crate::labels::LabelRule],
+    mine: &Exceptions,
+) -> serde_json::Value {
+    let rule = |r: &crate::policy::Rule, origin: &str| {
+        serde_json::json!({
+            "capability": r.capability.to_string(),
+            "decision": r.decision,
+            "agent": r.agent,
+            "origin": origin,
+        })
+    };
+    let label = |l: &crate::labels::LabelRule, origin: &str| {
+        serde_json::json!({
+            "scope": l.scope,
+            "path": l.path(),
+            "add": l.add,
+            "remove": l.remove,
+            "origin": origin,
+            "color": Exceptions::label_color(l),
+        })
+    };
+    let rules: Vec<_> = locked_rules
+        .iter()
+        .map(|r| rule(r, "policy.toml"))
+        .chain(mine.rules.iter().map(|r| rule(r, "settings")))
+        .collect();
+    let labels: Vec<_> = crate::labels::defaults()
+        .iter()
+        .map(|l| label(l, "system"))
+        .chain(locked_labels.iter().map(|l| label(l, "policy.toml")))
+        .chain(mine.labels.iter().map(|l| label(l, "settings")))
+        .collect();
+    serde_json::json!({ "rules": rules, "label_sources": labels })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

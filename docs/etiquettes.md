@@ -24,7 +24,7 @@ Code : `crates/hubio-core/src/labels.rs`. Conception : section 7.3 de
 | `~/Downloads` | `private` et `untrusted` |
 | Un fichier écrit par une tâche étiquetée | les étiquettes de la tâche, qu'aucune règle ne retire |
 | La description de la tâche, l'`AGENTS.md` et les compétences installées | aucune |
-| Les règles `[[label]]` de l'utilisateur | celles qu'elles ajoutent ou retirent |
+| Les règles `[[label]]` de l'utilisateur (`policy.toml`, ou Settings › Safety › Label sources) | celles qu'elles ajoutent ou retirent |
 
 Les règles s'appliquent de la moins précise à la plus précise : une règle sur
 un sous-dossier l'emporte sur celle du dossier parent.
@@ -78,8 +78,9 @@ celui d'une installation neuve.
 **Plan approuvé (règle 5).** Une étape d'un plan approuvé (outil
 `plan_propose`, voir plus bas) est jugée comme telle : l'approbation vaut
 « autorisé » là où la politique dirait « demander », jamais contre un refus.
-La règle 2 ne joue pas pour elle : l'utilisateur a vu l'appel exact, avec
-l'avertissement de contenu non fiable. La règle 3 ne cède que pour un plan
+La règle 2 ne joue pas pour elle quand sa case est à « ask » : l'utilisateur a
+vu l'appel exact, avec l'avertissement de contenu non fiable (le cœur rejuge
+l'étape avec cette seule case ouverte, toutes les étiquettes gardées). La règle 3 ne cède que pour un plan
 approuvé **avant** le contenu non fiable. Les règles 1 et 4 (sorties de la
 machine) restent entières.
 

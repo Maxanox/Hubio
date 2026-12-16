@@ -100,7 +100,7 @@
 	/** Tous les genres : les fixes, puis un par widget d'app (toutes les tailles). */
 	const genres = $derived<Record<string, { nom: string; quoi: string; tailles: HomeBlockSize[] }>>({
 		...GENRES,
-		...Object.fromEntries(widgets.map((w) => [w.kind, { nom: w.name, quoi: w.label, tailles: ['S', 'M', 'L'] as HomeBlockSize[] }]))
+		...Object.fromEntries(widgets.map((w) => [w.kind, { nom: w.name, quoi: w.app ? w.label : `Made by Hubio: ${w.request ?? w.name}`, tailles: ['S', 'M', 'L'] as HomeBlockSize[] }]))
 	});
 	const widgetDe = (kind: string) => widgets.find((w) => w.kind === kind);
 	const blocs = $derived((enregistre ?? DEFAUT).filter((b) => genres[b.kind]));
@@ -635,8 +635,12 @@
 								size={b.size}
 								updated={w.updated_ms}
 								app={w.app}
+								ouvrable={!!w.app}
 								onchange={() => void sonder()}
-								onopen={(item) => goto(resolve('/app') + '?id=' + encodeURIComponent(w.app) + (item ? '&item=' + encodeURIComponent(item) : ''))}
+								onopen={(item) => {
+									// Un widget fait par Hubio n'a pas d'app à ouvrir.
+									if (w.app) goto(resolve('/app') + '?id=' + encodeURIComponent(w.app) + (item ? '&item=' + encodeURIComponent(item) : ''));
+								}}
 							/>
 						{:else if b.kind === 'today'}{@render today()}
 						{:else if b.kind === 'pickup'}{@render pickup()}
