@@ -82,6 +82,40 @@ the `widget.set` calls; keep its state in `storage` (`storage:kv:readwrite`)
 if it must remember the last result. Say that the widget shows once the app
 has run.
 
+## Pulse (the live centre of the top bar)
+
+Pulse shows what is happening now, over any app: a timer counting down,
+music or a video playing, a long task with its progress. Give it to every
+app that does something over time (a timer, a player, an import, a
+build): choose it yourself and say it in one sentence ("While it runs, the
+time left shows in the top bar, with Pause and Stop."). Leave it out for an
+app that only shows or edits things.
+
+Give `app_create` a `pulse` (what it shows, in a few words, e.g.
+"Focus timer"): the right `pulse:bar:show` is added for you, and the user
+approves it with the app's other rights. Then, in the app:
+
+```js
+import { pulse } from "hubio://sdk/hubio.js";
+// Before the user approves the right these calls fail: always catch them.
+pulse.set({ title: "Focus", value: "Thesis",
+            ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] }).catch(() => {});
+pulse.onControl((control) => { /* "pause", "stop"… */ });
+pulse.done({ title: "Focus is over" }).catch(() => {});   // a short message, once
+pulse.clear().catch(() => {});                          // nothing in progress any more
+```
+
+Call `pulse.set` when the activity starts or changes (paused, next song),
+never every second: with `ends_at` (end time in ms, within 24 h) Pulse
+counts down by itself. Text only; `title` ≤ 60 characters, `value` ≤ 40,
+`caption` ≤ 80, `progress` from 0 to 1, `playing` true or false for media,
+`controls` among `play`, `pause`, `previous`, `next`, `stop`, `open` (3 at
+most). The activity goes away when the app closes. Catch the errors of
+these calls: before the user approves the right, they fail and the app
+must keep working without Pulse.
+To take an app out of Pulse, rewrite it with `pulse: ""` (the table and the
+right go away).
+
 ## Possible rights
 
 - `fs:~/<folder>:list`: list a folder (`fs_list`);
@@ -94,6 +128,8 @@ has run.
   overwriting);
 - `fs:~/<folder>:delete`: move a file to the trash (`fs_trash`, nothing is
   erased);
+- `pulse:bar:show`: show the app's activity in Pulse (added for you with
+  `pulse`, see above);
 - `tool:<component id>/<tool>:invoke`: call the tool of a WASM component
   listed by `app_catalog` (e.g.
   `tool:org.hubio.text-tools/text_stats:invoke`), plus the `fs` rights the

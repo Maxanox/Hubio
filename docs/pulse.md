@@ -82,11 +82,12 @@ l'app (SDK `hubio://sdk/hubio.js`) :
 ```js
 import { pulse } from "hubio://sdk/hubio.js";
 
-await pulse.set({ title: "Focus", value: "Thesis",
-                  ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] });
+// Avant l'accord du droit, ces appels échouent : on les attrape.
+pulse.set({ title: "Focus", value: "Thesis",
+            ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] }).catch(() => {});
 const stop = pulse.onControl((control) => { /* "pause", "stop"… */ });
-await pulse.done({ title: "Focus is over" });
-await pulse.clear();
+pulse.done({ title: "Focus is over" }).catch(() => {});
+pulse.clear().catch(() => {});
 ```
 
 - `set` : `title` (≤ 60, sinon le `label`), `value` (≤ 40), `caption`
@@ -133,10 +134,18 @@ await pulse.clear();
 - Outils des apps : `pulse_set`, `pulse_clear`, `pulse_done`,
   `pulse_controls`.
 
+## Qui l'utilise
+
+- Le minuteur `org.atelier.focus-timer` (Store de démo) : temps qui reste,
+  Pause/Play et Stop, « Focus is over » à la fin.
+- Les apps générées : champ `pulse` de `app_create` (le créateur d'apps le
+  donne d'office à une app qui dure : minuteur, lecteur, tâche longue) ; le
+  droit est ajouté et approuvé avec les autres.
+- Hubio et les threads (étapes, questions, fini, échec, Undo), le Home
+  rangé par Hubio (Undo), le Store (installation), la batterie.
+
 ## Ce qui manque encore
 
-- Les apps générées par Hubio (créateur d'apps) ne déclarent pas encore
-  `[pulse]` : lot 3.
 - Copies et sauvegardes : pas encore de source (l'OS ne les fait pas).
 - Les apps Web (YouTube, Twitch, Spotify) ne chargent pas le SDK : il
   faudra lire leur état de lecture depuis le shell (Media Session).

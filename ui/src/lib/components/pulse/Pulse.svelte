@@ -353,10 +353,23 @@
 				case 'undo_task':
 				case 'home_undo': {
 					try {
-						if (a.do === 'undo_task') await core.undoTask(a.task);
-						else await core.homeRespond('undo');
-						if (entree) pulse.effacer(entree.key);
-						montrer('Undone', true, dansListe, entree);
+						if (a.do === 'home_undo') {
+							await core.homeRespond('undo');
+							if (entree) pulse.effacer(entree.key);
+							montrer('Undone', true, dansListe, entree);
+						} else {
+							const lignes = await core.undoTask(a.task);
+							await pulse.lire();
+							// Ce qui ne pouvait pas l'être reste à défaire : le cœur
+							// garde alors Undo, et on dit pourquoi.
+							const reste = (pulse.vue?.events ?? []).some(
+								(e) => e.seq === entree?.seq && e.actions?.some((x) => x.do === 'undo_task')
+							);
+							if (entree) pulse.effacer(entree.key);
+							if (!lignes.length) montrer('Nothing left to undo', false, dansListe, entree);
+							else if (reste) montrer(lignes[0], false, dansListe, entree, true);
+							else montrer('Undone', true, dansListe, entree);
+						}
 					} catch (e) {
 						montrer(`Could not undo: ${message(e)}`, false, dansListe, entree, true);
 					}

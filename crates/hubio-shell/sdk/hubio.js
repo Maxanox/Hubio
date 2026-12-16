@@ -248,13 +248,15 @@ export const pulse = {
     let timer = null;
     const tick = async () => {
       if (stopped) return;
+      let wait = every;
       try {
         const r = await call("pulse_controls", {});
         for (const p of r.pressed || []) fn(p.control);
       } catch {
-        // L'app n'a pas (encore) de droit : on réessaie plus tard.
+        // L'app n'a pas (encore) de droit : on réessaie, moins souvent.
+        wait = 5000;
       }
-      if (!stopped) timer = setTimeout(tick, every);
+      if (!stopped) timer = setTimeout(tick, wait);
     };
     timer = setTimeout(tick, every);
     return () => {

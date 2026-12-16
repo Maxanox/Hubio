@@ -1,1 +1,1 @@
-25-minute focus sessions with short breaks. Needs no rights.
+25-minute focus sessions with short breaks. Shows the time left in the top bar, with Pause and Stop.
