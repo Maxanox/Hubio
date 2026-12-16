@@ -310,6 +310,8 @@ export interface AppInfo {
   icon?: string | null;
   /** Une app Web : l'adresse de son site (docs/apps-web.md). */
   web?: string | null;
+  /** Montre son activité dans Pulse (table [pulse]) : son étiquette. */
+  pulse?: string | null;
 }
 
 /** Une écriture d'un agent qu'on peut défaire (`list_changes`). */
@@ -556,6 +558,81 @@ export interface SafetyView {
   red_candidates: SafetyRisk[];
 }
 
+/** Pulse (docs/pulse.md) : un morceau de ligne. `data` : venu d'une source
+ *  (titre d'un thread, d'une app, nom de fichier), montré comme une donnée. */
+export interface PulsePart {
+  text: string;
+  data?: boolean;
+}
+export type PulseClass = "question" | "failure" | "message" | "activity";
+/** Ce que fait un bouton ou un clic (vocabulaire fermé du cœur). */
+export type PulseAction =
+  | { do: "undo_task"; task: number; label: string }
+  | { do: "home_undo"; label: string }
+  | { do: "open_thread"; task: number; label: string }
+  | { do: "open_chat"; label: string }
+  | { do: "open_app"; app: string; label: string }
+  | { do: "resolve"; request: number; decision: "once" | "deny"; label: string }
+  | { do: "control"; app: string; control: string; label: string }
+  | { do: "go"; href: string; label: string };
+export interface PulseSource {
+  kind: "hubio" | "thread" | "app" | "system";
+  id?: string | number;
+}
+/** Une entrée : un événement qui passe (`seq`, `duration_ms`) ou une
+ *  activité qui dure (`live`). */
+export interface PulseEntry {
+  key: string;
+  class: PulseClass;
+  rank: number;
+  takes_bar: boolean;
+  kind: string;
+  source: PulseSource;
+  icon: string;
+  tone: string;
+  parts: PulsePart[];
+  open?: PulseAction;
+  actions?: PulseAction[];
+  progress?: number | null;
+  step?: [number, number] | null;
+  // Événement
+  seq?: number;
+  at_ms?: number;
+  duration_ms?: number;
+  // Activité
+  since_ms?: number;
+  ends_at?: number | null;
+  playing?: boolean | null;
+  caption?: PulsePart | null;
+  app_name?: string;
+}
+export interface PulseWorking {
+  key: string;
+  task: number;
+  parts: PulsePart[];
+  step: [number, number] | null;
+  waiting: boolean;
+  open: PulseAction;
+}
+export interface PulsePrefs {
+  order: PulseClass[];
+  message_secs: number;
+  status_secs: number;
+  calm_minutes: number;
+  calm_until_ms: number;
+  muted: string[];
+  messages: boolean;
+}
+export interface PulseView {
+  seq: number;
+  now_ms: number;
+  live: PulseEntry[];
+  working: PulseWorking[];
+  events: PulseEntry[];
+  calm: { on: boolean; until_ms: number | null };
+  prefs: PulsePrefs;
+}
+
 async function call<T>(method: string, params?: unknown): Promise<T> {
   const query =
     params === undefined
@@ -777,6 +854,14 @@ export const core = {
   /** Ce qu'un agent a fait : dans un thread, ou sans thread dans la conversation de Hubio. */
   threadActivity: (thread?: number, limit = 200) =>
     call<AuditEntry[]>("thread_activity", thread === undefined ? { limit } : { thread, limit }),
+  /** Pulse : ce que montre le centre de la barre du haut. */
+  pulseView: (p: { open_apps?: string[]; battery?: number; charging?: boolean } = {}) =>
+    call<PulseView>("pulse_view", p),
+  /** Un bouton d'app pressé dans Pulse. */
+  pulseControl: (app: string, control: string) => call<{ ok: boolean }>("pulse_control", { app, control }),
+  /** Settings › Pulse, et le bouton Calm. */
+  setPulseSettings: (p: { prefs?: PulsePrefs; calm?: boolean }) =>
+    call<{ prefs: PulsePrefs }>("set_pulse_settings", p),
   listTasks: () => call<Task[]>("list_tasks"),
   listPending: () => call<PendingRequest[]>("list_pending"),
   resolve: (request: number, decision: Resolution) =>

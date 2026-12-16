@@ -249,6 +249,8 @@ impl Core {
             "pip": manifest.pip,
             // Publie un aperçu pour les hubs (table [preview]).
             "preview": manifest.preview.as_ref().map(|p| &p.label),
+            // Montre son activité dans Pulse (table [pulse]).
+            "pulse": manifest.pulse.as_ref().map(|p| &p.label),
         })
     }
 
