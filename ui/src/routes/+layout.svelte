@@ -92,10 +92,9 @@
 
 	// La barre système appartient au layout : passer des hubs aux apps (ou à
 	// une app ouverte seule) ne change que la page dessous, la barre et ses
-	// icônes restent en place. Les autres pages ont leur propre barre (PageBar).
+	// icônes restent en place. Elle est la même sur toutes les pages.
 	const route = $derived(page.route.id);
 	const base = $derived(pageDeBase(route));
-	const section = $derived(base?.section);
 
 	// Les pages de base (Hubs, Apps…) sont montées une fois et gardées en
 	// mémoire : passer de l'une à l'autre montre une page déjà prête. La
@@ -114,24 +113,23 @@
 		const id = parametres().get('id') ?? '';
 		return { id, name: memo.apps.find((a) => a.id === id)?.name ?? id };
 	});
-	const avecBarre = $derived(!!base || route === '/app');
+	// La même barre partout (décision 57) : le fil d'Ariane dit où l'on est.
+	// Les pages qui ne sont ni de base ni une app seule s'ouvrent sous elle.
+	const sousLaBarre = $derived(!base && route !== '/app');
 </script>
 
 <!-- Toujours le même cadre : les pages de base y restent montées même quand
      une autre page (un hub, les réglages) est à l'écran. -->
 <div class="cadre">
-	{#if avecBarre}
-		<div class="barre">
+	<div class="barre">
 			<TopBar
 				now={session.now}
 				system={session.system}
 				running={session.enCours.length}
 				pending={session.pending.length}
-				{section}
 				{app}
 			/>
 		</div>
-	{/if}
 	{#each PAGES_DE_BASE as p (p.route)}
 		{#if montees.includes(p.route)}
 			<div class={['base', p.route !== route && 'cachee']} aria-hidden={p.route !== route}>
@@ -140,9 +138,11 @@
 		{/if}
 	{/each}
 	{#if !base}
-		{#key cle}
-			{@render children()}
-		{/key}
+		<div class={sousLaBarre ? 'sous-barre' : 'pleine'}>
+			{#key cle}
+				{@render children()}
+			{/key}
+		</div>
 	{/if}
 	<!-- Les apps qui flottent, par-dessus tout, sur toutes les pages. -->
 	<FloatingFrames />
@@ -178,6 +178,19 @@
 	.base.cachee {
 		visibility: hidden;
 		pointer-events: none;
+	}
+	/* Une page qui n'est pas de base (un hub, Components…) : sous la barre. */
+	.sous-barre {
+		position: absolute;
+		inset: var(--hb-topbar) 0 0 0;
+	}
+	/* L'app : toute la hauteur (elle laisse elle-même la place de la barre). */
+	.pleine {
+		position: absolute;
+		inset: 0;
+	}
+	.sous-barre :global(.hb-page) {
+		height: 100%;
 	}
 	.barre {
 		position: absolute;

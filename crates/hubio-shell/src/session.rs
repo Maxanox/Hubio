@@ -318,6 +318,12 @@ impl Views {
             .store(paused, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Settings › Shortcuts enregistre une touche en ce moment.
+    pub fn shortcuts_paused(&self) -> bool {
+        self.shortcuts_paused
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// L'action de l'OS liée à cette combinaison, s'il y en a une.
     pub fn shortcut(&self, combo: &Combo) -> Option<ShortcutAction> {
         if self

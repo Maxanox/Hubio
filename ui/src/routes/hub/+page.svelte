@@ -10,7 +10,7 @@
 	// blocs) ; les apps s'ouvrent dans la zone des onglets, dans le même
 	// moteur, chacune dans sa vue isolée.
 	import { resolve } from '$app/paths';
-	import { parametres, voirThreads } from '#lib/navigation.js';
+	import { parametres } from '#lib/navigation.js';
 	import { memo } from '#lib/memo.js';
 	import { session } from '#lib/session.svelte.js';
 	import { goto } from '$app/navigation';
@@ -23,7 +23,6 @@
 		type Component,
 		type PendingRequest,
 		type Resolution,
-		type SystemInfo,
 		type Task,
 		type AppInfo,
 		type LaunchIn,
@@ -34,6 +33,7 @@
 		blocksOf,
 		hubs,
 		hubViewer,
+		isResource,
 		memberApp,
 		memberKey,
 		tagged,
@@ -52,12 +52,12 @@
 		type Preview
 	} from '#lib/hubs.js';
 	import { ink } from '#lib/palette.js';
-	import HubioMark from '#lib/components/home/HubioMark.svelte';
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
 	import { racine } from '#lib/threads.js';
 	import HubIcon, { iconeDuHub } from '#lib/components/hub/HubIcon.svelte';
-	import HubTabs, { type HubTab } from '#lib/components/hub/HubTabs.svelte';
+	import HubAdd from '#lib/components/hub/HubAdd.svelte';
+	import { fil, type OngletFil } from '#lib/fil.svelte.js';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
 	import AccordRow from '#lib/components/hub/AccordRow.svelte';
 	import type { Pastille } from '#lib/components/modal/PastillesContexte.svelte';
@@ -65,18 +65,23 @@
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import BellIcon from '@lucide/svelte/icons/bell';
-	import BellRingIcon from '@lucide/svelte/icons/bell-ring';
-	import BotIcon from '@lucide/svelte/icons/bot';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import FileIcon from '@lucide/svelte/icons/file';
+
+	/** Ce qu'affiche le corps de la page : la vue d'ensemble, une ressource,
+	 *  les threads ou l'activité du hub. On en change par le fil d'Ariane de
+	 *  la barre (menu de l'onglet, Ctrl 1–9). */
+	type HubTab =
+		| { kind: 'overview' }
+		| { kind: 'member'; key: string }
+		| { kind: 'threads' }
+		| { kind: 'activity' };
 
 	const id = $derived(parametres().get('id') ?? '');
 
 	let now = $state(new Date());
 	// Ce qui ne dépend pas du hub démarre sur les dernières données lues (memo).
-	let system: SystemInfo | null = $state(memo.system);
 	let hub = $state<Hub | null>(null);
 	let introuvable = $state('');
 	let components: Component[] = $state(memo.components);
@@ -107,6 +112,11 @@
 	/** Le membre demandé par l'adresse (&member=), ouvert une seule fois. */
 	let membreDemande = '';
 	let arranging = $state(false);
+	/** « Put something here » : le formulaire en haut de la page. */
+	let ajout = $state(false);
+	/** L'onglet demandé par l'adresse (&tab=, &name=), choisi une seule fois :
+	 *  changer de hub par le fil garde l'onglet si celui-ci en a un pareil. */
+	let ongletDemande = false;
 	let ouvert: number | null = $state(null);
 	const vu: Record<string, string> = {};
 	function change(cle: string, valeur: unknown): boolean {
@@ -226,6 +236,16 @@
 			}
 			// Ouvert depuis la recherche de Hubio sur une note ou un fichier (&member=).
 			const voulu = parametres().get('member');
+			if (!ongletDemande) {
+				ongletDemande = true;
+				const t = parametres().get('tab');
+				const nomVoulu = parametres().get('name');
+				if (t === 'threads' || t === 'activity') choisir({ kind: t });
+				else if (t === 'name' && nomVoulu) {
+					const m = h.members.filter(isResource).find((x) => memberName(x, nom) === nomVoulu);
+					if (m) choisir({ kind: 'member', key: memberKey(m) });
+				}
+			}
 			if (voulu && voulu !== membreDemande) {
 				membreDemande = voulu;
 				// Une note étiquetée par le hub n'est pas un membre, mais s'ouvre pareil.
@@ -426,6 +446,61 @@
 		choisir({ kind: 'member', key: memberKey(m) });
 	}
 
+	// ---- Le fil d'Ariane de la barre ----------------------------------------
+
+	const cleOnglet = (t: HubTab) => (t.kind === 'member' ? t.key : t.kind);
+	const versOnglet = (cle: string): HubTab =>
+		cle === 'overview' || cle === 'threads' || cle === 'activity' ? { kind: cle } : { kind: 'member', key: cle };
+	/** Le hub, ses onglets et celui qu'on regarde, donnés à la barre. */
+	$effect(() => {
+		const h = hub;
+		if (!h) return;
+		const liste: OngletFil[] = [{ cle: 'overview', libelle: 'Overview', icone: 'overview' }];
+		for (const m of onglets.filter(isResource)) {
+			const cle = memberKey(m);
+			liste.push({
+				cle,
+				libelle: memberName(m, nom),
+				icone: m.kind === 'note' ? 'note' : m.kind === 'file' ? 'file' : 'app',
+				detail: m.kind === 'note' ? 'Note' : m.kind === 'file' ? 'File' : 'App',
+				attente: (attenteParMembre[cle] ?? 0) > 0
+			});
+		}
+		const nt = parts.threads.length;
+		liste.push({
+			cle: 'threads',
+			libelle: 'Threads',
+			icone: 'threads',
+			detail: nt ? `${nt} thread${nt > 1 ? 's' : ''}` : undefined,
+			attente: enAttente.length > 0
+		});
+		liste.push({ cle: 'activity', libelle: 'Activity', icone: 'activity' });
+		fil.hub = {
+			id: h.id,
+			nom: h.name,
+			onglets: liste,
+			onglet: cleOnglet(tab),
+			actions: [
+				{ cle: 'add', libelle: 'Put something here', icone: 'plus' },
+				{ cle: 'arrange', libelle: arranging ? 'Stop arranging' : 'Arrange the overview', icone: 'arrange' }
+			],
+			choisir: (cle) => choisir(versOnglet(cle)),
+			agir: (cle) => {
+				if (cle === 'add') ajout = true;
+				else if (cle === 'arrange') {
+					arranging = !arranging;
+					if (arranging && tab.kind !== 'overview') choisir({ kind: 'overview' });
+				}
+			}
+		};
+	});
+	onMount(() => {
+		const moi = untrack(() => id);
+		return () => {
+			if (fil.hub?.id === moi) fil.hub = null;
+		};
+	});
+
 	// ---- Ce que Hubio voit d'ici (Super+K) -----------------------------------
 
 	/** Le hub donné à Hubio : les demandes faites ici y vont, ses threads et
@@ -546,7 +621,9 @@
 			for (const k of Object.keys(vu)) delete vu[k];
 			tab = { kind: 'overview' };
 			membreDemande = '';
+			ongletDemande = false;
 			arranging = false;
+			ajout = false;
 			dernierApercu = 0;
 			rafraichir();
 		});
@@ -557,14 +634,6 @@
 			.listComponents()
 			.then((c) => (components = c))
 			.catch((e) => (erreur = (e as Error).message));
-		const lireSysteme = () =>
-			shell
-				.system()
-				.then((s) => {
-					if (change('system', s)) system = s;
-				})
-				.catch(() => {});
-		lireSysteme();
 		const horloge = setInterval(() => {
 			const d = new Date();
 			if (d.getMinutes() !== now.getMinutes()) now = d;
@@ -583,11 +652,7 @@
 		};
 	});
 
-	const date = $derived(now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }));
-	const heure = $derived(now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
 	const tacheOuverte = $derived(tasks.find((t) => t.id === ouvert));
-	const enCoursHub = $derived(parts.threads.filter((t) => t.state === 'running').length);
-	const pendingTotal = $derived(pending.length);
 
 	/** Ce que « Ajouter un bloc » propose : les sortes, puis chaque membre. */
 	const choixBlocs = $derived([
@@ -638,37 +703,6 @@
 <svelte:head><title>{hub?.name ?? 'Hub'} · Hubio</title></svelte:head>
 
 <div class="hub">
-	<header class="barre">
-		<div class="flex min-w-0 items-center gap-2">
-			<a class="miette" href={resolve('/hubs')}><HubioMark size="sm" /> Hubs</a>
-			<ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} />
-			{#if hub}
-				<HubIcon id={hub.id} name={hub.name} size="sm" />
-				<span class="nom-hub">{hub.name}</span>
-				{#if hub.description}<span class="description">{hub.description}</span>{/if}
-			{/if}
-		</div>
-		<div class="horloge"><span>{date}</span><span class="heure">{heure}</span></div>
-		<div class="flex items-center justify-end gap-0.5">
-			<button class="pastille" onclick={() => session.ouvrirThread()} title="Threads at work in this hub">
-				<BotIcon class="size-3.5" color={ink.muted} data-n={n()} />
-				<span class="tabular-nums">{enCoursHub} running</span>
-			</button>
-			<a
-				class={['pastille', pendingTotal > 0 && 'alerte']}
-				href={resolve('/')}
-				onclick={voirThreads}
-				title={pendingTotal > 0 ? `${pendingTotal} approval request(s), across all hubs` : 'No pending requests'}
-			>
-				{#if pendingTotal > 0}
-					<BellRingIcon class="size-3.5" color={ink.warn} data-n={n()} />
-					<span class="tabular-nums">{pendingTotal}</span>
-				{:else}
-					<BellIcon class="size-3.5" color={ink.muted} data-n={n()} />
-				{/if}
-			</a>
-		</div>
-	</header>
 
 	{#if !id || introuvable}
 		<div class="perdu">
@@ -676,20 +710,9 @@
 			<a class="hb-btn" href={resolve('/hubs')}>Back to hubs</a>
 		</div>
 	{:else if hub}
-		<HubTabs
-			{tab}
-			members={onglets}
-			{components}
-			threads={parts.threads.length}
-			waiting={enAttente.length}
-			waitingByMember={attenteParMembre}
-			{arranging}
-			agentName={nom}
-			onselect={choisir}
-			onadd={ajouter}
-			onremove={retirer}
-			onarrange={(on) => (arranging = on)}
-		/>
+		{#if ajout}
+			<HubAdd {components} onadd={ajouter} onclose={() => (ajout = false)} />
+		{/if}
 
 		<div class="corps">
 			<main class="contenu" bind:this={zone}>
@@ -709,6 +732,7 @@
 							{#if hub.blocks}
 								<button class="hb-btn quiet" onclick={() => ranger([])}>Back to the template</button>
 							{/if}
+							<button class="hb-btn primary" onclick={() => (arranging = false)}>Done</button>
 							<span class="flex-1"></span>
 							{#if confirmerSuppression}
 								<span class="hb-hint">The hub goes away; its files, apps and agents stay.</span>
@@ -744,7 +768,7 @@
 					</div>
 					{#if hub.members.length === 0}
 						<p class="hb-hint debut">
-							This hub is empty. Add a note, a folder or an app with + at the top, or ask Hubio below
+							This hub is empty. Click “Overview” at the top, then “Put something here”, or ask Hubio
 							(“put my Lisbon tickets in this hub”).
 						</p>
 					{/if}
@@ -867,71 +891,9 @@
 	.hub {
 		display: flex;
 		flex-direction: column;
-		height: 100vh;
+		height: 100%;
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
-	}
-	.barre {
-		display: grid;
-		grid-template-columns: 1fr auto 1fr;
-		align-items: center;
-		flex: none;
-		height: 2.5rem;
-		padding: 0 0.75rem 0 0.75rem;
-		font-size: var(--hb-text-sm);
-		color: var(--hb-text-2);
-		border-bottom: 1px solid var(--hb-line);
-	}
-	.miette {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		color: var(--hb-text-2);
-		text-decoration: none;
-	}
-	.miette:hover {
-		color: var(--hb-text);
-	}
-	.nom-hub {
-		font-weight: 600;
-		letter-spacing: -0.01em;
-		color: var(--hb-text);
-		white-space: nowrap;
-	}
-	.description {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		color: var(--hb-text-3);
-	}
-	.horloge {
-		display: flex;
-		gap: 0.5rem;
-		font-variant-numeric: tabular-nums;
-	}
-	.heure {
-		font-weight: 500;
-		color: var(--hb-text);
-	}
-	.pastille {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
-		height: 1.75rem;
-		padding: 0 0.5rem;
-		border-radius: var(--hb-radius-sm);
-		color: var(--hb-text-2);
-		text-decoration: none;
-	}
-	.pastille:hover {
-		background: var(--hb-surface-hover);
-		color: var(--hb-text);
-	}
-	.pastille.alerte {
-		background: var(--hb-warn-soft);
-		color: var(--hb-warn);
-		font-weight: 500;
 	}
 	.perdu {
 		display: flex;
