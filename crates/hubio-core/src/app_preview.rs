@@ -30,7 +30,8 @@ use crate::protocol::Response;
 
 const STATE_FILE: &str = "app-previews.json";
 /// Les outils que les apps appellent par `hubio://api/<nom>`.
-pub const PREVIEW_TOOLS: &[&str] = &["preview_set", "preview_clear"];
+/// `widget_*` est le nom actuel ; `preview_*`, l'ancien, reste accepté.
+pub const PREVIEW_TOOLS: &[&str] = &["widget_set", "widget_clear", "preview_set", "preview_clear"];
 const MAX_TITLE: usize = 60;
 const MAX_VALUE: usize = 40;
 const MAX_CAPTION: usize = 160;
@@ -42,6 +43,9 @@ pub const MAX_ITEMS: usize = 6;
 pub fn is_preview_tool(name: &str) -> bool {
     PREVIEW_TOOLS.contains(&name)
 }
+
+/// Toute la carte (vues comprises) : elle repart à chaque relevé du Home.
+const MAX_CARD: usize = 96 * 1024;
 
 /// Une ligne de la carte : « Quantum basics · 8/10 ».
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,6 +76,15 @@ pub struct PreviewCard {
     /// Une barre de progression, de 0 à 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<f64>,
+    /// La vue du widget : un arbre de briques (voir `widget.rs`), pour
+    /// toutes les tailles. Sans elle, le shell dessine la carte simple
+    /// (titre, valeur, lignes…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<Value>,
+    /// Une vue par taille (`S`, `M`, `L`), à la place de `view` pour ces
+    /// tailles : une plus grande taille ajoute une couche d'information.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub views: BTreeMap<String, Value>,
 }
 
 /// Une carte gardée, avec sa date.
@@ -125,9 +138,38 @@ impl PreviewCard {
                 "progress: a number from 0 to 1"
             );
         }
+        let mut faults = Vec::new();
+        if let Some(v) = &c.view {
+            match crate::widget::parse_view("view", v) {
+                Ok(v) => c.view = Some(v),
+                Err(f) => faults.extend(f),
+            }
+        }
+        for (size, v) in &mut c.views {
+            if !matches!(size.as_str(), "S" | "M" | "L") {
+                faults.push(format!("views.{size}: the sizes are S, M and L"));
+                continue;
+            }
+            match crate::widget::parse_view(&format!("views.{size}"), v) {
+                Ok(n) => *v = n,
+                Err(f) => faults.extend(f),
+            }
+        }
+        anyhow::ensure!(faults.is_empty(), "{}", faults.join("\n"));
+        let bytes = serde_json::to_vec(&c)
+            .map(|b| b.len())
+            .unwrap_or(usize::MAX);
         anyhow::ensure!(
-            c.value.is_some() || c.caption.is_some() || !c.items.is_empty(),
-            "an empty preview: give at least value, caption or items"
+            bytes <= MAX_CARD,
+            "the widget is {bytes} bytes, {MAX_CARD} at most: give fewer views or simpler bricks"
+        );
+        anyhow::ensure!(
+            c.value.is_some()
+                || c.caption.is_some()
+                || !c.items.is_empty()
+                || c.view.is_some()
+                || !c.views.is_empty(),
+            "an empty widget: give a view (bricks), or at least value, caption or items"
         );
         Ok(c)
     }
@@ -137,10 +179,20 @@ impl Core {
     pub(crate) fn load_app_previews(&mut self, dir: &Path) {
         let path = dir.join(STATE_FILE);
         // Ce ne sont que des aperçus : illisibles, les apps les redonnent.
-        self.app_previews = std::fs::read_to_string(&path)
+        let mut previews: AppPreviews = std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        // Relue comme à l'envoi : un fichier retouché ou d'une version
+        // d'avant ne passe pas outre la vérification des briques.
+        previews.0.retain(|_, p| {
+            serde_json::to_value(&p.card)
+                .ok()
+                .and_then(|v| PreviewCard::parse(&v).ok())
+                .map(|c| p.card = c)
+                .is_some()
+        });
+        self.app_previews = previews;
         self.app_previews_path = Some(path);
     }
 
@@ -167,10 +219,10 @@ impl Core {
             .is_some_and(|m| m.preview.is_some());
         anyhow::ensure!(
             declared,
-            "{app} declares no preview: add a [preview] table (label) to its hubio.toml"
+            "{app} declares no widget: add a [widget] table (label) to its hubio.toml"
         );
         match name {
-            "preview_set" => {
+            "widget_set" | "preview_set" => {
                 let card = PreviewCard::parse(&args)?;
                 let stored = StoredPreview {
                     card,
@@ -184,7 +236,7 @@ impl Core {
                 }
                 Ok(Response::ok(json!({"ok": true})))
             }
-            "preview_clear" => {
+            "widget_clear" | "preview_clear" => {
                 if self.app_previews.0.remove(app).is_some() {
                     self.save_app_previews()?;
                 }
@@ -247,6 +299,18 @@ impl Core {
             );
         }
         Some(v)
+    }
+
+    /// L'app `app` publie-t-elle un widget (table `[widget]`) ?
+    /// Une app désactivée n'en montre pas.
+    pub(crate) fn has_widget(&self, app: &str) -> bool {
+        app.parse::<ComponentId>().ok().is_some_and(|id| {
+            self.is_enabled(&id)
+                && self
+                    .components
+                    .get(&id)
+                    .is_some_and(|m| m.preview.is_some())
+        })
     }
 
     /// L'app est supprimée : son aperçu aussi.

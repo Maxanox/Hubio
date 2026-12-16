@@ -3,6 +3,7 @@
 // l'accueil et la page d'un hub en tirent (gabarit de la vue d'ensemble,
 // accords placés sur la ressource qu'ils touchent).
 
+import type { WidgetNode, WidgetSize } from './components/widget/widget.js';
 import { core, CoreError, type PendingRequest, type Task } from './core.js';
 import { replier } from './threads.js';
 
@@ -74,14 +75,18 @@ export interface Hub {
 	previews?: Record<string, AppPreview>;
 }
 
-/** La carte qu'une app donne pour les hubs (`preview.set` du SDK) : du
- *  texte, que le bloc de l'app dessine. */
+/** Le widget qu'une app donne (`widget.set` du SDK) : la carte simple
+ *  (du texte) ou une vue en briques, que le shell dessine (docs/widgets.md). */
 export interface PreviewCard {
 	title?: string;
 	value?: string;
 	caption?: string;
 	items?: { label: string; value?: string }[];
 	progress?: number;
+	/** La vue en briques, pour toutes les tailles. */
+	view?: WidgetNode;
+	/** Une vue par taille, à la place de `view`. */
+	views?: Partial<Record<WidgetSize, WidgetNode>>;
 }
 
 export interface AppPreview {
@@ -208,7 +213,8 @@ export const isResource = (m: HubMember) => m.kind !== 'agent';
 /**
  * Le gabarit de la vue d'ensemble, quand personne ne l'a encore rangée :
  * un bloc par fichier ou note étiquetée (trois au plus, sinon une liste), les threads,
- * puis les apps et les agents s'il y en a.
+ * un bloc par app qui publie un widget (trois au plus), puis les autres apps
+ * et les agents s'il y en a. À garder égal à `overview_template` du cœur.
  */
 export function gabarit(hub: Hub): HubBlock[] {
 	const fichiers = [...tagged(hub), ...hub.members.filter((m) => m.kind === 'file')];
@@ -227,7 +233,11 @@ export function gabarit(hub: Hub): HubBlock[] {
 		blocks.push({ kind: 'resources', size: 'wide' });
 	}
 	blocks.push({ kind: 'threads', size: blocks.length === 0 ? 'wide' : 'small' });
-	if (apps.length > 0) blocks.push({ kind: 'apps', size: 'small' });
+	// Une app qui publie un widget a son bloc (trois au plus) ; les autres
+	// vont dans le bloc Apps.
+	const avecWidget = apps.filter((m) => m.kind === 'app' && hub.previews?.[m.target]).slice(0, 3);
+	for (const m of avecWidget) blocks.push({ kind: 'member', member: { kind: m.kind, target: m.target }, size: 'small' });
+	if (apps.some((m) => !avecWidget.includes(m))) blocks.push({ kind: 'apps', size: 'small' });
 	if (agents.length > 0) blocks.push({ kind: 'agents', size: 'small' });
 	return blocks;
 }

@@ -4,6 +4,7 @@
 
 import type { Labels, StreamPage } from "./agent-events.js";
 import { retenirRaccourcis, type ShortcutSettings } from "./raccourcis.svelte.js";
+import type { PreviewCard } from "./hubs.js";
 
 export type TaskState =
   | "running"
@@ -688,7 +689,21 @@ export interface HomeLayout {
   hands_off?: string[];
   /** Le dernier passage de Hubio sur le Home. */
   last_run?: { task: number; state: TaskState } | null;
+  /** Les widgets des apps que le Home peut montrer (bloc `widget:<app>`). */
+  widgets?: HomeWidget[];
   schedule?: { last_run_ms: number };
+}
+/** Le widget d'une app, pour le Home. */
+export interface HomeWidget {
+  /** Le genre de son bloc : `widget:<app>`. */
+  kind: string;
+  app: string;
+  /** « Focus widget ». */
+  name: string;
+  /** Ce qu'il montre (table [widget] du manifeste). */
+  label: string;
+  card: PreviewCard | null;
+  updated_ms: number | null;
 }
 export type HomeAction = "undo" | "keep" | "stop" | "undo_brief" | "refresh";
 
