@@ -45,6 +45,9 @@ export interface BreadcrumbAction {
 /** What a hub page gives the breadcrumb. */
 export interface BreadcrumbHub {
   id: string;
+  /** Which hub page set it (the page is reused from hub to hub): only
+   *  that page takes it back when it goes. */
+  owner?: string;
   name: string;
   tabs: BreadcrumbTab[];
   /** The tab on screen. */

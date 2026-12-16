@@ -13,6 +13,8 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { drag } from '#lib/drag.svelte.js';
 	import { breadcrumb } from '#lib/breadcrumb.svelte.js';
+	import { page } from '$app/state';
+	import { parametres } from '#lib/navigation.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { core, shell, type AppInfo, type ModalLayout, type OsItem, type RecentUse, type SearchHit } from '#lib';
@@ -216,11 +218,21 @@
 	 *  shell ne l'a pas pris) : voir Settings › Shortcuts. */
 	const VUES: Partial<Record<ShortcutAction, VueModal>> = { search: 'search', chat: 'chat', web: 'web' };
 
+	/** A hub's page is on screen, and has told the breadcrumb about it. */
+	const inHub = () =>
+		page.route.id === '/hub' && !!breadcrumb.hub && breadcrumb.hub.id === parametres().get('id');
+
 	function clavierGlobal(e: KeyboardEvent) {
 		const action = enregistrement.actif ? null : actionDe(e);
 		const vue = action ? VUES[action] : undefined;
 		if (vue) {
 			e.preventDefault();
+			// Ctrl+T in a hub, when the shell does not take it (outside it).
+			if (vue === 'web' && inHub()) {
+				if (session.modal) session.fermerModal();
+				breadcrumb.openTabMenu();
+				return;
+			}
 			basculer(vue);
 			return;
 		}
@@ -234,11 +246,13 @@
 		// Le shell appelle ceci à Super+K, J ou T (avec la vue), même quand une
 		// app a le clavier.
 		const w = window as unknown as { __hubioAsk?: (vue?: VueModal) => void };
-		w.__hubioAsk = (vue) => {
+		w.__hubioAsk = async (vue) => {
 			// Ctrl+T in a hub: a new tab of this hub ("Go to or add a tab",
 			// where an address opens in its Web tab), not a Web visit.
-			if (vue === 'web' && breadcrumb.hub) {
+			if (vue === 'web' && inHub()) {
 				if (session.modal) session.fermerModal();
+				if (session.modalReglages) session.fermerReglages();
+				await tick();
 				breadcrumb.openTabMenu();
 				return;
 			}

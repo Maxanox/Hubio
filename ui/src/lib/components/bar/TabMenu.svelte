@@ -13,6 +13,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { core, type OsItem } from '#lib';
 	import { breadcrumb, type BreadcrumbHub, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
+	import { session } from '#lib/session.svelte.js';
 	import type { HubMember } from '#lib/hubs.js';
 	import { adresseWeb, urlRecherche, MOTEURS, type Moteur } from '#lib/components/modal/recherche.js';
 	import { newTab } from '#lib/components/hub/HubWeb.svelte';
@@ -56,6 +57,8 @@
 	/** Added with Alt+Enter while the menu stays open: said in place. */
 	let added = $state<Record<string, boolean>>({});
 	let engine = $state<Moteur>('duckduckgo');
+	/** An add or a page opening is under way: Enter again does nothing. */
+	let busy = false;
 
 	/** A catalog thing as a hub member, or null if a hub can't hold it. */
 	function memberOf(c: OsItem): HubMember | null {
@@ -159,7 +162,7 @@
 		if (!t) {
 			rows.push({ id: 'new:web', label: 'New Web page', icon: GlobeIcon, right: 'Web tab', group: 'Add a tab' });
 			acts.set('new:web', newWebPage);
-			suggested.filter(keep).forEach((c, k) => {
+			suggested.filter((c) => added[c.ref] || keep(c)).forEach((c, k) => {
 				const id = `s:${c.ref}`;
 				items.set(id, c);
 				rows.push({
@@ -219,9 +222,13 @@
 		hub.act(key);
 	}
 	async function openWeb(url: string) {
-		breadcrumb.close(false);
+		if (busy) return;
+		busy = true;
+		error = '';
 		const e = await hub.openWeb(url);
+		busy = false;
 		if (e) error = e;
+		else breadcrumb.close(false);
 	}
 	function newWebPage() {
 		breadcrumb.close(false);
@@ -230,11 +237,13 @@
 	}
 	async function add(c: OsItem, open: boolean) {
 		const m = memberOf(c);
-		if (!m || added[c.ref]) return;
+		if (!m || added[c.ref] || busy) return;
 		error = '';
 		// An agent has no tab: it is added, the menu stays.
 		const leave = open && m.kind !== 'agent';
+		busy = true;
 		const e = await hub.add(m, leave ? 'open' : 'stay');
+		busy = false;
 		if (e) {
 			error = e;
 			return;
@@ -251,6 +260,16 @@
 	}
 
 	function keydown(e: KeyboardEvent) {
+		// Closing (it shrinks for 180 ms), or Hubio or Settings on top.
+		if (breadcrumb.menu === null || session.modal || session.modalReglages) return;
+		// Typed before the field took the keyboard (Ctrl+T, then at once).
+		if (field && document.activeElement !== field && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+			e.preventDefault();
+			q += e.key;
+			field.focus({ preventScroll: true });
+			return;
+		}
+		if (e.repeat && e.key === 'Enter') return;
 		if (e.key === 'Escape') {
 			e.preventDefault();
 			breadcrumb.close();
@@ -260,7 +279,7 @@
 			if (n) highlighted = (highlighted + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
 		} else if (e.key === 'Enter') {
 			e.preventDefault();
-			const r = rows[highlighted];
+			const r = rows[Math.min(highlighted, rows.length - 1)];
 			if (r) choose(r, e.altKey);
 		}
 	}

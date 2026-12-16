@@ -308,8 +308,9 @@
 	 *  error message, or nothing. */
 	async function addMember(m: HubMember, how: 'open' | 'stay' | 'drop'): Promise<string | void> {
 		const hubId = id;
+		let changed: Hub;
 		try {
-			hub = await hubs.add(hubId, m);
+			changed = await hubs.add(hubId, m);
 		} catch (e) {
 			const text = (e as Error).message.replace(/^Error: /, '');
 			if (how === 'drop')
@@ -327,10 +328,15 @@
 				});
 			return text;
 		}
-		dernierApercu = 0;
-		lireApercus(true);
 		const name = memberName(m, nom);
-		const hubName = hub?.name ?? '';
+		const hubName = changed.name;
+		// Another hub came on screen meanwhile: this page is not its page.
+		const here = mounted && id === hubId;
+		if (here) {
+			hub = changed;
+			dernierApercu = 0;
+			lireApercus(true);
+		}
 		pulse.dire({
 			key: 'local:hub-add',
 			class: 'message',
@@ -346,13 +352,22 @@
 					do: 'local',
 					label: 'Undo',
 					id: pulse.local(async () => {
-						if (id === hubId && hub) await retirer(m);
-						else await hubs.take(hubId, m);
+						// Throws if it fails: Pulse then says so.
+						await hubs.take(hubId, m);
+						if (!mounted || id !== hubId) return;
+						if (tab.kind === 'member' && tab.key === memberKey(m)) {
+							tab = { kind: 'overview' };
+							await shell.home().catch(() => {});
+						}
+						await rafraichir();
 					})
 				}
 			],
 			duration_ms: 6000
 		});
+		if (!here) return;
+		// Dropped from Hubio's search: the hub it went into shows.
+		if (how === 'drop' && session.modal) session.fermerModal();
 		if (how === 'open' && isResource(m)) ouvrirMembre(m);
 	}
 
@@ -575,6 +590,7 @@
 		});
 		tabs.push({ key: 'activity', label: 'Activity', icon: 'activity' });
 		breadcrumb.hub = {
+			owner,
 			id: h.id,
 			name: h.name,
 			tabs,
@@ -592,10 +608,14 @@
 			}
 		};
 	});
+	/** This page, as the owner of `breadcrumb.hub`. */
+	const owner = Math.random().toString(36).slice(2);
+	/** The page is still on screen (an Undo may come later, from Pulse). */
+	let mounted = true;
 	onMount(() => {
-		const mine = untrack(() => id);
 		return () => {
-			if (breadcrumb.hub?.id === mine) breadcrumb.hub = null;
+			mounted = false;
+			if (breadcrumb.hub?.owner === owner) breadcrumb.hub = null;
 		};
 	});
 
