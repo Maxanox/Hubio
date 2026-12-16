@@ -1,13 +1,18 @@
-# App d'exemple du Store : un minuteur de concentration, sans aucun droit.
+# App d'exemple du Store : un minuteur de concentration. Son seul droit :
+# montrer le temps qui reste dans Pulse, au centre de la barre du haut.
 id = "org.atelier.focus-timer"
 name = "Focus timer"
-version = "1.1.0"
+version = "1.2.0"
 kind = "app"
 entry = "index.html"
-capabilities = ["ui:window:open"]
+capabilities = ["ui:window:open", "pulse:bar:show"]
 
 # Elle peut flotter en petite fenêtre par-dessus le reste (Super P), pour
 # garder le minuteur sous les yeux.
 [pip]
 size = [300, 210]
 min_size = [200, 140]
+
+# Le temps qui reste, dans Pulse (docs/pulse.md), avec Pause et Stop.
+[pulse]
+label = "Focus timer"

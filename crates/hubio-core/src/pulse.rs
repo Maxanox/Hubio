@@ -646,6 +646,13 @@ impl Core {
             task: root,
             label: "Open",
         };
+        // Ce tour a changé quelque chose (un fichier, une note de Docs, une
+        // ligne de Tables…) : Undo, comme le bouton du thread.
+        let changed = !failed
+            && self
+                .list_changes(id)
+                .into_iter()
+                .any(|c| c["task"] == id && c["undone"] == false);
         let e = if failed {
             self.pulse_push(
                 format!("thread:{root}"),
@@ -667,6 +674,12 @@ impl Core {
         };
         e.open = Some(open.clone());
         e.actions.push(open);
+        if changed {
+            e.actions.push(Action::UndoTask {
+                task: id,
+                label: "Undo",
+            });
+        }
     }
 
     /// Hubio a rangé le Home de lui-même (`home.rs`).
@@ -1183,6 +1196,17 @@ impl Core {
                 let takes_bar = takes(e.class) && (messages_on || e.class != PulseClass::Message);
                 v["rank"] = json!(prefs.rank(e.class));
                 v["takes_bar"] = json!(takes_bar);
+                // Undo ne reste que tant qu'il y a quelque chose à défaire
+                // (défait depuis Pulse, le thread ou par un agent : parti).
+                if let Some(actions) = v["actions"].as_array_mut() {
+                    actions.retain(|a| match (a["do"].as_str(), a["task"].as_u64()) {
+                        (Some("undo_task"), Some(task)) => self
+                            .list_changes(task)
+                            .iter()
+                            .any(|c| c["task"] == task && c["undone"] == false),
+                        _ => true,
+                    });
+                }
                 v
             })
             .collect();

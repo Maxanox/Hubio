@@ -457,7 +457,7 @@ impl Core {
                     })
                     .map(|c| c.id.as_str())
                     .collect();
-                json!({"app": m.id, "name": m.name, "description": self.app_meta(&m.id).description, "capabilities": m.capabilities, "hubs": hubs, "preview": m.preview.as_ref().map(|p| &p.label)})
+                json!({"app": m.id, "name": m.name, "description": self.app_meta(&m.id).description, "capabilities": m.capabilities, "hubs": hubs, "preview": m.preview.as_ref().map(|p| &p.label), "pulse": m.pulse.as_ref().map(|p| &p.label)})
             })
             .collect();
         json!({
@@ -473,9 +473,11 @@ impl Core {
                 "task:*:read": "the SDK's threads store",
                 "storage:kv:readwrite": "the app's own key-value store (hubio.storage: get, set, delete, list; JSON values, 64 KiB each, 10 MiB in all)",
                 "storage:db:readwrite": "the app's own SQLite database (hubio.db: query, exec, batch; one statement per call, batch = one transaction; no ATTACH/BEGIN; FTS5 allowed; 200 MiB)",
+                "pulse:bar:show": "show what the app is doing now in Pulse, the centre of the top bar (added for you when app_create gets a `pulse`)",
                 "index:app:write": "make the app's own items findable from the OS search (hubio.index: put(key, {title, text}), remove(key), clear(); write-only, 5000 items; put them again when the app starts)",
             },
             "apps": apps,
+            "pulse": "an app that does something over time (a timer, music or a video playing, a long task with progress) shows it in Pulse, the live centre of the top bar: give app_create a `pulse` (e.g. \"Focus timer\"; the right is added and the user approves it) and call `pulse.set({title, value, caption, progress, ends_at, playing, controls})` from the SDK when it starts or changes (not every second: `ends_at` lets Pulse count down), `pulse.onControl(fn)` for its buttons (play, pause, previous, next, stop, open), `pulse.done({title})` when it finishes, `pulse.clear()` when it stops. `apps[].pulse` says which apps already do.",
             "preview": "an app can publish a widget, shown in the hubs' overviews and on the Home (give every app that has something worth a glance one, and say so to the user): give app_create a `preview` (what the widget shows, e.g. \"Last score\") and call `widget.set({title, value, caption, items: [{label, value}], progress})` from the SDK when it changes and at start. No right needed. `apps[].preview` is what the app's widget shows, if any.",
         })
     }
@@ -498,7 +500,7 @@ impl Core {
         if !capabilities.contains(&window) {
             capabilities.insert(0, window);
         }
-        let (id, version, before, kept_preview) = match &draft.app {
+        let (id, version, before, kept_preview, kept_pulse) = match &draft.app {
             Some(app) => {
                 let id: ComponentId = app.parse().map_err(|e: hubio_manifest::ManifestError| {
                     ToolError::Invalid(e.to_string())
@@ -513,7 +515,7 @@ impl Core {
                 let mut v = old.version.clone();
                 v.patch += 1;
                 let kept = old.preview.clone();
-                (id.clone(), v, self.app_granted(&id), kept)
+                (id.clone(), v, self.app_granted(&id), kept, old.pulse.clone())
             }
             None => {
                 let base = slug(&draft.name);
@@ -525,9 +527,26 @@ impl Core {
                     .filter_map(|s| s.parse::<ComponentId>().ok())
                     .find(|id| !self.components.contains_key(id) && !dir.join(id.as_str()).exists())
                     .expect("un identifiant libre finit par se trouver");
-                (id, semver::Version::new(0, 1, 0), Vec::new(), None)
+                (id, semver::Version::new(0, 1, 0), Vec::new(), None, None)
             }
         };
+        // Pulse (docs/pulse.md) : l'étiquette donnée, sinon celle d'avant ;
+        // le droit demandé seul prend le nom de l'app. La table et le droit
+        // vont ensemble.
+        let pulse_right: Capability = hubio_manifest::PulseSection::RIGHT
+            .parse()
+            .expect("droit valide");
+        let pulse = match (&draft.pulse, kept_pulse) {
+            (Some(label), _) => Some(label.trim().to_owned()),
+            (None, Some(old)) => Some(old.label),
+            (None, None) => capabilities
+                .contains(&pulse_right)
+                .then(|| draft.name.trim().chars().take(hubio_manifest::PulseSection::MAX_LABEL).collect()),
+        }
+        .map(|label| hubio_manifest::PulseSection { label });
+        if pulse.is_some() && !capabilities.contains(&pulse_right) {
+            capabilities.push(pulse_right);
+        }
         let manifest = Manifest {
             format: hubio_manifest::MANIFEST_FORMAT,
             id: id.clone(),
@@ -548,7 +567,7 @@ impl Core {
                 }),
                 None => kept_preview,
             },
-            pulse: None,
+            pulse,
         };
         let manifest =
             Manifest::from_toml(&toml::to_string(&manifest).map_err(|e| failed(e.into()))?)
@@ -627,6 +646,8 @@ impl Core {
                 "in_hub": in_hub,
                 // L'aperçu déclaré (`[preview]`), à donner par `preview.set`.
                 "preview": manifest.preview.as_ref().map(|p| &p.label),
+                // L'activité dans Pulse (`[pulse]`), à donner par `pulse.set`.
+                "pulse": manifest.pulse.as_ref().map(|p| &p.label),
                 "next": if approved || rights.is_empty() {
                     format!("{place}, ready to open.")
                 } else {
@@ -655,6 +676,7 @@ impl Core {
                 ("task", "read") if c.scope() == "*" => {}
                 ("storage", "readwrite") if matches!(c.scope(), "kv" | "db") => {}
                 ("index", "write") if c.scope() == "app" => {}
+                ("pulse", "show") if c.scope() == "bar" => {}
                 ("fs", "read" | "list" | "write" | "move" | "delete") => {
                     hubio_tools::HomePath::parse(c.scope())
                         .map_err(|e| anyhow::anyhow!("{c} : {e}"))?;
@@ -811,6 +833,48 @@ mod tests {
             core,
             json!({"method": "app_tool", "params": {"app": app, "name": name, "arguments": args}}),
         )
+    }
+
+    /// Une app générée qui montre son activité dans Pulse : `pulse` donne la
+    /// table et ajoute le droit (à approuver) ; avant l'accord, `pulse_set`
+    /// est refusé ; une réécriture sans `pulse` la garde.
+    #[test]
+    fn une_app_generee_montre_son_activite_dans_pulse() {
+        let mut f = fixture();
+        let mut d = draft();
+        d["capabilities"] = json!([]);
+        d["pulse"] = json!("Focus timer");
+        let out = create(&mut f.core, d.clone()).unwrap();
+        assert_eq!(out["pulse"], "Focus timer", "{out}");
+        assert_eq!(out["approved"], false, "le droit pulse est à approuver : {out}");
+        let app = out["app"].as_str().unwrap().to_owned();
+        let activite = json!({"title": "Focus", "ends_at": crate::core::now_ms() + 60_000, "controls": ["pause", "stop"]});
+        assert!(!app_tool(&mut f.core, &app, "pulse_set", activite.clone()).ok);
+        ok(
+            &mut f.core,
+            json!({"method": "approve_app", "params": {"id": app}}),
+        );
+        let r = app_tool(&mut f.core, &app, "pulse_set", activite);
+        assert!(r.ok, "{:?}", r.error);
+        // Réécrite sans `pulse` : la table et le droit restent.
+        let mut again = d.clone();
+        again.as_object_mut().unwrap().remove("pulse");
+        again["app"] = json!(app);
+        let out = create(&mut f.core, again).unwrap();
+        assert_eq!(out["pulse"], "Focus timer", "{out}");
+        let catalog = f.core.app_catalog();
+        assert!(
+            catalog["apps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a["app"] == app && a["pulse"] == "Focus timer"),
+            "{catalog}"
+        );
+        // Une étiquette vide ou sur deux lignes : refusée.
+        let mut bad = draft();
+        bad["pulse"] = json!("a\nb");
+        assert!(create(&mut f.core, bad).is_err());
     }
 
     /// Un widget en briques : vérifié par le cœur (fautes précises), puis

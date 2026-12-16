@@ -108,6 +108,50 @@ porter des actions que le cœur joue sans l'app (`actions` : écrire ou
 ajouter dans son stockage clé-valeur).
 Tout est dans [widgets.md](widgets.md).
 
+### Montrer son activité dans Pulse (si elle dure)
+
+Pulse est le centre vivant de la barre du haut : ce qui se passe maintenant,
+par-dessus toutes les apps. **Toute app qui fait quelque chose dans le
+temps doit l'utiliser** : un minuteur, une musique ou une vidéo qui joue,
+une importation ou une tâche longue avec sa progression. Il faut la table
+et le droit :
+
+```toml
+capabilities = ["pulse:bar:show"]
+
+[pulse]
+label = "Focus timer"
+```
+
+Puis, dans l'app :
+
+```js
+import { pulse } from "hubio://sdk/hubio.js";
+
+await pulse.set({ title: "Focus", value: "Thesis",
+                  ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] });
+pulse.onControl((control) => { /* "pause", "stop"… */ });
+await pulse.done({ title: "Focus is over" });
+await pulse.clear();
+```
+
+- Appeler `set` au départ et à chaque changement (pause, morceau suivant),
+  jamais chaque seconde : avec `ends_at`, Pulse compte lui-même.
+- Champs : `title` (≤ 60), `value` (≤ 40), `caption` (≤ 80), `progress`
+  (0 à 1), `ends_at` (dans les 24 h), `playing`, `controls` parmi `play`,
+  `pause`, `previous`, `next`, `stop`, `open` (3 au plus). Du texte
+  seulement, montré comme une donnée.
+- `done` : un message court à la fin (un toutes les 5 s au plus).
+- L'activité s'éteint quand l'app se ferme, une minute après `ends_at`, ou
+  après 6 h sans nouvelles. L'utilisateur peut faire taire une app dans
+  Settings › Pulse.
+- Attraper les erreurs de ces appels : avant l'accord du droit, ils
+  échouent, et l'app doit marcher sans Pulse.
+
+Exemple complet : le minuteur `examples/store/org.atelier.focus-timer`.
+Une app générée par Hubio reçoit la table et le droit par le champ `pulse`
+de `app_create`. Tout est dans [pulse.md](pulse.md).
+
 ## 2. Les adresses d'une fenêtre d'app
 
 | Adresse | Ce qu'elle fait |
