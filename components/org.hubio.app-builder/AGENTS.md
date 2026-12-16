@@ -97,11 +97,12 @@ approves it with the app's other rights. Then, in the app:
 
 ```js
 import { pulse } from "hubio://sdk/hubio.js";
-await pulse.set({ title: "Focus", value: "Thesis",
-                  ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] });
+// Before the user approves the right these calls fail: always catch them.
+pulse.set({ title: "Focus", value: "Thesis",
+            ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] }).catch(() => {});
 pulse.onControl((control) => { /* "pause", "stop"… */ });
-await pulse.done({ title: "Focus is over" });   // a short message, once
-await pulse.clear();                             // nothing in progress any more
+pulse.done({ title: "Focus is over" }).catch(() => {});   // a short message, once
+pulse.clear().catch(() => {});                          // nothing in progress any more
 ```
 
 Call `pulse.set` when the activity starts or changes (paused, next song),
@@ -112,6 +113,8 @@ counts down by itself. Text only; `title` ≤ 60 characters, `value` ≤ 40,
 most). The activity goes away when the app closes. Catch the errors of
 these calls: before the user approves the right, they fail and the app
 must keep working without Pulse.
+To take an app out of Pulse, rewrite it with `pulse: ""` (the table and the
+right go away).
 
 ## Possible rights
 

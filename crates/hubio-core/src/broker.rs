@@ -1167,6 +1167,24 @@ impl Core {
         Ok(messages)
     }
 
+    /// Il reste dans cette tâche une écriture à défaire maintenant : ni déjà
+    /// défaite, ni bloquée (fichier changé depuis, hub devenu celui de
+    /// l'utilisateur…). Lit le seul journal de la tâche et s'arrête à la
+    /// première (Pulse le demande à chaque sondage).
+    pub(crate) fn has_undoable(&self, task: TaskId) -> bool {
+        self.events
+            .get(&task)
+            .into_iter()
+            .flatten()
+            .filter(|e| e.kind == "tool_returned")
+            .filter_map(|e| serde_json::from_value::<Returned>(e.body.clone()).ok())
+            .filter_map(|r| r.undo.map(|u| (r.op, u)))
+            .any(|(op, u)| {
+                !self.broker.undone.contains(&(task, op.clone()))
+                    && self.user_undo_blocked(task, &op, &u).is_none()
+            })
+    }
+
     /// Les écritures défaisables d'un thread, tour par tour, dans l'ordre
     /// où elles ont été faites (`list_changes`).
     pub(crate) fn list_changes(&self, thread: TaskId) -> Vec<Value> {

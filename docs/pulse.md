@@ -82,11 +82,12 @@ l'app (SDK `hubio://sdk/hubio.js`) :
 ```js
 import { pulse } from "hubio://sdk/hubio.js";
 
-await pulse.set({ title: "Focus", value: "Thesis",
-                  ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] });
+// Avant l'accord du droit, ces appels échouent : on les attrape.
+pulse.set({ title: "Focus", value: "Thesis",
+            ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] }).catch(() => {});
 const stop = pulse.onControl((control) => { /* "pause", "stop"… */ });
-await pulse.done({ title: "Focus is over" });
-await pulse.clear();
+pulse.done({ title: "Focus is over" }).catch(() => {});
+pulse.clear().catch(() => {});
 ```
 
 - `set` : `title` (≤ 60, sinon le `label`), `value` (≤ 40), `caption`

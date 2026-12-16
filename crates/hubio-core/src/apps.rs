@@ -537,6 +537,11 @@ impl Core {
             .parse()
             .expect("droit valide");
         let pulse = match (&draft.pulse, kept_pulse) {
+            // "" : Pulse retiré, droit compris.
+            (Some(label), _) if label.trim().is_empty() => {
+                capabilities.retain(|c| c != &pulse_right);
+                None
+            }
             (Some(label), _) => Some(label.trim().to_owned()),
             (None, Some(old)) => Some(old.label),
             (None, None) => capabilities
@@ -700,7 +705,7 @@ impl Core {
                     );
                 }
                 _ => anyhow::bail!(
-                    "{c}: an app can't ask for this right (allowed: fs:~/…:list|read|write|move|delete, tool:<component id>/<tool>:invoke, system:status:read, task:*:read, storage:kv:readwrite, storage:db:readwrite, index:app:write)"
+                    "{c}: an app can't ask for this right (allowed: fs:~/…:list|read|write|move|delete, tool:<component id>/<tool>:invoke, system:status:read, task:*:read, storage:kv:readwrite, storage:db:readwrite, index:app:write, pulse:bar:show)"
                 ),
             }
         }
@@ -871,10 +876,34 @@ mod tests {
                 .any(|a| a["app"] == app && a["pulse"] == "Focus timer"),
             "{catalog}"
         );
-        // Une étiquette vide ou sur deux lignes : refusée.
+        // Une étiquette sur deux lignes : refusée.
         let mut bad = draft();
         bad["pulse"] = json!("a\nb");
         assert!(create(&mut f.core, bad).is_err());
+        // "" retire Pulse et son droit.
+        let mut off = d.clone();
+        off["pulse"] = json!("");
+        off["app"] = json!(app);
+        let out = create(&mut f.core, off).unwrap();
+        assert!(out["pulse"].is_null(), "{out}");
+        assert!(!app_tool(&mut f.core, &app, "pulse_set", json!({"title": "x"})).ok);
+
+        // Une app déjà approuvée, réécrite avec `pulse` : le nouveau droit
+        // est à approuver, rien ne passe avant.
+        let mut plain = draft();
+        plain["capabilities"] = json!([]);
+        plain["name"] = json!("Sans Pulse");
+        let out = create(&mut f.core, plain.clone()).unwrap();
+        let id = out["app"].as_str().unwrap().to_owned();
+        ok(
+            &mut f.core,
+            json!({"method": "approve_app", "params": {"id": id}}),
+        );
+        plain["app"] = json!(id);
+        plain["pulse"] = json!("Import");
+        let out = create(&mut f.core, plain).unwrap();
+        assert_eq!(out["approved"], false, "{out}");
+        assert!(!app_tool(&mut f.core, &id, "pulse_set", json!({"title": "x"})).ok);
     }
 
     /// Un widget en briques : vérifié par le cœur (fautes précises), puis

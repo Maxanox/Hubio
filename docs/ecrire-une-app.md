@@ -128,11 +128,12 @@ Puis, dans l'app :
 ```js
 import { pulse } from "hubio://sdk/hubio.js";
 
-await pulse.set({ title: "Focus", value: "Thesis",
-                  ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] });
+// Avant l'accord du droit, ces appels échouent : on les attrape.
+pulse.set({ title: "Focus", value: "Thesis",
+            ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] }).catch(() => {});
 pulse.onControl((control) => { /* "pause", "stop"… */ });
-await pulse.done({ title: "Focus is over" });
-await pulse.clear();
+pulse.done({ title: "Focus is over" }).catch(() => {});
+pulse.clear().catch(() => {});
 ```
 
 - Appeler `set` au départ et à chaque changement (pause, morceau suivant),

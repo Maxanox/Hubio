@@ -61,7 +61,7 @@ pub struct AppDraft {
     /// The app publishes a preview for the hubs' overviews: what it shows, in a few words (e.g. "Last score"). The app then gives its card with `preview.set({...})` from the SDK. Absent: no preview (a rewrite keeps the app's current one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
-    /// The app shows what it is doing now in Pulse, the centre of the top bar (a timer, music playing, a long task): what it shows, in a few words (e.g. "Focus timer"). The app then calls `pulse.set({...})` from the SDK; the right `pulse:bar:show` is added. Absent: no Pulse activity (a rewrite keeps the app's current one).
+    /// The app shows what it is doing now in Pulse, the centre of the top bar (a timer, music playing, a long task): what it shows, in a few words (e.g. "Focus timer"). The app then calls `pulse.set({...})` from the SDK; the right `pulse:bar:show` is added. Absent: no Pulse activity (a rewrite keeps the app's current one); "" on a rewrite removes it and its right.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pulse: Option<String>,
 }
@@ -123,11 +123,10 @@ impl AppDraft {
                 )));
             }
         }
-        if let Some(label) = &d.pulse {
-            let n = label.trim().chars().count();
-            if n == 0
-                || n > hubio_manifest::PulseSection::MAX_LABEL
-                || label.chars().any(char::is_control)
+        // Vide : retirer Pulse d'une app réécrite.
+        if let Some(label) = d.pulse.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+            let n = label.chars().count();
+            if n > hubio_manifest::PulseSection::MAX_LABEL || label.chars().any(char::is_control)
             {
                 return Err(ToolError::Invalid(format!(
                     "pulse: 1 to {} characters, on one line",

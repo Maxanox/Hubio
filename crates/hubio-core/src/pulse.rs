@@ -40,6 +40,9 @@ pub const PULSE_TOOLS: &[&str] = &["pulse_set", "pulse_clear", "pulse_done", "pu
 pub const PULSE_RIGHT: &str = "pulse:bar:show";
 /// Écart minimal entre deux changements d'une même source (ms) : plus vite,
 /// la nouvelle ligne remplace l'ancienne.
+/// Undo n'est offert que sur les derniers événements (la vue dépliée en
+/// montre 5) : chaque sondage vérifie qu'il reste à défaire.
+const UNDO_RECENT: usize = 8;
 pub const MIN_GAP_MS: u64 = 1500;
 /// Les événements gardés (la vue dépliée en montre les derniers).
 const KEEP_EVENTS: usize = 24;
@@ -648,11 +651,7 @@ impl Core {
         };
         // Ce tour a changé quelque chose (un fichier, une note de Docs, une
         // ligne de Tables…) : Undo, comme le bouton du thread.
-        let changed = !failed
-            && self
-                .list_changes(id)
-                .into_iter()
-                .any(|c| c["task"] == id && c["undone"] == false);
+        let changed = !failed && self.has_undoable(id);
         let e = if failed {
             self.pulse_push(
                 format!("thread:{root}"),
@@ -1183,6 +1182,15 @@ impl Core {
         }
 
         let messages_on = prefs.messages;
+        let kept = self
+            .pulse
+            .events
+            .iter()
+            .filter(|e| match &e.source {
+                Source::App(id) => !prefs.muted.contains(id),
+                _ => true,
+            })
+            .count();
         let events: Vec<Value> = self
             .pulse
             .events
@@ -1191,19 +1199,27 @@ impl Core {
                 Source::App(id) => !prefs.muted.contains(id),
                 _ => true,
             })
-            .map(|e| {
+            .enumerate()
+            .map(|(i, e)| {
+                let recent = i + UNDO_RECENT >= kept;
                 let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
                 let takes_bar = takes(e.class) && (messages_on || e.class != PulseClass::Message);
                 v["rank"] = json!(prefs.rank(e.class));
                 v["takes_bar"] = json!(takes_bar);
                 // Undo ne reste que tant qu'il y a quelque chose à défaire
                 // (défait depuis Pulse, le thread ou par un agent : parti).
+                // Seulement pour les derniers (ceux que la vue montre), et
+                // jamais pendant qu'un tour suivant du thread travaille.
                 if let Some(actions) = v["actions"].as_array_mut() {
                     actions.retain(|a| match (a["do"].as_str(), a["task"].as_u64()) {
-                        (Some("undo_task"), Some(task)) => self
-                            .list_changes(task)
-                            .iter()
-                            .any(|c| c["task"] == task && c["undone"] == false),
+                        (Some("undo_task"), Some(task)) => {
+                            recent
+                                && self.has_undoable(task)
+                                && !self
+                                    .thread_ids(task)
+                                    .iter()
+                                    .any(|t| self.tasks.get(t).is_some_and(|t| !t.state.is_terminal()))
+                        }
                         _ => true,
                     });
                 }
