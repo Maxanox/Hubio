@@ -64,8 +64,11 @@ pub enum Choice {
     LocalOnly,
     /// Plafond de dépense atteint : le modèle local s'il existe, sinon arrêt.
     SwitchToLocal,
-    /// Plafond de dépense atteint : arrêt.
+    /// Plafond de dépense atteint (ou quota, hors ligne) : arrêt.
     Stop,
+    /// Quota du fournisseur ou nuage injoignable : réessayer plus tard
+    /// (quelques essais espacés), sans changer de modèle.
+    Wait,
 }
 
 impl Choice {
@@ -79,6 +82,7 @@ impl Choice {
             Choice::LocalOnly => "local_only",
             Choice::SwitchToLocal => "switch_to_local",
             Choice::Stop => "stop",
+            Choice::Wait => "wait",
         }
     }
 
@@ -142,6 +146,8 @@ cells! {
     ModelUntrusted = "model.untrusted",
     ModelBoth = "model.both",
     ModelSpendCap = "model.spend_cap",
+    ModelQuota = "model.quota",
+    ModelOffline = "model.offline",
 }
 
 use Choice::*;
@@ -154,6 +160,7 @@ impl Cell {
             Cell::ModelUntrusted => &[LocalOnly, LocalFirst, Cloud],
             Cell::ModelBoth => &[Deny, LocalOnly, Cloud],
             Cell::ModelSpendCap => &[Stop, SwitchToLocal],
+            Cell::ModelQuota | Cell::ModelOffline => &[Wait, SwitchToLocal, Stop],
             _ => &[Deny, Ask, Allow],
         }
     }
@@ -180,7 +187,11 @@ impl Cell {
             Cell::ModelPrivate => [LocalOnly, LocalOnly, Cloud],
             Cell::ModelUntrusted => [LocalOnly, LocalFirst, Cloud],
             Cell::ModelBoth => [Deny, LocalOnly, Cloud],
-            Cell::ModelSpendCap => [Stop, SwitchToLocal, SwitchToLocal],
+            // Open ne passe jamais au modèle local de lui-même (Maxence,
+            // 2026-12-16 : « jamais le local » dans ses essais).
+            Cell::ModelSpendCap => [Stop, SwitchToLocal, Stop],
+            Cell::ModelQuota => [SwitchToLocal, Wait, Wait],
+            Cell::ModelOffline => [SwitchToLocal, Wait, Wait],
         };
         match profile {
             Profile::Strict => strict,
@@ -531,6 +542,34 @@ pub struct Exceptions {
     pub rules: Vec<crate::policy::Rule>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<crate::labels::LabelRule>,
+    /// Les sources qui gardent une tâche sur le modèle local (S4).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub model_sources: Vec<ModelSource>,
+}
+
+/// Une source qui fait passer une tâche au modèle local : le hub où elle
+/// est (`hub:<id>`), l'agent qui la fait (`agent:<id>`). `local_only` :
+/// jamais le nuage (sans modèle local, l'appel est refusé) ; `local_first` :
+/// le local s'il existe. Pour un dossier, on le marque `private` (sources
+/// d'étiquettes) avec `model.private` à « local only » : l'étiquette suit
+/// le contenu (fichiers écrits, suites d'un thread, mémoire), ce qu'une
+/// source de modèle ne saurait pas faire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelSource {
+    pub scope: String,
+    pub model: Choice,
+}
+
+impl ModelSource {
+    /// Le genre et la cible : (`hub`, id), (`agent`, id).
+    pub fn target(&self) -> Option<(&str, &str)> {
+        let (kind, rest) = self.scope.split_once(':')?;
+        let ok = matches!(kind, "hub" | "agent")
+            && !rest.trim().is_empty()
+            && rest.len() <= 200
+            && !rest.contains(':');
+        ok.then_some((kind, rest))
+    }
 }
 
 /// Le risque d'une source dont on retire `untrusted`.
@@ -564,6 +603,24 @@ impl Exceptions {
                 scopes.insert(l.path().unwrap_or_default().trim_end_matches('/')),
                 "the folder {} has two label sources",
                 l.scope
+            );
+        }
+        let mut sources = std::collections::BTreeSet::new();
+        for m in &self.model_sources {
+            let (kind, target) = m.target().ok_or_else(|| {
+                anyhow::anyhow!(
+                    "invalid model source “{}” (expected hub:<id> or agent:<id>; for a folder, mark it private in Label sources)",
+                    m.scope
+                )
+            })?;
+            anyhow::ensure!(
+                matches!(m.model, Choice::LocalOnly | Choice::LocalFirst),
+                "a model source is “local_only” or “local_first”"
+            );
+            anyhow::ensure!(
+                sources.insert((kind.to_owned(), target.to_owned())),
+                "the model source {} is there twice",
+                m.scope
             );
         }
         let mut seen = std::collections::BTreeSet::new();
@@ -610,6 +667,15 @@ impl Exceptions {
                 kept = next;
             } else {
                 bad.push(format!("label source {}", l.scope));
+            }
+        }
+        for m in std::mem::take(&mut self.model_sources) {
+            let mut next = kept.clone();
+            next.model_sources.push(m.clone());
+            if next.check().is_ok() {
+                kept = next;
+            } else {
+                bad.push(format!("model source {}", m.scope));
             }
         }
         for r in std::mem::take(&mut self.rules) {
@@ -695,7 +761,7 @@ pub fn describe_exceptions(
         .chain(locked_labels.iter().map(|l| label(l, "policy.toml")))
         .chain(mine.labels.iter().map(|l| label(l, "settings")))
         .collect();
-    serde_json::json!({ "rules": rules, "label_sources": labels })
+    serde_json::json!({ "rules": rules, "label_sources": labels, "model_sources": mine.model_sources })
 }
 
 #[cfg(test)]

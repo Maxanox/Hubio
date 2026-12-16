@@ -273,6 +273,8 @@ impl OpenAiCompatible {
             sent: false,
             usage: None,
             context_exceeded: false,
+            quota: false,
+            fallback: false,
         };
         let request = {
             let mut builder = Request::post(self.path.as_str())
@@ -291,6 +293,8 @@ impl OpenAiCompatible {
             sent: true,
             usage: None,
             context_exceeded: false,
+            quota: false,
+            fallback: false,
         };
         macro_rules! send {
             ($stream:expr) => {{
@@ -303,6 +307,8 @@ impl OpenAiCompatible {
                             sent: false,
                             usage: None,
                             context_exceeded: false,
+                            quota: false,
+                            fallback: false,
                         })?;
                 tokio::spawn(conn);
                 let response = sender.send_request(request).await.map_err(lost)?;
@@ -347,6 +353,8 @@ impl OpenAiCompatible {
                         sent: false,
                         usage: None,
                         context_exceeded: false,
+                        quota: false,
+                        fallback: false,
                     })?;
                 send!(tls)
             }
@@ -489,6 +497,8 @@ pub fn from_openai(body: &Value, model: &ModelInfo) -> Result<ChatReply, ModelEr
         sent: true,
         usage: None,
         context_exceeded: false,
+        quota: false,
+        fallback: false,
     };
     let choice = body["choices"].get(0).ok_or_else(|| bad("no choices[0]"))?;
     let message = &choice["message"];
@@ -623,6 +633,8 @@ impl ModelProvider for OpenAiCompatible {
                     sent: true,
                     usage: None,
                     context_exceeded: exceeds_context(status, &value, &detail),
+                    quota: status == 429,
+                    fallback: false,
                 });
             }
             let mut reply = from_openai(&value, &self.info[0])?;

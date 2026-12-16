@@ -1166,7 +1166,7 @@ impl Core {
                     }
                 }
             }
-            "model_called" | "model_returned" => self.apply_models(event)?,
+            "model_called" | "model_returned" | "model_fallback" => self.apply_models(event)?,
             "loop_started" | "tool_called" | "tool_started" | "tool_returned" | "undone" => {
                 self.apply_broker(event)?;
             }
@@ -1552,6 +1552,7 @@ impl Core {
                 overrides,
                 rules,
                 labels,
+                model_sources,
                 confirm_red,
             } => {
                 let change = crate::safety::Change {
@@ -1559,7 +1560,8 @@ impl Core {
                     lift_red,
                     overrides,
                 };
-                let exceptions = crate::settings::ExceptionsChange::parse(rules, labels)?;
+                let exceptions =
+                    crate::settings::ExceptionsChange::parse(rules, labels, model_sources)?;
                 return Ok(Step::Reply(self.set_safety(
                     Self::actor(peer),
                     &change,

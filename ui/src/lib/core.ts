@@ -553,7 +553,8 @@ export type SafetyChoice =
   | "local_first"
   | "local_only"
   | "switch_to_local"
-  | "stop";
+  | "stop"
+  | "wait";
 export interface SafetyRisk {
   id: string;
   risk: string;
@@ -578,6 +579,13 @@ export interface SafetyView {
   rules: SafetyRule[];
   /** Sources d'étiquettes : système et policy.toml (verrouillées), puis Settings. */
   label_sources: LabelSource[];
+  /** Sources qui gardent une tâche sur le modèle local (S4). */
+  model_sources: ModelSource[];
+}
+export interface ModelSource {
+  /** `hub:<id>` ou `agent:<id>`. */
+  scope: string;
+  model: "local_only" | "local_first";
 }
 export type RuleOrigin = "system" | "policy.toml" | "settings";
 export interface SafetyRule {
@@ -990,6 +998,8 @@ export const core = {
     rules?: SafetyRule[];
     /** Remplace les sources d'étiquettes de Settings. */
     labels?: LabelSource[];
+    /** Remplace les sources du modèle local. */
+    model_sources?: ModelSource[];
     confirm_red?: boolean;
   }) => call<SafetyView | { needs_confirmation: SafetyRisk[] }>("set_safety", change),
   /** Cherche dans le texte des conversations (index du cœur, crates/hubio-core/src/index.rs). */

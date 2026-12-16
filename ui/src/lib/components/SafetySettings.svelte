@@ -8,6 +8,7 @@
 	import {
 		core,
 		type LabelSource,
+		type ModelSource,
 		type SafetyCell,
 		type SafetyChoice,
 		type SafetyProfile,
@@ -34,7 +35,7 @@
 	const PROFILS: [SafetyProfile, string, string][] = [
 		['strict', 'Strict', 'Agents ask before almost anything. Nothing private or untrusted reaches the cloud.'],
 		['balanced', 'Balanced', 'The default. Agents ask before changing your files; private content stays on this machine.'],
-		['open', 'Open', 'Everything allowed, in the cloud too, memory included. For testing, or if you want no interruptions.']
+		['open', 'Open', 'Everything allowed, in the cloud too, memory included. Never switches to the local model by itself. For testing, or if you want no interruptions.']
 	];
 
 	const CHOIX: Record<SafetyChoice, string> = {
@@ -45,7 +46,8 @@
 		local_first: 'Local first',
 		local_only: 'Local only',
 		switch_to_local: 'Switch to local',
-		stop: 'Stop'
+		stop: 'Stop',
+		wait: 'Wait and retry'
 	};
 
 	type Ligne = [id: string, titre: string, aide: string];
@@ -91,7 +93,9 @@
 				['model.private', 'Private task', 'Your files’ content would go to the cloud provider.'],
 				['model.untrusted', 'Untrusted task', '“Local first” uses the cloud when there is no local model.'],
 				['model.both', 'Private and untrusted task', ''],
-				['model.spend_cap', 'Daily cloud spend reached', 'Settings › Limits.']
+				['model.spend_cap', 'Daily cloud spend reached', 'Settings › Limits.'],
+				['model.quota', 'Provider quota reached', 'The provider refuses for now (too many requests, free tier used up).'],
+				['model.offline', 'Cloud unreachable', 'No network, or the provider does not answer.']
 			]
 		]
 	];
@@ -232,6 +236,35 @@
 			nonFiable = 'leave';
 		}
 	}
+	// --- Sources du modèle local (S4) ---------------------------------------
+
+	const MODELE: Record<ModelSource['model'], string> = { local_only: 'Local only', local_first: 'Local first' };
+	const GENRES: [string, string, string][] = [
+		['hub', 'Hub', 'hub id'],
+		['agent', 'Agent', 'org.example.agent']
+	];
+	let genre = $state('hub');
+	let cible = $state('');
+	let modele = $state<ModelSource['model']>('local_first');
+	/** Une source en clair. */
+	function sourceEnClair(m: ModelSource): string {
+		const [kind, ...rest] = m.scope.split(':');
+		const quoi = rest.join(':');
+		if (kind === 'hub') return `Tasks in the hub ${quoi}`;
+		return `Tasks done by ${quoi}`;
+	}
+	async function ajouterSourceModele() {
+		let quoi = cible.trim().replace(/\/+$/, '');
+		if (!quoi) return;
+		await relire();
+		const autres = (vue?.model_sources ?? []).filter((m) => m.scope !== `${genre}:${quoi}`);
+		if (await envoyer({ model_sources: [...autres, { scope: `${genre}:${quoi}`, model: modele }] }, null)) cible = '';
+	}
+	async function retirerSourceModele(m: ModelSource) {
+		await relire();
+		await envoyer({ model_sources: (vue?.model_sources ?? []).filter((x) => x.scope !== m.scope) }, null);
+	}
+
 	async function retirerSource(l: LabelSource) {
 		await relire();
 		await envoyer({ labels: sources.filter((x) => x.path !== l.path).map(propreSource) }, null);
@@ -363,6 +396,57 @@
 			</div>
 		</section>
 	{/each}
+
+	<hr class="hb-separator" />
+	<section id="safety-model-sources" class={['flex flex-col gap-1', focus === 'model-sources' && 'vise']}>
+		<h2 class="hb-label">Model sources</h2>
+		<p class="hb-hint">
+			Keep some tasks on the local model, whatever the settings above: tasks in a hub, tasks an agent
+			does. “Local only” refuses the cloud even without a local model. For a folder, mark it private
+			in Label sources and set “Private task” to Local only: the mark follows what is read there.
+		</p>
+		<div class="lignes">
+			{#each vue.model_sources as m (m.scope)}
+				<div class="ligne">
+					<div class="min-w-0 flex-1">
+						<p class="ligne-titre">{sourceEnClair(m)}</p>
+						<p class="hb-hint">{MODELE[m.model]}</p>
+					</div>
+					<button class="hb-btn quiet" onclick={() => retirerSourceModele(m)}>Remove</button>
+				</div>
+			{:else}
+				<p class="hb-hint ligne">None: the settings above decide.</p>
+			{/each}
+		</div>
+		<form
+			class="ajout"
+			onsubmit={(e) => {
+				e.preventDefault();
+				ajouterSourceModele();
+			}}
+		>
+			<div class="segments" role="group" aria-label="Kind">
+				{#each GENRES as [g, nom] (g)}
+					<button type="button" class={['segment', genre === g && 'actif']} aria-pressed={genre === g} onclick={() => (genre = g)}
+						>{nom}</button
+					>
+				{/each}
+			</div>
+			<input
+				class="hb-input hb-mono"
+				placeholder={GENRES.find(([g]) => g === genre)?.[2]}
+				bind:value={cible}
+			/>
+			<div class="segments" role="group" aria-label="Model">
+				{#each ['local_first', 'local_only'] as const as v (v)}
+					<button type="button" class={['segment', modele === v && 'actif']} aria-pressed={modele === v} onclick={() => (modele = v)}
+						>{MODELE[v]}</button
+					>
+				{/each}
+			</div>
+			<button class="hb-btn" type="submit" disabled={!cible.trim()}>Add</button>
+		</form>
+	</section>
 
 	<hr class="hb-separator" />
 	<section id="safety-exceptions" class={['flex flex-col gap-1', focus === 'exceptions' && 'vise']}>

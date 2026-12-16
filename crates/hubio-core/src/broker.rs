@@ -1837,7 +1837,7 @@ impl Core {
                         before_untrusted: !task.labels.untrusted,
                     });
                 }
-                if let Some(rec) = self.broker.ops.get_mut(&(id, r.op)) {
+                if let Some(rec) = self.broker.ops.get_mut(&(id, r.op.clone())) {
                     rec.output = Some(ToolOutput {
                         content,
                         is_error: r.is_error,

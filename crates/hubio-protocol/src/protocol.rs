@@ -700,6 +700,11 @@ pub enum Request {
         /// rouge : `confirm_red`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         labels: Option<serde_json::Value>,
+        /// Remplace les sources qui gardent une tâche sur le modèle local
+        /// (`[{scope, model}]`, `scope` : `fs:~/dossier`, `hub:<id>`,
+        /// `agent:<id>` ; `model` : `local_only` ou `local_first`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_sources: Option<serde_json::Value>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         confirm_red: bool,
     },

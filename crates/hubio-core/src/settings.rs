@@ -103,10 +103,15 @@ impl Settings {
 pub struct ExceptionsChange {
     pub rules: Option<Vec<crate::policy::Rule>>,
     pub labels: Option<Vec<crate::labels::LabelRule>>,
+    pub model_sources: Option<Vec<crate::safety::ModelSource>>,
 }
 
 impl ExceptionsChange {
-    pub fn parse(rules: Option<Value>, labels: Option<Value>) -> anyhow::Result<Self> {
+    pub fn parse(
+        rules: Option<Value>,
+        labels: Option<Value>,
+        model_sources: Option<Value>,
+    ) -> anyhow::Result<Self> {
         Ok(Self {
             rules: rules
                 .map(serde_json::from_value)
@@ -116,11 +121,15 @@ impl ExceptionsChange {
                 .map(serde_json::from_value)
                 .transpose()
                 .map_err(|e| anyhow::anyhow!("invalid label sources: {e}"))?,
+            model_sources: model_sources
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| anyhow::anyhow!("invalid model sources: {e}"))?,
         })
     }
 
     pub fn is_empty(&self) -> bool {
-        self.rules.is_none() && self.labels.is_none()
+        self.rules.is_none() && self.labels.is_none() && self.model_sources.is_none()
     }
 
     pub fn apply(
@@ -133,6 +142,9 @@ impl ExceptionsChange {
         }
         if let Some(labels) = &self.labels {
             next.labels = labels.clone();
+        }
+        if let Some(sources) = &self.model_sources {
+            next.model_sources = sources.clone();
         }
         next.check()?;
         Ok(next)
@@ -462,6 +474,7 @@ impl Core {
         );
         v["rules"] = ex["rules"].clone();
         v["label_sources"] = ex["label_sources"].clone();
+        v["model_sources"] = ex["model_sources"].clone();
         Response::ok(v)
     }
 
@@ -586,6 +599,22 @@ impl Core {
                 self.audit(
                     actor,
                     json!({"type": "label_source_removed", "scope": l.scope, "add": l.add, "remove": l.remove}),
+                )?;
+            }
+        }
+        for m in &before.model_sources {
+            if !next.model_sources.contains(m) {
+                self.audit(
+                    actor,
+                    json!({"type": "model_source_removed", "scope": m.scope, "model": m.model}),
+                )?;
+            }
+        }
+        for m in &next.model_sources {
+            if !before.model_sources.contains(m) {
+                self.audit(
+                    actor,
+                    json!({"type": "model_source_added", "scope": m.scope, "model": m.model}),
                 )?;
             }
         }

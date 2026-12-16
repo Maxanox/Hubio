@@ -364,6 +364,9 @@ pub struct Loop {
     kept: Option<String>,
     turn: u32,
     attempt: u32,
+    /// Passages au modèle local dans ce tour (au plus un) : ils ne comptent
+    /// pas comme des essais.
+    fallbacks: u32,
     errors: u32,
     /// La dernière erreur d'outil (« outil : message »), dite à
     /// l'utilisateur si la boucle renonce.
@@ -419,6 +422,7 @@ impl Loop {
             kept: None,
             turn: 0,
             attempt: 0,
+            fallbacks: 0,
             errors: 0,
             last_error: None,
             slots: Vec::new(),
@@ -491,6 +495,7 @@ impl Loop {
     fn next_turn(&mut self) -> Vec<Effect> {
         self.turn += 1;
         self.attempt = 0;
+        self.fallbacks = 0;
         vec![self.invoke()]
     }
 
@@ -579,8 +584,16 @@ impl Loop {
                     self.attempt += 1;
                     return vec![self.invoke()];
                 }
-                if error.retryable && (self.attempt as usize) < RETRY_MS.len() {
-                    let ms = RETRY_MS[self.attempt as usize];
+                // Le cœur a passé la tâche au modèle local : refaire l'appel
+                // tout de suite (un autre op), sans compter un essai.
+                if error.fallback && self.fallbacks == 0 {
+                    self.fallbacks = 1;
+                    self.attempt += 1;
+                    return vec![self.invoke()];
+                }
+                let tries = self.attempt.saturating_sub(self.fallbacks) as usize;
+                if error.retryable && tries < RETRY_MS.len() {
+                    let ms = RETRY_MS[tries];
                     self.attempt += 1;
                     let effect = self.invoke();
                     return vec![Effect::RetryAfter {
@@ -1113,6 +1126,12 @@ impl Loop {
             self.compact_attempt += 1;
             return vec![self.compaction_request()];
         }
+        // Passée au modèle local par le cœur : refaire tout de suite (un
+        // seul passage possible : la tâche reste ensuite en local).
+        if error.fallback {
+            self.compact_attempt += 1;
+            return vec![self.compaction_request()];
+        }
         if error.retryable && (self.compact_attempt as usize) < RETRY_MS.len() {
             let ms = RETRY_MS[self.compact_attempt as usize];
             self.compact_attempt += 1;
@@ -1619,6 +1638,8 @@ mod tests {
             sent: false,
             usage: None,
             context_exceeded: false,
+            quota: false,
+            fallback: false,
         };
         let mut op = "7.1.0".to_string();
         for (i, ms) in [1_000, 4_000, 16_000].into_iter().enumerate() {
@@ -1644,6 +1665,58 @@ mod tests {
         );
         assert_eq!(l.state(), &State::Finished(Outcome::Failed));
         assert!(l.step(Event::Resumed).is_empty());
+    }
+
+    /// Le cœur passe la tâche au modèle local (quota, hors ligne) : la
+    /// boucle refait l'appel tout de suite, sans compter un essai, même
+    /// après des réessais.
+    #[test]
+    fn a_switch_to_the_local_model_retries_at_once() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        let mut error = ModelError {
+            retryable: true,
+            detail: "429".into(),
+            sent: true,
+            usage: None,
+            context_exceeded: false,
+            quota: true,
+            fallback: false,
+        };
+        // Deux réessais d'abord.
+        let mut op = "7.1.0".to_string();
+        for _ in 0..2 {
+            let e = l.step(Event::ModelFailed {
+                op: op.clone(),
+                error: error.clone(),
+            });
+            let Effect::RetryAfter { effect, .. } = &e[0] else {
+                panic!("{e:?}")
+            };
+            let Effect::InvokeModel(r) = &**effect else {
+                panic!()
+            };
+            op = r.op.clone();
+        }
+        error.fallback = true;
+        let e = l.step(Event::ModelFailed {
+            op: op.clone(),
+            error: error.clone(),
+        });
+        let Effect::InvokeModel(r) = &e[0] else {
+            panic!("{e:?}")
+        };
+        assert_ne!(r.op, op);
+        // Le dernier essai reste disponible.
+        error.fallback = false;
+        let e = l.step(Event::ModelFailed {
+            op: r.op.clone(),
+            error,
+        });
+        assert!(
+            matches!(&e[0], Effect::RetryAfter { ms: 16_000, .. }),
+            "{e:?}"
+        );
     }
 
     #[test]
@@ -1932,6 +2005,8 @@ mod tests {
             sent: true,
             usage: None,
             context_exceeded: true,
+            quota: false,
+            fallback: false,
         };
         let e = l.step(Event::ModelFailed {
             op: op.clone(),

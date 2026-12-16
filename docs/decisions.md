@@ -715,6 +715,12 @@ avant le prototype ».
     (« in this hub » non plus). Retirer `untrusted` d'un dossier est
     rouge. Un plan approuvé ne lève plus qu'une case « ask », toutes les
     étiquettes gardées. Voir `docs/securite.md`.
+57. **Bascule vers le modèle local réglable (sécurité, S4).** Demande de
+    Maxence (16 décembre 2026) : tout se règle, y compris « jamais de
+    local ». Cases `model.quota` et `model.offline` (attendre, passer au
+    local, arrêter) et sources qui gardent une tâche en local (dossier lu,
+    hub, agent). Open ne passe jamais au local de lui-même (plafond à
+    « stop »). Voir `docs/securite.md`.
 
 ## Choix faits en posant le squelette
 
