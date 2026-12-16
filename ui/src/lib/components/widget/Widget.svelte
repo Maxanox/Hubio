@@ -17,11 +17,14 @@
 		size,
 		updated = null,
 		app = null,
+		ouvrable = true,
 		onopen,
 		onchange
 	}: {
 		/** L'app du widget : ses actions passent par le cœur en son nom. */
 		app?: string | null;
+		/** Faux pour un widget fait par Hubio : rien à ouvrir, donc ni bouton ni main. */
+		ouvrable?: boolean;
 		/** Une action a changé la carte : le parent la relit. */
 		onchange?: () => void;
 		card: PreviewCard | null;
@@ -165,13 +168,14 @@
 	);
 </script>
 
-<div class={['widget', racine ? 'briques' : 'carte', etat && 'pale']} role="button" tabindex="0" onclick={clic} onkeydown={clavier} title="Open">
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (tabindex seulement quand role=button) -->
+<div class={['widget', racine ? 'briques' : 'carte', etat && 'pale', ouvrable && 'ouvrable']} role={ouvrable ? 'button' : undefined} tabindex={ouvrable ? 0 : undefined} onclick={clic} onkeydown={clavier} title={ouvrable ? 'Open' : undefined}>
 	{#if racine}
 		<span class="racine"><Brick node={{ ...racine, width: 'fill', height: 'fill' }} {now} /></span>
 	{:else}
 		<span class="titre">{card?.title ?? label}</span>
 		{#if !card}
-			<span class="hb-hint">Nothing yet: the app shows it here once it has run.</span>
+			<span class="hb-hint">{ouvrable ? 'Nothing yet: the app shows it here once it has run.' : 'Nothing to show yet.'}</span>
 		{:else}
 			{#if card.value}
 				<span class="valeur">{card.value}</span>
@@ -240,6 +244,8 @@
 		color: inherit;
 		font: inherit;
 		text-align: left;
+	}
+	.ouvrable {
 		cursor: pointer;
 	}
 	.carte {

@@ -670,10 +670,12 @@ impl Core {
                 sizes: WIDGET_SIZES,
             });
         }
-        for (id, w) in &self.user_widgets.0 {
+        // Son nom a été écrit par un agent (peut-être d'après des données
+        // privées ou le Web) : les agents n'en voient qu'un nom neutre.
+        for id in self.user_widgets.0.keys() {
             kinds.push(Kind {
                 kind: format!("{MY_WIDGET_KIND}{id}"),
-                name: w.name.clone(),
+                name: "A widget Hubio made".into(),
                 shows: "a widget Hubio made".into(),
                 sizes: WIDGET_SIZES,
             });
@@ -685,8 +687,13 @@ impl Core {
     /// a dit une qui court encore. Seul ce nombre va aux agents, jamais la
     /// carte.
     pub(crate) fn widget_relevance(&self, kind: &str, now: u64) -> Option<f64> {
-        let app: ComponentId = kind.strip_prefix(WIDGET_KIND)?.parse().ok()?;
-        let card = &self.app_previews.0.get(&app)?.card;
+        let card = match kind.strip_prefix(MY_WIDGET_KIND) {
+            Some(id) => &self.user_widgets.0.get(id)?.card,
+            None => {
+                let app: ComponentId = kind.strip_prefix(WIDGET_KIND)?.parse().ok()?;
+                &self.app_previews.0.get(&app)?.card
+            }
+        };
         // Périmée ou en erreur : elle ne compte plus.
         if card.error.is_some() || card.expires_ms.is_some_and(|t| t <= now) {
             return None;
@@ -752,6 +759,35 @@ impl Core {
     }
 
     /// L'utilisateur arrange son Home ; `None` revient à l'arrangement par défaut.
+    /// Pose un bloc à la fin du Home sans en faire un arrangement : ni
+    /// `arranged_by` ni l'arrangement en attente de Hubio ne changent (un
+    /// widget que Hubio vient de faire, W4). `false` : le Home est plein.
+    pub(crate) fn home_append_block(&mut self, block: HomeBlock) -> anyhow::Result<bool> {
+        let mut blocks = self.home.blocks.clone().unwrap_or_else(default_blocks);
+        if blocks.iter().any(|b| b.kind == block.kind) {
+            return Ok(true);
+        }
+        if blocks.len() >= MAX_BLOCKS {
+            return Ok(false);
+        }
+        blocks.push(block);
+        check(&blocks)?;
+        self.home.blocks = Some(blocks);
+        self.save_home()?;
+        Ok(true)
+    }
+
+    /// Retire le bloc d'un genre, s'il y est, de la même façon.
+    pub(crate) fn home_remove_kind(&mut self, kind: &str) -> anyhow::Result<()> {
+        if let Some(blocks) = &mut self.home.blocks
+            && blocks.iter().any(|b| b.kind == kind)
+        {
+            blocks.retain(|b| b.kind != kind);
+            self.save_home()?;
+        }
+        Ok(())
+    }
+
     pub fn set_home_layout(&mut self, blocks: Option<Vec<HomeBlock>>) -> anyhow::Result<Value> {
         if let Some(b) = &blocks {
             check(b)?;

@@ -21,9 +21,11 @@ behind it, so it has no buttons and opens nothing.
    brick, too many bricks) and check again.
 5. **Save it** with `widget_save`: a short `name` ("Lisbon countdown"),
    the user's `request` in their words, the `card`. To change a widget you
-   made, give its `id`.
-6. **End with one line**: what the widget shows and that it is on the
-   Home. Say only what a tool did; if a tool refused, say so.
+   made, give its `id` (`w1`, `w2`…, from the earlier `widget_save`). No
+   `actions`, no `item`, no `error`: the card only shows.
+6. **End with one line**: what the widget shows and whether it is on the
+   Home (`on_home`, and the `note` if there is one). Say only what a tool
+   did; if a tool refused, say so. `widget_delete` asks the user first.
 
 ## Art direction
 

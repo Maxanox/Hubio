@@ -635,6 +635,7 @@
 								size={b.size}
 								updated={w.updated_ms}
 								app={w.app}
+								ouvrable={!!w.app}
 								onchange={() => void sonder()}
 								onopen={(item) => {
 									// Un widget fait par Hubio n'a pas d'app à ouvrir.

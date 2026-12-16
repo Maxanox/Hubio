@@ -1562,7 +1562,7 @@ impl Core {
             hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
             hubio_tools::widget::CHECK_TOOL => self.widget_check_tool(&ticket.arguments),
             hubio_tools::widget::SAVE_TOOL => self.widget_save_tool(&caller, &ticket.arguments),
-            hubio_tools::widget::DELETE_TOOL => self.widget_delete_tool(&ticket.arguments),
+            hubio_tools::widget::DELETE_TOOL => self.widget_delete_tool(&caller, &ticket.arguments),
             hubio_tools::home::ARRANGE_TOOL => {
                 self.home_arrange_tool(&caller, ticket.task, &ticket.op, &ticket.arguments)
             }

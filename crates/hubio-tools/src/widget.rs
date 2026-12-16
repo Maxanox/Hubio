@@ -102,6 +102,25 @@ fn create_any() -> Result<Capability, ToolError> {
     Capability::new("widget", "*", "create").map_err(|e| ToolError::Invalid(e.to_string()))
 }
 
+/// Ce que demande chaque outil : vérifier ne change rien (`widget:*:read`,
+/// une lecture, permise même à une tâche non fiable) ; créer ou mettre à jour,
+/// `widget:*:create` ; enlever, `widget:<id>:remove` (demandé à
+/// l'utilisateur par défaut).
+fn required(tool: &str, args: &Value) -> Result<Vec<Capability>, ToolError> {
+    match tool {
+        CHECK_TOOL => Capability::new("widget", "*", "read")
+            .map(|c| vec![c])
+            .map_err(|e| ToolError::Invalid(e.to_string())),
+        DELETE_TOOL => {
+            let a = DeleteArgs::parse(args)?;
+            Capability::new("widget", &a.id, "remove")
+                .map(|c| vec![c])
+                .map_err(|e| ToolError::Invalid(e.to_string()))
+        }
+        _ => Ok(vec![create_any()?]),
+    }
+}
+
 macro_rules! widget_tool {
     ($ty:ident, $name:expr, $effect:expr, $args:ty, $desc:literal) => {
         pub(crate) struct $ty;
@@ -120,11 +139,15 @@ macro_rules! widget_tool {
                 $effect
             }
             fn needs(&self) -> (&'static str, &'static [&'static str]) {
-                ("widget", &["create"])
+                match $name {
+                    CHECK_TOOL => ("widget", &["read"]),
+                    DELETE_TOOL => ("widget", &["remove"]),
+                    _ => ("widget", &["create"]),
+                }
             }
             fn required(&self, args: &Value) -> Result<Vec<Capability>, ToolError> {
                 <$args>::parse(args)?;
-                Ok(vec![create_any()?])
+                required($name, args)
             }
             fn run(&self, _ctx: &ToolContext, args: &Value) -> Result<ToolRun, ToolError> {
                 <$args>::parse(args)?;
@@ -157,7 +180,7 @@ widget_tool!(
     DELETE_TOOL,
     ToolEffect::Write,
     DeleteArgs,
-    "Deletes a widget you made (and takes it off the Home). Only when the user asks."
+    "Deletes a widget you made (and takes it off the Home). Only when the user asks; the user approves it."
 );
 
 #[cfg(test)]

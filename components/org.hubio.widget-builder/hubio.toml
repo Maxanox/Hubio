@@ -12,7 +12,11 @@ version = "0.1.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
+  # Vérifier une carte (ne change rien).
+  "widget:*:read",
   "widget:*:create",
+  # Enlever un widget qu'il a fait : demandé à l'utilisateur.
+  "widget:*:remove",
   "fs:~/Documents:list",
   "fs:~/Documents:read",
   "os:task:read",
