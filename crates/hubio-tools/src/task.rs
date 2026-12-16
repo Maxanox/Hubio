@@ -57,6 +57,9 @@ pub struct Delegate {
     pub agent: String,
     /// What the agent must do, in one or two clear sentences, in the user's language.
     pub description: String,
+    /// The thread's title in the user's thread list: 3 to 6 words, in the user's language, starting with a verb, no final period (e.g. "Find large stays in Valencia"). Always give one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// Only when your task is in no hub: the hub the thread works in (e.g. a hub you just created for this request). Leave it out otherwise: the thread works in your task's hub.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<String>,
@@ -67,6 +70,10 @@ impl Delegate {
         let mut d: Delegate = parse(args)?;
         // Le hub approuvé (`hub:<id>:attach`) est celui où le thread démarre.
         d.hub = d.hub.map(|h| h.trim().to_owned()).filter(|h| !h.is_empty());
+        d.title = d
+            .title
+            .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|t| !t.is_empty());
         if d.description.trim().is_empty() {
             return Err(ToolError::Invalid("the description is empty".into()));
         }

@@ -329,6 +329,12 @@ pub enum Request {
         thread: TaskId,
         text: String,
     },
+    /// The user has opened a thread (`thread`: its first task, or one of
+    /// its turns): what it did so far is read. Thread lists show a dot on a
+    /// thread with something newer.
+    MarkThreadSeen {
+        thread: TaskId,
+    },
     /// La conversation du hub d'une demande faite à l'appelant : ses
     /// demandes précédentes dans le même hub et leurs réponses. Le cœur
     /// omet la réponse d'une tâche non fiable et reporte sur la tâche les
@@ -1081,6 +1087,7 @@ impl Request {
             Request::CancelTask { .. } => "cancel_task",
             Request::ListTasks => "list_tasks",
             Request::WriteToThread { .. } => "write_to_thread",
+            Request::MarkThreadSeen { .. } => "mark_thread_seen",
             Request::MyTasks { .. } => "my_tasks",
             Request::HubHistory { .. } => "hub_history",
             Request::TaskJournal { .. } => "task_journal",
@@ -1197,6 +1204,7 @@ impl Request {
             | Request::CancelTask { .. }
             | Request::ListTasks
             | Request::WriteToThread { .. }
+            | Request::MarkThreadSeen { .. }
             | Request::ListPending
             | Request::Resolve { .. }
             | Request::AnswerQuestion { .. }
