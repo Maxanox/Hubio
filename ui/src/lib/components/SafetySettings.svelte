@@ -75,7 +75,12 @@
 				['untrusted.destructive', 'Delete, or start threads', ''],
 				['untrusted.agents', 'Agents and components', ''],
 				['untrusted.network', 'Send to the network', ''],
-				['untrusted.undo', 'Undo its own changes', '']
+				['untrusted.undo', 'Undo its own changes', ''],
+				[
+					'untrusted.hubio_read',
+					'Hubio reads it itself',
+					'To answer you about a note an agent wrote or a page a thread read. Hubio can’t start threads for the rest of that reply.'
+				]
 			]
 		],
 		[

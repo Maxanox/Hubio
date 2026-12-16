@@ -44,10 +44,12 @@ pub enum ShortcutAction {
     /// taken while a Web page or the home page is in front: in an app, the
     /// key goes to the app.
     WebSidebar,
+    /// A hub's tab menu, "Go to or add a tab" (only in a hub).
+    AddTab,
 }
 
 impl ShortcutAction {
-    pub const ALL: [ShortcutAction; 10] = [
+    pub const ALL: [ShortcutAction; 11] = [
         Self::Search,
         Self::Chat,
         Self::Web,
@@ -58,6 +60,7 @@ impl ShortcutAction {
         Self::Float,
         Self::Anywhere,
         Self::WebSidebar,
+        Self::AddTab,
     ];
 
     pub fn id(self) -> &'static str {
@@ -72,6 +75,7 @@ impl ShortcutAction {
             Self::Float => "float",
             Self::Anywhere => "anywhere",
             Self::WebSidebar => "web_sidebar",
+            Self::AddTab => "add_tab",
         }
     }
 
@@ -92,6 +96,7 @@ impl ShortcutAction {
             Self::Float => "Float the app",
             Self::Anywhere => "Go anywhere",
             Self::WebSidebar => "Show or hide the Web sidebar",
+            Self::AddTab => "Go to or add a tab (in a hub)",
         }
     }
 
@@ -109,6 +114,7 @@ impl ShortcutAction {
             Self::Float => &["Ctrl+Shift+P", "Super+P", "Ctrl+Alt+P"],
             Self::Anywhere => &["Ctrl+Shift+Space", "Super+G", "Ctrl+Alt+G"],
             Self::WebSidebar => &["Ctrl+S", "Super+B", "Ctrl+Alt+B"],
+            Self::AddTab => &["Ctrl+Shift+A", "Super+A", "Ctrl+Alt+A"],
         }
     }
 }

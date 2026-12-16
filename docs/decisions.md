@@ -746,7 +746,7 @@ avant le prototype ».
     entre deux démarrages (`--web-data`) ; ce que rien ne garde plus (apps
     Web, pages gardées, pages ouvertes si « Stay signed in » est coché) est
     oublié à la fermeture d'une page et au démarrage. Voir `docs/web.md`.
-61. **Hubio nomme et groupe les pages d'un hub de lui-même.** Comme pour le
+62. **Hubio nomme et groupe les pages d'un hub de lui-même.** Comme pour le
     Home, le cœur lance un agent réduit (`org.hubio.web-pages`, outils
     `web_pages_get` / `web_pages_arrange`, droit `pages:hub:*` autorisé par
     le réglage) quand les pages d'un hub ont changé. Il ne voit que les
@@ -754,6 +754,31 @@ avant le prototype ».
     « non fiables » parce qu'il ne peut que nommer et grouper, que tout se
     défait et que Pulse n'affiche jamais son texte. Ce que l'utilisateur a
     nommé ou défait n'est plus touché. Voir `docs/web.md`.
+
+61. **On ajoute à un hub depuis son menu d'onglets, ou en glissant.**
+    Choisi par Maxence le 16 décembre 2026 sur maquettes (piste B + glisser) :
+    le menu du segment de l'onglet devient « Go to or add a tab » (aller à
+    un onglet ou ajouter ce que le catalogue trouve, une adresse va dans
+    l'onglet Web), ouvert aussi par Ctrl+Shift+A dans un hub (Ctrl+T reste
+    la recherche Web) ; un résultat de
+    recherche se glisse sur le hub. Plus de chemin à taper ; chaque ajout se
+    défait depuis Pulse. Voir `docs/barre.md`.
+
+60. **Hubio lit le résultat d'un thread, même non fiable.** Demande de
+    Maxence (16 décembre 2026) : un thread de l'agent généraliste avait
+    cherché des logements sur le Web et écrit une note ; à « dis-moi ce
+    qu'il y a », Hubio ne pouvait ni ouvrir la note (non fiable, gardée pour
+    un thread) ni le dire, et répétait « la note a été créée ». Désormais :
+    case Settings › Safety › `untrusted.hubio_read` (Strict `deny`,
+    Balanced et Open `allow`) : Hubio ouvre lui-même une chose non fiable
+    avec `os_open`, sa tâche prend l'étiquette et ne délègue plus pour le
+    reste du tour (règle 3), ce qui ne relâche rien de plus qu'un réveil par
+    un thread non fiable. `os_open` accepte aussi un numéro de thread et un
+    chemin sous `~`. Le thread et le réveil rendent les trouvailles
+    elles-mêmes (liste courte avec liens) quand la demande était de
+    chercher ou comparer, et Hubio dit clairement ce qu'il n'a pas pu faire
+    au lieu de redonner un résultat qui ne répond pas
+    ([catalogue.md](catalogue.md), [securite.md](securite.md)).
 
 ## Choix faits en posant le squelette
 
