@@ -1140,10 +1140,16 @@ impl Core {
         }
         // Ce qu'une app a donné ne sort pour un agent que s'il le demande
         // (des milliers de choses bavardes rempliraient ses résultats).
-        let items_sql = if filter.agent && !filter.kinds.iter().any(|k| k == "item") {
-            "AND e.kind != 'item'"
-        } else {
-            ""
+        // The same for the Web pages of the hubs (lot W4): hundreds of
+        // untrusted titles would push out notes, files and threads.
+        let items_sql = match (
+            filter.agent && !filter.kinds.iter().any(|k| k == "item"),
+            filter.agent && !filter.kinds.iter().any(|k| k == "page"),
+        ) {
+            (true, true) => "AND e.kind NOT IN ('item', 'page')",
+            (true, false) => "AND e.kind != 'item'",
+            (false, true) => "AND e.kind != 'page'",
+            (false, false) => "",
         };
         let (bound, extra) = bound_sql(filter.bound.as_ref(), own_hub, 4);
         // Un thread voit qu'un hub existe (son nom, sa description), jamais

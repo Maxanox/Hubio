@@ -1,6 +1,9 @@
 <script lang="ts" module>
 	/** The page last in front in each hub's Web tab, to bring back on return. */
 	const lastPage: Record<string, number> = {};
+	/** The page asked for by the address, once shown (per hub): coming
+	 *  back to the tab shows the page used last, not that one again. */
+	const askedShown: Record<string, string> = {};
 	/** Focus mode (sidebar hidden), kept while Hubio runs. */
 	let focusMode = false;
 	/** "New Web page" in the hub's tab menu: the New tab field opens as
@@ -195,10 +198,12 @@
 			// Back to the Web tab: its page comes back in front; after a
 			// restart, the page used last wakes up.
 			loaded = true;
-			const asked = untrack(() => askedPage && records.find((r) => r.id === askedPage));
+			const asked = untrack(
+				() => askedPage && askedShown[hubId] !== askedPage && records.find((r) => r.id === askedPage)
+			);
 			const p = untrack(() => current ?? views[views.length - 1]);
 			if (asked) {
-				shownAsked = askedPage;
+				askedShown[hubId] = asked.id;
 				wake(asked);
 			} else if (p) {
 				if (!p.focused) shell.focus(p.id).catch(() => {});
@@ -227,15 +232,14 @@
 
 	// Another page asked for while the tab is open (a page Hubio cited).
 	let loaded = false;
-	let shownAsked: string | null = null;
 	$effect(() => {
 		const asked = askedPage;
-		if (!asked || asked === shownAsked) return;
+		if (!asked) return;
 		untrack(() => {
-			if (!loaded) return;
+			if (!loaded || askedShown[hubId] === asked) return;
 			const r = records.find((x) => x.id === asked);
 			if (!r) return;
-			shownAsked = asked;
+			askedShown[hubId] = asked;
 			wake(r);
 		});
 	});

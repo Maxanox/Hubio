@@ -640,9 +640,11 @@ impl Core {
             .iter()
             .find(|p| p.id == id)
             .ok_or_else(|| anyhow::anyhow!("no open page {id}"))?;
-        // The page went elsewhere since: what it showed is not this page.
+        // The page went elsewhere since: what it showed is not this page
+        // (the address the page itself gave, fragment aside).
+        let bare = |u: &str| u.split('#').next().unwrap_or("").to_owned();
         anyhow::ensure!(
-            site_and_path(&page.url) == site_and_path(url),
+            bare(&page.url) == bare(url),
             "the page is no longer at this address"
         );
         let cut = |t: &str, max: usize| -> (String, bool) {
@@ -651,6 +653,18 @@ impl Core {
         let (text, t1) = cut(text, PAGE_TEXT_MAX);
         let (selection, t2) = cut(selection, PAGE_SELECTION_MAX);
         let name = page.name.clone();
+        // Only open pages, and only fresh texts, stay.
+        let now = now_ms();
+        let open: Vec<String> = self.web_pages.open.iter().map(|p| p.id.clone()).collect();
+        self.web_pages
+            .texts
+            .retain(|k, t| open.contains(k) && now.saturating_sub(t.at_ms) < PAGE_TEXT_FRESH_MS);
+        let page = self
+            .web_pages
+            .open
+            .iter()
+            .find(|p| p.id == id)
+            .expect("checked above");
         self.web_pages.texts.insert(
             id.to_owned(),
             PageText {

@@ -86,8 +86,12 @@
 	const id = $derived(parametres().get('id') ?? '');
 	/** A Web page asked for (&page=, a page Hubio cited): the Web tab shows it. */
 	const askedPage = $derived(parametres().get('page'));
+	let askedSeen: string | null = null;
 	$effect(() => {
-		if (askedPage && hub) untrack(() => tab.kind !== 'web' && choisir({ kind: 'web' }));
+		const asked = askedPage;
+		if (!asked || !hub || asked === askedSeen) return;
+		askedSeen = asked;
+		untrack(() => tab.kind !== 'web' && choisir({ kind: 'web' }));
 	});
 
 	let now = $state(new Date());

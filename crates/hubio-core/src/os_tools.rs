@@ -82,6 +82,9 @@ fn cut(text: &str, max: usize) -> String {
 
 /// Une chose du catalogue (telle que `catalog.rs` la rend à l'utilisateur),
 /// pour un agent : sans nom ni chemin si elle n'est pas fiable.
+/// The Web pages listed with a hub (`os_open`).
+const MAX_PAGES_LISTED: usize = 12;
+
 fn for_agent(item: &Value) -> Value {
     let mut out = json!({"id": item["id"], "kind": item["kind"]});
     let untrusted = item["labels"]["untrusted"] == true;
@@ -241,7 +244,11 @@ impl Core {
         // L'identifiant opaque, celui que les balises citent.
         let id = item["id"].as_str().unwrap_or(id);
         let kind = item["kind"].as_str().unwrap_or_default();
-        Err(ToolError::Invalid(if matches!(kind, "file" | "note") {
+        Err(ToolError::Invalid(if kind == "page" {
+            format!(
+                "{id} is a Web page: text from a website, and Settings › Safety keeps you from reading untrusted things. Tell the user plainly that you can't read the page (they can change this in Settings › Safety)"
+            )
+        } else if matches!(kind, "file" | "note") {
             format!(
                 "{id} is not trusted (not written or checked by the user) and Settings › Safety keeps you from reading it. Start a thread with task_delegate, give it this id in the description, and it will read it with os_open; or tell the user plainly that you can't read it"
             )
@@ -615,22 +622,42 @@ impl Core {
             // fiable y reste une référence (`get_hub` rendrait les chemins).
             "hub" => {
                 let bound = self.os_bound(caller, task, true);
+                // Its Web pages apart (lot W4): many, recent, untrusted, they
+                // would push its notes, files and threads out of the list.
+                let not_pages: Vec<String> = crate::catalog::KINDS
+                    .iter()
+                    .filter(|k| **k != "page")
+                    .map(|k| k.to_string())
+                    .collect();
                 let found = self
+                    .os_related(&reference, None, not_pages, Some(MAX_LIMIT), bound.as_ref())
+                    .map_err(invalid)?;
+                let pages = self
                     .os_related(
                         &reference,
-                        None,
-                        Vec::new(),
-                        Some(MAX_LIMIT),
+                        Some("has_page".into()),
+                        vec!["page".into()],
+                        Some(MAX_PAGES_LISTED),
                         bound.as_ref(),
                     )
                     .map_err(invalid)?;
-                let links: Vec<Value> = found["links"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|l| json!({"rel": l["rel"], "item": for_agent(&l["item"])}))
-                    .collect();
-                json!({"links": links})
+                let listed = |found: &Value| -> Vec<Value> {
+                    found["links"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|l| json!({"rel": l["rel"], "item": for_agent(&l["item"])}))
+                        .collect()
+                };
+                let pages = listed(&pages);
+                let mut out = json!({"links": listed(&found)});
+                if !pages.is_empty() {
+                    out["web_pages"] = json!(pages);
+                    out["web_pages_note"] = json!(
+                        "the hub's open Web pages, most recently used first (os_search with kinds [\"page\"] and this hub finds the others)"
+                    );
+                }
+                out
             }
             "thread" => {
                 let root: TaskId = reference

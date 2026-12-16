@@ -31,7 +31,7 @@
 	import ThreadDetail from '../home/ThreadDetail.svelte';
 	import PastillesContexte, { type Pastille } from './PastillesContexte.svelte';
 	import { lireContexte, baliseContexte, extrait, type ContexteApp } from '#lib/contexte-app.js';
-	import { readPageContext, pageTag, type PageContext } from '#lib/page-context.js';
+	import { readPageContext, sharePage, type PageContext } from '#lib/page-context.js';
 	import TextQuoteIcon from '@lucide/svelte/icons/text-quote';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import { grouper, grouperWeb, decouper, PAGES, MOTEURS, type Moteur, type Resultat } from './recherche.js';
@@ -119,7 +119,13 @@
 			// Ce qu'on y regardait (l'app devant, pas celle que des réglages
 			// cachaient) : lu avant qu'elle ne passe derrière.
 			if (devant?.web?.page) {
-				contexteLu = readPageContext(devant).then((c) => {
+				const pageId = devant.web.page;
+				// Its name (Hubio's or the user's), for the chip.
+				const name = core
+					.webPages(devant.hub ?? '')
+					.then((l) => l.open.find((r) => r.id === pageId)?.name)
+					.catch(() => undefined);
+				contexteLu = name.then((n) => readPageContext(devant, n)).then((c) => {
 					if (encore()) pageContext = c;
 				});
 			} else if (devant && !devant.guest) {
@@ -496,7 +502,7 @@
 			if (montre) {
 				await contexteLu;
 				if (contexteApp) joint = baliseContexte(contexteApp);
-				else if (pageContext) joint = pageTag(pageContext);
+				else if (pageContext) joint = await sharePage(pageContext);
 				contexteApp = null;
 				pageContext = null;
 			}
@@ -530,7 +536,7 @@
 					cle: 'web-page',
 					libelle: p.selection ? `“${extrait(p.selection, 36)}” · ${p.site}` : `${extrait(p.label, 40)} · ${p.site}`,
 					icone: p.selection ? TextQuoteIcon : GlobeIcon,
-					titre: `Goes with your request (click to leave it out): Hubio can read this page${p.selection ? ' and your selection' : ''}, as text from ${p.site}`,
+					titre: `Goes with your request (click to leave it out): Hubio can read this page${p.selection ? ' and your selection' : ''}, as text from ${p.site}, if Settings › Safety lets it read untrusted things`,
 					onclick: retirer
 				}
 			];

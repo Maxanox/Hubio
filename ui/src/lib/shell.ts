@@ -40,6 +40,8 @@ export const WEB_PAGE_APP = 'org.hubio.web';
 export interface PageText {
 	pending?: boolean;
 	ok?: boolean;
+	/** The address the page itself gave. */
+	url?: string;
 	selection?: string;
 	text?: string;
 	truncated?: boolean;
