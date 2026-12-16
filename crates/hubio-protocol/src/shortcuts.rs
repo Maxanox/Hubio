@@ -40,10 +40,14 @@ pub enum ShortcutAction {
     Float,
     /// Le menu « Go anywhere » du logo de Hubio (aussi : Super seul).
     Anywhere,
+    /// Hide or show the sidebar of a hub's Web tab (focus mode). Only
+    /// taken while a Web page or the home page is in front: in an app, the
+    /// key goes to the app.
+    WebSidebar,
 }
 
 impl ShortcutAction {
-    pub const ALL: [ShortcutAction; 9] = [
+    pub const ALL: [ShortcutAction; 10] = [
         Self::Search,
         Self::Chat,
         Self::Web,
@@ -53,6 +57,7 @@ impl ShortcutAction {
         Self::CloseApp,
         Self::Float,
         Self::Anywhere,
+        Self::WebSidebar,
     ];
 
     pub fn id(self) -> &'static str {
@@ -66,6 +71,7 @@ impl ShortcutAction {
             Self::CloseApp => "close_app",
             Self::Float => "float",
             Self::Anywhere => "anywhere",
+            Self::WebSidebar => "web_sidebar",
         }
     }
 
@@ -85,6 +91,7 @@ impl ShortcutAction {
             Self::CloseApp => "Close the app",
             Self::Float => "Float the app",
             Self::Anywhere => "Go anywhere",
+            Self::WebSidebar => "Show or hide the Web sidebar",
         }
     }
 
@@ -101,6 +108,7 @@ impl ShortcutAction {
             Self::CloseApp => &["Ctrl+W", "Super+Q", "Ctrl+Alt+W"],
             Self::Float => &["Ctrl+Shift+P", "Super+P", "Ctrl+Alt+P"],
             Self::Anywhere => &["Ctrl+Shift+Space", "Super+G", "Ctrl+Alt+G"],
+            Self::WebSidebar => &["Ctrl+S", "Super+B", "Ctrl+Alt+B"],
         }
     }
 }

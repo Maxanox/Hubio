@@ -858,6 +858,79 @@ impl Bridge {
                     _ => BridgeResponse::error(400, "x, y, w and h expected (CSS pixels)"),
                 }
             }
+            // The Web pages of a hub's Web tab (docs/web.md):
+            // `page_open?url=&hub=` opens one in front, `page_load?id=&url=`
+            // loads another address in it, `page_nav?id=&do=back|forward|reload`.
+            // They close like any view (`close?id=`), forgetting their box.
+            "page_open" => {
+                let Some(url) = query_param(query, "url") else {
+                    return BridgeResponse::error(400, "missing url");
+                };
+                let hub = query_param(query, "hub").filter(|h| !h.is_empty());
+                match views.open_page(&url, hub.as_deref()) {
+                    Some(view) => {
+                        shell_to_front();
+                        BridgeResponse::json(
+                            200,
+                            &json!({ "ok": true, "result": { "view": view } }),
+                        )
+                    }
+                    None => BridgeResponse::error(
+                        422,
+                        "only https:// pages on a domain name can be opened",
+                    ),
+                }
+            }
+            "page_load" => {
+                let (Some(page), Some(url)) = (window_id(), query_param(query, "url")) else {
+                    return BridgeResponse::error(400, "id and url expected");
+                };
+                if views.load_page(page, &url) {
+                    ok()
+                } else {
+                    BridgeResponse::error(
+                        422,
+                        "no such page, or only https:// pages on a domain name",
+                    )
+                }
+            }
+            "page_nav" => {
+                let nav = match query_param(query, "do").as_deref() {
+                    Some("back") => VisitNav::Back,
+                    Some("forward") => VisitNav::Forward,
+                    Some("reload") => VisitNav::Reload,
+                    _ => return BridgeResponse::error(400, "do=back, forward or reload"),
+                };
+                match window_id() {
+                    Some(page) if views.nav_page(page, nav) => ok(),
+                    _ => BridgeResponse::error(404, "no such page"),
+                }
+            }
+            // `overlay?x=&y=&w=&h=`: the home page draws itself over this part
+            // of the app zone (and gets its clicks); `overlay` alone: nowhere.
+            "overlay" => {
+                let number = |k: &str| {
+                    query_param(query, k)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+                };
+                match (number("x"), number("y"), number("w"), number("h")) {
+                    (Some(x), Some(y), Some(width), Some(height)) if width >= 1.0 && height >= 1.0 => {
+                        views.set_overlay(Some(Viewport {
+                            x,
+                            y,
+                            width,
+                            height,
+                        }));
+                        ok()
+                    }
+                    (None, None, None, None) => {
+                        views.set_overlay(None);
+                        ok()
+                    }
+                    _ => BridgeResponse::error(400, "x, y, w and h expected (CSS pixels), or none"),
+                }
+            }
             other => BridgeResponse::error(404, format!("unknown action: {other}")),
         }
     }

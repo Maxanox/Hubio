@@ -467,3 +467,17 @@ mod tests {
         assert_eq!(r.grow(2).width, 54);
     }
 }
+
+/// Clips what is drawn next to `rect` (x, y from the bottom, width,
+/// height, in window pixels), or stops clipping with `None`.
+pub fn clip(gl: &glow::Context, rect: Option<(i32, i32, i32, i32)>) {
+    unsafe {
+        match rect {
+            Some((x, y, w, h)) => {
+                gl.enable(glow::SCISSOR_TEST);
+                gl.scissor(x, y, w, h);
+            }
+            None => gl.disable(glow::SCISSOR_TEST),
+        }
+    }
+}
