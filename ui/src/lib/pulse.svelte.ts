@@ -70,6 +70,10 @@ class Pulse {
   resultats: Record<string, { texte: string; ok: boolean; echec?: boolean }> =
     $state({});
 
+  /** The callbacks of local actions (`do: "local"`), by id. */
+  #local = new Map<string, () => Promise<void>>();
+  #localNext = 0;
+
   #vu = -1;
   #file: PulseEntry[] = [];
   #fin: ReturnType<typeof setTimeout> | undefined;
@@ -228,6 +232,24 @@ class Pulse {
   dire(entry: PulseEntry) {
     this.#file = [];
     this.#montrer(entry);
+  }
+
+  /** Keeps a callback for a local action (`{do: "local", id}`), such as
+   *  the Undo of "Added … to Lisbon trip". Kept for 10 minutes. */
+  local(run: () => Promise<void>): string {
+    const id = `l${++this.#localNext}`;
+    this.#local.set(id, run);
+    setTimeout(() => this.#local.delete(id), 600_000);
+    return id;
+  }
+
+  /** Runs a local action once; false if it is gone (done or too old). */
+  async runLocal(id: string): Promise<boolean> {
+    const run = this.#local.get(id);
+    if (!run) return false;
+    this.#local.delete(id);
+    await run();
+    return true;
   }
 
   /** Le message montré s'efface (on l'a ouvert, on y a répondu). Avec

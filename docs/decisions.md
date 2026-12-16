@@ -746,6 +746,14 @@ avant le prototype ».
     entre deux démarrages (`--web-data`) ; ce que rien ne garde plus (apps
     Web, pages gardées, pages ouvertes si « Stay signed in » est coché) est
     oublié à la fermeture d'une page et au démarrage. Voir `docs/web.md`.
+61. **On ajoute à un hub depuis son menu d'onglets, ou en glissant.**
+    Choisi par Maxence le 16 décembre 2026 sur maquettes (piste B + glisser) :
+    le menu du segment de l'onglet devient « Go to or add a tab » (aller à
+    un onglet ou ajouter ce que le catalogue trouve, une adresse va dans
+    l'onglet Web), ouvert aussi par Ctrl+Shift+A dans un hub (Ctrl+T reste
+    la recherche Web) ; un résultat de
+    recherche se glisse sur le hub. Plus de chemin à taper ; chaque ajout se
+    défait depuis Pulse. Voir `docs/barre.md`.
 
 61. **Plus de notes dans l'OS : tout est un doc de Docs.** Maxence
     (2026-12-16) : « les notes doivent disparaître de l'OS complètement au

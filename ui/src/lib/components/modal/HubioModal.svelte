@@ -11,6 +11,7 @@
 	// Maquettes validées : /mnt/project-files/modal-k (k1 à k5).
 	import { actionDe, enregistrement, type ShortcutAction } from '#lib/raccourcis.svelte.js';
 	import { onMount, tick, untrack } from 'svelte';
+	import { drag } from '#lib/drag.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { core, shell, type AppInfo, type ModalLayout, type OsItem, type RecentUse, type SearchHit } from '#lib';
@@ -698,8 +699,8 @@
 <svelte:window onkeydown={clavierGlobal} bind:innerWidth={ecran} />
 
 {#if session.modal}
-	<div class="voile hb-scrim-in" role="presentation" onclick={() => session.fermerModal()}></div>
-	<div class={['duo hb-rise-in', grand && 'grand', tire && 'tire', tacheOuverte && mode !== 'web' && 'paire', mode === 'web' && 'web']} bind:this={duo} role="dialog" aria-label="Hubio"
+	<div class={['voile hb-scrim-in', drag.item && 'dragging']} role="presentation" onclick={() => session.fermerModal()}></div>
+	<div class={['duo hb-rise-in', drag.item && 'dragging', grand && 'grand', tire && 'tire', tacheOuverte && mode !== 'web' && 'paire', mode === 'web' && 'web']} bind:this={duo} role="dialog" aria-label="Hubio"
 		style:left={grand ? `${marges.l}px` : null}
 		style:right={grand ? `${marges.r}px` : null}
 	>
@@ -796,7 +797,12 @@
 						{#if groupe}
 							<p class={['groupe', groupe.ici && 'ici']}>{groupe.titre}</p>
 						{/if}
-						<button class={['resultat', i === sel && 'choisi']} onclick={() => agir(r)} onpointermove={() => ((sel = i), (selBougee = true))}>
+						<button
+							class={['resultat', i === sel && 'choisi']}
+							onclick={() => !drag.justEnded() && agir(r)}
+							onmousedown={(e) => r.member && drag.press(e, { member: r.member, label: r.titre })}
+							onpointermove={() => ((sel = i), (selBougee = true))}
+						>
 							<span class="icone">
 								{#if r.sorte === 'ask' || r.sorte === 'conversation'}
 									<HubioMark />
@@ -920,6 +926,16 @@
 		inset: 0;
 		z-index: 40;
 		background: rgb(6 7 10 / 0.62);
+		transition: opacity var(--hb-motion-1) var(--hb-ease-out);
+	}
+	/* A result dragged into a hub: Hubio steps aside, the hub shows. */
+	.voile.dragging {
+		opacity: 0;
+	}
+	.duo.dragging {
+		opacity: 0.1;
+		pointer-events: none;
+		transition: opacity var(--hb-motion-1) var(--hb-ease-out);
 	}
 	/* Le modal et la carte des threads : un groupe centré, posé sur son bas
 	   (la recherche grandit vers le haut) ; en conversation, presque toute la

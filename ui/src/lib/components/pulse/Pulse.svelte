@@ -342,7 +342,7 @@
 			clearTimeout(quitter);
 		}
 		const cle = `${a.do}:${'request' in a ? a.request : 'task' in a ? a.task : ''}:${entree?.seq ?? entree?.key ?? ''}`;
-		const unique = a.do === 'resolve' || a.do === 'undo_task' || a.do === 'home_undo';
+		const unique = a.do === 'resolve' || a.do === 'undo_task' || a.do === 'home_undo' || a.do === 'local';
 		if (unique) {
 			if (enCours.has(cle)) return;
 			enCours.add(cle);
@@ -384,6 +384,16 @@
 						montrer(`Could not undo: ${message(e)}`, false, dansListe, entree, true);
 					}
 					return await pulse.lire();
+				}
+				case 'local': {
+					try {
+						const done = await pulse.runLocal(a.id);
+						if (entree) pulse.effacer(entree.key);
+						montrer(done ? 'Undone' : 'Nothing left to undo', done, dansListe, entree);
+					} catch (e) {
+						montrer(`Could not undo: ${message(e)}`, false, dansListe, entree, true);
+					}
+					return;
 				}
 				case 'control':
 					await core.pulseControl(a.app, a.control).catch(() => {});
@@ -461,7 +471,7 @@
 			<Icone class="size-3.5" color={ink.muted} data-n="pc-{suivant()}" />
 		</button>
 	{:else}
-		<button class={['b', primaire && 'p', a.do === 'undo_task' || a.do === 'home_undo' ? 'q' : '']} onclick={() => agir(a, dansListe, e)}>{a.label}</button>
+		<button class={['b', primaire && 'p', a.do === 'undo_task' || a.do === 'home_undo' || a.do === 'local' ? 'q' : '']} onclick={() => agir(a, dansListe, e)}>{a.label}</button>
 	{/if}
 {/snippet}
 

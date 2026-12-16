@@ -4,7 +4,7 @@
 // fournit les données et sait ouvrir chaque chose.
 
 import type { AppInfo, OsItem, RecentUse, SearchHit, Task } from '#lib';
-import type { HubSummary } from '#lib/hubs.js';
+import type { HubMember, HubSummary } from '#lib/hubs.js';
 import type { Ici } from '#lib/ici.js';
 import { sansBalises } from '#lib/objets.js';
 
@@ -23,6 +23,9 @@ export interface Resultat {
 	ici?: boolean;
 	/** Un accord attend dans ce hub. */
 	attente?: number;
+	/** What it is as a hub member: the line can be dragged into a hub
+	 *  (#lib/drag.svelte.ts). */
+	member?: HubMember;
 }
 
 export interface Groupe {
@@ -175,7 +178,8 @@ export function grouper(d: Donnees): Groupe[] {
 		titre: a.name,
 		sous: a.approved ? undefined : 'rights to approve',
 		quoi: a.web ? 'Web app' : 'App',
-		id: a.id
+		id: a.id,
+		member: { kind: 'app', target: a.id }
 	});
 
 	// Ce que la page contient (les docs et fichiers du hub ouvert).
@@ -186,7 +190,7 @@ export function grouper(d: Donnees): Groupe[] {
 				cle: 'here:' + c.cle,
 				sorte: c.genre === 'doc' ? 'doc' : c.genre === 'file' ? 'file' : 'app',
 				titre: c.nom,
-				sous: c.genre === 'doc' ? 'doc' : c.genre,
+				sous: c.genre,
 				quoi: 'Open here',
 				id: c.cle
 			})
@@ -278,9 +282,10 @@ export function grouper(d: Donnees): Groupe[] {
 				cle: `in:${h.id}:${c.kind}:${chemin}`,
 				sorte: c.kind,
 				titre: c.title,
-				sous: `${c.kind === 'doc' ? 'doc' : c.kind} · ${h.name}${extrait}`,
+				sous: `${c.kind} · ${h.name}${extrait}`,
 				quoi: 'Open in hub',
-				id: h.id
+				id: h.id,
+				member: { kind: c.kind, target: chemin }
 			});
 		} else if (c.kind === 'doc') {
 			dedans.push({
@@ -289,7 +294,8 @@ export function grouper(d: Donnees): Groupe[] {
 				titre: c.title,
 				sous: 'doc' + extrait,
 				quoi: 'Open in Docs',
-				id: 'org.hubio.docs'
+				id: 'org.hubio.docs',
+				member: { kind: 'doc', target: chemin }
 			});
 		} else {
 			// Un fichier hors de tout hub : Hubio sait le lire.
@@ -300,7 +306,8 @@ export function grouper(d: Donnees): Groupe[] {
 				sorte: 'file',
 				titre: c.title,
 				sous: chemin.slice(0, chemin.lastIndexOf('/')) + extrait,
-				quoi: 'Ask Hubio'
+				quoi: 'Ask Hubio',
+				member: { kind: 'file', target: chemin }
 			});
 		}
 	}
@@ -330,7 +337,8 @@ export function grouper(d: Donnees): Groupe[] {
 				titre: c.title,
 				sous: c.origin === 'system' ? undefined : c.origin === 'user' ? 'yours' : 'installed',
 				quoi: 'Agent',
-				id: c.ref.slice(6)
+				id: c.ref.slice(6),
+				member: { kind: 'agent' as const, target: c.ref.slice(6) }
 			}))
 	);
 	ajouter(
