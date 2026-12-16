@@ -229,3 +229,36 @@ avec un verbe visible, jamais par l'app ni par un agent :
  "actions": [{"id": "drink", "label": "+1 glass", "icon": "plus", "do": "add", "key": "glasses",
               "then": {"value": "4 glasses"}}]}
 ```
+
+## Les widgets faits par Hubio (W4)
+
+La troisième provenance : un widget **sans app**, que Hubio fait à la
+demande (« mets sur mon Home mes dépenses du mois »).
+
+- **Qui le fait.** Hubio confie la demande à l'agent
+  `org.hubio.widget-builder` (`task:create-widget`). Celui-ci cherche les
+  faits (`os_search`, `fs_read`, `doc_read`, `sheet_read`, `web_search`,
+  `web_read`), dessine la carte selon son guide de direction artistique
+  (`components/org.hubio.widget-builder/AGENTS.md` : un héros, trois
+  niveaux au plus, une couleur d'accent, une heure vivante pour un compte à
+  rebours, `expires_ms` pour une donnée qui vieillit), la vérifie et la
+  pose.
+- **Outils** (`widget:*:create`, permis par défaut comme une app générée :
+  rien de l'utilisateur n'est touché, tout s'enlève) :
+  - `widget_check {card}` : les fautes (une par ligne), ou ce que chaque
+    taille dessinera ;
+  - `widget_save {id?, name, request, card, size?}` : un widget neuf, posé
+    à la fin du Home (taille M par défaut ; si le Home est plein, il
+    attend dans Edit Home), ou la mise à jour d'un widget fait avant
+    (`id`) ; Pulse dit « Hubio added the widget … » ;
+  - `widget_delete {id}` : il part, avec son bloc.
+- **La carte** est celle d'une app, vérifiée pareil, **sans** `actions` ni
+  `item` : rien à ouvrir ni à écrire. Le cœur garde le nom, la demande de
+  l'utilisateur (pour refaire ou rafraîchir le widget) et l'agent qui l'a
+  fait, dans `<état>/user-widgets.json` (relu et revérifié au démarrage),
+  50 au plus.
+- **Sur le Home**, c'est un bloc `mywidget:<id>` (S, M, L), que l'agent du
+  Home voit par son nom seulement. Pas encore dans les hubs.
+- **Rafraîchir** : redemander à Hubio (« update my spending widget ») ;
+  l'agent reprend la demande gardée et refait la carte par son `id`. Un
+  rafraîchissement planifié (routine) viendra plus tard.

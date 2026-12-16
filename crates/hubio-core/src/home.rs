@@ -130,6 +130,9 @@ const KINDS: &[(&str, &str, &str, &[BlockSize])] = &[
 /// Le préfixe du genre d'un bloc qui montre le widget d'une app :
 /// `widget:<identifiant de l'app>`.
 pub const WIDGET_KIND: &str = "widget:";
+/// Le genre de bloc d'un widget fait par Hubio, sans app (W4) :
+/// `mywidget:<id>`.
+pub const MY_WIDGET_KIND: &str = "mywidget:";
 
 /// Un widget prend toutes les tailles.
 const WIDGET_SIZES: &[BlockSize] = &[BlockSize::S, BlockSize::M, BlockSize::L];
@@ -667,6 +670,14 @@ impl Core {
                 sizes: WIDGET_SIZES,
             });
         }
+        for (id, w) in &self.user_widgets.0 {
+            kinds.push(Kind {
+                kind: format!("{MY_WIDGET_KIND}{id}"),
+                name: w.name.clone(),
+                shows: "a widget Hubio made".into(),
+                sizes: WIDGET_SIZES,
+            });
+        }
         kinds
     }
 
@@ -695,6 +706,13 @@ impl Core {
         self.home_kinds()
             .into_iter()
             .filter_map(|k| {
+                if let Some(id) = k.kind.strip_prefix(MY_WIDGET_KIND) {
+                    let w = self.user_widgets.0.get(id)?;
+                    return Some(json!({
+                        "kind": k.kind, "app": null, "name": w.name, "label": w.name,
+                        "card": w.card, "updated_ms": w.updated_ms, "request": w.request,
+                    }));
+                }
                 let app = k.kind.strip_prefix(WIDGET_KIND)?.to_owned();
                 let view = self.preview_view(&app, None)?;
                 Some(json!({
@@ -709,13 +727,12 @@ impl Core {
     /// Les blocs du Home. Le widget d'une app désactivée ou supprimée est
     /// laissé de côté : ni montré aux agents, ni gardé au prochain rangement
     /// (sinon un bloc épinglé qu'aucun agent ne peut nommer bloquerait tout).
-    fn home_blocks(&self) -> Vec<HomeBlock> {
+    pub(crate) fn home_blocks(&self) -> Vec<HomeBlock> {
         let mut blocks = self.home.blocks.clone().unwrap_or_else(default_blocks);
-        if blocks.iter().any(|b| b.kind.starts_with(WIDGET_KIND)) {
+        let widget = |k: &str| k.starts_with(WIDGET_KIND) || k.starts_with(MY_WIDGET_KIND);
+        if blocks.iter().any(|b| widget(&b.kind)) {
             let kinds = self.home_kinds();
-            blocks.retain(|b| {
-                !b.kind.starts_with(WIDGET_KIND) || kind_info(&kinds, &b.kind).is_some()
-            });
+            blocks.retain(|b| !widget(&b.kind) || kind_info(&kinds, &b.kind).is_some());
         }
         blocks
     }

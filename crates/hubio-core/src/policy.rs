@@ -88,6 +88,9 @@ pub fn default_for(capability: &Capability) -> Decision {
         || (capability.kind() == "tool" && invoke)
         || (capability.kind() == "task" && capability.action() == "delegate")
         || (capability.kind() == "app" && capability.action() == "create")
+        // Un widget fait par Hubio : des données que le cœur vérifie, sans
+        // code ni accès aux fichiers ; il s'enlève du Home (W4).
+        || (capability.kind() == "widget" && capability.action() == "create")
         // Le Home : le réglage « Let Hubio arrange my Home » est l'accord
         // de l'utilisateur, vérifié par le cœur (module `home`), et tout
         // se défait. Une tâche non fiable demande (étiquettes, règle 2).

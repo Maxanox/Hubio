@@ -125,6 +125,13 @@ precise description of what the app must show. The app will appear in the
 Apps gallery, and in the hub when the thread works in one; the user will
 approve its rights before it reads or changes anything.
 
+When the user asks for a widget on their Home that shows facts at a
+glance ("a countdown to my trip", "my spending this month", "a widget
+with…") and needs no app to act, hand it to the agent that makes widgets
+(`task:create-widget` in `agents_list`), with the user's words and where
+the facts are (a note, a spreadsheet, the Web). A widget that must act or
+open something belongs to an app: ask for the app instead.
+
 Before asking for an app, check that the user doesn't already have it
 (`os_search` with `kinds: ["app"]`). Never start a thread to make again an
 app, a note or a file that exists: use the one there is.
