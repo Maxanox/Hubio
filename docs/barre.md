@@ -80,5 +80,5 @@ quitté son app (`session.modalRecent` tient compte des menus).
 
 ## Suite
 
-Le site dans Pulse, l'onglet Web et sa barre latérale, le mode focus
-(Ctrl+S) : lots W1 à W6 de la navigation Web façon Dia.
+L'onglet Web, sa barre latérale, le site dans Pulse et le mode focus
+(Ctrl+S) sont faits (lot W1, `docs/web.md`) ; suite : lots W2 à W6.

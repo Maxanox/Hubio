@@ -24,6 +24,7 @@
 	import PulseIcone from './PulseIcone.svelte';
 	import Compteur from '../Compteur.svelte';
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import LockIcon from '@lucide/svelte/icons/lock';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PauseIcon from '@lucide/svelte/icons/pause';
@@ -267,6 +268,7 @@
 	}
 	function clic(e: MouseEvent) {
 		if ((e.target as Element).closest('button')) return;
+		if (pulse.centre.vue === 'rest' && pulse.site) return pulse.site.onclick();
 		if (pulse.centre.vue === 'rest') return session.ouvrirModal('search');
 		if (pulse.ouvert) return;
 		ouvrir(false);
@@ -490,7 +492,13 @@
 {/snippet}
 
 {#snippet contenu(c: Centre, transitoire: boolean)}
-	{#if c.vue === 'rest'}
+	{#if c.vue === 'rest' && pulse.site}
+		{@const w = pulse.site}
+		<span class="site-fav">{(w.site[0] ?? '?').toUpperCase()}</span>
+		<span class="site">{w.site}</span>
+		{#if w.secure}<span class="discret"><LockIcon class="size-3" color={ink.ok} data-n="pl-{suivant()}" /></span>{/if}
+		<span class="discret large">{w.loading && !w.title ? 'Loading…' : w.title}</span>
+	{:else if c.vue === 'rest'}
 		<span class="discret"><SearchIcon class="size-3.5" color={ink.faint} data-n="ps-{suivant()}" /></span>
 		<span class="discret large">Search or ask Hubio</span>
 		{#if touche('search')}<span class="hb-kbd">{touche('search')}</span>{/if}
@@ -689,6 +697,25 @@
 	.voile.on {
 		opacity: 1;
 		pointer-events: auto;
+	}
+	/* The site at rest (a hub's Web tab): its domain, never the page's words first. */
+	.site-fav {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 1.125rem;
+		height: 1.125rem;
+		border-radius: 0.3125rem;
+		background: var(--hb-accent);
+		color: rgb(255 255 255);
+		font-size: 0.625rem;
+		font-weight: 600;
+	}
+	.site {
+		flex: none;
+		color: var(--hb-text);
+		font-weight: 600;
+		white-space: nowrap;
 	}
 	.pulse {
 		--grow: cubic-bezier(0.3, 1.18, 0.5, 1);

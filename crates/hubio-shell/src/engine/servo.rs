@@ -55,9 +55,9 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{Window, WindowId};
 
 use super::UiEngine;
-use super::floating::{self as pip, FloatPainter, Floating, GlRect};
+use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
 use crate::bridge::Bridge;
-use crate::session::{FloatFrame, ViewCommand, Views, Visit, VisitNav, sites_to_forget};
+use crate::session::{FloatFrame, ViewCommand, Views, Visit, VisitNav, WebPage, sites_to_forget};
 
 pub struct ServoEngine;
 
@@ -339,6 +339,10 @@ struct State {
     super_alone: Cell<bool>,
     /// Quand Super a été appuyé : un appui long n'est pas « Super seul ».
     super_since: Cell<Option<std::time::Instant>>,
+    /// The overlay drawn at the last turn (see `overlay_area`).
+    overlay: Cell<Option<Area>>,
+    /// Where the overlay's pixels are kept while the app is drawn.
+    kept: RefCell<Option<KeptRegion>>,
 }
 
 /// Le délégué d'une WebView : son pont (donc son rôle) et de quoi réveiller
@@ -353,6 +357,9 @@ struct ViewDelegate {
     views: Option<Arc<Views>>,
     /// Cette vue est la visite : le shell suit sa page pour le bandeau.
     visit: bool,
+    /// This view is a Web page of a hub's Web tab: the shell follows it
+    /// for the sidebar.
+    page: bool,
 }
 
 impl State {
@@ -406,6 +413,29 @@ impl State {
         }
     }
 
+    /// Where the home page is drawn over the app in front, in window pixels.
+    fn overlay_area(&self) -> Option<Area> {
+        let views = self.views.as_ref()?;
+        // Only over a Web page: a strip left by a Web tab that is gone (a
+        // reloaded home page) never covers an app.
+        let shown = self.shown.get()?;
+        if !views
+            .list()
+            .iter()
+            .any(|v| v.id == shown && v.web.is_some())
+        {
+            return None;
+        }
+        let v = views.overlay()?;
+        Some(Area::from_css(
+            self.scale.get() as f64,
+            v.x,
+            v.y,
+            v.width,
+            v.height,
+        ))
+    }
+
     fn focused_app(&self) -> Option<u64> {
         let id = self.views.as_ref()?.focused()?;
         self.apps
@@ -426,11 +456,18 @@ impl State {
             changed = true;
             match command {
                 ViewCommand::Open(view) => {
-                    let bridge = match self.bridge.app_view_bridge(
-                        &view.app_id,
-                        view.hub.as_deref(),
-                        Some(view.id),
-                    ) {
+                    // A Web page of a hub's Web tab: nothing of Hubio, only
+                    // the https Web (the same bridge as a visit).
+                    let page = view.web.is_some();
+                    let bridge = match if page {
+                        self.bridge.visit_bridge()
+                    } else {
+                        self.bridge.app_view_bridge(
+                            &view.app_id,
+                            view.hub.as_deref(),
+                            Some(view.id),
+                        )
+                    } {
                         Ok(b) => Arc::new(b),
                         Err(e) => {
                             eprintln!("hubio-shell : app {} : {e}", view.app_id);
@@ -452,6 +489,7 @@ impl State {
                         view: Some(view.id),
                         views: Some(Arc::clone(&views)),
                         visit: false,
+                        page,
                     };
                     // Une app qui sait flotter a son propre tampon (elle
                     // peut être visible en même temps qu'une autre) ; les
@@ -507,6 +545,7 @@ impl State {
                         view: Some(id),
                         views: Some(Arc::clone(&views)),
                         visit: true,
+                        page: false,
                     };
                     // Son propre tampon : elle est dessinée en même temps
                     // que ce qu'il y a dessous.
@@ -716,6 +755,10 @@ impl State {
                 }
             }
         }
+        let overlay = self.overlay_area();
+        if self.overlay.replace(overlay) != overlay {
+            changed = true;
+        }
         if changed {
             self.window.request_redraw();
         }
@@ -846,8 +889,29 @@ impl State {
         if let Some(p) = painter.as_deref_mut() {
             p.capture_frames(&gl, target, &shapes);
         }
+        // The part of the home page drawn over the app, kept before the app
+        // covers it.
+        let overlay_gl = self.overlay_area().filter(|_| app.is_some()).and_then(|o| {
+            o.gl(size.height)
+                .clamp(size.width as i32, size.height as i32)
+        });
+        let mut kept = self.kept.borrow_mut();
+        if overlay_gl.is_some() && kept.is_none() {
+            *kept = KeptRegion::new(&gl)
+                .map_err(|e| eprintln!("hubio-shell: overlay region: {e}"))
+                .ok();
+        }
+        if let (Some(k), Some(r)) = (kept.as_mut(), overlay_gl) {
+            k.capture(&gl, target, r);
+        }
         if let Some(app) = app {
             blit(app, self.area.get().unwrap_or_else(|| self.app_area()));
+            // The home page again over a part of the app (a Web tab's
+            // sidebar back over the page in focus mode): put back as it
+            // was kept before the app was drawn.
+            if let (Some(k), Some(r)) = (kept.as_ref(), overlay_gl) {
+                k.restore(&gl, target, r);
+            }
         }
         for (index, ((f, ..), shape)) in layers.iter().zip(&shapes).enumerate() {
             let Some(view) = find(f.id) else {
@@ -957,6 +1021,10 @@ impl State {
         }
         if let Some(id) = self.shown.get() {
             let area = self.area.get().unwrap_or_else(|| self.app_area());
+            // The home page drawn over the app (a Web tab's sidebar).
+            if self.overlay_area().is_some_and(|o| o.contains(p)) {
+                return (Target::Home, p);
+            }
             if area.contains(p) {
                 return (
                     Target::App(id),
@@ -1056,6 +1124,28 @@ impl State {
         let Some(action) = combo_of(event, m).and_then(|c| views.shortcut(&c)) else {
             return false;
         };
+        // The Web sidebar key is taken only over a Web page: the home page
+        // handles it itself, and an app keeps its own Ctrl+S.
+        if action == ShortcutAction::WebSidebar {
+            let on_page = views
+                .focused()
+                .is_some_and(|id| views.list().iter().any(|v| v.id == id && v.web.is_some()));
+            if !on_page {
+                return false;
+            }
+            if !event.repeat
+                && let Some(home) = self.home.borrow().as_ref()
+            {
+                home.webview.evaluate_javascript(
+                    "window.__hubioWebSidebar && window.__hubioWebSidebar()",
+                    |_| {},
+                );
+            }
+            if suppressed.is_none() {
+                self.suppressed.borrow_mut().push(event.physical_key);
+            }
+            return true;
+        }
         if !event.repeat {
             match action {
                 ShortcutAction::Search => self.ask("search"),
@@ -1067,6 +1157,7 @@ impl State {
                 ShortcutAction::CloseApp => views.close_focused(),
                 ShortcutAction::Float => views.toggle_float(),
                 ShortcutAction::Anywhere => self.ask("anywhere"),
+                ShortcutAction::WebSidebar => {}
             }
         }
         if suppressed.is_none() {
@@ -1111,6 +1202,17 @@ impl State {
                         previous,
                         InputEvent::MouseLeftViewport(MouseLeftViewportEvent::default()),
                     );
+                    // Servo fires no mouseleave in the page for that: the
+                    // home page is told the pointer went over an app (a Web
+                    // tab's sidebar folds back when the pointer leaves it).
+                    if previous == Target::Home
+                        && let Some(home) = self.home.borrow().as_ref()
+                    {
+                        home.webview.evaluate_javascript(
+                            "window.__hubioPointerLeft && window.__hubioPointerLeft()",
+                            |_| {},
+                        );
+                    }
                 }
                 self.send_to(
                     target,
@@ -1141,6 +1243,17 @@ impl State {
                         // lien sortant en visite.
                         if let (Target::App(id), Some(views)) = (target, &self.views) {
                             views.note_app_click(id);
+                        }
+                        // A click in an app: a field of the home page (the
+                        // Web tab's address) loses its focus, as it would in
+                        // a browser; the home page keeps no stale selection.
+                        if matches!(target, Target::App(_))
+                            && let Some(home) = self.home.borrow().as_ref()
+                        {
+                            home.webview.evaluate_javascript(
+                                "document.activeElement && document.activeElement !== document.body && document.activeElement.blur && document.activeElement.blur()",
+                                |_| {},
+                            );
                         }
                         MouseButtonAction::Down
                     }
@@ -1237,7 +1350,9 @@ fn code_of(key: winit::keyboard::PhysicalKey) -> Code {
         // winit dit Super, le W3C Meta.
         winit::keyboard::PhysicalKey::Code(KeyCode::SuperLeft) => Code::MetaLeft,
         winit::keyboard::PhysicalKey::Code(KeyCode::SuperRight) => Code::MetaRight,
-        winit::keyboard::PhysicalKey::Code(c) => format!("{c:?}").parse().unwrap_or(Code::Unidentified),
+        winit::keyboard::PhysicalKey::Code(c) => {
+            format!("{c:?}").parse().unwrap_or(Code::Unidentified)
+        }
         _ => Code::Unidentified,
     }
 }
@@ -1398,6 +1513,22 @@ impl ViewDelegate {
             views.update_visit(id, f);
         }
     }
+
+    /// If this view is a Web page of a Web tab, notes what it became.
+    fn update_page(&self, f: impl FnOnce(&mut WebPage)) {
+        if let (true, Some(id), Some(views)) = (self.page, self.view, &self.views) {
+            views.update_page(id, f);
+        }
+    }
+}
+
+/// Notes a change of the page in the visit or the Web page this view is
+/// (both have the same fields).
+macro_rules! track {
+    ($delegate:expr, |$p:ident| $body:expr) => {{
+        $delegate.update_visit(|$p| $body);
+        $delegate.update_page(|$p| $body);
+    }};
 }
 
 impl WebViewDelegate for ViewDelegate {
@@ -1416,25 +1547,26 @@ impl WebViewDelegate for ViewDelegate {
     fn notify_url_changed(&self, _: WebView, url: Url) {
         // La page est là : c'est maintenant, et seulement maintenant, que
         // le bandeau nomme son site.
-        self.update_visit(|v| {
+        track!(self, |v| {
             v.url = url.to_string();
             v.pending = None;
         });
     }
 
     fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
-        self.update_visit(|v| v.title = title.filter(|t| !t.trim().is_empty()));
+        track!(self, |v| v.title =
+            title.clone().filter(|t| !t.trim().is_empty()));
     }
 
     fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
-        self.update_visit(|v| {
+        track!(self, |v| {
             v.can_go_back = current > 0;
             v.can_go_forward = current + 1 < entries.len();
         });
     }
 
     fn notify_load_status_changed(&self, _: WebView, status: servo::LoadStatus) {
-        self.update_visit(|v| {
+        track!(self, |v| {
             v.loading = !matches!(
                 status,
                 servo::LoadStatus::Complete | servo::LoadStatus::Stopped
@@ -1468,8 +1600,11 @@ impl WebViewDelegate for ViewDelegate {
                 eprintln!("hubio-shell: the app of view {id} crashed, closed: {reason}");
                 views.close(id);
             }
-            _ => {
+            (_, views) => {
                 eprintln!("hubio-shell: the home screen crashed, reloading: {reason}");
+                if let Some(views) = views {
+                    views.set_overlay(None);
+                }
                 webview.reload();
             }
         }
@@ -1527,7 +1662,7 @@ impl WebViewDelegate for ViewDelegate {
                 // Une visite retient chaque site contacté (page ou
                 // ressource) : sa boîte est vidée à la fermeture.
                 if let (true, Some(id), Some(views), Some(host)) = (
-                    self.visit,
+                    self.visit || self.page,
                     self.view,
                     &self.views,
                     hubio_manifest::web::url_host(&url),
@@ -1544,6 +1679,7 @@ impl WebViewDelegate for ViewDelegate {
             // app : un script ou une redirection n'ouvrent rien.
             if request.is_for_main_frame
                 && !self.visit
+                && !self.page
                 && let (Some(views), Some(app)) = (&self.views, self.view)
             {
                 views.visit_from_app(app, &url);
@@ -1771,6 +1907,8 @@ impl ApplicationHandler<WakerEvent> for App {
             suppressed: RefCell::new(Vec::new()),
             super_alone: Cell::new(false),
             super_since: Cell::new(None),
+            overlay: Cell::new(None),
+            kept: RefCell::new(None),
         });
         let delegate = ViewDelegate {
             bridge: Arc::clone(bridge),
@@ -1778,6 +1916,7 @@ impl ApplicationHandler<WakerEvent> for App {
             view: None,
             views,
             visit: false,
+            page: false,
         };
         let context = Rc::new(
             state

@@ -730,6 +730,13 @@ avant le prototype ».
     latérale d'onglets façon Dia (lots W1 à W6) ; le site s'affiche dans
     Pulse ; Hubio reste dans son modal, sans panneau de chat. Voir
     `docs/barre.md`.
+59. **Une page Web est une vue du shell, rangée dans son hub.** L'onglet
+    Web d'un hub (lot W1) montre des pages ouvertes par l'utilisateur : des
+    vues comme les apps (`org.hubio.web`), avec le pont d'une visite (le Web
+    https seulement), oubliées à la fermeture comme une visite tant que
+    « garder » (W2) n'existe pas. Le mode focus redessine une part de
+    l'accueil par-dessus la page (`overlay`) plutôt que de la
+    redimensionner. Voir `docs/web.md`.
 
 ## Choix faits en posant le squelette
 

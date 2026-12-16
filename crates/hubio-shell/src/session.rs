@@ -52,6 +52,52 @@ pub struct AppView {
     /// Elle flotte, dans ce cadre (pixels CSS de l'accueil).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub floating: Option<FloatFrame>,
+    /// A Web page open as a tab of a hub (its Web tab), not an app: the
+    /// shell follows its address, title and history for the sidebar.
+    #[serde(skip)]
+    pub web: Option<WebPage>,
+}
+
+/// The pseudo app id of a Web page open in a hub's Web tab.
+pub const WEB_PAGE_APP: &str = "org.hubio.web";
+
+/// A Web page open in a hub's Web tab (docs/web.md). Like a visit, it is
+/// opened by the user, loads without approval and its box is forgotten
+/// when it closes (W2 will let the user keep it); unlike a visit, it is a
+/// view of its own, drawn in the app zone, and several can be open.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WebPage {
+    /// The address of the page on screen (main frame), as the engine says
+    /// once the page is really there. Empty until then.
+    pub url: String,
+    /// The address asked for, until its page shows.
+    pub pending: Option<String>,
+    pub title: Option<String>,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
+    pub loading: bool,
+    /// The hosts contacted (pages and resources): forgotten on close.
+    seen: std::collections::BTreeSet<String>,
+}
+
+impl WebPage {
+    /// What the home page shows: the site is computed here from the
+    /// address, never from what the page displays.
+    pub fn json(&self) -> Value {
+        let host = hubio_manifest::web::visit_host(&self.url);
+        let site = host.as_deref().and_then(hubio_manifest::web::site_of);
+        let pending_host = self
+            .pending
+            .as_deref()
+            .and_then(hubio_manifest::web::visit_host);
+        json!({
+            "url": self.url, "host": host, "site": site,
+            "pending_url": self.pending, "pending_host": pending_host,
+            "title": self.title.as_deref().map(plain),
+            "can_go_back": self.can_go_back, "can_go_forward": self.can_go_forward,
+            "loading": self.loading,
+        })
+    }
 }
 
 /// Les tailles d'une app qui sait flotter, en pixels CSS.
@@ -269,7 +315,11 @@ struct ViewsState {
     visit: Option<Visit>,
     /// La dernière visite fermée et les hôtes qu'elle a contactés, le temps
     /// que le moteur les oublie.
-    closed: Option<(u64, std::collections::BTreeSet<String>)>,
+    closed: Vec<(u64, std::collections::BTreeSet<String>)>,
+    /// A part of the app zone where the home page is drawn over the app
+    /// (the Web tab's sidebar, back over the page in focus mode), CSS
+    /// pixels of the home page. Clicks there go to the home page.
+    overlay: Option<Viewport>,
     /// Le dernier clic de l'utilisateur dans une app (sa vue, quand).
     app_click: Option<(u64, std::time::Instant)>,
 }
@@ -418,6 +468,7 @@ impl Views {
                 content: None,
                 pip,
                 floating: None,
+                web: None,
             };
             s.commands
                 .push_back(ViewCommand::Open(Box::new(view.clone())));
@@ -598,7 +649,7 @@ impl Views {
     pub fn close_visit(&self) -> bool {
         self.change(|s| match s.visit.take() {
             Some(v) => {
-                s.closed = Some((v.id, v.seen));
+                s.closed.push((v.id, v.seen));
                 s.commands.push_back(ViewCommand::CloseVisit { id: v.id });
                 true
             }
@@ -609,9 +660,12 @@ impl Views {
     /// Les hôtes contactés par la visite fermée `id`, y compris pendant
     /// qu'elle s'éteint.
     pub fn closed_seen(&self, id: u64) -> Vec<String> {
-        self.read(|s| match &s.closed {
-            Some((i, seen)) if *i == id => seen.iter().cloned().collect(),
-            _ => Vec::new(),
+        self.read(|s| {
+            s.closed
+                .iter()
+                .find(|(i, _)| *i == id)
+                .map(|(_, seen)| seen.iter().cloned().collect())
+                .unwrap_or_default()
         })
     }
 
@@ -623,9 +677,7 @@ impl Views {
     /// La visite fermée `id` est oubliée : on ne garde pas sa trace.
     pub fn forgotten(&self, id: u64) {
         let mut s = self.state.lock().expect("verrou des vues");
-        if s.closed.as_ref().is_some_and(|(i, _)| *i == id) {
-            s.closed = None;
-        }
+        s.closed.retain(|(i, _)| *i != id);
     }
 
     /// L'accueil dit où il dessine la feuille de la visite.
@@ -730,7 +782,14 @@ impl Views {
         let mut s = self.state.lock().expect("verrou des vues");
         if let Some(v) = s.visit.as_mut().filter(|v| v.id == id) {
             v.seen.insert(host);
-        } else if let Some((_, seen)) = s.closed.as_mut().filter(|(i, _)| *i == id) {
+        } else if let Some(page) = s
+            .open
+            .iter_mut()
+            .find(|v| v.id == id)
+            .and_then(|v| v.web.as_mut())
+        {
+            page.seen.insert(host);
+        } else if let Some((_, seen)) = s.closed.iter_mut().find(|(i, _)| *i == id) {
             seen.insert(host);
         }
     }
@@ -803,11 +862,18 @@ impl Views {
             let Some(i) = s.open.iter().position(|v| v.id == id) else {
                 return false;
             };
-            s.open.remove(i);
+            let view = s.open.remove(i);
             if s.focused == Some(id) {
                 s.focused = None;
             }
-            s.commands.push_back(ViewCommand::Close(id));
+            match view.web {
+                // A Web page: its box is forgotten, like a visit's.
+                Some(page) => {
+                    s.closed.push((id, page.seen));
+                    s.commands.push_back(ViewCommand::CloseVisit { id });
+                }
+                None => s.commands.push_back(ViewCommand::Close(id)),
+            }
             true
         })
     }
@@ -834,6 +900,96 @@ impl Views {
             }
             None => false,
         }
+    }
+
+    /// Opens `url` (https on a domain name) as a Web page of `hub`'s Web
+    /// tab, in front. `None` if the address cannot be opened.
+    pub fn open_page(&self, url: &str, hub: Option<&str>) -> Option<u64> {
+        let host = hubio_manifest::web::visit_host(url)?;
+        Some(self.change(|s| {
+            s.next_id += 1;
+            let view = AppView {
+                id: s.next_id,
+                app_id: WEB_PAGE_APP.to_owned(),
+                title: host,
+                url: url.to_owned(),
+                hub: hub.map(str::to_owned),
+                open: None,
+                content: None,
+                pip: None,
+                floating: None,
+                web: Some(WebPage {
+                    pending: Some(url.to_owned()),
+                    loading: true,
+                    ..WebPage::default()
+                }),
+            };
+            s.commands
+                .push_back(ViewCommand::Open(Box::new(view.clone())));
+            s.open.push(view);
+            s.focused = Some(s.next_id);
+            s.next_id
+        }))
+    }
+
+    /// Loads another address in the Web page `id`; false if there is no
+    /// such page or the address cannot be opened.
+    pub fn load_page(&self, id: u64, url: &str) -> bool {
+        if hubio_manifest::web::visit_host(url).is_none() {
+            return false;
+        }
+        self.change(|s| {
+            let Some(page) = s
+                .open
+                .iter_mut()
+                .find(|v| v.id == id)
+                .and_then(|v| v.web.as_mut())
+            else {
+                return false;
+            };
+            page.pending = Some(url.to_owned());
+            page.loading = true;
+            s.commands.push_back(ViewCommand::LoadVisit {
+                id,
+                url: url.to_owned(),
+            });
+            true
+        })
+    }
+
+    /// Back, forward or reload in the Web page `id`.
+    pub fn nav_page(&self, id: u64, nav: VisitNav) -> bool {
+        self.change(|s| {
+            if !s.open.iter().any(|v| v.id == id && v.web.is_some()) {
+                return false;
+            }
+            s.commands.push_back(ViewCommand::NavVisit { id, nav });
+            true
+        })
+    }
+
+    /// The engine follows the Web page `id` (address, title, history,
+    /// loading). Does not wake the engine: only the home page reads it.
+    pub fn update_page(&self, id: u64, f: impl FnOnce(&mut WebPage)) {
+        let mut s = self.state.lock().expect("verrou des vues");
+        if let Some(page) = s
+            .open
+            .iter_mut()
+            .find(|v| v.id == id)
+            .and_then(|v| v.web.as_mut())
+        {
+            f(page);
+        }
+    }
+
+    /// The home page draws itself over this part of the app zone (CSS
+    /// pixels), or nowhere.
+    pub fn set_overlay(&self, overlay: Option<Viewport>) {
+        self.change(|s| s.overlay = overlay);
+    }
+
+    pub fn overlay(&self) -> Option<Viewport> {
+        self.read(|s| s.overlay)
     }
 
     /// L'accueil dit où il affiche les apps (pixels CSS de sa page).
@@ -877,6 +1033,7 @@ impl Views {
                     "home": false, "focused": s.focused == Some(v.id),
                     "hub": v.hub, "open": v.open, "content": v.content,
                     "pip": v.pip, "floating": v.floating,
+                    "web": v.web.as_ref().map(WebPage::json),
                 })
             }))
             .collect()
@@ -1477,5 +1634,67 @@ mod tests {
     #[test]
     fn sans_compositeur() {
         assert!(Compositor::none().request(&json!({"op":"list"})).is_none());
+    }
+
+    #[test]
+    fn web_pages_of_a_hub_are_views_forgotten_on_close() {
+        let views = Views::new();
+        assert_eq!(views.open_page("http://example.com/", Some("lisbon")), None);
+        assert_eq!(views.open_page("hubio://app/x/", Some("lisbon")), None);
+        let a = views
+            .open_page("https://www.lisboacard.org/", Some("lisbon"))
+            .unwrap();
+        let b = views
+            .open_page("https://www.carris.pt/", Some("lisbon"))
+            .unwrap();
+        assert_ne!(a, b);
+        assert_eq!(views.focused(), Some(b));
+        let w = views.windows_json();
+        assert_eq!(w[1]["app_id"], WEB_PAGE_APP);
+        assert_eq!(w[1]["hub"], "lisbon");
+        // Nothing is named before the page shows.
+        assert_eq!(w[1]["web"]["host"], Value::Null);
+        assert_eq!(w[1]["web"]["pending_host"], "www.lisboacard.org");
+
+        views.update_page(a, |p| {
+            p.url = "https://shop.lisboacard.org/".into();
+            p.pending = None;
+            p.title = Some("Cart\u{202E}".into());
+        });
+        let w = views.windows_json();
+        assert_eq!(w[1]["web"]["site"], "lisboacard.org");
+        assert_eq!(w[1]["web"]["title"], "Cart");
+
+        assert!(views.load_page(a, "https://www.metrolisboa.pt/"));
+        assert!(!views.load_page(a, "ftp://x.pt/"));
+        assert!(views.nav_page(a, VisitNav::Back));
+        assert!(!views.nav_page(999, VisitNav::Back));
+
+        views.visit_saw(a, "shop.lisboacard.org");
+        views.visit_saw(a, "cdn.tracker.example");
+        views.take_commands();
+        assert!(views.close(a));
+        // Closed like a visit: its box is forgotten.
+        assert_eq!(views.take_commands(), [ViewCommand::CloseVisit { id: a }]);
+        let mut seen = views.closed_seen(a);
+        seen.sort();
+        assert_eq!(seen, ["cdn.tracker.example", "shop.lisboacard.org"]);
+        // Still counted while it shuts down, then forgotten.
+        views.visit_saw(a, "late.example");
+        assert_eq!(views.closed_seen(a).len(), 3);
+        views.forgotten(a);
+        assert!(views.closed_seen(a).is_empty());
+
+        // The overlay of the Web tab's sidebar.
+        let r = Viewport {
+            x: 0.0,
+            y: 40.0,
+            width: 6.0,
+            height: 900.0,
+        };
+        views.set_overlay(Some(r));
+        assert_eq!(views.overlay(), Some(r));
+        views.set_overlay(None);
+        assert_eq!(views.overlay(), None);
     }
 }

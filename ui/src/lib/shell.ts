@@ -26,6 +26,29 @@ export interface WindowInfo {
 	pip?: { width: number; height: number; min_width: number; min_height: number };
 	/** Elle flotte, dans ce cadre (pixels CSS de l'accueil, barre de titre comprise). */
 	floating?: FloatFrame;
+	/** A Web page of a hub's Web tab (app_id WEB_PAGE_APP), not an app. */
+	web?: WebPageInfo;
+}
+
+/** The pseudo app id of a Web page open in a hub's Web tab. */
+export const WEB_PAGE_APP = 'org.hubio.web';
+
+/** A Web page of a hub's Web tab, as the shell follows it. The site is
+ *  computed by the shell from the page's address, never from what the page
+ *  displays. */
+export interface WebPageInfo {
+	/** The address on screen; empty until the first page shows. */
+	url: string;
+	host: string | null;
+	/** The registrable domain, e.g. lisboacard.org. */
+	site: string | null;
+	/** The address asked for, until its page shows. */
+	pending_url: string | null;
+	pending_host: string | null;
+	title: string | null;
+	can_go_back: boolean;
+	can_go_forward: boolean;
+	loading: boolean;
 }
 
 /** Le cadre d'une app qui flotte : l'accueil y dessine la barre de titre
@@ -180,6 +203,21 @@ export const shell = {
 	visitNav: (action: 'back' | 'forward' | 'reload') => call('visit_nav', undefined, '?do=' + action),
 	/** Ferme la visite : le shell oublie ce que ses sites ont gardé. */
 	visitClose: () => call('visit_close'),
+	/** Opens a Web page (https only) in front, as a page of this hub's Web tab. */
+	pageOpen: async (url: string, hub?: string): Promise<number> =>
+		(await call('page_open', undefined, '?url=' + encodeURIComponent(url) + (hub ? '&hub=' + encodeURIComponent(hub) : '')))
+			.result.view,
+	/** Loads another address in the Web page `id`. */
+	pageLoad: (id: number, url: string) => call('page_load', undefined, `?id=${id}&url=${encodeURIComponent(url)}`),
+	pageNav: (id: number, action: 'back' | 'forward' | 'reload') => call('page_nav', undefined, `?id=${id}&do=${action}`),
+	/** The home page draws itself over this part of the app zone (CSS
+	 *  pixels) and gets its clicks; `null`: nowhere. */
+	overlay: (r: { x: number; y: number; width: number; height: number } | null) =>
+		call(
+			'overlay',
+			undefined,
+			r ? `?x=${Math.round(r.x)}&y=${Math.round(r.y)}&w=${Math.round(r.width)}&h=${Math.round(r.height)}` : ''
+		),
 	/** Les apps Linux du système (vide hors du compositeur Hubio). */
 	nativeApps: async (): Promise<NativeApp[]> => (await call('native_apps')).result ?? [],
 	/** Lance une app Linux du système par son identifiant. */

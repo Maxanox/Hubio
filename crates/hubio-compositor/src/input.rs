@@ -70,7 +70,7 @@ pub fn shortcut(
         ShortcutAction::Home => Some(Action::Home),
         ShortcutAction::NextWindow => Some(Action::NextWindow),
         ShortcutAction::CloseApp => Some(Action::CloseTop),
-        ShortcutAction::Float => None,
+        ShortcutAction::Float | ShortcutAction::WebSidebar => None,
     }
 }
 
