@@ -772,9 +772,12 @@ export interface HomeLayout {
 }
 /** Le widget d'une app, pour le Home. */
 export interface HomeWidget {
-  /** Le genre de son bloc : `widget:<app>`. */
+  /** Le genre de son bloc : `widget:<app>`, ou `mywidget:<id>` pour un
+   *  widget fait par Hubio (sans app). */
   kind: string;
-  app: string;
+  app: string | null;
+  /** Un widget fait par Hubio : la demande de l'utilisateur. */
+  request?: string;
   /** « Focus widget ». */
   name: string;
   /** Ce qu'il montre (table [widget] du manifeste). */

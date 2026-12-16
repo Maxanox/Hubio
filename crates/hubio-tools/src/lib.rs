@@ -44,6 +44,7 @@ pub mod shell;
 pub mod task;
 pub mod todo;
 pub mod web;
+pub mod widget;
 
 pub use fs::{TRASH, changed_since, undo};
 
@@ -355,6 +356,9 @@ impl Registry {
         registry.add(Arc::new(home::HomeGet));
         registry.add(Arc::new(home::HomeArrange));
         registry.add(Arc::new(home::HomeBrief));
+        registry.add(Arc::new(widget::WidgetCheck));
+        registry.add(Arc::new(widget::WidgetSave));
+        registry.add(Arc::new(widget::WidgetDelete));
         registry.add(Arc::new(memory::MemorySave));
         registry.add(Arc::new(memory::MemoryUpdate));
         registry.add(Arc::new(memory::MemoryForget));

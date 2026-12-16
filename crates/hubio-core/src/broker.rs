@@ -1380,6 +1380,7 @@ impl Core {
                 | C_LIST
         ) || hubio_tools::hub::TOOLS.contains(&name)
             || hubio_tools::home::TOOLS.contains(&name)
+            || hubio_tools::widget::TOOLS.contains(&name)
             || hubio_tools::memory::TOOLS.contains(&name)
             || hubio_tools::os::TOOLS.contains(&name)
     }
@@ -1559,6 +1560,9 @@ impl Core {
                 self.run_memory_tool(&caller, ticket.task, &ticket.op, name, &ticket.arguments)
             }
             hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
+            hubio_tools::widget::CHECK_TOOL => self.widget_check_tool(&ticket.arguments),
+            hubio_tools::widget::SAVE_TOOL => self.widget_save_tool(&caller, &ticket.arguments),
+            hubio_tools::widget::DELETE_TOOL => self.widget_delete_tool(&caller, &ticket.arguments),
             hubio_tools::home::ARRANGE_TOOL => {
                 self.home_arrange_tool(&caller, ticket.task, &ticket.op, &ticket.arguments)
             }

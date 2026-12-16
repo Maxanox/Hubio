@@ -403,6 +403,9 @@ pub struct Core {
     pub(crate) app_previews: crate::app_preview::AppPreviews,
     pub(crate) app_contexts: crate::app_context::AppContexts,
     pub(crate) app_previews_path: Option<std::path::PathBuf>,
+    /// Les widgets faits par Hubio, sans app (`user_widgets.rs`), et leur fichier.
+    pub(crate) user_widgets: crate::user_widgets::UserWidgets,
+    pub(crate) user_widgets_path: Option<std::path::PathBuf>,
     /// Pulse : le bus d'activité, en mémoire (`pulse.rs`).
     pub(crate) pulse: crate::pulse::PulseBus,
     /// Settings › Pulse.
@@ -491,6 +494,8 @@ impl Core {
             app_previews: Default::default(),
             app_contexts: Default::default(),
             app_previews_path: None,
+            user_widgets: Default::default(),
+            user_widgets_path: None,
             pulse: Default::default(),
             pulse_prefs: Default::default(),
         }
@@ -511,6 +516,7 @@ impl Core {
         self.load_home(dir.as_ref());
         self.load_appdata(dir.as_ref());
         self.load_app_previews(dir.as_ref());
+        self.load_user_widgets(dir.as_ref());
         let state_dir = dir.as_ref().to_path_buf();
         // Settings › Privacy part de --retention-days, jusqu'à `open_settings`.
         self.history = hubio_protocol::model::History {
