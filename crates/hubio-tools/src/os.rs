@@ -168,7 +168,8 @@ impl TimelineArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpenArgs {
-    /// The id of a thing, as returned by os_search or os_related.
+    /// The id of a thing, as returned by os_search or os_related (like
+    /// x3f2a91c04b7d5e60). A thread's number also works.
     pub id: String,
 }
 
@@ -268,7 +269,7 @@ os_tool!(
     "open",
     open_capability(),
     OpenArgs,
-    "Opens one thing found by os_search: the text of a doc or a file, the content of a hub, the exchanges of a thread, the description of an app or an agent."
+    "Opens one thing found by os_search: the text of a doc or a file, the content of a hub, the exchanges of a thread (with what it found), the description of an app or an agent. Give the id from os_search or os_related, or a thread's number; never make one up."
 );
 
 #[cfg(test)]

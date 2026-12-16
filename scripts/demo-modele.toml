@@ -36,6 +36,25 @@ step = 2
 when = ["refresh the user's home"]
 text = "Wrote the brief; the blocks already suit the moment."
 
+# Hubio sur les pages Web d'un hub (org.hubio.web-pages, lot W3), lancé
+# par le cœur quand les pages d'un hub changent ou par « Name and group the
+# pages » : il lit les pages, mais le modèle simulé ne sait pas les nommer :
+# il ne change rien (un vrai modèle : HUBIO_MODEL=gemini ou gemma).
+[[reply]]
+for_tool = "web_pages_arrange"
+step = 0
+when = ["name and group the web pages"]
+text = ""
+[[reply.tool_call]]
+name = "web_pages_get"
+arguments = '{}'
+
+[[reply]]
+for_tool = "web_pages_arrange"
+step = 1
+when = ["name and group the web pages"]
+text = "Read the pages; the demo's simulated model doesn't name or group them."
+
 # Hubio, à la demande (« update the brief », « met à jour le brief ») : il
 # le fait lui-même avec ses outils du Home, sans lancer de thread.
 [[reply]]

@@ -55,7 +55,15 @@ pub fn serve_listener(
                 if let Err(e) = &home {
                     eprintln!("hubiod: Home not refreshed: {e:#}");
                 }
-                if !stopped.is_empty() || matches!(home, Ok(Some(_))) {
+                // Hubio names and groups a hub's Web pages once they settle.
+                let pages = lock(&core).web_pages_tick(crate::core::now_ms());
+                if let Err(e) = &pages {
+                    eprintln!("hubiod: Web pages not tidied: {e:#}");
+                }
+                if !stopped.is_empty()
+                    || matches!(home, Ok(Some(_)))
+                    || matches!(pages, Ok(Some(_)))
+                {
                     changed.notify_all();
                 }
             }

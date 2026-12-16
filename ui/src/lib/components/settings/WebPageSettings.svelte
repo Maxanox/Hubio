@@ -57,6 +57,28 @@
 	</section>
 
 	<section class="flex flex-col gap-3">
+		<h2 class="hb-label">Names and groups</h2>
+		<button
+			type="button"
+			class={['tile', prefs.tidy && 'checked']}
+			aria-pressed={prefs.tidy}
+			onclick={() => change({ tidy: !prefs!.tidy })}
+		>
+			<span class="min-w-0 flex-1">
+				<span class="tile-title">Let Hubio name and group my pages</span>
+				<span class="hb-hint block">
+					When a hub's pages change, Hubio gives them short names and groups those that belong
+					together. It sees only their titles and addresses (never what you typed in them). A name
+					or a group you change is never touched again, and the top bar offers Undo.
+				</span>
+			</span>
+			<span class="box">
+				{#if prefs.tidy}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} data-n="tidy" />{/if}
+			</span>
+		</button>
+	</section>
+
+	<section class="flex flex-col gap-3">
 		<h2 class="hb-label">Sign-ins</h2>
 		<button
 			type="button"

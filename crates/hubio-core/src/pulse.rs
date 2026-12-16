@@ -698,6 +698,52 @@ impl Core {
         e.actions.push(Action::HomeUndo { label: "Undo" });
     }
 
+    /// Hubio named or grouped a hub's Web pages on its own (`web_pages.rs`):
+    /// counts and the hub's name only, never a name Hubio wrote.
+    pub(crate) fn pulse_web_pages_arranged(
+        &mut self,
+        task: TaskId,
+        hub: &str,
+        place: &str,
+        named: usize,
+        grouped: usize,
+        groups: usize,
+    ) {
+        let what = if groups > 0 {
+            format!(
+                "Hubio grouped {grouped} page{} in ",
+                if grouped == 1 { "" } else { "s" }
+            )
+        } else if named > 0 {
+            format!(
+                "Hubio named {named} page{} in ",
+                if named == 1 { "" } else { "s" }
+            )
+        } else {
+            "Hubio ungrouped the pages in ".to_owned()
+        };
+        let e = self.pulse_push(
+            format!("web_pages:{hub}"),
+            PulseClass::Message,
+            "web_pages_arranged",
+            Source::Hubio,
+            ("hubio", "accent"),
+            vec![t(&what), d(place, 40)],
+        );
+        e.open = Some(Action::Go {
+            href: if hub.is_empty() {
+                "#/".into()
+            } else {
+                format!("#/hub?id={hub}&tab=web")
+            },
+            label: "Open",
+        });
+        e.actions.push(Action::UndoTask {
+            task,
+            label: "Undo",
+        });
+    }
+
     /// Hubio a posé un widget qu'il a fait sur le Home (W4, `user_widgets.rs`).
     pub(crate) fn pulse_widget_added(&mut self, name: &str) {
         let e = self.pulse_push(

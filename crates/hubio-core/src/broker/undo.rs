@@ -153,6 +153,9 @@ impl Core {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 Core::describe_home_change(entry).unwrap_or_default()
             }
+            UndoEntry::WebPagesRestore { .. } => {
+                Core::describe_web_pages_change(entry).unwrap_or_default()
+            }
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
             | UndoEntry::MemoryUnforget { .. } => {
@@ -169,6 +172,7 @@ impl Core {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 self.home_undo_blocked(entry)
             }
+            UndoEntry::WebPagesRestore { .. } => self.web_pages_undo_blocked(entry),
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
             | UndoEntry::MemoryUnforget { .. } => self.memory_undo_blocked(entry),
@@ -372,6 +376,7 @@ impl Core {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 self.home_undo(entry)
             }
+            UndoEntry::WebPagesRestore { .. } => self.web_pages_undo(entry),
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
             | UndoEntry::MemoryUnforget { .. } => self.memory_undo(entry),

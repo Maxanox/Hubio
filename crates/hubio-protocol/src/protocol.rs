@@ -930,9 +930,31 @@ pub enum Request {
         archive_after_hours: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_signed_in: Option<bool>,
+        /// Hubio names and groups the pages.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tidy: Option<bool>,
     },
     /// The sites whose cookies the pages keep (for the shell).
     WebKeptSites,
+    /// Renames a page (`""`: its own title again).
+    WebPageRename {
+        id: String,
+        name: String,
+    },
+    /// Renames a group of pages (it becomes the user's).
+    WebGroupRename {
+        id: String,
+        name: String,
+    },
+    /// Ungroups: the group goes, its pages stay.
+    WebGroupRemove {
+        id: String,
+    },
+    /// "Tidy now": Hubio names and groups the pages of `hub` (`""`: pages
+    /// without a hub).
+    WebPagesTidy {
+        hub: String,
+    },
     /// Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord.
     RecentUses {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1147,6 +1169,10 @@ impl Request {
             Request::WebPagesClearClosed { .. } => "web_pages_clear_closed",
             Request::SetWebPageSettings { .. } => "set_web_page_settings",
             Request::WebKeptSites => "web_kept_sites",
+            Request::WebPageRename { .. } => "web_page_rename",
+            Request::WebGroupRename { .. } => "web_group_rename",
+            Request::WebGroupRemove { .. } => "web_group_remove",
+            Request::WebPagesTidy { .. } => "web_pages_tidy",
             Request::CreateHub { .. } => "create_hub",
             Request::UpdateHub { .. } => "update_hub",
             Request::DeleteHub { .. } => "delete_hub",
@@ -1249,6 +1275,10 @@ impl Request {
             | Request::WebPagesClearClosed { .. }
             | Request::SetWebPageSettings { .. }
             | Request::WebKeptSites
+            | Request::WebPageRename { .. }
+            | Request::WebGroupRename { .. }
+            | Request::WebGroupRemove { .. }
+            | Request::WebPagesTidy { .. }
             | Request::CreateHub { .. }
             | Request::UpdateHub { .. }
             | Request::DeleteHub { .. }

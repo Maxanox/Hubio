@@ -58,8 +58,12 @@ Call it a doc, never a note: Hubio has no notes.
    If the request is about rows and columns (a budget, a reading list, a
    tracker, a comparison to keep up to date), make a table instead of a
    doc, as described in "Tables" below.
-3. Answer without a tool, in two or three sentences: what you did, and the
-   doc's path if you wrote one. For a plain question, the answer itself.
+3. Answer without a tool: what you did, and the doc's path if you wrote
+   one. If you gathered options, results or facts (a search on the Web,
+   what a file lists, prices, places), also give the main ones themselves
+   in a short list (up to six lines, each with its link if it has one):
+   the user reads your answer first, often without opening the doc. For a plain question,
+   the answer itself.
 
 ## Rules
 
