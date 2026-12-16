@@ -474,7 +474,7 @@ impl Core {
                 "index:app:write": "make the app's own items findable from the OS search (hubio.index: put(key, {title, text}), remove(key), clear(); write-only, 5000 items; put them again when the app starts)",
             },
             "apps": apps,
-            "preview": "an app can publish a preview card for the hubs' overviews (give every app that has something worth a glance one, and say so to the user): give app_create a `preview` (what it shows, e.g. \"Last score\") and call `preview.set({title, value, caption, items: [{label, value}], progress})` from the SDK when it changes and at start. No right needed. `apps[].preview` is the app's current preview, if any.",
+            "preview": "an app can publish a widget, shown in the hubs' overviews and on the Home (give every app that has something worth a glance one, and say so to the user): give app_create a `preview` (what the widget shows, e.g. \"Last score\") and call `widget.set({title, value, caption, items: [{label, value}], progress})` from the SDK when it changes and at start. No right needed. `apps[].preview` is what the app's widget shows, if any.",
         })
     }
 
@@ -809,6 +809,132 @@ mod tests {
             core,
             json!({"method": "app_tool", "params": {"app": app, "name": name, "arguments": args}}),
         )
+    }
+
+    /// Un widget en briques : vérifié par le cœur (fautes précises), puis
+    /// posable sur le Home (bloc `widget:<app>`) ; le Home le reçoit avec
+    /// sa vue, Hubio seulement son nom et ce qu'il montre.
+    #[test]
+    fn une_app_donne_son_widget_au_home() {
+        let mut f = fixture();
+        let mut d = draft();
+        d["capabilities"] = json!([]);
+        d["preview"] = json!("Office move");
+        let app = create(&mut f.core, d).unwrap()["app"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let kind = format!("widget:{app}");
+
+        // Une brique inconnue, un texte illisible : refusé, avec les fautes.
+        let r = app_tool(
+            &mut f.core,
+            &app,
+            "widget_set",
+            json!({"view": {"type": "stack", "children": [{"type": "iframe"}, {"type": "text", "text": "x", "color": "#202020"}]}}),
+        );
+        assert!(!r.ok);
+        let e = r.error.unwrap_or_default();
+        assert!(
+            e.contains("view.children[0].type") && e.contains("contrast"),
+            "{e}"
+        );
+
+        // L'exemple de docs/widgets.md passe.
+        let view = json!({"type": "stack", "dir": "h", "gap": 20, "padding": 18,
+            "background": {"linear": ["#2a2160", "#171233"], "angle": 160},
+            "children": [
+              {"type": "stack", "gap": 2, "children": [
+                {"type": "text", "text": "Office move", "size": 13, "color": "muted"},
+                {"type": "text", "text": "21 days", "size": 34, "weight": "bold"},
+                {"type": "text", "text": "Packing starts Jan 4", "size": 13, "color": "muted"}]},
+              {"type": "spacer"},
+              {"type": "dots", "data": [1, 1, 1, 0.6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+               "columns": 7, "color": "accent", "today": 3, "width": 180}]});
+        let r = app_tool(
+            &mut f.core,
+            &app,
+            "widget_set",
+            json!({"title": "Office move", "view": view, "views": {"S": {"type": "text", "text": "21 days", "size": 34}}}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+
+        let home = ok(&mut f.core, json!({"method": "get_home_layout"}));
+        let w = home["widgets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["kind"] == kind.as_str())
+            .cloned();
+        let w = w.unwrap_or_else(|| panic!("{home}"));
+        assert_eq!(w["label"], "Office move");
+        assert_eq!(
+            w["card"]["view"]["children"][0]["children"][1]["text"],
+            "21 days"
+        );
+        assert_eq!(w["card"]["views"]["S"]["size"], 34);
+        // Posé sur le Home par l'utilisateur.
+        ok(
+            &mut f.core,
+            json!({"method": "set_home_layout", "params": {"blocks": [{"kind": "today", "size": "L"}, {"kind": kind, "size": "M"}]}}),
+        );
+        // Hubio le connaît par son nom et ce qu'il montre, pas par sa vue.
+        let k = f.core.home_kinds();
+        let k = k.iter().find(|k| k.kind == kind).unwrap();
+        assert_eq!(k.shows, "Office move");
+        assert_eq!(k.sizes.len(), 3);
+
+        // W2 : cartes à venir, péremption, importance, erreur.
+        let set = |f: &mut Fixture, card: Value| app_tool(&mut f.core, &app, "widget_set", card);
+        let r = set(
+            &mut f,
+            json!({"value": "B12", "expires_ms": 2_000_000_000_000u64,
+                   "relevance": {"score": 0.9, "until": 4_000_000_000_000u64},
+                   "timeline": [{"at": 1_000, "value": "Boarding"}, {"at": 2_000, "caption": "Gate closed"}]}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        assert_eq!(f.core.widget_relevance(&kind, 1_000), Some(0.9));
+        assert_eq!(f.core.widget_relevance(&kind, 5_000_000_000_000), None);
+        // Dans le désordre, avec un champ qu'une entrée ne change pas, ou
+        // une vue illisible : refusé.
+        for (bad, want) in [
+            (
+                json!([{"at": 2, "value": "a"}, {"at": 1, "value": "b"}]),
+                "after",
+            ),
+            (json!([{"at": 1, "expires_ms": 5}]), "changes only"),
+            (json!([{"at": 1, "timeline": []}]), "changes only"),
+            (json!([{"at": 1}]), "changes nothing"),
+            (json!([{"at": 1, "items": []}]), "changes nothing"),
+            (
+                json!([{"at": 1, "view": {"type": "iframe"}}]),
+                "timeline[0]",
+            ),
+        ] {
+            let r = set(&mut f, json!({"value": "x", "timeline": bad}));
+            let e = r.error.unwrap_or_default();
+            assert!(!r.ok && e.contains(want), "{want}: {e}");
+        }
+        let r = set(&mut f, json!({"value": "x", "relevance": {"score": 2}}));
+        assert!(!r.ok);
+        // `{error}` seul : la carte d'avant reste, avec sa date ; elle ne
+        // compte plus pour le rangement.
+        let r = set(
+            &mut f,
+            json!({"value": "B12", "relevance": {"score": 0.87}, "timeline": [{"at": 0, "value": "x"}]}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        let now = crate::core::now_ms();
+        assert_eq!(f.core.widget_relevance(&kind, now), Some(0.9));
+        let id: ComponentId = app.parse().unwrap();
+        let before = f.core.app_previews.0[&id].updated_ms;
+        let r = set(&mut f, json!({"error": "Can't reach the airline"}));
+        assert!(r.ok, "{:?}", r.error);
+        let kept = &f.core.app_previews.0[&id];
+        assert_eq!(kept.card.value.as_deref(), Some("B12"));
+        assert_eq!(kept.card.error.as_deref(), Some("Can't reach the airline"));
+        assert_eq!(kept.updated_ms, before);
+        assert_eq!(f.core.widget_relevance(&kind, now), None);
     }
 
     /// Une app qui déclare un aperçu ([preview]) donne sa carte par

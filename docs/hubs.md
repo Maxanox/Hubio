@@ -194,15 +194,17 @@ ne le taise pas. Vu dans la démo (14 décembre 2026) : à « je voudrais un
 aperçu de mon quiz dans le hub », un modèle avait remplacé toute la vue
 par le seul bloc de l'app.
 
-### Aperçu d'une app
+### Le widget d'une app (aperçu)
 
-Une app peut publier un **aperçu** : une petite carte de données (son
-dernier score, ses tâches du jour) que son bloc `member` montre dans la vue
-d'ensemble. Elle le déclare dans son manifeste :
+Une app peut publier un **widget** (l'ancien « aperçu ») : une petite vue de
+données (son dernier score, ses tâches du jour) que son bloc `member` montre
+dans la vue d'ensemble, et que le Home peut montrer aussi. Carte simple ou
+arbre de briques : tout est dans [widgets.md](widgets.md). Elle le déclare
+dans son manifeste :
 
 ```toml
-[preview]
-label = "Last score"   # ce que montre l'aperçu, 60 caractères au plus
+[widget]               # ancien nom : [preview]
+label = "Last score"   # ce que montre le widget, 60 caractères au plus
 ```
 
 Avec `resources = true` (et une table `[hub]`), la carte liste aussi les
@@ -211,10 +213,12 @@ fermée), chacune s'ouvrant dans l'app. C'est l'aperçu de Notes (les notes
 du hub) : plus aucun bloc d'app n'est dessiné à part.
 
 L'app donne sa carte par le SDK, quand elle change et à son lancement :
-`preview.set({title, value, caption, items: [{label, value}], progress})`
-(outil `preview_set` ; `preview_clear` l'efface). La carte est une donnée,
-jamais du code : le cadre la dessine en texte (titre, valeur en grand,
-légende, barre, six lignes au plus). Pas de droit à approuver : l'app
+`widget.set({title, value, caption, items: [{label, value}], progress})`
+ou `widget.set({view: …})` pour des briques (outil `widget_set` ;
+`widget_clear` l'efface ; les noms `preview_*` restent acceptés). La carte
+est une donnée, jamais du code : le cadre la dessine (`Widget.svelte`).
+Dans un hub, un bloc `small` ou `tall` montre la vue S, `wide` la vue M,
+`large` la vue L. Pas de droit à approuver : l'app
 n'écrit que sa carte, montrée seulement à l'utilisateur. Le cœur la garde
 dans `<state>/app-previews.json` et la joint à `get_hub` pour l'interface
 (`previews`, par app membre) ; un agent ne la reçoit jamais (elle vient de

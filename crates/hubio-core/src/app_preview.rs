@@ -30,7 +30,8 @@ use crate::protocol::Response;
 
 const STATE_FILE: &str = "app-previews.json";
 /// Les outils que les apps appellent par `hubio://api/<nom>`.
-pub const PREVIEW_TOOLS: &[&str] = &["preview_set", "preview_clear"];
+/// `widget_*` est le nom actuel ; `preview_*`, l'ancien, reste accepté.
+pub const PREVIEW_TOOLS: &[&str] = &["widget_set", "widget_clear", "preview_set", "preview_clear"];
 const MAX_TITLE: usize = 60;
 const MAX_VALUE: usize = 40;
 const MAX_CAPTION: usize = 160;
@@ -42,6 +43,9 @@ pub const MAX_ITEMS: usize = 6;
 pub fn is_preview_tool(name: &str) -> bool {
     PREVIEW_TOOLS.contains(&name)
 }
+
+/// Toute la carte (vues comprises) : elle repart à chaque relevé du Home.
+const MAX_CARD: usize = 96 * 1024;
 
 /// Une ligne de la carte : « Quantum basics · 8/10 ».
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,7 +76,54 @@ pub struct PreviewCard {
     /// Une barre de progression, de 0 à 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<f64>,
+    /// La vue du widget : un arbre de briques (voir `widget.rs`), pour
+    /// toutes les tailles. Sans elle, le shell dessine la carte simple
+    /// (titre, valeur, lignes…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<Value>,
+    /// Une vue par taille (`S`, `M`, `L`), à la place de `view` pour ces
+    /// tailles : une plus grande taille ajoute une couche d'information.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub views: BTreeMap<String, Value>,
+    /// Passé cette heure (ms depuis 1970), la carte est périmée : le shell
+    /// la pâlit et dit depuis quand elle date. Sans elle, jamais.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_ms: Option<u64>,
+    /// Les cartes à venir, calculées d'avance (`{at, …}` : à partir de
+    /// `at`, ces champs remplacent ceux de la carte). Le shell passe de
+    /// l'une à l'autre sans réveiller l'app : une porte d'embarquement qui
+    /// devient « Boarding now », un match qui commence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timeline: Vec<Value>,
+    /// À quel point le widget compte maintenant (0 à 1), jusqu'à `until` :
+    /// Hubio le lit pour ranger le Home (un vol dans 3 h monte en tête).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relevance: Option<Relevance>,
+    /// La dernière mise à jour a échoué : la carte d'avant reste, avec
+    /// cette ligne (« Can't reach the server »).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
+
+/// L'importance d'un widget pour le rangement du Home.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Relevance {
+    pub score: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+}
+
+/// L'importance d'un widget court au plus un jour après son envoi.
+const RELEVANCE_MAX_MS: u64 = 24 * 3600 * 1000;
+/// Au plus tant de cartes à venir.
+const MAX_TIMELINE: usize = 24;
+/// Une heure que JavaScript sait lire.
+const MAX_TIME: u64 = 8_640_000_000_000_000;
+/// Les champs qu'une carte à venir peut remplacer.
+const TIMELINE_FIELDS: [&str; 7] = [
+    "title", "value", "caption", "items", "progress", "view", "views",
+];
 
 /// Une carte gardée, avec sa date.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,6 +158,85 @@ fn line(field: &str, text: &str, max: usize) -> anyhow::Result<String> {
 impl PreviewCard {
     /// Lit et normalise la carte (espaces, bornes) ; refuse une carte vide.
     pub fn parse(args: &Value) -> anyhow::Result<Self> {
+        let mut c = Self::parse_one(args)?;
+        anyhow::ensure!(
+            c.value.is_some()
+                || c.caption.is_some()
+                || !c.items.is_empty()
+                || c.view.is_some()
+                || !c.views.is_empty(),
+            "an empty widget: give a view (bricks), or at least value, caption or items"
+        );
+        if let Some(t) = c.expires_ms {
+            anyhow::ensure!(
+                t <= MAX_TIME,
+                "expires_ms: a time in milliseconds since 1970"
+            );
+        }
+        if let Some(r) = &c.relevance {
+            anyhow::ensure!(
+                r.score.is_finite() && (0.0..=1.0).contains(&r.score),
+                "relevance.score: a number from 0 to 1"
+            );
+            anyhow::ensure!(
+                r.until.is_none_or(|t| t <= MAX_TIME),
+                "relevance.until: a time in milliseconds since 1970"
+            );
+        }
+        anyhow::ensure!(
+            c.timeline.len() <= MAX_TIMELINE,
+            "timeline: {MAX_TIMELINE} entries at most"
+        );
+        let mut last: Option<u64> = None;
+        let mut kept = Vec::with_capacity(c.timeline.len());
+        for (i, e) in c.timeline.iter().enumerate() {
+            let Some(obj) = e.as_object() else {
+                anyhow::bail!("timeline[{i}]: an object {{at, …}}");
+            };
+            let at = obj
+                .get("at")
+                .and_then(Value::as_u64)
+                .filter(|t| *t <= MAX_TIME)
+                .ok_or_else(|| {
+                    anyhow::anyhow!("timeline[{i}].at: required, a time in milliseconds since 1970")
+                })?;
+            anyhow::ensure!(
+                last.is_none_or(|l| at > l),
+                "timeline[{i}].at: after the entry before it"
+            );
+            last = Some(at);
+            let mut rest = obj.clone();
+            rest.remove("at");
+            if let Some(k) = rest.keys().find(|k| !TIMELINE_FIELDS.contains(&k.as_str())) {
+                anyhow::bail!(
+                    "timeline[{i}].{k}: an entry changes only {}",
+                    TIMELINE_FIELDS.join(", ")
+                );
+            }
+            let entry = Self::parse_one(&Value::Object(rest))
+                .map_err(|e| anyhow::anyhow!("timeline[{i}]: {e:#}"))?;
+            let mut v = serde_json::to_value(&entry)?;
+            anyhow::ensure!(
+                v.as_object().is_some_and(|o| !o.is_empty()),
+                "timeline[{i}]: changes nothing"
+            );
+            v["at"] = Value::from(at);
+            kept.push(v);
+        }
+        c.timeline = kept;
+        let bytes = serde_json::to_vec(&c)
+            .map(|b| b.len())
+            .unwrap_or(usize::MAX);
+        anyhow::ensure!(
+            bytes <= MAX_CARD,
+            "the widget is {bytes} bytes, {MAX_CARD} at most: give fewer views or simpler bricks"
+        );
+        Ok(c)
+    }
+
+    /// La carte seule (ou une entrée de `timeline`), sans ce qui relie les
+    /// cartes entre elles.
+    fn parse_one(args: &Value) -> anyhow::Result<Self> {
         let mut c: PreviewCard = serde_json::from_value(args.clone())
             .map_err(|e| anyhow::anyhow!("preview card: {e}"))?;
         let opt =
@@ -114,6 +244,7 @@ impl PreviewCard {
         c.title = opt("title", &c.title, MAX_TITLE)?;
         c.value = opt("value", &c.value, MAX_VALUE)?;
         c.caption = opt("caption", &c.caption, MAX_CAPTION)?;
+        c.error = opt("error", &c.error, MAX_CAPTION)?;
         anyhow::ensure!(c.items.len() <= MAX_ITEMS, "items: {MAX_ITEMS} at most");
         for i in &mut c.items {
             i.label = line("items.label", &i.label, MAX_LABEL)?;
@@ -125,10 +256,24 @@ impl PreviewCard {
                 "progress: a number from 0 to 1"
             );
         }
-        anyhow::ensure!(
-            c.value.is_some() || c.caption.is_some() || !c.items.is_empty(),
-            "an empty preview: give at least value, caption or items"
-        );
+        let mut faults = Vec::new();
+        if let Some(v) = &c.view {
+            match crate::widget::parse_view("view", v) {
+                Ok(v) => c.view = Some(v),
+                Err(f) => faults.extend(f),
+            }
+        }
+        for (size, v) in &mut c.views {
+            if !matches!(size.as_str(), "S" | "M" | "L") {
+                faults.push(format!("views.{size}: the sizes are S, M and L"));
+                continue;
+            }
+            match crate::widget::parse_view(&format!("views.{size}"), v) {
+                Ok(n) => *v = n,
+                Err(f) => faults.extend(f),
+            }
+        }
+        anyhow::ensure!(faults.is_empty(), "{}", faults.join("\n"));
         Ok(c)
     }
 }
@@ -137,10 +282,20 @@ impl Core {
     pub(crate) fn load_app_previews(&mut self, dir: &Path) {
         let path = dir.join(STATE_FILE);
         // Ce ne sont que des aperçus : illisibles, les apps les redonnent.
-        self.app_previews = std::fs::read_to_string(&path)
+        let mut previews: AppPreviews = std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        // Relue comme à l'envoi : un fichier retouché ou d'une version
+        // d'avant ne passe pas outre la vérification des briques.
+        previews.0.retain(|_, p| {
+            serde_json::to_value(&p.card)
+                .ok()
+                .and_then(|v| PreviewCard::parse(&v).ok())
+                .map(|c| p.card = c)
+                .is_some()
+        });
+        self.app_previews = previews;
         self.app_previews_path = Some(path);
     }
 
@@ -167,24 +322,57 @@ impl Core {
             .is_some_and(|m| m.preview.is_some());
         anyhow::ensure!(
             declared,
-            "{app} declares no preview: add a [preview] table (label) to its hubio.toml"
+            "{app} declares no widget: add a [widget] table (label) to its hubio.toml"
         );
         match name {
-            "preview_set" => {
-                let card = PreviewCard::parse(&args)?;
-                let stored = StoredPreview {
-                    card,
-                    updated_ms: now_ms(),
+            "widget_set" | "preview_set" => {
+                let now = now_ms();
+                let before = self.app_previews.0.get(app);
+                // `{error}` seul : la mise à jour a échoué, la carte d'avant
+                // reste avec cette ligne, et sa date (celle des bonnes
+                // données).
+                let only_error = args
+                    .as_object()
+                    .is_some_and(|o| o.len() == 1 && o.contains_key("error"));
+                let stored = if only_error {
+                    let Some(before) = before else {
+                        anyhow::bail!("error: no widget yet to keep; give a card");
+                    };
+                    let mut card = before.card.clone();
+                    card.error = Some(line(
+                        "error",
+                        args["error"].as_str().unwrap_or(""),
+                        MAX_CAPTION,
+                    )?);
+                    StoredPreview {
+                        card,
+                        updated_ms: before.updated_ms,
+                    }
+                } else {
+                    let mut card = PreviewCard::parse(&args)?;
+                    // L'importance ne court pas plus d'un jour : une app ne
+                    // se met pas en tête du Home pour toujours.
+                    if let Some(r) = &mut card.relevance {
+                        r.until = Some(r.until.unwrap_or(u64::MAX).min(now + RELEVANCE_MAX_MS));
+                    }
+                    // Une carte en erreur garde la date des bonnes données.
+                    let updated_ms = match (&card.error, before) {
+                        (Some(_), Some(b)) => b.updated_ms,
+                        _ => now,
+                    };
+                    StoredPreview { card, updated_ms }
                 };
                 // La même carte : rien à écrire (une app la redonne à chaque
-                // lancement).
-                if self.app_previews.0.get(app).map(|s| &s.card) != Some(&stored.card) {
+                // lancement), sauf pour dire que ses données sont fraîches.
+                let same = before.map(|s| &s.card) == Some(&stored.card);
+                let fresh = same && stored.updated_ms > before.map_or(0, |b| b.updated_ms) + 60_000;
+                if !same || fresh {
                     self.app_previews.0.insert(app.clone(), stored);
                     self.save_app_previews()?;
                 }
                 Ok(Response::ok(json!({"ok": true})))
             }
-            "preview_clear" => {
+            "widget_clear" | "preview_clear" => {
                 if self.app_previews.0.remove(app).is_some() {
                     self.save_app_previews()?;
                 }
@@ -247,6 +435,18 @@ impl Core {
             );
         }
         Some(v)
+    }
+
+    /// L'app `app` publie-t-elle un widget (table `[widget]`) ?
+    /// Une app désactivée n'en montre pas.
+    pub(crate) fn has_widget(&self, app: &str) -> bool {
+        app.parse::<ComponentId>().ok().is_some_and(|id| {
+            self.is_enabled(&id)
+                && self
+                    .components
+                    .get(&id)
+                    .is_some_and(|m| m.preview.is_some())
+        })
     }
 
     /// L'app est supprimée : son aperçu aussi.

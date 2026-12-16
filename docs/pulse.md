@@ -4,7 +4,7 @@ Au repos, le centre de la barre du haut est la recherche (« Search or ask
 Hubio », Ctrl K). Quand quelque chose se passe, il change de forme pendant
 quelques secondes, puis revient : Hubio dit ce qu'il a fait, un thread passe
 une étape ou finit, un agent attend un accord, une app joue de la musique ou
-compte un minuteur. Décision 54 dans [decisions.md](decisions.md). Étude de
+compte un minuteur. Décision 55 dans [decisions.md](decisions.md). Étude de
 mouvement de référence : `juxtopposed/pulse-motion/index.html` dans les
 fichiers du projet ; maquettes `j7-pulse-states.png`, `j8-pulse-open.png`.
 

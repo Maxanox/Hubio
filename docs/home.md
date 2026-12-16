@@ -145,6 +145,16 @@ Hubio (`changes_list`, `changes_undo` : entrées `home_layout_restore` et
 
 `<state>/home.json` garde le tout.
 
+## Les widgets des apps (décision 54)
+
+Une app qui publie un widget (table `[widget]`, voir
+[widgets.md](widgets.md)) peut être posée sur le Home : son bloc a le genre
+`widget:<id de l'app>` et prend les tailles S, M et L. Edit Home la propose
+dans « Add a block » ; `home_get` la liste dans `available` (nom de l'app et
+ce que montre le widget, jamais son contenu) et Hubio peut la poser avec
+`home_arrange`, comme les autres blocs. `get_home_layout` rend les widgets
+avec leur vue (`widgets`), pour l'interface seulement. Un clic ouvre l'app.
+
 ## La suite
 
 - **Vues Home des apps transversales** (Spotify, YouTube en pause, agenda,

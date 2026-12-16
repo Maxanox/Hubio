@@ -39,7 +39,8 @@ use crate::protocol::TaskId;
 
 const STATE_FILE: &str = "home.json";
 const MAX_BLOCKS: usize = 24;
-const MAX_KIND: usize = 64;
+/// Assez pour `widget:` suivi d'un identifiant d'app.
+const MAX_KIND: usize = 200;
 
 /// L'agent des passages de Hubio sur le Home.
 pub const HOME_AGENT: &str = "org.hubio.home";
@@ -126,15 +127,38 @@ const KINDS: &[(&str, &str, &str, &[BlockSize])] = &[
     ),
 ];
 
-fn kind_info(
-    kind: &str,
-) -> Option<&'static (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static [BlockSize],
-)> {
-    KINDS.iter().find(|k| k.0 == kind)
+/// Le préfixe du genre d'un bloc qui montre le widget d'une app :
+/// `widget:<identifiant de l'app>`.
+pub const WIDGET_KIND: &str = "widget:";
+
+/// Un widget prend toutes les tailles.
+const WIDGET_SIZES: &[BlockSize] = &[BlockSize::S, BlockSize::M, BlockSize::L];
+
+/// Un genre de bloc que Hubio peut poser : un genre fixe ([`KINDS`]) ou le
+/// widget d'une app (`widget:<app>`).
+#[derive(Debug, Clone)]
+pub(crate) struct Kind {
+    pub kind: String,
+    pub name: String,
+    pub shows: String,
+    pub sizes: &'static [BlockSize],
+}
+
+/// Les genres fixes.
+fn fixed_kinds() -> Vec<Kind> {
+    KINDS
+        .iter()
+        .map(|(kind, name, shows, sizes)| Kind {
+            kind: (*kind).into(),
+            name: (*name).into(),
+            shows: (*shows).into(),
+            sizes,
+        })
+        .collect()
+}
+
+fn kind_info<'a>(kinds: &'a [Kind], kind: &str) -> Option<&'a Kind> {
+    kinds.iter().find(|k| k.kind == kind)
 }
 
 /// L'arrangement par défaut. À garder égal à `DEFAUT` de
@@ -354,8 +378,8 @@ fn size_name(s: BlockSize) -> &'static str {
     }
 }
 
-fn block_name(kind: &str) -> &str {
-    kind_info(kind).map_or(kind, |k| k.1)
+fn block_name<'a>(kinds: &'a [Kind], kind: &'a str) -> &'a str {
+    kind_info(kinds, kind).map_or(kind, |k| k.name.as_str())
 }
 
 /// Les blocs arrangés, ce qui a changé (en clair), les genres touchés.
@@ -367,24 +391,30 @@ fn agent_arrangement(
     before: &[HomeBlock],
     asked: &[hubio_tools::home::Block],
     allowed: Allowed<'_>,
+    kinds: &[Kind],
 ) -> Result<Arranged, String> {
+    let block_name = |kind: &str| block_name(kinds, kind).to_owned();
     let mut after = Vec::with_capacity(asked.len());
     for b in asked {
-        let Some(info) = kind_info(&b.kind) else {
+        let Some(info) = kind_info(kinds, &b.kind) else {
             return Err(format!(
                 "unknown block “{}”: the kinds are {}",
                 b.kind,
-                KINDS.iter().map(|k| k.0).collect::<Vec<_>>().join(", ")
+                kinds
+                    .iter()
+                    .map(|k| k.kind.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         };
         let size = BlockSize::parse(&b.size)
-            .filter(|s| info.3.contains(s))
+            .filter(|s| info.sizes.contains(s))
             .ok_or_else(|| {
                 format!(
                     "“{}” can't be size {:?}: allowed {}",
                     b.kind,
                     b.size,
-                    info.3
+                    info.sizes
                         .iter()
                         .map(|s| size_name(*s))
                         .collect::<Vec<_>>()
@@ -621,15 +651,80 @@ impl Core {
         Ok(())
     }
 
+    /// Les genres de blocs du Home : les genres fixes, puis le widget de
+    /// chaque app activée qui en publie un (table `[widget]`).
+    pub(crate) fn home_kinds(&self) -> Vec<Kind> {
+        let mut kinds = fixed_kinds();
+        for (id, m) in &self.components {
+            let Some(w) = &m.preview else { continue };
+            if m.kind != hubio_manifest::Kind::App || !self.is_enabled(id) {
+                continue;
+            }
+            kinds.push(Kind {
+                kind: format!("{WIDGET_KIND}{id}"),
+                name: format!("{} widget", m.name),
+                shows: w.label.clone(),
+                sizes: WIDGET_SIZES,
+            });
+        }
+        kinds
+    }
+
+    /// L'importance qu'un widget se donne maintenant (0 à 1), si son app en
+    /// a dit une qui court encore. Seul ce nombre va aux agents, jamais la
+    /// carte.
+    pub(crate) fn widget_relevance(&self, kind: &str, now: u64) -> Option<f64> {
+        let app: ComponentId = kind.strip_prefix(WIDGET_KIND)?.parse().ok()?;
+        let card = &self.app_previews.0.get(&app)?.card;
+        // Périmée ou en erreur : elle ne compte plus.
+        if card.error.is_some() || card.expires_ms.is_some_and(|t| t <= now) {
+            return None;
+        }
+        let r = card.relevance.as_ref()?;
+        // Un chiffre après la virgule : assez pour ranger, et l'app ne fait
+        // pas passer de texte aux agents par ce nombre.
+        r.until
+            .is_none_or(|t| t > now)
+            .then_some((r.score * 10.0).round() / 10.0)
+    }
+
+    /// Les widgets que le Home peut montrer, pour l'interface : `{kind, app,
+    /// name, label, card, updated_ms}` (`card` nul tant que l'app n'en a pas
+    /// donné). Jamais pour les agents : la carte vient de l'app.
+    fn home_widgets(&self) -> Vec<Value> {
+        self.home_kinds()
+            .into_iter()
+            .filter_map(|k| {
+                let app = k.kind.strip_prefix(WIDGET_KIND)?.to_owned();
+                let view = self.preview_view(&app, None)?;
+                Some(json!({
+                    "kind": k.kind, "app": app, "name": k.name, "label": view["label"],
+                    "card": view["card"], "updated_ms": view["updated_ms"],
+                }))
+            })
+            .collect()
+    }
+
     /// Les blocs montrés : ceux enregistrés, sinon ceux par défaut.
+    /// Les blocs du Home. Le widget d'une app désactivée ou supprimée est
+    /// laissé de côté : ni montré aux agents, ni gardé au prochain rangement
+    /// (sinon un bloc épinglé qu'aucun agent ne peut nommer bloquerait tout).
     fn home_blocks(&self) -> Vec<HomeBlock> {
-        self.home.blocks.clone().unwrap_or_else(default_blocks)
+        let mut blocks = self.home.blocks.clone().unwrap_or_else(default_blocks);
+        if blocks.iter().any(|b| b.kind.starts_with(WIDGET_KIND)) {
+            let kinds = self.home_kinds();
+            blocks.retain(|b| {
+                !b.kind.starts_with(WIDGET_KIND) || kind_info(&kinds, &b.kind).is_some()
+            });
+        }
+        blocks
     }
 
     pub fn get_home_layout(&self) -> Value {
         let mut v = json!(self.home);
         // L'état du dernier passage, pour l'interface (« Arranging… »).
         if let Some(obj) = v.as_object_mut() {
+            obj.insert("widgets".into(), json!(self.home_widgets()));
             let last = self.home.schedule.task.and_then(|t| self.tasks.get(&t));
             obj.insert(
                 "last_run".into(),
@@ -808,20 +903,28 @@ impl Core {
         let scheduled = self.home_mode(caller, task)? == Mode::Pass;
         let s = self.home.settings;
         let blocks = self.home_blocks();
+        let kinds = self.home_kinds();
         let shown: Vec<Value> = blocks
             .iter()
             .enumerate()
             .map(|(i, b)| {
-                json!({"position": i + 1, "kind": b.kind, "name": block_name(&b.kind), "size": size_name(b.size),
-                       "pinned": b.pinned, "leave_alone": scheduled && self.home.hands_off.contains(&b.kind)})
+                let mut v = json!({"position": i + 1, "kind": b.kind, "name": block_name(&kinds, &b.kind), "size": size_name(b.size),
+                       "pinned": b.pinned, "leave_alone": scheduled && self.home.hands_off.contains(&b.kind)});
+                if let Some(r) = self.widget_relevance(&b.kind, now) {
+                    v["relevant_now"] = json!(r);
+                }
+                v
             })
             .collect();
-        let available: Vec<Value> = KINDS
+        // Un widget : le nom de l'app et ce qu'il montre (son `label`),
+        // jamais sa carte.
+        let available: Vec<Value> = kinds
             .iter()
-            .map(|(kind, name, what, sizes)| {
-                json!({"kind": kind, "name": name, "shows": what,
-                       "sizes": sizes.iter().map(|s| size_name(*s)).collect::<Vec<_>>(),
-                       "on_home": blocks.iter().any(|b| b.kind == *kind)})
+            .map(|k| {
+                let v = json!({"kind": k.kind, "name": k.name, "shows": k.shows,
+                       "sizes": k.sizes.iter().map(|s| size_name(*s)).collect::<Vec<_>>(),
+                       "on_home": blocks.iter().any(|b| b.kind == k.kind)});
+                v
             })
             .collect();
         let may = if scheduled {
@@ -968,7 +1071,8 @@ impl Core {
             }
         };
         let (after, details, touched) =
-            agent_arrangement(&before, &a.blocks, allowed).map_err(ToolError::Invalid)?;
+            agent_arrangement(&before, &a.blocks, allowed, &self.home_kinds())
+                .map_err(ToolError::Invalid)?;
         let at = now_ms().max(self.home.updated_ms + 1);
         let undo = UndoEntry::HomeLayoutRestore {
             blocks: self.home.blocks.as_ref().map(|b| json!(b)),
@@ -1275,6 +1379,14 @@ mod tests {
     use super::*;
     use hubio_tools::home::Block as Asked;
 
+    fn agent_arrangement_t(
+        before: &[HomeBlock],
+        asked: &[Asked],
+        allowed: Allowed<'_>,
+    ) -> Result<Arranged, String> {
+        agent_arrangement(before, asked, allowed, &fixed_kinds())
+    }
+
     fn block(kind: &str) -> HomeBlock {
         HomeBlock {
             kind: kind.into(),
@@ -1321,7 +1433,7 @@ mod tests {
             ("hubs", "S"),
             ("continue", "S"),
         ]);
-        let e = agent_arrangement(&before, &up, ALL).unwrap_err();
+        let e = agent_arrangement_t(&before, &up, ALL).unwrap_err();
         assert!(e.contains("pinned"), "{e}");
         // Les hubs montent, le jeu reste en 4e place : permis.
         let ok = asked(&[
@@ -1332,13 +1444,13 @@ mod tests {
             ("recent", "S"),
             ("continue", "S"),
         ]);
-        let (after, details, touched) = agent_arrangement(&before, &ok, ALL).unwrap();
+        let (after, details, touched) = agent_arrangement_t(&before, &ok, ALL).unwrap();
         assert!(after[3].pinned);
         assert!(details.iter().any(|d| d == "Hubs moved up"), "{details:?}");
         assert!(!touched.contains(&"game".to_string()));
         // Le masquer : refusé.
         let hidden = asked(&[("today", "L"), ("pickup", "S"), ("recent", "S")]);
-        assert!(agent_arrangement(&before, &hidden, ALL).is_err());
+        assert!(agent_arrangement_t(&before, &hidden, ALL).is_err());
     }
 
     #[test]
@@ -1356,7 +1468,7 @@ mod tests {
             move_blocks: false,
             ..ALL
         };
-        assert!(agent_arrangement(&before, &moved, no_move).is_err());
+        assert!(agent_arrangement_t(&before, &moved, no_move).is_err());
         let hidden = asked(&[
             ("today", "L"),
             ("pickup", "S"),
@@ -1368,8 +1480,8 @@ mod tests {
             add_hide: false,
             ..ALL
         };
-        assert!(agent_arrangement(&before, &hidden, no_hide).is_err());
-        let (_, details, _) = agent_arrangement(&before, &hidden, no_move).unwrap();
+        assert!(agent_arrangement_t(&before, &hidden, no_hide).is_err());
+        let (_, details, _) = agent_arrangement_t(&before, &hidden, no_move).unwrap();
         assert_eq!(details, ["Continue hidden"]);
         // Rien ne change : refusé.
         let same = asked(&[
@@ -1380,19 +1492,19 @@ mod tests {
             ("hubs", "S"),
             ("continue", "S"),
         ]);
-        assert!(agent_arrangement(&before, &same, ALL).is_err());
+        assert!(agent_arrangement_t(&before, &same, ALL).is_err());
         // Une taille non permise, un genre inconnu : refusés.
         let big = asked(&[("pickup", "L")]);
-        assert!(agent_arrangement(&before, &big, ALL).is_err());
+        assert!(agent_arrangement_t(&before, &big, ALL).is_err());
         let unknown = asked(&[("weather", "S")]);
-        assert!(agent_arrangement(&before, &unknown, ALL).is_err());
+        assert!(agent_arrangement_t(&before, &unknown, ALL).is_err());
         // Un bloc hors de portée : il ne bouge pas et ne revient pas.
         let off = vec!["game".to_string()];
         let leave = Allowed {
             hands_off: &off,
             ..ALL
         };
-        assert!(agent_arrangement(&before, &moved, leave).is_err());
+        assert!(agent_arrangement_t(&before, &moved, leave).is_err());
     }
 
     #[test]

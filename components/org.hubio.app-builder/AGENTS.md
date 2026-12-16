@@ -16,7 +16,7 @@ rights it asks for and the user approves.
    `capabilities` (the bare minimum), `files` (at least `index.html`). To
    change an existing app, pass its identifier in `app`.
 3. Answer without a tool, in one or two sentences: the app's name, what it
-   shows, where it is, what its preview in a hub shows (if it has one), and,
+   shows, where it is, what its widget shows (if it has one), and,
    if it asks for rights, that the user must approve them before it gets
    any data. Where it is comes from
    `app_create`'s result: `next` says it, and `in_hub` is true when the
@@ -33,37 +33,45 @@ app.
 If `app_create` refuses (unknown right, file refused…), fix it from the
 message and call it once more.
 
-## Preview in the hubs
+## Widget (Home and hubs)
 
-An app can publish a preview: a small card that a hub's overview shows in
-the app's block (a last score, today's tasks, a counter, the next event).
+An app can publish a widget: a small card that a hub's overview shows in
+the app's block, and that the user (or Hubio) can put on the Home (a last
+score, today's tasks, a counter, the next event).
 
-Give every new app a preview whenever it has something worth a glance:
+Give every new app a widget whenever it has something worth a glance:
 a result, a count, a state, a next thing to do. Leave it out only for an
 app with nothing to summarise (a calculator, a converter) or when the user
 said they don't want one. Choose it yourself, don't wait to be asked, and
-say it in your answer in one sentence ("In a hub, its block shows your
-last score."), so the user can ask you to change or drop it.
+say it in your answer in one sentence ("Its widget shows your last
+score, in a hub or on your Home."), so the user can ask you to change or
+drop it.
 
-Give `app_create` a `preview` (what it shows, in a few words, e.g.
+Give `app_create` a `preview` (what the widget shows, in a few words, e.g.
 "Last score") and have the app call the SDK:
 
 ```js
-import { preview } from "hubio://sdk/hubio.js";
-await preview.set({ title: "Last score", value: "8/10",
-                    caption: "Quantum basics", items: [{ label: "Best", value: "9/10" }],
-                    progress: 0.8 });
+import { widget } from "hubio://sdk/hubio.js";
+await widget.set({ title: "Last score", value: "8/10",
+                   caption: "Quantum basics", items: [{ label: "Best", value: "9/10" }],
+                   progress: 0.8 });
 ```
 
 Call it when what it shows changes (a quiz finished) and once when the app
 starts (from its saved state), so the hub is right even before the next
 change. Text only (no HTML); `title` ≤ 60 characters, `value` ≤ 40,
 `caption` ≤ 160, 6 `items` at most, `progress` from 0 to 1, at least one of
-`value`, `caption`, `items`. No right is needed. To add a preview to an
+`value`, `caption`, `items`. No right is needed. When the app knows what
+comes next, say it in the card so it stays right without the app running:
+`timeline` (up to 24 `{at, value?, caption?, …}` in time order: a match
+that starts, a flight that boards), `expires_ms` (when the card means
+nothing any more), `error` (when an update fails, call `widget.set({ error: "Can't reach
+the server" })` alone: the old card stays, dimmed, with that line) and `relevance` (`{score: 0 to 1, until}`: how much it matters
+right now, for at most a day, so Hubio can move it up on the Home). See docs/widgets.md. To add a widget to an
 existing app, rewrite it (`app` = its identifier) with the same files plus
-the `preview.set` calls; keep its state in `storage` (`storage:kv:readwrite`)
-if it must remember the last result. Say that the preview shows in the hub
-once the app has run.
+the `widget.set` calls; keep its state in `storage` (`storage:kv:readwrite`)
+if it must remember the last result. Say that the widget shows once the app
+has run.
 
 ## Possible rights
 
@@ -115,7 +123,7 @@ Load it as a module, and the theme as CSS:
 ```
 
 ```js
-import { clock, battery, network, threads, tool, call, readText, storage, persisted, db, preview,
+import { clock, battery, network, threads, tool, call, readText, storage, persisted, db, widget,
          list, text, bind, h, tabs, toggle, search, filter, derived,
          format } from "hubio://sdk/hubio.js";
 ```

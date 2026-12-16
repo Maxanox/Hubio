@@ -99,11 +99,12 @@ pub struct Manifest {
     /// reste (picture-in-picture). Sans cette table, elle ne flotte pas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pip: Option<PipSection>,
-    /// App seulement : elle publie un aperçu (une petite carte de données,
-    /// son dernier score, ses tâches du jour) que la vue d'ensemble d'un hub
-    /// montre dans le bloc de l'app. Sans cette table, le bloc ne propose
-    /// que de l'ouvrir.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// App seulement : elle publie un widget (une petite carte de données,
+    /// son dernier score, ses tâches du jour) que le Home et la vue
+    /// d'ensemble d'un hub montrent. Sans cette table, le bloc de l'app ne
+    /// propose que de l'ouvrir. Table `[widget]` ; `[preview]`, son ancien
+    /// nom, reste lu.
+    #[serde(default, alias = "widget", skip_serializing_if = "Option::is_none")]
     pub preview: Option<PreviewSection>,
     /// App seulement : elle montre ce qu'elle fait en direct dans Pulse,
     /// le centre de la barre du haut (un minuteur, une musique, un
@@ -139,10 +140,11 @@ impl PulseSection {
     pub const RIGHT: &'static str = "pulse:bar:show";
 }
 
-/// La table `[preview]` d'une app qui publie un aperçu pour les hubs.
+/// La table `[widget]` (ancien nom `[preview]`) d'une app qui publie un
+/// widget pour le Home et les hubs.
 ///
 /// ```toml
-/// [preview]
+/// [widget]
 /// label = "Last score"
 /// resources = true   # facultatif, avec [hub]
 /// ```
@@ -342,7 +344,7 @@ pub enum ManifestError {
     HubSection(String),
     #[error("table [pip] : {0}")]
     PipSection(String),
-    #[error("table [preview] : {0}")]
+    #[error("table [widget] : {0}")]
     PreviewSection(String),
     #[error("table [pulse] : {0}")]
     PulseSection(String),
@@ -654,6 +656,15 @@ mod tests {
         ))
         .unwrap();
         assert!(m.preview.unwrap().resources);
+        // Le nouveau nom de la table.
+        let m = Manifest::from_toml(&format!("{app}\n[widget]\nlabel = \"Today\"")).unwrap();
+        assert_eq!(m.preview.unwrap().label, "Today");
+        assert!(
+            Manifest::from_toml(&format!(
+                "{app}\n[widget]\nlabel = \"a\"\n[preview]\nlabel = \"b\""
+            ))
+            .is_err()
+        );
     }
 
     #[test]
