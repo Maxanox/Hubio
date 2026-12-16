@@ -235,10 +235,15 @@
 	$effect(() => {
 		const asked = askedPage;
 		if (!asked) return;
-		untrack(() => {
+		untrack(async () => {
 			if (!loaded || askedShown[hubId] === asked) return;
-			const r = records.find((x) => x.id === asked);
-			if (!r) return;
+			let r = records.find((x) => x.id === asked);
+			// Just added (a visit opened as a tab): read the list again.
+			if (!r) {
+				await loadRecords();
+				r = records.find((x) => x.id === asked);
+			}
+			if (!r || askedShown[hubId] === asked || askedPage !== asked) return;
 			askedShown[hubId] = asked;
 			wake(r);
 		});

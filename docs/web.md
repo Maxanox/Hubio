@@ -158,10 +158,12 @@ la fiche du site) et propose les hubs, les plus récents d'abord.
 Ordre des choses, pour garder la connexion faite pendant la visite : le cœur
 enregistre d'abord la page (`web_page_save` avec le site de la visite), puis
 la visite se ferme (le shell n'oublie pas un site qu'une page ouverte
-garde), puis l'accueil va à `#/hub?id=…&tab=web&page=pN`, qui rouvre la
+garde, si « Stay signed in » est coché dans Settings › Web pages, le
+défaut), puis l'accueil va à `#/hub?id=…&tab=web&page=pN`, qui rouvre la
 page dans une vue de page. La page se recharge (un formulaire en cours est
 perdu). Les sauts de connexion vers d'autres sites (SSO) faits pendant la
-visite ne sont pas gardés : seul le site de la page l'est.
+visite ne sont pas gardés : seul le site de la page l'est. Une page déjà
+ouverte à la même adresse dans ce hub est reprise, pas doublée.
 
 ## Le mode focus
 

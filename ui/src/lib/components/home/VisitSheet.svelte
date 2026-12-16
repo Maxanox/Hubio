@@ -63,7 +63,7 @@
 		const bas = grand ? 56 : 12;
 		const width = Math.max(Math.min(1120, largeur - 2 * (grand ? 40 : 12)), 240);
 		const bar =
-			BANDEAU + (fiche ? FICHE : 0) + (choix ? 12 + CHOIX_LIGNE * Math.max(choix.length, 1) + 28 : 0);
+			BANDEAU + (fiche ? FICHE : 0) + (choix ? 12 + CHOIX_LIGNE * Math.max(choix.length, 1) + 28 + 1 : 0);
 		return {
 			x: Math.round((largeur - width) / 2),
 			y,
@@ -97,8 +97,11 @@
 		enOnglet = true;
 		erreurOnglet = '';
 		try {
+			// Already a tab of that hub: that one, not a second.
+			const there = (await core.webPages(hub)).open.find((r) => r.hub === hub && r.url === v.url);
 			const rec = await core.webPageSave({
-				hub,
+				id: there?.id,
+				hub: there ? undefined : hub,
 				url: v.url,
 				title: v.title ?? undefined,
 				sites: v.site ? [v.site] : []
@@ -123,8 +126,10 @@
 			return;
 		}
 		fiche = false;
+		const pour = fenetres.visite?.id;
 		try {
 			const h = await hubs.list();
+			if (fenetres.visite?.id !== pour) return;
 			choix = [...h].sort((a, b) => b.updated_ms - a.updated_ms).slice(0, 6);
 		} catch (e) {
 			erreurOnglet = (e as Error).message;
@@ -208,7 +213,10 @@
 					class={['site', fiche && 'ouverte']}
 					title="About this site"
 					aria-expanded={fiche}
-					onclick={() => (fiche = !fiche)}
+					onclick={() => {
+						fiche = !fiche;
+						choix = null;
+					}}
 				>
 					<LockIcon class="size-3.5" color={ink.ok} />
 					<span class="hote">
@@ -231,7 +239,7 @@
 			{#if visite.url}
 				<button
 					class={['onglet', choix && 'ouverte']}
-					title={hubIci ? 'Keep this page as a tab of this hub (its sign-in stays)' : 'Keep this page as a tab of a hub'}
+					title={hubIci ? 'Keep this page as a tab of this hub' : 'Keep this page as a tab of a hub'}
 					disabled={enOnglet}
 					aria-expanded={hubIci ? undefined : !!choix}
 					onclick={enOngletClic}
