@@ -16,7 +16,8 @@ export type ShortcutAction =
 	| 'home'
 	| 'next_window'
 	| 'close_app'
-	| 'float';
+	| 'float'
+	| 'anywhere';
 
 export interface ShortcutRow {
 	id: ShortcutAction;
@@ -42,7 +43,8 @@ const DEFAUTS: Record<ShortcutAction, string[]> = {
 	home: ['Ctrl+Shift+H', 'Super+H', 'Super+Escape', 'Ctrl+Alt+H'],
 	next_window: ['Ctrl+Tab', 'Alt+Tab', 'Super+Tab', 'Ctrl+Alt+N'],
 	close_app: ['Ctrl+W', 'Super+Q', 'Ctrl+Alt+W'],
-	float: ['Ctrl+Shift+P', 'Super+P', 'Ctrl+Alt+P']
+	float: ['Ctrl+Shift+P', 'Super+P', 'Ctrl+Alt+P'],
+	anywhere: ['Ctrl+Shift+Space', 'Super+G', 'Ctrl+Alt+G']
 };
 
 export const raccourcis = $state<{ bindings: Record<ShortcutAction, string[]> }>({

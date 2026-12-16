@@ -38,10 +38,12 @@ pub enum ShortcutAction {
     CloseApp,
     /// Faire flotter l'app (picture-in-picture) ou la ramener.
     Float,
+    /// Le menu « Go anywhere » du logo de Hubio (aussi : Super seul).
+    Anywhere,
 }
 
 impl ShortcutAction {
-    pub const ALL: [ShortcutAction; 8] = [
+    pub const ALL: [ShortcutAction; 9] = [
         Self::Search,
         Self::Chat,
         Self::Web,
@@ -50,6 +52,7 @@ impl ShortcutAction {
         Self::NextWindow,
         Self::CloseApp,
         Self::Float,
+        Self::Anywhere,
     ];
 
     pub fn id(self) -> &'static str {
@@ -62,6 +65,7 @@ impl ShortcutAction {
             Self::NextWindow => "next_window",
             Self::CloseApp => "close_app",
             Self::Float => "float",
+            Self::Anywhere => "anywhere",
         }
     }
 
@@ -80,6 +84,7 @@ impl ShortcutAction {
             Self::NextWindow => "Next app",
             Self::CloseApp => "Close the app",
             Self::Float => "Float the app",
+            Self::Anywhere => "Go anywhere",
         }
     }
 
@@ -95,6 +100,7 @@ impl ShortcutAction {
             Self::NextWindow => &["Ctrl+Tab", "Alt+Tab", "Super+Tab", "Ctrl+Alt+N"],
             Self::CloseApp => &["Ctrl+W", "Super+Q", "Ctrl+Alt+W"],
             Self::Float => &["Ctrl+Shift+P", "Super+P", "Ctrl+Alt+P"],
+            Self::Anywhere => &["Ctrl+Shift+Space", "Super+G", "Ctrl+Alt+G"],
         }
     }
 }

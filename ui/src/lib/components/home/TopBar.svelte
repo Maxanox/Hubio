@@ -8,16 +8,13 @@
 	import { shell, findView } from '#lib';
 	import { fenetres } from '#lib/flottantes.svelte.js';
 	import PictureInPicture2Icon from '@lucide/svelte/icons/picture-in-picture-2';
-	import AppIcon from './AppIcon.svelte';
-	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { voirThreads } from '#lib/navigation.js';
 	import type { SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.js';
-	import { glisse } from '#lib/glisse.js';
-	import HubioMark from './HubioMark.svelte';
 	import { session } from '#lib/session.svelte.js';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import Pulse from '../pulse/Pulse.svelte';
+	import Trail from '../bar/Trail.svelte';
 	import Compteur from '../Compteur.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
@@ -37,25 +34,15 @@
 		system,
 		running,
 		pending,
-		section,
 		app
 	}: {
 		now: Date;
 		system: SystemInfo | null;
 		running: number;
 		pending: number;
-		/** La page de base affichée : hubs (l'accueil), apps, jeux… */
-		/** L'onglet allumé (voir #lib/pages/base.ts). */
-		section?: string;
-		/** À la place du nom : un fil d'Ariane « Apps › Notes » (une app ouverte seule). */
+		/** L'app ouverte seule (son bouton Float). */
 		app?: { id: string; name: string };
 	} = $props();
-
-	async function versGalerie(event: MouseEvent) {
-		event.preventDefault();
-		await shell.home().catch(() => {});
-		goto(resolve('/apps'));
-	}
 
 	// L'app ouverte seule sait flotter (table [pip]) : bouton Float.
 	const vue = $derived(app ? findView(fenetres.liste, app.id) : undefined);
@@ -94,30 +81,15 @@
 
 <header class="topbar">
 	<div class="flex min-w-0 items-center gap-2">
-		<HubioMark size="sm" />
-		{#if app}
-			<a class="miette" href={resolve('/apps')} onclick={versGalerie}>Apps</a>
-			<ChevronRightIcon class="size-3.5" color={ink.faint} />
-			<AppIcon id={app.id} kind="app" size="xs" />
-			<span class="nom app">{app.name}</span>
-			{#if flottable}
-				<button class="flotter" onclick={flotter} title="Keep {app.name} in a small window on top of everything (Super P)">
-					<PictureInPicture2Icon class="size-3.5" color={ink.accent} />
-					Float
-					<span class="hb-kbd">Super P</span>
-				</button>
-			{/if}
-		{:else if section}
-			<nav class="sections" aria-label="Main pages" use:glisse={{ actif: 'a.actif', cle: 'sections' }}>
-				<a href={resolve('/')} class={[section === 'home' && 'actif']}>Home</a>
-				<a href={resolve('/hubs')} class={[section === 'hubs' && 'actif']}>Hubs</a>
-				<a href={resolve('/apps')} class={[section === 'apps' && 'actif']}>Apps</a>
-				<a href={resolve('/games')} class={[section === 'games' && 'actif']}>Games</a>
-				<a href={resolve('/store')} class={[section === 'store' && 'actif']}>Store</a>
-			</nav>
-		{:else}
-			<span class="nom">Hubio</span>
-			{#if system}<span class="machine">{system.hostname}</span>{/if}
+		<!-- Le logo (Go anywhere) et le fil d'Ariane : où l'on est, et
+		     comment aller ailleurs (docs/barre.md). -->
+		<Trail />
+		{#if app && flottable}
+			<button class="flotter" onclick={flotter} title="Keep {app.name} in a small window on top of everything (Super P)">
+				<PictureInPicture2Icon class="size-3.5" color={ink.accent} />
+				Float
+				<span class="hb-kbd">Super P</span>
+			</button>
 		{/if}
 	</div>
 
@@ -210,64 +182,14 @@
 	}
 	.topbar {
 		display: grid;
-		grid-template-columns: 1fr auto 1fr;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 		align-items: center;
 		flex: none;
 		height: 2.5rem;
-		padding: 0 0.75rem 0 1rem;
+		padding: 0 0.75rem 0 0.625rem;
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-2);
 		border-bottom: 1px solid var(--hb-line);
-	}
-	.nom {
-		font-weight: 600;
-		letter-spacing: -0.01em;
-		color: var(--hb-text);
-	}
-	.nom.app {
-		font-weight: 500;
-		letter-spacing: 0;
-	}
-	.miette {
-		color: var(--hb-text-2);
-		text-decoration: none;
-	}
-	.miette:hover {
-		color: var(--hb-text);
-	}
-	.machine {
-		color: var(--hb-text-3);
-	}
-	.sections {
-		display: flex;
-		gap: 0.125rem;
-		padding: 0.125rem;
-		border-radius: var(--hb-radius-sm);
-		background: var(--hb-surface);
-	}
-	.sections a {
-		position: relative;
-		z-index: 1;
-		padding: 0.125rem 0.625rem;
-		border-radius: calc(var(--hb-radius-sm) - 0.125rem);
-		color: var(--hb-text-2);
-		text-decoration: none;
-		transition: color var(--hb-motion-1) var(--hb-ease-out);
-	}
-	/* Le fond de la page active est le surlignage qui glisse (action glisse). */
-	.sections :global(.hb-glide) {
-		border-radius: calc(var(--hb-radius-sm) - 0.125rem);
-	}
-	.sections:global(.hb-glide-host) a.actif {
-		background: none;
-	}
-	.sections a:hover {
-		color: var(--hb-text);
-	}
-	.sections a.actif {
-		background: var(--hb-surface-strong);
-		color: var(--hb-text);
-		font-weight: 500;
 	}
 	.horloge {
 		display: flex;

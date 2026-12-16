@@ -721,6 +721,15 @@ avant le prototype ».
     local, arrêter) et sources qui gardent une tâche en local (dossier lu,
     hub, agent). Open ne passe jamais au local de lui-même (plafond à
     « stop »). Voir `docs/securite.md`.
+58. **Une barre de 40 px partout, avec un fil d'Ariane ; le Web façon Dia.**
+    Demande de Maxence (validée le 16 décembre 2026). La même barre sur
+    toutes les pages : en haut à gauche le logo de Hubio (« Go anywhere »)
+    et le fil « Hubs › Lisbon trip › Web », qui sert aussi à changer de
+    lieu, de hub ou d'onglet (les onglets d'un hub ne sont plus une bande
+    sous la barre). Le Web vit dans un onglet Web par hub, avec une barre
+    latérale d'onglets façon Dia (lots W1 à W6) ; le site s'affiche dans
+    Pulse ; Hubio reste dans son modal, sans panneau de chat. Voir
+    `docs/barre.md`.
 
 ## Choix faits en posant le squelette
 

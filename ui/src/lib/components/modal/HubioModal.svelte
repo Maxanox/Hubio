@@ -94,7 +94,9 @@
 		session.vueDemandee = null;
 		mode = pourEcrire ? 'chat' : (vue ?? (enCours ? 'chat' : 'search'));
 		pourEcrire = false;
-		requete = '';
+		// Ce qu'on avait tapé ailleurs (le menu Go anywhere) : on continue ici.
+		requete = session.texteDemande ?? '';
+		session.texteDemande = null;
 		sel = 0;
 		inconnue = '';
 		charger();

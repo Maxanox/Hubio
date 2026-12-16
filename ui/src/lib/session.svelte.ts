@@ -14,6 +14,7 @@ import { shell, type SystemInfo } from './shell.js';
 import { memo } from './memo.js';
 import { hubs } from './hubs.js';
 import type { Ici } from './ici.js';
+import { fil as filAriane } from './fil.svelte.js';
 import { activite, etapes } from './activite.js';
 import { racine, replier } from './threads.js';
 import type { Exchange } from './exchange.js';
@@ -93,6 +94,9 @@ class Session {
 	/** La vue sur laquelle ouvrir le modal (lue puis remise à null par lui) ;
 	 *  null : la recherche, ou la conversation si Hubio y travaille. */
 	vueDemandee: VueModal | null = null;
+	/** Le texte à mettre dans le champ du modal à son ouverture (lu puis
+	 *  remis à null par lui) : ce qu'on avait tapé dans Go anywhere. */
+	texteDemande: string | null = null;
 	/** Ce que la page à l'écran donne comme contexte à Hubio (#lib/ici) ;
 	 *  null sur une page sans contexte (Home, galeries…). */
 	ici: Ici | null = $state(null);
@@ -149,7 +153,7 @@ class Session {
 	 *  devant le temps d'être ouvert, la page ne doit pas croire qu'on l'a quittée. */
 	modalFerme = 0;
 	/** Vrai si le modal est ouvert ou vient de se fermer (l'app revient). */
-	modalRecent = () => this.modal || Date.now() - this.modalFerme < 2000;
+	modalRecent = () => this.modal || Date.now() - this.modalFerme < 2000 || filAriane.recent();
 	/** Une demande à Hubio dans le contexte de la page (le hub ouvert), sinon hors de tout hub. */
 	demanderIci = async (texte: string) => {
 		const hub = this.conversation;
