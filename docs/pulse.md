@@ -1,0 +1,120 @@
+# Pulse : le centre vivant de la barre du haut
+
+Au repos, le centre de la barre du haut est la recherche (« Search or ask
+Hubio », Ctrl K). Quand quelque chose se passe, il change de forme pendant
+quelques secondes, puis revient : Hubio dit ce qu'il a fait, un thread passe
+une étape ou finit, un agent attend un accord, une app joue de la musique ou
+compte un minuteur. Décision 55 dans [decisions.md](decisions.md). Étude de
+mouvement de référence : `juxtopposed/pulse-motion/index.html` dans les
+fichiers du projet ; maquettes `j7-pulse-states.png`, `j8-pulse-open.png`.
+
+## Qui fait quoi
+
+- **Le cœur** (`crates/hubio-core/src/pulse.rs`) tient le **bus
+  d'activité** et l'**arbitre** :
+  - il reçoit des événements typés de ses sources (jamais une phrase toute
+    faite) et les met en phrases à partir de ses gabarits ;
+  - il range chaque entrée (`rank`, d'après l'ordre des classes de
+    Settings › Pulse) et dit si elle peut prendre la barre (`takes_bar`) ;
+  - il tient la cadence par source : une source qui reparle moins de 1,5 s
+    après remplace sa ligne au lieu d'en ajouter une ;
+  - tout est en mémoire, sauf les réglages (`settings.json`).
+- **Le shell** (`ui/src/lib/components/pulse/`) affiche et anime : durées,
+  file d'attente (≥ 2 en attente → un résumé), pile à côté de la pastille,
+  dépliage par intention, Calm. Il lit `pulse_view` à chaque sondage de la
+  barre (1,5 s).
+
+## Les entrées
+
+Deux sortes :
+
+- un **événement** passe : il a une durée (`duration_ms`) ;
+- une **activité** dure tant qu'elle vit : une question, une musique, un
+  minuteur, une installation.
+
+| Classe (`class`) | Exemples | Par défaut |
+| --- | --- | --- |
+| `question` | un accord attendu (Allow · Deny), une question d'un agent (Answer) | reste jusqu'à la réponse |
+| `failure` | un thread qui échoue, une installation ratée, batterie à 10 % | 6 s |
+| `message` | Hubio a fini (ce qu'il a changé, avec Undo), Home rangé, un thread fini, une étape (4 s), une app qui dit « fini » | 6 s |
+| `activity` | minuteur, musique, téléchargement d'une app ; installation du Store | tant qu'elle vit |
+
+L'ordre par défaut est `question > failure > message > activity` ; la vue
+dépliée passe toujours devant, le repos toujours derrière. Les threads au
+travail (`working`) ne prennent jamais le centre : ils sont listés dans la
+vue dépliée.
+
+## Sécurité
+
+- **Aucun texte libre d'agent.** Ni la réponse de Hubio, ni la raison
+  d'une demande d'accord, ni le texte d'une question `ask_user` : Pulse dit
+  « Hubio answered », « Lisbon hotels has a question », « File sorter ·
+  Move a.pdf to Documents? » (gabarit par outil, comme la carte d'accord).
+- **Les données sont marquées.** Chaque ligne est une liste de morceaux
+  (`parts`) ; ce qui vient d'une source (titre d'un thread écrit par un
+  agent, titre donné par une app, nom de fichier) porte `data: true`,
+  nettoyé (une ligne, sans caractère de contrôle ni de sens) et coupé.
+  L'interface le montre comme une donnée.
+- **Pas d'accord à l'aveugle.** Allow n'est offert sur place que si la
+  ligne dit tout l'effet (écrire, déplacer, créer un dossier, mettre dans
+  un hub) ; une commande, un plan, le Web, le nuage passent par Details.
+- **Boutons d'un vocabulaire fermé.** Les actions (`do`) sont `undo_task`,
+  `home_undo`, `open_thread`, `open_chat`, `open_app`, `resolve` (`once`
+  ou `deny`), `control`, `go` ; leurs libellés viennent du cœur. Allow dans
+  Pulse vaut « une fois » ; les autres choix restent sur la carte
+  (Details).
+- Une app retirée, désactivée, sans `[pulse]` ou sans le droit s'éteint
+  au sondage suivant.
+
+## Les apps
+
+```toml
+capabilities = ["pulse:bar:show"]
+
+[pulse]
+label = "Focus timer"
+```
+
+Il faut les deux : la table dit ce que l'app montre, le droit est accordé à
+l'installation (approuvé par l'utilisateur pour une app générée). Puis, dans
+l'app (SDK `hubio://sdk/hubio.js`) :
+
+```js
+import { pulse } from "hubio://sdk/hubio.js";
+
+await pulse.set({ title: "Focus", value: "Thesis",
+                  ends_at: Date.now() + 25 * 60_000, controls: ["pause", "stop"] });
+const stop = pulse.onControl((control) => { /* "pause", "stop"… */ });
+await pulse.done({ title: "Focus is over" });
+await pulse.clear();
+```
+
+- `set` : `title` (≤ 60, sinon le `label`), `value` (≤ 40), `caption`
+  (≤ 80, vue dépliée), `progress` (0 à 1), `ends_at` (heure de fin en ms,
+  dans les 24 h : le shell compte lui-même), `playing` (musique, vidéo),
+  `controls` parmi `play`, `pause`, `previous`, `next`, `stop`, `open`
+  (3 au plus). Une mise à jour change la ligne sur place.
+- `done` : un message de 6 s (« Focus timer · Focus is over »), au plus un
+  toutes les 5 s.
+- `onControl` : lit les boutons pressés (`pulse_controls`).
+- L'activité s'éteint quand l'app se ferme, une minute après `ends_at`,
+  ou après 6 h sans nouvelles.
+
+## Les méthodes
+
+- `pulse_view {open_apps?, battery?, charging?}` → `{seq, now_ms, live,
+  working, events, calm: {on, until_ms}, prefs}` (interface seulement).
+- `pulse_control {app, control}` : un bouton d'app pressé.
+- `set_pulse_settings {prefs?, calm?}` : Settings › Pulse (`order`,
+  `message_secs`, `status_secs`, `calm_minutes`, `muted`, `messages`), et
+  le bouton Calm (`calm: true` pour `calm_minutes`, 0 = jusqu'à l'arrêt).
+- Outils des apps : `pulse_set`, `pulse_clear`, `pulse_done`,
+  `pulse_controls`.
+
+## Ce qui manque encore
+
+- Les apps générées par Hubio (créateur d'apps) ne déclarent pas encore
+  `[pulse]` : lot 3.
+- Copies et sauvegardes : pas encore de source (l'OS ne les fait pas).
+- Les apps Web (YouTube, Twitch, Spotify) ne chargent pas le SDK : il
+  faudra lire leur état de lecture depuis le shell (Media Session).

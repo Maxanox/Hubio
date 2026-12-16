@@ -57,6 +57,9 @@ pub struct Settings {
     /// Absent : les raccourcis par défaut. Seulement les actions changées.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shortcuts: Option<ShortcutOverrides>,
+    /// Absent : les défauts de Settings › Pulse.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pulse: Option<crate::pulse::PulsePrefs>,
 }
 
 impl Settings {
@@ -195,6 +198,12 @@ impl Core {
             match check_overrides(&shortcuts) {
                 Ok(clean) => self.shortcuts = clean,
                 Err(e) => eprintln!("hubiod: shortcuts ignored: {e}"),
+            }
+        }
+        if let Some(pulse) = settings.pulse {
+            match pulse.check() {
+                Ok(()) => self.pulse_prefs = pulse,
+                Err(e) => eprintln!("hubiod: Pulse settings ignored: {e:#}"),
             }
         }
         if let Some(web) = settings.web.filter(|w| w.check().is_ok()) {

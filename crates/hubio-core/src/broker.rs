@@ -246,6 +246,10 @@ impl Core {
         if crate::app_preview::is_preview_tool(name) {
             return self.app_preview(app, name, arguments);
         }
+        // Ce qu'elle montre en direct dans Pulse (`pulse.rs`).
+        if crate::pulse::is_pulse_tool(name) {
+            return self.app_pulse(app, name, arguments);
+        }
         // Une app générée n'a que les droits que l'utilisateur a approuvés
         // (voir `apps.rs`) ; une app du système, ceux de son manifeste.
         let declared = self.app_granted(app);

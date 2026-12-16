@@ -403,6 +403,10 @@ pub struct Core {
     pub(crate) app_previews: crate::app_preview::AppPreviews,
     pub(crate) app_contexts: crate::app_context::AppContexts,
     pub(crate) app_previews_path: Option<std::path::PathBuf>,
+    /// Pulse : le bus d'activité, en mémoire (`pulse.rs`).
+    pub(crate) pulse: crate::pulse::PulseBus,
+    /// Settings › Pulse.
+    pub(crate) pulse_prefs: crate::pulse::PulsePrefs,
 }
 
 /// Corps de l'événement `capability_requested`.
@@ -487,6 +491,8 @@ impl Core {
             app_previews: Default::default(),
             app_contexts: Default::default(),
             app_previews_path: None,
+            pulse: Default::default(),
+            pulse_prefs: Default::default(),
         }
     }
 
@@ -867,6 +873,7 @@ impl Core {
         self.journal.append(&event)?;
         self.seq = event.seq;
         self.apply(&event)?;
+        self.pulse_on_event(&event);
         self.index_event(&event);
         self.events.entry(task).or_default().push(event);
         Ok(self.seq)
@@ -1750,6 +1757,25 @@ impl Core {
             Request::ConversationMarks => Response::ok(self.conversation_marks()),
             Request::NoteUse { kind, id } => Response::ok(self.note_use(kind, &id)?),
             Request::RecentUses { limit } => Response::ok(self.recent_uses(limit)),
+            Request::PulseView {
+                open_apps,
+                battery,
+                charging,
+            } => Response::ok(self.pulse_view(
+                open_apps,
+                battery.map(|b| (b.min(100), charging.unwrap_or(false))),
+            )),
+            Request::PulseControl { app, control } => {
+                let app: ComponentId = app.parse()?;
+                Response::ok(self.pulse_control(&app, &control)?)
+            }
+            Request::SetPulseSettings { prefs, calm } => {
+                let prefs = prefs
+                    .map(serde_json::from_value::<crate::pulse::PulsePrefs>)
+                    .transpose()
+                    .map_err(|e| anyhow::anyhow!("Pulse settings: {e}"))?;
+                Response::ok(self.set_pulse_settings(prefs, calm)?)
+            }
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
             Request::SetHomeLayout { blocks } => {
                 let blocks = blocks

@@ -834,6 +834,31 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recall: Option<String>,
     },
+    /// Pulse, le centre de la barre du haut : les activités rangées par
+    /// l'arbitre, les derniers événements, le Calm et les réglages.
+    /// `open_apps` : les apps ouvertes (l'activité d'une app fermée
+    /// s'éteint) ; `battery` / `charging` : l'état lu par le shell.
+    PulseView {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open_apps: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        battery: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        charging: Option<bool>,
+    },
+    /// Un bouton d'app pressé dans Pulse (`pause`, `next`…) : l'app le lit.
+    PulseControl {
+        app: String,
+        control: String,
+    },
+    /// Settings › Pulse (`prefs` : tout le réglage) et le bouton Calm
+    /// (`calm` : lancer ou arrêter).
+    SetPulseSettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prefs: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        calm: Option<bool>,
+    },
     /// Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord.
     RecentUses {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1037,6 +1062,9 @@ impl Request {
             Request::ClearMemories => "clear_memories",
             Request::SetMemorySettings { .. } => "set_memory_settings",
             Request::RecentUses { .. } => "recent_uses",
+            Request::PulseView { .. } => "pulse_view",
+            Request::PulseControl { .. } => "pulse_control",
+            Request::SetPulseSettings { .. } => "set_pulse_settings",
             Request::CreateHub { .. } => "create_hub",
             Request::UpdateHub { .. } => "update_hub",
             Request::DeleteHub { .. } => "delete_hub",
@@ -1128,6 +1156,9 @@ impl Request {
             | Request::ClearMemories
             | Request::SetMemorySettings { .. }
             | Request::RecentUses { .. }
+            | Request::PulseView { .. }
+            | Request::PulseControl { .. }
+            | Request::SetPulseSettings { .. }
             | Request::CreateHub { .. }
             | Request::UpdateHub { .. }
             | Request::DeleteHub { .. }
