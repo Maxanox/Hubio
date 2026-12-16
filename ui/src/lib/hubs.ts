@@ -87,6 +87,15 @@ export interface PreviewCard {
 	view?: WidgetNode;
 	/** Une vue par taille, à la place de `view`. */
 	views?: Partial<Record<WidgetSize, WidgetNode>>;
+	/** Passé cette heure, la carte est périmée (pâlie, « Out of date »). */
+	expires_ms?: number;
+	/** Les cartes à venir : à partir de `at`, ces champs remplacent ceux
+	 *  de la carte (les entrées passées s'appliquent dans l'ordre). */
+	timeline?: (Omit<PreviewCard, 'timeline' | 'expires_ms' | 'relevance' | 'error'> & { at: number })[];
+	/** L'importance du widget maintenant (lue par Hubio pour ranger le Home). */
+	relevance?: { score: number; until?: number };
+	/** La dernière mise à jour a échoué : la carte d'avant reste, avec cette ligne. */
+	error?: string;
 }
 
 export interface AppPreview {

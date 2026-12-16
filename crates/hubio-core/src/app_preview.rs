@@ -85,7 +85,43 @@ pub struct PreviewCard {
     /// tailles : une plus grande taille ajoute une couche d'information.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub views: BTreeMap<String, Value>,
+    /// Passé cette heure (ms depuis 1970), la carte est périmée : le shell
+    /// la pâlit et dit depuis quand elle date. Sans elle, jamais.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_ms: Option<u64>,
+    /// Les cartes à venir, calculées d'avance (`{at, …}` : à partir de
+    /// `at`, ces champs remplacent ceux de la carte). Le shell passe de
+    /// l'une à l'autre sans réveiller l'app : une porte d'embarquement qui
+    /// devient « Boarding now », un match qui commence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timeline: Vec<Value>,
+    /// À quel point le widget compte maintenant (0 à 1), jusqu'à `until` :
+    /// Hubio le lit pour ranger le Home (un vol dans 3 h monte en tête).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relevance: Option<Relevance>,
+    /// La dernière mise à jour a échoué : la carte d'avant reste, avec
+    /// cette ligne (« Can't reach the server »).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
+
+/// L'importance d'un widget pour le rangement du Home.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Relevance {
+    pub score: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+}
+
+/// Au plus tant de cartes à venir.
+const MAX_TIMELINE: usize = 24;
+/// Une heure que JavaScript sait lire.
+const MAX_TIME: u64 = 8_640_000_000_000_000;
+/// Les champs qu'une carte à venir peut remplacer.
+const TIMELINE_FIELDS: [&str; 7] = [
+    "title", "value", "caption", "items", "progress", "view", "views",
+];
 
 /// Une carte gardée, avec sa date.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,6 +156,79 @@ fn line(field: &str, text: &str, max: usize) -> anyhow::Result<String> {
 impl PreviewCard {
     /// Lit et normalise la carte (espaces, bornes) ; refuse une carte vide.
     pub fn parse(args: &Value) -> anyhow::Result<Self> {
+        let mut c = Self::parse_one(args)?;
+        anyhow::ensure!(
+            c.value.is_some()
+                || c.caption.is_some()
+                || !c.items.is_empty()
+                || c.view.is_some()
+                || !c.views.is_empty(),
+            "an empty widget: give a view (bricks), or at least value, caption or items"
+        );
+        if let Some(t) = c.expires_ms {
+            anyhow::ensure!(
+                t <= MAX_TIME,
+                "expires_ms: a time in milliseconds since 1970"
+            );
+        }
+        if let Some(r) = &c.relevance {
+            anyhow::ensure!(
+                r.score.is_finite() && (0.0..=1.0).contains(&r.score),
+                "relevance.score: a number from 0 to 1"
+            );
+            anyhow::ensure!(
+                r.until.is_none_or(|t| t <= MAX_TIME),
+                "relevance.until: a time in milliseconds since 1970"
+            );
+        }
+        anyhow::ensure!(
+            c.timeline.len() <= MAX_TIMELINE,
+            "timeline: {MAX_TIMELINE} entries at most"
+        );
+        let mut last = 0;
+        let mut kept = Vec::with_capacity(c.timeline.len());
+        for (i, e) in c.timeline.iter().enumerate() {
+            let Some(obj) = e.as_object() else {
+                anyhow::bail!("timeline[{i}]: an object {{at, …}}");
+            };
+            let at = obj
+                .get("at")
+                .and_then(Value::as_u64)
+                .filter(|t| *t <= MAX_TIME)
+                .ok_or_else(|| {
+                    anyhow::anyhow!("timeline[{i}].at: required, a time in milliseconds since 1970")
+                })?;
+            anyhow::ensure!(at > last, "timeline[{i}].at: after the entry before it");
+            last = at;
+            let mut rest = obj.clone();
+            rest.remove("at");
+            if let Some(k) = rest.keys().find(|k| !TIMELINE_FIELDS.contains(&k.as_str())) {
+                anyhow::bail!(
+                    "timeline[{i}].{k}: an entry changes only {}",
+                    TIMELINE_FIELDS.join(", ")
+                );
+            }
+            anyhow::ensure!(!rest.is_empty(), "timeline[{i}]: changes nothing");
+            let entry = Self::parse_one(&Value::Object(rest))
+                .map_err(|e| anyhow::anyhow!("timeline[{i}]: {e:#}"))?;
+            let mut v = serde_json::to_value(&entry)?;
+            v["at"] = Value::from(at);
+            kept.push(v);
+        }
+        c.timeline = kept;
+        let bytes = serde_json::to_vec(&c)
+            .map(|b| b.len())
+            .unwrap_or(usize::MAX);
+        anyhow::ensure!(
+            bytes <= MAX_CARD,
+            "the widget is {bytes} bytes, {MAX_CARD} at most: give fewer views or simpler bricks"
+        );
+        Ok(c)
+    }
+
+    /// La carte seule (ou une entrée de `timeline`), sans ce qui relie les
+    /// cartes entre elles.
+    fn parse_one(args: &Value) -> anyhow::Result<Self> {
         let mut c: PreviewCard = serde_json::from_value(args.clone())
             .map_err(|e| anyhow::anyhow!("preview card: {e}"))?;
         let opt =
@@ -127,6 +236,7 @@ impl PreviewCard {
         c.title = opt("title", &c.title, MAX_TITLE)?;
         c.value = opt("value", &c.value, MAX_VALUE)?;
         c.caption = opt("caption", &c.caption, MAX_CAPTION)?;
+        c.error = opt("error", &c.error, MAX_CAPTION)?;
         anyhow::ensure!(c.items.len() <= MAX_ITEMS, "items: {MAX_ITEMS} at most");
         for i in &mut c.items {
             i.label = line("items.label", &i.label, MAX_LABEL)?;
@@ -156,21 +266,6 @@ impl PreviewCard {
             }
         }
         anyhow::ensure!(faults.is_empty(), "{}", faults.join("\n"));
-        let bytes = serde_json::to_vec(&c)
-            .map(|b| b.len())
-            .unwrap_or(usize::MAX);
-        anyhow::ensure!(
-            bytes <= MAX_CARD,
-            "the widget is {bytes} bytes, {MAX_CARD} at most: give fewer views or simpler bricks"
-        );
-        anyhow::ensure!(
-            c.value.is_some()
-                || c.caption.is_some()
-                || !c.items.is_empty()
-                || c.view.is_some()
-                || !c.views.is_empty(),
-            "an empty widget: give a view (bricks), or at least value, caption or items"
-        );
         Ok(c)
     }
 }

@@ -879,6 +879,39 @@ mod tests {
         let k = k.iter().find(|k| k.kind == kind).unwrap();
         assert_eq!(k.shows, "Office move");
         assert_eq!(k.sizes.len(), 3);
+
+        // W2 : cartes à venir, péremption, importance, erreur.
+        let set = |f: &mut Fixture, card: Value| app_tool(&mut f.core, &app, "widget_set", card);
+        let r = set(
+            &mut f,
+            json!({"value": "B12", "expires_ms": 2_000_000_000_000u64, "error": "Can't reach the airline",
+                   "relevance": {"score": 0.9, "until": 4_000_000_000_000u64},
+                   "timeline": [{"at": 1_000, "value": "Boarding"}, {"at": 2_000, "caption": "Gate closed"}]}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        assert_eq!(f.core.widget_relevance(&kind, 1_000), Some(0.9));
+        assert_eq!(f.core.widget_relevance(&kind, 5_000_000_000_000), None);
+        // Dans le désordre, avec un champ qu'une entrée ne change pas, ou
+        // une vue illisible : refusé.
+        for (bad, want) in [
+            (
+                json!([{"at": 2, "value": "a"}, {"at": 1, "value": "b"}]),
+                "after",
+            ),
+            (json!([{"at": 1, "expires_ms": 5}]), "changes only"),
+            (json!([{"at": 1, "timeline": []}]), "changes only"),
+            (json!([{"at": 1}]), "changes nothing"),
+            (
+                json!([{"at": 1, "view": {"type": "iframe"}}]),
+                "timeline[0]",
+            ),
+        ] {
+            let r = set(&mut f, json!({"value": "x", "timeline": bad}));
+            let e = r.error.unwrap_or_default();
+            assert!(!r.ok && e.contains(want), "{want}: {e}");
+        }
+        let r = set(&mut f, json!({"value": "x", "relevance": {"score": 2}}));
+        assert!(!r.ok);
     }
 
     /// Une app qui déclare un aperçu ([preview]) donne sa carte par
