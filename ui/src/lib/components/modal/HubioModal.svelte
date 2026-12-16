@@ -958,7 +958,7 @@
 		opacity: 0;
 	}
 	.duo.dragging {
-		opacity: 0.25;
+		opacity: 0.1;
 		pointer-events: none;
 		transition: opacity var(--hb-motion-1) var(--hb-ease-out);
 	}

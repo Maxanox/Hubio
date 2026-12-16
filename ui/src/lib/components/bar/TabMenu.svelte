@@ -169,7 +169,7 @@
 					id,
 					label: c.title,
 					icon: iconOf(c),
-					right: added[c.ref] ? undefined : c.match === 'content' ? `mentions “${hub.name}”` : 'same name',
+					right: added[c.ref] ? undefined : c.match === 'content' ? `mentions “${hub.name}”` : 'named like it',
 					live: added[c.ref] ? 'Added' : undefined,
 					group: k === 0 ? 'Might belong here' : undefined
 				});
@@ -301,7 +301,7 @@
 	<p class="keys">
 		<span><span class="hb-kbd">↵</span> Go or add</span>
 		<span><span class="hb-kbd">Alt ↵</span> Add, stay here</span>
-		<span class="drag-hint">or drag a search result onto the hub</span>
+		<span class="drag-hint">or drag a search result onto the hub's name</span>
 	</p>
 </div>
 
