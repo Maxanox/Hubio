@@ -230,7 +230,12 @@
 <div class="go">
 	<label class="search">
 		<SearchIcon class="size-3.5" color={ink.faint} data-n="go-search" />
-		<input bind:this={field} bind:value={q} placeholder="Go anywhere…" aria-label="Go anywhere" autocomplete="off" spellcheck="false" />
+		<!-- The placeholder is drawn by the page: Servo selects an input's own
+		     placeholder when it focuses it, and the highlight stays. -->
+		<span class="field">
+			<input bind:this={field} bind:value={q} aria-label="Go anywhere" autocomplete="off" spellcheck="false" />
+			{#if !q}<span class="placeholder" aria-hidden="true">Go anywhere…</span>{/if}
+		</span>
 		{#if touche('anywhere')}<span class="hb-kbd">{touche('anywhere')}</span>{/if}
 	</label>
 	{#if !q.trim()}
@@ -271,6 +276,22 @@
 		margin-bottom: 0.25rem;
 		border-radius: 0.5625rem;
 		background: var(--hb-surface);
+	}
+	.field {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		display: flex;
+	}
+	.placeholder {
+		position: absolute;
+		left: 0;
+		top: 50%;
+		transform: translateY(-50%);
+		color: var(--hb-text-3);
+		font-size: var(--hb-text-sm);
+		pointer-events: none;
+		white-space: nowrap;
 	}
 	.search input {
 		flex: 1;
