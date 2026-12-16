@@ -3,6 +3,9 @@
 	const lastPage: Record<string, number> = {};
 	/** Focus mode (sidebar hidden), kept while Hubio runs. */
 	let focusMode = false;
+	/** "New Web page" in the hub's tab menu: the New tab field opens as
+	 *  soon as the Web tab is on screen. */
+	export const newTab = $state({ pending: false });
 </script>
 
 <script lang="ts">
@@ -198,6 +201,13 @@
 
 	$effect(() => {
 		if (front) lastPage[hubId] = front.id;
+	});
+
+	// Asked from the tab menu ("New Web page"): the field, ready to type.
+	$effect(() => {
+		if (!newTab.pending) return;
+		newTab.pending = false;
+		untrack(() => openField(false));
 	});
 
 	// The site in Pulse at rest: the page on screen's domain, said by the shell.

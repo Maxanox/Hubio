@@ -15,6 +15,7 @@
 	import SettingsModal from '#lib/components/modal/SettingsModal.svelte';
 	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
 	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
+	import DragGhost from '#lib/components/DragGhost.svelte';
 	import { fenetres } from '#lib/flottantes.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import '../app.css';
@@ -156,6 +157,8 @@
 	<HubioModal />
 	<!-- Les réglages, par-dessus tout eux aussi : Super+S, la roue crantée. -->
 	<SettingsModal />
+	<!-- Something dragged into a hub follows the pointer, above all. -->
+	<DragGhost />
 </div>
 
 <style>
