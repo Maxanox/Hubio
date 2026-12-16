@@ -230,7 +230,7 @@ impl PipSection {
 #[serde(deny_unknown_fields)]
 pub struct HubSection {
     /// Les types de ressources que l'app ouvre dans un hub : `doc`, `file`.
-    /// `doc`, the old name of `doc` (an app made before docs became
+    /// `note`, the old name of `doc` (an app made before notes became
     /// docs), is read as `doc`.
     #[serde(deserialize_with = "resource_kinds")]
     pub opens: Vec<String>,

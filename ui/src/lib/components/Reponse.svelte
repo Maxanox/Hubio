@@ -152,7 +152,7 @@
 	}
 	/* Links in the DA's link colour (--hb-accent), as in an open doc
 	   (Docs: .markdown .lien): the shadcn theme drew them near-white. */
-	.reponse-md :global(a[href]) {
+	.reponse-md :global(a[href]:not(.hb-object)) {
 		color: var(--hb-accent) !important;
 		text-decoration-color: var(--hb-accent-line) !important;
 	}

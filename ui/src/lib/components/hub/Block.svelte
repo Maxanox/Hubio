@@ -133,6 +133,8 @@
 	function openDoc(e: Event) {
 		const target = e.target as Element | null;
 		if (target?.closest?.('a[href], button')) return;
+		// Selecting text in the doc doesn't open it.
+		if (e.type === 'click' && !(window.getSelection()?.isCollapsed ?? true)) return;
 		if (m) onopen(m);
 	}
 </script>
@@ -535,6 +537,11 @@
 		font-family: inherit;
 		color: inherit;
 		cursor: pointer;
+	}
+	.doc-md:focus-visible {
+		outline: none;
+		box-shadow: var(--hb-focus-ring);
+		border-radius: var(--hb-radius-sm);
 	}
 	.doc-md :global(.reponse-md) {
 		font-size: var(--hb-text-sm);

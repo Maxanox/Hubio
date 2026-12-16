@@ -165,9 +165,9 @@ pub struct Hub {
     #[serde(default)]
     pub grants: Vec<HubGrant>,
     /// The docs that carry this hub's tag (not members: the hub's Docs tab
-    /// shows them; a doc can be in several hubs). Saved as `docs` before
+    /// shows them; a doc can be in several hubs). Saved as `notes` before
     /// the rename.
-    #[serde(default, alias = "docs", skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, alias = "notes", skip_serializing_if = "Vec::is_empty")]
     pub docs: Vec<TaggedDoc>,
     /// La vue d'ensemble, rangée par l'utilisateur ou par un agent ;
     /// absente, l'interface propose un gabarit tiré des membres.
@@ -2647,13 +2647,16 @@ mod tests {
         let membre = |kind: &str, target: &str| json!({"kind": kind, "target": target, "added_ms": 1, "added_by": "user"});
         let hubs = json!({"hubs": {"a": {
             "id": "a", "name": "A", "created_ms": 1, "updated_ms": 1, "created_by": "user",
+            // Saved before notes became docs: kind "note", the old folder,
+            // and the tags under "notes".
             "members": [
-                membre("doc", "~/Documents/Maths/Riemann.md"),
-                membre("doc", "~/Documents/Docs/L.md"),
+                membre("note", "~/Documents/Maths/Riemann.md"),
+                membre("note", "~/Documents/Notes/L.md"),
             ],
+            "notes": [{"path": "~/Documents/Notes/C.md", "added_ms": 1, "added_by": "user"}],
             "blocks": [
-                {"kind": "member", "member": {"kind": "doc", "target": "~/Documents/Maths/Riemann.md"}},
-                {"kind": "member", "member": {"kind": "doc", "target": "~/Documents/Docs/L.md"}},
+                {"kind": "member", "member": {"kind": "note", "target": "~/Documents/Maths/Riemann.md"}},
+                {"kind": "member", "member": {"kind": "note", "target": "~/Documents/Notes/L.md"}},
             ],
         }}});
         std::fs::write(f.state.join(STATE_FILE), hubs.to_string()).unwrap();
@@ -2663,7 +2666,8 @@ mod tests {
         assert_eq!(hub["members"][1]["kind"], "app", "{hub}");
         assert_eq!(hub["members"][1]["target"], DOCS_APP, "{hub}");
         assert_eq!(hub["members"].as_array().unwrap().len(), 2, "{hub}");
-        assert_eq!(hub["docs"][0]["path"], "~/Documents/Docs/L.md", "{hub}");
+        let docs: Vec<&str> = hub["docs"].as_array().unwrap().iter().filter_map(|d| d["path"].as_str()).collect();
+        assert_eq!(docs, ["~/Documents/Docs/C.md", "~/Documents/Docs/L.md"], "{hub}");
         let blocks = hub["blocks"].as_array().unwrap();
         assert_eq!(blocks.len(), 2, "{hub}");
         assert_eq!(blocks[0]["member"]["kind"], "file", "{hub}");

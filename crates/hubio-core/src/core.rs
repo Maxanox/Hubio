@@ -516,7 +516,9 @@ impl Core {
     ) -> anyhow::Result<usize> {
         anyhow::ensure!(self.seq == 0, "the journal must be open before any task");
         // Notes became docs: old names and paths move first (once).
-        crate::docs_migration::migrate(dir.as_ref(), self.home_dir.as_deref());
+        // (hubiod runs it earlier, before loading components, with the
+        // user's component folders; here it is then already done.)
+        crate::docs_migration::migrate(dir.as_ref(), self.home_dir.as_deref(), &[]);
         self.load_components_state(dir.as_ref());
         self.load_hubs(dir.as_ref());
         self.load_recent(dir.as_ref());
@@ -543,6 +545,15 @@ impl Core {
                 continue;
             }
             self.events.entry(event.task).or_default().push(event);
+        }
+        // Threads of the agent before notes became docs (the journal keeps
+        // its old id): they belong to its new id.
+        let old_agent: ComponentId = crate::docs_migration::OLD_AGENT.parse()?;
+        let new_agent: ComponentId = crate::docs_migration::NEW_AGENT.parse()?;
+        for task in self.tasks.values_mut() {
+            if task.agent.as_ref() == Some(&old_agent) {
+                task.agent = Some(new_agent.clone());
+            }
         }
         self.sync_hub_grants();
         self.load_index(&state_dir, retention);
@@ -585,7 +596,7 @@ impl Core {
                 continue;
             }
             if let Err(e) = hubio_tools::doc::import(ctx, &path) {
-                eprintln!("hubiod: note {path} not imported: {e}");
+                eprintln!("hubiod: doc {path} not imported: {e}");
             }
         }
         // Après l'import (qui retrouve les docs déplacés) : ce dont le

@@ -6,7 +6,7 @@
 # les outils de fichiers dans ~/Documents/Docs. Le cœur vérifie chaque appel
 # contre cette liste et audite les écritures au nom de l'app.
 #
-# Le dossier est partagé avec les agents : l'agent « Docs de dossier »
+# Le dossier est partagé avec les agents : l'agent « Folder summaries »
 # (org.hubio.folder-summarizer) y écrit ses docs, qui apparaissent dans l'app.
 id = "org.hubio.docs"
 name = "Docs"

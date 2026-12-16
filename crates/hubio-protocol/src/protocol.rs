@@ -181,8 +181,8 @@ pub enum MemberKind {
     /// Un fichier ou un dossier sous `~` (`~/Documents/Lisbonne/vol.pdf`).
     File,
     /// A doc: a Markdown file of `~/Documents/Docs`, that the Docs app
-    /// opens. Hubs saved before the rename say `doc`.
-    #[serde(alias = "doc")]
+    /// opens. Hubs saved before the rename say `note`.
+    #[serde(alias = "note")]
     Doc,
     /// Une app (`org.hubio.docs`).
     App,
