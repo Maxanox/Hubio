@@ -477,13 +477,13 @@ impl Core {
             .then_some(root)
     }
 
-    /// Le titre d'un thread : sa demande de départ (écrite par Hubio ou
-    /// l'utilisateur), une donnée.
+    /// Le titre d'un thread : son titre court (écrit par Hubio, ou tiré de
+    /// la demande), une donnée.
     fn thread_title(&self, root: TaskId) -> Part {
         let text = self
             .tasks
             .get(&root)
-            .map(|t| t.description.as_str())
+            .map(|t| t.title.as_str())
             .unwrap_or_default();
         let part = d(text, 48);
         if part.text.is_empty() {

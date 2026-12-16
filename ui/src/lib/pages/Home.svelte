@@ -43,6 +43,7 @@
 	import Toggle from '#lib/components/home/Toggle.svelte';
 	import Widget from '#lib/components/widget/Widget.svelte';
 	import { enBriques } from '#lib/components/widget/widget.js';
+	import { threadTitle } from '#lib/thread-list.js';
 
 	// Page de base : montée une fois par le layout et gardée en mémoire
 	// (#lib/pages/base.ts). Cachée, elle ne sonde rien.
@@ -388,7 +389,7 @@
 						<li>
 							<button onclick={() => (ouvert = t.id)}>
 								<span class="puce attente"></span>
-								<span class="texte">{t.description}</span>
+								<span class="texte">{threadTitle(t)}</span>
 								<span class="nN attente">waiting for you</span>
 							</button>
 						</li>
@@ -398,7 +399,7 @@
 						<li>
 							<button onclick={() => (ouvert = t.id)}>
 								<span class="puce"></span>
-								<span class="texte">{t.description}</span>
+								<span class="texte">{threadTitle(t)}</span>
 								{#if a}<span class="nN"><b>{a[0]}</b>/{a[1]} steps</span>{:else}<span class="nN">working</span>{/if}
 							</button>
 						</li>

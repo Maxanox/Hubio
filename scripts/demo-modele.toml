@@ -207,7 +207,7 @@ when = ["joke", "blague"]
 text = "I'm handing this to the joke teller."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "user.joke-teller", "description": "Tell a joke"}'
+arguments = '{"agent": "user.joke-teller", "description": "Tell a joke", "title": "Tell a joke"}'
 
 [[reply]]
 for_tool = "task_delegate"
@@ -244,7 +244,7 @@ when = ["riemann"]
 text = "The hub is ready: I'm starting the General agent in it."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.general-agent", "description": "Write a revision sheet on the Riemann hypothesis, as a note", "hub": "maths-courses"}'
+arguments = '{"agent": "org.hubio.general-agent", "description": "Write a revision sheet on the Riemann hypothesis, as a note", "title": "Riemann hypothesis revision sheet", "hub": "maths-courses"}'
 
 [[reply]]
 for_tool = "task_delegate"
@@ -271,7 +271,7 @@ when = ["notebook", "carnet"]
 text = "The App builder can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.app-builder", "description": "Create a notebook app that writes to ~/Documents/Notes"}'
+arguments = '{"agent": "org.hubio.app-builder", "description": "Create a notebook app that writes to ~/Documents/Notes", "title": "Build a notebook app"}'
 
 [[reply]]
 for_tool = "task_delegate"
@@ -280,7 +280,7 @@ when = ["app", "dashboard", "widget", "tableau de bord"]
 text = "The App builder can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.app-builder", "description": "Create a dashboard app with the time, the battery, the network, my threads and my downloads"}'
+arguments = '{"agent": "org.hubio.app-builder", "description": "Create a dashboard app with the time, the battery, the network, my threads and my downloads", "title": "Build a dashboard app"}'
 
 [[reply]]
 for_tool = "task_delegate"
@@ -305,7 +305,7 @@ when = ["tidy", "sort", "download", "organi", "range ", "trie", "téléchargemen
 text = "The File sorter can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.file-sorter", "description": "Tidy up my downloads into Documents"}'
+arguments = '{"agent": "org.hubio.file-sorter", "description": "Tidy up my downloads into Documents", "title": "Tidy up my downloads"}'
 
 [[reply]]
 for_tool = "task_delegate"
@@ -331,7 +331,7 @@ when = ["note", "project", "summar", "projet", "résum"]
 text = "Folder notes can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.note-taker", "description": "Make a note that sums up the ~/Documents/Projects folder"}'
+arguments = '{"agent": "org.hubio.note-taker", "description": "Make a note that sums up the ~/Documents/Projects folder", "title": "Sum up my Projects folder"}'
 
 [[reply]]
 for_tool = "task_delegate"

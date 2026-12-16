@@ -37,6 +37,7 @@
 	import MoveRightIcon from '@lucide/svelte/icons/move-right';
 	import Maximize2Icon from '@lucide/svelte/icons/maximize-2';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { threadTitle } from '#lib/thread-list.js';
 
 	let {
 		block,
@@ -334,7 +335,7 @@
 					<li>
 						<button class="ligne cliquable" onclick={() => onthread(t.id)}>
 							<AppIcon id={t.agent ?? ''} kind="agent" size="xs" />
-							<span class="nom">{t.description}</span>
+							<span class="nom">{threadTitle(t)}</span>
 							<span class={['quand', enAttente(t) && 'chaud']}>{etat(t)}</span>
 						</button>
 					</li>

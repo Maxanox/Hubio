@@ -10,6 +10,7 @@
 	import { core, type AuditEntry, type Change, type PendingRequest, type Task } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { enCours, tours } from '#lib/threads.js';
+	import { threadTitle } from '#lib/thread-list.js';
 	import AppIcon from './AppIcon.svelte';
 	import Echange from '#lib/components/Echange.svelte';
 	import Demande from '#lib/components/Demande.svelte';
@@ -55,13 +56,24 @@
 	/** Le tour qui travaille encore (sinon le dernier) : c'est lui qu'on met en pause ou qu'on arrête. */
 	const dernier = $derived(enCours(fil) ?? racine);
 	const vivant = $derived(dernier.state === 'running' || dernier.state === 'suspended');
-	const titre = (id?: number) =>
-		session.tasks.find((t) => t.id === id)?.description ?? (id !== undefined ? `Thread #${id}` : '');
+	const titre = (id?: number) => {
+		const t = session.tasks.find((x) => x.id === id);
+		return t ? threadTitle(t) : id !== undefined ? `Thread #${id}` : '';
+	};
 	const nomAgent = $derived(agentName(racine.agent) ?? 'Agent');
 	/** Le chat : chaque tour du thread, comme un échange avec Hubio. */
 	const echanges = $derived(session.echangesDe(racine.id));
 	// Tant que le chat est ouvert, la session lit les fils de ses tours.
 	$effect(() => session.suivreThread(racine.id));
+	// Open is read: lists drop the thread's "new" dot, also for what arrives
+	// while it is open. Asked once per newest event.
+	let seenAsked = 0;
+	$effect(() => {
+		const newest = Math.max(...fil.map((t) => t.last));
+		if (newest <= seenAsked || (racine.seen ?? 0) >= newest) return;
+		seenAsked = newest;
+		core.markThreadSeen(racine.id).then(() => session.rafraichir(), () => {});
+	});
 
 	/** Ce que l'agent a fait (l'audit de ses tours), déplié à la demande. */
 	let activite: AuditEntry[] | null = $state(null);
@@ -210,7 +222,7 @@
 			<AppIcon id={racine.agent ?? ''} kind="agent" size="sm" />
 			<div class="min-w-0 flex-1">
 				<p class="origine">{agentName(racine.agent) ?? 'No agent'} · thread #{racine.id}</p>
-				<h2>{racine.description}</h2>
+				<h2 title={racine.description}>{threadTitle(racine)}</h2>
 			</div>
 			{#if !incruste}
 				<button class="fermer" onclick={onclose} aria-label="Close">

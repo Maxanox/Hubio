@@ -1500,7 +1500,7 @@ impl Core {
                 self.emit(
                     id,
                     "task_created",
-                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "hub": hub, "forwarded_from": forwarded_from}),
+                    json!({"description": blob_ref(&hash), "title": d.title, "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "hub": hub, "forwarded_from": forwarded_from}),
                 )
                 .map_err(|e| ToolError::Failed(e.to_string()))?;
                 if let Some(from) = forwarded_from {
@@ -2277,6 +2277,81 @@ mod tests {
                 .unwrap(),
         );
         assert!(!again.ok);
+    }
+
+    #[test]
+    fn a_thread_has_a_short_title_an_outcome_and_a_seen_mark() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let sorter = Peer::Agent("org.hubio.file-sorter".parse().unwrap());
+        let parent = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Range mes téléchargements", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let delegate = |core: &mut Core, op: &str, args: Value| {
+            let r = run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": parent, "op": op, "name": DELEGATE_TOOL, "arguments": args, "reason": "x"}}),
+            );
+            assert_eq!(r["status"], "done", "{r}");
+            let out: Value =
+                serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();
+            out["thread"].as_u64().unwrap()
+        };
+        // The orchestrator's title, on one line.
+        let titled = delegate(
+            &mut core,
+            "a",
+            json!({"agent": "org.hubio.file-sorter", "description": "Range les PDF de ~/Downloads dans ~/Documents/PDF, puis dis-moi combien.", "title": "  Ranger les\n PDF  "}),
+        );
+        assert_eq!(core.task(titled).unwrap().title, "Ranger les PDF");
+        // None given: cut from the request.
+        let cut = delegate(
+            &mut core,
+            "b",
+            json!({"agent": "org.hubio.file-sorter", "description": "Chercher des Airbnb ou grands logements pour 34 personnes à Valence (Espagne) et résumer les options"}),
+        );
+        assert_eq!(
+            core.task(cut).unwrap().title,
+            "Chercher des Airbnb ou grands logements…"
+        );
+        assert!(core.task(cut).unwrap().description.contains("34 personnes"));
+
+        // The outcome: the first line of the summary, without Markdown.
+        run(
+            &mut core,
+            &sorter,
+            json!({"method": "complete_task", "params": {"task": titled, "summary": "## Fait\n\n**12 PDF** rangés dans ~/Documents/PDF.\n- a.pdf"}}),
+        );
+        assert_eq!(core.task(titled).unwrap().outcome.as_deref(), Some("Fait"));
+
+        // Seen: one event, then none while nothing changes; the age stays.
+        let age = core.task(titled).unwrap().last_ts_ms();
+        let seen = |core: &mut Core| {
+            run(
+                core,
+                &Peer::User,
+                json!({"method": "mark_thread_seen", "params": {"thread": titled}}),
+            )["seen"]
+                .as_u64()
+        };
+        let first = seen(&mut core).expect("marked seen");
+        assert_eq!(seen(&mut core), Some(first));
+        let t = core.task(titled).unwrap();
+        assert_eq!(t.last, first);
+        assert_eq!(t.last_ts_ms(), age);
+        // An agent can't mark a thread as seen.
+        let r = core.handle_as(
+            &sorter,
+            serde_json::from_value(json!({"method": "mark_thread_seen", "params": {"thread": titled}}))
+                .unwrap(),
+        );
+        assert!(!r.ok);
     }
 
     #[test]

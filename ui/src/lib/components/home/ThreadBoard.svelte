@@ -9,6 +9,7 @@
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { ink } from '#lib/palette.js';
+	import { threadTitle } from '#lib/thread-list.js';
 
 	let {
 		threads,
@@ -92,7 +93,7 @@
 						<button class="corps" onclick={() => onopen(t.id)} title="Open the thread's log">
 							<AppIcon id={t.agent ?? ''} kind="agent" size="sm" />
 							<span class="flex min-w-0 flex-1 flex-col text-left">
-								<span class="description">{t.description}</span>
+								<span class="description" title={t.description}>{threadTitle(t)}</span>
 								<span class="meta">
 									<span class="truncate">{agentName(t.agent) ?? 'no agent'}</span>
 									<span class="sep">·</span>

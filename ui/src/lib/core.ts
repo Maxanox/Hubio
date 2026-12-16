@@ -35,7 +35,17 @@ export type Resolution = "deny" | "once" | "for_task" | "for_hub" | "always";
 
 export interface Task {
   id: number;
+  /** The full request, as it was written. */
   description: string;
+  /** A short title for thread lists (3 to 6 words), written by Hubio when it
+   *  delegates, otherwise cut from the request. Absent from an older core. */
+  title?: string;
+  /** One line on how it ended: the start of its summary, or why it failed. */
+  outcome?: string;
+  /** The journal event that marked the thread as seen (mark_thread_seen). */
+  seen?: number;
+  /** Time of its last event (ms since the epoch): its age in lists. */
+  updated_ms?: number;
   budget: number;
   used: number;
   state: TaskState;
@@ -82,6 +92,8 @@ export interface Task {
   purpose?: string;
   /** Côté interface seulement (#lib/threads.js) : le dernier tour d'un thread replié, celui qui attend. */
   tour?: number;
+  /** Interface only (#lib/threads.js): the newest event of all its turns. */
+  newest?: number;
   /** Le premier chemin non fiable touché. */
   untrusted_from?: string;
   /** Le plan approuvé en vigueur. */
@@ -883,6 +895,8 @@ export const core = {
   /** Écrire dans un thread : le même agent reprend le travail avec ce message (une suite du thread). */
   writeToThread: (thread: number, text: string) =>
     call<Task>("write_to_thread", { thread, text }),
+  /** The user has read a thread: lists stop showing its "new" dot. */
+  markThreadSeen: (thread: number) => call<Task>("mark_thread_seen", { thread }),
   /** Efface une conversation avec Hubio (« /clear ») : celle de l'accueil, ou celle d'un hub. */
   clearConversation: (hub?: string) =>
     call<{ before: number }>("clear_conversation", hub ? { hub } : {}),
