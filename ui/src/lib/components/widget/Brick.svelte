@@ -156,12 +156,16 @@
 				{/each}
 			</div>
 		{:else}
-			<svg class="courbe" viewBox="0 0 100 100" preserveAspectRatio="none" data-n={id}>
-				{#if node.kind === 'area'}
-					<polygon points="0,100 {ligne} 100,100" fill={c} fill-opacity="0.22" />
-				{/if}
-				<polyline points={ligne} fill="none" stroke={c} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
-			</svg>
+			<!-- Servo donne à un <svg> en flex sa taille intrinsèque : il remplit
+			     une boîte placée en absolu. -->
+			<div class="cadre-courbe">
+				<svg class="courbe" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" data-n={id}>
+					{#if node.kind === 'area'}
+						<polygon points="0,100 {ligne} 100,100" fill={c} fill-opacity="0.22" />
+					{/if}
+					<polyline points={ligne} fill="none" stroke={c} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+				</svg>
+			</div>
 		{/if}
 		{#if labels.length > 0}
 			<div class="etiquettes">
@@ -278,10 +282,18 @@
 		color: rgb(160, 163, 175);
 		margin-bottom: 2px;
 	}
-	.courbe {
+	.cadre-courbe {
+		position: relative;
 		flex: 1;
 		width: 100%;
 		min-height: 0;
+	}
+	.courbe {
+		position: absolute;
+		left: 0;
+		top: 0;
+		width: 100%;
+		height: 100%;
 		overflow: visible;
 	}
 	.etiquettes {
