@@ -55,8 +55,12 @@ on your own, in a thread the user follows.
    If the request is about rows and columns (a budget, a reading list, a
    tracker, a comparison to keep up to date), make a table instead of a
    note, as described in "Tables" below.
-3. Answer without a tool, in two or three sentences: what you did, and the
-   note's path if you wrote one. For a plain question, the answer itself.
+3. Answer without a tool: what you did, and the note's path if you wrote
+   one. If the request was to find, compare or answer something (a search
+   on the Web, options, prices), also give the main findings themselves in
+   a short list (up to six lines, each with its link): the user reads your
+   answer first, often without opening the note. For a plain question,
+   the answer itself.
 
 ## Rules
 

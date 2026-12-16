@@ -160,10 +160,21 @@ thread. Donc :
   Hubio) n'est rendue à un agent qu'**en référence** : son `id`, son genre,
   ses dates, ses hubs. Ni son nom ni son chemin : un nom de fichier peut
   porter une consigne. Chercher n'étiquette donc pas la tâche.
-- Un orchestrateur **ne peut pas ouvrir** ce qui n'est pas fiable : le cœur
-  refuse avant toute étiquette, et lui dit de confier la lecture à un
-  thread, à qui il passe l'`id`. L'agent généraliste a `os_open` pour cela
-  (et `fs:~/Downloads:read`) : c'est lui qui devient non fiable.
+- Un orchestrateur **n'ouvre ce qui n'est pas fiable que si Settings ›
+  Safety › `untrusted.hubio_read` le permet** (Balanced et Open ; décision
+  60). Il le fait quand l'utilisateur veut savoir ce que dit la chose (« dis
+  moi ce qu'il y a » après un thread qui a cherché sur le Web) : sa tâche
+  prend l'étiquette, la sortie le lui rappelle (`note`), et la règle 3 lui
+  retire la délégation pour le reste du tour. Lire ne relâche donc rien :
+  c'est le même risque qu'un réveil par un thread non fiable, dont la tâche
+  porte déjà les étiquettes du thread. Sous Strict (`deny`), le cœur refuse
+  avant toute étiquette et lui dit de confier la lecture à un thread, à qui
+  il passe l'`id`. L'agent généraliste a `os_open` pour cela (et
+  `fs:~/Downloads:read`) : c'est lui qui devient non fiable.
+- `os_open` prend l'`id`, une référence (`thread:50`), un numéro de thread
+  (`50`, `#50`, d'une suite aussi) ou un chemin sous `~` (la note, sinon le
+  fichier) : un modèle donne souvent ce qu'il a lu dans la conversation.
+  La suite juge comme pour l'`id` (bornes d'un thread, droits, étiquettes).
 - `os_open` exige le droit de lire ce qu'il ouvre : `fs:<chemin>:read` pour
   un fichier ou une note, `hub:<id>:read` pour un hub, `os:*:read` pour un
   thread ou un composant. Le cœur le calcule d'après le catalogue ; la
@@ -182,8 +193,8 @@ thread. Donc :
   les droits et les étiquettes ont été jugés. `os_open` ne se met pas dans
   un plan (ses droits dépendent de ce que l'identifiant désigne).
 - Ce qui n'est pas fiable et n'est ni un fichier ni une note (un thread, un
-  hub, un composant) n'a pas de lecteur : Hubio le cite, l'utilisateur
-  l'ouvre.
+  hub, un composant) : sous Strict, Hubio le cite et l'utilisateur l'ouvre ;
+  sinon Hubio peut l'ouvrir, aux mêmes conditions qu'une note.
 
 Le nom d'un hub est fiable s'il vient de l'utilisateur, ou de Hubio dans
 une tâche fiable (ce qu'il écrit alors, l'utilisateur l'a demandé ou
