@@ -921,8 +921,9 @@ impl Bridge {
                 };
                 let hub = query_param(query, "hub").filter(|h| !h.is_empty());
                 // The page's id in the core's list (web_pages), if it has one.
-                let page = query_param(query, "page")
-                    .filter(|p| !p.is_empty() && p.len() <= 32 && p.chars().all(|c| c.is_ascii_alphanumeric()));
+                let page = query_param(query, "page").filter(|p| {
+                    !p.is_empty() && p.len() <= 32 && p.chars().all(|c| c.is_ascii_alphanumeric())
+                });
                 match views.open_page(&url, hub.as_deref(), page.as_deref()) {
                     Some(view) => {
                         shell_to_front();

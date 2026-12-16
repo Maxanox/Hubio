@@ -144,7 +144,10 @@ impl WebPages {
 
 fn check_text(what: &str, text: &str, max: usize) -> anyhow::Result<()> {
     anyhow::ensure!(text.chars().count() <= max, "{what} is too long");
-    anyhow::ensure!(!text.chars().any(char::is_control), "{what} has control characters");
+    anyhow::ensure!(
+        !text.chars().any(char::is_control),
+        "{what} has control characters"
+    );
     Ok(())
 }
 
@@ -197,9 +200,20 @@ impl Core {
             self.save_web_pages()?;
         }
         let of_hub = |p: &&WebPageRecord| hub.is_none_or(|h| p.hub == h);
-        let open: Vec<Value> = self.web_pages.open.iter().filter(of_hub).map(page_json).collect();
-        let closed: Vec<Value> =
-            self.web_pages.closed.iter().filter(of_hub).map(page_json).collect();
+        let open: Vec<Value> = self
+            .web_pages
+            .open
+            .iter()
+            .filter(of_hub)
+            .map(page_json)
+            .collect();
+        let closed: Vec<Value> = self
+            .web_pages
+            .closed
+            .iter()
+            .filter(of_hub)
+            .map(page_json)
+            .collect();
         Ok(json!({"prefs": self.web_pages.prefs, "open": open, "closed": closed}))
     }
 
@@ -363,8 +377,8 @@ impl Core {
 mod tests {
     use super::*;
     use crate::audit::AuditLog;
-    use crate::policy::Policy;
     use crate::identity::Peer;
+    use crate::policy::Policy;
     use crate::protocol::{Request, Response};
 
     fn call(core: &mut Core, json: Value) -> Response {
@@ -380,7 +394,10 @@ mod tests {
 
     fn core_with_hub() -> (Core, String) {
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
-        let hub = ok(&mut core, json!({"method": "create_hub", "params": {"name": "Lisbon trip"}}));
+        let hub = ok(
+            &mut core,
+            json!({"method": "create_hub", "params": {"name": "Lisbon trip"}}),
+        );
         (core, hub["id"].as_str().unwrap().to_owned())
     }
 
@@ -400,17 +417,35 @@ mod tests {
         );
         let sites = ok(&mut core, json!({"method": "web_kept_sites"}));
         assert_eq!(sites, json!(["example.com", "lisboacard.org"]));
-        let list = ok(&mut core, json!({"method": "web_pages", "params": {"hub": hub}}));
+        let list = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": hub}}),
+        );
         assert_eq!(list["open"][0]["title"], "Prices");
         assert_eq!(list["open"][0]["kept"], true);
         // Closing moves it to the closed pages; its sites are no longer kept.
-        ok(&mut core, json!({"method": "web_page_close", "params": {"id": id}}));
-        assert_eq!(ok(&mut core, json!({"method": "web_kept_sites"})), json!([]));
-        let list = ok(&mut core, json!({"method": "web_pages", "params": {"hub": hub}}));
+        ok(
+            &mut core,
+            json!({"method": "web_page_close", "params": {"id": id}}),
+        );
+        assert_eq!(
+            ok(&mut core, json!({"method": "web_kept_sites"})),
+            json!([])
+        );
+        let list = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": hub}}),
+        );
         assert_eq!(list["open"], json!([]));
         assert_eq!(list["closed"][0]["id"], id);
-        ok(&mut core, json!({"method": "web_page_reopen", "params": {"id": id}}));
-        let list = ok(&mut core, json!({"method": "web_pages", "params": {"hub": hub}}));
+        ok(
+            &mut core,
+            json!({"method": "web_page_reopen", "params": {"id": id}}),
+        );
+        let list = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": hub}}),
+        );
         assert_eq!(list["open"][0]["id"], id);
         assert_eq!(list["closed"], json!([]));
     }
@@ -418,8 +453,16 @@ mod tests {
     #[test]
     fn only_https_pages_of_existing_hubs() {
         let (mut core, hub) = core_with_hub();
-        for url in ["http://example.com/", "hubio://app/x", "https://192.168.1.1/", "javascript:alert(1)"] {
-            let r = call(&mut core, json!({"method": "web_page_save", "params": {"hub": hub, "url": url}}));
+        for url in [
+            "http://example.com/",
+            "hubio://app/x",
+            "https://192.168.1.1/",
+            "javascript:alert(1)",
+        ] {
+            let r = call(
+                &mut core,
+                json!({"method": "web_page_save", "params": {"hub": hub, "url": url}}),
+            );
             assert!(!r.ok, "{url} accepted");
         }
         let r = call(
@@ -428,15 +471,25 @@ mod tests {
         );
         assert!(!r.ok);
         // A page without a hub (Home's Web tab).
-        ok(&mut core, json!({"method": "web_page_save", "params": {"url": "https://example.com/"}}));
-        let list = ok(&mut core, json!({"method": "web_pages", "params": {"hub": ""}}));
+        ok(
+            &mut core,
+            json!({"method": "web_page_save", "params": {"url": "https://example.com/"}}),
+        );
+        let list = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": ""}}),
+        );
         assert_eq!(list["open"].as_array().unwrap().len(), 1);
     }
 
     #[test]
     fn open_pages_are_archived_after_the_delay_kept_ones_stay() {
         let mut pages = WebPages::default();
-        for (id, kept, used) in [("p1", false, 0), ("p2", true, 0), ("p3", false, 11 * 3_600_000)] {
+        for (id, kept, used) in [
+            ("p1", false, 0),
+            ("p2", true, 0),
+            ("p3", false, 11 * 3_600_000),
+        ] {
             pages.open.push(WebPageRecord {
                 id: id.into(),
                 hub: "h".into(),
@@ -468,10 +521,25 @@ mod tests {
             &mut core,
             json!({"method": "set_web_page_settings", "params": {"archive_after_hours": 24, "keep_signed_in": false}}),
         );
-        assert_eq!(prefs, json!({"archive_after_hours": 24, "keep_signed_in": false}));
-        assert!(!call(&mut core, json!({"method": "set_web_page_settings", "params": {"archive_after_hours": 10000}})).ok);
-        ok(&mut core, json!({"method": "web_page_save", "params": {"hub": hub, "url": "https://example.com/"}}));
-        ok(&mut core, json!({"method": "delete_hub", "params": {"id": hub}}));
+        assert_eq!(
+            prefs,
+            json!({"archive_after_hours": 24, "keep_signed_in": false})
+        );
+        assert!(
+            !call(
+                &mut core,
+                json!({"method": "set_web_page_settings", "params": {"archive_after_hours": 10000}})
+            )
+            .ok
+        );
+        ok(
+            &mut core,
+            json!({"method": "web_page_save", "params": {"hub": hub, "url": "https://example.com/"}}),
+        );
+        ok(
+            &mut core,
+            json!({"method": "delete_hub", "params": {"id": hub}}),
+        );
         let list = ok(&mut core, json!({"method": "web_pages", "params": {}}));
         assert_eq!(list["open"], json!([]));
     }

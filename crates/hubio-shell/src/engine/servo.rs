@@ -57,7 +57,9 @@ use winit::window::{Window, WindowId};
 use super::UiEngine;
 use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
 use crate::bridge::Bridge;
-use crate::session::{FloatFrame, ViewCommand, Views, Visit, VisitNav, WebPage, sites_not_kept, sites_to_forget};
+use crate::session::{
+    FloatFrame, ViewCommand, Views, Visit, VisitNav, WebPage, sites_not_kept, sites_to_forget,
+};
 
 pub struct ServoEngine;
 

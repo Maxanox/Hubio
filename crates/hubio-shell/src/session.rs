@@ -1656,9 +1656,15 @@ mod tests {
 
     #[test]
     fn at_start_only_sites_nothing_keeps_are_forgotten() {
-        let stored: Vec<String> = ["mail.google.com", "google.com", "tracker.net", "ui", "www.youtube.com"]
-            .map(String::from)
-            .to_vec();
+        let stored: Vec<String> = [
+            "mail.google.com",
+            "google.com",
+            "tracker.net",
+            "ui",
+            "www.youtube.com",
+        ]
+        .map(String::from)
+        .to_vec();
         let kept = ["google.com".to_owned(), "youtube.com".to_owned()];
         assert_eq!(sites_not_kept(&stored, &kept), ["tracker.net"]);
         assert_eq!(sites_not_kept(&stored, &[]).len(), 4);
@@ -1667,8 +1673,14 @@ mod tests {
     #[test]
     fn web_pages_of_a_hub_are_views_forgotten_on_close() {
         let views = Views::new();
-        assert_eq!(views.open_page("http://example.com/", Some("lisbon"), None), None);
-        assert_eq!(views.open_page("hubio://app/x/", Some("lisbon"), None), None);
+        assert_eq!(
+            views.open_page("http://example.com/", Some("lisbon"), None),
+            None
+        );
+        assert_eq!(
+            views.open_page("hubio://app/x/", Some("lisbon"), None),
+            None
+        );
         let a = views
             .open_page("https://www.lisboacard.org/", Some("lisbon"), Some("p1"))
             .unwrap();
