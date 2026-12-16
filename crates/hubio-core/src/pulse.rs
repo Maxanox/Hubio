@@ -1022,7 +1022,6 @@ impl Core {
                 "icon": "ask",
                 "tone": "warn",
                 "parts": parts,
-                "since_ms": now,
                 "open": details,
                 "actions": actions,
             }));
@@ -1058,7 +1057,6 @@ impl Core {
                     "icon": "ask",
                     "tone": "warn",
                     "parts": parts,
-                    "since_ms": now,
                     "open": open.clone(),
                     "actions": [open],
                 }));
@@ -1131,6 +1129,9 @@ impl Core {
             }));
         }
         // L'arbitre : la classe (ordre des réglages), puis le plus récent.
+        // Les questions n'ont pas d'heure (rien ne la garde) : la plus
+        // ancienne d'abord, dans l'ordre des demandes, et la vue ne change
+        // pas d'un sondage à l'autre.
         live.sort_by(|a, b| {
             let r = |v: &Value| v["rank"].as_u64().unwrap_or(9);
             let s = |v: &Value| v["since_ms"].as_u64().unwrap_or(0);

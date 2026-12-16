@@ -16,6 +16,7 @@
 	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
 	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
 	import { fenetres } from '#lib/flottantes.svelte.js';
+	import { pulse } from '#lib/pulse.svelte.js';
 	import '../app.css';
 
 	let { children }: LayoutProps = $props();
@@ -74,10 +75,12 @@
 		// apps qui flottent.
 		const sessionFinie = session.suivre();
 		const fenetresFinies = fenetres.suivre();
+		const pulseFini = pulse.suivre();
 		window.addEventListener('click', lienReglages, true);
 		return () => {
 			sessionFinie();
 			fenetresFinies();
+			pulseFini();
 			window.removeEventListener('click', lienReglages, true);
 		};
 	});

@@ -26,6 +26,8 @@
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 	import ShortcutSettings from './ShortcutSettings.svelte';
+	import PulseSettings from './PulseSettings.svelte';
+	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import { touche } from '#lib/raccourcis.svelte.js';
 	import { reduireMouvement } from '#lib/mouvement.js';
 	import SafetySettings from '#lib/components/SafetySettings.svelte';
@@ -53,6 +55,7 @@
 		['audit', 'Audit log', ScrollTextIcon],
 		['confidentialite', 'Privacy', LockIcon],
 		['interface', 'Interface', SparklesIcon],
+		['pulse', 'Pulse', ActivityIcon],
 		['raccourcis', 'Shortcuts', KeyboardIcon],
 		['apropos', 'About', InfoIcon]
 	] as const;
@@ -980,6 +983,15 @@
 							</span>
 						</button>
 					</section>
+				{:else if section === 'pulse'}
+					<header>
+						<h1 class="hb-title">Pulse</h1>
+						<p class="hb-text">
+							The live centre of the top bar: what Hubio and the threads just did, what needs you,
+							and what is playing or running. Point at it to open it.
+						</p>
+					</header>
+					<PulseSettings />
 				{:else if section === 'raccourcis'}
 					<header>
 						<h1 class="hb-title">Shortcuts</h1>

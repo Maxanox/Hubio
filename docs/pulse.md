@@ -100,6 +100,28 @@ await pulse.clear();
 - L'activité s'éteint quand l'app se ferme, une minute après `ends_at`,
   ou après 6 h sans nouvelles.
 
+## Dans la barre
+
+- Fichiers : `ui/src/lib/pulse.svelte.ts` (état, file, résumé, épingle),
+  `ui/src/lib/components/pulse/Pulse.svelte` (pastille, pile, vue ouverte),
+  `PulseIcone.svelte` ; réglages dans
+  `ui/src/lib/components/settings/PulseSettings.svelte`.
+- Mouvement (principes de l'« OS vivant ») : l'ancien contenu sort en
+  160 ms, la pastille change de largeur (dépassement seulement en
+  grandissant), le nouveau entre échelonné. Transitions CSS et `@keyframes`
+  de la page seulement : Servo n'a ni WAAPI ni `backdrop-filter`.
+- Une question garde la barre (anneau ambre) jusqu'à la réponse ; Allow
+  n'y est offert que si la ligne dit tout l'effet, sinon Details.
+- La pile : ce qui est en cours sans être montré, à droite de la pastille
+  (100/55/28 %, puis « +N ») ; elle s'éventaille au survol, un clic met
+  l'activité au centre et ce choix tient jusqu'à sa fin.
+- Dépliage : 600 ms de repos hors bouton (un trait se remplit) ou un clic ;
+  250 ms de grâce en sortant ; Échap ferme. La vue ouverte : questions,
+  threads au travail, activités, « Earlier » (5 derniers, avec Undo),
+  recherche, bouton Calm. Répondre dans la vue ne la ferme pas.
+- L'horloge est passée à droite de la barre ; « Ask Hubio » est un bouton
+  icône (la recherche du repos ouvre aussi Hubio).
+
 ## Les méthodes
 
 - `pulse_view {open_apps?, battery?, charging?}` → `{seq, now_ms, live,

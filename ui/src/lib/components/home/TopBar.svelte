@@ -17,7 +17,7 @@
 	import HubioMark from './HubioMark.svelte';
 	import { session } from '#lib/session.svelte.js';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
-	import SearchIcon from '@lucide/svelte/icons/search';
+	import Pulse from '../pulse/Pulse.svelte';
 	import Compteur from '../Compteur.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
@@ -121,18 +121,14 @@
 		{/if}
 	</div>
 
-	<div class="horloge">
-		<span>{date}</span>
-		<span class="heure">{heure}</span>
-	</div>
+	<!-- Pulse : la recherche au repos, ce qui se passe quand il se passe
+	     quelque chose (docs/pulse.md). -->
+	<Pulse />
 
 	<div class="flex items-center justify-end gap-0.5">
-		<button class="pastille" onclick={() => session.ouvrirModal('search')} title="Search hubs, apps and notes ({touche('search', '+')})">
-			<SearchIcon class="size-3.5" color={ink.muted} />
-		</button>
-		<button class="pastille demander" onclick={() => session.ouvrirModal('chat')} title="Chat with Hubio">
+		<!-- Le centre (Pulse) dit déjà « Search or ask Hubio » : ici, l'icône seule. -->
+		<button class="pastille" onclick={() => session.ouvrirModal('chat')} title="Chat with Hubio ({touche('chat', '+')})">
 			<SparklesIcon class="size-3.5" color={ink.muted} />
-			Ask Hubio {#if touche('chat')}<span class="hb-kbd">{touche('chat')}</span>{/if}
 		</button>
 		<a href={resolve('/components')} class="pastille" title="Components: apps, agents and services">
 			<BlocksIcon class="size-3.5" color={ink.muted} />
@@ -156,6 +152,10 @@
 				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
 		</a>
+		<span class="horloge">
+			<span>{date}</span>
+			<span class="heure">{heure}</span>
+		</span>
 		<a href={resolve('/settings')} class="pastille" title="Settings ({touche('settings', '+')})">
 			<SettingsIcon class="size-3.5" color={ink.muted} />
 		</a>
@@ -271,7 +271,9 @@
 	}
 	.horloge {
 		display: flex;
+		white-space: nowrap;
 		gap: 0.5rem;
+		margin: 0 0.375rem 0 0.25rem;
 		font-variant-numeric: tabular-nums;
 	}
 	.heure {
@@ -292,14 +294,8 @@
 			background-color var(--hb-motion-1) var(--hb-ease-out),
 			color var(--hb-motion-1) var(--hb-ease-out);
 	}
-	.pastille.demander {
-		margin-right: 0.375rem;
-		border: 1px solid var(--hb-line);
-		font-size: var(--hb-text-xs);
-		cursor: pointer;
-	}
 	a.pastille:hover,
-	.pastille.demander:hover {
+	button.pastille:hover {
 		background: var(--hb-surface-hover);
 		color: var(--hb-text);
 	}
