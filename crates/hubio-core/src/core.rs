@@ -1550,6 +1550,8 @@ impl Core {
                 profile,
                 lift_red,
                 overrides,
+                rules,
+                labels,
                 confirm_red,
             } => {
                 let change = crate::safety::Change {
@@ -1557,9 +1559,11 @@ impl Core {
                     lift_red,
                     overrides,
                 };
+                let exceptions = crate::settings::ExceptionsChange::parse(rules, labels)?;
                 return Ok(Step::Reply(self.set_safety(
                     Self::actor(peer),
                     &change,
+                    &exceptions,
                     confirm_red,
                 )?));
             }
@@ -1652,6 +1656,10 @@ impl Core {
                         RequestState::Pending { reason, .. } => {
                             let mut v = serde_json::to_value(p).unwrap_or_default();
                             v["why"] = json!(reason);
+                            // Les choix larges (« Always », « in this hub »)
+                            // n'existent pas sur une carte posée par une
+                            // étiquette.
+                            v["label_card"] = json!(self.label_card(p));
                             Some(v)
                         }
                         _ => None,
@@ -2211,6 +2219,112 @@ impl Core {
         Ok(())
     }
 
+    /// Une carte posée par une étiquette : une des capabilities, permise
+    /// sans étiquette, serait durcie par les étiquettes que la tâche avait
+    /// au moment de la demande (réglages de Settings › Safety actuels).
+    pub(crate) fn label_card(&self, pending: &PendingRequest) -> bool {
+        if pending.labels.is_empty() {
+            return false;
+        }
+        // `web_read` d'une tâche non fiable : la carte vient de l'adresse
+        // composée par l'agent, jugée comme un envoi (voir
+        // `harden_web_link`).
+        if pending.labels.untrusted && pending.tool.as_deref() == Some(hubio_tools::web::READ_TOOL)
+        {
+            return true;
+        }
+        let allow = Verdict {
+            decision: Decision::Allow,
+            reason: String::new(),
+        };
+        pending
+            .capabilities
+            .iter()
+            .chain([&pending.capability])
+            .any(|c| {
+                labels::harden(pending.labels, None, c, allow.clone(), &self.policy.safety).decision
+                    != Decision::Allow
+            })
+    }
+
+    /// Ranger dans un hub pour un autre agent que Hubio : redemandé à
+    /// chaque fois (voir [`Core::evaluate_unlabeled`]).
+    fn files_in_hub(
+        &self,
+        component: &ComponentId,
+        caps: &[Capability],
+        first: &Capability,
+    ) -> bool {
+        component.as_str() != crate::components::NATIVE_AGENT
+            && caps
+                .iter()
+                .chain([first])
+                .any(|c| c.kind() == "hub" && c.action() == "update")
+    }
+
+    /// Les exceptions que « Always » ajoute : une par capability exacte qui
+    /// demandait l'accord (celles déjà permises n'en ont pas besoin).
+    fn always_rules(&self, pending: &PendingRequest) -> Vec<crate::policy::Rule> {
+        let caps: Vec<&Capability> = if pending.capabilities.is_empty() {
+            vec![&pending.capability]
+        } else {
+            pending.capabilities.iter().collect()
+        };
+        let manifest = self.components.get(&pending.component);
+        caps.into_iter()
+            .filter(|c| {
+                manifest.is_none_or(|m| self.policy.evaluate(m, c).decision == Decision::Ask)
+            })
+            .map(|c| crate::policy::Rule {
+                capability: c.clone(),
+                decision: Decision::Allow,
+                agent: Some(pending.component.to_string()),
+            })
+            .collect()
+    }
+
+    /// « Always » doit vraiment permettre la prochaine fois : rien ne
+    /// change sinon (règle plus stricte de `policy.toml`, exception déjà là
+    /// avec une autre réponse, rien qui demandait), et le cœur le dit.
+    fn check_always(&self, pending: &PendingRequest) -> anyhow::Result<()> {
+        let rules = self.always_rules(pending);
+        anyhow::ensure!(
+            !rules.is_empty(),
+            "nothing here is asked by your settings: choose “once”"
+        );
+        for r in &rules {
+            if let Some(other) = self
+                .policy
+                .exceptions
+                .rules
+                .iter()
+                .find(|x| x.capability == r.capability && x.agent == r.agent)
+            {
+                anyhow::bail!(
+                    "an exception already answers “{}” for {}: change it in Settings › Safety",
+                    serde_json::to_value(other.decision)?
+                        .as_str()
+                        .unwrap_or_default(),
+                    r.capability
+                );
+            }
+        }
+        let mut policy = self.policy.clone();
+        policy.exceptions.rules.extend(rules.iter().cloned());
+        if let Some(manifest) = self.components.get(&pending.component) {
+            for r in &rules {
+                let v = policy.evaluate(manifest, &r.capability);
+                anyhow::ensure!(
+                    v.decision == Decision::Allow,
+                    "“Always” would change nothing for {} ({}): choose “once”",
+                    r.capability,
+                    v.reason
+                );
+            }
+        }
+        Ok(())
+    }
+
     fn resolve(
         &mut self,
         actor: String,
@@ -2228,6 +2342,59 @@ impl Core {
         );
         let task = self.task(pending.task)?;
         let hub = task.hub.clone();
+        if matches!(decision, Resolution::ForHub | Resolution::Always) {
+            // Une carte posée par une étiquette (contenu non fiable, tâche
+            // privée qui sort) : l'accord vaut pour cette tâche au plus. Les
+            // étiquettes s'appliquent après les accords larges : « Always »
+            // ou « in this hub » laisseraient croire que la prochaine fois
+            // passe, ou rendraient silencieuse une tâche sans étiquette.
+            anyhow::ensure!(
+                !self.label_card(&pending),
+                "this approval was asked because of the task's labels: choose “once” or “for this task”"
+            );
+        }
+        if decision == Resolution::Always {
+            anyhow::ensure!(
+                pending.tool.as_deref() != Some(hubio_tools::plan::PLAN_TOOL),
+                "a plan is approved for the task, not always"
+            );
+            anyhow::ensure!(
+                !pending
+                    .capabilities
+                    .iter()
+                    .chain([&pending.capability])
+                    .any(|c| is_attach(c) || c.kind() == "memory"),
+                "this approval is given each time"
+            );
+            anyhow::ensure!(
+                pending.capability.to_string() != CLOUD_PRIVATE,
+                "sending a private task to the cloud is approved for that task only"
+            );
+            anyhow::ensure!(
+                !self.files_in_hub(
+                    &pending.component,
+                    &pending.capabilities,
+                    &pending.capability
+                ),
+                "filing into a hub is approved each time for this agent"
+            );
+            // L'agent choisit la portée d'une demande directe : « Always »
+            // seulement pour l'appel d'un outil, et jamais pour une portée
+            // ou une action ouverte (`*`).
+            anyhow::ensure!(
+                pending.tool.is_some(),
+                "“Always” is only for an action of a tool: choose “once” or “for this task”"
+            );
+            anyhow::ensure!(
+                !pending
+                    .capabilities
+                    .iter()
+                    .chain([&pending.capability])
+                    .any(|c| c.scope().contains('*') || c.action() == "*"),
+                "this request is too broad for “Always”"
+            );
+            self.check_always(&pending)?;
+        }
         if decision == Resolution::ForHub {
             let Some(c) = &hub else {
                 anyhow::bail!("task {} is in no hub: choose “for this task”", pending.task);
@@ -2284,6 +2451,9 @@ impl Core {
                 request,
                 reason: if decision == Resolution::ForTask {
                     "approved by the user for the whole task".into()
+                } else if decision == Resolution::Always {
+                    "approved by the user, always for this agent (Settings › Safety › Exceptions)"
+                        .into()
                 } else if decision == Resolution::ForHub {
                     let id = hub.as_deref().unwrap_or_default();
                     format!(
@@ -2303,6 +2473,14 @@ impl Core {
         }
         // L'accord du hub d'abord : s'il ne peut pas s'enregistrer, la
         // demande reste en attente.
+        // « Always » : une exception pour cet agent et chaque capability
+        // exacte qui demandait. Enregistrée avant la réponse : si elle
+        // échoue, la demande reste en attente.
+        let mut always_added = Vec::new();
+        if decision == Resolution::Always && matches!(new_state, RequestState::Allowed { .. }) {
+            let rules = self.always_rules(&pending);
+            always_added = self.add_exceptions(&actor, rules, request)?;
+        }
         if decision == Resolution::ForHub
             && matches!(new_state, RequestState::Allowed { .. })
             && let Some(c) = &hub
@@ -2331,6 +2509,7 @@ impl Core {
             {
                 self.drop_request_grants(c, request);
             }
+            self.drop_exceptions(&always_added);
             return Err(e);
         }
         self.audit(

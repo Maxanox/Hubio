@@ -74,14 +74,14 @@ pub struct LabelRule {
 
 impl LabelRule {
     /// Le chemin couvert (`~/…`), si la portée est bien de la forme `fs:~…`.
-    fn path(&self) -> Option<&str> {
+    pub fn path(&self) -> Option<&str> {
         self.scope
             .strip_prefix("fs:")
             .filter(|p| *p == "~" || p.starts_with("~/"))
             .filter(|p| !p.split('/').any(|s| s == ".."))
     }
 
-    fn check(&self) -> anyhow::Result<()> {
+    pub fn check(&self) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.path().is_some(),
             "[[label]]: invalid scope “{}” (expected fs:~ or fs:~/folder, without ..)",
@@ -106,7 +106,7 @@ fn path_covers(base: &str, path: &str) -> bool {
 }
 
 /// Les étiquettes par défaut du système, avant les règles de l'utilisateur.
-fn defaults() -> [LabelRule; 2] {
+pub fn defaults() -> [LabelRule; 2] {
     [
         LabelRule {
             scope: "fs:~".into(),
@@ -144,6 +144,12 @@ impl LabelRules {
             user,
             written: BTreeMap::new(),
         }
+    }
+
+    /// Remplace les règles de l'utilisateur (`policy.toml`, puis Settings ›
+    /// Safety) ; les étiquettes des fichiers écrits restent.
+    pub fn set_user(&mut self, user: Vec<LabelRule>) {
+        self.user = user;
     }
 
     /// Les étiquettes d'un chemin `~/…`. Les règles s'appliquent de la moins

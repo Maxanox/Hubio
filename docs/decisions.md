@@ -706,6 +706,15 @@ avant le prototype ».
     comme telles. Les apps passent par la table `[pulse]`, le droit
     `pulse:bar:show` et le SDK `pulse.set` ; le shell anime (règles de
     mouvement « OS vivant »). Voir `docs/pulse.md`.
+56. **Exceptions, sources d'étiquettes et « Always » (sécurité, S3).**
+    Demande de Maxence (16 décembre 2026). Les `[[rule]]` et `[[label]]`
+    se voient et se règlent dans Settings › Safety (celles de
+    `policy.toml` verrouillées) ; une exception peut viser un seul agent.
+    « Always » sur une carte d'accord ajoute une exception pour cet agent
+    et la capability exacte, jamais sur une carte posée par une étiquette
+    (« in this hub » non plus). Retirer `untrusted` d'un dossier est
+    rouge. Un plan approuvé ne lève plus qu'une case « ask », toutes les
+    étiquettes gardées. Voir `docs/securite.md`.
 
 ## Choix faits en posant le squelette
 

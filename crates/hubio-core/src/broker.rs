@@ -1089,32 +1089,45 @@ impl Core {
         if !t.labels.untrusted || full.decision == Decision::Allow {
             return full;
         }
-        // Le plan lève ce que le contenu non fiable ferait demander (la case
-        // est à « ask » : l'utilisateur a vu l'appel exact) ; jamais un refus
-        // réglé par l'utilisateur, ni les sorties de la machine (règles 1
-        // et 4), ni une case du modèle. La règle 3 (supprimer, exécuter,
-        // déléguer) ne cède que pour un plan approuvé avant le contenu non
-        // fiable (règle 5).
-        let untrusted = Labels {
-            private: false,
-            untrusted: true,
-        };
-        let without =
-            crate::labels::harden(t.labels.minus(untrusted), None, capability, verdict, safety);
+        // Le plan lève seulement la case non fiable de l'action quand elle
+        // est à « ask » (l'utilisateur a vu l'appel exact) : on rejuge avec
+        // cette seule case ouverte, toutes les étiquettes gardées. Jamais un
+        // refus réglé par l'utilisateur, ni les sorties de la machine
+        // (règles 1 et 4), ni une case du modèle. La règle 3 (supprimer,
+        // exécuter, déléguer) ne cède que pour un plan approuvé avant le
+        // contenu non fiable (règle 5), et seulement si son refus n'est pas
+        // un choix de l'utilisateur (profil Strict, case réglée à la main).
         let external = capability.kind() == "net"
             || (capability.kind() == "model" && capability.scope() != "local");
-        if external || without.decision != Decision::Allow {
+        if external {
             return full;
         }
+        use crate::safety::{Cell, Choice, Profile};
         let cell = crate::safety::untrusted_cell(capability);
         let lifted = match safety.get(cell) {
-            crate::safety::Choice::Ask => true,
-            crate::safety::Choice::Deny => {
-                cell == crate::safety::Cell::UntrustedDestructive && plan.before_untrusted
+            Choice::Ask => true,
+            Choice::Deny => {
+                cell == Cell::UntrustedDestructive
+                    && plan.before_untrusted
+                    && safety.profile != Profile::Strict
+                    && !safety.overrides.contains_key(cell.id())
             }
             _ => false,
         };
-        if lifted { without } else { full }
+        if !lifted {
+            return full;
+        }
+        let mut relaxed = safety.clone();
+        relaxed
+            .overrides
+            .insert(cell.id().to_owned(), Choice::Allow);
+        crate::labels::harden(
+            t.labels,
+            t.untrusted_from.as_deref(),
+            capability,
+            verdict,
+            &relaxed,
+        )
     }
 
     /// Défait les écritures d'une tâche, de la plus récente à la plus
@@ -1898,6 +1911,13 @@ mod tests {
             .unwrap();
         core.set_home(&f.home).unwrap();
         core.open_state(&f.state, DEFAULT_RETENTION).unwrap();
+        core
+    }
+
+    /// Comme `open`, avec `settings.json` (ce que garde Settings).
+    fn open_settings(f: &Fixture) -> Core {
+        let mut core = open(f);
+        core.open_settings(f.state.join("settings.json")).unwrap();
         core
     }
 
@@ -3842,6 +3862,259 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             "{r}"
         );
         assert!(f.home.join("Downloads/a.pdf").exists());
+    }
+
+    /// Un plan approuvé ne lève que la case non fiable à « ask » : toutes
+    /// les étiquettes restent (pas de retrait de `untrusted` avant de
+    /// durcir), et la règle 3 ne cède pas quand son refus est un choix de
+    /// l'utilisateur (Strict, ou case réglée à la main).
+    #[test]
+    fn an_approved_plan_lifts_only_an_ask() {
+        use crate::safety::{Choice, Profile, Safety};
+        let f = fixture();
+        let mut core = open(&f);
+        let id = new_task(&mut core);
+        let manifest = Manifest::from_toml(
+            r#"
+            id = "org.example.cleaner"
+            name = "Cleaner"
+            version = "0.1.0"
+            kind = "agent"
+            entry = "AGENTS.md"
+            capabilities = ["fs:~:*", "net:*:*"]
+            "#,
+        )
+        .unwrap();
+        let mut t = core.task(id).unwrap().clone();
+        t.labels = Labels {
+            private: true,
+            untrusted: true,
+        };
+        let plan = |before_untrusted| ApprovedPlan {
+            summary: String::new(),
+            steps: Vec::new(),
+            used: Vec::new(),
+            before_untrusted,
+        };
+        let judge = |safety: Safety, cap: &str, before: bool| {
+            let policy = Policy {
+                safety,
+                ..Policy::default()
+            };
+            Core::evaluate_planned(&policy, &manifest, &t, &plan(before), &cap.parse().unwrap())
+                .decision
+        };
+        let mut allow_delete = Safety::default();
+        allow_delete
+            .overrides
+            .insert("base.delete".into(), Choice::Allow);
+        // Écrire : la case non fiable est à « ask », le plan la lève.
+        assert_eq!(
+            judge(Safety::default(), "fs:~/Documents/x:write", false),
+            Decision::Allow
+        );
+        // Supprimer : rule 3 cède pour un plan approuvé avant le contenu
+        // non fiable (Balanced), pas après.
+        assert_eq!(
+            judge(allow_delete.clone(), "fs:~/Downloads/x:delete", true),
+            Decision::Allow
+        );
+        assert_eq!(
+            judge(allow_delete.clone(), "fs:~/Downloads/x:delete", false),
+            Decision::Deny
+        );
+        // Strict, ou refus réglé à la main : jamais.
+        let mut strict = allow_delete.clone();
+        strict.profile = Profile::Strict;
+        assert_eq!(
+            judge(strict, "fs:~/Downloads/x:delete", true),
+            Decision::Deny
+        );
+        let mut by_hand = allow_delete.clone();
+        by_hand.profile = Profile::Open;
+        by_hand.lift_red = true;
+        by_hand
+            .overrides
+            .insert("untrusted.destructive".into(), Choice::Deny);
+        assert_eq!(
+            judge(by_hand, "fs:~/Downloads/x:delete", true),
+            Decision::Deny
+        );
+        // Les sorties de la machine d'une tâche privée et non fiable : jamais.
+        let mut net = Safety::default();
+        net.overrides.insert("base.network".into(), Choice::Allow);
+        assert_eq!(judge(net, "net:example.org:send", true), Decision::Deny);
+    }
+
+    /// « Always » sur une carte : une exception pour cet agent et ces
+    /// capabilities exactes, gardée dans settings.json, visible et
+    /// retirable dans Settings › Safety. Jamais sur une carte posée par une
+    /// étiquette.
+    #[test]
+    fn always_adds_an_exception_but_never_on_a_label_card() {
+        let f = fixture();
+        let mut core = open_settings(&f);
+        // Une tâche sans étiquette : la carte vient de base.write.
+        let task = new_task(&mut core);
+        let pending = call_tool(&mut core, task, "1.move", "fs_move", move_a());
+        assert_eq!(pending["status"], "pending");
+        let listed = run(&mut core, &Peer::User, json!({"method": "list_pending"}));
+        assert_eq!(listed[0]["label_card"], false);
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "resolve", "params": {"request": pending["request"], "decision": "always"}}),
+        );
+        let done = call_tool(&mut core, task, "1.move", "fs_move", move_a());
+        assert_eq!(done["status"], "done", "{done}");
+        let safety = run(&mut core, &Peer::User, json!({"method": "get_safety"}));
+        let mine: Vec<_> = safety["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["origin"] == "settings")
+            .collect();
+        assert_eq!(mine.len(), 2, "{safety}");
+        assert!(
+            mine.iter()
+                .all(|r| r["agent"] == "org.hubio.file-sorter" && r["decision"] == "allow")
+        );
+
+        // Une autre tâche, même action : sans demander, même après un
+        // redémarrage.
+        std::fs::write(f.home.join("Downloads/a.pdf"), "a").unwrap();
+        drop(core);
+        let mut core = open_settings(&f);
+        let task = new_task(&mut core);
+        let done = call_tool(&mut core, task, "1.move", "fs_move", move_a());
+        assert_eq!(done["status"], "done", "{done}");
+
+        // Un agent changé ou supprimé perd ses exceptions.
+        core.purge_hub_grants("user", &"org.hubio.file-sorter".parse().unwrap())
+            .unwrap();
+        let safety = run(&mut core, &Peer::User, json!({"method": "get_safety"}));
+        assert!(
+            !safety["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["origin"] == "settings"),
+            "{safety}"
+        );
+        // Une exception ne rend pas silencieux ce que le cœur redemande.
+        let r = core.handle_as(
+            &Peer::User,
+            serde_json::from_value(json!({"method": "set_safety", "params": {"rules": [{"capability": "hub:*:attach", "decision": "allow"}]}})).unwrap(),
+        );
+        assert!(!r.ok);
+
+        // Retirée depuis la liste : on redemande.
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "set_safety", "params": {"rules": []}}),
+        );
+        std::fs::remove_file(f.home.join("Documents/PDF/a.pdf")).unwrap();
+        std::fs::write(f.home.join("Downloads/a.pdf"), "a").unwrap();
+        let task = new_task(&mut core);
+        let again = call_tool(&mut core, task, "1.move", "fs_move", move_a());
+        assert_eq!(again["status"], "pending");
+
+        // Une tâche qui a lu ~/Downloads : la carte vient de l'étiquette.
+        let task = new_task(&mut core);
+        call_tool(
+            &mut core,
+            task,
+            "1.list",
+            "fs_list",
+            json!({"dir": "~/Downloads"}),
+        );
+        let pending = call_tool(&mut core, task, "2.move", "fs_move", move_a());
+        assert_eq!(pending["status"], "pending");
+        let listed = run(&mut core, &Peer::User, json!({"method": "list_pending"}));
+        let card = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["request"] == pending["request"])
+            .unwrap();
+        assert_eq!(card["label_card"], true);
+        let r = core.handle_as(
+            &Peer::User,
+            serde_json::from_value(json!({"method": "resolve", "params": {"request": pending["request"], "decision": "always"}})).unwrap(),
+        );
+        assert!(!r.ok);
+        assert!(r.error.unwrap().contains("labels"));
+        // Un agent ne règle rien.
+        let r = core.handle_as(
+            &sorter(),
+            serde_json::from_value(json!({"method": "set_safety", "params": {"rules": []}}))
+                .unwrap(),
+        );
+        assert!(!r.ok);
+    }
+
+    /// Sources d'étiquettes dans Settings › Safety : dossier par dossier,
+    /// retirer `untrusted` est rouge (confirmation), et l'étiquette ne
+    /// marque plus la tâche.
+    #[test]
+    fn label_sources_are_set_folder_by_folder() {
+        let f = fixture();
+        let mut core = open_settings(&f);
+        let whole = core.handle_as(
+            &Peer::User,
+            serde_json::from_value(json!({"method": "set_safety", "params": {"labels": [{"scope": "fs:~", "remove": ["private"]}]}})).unwrap(),
+        );
+        assert!(!whole.ok);
+        for scope in ["fs:~/", "fs:~//", "fs:~/./"] {
+            let r = core.handle_as(
+                &Peer::User,
+                serde_json::from_value(json!({"method": "set_safety", "params": {"labels": [{"scope": scope, "remove": ["private"]}]}})).unwrap(),
+            );
+            assert!(!r.ok, "{scope}");
+        }
+        let lift = json!({"labels": [{"scope": "fs:~/Downloads", "remove": ["untrusted"]}]});
+        let r = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "set_safety", "params": lift.clone()}),
+        );
+        assert_eq!(r["needs_confirmation"][0]["id"], "label:~/Downloads", "{r}");
+        let mut confirmed = lift.clone();
+        confirmed["confirm_red"] = json!(true);
+        let r = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "set_safety", "params": confirmed}),
+        );
+        let downloads = r["label_sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["origin"] == "settings")
+            .unwrap();
+        assert_eq!(downloads["color"], "red");
+        let task = new_task(&mut core);
+        let listed = call_tool(
+            &mut core,
+            task,
+            "1.list",
+            "fs_list",
+            json!({"dir": "~/Downloads"}),
+        );
+        assert_eq!(listed["output"]["labels"], json!({"private": true}));
+        // Gardé au redémarrage.
+        drop(core);
+        let mut core = open_settings(&f);
+        let task = new_task(&mut core);
+        let listed = call_tool(
+            &mut core,
+            task,
+            "1.list",
+            "fs_list",
+            json!({"dir": "~/Downloads"}),
+        );
+        assert_eq!(listed["output"]["labels"], json!({"private": true}));
     }
 
     #[test]

@@ -51,6 +51,10 @@ pub struct Settings {
     /// Absent : `[safety]` de `policy.toml` (Balanced par défaut).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub safety: Option<Safety>,
+    /// Absent : aucune exception ni source d'étiquettes ajoutée dans
+    /// Settings › Safety (celles de `policy.toml` restent).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exceptions: Option<crate::safety::Exceptions>,
     /// Absent : DuckDuckGo, avec les autres moteurs en repli.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub web: Option<WebSearchPreferences>,
@@ -90,6 +94,48 @@ impl Settings {
         file.sync_all()?;
         std::fs::rename(&tmp, path)?;
         Ok(())
+    }
+}
+
+/// Un changement des exceptions ou des sources d'étiquettes
+/// (`set_safety`) : chaque liste donnée remplace celle de Settings › Safety.
+#[derive(Debug, Clone, Default)]
+pub struct ExceptionsChange {
+    pub rules: Option<Vec<crate::policy::Rule>>,
+    pub labels: Option<Vec<crate::labels::LabelRule>>,
+}
+
+impl ExceptionsChange {
+    pub fn parse(rules: Option<Value>, labels: Option<Value>) -> anyhow::Result<Self> {
+        Ok(Self {
+            rules: rules
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| anyhow::anyhow!("invalid exceptions: {e}"))?,
+            labels: labels
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| anyhow::anyhow!("invalid label sources: {e}"))?,
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_none() && self.labels.is_none()
+    }
+
+    pub fn apply(
+        &self,
+        current: &crate::safety::Exceptions,
+    ) -> anyhow::Result<crate::safety::Exceptions> {
+        let mut next = current.clone();
+        if let Some(rules) = &self.rules {
+            next.rules = rules.clone();
+        }
+        if let Some(labels) = &self.labels {
+            next.labels = labels.clone();
+        }
+        next.check()?;
+        Ok(next)
     }
 }
 
@@ -208,6 +254,13 @@ impl Core {
         }
         if let Some(web) = settings.web.filter(|w| w.check().is_ok()) {
             self.web.set(web);
+        }
+        if let Some(mut exceptions) = settings.exceptions {
+            let bad = exceptions.sanitize();
+            if !bad.is_empty() {
+                eprintln!("hubiod: safety exceptions ignored: {}", bad.join(", "));
+            }
+            self.set_exceptions(exceptions);
         }
         match settings.safety {
             // Le dernier choix de l'utilisateur fait foi : `private_local`
@@ -401,7 +454,150 @@ impl Core {
     }
 
     pub(crate) fn get_safety(&self) -> Response {
-        Response::ok(crate::safety::describe(&self.policy.safety))
+        let mut v = crate::safety::describe(&self.policy.safety);
+        let ex = crate::safety::describe_exceptions(
+            &self.policy.rules,
+            &self.policy.labels,
+            &self.policy.exceptions,
+        );
+        v["rules"] = ex["rules"].clone();
+        v["label_sources"] = ex["label_sources"].clone();
+        Response::ok(v)
+    }
+
+    /// Les exceptions et sources d'étiquettes de Settings › Safety entrent
+    /// en vigueur (les étiquettes déjà sur une tâche restent : une tâche ne
+    /// perd jamais une étiquette seule).
+    pub(crate) fn set_exceptions(&mut self, exceptions: crate::safety::Exceptions) {
+        self.policy.exceptions = exceptions;
+        let all = self.policy.all_labels();
+        self.labels.set_user(all);
+    }
+
+    /// Ajoute des exceptions (choix « Always » d'une carte), les enregistre
+    /// et les audite. Une exception déjà là n'est pas doublée.
+    pub(crate) fn add_exceptions(
+        &mut self,
+        actor: &str,
+        rules: Vec<crate::policy::Rule>,
+        request: u64,
+    ) -> anyhow::Result<Vec<crate::policy::Rule>> {
+        let mut next = self.policy.exceptions.clone();
+        let mut added = Vec::new();
+        for r in rules {
+            if !next
+                .rules
+                .iter()
+                .any(|x| x.capability == r.capability && x.agent == r.agent)
+            {
+                next.rules.push(r.clone());
+                added.push(r);
+            }
+        }
+        if added.is_empty() {
+            return Ok(added);
+        }
+        next.check()?;
+        self.save_exceptions(&next)?;
+        self.set_exceptions(next);
+        for r in &added {
+            self.audit(
+                actor,
+                json!({"type": "safety_rule_added", "capability": r.capability, "decision": r.decision, "agent": r.agent, "request": request}),
+            )?;
+        }
+        Ok(added)
+    }
+
+    /// Retire les exceptions qui visent ce composant (modifié, mis à jour
+    /// ou supprimé), et l'audite.
+    pub(crate) fn purge_exceptions(
+        &mut self,
+        actor: &str,
+        component: &hubio_manifest::ComponentId,
+    ) -> anyhow::Result<()> {
+        let mut next = self.policy.exceptions.clone();
+        let before = next.rules.len();
+        next.rules
+            .retain(|r| r.agent.as_deref() != Some(component.as_str()));
+        if next.rules.len() == before {
+            return Ok(());
+        }
+        self.save_exceptions(&next)?;
+        self.set_exceptions(next);
+        self.audit(
+            actor,
+            json!({"type": "safety_rules_purged", "component": component, "count": before - self.policy.exceptions.rules.len()}),
+        )
+    }
+
+    /// Retire des exceptions ajoutées par « Always » quand la réponse à la
+    /// carte n'a pas pu s'enregistrer.
+    pub(crate) fn drop_exceptions(&mut self, rules: &[crate::policy::Rule]) {
+        let mut next = self.policy.exceptions.clone();
+        next.rules.retain(|r| !rules.contains(r));
+        if let Err(e) = self.save_exceptions(&next) {
+            eprintln!("hubiod: exceptions not saved: {e:#}");
+        }
+        self.set_exceptions(next);
+    }
+
+    fn save_exceptions(&self, next: &crate::safety::Exceptions) -> anyhow::Result<()> {
+        if let Some(path) = &self.settings_path {
+            let mut settings = Settings::load_or_default(path);
+            settings.exceptions =
+                (next != &crate::safety::Exceptions::default()).then(|| next.clone());
+            settings.save(path)?;
+        }
+        Ok(())
+    }
+
+    /// Change les exceptions et les sources d'étiquettes, enregistre et
+    /// audite (une ligne par exception ou source ajoutée ou retirée).
+    fn change_exceptions(
+        &mut self,
+        actor: &str,
+        next: crate::safety::Exceptions,
+    ) -> anyhow::Result<()> {
+        let before = self.policy.exceptions.clone();
+        if next == before {
+            return Ok(());
+        }
+        self.save_exceptions(&next)?;
+        self.set_exceptions(next.clone());
+        for r in &before.rules {
+            if !next.rules.contains(r) {
+                self.audit(
+                    actor,
+                    json!({"type": "safety_rule_removed", "capability": r.capability, "decision": r.decision, "agent": r.agent}),
+                )?;
+            }
+        }
+        for r in &next.rules {
+            if !before.rules.contains(r) {
+                self.audit(
+                    actor,
+                    json!({"type": "safety_rule_added", "capability": r.capability, "decision": r.decision, "agent": r.agent}),
+                )?;
+            }
+        }
+        for l in &before.labels {
+            if !next.labels.contains(l) {
+                self.audit(
+                    actor,
+                    json!({"type": "label_source_removed", "scope": l.scope, "add": l.add, "remove": l.remove}),
+                )?;
+            }
+        }
+        for l in &next.labels {
+            if !before.labels.contains(l) {
+                self.audit(
+                    actor,
+                    json!({"type": "label_source_added", "scope": l.scope, "add": l.add, "remove": l.remove, "red": crate::safety::Exceptions::label_color(l) == Some(crate::safety::Color::Red)}),
+                )?;
+            }
+        }
+        Ok(())
     }
 
     /// Change Settings › Safety (interface de l'utilisateur seulement). Une
@@ -411,18 +607,25 @@ impl Core {
         &mut self,
         actor: &str,
         change: &crate::safety::Change,
+        exceptions: &ExceptionsChange,
         confirm_red: bool,
     ) -> anyhow::Result<Response> {
         let next = change.apply(&self.policy.safety)?;
+        let next_ex = exceptions.apply(&self.policy.exceptions)?;
         let new_red = self.policy.safety.newly_red(&next);
-        if !new_red.is_empty() && !confirm_red {
+        let red_labels = self.policy.exceptions.newly_red(&next_ex);
+        if (!new_red.is_empty() || !red_labels.is_empty()) && !confirm_red {
             let cells: Vec<_> = new_red
                 .iter()
                 .map(|c| json!({"id": c.id(), "risk": c.risk()}))
+                .chain(red_labels.iter().map(|p| {
+                    json!({"id": format!("label:{p}"), "risk": crate::safety::UNTRUSTED_REMOVED_RISK})
+                }))
                 .collect();
             return Ok(Response::ok(json!({"needs_confirmation": cells})));
         }
         self.change_safety(actor, change)?;
+        self.change_exceptions(actor, next_ex)?;
         Ok(self.get_safety())
     }
 

@@ -3,7 +3,7 @@
 	// carte par demande, comme sur l'accueil : la raison, le détail, puis les
 	// réponses possibles.
 	import { resolve as chemin } from '$app/paths';
-	import { core, safetyCell, type PendingRequest } from '#lib';
+	import { canAlways, core, safetyCell, type PendingRequest } from '#lib';
 	import { ink } from '#lib/palette.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -89,6 +89,13 @@
 				>
 					<CheckCheckIcon class="size-3.5" color={ink.text} /> For the task
 				</button>
+				{#if canAlways(p)}
+					<button
+						class="hb-btn"
+						title="Always allow this exact action for this agent. Remove it any time in Settings › Safety › Exceptions"
+						onclick={() => resolve(p.request, 'always')}>Always</button
+					>
+				{/if}
 				<button class="hb-btn quiet" onclick={() => resolve(p.request, 'deny')}>
 					<XIcon class="size-3.5" color={ink.muted} /> Deny
 				</button>
