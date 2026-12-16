@@ -306,6 +306,7 @@ impl Router {
                     usage: None,
                     context_exceeded: false,
                     quota: false,
+                    fallback: false,
                 });
             }
         };

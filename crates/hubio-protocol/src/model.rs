@@ -284,6 +284,11 @@ pub struct ModelError {
     /// Safety › model.quota décide (attendre, passer au local, arrêter).
     #[serde(default, skip_serializing_if = "is_false")]
     pub quota: bool,
+    /// Le cœur a passé la tâche au modèle local (Settings › Safety ›
+    /// model.quota / model.offline) : la boucle refait l'appel aussitôt,
+    /// sans compter un essai.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fallback: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -299,6 +304,7 @@ impl ModelError {
             usage: None,
             context_exceeded: false,
             quota: false,
+            fallback: false,
         }
     }
 }
@@ -858,6 +864,7 @@ impl ModeldClient {
                 usage: None,
                 context_exceeded: false,
                 quota: false,
+                fallback: false,
             })?;
         let result = response.result.unwrap_or(Value::Null);
         if response.ok {

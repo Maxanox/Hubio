@@ -35,7 +35,7 @@
 	const PROFILS: [SafetyProfile, string, string][] = [
 		['strict', 'Strict', 'Agents ask before almost anything. Nothing private or untrusted reaches the cloud.'],
 		['balanced', 'Balanced', 'The default. Agents ask before changing your files; private content stays on this machine.'],
-		['open', 'Open', 'Everything allowed, in the cloud too, memory included, and never switches to the local model. For testing, or if you want no interruptions.']
+		['open', 'Open', 'Everything allowed, in the cloud too, memory included. Never switches to the local model by itself. For testing, or if you want no interruptions.']
 	];
 
 	const CHOIX: Record<SafetyChoice, string> = {
@@ -240,28 +240,22 @@
 
 	const MODELE: Record<ModelSource['model'], string> = { local_only: 'Local only', local_first: 'Local first' };
 	const GENRES: [string, string, string][] = [
-		['fs', 'Folder', '~/Documents/Finance'],
 		['hub', 'Hub', 'hub id'],
 		['agent', 'Agent', 'org.example.agent']
 	];
-	let genre = $state('fs');
+	let genre = $state('hub');
 	let cible = $state('');
 	let modele = $state<ModelSource['model']>('local_first');
 	/** Une source en clair. */
 	function sourceEnClair(m: ModelSource): string {
 		const [kind, ...rest] = m.scope.split(':');
 		const quoi = rest.join(':');
-		if (kind === 'fs') return `Tasks that read ${quoi}`;
 		if (kind === 'hub') return `Tasks in the hub ${quoi}`;
 		return `Tasks done by ${quoi}`;
 	}
 	async function ajouterSourceModele() {
 		let quoi = cible.trim().replace(/\/+$/, '');
 		if (!quoi) return;
-		if (genre === 'fs' && !quoi.startsWith('~/')) {
-			erreur = 'Give a folder in your home folder, like ~/Documents/Finance.';
-			return;
-		}
 		await relire();
 		const autres = (vue?.model_sources ?? []).filter((m) => m.scope !== `${genre}:${quoi}`);
 		if (await envoyer({ model_sources: [...autres, { scope: `${genre}:${quoi}`, model: modele }] }, null)) cible = '';
@@ -407,8 +401,9 @@
 	<section id="safety-model-sources" class={['flex flex-col gap-1', focus === 'model-sources' && 'vise']}>
 		<h2 class="hb-label">Model sources</h2>
 		<p class="hb-hint">
-			Keep some tasks on the local model, whatever the settings above: tasks that read a folder, tasks
-			in a hub, tasks an agent does. “Local only” refuses the cloud even without a local model.
+			Keep some tasks on the local model, whatever the settings above: tasks in a hub, tasks an agent
+			does. “Local only” refuses the cloud even without a local model. For a folder, mark it private
+			in Label sources and set “Private task” to Local only: the mark follows what is read there.
 		</p>
 		<div class="lignes">
 			{#each vue.model_sources as m (m.scope)}

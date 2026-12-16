@@ -627,24 +627,24 @@ fn a_quota_error_follows_the_setting() {
     assert!(w.local.lock().unwrap().is_empty());
 }
 
-/// S4, Model sources : un agent, un hub ou un dossier lu gardent la tâche
-/// sur le modèle local ; « local only » sans modèle local refuse.
+/// S4, Model sources : un agent ou un hub gardent la tâche sur le modèle
+/// local ; « local only » sans modèle local refuse, sans carte.
 #[test]
 fn model_sources_keep_a_task_local() {
     let w = world();
     let mut c = core(&w, true);
     let r = call(
         &mut c,
-        json!({"method": "set_safety", "params": {"model_sources": [{"scope": "fs:~/Public", "model": "local_first"}]}}),
+        json!({"method": "set_safety", "params": {"model_sources": [{"scope": format!("agent:{AGENT}"), "model": "local_first"}]}}),
     );
-    assert_eq!(r["model_sources"][0]["scope"], "fs:~/Public", "{r}");
-    // Pas encore lu : le nuage.
+    assert_eq!(
+        r["model_sources"][0]["scope"],
+        format!("agent:{AGENT}"),
+        "{r}"
+    );
     let t = task(&mut c);
     assert_eq!(invoke(&mut c, t, "1")["status"], "done");
-    assert_eq!(w.cloud.lock().unwrap().len(), 1);
-    // ~/Public lu (pas privé) : le local.
-    list(&mut c, t, "~/Public");
-    assert_eq!(invoke(&mut c, t, "2")["status"], "done");
+    assert!(w.cloud.lock().unwrap().is_empty());
     assert_eq!(w.local.lock().unwrap().len(), 1);
 
     // L'agent, « local only », sans modèle local : refusé.
@@ -657,10 +657,17 @@ fn model_sources_keep_a_task_local() {
     let t = task(&mut c);
     let r = invoke(&mut c, t, "1");
     assert_eq!(r["status"], "denied", "{r}");
+    // Une tâche privée : refusée aussi, sans carte « Send to the cloud? ».
+    let t = task(&mut c);
+    list(&mut c, t, "~/Notes");
+    let r = invoke(&mut c, t, "1");
+    assert_eq!(r["status"], "denied", "{r}");
+    let pending = call(&mut c, json!({"method": "list_pending"}));
+    assert!(pending.as_array().unwrap().is_empty(), "{pending}");
     assert!(w.cloud.lock().unwrap().is_empty());
     // Une source invalide est refusée.
     let bad: Request = serde_json::from_value(
-        json!({"method": "set_safety", "params": {"model_sources": [{"scope": "fs:~", "model": "local_only"}]}}),
+        json!({"method": "set_safety", "params": {"model_sources": [{"scope": "fs:~/Finance", "model": "local_only"}]}}),
     )
     .unwrap();
     assert!(!c.handle(bad).ok);

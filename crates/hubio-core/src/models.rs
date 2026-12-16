@@ -309,6 +309,21 @@ impl Core {
         } else {
             t.labels
         };
+        // Une source « local only » sans modèle local : refusé avant même
+        // la carte « Send to the cloud? » (un oui n'y changerait rien).
+        let source = self.model_source_for(t);
+        if let Some((scope, Choice::LocalOnly)) = &source
+            && !self.policy.models.local
+        {
+            let reason = format!(
+                "{scope} is kept on this machine (Settings › Safety › Model sources), and there is no local model"
+            );
+            self.audit(
+                component.as_str(),
+                json!({"type": "model_denied", "task": task, "op": op, "labels": t.labels, "reason": reason}),
+            )?;
+            return denied(reason);
+        }
         let location = match labels::route(
             task_labels,
             self.policy.models,
@@ -391,6 +406,40 @@ impl Core {
         {
             verdict.decision = Decision::Allow;
         }
+        let mut source_switch = None;
+        // Settings › Safety › Model sources (S4) : une tâche dans un hub ou
+        // que fait un agent marqués « local » passe au modèle local, avant le
+        // plafond de dépense (le local n'y est pas soumis). « Local only »
+        // sans modèle local permis : refusé.
+        if location == Location::Cloud
+            && verdict.decision == Decision::Allow
+            && let Some((scope, model)) = source.clone()
+        {
+            let local: Capability = "model:local:invoke".parse()?;
+            let local_verdict = evaluate(&local);
+            if self.policy.models.local && local_verdict.decision == Decision::Allow {
+                location = Location::Local;
+                capability = local;
+                verdict = local_verdict;
+                source_switch = Some(scope);
+            } else if model == Choice::LocalOnly {
+                let reason = if self.policy.models.local {
+                    format!(
+                        "{scope} is kept on this machine (Settings › Safety › Model sources), and this agent may not use the local model: {}",
+                        local_verdict.reason
+                    )
+                } else {
+                    format!(
+                        "{scope} is kept on this machine (Settings › Safety › Model sources), and there is no local model"
+                    )
+                };
+                self.audit(
+                    component.as_str(),
+                    json!({"type": "model_denied", "task": task, "op": op, "capability": capability, "reason": reason}),
+                )?;
+                return denied(reason);
+            }
+        }
         // Settings › Limits : la dépense du jour dans le nuage. Au-delà, le
         // modèle local sert l'appel s'il le peut ; sinon l'appel est refusé.
         if location == Location::Cloud
@@ -418,33 +467,11 @@ impl Core {
                 return denied(reason);
             }
         }
-        // Settings › Safety › Model sources (S4) : une tâche qui a lu un
-        // dossier, qui est dans un hub ou que fait un agent marqués « local »
-        // passe au modèle local. « Local only » sans modèle local : refusé.
-        if location == Location::Cloud
-            && verdict.decision == Decision::Allow
-            && let Some((scope, model)) = self.model_source_for(t)
-        {
-            let local: Capability = "model:local:invoke".parse()?;
-            let local_verdict = evaluate(&local);
-            if self.policy.models.local && local_verdict.decision == Decision::Allow {
-                location = Location::Local;
-                capability = local;
-                verdict = local_verdict;
-                self.audit(
-                    component.as_str(),
-                    json!({"type": "model_switched", "task": task, "op": op, "to": "local", "why": "source", "source": scope}),
-                )?;
-            } else if model == Choice::LocalOnly {
-                let reason = format!(
-                    "this task touched {scope}, which Settings › Safety › Model sources keeps on this machine, and there is no local model"
-                );
-                self.audit(
-                    component.as_str(),
-                    json!({"type": "model_denied", "task": task, "op": op, "capability": capability, "reason": reason}),
-                )?;
-                return denied(reason);
-            }
+        if let Some(scope) = source_switch {
+            self.audit(
+                component.as_str(),
+                json!({"type": "model_switched", "task": task, "op": op, "to": "local", "why": "source", "source": scope}),
+            )?;
         }
         if verdict.decision != Decision::Allow {
             let reason = if verdict.decision == Decision::Ask {
@@ -532,13 +559,12 @@ impl Core {
 
     /// La source de Settings › Safety › Model sources qui garde cette
     /// tâche sur le modèle local, la plus stricte si plusieurs : le dossier
-    /// qu'elle a lu, son hub, son agent.
+    /// son hub, son agent.
     pub(crate) fn model_source_for(&self, t: &crate::core::Task) -> Option<(String, Choice)> {
         let sources = &self.policy.exceptions.model_sources;
         sources
             .iter()
             .filter(|m| match m.target() {
-                Some(("fs", _)) => t.local_source.as_deref() == Some(m.scope.as_str()),
                 Some(("hub", id)) => t.hub.as_deref() == Some(id),
                 Some(("agent", id)) => t.agent.as_ref().is_some_and(|a| a.as_str() == id),
                 _ => false,
@@ -569,14 +595,33 @@ impl Core {
             return Ok(error);
         };
         let why = if error.quota { "quota" } else { "offline" };
+        let local_allowed = self.policy.models.local && {
+            let t = self.task(ticket.task)?;
+            let local: Capability = "model:local:invoke".parse()?;
+            t.agent
+                .as_ref()
+                .and_then(|a| self.components.get(a))
+                .is_some_and(|m| {
+                    labels::harden(
+                        labels::for_models(t.labels, &self.policy.safety),
+                        t.untrusted_from.as_deref(),
+                        &local,
+                        Self::evaluate_unlabeled(&self.policy, m, t, &local),
+                        &self.policy.safety,
+                    )
+                    .decision
+                        == Decision::Allow
+                })
+        };
         match self.policy.safety.get(cell) {
-            Choice::SwitchToLocal if self.policy.models.local => {
+            Choice::SwitchToLocal if local_allowed => {
                 self.emit(ticket.task, "model_fallback", json!({"why": why}))?;
                 self.audit(
                     "core",
                     json!({"type": "model_switched", "task": ticket.task, "op": ticket.op, "to": "local", "why": why}),
                 )?;
                 error.retryable = true;
+                error.fallback = true;
                 error.detail = format!(
                     "{} (switching to the local model: {})",
                     error.detail,

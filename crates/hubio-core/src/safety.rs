@@ -547,10 +547,13 @@ pub struct Exceptions {
     pub model_sources: Vec<ModelSource>,
 }
 
-/// Une source qui fait passer une tâche au modèle local : un dossier
-/// qu'elle a lu (`fs:~/Finance`), le hub où elle est (`hub:<id>`), l'agent
-/// qui la fait (`agent:<id>`). `local_only` : jamais le nuage (sans modèle
-/// local, l'appel est refusé) ; `local_first` : le local s'il existe.
+/// Une source qui fait passer une tâche au modèle local : le hub où elle
+/// est (`hub:<id>`), l'agent qui la fait (`agent:<id>`). `local_only` :
+/// jamais le nuage (sans modèle local, l'appel est refusé) ; `local_first` :
+/// le local s'il existe. Pour un dossier, on le marque `private` (sources
+/// d'étiquettes) avec `model.private` à « local only » : l'étiquette suit
+/// le contenu (fichiers écrits, suites d'un thread, mémoire), ce qu'une
+/// source de modèle ne saurait pas faire.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelSource {
     pub scope: String,
@@ -558,26 +561,14 @@ pub struct ModelSource {
 }
 
 impl ModelSource {
-    /// Le genre et la cible : (`fs`, `~/Finance`), (`hub`, id), (`agent`, id).
+    /// Le genre et la cible : (`hub`, id), (`agent`, id).
     pub fn target(&self) -> Option<(&str, &str)> {
         let (kind, rest) = self.scope.split_once(':')?;
-        let ok = match kind {
-            "fs" => {
-                let p = rest.trim_end_matches('/');
-                p.starts_with("~/")
-                    && !p[2..]
-                        .split('/')
-                        .any(|s| s.is_empty() || s == "." || s == "..")
-            }
-            "hub" | "agent" => !rest.trim().is_empty() && rest.len() <= 200 && !rest.contains(':'),
-            _ => false,
-        };
-        ok.then(|| (kind, rest.trim_end_matches('/')))
-    }
-
-    /// La source couvre-t-elle ce chemin `~/…` ?
-    pub fn covers_path(&self, path: &str) -> bool {
-        matches!(self.target(), Some(("fs", base)) if path == base || path.strip_prefix(base).is_some_and(|r| r.starts_with('/')))
+        let ok = matches!(kind, "hub" | "agent")
+            && !rest.trim().is_empty()
+            && rest.len() <= 200
+            && !rest.contains(':');
+        ok.then_some((kind, rest))
     }
 }
 
@@ -618,7 +609,7 @@ impl Exceptions {
         for m in &self.model_sources {
             let (kind, target) = m.target().ok_or_else(|| {
                 anyhow::anyhow!(
-                    "invalid model source “{}” (expected fs:~/folder, hub:<id> or agent:<id>)",
+                    "invalid model source “{}” (expected hub:<id> or agent:<id>; for a folder, mark it private in Label sources)",
                     m.scope
                 )
             })?;

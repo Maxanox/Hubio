@@ -167,11 +167,6 @@ pub struct Task {
     /// l'utilisateur a dit oui) ? Sinon, en lire après redemande.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cloud_consent_untrusted: bool,
-    /// La tâche a lu un dossier que Settings › Safety › Model sources garde
-    /// sur le modèle local (sa portée), ou le cœur l'a passée au local
-    /// (quota, hors ligne : `model_fallback`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub local_source: Option<String>,
     /// Les outils de la tâche, figés au premier `list_tools` ou `call_tool`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<String>>,
@@ -965,7 +960,6 @@ impl Core {
                         model_location: None,
                         cloud_consent: None,
                         cloud_consent_untrusted: false,
-                        local_source: None,
                         tools: None,
                         todo: Vec::new(),
                         questions: Vec::new(),

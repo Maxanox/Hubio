@@ -484,6 +484,7 @@ Un fichier par tâche : `/var/lib/hubio/tasks/<id>/journal.jsonl`, ajout seul, `
 | `loop_started` | cœur, au premier `list_tools` | empreinte de `AGENTS.md`, liste d'outils figée, version du manifeste |
 | `model_called` | cœur | `op`, palier, lieu décidé, liste des empreintes de messages, réservation |
 | `model_returned` | cœur | `op`, empreinte de la réponse, consommation, raison d'arrêt |
+| `model_fallback` | cœur | `why` (`quota` ou `offline`) : la suite de la tâche passe au modèle local (Settings › Safety, `docs/securite.md`) |
 | `model_failed` | cœur | `op`, erreur, réessayable ou non |
 | `tool_called` | cœur | `op`, outil, empreinte des arguments, capabilities, verdict, `request` |
 | `tool_returned` | cœur | `op`, empreinte du résultat, erreur ou non, étiquettes, entrée d'annulation |

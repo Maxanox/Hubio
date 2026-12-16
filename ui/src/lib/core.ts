@@ -583,7 +583,7 @@ export interface SafetyView {
   model_sources: ModelSource[];
 }
 export interface ModelSource {
-  /** `fs:~/dossier`, `hub:<id>` ou `agent:<id>`. */
+  /** `hub:<id>` ou `agent:<id>`. */
   scope: string;
   model: "local_only" | "local_first";
 }

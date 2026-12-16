@@ -328,6 +328,7 @@ impl ModelProvider for Scripted {
                     }),
                     context_exceeded: reply.context_exceeded,
                     quota: reply.quota,
+                    fallback: false,
                 });
             }
             let mut parts = Vec::new();

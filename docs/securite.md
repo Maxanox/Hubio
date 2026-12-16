@@ -107,20 +107,28 @@ Le lieu ne passe toujours que du nuage vers le local, jamais l'inverse.
 - **Quota (`model.quota`) et hors ligne (`model.offline`)**, après un appel
   au nuage qui échoue : `wait` (Balanced, Open) laisse la boucle réessayer
   le nuage (1 s, 4 s, 16 s) ; `switch_to_local` passe la tâche au modèle
-  local, s'il existe (événement `model_fallback`, audit `model_switched`),
-  et l'appel se refait aussitôt ; sans modèle local, comme `wait` ; `stop`
+  local, s'il existe et que l'agent peut l'appeler (événement
+  `model_fallback`, audit `model_switched`), et la boucle refait l'appel
+  aussitôt (`ModelError.fallback`, sans compter un essai) ; sinon, comme
+  `wait` ; `stop`
   arrête la réponse (l'erreur ne se réessaie plus). Le quota, c'est une
   réponse HTTP 429 (`ModelError.quota`) ; hors ligne, un échec avant
   d'avoir joint le fournisseur (connexion, TLS), pas `hubio-modeld`.
-- **Sources (Settings › Safety › Model sources)** : une tâche qui a lu un
-  dossier (`fs:~/Finance`), qui est dans un hub (`hub:<id>`) ou que fait un
-  agent (`agent:<id>`) passe au modèle local. `local_first` : le local s'il
-  existe, sinon le nuage ; `local_only` : sans modèle local, l'appel est
-  refusé. La plus stricte gagne. `set_safety` prend `model_sources` ;
-  `get_safety` les rend ; audit `model_source_added` / `model_source_removed`.
+- **Sources (Settings › Safety › Model sources)** : une tâche dans un hub
+  (`hub:<id>`) ou que fait un agent (`agent:<id>`) passe au modèle local,
+  avant le plafond de dépense. `local_first` : le local s'il existe (et
+  permis à l'agent), sinon le nuage ; `local_only` : sinon refusé, sans
+  carte « Send this task to the cloud model ». La plus stricte gagne.
+  `set_safety` prend `model_sources` ; `get_safety` les rend ; audit
+  `model_source_added` / `model_source_removed`. **Pour un dossier**, on le
+  marque `private` dans les sources d'étiquettes, avec `model.private` à
+  « local only » : l'étiquette suit le contenu (fichiers écrits, suites du
+  thread, historique du hub, mémoire), ce qu'une source « dossier » ne
+  saurait pas faire (essayé puis retiré après relecture).
 - **Jamais de local** : le profil Open ne passe jamais au local de lui-même
   (plafond à `stop`, quota et hors ligne à `wait`, privé et non fiable
-  dans le nuage). Choisir « On this machine » dans Settings › Models reste
+  dans le nuage) ; seule une source ajoutée par l'utilisateur l'y fait
+  passer. Choisir « On this machine » dans Settings › Models reste
   un choix à part.
 
 ## Exceptions (S3)
