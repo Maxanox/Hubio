@@ -6,11 +6,11 @@
 
 import type { Pastille } from './components/modal/PastillesContexte.svelte';
 
-/** Une ressource de la page (une note, un fichier d'un hub) qu'on peut ouvrir sur place. */
+/** Une ressource de la page (un doc, un fichier d'un hub) qu'on peut ouvrir sur place. */
 export interface ChoseIci {
 	cle: string;
 	nom: string;
-	genre: 'note' | 'file' | 'app' | 'view';
+	genre: 'doc' | 'file' | 'app' | 'view';
 }
 
 export interface Ici {

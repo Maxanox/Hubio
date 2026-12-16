@@ -71,8 +71,8 @@ Dans tout champ de saisie d'une conversation avec Hubio, deux signes ouvrent
 un menu de ce qu'on peut désigner :
 
 - `@` pour les acteurs : les threads (les plus récents d'abord) et les agents ;
-- `#` pour les contenus : d'abord ce que la page ouverte contient (les notes,
-  fichiers et apps du hub), puis les hubs, les apps, et les notes et fichiers
+- `#` pour les contenus : d'abord ce que la page ouverte contient (les docs,
+  fichiers et apps du hub), puis les hubs, les apps, et les docs et fichiers
   de tout l'OS que le catalogue trouve pour ce qu'on a tapé (`os_search`).
   Un `#` suivi d'une espace (un titre Markdown) n'ouvre rien.
 
@@ -80,7 +80,7 @@ On filtre en tapant, on choisit avec les flèches et Entrée (ou d'un clic),
 Échap ferme. À l'envoi, `@Nom` ou `#Nom` devient la même balise que celles
 de Hubio (`<Hub id="…">`, `<App>`, `<Thread>`, `<Agent>`, `<File id="chemin">`),
 affichée en pastille dans la demande : l'agent reçoit l'identifiant exact,
-pas un nom à deviner (un chemin de note qu'il peut passer à `doc_read`).
+pas un nom à deviner (un chemin de doc qu'il peut passer à `doc_read`).
 Une mention ne donne aucun droit. (`#lib/mentions.ts`, `#lib/objets.ts`,
 `Objet.svelte`, `Demande.svelte`.) Hubio n'a pas encore de contacts : le jour
 où il en a, ils entrent dans le menu de `@`. La sélection de l'app ouverte
@@ -217,8 +217,8 @@ reçoit, le message porte « Hubio passed this on from… ».
   qu'il te prévienne.
 
 Dans la démo (modèle simulé) : demande « Tidy up my downloads » puis « Make
-a note of my projects », et écris dans le thread de rangement « Also add the
-hotel in Lisbon to my projects note ».
+a doc of my projects », et écris dans le thread de rangement « Also add the
+hotel in Lisbon to my projects doc ».
 
 ## Toutes les apps dans le même moteur
 
@@ -233,7 +233,7 @@ ramènent l'accueil ; <kbd>Alt</kbd>+<kbd>Tab</kbd> (ou
 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd> ferme celle du premier plan. Une
 app cachée reste ouverte et garde son état.
 
-![Notes ouverte dans le shell, sous la barre système et au-dessus du basculeur](img/apps-moteur-unique-servo-2026-12-10.webp)
+![Docs ouverte dans le shell, sous la barre système et au-dessus du basculeur](img/apps-moteur-unique-servo-2026-12-10.webp)
 
 - **Une origine et un pont par app.** Chaque WebView a son propre délégué,
   qui porte son propre pont (`Bridge::app_bridge`) : le rôle d'une page est
@@ -261,7 +261,7 @@ app cachée reste ouverte et garde son état.
 - **Mémoire** (mesurée sous Xvfb, rendu logiciel, PSS de tous les processus
   du shell) :
 
-  | | Accueil seul | + Notes | + Bonjour Hubio | + une app générée |
+  | | Accueil seul | + Docs | + Bonjour Hubio | + une app générée |
   |---|---|---|---|---|
   | Avant (un processus et une fenêtre par app) | 263 Mo | 433 Mo | 555 Mo | 654 Mo |
   | Moteur unique | 298 Mo | 407 Mo | 409 Mo | 439 Mo |
@@ -283,8 +283,8 @@ hubio-shell --engine servo --components components --app org.hubio.hello \
 Une app parle au cœur par une seule porte, `hubio://api/<outil>` : les outils
 de fichiers, dans la limite des capabilities de son `hubio.toml`, au nom de
 l'app (méthode `app_tool`, écritures auditées). L'app de référence est
-**Notes** (`org.hubio.notes`), des notes en Markdown dans `~/Documents/Notes`,
-le dossier où l'agent « Notes de dossier » écrit aussi. Voir
+**Docs** (`org.hubio.docs`), des docs en Markdown dans `~/Documents/Docs`,
+le dossier où l'agent « Résumés de dossier » écrit aussi. Voir
 [ecrire-une-app.md](ecrire-une-app.md).
 
 ## `hubio://shell/…` : la session de l'accueil

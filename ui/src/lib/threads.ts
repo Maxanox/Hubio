@@ -45,10 +45,26 @@ export function replier(tasks: Task[]): Task[] {
 		.filter((t) => !estSuite(t))
 		.map((t) => {
 			const l = suites.get(t.id);
-			if (!l) return t;
-			const d = enCours([t, ...l].sort((a, b) => a.id - b.id))!;
+			if (!l) return { ...t, newest: t.last };
+			const all = [t, ...l];
+			const d = enCours(all.sort((a, b) => a.id - b.id))!;
+			// The list shows the root's title, and the turn in progress for the rest.
+			const newest = Math.max(...all.map((x) => x.last));
+			const updated_ms = Math.max(...all.map((x) => x.updated_ms ?? 0)) || undefined;
 			return d.id === t.id
-				? { ...t, tour: t.id }
-				: { ...t, state: d.state, suspended: d.suspended, exhausted: d.exhausted, labels: d.labels, tour: d.id };
+				? { ...t, tour: t.id, newest, updated_ms }
+				: {
+						...t,
+						state: d.state,
+						suspended: d.suspended,
+						exhausted: d.exhausted,
+						labels: d.labels,
+						todo: d.todo,
+						questions: d.questions,
+						outcome: d.outcome,
+						tour: d.id,
+						newest,
+						updated_ms
+					};
 		});
 }

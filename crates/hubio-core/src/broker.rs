@@ -1501,7 +1501,7 @@ impl Core {
                 self.emit(
                     id,
                     "task_created",
-                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "hub": hub, "forwarded_from": forwarded_from}),
+                    json!({"description": blob_ref(&hash), "title": d.title, "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "hub": hub, "forwarded_from": forwarded_from}),
                 )
                 .map_err(|e| ToolError::Failed(e.to_string()))?;
                 if let Some(from) = forwarded_from {
@@ -1985,7 +1985,7 @@ mod tests {
     fn web_search_goes_through_webd_and_marks_the_task_untrusted() {
         use std::io::{BufRead, BufReader, Write};
         let f = fixture();
-        std::fs::create_dir_all(f.home.join("Documents/Notes")).unwrap();
+        std::fs::create_dir_all(f.home.join("Documents/Docs")).unwrap();
         std::fs::write(f.home.join("Documents/plan.txt"), "secret").unwrap();
         let mut core = open(&f);
         let socket = f.state.with_file_name("webd.sock");
@@ -2286,6 +2286,86 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_has_a_short_title_an_outcome_and_a_seen_mark() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let sorter = Peer::Agent("org.hubio.file-sorter".parse().unwrap());
+        let parent = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Range mes téléchargements", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let delegate = |core: &mut Core, op: &str, args: Value| {
+            let r = run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": parent, "op": op, "name": DELEGATE_TOOL, "arguments": args, "reason": "x"}}),
+            );
+            assert_eq!(r["status"], "done", "{r}");
+            let out: Value =
+                serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();
+            out["thread"].as_u64().unwrap()
+        };
+        // The orchestrator's title, on one line.
+        let titled = delegate(
+            &mut core,
+            "a",
+            json!({"agent": "org.hubio.file-sorter", "description": "Range les PDF de ~/Downloads dans ~/Documents/PDF, puis dis-moi combien.", "title": "  Ranger les\n PDF  "}),
+        );
+        assert_eq!(core.task(titled).unwrap().title, "Ranger les PDF");
+        // None given: cut from the request.
+        let cut = delegate(
+            &mut core,
+            "b",
+            json!({"agent": "org.hubio.file-sorter", "description": "Chercher des Airbnb ou grands logements pour 34 personnes à Valence (Espagne) et résumer les options"}),
+        );
+        assert_eq!(
+            core.task(cut).unwrap().title,
+            "Chercher des Airbnb ou grands logements…"
+        );
+        assert!(core.task(cut).unwrap().description.contains("34 personnes"));
+
+        // The outcome: the first line of the summary, without Markdown.
+        run(
+            &mut core,
+            &sorter,
+            json!({"method": "complete_task", "params": {"task": titled, "summary": "## Fait\n\n**12 PDF** rangés dans ~/Documents/PDF.\n- a.pdf"}}),
+        );
+        assert_eq!(
+            core.task(titled).unwrap().outcome.as_deref(),
+            Some("12 PDF rangés dans ~/Documents/PDF.")
+        );
+
+        // Seen: one event, then none while nothing changes; the age stays.
+        let age = core.task(titled).unwrap().last_ts_ms();
+        let seen = |core: &mut Core| {
+            run(
+                core,
+                &Peer::User,
+                json!({"method": "mark_thread_seen", "params": {"thread": titled}}),
+            )["seen"]
+                .as_u64()
+        };
+        let first = seen(&mut core).expect("marked seen");
+        assert_eq!(seen(&mut core), Some(first));
+        let t = core.task(titled).unwrap();
+        assert!(t.last < first, "seeing is not activity");
+        assert_eq!(t.last_ts_ms(), age);
+        // An agent can't mark a thread as seen.
+        let r = core.handle_as(
+            &sorter,
+            serde_json::from_value(
+                json!({"method": "mark_thread_seen", "params": {"thread": titled}}),
+            )
+            .unwrap(),
+        );
+        assert!(!r.ok);
+    }
+
+    #[test]
     fn a_finished_thread_wakes_the_orchestrator() {
         use crate::core::{MAX_WAKE_DEPTH, WAKE_STEPS};
         let f = fixture();
@@ -2499,7 +2579,7 @@ mod tests {
         let mut core = open(&f);
         let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
         let sorter = sorter();
-        let notes = Peer::Agent("org.hubio.note-taker".parse().unwrap());
+        let notes = Peer::Agent("org.hubio.folder-summarizer".parse().unwrap());
         let parent = run(
             &mut core,
             &Peer::User,
@@ -2526,7 +2606,7 @@ mod tests {
         )["thread"]
             .as_u64()
             .unwrap();
-        let note = hubio_call(&mut core, parent, "2", DELEGATE_TOOL, json!({"agent": "org.hubio.note-taker", "description": "Note les idées pour l'accueil"}))["thread"].as_u64().unwrap();
+        let note = hubio_call(&mut core, parent, "2", DELEGATE_TOOL, json!({"agent": "org.hubio.folder-summarizer", "description": "Note les idées pour l'accueil"}))["thread"].as_u64().unwrap();
         run(
             &mut core,
             &sorter,
@@ -2979,7 +3059,7 @@ mod tests {
         assert_eq!(core.tasks.len(), 1);
 
         // Lancer le thread dans le hub, c'est l'y rattacher : un accord.
-        let args = json!({"agent": "org.hubio.general-agent", "description": "Write a revision sheet on the Riemann hypothesis as a note", "hub": "maths-courses"});
+        let args = json!({"agent": "org.hubio.general-agent", "description": "Write a revision sheet on the Riemann hypothesis as a doc", "hub": "maths-courses"});
         let r = call(&mut core, &hubio, parent, "4", DELEGATE_TOOL, args.clone());
         assert_eq!(r["status"], "pending", "{r}");
         assert!(r.to_string().contains("hub:maths-courses:attach"), "{r}");
@@ -2996,7 +3076,7 @@ mod tests {
         assert_eq!(core.task(parent).unwrap().hub, None);
 
         // La note : écrire demande l'accord, puis la note est dans le hub.
-        let note = json!({"path": "~/Documents/Notes/Riemann hypothesis.md", "content": "# Riemann hypothesis"});
+        let note = json!({"path": "~/Documents/Docs/Riemann hypothesis.md", "content": "# Riemann hypothesis"});
         let r = call(&mut core, &general, child, "w", "fs_write", note.clone());
         assert_eq!(r["status"], "pending", "{r}");
         approve(&mut core, &r);
@@ -3004,22 +3084,22 @@ mod tests {
         assert_eq!(r["status"], "done", "{r}");
         assert!(
             f.home
-                .join("Documents/Notes/Riemann hypothesis.md")
+                .join("Documents/Docs/Riemann hypothesis.md")
                 .is_file()
         );
         let hub = core.hub("maths-courses").unwrap();
         // Pas une « note de hub » : la note porte l'étiquette du hub, et le
         // hub reçoit la vue Notes qui la montre.
         assert!(
-            hub.notes
+            hub.docs
                 .iter()
-                .any(|n| n.path == "~/Documents/Notes/Riemann hypothesis.md"),
+                .any(|n| n.path == "~/Documents/Docs/Riemann hypothesis.md"),
             "{:?}",
-            hub.notes
+            hub.docs
         );
         assert!(
             hub.members.iter().any(
-                |m| m.kind == crate::protocol::MemberKind::App && m.target == "org.hubio.notes"
+                |m| m.kind == crate::protocol::MemberKind::App && m.target == "org.hubio.docs"
             )
         );
         // Écrire seulement ne rend pas la tâche privée : le nuage reste
@@ -3032,14 +3112,14 @@ mod tests {
             child,
             "l",
             "fs_list",
-            json!({"dir": "~/Documents/Notes"}),
+            json!({"dir": "~/Documents/Docs"}),
         );
         assert_eq!(r["status"], "done", "{r}");
         assert!(core.task(child).unwrap().labels.private);
 
         // Modifier la note par blocs (décision 49) : lire, puis écrire avec
         // l'accord, comme fs_write.
-        let path = "~/Documents/Notes/Riemann hypothesis.md";
+        let path = "~/Documents/Docs/Riemann hypothesis.md";
         let r = call(
             &mut core,
             &general,
@@ -3068,7 +3148,7 @@ mod tests {
         let r = call(&mut core, &general, child, "de", "doc_edit", edit);
         assert_eq!(r["status"], "done", "{r}");
         let on_disk =
-            std::fs::read_to_string(f.home.join("Documents/Notes/Riemann hypothesis.md")).unwrap();
+            std::fs::read_to_string(f.home.join("Documents/Docs/Riemann hypothesis.md")).unwrap();
         assert_eq!(on_disk, "# Riemann hypothesis\n\n## Statement\n");
         // Le changement se défait comme les autres.
         let changes = core.changes_of(child, false);
@@ -3086,12 +3166,8 @@ mod tests {
                 json!({"method": method, "params": {"task": child}}),
             );
         }
-        assert!(
-            !f.home
-                .join("Documents/Notes/Riemann hypothesis.md")
-                .exists()
-        );
-        assert!(core.hub("maths-courses").unwrap().notes.is_empty());
+        assert!(!f.home.join("Documents/Docs/Riemann hypothesis.md").exists());
+        assert!(core.hub("maths-courses").unwrap().docs.is_empty());
     }
 
     /// Hubio crée, modifie et supprime un agent : chaque fois l'accord de
@@ -3192,7 +3268,7 @@ mod tests {
         let task = new_task(&mut core);
         let r = core.handle_as(
             &sorter(),
-            serde_json::from_value(json!({"method": "call_tool", "params": {"task": task, "op": "x", "name": DELEGATE_TOOL, "arguments": {"agent": "org.hubio.note-taker", "description": "x"}, "reason": "x"}})).unwrap(),
+            serde_json::from_value(json!({"method": "call_tool", "params": {"task": task, "op": "x", "name": DELEGATE_TOOL, "arguments": {"agent": "org.hubio.folder-summarizer", "description": "x"}, "reason": "x"}})).unwrap(),
         );
         assert_eq!(r.result.unwrap()["status"], "invalid");
     }
@@ -3401,7 +3477,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
     #[test]
     fn wasm_tools_are_governed_like_the_others() {
         let f = fixture();
-        std::fs::create_dir_all(f.home.join("Documents/Notes")).unwrap();
+        std::fs::create_dir_all(f.home.join("Documents/Docs")).unwrap();
         std::fs::write(f.home.join("Documents/rapport.md"), "# Rapport\n## Suite\n").unwrap();
         let mut core = open(&f);
         core.register(
@@ -3412,7 +3488,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
                 version = "0.1.0"
                 kind = "agent"
                 entry = "AGENTS.md"
-                capabilities = ["tool:*:invoke", "fs:~/Documents:read", "fs:~/Documents/Notes:write", "fs:~/Downloads:read"]
+                capabilities = ["tool:*:invoke", "fs:~/Documents:read", "fs:~/Documents/Docs:write", "fs:~/Downloads:read"]
                 [agent]
                 tools = ["text_stats", "markdown_outline", "text_slug", "fs_read"]
                 "#,
@@ -3485,7 +3561,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         assert_eq!(out["status"], "invalid", "{out}");
 
         // Écrire : il faut l'utilisateur, puis le fichier est créé une fois.
-        let args = json!({"path": "~/Documents/rapport.md", "to": "~/Documents/Notes/plan.md"});
+        let args = json!({"path": "~/Documents/rapport.md", "to": "~/Documents/Docs/plan.md"});
         let pending = call(&mut core, "3", "markdown_outline", args.clone());
         assert_eq!(pending["status"], "pending", "{pending}");
         let listed = run(&mut core, &Peer::User, json!({"method": "list_pending"}));
@@ -3500,10 +3576,10 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             [
                 "tool:org.hubio.text-tools/markdown_outline:invoke",
                 "fs:~/Documents/rapport.md:read",
-                "fs:~/Documents/Notes/plan.md:write"
+                "fs:~/Documents/Docs/plan.md:write"
             ]
         );
-        assert!(!f.home.join("Documents/Notes/plan.md").exists());
+        assert!(!f.home.join("Documents/Docs/plan.md").exists());
         run(
             &mut core,
             &Peer::User,
@@ -3512,7 +3588,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         let done = call(&mut core, "3", "markdown_outline", args);
         assert_eq!(done["status"], "done", "{done}");
         assert_eq!(
-            std::fs::read_to_string(f.home.join("Documents/Notes/plan.md")).unwrap(),
+            std::fs::read_to_string(f.home.join("Documents/Docs/plan.md")).unwrap(),
             "- Rapport\n  - Suite\n"
         );
         let events = run(
@@ -3530,7 +3606,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
             .clone();
         assert_eq!(
             undo,
-            json!({"op": "remove", "path": "~/Documents/Notes/plan.md"})
+            json!({"op": "remove", "path": "~/Documents/Docs/plan.md"})
         );
 
         // Le file-sorter ne déclare pas tool:…:invoke : il ne voit rien.
@@ -4380,7 +4456,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         };
         let sheet = launch(&mut core, "d1", "org.hubio.general-agent");
         let quiz = launch(&mut core, "d2", "org.hubio.app-builder");
-        let note = "~/Documents/Notes/Riemann.md";
+        let note = "~/Documents/Docs/Riemann.md";
         content(&call(
             &mut core,
             &general,
@@ -4446,7 +4522,7 @@ tools = ["shell_exec", "shell_import", "shell_export"]
 
         // Le fichier a été modifié par l'utilisateur : l'agent le laisse.
         std::thread::sleep(std::time::Duration::from_millis(10));
-        let path = f.home.join("Documents/Notes/Riemann.md");
+        let path = f.home.join("Documents/Docs/Riemann.md");
         std::fs::write(&path, "# Riemann, avec mes notes").unwrap();
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
         std::fs::File::options()

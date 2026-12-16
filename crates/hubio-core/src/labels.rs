@@ -189,7 +189,7 @@ impl LabelRules {
     /// de la tâche vers le fichier, et l'outil ne rend rien de ce qui était
     /// là (au plus « existe déjà »). Le fichier écrit, lui, hérite des
     /// étiquettes de la tâche. Ainsi l'agent qui rédige une note dans
-    /// `~/Documents/Notes` sans rien lire reste dans le nuage si
+    /// `~/Documents/Docs` sans rien lire reste dans le nuage si
     /// l'utilisateur le préfère. Ce qu'un déplacement emporte est étiqueté
     /// par sa source (`move`).
     pub fn of_call(&self, capabilities: &[Capability]) -> (Labels, Option<String>) {
@@ -473,7 +473,7 @@ mod tests {
     fn a_write_alone_does_not_label_the_task() {
         let rules = LabelRules::default();
         let cap = |s: &str| s.parse::<Capability>().unwrap();
-        let (l, _) = rules.of_call(&[cap("fs:~/Documents/Notes/a.md:write")]);
+        let (l, _) = rules.of_call(&[cap("fs:~/Documents/Docs/a.md:write")]);
         assert_eq!(l, Labels::default());
         let (l, _) = rules.of_call(&[cap("fs:~/Downloads/x:write")]);
         assert_eq!(l, Labels::default());

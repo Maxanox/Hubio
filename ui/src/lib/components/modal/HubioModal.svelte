@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Hubio par-dessus tout, le même partout, monté une fois par le layout.
 	// Trois portes : Super+K cherche partout (ouvrir vite un hub, une app, une
-	// note), Super+J ouvre la conversation avec Hubio, Super+T cherche sur le
+	// doc), Super+J ouvre la conversation avec Hubio, Super+T cherche sur le
 	// Web (la page s'ouvre en visite, docs/visite.md). Le même raccourci une
 	// seconde fois ferme ; un autre passe à sa vue. À droite, la
 	// carte des threads, qui devient le chat d'un thread quand on en ouvre un
@@ -17,7 +17,7 @@
 	import { core, shell, type AppInfo, type ModalLayout, type OsItem, type RecentUse, type SearchHit } from '#lib';
 	import { hubs, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
-	import { session, enFile, type VueModal } from '#lib/session.svelte.js';
+	import { session, type VueModal } from '#lib/session.svelte.js';
 	import { lireCommande } from '#lib/commandes.js';
 	import { mentions, encoder, type Mentionnable } from '#lib/mentions.js';
 	import { autogrow } from '#lib/autogrow.js';
@@ -29,6 +29,7 @@
 	import HubIcon from '../hub/HubIcon.svelte';
 	import { fenetres } from '#lib/flottantes.svelte.js';
 	import ThreadDetail from '../home/ThreadDetail.svelte';
+	import ThreadList from '../threads/ThreadList.svelte';
 	import PastillesContexte, { type Pastille } from './PastillesContexte.svelte';
 	import { lireContexte, baliseContexte, extrait, type ContexteApp } from '#lib/contexte-app.js';
 	import { readPageContext, sharePage, type PageContext } from '#lib/page-context.js';
@@ -39,7 +40,6 @@
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import CornerDownLeftIcon from '@lucide/svelte/icons/corner-down-left';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -174,7 +174,7 @@
 
 	/** Une navigation ferme le modal sans ramener l'app qu'il avait cachée. */
 	/** Le membre d'une clé « in:<hub>:… » : une app porte « |<chemin> » après
-	 *  son id ; une note ou un fichier est son chemin entier (même avec « | »). */
+	 *  son id ; un doc ou un fichier est son chemin entier (même avec « | »). */
 	const membreDe = (cle: string) => (cle.startsWith('app:') ? cle.split('|')[0] : cle);
 
 	function partir(chemin: string) {
@@ -277,7 +277,7 @@
 	// Le texte des conversations, cherché par le cœur un court instant après
 	// la frappe.
 	let trouves: SearchHit[] = $state([]);
-	// Ce que le catalogue du cœur trouve dans tout l'OS (notes, fichiers,
+	// Ce que le catalogue du cœur trouve dans tout l'OS (docs, fichiers,
 	// agents), cherché en même temps.
 	let choses: OsItem[] = $state([]);
 	$effect(() => {
@@ -292,11 +292,11 @@
 		choses = [];
 		const minuterie = setTimeout(() => {
 			// Ce que les apps ont donné est cherché à part, avec sa propre
-			// limite : une app bavarde ne prend pas la place des notes.
+			// limite : une app bavarde ne prend pas la place des docs.
 			// Un hub créé pendant que le modal est ouvert (par Hubio, juste
 			// avant) doit se trouver aussi : la liste est relue.
 			hubs.list().then((h) => (listeHubs = h), () => {});
-			const partout = core.osSearch(q, { kinds: ['hub', 'note', 'file', 'agent', 'conversation'], limit: 12 });
+			const partout = core.osSearch(q, { kinds: ['hub', 'doc', 'file', 'agent', 'conversation'], limit: 12 });
 			const desApps = core.osSearch(q, { kinds: ['item'], limit: 5 }).catch(() => ({ items: [], conversations: [] }));
 			Promise.all([partout, desApps]).then(
 				([t, a]) => {
@@ -399,7 +399,7 @@
 				return partir(resolve('/hub') + '?id=' + encodeURIComponent(r.id ?? ''));
 			case 'agent':
 				return partir(resolve('/agents/manage'));
-			case 'note':
+			case 'doc':
 			case 'file':
 				// Un fichier hors de tout hub : la question à Hubio est amorcée.
 				if (r.cle.startsWith('ask-file:')) {
@@ -411,8 +411,8 @@
 					requete = `About the file ${affiche}: `;
 					return void tick().then(() => champ?.focus());
 				}
-				// Une note sans hub : l'app Notes.
-				if (r.cle.startsWith('note:')) return partir(resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
+				// Un doc sans hub : l'app Docs.
+				if (r.cle.startsWith('doc:')) return partir(resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
 				if (r.cle.startsWith('here:')) {
 					// La page ouvre ce membre elle-même : l'app cachée ne revient pas.
 					session.fermerSansRetour();
@@ -525,7 +525,7 @@
 	 *  réponse qui s'écrit ne fait plus descendre, le bouton rond apparaît. */
 	const SEUIL = 160;
 	/** Ce que la page ouverte contient, proposé en tête après « # » : ses
-	 *  notes et fichiers (par leur chemin), ses apps. */
+	 *  docs et fichiers (par leur chemin), ses apps. */
 	/** La pastille de ce qu'on regardait dans l'app : un clic la retire. */
 	const pastillesApp = $derived.by((): Pastille[] => {
 		const p = pageContext;
@@ -571,7 +571,7 @@
 			const deux = c.cle.indexOf(':');
 			const cible = c.cle.slice(deux + 1);
 			if (deux < 0 || !cible || !c.nom) continue;
-			if (c.genre === 'note' || c.genre === 'file') out.push({ tag: 'File', id: cible, label: c.nom, genre: c.genre });
+			if (c.genre === 'doc' || c.genre === 'file') out.push({ tag: 'File', id: cible, label: c.nom, genre: c.genre });
 			else if (c.genre === 'app') out.push({ tag: 'App', id: cible, label: c.nom, genre: 'app' });
 		}
 		return out;
@@ -607,25 +607,9 @@
 
 	// ---- Threads -------------------------------------------------------------
 
-	const rang = (s: string) => (s === 'waiting' ? 0 : s === 'running' ? 1 : s === 'queued' ? 2 : 3);
-	function etat(t: (typeof session.threads)[number]): 'waiting' | 'running' | 'queued' | 'done' | 'other' {
-		if (t.state === 'suspended') return 'waiting';
-		if (t.state === 'running') return enFile(session.tasks, t) ? 'queued' : 'running';
-		if (t.state === 'done') return 'done';
-		return 'other';
-	}
-	const LIBELLE = { waiting: 'waiting for you', running: 'working', queued: 'queued', done: 'done', other: 'stopped' };
-	const listeThreads = $derived(
-		session.threads
-			.filter((t) => t.follows === undefined)
-			.map((t) => ({ t, e: etat(t) }))
-			.sort((a, b) => rang(a.e) - rang(b.e) || b.t.id - a.t.id)
-	);
+	// The list itself (groups, short titles, status lines): ../threads/ThreadList.
+	const listeThreads = $derived(session.threads.filter((t) => t.follows === undefined));
 	const hubIci = $derived(session.ici?.hub);
-	const threadsIci = $derived(hubIci ? listeThreads.filter((x) => x.t.hub === hubIci) : []);
-	const threadsAilleurs = $derived(
-		listeThreads.filter((x) => !hubIci || x.t.hub !== hubIci).filter((x, i) => x.e !== 'done' || i < 12).slice(0, 14)
-	);
 	const tacheOuverte = $derived(session.tasks.find((t) => t.id === thread));
 	const nomHub = (id?: string) => listeHubs.find((h) => h.id === id)?.name;
 
@@ -753,7 +737,7 @@
 						<span class="hb-kbd" title="Switch conversation">Super J</span>
 					{/if}
 					<span class="flex-1"></span>
-					<button class="hb-btn quiet petit" onclick={() => ((mode = 'search'), tick().then(() => champ?.focus()))} title="Search hubs, apps and notes">
+					<button class="hb-btn quiet petit" onclick={() => ((mode = 'search'), tick().then(() => champ?.focus()))} title="Search hubs, apps and docs">
 						<SearchIcon class="size-3.5" color={ink.muted} data-n={n()} /> Search
 					</button>
 					{#if session.modele}<button type="button" class="modele" title="Settings › Models" onclick={() => session.ouvrirReglages('modeles')}>{session.modele}</button>{/if}
@@ -843,8 +827,8 @@
 									<AppIcon id={r.id ?? ''} kind="app" size="sm" />
 								{:else if r.sorte === 'thread' || r.sorte === 'agent'}
 									<AppIcon id={r.id ?? ''} kind="agent" size="sm" />
-								{:else if r.sorte === 'note'}
-									<StickyNoteIcon class="size-4" color={ink.muted} data-n={n()} />
+								{:else if r.sorte === 'doc'}
+									<FileTextIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.sorte === 'file'}
 									<FileIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.sorte === 'web'}
@@ -867,7 +851,7 @@
 						{#if mode === 'web'}
 							<p class="vide">Search the Web with {MOTEURS[moteur].nom}, or type an address. The page opens over what you were doing.</p>
 						{:else}
-							<p class="vide">Type to search your hubs, apps and notes, or to ask Hubio.</p>
+							<p class="vide">Type to search your hubs, apps and docs, or to ask Hubio.</p>
 						{/if}
 					{/each}
 				</div>
@@ -880,7 +864,7 @@
 					<input
 						bind:this={champ}
 						bind:value={requete}
-						placeholder={mode === 'web' ? 'Search the Web or type an address…' : 'Ask Hubio, or search hubs, apps, notes…'}
+						placeholder={mode === 'web' ? 'Search the Web or type an address…' : 'Ask Hubio, or search hubs, apps, docs…'}
 						aria-label={mode === 'web' ? 'Search the Web' : 'Ask Hubio or search'}
 						autocomplete="off"
 						onkeydown={clavierRecherche}
@@ -916,32 +900,16 @@
 					<span class="compte">{listeThreads.length}</span>
 				</header>
 				<div class="threads">
-					{#if threadsIci.length > 0}
-						<p class="groupe ici">Here · {session.ici?.nom}</p>
-						<div class="ici-boite">
-							{#each threadsIci as { t, e } (t.id)}
-								<button class="thread" onclick={() => (thread = t.id)}>
-									<span class={['point', e]}></span>
-									<span class="min-w-0">
-										<span class="t">{t.description}</span>
-										<span class="s">{session.nom(t.agent) ?? 'Agent'} · {LIBELLE[e]}</span>
-									</span>
-								</button>
-							{/each}
-						</div>
-					{/if}
-					{#if threadsAilleurs.length > 0}
-						{#if threadsIci.length > 0}<p class="groupe">Elsewhere</p>{/if}
-						{#each threadsAilleurs as { t, e } (t.id)}
-							<button class="thread" onclick={() => (thread = t.id)}>
-								<span class={['point', e]}></span>
-								<span class="min-w-0">
-									<span class="t">{t.description}</span>
-									<span class="s">{[session.nom(t.agent) ?? 'Agent', LIBELLE[e], nomHub(t.hub)].filter(Boolean).join(' · ')}</span>
-								</span>
-							</button>
-						{/each}
-					{/if}
+					<ThreadList
+						threads={listeThreads}
+						tasks={session.tasks}
+						pending={session.pending}
+						hubName={nomHub}
+						here={hubIci}
+						hereName={session.ici?.nom}
+						doneShown={8}
+						onopen={(id) => (thread = id)}
+					/>
 					{#if listeThreads.length === 0}
 						<p class="vide">No threads yet. Ask Hubio for something and its threads show up here.</p>
 					{/if}
@@ -1275,66 +1243,11 @@
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		padding: 0 0 0.75rem;
-	}
-	.threads .groupe {
-		padding: 0.75rem 1rem 0.375rem;
+		padding: 0 0.5rem 0.75rem;
 	}
 	.threads .vide {
-		padding: 0.75rem 1rem;
-	}
-	.ici-boite {
-		margin: 0 0.5rem;
-		padding: 0.125rem 0 0.375rem;
-		border-radius: 0.875rem;
-		border: 1px solid rgb(142 150 255 / 0.18);
-		background: rgb(142 150 255 / 0.07);
-	}
-	.thread {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.625rem;
-		width: 100%;
-		padding: 0.5rem 1rem;
-		text-align: left;
-		cursor: pointer;
-	}
-	.ici-boite .thread {
-		padding: 0.5rem 0.625rem;
-	}
-	.thread:hover {
-		background: var(--hb-surface);
-	}
-	.thread .t {
-		display: block;
+		padding: 0.75rem 0.5rem;
 		font-size: var(--hb-text-sm);
-		line-height: 1.35;
-		color: var(--hb-text);
-	}
-	.thread .s {
-		display: block;
-		margin-top: 0.125rem;
-		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
-	}
-	.point {
-		flex: none;
-		width: 0.5rem;
-		height: 0.5rem;
-		margin-top: 0.375rem;
-		border-radius: 50%;
-		background: var(--hb-text-3);
-	}
-	.point.running {
-		background: var(--hb-accent);
-		box-shadow: 0 0 0 3px var(--hb-accent-soft);
-	}
-	.point.waiting {
-		background: var(--hb-warn);
-		box-shadow: 0 0 0 3px var(--hb-warn-soft);
-	}
-	.point.queued {
-		background: transparent;
-		border: 1px solid var(--hb-text-3);
 	}
 </style>

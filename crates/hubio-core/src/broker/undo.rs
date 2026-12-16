@@ -187,7 +187,7 @@ impl Core {
                 // Supprimer un hub ne se rattrape pas : seulement s'il n'a
                 // rien de l'utilisateur (chose rangée, accord donné pour ce hub).
                 let user = c.members.iter().any(|m| m.added_by == "user")
-                    || c.notes.iter().any(|n| n.added_by == "user")
+                    || c.docs.iter().any(|n| n.added_by == "user")
                     || !c.grants.is_empty();
                 user.then(|| {
                     format!(
@@ -229,8 +229,8 @@ impl Core {
             }
             UndoEntry::HubRemove { hub, kind, target } => {
                 let c = self.hub(hub).ok()?;
-                let by_user = if kind == "note" {
-                    c.notes
+                let by_user = if kind == "doc" {
+                    c.docs
                         .iter()
                         .any(|n| n.path == *target && n.added_by == "user")
                 } else {

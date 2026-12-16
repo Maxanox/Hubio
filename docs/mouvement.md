@@ -56,7 +56,7 @@ transition de `transform`, de taille ou de position prend un `--hb-move-*`.
   fichier », « Attend ton accord ») avec la durée qui défile ; le libellé
   vient du fil d'événements (`ui/src/lib/activite.ts`). Les trois points
   `.hb-dots` sont, avec le point d'un agent au travail, la seule boucle.
-  `ThreadNote.svelte` note sous une réponse le thread qu'elle a lancé.
+  `ThreadNote.svelte` doc sous une réponse le thread qu'elle a lancé.
 - **Texte des réponses** : `Reponse.svelte` le rend en Markdown avec
   svelte-streamdown (MIT), qui accepte un texte encore incomplet. Sous Servo
   les listes numérotées affichent « 0. » et les compteurs CSS restent à zéro :

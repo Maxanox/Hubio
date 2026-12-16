@@ -31,8 +31,24 @@ pub const MAX_REQUEST: usize = 500;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckArgs {
-    /// The widget card, as docs/widgets.md describes it: a brick tree in `view` (and `views.S|M|L`), or title/value/caption/items; plus timeline, expires_ms, relevance if useful. No actions and no item: a widget without an app has nothing to open or write.
+    #[schemars(schema_with = "card_schema")]
     pub card: Value,
+}
+
+/// Le schéma d'une carte : un texte JSON. Essais avec Gemini Flash-Lite
+/// (2026-12-16, météo de Valence) : une carte sans type arrive avec `view`
+/// en texte JSON, mais cassé un coup sur deux ; un arbre typé « object » est
+/// vidé par le décodage contraint de Gemini (`children: [0, false]`) ; la
+/// carte entière en texte réussit en deux appels, trois fois sur trois. Le
+/// cœur accepte aussi un objet (d'autres modèles l'envoient ainsi), remet
+/// d'aplomb ce qui arrive de travers (`user_widgets::lenient`) et vérifie
+/// le reste.
+fn card_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::Schema::try_from(serde_json::json!({
+        "type": "string",
+        "description": "The widget card as JSON text: one object with view (the root brick, {\"type\": \"stack\", \"children\": [...]}), views (S, M, L), title, value, caption, items, expires_ms, timeline, relevance (docs/widgets.md). Write the whole object, every brick out. No actions, no item, no error: a widget without an app only shows."
+    }))
+    .expect("un objet")
 }
 
 impl CheckArgs {
@@ -52,7 +68,7 @@ pub struct SaveArgs {
     pub name: String,
     /// The user's request, in their words, kept so the widget can be remade or refreshed later.
     pub request: String,
-    /// The card (checked like widget_check).
+    #[schemars(schema_with = "card_schema")]
     pub card: Value,
     /// The size it starts at on the Home: "S", "M" (default) or "L". Ignored on an update.
     #[serde(default, skip_serializing_if = "Option::is_none")]

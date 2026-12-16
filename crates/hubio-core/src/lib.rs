@@ -36,6 +36,7 @@ pub mod catalog;
 pub mod components;
 pub mod content;
 pub mod core;
+pub mod docs_migration;
 pub mod home;
 pub mod hubs;
 pub mod identity;

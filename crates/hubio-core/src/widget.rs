@@ -47,9 +47,17 @@ pub const ICONS: &[&str] = &[
     "circle-check",
     "clock",
     "cloud",
+    "cloud-drizzle",
+    "cloud-fog",
+    "cloud-lightning",
+    "cloud-moon",
     "cloud-rain",
+    "cloud-snow",
+    "cloud-sun",
+    "cloud-sun-rain",
     "coffee",
     "droplet",
+    "droplets",
     "dumbbell",
     "file-text",
     "flag",
@@ -73,9 +81,11 @@ pub const ICONS: &[&str] = &[
     "plus",
     "repeat",
     "shopping-cart",
+    "snowflake",
     "sparkles",
     "star",
     "sun",
+    "sunrise",
     "sunset",
     "target",
     "thermometer",
@@ -84,6 +94,7 @@ pub const ICONS: &[&str] = &[
     "trending-down",
     "trending-up",
     "trophy",
+    "umbrella",
     "users",
     "utensils",
     "wallet",
@@ -234,8 +245,16 @@ fn node(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -
 
 fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -> Value {
     let Some(obj) = v.as_object() else {
-        w.faults
-            .push(format!("{path}: a brick is an object with a \"type\""));
+        w.faults.push(match v {
+            Value::String(_) => format!(
+                "{path}: a string that is not a valid JSON brick; send the brick as a JSON object with a \"type\" (no placeholders: write every brick out)"
+            ),
+            Value::Array(_) => format!("{path}: a brick is a JSON object with a \"type\", not a list"),
+            Value::Null => format!("{path}: a brick is a JSON object with a \"type\", not null"),
+            _ => format!(
+                "{path}: a brick is a JSON object with a \"type\", not {v} (no placeholders: write every brick out)"
+            ),
+        });
         return Value::Null;
     };
     if depth > MAX_DEPTH {
@@ -268,6 +287,12 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
         ],
         "dots" => &["data", "columns", "color", "empty", "shape", "gap", "today"],
         "time" => &["at", "style", "size", "weight", "color", "tabular"],
+        "" => {
+            w.faults.push(format!(
+                "{path}.type: missing; every brick needs one: stack, grid, spacer, text, icon, shape, path, ring, bar, chart, dots, time"
+            ));
+            return Value::Null;
+        }
         _ => {
             w.faults.push(format!(
                 "{path}.type: {kind:?} is not a brick (stack, grid, spacer, text, icon, shape, path, ring, bar, chart, dots, time)"
@@ -423,9 +448,7 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
                 Some(n) if ICONS.contains(&n) => {
                     out.insert("name".into(), Value::from(n));
                 }
-                _ => w
-                    .faults
-                    .push(format!("{path}.name: one of {}", ICONS.join(", "))),
+                other => w.faults.push(unknown_icon(path, other)),
             }
             num(w, path, obj, &mut out, "size", 10.0, 96.0);
             ink(w, path, obj, &mut out, "color", &here, 3.0);
@@ -600,6 +623,43 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
     Value::Object(out)
 }
 
+/// La taille de texte de l'échelle la plus proche.
+pub fn nearest_text_size(n: f64) -> u64 {
+    // À égale distance, la plus grande (plus lisible).
+    *TEXT_SIZES
+        .iter()
+        .min_by(|a, b| {
+            ((**a as f64) - n)
+                .abs()
+                .total_cmp(&((**b as f64) - n).abs())
+                .then(b.cmp(a))
+        })
+        .expect("échelle non vide")
+}
+
+/// Une icône inconnue : les plus proches d'abord (même mot), puis toutes.
+fn unknown_icon(path: &str, name: Option<&str>) -> String {
+    let all = ICONS.join(", ");
+    let Some(name) = name else {
+        return format!("{path}.name: the name of an icon, one of {all}");
+    };
+    let words: Vec<&str> = name.split('-').filter(|w| w.len() > 2).collect();
+    let near: Vec<&str> = ICONS
+        .iter()
+        .copied()
+        .filter(|i| i.split('-').any(|p| words.contains(&p)) || i.starts_with(name))
+        .take(6)
+        .collect();
+    if near.is_empty() {
+        format!("{path}.name: no icon {name:?}; use one of {all}")
+    } else {
+        format!(
+            "{path}.name: no icon {name:?}; closest: {}. All icons: {all}",
+            near.join(", ")
+        )
+    }
+}
+
 fn children(
     w: &mut Walk<'_>,
     path: &str,
@@ -648,14 +708,20 @@ fn text_style(
                 size = n as f64;
                 out.insert("size".into(), Value::from(n));
             }
-            _ => w.faults.push(format!(
-                "{path}.size: one of {}",
-                TEXT_SIZES
+            _ => {
+                let scale = TEXT_SIZES
                     .iter()
                     .map(u64::to_string)
                     .collect::<Vec<_>>()
-                    .join(", ")
-            )),
+                    .join(", ");
+                w.faults.push(match s.as_f64() {
+                    Some(n) => format!(
+                        "{path}.size: {n} is not on the type scale, use {} (the scale: {scale})",
+                        nearest_text_size(n)
+                    ),
+                    None => format!("{path}.size: a number, one of {scale}"),
+                })
+            }
         }
     }
     word(

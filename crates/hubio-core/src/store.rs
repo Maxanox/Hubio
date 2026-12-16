@@ -514,13 +514,13 @@ mod tests {
         std::fs::create_dir_all(src.join("ui")).unwrap();
         std::fs::write(
             src.join("hubio.toml"),
-            "id = \"org.hubio.notes\"\nname = \"Notes\"\nversion = \"99.0.0\"\nkind = \"app\"\nentry = \"ui/index.html\"\n",
+            "id = \"org.hubio.docs\"\nname = \"Docs\"\nversion = \"99.0.0\"\nkind = \"app\"\nentry = \"ui/index.html\"\n",
         )
         .unwrap();
         std::fs::write(src.join("ui/index.html"), "x").unwrap();
-        let mut i = info("org.hubio.notes", "99.0.0");
+        let mut i = info("org.hubio.docs", "99.0.0");
         i.kind = "app".into();
-        i.name = "Notes".into();
+        i.name = "Docs".into();
         repo.publish(&src, i, None).unwrap();
         hubio_registry::stored::spawn_dir_server(&t.join("stored.sock"), repo.dir.clone()).unwrap();
         let mut core = open(t, &repo.dir.join("1.root.json"));
@@ -529,7 +529,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|p| p["id"] == "org.hubio.notes")
+            .find(|p| p["id"] == "org.hubio.docs")
             .cloned();
         {
             let p = p.expect("au catalogue");
@@ -537,7 +537,7 @@ mod tests {
             assert_eq!(p["update"], false);
             let e = call(
                 &mut core,
-                json!({"method": "store_install", "params": {"id": "org.hubio.notes"}}),
+                json!({"method": "store_install", "params": {"id": "org.hubio.docs"}}),
             )
             .unwrap_err();
             assert!(e.contains("system"), "{e}");

@@ -3,16 +3,16 @@
 <meta charset="utf-8">
 <title>Docs</title>
 <!--
-  Notes : l'app de référence de Hubio (voir docs/ecrire-une-app.md).
+  Docs : l'app de référence de Hubio (voir docs/ecrire-une-app.md).
   Elle s'ouvre dans sa propre vue du shell et ne voit que ses fichiers ; ses notes,
-  dans ~/Documents/Notes, passent par hubio://api/ (hubio.js), dans la limite
+  dans ~/Documents/Docs, passent par hubio://api/ (hubio.js), dans la limite
   des capabilities de son hubio.toml.
 -->
 <!-- Le thème de Hubio (police, jetons --hb-*, classes .hb-*), servi par le shell. -->
 <link rel="stylesheet" href="hubio://theme/hubio.css">
-<!-- KaTeX, servi par le shell : les formules des notes ($…$, $$…$$). -->
+<!-- KaTeX, servi par le shell : les formules des docs ($…$, $$…$$). -->
 <link rel="stylesheet" href="hubio://theme/katex/katex.min.css">
-<link rel="stylesheet" href="notes.css">
+<link rel="stylesheet" href="docs.css">
 <body class="hb-app">
 <div id="app">
   <aside id="cote">
@@ -29,7 +29,7 @@
       <input id="filtre" type="text" placeholder="Search" autocomplete="off">
     </div>
     <nav id="liste"></nav>
-    <footer id="pied">~/Documents/Notes</footer>
+    <footer id="pied">~/Documents/Docs</footer>
   </aside>
 
   <main id="principal">
@@ -40,9 +40,9 @@
         “Make a doc of my projects”, and it will show up in the list. Click any block of a doc to edit it in place.</p>
     </div>
 
-    <div id="note" class="cache">
+    <div id="doc" class="cache">
       <div class="barre">
-        <div class="titre-note">
+        <div class="titre-doc">
           <div id="titre"></div>
           <div id="chemin"></div>
         </div>
@@ -64,6 +64,6 @@
 <script src="hubio://theme/katex/katex.min.js"></script>
 <script src="markdown.js"></script>
 <script src="tableau.js"></script>
-<script src="notes.js"></script>
+<script src="docs.js"></script>
 </body>
 </html>

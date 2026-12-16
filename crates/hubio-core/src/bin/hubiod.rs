@@ -102,6 +102,16 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    // Notes became docs (2026-12-16): old names and paths move, once,
+    // before anything reads them.
+    if let Some(dir) = &state {
+        let user_dirs: Vec<std::path::PathBuf> = [&user_agents, &user_apps, &user_services]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        hubio_core::docs_migration::migrate(dir, home.as_deref(), &user_dirs);
+    }
     let audit = match audit {
         Some(path) => AuditLog::open(path)?,
         None => AuditLog::in_memory(),

@@ -450,7 +450,7 @@ pub const VERSIONS: &str = "~/.hubio/versions";
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SaveArgs {
-    /// File to save, for example "~/Documents/Notes/groceries.md".
+    /// File to save, for example "~/Documents/Docs/groceries.md".
     path: String,
     /// New text content of the file.
     content: String,
@@ -753,15 +753,15 @@ mod tests {
         assert!(Registry::standard().get("fs_save").is_none());
         let r = Registry::for_apps();
         assert!(r.get("shell_exec").is_none() && r.get("task_delegate").is_none());
-        let args = json!({"path": "~/Documents/Notes/a.md", "content": "un"});
+        let args = json!({"path": "~/Documents/Docs/a.md", "content": "un"});
         call(&r, &ctx, "fs_save", args).unwrap();
-        let args = json!({"path": "~/Documents/Notes/a.md", "content": "deux"});
+        let args = json!({"path": "~/Documents/Docs/a.md", "content": "deux"});
         call(&r, &ctx, "fs_save", args).unwrap();
         let read = |p: &str| std::fs::read_to_string(d.path().join(p)).unwrap();
-        assert_eq!(read("Documents/Notes/a.md"), "deux");
-        assert_eq!(read(".hubio/versions/Documents/Notes/a.md"), "un");
+        assert_eq!(read("Documents/Docs/a.md"), "deux");
+        assert_eq!(read(".hubio/versions/Documents/Docs/a.md"), "un");
         // Pas de fichier temporaire oublié, et rien dans ~/.hubio.
-        assert!(!d.path().join("Documents/Notes/.a.md.hubio-tmp").exists());
+        assert!(!d.path().join("Documents/Docs/.a.md.hubio-tmp").exists());
         let args = json!({"path": "~/.hubio/x", "content": ""});
         assert!(call(&r, &ctx, "fs_save", args).is_err());
     }
@@ -846,12 +846,12 @@ mod tests {
     #[test]
     fn write_read_search_mkdir() {
         let (_d, ctx, r) = setup();
-        call(&r, &ctx, "fs_mkdir", json!({"path": "~/Documents/Notes"})).unwrap();
+        call(&r, &ctx, "fs_mkdir", json!({"path": "~/Documents/Docs"})).unwrap();
         call(
             &r,
             &ctx,
             "fs_write",
-            json!({"path": "~/Documents/Notes/n.md", "content": "bonjour le monde"}),
+            json!({"path": "~/Documents/Docs/n.md", "content": "bonjour le monde"}),
         )
         .unwrap();
         assert!(
@@ -859,7 +859,7 @@ mod tests {
                 &r,
                 &ctx,
                 "fs_write",
-                json!({"path": "~/Documents/Notes/n.md", "content": "x"})
+                json!({"path": "~/Documents/Docs/n.md", "content": "x"})
             )
             .is_err()
         );
@@ -867,13 +867,13 @@ mod tests {
             &r,
             &ctx,
             "fs_read",
-            json!({"path": "~/Documents/Notes/n.md", "offset": 8, "limit": 2}),
+            json!({"path": "~/Documents/Docs/n.md", "offset": 8, "limit": 2}),
         )
         .unwrap();
         assert_eq!(out["content"], "le");
         assert_eq!(out["next_offset"], 10);
         let found = call(&r, &ctx, "fs_search", json!({"dir": "~", "pattern": "N.M"})).unwrap();
-        assert_eq!(found["matches"][0]["path"], "~/Documents/Notes/n.md");
+        assert_eq!(found["matches"][0]["path"], "~/Documents/Docs/n.md");
         let stat = call(&r, &ctx, "fs_stat", json!({"path": "~/nope"})).unwrap();
         assert_eq!(stat["exists"], false);
     }

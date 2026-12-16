@@ -993,7 +993,7 @@ mod tests {
         assert_eq!(text["state"], "enabled");
         assert_eq!(text["runtime"], "wasm");
         assert_eq!(text["tools"].as_array().unwrap().len(), 3);
-        assert_eq!(find(&o, "org.hubio.notes").unwrap()["kind"], "app");
+        assert_eq!(find(&o, "org.hubio.docs").unwrap()["kind"], "app");
         let hubio = find(&o, NATIVE_AGENT).unwrap();
         assert_eq!(hubio["kind"], "agent");
         assert_eq!(hubio["essential"], true);
@@ -1137,7 +1137,7 @@ mod tests {
         source(
             &f,
             "jokes",
-            &with_caps("0.2.0", r#""fs:~/Documents/Notes:read""#),
+            &with_caps("0.2.0", r#""fs:~/Documents/Docs:read""#),
         );
         let v = ok(
             &mut core,
@@ -1152,7 +1152,7 @@ mod tests {
             "jokes",
             &with_caps(
                 "0.3.0",
-                r#""fs:~/Documents/Notes:read", "fs:~/Documents/Notes:write""#,
+                r#""fs:~/Documents/Docs:read", "fs:~/Documents/Docs:write""#,
             ),
         );
         let v = ok(
@@ -1164,7 +1164,7 @@ mod tests {
         assert_eq!(v["pending_update"]["version"], "0.3.0");
         assert_eq!(
             v["pending_update"]["added"],
-            json!(["fs:~/Documents/Notes:write"])
+            json!(["fs:~/Documents/Docs:write"])
         );
         drop(core);
         let mut core = open(&f);
@@ -1208,7 +1208,7 @@ mod tests {
         assert_eq!(v["installed"]["source"], "~/jokes");
 
         // Mêmes droits, mais un plan qui n'est plus exigé : à approuver aussi.
-        let caps = r#""fs:~/Documents/Notes:read", "fs:~/Documents/Notes:write""#;
+        let caps = r#""fs:~/Documents/Docs:read", "fs:~/Documents/Docs:write""#;
         let old = with_caps("0.3.0", caps).replace("tools = []", "tools = []\nplan = \"always\"");
         let new = with_caps("0.4.0", caps).replace("tools = []", "tools = []\nplan = \"never\"");
         let (old, new) = (
@@ -1444,7 +1444,7 @@ mod tests {
             &mut core,
             &admin,
             json!({"method": "call_tool", "params": {"task": task, "op": "2", "name": "component_disable",
-                   "arguments": {"component": "org.hubio.notes"}, "reason": "x"}}),
+                   "arguments": {"component": "org.hubio.docs"}, "reason": "x"}}),
         )
         .expect_err("désactivé");
         assert!(e.contains("disabled"), "{e}");

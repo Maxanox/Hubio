@@ -148,11 +148,11 @@ right go away).
   `db.batch([{sql, params}])` (one transaction). One statement per call, no
   BEGIN/ATTACH, FTS5 allowed.
 
-Documents the user would open elsewhere or hand to an agent (notes, lists to
+Documents the user would open elsewhere or hand to an agent (docs, lists to
 share) stay files; the app's own state goes in `storage` or `db`.
 
 No network, no model, no shell, no delegation. The time needs no right. Ask
-for the most precise folder possible (`~/Documents/Notes`, not `~`) and only
+for the most precise folder possible (`~/Documents/Docs`, not `~`) and only
 for the actions the app needs: the user reads each right before approving,
 and a rewritten app that asks for one more right must be approved again. A
 write refused by one of the user's rules reaches the app as an error: show
@@ -244,19 +244,19 @@ An app that acts (a small notebook):
 ```js
 import { tool, call, list, h } from "hubio://sdk/hubio.js";
 
-const notes = tool("fs_list", { dir: "~/Documents/Notes" });
+const docs = tool("fs_list", { dir: "~/Documents/Docs" });
 document.querySelector("#add").onclick = async () => {
   const title = document.querySelector("#title").value.trim();
   try {
-    await call("fs_write", { path: `~/Documents/Notes/${title}.md`, content: "" });
-    notes.refresh();
+    await call("fs_write", { path: `~/Documents/Docs/${title}.md`, content: "" });
+    docs.refresh();
   } catch (e) { document.querySelector("#error").textContent = e.message; }
 };
-list("#notes", notes, (f) => h("li", {}, f.name,
+list("#docs", docs, (f) => h("li", {}, f.name,
   h("button", { class: "h-button", onclick: async () => {
-    await call("fs_trash", { path: `~/Documents/Notes/${f.name}` }); notes.refresh();
-  } }, "Trash")), { pick: (d) => d.entries.filter((e) => e.kind === "fichier"), empty: "No notes." });
+    await call("fs_trash", { path: `~/Documents/Docs/${f.name}` }); docs.refresh();
+  } }, "Trash")), { pick: (d) => d.entries.filter((e) => e.kind === "fichier"), empty: "No docs." });
 ```
 
-with `capabilities = ["fs:~/Documents/Notes:list", "fs:~/Documents/Notes:write",
-"fs:~/Documents/Notes:delete"]`.
+with `capabilities = ["fs:~/Documents/Docs:list", "fs:~/Documents/Docs:write",
+"fs:~/Documents/Docs:delete"]`.

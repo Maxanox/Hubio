@@ -3,6 +3,7 @@
 	// titre du thread, puis son état (des points tant qu'il travaille). Un
 	// clic l'ouvre.
 	import type { Task } from '#lib';
+	import { threadTitle } from '#lib/thread-list.js';
 
 	let {
 		task,
@@ -43,7 +44,7 @@
 
 <button class={['note', attend && 'attend']} onclick={() => onopen(task.id)} title={agent ? `Open the thread (${agent})` : 'Open the thread'}>
 	<span class="coude" aria-hidden="true"></span>
-	<span class="titre">{task.description}</span>
+	<span class="titre">{threadTitle(task)}</span>
 	{#if vivant && task.todo?.length}
 		<!-- Un point par tâche du thread : faites, en cours (il sautille), à venir. -->
 		<span class="taches" title="{faites} of {task.todo.length} task(s)">

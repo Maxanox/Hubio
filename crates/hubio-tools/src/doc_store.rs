@@ -2,7 +2,7 @@
 //! cœur (`<état>/docs.db`, décision 50).
 //!
 //! Un document reste aussi un fichier Markdown à son chemin (les hubs, la
-//! recherche, l'app Notes et l'utilisateur le lisent là). La base garde, pour
+//! recherche, l'app Docs et l'utilisateur le lisent là). La base garde, pour
 //! chaque document :
 //!
 //! - **ses blocs, chacun avec un identifiant qui ne change plus** : un bloc
@@ -13,7 +13,7 @@
 //!   faites : un agent (sa tâche) ou un changement venu d'ailleurs.
 //!
 //! Le fichier est rapproché de la base à chaque lecture (`sync`) : s'il a
-//! changé hors des outils (l'utilisateur dans Notes, un autre programme),
+//! changé hors des outils (l'utilisateur dans Docs, un autre programme),
 //! ses blocs sont mis en regard des blocs connus ([`reconcile`]) pour garder
 //! les identifiants de ce qui n'a pas bougé ou a été retouché sur place.
 //! Un fichier déplacé ou renommé est retrouvé par son contenu.
@@ -32,7 +32,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 /// Versions gardées par document.
 pub const KEEP_VERSIONS: i64 = 50;
 /// Un document retrouvé par son contenu après un déplacement : au moins
-/// autant de caractères (une note vide ou un gabarit court ne suffit pas).
+/// autant de caractères (un doc vide ou un gabarit court ne suffit pas).
 const MIN_REBIND: usize = 64;
 /// Tâches dont on garde ce qu'elles ont lu (en mémoire seulement).
 const SEEN_TASKS: usize = 512;
@@ -92,7 +92,7 @@ pub struct StoredBlock {
 /// Qui a fait une version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Author {
-    /// Le document entre dans la base (première lecture, import des notes).
+    /// Le document entre dans la base (première lecture, import des docs).
     Import,
     /// Le fichier a changé hors des outils : l'utilisateur, une app.
     Outside,
@@ -265,7 +265,7 @@ impl DocStore {
         let conn = match &path {
             Some(p) => {
                 let conn = Connection::open(p)?;
-                // Le texte des notes : pour l'utilisateur seul.
+                // Le texte des docs : pour l'utilisateur seul.
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
@@ -275,7 +275,7 @@ impl DocStore {
             }
             None => Connection::open_in_memory()?,
         };
-        // Le texte des notes : pas de WAL, ce qui est effacé ne traîne pas.
+        // Le texte des docs : pas de WAL, ce qui est effacé ne traîne pas.
         conn.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON;")?;
         conn.execute_batch(SCHEMA)?;
         // Une base d'avant l'auteur par bloc : les colonnes s'ajoutent.
@@ -353,7 +353,7 @@ impl DocStore {
                 .collect::<Result<_, _>>()?;
             drop(stmt);
             // Seulement un contenu assez long pour être reconnu (jamais une
-            // note vide ou un gabarit court), un seul candidat dont le
+            // doc vide ou un gabarit court), un seul candidat dont le
             // chemin a disparu, et les mêmes blocs.
             let gone: Vec<(String, String, i64)> = match &self.home {
                 Some(home) if text.trim().len() >= MIN_REBIND => candidates
@@ -1004,7 +1004,7 @@ mod tests {
     #[test]
     fn sync_keeps_ids_and_records_versions() {
         let store = DocStore::open(None, None).unwrap();
-        let p = "~/Documents/Notes/a.md";
+        let p = "~/Documents/Docs/a.md";
         let ids = store
             .sync(
                 p,
@@ -1065,7 +1065,7 @@ mod tests {
             .unwrap();
         assert_eq!(ids, moved);
         assert!(store.blocks("~/a.md").unwrap().is_none());
-        // Une note vide (ou un gabarit court) ne reprend jamais l'histoire
+        // Un doc vide (ou un gabarit court) ne reprend jamais l'histoire
         // d'une autre.
         store.sync("~/c.md", "", "", &[], Author::Import).unwrap();
         store.sync("~/d.md", "", "", &[], Author::Import).unwrap();

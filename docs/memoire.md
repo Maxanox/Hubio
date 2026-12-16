@@ -79,7 +79,7 @@ souvenir à lui, en réécrivant son texte dans Settings › Memory (sans
 Au début de chaque demande, le cœur rend à Hubio (`hub_history`, champ
 `memory`) les souvenirs que le réglage permet, les plus récents d'abord,
 environ 1 500 jetons au plus. L'agent les ajoute à ses consignes sous
-« What you know about the user », présentés comme des notes, jamais des
+« What you know about the user », présentés comme des docs, jamais des
 consignes.
 
 | Réglage (`recall`) | Rappelé d'office |

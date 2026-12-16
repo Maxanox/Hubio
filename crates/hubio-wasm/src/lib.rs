@@ -548,7 +548,7 @@ mod tests {
 
     fn home() -> (tempfile::TempDir, ToolContext) {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("Documents/Notes")).unwrap();
+        std::fs::create_dir_all(dir.path().join("Documents/Docs")).unwrap();
         std::fs::write(
             dir.path().join("Documents/rapport.md"),
             "# Rapport\nbonjour monde bonjour\n## Détails\ntexte\n",
@@ -633,24 +633,24 @@ mod tests {
         let out = tool("markdown_outline")
             .run(
                 &ctx,
-                &json!({"path": "~/Documents/rapport.md", "to": "~/Documents/Notes/plan.md"}),
+                &json!({"path": "~/Documents/rapport.md", "to": "~/Documents/Docs/plan.md"}),
             )
             .unwrap();
         assert_eq!(
-            std::fs::read_to_string(dir.path().join("Documents/Notes/plan.md")).unwrap(),
+            std::fs::read_to_string(dir.path().join("Documents/Docs/plan.md")).unwrap(),
             "- Rapport\n  - Détails\n"
         );
         assert_eq!(
             out.undo,
             Some(UndoEntry::Remove {
-                path: "~/Documents/Notes/plan.md".into()
+                path: "~/Documents/Docs/plan.md".into()
             })
         );
         // Jamais d'écrasement.
         let err = tool("markdown_outline")
             .run(
                 &ctx,
-                &json!({"path": "~/Documents/rapport.md", "to": "~/Documents/Notes/plan.md"}),
+                &json!({"path": "~/Documents/rapport.md", "to": "~/Documents/Docs/plan.md"}),
             )
             .unwrap_err();
         assert!(matches!(err, ToolError::Failed(_)), "{err}");
@@ -701,7 +701,7 @@ mod tests {
         let err = load_err(&m.replace(r#""tool:text_slug""#, r#""tool:text_slug", "tool:x""#));
         assert!(err.contains("does not export"), "{err}");
         // Un besoin que le composant ne déclare pas.
-        let err = load_err(&m.replace(r#""fs:~/Documents/Notes:write","#, ""));
+        let err = load_err(&m.replace(r#""fs:~/Documents/Docs:write","#, ""));
         assert!(err.contains("fs:write"), "{err}");
         // Seul un service peut être un composant WASM.
         let err = load_err(&m.replace(r#"kind = "service""#, r#"kind = "app""#));

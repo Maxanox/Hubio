@@ -62,6 +62,266 @@ pub(crate) fn parse_card(card: &Value) -> anyhow::Result<PreviewCard> {
     Ok(c)
 }
 
+/// Les propriétés de brique qui sont des nombres.
+const NUMBER_KEYS: &[&str] = &[
+    "size",
+    "gap",
+    "padding",
+    "grow",
+    "opacity",
+    "width",
+    "height",
+    "columns",
+    "lines",
+    "stroke_width",
+    "thickness",
+    "value",
+    "min",
+    "max",
+    "highlight",
+    "at",
+    "angle",
+];
+/// Les propriétés de carte qui sont des objets ou des listes.
+const STRUCT_KEYS: &[&str] = &["view", "views", "relevance", "timeline", "items", "actions"];
+/// Des noms d'icônes que les modèles inventent, et l'icône qui les vaut.
+const ICON_ALIASES: &[(&str, &str)] = &[
+    ("sun-cloud", "cloud-sun"),
+    ("partly-cloudy", "cloud-sun"),
+    ("cloudy", "cloud"),
+    ("rain", "cloud-rain"),
+    ("snow", "cloud-snow"),
+    ("storm", "cloud-lightning"),
+    ("thunderstorm", "cloud-lightning"),
+    ("lightning", "cloud-lightning"),
+    ("drizzle", "cloud-drizzle"),
+    ("fog", "cloud-fog"),
+    ("mist", "cloud-fog"),
+    ("temperature", "thermometer"),
+    ("humidity", "droplets"),
+    ("water", "droplet"),
+    ("location", "map-pin"),
+    ("pin", "map-pin"),
+    ("home", "house"),
+    ("time", "clock"),
+    ("money", "wallet"),
+];
+
+/// Ce qu'un modèle envoie de travers sans que le sens change, remis
+/// d'aplomb avant la vérification (essai avec Gemini Flash-Lite : `view`
+/// envoyé en texte JSON, `relevance: true`, nombres entre guillemets) :
+/// la carte corrigée et une ligne par correction, que `widget_check` rend
+/// pour que le modèle apprenne. Le reste est vérifié comme d'habitude.
+pub(crate) fn lenient(card: &Value, now: u64) -> (Value, Vec<String>) {
+    let mut fixed = Vec::new();
+    let mut card = card.clone();
+    // La carte en texte JSON : la forme que le schéma demande.
+    if let Value::String(t) = &card
+        && let Ok(v) = serde_json::from_str::<Value>(t.trim())
+    {
+        card = v;
+    }
+    let Value::Object(o) = &mut card else {
+        return (card, fixed);
+    };
+    for k in ["name", "request", "size", "id"] {
+        if o.remove(k).is_some() {
+            fixed.push(format!(
+                "card.{k}: removed, it is an argument of widget_save, not a field of the card"
+            ));
+        }
+    }
+    for k in STRUCT_KEYS {
+        if let Some(v) = o.get_mut(*k) {
+            unstring(v, k, &mut fixed);
+        }
+    }
+    if let Some(Value::Object(views)) = o.get_mut("views") {
+        for (size, v) in views.iter_mut() {
+            unstring(v, &format!("views.{size}"), &mut fixed);
+        }
+    }
+    if let Some(r) = o.get("relevance")
+        && !r.is_object()
+    {
+        fixed.push(format!(
+            "relevance: {r} removed; it is an object {{\"score\": 0 to 1, \"until\": ms}}, or leave it out"
+        ));
+        o.remove("relevance");
+    }
+    for k in ["title", "value", "caption"] {
+        if let Some(n @ Value::Number(_)) = o.get(k) {
+            let t = n.to_string();
+            fixed.push(format!("{k}: a number, read as the text \"{t}\""));
+            o.insert(k.into(), Value::from(t));
+        }
+    }
+    for k in ["expires_ms", "progress"] {
+        if let Some(v) = o.get_mut(k) {
+            number(v, k, &mut fixed);
+        }
+    }
+    if let Some(e) = o.get("expires_ms").and_then(Value::as_u64)
+        && e <= now
+    {
+        fixed.push(format!(
+            "expires_ms: {e} is already past (now is {now}), removed; to use it, give now plus how long the data stays true (now + 3 h = {})",
+            now + 3 * 3_600_000
+        ));
+        o.remove("expires_ms");
+    }
+    if let Some(v) = o.get_mut("view") {
+        bricks(v, "view", &mut fixed);
+    }
+    if let Some(Value::Object(views)) = o.get_mut("views") {
+        for (size, v) in views.iter_mut() {
+            bricks(v, &format!("views.{size}"), &mut fixed);
+        }
+    }
+    if let Some(Value::Array(t)) = o.get_mut("timeline") {
+        for (i, e) in t.iter_mut().enumerate() {
+            if let Some(v) = e.get_mut("view") {
+                unstring(v, &format!("timeline[{i}].view"), &mut fixed);
+                bricks(v, &format!("timeline[{i}].view"), &mut fixed);
+            }
+            if let Some(v) = e.get_mut("at") {
+                number(v, &format!("timeline[{i}].at"), &mut fixed);
+            }
+        }
+    }
+    (card, fixed)
+}
+
+/// Un objet ou une liste envoyé en texte JSON.
+fn unstring(v: &mut Value, path: &str, fixed: &mut Vec<String>) {
+    if let Value::String(t) = v
+        && let Ok(p @ (Value::Object(_) | Value::Array(_))) =
+            serde_json::from_str::<Value>(t.trim())
+    {
+        *v = p;
+        fixed.push(format!(
+            "{path}: sent as a JSON string, read as JSON (send it as an object, not a string)"
+        ));
+    }
+}
+
+/// Un nombre entre guillemets.
+fn number(v: &mut Value, path: &str, fixed: &mut Vec<String>) {
+    if let Value::String(t) = v
+        && let Ok(n) = t.trim().parse::<f64>()
+        && n.is_finite()
+    {
+        let t = t.clone();
+        *v = if n.fract() == 0.0 && n.abs() < 9e15 {
+            if n >= 0.0 {
+                Value::from(n as u64)
+            } else {
+                Value::from(n as i64)
+            }
+        } else {
+            Value::from(n)
+        };
+        fixed.push(format!("{path}: \"{t}\" read as the number {v}"));
+    }
+}
+
+/// Les briques d'un arbre : nombres et booléens entre guillemets, taille de
+/// texte hors de l'échelle, nom d'icône inventé.
+fn bricks(v: &mut Value, path: &str, fixed: &mut Vec<String>) {
+    match v {
+        Value::Array(a) => {
+            for (i, x) in a.iter_mut().enumerate() {
+                bricks(x, &format!("{path}[{i}]"), fixed);
+            }
+        }
+        Value::Object(o) => {
+            for k in NUMBER_KEYS {
+                if let Some(x) = o.get_mut(*k) {
+                    number(x, &format!("{path}.{k}"), fixed);
+                }
+            }
+            for k in ["tabular", "strike"] {
+                if let Some(Value::String(t)) = o.get(k)
+                    && let Ok(b) = t.trim().parse::<bool>()
+                {
+                    fixed.push(format!("{path}.{k}: \"{t}\" read as {b}"));
+                    o.insert(k.into(), Value::from(b));
+                }
+            }
+            if let Some(Value::Array(d)) = o.get_mut("data") {
+                let before = d.clone();
+                for x in d.iter_mut() {
+                    if let Value::String(t) = x
+                        && let Ok(n) = t.trim().parse::<f64>()
+                        && n.is_finite()
+                    {
+                        *x = Value::from(n);
+                    }
+                }
+                if *d != before {
+                    fixed.push(format!("{path}.data: numbers in quotes read as numbers"));
+                }
+            }
+            let kind = o
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            if matches!(kind.as_str(), "text" | "time")
+                && let Some(n) = o.get("size").and_then(Value::as_f64)
+                && !(n.fract() == 0.0 && crate::widget::TEXT_SIZES.contains(&(n as u64)))
+            {
+                let to = crate::widget::nearest_text_size(n);
+                fixed.push(format!(
+                    "{path}.size: {n} is not on the type scale, {to} used"
+                ));
+                o.insert("size".into(), Value::from(to));
+            }
+            if kind == "icon"
+                && let Some(Value::String(name)) = o.get("name")
+                && !crate::widget::ICONS.contains(&name.as_str())
+                && let Some((_, to)) = ICON_ALIASES
+                    .iter()
+                    .find(|(from, _)| *from == name.to_lowercase().replace([' ', '_'], "-"))
+            {
+                fixed.push(format!("{path}.name: no icon {name:?}, {to:?} used"));
+                o.insert("name".into(), Value::from(*to));
+            }
+            for k in ["background", "fill"] {
+                if let Some(b) = o.get_mut(k) {
+                    unstring(b, &format!("{path}.{k}"), fixed);
+                    if let Some(a) = b.get_mut("angle") {
+                        number(a, &format!("{path}.{k}.angle"), fixed);
+                    }
+                }
+            }
+            if let Some(c) = o.get_mut("children") {
+                unstring(c, &format!("{path}.children"), fixed);
+                bricks(c, &format!("{path}.children"), fixed);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// La carte d'un agent : remise d'aplomb (`lenient`) puis vérifiée. Les fautes, une par ligne, ou la carte ; les corrections
+/// dans les deux cas.
+fn agent_card(card: &Value, now: u64) -> (Result<PreviewCard, Vec<String>>, Vec<String>) {
+    if let Value::String(t) = card
+        && let Err(e) = serde_json::from_str::<Value>(t.trim())
+    {
+        return (
+            Err(vec![format!(
+                "card: the JSON text does not parse ({e}); write one complete JSON object"
+            )]),
+            Vec::new(),
+        );
+    }
+    let (card, fixed) = lenient(card, now);
+    let r = parse_card(&card).map_err(|e| format!("{e:#}").lines().map(str::to_owned).collect());
+    (r, fixed)
+}
+
 /// Une clé `item` ou `action` n'importe où dans la carte (lignes, lignes
 /// d'un instant de la timeline, briques).
 fn touches(v: &Value) -> bool {
@@ -195,10 +455,14 @@ impl Core {
     /// `widget_check` : les fautes, ou ce que chaque taille dessinera.
     pub(crate) fn widget_check_tool(&self, args: &Value) -> Result<ToolRun, ToolError> {
         let a = CheckArgs::parse(args)?;
-        match parse_card(&a.card) {
-            Err(e) => Ok(output(json!({
+        let now = now_ms();
+        let (r, fixed) = agent_card(&a.card, now);
+        match r {
+            Err(faults) => Ok(output(json!({
                 "ok": false,
-                "faults": format!("{e:#}").lines().collect::<Vec<_>>(),
+                "faults": faults,
+                "fixed": fixed,
+                "now_ms": now,
             }))),
             Ok(c) => {
                 let draws = |s: &str| {
@@ -219,6 +483,9 @@ impl Core {
                     "ok": true,
                     "S": draws("S"), "M": draws("M"), "L": draws("L"),
                     "bytes": bytes,
+                    "fixed": fixed,
+                    "now_ms": now,
+                    "next": "The card is fine: call widget_save now with this same card (the corrections above are applied again).",
                     "note": "S is 1 column by 1 row (about 230×180 px), M is 2 columns (about 480×180 px), L is 2 columns by 2 rows (about 480×380 px)."
                 })))
             }
@@ -233,8 +500,13 @@ impl Core {
         args: &Value,
     ) -> Result<ToolRun, ToolError> {
         let a = SaveArgs::parse(args)?;
-        let card = parse_card(&a.card).map_err(|e| ToolError::Invalid(format!("{e:#}")))?;
         let now = now_ms();
+        let card = agent_card(&a.card, now).0.map_err(|f| {
+            ToolError::Invalid(format!(
+                "the card has faults (fix them with widget_check):\n{}",
+                f.join("\n")
+            ))
+        })?;
         let name = a.name.split_whitespace().collect::<Vec<_>>().join(" ");
         let request = a.request.trim().to_owned();
         check_text(&name, &request).map_err(ToolError::Invalid)?;
@@ -367,6 +639,99 @@ mod tests {
 }
 
 #[cfg(test)]
+mod lenient_tests {
+    use super::*;
+
+    const NOW: u64 = 1_800_000_000_000;
+
+    /// Ce que Gemini Flash-Lite a envoyé pour la météo de Valence
+    /// (2026-12-16) : remis d'aplomb, puis accepté.
+    #[test]
+    fn ce_que_gemini_envoie_de_travers() {
+        let view = json!({"type": "stack", "gap": "16", "padding": 18, "children": [
+            {"type": "text", "text": "17°C", "size": "48", "weight": "bold"},
+            {"type": "text", "text": "Valencia", "size": 12, "tabular": "true"},
+            {"type": "icon", "name": "partly-cloudy", "size": 24},
+            {"type": "chart", "kind": "bars", "data": ["16", "19"], "labels": ["12h", "15h"]}]});
+        let card = json!({
+            "title": "Valencia Weather", "value": 17,
+            "name": "Valencia", "request": "weather",
+            "relevance": true,
+            "expires_ms": 1_740_000_000_000u64,
+            "view": view.to_string(),
+            "views": json!({"S": view.to_string()}).to_string(),
+        });
+        let (r, fixed) = agent_card(&card, NOW);
+        let c = r.unwrap_or_else(|f| panic!("{f:?} {fixed:?}"));
+        assert!(c.relevance.is_none() && c.expires_ms.is_none());
+        assert_eq!(c.value.as_deref(), Some("17"));
+        let v = serde_json::to_value(c.view.unwrap()).unwrap();
+        assert_eq!(v["gap"].as_f64(), Some(16.0));
+        assert_eq!(v["children"][0]["size"].as_f64(), Some(48.0));
+        assert_eq!(v["children"][1]["size"].as_f64(), Some(13.0));
+        assert_eq!(v["children"][1]["tabular"], true);
+        assert_eq!(v["children"][2]["name"], "cloud-sun");
+        assert_eq!(v["children"][3]["data"][1].as_f64(), Some(19.0));
+        assert!(c.views.contains_key("S"));
+        // Chaque correction est dite.
+        for k in [
+            "view:",
+            "views:",
+            "relevance",
+            "expires_ms",
+            "card.name",
+            "card.request",
+            "size: 12",
+        ] {
+            assert!(
+                fixed.iter().any(|f| f.contains(k)),
+                "{k} absent de {fixed:?}"
+            );
+        }
+    }
+
+    /// Ce qui ne se devine pas reste une faute, dite clairement.
+    #[test]
+    fn des_fautes_claires() {
+        let (r, _) = agent_card(&json!({"view": "{type:"}), NOW);
+        let f = r.unwrap_err().join("\n");
+        assert!(f.contains("not a valid JSON brick"), "{f}");
+        let (r, _) = agent_card(
+            &json!({"view": {"type": "stack", "children": ["..."]}}),
+            NOW,
+        );
+        assert!(r.unwrap_err().join("\n").contains("no placeholders"));
+        let (r, _) = agent_card(&json!({"view": {"dir": "v", "children": []}}), NOW);
+        assert!(r.unwrap_err().join("\n").contains("type: missing"));
+        let (r, _) = agent_card(
+            &json!({"view": {"type": "icon", "name": "cloud-sunny"}}),
+            NOW,
+        );
+        let f = r.unwrap_err().join("\n");
+        assert!(
+            f.contains("closest: cloud,") || f.contains("closest: cloud-"),
+            "{f}"
+        );
+    }
+
+    /// Les exemples du guide de l'agent passent tels quels.
+    #[test]
+    fn les_exemples_du_guide() {
+        let guide = include_str!("../../../components/org.hubio.widget-builder/AGENTS.md");
+        let mut n = 0;
+        for block in guide.split("```json\n").skip(1) {
+            let text = block.split("```").next().unwrap();
+            let card: Value = serde_json::from_str(text).unwrap();
+            let (r, fixed) = agent_card(&card, NOW);
+            r.unwrap_or_else(|f| panic!("exemple {n} : {f:?}"));
+            assert!(fixed.is_empty(), "exemple {n} : {fixed:?}");
+            n += 1;
+        }
+        assert!(n >= 3);
+    }
+}
+
+#[cfg(test)]
 mod broker_tests {
     use super::*;
     use crate::audit::AuditLog;
@@ -417,16 +782,26 @@ mod broker_tests {
         };
         // Une faute de contraste : dite, rien d'enregistré.
         let bad = json!({"view": {"type": "text", "text": "12 days", "color": "#202020"}});
-        let r = tool(&mut core, "1", "widget_check", json!({"card": bad}));
+        let r = tool(
+            &mut core,
+            "1",
+            "widget_check",
+            json!({"card": bad.to_string()}),
+        );
         assert_eq!(r["ok"], false, "{r}");
         let card = json!({"value": "12 days", "caption": "Lisbon"});
-        let r = tool(&mut core, "2", "widget_check", json!({"card": card}));
+        let r = tool(
+            &mut core,
+            "2",
+            "widget_check",
+            json!({"card": card.to_string()}),
+        );
         assert_eq!(r["ok"], true, "{r}");
         let r = tool(
             &mut core,
             "3",
             "widget_save",
-            json!({"name": "Lisbon countdown", "request": "a countdown to my Lisbon trip", "card": card}),
+            json!({"name": "Lisbon countdown", "request": "a countdown to my Lisbon trip", "card": card.to_string()}),
         );
         assert_eq!(r["id"], "w1", "{r}");
         assert_eq!(r["on_home"], true, "{r}");
@@ -453,7 +828,7 @@ mod broker_tests {
             &mut core,
             "4",
             "widget_save",
-            json!({"id": "w1", "name": "Lisbon countdown", "request": "a countdown to my Lisbon trip", "card": {"value": "11 days"}}),
+            json!({"id": "w1", "name": "Lisbon countdown", "request": "a countdown to my Lisbon trip", "card": "{\"value\": \"11 days\"}"}),
         );
         assert_eq!(r["id"], "w1");
         assert_eq!(core.user_widgets.0.len(), 1);
@@ -463,7 +838,7 @@ mod broker_tests {
         );
         // Un autre agent n'y touche pas.
         let other = Peer::Agent("org.hubio.assistant".parse().unwrap());
-        let req = json!({"method": "call_tool", "params": {"task": task, "op": "x", "name": "widget_save", "arguments": {"id": "w1", "name": "X", "request": "x", "card": {"value": "1"}}}});
+        let req = json!({"method": "call_tool", "params": {"task": task, "op": "x", "name": "widget_save", "arguments": {"id": "w1", "name": "X", "request": "x", "card": "{\"value\": \"1\"}"}}});
         let r = core.handle_as(&other, serde_json::from_value(req).unwrap());
         assert!(r.result.is_none_or(|o| o["status"] != "done"));
         assert_eq!(core.user_widgets.0["w1"].name, "Lisbon countdown");

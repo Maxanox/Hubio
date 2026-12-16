@@ -32,7 +32,7 @@
 	 * Prépare les SVG de KaTeX (trait des racines, flèches, grandes
 	 * accolades) pour Servo, qui les dessine à part, sans la feuille de style
 	 * de la page. Même code que fixMath dans
-	 * components/org.hubio.notes/markdown.js.
+	 * components/org.hubio.docs/markdown.js.
 	 * - Couleur du texte en attribut : leur `fill: currentColor` n'y arrive
 	 *   pas (le trait sortirait noir).
 	 * - Tailles en `em` en pixels, et largeur ramenée à celle de leur boîte :
@@ -149,6 +149,12 @@
 		font-size: var(--hb-text-md);
 		line-height: 1.6;
 		color: var(--hb-text);
+	}
+	/* Links in the DA's link colour (--hb-accent), as in an open doc
+	   (Docs: .markdown .lien): the shadcn theme drew them near-white. */
+	.reponse-md :global(a[href]:not(.hb-object)) {
+		color: var(--hb-accent) !important;
+		text-decoration-color: var(--hb-accent-line) !important;
 	}
 	/* Servo 0.8 numérote « 0. » chaque élément d'une liste ordonnée, et ses
 	   compteurs CSS restent à zéro : le numéro vient de `numeroter`. */

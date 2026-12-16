@@ -1,6 +1,6 @@
 # Le créateur de widgets : Hubio lui confie les demandes du genre « mets sur
 # mon Home un widget qui… » (W4, docs/widgets.md). Il cherche les données
-# (fichiers, notes, classeurs, le Web), dessine une carte en briques selon
+# (fichiers, docs, classeurs, le Web), dessine une carte en briques selon
 # le guide de direction artistique (AGENTS.md), la vérifie (`widget_check`)
 # et la pose sur le Home (`widget_save`). Un widget n'est que des données
 # que le cœur vérifie : jamais de code, rien à écrire chez l'utilisateur.

@@ -57,6 +57,7 @@ pub const UI_METHODS: &[&str] = &[
     "thread_activity",
     "list_tasks",
     "write_to_thread",
+    "mark_thread_seen",
     "task_events",
     "task_stream",
     "relabel_task",
@@ -630,7 +631,7 @@ impl Bridge {
                     return BridgeResponse::error(400, "missing id");
                 };
                 // `hub` : l'app s'ouvre comme vue de ce hub ; `open` : sur
-                // cette ressource (une note du hub), seule.
+                // cette ressource (un doc du hub), seule.
                 let hub = query_param(query, "hub").filter(|h| !h.is_empty());
                 let open = query_param(query, "open").filter(|o| !o.is_empty());
                 // `item` : un repère de l'app (une ligne de son widget) ; elle
@@ -1101,8 +1102,8 @@ impl Bridge {
         } else if open.is_some() {
             return Err("open goes with hub".into());
         }
-        // Un titre par vue, pour le basculeur : « Notes · Lisbonne » pour une
-        // note seule, « Notes · voyage-a-lisbonne » dans un hub.
+        // Un titre par vue, pour le basculeur : « Docs · Lisbonne » pour une
+        // doc seule, « Docs · voyage-a-lisbonne » dans un hub.
         let title = match (hub, open) {
             (_, Some(open)) => {
                 let file = open.rsplit('/').next().unwrap_or(open);
@@ -1416,8 +1417,8 @@ fn app_hub(core: Option<&Arc<Mutex<CoreLink>>>, app: &str, hub: Option<&str>) ->
 }
 
 /// `hubio://system/hubs` : pour une app ouverte seule ou dans un hub, les
-/// hubs qui rangent des ressources qu'elle ouvre et peut lire (l'app Notes y
-/// voit à quel hub appartient chaque note).
+/// hubs qui rangent des ressources qu'elle ouvre et peut lire (l'app Docs y
+/// voit à quel hub appartient chaque doc).
 fn app_hubs(core: Option<&Arc<Mutex<CoreLink>>>, app: &str) -> BridgeResponse {
     let Some(core) = core else {
         return BridgeResponse::error(503, "core unreachable: this window has no data");
@@ -1429,7 +1430,7 @@ fn app_hubs(core: Option<&Arc<Mutex<CoreLink>>>, app: &str) -> BridgeResponse {
 }
 
 /// `hubio://system/untag?path=<~/…>` : pour une app ouverte comme vue d'un
-/// hub, retirer l'étiquette du hub d'une note (le hub vient du pont).
+/// hub, retirer l'étiquette du hub d'un doc (le hub vient du pont).
 fn app_untag(
     core: Option<&Arc<Mutex<CoreLink>>>,
     app: &str,
@@ -1446,7 +1447,7 @@ fn app_untag(
         return BridgeResponse::error(503, "core unreachable: this window has no data");
     };
     match serde_json::from_value(
-        json!({"method": "app_untag_note", "params": {"app": app, "hub": hub, "path": path}}),
+        json!({"method": "app_untag_doc", "params": {"app": app, "hub": hub, "path": path}}),
     ) {
         Ok(request) => call(core, request),
         Err(e) => BridgeResponse::error(400, format!("invalid request: {e}")),
@@ -1561,7 +1562,7 @@ const THEME: &[(&str, &[u8])] = &[
         "fonts/inter-latin-ext-600-normal.woff2",
         include_bytes!("../../../ui/theme/fonts/inter-latin-ext-600-normal.woff2"),
     ),
-    // KaTeX (formules mathématiques des notes et des réponses), servi à
+    // KaTeX (formules mathématiques des docs et des réponses), servi à
     // toute app sous hubio://theme/katex/ : woff2 seulement (Servo les lit).
     (
         "katex/katex.min.js",
@@ -1805,17 +1806,17 @@ mod tests {
         core.load_components(repo.join("components")).unwrap();
         core.set_home(home.path()).unwrap();
         let b = Bridge::for_app(
-            "org.hubio.notes",
+            "org.hubio.docs",
             repo.join("components"),
             Some(CoreLink::InProcess(Box::new(core))),
         )
         .unwrap();
-        // {"path":"~/Documents/Notes/a.md","content":"# A"}
+        // {"path":"~/Documents/Docs/a.md","content":"# A"}
         let write =
-            "%7B%22path%22%3A%22~%2FDocuments%2FNotes%2Fa.md%22%2C%22content%22%3A%22%23%20A%22%7D";
+            "%7B%22path%22%3A%22~%2FDocuments%2FDocs%2Fa.md%22%2C%22content%22%3A%22%23%20A%22%7D";
         let r = b.handle(&format!("hubio://api/fs_write?params={write}"));
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-        assert!(home.path().join("Documents/Notes/a.md").exists());
+        assert!(home.path().join("Documents/Docs/a.md").exists());
         // Hors du dossier déclaré : refusé par le cœur.
         let r = b.handle("hubio://api/fs_list?params=%7B%22dir%22%3A%22~%22%7D");
         assert_eq!(r.status, 422);
@@ -1910,7 +1911,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
             "hubio://app/com.example.video/icon.svg",
             "hubio://theme/hubio.css",
             "hubio://sdk/hubio.js",
-            "hubio://shell/launch?id=org.hubio.notes",
+            "hubio://shell/launch?id=org.hubio.docs",
             "hubio://ui/",
         ] {
             assert_eq!(b.handle(url).status, 403, "{url}");
@@ -1928,10 +1929,10 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
                 .all(|v| v.app_id != "com.example.video")
         );
         // Une app ordinaire n'a pas d'accès Web.
-        let notes = accueil.app_bridge("org.hubio.notes").unwrap();
-        assert_eq!(notes.web_access(), None);
-        assert!(!notes.web_allows("https://www.example.com/"));
-        assert!(!notes.web_allows_resource("https://www.example.com/"));
+        let docs = accueil.app_bridge("org.hubio.docs").unwrap();
+        assert_eq!(docs.web_access(), None);
+        assert!(!docs.web_allows("https://www.example.com/"));
+        assert!(!docs.web_allows_resource("https://www.example.com/"));
     }
 
     #[test]
@@ -2036,12 +2037,11 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         // Une visite n'en ouvre pas une autre, une app non plus.
         assert!(b.visit_bridge().is_err());
         assert!(b.kept_web_domains().is_empty());
-        let notes = accueil.app_bridge("org.hubio.notes").unwrap();
-        assert!(notes.visit_bridge().is_err());
-        assert!(!notes.is_web());
+        let docs = accueil.app_bridge("org.hubio.docs").unwrap();
+        assert!(docs.visit_bridge().is_err());
+        assert!(!docs.is_web());
         assert_eq!(
-            notes
-                .handle("hubio://shell/visit?url=https%3A%2F%2Fa.example%2F")
+            docs.handle("hubio://shell/visit?url=https%3A%2F%2Fa.example%2F")
                 .status,
             403
         );
@@ -2267,7 +2267,7 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         );
         assert_eq!(app.handle("hubio://core/ping").status, 403);
         assert_eq!(
-            app.handle("hubio://shell/launch?id=org.hubio.notes").status,
+            app.handle("hubio://shell/launch?id=org.hubio.docs").status,
             403
         );
         assert_eq!(
@@ -2276,11 +2276,11 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         );
         assert_eq!(app.handle("hubio://ui/").status, 403);
         assert_eq!(
-            app.handle("hubio://app/org.hubio.notes/index.html").status,
+            app.handle("hubio://app/org.hubio.docs/index.html").status,
             403
         );
         assert!(
-            app.app_bridge("org.hubio.notes").is_err(),
+            app.app_bridge("org.hubio.docs").is_err(),
             "une app n'ouvre pas d'app"
         );
         assert!(b.app_bridge("org.hubio.file-sorter").is_err());
@@ -2301,30 +2301,30 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
             "ui",
             repo.join("components"),
         );
-        let notes = accueil.app_bridge("org.hubio.notes").unwrap();
+        let docs = accueil.app_bridge("org.hubio.docs").unwrap();
         let hello = accueil.app_bridge("org.hubio.hello").unwrap();
-        // {"path":"~/Documents/Notes/a.md","content":"# A"}
+        // {"path":"~/Documents/Docs/a.md","content":"# A"}
         let write =
-            "%7B%22path%22%3A%22~%2FDocuments%2FNotes%2Fa.md%22%2C%22content%22%3A%22%23%20A%22%7D";
-        let r = notes.handle(&format!("hubio://api/fs_write?params={write}"));
+            "%7B%22path%22%3A%22~%2FDocuments%2FDocs%2Fa.md%22%2C%22content%22%3A%22%23%20A%22%7D";
+        let r = docs.handle(&format!("hubio://api/fs_write?params={write}"));
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-        // Hello Hubio n'a pas le droit d'écrire dans les notes.
+        // Hello Hubio n'a pas le droit d'écrire dans les docs.
         let r = hello.handle(&format!("hubio://api/fs_write?params={write}"));
         assert_eq!(r.status, 422, "{}", String::from_utf8_lossy(&r.body));
         // L'audit nomme l'app qui a écrit.
         let audit = json(&accueil.handle("hubio://core/audit_tail?params=%7B%22limit%22%3A50%7D"));
-        assert!(audit.to_string().contains("org.hubio.notes"), "{audit}");
+        assert!(audit.to_string().contains("org.hubio.docs"), "{audit}");
     }
 
     /// Une app ouverte comme vue d'un hub : le hub vient de l'accueil, la
-    /// page ne voit que les notes du hub et déclare la boîte de son contenu.
+    /// page ne voit que les docs du hub et déclare la boîte de son contenu.
     #[test]
     fn an_app_opened_in_a_hub_only_sees_the_hub() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let home = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(home.path().join("Documents/Notes")).unwrap();
-        std::fs::write(home.path().join("Documents/Notes/L.md"), "# L").unwrap();
-        std::fs::write(home.path().join("Documents/Notes/C.md"), "# C").unwrap();
+        std::fs::create_dir_all(home.path().join("Documents/Docs")).unwrap();
+        std::fs::write(home.path().join("Documents/Docs/L.md"), "# L").unwrap();
+        std::fs::write(home.path().join("Documents/Docs/C.md"), "# C").unwrap();
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         core.load_components(repo.join("components")).unwrap();
         core.set_home(home.path()).unwrap();
@@ -2338,12 +2338,12 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
             json(&r)
         };
         ok(accueil.handle("hubio://core/create_hub?params=%7B%22name%22%3A%22Lisbonne%22%7D"));
-        // {"id":"lisbonne","member":{"kind":"note","target":"~/Documents/Notes/L.md"}}
-        ok(accueil.handle("hubio://core/add_to_hub?params=%7B%22id%22%3A%22lisbonne%22%2C%22member%22%3A%7B%22kind%22%3A%22note%22%2C%22target%22%3A%22~%2FDocuments%2FNotes%2FL.md%22%7D%7D"));
-        // Ouvrir Notes dans le hub : une vue à part, avec le hub dans l'adresse.
+        // {"id":"lisbonne","member":{"kind":"doc","target":"~/Documents/Docs/L.md"}}
+        ok(accueil.handle("hubio://core/add_to_hub?params=%7B%22id%22%3A%22lisbonne%22%2C%22member%22%3A%7B%22kind%22%3A%22doc%22%2C%22target%22%3A%22~%2FDocuments%2FDocs%2FL.md%22%7D%7D"));
+        // Ouvrir Docs dans le hub : une vue à part, avec le hub dans l'adresse.
         let seule =
-            ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes"))["result"]["view"].clone();
-        let dans = ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes&hub=lisbonne"))["result"]["view"].clone();
+            ok(accueil.handle("hubio://shell/launch?id=org.hubio.docs"))["result"]["view"].clone();
+        let dans = ok(accueil.handle("hubio://shell/launch?id=org.hubio.docs&hub=lisbonne"))["result"]["view"].clone();
         assert_ne!(seule, dans);
         let views = accueil.views().unwrap();
         let vue = views
@@ -2353,22 +2353,24 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
             .unwrap();
         assert_eq!(vue.hub.as_deref(), Some("lisbonne"));
         assert!(vue.url.ends_with("index.html?hub=lisbonne"), "{}", vue.url);
-        let note = ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes&hub=lisbonne&open=~%2FDocuments%2FNotes%2FL.md"));
+        let doc = ok(accueil.handle(
+            "hubio://shell/launch?id=org.hubio.docs&hub=lisbonne&open=~%2FDocuments%2FDocs%2FL.md",
+        ));
         let une = views
             .list()
             .into_iter()
-            .find(|v| json!(v.id) == note["result"]["view"])
+            .find(|v| json!(v.id) == doc["result"]["view"])
             .unwrap();
-        assert_eq!(une.open.as_deref(), Some("~/Documents/Notes/L.md"));
+        assert_eq!(une.open.as_deref(), Some("~/Documents/Docs/L.md"));
         // Un repère de widget (item) : dans l'adresse, seule ou dans un hub.
-        let r = ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes&item=task%2F42"));
+        let r = ok(accueil.handle("hubio://shell/launch?id=org.hubio.docs&item=task%2F42"));
         let v = views
             .list()
             .into_iter()
             .find(|v| json!(v.id) == r["result"]["view"])
             .unwrap();
         assert!(v.url.ends_with("index.html?item=task/42"), "{}", v.url);
-        let r = ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes&hub=lisbonne&item=x"));
+        let r = ok(accueil.handle("hubio://shell/launch?id=org.hubio.docs&hub=lisbonne&item=x"));
         let v = views
             .list()
             .into_iter()
@@ -2384,7 +2386,7 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         );
         assert_eq!(
             accueil
-                .handle("hubio://shell/launch?id=org.hubio.notes&open=x")
+                .handle("hubio://shell/launch?id=org.hubio.docs&open=x")
                 .status,
             422
         );
@@ -2395,33 +2397,32 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         );
         assert!(
             accueil
-                .app_view_bridge("org.hubio.notes", Some("../x"), None)
+                .app_view_bridge("org.hubio.docs", Some("../x"), None)
                 .is_err()
         );
 
-        let notes = accueil
-            .app_view_bridge("org.hubio.notes", Some("lisbonne"), vue.id.into())
+        let docs = accueil
+            .app_view_bridge("org.hubio.docs", Some("lisbonne"), vue.id.into())
             .unwrap();
-        let hub = ok(notes.handle("hubio://system/hub"))["result"].clone();
+        let hub = ok(docs.handle("hubio://system/hub"))["result"].clone();
         assert_eq!(hub["name"], "Lisbonne");
-        assert_eq!(hub["members"][0]["target"], "~/Documents/Notes/L.md");
+        assert_eq!(hub["members"][0]["target"], "~/Documents/Docs/L.md");
         let read = |b: &Bridge, f: &str| {
             b.handle(&format!(
-                "hubio://api/fs_read?params=%7B%22path%22%3A%22~%2FDocuments%2FNotes%2F{f}%22%7D"
+                "hubio://api/fs_read?params=%7B%22path%22%3A%22~%2FDocuments%2FDocs%2F{f}%22%7D"
             ))
             .status
         };
-        assert_eq!(read(&notes, "L.md"), 200);
-        assert_eq!(read(&notes, "C.md"), 422);
-        // Seule, Notes voit toutes ses notes, et pas de hub.
-        let globale = accueil.app_bridge("org.hubio.notes").unwrap();
+        assert_eq!(read(&docs, "L.md"), 200);
+        assert_eq!(read(&docs, "C.md"), 422);
+        // Seule, Docs voit toutes ses docs, et pas de hub.
+        let globale = accueil.app_bridge("org.hubio.docs").unwrap();
         assert_eq!(read(&globale, "C.md"), 200);
         assert!(ok(globale.handle("hubio://system/hub"))["result"].is_null());
         // La boîte du contenu arrive dans la liste des fenêtres de l'accueil.
-        ok(notes.handle("hubio://system/content-box?x=304&width=720"));
+        ok(docs.handle("hubio://system/content-box?x=304&width=720"));
         assert_eq!(
-            notes
-                .handle("hubio://system/content-box?x=-1&width=2")
+            docs.handle("hubio://system/content-box?x=-1&width=2")
                 .status,
             400
         );

@@ -9,7 +9,7 @@
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
 
-	const ICONS = { note: FileTextIcon, file: FileIcon, app: AppWindowIcon, view: AppWindowIcon, agent: BotIcon };
+	const ICONS = { doc: FileTextIcon, file: FileIcon, app: AppWindowIcon, view: AppWindowIcon, agent: BotIcon };
 </script>
 
 {#if drag.item}

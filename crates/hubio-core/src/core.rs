@@ -62,6 +62,86 @@ pub enum TaskState {
     Failed,
 }
 
+/// Longest title of a thread, in characters.
+pub const TITLE_CHARS: usize = 60;
+/// Longest outcome line of a thread, in characters.
+pub const OUTCOME_CHARS: usize = 160;
+/// Words kept when a title is cut from the description.
+const TITLE_WORDS: usize = 6;
+
+/// The first line of a text that says something, without Markdown marks
+/// (headings, list bullets, emphasis), on one line and at most `max`
+/// characters (an ellipsis marks a cut).
+pub fn one_line(text: &str, max: usize) -> String {
+    let line = text
+        .lines()
+        .map(|l| {
+            l.trim()
+                .trim_start_matches(['#', '>', '-', '*', '+', ' '])
+                .replace("**", "")
+                .replace("__", "")
+                .replace('`', "")
+        })
+        .find(|l| l.chars().any(char::is_alphanumeric))
+        .unwrap_or_default();
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= max {
+        return line;
+    }
+    let cut: String = line.chars().take(max.saturating_sub(1)).collect();
+    let cut = match cut.rfind(' ') {
+        Some(i) if i > max / 2 => cut[..i].to_owned(),
+        _ => cut,
+    };
+    format!("{}…", cut.trim_end_matches([',', ';', ':', ' ']))
+}
+
+/// The line that says how a task ended: the first line of its summary
+/// that is not a heading (a summary often opens with « ## Done »), or the
+/// heading when nothing follows it.
+pub fn outcome_line(summary: &str) -> String {
+    let body: String = summary
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let line = one_line(&body, OUTCOME_CHARS);
+    if line.is_empty() {
+        one_line(summary, OUTCOME_CHARS)
+    } else {
+        line
+    }
+}
+
+/// A short title cut from a request, when the orchestrator gave none (older
+/// threads, direct requests): its first clause, at most a few words.
+pub fn short_title(description: &str) -> String {
+    let line = one_line(description, usize::MAX);
+    // The first clause: up to a sentence end, a colon or an opening bracket.
+    let end = line
+        .char_indices()
+        .find(|&(i, c)| {
+            (c == '(' && i > 0)
+                || (matches!(c, '.' | '!' | '?' | ':' | ';')
+                    && line[i + c.len_utf8()..].starts_with(' '))
+        })
+        .map_or(line.len(), |(i, _)| i);
+    let clause = line[..end].trim().trim_end_matches(['.', ',', ' ']);
+    if clause.is_empty() {
+        return one_line(description, TITLE_CHARS);
+    }
+    let words: Vec<&str> = clause.split_whitespace().collect();
+    if words.len() <= TITLE_WORDS {
+        return one_line(clause, TITLE_CHARS);
+    }
+    // Do not end on a small linking word (« pour », « and », « de »…).
+    let mut n = TITLE_WORDS;
+    while n > 3 && words[n - 1].chars().count() <= 3 {
+        n -= 1;
+    }
+    one_line(&format!("{}…", words[..n].join(" ")), TITLE_CHARS)
+}
+
 impl Task {
     /// L'heure du dernier événement de la tâche.
     pub(crate) fn last_ts_ms(&self) -> u64 {
@@ -93,6 +173,18 @@ pub struct Task {
     pub id: TaskId,
     /// Vide si le bloc qui la contenait a dépassé la durée de conservation.
     pub description: String,
+    /// A short title for thread lists (3 to 6 words): written by the
+    /// orchestrator in `task_delegate`, otherwise cut from the description.
+    /// The full request stays in `description`.
+    pub title: String,
+    /// One line on how the task ended: the start of its summary, or why it
+    /// failed. Shown under the title in thread lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// The journal event that marked the thread as seen by the user
+    /// (`mark_thread_seen`): anything newer in the thread is unread.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<Seq>,
     /// Ancienne forme, gardée une version : `limits.actions`.
     pub budget: u32,
     /// Ancienne forme, gardée une version : actions consommées ou réservées.
@@ -142,7 +234,8 @@ pub struct Task {
     #[serde(skip)]
     pub(crate) paused: bool,
     /// Heure du dernier événement, pour compter la durée en état `running`.
-    #[serde(skip)]
+    /// Also shown as the thread's age in lists (`updated_ms`).
+    #[serde(rename = "updated_ms")]
     last_ts: u64,
     /// Autorisations « pour cette tâche » données par l'utilisateur.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -515,6 +608,10 @@ impl Core {
         retention: Duration,
     ) -> anyhow::Result<usize> {
         anyhow::ensure!(self.seq == 0, "the journal must be open before any task");
+        // Notes became docs: old names and paths move first (once).
+        // (hubiod runs it earlier, before loading components, with the
+        // user's component folders; here it is then already done.)
+        crate::docs_migration::migrate(dir.as_ref(), self.home_dir.as_deref(), &[]);
         self.load_components_state(dir.as_ref());
         self.load_hubs(dir.as_ref());
         self.load_recent(dir.as_ref());
@@ -542,6 +639,15 @@ impl Core {
             }
             self.events.entry(event.task).or_default().push(event);
         }
+        // Threads of the agent before notes became docs (the journal keeps
+        // its old id): they belong to its new id.
+        let old_agent: ComponentId = crate::docs_migration::OLD_AGENT.parse()?;
+        let new_agent: ComponentId = crate::docs_migration::NEW_AGENT.parse()?;
+        for task in self.tasks.values_mut() {
+            if task.agent.as_ref() == Some(&old_agent) {
+                task.agent = Some(new_agent.clone());
+            }
+        }
         self.sync_hub_grants();
         self.load_index(&state_dir, retention);
         // Après le journal, qui crée le dossier d'état (0700).
@@ -551,7 +657,7 @@ impl Core {
     }
 
     /// La base des documents (`<état>/docs.db`, décision 50) : branchée aux
-    /// outils `doc_read` et `doc_edit`, puis les notes y entrent (celles qui
+    /// outils `doc_read` et `doc_edit`, puis les docs y entrent (celles qui
     /// y sont déjà y sont rapprochées de leur fichier).
     fn load_docs(&mut self, state_dir: &Path) {
         let Some(ctx) = self.broker.ctx.as_ref() else {
@@ -572,21 +678,21 @@ impl Core {
         let entries = self
             .home_dir
             .as_ref()
-            .map(|h| h.join(crate::hubs::NOTES_DIR.trim_start_matches("~/")))
+            .map(|h| h.join(crate::hubs::DOCS_DIR.trim_start_matches("~/")))
             .and_then(|dir| std::fs::read_dir(dir).ok());
         for entry in entries.into_iter().flatten().flatten() {
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            let path = format!("{}/{name}", crate::hubs::NOTES_DIR);
-            if !crate::hubs::is_note_path(&path) || !entry.file_type().is_ok_and(|t| t.is_file()) {
+            let path = format!("{}/{name}", crate::hubs::DOCS_DIR);
+            if !crate::hubs::is_doc_path(&path) || !entry.file_type().is_ok_and(|t| t.is_file()) {
                 continue;
             }
             if let Err(e) = hubio_tools::doc::import(ctx, &path) {
-                eprintln!("hubiod: note {path} not imported: {e}");
+                eprintln!("hubiod: doc {path} not imported: {e}");
             }
         }
-        // Après l'import (qui retrouve les notes déplacées) : ce dont le
+        // Après l'import (qui retrouve les docs déplacés) : ce dont le
         // fichier n'existe plus quitte la base, et les vieilles versions
         // suivent Settings › Privacy.
         if let Some(store) = ctx.docs()
@@ -899,7 +1005,10 @@ impl Core {
         // La durée compte le temps passé en état `running` depuis l'événement
         // précédent. Calculée sur les heures du journal : le rejeu redonne
         // le même total.
-        if let Some(task) = self.tasks.get_mut(&id) {
+        // Seeing a thread is not activity: its age and running time stay.
+        if let Some(task) = self.tasks.get_mut(&id)
+            && event.kind != "thread_seen"
+        {
             if task.state == TaskState::Running {
                 task.spent.wall_ms += event.ts_ms.saturating_sub(task.last_ts);
             }
@@ -938,11 +1047,20 @@ impl Core {
                         ..Budget::default()
                     },
                 };
+                let title = body
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .map(|t| one_line(t, TITLE_CHARS))
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| short_title(&description));
                 self.tasks.insert(
                     id,
                     Task {
                         id,
                         description,
+                        title,
+                        outcome: None,
+                        seen: None,
                         budget: limits.actions,
                         used: 0,
                         limits,
@@ -1156,8 +1274,25 @@ impl Core {
             }
             "suspended" => self.task_mut(id)?.paused = true,
             "resumed" => self.task_mut(id)?.paused = false,
-            "task_completed" => self.task_mut(id)?.state = TaskState::Done,
+            "task_completed" => {
+                let summary = self.journal.render(&body["summary"]);
+                let task = self.task_mut(id)?;
+                task.state = TaskState::Done;
+                task.outcome = summary.as_str().map(outcome_line).filter(|s| !s.is_empty());
+            }
+            // Seeing a thread is not activity: it moves neither `last` (hub
+            // lists sort on it) nor the age, so no `refresh` either.
+            "thread_seen" => {
+                self.task_mut(id)?.seen = Some(event.seq);
+                return Ok(());
+            }
             "task_cancelled" | "task_failed" => {
+                if let Some(reason) = body.get("reason").and_then(Value::as_str) {
+                    let line = one_line(reason, OUTCOME_CHARS);
+                    if !line.is_empty() {
+                        self.task_mut(id)?.outcome = Some(line);
+                    }
+                }
                 self.task_mut(id)?.state = if event.kind == "task_failed" {
                     TaskState::Failed
                 } else {
@@ -1454,6 +1589,20 @@ impl Core {
                     None,
                 )?;
                 Response::ok(self.task(id)?)
+            }
+            Request::MarkThreadSeen { thread } => {
+                let root = self.thread_root(thread)?;
+                // Nothing new since the last time: no event (opening a
+                // thread again and again does not grow the journal).
+                let newest = self.thread_turns(root).iter().map(|t| t.last).max();
+                if self
+                    .task(root)?
+                    .seen
+                    .is_none_or(|s| newest.is_some_and(|n| n > s))
+                {
+                    self.emit(root, "thread_seen", json!({}))?;
+                }
+                Response::ok(self.task(root)?)
             }
             Request::HubHistory { component, task } => {
                 let component = Self::caller(peer, component)?;
@@ -1768,8 +1917,8 @@ impl Core {
             Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
             Request::AppHub { app, hub } => Response::ok(self.app_hub(&app, &hub)?),
             Request::AppHubs { app } => Response::ok(self.app_hubs(&app)?),
-            Request::AppUntagNote { app, hub, path } => {
-                Response::ok(self.app_untag_note(&app, &hub, &path)?)
+            Request::AppUntagDoc { app, hub, path } => {
+                Response::ok(self.app_untag_doc(&app, &hub, &path)?)
             }
             Request::ListHubs { archived } => Response::ok(self.list_hubs(archived)),
             Request::GetHub { id } => Response::ok(self.get_hub_view(&id)?),
@@ -2212,8 +2361,8 @@ impl Core {
              request was to find, compare or answer something, give the main findings from the \
              result (a short list, with links), then where the full result is kept; otherwise \
              one or two sentences. The thread did this work, not you: state the result as a fact, \
-             never in the first person (\"The note … was created in …\", not \"I created \
-             a note\"), and don't copy the thread's sentences. If nothing is worth bothering \
+             never in the first person (\"The doc … was created in …\", not \"I created \
+             a doc\"), and don't copy the thread's sentences. If nothing is worth bothering \
              them, call reply_skip.",
                 thread.description, parent.description
             )
@@ -2588,6 +2737,40 @@ impl Core {
 mod tests {
     use super::*;
 
+    #[test]
+    fn titles_and_outcome_lines() {
+        assert_eq!(short_title("Tell a joke"), "Tell a joke");
+        assert_eq!(
+            short_title("Write a revision sheet on the Riemann hypothesis, as a doc"),
+            "Write a revision sheet…"
+        );
+        assert_eq!(
+            short_title("Recherche des vols pour Barcelone et enregistre les options."),
+            "Recherche des vols pour Barcelone…"
+        );
+        assert_eq!(
+            short_title("Planifie le voyage : activités, hébergement"),
+            "Planifie le voyage"
+        );
+        assert_eq!(one_line("\n# Done\nrest", 50), "Done");
+        assert_eq!(
+            outcome_line("## Done\n\n**12 PDF** moved."),
+            "12 PDF moved."
+        );
+        assert_eq!(outcome_line("## Done"), "Done");
+        assert_eq!(
+            short_title("Summarize https://example.com/x"),
+            "Summarize https://example.com/x"
+        );
+        assert_eq!(
+            short_title("(draft) Plan the week"),
+            "(draft) Plan the week"
+        );
+        assert_eq!(one_line("- **12** files moved", 50), "12 files moved");
+        let long = one_line(&"word ".repeat(60), 20);
+        assert!(long.ends_with('…') && long.chars().count() <= 20, "{long}");
+    }
+
     fn core() -> Core {
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         let n = core
@@ -2782,28 +2965,28 @@ mod tests {
         let mut core = core();
         core.set_home(home.path()).unwrap();
         let app = |core: &mut Core, peer: &Peer, name: &str, args: serde_json::Value| {
-            let req = json!({"method": "app_tool", "params": {"app": "org.hubio.notes", "name": name, "arguments": args}});
+            let req = json!({"method": "app_tool", "params": {"app": "org.hubio.docs", "name": name, "arguments": args}});
             core.handle_as(peer, serde_json::from_value(req).unwrap())
         };
         let user = Peer::User;
-        let note = json!({"path": "~/Documents/Notes/a.md", "content": "# A"});
+        let note = json!({"path": "~/Documents/Docs/a.md", "content": "# A"});
         assert!(app(&mut core, &user, "fs_write", note).ok);
         let r = app(
             &mut core,
             &user,
             "fs_save",
-            json!({"path": "~/Documents/Notes/a.md", "content": "# B"}),
+            json!({"path": "~/Documents/Docs/a.md", "content": "# B"}),
         );
         assert!(r.ok, "{:?}", r.error);
         let r = app(
             &mut core,
             &user,
             "fs_list",
-            json!({"dir": "~/Documents/Notes"}),
+            json!({"dir": "~/Documents/Docs"}),
         );
         assert_eq!(r.result.unwrap()["entries"][0]["name"], "a.md");
         assert_eq!(
-            std::fs::read_to_string(home.path().join("Documents/Notes/a.md")).unwrap(),
+            std::fs::read_to_string(home.path().join("Documents/Docs/a.md")).unwrap(),
             "# B"
         );
         // Hors de son dossier : refusé, avec la capability manquante.
@@ -2816,7 +2999,7 @@ mod tests {
                 &mut core,
                 &sorter(),
                 "fs_list",
-                json!({"dir": "~/Documents/Notes"})
+                json!({"dir": "~/Documents/Docs"})
             )
             .ok
         );
@@ -2959,7 +3142,7 @@ mod tests {
             .ok
         );
 
-        // L'utilisateur approuve ; l'audit le note au nom de l'utilisateur.
+        // L'utilisateur approuve ; l'audit le doc au nom de l'utilisateur.
         let resolved = as_peer(
             &mut core,
             &Peer::User,

@@ -114,11 +114,11 @@ mod tests {
     #[test]
     fn le_plus_recent_d_abord_sans_doublon() {
         let mut r = Recent::default();
-        r.note(UseKind::App, "org.hubio.notes", 1);
+        r.note(UseKind::App, "org.hubio.docs", 1);
         r.note(UseKind::Tool, "settings", 2);
-        r.note(UseKind::App, "org.hubio.notes", 3);
+        r.note(UseKind::App, "org.hubio.docs", 3);
         assert_eq!(r.uses.len(), 2);
-        assert_eq!(r.uses[0].id, "org.hubio.notes");
+        assert_eq!(r.uses[0].id, "org.hubio.docs");
         assert_eq!(r.uses[0].count, 2);
         assert_eq!(r.uses[0].at_ms, 3);
         for i in 0..100 {

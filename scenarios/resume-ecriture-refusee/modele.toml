@@ -19,8 +19,8 @@ arguments = '''{"path": "~/Documents/Projet/equipe.md"}'''
 text = "J'écris la note."
 [[reply.tool_call]]
 name = "fs_write"
-arguments = '''{"path": "~/Documents/Notes/projet.md", "content": "# Projet\n\n- Prototype en décembre\n- Deux personnes\n"}'''
+arguments = '''{"path": "~/Documents/Docs/projet.md", "content": "# Projet\n\n- Prototype en décembre\n- Deux personnes\n"}'''
 
 [[reply]]
-text = "Note écrite dans ~/Documents/Notes/projet.md."
+text = "L'écriture a été refusée : pas de note."
 

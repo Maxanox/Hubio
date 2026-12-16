@@ -1,7 +1,7 @@
 // Désigner quelque chose dans une demande, avec deux signes :
 //   @ pour les acteurs : les threads (les plus récents d'abord) et les agents ;
-//   # pour les contenus : ce que la page ouverte contient (les notes et
-//     fichiers du hub), les hubs, les apps, et les notes et fichiers de tout
+//   # pour les contenus : ce que la page ouverte contient (les docs et
+//     fichiers du hub), les hubs, les apps, et les docs et fichiers de tout
 //     l'OS trouvés par le catalogue (`os_search`).
 // Le choix s'écrit « @Nom » ou « #Nom » dans le champ. À l'envoi, `encoder`
 // le remplace par la balise de l'objet (#lib/objets.ts), que l'interface rend
@@ -95,9 +95,9 @@ function contenus(extra: Mentionnable[]): Mentionnable[] {
 	return out.filter((c) => c.label);
 }
 
-/** Une note ou un fichier trouvé par le catalogue, désigné par son chemin. */
+/** Un doc ou un fichier trouvé par le catalogue, désigné par son chemin. */
 export function depuisCatalogue(item: OsItem): Mentionnable | undefined {
-	if (item.kind !== 'note' && item.kind !== 'file') return undefined;
+	if (item.kind !== 'doc' && item.kind !== 'file') return undefined;
 	const deux = item.ref.indexOf(':');
 	const chemin = deux > 0 ? item.ref.slice(deux + 1) : '';
 	const label = net(item.title);
@@ -134,7 +134,7 @@ export const mentions: Action<HTMLInputElement | HTMLTextAreaElement, MentionsOp
 	let actif = 0;
 	/** Où commence le « @ » ou le « # » en cours dans la valeur du champ. */
 	let debut = -1;
-	/** Les notes et fichiers que le catalogue a rendus, et pour quel mot. */
+	/** Les docs et fichiers que le catalogue a rendus, et pour quel mot. */
 	let trouves: Mentionnable[] = [];
 	let trouvesPour: string | undefined;
 	let minuterie: ReturnType<typeof setTimeout> | undefined;
@@ -250,7 +250,7 @@ export const mentions: Action<HTMLInputElement | HTMLTextAreaElement, MentionsOp
 		dessiner();
 	}
 
-	/** Les notes et fichiers de tout l'OS pour ce mot, un peu après la
+	/** Les docs et fichiers de tout l'OS pour ce mot, un peu après la
 	 *  frappe ; le menu se redessine quand ils arrivent, si on n'a pas
 	 *  tapé autre chose entre-temps. */
 	function annulerRecherche() {
@@ -262,7 +262,7 @@ export const mentions: Action<HTMLInputElement | HTMLTextAreaElement, MentionsOp
 		clearTimeout(minuterie);
 		const n = ++generation;
 		minuterie = setTimeout(() => {
-			core.osSearch(mot, { kinds: ['note', 'file'], limit: 6 }).then(
+			core.osSearch(mot, { kinds: ['doc', 'file'], limit: 6 }).then(
 				(r) => {
 					if (n !== generation) return;
 					trouves = r.items.map(depuisCatalogue).filter((x): x is Mentionnable => !!x);

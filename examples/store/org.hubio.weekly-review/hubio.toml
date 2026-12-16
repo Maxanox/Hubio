@@ -6,9 +6,9 @@ version = "1.0.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
-  "fs:~/Documents/Notes:list",
-  "fs:~/Documents/Notes:read",
-  "fs:~/Documents/Notes:write",
+  "fs:~/Documents/Docs:list",
+  "fs:~/Documents/Docs:read",
+  "fs:~/Documents/Docs:write",
   "model:local:invoke",
 ]
 provides = ["task:weekly-review"]

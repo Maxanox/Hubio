@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 pub struct AppView {
     /// Identifiant de la vue (1, 2, …) ; 0 est l'accueil.
     pub id: u64,
-    /// L'app (le composant), ex. `org.hubio.notes`.
+    /// L'app (le composant), ex. `org.hubio.docs`.
     pub app_id: String,
     /// Le nom de l'app, pour le basculeur.
     pub title: String,
@@ -39,7 +39,7 @@ pub struct AppView {
     /// Ouverte comme vue de ce hub : son pont réduit ses droits au hub.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hub: Option<String>,
-    /// La ressource ouverte seule (une note du hub), si l'accueil l'a dite.
+    /// La ressource ouverte seule (un doc du hub), si l'accueil l'a dite.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open: Option<String>,
     /// La boîte du contenu que l'app déclare (où l'on lit ou écrit), en
@@ -908,7 +908,7 @@ impl Views {
 
     /// Comme [`Views::open`], l'app pouvant être ouverte comme vue d'un hub
     /// (`hub`) sur une ressource (`open`). Une vue par adresse : la même app
-    /// seule et dans un hub, ou sur deux notes, fait deux vues.
+    /// seule et dans un hub, ou sur deux docs, fait deux vues.
     pub fn open_in(
         &self,
         app_id: &str,
@@ -1464,7 +1464,7 @@ mod tests {
             width: 1440.0,
             height: 860.0,
         });
-        let notes = views.open("org.hubio.notes", "Notes", "hubio://app/org.hubio.notes/");
+        let docs = views.open("org.hubio.docs", "Docs", "hubio://app/org.hubio.docs/");
         let pip = PipSizes {
             width: 320.0,
             height: 220.0,
@@ -1482,7 +1482,7 @@ mod tests {
         );
         assert_eq!(views.focused(), Some(timer));
         // Une app qui ne le déclare pas ne flotte pas.
-        assert_eq!(views.float(notes, None), Err(FloatError::NotFloatable));
+        assert_eq!(views.float(docs, None), Err(FloatError::NotFloatable));
         assert_eq!(views.float(99, None), Err(FloatError::NoView));
 
         // Sans cadre : en bas à droite de la zone des apps, à sa taille de
@@ -1514,7 +1514,7 @@ mod tests {
         assert_eq!((moved.x, moved.width, moved.height), (10.0, 222.0, 183.0));
 
         // Alt+Tab passe les apps qui flottent ; rouvrir l'app la laisse flotter.
-        views.focus(notes);
+        views.focus(docs);
         views.next();
         assert_eq!(views.focused(), None);
         assert_eq!(
@@ -1562,11 +1562,11 @@ mod tests {
         assert!(views.take_commands().is_empty());
         assert!(!views.close_visit());
 
-        let notes = views.open("org.hubio.notes", "Notes", "hubio://app/org.hubio.notes/");
+        let docs = views.open("org.hubio.docs", "Docs", "hubio://app/org.hubio.docs/");
         let id = views.visit("https://www.lisboacard.org/prices").unwrap();
-        assert_ne!(id, notes);
+        assert_ne!(id, docs);
         // L'app reste devant : la visite est par-dessus, elle ne prend pas sa place.
-        assert_eq!(views.focused(), Some(notes));
+        assert_eq!(views.focused(), Some(docs));
         assert_eq!(views.list().len(), 1);
         // Pas dessinée tant que l'accueil n'a pas dit où.
         assert_eq!(views.visit_frame(), None);
@@ -1593,7 +1593,7 @@ mod tests {
         // Une visite par-dessus : les raccourcis ne touchent pas l'app dessous.
         views.next();
         views.toggle_float();
-        assert_eq!(views.focused(), Some(notes));
+        assert_eq!(views.focused(), Some(docs));
 
         // Le moteur suit la page ; le site affiché est calculé par le shell.
         views.update_visit(id, |v| {
@@ -1702,18 +1702,18 @@ mod tests {
 
         // Une app Web n'ouvre une visite que sur un clic récent de
         // l'utilisateur dans cette app, devant, et sans visite ouverte.
-        assert_eq!(views.visit_from_app(notes, "https://www.carris.pt/"), None);
-        views.note_app_click(notes);
+        assert_eq!(views.visit_from_app(docs, "https://www.carris.pt/"), None);
+        views.note_app_click(docs);
         assert_eq!(
-            views.visit_from_app(notes + 50, "https://www.carris.pt/"),
+            views.visit_from_app(docs + 50, "https://www.carris.pt/"),
             None
         );
         let second = views
-            .visit_from_app(notes, "https://www.carris.pt/")
+            .visit_from_app(docs, "https://www.carris.pt/")
             .unwrap();
         // Le clic ne sert qu'une fois, et une visite ouverte n'est pas remplacée.
-        views.note_app_click(notes);
-        assert_eq!(views.visit_from_app(notes, "https://evil.example/"), None);
+        views.note_app_click(docs);
+        assert_eq!(views.visit_from_app(docs, "https://evil.example/"), None);
         // La page meurt : la feuille reste, sans page ; recharger la rouvre
         // à son adresse, dans une nouvelle WebView.
         views.update_visit(second, |v| {
@@ -1737,51 +1737,51 @@ mod tests {
         // Super+Q ferme la visite, pas l'app dessous.
         views.close_focused();
         assert_eq!(views.current_visit(), None);
-        assert_eq!(views.focused(), Some(notes));
+        assert_eq!(views.focused(), Some(docs));
         assert!(second > id);
         // L'app n'a pas bougé.
-        assert_eq!(views.focused(), Some(notes));
+        assert_eq!(views.focused(), Some(docs));
     }
 
     #[test]
     fn les_apps_dans_le_moteur_du_shell() {
         let views = Views::new();
         assert_eq!(views.focused(), None);
-        let notes = views.open(
-            "org.hubio.notes",
-            "Notes",
-            "hubio://app/org.hubio.notes/index.html",
+        let docs = views.open(
+            "org.hubio.docs",
+            "Docs",
+            "hubio://app/org.hubio.docs/index.html",
         );
         let hello = views.open(
             "org.hubio.hello",
             "Bonjour",
             "hubio://app/org.hubio.hello/index.html",
         );
-        assert_eq!((notes, hello), (1, 2));
+        assert_eq!((docs, hello), (1, 2));
         assert_eq!(views.focused(), Some(hello));
         // Rouvrir une app déjà ouverte (même adresse) la ramène devant, sans
         // nouvelle vue.
         assert_eq!(
             views.open(
-                "org.hubio.notes",
-                "Notes",
-                "hubio://app/org.hubio.notes/index.html"
+                "org.hubio.docs",
+                "Docs",
+                "hubio://app/org.hubio.docs/index.html"
             ),
-            notes
+            docs
         );
-        assert_eq!(views.focused(), Some(notes));
+        assert_eq!(views.focused(), Some(docs));
         let commands = views.take_commands();
         assert_eq!(commands.len(), 2);
-        assert!(matches!(&commands[0], ViewCommand::Open(v) if v.app_id == "org.hubio.notes"));
+        assert!(matches!(&commands[0], ViewCommand::Open(v) if v.app_id == "org.hubio.docs"));
         assert!(views.take_commands().is_empty());
 
-        // Alt+Tab : Notes → Bonjour → accueil → Notes.
+        // Alt+Tab : Docs → Bonjour → accueil → Docs.
         views.next();
         assert_eq!(views.focused(), Some(hello));
         views.next();
         assert_eq!(views.focused(), None);
         views.next();
-        assert_eq!(views.focused(), Some(notes));
+        assert_eq!(views.focused(), Some(docs));
 
         let windows = views.windows_json();
         assert_eq!(windows.len(), 3);
@@ -1809,7 +1809,7 @@ mod tests {
         views.set_waker(move || {
             c.fetch_add(1, Ordering::SeqCst);
         });
-        views.open("org.hubio.notes", "Notes", "u");
+        views.open("org.hubio.docs", "Docs", "u");
         views.home();
         assert_eq!(count.load(Ordering::SeqCst), 2);
     }

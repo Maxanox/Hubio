@@ -22,7 +22,7 @@
 	import MessagesIcon from '@lucide/svelte/icons/messages-square';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import FileIcon from '@lucide/svelte/icons/file';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
+	import FileTextIcon from '@lucide/svelte/icons/file-text';
 
 	let { objet, onthread }: { objet: ObjetCite; onthread?: (id: number) => void } = $props();
 
@@ -42,7 +42,7 @@
 			(objet.tag === 'Thread' ? `thread ${objet.id}` : objet.id)
 	);
 	// `<Item id="…"/>` : le cœur dit ce que c'est. Un hub, une app, un agent
-	// ou un thread deviennent leur pastille ; une note ou un fichier
+	// ou un thread deviennent leur pastille ; un doc ou un fichier
 	// s'ouvrent dans leur hub.
 	let chose = $state<OsItem | undefined>();
 	let cherchee = $state(false);
@@ -114,14 +114,14 @@
 				'?id=' +
 				encodeURIComponent(dansHub.id) +
 				'&member=' +
-				encodeURIComponent(chose.kind === 'note' ? 'app:org.hubio.notes' : 'file:' + cle)}
+				encodeURIComponent(chose.kind === 'doc' ? 'app:org.hubio.docs' : 'file:' + cle)}
 			title={`Open in ${dansHub.name}`}
 		>
-			{#if chose.kind === 'note'}<StickyNoteIcon class="size-3.5" color={ink.accent} />{:else}<FileIcon class="size-3.5" color={ink.accent} />{/if}<span>{chose.title}</span>
+			{#if chose.kind === 'doc'}<FileTextIcon class="size-3.5" color={ink.accent} />{:else}<FileIcon class="size-3.5" color={ink.accent} />{/if}<span>{chose.title}</span>
 		</a>
 	{:else if chose}
 		<span class="hb-object inerte" title={cle}>
-			{#if chose.kind === 'note'}<StickyNoteIcon class="size-3.5" color={ink.accent} />{:else}<FileIcon class="size-3.5" color={ink.accent} />{/if}<span>{chose.title}</span>
+			{#if chose.kind === 'doc'}<FileTextIcon class="size-3.5" color={ink.accent} />{:else}<FileIcon class="size-3.5" color={ink.accent} />{/if}<span>{chose.title}</span>
 		</span>
 	{:else if cherchee}
 		<!-- Plus rien sous cet identifiant : le nom donné, s'il y en a un. -->

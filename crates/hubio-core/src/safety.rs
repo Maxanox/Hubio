@@ -138,7 +138,7 @@ cells! {
     UntrustedAgents = "untrusted.agents",
     UntrustedNetwork = "untrusted.network",
     UntrustedUndo = "untrusted.undo",
-    // Hubio lit lui-même un contenu non fiable (une note écrite par un
+    // Hubio lit lui-même un contenu non fiable (un doc écrit par un
     // agent, un téléchargement, un thread qui a lu le Web).
     UntrustedHubioRead = "untrusted.hubio_read",
     // Sorties de la machine d'une tâche privée.

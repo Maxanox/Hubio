@@ -233,7 +233,7 @@ fn a_lifted_label_reaches_the_client() {
     let items = [
         (
             "task_created",
-            json!({"description": "Lire", "budget": 3, "agent": "org.hubio.note-taker"}),
+            json!({"description": "Lire", "budget": 3, "agent": "org.hubio.folder-summarizer"}),
         ),
         (
             "tool_returned",

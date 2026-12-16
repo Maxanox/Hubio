@@ -1,7 +1,7 @@
 # Documents : lire et modifier par blocs
 
-Un agent modifie un document Markdown existant (une note de
-`~/Documents/Notes`, un `.md` ou un `.txt` qu'il a le droit d'écrire) sans
+Un agent modifie un document Markdown existant (un doc de
+`~/Documents/Docs`, un `.md` ou un `.txt` qu'il a le droit d'écrire) sans
 le réécrire en entier. Décision 49. Code : `crates/hubio-tools/src/doc.rs`.
 
 ## Les deux outils
@@ -14,7 +14,7 @@ le réécrire en entier. Décision 49. Code : `crates/hubio-tools/src/doc.rs`.
 Opérations de `doc_edit` :
 
 ```json
-{"path": "~/Documents/Notes/Voyage.md", "edits": [
+{"path": "~/Documents/Docs/Voyage.md", "edits": [
   {"op": "replace", "id": "b3f2a91", "markdown": "## Budget\n\n900 € en tout."},
   {"op": "insert", "after": "b77c01d", "markdown": "- Acheter un guide"},
   {"op": "insert", "at": "end", "markdown": "Dernière mise à jour : mai."},
@@ -43,16 +43,16 @@ chiffres hexadécimaux) **qui ne change plus** : un bloc remplacé ou
 retouché garde le sien, seul un bloc neuf en reçoit un. La base garde aussi
 les 50 dernières versions de chaque document, avec leur auteur : `import`
 (le document entre dans la base), `agent` (un `doc_edit`, avec sa tâche) ou
-`outside` (le fichier a changé hors des outils : l'utilisateur dans Notes,
+`outside` (le fichier a changé hors des outils : l'utilisateur dans Docs,
 une autre app).
 
 Le fichier Markdown reste à son chemin et à jour : les hubs, la recherche,
-Notes et l'utilisateur continuent de s'en servir. À chaque lecture, le
+Docs et l'utilisateur continuent de s'en servir. À chaque lecture, le
 fichier est rapproché de la base : les blocs identiques gardent leur
 identifiant (même déplacés), puis, entre deux blocs identiques, les blocs
 changés sont appariés dans l'ordre (un paragraphe retouché sur place garde
 le sien). Un fichier déplacé ou renommé est retrouvé par son contenu. Les
-notes de `~/Documents/Notes` entrent dans la base au démarrage du cœur ;
+docs de `~/Documents/Docs` entrent dans la base au démarrage du cœur ;
 un autre document, à sa première lecture.
 
 Sans base (les essais de `hubio-tools`), l'identifiant est l'empreinte du
@@ -64,7 +64,7 @@ Garde-fous de la base :
   écriture du fichier et base d'un seul tenant) ;
 - un fichier n'est retrouvé par son contenu que s'il a au moins 64
   caractères, qu'un seul document disparu a ce contenu et les mêmes blocs
-  (jamais une note vide ou un gabarit court) ;
+  (jamais un doc vide ou un gabarit court) ;
 - au démarrage, ce dont le fichier n'existe plus quitte la base (son texte
   avec), et les versions plus vieilles que Settings › Privacy partent, sauf
   la dernière ; `docs.db` est lisible par l'utilisateur seul ;
@@ -108,14 +108,14 @@ l'un et retouché l'autre.
 ## Qui s'en sert
 
 L'agent généraliste (« ajoute une section à ma fiche », « corrige la
-date ») et l'agent Notes de dossier (il met à jour sa note au lieu d'en
+date ») et l'agent Résumés de dossier (il met à jour son doc au lieu d'en
 écrire une deuxième). Un agent les voit s'il déclare des droits de
 fichiers en lecture ou en écriture et les nomme dans `[agent] tools`.
 
-## L'app Docs (l'ancienne Notes, lot 2)
+## L'app Docs (l'ancienne Docs, lot 2)
 
-`components/org.hubio.notes` s'appelle maintenant **Docs** (même
-identifiant, même dossier `~/Documents/Notes`, pour ne rien casser des
+`components/org.hubio.docs` s'appelle maintenant **Docs** (même
+identifiant, même dossier `~/Documents/Docs`, pour ne rien casser des
 hubs ni des réglages). Elle montre un document bloc par bloc :
 
 - **un clic sur un bloc l'édite sur place** (Ctrl+Entrée ou quitter le
@@ -159,7 +159,7 @@ que l'agent remplace ensuite par la section.
 ## Les tableaux dans Docs
 
 Un tableau d'un doc reste un tableau Markdown (`| a | b |`), un seul bloc.
-Docs le montre comme un petit tableur (`components/org.hubio.notes/tableau.js`) :
+Docs le montre comme un petit tableur (`components/org.hubio.docs/tableau.js`) :
 
 - un clic édite une case (son texte est choisi : taper le remplace) ;
   Entrée descend, Tab avance (au bout, une ligne de plus), Échap annule ;
@@ -221,7 +221,7 @@ regardait : le document ouvert et le texte sélectionné.
 - **Il part avec la demande**, une fois, depuis la conversation (là où
   la pastille se voit ; depuis la recherche il reste, montré, pour la
   suite), en tête du message :
-  `<Viewing app="Docs" id="org.hubio.notes" path="~/…" title="…">texte
+  `<Viewing app="Docs" id="org.hubio.docs" path="~/…" title="…">texte
   sélectionné</Viewing>` (une balise d'objet dans le texte est neutralisée).
   Hubio le lit comme une donnée que l'utilisateur a choisi d'envoyer
   (« this » = la sélection) ; pour changer le texte, il délègue avec le

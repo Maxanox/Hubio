@@ -135,7 +135,7 @@ impl Guest for TextTools {
             Tool {
                 name: "markdown_outline".into(),
                 description: "Writes the outline (the headings) of a Markdown file to a new file. Never replaces an existing file.".into(),
-                input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Markdown file to read, for example \"~/Documents/report.md\"."},"to":{"type":"string","description":"New file to write the outline to, for example \"~/Documents/Notes/report-outline.md\"."}},"required":["path","to"],"additionalProperties":false}"#.into(),
+                input_schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"Markdown file to read, for example \"~/Documents/report.md\"."},"to":{"type":"string","description":"New file to write the outline to, for example \"~/Documents/Docs/report-outline.md\"."}},"required":["path","to"],"additionalProperties":false}"#.into(),
                 effect: Effect::Write,
                 needs: vec!["fs:read".into(), "fs:write".into()],
             },
