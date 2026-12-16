@@ -95,8 +95,8 @@
 		mode = pourEcrire ? 'chat' : (vue ?? (enCours ? 'chat' : 'search'));
 		pourEcrire = false;
 		// Ce qu'on avait tapé ailleurs (le menu Go anywhere) : on continue ici.
-		requete = session.texteDemande ?? '';
-		session.texteDemande = null;
+		requete = session.pendingAskText ?? '';
+		session.pendingAskText = null;
 		sel = 0;
 		inconnue = '';
 		charger();

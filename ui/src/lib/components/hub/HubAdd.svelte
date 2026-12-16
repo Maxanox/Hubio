@@ -1,8 +1,7 @@
 <script lang="ts">
-	// Ranger quelque chose dans un hub : un fichier, une app, un agent, ou
-	// étiqueter une note (elle n'est pas rangée : la vue Notes du hub la
-	// montre). S'ouvre en haut de la page du hub, depuis le menu des onglets
-	// du fil d'Ariane (« Put something here »).
+	// Put something in a hub: a file, an app, an agent, or tag a note (it is
+	// not moved: the hub's Notes view shows it). Opens at the top of the hub
+	// page, from the breadcrumb's tab menu ("Put something here").
 	import type { Component } from '#lib';
 	import type { HubMember } from '#lib/hubs.js';
 
@@ -11,74 +10,74 @@
 		onadd,
 		onclose
 	}: {
-		/** Les apps et agents installés. */
+		/** The installed apps and agents. */
 		components: Component[];
-		/** Range un membre ; rend un message d'erreur, ou rien. */
+		/** Adds a member; returns an error message, or nothing. */
 		onadd: (m: HubMember) => Promise<string | void>;
 		onclose: () => void;
 	} = $props();
 
-	let sorte: HubMember['kind'] = $state('note');
-	let cible = $state('');
-	let erreur = $state('');
+	let kind: HubMember['kind'] = $state('note');
+	let target = $state('');
+	let error = $state('');
 	const apps = $derived(components.filter((c) => c.kind === 'app'));
-	const agentsConnus = $derived(components.filter((c) => c.kind === 'agent'));
+	const agents = $derived(components.filter((c) => c.kind === 'agent'));
 
-	async function ajouter(event: SubmitEvent) {
+	async function add(event: SubmitEvent) {
 		event.preventDefault();
-		const target = cible.trim();
-		if (!target) return;
-		erreur = (await onadd({ kind: sorte, target })) ?? '';
-		if (!erreur) {
-			cible = '';
+		const t = target.trim();
+		if (!t) return;
+		error = (await onadd({ kind, target: t })) ?? '';
+		if (!error) {
+			target = '';
 			onclose();
 		}
 	}
 
-	function changerSorte(k: HubMember['kind']) {
-		sorte = k;
-		cible = k === 'app' ? (apps[0]?.id ?? '') : k === 'agent' ? (agentsConnus[0]?.id ?? '') : '';
-		erreur = '';
+	function setKind(k: HubMember['kind']) {
+		kind = k;
+		target = k === 'app' ? (apps[0]?.id ?? '') : k === 'agent' ? (agents[0]?.id ?? '') : '';
+		error = '';
 	}
 </script>
 
-	<form class="ajout" onsubmit={ajouter}>
-		<div class="sortes" role="radiogroup" aria-label="What to add">
+	<form class="add" onsubmit={add}>
+		<div class="kinds" role="radiogroup" aria-label="What to add">
 			{#each [['note', 'Tag a note'], ['file', 'A file or folder'], ['app', 'An app'], ['agent', 'An agent']] as [k, label] (k)}
-				<button type="button" class={['hb-chip', sorte === k && 'accent']} role="radio" aria-checked={sorte === k} onclick={() => changerSorte(k as HubMember['kind'])}>{label}</button>
+				<button type="button" class={['hb-chip', kind === k && 'accent']} role="radio" aria-checked={kind === k} onclick={() => setKind(k as HubMember['kind'])}>{label}</button>
 			{/each}
 		</div>
-		{#if sorte === 'app'}
-			<select class="hb-input" bind:value={cible} aria-label="The app">
+		{#if kind === 'app'}
+			<select class="hb-input" bind:value={target} aria-label="The app">
 				{#each apps as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
 			</select>
-		{:else if sorte === 'agent'}
-			<select class="hb-input" bind:value={cible} aria-label="The agent">
-				{#each agentsConnus as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+		{:else if kind === 'agent'}
+			<select class="hb-input" bind:value={target} aria-label="The agent">
+				{#each agents as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
 			</select>
 		{:else}
 			<input
 				class="hb-input"
-				bind:value={cible}
-				placeholder={sorte === 'note' ? '~/Documents/Notes/Lisbon.md' : '~/Documents/Lisbon'}
+				bind:value={target}
+				placeholder={kind === 'note' ? '~/Documents/Notes/Lisbon.md' : '~/Documents/Lisbon'}
 				aria-label="The path, under ~"
 				autocomplete="off"
 			/>
 		{/if}
-		<button type="submit" class="hb-btn primary" disabled={!cible.trim()}>{sorte === 'note' ? 'Tag' : 'Add here'}</button>
+		<button type="submit" class="hb-btn primary" disabled={!target.trim()}>{kind === 'note' ? 'Tag' : 'Add here'}</button>
 		<button type="button" class="hb-btn quiet" onclick={onclose}>Cancel</button>
-		<p class="hb-hint aide">
-			{#if sorte === 'note'}
+		<p class="hb-hint help">
+			{#if kind === 'note'}
 				The note gets this hub's tag and shows in the hub's Notes view. A note can be in several hubs.
 			{:else}
 				It's only a link: nothing is moved or copied. A file lives in one hub only.
 			{/if}
 		</p>
-		{#if erreur}<p class="hb-error aide">{erreur}</p>{/if}
+		{#if error}<p class="hb-error help">{error}</p>{/if}
 	</form>
 
 <style>
-	.ajout {
+	.add {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -88,23 +87,23 @@
 		border-bottom: 1px solid var(--hb-line);
 		background: var(--hb-panel);
 	}
-	.ajout .hb-input {
+	.add .hb-input {
 		width: 22rem;
 		max-width: 100%;
 	}
-	.sortes {
+	.kinds {
 		display: flex;
 		gap: 0.375rem;
 		margin-right: 0.5rem;
 	}
-	.sortes .hb-chip {
+	.kinds .hb-chip {
 		height: 1.75rem;
 		padding: 0 0.625rem;
 		border: 0;
 		font-family: inherit;
 		cursor: pointer;
 	}
-	.aide {
+	.help {
 		flex-basis: 100%;
 	}
 </style>

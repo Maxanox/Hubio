@@ -40,7 +40,7 @@ fixes (Overview, Threads, Activity, Web) par leur sorte, une ressource par son
 nom (`#/hub?id=…&tab=name&name=…`), sinon Overview.
 
 La page du hub donne au fil son nom, ses onglets et celui qu'elle montre
-(`fil.hub`, `#lib/fil.svelte.ts`) et reçoit le choix fait dans le menu. Le
+(`breadcrumb.hub`, `#lib/breadcrumb.svelte.ts`) et reçoit le choix fait dans le menu. Le
 temps que la page du hub suivant le pose, le fil garde le nom lu dans la liste
 des hubs et l'onglet demandé : seul ce qui change vraiment roule.
 

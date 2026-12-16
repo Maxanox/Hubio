@@ -57,7 +57,7 @@
 	import { racine } from '#lib/threads.js';
 	import HubIcon, { iconeDuHub } from '#lib/components/hub/HubIcon.svelte';
 	import HubAdd from '#lib/components/hub/HubAdd.svelte';
-	import { fil, type OngletFil } from '#lib/fil.svelte.js';
+	import { breadcrumb, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
 	import AccordRow from '#lib/components/hub/AccordRow.svelte';
 	import type { Pastille } from '#lib/components/modal/PastillesContexte.svelte';
@@ -112,11 +112,12 @@
 	/** Le membre demandé par l'adresse (&member=), ouvert une seule fois. */
 	let membreDemande = '';
 	let arranging = $state(false);
-	/** « Put something here » : le formulaire en haut de la page. */
-	let ajout = $state(false);
-	/** L'onglet demandé par l'adresse (&tab=, &name=), choisi une seule fois :
-	 *  changer de hub par le fil garde l'onglet si celui-ci en a un pareil. */
-	let ongletDemande = false;
+	/** "Put something here": the form at the top of the page. */
+	let adding = $state(false);
+	/** The tab asked for by the address (&tab=, &name=), chosen only once:
+	 *  switching hub through the breadcrumb keeps the tab if this hub has
+	 *  the same one. */
+	let tabRequested = false;
 	let ouvert: number | null = $state(null);
 	const vu: Record<string, string> = {};
 	function change(cle: string, valeur: unknown): boolean {
@@ -236,13 +237,13 @@
 			}
 			// Ouvert depuis la recherche de Hubio sur une note ou un fichier (&member=).
 			const voulu = parametres().get('member');
-			if (!ongletDemande) {
-				ongletDemande = true;
+			if (!tabRequested) {
+				tabRequested = true;
 				const t = parametres().get('tab');
-				const nomVoulu = parametres().get('name');
+				const wantedName = parametres().get('name');
 				if (t === 'threads' || t === 'activity') choisir({ kind: t });
-				else if (t === 'name' && nomVoulu) {
-					const m = h.members.filter(isResource).find((x) => memberName(x, nom) === nomVoulu);
+				else if (t === 'name' && wantedName) {
+					const m = h.members.filter(isResource).find((x) => memberName(x, nom) === wantedName);
 					if (m) choisir({ kind: 'member', key: memberKey(m) });
 				}
 			}
@@ -448,46 +449,46 @@
 
 	// ---- Le fil d'Ariane de la barre ----------------------------------------
 
-	const cleOnglet = (t: HubTab) => (t.kind === 'member' ? t.key : t.kind);
-	const versOnglet = (cle: string): HubTab =>
-		cle === 'overview' || cle === 'threads' || cle === 'activity' ? { kind: cle } : { kind: 'member', key: cle };
-	/** Le hub, ses onglets et celui qu'on regarde, donnés à la barre. */
+	const tabKey = (t: HubTab) => (t.kind === 'member' ? t.key : t.kind);
+	const toTab = (key: string): HubTab =>
+		key === 'overview' || key === 'threads' || key === 'activity' ? { kind: key } : { kind: 'member', key };
+	/** The hub, its tabs and the one on screen, given to the bar. */
 	$effect(() => {
 		const h = hub;
 		if (!h) return;
-		const liste: OngletFil[] = [{ cle: 'overview', libelle: 'Overview', icone: 'overview' }];
+		const tabs: BreadcrumbTab[] = [{ key: 'overview', label: 'Overview', icon: 'overview' }];
 		for (const m of onglets.filter(isResource)) {
-			const cle = memberKey(m);
-			liste.push({
-				cle,
-				libelle: memberName(m, nom),
-				icone: m.kind === 'note' ? 'note' : m.kind === 'file' ? 'file' : 'app',
+			const key = memberKey(m);
+			tabs.push({
+				key,
+				label: memberName(m, nom),
+				icon: m.kind === 'note' ? 'note' : m.kind === 'file' ? 'file' : 'app',
 				detail: m.kind === 'note' ? 'Note' : m.kind === 'file' ? 'File' : 'App',
-				attente: (attenteParMembre[cle] ?? 0) > 0
+				waiting: (attenteParMembre[key] ?? 0) > 0
 			});
 		}
 		const nt = parts.threads.length;
-		liste.push({
-			cle: 'threads',
-			libelle: 'Threads',
-			icone: 'threads',
+		tabs.push({
+			key: 'threads',
+			label: 'Threads',
+			icon: 'threads',
 			detail: nt ? `${nt} thread${nt > 1 ? 's' : ''}` : undefined,
-			attente: enAttente.length > 0
+			waiting: enAttente.length > 0
 		});
-		liste.push({ cle: 'activity', libelle: 'Activity', icone: 'activity' });
-		fil.hub = {
+		tabs.push({ key: 'activity', label: 'Activity', icon: 'activity' });
+		breadcrumb.hub = {
 			id: h.id,
-			nom: h.name,
-			onglets: liste,
-			onglet: cleOnglet(tab),
+			name: h.name,
+			tabs,
+			tab: tabKey(tab),
 			actions: [
-				{ cle: 'add', libelle: 'Put something here', icone: 'plus' },
-				{ cle: 'arrange', libelle: arranging ? 'Stop arranging' : 'Arrange the overview', icone: 'arrange' }
+				{ key: 'add', label: 'Put something here', icon: 'plus' },
+				{ key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange the overview', icon: 'arrange' }
 			],
-			choisir: (cle) => choisir(versOnglet(cle)),
-			agir: (cle) => {
-				if (cle === 'add') ajout = true;
-				else if (cle === 'arrange') {
+			choose: (key) => choisir(toTab(key)),
+			act: (key) => {
+				if (key === 'add') adding = true;
+				else if (key === 'arrange') {
 					arranging = !arranging;
 					if (arranging && tab.kind !== 'overview') choisir({ kind: 'overview' });
 				}
@@ -495,9 +496,9 @@
 		};
 	});
 	onMount(() => {
-		const moi = untrack(() => id);
+		const mine = untrack(() => id);
 		return () => {
-			if (fil.hub?.id === moi) fil.hub = null;
+			if (breadcrumb.hub?.id === mine) breadcrumb.hub = null;
 		};
 	});
 
@@ -621,9 +622,9 @@
 			for (const k of Object.keys(vu)) delete vu[k];
 			tab = { kind: 'overview' };
 			membreDemande = '';
-			ongletDemande = false;
+			tabRequested = false;
 			arranging = false;
-			ajout = false;
+			adding = false;
 			dernierApercu = 0;
 			rafraichir();
 		});
@@ -710,8 +711,8 @@
 			<a class="hb-btn" href={resolve('/hubs')}>Back to hubs</a>
 		</div>
 	{:else if hub}
-		{#if ajout}
-			<HubAdd {components} onadd={ajouter} onclose={() => (ajout = false)} />
+		{#if adding}
+			<HubAdd {components} onadd={ajouter} onclose={() => (adding = false)} />
 		{/if}
 
 		<div class="corps">

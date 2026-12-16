@@ -1,108 +1,107 @@
 <script lang="ts" module>
-	/** Ce qu'un segment du fil montre : un libellé, une icône (composant Lucide)
-	 *  et, pour un hub, sa teinte (carré teinté comme HubIcon). */
-	export interface Etiquette {
-		cle: string;
-		libelle: string;
-		icone?: typeof import('@lucide/svelte/icons/layers').default;
-		couleur?: string;
+	/** What a breadcrumb segment shows: a label, an icon (Lucide component)
+	 *  and, for a hub, its tint (tinted square like HubIcon). */
+	export interface SegmentLabel {
+		key: string;
+		label: string;
+		icon?: typeof import('@lucide/svelte/icons/layers').default;
+		color?: string;
 	}
-	let numero = 0;
+	let count = 0;
 </script>
 
 <script lang="ts">
-	// Un segment du fil d'Ariane. Quand son libellé change (on change de hub
-	// ou d'onglet), il roule : l'ancien sort vers le haut en 160 ms, le
-	// nouveau monte (règle 5 : ne bouge que ce qui change) ; la largeur suit,
-	// avec un léger dépassement en grandissant, jamais en rétrécissant.
+	// A breadcrumb segment. When its label changes (another hub or tab), it
+	// rolls: the old one leaves upwards in 160 ms, the new one rises (rule 5:
+	// only what changes moves); the width follows, with a slight overshoot
+	// when growing, never when shrinking.
 	import { untrack } from 'svelte';
 	import { ink } from '#lib/palette.js';
 
 	let {
-		etiquette,
-		dernier,
-		ouvert,
-		entre,
+		label,
+		last,
+		open,
+		entering,
 		onclick,
 		onwheel
 	}: {
-		etiquette: Etiquette;
-		dernier: boolean;
-		ouvert: boolean;
-		/** Le segment vient d'apparaître (il glisse en place). */
-		entre: boolean;
+		label: SegmentLabel;
+		last: boolean;
+		open: boolean;
+		/** The segment just appeared (it slides into place). */
+		entering: boolean;
 		onclick: (e: MouseEvent) => void;
-		onwheel: (sens: 1 | -1) => void;
+		onwheel: (direction: 1 | -1) => void;
 	} = $props();
 
-	interface Couche {
+	interface Layer {
 		id: number;
-		e: Etiquette;
-		sort: boolean;
+		l: SegmentLabel;
+		leaving: boolean;
 	}
-	// Plusieurs SVG identiques à l'écran : chacun son data-n (Servo).
+	// Several identical SVGs on screen: each its own data-n (Servo).
 	let n = 0;
-	let couches: Couche[] = $state([{ id: n, e: untrack(() => etiquette), sort: false }]);
-	const courante = $derived(couches[couches.length - 1]);
-	const cleDe = (e: Etiquette) => `${e.cle}|${e.libelle}|${e.couleur ?? ''}`;
+	let layers: Layer[] = $state([{ id: n, l: untrack(() => label), leaving: false }]);
+	const keyOf = (l: SegmentLabel) => `${l.key}|${l.label}|${l.color ?? ''}`;
 
 	$effect.pre(() => {
-		const e = etiquette;
-		const avant = couches[couches.length - 1];
-		if (cleDe(e) === cleDe(avant.e)) return;
-		const partante = { ...avant, sort: true };
-		couches = [...couches.slice(0, -1), partante, { id: ++n, e, sort: false }];
-		setTimeout(() => (couches = couches.filter((c) => c.id !== partante.id)), 180);
+		const l = label;
+		const previous = layers[layers.length - 1];
+		if (keyOf(l) === keyOf(previous.l)) return;
+		const leaving = { ...previous, leaving: true };
+		layers = [...layers.slice(0, -1), leaving, { id: ++n, l, leaving: false }];
+		setTimeout(() => (layers = layers.filter((c) => c.id !== leaving.id)), 180);
 	});
 
-	// La largeur : celle du libellé courant, mesuré par un double caché.
-	let mesure = $state(0);
-	let avant = 0;
-	let retrecit = $state(false);
+	// The width: that of the current label, measured on a hidden double.
+	let measured = $state(0);
+	let before = 0;
+	let shrinking = $state(false);
 	$effect(() => {
-		retrecit = mesure < avant;
-		avant = mesure;
+		shrinking = measured < before;
+		before = measured;
 	});
-	const ident = ++numero;
-	/** La teinte du hub, en fond léger (`rgb(…)` → `rgba(…, 0.16)`). */
-	const voile = (c: string) => c.replace('rgb(', 'rgba(').replace(')', ', 0.16)');
+	const uid = ++count;
+	/** The hub's tint, as a light background (`rgb(…)` → `rgba(…, 0.16)`). */
+	const tint = (c: string) => c.replace('rgb(', 'rgba(').replace(')', ', 0.16)');
 
-	let derniereMolette = 0;
-	function molette(e: WheelEvent) {
+	let lastWheel = 0;
+	function wheel(e: WheelEvent) {
 		e.preventDefault();
 		const t = performance.now();
-		// Un pas toutes les 250 ms au plus, comme Dia entre ses Spaces.
-		if (t - derniereMolette < 250 || e.deltaY === 0) return;
-		derniereMolette = t;
+		// One step every 250 ms at most, like Dia between its Spaces.
+		if (t - lastWheel < 250 || e.deltaY === 0) return;
+		lastWheel = t;
 		onwheel(e.deltaY > 0 ? 1 : -1);
 	}
 </script>
 
-{#snippet libelle(e: Etiquette, k: number)}
-	{#if e.icone}
-		{@const Icone = e.icone}
-		{#if e.couleur}
-			<span class="teinte" style:background={voile(e.couleur)}>
-				<Icone class="size-3" color={e.couleur} strokeWidth={2} data-n="seg-{ident}-{k}" />
+{#snippet text(l: SegmentLabel, k: number)}
+	{#if l.icon}
+		{@const Icon = l.icon}
+		{#if l.color}
+			<span class="tint" style:background={tint(l.color)}>
+				<Icon class="size-3" color={l.color} strokeWidth={2} data-n="seg-{uid}-{k}" />
 			</span>
 		{:else}
-			<Icone class="size-3.5" color={dernier ? ink.text : ink.muted} data-n="seg-{ident}-{k}" />
+			<Icon class="size-3.5" color={last ? ink.text : ink.muted} data-n="seg-{uid}-{k}" />
 		{/if}
 	{/if}
-	<span class="mot">{e.libelle}</span>
+	<span class="word">{l.label}</span>
 {/snippet}
 
 <button
-	class={['seg', dernier && 'dernier', ouvert && 'ouvert', entre && 'entre', retrecit && 'retrecit']}
-	style:width={mesure ? `${mesure + 16}px` : undefined}
+	class={['seg', last && 'last', open && 'open', entering && 'entering', shrinking && 'shrinking']}
+	style:width={measured ? `${measured + 16}px` : undefined}
 	aria-haspopup="menu"
-	aria-expanded={ouvert}
+	aria-expanded={open}
 	{onclick}
-	onwheel={molette}
+	onwheel={wheel}
 >
-	<span class="double" aria-hidden="true" bind:offsetWidth={mesure}>{@render libelle(etiquette, -1)}</span>
-	{#each couches as c (c.id)}
-		<span class={['lab', c.sort ? 'sort' : c.id !== 0 && 'arrive']}>{@render libelle(c.e, c.id)}</span>
+	<span class="double" aria-hidden="true" bind:offsetWidth={measured}>{@render text(label, -1)}</span>
+	{#each layers as c (c.id)}
+		<span class={['lab', c.leaving ? 'leaving' : c.id !== 0 && 'arriving']}>{@render text(c.l, c.id)}</span>
 	{/each}
 </button>
 
@@ -128,7 +127,7 @@
 			background-color var(--hb-motion-1) var(--hb-ease-out),
 			color var(--hb-motion-1) var(--hb-ease-out);
 	}
-	.seg.retrecit {
+	.seg.shrinking {
 		transition:
 			width var(--hb-motion-2) var(--hb-ease-out),
 			background-color var(--hb-motion-1) var(--hb-ease-out),
@@ -138,19 +137,19 @@
 		background: var(--hb-surface-hover);
 		color: var(--hb-text);
 	}
-	.seg.dernier {
+	.seg.last {
 		color: var(--hb-text);
 		font-weight: 500;
 	}
-	.seg.ouvert {
+	.seg.open {
 		background: var(--hb-surface-strong);
 		color: var(--hb-text);
 	}
-	.seg.entre {
-		animation: seg-entre var(--hb-motion-2) var(--hb-ease-out) both;
+	.seg.entering {
+		animation: seg-in var(--hb-motion-2) var(--hb-ease-out) both;
 		animation-delay: 110ms;
 	}
-	@keyframes seg-entre {
+	@keyframes seg-in {
 		from {
 			opacity: 0;
 			transform: translateX(-8px);
@@ -177,14 +176,14 @@
 		align-items: center;
 		gap: 0.375rem;
 	}
-	.lab.arrive {
-		animation: roule-entre var(--hb-motion-1) var(--hb-ease-out) both;
+	.lab.arriving {
+		animation: roll-in var(--hb-motion-1) var(--hb-ease-out) both;
 		animation-delay: 60ms;
 	}
-	.lab.sort {
-		animation: roule-sort var(--hb-motion-out) var(--hb-ease-out) both;
+	.lab.leaving {
+		animation: roll-out var(--hb-motion-out) var(--hb-ease-out) both;
 	}
-	@keyframes roule-entre {
+	@keyframes roll-in {
 		from {
 			transform: translateY(70%);
 			opacity: 0;
@@ -194,13 +193,13 @@
 			opacity: 1;
 		}
 	}
-	@keyframes roule-sort {
+	@keyframes roll-out {
 		to {
 			transform: translateY(-70%);
 			opacity: 0;
 		}
 	}
-	.teinte {
+	.tint {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -209,12 +208,12 @@
 		border-radius: 0.375rem;
 		flex: none;
 	}
-	.mot {
+	.word {
 		line-height: 1.25rem;
 	}
-	:global(html.hb-reduce-motion) .lab.arrive,
-	:global(html.hb-reduce-motion) .lab.sort,
-	:global(html.hb-reduce-motion) .seg.entre {
+	:global(html.hb-reduce-motion) .lab.arriving,
+	:global(html.hb-reduce-motion) .lab.leaving,
+	:global(html.hb-reduce-motion) .seg.entering {
 		animation-duration: 1ms;
 		animation-delay: 0ms;
 	}
