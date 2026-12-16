@@ -55,7 +55,7 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{Window, WindowId};
 
 use super::UiEngine;
-use super::floating::{self as pip, FloatPainter, Floating, GlRect};
+use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
 use crate::bridge::Bridge;
 use crate::session::{FloatFrame, ViewCommand, Views, Visit, VisitNav, WebPage, sites_to_forget};
 
@@ -341,6 +341,8 @@ struct State {
     super_since: Cell<Option<std::time::Instant>>,
     /// The overlay drawn at the last turn (see `overlay_area`).
     overlay: Cell<Option<Area>>,
+    /// Where the overlay's pixels are kept while the app is drawn.
+    kept: RefCell<Option<KeptRegion>>,
 }
 
 /// Le délégué d'une WebView : son pont (donc son rôle) et de quoi réveiller
@@ -414,7 +416,13 @@ impl State {
     /// Where the home page is drawn over the app in front, in window pixels.
     fn overlay_area(&self) -> Option<Area> {
         let v = self.views.as_ref()?.overlay()?;
-        Some(Area::from_css(self.scale.get() as f64, v.x, v.y, v.width, v.height))
+        Some(Area::from_css(
+            self.scale.get() as f64,
+            v.x,
+            v.y,
+            v.width,
+            v.height,
+        ))
     }
 
     fn focused_app(&self) -> Option<u64> {
@@ -443,7 +451,11 @@ impl State {
                     let bridge = match if page {
                         self.bridge.visit_bridge()
                     } else {
-                        self.bridge.app_view_bridge(&view.app_id, view.hub.as_deref(), Some(view.id))
+                        self.bridge.app_view_bridge(
+                            &view.app_id,
+                            view.hub.as_deref(),
+                            Some(view.id),
+                        )
                     } {
                         Ok(b) => Arc::new(b),
                         Err(e) => {
@@ -866,24 +878,28 @@ impl State {
         if let Some(p) = painter.as_deref_mut() {
             p.capture_frames(&gl, target, &shapes);
         }
+        // The part of the home page drawn over the app, kept before the app
+        // covers it.
+        let overlay_gl = self.overlay_area().filter(|_| app.is_some()).and_then(|o| {
+            o.gl(size.height)
+                .clamp(size.width as i32, size.height as i32)
+        });
+        let mut kept = self.kept.borrow_mut();
+        if overlay_gl.is_some() && kept.is_none() {
+            *kept = KeptRegion::new(&gl)
+                .map_err(|e| eprintln!("hubio-shell: overlay region: {e}"))
+                .ok();
+        }
+        if let (Some(k), Some(r)) = (kept.as_mut(), overlay_gl) {
+            k.capture(&gl, target, r);
+        }
         if let Some(app) = app {
             blit(app, self.area.get().unwrap_or_else(|| self.app_area()));
             // The home page again over a part of the app (a Web tab's
-            // sidebar back over the page in focus mode): the same blit,
-            // clipped to that part.
-            if let (Some(home), Some(o)) = (home.as_ref(), self.overlay_area()) {
-                let y = size.height as i32 - o.y - o.height as i32;
-                pip::clip(&gl, Some((o.x, y, o.width as i32, o.height as i32)));
-                blit(
-                    home,
-                    Area {
-                        x: 0,
-                        y: 0,
-                        width: size.width,
-                        height: size.height,
-                    },
-                );
-                pip::clip(&gl, None);
+            // sidebar back over the page in focus mode): put back as it
+            // was kept before the app was drawn.
+            if let (Some(k), Some(r)) = (kept.as_ref(), overlay_gl) {
+                k.restore(&gl, target, r);
             }
         }
         for (index, ((f, ..), shape)) in layers.iter().zip(&shapes).enumerate() {
@@ -1175,6 +1191,17 @@ impl State {
                         previous,
                         InputEvent::MouseLeftViewport(MouseLeftViewportEvent::default()),
                     );
+                    // Servo fires no mouseleave in the page for that: the
+                    // home page is told the pointer went over an app (a Web
+                    // tab's sidebar folds back when the pointer leaves it).
+                    if previous == Target::Home
+                        && let Some(home) = self.home.borrow().as_ref()
+                    {
+                        home.webview.evaluate_javascript(
+                            "window.__hubioPointerLeft && window.__hubioPointerLeft()",
+                            |_| {},
+                        );
+                    }
                 }
                 self.send_to(
                     target,
@@ -1301,7 +1328,9 @@ fn code_of(key: winit::keyboard::PhysicalKey) -> Code {
         // winit dit Super, le W3C Meta.
         winit::keyboard::PhysicalKey::Code(KeyCode::SuperLeft) => Code::MetaLeft,
         winit::keyboard::PhysicalKey::Code(KeyCode::SuperRight) => Code::MetaRight,
-        winit::keyboard::PhysicalKey::Code(c) => format!("{c:?}").parse().unwrap_or(Code::Unidentified),
+        winit::keyboard::PhysicalKey::Code(c) => {
+            format!("{c:?}").parse().unwrap_or(Code::Unidentified)
+        }
         _ => Code::Unidentified,
     }
 }
@@ -1503,7 +1532,8 @@ impl WebViewDelegate for ViewDelegate {
     }
 
     fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
-        track!(self, |v| v.title = title.clone().filter(|t| !t.trim().is_empty()));
+        track!(self, |v| v.title =
+            title.clone().filter(|t| !t.trim().is_empty()));
     }
 
     fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
@@ -1853,6 +1883,7 @@ impl ApplicationHandler<WakerEvent> for App {
             super_alone: Cell::new(false),
             super_since: Cell::new(None),
             overlay: Cell::new(None),
+            kept: RefCell::new(None),
         });
         let delegate = ViewDelegate {
             bridge: Arc::clone(bridge),

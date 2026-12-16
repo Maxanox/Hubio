@@ -468,16 +468,94 @@ mod tests {
     }
 }
 
-/// Clips what is drawn next to `rect` (x, y from the bottom, width,
-/// height, in window pixels), or stops clipping with `None`.
-pub fn clip(gl: &glow::Context, rect: Option<(i32, i32, i32, i32)>) {
-    unsafe {
-        match rect {
-            Some((x, y, w, h)) => {
-                gl.enable(glow::SCISSOR_TEST);
-                gl.scissor(x, y, w, h);
+/// A part of the window kept aside and put back: the home page drawn over
+/// the app in front (a Web tab's sidebar over the page in focus mode). The
+/// region is copied after the home page is drawn, and copied back after the
+/// app (Servo's blit always fills its whole target, it cannot be clipped).
+pub struct KeptRegion {
+    framebuffer: glow::NativeFramebuffer,
+    texture: glow::NativeTexture,
+    size: (i32, i32),
+}
+
+impl KeptRegion {
+    pub fn new(gl: &glow::Context) -> Result<Self, String> {
+        unsafe {
+            let texture = new_texture(gl)?;
+            let framebuffer = gl.create_framebuffer()?;
+            Ok(Self {
+                framebuffer,
+                texture,
+                size: (0, 0),
+            })
+        }
+    }
+
+    /// Copies the region `r` of the window (GL coordinates) aside.
+    pub fn capture(&mut self, gl: &glow::Context, to: Target, r: GlRect) {
+        unsafe {
+            if self.size != (r.width, r.height) {
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::RGBA8 as i32,
+                    r.width,
+                    r.height,
+                    0,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(None),
+                );
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.framebuffer));
+                gl.framebuffer_texture_2d(
+                    glow::FRAMEBUFFER,
+                    glow::COLOR_ATTACHMENT0,
+                    glow::TEXTURE_2D,
+                    Some(self.texture),
+                    0,
+                );
+                self.size = (r.width, r.height);
             }
-            None => gl.disable(glow::SCISSOR_TEST),
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, to.framebuffer);
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.framebuffer));
+            gl.blit_framebuffer(
+                r.x,
+                r.y,
+                r.x + r.width,
+                r.y + r.height,
+                0,
+                0,
+                r.width,
+                r.height,
+                glow::COLOR_BUFFER_BIT,
+                glow::NEAREST,
+            );
+            gl.bind_framebuffer(glow::FRAMEBUFFER, to.framebuffer);
+        }
+    }
+
+    /// Puts the region kept by `capture` back at `r`.
+    pub fn restore(&self, gl: &glow::Context, to: Target, r: GlRect) {
+        if self.size != (r.width, r.height) {
+            return;
+        }
+        unsafe {
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.framebuffer));
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, to.framebuffer);
+            gl.blit_framebuffer(
+                0,
+                0,
+                r.width,
+                r.height,
+                r.x,
+                r.y,
+                r.x + r.width,
+                r.y + r.height,
+                glow::COLOR_BUFFER_BIT,
+                glow::NEAREST,
+            );
+            gl.bind_framebuffer(glow::FRAMEBUFFER, to.framebuffer);
         }
     }
 }

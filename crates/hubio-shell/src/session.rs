@@ -939,7 +939,11 @@ impl Views {
             return false;
         }
         self.change(|s| {
-            let Some(page) = s.open.iter_mut().find(|v| v.id == id).and_then(|v| v.web.as_mut())
+            let Some(page) = s
+                .open
+                .iter_mut()
+                .find(|v| v.id == id)
+                .and_then(|v| v.web.as_mut())
             else {
                 return false;
             };
@@ -968,7 +972,12 @@ impl Views {
     /// loading). Does not wake the engine: only the home page reads it.
     pub fn update_page(&self, id: u64, f: impl FnOnce(&mut WebPage)) {
         let mut s = self.state.lock().expect("verrou des vues");
-        if let Some(page) = s.open.iter_mut().find(|v| v.id == id).and_then(|v| v.web.as_mut()) {
+        if let Some(page) = s
+            .open
+            .iter_mut()
+            .find(|v| v.id == id)
+            .and_then(|v| v.web.as_mut())
+        {
             f(page);
         }
     }
@@ -1625,5 +1634,67 @@ mod tests {
     #[test]
     fn sans_compositeur() {
         assert!(Compositor::none().request(&json!({"op":"list"})).is_none());
+    }
+
+    #[test]
+    fn web_pages_of_a_hub_are_views_forgotten_on_close() {
+        let views = Views::new();
+        assert_eq!(views.open_page("http://example.com/", Some("lisbon")), None);
+        assert_eq!(views.open_page("hubio://app/x/", Some("lisbon")), None);
+        let a = views
+            .open_page("https://www.lisboacard.org/", Some("lisbon"))
+            .unwrap();
+        let b = views
+            .open_page("https://www.carris.pt/", Some("lisbon"))
+            .unwrap();
+        assert_ne!(a, b);
+        assert_eq!(views.focused(), Some(b));
+        let w = views.windows_json();
+        assert_eq!(w[1]["app_id"], WEB_PAGE_APP);
+        assert_eq!(w[1]["hub"], "lisbon");
+        // Nothing is named before the page shows.
+        assert_eq!(w[1]["web"]["host"], Value::Null);
+        assert_eq!(w[1]["web"]["pending_host"], "www.lisboacard.org");
+
+        views.update_page(a, |p| {
+            p.url = "https://shop.lisboacard.org/".into();
+            p.pending = None;
+            p.title = Some("Cart\u{202E}".into());
+        });
+        let w = views.windows_json();
+        assert_eq!(w[1]["web"]["site"], "lisboacard.org");
+        assert_eq!(w[1]["web"]["title"], "Cart");
+
+        assert!(views.load_page(a, "https://www.metrolisboa.pt/"));
+        assert!(!views.load_page(a, "ftp://x.pt/"));
+        assert!(views.nav_page(a, VisitNav::Back));
+        assert!(!views.nav_page(999, VisitNav::Back));
+
+        views.visit_saw(a, "shop.lisboacard.org");
+        views.visit_saw(a, "cdn.tracker.example");
+        views.take_commands();
+        assert!(views.close(a));
+        // Closed like a visit: its box is forgotten.
+        assert_eq!(views.take_commands(), [ViewCommand::CloseVisit { id: a }]);
+        let mut seen = views.closed_seen(a);
+        seen.sort();
+        assert_eq!(seen, ["cdn.tracker.example", "shop.lisboacard.org"]);
+        // Still counted while it shuts down, then forgotten.
+        views.visit_saw(a, "late.example");
+        assert_eq!(views.closed_seen(a).len(), 3);
+        views.forgotten(a);
+        assert!(views.closed_seen(a).is_empty());
+
+        // The overlay of the Web tab's sidebar.
+        let r = Viewport {
+            x: 0.0,
+            y: 40.0,
+            width: 6.0,
+            height: 900.0,
+        };
+        views.set_overlay(Some(r));
+        assert_eq!(views.overlay(), Some(r));
+        views.set_overlay(None);
+        assert_eq!(views.overlay(), None);
     }
 }

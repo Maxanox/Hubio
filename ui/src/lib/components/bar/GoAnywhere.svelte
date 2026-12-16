@@ -7,7 +7,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
-	import { core, type RecentUse } from '#lib';
+	import { core, WEB_PAGE_APP, type RecentUse } from '#lib';
 	import { memo } from '#lib/memo.js';
 	import { hubs } from '#lib/hubs.js';
 	import { breadcrumb } from '#lib/breadcrumb.svelte.js';
@@ -25,6 +25,7 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import LayersIcon from '@lucide/svelte/icons/layers';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 
 	let { current }: { /** The place you are in (an id from PLACES). */ current: string } = $props();
 
@@ -69,6 +70,20 @@
 		const views = fenetres.liste.filter((w) => !w.home && !w.guest);
 		const seen = new Set<string>();
 		for (const w of views) {
+			// A hub's Web pages: one row for its Web tab.
+			if (w.app_id === WEB_PAGE_APP) {
+				const key = `web|${w.hub ?? ''}`;
+				if (seen.has(key)) continue;
+				seen.add(key);
+				const n = views.filter((v) => v.app_id === WEB_PAGE_APP && v.hub === w.hub).length;
+				rows.push({
+					id: `wh:${w.hub ?? ''}`,
+					label: `${(w.hub && hub(w.hub)?.name) || 'Home'} › Web`,
+					icon: GlobeIcon,
+					right: n === 1 ? '1 page' : `${n} pages`
+				});
+				continue;
+			}
 			const key = `${w.app_id}|${w.hub ?? ''}|${w.open ?? ''}`;
 			if (seen.has(key)) continue;
 			seen.add(key);
@@ -162,6 +177,17 @@
 		if (k === 't') {
 			breadcrumb.close(v === breadcrumb.hub?.tab);
 			if (v !== breadcrumb.hub?.tab) breadcrumb.hub?.choose(v);
+			return;
+		}
+		if (k === 'wh') {
+			// A hub's Web tab: chosen in place if that hub is on screen.
+			if (breadcrumb.hub?.id === v) {
+				breadcrumb.close(breadcrumb.hub.tab === 'web');
+				if (breadcrumb.hub.tab !== 'web') breadcrumb.hub.choose('web');
+			} else {
+				breadcrumb.close(false);
+				goto(`${resolve('/hub')}?id=${encodeURIComponent(v)}&tab=web`);
+			}
 			return;
 		}
 		if (k === 'o' && v === 'settings') {

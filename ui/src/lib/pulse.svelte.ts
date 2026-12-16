@@ -56,6 +56,16 @@ class Pulse {
   epingle: string | null = $state(null);
   /** La vue dépliée. */
   ouvert = $state(false);
+  /** The site of the Web page on screen (a hub's Web tab), shown at rest
+   *  instead of the search. Its domain comes from the shell, never from
+   *  the page. */
+  site: {
+    site: string;
+    title: string;
+    secure: boolean;
+    loading: boolean;
+    onclick: () => void;
+  } | null = $state(null);
   /** Les réponses données dans la vue dépliée, montrées sur place. */
   resultats: Record<string, { texte: string; ok: boolean; echec?: boolean }> =
     $state({});

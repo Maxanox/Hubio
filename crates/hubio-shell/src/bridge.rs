@@ -915,7 +915,9 @@ impl Bridge {
                         .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
                 };
                 match (number("x"), number("y"), number("w"), number("h")) {
-                    (Some(x), Some(y), Some(width), Some(height)) if width >= 1.0 && height >= 1.0 => {
+                    (Some(x), Some(y), Some(width), Some(height))
+                        if width >= 1.0 && height >= 1.0 =>
+                    {
                         views.set_overlay(Some(Viewport {
                             x,
                             y,

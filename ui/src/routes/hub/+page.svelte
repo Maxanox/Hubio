@@ -27,7 +27,8 @@
 		type AppInfo,
 		type LaunchIn,
 		type WindowInfo,
-		findView
+		findView,
+		WEB_PAGE_APP
 	} from '#lib';
 	import {
 		blocksOf,
@@ -57,6 +58,7 @@
 	import { racine } from '#lib/threads.js';
 	import HubIcon, { iconeDuHub } from '#lib/components/hub/HubIcon.svelte';
 	import HubAdd from '#lib/components/hub/HubAdd.svelte';
+	import HubWeb from '#lib/components/hub/HubWeb.svelte';
 	import { breadcrumb, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
 	import AccordRow from '#lib/components/hub/AccordRow.svelte';
@@ -76,7 +78,8 @@
 		| { kind: 'overview' }
 		| { kind: 'member'; key: string }
 		| { kind: 'threads' }
-		| { kind: 'activity' };
+		| { kind: 'activity' }
+		| { kind: 'web' };
 
 	const id = $derived(parametres().get('id') ?? '');
 
@@ -241,7 +244,7 @@
 				tabRequested = true;
 				const t = parametres().get('tab');
 				const wantedName = parametres().get('name');
-				if (t === 'threads' || t === 'activity') choisir({ kind: t });
+				if (t === 'threads' || t === 'activity' || t === 'web') choisir({ kind: t });
 				else if (t === 'name' && wantedName) {
 					const m = h.members.filter(isResource).find((x) => memberName(x, nom) === wantedName);
 					if (m) choisir({ kind: 'member', key: memberKey(m) });
@@ -402,6 +405,10 @@
 
 	/** Une app est-elle devant l'accueil (dans la zone) ? */
 	const appDevant = () => windows.some((w) => w.focused && !w.home);
+	/** This hub's Web pages (its Web tab). */
+	const webPages = $derived(windows.filter((w) => w.app_id === WEB_PAGE_APP && w.hub === id));
+	/** Where the Web tab draws its page (HubWeb's stage). */
+	let webStage: HTMLElement | undefined = $state();
 
 	async function choisir(next: HubTab) {
 		const avant = appOnglet || appDevant();
@@ -423,6 +430,10 @@
 			);
 			// Hubio s'est ouvert pendant le lancement : l'app ne passe pas devant lui.
 			if (session.modal) await session.recacher();
+		} else if (next.kind === 'web') {
+			// The Web tab brings its page back itself (HubWeb), or shows the
+			// home page with its New tab field.
+			lancement = Date.now();
 		} else if (avant) {
 			await shell.home().catch(() => {});
 		}
@@ -434,6 +445,13 @@
 	 *  l'app n'est plus affiché, on revient à la vue d'ensemble. */
 	function suivreApp() {
 		if (tab.kind === 'member' && !membreOnglet) tab = { kind: 'overview' };
+		if (tab.kind === 'web') {
+			// Another app came in front (the switcher): the Web tab is left.
+			if (Date.now() - lancement < 3000 || session.modalRecent()) return;
+			const devant = windows.find((w) => w.focused && !w.home);
+			if (devant && !(devant.app_id === WEB_PAGE_APP && devant.hub === id)) tab = { kind: 'overview' };
+			return;
+		}
 		if (!cible || Date.now() - lancement < 3000) return;
 		// Le modal de Hubio cache l'app le temps d'être ouvert : on ne l'a pas quittée.
 		if (session.modalRecent()) return;
@@ -451,12 +469,18 @@
 
 	const tabKey = (t: HubTab) => (t.kind === 'member' ? t.key : t.kind);
 	const toTab = (key: string): HubTab =>
-		key === 'overview' || key === 'threads' || key === 'activity' ? { kind: key } : { kind: 'member', key };
+		key === 'overview' || key === 'threads' || key === 'activity' || key === 'web'
+			? { kind: key }
+			: { kind: 'member', key };
 	/** The hub, its tabs and the one on screen, given to the bar. */
 	$effect(() => {
 		const h = hub;
 		if (!h) return;
-		const tabs: BreadcrumbTab[] = [{ key: 'overview', label: 'Overview', icon: 'overview' }];
+		const nw = webPages.length;
+		const tabs: BreadcrumbTab[] = [
+			{ key: 'overview', label: 'Overview', icon: 'overview' },
+			{ key: 'web', label: 'Web', icon: 'web', detail: nw ? `${nw} page${nw > 1 ? 's' : ''}` : undefined }
+		];
 		for (const m of onglets.filter(isResource)) {
 			const key = memberKey(m);
 			tabs.push({
@@ -568,7 +592,8 @@
 	function fermerVuesPerimees() {
 		if (!hub) return;
 		for (const w of windows) {
-			if (w.hub !== id) continue;
+			// The Web tab's pages are not members: they stay until closed.
+			if (w.hub !== id || w.app_id === WEB_PAGE_APP) continue;
 			const reste = w.open
 				? [...hub.members, ...tagged(hub)].some((m) => m.target === w.open)
 				: hub.members.some((m) => m.kind === 'app' && m.target === w.app_id);
@@ -597,16 +622,26 @@
 	/** La zone des apps : le corps sous les onglets. */
 	let zone: HTMLElement | undefined = $state();
 	function declarerZone() {
-		if (!zone) return;
-		const r = zone.getBoundingClientRect();
+		const el = tab.kind === 'web' && webStage ? webStage : zone;
+		if (!el) return;
+		const r = el.getBoundingClientRect();
 		const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
 		if (r.width > 0 && r.height > 0 && change('zone', rect)) {
 			shell.viewport(rect).catch(() => delete vu['zone']);
 		}
 	}
+	// The Web tab's stage changes width (focus mode): the shell follows at once.
+	$effect(() => {
+		const el = webStage;
+		if (!el) return;
+		const observer = new ResizeObserver(() => declarerZone());
+		observer.observe(el);
+		return () => observer.disconnect();
+	});
 	$effect(() => {
 		void tab;
 		void vueOnglet;
+		void webStage;
 		setTimeout(() => {
 			declarerZone();
 			mesurerBoite();
@@ -716,7 +751,7 @@
 		{/if}
 
 		<div class="corps">
-			<main class="contenu" bind:this={zone}>
+			<main class={['contenu', tab.kind === 'web' && 'web']} bind:this={zone}>
 				{#if erreur}<p class="hb-error erreur">{erreur}</p>{/if}
 
 				{#if tab.kind === 'overview'}
@@ -839,6 +874,8 @@
 							</div>
 						{/if}
 					</div>
+				{:else if tab.kind === 'web'}
+					<HubWeb hubId={hub.id} hubName={hub.name} bind:stage={webStage} />
 				{:else if tab.kind === 'activity'}
 					<div class="hb-column hb-enter" data-boite>
 						<div>
@@ -914,6 +951,11 @@
 		overflow-y: auto;
 		/* Le rappel des accords flotte en bas : de la place pour ne rien cacher. */
 		padding: 1.25rem 1.25rem 4.5rem;
+	}
+	/* The Web tab fills the zone: its sidebar and the page. */
+	.contenu.web {
+		padding: 0;
+		overflow: hidden;
 	}
 	.erreur {
 		margin-bottom: 1rem;
