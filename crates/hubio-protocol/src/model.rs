@@ -444,7 +444,16 @@ pub struct InterfacePreferences {
     /// Le moteur des recherches Web que l'utilisateur lance lui-même
     /// (Super+T, « Search the Web » de Super+K).
     pub web_search: WebSearch,
+    /// La taille de l'interface, en pour cent (250 : un pixel CSS fait 2,5
+    /// pixels de l'écran). Absente : automatique, d'après l'écran (le shell
+    /// la choisit). Entre [`SCALE_MIN`] et [`SCALE_MAX`].
+    pub scale: Option<u16>,
 }
+
+/// La plus petite taille d'interface réglable, en pour cent.
+pub const SCALE_MIN: u16 = 50;
+/// La plus grande taille d'interface réglable, en pour cent.
+pub const SCALE_MAX: u16 = 400;
 
 /// La place du modal de Hubio en conversation : ses marges à gauche et à
 /// droite en millièmes de la largeur de l'écran (il peut donc être décentré),

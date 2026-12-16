@@ -130,6 +130,20 @@
 		}
 	}
 
+	// La taille de l'interface : appliquée dès le clic par le shell (null :
+	// automatique, d'après l'écran).
+	const TAILLES = [100, 125, 150, 175, 200, 250, 300];
+	let taille = $state<number | null>(null);
+	async function choisirTaille(t: number | null) {
+		taille = t;
+		erreur = '';
+		try {
+			settings = await core.setInterface({ scale: t });
+		} catch (e) {
+			erreur = String(e).replace(/^Error: /, '');
+		}
+	}
+
 	// Le moteur des recherches Web (Super+T) : appliqué dès le clic.
 	let moteur = $state<InterfacePreferences['web_search']>('duckduckgo');
 	async function choisirMoteur(m: InterfacePreferences['web_search']) {
@@ -248,6 +262,7 @@
 		}
 		prefs = { ...s.models };
 		mouvementReduit = s.interface?.reduce_motion ?? false;
+		taille = s.interface?.scale ?? null;
 		moteur = s.interface?.web_search ?? 'duckduckgo';
 		fournisseur = s.cloud?.provider ?? '';
 		modele = s.cloud?.model ?? '';
@@ -962,8 +977,44 @@
 				{:else if section === 'interface'}
 					<header>
 						<h1 class="hb-title">Interface</h1>
-						<p class="hb-text">How Hubio moves on screen, and searches the Web.</p>
+						<p class="hb-text">How big Hubio is on screen, how it moves, and how it searches the Web.</p>
 					</header>
+					<section class="flex flex-col gap-3">
+						<h2 class="hb-label">Size</h2>
+						<button
+							type="button"
+							class={['tuile', taille === null && 'coche']}
+							aria-pressed={taille === null}
+							onclick={() => choisirTaille(null)}
+						>
+							<span class="min-w-0 flex-1">
+								<span class="tuile-titre">Automatic</span>
+								<span class="hb-hint block">
+									{#if settings?.interface?.auto_scale}
+										Fits the screen: {settings.interface.auto_scale}% on this one.
+									{:else}
+										Fits the screen.
+									{/if}
+								</span>
+							</span>
+							<span class="case">
+								{#if taille === null}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+							</span>
+						</button>
+						<div class="tailles" role="group" aria-label="Interface size">
+							{#each TAILLES as t (t)}
+								<button
+									type="button"
+									class={['taille', taille === t && 'coche']}
+									aria-pressed={taille === t}
+									onclick={() => choisirTaille(t)}
+								>
+									{t}%
+								</button>
+							{/each}
+						</div>
+						<p class="hb-hint">Applied right away, to Hubio and every app.</p>
+					</section>
 					<section class="flex flex-col gap-3">
 						<h2 class="hb-label">Motion</h2>
 						<button
@@ -1034,6 +1085,27 @@
 	}
 	.limite {
 		width: 7rem;
+	}
+	.tailles {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.375rem;
+	}
+	.taille {
+		padding: 0.375rem 0.75rem;
+		border-radius: var(--hb-radius-sm);
+		border: 1px solid var(--hb-line);
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text);
+		cursor: pointer;
+	}
+	.taille:hover {
+		background: var(--hb-surface);
+	}
+	.taille.coche {
+		background: var(--hb-text);
+		border-color: var(--hb-text);
+		color: var(--hb-on-light);
 	}
 	header {
 		display: flex;

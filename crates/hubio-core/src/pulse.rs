@@ -1231,10 +1231,9 @@ impl Core {
                         (Some("undo_task"), Some(task)) => {
                             recent
                                 && self.has_undoable(task)
-                                && !self
-                                    .thread_ids(task)
-                                    .iter()
-                                    .any(|t| self.tasks.get(t).is_some_and(|t| !t.state.is_terminal()))
+                                && !self.thread_ids(task).iter().any(|t| {
+                                    self.tasks.get(t).is_some_and(|t| !t.state.is_terminal())
+                                })
                         }
                         _ => true,
                     });

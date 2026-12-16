@@ -513,7 +513,13 @@ impl Core {
                 let mut v = old.version.clone();
                 v.patch += 1;
                 let kept = old.preview.clone();
-                (id.clone(), v, self.app_granted(&id), kept, old.pulse.clone())
+                (
+                    id.clone(),
+                    v,
+                    self.app_granted(&id),
+                    kept,
+                    old.pulse.clone(),
+                )
             }
             None => {
                 let base = slug(&draft.name);
@@ -542,9 +548,14 @@ impl Core {
             }
             (Some(label), _) => Some(label.trim().to_owned()),
             (None, Some(old)) => Some(old.label),
-            (None, None) => capabilities
-                .contains(&pulse_right)
-                .then(|| draft.name.trim().chars().take(hubio_manifest::PulseSection::MAX_LABEL).collect()),
+            (None, None) => capabilities.contains(&pulse_right).then(|| {
+                draft
+                    .name
+                    .trim()
+                    .chars()
+                    .take(hubio_manifest::PulseSection::MAX_LABEL)
+                    .collect()
+            }),
         }
         .map(|label| hubio_manifest::PulseSection { label });
         if pulse.is_some() && !capabilities.contains(&pulse_right) {
@@ -849,7 +860,10 @@ mod tests {
         d["pulse"] = json!("Focus timer");
         let out = create(&mut f.core, d.clone()).unwrap();
         assert_eq!(out["pulse"], "Focus timer", "{out}");
-        assert_eq!(out["approved"], false, "le droit pulse est à approuver : {out}");
+        assert_eq!(
+            out["approved"], false,
+            "le droit pulse est à approuver : {out}"
+        );
         let app = out["app"].as_str().unwrap().to_owned();
         let activite = json!({"title": "Focus", "ends_at": crate::core::now_ms() + 60_000, "controls": ["pause", "stop"]});
         assert!(!app_tool(&mut f.core, &app, "pulse_set", activite.clone()).ok);
