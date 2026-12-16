@@ -1,4 +1,4 @@
-# L'onglet Web d'un hub (lot W1)
+# L'onglet Web d'un hub (lots W1, W2)
 
 Le Web vit dans les hubs, façon Dia (décision 59, conception validée par
 Maxence le 16 décembre 2026, voir `docs/barre.md` et la décision 58).
@@ -24,9 +24,44 @@ de `hubio://shell/windows`).
 Actions du pont de l'accueil : `page_open?url=&hub=`, `page_load?id=&url=`,
 `page_nav?id=&do=back|forward|reload`, `close?id=` (Ctrl+W aussi).
 
-**Fermer une page l'oublie** comme une visite : cookies et stockage de chaque
-site contacté, sauf les sites gardés comme apps Web. Garder une page (et sa
-connexion) jusqu'à l'archivage, délai réglable, c'est le lot W2.
+## Pages gardées, ouvertes, fermées (lot W2)
+
+Le cœur garde la liste des pages de chaque hub (`<state>/web_pages.json`,
+`crates/hubio-core/src/web_pages.rs`) ; le shell ne fait que dessiner celles
+qui sont à l'écran. Une page a un identifiant (`p12`) que sa vue porte
+(`page_open?…&page=`, champ `web.page` de `hubio://shell/windows`).
+
+- **Gardée** (l'épingle en haut de la barre latérale) : elle reste dans le
+  hub, en tête de liste, jusqu'à ce qu'on la ferme, et ses sites gardent
+  leurs cookies (la connexion reste).
+- **Ouverte** (sa tuile est en pointillé) : elle passe dans **Closed pages**
+  après un délai sans usage, réglable dans Settings › Web pages (1 h, 12 h
+  par défaut, un jour, une semaine, jamais). Elle reste connectée jusque-là
+  si « Stay signed in until a page is archived » est coché (par défaut).
+- **Fermée** (× ou archivée) : dans Closed pages (50 par hub), d'où un clic
+  la rouvre. « Clear » les oublie.
+
+Après un redémarrage, les pages reviennent endormies (sans vue) : un clic
+les réveille, et la dernière utilisée se réveille seule à l'arrivée dans
+l'onglet. La page à l'écran compte comme utilisée toutes les 5 minutes, et
+chaque navigation met à jour son adresse et son titre dans le cœur.
+
+Méthodes du cœur (utilisateur seulement, un agent ne voit pas ce qu'on
+lit) : `web_pages {hub}`, `web_page_save {id?, hub?, url, title?, kept?}`,
+`web_page_close`, `web_page_reopen`, `web_pages_clear_closed`,
+`set_web_page_settings`, `web_kept_sites`. Seules les pages en `https://`
+sur un nom de domaine sont gardées. Un hub supprimé emporte ses pages.
+
+### Les connexions
+
+Avec `--web-data <dossier>` (la démo passe `$demo/web`), Servo garde
+cookies et stockage des sites entre deux démarrages (écrits à l'arrêt
+propre du shell). Ce qu'on garde : les domaines des apps Web, les sites
+(domaines enregistrables) affichés par une page gardée, et par une page
+ouverte si « Stay signed in » est coché. Le reste est oublié quand une page
+ou une visite se ferme (les sites qu'elle a contactés), et **au démarrage**
+(tout site que rien ne garde, `forget_unkept`). Sans `--web-data`, tout
+reste en mémoire et disparaît à l'arrêt, comme avant.
 
 ## Le mode focus
 
@@ -48,10 +83,13 @@ l'accueil par `__hubioPointerLeft`, Servo ne donnant pas de `mouseleave`).
 - Ctrl 1–9 ne change d'onglet que si l'accueil a le clavier (comme pour les
   apps) ; dans la page, ces touches vont à la page.
 - `target=_blank` ne fait rien ; pas de téléchargements.
-- Les pages ne survivent pas à un redémarrage (W2).
+- Une page archivée pendant que son hub n'est pas ouvert garde sa vue
+  jusqu'à ce qu'on revienne dans l'onglet Web du hub.
+- Les cookies ne sont écrits qu'à l'arrêt propre du shell : après un
+  plantage, les connexions de la session sont perdues.
 
 ## Suite
 
-W2 pages gardées (archivage et connexion réglables), W3 titres et groupes
+W3 titres et groupes
 par Hubio, W4 Hubio voit les pages du hub, W5 coup d'œil → onglet, W6 pages
 sans hub dans l'onglet Web de Home.

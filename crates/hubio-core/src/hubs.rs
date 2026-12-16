@@ -890,6 +890,7 @@ impl Core {
             self.hubs.hubs.insert(id.to_owned(), removed);
             return Err(e);
         }
+        self.drop_hub_web_pages(id);
         for task in &attached {
             self.emit(
                 *task,

@@ -394,6 +394,9 @@ pub struct Core {
     /// Ce que l'utilisateur a ouvert dernièrement, et `<state>/recent.json`.
     pub(crate) recent: crate::recent::Recent,
     pub(crate) recent_path: Option<std::path::PathBuf>,
+    /// The pages of the hubs' Web tabs, and `<state>/web_pages.json`.
+    pub(crate) web_pages: crate::web_pages::WebPages,
+    pub(crate) web_pages_path: Option<std::path::PathBuf>,
     /// L'arrangement de la page Home, et `<state>/home.json`.
     pub(crate) home: crate::home::HomeLayout,
     pub(crate) home_path: Option<std::path::PathBuf>,
@@ -487,6 +490,8 @@ impl Core {
             hubs: Default::default(),
             hubs_path: None,
             recent: Default::default(),
+            web_pages: Default::default(),
+            web_pages_path: None,
             recent_path: None,
             home: Default::default(),
             home_path: None,
@@ -513,6 +518,7 @@ impl Core {
         self.load_components_state(dir.as_ref());
         self.load_hubs(dir.as_ref());
         self.load_recent(dir.as_ref());
+        self.load_web_pages(dir.as_ref());
         self.load_home(dir.as_ref());
         self.load_appdata(dir.as_ref());
         self.load_app_previews(dir.as_ref());
@@ -1792,6 +1798,30 @@ impl Core {
                     .map_err(|e| anyhow::anyhow!("Pulse settings: {e}"))?;
                 Response::ok(self.set_pulse_settings(prefs, calm)?)
             }
+            Request::WebPages { hub } => Response::ok(self.web_pages(hub.as_deref())?),
+            Request::WebPageSave {
+                id,
+                hub,
+                url,
+                title,
+                kept,
+            } => Response::ok(self.web_page_save(
+                id.as_deref(),
+                hub.as_deref(),
+                &url,
+                title.as_deref(),
+                kept,
+            )?),
+            Request::WebPageClose { id } => Response::ok(self.web_page_close(&id)?),
+            Request::WebPageReopen { id } => Response::ok(self.web_page_reopen(&id)?),
+            Request::WebPagesClearClosed { hub } => {
+                Response::ok(self.web_pages_clear_closed(hub.as_deref())?)
+            }
+            Request::SetWebPageSettings {
+                archive_after_hours,
+                keep_signed_in,
+            } => Response::ok(self.set_web_page_settings(archive_after_hours, keep_signed_in)?),
+            Request::WebKeptSites => Response::ok(self.web_kept_sites()),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
             Request::WidgetAction { app, action } => {
                 Response::ok(self.widget_action(&app, &action)?)

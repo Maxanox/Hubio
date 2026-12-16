@@ -884,6 +884,49 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         calm: Option<bool>,
     },
+    /// The Web pages of a hub's Web tab (docs/web.md, lot W2): `hub` a hub
+    /// id, `""` for pages without a hub, absent for all. Archives the stale
+    /// open pages first.
+    WebPages {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hub: Option<String>,
+    },
+    /// Adds a page (no `id`) to `hub`, or updates one (address, title,
+    /// kept). Counts as a use.
+    WebPageSave {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hub: Option<String>,
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<bool>,
+    },
+    /// Closes a page: it goes to its hub's closed pages.
+    WebPageClose {
+        id: String,
+    },
+    /// Opens a closed page again.
+    WebPageReopen {
+        id: String,
+    },
+    /// Forgets the closed pages of `hub` (absent: all).
+    WebPagesClearClosed {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hub: Option<String>,
+    },
+    /// Settings › Web pages: archive delay in hours (0 = never), and
+    /// whether open pages keep their cookies until archived.
+    SetWebPageSettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archive_after_hours: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keep_signed_in: Option<bool>,
+    },
+    /// The sites whose cookies the pages keep (for the shell).
+    WebKeptSites,
     /// Ce que l'utilisateur a ouvert dernièrement, le plus récent d'abord.
     RecentUses {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1091,6 +1134,13 @@ impl Request {
             Request::PulseView { .. } => "pulse_view",
             Request::PulseControl { .. } => "pulse_control",
             Request::SetPulseSettings { .. } => "set_pulse_settings",
+            Request::WebPages { .. } => "web_pages",
+            Request::WebPageSave { .. } => "web_page_save",
+            Request::WebPageClose { .. } => "web_page_close",
+            Request::WebPageReopen { .. } => "web_page_reopen",
+            Request::WebPagesClearClosed { .. } => "web_pages_clear_closed",
+            Request::SetWebPageSettings { .. } => "set_web_page_settings",
+            Request::WebKeptSites => "web_kept_sites",
             Request::CreateHub { .. } => "create_hub",
             Request::UpdateHub { .. } => "update_hub",
             Request::DeleteHub { .. } => "delete_hub",
@@ -1186,6 +1236,13 @@ impl Request {
             | Request::PulseView { .. }
             | Request::PulseControl { .. }
             | Request::SetPulseSettings { .. }
+            | Request::WebPages { .. }
+            | Request::WebPageSave { .. }
+            | Request::WebPageClose { .. }
+            | Request::WebPageReopen { .. }
+            | Request::WebPagesClearClosed { .. }
+            | Request::SetWebPageSettings { .. }
+            | Request::WebKeptSites
             | Request::CreateHub { .. }
             | Request::UpdateHub { .. }
             | Request::DeleteHub { .. }

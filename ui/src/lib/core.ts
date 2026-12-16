@@ -674,6 +674,35 @@ export interface PulsePrefs {
   muted: string[];
   messages: boolean;
 }
+/** Settings › Web pages (docs/web.md). */
+export interface WebPagePrefs {
+  /** An open page not used for this long is archived; 0 = never. */
+  archive_after_hours: number;
+  /** Open pages keep their sign-ins until they are archived. */
+  keep_signed_in: boolean;
+}
+
+/** A page of a hub's Web tab, as the core remembers it. */
+export interface WebPageRecord {
+  id: string;
+  hub: string;
+  url: string;
+  title: string;
+  kept: boolean;
+  used_ms: number;
+  opened_ms: number;
+  closed_ms: number | null;
+  /** Closed by the archive delay, not by the user. */
+  archived: boolean;
+}
+
+export interface WebPageList {
+  prefs: WebPagePrefs;
+  open: WebPageRecord[];
+  /** The most recent first. */
+  closed: WebPageRecord[];
+}
+
 export interface PulseView {
   seq: number;
   now_ms: number;
@@ -920,6 +949,17 @@ export const core = {
   /** Settings › Pulse, et le bouton Calm. */
   setPulseSettings: (p: { prefs?: PulsePrefs; calm?: boolean }) =>
     call<{ prefs: PulsePrefs }>("set_pulse_settings", p),
+  /** The pages of a hub's Web tab (`""`: pages without a hub). */
+  webPages: (hub?: string) => call<WebPageList>("web_pages", hub === undefined ? {} : { hub }),
+  /** Adds a page (no `id`) or updates one; counts as a use. */
+  webPageSave: (p: { id?: string; hub?: string; url: string; title?: string; kept?: boolean }) =>
+    call<WebPageRecord>("web_page_save", p),
+  webPageClose: (id: string) => call<WebPageRecord>("web_page_close", { id }),
+  webPageReopen: (id: string) => call<WebPageRecord>("web_page_reopen", { id }),
+  webPagesClearClosed: (hub?: string) =>
+    call<{ cleared: number }>("web_pages_clear_closed", hub === undefined ? {} : { hub }),
+  /** Settings › Web pages. */
+  setWebPageSettings: (p: Partial<WebPagePrefs>) => call<WebPagePrefs>("set_web_page_settings", p),
   listTasks: () => call<Task[]>("list_tasks"),
   listPending: () => call<PendingRequest[]>("list_pending"),
   resolve: (request: number, decision: Resolution) =>

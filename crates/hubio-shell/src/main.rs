@@ -39,6 +39,7 @@ fn main() -> anyhow::Result<()> {
     let mut url = "hubio://ui/".to_owned();
     let mut app: Option<String> = None;
     let mut user_apps: Option<PathBuf> = None;
+    let mut web_data: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -55,9 +56,10 @@ fn main() -> anyhow::Result<()> {
             "--url" => url = value()?,
             "--app" => app = Some(value()?),
             "--user-apps" => user_apps = Some(value()?.into()),
+            "--web-data" => web_data = Some(value()?.into()),
             "-h" | "--help" => {
                 println!(
-                    "hubio-shell [--engine {}] [--socket PATH | --embedded-core] [--ui DIR] [--components DIR] [--url URL] [--app ID] [--user-apps DIR]",
+                    "hubio-shell [--engine {}] [--socket PATH | --embedded-core] [--ui DIR] [--components DIR] [--url URL] [--app ID] [--user-apps DIR] [--web-data DIR]",
                     hubio_shell::engine::available().join("|")
                 );
                 return Ok(());
@@ -105,6 +107,7 @@ fn main() -> anyhow::Result<()> {
     let bridge = Arc::new(
         Bridge::new(link, ui, components)
             .with_user_apps(user_apps)
+            .with_web_data(web_data)
             .with_compositor(Compositor::from_env()),
     );
     let engine = hubio_shell::engine::by_name(&engine)?;

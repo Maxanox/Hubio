@@ -76,6 +76,8 @@ pub struct WebPage {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub loading: bool,
+    /// Its id in the core's list of pages (`web_pages`), if it has one.
+    pub page: Option<String>,
     /// The hosts contacted (pages and resources): forgotten on close.
     seen: std::collections::BTreeSet<String>,
 }
@@ -95,7 +97,7 @@ impl WebPage {
             "pending_url": self.pending, "pending_host": pending_host,
             "title": self.title.as_deref().map(plain),
             "can_go_back": self.can_go_back, "can_go_forward": self.can_go_forward,
-            "loading": self.loading,
+            "loading": self.loading, "page": self.page,
         })
     }
 }
@@ -286,6 +288,21 @@ pub fn sites_to_forget(stored: &[String], seen: &[String], kept: &[String]) -> V
             seen.iter()
                 .any(|h| *h == n || h.strip_suffix(n.as_str()).is_some_and(|r| r.ends_with('.')))
                 && !keeps(&n, kept)
+        })
+        .cloned()
+        .collect()
+}
+
+/// The sites to forget when the shell starts, among those the engine kept
+/// from the last run (`stored`): every Web site (a name with a dot) that
+/// nothing keeps any more (Web apps, kept pages, open pages still signed
+/// in). Visits and pages closed since, or before a crash, leave nothing.
+pub fn sites_not_kept(stored: &[String], kept: &[String]) -> Vec<String> {
+    stored
+        .iter()
+        .filter(|name| {
+            let n = name.trim_end_matches('.').to_ascii_lowercase();
+            n.contains('.') && !keeps(&n, kept)
         })
         .cloned()
         .collect()
@@ -904,7 +921,7 @@ impl Views {
 
     /// Opens `url` (https on a domain name) as a Web page of `hub`'s Web
     /// tab, in front. `None` if the address cannot be opened.
-    pub fn open_page(&self, url: &str, hub: Option<&str>) -> Option<u64> {
+    pub fn open_page(&self, url: &str, hub: Option<&str>, page: Option<&str>) -> Option<u64> {
         let host = hubio_manifest::web::visit_host(url)?;
         Some(self.change(|s| {
             s.next_id += 1;
@@ -921,6 +938,7 @@ impl Views {
                 web: Some(WebPage {
                     pending: Some(url.to_owned()),
                     loading: true,
+                    page: page.map(str::to_owned),
                     ..WebPage::default()
                 }),
             };
@@ -1637,15 +1655,25 @@ mod tests {
     }
 
     #[test]
+    fn at_start_only_sites_nothing_keeps_are_forgotten() {
+        let stored: Vec<String> = ["mail.google.com", "google.com", "tracker.net", "ui", "www.youtube.com"]
+            .map(String::from)
+            .to_vec();
+        let kept = ["google.com".to_owned(), "youtube.com".to_owned()];
+        assert_eq!(sites_not_kept(&stored, &kept), ["tracker.net"]);
+        assert_eq!(sites_not_kept(&stored, &[]).len(), 4);
+    }
+
+    #[test]
     fn web_pages_of_a_hub_are_views_forgotten_on_close() {
         let views = Views::new();
-        assert_eq!(views.open_page("http://example.com/", Some("lisbon")), None);
-        assert_eq!(views.open_page("hubio://app/x/", Some("lisbon")), None);
+        assert_eq!(views.open_page("http://example.com/", Some("lisbon"), None), None);
+        assert_eq!(views.open_page("hubio://app/x/", Some("lisbon"), None), None);
         let a = views
-            .open_page("https://www.lisboacard.org/", Some("lisbon"))
+            .open_page("https://www.lisboacard.org/", Some("lisbon"), Some("p1"))
             .unwrap();
         let b = views
-            .open_page("https://www.carris.pt/", Some("lisbon"))
+            .open_page("https://www.carris.pt/", Some("lisbon"), None)
             .unwrap();
         assert_ne!(a, b);
         assert_eq!(views.focused(), Some(b));
@@ -1655,6 +1683,7 @@ mod tests {
         // Nothing is named before the page shows.
         assert_eq!(w[1]["web"]["host"], Value::Null);
         assert_eq!(w[1]["web"]["pending_host"], "www.lisboacard.org");
+        assert_eq!(w[1]["web"]["page"], "p1");
 
         views.update_page(a, |p| {
             p.url = "https://shop.lisboacard.org/".into();

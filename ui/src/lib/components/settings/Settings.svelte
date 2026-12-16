@@ -27,6 +27,8 @@
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 	import ShortcutSettings from './ShortcutSettings.svelte';
 	import PulseSettings from './PulseSettings.svelte';
+	import WebPageSettings from './WebPageSettings.svelte';
+	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import { touche } from '#lib/raccourcis.svelte.js';
 	import { reduireMouvement } from '#lib/mouvement.js';
@@ -52,6 +54,7 @@
 		['limites', 'Limits', GaugeIcon],
 		['memoire', 'Memory', BrainIcon],
 		['web', 'Web search', GlobeIcon],
+		['webpages', 'Web pages', AppWindowIcon],
 		['audit', 'Audit log', ScrollTextIcon],
 		['confidentialite', 'Privacy', LockIcon],
 		['interface', 'Interface', SparklesIcon],
@@ -1034,6 +1037,16 @@
 							</span>
 						</button>
 					</section>
+				{:else if section === 'webpages'}
+					<header>
+						<h1 class="hb-title">Web pages</h1>
+						<p class="hb-text">
+							The pages of your hubs' Web tabs. Keep a page (the pin at the top of the sidebar) and it
+							stays in its hub, signed in, until you close it. The others are archived after a while,
+							and wait in Closed pages.
+						</p>
+					</header>
+					<WebPageSettings />
 				{:else if section === 'pulse'}
 					<header>
 						<h1 class="hb-title">Pulse</h1>

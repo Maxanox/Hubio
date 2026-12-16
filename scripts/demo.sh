@@ -284,7 +284,8 @@ echo "Demandez à Hubio, depuis l'accueil : « Tidy up my downloads » ou « Mak
 echo "Vos agents (créer, modifier, supprimer) : page Agents → Gérer, gardés dans $demo/agents."
 echo "Ou : « Make me a dashboard app » (elle lit) ou « Make me a notebook app » (elle écrit et met à la corbeille). L'app générée apparaît dans l'accueil (gardée dans $demo/apps) ; approuve ses droits, puis ouvre-la."
 shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
-  --ui "$root/ui/build" --components "$root/components" --user-apps "$demo/apps")
+  --ui "$root/ui/build" --components "$root/components" --user-apps "$demo/apps"
+  --web-data "$demo/web")
 if [[ $mode == compositeur ]]; then
   echo "Compositeur : Ctrl+Alt+H revient au shell, Ctrl+Alt+Retour arrière quitte."
   # Steam (dans gamescope) apparaît dans les apps si les deux sont installés.

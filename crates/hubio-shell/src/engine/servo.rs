@@ -57,7 +57,7 @@ use winit::window::{Window, WindowId};
 use super::UiEngine;
 use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
 use crate::bridge::Bridge;
-use crate::session::{FloatFrame, ViewCommand, Views, Visit, VisitNav, WebPage, sites_to_forget};
+use crate::session::{FloatFrame, ViewCommand, Views, Visit, VisitNav, WebPage, sites_not_kept, sites_to_forget};
 
 pub struct ServoEngine;
 
@@ -775,7 +775,7 @@ impl State {
             .iter()
             .map(|site| site.name())
             .collect();
-        let forget = sites_to_forget(&stored, seen, &self.bridge.kept_web_domains());
+        let forget = sites_to_forget(&stored, seen, &self.bridge.sites_kept_on_close());
         let sites: Vec<&str> = forget.iter().map(String::as_str).collect();
         if !sites.is_empty() {
             manager.clear_site_data(&sites, StorageType::all());
@@ -789,6 +789,38 @@ impl State {
                 manager.site_data(StorageType::all()).len()
             );
         }
+    }
+
+    /// At start, with `--web-data`: forgets the sites kept from the last
+    /// run that nothing keeps any more (pages closed or archived since, a
+    /// visit cut short by a crash). Nothing if the core does not answer.
+    fn forget_unkept(&self) {
+        if self.bridge.web_data().is_none() {
+            return;
+        }
+        let kept = match self.bridge.sites_kept() {
+            Ok(kept) => kept,
+            Err(e) => {
+                eprintln!("hubio-shell: kept sites unreadable, nothing forgotten at start: {e}");
+                return;
+            }
+        };
+        let manager = self.servo.site_data_manager();
+        let stored: Vec<String> = manager
+            .site_data(StorageType::all())
+            .iter()
+            .map(|site| site.name())
+            .collect();
+        let forget = sites_not_kept(&stored, &kept);
+        let sites: Vec<&str> = forget.iter().map(String::as_str).collect();
+        if !sites.is_empty() {
+            manager.clear_site_data(&sites, StorageType::all());
+        }
+        eprintln!(
+            "hubio-shell: web data: {} site(s) kept, {} forgotten at start",
+            stored.len() - sites.len(),
+            sites.len()
+        );
     }
 
     /// Peint l'accueil, puis l'app du premier plan dans sa zone.
@@ -1792,6 +1824,15 @@ impl ApplicationHandler<WakerEvent> for App {
             certificate_path: std::env::var("SSL_CERT_FILE")
                 .ok()
                 .filter(|p| !p.is_empty()),
+            // Cookies and site storage kept between runs (`--web-data`):
+            // kept pages and Web apps stay signed in after a restart. What
+            // nothing keeps is forgotten at start (`forget_unkept`).
+            config_dir: bridge.web_data().and_then(|dir| {
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| eprintln!("hubio-shell: {}: {e}", dir.display()))
+                    .ok()?;
+                Some(dir.to_path_buf())
+            }),
             ..Opts::default()
         };
         // Le mandataire HTTP(S) de la machine (HTTPS_PROXY…) : Servo le lit
@@ -1926,6 +1967,7 @@ impl ApplicationHandler<WakerEvent> for App {
         let home = state.new_view(start_url.clone(), context, delegate);
         home.webview.set_focused(true);
         *state.home.borrow_mut() = Some(home);
+        state.forget_unkept();
         *self = App::Running(state);
     }
 
