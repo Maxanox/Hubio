@@ -312,7 +312,7 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
 /// même que `gabarit` dans ui/src/lib/hubs.ts) : un bloc par fichier ou
 /// note étiquetée (trois au plus, sinon la liste), les threads, puis les
 /// apps et les agents s'il y en a.
-pub fn overview_template(hub: &Hub) -> Vec<HubBlock> {
+pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlock> {
     use crate::protocol::BlockSize;
     let files: Vec<HubMember> = hub
         .notes
@@ -363,26 +363,52 @@ pub fn overview_template(hub: &Hub) -> Vec<HubBlock> {
         member: None,
         size: threads,
     });
-    for (kinds, kind) in [
-        (&[MemberKind::App, MemberKind::View][..], BlockKind::Apps),
-        (&[MemberKind::Agent][..], BlockKind::Agents),
-    ] {
-        if has(kinds) {
-            blocks.push(HubBlock {
-                kind,
-                member: None,
-                size: BlockSize::Small,
-            });
-        }
+    // Une app qui publie un widget a son bloc (trois au plus) ; les autres
+    // vont dans le bloc Apps.
+    let with_widget: Vec<&Member> = hub
+        .members
+        .iter()
+        .filter(|m| m.kind == MemberKind::App && widget(&m.target))
+        .take(3)
+        .collect();
+    for m in &with_widget {
+        blocks.push(HubBlock {
+            kind: BlockKind::Member,
+            member: Some(HubMember {
+                kind: m.kind,
+                target: m.target.clone(),
+            }),
+            size: BlockSize::Small,
+        });
+    }
+    let other_apps = hub.members.iter().any(|m| {
+        matches!(m.kind, MemberKind::App | MemberKind::View)
+            && !with_widget
+                .iter()
+                .any(|w| w.target == m.target && w.kind == m.kind)
+    });
+    if other_apps {
+        blocks.push(HubBlock {
+            kind: BlockKind::Apps,
+            member: None,
+            size: BlockSize::Small,
+        });
+    }
+    if has(&[MemberKind::Agent]) {
+        blocks.push(HubBlock {
+            kind: BlockKind::Agents,
+            member: None,
+            size: BlockSize::Small,
+        });
     }
     blocks
 }
 
 /// La vue d'ensemble qu'on voit : celle rangée, sinon le gabarit.
-pub fn overview(hub: &Hub) -> Vec<HubBlock> {
+pub fn overview(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlock> {
     match &hub.blocks {
         Some(b) if !b.is_empty() => b.clone(),
-        _ => overview_template(hub),
+        _ => overview_template(hub, widget),
     }
 }
 
@@ -686,7 +712,7 @@ impl Core {
         v["tasks"] = Value::Array(self.hub_tasks(id));
         // Ce que la vue d'ensemble montre vraiment (le gabarit tant que
         // personne ne l'a rangée) : un agent qui y ajoute un bloc part de là.
-        v["overview"] = serde_json::to_value(overview(c))?;
+        v["overview"] = serde_json::to_value(overview(c, &|a| self.has_widget(a)))?;
         Ok(v)
     }
 
@@ -1953,7 +1979,7 @@ impl Core {
                         "give blocks (replaces the whole overview) or add_blocks (adds to it), not both".into(),
                     ));
                 }
-                let before = overview(self.hub(&a.hub).map_err(invalid)?);
+                let before = overview(self.hub(&a.hub).map_err(invalid)?, &|a| self.has_widget(a));
                 let added = a.add_blocks.map(|b| read("add_blocks", b)).transpose()?;
                 let blocks = match (a.blocks.map(|b| read("blocks", b)).transpose()?, &added) {
                     (Some(b), _) => Some(b),
@@ -2001,7 +2027,7 @@ impl Core {
                     .map_err(invalid)?;
                 if shown {
                     // Ce que la vue montre maintenant (`[]` : le gabarit).
-                    let after = overview(self.hub(&hub).map_err(invalid)?);
+                    let after = overview(self.hub(&hub).map_err(invalid)?, &|a| self.has_widget(a));
                     // Ce que la vue d'ensemble ne montre plus : l'agent doit
                     // le dire (jamais en silence).
                     let dropped: Vec<&HubBlock> = before
@@ -2549,7 +2575,10 @@ mod tests {
             serde_json::from_str(out["output"]["content"].as_str().unwrap()).unwrap()
         };
         let app = json!({"kind": "member", "member": {"kind": "app", "target": "org.hubio.notes"}, "size": "wide"});
-        let out = done(&mut core, "1", json!({"hub": "a", "add_blocks": [app]}));
+        // Docs publie un widget : la vue par défaut lui donne déjà son bloc.
+        assert_eq!(template[2]["member"]["target"], "org.hubio.notes", "{c}");
+        let more = json!({"kind": "resources", "size": "wide"});
+        let out = done(&mut core, "1", json!({"hub": "a", "add_blocks": [more]}));
         let blocks = out["blocks"].as_array().unwrap();
         assert_eq!(blocks.len(), 4, "{out}");
         assert_eq!(&blocks[..3], &template[..], "{out}");
@@ -2563,7 +2592,7 @@ mod tests {
             "{out}"
         );
         // Ajouté deux fois : une seule fois.
-        let out = done(&mut core, "2", json!({"hub": "a", "add_blocks": [app]}));
+        let out = done(&mut core, "2", json!({"hub": "a", "add_blocks": [more]}));
         assert_eq!(out["blocks"].as_array().unwrap().len(), 4, "{out}");
         // Remplacer : ce qui part est dit.
         let out = done(&mut core, "3", json!({"hub": "a", "blocks": [app]}));

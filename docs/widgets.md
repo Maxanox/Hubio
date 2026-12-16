@@ -1,0 +1,159 @@
+# Widgets
+
+Un **widget** est une petite vue de données qu'une app publie pour le Home
+et pour la vue d'ensemble des hubs : son minuteur, ses tâches du jour, une
+série de jours, un compte à rebours. Décision 54 (demande de Maxence du
+16 décembre 2026, après l'étude des widgets de Claude).
+
+Le principe ne change pas depuis les aperçus : **des données, jamais du
+code**. L'app décrit ce qu'elle veut montrer ; le cœur le vérifie ; le shell
+(le cadre de confiance) le dessine. Aucun HTML ni script d'app n'entre dans
+le Home.
+
+Deux formes, au choix de l'app :
+
+- **la carte simple** : titre, valeur en grand, légende, barre, quelques
+  lignes. Le shell la met en page ; elle montre plus de lignes quand le
+  bloc grandit ;
+- **les briques** : un arbre de briques (piles, texte, formes, tracés,
+  jauges, graphiques, grilles de points, heure vivante), à la manière de
+  SwiftUI. C'est ce qui permet des widgets aussi variés que ceux de Claude
+  sans exécuter de code.
+
+Lots suivants (voir la fin) : fraîcheur, actions, et un agent qui crée des
+widgets à la demande.
+
+## Déclarer un widget
+
+Dans le `hubio.toml` de l'app :
+
+```toml
+[widget]
+label = "Focus sessions"   # ce que montre le widget, 60 caractères au plus
+resources = true           # facultatif, avec [hub] : liste aussi les ressources du hub
+```
+
+`[preview]`, l'ancien nom de la table, est toujours lu (pas les deux à la
+fois). Une app qui déclare un widget peut être posée sur le Home (bloc
+`widget:<id de l'app>`, tailles S, M et L) et dans un hub (son bloc d'app).
+
+## Donner sa vue
+
+Par le SDK, quand ce qu'elle montre change et à son lancement :
+
+```js
+import { widget } from "hubio://sdk/hubio.js";
+
+// La carte simple.
+await widget.set({ title: "Last score", value: "8/10",
+                   caption: "Quantum basics, 2 min",
+                   items: [{ label: "Best", value: "9/10" }], progress: 0.8 });
+
+// Des briques, pour toutes les tailles…
+await widget.set({ title: "Focus", view: { type: "stack", children: [/* … */] } });
+
+// … ou une vue par taille : une plus grande taille ajoute une couche.
+await widget.set({ title: "Focus", views: { S: small, M: medium, L: large } });
+
+await widget.clear();
+```
+
+Outils : `widget_set`, `widget_clear` (`preview_set` et `preview_clear`
+restent acceptés, et `preview` reste un alias de `widget` dans le SDK).
+Pas de droit à approuver : l'app n'écrit que son widget, montré seulement à
+l'utilisateur. Le cœur le garde dans `<state>/app-previews.json`. Aucun
+agent ne reçoit la vue (elle vient de l'app) : Hubio sait seulement qu'une
+app a un widget et ce qu'il montre (son `label`).
+
+## Les tailles
+
+| Taille | Home (grille de 9 colonnes) | Hub | Ce qu'on y met |
+| --- | --- | --- | --- |
+| S | 3 colonnes × 1 rang, environ 350 × 185 px | bloc `small` (et `tall`) | le chiffre héros et une ou deux lignes |
+| M | 6 colonnes × 1 rang, environ 720 × 185 px | bloc `wide` | le chiffre et sa forme (points, barres), ou 3 lignes |
+| L | 6 colonnes × 2 rangs, environ 720 × 385 px | bloc `large` | en plus : historique, liste plus longue |
+
+Le bloc n'a pas de hauteur fixe au pixel près : une vue doit tenir dans ces
+ordres de grandeur, et le shell coupe ce qui dépasse. Sans `views.<taille>`,
+la vue `view` sert partout. Une vue sans `padding` à sa racine reçoit 16 px.
+
+## Les briques
+
+Chaque brique est un objet `{"type": …}`. Une propriété inconnue, une
+valeur hors bornes ou un type inconnu font refuser tout le widget, avec la
+liste des fautes (`view.children[2].size: one of 11, 13, …`).
+
+| Brique | Propriétés |
+| --- | --- |
+| `stack` | `dir` (`v`, `h`, `z` : empilées les unes sur les autres), `gap`, `align` (`start`, `center`, `end`, `stretch`, `baseline`), `justify` (`start`, `center`, `end`, `between`), `children` |
+| `grid` | `columns` (1 à 12), `gap`, `children` |
+| `spacer` | prend la place libre (`grow`, 1 par défaut) |
+| `text` | `text`, `size` (11, 13, 15, 17, 20, 24, 28, 34, 48, 64), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `font` (`sans`, `mono`), `lines` (1 à 8), `align`, `tabular`, `strike` |
+| `icon` | `name` (une des icônes permises, voir `ICONS` dans `widget.rs`), `size`, `color` |
+| `shape` | `shape` (`rect`, `circle`, `capsule`), `fill`, `stroke`, `stroke_width` |
+| `path` | `d` : des pas dans un cadre de 0 à 1 (`["M", x, y]`, `["L", x, y]`, `["Q", cx, cy, x, y]`, `["C", …]`, `["Z"]`, 200 au plus), `fill`, `stroke`, `stroke_width`, `cap`, `dash` |
+| `ring` | `value` (0 à 1), `color`, `track`, `thickness`, `size`, `children` (au centre) |
+| `bar` | `value` (0 à 1), `color`, `track`, `thickness` |
+| `chart` | `kind` (`bars`, `line`, `area`), `data` (60 nombres au plus), `labels` (un par valeur, 8 caractères), `color`, `highlight` (un index, -1 le dernier : les autres pâlissent), `min`, `max`, `values` |
+| `dots` | `data` (400 marques au plus, de 0 à 1 ou `null` pour une place vide), `columns`, `color`, `empty`, `shape` (`circle`, `square`), `gap`, `today` (un index, cerclé) |
+| `time` | `at` (millisecondes), `style` (`countdown`, `relative`, `clock`, `date`), et le style d'un texte. Le shell la fait avancer seul : à la seconde pour un compte à rebours de moins d'une heure, sinon toutes les 30 s |
+
+Propriétés communes : `padding` (0 à 48), `background`, `radius` (0 à 64 ou
+`"full"`), `width` et `height` (pixels jusqu'à 800, ou `"fill"`), `grow`,
+`opacity`, `border` (une couleur), `align_self`.
+
+**Couleurs** : un jeton du thème (`text`, `muted`, `faint`, `accent`,
+`warn`, `ok`, `danger`, `bg`, `panel`, `surface`, `surface-strong`, `line`,
+`on-light`, `white`, `black`, `clear`) ou `#rgb`, `#rrggbb`, `#rrggbbaa`.
+Un remplissage (`background`, `fill`, `color` d'une jauge) peut aussi être
+un dégradé : `{"linear": ["#3b1d6e", "#1b1440"], "angle": 160}`.
+
+**Bornes** : 250 briques, 10 niveaux, 40 enfants par pile, 300 caractères
+par texte, 48 Ko par vue.
+
+**Contraste** : le cœur calcule le contraste de chaque texte et de chaque
+icône sur le fond qu'ils ont dessous (dégradés compris, chaque couleur
+compte). Il faut 4,5:1 pour un texte de moins de 17 px, 3:1 au-delà et pour
+une icône. Sans couleur, le texte est `text` ; sans fond, c'est celui du
+bloc (`panel`).
+
+### Exemple : un compte à rebours de déménagement (taille M)
+
+```json
+{"type": "stack", "dir": "h", "gap": 20, "padding": 18,
+ "background": {"linear": ["#2a2160", "#171233"], "angle": 160},
+ "children": [
+   {"type": "stack", "gap": 2, "children": [
+     {"type": "text", "text": "Office move", "size": 13, "color": "muted"},
+     {"type": "text", "text": "21 days", "size": 34, "weight": "bold"},
+     {"type": "text", "text": "Packing starts Jan 4", "size": 13, "color": "muted"}]},
+   {"type": "spacer"},
+   {"type": "dots", "data": [1, 1, 1, 0.6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "columns": 7, "color": "accent", "today": 3, "width": 180}]}
+```
+
+## Où c'est dessiné
+
+- `crates/hubio-core/src/widget.rs` : la lecture et la vérification de
+  l'arbre (types, bornes, contraste) ;
+- `crates/hubio-core/src/app_preview.rs` : `widget_set`, la garde de la vue ;
+- `crates/hubio-core/src/home.rs` : les blocs `widget:<app>` du Home
+  (`home_kinds`, `widgets` dans `get_home_layout`), que Hubio peut poser
+  avec `home_arrange` ;
+- `ui/src/lib/components/widget/` : `Widget.svelte` (choix de la vue selon
+  la taille, carte simple, horloge), `Brick.svelte` (chaque brique), en
+  HTML et SVG simples que Servo sait rendre.
+
+## La suite
+
+- **W2, fraîcheur** : une date d'expiration (passée, le widget montre son
+  âge, sinon rien), des états futurs datés (`timeline`), les états vide et
+  erreur dessinés par le shell, une fenêtre de pertinence que
+  `home_arrange` lit.
+- **W3, actions** : des boutons typés (un verbe visible, un clic = un
+  changement, Undo ensuite), des lignes qui ouvrent un objet précis de
+  l'app.
+- **W4, Ask Hubio for a widget** : un agent créateur de widgets
+  (`org.hubio.widget-builder`), avec un guide de direction artistique, des
+  exemples et un outil qui vérifie la vue avant de la publier ; des widgets
+  sans app, nourris par une table, une recherche ou une routine.

@@ -684,6 +684,17 @@ avant le prototype ».
     marque cellule par cellule ce qu'un agent a changé. Remplace les
     `table_*` de la décision 52 ; un `.csv` s'ouvre encore, en valeurs.
     Voir `docs/tables.md`.
+54. **Les widgets : un format pour le Home et les hubs, en briques.**
+    Demande de Maxence (16 décembre 2026), après l'étude des widgets de
+    Claude. L'aperçu d'une app devient son widget (table `[widget]`, outil
+    `widget_set`), posable dans un hub et sur le Home (bloc
+    `widget:<app>`, tailles S/M/L). Un widget est une carte simple ou un
+    arbre de briques en JSON (piles, texte, formes, tracés, jauges,
+    graphiques, points, heure vivante), une vue par taille au besoin :
+    des données, jamais du code, vérifiées par le cœur (bornes, contraste)
+    et dessinées par le shell. Écarté : une mini page HTML par widget
+    (lourde, et ce n'est plus le cadre de confiance qui dessine). Voir
+    `docs/widgets.md`.
 
 ## Choix faits en posant le squelette
 

@@ -41,6 +41,7 @@
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import Toggle from '#lib/components/home/Toggle.svelte';
+	import Widget from '#lib/components/widget/Widget.svelte';
 
 	// Page de base : montée une fois par le layout et gardée en mémoire
 	// (#lib/pages/base.ts). Cachée, elle ne sonde rien.
@@ -93,8 +94,16 @@
 		enregistre = h.blocks ?? null;
 	}
 	let edition = $state(false);
-	const blocs = $derived((enregistre ?? DEFAUT).filter((b) => GENRES[b.kind]));
-	const absents = $derived(Object.keys(GENRES).filter((k) => !blocs.some((b) => b.kind === k)));
+	/** Les widgets des apps (blocs `widget:<app>`), que le cœur donne avec le Home. */
+	const widgets = $derived(home?.widgets ?? []);
+	/** Tous les genres : les fixes, puis un par widget d'app (toutes les tailles). */
+	const genres = $derived<Record<string, { nom: string; quoi: string; tailles: HomeBlockSize[] }>>({
+		...GENRES,
+		...Object.fromEntries(widgets.map((w) => [w.kind, { nom: w.name, quoi: w.label, tailles: ['S', 'M', 'L'] as HomeBlockSize[] }]))
+	});
+	const widgetDe = (kind: string) => widgets.find((w) => w.kind === kind);
+	const blocs = $derived((enregistre ?? DEFAUT).filter((b) => genres[b.kind]));
+	const absents = $derived(Object.keys(genres).filter((k) => !blocs.some((b) => b.kind === k)));
 
 	async function enregistrer(liste: HomeBlock[] | null) {
 		const avant = enregistre;
@@ -128,7 +137,7 @@
 		enregistrer(l);
 	}
 	function ajouter(kind: string) {
-		enregistrer([...copie(), { kind, size: GENRES[kind].tailles[0] }]);
+		enregistrer([...copie(), { kind, size: genres[kind].tailles[0] }]);
 	}
 	function reinitialiser() {
 		enregistrer(null);
@@ -226,7 +235,7 @@
 	/** Hubio passe sur le Home en ce moment. */
 	const arrange = $derived(!!home?.last_run && !['done', 'failed', 'cancelled'].includes(home.last_run.state));
 	const heure = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-	const NOMS = $derived(Object.fromEntries(Object.entries(GENRES).map(([k, g]) => [k, g.nom])));
+	const NOMS = $derived(Object.fromEntries(Object.entries(genres).map(([k, g]) => [k, g.nom])));
 
 	async function repondre(action: HomeAction) {
 		try {
@@ -615,9 +624,12 @@
 	<div class="grille">
 		<div class="blocs">
 			{#each blocs as b, i (b.kind)}
-				<section class={['bloc', `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'epingle']}>
+				{@const w = widgetDe(b.kind)}
+				<section class={['bloc', w ? (w.card?.view || w.card?.views ? 'b-briques' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'epingle']}>
 					<div class="contenu" inert={edition}>
-						{#if b.kind === 'today'}{@render today()}
+						{#if w}
+							<Widget card={w.card} label={w.label} size={b.size} onopen={() => goto(resolve('/app') + '?id=' + encodeURIComponent(w.app))} />
+						{:else if b.kind === 'today'}{@render today()}
 						{:else if b.kind === 'pickup'}{@render pickup()}
 						{:else if b.kind === 'recent'}{@render recent()}
 						{:else if b.kind === 'game'}{@render game()}
@@ -633,7 +645,7 @@
 								<ArrowRightIcon class="size-3.5" color={ink.muted} data-n={n()} />
 							</button>
 							<span class="tailles">
-								{#each GENRES[b.kind].tailles as t (t)}
+								{#each genres[b.kind].tailles as t (t)}
 									<button class={[t === b.size && 'choisie']} onclick={() => redimensionner(i, t)}>{t}</button>
 								{/each}
 							</span>
@@ -659,7 +671,7 @@
 					<ul>
 						{#each absents as k (k)}
 							<li>
-								<span class="texte">{GENRES[k].nom}<span class="sous">{GENRES[k].quoi}</span></span>
+								<span class="texte">{genres[k].nom}<span class="sous">{genres[k].quoi}</span></span>
 								<button class="outil-btn" title="Add" onclick={() => ajouter(k)}>
 									<PlusIcon class="size-3.5" color={ink.text} data-n={n()} />
 								</button>
@@ -780,6 +792,11 @@
 		min-width: 0;
 		padding: 1.1rem 1.2rem;
 		overflow: hidden;
+	}
+	/* Un widget en briques prend tout le bloc : son fond va jusqu'au bord. */
+	.b-briques .contenu {
+		padding: 0;
+		border-radius: inherit;
 	}
 	.b-today .contenu {
 		gap: 1rem;

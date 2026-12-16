@@ -8,7 +8,7 @@
 //
 //   hubio://api/<outil>?params=<JSON>   un outil de fichiers (fs_list, fs_read…),
 //                                       ou des données de l'app (storage.*, db.*,
-//                                       index.*, preview.*)
+//                                       index.*, widget.*)
 //   hubio://system/status               batterie et réseau  (system:status:read)
 //   hubio://system/threads              les threads          (task:*:read)
 //
@@ -183,27 +183,27 @@ export const index = {
   },
 };
 
-/** L'aperçu de l'app dans les hubs (table [preview] de son hubio.toml) :
- *  une petite carte que la vue d'ensemble d'un hub montre dans le bloc de
- *  l'app, dessinée par Hubio (du texte, jamais du HTML). À redonner quand
- *  ce qu'elle montre change (une partie finie) et au lancement de l'app.
+/** Le widget de l'app (table [widget] de son hubio.toml) : une petite carte
+ *  que le Home et la vue d'ensemble d'un hub montrent, dessinée par Hubio
+ *  (des données, jamais du HTML). À redonner quand ce qu'elle montre change
+ *  (une partie finie) et au lancement de l'app. Voir docs/widgets.md.
  *
- *    await preview.set({ title: "Last score", value: "8/10",
- *                        caption: "Quantum basics, 2 min",
- *                        items: [{ label: "Best", value: "9/10" }],
- *                        progress: 0.8 });
- *
- *  Tout est facultatif sauf une chose à montrer (value, caption ou items) ;
- *  title ≤ 60 caractères, value ≤ 40, caption ≤ 160, 6 lignes au plus,
- *  progress de 0 à 1. */
-export const preview = {
+ *    await widget.set({ title: "Last score", value: "8/10",
+ *                       caption: "Quantum basics, 2 min",
+ *                       items: [{ label: "Best", value: "9/10" }],
+ *                       progress: 0.8 });
+ */
+export const widget = {
   set(card) {
-    return call("preview_set", card);
+    return call("widget_set", card);
   },
   clear() {
-    return call("preview_clear", {});
+    return call("widget_clear", {});
   },
 };
+
+/** L'ancien nom de `widget`. */
+export const preview = widget;
 
 /** Ce que l'utilisateur regarde dans l'app : quand il ouvre Hubio par-dessus
  *  (Super+K), une pastille le montre et ce contexte part avec sa demande
