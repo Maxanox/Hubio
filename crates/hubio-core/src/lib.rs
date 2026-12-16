@@ -55,6 +55,7 @@ pub mod store;
 pub mod threads;
 pub mod timeline;
 pub mod user_widgets;
+pub mod web_pages;
 pub mod widget;
 
 pub use hubio_protocol::{client, protocol};

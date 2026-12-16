@@ -102,6 +102,12 @@ pub const UI_METHODS: &[&str] = &[
     "pulse_view",
     "pulse_control",
     "set_pulse_settings",
+    "web_pages",
+    "web_page_save",
+    "web_page_close",
+    "web_page_reopen",
+    "web_pages_clear_closed",
+    "set_web_page_settings",
     "get_home_layout",
     "widget_action",
     "set_home_layout",
@@ -211,6 +217,9 @@ pub struct Bridge {
     components_root: PathBuf,
     /// Le dossier des apps générées par les agents (`--user-apps`).
     user_apps: Option<PathBuf>,
+    /// Where the engine keeps cookies and site storage between runs
+    /// (`--web-data`); none: in memory only, lost when the shell stops.
+    web_data: Option<PathBuf>,
 }
 
 /// Le dossier de l'app `id` : parmi celles du système, puis les apps
@@ -238,6 +247,7 @@ impl Bridge {
             ui_root: ui_root.into(),
             components_root: components_root.into(),
             user_apps: None,
+            web_data: None,
         }
     }
 
@@ -248,6 +258,17 @@ impl Bridge {
     }
 
     /// L'accueil parle au compositeur (pour les apps Linux invitées).
+    /// Keeps the engine's cookies and site storage in `dir` between runs.
+    pub fn with_web_data(mut self, dir: Option<PathBuf>) -> Self {
+        self.web_data = dir;
+        self
+    }
+
+    /// See [`Self::with_web_data`].
+    pub fn web_data(&self) -> Option<&Path> {
+        self.web_data.as_deref()
+    }
+
     pub fn with_compositor(mut self, new_compositor: Compositor) -> Self {
         if let Role::Home { compositor, .. } = &mut self.role {
             *compositor = new_compositor;
@@ -365,6 +386,7 @@ impl Bridge {
             ui_root: PathBuf::new(),
             components_root,
             user_apps,
+            web_data: None,
         })
     }
 
@@ -380,6 +402,7 @@ impl Bridge {
             ui_root: PathBuf::new(),
             components_root: PathBuf::new(),
             user_apps: None,
+            web_data: None,
         })
     }
 
@@ -406,6 +429,50 @@ impl Bridge {
             eprintln!("hubio-shell: web rights unreadable: {e}");
             Vec::new()
         })
+    }
+
+    /// Closes the page `page` in the core's list (it may be closed there
+    /// already) and gives the sites it kept, to forget with it.
+    pub fn close_web_page(&self, page: &str) -> Vec<String> {
+        let Role::Home { core, .. } = &self.role else {
+            return Vec::new();
+        };
+        match core_value(
+            core,
+            json!({ "method": "web_page_close", "params": { "id": page } }),
+        ) {
+            Ok(record) => record["sites"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect(),
+            Err(e) => {
+                eprintln!("hubio-shell: page {page} not closed in the core: {e}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// The sites whose cookies survive a closed visit or page: those of
+    /// the Web apps ([`Self::kept_web_domains`]) and those the hubs' Web
+    /// pages keep (kept pages, and open ones until archived if the user
+    /// keeps them signed in). An error if the core does not answer: then
+    /// nothing must be forgotten.
+    pub fn sites_kept(&self) -> anyhow::Result<Vec<String>> {
+        let Role::Home { core, .. } = &self.role else {
+            anyhow::bail!("not the home bridge");
+        };
+        let mut kept = all_granted_web_domains(core)?;
+        let sites = core_value(core, json!({ "method": "web_kept_sites" }))?;
+        kept.extend(
+            sites
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| s.as_str().map(str::to_owned)),
+        );
+        Ok(kept)
     }
 
     /// Les domaines accordés, si ce pont est celui d'une app Web.
@@ -867,7 +934,11 @@ impl Bridge {
                     return BridgeResponse::error(400, "missing url");
                 };
                 let hub = query_param(query, "hub").filter(|h| !h.is_empty());
-                match views.open_page(&url, hub.as_deref()) {
+                // The page's id in the core's list (web_pages), if it has one.
+                let page = query_param(query, "page").filter(|p| {
+                    !p.is_empty() && p.len() <= 32 && p.chars().all(|c| c.is_ascii_alphanumeric())
+                });
+                match views.open_page(&url, hub.as_deref(), page.as_deref()) {
                     Some(view) => {
                         shell_to_front();
                         BridgeResponse::json(
@@ -880,6 +951,12 @@ impl Bridge {
                         "only https:// pages on a domain name can be opened",
                     ),
                 }
+            }
+            // The home page closed pages that had no view: forget the sites
+            // nothing keeps any more.
+            "web_sweep" => {
+                views.request_sweep();
+                ok()
             }
             "page_load" => {
                 let (Some(page), Some(url)) = (window_id(), query_param(query, "url")) else {
@@ -1102,6 +1179,16 @@ impl Bridge {
 }
 
 /// Tous les domaines Web accordés, toutes apps confondues.
+fn core_value(
+    core: &Mutex<CoreLink>,
+    request: serde_json::Value,
+) -> anyhow::Result<serde_json::Value> {
+    let request: Request = serde_json::from_value(request)?;
+    let response = core.lock().expect("verrou du lien").call(request)?;
+    anyhow::ensure!(response.ok, "{:?}", response.error);
+    Ok(response.result.unwrap_or_default())
+}
+
 fn all_granted_web_domains(core: &Mutex<CoreLink>) -> anyhow::Result<Vec<String>> {
     let request: Request = serde_json::from_value(json!({ "method": "list_apps" }))?;
     let response = core.lock().expect("verrou du lien").call(request)?;

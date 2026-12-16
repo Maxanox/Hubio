@@ -737,6 +737,15 @@ avant le prototype ».
     « garder » (W2) n'existe pas. Le mode focus redessine une part de
     l'accueil par-dessus la page (`overlay`) plutôt que de la
     redimensionner. Voir `docs/web.md`.
+60. **Le cœur garde la liste des pages, le moteur garde les connexions.**
+    Les pages de l'onglet Web d'un hub (lot W2) sont gardées par le cœur
+    (`web_pages.json`, audience utilisateur seulement) : une page **gardée**
+    reste jusqu'à ce qu'on la ferme, une page **ouverte** passe dans
+    « Closed pages » après un délai sans usage (12 h par défaut, réglable,
+    « Never » possible). Le shell garde les cookies et le stockage des sites
+    entre deux démarrages (`--web-data`) ; ce que rien ne garde plus (apps
+    Web, pages gardées, pages ouvertes si « Stay signed in » est coché) est
+    oublié à la fermeture d'une page et au démarrage. Voir `docs/web.md`.
 
 ## Choix faits en posant le squelette
 

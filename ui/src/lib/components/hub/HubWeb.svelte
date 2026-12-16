@@ -17,7 +17,7 @@
 	// sidebar back over the page (the shell draws the home page over that
 	// part, see `shell.overlay`); it folds 250 ms after the pointer leaves.
 	import { onMount, tick, untrack } from 'svelte';
-	import { core, shell, WEB_PAGE_APP, type WindowInfo } from '#lib';
+	import { core, shell, WEB_PAGE_APP, type WebPagePrefs, type WebPageRecord, type WindowInfo } from '#lib';
 	import { adresseWeb, urlRecherche, MOTEURS, type Moteur } from '#lib/components/modal/recherche.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
@@ -30,6 +30,9 @@
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
+	import PinIcon from '@lucide/svelte/icons/pin';
+	import HistoryIcon from '@lucide/svelte/icons/history';
+	import ArrowLeftToLineIcon from '@lucide/svelte/icons/chevron-left';
 
 	let {
 		hubId,
@@ -43,10 +46,39 @@
 	} = $props();
 
 	let windows: WindowInfo[] = $state([]);
-	const pages = $derived(windows.filter((w) => w.app_id === WEB_PAGE_APP && w.hub === hubId));
-	const front = $derived(pages.find((w) => w.focused));
+	/** The views of this hub's pages, as the shell draws them. */
+	const views = $derived(windows.filter((w) => w.app_id === WEB_PAGE_APP && w.hub === hubId));
+	const front = $derived(views.find((w) => w.focused));
 	/** The page shown: the one in front, or the last one (behind a menu or Hubio). */
-	const current = $derived(front ?? pages.find((w) => w.id === lastPage[hubId]));
+	const current = $derived(front ?? views.find((w) => w.id === lastPage[hubId]));
+
+	// The hub's pages as the core remembers them (lot W2): kept ones, open
+	// ones (archived after a while), closed ones. A page asleep (after a
+	// restart) has no view until it is chosen.
+	let records: WebPageRecord[] = $state([]);
+	let closed: WebPageRecord[] = $state([]);
+	let prefs = $state<WebPagePrefs | null>(null);
+	/** Bumped by each change, so that an older list does not overwrite it. */
+	let changes = 0;
+
+	type Row = { key: string; record?: WebPageRecord; view?: WindowInfo };
+	const rows: Row[] = $derived.by(() => {
+		const used = new Set<number>();
+		const list: Row[] = [...records]
+			.sort((a, b) => Number(b.kept) - Number(a.kept))
+			.map((r) => {
+				const view = views.find((w) => w.web?.page === r.id);
+				if (view) used.add(view.id);
+				return { key: r.id, record: r, view };
+			});
+		// A view the core does not know (it did not answer), or a second view
+		// of the same page: shown all the same, so that it can be closed.
+		for (const w of views) if (!used.has(w.id)) list.push({ key: 'v' + w.id, view: w });
+		return list;
+	});
+	const kept = $derived(rows.filter((r) => r.record?.kept));
+	const open = $derived(rows.filter((r) => !r.record?.kept));
+	const currentRow = $derived(current ? rows.find((r) => r.view?.id === current.id) : undefined);
 
 	let engine = $state<Moteur>('duckduckgo');
 	let field: HTMLInputElement | undefined = $state();
@@ -57,6 +89,7 @@
 	let error = $state('');
 	let focus = $state(focusMode);
 	let peek = $state(false);
+	let showClosed = $state(false);
 	let sidebar: HTMLElement | undefined = $state();
 
 	async function refresh() {
@@ -65,6 +98,68 @@
 			if (JSON.stringify(w) !== JSON.stringify(windows)) windows = w;
 		} catch {
 			// Outside the shell: no pages.
+		}
+		syncRecords();
+	}
+
+	async function loadRecords() {
+		const at = changes;
+		try {
+			const l = await core.webPages(hubId);
+			if (at !== changes) return;
+			if (JSON.stringify(l.open) !== JSON.stringify(records)) records = l.open;
+			if (JSON.stringify(l.closed) !== JSON.stringify(closed)) closed = l.closed;
+			prefs = l.prefs;
+			// Pages archived meanwhile: their views close (and their sites
+			// are forgotten, unless something else keeps them).
+			const gone = new Set(l.closed.map((r) => r.id));
+			for (const w of views) if (w.web?.page && gone.has(w.web.page)) shell.close(w.id).catch(() => {});
+		} catch {
+			// No core: the views alone.
+		}
+	}
+
+	function replace(r: WebPageRecord) {
+		changes++;
+		const i = records.findIndex((x) => x.id === r.id);
+		records = i < 0 ? [...records, r] : records.map((x) => (x.id === r.id ? r : x));
+	}
+
+	/** The pages the user navigated: their new address and title go to the
+	 *  core; the page on screen counts as used every few minutes, so it is
+	 *  never archived while one reads it. */
+	const saving = new Set<string>();
+	/** Addresses the core refused (http, an IP…): not sent again. */
+	const refused = new Map<string, string>();
+	function save(id: string, p: { url: string; title?: string; sites?: string[]; kept?: boolean }) {
+		if (saving.has(id)) return Promise.resolve();
+		saving.add(id);
+		return core
+			.webPageSave({ id, ...p })
+			.then(replace)
+			.finally(() => saving.delete(id));
+	}
+	function syncRecords() {
+		const now = Date.now();
+		for (const r of records) {
+			const w = views.find((v) => v.web?.page === r.id);
+			const url = w?.web?.url;
+			if (!w || !url || saving.has(r.id)) continue;
+			const title = w.web?.title ?? '';
+			const sites = (w.web?.sites ?? []).filter((x) => !r.sites?.includes(x));
+			const fresh = refused.get(r.id) !== url;
+			const moved = fresh && (url !== r.url || (title !== '' && title !== r.title) || sites.length > 0);
+			const used = w.id === current?.id && now - r.used_ms > 5 * 60_000;
+			if (moved) {
+				save(r.id, { url, title: title || undefined, sites: w.web?.sites }).catch(() => {
+					// Only https pages on a domain name are remembered: this one
+					// keeps its last address, and still counts as used.
+					refused.set(r.id, url);
+					if (used) save(r.id, { url: r.url }).catch(() => {});
+				});
+			} else if (used) {
+				save(r.id, { url: r.url }).catch(() => {});
+			}
 		}
 	}
 
@@ -76,17 +171,25 @@
 			},
 			() => {}
 		);
-		refresh().then(() => {
-			// Back to the Web tab: its page comes back in front.
-			const p = untrack(() => current ?? pages[pages.length - 1]);
-			if (p && !p.focused) shell.focus(p.id).catch(() => {});
-			if (!untrack(() => pages.length)) openField(false);
+		Promise.all([refresh(), loadRecords()]).then(() => {
+			// Back to the Web tab: its page comes back in front; after a
+			// restart, the page used last wakes up.
+			const p = untrack(() => current ?? views[views.length - 1]);
+			if (p) {
+				if (!p.focused) shell.focus(p.id).catch(() => {});
+			} else {
+				const r = untrack(() => [...records].sort((a, b) => b.used_ms - a.used_ms)[0]);
+				if (r) wake(r);
+				else openField(false);
+			}
 		});
 		const poll = setInterval(refresh, 700);
+		const pollRecords = setInterval(loadRecords, 15_000);
 		const w = window as unknown as { __hubioWebSidebar?: () => void };
 		w.__hubioWebSidebar = toggleFocus;
 		return () => {
 			clearInterval(poll);
+			clearInterval(pollRecords);
 			delete w.__hubioWebSidebar;
 			shell.overlay(null).catch(() => {});
 			pulse.site = null;
@@ -113,26 +216,65 @@
 			: null;
 	});
 
-	function initial(w: WindowInfo): string {
-		const s = w.web?.site ?? w.web?.pending_host ?? w.title;
-		return (s?.[0] ?? '?').toUpperCase();
+	function hostOf(url: string): string {
+		try {
+			return new URL(url).hostname.replace(/^www\./, '');
+		} catch {
+			return url;
+		}
 	}
-	/** A stable tint per site (the favicon is not read in W1). */
-	function tint(w: WindowInfo): string {
-		const s = w.web?.site ?? w.web?.pending_host ?? w.title ?? '';
+	function siteOf(row: Row): string {
+		const w = row.view?.web;
+		return w?.site ?? w?.pending_host ?? (row.record ? hostOf(row.record.url) : (row.view?.title ?? ''));
+	}
+	function initial(row: Row): string {
+		return (siteOf(row)[0] ?? '?').toUpperCase();
+	}
+	/** A stable tint per site (the favicon is not read yet). */
+	function tint(row: Row): string {
 		let h = 0;
-		for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
+		for (const c of siteOf(row)) h = (h * 31 + c.charCodeAt(0)) % 360;
 		return `hsl(${h} 55% 46%)`;
 	}
-	function label(w: WindowInfo): string {
-		return w.web?.title || w.web?.host || w.web?.pending_host || w.title;
+	function label(row: Row): string {
+		const w = row.view;
+		return (
+			w?.web?.title ||
+			row.record?.title ||
+			w?.web?.host ||
+			w?.web?.pending_host ||
+			(row.record ? hostOf(row.record.url) : w?.title) ||
+			''
+		);
 	}
+	function closedLabel(r: WebPageRecord): string {
+		return r.title || hostOf(r.url);
+	}
+	function ago(ms: number | null): string {
+		if (!ms) return '';
+		const m = Math.round((Date.now() - ms) / 60_000);
+		if (m < 1) return 'just now';
+		if (m < 60) return `${m} min ago`;
+		const h = Math.round(m / 60);
+		if (h < 24) return `${h} h ago`;
+		return new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short' });
+	}
+	const archiveHint = $derived(
+		!prefs || prefs.archive_after_hours === 0
+			? 'Open'
+			: prefs.archive_after_hours < 24
+				? `Open · archived after ${prefs.archive_after_hours} h`
+				: prefs.archive_after_hours === 24
+					? 'Open · archived after a day'
+					: `Open · archived after ${Math.round(prefs.archive_after_hours / 24)} days`
+	);
 
 	async function openField(edit: boolean) {
 		editing = edit && !!current;
 		text = editing ? (current?.web?.url ?? '') : '';
 		error = '';
 		typing = true;
+		showClosed = false;
 		if (focus) peekNow(true);
 		await tick();
 		field?.focus({ preventScroll: true });
@@ -148,17 +290,23 @@
 		sidebarLeave();
 	}
 
+	/** A page being opened (Enter twice, a double click): only one view. */
+	let opening = false;
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		const t = text.trim();
-		if (!t) return;
+		if (!t || opening) return;
+		opening = true;
 		const url = adresseWeb(t) ?? urlRecherche(engine, t);
 		try {
 			if (editing && current) {
 				await shell.pageLoad(current.id, url);
 				await shell.focus(current.id);
 			} else {
-				const id = await shell.pageOpen(url, hubId);
+				// Remembered first, so that its view carries its id.
+				const r = await core.webPageSave({ hub: hubId, url }).catch(() => null);
+				if (r) replace(r);
+				const id = await shell.pageOpen(url, hubId, r?.id);
 				lastPage[hubId] = id;
 				core.noteUse('hub', hubId).catch(() => {});
 			}
@@ -169,26 +317,103 @@
 			await refresh();
 		} catch (err) {
 			error = (err as Error).message;
+		} finally {
+			opening = false;
 		}
 	}
 
-	async function choose(w: WindowInfo) {
+	/** Opens a page that has no view (asleep after a restart, or reopened). */
+	async function wake(r: WebPageRecord) {
+		if (opening) return;
+		opening = true;
+		try {
+			// Woken elsewhere meanwhile (another mount): that view, not a second.
+			await refresh();
+			const there = views.find((w) => w.web?.page === r.id);
+			const id = there ? there.id : await shell.pageOpen(r.url, hubId, r.id);
+			if (there) await shell.focus(id).catch(() => {});
+			lastPage[hubId] = id;
+			save(r.id, { url: r.url }).catch(() => {});
+			await refresh();
+		} catch (err) {
+			error = (err as Error).message;
+		} finally {
+			opening = false;
+		}
+	}
+
+	async function choose(row: Row) {
 		typing = false;
-		lastPage[hubId] = w.id;
-		await shell.focus(w.id).catch(() => {});
+		if (!row.view) {
+			if (row.record) await wake(row.record);
+			return;
+		}
+		lastPage[hubId] = row.view.id;
+		await shell.focus(row.view.id).catch(() => {});
 		refresh();
 	}
 
-	async function close(w: WindowInfo) {
-		const i = pages.findIndex((p) => p.id === w.id);
-		const next = w.id === current?.id ? (pages[i + 1] ?? pages[i - 1]) : undefined;
-		await shell.close(w.id).catch(() => {});
-		if (next) await shell.focus(next.id).catch(() => {});
-		else if (w.id === current?.id) {
+	async function close(row: Row) {
+		const i = rows.findIndex((r) => r.key === row.key);
+		const isCurrent = !!row.view && row.view.id === current?.id;
+		const next = isCurrent ? (rows[i + 1] ?? rows[i - 1]) : undefined;
+		if (row.record) {
+			// Shown closed at once; the core is told by the shell when it
+			// closes the view (Ctrl+W too), or here for a page asleep.
+			changes++;
+			const r = { ...row.record, closed_ms: Date.now(), archived: false };
+			records = records.filter((x) => x.id !== r.id);
+			closed = [r, ...closed];
+		}
+		if (row.view) await shell.close(row.view.id).catch(() => {});
+		else if (row.record) {
+			await core.webPageClose(row.record.id).catch(() => {});
+			// Its sites lose their sign-ins, unless something else keeps them.
+			shell.webSweep().catch(() => {});
+		}
+		if (next) await choose(next);
+		else if (isCurrent) {
 			delete lastPage[hubId];
 			openField(false);
 		}
 		refresh();
+		setTimeout(loadRecords, 600);
+	}
+
+	/** Keep the page on screen in the hub (or stop keeping it). */
+	async function toggleKeep() {
+		const r = currentRow?.record;
+		if (!r) return;
+		try {
+			const url = current?.web?.url;
+			replace(await core.webPageSave({ id: r.id, url: url?.startsWith('https://') ? url : r.url, kept: !r.kept }));
+		} catch (err) {
+			error = (err as Error).message;
+		}
+	}
+
+	async function reopen(r: WebPageRecord) {
+		try {
+			const back = await core.webPageReopen(r.id);
+			changes++;
+			closed = closed.filter((x) => x.id !== r.id);
+			replace(back);
+			showClosed = false;
+			await wake(back);
+		} catch (err) {
+			error = (err as Error).message;
+		}
+	}
+
+	async function clearClosed() {
+		try {
+			await core.webPagesClearClosed(hubId);
+			changes++;
+			closed = [];
+			showClosed = false;
+		} catch (err) {
+			error = (err as Error).message;
+		}
 	}
 
 	function nav(action: 'back' | 'forward' | 'reload') {
@@ -280,6 +505,21 @@
 	}
 </script>
 
+{#snippet pageRow(row: Row, i: number)}
+	<div
+		class={['row', 'page', row.view && row.view.id === current?.id && 'current', !row.view && 'asleep', !row.record?.kept && 'open']}
+		style:animation-delay="{110 + 28 * Math.min(i, 10)}ms"
+	>
+		<button class="pick" onclick={() => choose(row)} title={row.view?.web?.url || row.view?.web?.pending_url || row.record?.url || ''}>
+			<span class="fav" style:background={tint(row)}>{initial(row)}</span>
+			<span class="name">{label(row)}</span>
+		</button>
+		<button class="x" title="Close" aria-label="Close {label(row)}" onclick={() => close(row)}>
+			<XIcon class="size-3" color={ink.muted} data-n="web-x-{row.key}" />
+		</button>
+	</div>
+{/snippet}
+
 <svelte:window onkeydown={keydown} />
 
 <div class={['web', focus && 'focus', peek && 'peek']}>
@@ -296,6 +536,18 @@
 				<RotateCwIcon class={['size-3.5', current?.web?.loading && 'spin']} color={current ? ink.muted : ink.faint} data-n="web-reload" />
 			</button>
 			<span class="grow"></span>
+			{#if currentRow?.record}
+				{@const isKept = currentRow.record.kept}
+				<button
+					class={['ic', isKept && 'on']}
+					title={isKept ? 'Kept in this hub: click to stop keeping it' : 'Keep this page in the hub, signed in'}
+					aria-label={isKept ? 'Stop keeping this page' : 'Keep this page'}
+					aria-pressed={isKept}
+					onclick={toggleKeep}
+				>
+					<PinIcon class="size-3.5" color={isKept ? ink.text : ink.muted} fill={isKept ? ink.text : 'none'} data-n="web-keep" />
+				</button>
+			{/if}
 			<button class="ic" title="Focus ({touche('web_sidebar') || 'Ctrl S'})" aria-label="Hide the sidebar" onclick={toggleFocus}>
 				<PanelLeftIcon class="size-3.5" color={ink.muted} data-n="web-panel" />
 			</button>
@@ -306,7 +558,7 @@
 				<GlobeIcon class="size-3.5" color={ink.faint} data-n="web-field" />
 				<!-- The placeholder is drawn by the page (Servo selects an input's own). -->
 				<span class="wrap">
-					<input bind:this={field} bind:value={text} aria-label="Address or search" autocomplete="off" spellcheck="false" onblur={() => !text.trim() && pages.length && closeField()} />
+					<input bind:this={field} bind:value={text} aria-label="Address or search" autocomplete="off" spellcheck="false" onblur={() => !text.trim() && rows.length && closeField()} />
 					{#if !text}<span class="placeholder" aria-hidden="true">Search or type an address</span>{/if}
 				</span>
 			</form>
@@ -318,20 +570,46 @@
 			</button>
 		{/if}
 
-		<div class="pages">
-			{#each pages as w, i (w.id)}
-				<div class={['row', 'page', w.id === current?.id && 'current']} style:animation-delay="{110 + 28 * Math.min(i, 10)}ms">
-					<button class="pick" onclick={() => choose(w)} title={w.web?.url || w.web?.pending_url || ''}>
-						<span class="fav" style:background={tint(w)}>{initial(w)}</span>
-						<span class="name">{label(w)}</span>
+		{#if showClosed}
+			<div class="closed-head">
+				<button class="ic" title="Back to the pages" aria-label="Back to the pages" onclick={() => (showClosed = false)}>
+					<ArrowLeftToLineIcon class="size-3.5" color={ink.muted} data-n="web-closed-back" />
+				</button>
+				<span class="section grow">Closed pages</span>
+				{#if closed.length}<button class="link" onclick={clearClosed}>Clear</button>{/if}
+			</div>
+			<div class="pages">
+				{#each closed as r, i (r.id)}
+					<button class="row page closed-row" style:animation-delay="{45 * Math.min(i, 10)}ms" title={r.url} onclick={() => reopen(r)}>
+						<span class="fav" style:background={tint({ key: r.id, record: r })}>{initial({ key: r.id, record: r })}</span>
+						<span class="text">
+							<span class="name">{closedLabel(r)}</span>
+							<span class="when">{r.archived ? 'Archived' : 'Closed'} {ago(r.closed_ms)}</span>
+						</span>
 					</button>
-					<button class="x" title="Close" aria-label="Close {label(w)}" onclick={() => close(w)}>
-						<XIcon class="size-3" color={ink.muted} data-n="web-x-{w.id}" />
-					</button>
-				</div>
-			{/each}
-		</div>
-		<p class="foot">Pages here belong to “{hubName}”. They are forgotten when closed.</p>
+				{:else}
+					<p class="hint">Pages you close, and open pages archived after a while, wait here.</p>
+				{/each}
+			</div>
+		{:else}
+			<div class="pages">
+				{#if kept.length}
+					<p class="section">Kept</p>
+					{#each kept as row, i (row.key)}
+						{@render pageRow(row, i)}
+					{/each}
+					{#if open.length}<p class="section">{archiveHint}</p>{/if}
+				{/if}
+				{#each open as row, i (row.key)}
+					{@render pageRow(row, kept.length + i)}
+				{/each}
+			</div>
+		{/if}
+		<button class={['row', 'foot', showClosed && 'current']} onclick={() => (showClosed = !showClosed)}>
+			<HistoryIcon class="size-3.5" color={ink.muted} data-n="web-closed" />
+			<span class="name grow">Closed pages</span>
+			{#if closed.length}<span class="count">{closed.length}</span>{/if}
+		</button>
 	</aside>
 
 	<div class="stage" bind:this={stage}>
@@ -572,11 +850,96 @@
 	.x:hover {
 		background: var(--hb-surface-hover);
 	}
-	.foot {
-		margin: auto 0 0;
-		padding: 0.5rem 0.625rem 0;
+	.row.foot {
+		flex: none;
+		margin-top: auto;
+		padding: 0 0.625rem;
+		border: 0;
+		background: none;
+		font: inherit;
+		font-size: var(--hb-text-sm);
+		text-align: left;
+		cursor: pointer;
+	}
+	.row.foot:hover,
+	.row.foot.current {
+		background: var(--hb-surface-hover);
+		color: var(--hb-text);
+	}
+	.count {
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
+	}
+	.section {
+		margin: 0.5rem 0 0.125rem;
+		padding: 0 0.625rem;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.closed-head {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		margin-top: 0.25rem;
+	}
+	.closed-head .section {
+		margin: 0;
+		padding: 0;
+		color: var(--hb-text-2);
+	}
+	.link {
+		border: 0;
+		background: none;
+		padding: 0.25rem 0.5rem;
+		border-radius: 0.375rem;
+		color: var(--hb-text-3);
+		font: inherit;
+		font-size: var(--hb-text-xs);
+		cursor: pointer;
+	}
+	.link:hover {
+		background: var(--hb-surface-hover);
+		color: var(--hb-text);
+	}
+	.hint {
+		margin: 0.5rem 0;
+		padding: 0 0.625rem;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.closed-row {
+		gap: 0.5rem;
+		padding: 0.3125rem 0.5rem;
+		border: 0;
+		background: none;
+		font: inherit;
+		font-size: var(--hb-text-sm);
+		text-align: left;
+		cursor: pointer;
+	}
+	.closed-row .text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.when {
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	/* An open page (archived after a while): its tile is drawn dotted. */
+	.row.page.open .fav {
+		outline: 1px dashed var(--hb-line-strong);
+		outline-offset: 2px;
+	}
+	/* Asleep (no view since a restart): it wakes when chosen. */
+	.row.page.asleep .name {
+		color: var(--hb-text-3);
+	}
+	.ic.on {
+		background: var(--hb-surface-strong);
 	}
 	.stage {
 		position: relative;

@@ -49,6 +49,10 @@ export interface WebPageInfo {
 	can_go_back: boolean;
 	can_go_forward: boolean;
 	loading: boolean;
+	/** Its id in the core's list of pages (`core.webPages`), if it has one. */
+	page?: string | null;
+	/** The sites its main frame has shown (sign-in hops included). */
+	sites?: string[];
 }
 
 /** Le cadre d'une app qui flotte : l'accueil y dessine la barre de titre
@@ -204,9 +208,20 @@ export const shell = {
 	/** Ferme la visite : le shell oublie ce que ses sites ont gardé. */
 	visitClose: () => call('visit_close'),
 	/** Opens a Web page (https only) in front, as a page of this hub's Web tab. */
-	pageOpen: async (url: string, hub?: string): Promise<number> =>
-		(await call('page_open', undefined, '?url=' + encodeURIComponent(url) + (hub ? '&hub=' + encodeURIComponent(hub) : '')))
-			.result.view,
+	pageOpen: async (url: string, hub?: string, page?: string): Promise<number> =>
+		(
+			await call(
+				'page_open',
+				undefined,
+				'?url=' +
+					encodeURIComponent(url) +
+					(hub ? '&hub=' + encodeURIComponent(hub) : '') +
+					(page ? '&page=' + encodeURIComponent(page) : '')
+			)
+		).result.view,
+	/** Forget the Web sites nothing keeps any more (after closing pages
+	 *  that had no view). */
+	webSweep: () => call('web_sweep'),
 	/** Loads another address in the Web page `id`. */
 	pageLoad: (id: number, url: string) => call('page_load', undefined, `?id=${id}&url=${encodeURIComponent(url)}`),
 	pageNav: (id: number, action: 'back' | 'forward' | 'reload') => call('page_nav', undefined, `?id=${id}&do=${action}`),

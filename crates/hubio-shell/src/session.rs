@@ -76,6 +76,11 @@ pub struct WebPage {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub loading: bool,
+    /// Its id in the core's list of pages (`web_pages`), if it has one.
+    pub page: Option<String>,
+    /// The sites (registrable domains) its main frame has shown, sign-in
+    /// hops included: the core keeps their cookies with the page.
+    pub sites: std::collections::BTreeSet<String>,
     /// The hosts contacted (pages and resources): forgotten on close.
     seen: std::collections::BTreeSet<String>,
 }
@@ -95,7 +100,7 @@ impl WebPage {
             "pending_url": self.pending, "pending_host": pending_host,
             "title": self.title.as_deref().map(plain),
             "can_go_back": self.can_go_back, "can_go_forward": self.can_go_forward,
-            "loading": self.loading,
+            "loading": self.loading, "page": self.page, "sites": self.sites,
         })
     }
 }
@@ -153,6 +158,8 @@ pub struct ContentBox {
 /// Ce que le moteur doit faire de ses WebViews.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ViewCommand {
+    /// Forget the Web sites nothing keeps any more (see `web_sweep`).
+    SweepSites,
     /// Créer la WebView de cette app (cachée tant qu'elle n'est pas au
     /// premier plan). Une app qui sait flotter a son propre tampon.
     Open(Box<AppView>),
@@ -291,6 +298,21 @@ pub fn sites_to_forget(stored: &[String], seen: &[String], kept: &[String]) -> V
         .collect()
 }
 
+/// The sites to forget when the shell starts, among those the engine kept
+/// from the last run (`stored`): every Web site (a name with a dot) that
+/// nothing keeps any more (Web apps, kept pages, open pages still signed
+/// in). Visits and pages closed since, or before a crash, leave nothing.
+pub fn sites_not_kept(stored: &[String], kept: &[String]) -> Vec<String> {
+    stored
+        .iter()
+        .filter(|name| {
+            let n = name.trim_end_matches('.').to_ascii_lowercase();
+            n.contains('.') && !keeps(&n, kept)
+        })
+        .cloned()
+        .collect()
+}
+
 /// La zone où l'accueil affiche les apps, en pixels CSS de sa page.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Viewport {
@@ -316,6 +338,9 @@ struct ViewsState {
     /// La dernière visite fermée et les hôtes qu'elle a contactés, le temps
     /// que le moteur les oublie.
     closed: Vec<(u64, std::collections::BTreeSet<String>)>,
+    /// The Web pages just closed and their id in the core's list, until
+    /// the engine tells the core (`take_closed_page`).
+    closed_pages: Vec<(u64, Option<String>)>,
     /// A part of the app zone where the home page is drawn over the app
     /// (the Web tab's sidebar, back over the page in focus mode), CSS
     /// pixels of the home page. Clicks there go to the home page.
@@ -675,6 +700,45 @@ impl Views {
     }
 
     /// La visite fermée `id` est oubliée : on ne garde pas sa trace.
+    /// The core id of the Web page `id` that was just closed, once: the
+    /// engine closes it in the core's list too (Ctrl+W, `window.close()`).
+    pub fn take_closed_page(&self, id: u64) -> Option<String> {
+        let mut s = self.state.lock().expect("verrou des vues");
+        let i = s.closed_pages.iter().position(|(v, _)| *v == id)?;
+        s.closed_pages.remove(i).1
+    }
+
+    /// Closes a view whose content process died. A Web page stays in the
+    /// core's list (asleep): only its view goes.
+    pub fn close_dead(&self, id: u64) -> bool {
+        let closed = self.close(id);
+        let mut s = self.state.lock().expect("verrou des vues");
+        for (v, page) in s.closed_pages.iter_mut() {
+            if *v == id {
+                *page = None;
+            }
+        }
+        closed
+    }
+
+    /// The hosts the open Web pages and the visit have contacted: a sweep
+    /// must not sign them out under the user.
+    pub fn live_seen(&self) -> Vec<String> {
+        self.read(|s| {
+            s.open
+                .iter()
+                .filter_map(|v| v.web.as_ref())
+                .flat_map(|p| p.seen.iter().chain(&p.sites).cloned())
+                .chain(s.visit.iter().flat_map(|v| v.seen.iter().cloned()))
+                .collect()
+        })
+    }
+
+    /// Asks the engine to forget the Web sites nothing keeps any more.
+    pub fn request_sweep(&self) {
+        self.change(|s| s.commands.push_back(ViewCommand::SweepSites));
+    }
+
     pub fn forgotten(&self, id: u64) {
         let mut s = self.state.lock().expect("verrou des vues");
         s.closed.retain(|(i, _)| *i != id);
@@ -869,6 +933,7 @@ impl Views {
             match view.web {
                 // A Web page: its box is forgotten, like a visit's.
                 Some(page) => {
+                    s.closed_pages.push((id, page.page.clone()));
                     s.closed.push((id, page.seen));
                     s.commands.push_back(ViewCommand::CloseVisit { id });
                 }
@@ -904,7 +969,7 @@ impl Views {
 
     /// Opens `url` (https on a domain name) as a Web page of `hub`'s Web
     /// tab, in front. `None` if the address cannot be opened.
-    pub fn open_page(&self, url: &str, hub: Option<&str>) -> Option<u64> {
+    pub fn open_page(&self, url: &str, hub: Option<&str>, page: Option<&str>) -> Option<u64> {
         let host = hubio_manifest::web::visit_host(url)?;
         Some(self.change(|s| {
             s.next_id += 1;
@@ -921,6 +986,7 @@ impl Views {
                 web: Some(WebPage {
                     pending: Some(url.to_owned()),
                     loading: true,
+                    page: page.map(str::to_owned),
                     ..WebPage::default()
                 }),
             };
@@ -979,6 +1045,13 @@ impl Views {
             .and_then(|v| v.web.as_mut())
         {
             f(page);
+            // Each address its main frame shows adds its site.
+            if let Some(site) = hubio_manifest::web::visit_host(&page.url)
+                .and_then(|h| hubio_manifest::web::site_of(&h))
+                && page.sites.len() < 32
+            {
+                page.sites.insert(site);
+            }
         }
     }
 
@@ -1637,15 +1710,37 @@ mod tests {
     }
 
     #[test]
+    fn at_start_only_sites_nothing_keeps_are_forgotten() {
+        let stored: Vec<String> = [
+            "mail.google.com",
+            "google.com",
+            "tracker.net",
+            "ui",
+            "www.youtube.com",
+        ]
+        .map(String::from)
+        .to_vec();
+        let kept = ["google.com".to_owned(), "youtube.com".to_owned()];
+        assert_eq!(sites_not_kept(&stored, &kept), ["tracker.net"]);
+        assert_eq!(sites_not_kept(&stored, &[]).len(), 4);
+    }
+
+    #[test]
     fn web_pages_of_a_hub_are_views_forgotten_on_close() {
         let views = Views::new();
-        assert_eq!(views.open_page("http://example.com/", Some("lisbon")), None);
-        assert_eq!(views.open_page("hubio://app/x/", Some("lisbon")), None);
+        assert_eq!(
+            views.open_page("http://example.com/", Some("lisbon"), None),
+            None
+        );
+        assert_eq!(
+            views.open_page("hubio://app/x/", Some("lisbon"), None),
+            None
+        );
         let a = views
-            .open_page("https://www.lisboacard.org/", Some("lisbon"))
+            .open_page("https://www.lisboacard.org/", Some("lisbon"), Some("p1"))
             .unwrap();
         let b = views
-            .open_page("https://www.carris.pt/", Some("lisbon"))
+            .open_page("https://www.carris.pt/", Some("lisbon"), None)
             .unwrap();
         assert_ne!(a, b);
         assert_eq!(views.focused(), Some(b));
@@ -1655,6 +1750,7 @@ mod tests {
         // Nothing is named before the page shows.
         assert_eq!(w[1]["web"]["host"], Value::Null);
         assert_eq!(w[1]["web"]["pending_host"], "www.lisboacard.org");
+        assert_eq!(w[1]["web"]["page"], "p1");
 
         views.update_page(a, |p| {
             p.url = "https://shop.lisboacard.org/".into();
