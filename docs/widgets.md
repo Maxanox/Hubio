@@ -188,3 +188,44 @@ Exemple : un vol dont la carte passe seule à « Boarding now ».
 {"title": "Flight", "view": {…}, "relevance": {"score": 0.9, "until": 1765900000000},
  "timeline": [{"at": 1765896400000, "view": {"type": "text", "text": "Boarding now", "size": 28, "weight": "bold"}}]}
 ```
+
+## Actions (W3)
+
+Un widget se touche. Trois gestes, tous joués au toucher de l'utilisateur,
+avec un verbe visible, jamais par l'app ni par un agent :
+
+- **Ouvrir sur une chose.** Une ligne (`items[].item`) ou une brique
+  (`item`) donne un repère de l'app (200 caractères) : l'app s'ouvre avec
+  `?item=<repère>` dans son adresse, que `widget.item()` du SDK rend. Le
+  repère n'est qu'un texte : il ne donne aucun droit. Depuis un hub, l'app
+  s'ouvre seule (pas encore dans l'onglet du hub).
+- **Une action de la carte.** `actions` (4 au plus) :
+  `{id, label, icon?, do, item?, key?, value?, by?, then?, confirm?}`.
+  - `do: "open"` ouvre l'app (sur `item` s'il y en a un).
+  - `do: "set"` écrit `value` (JSON, 1 Ko) sous `key` dans le stockage
+    clé-valeur de l'app ; `do: "add"` ajoute `by` (1 par défaut) au nombre
+    rangé sous `key`. Le cœur les joue sans l'app, avec ses droits à elle :
+    il faut `storage:kv:readwrite`, approuvé. L'app relit la valeur à son
+    prochain lancement et redonne sa carte.
+  - `then` : les champs d'une entrée de `timeline` que la carte montre
+    aussitôt après (« Logged », le nouveau compte).
+  - `confirm: true` : un second toucher dans les 4 s (« Confirm: Reset »).
+  - Une action qu'aucune brique ne nomme devient un bouton en bas du
+    widget ; une brique qui porte `action: "<id>"` la joue à sa place.
+    Une brique ne montre pas toujours le verbe : `set` et `add` lancés par
+    une brique demandent un second toucher qui le dit (« Tap again: +1
+    glass »). La racine ne porte pas d'action (elle ouvre l'app).
+  - `add` refuse une clé qui ne contient pas un nombre (rien n'est
+    écrasé) ; deux entiers donnent un entier.
+  - Une fois l'écriture faite, l'action réussit même si `then` ne peut pas
+    s'afficher (le cœur refuse d'ailleurs dès l'envoi un `then` qui
+    rendrait la carte trop grosse). `then` passe devant les entrées de
+    `timeline` déjà passées.
+  - Une app Web s'ouvre sans le repère.
+- Chaque action est notée dans le journal d'audit (`widget_action`).
+
+```json
+{"value": "3 glasses",
+ "actions": [{"id": "drink", "label": "+1 glass", "icon": "plus", "do": "add", "key": "glasses",
+              "then": {"value": "4 glasses"}}]}
+```

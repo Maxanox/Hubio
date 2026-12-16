@@ -200,6 +200,11 @@ export const widget = {
   clear() {
     return call("widget_clear", {});
   },
+  /** Le repère qu'une ligne ou une brique du widget a demandé d'ouvrir
+   *  (`item`), ou null : l'app s'ouvre alors dessus. */
+  item() {
+    return new URLSearchParams(location.search).get("item");
+  },
 };
 
 /** L'ancien nom de `widget`. */

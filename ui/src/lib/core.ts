@@ -810,6 +810,10 @@ export const core = {
     call<RecentUse[]>("recent_uses", limit ? { limit } : {}),
   /** L'arrangement de la page Home (`blocks` absent : celui par défaut). */
   getHomeLayout: () => call<HomeLayout>("get_home_layout"),
+  /** L'utilisateur touche une action d'un widget (W3) : `open` dit à
+   *  l'interface d'ouvrir l'app (sur `item`) ; sinon le cœur l'a jouée. */
+  widgetAction: (app: string, action: string) =>
+    call<{ open?: boolean; item?: string | null; done?: boolean }>("widget_action", { app, action }),
   /** Arrange le Home ; `null` revient à l'arrangement par défaut. */
   setHomeLayout: (blocks: HomeBlock[] | null) =>
     call<HomeLayout>("set_home_layout", blocks ? { blocks } : {}),

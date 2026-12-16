@@ -103,6 +103,7 @@ pub const UI_METHODS: &[&str] = &[
     "pulse_control",
     "set_pulse_settings",
     "get_home_layout",
+    "widget_action",
     "set_home_layout",
     "set_home_settings",
     "home_respond",
@@ -560,8 +561,24 @@ impl Bridge {
                 // cette ressource (une note du hub), seule.
                 let hub = query_param(query, "hub").filter(|h| !h.is_empty());
                 let open = query_param(query, "open").filter(|o| !o.is_empty());
+                // `item` : un repère de l'app (une ligne de son widget) ; elle
+                // le lit dans son adresse. Rien qu'un texte : aucun droit.
+                let item = query_param(query, "item").filter(|i| !i.is_empty());
+                if item
+                    .as_deref()
+                    .is_some_and(|i| i.chars().count() > 200 || i.chars().any(char::is_control))
+                {
+                    return BridgeResponse::error(400, "item: 1 to 200 characters");
+                }
                 match self.app_entry(&id, hub.as_deref(), open.as_deref()) {
-                    Ok((title, url, pip)) => {
+                    Ok((title, mut url, pip)) => {
+                        // Une app Web s'ouvre sur son site, sans le repère.
+                        if let Some(item) =
+                            item.as_ref().filter(|_| url.starts_with("hubio://app/"))
+                        {
+                            url.push(if url.contains('?') { '&' } else { '?' });
+                            url.push_str(&format!("item={}", percent_encode(item)));
+                        }
                         let view = views.open_with(
                             &id,
                             hub.as_deref(),
@@ -2140,6 +2157,21 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
             .find(|v| json!(v.id) == note["result"]["view"])
             .unwrap();
         assert_eq!(une.open.as_deref(), Some("~/Documents/Notes/L.md"));
+        // Un repère de widget (item) : dans l'adresse, seule ou dans un hub.
+        let r = ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes&item=task%2F42"));
+        let v = views
+            .list()
+            .into_iter()
+            .find(|v| json!(v.id) == r["result"]["view"])
+            .unwrap();
+        assert!(v.url.ends_with("index.html?item=task/42"), "{}", v.url);
+        let r = ok(accueil.handle("hubio://shell/launch?id=org.hubio.notes&hub=lisbonne&item=x"));
+        let v = views
+            .list()
+            .into_iter()
+            .find(|v| json!(v.id) == r["result"]["view"])
+            .unwrap();
+        assert!(v.url.ends_with("?hub=lisbonne&item=x"), "{}", v.url);
         // Une app sans table [hub] ne s'ouvre pas dans un hub ; open va avec hub.
         assert_eq!(
             accueil

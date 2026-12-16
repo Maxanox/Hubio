@@ -629,7 +629,15 @@
 				<section class={['bloc', w ? (enBriques(w.card) ? 'b-briques' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'epingle']}>
 					<div class="contenu" inert={edition}>
 						{#if w}
-							<Widget card={w.card} label={w.label} size={b.size} updated={w.updated_ms} onopen={() => goto(resolve('/app') + '?id=' + encodeURIComponent(w.app))} />
+							<Widget
+								card={w.card}
+								label={w.label}
+								size={b.size}
+								updated={w.updated_ms}
+								app={w.app}
+								onchange={() => void sonder()}
+								onopen={(item) => goto(resolve('/app') + '?id=' + encodeURIComponent(w.app) + (item ? '&item=' + encodeURIComponent(item) : ''))}
+							/>
 						{:else if b.kind === 'today'}{@render today()}
 						{:else if b.kind === 'pickup'}{@render pickup()}
 						{:else if b.kind === 'recent'}{@render recent()}
