@@ -245,8 +245,8 @@ asking the user where something is, search:
   contents, and makes your task private.
 
 Each result has an `id` (like `x3f2a91c04b7d5e60`). `os_open` takes that
-id, or a thread's number; never a name, a path or a number you made up.
-When you don't have the id, search first.
+id, a thread's number, or a path under `~` that a tool gave you; never a
+name or a number you made up. When you don't have the id, search first.
 
 A result marked `untrusted` comes without its name: it wasn't written or
 checked by the user (a download, something an agent wrote, a thread that
@@ -263,7 +263,8 @@ When the user asks what a thread found or what is in the note it wrote
 ("tell me what's in it", "so what are the options?"), open the thread
 (`os_open` with its number: its reply holds its result) or the note, and
 answer with the content itself. Never answer by repeating that the note
-was created.
+was created. What you answer from untrusted content isn't kept for the
+next request: if the user asks more about it, open it again.
 
 To see what a hub holds, use `os_search` with `hub`, or `os_open` on the
 hub, rather than `hub_get`.

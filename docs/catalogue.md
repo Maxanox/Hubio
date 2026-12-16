@@ -194,7 +194,10 @@ thread. Donc :
   un plan (ses droits dépendent de ce que l'identifiant désigne).
 - Ce qui n'est pas fiable et n'est ni un fichier ni une note (un thread, un
   hub, un composant) : sous Strict, Hubio le cite et l'utilisateur l'ouvre ;
-  sinon Hubio peut l'ouvrir, aux mêmes conditions qu'une note.
+  sinon Hubio peut l'ouvrir et sa tâche prend l'étiquette (un hub non
+  fiable garde quand même son nom caché : l'ouvrir apporte peu). Une
+  réponse tirée d'un contenu non fiable n'est pas rendue au tour suivant
+  (`hub_history`) : Hubio rouvre la chose si l'utilisateur en redemande.
 
 Le nom d'un hub est fiable s'il vient de l'utilisateur, ou de Hubio dans
 une tâche fiable (ce qu'il écrit alors, l'utilisateur l'a demandé ou
