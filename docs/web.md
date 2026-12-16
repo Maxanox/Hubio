@@ -97,6 +97,17 @@ depuis). Le bouton ✦ de la barre latérale lance un passage tout de suite
 (`web_pages_tidy`). Les titres viennent des sites : l'agent les traite comme
 des données, et il ne peut rien faire d'autre que nommer et grouper.
 
+Retenue (relecture de Fable) : un seul passage à la fois sur tous les hubs,
+12 au plus par hub et par jour ; après un Undo, Hubio laisse le hub 12 h
+(sauf ✦) ; un `web_pages_arrange` par passage, appliqué d'un bloc (un
+numéro faux ne change rien) et sans effet s'il ne change rien (ni Pulse ni
+Undo) ; une page partie ailleurs depuis `web_pages_get` garde son nom. Une
+page qui change de site ou de chemin perd le nom donné par Hubio (pas celui
+de l'utilisateur) ; un nouveau titre ne relance Hubio que si la page n'a
+pas de nom. Valider un renommage sans rien changer n'en fait pas un nom de
+l'utilisateur. L'adresse montrée à l'agent cache aussi les segments qui
+ressemblent à un jeton.
+
 Dans la barre latérale : les pages gardées, puis les groupes (le nom, « by
 Hubio », renommer, défaire le groupe), puis les pages ouvertes. Le crayon
 d'une page la renomme (vide : son titre revient, et Hubio peut la nommer

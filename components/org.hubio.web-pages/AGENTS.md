@@ -22,7 +22,8 @@ belong together, so that the sidebar reads at a glance.
      marketing ("GitHub · Change is constant. GitHub keeps you ahead."),
      a name of a few words saying what the page is for: often the subject
      and what the page shows ("Lisboa Card · prices", "Tram 28 · stops and
-     hours", "GitHub · home"). 48 characters at most. Keep the language of
+     hours", "GitHub · home"). 48 characters at most. A page with no
+     name whose title is longer than 40 characters always gets one. Keep the language of
      the page's title. Skip a page whose title already reads well, and
      every page `named_by: "user"`.
    - `groups`: ALL the groups you want (yours are replaced: to keep a group

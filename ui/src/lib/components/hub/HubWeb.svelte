@@ -436,11 +436,14 @@
 	/** What is being renamed: a page (`p:<id>`) or a group (`g:<id>`). */
 	let renaming = $state<string | null>(null);
 	let renameText = $state('');
+	/** The text the field opened with: left as is, nothing is saved. */
+	let renameInitial = '';
 	let renameField: HTMLInputElement | undefined = $state();
 	async function startRename(key: string, current: string) {
 		error = '';
 		renaming = key;
 		renameText = current;
+		renameInitial = current.trim();
 		await tick();
 		renameField?.focus({ preventScroll: true });
 		renameField?.select();
@@ -450,6 +453,8 @@
 		if (!key) return;
 		renaming = null;
 		const name = renameText.trim();
+		// Unchanged: Hubio's name stays Hubio's (not taken as the user's).
+		if (name === renameInitial) return;
 		try {
 			if (key.startsWith('p:')) {
 				replace(await core.webPageRename(key.slice(2), name));
