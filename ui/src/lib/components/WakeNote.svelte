@@ -4,6 +4,7 @@
 	// titre. Plusieurs : « 2 threads », et la liste au survol, chacun avec
 	// son état.
 	import type { Task } from '#lib';
+	import { threadTitle } from '#lib/thread-list.js';
 
 	let { threads, onopen }: { threads: Task[]; onopen: (id: number) => void } = $props();
 
@@ -42,7 +43,7 @@
 			{#each threads as t (t.id)}
 				<button class="ligne" onmousedown={(e) => e.preventDefault()} onclick={() => onopen(t.id)}>
 					<span class={['signe', t.state, t.suspended]} aria-hidden="true"></span>
-					<span class="nom">{t.description}</span>
+					<span class="nom">{threadTitle(t)}</span>
 					<span class="etat">{etat(t)}</span>
 				</button>
 			{/each}

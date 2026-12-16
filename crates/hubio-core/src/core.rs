@@ -62,6 +62,82 @@ pub enum TaskState {
     Failed,
 }
 
+/// Longest title of a thread, in characters.
+pub const TITLE_CHARS: usize = 60;
+/// Longest outcome line of a thread, in characters.
+pub const OUTCOME_CHARS: usize = 160;
+/// Words kept when a title is cut from the description.
+const TITLE_WORDS: usize = 6;
+
+/// The first line of a text that says something, without Markdown marks
+/// (headings, list bullets, emphasis), on one line and at most `max`
+/// characters (an ellipsis marks a cut).
+pub fn one_line(text: &str, max: usize) -> String {
+    let line = text
+        .lines()
+        .map(|l| {
+            l.trim()
+                .trim_start_matches(['#', '>', '-', '*', '+', ' '])
+                .replace("**", "")
+                .replace("__", "")
+                .replace('`', "")
+        })
+        .find(|l| l.chars().any(char::is_alphanumeric))
+        .unwrap_or_default();
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= max {
+        return line;
+    }
+    let cut: String = line.chars().take(max.saturating_sub(1)).collect();
+    let cut = match cut.rfind(' ') {
+        Some(i) if i > max / 2 => cut[..i].to_owned(),
+        _ => cut,
+    };
+    format!("{}…", cut.trim_end_matches([',', ';', ':', ' ']))
+}
+
+/// The line that says how a task ended: the first line of its summary
+/// that is not a heading (a summary often opens with « ## Done »), or the
+/// heading when nothing follows it.
+pub fn outcome_line(summary: &str) -> String {
+    let body: String = summary
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let line = one_line(&body, OUTCOME_CHARS);
+    if line.is_empty() { one_line(summary, OUTCOME_CHARS) } else { line }
+}
+
+/// A short title cut from a request, when the orchestrator gave none (older
+/// threads, direct requests): its first clause, at most a few words.
+pub fn short_title(description: &str) -> String {
+    let line = one_line(description, usize::MAX);
+    // The first clause: up to a sentence end, a colon or an opening bracket.
+    let end = line
+        .char_indices()
+        .find(|&(i, c)| {
+            (c == '(' && i > 0)
+                || (matches!(c, '.' | '!' | '?' | ':' | ';')
+                    && line[i + c.len_utf8()..].starts_with(' '))
+        })
+        .map_or(line.len(), |(i, _)| i);
+    let clause = line[..end].trim().trim_end_matches(['.', ',', ' ']);
+    if clause.is_empty() {
+        return one_line(description, TITLE_CHARS);
+    }
+    let words: Vec<&str> = clause.split_whitespace().collect();
+    if words.len() <= TITLE_WORDS {
+        return one_line(clause, TITLE_CHARS);
+    }
+    // Do not end on a small linking word (« pour », « and », « de »…).
+    let mut n = TITLE_WORDS;
+    while n > 3 && words[n - 1].chars().count() <= 3 {
+        n -= 1;
+    }
+    one_line(&format!("{}…", words[..n].join(" ")), TITLE_CHARS)
+}
+
 impl Task {
     /// L'heure du dernier événement de la tâche.
     pub(crate) fn last_ts_ms(&self) -> u64 {
@@ -93,6 +169,18 @@ pub struct Task {
     pub id: TaskId,
     /// Vide si le bloc qui la contenait a dépassé la durée de conservation.
     pub description: String,
+    /// A short title for thread lists (3 to 6 words): written by the
+    /// orchestrator in `task_delegate`, otherwise cut from the description.
+    /// The full request stays in `description`.
+    pub title: String,
+    /// One line on how the task ended: the start of its summary, or why it
+    /// failed. Shown under the title in thread lists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// The journal event that marked the thread as seen by the user
+    /// (`mark_thread_seen`): anything newer in the thread is unread.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<Seq>,
     /// Ancienne forme, gardée une version : `limits.actions`.
     pub budget: u32,
     /// Ancienne forme, gardée une version : actions consommées ou réservées.
@@ -142,7 +230,8 @@ pub struct Task {
     #[serde(skip)]
     pub(crate) paused: bool,
     /// Heure du dernier événement, pour compter la durée en état `running`.
-    #[serde(skip)]
+    /// Also shown as the thread's age in lists (`updated_ms`).
+    #[serde(rename = "updated_ms")]
     last_ts: u64,
     /// Autorisations « pour cette tâche » données par l'utilisateur.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -899,7 +988,10 @@ impl Core {
         // La durée compte le temps passé en état `running` depuis l'événement
         // précédent. Calculée sur les heures du journal : le rejeu redonne
         // le même total.
-        if let Some(task) = self.tasks.get_mut(&id) {
+        // Seeing a thread is not activity: its age and running time stay.
+        if let Some(task) = self.tasks.get_mut(&id)
+            && event.kind != "thread_seen"
+        {
             if task.state == TaskState::Running {
                 task.spent.wall_ms += event.ts_ms.saturating_sub(task.last_ts);
             }
@@ -938,11 +1030,20 @@ impl Core {
                         ..Budget::default()
                     },
                 };
+                let title = body
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .map(|t| one_line(t, TITLE_CHARS))
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| short_title(&description));
                 self.tasks.insert(
                     id,
                     Task {
                         id,
                         description,
+                        title,
+                        outcome: None,
+                        seen: None,
                         budget: limits.actions,
                         used: 0,
                         limits,
@@ -1156,8 +1257,28 @@ impl Core {
             }
             "suspended" => self.task_mut(id)?.paused = true,
             "resumed" => self.task_mut(id)?.paused = false,
-            "task_completed" => self.task_mut(id)?.state = TaskState::Done,
+            "task_completed" => {
+                let summary = self.journal.render(&body["summary"]);
+                let task = self.task_mut(id)?;
+                task.state = TaskState::Done;
+                task.outcome = summary
+                    .as_str()
+                    .map(outcome_line)
+                    .filter(|s| !s.is_empty());
+            }
+            // Seeing a thread is not activity: it moves neither `last` (hub
+            // lists sort on it) nor the age, so no `refresh` either.
+            "thread_seen" => {
+                self.task_mut(id)?.seen = Some(event.seq);
+                return Ok(());
+            }
             "task_cancelled" | "task_failed" => {
+                if let Some(reason) = body.get("reason").and_then(Value::as_str) {
+                    let line = one_line(reason, OUTCOME_CHARS);
+                    if !line.is_empty() {
+                        self.task_mut(id)?.outcome = Some(line);
+                    }
+                }
                 self.task_mut(id)?.state = if event.kind == "task_failed" {
                     TaskState::Failed
                 } else {
@@ -1454,6 +1575,16 @@ impl Core {
                     None,
                 )?;
                 Response::ok(self.task(id)?)
+            }
+            Request::MarkThreadSeen { thread } => {
+                let root = self.thread_root(thread)?;
+                // Nothing new since the last time: no event (opening a
+                // thread again and again does not grow the journal).
+                let newest = self.thread_turns(root).iter().map(|t| t.last).max();
+                if self.task(root)?.seen.is_none_or(|s| newest.is_some_and(|n| n > s)) {
+                    self.emit(root, "thread_seen", json!({}))?;
+                }
+                Response::ok(self.task(root)?)
             }
             Request::HubHistory { component, task } => {
                 let component = Self::caller(peer, component)?;
@@ -2573,6 +2704,31 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titles_and_outcome_lines() {
+        assert_eq!(short_title("Tell a joke"), "Tell a joke");
+        assert_eq!(
+            short_title("Write a revision sheet on the Riemann hypothesis, as a note"),
+            "Write a revision sheet…"
+        );
+        assert_eq!(
+            short_title("Recherche des vols pour Barcelone et enregistre les options."),
+            "Recherche des vols pour Barcelone…"
+        );
+        assert_eq!(
+            short_title("Planifie le voyage : activités, hébergement"),
+            "Planifie le voyage"
+        );
+        assert_eq!(one_line("\n# Done\nrest", 50), "Done");
+        assert_eq!(outcome_line("## Done\n\n**12 PDF** moved."), "12 PDF moved.");
+        assert_eq!(outcome_line("## Done"), "Done");
+        assert_eq!(short_title("Summarize https://example.com/x"), "Summarize https://example.com/x");
+        assert_eq!(short_title("(draft) Plan the week"), "(draft) Plan the week");
+        assert_eq!(one_line("- **12** files moved", 50), "12 files moved");
+        let long = one_line(&"word ".repeat(60), 20);
+        assert!(long.ends_with('…') && long.chars().count() <= 20, "{long}");
+    }
 
     fn core() -> Core {
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());

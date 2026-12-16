@@ -57,6 +57,7 @@ pub const UI_METHODS: &[&str] = &[
     "thread_activity",
     "list_tasks",
     "write_to_thread",
+    "mark_thread_seen",
     "task_events",
     "task_stream",
     "relabel_task",

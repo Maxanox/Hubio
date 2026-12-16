@@ -17,7 +17,7 @@
 	import { core, shell, type AppInfo, type ModalLayout, type OsItem, type RecentUse, type SearchHit } from '#lib';
 	import { hubs, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
-	import { session, enFile, type VueModal } from '#lib/session.svelte.js';
+	import { session, type VueModal } from '#lib/session.svelte.js';
 	import { lireCommande } from '#lib/commandes.js';
 	import { mentions, encoder, type Mentionnable } from '#lib/mentions.js';
 	import { autogrow } from '#lib/autogrow.js';
@@ -29,6 +29,7 @@
 	import HubIcon from '../hub/HubIcon.svelte';
 	import { fenetres } from '#lib/flottantes.svelte.js';
 	import ThreadDetail from '../home/ThreadDetail.svelte';
+	import ThreadList from '../threads/ThreadList.svelte';
 	import PastillesContexte, { type Pastille } from './PastillesContexte.svelte';
 	import { lireContexte, baliseContexte, extrait, type ContexteApp } from '#lib/contexte-app.js';
 	import TextQuoteIcon from '@lucide/svelte/icons/text-quote';
@@ -577,25 +578,9 @@
 
 	// ---- Threads -------------------------------------------------------------
 
-	const rang = (s: string) => (s === 'waiting' ? 0 : s === 'running' ? 1 : s === 'queued' ? 2 : 3);
-	function etat(t: (typeof session.threads)[number]): 'waiting' | 'running' | 'queued' | 'done' | 'other' {
-		if (t.state === 'suspended') return 'waiting';
-		if (t.state === 'running') return enFile(session.tasks, t) ? 'queued' : 'running';
-		if (t.state === 'done') return 'done';
-		return 'other';
-	}
-	const LIBELLE = { waiting: 'waiting for you', running: 'working', queued: 'queued', done: 'done', other: 'stopped' };
-	const listeThreads = $derived(
-		session.threads
-			.filter((t) => t.follows === undefined)
-			.map((t) => ({ t, e: etat(t) }))
-			.sort((a, b) => rang(a.e) - rang(b.e) || b.t.id - a.t.id)
-	);
+	// The list itself (groups, short titles, status lines): ../threads/ThreadList.
+	const listeThreads = $derived(session.threads.filter((t) => t.follows === undefined));
 	const hubIci = $derived(session.ici?.hub);
-	const threadsIci = $derived(hubIci ? listeThreads.filter((x) => x.t.hub === hubIci) : []);
-	const threadsAilleurs = $derived(
-		listeThreads.filter((x) => !hubIci || x.t.hub !== hubIci).filter((x, i) => x.e !== 'done' || i < 12).slice(0, 14)
-	);
 	const tacheOuverte = $derived(session.tasks.find((t) => t.id === thread));
 	const nomHub = (id?: string) => listeHubs.find((h) => h.id === id)?.name;
 
@@ -886,32 +871,16 @@
 					<span class="compte">{listeThreads.length}</span>
 				</header>
 				<div class="threads">
-					{#if threadsIci.length > 0}
-						<p class="groupe ici">Here · {session.ici?.nom}</p>
-						<div class="ici-boite">
-							{#each threadsIci as { t, e } (t.id)}
-								<button class="thread" onclick={() => (thread = t.id)}>
-									<span class={['point', e]}></span>
-									<span class="min-w-0">
-										<span class="t">{t.description}</span>
-										<span class="s">{session.nom(t.agent) ?? 'Agent'} · {LIBELLE[e]}</span>
-									</span>
-								</button>
-							{/each}
-						</div>
-					{/if}
-					{#if threadsAilleurs.length > 0}
-						{#if threadsIci.length > 0}<p class="groupe">Elsewhere</p>{/if}
-						{#each threadsAilleurs as { t, e } (t.id)}
-							<button class="thread" onclick={() => (thread = t.id)}>
-								<span class={['point', e]}></span>
-								<span class="min-w-0">
-									<span class="t">{t.description}</span>
-									<span class="s">{[session.nom(t.agent) ?? 'Agent', LIBELLE[e], nomHub(t.hub)].filter(Boolean).join(' · ')}</span>
-								</span>
-							</button>
-						{/each}
-					{/if}
+					<ThreadList
+						threads={listeThreads}
+						tasks={session.tasks}
+						pending={session.pending}
+						hubName={nomHub}
+						here={hubIci}
+						hereName={session.ici?.nom}
+						doneShown={8}
+						onopen={(id) => (thread = id)}
+					/>
 					{#if listeThreads.length === 0}
 						<p class="vide">No threads yet. Ask Hubio for something and its threads show up here.</p>
 					{/if}
@@ -1245,66 +1214,11 @@
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		padding: 0 0 0.75rem;
-	}
-	.threads .groupe {
-		padding: 0.75rem 1rem 0.375rem;
+		padding: 0 0.5rem 0.75rem;
 	}
 	.threads .vide {
-		padding: 0.75rem 1rem;
-	}
-	.ici-boite {
-		margin: 0 0.5rem;
-		padding: 0.125rem 0 0.375rem;
-		border-radius: 0.875rem;
-		border: 1px solid rgb(142 150 255 / 0.18);
-		background: rgb(142 150 255 / 0.07);
-	}
-	.thread {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.625rem;
-		width: 100%;
-		padding: 0.5rem 1rem;
-		text-align: left;
-		cursor: pointer;
-	}
-	.ici-boite .thread {
-		padding: 0.5rem 0.625rem;
-	}
-	.thread:hover {
-		background: var(--hb-surface);
-	}
-	.thread .t {
-		display: block;
+		padding: 0.75rem 0.5rem;
 		font-size: var(--hb-text-sm);
-		line-height: 1.35;
-		color: var(--hb-text);
-	}
-	.thread .s {
-		display: block;
-		margin-top: 0.125rem;
-		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
-	}
-	.point {
-		flex: none;
-		width: 0.5rem;
-		height: 0.5rem;
-		margin-top: 0.375rem;
-		border-radius: 50%;
-		background: var(--hb-text-3);
-	}
-	.point.running {
-		background: var(--hb-accent);
-		box-shadow: 0 0 0 3px var(--hb-accent-soft);
-	}
-	.point.waiting {
-		background: var(--hb-warn);
-		box-shadow: 0 0 0 3px var(--hb-warn-soft);
-	}
-	.point.queued {
-		background: transparent;
-		border: 1px solid var(--hb-text-3);
 	}
 </style>

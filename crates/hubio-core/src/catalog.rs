@@ -949,7 +949,10 @@ impl Core {
         let events = self.events.get(&task);
         (
             events.and_then(|e| e.first()).map_or(0, |e| e.ts_ms),
-            events.and_then(|e| e.last()).map_or(0, |e| e.ts_ms),
+            // Seeing a thread (`thread_seen`) is not activity.
+            events
+                .and_then(|e| e.iter().rev().find(|e| e.kind != "thread_seen"))
+                .map_or(0, |e| e.ts_ms),
         )
     }
 
