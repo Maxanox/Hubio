@@ -44,6 +44,9 @@ pub fn is_preview_tool(name: &str) -> bool {
     PREVIEW_TOOLS.contains(&name)
 }
 
+/// Toute la carte (vues comprises) : elle repart à chaque relevé du Home.
+const MAX_CARD: usize = 96 * 1024;
+
 /// Une ligne de la carte : « Quantum basics · 8/10 ».
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -153,6 +156,13 @@ impl PreviewCard {
             }
         }
         anyhow::ensure!(faults.is_empty(), "{}", faults.join("\n"));
+        let bytes = serde_json::to_vec(&c)
+            .map(|b| b.len())
+            .unwrap_or(usize::MAX);
+        anyhow::ensure!(
+            bytes <= MAX_CARD,
+            "the widget is {bytes} bytes, {MAX_CARD} at most: give fewer views or simpler bricks"
+        );
         anyhow::ensure!(
             c.value.is_some()
                 || c.caption.is_some()
@@ -169,10 +179,20 @@ impl Core {
     pub(crate) fn load_app_previews(&mut self, dir: &Path) {
         let path = dir.join(STATE_FILE);
         // Ce ne sont que des aperçus : illisibles, les apps les redonnent.
-        self.app_previews = std::fs::read_to_string(&path)
+        let mut previews: AppPreviews = std::fs::read_to_string(&path)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        // Relue comme à l'envoi : un fichier retouché ou d'une version
+        // d'avant ne passe pas outre la vérification des briques.
+        previews.0.retain(|_, p| {
+            serde_json::to_value(&p.card)
+                .ok()
+                .and_then(|v| PreviewCard::parse(&v).ok())
+                .map(|c| p.card = c)
+                .is_some()
+        });
+        self.app_previews = previews;
         self.app_previews_path = Some(path);
     }
 
@@ -282,11 +302,15 @@ impl Core {
     }
 
     /// L'app `app` publie-t-elle un widget (table `[widget]`) ?
+    /// Une app désactivée n'en montre pas.
     pub(crate) fn has_widget(&self, app: &str) -> bool {
-        app.parse::<ComponentId>()
-            .ok()
-            .and_then(|id| self.components.get(&id))
-            .is_some_and(|m| m.preview.is_some())
+        app.parse::<ComponentId>().ok().is_some_and(|id| {
+            self.is_enabled(&id)
+                && self
+                    .components
+                    .get(&id)
+                    .is_some_and(|m| m.preview.is_some())
+        })
     }
 
     /// L'app est supprimée : son aperçu aussi.

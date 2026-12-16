@@ -39,7 +39,8 @@ use crate::protocol::TaskId;
 
 const STATE_FILE: &str = "home.json";
 const MAX_BLOCKS: usize = 24;
-const MAX_KIND: usize = 64;
+/// Assez pour `widget:` suivi d'un identifiant d'app.
+const MAX_KIND: usize = 200;
 
 /// L'agent des passages de Hubio sur le Home.
 pub const HOME_AGENT: &str = "org.hubio.home";
@@ -687,8 +688,18 @@ impl Core {
     }
 
     /// Les blocs montrés : ceux enregistrés, sinon ceux par défaut.
+    /// Les blocs du Home. Le widget d'une app désactivée ou supprimée est
+    /// laissé de côté : ni montré aux agents, ni gardé au prochain rangement
+    /// (sinon un bloc épinglé qu'aucun agent ne peut nommer bloquerait tout).
     fn home_blocks(&self) -> Vec<HomeBlock> {
-        self.home.blocks.clone().unwrap_or_else(default_blocks)
+        let mut blocks = self.home.blocks.clone().unwrap_or_else(default_blocks);
+        if blocks.iter().any(|b| b.kind.starts_with(WIDGET_KIND)) {
+            let kinds = self.home_kinds();
+            blocks.retain(|b| {
+                !b.kind.starts_with(WIDGET_KIND) || kind_info(&kinds, &b.kind).is_some()
+            });
+        }
+        blocks
     }
 
     pub fn get_home_layout(&self) -> Value {

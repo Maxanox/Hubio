@@ -109,13 +109,25 @@ Un remplissage (`background`, `fill`, `color` d'une jauge) peut aussi être
 un dégradé : `{"linear": ["#3b1d6e", "#1b1440"], "angle": 160}`.
 
 **Bornes** : 250 briques, 10 niveaux, 40 enfants par pile, 300 caractères
-par texte, 48 Ko par vue.
+par texte, 48 Ko par vue, 96 Ko pour toute la carte. Un graphique garde
+ses nombres entre -1e12 et 1e12 (`min` < `max`), un tracé commence par `M`.
+Au plus 20 fautes sont rendues. Les cartes gardées sont revérifiées au
+démarrage du cœur, et le shell n'écrit dans un style qu'un jeton ou un
+`#hex`.
 
 **Contraste** : le cœur calcule le contraste de chaque texte et de chaque
-icône sur le fond qu'ils ont dessous (dégradés compris, chaque couleur
-compte). Il faut 4,5:1 pour un texte de moins de 17 px, 3:1 au-delà et pour
-une icône. Sans couleur, le texte est `text` ; sans fond, c'est celui du
-bloc (`panel`).
+icône sur le fond qu'ils ont dessous (dégradés compris : chaque couleur
+compte, et l'encre doit être plus claire que toutes ou plus sombre que
+toutes ; un fond translucide est posé sur chacune). L'opacité de la brique
+et de ses parents pâlit l'encre. Il faut 4,5:1, ou 3:1 pour un grand texte
+(24 px, ou 20 px en `semibold`/`bold`) et pour une icône. Sans couleur, le
+texte est `text` ; sans fond, c'est celui du bloc (`panel`). Limite : dans
+une pile `z`, un texte n'est vérifié que sur le fond de la pile, pas sur les
+formes posées dessous.
+
+Une vue manquante pour une taille prend `view`, sinon la vue de la taille la
+plus proche. Le widget d'une app désactivée ou supprimée disparaît du Home
+et des hubs.
 
 ### Exemple : un compte à rebours de déménagement (taille M)
 

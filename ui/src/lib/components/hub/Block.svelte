@@ -3,9 +3,9 @@
 	// membre, taille, voir docs/hubs.md) ; ce composant, du cadre de
 	// confiance, sait dessiner chaque sorte. Les accords qui touchent ce que
 	// le bloc montre y apparaissent sur place.
-	let numero = 0;
 	/** Sous Servo, de deux SVG identiques un seul s'affiche : un numéro par icône. */
-	export const n = () => ++numero;
+	import { n } from '#lib/svg-numero.js';
+	export { n };
 </script>
 
 <script lang="ts">
@@ -24,6 +24,7 @@
 	import AppIcon from '../home/AppIcon.svelte';
 	import AccordRow from './AccordRow.svelte';
 	import Widget from '../widget/Widget.svelte';
+	import { enBriques } from '../widget/widget.js';
 	import Reponse from '../Reponse.svelte';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FileIcon from '@lucide/svelte/icons/file';
@@ -225,7 +226,7 @@
 			{@const carte = apercu.card}
 			{@const liees = apercu.resources}
 			{#if carte || !liees}
-				<div class={['widget', carte?.view || carte?.views ? 'en-briques' : '']}>
+				<div class={['widget', enBriques(carte) ? 'en-briques' : '']}>
 					<Widget card={carte} label={apercu.label} size={tailleWidget} onopen={() => m && onopen(m)} />
 				</div>
 			{/if}

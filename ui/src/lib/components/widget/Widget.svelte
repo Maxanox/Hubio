@@ -7,7 +7,7 @@
 	// cœur : jamais de HTML ni de code.
 	import type { PreviewCard } from '#lib/hubs.js';
 	import Brick from './Brick.svelte';
-	import { seconde, vivant, type WidgetNode, type WidgetSize } from './widget.js';
+	import { seconde, vivant, vuePour, type WidgetSize } from './widget.js';
 
 	let {
 		card,
@@ -22,15 +22,18 @@
 		onopen: () => void;
 	} = $props();
 
-	const vue = $derived((card?.views?.[size] ?? card?.view) as WidgetNode | undefined);
+	const vue = $derived(vuePour(card, size));
 
 	// L'heure vivante (comptes à rebours, « il y a 5 min ») avance sans
 	// l'app : à la seconde pour un compte à rebours de moins d'une heure, à
 	// la minute sinon ; pas d'horloge sans heure dans l'arbre.
 	let now = $state(Date.now());
+	// Relu à chaque tic : sous l'heure, le compte à rebours passe à la
+	// seconde ; fini, il revient à la minute.
+	const rapide = $derived(vivant(vue) && seconde(vue, now));
 	$effect(() => {
 		if (!vivant(vue)) return;
-		const pas = seconde(vue, Date.now()) ? 1000 : 30000;
+		const pas = rapide ? 1000 : 30000;
 		const t = setInterval(() => (now = Date.now()), pas);
 		return () => clearInterval(t);
 	});

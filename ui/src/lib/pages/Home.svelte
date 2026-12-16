@@ -42,6 +42,7 @@
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import Toggle from '#lib/components/home/Toggle.svelte';
 	import Widget from '#lib/components/widget/Widget.svelte';
+	import { enBriques } from '#lib/components/widget/widget.js';
 
 	// Page de base : montée une fois par le layout et gardée en mémoire
 	// (#lib/pages/base.ts). Cachée, elle ne sonde rien.
@@ -625,7 +626,7 @@
 		<div class="blocs">
 			{#each blocs as b, i (b.kind)}
 				{@const w = widgetDe(b.kind)}
-				<section class={['bloc', w ? (w.card?.view || w.card?.views ? 'b-briques' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'epingle']}>
+				<section class={['bloc', w ? (enBriques(w.card) ? 'b-briques' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'epingle']}>
 					<div class="contenu" inert={edition}>
 						{#if w}
 							<Widget card={w.card} label={w.label} size={b.size} onopen={() => goto(resolve('/app') + '?id=' + encodeURIComponent(w.app))} />

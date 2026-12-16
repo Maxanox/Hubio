@@ -37,8 +37,11 @@ const JETONS: Record<string, string> = {
 };
 
 /** Une couleur pleine en CSS (un dégradé donne sa première couleur). */
+// Le cœur a vérifié les couleurs ; ici, seule une couleur connue va dans
+// un style (jeton ou #hex), jamais une chaîne quelconque.
+const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 export function couleur(p: unknown, defaut = JETONS.text): string {
-	if (typeof p === 'string') return JETONS[p] ?? p;
+	if (typeof p === 'string') return JETONS[p] ?? (HEX.test(p) ? p : defaut);
 	if (p && typeof p === 'object' && Array.isArray((p as { linear?: unknown }).linear))
 		return couleur((p as { linear: string[] }).linear[0], defaut);
 	return defaut;
@@ -49,7 +52,8 @@ export function remplissage(p: unknown): string | undefined {
 	if (p === undefined) return undefined;
 	if (p && typeof p === 'object' && Array.isArray((p as { linear?: unknown }).linear)) {
 		const g = p as { linear: string[]; angle?: number };
-		return `linear-gradient(${g.angle ?? 180}deg, ${g.linear.map((c) => couleur(c)).join(', ')})`;
+		const angle = Number.isFinite(g.angle) ? g.angle : 180;
+		return `linear-gradient(${angle}deg, ${g.linear.map((c) => couleur(c)).join(', ')})`;
 	}
 	return couleur(p);
 }
@@ -78,7 +82,10 @@ export function cadre(n: WidgetNode, defaut: { width?: string; height?: string }
 
 /** start/end en valeurs de flexbox. */
 export function flex(v: unknown): string {
-	return v === 'start' ? 'flex-start' : v === 'end' ? 'flex-end' : v === 'between' ? 'space-between' : String(v);
+	if (v === 'start') return 'flex-start';
+	if (v === 'end') return 'flex-end';
+	if (v === 'between') return 'space-between';
+	return v === 'center' || v === 'stretch' || v === 'baseline' ? v : 'flex-start';
 }
 
 export const GRAISSES: Record<string, number> = { regular: 400, medium: 500, semibold: 600, bold: 700 };
@@ -122,4 +129,21 @@ export function seconde(n: WidgetNode | undefined, now: number): boolean {
 export function vivant(n: WidgetNode | undefined): boolean {
 	if (!n) return false;
 	return n.type === 'time' || (n.children ?? []).some(vivant);
+}
+
+/** La vue à dessiner pour une taille : la sienne, sinon `view`, sinon la
+ *  plus proche des autres tailles. */
+export function vuePour(
+	card: { view?: WidgetNode; views?: Partial<Record<WidgetSize, WidgetNode>> } | null | undefined,
+	size: WidgetSize
+): WidgetNode | undefined {
+	if (!card) return undefined;
+	const v = card.views ?? {};
+	const ordre: WidgetSize[] = size === 'S' ? ['M', 'L'] : size === 'M' ? ['L', 'S'] : ['M', 'S'];
+	return v[size] ?? card.view ?? v[ordre[0]] ?? v[ordre[1]];
+}
+
+/** Le widget se dessine-t-il en briques (le bloc lui laisse alors tout le cadre) ? */
+export function enBriques(card: Parameters<typeof vuePour>[0]): boolean {
+	return vuePour(card, 'M') !== undefined;
 }

@@ -5,7 +5,7 @@
 	import Brick from './Brick.svelte';
 	import { ICONES } from './icons.js';
 	import { cadre, couleur, flex, GRAISSES, heure, remplissage, type WidgetNode } from './widget.js';
-	import { n as numero } from '../hub/Block.svelte';
+	import { n as numero } from '#lib/svg-numero.js';
 
 	let { node, now }: { node: WidgetNode; now: number } = $props();
 
@@ -32,9 +32,13 @@
 	}
 
 	// Un tracé : ses pas, du cadre 0..1 au viewBox 0..100.
+	// Le cœur a vérifié les pas ; on ne garde quand même que M L Q C Z et
+	// des nombres finis (une carte relue d'un vieux fichier, par exemple).
 	function trace(d: unknown): string {
-		return ((d as (string | number)[][]) ?? [])
-			.map(([c, ...p]) => c + (p as number[]).map((x) => (x * 100).toFixed(2)).join(' '))
+		if (!Array.isArray(d)) return '';
+		return d
+			.filter((s): s is unknown[] => Array.isArray(s) && ['M', 'L', 'Q', 'C', 'Z'].includes(s[0] as string))
+			.map(([c, ...p]) => c + p.map((x) => (Number.isFinite(x) ? ((x as number) * 100).toFixed(2) : '0')).join(' '))
 			.join(' ');
 	}
 
@@ -51,6 +55,7 @@
 		serie.map((v, i) => `${((i / Math.max(1, serie.length - 1)) * 100).toFixed(2)},${(100 - v * 100).toFixed(2)}`).join(' ')
 	);
 	const id = numero();
+	const chiffre = (v: number) => v.toLocaleString('en-GB', { maximumFractionDigits: 2 });
 </script>
 
 {#if node.type === 'stack'}
@@ -138,7 +143,7 @@
 			<div class="barres">
 				{#each serie as v, i (i)}
 					<div class="colonne" style="opacity: {typeof node.highlight === 'number' && node.highlight !== i ? 0.45 : 1}">
-						{#if node.values}<span class="valeur">{(node.data as number[])[i]}</span>{/if}
+						{#if node.values}<span class="valeur">{chiffre((node.data as number[])[i])}</span>{/if}
 						<div class="barre" style="height: {Math.max(2, v * 100).toFixed(1)}%; background: {remplissage(node.color) ?? c}"></div>
 					</div>
 				{/each}

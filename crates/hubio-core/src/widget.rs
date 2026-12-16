@@ -130,13 +130,23 @@ const COMMON: &[&str] = &[
 
 type Rgba = [f64; 4];
 
-/// Ce qu'on garde en descendant l'arbre : le chemin (pour les fautes), la
-/// profondeur, les fonds possibles sous la brique (un dégradé en donne
-/// plusieurs ; vide = inconnu, pas de vérification de contraste).
+/// Ce qu'on garde en descendant l'arbre : les fautes, le nombre de briques
+/// vues et l'opacité cumulée des parents (elle pâlit l'encre). Les fonds
+/// possibles sous une brique (un dégradé en donne plusieurs) descendent en
+/// paramètre. Limite connue : dans une pile `z`, un texte n'est vérifié que
+/// sur le fond de la pile, pas sur les formes posées dessous.
 struct Walk<'a> {
     faults: &'a mut Vec<String>,
     nodes: usize,
+    alpha: f64,
 }
+
+/// Au plus tant de fautes rendues : assez pour corriger, pas un roman.
+const MAX_FAULTS: usize = 20;
+/// Un nombre de graphique reste lisible (et JavaScript le calcule bien).
+const MAX_VALUE: f64 = 1e12;
+/// Une date au-delà, JavaScript ne la sait plus.
+const MAX_TIME: u64 = 8_640_000_000_000_000;
 
 /// Lit une vue. `Ok` : la vue normalisée ; `Err` : toutes les fautes
 /// trouvées (une par ligne).
@@ -149,6 +159,7 @@ pub fn parse_view(path: &str, v: &Value) -> Result<Value, Vec<String>> {
     let mut w = Walk {
         faults: &mut faults,
         nodes: 0,
+        alpha: 1.0,
     };
     let out = node(&mut w, path, v, 1, &[PANEL]);
     let nodes = w.nodes;
@@ -158,12 +169,28 @@ pub fn parse_view(path: &str, v: &Value) -> Result<Value, Vec<String>> {
     if faults.is_empty() {
         Ok(out)
     } else {
+        if faults.len() > MAX_FAULTS {
+            let more = faults.len() - MAX_FAULTS;
+            faults.truncate(MAX_FAULTS);
+            faults.push(format!("… and {more} more faults"));
+        }
         Err(faults)
     }
 }
 
 fn node(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -> Value {
     w.nodes += 1;
+    // Trop de briques : la faute est dite à la fin, inutile de tout lire.
+    if w.nodes > MAX_NODES {
+        return Value::Null;
+    }
+    let alpha = w.alpha;
+    let out = brick(w, path, v, depth, under);
+    w.alpha = alpha;
+    out
+}
+
+fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -> Value {
     let Some(obj) = v.as_object() else {
         w.faults
             .push(format!("{path}: a brick is an object with a \"type\""));
@@ -218,6 +245,9 @@ fn node(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -
     num(w, path, obj, &mut out, "padding", 0.0, 48.0);
     num(w, path, obj, &mut out, "grow", 0.0, 10.0);
     num(w, path, obj, &mut out, "opacity", 0.0, 1.0);
+    if let Some(o) = out.get("opacity").and_then(Value::as_f64) {
+        w.alpha *= o;
+    }
     for k in ["width", "height"] {
         match obj.get(k) {
             None => {}
@@ -267,7 +297,11 @@ fn node(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -
         && let Some((value, stops)) = fill(w, &format!("{path}.background"), bg)
     {
         out.insert("background".into(), value);
-        here = stops.iter().map(|s| over(*s, under)).collect();
+        // Chaque arrêt posé sur chaque fond d'en dessous.
+        here = stops
+            .iter()
+            .flat_map(|s| under.iter().map(move |u| over(*s, &[*u])))
+            .collect();
     }
 
     match kind {
@@ -317,15 +351,8 @@ fn node(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -
             word(w, path, obj, &mut out, "align", &["start", "center", "end"]);
             flag(w, path, obj, &mut out, "tabular");
             flag(w, path, obj, &mut out, "strike");
-            ink(
-                w,
-                path,
-                obj,
-                &mut out,
-                "color",
-                &here,
-                if size >= 17.0 { 3.0 } else { 4.5 },
-            );
+            let need = if large(size, &out) { 3.0 } else { 4.5 };
+            ink(w, path, obj, &mut out, "color", &here, need);
         }
         "icon" => {
             match obj.get("name").and_then(Value::as_str) {
@@ -437,6 +464,25 @@ fn node(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -
                     }
                 }
             }
+            if let (Some(lo), Some(hi)) = (
+                out.get("min").and_then(Value::as_f64),
+                out.get("max").and_then(Value::as_f64),
+            ) && lo >= hi
+            {
+                w.faults.push(format!("{path}.max: greater than min"));
+            }
+            for k in ["data", "min", "max"] {
+                let big = |x: &Value| x.as_f64().is_some_and(|f| f.abs() > MAX_VALUE);
+                let over = match out.get(k) {
+                    Some(Value::Array(a)) => a.iter().any(big),
+                    Some(x) => big(x),
+                    None => false,
+                };
+                if over {
+                    w.faults
+                        .push(format!("{path}.{k}: numbers from -1e12 to 1e12"));
+                }
+            }
             flag(w, path, obj, &mut out, "values");
         }
         "dots" => {
@@ -465,10 +511,10 @@ fn node(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -
         }
         "time" => {
             match obj.get("at").and_then(Value::as_u64) {
-                Some(at) => {
+                Some(at) if at <= MAX_TIME => {
                     out.insert("at".into(), Value::from(at));
                 }
-                None => w.faults.push(format!(
+                _ => w.faults.push(format!(
                     "{path}.at: required, a time in milliseconds since 1970"
                 )),
             }
@@ -482,15 +528,8 @@ fn node(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) -
             );
             let size = text_style(w, path, obj, &mut out);
             flag(w, path, obj, &mut out, "tabular");
-            ink(
-                w,
-                path,
-                obj,
-                &mut out,
-                "color",
-                &here,
-                if size >= 17.0 { 3.0 } else { 4.5 },
-            );
+            let need = if large(size, &out) { 3.0 } else { 4.5 };
+            ink(w, path, obj, &mut out, "color", &here, need);
         }
         _ => unreachable!(),
     }
@@ -520,6 +559,15 @@ fn children(
             "{path}.children: a list of {MAX_CHILDREN} bricks at most"
         )),
     }
+}
+
+/// Grand texte au sens du WCAG : 24 px, ou 20 px en gras.
+fn large(size: f64, out: &Map<String, Value>) -> bool {
+    let bold = matches!(
+        out.get("weight").and_then(Value::as_str),
+        Some("semibold" | "bold")
+    );
+    size >= 24.0 || (bold && size >= 20.0)
 }
 
 /// Taille et graisse d'un texte ; rend la taille (pour le contraste).
@@ -686,6 +734,16 @@ fn steps(w: &mut Walk<'_>, path: &str, obj: &Map<String, Value>, out: &mut Map<S
         w.faults.push(format!("{path}.d: 1 to {MAX_STEPS} steps"));
         return;
     }
+    if a[0]
+        .as_array()
+        .and_then(|s| s.first())
+        .and_then(Value::as_str)
+        != Some("M")
+    {
+        w.faults
+            .push(format!("{path}.d[0]: a path starts with [\"M\", x, y]"));
+        return;
+    }
     let mut kept = Vec::new();
     for (i, s) in a.iter().enumerate() {
         let step = s.as_array().and_then(|s| {
@@ -804,7 +862,7 @@ fn ink(
     under: &[Rgba],
     need: f64,
 ) {
-    let (value, c) = match obj.get(k) {
+    let (value, mut c) = match obj.get(k) {
         None => (None, TOKENS[0].1),
         Some(x) => match color(w, &format!("{path}.{k}"), x) {
             Some((v, c)) => (Some(v), c),
@@ -813,6 +871,21 @@ fn ink(
     };
     if let Some(v) = value {
         out.insert(k.into(), v);
+    }
+    // L'opacité de la brique et de ses parents pâlit l'encre.
+    c[3] *= w.alpha;
+    // Sur un dégradé, les couleurs du milieu comptent aussi : l'encre doit
+    // être plus claire que tous les arrêts, ou plus sombre que tous.
+    if under.len() > 1 {
+        let gap = |bg: &Rgba| luminance(rgb(over(c, &[*bg]))) - luminance(rgb(*bg));
+        let lighter = under.iter().any(|bg| gap(bg) > 1e-3);
+        let darker = under.iter().any(|bg| gap(bg) < -1e-3);
+        if lighter && darker {
+            w.faults.push(format!(
+                "{path}.{k}: on this gradient the {k} is lighter than one end and darker than the other, so it disappears in the middle (choose a {k} lighter or darker than every color)"
+            ));
+            return;
+        }
     }
     for bg in under {
         let ratio = contrast(rgb(over(c, &[*bg])), rgb(*bg));
@@ -982,6 +1055,28 @@ mod tests {
                 .join("")
                 .contains("0 to 1")
         );
+        let f = faults(json!({"type": "chart", "data": [1e300], "min": 5, "max": 1}));
+        assert!(f.join("").contains("greater than min"), "{f:?}");
+        assert!(f.join("").contains("1e12"), "{f:?}");
+        assert!(
+            faults(json!({"type": "path", "d": [["L", 0, 1]]}))
+                .join("")
+                .contains("starts with")
+        );
+        assert!(
+            faults(json!({"type": "time", "at": u64::MAX}))
+                .join("")
+                .contains(".at")
+        );
+        // Beaucoup de fautes : bornées.
+        let bad: Vec<Value> = (0..40)
+            .map(|_| json!({"type": "icon", "name": "nope"}))
+            .collect();
+        let f = faults(json!({"type": "stack", "children": bad}));
+        assert!(
+            f.len() <= MAX_FAULTS + 1 && f.last().unwrap().contains("more"),
+            "{f:?}"
+        );
     }
 
     #[test]
@@ -999,6 +1094,26 @@ mod tests {
                                "children": [{"type": "text", "text": "x", "color": "white"}]}),
         );
         assert!(f[0].contains("contrast"), "{f:?}");
+        // Gris moyen sur noir → blanc : assez sur chaque bout, perdu au milieu.
+        let f = faults(
+            json!({"type": "stack", "background": {"linear": ["#000000", "#ffffff"]},
+                               "children": [{"type": "text", "text": "x", "color": "#767676"}]}),
+        );
+        assert!(f[0].contains("middle"), "{f:?}");
+        // Un fond translucide sur un dégradé : chaque arrêt compte encore.
+        let f = faults(
+            json!({"type": "stack", "background": {"linear": ["#000000", "#ffffff"]},
+                   "children": [{"type": "stack", "background": "clear",
+                                 "children": [{"type": "text", "text": "x", "color": "white"}]}]}),
+        );
+        assert!(f[0].contains("contrast"), "{f:?}");
+        // L'opacité pâlit l'encre.
+        let f = faults(json!({"type": "stack", "opacity": 0.1,
+                              "children": [{"type": "text", "text": "x"}]}));
+        assert!(f[0].contains("contrast"), "{f:?}");
+        // Grand texte : 24 px, ou 20 px en gras.
+        assert!(large(24.0, &Map::new()));
+        assert!(!large(20.0, &Map::new()));
     }
 
     #[test]
