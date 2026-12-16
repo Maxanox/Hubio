@@ -1,4 +1,4 @@
-// Docs (l'ancienne app Notes) : la logique de l'app. Tout accès aux
+// Docs (l'ancienne app Docs) : la logique de l'app. Tout accès aux
 // documents passe par hubio.call (hubio.js), donc par le cœur, qui vérifie
 // les droits de l'app.
 //
@@ -12,35 +12,35 @@
 // Markdown d'un coup, comme avant (fs_save).
 "use strict";
 
-const DOSSIER = "~/Documents/Notes";
+const DOSSIER = "~/Documents/Docs";
 const RAFRAICHIR_MS = 3000;
 
-// Ouverte seule (galerie des apps) : toutes les notes de ~/Documents/Notes,
-// rangées par hub. Il n'y a pas de notes de hub : un hub étiquette des notes
-// de ce dossier (une note peut être dans plusieurs hubs).
+// Ouverte seule (galerie des apps) : tous les docs de ~/Documents/Docs,
+// rangées par hub. Il n'y a pas de docs de hub : un hub étiquette des docs
+// de ce dossier (un doc peut être dans plusieurs hubs).
 // Ouverte comme vue d'un hub (?hub=…, table [hub] du hubio.toml) : les seules
-// notes qui portent l'étiquette du hub, que le cœur limite de toute façon ;
-// une note créée ici reçoit l'étiquette. ?open=<chemin> : cette note seule, sans la liste
-// (l'onglet du hub porte le nom de la note).
+// docs qui portent l'étiquette du hub, que le cœur limite de toute façon ;
+// un doc créé ici reçoit l'étiquette. ?open=<chemin> : ce doc seule, sans la liste
+// (l'onglet du hub porte le nom du doc).
 const adresse = new URLSearchParams(location.search);
 const HUB = adresse.get("hub");
 const SEULE = HUB ? adresse.get("open") : null;
 
 const $ = (id) => document.getElementById(id);
 const ui = {
-  liste: $("liste"), filtre: $("filtre"), pied: $("pied"), vide: $("vide"), note: $("note"),
+  liste: $("liste"), filtre: $("filtre"), pied: $("pied"), vide: $("vide"), doc: $("doc"),
   titre: $("titre"), chemin: $("chemin"), etat: $("etat"), apercu: $("apercu"),
   editeur: $("editeur"), basculer: $("basculer"), enregistrer: $("enregistrer"),
   corbeille: $("corbeille"), retirer: $("retirer"), message: $("message"), lieu: $("lieu"),
   histoire: $("histoire"),
 };
 
-/** Les notes connues : chemin (~/…) → { path, name, size, content, title, excerpt }. */
-const notes = new Map();
-/** Notes apparues pendant que l'app était ouverte (écrites par un agent…). */
+/** Les docs connus : chemin (~/…) → { path, name, size, content, title, excerpt }. */
+const docs = new Map();
+/** Docs apparues pendant que l'app était ouverte (écrites par un agent…). */
 const nouvelles = new Set();
 const etat = {
-  courante: null, // chemin de la note ouverte, ou null pour une note pas encore enregistrée
+  courante: null, // chemin du doc ouvert, ou null pour un doc pas encore enregistrée
   ouverte: false,
   edition: false,
   brouillon: "", // texte de l'éditeur
@@ -64,10 +64,10 @@ const etat = {
 /** Pendant qu'on redessine : un champ retiré du document ne s'enregistre pas. */
 let redessin = false;
 
-/** Réglages gardés par le cœur (hubio.storage) : la dernière note ouverte
+/** Réglages gardés par le cœur (hubio.storage) : le dernier doc ouvert
  *  (par hub, ou « all » ouverte seule) et les sections repliées. */
 const REGLAGES = {
-  derniere: `last-note/${HUB || "all"}`,
+  derniere: `last-doc/${HUB || "all"}`,
   repliees: "collapsed-groups",
   vu: (path) => `seen-rev/${path}`,
 };
@@ -75,7 +75,7 @@ const REGLAGES = {
 let repliees = new Set();
 const garder = (cle, valeur) => hubio.storage.set(cle, valeur).catch(() => {});
 
-/** Ouverte seule : les hubs dont une note porte l'étiquette. */
+/** Ouverte seule : les hubs dont un doc porte l'étiquette. */
 const hubsDe = (path) => etat.hubs.filter((h) => h.members.some((m) => m.target === path));
 
 // ---- Petits outils -------------------------------------------------------------
@@ -91,22 +91,22 @@ function message(texte, erreur = false) {
 const sansAccents = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const chemin = (nom) => `${DOSSIER}/${nom}`;
 const nomDe = (path) => path.slice(path.lastIndexOf("/") + 1);
-const estNote = (e) => e.kind === "fichier" && /\.(md|markdown|txt)$/i.test(e.name);
+const estDoc = (e) => e.kind === "fichier" && /\.(md|markdown|txt)$/i.test(e.name);
 
 /** Des chemins libres, tirés du titre : « Groceries.md », « Groceries (2).md »… */
 function* cheminsLibres(titre) {
   const base =
     titre.replace(/[\/\\:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) ||
-    "Note";
+    "Untitled";
   for (let n = 1; n < 50; n++) {
     const path = chemin(n === 1 ? `${base}.md` : `${base} (${n}).md`);
-    if (!notes.has(path)) yield path;
+    if (!docs.has(path)) yield path;
   }
 }
 
 // ---- Lecture du dossier ----------------------------------------------------------
 
-function noteDe(path, size, content) {
+function docDe(path, size, content) {
   return {
     path,
     name: nomDe(path),
@@ -117,23 +117,23 @@ function noteDe(path, size, content) {
   };
 }
 
-async function lireNote(path, size) {
+async function lireDoc(path, size) {
   const { content } = await hubio.readText(path);
-  const note = noteDe(path, size, content);
-  notes.set(path, note);
-  return note;
+  const doc = docDe(path, size, content);
+  docs.set(path, doc);
+  return doc;
 }
 
-/** Les notes à montrer : { path, size }. Seule, celles du dossier ; dans
- *  un hub, celles du hub (une note disparue du disque est sautée). */
+/** Les docs à montrer : { path, size }. Seule, celles du dossier ; dans
+ *  un hub, celles du hub (un doc disparue du disque est sautée). */
 async function entreesVisibles() {
   if (HUB) {
     etat.hub = await hubio.hub();
     const sorties = [];
     for (const m of etat.hub.members) {
-      if (m.kind !== "note") continue;
+      if (m.kind !== "doc") continue;
       if (SEULE && m.target !== SEULE) continue;
-      // Une note que l'app ne peut pas lire (hors de ses droits) est sautée,
+      // Un doc que l'app ne peut pas lire (hors de ses droits) est sautée,
       // sans casser la liste.
       try {
         const st = await hubio.call("fs_stat", { path: m.target });
@@ -144,7 +144,7 @@ async function entreesVisibles() {
     }
     return sorties;
   }
-  // Le hub de chaque note ; sans lui, la liste reste à plat.
+  // Le hub de chaque doc ; sans lui, la liste reste à plat.
   try {
     etat.hubs = (await hubio.hubs()) || [];
   } catch (e) {
@@ -152,7 +152,7 @@ async function entreesVisibles() {
     etat.hubs = [];
   }
   try {
-    const entrees = (await hubio.call("fs_list", { dir: DOSSIER })).entries.filter(estNote);
+    const entrees = (await hubio.call("fs_list", { dir: DOSSIER })).entries.filter(estDoc);
     etat.dossierAbsent = false;
     return entrees.map((e) => ({ path: chemin(e.name), size: e.size }));
   } catch (e) {
@@ -165,7 +165,7 @@ async function entreesVisibles() {
   }
 }
 
-/** Relit les notes ; ne relit que celles dont la taille a changé. */
+/** Relit les docs ; ne relit que celles dont la taille a changé. */
 async function rafraichir() {
   const avant = JSON.stringify(etat.hubs);
   const entrees = await entreesVisibles();
@@ -173,44 +173,44 @@ async function rafraichir() {
   const vus = new Set();
   for (const e of entrees) {
     vus.add(e.path);
-    const connue = notes.get(e.path);
+    const connue = docs.get(e.path);
     if (connue && connue.size === e.size) continue;
-    await lireNote(e.path, e.size);
+    await lireDoc(e.path, e.size);
     change = true;
     if (!connue && !etat.premierChargement && !SEULE) {
       nouvelles.add(e.path);
-      message(`New doc: ${notes.get(e.path).title}`);
+      message(`New doc: ${docs.get(e.path).title}`);
     }
-    if (connue && e.path === etat.courante) noteChangeeAilleurs();
+    if (connue && e.path === etat.courante) docChangeeAilleurs();
   }
-  for (const path of [...notes.keys()]) {
+  for (const path of [...docs.keys()]) {
     if (!vus.has(path)) {
-      notes.delete(path);
+      docs.delete(path);
       change = true;
       if (path === etat.courante && !etat.modifiee) fermer();
     }
   }
   const premier = etat.premierChargement;
   etat.premierChargement = false;
-  if (premier && SEULE && notes.has(SEULE)) await ouvrir(SEULE);
+  if (premier && SEULE && docs.has(SEULE)) await ouvrir(SEULE);
   else if (premier && SEULE) {
     ui.vide.querySelector("h2").textContent = "This doc is gone";
-    afficherNote();
+    afficherDoc();
   } else if (premier && !etat.ouverte) {
     // On reprend là où on en était.
     const derniere = await hubio.storage.get(REGLAGES.derniere);
-    if (derniere && notes.has(derniere)) await ouvrir(derniere);
+    if (derniere && docs.has(derniere)) await ouvrir(derniere);
   }
   if (change || premier) afficherListe();
 }
 
-/** La note ouverte a été modifiée par un autre programme (un agent…). */
-async function noteChangeeAilleurs() {
+/** Le doc ouvert a été modifiée par un autre programme (un agent…). */
+async function docChangeeAilleurs() {
   if (etat.modifiee) {
     message("This doc changed elsewhere; saving will replace it.", true);
     return;
   }
-  etat.brouillon = notes.get(etat.courante).content;
+  etat.brouillon = docs.get(etat.courante).content;
   await chargerBlocs();
   // Un bloc en cours d'édition reste tel quel : son enregistrement dira
   // s'il a changé entre-temps.
@@ -220,7 +220,7 @@ async function noteChangeeAilleurs() {
     chargerHistoire(true);
     return;
   }
-  afficherNote();
+  afficherDoc();
 }
 
 // ---- Blocs ------------------------------------------------------------------------
@@ -625,7 +625,7 @@ function changerTableau(b, t, changer, suite = null) {
   etat.cellule = suite;
   const md = tableau.ecrire(neuf);
   if (md === tableau.ecrire(t)) {
-    afficherNote();
+    afficherDoc();
     return;
   }
   sauverBloc(b, md);
@@ -728,7 +728,7 @@ function editeurCase(td, b, t, r, c) {
     fini = true;
     if (!garder) {
       etat.cellule = null;
-      afficherNote();
+      afficherDoc();
       return;
     }
     changerTableau(b, t, (x) => {
@@ -920,7 +920,7 @@ function editeurBloc(texte, valider) {
     else {
       etat.blocEdite = null;
       etat.texteBloc = null;
-      afficherNote();
+      afficherDoc();
     }
   };
   champ.addEventListener("input", ajuster);
@@ -957,7 +957,7 @@ function editerBloc(id) {
   if (sel && !sel.isCollapsed && String(sel).trim()) return;
   etat.blocEdite = id;
   etat.texteBloc = null;
-  afficherNote();
+  afficherDoc();
 }
 
 /** Enregistre le texte d'un bloc (vide : le bloc part). */
@@ -967,7 +967,7 @@ function sauverBloc(b, texte) {
     if (etat.blocEdite === b.id) {
       etat.blocEdite = null;
       etat.texteBloc = null;
-      afficherNote();
+      afficherDoc();
     }
     return;
   }
@@ -1019,7 +1019,7 @@ async function rechargerCourante() {
   if (!path) return;
   try {
     const { content, size } = await hubio.readText(path);
-    notes.set(path, noteDe(path, size, content));
+    docs.set(path, docDe(path, size, content));
     if (path === etat.courante && !etat.modifiee) etat.brouillon = content;
   } catch (e) {
     console.log(`Docs: ${path} unreadable (${e.message})`);
@@ -1030,7 +1030,7 @@ async function rechargerCourante() {
   if (etat.blocEdite && !etat.texteBloc && !etat.blocs.some((b) => b.id === etat.blocEdite) && etat.blocEdite !== "+") {
     etat.blocEdite = null;
   }
-  afficherNote();
+  afficherDoc();
 }
 
 /** L'utilisateur a vu ce que les agents ont écrit. */
@@ -1040,7 +1040,7 @@ function marquerVu() {
   etat.retires = [];
   etat.change = -1;
   garder(REGLAGES.vu(etat.courante), etat.rev);
-  afficherNote();
+  afficherDoc();
 }
 
 /** Le document, bloc par bloc, dans l'aperçu. */
@@ -1092,7 +1092,7 @@ function dessinerBlocs() {
         if (!texte.trim()) {
           etat.blocEdite = null;
           etat.texteBloc = null;
-          afficherNote();
+          afficherDoc();
           return;
         }
         enregistrerBlocs([{ op: "insert", at: "end", markdown: texte }], "+", texte);
@@ -1119,7 +1119,7 @@ function dessinerBlocs() {
 
 // ---- Affichage -------------------------------------------------------------------
 
-/** Le bouton d'une note dans la liste. */
+/** Le bouton d'un doc dans la liste. */
 function elementDe(n) {
   const b = document.createElement("button");
   b.className = "element" + (n.path === etat.courante ? " actif" : "");
@@ -1142,24 +1142,24 @@ function elementDe(n) {
 
 function afficherListe() {
   const filtre = sansAccents(ui.filtre.value.trim());
-  const toutes = [...notes.values()].sort((a, b) => a.title.localeCompare(b.title, "en"));
+  const toutes = [...docs.values()].sort((a, b) => a.title.localeCompare(b.title, "en"));
   const visibles = filtre
     ? toutes.filter((n) => sansAccents(`${n.title} ${n.content}`).includes(filtre))
     : toutes;
   ui.liste.textContent = "";
-  // Ouverte seule : une section par hub (dans l'ordre des hubs ; une note à
-  // plusieurs étiquettes est dans chacune), puis les notes sans étiquette.
+  // Ouverte seule : une section par hub (dans l'ordre des hubs ; un doc à
+  // plusieurs étiquettes est dans chacune), puis les docs sans étiquette.
   // Dans un hub, une seule liste.
   const groupes = [];
   if (!HUB && etat.hubs.some((h) => visibles.some((n) => hubsDe(n.path).includes(h)))) {
     for (const h of etat.hubs) {
       const siennes = visibles.filter((n) => hubsDe(n.path).includes(h));
-      if (siennes.length) groupes.push({ id: h.id, titre: h.name, notes: siennes });
+      if (siennes.length) groupes.push({ id: h.id, titre: h.name, docs: siennes });
     }
     const sans = visibles.filter((n) => !hubsDe(n.path).length);
-    if (sans.length) groupes.push({ id: "none", titre: "Not in a hub", notes: sans });
+    if (sans.length) groupes.push({ id: "none", titre: "Not in a hub", docs: sans });
   } else {
-    groupes.push({ titre: null, notes: visibles });
+    groupes.push({ titre: null, docs: visibles });
   }
   for (const g of groupes) {
     // Une section se replie (sauf pendant une recherche, qui montre tout).
@@ -1170,7 +1170,7 @@ function afficherListe() {
       h.className = "groupe";
       h.setAttribute("aria-expanded", String(!repliee));
       h.textContent = `${repliee ? "▸" : "▾"} ${g.titre}`;
-      if (repliee) h.textContent += ` (${g.notes.length})`;
+      if (repliee) h.textContent += ` (${g.docs.length})`;
       h.addEventListener("click", () => {
         if (repliees.has(g.id)) repliees.delete(g.id);
         else repliees.add(g.id);
@@ -1179,7 +1179,7 @@ function afficherListe() {
       });
       ui.liste.appendChild(h);
     }
-    if (!repliee) for (const n of g.notes) ui.liste.appendChild(elementDe(n));
+    if (!repliee) for (const n of g.docs) ui.liste.appendChild(elementDe(n));
   }
   if (!visibles.length) {
     const p = document.createElement("div");
@@ -1191,15 +1191,15 @@ function afficherListe() {
         : "No docs yet. Create the first one with the + button.";
     ui.liste.appendChild(p);
   }
-  const n = notes.size;
+  const n = docs.size;
   const ou = HUB ? `Hub ${etat.hub ? `“${etat.hub.name}”` : ""}` : DOSSIER;
   ui.pied.textContent = `${ou} · ${n} doc${n > 1 ? "s" : ""}`;
   if (HUB && etat.hub) ui.lieu.textContent = etat.hub.name;
 }
 
-function afficherNote() {
+function afficherDoc() {
   ui.vide.classList.toggle("cache", etat.ouverte);
-  ui.note.classList.toggle("cache", !etat.ouverte);
+  ui.doc.classList.toggle("cache", !etat.ouverte);
   if (!etat.ouverte) return;
   const titre = markdown.title(etat.brouillon);
   ui.titre.textContent = titre || (etat.courante ? nomDe(etat.courante) : "New doc");
@@ -1261,7 +1261,7 @@ async function chargerHistoire(doux = false) {
     const avant = JSON.stringify(etat.histoire.versions);
     etat.histoire.versions = r.versions;
     if (doux && avant === JSON.stringify(r.versions)) return;
-    afficherNote();
+    afficherDoc();
   } catch (e) {
     message(`History unavailable: ${e.message}`, true);
     fermerHistoire();
@@ -1273,13 +1273,13 @@ async function ouvrirHistoire() {
   etat.blocEdite = null;
   etat.cellule = null;
   etat.histoire = { versions: null, choisie: null, texte: null };
-  afficherNote();
+  afficherDoc();
   await chargerHistoire();
 }
 
 function fermerHistoire() {
   etat.histoire = null;
-  afficherNote();
+  afficherDoc();
 }
 
 async function choisirVersion(rev) {
@@ -1287,12 +1287,12 @@ async function choisirVersion(rev) {
   if (!h) return;
   h.choisie = rev;
   h.texte = null;
-  afficherNote();
+  afficherDoc();
   try {
     const r = await hubio.call("doc_versions", { path: etat.courante, rev });
     if (etat.histoire !== h || h.choisie !== rev) return;
     h.texte = r.text;
-    afficherNote();
+    afficherDoc();
   } catch (e) {
     message(e.message, true);
   }
@@ -1374,25 +1374,25 @@ function dessinerHistoire() {
 
 // ---- Actions ---------------------------------------------------------------------
 
-/** Rend vrai si l'on peut quitter la note ouverte (rien de perdu). */
-async function quitterNote() {
+/** Rend vrai si l'on peut quitter le doc ouvert (rien de perdu). */
+async function quitterDoc() {
   if (!etat.modifiee) return true;
   return enregistrer();
 }
 
 async function ouvrir(path) {
   if (path === etat.courante && etat.ouverte) return;
-  if (!(await quitterNote())) return;
-  const note = notes.get(path);
-  if (!note) return;
+  if (!(await quitterDoc())) return;
+  const doc = docs.get(path);
+  if (!doc) return;
   nouvelles.delete(path);
   Object.assign(etat, {
-    courante: path, ouverte: true, edition: false, brouillon: note.content, modifiee: false,
+    courante: path, ouverte: true, edition: false, brouillon: doc.content, modifiee: false,
     blocs: null, blocEdite: null, texteBloc: null, vu: Infinity, attenteDepuis: 0, histoire: null,
   });
   if (!SEULE) garder(REGLAGES.derniere, path);
   afficherListe();
-  afficherNote();
+  afficherDoc();
   // Les blocs, et ce que l'utilisateur en a vu (jamais ouvert : tout ce
   // qu'un agent a écrit est nouveau pour lui).
   const vu = await hubio.storage.get(REGLAGES.vu(path), 0).catch(() => 0);
@@ -1403,18 +1403,18 @@ async function ouvrir(path) {
   // Une version vue plus haute que le document (recréé) : depuis le début.
   if (etat.vu !== (Number(vu) || 0)) await chargerBlocs(etat.vu);
   if (path !== etat.courante) return;
-  if (!etat.blocEdite) afficherNote();
+  if (!etat.blocEdite) afficherDoc();
 }
 
 async function nouvelle() {
   if (SEULE) return;
-  if (!(await quitterNote())) return;
+  if (!(await quitterDoc())) return;
   Object.assign(etat, {
     courante: null, ouverte: true, edition: true, brouillon: "# ", modifiee: false,
     blocs: null, blocEdite: null, texteBloc: null, vu: 0, rev: 0,
   });
   afficherListe();
-  afficherNote();
+  afficherDoc();
   ui.editeur.focus();
 }
 
@@ -1425,7 +1425,7 @@ function fermer() {
   });
   if (!SEULE) garder(REGLAGES.derniere, null);
   afficherListe();
-  afficherNote();
+  afficherDoc();
 }
 
 async function basculer() {
@@ -1434,12 +1434,12 @@ async function basculer() {
   if (etat.edition && etat.modifiee && etat.courante && !(await enregistrer())) return;
   etat.edition = !etat.edition;
   etat.blocEdite = null;
-  afficherNote();
+  afficherDoc();
   if (etat.edition) ui.editeur.focus();
 }
 
-/** Enregistre la note ouverte. Une nouvelle note est créée avec fs_write
- *  (qui n'écrase jamais rien) ; une note existante est remplacée avec
+/** Enregistre le doc ouvert. Une nouvelle doc est créée avec fs_write
+ *  (qui n'écrase jamais rien) ; un doc existante est remplacée avec
  *  fs_save (qui garde la version précédente dans ~/.hubio/versions). */
 async function enregistrer() {
   if (!etat.ouverte) return true;
@@ -1453,7 +1453,7 @@ async function enregistrer() {
         return true;
       }
       // fs_write n'écrase jamais : dans un hub, l'app ne voit pas toutes les
-      // notes du dossier, donc un nom pris se découvre à l'écriture.
+      // docs du dossier, donc un nom pris se découvre à l'écriture.
       let ecrite = null;
       for (const path of cheminsLibres(markdown.title(contenu))) {
         try {
@@ -1465,7 +1465,7 @@ async function enregistrer() {
           if (!/existe|exists/i.test(e.message)) throw e;
         }
       }
-      if (!ecrite) throw new Error("no free name for this note");
+      if (!ecrite) throw new Error("no free name for this doc");
       etat.courante = ecrite;
     }
   } catch (e) {
@@ -1473,11 +1473,11 @@ async function enregistrer() {
     return false;
   }
   const size = new TextEncoder().encode(contenu).length;
-  notes.set(etat.courante, noteDe(etat.courante, size, contenu));
+  docs.set(etat.courante, docDe(etat.courante, size, contenu));
   etat.modifiee = false;
   await chargerBlocs();
   afficherListe();
-  afficherNote();
+  afficherDoc();
   message("Saved");
   return true;
 }
@@ -1491,14 +1491,14 @@ async function mettreALaCorbeille() {
     message(`Couldn't do it: ${e.message}`, true);
     return;
   }
-  notes.delete(path);
+  docs.delete(path);
   fermer();
   message(HUB ? "Doc moved to the trash, and removed from its hubs" : "Doc moved to the trash (recoverable)");
 }
 
-/** Dans un hub : la note perd l'étiquette du hub (elle reste dans Notes). */
+/** Dans un hub : le doc perd l'étiquette du hub (elle reste dans Docs). */
 async function retirerDuHub() {
-  if (!HUB || !etat.courante || !(await quitterNote())) return;
+  if (!HUB || !etat.courante || !(await quitterDoc())) return;
   const path = etat.courante;
   try {
     await hubio.untag(path);
@@ -1506,7 +1506,7 @@ async function retirerDuHub() {
     message(`Couldn't do it: ${e.message}`, true);
     return;
   }
-  notes.delete(path);
+  docs.delete(path);
   fermer();
   message("Removed from this hub; the doc is still in Docs");
 }
@@ -1530,7 +1530,7 @@ ui.apercu.addEventListener("click", (ev) => {
   if (ligne === undefined || etat.blocs || etat.histoire) return;
   etat.brouillon = markdown.toggleTask(etat.brouillon, Number(ligne));
   etat.modifiee = true;
-  afficherNote();
+  afficherDoc();
   if (etat.courante) enregistrer();
 });
 
@@ -1597,7 +1597,7 @@ function direBoite() {
 if (SEULE) document.body.classList.add("seule");
 if (HUB) document.body.classList.add("dans-un-hub");
 afficherListe();
-afficherNote();
+afficherDoc();
 hubio.storage.get(REGLAGES.repliees, []).then((ids) => {
   repliees = new Set(Array.isArray(ids) ? ids : []);
   boucle();
@@ -1634,7 +1634,7 @@ function direContexte() {
   const ctx = path
     ? {
         path,
-        title: (notes.get(path) || {}).title || undefined,
+        title: (docs.get(path) || {}).title || undefined,
         // Par caractères (pas d'émoji coupé en deux) ; le cœur coupe à 8000.
         selection: Array.from(selectionCourante()).slice(0, 8001).join("") || undefined,
       }

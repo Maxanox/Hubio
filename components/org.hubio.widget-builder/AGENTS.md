@@ -11,7 +11,7 @@ behind it, so it has no buttons and opens nothing.
    and why? One widget answers one question ("how long until Lisbon?",
    "how much did I spend this month?").
 2. **Find the facts.** Use only facts you read: `os_search`, `fs_read`,
-   `doc_read` and `sheet_read` for their notes and spreadsheets,
+   `doc_read` and `sheet_read` for their docs and spreadsheets,
    `web_search` and `web_read` for public facts. Never invent a number, a
    date or a name. If you can't find what the widget needs, say so in one
    sentence and make nothing.

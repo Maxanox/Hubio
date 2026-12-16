@@ -12,7 +12,7 @@
 	import type { PendingRequest, Resolution, Task } from '#lib';
 	import {
 		memberName,
-		noteLines,
+		docLines,
 		quand,
 		type Hub,
 		type HubBlock,
@@ -29,8 +29,7 @@
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import FolderIcon from '@lucide/svelte/icons/folder';
-	import StickyNoteIcon from '@lucide/svelte/icons/sticky-note';
-	import BotIcon from '@lucide/svelte/icons/bot';
+		import BotIcon from '@lucide/svelte/icons/bot';
 	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
 	import MoveLeftIcon from '@lucide/svelte/icons/move-left';
@@ -59,7 +58,7 @@
 	}: {
 		block: HubBlock;
 		hub: Hub;
-		/** L'aperçu du fichier ou de la note d'un bloc `member`. */
+		/** L'aperçu du fichier ou du doc d'un bloc `member`. */
 		preview?: Preview;
 		/** Les accords à montrer dans ce bloc. */
 		pending: PendingRequest[];
@@ -93,7 +92,7 @@
 	});
 	const sorte = $derived.by(() => {
 		if (!m) return block.kind === 'threads' ? `${threads.length || ''}` : '';
-		if (m.kind === 'note') return 'note';
+		if (m.kind === 'doc') return 'doc';
 		if (m.kind === 'file') return preview?.dir ? 'folder' : 'file';
 		if (m.kind === 'view') return 'view';
 		return m.kind === 'app' ? 'app' : 'agent';
@@ -104,7 +103,7 @@
 	/** La taille du widget selon celle du bloc : un bloc haut mais étroit
 	 *  garde la vue S (la place en plus reste au widget). */
 	const tailleWidget = $derived(block.size === 'large' ? 'L' : block.size === 'wide' ? 'M' : 'S');
-	const ressources = $derived(hub.members.filter((x) => x.kind === 'file' || x.kind === 'note'));
+	const ressources = $derived(hub.members.filter((x) => x.kind === 'file' || x.kind === 'doc'));
 	const apps = $derived(hub.members.filter((x) => x.kind === 'app' || x.kind === 'view'));
 	/** Les agents du hub, et ceux qui y travaillent sans en être membres. */
 	const agents = $derived.by(() => {
@@ -128,13 +127,21 @@
 	const taille = (o: number) =>
 		o < 1024 ? `${o} B` : o < 1024 * 1024 ? `${Math.round(o / 1024)} KB` : `${(o / 1048576).toFixed(1)} MB`;
 	const enAttente = (t: Task) => pending.some((p) => p.task === (t.tour ?? t.id));
+
+	/** Opens the doc of the block, unless the click was on a link (or a
+	 *  pill) inside it: that one opens on its own, alone. */
+	function openDoc(e: Event) {
+		const target = e.target as Element | null;
+		if (target?.closest?.('a[href], button')) return;
+		if (m) onopen(m);
+	}
 </script>
 
 <article class={['bloc', block.size, arranging && 'range']}>
 	<header class="entete">
 		<span class="pictogramme">
-			{#if m?.kind === 'note'}
-				<StickyNoteIcon class="size-3.5" color={ink.ok} data-n={n()} />
+			{#if m?.kind === 'doc'}
+				<FileTextIcon class="size-3.5" color={ink.ok} data-n={n()} />
 			{:else if m?.kind === 'file' && !preview?.dir}
 				<FileIcon class="size-3.5" color={ink.accent} data-n={n()} />
 			{:else if m?.kind === 'file'}
@@ -175,7 +182,7 @@
 	</header>
 
 	<div class="corps">
-		{#if m && (m.kind === 'note' || m.kind === 'file')}
+		{#if m && (m.kind === 'doc' || m.kind === 'file')}
 			{#if !preview}
 				<p class="hb-hint">…</p>
 			{:else if preview.error}
@@ -206,15 +213,24 @@
 				{#if preview.text.trim() === ''}
 					<p class="hb-hint">Empty for now.</p>
 				{/if}
-				{#if m.kind === 'note'}
-					<!-- La note rendue comme dans Notes (Markdown, formules) ; un
-					     clic l'ouvre dans la vue Notes du hub. -->
-					<button class="note-md" onclick={() => m && onopen(m)} title="Open in Docs">
+				{#if m.kind === 'doc'}
+					<!-- The doc rendered as in Docs (Markdown, formulas); a click
+					     opens it in the hub's Docs tab. A click on a link inside
+					     only opens the link (VisitSheet), never the doc behind it.
+					     Not a <button>: a link can't live inside one. -->
+					<div
+						class="doc-md"
+						role="button"
+						tabindex="0"
+						title="Open in Docs"
+						onclick={(e) => openDoc(e)}
+						onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), openDoc(e))}
+					>
 						<Reponse texte={preview.text} />
-					</button>
+					</div>
 				{:else}
-					<div class="note">
-						{#each noteLines(preview.text, lignes) as l, i (i)}
+					<div class="doc-lines">
+						{#each docLines(preview.text, lignes) as l, i (i)}
 							<p class={[l.titre && 'sous-titre']}>{l.texte}</p>
 						{/each}
 					</div>
@@ -244,8 +260,8 @@
 					{#each liees.slice(0, lignes) as r (r.kind + r.target)}
 						<li>
 							<button class="ligne lien-ligne" onclick={() => onopen(r)}>
-								{#if r.kind === 'note'}
-									<StickyNoteIcon class="size-3.5" color={ink.faint} data-n={n()} />
+								{#if r.kind === 'doc'}
+									<FileTextIcon class="size-3.5" color={ink.faint} data-n={n()} />
 								{:else}
 									<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
 								{/if}
@@ -285,8 +301,8 @@
 				{#each ressources as r (r.kind + r.target)}
 					<li>
 						<button class="ligne cliquable" onclick={() => onopen(r)}>
-							{#if r.kind === 'note'}
-								<StickyNoteIcon class="size-3.5" color={ink.ok} data-n={n()} />
+							{#if r.kind === 'doc'}
+								<FileTextIcon class="size-3.5" color={ink.ok} data-n={n()} />
 							{:else}
 								<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
 							{/if}
@@ -489,7 +505,7 @@
 	.chaud {
 		color: var(--hb-warn);
 	}
-	.note {
+	.doc-lines {
 		display: flex;
 		flex-direction: column;
 		gap: 0.3rem;
@@ -497,17 +513,17 @@
 		line-height: 1.5;
 		color: var(--hb-text-2);
 	}
-	.note p {
+	.doc-lines p {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.note .sous-titre {
+	.doc-lines .sous-titre {
 		margin-top: 0.25rem;
 		font-weight: 600;
 		color: var(--hb-text);
 	}
-	.note-md {
+	.doc-md {
 		display: block;
 		width: 100%;
 		max-height: 100%;
@@ -520,28 +536,29 @@
 		color: inherit;
 		cursor: pointer;
 	}
-	.note-md :global(.reponse-md) {
+	.doc-md :global(.reponse-md) {
 		font-size: var(--hb-text-sm);
 		line-height: 1.5;
 	}
+
 	/* Des titres à l'échelle d'un bloc, pas d'une page. */
-	.note-md :global(h1) {
+	.doc-md :global(h1) {
 		margin: 0 0 0.5rem !important;
 		font-size: var(--hb-text-md) !important;
 		font-weight: 600 !important;
 		line-height: 1.35 !important;
 	}
-	.note-md :global(h2),
-	.note-md :global(h3),
-	.note-md :global(h4) {
+	.doc-md :global(h2),
+	.doc-md :global(h3),
+	.doc-md :global(h4) {
 		margin: 0.75rem 0 0.25rem !important;
 		font-size: var(--hb-text-sm) !important;
 		font-weight: 600 !important;
 		line-height: 1.4 !important;
 	}
-	.note-md :global(p),
-	.note-md :global(ul),
-	.note-md :global(ol) {
+	.doc-md :global(p),
+	.doc-md :global(ul),
+	.doc-md :global(ol) {
 		margin-top: 0.25rem !important;
 		margin-bottom: 0.25rem !important;
 	}

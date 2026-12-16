@@ -180,11 +180,13 @@ pub enum Resolution {
 pub enum MemberKind {
     /// Un fichier ou un dossier sous `~` (`~/Documents/Lisbonne/vol.pdf`).
     File,
-    /// Une note (un fichier Markdown sous `~`, que l'app Notes ouvre).
-    Note,
-    /// Une app (`org.hubio.notes`).
+    /// A doc: a Markdown file of `~/Documents/Docs`, that the Docs app
+    /// opens. Hubs saved before the rename say `doc`.
+    #[serde(alias = "doc")]
+    Doc,
+    /// Une app (`org.hubio.docs`).
     App,
-    /// Une vue d'une app : `<app>#<vue>` (`org.hubio.notes#list`).
+    /// Une vue d'une app : `<app>#<vue>` (`org.hubio.docs#list`).
     View,
     /// Un agent (`org.hubio.file-sorter`).
     Agent,
@@ -202,10 +204,10 @@ pub struct HubMember {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BlockKind {
-    /// Un membre du hub (`member` dit lequel) : l'aperçu d'une note, le
+    /// Un membre du hub (`member` dit lequel) : l'aperçu d'un doc, le
     /// contenu d'un dossier, une app ou une vue à ouvrir, un agent.
     Member,
-    /// Les fichiers et notes du hub, en liste.
+    /// Les fichiers et docs du hub, en liste.
     Resources,
     /// Les tâches et threads du hub, avec leurs accords.
     Threads,
@@ -477,7 +479,7 @@ pub enum Request {
         arguments: serde_json::Value,
         /// L'app est ouverte comme vue de ce hub (table `[hub]` de son
         /// manifeste) : ses droits sont réduits aux ressources du hub dont
-        /// elle ouvre le type. Une note créée par `fs_write` y est rangée.
+        /// elle ouvre le type. Un doc créé par `fs_write` y est rangée.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hub: Option<String>,
     },
@@ -605,14 +607,14 @@ pub enum Request {
         hub: String,
     },
     /// Pour le pont d'une app ouverte seule : les hubs qui rangent des
-    /// ressources qu'elle ouvre, avec ces ressources (l'app Notes y voit à
-    /// quel hub appartient chaque note).
+    /// ressources qu'elle ouvre, avec ces ressources (l'app Docs y voit à
+    /// quel hub appartient chaque doc).
     AppHubs {
         app: ComponentId,
     },
     /// Pour le pont d'une app ouverte comme vue d'un hub (qui ouvre les
-    /// notes) : retirer l'étiquette du hub d'une note (rien n'est effacé).
-    AppUntagNote {
+    /// docs) : retirer l'étiquette du hub d'un doc (rien n'est effacé).
+    AppUntagDoc {
         app: ComponentId,
         hub: String,
         path: String,
@@ -716,14 +718,14 @@ pub enum Request {
         limit: Option<usize>,
     },
     /// Cherche dans tout l'OS (le catalogue du cœur) : hubs, apps, agents,
-    /// services, threads, fichiers et notes, par le texte, par genre et par
+    /// services, threads, fichiers et docs, par le texte, par genre et par
     /// hub ; plus le texte des conversations. Sans `query` : les plus
     /// récents.
     OsSearch {
         #[serde(default)]
         query: String,
         /// Les genres voulus (`hub`, `app`, `agent`, `service`, `thread`,
-        /// `file`, `note`, `conversation`). Vide : tous.
+        /// `file`, `doc`, `conversation`). Vide : tous.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         kinds: Vec<String>,
         /// Seulement ce qui est lié à ce hub.
@@ -976,7 +978,7 @@ pub enum Request {
         id: HubId,
         member: HubMember,
     },
-    /// L'aperçu d'un fichier ou d'une note du hub, pour la vue
+    /// L'aperçu d'un fichier ou d'un doc du hub, pour la vue
     /// d'ensemble : le début d'un texte, ou le contenu d'un dossier.
     PreviewHubMember {
         id: HubId,
@@ -1108,7 +1110,7 @@ impl Request {
             Request::AppTasks { .. } => "app_tasks",
             Request::AppHub { .. } => "app_hub",
             Request::AppHubs { .. } => "app_hubs",
-            Request::AppUntagNote { .. } => "app_untag_note",
+            Request::AppUntagDoc { .. } => "app_untag_doc",
             Request::GetSettings => "get_settings",
             Request::SetSettings { .. } => "set_settings",
             Request::GetSafety => "get_safety",
@@ -1210,7 +1212,7 @@ impl Request {
             | Request::AppTasks { .. }
             | Request::AppHub { .. }
             | Request::AppHubs { .. }
-            | Request::AppUntagNote { .. }
+            | Request::AppUntagDoc { .. }
             | Request::GetSettings
             | Request::SetSettings { .. }
             | Request::GetSafety
@@ -1375,7 +1377,7 @@ mod tests {
         assert_eq!(wait.audience(), Audience::Any);
         // Les hubs : méthodes de l'utilisateur.
         let add: Request = serde_json::from_str(
-            r#"{"method":"add_to_hub","params":{"id":"lisbonne","member":{"kind":"note","target":"~/Documents/Notes/Lisbonne.md"}}}"#,
+            r#"{"method":"add_to_hub","params":{"id":"lisbonne","member":{"kind":"doc","target":"~/Documents/Docs/Lisbonne.md"}}}"#,
         )
         .unwrap();
         assert_eq!(add.audience(), Audience::User);

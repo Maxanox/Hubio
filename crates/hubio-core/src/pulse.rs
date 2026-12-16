@@ -1691,7 +1691,7 @@ mod tests {
         let (mut core, _d) = core_with_timer();
         let r = call(
             &mut core,
-            json!({"method": "app_tool", "params": {"app": "org.hubio.notes", "name": "pulse_set", "arguments": {"title": "x"}}}),
+            json!({"method": "app_tool", "params": {"app": "org.hubio.docs", "name": "pulse_set", "arguments": {"title": "x"}}}),
         );
         assert!(!r.ok);
         assert!(r.error.unwrap().contains("[pulse]"));

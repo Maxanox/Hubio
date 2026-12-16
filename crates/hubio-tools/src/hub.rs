@@ -133,9 +133,9 @@ impl UpdateArgs {
 pub struct MemberArgs {
     /// Hub identifier.
     pub hub: String,
-    /// What to add: "file" (file or folder under ~), "note" (tags a Markdown note of ~/Documents/Notes with the hub: the hub's Notes view shows it, a note can be in several hubs; a .md elsewhere is a "file"), "app", "view" (an app's view, "<app>#<view>") or "agent".
+    /// What to add: "file" (file or folder under ~), "doc" (tags a document of the Docs app, a Markdown file of ~/Documents/Docs, with the hub: the hub's Docs tab shows it, a doc can be in several hubs; a .md elsewhere is a "file"), "app", "view" (an app's view, "<app>#<view>") or "agent".
     pub kind: String,
-    /// The path ("~/Documents/Lisbon/flight.pdf") or the identifier ("org.hubio.notes").
+    /// The path ("~/Documents/Lisbon/flight.pdf") or the identifier ("org.hubio.docs").
     pub target: String,
 }
 
@@ -143,9 +143,9 @@ impl MemberArgs {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         let a: MemberArgs = parse(args)?;
         check_id(&a.hub)?;
-        if !matches!(a.kind.as_str(), "file" | "note" | "app" | "view" | "agent") {
+        if !matches!(a.kind.as_str(), "file" | "doc" | "app" | "view" | "agent") {
             return Err(ToolError::Invalid(format!(
-                "unknown kind “{}”: file, note, app, view or agent",
+                "unknown kind “{}”: file, doc, app, view or agent",
                 a.kind
             )));
         }
@@ -246,7 +246,7 @@ hub_tool!(
     "read",
     ToolEffect::Read,
     HubRef,
-    "Shows a hub: its members (files, notes, apps, views, agents), its tasks and threads, and the approvals the user has given there.",
+    "Shows a hub: its members (files, docs, apps, views, agents), its tasks and threads, and the approvals the user has given there. A doc is a document of the Docs app: call it a doc, never a note.",
     |a| a.hub
 );
 hub_tool!(
@@ -273,7 +273,7 @@ hub_tool!(
     "update",
     ToolEffect::Write,
     MemberArgs,
-    "Puts a file, a note, an app, a view or an agent in a hub, after the user's approval. It's only a link: nothing is moved. A file, a note or a view belongs to one hub only.",
+    "Puts a file, a doc (a document of the Docs app), an app, a view or an agent in a hub, after the user's approval. It's only a link: nothing is moved. A file or a view belongs to one hub only; a doc can be in several.",
     |a| a.hub
 );
 hub_tool!(
@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(
             caps(
                 &HubAdd,
-                json!({"hub": "lisbonne", "kind": "note", "target": "~/Documents/Notes/L.md"})
+                json!({"hub": "lisbonne", "kind": "doc", "target": "~/Documents/Docs/L.md"})
             ),
             ["hub:lisbonne:update"]
         );

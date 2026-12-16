@@ -3,7 +3,7 @@
 //! `docs/decisions.md` et `docs/hubs.md`.
 //!
 //! Un hub **possède** son contenu, à la différence des Activités de KDE :
-//! - des **membres** : fichiers et notes sous `~`, apps, vues d'apps, agents.
+//! - des **membres** : fichiers et docs sous `~`, apps, vues d'apps, agents.
 //!   Ce ne sont que des liens (rien n'est déplacé ni copié) ;
 //! - des **tâches et threads** : une tâche porte au plus un hub
 //!   (`Task::hub`, journalisé : `task_created`, `hub_changed`) et
@@ -28,7 +28,7 @@
 //! nouveau hub du même nom.
 //!
 //! Choix prudents, faciles à changer (points encore ouverts) :
-//! - un fichier, une note ou une vue n'appartient qu'à un seul hub ;
+//! - un fichier, un doc ou une vue n'appartient qu'à un seul hub ;
 //!   une app ou un agent peuvent être dans plusieurs ([`exclusive`]) ;
 //! - aucun hub « Système » n'est créé ; pas de hub par défaut ;
 //! - un agent n'a pas besoin d'être membre d'un hub pour y travailler ;
@@ -69,33 +69,32 @@ const PREVIEW_SCAN: usize = 2000;
 const PREVIEW_BYTES: usize = 4096;
 const PREVIEW_ENTRIES: usize = 30;
 
-/// Le dossier des notes, celui de l'app Notes. Il n'y a pas de « notes de
-/// hub » : un hub étiquette des notes de ce dossier (une note peut porter
-/// plusieurs étiquettes), et la vue Notes du hub montre les siennes. Un
-/// `.md` rangé ailleurs dans un hub y est un simple fichier.
-pub const NOTES_DIR: &str = "~/Documents/Notes";
+/// The docs folder, the Docs app's. There are no "hub docs": a hub tags
+/// docs of this folder (a doc can carry several tags), and the hub's Docs
+/// tab shows its own. A `.md` put elsewhere in a hub is a plain file.
+pub const DOCS_DIR: &str = "~/Documents/Docs";
 
-/// L'app qui montre les notes : un hub qui étiquette une note la reçoit
-/// comme membre (sa vue Notes), si elle n'y est pas déjà.
-pub const NOTES_APP: &str = "org.hubio.notes";
+/// The app that shows docs: a hub that tags a doc gets it as a member (its
+/// Docs tab), if it isn't there already.
+pub const DOCS_APP: &str = "org.hubio.docs";
 
-/// `path` (`~/…`, normalisé) est-il une note : un fichier Markdown
-/// directement dans [`NOTES_DIR`] ?
-pub fn is_note_path(path: &str) -> bool {
+/// `path` (`~/…`, normalisé) est-il un doc : un fichier Markdown
+/// directement dans [`DOCS_DIR`] ?
+pub fn is_doc_path(path: &str) -> bool {
     let markdown = path.ends_with(".md") || path.ends_with(".markdown");
-    path.strip_prefix(NOTES_DIR)
+    path.strip_prefix(DOCS_DIR)
         .and_then(|rest| rest.strip_prefix('/'))
         .is_some_and(|name| markdown && !name.is_empty() && !name.contains('/'))
 }
 
-/// Un fichier, une note ou une vue n'appartiennent qu'à un seul hub ;
+/// Un fichier, un doc ou une vue n'appartiennent qu'à un seul hub ;
 /// une app ou un agent servent dans plusieurs. Le seul endroit à changer si
 /// l'utilisateur veut l'appartenance multiple.
 /// Le nom d'un type de membre, tel qu'une table `[hub]` l'écrit.
 pub fn kind_name(kind: MemberKind) -> &'static str {
     match kind {
         MemberKind::File => "file",
-        MemberKind::Note => "note",
+        MemberKind::Doc => "doc",
         MemberKind::App => "app",
         MemberKind::View => "view",
         MemberKind::Agent => "agent",
@@ -116,10 +115,10 @@ pub fn exclusive(kind: MemberKind) -> bool {
     matches!(kind, MemberKind::File | MemberKind::View)
 }
 
-/// Une note étiquetée par un hub (un chemin de [`NOTES_DIR`]), avec qui l'a
-/// étiquetée et quand.
+/// Un doc étiqueté par un hub (un chemin de [`DOCS_DIR`]), avec qui l'a
+/// étiqueté et quand.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TaggedNote {
+pub struct TaggedDoc {
     pub path: String,
     pub added_ms: u64,
     /// `user`, l'identifiant de l'agent ou de l'app.
@@ -165,10 +164,11 @@ pub struct Hub {
     pub members: Vec<Member>,
     #[serde(default)]
     pub grants: Vec<HubGrant>,
-    /// Les notes qui portent l'étiquette de ce hub (pas des membres : la vue
-    /// Notes du hub les montre ; une note peut être dans plusieurs hubs).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub notes: Vec<TaggedNote>,
+    /// The docs that carry this hub's tag (not members: the hub's Docs tab
+    /// shows them; a doc can be in several hubs). Saved as `docs` before
+    /// the rename.
+    #[serde(default, alias = "docs", skip_serializing_if = "Vec::is_empty")]
+    pub docs: Vec<TaggedDoc>,
     /// La vue d'ensemble, rangée par l'utilisateur ou par un agent ;
     /// absente, l'interface propose un gabarit tiré des membres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -223,15 +223,15 @@ pub struct Hubs {
     pub conversations_by_hub: bool,
 }
 
-fn notes_app() -> ComponentId {
-    NOTES_APP.parse().expect("identifiant valide")
+fn docs_app() -> ComponentId {
+    DOCS_APP.parse().expect("identifiant valide")
 }
 
-/// Le membre `note` (une étiquette, pas un vrai membre) que les apps et les
-/// agents voient pour une note étiquetée.
-fn note_member(n: &TaggedNote) -> Member {
+/// Le membre `doc` (une étiquette, pas un vrai membre) que les apps et les
+/// agents voient pour un doc étiqueté.
+fn doc_member(n: &TaggedDoc) -> Member {
     Member {
-        kind: MemberKind::Note,
+        kind: MemberKind::Doc,
         target: n.path.clone(),
         added_ms: n.added_ms,
         added_by: n.added_by.clone(),
@@ -287,10 +287,10 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
     );
     for b in blocks {
         match (b.kind, &b.member) {
-            // Un bloc de note montre une note étiquetée par le hub.
+            // Un bloc de doc montre un doc étiqueté par le hub.
             (BlockKind::Member, Some(m)) => anyhow::ensure!(
-                if m.kind == MemberKind::Note {
-                    hub.notes.iter().any(|n| n.path == m.target)
+                if m.kind == MemberKind::Doc {
+                    hub.docs.iter().any(|n| n.path == m.target)
                 } else {
                     hub.members
                         .iter()
@@ -310,15 +310,15 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
 
 /// Le gabarit de la vue d'ensemble, quand personne ne l'a encore rangée (le
 /// même que `gabarit` dans ui/src/lib/hubs.ts) : un bloc par fichier ou
-/// note étiquetée (trois au plus, sinon la liste), les threads, puis les
+/// doc étiqueté (trois au plus, sinon la liste), les threads, puis les
 /// apps et les agents s'il y en a.
 pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlock> {
     use crate::protocol::BlockSize;
     let files: Vec<HubMember> = hub
-        .notes
+        .docs
         .iter()
         .map(|n| HubMember {
-            kind: MemberKind::Note,
+            kind: MemberKind::Doc,
             target: n.path.clone(),
         })
         .chain(
@@ -335,7 +335,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
     let mut blocks = Vec::new();
     if (1..=3).contains(&files.len()) {
         for m in files {
-            let size = if m.kind == MemberKind::Note {
+            let size = if m.kind == MemberKind::Doc {
                 BlockSize::Tall
             } else {
                 BlockSize::Small
@@ -428,7 +428,7 @@ fn show_in_overview(hub: &mut Hub, member: &HubMember) {
     };
     let list = match member.kind {
         MemberKind::App | MemberKind::View => BlockKind::Apps,
-        MemberKind::File | MemberKind::Note => BlockKind::Resources,
+        MemberKind::File | MemberKind::Doc => BlockKind::Resources,
         MemberKind::Agent => BlockKind::Agents,
     };
     let shown = blocks.iter().any(|b| {
@@ -483,17 +483,17 @@ impl Core {
             }),
             Err(_) => Hubs::default(),
         };
-        // Les anciennes « notes de hub » (membres `note`) deviennent des
-        // étiquettes, et le hub reçoit la vue Notes ; leurs blocs restent
-        // (un bloc peut montrer une note étiquetée). Un .md rangé hors du dossier des notes devient un fichier.
-        let notes_app = self.components.contains_key(&notes_app());
+        // Les anciennes « docs de hub » (membres `doc`) deviennent des
+        // étiquettes, et le hub reçoit la vue Docs ; leurs blocs restent
+        // (un bloc peut montrer un doc étiqueté). Un .md rangé hors du dossier des docs devient un fichier.
+        let docs_app = self.components.contains_key(&docs_app());
         for c in self.hubs.hubs.values_mut() {
             let mut tagged = false;
             for m in std::mem::take(&mut c.members) {
                 match m.kind {
-                    MemberKind::Note if is_note_path(&m.target) => {
-                        if !c.notes.iter().any(|n| n.path == m.target) {
-                            c.notes.push(TaggedNote {
+                    MemberKind::Doc if is_doc_path(&m.target) => {
+                        if !c.docs.iter().any(|n| n.path == m.target) {
+                            c.docs.push(TaggedDoc {
                                 path: m.target,
                                 added_ms: m.added_ms,
                                 added_by: m.added_by,
@@ -501,7 +501,7 @@ impl Core {
                         }
                         tagged = true;
                     }
-                    MemberKind::Note => c.members.push(Member {
+                    MemberKind::Doc => c.members.push(Member {
                         kind: MemberKind::File,
                         ..m
                     }),
@@ -510,22 +510,22 @@ impl Core {
             }
             for b in c.blocks.iter_mut().flatten() {
                 if let Some(m) = &mut b.member
-                    && m.kind == MemberKind::Note
-                    && !is_note_path(&m.target)
+                    && m.kind == MemberKind::Doc
+                    && !is_doc_path(&m.target)
                 {
                     m.kind = MemberKind::File;
                 }
             }
             if tagged
-                && notes_app
+                && docs_app
                 && !c
                     .members
                     .iter()
-                    .any(|m| m.kind == MemberKind::App && m.target == NOTES_APP)
+                    .any(|m| m.kind == MemberKind::App && m.target == DOCS_APP)
             {
                 c.members.push(Member {
                     kind: MemberKind::App,
-                    target: NOTES_APP.to_owned(),
+                    target: DOCS_APP.to_owned(),
                     added_ms: c.updated_ms,
                     added_by: "user".into(),
                 });
@@ -692,7 +692,7 @@ impl Core {
             .count();
         json!({"id": c.id, "name": c.name, "description": c.description,
                "archived": c.archived, "created_ms": c.created_ms, "updated_ms": c.updated_ms,
-               "members": c.members.len(), "notes": c.notes.len(), "tasks": tasks.len(), "live_tasks": live,
+               "members": c.members.len(), "docs": c.docs.len(), "tasks": tasks.len(), "live_tasks": live,
                "grants": c.grants.len()})
     }
 
@@ -770,7 +770,7 @@ impl Core {
                 created_by: actor.to_owned(),
                 members: Vec::new(),
                 grants: Vec::new(),
-                notes: Vec::new(),
+                docs: Vec::new(),
                 blocks: None,
                 agent_written: actor != "user",
                 agent_named: Some(!speaks_for_user(actor)),
@@ -932,13 +932,13 @@ impl Core {
             MemberKind::File => HomePath::parse(target)
                 .map_err(|e: ToolError| anyhow::anyhow!("{e}"))?
                 .tilde(),
-            MemberKind::Note => {
+            MemberKind::Doc => {
                 let path = HomePath::parse(target)
                     .map_err(|e: ToolError| anyhow::anyhow!("{e}"))?
                     .tilde();
                 anyhow::ensure!(
-                    is_note_path(&path),
-                    "a note is a Markdown file in {NOTES_DIR} (where the Docs app shows it); add {path} as a file instead"
+                    is_doc_path(&path),
+                    "a doc is a Markdown file in {DOCS_DIR} (where the Docs app shows it); add {path} as a file instead"
                 );
                 path
             }
@@ -946,7 +946,7 @@ impl Core {
             MemberKind::Agent => component(target, Kind::Agent)?.to_string(),
             MemberKind::View => {
                 let (app, view) = target.split_once('#').ok_or_else(|| {
-                    anyhow::anyhow!("a view is written <app>#<view> (e.g. org.hubio.notes#list)")
+                    anyhow::anyhow!("a view is written <app>#<view> (e.g. org.hubio.docs#list)")
                 })?;
                 anyhow::ensure!(
                     !view.is_empty()
@@ -985,8 +985,8 @@ impl Core {
         by_agent: bool,
     ) -> anyhow::Result<Value> {
         let member = self.check_member(member)?;
-        if member.kind == MemberKind::Note {
-            return self.tag_note(actor, id, &member.target, by_agent);
+        if member.kind == MemberKind::Doc {
+            return self.tag_doc(actor, id, &member.target, by_agent);
         }
         let c = self.hub(id)?;
         if c.members
@@ -1033,10 +1033,10 @@ impl Core {
         self.get_hub(id)
     }
 
-    /// Étiquette la note `path` (déjà vérifiée) avec le hub `id`. Une note
-    /// peut porter plusieurs étiquettes. Le hub reçoit la vue Notes s'il ne
-    /// l'a pas : c'est elle qui montre ses notes.
-    fn tag_note(
+    /// Étiquette le doc `path` (déjà vérifiée) avec le hub `id`. Un doc
+    /// peut porter plusieurs étiquettes. Le hub reçoit la vue Docs s'il ne
+    /// l'a pas : c'est elle qui montre ses docs.
+    fn tag_doc(
         &mut self,
         actor: &str,
         id: &str,
@@ -1044,21 +1044,21 @@ impl Core {
         by_agent: bool,
     ) -> anyhow::Result<Value> {
         let c = self.hub(id)?;
-        if c.notes.iter().any(|n| n.path == path) {
+        if c.docs.iter().any(|n| n.path == path) {
             return self.get_hub(id);
         }
         anyhow::ensure!(
-            c.notes.len() < MAX_MEMBERS,
-            "hub {id} already has {MAX_MEMBERS} notes"
+            c.docs.len() < MAX_MEMBERS,
+            "hub {id} already has {MAX_MEMBERS} docs"
         );
-        let with_view = self.components.contains_key(&notes_app())
+        let with_view = self.components.contains_key(&docs_app())
             && !c
                 .members
                 .iter()
-                .any(|m| m.kind == MemberKind::App && m.target == NOTES_APP);
+                .any(|m| m.kind == MemberKind::App && m.target == DOCS_APP);
         let now = now_ms();
         self.change_hub(id, |c| {
-            c.notes.push(TaggedNote {
+            c.docs.push(TaggedDoc {
                 path: path.to_owned(),
                 added_ms: now,
                 added_by: actor.to_owned(),
@@ -1066,7 +1066,7 @@ impl Core {
             if with_view {
                 c.members.push(Member {
                     kind: MemberKind::App,
-                    target: NOTES_APP.to_owned(),
+                    target: DOCS_APP.to_owned(),
                     added_ms: now,
                     added_by: actor.to_owned(),
                 });
@@ -1075,7 +1075,7 @@ impl Core {
             show_in_overview(
                 c,
                 &HubMember {
-                    kind: MemberKind::Note,
+                    kind: MemberKind::Doc,
                     target: path.to_owned(),
                 },
             );
@@ -1083,7 +1083,7 @@ impl Core {
         })?;
         self.audit(
             actor,
-            json!({"type": "hub_note_tagged", "hub": id, "path": path}),
+            json!({"type": "hub_doc_tagged", "hub": id, "path": path}),
         )?;
         self.get_hub(id)
     }
@@ -1094,34 +1094,34 @@ impl Core {
         id: &str,
         member: &HubMember,
     ) -> anyhow::Result<Value> {
-        if member.kind == MemberKind::Note {
+        if member.kind == MemberKind::Doc {
             let path = HomePath::parse(member.target.trim())
                 .map(|p| p.tilde())
                 .unwrap_or_else(|_| member.target.trim().to_owned());
             let found = self.change_hub(id, |c| {
-                let before = c.notes.len();
-                c.notes.retain(|n| n.path != path);
+                let before = c.docs.len();
+                c.docs.retain(|n| n.path != path);
                 // Ses blocs partent avec l'étiquette.
                 if let Some(blocks) = &mut c.blocks {
                     blocks.retain(|b| {
                         b.member
                             .as_ref()
-                            .is_none_or(|m| !(m.kind == MemberKind::Note && m.target == path))
+                            .is_none_or(|m| !(m.kind == MemberKind::Doc && m.target == path))
                     });
                 }
-                Ok(c.notes.len() != before)
+                Ok(c.docs.len() != before)
             })?;
             anyhow::ensure!(found, "{path} is not tagged with hub {id}");
             self.audit(
                 actor,
-                json!({"type": "hub_note_untagged", "hub": id, "path": path}),
+                json!({"type": "hub_doc_untagged", "hub": id, "path": path}),
             )?;
             return self.get_hub(id);
         }
         // Pas de vérification d'existence : on doit pouvoir retirer une app
         // désinstallée ou un fichier disparu.
         let target = match member.kind {
-            MemberKind::File | MemberKind::Note => HomePath::parse(member.target.trim())
+            MemberKind::File | MemberKind::Doc => HomePath::parse(member.target.trim())
                 .map(|p| p.tilde())
                 .unwrap_or_else(|_| member.target.trim().to_owned()),
             _ => member.target.trim().to_owned(),
@@ -1148,15 +1148,15 @@ impl Core {
         self.get_hub(id)
     }
 
-    /// L'aperçu d'un fichier ou d'une note du hub (méthode de
+    /// L'aperçu d'un fichier ou d'un doc du hub (méthode de
     /// l'utilisateur, pour la vue d'ensemble) : le début d'un texte, ou les
     /// entrées d'un dossier, les plus récentes d'abord. Seulement pour un
     /// membre du hub, et par la racine des données (`cap-std` : un lien
     /// symbolique ne sort pas de `~`).
     pub fn preview_hub_member(&self, id: &str, member: &HubMember) -> anyhow::Result<Value> {
         anyhow::ensure!(
-            matches!(member.kind, MemberKind::File | MemberKind::Note),
-            "only files and notes have a preview"
+            matches!(member.kind, MemberKind::File | MemberKind::Doc),
+            "only files and docs have a preview"
         );
         let path = HomePath::parse(member.target.trim()).map_err(|e| anyhow::anyhow!("{e}"))?;
         let target = path.tilde();
@@ -1168,8 +1168,8 @@ impl Core {
         );
         let c = self.hub(id)?;
         anyhow::ensure!(
-            if member.kind == MemberKind::Note {
-                c.notes.iter().any(|n| n.path == target)
+            if member.kind == MemberKind::Doc {
+                c.docs.iter().any(|n| n.path == target)
             } else {
                 c.members
                     .iter()
@@ -1603,29 +1603,29 @@ impl Core {
             .members
             .iter()
             .cloned()
-            .chain(c.notes.iter().map(note_member))
+            .chain(c.docs.iter().map(doc_member))
             .filter(|m| section.opens(kind_name(m.kind)) && readable(&m.target))
             .map(|m| json!({"kind": m.kind, "target": m.target, "added_ms": m.added_ms}))
             .collect();
         Ok(json!({"id": c.id, "name": c.name, "opens": section.opens, "members": members}))
     }
 
-    /// `app_untag_note` (pour le pont d'une app ouverte comme vue d'un hub,
-    /// qui ouvre les notes) : la note perd l'étiquette de ce hub, au nom de
+    /// `app_untag_doc` (pour le pont d'une app ouverte comme vue d'un hub,
+    /// qui ouvre les docs) : le doc perd l'étiquette de ce hub, au nom de
     /// l'app. Le fichier reste, et ses autres étiquettes aussi.
-    pub fn app_untag_note(
+    pub fn app_untag_doc(
         &mut self,
         app: &ComponentId,
         hub: &str,
         path: &str,
     ) -> anyhow::Result<Value> {
         let (section, _) = self.app_in_hub(app, hub)?;
-        anyhow::ensure!(section.opens("note"), "{app} doesn't open notes");
+        anyhow::ensure!(section.opens("doc"), "{app} doesn't open docs");
         self.remove_from_hub(
             app.as_str(),
             hub,
             &HubMember {
-                kind: MemberKind::Note,
+                kind: MemberKind::Doc,
                 target: path.to_owned(),
             },
         )?;
@@ -1634,8 +1634,8 @@ impl Core {
 
     /// `app_hubs` (pour le pont d'une app ouverte seule) : les hubs qui
     /// rangent des ressources que l'app ouvre (types de sa table `[hub]`) et
-    /// peut lire, avec ces ressources seulement. L'app Notes y voit à quel hub
-    /// appartient chaque note. Rien pour une app sans table `[hub]`.
+    /// peut lire, avec ces ressources seulement. L'app Docs y voit à quel hub
+    /// appartient chaque doc. Rien pour une app sans table `[hub]`.
     pub fn app_hubs(&self, app: &ComponentId) -> anyhow::Result<Value> {
         let Some(section) = self.components.get(app).and_then(|m| m.hub.clone()) else {
             return Ok(json!([]));
@@ -1654,7 +1654,7 @@ impl Core {
                     .members
                     .iter()
                     .cloned()
-                    .chain(c.notes.iter().map(note_member))
+                    .chain(c.docs.iter().map(doc_member))
                     .filter(|m| section.opens(kind_name(m.kind)) && readable(&m.target))
                     .map(|m| json!({"kind": m.kind, "target": m.target}))
                     .collect();
@@ -1680,18 +1680,18 @@ impl Core {
         required: &[Capability],
     ) -> anyhow::Result<HubFollowUp> {
         let (section, c) = self.app_in_hub(app, hub)?;
-        // Les fichiers du hub et les notes qu'il étiquette.
+        // Les fichiers du hub et les docs qu'il étiquette.
         let members: Vec<Member> = c
             .members
             .iter()
             .cloned()
-            .chain(c.notes.iter().map(note_member))
-            .filter(|m| matches!(m.kind, MemberKind::File | MemberKind::Note))
+            .chain(c.docs.iter().map(doc_member))
+            .filter(|m| matches!(m.kind, MemberKind::File | MemberKind::Doc))
             .filter(|m| section.opens(kind_name(m.kind)))
             .collect();
-        // Un dossier (`file`) couvre ce qu'il contient ; une note, elle seule.
+        // Un dossier (`file`) couvre ce qu'il contient ; un doc, elle seule.
         let covers = |m: &Member, cap: &Capability| match m.kind {
-            MemberKind::Note => m.target == cap.scope(),
+            MemberKind::Doc => m.target == cap.scope(),
             _ => Capability::new("fs", &m.target, cap.action()).is_ok_and(|g| g.covers(cap)),
         };
         let covered = |cap: &Capability| members.iter().any(|m| covers(m, cap));
@@ -1727,15 +1727,15 @@ impl Core {
                 && cap.action() == "write"
                 && required.len() == 1
             {
-                let kind = if is_note_path(cap.scope()) && section.opens("note") {
-                    MemberKind::Note
+                let kind = if is_doc_path(cap.scope()) && section.opens("doc") {
+                    MemberKind::Doc
                 } else if section.opens("file") {
                     MemberKind::File
                 } else {
-                    anyhow::bail!("in hub “{}”, {app} can only create Markdown notes", c.name)
+                    anyhow::bail!("in hub “{}”, {app} can only create Markdown docs", c.name)
                 };
-                if kind == MemberKind::Note {
-                    // Une note neuve reçoit l'étiquette du hub.
+                if kind == MemberKind::Doc {
+                    // Un doc neuf reçoit l'étiquette du hub.
                     follow = HubFollowUp::Add(HubMember {
                         kind,
                         target: cap.scope().to_owned(),
@@ -1754,7 +1754,7 @@ impl Core {
                         .members
                         .iter()
                         .any(|m| {
-                            matches!(m.kind, MemberKind::File | MemberKind::Note)
+                            matches!(m.kind, MemberKind::File | MemberKind::Doc)
                                 && (m.target == cap.scope() || covers(m, cap))
                         })),
                     "{} already exists in a hub",
@@ -1792,9 +1792,9 @@ impl Core {
                 c.members
                     .iter()
                     .cloned()
-                    .chain(c.notes.iter().map(note_member))
+                    .chain(c.docs.iter().map(doc_member))
                     .filter(|m| {
-                        matches!(m.kind, MemberKind::File | MemberKind::Note) && m.target == target
+                        matches!(m.kind, MemberKind::File | MemberKind::Doc) && m.target == target
                     })
                     .map(|m| {
                         (
@@ -1825,8 +1825,8 @@ impl Core {
         match follow {
             HubFollowUp::None => Ok(()),
             HubFollowUp::Add(m) => self.add_member(app.as_str(), hub, &m, false).map(|_| ()),
-            // Une note mise à la corbeille perd toutes ses étiquettes.
-            HubFollowUp::Remove(m) if m.kind == MemberKind::Note => {
+            // Un doc mise à la corbeille perd toutes ses étiquettes.
+            HubFollowUp::Remove(m) if m.kind == MemberKind::Doc => {
                 self.forget_removed(app.as_str(), &m.target)
             }
             HubFollowUp::Remove(m) => self.remove_from_hub(app.as_str(), hub, &m).map(|_| ()),
@@ -1834,8 +1834,8 @@ impl Core {
     }
 
     /// Un agent qui travaille dans un hub vient de créer `path` (`fs_write`) :
-    /// le fichier est rangé dans ce hub, comme ce qu'y crée une app. Une note
-    /// Markdown devient une note du hub, le reste un fichier. Rien si un
+    /// le fichier est rangé dans ce hub, comme ce qu'y crée une app. Un doc
+    /// Markdown devient un doc du hub, le reste un fichier. Rien si un
     /// autre hub contient déjà ce chemin ou un dossier qui le contient (un
     /// fichier n'appartient qu'à un hub), ni si le hub est archivé ou plein.
     /// Rend `true` si le fichier a été rangé.
@@ -1849,12 +1849,12 @@ impl Core {
         if c.archived {
             return Ok(false);
         }
-        // Une note reçoit l'étiquette du hub (elle peut en avoir d'autres).
-        if is_note_path(path) {
-            if c.notes.iter().any(|n| n.path == path) || c.notes.len() >= MAX_MEMBERS {
+        // Un doc reçoit l'étiquette du hub (elle peut en avoir d'autres).
+        if is_doc_path(path) {
+            if c.docs.iter().any(|n| n.path == path) || c.docs.len() >= MAX_MEMBERS {
                 return Ok(false);
             }
-            self.tag_note(agent.as_str(), hub, path, true)?;
+            self.tag_doc(agent.as_str(), hub, path, true)?;
             return Ok(true);
         }
         if c.members.len() >= MAX_MEMBERS {
@@ -1863,7 +1863,7 @@ impl Core {
         let write = Capability::new("fs", path, "write")?;
         let elsewhere = self.hubs.hubs.values().any(|o| {
             o.members.iter().any(|m| match m.kind {
-                MemberKind::Note => m.target == path,
+                MemberKind::Doc => m.target == path,
                 MemberKind::File => {
                     Capability::new("fs", &m.target, "write").is_ok_and(|g| g.covers(&write))
                 }
@@ -1872,7 +1872,7 @@ impl Core {
         });
         // Déjà là, tel quel ou par un dossier du hub : rien à ajouter.
         let inside = c.members.iter().any(|m| match m.kind {
-            MemberKind::Note => m.target == path,
+            MemberKind::Doc => m.target == path,
             MemberKind::File => {
                 m.target == path
                     || Capability::new("fs", &m.target, "write").is_ok_and(|g| g.covers(&write))
@@ -2044,7 +2044,7 @@ impl Core {
                     // Une app montrée sans aperçu : son bloc n'est qu'un
                     // bouton pour l'ouvrir. L'agent ne doit pas parler
                     // d'aperçu.
-                    let notes: Vec<String> = after
+                    let docs: Vec<String> = after
                         .iter()
                         .filter_map(|b| b.member.as_ref())
                         .filter(|m| m.kind == MemberKind::App)
@@ -2065,8 +2065,8 @@ impl Core {
                             ),
                         })
                         .collect();
-                    if !notes.is_empty() {
-                        out["app_blocks"] = json!(notes);
+                    if !docs.is_empty() {
+                        out["app_blocks"] = json!(docs);
                     }
                 }
                 if tainted && renamed {
@@ -2119,7 +2119,7 @@ impl Core {
                     self.remove_from_hub(&actor, &a.hub, &member)
                 };
                 // Hubio reçoit le hub entier. Un autre agent (un thread qui
-                // range sa note) n'apprend rien de ce que le hub contient :
+                // range son doc) n'apprend rien de ce que le hub contient :
                 // ni par la réponse, ni par l'erreur (« déjà dans le hub … »).
                 if let Some(m) = added.filter(|m| done.is_ok() && self.in_hub(&hub, m)) {
                     undo = Some(UndoEntry::HubRemove {
@@ -2186,8 +2186,8 @@ impl Core {
     /// `member` (déjà vérifié) est-il dans le hub `id` ?
     fn in_hub(&self, id: &str, member: &HubMember) -> bool {
         self.hub(id).is_ok_and(|c| {
-            if member.kind == MemberKind::Note {
-                c.notes.iter().any(|n| n.path == member.target)
+            if member.kind == MemberKind::Doc {
+                c.docs.iter().any(|n| n.path == member.target)
             } else {
                 c.members
                     .iter()
@@ -2404,22 +2404,22 @@ mod tests {
         // Un agent, une app : dans plusieurs.
         add(&mut core, "a", "agent", "org.hubio.file-sorter").unwrap();
         add(&mut core, "b", "agent", "org.hubio.file-sorter").unwrap();
-        add(&mut core, "a", "app", "org.hubio.notes").unwrap();
-        add(&mut core, "a", "view", "org.hubio.notes#list").unwrap();
-        // Une note n'est pas un membre : elle porte l'étiquette du hub, et
+        add(&mut core, "a", "app", "org.hubio.docs").unwrap();
+        add(&mut core, "a", "view", "org.hubio.docs#list").unwrap();
+        // Un doc n'est pas un membre : elle porte l'étiquette du hub, et
         // peut en porter plusieurs.
-        add(&mut core, "a", "note", "~/Documents/Notes/Lisbonne.md").unwrap();
-        let b = add(&mut core, "b", "note", "~/Documents/Notes/Lisbonne.md").unwrap();
-        assert_eq!(b["notes"][0]["path"], "~/Documents/Notes/Lisbonne.md");
+        add(&mut core, "a", "doc", "~/Documents/Docs/Lisbonne.md").unwrap();
+        let b = add(&mut core, "b", "doc", "~/Documents/Docs/Lisbonne.md").unwrap();
+        assert_eq!(b["docs"][0]["path"], "~/Documents/Docs/Lisbonne.md");
         // Refusés : hors de ~, composant inconnu, mauvais type, vue mal écrite.
         for (kind, target) in [
             ("file", "/etc/passwd"),
             ("file", "~/../x"),
             ("agent", "org.hubio.nobody"),
-            ("agent", "org.hubio.notes"),
+            ("agent", "org.hubio.docs"),
             ("app", "org.hubio.file-sorter"),
-            ("view", "org.hubio.notes"),
-            ("view", "org.hubio.notes#a b"),
+            ("view", "org.hubio.docs"),
+            ("view", "org.hubio.docs#a b"),
         ] {
             assert!(
                 add(&mut core, "a", kind, target).is_err(),
@@ -2434,7 +2434,7 @@ mod tests {
             json!({"id": "a", "member": {"kind": "file", "target": "~/Downloads/a.pdf"}}),
         );
         assert_eq!(c["members"].as_array().unwrap().len(), 3, "{c}");
-        assert_eq!(c["notes"].as_array().unwrap().len(), 1, "{c}");
+        assert_eq!(c["docs"].as_array().unwrap().len(), 1, "{c}");
         // Retiré de A : il peut aller dans B.
         add(&mut core, "b", "file", "~/Downloads/a.pdf").unwrap();
         // Les fichiers ne sont que des liens : rien n'a bougé.
@@ -2550,7 +2550,7 @@ mod tests {
         let f = fixture();
         let mut core = open_with(&f, "[defaults]\nwrite = \"allow\"\n");
         user(&mut core, "create_hub", json!({"name": "A"}));
-        for (kind, target) in [("file", "~/Downloads"), ("app", "org.hubio.notes")] {
+        for (kind, target) in [("file", "~/Downloads"), ("app", "org.hubio.docs")] {
             user(
                 &mut core,
                 "add_to_hub",
@@ -2578,16 +2578,16 @@ mod tests {
             assert_eq!(out["status"], "done", "{out}");
             serde_json::from_str(out["output"]["content"].as_str().unwrap()).unwrap()
         };
-        let app = json!({"kind": "member", "member": {"kind": "app", "target": "org.hubio.notes"}, "size": "wide"});
+        let app = json!({"kind": "member", "member": {"kind": "app", "target": "org.hubio.docs"}, "size": "wide"});
         // Docs publie un widget : la vue par défaut lui donne déjà son bloc.
-        assert_eq!(template[2]["member"]["target"], "org.hubio.notes", "{c}");
+        assert_eq!(template[2]["member"]["target"], "org.hubio.docs", "{c}");
         let more = json!({"kind": "resources", "size": "wide"});
         let out = done(&mut core, "1", json!({"hub": "a", "add_blocks": [more]}));
         let blocks = out["blocks"].as_array().unwrap();
         assert_eq!(blocks.len(), 4, "{out}");
         assert_eq!(&blocks[..3], &template[..], "{out}");
         assert!(out.get("removed_blocks").is_none(), "{out}");
-        // Docs a son aperçu : les notes du hub, listées par le cœur.
+        // Docs a son aperçu : les docs du hub, listées par le cœur.
         assert!(
             out["app_blocks"][0]
                 .as_str()
@@ -2611,49 +2611,49 @@ mod tests {
             json!({"hub": "a", "blocks": [app], "add_blocks": [app]}),
         );
         assert_ne!(out["status"], "done", "{out}");
-        // L'aperçu de Notes suit les notes du hub.
+        // L'aperçu de Docs suit les docs du hub.
         user(
             &mut core,
             "add_to_hub",
-            json!({"id": "a", "member": {"kind": "note", "target": "~/Documents/Notes/Cours.md"}}),
+            json!({"id": "a", "member": {"kind": "doc", "target": "~/Documents/Docs/Cours.md"}}),
         );
         let c = user(&mut core, "get_hub", json!({"id": "a"}));
         assert_eq!(
-            c["previews"]["org.hubio.notes"]["resources"],
-            json!([{"kind": "note", "target": "~/Documents/Notes/Cours.md"}]),
+            c["previews"]["org.hubio.docs"]["resources"],
+            json!([{"kind": "doc", "target": "~/Documents/Docs/Cours.md"}]),
             "{c}"
         );
     }
 
     #[test]
-    fn une_note_vit_dans_le_dossier_des_notes() {
-        assert!(is_note_path("~/Documents/Notes/Riemann hypothesis.md"));
-        assert!(is_note_path("~/Documents/Notes/a.markdown"));
-        assert!(!is_note_path("~/Documents/Notes"));
-        assert!(!is_note_path("~/Documents/Notes/"));
-        assert!(!is_note_path("~/Documents/Notes/Sous/X.md"));
-        assert!(!is_note_path("~/Documents/NotesX/a.md"));
-        assert!(!is_note_path("~/Documents/Maths/Riemann.md"));
-        assert!(!is_note_path("~/Documents/Notes/a.txt"));
+    fn a_doc_lives_in_the_docs_folder() {
+        assert!(is_doc_path("~/Documents/Docs/Riemann hypothesis.md"));
+        assert!(is_doc_path("~/Documents/Docs/a.markdown"));
+        assert!(!is_doc_path("~/Documents/Docs"));
+        assert!(!is_doc_path("~/Documents/Docs/"));
+        assert!(!is_doc_path("~/Documents/Docs/Sous/X.md"));
+        assert!(!is_doc_path("~/Documents/DocsX/a.md"));
+        assert!(!is_doc_path("~/Documents/Maths/Riemann.md"));
+        assert!(!is_doc_path("~/Documents/Docs/a.txt"));
     }
 
-    /// Un hub enregistré avant les étiquettes : sa note devient une note
-    /// étiquetée (son bloc reste, la vue Notes arrive) ; un .md rangé hors du
-    /// dossier des notes devient un fichier, bloc compris.
+    /// Un hub enregistré avant les étiquettes : son doc devient un doc
+    /// étiqueté (son bloc reste, la vue Docs arrive) ; un .md rangé hors du
+    /// dossier des docs devient un fichier, bloc compris.
     #[test]
-    fn les_anciennes_notes_de_hub_deviennent_des_etiquettes() {
+    fn old_hub_members_become_doc_tags() {
         let f = fixture();
         std::fs::create_dir_all(&f.state).unwrap();
         let membre = |kind: &str, target: &str| json!({"kind": kind, "target": target, "added_ms": 1, "added_by": "user"});
         let hubs = json!({"hubs": {"a": {
             "id": "a", "name": "A", "created_ms": 1, "updated_ms": 1, "created_by": "user",
             "members": [
-                membre("note", "~/Documents/Maths/Riemann.md"),
-                membre("note", "~/Documents/Notes/L.md"),
+                membre("doc", "~/Documents/Maths/Riemann.md"),
+                membre("doc", "~/Documents/Docs/L.md"),
             ],
             "blocks": [
-                {"kind": "member", "member": {"kind": "note", "target": "~/Documents/Maths/Riemann.md"}},
-                {"kind": "member", "member": {"kind": "note", "target": "~/Documents/Notes/L.md"}},
+                {"kind": "member", "member": {"kind": "doc", "target": "~/Documents/Maths/Riemann.md"}},
+                {"kind": "member", "member": {"kind": "doc", "target": "~/Documents/Docs/L.md"}},
             ],
         }}});
         std::fs::write(f.state.join(STATE_FILE), hubs.to_string()).unwrap();
@@ -2661,44 +2661,44 @@ mod tests {
         let hub = user(&mut core, "get_hub", json!({"id": "a"}));
         assert_eq!(hub["members"][0]["kind"], "file", "{hub}");
         assert_eq!(hub["members"][1]["kind"], "app", "{hub}");
-        assert_eq!(hub["members"][1]["target"], NOTES_APP, "{hub}");
+        assert_eq!(hub["members"][1]["target"], DOCS_APP, "{hub}");
         assert_eq!(hub["members"].as_array().unwrap().len(), 2, "{hub}");
-        assert_eq!(hub["notes"][0]["path"], "~/Documents/Notes/L.md", "{hub}");
+        assert_eq!(hub["docs"][0]["path"], "~/Documents/Docs/L.md", "{hub}");
         let blocks = hub["blocks"].as_array().unwrap();
         assert_eq!(blocks.len(), 2, "{hub}");
         assert_eq!(blocks[0]["member"]["kind"], "file", "{hub}");
-        // Le bloc de la note étiquetée reste ; retirer l'étiquette l'enlève.
-        assert_eq!(blocks[1]["member"]["kind"], "note", "{hub}");
+        // Le bloc du doc étiqueté reste ; retirer l'étiquette l'enlève.
+        assert_eq!(blocks[1]["member"]["kind"], "doc", "{hub}");
         let hub = user(
             &mut core,
             "remove_from_hub",
-            json!({"id": "a", "member": {"kind": "note", "target": "~/Documents/Notes/L.md"}}),
+            json!({"id": "a", "member": {"kind": "doc", "target": "~/Documents/Docs/L.md"}}),
         );
         assert_eq!(hub["blocks"].as_array().unwrap().len(), 1, "{hub}");
-        // Pas de bloc pour une note que le hub n'étiquette pas.
+        // Pas de bloc pour un doc que le hub n'étiquette pas.
         let refus = user_err(
             &mut core,
             "update_hub",
-            json!({"id": "a", "blocks": [{"kind": "member", "size": "tall", "member": {"kind": "note", "target": "~/Documents/Notes/L.md"}}]}),
+            json!({"id": "a", "blocks": [{"kind": "member", "size": "tall", "member": {"kind": "doc", "target": "~/Documents/Docs/L.md"}}]}),
         );
         assert!(refus.contains("not in hub"), "{refus}");
     }
 
-    /// L'aperçu d'un fichier ou d'une note du hub : le début du texte, les
+    /// L'aperçu d'un fichier ou d'un doc du hub : le début du texte, les
     /// entrées d'un dossier ; rien pour ce qui n'est pas dans le hub, et
     /// Une app ouverte comme vue d'un hub ne voit que les ressources du hub
-    /// dont elle ouvre le type ; une note créée y est rangée, une note mise
+    /// dont elle ouvre le type ; un doc créé y est rangée, un doc mise
     /// à la corbeille en sort.
     #[test]
     fn une_app_dans_un_hub() {
         let f = fixture();
-        std::fs::create_dir_all(f.home.join("Documents/Notes")).unwrap();
-        std::fs::write(f.home.join("Documents/Notes/L.md"), "# Lisbonne").unwrap();
-        std::fs::write(f.home.join("Documents/Notes/Courses.md"), "# Courses").unwrap();
+        std::fs::create_dir_all(f.home.join("Documents/Docs")).unwrap();
+        std::fs::write(f.home.join("Documents/Docs/L.md"), "# Lisbonne").unwrap();
+        std::fs::write(f.home.join("Documents/Docs/Courses.md"), "# Courses").unwrap();
         let mut core = open(&f);
         user(&mut core, "create_hub", json!({"name": "A"}));
         user(&mut core, "create_hub", json!({"name": "B"}));
-        for (kind, target) in [("note", "~/Documents/Notes/L.md"), ("file", "~/Downloads")] {
+        for (kind, target) in [("doc", "~/Documents/Docs/L.md"), ("file", "~/Downloads")] {
             user(
                 &mut core,
                 "add_to_hub",
@@ -2706,7 +2706,7 @@ mod tests {
             );
         }
         let tool = |core: &mut Core, hub: Option<&str>, name: &str, args: Value| {
-            let mut params = json!({"app": "org.hubio.notes", "name": name, "arguments": args});
+            let mut params = json!({"app": "org.hubio.docs", "name": name, "arguments": args});
             if let Some(h) = hub {
                 params["hub"] = json!(h);
             }
@@ -2716,15 +2716,15 @@ mod tests {
                 json!({"method": "app_tool", "params": params}),
             )
         };
-        // Ce que le pont montre à l'app : le nom et les notes, pas le dossier.
+        // Ce que le pont montre à l'app : le nom et les docs, pas le dossier.
         let seen = user(
             &mut core,
             "app_hub",
-            json!({"app": "org.hubio.notes", "hub": "a"}),
+            json!({"app": "org.hubio.docs", "hub": "a"}),
         );
         assert_eq!(seen["name"], "A");
         assert_eq!(seen["members"].as_array().unwrap().len(), 1);
-        assert_eq!(seen["members"][0]["target"], "~/Documents/Notes/L.md");
+        assert_eq!(seen["members"][0]["target"], "~/Documents/Docs/L.md");
         // Une app sans table [hub] ne s'ouvre pas dans un hub.
         assert!(
             try_run(
@@ -2734,11 +2734,11 @@ mod tests {
             )
             .is_err()
         );
-        // Dans le hub : la note du hub, oui ; une autre note, la liste du
+        // Dans le hub : le doc du hub, oui ; une autre doc, la liste du
         // dossier, non. Seule : tout ce que le manifeste déclare.
-        let l = json!({"path": "~/Documents/Notes/L.md"});
+        let l = json!({"path": "~/Documents/Docs/L.md"});
         assert!(tool(&mut core, Some("a"), "fs_stat", l.clone()).is_ok());
-        let courses = json!({"path": "~/Documents/Notes/Courses.md"});
+        let courses = json!({"path": "~/Documents/Docs/Courses.md"});
         let refus = tool(&mut core, Some("a"), "fs_read", courses.clone()).unwrap_err();
         assert!(refus.to_string().contains("not in hub"), "{refus}");
         assert!(
@@ -2746,12 +2746,12 @@ mod tests {
                 &mut core,
                 Some("a"),
                 "fs_list",
-                json!({"dir": "~/Documents/Notes"})
+                json!({"dir": "~/Documents/Docs"})
             )
             .is_err()
         );
         assert!(tool(&mut core, None, "fs_read", courses.clone()).is_ok());
-        // Le dossier du hub est un « file » : Notes n'ouvre que des notes,
+        // Le dossier du hub est un « file » : Docs n'ouvre que des docs,
         // et ses droits déclarés ne couvrent pas ~/Downloads de toute façon.
         assert!(
             tool(
@@ -2764,48 +2764,48 @@ mod tests {
         );
         // Un hub inconnu.
         assert!(tool(&mut core, Some("zz"), "fs_stat", l.clone()).is_err());
-        // Créer une note dans le hub la range dans le hub, au nom de l'app,
+        // Créer un doc dans le hub la range dans le hub, au nom de l'app,
         // sans rendre le hub « écrit par un agent ».
-        // Même quand le hub contient aussi le dossier des notes (en `file`).
+        // Même quand le hub contient aussi le dossier des docs (en `file`).
         user(
             &mut core,
             "add_to_hub",
-            json!({"id": "a", "member": {"kind": "file", "target": "~/Documents/Notes"}}),
+            json!({"id": "a", "member": {"kind": "file", "target": "~/Documents/Docs"}}),
         );
-        let neuve = json!({"path": "~/Documents/Notes/Plage.md", "content": "# Plage"});
+        let neuve = json!({"path": "~/Documents/Docs/Plage.md", "content": "# Plage"});
         tool(&mut core, Some("a"), "fs_write", neuve).unwrap();
         let hub = user(&mut core, "get_hub", json!({"id": "a"}));
         assert!(
-            hub["notes"]
+            hub["docs"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|n| n["path"] == "~/Documents/Notes/Plage.md"),
+                .any(|n| n["path"] == "~/Documents/Docs/Plage.md"),
             "{hub}"
         );
         assert!(hub.get("agent_written").is_none_or(|v| v != true), "{hub}");
-        // Écraser une note hors du hub (fs_save) reste refusé ; créer hors
+        // Écraser un doc hors du hub (fs_save) reste refusé ; créer hors
         // des droits déclarés aussi.
-        let ecrase = json!({"path": "~/Documents/Notes/Courses.md", "content": "x"});
+        let ecrase = json!({"path": "~/Documents/Docs/Courses.md", "content": "x"});
         assert!(tool(&mut core, Some("a"), "fs_save", ecrase).is_err());
         let dehors = json!({"path": "~/Documents/X.md", "content": "x"});
         assert!(tool(&mut core, Some("a"), "fs_write", dehors).is_err());
-        // Une note d'un autre hub ne se crée pas par-dessus (fs_write
+        // Un doc d'un autre hub ne se crée pas par-dessus (fs_write
         // n'écrase jamais) et ne se lit pas depuis A.
         user(
             &mut core,
             "add_to_hub",
-            json!({"id": "b", "member": {"kind": "note", "target": "~/Documents/Notes/Courses.md"}}),
+            json!({"id": "b", "member": {"kind": "doc", "target": "~/Documents/Docs/Courses.md"}}),
         );
         assert!(tool(&mut core, Some("a"), "fs_read", courses.clone()).is_err());
         assert!(tool(&mut core, Some("b"), "fs_read", courses).is_ok());
-        // Une note du hub ne se déplace pas ; à la corbeille, elle sort du hub.
+        // Un doc du hub ne se déplace pas ; à la corbeille, elle sort du hub.
         assert!(
             tool(
                 &mut core,
                 Some("a"),
                 "fs_move",
-                json!({"from": "~/Documents/Notes/L.md", "to_dir": "~/Documents/Notes"})
+                json!({"from": "~/Documents/Docs/L.md", "to_dir": "~/Documents/Docs"})
             )
             .is_err()
         );
@@ -2816,26 +2816,26 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|m| m["target"] == "~/Documents/Notes/L.md")
+                .any(|m| m["target"] == "~/Documents/Docs/L.md")
         );
-        // Une note est un Markdown du dossier des notes, rien d'autre : ni un
+        // Un doc est un Markdown du dossier des docs, rien d'autre : ni un
         // nom de dossier, ni un sous-dossier, ni un .md rangé ailleurs (un
-        // simple fichier, que Notes ne montrerait pas).
+        // simple fichier, que Docs ne montrerait pas).
         for target in [
-            "~/Documents/Notes/Sous",
-            "~/Documents/Notes/Sous/X.md",
+            "~/Documents/Docs/Sous",
+            "~/Documents/Docs/Sous/X.md",
             "~/Documents/Maths/Riemann.md",
         ] {
             let refus = user_err(
                 &mut core,
                 "add_to_hub",
-                json!({"id": "a", "member": {"kind": "note", "target": target}}),
+                json!({"id": "a", "member": {"kind": "doc", "target": target}}),
             );
             assert!(refus.contains("as a file"), "{refus}");
         }
-        // Notes ouverte seule voit à quel hub appartient chaque note (pas le
+        // Docs ouverte seule voit à quel hub appartient chaque doc (pas le
         // dossier ~/Downloads, qu'elle n'ouvre pas).
-        let hubs = user(&mut core, "app_hubs", json!({"app": "org.hubio.notes"}));
+        let hubs = user(&mut core, "app_hubs", json!({"app": "org.hubio.docs"}));
         let hubs = hubs.as_array().unwrap();
         let a = hubs.iter().find(|h| h["id"] == "a").unwrap();
         assert_eq!(a["name"], "A");
@@ -2845,24 +2845,24 @@ mod tests {
             .iter()
             .map(|m| m["target"].as_str().unwrap())
             .collect();
-        assert_eq!(cibles, ["~/Documents/Notes/Plage.md"]);
+        assert_eq!(cibles, ["~/Documents/Docs/Plage.md"]);
         let b = hubs.iter().find(|h| h["id"] == "b").unwrap();
-        assert_eq!(b["members"][0]["target"], "~/Documents/Notes/Courses.md");
-        // Notes, vue de A, retire l'étiquette de A d'une note : le fichier
-        // reste. Pas depuis une app qui n'ouvre pas les notes.
+        assert_eq!(b["members"][0]["target"], "~/Documents/Docs/Courses.md");
+        // Docs, vue de A, retire l'étiquette de A d'un doc : le fichier
+        // reste. Pas depuis une app qui n'ouvre pas les docs.
         let out = user(
             &mut core,
-            "app_untag_note",
-            json!({"app": "org.hubio.notes", "hub": "a", "path": "~/Documents/Notes/Plage.md"}),
+            "app_untag_doc",
+            json!({"app": "org.hubio.docs", "hub": "a", "path": "~/Documents/Docs/Plage.md"}),
         );
-        assert_eq!(out["untagged"], "~/Documents/Notes/Plage.md");
+        assert_eq!(out["untagged"], "~/Documents/Docs/Plage.md");
         let hub = user(&mut core, "get_hub", json!({"id": "a"}));
-        assert!(hub.get("notes").is_none(), "{hub}");
-        assert!(f.home.join("Documents/Notes/Plage.md").exists());
+        assert!(hub.get("docs").is_none(), "{hub}");
+        assert!(f.home.join("Documents/Docs/Plage.md").exists());
         assert!(user_err(
             &mut core,
-            "app_untag_note",
-            json!({"app": "org.hubio.hello", "hub": "b", "path": "~/Documents/Notes/Courses.md"}),
+            "app_untag_doc",
+            json!({"app": "org.hubio.hello", "hub": "b", "path": "~/Documents/Docs/Courses.md"}),
         )
         .contains("hub"));
         // Une app sans table [hub] : aucun hub.
@@ -2874,16 +2874,16 @@ mod tests {
         user(
             &mut core,
             "add_to_hub",
-            json!({"id": "b", "member": {"kind": "file", "target": "~/Documents/Notes/Projets"}}),
+            json!({"id": "b", "member": {"kind": "file", "target": "~/Documents/Docs/Projets"}}),
         );
-        let chez_b = json!({"path": "~/Documents/Notes/Projets/Y.md", "content": "y"});
+        let chez_b = json!({"path": "~/Documents/Docs/Projets/Y.md", "content": "y"});
         assert!(tool(&mut core, Some("a"), "fs_write", chez_b).is_err());
-        // Notes seule qui met à la corbeille une note de B : elle quitte B.
+        // Docs seule qui met à la corbeille un doc de B : elle quitte B.
         tool(
             &mut core,
             None,
             "fs_trash",
-            json!({"path": "~/Documents/Notes/Courses.md"}),
+            json!({"path": "~/Documents/Docs/Courses.md"}),
         )
         .unwrap();
         let b = user(&mut core, "get_hub", json!({"id": "b"}));
@@ -2892,7 +2892,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|m| m["target"] == "~/Documents/Notes/Courses.md"),
+                .any(|m| m["target"] == "~/Documents/Docs/Courses.md"),
             "{b}"
         );
     }
@@ -2901,14 +2901,14 @@ mod tests {
     #[test]
     fn apercu_des_membres() {
         let f = fixture();
-        std::fs::create_dir_all(f.home.join("Documents/Notes")).unwrap();
-        std::fs::write(f.home.join("Documents/Notes/L.md"), "# Lisbonne\n- Alfama").unwrap();
+        std::fs::create_dir_all(f.home.join("Documents/Docs")).unwrap();
+        std::fs::write(f.home.join("Documents/Docs/L.md"), "# Lisbonne\n- Alfama").unwrap();
         std::fs::write(f.home.join("Downloads/bin"), [0u8, 159, 146, 150]).unwrap();
         std::fs::write(f.home.join("Downloads/.cache"), "x").unwrap();
         let mut core = open(&f);
         user(&mut core, "create_hub", json!({"name": "A"}));
         for (kind, target) in [
-            ("note", "~/Documents/Notes/L.md"),
+            ("doc", "~/Documents/Docs/L.md"),
             ("file", "~/Downloads"),
             ("file", "~/Downloads/bin"),
             ("file", "~/Documents/absent.txt"),
@@ -2926,9 +2926,9 @@ mod tests {
                 json!({"method": "preview_hub_member", "params": {"id": "a", "member": {"kind": kind, "target": target}}}),
             )
         };
-        let note = preview(&mut core, "note", "~/Documents/Notes/L.md").unwrap();
-        assert_eq!(note["text"], "# Lisbonne\n- Alfama");
-        assert_eq!(note["dir"], false);
+        let doc = preview(&mut core, "doc", "~/Documents/Docs/L.md").unwrap();
+        assert_eq!(doc["text"], "# Lisbonne\n- Alfama");
+        assert_eq!(doc["dir"], false);
         let dir = preview(&mut core, "file", "~/Downloads").unwrap();
         assert_eq!(dir["dir"], true);
         let names: Vec<_> = dir["entries"]
@@ -2944,7 +2944,7 @@ mod tests {
         assert_eq!(absent["exists"], false);
         // Pas un membre ; pas un fichier.
         assert!(preview(&mut core, "file", "~/Downloads/a.pdf").is_err());
-        assert!(preview(&mut core, "app", "org.hubio.notes").is_err());
+        assert!(preview(&mut core, "app", "org.hubio.docs").is_err());
         // Un lien symbolique qui sort de ~ ne se suit pas.
         std::os::unix::fs::symlink("/etc", f.home.join("dehors")).unwrap();
         user(
@@ -3478,13 +3478,13 @@ mod tests {
         assert_eq!(bad["output"]["is_error"], true, "{bad}");
         assert_eq!(core.task(other).unwrap().hub, None);
 
-        // Ranger une note, avec accord.
+        // Ranger un doc, avec accord.
         let added = approved(
             &mut core,
             t,
             "5",
             "hub_add",
-            json!({"hub": "lisbonne", "kind": "note", "target": "~/Documents/Notes/L.md"}),
+            json!({"hub": "lisbonne", "kind": "doc", "target": "~/Documents/Docs/L.md"}),
         );
         assert_eq!(added["status"], "done", "{added}");
         assert_eq!(

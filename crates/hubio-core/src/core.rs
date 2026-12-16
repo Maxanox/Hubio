@@ -515,6 +515,8 @@ impl Core {
         retention: Duration,
     ) -> anyhow::Result<usize> {
         anyhow::ensure!(self.seq == 0, "the journal must be open before any task");
+        // Notes became docs: old names and paths move first (once).
+        crate::docs_migration::migrate(dir.as_ref(), self.home_dir.as_deref());
         self.load_components_state(dir.as_ref());
         self.load_hubs(dir.as_ref());
         self.load_recent(dir.as_ref());
@@ -551,7 +553,7 @@ impl Core {
     }
 
     /// La base des documents (`<état>/docs.db`, décision 50) : branchée aux
-    /// outils `doc_read` et `doc_edit`, puis les notes y entrent (celles qui
+    /// outils `doc_read` et `doc_edit`, puis les docs y entrent (celles qui
     /// y sont déjà y sont rapprochées de leur fichier).
     fn load_docs(&mut self, state_dir: &Path) {
         let Some(ctx) = self.broker.ctx.as_ref() else {
@@ -572,21 +574,21 @@ impl Core {
         let entries = self
             .home_dir
             .as_ref()
-            .map(|h| h.join(crate::hubs::NOTES_DIR.trim_start_matches("~/")))
+            .map(|h| h.join(crate::hubs::DOCS_DIR.trim_start_matches("~/")))
             .and_then(|dir| std::fs::read_dir(dir).ok());
         for entry in entries.into_iter().flatten().flatten() {
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            let path = format!("{}/{name}", crate::hubs::NOTES_DIR);
-            if !crate::hubs::is_note_path(&path) || !entry.file_type().is_ok_and(|t| t.is_file()) {
+            let path = format!("{}/{name}", crate::hubs::DOCS_DIR);
+            if !crate::hubs::is_doc_path(&path) || !entry.file_type().is_ok_and(|t| t.is_file()) {
                 continue;
             }
             if let Err(e) = hubio_tools::doc::import(ctx, &path) {
                 eprintln!("hubiod: note {path} not imported: {e}");
             }
         }
-        // Après l'import (qui retrouve les notes déplacées) : ce dont le
+        // Après l'import (qui retrouve les docs déplacés) : ce dont le
         // fichier n'existe plus quitte la base, et les vieilles versions
         // suivent Settings › Privacy.
         if let Some(store) = ctx.docs()
@@ -1768,8 +1770,8 @@ impl Core {
             Request::AppTasks { app } => Response::ok(self.app_tasks(app)?),
             Request::AppHub { app, hub } => Response::ok(self.app_hub(&app, &hub)?),
             Request::AppHubs { app } => Response::ok(self.app_hubs(&app)?),
-            Request::AppUntagNote { app, hub, path } => {
-                Response::ok(self.app_untag_note(&app, &hub, &path)?)
+            Request::AppUntagDoc { app, hub, path } => {
+                Response::ok(self.app_untag_doc(&app, &hub, &path)?)
             }
             Request::ListHubs { archived } => Response::ok(self.list_hubs(archived)),
             Request::GetHub { id } => Response::ok(self.get_hub_view(&id)?),
@@ -2185,8 +2187,8 @@ impl Core {
              Thread {child} “{}”, which you had assigned to {agent} for the request “{}”, {what}\n\n\
              Tell the user what they need to know, in one or two sentences, without restarting \
              the same work. The thread did this work, not you: state the result as a fact, \
-             never in the first person (\"The note … was created in …\", not \"I created \
-             a note\"), and don't copy the thread's sentences. If nothing is worth bothering \
+             never in the first person (\"The doc … was created in …\", not \"I created \
+             a doc\"), and don't copy the thread's sentences. If nothing is worth bothering \
              them, call reply_skip.",
                 thread.description, parent.description
             )
@@ -2755,28 +2757,28 @@ mod tests {
         let mut core = core();
         core.set_home(home.path()).unwrap();
         let app = |core: &mut Core, peer: &Peer, name: &str, args: serde_json::Value| {
-            let req = json!({"method": "app_tool", "params": {"app": "org.hubio.notes", "name": name, "arguments": args}});
+            let req = json!({"method": "app_tool", "params": {"app": "org.hubio.docs", "name": name, "arguments": args}});
             core.handle_as(peer, serde_json::from_value(req).unwrap())
         };
         let user = Peer::User;
-        let note = json!({"path": "~/Documents/Notes/a.md", "content": "# A"});
+        let note = json!({"path": "~/Documents/Docs/a.md", "content": "# A"});
         assert!(app(&mut core, &user, "fs_write", note).ok);
         let r = app(
             &mut core,
             &user,
             "fs_save",
-            json!({"path": "~/Documents/Notes/a.md", "content": "# B"}),
+            json!({"path": "~/Documents/Docs/a.md", "content": "# B"}),
         );
         assert!(r.ok, "{:?}", r.error);
         let r = app(
             &mut core,
             &user,
             "fs_list",
-            json!({"dir": "~/Documents/Notes"}),
+            json!({"dir": "~/Documents/Docs"}),
         );
         assert_eq!(r.result.unwrap()["entries"][0]["name"], "a.md");
         assert_eq!(
-            std::fs::read_to_string(home.path().join("Documents/Notes/a.md")).unwrap(),
+            std::fs::read_to_string(home.path().join("Documents/Docs/a.md")).unwrap(),
             "# B"
         );
         // Hors de son dossier : refusé, avec la capability manquante.
@@ -2789,7 +2791,7 @@ mod tests {
                 &mut core,
                 &sorter(),
                 "fs_list",
-                json!({"dir": "~/Documents/Notes"})
+                json!({"dir": "~/Documents/Docs"})
             )
             .ok
         );
@@ -2932,7 +2934,7 @@ mod tests {
             .ok
         );
 
-        // L'utilisateur approuve ; l'audit le note au nom de l'utilisateur.
+        // L'utilisateur approuve ; l'audit le doc au nom de l'utilisateur.
         let resolved = as_peer(
             &mut core,
             &Peer::User,

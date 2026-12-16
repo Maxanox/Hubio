@@ -1,0 +1,40 @@
+# App de référence : des docs en Markdown, rangées dans ~/Documents/Docs.
+# Voir docs/ecrire-une-app.md, qui la prend pour exemple.
+#
+# Les droits de l'app sont ceux-ci, et rien d'autre : sa vue ne voit que
+# ses propres fichiers (hubio://app/org.hubio.docs/…) et, par hubio://api/,
+# les outils de fichiers dans ~/Documents/Docs. Le cœur vérifie chaque appel
+# contre cette liste et audite les écritures au nom de l'app.
+#
+# Le dossier est partagé avec les agents : l'agent « Docs de dossier »
+# (org.hubio.folder-summarizer) y écrit ses docs, qui apparaissent dans l'app.
+id = "org.hubio.docs"
+name = "Docs"
+version = "0.3.0"
+kind = "app"
+entry = "index.html"
+capabilities = [
+  "ui:window:open",
+  "fs:~/Documents/Docs:list",
+  "fs:~/Documents/Docs:read",
+  "fs:~/Documents/Docs:write",
+  "fs:~/Documents/Docs:delete",
+  # Ses réglages à elle (dernière doc ouvert, sections repliées), gardés
+  # par le cœur à part (docs/stockage.md). Les docs restent des fichiers.
+  "storage:kv:readwrite",
+]
+provides = []
+
+# Docs sait aussi servir de vue dans un hub : ouverte depuis un hub, elle
+# ne voit que les docs qui portent l'étiquette du hub (ses droits ci-dessus,
+# réduits à ces docs), et un doc qu'elle y crée reçoit l'étiquette. Ouverte
+# seule (galerie des apps), elle voit toutes ses docs, rangées par hub.
+[hub]
+opens = ["doc"]
+
+# Son aperçu dans la vue d'ensemble d'un hub : les docs du hub, listées par
+# le cœur (toujours à jour, même app fermée), chacune s'ouvrant dans Docs.
+# Le même mécanisme que toute app (docs/hubs.md, « Aperçu d'une app »).
+[preview]
+label = "Docs"
+resources = true

@@ -22,13 +22,13 @@ export interface BreadcrumbTab {
   /** The icon: a known kind (see Trail.svelte). */
   icon:
     | "overview"
-    | "note"
+    | "doc"
     | "file"
     | "app"
     | "threads"
     | "activity"
     | "web";
-  /** What is written on the right in the menu ("Note", "3 threads"). */
+  /** What is written on the right in the menu ("Doc", "3 threads"). */
   detail?: string;
   /** An approval is waiting in this tab. */
   waiting?: boolean;

@@ -1,6 +1,6 @@
 # Modèle simulé de scripts/demo.sh, quand aucun vrai modèle n'est donné
 # (HUBIO_MODEL). Hubio, l'agent natif, répond aux salutations et confie
-# une demande de rangement, de note ou d'app à un thread ;
+# une demande de rangement, de doc ou d'app à un thread ;
 # le rangeur y joue une tâche de rangement des fichiers de démo :
 # lister, proposer un plan de trois déplacements (une seule approbation),
 # les faire, conclure. Pour un vrai modèle local :
@@ -68,16 +68,16 @@ text = "I rewrote the brief on your Home (the demo's simulated model sees no fac
 # rejouée autant de fois qu'on veut.
 #
 # Écrire dans un thread (décision 28). Dans le thread de rangement, écris
-# « Also add the hotel in Lisbon to my projects note » : le rangeur voit que
+# « Also add the hotel in Lisbon to my projects doc » : le rangeur voit que
 # ça vise un autre sujet et le renvoie à Hubio (thread_redirect, offert
 # seulement pour un message de l'utilisateur dans un thread) ; Hubio le
-# confie au thread de Notes de dossier (thread_forward, numéro lu dans le
-# message du réveil), qui écrit la note. Un autre message dans un thread
+# confie au thread de Résumés de dossier (thread_forward, numéro lu dans le
+# message du réveil), qui écrit le doc. Un autre message dans un thread
 # reçoit une réponse simple.
 [[reply]]
 for_tool = "thread_redirect"
 last = ["passed_to"]
-text = "This is about your projects note, not about tidying the downloads: I passed it to Hubio."
+text = "This is about your projects doc, not about tidying the downloads: I passed it to Hubio."
 
 [[reply]]
 for_tool = "thread_redirect"
@@ -85,7 +85,7 @@ last = ["hotel", "lisbon", "home", "clock", "accueil", "horloge", "météo", "we
 text = ""
 [[reply.tool_call]]
 name = "thread_redirect"
-arguments = '{"note": "This is about your projects note, not about tidying the downloads: I passed it to Hubio."}'
+arguments = '{"note": "This is about your projects doc, not about tidying the downloads: I passed it to Hubio."}'
 
 [[reply]]
 for_tool = "thread_redirect"
@@ -98,44 +98,44 @@ arguments = '{"items": [{"title": "Read your message", "status": "done"}]}'
 [[reply]]
 for_tool = "thread_redirect"
 step = 1
-text = "Noted. The demo's simulated model can't do more in this thread: try writing something that belongs to another thread, like \"Also add the hotel in Lisbon to my projects note\"."
+text = "Noted. The demo's simulated model can't do more in this thread: try writing something that belongs to another thread, like \"Also add the hotel in Lisbon to my projects doc\"."
 
-# Hubio réveillé par un renvoi : il confie le message au thread de Notes de
+# Hubio réveillé par un renvoi : il confie le message au thread de Résumés de
 # dossier s'il y en a un, sinon il le dit.
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-when = ["(folder notes, "]
-text = "I'm giving this to the thread that writes your notes."
+when = ["(folder summaries, "]
+text = "I'm giving this to the thread that writes your docs."
 [[reply.tool_call]]
 name = "thread_forward"
-arguments = '{"thread": {thread:Folder notes}, "message": "Also add the hotel in Lisbon to my projects note"}'
+arguments = '{"thread": {thread:Folder summaries}, "message": "Also add the hotel in Lisbon to my projects doc"}'
 
 [[reply]]
 for_tool = "task_delegate"
 step = 1
-when = ["(folder notes, "]
-text = "Your message about the projects note is now in <Thread id={{thread:Folder notes}}>Folder notes</Thread>, which takes it from there (the demo's simulated model)."
+when = ["(folder summaries, "]
+text = "Your message about the projects doc is now in <Thread id={{thread:Folder summaries}}>Folder summaries</Thread>, which takes it from there (the demo's simulated model)."
 
 [[reply]]
 for_tool = "task_delegate"
 step = 0
 when = ["[forwarded by a thread]"]
-text = "None of your threads writes notes yet: ask me \"Make a note of my projects\" first, then write in the tidy-up thread again (the demo's simulated model)."
+text = "None of your threads writes docs yet: ask me \"Write a doc about my projects\" first, then write in the tidy-up thread again (the demo's simulated model)."
 
-# Notes de dossier reprend son thread avec le message que Hubio lui confie.
+# Résumés de dossier reprend son thread avec le message que Hubio lui confie.
 [[reply]]
 for_tool = "fs_write"
 last = ["lisbon hotel.md"]
-text = "Added: ~/Documents/Notes/Lisbon hotel.md, next to your projects note (the demo's simulated model)."
+text = "Added: ~/Documents/Docs/Lisbon hotel.md, next to your projects doc (the demo's simulated model)."
 
 [[reply]]
 for_tool = "fs_write"
 last = ["hotel in lisbon"]
-text = "I'll add the hotel to your notes."
+text = "I'll add the hotel to your docs."
 [[reply.tool_call]]
 name = "fs_write"
-arguments = '''{"path": "~/Documents/Notes/Lisbon hotel.md", "content": "# Hotel in Lisbon\n\nFor the trip from March 12 to 16 (see Projects).\n\n- [ ] Pick between Alfama and Bairro Alto\n- [ ] Book for two, within the 900 euro budget\n"}'''
+arguments = '''{"path": "~/Documents/Docs/Lisbon hotel.md", "content": "# Hotel in Lisbon\n\nFor the trip from March 12 to 16 (see Projects).\n\n- [ ] Pick between Alfama and Bairro Alto\n- [ ] Book for two, within the 900 euro budget\n"}'''
 
 # Un thread a fini et réveille Hubio (le cœur crée la tâche de réveil) :
 # il prévient l'utilisateur. Placé en premier, car le message du réveil
@@ -218,7 +218,7 @@ text = "Here we go: the joke teller has its thread, and its joke is on the way (
 # Une demande qu'aucun agent précis ne couvre, dans un hub neuf (« Make me
 # a hub for my maths classes with a revision sheet on the Riemann
 # hypothesis ») : Hubio crée le hub, puis lance l'agent généraliste dedans
-# (task_delegate avec hub : un accord). La note écrite y est rangée.
+# (task_delegate avec hub : un accord). Le doc écrite y est rangée.
 [[reply]]
 for_tool = "task_delegate"
 step = 0
@@ -244,13 +244,13 @@ when = ["riemann"]
 text = "The hub is ready: I'm starting the General agent in it."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.general-agent", "description": "Write a revision sheet on the Riemann hypothesis, as a note", "hub": "maths-courses"}'
+arguments = '{"agent": "org.hubio.general-agent", "description": "Write a revision sheet on the Riemann hypothesis, as a doc", "hub": "maths-courses"}'
 
 [[reply]]
 for_tool = "task_delegate"
 step = 3
 when = ["riemann"]
-text = "I created the hub <Hub id=\"maths-courses\">Maths courses</Hub> and started a thread with the General agent: it writes the sheet as a note, which you'll find in the hub and in <App id=\"org.hubio.notes\">Notes</App>. In short, the hypothesis says\n\n$$\n\\zeta(\\rho) = 0,\\ 0 < \\mathrm{Re}(\\rho) < 1 \\implies \\mathrm{Re}(\\rho) = \\tfrac{1}{2}\n$$\n\nand it would give $\\pi(x) = \\mathrm{Li}(x) + O(\\sqrt{x}\\,\\log x)$ (the demo's simulated model)."
+text = "I created the hub <Hub id=\"maths-courses\">Maths courses</Hub> and started a thread with the General agent: it writes the sheet as a doc, which you'll find in the hub and in <App id=\"org.hubio.docs\">Notes</App>. In short, the hypothesis says\n\n$$\n\\zeta(\\rho) = 0,\\ 0 < \\mathrm{Re}(\\rho) < 1 \\implies \\mathrm{Re}(\\rho) = \\tfrac{1}{2}\n$$\n\nand it would give $\\pi(x) = \\mathrm{Li}(x) + O(\\sqrt{x}\\,\\log x)$ (the demo's simulated model)."
 
 # Une demande d'app (« Crée-moi une app tableau de bord ») : il confie le
 # travail au créateur d'apps, qui l'écrit avec le SDK (voir plus bas).
@@ -263,7 +263,7 @@ text = "Let me see which agents can help you."
 name = "agents_list"
 arguments = '{}'
 
-# Une app carnet de notes : même chemin, autre description.
+# Une app carnet : même chemin, autre description.
 [[reply]]
 for_tool = "task_delegate"
 step = 1
@@ -271,7 +271,7 @@ when = ["notebook", "carnet"]
 text = "The App builder can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.app-builder", "description": "Create a notebook app that writes to ~/Documents/Notes"}'
+arguments = '{"agent": "org.hubio.app-builder", "description": "Create a notebook app that writes to ~/Documents/Docs"}'
 
 [[reply]]
 for_tool = "task_delegate"
@@ -313,8 +313,8 @@ step = 2
 when = ["tidy", "sort", "download", "organi", "range ", "trie", "téléchargement"]
 text = "I started a thread with the File sorter to tidy up your downloads. It will ask for your approval before moving anything (the demo's simulated model)."
 
-# 2. Une demande de note : il confie le travail à Notes de dossier, qui
-# écrit dans ~/Documents/Notes, le dossier de l'app Notes.
+# 2. Une demande de doc : il confie le travail à Résumés de dossier, qui
+# écrit dans ~/Documents/Docs, le dossier de l'app Docs.
 [[reply]]
 for_tool = "task_delegate"
 step = 0
@@ -328,23 +328,23 @@ arguments = '{}'
 for_tool = "task_delegate"
 step = 1
 when = ["note", "project", "summar", "projet", "résum"]
-text = "Folder notes can do that: I'm handing it the task."
+text = "Folder summaries can do that: I'm handing it the task."
 [[reply.tool_call]]
 name = "task_delegate"
-arguments = '{"agent": "org.hubio.note-taker", "description": "Make a note that sums up the ~/Documents/Projects folder"}'
+arguments = '{"agent": "org.hubio.folder-summarizer", "description": "Write a doc that sums up the ~/Documents/Projects folder"}'
 
 [[reply]]
 for_tool = "task_delegate"
 step = 2
 when = ["note", "project", "summar", "projet", "résum"]
-text = "I started a thread with Folder notes. It will ask for your approval before writing the note, which you'll then find in the Notes app (the demo's simulated model)."
+text = "I started a thread with Folder summaries. It will ask for your approval before writing the doc, which you'll then find in the Docs app (the demo's simulated model)."
 
 # 3. Tout le reste (salutation, question) : il répond directement, sans
 # lancer de thread (un orchestrateur peut répondre sans outil).
 [[reply]]
 for_tool = "task_delegate"
 step = 0
-text = "Hi! I'm Hubio. Tell me what you want to do and I'll hand the work to the right agent. Try \"Tidy up my downloads\", \"Make a note of my projects\", \"Make me a dashboard app\" or \"make an agent that tells jokes\" (the demo's simulated model, which only understands these requests; cargo dev demo --model gemini for a real model)."
+text = "Hi! I'm Hubio. Tell me what you want to do and I'll hand the work to the right agent. Try \"Tidy up my downloads\", \"Write a doc about my projects\", \"Make me a dashboard app\" or \"make an agent that tells jokes\" (the demo's simulated model, which only understands these requests; cargo dev demo --model gemini for a real model)."
 
 # Le rangeur (seul à offrir fs_move), lui aussi sans état.
 [[reply]]
@@ -423,17 +423,17 @@ when = ["riemann"]
 text = "Writing the revision sheet."
 [[reply.tool_call]]
 name = "fs_write"
-arguments = '''{"path": "~/Documents/Notes/Riemann hypothesis.md", "content": "# Riemann hypothesis: revision sheet\n\n## The statement\n\nAll non-trivial zeros of the Riemann zeta function have real part 1/2.\n\n## The zeta function\n\n$$\n\\zeta(s) = \\sum_{n=1}^{\\infty} \\frac{1}{n^s} = \\prod_{p \\text{ prime}} \\frac{1}{1 - p^{-s}}\n$$\n\n- For Re(s) > 1: $\\zeta(s) = \\sum_{n \\geq 1} 1/n^s$.\n- Euler product: $\\zeta(s) = \\prod_p (1 - p^{-s})^{-1}$, over the primes.\n- It extends to the whole complex plane, except a simple pole at s = 1.\n\n## Zeros\n\n- Trivial zeros: -2, -4, -6, ...\n- Non-trivial zeros: in the critical strip 0 < Re(s) < 1.\n- The hypothesis: they all lie on the critical line Re(s) = 1/2.\n\n## Why it matters\n\n- It gives the best error term in the prime number theorem: $\\pi(x) = \\mathrm{Li}(x) + O(\\sqrt{x} \\log x)$.\n- Many results are proved \"assuming RH\".\n\n## Status\n\n- Stated by Riemann in 1859; still unproven.\n- One of the Clay Millennium Prize problems.\n- Billions of zeros checked numerically: all on the line.\n"}'''
+arguments = '''{"path": "~/Documents/Docs/Riemann hypothesis.md", "content": "# Riemann hypothesis: revision sheet\n\n## The statement\n\nAll non-trivial zeros of the Riemann zeta function have real part 1/2.\n\n## The zeta function\n\n$$\n\\zeta(s) = \\sum_{n=1}^{\\infty} \\frac{1}{n^s} = \\prod_{p \\text{ prime}} \\frac{1}{1 - p^{-s}}\n$$\n\n- For Re(s) > 1: $\\zeta(s) = \\sum_{n \\geq 1} 1/n^s$.\n- Euler product: $\\zeta(s) = \\prod_p (1 - p^{-s})^{-1}$, over the primes.\n- It extends to the whole complex plane, except a simple pole at s = 1.\n\n## Zeros\n\n- Trivial zeros: -2, -4, -6, ...\n- Non-trivial zeros: in the critical strip 0 < Re(s) < 1.\n- The hypothesis: they all lie on the critical line Re(s) = 1/2.\n\n## Why it matters\n\n- It gives the best error term in the prime number theorem: $\\pi(x) = \\mathrm{Li}(x) + O(\\sqrt{x} \\log x)$.\n- Many results are proved \"assuming RH\".\n\n## Status\n\n- Stated by Riemann in 1859; still unproven.\n- One of the Clay Millennium Prize problems.\n- Billions of zeros checked numerically: all on the line.\n"}'''
 
 [[reply]]
 for_tool = "fs_write"
 step = 1
 when = ["riemann"]
-text = "The revision sheet is written: ~/Documents/Notes/Riemann hypothesis.md, in the hub (the demo's simulated model)."
+text = "The revision sheet is written: ~/Documents/Docs/Riemann hypothesis.md, in the hub (the demo's simulated model)."
 
-# Notes de dossier (seul à offrir fs_write), lui aussi sans état : il lit
-# ~/Documents/Projets et écrit une note dans ~/Documents/Notes, qui apparaît
-# dans l'app Notes. Pour rejouer, mets la note à la corbeille depuis l'app.
+# Résumés de dossier (seul à offrir fs_write), lui aussi sans état : il lit
+# ~/Documents/Projets et écrit un doc dans ~/Documents/Docs, qui apparaît
+# dans l'app Docs. Pour rejouer, mets le doc à la corbeille depuis l'app.
 [[reply]]
 for_tool = "fs_write"
 step = 0
@@ -459,15 +459,15 @@ arguments = '{"path": "~/Documents/Projects/trip-to-lisbon.txt"}'
 [[reply]]
 for_tool = "fs_write"
 step = 2
-text = "Writing the note."
+text = "Writing the doc."
 [[reply.tool_call]]
 name = "fs_write"
-arguments = '''{"path": "~/Documents/Notes/Projects.md", "content": "# Projects\n\nSummary of the `~/Documents/Projects` folder, written by the Folder notes agent.\n\n- **budget-2027.txt**: the monthly budget (rent, groceries, transport, savings) and the goal of saving 3,600 euros in 2027.\n- **hubio-ideas.txt**: ideas for Hubio (terminal and browser, settings, an always-visible bar).\n- **trip-to-lisbon.txt**: the trip to Lisbon from March 12 to 16; flights booked, hotel to pick, 900 euros for two.\n\n## To do\n\n- [ ] Pick the hotel in Lisbon (Alfama or Bairro Alto)\n- [ ] Set up savings of 300 euros a month\n\nThree projects under way: a tight but workable budget, a trip that's almost ready, and ideas for what's next in Hubio.\n"}'''
+arguments = '''{"path": "~/Documents/Docs/Projects.md", "content": "# Projects\n\nSummary of the `~/Documents/Projects` folder, written by the Folder summaries agent.\n\n- **budget-2027.txt**: the monthly budget (rent, groceries, transport, savings) and the goal of saving 3,600 euros in 2027.\n- **hubio-ideas.txt**: ideas for Hubio (terminal and browser, settings, an always-visible bar).\n- **trip-to-lisbon.txt**: the trip to Lisbon from March 12 to 16; flights booked, hotel to pick, 900 euros for two.\n\n## To do\n\n- [ ] Pick the hotel in Lisbon (Alfama or Bairro Alto)\n- [ ] Set up savings of 300 euros a month\n\nThree projects under way: a tight but workable budget, a trip that's almost ready, and ideas for what's next in Hubio.\n"}'''
 
 [[reply]]
 for_tool = "fs_write"
 step = 3
-text = "Note written: ~/Documents/Notes/Projects.md. It sums up the 2027 budget, the ideas for Hubio and the trip to Lisbon (the demo's simulated model)."
+text = "Doc written: ~/Documents/Docs/Projects.md. It sums up the 2027 budget, the ideas for Hubio and the trip to Lisbon (the demo's simulated model)."
 
 # Le conteur de blagues (agent créé par Hubio, sans outil).
 [[reply]]
@@ -475,9 +475,9 @@ step = 0
 when = ["joke", "blague"]
 text = "Why don't skeletons fight each other? They don't have the guts. (the demo's simulated model)"
 
-# Une app qui agit (« Crée-moi une app carnet de notes ») : le créateur
+# Une app qui agit (« Crée-moi une app carnet ») : le créateur
 # d'apps écrit « Carnet », qui écrit et met à la corbeille dans
-# ~/Documents/Notes. Placée avant le tableau de bord, choisie d'après la
+# ~/Documents/Docs. Placée avant le tableau de bord, choisie d'après la
 # demande de départ.
 [[reply]]
 for_tool = "app_create"
@@ -492,16 +492,16 @@ arguments = '{}'
 for_tool = "app_create"
 step = 1
 when = ["notebook", "carnet"]
-text = "Writing the app: add a note, the list, the trash."
+text = "Writing the app: add a doc, the list, the trash."
 [[reply.tool_call]]
 name = "app_create"
-arguments = '''{"name": "Notebook", "description": "Write notes to ~/Documents/Notes, read them back and move them to the trash.", "capabilities": ["fs:~/Documents/Notes:list", "fs:~/Documents/Notes:write", "fs:~/Documents/Notes:delete"], "files": [{"path": "index.html", "content": "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Notebook</title>\n<link rel=\"stylesheet\" href=\"hubio://sdk/hubio.css\">\n<main class=\"h-app\">\n  <header class=\"h-header\">\n    <div>\n      <h1 class=\"h-title\">Notebook</h1>\n      <p class=\"h-muted\">Your notes in ~/Documents/Notes</p>\n    </div>\n  </header>\n  <section class=\"h-card h-stack\">\n    <div class=\"h-row\">\n      <input class=\"h-input\" id=\"titre\" placeholder=\"Note title\">\n      <button class=\"h-button h-primary\" id=\"ajouter\">Add</button>\n    </div>\n    <textarea class=\"h-input\" id=\"texte\" rows=\"4\" placeholder=\"Text\"></textarea>\n    <p class=\"h-error\" id=\"erreur\"></p>\n  </section>\n  <section class=\"h-card\">\n    <h2 class=\"h-subtitle\">Notes</h2>\n    <ul class=\"h-list\" id=\"notes\"></ul>\n  </section>\n</main>\n<script type=\"module\" src=\"app.js\"></script>\n</html>\n"}, {"path": "app.js", "content": "// Notebook: create, read and trash notes, with the Hubio SDK.\nimport { tool, call, list, h, format } from \"hubio://sdk/hubio.js\";\n\nconst dossier = \"~/Documents/Notes\";\nconst notes = tool(\"fs_list\", { dir: dossier });\nconst erreur = document.getElementById(\"erreur\");\nconst agir = async (f) => {\n  erreur.textContent = \"\";\n  try { await f(); notes.refresh(); } catch (e) { erreur.textContent = e.message; }\n};\n\ndocument.getElementById(\"ajouter\").onclick = () => agir(async () => {\n  const titre = document.getElementById(\"titre\").value.trim();\n  if (!titre) throw new Error(\"Give the note a title.\");\n  await call(\"fs_save\", { path: `${dossier}/${titre}.md`, content: document.getElementById(\"texte\").value });\n  document.getElementById(\"titre\").value = \"\";\n  document.getElementById(\"texte\").value = \"\";\n});\n\nlist(\"#notes\", notes, (f) =>\n  h(\"li\", {}, h(\"span\", {}, f.name), h(\"span\", { class: \"h-muted\" }, format.bytes(f.size)),\n    h(\"button\", { class: \"h-button\", onclick: () => agir(() => call(\"fs_trash\", { path: `${dossier}/${f.name}` })) }, \"Trash\")),\n  { pick: (d) => d.entries.filter((e) => e.kind === \"fichier\"), empty: \"No notes.\" });\n"}]}'''
+arguments = '''{"name": "Notebook", "description": "Write docs to ~/Documents/Docs, read them back and move them to the trash.", "capabilities": ["fs:~/Documents/Docs:list", "fs:~/Documents/Docs:write", "fs:~/Documents/Docs:delete"], "files": [{"path": "index.html", "content": "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n<title>Notebook</title>\n<link rel=\"stylesheet\" href=\"hubio://sdk/hubio.css\">\n<main class=\"h-app\">\n  <header class=\"h-header\">\n    <div>\n      <h1 class=\"h-title\">Notebook</h1>\n      <p class=\"h-muted\">Your docs in ~/Documents/Docs</p>\n    </div>\n  </header>\n  <section class=\"h-card h-stack\">\n    <div class=\"h-row\">\n      <input class=\"h-input\" id=\"titre\" placeholder=\"Note title\">\n      <button class=\"h-button h-primary\" id=\"ajouter\">Add</button>\n    </div>\n    <textarea class=\"h-input\" id=\"texte\" rows=\"4\" placeholder=\"Text\"></textarea>\n    <p class=\"h-error\" id=\"erreur\"></p>\n  </section>\n  <section class=\"h-card\">\n    <h2 class=\"h-subtitle\">Notes</h2>\n    <ul class=\"h-list\" id=\"docs\"></ul>\n  </section>\n</main>\n<script type=\"module\" src=\"app.js\"></script>\n</html>\n"}, {"path": "app.js", "content": "// Notebook: create, read and trash docs, with the Hubio SDK.\nimport { tool, call, list, h, format } from \"hubio://sdk/hubio.js\";\n\nconst dossier = \"~/Documents/Docs\";\nconst docs = tool(\"fs_list\", { dir: dossier });\nconst erreur = document.getElementById(\"erreur\");\nconst agir = async (f) => {\n  erreur.textContent = \"\";\n  try { await f(); docs.refresh(); } catch (e) { erreur.textContent = e.message; }\n};\n\ndocument.getElementById(\"ajouter\").onclick = () => agir(async () => {\n  const titre = document.getElementById(\"titre\").value.trim();\n  if (!titre) throw new Error(\"Give the doc a title.\");\n  await call(\"fs_save\", { path: `${dossier}/${titre}.md`, content: document.getElementById(\"texte\").value });\n  document.getElementById(\"titre\").value = \"\";\n  document.getElementById(\"texte\").value = \"\";\n});\n\nlist(\"#docs\", docs, (f) =>\n  h(\"li\", {}, h(\"span\", {}, f.name), h(\"span\", { class: \"h-muted\" }, format.bytes(f.size)),\n    h(\"button\", { class: \"h-button\", onclick: () => agir(() => call(\"fs_trash\", { path: `${dossier}/${f.name}` })) }, \"Trash\")),\n  { pick: (d) => d.entries.filter((e) => e.kind === \"fichier\"), empty: \"No docs.\" });\n"}]}'''
 
 [[reply]]
 for_tool = "app_create"
 step = 2
 when = ["notebook", "carnet"]
-text = "The \"Notebook\" app is on the home screen. It writes your notes to ~/Documents/Notes and can move them to the trash; approve its rights so it can do that (the demo's simulated model)."
+text = "The \"Notebook\" app is on the home screen. It writes your docs to ~/Documents/Docs and can move them to the trash; approve its rights so it can do that (the demo's simulated model)."
 
 # Le créateur d'apps (seul à offrir app_create), sans état : il regarde ce
 # qu'une app peut utiliser, puis écrit « Mon tableau de bord » (HTML, CSS et

@@ -17,7 +17,7 @@
 		onclose: () => void;
 	} = $props();
 
-	let kind: HubMember['kind'] = $state('note');
+	let kind: HubMember['kind'] = $state('doc');
 	let target = $state('');
 	let error = $state('');
 	const apps = $derived(components.filter((c) => c.kind === 'app'));
@@ -43,7 +43,7 @@
 
 	<form class="add" onsubmit={add}>
 		<div class="kinds" role="radiogroup" aria-label="What to add">
-			{#each [['note', 'Tag a note'], ['file', 'A file or folder'], ['app', 'An app'], ['agent', 'An agent']] as [k, label] (k)}
+			{#each [['doc', 'A doc'], ['file', 'A file or folder'], ['app', 'An app'], ['agent', 'An agent']] as [k, label] (k)}
 				<button type="button" class={['hb-chip', kind === k && 'accent']} role="radio" aria-checked={kind === k} onclick={() => setKind(k as HubMember['kind'])}>{label}</button>
 			{/each}
 		</div>
@@ -59,16 +59,16 @@
 			<input
 				class="hb-input"
 				bind:value={target}
-				placeholder={kind === 'note' ? '~/Documents/Notes/Lisbon.md' : '~/Documents/Lisbon'}
+				placeholder={kind === 'doc' ? '~/Documents/Docs/Lisbon.md' : '~/Documents/Lisbon'}
 				aria-label="The path, under ~"
 				autocomplete="off"
 			/>
 		{/if}
-		<button type="submit" class="hb-btn primary" disabled={!target.trim()}>{kind === 'note' ? 'Tag' : 'Add here'}</button>
+		<button type="submit" class="hb-btn primary" disabled={!target.trim()}>{kind === 'doc' ? 'Tag' : 'Add here'}</button>
 		<button type="button" class="hb-btn quiet" onclick={onclose}>Cancel</button>
 		<p class="hb-hint help">
-			{#if kind === 'note'}
-				The note gets this hub's tag and shows in the hub's Notes view. A note can be in several hubs.
+			{#if kind === 'doc'}
+				The doc gets this hub's tag and shows in the hub's Docs tab. A doc can be in several hubs.
 			{:else}
 				It's only a link: nothing is moved or copied. A file lives in one hub only.
 			{/if}

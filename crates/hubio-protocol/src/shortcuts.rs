@@ -284,10 +284,10 @@ impl Combo {
         };
         if only(true, false, false, false) {
             return match self.key.as_str() {
-                "S" => Some("apps save with it (Notes too)"),
-                "N" => Some("apps create a new item with it (Notes too)"),
-                "E" => Some("Notes switches between reading and editing with it"),
-                "F" => Some("apps and pages search with it (Notes too)"),
+                "S" => Some("apps save with it (Docs too)"),
+                "N" => Some("apps create a new item with it (Docs too)"),
+                "E" => Some("Docs switches between reading and editing with it"),
+                "F" => Some("apps and pages search with it (Docs too)"),
                 "K" => Some("many web apps open their command palette or insert a link with it"),
                 "B" | "I" | "U" => Some("text editors use it for bold, italic or underline"),
                 "P" => Some("apps print with it"),

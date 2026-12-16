@@ -8,7 +8,7 @@ import type { HubSummary } from '#lib/hubs.js';
 import type { Ici } from '#lib/ici.js';
 import { sansBalises } from '#lib/objets.js';
 
-export type Sorte = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'note' | 'file' | 'thread' | 'agent' | 'web';
+export type Sorte = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'doc' | 'file' | 'thread' | 'agent' | 'web';
 
 export interface Resultat {
 	cle: string;
@@ -36,7 +36,7 @@ export interface Donnees {
 	requete: string;
 	ici: Ici | null;
 	hubs: HubSummary[];
-	/** Ce que le catalogue du cœur trouve dans tout l'OS (notes, fichiers, agents). */
+	/** Ce que le catalogue du cœur trouve dans tout l'OS (docs, fichiers, agents). */
 	choses?: OsItem[];
 	apps: AppInfo[];
 	recents: RecentUse[];
@@ -116,7 +116,7 @@ export function adresseWeb(requete: string): string | null {
 	if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(hote)) return null;
 	const fin = hote.slice(hote.lastIndexOf('.') + 1);
 	if (!/^[a-z][a-z0-9-]+$/.test(fin)) return null;
-	// « notes.md », « photo.jpg » : un fichier, sauf adresse écrite en entier.
+	// « docs.md », « photo.jpg » : un fichier, sauf adresse écrite en entier.
 	if (!explicite && /^(md|txt|pdf|jpg|jpeg|png|gif|zip|mp3|mp4|doc|docx|csv|json|toml|html|js|ts|rs|py)$/.test(fin))
 		return null;
 	try {
@@ -178,15 +178,15 @@ export function grouper(d: Donnees): Groupe[] {
 		id: a.id
 	});
 
-	// Ce que la page contient (les notes et fichiers du hub ouvert).
+	// Ce que la page contient (les docs et fichiers du hub ouvert).
 	const ici = (d.ici?.choses ?? [])
 		.filter((c) => va(c.nom))
 		.map(
 			(c): Resultat => ({
 				cle: 'here:' + c.cle,
-				sorte: c.genre === 'note' ? 'note' : c.genre === 'file' ? 'file' : 'app',
+				sorte: c.genre === 'doc' ? 'doc' : c.genre === 'file' ? 'file' : 'app',
 				titre: c.nom,
-				sous: c.genre,
+				sous: c.genre === 'doc' ? 'doc' : c.genre,
 				quoi: 'Open here',
 				id: c.cle
 			})
@@ -238,7 +238,7 @@ export function grouper(d: Donnees): Groupe[] {
 	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
 	const versLeSite = siteTape(d.requete, d.apps, resApp);
 	if (versLeSite) ajouter('On the Web', versLeSite);
-	// Le nom exact d'une app (« Notes ») : les apps passent devant, Entrée
+	// Le nom exact d'une app (« Docs ») : les apps passent devant, Entrée
 	// l'ouvre (et non un fichier qui porte le même mot).
 	const appsTrouvees = d.apps.filter((a) => va(a.name)).map(resApp);
 	const appsDevant = d.apps.some((a) => sansAccents(a.name) === q);
@@ -261,11 +261,11 @@ export function grouper(d: Donnees): Groupe[] {
 			.sort((a, b) => Number(b.id === hubIci) - Number(a.id === hubIci) || rang(a.id) - rang(b.id))
 			.map(resHub)
 	);
-	// Les notes et fichiers de tout l'OS, trouvés par le catalogue du cœur :
-	// dans leur hub s'ils en ont un, sinon dans Notes.
+	// Les docs et fichiers de tout l'OS, trouvés par le catalogue du cœur :
+	// dans leur hub s'ils en ont un, sinon dans Docs.
 	const dedans: Resultat[] = [];
 	for (const c of d.choses ?? []) {
-		if (c.kind !== 'note' && c.kind !== 'file') continue;
+		if (c.kind !== 'doc' && c.kind !== 'file') continue;
 		const chemin = c.ref.slice(c.kind.length + 1);
 		// Ce que le hub à l'écran contient est déjà sous « Here ».
 		if (hubIci && c.hubs?.some((h) => h.id === hubIci)) continue;
@@ -274,22 +274,22 @@ export function grouper(d: Donnees): Groupe[] {
 		const extrait = c.snippet ? ` · “${c.snippet}”` : '';
 		if (h) {
 			dedans.push({
-				// Une note du hub s'ouvre seule, dans son onglet (Notes, sur elle).
+				// Un doc du hub s'ouvre seule, dans son onglet (Docs, sur elle).
 				cle: `in:${h.id}:${c.kind}:${chemin}`,
 				sorte: c.kind,
 				titre: c.title,
-				sous: `${c.kind} · ${h.name}${extrait}`,
+				sous: `${c.kind === 'doc' ? 'doc' : c.kind} · ${h.name}${extrait}`,
 				quoi: 'Open in hub',
 				id: h.id
 			});
-		} else if (c.kind === 'note') {
+		} else if (c.kind === 'doc') {
 			dedans.push({
-				cle: 'note:' + chemin,
-				sorte: 'note',
+				cle: 'doc:' + chemin,
+				sorte: 'doc',
 				titre: c.title,
-				sous: 'note' + extrait,
-				quoi: 'Open Notes',
-				id: 'org.hubio.notes'
+				sous: 'doc' + extrait,
+				quoi: 'Open in Docs',
+				id: 'org.hubio.docs'
 			});
 		} else {
 			// Un fichier hors de tout hub : Hubio sait le lire.
@@ -304,7 +304,7 @@ export function grouper(d: Donnees): Groupe[] {
 			});
 		}
 	}
-	ajouter('Notes and files', dedans);
+	ajouter('Docs and files', dedans);
 	if (!appsDevant) ajouter('Apps', appsTrouvees.filter((r) => !vuesSurLeWeb.has(r.cle)));
 	// Ce que les apps ont donné à chercher : l'app s'ouvre.
 	ajouter(

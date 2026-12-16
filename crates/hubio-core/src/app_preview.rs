@@ -735,11 +735,11 @@ impl Core {
             hub.and_then(|h| self.hubs.hubs.get(h)),
         ) {
             let mut list: Vec<(u64, MemberKind, &str)> = Vec::new();
-            if section.opens("note") {
+            if section.opens("doc") {
                 list.extend(
-                    c.notes
+                    c.docs
                         .iter()
-                        .map(|n| (n.added_ms, MemberKind::Note, n.path.as_str())),
+                        .map(|n| (n.added_ms, MemberKind::Doc, n.path.as_str())),
                 );
             }
             if section.opens("file") {

@@ -1,5 +1,5 @@
 // Un rendu Markdown court et sûr, sans dépendance : tout le texte est
-// échappé avant d'être mis en forme, donc une note ne peut pas injecter de
+// échappé avant d'être mis en forme, donc un doc ne peut pas injecter de
 // HTML ni de script dans l'app.
 //
 // Pris en charge : titres (#), paragraphes, gras, italique, code en ligne,
@@ -188,7 +188,7 @@ window.markdown = (() => {
     return lines.join("\n");
   }
 
-  /** Le titre d'une note : son premier titre, sinon sa première ligne. */
+  /** Le titre d'un doc : son premier titre, sinon sa première ligne. */
   function title(source) {
     const lines = source.split("\n").map((l) => l.trim()).filter(Boolean);
     const h = lines.find((l) => /^#{1,6}\s/.test(l));

@@ -38,7 +38,7 @@ Settings › Safety : profils Strict / Balanced / Open et une case par cas
   tâche `private` (qui a lu `~`) reste en local. Voir `docs/etiquettes.md`.
 - La clé va de la page au cœur (`set_settings`), qui la passe à
   `hubio-modeld` sans la garder : ni mémoire, ni journal, ni audit (l'audit
-  note `cloud_settings_changed` avec `key: new | forgotten | unchanged`). Le
+  doc `cloud_settings_changed` avec `key: new | forgotten | unchanged`). Le
   type `ApiKey` masque sa valeur dans tout `Debug`. `hubio-modeld` ne la rend
   jamais : la page n'en voit que les 4 derniers caractères (`key_hint`).
 - Si le nuage n'est pas permis pour une tâche (tâche non fiable : le nuage

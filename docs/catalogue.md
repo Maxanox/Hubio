@@ -13,9 +13,9 @@ Une ligne par chose (table `entity`), nommée par sa **référence**
 | Genre | Référence | D'où elle vient |
 |---|---|---|
 | `hub` | `hub:<id>` | `hubs.json` |
-| `app`, `agent`, `service` | `app:org.hubio.notes` | les composants chargés |
+| `app`, `agent`, `service` | `app:org.hubio.docs` | les composants chargés |
 | `thread` | `thread:<tâche de départ>` | le journal des tâches |
-| `note` | `note:~/Documents/Notes/a.md` | le dossier des notes, et les étiquettes des hubs |
+| `doc` | `note:~/Documents/Docs/a.md` | le dossier des docs, et les étiquettes des hubs |
 | `file` | `file:~/Documents/x.pdf` | les membres des hubs |
 
 Chaque ligne garde un titre, un détail cherchable (la description d'un
@@ -26,14 +26,14 @@ dates, qui l'a créée ou rangée (`user`, un agent, une app), sa provenance
 vérifier les droits), plus le dernier usage noté par l'interface.
 
 Seuls le titre et le détail sont cherchables : ni le chemin d'un fichier,
-ni l'identifiant d'un composant (sinon « notes » ferait sortir toutes les
-notes, et « hubio » tous les agents).
+ni l'identifiant d'un composant (sinon « docs » ferait sortir toutes les
+docs, et « hubio » tous les agents).
 
 Les étiquettes d'une ligne disent d'où vient **son titre** :
 
 | Genre | `private` | `untrusted` |
 |---|---|---|
-| fichier, note | celles de son chemin | celles de son chemin (téléchargé, ou écrit par une tâche non fiable) |
+| fichier, doc | celles de son chemin | celles de son chemin (téléchargé, ou écrit par une tâche non fiable) |
 | hub | non | un agent autre que Hubio l'a nommé (`agent_named`) |
 | app, agent, service | non | venu d'ailleurs (`external`) |
 | thread | celles de ses tours et de la tâche qui l'a lancé | de même |
@@ -43,7 +43,7 @@ Les liens (table `edge`) sont typés et vont dans un sens :
 | Lien | De | Vers |
 |---|---|---|
 | `contains` | un hub | une app, un agent, un fichier |
-| `tags` | un hub | une note |
+| `tags` | un hub | un doc |
 | `has_thread` | un hub | un thread |
 | `runs` | un agent | un thread |
 
@@ -60,7 +60,7 @@ n'a pas bougé). Perdu ou d'une autre version, il se refait.
 Toute requête au cœur qui n'est pas une recherche marque le catalogue « à
 revoir » ; il est rapproché juste avant d'être interrogé. Aucun chemin
 d'écriture ne peut donc l'oublier. Pour ce qui change hors du cœur, la date
-du dossier des notes est regardée à chaque recherche (une note créée,
+du dossier des docs est regardée à chaque recherche (un doc créé,
 renommée ou effacée ailleurs est vue aussitôt).
 
 **Conservation.** Le titre d'un thread est sa demande : passé la durée de
@@ -69,7 +69,7 @@ démarrage et dès que la durée change, et un texte remplacé ou effacé quitte
 vraiment le fichier (FTS5 optimisé, WAL tronqué), comme pour l'index des
 conversations.
 
-## Le contenu des notes et des fichiers
+## Le contenu des docs et des fichiers
 
 `crates/hubio-core/src/content.rs` (décision 38). Deux tables de plus dans
 `index.db` : `doc` (un fichier sous `~` : chemin, date, taille) et
@@ -82,7 +82,7 @@ conversations.
   dossier d'état s'il est sous `~` ; 8 niveaux, 20 000 fichiers texte et
   20 000 autres au plus, les moins profonds d'abord. Chaque fichier a sa ligne dans le catalogue
   (cherchable par son nom, même hors de tout hub). Le texte est indexé pour
-  les notes et les fichiers texte (Markdown, texte, CSV, JSON, code… par
+  les docs et les fichiers texte (Markdown, texte, CSV, JSON, code… par
   l'extension) : les 256 premiers Kio, s'ils sont bien du texte. Pas encore
   les PDF ni les documents bureautiques.
 - **Hors du verrou du cœur** : un fil à part (`Core::watch_files`, lancé
@@ -100,7 +100,7 @@ conversations.
 - **Les étiquettes** restent celles du chemin au moment de chercher. Pour
   l'utilisateur (Super+K), un résultat trouvé par son contenu porte
   `match: "content"` et un extrait (`snippet`). Pour un agent, **jamais
-  d'extrait** : Hubio apprend qu'une note ou un fichier parle de ce qu'il
+  d'extrait** : Hubio apprend qu'un doc ou un fichier parle de ce qu'il
   cherche (`match: "content"`), et l'ouvre avec `os_open`, qui vérifie les
   droits et étiquette la tâche. Chercher n'étiquette donc toujours pas.
   Pour qu'il n'en tire pas plus : un agent cherche dans le contenu par
@@ -129,7 +129,7 @@ Méthodes de l'utilisateur :
 - `os_related {ref, rel, kinds, limit}` : ce qui est lié à une chose, dans
   les deux sens (`direction` : `out` ou `in`).
 
-Super+K y cherche les notes, les fichiers (par leur nom et par leur
+Super+K y cherche les docs, les fichiers (par leur nom et par leur
 contenu, avec l'extrait) et les agents de tout l'OS, en plus du texte des
 conversations. Un fichier hors de tout hub amorce une question à Hubio
 (avec son chemin, ou sa seule référence `<Item>` s'il n'est pas fiable).
@@ -144,7 +144,7 @@ déclarés dans `crates/hubio-tools/src/os.rs` et exécutés par le cœur
 |---|---|---|
 | `os_search {query, kinds, hub, limit}` | `os:*:read` | Chercher dans tout l'OS, conversations comprises |
 | `os_related {id, rel, kinds}` | `os:*:read` | Suivre les liens d'une chose |
-| `os_open {id}` | `os:*:open`, plus le droit de lire ce qui est ouvert | Lire une note, un fichier, un hub, les échanges d'un thread, la fiche d'un composant |
+| `os_open {id}` | `os:*:open`, plus le droit de lire ce qui est ouvert | Lire un doc, un fichier, un hub, les échanges d'un thread, la fiche d'un composant |
 
 Chaque chose est rendue avec un **identifiant opaque** (`id` : `x` et seize
 chiffres hexadécimaux, tirés de sa référence : stable, et il ne dit rien du
@@ -165,10 +165,10 @@ thread. Donc :
   thread, à qui il passe l'`id`. L'agent généraliste a `os_open` pour cela
   (et `fs:~/Downloads:read`) : c'est lui qui devient non fiable.
 - `os_open` exige le droit de lire ce qu'il ouvre : `fs:<chemin>:read` pour
-  un fichier ou une note, `hub:<id>:read` pour un hub, `os:*:read` pour un
+  un fichier ou un doc, `hub:<id>:read` pour un hub, `os:*:read` pour un
   thread ou un composant. Le cœur le calcule d'après le catalogue ; la
   politique décide comme pour `fs_read`. Le contenu lu étiquette la tâche
-  (une note sous `~` : privée, donc modèle local, ou nuage selon
+  (un doc sous `~` : privée, donc modèle local, ou nuage selon
   `private_local`).
 - Les noms et chemins de ce qui est fiable ne sont pas étiquetés « privé »,
   comme pour `hub_get` et `component_list` : seul le contenu l'est.
@@ -181,7 +181,7 @@ thread. Donc :
   un dossier de son chemin) ne s'ouvre pas : il mènerait ailleurs que là où
   les droits et les étiquettes ont été jugés. `os_open` ne se met pas dans
   un plan (ses droits dépendent de ce que l'identifiant désigne).
-- Ce qui n'est pas fiable et n'est ni un fichier ni une note (un thread, un
+- Ce qui n'est pas fiable et n'est ni un fichier ni un doc (un thread, un
   hub, un composant) n'a pas de lecteur : Hubio le cite, l'utilisateur
   l'ouvre.
 
@@ -200,13 +200,13 @@ qu'il voit, il ne s'en remet pas à l'agent.
 
 - Il voit le hub de sa tâche et ce que ce hub contient ou étiquette (pas
   ses autres threads : leur titre est la demande d'un autre), et les
-  fichiers et notes que son manifeste lui laisse lire (`fs:<chemin>:read`)
+  fichiers et docs que son manifeste lui laisse lire (`fs:<chemin>:read`)
   **et** que la politique de l'utilisateur autorise sans demander ; un
   dossier que l'utilisateur refuse ou soumet à accord ne sort pas, même
   rangé dans le hub.
 - Des autres hubs au nom fiable, il ne connaît que le nom et la description (décision
   41 : l'utilisateur lui parle de « mon hub de maths », et l'agent
-  généraliste y range sa note avec `hub_add` et un accord). Leur contenu
+  généraliste y range son doc avec `hub_add` et un accord). Leur contenu
   n'existe pas pour lui : filtrer par un autre hub, suivre ses liens ou
   l'ouvrir répond comme pour un hub inconnu.
 - Rien d'autre n'existe pour lui : ni les apps et agents hors de son hub,
@@ -236,7 +236,7 @@ dans un plan pour un agent borné.
   partent avec l'app (retirée, arrêtée, ou droit retiré).
 - **Jamais fiable pour un agent** : titre et texte viennent de l'app, et de
   ce qu'elle a lu. Super+K les montre à l'utilisateur (groupe « In apps »,
-  l'app s'ouvre, cherché à part pour ne pas prendre la place des notes) ;
+  l'app s'ouvre, cherché à part pour ne pas prendre la place des docs) ;
   un agent n'en reçoit que la référence, et seulement s'il demande le
   genre `item` ; il la cite avec `<Item>` et ne peut pas l'ouvrir.
 - Le catalogue est une vue : s'il est refait, l'app redonne ses choses à

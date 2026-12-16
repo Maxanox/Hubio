@@ -3,31 +3,31 @@
 Une app Hubio est une page Web, servie depuis le dossier de son composant,
 qui s'ouvre dans le shell, **dans sa propre vue** (une WebView du même moteur que l'accueil, avec son origine `hubio://app/<id>/`). Elle ne voit que ses propres fichiers
 et les outils de fichiers que son `hubio.toml` déclare. L'exemple de
-référence est **Notes** (`components/org.hubio.notes`), une app de notes en
+référence est **Docs** (`components/org.hubio.docs`), une app de docs en
 Markdown : ce guide la suit pas à pas.
 
-![L'app Notes rendue par Servo](img/app-notes-servo-2026-12-10.webp)
+![L'app Docs rendue par Servo](img/app-docs-servo-2026-12-10.webp)
 
-## Pourquoi Notes
+## Pourquoi Docs
 
-Notes sert tous les jours, et montre tout le modèle en peu de code :
+Docs sert tous les jours, et montre tout le modèle en peu de code :
 
 - une vue isolée (son propre pont, son propre processus de contenu), ouverte depuis l'accueil ;
 - des droits déclarés dans le manifeste, et rien d'autre : lister, lire,
-  écrire et mettre à la corbeille dans `~/Documents/Notes` ;
-- un dossier **partagé avec les agents** : l'agent « Notes de dossier »
-  (`org.hubio.note-taker`) y écrit ses notes, et l'app les montre dès
-  qu'elles apparaissent. Demande à Hubio « Fais une note de mes projets »,
-  approuve l'écriture, et la note arrive dans Notes avec un badge « nouveau ».
+  écrire et mettre à la corbeille dans `~/Documents/Docs` ;
+- un dossier **partagé avec les agents** : l'agent « Résumés de dossier »
+  (`org.hubio.folder-summarizer`) y écrit ses docs, et l'app les montre dès
+  qu'elles apparaissent. Demande à Hubio « Fais un doc de mes projets »,
+  approuve l'écriture, et le doc arrive dans Docs avec un badge « nouveau ».
 
 ## Les fichiers
 
 ```text
-components/org.hubio.notes/
+components/org.hubio.docs/
 ├── hubio.toml     le manifeste : identité et droits
 ├── index.html     la page (structure)
-├── notes.css      la mise en page (les couleurs viennent du thème de Hubio)
-├── notes.js       la logique de l'app
+├── docs.css      la mise en page (les couleurs viennent du thème de Hubio)
+├── docs.js       la logique de l'app
 ├── markdown.js    un rendu Markdown court, qui échappe tout le texte
 └── hubio.js       le client de l'API des apps, à copier tel quel
 ```
@@ -39,17 +39,17 @@ résultat est un dossier de fichiers statiques.
 ## 1. Le manifeste
 
 ```toml
-id = "org.hubio.notes"
-name = "Notes"
+id = "org.hubio.docs"
+name = "Docs"
 version = "0.1.0"
 kind = "app"
 entry = "index.html"
 capabilities = [
   "ui:window:open",
-  "fs:~/Documents/Notes:list",
-  "fs:~/Documents/Notes:read",
-  "fs:~/Documents/Notes:write",
-  "fs:~/Documents/Notes:delete",
+  "fs:~/Documents/Docs:list",
+  "fs:~/Documents/Docs:read",
+  "fs:~/Documents/Docs:write",
+  "fs:~/Documents/Docs:delete",
 ]
 provides = []
 ```
@@ -58,8 +58,8 @@ provides = []
 - `kind = "app"` : l'accueil la montre dans la grille des apps.
 - `entry` : la page ouverte au lancement (`hubio://app/<id>/<entry>`).
 - `capabilities` : **tout** ce que l'app peut faire. Une portée couvre ce qui
-  est dessous (`~/Documents/Notes` couvre `~/Documents/Notes/a.md`). Demande
-  le moins possible : Notes ne peut ni lire `~/Documents`, ni toucher à
+  est dessous (`~/Documents/Docs` couvre `~/Documents/Docs/a.md`). Demande
+  le moins possible : Docs ne peut ni lire `~/Documents`, ni toucher à
   `~/Downloads`.
 
 ### Servir de vue dans un hub (facultatif)
@@ -69,7 +69,7 @@ droits réduits aux ressources du hub :
 
 ```toml
 [hub]
-opens = ["note"]   # les types de ressources qu'elle ouvre : note, file
+opens = ["doc"]   # les types de ressources qu'elle ouvre : doc, file
 ```
 
 Sans cette table, l'app s'ouvre seule, en plein écran, avec sa portée
@@ -161,14 +161,14 @@ de `app_create`. Tout est dans [pulse.md](pulse.md).
 | `hubio://api/<outil>?params=<JSON encodé>` | Un outil de fichiers, exécuté par le cœur |
 | `hubio://theme/hubio.css` | Le thème de Hubio, le même pour toutes les fenêtres (voir plus bas) |
 | `hubio://system/hub` | Le hub dont l'app est la vue (nom, ressources qu'elle ouvre), ou `null` |
-| `hubio://system/hubs` | Les hubs qui rangent des ressources que l'app ouvre et peut lire, avec ces ressources (Notes y voit le hub de chaque note) |
-| `hubio://system/untag?path=` | Dans un hub : la note perd l'étiquette du hub (le fichier reste) |
+| `hubio://system/hubs` | Les hubs qui rangent des ressources que l'app ouvre et peut lire, avec ces ressources (Docs y voit le hub de chaque doc) |
+| `hubio://system/untag?path=` | Dans un hub : le doc perd l'étiquette du hub (le fichier reste) |
 | `hubio://system/content-box?x=&width=` | Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de la vue) : la barre d'intention s'y centre |
 
 Tout le reste est refusé : les méthodes du cœur (`hubio://core/…`), la
 session de l'accueil (`hubio://shell/…`), l'interface (`hubio://ui/…`) et les
-fichiers des autres apps. Une app ne quitte jamais ses fichiers : Notes
-affiche les liens d'une note sans les suivre.
+fichiers des autres apps. Une app ne quitte jamais ses fichiers : Docs
+affiche les liens d'un doc sans les suivre.
 
 Seul `GET` passe (Servo ne transmet pas le corps des requêtes) : les
 arguments voyagent dans l'URL, encodés.
@@ -189,11 +189,11 @@ rayons, tailles de texte) et des classes pour les éléments courants :
 `hb-card`, `hb-row`, `hb-kbd`, `hb-title`, `hb-text`, `hb-hint`. La règle,
 pour qu'une app ait l'allure du système : aucune couleur en dur, toujours un
 jeton ; une liste dans un panneau latéral, le contenu dans une colonne de
-lecture de 44rem. `notes.css` ne contient que la mise en page de Notes.
+lecture de 44rem. `docs.css` ne contient que la mise en page de Docs.
 
 Le shell sert aussi KaTeX (source : `ui/theme/katex/`, version 0.16) pour
-afficher des formules mathématiques. Notes s'en sert pour les `$…$` et
-`$$…$$` de ses notes :
+afficher des formules mathématiques. Docs s'en sert pour les `$…$` et
+`$$…$$` de ses docs :
 
 ```html
 <link rel="stylesheet" href="hubio://theme/katex/katex.min.css">
@@ -203,7 +203,7 @@ afficher des formules mathématiques. Notes s'en sert pour les `$…$` et
 
 Rendre en `output: "html"` (c'est ce qui est vérifié sous Servo), puis, une
 fois le HTML dans la page, passer sur ses SVG comme `fixMath` dans
-`components/org.hubio.notes/markdown.js` : Servo dessine un SVG en ligne
+`components/org.hubio.docs/markdown.js` : Servo dessine un SVG en ligne
 sans la feuille de style de la page (le trait d'une racine sortirait noir)
 et réduit les SVG de 400em de large de KaTeX (le symbole de la racine
 disparaîtrait).
@@ -213,13 +213,13 @@ disparaîtrait).
 `hubio.js` enveloppe l'API :
 
 ```js
-const { entries } = await hubio.call("fs_list", { dir: "~/Documents/Notes" });
-const { content } = await hubio.readText("~/Documents/Notes/Courses.md");
-await hubio.call("fs_save", { path: "~/Documents/Notes/Courses.md", content });
+const { entries } = await hubio.call("fs_list", { dir: "~/Documents/Docs" });
+const { content } = await hubio.readText("~/Documents/Docs/Courses.md");
+await hubio.call("fs_save", { path: "~/Documents/Docs/Courses.md", content });
 ```
 
 `hubio.call` rend le résultat de l'outil, ou lève une `Error` dont le message
-est lisible (« org.hubio.notes n'a pas déclaré fs:~/Documents:list dans son
+est lisible (« org.hubio.docs n'a pas déclaré fs:~/Documents:list dans son
 hubio.toml »).
 
 | Outil | Arguments | Capability exigée |
@@ -238,7 +238,7 @@ Ce sont les outils des agents, avec un ajout : **`fs_save`**, le seul outil
 qui remplace un fichier existant. Il est réservé aux apps (un agent ne l'a
 jamais), car c'est l'utilisateur qui vient de taper ce qu'il enregistre. La
 version précédente est gardée dans `~/.hubio/versions/…`, et le remplacement
-est atomique. Notes crée une nouvelle note avec `fs_write` (un nom libre,
+est atomique. Docs crée une nouvelle doc avec `fs_write` (un nom libre,
 tiré du titre) et enregistre les suivantes avec `fs_save`.
 
 Les apps n'ont ni plan, ni délégation, ni shell : ce sont des outils
@@ -246,8 +246,8 @@ d'agents.
 
 Pour son propre état (pas les documents), une app déclare
 `storage:kv:readwrite` ou `storage:db:readwrite` et a un clé-valeur ou une
-base SQLite à elle, gardés par le cœur : voir `docs/stockage.md`. Notes y
-garde la dernière note ouverte et les sections repliées
+base SQLite à elle, gardés par le cœur : voir `docs/stockage.md`. Docs y
+garde la dernière doc ouverte et les sections repliées
 (`hubio.storage.get` / `set`).
 
 Pour que ses propres choses (une recette, une tâche, un signet) sortent
@@ -277,18 +277,18 @@ app qu'il a installée avec ces droits (décision 15 de
 
 ## 5. Travailler avec les agents
 
-Une app et un agent se rencontrent dans un dossier. Notes relit
-`~/Documents/Notes` toutes les trois secondes (`fs_list`, puis `fs_read` des
-seules notes dont la taille a changé) :
+Une app et un agent se rencontrent dans un dossier. Docs relit
+`~/Documents/Docs` toutes les trois secondes (`fs_list`, puis `fs_read` des
+seules docs dont la taille a changé) :
 
-- une note apparue pendant que l'app est ouverte reçoit un badge « nouveau »
+- un doc apparue pendant que l'app est ouverte reçoit un badge « nouveau »
   et un message ;
-- si la note ouverte change ailleurs, l'aperçu se met à jour, sauf si tu es
+- si le doc ouverte change ailleurs, l'aperçu se met à jour, sauf si tu es
   en train de la modifier (un message prévient alors que ton enregistrement
   la remplacera).
 
-Côté agent, rien de spécial : `org.hubio.note-taker` déclare
-`fs:~/Documents/Notes:write`, et son écriture passe par la politique (par
+Côté agent, rien de spécial : `org.hubio.folder-summarizer` déclare
+`fs:~/Documents/Docs:write`, et son écriture passe par la politique (par
 défaut : ton accord, dans l'accueil).
 
 ## 6. Pièges de Servo 0.8
@@ -305,7 +305,7 @@ défaut : ton accord, dans l'accueil).
   d'un champ vide.
 - `:focus-within` n'existe pas, et une règle dont la liste de sélecteurs le
   contient est ignorée en entier : poser une classe au focus (voir
-  `.recherche.focus` dans Notes).
+  `.recherche.focus` dans Docs).
 - Une case de `<table>` (`td`, `th`, même en `position: relative`) ne sert
   de repère ni à un enfant en `position: absolute` (il se place et se
   dimensionne d'après un ancêtre plus haut : l'éditeur de Tables couvrait
@@ -319,24 +319,24 @@ défaut : ton accord, dans l'accueil).
 cargo dev demo compositor   # ou : scripts/demo.sh compositeur
 ```
 
-Ouvre Notes depuis l'accueil. La démo dépose deux notes (« Bienvenue dans
-Notes », « Courses ») et un dossier `~/Documents/Projets`. Reviens à
+Ouvre Docs depuis l'accueil. La démo dépose deux docs (« Bienvenue dans
+Docs », « Courses ») et un dossier `~/Documents/Projets`. Reviens à
 l'accueil (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>), demande à Hubio
-« Fais une note de mes projets », approuve l'écriture, puis retourne dans
-Notes (<kbd>Alt</kbd>+<kbd>Tab</kbd>) : la note « Projets » est là. Pour
+« Fais un doc de mes projets », approuve l'écriture, puis retourne dans
+Docs (<kbd>Alt</kbd>+<kbd>Tab</kbd>) : le doc « Projets » est là. Pour
 rejouer, mets-la à la corbeille depuis l'app.
 
 Une fenêtre d'app seule, sans l'accueil :
 
 ```bash
 hubio-shell --engine servo --socket ~/.local/state/hubio-demo/hubio.sock \
-  --components components --app org.hubio.notes \
-  --url hubio://app/org.hubio.notes/index.html
+  --components components --app org.hubio.docs \
+  --url hubio://app/org.hubio.docs/index.html
 ```
 
 ## Pour une nouvelle app
 
-1. Copie `components/org.hubio.notes` sous `components/<ton id>/`.
+1. Copie `components/org.hubio.docs` sous `components/<ton id>/`.
 2. Change `id`, `name` et les `capabilities` (le moins possible).
 3. Garde `hubio.js`, remplace le reste.
 4. `cargo test -p hubio-manifest` vérifie que le manifeste se lit.

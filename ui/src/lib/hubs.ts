@@ -7,7 +7,7 @@ import type { WidgetNode, WidgetSize } from './components/widget/widget.js';
 import { core, CoreError, type PendingRequest, type Task } from './core.js';
 import { replier } from './threads.js';
 
-export type MemberKind = 'file' | 'note' | 'app' | 'view' | 'agent';
+export type MemberKind = 'file' | 'doc' | 'app' | 'view' | 'agent';
 
 export interface HubMember {
 	kind: MemberKind;
@@ -46,7 +46,7 @@ export interface HubSummary {
 	created_ms: number;
 	updated_ms: number;
 	members: number;
-	notes?: number;
+	docs?: number;
 	tasks: number;
 	live_tasks: number;
 	grants: number;
@@ -63,9 +63,9 @@ export interface Hub {
 	created_by: string;
 	members: Member[];
 	grants: HubGrant[];
-	/** Les notes qui portent l'étiquette du hub (pas des membres : la vue
-	 *  Notes du hub les montre ; une note peut être dans plusieurs hubs). */
-	notes?: { path: string; added_ms: number; added_by: string }[];
+	/** Les docs qui portent l'étiquette du hub (pas des membres : la vue
+	 *  Docs du hub les montre ; un doc peut être dans plusieurs hubs). */
+	docs?: { path: string; added_ms: number; added_by: string }[];
 	/** Absente : l'interface propose un gabarit (`gabarit`). */
 	blocks?: HubBlock[];
 	agent_written?: boolean;
@@ -121,7 +121,7 @@ export interface AppPreview {
 	resources?: HubMember[];
 }
 
-/** L'aperçu d'un fichier ou d'une note (`preview_hub_member`). */
+/** L'aperçu d'un fichier ou d'un doc (`preview_hub_member`). */
 export interface Preview {
 	target: string;
 	exists: boolean;
@@ -171,9 +171,9 @@ export const hubs = {
 
 /** Le nom lisible d'un membre : le nom du fichier sans `.md`, ou celui du composant. */
 export function memberName(m: HubMember, componentName: (id: string) => string | undefined): string {
-	if (m.kind === 'file' || m.kind === 'note') {
+	if (m.kind === 'file' || m.kind === 'doc') {
 		const base = m.target.split('/').filter(Boolean).pop() ?? m.target;
-		return m.kind === 'note' ? base.replace(/\.md$/i, '') : base;
+		return m.kind === 'doc' ? base.replace(/\.md$/i, '') : base;
 	}
 	if (m.kind === 'view') {
 		const [app, view] = m.target.split('#');
@@ -182,11 +182,11 @@ export function memberName(m: HubMember, componentName: (id: string) => string |
 	return componentName(m.target) ?? m.target;
 }
 
-/** L'app qui ouvre un membre (une note s'ouvre dans Notes). */
+/** L'app qui ouvre un membre (un doc s'ouvre dans Docs). */
 export function memberApp(m: HubMember): string | null {
 	if (m.kind === 'app') return m.target;
 	if (m.kind === 'view') return m.target.split('#')[0];
-	if (m.kind === 'note') return 'org.hubio.notes';
+	if (m.kind === 'doc') return 'org.hubio.docs';
 	return null;
 }
 
@@ -203,20 +203,20 @@ export function fsCovers(capability: string, path: string, action: string): bool
 	return path.startsWith(base + '/');
 }
 
-/** L'app qui ouvre cette ressource (note, fichier) comme vue d'un hub : une
- *  app dont la table [hub] du manifeste cite son type. Notes d'abord pour
- *  une note. `null` : le cadre la montre lui-même (aperçu). */
+/** L'app qui ouvre cette ressource (doc, fichier) comme vue d'un hub : une
+ *  app dont la table [hub] du manifeste cite son type. Docs d'abord pour
+ *  un doc. `null` : le cadre la montre lui-même (aperçu). */
 export function hubViewer(
 	m: HubMember,
 	apps: { id: string; hub?: { opens: string[] } | null; rights?: { capability: string; granted: boolean }[] }[]
 ): string | null {
-	if (m.kind !== 'note' && m.kind !== 'file') return null;
+	if (m.kind !== 'doc' && m.kind !== 'file') return null;
 	// Seulement une app qui peut lire la ressource (ses droits accordés) :
 	// sinon le cadre la montre lui-même.
 	const lit = (a: (typeof apps)[number]) =>
 		(a.rights ?? []).some((r) => r.granted && fsCovers(r.capability, m.target, 'read'));
 	const capables = apps.filter((a) => a.hub?.opens.includes(m.kind) && lit(a));
-	return (capables.find((a) => a.id === 'org.hubio.notes') ?? capables[0])?.id ?? null;
+	return (capables.find((a) => a.id === 'org.hubio.docs') ?? capables[0])?.id ?? null;
 }
 
 export const sameMember = (a?: HubMember, b?: HubMember) =>
@@ -224,17 +224,17 @@ export const sameMember = (a?: HubMember, b?: HubMember) =>
 
 export const memberKey = (m: HubMember) => `${m.kind}:${m.target}`;
 
-/** Les notes étiquetées par le hub, vues comme des membres `note` (pour
+/** Les docs étiquetés par le hub, vues comme des membres `doc` (pour
  *  les blocs et l'ouverture ; elles n'ont pas d'onglet à elles). */
 export const tagged = (hub: Hub): HubMember[] =>
-	(hub.notes ?? []).map((n) => ({ kind: 'note', target: n.path }));
+	(hub.docs ?? []).map((n) => ({ kind: 'doc', target: n.path }));
 
 /** Les ressources : ce qui a un onglet (pas les agents, qui travaillent). */
 export const isResource = (m: HubMember) => m.kind !== 'agent';
 
 /**
  * Le gabarit de la vue d'ensemble, quand personne ne l'a encore rangée :
- * un bloc par fichier ou note étiquetée (trois au plus, sinon une liste), les threads,
+ * un bloc par fichier ou doc étiqueté (trois au plus, sinon une liste), les threads,
  * un bloc par app qui publie un widget (trois au plus), puis les autres apps
  * et les agents s'il y en a. À garder égal à `overview_template` du cœur.
  */
@@ -248,7 +248,7 @@ export function gabarit(hub: Hub): HubBlock[] {
 			blocks.push({
 				kind: 'member',
 				member: { kind: m.kind, target: m.target },
-				size: m.kind === 'note' ? 'tall' : 'small'
+				size: m.kind === 'doc' ? 'tall' : 'small'
 			});
 		}
 	} else if (fichiers.length > 3) {
@@ -295,9 +295,9 @@ export function under(path: string, target: string): boolean {
 	return path === target || path.startsWith(target.replace(/\/+$/, '') + '/');
 }
 
-/** La demande touche-t-elle ce fichier ou cette note ? */
+/** La demande touche-t-elle ce fichier ou ce doc ? */
 export function touches(p: PendingRequest, m: HubMember): boolean {
-	if (m.kind !== 'file' && m.kind !== 'note') return false;
+	if (m.kind !== 'file' && m.kind !== 'doc') return false;
 	return touchedPaths(p).some((path) => under(path, m.target));
 }
 
@@ -386,8 +386,8 @@ export function quand(ms: number | undefined, now = new Date()): string {
 	return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
-/** Les lignes d'une note à montrer dans un bloc : sans la mise en forme Markdown. */
-export function noteLines(text: string, max = 14): { titre: boolean; texte: string }[] {
+/** Les lignes d'un doc à montrer dans un bloc : sans la mise en forme Markdown. */
+export function docLines(text: string, max = 14): { titre: boolean; texte: string }[] {
 	const out: { titre: boolean; texte: string }[] = [];
 	for (const brut of text.split('\n')) {
 		const ligne = brut.trim();

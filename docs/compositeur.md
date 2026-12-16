@@ -50,7 +50,7 @@ Wayland chez nous au lieu de X11. Une autre app peut s'y ouvrir avec
 | Alt+Tab, Super+Tab, Ctrl+Alt+N | App suivante (l'app du premier plan passe au fond) |
 | Super+H, Super+Échap, Ctrl+Alt+H | Revenir au shell Hubio |
 | Super+Q, Ctrl+Alt+W | Fermer l'app du premier plan (elle reçoit une demande de fermeture) |
-| Super+K, Ctrl+Alt+K | Chercher partout par-dessus tout (hubs, apps, notes, threads ; Tab demande à Hubio) |
+| Super+K, Ctrl+Alt+K | Chercher partout par-dessus tout (hubs, apps, docs, threads ; Tab demande à Hubio) |
 | Super+J, Ctrl+Alt+J | Parler à Hubio par-dessus tout (sa conversation, les threads à droite) |
 | Super+T, Ctrl+Alt+T | Chercher sur le Web (ou aller à une adresse) : la page s'ouvre en visite |
 | Super+S, Ctrl+Alt+S | Ouvrir les réglages par-dessus tout (un modal plus grand ; aussi la roue crantée, les liens `#/settings?section=…`) |

@@ -56,7 +56,7 @@ const rows = await db.query("SELECT * FROM items WHERE done = ?1", [0]); // [{ i
 await db.batch([{ sql: "...", params: [] }, { sql: "..." }]);            // tout ou rien
 ```
 
-Notes (sans module) a la même chose dans son `hubio.js` : `hubio.storage.get`
+Docs (sans module) a la même chose dans son `hubio.js` : `hubio.storage.get`
 et `hubio.storage.set`.
 
 ## Limites et garde-fous

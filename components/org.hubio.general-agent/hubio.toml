@@ -1,10 +1,10 @@
 # L'agent généraliste : l'agent de base des threads de Hubio. Hubio lui
 # confie toute demande qu'aucun agent précis ne couvre (rédiger une fiche,
 # un plan, un brouillon, répondre à une question qui demande du travail).
-# Il écrit ses notes dans ~/Documents/Notes (l'app Notes les ouvre) ; dans un
-# hub, le cœur range la note créée dans ce hub. Lire ~/Documents est permis
+# Il écrit ses docs dans ~/Documents/Docs (l'app Docs les ouvre) ; dans un
+# hub, le cœur range le doc créé dans ce hub. Lire ~/Documents est permis
 # quand la demande porte sur les fichiers de l'utilisateur (la tâche devient
-# alors privée) ; écrire une note neuve passe par la politique (par défaut
+# alors privée) ; écrire un doc neuf passe par la politique (par défaut
 # « demander », ou un accord du hub) et ne rend pas la tâche privée.
 id = "org.hubio.general-agent"
 name = "General agent"
@@ -14,7 +14,7 @@ entry = "AGENTS.md"
 capabilities = [
   "fs:~/Documents:list",
   "fs:~/Documents:read",
-  "fs:~/Documents/Notes:write",
+  "fs:~/Documents/Docs:write",
   # Ses classeurs (sheet_create, sheet_edit), que l'app Tables ouvre.
   "fs:~/Documents/Tables:write",
   # Ouvrir ce que Hubio lui désigne par un identifiant du catalogue
@@ -30,7 +30,7 @@ capabilities = [
   # `fs_list`.
   "os:task:read",
   "fs:~/Downloads:read",
-  # Ranger sa note dans un hub quand l'utilisateur le lui demande dans le
+  # Ranger son doc dans un hub quand l'utilisateur le lui demande dans le
   # thread (`hub_add`) : toujours avec son accord.
   "hub:*:update",
   # Le Web (outils web_search, web_read, par hubio-webd, sans clé d'API) :
@@ -52,5 +52,5 @@ plan = "never"
 
 [agent.limits]
 turns = 12
-# Une note ou un document s'écrit d'un seul appel d'outil.
+# Un doc ou un document s'écrit d'un seul appel d'outil.
 output-tokens = 8192
