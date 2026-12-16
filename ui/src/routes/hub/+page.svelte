@@ -57,9 +57,10 @@
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
 	import { racine } from '#lib/threads.js';
 	import HubIcon, { iconeDuHub } from '#lib/components/hub/HubIcon.svelte';
-	import HubAdd from '#lib/components/hub/HubAdd.svelte';
 	import HubWeb from '#lib/components/hub/HubWeb.svelte';
 	import { breadcrumb, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
+	import { drag } from '#lib/drag.svelte.js';
+	import { pulse } from '#lib/pulse.svelte.js';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
 	import AccordRow from '#lib/components/hub/AccordRow.svelte';
 	import type { Pastille } from '#lib/components/modal/PastillesContexte.svelte';
@@ -70,6 +71,7 @@
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import FileIcon from '@lucide/svelte/icons/file';
+	import PlusIcon from '@lucide/svelte/icons/plus';
 
 	/** Ce qu'affiche le corps de la page : la vue d'ensemble, une ressource,
 	 *  les threads ou l'activité du hub. On en change par le fil d'Ariane de
@@ -115,8 +117,6 @@
 	/** Le membre demandé par l'adresse (&member=), ouvert une seule fois. */
 	let membreDemande = '';
 	let arranging = $state(false);
-	/** "Put something here": the form at the top of the page. */
-	let adding = $state(false);
 	/** The tab asked for by the address (&tab=, &name=), chosen only once:
 	 *  switching hub through the breadcrumb keeps the tab if this hub has
 	 *  the same one. */
@@ -299,14 +299,72 @@
 	const resoudre = (request: number, decision: Resolution) =>
 		agir(() => core.resolve(request, decision));
 
-	async function ajouter(m: HubMember): Promise<string | void> {
+	/** True if the hub already has `m` (a member, or a tagged note). */
+	const has = (m: HubMember) =>
+		!!hub && [...hub.members, ...tagged(hub)].some((x) => sameMember(x, m));
+
+	/** Puts `m` in the hub (the tab menu, a drop): Pulse says so, with Undo;
+	 *  `open` shows its tab, `drop` says a refusal in Pulse too. Returns an
+	 *  error message, or nothing. */
+	async function addMember(m: HubMember, how: 'open' | 'stay' | 'drop'): Promise<string | void> {
+		const hubId = id;
 		try {
-			hub = await hubs.add(id, m);
-			dernierApercu = 0;
-			await lireApercus(true);
+			hub = await hubs.add(hubId, m);
+		} catch (e) {
+			const text = (e as Error).message.replace(/^Error: /, '');
+			if (how === 'drop')
+				pulse.dire({
+					key: 'local:hub-add',
+					class: 'failure',
+					rank: pulse.rang('failure'),
+					takes_bar: true,
+					kind: 'result',
+					source: { kind: 'hubio' },
+					icon: 'alert',
+					tone: 'danger',
+					parts: [{ text: `Not added: ${text}` }],
+					duration_ms: 6000
+				});
+			return text;
+		}
+		dernierApercu = 0;
+		lireApercus(true);
+		const name = memberName(m, nom);
+		const hubName = hub?.name ?? '';
+		pulse.dire({
+			key: 'local:hub-add',
+			class: 'message',
+			rank: pulse.rang('message'),
+			takes_bar: true,
+			kind: 'result',
+			source: { kind: 'hubio' },
+			icon: 'check',
+			tone: 'ok',
+			parts: [{ text: `Added ${name} to ${hubName}` }],
+			actions: [
+				{
+					do: 'local',
+					label: 'Undo',
+					id: pulse.local(async () => {
+						if (id === hubId && hub) await retirer(m);
+						else await hubs.take(hubId, m);
+					})
+				}
+			],
+			duration_ms: 6000
+		});
+		if (how === 'open' && isResource(m)) ouvrirMembre(m);
+	}
+
+	/** A page the user asked for from the tab menu, in the hub's Web tab. */
+	async function openWeb(url: string): Promise<string | void> {
+		try {
+			await shell.pageOpen(url, id);
+			core.noteUse('hub', id).catch(() => {});
 		} catch (e) {
 			return (e as Error).message;
 		}
+		await choisir({ kind: 'web' });
 	}
 
 	async function retirer(m: HubMember) {
@@ -521,14 +579,13 @@
 			name: h.name,
 			tabs,
 			tab: tabKey(tab),
-			actions: [
-				{ key: 'add', label: 'Put something here', icon: 'plus' },
-				{ key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange the overview', icon: 'arrange' }
-			],
+			actions: [{ key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange the overview', icon: 'arrange' }],
 			choose: (key) => choisir(toTab(key)),
+			has,
+			add: addMember,
+			openWeb,
 			act: (key) => {
-				if (key === 'add') adding = true;
-				else if (key === 'arrange') {
+				if (key === 'arrange') {
 					arranging = !arranging;
 					if (arranging && tab.kind !== 'overview') choisir({ kind: 'overview' });
 				}
@@ -637,6 +694,19 @@
 
 	/** La zone des apps : le corps sous les onglets. */
 	let zone: HTMLElement | undefined = $state();
+	// The Overview: something dragged onto it goes into the hub.
+	$effect(() => {
+		if (tab.kind !== 'overview' || !hub) return;
+		return drag.register('overview', {
+			// The whole zone under the bar, not only the blocks.
+			element: () => zone,
+			label: () => hub?.name ?? '',
+			accepts: (item) => !has(item.member),
+			drop: (item) => {
+				addMember(item.member, 'drop');
+			}
+		});
+	});
 	function declarerZone() {
 		const el = tab.kind === 'web' && webStage ? webStage : zone;
 		if (!el) return;
@@ -675,7 +745,6 @@
 			membreDemande = '';
 			tabRequested = false;
 			arranging = false;
-			adding = false;
 			dernierApercu = 0;
 			rafraichir();
 		});
@@ -762,9 +831,6 @@
 			<a class="hb-btn" href={resolve('/hubs')}>Back to hubs</a>
 		</div>
 	{:else if hub}
-		{#if adding}
-			<HubAdd {components} onadd={ajouter} onclose={() => (adding = false)} />
-		{/if}
 
 		<div class="corps">
 			<main class={['contenu', tab.kind === 'web' && 'web']} bind:this={zone}>
@@ -817,11 +883,15 @@
 								onremove={() => enlever(i)}
 							/>
 						{/each}
+						{#if drag.over === 'overview'}
+							<div class="drop-slot"><PlusIcon class="size-4" color={ink.accent} data-n={n()} />Drop to add it here</div>
+						{/if}
 					</div>
-					{#if hub.members.length === 0}
+					{#if hub.members.length === 0 && !(hub.notes ?? []).length}
 						<p class="hb-hint debut">
-							This hub is empty. Click “Overview” at the top, then “Put something here”, or ask Hubio
-							(“put my Lisbon tickets in this hub”).
+							This hub is empty. Press Ctrl T (or click “Overview” at the top) to add a doc, a file, an
+							app or a Web page, drag a search result onto the hub's name, or ask Hubio (“put my Lisbon
+							tickets in this hub”).
 						</p>
 					{/if}
 				{:else if tab.kind === 'member' && membreOnglet && !appOnglet}
@@ -975,6 +1045,29 @@
 	}
 	.erreur {
 		margin-bottom: 1rem;
+	}
+	/* Where a dragged thing will go: the last place of the grid. */
+	.drop-slot {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 0.375rem;
+		border: 2px dashed var(--hb-accent);
+		border-radius: 1rem;
+		background: var(--hb-accent-soft);
+		color: var(--hb-accent);
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
+		animation: slot-in var(--hb-motion-1) var(--hb-ease-out) both;
+	}
+	@keyframes slot-in {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
 	}
 	.grille {
 		display: grid;

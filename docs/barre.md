@@ -31,9 +31,48 @@ sert à changer de voisin :
 - **Ctrl 1–9** : les onglets du hub (la place de la touche : AZERTY compris) ;
 - **Alt ↑** : un niveau plus haut (onglet → Overview → Hubs ; app → Apps).
 
-Le menu des onglets d'un hub porte aussi ce que faisait la bande d'onglets :
-« Put something here » (le formulaire `hub/HubAdd.svelte` en haut de la page)
-et « Arrange the overview ».
+### Le menu des onglets : « Go to or add a tab »
+
+Le segment de l'onglet ouvre `components/bar/TabMenu.svelte` (décision 61,
+choisie par Maxence le 16 décembre 2026 sur maquettes,
+`/mnt/project-files/hubs/add-tabs/`). Il remplace le formulaire « Put
+something here » où l'on tapait un chemin : **on ne tape plus jamais de
+chemin**. Un champ en haut, une seule liste :
+
+- rien de tapé : les onglets du hub (Ctrl 1–9), puis **Add a tab** : « New
+  Web page » (l'onglet Web, son champ New tab ouvert) et deux choses qui
+  pourraient aller ici (**Might belong here** : des notes ou fichiers qui
+  citent le nom du hub, `os_search`), puis « Arrange the overview » ;
+- en tapant : les onglets du hub qui correspondent (**Go**), puis ce que le
+  catalogue trouve dans tout l'OS et que le hub n'a pas (**Add to …** :
+  docs, fichiers et dossiers, classeurs, apps, agents), puis le Web : une
+  adresse s'ouvre dans l'onglet Web du hub, le reste y est cherché avec le
+  moteur de Settings.
+
+Entrée va à l'onglet, ou ajoute et ouvre l'onglet ajouté ; **Alt+Entrée**
+ajoute sans quitter le menu (la ligne dit « Added » sur place). Un agent n'a
+pas d'onglet : il est ajouté, le menu reste. Un refus du cœur (un fichier est
+déjà dans un autre hub) s'écrit sous la liste.
+
+**Ctrl+T** (action `web` de Settings › Shortcuts), dans un hub, ouvre ce menu
+au lieu de la recherche Web : c'est le nouvel onglet façon Dia. Hors d'un hub,
+rien ne change.
+
+Chaque ajout se dit dans Pulse (« Added Tram notes to Lisbon trip ») avec
+**Undo**, qui le retire (action locale `do: "local"` de Pulse, gardée
+10 minutes par `pulse.local`).
+
+### Glisser dans un hub
+
+Un résultat de la recherche de Hubio (Ctrl+Space : doc, fichier, app,
+agent) se glisse sur le **nom du hub** dans le fil d'Ariane, ou sur la **vue
+d'ensemble** du hub (une place en pointillé s'ouvre au bout de la grille) :
+il y est ajouté, Pulse le dit avec Undo, ou dit le refus. Le modal de Hubio
+s'efface pendant le geste pour qu'on voie le hub. `#lib/drag.svelte.ts` :
+des événements de souris, pas le glisser-déposer HTML (Servo ne le donne
+pas) ; le geste part après 6 px, la cible se trouve par son rectangle (même
+sous le modal), Échap l'annule. `components/DragGhost.svelte` suit le
+pointeur.
 
 Changer de hub garde l'onglet si l'autre hub en a un pareil : les onglets
 fixes (Overview, Threads, Activity, Web) par leur sorte, une ressource par son

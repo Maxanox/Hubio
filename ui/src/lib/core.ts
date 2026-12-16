@@ -625,7 +625,10 @@ export type PulseAction =
   | { do: "open_app"; app: string; label: string }
   | { do: "resolve"; request: number; decision: "once" | "deny"; label: string }
   | { do: "control"; app: string; control: string; label: string }
-  | { do: "go"; href: string; label: string };
+  | { do: "go"; href: string; label: string }
+  /** Only in the interface: a callback kept by `pulse.local` (Undo of
+   *  something the user just did here, such as adding to a hub). */
+  | { do: "local"; id: string; label: string };
 export interface PulseSource {
   kind: "hubio" | "thread" | "app" | "system";
   id?: string | number;

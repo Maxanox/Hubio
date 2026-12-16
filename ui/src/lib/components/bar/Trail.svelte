@@ -25,6 +25,8 @@
 	import GrowingMenu from './GrowingMenu.svelte';
 	import MenuList, { type MenuRow } from './MenuList.svelte';
 	import GoAnywhere from './GoAnywhere.svelte';
+	import TabMenu from './TabMenu.svelte';
+	import { drag } from '#lib/drag.svelte.js';
 	import { PLACES, TOOLS } from './places.js';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -37,7 +39,6 @@
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import { ink } from '#lib/palette.js';
 
 	const ICONS: Record<BreadcrumbTab['icon'], typeof LayersIcon> = {
@@ -194,29 +195,16 @@
 		if (n.kind === 'tab') {
 			const h = breadcrumb.hub;
 			if (!h) return [];
-			const list: MenuRow[] = h.tabs.map((t, k) => ({
-				id: `t:${t.key}`,
-				label: t.label,
-				icon: ICONS[t.icon],
-				current: t.key === h.tab,
-				waiting: t.waiting,
-				right: t.detail,
-				key: k < 9 ? `Ctrl ${k + 1}` : undefined
-			}));
-			h.actions.forEach((a, k) =>
-				list.push({
-					id: `x:${a.key}`,
-					label: a.label,
-					icon: a.icon === 'plus' ? PlusIcon : LayoutDashboardIcon,
-					group: k === 0 ? 'This hub' : undefined
-				})
-			);
-			return list;
+			// The menu itself is TabMenu ("Go to or add a tab"); these are
+			// the neighbours for the wheel.
+			return h.tabs.map((t) => ({ id: `t:${t.key}`, label: t.label, icon: ICONS[t.icon], current: t.key === h.tab }));
 		}
 		return memo.apps.map((a) => ({ id: `a:${a.id}`, label: a.name, icon: AppWindowIcon, current: a.id === n.key }));
 	}
 
-	const all = $derived(shown && shown.i >= 0 ? siblings(shown.i) : []);
+	/** The open menu is the hub's tab menu ("Go to or add a tab"). */
+	const tabMenu = $derived(shown !== null && shown.i >= 0 && levels[shown.i]?.kind === 'tab' && breadcrumb.hub !== null);
+	const all = $derived(shown && shown.i >= 0 && !tabMenu ? siblings(shown.i) : []);
 	const filtered = $derived(all.length > 4 && shown !== null && levels[shown.i]?.kind !== 'place');
 	const rows = $derived.by(() => {
 		const t = q.trim().toLowerCase();
@@ -249,13 +237,6 @@
 			breadcrumb.hub?.choose(v);
 			return;
 		}
-		if (k === 'x') {
-			// A hub action happens on Overview: go there (the app stays open, hidden).
-			breadcrumb.close(false);
-			if (breadcrumb.hub && breadcrumb.hub.tab !== 'overview') breadcrumb.hub.choose('overview');
-			breadcrumb.hub?.act(v);
-			return;
-		}
 		breadcrumb.close(false);
 		if (k === 'p') await goto(resolve(PLACES.find((x) => x.id === v)?.route ?? '/'));
 		else if (k === 'h') await goto(hubUrl(v));
@@ -276,6 +257,8 @@
 	function keydown(e: KeyboardEvent) {
 		if (session.modal || session.modalReglages) return;
 		if (breadcrumb.menu !== null && breadcrumb.menu >= 0) {
+			// The tab menu has its own keys (TabMenu.svelte).
+			if (tabMenu) return;
 			if (e.key === 'Escape') {
 				e.preventDefault();
 				breadcrumb.close();
@@ -333,6 +316,33 @@
 		};
 	});
 
+	// Ctrl+T in a hub: the tab menu, "Go to or add a tab".
+	let asked = breadcrumb.tabMenuAsked;
+	$effect(() => {
+		const n = breadcrumb.tabMenuAsked;
+		untrack(() => {
+			if (n === asked) return;
+			asked = n;
+			const i = levels.findIndex((x) => x.kind === 'tab');
+			if (i >= 0 && breadcrumb.menu !== i) breadcrumb.open(i);
+		});
+	});
+
+	// Something dragged onto the hub's segment goes into the hub.
+	const hubIndex = $derived(levels.findIndex((x) => x.kind === 'hub'));
+	$effect(() => {
+		const i = hubIndex;
+		if (i < 0) return;
+		return drag.register('trail-hub', {
+			element: () => segments[i],
+			label: () => breadcrumb.hub?.name ?? '',
+			accepts: (item) => !!breadcrumb.hub && breadcrumb.hub.id === id && !breadcrumb.hub.has(item.member),
+			drop: (item) => {
+				breadcrumb.hub?.add(item.member, 'drop');
+			}
+		});
+	});
+
 	// The hubs, read again when entering a hub: the segment's name and the
 	// wheel (next, previous) need them before any menu opens.
 	$effect(() => {
@@ -370,7 +380,7 @@
 	</button>
 	{#each levels as n, i (i)}
 		{#if i > 0}<span class="sep"><ChevronRightIcon class="size-3.5" color={ink.faint} data-n="trail-sep-{i}" /></span>{/if}
-		<span class="slot" bind:this={segments[i]}>
+		<span class={['slot', n.kind === 'hub' && drag.over === 'trail-hub' && 'drop']} bind:this={segments[i]}>
 			<Segment
 				label={n}
 				last={i === levels.length - 1}
@@ -390,6 +400,8 @@
 		<GrowingMenu from={shown.from} {closing} radius={shown.radius}>
 			{#if shown.i === -1}
 				<GoAnywhere current={currentPlace} />
+			{:else if tabMenu && breadcrumb.hub}
+				<TabMenu hub={breadcrumb.hub} />
 			{:else}
 				<div class="siblings">
 					{#if filtered}
@@ -457,6 +469,15 @@
 	.slot {
 		display: inline-flex;
 		flex: none;
+		border-radius: 0.5rem;
+		transition:
+			background-color var(--hb-motion-1) var(--hb-ease-out),
+			box-shadow var(--hb-motion-1) var(--hb-ease-out);
+	}
+	/* Something dragged over the hub: it lights up, it will take it. */
+	.slot.drop {
+		background: var(--hb-accent-soft);
+		box-shadow: inset 0 0 0 1.5px var(--hb-accent);
 	}
 	.scrim {
 		position: fixed;
