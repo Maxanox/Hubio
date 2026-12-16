@@ -29,6 +29,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use euclid::Scale;
 use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use http::{HeaderMap, StatusCode};
 use hubio_protocol::shortcuts::{Combo, ShortcutAction};
@@ -108,6 +109,45 @@ fn graphics_hint() -> &'static str {
     }
 }
 
+/// L'échelle de l'interface : combien de pixels de l'écran pour un pixel
+/// CSS. Dans l'ordre : `HUBIO_SCALE` (ex. `2`, `1.5`) s'il est donné ;
+/// l'échelle que le système annonce pour l'écran, si elle dépasse 1 ; sinon,
+/// pour un grand écran qui annonce 1 (WSLg, X11 sans Xft.dpi), une échelle
+/// devinée qui lui laisse environ 1600 pixels CSS de large, comme Windows
+/// sur le même écran.
+fn choose_scale(window: &Window) -> f32 {
+    let (scale, from) = pick_scale(
+        std::env::var("HUBIO_SCALE").ok().as_deref(),
+        window.scale_factor(),
+        window
+            .current_monitor()
+            .map(|m| m.size().width)
+            .unwrap_or_else(|| window.inner_size().width),
+    );
+    eprintln!("hubio-shell: UI scale {scale} ({from}; HUBIO_SCALE=<n> to change it)");
+    scale
+}
+
+fn pick_scale(forced: Option<&str>, system: f64, screen_width: u32) -> (f32, &'static str) {
+    const MIN: f32 = 0.5;
+    const MAX: f32 = 4.0;
+    if let Some(s) = forced.and_then(|s| s.trim().parse::<f32>().ok())
+        && s.is_finite()
+        && s > 0.0
+    {
+        return (s.clamp(MIN, MAX), "HUBIO_SCALE");
+    }
+    if system.is_finite() && system > 1.0 {
+        return ((system as f32).clamp(MIN, MAX), "from the display");
+    }
+    if screen_width >= 2400 {
+        // Au quart près : 3840 → 2,5 ; 2560 → 1,5 ; 2880 → 1,75.
+        let guess = (screen_width as f32 / 1600.0 * 4.0).round() / 4.0;
+        return (guess.clamp(1.0, MAX), "guessed from the screen width");
+    }
+    (1.0, "default")
+}
+
 /// Une page affichée : sa WebView et le tampon où elle peint.
 struct View {
     webview: WebView,
@@ -137,13 +177,14 @@ impl Area {
         PhysicalSize::new(self.width.max(1), self.height.max(1))
     }
 
-    /// Un rectangle de l'accueil (pixels CSS) en pixels de la fenêtre.
-    fn from_css(x: f64, y: f64, width: f64, height: f64) -> Self {
+    /// Un rectangle de l'accueil (pixels CSS) en pixels de la fenêtre, à
+    /// l'échelle `scale` (pixels physiques par pixel CSS).
+    fn from_css(scale: f64, x: f64, y: f64, width: f64, height: f64) -> Self {
         Area {
-            x: x.round() as i32,
-            y: y.round() as i32,
-            width: width.round().max(1.0) as u32,
-            height: height.round().max(1.0) as u32,
+            x: (x * scale).round() as i32,
+            y: (y * scale).round() as i32,
+            width: (width * scale).round().max(1.0) as u32,
+            height: (height * scale).round().max(1.0) as u32,
         }
     }
 
@@ -164,21 +205,25 @@ struct FloatArea {
     id: u64,
     frame: Area,
     content: Area,
+    /// Pixels physiques par pixel CSS.
+    scale: f32,
 }
 
 impl FloatArea {
-    fn new(id: u64, f: FloatFrame) -> Self {
+    fn new(id: u64, f: FloatFrame, scale: f32) -> Self {
         let c = f.content();
+        let s = scale as f64;
         Self {
             id,
-            frame: Area::from_css(f.x, f.y, f.width, f.height),
-            content: Area::from_css(c.x, c.y, c.width, c.height),
+            frame: Area::from_css(s, f.x, f.y, f.width, f.height),
+            content: Area::from_css(s, c.x, c.y, c.width, c.height),
+            scale,
         }
     }
 
     /// Le coin où l'on attrape pour redimensionner : à l'accueil.
     fn in_grip(&self, p: DevicePoint) -> bool {
-        let grip = FloatFrame::GRIP as f32;
+        let grip = FloatFrame::GRIP as f32 * self.scale;
         p.x >= (self.frame.x + self.frame.width as i32) as f32 - grip
             && p.y >= (self.frame.y + self.frame.height as i32) as f32 - grip
     }
@@ -268,6 +313,9 @@ struct State {
     painter: RefCell<Option<Result<FloatPainter, ()>>>,
     /// La zone des apps appliquée au dernier tour.
     area: Cell<Option<Area>>,
+    /// Pixels physiques par pixel CSS, pour toutes les pages (voir
+    /// `choose_scale`).
+    scale: Cell<f32>,
     cursor: Cell<DevicePoint>,
     /// La cible d'un clic en cours : elle reçoit tout jusqu'au relâchement.
     grab: Cell<Option<Target>>,
@@ -310,6 +358,7 @@ impl State {
             &self.user_content
         };
         let webview = WebViewBuilder::new(&self.servo, context.clone())
+            .hidpi_scale_factor(Scale::new(self.scale.get()))
             .url(url)
             .user_content_manager(content.clone())
             .delegate(Rc::new(delegate))
@@ -334,10 +383,11 @@ impl State {
         let Some(v) = self.views.as_ref().and_then(|v| v.viewport()) else {
             return full;
         };
-        let x = (v.x.round() as i64).clamp(0, size.width as i64 - 1) as i32;
-        let y = (v.y.round() as i64).clamp(0, size.height as i64 - 1) as i32;
-        let width = (v.width.round() as i64).clamp(1, size.width as i64 - x as i64) as u32;
-        let height = (v.height.round() as i64).clamp(1, size.height as i64 - y as i64) as u32;
+        let v = Area::from_css(self.scale.get() as f64, v.x, v.y, v.width, v.height);
+        let x = (v.x as i64).clamp(0, size.width as i64 - 1) as i32;
+        let y = (v.y as i64).clamp(0, size.height as i64 - 1) as i32;
+        let width = (v.width as i64).clamp(1, size.width as i64 - x as i64) as u32;
+        let height = (v.height as i64).clamp(1, size.height as i64 - y as i64) as u32;
         Area {
             x,
             y,
@@ -572,12 +622,12 @@ impl State {
         // La visite, si l'accueil a dit où la dessiner et que sa vue existe.
         let visit = views
             .visit_frame()
-            .map(|(id, f)| FloatArea::new(id, f))
+            .map(|(id, f)| FloatArea::new(id, f, self.scale.get()))
             .filter(|v| self.apps.borrow().iter().any(|(i, _)| *i == v.id));
         let floating: Vec<FloatArea> = views
             .floating()
             .into_iter()
-            .map(|(id, f)| FloatArea::new(id, f))
+            .map(|(id, f)| FloatArea::new(id, f, self.scale.get()))
             .collect();
         {
             // Chaque app qui a son tampon prend la taille de sa place : la
@@ -713,10 +763,18 @@ impl State {
         // Les fenêtres par-dessus, de la plus basse à la plus haute : les
         // apps qui flottent, puis la visite, qui assombrit tout le reste.
         let visit = self.visit.get();
+        let scale = self.scale.get();
         let layers: Vec<(FloatArea, f32, f32, f32)> = floating
             .iter()
-            .map(|f| (*f, FloatFrame::RADIUS as f32, FloatFrame::GRIP as f32, 0.0))
-            .chain(visit.map(|v| (v, Visit::RADIUS as f32, 0.0, Visit::DIM as f32)))
+            .map(|f| {
+                (
+                    *f,
+                    FloatFrame::RADIUS as f32 * scale,
+                    FloatFrame::GRIP as f32 * scale,
+                    0.0,
+                )
+            })
+            .chain(visit.map(|v| (v, Visit::RADIUS as f32 * scale, 0.0, Visit::DIM as f32)))
             .collect();
         for (f, ..) in layers.iter() {
             if let Some(v) = find(f.id) {
@@ -729,7 +787,7 @@ impl State {
             framebuffer: pip::bound_framebuffer(&gl),
             width: size.width as i32,
             height: size.height as i32,
-            scale: 1.0,
+            scale,
         };
         let blit = |view: &View, area: Area| {
             if let Some(callback) = view.context.render_to_parent_callback() {
@@ -800,6 +858,22 @@ impl State {
         self.rendering_context.resize(size);
         if let Some(home) = self.home.borrow().as_ref() {
             home.webview.resize(size);
+        }
+        self.area.set(None);
+        self.sync_views();
+    }
+
+    /// Change l'échelle de toutes les pages (l'écran a changé de densité).
+    fn rescale(&self, scale: f32) {
+        if self.scale.replace(scale) == scale {
+            return;
+        }
+        let factor = Scale::new(scale);
+        if let Some(home) = self.home.borrow().as_ref() {
+            home.webview.set_hidpi_scale_factor(factor);
+        }
+        for (_, view) in self.apps.borrow().iter() {
+            view.webview.set_hidpi_scale_factor(factor);
         }
         self.area.set(None);
         self.sync_views();
@@ -1015,7 +1089,8 @@ impl State {
             WindowEvent::MouseWheel { delta, .. } => {
                 let (x, y, mode) = match delta {
                     MouseScrollDelta::LineDelta(dx, dy) => {
-                        (*dx as f64 * 76.0, *dy as f64 * 76.0, WheelMode::DeltaLine)
+                        let line = 76.0 * self.scale.get() as f64;
+                        (*dx as f64 * line, *dy as f64 * line, WheelMode::DeltaLine)
                     }
                     MouseScrollDelta::PixelDelta(d) => (d.x, d.y, WheelMode::DeltaPixel),
                 };
@@ -1547,6 +1622,7 @@ impl ApplicationHandler<WakerEvent> for App {
             });
         }
         let size = window.inner_size();
+        let scale = choose_scale(&window);
         let user_content = Rc::new(UserContentManager::new(&servo));
         user_content.add_script(Rc::new(UserScript::new(CONTROLS_SCRIPT.to_owned(), None)));
         user_content.add_script(Rc::new(UserScript::new(
@@ -1587,6 +1663,7 @@ impl ApplicationHandler<WakerEvent> for App {
             visible: RefCell::new(Vec::new()),
             painter: RefCell::new(None),
             area: Cell::new(None),
+            scale: Cell::new(scale),
             cursor: Cell::new(DevicePoint::new(0.0, 0.0)),
             grab: Cell::new(None),
             clicked: Cell::new(None),
@@ -1645,6 +1722,9 @@ impl ApplicationHandler<WakerEvent> for App {
         match event {
             WindowEvent::RedrawRequested => state.paint(),
             WindowEvent::Resized(size) => state.resize(size),
+            WindowEvent::ScaleFactorChanged { .. } => {
+                state.rescale(choose_scale(&state.window));
+            }
             _ => {}
         }
     }
@@ -1734,5 +1814,25 @@ mod experimental_prefs_tests {
         for pref in super::SERVO_EXPERIMENTAL_PREFS {
             preferences.set_value(pref, servo::PrefValue::Bool(true));
         }
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::pick_scale;
+
+    #[test]
+    fn a_big_screen_that_says_1_is_scaled_like_windows() {
+        assert_eq!(pick_scale(None, 1.0, 3840).0, 2.5);
+        assert_eq!(pick_scale(None, 1.0, 2560).0, 1.5);
+        assert_eq!(pick_scale(None, 1.0, 1920).0, 1.0);
+    }
+
+    #[test]
+    fn the_system_scale_then_hubio_scale_win() {
+        assert_eq!(pick_scale(None, 2.0, 3840).0, 2.0);
+        assert_eq!(pick_scale(Some("1.75"), 2.0, 3840).0, 1.75);
+        assert_eq!(pick_scale(Some("abc"), 1.0, 1600).0, 1.0);
+        assert_eq!(pick_scale(Some("0"), 1.0, 3840).0, 2.5);
     }
 }
