@@ -306,6 +306,12 @@ défaut : ton accord, dans l'accueil).
 - `:focus-within` n'existe pas, et une règle dont la liste de sélecteurs le
   contient est ignorée en entier : poser une classe au focus (voir
   `.recherche.focus` dans Notes).
+- Une case de `<table>` (`td`, `th`, même en `position: relative`) ne sert
+  de repère ni à un enfant en `position: absolute` (il se place et se
+  dimensionne d'après un ancêtre plus haut : l'éditeur de Tables couvrait
+  toute la grille) ni au `position: sticky` (une case collante reste prise
+  dans sa ligne). Pour une grille avec en-têtes ou volets figés, mettre le
+  tableau en blocs et en lignes flex (`components/org.hubio.tables/tables.css`).
 
 ## Essayer
 
