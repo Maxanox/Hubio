@@ -992,6 +992,10 @@ export const core = {
   webPageSave: (p: { id?: string; hub?: string; url: string; title?: string; kept?: boolean; sites?: string[] }) =>
     call<WebPageRecord>("web_page_save", p),
   webPageClose: (id: string) => call<WebPageRecord>("web_page_close", { id }),
+  /** Moves an open page to a hub (`""`: Home's Web tab). */
+  webPageMove: (id: string, hub: string) => call<WebPageRecord>("web_page_move", { id, hub }),
+  /** "Make it a hub": a hub named as the group, with its pages. */
+  webGroupMakeHub: (id: string) => call<{ hub: { id: string; name: string }; pages: string[] }>("web_group_make_hub", { id }),
   webPageReopen: (id: string) => call<WebPageRecord>("web_page_reopen", { id }),
   webPagesClearClosed: (hub?: string) =>
     call<{ cleared: number }>("web_pages_clear_closed", hub === undefined ? {} : { hub }),

@@ -19,7 +19,8 @@ quand on navigue (règle 13 du mouvement).
 
 ## Le fil d'Ariane
 
-`components/bar/Trail.svelte`. Il dit où l'on est : `Home`,
+`components/bar/Trail.svelte`. Il dit où l'on est : `Home › Today`,
+`Home › Web`,
 `Apps › Docs`, `Hubs › Lisbon trip › Overview`, `Components`. Chaque segment
 sert à changer de voisin :
 

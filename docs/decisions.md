@@ -798,6 +798,14 @@ avant le prototype ».
     portait les anciens noms (`crates/hubio-core/src/docs_migration.rs`) ;
     le journal d'audit garde les siens. Les décisions plus haut parlent
     encore de notes : c'est leur histoire.
+64. **Les pages sans hub vivent dans l'onglet Web de Home.** Une page
+    gardée hors de tout hub (« Home · no hub » dans la visite, ou une page
+    rangée nulle part) a sa place dans l'onglet Web de Home (`#/web`,
+    `Home › Web` dans le fil d'Ariane, à côté de `Home › Today`), avec la
+    même barre latérale que l'onglet Web d'un hub. Un groupe de Hubio y
+    devient un hub d'un clic (« Make it a hub ») et une page part dans un
+    hub par « Move to ». Choisi par défaut (Maxence, 2026-12-16) : pas
+    d'onglet Web hors des hubs ailleurs que dans Home. Voir `docs/web.md`.
 
 ## Choix faits en posant le squelette
 

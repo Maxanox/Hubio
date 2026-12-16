@@ -236,6 +236,9 @@ export const shell = {
 	/** Loads another address in the Web page `id`. */
 	pageLoad: (id: number, url: string) => call('page_load', undefined, `?id=${id}&url=${encodeURIComponent(url)}`),
 	pageNav: (id: number, action: 'back' | 'forward' | 'reload') => call('page_nav', undefined, `?id=${id}&do=${action}`),
+	/** The Web page `id` moved to another hub (`""`: Home's Web tab). */
+	pageHub: (id: number, hub: string) =>
+		call('page_hub', undefined, `?id=${id}` + (hub ? '&hub=' + encodeURIComponent(hub) : '')),
 	/** Asks the engine to read what the Web page `id` shows (lot W4). */
 	pageRead: (id: number) => call('page_read', id),
 	/** What it showed, once read; `{pending: true}` until then. */
