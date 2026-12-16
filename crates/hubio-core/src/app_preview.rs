@@ -282,6 +282,21 @@ impl PreviewCard {
         }
         c.timeline = kept;
         Self::check_actions(&mut c)?;
+        // Une action jouée ne doit pas rendre la carte trop grosse : refusé
+        // dès l'envoi, plutôt qu'après l'écriture dans le stockage.
+        for a in &c.actions {
+            if let Some(then) = &a.then {
+                let after = Self::patched(&c, then, 0)?;
+                let bytes = serde_json::to_vec(&after)
+                    .map(|b| b.len())
+                    .unwrap_or(usize::MAX);
+                anyhow::ensure!(
+                    bytes <= MAX_CARD,
+                    "actions: the card after {:?} would be {bytes} bytes, {MAX_CARD} at most",
+                    a.id
+                );
+            }
+        }
         let bytes = serde_json::to_vec(&c)
             .map(|b| b.len())
             .unwrap_or(usize::MAX);
@@ -411,19 +426,51 @@ impl PreviewCard {
     }
 
     /// Une action jouée : la carte montre aussitôt `then`.
-    fn apply(&mut self, patch: &Value) -> anyhow::Result<()> {
-        let mut base = serde_json::to_value(&*self)?;
-        if let (Some(b), Some(p)) = (base.as_object_mut(), patch.as_object()) {
-            if p.contains_key("view") {
-                b.remove("views");
+    /// Les entrées de `timeline` déjà passées sont fondues d'abord (sinon
+    /// elles cacheraient `then`).
+    fn apply(&mut self, patch: &Value, now: u64) -> anyhow::Result<()> {
+        *self = Self::parse(&Self::patched(self, patch, now)?)?;
+        Ok(())
+    }
+
+    /// La carte avec `then` posé dessus, sans la vérifier.
+    fn patched(c: &Self, patch: &Value, now: u64) -> anyhow::Result<Value> {
+        let mut base = serde_json::to_value(c)?;
+        if let Some(b) = base.as_object_mut() {
+            let timeline = match b.remove("timeline") {
+                Some(Value::Array(t)) => t,
+                _ => Vec::new(),
+            };
+            let mut patches = Vec::new();
+            let mut ahead = Vec::new();
+            for e in timeline {
+                if e["at"].as_u64().is_some_and(|t| t <= now) {
+                    let mut e = e;
+                    if let Some(o) = e.as_object_mut() {
+                        o.remove("at");
+                    }
+                    patches.push(e);
+                } else {
+                    ahead.push(e);
+                }
             }
-            for (k, v) in p {
-                b.insert(k.clone(), v.clone());
+            patches.push(patch.clone());
+            for p in patches {
+                if let Some(p) = p.as_object() {
+                    if p.contains_key("view") {
+                        b.remove("views");
+                    }
+                    for (k, v) in p {
+                        b.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+            if !ahead.is_empty() {
+                b.insert("timeline".into(), Value::Array(ahead));
             }
             b.remove("error");
         }
-        *self = Self::parse(&base)?;
-        Ok(())
+        Ok(base)
     }
 
     /// La carte seule (ou une entrée de `timeline`), sans ce qui relie les
@@ -624,21 +671,44 @@ impl Core {
             ActionKind::Set => a.value.clone().unwrap_or(Value::Null),
             ActionKind::Add => {
                 let got = done(self.app_storage(&id, "storage_get", json!({"key": key}))?)?;
-                let n = got["value"].as_f64().unwrap_or(0.0);
-                json!(n + a.by.unwrap_or(1.0))
+                let by = a.by.unwrap_or(1.0);
+                let sum = match &got["value"] {
+                    Value::Null if by.fract() == 0.0 => json!(by as i64),
+                    Value::Null => json!(by),
+                    Value::Number(n) => match (n.as_i64(), by.fract() == 0.0) {
+                        // Deux entiers : un entier (2, pas 2.0).
+                        (Some(i), true) => json!(i.saturating_add(by as i64)),
+                        _ => json!(n.as_f64().unwrap_or(0.0) + by),
+                    },
+                    _ => anyhow::bail!("{key:?} in {app}'s storage is not a number: add refused"),
+                };
+                anyhow::ensure!(
+                    sum.as_f64().is_some_and(f64::is_finite),
+                    "the sum is not a finite number"
+                );
+                sum
             }
         };
-        done(self.app_storage(&id, "storage_set", json!({"key": key, "value": value}))?)?;
         self.audit(
             app,
             json!({"type": "widget_action", "action": a.id, "do": a.kind, "key": key}),
         )?;
+        done(self.app_storage(&id, "storage_set", json!({"key": key, "value": value}))?)?;
+        // C'est écrit : la suite ne fait pas échouer l'action (un second
+        // toucher l'appliquerait deux fois).
         if let Some(then) = &a.then
             && let Some(s) = self.app_previews.0.get_mut(&id)
         {
-            s.card.apply(then)?;
-            s.updated_ms = now_ms();
-            self.save_app_previews()?;
+            let now = now_ms();
+            match s.card.apply(then, now) {
+                Ok(()) => {
+                    s.updated_ms = now;
+                    if let Err(e) = self.save_app_previews() {
+                        eprintln!("hubiod: {STATE_FILE} not written: {e:#}");
+                    }
+                }
+                Err(e) => eprintln!("hubiod: widget of {app}, then not shown: {e:#}"),
+            }
         }
         Ok(json!({"done": true, "value": value}))
     }

@@ -197,6 +197,13 @@ pub fn parse_view(path: &str, v: &Value) -> Result<Value, Vec<String>> {
         alpha: 1.0,
     };
     let out = node(&mut w, path, v, 1, &[PANEL]);
+    // La racine reste le geste « ouvrir l'app » : une action sur tout le
+    // widget se jouerait sans qu'on lise son verbe.
+    if out.get("action").is_some() {
+        w.faults.push(format!(
+            "{path}.action: not on the whole widget, on a brick that shows its verb"
+        ));
+    }
     let nodes = w.nodes;
     if nodes > MAX_NODES {
         faults.push(format!("{path}: {nodes} bricks, {MAX_NODES} at most"));

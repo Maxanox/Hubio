@@ -568,11 +568,11 @@ impl Bridge {
                     return BridgeResponse::error(400, "item: 1 to 200 characters");
                 }
                 match self.app_entry(&id, hub.as_deref(), open.as_deref()) {
-                    Ok((_, url, _)) if item.is_some() && !url.starts_with("hubio://app/") => {
-                        BridgeResponse::error(422, format!("{id} is a web app: it opens no item"))
-                    }
                     Ok((title, mut url, pip)) => {
-                        if let Some(item) = &item {
+                        // Une app Web s'ouvre sur son site, sans le repère.
+                        if let Some(item) =
+                            item.as_ref().filter(|_| url.starts_with("hubio://app/"))
+                        {
                             url.push(if url.contains('?') { '&' } else { '?' });
                             url.push_str(&format!("item={}", percent_encode(item)));
                         }

@@ -41,10 +41,19 @@
 	let faite: string | null = $state(null);
 	let rate = $state('');
 	let delaiConfirmer: ReturnType<typeof setTimeout> | undefined;
-	async function agir(id: string) {
+	// Une autre carte : une confirmation en attente ne vaut plus.
+	$effect(() => {
+		void brute;
+		aConfirmer = null;
+	});
+	let delaiRate: ReturnType<typeof setTimeout> | undefined;
+	async function agir(id: string, parBrique = false) {
 		const a = (card?.actions ?? []).find((x) => x.id === id);
 		if (!a || !app || enCours) return;
-		if (a.confirm && aConfirmer !== id) {
+		// Une brique ne montre pas toujours son verbe : écrire demande alors
+		// un second toucher, qui le dit (« Tap again: +1 glass »).
+		const confirmer = a.confirm || (parBrique && a.do !== 'open');
+		if (confirmer && aConfirmer !== id) {
 			aConfirmer = id;
 			clearTimeout(delaiConfirmer);
 			delaiConfirmer = setTimeout(() => (aConfirmer = null), 4000);
@@ -61,18 +70,25 @@
 			onchange?.();
 		} catch (e) {
 			rate = (e as Error).message;
+			clearTimeout(delaiRate);
+			delaiRate = setTimeout(() => (rate = ''), 6000);
 		} finally {
 			enCours = null;
 		}
 	}
 	function clic(e: MouseEvent) {
-		const t = (e.target as Element | null)?.closest?.('[data-touche]');
+		const cible = e.target as Element | null;
+		// Un bouton d'action (même désactivé) ne rouvre jamais l'app.
+		if (cible?.closest?.('.actions')) return;
+		const t = cible?.closest?.('[data-touche]');
 		const quoi = t?.getAttribute('data-touche') ?? '';
-		if (quoi.startsWith('a:')) return void agir(quoi.slice(2));
+		if (quoi.startsWith('a:')) return void agir(quoi.slice(2), true);
 		if (quoi.startsWith('i:')) return onopen(quoi.slice(2));
 		onopen();
 	}
 	function clavier(e: KeyboardEvent) {
+		// Entrée sur un bouton d'action : c'est le bouton qui agit.
+		if (e.target !== e.currentTarget) return;
 		if (e.key === 'Enter' || e.key === ' ') {
 			e.preventDefault();
 			onopen();

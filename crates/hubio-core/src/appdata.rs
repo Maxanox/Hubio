@@ -978,7 +978,7 @@ label = "Water today"
               {"type": "text", "text": "Log", "item": "log"}]}});
         ok(tool(&mut core, w, "widget_set", card.clone()));
         // Deux fois +1 : le compteur de l'app vaut 2, la carte dit « Logged ».
-        for want in [1.0, 2.0] {
+        for want in [1, 2] {
             let r = ok(call(
                 &mut core,
                 "widget_action",
@@ -987,7 +987,28 @@ label = "Water today"
             assert_eq!(r["value"], json!(want));
         }
         let got = ok(tool(&mut core, w, "storage_get", json!({"key": "glasses"})));
-        assert_eq!(got["value"], json!(2.0));
+        assert_eq!(got["value"], json!(2));
+        // Une valeur qui n'est pas un nombre : add refusé, rien d'écrasé.
+        ok(tool(
+            &mut core,
+            w,
+            "storage_set",
+            json!({"key": "glasses", "value": "two"}),
+        ));
+        assert!(
+            !call(
+                &mut core,
+                "widget_action",
+                json!({"app": w, "action": "drink"})
+            )
+            .ok
+        );
+        ok(tool(
+            &mut core,
+            w,
+            "storage_set",
+            json!({"key": "glasses", "value": 2}),
+        ));
         let id: ComponentId = w.parse().unwrap();
         assert_eq!(
             core.app_previews.0[&id].card.caption.as_deref(),
@@ -1014,6 +1035,10 @@ label = "Water today"
         bad["view"]["children"][0]["action"] = json!("missing");
         let r = tool(&mut core, w, "widget_set", bad);
         assert!(!r.ok && r.error.unwrap().contains("missing"));
+        // Une action sur tout le widget : refusée (son verbe ne se lirait pas).
+        let mut bad = card.clone();
+        bad["view"]["action"] = json!("drink");
+        assert!(!tool(&mut core, w, "widget_set", bad).ok);
         // Une action incomplète : refusée.
         for (a, want) in [
             (

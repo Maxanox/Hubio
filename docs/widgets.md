@@ -212,6 +212,16 @@ avec un verbe visible, jamais par l'app ni par un agent :
   - `confirm: true` : un second toucher dans les 4 s (« Confirm: Reset »).
   - Une action qu'aucune brique ne nomme devient un bouton en bas du
     widget ; une brique qui porte `action: "<id>"` la joue à sa place.
+    Une brique ne montre pas toujours le verbe : `set` et `add` lancés par
+    une brique demandent un second toucher qui le dit (« Tap again: +1
+    glass »). La racine ne porte pas d'action (elle ouvre l'app).
+  - `add` refuse une clé qui ne contient pas un nombre (rien n'est
+    écrasé) ; deux entiers donnent un entier.
+  - Une fois l'écriture faite, l'action réussit même si `then` ne peut pas
+    s'afficher (le cœur refuse d'ailleurs dès l'envoi un `then` qui
+    rendrait la carte trop grosse). `then` passe devant les entrées de
+    `timeline` déjà passées.
+  - Une app Web s'ouvre sans le repère.
 - Chaque action est notée dans le journal d'audit (`widget_action`).
 
 ```json

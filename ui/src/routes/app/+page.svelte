@@ -52,6 +52,8 @@
 			const deja = findView(windows, id);
 			// Un repère (une ligne d'un widget) : l'app s'ouvre dessus.
 			const item = parametres().get('item') ?? '';
+			// Une seule vue par app : celle déjà ouverte se ferme d'abord.
+			if (item && deja) await shell.close(deja.id).catch(() => {});
 			await (item ? shell.launch(id, { item }) : deja ? shell.focus(deja.id) : shell.launch(id));
 			// Hubio s'est ouvert pendant le lancement : l'app passerait devant lui.
 			if (session.modal) {
