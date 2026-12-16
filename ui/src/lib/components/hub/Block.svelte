@@ -50,6 +50,7 @@
 		first = false,
 		last = false,
 		onopen,
+		onitem,
 		onthread,
 		onresolve,
 		onmove,
@@ -70,6 +71,8 @@
 		first?: boolean;
 		last?: boolean;
 		onopen: (m: HubMember) => void;
+		/** Une ligne ou une brique du widget d'une app donne un repère : l'app s'ouvre dessus. */
+		onitem?: (app: string, item: string) => void;
 		onthread: (task: number) => void;
 		onresolve: (request: number, decision: Resolution) => void;
 		onmove?: (delta: number) => void;
@@ -227,7 +230,10 @@
 			{@const liees = apercu.resources}
 			{#if carte || !liees}
 				<div class={['widget', enBriques(carte) ? 'en-briques' : '']}>
-					<Widget card={carte} label={apercu.label} size={tailleWidget} updated={apercu.updated_ms} onopen={() => m && onopen(m)} />
+					<Widget card={carte} label={apercu.label} size={tailleWidget} updated={apercu.updated_ms}
+						app={m?.target ?? null}
+						onopen={(item) => (item && m ? onitem?.(m.target, item) : m && onopen(m))}
+					/>
 				</div>
 			{/if}
 			{#if liees}

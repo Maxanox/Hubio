@@ -775,6 +775,12 @@ pub enum Request {
     },
     /// L'arrangement de la page Home (blocs, tailles, épingles).
     GetHomeLayout,
+    /// L'utilisateur touche l'action `action` du widget de l'app `app`
+    /// (voir docs/widgets.md, W3).
+    WidgetAction {
+        app: String,
+        action: String,
+    },
     /// L'utilisateur arrange son Home ; sans `blocks`, retour à l'arrangement
     /// par défaut. Chaque bloc : `{kind, size: "S"|"M"|"L", pinned?}`.
     SetHomeLayout {
@@ -1052,6 +1058,7 @@ impl Request {
             Request::ConversationMarks => "conversation_marks",
             Request::NoteUse { .. } => "note_use",
             Request::GetHomeLayout => "get_home_layout",
+            Request::WidgetAction { .. } => "widget_action",
             Request::SetHomeLayout { .. } => "set_home_layout",
             Request::SetHomeSettings { .. } => "set_home_settings",
             Request::HomeRespond { .. } => "home_respond",
@@ -1146,6 +1153,7 @@ impl Request {
             | Request::ConversationMarks
             | Request::NoteUse { .. }
             | Request::GetHomeLayout
+            | Request::WidgetAction { .. }
             | Request::SetHomeLayout { .. }
             | Request::SetHomeSettings { .. }
             | Request::HomeRespond { .. }

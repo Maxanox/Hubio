@@ -1777,6 +1777,9 @@ impl Core {
                 Response::ok(self.set_pulse_settings(prefs, calm)?)
             }
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
+            Request::WidgetAction { app, action } => {
+                Response::ok(self.widget_action(&app, &action)?)
+            }
             Request::SetHomeLayout { blocks } => {
                 let blocks = blocks
                     .map(|b| serde_json::from_value(Value::Array(b)))

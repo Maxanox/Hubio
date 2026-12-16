@@ -79,6 +79,8 @@ export function visitable(url: string | null | undefined): url is string {
 export interface LaunchIn {
 	hub?: string;
 	open?: string;
+	/** Un repère de l'app (une ligne de son widget) : `?item=` dans son adresse. */
+	item?: string;
 }
 
 /** La vue déjà ouverte pour cette app à cet endroit, s'il y en a une. */
@@ -158,6 +160,7 @@ export const shell = {
 		let query = '?id=' + encodeURIComponent(id);
 		if (where.hub) query += '&hub=' + encodeURIComponent(where.hub);
 		if (where.hub && where.open) query += '&open=' + encodeURIComponent(where.open);
+		if (where.item) query += '&item=' + encodeURIComponent(where.item);
 		return (await call('launch', undefined, query)).result.view;
 	},
 	/** Les apps ouvertes, l'accueil compris. */

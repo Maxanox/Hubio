@@ -733,6 +733,7 @@
 								first={i === 0}
 								last={i === blocks.length - 1}
 								onopen={ouvrirMembre}
+								onitem={(app, item) => goto(resolve('/app') + '?id=' + encodeURIComponent(app) + '&item=' + encodeURIComponent(item))}
 								onthread={(t) => (ouvert = t)}
 								onresolve={resoudre}
 								onmove={(d) => deplacer(i, d)}

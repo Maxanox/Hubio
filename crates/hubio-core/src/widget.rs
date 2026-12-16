@@ -126,7 +126,42 @@ const COMMON: &[&str] = &[
     "opacity",
     "border",
     "align_self",
+    "action",
+    "item",
 ];
+
+/// Le nom d'une action de la carte (`actions[].id`) : lettres, chiffres,
+/// `-` et `_`.
+pub fn action_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 32
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// Ce qu'une brique ouvre dans l'app (`?item=`) : un repère de l'app,
+/// court, sans caractère de contrôle.
+pub fn item_ref(s: &str) -> bool {
+    !s.is_empty() && s.chars().count() <= MAX_ITEM && !s.chars().any(char::is_control)
+}
+
+/// La longueur d'un repère `item`.
+pub const MAX_ITEM: usize = 200;
+
+/// Les actions qu'une vue nomme (`action` sur une brique), pour vérifier
+/// qu'elles existent dans la carte.
+pub fn actions_named(v: &Value, out: &mut Vec<String>) {
+    if let Some(o) = v.as_object() {
+        if let Some(a) = o.get("action").and_then(Value::as_str) {
+            out.push(a.to_owned());
+        }
+        if let Some(Value::Array(kids)) = o.get("children") {
+            for k in kids {
+                actions_named(k, out);
+            }
+        }
+    }
+}
 
 type Rgba = [f64; 4];
 
@@ -162,6 +197,13 @@ pub fn parse_view(path: &str, v: &Value) -> Result<Value, Vec<String>> {
         alpha: 1.0,
     };
     let out = node(&mut w, path, v, 1, &[PANEL]);
+    // La racine reste le geste « ouvrir l'app » : une action sur tout le
+    // widget se jouerait sans qu'on lise son verbe.
+    if out.get("action").is_some() {
+        w.faults.push(format!(
+            "{path}.action: not on the whole widget, on a brick that shows its verb"
+        ));
+    }
     let nodes = w.nodes;
     if nodes > MAX_NODES {
         faults.push(format!("{path}: {nodes} bricks, {MAX_NODES} at most"));
@@ -286,6 +328,28 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
         "align_self",
         &["start", "center", "end", "stretch"],
     );
+    // Une brique qu'on touche : une action de la carte, ou un repère que
+    // l'app ouvre. Pas les deux.
+    match (obj.get("action"), obj.get("item")) {
+        (Some(_), Some(_)) => w.faults.push(format!("{path}: action or item, not both")),
+        (Some(a), None) => match a.as_str() {
+            Some(a) if action_id(a) => {
+                out.insert("action".into(), Value::from(a));
+            }
+            _ => w.faults.push(format!(
+                "{path}.action: the id of one of the card's actions"
+            )),
+        },
+        (None, Some(i)) => match i.as_str() {
+            Some(i) if item_ref(i) => {
+                out.insert("item".into(), Value::from(i));
+            }
+            _ => w.faults.push(format!(
+                "{path}.item: 1 to {MAX_ITEM} characters, what the app opens"
+            )),
+        },
+        (None, None) => {}
+    }
     if let Some(b) = obj.get("border")
         && let Some(c) = color(w, &format!("{path}.border"), b)
     {
