@@ -38,6 +38,7 @@ pub mod home;
 pub mod hub;
 pub mod memory;
 pub mod os;
+pub mod pages;
 pub mod plan;
 pub mod sheet;
 pub mod shell;
@@ -140,6 +141,15 @@ pub enum UndoEntry {
     MemoryRestore { id: u64, version: u64, to_ms: u64 },
     /// Rendre le souvenir `id` que `memory_forget` a oublié.
     MemoryUnforget { id: u64, to_ms: u64 },
+    /// Give a hub's Web pages back the names and groups they had before
+    /// `web_pages_arrange` (`before`: the core's own record). `to_ms`: the
+    /// time of the change; if the pages were arranged again since, nothing
+    /// is given back.
+    WebPagesRestore {
+        hub: String,
+        before: Value,
+        to_ms: u64,
+    },
 }
 
 impl UndoEntry {
@@ -356,6 +366,8 @@ impl Registry {
         registry.add(Arc::new(home::HomeGet));
         registry.add(Arc::new(home::HomeArrange));
         registry.add(Arc::new(home::HomeBrief));
+        registry.add(Arc::new(pages::WebPagesGet));
+        registry.add(Arc::new(pages::WebPagesArrange));
         registry.add(Arc::new(widget::WidgetCheck));
         registry.add(Arc::new(widget::WidgetSave));
         registry.add(Arc::new(widget::WidgetDelete));

@@ -14,14 +14,38 @@
 //!   `keep_signed_in` (default), otherwise they are forgotten when the shell
 //!   closes the page, as for a visit.
 //!
+//! - Hubio **names and groups** the pages (lot W3): when a hub's pages
+//!   change, the core starts a pass of `org.hubio.web-pages`, an agent
+//!   reduced to two tools (`web_pages_get`, `web_pages_arrange`) that sees
+//!   only titles and addresses (site and path). A name or a group the user
+//!   changed is never touched again; Pulse says what Hubio did, with Undo.
+//!
 //! Kept in `<state>/web_pages.json` (in memory without `--state`).
 
 use std::path::{Path, PathBuf};
 
+use std::collections::BTreeMap;
+
+use hubio_manifest::ComponentId;
+use hubio_tools::pages as tools;
+use hubio_tools::{ToolError, ToolRun, UndoEntry};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::core::{Core, now_ms};
+use crate::journal::blob_ref;
+use crate::protocol::TaskId;
+
+/// The agent that names and groups the pages: started by the core only.
+pub const WEB_PAGES_AGENT: &str = "org.hubio.web-pages";
+/// The `purpose` of its tasks.
+pub const WEB_PAGES_PURPOSE: &str = "web_pages";
+/// A hub's pages are left alone this long after their last change.
+const SETTLE_MS: u64 = 20_000;
+/// Two passes on the same hub are this far apart at least.
+const MIN_GAP_MS: u64 = 2 * 60_000;
+/// A pass still running after this long is cancelled.
+const RUN_TIMEOUT_MS: u64 = 5 * 60_000;
 
 const STATE_FILE: &str = "web_pages.json";
 const MAX_URL: usize = 4096;
@@ -43,6 +67,8 @@ pub struct WebPagePrefs {
     pub archive_after_hours: u32,
     /// Open pages keep their cookies until they are archived.
     pub keep_signed_in: bool,
+    /// Hubio names and groups the pages (W3).
+    pub tidy: bool,
 }
 
 impl Default for WebPagePrefs {
@@ -50,8 +76,47 @@ impl Default for WebPagePrefs {
         Self {
             archive_after_hours: 12,
             keep_signed_in: true,
+            tidy: true,
         }
     }
+}
+
+/// A group of pages in a hub's Web tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebGroup {
+    pub id: String,
+    pub hub: String,
+    pub name: String,
+    /// Made or renamed by the user: Hubio leaves it alone.
+    #[serde(default)]
+    pub by_user: bool,
+}
+
+/// Hubio's passes on a hub's pages.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TidyState {
+    /// The pages changed (added, navigated, retitled) at this time, and
+    /// no pass has seen them since.
+    pub dirty_ms: Option<u64>,
+    pub last_run_ms: u64,
+    /// The pass running, and the page ids it numbered (`web_pages_get`).
+    pub task: Option<TaskId>,
+    pub numbers: Vec<String>,
+    pub requested: bool,
+    /// The last arrangement by Hubio, and the last change by the user.
+    pub arranged_ms: u64,
+    pub edited_ms: u64,
+    /// The address of each numbered page when Hubio read it: a page that
+    /// went elsewhere since keeps its name.
+    pub urls: Vec<String>,
+    /// The pass that already arranged the pages (once per pass).
+    pub arranged_task: Option<TaskId>,
+    /// After an Undo, Hubio leaves the hub alone until then (unless asked).
+    pub held_until_ms: u64,
+    /// Passes started on this hub today (`runs_day` = days since 1970).
+    pub runs_day: u64,
+    pub runs_today: u32,
 }
 
 /// A page of a hub's Web tab.
@@ -76,10 +141,29 @@ pub struct WebPageRecord {
     pub closed_ms: Option<u64>,
     #[serde(default)]
     pub archived: bool,
+    /// The short name the sidebar shows (by Hubio, or by the user if
+    /// `name_by_user`); empty: the page's own title.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub name_by_user: bool,
+    /// Its group ([`WebGroup::id`]), and whether the user put it there or
+    /// took it out (then Hubio does not move it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub group_by_user: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WebPages {
+    #[serde(default)]
+    next_group: u64,
+    #[serde(default)]
+    pub groups: Vec<WebGroup>,
+    /// Per hub (`""`: pages without a hub).
+    #[serde(default)]
+    pub tidy: BTreeMap<String, TidyState>,
     #[serde(default)]
     next: u64,
     #[serde(default)]
@@ -156,6 +240,7 @@ fn page_json(p: &WebPageRecord) -> Value {
         "id": p.id, "hub": p.hub, "url": p.url, "title": p.title, "kept": p.kept,
         "used_ms": p.used_ms, "opened_ms": p.opened_ms,
         "closed_ms": p.closed_ms, "archived": p.archived, "sites": p.sites,
+        "name": p.name, "name_by_user": p.name_by_user, "group": p.group,
     })
 }
 
@@ -214,7 +299,23 @@ impl Core {
             .filter(of_hub)
             .map(page_json)
             .collect();
-        Ok(json!({"prefs": self.web_pages.prefs, "open": open, "closed": closed}))
+        let groups: Vec<&WebGroup> = self
+            .web_pages
+            .groups
+            .iter()
+            .filter(|g| hub.is_none_or(|h| g.hub == h))
+            .collect();
+        let tidying = hub.is_some_and(|h| {
+            self.web_pages
+                .tidy
+                .get(h)
+                .and_then(|t| t.task)
+                .is_some_and(|t| self.tasks.get(&t).is_some_and(|t| !t.state.is_terminal()))
+        });
+        Ok(
+            json!({"prefs": self.web_pages.prefs, "open": open, "closed": closed,
+                  "groups": groups, "tidying": tidying}),
+        )
     }
 
     /// Adds a page to `hub` (no `id`) or updates one: its address, title,
@@ -262,16 +363,32 @@ impl Core {
                     used_ms: now,
                     closed_ms: None,
                     archived: false,
+                    name: String::new(),
+                    name_by_user: false,
+                    group: None,
+                    group_by_user: false,
                 };
                 self.web_pages.open.push(page);
                 self.web_pages.open.len() - 1
             }
         };
         let page = &mut self.web_pages.open[index];
+        let moved = site_and_path(&page.url) != site_and_path(url);
+        if moved && !page.name_by_user {
+            // Hubio's name was for the page it was: back to the title.
+            page.name.clear();
+        }
+        let retitled = title.is_some_and(|t| t.trim() != page.title) && page.name.is_empty();
+        let changed = id.is_none() || moved || retitled;
         page.url = url.to_owned();
         if let Some(title) = title {
             page.title = title.trim().to_owned();
         }
+        if changed {
+            let hub = page.hub.clone();
+            self.web_pages.tidy.entry(hub).or_default().dirty_ms = Some(now);
+        }
+        let page = &mut self.web_pages.open[index];
         if let Some(kept) = kept {
             page.kept = kept;
         }
@@ -357,6 +474,7 @@ impl Core {
         &mut self,
         archive_after_hours: Option<u32>,
         keep_signed_in: Option<bool>,
+        tidy: Option<bool>,
     ) -> anyhow::Result<Value> {
         if let Some(hours) = archive_after_hours {
             anyhow::ensure!(
@@ -367,6 +485,9 @@ impl Core {
         }
         if let Some(keep) = keep_signed_in {
             self.web_pages.prefs.keep_signed_in = keep;
+        }
+        if let Some(tidy) = tidy {
+            self.web_pages.prefs.tidy = tidy;
         }
         self.save_web_pages()?;
         Ok(json!(self.web_pages.prefs))
@@ -386,11 +507,648 @@ impl Core {
         let before = self.web_pages.open.len() + self.web_pages.closed.len();
         self.web_pages.open.retain(|p| p.hub != hub);
         self.web_pages.closed.retain(|p| p.hub != hub);
+        self.web_pages.groups.retain(|g| g.hub != hub);
+        self.web_pages.tidy.remove(hub);
         if before != self.web_pages.open.len() + self.web_pages.closed.len()
             && let Err(e) = self.save_web_pages()
         {
             eprintln!("hubiod: {STATE_FILE} not saved: {e}");
         }
+    }
+}
+
+/// A name typed by the user or written by Hubio: one line, trimmed.
+fn clean_name(name: &str, max: usize) -> anyhow::Result<String> {
+    let name: String = name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    anyhow::ensure!(
+        name.chars().count() <= max,
+        "a name has {max} characters at most"
+    );
+    Ok(name)
+}
+
+/// What Hubio sees of an address: the site and the path, never the query
+/// (it may hold a token) nor the fragment.
+fn address_for_agent(url: &str) -> String {
+    // A long segment mixing letters and digits may be a token (a share
+    // link, a reset link): it is left out.
+    let token = |seg: &str| {
+        seg.len() > 40
+            || (seg.len() >= 16
+                && seg.chars().any(|c| c.is_ascii_digit())
+                && seg.chars().any(|c| c.is_ascii_alphabetic())
+                && !seg.contains('-'))
+    };
+    let address = site_and_path(url);
+    let shown: Vec<&str> = address
+        .split('/')
+        .filter(|seg| !seg.is_empty())
+        .map(|seg| if token(seg) { "…" } else { seg })
+        .take(6)
+        .collect();
+    shown.join("/").chars().take(100).collect()
+}
+
+/// The site and path of an address, without scheme, query or fragment.
+fn site_and_path(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let end = rest.find(['?', '#']).unwrap_or(rest.len());
+    let rest = &rest[..end];
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    format!("{host}/{}", path.trim_end_matches('/'))
+}
+
+/// Two snapshots (`pages_snapshot`) give the same names and groups.
+fn same_arrangement(a: &Value, b: &Value) -> bool {
+    a == b
+}
+
+/// Pages whose name changed between two snapshots.
+fn count_renamed(before: &Value, after: &Value) -> usize {
+    let name_of = |v: &Value, id: &str| {
+        v["pages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["id"] == id)
+            .map(|p| p["name"].clone())
+    };
+    after["pages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| {
+            let id = p["id"].as_str().unwrap_or("");
+            name_of(before, id) != Some(p["name"].clone())
+        })
+        .count()
+}
+
+/// Passes Hubio may start on one hub in a day.
+const MAX_RUNS_PER_DAY: u32 = 12;
+/// After an Undo, Hubio leaves the hub alone this long.
+const HOLD_AFTER_UNDO_MS: u64 = 12 * 3_600_000;
+
+impl Core {
+    // ---- What the user changes by hand ----
+
+    /// Renames a page (`""`: back to its own title, and Hubio may name it
+    /// again). A name typed by the user is never changed by Hubio.
+    pub fn web_page_rename(&mut self, id: &str, name: &str) -> anyhow::Result<Value> {
+        let name = clean_name(name, tools::MAX_NAME)?;
+        let now = now_ms();
+        let page = self
+            .web_pages
+            .open
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or_else(|| anyhow::anyhow!("no open page {id}"))?;
+        page.name_by_user = !name.is_empty();
+        page.name = name;
+        let result = page_json(page);
+        let hub = page.hub.clone();
+        self.web_pages.tidy.entry(hub).or_default().edited_ms = now;
+        self.save_web_pages()?;
+        Ok(result)
+    }
+
+    /// Renames a group: it becomes the user's, Hubio leaves it alone.
+    pub fn web_group_rename(&mut self, id: &str, name: &str) -> anyhow::Result<Value> {
+        let name = clean_name(name, tools::MAX_GROUP)?;
+        anyhow::ensure!(!name.is_empty(), "a group needs a name");
+        let now = now_ms();
+        let group = self
+            .web_pages
+            .groups
+            .iter_mut()
+            .find(|g| g.id == id)
+            .ok_or_else(|| anyhow::anyhow!("no group {id}"))?;
+        group.name = name;
+        group.by_user = true;
+        let result = json!(group);
+        let hub = group.hub.clone();
+        self.web_pages.tidy.entry(hub).or_default().edited_ms = now;
+        self.save_web_pages()?;
+        Ok(result)
+    }
+
+    /// Ungroups: the group goes, its pages stay, out of any group (Hubio
+    /// does not group them again).
+    pub fn web_group_remove(&mut self, id: &str) -> anyhow::Result<Value> {
+        let index = self
+            .web_pages
+            .groups
+            .iter()
+            .position(|g| g.id == id)
+            .ok_or_else(|| anyhow::anyhow!("no group {id}"))?;
+        let group = self.web_pages.groups.remove(index);
+        for p in self
+            .web_pages
+            .open
+            .iter_mut()
+            .chain(self.web_pages.closed.iter_mut())
+        {
+            if p.group.as_deref() == Some(id) {
+                p.group = None;
+                p.group_by_user = true;
+            }
+        }
+        self.web_pages.tidy.entry(group.hub).or_default().edited_ms = now_ms();
+        self.save_web_pages()?;
+        Ok(json!({"removed": id}))
+    }
+
+    /// "Tidy now": a pass of Hubio on the pages of `hub`.
+    pub fn web_pages_tidy(&mut self, hub: &str) -> anyhow::Result<Value> {
+        anyhow::ensure!(
+            self.web_pages.prefs.tidy,
+            "turn on “Let Hubio name and group my pages” first (Settings › Web pages)"
+        );
+        let agent: ComponentId = WEB_PAGES_AGENT.parse().expect("valid id");
+        anyhow::ensure!(
+            self.components.contains_key(&agent) && self.is_enabled(&agent),
+            "Hubio's pages agent ({WEB_PAGES_AGENT}) is missing or turned off (Components)"
+        );
+        self.check_page_hub(hub)?;
+        self.web_pages
+            .tidy
+            .entry(hub.to_owned())
+            .or_default()
+            .requested = true;
+        let task = self.web_pages_tick(now_ms())?;
+        anyhow::ensure!(task.is_some(), "Hubio is already tidying these pages");
+        Ok(json!({"task": task}))
+    }
+
+    // ---- When Hubio passes ----
+
+    /// Starts a pass of Hubio on a hub whose pages changed, once they have
+    /// settled. Called every few seconds by the server, and by "Tidy now".
+    /// Returns the task created.
+    pub fn web_pages_tick(&mut self, now: u64) -> anyhow::Result<Option<TaskId>> {
+        if !self.web_pages.prefs.tidy {
+            return Ok(None);
+        }
+        let agent: ComponentId = WEB_PAGES_AGENT.parse().expect("valid id");
+        if !self.components.contains_key(&agent) || !self.is_enabled(&agent) {
+            return Ok(None);
+        }
+        let today = now / 86_400_000;
+        let live = |t: &TidyState| {
+            t.task
+                .filter(|id| self.tasks.get(id).is_some_and(|t| !t.state.is_terminal()))
+        };
+        // One pass at a time, over all hubs (unless it timed out).
+        let busy = self
+            .web_pages
+            .tidy
+            .values()
+            .any(|t| live(t).is_some() && now.saturating_sub(t.last_run_ms) < RUN_TIMEOUT_MS);
+        let mut due = None;
+        let mut dropped = Vec::new();
+        for (hub, t) in &self.web_pages.tidy {
+            let has_pages = self.web_pages.open.iter().any(|p| p.hub == *hub);
+            if !has_pages {
+                if t.requested || t.dirty_ms.is_some() {
+                    dropped.push(hub.clone());
+                }
+                continue;
+            }
+            if busy {
+                continue;
+            }
+            let runs = if t.runs_day == today { t.runs_today } else { 0 };
+            let settled = t
+                .dirty_ms
+                .is_some_and(|d| now.saturating_sub(d) >= SETTLE_MS)
+                && now.saturating_sub(t.last_run_ms) >= MIN_GAP_MS
+                && now >= t.held_until_ms
+                && runs < MAX_RUNS_PER_DAY;
+            if t.requested || settled {
+                due = Some((hub.clone(), live(t)));
+                break;
+            }
+        }
+        for hub in dropped {
+            let t = self.web_pages.tidy.entry(hub).or_default();
+            t.requested = false;
+            t.dirty_ms = None;
+        }
+        let Some((hub, previous)) = due else {
+            return Ok(None);
+        };
+        if let Some(old) = previous {
+            self.emit(old, "task_cancelled", json!({}))?;
+            self.audit(
+                "hubiod",
+                json!({"type": "task_cancelled", "task": old, "why": "pages pass timed out"}),
+            )?;
+        }
+        let place = if hub.is_empty() {
+            "the pages without a hub".to_owned()
+        } else {
+            format!("the hub “{}”", self.hub_name(&hub))
+        };
+        let description = format!(
+            "Name and group the Web pages of {place}. Call web_pages_get, then web_pages_arrange \
+             once if names or groups would help; if everything already reads well, change nothing. \
+             Then say in one line what you did."
+        );
+        let id = self.next_task;
+        let limits = self.reply_budget();
+        let hash = self.journal.put_blob(&description)?;
+        self.emit(
+            id,
+            "task_created",
+            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits,
+                   "agent": agent, "purpose": WEB_PAGES_PURPOSE}),
+        )?;
+        self.audit(
+            "hubiod",
+            json!({"type": "task_created", "task": id, "description": description, "budget": limits.actions,
+                   "limits": limits, "agent": agent, "purpose": WEB_PAGES_PURPOSE}),
+        )?;
+        let t = self.web_pages.tidy.entry(hub).or_default();
+        t.task = Some(id);
+        t.last_run_ms = now;
+        t.dirty_ms = None;
+        t.requested = false;
+        t.held_until_ms = 0;
+        t.numbers.clear();
+        t.urls.clear();
+        t.arranged_task = None;
+        if t.runs_day != today {
+            t.runs_day = today;
+            t.runs_today = 0;
+        }
+        t.runs_today += 1;
+        self.save_web_pages()?;
+        Ok(Some(id))
+    }
+
+    /// The hub a pass works on: only `org.hubio.web-pages`, on a task the
+    /// core started for that hub.
+    fn pages_pass_hub(&self, caller: &ComponentId, task: TaskId) -> Result<String, ToolError> {
+        let t = self
+            .tasks
+            .get(&task)
+            .ok_or_else(|| ToolError::Failed(format!("unknown task {task}")))?;
+        if caller.as_str() != WEB_PAGES_AGENT || t.purpose.as_deref() != Some(WEB_PAGES_PURPOSE) {
+            return Err(ToolError::Invalid(
+                "only Hubio names and groups the Web pages, on its own passes".into(),
+            ));
+        }
+        self.web_pages
+            .tidy
+            .iter()
+            .find(|(_, s)| s.task == Some(task))
+            .map(|(hub, _)| hub.clone())
+            .ok_or_else(|| ToolError::Invalid("this pass is over".into()))
+    }
+
+    /// `web_pages_get`: titles and addresses only.
+    pub(crate) fn web_pages_get_tool(
+        &mut self,
+        caller: &ComponentId,
+        task: TaskId,
+    ) -> Result<ToolRun, ToolError> {
+        let hub = self.pages_pass_hub(caller, task)?;
+        if !self.web_pages.prefs.tidy {
+            return Err(ToolError::Invalid(
+                "the user turned off “Let Hubio name and group my pages”: stop here".into(),
+            ));
+        }
+        let pages: Vec<&WebPageRecord> = self
+            .web_pages
+            .open
+            .iter()
+            .filter(|p| p.hub == hub)
+            .collect();
+        let numbers: Vec<String> = pages.iter().map(|p| p.id.clone()).collect();
+        let urls: Vec<String> = pages.iter().map(|p| p.url.clone()).collect();
+        let group_name = |id: &Option<String>| {
+            id.as_ref()
+                .and_then(|id| self.web_pages.groups.iter().find(|g| g.id == *id))
+                .map(|g| g.name.clone())
+        };
+        let listed: Vec<Value> = pages
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                json!({
+                    "page": i + 1,
+                    "title": p.title.chars().take(160).collect::<String>(),
+                    "address": address_for_agent(&p.url),
+                    "name": p.name,
+                    "named_by": if p.name.is_empty() { Value::Null } else if p.name_by_user { json!("user") } else { json!("you") },
+                    "group": group_name(&p.group),
+                    "placed_by_user": p.group_by_user,
+                    "kept": p.kept,
+                })
+            })
+            .collect();
+        let groups: Vec<Value> = self
+            .web_pages
+            .groups
+            .iter()
+            .filter(|g| g.hub == hub)
+            .map(|g| json!({"name": g.name, "made_by": if g.by_user { "user" } else { "you" }}))
+            .collect();
+        let output = json!({
+            "pages": listed,
+            "groups": groups,
+            "rules": "Name a page by what it is for, in a few words (often the site's subject plus the page's topic). \
+                      Group pages only when 2 or more clearly belong together. Pages named by the user, groups made by the user \
+                      and pages placed by the user stay as they are.",
+        });
+        if let Some(t) = self.web_pages.tidy.get_mut(&hub) {
+            t.numbers = numbers;
+            t.urls = urls;
+        }
+        Ok(ToolRun {
+            output: output.to_string(),
+            labels: crate::protocol::Labels::default(),
+            undo: None,
+        })
+    }
+
+    /// The names and groups of a hub, to give back on Undo.
+    fn pages_snapshot(&self, hub: &str) -> Value {
+        let pages: Vec<Value> = self
+            .web_pages
+            .open
+            .iter()
+            .chain(&self.web_pages.closed)
+            .filter(|p| p.hub == hub)
+            .map(|p| {
+                json!({"id": p.id, "name": p.name, "name_by_user": p.name_by_user,
+                            "group": p.group, "group_by_user": p.group_by_user})
+            })
+            .collect();
+        let groups: Vec<&WebGroup> = self
+            .web_pages
+            .groups
+            .iter()
+            .filter(|g| g.hub == hub)
+            .collect();
+        json!({"pages": pages, "groups": groups})
+    }
+
+    /// `web_pages_arrange`. Everything is checked before anything changes:
+    /// a wrong page number changes nothing.
+    pub(crate) fn web_pages_arrange_tool(
+        &mut self,
+        caller: &ComponentId,
+        task: TaskId,
+        args: &Value,
+    ) -> Result<ToolRun, ToolError> {
+        let a = tools::ArrangeArgs::parse(args)?;
+        let hub = self.pages_pass_hub(caller, task)?;
+        if !self.web_pages.prefs.tidy {
+            return Err(ToolError::Invalid(
+                "the user turned off “Let Hubio name and group my pages”: change nothing".into(),
+            ));
+        }
+        let state = self.web_pages.tidy.get(&hub).cloned().unwrap_or_default();
+        if state.numbers.is_empty() {
+            return Err(ToolError::Invalid("call web_pages_get first".into()));
+        }
+        if state.arranged_task == Some(task) {
+            return Err(ToolError::Invalid(
+                "you already arranged these pages in this pass: stop here".into(),
+            ));
+        }
+        let id_of = |n: u32| -> Result<String, ToolError> {
+            state
+                .numbers
+                .get((n as usize).wrapping_sub(1))
+                .cloned()
+                .ok_or_else(|| ToolError::Invalid(format!("there is no page {n}")))
+        };
+        // A page that went somewhere else since web_pages_get keeps its name.
+        let unchanged = |id: &str| {
+            let i = state.numbers.iter().position(|x| x == id);
+            let url = self
+                .web_pages
+                .open
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.url.as_str());
+            i.and_then(|i| state.urls.get(i)).map(String::as_str) == url
+        };
+        let mut names: Vec<(String, String)> = Vec::new();
+        for n in &a.names {
+            let id = id_of(n.page)?;
+            let name = clean_name(&n.name, tools::MAX_NAME)
+                .map_err(|e| ToolError::Invalid(e.to_string()))?;
+            if unchanged(&id) {
+                names.push((id, name));
+            }
+        }
+        let mut wanted: Vec<(String, Vec<String>)> = Vec::new();
+        for g in &a.groups {
+            let name = clean_name(&g.name, tools::MAX_GROUP)
+                .map_err(|e| ToolError::Invalid(e.to_string()))?;
+            let mut members = Vec::new();
+            for n in &g.pages {
+                let id = id_of(*n)?;
+                if !members.contains(&id) {
+                    members.push(id);
+                }
+            }
+            wanted.push((name, members));
+        }
+
+        // Checked: now change.
+        let before = self.pages_snapshot(&hub);
+        for (id, name) in names {
+            if let Some(p) = self.web_pages.open.iter_mut().find(|p| p.id == id)
+                && !p.name_by_user
+            {
+                p.name = name;
+            }
+        }
+        // Hubio's groups are replaced (a group of the same name keeps its
+        // id); the user's stay, with their pages.
+        let old: Vec<WebGroup> = self
+            .web_pages
+            .groups
+            .iter()
+            .filter(|g| g.hub == hub && !g.by_user)
+            .cloned()
+            .collect();
+        let old_ids: Vec<&str> = old.iter().map(|g| g.id.as_str()).collect();
+        self.web_pages
+            .groups
+            .retain(|g| !old_ids.contains(&g.id.as_str()));
+        for p in self
+            .web_pages
+            .open
+            .iter_mut()
+            .chain(self.web_pages.closed.iter_mut())
+        {
+            if p.group.as_deref().is_some_and(|g| old_ids.contains(&g)) {
+                p.group = None;
+            }
+        }
+        let mut grouped = 0;
+        let mut groups = 0;
+        for (name, ids) in wanted {
+            let members: Vec<String> = ids
+                .into_iter()
+                .filter(|id| {
+                    self.web_pages
+                        .open
+                        .iter()
+                        .any(|p| p.id == *id && p.group.is_none() && !p.group_by_user)
+                })
+                .collect();
+            if members.len() < 2 {
+                continue;
+            }
+            let gid = match old.iter().find(|g| g.name == name) {
+                Some(g) => g.id.clone(),
+                None => {
+                    self.web_pages.next_group += 1;
+                    format!("g{}", self.web_pages.next_group)
+                }
+            };
+            for p in self.web_pages.open.iter_mut() {
+                if members.contains(&p.id) {
+                    p.group = Some(gid.clone());
+                }
+            }
+            grouped += members.len();
+            groups += 1;
+            self.web_pages.groups.push(WebGroup {
+                id: gid,
+                hub: hub.clone(),
+                name,
+                by_user: false,
+            });
+        }
+        let after = self.pages_snapshot(&hub);
+        let t = self.web_pages.tidy.entry(hub.clone()).or_default();
+        t.arranged_task = Some(task);
+        // Nothing changed: no Pulse, nothing to undo.
+        if same_arrangement(&before, &after) {
+            self.save_web_pages()
+                .map_err(|e| ToolError::Failed(e.to_string()))?;
+            return Ok(ToolRun {
+                output: json!({"ok": true, "changed": false}).to_string(),
+                labels: crate::protocol::Labels::default(),
+                undo: None,
+            });
+        }
+        let named = count_renamed(&before, &after);
+        let ungrouped = old.len();
+        let at = now_ms().max(t.arranged_ms + 1);
+        t.arranged_ms = at;
+        self.save_web_pages()
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let _ = self.audit(
+            caller.as_str(),
+            json!({"type": "web_pages_arranged", "task": task, "hub": hub, "named": named,
+                   "groups": groups, "grouped": grouped}),
+        );
+        if named > 0 || groups > 0 || ungrouped > 0 {
+            let place = if hub.is_empty() {
+                "Home".to_owned()
+            } else {
+                self.hub_name(&hub)
+            };
+            self.pulse_web_pages_arranged(task, &hub, &place, named, grouped, groups);
+        }
+        Ok(ToolRun {
+            output: json!({"ok": true, "named": named, "groups": groups,
+                           "note": "The user sees what you did in the top bar, with Undo."})
+            .to_string(),
+            labels: crate::protocol::Labels::default(),
+            undo: Some(UndoEntry::WebPagesRestore {
+                hub,
+                before,
+                to_ms: at,
+            }),
+        })
+    }
+
+    // ---- Undo ----
+
+    /// Why Hubio's arrangement can't be undone now.
+    pub(crate) fn web_pages_undo_blocked(&self, entry: &UndoEntry) -> Option<String> {
+        let UndoEntry::WebPagesRestore { hub, to_ms, .. } = entry else {
+            return None;
+        };
+        if !hub.is_empty() && self.hub(hub).is_err() {
+            return Some("the hub is gone".into());
+        }
+        let t = self.web_pages.tidy.get(hub)?;
+        if t.arranged_ms != *to_ms {
+            Some("the pages were arranged again since: left as they are".into())
+        } else if t.edited_ms > *to_ms {
+            Some("you changed the pages since: left as they are".into())
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn web_pages_undo(&mut self, entry: &UndoEntry) -> anyhow::Result<String> {
+        if let Some(why) = self.web_pages_undo_blocked(entry) {
+            anyhow::bail!(why);
+        }
+        let UndoEntry::WebPagesRestore { hub, before, .. } = entry else {
+            anyhow::bail!("not a change to the Web pages");
+        };
+        let groups: Vec<WebGroup> = serde_json::from_value(before["groups"].clone())?;
+        self.web_pages.groups.retain(|g| g.hub != *hub);
+        self.web_pages.groups.extend(groups);
+        for b in before["pages"].as_array().into_iter().flatten() {
+            let Some(id) = b["id"].as_str() else { continue };
+            if let Some(p) = self
+                .web_pages
+                .open
+                .iter_mut()
+                .chain(self.web_pages.closed.iter_mut())
+                .find(|p| p.id == id)
+            {
+                p.name = b["name"].as_str().unwrap_or("").to_owned();
+                p.name_by_user = b["name_by_user"].as_bool().unwrap_or(false);
+                p.group = b["group"].as_str().map(str::to_owned);
+                p.group_by_user = b["group_by_user"].as_bool().unwrap_or(false);
+            }
+        }
+        // Pages added since keep no group that is gone.
+        let ids: Vec<String> = self.web_pages.groups.iter().map(|g| g.id.clone()).collect();
+        for p in self
+            .web_pages
+            .open
+            .iter_mut()
+            .chain(self.web_pages.closed.iter_mut())
+        {
+            if p.hub == *hub && p.group.as_ref().is_some_and(|g| !ids.contains(g)) {
+                p.group = None;
+            }
+        }
+        let t = self.web_pages.tidy.entry(hub.clone()).or_default();
+        t.arranged_ms = now_ms().max(t.arranged_ms + 1);
+        // The user undid it: Hubio leaves this hub alone for a while.
+        t.held_until_ms = now_ms() + HOLD_AFTER_UNDO_MS;
+        t.dirty_ms = None;
+        self.save_web_pages()?;
+        Ok("the pages have their names and groups back".into())
+    }
+
+    pub(crate) fn describe_web_pages_change(entry: &UndoEntry) -> Option<String> {
+        matches!(entry, UndoEntry::WebPagesRestore { .. })
+            .then(|| "named and grouped the Web pages".into())
     }
 }
 
@@ -529,6 +1287,10 @@ mod tests {
                 used_ms: used,
                 closed_ms: None,
                 archived: false,
+                name: String::new(),
+                name_by_user: false,
+                group: None,
+                group_by_user: false,
             });
         }
         assert_eq!(pages.kept_sites(), ["p1.com", "p2.com", "p3.com"]);
@@ -551,7 +1313,7 @@ mod tests {
         );
         assert_eq!(
             prefs,
-            json!({"archive_after_hours": 24, "keep_signed_in": false})
+            json!({"archive_after_hours": 24, "keep_signed_in": false, "tidy": true})
         );
         assert!(
             !call(
@@ -577,5 +1339,271 @@ mod tests {
         let req: Request =
             serde_json::from_value(json!({"method": "web_pages", "params": {}})).unwrap();
         assert_eq!(req.audience(), crate::protocol::Audience::User);
+    }
+
+    // ---- W3: Hubio names and groups ----
+
+    fn open_core(dir: &std::path::Path) -> Core {
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"),
+        )
+        .unwrap();
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        core.set_home(&home).unwrap();
+        core.open_state(dir.join("state"), std::time::Duration::from_secs(86_400))
+            .unwrap();
+        core
+    }
+
+    fn tool(core: &mut Core, agent: &str, task: u64, op: &str, name: &str, args: Value) -> Value {
+        let r = core.handle_as(
+            &Peer::Agent(agent.parse().unwrap()),
+            serde_json::from_value(json!({"method": "call_tool", "params":
+                {"task": task, "op": op, "name": name, "arguments": args, "reason": "test"}}))
+            .unwrap(),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        r.result.unwrap()
+    }
+
+    fn done(out: &Value) -> bool {
+        out["status"] == "done" && out["output"]["is_error"] != true
+    }
+
+    #[test]
+    fn hubio_names_and_groups_never_over_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = open_core(dir.path());
+        let hub = ok(
+            &mut core,
+            json!({"method": "create_hub", "params": {"name": "Lisbon trip"}}),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut ids = Vec::new();
+        for (url, title) in [
+            (
+                "https://www.carris.pt/tram-28?session=secret",
+                "Carris | Elétrico 28 | Horários e paragens",
+            ),
+            (
+                "https://www.aerobus.pt/en",
+                "Aerobus Lisbon – Airport shuttle to the city",
+            ),
+            ("https://www.lisboacard.org/prices", "Prices – Lisboa Card"),
+        ] {
+            let p = ok(
+                &mut core,
+                json!({"method": "web_page_save", "params": {"hub": hub, "url": url, "title": title}}),
+            );
+            ids.push(p["id"].as_str().unwrap().to_owned());
+        }
+        // The user names the third page.
+        ok(
+            &mut core,
+            json!({"method": "web_page_rename", "params": {"id": ids[2], "name": "Our card"}}),
+        );
+        // Not before the pages settle.
+        let now = now_ms();
+        assert_eq!(core.web_pages_tick(now).unwrap(), None);
+        let t = core
+            .web_pages_tick(now + SETTLE_MS + 1)
+            .unwrap()
+            .expect("a pass");
+        assert_eq!(
+            core.task(t).unwrap().purpose.as_deref(),
+            Some(WEB_PAGES_PURPOSE)
+        );
+        assert_eq!(core.web_pages_tick(now + SETTLE_MS + 2).unwrap(), None);
+        // Another agent can't touch this pass.
+        let other = core.handle_as(
+            &Peer::Agent("org.hubio.assistant".parse().unwrap()),
+            serde_json::from_value(json!({"method": "call_tool", "params":
+                {"task": t, "op": "1", "name": "web_pages_get", "arguments": {}, "reason": "test"}}))
+            .unwrap(),
+        );
+        assert!(!other.ok || !done(other.result.as_ref().unwrap()));
+        // Arrange before reading: refused.
+        let early = tool(
+            &mut core,
+            WEB_PAGES_AGENT,
+            t,
+            "1",
+            "web_pages_arrange",
+            json!({"names": []}),
+        );
+        assert!(!done(&early), "{early}");
+        let got = tool(
+            &mut core,
+            WEB_PAGES_AGENT,
+            t,
+            "2",
+            "web_pages_get",
+            json!({}),
+        );
+        assert!(done(&got), "{got}");
+        let text = got.to_string();
+        assert!(
+            text.contains(":\\\"carris.pt/tram-28") && !text.contains("secret"),
+            "{text}"
+        );
+        let out = tool(
+            &mut core,
+            WEB_PAGES_AGENT,
+            t,
+            "3",
+            "web_pages_arrange",
+            json!({"names": [{"page": 1, "name": "Tram 28 · stops"}, {"page": 3, "name": "Lisboa Card"}],
+                   "groups": [{"name": "Getting around", "pages": [1, 2]}]}),
+        );
+        assert!(done(&out), "{out}");
+        let list = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": hub}}),
+        );
+        assert_eq!(list["open"][0]["name"], "Tram 28 · stops");
+        assert_eq!(list["open"][2]["name"], "Our card", "the user's name stays");
+        let group = list["groups"][0]["id"].as_str().unwrap().to_owned();
+        assert_eq!(list["open"][0]["group"], group.as_str());
+        assert_eq!(list["open"][1]["group"], group.as_str());
+        assert_eq!(list["open"][2]["group"], Value::Null);
+        // The pass ends; Undo (in Pulse) gives everything back.
+        let r = core.handle_as(
+            &Peer::Agent(WEB_PAGES_AGENT.parse().unwrap()),
+            serde_json::from_value(json!({"method": "complete_task", "params": {"task": t, "summary": "Named 2 pages."}}))
+                .unwrap(),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        ok(
+            &mut core,
+            json!({"method": "undo_task", "params": {"task": t}}),
+        );
+        let list = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": hub}}),
+        );
+        assert_eq!(list["open"][0]["name"], "");
+        assert_eq!(list["groups"], json!([]));
+        assert_eq!(list["open"][2]["name"], "Our card");
+        // Ungrouped by the user: Hubio does not group these pages again.
+        let t2 = core.web_pages_tidy(&hub).unwrap()["task"].as_u64().unwrap();
+        tool(
+            &mut core,
+            WEB_PAGES_AGENT,
+            t2,
+            "1",
+            "web_pages_get",
+            json!({}),
+        );
+        let args = json!({"groups": [{"name": "Getting around", "pages": [1, 2]}]});
+        assert!(done(&tool(
+            &mut core,
+            WEB_PAGES_AGENT,
+            t2,
+            "2",
+            "web_pages_arrange",
+            args.clone()
+        )));
+        let list = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": hub}}),
+        );
+        let g = list["groups"][0]["id"].as_str().unwrap().to_owned();
+        ok(
+            &mut core,
+            json!({"method": "web_group_remove", "params": {"id": g}}),
+        );
+        // Once per pass.
+        assert!(!done(&tool(
+            &mut core,
+            WEB_PAGES_AGENT,
+            t2,
+            "3",
+            "web_pages_arrange",
+            args.clone()
+        )));
+        let r = core.handle_as(
+            &Peer::Agent(WEB_PAGES_AGENT.parse().unwrap()),
+            serde_json::from_value(
+                json!({"method": "complete_task", "params": {"task": t2, "summary": "Grouped."}}),
+            )
+            .unwrap(),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        let t3 = core.web_pages_tidy(&hub).unwrap()["task"].as_u64().unwrap();
+        tool(
+            &mut core,
+            WEB_PAGES_AGENT,
+            t3,
+            "1",
+            "web_pages_get",
+            json!({}),
+        );
+        let same = tool(
+            &mut core,
+            WEB_PAGES_AGENT,
+            t3,
+            "2",
+            "web_pages_arrange",
+            args,
+        );
+        assert!(
+            done(&same) && same.to_string().contains("changed"),
+            "{same}"
+        );
+        let list = ok(
+            &mut core,
+            json!({"method": "web_pages", "params": {"hub": hub}}),
+        );
+        assert_eq!(list["groups"], json!([]), "{list}");
+        // Turned off: no pass, and no arrangement.
+        ok(
+            &mut core,
+            json!({"method": "set_web_page_settings", "params": {"tidy": false}}),
+        );
+        let refused = call(
+            &mut core,
+            json!({"method": "web_pages_tidy", "params": {"hub": hub}}),
+        );
+        assert!(!refused.ok);
+        let off = tool(
+            &mut core,
+            WEB_PAGES_AGENT,
+            t3,
+            "4",
+            "web_pages_arrange",
+            json!({"names": []}),
+        );
+        assert!(!done(&off), "{off}");
+    }
+
+    #[test]
+    fn hubio_name_follows_the_page() {
+        assert_eq!(site_and_path("https://www.A.com/x/?q=1#f"), "a.com/x");
+        let (mut core, hub) = core_with_hub();
+        let page = ok(
+            &mut core,
+            json!({"method": "web_page_save", "params": {"hub": hub, "url": "https://a.com/x", "title": "X"}}),
+        );
+        let id = page["id"].as_str().unwrap().to_owned();
+        core.web_pages.open[0].name = "Hubio's name".into();
+        core.web_pages.tidy.get_mut(&hub).unwrap().dirty_ms = None;
+        // Same page, other query: the name stays, nothing to do.
+        ok(
+            &mut core,
+            json!({"method": "web_page_save", "params": {"id": id, "url": "https://a.com/x?y=2", "title": "X (2)"}}),
+        );
+        assert_eq!(core.web_pages.open[0].name, "Hubio's name");
+        assert_eq!(core.web_pages.tidy[&hub].dirty_ms, None);
+        // Another page: back to its title, and Hubio may look again.
+        ok(
+            &mut core,
+            json!({"method": "web_page_save", "params": {"id": id, "url": "https://a.com/z"}}),
+        );
+        assert_eq!(core.web_pages.open[0].name, "");
+        assert!(core.web_pages.tidy[&hub].dirty_ms.is_some());
     }
 }

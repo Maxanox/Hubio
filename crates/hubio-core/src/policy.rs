@@ -96,6 +96,10 @@ pub fn default_for(capability: &Capability) -> Decision {
         // de l'utilisateur, vérifié par le cœur (module `home`), et tout
         // se défait. Une tâche non fiable demande (étiquettes, règle 2).
         || capability.kind() == "home"
+        // The pages of a hub: the setting "Let Hubio name and group my
+        // pages" is the user's consent, checked by the core (`web_pages`);
+        // only names and groups change, and everything can be undone.
+        || capability.kind() == "pages"
         // La mémoire de Hubio : le réglage Settings › Memory est l'accord
         // (« ask » y redemande chaque souvenir, voir `Policy::evaluate`), et
         // tout se défait. Une tâche non fiable demande pour écrire et ne

@@ -1,0 +1,31 @@
+# Hubio on a hub's Web pages: the agent the core starts on its own to name
+# the pages of a hub's Web tab and group them (lot W3, docs/web.md), when
+# they have changed and settled, or when the user asks ("Tidy now"). It is
+# Hubio for the user ("by Hubio"); underneath, an agent reduced to the
+# pages, so that a pass that starts without a request from the user can do
+# nothing else: it sees each page's title and address (site and path, never
+# the query) and changes only names and groups. The setting "Let Hubio
+# name and group my pages" is the user's consent; the core never touches a
+# name or a group the user changed, and everything can be undone.
+id = "org.hubio.web-pages"
+name = "Hubio (Web pages)"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = [
+  "pages:hub:read",
+  "pages:hub:arrange",
+  "model:local:invoke",
+  # The cloud only if the user prefers it (Settings): the core decides
+  # where each call goes.
+  "model:cloud:invoke",
+]
+provides = ["pages:arrange"]
+
+[agent]
+tier = "small"
+tools = ["web_pages_get", "web_pages_arrange"]
+plan = "never"
+
+[agent.limits]
+turns = 4

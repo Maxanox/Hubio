@@ -1825,7 +1825,18 @@ impl Core {
             Request::SetWebPageSettings {
                 archive_after_hours,
                 keep_signed_in,
-            } => Response::ok(self.set_web_page_settings(archive_after_hours, keep_signed_in)?),
+                tidy,
+            } => Response::ok(self.set_web_page_settings(
+                archive_after_hours,
+                keep_signed_in,
+                tidy,
+            )?),
+            Request::WebPageRename { id, name } => Response::ok(self.web_page_rename(&id, &name)?),
+            Request::WebGroupRename { id, name } => {
+                Response::ok(self.web_group_rename(&id, &name)?)
+            }
+            Request::WebGroupRemove { id } => Response::ok(self.web_group_remove(&id)?),
+            Request::WebPagesTidy { hub } => Response::ok(self.web_pages_tidy(&hub)?),
             Request::WebKeptSites => Response::ok(self.web_kept_sites()?),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
             Request::WidgetAction { app, action } => {
