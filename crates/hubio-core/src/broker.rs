@@ -2357,8 +2357,10 @@ mod tests {
         // An agent can't mark a thread as seen.
         let r = core.handle_as(
             &sorter,
-            serde_json::from_value(json!({"method": "mark_thread_seen", "params": {"thread": titled}}))
-                .unwrap(),
+            serde_json::from_value(
+                json!({"method": "mark_thread_seen", "params": {"thread": titled}}),
+            )
+            .unwrap(),
         );
         assert!(!r.ok);
     }
@@ -3164,11 +3166,7 @@ mod tests {
                 json!({"method": method, "params": {"task": child}}),
             );
         }
-        assert!(
-            !f.home
-                .join("Documents/Docs/Riemann hypothesis.md")
-                .exists()
-        );
+        assert!(!f.home.join("Documents/Docs/Riemann hypothesis.md").exists());
         assert!(core.hub("maths-courses").unwrap().docs.is_empty());
     }
 

@@ -113,6 +113,7 @@ pub const UI_METHODS: &[&str] = &[
     "web_group_rename",
     "web_group_remove",
     "web_pages_tidy",
+    "web_page_text_set",
     "get_home_layout",
     "widget_action",
     "set_home_layout",
@@ -959,6 +960,22 @@ impl Bridge {
             }
             // The home page closed pages that had no view: forget the sites
             // nothing keeps any more.
+            // What a Web page shows, for Hubio (docs/web.md, lot W4):
+            // `page_read?id=` asks the engine to read it, `page_text?id=`
+            // gives the text once read (`{"pending": true}` until then).
+            "page_read" => match window_id() {
+                Some(page) if views.read_page(page) => ok(),
+                _ => BridgeResponse::error(404, "no such page"),
+            },
+            "page_text" => match window_id().map(|page| views.take_page_text(page)) {
+                Some(Some(text)) => {
+                    BridgeResponse::json(200, &json!({ "ok": true, "result": text }))
+                }
+                Some(None) => {
+                    BridgeResponse::json(200, &json!({ "ok": true, "result": { "pending": true } }))
+                }
+                None => BridgeResponse::error(400, "missing id"),
+            },
             "web_sweep" => {
                 views.request_sweep();
                 ok()
@@ -2024,8 +2041,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         assert!(docs.visit_bridge().is_err());
         assert!(!docs.is_web());
         assert_eq!(
-            docs
-                .handle("hubio://shell/visit?url=https%3A%2F%2Fa.example%2F")
+            docs.handle("hubio://shell/visit?url=https%3A%2F%2Fa.example%2F")
                 .status,
             403
         );
@@ -2337,7 +2353,9 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
             .unwrap();
         assert_eq!(vue.hub.as_deref(), Some("lisbonne"));
         assert!(vue.url.ends_with("index.html?hub=lisbonne"), "{}", vue.url);
-        let doc = ok(accueil.handle("hubio://shell/launch?id=org.hubio.docs&hub=lisbonne&open=~%2FDocuments%2FDocs%2FL.md"));
+        let doc = ok(accueil.handle(
+            "hubio://shell/launch?id=org.hubio.docs&hub=lisbonne&open=~%2FDocuments%2FDocs%2FL.md",
+        ));
         let une = views
             .list()
             .into_iter()
@@ -2404,8 +2422,7 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         // La boîte du contenu arrive dans la liste des fenêtres de l'accueil.
         ok(docs.handle("hubio://system/content-box?x=304&width=720"));
         assert_eq!(
-            docs
-                .handle("hubio://system/content-box?x=-1&width=2")
+            docs.handle("hubio://system/content-box?x=-1&width=2")
                 .status,
             400
         );

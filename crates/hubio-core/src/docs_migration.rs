@@ -71,7 +71,9 @@ pub fn migrate(state: &Path, home: Option<&Path>, user_dirs: &[PathBuf]) {
             }
             Err(e) => {
                 ok = false;
-                eprintln!("hubiod: ~/Documents/Notes not moved to ~/Documents/Docs ({e:#}): paths kept");
+                eprintln!(
+                    "hubiod: ~/Documents/Notes not moved to ~/Documents/Docs ({e:#}): paths kept"
+                );
             }
         },
         // Without a home, nothing was there to move.
@@ -107,13 +109,18 @@ fn user_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         return;
     };
     for entry in entries.flatten() {
-        let Ok(kind) = entry.file_type() else { continue };
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
         let path = entry.path();
         if kind.is_dir() && depth < 3 {
             user_files(&path, depth + 1, out);
         } else if kind.is_file()
             && path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                matches!(e, "toml" | "json" | "md" | "html" | "js" | "css" | "svelte" | "ts")
+                matches!(
+                    e,
+                    "toml" | "json" | "md" | "html" | "js" | "css" | "svelte" | "ts"
+                )
             })
             && entry.metadata().is_ok_and(|m| m.len() < 4 << 20)
         {
@@ -195,8 +202,14 @@ fn move_folder(home: &Path) -> anyhow::Result<Vec<(String, String)>> {
         std::fs::rename(&old, &new)?;
         return Ok(Vec::new());
     }
-    anyhow::ensure!(meta.is_dir(), "~/Documents/Notes is a link and ~/Documents/Docs exists");
-    anyhow::ensure!(std::fs::metadata(&new)?.is_dir(), "~/Documents/Docs is not a folder");
+    anyhow::ensure!(
+        meta.is_dir(),
+        "~/Documents/Notes is a link and ~/Documents/Docs exists"
+    );
+    anyhow::ensure!(
+        std::fs::metadata(&new)?.is_dir(),
+        "~/Documents/Docs is not a folder"
+    );
     let mut renamed = Vec::new();
     for entry in std::fs::read_dir(&old)? {
         let entry = entry?;
@@ -226,7 +239,10 @@ fn move_app_data(state: &Path, r: &Renames) -> anyhow::Result<()> {
     let old = state.join("appdata").join(OLD_APP);
     let new = state.join("appdata").join(NEW_APP);
     if old.is_dir() {
-        anyhow::ensure!(!new.exists(), "both appdata/{OLD_APP} and appdata/{NEW_APP} exist");
+        anyhow::ensure!(
+            !new.exists(),
+            "both appdata/{OLD_APP} and appdata/{NEW_APP} exist"
+        );
         std::fs::rename(&old, &new)?;
     }
     let kv = new.join("kv.db");
@@ -259,7 +275,10 @@ fn rewrite_docs_db(path: &Path, r: &Renames) -> anyhow::Result<()> {
     }
     let conn = rusqlite::Connection::open(path)?;
     for (from, to) in &r.files {
-        conn.execute("UPDATE OR IGNORE doc SET path = ?2 WHERE path = ?1", rusqlite::params![from, to])?;
+        conn.execute(
+            "UPDATE OR IGNORE doc SET path = ?2 WHERE path = ?1",
+            rusqlite::params![from, to],
+        )?;
     }
     conn.execute(
         "UPDATE OR IGNORE doc SET path = ?2 || substr(path, ?3) WHERE substr(path, 1, ?4) = ?1",
@@ -282,22 +301,34 @@ mod tests {
         let text = r#"{"target":"org.hubio.notes","v":"org.hubio.notes#list","x":"org.hubio.notes2",
             "a":"org.hubio.note-taker","p":"~/Documents/Notes/L.md","d":"~/Documents/Notes","o":"~/Documents/NotesX/a",
             "c":"fs:~/Documents/Notes:write","w":"https://x.org/Documents/Notes/a","s":"~/Documents/Notes copy/a"}"#;
-        let all = Renames { paths: true, files: Vec::new() };
+        let all = Renames {
+            paths: true,
+            files: Vec::new(),
+        };
         let out = rename(text, &all);
         assert!(out.contains(r#""target":"org.hubio.docs""#), "{out}");
         assert!(out.contains(r#""v":"org.hubio.docs#list""#), "{out}");
         assert!(out.contains(r#""x":"org.hubio.notes2""#), "{out}");
-        assert!(out.contains(r#""a":"org.hubio.folder-summarizer""#), "{out}");
+        assert!(
+            out.contains(r#""a":"org.hubio.folder-summarizer""#),
+            "{out}"
+        );
         assert!(out.contains(r#""p":"~/Documents/Docs/L.md""#), "{out}");
         assert!(out.contains(r#""d":"~/Documents/Docs""#), "{out}");
         assert!(out.contains(r#""o":"~/Documents/NotesX/a""#), "{out}");
         assert!(out.contains(r#""c":"fs:~/Documents/Docs:write""#), "{out}");
-        assert!(out.contains(r#""w":"https://x.org/Documents/Notes/a""#), "{out}");
+        assert!(
+            out.contains(r#""w":"https://x.org/Documents/Notes/a""#),
+            "{out}"
+        );
         assert!(out.contains(r#""s":"~/Documents/Notes copy/a""#), "{out}");
         assert_eq!(rename(&out, &all), out, "twice changes nothing");
         // The folder didn't move: ids change, paths stay.
         let ids = rename(text, &Renames::default());
-        assert!(ids.contains("org.hubio.docs") && ids.contains("~/Documents/Notes/L.md"), "{ids}");
+        assert!(
+            ids.contains("org.hubio.docs") && ids.contains("~/Documents/Notes/L.md"),
+            "{ids}"
+        );
     }
 
     #[test]
@@ -318,11 +349,17 @@ mod tests {
         let renamed = move_folder(home.path()).unwrap();
         assert_eq!(
             renamed,
-            [("~/Documents/Notes/a.md".to_owned(), "~/Documents/Docs/a (2).md".to_owned())]
+            [(
+                "~/Documents/Notes/a.md".to_owned(),
+                "~/Documents/Docs/a (2).md".to_owned()
+            )]
         );
         assert!(!notes.exists());
         assert_eq!(std::fs::read_to_string(docs.join("a.md")).unwrap(), "a");
-        assert_eq!(std::fs::read_to_string(docs.join("a (2).md")).unwrap(), "old a");
+        assert_eq!(
+            std::fs::read_to_string(docs.join("a (2).md")).unwrap(),
+            "old a"
+        );
         assert_eq!(std::fs::read_to_string(docs.join("b.md")).unwrap(), "b");
     }
 
@@ -337,7 +374,12 @@ mod tests {
         std::os::unix::fs::symlink(&elsewhere, home.path().join("Documents/Notes")).unwrap();
         move_folder(home.path()).unwrap();
         let docs = home.path().join("Documents/Docs");
-        assert!(std::fs::symlink_metadata(&docs).unwrap().file_type().is_symlink());
+        assert!(
+            std::fs::symlink_metadata(&docs)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         assert!(elsewhere.join("a.md").exists());
     }
 
@@ -382,7 +424,10 @@ mod tests {
         migrate(s, Some(home.path()), &[user_apps.clone()]);
         assert!(home.path().join("Documents/Docs/L.md").exists());
         let hubs = std::fs::read_to_string(s.join("hubs.json")).unwrap();
-        assert!(hubs.contains("~/Documents/Docs/L.md") && hubs.contains("org.hubio.docs"), "{hubs}");
+        assert!(
+            hubs.contains("~/Documents/Docs/L.md") && hubs.contains("org.hubio.docs"),
+            "{hubs}"
+        );
         let manifest = std::fs::read_to_string(user_apps.join("user.notebook/hubio.toml")).unwrap();
         assert!(manifest.contains("fs:~/Documents/Docs:write"), "{manifest}");
         let kv = rusqlite::Connection::open(s.join("appdata").join(NEW_APP).join("kv.db")).unwrap();
@@ -396,12 +441,17 @@ mod tests {
         assert_eq!(
             keys,
             [
-                ("last-doc/a".to_owned(), "\"~/Documents/Docs/L.md\"".to_owned()),
+                (
+                    "last-doc/a".to_owned(),
+                    "\"~/Documents/Docs/L.md\"".to_owned()
+                ),
                 ("seen-rev/~/Documents/Docs/L.md".to_owned(), "3".to_owned())
             ]
         );
         let docs = rusqlite::Connection::open(s.join("docs.db")).unwrap();
-        let path: String = docs.query_row("SELECT path FROM doc", [], |r| r.get(0)).unwrap();
+        let path: String = docs
+            .query_row("SELECT path FROM doc", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(path, "~/Documents/Docs/L.md");
         assert!(s.join(DONE).exists());
         // Done once: a ~/Documents/Notes made later stays the user's.
@@ -425,7 +475,10 @@ mod tests {
         .unwrap();
         migrate(s, Some(home.path()), &[]);
         let hubs = std::fs::read_to_string(s.join("hubs.json")).unwrap();
-        assert!(hubs.contains("~/Documents/Notes/L.md") && hubs.contains("org.hubio.docs"), "{hubs}");
+        assert!(
+            hubs.contains("~/Documents/Notes/L.md") && hubs.contains("org.hubio.docs"),
+            "{hubs}"
+        );
         assert!(!s.join(DONE).exists(), "tried again at the next start");
     }
 }

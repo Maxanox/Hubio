@@ -38,6 +38,7 @@ pub const KINDS: &[&str] = &[
     "doc",
     "item",
     "conversation",
+    "page",
 ];
 
 fn check_kinds(kinds: &[String]) -> Result<(), ToolError> {
@@ -72,7 +73,8 @@ pub struct SearchArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
     /// Kinds wanted: hub, app, agent, service, thread, file, doc (a document of the Docs app), item
-    /// (something an app made findable), conversation. Leave out for all.
+    /// (something an app made findable), conversation, page (a Web page
+    /// open in a hub's Web tab). Leave out for all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kinds: Option<Vec<String>>,
     /// Only what this hub contains (hub identifier, e.g. "trip-to-lisbon").
@@ -100,7 +102,7 @@ impl SearchArgs {
 pub struct RelatedArgs {
     /// The id of a thing, as returned by os_search.
     pub id: String,
-    /// Only one kind of link: contains, tags, has_thread, runs.
+    /// Only one kind of link: contains, tags, has_thread, has_page, runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rel: Option<String>,
     /// Only linked things of these kinds.
@@ -269,7 +271,7 @@ os_tool!(
     "open",
     open_capability(),
     OpenArgs,
-    "Opens one thing found by os_search: the text of a doc or a file, the content of a hub, the exchanges of a thread (with what it found), the description of an app or an agent. Give the id from os_search or os_related, or a thread's number; never make one up."
+    "Opens one thing found by os_search: the text of a doc or a file, the content of a hub, the exchanges of a thread (with what it found), the description of an app or an agent, a Web page of a hub (its address, and its text if the user opened you over it). Give the id from os_search or os_related, or a thread's number; never make one up."
 );
 
 #[cfg(test)]

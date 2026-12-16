@@ -45,10 +45,11 @@ const MAX_DOCS: usize = 5000;
 const MAX_TITLE: usize = 200;
 
 /// Les genres du catalogue.
-pub const KINDS: [&str; 8] = [
+pub const KINDS: [&str; 9] = [
     "hub", "app", "agent", "service", "thread", "file", "doc",
     // Ce qu'une app donne à chercher (`app_index.rs`).
-    "item",
+    "item", // The Web pages of the hubs' Web tabs (lot W4).
+    "page",
 ];
 
 /// Une chose de l'OS, telle que le catalogue la garde.
@@ -811,6 +812,49 @@ impl Core {
             }
         }
 
+        // The open Web pages of the hubs (and of Home, without a hub). Their
+        // titles come from the sites, and Hubio's names from those titles:
+        // untrusted.
+        for p in &self.web_pages.open {
+            let reference = format!("page:{}", p.id);
+            let group = p
+                .group
+                .as_ref()
+                .and_then(|g| self.web_pages.groups.iter().find(|x| x.id == *g))
+                .map(|g| g.name.clone())
+                .unwrap_or_default();
+            let site = p.sites.last().cloned().unwrap_or_default();
+            put(
+                &mut items,
+                Item {
+                    reference: reference.clone(),
+                    kind: "page",
+                    title: clip(
+                        if p.name.is_empty() { &p.title } else { &p.name },
+                        MAX_TITLE,
+                    ),
+                    detail: clip(&format!("{site} {} {group}", p.title), 600),
+                    author: "user".into(),
+                    origin: "user",
+                    untrusted: true,
+                    scope: p.hub.clone(),
+                    created_ms: p.opened_ms,
+                    updated_ms: p.used_ms,
+                    used_ms: p.used_ms,
+                    ..Item::default()
+                },
+            );
+            if !p.hub.is_empty() {
+                links.push(Link {
+                    src: format!("hub:{}", p.hub),
+                    rel: "has_page",
+                    dst: reference,
+                    ts: p.opened_ms,
+                    by: "user".into(),
+                });
+            }
+        }
+
         // Les threads : la tâche de départ de chacun, et ses suites.
         let mut turns: BTreeMap<u64, (Labels, u64)> = BTreeMap::new();
         for t in self.tasks.values() {
@@ -1099,10 +1143,16 @@ impl Core {
         }
         // Ce qu'une app a donné ne sort pour un agent que s'il le demande
         // (des milliers de choses bavardes rempliraient ses résultats).
-        let items_sql = if filter.agent && !filter.kinds.iter().any(|k| k == "item") {
-            "AND e.kind != 'item'"
-        } else {
-            ""
+        // The same for the Web pages of the hubs (lot W4): hundreds of
+        // untrusted titles would push out notes, files and threads.
+        let items_sql = match (
+            filter.agent && !filter.kinds.iter().any(|k| k == "item"),
+            filter.agent && !filter.kinds.iter().any(|k| k == "page"),
+        ) {
+            (true, true) => "AND e.kind NOT IN ('item', 'page')",
+            (true, false) => "AND e.kind != 'item'",
+            (false, true) => "AND e.kind != 'page'",
+            (false, false) => "",
         };
         let (bound, extra) = bound_sql(filter.bound.as_ref(), own_hub, 4);
         // Un thread voit qu'un hub existe (son nom, sa description), jamais
@@ -1679,10 +1729,7 @@ mod tests {
         assert_eq!(refs(&org), Vec::<String>::new());
         // Le chemin reste rendu.
         let doc = call(&mut core, "os_search", json!({"query": "riemann"}));
-        assert_eq!(
-            doc["items"][0]["path"],
-            "~/Documents/Docs/Riemann sums.md"
-        );
+        assert_eq!(doc["items"][0]["path"], "~/Documents/Docs/Riemann sums.md");
         // Archivé : ni le hub, ni son nom sur ses docs.
         call(
             &mut core,

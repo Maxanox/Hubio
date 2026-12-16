@@ -106,7 +106,11 @@ pub fn outcome_line(summary: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     let line = one_line(&body, OUTCOME_CHARS);
-    if line.is_empty() { one_line(summary, OUTCOME_CHARS) } else { line }
+    if line.is_empty() {
+        one_line(summary, OUTCOME_CHARS)
+    } else {
+        line
+    }
 }
 
 /// A short title cut from a request, when the orchestrator gave none (older
@@ -1274,10 +1278,7 @@ impl Core {
                 let summary = self.journal.render(&body["summary"]);
                 let task = self.task_mut(id)?;
                 task.state = TaskState::Done;
-                task.outcome = summary
-                    .as_str()
-                    .map(outcome_line)
-                    .filter(|s| !s.is_empty());
+                task.outcome = summary.as_str().map(outcome_line).filter(|s| !s.is_empty());
             }
             // Seeing a thread is not activity: it moves neither `last` (hub
             // lists sort on it) nor the age, so no `refresh` either.
@@ -1594,7 +1595,11 @@ impl Core {
                 // Nothing new since the last time: no event (opening a
                 // thread again and again does not grow the journal).
                 let newest = self.thread_turns(root).iter().map(|t| t.last).max();
-                if self.task(root)?.seen.is_none_or(|s| newest.is_some_and(|n| n > s)) {
+                if self
+                    .task(root)?
+                    .seen
+                    .is_none_or(|s| newest.is_some_and(|n| n > s))
+                {
                     self.emit(root, "thread_seen", json!({}))?;
                 }
                 Response::ok(self.task(root)?)
@@ -1981,6 +1986,20 @@ impl Core {
             }
             Request::WebGroupRemove { id } => Response::ok(self.web_group_remove(&id)?),
             Request::WebPagesTidy { hub } => Response::ok(self.web_pages_tidy(&hub)?),
+            Request::WebPageTextSet {
+                id,
+                url,
+                text,
+                selection,
+                truncated,
+            } => {
+                // Bounded before anything is copied (the core cuts again).
+                anyhow::ensure!(
+                    url.len() <= 8192 && text.len() <= 200_000 && selection.len() <= 100_000,
+                    "too long"
+                );
+                Response::ok(self.web_page_text_set(&id, &url, &text, &selection, truncated)?)
+            }
             Request::WebKeptSites => Response::ok(self.web_kept_sites()?),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
             Request::WidgetAction { app, action } => {
@@ -2734,10 +2753,19 @@ mod tests {
             "Planifie le voyage"
         );
         assert_eq!(one_line("\n# Done\nrest", 50), "Done");
-        assert_eq!(outcome_line("## Done\n\n**12 PDF** moved."), "12 PDF moved.");
+        assert_eq!(
+            outcome_line("## Done\n\n**12 PDF** moved."),
+            "12 PDF moved."
+        );
         assert_eq!(outcome_line("## Done"), "Done");
-        assert_eq!(short_title("Summarize https://example.com/x"), "Summarize https://example.com/x");
-        assert_eq!(short_title("(draft) Plan the week"), "(draft) Plan the week");
+        assert_eq!(
+            short_title("Summarize https://example.com/x"),
+            "Summarize https://example.com/x"
+        );
+        assert_eq!(
+            short_title("(draft) Plan the week"),
+            "(draft) Plan the week"
+        );
         assert_eq!(one_line("- **12** files moved", 50), "12 files moved");
         let long = one_line(&"word ".repeat(60), 20);
         assert!(long.ends_with('…') && long.chars().count() <= 20, "{long}");

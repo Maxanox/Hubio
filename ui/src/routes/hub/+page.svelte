@@ -84,6 +84,15 @@
 		| { kind: 'web' };
 
 	const id = $derived(parametres().get('id') ?? '');
+	/** A Web page asked for (&page=, a page Hubio cited): the Web tab shows it. */
+	const askedPage = $derived(parametres().get('page'));
+	let askedSeen: string | null = null;
+	$effect(() => {
+		const asked = askedPage;
+		if (!asked || !hub || asked === askedSeen) return;
+		askedSeen = asked;
+		untrack(() => tab.kind !== 'web' && choisir({ kind: 'web' }));
+	});
 
 	let now = $state(new Date());
 	// Ce qui ne dépend pas du hub démarre sur les dernières données lues (memo).
@@ -981,7 +990,7 @@
 						{/if}
 					</div>
 				{:else if tab.kind === 'web'}
-					<HubWeb hubId={hub.id} hubName={hub.name} bind:stage={webStage} />
+					<HubWeb hubId={hub.id} hubName={hub.name} askedPage={askedPage} bind:stage={webStage} />
 				{:else if tab.kind === 'activity'}
 					<div class="hb-column hb-enter" data-boite>
 						<div>

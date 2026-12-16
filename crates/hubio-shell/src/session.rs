@@ -160,6 +160,9 @@ pub struct ContentBox {
 pub enum ViewCommand {
     /// Forget the Web sites nothing keeps any more (see `web_sweep`).
     SweepSites,
+    /// Read what a Web page shows (its text and the selection) for Hubio,
+    /// when the user opens Hubio over it (`page_read`).
+    ReadPage { id: u64, read: u64 },
     /// Créer la WebView de cette app (cachée tant qu'elle n'est pas au
     /// premier plan). Une app qui sait flotter a son propre tampon.
     Open(Box<AppView>),
@@ -347,6 +350,10 @@ struct ViewsState {
     overlay: Option<Viewport>,
     /// Le dernier clic de l'utilisateur dans une app (sa vue, quand).
     app_click: Option<(u64, std::time::Instant)>,
+    /// What Web pages showed when last read (`page_read`), by view, until
+    /// the home page takes it (`page_text`).
+    page_reads: Vec<(u64, u64, Option<Value>)>,
+    page_read_next: u64,
 }
 
 type Waker = Box<dyn Fn() + Send + Sync>;
@@ -734,7 +741,48 @@ impl Views {
         })
     }
 
-    /// Asks the engine to forget the Web sites nothing keeps any more.
+    /// Asks the engine to read what the Web page `id` shows. False if
+    /// `id` is not a Web page of a hub's Web tab. Each read has its number:
+    /// a late answer to an earlier read is dropped.
+    pub fn read_page(&self, id: u64) -> bool {
+        self.change(|s| {
+            let open: Vec<u64> = s.open.iter().map(|v| v.id).collect();
+            s.page_reads
+                .retain(|(v, _, _)| *v != id && open.contains(v));
+            let page = s.open.iter().any(|v| v.id == id && v.web.is_some());
+            if page {
+                s.page_read_next += 1;
+                let read = s.page_read_next;
+                s.page_reads.push((id, read, None));
+                s.commands.push_back(ViewCommand::ReadPage { id, read });
+            }
+            page
+        })
+    }
+
+    /// The engine read the page `id` (see [`page_text_from`]).
+    pub fn page_was_read(&self, id: u64, read: u64, text: Value) {
+        let mut s = self.state.lock().expect("verrou des vues");
+        if let Some(entry) = s
+            .page_reads
+            .iter_mut()
+            .find(|(v, r, _)| *v == id && *r == read)
+        {
+            entry.2 = Some(text);
+        }
+    }
+
+    /// What the page `id` showed: `None` while the read is running (or if
+    /// none was asked), then the text once.
+    pub fn take_page_text(&self, id: u64) -> Option<Value> {
+        let mut s = self.state.lock().expect("verrou des vues");
+        let i = s
+            .page_reads
+            .iter()
+            .position(|(v, _, t)| *v == id && t.is_some())?;
+        s.page_reads.remove(i).2
+    }
+
     pub fn request_sweep(&self) {
         self.change(|s| s.commands.push_back(ViewCommand::SweepSites));
     }
@@ -1285,9 +1333,71 @@ fn battery(dir: &Path) -> Option<Battery> {
     })
 }
 
+/// Longest page text kept for Hubio, and longest selection.
+pub const PAGE_TEXT_MAX: usize = 20_000;
+pub const PAGE_SELECTION_MAX: usize = 8_000;
+
+/// The script that reads what a Web page shows: its selection and its
+/// visible text, as JSON. The page can lie (it runs in the page's world):
+/// what it gives is data from the site, never trusted.
+pub const READ_PAGE_SCRIPT: &str = "(function(){try{\
+var w=function(t){return String(t).replace(/[\\ud800-\\udbff](?![\\udc00-\\udfff])|(?<![\\ud800-\\udbff])[\\udc00-\\udfff]/g,'');};\
+var s=String(window.getSelection?window.getSelection():'');\
+var b=document.body?document.body.innerText:'';\
+return JSON.stringify({url:String(location.href),selection:w(s.slice(0,8001)),text:w(String(b).slice(0,20001))});}catch(e){return '{}';}})()";
+
+/// Longest answer parsed from a page (it writes it: it could be huge).
+const PAGE_ANSWER_MAX: usize = 400_000;
+
+/// The page's answer, checked and cut: `{selection, text, truncated}`.
+pub fn page_text_from(answer: Option<&str>) -> Value {
+    let parsed: Value = answer
+        .filter(|a| a.len() <= PAGE_ANSWER_MAX)
+        .and_then(|a| serde_json::from_str(a).ok())
+        .unwrap_or(Value::Null);
+    let cut = |v: &Value, max: usize| -> (String, bool) {
+        let t = v.as_str().unwrap_or("");
+        let clean: String = t
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+            .collect();
+        let long = clean.chars().count() > max;
+        (clean.chars().take(max).collect(), long)
+    };
+    let (selection, cut_sel) = cut(&parsed["selection"], PAGE_SELECTION_MAX);
+    let (text, cut_text) = cut(&parsed["text"], PAGE_TEXT_MAX);
+    let url = parsed["url"]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .take(8192)
+        .collect::<String>();
+    json!({"ok": parsed.is_object(), "url": url, "selection": selection.trim(), "text": text.trim(),
+           "truncated": cut_sel || cut_text})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_text_is_checked_and_cut() {
+        let t = page_text_from(Some(
+            r#"{"url":"https://a.com/x","selection":" hi ","text":"a\u0007b"}"#,
+        ));
+        assert_eq!(t["ok"], true);
+        assert_eq!(t["url"], "https://a.com/x");
+        assert_eq!(t["selection"], "hi");
+        assert_eq!(t["text"], "ab");
+        let long = format!(r#"{{"text":"{}"}}"#, "x".repeat(PAGE_TEXT_MAX + 5));
+        assert_eq!(page_text_from(Some(&long))["truncated"], true);
+        assert_eq!(page_text_from(Some("not json"))["ok"], false);
+        assert_eq!(
+            page_text_from(Some(&"x".repeat(PAGE_ANSWER_MAX + 1)))["ok"],
+            false
+        );
+        assert_eq!(page_text_from(None)["ok"], false);
+    }
 
     fn write(root: &Path, path: &str, content: &str) {
         let full = root.join(path);

@@ -2666,8 +2666,17 @@ mod tests {
         assert_eq!(hub["members"][1]["kind"], "app", "{hub}");
         assert_eq!(hub["members"][1]["target"], DOCS_APP, "{hub}");
         assert_eq!(hub["members"].as_array().unwrap().len(), 2, "{hub}");
-        let docs: Vec<&str> = hub["docs"].as_array().unwrap().iter().filter_map(|d| d["path"].as_str()).collect();
-        assert_eq!(docs, ["~/Documents/Docs/C.md", "~/Documents/Docs/L.md"], "{hub}");
+        let docs: Vec<&str> = hub["docs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|d| d["path"].as_str())
+            .collect();
+        assert_eq!(
+            docs,
+            ["~/Documents/Docs/C.md", "~/Documents/Docs/L.md"],
+            "{hub}"
+        );
         let blocks = hub["blocks"].as_array().unwrap();
         assert_eq!(blocks.len(), 2, "{hub}");
         assert_eq!(blocks[0]["member"]["kind"], "file", "{hub}");

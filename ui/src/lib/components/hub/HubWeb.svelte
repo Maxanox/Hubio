@@ -1,6 +1,9 @@
 <script lang="ts" module>
 	/** The page last in front in each hub's Web tab, to bring back on return. */
 	const lastPage: Record<string, number> = {};
+	/** The page asked for by the address, once shown (per hub): coming
+	 *  back to the tab shows the page used last, not that one again. */
+	const askedShown: Record<string, string> = {};
 	/** Focus mode (sidebar hidden), kept while Hubio runs. */
 	let focusMode = false;
 	/** "New Web page" in the hub's tab menu: the New tab field opens as
@@ -43,10 +46,13 @@
 	let {
 		hubId,
 		hubName,
+		askedPage = null,
 		stage = $bindable()
 	}: {
 		hubId: string;
 		hubName: string;
+		/** A page asked for by the address (&page=, a page Hubio cited). */
+		askedPage?: string | null;
 		/** Where the page on screen is drawn (the parent declares it to the shell). */
 		stage?: HTMLElement;
 	} = $props();
@@ -191,8 +197,15 @@
 		Promise.all([refresh(), loadRecords()]).then(() => {
 			// Back to the Web tab: its page comes back in front; after a
 			// restart, the page used last wakes up.
+			loaded = true;
+			const asked = untrack(
+				() => askedPage && askedShown[hubId] !== askedPage && records.find((r) => r.id === askedPage)
+			);
 			const p = untrack(() => current ?? views[views.length - 1]);
-			if (p) {
+			if (asked) {
+				askedShown[hubId] = asked.id;
+				wake(asked);
+			} else if (p) {
 				if (!p.focused) shell.focus(p.id).catch(() => {});
 			} else {
 				const r = untrack(() => [...records].sort((a, b) => b.used_ms - a.used_ms)[0]);
@@ -215,6 +228,20 @@
 
 	$effect(() => {
 		if (front) lastPage[hubId] = front.id;
+	});
+
+	// Another page asked for while the tab is open (a page Hubio cited).
+	let loaded = false;
+	$effect(() => {
+		const asked = askedPage;
+		if (!asked) return;
+		untrack(() => {
+			if (!loaded || askedShown[hubId] === asked) return;
+			const r = records.find((x) => x.id === asked);
+			if (!r) return;
+			askedShown[hubId] = asked;
+			wake(r);
+		});
 	});
 
 	// Asked from the tab menu ("New Web page"): the field, ready to type.

@@ -760,7 +760,7 @@ async function call<T>(method: string, params?: unknown): Promise<T> {
 }
 
 /** Une chose du catalogue de l'OS (`os_search`, `os_related`). */
-export type OsKind = "hub" | "app" | "agent" | "service" | "thread" | "file" | "doc" | "item";
+export type OsKind = "hub" | "app" | "agent" | "service" | "thread" | "file" | "doc" | "item" | "page";
 export interface OsItem {
   /** `genre:clé` (`hub:lisbonne`, `doc:~/Documents/Docs/a.md`). */
   ref: string;
@@ -1002,6 +1002,9 @@ export const core = {
   webGroupRemove: (id: string) => call<{ removed: string }>("web_group_remove", { id }),
   /** Hubio names and groups the pages of `hub` now. */
   webPagesTidy: (hub: string) => call<{ task: number }>("web_pages_tidy", { hub }),
+  /** What a page showed when the user opened Hubio over it (lot W4). */
+  webPageTextSet: (p: { id: string; url: string; text: string; selection: string; truncated: boolean }) =>
+    call<{ page: string; name: string }>("web_page_text_set", p),
   /** Settings › Web pages. */
   setWebPageSettings: (p: Partial<WebPagePrefs>) => call<WebPagePrefs>("set_web_page_settings", p),
   listTasks: () => call<Task[]>("list_tasks"),

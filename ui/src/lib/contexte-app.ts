@@ -62,7 +62,8 @@ export function lireVu(texte: string): { vu: Vu | null; reste: string } {
 	const a: Record<string, string> = {};
 	for (const x of m[1].matchAll(/([a-z]+)="([^"]*)"/g)) a[x[1]] = x[2];
 	return {
-		vu: { app: a.app ?? 'App', path: a.path, title: a.title, selection: m[2] },
+		// A Web page (lot W4) is named by its site.
+		vu: { app: a.app ?? 'App', path: a.path, title: a.title ?? a.site, selection: m[2] },
 		reste: texte.slice(m[0].length)
 	};
 }
