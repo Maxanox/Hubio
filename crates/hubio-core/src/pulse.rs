@@ -83,6 +83,10 @@ pub const DEFAULT_ORDER: [PulseClass; 4] = [
     PulseClass::Activity,
 ];
 
+/// Le Calm « jusqu'à ce qu'on l'arrête » : un nombre que JavaScript lit
+/// exactement (2^53 − 1).
+pub const CALM_FOREVER: u64 = 9_007_199_254_740_991;
+
 /// Settings › Pulse (dans `settings.json`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -97,7 +101,7 @@ pub struct PulsePrefs {
     /// qu'on l'arrête).
     pub calm_minutes: u32,
     /// Le Calm en cours : jusqu'à quand (ms) ; 0 = pas de Calm, `u64::MAX`
-    /// = jusqu'à ce qu'on l'arrête.
+    /// ([`CALM_FOREVER`]) = jusqu'à ce qu'on l'arrête. Ignoré en entrée.
     pub calm_until_ms: u64,
     /// Les apps qu'on ne veut pas voir dans Pulse.
     pub muted: Vec<ComponentId>,
@@ -136,6 +140,10 @@ impl PulsePrefs {
         );
         anyhow::ensure!((2..=30).contains(&self.status_secs), "status_secs: 2 to 30");
         anyhow::ensure!(self.calm_minutes <= 24 * 60, "calm_minutes: 0 to 1440");
+        anyhow::ensure!(self.muted.len() <= 200, "muted: 200 apps at most");
+        for (i, m) in self.muted.iter().enumerate() {
+            anyhow::ensure!(!self.muted[..i].contains(m), "muted: each app once");
+        }
         Ok(())
     }
 
@@ -365,9 +373,9 @@ impl AppPulse {
                 CONTROLS.join(", ")
             );
         }
-        let mut seen = p.controls.clone();
-        seen.dedup();
-        anyhow::ensure!(seen.len() == p.controls.len(), "controls: each once");
+        for (i, c) in p.controls.iter().enumerate() {
+            anyhow::ensure!(!p.controls[..i].contains(c), "controls: each once");
+        }
         Ok(p)
     }
 }
@@ -418,6 +426,10 @@ impl PulseBus {
             .events
             .iter()
             .rposition(|e| e.key == event.key && now.saturating_sub(e.at_ms) < MIN_GAP_MS)
+            // Un échec n'est jamais effacé par un simple message.
+            .filter(|&i| {
+                !(self.events[i].class == PulseClass::Failure && event.class == PulseClass::Message)
+            })
         {
             self.events.remove(i);
         }
@@ -433,11 +445,9 @@ impl PulseBus {
 impl Core {
     /// L'orchestrateur (Hubio) : l'agent qui peut déléguer.
     fn is_orchestrator(&self, agent: &ComponentId) -> bool {
-        self.components.get(agent).is_some_and(|m| {
-            m.capabilities
-                .iter()
-                .any(|c| c.kind() == "task" && c.action() == "delegate")
-        })
+        self.components
+            .get(agent)
+            .is_some_and(|m| m.is_orchestrator())
     }
 
     /// Une demande directe à Hubio (pas un thread, pas un travail du système).
@@ -456,7 +466,12 @@ impl Core {
         if t.purpose.is_some() || self.is_hubio_request(task) {
             return None;
         }
-        Some(t.follows.unwrap_or(task))
+        // Un thread : lancé par Hubio (`parent`), comme dans `threads.rs`.
+        let root = t.follows.unwrap_or(task);
+        self.tasks
+            .get(&root)
+            .is_some_and(|r| r.parent.is_some())
+            .then_some(root)
     }
 
     /// Le titre d'un thread : sa demande de départ (écrite par Hubio ou
@@ -466,8 +481,13 @@ impl Core {
             .tasks
             .get(&root)
             .map(|t| t.description.as_str())
-            .unwrap_or("A thread");
-        d(text, 48)
+            .unwrap_or_default();
+        let part = d(text, 48);
+        if part.text.is_empty() {
+            d("A thread", 48)
+        } else {
+            part
+        }
     }
 
     fn pulse_push(
@@ -551,6 +571,11 @@ impl Core {
             "task_completed" | "task_failed" => {
                 self.pulse_task_ended(id, event.kind == "task_failed")
             }
+            "task_cancelled" => {
+                if let Some(root) = self.pulse_thread(id) {
+                    self.pulse.steps.remove(&root);
+                }
+            }
             _ => {}
         }
     }
@@ -612,6 +637,10 @@ impl Core {
             return;
         };
         self.pulse.steps.remove(&root);
+        // Un message renvoyé à Hubio : ce tour n'a rien fait de lui-même.
+        if !failed && task.redirected.is_some() {
+            return;
+        }
         let title = self.thread_title(root);
         let open = Action::OpenThread {
             task: root,
@@ -843,6 +872,16 @@ impl Core {
         }
     }
 
+    /// L'app peut encore paraître dans Pulse : là, activée, avec sa table
+    /// `[pulse]` et le droit accordé (une app retirée, désactivée ou mise à
+    /// jour sans Pulse s'éteint).
+    fn pulse_allowed(&self, app: &ComponentId) -> bool {
+        let right: Capability = PULSE_RIGHT.parse().expect("droit valide");
+        self.components.get(app).is_some_and(|m| m.pulse.is_some())
+            && self.is_enabled(app)
+            && self.app_granted(app).iter().any(|g| g.covers(&right))
+    }
+
     /// L'utilisateur presse un bouton d'app dans Pulse : l'app le lira
     /// (`pulse_controls`, le SDK `pulse.onControl`).
     pub(crate) fn pulse_control(
@@ -876,6 +915,13 @@ impl Core {
         self.pulse.controls.remove(app);
         self.pulse.ended.remove(app);
         self.pulse.app_done.remove(app);
+        if self.pulse_prefs.muted.contains(app) {
+            let mut prefs = self.pulse_prefs.clone();
+            prefs.muted.retain(|m| m != app);
+            if let Err(e) = self.set_pulse_settings(Some(prefs), None) {
+                eprintln!("hubiod: Pulse settings not written: {e:#}");
+            }
+        }
     }
 
     // --------------------------------------------------------- Vue
@@ -905,7 +951,7 @@ impl Core {
                 open.as_ref().is_some_and(|o| !o.contains(id))
                     || a.pulse.ends_at.is_some_and(|e| now > e + 60_000)
                     || now.saturating_sub(a.updated_ms) > APP_STALE_MS
-                    || !self.components.contains_key(*id)
+                    || !self.pulse_allowed(id)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -938,23 +984,47 @@ impl Core {
                 .map(|m| m.name.clone())
                 .unwrap_or_else(|| pending.component.to_string());
             let mut parts = vec![d(&who, 30), t(" · ")];
-            parts.extend(proposal(pending));
+            let (what, whole) = proposal(pending);
+            parts.extend(what);
+            let hubio = self.is_hubio_request(pending.task);
+            let details = if hubio {
+                Action::OpenChat { label: "Details" }
+            } else {
+                Action::OpenThread {
+                    task: root,
+                    label: "Details",
+                }
+            };
+            // Allow sur place seulement si la ligne dit tout l'effet (un
+            // fichier, un dossier) ; sinon la carte (Details) le montre.
+            let mut actions = Vec::new();
+            if whole {
+                actions.push(Action::Resolve {
+                    request: pending.request,
+                    decision: "once",
+                    label: "Allow",
+                });
+            } else {
+                actions.push(details.clone());
+            }
+            actions.push(Action::Resolve {
+                request: pending.request,
+                decision: "deny",
+                label: "Deny",
+            });
             live.push(json!({
                 "key": format!("ask:{}", pending.request),
                 "class": PulseClass::Question,
                 "rank": prefs.rank(PulseClass::Question),
                 "takes_bar": true,
                 "kind": "approval",
-                "source": if self.is_hubio_request(pending.task) { json!({"kind": "hubio"}) } else { json!({"kind": "thread", "id": root}) },
+                "source": if hubio { json!({"kind": "hubio"}) } else { json!({"kind": "thread", "id": root}) },
                 "icon": "ask",
                 "tone": "warn",
                 "parts": parts,
                 "since_ms": now,
-                "open": Action::OpenThread { task: root, label: "Details" },
-                "actions": [
-                    Action::Resolve { request: pending.request, decision: "once", label: "Allow" },
-                    Action::Resolve { request: pending.request, decision: "deny", label: "Deny" },
-                ],
+                "open": details,
+                "actions": actions,
             }));
         }
         for task in self.tasks.values() {
@@ -1150,7 +1220,7 @@ impl Core {
         if let Some(on) = calm {
             next.calm_until_ms = match (on, next.calm_minutes) {
                 (false, _) => 0,
-                (true, 0) => u64::MAX,
+                (true, 0) => CALM_FOREVER,
                 (true, m) => now_ms() + u64::from(m) * 60_000,
             };
         }
@@ -1167,13 +1237,22 @@ impl Core {
 /// Ce que ferait une demande d'accord, en quelques mots, avec ses données
 /// marquées (« Move `invoice.pdf` to `Documents`? »). Jamais la raison
 /// donnée par l'agent.
-fn proposal(p: &crate::core::PendingRequest) -> Vec<Part> {
+fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
     let empty = Value::Null;
     let a = p.arguments.as_ref().unwrap_or(&empty);
     let s = |k: &str| a[k].as_str().unwrap_or_default();
     let name = |k: &str| d(file_name(s(k)), 40);
     let some = |k: &str| !s(k).is_empty();
-    match p.tool.as_deref() {
+    let some = |k: &str| a[k].as_str().is_some_and(|v| !v.is_empty());
+    // La ligne dit tout l'effet : Allow peut se donner sur place.
+    let whole = match p.tool.as_deref() {
+        Some("fs_write" | "fs_save" | "doc_edit" | "fs_mkdir") => some("path"),
+        Some("fs_move") => some("from") && some("to"),
+        Some("hub_add") => some("target"),
+        Some("hub_create") => some("name"),
+        _ => false,
+    };
+    let parts = match p.tool.as_deref() {
         Some("fs_write" | "fs_save") if some("path") => vec![t("Write "), name("path"), t("?")],
         Some("doc_edit") if some("path") => vec![t("Edit "), name("path"), t("?")],
         Some("fs_move") if some("from") && some("to") => {
@@ -1208,7 +1287,8 @@ fn proposal(p: &crate::core::PendingRequest) -> Vec<Part> {
                 t("?"),
             ],
         },
-    }
+    };
+    (parts, whole)
 }
 
 #[cfg(test)]
@@ -1468,6 +1548,11 @@ mod tests {
         assert_eq!(live[0]["actions"][0]["decision"], "once");
         assert_eq!(live[0]["actions"][1]["decision"], "deny");
         assert_eq!(live[1]["key"], format!("app:{TIMER}"));
+        // Une commande : pas d'Allow à l'aveugle, la carte (Details).
+        core.requests.get_mut(&9).unwrap().0.tool = Some("shell_exec".into());
+        let v = view(&mut core);
+        assert_eq!(v["live"][0]["actions"][0]["do"], "open_thread", "{v}");
+        assert_eq!(v["live"][0]["actions"][1]["decision"], "deny");
     }
 
     /// Une app avec [pulse] et le droit montre une activité ; ses boutons

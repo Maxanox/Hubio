@@ -55,11 +55,16 @@ vue dépliée.
   agent, titre donné par une app, nom de fichier) porte `data: true`,
   nettoyé (une ligne, sans caractère de contrôle ni de sens) et coupé.
   L'interface le montre comme une donnée.
+- **Pas d'accord à l'aveugle.** Allow n'est offert sur place que si la
+  ligne dit tout l'effet (écrire, déplacer, créer un dossier, mettre dans
+  un hub) ; une commande, un plan, le Web, le nuage passent par Details.
 - **Boutons d'un vocabulaire fermé.** Les actions (`do`) sont `undo_task`,
   `home_undo`, `open_thread`, `open_chat`, `open_app`, `resolve` (`once`
   ou `deny`), `control`, `go` ; leurs libellés viennent du cœur. Allow dans
   Pulse vaut « une fois » ; les autres choix restent sur la carte
   (Details).
+- Une app retirée, désactivée, sans `[pulse]` ou sans le droit s'éteint
+  au sondage suivant.
 
 ## Les apps
 
@@ -108,6 +113,8 @@ await pulse.clear();
 
 ## Ce qui manque encore
 
+- Les apps générées par Hubio (créateur d'apps) ne déclarent pas encore
+  `[pulse]` : lot 3.
 - Copies et sauvegardes : pas encore de source (l'OS ne les fait pas).
 - Les apps Web (YouTube, Twitch, Spotify) ne chargent pas le SDK : il
   faudra lire leur état de lecture depuis le shell (Media Session).
