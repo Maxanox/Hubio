@@ -2369,10 +2369,15 @@ impl Core {
                 .to_owned(),
             WakeReason::Redirected => String::new(),
         };
-        let description = if reason == WakeReason::Redirected {
+        // Ce que le thread a touché suit son résultat : un contenu non
+        // fiable ou privé garde ses règles dans la tâche de réveil. Un
+        // renvoi ne porte que le message de l'utilisateur et les sujets des
+        // threads : rien de ce que le thread a lu, donc seulement les
+        // étiquettes de ces sujets.
+        let (description, labels) = if reason == WakeReason::Redirected {
             self.redirect_wake_text(thread, &orchestrator)
         } else {
-            format!(
+            let text = format!(
                 "[Woken by a thread] This message comes from the system, not from the user.\n\n\
              Thread {child} “{}”, which you had assigned to {agent} for the request “{}”, {what}\n\n\
              Tell the user what they need to know, without restarting the same work. If the \
@@ -2383,16 +2388,8 @@ impl Core {
              a doc\"), and don't copy the thread's sentences. If nothing is worth bothering \
              them, call reply_skip.",
                 thread.description, parent.description
-            )
-        };
-        // Ce que le thread a touché suit son résultat : un contenu non
-        // fiable ou privé garde ses règles dans la tâche de réveil. Un
-        // renvoi ne porte que le message de l'utilisateur : rien de ce que
-        // le thread a lu, donc pas ses étiquettes.
-        let labels = if reason == WakeReason::Redirected {
-            Labels::default()
-        } else {
-            thread.labels
+            );
+            (text, thread.labels)
         };
         let untrusted_from = thread.untrusted_from.clone().filter(|_| labels.untrusted);
         let consent = (reason != WakeReason::Redirected && thread.cloud_consent == Some(true))

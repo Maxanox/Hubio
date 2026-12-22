@@ -1527,11 +1527,12 @@ impl Core {
             }
             THREADS_TOOL => {
                 let here = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
-                Ok(json_output(Value::Array(self.threads_of(
-                    &caller,
-                    here.as_ref(),
-                    crate::threads::THREADS_SHOWN,
-                ))))
+                let (threads, labels) =
+                    self.threads_of(&caller, here.as_ref(), crate::threads::THREADS_SHOWN);
+                Ok(ToolRun {
+                    labels,
+                    ..json_output(Value::Array(threads))
+                })
             }
             FORWARD_TOOL => {
                 let f = Forward::parse(&ticket.arguments)?;

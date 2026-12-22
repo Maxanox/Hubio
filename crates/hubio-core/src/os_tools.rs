@@ -911,6 +911,23 @@ mod tests {
             .unwrap_or_else(|| panic!("{turn}"))
             .id;
         assert_eq!(labels(&core, turn), private);
+        // Reading the instructions back is reading what they copied.
+        let fresh = user(
+            &mut core,
+            "create_task",
+            json!({"description": "My threads?", "budget": 20, "agent": "org.hubio.assistant"}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        done(&tool(
+            &mut core,
+            &hubio(),
+            fresh,
+            "l",
+            "threads_list",
+            json!({}),
+        ));
+        assert_eq!(labels(&core, fresh), private);
         // The user's own message carries only what the thread touched.
         let other = launch(&mut core, "6");
         core.task_mut(other).unwrap().labels = Labels::default();

@@ -80,6 +80,9 @@ impl AuditLog {
                 Ok(entries) => existing = entries,
                 // Damaged or edited: the file stays as it is, for whoever
                 // wants to look, and a new chain says so in its first line.
+                // An error of the disk itself says nothing about the log: the
+                // core stops, as before.
+                Err(e) if e.downcast_ref::<VerifyError>().is_none() => return Err(e),
                 Err(e) => {
                     let aside = crate::files::set_aside(&path)?;
                     eprintln!(
@@ -158,16 +161,16 @@ pub fn verify(path: impl AsRef<Path>) -> anyhow::Result<Vec<Entry>> {
     let reader = BufReader::new(File::open(path)?);
     let mut prev = GENESIS.to_owned();
     let mut entries = Vec::new();
-    for (i, line) in reader.lines().enumerate() {
+    for (i, line) in reader.split(b'\n').enumerate() {
         let line = line?;
-        if line.trim().is_empty() {
+        if line.trim_ascii().is_empty() {
             continue;
         }
         let broken = |msg: &str| VerifyError::Broken {
             line: i + 1,
             msg: msg.to_owned(),
         };
-        let entry: Entry = serde_json::from_str(&line).map_err(|e| broken(&e.to_string()))?;
+        let entry: Entry = serde_json::from_slice(&line).map_err(|e| broken(&e.to_string()))?;
         if entry.prev != prev {
             return Err(broken("the prev field doesn't follow the previous entry").into());
         }
