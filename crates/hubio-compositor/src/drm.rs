@@ -174,7 +174,7 @@ pub fn init(event_loop: &mut EventLoop<'static, Hubio>, state: &mut Hubio) -> Re
         connector.interface().as_str(),
         connector.interface_id()
     );
-    tracing::info!(écran = %output_name, taille = ?wl_mode.size, "écran");
+    tracing::info!(output = %output_name, size = ?wl_mode.size, "écran");
 
     let output = Output::new(
         output_name,

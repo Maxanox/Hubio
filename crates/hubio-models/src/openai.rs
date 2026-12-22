@@ -889,7 +889,7 @@ mod tests {
     }
 
     #[test]
-    fn reconnait_un_contexte_trop_long() {
+    fn recognizes_a_context_that_is_too_long() {
         let llama = json!({"error": {"code": 400, "message": "the request exceeds the available context size, try increasing it", "type": "exceed_context_size_error"}});
         assert!(exceeds_context(
             400,

@@ -143,7 +143,7 @@ impl DmabufHandler for Hubio {
         let ok = match &mut self.backend {
             Backend::Winit(data) => data.import_dmabuf(&dmabuf),
             Backend::Drm(data) => data.import_dmabuf(&dmabuf),
-            Backend::Aucun => false,
+            Backend::Uninitialized => false,
         };
         if ok {
             let _ = notifier.successful::<Hubio>();

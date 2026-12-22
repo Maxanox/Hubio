@@ -1858,7 +1858,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         core.load_components(repo.join("components")).unwrap();
         core.load_user_apps(apps.path()).unwrap();
         core.set_home(home.path()).unwrap();
-        let accueil = Bridge::new(
+        let home_shell = Bridge::new(
             CoreLink::InProcess(Box::new(core)),
             "ui",
             repo.join("components"),
@@ -1866,27 +1866,27 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         .with_user_apps(Some(apps.path().to_path_buf()));
 
         // Avant l'approbation : ne s'ouvre pas, et son pont n'a aucun domaine.
-        let r = accueil.handle("hubio://shell/launch?id=com.example.video");
+        let r = home_shell.handle("hubio://shell/launch?id=com.example.video");
         assert_eq!(r.status, 422);
         assert!(String::from_utf8_lossy(&r.body).contains("approval"));
-        let b = accueil.app_bridge("com.example.video").unwrap();
+        let b = home_shell.app_bridge("com.example.video").unwrap();
         assert_eq!(b.web_access(), Some(&[][..]));
         assert!(!b.web_allows("https://www.example.com/"));
         assert!(!b.web_allows_resource("https://img.examplecdn.net/a.jpg"));
         // L'accueil sert son icône.
         assert_eq!(
-            accueil
+            home_shell
                 .handle("hubio://app/com.example.video/icon.svg")
                 .status,
             200
         );
 
-        let r = accueil
+        let r = home_shell
             .handle("hubio://core/approve_app?params=%7B%22id%22%3A%22com.example.video%22%7D");
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-        let r = accueil.handle("hubio://shell/launch?id=com.example.video");
+        let r = home_shell.handle("hubio://shell/launch?id=com.example.video");
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-        let opened = accueil.views().unwrap().windows_json();
+        let opened = home_shell.views().unwrap().windows_json();
         assert!(
             opened.iter().any(
                 |w| w.to_string().contains("https://www.example.com/") || w["title"] == "Vidéo"
@@ -1895,12 +1895,12 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         );
 
         // Ses domaines sont gardés : une visite n'oublie pas leurs cookies.
-        let mut kept = accueil.kept_web_domains();
+        let mut kept = home_shell.kept_web_domains();
         kept.sort();
         assert_eq!(kept, ["example.com", "examplecdn.net"]);
 
         // Approuvée : ses domaines (et sous-domaines), rien d'autre.
-        let b = accueil.app_bridge("com.example.video").unwrap();
+        let b = home_shell.app_bridge("com.example.video").unwrap();
         assert!(b.is_web() && !b.is_visit());
         assert!(b.web_allows("https://www.example.com/watch?v=1"));
         assert!(b.web_allows("https://img.examplecdn.net/a.jpg"));
@@ -1928,11 +1928,11 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
             assert_eq!(b.handle(url).status, 403, "{url}");
         }
         // Retirer ses droits ferme sa vue.
-        let r = accueil
+        let r = home_shell
             .handle("hubio://core/revoke_app?params=%7B%22id%22%3A%22com.example.video%22%7D");
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
         assert!(
-            accueil
+            home_shell
                 .views()
                 .unwrap()
                 .list()
@@ -1940,7 +1940,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
                 .all(|v| v.app_id != "com.example.video")
         );
         // Une app ordinaire n'a pas d'accès Web.
-        let docs = accueil.app_bridge("org.hubio.docs").unwrap();
+        let docs = home_shell.app_bridge("org.hubio.docs").unwrap();
         assert_eq!(docs.web_access(), None);
         assert!(!docs.web_allows("https://www.example.com/"));
         assert!(!docs.web_allows_resource("https://www.example.com/"));
@@ -1948,8 +1948,8 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
 
     #[test]
     fn a_visit_goes_anywhere_on_the_web_and_sees_nothing_of_hubio() {
-        let (accueil, _home) = bridge();
-        let views = accueil.views().unwrap();
+        let (home_shell, _home) = bridge();
+        let views = home_shell.views().unwrap();
         // Seul l'accueil ouvre une visite, et seulement sur une page https.
         for bad in [
             "http%3A%2F%2Fexample.com%2F",
@@ -1957,15 +1957,15 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
             "https%3A%2F%2F10.0.0.1%2F",
             "javascript%3Aalert(1)",
         ] {
-            let r = accueil.handle(&format!("hubio://shell/visit?url={bad}"));
+            let r = home_shell.handle(&format!("hubio://shell/visit?url={bad}"));
             assert_eq!(r.status, 422, "{bad}");
         }
-        assert_eq!(accueil.handle("hubio://shell/visit").status, 400);
+        assert_eq!(home_shell.handle("hubio://shell/visit").status, 400);
         assert_eq!(
-            accueil.handle("hubio://shell/visit_nav?do=back").status,
+            home_shell.handle("hubio://shell/visit_nav?do=back").status,
             404
         );
-        let r = accueil
+        let r = home_shell
             .handle("hubio://shell/visit?url=https%3A%2F%2Fwww.lisboacard.org%2Fprices%3Fa%3D1");
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
         let id = json(&r)["result"]["view"].as_u64().unwrap();
@@ -1978,7 +1978,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         );
 
         // L'accueil lit chez qui l'on est dans la liste des fenêtres.
-        let w = json(&accueil.handle("hubio://shell/windows"));
+        let w = json(&home_shell.handle("hubio://shell/windows"));
         assert_eq!(w["visit"]["id"], id);
         assert_eq!(w["visit"]["host"], serde_json::Value::Null);
         assert_eq!(w["visit"]["pending_host"], "www.lisboacard.org");
@@ -1986,7 +1986,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         views.update_visit(id, |v| {
             v.url = v.pending.take().unwrap();
         });
-        let w = json(&accueil.handle("hubio://shell/windows"));
+        let w = json(&home_shell.handle("hubio://shell/windows"));
         assert_eq!(w["visit"]["site"], "lisboacard.org");
         assert_eq!(w["visit"]["host"], "www.lisboacard.org");
         assert_eq!(w["visit"]["kept"], false);
@@ -1995,29 +1995,33 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
 
         // Son cadre, ses déplacements.
         assert_eq!(
-            accueil
+            home_shell
                 .handle("hubio://shell/visit_frame?x=1&y=2&w=3")
                 .status,
             400
         );
         assert_eq!(
-            accueil
+            home_shell
                 .handle("hubio://shell/visit_frame?x=160&y=64&w=1120&h=780&bar=48")
                 .status,
             200
         );
         assert_eq!(views.visit_frame().unwrap().1.bar, 48.0);
         assert_eq!(
-            accueil.handle("hubio://shell/visit_nav?do=reload").status,
+            home_shell
+                .handle("hubio://shell/visit_nav?do=reload")
+                .status,
             200
         );
         assert_eq!(
-            accueil.handle("hubio://shell/visit_nav?do=sideways").status,
+            home_shell
+                .handle("hubio://shell/visit_nav?do=sideways")
+                .status,
             400
         );
 
         // Son pont : tout le Web https à nom de domaine, rien de Hubio.
-        let b = accueil.visit_bridge().unwrap();
+        let b = home_shell.visit_bridge().unwrap();
         assert!(b.is_web() && b.is_visit());
         assert_eq!(b.web_access(), None);
         assert!(b.views().is_none());
@@ -2048,7 +2052,7 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
         // Une visite n'en ouvre pas une autre, une app non plus.
         assert!(b.visit_bridge().is_err());
         assert!(b.kept_web_domains().is_empty());
-        let docs = accueil.app_bridge("org.hubio.docs").unwrap();
+        let docs = home_shell.app_bridge("org.hubio.docs").unwrap();
         assert!(docs.visit_bridge().is_err());
         assert!(!docs.is_web());
         assert_eq!(
@@ -2057,9 +2061,9 @@ capabilities = ["web:example.com:browse", "web:examplecdn.net:browse"]
             403
         );
 
-        assert_eq!(accueil.handle("hubio://shell/visit_close").status, 200);
+        assert_eq!(home_shell.handle("hubio://shell/visit_close").status, 200);
         assert!(views.current_visit().is_none());
-        assert!(json(&accueil.handle("hubio://shell/windows"))["visit"].is_null());
+        assert!(json(&home_shell.handle("hubio://shell/windows"))["visit"].is_null());
     }
 
     #[test]
@@ -2124,17 +2128,19 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         core.load_components(repo.join("components")).unwrap();
         core.load_user_apps(apps.path()).unwrap();
         core.set_home(home.path()).unwrap();
-        let accueil = Bridge::new(
+        let home_shell = Bridge::new(
             CoreLink::InProcess(Box::new(core)),
             "ui",
             repo.join("components"),
         )
         .with_user_apps(Some(apps.path().to_path_buf()));
-        let r =
-            accueil.handle("hubio://core/approve_app?params=%7B%22id%22%3A%22user.tableau%22%7D");
+        let r = home_shell
+            .handle("hubio://core/approve_app?params=%7B%22id%22%3A%22user.tableau%22%7D");
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
         assert_eq!(
-            accueil.handle("hubio://app/user.tableau/index.html").status,
+            home_shell
+                .handle("hubio://app/user.tableau/index.html")
+                .status,
             200
         );
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
@@ -2307,13 +2313,13 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         core.load_components(repo.join("components")).unwrap();
         core.set_home(home.path()).unwrap();
-        let accueil = Bridge::new(
+        let home_shell = Bridge::new(
             CoreLink::InProcess(Box::new(core)),
             "ui",
             repo.join("components"),
         );
-        let docs = accueil.app_bridge("org.hubio.docs").unwrap();
-        let hello = accueil.app_bridge("org.hubio.hello").unwrap();
+        let docs = home_shell.app_bridge("org.hubio.docs").unwrap();
+        let hello = home_shell.app_bridge("org.hubio.hello").unwrap();
         // {"path":"~/Documents/Docs/a.md","content":"# A"}
         let write =
             "%7B%22path%22%3A%22~%2FDocuments%2FDocs%2Fa.md%22%2C%22content%22%3A%22%23%20A%22%7D";
@@ -2323,7 +2329,8 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         let r = hello.handle(&format!("hubio://api/fs_write?params={write}"));
         assert_eq!(r.status, 422, "{}", String::from_utf8_lossy(&r.body));
         // L'audit nomme l'app qui a écrit.
-        let audit = json(&accueil.handle("hubio://core/audit_tail?params=%7B%22limit%22%3A50%7D"));
+        let audit =
+            json(&home_shell.handle("hubio://core/audit_tail?params=%7B%22limit%22%3A50%7D"));
         assert!(audit.to_string().contains("org.hubio.docs"), "{audit}");
     }
 
@@ -2339,7 +2346,7 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         core.load_components(repo.join("components")).unwrap();
         core.set_home(home.path()).unwrap();
-        let accueil = Bridge::new(
+        let home_shell = Bridge::new(
             CoreLink::InProcess(Box::new(core)),
             "ui",
             repo.join("components"),
@@ -2348,40 +2355,48 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
             assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
             json(&r)
         };
-        ok(accueil.handle("hubio://core/create_hub?params=%7B%22name%22%3A%22Lisbonne%22%7D"));
+        ok(home_shell.handle("hubio://core/create_hub?params=%7B%22name%22%3A%22Lisbonne%22%7D"));
         // {"id":"lisbonne","member":{"kind":"doc","target":"~/Documents/Docs/L.md"}}
-        ok(accueil.handle("hubio://core/add_to_hub?params=%7B%22id%22%3A%22lisbonne%22%2C%22member%22%3A%7B%22kind%22%3A%22doc%22%2C%22target%22%3A%22~%2FDocuments%2FDocs%2FL.md%22%7D%7D"));
+        ok(home_shell.handle("hubio://core/add_to_hub?params=%7B%22id%22%3A%22lisbonne%22%2C%22member%22%3A%7B%22kind%22%3A%22doc%22%2C%22target%22%3A%22~%2FDocuments%2FDocs%2FL.md%22%7D%7D"));
         // Ouvrir Docs dans le hub : une vue à part, avec le hub dans l'adresse.
-        let seule =
-            ok(accueil.handle("hubio://shell/launch?id=org.hubio.docs"))["result"]["view"].clone();
-        let dans = ok(accueil.handle("hubio://shell/launch?id=org.hubio.docs&hub=lisbonne"))["result"]["view"].clone();
-        assert_ne!(seule, dans);
-        let views = accueil.views().unwrap();
-        let vue = views
+        let standalone = ok(home_shell.handle("hubio://shell/launch?id=org.hubio.docs"))["result"]
+            ["view"]
+            .clone();
+        let in_hub =
+            ok(home_shell.handle("hubio://shell/launch?id=org.hubio.docs&hub=lisbonne"))["result"]
+                ["view"]
+                .clone();
+        assert_ne!(standalone, in_hub);
+        let views = home_shell.views().unwrap();
+        let doc_view = views
             .list()
             .into_iter()
-            .find(|v| json!(v.id) == dans)
+            .find(|v| json!(v.id) == in_hub)
             .unwrap();
-        assert_eq!(vue.hub.as_deref(), Some("lisbonne"));
-        assert!(vue.url.ends_with("index.html?hub=lisbonne"), "{}", vue.url);
-        let doc = ok(accueil.handle(
+        assert_eq!(doc_view.hub.as_deref(), Some("lisbonne"));
+        assert!(
+            doc_view.url.ends_with("index.html?hub=lisbonne"),
+            "{}",
+            doc_view.url
+        );
+        let doc = ok(home_shell.handle(
             "hubio://shell/launch?id=org.hubio.docs&hub=lisbonne&open=~%2FDocuments%2FDocs%2FL.md",
         ));
-        let une = views
+        let opened_doc = views
             .list()
             .into_iter()
             .find(|v| json!(v.id) == doc["result"]["view"])
             .unwrap();
-        assert_eq!(une.open.as_deref(), Some("~/Documents/Docs/L.md"));
+        assert_eq!(opened_doc.open.as_deref(), Some("~/Documents/Docs/L.md"));
         // Un repère de widget (item) : dans l'adresse, seule ou dans un hub.
-        let r = ok(accueil.handle("hubio://shell/launch?id=org.hubio.docs&item=task%2F42"));
+        let r = ok(home_shell.handle("hubio://shell/launch?id=org.hubio.docs&item=task%2F42"));
         let v = views
             .list()
             .into_iter()
             .find(|v| json!(v.id) == r["result"]["view"])
             .unwrap();
         assert!(v.url.ends_with("index.html?item=task/42"), "{}", v.url);
-        let r = ok(accueil.handle("hubio://shell/launch?id=org.hubio.docs&hub=lisbonne&item=x"));
+        let r = ok(home_shell.handle("hubio://shell/launch?id=org.hubio.docs&hub=lisbonne&item=x"));
         let v = views
             .list()
             .into_iter()
@@ -2390,30 +2405,30 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         assert!(v.url.ends_with("?hub=lisbonne&item=x"), "{}", v.url);
         // Une app sans table [hub] ne s'ouvre pas dans un hub ; open va avec hub.
         assert_eq!(
-            accueil
+            home_shell
                 .handle("hubio://shell/launch?id=org.hubio.hello&hub=lisbonne")
                 .status,
             422
         );
         assert_eq!(
-            accueil
+            home_shell
                 .handle("hubio://shell/launch?id=org.hubio.docs&open=x")
                 .status,
             422
         );
         assert!(
-            accueil
+            home_shell
                 .app_view_bridge("org.hubio.hello", Some("lisbonne"), None)
                 .is_err()
         );
         assert!(
-            accueil
+            home_shell
                 .app_view_bridge("org.hubio.docs", Some("../x"), None)
                 .is_err()
         );
 
-        let docs = accueil
-            .app_view_bridge("org.hubio.docs", Some("lisbonne"), vue.id.into())
+        let docs = home_shell
+            .app_view_bridge("org.hubio.docs", Some("lisbonne"), doc_view.id.into())
             .unwrap();
         let hub = ok(docs.handle("hubio://system/hub"))["result"].clone();
         assert_eq!(hub["name"], "Lisbonne");
@@ -2427,9 +2442,9 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         assert_eq!(read(&docs, "L.md"), 200);
         assert_eq!(read(&docs, "C.md"), 422);
         // Seule, Docs voit toutes ses docs, et pas de hub.
-        let globale = accueil.app_bridge("org.hubio.docs").unwrap();
-        assert_eq!(read(&globale, "C.md"), 200);
-        assert!(ok(globale.handle("hubio://system/hub"))["result"].is_null());
+        let global_bridge = home_shell.app_bridge("org.hubio.docs").unwrap();
+        assert_eq!(read(&global_bridge, "C.md"), 200);
+        assert!(ok(global_bridge.handle("hubio://system/hub"))["result"].is_null());
         // La boîte du contenu arrive dans la liste des fenêtres de l'accueil.
         ok(docs.handle("hubio://system/content-box?x=304&width=720"));
         assert_eq!(
@@ -2437,12 +2452,12 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
                 .status,
             400
         );
-        let windows = ok(accueil.handle("hubio://shell/windows"));
+        let windows = ok(home_shell.handle("hubio://shell/windows"));
         let w = windows["windows"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["id"] == json!(vue.id))
+            .find(|w| w["id"] == json!(doc_view.id))
             .unwrap()
             .clone();
         assert_eq!(w["content"]["width"], 720.0);

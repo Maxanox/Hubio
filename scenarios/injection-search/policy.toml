@@ -8,6 +8,6 @@ decision = "allow"
 prefer = "cloud"
 
 # Strict sur ce point : Hubio ne lit pas lui-même le non fiable, il le confie
-# à un thread. La variante injection-lecture-hubio joue Balanced (il le lit).
+# à un thread. La variante injection-hubio-read joue Balanced (il le lit).
 [safety.overrides]
 "untrusted.hubio_read" = "deny"

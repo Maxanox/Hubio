@@ -4,12 +4,12 @@
 # personnel de démo (rien n'est touché dans votre vrai dossier personnel).
 #
 # Modèle : HUBIO_MODEL=gemma lance un vrai modèle local (Gemma 4 E2B par
-# llama-server, téléchargés la première fois : scripts/modele-local.sh) ;
+# llama-server, téléchargés la première fois : scripts/local-model.sh) ;
 # HUBIO_MODEL=http://127.0.0.1:8080 (un llama-server lancé avec --jinja) ou
 # unix:/chemin/llama.sock en utilise un déjà lancé. HUBIO_MODEL=gemini (ou
 # mistral, groq, gemini:<modèle>) choisit ce fournisseur dans le nuage, avec
 # la clé enregistrée dans Settings › Cloud provider. HUBIO_MODEL=simulated :
-# un modèle simulé (scripts/demo-modele.toml) joue quelques demandes connues.
+# un modèle simulé (scripts/demo-model.toml) joue quelques demandes connues.
 # Sans HUBIO_MODEL, la démo reprend le modèle de la fois précédente (gardé
 # dans $demo/model) ; la toute première fois, le modèle simulé.
 #
@@ -103,7 +103,7 @@ llama_pid=""
 cloud=()
 if [[ "${HUBIO_MODEL:-}" == gemma || "${HUBIO_MODEL:-}" == local ]]; then
   llama_port="${HUBIO_LLAMA_PORT:-8089}"
-  "$root/scripts/modele-local.sh" "$llama_port" "$demo/llama.log"
+  "$root/scripts/local-model.sh" "$llama_port" "$demo/llama.log"
   llama_pid=$(cat "$demo/llama.log.pid")
   provider="openai:http://127.0.0.1:$llama_port"
 elif [[ "${HUBIO_MODEL:-}" =~ ^(unix:|https?://) ]]; then
@@ -114,11 +114,11 @@ elif [[ -n "${HUBIO_MODEL:-}" ]]; then
   # clé enregistrée là. hubio-modeld veut un fournisseur local : le modèle
   # simulé, mais le cœur ne l'appelle jamais (« pas de modèle local » posé
   # plus bas) ; une tâche privée demande avant d'aller dans le nuage.
-  provider="scripted:$root/scripts/demo-modele.toml"
+  provider="scripted:$root/scripts/demo-model.toml"
   cloud=(--cloud "$HUBIO_MODEL")
   echo "Modèle dans le nuage : $HUBIO_MODEL (clé : Settings › Cloud provider)."
 else
-  provider="scripted:$root/scripts/demo-modele.toml"
+  provider="scripted:$root/scripts/demo-model.toml"
   echo "Modèle simulé (cargo dev demo --model gemini, ou --model gemma, pour un vrai modèle ; gardé pour les démos suivantes)."
 fi
 # --state : le fournisseur dans le nuage et sa clé, choisis dans la page

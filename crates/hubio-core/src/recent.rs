@@ -112,7 +112,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn le_plus_recent_d_abord_sans_doublon() {
+    fn most_recent_first_without_duplicates() {
         let mut r = Recent::default();
         r.note(UseKind::App, "org.hubio.docs", 1);
         r.note(UseKind::Tool, "settings", 2);

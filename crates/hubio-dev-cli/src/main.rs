@@ -55,7 +55,7 @@ enum Cmd {
     Ssh(Ssh),
     /// Run the demo on this machine: core, agents and shell (scripts/demo.sh)
     Demo(Demo),
-    /// Benchmark GGUF models and append to the report (scripts/banc.sh)
+    /// Benchmark GGUF models and append to the report (scripts/bench.sh)
     Bench(Bench),
     /// Build the WASM components in components/*/source (scripts/build-components.sh)
     Components,
@@ -159,7 +159,7 @@ struct Bench {
     /// Trials per scenario (default: 5)
     #[arg(long, value_name = "N")]
     trials: Option<u32>,
-    /// Run a single scenario (e.g. rangement-simple)
+    /// Run a single scenario (e.g. sort-simple)
     #[arg(long, value_name = "NAME")]
     scenario: Option<String>,
     /// Timeout of one model call, in seconds (default: 600)
@@ -283,19 +283,18 @@ fn run_cli(cli: Cli) -> Result<()> {
             replace_process(&root, c)
         }
         Cmd::Bench(a) => {
-            let mut c = script(&root, "scripts/banc.sh");
+            let mut c = script(&root, "scripts/bench.sh");
             for m in &a.models {
                 c.arg(absolute(m)?);
             }
-            // Les variables du script gardent leurs noms français.
             let vars = [
-                ("ESSAIS", a.trials.map(|v| v.to_string())),
+                ("TRIALS", a.trials.map(|v| v.to_string())),
                 ("SCENARIO", a.scenario),
-                ("DELAI_APPEL", a.call_timeout.map(|v| v.to_string())),
-                ("DELAI_ESSAI", a.trial_timeout.map(|v| v.to_string())),
+                ("CALL_TIMEOUT", a.call_timeout.map(|v| v.to_string())),
+                ("TRIAL_TIMEOUT", a.trial_timeout.map(|v| v.to_string())),
                 ("LLAMA_ARGS", a.llama_args),
                 ("PORT", a.port.map(|v| v.to_string())),
-                ("REFLEXION", a.thinking.then(|| "1".to_string())),
+                ("THINKING", a.thinking.then(|| "1".to_string())),
             ];
             for (name, value) in vars {
                 if let Some(v) = value {
@@ -303,7 +302,7 @@ fn run_cli(cli: Cli) -> Result<()> {
                 }
             }
             if let Some(r) = a.report {
-                c.env("RAPPORT", absolute(&r)?);
+                c.env("REPORT", absolute(&r)?);
             }
             replace_process(&root, c)
         }

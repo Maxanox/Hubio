@@ -853,7 +853,7 @@ mod tests {
     /// table et ajoute le droit (à approuver) ; avant l'accord, `pulse_set`
     /// est refusé ; une réécriture sans `pulse` la garde.
     #[test]
-    fn une_app_generee_montre_son_activite_dans_pulse() {
+    fn a_generated_app_shows_its_activity_in_pulse() {
         let mut f = fixture();
         let mut d = draft();
         d["capabilities"] = json!([]);
@@ -922,7 +922,7 @@ mod tests {
     /// posable sur le Home (bloc `widget:<app>`) ; le Home le reçoit avec
     /// sa vue, Hubio seulement son nom et ce qu'il montre.
     #[test]
-    fn une_app_donne_son_widget_au_home() {
+    fn an_app_gives_its_widget_to_home() {
         let mut f = fixture();
         let mut d = draft();
         d["capabilities"] = json!([]);
@@ -1049,7 +1049,7 @@ mod tests {
     /// une app sans [preview] ne peut pas en donner ; une réécriture sans
     /// `preview` garde l'aperçu.
     #[test]
-    fn une_app_donne_son_apercu_au_hub() {
+    fn an_app_gives_its_preview_to_the_hub() {
         let mut f = fixture();
         let mut d = draft();
         d["capabilities"] = json!([]);
@@ -1124,7 +1124,7 @@ mod tests {
     /// d'ensemble même rangée ; la réécrire ne la duplique pas ;
     /// `app_catalog` dit où elle est.
     #[test]
-    fn une_app_creee_dans_un_hub_y_est_rangee() {
+    fn an_app_created_in_a_hub_is_filed_there() {
         let mut f = fixture();
         let hub = ok(
             &mut f.core,
@@ -1205,7 +1205,7 @@ mod tests {
     }
 
     #[test]
-    fn une_app_generee_n_a_rien_avant_l_approbation() {
+    fn a_generated_app_has_nothing_before_approval() {
         let mut f = fixture();
         let out = create(&mut f.core, draft()).unwrap();
         assert_eq!(out["app"], "user.mon-tableau-de-bord");
@@ -1347,7 +1347,7 @@ mod tests {
     }
 
     #[test]
-    fn reecrire_une_app_garde_ou_retire_l_approbation() {
+    fn rewriting_an_app_keeps_or_removes_the_approval() {
         let mut f = fixture();
         create(&mut f.core, draft()).unwrap();
         ok(
@@ -1385,7 +1385,7 @@ mod tests {
     }
 
     #[test]
-    fn ce_qu_une_app_generee_ne_peut_pas_demander() {
+    fn what_a_generated_app_cannot_request() {
         let mut f = fixture();
         for bad in [
             "fs:/etc:read",
@@ -1445,7 +1445,7 @@ mod tests {
     }
 
     #[test]
-    fn le_createur_d_apps_passe_par_le_courtier() {
+    fn the_app_builder_goes_through_the_broker() {
         // Le vrai chemin : une tâche confiée au créateur d'apps, qui appelle
         // app_catalog puis app_create par call_tool ; tout est autorisé par
         // défaut (rien ne touche aux données), l'app attend l'approbation.
@@ -1511,7 +1511,7 @@ mod tests {
     }
 
     #[test]
-    fn une_app_approuvee_ecrit_deplace_et_met_a_la_corbeille() {
+    fn an_approved_app_writes_moves_and_trashes() {
         let mut f = fixture();
         std::fs::create_dir_all(f.home.path().join("Documents")).unwrap();
         std::fs::write(

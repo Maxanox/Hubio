@@ -453,7 +453,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn delegation_exige_le_droit_sur_l_agent() {
+    fn delegation_requires_the_right_on_the_agent() {
         let args = json!({"agent": "org.hubio.file-sorter", "description": "Ranger"});
         let required = TaskDelegate.required(&args).unwrap();
         assert_eq!(
@@ -468,13 +468,13 @@ mod tests {
     }
 
     #[test]
-    fn arguments_refuses() {
+    fn invalid_arguments_are_refused() {
         assert!(Delegate::parse(&json!({"agent": "../x", "description": "a"})).is_err());
         assert!(Delegate::parse(&json!({"agent": "org.hubio.x", "description": " "})).is_err());
     }
 
     #[test]
-    fn renvoi_et_transmission() {
+    fn referral_and_forwarding() {
         assert!(Forward::parse(&json!({"thread": 3, "message": " "})).is_err());
         let long = "x".repeat(MAX_MESSAGE_CHARS + 1);
         assert!(Forward::parse(&json!({"thread": 3, "message": long})).is_err());
@@ -493,7 +493,7 @@ mod tests {
     }
 
     #[test]
-    fn visible_seulement_pour_un_orchestrateur() {
+    fn visible_only_to_an_orchestrator() {
         assert!(TaskDelegate.visible_to(&[delegate_any()]));
         let fs = Capability::new("fs", "~/Downloads", "read").unwrap();
         assert!(!TaskDelegate.visible_to(&[fs]));

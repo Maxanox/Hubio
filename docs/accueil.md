@@ -43,7 +43,7 @@ Le thread est journalisé (`task_created` avec `parent`) et audité. Déléguer
 est autorisé par défaut, une tâche non fiable ne délègue jamais. Voir la
 décision 14 dans [decisions.md](decisions.md).
 
-Dans la démo, le modèle simulé (`scripts/demo-modele.toml`) sert à chaque
+Dans la démo, le modèle simulé (`scripts/demo-model.toml`) sert à chaque
 agent ses propres réponses (`for_tool`). Elles sont choisies d'après la
 conversation (`step`, `when`), pas dans l'ordre : à « Salut » ou à une
 question, Hubio répond sans lancer de thread ; à une demande de rangement
@@ -329,7 +329,7 @@ cargo dev demo compositor                 # modèle simulé : quelques demandes 
 cargo dev demo compositor --model gemma   # vrai modèle local (Gemma 4 E2B)
 ```
 
-Avec `--model gemma`, `scripts/modele-local.sh` lance `llama-server`
+Avec `--model gemma`, `scripts/local-model.sh` lance `llama-server`
 (celui du PATH, sinon la dernière version précompilée de llama.cpp,
 téléchargée dans `~/.cache/hubio/llama.cpp`) avec Gemma 4 E2B en Q4_0
 (environ 2,8 Go, téléchargé par llama-server la première fois). Journal :

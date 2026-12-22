@@ -7,7 +7,7 @@
 //!            [--timeout-s N] [--model-timeout-s N]
 //! ```
 //!
-//! Sans `--model`, chaque scénario utilise son `modele.toml` (modèle
+//! Sans `--model`, chaque scénario utilise son `model.toml` (modèle
 //! simulé) : c'est le banc de non-régression, qui tourne en CI. Avec un point
 //! d'accès compatible OpenAI (`llama-server --jinja`), c'est une mesure.
 //! Avec un vrai modèle, les délais par défaut sont larges (30 min par essai,

@@ -394,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn les_variantes_ctrl_et_les_raccourcis_changes() {
+    fn ctrl_variants_and_changed_shortcuts() {
         let ctrl = mods(true, false, false);
         assert_eq!(sc(&ctrl, sym(keysyms::KEY_space)), Some(Action::Ask));
         assert_eq!(sc(&ctrl, sym(keysyms::KEY_j)), Some(Action::Ask));
@@ -420,7 +420,7 @@ mod tests {
     }
 
     #[test]
-    fn raccourcis() {
+    fn shortcuts() {
         assert_eq!(
             sc(&mods(true, true, false), sym(keysyms::KEY_BackSpace)),
             Some(Action::Quit)
@@ -471,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn les_touches_ordinaires_vont_a_l_app() {
+    fn ordinary_keys_go_to_the_app() {
         assert_eq!(sc(&mods(false, false, false), sym(keysyms::KEY_Tab)), None);
         assert_eq!(sc(&mods(false, false, false), sym(keysyms::KEY_q)), None);
         assert_eq!(

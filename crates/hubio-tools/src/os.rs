@@ -280,7 +280,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn droits_et_arguments() {
+    fn rights_and_arguments() {
         let caps = |t: &dyn Tool, v: Value| -> Vec<String> {
             t.required(&v)
                 .unwrap()

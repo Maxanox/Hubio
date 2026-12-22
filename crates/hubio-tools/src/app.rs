@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn un_brouillon_valide() {
+    fn a_valid_draft() {
         let d = AppDraft::parse(&draft()).unwrap();
         assert_eq!(d.capabilities().len(), 2);
         assert_eq!(
@@ -290,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn chemins_refuses() {
+    fn paths_are_refused() {
         for bad in [
             "../x.html",
             "/etc/passwd",
@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn brouillons_refuses() {
+    fn invalid_drafts_are_refused() {
         let mut d = draft();
         d["files"] = json!([{"path": "app.js", "content": ""}]);
         assert!(AppDraft::parse(&d).is_err(), "sans index.html");

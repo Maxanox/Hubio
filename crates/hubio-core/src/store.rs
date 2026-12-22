@@ -389,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn installer_depuis_le_store() {
+    fn install_from_the_store() {
         let tmp = tempfile::tempdir().unwrap();
         let t = tmp.path();
         std::fs::create_dir_all(t.join("home")).unwrap();
@@ -504,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn un_composant_du_systeme_ne_se_remplace_pas_par_le_store() {
+    fn a_system_component_cannot_be_replaced_from_the_store() {
         let tmp = tempfile::tempdir().unwrap();
         let t = tmp.path();
         std::fs::create_dir_all(t.join("home")).unwrap();

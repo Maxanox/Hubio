@@ -482,7 +482,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lit_le_format_de_valve() {
+    fn reads_the_valve_format() {
         let doc = parse(
             r#"
             // commentaire
@@ -521,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn lit_une_bibliotheque() {
+    fn reads_a_library() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("Steam");
         let other = dir.path().join("Jeux");
@@ -565,10 +565,10 @@ mod tests {
         let names: Vec<&str> = steam.games.iter().map(|g| g.name.as_str()).collect();
         // Proton n'est pas un jeu ; le plus récent d'abord (localconfig l'emporte).
         assert_eq!(names, ["Ancien", "Récent"]);
-        let ancien = &steam.games[0];
-        assert_eq!((ancien.minutes, ancien.last_played), (90, 300));
-        assert_eq!(ancien.art, ["cover"]);
-        assert!(ancien.installed && !ancien.update);
+        let older_game = &steam.games[0];
+        assert_eq!((older_game.minutes, older_game.last_played), (90, 300));
+        assert_eq!(older_game.art, ["cover"]);
+        assert!(older_game.installed && !older_game.update);
         let recent = &steam.games[1];
         assert!(recent.update && recent.installed);
         assert_eq!(recent.library, 1);

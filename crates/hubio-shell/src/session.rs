@@ -1420,7 +1420,7 @@ mod tests {
     }
 
     #[test]
-    fn lit_l_etat_de_la_machine() {
+    fn reads_the_machine_status() {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
         write(r, "proc/sys/kernel/hostname", "atelier\n");
@@ -1461,7 +1461,7 @@ mod tests {
     }
 
     #[test]
-    fn machine_sans_reseau_ni_batterie() {
+    fn machine_without_network_or_battery() {
         let root = tempfile::tempdir().unwrap();
         let info = SystemInfo::read_from(root.path(), false);
         assert_eq!(info.hostname, "hubio");
@@ -1470,7 +1470,7 @@ mod tests {
     }
 
     #[test]
-    fn une_app_flotte_par_dessus_le_reste() {
+    fn an_app_floats_above_the_rest() {
         let views = Views::new();
         views.set_viewport(Viewport {
             x: 0.0,
@@ -1558,7 +1558,7 @@ mod tests {
     }
 
     #[test]
-    fn une_page_web_en_visite() {
+    fn a_visited_web_page() {
         let views = Views::new();
         // Seulement une page https à nom de domaine.
         for bad in [
@@ -1758,7 +1758,7 @@ mod tests {
     }
 
     #[test]
-    fn les_apps_dans_le_moteur_du_shell() {
+    fn apps_in_the_shell_engine() {
         let views = Views::new();
         assert_eq!(views.focused(), None);
         let docs = views.open(
@@ -1814,7 +1814,7 @@ mod tests {
     }
 
     #[test]
-    fn le_moteur_est_reveille() {
+    fn the_engine_is_woken_up() {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicUsize, Ordering};
         let views = Views::new();
@@ -1829,7 +1829,7 @@ mod tests {
     }
 
     #[test]
-    fn sans_compositeur() {
+    fn without_compositor() {
         assert!(Compositor::none().request(&json!({"op":"list"})).is_none());
     }
 

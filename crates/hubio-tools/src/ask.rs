@@ -143,7 +143,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn question_valide() {
+    fn valid_question() {
         let ask = Ask::parse(&json!({
             "question": "Où ranger les photos ?",
             "options": [
@@ -158,15 +158,15 @@ mod tests {
     }
 
     #[test]
-    fn questions_refusees() {
-        let un = json!({"question": "q", "options": [{"label": "a"}]});
-        assert!(Ask::parse(&un).is_err());
-        let cinq: Vec<_> = (0..5).map(|i| json!({"label": format!("c{i}")})).collect();
-        assert!(Ask::parse(&json!({"question": "q", "options": cinq})).is_err());
-        let hors =
+    fn invalid_questions_are_refused() {
+        let single_option = json!({"question": "q", "options": [{"label": "a"}]});
+        assert!(Ask::parse(&single_option).is_err());
+        let five: Vec<_> = (0..5).map(|i| json!({"label": format!("c{i}")})).collect();
+        assert!(Ask::parse(&json!({"question": "q", "options": five})).is_err());
+        let out_of_range =
             json!({"question": "q", "options": [{"label": "a"}, {"label": "b"}], "recommended": 2});
-        assert!(Ask::parse(&hors).is_err());
-        let vide = json!({"question": " ", "options": [{"label": "a"}, {"label": "b"}]});
-        assert!(Ask::parse(&vide).is_err());
+        assert!(Ask::parse(&out_of_range).is_err());
+        let empty = json!({"question": " ", "options": [{"label": "a"}, {"label": "b"}]});
+        assert!(Ask::parse(&empty).is_err());
     }
 }

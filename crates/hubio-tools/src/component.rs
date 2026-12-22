@@ -186,7 +186,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn droits_exiges() {
+    fn required_rights() {
         let r = json!({"component": "org.hubio.text-tools"});
         assert_eq!(
             ComponentDisable.required(&r).unwrap()[0].to_string(),

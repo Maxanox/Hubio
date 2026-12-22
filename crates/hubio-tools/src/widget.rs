@@ -205,7 +205,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn les_arguments() {
+    fn arguments_are_parsed() {
         let ok = json!({"name": "Lisbon", "request": "a countdown to Lisbon", "card": {"value": "12 days"}});
         assert!(SaveArgs::parse(&ok).is_ok());
         let mut bad = ok.clone();

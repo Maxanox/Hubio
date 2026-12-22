@@ -1102,7 +1102,7 @@ mod tests {
     /// Hubio retient ce que l'utilisateur lui dit ; c'est rappelé à la
     /// demande suivante ; il le défait par changes_undo.
     #[test]
-    fn hubio_retient_et_se_souvient() {
+    fn hubio_saves_and_recalls() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         let t = ask(&mut core, "I prefer one folder per course, remember it");
@@ -1155,7 +1155,7 @@ mod tests {
     /// Un souvenir écrit par une tâche privée n'est rappelé d'office qu'avec
     /// le rappel « all », et rend alors la tâche privée.
     #[test]
-    fn le_prive_suit_le_reglage() {
+    fn private_content_follows_the_setting() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         let t = ask(&mut core, "read my note and remember my exam date");
@@ -1198,7 +1198,7 @@ mod tests {
     /// Une tâche non fiable : retenir demande l'accord, oublier est refusé,
     /// et ce qu'elle a écrit n'est jamais rappelé ni relu en clair.
     #[test]
-    fn le_non_fiable_ne_s_ecrit_pas_dans_la_memoire() {
+    fn untrusted_content_is_not_written_to_memory() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         let mine = ask(&mut core, "remember I live in Lyon");
@@ -1288,7 +1288,7 @@ mod tests {
     /// Seul Hubio garde une mémoire ; « ask » redemande chaque souvenir ;
     /// « Forget » efface pour de bon.
     #[test]
-    fn reglages_et_oubli() {
+    fn settings_and_forgetting() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         let t = user(
@@ -1346,7 +1346,7 @@ mod tests {
     /// Hubio corrige puis oublie ; tout se défait ; le texte n'entre jamais
     /// à l'audit ; « Forget » de l'utilisateur efface aussi les versions.
     #[test]
-    fn corriger_oublier_et_defaire() {
+    fn correct_forget_and_undo() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         let t = ask(&mut core, "remember where I study");
@@ -1454,7 +1454,7 @@ mod tests {
     /// Retirer l'étiquette d'une tâche ne blanchit pas ce qu'elle retient ;
     /// « Already remembered » ne trahit pas un souvenir privé.
     #[test]
-    fn ni_blanchiment_ni_oracle() {
+    fn neither_laundering_nor_oracle() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         let t = ask(&mut core, "a thread read my downloads");
@@ -1533,7 +1533,7 @@ mod tests {
     /// Les autres agents ne reçoivent aucun souvenir ; un passage pour le
     /// Home n'écrit rien.
     #[test]
-    fn seul_hubio_se_souvient() {
+    fn only_hubio_remembers() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         user(&mut core, "save_memory", json!({"text": "Is called Max"}));
@@ -1553,7 +1553,7 @@ mod tests {
 
     /// Une base illisible : la mémoire est indisponible, rien ne s'écrit.
     #[test]
-    fn base_indisponible() {
+    fn database_unavailable() {
         let dir = tempfile::tempdir().unwrap();
         let state = dir.path().join("state");
         std::fs::create_dir_all(state.join(DB_FILE)).unwrap();

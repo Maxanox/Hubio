@@ -1464,7 +1464,7 @@ mod tests {
     };
 
     #[test]
-    fn un_arrangement_valable() {
+    fn a_valid_arrangement() {
         assert!(check(&[block("today"), block("hubs")]).is_ok());
         assert!(check(&[block("today"), block("today")]).is_err());
         assert!(check(&[block("<script>")]).is_err());
@@ -1474,7 +1474,7 @@ mod tests {
     }
 
     #[test]
-    fn hubio_ne_touche_pas_aux_epingles() {
+    fn hubio_leaves_pinned_blocks_alone() {
         let mut before = default_blocks();
         before[3].pinned = true; // game, en 4e place
         // Le jeu monte : refusé, il est épinglé.
@@ -1507,7 +1507,7 @@ mod tests {
     }
 
     #[test]
-    fn hubio_respecte_les_reglages() {
+    fn hubio_respects_the_settings() {
         let before = default_blocks();
         let moved = asked(&[
             ("game", "M"),
@@ -1561,7 +1561,7 @@ mod tests {
     }
 
     #[test]
-    fn moments_de_la_journee() {
+    fn parts_of_the_day() {
         let t = |hour| LocalTime {
             year: 2026,
             month: 12,
@@ -1660,7 +1660,7 @@ mod tests {
     /// l'arrange ; l'utilisateur défait l'arrangement depuis le Home, Hubio
     /// défait le brief par changes_undo.
     #[test]
-    fn hubio_arrange_le_home_et_ecrit_le_brief() {
+    fn hubio_arranges_home_and_writes_the_brief() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         let t = user(
@@ -1716,7 +1716,7 @@ mod tests {
 
     /// Une épingle ne bouge jamais, même à la demande.
     #[test]
-    fn une_epingle_ne_bouge_pas() {
+    fn a_pinned_block_does_not_move() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         user(
@@ -1759,7 +1759,7 @@ mod tests {
     /// passage respecte les réglages ; « Don't do this again » met les blocs
     /// touchés hors de portée.
     #[test]
-    fn passages_de_hubio_sur_le_home() {
+    fn hubio_passes_over_home() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
         let now = crate::core::now_ms();

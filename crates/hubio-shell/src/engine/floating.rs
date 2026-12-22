@@ -447,7 +447,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rectangles_bornes_a_la_fenetre() {
+    fn rectangles_are_clamped_to_the_window() {
         let r = GlRect {
             x: -10,
             y: 5,

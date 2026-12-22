@@ -470,7 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn creer_modifier_supprimer() {
+    fn create_update_delete() {
         let dir = tempfile::tempdir().unwrap();
         let mut c = core(dir.path());
 
@@ -565,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn le_systeme_ne_se_modifie_pas() {
+    fn system_agents_cannot_be_modified() {
         let dir = tempfile::tempdir().unwrap();
         let mut c = core(dir.path());
         let s = ok(
@@ -592,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn brouillons_refuses() {
+    fn invalid_drafts_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let mut c = core(dir.path());
         let mut d = draft("Sans droits");

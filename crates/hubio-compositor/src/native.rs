@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn lit_les_apps_valides_et_ignore_le_reste() {
+    fn reads_valid_apps_and_ignores_the_rest() {
         let dir = std::env::temp_dir().join(format!("hubio-native-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -362,7 +362,7 @@ A = "b"
     }
 
     #[test]
-    fn la_commande_cache_les_sockets_de_hubio() {
+    fn the_command_hides_hubio_sockets() {
         let dir = std::env::temp_dir().join(format!("hubio-hidden-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let control = dir.join("ctl.sock");
@@ -439,15 +439,15 @@ A = "b"
         ] {
             assert!(!app.accepts(bad), "{bad}");
         }
-        let sans_forward = NativeApp {
+        let without_forward = NativeApp {
             forward: vec![],
             ..app.clone()
         };
-        assert!(sans_forward.check().is_err());
+        assert!(without_forward.check().is_err());
     }
 
     #[test]
-    fn ascendance_des_processus() {
+    fn process_ancestry() {
         let me = std::process::id();
         assert!(descends_from(me, me));
         assert!(descends_from(me, 1) || parent_pid(me).is_some());
@@ -462,7 +462,7 @@ A = "b"
     }
 
     #[test]
-    fn dossier_absent() {
+    fn missing_directory() {
         assert!(load_dir(Path::new("/nexiste/pas")).is_empty());
     }
 }

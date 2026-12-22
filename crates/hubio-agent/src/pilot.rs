@@ -402,7 +402,7 @@ mod tests {
     /// Le pilote reprend ce que le cœur rend ; une réponse absente (non
     /// fiable) reste vide ; pas de hub, pas de contexte.
     #[test]
-    fn conversation_du_hub() {
+    fn hub_conversation() {
         let mut sleep = |_| {};
         let mut p = pilot(
             Cœur(json!({"hub": "a", "exchanges": [

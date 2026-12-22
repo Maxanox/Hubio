@@ -194,7 +194,7 @@ mod tests {
     use super::cycle_stack;
 
     #[test]
-    fn alt_tab_fait_le_tour() {
+    fn alt_tab_cycles_through_windows() {
         // Du fond vers le premier plan : c est devant.
         let stack = ["a", "b", "c"];
         let once = cycle_stack(&stack);
@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn alt_tab_sans_effet_avec_zero_ou_une_fenetre() {
+    fn alt_tab_does_nothing_with_zero_or_one_window() {
         assert_eq!(cycle_stack::<&str>(&[]), Vec::<&str>::new());
         assert_eq!(cycle_stack(&["seul"]), ["seul"]);
     }
