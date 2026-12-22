@@ -194,14 +194,18 @@ la fiche, Échap ou un clic à côté la referme et la page revient). Elle dit :
 
 - d'où vient la page : le domaine (du shell) et la connexion https ;
 - ce que devient sa connexion : gardée tant que la page est gardée, gardée
-  jusqu'à l'archivage pour une page ouverte (avec le délai de Settings ›
-  Web pages), ou oubliée à la fermeture si « Stay signed in » est décoché ;
-- ce qu'elle ne voit pas : ni fichiers, ni docs, ni apps ; Hubio ne la lit
-  que si on lui demande ;
+  jusqu'à sa fermeture ou son archivage pour une page ouverte (avec le délai
+  de Settings › Web pages), ou oubliée à la fermeture et au redémarrage si
+  « Stay signed in » est décoché ; rien n'est dit tant que le cœur n'a pas
+  répondu ;
+- ce qu'elle ne voit pas : ni fichiers, ni docs, ni apps ; Hubio ne lit ce
+  qu'elle montre que si on lui demande (son titre et son adresse servent à
+  nommer et grouper les pages, W3) ;
 - l'adresse entière.
 
 Deux boutons : **Edit address** (referme la fiche et ouvre le champ
-d'adresse, l'ancien effet du clic) et **Keep this page** / **Stop keeping**,
+d'adresse, l'ancien effet du clic ; la page reste cachée tant que le champ
+a le clavier, Entrée ou Échap la ramènent) et **Keep this page** / **Stop keeping**,
 qui change sur place sans refermer la fiche. C'est `pulse.site.card`,
 rempli par l'onglet Web (`HubWeb.svelte`) ; la vue est `{ vue: "site" }`
 dans `pulse.svelte.ts`.

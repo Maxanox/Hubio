@@ -281,7 +281,14 @@
 			return void ouvrir(false);
 		}
 		if (pulse.centre.vue === 'rest') return session.ouvrirModal('search');
-		if (pulse.ouvert) return;
+		if (pulse.ouvert) {
+			// Opened by resting on the site: the click asks for its card.
+			if (parSurvol && pulse.site?.card && !pulse.siteCard) {
+				pulse.siteCard = true;
+				parSurvol = false;
+			}
+			return;
+		}
 		ouvrir(false);
 	}
 	function touche_(e: KeyboardEvent) {
@@ -302,6 +309,10 @@
 		annulerRegard();
 		minuteurs.forEach(clearTimeout);
 		if (pulse.ouvert) fermer();
+	});
+	// The page of the card went away (closed, archived): the card closes.
+	$effect(() => {
+		if (pulse.ouvert && pulse.siteCard && !pulse.site?.card) untrack(() => fermer(false));
 	});
 	// Changer de page (un raccourci, un lien d'ailleurs) ferme la vue.
 	$effect(() => {
@@ -531,28 +542,35 @@
 				<span><b>Not loaded yet</b><span class="discret">The site is known once the page shows.</span></span>
 			{/if}
 		</div>
-		<div class="it site-row">
-			<KeyRoundIcon class="size-3.5" color={ink.muted} data-n="pc-key-{suivant()}" />
-			{#if card.signIn === 'kept'}
-				<span><b>Kept page</b><span class="discret">Its sign-in stays until you close it.</span></span>
-			{:else if card.signIn === 'until_archived'}
-				<span><b>Open page</b><span class="discret">{card.archive ? `Its sign-in stays until the page is archived (${card.archive} unused).` : 'Its sign-in stays while the page is open.'}</span></span>
-			{:else}
-				<span><b>Open page</b><span class="discret">Its cookies are forgotten when you close it (Settings › Web pages).</span></span>
-			{/if}
-		</div>
+		{#if card.signIn !== 'unknown'}
+			<div class="it site-row">
+				<KeyRoundIcon class="size-3.5" color={ink.muted} data-n="pc-key-{suivant()}" />
+				{#if card.signIn === 'kept'}
+					<span><b>Kept page</b><span class="discret">Its sign-in stays until you close it.</span></span>
+				{:else if card.signIn === 'until_archived'}
+					<span><b>Open page</b><span class="discret">{card.archive ? `Its sign-in stays until you close it, or it is archived after ${card.archive} unused.` : 'Its sign-in stays until you close it.'}</span></span>
+				{:else}
+					<span><b>Open page</b><span class="discret">Its sign-in is forgotten when the page closes or Hubio restarts (Settings › Web pages).</span></span>
+				{/if}
+			</div>
+		{/if}
 		<div class="it site-row">
 			<ShieldIcon class="size-3.5" color={ink.muted} data-n="pc-shield-{suivant()}" />
-			<span><b>Cannot see Hubio</b><span class="discret">No files, no docs, no apps. Hubio reads it only when you ask about it.</span></span>
+			<span><b>Cannot see Hubio</b><span class="discret">No files, no docs, no apps. Hubio reads what it shows only when you ask; it uses its title and address to name and group pages.</span></span>
 		</div>
 		<div class="site-url" title={card.url}>{card.url}</div>
 		<div class="site-actions">
-			<button class="b" onclick={() => { fermer(); card.edit(); }}>
+			<!-- The page stays hidden: the keyboard stays with the address field
+			     (the field brings the page back on Enter or Escape). -->
+			<button class="b" onclick={() => { fermer(false); card.edit(); }}>
 				<PencilIcon class="size-3" color={ink.muted} data-n="pc-edit-{suivant()}" />Edit address
 			</button>
-			<button class="b" onclick={() => card.toggleKeep()}>
-				<PinIcon class="size-3" color={ink.muted} data-n="pc-pin-{suivant()}" />{card.kept ? 'Stop keeping' : 'Keep this page'}
-			</button>
+			{#if card.toggleKeep}
+				{@const toggle = card.toggleKeep}
+				<button class="b" onclick={() => toggle()}>
+					<PinIcon class="size-3" color={ink.muted} data-n="pc-pin-{suivant()}" />{card.kept ? 'Stop keeping' : 'Keep this page'}
+				</button>
+			{/if}
 		</div>
 	{/if}
 {/snippet}
@@ -681,7 +699,13 @@
 		style:height="{hauteur}px"
 		role="button"
 		tabindex="0"
-		aria-label={pulse.centre.vue === 'rest' ? 'Search or ask Hubio' : 'Pulse: what is happening now'}
+		aria-label={pulse.centre.vue === 'site'
+			? `About ${pulse.site?.site ?? 'this site'}`
+			: pulse.centre.vue === 'rest' && pulse.site
+				? `${pulse.site.site}: about this site`
+				: pulse.centre.vue === 'rest'
+					? 'Search or ask Hubio'
+					: 'Pulse: what is happening now'}
 		onclick={clic}
 		onkeydown={(e) => {
 			if ((e.key === 'Enter' || e.key === ' ') && e.target === pilule) {

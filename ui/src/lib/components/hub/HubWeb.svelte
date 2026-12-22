@@ -279,13 +279,21 @@
 					loading: p.loading,
 					onclick: () => openField(true),
 					card: {
-						url: p.url ?? '',
+						url: p.url || p.pending_url || '',
 						place: home ? 'Home' : hubName,
 						kept: !!currentRow?.record?.kept,
-						signIn: currentRow?.record?.kept ? 'kept' : prefs?.keep_signed_in === false ? 'forgotten' : 'until_archived',
+						signIn: !currentRow?.record
+							? 'unknown'
+							: currentRow.record.kept
+								? 'kept'
+								: !prefs
+									? 'unknown'
+									: prefs.keep_signed_in
+										? 'until_archived'
+										: 'forgotten',
 						archive: archiveAfter,
 						edit: () => openField(true),
-						toggleKeep
+						toggleKeep: currentRow?.record ? toggleKeep : undefined
 					}
 				}
 			: null;
@@ -502,8 +510,8 @@
 		}
 	}
 
-	// ---- Pages without a hub (W6) ------------------------------------------
-	/** The page whose "Move to a hub" list is open, and the hubs. */
+	// ---- Moving a page (W6): to another hub, or to Home from a hub ----------
+	/** The page whose "Move to" list is open, and where it can go. */
 	let moving = $state<string | null>(null);
 	let hubChoice = $state<{ id: string; name: string }[]>([]);
 	async function startMove(row: Row) {
@@ -547,7 +555,7 @@
 			// The view could not follow: the page goes back where it is shown.
 			await core.webPageMove(id, hubId).catch(() => {});
 			error = (err as Error).message;
-			refresh();
+			await Promise.all([refresh(), loadRecords()]);
 			return;
 		}
 		changes++;

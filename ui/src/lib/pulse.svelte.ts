@@ -26,13 +26,15 @@ export interface SiteCard {
   /** Where the page lives: a hub's name, or "Home". */
   place: string;
   kept: boolean;
-  /** What happens to its sign-in: kept, kept until archived, or forgotten
-   *  when the page closes. */
-  signIn: "kept" | "until_archived" | "forgotten";
-  /** "after 12 h", "after a day"… ("" when pages are never archived). */
+  /** What happens to its sign-in: kept, kept until closed or archived,
+   *  forgotten when the page closes or Hubio restarts; unknown until the
+   *  core has answered (the row is not shown). */
+  signIn: "kept" | "until_archived" | "forgotten" | "unknown";
+  /** "12 h", "a day"… ("" when pages are never archived). */
   archive: string;
   edit: () => void;
-  toggleKeep: () => Promise<void>;
+  /** Absent when the page has no record yet (nothing to keep). */
+  toggleKeep?: () => Promise<void>;
 }
 
 /** Ce que montre le centre. */
@@ -131,7 +133,7 @@ class Pulse {
    *  Calm, seulement les questions. */
   pile: PulseEntry[] = $derived.by(() => {
     const c = this.centre;
-    if (c.vue === "open") return [];
+    if (c.vue === "open" || c.vue === "site") return [];
     const montre = c.vue === "entry" ? c.entry.key : "";
     return this.live.filter(
       (e) => e.key !== montre && (!this.calme || e.class === "question"),
