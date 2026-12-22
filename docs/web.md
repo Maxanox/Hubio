@@ -207,7 +207,7 @@ Deux boutons : **Edit address** (referme la fiche et ouvre le champ
 d'adresse, l'ancien effet du clic ; la page reste cachée tant que le champ
 a le clavier, Entrée ou Échap la ramènent) et **Keep this page** / **Stop keeping**,
 qui change sur place sans refermer la fiche. C'est `pulse.site.card`,
-rempli par l'onglet Web (`HubWeb.svelte`) ; la vue est `{ vue: "site" }`
+rempli par l'onglet Web (`HubWeb.svelte`) ; la vue est `{ view: "site" }`
 dans `pulse.svelte.ts`.
 
 ## Le mode focus

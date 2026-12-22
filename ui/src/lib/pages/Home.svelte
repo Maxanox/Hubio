@@ -42,7 +42,7 @@
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import Toggle from '#lib/components/home/Toggle.svelte';
 	import Widget from '#lib/components/widget/Widget.svelte';
-	import { enBriques } from '#lib/components/widget/widget.js';
+	import { inBricks } from '#lib/components/widget/widget.js';
 	import { threadTitle } from '#lib/thread-list.js';
 
 	// Page de base : montée une fois par le layout et gardée en mémoire
@@ -54,30 +54,30 @@
 	const pending = $derived(session.pending);
 	const threads = $derived(session.threads);
 
-	let recents: RecentUse[] = $state([]);
+	let recentUses: RecentUse[] = $state([]);
 	let hubs: HubSummary[] = $state(memo.hubs);
 	let windows: WindowInfo[] = $state(memo.windows);
-	let jeux: Game[] = $state(memo.steam?.games ?? []);
-	let ouvert: number | null = $state(null);
-	let erreur = $state('');
-	let lancement = $state(false);
+	let games: Game[] = $state(memo.steam?.games ?? []);
+	let openThreadId: number | null = $state(null);
+	let error = $state('');
+	let launch = $state(false);
 
-	const salutation = $derived(
+	const greeting = $derived(
 		now.getHours() < 5 || now.getHours() >= 18 ? 'Good evening' : now.getHours() < 12 ? 'Good morning' : 'Hello'
 	);
 
 	// ---- L'arrangement : quels blocs, dans quel ordre, de quelle taille ----
 	// S : 3 colonnes sur 1 rang ; M : 6 sur 1 ; L : 6 sur 2 (sur les 9
 	// colonnes de gauche, la carte des threads tenant les 3 de droite).
-	const GENRES: Record<string, { nom: string; quoi: string; tailles: HomeBlockSize[] }> = {
-		today: { nom: 'Today', quoi: 'What waits for you, what moves forward', tailles: ['M', 'L'] },
-		pickup: { nom: 'Pick up', quoi: 'The hubs and apps you opened last', tailles: ['S', 'M'] },
-		recent: { nom: 'Recent apps and tools', quoi: 'Icons, one click away', tailles: ['S', 'M'] },
-		game: { nom: 'Game in progress', quoi: 'The game you played last, with Play', tailles: ['S', 'M'] },
-		hubs: { nom: 'Hubs', quoi: 'Your hubs and their threads done', tailles: ['S', 'M'] },
-		continue: { nom: 'Continue', quoi: 'The last app you opened, in big', tailles: ['S', 'M'] }
+	const KINDS: Record<string, { name: string; what: string; sizes: HomeBlockSize[] }> = {
+		today: { name: 'Today', what: 'What waits for you, what moves forward', sizes: ['M', 'L'] },
+		pickup: { name: 'Pick up', what: 'The hubs and apps you opened last', sizes: ['S', 'M'] },
+		recent: { name: 'Recent apps and tools', what: 'Icons, one click away', sizes: ['S', 'M'] },
+		game: { name: 'Game in progress', what: 'The game you played last, with Play', sizes: ['S', 'M'] },
+		hubs: { name: 'Hubs', what: 'Your hubs and their threads done', sizes: ['S', 'M'] },
+		continue: { name: 'Continue', what: 'The last app you opened, in big', sizes: ['S', 'M'] }
 	};
-	const DEFAUT: HomeBlock[] = [
+	const DEFAULT: HomeBlock[] = [
 		{ kind: 'today', size: 'L' },
 		{ kind: 'pickup', size: 'S' },
 		{ kind: 'recent', size: 'S' },
@@ -86,182 +86,182 @@
 		{ kind: 'continue', size: 'S' }
 	];
 	/** L'arrangement enregistré (null : celui par défaut). */
-	let enregistre: HomeBlock[] | null = $state(null);
+	let saved: HomeBlock[] | null = $state(null);
 	/** Tout ce que le cœur garde du Home : réglages, brief, dernier changement de Hubio. */
 	let home = $state<HomeLayout | null>(null);
 	/** Le menu « Arranged by Hubio » est ouvert. */
-	let reglages = $state(false);
-	function recevoir(h: HomeLayout) {
+	let settings = $state(false);
+	function receive(h: HomeLayout) {
 		home = h;
-		enregistre = h.blocks ?? null;
+		saved = h.blocks ?? null;
 	}
 	let edition = $state(false);
 	/** Les widgets des apps (blocs `widget:<app>`), que le cœur donne avec le Home. */
 	const widgets = $derived(home?.widgets ?? []);
 	/** Tous les genres : les fixes, puis un par widget d'app (toutes les tailles). */
-	const genres = $derived<Record<string, { nom: string; quoi: string; tailles: HomeBlockSize[] }>>({
-		...GENRES,
-		...Object.fromEntries(widgets.map((w) => [w.kind, { nom: w.name, quoi: w.app ? w.label : `Made by Hubio: ${w.request ?? w.name}`, tailles: ['S', 'M', 'L'] as HomeBlockSize[] }]))
+	const objectKinds = $derived<Record<string, { name: string; what: string; sizes: HomeBlockSize[] }>>({
+		...KINDS,
+		...Object.fromEntries(widgets.map((w) => [w.kind, { name: w.name, what: w.app ? w.label : `Made by Hubio: ${w.request ?? w.name}`, sizes: ['S', 'M', 'L'] as HomeBlockSize[] }]))
 	});
-	const widgetDe = (kind: string) => widgets.find((w) => w.kind === kind);
-	const blocs = $derived((enregistre ?? DEFAUT).filter((b) => genres[b.kind]));
-	const absents = $derived(Object.keys(genres).filter((k) => !blocs.some((b) => b.kind === k)));
+	const widgetOf = (kind: string) => widgets.find((w) => w.kind === kind);
+	const blocks = $derived((saved ?? DEFAULT).filter((b) => objectKinds[b.kind]));
+	const missing = $derived(Object.keys(objectKinds).filter((k) => !blocks.some((b) => b.kind === k)));
 
-	async function enregistrer(liste: HomeBlock[] | null) {
-		const avant = enregistre;
-		enregistre = liste;
+	async function save(list: HomeBlock[] | null) {
+		const before = saved;
+		saved = list;
 		try {
-			recevoir(await core.setHomeLayout(liste));
+			receive(await core.setHomeLayout(list));
 		} catch (e) {
-			enregistre = avant;
-			erreur = (e as Error).message;
+			saved = before;
+			error = (e as Error).message;
 		}
 	}
-	const copie = () => blocs.map((b) => ({ ...b }));
-	function deplacer(i: number, sens: -1 | 1) {
-		const l = copie();
-		[l[i], l[i + sens]] = [l[i + sens], l[i]];
-		enregistrer(l);
+	const copy = () => blocks.map((b) => ({ ...b }));
+	function move(i: number, direction: -1 | 1) {
+		const l = copy();
+		[l[i], l[i + direction]] = [l[i + direction], l[i]];
+		save(l);
 	}
-	function redimensionner(i: number, taille: HomeBlockSize) {
-		const l = copie();
-		l[i].size = taille;
-		enregistrer(l);
+	function resize(i: number, size: HomeBlockSize) {
+		const l = copy();
+		l[i].size = size;
+		save(l);
 	}
-	function epingler(i: number) {
-		const l = copie();
+	function pin(i: number) {
+		const l = copy();
 		l[i].pinned = !l[i].pinned;
-		enregistrer(l);
+		save(l);
 	}
-	function masquer(i: number) {
-		const l = copie();
+	function hide(i: number) {
+		const l = copy();
 		l.splice(i, 1);
-		enregistrer(l);
+		save(l);
 	}
-	function ajouter(kind: string) {
-		enregistrer([...copie(), { kind, size: genres[kind].tailles[0] }]);
+	function add(kind: string) {
+		save([...copy(), { kind, size: objectKinds[kind].sizes[0] }]);
 	}
-	function reinitialiser() {
-		enregistrer(null);
+	function reset() {
+		save(null);
 	}
 
 	// ---- Les outils du système (pages de l'OS) ----
-	const OUTILS: Record<string, { nom: string; route: '/settings' | '/agents/manage' | '/components'; icone: typeof SettingsIcon }> = {
-		settings: { nom: 'Settings', route: '/settings', icone: SettingsIcon },
-		agents: { nom: 'Agents', route: '/agents/manage', icone: BotIcon },
-		components: { nom: 'Components', route: '/components', icone: BlocksIcon }
+	const TOOLS: Record<string, { name: string; route: '/settings' | '/agents/manage' | '/components'; icon: typeof SettingsIcon }> = {
+		settings: { name: 'Settings', route: '/settings', icon: SettingsIcon },
+		agents: { name: 'Agents', route: '/agents/manage', icon: BotIcon },
+		components: { name: 'Components', route: '/components', icon: BlocksIcon }
 	};
 
-	const nomApp = (id: string) =>
+	const appLabel = (id: string) =>
 		memo.apps.find((a) => a.id === id)?.name ?? memo.natives.find((a) => a.id === id)?.name ?? id;
-	const hubDe = (id?: string) => hubs.find((h) => h.id === id);
-	const ouverte = (u: RecentUse) =>
+	const hubOf = (id?: string) => hubs.find((h) => h.id === id);
+	const isOpen = (u: RecentUse) =>
 		windows.some((w) => !w.home && (u.kind === 'native' ? w.guest && w.app_id === u.id : !w.guest && w.app_id === u.id));
 
 	/** Ce qui existe encore (une app désinstallée ne revient pas). */
-	const connus = $derived(
-		recents.filter((u) =>
+	const known = $derived(
+		recentUses.filter((u) =>
 			u.kind === 'hub'
-				? !!hubDe(u.id)
+				? !!hubOf(u.id)
 				: u.kind === 'tool'
-					? !!OUTILS[u.id]
+					? !!TOOLS[u.id]
 					: u.kind === 'app'
 						? memo.apps.some((a) => a.id === u.id)
 						: memo.natives.some((a) => a.id === u.id)
 		)
 	);
 	/** « Pick up » : les derniers hubs et apps ouverts. */
-	const reprendre = $derived(connus.filter((u) => u.kind !== 'tool').slice(0, 4));
+	const continueList = $derived(known.filter((u) => u.kind !== 'tool').slice(0, 4));
 	/** Apps et outils récents, en icônes. */
-	const icones = $derived(connus.filter((u) => u.kind !== 'hub').slice(0, 8));
+	const icons = $derived(known.filter((u) => u.kind !== 'hub').slice(0, 8));
 
 	/** La dernière app ouverte (pas un outil). */
-	const derniere = $derived(icones.find((u) => u.kind !== 'tool'));
+	const last = $derived(icons.find((u) => u.kind !== 'tool'));
 
 	/** Le jeu en cours : le dernier lancé dans Steam. */
-	const jeu = $derived(jeux.filter((g) => g.last_played > 0).sort((a, b) => b.last_played - a.last_played)[0]);
+	const lastGame = $derived(games.filter((g) => g.last_played > 0).sort((a, b) => b.last_played - a.last_played)[0]);
 
 	/** Les hubs, du dernier ouvert au plus ancien. */
-	const hubsTries = $derived.by(() => {
-		const rang = (h: HubSummary) => {
-			const u = recents.find((r) => r.kind === 'hub' && r.id === h.id);
+	const sortedHubs = $derived.by(() => {
+		const rank = (h: HubSummary) => {
+			const u = recentUses.find((r) => r.kind === 'hub' && r.id === h.id);
 			return u ? u.at_ms : h.updated_ms;
 		};
-		return [...hubs].sort((a, b) => rang(b) - rang(a)).slice(0, 4);
+		return [...hubs].sort((a, b) => rank(b) - rank(a)).slice(0, 4);
 	});
 
 	// ---- La vue d'ensemble : ce qui attend, ce qui avance ----
-	const attendent = $derived(threads.filter((t) => t.state === 'suspended' && t.suspended !== 'paused'));
-	const avancent = $derived(threads.filter((t) => t.state === 'running').slice(0, 4));
-	const finis = $derived(threads.filter((t) => t.state === 'done').length);
-	const titre = $derived(
-		attendent.length === 1
+	const waitingTasks = $derived(threads.filter((t) => t.state === 'suspended' && t.suspended !== 'paused'));
+	const progressing = $derived(threads.filter((t) => t.state === 'running').slice(0, 4));
+	const finished = $derived(threads.filter((t) => t.state === 'done').length);
+	const title = $derived(
+		waitingTasks.length === 1
 			? 'One thread is waiting for you.'
-			: attendent.length > 1
-				? `${attendent.length} threads are waiting for you.`
-				: avancent.length > 0
+			: waitingTasks.length > 1
+				? `${waitingTasks.length} threads are waiting for you.`
+				: progressing.length > 0
 					? 'Your agents are on it.'
 					: 'All quiet.'
 	);
-	const sousTitre = $derived(
-		attendent.length > 0
-			? avancent.length > 0
+	const subtitle = $derived(
+		waitingTasks.length > 0
+			? progressing.length > 0
 				? 'Everything else is on track.'
 				: 'Nothing else is running.'
-			: avancent.length > 0
-				? `${avancent.length} ${avancent.length === 1 ? 'thread' : 'threads'} working.`
+			: progressing.length > 0
+				? `${progressing.length} ${progressing.length === 1 ? 'thread' : 'threads'} working.`
 				: 'Ask Hubio for something to get started.'
 	);
-	function avancement(t: Task): [number, number] | null {
+	function headway(t: Task): [number, number] | null {
 		const items = t.todo;
 		if (!items || items.length === 0) return null;
 		return [items.filter((i) => i.status === 'done').length, items.length];
 	}
 
 	// ---- Le brief de Hubio, et ce qu'il fait du Home ----
-	const reglage = $derived(home?.settings);
+	const setting = $derived(home?.settings);
 	/** Le brief s'affiche tant que Hubio a le droit de l'écrire. */
-	const brief = $derived(home?.brief && (home.brief.asked || (reglage?.arrange && reglage.brief)) ? home.brief : undefined);
+	const brief = $derived(home?.brief && (home.brief.asked || (setting?.arrange && setting.brief)) ? home.brief : undefined);
 	const MOMENTS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
-	const nomBrief = $derived(brief ? `${MOMENTS[brief.moment] ?? 'Your'} brief` : 'Today');
+	const briefName = $derived(brief ? `${MOMENTS[brief.moment] ?? 'Your'} brief` : 'Today');
 	/** Le thread dont parle un point, au dernier état connu. */
-	const threadDe = (p: HomeBriefPoint) =>
+	const threadOf = (p: HomeBriefPoint) =>
 		p.thread === undefined ? undefined : threads.find((t) => (t.follows ?? t.id) === p.thread);
-	const enAttente = (t?: Task) => !!t && (session.attendent.has(t.id) || (t.state === 'suspended' && t.suspended !== 'paused'));
+	const isWaiting = (t?: Task) => !!t && (session.waitingTasks.has(t.id) || (t.state === 'suspended' && t.suspended !== 'paused'));
 	/** Un point attend l'utilisateur : d'après l'état en direct de son thread s'il en a un. */
-	const attendPoint = (p: HomeBriefPoint) => {
-		const t = threadDe(p);
-		return t ? enAttente(t) : !!p.waiting && p.thread === undefined;
+	const waitingPoint = (p: HomeBriefPoint) => {
+		const t = threadOf(p);
+		return t ? isWaiting(t) : !!p.waiting && p.thread === undefined;
 	};
-	const briefAttend = $derived(brief?.points.some(attendPoint) ?? false);
+	const briefWaiting = $derived(brief?.points.some(waitingPoint) ?? false);
 	/** Hubio passe sur le Home en ce moment. */
 	const arrange = $derived(!!home?.last_run && !['done', 'failed', 'cancelled'].includes(home.last_run.state));
-	const heure = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-	const NOMS = $derived(Object.fromEntries(Object.entries(genres).map(([k, g]) => [k, g.nom])));
+	const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+	const NAMES = $derived(Object.fromEntries(Object.entries(objectKinds).map(([k, g]) => [k, g.name])));
 
-	async function repondre(action: HomeAction) {
+	async function reply(action: HomeAction) {
 		try {
-			recevoir(await core.homeRespond(action));
+			receive(await core.homeRespond(action));
 		} catch (e) {
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		}
 	}
-	async function regler(r: Partial<HomeSettings> & { clear_hands_off?: boolean }) {
+	async function adjust(r: Partial<HomeSettings> & { clear_hands_off?: boolean }) {
 		try {
-			recevoir(await core.setHomeSettings(r));
+			receive(await core.setHomeSettings(r));
 		} catch (e) {
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		}
 	}
-	function revoirBrief() {
-		const p = brief?.points.find(attendPoint);
-		const t = p ? threadDe(p) : undefined;
-		if (t) ouvert = t.id;
-		else revoir();
+	function reviewBrief() {
+		const p = brief?.points.find(waitingPoint);
+		const t = p ? threadOf(p) : undefined;
+		if (t) openThreadId = t.id;
+		else review();
 	}
 
 	// ---- Temps ----
-	function ilYa(ms: number): string {
+	function timeAgo(ms: number): string {
 		const s = Math.max(0, Math.round((now.getTime() - ms) / 1000));
 		if (s < 90) return 'just now';
 		const m = Math.round(s / 60);
@@ -271,77 +271,77 @@
 		const j = Math.round(h / 24);
 		return j === 1 ? 'yesterday' : `${j} days ago`;
 	}
-	const duree = (min: number) => (min < 60 ? `${min} min` : `${Math.round(min / 60)} h`);
+	const duration = (min: number) => (min < 60 ? `${min} min` : `${Math.round(min / 60)} h`);
 
 	// ---- Actions ----
-	function ouvrir(u: RecentUse) {
+	function open(u: RecentUse) {
 		if (u.kind === 'hub') return void goto(resolve('/hub') + '?id=' + encodeURIComponent(u.id));
 		if (u.kind === 'app') return void goto(resolve('/app') + '?id=' + encodeURIComponent(u.id));
-		if (u.kind === 'tool' && u.id === 'settings') return session.ouvrirReglages();
-		if (u.kind === 'tool') return void goto(resolve(OUTILS[u.id].route));
-		shell.launchNative(u.id).catch((e) => (erreur = (e as Error).message));
+		if (u.kind === 'tool' && u.id === 'settings') return session.openSettings();
+		if (u.kind === 'tool') return void goto(resolve(TOOLS[u.id].route));
+		shell.launchNative(u.id).catch((e) => (error = (e as Error).message));
 	}
-	async function jouer(g: Game) {
-		if (lancement) return;
-		lancement = true;
+	async function play(g: Game) {
+		if (launch) return;
+		launch = true;
 		try {
 			await shell.launchGame(g.id);
 		} catch (e) {
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		}
-		setTimeout(() => (lancement = false), 5000);
+		setTimeout(() => (launch = false), 5000);
 	}
-	async function resoudre(request: number, decision: Resolution) {
-		await session.resoudre(request, decision);
+	async function resolveRequest(request: number, decision: Resolution) {
+		await session.resolveRequest(request, decision);
 	}
-	function revoir() {
-		const t = attendent[0];
-		if (t) ouvert = t.id;
+	function review() {
+		const t = waitingTasks[0];
+		if (t) openThreadId = t.id;
 	}
 
 	// ---- Sondage (seulement à l'écran) ----
-	const vu: Record<string, string> = {};
-	function change(cle: string, valeur: unknown): boolean {
-		const json = JSON.stringify(valeur);
-		if (json === vu[cle]) return false;
-		vu[cle] = json;
+	const seen: Record<string, string> = {};
+	function change(key: string, value: unknown): boolean {
+		const json = JSON.stringify(value);
+		if (json === seen[key]) return false;
+		seen[key] = json;
 		return true;
 	}
-	async function sonder() {
+	async function poll() {
 		const [r, h, w, l] = await Promise.all([
-			core.recentUses(24).catch(() => recents),
+			core.recentUses(24).catch(() => recentUses),
 			hubsApi.list().catch(() => hubs),
 			shell.windows().catch(() => ({ available: false, windows })),
 			core.getHomeLayout().catch(() => null)
 		]);
 		// Hubio a pu arranger le Home ou réécrire le brief entre-temps.
-		if (l && !edition && change('home', l)) recevoir(l);
-		if (change('recents', r)) recents = r;
+		if (l && !edition && change('home', l)) receive(l);
+		if (change('recent', r)) recentUses = r;
 		if (change('hubs', h)) hubs = memo.hubs = h;
 		if (change('windows', w.windows)) windows = memo.windows = w.windows;
 	}
-	async function sonderJeux() {
+	async function pollGames() {
 		try {
 			const s = await shell.games();
 			memo.steam = s;
-			if (change('jeux', s.games)) jeux = s.games;
+			if (change('games', s.games)) games = s.games;
 		} catch {
 			// Hors du shell, ou Steam jamais lancé : pas de jeu en cours.
 		}
 	}
 	$effect(() => {
 		if (!active) return;
-		sonder();
-		sonderJeux();
-		const a = setInterval(sonder, 3000);
-		const b = setInterval(sonderJeux, 30000);
+		poll();
+		pollGames();
+		const a = setInterval(poll, 3000);
+		const b = setInterval(pollGames, 30000);
 		return () => {
 			clearInterval(a);
 			clearInterval(b);
 		};
 	});
 
-	const tacheOuverte = $derived(tasks.find((t) => t.id === ouvert));
+	const openTask = $derived(tasks.find((t) => t.id === openThreadId));
 	const art = (g: Game) =>
 		g.art.includes('header') ? shell.gameArt(g.id, 'header') : g.art.includes('hero') ? shell.gameArt(g.id, 'hero') : null;
 </script>
@@ -350,22 +350,22 @@
      l'arrangement (le sien, sinon celui par défaut). -->
 {#snippet today()}
 		{#if brief}
-			<header class="entete">
-				<h2 class="etiquette"><span class="marque"><SparklesIcon class="size-3" color={ink.accent} data-n={n()} /></span> {nomBrief}</h2>
-				<span class="par-hubio">Written by Hubio</span>
+			<header class="header">
+				<h2 class="etiquette"><span class="mark"><SparklesIcon class="size-3" color={ink.accent} data-n={n()} /></span> {briefName}</h2>
+				<span class="by-hubio">Written by Hubio</span>
 			</header>
-			<p class="titre">{brief.headline}{#if brief.subline}<br /><span class="sous">{brief.subline}</span>{/if}</p>
+			<p class="title">{brief.headline}{#if brief.subline}<br /><span class="sub">{brief.subline}</span>{/if}</p>
 			{#if brief.points.length > 0}
 				<ul class="points">
 					{#each brief.points as p, i (i)}
-						{@const t = threadDe(p)}
-						{@const a = t ? avancement(t) : null}
-						{@const attend = attendPoint(p)}
+						{@const t = threadOf(p)}
+						{@const a = t ? headway(t) : null}
+						{@const awaiting = waitingPoint(p)}
 						<li>
-							<button disabled={!t} onclick={() => t && (ouvert = t.id)}>
-								<span class={['puce', attend && 'attente']}></span>
-								<span class="texte">{p.text}</span>
-								{#if t && attend}<span class="nN attente">waiting for you</span>
+							<button disabled={!t} onclick={() => t && (openThreadId = t.id)}>
+								<span class={['bullet', awaiting && 'pending']}></span>
+								<span class="text">{p.text}</span>
+								{#if t && awaiting}<span class="nN pending">waiting for you</span>
 								{:else if t && t.state === 'done'}<span class="nN"><CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> done</span>
 								{:else if a}<span class="nN"><b>{a[0]}</b>/{a[1]} steps</span>{/if}
 							</button>
@@ -373,45 +373,45 @@
 					{/each}
 				</ul>
 			{/if}
-			<footer class="pied">
-				{#if briefAttend}<button class="hb-btn primary" onclick={revoirBrief}>Review</button>{/if}
-				<button class="hb-btn quiet" title="Put back the previous brief" onclick={() => repondre('undo_brief')}>
+			<footer class="foot">
+				{#if briefWaiting}<button class="hb-btn primary" onclick={reviewBrief}>Review</button>{/if}
+				<button class="hb-btn quiet" title="Put back the previous brief" onclick={() => reply('undo_brief')}>
 					<Undo2Icon class="size-3.5" color={ink.muted} data-n={n()} /> Undo
 				</button>
-				<span class="discret">Updated {heure(brief.updated_ms)}</span>
+				<span class="subtle">Updated {time(brief.updated_ms)}</span>
 			</footer>
 		{:else}
 			<h2 class="etiquette">Today</h2>
-			<p class="titre">{titre}<br /><span class="sous">{sousTitre}</span></p>
-			{#if attendent.length + avancent.length > 0}
+			<p class="title">{title}<br /><span class="sub">{subtitle}</span></p>
+			{#if waitingTasks.length + progressing.length > 0}
 				<ul class="points">
-					{#each attendent.slice(0, 2) as t (t.id)}
+					{#each waitingTasks.slice(0, 2) as t (t.id)}
 						<li>
-							<button onclick={() => (ouvert = t.id)}>
-								<span class="puce attente"></span>
-								<span class="texte">{threadTitle(t)}</span>
-								<span class="nN attente">waiting for you</span>
+							<button onclick={() => (openThreadId = t.id)}>
+								<span class="bullet pending"></span>
+								<span class="text">{threadTitle(t)}</span>
+								<span class="nN pending">waiting for you</span>
 							</button>
 						</li>
 					{/each}
-					{#each avancent as t (t.id)}
-						{@const a = avancement(t)}
+					{#each progressing as t (t.id)}
+						{@const a = headway(t)}
 						<li>
-							<button onclick={() => (ouvert = t.id)}>
-								<span class="puce"></span>
-								<span class="texte">{threadTitle(t)}</span>
+							<button onclick={() => (openThreadId = t.id)}>
+								<span class="bullet"></span>
+								<span class="text">{threadTitle(t)}</span>
 								{#if a}<span class="nN"><b>{a[0]}</b>/{a[1]} steps</span>{:else}<span class="nN">working</span>{/if}
 							</button>
 						</li>
 					{/each}
 				</ul>
 			{/if}
-			<footer class="pied">
-				{#if attendent.length > 0}
-					<button class="hb-btn primary" onclick={revoir}>Review</button>
+			<footer class="foot">
+				{#if waitingTasks.length > 0}
+					<button class="hb-btn primary" onclick={review}>Review</button>
 				{/if}
-				<span class="discret">
-					{#if finis > 0}<CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> {finis} done{/if}
+				<span class="subtle">
+					{#if finished > 0}<CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> {finished} done{/if}
 				</span>
 			</footer>
 		{/if}
@@ -419,21 +419,21 @@
 
 {#snippet pickup()}
 			<h2 class="etiquette">Pick up</h2>
-			{#if reprendre.length === 0}
-				<p class="vide">The hubs and apps you open will show up here.</p>
+			{#if continueList.length === 0}
+				<p class="empty">The hubs and apps you open will show up here.</p>
 			{:else}
-				<ul class="lignes">
-					{#each reprendre as u (u.kind + u.id)}
+				<ul class="rows">
+					{#each continueList as u (u.kind + u.id)}
 						<li>
-							<button onclick={() => ouvrir(u)}>
+							<button onclick={() => open(u)}>
 								{#if u.kind === 'hub'}
-									<HubIcon id={u.id} name={hubDe(u.id)?.name ?? u.id} size="sm" />
-									<span class="texte">{hubDe(u.id)?.name}</span>
+									<HubIcon id={u.id} name={hubOf(u.id)?.name ?? u.id} size="sm" />
+									<span class="text">{hubOf(u.id)?.name}</span>
 								{:else}
 									<AppIcon id={u.id} kind="app" size="xs" />
-									<span class="texte">{nomApp(u.id)}</span>
+									<span class="text">{appLabel(u.id)}</span>
 								{/if}
-								{#if ouverte(u)}<span class="vivant">open</span>{:else}<span class="quand">{ilYa(u.at_ms)}</span>{/if}
+								{#if isOpen(u)}<span class="live">open</span>{:else}<span class="when">{timeAgo(u.at_ms)}</span>{/if}
 							</button>
 						</li>
 					{/each}
@@ -442,26 +442,26 @@
 {/snippet}
 
 {#snippet recent()}
-			<header class="entete">
+			<header class="header">
 				<h2 class="etiquette">Recent apps and tools</h2>
-				<a class="tout" href={resolve('/apps')}>All <ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} /></a>
+				<a class="all" href={resolve('/apps')}>All <ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} /></a>
 			</header>
-			{#if icones.length === 0}
-				<p class="vide">Nothing opened yet.</p>
+			{#if icons.length === 0}
+				<p class="empty">Nothing opened yet.</p>
 			{:else}
-				<div class="tuiles">
-					{#each icones as u (u.kind + u.id)}
-						<button class="tuile" onclick={() => ouvrir(u)} title={u.kind === 'tool' ? OUTILS[u.id].nom : nomApp(u.id)}>
-							<span class="icone">
+				<div class="tiles">
+					{#each icons as u (u.kind + u.id)}
+						<button class="tile" onclick={() => open(u)} title={u.kind === 'tool' ? TOOLS[u.id].name : appLabel(u.id)}>
+							<span class="icon">
 								{#if u.kind === 'tool'}
-									{@const Icone = OUTILS[u.id].icone}
-									<span class="outil"><Icone class="size-5" color={ink.muted} data-n={n()} /></span>
+									{@const Icon = TOOLS[u.id].icon}
+									<span class="tool"><Icon class="size-5" color={ink.muted} data-n={n()} /></span>
 								{:else}
 									<AppIcon id={u.id} kind="app" size="lg" />
 								{/if}
-								{#if ouverte(u)}<i class="ouverte"></i>{/if}
+								{#if isOpen(u)}<i class="open"></i>{/if}
 							</span>
-							<span class="nom">{u.kind === 'tool' ? OUTILS[u.id].nom : nomApp(u.id)}</span>
+							<span class="name">{u.kind === 'tool' ? TOOLS[u.id].name : appLabel(u.id)}</span>
 						</button>
 					{/each}
 				</div>
@@ -469,47 +469,47 @@
 {/snippet}
 
 {#snippet game()}
-		{#if !jeu}
-				<header class="entete">
+		{#if !lastGame}
+				<header class="header">
 					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} /> Games</h2>
 				</header>
-				<p class="vide">The game you played last will be here, ready to resume.</p>
-				<footer class="pied"><a class="hb-btn" href={resolve('/games')}>Open Games</a></footer>
+				<p class="empty">The game you played last will be here, ready to resume.</p>
+				<footer class="foot"><a class="hb-btn" href={resolve('/games')}>Open Games</a></footer>
 		{:else}
-			{@const image = art(jeu)}
-				<header class="entete">
+			{@const image = art(lastGame)}
+				<header class="header">
 					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} /> Games</h2>
-					<span class="quand">{ilYa(jeu.last_played * 1000)}</span>
+					<span class="when">{timeAgo(lastGame.last_played * 1000)}</span>
 				</header>
-				<div class="affiche">
-					{#if image}<img src={image} alt="" />{:else}<span class="sans-image">{jeu.name}</span>{/if}
+				<div class="shown">
+					{#if image}<img src={image} alt="" />{:else}<span class="no-image">{lastGame.name}</span>{/if}
 				</div>
-				<p class="nom-jeu">{jeu.name}</p>
-				<p class="sous">{jeu.minutes > 0 ? `${duree(jeu.minutes)} played` : 'Not played yet'}</p>
-				<footer class="pied">
-					<button class="hb-btn primary" disabled={!jeu.installed || lancement} onclick={() => jouer(jeu)}>
+				<p class="game-name">{lastGame.name}</p>
+				<p class="sub">{lastGame.minutes > 0 ? `${duration(lastGame.minutes)} played` : 'Not played yet'}</p>
+				<footer class="foot">
+					<button class="hb-btn primary" disabled={!lastGame.installed || launch} onclick={() => play(lastGame)}>
 						<PlayIcon class="size-3.5" color={ink.onLight} data-n={n()} />
-						{lancement ? 'Starting…' : jeu.installed ? 'Play' : 'Installing'}
+						{launch ? 'Starting…' : lastGame.installed ? 'Play' : 'Installing'}
 					</button>
-					<a class="discret" href={resolve('/games')}>Library</a>
+					<a class="subtle" href={resolve('/games')}>Library</a>
 				</footer>
 		{/if}
 {/snippet}
 
-{#snippet hubsBloc()}
-			<header class="entete">
+{#snippet hubsBlock()}
+			<header class="header">
 				<h2 class="etiquette">Hubs</h2>
-				<a class="tout" href={resolve('/hubs')}>All <ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} /></a>
+				<a class="all" href={resolve('/hubs')}>All <ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} /></a>
 			</header>
-			{#if hubsTries.length === 0}
-				<p class="vide">No hubs yet.</p>
+			{#if sortedHubs.length === 0}
+				<p class="empty">No hubs yet.</p>
 			{:else}
-				<ul class="lignes">
-					{#each hubsTries as h (h.id)}
+				<ul class="rows">
+					{#each sortedHubs as h (h.id)}
 						<li>
 							<a href={resolve('/hub') + '?id=' + encodeURIComponent(h.id)}>
 								<HubIcon id={h.id} name={h.name} size="sm" />
-								<span class="texte">{h.name}</span>
+								<span class="text">{h.name}</span>
 								{#if h.tasks > 0}
 									<span class="nN" title="Threads done"><b>{h.tasks - h.live_tasks}</b>/{h.tasks}</span>
 								{/if}
@@ -520,61 +520,61 @@
 			{/if}
 {/snippet}
 
-{#snippet continuer()}
-		{#if !derniere}
-				<header class="entete"><h2 class="etiquette">Continue</h2></header>
-				<p class="vide">The last app you opened will be here.</p>
+{#snippet resumeWork()}
+		{#if !last}
+				<header class="header"><h2 class="etiquette">Continue</h2></header>
+				<p class="empty">The last app you opened will be here.</p>
 		{:else}
-			{@const u = derniere}
-				<header class="entete">
+			{@const u = last}
+				<header class="header">
 					<h2 class="etiquette">Continue</h2>
-					{#if ouverte(u)}<span class="vivant">open</span>{:else}<span class="quand">{ilYa(u.at_ms)}</span>{/if}
+					{#if isOpen(u)}<span class="live">open</span>{:else}<span class="when">{timeAgo(u.at_ms)}</span>{/if}
 				</header>
-				<div class="grande">
+				<div class="large">
 					<AppIcon id={u.id} kind="app" size="xl" />
 				</div>
-				<p class="nom-jeu">{nomApp(u.id)}</p>
-				<p class="sous">Opened {u.count} {u.count === 1 ? 'time' : 'times'}</p>
-				<footer class="pied">
-					<button class="hb-btn" onclick={() => ouvrir(u)}>
+				<p class="game-name">{appLabel(u.id)}</p>
+				<p class="sub">Opened {u.count} {u.count === 1 ? 'time' : 'times'}</p>
+				<footer class="foot">
+					<button class="hb-btn" onclick={() => open(u)}>
 						<ArrowRightIcon class="size-3.5" color={ink.text} data-n={n()} /> Resume
 					</button>
 				</footer>
 		{/if}
 {/snippet}
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && reglages && (reglages = false)} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && settings && (settings = false)} />
 
 <div class="home">
-	<header class="tete">
-		<h1>{salutation}</h1>
-		{#if erreur || session.erreur}<p class="erreur">{erreur || session.erreur}</p>{/if}
-		<span class="espace"></span>
+	<header class="head">
+		<h1>{greeting}</h1>
+		{#if error || session.error}<p class="error">{error || session.error}</p>{/if}
+		<span class="spacer"></span>
 		{#if edition}
-			<span class="aide">Move blocks with the arrows. Pinned blocks stay put when Hubio arranges.</span>
-			<button class="hb-btn quiet" onclick={reinitialiser}>
+			<span class="help">Move blocks with the arrows. Pinned blocks stay put when Hubio arranges.</span>
+			<button class="hb-btn quiet" onclick={reset}>
 				<RotateCcwIcon class="size-3.5" color={ink.muted} data-n={n()} /> Reset to default
 			</button>
 			<button class="hb-btn primary" onclick={() => (edition = false)}>Done</button>
 		{:else}
 			{#if home?.change}
 				{@const c = home.change}
-				<div class="annonce">
-					<span class="marque grande-marque"><SparklesIcon class="size-4" color={ink.accent} data-n={n()} /></span>
-					<span class="dit">
+				<div class="notice">
+					<span class="mark large-mark"><SparklesIcon class="size-4" color={ink.accent} data-n={n()} /></span>
+					<span class="said">
 						<span class="l1"><b>{c.summary.replace(/\.$/, '')}.</b>{#if c.reason}{' '}{c.reason.replace(/\.$/, '')}.{/if}</span>
 						<span class="l2">{[...c.details, ...(c.pinned_untouched > 0 ? [`${c.pinned_untouched} pinned ${c.pinned_untouched === 1 ? 'block' : 'blocks'} untouched`] : [])].join(' · ')}</span>
 					</span>
-					<button class="hb-btn" onclick={() => repondre('undo')}><Undo2Icon class="size-3.5" color={ink.text} data-n={n()} /> Undo</button>
-					<button class="hb-btn primary" onclick={() => repondre('keep')}>Keep</button>
+					<button class="hb-btn" onclick={() => reply('undo')}><Undo2Icon class="size-3.5" color={ink.text} data-n={n()} /> Undo</button>
+					<button class="hb-btn primary" onclick={() => reply('keep')}>Keep</button>
 					{#if !c.asked}
-						<button class="non" title="Undo, and Hubio won't touch these blocks on its own again" onclick={() => repondre('stop')}>Don't do this again</button>
+						<button class="no" title="Undo, and Hubio won't touch these blocks on its own again" onclick={() => reply('stop')}>Don't do this again</button>
 					{/if}
 				</div>
 			{/if}
-			<span class="ancre">
-				<button class={['par', reglage?.arrange && 'actif']} onclick={() => (reglages = !reglages)}>
-					{#if reglage?.arrange}
+			<span class="anchor">
+				<button class={['by', setting?.arrange && 'active']} onclick={() => (settings = !settings)}>
+					{#if setting?.arrange}
 						<SparklesIcon class="size-3.5" color={ink.accent} data-n={n()} />
 						{arrange ? 'Hubio is arranging…' : home?.arranged_by === 'hubio' ? 'Arranged by Hubio' : 'Hubio arranges'}
 					{:else}
@@ -582,40 +582,40 @@
 					{/if}
 					<ChevronDownIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				</button>
-				{#if reglages && reglage}
-					<button class="voile" aria-label="Close" onclick={() => (reglages = false)}></button>
+				{#if settings && setting}
+					<button class="scrim" aria-label="Close" onclick={() => (settings = false)}></button>
 					<div class="menu" role="dialog" aria-label="Let Hubio arrange my Home">
-						<div class="ligne tete-menu">
+						<div class="row menu-head">
 							<span class="x"><b>Let Hubio arrange my Home</b><small>It keeps what matters now near the top.</small></span>
-							<Toggle label="Let Hubio arrange my Home" on={reglage.arrange} onchange={(v) => regler({ arrange: v })} />
+							<Toggle label="Let Hubio arrange my Home" on={setting.arrange} onchange={(v) => adjust({ arrange: v })} />
 						</div>
-						<p class="groupe">Hubio may</p>
-						<div class="ligne"><span class="x">Move and resize blocks</span><Toggle label="Move and resize blocks" disabled={!reglage.arrange} on={reglage.move} onchange={(v) => regler({ move: v })} /></div>
-						<div class="ligne"><span class="x">Add and hide blocks</span><Toggle label="Add and hide blocks" disabled={!reglage.arrange} on={reglage.add_hide} onchange={(v) => regler({ add_hide: v })} /></div>
-						<div class="ligne"><span class="x">Write the brief</span><Toggle label="Write the brief" disabled={!reglage.arrange} on={reglage.brief} onchange={(v) => regler({ brief: v })} /></div>
+						<p class="group">Hubio may</p>
+						<div class="row"><span class="x">Move and resize blocks</span><Toggle label="Move and resize blocks" disabled={!setting.arrange} on={setting.move} onchange={(v) => adjust({ move: v })} /></div>
+						<div class="row"><span class="x">Add and hide blocks</span><Toggle label="Add and hide blocks" disabled={!setting.arrange} on={setting.add_hide} onchange={(v) => adjust({ add_hide: v })} /></div>
+						<div class="row"><span class="x">Write the brief</span><Toggle label="Write the brief" disabled={!setting.arrange} on={setting.brief} onchange={(v) => adjust({ brief: v })} /></div>
 						<p class="note"><PinIcon class="size-3.5" color={ink.accent} data-n={n()} /> Pinned blocks never move. Hubio's last change can always be undone.</p>
 						{#if home?.hands_off?.length}
-							<div class="ligne">
-								<span class="x">Left alone<small>{home.hands_off.map((k) => NOMS[k] ?? k).join(', ')}</small></span>
-								<button class="hb-btn quiet" onclick={() => regler({ clear_hands_off: true })}>Give back</button>
+							<div class="row">
+								<span class="x">Left alone<small>{home.hands_off.map((k) => NAMES[k] ?? k).join(', ')}</small></span>
+								<button class="hb-btn quiet" onclick={() => adjust({ clear_hands_off: true })}>Give back</button>
 							</div>
 						{/if}
-						<p class="groupe">How often</p>
-						<div class="ligne"><span class="x">When your day changes<small>Morning, afternoon, evening, and when a thread waits or finishes</small></span></div>
-						<div class="ligne eteinte"><span class="x">Use my habits<small>e.g. games on Friday evening</small></span><span class="bientot">Coming with memory</span></div>
-						<div class="pied-menu">
-							<button class="hb-btn" disabled={arrange || !reglage.arrange} onclick={() => repondre('refresh')}>
+						<p class="group">How often</p>
+						<div class="row"><span class="x">When your day changes<small>Morning, afternoon, evening, and when a thread waits or finishes</small></span></div>
+						<div class="row off"><span class="x">Use my habits<small>e.g. games on Friday evening</small></span><span class="soon">Coming with memory</span></div>
+						<div class="menu-foot">
+							<button class="hb-btn" disabled={arrange || !setting.arrange} onclick={() => reply('refresh')}>
 								<SparklesIcon class="size-3.5" color={ink.accent} data-n={n()} /> {arrange ? 'Arranging…' : 'Arrange now'}
 							</button>
-							{#if home?.schedule?.last_run_ms}<span class="discret">Last {heure(home.schedule.last_run_ms)}</span>{/if}
-							<button class="hb-btn quiet" onclick={() => ((reglages = false), (edition = true))}>
+							{#if home?.schedule?.last_run_ms}<span class="subtle">Last {time(home.schedule.last_run_ms)}</span>{/if}
+							<button class="hb-btn quiet" onclick={() => ((settings = false), (edition = true))}>
 								<LayoutGridIcon class="size-3.5" color={ink.muted} data-n={n()} /> Edit Home
 							</button>
 						</div>
 					</div>
 				{/if}
 			</span>
-			{#if !reglages}
+			{#if !settings}
 			<button class="hb-btn quiet" onclick={() => (edition = true)}>
 				<LayoutGridIcon class="size-3.5" color={ink.muted} data-n={n()} /> Edit Home
 			</button>
@@ -623,12 +623,12 @@
 		{/if}
 	</header>
 
-	<div class="grille">
-		<div class="blocs">
-			{#each blocs as b, i (b.kind)}
-				{@const w = widgetDe(b.kind)}
-				<section class={['bloc', w ? (enBriques(w.card) ? 'b-briques' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'epingle']}>
-					<div class="contenu" inert={edition}>
+	<div class="tile-grid">
+		<div class="blocks">
+			{#each blocks as b, i (b.kind)}
+				{@const w = widgetOf(b.kind)}
+				<section class={['block-item', w ? (inBricks(w.card) ? 'b-bricks' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'pinned']}>
+					<div class="content" inert={edition}>
 						{#if w}
 							<Widget
 								card={w.card}
@@ -636,8 +636,8 @@
 								size={b.size}
 								updated={w.updated_ms}
 								app={w.app}
-								ouvrable={!!w.app}
-								onchange={() => void sonder()}
+								openable={!!w.app}
+								onchange={() => void poll()}
 								onopen={(item) => {
 									// Un widget fait par Hubio n'a pas d'app à ouvrir.
 									if (w.app) goto(resolve('/app') + '?id=' + encodeURIComponent(w.app) + (item ? '&item=' + encodeURIComponent(item) : ''));
@@ -647,31 +647,31 @@
 						{:else if b.kind === 'pickup'}{@render pickup()}
 						{:else if b.kind === 'recent'}{@render recent()}
 						{:else if b.kind === 'game'}{@render game()}
-						{:else if b.kind === 'hubs'}{@render hubsBloc()}
-						{:else if b.kind === 'continue'}{@render continuer()}{/if}
+						{:else if b.kind === 'hubs'}{@render hubsBlock()}
+						{:else if b.kind === 'continue'}{@render resumeWork()}{/if}
 					</div>
 					{#if edition}
-						<div class="outils">
-							<button class="outil-btn" title="Move earlier" disabled={i === 0} onclick={() => deplacer(i, -1)}>
+						<div class="tools">
+							<button class="tool-btn" title="Move earlier" disabled={i === 0} onclick={() => move(i, -1)}>
 								<ArrowLeftIcon class="size-3.5" color={ink.muted} data-n={n()} />
 							</button>
-							<button class="outil-btn" title="Move later" disabled={i === blocs.length - 1} onclick={() => deplacer(i, 1)}>
+							<button class="tool-btn" title="Move later" disabled={i === blocks.length - 1} onclick={() => move(i, 1)}>
 								<ArrowRightIcon class="size-3.5" color={ink.muted} data-n={n()} />
 							</button>
-							<span class="tailles">
-								{#each genres[b.kind].tailles as t (t)}
-									<button class={[t === b.size && 'choisie']} onclick={() => redimensionner(i, t)}>{t}</button>
+							<span class="sizes">
+								{#each objectKinds[b.kind].sizes as t (t)}
+									<button class={[t === b.size && 'chosen']} onclick={() => resize(i, t)}>{t}</button>
 								{/each}
 							</span>
-							<button class={['outil-btn', b.pinned && 'actif']} title={b.pinned ? 'Unpin' : 'Pin: Hubio will not move it'} onclick={() => epingler(i)}>
+							<button class={['tool-btn', b.pinned && 'active']} title={b.pinned ? 'Unpin' : 'Pin: Hubio will not move it'} onclick={() => pin(i)}>
 								<PinIcon class="size-3.5" color={b.pinned ? ink.accent : ink.muted} data-n={n()} />
 							</button>
-							<button class="outil-btn" title="Hide" onclick={() => masquer(i)}>
+							<button class="tool-btn" title="Hide" onclick={() => hide(i)}>
 								<EyeOffIcon class="size-3.5" color={ink.muted} data-n={n()} />
 							</button>
 						</div>
 					{:else if b.pinned}
-						<span class="punaise" title="Pinned"><PinIcon class="size-3" color={ink.faint} data-n={n()} /></span>
+						<span class="pushpin" title="Pinned"><PinIcon class="size-3" color={ink.faint} data-n={n()} /></span>
 					{/if}
 				</section>
 			{/each}
@@ -679,20 +679,20 @@
 
 		<div class="threads">
 			{#if edition}
-				<section class="catalogue">
+				<section class="catalog">
 					<h2>Add a block</h2>
-					{#if absents.length === 0}<p class="vide">Every block is on Home.</p>{/if}
+					{#if missing.length === 0}<p class="empty">Every block is on Home.</p>{/if}
 					<ul>
-						{#each absents as k (k)}
+						{#each missing as k (k)}
 							<li>
-								<span class="texte">{genres[k].nom}<span class="sous">{genres[k].quoi}</span></span>
-								<button class="outil-btn" title="Add" onclick={() => ajouter(k)}>
+								<span class="text">{objectKinds[k].name}<span class="sub">{objectKinds[k].what}</span></span>
+								<button class="tool-btn" title="Add" onclick={() => add(k)}>
 									<PlusIcon class="size-3.5" color={ink.text} data-n={n()} />
 								</button>
 							</li>
 						{/each}
-						<li class="verrou">
-							<span class="texte">Threads<span class="sous">Always on Home, on the right</span></span>
+						<li class="lock">
+							<span class="text">Threads<span class="sub">Always on Home, on the right</span></span>
 							<LockIcon class="size-3.5" color={ink.faint} data-n={n()} />
 						</li>
 					</ul>
@@ -701,23 +701,23 @@
 			<ThreadsCard
 				{threads}
 				{pending}
-				hubName={(id) => hubDe(id)?.name}
-				onopen={(id) => (ouvert = id)}
-				onresolve={resoudre}
-				onall={() => session.ouvrirThread()}
+				hubName={(id) => hubOf(id)?.name}
+				onopen={(id) => (openThreadId = id)}
+				onresolve={resolveRequest}
+				onall={() => session.openThread()}
 			/>
 			{/if}
 		</div>
 	</div>
 </div>
 
-{#if tacheOuverte}
+{#if openTask}
 	<ThreadDetail
-		task={tacheOuverte}
+		task={openTask}
 		{pending}
-		agentName={session.nom}
-		onclose={() => (ouvert = null)}
-		onchange={() => session.rafraichir()}
+		agentName={session.name}
+		onclose={() => (openThreadId = null)}
+		onchange={() => session.refresh()}
 	/>
 {/if}
 
@@ -733,7 +733,7 @@
 		background-color: var(--hb-bg);
 		background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
 	}
-	.tete {
+	.head {
 		display: flex;
 		align-items: baseline;
 		gap: 1rem;
@@ -746,7 +746,7 @@
 		font-weight: 600;
 		letter-spacing: -0.02em;
 	}
-	.erreur {
+	.error {
 		margin: 0;
 		font-size: var(--hb-text-sm);
 		color: var(--hb-danger);
@@ -755,14 +755,14 @@
 	/* Douze colonnes : les blocs sur les neuf premières (dans l'ordre de
 	   l'arrangement, sans trou : dense), la carte des threads sur les trois
 	   dernières, aussi haute que les blocs. */
-	.grille {
+	.tile-grid {
 		display: grid;
 		grid-template-columns: repeat(12, minmax(0, 1fr));
 		gap: 0.9rem;
 		max-width: 96rem;
 		margin: 0 auto;
 	}
-	.blocs {
+	.blocks {
 		grid-column: 1 / span 9;
 		display: grid;
 		grid-template-columns: repeat(9, minmax(0, 1fr));
@@ -790,7 +790,7 @@
 		inset: 0;
 	}
 
-	.bloc {
+	.block-item {
 		position: relative;
 		display: flex;
 		min-width: 0;
@@ -798,7 +798,7 @@
 		border-radius: 1rem;
 		background: var(--hb-panel);
 	}
-	.contenu {
+	.content {
 		display: flex;
 		flex-direction: column;
 		gap: 0.6rem;
@@ -808,11 +808,11 @@
 		overflow: hidden;
 	}
 	/* Un widget en briques prend tout le bloc : son fond va jusqu'au bord. */
-	.b-briques .contenu {
+	.b-bricks .content {
 		padding: 0;
 		border-radius: inherit;
 	}
-	.b-today .contenu {
+	.b-today .content {
 		gap: 1rem;
 	}
 	.b-today {
@@ -821,11 +821,11 @@
 	}
 
 	/* Ce que Hubio fait du Home */
-	.tete {
+	.head {
 		align-items: center;
 		min-height: 2.75rem;
 	}
-	.marque {
+	.mark {
 		display: inline-grid;
 		place-items: center;
 		width: 1.35rem;
@@ -833,17 +833,17 @@
 		border-radius: 0.45rem;
 		background: var(--hb-accent-soft);
 	}
-	.grande-marque {
+	.large-mark {
 		flex: none;
 		width: 2rem;
 		height: 2rem;
 		border-radius: 0.6rem;
 	}
-	.par-hubio {
+	.by-hubio {
 		font-size: var(--hb-text-sm);
 		color: var(--hb-accent);
 	}
-	.annonce {
+	.notice {
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
@@ -854,40 +854,40 @@
 		border-radius: 0.9rem;
 		background: rgb(142 150 255 / 0.08);
 	}
-	.annonce .dit {
+	.notice .said {
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
 		margin-right: 0.4rem;
 		line-height: 1.35;
 	}
-	.annonce .l1 {
+	.notice .l1 {
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-2);
 	}
-	.annonce .l1 b {
+	.notice .l1 b {
 		font-weight: 600;
 		color: var(--hb-text);
 	}
-	.annonce .l2 {
+	.notice .l2 {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.annonce .non {
+	.notice .no {
 		padding: 0 0.2rem 0 0.8rem;
 		border-left: 1px solid var(--hb-line-strong);
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-2);
 		white-space: nowrap;
 	}
-	.ancre {
+	.anchor {
 		position: relative;
 		flex: none;
 	}
-	.par {
+	.by {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
@@ -898,11 +898,11 @@
 		color: var(--hb-text-2);
 		white-space: nowrap;
 	}
-	.par.actif {
+	.by.active {
 		background: var(--hb-accent-soft);
 		color: var(--hb-accent);
 	}
-	.voile {
+	.scrim {
 		position: fixed;
 		inset: 0;
 		z-index: 20;
@@ -923,7 +923,7 @@
 		background: var(--hb-menu);
 		box-shadow: 0 1.5rem 3.75rem rgb(0 0 0 / 0.55);
 	}
-	.menu .ligne {
+	.menu .row {
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
@@ -944,11 +944,11 @@
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.menu .tete-menu {
+	.menu .menu-head {
 		padding-bottom: 0.9rem;
 		border-bottom: 1px solid var(--hb-line);
 	}
-	.menu .groupe {
+	.menu .group {
 		margin: 0.9rem 0 0.2rem;
 		font-size: var(--hb-text-xs);
 		font-weight: 500;
@@ -965,10 +965,10 @@
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-2);
 	}
-	.menu .eteinte .x {
+	.menu .off .x {
 		color: var(--hb-text-3);
 	}
-	.bientot {
+	.soon {
 		padding: 0.2rem 0.55rem;
 		border: 1px dashed var(--hb-line-strong);
 		border-radius: 0.45rem;
@@ -976,7 +976,7 @@
 		color: var(--hb-text-2);
 		white-space: nowrap;
 	}
-	.pied-menu {
+	.menu-foot {
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
@@ -984,14 +984,14 @@
 		padding-top: 0.8rem;
 		border-top: 1px solid var(--hb-line);
 	}
-	.pied-menu .discret {
+	.menu-foot .subtle {
 		margin-left: 0;
 		white-space: nowrap;
 	}
-	.menu .ligne + .ligne {
+	.menu .row + .row {
 		margin-top: 0.35rem;
 	}
-	.pied-menu > :last-child {
+	.menu-foot > :last-child {
 		margin-left: auto;
 	}
 	.points button:disabled {
@@ -999,21 +999,21 @@
 	}
 
 	/* Modifier le Home */
-	.espace {
+	.spacer {
 		flex: 1;
 	}
-	.aide {
+	.help {
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-3);
 	}
-	.bloc.edition {
+	.block-item.edition {
 		border-style: dashed;
 		border-color: var(--hb-line-strong);
 	}
-	.bloc.edition .contenu {
+	.block-item.edition .content {
 		opacity: 0.45;
 	}
-	.outils {
+	.tools {
 		position: absolute;
 		top: 0.6rem;
 		right: 0.6rem;
@@ -1025,28 +1025,28 @@
 		border-radius: 0.6rem;
 		background: var(--hb-menu);
 	}
-	.outil-btn {
+	.tool-btn {
 		display: grid;
 		place-items: center;
 		width: 1.6rem;
 		height: 1.6rem;
 		border-radius: 0.4rem;
 	}
-	.outil-btn:hover:not(:disabled),
-	.outil-btn.actif {
+	.tool-btn:hover:not(:disabled),
+	.tool-btn.active {
 		background: var(--hb-surface-strong);
 	}
-	.outil-btn:disabled {
+	.tool-btn:disabled {
 		opacity: 0.35;
 	}
-	.tailles {
+	.sizes {
 		display: inline-flex;
 		margin: 0 0.15rem;
 		padding: 0.1rem;
 		border-radius: 0.45rem;
 		background: var(--hb-surface);
 	}
-	.tailles button {
+	.sizes button {
 		min-width: 1.5rem;
 		height: 1.4rem;
 		border-radius: 0.35rem;
@@ -1054,17 +1054,17 @@
 		font-weight: 500;
 		color: var(--hb-text-3);
 	}
-	.tailles button.choisie {
+	.sizes button.chosen {
 		background: var(--hb-surface-strong);
 		color: var(--hb-text);
 	}
-	.punaise {
+	.pushpin {
 		position: absolute;
 		top: 0.75rem;
 		right: 0.75rem;
 		display: grid;
 	}
-	.catalogue {
+	.catalog {
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
@@ -1074,38 +1074,38 @@
 		border-radius: 1rem;
 		background: var(--hb-panel);
 	}
-	.catalogue h2 {
+	.catalog h2 {
 		margin: 0;
 		font-size: var(--hb-text-md);
 		font-weight: 600;
 	}
-	.catalogue ul {
+	.catalog ul {
 		display: flex;
 		flex-direction: column;
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
-	.catalogue li {
+	.catalog li {
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
 		padding: 0.6rem 0;
 		border-top: 1px solid var(--hb-line);
 	}
-	.catalogue li .texte {
+	.catalog li .text {
 		display: flex;
 		flex-direction: column;
 		white-space: normal;
 	}
-	.catalogue .outil-btn {
+	.catalog .tool-btn {
 		background: var(--hb-surface-strong);
 	}
-	.catalogue .verrou {
+	.catalog .lock {
 		opacity: 0.7;
 	}
 
-	.entete {
+	.header {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -1119,38 +1119,38 @@
 		font-weight: 500;
 		color: var(--hb-text-2);
 	}
-	.entete .etiquette {
+	.header .etiquette {
 		flex: 1;
 	}
-	.tout {
+	.all {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.15rem;
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-3);
 	}
-	.tout:hover {
+	.all:hover {
 		color: var(--hb-text-2);
 	}
-	.vide,
-	.sous,
-	.quand,
-	.discret {
+	.empty,
+	.sub,
+	.when,
+	.subtle {
 		margin: 0;
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-3);
 	}
-	.discret {
+	.subtle {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
 		margin-left: auto;
 	}
-	.vivant {
+	.live {
 		font-size: var(--hb-text-sm);
 		color: var(--hb-ok);
 	}
-	.pied {
+	.foot {
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
@@ -1158,14 +1158,14 @@
 	}
 
 	/* Vue d'ensemble */
-	.titre {
+	.title {
 		margin: 0.25rem 0 0;
 		font-size: 1.65rem;
 		font-weight: 600;
 		line-height: 1.2;
 		letter-spacing: -0.02em;
 	}
-	.titre .sous {
+	.title .sub {
 		font-size: inherit;
 		color: var(--hb-text-2);
 	}
@@ -1187,18 +1187,18 @@
 		padding: 0.6rem 0;
 		text-align: left;
 	}
-	.puce {
+	.bullet {
 		flex: none;
 		width: 0.35rem;
 		height: 0.35rem;
 		border-radius: 50%;
 		background: var(--hb-text-3);
 	}
-	.puce.attente {
+	.bullet.pending {
 		background: var(--hb-warn);
 	}
 
-	.texte {
+	.text {
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
@@ -1219,12 +1219,12 @@
 		font-weight: 600;
 		color: var(--hb-text);
 	}
-	.nN.attente {
+	.nN.pending {
 		color: var(--hb-warn);
 	}
 
 	/* Lignes (Pick up, Hubs) */
-	.lignes {
+	.rows {
 		display: flex;
 		flex-direction: column;
 		gap: 0.15rem;
@@ -1232,8 +1232,8 @@
 		padding: 0;
 		list-style: none;
 	}
-	.lignes button,
-	.lignes a {
+	.rows button,
+	.rows a {
 		display: flex;
 		align-items: center;
 		gap: 0.7rem;
@@ -1244,18 +1244,18 @@
 		border-radius: 0.6rem;
 		text-align: left;
 	}
-	.lignes button:hover,
-	.lignes a:hover {
+	.rows button:hover,
+	.rows a:hover {
 		background: var(--hb-surface);
 	}
 
 	/* Tuiles d'apps */
-	.tuiles {
+	.tiles {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: 0.6rem 0.4rem;
 	}
-	.tuile {
+	.tile {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -1263,14 +1263,14 @@
 		padding: 0.4rem 0.2rem;
 		border-radius: 0.75rem;
 	}
-	.tuile:hover {
+	.tile:hover {
 		background: var(--hb-surface);
 	}
-	.icone {
+	.icon {
 		position: relative;
 		display: grid;
 	}
-	.outil {
+	.tool {
 		display: grid;
 		place-items: center;
 		width: 3rem;
@@ -1279,7 +1279,7 @@
 		border-radius: var(--hb-radius-md);
 		background: var(--hb-surface-strong);
 	}
-	.ouverte {
+	.open {
 		position: absolute;
 		top: -0.15rem;
 		right: -0.15rem;
@@ -1289,7 +1289,7 @@
 		background: var(--hb-ok);
 		box-shadow: 0 0 0 2px var(--hb-panel);
 	}
-	.tuile .nom {
+	.tile .name {
 		max-width: 100%;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1299,8 +1299,8 @@
 	}
 
 	/* Jeu en cours, dernière app */
-	.affiche,
-	.grande {
+	.shown,
+	.large {
 		display: grid;
 		place-items: center;
 		height: 7.5rem;
@@ -1308,18 +1308,18 @@
 		border-radius: 0.75rem;
 		background: var(--hb-surface);
 	}
-	.affiche img {
+	.shown img {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
 	}
-	.sans-image {
+	.no-image {
 		padding: 0 1rem;
 		font-weight: 600;
 		color: var(--hb-text-2);
 		text-align: center;
 	}
-	.nom-jeu {
+	.game-name {
 		margin: 0.2rem 0 -0.4rem;
 		font-weight: 600;
 		overflow: hidden;
@@ -1329,12 +1329,12 @@
 
 	/* Fenêtre étroite : une colonne. */
 	@media (max-width: 1000px) {
-		.grille,
-		.blocs {
+		.tile-grid,
+		.blocks {
 			grid-template-columns: minmax(0, 1fr);
 		}
-		.grille > *,
-		.blocs > * {
+		.tile-grid > *,
+		.blocks > * {
 			grid-column: 1 !important;
 			grid-row: auto !important;
 		}

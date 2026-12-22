@@ -11,57 +11,57 @@
 
 	let {
 		hubs,
-		attente,
+		pending,
 		oncreate
 	}: {
 		hubs: HubSummary[];
 		/** Les accords en attente, par hub. */
-		attente: Record<string, number>;
+		pending: Record<string, number>;
 		/** Crée un hub ; rend un message d'erreur, ou rien. */
 		oncreate: (name: string, description: string) => Promise<string | void>;
 	} = $props();
 
 	let creation = $state(false);
-	let nom = $state('');
+	let name = $state('');
 	let description = $state('');
-	let erreur = $state('');
-	let champ: HTMLInputElement | undefined = $state();
+	let error = $state('');
+	let field: HTMLInputElement | undefined = $state();
 
-	function ouvrir() {
+	function open() {
 		creation = true;
-		erreur = '';
-		setTimeout(() => champ?.focus(), 0);
+		error = '';
+		setTimeout(() => field?.focus(), 0);
 	}
 
-	async function creer(event: SubmitEvent) {
+	async function create(event: SubmitEvent) {
 		event.preventDefault();
-		if (!nom.trim()) return;
-		erreur = (await oncreate(nom.trim(), description.trim())) ?? '';
-		if (!erreur) {
+		if (!name.trim()) return;
+		error = (await oncreate(name.trim(), description.trim())) ?? '';
+		if (!error) {
 			creation = false;
-			nom = '';
+			name = '';
 			description = '';
 		}
 	}
 
-	const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+	const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
 </script>
 
 <section class="flex flex-col gap-3" aria-label="Your hubs">
-	<header class="entete">
+	<header class="header">
 		<h2 class="hb-label">Your hubs</h2>
-		<button class="hb-btn quiet" onclick={ouvrir}>
+		<button class="hb-btn quiet" onclick={open}>
 			<PlusIcon class="size-3.5" color={ink.muted} data-n={n()} /> New
 		</button>
 	</header>
 
 	{#if creation}
-		<form class="hb-card creation" onsubmit={creer}>
+		<form class="hb-card creation" onsubmit={create}>
 			<label class="hb-field">
 				<span class="hb-label">Hub name</span>
 				<input
-					bind:this={champ}
-					bind:value={nom}
+					bind:this={field}
+					bind:value={name}
 					class="hb-input"
 					placeholder="Trip to Lisbon"
 					maxlength="80"
@@ -78,42 +78,42 @@
 					autocomplete="off"
 				/>
 			</label>
-			{#if erreur}<p class="hb-error">{erreur}</p>{/if}
+			{#if error}<p class="hb-error">{error}</p>{/if}
 			<div class="flex gap-2">
-				<button type="submit" class="hb-btn primary" disabled={!nom.trim()}>Create the hub</button>
+				<button type="submit" class="hb-btn primary" disabled={!name.trim()}>Create the hub</button>
 				<button type="button" class="hb-btn quiet" onclick={() => (creation = false)}>Cancel</button>
 			</div>
 		</form>
 	{/if}
 
 	{#if hubs.length === 0 && !creation}
-		<p class="vide">
+		<p class="empty">
 			A hub gathers what serves one purpose: a trip, a project, a case. Its files, notes, apps
 			and agents live there together.
 		</p>
 	{/if}
 
 	{#if hubs.length > 0}
-		<div class="grille">
+		<div class="tile-grid">
 			{#each hubs as h (h.id)}
-				<a class="carte" href={resolve('/hub') + '?id=' + encodeURIComponent(h.id)}>
-					<span class="haut">
+				<a class="card" href={resolve('/hub') + '?id=' + encodeURIComponent(h.id)}>
+					<span class="top">
 						<HubIcon id={h.id} name={h.name} />
 						<span class="flex min-w-0 flex-1 flex-col">
-							<span class="nom">{h.name}</span>
+							<span class="name">{h.name}</span>
 							{#if h.description}<span class="description">{h.description}</span>{/if}
 						</span>
-						{#if attente[h.id]}
-							<span class="hb-chip warn accord"><span class="point"></span>{pluriel(attente[h.id], 'approval')}</span>
+						{#if pending[h.id]}
+							<span class="hb-chip warn approval"><span class="point"></span>{plural(pending[h.id], 'approval')}</span>
 						{/if}
 					</span>
 					<span class="meta">
-						{pluriel(h.members, 'resource')}
+						{plural(h.members, 'resource')}
 						<span class="sep">·</span>
 						{#if h.live_tasks > 0}
 							{h.live_tasks} running
 						{:else if h.tasks > 0}
-							{pluriel(h.tasks, 'task')}, nothing running
+							{plural(h.tasks, 'task')}, nothing running
 						{:else}
 							no tasks
 						{/if}
@@ -125,12 +125,12 @@
 </section>
 
 <style>
-	.entete {
+	.header {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 	}
-	.vide {
+	.empty {
 		font-size: var(--hb-text-sm);
 		line-height: 1.55;
 		color: var(--hb-text-3);
@@ -141,12 +141,12 @@
 		gap: 0.75rem;
 		padding: 1rem;
 	}
-	.grille {
+	.tile-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
 		gap: 0.75rem;
 	}
-	.carte {
+	.card {
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
@@ -161,22 +161,22 @@
 			border-color var(--hb-motion-1) var(--hb-ease-out),
 			transform var(--hb-move-1) var(--hb-ease-out);
 	}
-	.carte:active {
+	.card:active {
 		transform: scale(0.98);
 		transition-duration: 60ms;
 	}
-	.carte:hover,
-	.carte:focus-visible {
+	.card:hover,
+	.card:focus-visible {
 		background: var(--hb-surface-hover);
 		border-color: var(--hb-line-strong);
 		outline: none;
 	}
-	.haut {
+	.top {
 		display: flex;
 		align-items: flex-start;
 		gap: 0.75rem;
 	}
-	.nom {
+	.name {
 		font-size: var(--hb-text-md);
 		font-weight: 600;
 		letter-spacing: -0.01em;
@@ -193,7 +193,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.accord {
+	.approval {
 		gap: 0.35rem;
 	}
 	.point {

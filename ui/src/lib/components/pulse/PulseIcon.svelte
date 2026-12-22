@@ -13,7 +13,7 @@
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import { ink } from '#lib/palette.js';
 
-	const icones = {
+	const icons = {
 		hubio: SparklesIcon,
 		thread: SendIcon,
 		check: CheckIcon,
@@ -27,7 +27,7 @@
 	} as Record<string, typeof SparklesIcon>;
 
 	/** La couleur d'une teinte (rgb, pour le SVG) et son fond (jeton du thème). */
-	export const teintes: Record<string, [string, string]> = {
+	export const hues: Record<string, [string, string]> = {
 		accent: [ink.accent, 'var(--hb-accent-soft)'],
 		ok: [ink.ok, 'var(--hb-ok-soft)'],
 		warn: [ink.warn, 'var(--hb-warn-soft)'],
@@ -35,8 +35,8 @@
 		teal: [ink.accent, 'var(--hb-accent-soft)'],
 		'': [ink.muted, 'var(--hb-surface-strong)']
 	};
-	let numero = 0;
-	const suivant = () => numero++;
+	let number = 0;
+	const next = () => number++;
 </script>
 
 <script lang="ts">
@@ -46,17 +46,17 @@
 	// Une ligne mise à jour sur place peut changer d'icône (étape → fini) :
 	// le SVG est alors recréé avec sa couleur ({#key}), jamais recoloré
 	// (une couleur réactive ferait clignoter les SVG sous Servo).
-	const teinte = $derived(teintes[tone] ?? teintes['']);
-	const Icone = $derived(icones[icon] ?? SparklesIcon);
-	const cle = $derived(`${icon}|${tone}|${app ?? ''}`);
+	const hue = $derived(hues[tone] ?? hues['']);
+	const Icon = $derived(icons[icon] ?? SparklesIcon);
+	const key = $derived(`${icon}|${tone}|${app ?? ''}`);
 </script>
 
-{#key cle}
+{#key key}
 	{#if app}
 		<span class="av app"><AppIcon id={app} kind="app" size="xs" /></span>
 	{:else}
-		<span class="av" style:background={teinte[1]}>
-			<Icone class="size-3" color={teinte[0]} data-n={suivant()} />
+		<span class="av" style:background={hue[1]}>
+			<Icon class="size-3" color={hue[0]} data-n={next()} />
 		</span>
 	{/if}
 {/key}

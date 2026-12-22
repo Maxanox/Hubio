@@ -101,7 +101,7 @@ class Breadcrumb {
 
   /** Closes the menu; with `restore`, the hidden app comes back (we did not
    *  go anywhere else). Without it, returns the hidden app (to hand to a
-   *  modal through session.appTransmise, which brings it back on close). */
+   *  modal through session.handedApp, which brings it back on close). */
   close(restore = true): number | null {
     if (this.menu === null) return null;
     this.menu = null;

@@ -12,9 +12,9 @@
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 
 	let prefs = $state<PulsePrefs | null>(null);
-	let calme = $state<{ on: boolean; until_ms: number | null }>({ on: false, until_ms: null });
+	let isCalm = $state<{ on: boolean; until_ms: number | null }>({ on: false, until_ms: null });
 	let apps = $state<AppInfo[]>([]);
-	let erreur = $state('');
+	let error = $state('');
 
 	const CLASSES: Record<PulseClass, [string, string]> = {
 		question: ['Questions for you', 'A thread or an app waits for your answer. It stays until you answer.'],
@@ -22,74 +22,74 @@
 		message: ['Messages', 'What Hubio and the threads just did, a done thread, a status.'],
 		activity: ['In progress', 'Music, a timer, an install, an app at work.']
 	};
-	const CALMES = [
+	const CALM_SOURCES = [
 		[30, '30 minutes'],
 		[60, 'One hour'],
 		[120, 'Two hours'],
 		[0, 'Until I turn it off']
 	] as const;
 	const MESSAGES = [4, 6, 8, 10, 15];
-	const STATUTS = [3, 4, 6, 8];
+	const STATUSES = [3, 4, 6, 8];
 
-	async function lire() {
+	async function read() {
 		try {
 			const v = await core.pulseView();
 			prefs = v.prefs;
-			calme = v.calm;
+			isCalm = v.calm;
 		} catch (e) {
-			erreur = String(e).replace(/^Error: /, '');
+			error = String(e).replace(/^Error: /, '');
 		}
 	}
 
 	onMount(() => {
-		lire();
+		read();
 		core
 			.listApps()
 			.then((a) => (apps = a.filter((x) => x.pulse)))
 			.catch(() => {});
 	});
 
-	async function changer(p: Partial<PulsePrefs>) {
+	async function change(p: Partial<PulsePrefs>) {
 		if (!prefs) return;
-		erreur = '';
+		error = '';
 		try {
 			const r = await core.setPulseSettings({ prefs: { ...prefs, ...p } });
 			prefs = r.prefs;
-			pulse.lire();
+			pulse.read();
 		} catch (e) {
-			erreur = String(e).replace(/^Error: /, '');
+			error = String(e).replace(/^Error: /, '');
 		}
 	}
 
-	async function basculerCalme() {
-		erreur = '';
+	async function toggleCalm() {
+		error = '';
 		try {
-			await core.setPulseSettings({ calm: !calme.on });
+			await core.setPulseSettings({ calm: !isCalm.on });
 		} catch (e) {
-			erreur = String(e).replace(/^Error: /, '');
+			error = String(e).replace(/^Error: /, '');
 		}
-		await lire();
-		pulse.lire();
+		await read();
+		pulse.read();
 	}
 
-	function deplacer(i: number, de: number) {
+	function move(i: number, from: number) {
 		if (!prefs) return;
 		const o = [...prefs.order];
-		const j = i + de;
+		const j = i + from;
 		if (j < 0 || j >= o.length) return;
 		[o[i], o[j]] = [o[j], o[i]];
-		changer({ order: o });
+		change({ order: o });
 	}
 
-	function basculerApp(id: string) {
+	function toggleApp(id: string) {
 		if (!prefs) return;
 		const muted = prefs.muted.includes(id)
 			? prefs.muted.filter((m) => m !== id)
 			: [...prefs.muted, id];
-		changer({ muted });
+		change({ muted });
 	}
 
-	function heure(ms: number | null): string {
+	function time(ms: number | null): string {
 		if (!ms || ms >= 2 ** 53 - 1) return 'until you turn it off';
 		return 'until ' + new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 	}
@@ -100,32 +100,32 @@
 		<h2 class="hb-label">Calm</h2>
 		<button
 			type="button"
-			class={['tuile', calme.on && 'coche']}
-			aria-pressed={calme.on}
-			onclick={basculerCalme}
+			class={['tile', isCalm.on && 'checked']}
+			aria-pressed={isCalm.on}
+			onclick={toggleCalm}
 		>
 			<span class="min-w-0 flex-1">
-				<span class="tuile-titre">Calm now</span>
+				<span class="tile-title">Calm now</span>
 				<span class="hb-hint block">
-					{#if calme.on}
-						On {heure(calme.until_ms)}. Only questions for you still show.
+					{#if isCalm.on}
+						On {time(isCalm.until_ms)}. Only questions for you still show.
 					{:else}
 						Pulse stays still. Only questions for you still show.
 					{/if}
 				</span>
 			</span>
 			<span class="case">
-				{#if calme.on}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} data-n="calm" />{/if}
+				{#if isCalm.on}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} data-n="calm" />{/if}
 			</span>
 		</button>
-		<div class="choix">
+		<div class="choice">
 			<span class="hb-hint">Calm lasts</span>
-			{#each CALMES as [m, titre] (m)}
+			{#each CALM_SOURCES as [m, title] (m)}
 				<button
 					type="button"
-					class={['hb-chip', prefs.calm_minutes === m && 'pris']}
+					class={['hb-chip', prefs.calm_minutes === m && 'taken']}
 					aria-pressed={prefs.calm_minutes === m}
-					onclick={() => changer({ calm_minutes: m })}>{titre}</button
+					onclick={() => change({ calm_minutes: m })}>{title}</button
 				>
 			{/each}
 		</div>
@@ -134,33 +134,33 @@
 	<section class="flex flex-col gap-3">
 		<h2 class="hb-label">What comes first</h2>
 		<p class="hb-hint">When several things happen at once, the first one here takes the bar.</p>
-		<ol class="ordre">
+		<ol class="order">
 			{#each prefs.order as c, i (c)}
 				<li class="hb-row">
-					<span class="rang">{i + 1}</span>
+					<span class="rank">{i + 1}</span>
 					<span class="min-w-0 flex-1">
-						<span class="tuile-titre">{CLASSES[c][0]}</span>
+						<span class="tile-title">{CLASSES[c][0]}</span>
 						<span class="hb-hint block">{CLASSES[c][1]}</span>
 					</span>
 					<button
 						type="button"
-						class="hb-btn quiet fleche"
+						class="hb-btn quiet arrow"
 						disabled={i === 0}
 						title="Move up"
 						aria-label="Move {CLASSES[c][0]} up"
-						onclick={() => deplacer(i, -1)}
+						onclick={() => move(i, -1)}
 					>
-						<ArrowUpIcon class="size-3.5" color={ink.muted} data-n="haut-{c}" />
+						<ArrowUpIcon class="size-3.5" color={ink.muted} data-n="top-{c}" />
 					</button>
 					<button
 						type="button"
-						class="hb-btn quiet fleche"
+						class="hb-btn quiet arrow"
 						disabled={i === prefs.order.length - 1}
 						title="Move down"
 						aria-label="Move {CLASSES[c][0]} down"
-						onclick={() => deplacer(i, 1)}
+						onclick={() => move(i, 1)}
 					>
-						<ArrowDownIcon class="size-3.5" color={ink.muted} data-n="bas-{c}" />
+						<ArrowDownIcon class="size-3.5" color={ink.muted} data-n="bottom-{c}" />
 					</button>
 				</li>
 			{/each}
@@ -169,40 +169,40 @@
 
 	<section class="flex flex-col gap-3">
 		<h2 class="hb-label">How long things stay</h2>
-		<label class="duree">
+		<label class="duration">
 			<span class="min-w-0 flex-1">
-				<span class="tuile-titre">A message</span>
+				<span class="tile-title">A message</span>
 				<span class="hb-hint block">What Hubio or a thread just did.</span>
 			</span>
 			<select
 				class="hb-input"
 				value={prefs.message_secs}
-				onchange={(e) => changer({ message_secs: Number(e.currentTarget.value) })}
+				onchange={(e) => change({ message_secs: Number(e.currentTarget.value) })}
 			>
 				{#each MESSAGES as s (s)}<option value={s}>{s} seconds</option>{/each}
 			</select>
 		</label>
-		<label class="duree">
+		<label class="duration">
 			<span class="min-w-0 flex-1">
-				<span class="tuile-titre">A status</span>
+				<span class="tile-title">A status</span>
 				<span class="hb-hint block">Low battery, an install that finished.</span>
 			</span>
 			<select
 				class="hb-input"
 				value={prefs.status_secs}
-				onchange={(e) => changer({ status_secs: Number(e.currentTarget.value) })}
+				onchange={(e) => change({ status_secs: Number(e.currentTarget.value) })}
 			>
-				{#each STATUTS as s (s)}<option value={s}>{s} seconds</option>{/each}
+				{#each STATUSES as s (s)}<option value={s}>{s} seconds</option>{/each}
 			</select>
 		</label>
 		<button
 			type="button"
-			class={['tuile', prefs.messages && 'coche']}
+			class={['tile', prefs.messages && 'checked']}
 			aria-pressed={prefs.messages}
-			onclick={() => changer({ messages: !prefs!.messages })}
+			onclick={() => change({ messages: !prefs!.messages })}
 		>
 			<span class="min-w-0 flex-1">
-				<span class="tuile-titre">Show what Hubio and the threads did</span>
+				<span class="tile-title">Show what Hubio and the threads did</span>
 				<span class="hb-hint block">
 					Off: Pulse only shows questions, failures and what is in progress.
 				</span>
@@ -218,19 +218,19 @@
 		{#if apps.length}
 			<p class="hb-hint">Apps allowed to show their activity in Pulse. Untick one to silence it.</p>
 			{#each apps as a (a.id)}
-				{@const coche = !prefs.muted.includes(a.id)}
+				{@const checked = !prefs.muted.includes(a.id)}
 				<button
 					type="button"
-					class={['tuile', coche && 'coche']}
-					aria-pressed={coche}
-					onclick={() => basculerApp(a.id)}
+					class={['tile', checked && 'checked']}
+					aria-pressed={checked}
+					onclick={() => toggleApp(a.id)}
 				>
 					<span class="min-w-0 flex-1">
-						<span class="tuile-titre">{a.name}</span>
+						<span class="tile-title">{a.name}</span>
 						<span class="hb-hint block">{a.pulse}</span>
 					</span>
 					<span class="case">
-						{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} data-n="app-{a.id}" />{/if}
+						{#if checked}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} data-n="app-{a.id}" />{/if}
 					</span>
 				</button>
 			{/each}
@@ -239,10 +239,10 @@
 		{/if}
 	</section>
 {/if}
-{#if erreur}<p class="hb-hint erreur">{erreur}</p>{/if}
+{#if error}<p class="hb-hint error">{error}</p>{/if}
 
 <style>
-	.tuile {
+	.tile {
 		display: flex;
 		align-items: flex-start;
 		gap: 0.625rem;
@@ -257,14 +257,14 @@
 			background-color var(--hb-motion-1) var(--hb-ease-out),
 			border-color var(--hb-motion-1) var(--hb-ease-out);
 	}
-	.tuile:hover {
+	.tile:hover {
 		background: var(--hb-surface);
 	}
-	.tuile.coche {
+	.tile.checked {
 		background: var(--hb-surface-hover);
 		border-color: var(--hb-line-strong);
 	}
-	.tuile-titre {
+	.tile-title {
 		display: block;
 		font-weight: 500;
 		font-size: var(--hb-text-sm);
@@ -281,39 +281,39 @@
 		border-radius: 0.3rem;
 		border: 1px solid var(--hb-line-strong);
 	}
-	.coche .case {
+	.checked .case {
 		border-color: transparent;
 		background: var(--hb-text);
 	}
-	.choix {
+	.choice {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.375rem;
 	}
-	.choix .hb-chip {
+	.choice .hb-chip {
 		cursor: pointer;
 	}
-	.choix .pris {
+	.choice .taken {
 		background: var(--hb-surface-hover);
 		border-color: var(--hb-line-strong);
 		color: var(--hb-text);
 	}
 	/* Pas de numéros de liste : Servo affiche « 0. » partout. */
-	.ordre {
+	.order {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: flex;
 		flex-direction: column;
 	}
-	.ordre .hb-row {
+	.order .hb-row {
 		align-items: flex-start;
 		gap: 0.625rem;
 		border-top: 1px solid var(--hb-line);
 		padding: 0.5rem 0;
 	}
-	.rang {
+	.rank {
 		flex: none;
 		width: 1.25rem;
 		margin-top: 0.0625rem;
@@ -321,23 +321,23 @@
 		color: var(--hb-text-3);
 		font-variant-numeric: tabular-nums;
 	}
-	.fleche {
+	.arrow {
 		padding: 0.25rem;
 	}
-	.fleche:disabled {
+	.arrow:disabled {
 		opacity: 0.35;
 		cursor: default;
 	}
-	.duree {
+	.duration {
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
 	}
-	.duree select {
+	.duration select {
 		width: 9rem;
 		flex: none;
 	}
-	.erreur {
+	.error {
 		color: var(--hb-danger);
 	}
 </style>

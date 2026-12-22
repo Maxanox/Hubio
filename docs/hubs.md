@@ -361,7 +361,7 @@ demande à Hubio. Toucher une app ouvre `/app?id=<app>` : une barre fine
 
 Règle de Maxence : la barre flottante se centre dans **la boîte du
 contenu** (la colonne où l'on lit ou écrit), pas sur toute la largeur de
-l'écran. Une page du cadre marque cette boîte (`data-boite` : la grille des
+l'écran. Une page du cadre marque cette boîte (`data-box` : la grille des
 blocs, la colonne de lecture) ; une app la déclare
 (`hubio://system/content-box?x=&width=`, en pixels de sa vue), et le shell
 la rend à l'accueil dans `hubio://shell/windows` (`content`). Dans Docs, la

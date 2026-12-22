@@ -16,45 +16,45 @@
     background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
   }
   main { max-width: 30rem; padding: 2rem; }
-  .icone {
+  .icon {
     width: 3rem; height: 3rem; border-radius: var(--hb-radius-md);
     display: flex; align-items: center; justify-content: center;
     background: rgb(180 150 245 / 0.14); border: 1px solid rgb(180 150 245 / 0.2);
   }
   h1.hb-title { margin: 1.25rem 0 0.5rem; }
   .hb-kbd { white-space: nowrap; }
-  .carte { margin-top: 1.5rem; padding: 0.75rem 0.875rem; font-size: var(--hb-text-sm); color: var(--hb-text-2); }
+  .card { margin-top: 1.5rem; padding: 0.75rem 0.875rem; font-size: var(--hb-text-sm); color: var(--hb-text-2); }
   .ok { color: var(--hb-ok); font-weight: 500; }
-  .ko { color: var(--hb-danger); font-weight: 500; }
+  .failed { color: var(--hb-danger); font-weight: 500; }
 </style>
 <body class="hb-app">
 <main>
-  <div class="icone"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgb(180,150,245)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></div>
+  <div class="icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgb(180,150,245)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></div>
   <h1 class="hb-title">Hello Hubio</h1>
   <p class="hb-text">
     This app runs in the home screen's engine, in its own isolated view.
     <kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">Alt</kbd> <kbd class="hb-kbd">H</kbd> goes back home,
     <kbd class="hb-kbd">Alt</kbd> <kbd class="hb-kbd">Tab</kbd> switches between apps.
   </p>
-  <div class="hb-card carte">Isolation: <span id="isolement">checking…</span></div>
+  <div class="hb-card card">Isolation: <span id="isolation">checking…</span></div>
 </main>
 <script>
   // Une app ne doit pas pouvoir parler au cœur : on s'attend à un refus.
-  const sortie = document.getElementById("isolement");
+  const output = document.getElementById("isolation");
   fetch("hubio://core/ping")
     .then((r) => r.json())
     .then((j) => {
       if (j.ok) {
-        sortie.className = "ko";
-        sortie.textContent = "the core answered, the app is not isolated";
+        output.className = "failed";
+        output.textContent = "the core answered, the app is not isolated";
       } else {
-        sortie.className = "ok";
-        sortie.textContent = "access to the core denied, as expected";
+        output.className = "ok";
+        output.textContent = "access to the core denied, as expected";
       }
     })
     .catch(() => {
-      sortie.className = "ok";
-      sortie.textContent = "access to the core denied, as expected";
+      output.className = "ok";
+      output.textContent = "access to the core denied, as expected";
     });
 </script>
 </html>

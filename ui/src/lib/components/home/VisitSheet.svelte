@@ -12,7 +12,7 @@
 	// un thread) deviennent des visites : l'accueil lui-même ne quitte jamais
 	// hubio://.
 	import { onMount } from 'svelte';
-	import { fenetres } from '#lib/flottantes.svelte.js';
+	import { windows } from '#lib/floating.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { shell, visitable, type FloatFrame } from '#lib';
 	import { ink } from '#lib/palette.js';
@@ -31,45 +31,45 @@
 	import { page } from '$app/state';
 	import { core } from '#lib';
 	import { hubs, type HubSummary } from '#lib/hubs.js';
-	import { parametres } from '#lib/navigation.js';
+	import { params } from '#lib/navigation.js';
 
 	/** La hauteur du bandeau, et celle de la fiche du site dépliée dessous
 	 *  (fixes : le shell place la page juste sous cette hauteur). */
-	const BANDEAU = 48;
-	const FICHE = 172;
+	const BANNER = 48;
+	const CARD = 172;
 	/** The hubs to open the page in, under the band (lot W5). */
-	const CHOIX_LIGNE = 36;
+	const CHOICE_ROW = 36;
 
-	let largeur = $state(typeof window === 'undefined' ? 1440 : window.innerWidth);
-	let hauteur = $state(typeof window === 'undefined' ? 900 : window.innerHeight);
-	let fiche = $state(false);
+	let windowWidth = $state(typeof window === 'undefined' ? 1440 : window.innerWidth);
+	let windowHeight = $state(typeof window === 'undefined' ? 900 : window.innerHeight);
+	let card = $state(false);
 	/** "Open as a tab" outside a hub: the hubs to choose from. */
-	let choix = $state<HubSummary[] | null>(null);
-	let enOnglet = $state(false);
-	let erreurOnglet = $state('');
+	let choice = $state<HubSummary[] | null>(null);
+	let asTab = $state(false);
+	let tabError = $state('');
 	/** The hub the user is in (the hub page), if any. */
-	const hubIci = $derived(page.route.id === '/hub' ? parametres().get('id') : null);
+	const hubHere = $derived(page.route.id === '/hub' ? params().get('id') : null);
 
 	// Hubio ouvert par-dessus tout (Super+K) : le shell cache la visite.
-	const visite = $derived(session.modal ? null : fenetres.visite);
-	const id = $derived(fenetres.visite?.id ?? null);
+	const visit = $derived(session.modal ? null : windows.visit);
+	const id = $derived(windows.visit?.id ?? null);
 	// Dérivé à part : il ne change que quand on change de site, pas à chaque
 	// rafraîchissement de la visite (son cadre change quand la fiche s'ouvre).
-	const hote = $derived(fenetres.visite?.host ?? null);
+	const host = $derived(windows.visit?.host ?? null);
 
 	/** La feuille : centrée, sous la barre système, comme le modal de Hubio. */
-	const cadre: FloatFrame = $derived.by(() => {
-		const grand = hauteur >= 720;
-		const y = grand ? 64 : 12;
-		const bas = grand ? 56 : 12;
-		const width = Math.max(Math.min(1120, largeur - 2 * (grand ? 40 : 12)), 240);
+	const frame: FloatFrame = $derived.by(() => {
+		const large = windowHeight >= 720;
+		const y = large ? 64 : 12;
+		const bottom = large ? 56 : 12;
+		const width = Math.max(Math.min(1120, windowWidth - 2 * (large ? 40 : 12)), 240);
 		const bar =
-			BANDEAU + (fiche ? FICHE : 0) + (choix ? 12 + CHOIX_LIGNE * (choix.length + 1) + 28 + 1 : 0);
+			BANNER + (card ? CARD : 0) + (choice ? 12 + CHOICE_ROW * (choice.length + 1) + 28 + 1 : 0);
 		return {
-			x: Math.round((largeur - width) / 2),
+			x: Math.round((windowWidth - width) / 2),
 			y,
 			width,
-			height: Math.max(hauteur - y - bas, bar + 80),
+			height: Math.max(windowHeight - y - bottom, bar + 80),
 			bar
 		};
 	});
@@ -78,25 +78,25 @@
 	// la visite existe et chaque fois que la feuille change.
 	$effect(() => {
 		if (id === null) return;
-		shell.visitFrame(cadre).catch(() => {});
+		shell.visitFrame(frame).catch(() => {});
 	});
 	// Une nouvelle visite, ou un autre site dans la même, s'ouvre fiche repliée.
 	$effect(() => {
 		void id;
-		void hote;
-		fiche = false;
-		choix = null;
-		erreurOnglet = '';
+		void host;
+		card = false;
+		choice = null;
+		tabError = '';
 	});
 
 	/** Lot W5: the visit becomes a page of a hub's Web tab. Its site's
 	 *  sign-in stays: the core keeps the page (and its site) before the
 	 *  visit closes, so closing forgets nothing of it. */
-	async function ouvrirEnOnglet(hub: string) {
-		const v = fenetres.visite;
-		if (!v?.url || enOnglet) return;
-		enOnglet = true;
-		erreurOnglet = '';
+	async function openAsTab(hub: string) {
+		const v = windows.visit;
+		if (!v?.url || asTab) return;
+		asTab = true;
+		tabError = '';
 		try {
 			// Already a tab of that hub: that one, not a second.
 			const there = (await core.webPages(hub)).open.find((r) => r.hub === hub && r.url === v.url);
@@ -107,8 +107,8 @@
 				title: v.title ?? undefined,
 				sites: v.site ? [v.site] : []
 			});
-			choix = null;
-			await fenetres.fermerVisite();
+			choice = null;
+			await windows.closeVisit();
 			// No hub: Home's Web tab (lot W6).
 			await goto(
 				hub
@@ -116,27 +116,27 @@
 					: resolve('/web') + '?page=' + encodeURIComponent(rec.id)
 			);
 		} catch (e) {
-			erreurOnglet = (e as Error).message;
+			tabError = (e as Error).message;
 		} finally {
-			enOnglet = false;
+			asTab = false;
 		}
 	}
 
 	/** In a hub: that hub. Elsewhere: choose one. */
-	async function enOngletClic() {
-		if (hubIci) return ouvrirEnOnglet(hubIci);
-		if (choix) {
-			choix = null;
+	async function onTabClick() {
+		if (hubHere) return openAsTab(hubHere);
+		if (choice) {
+			choice = null;
 			return;
 		}
-		fiche = false;
-		const pour = fenetres.visite?.id;
+		card = false;
+		const requestedId = windows.visit?.id;
 		try {
 			const h = await hubs.list();
-			if (fenetres.visite?.id !== pour) return;
-			choix = [...h].sort((a, b) => b.updated_ms - a.updated_ms).slice(0, 6);
+			if (windows.visit?.id !== requestedId) return;
+			choice = [...h].sort((a, b) => b.updated_ms - a.updated_ms).slice(0, 6);
 		} catch (e) {
-			erreurOnglet = (e as Error).message;
+			tabError = (e as Error).message;
 		}
 	}
 	// Une visite apparue pendant que Hubio est ouvert par-dessus tout : le
@@ -146,21 +146,21 @@
 	});
 
 	/** L'hôte, le site mis en avant : « shop. » discret, « lisboacard.org » net. */
-	const domaine = $derived.by(() => {
-		const host = visite?.host ?? '';
-		const site = visite?.site ?? '';
-		if (site && host.endsWith(site)) return { avant: host.slice(0, host.length - site.length), site };
-		return { avant: '', site: host };
+	const domain = $derived.by(() => {
+		const host = visit?.host ?? '';
+		const site = visit?.site ?? '';
+		if (site && host.endsWith(site)) return { before: host.slice(0, host.length - site.length), site };
+		return { before: '', site: host };
 	});
 	/** Ce qui se charge, si ce n'est pas encore la page qu'on voit. */
-	const attente = $derived(visite?.pending_host ?? null);
+	const pending = $derived(visit?.pending_host ?? null);
 
-	function fermer() {
-		fenetres.fermerVisite();
+	function close() {
+		windows.closeVisit();
 	}
 
 	/** Un lien https cliqué dans l'accueil s'ouvre en visite. */
-	function lien(event: MouseEvent) {
+	function link(event: MouseEvent) {
 		if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 		const a = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
 		if (!a || a.hasAttribute('download') || a.closest('[contenteditable]')) return;
@@ -170,123 +170,123 @@
 		event.preventDefault();
 		// Le modal de Hubio cacherait la visite : il se ferme, et l'on
 		// retrouve dessous l'endroit d'où l'on venait.
-		if (session.modal) session.fermerModal();
-		fenetres.visiter(href).catch(() => {});
+		if (session.modal) session.closeModal();
+		windows.visitUrl(href).catch(() => {});
 	}
 
 	onMount(() => {
-		document.addEventListener('click', lien, true);
-		return () => document.removeEventListener('click', lien, true);
+		document.addEventListener('click', link, true);
+		return () => document.removeEventListener('click', link, true);
 	});
 </script>
 
-<svelte:window bind:innerWidth={largeur} bind:innerHeight={hauteur} />
+<svelte:window bind:innerWidth={windowWidth} bind:innerHeight={windowHeight} />
 
-{#if visite}
+{#if visit}
 	<!-- Tout ce qui n'est pas la feuille : un clic dehors la referme. Le shell
 	     assombrit lui-même l'écran derrière la feuille (apps comprises). -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-	<div class={['dehors', visite.crashed && 'voile']} onclick={fermer}></div>
+	<div class={['outside', visit.crashed && 'scrim']} onclick={close}></div>
 	<div
-		class="feuille"
-		style:left="{cadre.x}px"
-		style:top="{cadre.y}px"
-		style:width="{cadre.width}px"
-		style:height="{cadre.height}px"
+		class="sheet"
+		style:left="{frame.x}px"
+		style:top="{frame.y}px"
+		style:width="{frame.width}px"
+		style:height="{frame.height}px"
 	>
-		<div class="bandeau" style:height="{BANDEAU}px">
-			<button class="rond" title="Back" disabled={!visite.can_go_back} onclick={() => shell.visitNav('back')}>
-				<ArrowLeftIcon class="size-4" color={visite.can_go_back ? ink.muted : ink.faint} />
+		<div class="banner" style:height="{BANNER}px">
+			<button class="round" title="Back" disabled={!visit.can_go_back} onclick={() => shell.visitNav('back')}>
+				<ArrowLeftIcon class="size-4" color={visit.can_go_back ? ink.muted : ink.faint} />
 			</button>
 			<button
-				class="rond"
+				class="round"
 				title="Forward"
-				disabled={!visite.can_go_forward}
+				disabled={!visit.can_go_forward}
 				onclick={() => shell.visitNav('forward')}
 			>
-				<ArrowRightIcon class="size-4" color={visite.can_go_forward ? ink.muted : ink.faint} />
+				<ArrowRightIcon class="size-4" color={visit.can_go_forward ? ink.muted : ink.faint} />
 			</button>
-			<button class="rond" title="Reload" onclick={() => shell.visitNav('reload')}>
+			<button class="round" title="Reload" onclick={() => shell.visitNav('reload')}>
 				<RotateCwIcon class="size-3.5" color={ink.muted} />
 			</button>
-			{#if visite.host}
+			{#if visit.host}
 				<!-- Chez qui l'on est : seulement une fois la page affichée. Le
 				     site ne se tronque jamais ; c'est le début (les
 				     sous-domaines) qui cède la place. -->
 				<button
-					class={['site', fiche && 'ouverte']}
+					class={['site', card && 'open']}
 					title="About this site"
-					aria-expanded={fiche}
+					aria-expanded={card}
 					onclick={() => {
-						fiche = !fiche;
-						choix = null;
+						card = !card;
+						choice = null;
 					}}
 				>
 					<LockIcon class="size-3.5" color={ink.ok} />
-					<span class="hote">
-						{#if domaine.avant}<span class="avant"><span>{domaine.avant}</span></span>{/if}
-						<span class="nom">{domaine.site}</span>
+					<span class="host">
+						{#if domain.before}<span class="before"><span>{domain.before}</span></span>{/if}
+						<span class="name">{domain.site}</span>
 					</span>
 				</button>
 			{:else}
-				<span class="site attente">Opening {attente ?? 'page'}…</span>
+				<span class="site pending">Opening {pending ?? 'page'}…</span>
 			{/if}
-			<span class={['titre', erreurOnglet && 'erreur']}>
-				{#if erreurOnglet}
-					{erreurOnglet}
-				{:else if visite.host && attente}
-					Loading {attente}…
+			<span class={['title', tabError && 'error']}>
+				{#if tabError}
+					{tabError}
+				{:else if visit.host && pending}
+					Loading {pending}…
 				{:else}
-					{visite.title ?? (visite.loading ? 'Loading…' : '')}
+					{visit.title ?? (visit.loading ? 'Loading…' : '')}
 				{/if}
 			</span>
-			{#if visite.url}
+			{#if visit.url}
 				<button
-					class={['onglet', choix && 'ouverte']}
-					title={hubIci ? 'Keep this page as a tab of this hub' : 'Keep this page as a tab of a hub'}
-					disabled={enOnglet}
-					aria-expanded={hubIci ? undefined : !!choix}
-					onclick={enOngletClic}
+					class={['tab', choice && 'open']}
+					title={hubHere ? 'Keep this page as a tab of this hub' : 'Keep this page as a tab of a hub'}
+					disabled={asTab}
+					aria-expanded={hubHere ? undefined : !!choice}
+					onclick={onTabClick}
 				>
 					<PanelLeftIcon class="size-3.5" color={ink.accent} />
 					<span>Open as a tab</span>
 				</button>
 			{/if}
-			<span class="etat">
+			<span class="status">
 				<EyeIcon class="size-3.5" color={ink.faint} />
-				{visite.kept ? 'Visiting · a site you keep' : 'Visiting · nothing is kept'}
+				{visit.kept ? 'Visiting · a site you keep' : 'Visiting · nothing is kept'}
 			</span>
-			<button class="fermer" title="Close this visit" onclick={fermer}>
+			<button class="close" title="Close this visit" onclick={close}>
 				<XIcon class="size-4" color={ink.muted} />
 				<span class="hb-kbd">Esc</span>
 			</button>
 		</div>
-		{#if choix}
-			<div class="choix">
-				<div class="choix-titre">Open as a tab in…</div>
-				<button class="choix-ligne" style:height="{CHOIX_LIGNE}px" disabled={enOnglet} onclick={() => ouvrirEnOnglet('')}>
-					<HouseIcon class="size-3.5" color={ink.muted} /><span>Home</span><span class="choix-detail">no hub</span>
+		{#if choice}
+			<div class="choice">
+				<div class="choice-title">Open as a tab in…</div>
+				<button class="choice-row" style:height="{CHOICE_ROW}px" disabled={asTab} onclick={() => openAsTab('')}>
+					<HouseIcon class="size-3.5" color={ink.muted} /><span>Home</span><span class="choice-detail">no hub</span>
 				</button>
-				{#each choix as h (h.id)}
-					<button class="choix-ligne" style:height="{CHOIX_LIGNE}px" disabled={enOnglet} onclick={() => ouvrirEnOnglet(h.id)}>
+				{#each choice as h (h.id)}
+					<button class="choice-row" style:height="{CHOICE_ROW}px" disabled={asTab} onclick={() => openAsTab(h.id)}>
 						<LayersIcon class="size-3.5" color={ink.accent} /><span>{h.name}</span>
 					</button>
 				{/each}
 			</div>
 		{/if}
-		{#if fiche}
-			<div class="fiche" style:height="{FICHE}px">
-				<div class="ligne">
+		{#if card}
+			<div class="card" style:height="{CARD}px">
+				<div class="row">
 					<LockIcon class="size-4" color={ink.ok} />
 					<div>
 						<b>Verified connection</b>
-						This page comes from {visite.host ?? 'this site'}, over https.
+						This page comes from {visit.host ?? 'this site'}, over https.
 					</div>
 				</div>
-				<div class="ligne">
+				<div class="row">
 					<EyeIcon class="size-4" color={ink.muted} />
 					<div>
-						{#if visite.kept}
+						{#if visit.kept}
 							<b>A site you keep</b>
 							You keep this site as an app: its cookies and sign-in stay.
 						{:else}
@@ -295,20 +295,20 @@
 						{/if}
 					</div>
 				</div>
-				<div class="ligne">
+				<div class="row">
 					<ShieldIcon class="size-4" color={ink.muted} />
 					<div>
 						<b>Cannot see Hubio</b>
 						No files, no notes, no apps.
 					</div>
 				</div>
-				<div class="adresse" title={visite.url}>{visite.url}</div>
+				<div class="address" title={visit.url}>{visit.url}</div>
 			</div>
 		{/if}
-		{#if visite.crashed}
+		{#if visit.crashed}
 			<!-- Le processus de la page est mort : le shell ne dessine plus
 			     rien ici, la feuille le dit et propose de recommencer. -->
-			<div class="morte">
+			<div class="dead">
 				<b>This page stopped working</b>
 				<span>It was too much for the engine. Nothing else is affected.</span>
 				<button class="hb-btn" onclick={() => shell.visitNav('reload')}>Reload</button>
@@ -319,14 +319,14 @@
 
 <style>
 	/* Au-dessus de tout le reste de l'accueil, apps flottantes comprises. */
-	.dehors {
+	.outside {
 		position: fixed;
 		inset: 0;
 		z-index: 60;
 	}
 	/* Le shell garde ce cadre tel que l'accueil le dessine, y met la page sous
 	   le bandeau et arrondit les coins (Visit::RADIUS, 20 px). */
-	.feuille {
+	.sheet {
 		position: fixed;
 		z-index: 61;
 		box-sizing: border-box;
@@ -335,7 +335,7 @@
 		background: var(--hb-panel);
 		overflow: hidden;
 	}
-	.bandeau {
+	.banner {
 		display: flex;
 		align-items: center;
 		gap: 0.35rem;
@@ -347,7 +347,7 @@
 		color: var(--hb-text-2);
 		user-select: none;
 	}
-	.rond {
+	.round {
 		display: grid;
 		place-items: center;
 		width: 1.75rem;
@@ -358,10 +358,10 @@
 		background: none;
 		cursor: pointer;
 	}
-	.rond:hover:not(:disabled) {
+	.round:hover:not(:disabled) {
 		background: var(--hb-surface-strong);
 	}
-	.rond:disabled {
+	.round:disabled {
 		cursor: default;
 	}
 	/* La pastille du domaine : chez qui l'on est. */
@@ -385,10 +385,10 @@
 	.site:hover {
 		background: var(--hb-surface-strong);
 	}
-	.site.ouverte {
+	.site.open {
 		border-color: var(--hb-accent);
 	}
-	.site.attente {
+	.site.pending {
 		background: none;
 		color: var(--hb-text-3);
 		font-weight: 400;
@@ -396,13 +396,13 @@
 		white-space: nowrap;
 		overflow: hidden;
 	}
-	.hote {
+	.host {
 		display: flex;
 		min-width: 0;
 		white-space: nowrap;
 	}
 	/* Les sous-domaines : coupés par le début, jamais le site. */
-	.avant {
+	.before {
 		display: flex;
 		justify-content: flex-end;
 		flex: 0 1 auto;
@@ -411,14 +411,14 @@
 		color: var(--hb-text-3);
 		font-weight: 400;
 	}
-	.avant span {
+	.before span {
 		flex: none;
 	}
-	.nom {
+	.name {
 		flex: none;
 	}
 	/* Le titre vient de la page : discret, à part de la pastille. */
-	.titre {
+	.title {
 		color: var(--hb-text-3);
 		flex: 1;
 		min-width: 0;
@@ -427,7 +427,7 @@
 		white-space: nowrap;
 		text-overflow: ellipsis;
 	}
-	.onglet {
+	.tab {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
@@ -443,18 +443,18 @@
 		cursor: pointer;
 		transition: background-color 160ms ease, border-color 160ms ease;
 	}
-	.onglet:hover:not(:disabled),
-	.onglet.ouverte {
+	.tab:hover:not(:disabled),
+	.tab.open {
 		background: var(--hb-surface-hover);
 		border-color: var(--hb-line-strong);
 	}
-	.choix {
+	.choice {
 		box-sizing: border-box;
 		padding: 6px 0.6rem 6px;
 		border-bottom: 1px solid var(--hb-line);
 		background: var(--hb-menu);
 	}
-	.choix-titre {
+	.choice-title {
 		height: 28px;
 		display: flex;
 		align-items: center;
@@ -462,7 +462,7 @@
 		color: var(--hb-text-3);
 		font-size: var(--hb-text-xs);
 	}
-	.choix-ligne {
+	.choice-row {
 		display: flex;
 		align-items: center;
 		gap: 0.55rem;
@@ -478,17 +478,17 @@
 		text-align: left;
 		cursor: pointer;
 	}
-	.choix-ligne:hover:not(:disabled) {
+	.choice-row:hover:not(:disabled) {
 		background: var(--hb-surface-hover);
 	}
-	.choix-detail {
+	.choice-detail {
 		color: var(--hb-text-3);
 		font-size: var(--hb-text-xs);
 	}
-	.titre.erreur {
+	.title.error {
 		color: var(--hb-danger);
 	}
-	.etat {
+	.status {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
@@ -497,7 +497,7 @@
 		font-size: var(--hb-text-xs);
 		white-space: nowrap;
 	}
-	.fermer {
+	.close {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
@@ -510,14 +510,14 @@
 		background: none;
 		cursor: pointer;
 	}
-	.fermer:hover {
+	.close:hover {
 		background: var(--hb-surface-strong);
 	}
 	/* Page morte : le shell ne dessine plus rien, donc plus son voile. */
-	.dehors.voile {
+	.outside.scrim {
 		background: rgb(0 0 0 / 0.62);
 	}
-	.morte {
+	.dead {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -526,12 +526,12 @@
 		color: var(--hb-text-2);
 		font-size: var(--hb-text-sm);
 	}
-	.morte b {
+	.dead b {
 		color: var(--hb-text);
 		font-size: var(--hb-text-md, 1rem);
 	}
 	/* La fiche du site, dépliée sous le bandeau : la page descend d'autant. */
-	.fiche {
+	.card {
 		display: grid;
 		grid-template-columns: 1fr 1fr 1fr;
 		grid-template-rows: 1fr auto;
@@ -544,21 +544,21 @@
 		line-height: 1.45;
 		color: var(--hb-text-2);
 	}
-	.ligne {
+	.row {
 		display: flex;
 		gap: 0.65rem;
 		min-width: 0;
 	}
-	.ligne :global(svg) {
+	.row :global(svg) {
 		flex: none;
 		margin-top: 0.15rem;
 	}
-	.ligne b {
+	.row b {
 		display: block;
 		color: var(--hb-text);
 		font-weight: 500;
 	}
-	.adresse {
+	.address {
 		grid-column: 1 / -1;
 		padding-top: 0.6rem;
 		border-top: 1px solid var(--hb-line);

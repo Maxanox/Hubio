@@ -57,7 +57,7 @@ droits et leurs instructions, en créer, les modifier, les supprimer. Voir
 
 ### Ce que Hubio écrit
 
-Ses réponses sont rendues en Markdown (`Reponse.svelte`, svelte-streamdown).
+Ses réponses sont rendues en Markdown (`Reply.svelte`, svelte-streamdown).
 Il peut y citer un objet de l'OS, qui devient une pastille cliquable :
 `<Hub id="…">nom</Hub>`, `<App id="…">nom</App>`, `<Thread id={12}>titre</Thread>`.
 La liste est fermée : toute autre balise reste du texte, un agent ne pose
@@ -81,15 +81,15 @@ On filtre en tapant, on choisit avec les flèches et Entrée (ou d'un clic),
 de Hubio (`<Hub id="…">`, `<App>`, `<Thread>`, `<Agent>`, `<File id="chemin">`),
 affichée en pastille dans la demande : l'agent reçoit l'identifiant exact,
 pas un nom à deviner (un chemin de doc qu'il peut passer à `doc_read`).
-Une mention ne donne aucun droit. (`#lib/mentions.ts`, `#lib/objets.ts`,
-`Objet.svelte`, `Demande.svelte`.) Hubio n'a pas encore de contacts : le jour
+Une mention ne donne aucun droit. (`#lib/mentions.ts`, `#lib/objects.ts`,
+`ObjectChip.svelte`, `RequestText.svelte`.) Hubio n'a pas encore de contacts : le jour
 où il en a, ils entrent dans le menu de `@`. La sélection de l'app ouverte
 envoyée avec la demande viendra ensuite.
 
 ### Les commandes (/)
 
 Un message qui commence par `/` n'est pas envoyé à l'agent : c'est
-l'interface qui agit (`#lib/commandes.ts`, liste courte et fermée). Taper
+l'interface qui agit (`#lib/commands.ts`, liste courte et fermée). Taper
 `/` ouvre leur menu.
 
 - `/clear` efface la conversation où l'on est (celle de l'accueil, ou celle
@@ -147,7 +147,7 @@ ouverte seule elle se déplie au-dessus de la barre d'intention dès qu'on y
 met le curseur (`HubioConversation.svelte`, montée par le layout : elle
 n'est pas recréée de la galerie à une app). Un clic ailleurs ou Échap la
 replie. Le texte en cours de saisie est le même dans tous les champs de
-Hubio, accueil compris (`session.brouillon`). Devant une app, elle se range en colonne à droite (un panneau
+Hubio, accueil compris (`session.draft`). Devant une app, elle se range en colonne à droite (un panneau
 flottant passerait sous la vue de l'app). Un hub garde sa propre
 conversation ([hubs.md](hubs.md)).
 

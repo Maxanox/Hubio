@@ -19,18 +19,18 @@
 </script>
 
 <section class="flex flex-col gap-3">
-	<h2 class="titre">Apps</h2>
+	<h2 class="title">Apps</h2>
 	{#if apps.length === 0}
-		<p class="vide">No apps installed.</p>
+		<p class="empty">No apps installed.</p>
 	{:else}
-		<ul class="grille">
+		<ul class="tile-grid">
 			{#each apps as app (app.id)}
 				<li>
-					<button class="tuile" onclick={() => onopen(app)} title={app.id}>
+					<button class="tile" onclick={() => onopen(app)} title={app.id}>
 						<AppIcon id={app.id} kind="app" />
-						<span class="nom">{app.name}</span>
-						{#if app.open}<span class="ouverte" title="Already open"></span>{/if}
-						{#if app.pending}<span class="a-approuver" title="Rights to approve">to approve</span>{/if}
+						<span class="name">{app.name}</span>
+						{#if app.open}<span class="open" title="Already open"></span>{/if}
+						{#if app.pending}<span class="to-approve" title="Rights to approve">to approve</span>{/if}
 					</button>
 				</li>
 			{/each}
@@ -39,21 +39,21 @@
 </section>
 
 <style>
-	.titre {
+	.title {
 		font-size: var(--hb-text-xs);
 		font-weight: 500;
 		color: var(--hb-text-2);
 	}
-	.vide {
+	.empty {
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text-3);
 	}
-	.grille {
+	.tile-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, 6.5rem);
 		gap: 0.5rem;
 	}
-	.tuile {
+	.tile {
 		position: relative;
 		display: flex;
 		flex-direction: column;
@@ -68,12 +68,12 @@
 		color: var(--hb-text);
 		cursor: pointer;
 	}
-	.tuile:hover,
-	.tuile:focus-visible {
+	.tile:hover,
+	.tile:focus-visible {
 		background: var(--hb-surface-hover);
 		outline: none;
 	}
-	.nom {
+	.name {
 		font-size: var(--hb-text-xs);
 		font-weight: 500;
 		line-height: 1.3;
@@ -82,10 +82,10 @@
 		overflow: hidden;
 		color: var(--hb-text-2);
 	}
-	.tuile:hover .nom {
+	.tile:hover .name {
 		color: var(--hb-text);
 	}
-	.a-approuver {
+	.to-approve {
 		position: absolute;
 		top: 0.25rem;
 		left: 50%;
@@ -98,7 +98,7 @@
 		color: var(--hb-warn);
 		background: var(--hb-warn-soft);
 	}
-	.ouverte {
+	.open {
 		position: absolute;
 		top: 0.625rem;
 		right: 1.375rem;

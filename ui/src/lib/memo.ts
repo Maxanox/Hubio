@@ -38,7 +38,7 @@ export const memo: {
 };
 
 /** Lit d'avance ce que les pages d'entrée affichent (appelé au démarrage). */
-export function prechauffer(): void {
+export function preheat(): void {
 	shell.system().then((s) => (memo.system = s), () => {});
 	core.listComponents().then((c) => (memo.components = c), () => {});
 	core.listApps().then((a) => (memo.apps = a), () => {});

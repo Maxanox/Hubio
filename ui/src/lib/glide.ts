@@ -8,7 +8,7 @@
 //
 //   <nav use:glisse={{ actif: 'a.actif', cle: 'sections' }}>…</nav>
 //
-// `cle` : le groupe est recréé à chaque page (la barre système) ; le
+// `key` : le groupe est recréé à chaque page (la barre système) ; le
 // surlignage repart alors de la place qu'il avait sur la page précédente.
 
 import type { Action } from 'svelte/action';
@@ -20,31 +20,31 @@ interface Place {
 	h: number;
 }
 
-export interface GlisseOptions {
+export interface GlideOptions {
 	/** Sélecteur de l'élément actif, dans le groupe. */
-	actif: string;
+	active: string;
 	/** Nom du groupe, pour retrouver la place précédente après un changement de page. */
-	cle?: string;
+	key?: string;
 }
 
-const dernieres = new Map<string, Place>();
+const latest = new Map<string, Place>();
 
-export const glisse: Action<HTMLElement, GlisseOptions> = (node, options) => {
-	let { actif, cle } = options;
-	const fond = document.createElement('span');
-	fond.className = 'hb-glide sans-transition';
-	fond.setAttribute('aria-hidden', 'true');
-	fond.style.opacity = '0';
-	node.prepend(fond);
+export const glide: Action<HTMLElement, GlideOptions> = (node, options) => {
+	let { active, key } = options;
+	const background = document.createElement('span');
+	background.className = 'hb-glide no-transition';
+	background.setAttribute('aria-hidden', 'true');
+	background.style.opacity = '0';
+	node.prepend(background);
 	node.classList.add('hb-glide-host');
 
 	let place: Place | null = null;
-	let pose = false;
-	let courant: HTMLElement | null = null;
+	let placed = false;
+	let current: HTMLElement | null = null;
 
-	function mesurer(cible: HTMLElement): Place | null {
+	function measure(target: HTMLElement): Place | null {
 		const a = node.getBoundingClientRect();
-		const b = cible.getBoundingClientRect();
+		const b = target.getBoundingClientRect();
 		if (b.width === 0 || b.height === 0) return null;
 		return {
 			x: b.left - a.left - node.clientLeft + node.scrollLeft,
@@ -54,23 +54,23 @@ export const glisse: Action<HTMLElement, GlisseOptions> = (node, options) => {
 		};
 	}
 
-	function appliquer(p: Place) {
-		fond.style.width = `${p.w}px`;
-		fond.style.height = `${p.h}px`;
-		fond.style.transform = `translate(${p.x}px, ${p.y}px)`;
-		fond.style.opacity = '1';
+	function apply(p: Place) {
+		background.style.width = `${p.w}px`;
+		background.style.height = `${p.h}px`;
+		background.style.transform = `translate(${p.x}px, ${p.y}px)`;
+		background.style.opacity = '1';
 	}
 
 	/** Pose le surlignage d'un coup, sans transition. */
-	function poser(p: Place) {
-		fond.classList.add('sans-transition');
-		appliquer(p);
+	function put(p: Place) {
+		background.classList.add('no-transition');
+		apply(p);
 		// Le style est calculé sans transition avant de la remettre.
-		void fond.offsetWidth;
-		fond.classList.remove('sans-transition');
+		void background.offsetWidth;
+		background.classList.remove('no-transition');
 	}
 
-	function memes(a: Place | null, b: Place | null): boolean {
+	function same(a: Place | null, b: Place | null): boolean {
 		if (!a || !b) return a === b;
 		return (
 			Math.abs(a.x - b.x) < 0.5 &&
@@ -85,39 +85,39 @@ export const glisse: Action<HTMLElement, GlisseOptions> = (node, options) => {
 	 * a changé ; il suit sans transition quand c'est le même qui a bougé
 	 * (fenêtre redimensionnée, police chargée, défilement).
 	 */
-	function placer() {
-		const cible = node.querySelector<HTMLElement>(actif);
-		const p = cible ? mesurer(cible) : null;
+	function reposition() {
+		const target = node.querySelector<HTMLElement>(active);
+		const p = target ? measure(target) : null;
 		if (!p) {
-			fond.style.opacity = '0';
+			background.style.opacity = '0';
 			place = null;
-			pose = false;
-			courant = null;
+			placed = false;
+			current = null;
 			return;
 		}
-		if (pose && cible === courant && memes(p, place)) return;
-		if (cle) dernieres.set(cle, p);
-		if (pose && cible !== courant) appliquer(p);
-		else poser(p);
+		if (placed && target === current && same(p, place)) return;
+		if (key) latest.set(key, p);
+		if (placed && target !== current) apply(p);
+		else put(p);
 		place = p;
-		pose = true;
-		courant = cible;
+		placed = true;
+		current = target;
 	}
 
 	// Après un changement de page, on repart de la place précédente : le
 	// premier placement glisse alors de l'ancienne page active à la nouvelle.
-	const avant = cle ? dernieres.get(cle) : undefined;
-	if (avant) {
-		poser(avant);
-		place = avant;
-		pose = true;
+	const before = key ? latest.get(key) : undefined;
+	if (before) {
+		put(before);
+		place = before;
+		placed = true;
 	}
-	placer();
+	reposition();
 
 	// L'élément actif change de classe, un onglet s'ajoute ou disparaît.
-	const mutations = new MutationObserver((liste) => {
-		if (liste.every((m) => m.target === fond)) return;
-		placer();
+	const mutations = new MutationObserver((list) => {
+		if (list.every((m) => m.target === background)) return;
+		reposition();
 	});
 	mutations.observe(node, {
 		subtree: true,
@@ -126,21 +126,21 @@ export const glisse: Action<HTMLElement, GlisseOptions> = (node, options) => {
 		attributeFilter: ['class']
 	});
 	// La taille change (fenêtre, police chargée) ou le groupe défile.
-	const tailles = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(placer);
-	tailles?.observe(node);
-	node.addEventListener('scroll', placer, true);
-	document.fonts?.ready.then(placer).catch(() => {});
+	const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reposition);
+	sizes?.observe(node);
+	node.addEventListener('scroll', reposition, true);
+	document.fonts?.ready.then(reposition).catch(() => {});
 
 	return {
-		update(nouvelles) {
-			({ actif, cle } = nouvelles);
-			placer();
+		update(newOnes) {
+			({ active, key } = newOnes);
+			reposition();
 		},
 		destroy() {
 			mutations.disconnect();
-			tailles?.disconnect();
-			node.removeEventListener('scroll', placer, true);
-			fond.remove();
+			sizes?.disconnect();
+			node.removeEventListener('scroll', reposition, true);
+			background.remove();
 			node.classList.remove('hb-glide-host');
 		}
 	};

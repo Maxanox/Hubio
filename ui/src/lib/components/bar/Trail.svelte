@@ -14,20 +14,20 @@
 	import { page } from '$app/state';
 	import { tick, untrack } from 'svelte';
 	import { memo } from '#lib/memo.js';
-	import { fenetres } from '#lib/flottantes.svelte.js';
+	import { windows } from '#lib/floating.svelte.js';
 	import { hubs } from '#lib/hubs.js';
 	import { breadcrumb, FIXED_TABS, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
-	import { parametres } from '#lib/navigation.js';
+	import { params } from '#lib/navigation.js';
 	import { session } from '#lib/session.svelte.js';
-	import { pageDeBase } from '#lib/pages/base.js';
-	import { iconeDuHub } from '../hub/HubIcon.svelte';
+	import { basePage } from '#lib/pages/base.js';
+	import { hubIcon } from '../hub/HubIcon.svelte';
 	import Segment, { type SegmentLabel } from './Segment.svelte';
 	import GrowingMenu from './GrowingMenu.svelte';
 	import MenuList, { type MenuRow } from './MenuList.svelte';
 	import GoAnywhere from './GoAnywhere.svelte';
 	import TabMenu from './TabMenu.svelte';
 	import { drag } from '#lib/drag.svelte.js';
-	import { actionDe, enregistrement } from '#lib/raccourcis.svelte.js';
+	import { actionOf, saving } from '#lib/shortcuts.svelte.js';
 	import { PLACES, TOOLS } from './places.js';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -72,13 +72,13 @@
 	};
 
 	const route = $derived(page.route.id ?? '/');
-	const id = $derived(route === '/hub' || route === '/app' ? (parametres().get('id') ?? '') : '');
+	const id = $derived(route === '/hub' || route === '/app' ? (params().get('id') ?? '') : '');
 
 	/** The last tab shown, until the next hub's page sets its own. */
 	let lastTab: SegmentLabel | null = null;
 
 	const levels = $derived.by((): Level[] => {
-		const base = pageDeBase(route);
+		const base = basePage(route);
 		const place = (pid: string): Level => {
 			const p = PLACES.find((x) => x.id === pid) ?? PLACES[0];
 			return { kind: 'place', key: p.id, label: p.label };
@@ -92,8 +92,8 @@
 		if (route === '/hub') {
 			const h = breadcrumb.hub?.id === id ? breadcrumb.hub : null;
 			const name = h?.name ?? hubList.find((x) => x.id === id)?.name ?? '…';
-			const i = iconeDuHub(id, name);
-			const out: Level[] = [place('hubs'), { kind: 'hub', key: id, label: name, icon: i.icone, color: i.couleur }];
+			const i = hubIcon(id, name);
+			const out: Level[] = [place('hubs'), { kind: 'hub', key: id, label: name, icon: i.icon, color: i.color }];
 			let t: SegmentLabel | null = null;
 			if (h) {
 				const tab = h.tabs.find((x) => x.key === h.tab) ?? h.tabs[0];
@@ -101,7 +101,7 @@
 			} else {
 				// The next hub's page has not said its tabs yet: keep the one
 				// asked for (it only rolls if it really changes).
-				const k = parametres().get('tab') ?? 'overview';
+				const k = params().get('tab') ?? 'overview';
 				t = FIXED_LABELS[k]
 					? { key: k, label: FIXED_LABELS[k], icon: ICONS[k as BreadcrumbTab['icon']] }
 					: lastTab;
@@ -192,12 +192,12 @@
 			const list: MenuRow[] = hubList
 				.filter((h) => !h.archived || h.id === n.key)
 				.map((h) => {
-					const ic = iconeDuHub(h.id, h.name);
+					const ic = hubIcon(h.id, h.name);
 					return {
 						id: `h:${h.id}`,
 						label: h.name,
-						icon: ic.icone,
-						color: ic.couleur,
+						icon: ic.icon,
+						color: ic.color,
 						current: h.id === n.key,
 						right: h.live_tasks ? `${h.live_tasks} working` : undefined
 					};
@@ -262,7 +262,7 @@
 
 	/** The wheel over a segment: the next or previous sibling. */
 	function wheel(i: number, direction: 1 | -1) {
-		if (session.modal || session.modalReglages || breadcrumb.menu !== null) return;
+		if (session.modal || session.settingsModal || breadcrumb.menu !== null) return;
 		// Not for apps: each notch would launch one.
 		const list = siblings(i).filter(
 			(l) => l.id.startsWith('p:') || l.id.startsWith('h:') || l.id.startsWith('t:') || l.id.startsWith('r:')
@@ -274,12 +274,12 @@
 
 	function keydown(e: KeyboardEvent) {
 		// Outside the shell (which takes the key first): the hub's tab menu.
-		if (!enregistrement.actif && actionDe(e) === 'add_tab') {
+		if (!saving.active && actionOf(e) === 'add_tab') {
 			e.preventDefault();
 			addTab();
 			return;
 		}
-		if (session.modal || session.modalReglages) return;
+		if (session.modal || session.settingsModal) return;
 		if (breadcrumb.menu !== null && breadcrumb.menu >= 0) {
 			// The tab menu has its own keys (TabMenu.svelte).
 			if (tabMenu) return;
@@ -303,7 +303,7 @@
 		// Ctrl 1–9: the hub's tab (by key position: AZERTY included).
 		const digit = /^Digit([1-9])$/.exec(e.code) ?? /^([1-9])$/.exec(e.key);
 		const h = breadcrumb.hub;
-		if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && digit && h && route === '/hub' && h.id === parametres().get('id')) {
+		if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && digit && h && route === '/hub' && h.id === params().get('id')) {
 			const t = h.tabs[Number(digit[1]) - 1];
 			if (t) {
 				e.preventDefault();
@@ -330,8 +330,8 @@
 	/** The "Go to or add a tab" shortcut (Ctrl+Shift+A): only in a hub. */
 	async function addTab() {
 		if (!(route === '/hub' && breadcrumb.hub && breadcrumb.hub.id === id)) return;
-		if (session.modal) session.fermerModal();
-		if (session.modalReglages) session.fermerReglages();
+		if (session.modal) session.closeModal();
+		if (session.settingsModal) session.closeSettings();
 		await tick();
 		breadcrumb.openTabMenu();
 	}
@@ -339,8 +339,8 @@
 		const w = window as unknown as { __hubioAnywhere?: () => void; __hubioAddTab?: () => void };
 		w.__hubioAddTab = addTab;
 		w.__hubioAnywhere = async () => {
-			if (session.modal) session.fermerModal();
-			if (session.modalReglages) session.fermerReglages();
+			if (session.modal) session.closeModal();
+			if (session.settingsModal) session.closeSettings();
 			await tick();
 			breadcrumb.open(-1);
 		};
@@ -394,7 +394,7 @@
 
 	const currentPlace = $derived(levels[0]?.kind === 'place' ? levels[0].key : '');
 	/** Something runs in the background: a green dot on the logo. */
-	const busy = $derived(session.enCours.length > 0 || fenetres.liste.some((w) => !w.home && !w.guest));
+	const busy = $derived(session.running.length > 0 || windows.list.some((w) => !w.home && !w.guest));
 </script>
 
 <svelte:window onkeydown={keydown} />

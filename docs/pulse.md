@@ -105,7 +105,7 @@ pulse.clear().catch(() => {});
 
 - Fichiers : `ui/src/lib/pulse.svelte.ts` (état, file, résumé, épingle),
   `ui/src/lib/components/pulse/Pulse.svelte` (pastille, pile, vue ouverte),
-  `PulseIcone.svelte` ; réglages dans
+  `PulseIcon.svelte` ; réglages dans
   `ui/src/lib/components/settings/PulseSettings.svelte`.
 - Mouvement (principes de l'« OS vivant ») : l'ancien contenu sort en
   160 ms, la pastille change de largeur (dépassement seulement en

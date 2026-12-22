@@ -19,12 +19,12 @@
 		onopen: (id: number) => void;
 	} = $props();
 
-	const vivant = $derived(task.state === 'running' || task.state === 'suspended');
-	const attend = $derived(waiting || (task.state === 'suspended' && task.suspended === 'approval'));
+	const live = $derived(task.state === 'running' || task.state === 'suspended');
+	const awaiting = $derived(waiting || (task.state === 'suspended' && task.suspended === 'approval'));
 	const question = $derived(task.questions?.some((q) => q.choice === undefined) ?? false);
-	const faites = $derived(task.todo?.filter((t) => t.status === 'done').length ?? 0);
-	const etat = $derived(
-		attend
+	const doneCount = $derived(task.todo?.filter((t) => t.status === 'done').length ?? 0);
+	const status = $derived(
+		awaiting
 			? question
 				? 'needs your answer'
 				: 'needs your approval'
@@ -42,21 +42,21 @@
 	);
 </script>
 
-<button class={['note', attend && 'attend']} onclick={() => onopen(task.id)} title={agent ? `Open the thread (${agent})` : 'Open the thread'}>
-	<span class="coude" aria-hidden="true"></span>
-	<span class="titre">{threadTitle(task)}</span>
-	{#if vivant && task.todo?.length}
+<button class={['note', awaiting && 'awaiting']} onclick={() => onopen(task.id)} title={agent ? `Open the thread (${agent})` : 'Open the thread'}>
+	<span class="elbow" aria-hidden="true"></span>
+	<span class="title">{threadTitle(task)}</span>
+	{#if live && task.todo?.length}
 		<!-- Un point par tâche du thread : faites, en cours (il sautille), à venir. -->
-		<span class="taches" title="{faites} of {task.todo.length} task(s)">
+		<span class="tasks" title="{doneCount} of {task.todo.length} task(s)">
 			{#each task.todo as t, i (i)}
 				<i class={[t.status, t.status === 'in_progress' && !task.suspended && 'hb-hop']}></i>
 			{/each}
 		</span>
-	{:else if vivant && !task.suspended}
+	{:else if live && !task.suspended}
 		<span class="hb-dots" aria-hidden="true"><i></i><i></i><i></i></span>
 	{/if}
-	{#if attend}<span class="point" aria-hidden="true"></span>{/if}
-	{#if etat}<span class="etat">{etat}</span>{/if}
+	{#if awaiting}<span class="point" aria-hidden="true"></span>{/if}
+	{#if status}<span class="status">{status}</span>{/if}
 </button>
 
 <style>
@@ -85,7 +85,7 @@
 		outline: none;
 	}
 	/* Le trait coudé : il part de la réponse et mène au thread. */
-	.coude {
+	.elbow {
 		flex: none;
 		width: 0.75rem;
 		height: 0.625rem;
@@ -94,13 +94,13 @@
 		border-bottom: 1.5px solid var(--hb-text-3);
 		border-bottom-left-radius: 0.5rem;
 	}
-	.titre {
+	.title {
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.etat {
+	.status {
 		flex: none;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
@@ -112,29 +112,29 @@
 		border-radius: 50%;
 		background: var(--hb-warn);
 	}
-	.taches {
+	.tasks {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.1875rem;
 		flex: none;
 		padding: 0.1875rem 0;
 	}
-	.taches > i {
+	.tasks > i {
 		width: 0.25rem;
 		height: 0.25rem;
 		border-radius: 50%;
 		background: var(--hb-text-3);
 		opacity: 0.45;
 	}
-	.taches > i.done {
+	.tasks > i.done {
 		opacity: 1;
 		background: var(--hb-text-2);
 	}
-	.taches > i.in_progress {
+	.tasks > i.in_progress {
 		opacity: 1;
 		background: var(--hb-accent);
 	}
-	.attend .etat {
+	.awaiting .status {
 		color: var(--hb-warn);
 	}
 </style>

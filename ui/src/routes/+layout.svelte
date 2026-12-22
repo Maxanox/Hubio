@@ -3,29 +3,29 @@
 	import { onMount } from 'svelte';
 	import { afterNavigate, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
-	import { champsAJour, couleurIcones } from '#lib/servo-compat.js';
+	import { syncFields, iconColors } from '#lib/servo-compat.js';
 	import { core, shell, type UseKind } from '#lib';
-	import { memo, prechauffer } from '#lib/memo.js';
-	import { chargerMouvement } from '#lib/mouvement.js';
-	import { parametres } from '#lib/navigation.js';
+	import { memo, preheat } from '#lib/memo.js';
+	import { loadMotion } from '#lib/motion.js';
+	import { params } from '#lib/navigation.js';
 	import { session } from '#lib/session.svelte.js';
 	import TopBar from '#lib/components/home/TopBar.svelte';
-	import { PAGES_DE_BASE, pageDeBase } from '#lib/pages/base.js';
+	import { BASE_PAGES, basePage } from '#lib/pages/base.js';
 	import HubioModal from '#lib/components/modal/HubioModal.svelte';
 	import SettingsModal from '#lib/components/modal/SettingsModal.svelte';
 	import FloatingFrames from '#lib/components/home/FloatingFrames.svelte';
 	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
 	import DragGhost from '#lib/components/DragGhost.svelte';
-	import { fenetres } from '#lib/flottantes.svelte.js';
+	import { windows } from '#lib/floating.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import '../app.css';
 
 	let { children }: LayoutProps = $props();
 
 	// Sous Servo, les icônes prennent par défaut la couleur du texte du thème.
-	couleurIcones('foreground');
+	iconColors('foreground');
 	// Sous Servo, Entrée ne doit pas partir avant les dernières lettres tapées.
-	champsAJour();
+	syncFields();
 
 	// Une page de l'accueil qui s'ouvre doit se voir : le shell ramène
 	// l'accueil devant les apps (dans une app seule, l'appel est refusé).
@@ -33,114 +33,114 @@
 	// fait après chaque navigation, pas seulement au chargement.
 	afterNavigate(() => {
 		shell.home().catch(() => {});
-		noterUsage();
+		recordUsage();
 	});
 
 	/** Ce que l'on vient d'ouvrir, pour « reprendre » sur la page Home. */
-	const OUTILS: Record<string, string> = {
+	const TOOLS: Record<string, string> = {
 		'/agents/manage': 'agents',
 		'/components': 'components'
 	};
-	function noterUsage() {
+	function recordUsage() {
 		const r = page.route.id ?? '';
-		const id = parametres().get('id');
+		const id = params().get('id');
 		const usage: [UseKind, string] | null =
-			r === '/app' && id ? ['app', id] : r === '/hub' && id ? ['hub', id] : OUTILS[r] ? ['tool', OUTILS[r]] : null;
+			r === '/app' && id ? ['app', id] : r === '/hub' && id ? ['hub', id] : TOOLS[r] ? ['tool', TOOLS[r]] : null;
 		if (usage) core.noteUse(...usage).catch(() => {});
 	}
 
 	// Les réglages sont un modal (Super+S) : un lien #/settings?section=…
 	// (la roue crantée, « Noted », une carte d'accord) l'ouvre par-dessus la
 	// page au lieu d'en changer.
-	function lienReglages(e: MouseEvent) {
+	function settingsLink(e: MouseEvent) {
 		if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 		const a = (e.target as Element | null)?.closest?.('a[href]');
 		const href = a?.getAttribute('href') ?? '';
 		const i = href.indexOf('#/settings');
 		if (i < 0) return;
-		const reste = href.slice(i + '#/settings'.length);
-		if (reste !== '' && !reste.startsWith('?')) return;
+		const rest = href.slice(i + '#/settings'.length);
+		if (rest !== '' && !rest.startsWith('?')) return;
 		e.preventDefault();
-		const p = new URLSearchParams(reste.slice(1));
-		session.ouvrirReglages(p.get('section') ?? '', p.get('cell') ?? '');
+		const p = new URLSearchParams(rest.slice(1));
+		session.openSettings(p.get('section') ?? '', p.get('cell') ?? '');
 	}
 
 	onMount(() => {
 		// Les pages d'entrée prêtes d'avance (code et dernières données) :
 		// passer des hubs aux apps n'attend ni le réseau interne ni le cœur.
 		for (const id of ['/', '/apps', '/games', '/store', '/hub', '/app'] as const) preloadCode(id).catch(() => {});
-		prechauffer();
-		chargerMouvement();
+		preheat();
+		loadMotion();
 		// Un seul sondage du cœur pour la barre système et la conversation avec
 		// Hubio, continues d'une page à l'autre ; un de la session pour les
 		// apps qui flottent.
-		const sessionFinie = session.suivre();
-		const fenetresFinies = fenetres.suivre();
-		const pulseFini = pulse.suivre();
-		window.addEventListener('click', lienReglages, true);
+		const stopSession = session.watch();
+		const stopWindows = windows.watch();
+		const stopPulse = pulse.watch();
+		window.addEventListener('click', settingsLink, true);
 		return () => {
-			sessionFinie();
-			fenetresFinies();
-			pulseFini();
-			window.removeEventListener('click', lienReglages, true);
+			stopSession();
+			stopWindows();
+			stopPulse();
+			window.removeEventListener('click', settingsLink, true);
 		};
 	});
 
 	// Une page change de paramètres (#/hub?id=a → #/hub?id=b) : on la recrée,
 	// comme le faisait le rechargement complet (les pages lisent leurs
 	// paramètres une fois, au montage).
-	const cle = $derived(page.url.hash || '#/');
+	const key = $derived(page.url.hash || '#/');
 
 	// La barre système appartient au layout : passer des hubs aux apps (ou à
 	// une app ouverte seule) ne change que la page dessous, la barre et ses
 	// icônes restent en place. Elle est la même sur toutes les pages.
 	const route = $derived(page.route.id);
-	const base = $derived(pageDeBase(route));
+	const base = $derived(basePage(route));
 
 	// Les pages de base (Hubs, Apps…) sont montées une fois et gardées en
 	// mémoire : passer de l'une à l'autre montre une page déjà prête. La
 	// première est montée tout de suite, les autres juste après le premier
 	// affichage (elles restent cachées et ne sondent rien tant qu'on n'y est pas).
-	let montees: string[] = $state([]);
+	let mounted: string[] = $state([]);
 	$effect(() => {
-		if (base && !montees.includes(base.route)) montees = [...montees, base.route];
+		if (base && !mounted.includes(base.route)) mounted = [...mounted, base.route];
 	});
 	onMount(() => {
-		const plusTard = setTimeout(() => (montees = PAGES_DE_BASE.map((p) => p.route)), 800);
-		return () => clearTimeout(plusTard);
+		const later = setTimeout(() => (mounted = BASE_PAGES.map((p) => p.route)), 800);
+		return () => clearTimeout(later);
 	});
 	const app = $derived.by(() => {
 		if (route !== '/app') return undefined;
-		const id = parametres().get('id') ?? '';
+		const id = params().get('id') ?? '';
 		return { id, name: memo.apps.find((a) => a.id === id)?.name ?? id };
 	});
 	// La même barre partout (décision 57) : le fil d'Ariane dit où l'on est.
 	// Les pages qui ne sont ni de base ni une app seule s'ouvrent sous elle.
-	const sousLaBarre = $derived(!base && route !== '/app');
+	const underBar = $derived(!base && route !== '/app');
 </script>
 
 <!-- Toujours le même cadre : les pages de base y restent montées même quand
      une autre page (un hub, les réglages) est à l'écran. -->
-<div class="cadre">
-	<div class="barre">
+<div class="frame">
+	<div class="bar">
 			<TopBar
 				now={session.now}
 				system={session.system}
-				running={session.enCours.length}
+				running={session.running.length}
 				pending={session.pending.length}
 				{app}
 			/>
 		</div>
-	{#each PAGES_DE_BASE as p (p.route)}
-		{#if montees.includes(p.route)}
-			<div class={['base', p.route !== route && 'cachee']} aria-hidden={p.route !== route}>
+	{#each BASE_PAGES as p (p.route)}
+		{#if mounted.includes(p.route)}
+			<div class={['base', p.route !== route && 'is-hidden']} aria-hidden={p.route !== route}>
 				<p.component active={p.route === route} />
 			</div>
 		{/if}
 	{/each}
 	{#if !base}
-		<div class={sousLaBarre ? 'sous-barre' : 'pleine'}>
-			{#key cle}
+		<div class={underBar ? 'under-bar' : 'full'}>
+			{#key key}
 				{@render children()}
 			{/key}
 		</div>
@@ -164,7 +164,7 @@
 <style>
 	/* La barre est posée par-dessus le haut de la page (qui lui laisse sa
 	   hauteur, --hb-topbar) : le fond de la page continue dessous. */
-	.cadre {
+	.frame {
 		position: relative;
 		height: 100vh;
 		--hb-topbar: 2.5rem;
@@ -178,24 +178,24 @@
 		position: absolute;
 		inset: 0;
 	}
-	.base.cachee {
+	.base.is-hidden {
 		visibility: hidden;
 		pointer-events: none;
 	}
 	/* Une page qui n'est pas de base (un hub, Components…) : sous la barre. */
-	.sous-barre {
+	.under-bar {
 		position: absolute;
 		inset: var(--hb-topbar) 0 0 0;
 	}
 	/* L'app : toute la hauteur (elle laisse elle-même la place de la barre). */
-	.pleine {
+	.full {
 		position: absolute;
 		inset: 0;
 	}
-	.sous-barre :global(.hb-page) {
+	.under-bar :global(.hb-page) {
 		height: 100%;
 	}
-	.barre {
+	.bar {
 		position: absolute;
 		top: 0;
 		left: 0;

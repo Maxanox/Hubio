@@ -159,7 +159,7 @@ que l'agent remplace ensuite par la section.
 ## Les tableaux dans Docs
 
 Un tableau d'un doc reste un tableau Markdown (`| a | b |`), un seul bloc.
-Docs le montre comme un petit tableur (`components/org.hubio.docs/tableau.js`) :
+Docs le montre comme un petit tableur (`components/org.hubio.docs/table.js`) :
 
 - un clic édite une case (son texte est choisi : taper le remplace) ;
   Entrée descend, Tab avance (au bout, une ligne de plus), Échap annule ;
@@ -226,4 +226,4 @@ regardait : le document ouvert et le texte sélectionné.
   Hubio le lit comme une donnée que l'utilisateur a choisi d'envoyer
   (« this » = la sélection) ; pour changer le texte, il délègue avec le
   chemin et le texte, et le thread édite ces blocs (`doc_edit`). La
-  demande l'affiche en citation au-dessus du texte (`Demande.svelte`).
+  demande l'affiche en citation au-dessus du texte (`RequestText.svelte`).

@@ -3,50 +3,50 @@
 	// des boîtes rangées par niveaux de gauche à droite, reliées par des
 	// flèches. L'agent ne donne que les boîtes et les liens ; les positions,
 	// les tailles et le tracé sont calculés ici, sur une grille fixe.
-	import { placer, type Balise, type Noeud } from '#lib/view.js';
-	import Objet from './Objet.svelte';
+	import { reposition, type Tag, type ViewNode } from '#lib/view.js';
+	import ObjectChip from './ObjectChip.svelte';
 
-	let { diagramme, onthread }: { diagramme: Balise; onthread?: (id: number) => void } = $props();
+	let { diagram, onthread }: { diagram: Tag; onthread?: (id: number) => void } = $props();
 
 	// La grille, en pixels à 16 px de base ; tout est posé en rem.
 	// Plus il y a de colonnes, plus elles se serrent : jusqu'à cinq tiennent
 	// dans la colonne de lecture ; au-delà, le schéma défile.
-	const schema = $derived(placer(diagramme));
+	const schema = $derived(reposition(diagram));
 	/** Largeur d'une boîte. */
-	const L = $derived(schema.colonnes <= 3 ? 124 : schema.colonnes === 4 ? 112 : 96);
+	const L = $derived(schema.columns <= 3 ? 124 : schema.columns === 4 ? 112 : 96);
 	/** Entre deux colonnes : la place d'une flèche et de son nom. */
-	const GX = $derived(schema.colonnes <= 3 ? 60 : schema.colonnes === 4 ? 56 : 40);
+	const GX = $derived(schema.columns <= 3 ? 60 : schema.columns === 4 ? 56 : 40);
 	const H = 52; // hauteur d'une boîte
 	const GY = 14; // entre deux rangs
-	const largeur = $derived(Math.max(1, schema.colonnes) * (L + GX) - GX);
-	const hauteur = $derived(Math.max(1, schema.rangs) * (H + GY) - GY);
+	const width = $derived(Math.max(1, schema.columns) * (L + GX) - GX);
+	const height = $derived(Math.max(1, schema.ranks) * (H + GY) - GY);
 	const rem = (px: number) => `${px / 16}rem`;
 
 	const places = $derived(
 		new Map(
-			schema.boites.map((b) => {
+			schema.boxes.map((b) => {
 				// Une colonne moins remplie est centrée en hauteur.
-				const dans = schema.boites.filter((o) => o.colonne === b.colonne).length;
-				const decal = ((schema.rangs - dans) * (H + GY)) / 2;
-				return [b.id, { x: b.colonne * (L + GX), y: decal + b.rang * (H + GY) }];
+				const inside = schema.boxes.filter((o) => o.column === b.column).length;
+				const decal = ((schema.ranks - inside) * (H + GY)) / 2;
+				return [b.id, { x: b.column * (L + GX), y: decal + b.rank * (H + GY) }];
 			})
 		)
 	);
 
-	interface Trait {
+	interface Line {
 		x1: number;
 		y1: number;
 		x2: number;
 		y2: number;
-		longueur: number;
+		length: number;
 		angle: number;
 		label: string;
 	}
 
-	const traits = $derived(
-		schema.fleches.flatMap((f): Trait[] => {
-			const a = places.get(f.de);
-			const b = places.get(f.vers);
+	const lines = $derived(
+		schema.arrows.flatMap((f): Line[] => {
+			const a = places.get(f.from);
+			const b = places.get(f.to);
 			if (!a || !b) return [];
 			let x1: number, y1: number, x2: number, y2: number;
 			if (b.x > a.x) {
@@ -61,47 +61,47 @@
 			}
 			const d = Math.hypot(x2 - x1, y2 - y1) || 1;
 			const [ux, uy] = [(x2 - x1) / d, (y2 - y1) / d];
-			return [{ x1, y1, x2, y2, longueur: d, angle: Math.atan2(uy, ux), label: f.label }];
+			return [{ x1, y1, x2, y2, length: d, angle: Math.atan2(uy, ux), label: f.label }];
 		})
 	);
 </script>
 
-{#snippet ligne(enfants: Noeud[])}
-	{#each enfants as e, i (i)}
-		{#if e.type === 'texte'}{e.texte}{:else if e.type === 'objet'}<Objet objet={e.objet} {onthread} />{/if}
+{#snippet row(children: ViewNode[])}
+	{#each children as e, i (i)}
+		{#if e.type === 'text'}{e.text}{:else if e.type === 'object'}<ObjectChip object={e.object} {onthread} />{/if}
 	{/each}
 {/snippet}
 
-{#if schema.boites.length}
+{#if schema.boxes.length}
 	<div class="defile">
-		<div class="schema" style:width={rem(largeur)} style:height={rem(hauteur)}>
+		<div class="schema" style:width={rem(width)} style:height={rem(height)}>
 			<!-- Des traits en CSS : Servo ne colore pas un tracé SVG depuis un jeton du thème. -->
-			{#each traits as t, i (i)}
+			{#each lines as t, i (i)}
 				<i
-					class="trait"
+					class="line"
 					style:left={rem(t.x1)}
 					style:top={rem(t.y1)}
-					style:width={rem(t.longueur)}
+					style:width={rem(t.length)}
 					style:transform="rotate({t.angle}rad)"
 				></i>
 			{/each}
-			{#each traits as t, i (i)}
+			{#each lines as t, i (i)}
 				{#if t.label}
-					<span class="lien" style:left={rem((t.x1 + t.x2) / 2)} style:top={rem((t.y1 + t.y2) / 2)}>{t.label}</span>
+					<span class="link" style:left={rem((t.x1 + t.x2) / 2)} style:top={rem((t.y1 + t.y2) / 2)}>{t.label}</span>
 				{/if}
 			{/each}
-			{#each schema.boites as b (b.id)}
+			{#each schema.boxes as b (b.id)}
 				{@const p = places.get(b.id)}
 				<div
-					class="boite"
-					data-ton={b.ton}
+					class="box"
+					data-tone={b.tone}
 					style:left={rem(p?.x ?? 0)}
 					style:top={rem(p?.y ?? 0)}
 					style:width={rem(L)}
 					style:height={rem(H)}
 				>
-					{#if b.titre}<span class="nom">{b.titre}</span>{/if}
-					{#if b.texte.length}<span class="detail">{@render ligne(b.texte)}</span>{/if}
+					{#if b.title}<span class="name">{b.title}</span>{/if}
+					{#if b.text.length}<span class="detail">{@render row(b.text)}</span>{/if}
 				</div>
 			{/each}
 		</div>
@@ -117,14 +117,14 @@
 		position: relative;
 		flex: none;
 	}
-	.trait {
+	.line {
 		position: absolute;
 		height: 0;
 		border-top: 1.25px solid var(--hb-text-3);
 		transform-origin: 0 0;
 	}
 	/* La pointe, au bout du trait. */
-	.trait::after {
+	.line::after {
 		content: '';
 		position: absolute;
 		right: 0;
@@ -134,7 +134,7 @@
 		border-top: 0.25rem solid transparent;
 		border-bottom: 0.25rem solid transparent;
 	}
-	.lien {
+	.link {
 		position: absolute;
 		transform: translate(-50%, -50%);
 		max-width: 3.5rem;
@@ -147,7 +147,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.boite {
+	.box {
 		position: absolute;
 		display: flex;
 		flex-direction: column;
@@ -160,22 +160,22 @@
 		text-align: center;
 		overflow: hidden;
 	}
-	.boite[data-ton='accent'] {
+	.box[data-tone='accent'] {
 		border-color: var(--hb-accent);
 		background: var(--hb-accent-soft);
 	}
-	.boite[data-ton='ok'] {
+	.box[data-tone='ok'] {
 		border-color: var(--hb-ok);
 	}
-	.boite[data-ton='warn'] {
+	.box[data-tone='warn'] {
 		border-color: var(--hb-warn);
 		background: var(--hb-warn-soft);
 	}
-	.boite[data-ton='danger'] {
+	.box[data-tone='danger'] {
 		border-color: var(--hb-danger);
 		background: var(--hb-danger-soft);
 	}
-	.nom {
+	.name {
 		color: var(--hb-text);
 		font-size: var(--hb-text-xs);
 		font-weight: 600;

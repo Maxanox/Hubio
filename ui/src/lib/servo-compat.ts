@@ -13,33 +13,33 @@
 
 import { setLucideProps } from '@lucide/svelte';
 
-export function estServo(): boolean {
+export function isServo(): boolean {
 	return typeof navigator !== 'undefined' && /Servo/i.test(navigator.userAgent);
 }
 
 const cache = new Map<string, string>();
 
 /** Valeur rgb() d'une variable de couleur du thème (`foreground`, `primary-foreground`…). */
-export function couleurTheme(nom: string): string {
-	const connue = cache.get(nom);
-	if (connue) return connue;
+export function themeColor(name: string): string {
+	const known = cache.get(name);
+	if (known) return known;
 	// La couleur calculée d'un élément témoin, puis un passage par un canvas 1×1
 	// pour obtenir du rgb() quel que soit le format rendu (oklch, color-mix…).
-	const temoin = document.createElement('span');
-	temoin.style.color = `var(--${nom})`;
-	temoin.style.display = 'none';
-	document.body.append(temoin);
-	const calculee = getComputedStyle(temoin).color;
-	temoin.remove();
-	let rgb = calculee;
+	const probe = document.createElement('span');
+	probe.style.color = `var(--${name})`;
+	probe.style.display = 'none';
+	document.body.append(probe);
+	const computed = getComputedStyle(probe).color;
+	probe.remove();
+	let rgb = computed;
 	const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
 	if (ctx) {
-		ctx.fillStyle = calculee;
+		ctx.fillStyle = computed;
 		ctx.fillRect(0, 0, 1, 1);
 		const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
 		rgb = `rgb(${r}, ${g}, ${b})`;
 	}
-	cache.set(nom, rgb);
+	cache.set(name, rgb);
 	return rgb;
 }
 
@@ -47,13 +47,13 @@ export function couleurTheme(nom: string): string {
  * Sous Servo, fixe la couleur des icônes Lucide créées sous le composant
  * appelant (à appeler pendant l'initialisation d'un composant).
  */
-export function couleurIcones(nom: string): void {
-	if (estServo()) setLucideProps({ color: couleurTheme(nom) });
+export function iconColors(name: string): void {
+	if (isServo()) setLucideProps({ color: themeColor(name) });
 }
 
 /** Sous Servo, la couleur à passer à une icône précise ; sinon undefined (currentColor). */
-export function couleurIcone(nom: string): string | undefined {
-	return estServo() ? couleurTheme(nom) : undefined;
+export function iconColor(name: string): string | undefined {
+	return isServo() ? themeColor(name) : undefined;
 }
 
 /**
@@ -66,17 +66,17 @@ export function couleurIcone(nom: string): string | undefined {
  * redonne au champ actif un `input` : l'état suit le champ. Les `input` en
  * retard qui arrivent ensuite ne changent plus rien.
  */
-export function champsAJour(): void {
-	if (!estServo()) return;
+export function syncFields(): void {
+	if (!isServo()) return;
 	// La dernière valeur que la page a vue passer dans un `input`, par champ :
 	// on ne redonne un `input` que si le champ a changé depuis (sinon un
 	// menu de mentions, remis à zéro à chaque saisie, perdrait sa sélection).
-	const vues = new WeakMap<EventTarget, string>();
+	const views = new WeakMap<EventTarget, string>();
 	window.addEventListener(
 		'input',
 		(e) => {
 			const el = e.target;
-			if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) vues.set(el, el.value);
+			if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) views.set(el, el.value);
 		},
 		{ capture: true }
 	);
@@ -87,7 +87,7 @@ export function champsAJour(): void {
 			if (e.isComposing || e.keyCode === 229) return;
 			const el = e.target;
 			if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
-			if (vues.get(el) === el.value) return;
+			if (views.get(el) === el.value) return;
 			el.dispatchEvent(new Event('input', { bubbles: true }));
 		},
 		{ capture: true }

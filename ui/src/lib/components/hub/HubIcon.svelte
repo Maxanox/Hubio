@@ -17,7 +17,7 @@
 	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import UsersIcon from '@lucide/svelte/icons/users';
 
-	const mots: [RegExp, typeof LayersIcon][] = [
+	const words: [RegExp, typeof LayersIcon][] = [
 		[/travel|trip|holiday|vacation|weekend|voyage|vacances|séjour|sejour|week-end/i, SendIcon],
 		[/client|quote|work|job|mission|devis|travail|boulot/i, BriefcaseIcon],
 		[/home|house|flat|apartment|moving|maison|appart|logement|déménag|demenag/i, HouseIcon],
@@ -31,19 +31,19 @@
 		[/family|friends|club|team|famille|amis|association|équipe|equipe/i, UsersIcon]
 	];
 
-	let numero = 0;
+	let number = 0;
 
-	function teinte(id: string): readonly [number, number, number] {
+	function hue(id: string): readonly [number, number, number] {
 		let h = 7;
 		for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
 		return tints[h % tints.length];
 	}
 
 	/** L'icône et la couleur d'un hub, pour qui l'affiche sans le carré (une pastille). */
-	export function iconeDuHub(id: string, name: string): { icone: typeof LayersIcon; couleur: string } {
+	export function hubIcon(id: string, name: string): { icon: typeof LayersIcon; color: string } {
 		return {
-			icone: mots.find(([re]) => re.test(name))?.[1] ?? LayersIcon,
-			couleur: `rgb(${teinte(id).join(', ')})`
+			icon: words.find(([re]) => re.test(name))?.[1] ?? LayersIcon,
+			color: `rgb(${hue(id).join(', ')})`
 		};
 	}
 </script>
@@ -52,18 +52,18 @@
 	import { untrack } from 'svelte';
 
 	let { id, name, size = 'md' }: { id: string; name: string; size?: 'md' | 'sm' } = $props();
-	const Icone = untrack(() => mots.find(([re]) => re.test(name))?.[1] ?? LayersIcon);
-	const rgb = untrack(() => teinte(id).join(', '));
-	const n = ++numero;
-	const taille = { md: 'size-5', sm: 'size-3.5' } as const;
+	const Icon = untrack(() => words.find(([re]) => re.test(name))?.[1] ?? LayersIcon);
+	const rgb = untrack(() => hue(id).join(', '));
+	const n = ++number;
+	const sizeClass = { md: 'size-5', sm: 'size-3.5' } as const;
 </script>
 
-<span class={['icone', size]} style:background="rgba({rgb}, 0.14)" style:border-color="rgba({rgb}, 0.2)">
-	<Icone class={taille[size]} color="rgb({rgb})" strokeWidth={1.75} data-n={n} />
+<span class={['icon', size]} style:background="rgba({rgb}, 0.14)" style:border-color="rgba({rgb}, 0.2)">
+	<Icon class={sizeClass[size]} color="rgb({rgb})" strokeWidth={1.75} data-n={n} />
 </span>
 
 <style>
-	.icone {
+	.icon {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;

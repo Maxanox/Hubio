@@ -1,10 +1,10 @@
 // Ce qu'un agent est en train de faire, tiré du fil d'événements de sa tâche
 // (agent-events.ts) : l'outil qu'il utilise, ou sa réflexion. Affiché par
-// `Activite.svelte` sous une conversation.
+// `Activity.svelte` sous une conversation.
 
 import type { Thread } from './agent-events.js';
 
-const OUTILS: Record<string, string> = {
+const TOOLS: Record<string, string> = {
 	fs_list: 'Browsing a folder',
 	fs_read: 'Reading a file',
 	fs_stat: 'Looking at a file',
@@ -33,23 +33,23 @@ const OUTILS: Record<string, string> = {
 };
 
 /** L'activité en cours d'une tâche vivante, en quelques mots. */
-export function activite(fil: Thread | undefined, nom = 'Hubio'): string {
-	if (fil) {
+export function activity(feed: Thread | undefined, name = 'Hubio'): string {
+	if (feed) {
 		// Le dernier élément du fil dit ce qui est en cours.
-		for (let i = fil.items.length - 1; i >= 0; i--) {
-			const it = fil.items[i];
+		for (let i = feed.items.length - 1; i >= 0; i--) {
+			const it = feed.items[i];
 			if (it.item === 'tool_call') {
-				const appel = fil.toolCalls[it.id];
-				if (appel && !appel.status) {
-					const quoi = OUTILS[appel.tool] ?? `Using ${appel.tool}`;
-					const sur = cible(appel.tool, appel.arguments);
-					return sur ? `${quoi} · ${sur}` : quoi;
+				const call = feed.toolCalls[it.id];
+				if (call && !call.status) {
+					const what = TOOLS[call.tool] ?? `Using ${call.tool}`;
+					const on = target(call.tool, call.arguments);
+					return on ? `${what} · ${on}` : what;
 				}
-				if (appel) return 'Thinking';
+				if (call) return 'Thinking';
 				break;
 			}
 			if (it.item === 'message') {
-				const m = fil.messages[it.id];
+				const m = feed.messages[it.id];
 				if (m && !m.done) return m.role === 'reasoning' ? 'Thinking' : 'Writing';
 				break;
 			}
@@ -67,16 +67,16 @@ export function activite(fil: Thread | undefined, nom = 'Hubio'): string {
 				continue;
 			}
 			if (it.item === 'approval') {
-				if (fil.approvals[it.request]?.approved === undefined) return 'Waiting for your approval';
+				if (feed.approvals[it.request]?.approved === undefined) return 'Waiting for your approval';
 				break;
 			}
 		}
 	}
-	return `${nom} is working`;
+	return `${name} is working`;
 }
 
 /** Une durée courte : « 12 s », « 1 min 05 s ». */
-export function duree(ms: number): string {
+export function duration(ms: number): string {
 	const s = Math.max(0, Math.floor(ms / 1000));
 	if (s < 60) return `${s} s`;
 	return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`;
@@ -84,25 +84,25 @@ export function duree(ms: number): string {
 
 // ---- Les étapes d'une demande (la trace montrée sous la conversation) ------
 
-export type EtatEtape = 'running' | 'done' | 'error' | 'waiting';
+export type StepState = 'running' | 'done' | 'error' | 'waiting';
 
 /** Une étape de ce qu'a fait l'agent : un outil, une réflexion, un accord. */
-export interface Etape {
-	cle: string;
-	sorte: 'thought' | 'note' | 'tool' | 'approval' | 'summary';
+export interface StepInfo {
+	key: string;
+	kind: 'thought' | 'note' | 'tool' | 'approval' | 'summary';
 	/** Ce qu'il fait ou a fait, en quelques mots (« Reading a file »). */
-	quoi: string;
+	what: string;
 	/** Sur quoi (« ~/Documents/plan.md », « Folder notes: … »). */
 	detail?: string;
-	etat: EtatEtape;
+	status: StepState;
 	/** L'outil, pour une étape d'outil. */
-	outil?: string;
+	tool?: string;
 	/** memory_save réussi : rappelé d'office ou non, ou déjà retenu (tiré du résultat de l'outil). */
-	souvenir?: 'recalled' | 'not_recalled' | 'known';
+	memory?: 'recalled' | 'not_recalled' | 'known';
 }
 
 /** Ce que dit le résultat de memory_save (JSON du cœur, memory.rs). */
-function souvenir(result?: string): Etape['souvenir'] {
+function memory(result?: string): StepInfo['memory'] {
 	if (!result) return undefined;
 	try {
 		const r = JSON.parse(result);
@@ -113,7 +113,7 @@ function souvenir(result?: string): Etape['souvenir'] {
 	}
 }
 
-const PASSE: Record<string, string> = {
+const PAST: Record<string, string> = {
 	fs_list: 'Browsed a folder',
 	fs_read: 'Read a file',
 	fs_stat: 'Looked at a file',
@@ -144,16 +144,16 @@ const PASSE: Record<string, string> = {
 };
 
 /** Les arguments qui disent sur quoi porte un appel, dans l'ordre où les chercher. */
-const CLES = ['path', 'dir', 'from', 'query', 'url', 'command', 'name', 'hub', 'id', 'goal', 'description', 'text'];
+const KEYS = ['path', 'dir', 'from', 'query', 'url', 'command', 'name', 'hub', 'id', 'goal', 'description', 'text'];
 
 function court(s: string, n = 90): string {
 	const t = s.replace(/\s+/g, ' ').trim();
 	return t.length > n ? t.slice(0, n - 1) + '…' : t;
 }
 
-function lireArgs(brut: string): Record<string, unknown> | null {
+function parseArgs(raw: string): Record<string, unknown> | null {
 	try {
-		const v = JSON.parse(brut);
+		const v = JSON.parse(raw);
 		return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 	} catch {
 		return null; // Arguments encore en train d'arriver.
@@ -161,18 +161,18 @@ function lireArgs(brut: string): Record<string, unknown> | null {
 }
 
 /** Sur quoi porte un appel d'outil, tiré de ses arguments. */
-export function cible(outil: string, brut: string, nom: (id?: string) => string | undefined = (id) => id): string | undefined {
-	const a = lireArgs(brut);
+export function target(tool: string, raw: string, name: (id?: string) => string | undefined = (id) => id): string | undefined {
+	const a = parseArgs(raw);
 	if (!a) return undefined;
-	if (outil === 'task_delegate') {
-		const qui = typeof a.agent === 'string' ? nom(a.agent) : undefined;
-		const quoi = typeof a.goal === 'string' ? a.goal : typeof a.description === 'string' ? a.description : '';
-		return court([qui, quoi].filter(Boolean).join(': '));
+	if (tool === 'task_delegate') {
+		const who = typeof a.agent === 'string' ? name(a.agent) : undefined;
+		const what = typeof a.goal === 'string' ? a.goal : typeof a.description === 'string' ? a.description : '';
+		return court([who, what].filter(Boolean).join(': '));
 	}
-	if (outil === 'todo_write') return undefined;
+	if (tool === 'todo_write') return undefined;
 	// Ce que Hubio retient : le texte du souvenir, entier ou presque.
-	if ((outil === 'memory_save' || outil === 'memory_update') && typeof a.text === 'string') return court(a.text, 160);
-	for (const k of CLES) {
+	if ((tool === 'memory_save' || tool === 'memory_update') && typeof a.text === 'string') return court(a.text, 160);
+	for (const k of KEYS) {
 		const v = a[k];
 		if (typeof v === 'string' && v.trim()) return court(v);
 	}
@@ -185,46 +185,46 @@ export function cible(outil: string, brut: string, nom: (id?: string) => string 
  * accords demandés, le résumé de la conversation. Sa réponse n'en fait pas
  * partie (elle s'affiche à part).
  */
-export function etapes(
-	fil: Thread | undefined,
-	nom?: (id?: string) => string | undefined,
+export function steps(
+	feed: Thread | undefined,
+	name?: (id?: string) => string | undefined,
 	/** La tâche est encore vivante : sinon rien n'est plus « en cours ». */
-	vivante = true
-): Etape[] {
-	if (!fil) return [];
-	const out: Etape[] = [];
+	liveList = true
+): StepInfo[] {
+	if (!feed) return [];
+	const out: StepInfo[] = [];
 	// La réponse finale (le dernier message de l'agent) n'est pas une étape.
-	let derniere = -1;
-	for (let i = fil.items.length - 1; i >= 0; i--) {
-		const it = fil.items[i];
-		if (it.item === 'message' && fil.messages[it.id]?.role === 'assistant') {
-			derniere = i;
+	let last = -1;
+	for (let i = feed.items.length - 1; i >= 0; i--) {
+		const it = feed.items[i];
+		if (it.item === 'message' && feed.messages[it.id]?.role === 'assistant') {
+			last = i;
 			break;
 		}
 	}
-	fil.items.forEach((it, i) => {
+	feed.items.forEach((it, i) => {
 		if (it.item === 'message') {
-			const m = fil.messages[it.id];
+			const m = feed.messages[it.id];
 			if (!m || m.role === 'user') return;
 			if (m.role === 'reasoning') {
 				const t = m.text.trim();
-				const fini = m.done || !vivante;
+				const finished = m.done || !liveList;
 				out.push({
-					cle: 'm' + it.id,
-					sorte: 'thought',
-					quoi: fini ? 'Thought' : 'Thinking',
-					detail: t ? court(fini ? t : t.slice(-160), 160) : undefined,
-					etat: fini ? 'done' : 'running'
+					key: 'm' + it.id,
+					kind: 'thought',
+					what: finished ? 'Thought' : 'Thinking',
+					detail: t ? court(finished ? t : t.slice(-160), 160) : undefined,
+					status: finished ? 'done' : 'running'
 				});
-			} else if (i !== derniere && m.text.trim()) {
-				out.push({ cle: 'm' + it.id, sorte: 'note', quoi: court(m.text, 160), etat: 'done' });
+			} else if (i !== last && m.text.trim()) {
+				out.push({ key: 'm' + it.id, kind: 'note', what: court(m.text, 160), status: 'done' });
 			}
 		} else if (it.item === 'tool_call') {
-			const c = fil.toolCalls[it.id];
+			const c = feed.toolCalls[it.id];
 			if (!c) return;
-			const present = OUTILS[c.tool] ?? `Using ${c.tool}`;
-			const etat: EtatEtape = !c.status
-				? vivante
+			const present = TOOLS[c.tool] ?? `Using ${c.tool}`;
+			const status: StepState = !c.status
+				? liveList
 					? 'running'
 					: 'error'
 				: c.status === 'done'
@@ -232,59 +232,59 @@ export function etapes(
 					: 'error';
 			// Seul un appel réussi se dit au passé : un refus ou un échec ne
 			// doit pas faire croire que c'est fait.
-			const quoi =
+			const what =
 				c.status === 'done'
-					? (PASSE[c.tool] ?? `Used ${c.tool}`)
+					? (PAST[c.tool] ?? `Used ${c.tool}`)
 					: c.status === 'denied'
 						? `Denied: ${present}`
 						: c.status === 'error'
 							? `Failed: ${present}`
-							: c.status || !vivante
+							: c.status || !liveList
 								? `Didn't finish: ${present}`
 								: present;
 			// Un échec dit pourquoi (outil inventé par le modèle, arguments
 			// invalides, fichier absent…) : sinon « trop d'erreurs » tombe
 			// sans que l'on sache lesquelles.
-			const sur = cible(c.tool, c.arguments, nom);
-			const pourquoi = c.status === 'error' && c.result ? court(c.result, 120) : undefined;
+			const on = target(c.tool, c.arguments, name);
+			const why = c.status === 'error' && c.result ? court(c.result, 120) : undefined;
 			out.push({
-				cle: 't' + it.id,
-				sorte: 'tool',
-				quoi,
-				detail: [sur, pourquoi].filter(Boolean).join(' · ') || undefined,
-				etat,
-				outil: c.tool,
-				...(c.tool === 'memory_save' && c.status === 'done' ? { souvenir: souvenir(c.result) } : {})
+				key: 't' + it.id,
+				kind: 'tool',
+				what,
+				detail: [on, why].filter(Boolean).join(' · ') || undefined,
+				status,
+				tool: c.tool,
+				...(c.tool === 'memory_save' && c.status === 'done' ? { memory: memory(c.result) } : {})
 			});
 		} else if (it.item === 'approval') {
-			const a = fil.approvals[it.request];
+			const a = feed.approvals[it.request];
 			if (!a) return;
 			out.push({
-				cle: 'a' + it.request,
-				sorte: 'approval',
-				quoi:
+				key: 'a' + it.request,
+				kind: 'approval',
+				what:
 					a.approved === undefined
 						? 'Waiting for your approval'
 						: a.approved
 							? 'You approved'
 							: 'You declined',
 				detail: a.reason ? court(a.reason) : a.capabilities[0],
-				etat: a.approved === undefined ? 'waiting' : a.approved ? 'done' : 'error'
+				status: a.approved === undefined ? 'waiting' : a.approved ? 'done' : 'error'
 			});
 		} else if (it.item === 'event') {
 			const e = it.event;
 			if (e.type === 'step_started' && /^model:\d+\.\d+\.compact/.test(e.step)) {
 				out.push({
-					cle: 'c' + e.seq,
-					sorte: 'summary',
-					quoi: vivante ? 'Summarizing the conversation' : 'Summarized the conversation',
-					etat: vivante ? 'running' : 'done'
+					key: 'c' + e.seq,
+					kind: 'summary',
+					what: liveList ? 'Summarizing the conversation' : 'Summarized the conversation',
+					status: liveList ? 'running' : 'done'
 				});
 			} else if (e.type === 'step_finished' && /^model:\d+\.\d+\.compact/.test(e.step)) {
-				const s = [...out].reverse().find((x) => x.sorte === 'summary' && x.etat === 'running');
+				const s = [...out].reverse().find((x) => x.kind === 'summary' && x.status === 'running');
 				if (s) {
-					s.quoi = 'Summarized the conversation';
-					s.etat = 'done';
+					s.what = 'Summarized the conversation';
+					s.status = 'done';
 				}
 			}
 		}

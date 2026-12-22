@@ -71,7 +71,7 @@ import XIcon from '@lucide/svelte/icons/x';
 import ZapIcon from '@lucide/svelte/icons/zap';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const ICONES: Record<string, Component<any>> = {
+export const ICONS: Record<string, Component<any>> = {
 	'activity': ActivityIcon,
 	'alarm-clock': AlarmClockIcon,
 	'arrow-down': ArrowDownIcon,

@@ -4,7 +4,7 @@
 //     fichiers du hub), les hubs, les apps, et les docs et fichiers de tout
 //     l'OS trouvés par le catalogue (`os_search`).
 // Le choix s'écrit « @Nom » ou « #Nom » dans le champ. À l'envoi, `encoder`
-// le remplace par la balise de l'objet (#lib/objets.ts), que l'interface rend
+// le remplace par la balise de l'objet (#lib/objects.ts), que l'interface rend
 // en pastille et que l'agent lit avec son identifiant (un chemin pour un
 // fichier, qu'il peut passer à `doc_read`).
 //
@@ -19,19 +19,19 @@
 import type { Action } from 'svelte/action';
 import { memo } from './memo.js';
 import { core, type OsItem } from './core.js';
-import { COMMANDES } from './commandes.js';
-import { balise, type NomObjet, type ObjetCite } from './objets.js';
+import { COMMANDS } from './commands.js';
+import { tag, type ObjectName, type CitedObject } from './objects.js';
 
-export interface Mentionnable extends ObjetCite {
+export interface Mentionable extends CitedObject {
 	/** Ce qui s'affiche à droite : « hub », « thread », « app »… */
-	genre: string;
+	objectKind: string;
 	/** Une commande (« /clear ») et non un objet : elle remplace le texte du champ. */
-	commande?: string;
+	command?: string;
 	/** Le signe tapé (« @ » ou « # ») : il reste devant le nom choisi. */
-	signe?: Signe;
+	sign?: Sign;
 }
 
-const GENRES: Record<NomObjet, string> = {
+const KINDS: Record<ObjectName, string> = {
 	Thread: 'thread',
 	Hub: 'hub',
 	App: 'app',
@@ -41,25 +41,25 @@ const GENRES: Record<NomObjet, string> = {
 };
 
 /** Les deux signes : « @ » désigne un acteur, « # » un contenu. */
-export type Signe = '@' | '#';
+export type Sign = '@' | '#';
 
 /** Les mentions choisies, par signe et nom affiché (« #Budget ») : de quoi
  *  encoder à l'envoi. */
-const choisies = new Map<string, ObjetCite>();
+const chosenObjects = new Map<string, CitedObject>();
 
-const echapper = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Remplace chaque « @Nom » ou « #Nom » choisi dans le menu par la balise
  *  de l'objet, en une passe : les plus longs d'abord (« #Budget 2027 » avant
  *  « #Budget »), seulement en mot entier (« #Budgets » reste du texte), et
  *  jamais dans une balise déjà posée. Les choix sont ensuite oubliés : une
  *  mention vaut pour le message où on l'a choisie. */
-export function encoder(texte: string): string {
-	const cles = [...choisies.keys()].sort((a, b) => b.length - a.length);
-	if (cles.length === 0) return texte;
-	const re = new RegExp(`(^|[\\s(\\[{'"])(${cles.map(echapper).join('|')})(?=$|[\\s.,;:!?)\\]}'"])`, 'g');
-	const out = texte.replace(re, (_, avant: string, cle: string) => avant + balise(choisies.get(cle)!));
-	choisies.clear();
+export function encoder(text: string): string {
+	const keys = [...chosenObjects.keys()].sort((a, b) => b.length - a.length);
+	if (keys.length === 0) return text;
+	const re = new RegExp(`(^|[\\s(\\[{'"])(${keys.map(escapeRegExp).join('|')})(?=$|[\\s.,;:!?)\\]}'"])`, 'g');
+	const out = text.replace(re, (_, before: string, key: string) => before + tag(chosenObjects.get(key)!));
+	chosenObjects.clear();
 	return out;
 }
 
@@ -71,50 +71,50 @@ const net = (s: string) =>
 		.slice(0, 60);
 
 /** Les acteurs (@) : les threads, les plus récents en tête, puis les agents. */
-function acteurs(): Mentionnable[] {
-	const out: Mentionnable[] = [];
+function actors(): Mentionable[] {
+	const out: Mentionable[] = [];
 	const agents = new Set(memo.components.filter((c) => c.kind === 'agent').map((c) => c.id));
 	for (const t of [...memo.tasks].sort((a, b) => b.id - a.id)) {
 		if (t.parent === undefined || t.follows !== undefined || !t.description) continue;
-		out.push({ tag: 'Thread', id: String(t.id), label: net(t.description), genre: GENRES.Thread });
+		out.push({ tag: 'Thread', id: String(t.id), label: net(t.description), objectKind: KINDS.Thread });
 	}
 	for (const c of memo.components) {
-		if (agents.has(c.id)) out.push({ tag: 'Agent', id: c.id, label: net(c.name), genre: GENRES.Agent });
+		if (agents.has(c.id)) out.push({ tag: 'Agent', id: c.id, label: net(c.name), objectKind: KINDS.Agent });
 	}
 	return out.filter((c) => c.label);
 }
 
 /** Les contenus (#) connus sans demander au cœur : ceux de la page, les
  *  hubs, les apps. */
-function contenus(extra: Mentionnable[]): Mentionnable[] {
-	const out: Mentionnable[] = extra.map((c) => ({ ...c, label: net(c.label) }));
+function contents(extra: Mentionable[]): Mentionable[] {
+	const out: Mentionable[] = extra.map((c) => ({ ...c, label: net(c.label) }));
 	for (const h of memo.hubs) {
-		if (!h.archived) out.push({ tag: 'Hub', id: h.id, label: net(h.name), genre: GENRES.Hub });
+		if (!h.archived) out.push({ tag: 'Hub', id: h.id, label: net(h.name), objectKind: KINDS.Hub });
 	}
-	for (const a of memo.apps) out.push({ tag: 'App', id: a.id, label: net(a.name), genre: GENRES.App });
+	for (const a of memo.apps) out.push({ tag: 'App', id: a.id, label: net(a.name), objectKind: KINDS.App });
 	return out.filter((c) => c.label);
 }
 
 /** Un doc ou un fichier trouvé par le catalogue, désigné par son chemin. */
-export function depuisCatalogue(item: OsItem): Mentionnable | undefined {
+export function fromCatalog(item: OsItem): Mentionable | undefined {
 	if (item.kind !== 'doc' && item.kind !== 'file') return undefined;
-	const deux = item.ref.indexOf(':');
-	const chemin = deux > 0 ? item.ref.slice(deux + 1) : '';
+	const both = item.ref.indexOf(':');
+	const path = both > 0 ? item.ref.slice(both + 1) : '';
 	const label = net(item.title);
-	if (!chemin || !label) return undefined;
+	if (!path || !label) return undefined;
 	// Le dossier, pour distinguer deux « README ».
-	const dossier = chemin.split('/').slice(-2, -1)[0];
-	return { tag: 'File', id: chemin, label, genre: dossier ? `${item.kind} · ${dossier}` : item.kind };
+	const folder = path.split('/').slice(-2, -1)[0];
+	return { tag: 'File', id: path, label, objectKind: folder ? `${item.kind} · ${folder}` : item.kind };
 }
 
 /** Le signe et le mot en cours juste avant le curseur, ou rien. Un « # »
  *  suivi d'une espace (un titre Markdown) n'ouvre rien. */
-export function enCours(avant: string): { signe: Signe; mot: string } | undefined {
-	const m = /(^|\s)([@#])([^\s@#]{0,40})$/.exec(avant);
-	return m ? { signe: m[2] as Signe, mot: m[3] } : undefined;
+export function running(before: string): { sign: Sign; word: string } | undefined {
+	const m = /(^|\s)([@#])([^\s@#]{0,40})$/.exec(before);
+	return m ? { sign: m[2] as Sign, word: m[3] } : undefined;
 }
 
-const sansAccent = (s: string) =>
+const stripAccents = (s: string) =>
 	s
 		.normalize('NFD')
 		.replace(/[̀-ͯ]/g, '')
@@ -122,237 +122,237 @@ const sansAccent = (s: string) =>
 
 export interface MentionsOptions {
 	/** D'autres contenus à proposer en tête après « # » (ceux de la page). */
-	extra?: () => Mentionnable[];
+	extra?: () => Mentionable[];
 }
 
 const MAX = 8;
 
-export const mentions: Action<HTMLInputElement | HTMLTextAreaElement, MentionsOptions | undefined> = (champ: HTMLInputElement | HTMLTextAreaElement, options) => {
+export const mentions: Action<HTMLInputElement | HTMLTextAreaElement, MentionsOptions | undefined> = (field: HTMLInputElement | HTMLTextAreaElement, options) => {
 	let opts = options ?? {};
 	let menu: HTMLDivElement | undefined;
-	let propositions: Mentionnable[] = [];
-	let actif = 0;
+	let suggestions: Mentionable[] = [];
+	let active = 0;
 	/** Où commence le « @ » ou le « # » en cours dans la valeur du champ. */
-	let debut = -1;
+	let start = -1;
 	/** Les docs et fichiers que le catalogue a rendus, et pour quel mot. */
-	let trouves: Mentionnable[] = [];
-	let trouvesPour: string | undefined;
-	let minuterie: ReturnType<typeof setTimeout> | undefined;
+	let found: Mentionable[] = [];
+	let foundFor: string | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	let generation = 0;
 	/** Le mot en cours, et si on a bougé dans le menu (flèches, souris). */
-	let courant: { signe: Signe; mot: string } | undefined;
-	let navigue = false;
+	let current: { sign: Sign; word: string } | undefined;
+	let navigating = false;
 
-	const curseur = () => champ.selectionStart ?? champ.value.length;
+	const caret = () => field.selectionStart ?? field.value.length;
 
-	function fermer() {
+	function close() {
 		menu?.remove();
 		menu = undefined;
-		debut = -1;
-		clearTimeout(minuterie);
+		start = -1;
+		clearTimeout(timer);
 		generation++;
 	}
 
-	function dessiner() {
+	function draw() {
 		if (!menu) {
 			menu = document.createElement('div');
 			menu.className = 'hb-mention-menu hb-pop-in';
 			menu.setAttribute('role', 'listbox');
 			// Garder le focus dans le champ pendant le clic.
 			menu.addEventListener('mousedown', (e) => e.preventDefault());
-			(champ.parentElement ?? document.body).appendChild(menu);
+			(field.parentElement ?? document.body).appendChild(menu);
 		}
 		menu.textContent = '';
-		propositions.forEach((p, i) => {
-			const ligne = document.createElement('button');
-			ligne.type = 'button';
-			ligne.className = 'hb-mention-item' + (i === actif ? ' actif' : '');
-			ligne.setAttribute('role', 'option');
-			const nom = document.createElement('span');
-			nom.className = 'nom';
-			nom.textContent = p.label;
-			const genre = document.createElement('span');
-			genre.className = 'genre';
-			genre.textContent = p.genre;
-			ligne.append(nom, genre);
-			ligne.addEventListener('click', () => choisir(i));
-			ligne.addEventListener('mouseenter', () => {
-				navigue = true;
-				if (actif === i) return;
-				actif = i;
-				dessiner();
+		suggestions.forEach((p, i) => {
+			const row = document.createElement('button');
+			row.type = 'button';
+			row.className = 'hb-mention-item' + (i === active ? ' active' : '');
+			row.setAttribute('role', 'option');
+			const name = document.createElement('span');
+			name.className = 'name';
+			name.textContent = p.label;
+			const objectKind = document.createElement('span');
+			objectKind.className = 'objectKind';
+			objectKind.textContent = p.objectKind;
+			row.append(name, objectKind);
+			row.addEventListener('click', () => choose(i));
+			row.addEventListener('mouseenter', () => {
+				navigating = true;
+				if (active === i) return;
+				active = i;
+				draw();
 			});
-			menu!.appendChild(ligne);
+			menu!.appendChild(row);
 		});
 	}
 
-	function suivre() {
-		const avant = champ.value.slice(0, curseur());
+	function watch() {
+		const before = field.value.slice(0, caret());
 		// « / » en tête du champ : les commandes de la conversation.
-		const c = /^\/([a-zA-Z-]{0,20})$/.exec(champ.value);
+		const c = /^\/([a-zA-Z-]{0,20})$/.exec(field.value);
 		if (c) {
-			debut = 0;
+			start = 0;
 			const q = c[1].toLowerCase();
-			propositions = COMMANDES.filter((x) => x.nom.startsWith(q) && x.nom !== q).map((x) => ({
+			suggestions = COMMANDS.filter((x) => x.name.startsWith(q) && x.name !== q).map((x) => ({
 				tag: 'Hub',
-				id: x.nom,
-				label: '/' + x.nom,
-				genre: x.description,
-				commande: x.nom
+				id: x.name,
+				label: '/' + x.name,
+				objectKind: x.description,
+				command: x.name
 			}));
-			if (propositions.length === 0) return fermer();
-			actif = Math.min(actif, propositions.length - 1);
-			return dessiner();
+			if (suggestions.length === 0) return close();
+			active = Math.min(active, suggestions.length - 1);
+			return draw();
 		}
-		const m = enCours(avant);
-		courant = m;
-		if (!m) return fermer();
-		debut = avant.length - m.mot.length - 1;
-		const q = sansAccent(m.mot);
-		const parNom = (liste: Mentionnable[]) =>
+		const m = running(before);
+		current = m;
+		if (!m) return close();
+		start = before.length - m.word.length - 1;
+		const q = stripAccents(m.word);
+		const byName = (list: Mentionable[]) =>
 			q
 				? [
-						...liste.filter((c) => sansAccent(c.label).startsWith(q)),
-						...liste.filter((c) => !sansAccent(c.label).startsWith(q) && sansAccent(c.label).includes(q))
+						...list.filter((c) => stripAccents(c.label).startsWith(q)),
+						...list.filter((c) => !stripAccents(c.label).startsWith(q) && stripAccents(c.label).includes(q))
 					]
-				: liste;
-		let tous: Mentionnable[];
-		if (m.signe === '@') {
-			annulerRecherche();
-			tous = parNom(acteurs());
+				: list;
+		let all: Mentionable[];
+		if (m.sign === '@') {
+			cancelSearch();
+			all = byName(actors());
 		} else {
 			// Ce qui est connu d'abord, puis le catalogue : ses réponses arrivent
 			// après coup et ne doivent pas passer devant la ligne choisie. Celles
 			// du mot d'avant restent si leur nom correspond (pas de clignotement).
-			const catalogue = trouvesPour === q ? trouves : parNom(trouves);
-			tous = [...parNom(contenus(opts.extra?.() ?? [])), ...catalogue];
-			if (trouvesPour !== q && q) chercher(q, m.mot);
-			else annulerRecherche();
+			const catalog = foundFor === q ? found : byName(found);
+			all = [...byName(contents(opts.extra?.() ?? [])), ...catalog];
+			if (foundFor !== q && q) search(q, m.word);
+			else cancelSearch();
 		}
-		const vus = new Set<string>();
-		propositions = tous
+		const seen = new Set<string>();
+		suggestions = all
 			.filter((c) => {
-				const cle = c.tag + ':' + c.id;
-				if (vus.has(cle)) return false;
-				vus.add(cle);
+				const key = c.tag + ':' + c.id;
+				if (seen.has(key)) return false;
+				seen.add(key);
 				return true;
 			})
 			.slice(0, MAX)
-			.map((c) => ({ ...c, signe: m.signe }));
-		if (propositions.length === 0) {
-			if (m.signe === '@') return fermer();
+			.map((c) => ({ ...c, sign: m.sign }));
+		if (suggestions.length === 0) {
+			if (m.sign === '@') return close();
 			// Rien de connu pour l'instant : le catalogue peut encore répondre.
 			menu?.remove();
 			menu = undefined;
 			return;
 		}
-		actif = Math.min(actif, propositions.length - 1);
-		dessiner();
+		active = Math.min(active, suggestions.length - 1);
+		draw();
 	}
 
 	/** Les docs et fichiers de tout l'OS pour ce mot, un peu après la
 	 *  frappe ; le menu se redessine quand ils arrivent, si on n'a pas
 	 *  tapé autre chose entre-temps. */
-	function annulerRecherche() {
-		clearTimeout(minuterie);
+	function cancelSearch() {
+		clearTimeout(timer);
 		generation++;
 	}
 
-	function chercher(q: string, mot: string) {
-		clearTimeout(minuterie);
+	function search(q: string, word: string) {
+		clearTimeout(timer);
 		const n = ++generation;
-		minuterie = setTimeout(() => {
-			core.osSearch(mot, { kinds: ['doc', 'file'], limit: 6 }).then(
+		timer = setTimeout(() => {
+			core.osSearch(word, { kinds: ['doc', 'file'], limit: 6 }).then(
 				(r) => {
 					if (n !== generation) return;
-					trouves = r.items.map(depuisCatalogue).filter((x): x is Mentionnable => !!x);
-					trouvesPour = q;
-					if (document.activeElement === champ) suivre();
+					found = r.items.map(fromCatalog).filter((x): x is Mentionable => !!x);
+					foundFor = q;
+					if (document.activeElement === field) watch();
 				},
 				() => {}
 			);
 		}, 150);
 	}
 
-	function choisir(i: number) {
-		const p = propositions[i];
-		if (!p || debut < 0) return;
-		if (p.commande) {
-			champ.value = '/' + p.commande;
-			fermer();
-			champ.dispatchEvent(new Event('input', { bubbles: true }));
-			champ.setSelectionRange(champ.value.length, champ.value.length);
+	function choose(i: number) {
+		const p = suggestions[i];
+		if (!p || start < 0) return;
+		if (p.command) {
+			field.value = '/' + p.command;
+			close();
+			field.dispatchEvent(new Event('input', { bubbles: true }));
+			field.setSelectionRange(field.value.length, field.value.length);
 			return;
 		}
-		const signe = p.signe ?? '@';
+		const sign = p.sign ?? '@';
 		// Deux choses du même nom dans un message : la seconde prend « (2) ».
 		let label = p.label;
-		for (let n = 2; choisies.has(signe + label) && choisies.get(signe + label)!.id !== p.id; n++) {
+		for (let n = 2; chosenObjects.has(sign + label) && chosenObjects.get(sign + label)!.id !== p.id; n++) {
 			label = `${p.label} (${n})`;
 		}
-		choisies.set(signe + label, { tag: p.tag, id: p.id, label: p.label });
-		const fin = curseur();
-		const pose = signe + label + ' ';
-		champ.value = champ.value.slice(0, debut) + pose + champ.value.slice(fin);
-		const place = debut + pose.length;
-		fermer();
+		chosenObjects.set(sign + label, { tag: p.tag, id: p.id, label: p.label });
+		const end = caret();
+		const placed = sign + label + ' ';
+		field.value = field.value.slice(0, start) + placed + field.value.slice(end);
+		const place = start + placed.length;
+		close();
 		// Prévenir Svelte (bind:value), puis remettre le curseur après la mention.
-		champ.dispatchEvent(new Event('input', { bubbles: true }));
-		champ.setSelectionRange(place, place);
+		field.dispatchEvent(new Event('input', { bubbles: true }));
+		field.setSelectionRange(place, place);
 	}
 
-	function touche(ev: Event) {
+	function shortcutKey(ev: Event) {
 		const e = ev as KeyboardEvent;
 		if (!menu) return;
 		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
 			e.preventDefault();
-			const n = propositions.length;
-			actif = (actif + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
-			navigue = true;
-			dessiner();
-		} else if (e.key === 'Enter' && courant?.signe === '#' && !navigue && !voulu()) {
+			const n = suggestions.length;
+			active = (active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+			navigating = true;
+			draw();
+		} else if (e.key === 'Enter' && current?.sign === '#' && !navigating && !wanted()) {
 			// « issue #12 » puis Entrée : on envoie, le menu ne prend pas la main.
-			fermer();
+			close();
 		} else if (e.key === 'Enter' || e.key === 'Tab') {
 			// Avant l'envoi du formulaire.
 			e.preventDefault();
 			e.stopPropagation();
-			choisir(actif);
+			choose(active);
 		} else if (e.key === 'Escape') {
 			e.preventDefault();
 			e.stopPropagation();
-			fermer();
+			close();
 		}
 	}
 
 	/** Après « # », Entrée choisit seulement si le mot tapé (deux lettres au
 	 *  moins, pas un nombre) commence le nom de la ligne : sinon c'est du texte. */
-	function voulu(): boolean {
-		const mot = sansAccent(courant?.mot ?? '');
-		const p = propositions[actif];
-		return !!p && mot.length >= 2 && !/^\d+$/.test(mot) && sansAccent(p.label).startsWith(mot);
+	function wanted(): boolean {
+		const word = stripAccents(current?.word ?? '');
+		const p = suggestions[active];
+		return !!p && word.length >= 2 && !/^\d+$/.test(word) && stripAccents(p.label).startsWith(word);
 	}
 
-	const surSaisie = () => {
-		actif = 0;
-		navigue = false;
-		suivre();
+	const onInput = () => {
+		active = 0;
+		navigating = false;
+		watch();
 	};
-	champ.addEventListener('input', surSaisie);
-	champ.addEventListener('click', suivre);
-	champ.addEventListener('keydown', touche, true);
-	champ.addEventListener('blur', fermer);
+	field.addEventListener('input', onInput);
+	field.addEventListener('click', watch);
+	field.addEventListener('keydown', shortcutKey, true);
+	field.addEventListener('blur', close);
 
 	return {
 		update(next) {
 			opts = next ?? {};
 		},
 		destroy() {
-			fermer();
-			champ.removeEventListener('input', surSaisie);
-			champ.removeEventListener('click', suivre);
-			champ.removeEventListener('keydown', touche, true);
-			champ.removeEventListener('blur', fermer);
+			close();
+			field.removeEventListener('input', onInput);
+			field.removeEventListener('click', watch);
+			field.removeEventListener('keydown', shortcutKey, true);
+			field.removeEventListener('blur', close);
 		}
 	};
 };

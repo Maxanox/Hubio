@@ -3,52 +3,52 @@
    --hb-*. Même mise en page que Docs : la liste à gauche, le classeur à droite. */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-.cache { display: none !important; }
+.is-hidden { display: none !important; }
 
 #app { display: flex; height: 100%; }
 
 /* ---- Colonne des notes ---- */
-#cote {
+#side {
   width: 19rem; flex: none; display: flex; flex-direction: column;
   background: rgb(255 255 255 / 0.02); border-right: 1px solid var(--hb-line);
 }
-.entete {
+.header {
   display: flex; align-items: center; justify-content: space-between;
   flex: none; height: 2.5rem; padding: 0 0.5rem 0 1rem;
   border-bottom: 1px solid var(--hb-line);
 }
-.marque {
+.mark {
   display: flex; align-items: center; gap: 0.5rem;
   font-size: var(--hb-text-sm); font-weight: 600; letter-spacing: -0.01em;
 }
-.icone-app {
+.app-icon {
   width: 1.5rem; height: 1.5rem; border-radius: 0.45rem;
   display: flex; align-items: center; justify-content: center;
   background: rgb(120 200 160 / 0.14); border: 1px solid rgb(120 200 160 / 0.2);
 }
-.recherche {
+.search {
   margin: 1rem 1rem 0.75rem; padding: 0 0.625rem; height: 2rem; flex: none;
   border-radius: var(--hb-radius-sm);
   display: flex; align-items: center; gap: 0.5rem;
   background: var(--hb-surface); border: 1px solid var(--hb-line);
 }
 /* Une classe (docs.js de Docs) et non :focus-within, que Servo 0.8 ne connaît pas. */
-.recherche.focus {
+.search.focus {
   border-color: var(--hb-accent); background: var(--hb-surface-hover); box-shadow: var(--hb-focus-ring);
 }
-.recherche input {
+.search input {
   flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
   color: var(--hb-text); font: inherit; font-size: var(--hb-text-sm);
 }
-.recherche input::placeholder { color: var(--hb-text-3); }
-#liste { flex: 1; overflow-y: auto; padding: 0 0.5rem; }
+.search input::placeholder { color: var(--hb-text-3); }
+#list { flex: 1; overflow-y: auto; padding: 0 0.5rem; }
 .element {
   display: block; width: 100%; text-align: left; cursor: pointer;
   padding: 0.5rem; margin-bottom: 0.125rem; border: 0; border-radius: var(--hb-radius-md);
   background: transparent; color: inherit; font: inherit;
 }
 .element:hover { background: var(--hb-surface); }
-.element.actif { background: var(--hb-surface-strong); }
+.element.is-active { background: var(--hb-surface-strong); }
 .element .t {
   font-size: var(--hb-text-sm); font-weight: 500; line-height: 1.35;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -57,171 +57,171 @@ html, body { margin: 0; height: 100%; }
   margin-top: 0.125rem; font-size: var(--hb-text-xs); line-height: 1.4; color: var(--hb-text-3);
   max-height: 2.8em; overflow: hidden;
 }
-.element .nouveau {
+.element .isNew {
   display: inline-block; margin-left: 0.375rem; padding: 0 0.375rem; border-radius: 0.3rem;
   font-size: 0.6875rem; font-weight: 500; color: var(--hb-accent); background: var(--hb-accent-soft);
 }
 /* Ouverte seule : le nom du hub au-dessus de ses notes ; un clic replie. */
-.groupe {
+.group {
   display: block; width: 100%; text-align: left; border: 0; background: none; cursor: pointer;
   font-family: inherit;
   padding: 0.75rem 0.5rem 0.25rem; font-size: var(--hb-text-xs); font-weight: 500;
   color: var(--hb-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.groupe:hover { color: var(--hb-text-2); }
-.groupe:first-child { padding-top: 0.25rem; }
-.liste-vide { padding: 0.5rem; font-size: var(--hb-text-sm); color: var(--hb-text-3); line-height: 1.55; }
-#pied {
+.group:hover { color: var(--hb-text-2); }
+.group:first-child { padding-top: 0.25rem; }
+.empty-list { padding: 0.5rem; font-size: var(--hb-text-sm); color: var(--hb-text-3); line-height: 1.55; }
+#foot {
   flex: none; padding: 0.625rem 1rem; font-size: var(--hb-text-xs); color: var(--hb-text-3);
   border-top: 1px solid var(--hb-line);
 }
 
 /* ---- Zone principale ---- */
-#principal {
+#main-part {
   flex: 1; min-width: 0; display: flex; flex-direction: column;
   background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.1), transparent 70%);
 }
-.vide {
+.empty {
   margin: auto; max-width: 26rem; padding: 1.5rem; text-align: center;
   font-size: var(--hb-text-sm); line-height: 1.55; color: var(--hb-text-2);
 }
-.vide p { margin: 0.375rem 0 0; }
-.touches { white-space: nowrap; }
-.discret { font-size: var(--hb-text-xs); color: var(--hb-text-3); }
+.empty p { margin: 0.375rem 0 0; }
+.keys { white-space: nowrap; }
+.subtle { font-size: var(--hb-text-xs); color: var(--hb-text-3); }
 
-#tableau { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.barre {
+#table { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bar {
   display: flex; align-items: center; gap: 0.5rem; flex: none;
   height: 2.5rem; padding: 0 0.75rem 0 1.25rem;
   border-bottom: 1px solid var(--hb-line);
 }
-.titre-note { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.625rem; }
-#titre {
+.note-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.625rem; }
+#title {
   font-size: var(--hb-text-sm); font-weight: 600; letter-spacing: -0.01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#chemin {
+#path {
   font-size: var(--hb-text-xs); color: var(--hb-text-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-#etat { font-size: var(--hb-text-xs); color: var(--hb-text-3); margin-right: 0.25rem; }
-#corbeille:hover { color: var(--hb-danger); background: var(--hb-danger-soft); }
+#state { font-size: var(--hb-text-xs); color: var(--hb-text-3); margin-right: 0.25rem; }
+#trash:hover { color: var(--hb-danger); background: var(--hb-danger-soft); }
 
 #message {
   position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%);
   padding: 0.5rem 0.875rem; border-radius: var(--hb-radius-md); font-size: var(--hb-text-sm);
   background: rgb(30 31 38); border: 1px solid var(--hb-line-strong);
 }
-#message.erreur { color: var(--hb-danger); }
+#message.error { color: var(--hb-danger); }
 
 /* Servo 0.8 sélectionne le texte indicatif d'un champ vide qui a le focus. */
 input:placeholder-shown::selection { background: transparent; }
 
 /* ---- Vue d'un hub ---- */
-.lieu {
+.place {
   font-weight: 500; color: var(--hb-text-3); max-width: 9rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.lieu:empty { display: none; }
+.place:empty { display: none; }
 /* Une note seule (onglet du hub au nom de la note) : pas de liste. */
-.seule #cote { display: none; }
-.seule #corbeille { display: none; }
+.only #side { display: none; }
+.only #trash { display: none; }
 
 
 /* ---- Créer un tableau ---- */
-.creer { margin: 0.75rem 1rem 0; }
-.creer .hb-input { width: 100%; }
+.create { margin: 0.75rem 1rem 0; }
+.create .hb-input { width: 100%; }
 
 /* ---- La barre d'outils ---- */
-.outils {
+.tools {
   display: flex; align-items: center; gap: 0.125rem; flex: none; flex-wrap: wrap;
   padding: 0.3125rem 0.75rem; border-bottom: 1px solid var(--hb-line);
 }
-.outils.eteint .outil { opacity: 0.35; }
-.outil {
+.tools.off .tool { opacity: 0.35; }
+.tool {
   min-width: 1.875rem; height: 1.75rem; padding: 0 0.375rem; border: 0; border-radius: var(--hb-radius-sm);
   display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem;
   background: transparent; color: var(--hb-text-2); font: inherit; font-size: var(--hb-text-sm); cursor: pointer;
 }
-.outil.large { font-size: var(--hb-text-xs); padding: 0 0.5rem; }
-.outil:hover { background: var(--hb-surface-hover); color: var(--hb-text); }
-.outil.allume { background: var(--hb-accent-soft); color: var(--hb-text); }
-.outils-trait { width: 1px; height: 1.125rem; margin: 0 0.375rem; background: var(--hb-line); }
-.lettre-couleur { font-weight: 600; border-bottom: 2px solid var(--hb-accent); line-height: 1.1; }
+.tool.large { font-size: var(--hb-text-xs); padding: 0 0.5rem; }
+.tool:hover { background: var(--hb-surface-hover); color: var(--hb-text); }
+.tool.lit { background: var(--hb-accent-soft); color: var(--hb-text); }
+.tools-line { width: 1px; height: 1.125rem; margin: 0 0.375rem; background: var(--hb-line); }
+.letter-color { font-weight: 600; border-bottom: 2px solid var(--hb-accent); line-height: 1.1; }
 
 /* ---- La barre de formule ---- */
-.formule {
+.formula {
   display: flex; align-items: center; flex: none; height: 2rem;
   border-bottom: 1px solid var(--hb-line); font-size: var(--hb-text-sm);
 }
-.adresse {
+.address {
   flex: none; width: 6.5rem; padding: 0 0.75rem; color: var(--hb-text-2);
   font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   border-right: 1px solid var(--hb-line); line-height: 2rem;
 }
 .fx { flex: none; padding: 0 0.625rem; color: var(--hb-text-3); font-style: italic; font-size: var(--hb-text-xs); }
-#saisie {
+#input {
   flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; padding: 0 0.5rem 0 0;
   background: transparent; color: var(--hb-text); font: inherit; font-family: var(--hb-font-mono, inherit);
 }
 
 /* ---- La grille ---- */
 #zone { flex: 1; min-height: 0; overflow: auto; outline: 0; position: relative; }
-.chargement { padding: 1.5rem; color: var(--hb-text-3); font-size: var(--hb-text-sm); }
-.chargement.erreur { color: var(--hb-danger); }
+.loading { padding: 1.5rem; color: var(--hb-text-3); font-size: var(--hb-text-sm); }
+.loading.error { color: var(--hb-danger); }
 /* Un <table> mis en blocs : thead/tbody en blocs, chaque ligne en flex, les
    cases en blocs de largeur donnée (tables.js). Sous Servo, une case de
    tableau ne sert de repère ni au sticky (en-têtes et volets figés ne
    restaient pas en place) ni à un enfant en position: absolute. */
-.grille {
+.grid {
   display: block; font-size: var(--hb-text-sm); font-variant-numeric: tabular-nums; user-select: none;
 }
-.grille thead, .grille tbody { display: block; }
-.grille tr { display: flex; align-items: stretch; }
-.grille th, .grille td { display: block; flex: none; }
-.grille thead { position: sticky; top: 0; z-index: 6; }
-.grille th {
+.grid thead, .grid tbody { display: block; }
+.grid tr { display: flex; align-items: stretch; }
+.grid th, .grid td { display: block; flex: none; }
+.grid thead { position: sticky; top: 0; z-index: 6; }
+.grid th {
   background: var(--hb-bg); color: var(--hb-text-3);
   font-weight: 500; font-size: var(--hb-text-xs); cursor: default;
 }
-.grille thead th {
+.grid thead th {
   height: 1.5rem; line-height: calc(1.5rem - 1px); text-align: center;
   border-bottom: 1px solid var(--hb-line); border-right: 1px solid var(--hb-line);
 }
-.grille thead th.coin { position: sticky; left: 0; z-index: 2; cursor: pointer; }
-.grille th.numero {
+.grid thead th.corner { position: sticky; left: 0; z-index: 2; cursor: pointer; }
+.grid th.row-number {
   position: sticky; left: 0; z-index: 3;
   display: flex; align-items: center; justify-content: center;
   border-right: 1px solid var(--hb-line); border-bottom: 1px solid var(--hb-line);
 }
-.grille th.dans { color: var(--hb-text); background: rgb(142 150 255 / 0.12); }
-.grille th:hover { color: var(--hb-text); }
-.case {
+.grid th.inside { color: var(--hb-text); background: rgb(142 150 255 / 0.12); }
+.grid th:hover { color: var(--hb-text); }
+.cell {
   position: relative; min-height: 26px; padding: 0 0.375rem;
   border-right: 1px solid rgb(255 255 255 / 0.05); border-bottom: 1px solid rgb(255 255 255 / 0.05);
   cursor: cell; overflow: hidden;
 }
 /* Centrée par la hauteur de ligne (la case n'est plus une case de tableau). */
-.case .v { white-space: nowrap; overflow: hidden; text-overflow: clip; line-height: 25px; }
-.case.nombre .v { text-align: right; }
-.case.logique .v, .case.erreur .v { text-align: center; }
-.case.erreur .v { color: var(--hb-danger); }
-.case.h-left .v { text-align: left; }
-.case.h-center .v { text-align: center; }
-.case.h-right .v { text-align: right; }
-.case.gras .v { font-weight: 600; }
-.case.italique .v { font-style: italic; }
-.case.retour { padding-top: 0.25rem; padding-bottom: 0.25rem; }
-.case.retour .v { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
-.case.choisie { box-shadow: inset 0 0 0 999px rgb(142 150 255 / 0.12); }
-.case.active { box-shadow: inset 0 0 0 2px var(--hb-accent); }
+.cell .v { white-space: nowrap; overflow: hidden; text-overflow: clip; line-height: 25px; }
+.cell.number .v { text-align: right; }
+.cell.boolean .v, .cell.error .v { text-align: center; }
+.cell.error .v { color: var(--hb-danger); }
+.cell.h-left .v { text-align: left; }
+.cell.h-center .v { text-align: center; }
+.cell.h-right .v { text-align: right; }
+.cell.bold .v { font-weight: 600; }
+.cell.italic .v { font-style: italic; }
+.cell.back { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.cell.back .v { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.cell.chosen { box-shadow: inset 0 0 0 999px rgb(142 150 255 / 0.12); }
+.cell.active { box-shadow: inset 0 0 0 2px var(--hb-accent); }
 /* L'éditeur reste dans le flux de la case : sous Servo, une case de tableau
    (même en position: relative) n'est pas le bloc conteneur d'un enfant en
    position: absolute ; l'éditeur prenait alors toute la grille (#zone). */
-.case.edition { padding: 0; display: flex; }
-.case.edition .v { display: none; }
+.cell.edition { padding: 0; display: flex; }
+.cell.edition .v { display: none; }
 /* Toute la hauteur de la ligne (plus haute si une case voisine passe à la ligne). */
-.case .editeur {
+.cell .editor {
   flex: 1; align-self: stretch; min-width: 0; min-height: 25px;
   padding: 0 0.375rem; border: 0; outline: 0; margin: 0; border-radius: 0;
   background: var(--hb-panel); color: var(--hb-text); font: inherit;
@@ -229,65 +229,65 @@ input:placeholder-shown::selection { background: transparent; }
 }
 /* Figé : les lignes collent en haut (la ligne entière, tables.js), les
    colonnes à gauche (chaque case). */
-.grille tr.fige-ligne { position: sticky; z-index: 5; }
-.grille .fige-l { background-color: var(--hb-bg); }
-.grille .fige-c { position: sticky; z-index: 2; background-color: var(--hb-bg); }
-.grille thead th.fige-c { z-index: 1; }
-.fige-bord-l { border-bottom: 2px solid var(--hb-line-strong) !important; }
-.fige-bord-c { border-right: 2px solid var(--hb-line-strong) !important; }
+.grid tr.frozen-row { position: sticky; z-index: 5; }
+.grid .frozen-r { background-color: var(--hb-bg); }
+.grid .frozen-c { position: sticky; z-index: 2; background-color: var(--hb-bg); }
+.grid thead th.frozen-c { z-index: 1; }
+.frozen-edge-r { border-bottom: 2px solid var(--hb-line-strong) !important; }
+.frozen-edge-c { border-right: 2px solid var(--hb-line-strong) !important; }
 
 /* ---- Ce qu'un agent a changé depuis la dernière visite ----
    Un coin accent dans la case, un fond léger ; la valeur d'avant au survol
    et dans la barre de revue. */
 /* Le coin est un dégradé de fond et non un ::after en position: absolute,
    qui sous Servo se place par rapport à la grille et non à la case. */
-.case.agent {
+.cell.agent {
   background-image:
     linear-gradient(225deg, var(--hb-accent) 5px, transparent 5px),
     linear-gradient(rgb(142 150 255 / 0.1), rgb(142 150 255 / 0.1));
 }
-.revue {
+.review {
   display: flex; align-items: center; gap: 0.375rem; flex: none;
   margin: 0.5rem 0.75rem; padding: 0.3125rem 0.3125rem 0.3125rem 0.875rem;
   border-radius: var(--hb-radius-lg); border: 1px solid var(--hb-line-strong);
   background: var(--hb-panel); font-size: var(--hb-text-sm); color: var(--hb-text-2);
 }
-.revue-point { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--hb-accent); }
-.revue-texte { flex: 1; margin-left: 0.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.revue-nav { display: flex; margin-right: 0.25rem; }
-.revue-fleche { min-width: 2rem; padding-left: 0; padding-right: 0; font-size: 1.125rem; line-height: 1; }
+.review-dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--hb-accent); }
+.review-text { flex: 1; margin-left: 0.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.review-nav { display: flex; margin-right: 0.25rem; }
+.review-arrow { min-width: 2rem; padding-left: 0; padding-right: 0; font-size: 1.125rem; line-height: 1; }
 
-.lecture {
+.reading {
   flex: none; margin: 0.5rem 0.75rem 0; padding: 0.5rem 0.875rem; border-radius: var(--hb-radius-lg);
   border: 1px solid var(--hb-line-strong); background: var(--hb-panel);
   font-size: var(--hb-text-sm); color: var(--hb-text-2);
 }
 
 /* ---- Les onglets des feuilles ---- */
-.onglets {
+.tabs {
   display: flex; align-items: center; gap: 0.125rem; flex: none; height: 2.25rem;
   padding: 0 0.5rem; border-top: 1px solid var(--hb-line); background: rgb(255 255 255 / 0.015);
 }
-.onglets-liste { display: flex; align-items: center; gap: 0.125rem; min-width: 0; overflow-x: auto; }
-.onglet {
+.tab-list { display: flex; align-items: center; gap: 0.125rem; min-width: 0; overflow-x: auto; }
+.tab {
   display: inline-flex; align-items: center; gap: 0.375rem; flex: none;
   height: 1.625rem; padding: 0 0.75rem; border: 0; border-radius: var(--hb-radius-sm);
   background: transparent; color: var(--hb-text-2); font: inherit; font-size: var(--hb-text-xs); cursor: pointer;
 }
-.onglet:hover { background: var(--hb-surface); color: var(--hb-text); }
-.onglet.actif { background: var(--hb-surface-strong); color: var(--hb-text); font-weight: 500; }
-.onglet-point { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--hb-accent); }
-.onglet-champ {
+.tab:hover { background: var(--hb-surface); color: var(--hb-text); }
+.tab.is-active { background: var(--hb-surface-strong); color: var(--hb-text); font-weight: 500; }
+.tab-dot { width: 0.375rem; height: 0.375rem; border-radius: 50%; background: var(--hb-accent); }
+.tab-field {
   width: 8rem; height: 1.625rem; padding: 0 0.5rem; border-radius: var(--hb-radius-sm);
   border: 1px solid var(--hb-accent); outline: 0; background: var(--hb-surface-hover);
   color: var(--hb-text); font: inherit; font-size: var(--hb-text-xs);
 }
-.onglet-ajout {
+.tab-add {
   flex: none; width: 1.625rem; height: 1.625rem; border: 0; border-radius: var(--hb-radius-sm);
   background: transparent; color: var(--hb-text-3); font: inherit; font-size: 1rem; cursor: pointer;
 }
-.onglet-ajout:hover { background: var(--hb-surface); color: var(--hb-text); }
-.statut {
+.tab-add:hover { background: var(--hb-surface); color: var(--hb-text); }
+.status {
   margin-left: auto; padding: 0 0.5rem; font-size: var(--hb-text-xs); color: var(--hb-text-2);
   white-space: nowrap; font-variant-numeric: tabular-nums;
 }
@@ -302,25 +302,25 @@ input:placeholder-shown::selection { background: transparent; }
   border-radius: var(--hb-radius-md); border: 1px solid var(--hb-line-strong);
   background: var(--hb-menu); font-size: var(--hb-text-sm);
 }
-.menu-titre { padding: 0.375rem 0.5rem 0.25rem; font-size: var(--hb-text-xs); color: var(--hb-text-3); }
-.menu-trait { height: 1px; margin: 0.375rem 0; background: var(--hb-line); }
-.article {
+.menu-title { padding: 0.375rem 0.5rem 0.25rem; font-size: var(--hb-text-xs); color: var(--hb-text-3); }
+.menu-line { height: 1px; margin: 0.375rem 0; background: var(--hb-line); }
+.menu-item {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
   width: 100%; text-align: left; padding: 0.4375rem 0.5rem; border: 0; border-radius: var(--hb-radius-sm);
   background: transparent; color: var(--hb-text); font: inherit; cursor: pointer;
 }
-.article:hover { background: var(--hb-surface-hover); }
-.article .indice { color: var(--hb-text-3); font-size: var(--hb-text-xs); font-variant-numeric: tabular-nums; }
-.article.coche { color: var(--hb-accent); }
-.article.danger { color: var(--hb-danger); }
-.article.danger:hover { background: var(--hb-danger-soft); }
-.pastilles { display: grid; grid-template-columns: repeat(4, 1.75rem); gap: 0.375rem; padding: 0.25rem; }
-.menu.etroit { min-width: 0; }
-.pastille {
+.menu-item:hover { background: var(--hb-surface-hover); }
+.menu-item .hint { color: var(--hb-text-3); font-size: var(--hb-text-xs); font-variant-numeric: tabular-nums; }
+.menu-item.checked { color: var(--hb-accent); }
+.menu-item.danger { color: var(--hb-danger); }
+.menu-item.danger:hover { background: var(--hb-danger-soft); }
+.chips { display: grid; grid-template-columns: repeat(4, 1.75rem); gap: 0.375rem; padding: 0.25rem; }
+.menu.narrow { min-width: 0; }
+.chip {
   width: 1.75rem; height: 1.75rem; padding: 0; border-radius: 50%; cursor: pointer;
   border: 1px solid var(--hb-line-strong);
 }
-.pastille:hover { border-color: var(--hb-text); }
-.pastille.aucune {
+.chip:hover { border-color: var(--hb-text); }
+.chip.none {
   background: linear-gradient(135deg, transparent 46%, var(--hb-danger) 46%, var(--hb-danger) 54%, transparent 54%);
 }

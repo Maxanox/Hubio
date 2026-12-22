@@ -30,18 +30,18 @@
 	import WebPageSettings from './WebPageSettings.svelte';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
-	import { touche } from '#lib/raccourcis.svelte.js';
-	import { reduireMouvement } from '#lib/mouvement.js';
+	import { shortcutKey } from '#lib/shortcuts.svelte.js';
+	import { reduceMotion } from '#lib/motion.js';
 	import SafetySettings from '#lib/components/SafetySettings.svelte';
-	import { MOTEURS } from '#lib/components/modal/recherche.js';
+	import { ENGINES } from '#lib/components/modal/search.js';
 
 	let {
-		voulue = '',
+		wanted = '',
 		cell = '',
 		onleave
 	}: {
 		/** La section ouverte d'abord (?section=securite, « Noted » → memoire). */
-		voulue?: string;
+		wanted?: string;
 		/** La case de Safety visée par une carte d'accord (?cell=untrusted.write). */
 		cell?: string;
 		/** On part vers une autre page (Components) : le modal se ferme. */
@@ -49,49 +49,49 @@
 	} = $props();
 
 	const SECTIONS = [
-		['modeles', 'Models', CpuIcon],
-		['securite', 'Safety', ShieldCheckIcon],
-		['limites', 'Limits', GaugeIcon],
-		['memoire', 'Memory', BrainIcon],
+		['models', 'Models', CpuIcon],
+		['safety', 'Safety', ShieldCheckIcon],
+		['limits', 'Limits', GaugeIcon],
+		['memory', 'Memory', BrainIcon],
 		['web', 'Web search', GlobeIcon],
 		['webpages', 'Web pages', AppWindowIcon],
 		['audit', 'Audit log', ScrollTextIcon],
-		['confidentialite', 'Privacy', LockIcon],
+		['privacy', 'Privacy', LockIcon],
 		['interface', 'Interface', SparklesIcon],
 		['pulse', 'Pulse', ActivityIcon],
-		['raccourcis', 'Shortcuts', KeyboardIcon],
-		['apropos', 'About', InfoIcon]
+		['shortcuts', 'Shortcuts', KeyboardIcon],
+		['about', 'About', InfoIcon]
 	] as const;
 	type Section = (typeof SECTIONS)[number][0];
 	// Lues une fois, à l'ouverture (le modal recrée la page à chaque fois).
-	const depart = untrack(() => SECTIONS.find(([id]) => id === voulue)?.[0]);
-	let section: Section = $state(depart ?? 'modeles');
-	const caseVisee = untrack(() => cell);
+	const depart = untrack(() => SECTIONS.find(([id]) => id === wanted)?.[0]);
+	let section: Section = $state(depart ?? 'models');
+	const targetCell = untrack(() => cell);
 	let settings = $state<Settings | null>(null);
 	let version = $state('');
-	let erreur = $state('');
+	let error = $state('');
 	let message = $state('');
-	let occupe = $state(false);
+	let busy = $state(false);
 
 	// Le formulaire, recopié des réglages à chaque chargement.
 	let prefs: ModelPreferences = $state({ prefer: 'local', local: true, private_local: true });
 	// Réglage d'affichage : appliqué et enregistré dès le clic.
-	let mouvementReduit = $state(false);
+	let reducedMotion = $state(false);
 
 	// Combien de temps on garde les conversations : appliqué dès le clic.
-	const DUREES = [
+	const DURATIONS = [
 		[30, '30 days', 'The default. Older requests, replies and tool results are erased.'],
 		[365, 'One year', 'Enough to find a conversation from last season.'],
 		[0, 'Always', 'Nothing is erased. Kept on this computer only.']
 	] as const;
-	async function garderConversations(jours: number) {
-		erreur = '';
+	async function keepConversations(days: number) {
+		error = '';
 		message = '';
 		try {
-			settings = await core.setSettings({ history: { keep_days: jours } });
-			message = jours ? `Conversations are kept ${jours} days.` : 'Conversations are kept.';
+			settings = await core.setSettings({ history: { keep_days: days } });
+			message = days ? `Conversations are kept ${days} days.` : 'Conversations are kept.';
 		} catch (e) {
-			erreur = String(e);
+			error = String(e);
 		}
 	}
 
@@ -100,280 +100,280 @@
 	// Remise à l'adresse enregistrée seulement quand celle-ci change : un
 	// autre réglage ne vide pas ce qui est en train d'être tapé.
 	let searxng = $state('');
-	let searxngEnregistre: string | undefined;
+	let savedSearxng: string | undefined;
 	$effect(() => {
-		const enregistre = settings?.web?.searxng;
-		if (enregistre !== undefined && enregistre !== searxngEnregistre) {
-			searxngEnregistre = enregistre;
-			searxng = enregistre;
+		const saved = settings?.web?.searxng;
+		if (saved !== undefined && saved !== savedSearxng) {
+			savedSearxng = saved;
+			searxng = saved;
 		}
 	});
-	async function reglerWeb(change: Partial<WebSearchPreferences>, dit: string) {
+	async function setWeb(change: Partial<WebSearchPreferences>, said: string) {
 		if (!settings) return;
-		erreur = '';
+		error = '';
 		message = '';
 		try {
 			settings = await core.setSettings({ web: { ...settings.web, ...change } });
-			message = dit;
+			message = said;
 		} catch (e) {
-			erreur = String(e).replace(/^Error: /, '');
+			error = String(e).replace(/^Error: /, '');
 		}
 	}
 
-	async function basculerMouvement() {
-		const voulu = !mouvementReduit;
-		mouvementReduit = voulu;
-		reduireMouvement(voulu);
-		erreur = '';
+	async function toggleMotion() {
+		const wanted = !reducedMotion;
+		reducedMotion = wanted;
+		reduceMotion(wanted);
+		error = '';
 		try {
-			const s = await core.setInterface({ reduce_motion: voulu });
+			const s = await core.setInterface({ reduce_motion: wanted });
 			settings = s;
 		} catch (e) {
-			erreur = String(e);
+			error = String(e);
 		}
 	}
 
 	// La taille de l'interface : appliquée dès le clic par le shell (null :
 	// automatique, d'après l'écran).
-	const TAILLES = [100, 125, 150, 175, 200, 250, 300];
-	let taille = $state<number | null>(null);
-	async function choisirTaille(t: number | null) {
-		taille = t;
-		erreur = '';
+	const SIZES = [100, 125, 150, 175, 200, 250, 300];
+	let size = $state<number | null>(null);
+	async function chooseSize(t: number | null) {
+		size = t;
+		error = '';
 		try {
 			settings = await core.setInterface({ scale: t });
 		} catch (e) {
-			erreur = String(e).replace(/^Error: /, '');
+			error = String(e).replace(/^Error: /, '');
 		}
 	}
 
 	// Le moteur des recherches Web (Super+T) : appliqué dès le clic.
-	let moteur = $state<InterfacePreferences['web_search']>('duckduckgo');
-	async function choisirMoteur(m: InterfacePreferences['web_search']) {
-		moteur = m;
-		erreur = '';
+	let engine = $state<InterfacePreferences['web_search']>('duckduckgo');
+	async function chooseEngine(m: InterfacePreferences['web_search']) {
+		engine = m;
+		error = '';
 		try {
 			settings = await core.setInterface({ web_search: m });
 		} catch (e) {
-			erreur = String(e);
+			error = String(e);
 		}
 	}
-	let fournisseur = $state('');
-	let modele = $state('');
+	let provider = $state('');
+	let model = $state('');
 	// Un modèle hors du catalogue, saisi à la main (nom exact chez le fournisseur).
-	let autre = $state(false);
-	let cle = $state('');
+	let other = $state(false);
+	let apiKey = $state('');
 
-	const fournisseurs: CloudProvider[] = $derived(settings?.cloud?.providers ?? []);
-	const choisi = $derived(fournisseurs.find((p) => p.id === fournisseur));
-	const noteModele = $derived(choisi?.models.find((m) => m.id === modele)?.note ?? '');
+	const providers: CloudProvider[] = $derived(settings?.cloud?.providers ?? []);
+	const chosen = $derived(providers.find((p) => p.id === provider));
+	const modelNote = $derived(chosen?.models.find((m) => m.id === model)?.note ?? '');
 	const cloud = $derived(settings?.cloud ?? null);
-	const pret = $derived(!!cloud && cloud.provider !== '' && cloud.key_set);
+	const ready = $derived(!!cloud && cloud.provider !== '' && cloud.key_set);
 
 	// Settings › Limits : les garde-fous de chaque réponse d'agent.
-	let limites: Limits = $state({ steps_per_reply: 30, minutes_per_reply: 15, cloud_cents_per_day: 200, threads_at_once: 8 });
+	let limits: Limits = $state({ steps_per_reply: 30, minutes_per_reply: 15, cloud_cents_per_day: 200, threads_at_once: 8 });
 	/** Le plafond du nuage, en euros dans le champ (centimes dans le cœur). */
 	let euros = $state(2);
-	const CHAMPS_LIMITES = [
+	const LIMIT_FIELDS = [
 		['steps_per_reply', 'Steps per reply', 'Model calls an agent makes for one reply. At the limit it pauses, and you can let it continue.', ''],
 		['minutes_per_reply', 'Minutes per reply', 'How long one reply can keep an agent working.', 'min'],
 		['threads_at_once', 'Threads at once', 'Threads working at the same time. Hubio waits or hands new work to an existing thread.', '']
 	] as const;
-	async function enregistrerLimites(l: Limits) {
-		erreur = '';
+	async function saveLimits(l: Limits) {
+		error = '';
 		message = '';
 		try {
-			remplir(await core.setSettings({ limits: l }));
+			fillIn(await core.setSettings({ limits: l }));
 			message = 'Limits saved.';
 		} catch (e) {
-			erreur = String(e);
+			error = String(e);
 		}
 	}
-	const limitesModifiees = $derived(
+	const limitsChanged = $derived(
 		!!settings &&
-			(JSON.stringify({ ...limites, cloud_cents_per_day: Math.round(euros * 100) }) !== JSON.stringify(settings.limits))
+			(JSON.stringify({ ...limits, cloud_cents_per_day: Math.round(euros * 100) }) !== JSON.stringify(settings.limits))
 	);
 
 	// Le journal d'audit : lu quand on ouvre sa section.
 	let audit: AuditEntry[] = $state([]);
 	// Chercher dans tout le journal, et dans ce qu'on a ouvert (la ligne de
 	// temps du cœur) ; sans rien taper, les 100 dernières entrées.
-	let chercheAudit = $state('');
+	let auditSearch = $state('');
 	$effect(() => {
 		if (section !== 'audit') return;
-		const q = chercheAudit.trim();
+		const q = auditSearch.trim();
 		if (!q) {
-			core.auditTail(100).then((a) => (audit = [...a].reverse()), (e) => (erreur = String(e)));
+			core.auditTail(100).then((a) => (audit = [...a].reverse()), (e) => (error = String(e)));
 			return;
 		}
-		const minuterie = setTimeout(() => {
+		const timer = setTimeout(() => {
 			core.osTimeline({ query: q, limit: 200 }).then(
 				(t) => {
-					if (chercheAudit.trim() !== q) return;
+					if (auditSearch.trim() !== q) return;
 					// Une ouverture n'a pas de numéro d'audit : un numéro négatif, à elle.
 					audit = t.moments
 						.map((m) => ({ seq: m.seq ?? -m.id, ts_ms: m.ts_ms, actor: m.actor, event: m.event, prev: '', hash: '' }))
 						.reverse();
 				},
-				(e) => (erreur = String(e))
+				(e) => (error = String(e))
 			);
 		}, 200);
-		return () => clearTimeout(minuterie);
+		return () => clearTimeout(timer);
 	});
 
 	// Settings › Memory : ce que Hubio sait de vous (memory.rs du cœur).
-	let memoires = $state<Memories | null>(null);
-	let nouveau = $state('');
-	let edition = $state<{ id: string; texte: string } | null>(null);
-	let toutOublier = $state(false);
+	let memories = $state<Memories | null>(null);
+	let newItem = $state('');
+	let edition = $state<{ id: string; text: string } | null>(null);
+	let forgetAll = $state(false);
 	$effect(() => {
-		if (section !== 'memoire') return;
-		core.listMemories().then((m) => (memoires = m), (e) => (erreur = String(e)));
+		if (section !== 'memory') return;
+		core.listMemories().then((m) => (memories = m), (e) => (error = String(e)));
 	});
-	async function memoire(action: () => Promise<Memories>, fait = '') {
-		erreur = '';
+	async function memory(action: () => Promise<Memories>, done = '') {
+		error = '';
 		message = '';
 		try {
-			memoires = await action();
-			message = fait;
+			memories = await action();
+			message = done;
 		} catch (e) {
-			erreur = String(e);
+			error = String(e);
 		}
 	}
-	const reglageMemoire = (s: Partial<MemorySettings>) => memoire(() => core.setMemorySettings(s));
-	const ECRITURE = [
+	const memorySetting = (s: Partial<MemorySettings>) => memory(() => core.setMemorySettings(s));
+	const WRITING = [
 		['explicit', 'When it is clear', 'Hubio remembers what you tell it that will still matter. You see “Noted” under its reply and can undo it.'],
 		['ask', 'Ask me each time', 'Each memory waits for your approval.']
 	] as const;
-	const RAPPEL = [
+	const RECALL = [
 		['confirmed', 'Only what I confirmed', 'What you wrote or confirmed here.'],
 		['user', 'What I told Hubio myself', 'Plus what you confirmed. Not what Hubio learned while reading your files or a thread’s work. The default.'],
 		['all', 'Everything it remembers', 'Private memories included: they make the request private, so with “Keep private tasks on this machine” it stays local or asks before going to the cloud. Never what came from untrusted content.'],
 		['off', 'Nothing', 'Hubio looks in its memory only when it needs to.']
 	] as const;
-	const ORIGINE: Record<Memory['origin'], string> = {
+	const ORIGIN: Record<Memory['origin'], string> = {
 		user: 'Written by you',
 		chat: 'Remembered while you talked',
 		wake: 'Remembered after a thread'
 	};
 
-	function remplir(s: Settings) {
+	function fillIn(s: Settings) {
 		settings = s;
 		if (s.limits) {
-			limites = { ...s.limits };
+			limits = { ...s.limits };
 			euros = s.limits.cloud_cents_per_day / 100;
 		}
 		prefs = { ...s.models };
-		mouvementReduit = s.interface?.reduce_motion ?? false;
-		taille = s.interface?.scale ?? null;
-		moteur = s.interface?.web_search ?? 'duckduckgo';
-		fournisseur = s.cloud?.provider ?? '';
-		modele = s.cloud?.model ?? '';
+		reducedMotion = s.interface?.reduce_motion ?? false;
+		size = s.interface?.scale ?? null;
+		engine = s.interface?.web_search ?? 'duckduckgo';
+		provider = s.cloud?.provider ?? '';
+		model = s.cloud?.model ?? '';
 		const p = s.cloud?.providers.find((f) => f.id === s.cloud?.provider);
-		autre = !!p && modele !== '' && !p.models.some((m) => m.id === modele);
-		cle = '';
+		other = !!p && model !== '' && !p.models.some((m) => m.id === model);
+		apiKey = '';
 	}
 
 	// Settings › Safety change aussi « Keep private tasks on this machine » :
 	// relu en revenant sur Models, pour ne pas renvoyer une valeur périmée.
 	$effect(() => {
-		if (section !== 'modeles' || !settings) return;
+		if (section !== 'models' || !settings) return;
 		core.getSettings().then((s) => (prefs = { ...s.models }), () => {});
 	});
 
-	async function charger() {
+	async function load() {
 		try {
-			remplir(await core.getSettings());
+			fillIn(await core.getSettings());
 			version = (await core.ping()).version;
 		} catch (e) {
-			erreur = String(e);
+			error = String(e);
 		}
 	}
 
-	function choisirFournisseur(id: string) {
-		fournisseur = id;
-		const p = fournisseurs.find((f) => f.id === id);
-		modele = p ? p.default_model : '';
-		autre = false;
+	function chooseProvider(id: string) {
+		provider = id;
+		const p = providers.find((f) => f.id === id);
+		model = p ? p.default_model : '';
+		other = false;
 		// Une clé collée pour un autre fournisseur ne le suit pas.
-		cle = '';
+		apiKey = '';
 	}
 
 	// Le formulaire du nuage diffère-t-il de ce qui est enregistré ?
-	const nuageModifie = $derived(
-		cle.trim() !== '' || fournisseur !== (cloud?.provider ?? '') || modele !== (cloud?.model ?? '')
+	const cloudChanged = $derived(
+		apiKey.trim() !== '' || provider !== (cloud?.provider ?? '') || model !== (cloud?.model ?? '')
 	);
-	const nomFournisseur = (id: string) => fournisseurs.find((p) => p.id === id)?.name ?? id;
+	const providerName = (id: string) => providers.find((p) => p.id === id)?.name ?? id;
 
-	async function enregistrer() {
-		occupe = true;
-		erreur = '';
+	async function save() {
+		busy = true;
+		error = '';
 		message = '';
 		try {
 			const change: Parameters<typeof core.setSettings>[0] = { models: prefs };
-			if (nuageModifie && settings?.cloud) {
-				change.cloud = { provider: fournisseur, model: modele };
-				if (cle.trim() !== '') change.cloud.api_key = cle.trim();
+			if (cloudChanged && settings?.cloud) {
+				change.cloud = { provider: provider, model: model };
+				if (apiKey.trim() !== '') change.cloud.api_key = apiKey.trim();
 			}
-			remplir(await core.setSettings(change));
+			fillIn(await core.setSettings(change));
 			message = 'Settings saved.';
 		} catch (e) {
-			erreur = String(e);
+			error = String(e);
 		} finally {
 			// La clé ne reste pas dans la page, même après une erreur.
-			cle = '';
-			occupe = false;
+			apiKey = '';
+			busy = false;
 		}
 	}
 
 	// Tester ce qui est à l'écran : enregistrer d'abord si le formulaire a
 	// changé (sinon on testerait l'ancien fournisseur).
-	async function tester() {
-		if (nuageModifie) {
-			await enregistrer();
-			if (erreur) return;
+	async function test() {
+		if (cloudChanged) {
+			await save();
+			if (error) return;
 		}
-		occupe = true;
-		erreur = '';
+		busy = true;
+		error = '';
 		message = '';
 		try {
 			const r = await core.testCloud();
-			message = `${nomFournisseur(cloud?.provider ?? '')} (${r.model}) replied: the key works.`;
+			message = `${providerName(cloud?.provider ?? '')} (${r.model}) replied: the key works.`;
 		} catch (e) {
-			erreur = String(e);
+			error = String(e);
 		} finally {
-			occupe = false;
+			busy = false;
 		}
 	}
 
-	async function oublier() {
-		occupe = true;
-		erreur = '';
+	async function forget() {
+		busy = true;
+		error = '';
 		message = '';
 		try {
-			remplir(
+			fillIn(
 				await core.setSettings({
 					cloud: { provider: cloud?.provider ?? '', model: cloud?.model ?? '', forget_key: true }
 				})
 			);
 			message = 'Key forgotten.';
 		} catch (e) {
-			erreur = String(e);
+			error = String(e);
 		} finally {
-			occupe = false;
+			busy = false;
 		}
 	}
 
-	onMount(charger);
+	onMount(load);
 </script>
 
-<div class="reglages">
+<div class="settings">
 	<div class="hb-body side-left">
 		<nav class="hb-side">
-			{#each SECTIONS as [id, titre, Icone] (id)}
+			{#each SECTIONS as [id, title, Icon] (id)}
 				<button class={['hb-row', section === id && 'active']} onclick={() => (section = id)}>
-					<Icone class="size-4" color={section === id ? ink.text : ink.muted} />
-					<span class="hb-row-title">{titre}</span>
+					<Icon class="size-4" color={section === id ? ink.text : ink.muted} />
+					<span class="hb-row-title">{title}</span>
 				</button>
 			{/each}
 			<!-- Les apps, agents et services se gèrent sur leur propre page. -->
@@ -385,10 +385,10 @@
 
 		<main class="hb-main">
 			<div class="hb-column hb-enter">
-				{#if erreur}<p class="hb-error">{erreur}</p>{/if}
+				{#if error}<p class="hb-error">{error}</p>{/if}
 				{#if message}<p class="hb-text">{message}</p>{/if}
 
-				{#if section === 'modeles'}
+				{#if section === 'models'}
 					<header>
 						<h1 class="hb-title">Models</h1>
 						<p class="hb-text">
@@ -403,14 +403,14 @@
 							<div class="grid gap-2 sm:grid-cols-2">
 								<button
 									type="button"
-									class={['tuile', prefs.prefer === 'local' && 'coche']}
+									class={['tile', prefs.prefer === 'local' && 'checked']}
 									aria-pressed={prefs.prefer === 'local'}
 									disabled={!prefs.local}
 									onclick={() => (prefs.prefer = 'local')}
 								>
 									<CpuIcon class="size-4 flex-none" color={ink.accent} />
 									<span class="min-w-0 flex-1">
-										<span class="tuile-titre">On this machine</span>
+										<span class="tile-title">On this machine</span>
 										<span class="hb-hint block">Nothing leaves. Slower on a plain CPU.</span>
 									</span>
 									<span class="case">
@@ -419,13 +419,13 @@
 								</button>
 								<button
 									type="button"
-									class={['tuile', prefs.prefer === 'cloud' && 'coche']}
+									class={['tile', prefs.prefer === 'cloud' && 'checked']}
 									aria-pressed={prefs.prefer === 'cloud'}
 									onclick={() => (prefs.prefer = 'cloud')}
 								>
 									<CloudIcon class="size-4 flex-none" color={ink.accent} />
 									<span class="min-w-0 flex-1">
-										<span class="tuile-titre">In the cloud</span>
+										<span class="tile-title">In the cloud</span>
 										<span class="hb-hint block">Faster and more capable, when allowed.</span>
 									</span>
 									<span class="case">
@@ -435,7 +435,7 @@
 							</div>
 							<button
 								type="button"
-								class={['tuile', prefs.local && 'coche']}
+								class={['tile', prefs.local && 'checked']}
 								aria-pressed={prefs.local}
 								onclick={() => {
 									prefs.local = !prefs.local;
@@ -444,7 +444,7 @@
 								}}
 							>
 								<span class="min-w-0 flex-1">
-									<span class="tuile-titre">A local model is installed</span>
+									<span class="tile-title">A local model is installed</span>
 									<span class="hb-hint block">
 										Without one, a private task waits for you to lift the label before calling a model.
 									</span>
@@ -453,7 +453,7 @@
 									{#if prefs.local}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 								</span>
 							</button>
-							{#if prefs.prefer === 'cloud' && !pret}
+							{#if prefs.prefer === 'cloud' && !ready}
 								<p class="hb-hint">
 									No provider is ready yet: pick one and enter its key below, otherwise everything
 									stays on your machine.
@@ -461,13 +461,13 @@
 							{/if}
 							<button
 								type="button"
-								class={['tuile', prefs.private_local && 'coche']}
+								class={['tile', prefs.private_local && 'checked']}
 								aria-pressed={prefs.private_local}
 								onclick={() => (prefs.private_local = !prefs.private_local)}
 							>
 								<ShieldCheckIcon class="size-4 flex-none" color={ink.ok} />
 								<span class="min-w-0 flex-1">
-									<span class="tuile-titre">Keep private tasks on this machine</span>
+									<span class="tile-title">Keep private tasks on this machine</span>
 									<span class="hb-hint block">
 										{#if prefs.private_local}
 											Anything that touches your personal files (a “private” task) stays on your
@@ -490,7 +490,7 @@
 						<section class="flex flex-col gap-4">
 							<div class="flex items-center gap-2">
 								<h2 class="hb-label flex-1">Cloud provider</h2>
-								{#if pret}
+								{#if ready}
 									<span class="hb-chip">Ready</span>
 								{:else if cloud}
 									<span class="hb-chip">Not set up</span>
@@ -504,77 +504,77 @@
 							{:else}
 								<div class="grid gap-4 sm:grid-cols-2">
 									<div class="hb-field">
-										<label class="hb-label" for="fournisseur">Provider</label>
+										<label class="hb-label" for="provider">Provider</label>
 										<select
-											id="fournisseur"
+											id="provider"
 											class="hb-input"
-											value={fournisseur}
-											onchange={(e) => choisirFournisseur(e.currentTarget.value)}
+											value={provider}
+											onchange={(e) => chooseProvider(e.currentTarget.value)}
 										>
 											<option value="">None</option>
-											{#each fournisseurs as p (p.id)}
+											{#each providers as p (p.id)}
 												<option value={p.id}>{p.name}</option>
 											{/each}
 										</select>
 									</div>
-									{#if choisi}
+									{#if chosen}
 										<div class="hb-field">
-											<label class="hb-label" for="modele">Model</label>
+											<label class="hb-label" for="model">Model</label>
 											<select
-												id="modele"
+												id="model"
 												class="hb-input"
-												value={autre ? '__autre__' : modele}
+												value={other ? '__other__' : model}
 												onchange={(e) => {
 													const v = e.currentTarget.value;
-													autre = v === '__autre__';
-													modele = autre ? '' : v;
+													other = v === '__other__';
+													model = other ? '' : v;
 												}}
 											>
-												{#each choisi.models as m (m.id)}
+												{#each chosen.models as m (m.id)}
 													<option value={m.id}>{m.name}</option>
 												{/each}
-												<option value="__autre__">Other…</option>
+												<option value="__other__">Other…</option>
 											</select>
 										</div>
 									{/if}
 								</div>
-								{#if choisi}
-									{#if autre}
+								{#if chosen}
+									{#if other}
 										<div class="hb-field">
-											<label class="hb-label" for="modele-autre">Exact model name</label>
+											<label class="hb-label" for="other-model">Exact model name</label>
 											<input
-												id="modele-autre"
+												id="other-model"
 												class="hb-input hb-mono"
 												autocomplete="off"
 												spellcheck="false"
-												bind:value={modele}
-												placeholder={choisi.default_model}
+												bind:value={model}
+												placeholder={chosen.default_model}
 											/>
 										</div>
-									{:else if noteModele}<p class="hb-hint -mt-2">{noteModele}</p>{/if}
+									{:else if modelNote}<p class="hb-hint -mt-2">{modelNote}</p>{/if}
 									<div class="hb-field">
-										<label class="hb-label" for="cle">API key</label>
+										<label class="hb-label" for="key">API key</label>
 										<input
-											id="cle"
+											id="key"
 											class="hb-input hb-mono"
 											type="password"
 											autocomplete="off"
 											spellcheck="false"
-											bind:value={cle}
-											placeholder={cloud.key_set && cloud.provider === fournisseur
+											bind:value={apiKey}
+											placeholder={cloud.key_set && cloud.provider === provider
 												? `Key saved ${cloud.key_hint ?? ''} (paste a key to replace it)`
 												: 'Paste your key here'}
 										/>
 										<p class="hb-hint flex items-start gap-1.5">
 											<KeyRoundIcon class="mt-0.5 size-3.5 flex-none" color={ink.muted} />
 											<span>
-												Create it at <span class="hb-mono">{choisi.key_url}</span>. Only the model service
+												Create it at <span class="hb-mono">{chosen.key_url}</span>. Only the model service
 												keeps it, on this disk, readable by it alone; neither agents nor this page can
 												read it back.
 											</span>
 										</p>
 									</div>
-									<p class="hb-hint">{choisi.note}</p>
+									<p class="hb-hint">{chosen.note}</p>
 								{/if}
 								{#if cloud.configured.length > 0}
 									<p class="hb-hint">
@@ -585,14 +585,14 @@
 						</section>
 
 						<div class="flex flex-wrap gap-2">
-							<button class="hb-btn primary" onclick={enregistrer} disabled={occupe}>Save</button>
-							{#if pret || (choisi && cle.trim() !== '')}
-								<button class="hb-btn" onclick={tester} disabled={occupe}>
-									{nuageModifie ? 'Save and test' : 'Test the key'}
+							<button class="hb-btn primary" onclick={save} disabled={busy}>Save</button>
+							{#if ready || (chosen && apiKey.trim() !== '')}
+								<button class="hb-btn" onclick={test} disabled={busy}>
+									{cloudChanged ? 'Save and test' : 'Test the key'}
 								</button>
 							{/if}
-							{#if pret}
-								<button class="hb-btn quiet" onclick={oublier} disabled={occupe}>Forget the key</button>
+							{#if ready}
+								<button class="hb-btn quiet" onclick={forget} disabled={busy}>Forget the key</button>
 							{/if}
 						</div>
 						{#if !settings.saved}
@@ -600,12 +600,12 @@
 								The core has no state folder: the preference will be lost when it restarts.
 							</p>
 						{/if}
-					{:else if !erreur}
+					{:else if !error}
 						<p class="hb-hint">Loading…</p>
 					{/if}
-				{:else if section === 'securite'}
-					<SafetySettings focus={caseVisee} />
-				{:else if section === 'limites'}
+				{:else if section === 'safety'}
+					<SafetySettings focus={targetCell} />
+				{:else if section === 'limits'}
 					<header>
 						<h1 class="hb-title">Limits</h1>
 						<p class="hb-text">
@@ -613,20 +613,20 @@
 						</p>
 					</header>
 					<section class="flex flex-col gap-4">
-						{#each CHAMPS_LIMITES as [cle, titre, aide, unite] (cle)}
+						{#each LIMIT_FIELDS as [apiKey, title, help, unite] (apiKey)}
 							<div class="hb-field">
-								<label class="hb-label" for={cle}>{titre}</label>
+								<label class="hb-label" for={apiKey}>{title}</label>
 								<div class="flex items-center gap-2">
-									<input id={cle} class="hb-input limite" type="number" min="0" step="1" bind:value={limites[cle]} />
+									<input id={apiKey} class="hb-input limit" type="number" min="0" step="1" bind:value={limits[apiKey]} />
 									{#if unite}<span class="hb-hint">{unite}</span>{/if}
 								</div>
-								<p class="hb-hint">{aide}</p>
+								<p class="hb-hint">{help}</p>
 							</div>
 						{/each}
 						<div class="hb-field">
-							<label class="hb-label" for="nuage-jour">Cloud spend per day</label>
+							<label class="hb-label" for="cloud-day">Cloud spend per day</label>
 							<div class="flex items-center gap-2">
-								<input id="nuage-jour" class="hb-input limite" type="number" min="0" step="0.5" bind:value={euros} />
+								<input id="cloud-day" class="hb-input limit" type="number" min="0" step="0.5" bind:value={euros} />
 								<span class="hb-hint">€</span>
 							</div>
 							<p class="hb-hint">
@@ -637,12 +637,12 @@
 						<div class="flex gap-2">
 							<button
 								class="hb-btn primary"
-								disabled={!limitesModifiees}
-								onclick={() => enregistrerLimites({ ...limites, cloud_cents_per_day: Math.max(0, Math.round(euros * 100)) })}
+								disabled={!limitsChanged}
+								onclick={() => saveLimits({ ...limits, cloud_cents_per_day: Math.max(0, Math.round(euros * 100)) })}
 								>Save</button
 							>
 							{#if settings?.limits_default}
-								<button class="hb-btn" onclick={() => enregistrerLimites({ ...settings!.limits_default })}>
+								<button class="hb-btn" onclick={() => saveLimits({ ...settings!.limits_default })}>
 									Reset to defaults
 								</button>
 							{/if}
@@ -661,14 +661,14 @@
 						type="search"
 						placeholder="Search the whole log: an agent, a tool, a file, a hub…"
 						aria-label="Search the audit log"
-						bind:value={chercheAudit}
+						bind:value={auditSearch}
 					/>
-					{#if chercheAudit.trim()}
+					{#if auditSearch.trim()}
 						<Audit entries={audit} title="Matching entries" hint="Up to 200, oldest first. Also what you opened (apps, hubs)." />
 					{:else}
 						<Audit entries={audit} title="Latest entries" hint="The 100 most recent, newest first. Each thread also shows what its agent did." />
 					{/if}
-				{:else if section === 'memoire'}
+				{:else if section === 'memory'}
 					<header>
 						<h1 class="hb-title">Memory</h1>
 						<p class="hb-text">
@@ -676,22 +676,22 @@
 							for as long as you don't forget it.
 						</p>
 					</header>
-					{#if memoires?.unavailable}
+					{#if memories?.unavailable}
 						<p class="hb-text">
-							Memory is unavailable: its database could not be opened ({memoires.unavailable}). Hubio neither
+							Memory is unavailable: its database could not be opened ({memories.unavailable}). Hubio neither
 							remembers nor recalls anything until it can.
 						</p>
-					{:else if memoires}
-						{@const s = memoires.settings}
+					{:else if memories}
+						{@const s = memories.settings}
 						<section class="flex flex-col gap-3">
 							<button
 								type="button"
-								class={['tuile', s.enabled && 'coche']}
+								class={['tile', s.enabled && 'checked']}
 								aria-pressed={s.enabled}
-								onclick={() => reglageMemoire({ enabled: !s.enabled })}
+								onclick={() => memorySetting({ enabled: !s.enabled })}
 							>
 								<span class="min-w-0 flex-1">
-									<span class="tuile-titre">Let Hubio remember</span>
+									<span class="tile-title">Let Hubio remember</span>
 									<span class="hb-hint block">Off: Hubio neither remembers nor recalls anything. Nothing is erased.</span>
 								</span>
 								<span class="case">
@@ -701,95 +701,95 @@
 						</section>
 						<section class="flex flex-col gap-3">
 							<h2 class="hb-label">When Hubio remembers</h2>
-							{#each ECRITURE as [id, titre, aide] (id)}
-								{@const coche = s.write === id}
+							{#each WRITING as [id, title, help] (id)}
+								{@const checked = s.write === id}
 								<button
 									type="button"
-									class={['tuile', coche && 'coche']}
-									aria-pressed={coche}
+									class={['tile', checked && 'checked']}
+									aria-pressed={checked}
 									disabled={!s.enabled}
-									onclick={() => reglageMemoire({ write: id })}
+									onclick={() => memorySetting({ write: id })}
 								>
 									<span class="min-w-0 flex-1">
-										<span class="tuile-titre">{titre}</span>
-										<span class="hb-hint block">{aide}</span>
+										<span class="tile-title">{title}</span>
+										<span class="hb-hint block">{help}</span>
 									</span>
 									<span class="case">
-										{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+										{#if checked}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 									</span>
 								</button>
 							{/each}
 						</section>
 						<section class="flex flex-col gap-3">
 							<h2 class="hb-label">What Hubio recalls at the start of each request</h2>
-							{#each RAPPEL as [id, titre, aide] (id)}
-								{@const coche = s.recall === id}
+							{#each RECALL as [id, title, help] (id)}
+								{@const checked = s.recall === id}
 								<button
 									type="button"
-									class={['tuile', coche && 'coche']}
-									aria-pressed={coche}
+									class={['tile', checked && 'checked']}
+									aria-pressed={checked}
 									disabled={!s.enabled}
-									onclick={() => reglageMemoire({ recall: id })}
+									onclick={() => memorySetting({ recall: id })}
 								>
 									<span class="min-w-0 flex-1">
-										<span class="tuile-titre">{titre}</span>
-										<span class="hb-hint block">{aide}</span>
+										<span class="tile-title">{title}</span>
+										<span class="hb-hint block">{help}</span>
 									</span>
 									<span class="case">
-										{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+										{#if checked}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 									</span>
 								</button>
 							{/each}
 						</section>
 						<section class="flex flex-col gap-3">
-							<h2 class="hb-label">What Hubio remembers ({memoires.memories.length})</h2>
+							<h2 class="hb-label">What Hubio remembers ({memories.memories.length})</h2>
 							<form
 								class="flex gap-2"
 								onsubmit={(e) => {
 									e.preventDefault();
-									const t = nouveau.trim();
+									const t = newItem.trim();
 									if (!t) return;
-									memoire(() => core.saveMemory(t), 'Remembered.').then(() => (nouveau = ''));
+									memory(() => core.saveMemory(t), 'Remembered.').then(() => (newItem = ''));
 								}}
 							>
-								<input class="hb-input flex-1" placeholder="Something Hubio should know about you" bind:value={nouveau} maxlength="400" />
-								<button type="submit" class="hb-btn primary" disabled={!nouveau.trim()}>Add</button>
+								<input class="hb-input flex-1" placeholder="Something Hubio should know about you" bind:value={newItem} maxlength="400" />
+								<button type="submit" class="hb-btn primary" disabled={!newItem.trim()}>Add</button>
 							</form>
-							{#each memoires.memories as m (m.id)}
-								<div class="souvenir">
+							{#each memories.memories as m (m.id)}
+								<div class="memory">
 									{#if edition?.id === m.id}
 										<form
 											class="flex gap-2"
 											onsubmit={(e) => {
 												e.preventDefault();
-												const t = edition?.texte.trim();
-												if (t && t !== m.text) memoire(() => core.saveMemory(t, m.id, m.kind), 'Saved.').then(() => (edition = null));
+												const t = edition?.text.trim();
+												if (t && t !== m.text) memory(() => core.saveMemory(t, m.id, m.kind), 'Saved.').then(() => (edition = null));
 											}}
 										>
-											<input class="hb-input flex-1" bind:value={edition.texte} maxlength="400" />
-											<button type="submit" class="hb-btn primary" disabled={!edition.texte.trim() || edition.texte.trim() === m.text}>Save</button>
+											<input class="hb-input flex-1" bind:value={edition.text} maxlength="400" />
+											<button type="submit" class="hb-btn primary" disabled={!edition.text.trim() || edition.text.trim() === m.text}>Save</button>
 											<button type="button" class="hb-btn quiet" onclick={() => (edition = null)}>Cancel</button>
 										</form>
 									{:else}
-										<p class="souvenir-texte">{m.text}</p>
+										<p class="memory-text">{m.text}</p>
 										<p class="hb-hint">
-											{m.kind === 'preference' ? 'Preference' : 'Fact'}{m.hub ? ` · hub ${m.hub}` : ''} · {ORIGINE[m.origin]}
+											{m.kind === 'preference' ? 'Preference' : 'Fact'}{m.hub ? ` · hub ${m.hub}` : ''} · {ORIGIN[m.origin]}
 											{#if m.labels.private} · Private{/if}
 											{#if m.labels.untrusted} · From untrusted content{/if}
 											{#if m.confirmed} · Confirmed{/if}
 											· {m.recalled ? 'Recalled' : 'Not recalled'}
 										</p>
 										<div class="flex gap-2">
-											<button type="button" class="hb-btn quiet" onclick={() => (edition = { id: m.id, texte: m.text })}>Edit</button>
+											<button type="button" class="hb-btn quiet" onclick={() => (edition = { id: m.id, text: m.text })}>Edit</button>
 											{#if !m.confirmed && !m.labels.untrusted}
 												<button
 													type="button"
 													class="hb-btn quiet"
 													title={m.labels.private ? 'Recalled from now on: it makes each request private' : undefined}
-													onclick={() => memoire(() => core.confirmMemory(m.id), 'Confirmed.')}>Confirm</button
+													onclick={() => memory(() => core.confirmMemory(m.id), 'Confirmed.')}>Confirm</button
 												>
 											{/if}
-											<button type="button" class="hb-btn quiet" onclick={() => memoire(() => core.deleteMemory(m.id), 'Forgotten.')}>Forget</button>
+											<button type="button" class="hb-btn quiet" onclick={() => memory(() => core.deleteMemory(m.id), 'Forgotten.')}>Forget</button>
 										</div>
 									{/if}
 								</div>
@@ -801,30 +801,30 @@
 								makes it yours: it no longer carries the labels of what Hubio had read. Confirming a private memory
 								has it recalled, which makes each request private.
 							</p>
-							{#if memoires.set_aside.length}
-								<h2 class="hb-label">Set aside by Hubio ({memoires.set_aside.length})</h2>
-								{#each memoires.set_aside as m (m.id)}
-									<div class="souvenir">
-										<p class="souvenir-texte">{m.text}</p>
+							{#if memories.set_aside.length}
+								<h2 class="hb-label">Set aside by Hubio ({memories.set_aside.length})</h2>
+								{#each memories.set_aside as m (m.id)}
+									<div class="memory">
+										<p class="memory-text">{m.text}</p>
 										<p class="hb-hint">
 											Hubio forgot it; it can still be undone{m.labels.untrusted ? ' · From untrusted content' : ''}
 										</p>
 										<div class="flex gap-2">
 											{#if !m.labels.untrusted}
-												<button type="button" class="hb-btn quiet" onclick={() => memoire(() => core.confirmMemory(m.id), 'Restored.')}>Restore</button>
+												<button type="button" class="hb-btn quiet" onclick={() => memory(() => core.confirmMemory(m.id), 'Restored.')}>Restore</button>
 											{/if}
-											<button type="button" class="hb-btn quiet" onclick={() => memoire(() => core.deleteMemory(m.id), 'Forgotten.')}>Forget for good</button>
+											<button type="button" class="hb-btn quiet" onclick={() => memory(() => core.deleteMemory(m.id), 'Forgotten.')}>Forget for good</button>
 										</div>
 									</div>
 								{/each}
 							{/if}
-							{#if memoires.memories.length || memoires.set_aside.length}
+							{#if memories.memories.length || memories.set_aside.length}
 								<div class="flex gap-2">
-									{#if toutOublier}
-										<button type="button" class="hb-btn primary" onclick={() => memoire(() => core.clearMemories(), 'Everything was forgotten.').then(() => (toutOublier = false))}>Forget everything</button>
-										<button type="button" class="hb-btn quiet" onclick={() => (toutOublier = false)}>Keep</button>
+									{#if forgetAll}
+										<button type="button" class="hb-btn primary" onclick={() => memory(() => core.clearMemories(), 'Everything was forgotten.').then(() => (forgetAll = false))}>Forget everything</button>
+										<button type="button" class="hb-btn quiet" onclick={() => (forgetAll = false)}>Keep</button>
 									{:else}
-										<button type="button" class="hb-btn quiet" onclick={() => (toutOublier = true)}>Forget everything…</button>
+										<button type="button" class="hb-btn quiet" onclick={() => (forgetAll = true)}>Forget everything…</button>
 									{/if}
 								</div>
 							{/if}
@@ -844,47 +844,47 @@
 					{/if}
 					{#if settings}
 						<section class="flex flex-col gap-3">
-							<h2 class="hb-label">When you search ({touche('web', '+')})</h2>
-							{#each Object.entries(MOTEURS) as [id, m] (id)}
-								{@const coche = moteur === id}
+							<h2 class="hb-label">When you search ({shortcutKey('web', '+')})</h2>
+							{#each Object.entries(ENGINES) as [id, m] (id)}
+								{@const checked = engine === id}
 								<button
 									type="button"
-									class={['tuile', coche && 'coche']}
-									aria-pressed={coche}
-									onclick={() => choisirMoteur(id as InterfacePreferences['web_search'])}
+									class={['tile', checked && 'checked']}
+									aria-pressed={checked}
+									onclick={() => chooseEngine(id as InterfacePreferences['web_search'])}
 								>
 									<span class="min-w-0 flex-1">
-										<span class="tuile-titre">{m.nom}</span>
+										<span class="tile-title">{m.name}</span>
 									</span>
 									<span class="case">
-										{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+										{#if checked}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 									</span>
 								</button>
 							{/each}
 							<p class="hb-hint">
-								{touche('web', '+')} searches the Web with it, and so does “Search the Web” in {touche('search', '+')}. The results open over what
+								{shortcutKey('web', '+')} searches the Web with it, and so does “Search the Web” in {shortcutKey('search', '+')}. The results open over what
 								you were doing.
 							</p>
 						</section>
 						<section class="flex flex-col gap-3">
 							<h2 class="hb-label">When Hubio and its threads search</h2>
 							{#each settings.web_engines as e (e.id)}
-								{@const coche = settings.web.engine === e.id}
-								{@const sansAdresse = e.id === 'searxng' && !settings.web.searxng}
+								{@const checked = settings.web.engine === e.id}
+								{@const withoutAddress = e.id === 'searxng' && !settings.web.searxng}
 								<button
 									type="button"
-									class={['tuile', coche && 'coche']}
-									aria-pressed={coche}
-									disabled={sansAdresse}
-									title={sansAdresse ? 'Set its address below first' : undefined}
-									onclick={() => reglerWeb({ engine: e.id }, `Agents now search with ${e.name}.`)}
+									class={['tile', checked && 'checked']}
+									aria-pressed={checked}
+									disabled={withoutAddress}
+									title={withoutAddress ? 'Set its address below first' : undefined}
+									onclick={() => setWeb({ engine: e.id }, `Agents now search with ${e.name}.`)}
 								>
 									<span class="min-w-0 flex-1">
-										<span class="tuile-titre">{e.name}</span>
+										<span class="tile-title">{e.name}</span>
 										{#if e.note}<span class="hb-hint block">{e.note}</span>{/if}
 									</span>
 									<span class="case">
-										{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+										{#if checked}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 									</span>
 								</button>
 							{/each}
@@ -893,16 +893,16 @@
 							<h2 class="hb-label">When it fails</h2>
 							<button
 								type="button"
-								class={['tuile', settings.web.fallback && 'coche']}
+								class={['tile', settings.web.fallback && 'checked']}
 								aria-pressed={settings.web.fallback}
 								onclick={() =>
-									reglerWeb(
+									setWeb(
 										{ fallback: !settings!.web.fallback },
 										settings!.web.fallback ? 'Only the chosen engine is used.' : 'Other engines are tried when it fails.'
 									)}
 							>
 								<span class="min-w-0 flex-1">
-									<span class="tuile-titre">Try the other engines</span>
+									<span class="tile-title">Try the other engines</span>
 									<span class="hb-hint block">
 										Search engines sometimes block automated searches with a captcha. Then the next
 										engine of the list is tried, and the thread says which ones failed.
@@ -936,7 +936,7 @@
 									class="hb-btn"
 									disabled={searxng.trim() === settings.web.searxng}
 									onclick={() =>
-										reglerWeb(
+										setWeb(
 											searxng.trim()
 												? { searxng: searxng.trim() }
 												: { searxng: '', engine: settings!.web.engine === 'searxng' ? 'duckduckgo' : settings!.web.engine },
@@ -946,30 +946,30 @@
 							</div>
 						</section>
 					{/if}
-				{:else if section === 'confidentialite'}
+				{:else if section === 'privacy'}
 					<header>
 						<h1 class="hb-title">Privacy</h1>
 						<p class="hb-text">
 							What you say to Hubio and its threads, and what they answer, stays on this computer,
-							readable only by Hubio, and searchable from {touche('search', '+')}.
+							readable only by Hubio, and searchable from {shortcutKey('search', '+')}.
 						</p>
 					</header>
 					<section class="flex flex-col gap-3">
 						<h2 class="hb-label">Keep conversations</h2>
-						{#each DUREES as [jours, titre, aide] (jours)}
-							{@const coche = (settings?.history?.keep_days ?? 30) === jours}
+						{#each DURATIONS as [days, title, help] (days)}
+							{@const checked = (settings?.history?.keep_days ?? 30) === days}
 							<button
 								type="button"
-								class={['tuile', coche && 'coche']}
-								aria-pressed={coche}
-								onclick={() => garderConversations(jours)}
+								class={['tile', checked && 'checked']}
+								aria-pressed={checked}
+								onclick={() => keepConversations(days)}
 							>
 								<span class="min-w-0 flex-1">
-									<span class="tuile-titre">{titre}</span>
-									<span class="hb-hint block">{aide}</span>
+									<span class="tile-title">{title}</span>
+									<span class="hb-hint block">{help}</span>
 								</span>
 								<span class="case">
-									{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+									{#if checked}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 								</span>
 							</button>
 						{/each}
@@ -986,12 +986,12 @@
 						<h2 class="hb-label">Size</h2>
 						<button
 							type="button"
-							class={['tuile', taille === null && 'coche']}
-							aria-pressed={taille === null}
-							onclick={() => choisirTaille(null)}
+							class={['tile', size === null && 'checked']}
+							aria-pressed={size === null}
+							onclick={() => chooseSize(null)}
 						>
 							<span class="min-w-0 flex-1">
-								<span class="tuile-titre">Automatic</span>
+								<span class="tile-title">Automatic</span>
 								<span class="hb-hint block">
 									{#if settings?.interface?.auto_scale}
 										Fits the screen: {settings.interface.auto_scale}% on this one.
@@ -1001,16 +1001,16 @@
 								</span>
 							</span>
 							<span class="case">
-								{#if taille === null}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+								{#if size === null}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 							</span>
 						</button>
-						<div class="tailles" role="group" aria-label="Interface size">
-							{#each TAILLES as t (t)}
+						<div class="sizes" role="group" aria-label="Interface size">
+							{#each SIZES as t (t)}
 								<button
 									type="button"
-									class={['taille', taille === t && 'coche']}
-									aria-pressed={taille === t}
-									onclick={() => choisirTaille(t)}
+									class={['size', size === t && 'checked']}
+									aria-pressed={size === t}
+									onclick={() => chooseSize(t)}
 								>
 									{t}%
 								</button>
@@ -1022,18 +1022,18 @@
 						<h2 class="hb-label">Motion</h2>
 						<button
 							type="button"
-							class={['tuile', mouvementReduit && 'coche']}
-							aria-pressed={mouvementReduit}
-							onclick={basculerMouvement}
+							class={['tile', reducedMotion && 'checked']}
+							aria-pressed={reducedMotion}
+							onclick={toggleMotion}
 						>
 							<span class="min-w-0 flex-1">
-								<span class="tuile-titre">Reduce animations</span>
+								<span class="tile-title">Reduce animations</span>
 								<span class="hb-hint block">
 									Nothing slides or moves any more: only very short fades remain.
 								</span>
 							</span>
 							<span class="case">
-								{#if mouvementReduit}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+								{#if reducedMotion}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 							</span>
 						</button>
 					</section>
@@ -1056,7 +1056,7 @@
 						</p>
 					</header>
 					<PulseSettings />
-				{:else if section === 'raccourcis'}
+				{:else if section === 'shortcuts'}
 					<header>
 						<h1 class="hb-title">Shortcuts</h1>
 						<p class="hb-text">
@@ -1074,7 +1074,7 @@
 						<h1 class="hb-title">About</h1>
 						<p class="hb-text">Hubio, a system where the Web and agents are at home.</p>
 					</header>
-					<dl class="fiche">
+					<dl class="card">
 						<dt>Core version</dt>
 						<dd class="hb-mono">{version || '…'}</dd>
 						<dt>License</dt>
@@ -1087,24 +1087,24 @@
 </div>
 
 <style>
-	.reglages {
+	.settings {
 		display: flex;
 		flex-direction: column;
 		flex: 1;
 		min-height: 0;
 	}
-	.reglages > .hb-body {
+	.settings > .hb-body {
 		height: 100%;
 	}
-	.limite {
+	.limit {
 		width: 7rem;
 	}
-	.tailles {
+	.sizes {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.375rem;
 	}
-	.taille {
+	.size {
 		padding: 0.375rem 0.75rem;
 		border-radius: var(--hb-radius-sm);
 		border: 1px solid var(--hb-line);
@@ -1112,10 +1112,10 @@
 		color: var(--hb-text);
 		cursor: pointer;
 	}
-	.taille:hover {
+	.size:hover {
 		background: var(--hb-surface);
 	}
-	.taille.coche {
+	.size.checked {
 		background: var(--hb-text);
 		border-color: var(--hb-text);
 		color: var(--hb-on-light);
@@ -1126,7 +1126,7 @@
 		gap: 0.25rem;
 	}
 	/* Une tuile-bouton : sous Servo, une case non cochée ne se voit pas. */
-	.tuile {
+	.tile {
 		display: flex;
 		align-items: flex-start;
 		gap: 0.625rem;
@@ -1141,18 +1141,18 @@
 			background-color var(--hb-motion-1) var(--hb-ease-out),
 			border-color var(--hb-motion-1) var(--hb-ease-out);
 	}
-	.tuile:hover {
+	.tile:hover {
 		background: var(--hb-surface);
 	}
-	.tuile:disabled {
+	.tile:disabled {
 		opacity: 0.5;
 		cursor: default;
 	}
-	.tuile.coche {
+	.tile.checked {
 		background: var(--hb-surface-hover);
 		border-color: var(--hb-line-strong);
 	}
-	.tuile-titre {
+	.tile-title {
 		display: block;
 		font-weight: 500;
 	}
@@ -1167,33 +1167,33 @@
 		border-radius: 0.3rem;
 		border: 1px solid var(--hb-line-strong);
 	}
-	.coche .case {
+	.checked .case {
 		border-color: transparent;
 		background: var(--hb-text);
 	}
-	.souvenir {
+	.memory {
 		display: flex;
 		flex-direction: column;
 		gap: 0.375rem;
 		padding: 0.625rem 0;
 		border-top: 1px solid var(--hb-line);
 	}
-	.souvenir-texte {
+	.memory-text {
 		margin: 0;
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text);
 	}
-	.fiche {
+	.card {
 		display: grid;
 		grid-template-columns: 10rem minmax(0, 1fr);
 		font-size: var(--hb-text-sm);
 	}
-	.fiche dt,
-	.fiche dd {
+	.card dt,
+	.card dd {
 		padding: 0.625rem 0;
 		border-top: 1px solid var(--hb-line);
 	}
-	.fiche dt {
+	.card dt {
 		color: var(--hb-text-2);
 	}
 </style>

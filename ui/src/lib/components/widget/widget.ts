@@ -17,7 +17,7 @@ export interface WidgetNode {
 
 /** Les jetons du thème, en rgb() : Servo dessine un SVG sans la cascade CSS
  *  de la page. Mêmes valeurs que `TOKENS` du cœur et les --hb-* du thème. */
-const JETONS: Record<string, string> = {
+const TOKENS: Record<string, string> = {
 	text: 'rgb(236, 237, 241)',
 	muted: 'rgb(160, 163, 175)',
 	faint: 'rgb(112, 115, 128)',
@@ -40,41 +40,41 @@ const JETONS: Record<string, string> = {
 // Le cœur a vérifié les couleurs ; ici, seule une couleur connue va dans
 // un style (jeton ou #hex), jamais une chaîne quelconque.
 const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
-export function couleur(p: unknown, defaut = JETONS.text): string {
-	if (typeof p === 'string') return JETONS[p] ?? (HEX.test(p) ? p : defaut);
+export function color(p: unknown, fallback = TOKENS.text): string {
+	if (typeof p === 'string') return TOKENS[p] ?? (HEX.test(p) ? p : fallback);
 	if (p && typeof p === 'object' && Array.isArray((p as { linear?: unknown }).linear))
-		return couleur((p as { linear: string[] }).linear[0], defaut);
-	return defaut;
+		return color((p as { linear: string[] }).linear[0], fallback);
+	return fallback;
 }
 
 /** Un remplissage en CSS (`background`). */
-export function remplissage(p: unknown): string | undefined {
+export function fillStyle(p: unknown): string | undefined {
 	if (p === undefined) return undefined;
 	if (p && typeof p === 'object' && Array.isArray((p as { linear?: unknown }).linear)) {
 		const g = p as { linear: string[]; angle?: number };
 		const angle = Number.isFinite(g.angle) ? g.angle : 180;
-		return `linear-gradient(${angle}deg, ${g.linear.map((c) => couleur(c)).join(', ')})`;
+		return `linear-gradient(${angle}deg, ${g.linear.map((c) => color(c)).join(', ')})`;
 	}
-	return couleur(p);
+	return color(p);
 }
 
 const px = (v: unknown) => (v === 'fill' ? '100%' : typeof v === 'number' ? `${v}px` : undefined);
 
 /** Le style des propriétés communes à toutes les briques. */
-export function cadre(n: WidgetNode, defaut: { width?: string; height?: string } = {}): string {
+export function frame(n: WidgetNode, fallback: { width?: string; height?: string } = {}): string {
 	const s: string[] = [];
 	if (typeof n.padding === 'number') s.push(`padding: ${n.padding}px`);
-	const bg = remplissage(n.background);
+	const bg = fillStyle(n.background);
 	if (bg) s.push(`background: ${bg}`);
 	if (n.radius === 'full') s.push('border-radius: 9999px');
 	else if (typeof n.radius === 'number') s.push(`border-radius: ${n.radius}px`);
-	const w = px(n.width) ?? defaut.width;
-	const h = px(n.height) ?? defaut.height;
+	const w = px(n.width) ?? fallback.width;
+	const h = px(n.height) ?? fallback.height;
 	if (w) s.push(`width: ${w}`, 'flex-shrink: 0');
 	if (h) s.push(`height: ${h}`);
 	if (typeof n.grow === 'number') s.push(`flex-grow: ${n.grow}`, 'flex-basis: 0');
 	if (typeof n.opacity === 'number') s.push(`opacity: ${n.opacity}`);
-	if (n.border !== undefined) s.push(`border: 1px solid ${couleur(n.border)}`);
+	if (n.border !== undefined) s.push(`border: 1px solid ${color(n.border)}`);
 	if (typeof n.align_self === 'string') s.push(`align-self: ${flex(n.align_self)}`);
 	if (bg || n.radius !== undefined) s.push('overflow: hidden');
 	return s.join('; ');
@@ -88,24 +88,24 @@ export function flex(v: unknown): string {
 	return v === 'center' || v === 'stretch' || v === 'baseline' ? v : 'flex-start';
 }
 
-export const GRAISSES: Record<string, number> = { regular: 400, medium: 500, semibold: 600, bold: 700 };
+export const WEIGHTS: Record<string, number> = { regular: 400, medium: 500, semibold: 600, bold: 700 };
 
 /** Le texte d'une brique `time` à l'instant `now`. */
-export function heure(at: number, style: unknown, now: number): string {
+export function time(at: number, style: unknown, now: number): string {
 	const d = new Date(at);
 	if (style === 'clock') return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 	if (style === 'date') return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-	const ecart = at - now;
+	const gap = at - now;
 	if (style === 'relative') {
-		const m = Math.round(Math.abs(ecart) / 60000);
-		const quoi =
+		const m = Math.round(Math.abs(gap) / 60000);
+		const what =
 			m < 1 ? 'now' : m < 60 ? `${m} min` : m < 60 * 24 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
-		if (quoi === 'now') return 'now';
-		return ecart < 0 ? `${quoi} ago` : `in ${quoi}`;
+		if (what === 'now') return 'now';
+		return gap < 0 ? `${what} ago` : `in ${what}`;
 	}
 	// countdown
-	if (ecart <= 0) return '0:00';
-	const s = Math.floor(ecart / 1000);
+	if (gap <= 0) return '0:00';
+	const s = Math.floor(gap / 1000);
 	const j = Math.floor(s / 86400);
 	const h = Math.floor((s % 86400) / 3600);
 	const min = Math.floor((s % 3600) / 60);
@@ -116,61 +116,61 @@ export function heure(at: number, style: unknown, now: number): string {
 
 /** Vrai si l'arbre a une heure vivante qui change à la seconde (un compte à
  *  rebours de moins d'une heure) ; sinon la minute suffit. */
-export function seconde(n: WidgetNode | undefined, now: number): boolean {
+export function second(n: WidgetNode | undefined, now: number): boolean {
 	if (!n) return false;
 	if (n.type === 'time' && (n.style ?? 'countdown') === 'countdown') {
-		const ecart = (n.at as number) - now;
-		if (ecart > 0 && ecart < 3600_000) return true;
+		const gap = (n.at as number) - now;
+		if (gap > 0 && gap < 3600_000) return true;
 	}
-	return (n.children ?? []).some((c) => seconde(c, now));
+	return (n.children ?? []).some((c) => second(c, now));
 }
 
 /** Vrai si l'arbre a une heure vivante. */
-export function vivant(n: WidgetNode | undefined): boolean {
+export function live(n: WidgetNode | undefined): boolean {
 	if (!n) return false;
-	return n.type === 'time' || (n.children ?? []).some(vivant);
+	return n.type === 'time' || (n.children ?? []).some(live);
 }
 
 /** La vue à dessiner pour une taille : la sienne, sinon `view`, sinon la
  *  plus proche des autres tailles. */
-export function vuePour(
+export function viewFor(
 	card: { view?: WidgetNode; views?: Partial<Record<WidgetSize, WidgetNode>> } | null | undefined,
 	size: WidgetSize
 ): WidgetNode | undefined {
 	if (!card) return undefined;
 	const v = card.views ?? {};
-	const ordre: WidgetSize[] = size === 'S' ? ['M', 'L'] : size === 'M' ? ['L', 'S'] : ['M', 'S'];
-	return v[size] ?? card.view ?? v[ordre[0]] ?? v[ordre[1]];
+	const order: WidgetSize[] = size === 'S' ? ['M', 'L'] : size === 'M' ? ['L', 'S'] : ['M', 'S'];
+	return v[size] ?? card.view ?? v[order[0]] ?? v[order[1]];
 }
 
 /** Le widget se dessine-t-il en briques (le bloc lui laisse alors tout le cadre) ? */
-export function enBriques(card: Parameters<typeof vuePour>[0]): boolean {
-	return vuePour(card, 'M') !== undefined;
+export function inBricks(card: Parameters<typeof viewFor>[0]): boolean {
+	return viewFor(card, 'M') !== undefined;
 }
 
-type Carte = import('#lib/hubs.js').PreviewCard;
+type CardView = import('#lib/hubs.js').PreviewCard;
 
 /** La carte à montrer à l'instant `now` : la carte, puis chaque entrée
  *  passée de sa `timeline`, dans l'ordre. */
-export function cartePour(card: Carte | null | undefined, now: number): Carte | null {
+export function cardFor(card: CardView | null | undefined, now: number): CardView | null {
 	if (!card) return null;
-	const passees = (card.timeline ?? []).filter((e) => e.at <= now);
-	if (passees.length === 0) return card;
-	const c: Carte = { ...card };
-	for (const e of passees) {
-		const { at: _at, ...champs } = e;
+	const past = (card.timeline ?? []).filter((e) => e.at <= now);
+	if (past.length === 0) return card;
+	const c: CardView = { ...card };
+	for (const e of past) {
+		const { at: _at, ...fields } = e;
 		// Une entrée qui donne `view` remplace aussi les vues par taille
 		// héritées (sinon elle ne se verrait pas).
-		if (champs.view) delete c.views;
-		Object.assign(c, champs);
+		if (fields.view) delete c.views;
+		Object.assign(c, fields);
 	}
 	return c;
 }
 
 /** La prochaine heure où la carte change d'elle-même (entrée de la
  *  timeline, péremption), ou null. */
-export function prochainChangement(card: Carte | null | undefined, now: number): number | null {
+export function nextChange(card: CardView | null | undefined, now: number): number | null {
 	if (!card) return null;
-	const heures = [...(card.timeline ?? []).map((e) => e.at), card.expires_ms ?? 0].filter((t) => t > now);
-	return heures.length ? Math.min(...heures) : null;
+	const hours = [...(card.timeline ?? []).map((e) => e.at), card.expires_ms ?? 0].filter((t) => t > now);
+	return hours.length ? Math.min(...hours) : null;
 }

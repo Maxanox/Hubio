@@ -4,7 +4,7 @@
 	// confiance, sait dessiner chaque sorte. Les accords qui touchent ce que
 	// le bloc montre y apparaissent sur place.
 	/** Sous Servo, de deux SVG identiques un seul s'affiche : un numéro par icône. */
-	import { n } from '#lib/svg-numero.js';
+	import { n } from '#lib/svg-number.js';
 	export { n };
 </script>
 
@@ -13,7 +13,7 @@
 	import {
 		memberName,
 		docLines,
-		quand,
+		when,
 		type Hub,
 		type HubBlock,
 		type HubMember,
@@ -22,10 +22,10 @@
 	} from '#lib/hubs.js';
 	import { ink } from '#lib/palette.js';
 	import AppIcon from '../home/AppIcon.svelte';
-	import AccordRow from './AccordRow.svelte';
+	import ApprovalRow from './ApprovalRow.svelte';
 	import Widget from '../widget/Widget.svelte';
-	import { enBriques } from '../widget/widget.js';
-	import Reponse from '../Reponse.svelte';
+	import { inBricks } from '../widget/widget.js';
+	import Reply from '../Reply.svelte';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import FolderIcon from '@lucide/svelte/icons/folder';
@@ -82,16 +82,16 @@
 
 	const nameOf = (id: string) => agentName(id);
 	const m = $derived(block.member);
-	const grand = $derived(block.size === 'tall' || block.size === 'large');
-	const lignes = $derived(grand ? 14 : 6);
+	const large = $derived(block.size === 'tall' || block.size === 'large');
+	const rows = $derived(large ? 14 : 6);
 
-	const titre = $derived.by(() => {
+	const title = $derived.by(() => {
 		if (m) return memberName(m, nameOf);
 		return { resources: 'Files', threads: 'Threads', agents: 'Agents', apps: 'Apps' }[
 			block.kind as 'resources' | 'threads' | 'agents' | 'apps'
 		];
 	});
-	const sorte = $derived.by(() => {
+	const kind = $derived.by(() => {
 		if (!m) return block.kind === 'threads' ? `${threads.length || ''}` : '';
 		if (m.kind === 'doc') return 'doc';
 		if (m.kind === 'file') return preview?.dir ? 'folder' : 'file';
@@ -100,11 +100,11 @@
 	});
 
 	/** L'aperçu d'une app qui en publie un (table [preview]). */
-	const apercu = $derived(m?.kind === 'app' ? hub.previews?.[m.target] : undefined);
+	const appPreview = $derived(m?.kind === 'app' ? hub.previews?.[m.target] : undefined);
 	/** La taille du widget selon celle du bloc : un bloc haut mais étroit
 	 *  garde la vue S (la place en plus reste au widget). */
-	const tailleWidget = $derived(block.size === 'large' ? 'L' : block.size === 'wide' ? 'M' : 'S');
-	const ressources = $derived(hub.members.filter((x) => x.kind === 'file' || x.kind === 'doc'));
+	const widgetSize = $derived(block.size === 'large' ? 'L' : block.size === 'wide' ? 'M' : 'S');
+	const resources = $derived(hub.members.filter((x) => x.kind === 'file' || x.kind === 'doc'));
 	const apps = $derived(hub.members.filter((x) => x.kind === 'app' || x.kind === 'view'));
 	/** Les agents du hub, et ceux qui y travaillent sans en être membres. */
 	const agents = $derived.by(() => {
@@ -112,8 +112,8 @@
 		for (const t of threads) if (t.agent) ids.add(t.agent);
 		return [...ids];
 	});
-	const vivant = (t: Task) => t.state === 'running' || t.state === 'suspended';
-	const etat = (t: Task): string => {
+	const live = (t: Task) => t.state === 'running' || t.state === 'suspended';
+	const status = (t: Task): string => {
 		if (t.state === 'suspended')
 			return t.suspended === 'budget'
 				? 'paused at its limit'
@@ -122,12 +122,12 @@
 					: 'needs your approval';
 		return { running: 'running', done: 'done', cancelled: 'stopped', failed: 'failed' }[t.state];
 	};
-	const threadsTries = $derived(
-		[...threads].sort((a, b) => Number(vivant(b)) - Number(vivant(a)) || b.id - a.id)
+	const sortedThreads = $derived(
+		[...threads].sort((a, b) => Number(live(b)) - Number(live(a)) || b.id - a.id)
 	);
-	const taille = (o: number) =>
+	const size = (o: number) =>
 		o < 1024 ? `${o} B` : o < 1024 * 1024 ? `${Math.round(o / 1024)} KB` : `${(o / 1048576).toFixed(1)} MB`;
-	const enAttente = (t: Task) => pending.some((p) => p.task === (t.tour ?? t.id));
+	const isWaiting = (t: Task) => pending.some((p) => p.task === (t.turn ?? t.id));
 
 	/** Opens the doc of the block, unless the click was on a link (or a
 	 *  pill) inside it: that one opens on its own, alone. */
@@ -140,9 +140,9 @@
 	}
 </script>
 
-<article class={['bloc', block.size, arranging && 'range']}>
-	<header class="entete">
-		<span class="pictogramme">
+<article class={['block-item', block.size, arranging && 'range']}>
+	<header class="header">
+		<span class="pictogram">
 			{#if m?.kind === 'doc'}
 				<FileTextIcon class="size-3.5" color={ink.ok} data-n={n()} />
 			{:else if m?.kind === 'file' && !preview?.dir}
@@ -160,12 +160,12 @@
 			{/if}
 		</span>
 		{#if m && m.kind !== 'agent'}
-			<button class="titre lien" onclick={() => m && onopen(m)} title="Open">{titre}</button>
+			<button class="title link" onclick={() => m && onopen(m)} title="Open">{title}</button>
 		{:else}
-			<span class="titre">{titre}</span>
+			<span class="title">{title}</span>
 		{/if}
 		{#if arranging}
-			<span class="outils">
+			<span class="tools">
 				<button class="hb-btn icon quiet" disabled={first} onclick={() => onmove?.(-1)} aria-label="Earlier">
 					<MoveLeftIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				</button>
@@ -179,12 +179,12 @@
 					<XIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				</button>
 			</span>
-		{:else if sorte}
-			<span class="sorte">{sorte}</span>
+		{:else if kind}
+			<span class="kind">{kind}</span>
 		{/if}
 	</header>
 
-	<div class="corps">
+	<div class="body">
 		{#if m && (m.kind === 'doc' || m.kind === 'file')}
 			{#if !preview}
 				<p class="hb-hint">…</p>
@@ -196,21 +196,21 @@
 				{#if (preview.entries ?? []).length === 0}
 					<p class="hb-hint">Empty folder.</p>
 				{/if}
-				<ul class="liste">
-					{#each (preview.entries ?? []).slice(0, lignes) as e (e.name)}
-						<li class="ligne">
+				<ul class="list">
+					{#each (preview.entries ?? []).slice(0, rows) as e (e.name)}
+						<li class="row">
 							{#if e.dir}
 								<FolderIcon class="size-3.5" color={ink.faint} data-n={n()} />
 							{:else}
 								<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
 							{/if}
-							<span class="nom">{e.name}</span>
-							<span class="quand">{quand(e.modified_ms, now)}</span>
+							<span class="name">{e.name}</span>
+							<span class="when">{when(e.modified_ms, now)}</span>
 						</li>
 					{/each}
 				</ul>
-				{#if (preview.total ?? 0) > lignes}
-					<p class="hb-hint">and {(preview.total ?? 0) - lignes} more</p>
+				{#if (preview.total ?? 0) > rows}
+					<p class="hb-hint">and {(preview.total ?? 0) - rows} more</p>
 				{/if}
 			{:else if typeof preview.text === 'string'}
 				{#if preview.text.trim() === ''}
@@ -229,88 +229,88 @@
 						onclick={(e) => openDoc(e)}
 						onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), openDoc(e))}
 					>
-						<Reponse texte={preview.text} />
+						<Reply text={preview.text} />
 					</div>
 				{:else}
 					<div class="doc-lines">
-						{#each docLines(preview.text, lignes) as l, i (i)}
-							<p class={[l.titre && 'sous-titre']}>{l.texte}</p>
+						{#each docLines(preview.text, rows) as l, i (i)}
+							<p class={[l.title && 'subtitle']}>{l.text}</p>
 						{/each}
 					</div>
 				{/if}
 			{:else}
-				<p class="hb-hint">{taille(preview.size ?? 0)} · modified {quand(preview.modified_ms, now)}</p>
+				<p class="hb-hint">{size(preview.size ?? 0)} · modified {when(preview.modified_ms, now)}</p>
 			{/if}
-		{:else if m && m.kind === 'app' && apercu}
+		{:else if m && m.kind === 'app' && appPreview}
 			<!-- Le widget de l'app (table [widget]) : la carte ou les briques
 			     qu'elle donne (widget.set), dessinées par Widget.svelte, et/ou les ressources du hub
 			     qu'elle ouvre (listées par le cœur, chacune s'ouvre dans l'app). -->
-			{@const carte = apercu.card}
-			{@const liees = apercu.resources}
-			{#if carte || !liees}
-				<div class={['widget', enBriques(carte) ? 'en-briques' : '']}>
-					<Widget card={carte} label={apercu.label} size={tailleWidget} updated={apercu.updated_ms}
+			{@const card = appPreview.card}
+			{@const linked = appPreview.resources}
+			{#if card || !linked}
+				<div class={['widget', inBricks(card) ? 'in-bricks' : '']}>
+					<Widget card={card} label={appPreview.label} size={widgetSize} updated={appPreview.updated_ms}
 						app={m?.target ?? null}
 						onopen={(item) => (item && m ? onitem?.(m.target, item) : m && onopen(m))}
 					/>
 				</div>
 			{/if}
-			{#if liees}
-				{#if liees.length === 0}
-					<p class="hb-hint">Nothing in this hub yet. <button class="lien" onclick={() => m && onopen(m)}>Open {titre}</button></p>
+			{#if linked}
+				{#if linked.length === 0}
+					<p class="hb-hint">Nothing in this hub yet. <button class="link" onclick={() => m && onopen(m)}>Open {title}</button></p>
 				{/if}
-				<ul class="liste">
-					{#each liees.slice(0, lignes) as r (r.kind + r.target)}
+				<ul class="list">
+					{#each linked.slice(0, rows) as r (r.kind + r.target)}
 						<li>
-							<button class="ligne lien-ligne" onclick={() => onopen(r)}>
+							<button class="row link-row" onclick={() => onopen(r)}>
 								{#if r.kind === 'doc'}
 									<FileTextIcon class="size-3.5" color={ink.faint} data-n={n()} />
 								{:else}
 									<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
 								{/if}
-								<span class="nom">{memberName(r, nameOf)}</span>
+								<span class="name">{memberName(r, nameOf)}</span>
 							</button>
 						</li>
 					{/each}
 				</ul>
-				{#if liees.length > lignes}
-					<p class="hb-hint">and {liees.length - lignes} more</p>
+				{#if linked.length > rows}
+					<p class="hb-hint">and {linked.length - rows} more</p>
 				{/if}
 			{/if}
 		{:else if m && (m.kind === 'app' || m.kind === 'view')}
-			<button class="ouvrir" onclick={() => m && onopen(m)}>
+			<button class="open" onclick={() => m && onopen(m)}>
 				<AppIcon id={m.target.split('#')[0]} kind="app" />
 				<span class="flex min-w-0 flex-col text-left">
-					<span class="nom fort">{titre}</span>
+					<span class="name strong">{title}</span>
 					<span class="hb-hint">Open in this hub</span>
 				</span>
 			</button>
 		{:else if m && m.kind === 'agent'}
-			{@const siens = threads.filter((t) => t.agent === m?.target)}
+			{@const own = threads.filter((t) => t.agent === m?.target)}
 			<p class="hb-text">
-				{#if siens.filter(vivant).length > 0}
-					{siens.filter(vivant).length} thread(s) running in this hub.
-				{:else if siens.length > 0}
-					{siens.length} thread(s) in this hub, nothing running.
+				{#if own.filter(live).length > 0}
+					{own.filter(live).length} thread(s) running in this hub.
+				{:else if own.length > 0}
+					{own.length} thread(s) in this hub, nothing running.
 				{:else}
 					No thread in this hub yet.
 				{/if}
 			</p>
 		{:else if block.kind === 'resources'}
-			{#if ressources.length === 0}
+			{#if resources.length === 0}
 				<p class="hb-hint">No files. Add them with + at the top.</p>
 			{/if}
-			<ul class="liste">
-				{#each ressources as r (r.kind + r.target)}
+			<ul class="list">
+				{#each resources as r (r.kind + r.target)}
 					<li>
-						<button class="ligne cliquable" onclick={() => onopen(r)}>
+						<button class="row clickable" onclick={() => onopen(r)}>
 							{#if r.kind === 'doc'}
 								<FileTextIcon class="size-3.5" color={ink.ok} data-n={n()} />
 							{:else}
 								<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />
 							{/if}
-							<span class="nom">{memberName(r, nameOf)}</span>
-							<span class="quand">{quand(r.added_ms, now)}</span>
+							<span class="name">{memberName(r, nameOf)}</span>
+							<span class="when">{when(r.added_ms, now)}</span>
 						</button>
 					</li>
 				{/each}
@@ -321,9 +321,9 @@
 			{/if}
 			<div class="apps">
 				{#each apps as a (a.target)}
-					<button class="ouvrir petit" onclick={() => onopen(a)}>
+					<button class="open small" onclick={() => onopen(a)}>
 						<AppIcon id={a.target.split('#')[0]} kind="app" size="sm" />
-						<span class="nom">{memberName(a, nameOf)}</span>
+						<span class="name">{memberName(a, nameOf)}</span>
 					</button>
 				{/each}
 			</div>
@@ -331,13 +331,13 @@
 			{#if agents.length === 0}
 				<p class="hb-hint">No agent has worked here yet.</p>
 			{/if}
-			<ul class="liste">
+			<ul class="list">
 				{#each agents as a (a)}
-					{@const siens = threads.filter((t) => t.agent === a && vivant(t)).length}
-					<li class="ligne">
+					{@const own = threads.filter((t) => t.agent === a && live(t)).length}
+					<li class="row">
 						<AppIcon id={a} kind="agent" size="xs" />
-						<span class="nom">{agentName(a) ?? a}</span>
-						<span class="quand">{siens > 0 ? `${siens} running` : ''}</span>
+						<span class="name">{agentName(a) ?? a}</span>
+						<span class="when">{own > 0 ? `${own} running` : ''}</span>
 					</li>
 				{/each}
 			</ul>
@@ -348,13 +348,13 @@
 					this hub.
 				</p>
 			{/if}
-			<ul class="liste">
-				{#each threadsTries.slice(0, grand ? 10 : 5) as t (t.id)}
+			<ul class="list">
+				{#each sortedThreads.slice(0, large ? 10 : 5) as t (t.id)}
 					<li>
-						<button class="ligne cliquable" onclick={() => onthread(t.id)}>
+						<button class="row clickable" onclick={() => onthread(t.id)}>
 							<AppIcon id={t.agent ?? ''} kind="agent" size="xs" />
-							<span class="nom">{threadTitle(t)}</span>
-							<span class={['quand', enAttente(t) && 'chaud']}>{etat(t)}</span>
+							<span class="name">{threadTitle(t)}</span>
+							<span class={['when', isWaiting(t) && 'hot']}>{status(t)}</span>
 						</button>
 					</li>
 				{/each}
@@ -362,9 +362,9 @@
 		{/if}
 
 		{#if pending.length > 0}
-			<div class="accords">
+			<div class="approvals">
 				{#each pending as p (p.request)}
-					<AccordRow
+					<ApprovalRow
 						request={p}
 						{agentName}
 						label={m?.kind === 'file' && preview?.dir && (p.tool === 'fs_write' || p.tool === 'fs_move') ? 'addition' : 'approval'}
@@ -379,7 +379,7 @@
 </article>
 
 <style>
-	.bloc {
+	.block-item {
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
@@ -391,27 +391,27 @@
 		border: 1px solid var(--hb-line);
 		overflow: hidden;
 	}
-	.bloc.wide {
+	.block-item.wide {
 		grid-column: span 2;
 	}
-	.bloc.tall {
+	.block-item.tall {
 		grid-row: span 2;
 	}
-	.bloc.large {
+	.block-item.large {
 		grid-column: span 2;
 		grid-row: span 2;
 	}
-	.bloc.range {
+	.block-item.range {
 		border-style: dashed;
 		border-color: var(--hb-line-strong);
 	}
-	.entete {
+	.header {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
 		min-height: 1.875rem;
 	}
-	.pictogramme {
+	.pictogram {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -422,7 +422,7 @@
 		background: var(--hb-surface);
 		border: 1px solid var(--hb-line);
 	}
-	.titre {
+	.title {
 		flex: 1;
 		min-width: 0;
 		padding: 0;
@@ -438,35 +438,35 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.lien {
+	.link {
 		cursor: pointer;
 	}
-	.lien:hover {
+	.link:hover {
 		text-decoration: underline;
 		text-decoration-color: var(--hb-line-strong);
 	}
-	.sorte {
+	.kind {
 		flex: none;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.outils {
+	.tools {
 		display: flex;
 		gap: 0.125rem;
 	}
-	.corps {
+	.body {
 		display: flex;
 		flex-direction: column;
 		gap: 0.625rem;
 		min-height: 0;
 		flex: 1;
 	}
-	.liste {
+	.list {
 		display: flex;
 		flex-direction: column;
 		gap: 0.125rem;
 	}
-	.ligne {
+	.row {
 		display: flex;
 		align-items: center;
 		gap: 0.625rem;
@@ -482,30 +482,30 @@
 		color: var(--hb-text);
 		text-align: left;
 	}
-	.cliquable {
+	.clickable {
 		cursor: pointer;
 	}
-	.cliquable:hover,
-	.cliquable:focus-visible {
+	.clickable:hover,
+	.clickable:focus-visible {
 		background: var(--hb-surface-hover);
 		outline: none;
 	}
-	.nom {
+	.name {
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.fort {
+	.strong {
 		font-weight: 600;
 	}
-	.quand {
+	.when {
 		flex: none;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.chaud {
+	.hot {
 		color: var(--hb-warn);
 	}
 	.doc-lines {
@@ -521,7 +521,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.doc-lines .sous-titre {
+	.doc-lines .subtitle {
 		margin-top: 0.25rem;
 		font-weight: 600;
 		color: var(--hb-text);
@@ -544,7 +544,7 @@
 		box-shadow: var(--hb-focus-ring);
 		border-radius: var(--hb-radius-sm);
 	}
-	.doc-md :global(.reponse-md) {
+	.doc-md :global(.reply-md) {
 		font-size: var(--hb-text-sm);
 		line-height: 1.5;
 	}
@@ -570,7 +570,7 @@
 		margin-top: 0.25rem !important;
 		margin-bottom: 0.25rem !important;
 	}
-	.lien-ligne {
+	.link-row {
 		width: 100%;
 		border: 0;
 		background: none;
@@ -579,10 +579,10 @@
 		text-align: left;
 		cursor: pointer;
 	}
-	.lien-ligne:hover .nom {
+	.link-row:hover .name {
 		color: var(--hb-text);
 	}
-	.ouvrir {
+	.open {
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
@@ -596,10 +596,10 @@
 		color: var(--hb-text);
 		cursor: pointer;
 	}
-	.ouvrir:hover {
+	.open:hover {
 		background: var(--hb-surface-hover);
 	}
-	.ouvrir.petit {
+	.open.small {
 		gap: 0.5rem;
 		margin: 0;
 		padding: 0.375rem 0.5rem;
@@ -611,7 +611,7 @@
 		flex: 1;
 		min-height: 0;
 	}
-	.widget.en-briques {
+	.widget.in-bricks {
 		min-height: 9rem;
 		border-radius: var(--hb-radius-md);
 		overflow: hidden;
@@ -621,7 +621,7 @@
 		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
-	.accords {
+	.approvals {
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	let numero = 0;
+	let number = 0;
 </script>
 
 <script lang="ts">
@@ -7,18 +7,18 @@
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 
 	// Un numéro par exemplaire, comme dans AppIcon (deux SVG identiques sous Servo).
-	const n = ++numero;
+	const n = ++number;
 
 	let { size = 'md' }: { size?: 'lg' | 'md' | 'sm' } = $props();
-	const icone = { lg: 'size-5', md: 'size-3.5', sm: 'size-2.5' } as const;
+	const icon = { lg: 'size-5', md: 'size-3.5', sm: 'size-2.5' } as const;
 </script>
 
-<span class={['marque', size]} aria-hidden="true">
-	<SparklesIcon class={icone[size]} color="rgb(255, 255, 255)" strokeWidth={1.75} data-n={n} />
+<span class={['mark', size]} aria-hidden="true">
+	<SparklesIcon class={icon[size]} color="rgb(255, 255, 255)" strokeWidth={1.75} data-n={n} />
 </span>
 
 <style>
-	.marque {
+	.mark {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;

@@ -4,7 +4,7 @@
 	// avant d'agir, ses réflexions, les accords demandés. Ouvert tant qu'il
 	// travaille (on voit ce qu'on attend) ; replié en « N steps » une fois
 	// fini, on le déplie d'un clic.
-	import type { Etape } from '#lib/activite.js';
+	import type { StepInfo } from '#lib/activity.js';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 
 	let {
@@ -12,38 +12,38 @@
 		working,
 		/** Un identifiant unique, pour le SVG (Servo n'affiche parfois qu'un SVG identique). */
 		n
-	}: { steps: Etape[]; working: boolean; n: number } = $props();
+	}: { steps: StepInfo[]; working: boolean; n: number } = $props();
 
 	/** Ouvert à la main (une fois fini) ; pendant le travail, toujours ouvert. */
-	let deplie = $state(false);
-	const ouvert = $derived(working || deplie);
+	let expanded = $state(false);
+	const open = $derived(working || expanded);
 	/** Pendant le travail, les dernières étapes seulement (le reste derrière « N earlier »). */
 	const MAX = 6;
-	let tout = $state(false);
-	const vues = $derived(working && !tout && steps.length > MAX ? steps.slice(-MAX) : steps);
-	const cachees = $derived(steps.length - vues.length);
-	const outils = $derived(steps.filter((s) => s.sorte === 'tool').length);
+	let all = $state(false);
+	const views = $derived(working && !all && steps.length > MAX ? steps.slice(-MAX) : steps);
+	const hiddenCount = $derived(steps.length - views.length);
+	const tools = $derived(steps.filter((s) => s.kind === 'tool').length);
 </script>
 
 {#if steps.length > 0}
-	<section class="etapes" aria-label="What Hubio did">
+	<section class="steps" aria-label="What Hubio did">
 		{#if !working}
-			<button class="entete" onclick={() => (deplie = !deplie)} aria-expanded={ouvert}>
-				<ChevronRightIcon class={ouvert ? 'chevron ouvert' : 'chevron'} data-n="etapes-{n}" />
+			<button class="header" onclick={() => (expanded = !expanded)} aria-expanded={open}>
+				<ChevronRightIcon class={open ? 'chevron open' : 'chevron'} data-n="steps-{n}" />
 				{steps.length}
-				{steps.length === 1 ? 'step' : 'steps'}{#if outils > 0}&nbsp;· {outils} {outils === 1 ? 'action' : 'actions'}{/if}
+				{steps.length === 1 ? 'step' : 'steps'}{#if tools > 0}&nbsp;· {tools} {tools === 1 ? 'action' : 'actions'}{/if}
 			</button>
 		{/if}
-		{#if ouvert}
-			<ol class="liste">
-				{#if cachees > 0}
-					<li class="plus"><button onclick={() => (tout = true)}>{cachees} earlier {cachees === 1 ? 'step' : 'steps'}</button></li>
+		{#if open}
+			<ol class="list">
+				{#if hiddenCount > 0}
+					<li class="more"><button onclick={() => (all = true)}>{hiddenCount} earlier {hiddenCount === 1 ? 'step' : 'steps'}</button></li>
 				{/if}
-				{#each vues as s (s.cle)}
-					<li class={['etape', s.sorte, s.etat]}>
-						<span class={['marque', s.etat === 'running' && 'hb-spin']} aria-hidden="true"></span>
-						<span class="texte">
-							<span class="quoi">{s.quoi}</span>
+				{#each views as s (s.key)}
+					<li class={['step', s.kind, s.status]}>
+						<span class={['mark', s.status === 'running' && 'hb-spin']} aria-hidden="true"></span>
+						<span class="text">
+							<span class="what">{s.what}</span>
 							{#if s.detail}<span class="detail">{s.detail}</span>{/if}
 						</span>
 					</li>
@@ -54,14 +54,14 @@
 {/if}
 
 <style>
-	.etapes {
+	.steps {
 		display: flex;
 		flex-direction: column;
 		gap: 0.375rem;
 		align-self: stretch;
 		min-width: 0;
 	}
-	.entete {
+	.header {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.25rem;
@@ -75,19 +75,19 @@
 		color: var(--hb-text-3);
 		cursor: pointer;
 	}
-	.entete:hover {
+	.header:hover {
 		color: var(--hb-text-2);
 		background: var(--hb-surface-hover);
 	}
-	.entete :global(.chevron) {
+	.header :global(.chevron) {
 		width: 0.875rem;
 		height: 0.875rem;
 		transition: transform var(--hb-motion-1) var(--hb-ease-out);
 	}
-	.entete :global(.chevron.ouvert) {
+	.header :global(.chevron.open) {
 		transform: rotate(90deg);
 	}
-	.liste {
+	.list {
 		display: flex;
 		flex-direction: column;
 		gap: 0.3125rem;
@@ -96,7 +96,7 @@
 		list-style: none;
 		border-left: 1px solid var(--hb-line);
 	}
-	.etape {
+	.step {
 		display: flex;
 		align-items: flex-start;
 		gap: 0.5rem;
@@ -105,7 +105,7 @@
 		line-height: 1.45;
 		color: var(--hb-text-2);
 	}
-	.marque {
+	.mark {
 		flex: none;
 		width: 0.4375rem;
 		height: 0.4375rem;
@@ -113,7 +113,7 @@
 		border-radius: 50%;
 		background: var(--hb-text-3);
 	}
-	.running .marque {
+	.running .mark {
 		width: 0.625rem;
 		height: 0.625rem;
 		margin-top: 0.3125rem;
@@ -124,16 +124,16 @@
 	.running {
 		color: var(--hb-text);
 	}
-	.waiting .marque {
+	.waiting .mark {
 		background: var(--hb-warn);
 	}
-	.waiting .quoi {
+	.waiting .what {
 		color: var(--hb-warn);
 	}
-	.error .marque {
+	.error .mark {
 		background: var(--hb-danger);
 	}
-	.texte {
+	.text {
 		display: flex;
 		flex-wrap: wrap;
 		column-gap: 0.4375rem;
@@ -147,10 +147,10 @@
 	.thought .detail {
 		font-style: italic;
 	}
-	.note .quoi {
+	.note .what {
 		color: var(--hb-text-2);
 	}
-	.plus button {
+	.more button {
 		margin-left: 0.5rem;
 		padding: 0;
 		border: 0;
@@ -160,7 +160,7 @@
 		color: var(--hb-text-3);
 		cursor: pointer;
 	}
-	.plus button:hover {
+	.more button:hover {
 		color: var(--hb-text-2);
 	}
 </style>

@@ -22,13 +22,13 @@ existe, sinon `drm`.
 
 ```sh
 # Dans une fenêtre, avec la démo complète (cœur, agent, shell Servo)
-scripts/demo.sh compositeur
+scripts/demo.sh compositor
 
 # À la main : le compositeur lance la commande donnée après --
 cargo run -p hubio-compositor -- -- weston-terminal
 
 # Sous Windows/WSL2 : rendu logiciel si Mesa ne trouve pas de pilote
-LIBGL_ALWAYS_SOFTWARE=1 scripts/demo.sh compositeur
+LIBGL_ALWAYS_SOFTWARE=1 scripts/demo.sh compositor
 
 # Depuis une console texte (TTY), ou dans la VM : mode drm
 hubio-compositor --backend drm -- hubio-shell --engine servo --ui /usr/share/hubio/ui

@@ -4,13 +4,13 @@
 // décision. L'entrée brute reste à côté pour qui veut le détail.
 import type { AuditEntry } from './core.js';
 
-export interface LigneJournal {
+export interface LogLine {
 	seq: number;
-	heure: string;
-	texte: string;
+	time: string;
+	text: string;
 	/** Un complément court (chemin, raison, modèle). */
 	detail?: string;
-	ton?: 'ok' | 'attention' | 'danger';
+	tone?: 'ok' | 'attention' | 'danger';
 }
 
 const court = (s: unknown, n = 90) => {
@@ -19,7 +19,7 @@ const court = (s: unknown, n = 90) => {
 };
 
 /** Les chemins ou cibles d'une capability (`fs:~/x:write` → `~/x`). */
-const cibles = (caps: unknown) =>
+const targets = (caps: unknown) =>
 	Array.isArray(caps)
 		? caps
 				.map((c) => String(c).split(':').slice(1, -1).join(':'))
@@ -27,34 +27,34 @@ const cibles = (caps: unknown) =>
 				.join(', ')
 		: '';
 
-export function decrire(e: AuditEntry, nom: (id?: string) => string | undefined): LigneJournal {
+export function describe(e: AuditEntry, name: (id?: string) => string | undefined): LogLine {
 	const ev = e.event as Record<string, any>;
-	const heure = new Date(e.ts_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-	const qui = e.actor === 'user' ? 'You' : e.actor === 'core' ? 'Hubio OS' : (nom(e.actor) ?? e.actor);
-	const l = (texte: string, detail?: string, ton?: LigneJournal['ton']): LigneJournal => ({
+	const time = new Date(e.ts_ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+	const who = e.actor === 'user' ? 'You' : e.actor === 'core' ? 'Hubio OS' : (name(e.actor) ?? e.actor);
+	const l = (text: string, detail?: string, tone?: LogLine['tone']): LogLine => ({
 		seq: e.seq,
-		heure,
-		texte,
+		time,
+		text,
 		detail: detail || undefined,
-		ton
+		tone
 	});
 	switch (ev.type) {
 		case 'task_created':
 			return l(
-				ev.follows !== undefined ? `${qui} wrote in the thread` : ev.parent !== undefined ? `${qui} started the thread` : `${qui} asked`,
+				ev.follows !== undefined ? `${who} wrote in the thread` : ev.parent !== undefined ? `${who} started the thread` : `${who} asked`,
 				court(ev.description)
 			);
 		case 'model_invoked': {
 			const o = ev.outcome ?? {};
-			if (o.error) return l(`${qui} couldn't reach the model`, court(o.error), 'danger');
-			return l(`${qui} thought`, [o.model, o.location, ev.tokens ? `${ev.tokens} tokens` : ''].filter(Boolean).join(' · '));
+			if (o.error) return l(`${who} couldn't reach the model`, court(o.error), 'danger');
+			return l(`${who} thought`, [o.model, o.location, ev.tokens ? `${ev.tokens} tokens` : ''].filter(Boolean).join(' · '));
 		}
 		case 'model_denied':
-			return l(`${qui} wasn't allowed to call the model`, court(ev.reason), 'danger');
+			return l(`${who} wasn't allowed to call the model`, court(ev.reason), 'danger');
 		case 'tool_called':
-			return l(`${qui} used ${ev.tool}`, [cibles(ev.capabilities), court(ev.reason, 60)].filter(Boolean).join(' · '));
+			return l(`${who} used ${ev.tool}`, [targets(ev.capabilities), court(ev.reason, 60)].filter(Boolean).join(' · '));
 		case 'tool_rejected':
-			return l(`${qui} couldn't use ${ev.tool}`, court(ev.message), 'danger');
+			return l(`${who} couldn't use ${ev.tool}`, court(ev.message), 'danger');
 		case 'tool_returned':
 			return l(ev.is_error ? `${ev.tool} failed` : `${ev.tool} done`, undefined, ev.is_error ? 'danger' : undefined);
 		case 'decision':
@@ -70,11 +70,11 @@ export function decrire(e: AuditEntry, nom: (id?: string) => string | undefined)
 		case 'question_answered':
 			return l('You answered its question');
 		case 'task_completed':
-			return l(`${qui} replied`, court(ev.summary), 'ok');
+			return l(`${who} replied`, court(ev.summary), 'ok');
 		case 'task_failed':
-			return l(`${qui} failed`, court(ev.reason ?? ev.error), 'danger');
+			return l(`${who} failed`, court(ev.reason ?? ev.error), 'danger');
 		case 'task_cancelled':
-			return l(`${qui} stopped it`);
+			return l(`${who} stopped it`);
 		case 'task_suspended':
 			return l(ev.reason === 'budget' ? 'Paused at its limit for one reply' : 'Paused', ev.dimension);
 		case 'task_continued':
@@ -86,10 +86,10 @@ export function decrire(e: AuditEntry, nom: (id?: string) => string | undefined)
 		case 'label_removed':
 			return l('You lifted a label', court(ev.reason));
 		case 'thread_redirected':
-			return l(`${qui} passed your message to Hubio`);
+			return l(`${who} passed your message to Hubio`);
 		case 'hub_created':
-			return l(`${qui} created a hub`, ev.name);
+			return l(`${who} created a hub`, ev.name);
 		default:
-			return l(`${qui}: ${String(ev.type).replaceAll('_', ' ')}`);
+			return l(`${who}: ${String(ev.type).replaceAll('_', ' ')}`);
 	}
 }

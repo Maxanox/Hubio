@@ -10,7 +10,7 @@
 	// blocs) ; les apps s'ouvrent dans la zone des onglets, dans le même
 	// moteur, chacune dans sa vue isolée.
 	import { resolve } from '$app/paths';
-	import { parametres } from '#lib/navigation.js';
+	import { params } from '#lib/navigation.js';
 	import { memo } from '#lib/memo.js';
 	import { session } from '#lib/session.svelte.js';
 	import { goto } from '$app/navigation';
@@ -41,7 +41,7 @@
 		memberName,
 		docLines,
 		pendingOf,
-		quand,
+		when,
 		sameMember,
 		splitHubTasks,
 		touches,
@@ -55,16 +55,16 @@
 	import { ink } from '#lib/palette.js';
 	import ThreadBoard from '#lib/components/home/ThreadBoard.svelte';
 	import ThreadDetail from '#lib/components/home/ThreadDetail.svelte';
-	import { racine } from '#lib/threads.js';
-	import HubIcon, { iconeDuHub } from '#lib/components/hub/HubIcon.svelte';
+	import { root } from '#lib/threads.js';
+	import HubIcon, { hubIcon } from '#lib/components/hub/HubIcon.svelte';
 	import HubWeb from '#lib/components/hub/HubWeb.svelte';
 	import { breadcrumb, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import { drag } from '#lib/drag.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
-	import AccordRow from '#lib/components/hub/AccordRow.svelte';
-	import type { Pastille } from '#lib/components/modal/PastillesContexte.svelte';
-	import type { ChoseIci } from '#lib/ici.js';
+	import ApprovalRow from '#lib/components/hub/ApprovalRow.svelte';
+	import type { Chip } from '#lib/components/modal/ContextChips.svelte';
+	import type { ThingHere } from '#lib/here.js';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
@@ -83,35 +83,35 @@
 		| { kind: 'activity' }
 		| { kind: 'web' };
 
-	const id = $derived(parametres().get('id') ?? '');
+	const id = $derived(params().get('id') ?? '');
 	/** A Web page asked for (&page=, a page Hubio cited): the Web tab shows it. */
-	const askedPage = $derived(parametres().get('page'));
+	const askedPage = $derived(params().get('page'));
 	let askedSeen: string | null = null;
 	$effect(() => {
 		const asked = askedPage;
 		if (!asked || !hub || asked === askedSeen) return;
 		askedSeen = asked;
-		untrack(() => tab.kind !== 'web' && choisir({ kind: 'web' }));
+		untrack(() => tab.kind !== 'web' && choose({ kind: 'web' }));
 	});
 
 	let now = $state(new Date());
 	// Ce qui ne dépend pas du hub démarre sur les dernières données lues (memo).
 	let hub = $state<Hub | null>(null);
-	let introuvable = $state('');
+	let notFound = $state('');
 	let components: Component[] = $state(memo.components);
 	/** Les apps, et lesquelles savent servir de vue dans un hub (table [hub]). */
-	let appInfos = $state<AppInfo[] | null>(memo.apps.length ? memo.apps : null);
+	let appInfo = $state<AppInfo[] | null>(memo.apps.length ? memo.apps : null);
 	/** Les apps relues depuis le montage (le memo peut dater : une app
 	 *  installée depuis, sa table [hub]…). */
-	let appsLues = false;
+	let appsRead = false;
 	/** Lit les apps (une fois ; relu au sondage tant que ça échoue). */
-	async function chargerApps() {
-		if (appsLues) return;
+	async function loadApps() {
+		if (appsRead) return;
 		try {
-			appInfos = memo.apps = await core.listApps();
-			appsLues = true;
+			appInfo = memo.apps = await core.listApps();
+			appsRead = true;
 		} catch (e) {
-			erreur = `Apps: ${(e as Error).message}`;
+			error = `Apps: ${(e as Error).message}`;
 		}
 	}
 	let tasks: Task[] = $state(memo.tasks);
@@ -120,32 +120,32 @@
 	let windows: WindowInfo[] = $state([]);
 	let previews: Record<string, Preview> = $state({});
 	let audit: AuditEntry[] = $state([]);
-	let erreur = $state('');
+	let error = $state('');
 
 	let tab = $state<HubTab>({ kind: 'overview' });
 	/** Le membre demandé par l'adresse (&member=), ouvert une seule fois. */
-	let membreDemande = '';
+	let requestedMember = '';
 	let arranging = $state(false);
 	/** The tab asked for by the address (&tab=, &name=), chosen only once:
 	 *  switching hub through the breadcrumb keeps the tab if this hub has
 	 *  the same one. */
 	let tabRequested = false;
-	let ouvert: number | null = $state(null);
-	const vu: Record<string, string> = {};
-	function change(cle: string, valeur: unknown): boolean {
-		const json = JSON.stringify(valeur);
-		if (json === vu[cle]) return false;
-		vu[cle] = json;
+	let open: number | null = $state(null);
+	const seen: Record<string, string> = {};
+	function change(key: string, value: unknown): boolean {
+		const json = JSON.stringify(value);
+		if (json === seen[key]) return false;
+		seen[key] = json;
 		return true;
 	}
 
-	const nom = (cid?: string) => components.find((c) => c.id === cid)?.name ?? cid;
+	const agentLabel = (cid?: string) => components.find((c) => c.id === cid)?.name ?? cid;
 	const hubio = $derived(
 		components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
 	);
 
 	const parts = $derived(splitHubTasks(id, tasks, hubio?.id));
-	const enAttente = $derived(pendingOf(id, tasks, pending));
+	const isWaiting = $derived(pendingOf(id, tasks, pending));
 	const blocks = $derived(hub ? blocksOf(hub) : []);
 
 	// La conversation est celle de Hubio, la même partout (#lib/session) :
@@ -156,53 +156,53 @@
 	// bloc du fichier ou du doc, puis la liste des fichiers, sinon les
 	// threads. Une demande que rien ne montre reste dans le rappel en bas.
 	const placement = $derived.by(() => {
-		const parBloc: PendingRequest[][] = blocks.map(() => []);
-		const reste: PendingRequest[] = [];
-		const fichiers = hub?.members.filter((m) => m.kind === 'file' || m.kind === 'doc') ?? [];
-		for (const p of enAttente) {
+		const byBlock: PendingRequest[][] = blocks.map(() => []);
+		const rest: PendingRequest[] = [];
+		const files = hub?.members.filter((m) => m.kind === 'file' || m.kind === 'doc') ?? [];
+		for (const p of isWaiting) {
 			let i = blocks.findIndex((b) => b.kind === 'member' && b.member && touches(p, b.member));
-			if (i < 0 && fichiers.some((m) => touches(p, m))) i = blocks.findIndex((b) => b.kind === 'resources');
+			if (i < 0 && files.some((m) => touches(p, m))) i = blocks.findIndex((b) => b.kind === 'resources');
 			if (i < 0) i = blocks.findIndex((b) => b.kind === 'threads');
 			if (i < 0) i = blocks.findIndex((b) => b.kind === 'agents');
-			if (i >= 0) parBloc[i].push(p);
-			else reste.push(p);
+			if (i >= 0) byBlock[i].push(p);
+			else rest.push(p);
 		}
-		return { parBloc, reste };
+		return { byBlock, rest };
 	});
 	/** Les demandes que la liste des threads ne montre pas (celles de la
 	 *  conversation avec Hubio, d'une tâche hors du hub qui veut y écrire). */
-	const autresDemandes = $derived(
-		enAttente.filter((p) => {
+	const otherRequests = $derived(
+		isWaiting.filter((p) => {
 			// Un accord demandé par un message écrit dans un thread : celui du thread.
-			const t = parts.dans.find((x) => x.id === p.task);
-			return !parts.threads.some((th) => th.id === (t ? racine(t) : p.task));
+			const t = parts.inside.find((x) => x.id === p.task);
+			return !parts.threads.some((th) => th.id === (t ? root(t) : p.task));
 		})
 	);
-	const attenteParMembre = $derived(
+	const waitingByMember = $derived(
 		Object.fromEntries(
-			(hub?.members ?? []).map((m) => [memberKey(m), enAttente.filter((p) => touches(p, m)).length])
+			(hub?.members ?? []).map((m) => [memberKey(m), isWaiting.filter((p) => touches(p, m)).length])
 		)
 	);
 
 	// ---- Données ------------------------------------------------------------
 
-	let dernierApercu = 0;
-	async function lireApercus(force = false) {
-		if (!hub || (!force && Date.now() - dernierApercu < 5000)) return;
-		dernierApercu = Date.now();
-		const montres = [...hub.members, ...tagged(hub)].filter(
+	let lastPreview = 0;
+	async function readPreviews(force = false) {
+		if (!hub || (!force && Date.now() - lastPreview < 5000)) return;
+		lastPreview = Date.now();
+		const shownOnce = [...hub.members, ...tagged(hub)].filter(
 			(m) =>
 				(m.kind === 'file' || m.kind === 'doc') &&
 				(blocks.some((b) => sameMember(b.member, m)) ||
 					(tab.kind === 'member' && tab.key === memberKey(m)))
 		);
-		for (const m of montres) {
+		for (const m of shownOnce) {
 			try {
 				const p = await hubs.preview(id, { kind: m.kind, target: m.target });
-				if (change('apercu:' + memberKey(m), p)) previews[memberKey(m)] = p;
+				if (change('preview:' + memberKey(m), p)) previews[memberKey(m)] = p;
 			} catch (e) {
 				// Oublié, pour que l'aperçu revienne au prochain succès.
-				delete vu['apercu:' + memberKey(m)];
+				delete seen['preview:' + memberKey(m)];
 				previews[memberKey(m)] = { target: m.target, exists: true, error: (e as Error).message };
 			}
 		}
@@ -210,27 +210,27 @@
 
 	// Un seul rafraîchissement à la fois : deux lectures du même fil en
 	// parallèle doubleraient le texte (applyEvent n'est pas idempotent).
-	let enVol = false;
-	let aRefaire = false;
-	async function rafraichir() {
+	let inFlight = false;
+	let redoNeeded = false;
+	async function refresh() {
 		if (!id) return;
-		if (enVol) {
-			aRefaire = true;
+		if (inFlight) {
+			redoNeeded = true;
 			return;
 		}
-		enVol = true;
+		inFlight = true;
 		try {
 			do {
-				aRefaire = false;
-				await rafraichirUneFois();
-			} while (aRefaire);
+				redoNeeded = false;
+				await refreshOnce();
+			} while (redoNeeded);
 		} finally {
-			enVol = false;
+			inFlight = false;
 		}
 	}
 
-	async function rafraichirUneFois() {
-		const pour = id;
+	async function refreshOnce() {
+		const requestedId = id;
 		try {
 			const [h, t, p, w] = await Promise.all([
 				hubs.get(id),
@@ -239,74 +239,74 @@
 				shell.windows()
 			]);
 			// Le hub a changé pendant la lecture : ces données sont périmées.
-			if (pour !== id) return;
-			introuvable = '';
-			if (erreur.startsWith('Reading: ')) erreur = '';
+			if (requestedId !== id) return;
+			notFound = '';
+			if (error.startsWith('Reading: ')) error = '';
 			if (change('hub', h)) {
-				const avant = hub?.members.length;
+				const before = hub?.members.length;
 				hub = h;
-				if (avant !== h.members.length) dernierApercu = 0;
+				if (before !== h.members.length) lastPreview = 0;
 			}
 			// Ouvert depuis la recherche de Hubio sur un doc ou un fichier (&member=).
-			const voulu = parametres().get('member');
+			const wanted = params().get('member');
 			if (!tabRequested) {
 				tabRequested = true;
-				const t = parametres().get('tab');
-				const wantedName = parametres().get('name');
-				if (t === 'threads' || t === 'activity' || t === 'web') choisir({ kind: t });
+				const t = params().get('tab');
+				const wantedName = params().get('name');
+				if (t === 'threads' || t === 'activity' || t === 'web') choose({ kind: t });
 				else if (t === 'name' && wantedName) {
-					const m = h.members.filter(isResource).find((x) => memberName(x, nom) === wantedName);
-					if (m) choisir({ kind: 'member', key: memberKey(m) });
+					const m = h.members.filter(isResource).find((x) => memberName(x, agentLabel) === wantedName);
+					if (m) choose({ kind: 'member', key: memberKey(m) });
 				}
 			}
-			if (voulu && voulu !== membreDemande) {
-				membreDemande = voulu;
+			if (wanted && wanted !== requestedMember) {
+				requestedMember = wanted;
 				// Un doc étiqueté par le hub n'est pas un membre, mais s'ouvre pareil.
-				if ([...h.members, ...tagged(h)].some((m) => memberKey(m) === voulu))
-					choisir({ kind: 'member', key: voulu });
+				if ([...h.members, ...tagged(h)].some((m) => memberKey(m) === wanted))
+					choose({ kind: 'member', key: wanted });
 			}
 			if (change('tasks', t)) tasks = t;
 			if (change('pending', p)) pending = p;
 			if (change('windows', w.windows)) windows = w.windows;
-			declarerZone();
-			suivreApp();
-			mesurerBoite();
-			fermerVuesPerimees();
-			if (!appInfos) chargerApps();
-			await lireApercus();
-			if (tab.kind === 'activity') await lireActivite();
+			declareZone();
+			followApp();
+			measureBox();
+			closeStaleViews();
+			if (!appInfo) loadApps();
+			await readPreviews();
+			if (tab.kind === 'activity') await readActivity();
 		} catch (e) {
 			const msg = (e as Error).message;
-			if (pour !== id) return;
-			if (/inconnu/.test(msg)) introuvable = msg;
-			else erreur = 'Reading: ' + msg;
+			if (requestedId !== id) return;
+			if (/inconnu/.test(msg)) notFound = msg;
+			else error = 'Reading: ' + msg;
 		}
 	}
 
-	async function lireActivite() {
+	async function readActivity() {
 		const a = await core.auditTail(400).catch(() => [] as AuditEntry[]);
-		const siennes = new Set(tasks.filter((t) => t.hub === id).map((t) => t.id));
-		const filtre = a
-			.filter((e) => e.event.hub === id || (typeof e.event.task === 'number' && siennes.has(e.event.task)))
+		const own = new Set(tasks.filter((t) => t.hub === id).map((t) => t.id));
+		const filter = a
+			.filter((e) => e.event.hub === id || (typeof e.event.task === 'number' && own.has(e.event.task)))
 			.reverse()
 			.slice(0, 80);
-		if (change('audit', filtre)) audit = filtre;
+		if (change('audit', filter)) audit = filter;
 	}
 
 	// ---- Actions ------------------------------------------------------------
 
-	async function agir(action: () => Promise<unknown>) {
-		erreur = '';
+	async function act(action: () => Promise<unknown>) {
+		error = '';
 		try {
 			await action();
 		} catch (e) {
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		}
-		await rafraichir();
+		await refresh();
 	}
 
-	const resoudre = (request: number, decision: Resolution) =>
-		agir(() => core.resolve(request, decision));
+	const resolveRequest = (request: number, decision: Resolution) =>
+		act(() => core.resolve(request, decision));
 
 	/** True if the hub already has `m` (a member, or a tagged doc). */
 	const has = (m: HubMember) =>
@@ -323,10 +323,10 @@
 		} catch (e) {
 			const text = (e as Error).message.replace(/^Error: /, '');
 			if (how === 'drop')
-				pulse.dire({
+				pulse.say({
 					key: 'local:hub-add',
 					class: 'failure',
-					rank: pulse.rang('failure'),
+					rank: pulse.rank('failure'),
 					takes_bar: true,
 					kind: 'result',
 					source: { kind: 'hubio' },
@@ -337,19 +337,19 @@
 				});
 			return text;
 		}
-		const name = memberName(m, nom);
+		const name = memberName(m, agentLabel);
 		const hubName = changed.name;
 		// Another hub came on screen meanwhile: this page is not its page.
 		const here = mounted && id === hubId;
 		if (here) {
 			hub = changed;
-			dernierApercu = 0;
-			lireApercus(true);
+			lastPreview = 0;
+			readPreviews(true);
 		}
-		pulse.dire({
+		pulse.say({
 			key: 'local:hub-add',
 			class: 'message',
-			rank: pulse.rang('message'),
+			rank: pulse.rank('message'),
 			takes_bar: true,
 			kind: 'result',
 			source: { kind: 'hubio' },
@@ -368,7 +368,7 @@
 							tab = { kind: 'overview' };
 							await shell.home().catch(() => {});
 						}
-						await rafraichir();
+						await refresh();
 					})
 				}
 			],
@@ -376,8 +376,8 @@
 		});
 		if (!here) return;
 		// Dropped from Hubio's search: the hub it went into shows.
-		if (how === 'drop' && session.modal) session.fermerModal();
-		if (how === 'open' && isResource(m)) ouvrirMembre(m);
+		if (how === 'drop' && session.modal) session.closeModal();
+		if (how === 'open' && isResource(m)) openMember(m);
 	}
 
 	/** A page the user asked for from the tab menu, in the hub's Web tab. */
@@ -388,53 +388,53 @@
 		} catch (e) {
 			return (e as Error).message;
 		}
-		await choisir({ kind: 'web' });
+		await choose({ kind: 'web' });
 	}
 
-	async function retirer(m: HubMember) {
-		const ouvertIci = tab.kind === 'member' && tab.key === memberKey(m);
-		await agir(() => hubs.take(id, { kind: m.kind, target: m.target }));
-		if (ouvertIci) {
+	async function remove(m: HubMember) {
+		const openHere = tab.kind === 'member' && tab.key === memberKey(m);
+		await act(() => hubs.take(id, { kind: m.kind, target: m.target }));
+		if (openHere) {
 			tab = { kind: 'overview' };
 			await shell.home().catch(() => {});
 		}
 	}
 
 	/** Range la vue d'ensemble : elle devient une donnée du hub. */
-	async function ranger(next: HubBlock[]) {
-		await agir(async () => (hub = await hubs.update(id, { blocks: next })));
+	async function arrange(next: HubBlock[]) {
+		await act(async () => (hub = await hubs.update(id, { blocks: next })));
 	}
-	const ordre: BlockSize[] = ['small', 'wide', 'tall', 'large'];
-	function deplacer(i: number, delta: number) {
+	const order: BlockSize[] = ['small', 'wide', 'tall', 'large'];
+	function move(i: number, delta: number) {
 		const next = [...blocks];
 		const [b] = next.splice(i, 1);
 		next.splice(i + delta, 0, b);
-		ranger(next);
+		arrange(next);
 	}
-	function retailler(i: number) {
+	function resize(i: number) {
 		const next = blocks.map((b, j) =>
-			j === i ? { ...b, size: ordre[(ordre.indexOf(b.size) + 1) % ordre.length] } : b
+			j === i ? { ...b, size: order[(order.indexOf(b.size) + 1) % order.length] } : b
 		);
-		ranger(next);
+		arrange(next);
 	}
-	function enlever(i: number) {
-		ranger(blocks.filter((_, j) => j !== i));
+	function removeItem(i: number) {
+		arrange(blocks.filter((_, j) => j !== i));
 	}
-	let nouveauBloc = $state('threads');
-	function ajouterBloc() {
-		const [kind, ...reste] = nouveauBloc.split(':');
+	let newBlock = $state('threads');
+	function addBlock() {
+		const [kind, ...rest] = newBlock.split(':');
 		const block: HubBlock =
 			kind === 'member'
 				? (() => {
-						const [mk, ...t] = reste.join(':').split('|');
+						const [mk, ...t] = rest.join(':').split('|');
 						return { kind: 'member', member: { kind: mk as HubMember['kind'], target: t.join('|') }, size: mk === 'doc' ? 'tall' : 'small' };
 					})()
 				: { kind: kind as BlockKind, size: 'small' };
-		ranger([...blocks, block]);
+		arrange([...blocks, block]);
 	}
 
-	let confirmerSuppression = $state(false);
-	async function supprimerHub() {
+	let confirmDelete = $state(false);
+	async function deleteHub() {
 		try {
 			await hubs.remove(id);
 			// Ses vues partent avec lui.
@@ -442,7 +442,7 @@
 			await shell.home().catch(() => {});
 			goto(resolve('/hubs'));
 		} catch (e) {
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		}
 	}
 
@@ -450,15 +450,15 @@
 
 	// Un doc étiqueté s'ouvre aussi comme un onglet (depuis son bloc),
 	// le temps qu'on la regarde.
-	const membreOnglet = $derived(
+	const tabMember = $derived(
 		tab.kind === 'member' && hub
 			? [...hub.members, ...tagged(hub)].find((m) => memberKey(m) === (tab as { key: string }).key)
 			: undefined
 	);
-	const onglets = $derived(
+	const memberTabs = $derived(
 		hub
-			? membreOnglet?.kind === 'doc' && !hub.members.some((m) => sameMember(m, membreOnglet))
-				? [...hub.members, { ...membreOnglet, added_ms: 0, added_by: 'user' }]
+			? tabMember?.kind === 'doc' && !hub.members.some((m) => sameMember(m, tabMember))
+				? [...hub.members, { ...tabMember, added_ms: 0, added_by: 'user' }]
 				: hub.members
 			: []
 	);
@@ -466,27 +466,27 @@
 	 *  qui sait servir de vue dans un hub s'ouvre dans ce hub (droits réduits
 	 *  au hub) ; un doc s'ouvre seule dans l'app qui ouvre les docs (Docs),
 	 *  l'onglet portant le nom du doc. Les autres apps s'ouvrent seules. */
-	const cible = $derived.by((): { app: string; where: LaunchIn } | null => {
-		const m = membreOnglet;
+	const target = $derived.by((): { app: string; where: LaunchIn } | null => {
+		const m = tabMember;
 		// Sans la liste des apps, on ne sait pas si l'app s'ouvre dans le hub :
 		// rien plutôt qu'une app ouverte seule, avec toute sa portée.
-		if (!m || !appInfos) return null;
+		if (!m || !appInfo) return null;
 		if (m.kind === 'app' || m.kind === 'view') {
 			const app = memberApp(m);
 			if (!app) return null;
-			const vue = appInfos.find((a) => a.id === app)?.hub;
-			return { app, where: vue ? { hub: id } : {} };
+			const view = appInfo.find((a) => a.id === app)?.hub;
+			return { app, where: view ? { hub: id } : {} };
 		}
-		const viewer = hubViewer(m, appInfos);
+		const viewer = hubViewer(m, appInfo);
 		return viewer ? { app: viewer, where: { hub: id, open: m.target } } : null;
 	});
-	const appOnglet = $derived(cible?.app ?? null);
+	const appTab = $derived(target?.app ?? null);
 	/** La vue de l'onglet, si elle est ouverte. */
-	const vueOnglet = $derived(cible ? findView(windows, cible.app, cible.where) : undefined);
-	let lancement = 0;
+	const tabView = $derived(target ? findView(windows, target.app, target.where) : undefined);
+	let launch = 0;
 
 	/** Une app est-elle devant l'accueil (dans la zone) ? */
-	const appDevant = () => windows.some((w) => w.focused && !w.home);
+	const frontApp = () => windows.some((w) => w.focused && !w.home);
 	/** This hub's Web pages (its Web tab). */
 	const webPages = $derived(windows.filter((w) => w.app_id === WEB_PAGE_APP && w.hub === id));
 	/** This hub's pages as the core remembers them (kept and open, some
@@ -507,60 +507,60 @@
 	/** Where the Web tab draws its page (HubWeb's stage). */
 	let webStage: HTMLElement | undefined = $state();
 
-	async function choisir(next: HubTab) {
-		const avant = appOnglet || appDevant();
-		const quittee = untrack(() => vueOnglet);
-		if (next.kind === 'member') await chargerApps();
+	async function choose(next: HubTab) {
+		const before = appTab || frontApp();
+		const left = untrack(() => tabView);
+		if (next.kind === 'member') await loadApps();
 		tab = next;
 		// Un doc seule ne se garde pas cachée : sa vue se ferme en partant
 		// (une par doc, sinon autant de « Docs » que de docs visitées).
-		if (quittee?.open && quittee.id !== untrack(() => vueOnglet)?.id) {
-			shell.close(quittee.id).catch(() => {});
+		if (left?.open && left.id !== untrack(() => tabView)?.id) {
+			shell.close(left.id).catch(() => {});
 		}
-		const c = untrack(() => cible);
+		const c = untrack(() => target);
 		if (c) {
 			// Une app s'ouvre dans la zone sous les onglets.
-			lancement = Date.now();
-			const deja = findView(windows, c.app, c.where);
-			await (deja ? shell.focus(deja.id) : shell.launch(c.app, c.where)).catch(
-				(e) => (erreur = `${nom(c.app)} : ${(e as Error).message}`)
+			launch = Date.now();
+			const already = findView(windows, c.app, c.where);
+			await (already ? shell.focus(already.id) : shell.launch(c.app, c.where)).catch(
+				(e) => (error = `${agentLabel(c.app)} : ${(e as Error).message}`)
 			);
 			// Hubio s'est ouvert pendant le lancement : l'app ne passe pas devant lui.
-			if (session.modal) await session.recacher();
+			if (session.modal) await session.hideAgain();
 		} else if (next.kind === 'web') {
 			// The Web tab brings its page back itself (HubWeb), or shows the
 			// home page with its New tab field.
-			lancement = Date.now();
-			if (avant && !untrack(() => webPages).length) await shell.home().catch(() => {});
-		} else if (avant) {
+			launch = Date.now();
+			if (before && !untrack(() => webPages).length) await shell.home().catch(() => {});
+		} else if (before) {
 			await shell.home().catch(() => {});
 		}
-		if (next.kind === 'activity') lireActivite();
-		if (next.kind === 'member') lireApercus(true);
+		if (next.kind === 'activity') readActivity();
+		if (next.kind === 'member') readPreviews(true);
 	}
 
 	/** Ctrl+Alt+H (ou le basculeur) a ramené l'accueil devant : l'onglet de
 	 *  l'app n'est plus affiché, on revient à la vue d'ensemble. */
-	function suivreApp() {
-		if (tab.kind === 'member' && !membreOnglet) tab = { kind: 'overview' };
+	function followApp() {
+		if (tab.kind === 'member' && !tabMember) tab = { kind: 'overview' };
 		if (tab.kind === 'web') {
 			// Another app came in front (the switcher): the Web tab is left.
-			if (Date.now() - lancement < 3000 || session.modalRecent()) return;
-			const devant = windows.find((w) => w.focused && !w.home);
-			if (devant && !(devant.app_id === WEB_PAGE_APP && devant.hub === id)) tab = { kind: 'overview' };
+			if (Date.now() - launch < 3000 || session.modalRecent()) return;
+			const front = windows.find((w) => w.focused && !w.home);
+			if (front && !(front.app_id === WEB_PAGE_APP && front.hub === id)) tab = { kind: 'overview' };
 			return;
 		}
-		if (!cible || Date.now() - lancement < 3000) return;
+		if (!target || Date.now() - launch < 3000) return;
 		// Le modal de Hubio cache l'app le temps d'être ouvert : on ne l'a pas quittée.
 		if (session.modalRecent()) return;
-		const devant = windows.find((w) => w.focused);
-		if (devant && devant.id !== findView(windows, cible.app, cible.where)?.id) {
+		const front = windows.find((w) => w.focused);
+		if (front && front.id !== findView(windows, target.app, target.where)?.id) {
 			tab = { kind: 'overview' };
 		}
 	}
 
-	function ouvrirMembre(m: HubMember) {
-		choisir({ kind: 'member', key: memberKey(m) });
+	function openMember(m: HubMember) {
+		choose({ kind: 'member', key: memberKey(m) });
 	}
 
 	// ---- Le fil d'Ariane de la barre ----------------------------------------
@@ -579,14 +579,14 @@
 			{ key: 'overview', label: 'Overview', icon: 'overview' },
 			{ key: 'web', label: 'Web', icon: 'web', detail: nw ? `${nw} page${nw > 1 ? 's' : ''}` : undefined }
 		];
-		for (const m of onglets.filter(isResource)) {
+		for (const m of memberTabs.filter(isResource)) {
 			const key = memberKey(m);
 			tabs.push({
 				key,
-				label: memberName(m, nom),
+				label: memberName(m, agentLabel),
 				icon: m.kind === 'doc' ? 'doc' : m.kind === 'file' ? 'file' : 'app',
 				detail: m.kind === 'doc' ? 'Doc' : m.kind === 'file' ? 'File' : 'App',
-				waiting: (attenteParMembre[key] ?? 0) > 0
+				waiting: (waitingByMember[key] ?? 0) > 0
 			});
 		}
 		const nt = parts.threads.length;
@@ -595,7 +595,7 @@
 			label: 'Threads',
 			icon: 'threads',
 			detail: nt ? `${nt} thread${nt > 1 ? 's' : ''}` : undefined,
-			waiting: enAttente.length > 0
+			waiting: isWaiting.length > 0
 		});
 		tabs.push({ key: 'activity', label: 'Activity', icon: 'activity' });
 		breadcrumb.hub = {
@@ -605,14 +605,14 @@
 			tabs,
 			tab: tabKey(tab),
 			actions: [{ key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange the overview', icon: 'arrange' }],
-			choose: (key) => choisir(toTab(key)),
+			choose: (key) => choose(toTab(key)),
 			has,
 			add: addMember,
 			openWeb,
 			act: (key) => {
 				if (key === 'arrange') {
 					arranging = !arranging;
-					if (arranging && tab.kind !== 'overview') choisir({ kind: 'overview' });
+					if (arranging && tab.kind !== 'overview') choose({ kind: 'overview' });
 				}
 			}
 		};
@@ -635,71 +635,71 @@
 	$effect(() => {
 		const h = hub;
 		if (!h) return;
-		const aller = (t: HubTab) => () => {
-			session.fermerSansRetour();
-			choisir(t);
+		const goTo = (t: HubTab) => () => {
+			session.closeWithoutReturn();
+			choose(t);
 		};
-		const icone = iconeDuHub(h.id, h.name);
-		const pastilles: Pastille[] = [
-			{ cle: 'hub', libelle: h.name, icone: icone.icone, encre: icone.couleur, titre: 'What you ask here, Hubio does in this hub', onclick: aller({ kind: 'overview' }) }
+		const icon = hubIcon(h.id, h.name);
+		const chips: Chip[] = [
+			{ key: 'hub', label: h.name, icon: icon.icon, tint: icon.color, title: 'What you ask here, Hubio does in this hub', onclick: goTo({ kind: 'overview' }) }
 		];
-		const m = membreOnglet;
-		pastilles.push(
+		const m = tabMember;
+		chips.push(
 			m
 				? {
-						cle: 'ouvert',
-						libelle: memberName(m, nom),
-						icone: m.kind === 'doc' ? FileTextIcon : m.kind === 'file' ? FileIcon : AppWindowIcon,
-						titre: 'Open in this hub right now'
+						key: 'open',
+						label: memberName(m, agentLabel),
+						icon: m.kind === 'doc' ? FileTextIcon : m.kind === 'file' ? FileIcon : AppWindowIcon,
+						title: 'Open in this hub right now'
 					}
-				: { cle: 'ouvert', libelle: tab.kind === 'threads' ? 'Threads' : tab.kind === 'activity' ? 'Activity' : 'Overview', icone: LayersIcon }
+				: { key: 'open', label: tab.kind === 'threads' ? 'Threads' : tab.kind === 'activity' ? 'Activity' : 'Overview', icon: LayersIcon }
 		);
-		const fichiers = h.members.filter((x) => x.kind === 'file' || x.kind === 'doc').length;
-		if (fichiers > 0) {
-			pastilles.push({
-				cle: 'fichiers',
-				libelle: fichiers === 1 ? '1 file' : `${fichiers} files`,
-				icone: FolderIcon,
-				titre: "This hub's files and docs (type # to mention one)",
-				onclick: aller({ kind: 'overview' })
+		const files = h.members.filter((x) => x.kind === 'file' || x.kind === 'doc').length;
+		if (files > 0) {
+			chips.push({
+				key: 'files',
+				label: files === 1 ? '1 file' : `${files} files`,
+				icon: FolderIcon,
+				title: "This hub's files and docs (type # to mention one)",
+				onclick: goTo({ kind: 'overview' })
 			});
 		}
-		if (enAttente.length > 0) {
-			pastilles.push({
-				cle: 'accords',
-				libelle: `${enAttente.length} to approve`,
-				icone: BellIcon,
+		if (isWaiting.length > 0) {
+			chips.push({
+				key: 'approvals',
+				label: `${isWaiting.length} to approve`,
+				icon: BellIcon,
 				attention: true,
-				titre: 'What waits for your approval in this hub',
-				onclick: aller({ kind: 'threads' })
+				title: 'What waits for your approval in this hub',
+				onclick: goTo({ kind: 'threads' })
 			});
 		}
-		const choses: ChoseIci[] = h.members
+		const things: ThingHere[] = h.members
 			.filter((x) => x.kind !== 'agent')
-			.map((x) => ({ cle: memberKey(x), nom: memberName(x, nom), genre: x.kind as ChoseIci['genre'] }));
-		session.ici = {
-			nom: h.name,
+			.map((x) => ({ key: memberKey(x), name: memberName(x, agentLabel), objectKind: x.kind as ThingHere['objectKind'] }));
+		session.here = {
+			name: h.name,
 			hub: h.id,
-			pastilles,
-			choses,
-			ouvrir: (cle) => choisir({ kind: 'member', key: cle })
+			chips,
+			things,
+			open: (key) => choose({ kind: 'member', key: key })
 		};
 	});
 	onMount(() => () => {
-		session.ici = null;
+		session.here = null;
 	});
 
 	/** Les vues de ce hub dont la ressource n'y est plus (retirée, mise à la
 	 *  corbeille) se ferment. */
-	function fermerVuesPerimees() {
+	function closeStaleViews() {
 		if (!hub) return;
 		for (const w of windows) {
 			// The Web tab's pages are not members: they stay until closed.
 			if (w.hub !== id || w.app_id === WEB_PAGE_APP) continue;
-			const reste = w.open
+			const rest = w.open
 				? [...hub.members, ...tagged(hub)].some((m) => m.target === w.open)
 				: hub.members.some((m) => m.kind === 'app' && m.target === w.app_id);
-			if (!reste) shell.close(w.id).catch(() => {});
+			if (!rest) shell.close(w.id).catch(() => {});
 		}
 	}
 
@@ -707,18 +707,18 @@
 	 *  colonne que l'app de l'onglet déclare (Docs : sous l'éditeur, pas sous
 	 *  liste + éditeur), sinon l'élément marqué data-boite de la page (la
 	 *  grille des blocs, la colonne de lecture), sinon la zone. */
-	let boite: { x: number; width: number } | null = $state(null);
-	function mesurerBoite() {
+	let box: { x: number; width: number } | null = $state(null);
+	function measureBox() {
 		let b: { x: number; width: number } | null = null;
-		const vp = vu['zone'] ? (JSON.parse(vu['zone']) as { x: number; width: number }) : null;
-		if (cible && vueOnglet?.content && vp) {
-			b = { x: vp.x + vueOnglet.content.x, width: Math.min(vueOnglet.content.width, vp.width) };
-		} else if (zone && !cible) {
-			const el = (zone.querySelector('[data-boite]') as HTMLElement | null) ?? zone;
+		const vp = seen['zone'] ? (JSON.parse(seen['zone']) as { x: number; width: number }) : null;
+		if (target && tabView?.content && vp) {
+			b = { x: vp.x + tabView.content.x, width: Math.min(tabView.content.width, vp.width) };
+		} else if (zone && !target) {
+			const el = (zone.querySelector('[data-box]') as HTMLElement | null) ?? zone;
 			const r = el.getBoundingClientRect();
 			if (r.width > 0) b = { x: r.x, width: r.width };
 		}
-		if (JSON.stringify(b) !== JSON.stringify(boite)) boite = b;
+		if (JSON.stringify(b) !== JSON.stringify(box)) box = b;
 	}
 
 	/** La zone des apps : le corps sous les onglets. */
@@ -736,30 +736,30 @@
 			}
 		});
 	});
-	function declarerZone() {
+	function declareZone() {
 		const el = tab.kind === 'web' && webStage ? webStage : zone;
 		if (!el) return;
 		const r = el.getBoundingClientRect();
 		const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
 		if (r.width > 0 && r.height > 0 && change('zone', rect)) {
-			shell.viewport(rect).catch(() => delete vu['zone']);
+			shell.viewport(rect).catch(() => delete seen['zone']);
 		}
 	}
 	// The Web tab's stage changes width (focus mode): the shell follows at once.
 	$effect(() => {
 		const el = webStage;
 		if (!el) return;
-		const observer = new ResizeObserver(() => declarerZone());
+		const observer = new ResizeObserver(() => declareZone());
 		observer.observe(el);
 		return () => observer.disconnect();
 	});
 	$effect(() => {
 		void tab;
-		void vueOnglet;
+		void tabView;
 		void webStage;
 		setTimeout(() => {
-			declarerZone();
-			mesurerBoite();
+			declareZone();
+			measureBox();
 		}, 0);
 	});
 
@@ -769,13 +769,13 @@
 		untrack(() => {
 			hub = null;
 			previews = {};
-			for (const k of Object.keys(vu)) delete vu[k];
+			for (const k of Object.keys(seen)) delete seen[k];
 			tab = { kind: 'overview' };
-			membreDemande = '';
+			requestedMember = '';
 			tabRequested = false;
 			arranging = false;
-			dernierApercu = 0;
-			rafraichir();
+			lastPreview = 0;
+			refresh();
 		});
 	});
 
@@ -783,50 +783,50 @@
 		core
 			.listComponents()
 			.then((c) => (components = c))
-			.catch((e) => (erreur = (e as Error).message));
-		const horloge = setInterval(() => {
+			.catch((e) => (error = (e as Error).message));
+		const clock = setInterval(() => {
 			const d = new Date();
 			if (d.getMinutes() !== now.getMinutes()) now = d;
 		}, 1000);
-		const sondage = setInterval(rafraichir, 1500);
-		const surTaille = () => {
-			declarerZone();
-			mesurerBoite();
+		const polling = setInterval(refresh, 1500);
+		const onSize = () => {
+			declareZone();
+			measureBox();
 		};
-		window.addEventListener('resize', surTaille);
-		chargerApps();
+		window.addEventListener('resize', onSize);
+		loadApps();
 		return () => {
-			window.removeEventListener('resize', surTaille);
-			clearInterval(horloge);
-			clearInterval(sondage);
+			window.removeEventListener('resize', onSize);
+			clearInterval(clock);
+			clearInterval(polling);
 		};
 	});
 
-	const tacheOuverte = $derived(tasks.find((t) => t.id === ouvert));
+	const openTask = $derived(tasks.find((t) => t.id === open));
 
 	/** Ce que « Ajouter un bloc » propose : les sortes, puis chaque membre. */
-	const choixBlocs = $derived([
+	const blockChoices = $derived([
 		['threads', 'Threads'],
 		['resources', 'Files'],
 		['apps', 'Apps'],
 		['agents', 'Agents'],
-		...(hub?.members ?? []).map((m) => [`member:${m.kind}|${m.target}`, memberName(m, nom)]),
+		...(hub?.members ?? []).map((m) => [`member:${m.kind}|${m.target}`, memberName(m, agentLabel)]),
 		// A doc tagged by the hub, shown whole in its block.
-		...(hub ? tagged(hub) : []).map((m) => [`member:doc|${m.target}`, `Doc · ${memberName(m, nom)}`])
+		...(hub ? tagged(hub) : []).map((m) => [`member:doc|${m.target}`, `Doc · ${memberName(m, agentLabel)}`])
 	]);
 
-	function decrire(e: AuditEntry): string {
+	function describe(e: AuditEntry): string {
 		const ev = e.event as Record<string, unknown>;
-		const membre = (ev.member as HubMember | undefined)?.target ?? '';
+		const member = (ev.member as HubMember | undefined)?.target ?? '';
 		switch (ev.type) {
 			case 'hub_created':
 				return 'created the hub';
 			case 'hub_updated':
 				return ev.blocks !== null && ev.blocks !== undefined ? 'arranged the overview' : 'edited the hub';
 			case 'hub_member_added':
-				return `put ${membre} here`;
+				return `put ${member} here`;
 			case 'hub_member_removed':
-				return `removed ${membre}`;
+				return `removed ${member}`;
 			case 'hub_granted':
 				return `granted approval in this hub: ${ev.capability ?? ''}`;
 			case 'hub_revoked':
@@ -854,62 +854,62 @@
 
 <div class="hub">
 
-	{#if !id || introuvable}
-		<div class="perdu">
+	{#if !id || notFound}
+		<div class="lost">
 			<p class="hb-heading">This hub doesn't exist, or no longer does.</p>
 			<a class="hb-btn" href={resolve('/hubs')}>Back to hubs</a>
 		</div>
 	{:else if hub}
 
-		<div class="corps">
-			<main class={['contenu', tab.kind === 'web' && 'web']} bind:this={zone}>
-				{#if erreur}<p class="hb-error erreur">{erreur}</p>{/if}
+		<div class="body">
+			<main class={['content', tab.kind === 'web' && 'web']} bind:this={zone}>
+				{#if error}<p class="hb-error error">{error}</p>{/if}
 
 				{#if tab.kind === 'overview'}
 					{#if arranging}
-						<div class="rangement">
+						<div class="arranging">
 							<p class="hb-text">
 								Arrange the overview: move, enlarge or remove blocks. It's saved in the hub; an agent can
 								arrange it too, with your approval.
 							</p>
-							<select class="hb-input" bind:value={nouveauBloc} aria-label="Block to add">
-								{#each choixBlocs as [v, label] (v)}<option value={v}>{label}</option>{/each}
+							<select class="hb-input" bind:value={newBlock} aria-label="Block to add">
+								{#each blockChoices as [v, label] (v)}<option value={v}>{label}</option>{/each}
 							</select>
-							<button class="hb-btn" onclick={ajouterBloc}>Add the block</button>
+							<button class="hb-btn" onclick={addBlock}>Add the block</button>
 							{#if hub.blocks}
-								<button class="hb-btn quiet" onclick={() => ranger([])}>Back to the template</button>
+								<button class="hb-btn quiet" onclick={() => arrange([])}>Back to the template</button>
 							{/if}
 							<button class="hb-btn primary" onclick={() => (arranging = false)}>Done</button>
 							<span class="flex-1"></span>
-							{#if confirmerSuppression}
+							{#if confirmDelete}
 								<span class="hb-hint">The hub goes away; its files, apps and agents stay.</span>
-								<button class="hb-btn danger" onclick={supprimerHub}>Delete “{hub.name}”</button>
-								<button class="hb-btn quiet" onclick={() => (confirmerSuppression = false)}>Cancel</button>
+								<button class="hb-btn danger" onclick={deleteHub}>Delete “{hub.name}”</button>
+								<button class="hb-btn quiet" onclick={() => (confirmDelete = false)}>Cancel</button>
 							{:else}
-								<button class="hb-btn quiet" onclick={() => (confirmerSuppression = true)}>Delete this hub</button>
+								<button class="hb-btn quiet" onclick={() => (confirmDelete = true)}>Delete this hub</button>
 							{/if}
 						</div>
 					{/if}
-					<div class="grille hb-enter" data-boite>
+					<div class="tile-grid hb-enter" data-box>
 						{#each blocks as b, i (i + ':' + b.kind + ':' + (b.member ? memberKey(b.member) : ''))}
 							<Block
 								block={b}
 								{hub}
 								preview={b.member ? previews[memberKey(b.member)] : undefined}
-								pending={placement.parBloc[i] ?? []}
+								pending={placement.byBlock[i] ?? []}
 								threads={parts.threads}
-								agentName={nom}
+								agentName={agentLabel}
 								{now}
 								{arranging}
 								first={i === 0}
 								last={i === blocks.length - 1}
-								onopen={ouvrirMembre}
+								onopen={openMember}
 								onitem={(app, item) => goto(resolve('/app') + '?id=' + encodeURIComponent(app) + '&item=' + encodeURIComponent(item))}
-								onthread={(t) => (ouvert = t)}
-								onresolve={resoudre}
-								onmove={(d) => deplacer(i, d)}
-								onresize={() => retailler(i)}
-								onremove={() => enlever(i)}
+								onthread={(t) => (open = t)}
+								onresolve={resolveRequest}
+								onmove={(d) => move(i, d)}
+								onresize={() => resize(i)}
+								onremove={() => removeItem(i)}
 							/>
 						{/each}
 						{#if drag.over === 'overview'}
@@ -917,25 +917,25 @@
 						{/if}
 					</div>
 					{#if hub.members.length === 0 && !(hub.docs ?? []).length}
-						<p class="hb-hint debut">
+						<p class="hb-hint start">
 							This hub is empty. Press Ctrl Shift A (or click “Overview” at the top) to add a doc, a file, an
 							app or a Web page, drag a search result onto the hub's name, or ask Hubio (“put my Lisbon
 							tickets in this hub”).
 						</p>
 					{/if}
-				{:else if tab.kind === 'member' && membreOnglet && !appOnglet}
-					{@const p = previews[memberKey(membreOnglet)]}
-					{@const siens = enAttente.filter((x) => touches(x, membreOnglet))}
-					<div class="hb-column ressource hb-enter" data-boite>
+				{:else if tab.kind === 'member' && tabMember && !appTab}
+					{@const p = previews[memberKey(tabMember)]}
+					{@const own = isWaiting.filter((x) => touches(x, tabMember))}
+					<div class="hb-column resource hb-enter" data-box>
 						<div class="flex items-start gap-3">
 							<div class="min-w-0 flex-1">
-								<h1 class="hb-title">{memberName(membreOnglet, nom)}</h1>
-								<p class="hb-hint hb-mono">{membreOnglet.target}</p>
+								<h1 class="hb-title">{memberName(tabMember, agentLabel)}</h1>
+								<p class="hb-hint hb-mono">{tabMember.target}</p>
 							</div>
-							<button class="hb-btn quiet" onclick={() => membreOnglet && retirer(membreOnglet)}>Remove from the hub</button>
+							<button class="hb-btn quiet" onclick={() => tabMember && remove(tabMember)}>Remove from the hub</button>
 						</div>
-						{#each siens as x (x.request)}
-							<AccordRow request={x} agentName={nom} inHub={hub.tasks.some((t) => t.id === x.task)} onresolve={resoudre} onopen={(t) => (ouvert = t)} />
+						{#each own as x (x.request)}
+							<ApprovalRow request={x} agentName={agentLabel} inHub={hub.tasks.some((t) => t.id === x.task)} onresolve={resolveRequest} onopen={(t) => (open = t)} />
 						{/each}
 						{#if !p}
 							<p class="hb-hint">…</p>
@@ -944,12 +944,12 @@
 						{:else if !p.exists}
 							<p class="hb-text">This file no longer exists. You can remove it from the hub.</p>
 						{:else if p.dir}
-							<ul class="entrees">
+							<ul class="entries">
 								{#each p.entries ?? [] as e (e.name)}
 									<li>
 										{#if e.dir}<FolderIcon class="size-3.5" color={ink.faint} data-n={n()} />{:else}<FileIcon class="size-3.5" color={ink.faint} data-n={n()} />{/if}
 										<span class="flex-1 truncate">{e.name}</span>
-										<span class="hb-hint">{quand(e.modified_ms, now)}</span>
+										<span class="hb-hint">{when(e.modified_ms, now)}</span>
 									</li>
 								{/each}
 							</ul>
@@ -957,9 +957,9 @@
 								<p class="hb-hint">The {p.entries?.length} most recent of {p.total}.</p>
 							{/if}
 						{:else if typeof p.text === 'string'}
-							<div class="texte">
+							<div class="text">
 								{#each docLines(p.text, 400) as l, i (i)}
-									<p class={[l.titre && 'sous-titre']}>{l.texte}</p>
+									<p class={[l.title && 'subtitle']}>{l.text}</p>
 								{/each}
 							</div>
 							{#if p.truncated}<p class="hb-hint">Start of the file only.</p>{/if}
@@ -967,24 +967,24 @@
 							<p class="hb-text">No preview for this file ({p.size} bytes).</p>
 						{/if}
 					</div>
-				{:else if appOnglet}
-					<div class="attente-app">
-						<p class="hb-hint">Opening {nom(appOnglet)} here…</p>
+				{:else if appTab}
+					<div class="pending-app">
+						<p class="hb-hint">Opening {agentLabel(appTab)} here…</p>
 					</div>
 				{:else if tab.kind === 'threads'}
-					<div class="hb-column hb-enter" data-boite>
+					<div class="hb-column hb-enter" data-box>
 						<ThreadBoard
 							threads={parts.threads}
-							pending={enAttente}
-							agentName={nom}
-							onopen={(t) => (ouvert = t)}
-							onresolve={resoudre}
+							pending={isWaiting}
+							agentName={agentLabel}
+							onopen={(t) => (open = t)}
+							onresolve={resolveRequest}
 						/>
-						{#if autresDemandes.length > 0}
+						{#if otherRequests.length > 0}
 							<div class="flex flex-col gap-2">
 								<h2 class="hb-label">Other requests in this hub</h2>
-								{#each autresDemandes as x (x.request)}
-									<AccordRow request={x} agentName={nom} inHub={hub.tasks.some((t) => t.id === x.task)} onresolve={resoudre} onopen={(t) => (ouvert = t)} />
+								{#each otherRequests as x (x.request)}
+									<ApprovalRow request={x} agentName={agentLabel} inHub={hub.tasks.some((t) => t.id === x.task)} onresolve={resolveRequest} onopen={(t) => (open = t)} />
 								{/each}
 							</div>
 						{/if}
@@ -992,17 +992,17 @@
 				{:else if tab.kind === 'web'}
 					<HubWeb hubId={hub.id} hubName={hub.name} askedPage={askedPage} bind:stage={webStage} />
 				{:else if tab.kind === 'activity'}
-					<div class="hb-column hb-enter" data-boite>
+					<div class="hb-column hb-enter" data-box>
 						<div>
 							<h1 class="hb-heading">Activity in “{hub.name}”</h1>
 							<p class="hb-hint">What happened in this hub, newest first (audit log).</p>
 						</div>
-						<ul class="activite">
+						<ul class="activity">
 							{#each audit as e (e.seq)}
 								<li>
-									<span class="quand">{quand(e.ts_ms, now)}</span>
-									<span class="qui">{e.actor === 'user' ? 'You' : (nom(e.actor) ?? e.actor)}</span>
-									<span class="quoi">{decrire(e)}</span>
+									<span class="when">{when(e.ts_ms, now)}</span>
+									<span class="who">{e.actor === 'user' ? 'You' : (agentLabel(e.actor) ?? e.actor)}</span>
+									<span class="what">{describe(e)}</span>
 								</li>
 							{:else}
 								<li class="hb-hint">Nothing yet.</li>
@@ -1015,28 +1015,28 @@
 		</div>
 
 		{#if !session.modal}
-			{#if enAttente.length > 0 && tab.kind === 'overview'}
+			{#if isWaiting.length > 0 && tab.kind === 'overview'}
 				<div
-					class="rappel"
-					style={boite ? `left: ${Math.round(boite.x + boite.width / 2)}px` : undefined}
+					class="reminder"
+					style={box ? `left: ${Math.round(box.x + box.width / 2)}px` : undefined}
 				>
 					<BellIcon class="size-3.5" color={ink.warn} data-n={n()} />
-					{enAttente.length === 1 ? '1 thing needs' : `${enAttente.length} things need`} your approval in this hub
-					<button class="hb-btn" onclick={() => choisir({ kind: 'threads' })}>Review them all</button>
+					{isWaiting.length === 1 ? '1 thing needs' : `${isWaiting.length} things need`} your approval in this hub
+					<button class="hb-btn" onclick={() => choose({ kind: 'threads' })}>Review them all</button>
 				</div>
 			{/if}
 		{/if}
 	{/if}
 </div>
 
-{#if tacheOuverte}
+{#if openTask}
 	<ThreadDetail
-		task={tacheOuverte}
+		task={openTask}
 		{pending}
-		agentName={nom}
-		onclose={() => (ouvert = null)}
-		onopen={(id) => (ouvert = id)}
-		onchange={rafraichir}
+		agentName={agentLabel}
+		onclose={() => (open = null)}
+		onopen={(id) => (open = id)}
+		onchange={refresh}
 	/>
 {/if}
 
@@ -1048,31 +1048,31 @@
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
 	}
-	.perdu {
+	.lost {
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 1rem;
 		padding: 3rem;
 	}
-	.corps {
+	.body {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		flex: 1;
 		min-height: 0;
 	}
-	.contenu {
+	.content {
 		min-height: 0;
 		overflow-y: auto;
 		/* Le rappel des accords flotte en bas : de la place pour ne rien cacher. */
 		padding: 1.25rem 1.25rem 4.5rem;
 	}
 	/* The Web tab fills the zone: its sidebar and the page. */
-	.contenu.web {
+	.content.web {
 		padding: 0;
 		overflow: hidden;
 	}
-	.erreur {
+	.error {
 		margin-bottom: 1rem;
 	}
 	/* Where a dragged thing will go: the last place of the grid. */
@@ -1098,14 +1098,14 @@
 			opacity: 1;
 		}
 	}
-	.grille {
+	.tile-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
 		grid-auto-rows: minmax(13rem, auto);
 		grid-auto-flow: dense;
 		gap: 1rem;
 	}
-	.rangement {
+	.arranging {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -1115,19 +1115,19 @@
 		border-radius: var(--hb-radius-md);
 		border: 1px dashed var(--hb-line-strong);
 	}
-	.rangement .hb-text {
+	.arranging .hb-text {
 		flex-basis: 100%;
 	}
-	.rangement select {
+	.arranging select {
 		width: 16rem;
 	}
-	.debut {
+	.start {
 		margin-top: 1rem;
 	}
-	.ressource {
+	.resource {
 		padding-top: 1.5rem;
 	}
-	.texte {
+	.text {
 		display: flex;
 		flex-direction: column;
 		gap: 0.4rem;
@@ -1135,16 +1135,16 @@
 		line-height: 1.6;
 		color: var(--hb-text-2);
 	}
-	.texte .sous-titre {
+	.text .subtitle {
 		margin-top: 0.75rem;
 		font-weight: 600;
 		color: var(--hb-text);
 	}
-	.entrees {
+	.entries {
 		display: flex;
 		flex-direction: column;
 	}
-	.entrees li {
+	.entries li {
 		display: flex;
 		align-items: center;
 		gap: 0.625rem;
@@ -1152,39 +1152,39 @@
 		border-top: 1px solid var(--hb-line);
 		font-size: var(--hb-text-sm);
 	}
-	.attente-app {
+	.pending-app {
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		height: 100%;
 	}
-	.activite {
+	.activity {
 		display: flex;
 		flex-direction: column;
 	}
-	.activite li {
+	.activity li {
 		display: flex;
 		gap: 0.75rem;
 		padding: 0.5rem 0;
 		border-top: 1px solid var(--hb-line);
 		font-size: var(--hb-text-sm);
 	}
-	.activite .quand {
+	.activity .when {
 		flex: none;
 		width: 3.5rem;
 		color: var(--hb-text-3);
 		font-variant-numeric: tabular-nums;
 	}
-	.activite .qui {
+	.activity .who {
 		flex: none;
 		font-weight: 500;
 	}
-	.activite .quoi {
+	.activity .what {
 		min-width: 0;
 		color: var(--hb-text-2);
 		overflow-wrap: anywhere;
 	}
-	.rappel {
+	.reminder {
 		position: fixed;
 		left: 50%;
 		bottom: 1.25rem;
@@ -1202,7 +1202,7 @@
 		transform: translateX(-50%);
 		white-space: nowrap;
 	}
-	.rappel :global(.hb-btn) {
+	.reminder :global(.hb-btn) {
 		height: 1.625rem;
 		border-color: rgb(238 184 92 / 0.45);
 		color: var(--hb-warn);

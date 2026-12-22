@@ -202,7 +202,7 @@ avant, rouge ou non).
 
 Les raisons des décisions citent la case (`Settings › Safety ›
 untrusted.write`) ; `list_pending` les rend dans `why`, et la carte d'accord
-renvoie à la ligne (`#/settings?section=securite&cell=…`).
+renvoie à la ligne (`#/settings?section=safety&cell=…`).
 
 ## Démo
 

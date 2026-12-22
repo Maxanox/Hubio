@@ -22,12 +22,12 @@
 		{#each entries as e (e.seq)}
 			<li>
 				<span class="seq">{e.seq < 0 ? '' : e.seq}</span>
-				<span class="acteur">{e.actor}</span>
+				<span class="actor">{e.actor}</span>
 				<span class="type">{e.event.type}</span>
 				<span class="detail">{describe(e)}</span>
 			</li>
 		{:else}
-			<li class="rien">Nothing yet.</li>
+			<li class="nothing">Nothing yet.</li>
 		{/each}
 	</ul>
 </section>
@@ -59,7 +59,7 @@
 		text-align: right;
 		color: var(--hb-text-3);
 	}
-	.acteur {
+	.actor {
 		flex: none;
 		width: 9rem;
 		overflow: hidden;
@@ -80,7 +80,7 @@
 		word-break: break-all;
 		color: var(--hb-text-3);
 	}
-	.rien {
+	.nothing {
 		font-family: var(--hb-font);
 		color: var(--hb-text-3);
 	}

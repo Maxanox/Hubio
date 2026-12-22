@@ -263,7 +263,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             // Le script garde ses noms de mode en français.
             c.arg(match a.mode {
                 DemoMode::Servo => "servo",
-                DemoMode::Compositor => "compositeur",
+                DemoMode::Compositor => "compositor",
                 DemoMode::Headless => "headless",
             });
             match a.model {

@@ -305,7 +305,7 @@ défaut : ton accord, dans l'accueil).
   d'un champ vide.
 - `:focus-within` n'existe pas, et une règle dont la liste de sélecteurs le
   contient est ignorée en entier : poser une classe au focus (voir
-  `.recherche.focus` dans Docs).
+  `.search.focus` dans Docs).
 - Une case de `<table>` (`td`, `th`, même en `position: relative`) ne sert
   de repère ni à un enfant en `position: absolute` (il se place et se
   dimensionne d'après un ancêtre plus haut : l'éditeur de Tables couvrait
@@ -316,7 +316,7 @@ défaut : ton accord, dans l'accueil).
 ## Essayer
 
 ```bash
-cargo dev demo compositor   # ou : scripts/demo.sh compositeur
+cargo dev demo compositor   # ou : scripts/demo.sh compositor
 ```
 
 Ouvre Docs depuis l'accueil. La démo dépose deux docs (« Bienvenue dans

@@ -3,9 +3,9 @@
 	// (types, bornes, contraste) : ici on le dessine, en HTML et SVG simples,
 	// ce que Servo sait rendre (pas de -webkit-line-clamp ni d'aspect-ratio).
 	import Brick from './Brick.svelte';
-	import { ICONES } from './icons.js';
-	import { cadre, couleur, flex, GRAISSES, heure, remplissage, type WidgetNode } from './widget.js';
-	import { n as numero } from '#lib/svg-numero.js';
+	import { ICONS } from './icons.js';
+	import { frame, color, flex, WEIGHTS, time, fillStyle, type WidgetNode } from './widget.js';
+	import { n as number } from '#lib/svg-number.js';
 
 	let { node, now }: { node: WidgetNode; now: number } = $props();
 
@@ -13,14 +13,14 @@
 	const kids = $derived(node.children ?? []);
 
 	// Le texte : une ligne coupée par « … », ou plusieurs lignes bornées en hauteur.
-	function texte(n: WidgetNode): string {
+	function text(n: WidgetNode): string {
 		const size = typeof n.size === 'number' ? n.size : 15;
 		const lines = typeof n.lines === 'number' ? n.lines : 0;
 		const s = [
 			`font-size: ${size}px`,
 			`line-height: ${size >= 28 ? 1.1 : 1.25}`,
-			`font-weight: ${GRAISSES[(n.weight as string) ?? 'regular'] ?? 400}`,
-			`color: ${couleur(n.color)}`,
+			`font-weight: ${WEIGHTS[(n.weight as string) ?? 'regular'] ?? 400}`,
+			`color: ${color(n.color)}`,
 			`text-align: ${n.align === 'end' ? 'right' : n.align === 'center' ? 'center' : 'left'}`
 		];
 		if (n.font === 'mono') s.push('font-family: var(--hb-font-mono)');
@@ -43,7 +43,7 @@
 	}
 
 	// Un graphique : les valeurs ramenées entre 0 et 1.
-	const serie = $derived.by(() => {
+	const series = $derived.by(() => {
 		if (node.type !== 'chart') return [];
 		const d = node.data as number[];
 		const lo = typeof node.min === 'number' ? node.min : Math.min(0, ...d);
@@ -51,61 +51,61 @@
 		const span = hi - lo || 1;
 		return d.map((v) => Math.max(0, Math.min(1, (v - lo) / span)));
 	});
-	const ligne = $derived(
-		serie.map((v, i) => `${((i / Math.max(1, serie.length - 1)) * 100).toFixed(2)},${(100 - v * 100).toFixed(2)}`).join(' ')
+	const row = $derived(
+		series.map((v, i) => `${((i / Math.max(1, series.length - 1)) * 100).toFixed(2)},${(100 - v * 100).toFixed(2)}`).join(' ')
 	);
-	const id = numero();
+	const id = number();
 	// Une brique qu'on touche : `a:<action>` ou `i:<repère>`, lu par
 	// Widget.svelte au clic (un seul écouteur pour tout le widget).
-	const touche = $derived(
+	const shortcutKey = $derived(
 		typeof node.action === 'string' ? 'a:' + node.action : typeof node.item === 'string' ? 'i:' + node.item : undefined
 	);
-	const chiffre = (v: number) => v.toLocaleString('en-GB', { maximumFractionDigits: 2 });
+	const figure = (v: number) => v.toLocaleString('en-GB', { maximumFractionDigits: 2 });
 </script>
 
 {#if node.type === 'stack'}
 	{@const dir = node.dir ?? 'v'}
 	{#if dir === 'z'}
-		<div class="z" style="{cadre(node)}" data-touche={touche}>
+		<div class="z" style="{frame(node)}" data-hit={shortcutKey}>
 			{#each kids as c, i (i)}
-				<div class="calque" style="place-self: {flex(node.align ?? 'center')}"><Brick node={c} {now} /></div>
+				<div class="layer" style="place-self: {flex(node.align ?? 'center')}"><Brick node={c} {now} /></div>
 			{/each}
 		</div>
 	{:else}
 		<div
-			class="pile"
-			data-touche={touche}
-			style="flex-direction: {dir === 'h' ? 'row' : 'column'}; gap: {num('gap', 0)}px; align-items: {flex(node.align ?? 'stretch')}; justify-content: {flex(node.justify ?? 'start')}; {cadre(node)}"
+			class="stack"
+			data-hit={shortcutKey}
+			style="flex-direction: {dir === 'h' ? 'row' : 'column'}; gap: {num('gap', 0)}px; align-items: {flex(node.align ?? 'stretch')}; justify-content: {flex(node.justify ?? 'start')}; {frame(node)}"
 		>
 			{#each kids as c, i (i)}<Brick node={c} {now} />{/each}
 		</div>
 	{/if}
 {:else if node.type === 'grid'}
-	<div class="grille" data-touche={touche} style="grid-template-columns: repeat({num('columns', 2)}, minmax(0, 1fr)); gap: {num('gap', 0)}px; {cadre(node)}">
+	<div class="tile-grid" data-hit={shortcutKey} style="grid-template-columns: repeat({num('columns', 2)}, minmax(0, 1fr)); gap: {num('gap', 0)}px; {frame(node)}">
 		{#each kids as c, i (i)}<Brick node={c} {now} />{/each}
 	</div>
 {:else if node.type === 'spacer'}
-	<div style="flex: {num('grow', 1)} 1 0; {cadre(node)}" data-touche={touche}></div>
+	<div style="flex: {num('grow', 1)} 1 0; {frame(node)}" data-hit={shortcutKey}></div>
 {:else if node.type === 'text'}
-	<span class="texte" style="{texte(node)}; {cadre(node)}" data-touche={touche}>{node.text}</span>
+	<span class="text" style="{text(node)}; {frame(node)}" data-hit={shortcutKey}>{node.text}</span>
 {:else if node.type === 'time'}
-	<span class="texte" style="{texte(node)}; {cadre(node)}" data-touche={touche}>{heure(node.at as number, node.style ?? 'countdown', now)}</span>
+	<span class="text" style="{text(node)}; {frame(node)}" data-hit={shortcutKey}>{time(node.at as number, node.style ?? 'countdown', now)}</span>
 {:else if node.type === 'icon'}
-	{@const Icone = ICONES[node.name as string]}
-	<span class="icone" style={cadre(node)} data-touche={touche}>
-		{#if Icone}<Icone size={num('size', 20)} color={couleur(node.color)} data-n={id} />{/if}
+	{@const Icon = ICONS[node.name as string]}
+	<span class="icon" style={frame(node)} data-hit={shortcutKey}>
+		{#if Icon}<Icon size={num('size', 20)} color={color(node.color)} data-n={id} />{/if}
 	</span>
 {:else if node.type === 'shape'}
 	<div
-		data-touche={touche}
-		style="background: {remplissage(node.fill) ?? 'transparent'}; {node.stroke ? `border: ${num('stroke_width', 1)}px solid ${couleur(node.stroke)};` : ''} border-radius: {node.shape === 'circle' ? '50%' : node.shape === 'capsule' ? '9999px' : '0'}; box-sizing: border-box; {cadre(node, { width: '100%', height: '100%' })}"
+		data-hit={shortcutKey}
+		style="background: {fillStyle(node.fill) ?? 'transparent'}; {node.stroke ? `border: ${num('stroke_width', 1)}px solid ${color(node.stroke)};` : ''} border-radius: {node.shape === 'circle' ? '50%' : node.shape === 'capsule' ? '9999px' : '0'}; box-sizing: border-box; {frame(node, { width: '100%', height: '100%' })}"
 	></div>
 {:else if node.type === 'path'}
-	<svg class="trace" data-touche={touche} viewBox="0 0 100 100" preserveAspectRatio="none" style={cadre(node, { width: '100%', height: '100%' })} data-n={id}>
+	<svg class="trace" data-hit={shortcutKey} viewBox="0 0 100 100" preserveAspectRatio="none" style={frame(node, { width: '100%', height: '100%' })} data-n={id}>
 		<path
 			d={trace(node.d)}
-			fill={node.fill ? couleur(node.fill) : 'none'}
-			stroke={node.stroke ? couleur(node.stroke) : 'none'}
+			fill={node.fill ? color(node.fill) : 'none'}
+			stroke={node.stroke ? color(node.stroke) : 'none'}
 			stroke-width={num('stroke_width', 2)}
 			stroke-linecap={(node.cap as 'round' | 'butt' | 'square') ?? 'round'}
 			stroke-linejoin="round"
@@ -114,76 +114,76 @@
 		/>
 	</svg>
 {:else if node.type === 'ring'}
-	{@const taille = num('size', 64)}
-	{@const ep = num('thickness', 6)}
-	{@const r = (taille - ep) / 2}
-	{@const tour = 2 * Math.PI * r}
-	<div class="anneau" data-touche={touche} style="width: {taille}px; height: {taille}px; {cadre(node)}">
-		<svg width={taille} height={taille} viewBox="0 0 {taille} {taille}" data-n={id}>
-			<circle cx={taille / 2} cy={taille / 2} {r} fill="none" stroke={couleur(node.track, 'rgba(255, 255, 255, 0.1)')} stroke-width={ep} />
+	{@const size = num('size', 64)}
+	{@const thickness = num('thickness', 6)}
+	{@const r = (size - thickness) / 2}
+	{@const turn = 2 * Math.PI * r}
+	<div class="ring-gauge" data-hit={shortcutKey} style="width: {size}px; height: {size}px; {frame(node)}">
+		<svg width={size} height={size} viewBox="0 0 {size} {size}" data-n={id}>
+			<circle cx={size / 2} cy={size / 2} {r} fill="none" stroke={color(node.track, 'rgba(255, 255, 255, 0.1)')} stroke-width={thickness} />
 			<circle
-				cx={taille / 2}
-				cy={taille / 2}
+				cx={size / 2}
+				cy={size / 2}
 				{r}
 				fill="none"
-				stroke={couleur(node.color, 'rgb(142, 150, 255)')}
-				stroke-width={ep}
+				stroke={color(node.color, 'rgb(142, 150, 255)')}
+				stroke-width={thickness}
 				stroke-linecap="round"
-				stroke-dasharray="{(num('value', 0) * tour).toFixed(2)} {tour.toFixed(2)}"
-				transform="rotate(-90 {taille / 2} {taille / 2})"
+				stroke-dasharray="{(num('value', 0) * turn).toFixed(2)} {turn.toFixed(2)}"
+				transform="rotate(-90 {size / 2} {size / 2})"
 			/>
 		</svg>
 		{#if kids.length > 0}
-			<div class="centre">{#each kids as c, i (i)}<Brick node={c} {now} />{/each}</div>
+			<div class="center">{#each kids as c, i (i)}<Brick node={c} {now} />{/each}</div>
 		{/if}
 	</div>
 {:else if node.type === 'bar'}
-	{@const ep = num('thickness', 6)}
-	<div class="piste" data-touche={touche} style="height: {ep}px; background: {remplissage(node.track) ?? 'rgba(255, 255, 255, 0.1)'}; {cadre(node)}">
-		<div style="width: {(num('value', 0) * 100).toFixed(1)}%; height: 100%; border-radius: 9999px; background: {remplissage(node.color) ?? 'rgb(142, 150, 255)'}"></div>
+	{@const thickness = num('thickness', 6)}
+	<div class="track" data-hit={shortcutKey} style="height: {thickness}px; background: {fillStyle(node.track) ?? 'rgba(255, 255, 255, 0.1)'}; {frame(node)}">
+		<div style="width: {(num('value', 0) * 100).toFixed(1)}%; height: 100%; border-radius: 9999px; background: {fillStyle(node.color) ?? 'rgb(142, 150, 255)'}"></div>
 	</div>
 {:else if node.type === 'chart'}
 	{@const labels = (node.labels as string[] | undefined) ?? []}
-	{@const c = couleur(node.color, 'rgb(142, 150, 255)')}
-	<div class="graphique" data-touche={touche} style={cadre(node, { height: '100%' })}>
+	{@const c = color(node.color, 'rgb(142, 150, 255)')}
+	<div class="chart" data-hit={shortcutKey} style={frame(node, { height: '100%' })}>
 		{#if (node.kind ?? 'bars') === 'bars'}
-			<div class="barres">
-				{#each serie as v, i (i)}
-					<div class="colonne" style="opacity: {typeof node.highlight === 'number' && node.highlight !== i ? 0.45 : 1}">
-						{#if node.values}<span class="valeur">{chiffre((node.data as number[])[i])}</span>{/if}
-						<div class="barre" style="height: {Math.max(2, v * 100).toFixed(1)}%; background: {remplissage(node.color) ?? c}"></div>
+			<div class="bars">
+				{#each series as v, i (i)}
+					<div class="column" style="opacity: {typeof node.highlight === 'number' && node.highlight !== i ? 0.45 : 1}">
+						{#if node.values}<span class="value">{figure((node.data as number[])[i])}</span>{/if}
+						<div class="bar" style="height: {Math.max(2, v * 100).toFixed(1)}%; background: {fillStyle(node.color) ?? c}"></div>
 					</div>
 				{/each}
 			</div>
 		{:else}
 			<!-- Servo donne à un <svg> en flex sa taille intrinsèque : il remplit
 			     une boîte placée en absolu. -->
-			<div class="cadre-courbe">
-				<svg class="courbe" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" data-n={id}>
+			<div class="curve-frame">
+				<svg class="curve" width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" data-n={id}>
 					{#if node.kind === 'area'}
-						<polygon points="0,100 {ligne} 100,100" fill={c} fill-opacity="0.22" />
+						<polygon points="0,100 {row} 100,100" fill={c} fill-opacity="0.22" />
 					{/if}
-					<polyline points={ligne} fill="none" stroke={c} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+					<polyline points={row} fill="none" stroke={c} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
 				</svg>
 			</div>
 		{/if}
 		{#if labels.length > 0}
-			<div class="etiquettes">
+			<div class="ticks">
 				{#each labels as l, i (i)}<span>{l}</span>{/each}
 			</div>
 		{/if}
 	</div>
 {:else if node.type === 'dots'}
 	{@const data = node.data as (number | null)[]}
-	{@const plein = couleur(node.color, 'rgb(142, 150, 255)')}
-	{@const vide = couleur(node.empty, 'rgba(255, 255, 255, 0.12)')}
-	<div class="points" data-touche={touche} style="grid-template-columns: repeat({num('columns', Math.min(7, data.length))}, minmax(0, 1fr)); gap: {num('gap', 3)}px; {cadre(node)}">
+	{@const full = color(node.color, 'rgb(142, 150, 255)')}
+	{@const empty = color(node.empty, 'rgba(255, 255, 255, 0.12)')}
+	<div class="points" data-hit={shortcutKey} style="grid-template-columns: repeat({num('columns', Math.min(7, data.length))}, minmax(0, 1fr)); gap: {num('gap', 3)}px; {frame(node)}">
 		{#each data as v, i (i)}
 			<span class="case">
 				{#if v !== null}
 					<span
-						class="marque"
-						style="background: {v > 0 ? plein : vide}; opacity: {v > 0 ? Math.max(0.3, v) : 1}; border-radius: {node.shape === 'square' ? '22%' : '50%'}; {node.today === i ? 'box-shadow: 0 0 0 2px rgb(236, 237, 241);' : ''}"
+						class="mark"
+						style="background: {v > 0 ? full : empty}; opacity: {v > 0 ? Math.max(0.3, v) : 1}; border-radius: {node.shape === 'square' ? '22%' : '50%'}; {node.today === i ? 'box-shadow: 0 0 0 2px rgb(236, 237, 241);' : ''}"
 					></span>
 				{/if}
 			</span>
@@ -192,10 +192,10 @@
 {/if}
 
 <style>
-	[data-touche] {
+	[data-hit] {
 		cursor: pointer;
 	}
-	.pile {
+	.stack {
 		display: flex;
 		min-width: 0;
 		min-height: 0;
@@ -206,22 +206,22 @@
 		min-width: 0;
 		box-sizing: border-box;
 	}
-	.calque {
+	.layer {
 		grid-area: 1 / 1;
 		display: flex;
 		min-width: 0;
 	}
-	.grille {
+	.tile-grid {
 		display: grid;
 		min-width: 0;
 		box-sizing: border-box;
 	}
-	.texte {
+	.text {
 		display: block;
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}
-	.icone {
+	.icon {
 		display: inline-flex;
 		flex: none;
 	}
@@ -229,42 +229,42 @@
 		display: block;
 		overflow: visible;
 	}
-	.anneau {
+	.ring-gauge {
 		position: relative;
 		display: grid;
 		place-items: center;
 		flex: none;
 	}
-	.anneau svg {
+	.ring-gauge svg {
 		grid-area: 1 / 1;
 	}
-	.centre {
+	.center {
 		grid-area: 1 / 1;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 	}
-	.piste {
+	.track {
 		width: 100%;
 		border-radius: 9999px;
 		overflow: hidden;
 		flex: none;
 	}
-	.graphique {
+	.chart {
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
 		min-width: 0;
 		min-height: 2.5rem;
 	}
-	.barres {
+	.bars {
 		display: flex;
 		align-items: flex-end;
 		gap: 4px;
 		flex: 1;
 		min-height: 0;
 	}
-	.colonne {
+	.column {
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-end;
@@ -273,22 +273,22 @@
 		height: 100%;
 		min-width: 0;
 	}
-	.barre {
+	.bar {
 		width: 100%;
 		border-radius: 4px 4px 2px 2px;
 	}
-	.valeur {
+	.value {
 		font-size: 11px;
 		color: rgb(160, 163, 175);
 		margin-bottom: 2px;
 	}
-	.cadre-courbe {
+	.curve-frame {
 		position: relative;
 		flex: 1;
 		width: 100%;
 		min-height: 0;
 	}
-	.courbe {
+	.curve {
 		position: absolute;
 		left: 0;
 		top: 0;
@@ -296,11 +296,11 @@
 		height: 100%;
 		overflow: visible;
 	}
-	.etiquettes {
+	.ticks {
 		display: flex;
 		gap: 4px;
 	}
-	.etiquettes span {
+	.ticks span {
 		flex: 1;
 		min-width: 0;
 		text-align: center;
@@ -322,7 +322,7 @@
 		display: block;
 		padding-top: 100%;
 	}
-	.marque {
+	.mark {
 		position: absolute;
 		inset: 0;
 	}

@@ -24,10 +24,10 @@
 	// part, see `shell.overlay`); it folds 250 ms after the pointer leaves.
 	import { onMount, tick, untrack } from 'svelte';
 	import { core, shell, WEB_PAGE_APP, type WebGroup, type WebPagePrefs, type WebPageRecord, type WindowInfo } from '#lib';
-	import { adresseWeb, urlRecherche, MOTEURS, type Moteur } from '#lib/components/modal/recherche.js';
+	import { webAddress, searchUrl, ENGINES, type SearchEngine } from '#lib/components/modal/search.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
-	import { touche } from '#lib/raccourcis.svelte.js';
+	import { shortcutKey } from '#lib/shortcuts.svelte.js';
 	import { ink } from '#lib/palette.js';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -110,7 +110,7 @@
 	);
 	const currentRow = $derived(current ? rows.find((r) => r.view?.id === current.id) : undefined);
 
-	let engine = $state<Moteur>('duckduckgo');
+	let engine = $state<SearchEngine>('duckduckgo');
 	let field: HTMLInputElement | undefined = $state();
 	let text = $state('');
 	/** The field is open: a new tab, or (`editing`) another address for the page. */
@@ -199,7 +199,7 @@
 		core.getSettings().then(
 			(s) => {
 				const m = s.interface?.web_search;
-				if (m && m in MOTEURS) engine = m as Moteur;
+				if (m && m in ENGINES) engine = m as SearchEngine;
 			},
 			() => {}
 		);
@@ -391,7 +391,7 @@
 		const t = text.trim();
 		if (!t || opening) return;
 		opening = true;
-		const url = adresseWeb(t) ?? urlRecherche(engine, t);
+		const url = webAddress(t) ?? searchUrl(engine, t);
 		try {
 			if (editing && current) {
 				await shell.pageLoad(current.id, url);
@@ -721,7 +721,7 @@
 	});
 
 	function keydown(e: KeyboardEvent) {
-		if (session.modal || session.modalReglages) return;
+		if (session.modal || session.settingsModal) return;
 		const key = e.key.toLowerCase();
 		// Ctrl+S here, when the home page has the keyboard (over a page, the
 		// shell takes it and calls __hubioWebSidebar).
@@ -828,7 +828,7 @@
 					<PinIcon class="size-3.5" color={isKept ? ink.text : ink.muted} fill={isKept ? ink.text : 'none'} data-n="web-keep" />
 				</button>
 			{/if}
-			<button class="ic" title="Focus ({touche('web_sidebar') || 'Ctrl S'})" aria-label="Hide the sidebar" onclick={toggleFocus}>
+			<button class="ic" title="Focus ({shortcutKey('web_sidebar') || 'Ctrl S'})" aria-label="Hide the sidebar" onclick={toggleFocus}>
 				<PanelLeftIcon class="size-3.5" color={ink.muted} data-n="web-panel" />
 			</button>
 		</div>

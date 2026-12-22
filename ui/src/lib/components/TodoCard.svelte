@@ -10,23 +10,23 @@
 		frozen = false
 	}: { items: TodoItem[]; frozen?: boolean } = $props();
 
-	const faites = $derived(items.filter((i) => i.status === 'done').length);
+	const doneCount = $derived(items.filter((i) => i.status === 'done').length);
 </script>
 
-<section class="todo" aria-label="Agent tasks: {faites} of {items.length} done">
+<section class="todo" aria-label="Agent tasks: {doneCount} of {items.length} done">
 	<ul>
 		{#each items as item, i (i)}
 			<li class={item.status}>
 				{#if item.status === 'done'}
-					<span class="marque faite" aria-hidden="true">
+					<span class="mark done" aria-hidden="true">
 						<svg viewBox="0 0 12 12" data-n="todo-{i}"><path d="M3 6.2 5.2 8.4 9 4.2" /></svg>
 					</span>
 				{:else if item.status === 'in_progress'}
-					<span class={['marque', 'cours', !frozen && 'hb-spin']} aria-hidden="true"></span>
+					<span class={['mark', 'ongoing', !frozen && 'hb-spin']} aria-hidden="true"></span>
 				{:else}
-					<span class="marque" aria-hidden="true"></span>
+					<span class="mark" aria-hidden="true"></span>
 				{/if}
-				<span class="titre">{item.title}</span>
+				<span class="title">{item.title}</span>
 			</li>
 		{/each}
 	</ul>
@@ -63,13 +63,13 @@
 	li.done {
 		color: var(--hb-text-3);
 	}
-	li.done .titre {
+	li.done .title {
 		text-decoration: line-through;
 	}
-	.titre {
+	.title {
 		min-width: 0;
 	}
-	.marque {
+	.mark {
 		flex: none;
 		width: 0.875rem;
 		height: 0.875rem;
@@ -77,18 +77,18 @@
 		border-radius: 50%;
 		border: 1.5px dotted var(--hb-text-3);
 	}
-	.marque.cours {
+	.mark.ongoing {
 		border-style: solid;
 		border-color: var(--hb-accent);
 		border-right-color: transparent;
 	}
-	.marque.faite {
+	.mark.done {
 		display: grid;
 		place-items: center;
 		border: 0;
 		background: var(--hb-text-3);
 	}
-	.marque svg {
+	.mark svg {
 		width: 0.625rem;
 		height: 0.625rem;
 		fill: none;
