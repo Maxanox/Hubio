@@ -12,7 +12,7 @@ export type ThreadKind = 'waiting' | 'working' | 'queued' | 'paused' | 'done' | 
 export function threadKind(t: Task, tasks: Task[]): ThreadKind {
 	if (t.state === 'suspended') return t.suspended === 'paused' ? 'paused' : 'waiting';
 	// A folded thread: the queue is about its turn in progress.
-	if (t.state === 'running') return enFile(tasks, { ...t, id: t.tour ?? t.id }) ? 'queued' : 'working';
+	if (t.state === 'running') return enFile(tasks, { ...t, id: t.turn ?? t.id }) ? 'queued' : 'working';
 	if (t.state === 'done') return 'done';
 	return 'stopped';
 }
@@ -26,7 +26,7 @@ export function threadTitle(t: Task): string {
 
 /** The request the user (or Hubio) is waiting on, for the thread's last turn. */
 export const pendingOf = (t: Task, pending: PendingRequest[]) =>
-	pending.find((p) => p.task === (t.tour ?? t.id));
+	pending.find((p) => p.task === (t.turn ?? t.id));
 
 /** The line under the title. */
 export function statusLine(t: Task, kind: ThreadKind, pending: PendingRequest[]): string {

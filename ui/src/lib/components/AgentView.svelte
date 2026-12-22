@@ -3,95 +3,95 @@
 	// `<View>` de #lib/view.ts, déjà lu et validé (liste fermée, tailles
 	// bornées). Chaque balise est rendue par l'OS : l'agent ne fournit ni
 	// HTML, ni style, ni comportement.
-	import type { Noeud } from '#lib/view.js';
-	import Objet from './Objet.svelte';
+	import type { ViewNode } from '#lib/view.js';
+	import ObjectChip from './ObjectChip.svelte';
 	import AgentDiagram from './AgentDiagram.svelte';
 	import AgentView from './AgentView.svelte';
 	import CheckIcon from '@lucide/svelte/icons/check';
 
-	let { noeud, onthread }: { noeud: Noeud; onthread?: (id: number) => void } = $props();
+	let { viewNode, onthread }: { viewNode: ViewNode; onthread?: (id: number) => void } = $props();
 
-	const ton = (n: Noeud) => (n.type === 'balise' ? String(n.attributs.tone ?? 'neutral') : 'neutral');
+	const tone = (n: ViewNode) => (n.type === 'tag' ? String(n.attributes.tone ?? 'neutral') : 'neutral');
 </script>
 
-{#snippet ligne(enfants: Noeud[])}
-	{#each enfants as e, i (i)}
-		{#if e.type === 'texte'}{e.texte}{:else if e.type === 'objet'}<Objet objet={e.objet} {onthread} />{/if}
+{#snippet row(children: ViewNode[])}
+	{#each children as e, i (i)}
+		{#if e.type === 'text'}{e.text}{:else if e.type === 'object'}<ObjectChip object={e.object} {onthread} />{/if}
 	{/each}
 {/snippet}
 
-{#snippet blocs(enfants: Noeud[])}
-	{#each enfants as e, i (i)}
-		{#if e.type === 'texte'}
-			<p class="texte">{e.texte}</p>
-		{:else if e.type === 'objet'}
-			<div><Objet objet={e.objet} {onthread} /></div>
+{#snippet blocks(children: ViewNode[])}
+	{#each children as e, i (i)}
+		{#if e.type === 'text'}
+			<p class="text">{e.text}</p>
+		{:else if e.type === 'object'}
+			<div><ObjectChip object={e.object} {onthread} /></div>
 		{:else}
-			<AgentView noeud={e} {onthread} />
+			<AgentView viewNode={e} {onthread} />
 		{/if}
 	{/each}
 {/snippet}
 
-{#if noeud.type === 'balise'}
-	{@const a = noeud.attributs}
-	{#if noeud.nom === 'View'}
-		<div class="vue">{@render blocs(noeud.enfants)}</div>
-	{:else if noeud.nom === 'Row'}
-		<div class="rangee">{@render blocs(noeud.enfants)}</div>
-	{:else if noeud.nom === 'Column'}
-		<div class="colonne">{@render blocs(noeud.enfants)}</div>
-	{:else if noeud.nom === 'Grid'}
-		<div class="grille" style:grid-template-columns="repeat({Number(a.columns ?? 2)}, minmax(0, 1fr))">
-			{@render blocs(noeud.enfants)}
+{#if viewNode.type === 'tag'}
+	{@const a = viewNode.attributes}
+	{#if viewNode.name === 'View'}
+		<div class="view">{@render blocks(viewNode.children)}</div>
+	{:else if viewNode.name === 'Row'}
+		<div class="line">{@render blocks(viewNode.children)}</div>
+	{:else if viewNode.name === 'Column'}
+		<div class="column">{@render blocks(viewNode.children)}</div>
+	{:else if viewNode.name === 'Grid'}
+		<div class="tile-grid" style:grid-template-columns="repeat({Number(a.columns ?? 2)}, minmax(0, 1fr))">
+			{@render blocks(viewNode.children)}
 		</div>
-	{:else if noeud.nom === 'Card'}
-		<section class="carte">
+	{:else if viewNode.name === 'Card'}
+		<section class="card">
 			{#if a.title}
-				<h4 class="titre-carte"><i class="point" data-ton={ton(noeud)}></i>{a.title}</h4>
+				<h4 class="card-title"><i class="point" data-tone={tone(viewNode)}></i>{a.title}</h4>
 			{/if}
-			{@render blocs(noeud.enfants)}
+			{@render blocks(viewNode.children)}
 		</section>
-	{:else if noeud.nom === 'Heading'}
-		<h4 class="titre">{@render ligne(noeud.enfants)}</h4>
-	{:else if noeud.nom === 'Text'}
-		<p class="texte" class:discret={a.tone === 'muted'}>{@render ligne(noeud.enfants)}</p>
-	{:else if noeud.nom === 'Badge'}
-		<span class="badge" data-ton={ton(noeud)}>{@render ligne(noeud.enfants)}</span>
-	{:else if noeud.nom === 'Meter'}
+	{:else if viewNode.name === 'Heading'}
+		<h4 class="title">{@render row(viewNode.children)}</h4>
+	{:else if viewNode.name === 'Text'}
+		<p class="text" class:subtle={a.tone === 'muted'}>{@render row(viewNode.children)}</p>
+	{:else if viewNode.name === 'Badge'}
+		<span class="badge" data-tone={tone(viewNode)}>{@render row(viewNode.children)}</span>
+	{:else if viewNode.name === 'Meter'}
 		{@const v = Number(a.value ?? 0)}
-		<div class="jauge">
+		<div class="gauge">
 			{#if a.label}
-				<div class="jauge-tete"><span>{a.label}</span><span class="jauge-valeur">{Math.round(v)} %</span></div>
+				<div class="gauge-head"><span>{a.label}</span><span class="gauge-value">{Math.round(v)} %</span></div>
 			{/if}
-			<div class="piste"><i data-ton={ton(noeud)} style:transform="scaleX({v / 100})"></i></div>
+			<div class="track"><i data-tone={tone(viewNode)} style:transform="scaleX({v / 100})"></i></div>
 		</div>
-	{:else if noeud.nom === 'Stat'}
-		<div class="chiffre">
+	{:else if viewNode.name === 'Stat'}
+		<div class="figure">
 			<strong>{a.value ?? ''}</strong>
 			{#if a.label}<span>{a.label}</span>{/if}
 		</div>
-	{:else if noeud.nom === 'Steps'}
-		<ul class="etapes">
-			{#each noeud.enfants as e, i (i)}
-				{#if e.type === 'balise' && e.nom === 'Step'}
-					{@const etat = String(e.attributs.state ?? 'todo')}
-					<li data-etat={etat}>
-						<i class="marque">{#if etat === 'done'}<CheckIcon class="size-2.5" />{/if}</i>
+	{:else if viewNode.name === 'Steps'}
+		<ul class="steps">
+			{#each viewNode.children as e, i (i)}
+				{#if e.type === 'tag' && e.name === 'Step'}
+					{@const status = String(e.attributes.state ?? 'todo')}
+					<li data-status={status}>
+						<i class="mark">{#if status === 'done'}<CheckIcon class="size-2.5" />{/if}</i>
 						<div>
-							{#if e.attributs.title}<span class="etape-titre">{e.attributs.title}</span>{/if}
-							{#if e.enfants.length}<span class="etape-texte">{@render ligne(e.enfants)}</span>{/if}
+							{#if e.attributes.title}<span class="step-title">{e.attributes.title}</span>{/if}
+							{#if e.children.length}<span class="step-text">{@render row(e.children)}</span>{/if}
 						</div>
 					</li>
 				{/if}
 			{/each}
 		</ul>
-	{:else if noeud.nom === 'Diagram'}
-		<AgentDiagram diagramme={noeud} {onthread} />
+	{:else if viewNode.name === 'Diagram'}
+		<AgentDiagram diagram={viewNode} {onthread} />
 	{/if}
 {/if}
 
 <style>
-	.vue {
+	.view {
 		display: flex;
 		flex-direction: column;
 		gap: 0.625rem;
@@ -102,33 +102,33 @@
 		max-height: 32rem;
 		overflow: auto;
 	}
-	.rangee {
+	.line {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.625rem;
 		align-items: stretch;
 	}
-	.rangee > :global(*) {
+	.line > :global(*) {
 		flex: 1 1 9rem;
 		min-width: 0;
 	}
-	.rangee > :global(.badge) {
+	.line > :global(.badge) {
 		flex: none;
 	}
-	.colonne {
+	.column {
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
 		min-width: 0;
 	}
-	.grille {
+	.tile-grid {
 		display: grid;
 		gap: 0.625rem;
 	}
-	.grille > :global(*) {
+	.tile-grid > :global(*) {
 		min-width: 0;
 	}
-	.carte {
+	.card {
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
@@ -138,8 +138,8 @@
 		background: var(--hb-surface);
 		min-width: 0;
 	}
-	.titre-carte,
-	.titre {
+	.card-title,
+	.title {
 		display: flex;
 		align-items: center;
 		gap: 0.4375rem;
@@ -148,7 +148,7 @@
 		font-weight: 600;
 		color: var(--hb-text);
 	}
-	.titre {
+	.title {
 		font-size: var(--hb-text-md);
 	}
 	.point {
@@ -158,12 +158,12 @@
 		border-radius: 50%;
 		background: var(--hb-text-3);
 	}
-	.texte {
+	.text {
 		margin: 0;
 		color: var(--hb-text);
 		overflow-wrap: anywhere;
 	}
-	.texte.discret {
+	.text.subtle {
 		color: var(--hb-text-2);
 	}
 	.badge {
@@ -179,76 +179,76 @@
 		font-weight: 500;
 		white-space: nowrap;
 	}
-	.badge[data-ton='accent'] {
+	.badge[data-tone='accent'] {
 		color: var(--hb-accent);
 		background: var(--hb-accent-soft);
 		border-color: transparent;
 	}
-	.badge[data-ton='ok'] {
+	.badge[data-tone='ok'] {
 		color: var(--hb-ok);
 	}
-	.badge[data-ton='warn'] {
+	.badge[data-tone='warn'] {
 		color: var(--hb-warn);
 		background: var(--hb-warn-soft);
 		border-color: transparent;
 	}
-	.badge[data-ton='danger'] {
+	.badge[data-tone='danger'] {
 		color: var(--hb-danger);
 		background: var(--hb-danger-soft);
 		border-color: transparent;
 	}
-	.point[data-ton='accent'],
-	.piste > i[data-ton='accent'],
-	.piste > i[data-ton='neutral'] {
+	.point[data-tone='accent'],
+	.track > i[data-tone='accent'],
+	.track > i[data-tone='neutral'] {
 		background: var(--hb-accent);
 	}
-	.point[data-ton='ok'],
-	.piste > i[data-ton='ok'] {
+	.point[data-tone='ok'],
+	.track > i[data-tone='ok'] {
 		background: var(--hb-ok);
 	}
-	.point[data-ton='warn'],
-	.piste > i[data-ton='warn'] {
+	.point[data-tone='warn'],
+	.track > i[data-tone='warn'] {
 		background: var(--hb-warn);
 	}
-	.point[data-ton='danger'],
-	.piste > i[data-ton='danger'] {
+	.point[data-tone='danger'],
+	.track > i[data-tone='danger'] {
 		background: var(--hb-danger);
 	}
-	.jauge {
+	.gauge {
 		display: flex;
 		flex-direction: column;
 		gap: 0.3125rem;
 		min-width: 0;
 	}
-	.jauge-tete {
+	.gauge-head {
 		display: flex;
 		justify-content: space-between;
 		gap: 0.5rem;
 		color: var(--hb-text-2);
 		font-size: var(--hb-text-xs);
 	}
-	.jauge-valeur {
+	.gauge-value {
 		font-variant-numeric: tabular-nums;
 	}
-	.piste {
+	.track {
 		height: 0.375rem;
 		border-radius: 999px;
 		background: var(--hb-surface-strong);
 		overflow: hidden;
 	}
-	.piste > i {
+	.track > i {
 		display: block;
 		height: 100%;
 		border-radius: 999px;
 		transform-origin: left center;
 		transition: transform var(--hb-move-3) var(--hb-ease-out);
 	}
-	.chiffre {
+	.figure {
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
 	}
-	.chiffre > strong {
+	.figure > strong {
 		font-size: 1.375rem;
 		font-weight: 600;
 		line-height: 1.25;
@@ -256,11 +256,11 @@
 		color: var(--hb-text);
 		font-variant-numeric: tabular-nums;
 	}
-	.chiffre > span {
+	.figure > span {
 		color: var(--hb-text-2);
 		font-size: var(--hb-text-xs);
 	}
-	.etapes {
+	.steps {
 		display: flex;
 		flex-direction: column;
 		gap: 0.4375rem;
@@ -268,18 +268,18 @@
 		padding: 0;
 		list-style: none !important;
 	}
-	.etapes > li {
+	.steps > li {
 		display: flex;
 		align-items: flex-start;
 		gap: 0.5rem;
 		list-style: none !important;
 	}
-	.etapes > li > div {
+	.steps > li > div {
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
 	}
-	.marque {
+	.mark {
 		flex: none;
 		display: grid;
 		place-items: center;
@@ -290,22 +290,22 @@
 		border: 1.5px dashed var(--hb-text-3);
 		color: var(--hb-on-light);
 	}
-	li[data-etat='active'] > .marque {
+	li[data-status='active'] > .mark {
 		border: 1.5px solid var(--hb-accent);
 		box-shadow: inset 0 0 0 0.1875rem var(--hb-bg), inset 0 0 0 1rem var(--hb-accent);
 	}
-	li[data-etat='done'] > .marque {
+	li[data-status='done'] > .mark {
 		border: none;
 		background: var(--hb-ok);
 	}
-	.etape-titre {
+	.step-title {
 		color: var(--hb-text);
 		font-weight: 500;
 	}
-	li[data-etat='todo'] .etape-titre {
+	li[data-status='todo'] .step-title {
 		color: var(--hb-text-2);
 	}
-	.etape-texte {
+	.step-text {
 		color: var(--hb-text-2);
 		font-size: var(--hb-text-xs);
 	}

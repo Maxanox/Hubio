@@ -8,35 +8,35 @@
 	import { onDestroy } from 'svelte';
 	import { core, shell, type Settings } from '#lib';
 	import {
-		afficher,
-		comboDe,
-		enregistrement,
+		display,
+		comboOf,
+		saving,
 		type ShortcutAction,
 		type ShortcutRow
-	} from '#lib/raccourcis.svelte.js';
+	} from '#lib/shortcuts.svelte.js';
 	import { ink } from '#lib/palette.js';
 	import XIcon from '@lucide/svelte/icons/x';
 
 	let { settings, onchange }: { settings: Settings; onchange: (s: Settings) => void } = $props();
 
-	const lignes: ShortcutRow[] = $derived(settings.shortcuts?.actions ?? []);
+	const rows: ShortcutRow[] = $derived(settings.shortcuts?.actions ?? []);
 	const notes = $derived(settings.shortcuts?.notes ?? {});
-	const changees = $derived(lignes.some((l) => l.changed));
+	const changed = $derived(rows.some((l) => l.changed));
 
 	/** L'action qui attend une touche, et ce que l'éditeur en dit. */
-	let attend: ShortcutAction | null = $state(null);
-	let erreur = $state<{ action: ShortcutAction; texte: string } | null>(null);
-	let dit = $state<{ action: ShortcutAction; texte: string } | null>(null);
+	let awaiting: ShortcutAction | null = $state(null);
+	let error = $state<{ action: ShortcutAction; text: string } | null>(null);
+	let said = $state<{ action: ShortcutAction; text: string } | null>(null);
 
 	/** Ce que les apps font déjà de cette combinaison, s'il y a lieu. */
-	function avertissement(combo: string): string | undefined {
+	function warningFor(combo: string): string | undefined {
 		return notes[combo]?.warning;
 	}
 
 	/** Les choix à envoyer : chaque action changée et ses combinaisons. */
-	function choix(action: ShortcutAction, combos: string[] | null): Record<string, string[]> {
+	function choice(action: ShortcutAction, combos: string[] | null): Record<string, string[]> {
 		const out: Record<string, string[]> = {};
-		for (const l of lignes) {
+		for (const l of rows) {
 			if (l.id === action) {
 				if (combos) out[l.id] = combos;
 			} else if (l.changed) {
@@ -46,115 +46,115 @@
 		return out;
 	}
 
-	async function enregistrer(action: ShortcutAction, combos: string[] | null, message: string) {
-		erreur = null;
-		dit = null;
+	async function save(action: ShortcutAction, combos: string[] | null, message: string) {
+		error = null;
+		said = null;
 		try {
-			onchange(await core.setSettings({ shortcuts: choix(action, combos) }));
-			dit = { action, texte: message };
+			onchange(await core.setSettings({ shortcuts: choice(action, combos) }));
+			said = { action, text: message };
 		} catch (e) {
-			erreur = { action, texte: String(e).replace(/^Error: /, '') };
+			error = { action, text: String(e).replace(/^Error: /, '') };
 		}
 	}
 
-	function ecouter(action: ShortcutAction) {
-		erreur = null;
-		dit = null;
-		attend = action;
-		enregistrement.actif = true;
+	function listen(action: ShortcutAction) {
+		error = null;
+		said = null;
+		awaiting = action;
+		saving.active = true;
 		shell.pauseShortcuts(true).catch(() => {});
 	}
 
-	function arreter() {
-		attend = null;
-		enregistrement.actif = false;
+	function stop() {
+		awaiting = null;
+		saving.active = false;
 		shell.pauseShortcuts(false).catch(() => {});
 	}
 
 	onDestroy(() => {
-		if (attend) arreter();
+		if (awaiting) stop();
 	});
 
 	/** Une touche pendant l'enregistrement : prise ici, avant tout le reste. */
-	function touche(e: KeyboardEvent) {
-		if (!attend) return;
-		const action = attend;
+	function shortcutKey(e: KeyboardEvent) {
+		if (!awaiting) return;
+		const action = awaiting;
 		e.preventDefault();
 		e.stopImmediatePropagation();
 		// Échap seul : on n'enregistre rien.
 		if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
-			arreter();
+			stop();
 			return;
 		}
-		const combo = comboDe(e);
+		const combo = comboOf(e);
 		// Un modificateur seul : on attend la suite.
 		if (!combo) return;
-		arreter();
+		stop();
 		if (!e.ctrlKey && !e.altKey && !e.metaKey) {
-			erreur = { action, texte: `${afficher(combo, '+')} needs Ctrl, Alt or Super: without them, it's typing.` };
+			error = { action, text: `${display(combo, '+')} needs Ctrl, Alt or Super: without them, it's typing.` };
 			return;
 		}
-		const refus = notes[combo]?.refused;
-		if (refus) {
-			erreur = { action, texte: `${afficher(combo, '+')} can't be used: ${refus}.` };
+		const refusal = notes[combo]?.refused;
+		if (refusal) {
+			error = { action, text: `${display(combo, '+')} can't be used: ${refusal}.` };
 			return;
 		}
-		const ligne = lignes.find((l) => l.id === action)!;
-		if (ligne.combos.includes(combo)) {
-			dit = { action, texte: `${afficher(combo, '+')} is already there.` };
+		const row = rows.find((l) => l.id === action)!;
+		if (row.combos.includes(combo)) {
+			said = { action, text: `${display(combo, '+')} is already there.` };
 			return;
 		}
-		const autre = lignes.find((l) => l.id !== action && l.combos.includes(combo));
-		if (autre) {
-			erreur = {
+		const other = rows.find((l) => l.id !== action && l.combos.includes(combo));
+		if (other) {
+			error = {
 				action,
-				texte: `${afficher(combo, '+')} already opens “${autre.name}”. Remove it there first.`
+				text: `${display(combo, '+')} already opens “${other.name}”. Remove it there first.`
 			};
 			return;
 		}
-		const prise = avertissement(combo);
-		void enregistrer(
+		const taken = warningFor(combo);
+		void save(
 			action,
-			[...ligne.combos, combo],
-			prise
-				? `${afficher(combo, '+')} added. Heads-up: ${prise}, and Hubio now takes it first.`
-				: `${afficher(combo, '+')} added.`
+			[...row.combos, combo],
+			taken
+				? `${display(combo, '+')} added. Heads-up: ${taken}, and Hubio now takes it first.`
+				: `${display(combo, '+')} added.`
 		);
 	}
 </script>
 
-<svelte:window onkeydowncapture={touche} />
+<svelte:window onkeydowncapture={shortcutKey} />
 
 <section class="flex flex-col gap-1">
-	{#each lignes as l (l.id)}
-		<div class="ligne">
-			<div class="nom">{l.name}</div>
+	{#each rows as l (l.id)}
+		<div class="row">
+			<div class="name">{l.name}</div>
 			<div class="combos">
 				{#each l.combos as c (c)}
-					{@const prise = avertissement(c)}
-					<span class={['combo', prise && 'prise']} title={prise ? `Also used by apps: ${prise}` : undefined}>
+					{@const taken = warningFor(c)}
+					<span class={['combo', taken && 'taken']} title={taken ? `Also used by apps: ${taken}` : undefined}>
 						<span class="touches">
-							{#each afficher(c).split(' ') as t, i (i)}<kbd class="hb-kbd">{t}</kbd>{/each}
+							{#each display(c).split(' ') as t, i (i)}<kbd class="hb-kbd">{t}</kbd>{/each}
 						</span>
 						<button
 							type="button"
-							class="retirer"
-							aria-label={`Remove ${afficher(c, '+')}`}
+							class="remove"
+							aria-label={`Remove ${display(c, '+')}`}
 							onclick={() =>
-								enregistrer(
+								save(
 									l.id,
 									l.combos.filter((x) => x !== c),
-									`${afficher(c, '+')} removed.`
+									`${display(c, '+')} removed.`
 								)}
 						>
 							<XIcon class="size-3" color={ink.muted} />
 						</button>
 					</span>
 				{/each}
-				{#if attend === l.id}
-					<button type="button" class="combo ecoute" onclick={arreter}>Press the keys… (Esc cancels)</button>
+				{#if awaiting === l.id}
+					<button type="button" class="combo listening" onclick={stop}>Press the keys… (Esc cancels)</button>
 				{:else}
-					<button type="button" class="ajouter" onclick={() => ecouter(l.id)} title="Add a shortcut">
+					<button type="button" class="add" onclick={() => listen(l.id)} title="Add a shortcut">
 						<!-- Du texte et non une icône : sous Servo, des SVG identiques
 						     redessinés ne s'affichent parfois qu'une fois. -->
 						<span aria-hidden="true">+</span>
@@ -163,16 +163,16 @@
 				{#if l.changed}
 					<button
 						type="button"
-						class="remettre"
-						title={`Back to ${l.defaults.map((d) => afficher(d, '+')).join(', ')}`}
-						onclick={() => enregistrer(l.id, null, `${l.name}: default shortcuts are back.`)}
+						class="reset"
+						title={`Back to ${l.defaults.map((d) => display(d, '+')).join(', ')}`}
+						onclick={() => save(l.id, null, `${l.name}: default shortcuts are back.`)}
 					>
 						Reset
 					</button>
 				{/if}
 			</div>
-			{#if erreur?.action === l.id}<p class="note erreur">{erreur.texte}</p>{/if}
-			{#if dit?.action === l.id}<p class="note">{dit.texte}</p>{/if}
+			{#if error?.action === l.id}<p class="note error">{error.text}</p>{/if}
+			{#if said?.action === l.id}<p class="note">{said.text}</p>{/if}
 			{#if l.combos.length === 0}<p class="note">No shortcut: open it from the top bar.</p>{/if}
 		</div>
 	{/each}
@@ -187,18 +187,18 @@
 	</div>
 </section>
 
-{#if changees}
+{#if changed}
 	<div class="flex gap-2">
 		<button
 			type="button"
 			class="hb-btn"
 			onclick={async () => {
-				erreur = null;
-				dit = null;
+				error = null;
+				said = null;
 				try {
 					onchange(await core.setSettings({ shortcuts: {} }));
 				} catch (e) {
-					erreur = { action: lignes[0].id, texte: String(e) };
+					error = { action: rows[0].id, text: String(e) };
 				}
 			}}>Restore all defaults</button
 		>
@@ -206,7 +206,7 @@
 {/if}
 
 <style>
-	.ligne {
+	.row {
 		display: grid;
 		grid-template-columns: 11rem minmax(0, 1fr);
 		align-items: center;
@@ -214,7 +214,7 @@
 		padding: 0.5rem 0;
 		border-top: 1px solid var(--hb-line);
 	}
-	.nom {
+	.name {
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text);
 		font-weight: 500;
@@ -235,11 +235,11 @@
 		font-size: var(--hb-text-xs, 0.75rem);
 		color: var(--hb-text-2);
 	}
-	.combo.prise {
+	.combo.taken {
 		border-color: var(--hb-warn);
 		background: var(--hb-warn-soft);
 	}
-	.combo.ecoute {
+	.combo.listening {
 		padding: 0.25rem 0.5rem;
 		border-color: var(--hb-line-strong);
 		background: var(--hb-surface-hover);
@@ -250,19 +250,19 @@
 		display: inline-flex;
 		gap: 0.1875rem;
 	}
-	.retirer,
-	.ajouter {
+	.remove,
+	.add {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		border-radius: 0.3rem;
 		cursor: pointer;
 	}
-	.retirer {
+	.remove {
 		width: 1rem;
 		height: 1rem;
 	}
-	.ajouter {
+	.add {
 		width: 1.5rem;
 		height: 1.5rem;
 		border: 1px dashed var(--hb-line-strong);
@@ -270,19 +270,19 @@
 		font-size: var(--hb-text-sm);
 		line-height: 1.25;
 	}
-	.remettre {
+	.reset {
 		padding: 0.1875rem 0.375rem;
 		border-radius: 0.3rem;
 		font-size: var(--hb-text-xs, 0.75rem);
 		color: var(--hb-text-2);
 		cursor: pointer;
 	}
-	.remettre:hover {
+	.reset:hover {
 		background: var(--hb-surface-hover);
 		color: var(--hb-text);
 	}
-	.retirer:hover,
-	.ajouter:hover {
+	.remove:hover,
+	.add:hover {
 		background: var(--hb-surface-hover);
 	}
 	.note {
@@ -291,7 +291,7 @@
 		font-size: var(--hb-text-xs, 0.75rem);
 		color: var(--hb-text-2);
 	}
-	.note.erreur {
+	.note.error {
 		color: var(--hb-danger);
 	}
 	.fixes {

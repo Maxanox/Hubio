@@ -8,9 +8,9 @@
 
 	let { threads, onopen }: { threads: Task[]; onopen: (id: number) => void } = $props();
 
-	let survol = $state(false);
-	const seul = $derived(threads.length === 1 ? threads[0] : undefined);
-	const etat = (t: Task) =>
+	let hover = $state(false);
+	const only = $derived(threads.length === 1 ? threads[0] : undefined);
+	const status = (t: Task) =>
 		t.state === 'done'
 			? 'done'
 			: t.state === 'failed'
@@ -27,24 +27,24 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="reveil" onmouseenter={() => (survol = true)} onmouseleave={() => (survol = false)}>
+<div class="wake" onmouseenter={() => (hover = true)} onmouseleave={() => (hover = false)}>
 	<button
 		class="note"
-		onclick={() => (seul ? onopen(seul.id) : (survol = !survol))}
-		onfocus={() => (survol = true)}
-		onblur={() => (survol = false)}
-		title={seul ? 'Open the thread' : undefined}
+		onclick={() => (only ? onopen(only.id) : (hover = !hover))}
+		onfocus={() => (hover = true)}
+		onblur={() => (hover = false)}
+		title={only ? 'Open the thread' : undefined}
 	>
-		<span class="coude" aria-hidden="true"></span>
-		<span class="titre">{seul ? seul.description : `${threads.length} threads`}</span>
+		<span class="elbow" aria-hidden="true"></span>
+		<span class="title">{only ? only.description : `${threads.length} threads`}</span>
 	</button>
-	{#if survol && threads.length > 0}
-		<div class="carte hb-pop-in">
+	{#if hover && threads.length > 0}
+		<div class="card hb-pop-in">
 			{#each threads as t (t.id)}
-				<button class="ligne" onmousedown={(e) => e.preventDefault()} onclick={() => onopen(t.id)}>
-					<span class={['signe', t.state, t.suspended]} aria-hidden="true"></span>
-					<span class="nom">{threadTitle(t)}</span>
-					<span class="etat">{etat(t)}</span>
+				<button class="row" onmousedown={(e) => e.preventDefault()} onclick={() => onopen(t.id)}>
+					<span class={['sign', t.state, t.suspended]} aria-hidden="true"></span>
+					<span class="name">{threadTitle(t)}</span>
+					<span class="status">{status(t)}</span>
 				</button>
 			{/each}
 		</div>
@@ -52,7 +52,7 @@
 </div>
 
 <style>
-	.reveil {
+	.wake {
 		position: relative;
 		align-self: flex-start;
 		max-width: 100%;
@@ -81,7 +81,7 @@
 		outline: none;
 	}
 	/* Le trait coudé : il vient du thread et descend vers la réponse. */
-	.coude {
+	.elbow {
 		flex: none;
 		width: 0.75rem;
 		height: 0.625rem;
@@ -90,13 +90,13 @@
 		border-top: 1.5px solid var(--hb-text-3);
 		border-top-left-radius: 0.5rem;
 	}
-	.titre {
+	.title {
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.carte {
+	.card {
 		position: absolute;
 		z-index: 5;
 		top: 100%;
@@ -112,7 +112,7 @@
 		box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45);
 		transform-origin: top left;
 	}
-	.ligne {
+	.row {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -127,38 +127,38 @@
 		text-align: left;
 		cursor: pointer;
 	}
-	.ligne:hover {
+	.row:hover {
 		background: var(--hb-surface-hover);
 	}
-	.nom {
+	.name {
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.etat {
+	.status {
 		flex: none;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
 	/* L'état du thread : plein s'il est fini, ambre s'il t'attend, accent s'il travaille. */
-	.signe {
+	.sign {
 		flex: none;
 		width: 0.5rem;
 		height: 0.5rem;
 		border-radius: 50%;
 		background: var(--hb-accent);
 	}
-	.signe.done {
+	.sign.done {
 		background: var(--hb-text-2);
 	}
-	.signe.failed,
-	.signe.cancelled {
+	.sign.failed,
+	.sign.cancelled {
 		background: var(--hb-danger);
 	}
-	.signe.approval,
-	.signe.budget {
+	.sign.approval,
+	.sign.budget {
 		background: var(--hb-warn);
 	}
 </style>

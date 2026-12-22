@@ -222,7 +222,7 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
  * la dernière carte, elle est mise à jour sur place ; sinon une carte neuve
  * est posée en bas du fil, et l'ancienne reste comme elle était.
  */
-function poserTodo(thread: Thread) {
+function setTodo(thread: Thread) {
 	const items = thread.state?.todo ?? [];
 	for (let i = thread.items.length - 1; i >= 0; i--) {
 		const it = thread.items[i];
@@ -253,7 +253,7 @@ export function applyEvent(thread: Thread, e: HubioEvent): Thread {
 		case 'state_delta':
 			if (!thread.state) throw new Error('delta received before the state');
 			thread.state = applyPatch(thread.state, e.delta);
-			if (e.delta.some((op) => op.path === '/todo' || op.path.startsWith('/todo/'))) poserTodo(thread);
+			if (e.delta.some((op) => op.path === '/todo' || op.path.startsWith('/todo/'))) setTodo(thread);
 			// Une question nouvelle prend place dans le fil ; sa réponse s'y lit ensuite.
 			for (const q of thread.state.questions ?? []) {
 				if (!thread.items.some((it) => it.item === 'question' && it.request === q.request))

@@ -8,7 +8,7 @@
 //   1. écrire son composant ici (`#lib/pages/Jeux.svelte`), avec la prop
 //      `active` : ne sonder, n'écouter et ne parler au shell que si elle est
 //      vraie (un `$effect` qui commence par `if (!active) return;`) ;
-//   2. l'ajouter à `PAGES_DE_BASE` ;
+//   2. l'ajouter à `BASE_PAGES` ;
 //   3. garder un `+page.svelte` vide pour sa route (la route doit exister) ;
 //   4. ajouter son onglet à la barre système (`TopBar.svelte`).
 //
@@ -22,7 +22,7 @@ import Apps from './Apps.svelte';
 import Games from './Games.svelte';
 import Store from './Store.svelte';
 
-export interface PageDeBase {
+export interface BasePage {
 	/** L'identifiant de la route (`page.route.id`). */
 	route: string;
 	/** L'onglet de la barre système que la page allume. */
@@ -30,7 +30,7 @@ export interface PageDeBase {
 	component: Component<{ active?: boolean }>;
 }
 
-export const PAGES_DE_BASE: PageDeBase[] = [
+export const BASE_PAGES: BasePage[] = [
 	{ route: '/', section: 'home', component: Home },
 	{ route: '/hubs', section: 'hubs', component: Hubs },
 	{ route: '/apps', section: 'apps', component: Apps },
@@ -38,4 +38,4 @@ export const PAGES_DE_BASE: PageDeBase[] = [
 	{ route: '/store', section: 'store', component: Store }
 ];
 
-export const pageDeBase = (route: string | null) => PAGES_DE_BASE.find((p) => p.route === route);
+export const basePage = (route: string | null) => BASE_PAGES.find((p) => p.route === route);

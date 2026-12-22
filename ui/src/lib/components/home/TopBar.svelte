@@ -1,21 +1,21 @@
 <script lang="ts">
-	import { touche } from '#lib/raccourcis.svelte.js';
+	import { shortcutKey } from '#lib/shortcuts.svelte.js';
 	// La barre système de l'accueil : la marque, l'heure, puis l'état des agents
 	// et de la machine (réseau, batterie). Les pastilles d'agents mènent à la
 	// page des agents.
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { shell, findView } from '#lib';
-	import { fenetres } from '#lib/flottantes.svelte.js';
+	import { windows } from '#lib/floating.svelte.js';
 	import PictureInPicture2Icon from '@lucide/svelte/icons/picture-in-picture-2';
-	import { voirThreads } from '#lib/navigation.js';
+	import { showThreads } from '#lib/navigation.js';
 	import type { SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.js';
 	import { session } from '#lib/session.svelte.js';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import Pulse from '../pulse/Pulse.svelte';
 	import Trail from '../bar/Trail.svelte';
-	import Compteur from '../Compteur.svelte';
+	import Counter from '../Counter.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
 	import BellIcon from '@lucide/svelte/icons/bell';
@@ -45,30 +45,30 @@
 	} = $props();
 
 	// L'app ouverte seule sait flotter (table [pip]) : bouton Float.
-	const vue = $derived(app ? findView(fenetres.liste, app.id) : undefined);
-	const flottable = $derived(!!vue?.pip && !vue.floating);
-	async function flotter() {
-		if (!vue) return;
-		await fenetres.flotter(vue.id).catch(() => {});
+	const view = $derived(app ? findView(windows.list, app.id) : undefined);
+	const floatable = $derived(!!view?.pip && !view.floating);
+	async function float() {
+		if (!view) return;
+		await windows.float(view.id).catch(() => {});
 		// L'app flotte par-dessus la page d'où l'on venait.
 		if (history.length > 1) history.back();
 		else goto(resolve('/'));
 	}
 
 	// Une demande de plus : la cloche s'agite une fois (pas à l'arrivée sur la page).
-	let avant: number | undefined;
-	let sonne = $state(false);
+	let before: number | undefined;
+	let ringing = $state(false);
 	$effect(() => {
-		if (avant !== undefined && pending > avant) sonne = true;
-		avant = pending;
+		if (before !== undefined && pending > before) ringing = true;
+		before = pending;
 	});
 
 	const date = $derived(
 		now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 	);
-	const heure = $derived(now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+	const time = $derived(now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
 
-	const reseau = $derived(
+	const network = $derived(
 		!system
 			? ''
 			: system.network.kind === 'wifi'
@@ -84,8 +84,8 @@
 		<!-- Le logo (Go anywhere) et le fil d'Ariane : où l'on est, et
 		     comment aller ailleurs (docs/barre.md). -->
 		<Trail />
-		{#if app && flottable}
-			<button class="flotter" onclick={flotter} title="Keep {app.name} in a small window on top of everything (Super P)">
+		{#if app && floatable}
+			<button class="float" onclick={float} title="Keep {app.name} in a small window on top of everything (Super P)">
 				<PictureInPicture2Icon class="size-3.5" color={ink.accent} />
 				Float
 				<span class="hb-kbd">Super P</span>
@@ -99,40 +99,40 @@
 
 	<div class="flex items-center justify-end gap-0.5">
 		<!-- Le centre (Pulse) dit déjà « Search or ask Hubio » : ici, l'icône seule. -->
-		<button class="pastille" onclick={() => session.ouvrirModal('chat')} title="Chat with Hubio ({touche('chat', '+')})">
+		<button class="chip" onclick={() => session.openModal('chat')} title="Chat with Hubio ({shortcutKey('chat', '+')})">
 			<SparklesIcon class="size-3.5" color={ink.muted} />
 		</button>
-		<a href={resolve('/components')} class="pastille" title="Components: apps, agents and services">
+		<a href={resolve('/components')} class="chip" title="Components: apps, agents and services">
 			<BlocksIcon class="size-3.5" color={ink.muted} />
 		</a>
-		<button class="pastille" onclick={() => session.ouvrirThread()} title="Threads at work">
+		<button class="chip" onclick={() => session.openThread()} title="Threads at work">
 			<BotIcon class="size-3.5" color={ink.muted} />
-			<Compteur valeur={running} />
+			<Counter value={running} />
 		</button>
 		<a
 			href={resolve('/')}
-			onclick={voirThreads}
-			class={['pastille', pending > 0 && 'alerte']}
+			onclick={showThreads}
+			class={['chip', pending > 0 && 'alert']}
 			title={pending > 0 ? `${pending} approval request(s)` : 'No pending requests'}
 		>
 			{#if pending > 0}
-				<span class={['inline-flex', sonne && 'hb-nudge']} onanimationend={() => (sonne = false)}>
+				<span class={['inline-flex', ringing && 'hb-nudge']} onanimationend={() => (ringing = false)}>
 					<BellRingIcon class="size-3.5" color={ink.warn} />
 				</span>
-				<Compteur valeur={pending} />
+				<Counter value={pending} />
 			{:else}
 				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
 		</a>
-		<span class="horloge">
+		<span class="clock">
 			<span>{date}</span>
-			<span class="heure">{heure}</span>
+			<span class="time">{time}</span>
 		</span>
-		<a href={resolve('/settings')} class="pastille" title="Settings ({touche('settings', '+')})">
+		<a href={resolve('/settings')} class="chip" title="Settings ({shortcutKey('settings', '+')})">
 			<SettingsIcon class="size-3.5" color={ink.muted} />
 		</a>
 		{#if system}
-			<span class="pastille" title={reseau}>
+			<span class="chip" title={network}>
 				{#if system.network.kind === 'wifi'}
 					<WifiIcon class="size-3.5" color={ink.muted} />
 				{:else if system.network.kind === 'ethernet'}
@@ -143,7 +143,7 @@
 			</span>
 			{#if system.battery}
 				{@const b = system.battery}
-				<span class="pastille" title={b.charging ? 'Charging' : 'On battery'}>
+				<span class="chip" title={b.charging ? 'Charging' : 'On battery'}>
 					{#if b.charging}
 						<BatteryChargingIcon class="size-3.5" color={ink.ok} />
 					{:else if b.percent > 60}
@@ -161,7 +161,7 @@
 </header>
 
 <style>
-	.flotter {
+	.float {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
@@ -176,7 +176,7 @@
 		font-size: var(--hb-text-sm);
 		cursor: pointer;
 	}
-	.flotter:hover {
+	.float:hover {
 		border-color: var(--hb-accent);
 		background: var(--hb-accent-soft);
 	}
@@ -191,18 +191,18 @@
 		color: var(--hb-text-2);
 		border-bottom: 1px solid var(--hb-line);
 	}
-	.horloge {
+	.clock {
 		display: flex;
 		white-space: nowrap;
 		gap: 0.5rem;
 		margin: 0 0.375rem 0 0.25rem;
 		font-variant-numeric: tabular-nums;
 	}
-	.heure {
+	.time {
 		font-weight: 500;
 		color: var(--hb-text);
 	}
-	.pastille {
+	.chip {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
@@ -216,12 +216,12 @@
 			background-color var(--hb-motion-1) var(--hb-ease-out),
 			color var(--hb-motion-1) var(--hb-ease-out);
 	}
-	a.pastille:hover,
-	button.pastille:hover {
+	a.chip:hover,
+	button.chip:hover {
 		background: var(--hb-surface-hover);
 		color: var(--hb-text);
 	}
-	.pastille.alerte {
+	.chip.alert {
 		background: var(--hb-warn-soft);
 		color: var(--hb-warn);
 		font-weight: 500;

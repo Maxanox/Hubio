@@ -159,7 +159,7 @@ vient l'appel.
 ## Essayer
 
 ```bash
-cargo dev demo compositor   # ou : scripts/demo.sh compositeur
+cargo dev demo compositor   # ou : scripts/demo.sh compositor
 ```
 
 Demande à Hubio « Crée-moi une app tableau de bord ». Avec le modèle simulé,

@@ -8,23 +8,23 @@
 	import type { PreviewCard } from '#lib/hubs.js';
 	import { core } from '#lib/core.js';
 	import Brick from './Brick.svelte';
-	import { ICONES } from './icons.js';
-	import { cartePour, heure, prochainChangement, seconde, vivant, vuePour, type WidgetNode, type WidgetSize } from './widget.js';
+	import { ICONS } from './icons.js';
+	import { cardFor, time, nextChange, second, live, viewFor, type WidgetNode, type WidgetSize } from './widget.js';
 
 	let {
-		card: brute,
+		card: rawCard,
 		label,
 		size,
 		updated = null,
 		app = null,
-		ouvrable = true,
+		openable = true,
 		onopen,
 		onchange
 	}: {
 		/** L'app du widget : ses actions passent par le cœur en son nom. */
 		app?: string | null;
 		/** Faux pour un widget fait par Hubio : rien à ouvrir, donc ni bouton ni main. */
-		ouvrable?: boolean;
+		openable?: boolean;
 		/** Une action a changé la carte : le parent la relit. */
 		onchange?: () => void;
 		card: PreviewCard | null;
@@ -39,57 +39,57 @@
 
 	// Les actions (W3). Un toucher joue l'action ; `confirm` en demande un
 	// second dans les 4 s. Le résultat s'affiche sur place (principe 8 bis).
-	let aConfirmer: string | null = $state(null);
-	let enCours: string | null = $state(null);
-	let faite: string | null = $state(null);
+	let toConfirm: string | null = $state(null);
+	let running: string | null = $state(null);
+	let done: string | null = $state(null);
 	let rate = $state('');
-	let delaiConfirmer: ReturnType<typeof setTimeout> | undefined;
+	let confirmTimer: ReturnType<typeof setTimeout> | undefined;
 	// Une autre carte : une confirmation en attente ne vaut plus.
 	$effect(() => {
-		void brute;
-		aConfirmer = null;
+		void rawCard;
+		toConfirm = null;
 	});
-	let delaiRate: ReturnType<typeof setTimeout> | undefined;
-	async function agir(id: string, parBrique = false) {
+	let failTimer: ReturnType<typeof setTimeout> | undefined;
+	async function act(id: string, byBrick = false) {
 		const a = (card?.actions ?? []).find((x) => x.id === id);
-		if (!a || !app || enCours) return;
+		if (!a || !app || running) return;
 		// Une brique ne montre pas toujours son verbe : écrire demande alors
 		// un second toucher, qui le dit (« Tap again: +1 glass »).
-		const confirmer = a.confirm || (parBrique && a.do !== 'open');
-		if (confirmer && aConfirmer !== id) {
-			aConfirmer = id;
-			clearTimeout(delaiConfirmer);
-			delaiConfirmer = setTimeout(() => (aConfirmer = null), 4000);
+		const confirm = a.confirm || (byBrick && a.do !== 'open');
+		if (confirm && toConfirm !== id) {
+			toConfirm = id;
+			clearTimeout(confirmTimer);
+			confirmTimer = setTimeout(() => (toConfirm = null), 4000);
 			return;
 		}
-		aConfirmer = null;
+		toConfirm = null;
 		rate = '';
-		enCours = id;
+		running = id;
 		try {
 			const r = await core.widgetAction(app, id);
 			if (r.open) return onopen(r.item ?? undefined);
-			faite = id;
-			setTimeout(() => (faite = faite === id ? null : faite), 1600);
+			done = id;
+			setTimeout(() => (done = done === id ? null : done), 1600);
 			onchange?.();
 		} catch (e) {
 			rate = (e as Error).message;
-			clearTimeout(delaiRate);
-			delaiRate = setTimeout(() => (rate = ''), 6000);
+			clearTimeout(failTimer);
+			failTimer = setTimeout(() => (rate = ''), 6000);
 		} finally {
-			enCours = null;
+			running = null;
 		}
 	}
-	function clic(e: MouseEvent) {
-		const cible = e.target as Element | null;
+	function onClick(e: MouseEvent) {
+		const target = e.target as Element | null;
 		// Un bouton d'action (même désactivé) ne rouvre jamais l'app.
-		if (cible?.closest?.('.actions')) return;
-		const t = cible?.closest?.('[data-touche]');
-		const quoi = t?.getAttribute('data-touche') ?? '';
-		if (quoi.startsWith('a:')) return void agir(quoi.slice(2), true);
-		if (quoi.startsWith('i:')) return onopen(quoi.slice(2));
+		if (target?.closest?.('.actions')) return;
+		const t = target?.closest?.('[data-hit]');
+		const what = t?.getAttribute('data-hit') ?? '';
+		if (what.startsWith('a:')) return void act(what.slice(2), true);
+		if (what.startsWith('i:')) return onopen(what.slice(2));
 		onopen();
 	}
-	function clavier(e: KeyboardEvent) {
+	function onKeyboard(e: KeyboardEvent) {
 		// Entrée sur un bouton d'action : c'est le bouton qui agit.
 		if (e.target !== e.currentTarget) return;
 		if (e.key === 'Enter' || e.key === ' ') {
@@ -103,129 +103,129 @@
 	// la minute sinon ; pas d'horloge sans heure dans l'arbre.
 	let now = $state(Date.now());
 	// La carte du moment : les entrées passées de la timeline appliquées.
-	const card = $derived(cartePour(brute, now));
-	const vue = $derived(vuePour(card, size));
+	const card = $derived(cardFor(rawCard, now));
+	const view = $derived(viewFor(card, size));
 	// La carte change d'elle-même (timeline, péremption) : un réveil juste
 	// à ce moment-là, sans attendre l'app ni le relevé du Home.
-	const prochain = $derived(prochainChangement(brute, now));
+	const next = $derived(nextChange(rawCard, now));
 	$effect(() => {
-		if (prochain === null) return;
-		const cible = prochain;
+		if (next === null) return;
+		const target = next;
 		let t: ReturnType<typeof setTimeout>;
 		// Réarmé tant que l'heure n'est pas là (un délai de plus de 24 jours
 		// est coupé, une horloge peut reculer).
-		const armer = () => {
-			const dans = Math.min(Math.max(cible - Date.now(), 0) + 50, 2 ** 31 - 1);
+		const arm = () => {
+			const inside = Math.min(Math.max(target - Date.now(), 0) + 50, 2 ** 31 - 1);
 			t = setTimeout(() => {
 				now = Date.now();
-				if (now < cible) armer();
-			}, dans);
+				if (now < target) arm();
+			}, inside);
 		};
-		armer();
+		arm();
 		return () => clearTimeout(t);
 	});
-	const perime = $derived(typeof brute?.expires_ms === 'number' && now >= brute.expires_ms);
-	const etat = $derived(
-		brute?.error
-			? brute.error
-			: perime
+	const expired = $derived(typeof rawCard?.expires_ms === 'number' && now >= rawCard.expires_ms);
+	const status = $derived(
+		rawCard?.error
+			? rawCard.error
+			: expired
 				? updated
-					? `Out of date · updated ${heure(updated, 'relative', now).replace(/^now$/, 'just now')}`
+					? `Out of date · updated ${time(updated, 'relative', now).replace(/^now$/, 'just now')}`
 					: 'Out of date'
 				: null
 	);
 	// Relu à chaque tic : sous l'heure, le compte à rebours passe à la
 	// seconde ; fini, il revient à la minute.
-	const rapide = $derived(vivant(vue) && seconde(vue, now));
+	const quick = $derived(live(view) && second(view, now));
 	// Périmée : « updated 3 h ago » avance aussi.
-	const vieillit = $derived(typeof brute?.expires_ms === 'number' && now >= brute.expires_ms && !!updated);
+	const aging = $derived(typeof rawCard?.expires_ms === 'number' && now >= rawCard.expires_ms && !!updated);
 	$effect(() => {
-		if (!vivant(vue) && !vieillit) return;
-		const pas = rapide ? 1000 : 30000;
-		const t = setInterval(() => (now = Date.now()), pas);
+		if (!live(view) && !aging) return;
+		const step = quick ? 1000 : 30000;
+		const t = setInterval(() => (now = Date.now()), step);
 		return () => clearInterval(t);
 	});
 
 	// Sans padding à la racine, le cadre en donne un.
-	const racine = $derived(vue && typeof vue.padding !== 'number' ? { ...vue, padding: 16 } : vue);
-	const lignes = $derived(size === 'L' ? 6 : size === 'M' ? 3 : 2);
+	const root = $derived(view && typeof view.padding !== 'number' ? { ...view, padding: 16 } : view);
+	const rows = $derived(size === 'L' ? 6 : size === 'M' ? 3 : 2);
 	// Les actions qu'aucune brique ne nomme deviennent des boutons en bas.
-	function nommees(n: WidgetNode | undefined, out = new Set<string>()): Set<string> {
+	function named(n: WidgetNode | undefined, out = new Set<string>()): Set<string> {
 		if (!n) return out;
 		if (typeof n.action === 'string') out.add(n.action);
-		for (const c of n.children ?? []) nommees(c, out);
+		for (const c of n.children ?? []) named(c, out);
 		return out;
 	}
-	const boutons = $derived.by(() => {
-		const deja = nommees(vue);
-		return (card?.actions ?? []).filter((a) => !deja.has(a.id));
+	const buttons = $derived.by(() => {
+		const already = named(view);
+		return (card?.actions ?? []).filter((a) => !already.has(a.id));
 	});
 	// Une action nommée par une brique, à confirmer : dit sur la ligne d'état.
-	const confirmeBrique = $derived(
-		aConfirmer && !boutons.some((b) => b.id === aConfirmer)
-			? (card?.actions ?? []).find((a) => a.id === aConfirmer)?.label
+	const confirmBrick = $derived(
+		toConfirm && !buttons.some((b) => b.id === toConfirm)
+			? (card?.actions ?? []).find((a) => a.id === toConfirm)?.label
 			: undefined
 	);
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (tabindex seulement quand role=button) -->
-<div class={['widget', racine ? 'briques' : 'carte', etat && 'pale', ouvrable && 'ouvrable']} role={ouvrable ? 'button' : undefined} tabindex={ouvrable ? 0 : undefined} onclick={clic} onkeydown={clavier} title={ouvrable ? 'Open' : undefined}>
-	{#if racine}
-		<span class="racine"><Brick node={{ ...racine, width: 'fill', height: 'fill' }} {now} /></span>
+<div class={['widget', root ? 'bricks' : 'card', status && 'pale', openable && 'openable']} role={openable ? 'button' : undefined} tabindex={openable ? 0 : undefined} onclick={onClick} onkeydown={onKeyboard} title={openable ? 'Open' : undefined}>
+	{#if root}
+		<span class="root"><Brick node={{ ...root, width: 'fill', height: 'fill' }} {now} /></span>
 	{:else}
-		<span class="titre">{card?.title ?? label}</span>
+		<span class="title">{card?.title ?? label}</span>
 		{#if !card}
-			<span class="hb-hint">{ouvrable ? 'Nothing yet: the app shows it here once it has run.' : 'Nothing to show yet.'}</span>
+			<span class="hb-hint">{openable ? 'Nothing yet: the app shows it here once it has run.' : 'Nothing to show yet.'}</span>
 		{:else}
 			{#if card.value}
-				<span class="valeur">{card.value}</span>
+				<span class="value">{card.value}</span>
 			{/if}
 			{#if card.caption}
 				<span class="hb-hint">{card.caption}</span>
 			{/if}
 			{#if typeof card.progress === 'number'}
-				<span class="barre"><span style="width: {Math.round(card.progress * 100)}%"></span></span>
+				<span class="bar"><span style="width: {Math.round(card.progress * 100)}%"></span></span>
 			{/if}
 			{#if (card.items ?? []).length > 0}
-				<span class="lignes">
-					{#each (card.items ?? []).slice(0, lignes) as l, i (i)}
-						<span class={['ligne', l.item && 'touchable']} data-touche={l.item ? 'i:' + l.item : undefined}>
-							<span class="nom">{l.label}</span>
-							{#if l.value}<span class="quand">{l.value}</span>{/if}
+				<span class="rows">
+					{#each (card.items ?? []).slice(0, rows) as l, i (i)}
+						<span class={['row', l.item && 'touchable']} data-hit={l.item ? 'i:' + l.item : undefined}>
+							<span class="name">{l.label}</span>
+							{#if l.value}<span class="when">{l.value}</span>{/if}
 						</span>
 					{/each}
-					{#if (card.items ?? []).length > lignes}
-						<span class="hb-hint">+{(card.items ?? []).length - lignes} more</span>
+					{#if (card.items ?? []).length > rows}
+						<span class="hb-hint">+{(card.items ?? []).length - rows} more</span>
 					{/if}
 				</span>
 			{/if}
 		{/if}
 	{/if}
-	{#if boutons.length > 0}
+	{#if buttons.length > 0}
 		<span class="actions">
-			{#each boutons as a (a.id)}
-				{@const Icone = a.icon ? ICONES[a.icon] : undefined}
+			{#each buttons as a (a.id)}
+				{@const Icon = a.icon ? ICONS[a.icon] : undefined}
 				<button
-					class={['action', aConfirmer === a.id && 'confirmer', faite === a.id && 'faite']}
-					disabled={enCours !== null}
+					class={['action', toConfirm === a.id && 'confirm', done === a.id && 'done']}
+					disabled={running !== null}
 					onclick={(e) => {
 						e.stopPropagation();
-						agir(a.id);
+						act(a.id);
 					}}
 				>
-					{#if faite === a.id}✓ Done
+					{#if done === a.id}✓ Done
 					{:else}
-						{#if Icone}<Icone size={14} data-n={a.id} />{/if}
-						{aConfirmer === a.id ? `Confirm: ${a.label}` : a.label}
+						{#if Icon}<Icon size={14} data-n={a.id} />{/if}
+						{toConfirm === a.id ? `Confirm: ${a.label}` : a.label}
 					{/if}
 				</button>
 			{/each}
 		</span>
 	{/if}
-	{#if rate || confirmeBrique}
-		<span class={['etat', rate && 'erreur']}>{rate || `Tap again: ${confirmeBrique}`}</span>
-	{:else if etat}
-		<span class={['etat', brute?.error && 'erreur']}>{etat}</span>
+	{#if rate || confirmBrick}
+		<span class={['status', rate && 'error']}>{rate || `Tap again: ${confirmBrick}`}</span>
+	{:else if status}
+		<span class={['status', rawCard?.error && 'error']}>{status}</span>
 	{/if}
 </div>
 
@@ -245,17 +245,17 @@
 		font: inherit;
 		text-align: left;
 	}
-	.ouvrable {
+	.openable {
 		cursor: pointer;
 	}
-	.carte {
+	.card {
 		gap: 0.35rem;
 	}
 	.touchable {
 		cursor: pointer;
 		border-radius: var(--hb-radius-sm, 6px);
 	}
-	.touchable:hover .nom {
+	.touchable:hover .name {
 		text-decoration: underline;
 	}
 	.actions {
@@ -264,7 +264,7 @@
 		padding: 0.4rem 0.75rem 0.6rem;
 		flex-wrap: wrap;
 	}
-	.carte .actions {
+	.card .actions {
 		padding: 0.35rem 0 0;
 	}
 	.action {
@@ -284,20 +284,20 @@
 	.action:hover {
 		background: var(--hb-surface-strong);
 	}
-	.action.confirmer {
+	.action.confirm {
 		border-color: rgb(240, 180, 90);
 		color: rgb(240, 180, 90);
 	}
-	.action.faite {
+	.action.done {
 		border-color: rgb(80, 200, 140);
 		color: rgb(80, 200, 140);
 	}
 	/* Périmée ou en erreur : la carte d'avant reste, pâlie, avec une ligne
 	   qui dit pourquoi (la ligne, elle, reste nette). */
-	.pale > :not(.etat) {
+	.pale > :not(.status) {
 		opacity: 0.5;
 	}
-	.etat {
+	.status {
 		display: block;
 		padding: 0.3rem 0.75rem 0.4rem;
 		font-size: var(--hb-text-xs);
@@ -306,66 +306,66 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.carte .etat {
+	.card .status {
 		padding: 0.2rem 0 0;
 	}
-	.etat.erreur {
+	.status.error {
 		color: rgb(240, 180, 90);
 	}
-	.briques {
+	.bricks {
 		height: 100%;
 		border-radius: inherit;
 		overflow: hidden;
 	}
-	.racine {
+	.root {
 		display: flex;
 		flex: 1;
 		min-height: 0;
 		border-radius: inherit;
 	}
-	.titre {
+	.title {
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 	}
-	.valeur {
+	.value {
 		font-size: 1.75rem;
 		font-weight: 600;
 		line-height: 1.1;
 	}
-	.barre {
+	.bar {
 		display: block;
 		height: 0.35rem;
 		border-radius: 9999px;
 		background: var(--hb-surface-strong);
 		overflow: hidden;
 	}
-	.barre span {
+	.bar span {
 		display: block;
 		height: 100%;
 		border-radius: 9999px;
 		background: var(--hb-accent);
 	}
-	.lignes {
+	.rows {
 		display: flex;
 		flex-direction: column;
 		gap: 0.25rem;
 		margin-top: 0.15rem;
 	}
-	.ligne {
+	.row {
 		display: flex;
 		gap: 0.5rem;
 		font-size: var(--hb-text-sm);
 	}
-	.nom {
+	.name {
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
 	}
-	.quand {
+	.when {
 		color: var(--hb-text-2);
 		font-variant-numeric: tabular-nums;
 	}

@@ -4,7 +4,7 @@
 	// ended), its age on the right, or a dot when there is something new.
 	// A thread that needs you can be answered in place (Allow / Deny).
 	import type { PendingRequest, Resolution, Task } from '#lib';
-	import { n } from '#lib/svg-numero.js';
+	import { n } from '#lib/svg-number.js';
 	import { ink } from '#lib/palette.js';
 	import {
 		age,
@@ -48,7 +48,7 @@
 	const num = n();
 </script>
 
-<div class={['row', kind, ended && 'ended']} data-vivant={t.id}>
+<div class={['row', kind, ended && 'ended']} data-live={t.id}>
 	<button class="main" onclick={() => onopen(t.id)} title={t.description}>
 		<span class="icon" aria-hidden="true">
 			{#if kind === 'working'}

@@ -12,7 +12,7 @@ import { page } from '$app/state';
 import { tick } from 'svelte';
 
 /** Mène aux threads de l'accueil (la cloche de la barre), depuis n'importe quelle page. */
-export async function voirThreads(event?: MouseEvent): Promise<void> {
+export async function showThreads(event?: MouseEvent): Promise<void> {
 	event?.preventDefault();
 	if (page.route.id !== '/') {
 		await goto(resolve('/'));
@@ -26,7 +26,7 @@ export async function voirThreads(event?: MouseEvent): Promise<void> {
  * sont dans le fragment : `page.url.searchParams` reste vide (le chemin et la
  * requête de l'URL hubio:// ne peuvent pas changer, voir plus haut).
  */
-export function parametres(): URLSearchParams {
+export function params(): URLSearchParams {
 	const fragment = page.url.hash;
 	const i = fragment.indexOf('?');
 	return new URLSearchParams(i < 0 ? '' : fragment.slice(i + 1));

@@ -12,12 +12,12 @@
 	import { memo } from '#lib/memo.js';
 	import { hubs } from '#lib/hubs.js';
 	import { breadcrumb } from '#lib/breadcrumb.svelte.js';
-	import { fenetres } from '#lib/flottantes.svelte.js';
+	import { windows } from '#lib/floating.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
-	import { touche } from '#lib/raccourcis.svelte.js';
+	import { shortcutKey } from '#lib/shortcuts.svelte.js';
 	import { ink } from '#lib/palette.js';
-	import { iconeDuHub } from '../hub/HubIcon.svelte';
+	import { hubIcon } from '../hub/HubIcon.svelte';
 	import MenuList, { type MenuRow } from './MenuList.svelte';
 	import { PLACES, TOOLS } from './places.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -33,11 +33,11 @@
 	let q = $state('');
 	let field: HTMLInputElement | undefined = $state();
 	let highlighted = $state(0);
-	let recents: RecentUse[] = $state([]);
+	let recentUses: RecentUse[] = $state([]);
 	let hubList = $state(memo.hubs);
 
 	onMount(() => {
-		core.recentUses(8).then((r) => (recents = r), () => {});
+		core.recentUses(8).then((r) => (recentUses = r), () => {});
 		hubs.list().then((h) => (memo.hubs = hubList = h), () => {});
 		// The field takes the keyboard only once the menu is open (360 ms):
 		// otherwise Servo scrolls the bar while it grows. Keys typed before
@@ -68,7 +68,7 @@
 	/** What is running: open apps (with what Pulse says about them), and threads at work. */
 	const running = $derived.by((): MenuRow[] => {
 		const rows: MenuRow[] = [];
-		const views = fenetres.liste.filter((w) => !w.home && !w.guest);
+		const views = windows.list.filter((w) => !w.home && !w.guest);
 		const seen = new Set<string>();
 		for (const w of views) {
 			// A hub's Web pages: one row for its Web tab.
@@ -88,7 +88,7 @@
 			const key = `${w.app_id}|${w.hub ?? ''}|${w.open ?? ''}`;
 			if (seen.has(key)) continue;
 			seen.add(key);
-			const live = (pulse.vue?.live ?? []).find((e) => e.source.kind === 'app' && String(e.source.id) === w.app_id);
+			const live = (pulse.view?.live ?? []).find((e) => e.source.kind === 'app' && String(e.source.id) === w.app_id);
 			const h = w.hub ? hub(w.hub) : undefined;
 			rows.push({
 				id: `w:${w.id}`,
@@ -98,7 +98,7 @@
 				right: w.floating ? 'floating' : live ? undefined : 'open'
 			});
 		}
-		const n = session.enCours.length;
+		const n = session.running.length;
 		if (n) rows.push({ id: 'threads', label: n === 1 ? '1 thread at work' : `${n} threads at work`, icon: BotIcon, live: 'working' });
 		if (rows.length) rows[0].group = 'Running';
 		return rows;
@@ -107,12 +107,12 @@
 	/** Where you were (the core keeps what you open, Home page). */
 	const recent = $derived.by((): MenuRow[] => {
 		const rows: MenuRow[] = [];
-		for (const r of recents) {
+		for (const r of recentUses) {
 			if (r.kind === 'hub') {
 				const h = hub(r.id);
 				if (!h) continue;
-				const i = iconeDuHub(h.id, h.name);
-				rows.push({ id: `h:${h.id}`, label: h.name, icon: i.icone, color: i.couleur, right: ago(r.at_ms) });
+				const i = hubIcon(h.id, h.name);
+				rows.push({ id: `h:${h.id}`, label: h.name, icon: i.icon, color: i.color, right: ago(r.at_ms) });
 			} else if (r.kind === 'app') {
 				if (!memo.apps.some((a) => a.id === r.id)) continue;
 				rows.push({ id: `a:${r.id}`, label: appName(r.id), icon: AppWindowIcon, right: ago(r.at_ms) });
@@ -132,8 +132,8 @@
 		...hubList
 			.filter((h) => !h.archived)
 			.map((h) => {
-				const i = iconeDuHub(h.id, h.name);
-				return { id: `h:${h.id}`, label: h.name, icon: i.icone, color: i.couleur, right: 'hub' };
+				const i = hubIcon(h.id, h.name);
+				return { id: `h:${h.id}`, label: h.name, icon: i.icon, color: i.color, right: 'hub' };
 			}),
 		...(breadcrumb.hub?.tabs ?? []).slice(1).map((t) => ({
 			id: `t:${t.key}`,
@@ -165,14 +165,14 @@
 		const v = rest.join(':');
 		if (k === 'ask') {
 			const text = q.trim();
-			session.appTransmise = breadcrumb.close(false);
+			session.handedApp = breadcrumb.close(false);
 			session.pendingAskText = text;
-			session.ouvrirModal('search');
+			session.openModal('search');
 			return;
 		}
 		if (k === 'threads') {
-			session.appTransmise = breadcrumb.close(false);
-			session.ouvrirThread();
+			session.handedApp = breadcrumb.close(false);
+			session.openThread();
 			return;
 		}
 		if (k === 't') {
@@ -197,8 +197,8 @@
 			return;
 		}
 		if (k === 'o' && v === 'settings') {
-			session.appTransmise = breadcrumb.close(false);
-			session.ouvrirReglages();
+			session.handedApp = breadcrumb.close(false);
+			session.openSettings();
 			return;
 		}
 		// Going where you already are: the hidden app comes back, nothing else.
@@ -206,7 +206,7 @@
 			k === 'h' ? `${resolve('/hub')}?id=${encodeURIComponent(v)}`
 			: k === 'a' ? `${resolve('/app')}?id=${encodeURIComponent(v)}`
 			: k === 'w' ? (() => {
-					const w = fenetres.liste.find((x) => String(x.id) === v);
+					const w = windows.list.find((x) => String(x.id) === v);
 					return w?.hub ? `${resolve('/hub')}?id=${encodeURIComponent(w.hub)}` : w ? `${resolve('/app')}?id=${encodeURIComponent(w.app_id)}` : null;
 				})()
 			: null;
@@ -226,9 +226,9 @@
 	function system(what: 'settings' | 'calm') {
 		const hidden = breadcrumb.close(what === 'calm');
 		if (what === 'settings') {
-			session.appTransmise = hidden;
-			session.ouvrirReglages();
-		} else pulse.calm(!pulse.calme);
+			session.handedApp = hidden;
+			session.openSettings();
+		} else pulse.calm(!pulse.isCalm);
 	}
 
 	function keydown(e: KeyboardEvent) {
@@ -268,7 +268,7 @@
 			<input bind:this={field} bind:value={q} aria-label="Go anywhere" autocomplete="off" spellcheck="false" />
 			{#if !q}<span class="placeholder" aria-hidden="true">Go anywhere…</span>{/if}
 		</span>
-		{#if touche('anywhere')}<span class="hb-kbd">{touche('anywhere')}</span>{/if}
+		{#if shortcutKey('anywhere')}<span class="hb-kbd">{shortcutKey('anywhere')}</span>{/if}
 	</label>
 	{#if !q.trim()}
 		<div class="tiles">
@@ -287,10 +287,10 @@
 	<div class="foot">
 		<button style:animation-delay="300ms" onclick={() => system('settings')}>
 			<SettingsIcon class="size-3.5" color={ink.muted} data-n="go-f-1" /> Settings
-			{#if touche('settings')}<span class="hb-kbd">{touche('settings')}</span>{/if}
+			{#if shortcutKey('settings')}<span class="hb-kbd">{shortcutKey('settings')}</span>{/if}
 		</button>
-		<button style:animation-delay="328ms" class={[pulse.calme && 'on']} onclick={() => system('calm')}>
-			<MoonIcon class="size-3.5" color={pulse.calme ? ink.accent : ink.muted} data-n="go-f-2" /> {pulse.calme ? 'Calm is on' : 'Calm'}
+		<button style:animation-delay="328ms" class={[pulse.isCalm && 'on']} onclick={() => system('calm')}>
+			<MoonIcon class="size-3.5" color={pulse.isCalm ? ink.accent : ink.muted} data-n="go-f-2" /> {pulse.isCalm ? 'Calm is on' : 'Calm'}
 		</button>
 	</div>
 </div>

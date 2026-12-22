@@ -4,7 +4,7 @@
 	// dupliquent ; seuls ceux de l'utilisateur se modifient. Le cœur vérifie
 	// tout (crates/hubio-core/src/agents.rs) : cette page affiche ses erreurs.
 	import { resolve } from '$app/paths';
-	import { parametres } from '#lib/navigation.js';
+	import { params } from '#lib/navigation.js';
 	import { onMount } from 'svelte';
 	import {
 		core,
@@ -24,7 +24,7 @@
 	import LockIcon from '@lucide/svelte/icons/lock';
 
 	// Libellés courts : sous Servo, un select ne coupe pas son texte.
-	const TIERS = [
+	const MODEL_TIERS = [
 		['small', 'Small'],
 		['default', 'Normal'],
 		['large', 'Large']
@@ -34,7 +34,7 @@
 		['sensitive', 'If sensitive'],
 		['always', 'Always']
 	];
-	const MODELE: AgentDraft = {
+	const MODEL: AgentDraft = {
 		name: '',
 		instructions:
 			'# My agent\n\nYou are a Hubio agent. Describe your mission, your method and your rules here.\n',
@@ -47,21 +47,21 @@
 	};
 
 	let agents: ComponentView[] = $state([]);
-	let outils: ToolInfo[] = $state([]);
-	let choisi: string | null = $state(parametres().get('id'));
+	let tools: ToolInfo[] = $state([]);
+	let chosen: string | null = $state(params().get('id'));
 	let detail: ComponentDetails | null = $state(null);
 	// Le formulaire : null = consultation ; sinon création (id null) ou modification.
 	let form: (AgentDraft & { id: string | null }) | null = $state(null);
-	let droits = $state('');
-	let sait = $state('');
-	let erreur = $state('');
+	let rights = $state('');
+	let provides = $state('');
+	let error = $state('');
 	let message = $state('');
-	let confirmer = $state(false);
-	let occupe = $state(false);
+	let confirm = $state(false);
+	let busy = $state(false);
 
 	// Garde l'agent choisi dans l'adresse. Servo 0.8 refuse de réécrire une
 	// adresse hubio:// (« Document cannot have URL rewritten ») : sans gravité.
-	function adresse(query: string) {
+	function address(query: string) {
 		// Routeur par fragment : réécrire l'adresse sortirait du routeur
 		// (et Servo le refuse sur hubio://). Le choix n'est plus gardé dans l'adresse.
 		void query;
@@ -69,35 +69,35 @@
 
 	// La liste, les tiens d'abord, puis les installés, puis ceux du système
 	// (provenance donnée par le cœur ; les désactivés y sont aussi).
-	const groupes = $derived([
-		{ titre: 'Yours', agents: agents.filter((a) => a.origin === 'user') },
-		{ titre: 'Installed', agents: agents.filter((a) => a.origin === 'external') },
-		{ titre: 'System', agents: agents.filter((a) => a.origin === 'system') }
+	const groups = $derived([
+		{ title: 'Yours', agents: agents.filter((a) => a.origin === 'user') },
+		{ title: 'Installed', agents: agents.filter((a) => a.origin === 'external') },
+		{ title: 'System', agents: agents.filter((a) => a.origin === 'system') }
 	]);
 
-	async function charger() {
+	async function load() {
 		const o = await core.componentsOverview();
 		agents = o.components
 			.filter((c) => c.kind === 'agent')
 			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
-	async function voir(id: string) {
-		choisi = id;
+	async function view(id: string) {
+		chosen = id;
 		form = null;
-		erreur = '';
+		error = '';
 		message = '';
-		confirmer = false;
-		adresse(`?id=${encodeURIComponent(id)}`);
+		confirm = false;
+		address(`?id=${encodeURIComponent(id)}`);
 		try {
 			detail = await core.getComponent(id);
 		} catch (e) {
 			detail = null;
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		}
 	}
 
-	function brouillon(d: ComponentDetails): AgentDraft {
+	function draft(d: ComponentDetails): AgentDraft {
 		const a = d.manifest.agent;
 		return {
 			name: d.manifest.name,
@@ -111,122 +111,122 @@
 		};
 	}
 
-	function ouvrir(d: AgentDraft, id: string | null) {
+	function open(d: AgentDraft, id: string | null) {
 		form = { ...d, id };
-		droits = d.capabilities.join('\n');
-		sait = d.provides.join('\n');
-		erreur = '';
+		rights = d.capabilities.join('\n');
+		provides = d.provides.join('\n');
+		error = '';
 		message = '';
-		confirmer = false;
+		confirm = false;
 	}
 
-	function nouveau() {
-		choisi = null;
+	function newItem() {
+		chosen = null;
 		detail = null;
-		ouvrir(structuredClone(MODELE), null);
+		open(structuredClone(MODEL), null);
 	}
 
-	function dupliquer() {
+	function duplicate() {
 		if (!detail) return;
-		const d = brouillon(detail);
-		choisi = null;
-		ouvrir({ ...d, name: `Copy of ${d.name}` }, null);
+		const d = draft(detail);
+		chosen = null;
+		open({ ...d, name: `Copy of ${d.name}` }, null);
 	}
 
-	const lignes = (t: string) =>
+	const rows = (t: string) =>
 		t
 			.split('\n')
 			.map((l) => l.trim())
 			.filter(Boolean);
 
-	function basculer(nom: string) {
+	function toggle(name: string) {
 		if (!form) return;
-		form.tools = form.tools.includes(nom)
-			? form.tools.filter((t) => t !== nom)
-			: [...form.tools, nom];
+		form.tools = form.tools.includes(name)
+			? form.tools.filter((t) => t !== name)
+			: [...form.tools, name];
 	}
 
 	// Les droits que les outils cochés demandent et qui manquent encore.
-	let manquants = $derived.by(() => {
+	let missing = $derived.by(() => {
 		if (!form) return [] as string[];
-		const declares = lignes(droits).map((c) => c.split(':'));
+		const declares = rows(rights).map((c) => c.split(':'));
 		const out: string[] = [];
-		for (const nom of form.tools) {
-			const t = outils.find((o) => o.name === nom);
+		for (const name of form.tools) {
+			const t = tools.find((o) => o.name === name);
 			if (!t) continue;
 			for (const action of t.needs.actions) {
 				const ok = declares.some(
 					(c) => c[0] === t.needs.kind && (c[c.length - 1] === action || c[c.length - 1] === '*')
 				);
-				const besoin = `${t.needs.kind}: ${action}`;
-				if (!ok && !out.includes(besoin)) out.push(besoin);
+				const needText = `${t.needs.kind}: ${action}`;
+				if (!ok && !out.includes(needText)) out.push(needText);
 			}
 		}
 		return out;
 	});
 
-	async function enregistrer() {
+	async function save() {
 		if (!form) return;
-		occupe = true;
-		erreur = '';
+		busy = true;
+		error = '';
 		const draft: AgentDraft = {
 			name: form.name,
 			instructions: form.instructions,
-			capabilities: lignes(droits),
+			capabilities: rows(rights),
 			tools: form.tools,
-			provides: lignes(sait),
+			provides: rows(provides),
 			tier: form.tier,
 			plan: form.plan,
 			turns: Number(form.turns) || 0
 		};
 		try {
 			const d = form.id ? await core.updateAgent(form.id, draft) : await core.createAgent(draft);
-			await charger();
-			await voir(d.manifest.id);
+			await load();
+			await view(d.manifest.id);
 			message = 'Saved. This agent’s next task will follow this version.';
 		} catch (e) {
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		} finally {
-			occupe = false;
+			busy = false;
 		}
 	}
 
-	async function supprimer() {
+	async function remove() {
 		if (!detail) return;
-		if (!confirmer) {
-			confirmer = true;
+		if (!confirm) {
+			confirm = true;
 			return;
 		}
-		occupe = true;
+		busy = true;
 		try {
 			await core.deleteAgent(detail.manifest.id);
 			message = `${detail.manifest.name} deleted.`;
 			detail = null;
-			choisi = null;
-			adresse('?');
-			await charger();
+			chosen = null;
+			address('?');
+			await load();
 		} catch (e) {
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		} finally {
-			occupe = false;
-			confirmer = false;
+			busy = false;
+			confirm = false;
 		}
 	}
 
 	onMount(() => {
-		charger().catch((e) => (erreur = (e as Error).message));
+		load().catch((e) => (error = (e as Error).message));
 		core
 			.toolCatalog()
-			.then((t) => (outils = t))
+			.then((t) => (tools = t))
 			.catch(() => {});
-		if (choisi) voir(choisi);
+		if (chosen) view(chosen);
 	});
 </script>
 
 <div class="hb-page">
 	<PageBar title="Agents" note="See them, create them, edit them.">
 		<a class="hb-btn quiet" href={resolve('/components')}>All components</a>
-		<button class="hb-btn primary" onclick={nouveau}>
+		<button class="hb-btn primary" onclick={newItem}>
 			<PlusIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} /> New agent
 		</button>
 	</PageBar>
@@ -234,14 +234,14 @@
 	<div class="hb-body side-left">
 		<!-- La liste -->
 		<nav class="hb-side">
-			{#each groupes as g (g.titre)}
+			{#each groups as g (g.title)}
 				{#if g.agents.length > 0}
 					<div class="flex flex-col gap-1">
 						<h2 class="hb-label px-2 pb-1">
-							{g.titre} <span class="compte">{g.agents.length}</span>
+							{g.title} <span class="count">{g.agents.length}</span>
 						</h2>
 						{#each g.agents as a (a.id)}
-							<button class={['hb-row', choisi === a.id && 'active']} onclick={() => voir(a.id)}>
+							<button class={['hb-row', chosen === a.id && 'active']} onclick={() => view(a.id)}>
 								<AppIcon id={a.id} kind="agent" size="sm" />
 								<span class="min-w-0 flex-1">
 									<span class="hb-row-title">{a.name}</span>
@@ -259,7 +259,7 @@
 
 		<main class="hb-main">
 			<div class="hb-column hb-enter">
-				{#if erreur}<p class="hb-error">{erreur}</p>{/if}
+				{#if error}<p class="hb-error">{error}</p>{/if}
 				{#if message}<p class="hb-text">{message}</p>{/if}
 
 				{#if form}
@@ -268,8 +268,8 @@
 
 					<div class="flex flex-col gap-5">
 						<div class="hb-field">
-							<label class="hb-label" for="nom">Name</label>
-							<input id="nom" class="hb-input" bind:value={form.name} placeholder="Email digest" autocomplete="off" />
+							<label class="hb-label" for="name">Name</label>
+							<input id="name" class="hb-input" bind:value={form.name} placeholder="Email digest" autocomplete="off" />
 						</div>
 						<div class="hb-field">
 							<label class="hb-label" for="instr">Instructions (AGENTS.md)</label>
@@ -278,39 +278,39 @@
 						<div class="hb-field">
 							<span class="hb-label">Tools</span>
 							<div class="grid gap-1.5 sm:grid-cols-2">
-								{#each outils as t (t.name)}
-									{@const coche = form.tools.includes(t.name)}
+								{#each tools as t (t.name)}
+									{@const checked = form.tools.includes(t.name)}
 									<!-- Sous Servo, une case non cochée ne se voit pas : la tuile
 									     entière est le bouton, et montre l'état. -->
 									<button
 										type="button"
-										class={['outil', coche && 'coche']}
-										aria-pressed={coche}
-										onclick={() => basculer(t.name)}
+										class={['tool', checked && 'checked']}
+										aria-pressed={checked}
+										onclick={() => toggle(t.name)}
 									>
 										<span class="min-w-0 flex-1">
 											<span class="hb-mono block">{t.name}</span>
 											<span class="hb-hint block">{t.description}</span>
 										</span>
 										<span class="case">
-											{#if coche}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+											{#if checked}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
 										</span>
 									</button>
 								{/each}
 							</div>
 						</div>
 						<div class="hb-field">
-							<label class="hb-label" for="droits">Rights, one per line (type:scope:action)</label>
+							<label class="hb-label" for="rights">Rights, one per line (type:scope:action)</label>
 							<textarea
-								id="droits"
+								id="rights"
 								class="hb-input hb-mono"
-								bind:value={droits}
+								bind:value={rights}
 								rows="4"
 								placeholder="fs:~/Documents:read"
 							></textarea>
-							{#if manquants.length}
+							{#if missing.length}
 								<p class="hb-hint">
-									The checked tools also need: {manquants.join(', ')} (for example
+									The checked tools also need: {missing.join(', ')} (for example
 									<span class="hb-mono">fs:~/Documents:read</span>).
 								</p>
 							{/if}
@@ -321,9 +321,9 @@
 						</div>
 						<div class="grid gap-4 sm:grid-cols-3">
 							<div class="hb-field">
-								<label class="hb-label" for="palier">Model</label>
-								<select id="palier" class="hb-input" bind:value={form.tier}>
-									{#each TIERS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+								<label class="hb-label" for="tier">Model</label>
+								<select id="tier" class="hb-input" bind:value={form.tier}>
+									{#each MODEL_TIERS as [v, l] (v)}<option value={v}>{l}</option>{/each}
 								</select>
 							</div>
 							<div class="hb-field">
@@ -333,8 +333,8 @@
 								</select>
 							</div>
 							<div class="hb-field">
-								<label class="hb-label" for="tours">Max turns</label>
-								<input id="tours" class="hb-input" type="number" min="0" max="200" bind:value={form.turns} />
+								<label class="hb-label" for="turns">Max turns</label>
+								<input id="turns" class="hb-input" type="number" min="0" max="200" bind:value={form.turns} />
 							</div>
 						</div>
 						<p class="hb-hint -mt-2">
@@ -343,20 +343,20 @@
 							before acting).
 						</p>
 						<div class="hb-field">
-							<label class="hb-label" for="sait">What it can do, for Hubio (one per line)</label>
+							<label class="hb-label" for="provides">What it can do, for Hubio (one per line)</label>
 							<textarea
-								id="sait"
+								id="provides"
 								class="hb-input hb-mono"
-								bind:value={sait}
+								bind:value={provides}
 								rows="2"
 								placeholder="task:email-digest"
 							></textarea>
 						</div>
 						<div class="flex gap-2">
-							<button class="hb-btn primary" onclick={enregistrer} disabled={occupe}>Save</button>
+							<button class="hb-btn primary" onclick={save} disabled={busy}>Save</button>
 							<button
 								class="hb-btn quiet"
-								onclick={() => (form?.id ? voir(form.id) : ((form = null), (erreur = '')))}>Cancel</button
+								onclick={() => (form?.id ? view(form.id) : ((form = null), (error = '')))}>Cancel</button
 							>
 						</div>
 					</div>
@@ -382,31 +382,31 @@
 
 					<div class="flex flex-wrap gap-2">
 						{#if detail.editable}
-							<button class="hb-btn" onclick={() => detail && ouvrir(brouillon(detail), m.id)}>
+							<button class="hb-btn" onclick={() => detail && open(draft(detail), m.id)}>
 								<PencilIcon class="size-3.5" color={ink.text} /> Edit
 							</button>
 						{/if}
 						{#if m.agent}
-							<button class="hb-btn" onclick={dupliquer}>
+							<button class="hb-btn" onclick={duplicate}>
 								<CopyIcon class="size-3.5" color={ink.text} /> Duplicate
 							</button>
 						{/if}
 						{#if detail.editable || detail.origin === 'external'}
-							<button class={['hb-btn', confirmer ? 'danger' : 'quiet']} onclick={supprimer} disabled={occupe}>
-								<Trash2Icon class="size-3.5" color={confirmer ? ink.danger : ink.muted} />
-								{confirmer ? 'Confirm deletion' : 'Delete'}
+							<button class={['hb-btn', confirm ? 'danger' : 'quiet']} onclick={remove} disabled={busy}>
+								<Trash2Icon class="size-3.5" color={confirm ? ink.danger : ink.muted} />
+								{confirm ? 'Confirm deletion' : 'Delete'}
 							</button>
 						{/if}
 					</div>
 
-					<dl class="fiche">
+					<dl class="card">
 						<dt>Identifier</dt>
 						<dd class="hb-mono">{m.id}</dd>
 						<dt>Tasks</dt>
 						<dd>{detail.tasks.total} in total, {detail.tasks.active} running</dd>
 						{#if m.agent}
 							<dt>Model</dt>
-							<dd>{TIERS.find(([v]) => v === m.agent?.tier)?.[1] ?? m.agent.tier}</dd>
+							<dd>{MODEL_TIERS.find(([v]) => v === m.agent?.tier)?.[1] ?? m.agent.tier}</dd>
 							<dt>Plan to approve</dt>
 							<dd>{PLANS.find(([v]) => v === m.agent?.plan)?.[1] ?? m.agent.plan}</dd>
 							<dt>Max turns</dt>
@@ -439,7 +439,7 @@
 						</p>
 					{/if}
 				{:else}
-					<div class="vide">
+					<div class="empty">
 						<h1 class="hb-heading">No agent selected</h1>
 						<p class="hb-text">
 							Pick an agent on the left to see what it does, its rights and its instructions, or
@@ -453,25 +453,25 @@
 </div>
 
 <style>
-	.compte {
+	.count {
 		font-weight: 400;
 		color: var(--hb-text-3);
 	}
 	/* La fiche d'un agent : une ligne par propriété, séparées d'un trait. */
-	.fiche {
+	.card {
 		display: grid;
 		grid-template-columns: 10rem minmax(0, 1fr);
 		font-size: var(--hb-text-sm);
 	}
-	.fiche dt,
-	.fiche dd {
+	.card dt,
+	.card dd {
 		padding: 0.625rem 0;
 		border-top: 1px solid var(--hb-line);
 	}
-	.fiche dt {
+	.card dt {
 		color: var(--hb-text-2);
 	}
-	.outil {
+	.tool {
 		display: flex;
 		align-items: flex-start;
 		gap: 0.625rem;
@@ -483,10 +483,10 @@
 		text-align: left;
 		cursor: pointer;
 	}
-	.outil:hover {
+	.tool:hover {
 		background: var(--hb-surface);
 	}
-	.outil.coche {
+	.tool.checked {
 		background: var(--hb-surface-hover);
 		border-color: var(--hb-line-strong);
 	}
@@ -501,11 +501,11 @@
 		border-radius: 0.3rem;
 		border: 1px solid var(--hb-line-strong);
 	}
-	.coche .case {
+	.checked .case {
 		border-color: transparent;
 		background: var(--hb-text);
 	}
-	.vide {
+	.empty {
 		display: flex;
 		flex-direction: column;
 		gap: 0.375rem;

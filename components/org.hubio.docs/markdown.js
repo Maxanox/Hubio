@@ -56,7 +56,7 @@ window.markdown = (() => {
       .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
       .replace(/(^|[^\w])_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>")
       .replace(/~~([^~]+)~~/g, "<del>$1</del>")
-      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<span class="lien" title="$2">$1</span>');
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '<span class="link" title="$2">$1</span>');
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[i]);
   }
 
@@ -64,7 +64,7 @@ window.markdown = (() => {
     line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
 
   /**
-   * Rend `source` en HTML. Chaque case à cocher porte `data-ligne`, le numéro
+   * Rend `source` en HTML. Chaque case à cocher porte `data-line`, le numéro
    * de sa ligne dans la source, pour que l'app puisse la cocher.
    */
   function render(source) {
@@ -87,30 +87,30 @@ window.markdown = (() => {
         continue;
       }
       // Une section qu'un agent est en train d'écrire (Docs).
-      const attente = /^\s*<!-- hubio:pending (.*?)\s*-->\s*$/.exec(line);
-      if (attente) {
-        out.push(`<p class="attente-texte">Hubio is writing: ${escape(attente[1])}</p>`);
+      const pending = /^\s*<!-- hubio:pending (.*?)\s*-->\s*$/.exec(line);
+      if (pending) {
+        out.push(`<p class="pending-text">Hubio is writing: ${escape(pending[1])}</p>`);
         i++;
         continue;
       }
       // Une formule en bloc : $$…$$ ou \[…\], sur une ou plusieurs lignes.
-      const bloc = /^\s*(\$\$|\\\[)/.exec(line);
-      if (bloc) {
-        const fin = bloc[1] === "$$" ? "$$" : "\\]";
+      const block = /^\s*(\$\$|\\\[)/.exec(line);
+      if (block) {
+        const end = block[1] === "$$" ? "$$" : "\\]";
         let tex = line.trim().slice(2);
         let j = i;
-        while (!tex.trimEnd().endsWith(fin) && j + 1 < lines.length) tex += "\n" + lines[++j];
-        if (tex.trimEnd().endsWith(fin)) {
-          out.push(`<div class="math-bloc">${math(tex.trimEnd().slice(0, -2).trim(), true)}</div>`);
+        while (!tex.trimEnd().endsWith(end) && j + 1 < lines.length) tex += "\n" + lines[++j];
+        if (tex.trimEnd().endsWith(end)) {
+          out.push(`<div class="math-block">${math(tex.trimEnd().slice(0, -2).trim(), true)}</div>`);
           i = j + 1;
           continue;
         }
         // Sans fin, la ligne reste du texte.
       }
-      const titre = /^(#{1,6})\s+(.*)$/.exec(line);
-      if (titre) {
-        const n = titre[1].length;
-        out.push(`<h${n}>${inline(titre[2])}</h${n}>`);
+      const title = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (title) {
+        const n = title[1].length;
+        out.push(`<h${n}>${inline(title[2])}</h${n}>`);
         i++;
         continue;
       }
@@ -151,8 +151,8 @@ window.markdown = (() => {
           if (task) {
             const done = task[1] !== " ";
             items.push(
-              `<li class="tache${done ? " faite" : ""}">` +
-                `<span class="case" data-ligne="${i}"></span><span>${inline(task[2])}</span></li>`,
+              `<li class="task${done ? " done" : ""}">` +
+                `<span class="checkbox" data-line="${i}"></span><span>${inline(task[2])}</span></li>`,
             );
           } else {
             items.push(`<li>${inline(text)}</li>`);
@@ -162,8 +162,8 @@ window.markdown = (() => {
         const tag = ordered ? "ol" : "ul";
         // Une liste numérotée garde son premier numéro (un bloc de Docs
         // montre un élément seul : « 3. » reste 3).
-        const debut = ordered ? Number(/^\s*(\d+)/.exec(line)[1]) : 1;
-        const start = ordered && debut !== 1 ? ` start="${debut}"` : "";
+        const startAttr = ordered ? Number(/^\s*(\d+)/.exec(line)[1]) : 1;
+        const start = ordered && startAttr !== 1 ? ` start="${startAttr}"` : "";
         out.push(`<${tag}${start}>${items.join("")}</${tag}>`);
         continue;
       }
@@ -210,7 +210,7 @@ window.markdown = (() => {
    * Après la mise en page, prépare les SVG de KaTeX (trait des racines,
    * flèches, grandes accolades) pour Servo, qui les dessine à part, sans la
    * feuille de style de la page. Même code que fixMath dans
-   * ui/src/lib/components/Reponse.svelte.
+   * ui/src/lib/components/Reply.svelte.
    * - Couleur du texte en attribut : leur `fill: currentColor` n'y arrive pas
    *   (le trait sortirait noir).
    * - Tailles en `em` en pixels, et largeur ramenée à celle de leur boîte :

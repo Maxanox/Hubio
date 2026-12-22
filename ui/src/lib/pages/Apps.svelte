@@ -31,52 +31,52 @@
 	let apps: AppInfo[] = $state(memo.apps);
 	/** Les apps Linux du système (Steam dans gamescope…), lancées par le compositeur. */
 	let natives: NativeApp[] = $state(memo.natives);
-	let lancement = $state('');
-	let filtre = $state('');
-	let rechercheActive = $state(false);
-	let erreur = $state('');
-	let droitsDe: string | null = $state(null);
+	let launch = $state('');
+	let filter = $state('');
+	let searchActive = $state(false);
+	let error = $state('');
+	let rightsOf: string | null = $state(null);
 	let note = $state('');
 
-	const nom = session.nom;
+	const name = session.name;
 
-	const rang = (a: AppInfo) => (a.origin === 'system' ? 0 : a.origin === 'user' ? 1 : 2);
-	const sansAccents = (s: string) =>
+	const rank = (a: AppInfo) => (a.origin === 'system' ? 0 : a.origin === 'user' ? 1 : 2);
+	const stripAccents = (s: string) =>
 		s
 			.normalize('NFD')
 			.replace(/[̀-ͯ]/g, '')
 			.toLowerCase();
-	const visibles = $derived(
+	const visible = $derived(
 		apps
-			.filter((a) => !filtre.trim() || sansAccents(a.name).includes(sansAccents(filtre.trim())))
-			.sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name, 'en'))
+			.filter((a) => !filter.trim() || stripAccents(a.name).includes(stripAccents(filter.trim())))
+			.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'en'))
 	);
-	const nativesVisibles = $derived(
-		natives.filter((a) => !filtre.trim() || sansAccents(a.name).includes(sansAccents(filtre.trim())))
+	const visibleNatives = $derived(
+		natives.filter((a) => !filter.trim() || stripAccents(a.name).includes(stripAccents(filter.trim())))
 	);
-	const sousTitre = (a: AppInfo) =>
+	const subtitle = (a: AppInfo) =>
 		!a.approved ? 'to approve' : a.generated ? 'generated' : a.origin === 'external' ? 'external' : '';
 
 	/** Les pages du système, en tuiles de la marque (le seul dégradé). */
-	const systeme = [
-		{ href: resolve('/agents/manage'), label: 'Agents', icone: BotIcon },
-		{ href: resolve('/components'), label: 'Components', icone: BlocksIcon },
-		{ href: resolve('/settings'), label: 'Settings', icone: SettingsIcon }
+	const system = [
+		{ href: resolve('/agents/manage'), label: 'Agents', icon: BotIcon },
+		{ href: resolve('/components'), label: 'Components', icon: BlocksIcon },
+		{ href: resolve('/settings'), label: 'Settings', icon: SettingsIcon }
 	];
-	const systemeVisible = $derived(
-		systeme.filter((s) => !filtre.trim() || sansAccents(s.label).includes(sansAccents(filtre.trim())))
+	const systemVisible = $derived(
+		system.filter((s) => !filter.trim() || stripAccents(s.label).includes(stripAccents(filter.trim())))
 	);
 
-	function ouvrir(a: AppInfo) {
+	function open(a: AppInfo) {
 		if (!a.approved) {
-			droitsDe = a.id;
+			rightsOf = a.id;
 			return;
 		}
 		goto(resolve('/app') + '?id=' + encodeURIComponent(a.id));
 	}
 
-	async function ouvrirNative(a: NativeApp) {
-		lancement = a.id;
+	async function openNative(a: NativeApp) {
+		launch = a.id;
 		note = '';
 		try {
 			await shell.launchNative(a.id);
@@ -84,150 +84,150 @@
 			note = (e as Error).message;
 		} finally {
 			// gamescope met quelques secondes à ouvrir sa fenêtre.
-			setTimeout(() => (lancement = ''), 4000);
+			setTimeout(() => (launch = ''), 4000);
 		}
 	}
 
-	function creer() {
-		session.brouillon = 'Make me an app that ';
+	function create() {
+		session.draft = 'Make me an app that ';
 		setTimeout(() => session.focus(), 0);
 	}
 
-	async function rafraichir() {
+	async function refresh() {
 		try {
 			const a = await core.listApps();
 			memo.apps = a;
 			if (JSON.stringify(a) !== JSON.stringify(apps)) apps = a;
-			erreur = '';
+			error = '';
 		} catch (e) {
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		}
 	}
 
 	/** La boîte du contenu : la grille, où se centre la barre d'intention. */
-	let grille: HTMLElement | undefined = $state();
+	let grid: HTMLElement | undefined = $state();
 	// Donnée à la session : la conversation est montée par le layout.
-	let boite: { x: number; width: number } | null = null;
-	function mesurer() {
+	let box: { x: number; width: number } | null = null;
+	function measure() {
 		if (!active) return;
-		const r = grille?.getBoundingClientRect();
-		if (r && r.width > 0 && (boite?.x !== r.x || boite?.width !== r.width)) session.centre = boite = { x: r.x, width: r.width };
+		const r = grid?.getBoundingClientRect();
+		if (r && r.width > 0 && (box?.x !== r.x || box?.width !== r.width)) session.center = box = { x: r.x, width: r.width };
 	}
 
 	$effect(() => {
 		if (!active) return;
-		boite = null;
+		box = null;
 		shell
 			.nativeApps()
 			.then((n) => (natives = memo.natives = n))
 			.catch(() => {});
 		// Une app ouverte seule laissée devant (Ctrl+Alt+H ramène ici) : la galerie passe devant.
 		shell.home().catch(() => {});
-		rafraichir();
-		mesurer();
-		const sondage = setInterval(() => {
-			rafraichir();
-			mesurer();
+		refresh();
+		measure();
+		const polling = setInterval(() => {
+			refresh();
+			measure();
 		}, 3000);
-		window.addEventListener('resize', mesurer);
+		window.addEventListener('resize', measure);
 		return () => {
-			clearInterval(sondage);
-			window.removeEventListener('resize', mesurer);
+			clearInterval(polling);
+			window.removeEventListener('resize', measure);
 		};
 	});
 
-	const appDroits = $derived(apps.find((a) => a.id === droitsDe));
-	let numero = 0;
-	const n = () => ++numero;
+	const rightsApp = $derived(apps.find((a) => a.id === rightsOf));
+	let number = 0;
+	const n = () => ++number;
 </script>
 
 <div class="page">
-	<main class="corps">
-		<div class="recherche" class:focus={rechercheActive}>
+	<main class="body">
+		<div class="search" class:focus={searchActive}>
 			<SearchIcon class="size-3.5" color={ink.faint} data-n={n()} />
 			<input
-				bind:value={filtre}
+				bind:value={filter}
 				placeholder="Search for an app"
 				aria-label="Search for an app"
 				autocomplete="off"
-				onfocus={() => (rechercheActive = true)}
-				onblur={() => (rechercheActive = false)}
+				onfocus={() => (searchActive = true)}
+				onblur={() => (searchActive = false)}
 			/>
 		</div>
 
-		<ul class="grille" bind:this={grille}>
-			{#each visibles as a (a.id)}
+		<ul class="tile-grid" bind:this={grid}>
+			{#each visible as a (a.id)}
 				<li>
-					<button class="tuile" onclick={() => ouvrir(a)} title={a.id}>
-						<span class="icone">
+					<button class="tile" onclick={() => open(a)} title={a.id}>
+						<span class="icon">
 							{#if a.icon}
 								<!-- Toujours un <img> : le SVG vient de l'app, il ne s'exécute pas. -->
-								<img class="icone-app" src={a.icon} alt="" />
+								<img class="app-icon" src={a.icon} alt="" />
 							{:else}
 								<AppIcon id={a.id} kind="app" size="xl" />
 							{/if}
 							{#if a.hub}
-								<span class="vue-hub" title="Can also serve as a view in a hub">
+								<span class="hub-view" title="Can also serve as a view in a hub">
 									<LayersIcon class="size-3" color={ink.muted} data-n={n()} />
 								</span>
 							{/if}
 						</span>
-						<span class="nom">{a.name}</span>
-						{#if sousTitre(a)}<span class={['sous', !a.approved && 'attente']}>{sousTitre(a)}</span>{/if}
+						<span class="name">{a.name}</span>
+						{#if subtitle(a)}<span class={['sub', !a.approved && 'pending']}>{subtitle(a)}</span>{/if}
 					</button>
 				</li>
 			{/each}
-			{#each nativesVisibles as a (a.id)}
-				{@const Icone = a.category === 'games' ? GamepadIcon : BoxIcon}
+			{#each visibleNatives as a (a.id)}
+				{@const Icon = a.category === 'games' ? GamepadIcon : BoxIcon}
 				<li>
-					<button class="tuile" onclick={() => ouvrirNative(a)} title={a.description || a.id} disabled={lancement === a.id}>
-						<span class="icone"><span class="linux"><Icone class="size-8" color={ink.muted} strokeWidth={1.6} data-n={n()} /></span></span>
-						<span class="nom">{a.name}</span>
-						<span class="sous">{lancement === a.id ? 'opening…' : 'Linux app'}</span>
+					<button class="tile" onclick={() => openNative(a)} title={a.description || a.id} disabled={launch === a.id}>
+						<span class="icon"><span class="linux"><Icon class="size-8" color={ink.muted} strokeWidth={1.6} data-n={n()} /></span></span>
+						<span class="name">{a.name}</span>
+						<span class="sub">{launch === a.id ? 'opening…' : 'Linux app'}</span>
 					</button>
 				</li>
 			{/each}
-			{#each systemeVisible as s (s.href)}
-				{@const Icone = s.icone}
+			{#each systemVisible as s (s.href)}
+				{@const Icon = s.icon}
 				<li>
-					<a class="tuile" href={s.href}>
-						<span class="icone"><span class="marque"><Icone class="size-8" color="rgb(255, 255, 255)" strokeWidth={1.75} data-n={n()} /></span></span>
-						<span class="nom">{s.label}</span>
+					<a class="tile" href={s.href}>
+						<span class="icon"><span class="mark"><Icon class="size-8" color="rgb(255, 255, 255)" strokeWidth={1.75} data-n={n()} /></span></span>
+						<span class="name">{s.label}</span>
 					</a>
 				</li>
 			{/each}
-			{#if !filtre.trim()}
+			{#if !filter.trim()}
 				<li>
-					<button class="tuile" onclick={creer}>
-						<span class="icone"><span class="creer"><PlusIcon class="size-7" color={ink.muted} strokeWidth={1.5} data-n={n()} /></span></span>
-						<span class="nom">Create an app</span>
-						<span class="sous">with Hubio</span>
+					<button class="tile" onclick={create}>
+						<span class="icon"><span class="create"><PlusIcon class="size-7" color={ink.muted} strokeWidth={1.5} data-n={n()} /></span></span>
+						<span class="name">Create an app</span>
+						<span class="sub">with Hubio</span>
 					</button>
 				</li>
 			{/if}
 		</ul>
 
-		{#if visibles.length === 0 && nativesVisibles.length === 0 && systemeVisible.length === 0}
-			<p class="hb-hint vide">No app goes by that name.</p>
+		{#if visible.length === 0 && visibleNatives.length === 0 && systemVisible.length === 0}
+			<p class="hb-hint empty">No app goes by that name.</p>
 		{/if}
 		{#if apps.some((a) => a.hub)}
-			<p class="legende">
-				<span class="vue-hub statique"><LayersIcon class="size-3" color={ink.muted} data-n={n()} /></span>
+			<p class="caption">
+				<span class="hub-view is-static"><LayersIcon class="size-3" color={ink.muted} data-n={n()} /></span>
 				can also serve as a view in a hub
 			</p>
 		{/if}
-		{#if erreur || note || session.erreur}<p class="hb-error">{erreur || note || session.erreur}</p>{/if}
+		{#if error || note || session.error}<p class="hb-error">{error || note || session.error}</p>{/if}
 	</main>
 
 </div>
 
-{#if appDroits}
+{#if rightsApp}
 	<AppRights
-		app={appDroits}
-		agentName={nom}
-		onclose={() => (droitsDe = null)}
+		app={rightsApp}
+		agentName={name}
+		onclose={() => (rightsOf = null)}
 		onopen={(a) => goto(resolve('/app') + '?id=' + encodeURIComponent(a.id))}
-		onchange={rafraichir}
+		onchange={refresh}
 	/>
 {/if}
 
@@ -243,7 +243,7 @@
 		background-color: var(--hb-bg);
 		background-image: radial-gradient(56rem 28rem at 50% -10rem, rgb(142 150 255 / 0.1), transparent 70%);
 	}
-	.corps {
+	.body {
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
@@ -252,7 +252,7 @@
 		align-items: center;
 		padding: 3rem 2rem 8rem;
 	}
-	.recherche {
+	.search {
 		display: flex;
 		align-items: center;
 		gap: 0.625rem;
@@ -264,11 +264,11 @@
 		border: 1px solid var(--hb-line);
 	}
 	/* Une classe et non :focus-within, que Servo 0.8 ne connaît pas. */
-	.recherche.focus {
+	.search.focus {
 		border-color: var(--hb-accent);
 		box-shadow: var(--hb-focus-ring);
 	}
-	.recherche input {
+	.search input {
 		flex: 1;
 		min-width: 0;
 		border: 0;
@@ -278,13 +278,13 @@
 		font: inherit;
 		font-size: var(--hb-text-sm);
 	}
-	.recherche input::placeholder {
+	.search input::placeholder {
 		color: var(--hb-text-3);
 	}
-	.recherche input:placeholder-shown::selection {
+	.search input:placeholder-shown::selection {
 		background: transparent;
 	}
-	.grille {
+	.tile-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, 7.5rem);
 		justify-content: center;
@@ -292,7 +292,7 @@
 		width: min(60rem, 100%);
 		margin-top: 3rem;
 	}
-	.tuile {
+	.tile {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -309,28 +309,28 @@
 			border-color var(--hb-motion-1) var(--hb-ease-out),
 			transform var(--hb-move-1) var(--hb-ease-out);
 	}
-	.tuile:active {
+	.tile:active {
 		transform: scale(0.97);
 		transition-duration: 60ms;
 	}
-	.tuile:hover,
-	.tuile:focus-visible {
+	.tile:hover,
+	.tile:focus-visible {
 		background: var(--hb-surface);
 		outline: none;
 	}
-	.icone {
+	.icon {
 		position: relative;
 		display: inline-flex;
 		margin-bottom: 0.5rem;
 	}
-	.icone-app {
+	.app-icon {
 		width: 4.5rem;
 		height: 4.5rem;
 		border-radius: 1.25rem;
 		object-fit: cover;
 	}
-	.marque,
-	.creer,
+	.mark,
+	.create,
 	.linux {
 		display: inline-flex;
 		align-items: center;
@@ -340,10 +340,10 @@
 		border-radius: 1.25rem;
 	}
 	/* Les pages du système : la marque de Hubio, le seul dégradé. */
-	.marque {
+	.mark {
 		background: linear-gradient(140deg, rgb(126 134 255), rgb(170 120 240));
 	}
-	.creer {
+	.create {
 		border: 1px dashed var(--hb-line-strong);
 	}
 	/* Une app Linux : une tuile neutre, sans la marque de Hubio. */
@@ -351,7 +351,7 @@
 		background: var(--hb-surface-strong);
 		border: 1px solid var(--hb-line);
 	}
-	.vue-hub {
+	.hub-view {
 		position: absolute;
 		right: -0.375rem;
 		bottom: -0.375rem;
@@ -364,10 +364,10 @@
 		background: var(--hb-panel);
 		border: 1px solid var(--hb-line-strong);
 	}
-	.vue-hub.statique {
+	.hub-view.is-static {
 		position: static;
 	}
-	.nom {
+	.name {
 		font-size: var(--hb-text-sm);
 		font-weight: 500;
 		line-height: 1.3;
@@ -375,14 +375,14 @@
 		max-height: 2.6em;
 		overflow: hidden;
 	}
-	.sous {
+	.sub {
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.sous.attente {
+	.sub.pending {
 		color: var(--hb-warn);
 	}
-	.legende {
+	.caption {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -390,7 +390,7 @@
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.vide {
+	.empty {
 		margin-top: 2rem;
 	}
 </style>

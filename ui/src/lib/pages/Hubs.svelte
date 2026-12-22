@@ -29,52 +29,52 @@
 	const pending = $derived(session.pending);
 	const hubio = $derived(session.hubio);
 	const threads = $derived(session.threads);
-	const nom = session.nom;
+	const name = session.name;
 	let windows: WindowInfo[] = $state(memo.windows);
 	let compositor = $state(memo.compositor);
-	let erreur = $state('');
+	let error = $state('');
 	let hubs: HubSummary[] = $state(memo.hubs);
 	/** Le thread ouvert par-dessus l'accueil. */
-	let ouvert: number | null = $state(null);
+	let open: number | null = $state(null);
 
 	// Le sondage ne remplace une liste que si elle a changé (pas de travail
 	// inutile pour Servo quand rien ne bouge).
-	const vu: Record<string, string> = {};
-	function change(cle: string, valeur: unknown): boolean {
-		const json = JSON.stringify(valeur);
-		if (json === vu[cle]) return false;
-		vu[cle] = json;
+	const seen: Record<string, string> = {};
+	function change(key: string, value: unknown): boolean {
+		const json = JSON.stringify(value);
+		if (json === seen[key]) return false;
+		seen[key] = json;
 		return true;
 	}
 
-	const nomHub = (id?: string) => (id ? (hubs.find((h) => h.id === id)?.name ?? id) : undefined);
+	const hubLabel = (id?: string) => (id ? (hubs.find((h) => h.id === id)?.name ?? id) : undefined);
 	/** Les accords en attente, par hub, pour les cartes. */
-	const attenteParHub = $derived(
+	const waitingByHub = $derived(
 		Object.fromEntries(hubs.map((h) => [h.id, pendingOf(h.id, tasks, pending).length]))
 	);
 
 
 	/** Après une action : tout relire tout de suite. */
-	async function rafraichir() {
-		await Promise.all([session.rafraichir(), sonder()]);
+	async function refresh() {
+		await Promise.all([session.refresh(), poll()]);
 	}
 
 	/** Le sondage de la page : les fenêtres et les hubs (le reste, c'est la session). */
-	async function sonder() {
+	async function poll() {
 		try {
 			const [w, h] = await Promise.all([shell.windows(), hubsApi.list().catch(() => [] as HubSummary[])]);
 			if (change('hubs', h)) hubs = memo.hubs = h;
-			declarerZone();
+			declareZone();
 			if (change('windows', w)) {
 				windows = memo.windows = w.windows;
 				compositor = memo.compositor = w.available;
 			}
 		} catch (e) {
-			erreur = (e as Error).message;
+			error = (e as Error).message;
 		}
 	}
 
-	async function creerHub(name: string, description: string): Promise<string | void> {
+	async function createHub(name: string, description: string): Promise<string | void> {
 		try {
 			const h = await hubsApi.create(name, description);
 			goto(resolve('/hub') + '?id=' + encodeURIComponent(h.id));
@@ -83,15 +83,15 @@
 		}
 	}
 
-	async function resoudre(request: number, decision: Resolution) {
-		await core.resolve(request, decision).catch((e) => (erreur = (e as Error).message));
-		rafraichir();
+	async function resolveRequest(request: number, decision: Resolution) {
+		await core.resolve(request, decision).catch((e) => (error = (e as Error).message));
+		refresh();
 	}
 
 	/** Une app ouverte se rouvre comme partout : dans sa vue d'app seule
 	 *  (« Apps › Notes », /app), ou dans son hub si c'est une vue de hub. Pas
 	 *  par-dessus l'accueil, qui gardait sa barre Hubs | Apps et son basculeur. */
-	async function afficher(w: WindowInfo) {
+	async function display(w: WindowInfo) {
 		// A Web page: its hub's Web tab, or Home's for a page without a hub.
 		if (w.app_id === WEB_PAGE_APP) {
 			if (w.hub) return void goto(resolve('/hub') + '?id=' + encodeURIComponent(w.hub) + '&tab=web');
@@ -100,29 +100,29 @@
 		if (w.hub) return void goto(resolve('/hub') + '?id=' + encodeURIComponent(w.hub));
 		if (!w.guest && w.app_id) return void goto(resolve('/app') + '?id=' + encodeURIComponent(w.app_id));
 		// Une app Linux invitée a sa propre fenêtre : le compositeur la passe devant.
-		await shell.focus(w.id).catch((e) => (erreur = (e as Error).message));
-		rafraichir();
+		await shell.focus(w.id).catch((e) => (error = (e as Error).message));
+		refresh();
 	}
 
-	async function fermer(w: WindowInfo) {
-		await shell.close(w.id).catch((e) => (erreur = (e as Error).message));
-		rafraichir();
+	async function close(w: WindowInfo) {
+		await shell.close(w.id).catch((e) => (error = (e as Error).message));
+		refresh();
 	}
 
-	async function accueil() {
-		await shell.home().catch((e) => (erreur = (e as Error).message));
-		rafraichir();
+	async function goHome() {
+		await shell.home().catch((e) => (error = (e as Error).message));
+		refresh();
 	}
 
 	/** La zone centrale, où le shell affiche l'app du premier plan. */
 	let zone: HTMLElement | undefined = $state();
-	function declarerZone() {
+	function declareZone() {
 		if (!zone || !active) return;
 		const r = zone.getBoundingClientRect();
 		const rect = { x: r.x, y: r.y, width: r.width, height: r.height };
 		// Redéclarée à chaque sondage, envoyée seulement si elle a bougé.
 		if (r.width > 0 && r.height > 0 && change('zone', rect)) {
-			shell.viewport(rect).catch(() => delete vu['zone']);
+			shell.viewport(rect).catch(() => delete seen['zone']);
 		}
 	}
 
@@ -130,47 +130,47 @@
 	 *  visible : un clic dessus ramène l'accueil. (Sans regarder la liste des
 	 *  fenêtres, qui peut avoir 1,5 s de retard après un raccourci ; ramener
 	 *  l'accueil quand il est déjà devant ne fait rien.) */
-	function clicAccueil(e: PointerEvent) {
+	function onHomeClick(e: PointerEvent) {
 		if (!(e.target as Element | null)?.closest?.('.topbar')) return;
 		shell.home().catch(() => {});
 	}
 
 	$effect(() => {
 		if (!active) return;
-		sonder();
-		const sondage = setInterval(sonder, 1500);
-		declarerZone();
-		window.addEventListener('resize', declarerZone);
-		document.addEventListener('pointerdown', clicAccueil, true);
+		poll();
+		const polling = setInterval(poll, 1500);
+		declareZone();
+		window.addEventListener('resize', declareZone);
+		document.addEventListener('pointerdown', onHomeClick, true);
 		return () => {
-			window.removeEventListener('resize', declarerZone);
-			document.removeEventListener('pointerdown', clicAccueil, true);
-			clearInterval(sondage);
+			window.removeEventListener('resize', declareZone);
+			document.removeEventListener('pointerdown', onHomeClick, true);
+			clearInterval(polling);
 			// Au retour, la zone est redéclarée même si elle n'a pas bougé
 			// (une autre page a pu en déclarer une autre entre-temps).
-			delete vu['zone'];
+			delete seen['zone'];
 		};
 	});
 
-	const tacheOuverte = $derived(tasks.find((t) => t.id === ouvert));
+	const openTask = $derived(tasks.find((t) => t.id === open));
 </script>
 
-<div class="bureau">
-	<div class="colonnes" bind:this={zone}>
-		<main class="principal">
-			<div class="contenu">
-				<HubGrid {hubs} attente={attenteParHub} oncreate={creerHub} />
-				{#if erreur || session.erreur}<p class="erreur">{erreur || session.erreur}</p>{/if}
+<div class="desktop">
+	<div class="columns" bind:this={zone}>
+		<main class="main-part">
+			<div class="content">
+				<HubGrid {hubs} pending={waitingByHub} oncreate={createHub} />
+				{#if error || session.error}<p class="error">{error || session.error}</p>{/if}
 			</div>
 		</main>
 		<aside class="lateral">
 			<ThreadBoard
 				{threads}
 				{pending}
-				agentName={nom}
-				hubName={nomHub}
-				onopen={(id) => (ouvert = id)}
-				onresolve={resoudre}
+				agentName={name}
+				hubName={hubLabel}
+				onopen={(id) => (open = id)}
+				onresolve={resolveRequest}
 			/>
 		</aside>
 	</div>
@@ -178,27 +178,27 @@
 	<WindowDock
 		available={compositor}
 		{windows}
-		onfocus={afficher}
-		onclose={fermer}
-		onhome={accueil}
+		onfocus={display}
+		onclose={close}
+		onhome={goHome}
 	/>
 </div>
 
-{#if tacheOuverte}
+{#if openTask}
 	<ThreadDetail
-		task={tacheOuverte}
+		task={openTask}
 		{pending}
-		agentName={nom}
-		onclose={() => (ouvert = null)}
-		onopen={(id) => (ouvert = id)}
-		onchange={rafraichir}
+		agentName={name}
+		onclose={() => (open = null)}
+		onopen={(id) => (open = id)}
+		onchange={refresh}
 	/>
 {/if}
 
 <style>
 	/* L'accueil : la barre système, puis Hubio au centre et les threads dans un
 	   panneau à droite, puis le basculeur. Chaque colonne défile à part. */
-	.bureau {
+	.desktop {
 		display: flex;
 		flex-direction: column;
 		box-sizing: border-box;
@@ -209,18 +209,18 @@
 		background-color: var(--hb-bg);
 		background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
 	}
-	.colonnes {
+	.columns {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(19rem, 24rem);
 		flex: 1;
 		min-height: 0;
 	}
-	.principal,
+	.main-part,
 	.lateral {
 		min-height: 0;
 		overflow-y: auto;
 	}
-	.contenu {
+	.content {
 		display: flex;
 		flex-direction: column;
 		gap: 2.5rem;
@@ -233,16 +233,16 @@
 		background: rgb(255 255 255 / 0.02);
 		border-left: 1px solid var(--hb-line);
 	}
-	.erreur {
+	.error {
 		font-size: var(--hb-text-sm);
 		color: var(--hb-danger);
 	}
 	@media (max-width: 900px) {
-		.colonnes {
+		.columns {
 			display: block;
 			overflow-y: auto;
 		}
-		.principal,
+		.main-part,
 		.lateral {
 			overflow: visible;
 		}

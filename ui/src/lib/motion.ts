@@ -8,14 +8,14 @@
 import { core } from './core.js';
 
 /** Applique le réglage à la page. */
-export function reduireMouvement(reduit: boolean): void {
-	document.documentElement.classList.toggle('hb-reduce-motion', reduit);
+export function reduceMotion(reduced: boolean): void {
+	document.documentElement.classList.toggle('hb-reduce-motion', reduced);
 }
 
 /** Lit le réglage gardé par le cœur (au démarrage de l'interface). */
-export function chargerMouvement(): void {
+export function loadMotion(): void {
 	core.getSettings().then(
-		(s) => reduireMouvement(s.interface?.reduce_motion ?? false),
+		(s) => reduceMotion(s.interface?.reduce_motion ?? false),
 		() => {}
 	);
 }

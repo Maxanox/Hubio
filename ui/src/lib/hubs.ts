@@ -5,7 +5,7 @@
 
 import type { WidgetNode, WidgetSize } from './components/widget/widget.js';
 import { core, CoreError, type PendingRequest, type Task } from './core.js';
-import { replier } from './threads.js';
+import { fold } from './threads.js';
 
 export type MemberKind = 'file' | 'doc' | 'app' | 'view' | 'agent';
 
@@ -66,7 +66,7 @@ export interface Hub {
 	/** Les docs qui portent l'étiquette du hub (pas des membres : la vue
 	 *  Docs du hub les montre ; un doc peut être dans plusieurs hubs). */
 	docs?: { path: string; added_ms: number; added_by: string }[];
-	/** Absente : l'interface propose un gabarit (`gabarit`). */
+	/** Absente : l'interface propose un gabarit (`template`). */
 	blocks?: HubBlock[];
 	agent_written?: boolean;
 	tasks: { id: number; description: string; state: string; agent?: string; parent?: number }[];
@@ -194,9 +194,9 @@ export function memberApp(m: HubMember): string | null {
  *  (même règle que le cœur : la portée, ou dessous en coupant sur `/`). */
 export function fsCovers(capability: string, path: string, action: string): boolean {
 	if (!capability.startsWith('fs:')) return false;
-	const fin = capability.lastIndexOf(':');
-	const scope = capability.slice(3, fin);
-	const act = capability.slice(fin + 1);
+	const end = capability.lastIndexOf(':');
+	const scope = capability.slice(3, end);
+	const act = capability.slice(end + 1);
 	if (act !== '*' && act !== action) return false;
 	if (scope === '*' || scope === path) return true;
 	const base = scope.replace(/\/+$/, '');
@@ -215,8 +215,8 @@ export function hubViewer(
 	// sinon le cadre la montre lui-même.
 	const lit = (a: (typeof apps)[number]) =>
 		(a.rights ?? []).some((r) => r.granted && fsCovers(r.capability, m.target, 'read'));
-	const capables = apps.filter((a) => a.hub?.opens.includes(m.kind) && lit(a));
-	return (capables.find((a) => a.id === 'org.hubio.docs') ?? capables[0])?.id ?? null;
+	const capable = apps.filter((a) => a.hub?.opens.includes(m.kind) && lit(a));
+	return (capable.find((a) => a.id === 'org.hubio.docs') ?? capable[0])?.id ?? null;
 }
 
 export const sameMember = (a?: HubMember, b?: HubMember) =>
@@ -238,35 +238,35 @@ export const isResource = (m: HubMember) => m.kind !== 'agent';
  * un bloc par app qui publie un widget (trois au plus), puis les autres apps
  * et les agents s'il y en a. À garder égal à `overview_template` du cœur.
  */
-export function gabarit(hub: Hub): HubBlock[] {
-	const fichiers = [...tagged(hub), ...hub.members.filter((m) => m.kind === 'file')];
+export function template(hub: Hub): HubBlock[] {
+	const files = [...tagged(hub), ...hub.members.filter((m) => m.kind === 'file')];
 	const apps = hub.members.filter((m) => m.kind === 'app' || m.kind === 'view');
 	const agents = hub.members.filter((m) => m.kind === 'agent');
 	const blocks: HubBlock[] = [];
-	if (fichiers.length > 0 && fichiers.length <= 3) {
-		for (const m of fichiers) {
+	if (files.length > 0 && files.length <= 3) {
+		for (const m of files) {
 			blocks.push({
 				kind: 'member',
 				member: { kind: m.kind, target: m.target },
 				size: m.kind === 'doc' ? 'tall' : 'small'
 			});
 		}
-	} else if (fichiers.length > 3) {
+	} else if (files.length > 3) {
 		blocks.push({ kind: 'resources', size: 'wide' });
 	}
 	blocks.push({ kind: 'threads', size: blocks.length === 0 ? 'wide' : 'small' });
 	// Une app qui publie un widget a son bloc (trois au plus) ; les autres
 	// vont dans le bloc Apps.
-	const avecWidget = apps.filter((m) => m.kind === 'app' && hub.previews?.[m.target]).slice(0, 3);
-	for (const m of avecWidget) blocks.push({ kind: 'member', member: { kind: m.kind, target: m.target }, size: 'small' });
-	if (apps.some((m) => !avecWidget.includes(m))) blocks.push({ kind: 'apps', size: 'small' });
+	const withWidget = apps.filter((m) => m.kind === 'app' && hub.previews?.[m.target]).slice(0, 3);
+	for (const m of withWidget) blocks.push({ kind: 'member', member: { kind: m.kind, target: m.target }, size: 'small' });
+	if (apps.some((m) => !withWidget.includes(m))) blocks.push({ kind: 'apps', size: 'small' });
 	if (agents.length > 0) blocks.push({ kind: 'agents', size: 'small' });
 	return blocks;
 }
 
 /** La vue d'ensemble à dessiner : celle du hub, sinon le gabarit. */
 export const blocksOf = (hub: Hub): HubBlock[] =>
-	hub.blocks && hub.blocks.length > 0 ? hub.blocks : gabarit(hub);
+	hub.blocks && hub.blocks.length > 0 ? hub.blocks : template(hub);
 
 // ---- Les accords, sur place -----------------------------------------------
 
@@ -312,7 +312,7 @@ export function pendingOf(hubId: string, tasks: Task[], pending: PendingRequest[
 	);
 }
 
-const nom = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
+const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
 
 /** Ce que la demande ferait, en quelques mots, vu depuis la ressource. */
 export function proposal(p: PendingRequest): string {
@@ -321,24 +321,24 @@ export function proposal(p: PendingRequest): string {
 	switch (p.tool) {
 		case 'fs_write':
 		case 'fs_save':
-			return `${s('path') ? 'Write ' + nom(s('path')) : 'Write a file'}`;
+			return `${s('path') ? 'Write ' + name(s('path')) : 'Write a file'}`;
 		case 'doc_edit':
-			return s('path') ? `Edit ${nom(s('path'))}` : 'Edit a document';
+			return s('path') ? `Edit ${name(s('path'))}` : 'Edit a document';
 		case 'fs_move':
-			return s('from') ? `Move ${nom(s('from'))}` : 'Move a file';
+			return s('from') ? `Move ${name(s('from'))}` : 'Move a file';
 		case 'fs_mkdir':
-			return s('path') ? `Create the folder ${nom(s('path'))}` : 'Create a folder';
+			return s('path') ? `Create the folder ${name(s('path'))}` : 'Create a folder';
 		case 'fs_trash':
 		case 'fs_delete':
-			return s('path') ? `Move ${nom(s('path'))} to the trash` : 'Move to the trash';
+			return s('path') ? `Move ${name(s('path'))} to the trash` : 'Move to the trash';
 		case 'plan_propose': {
 			const n = Array.isArray(a.steps) ? a.steps.length : 0;
 			return `A plan of ${n} action${n > 1 ? 's' : ''}`;
 		}
 		case 'hub_add':
-			return `Put ${nom(s('target'))} in this hub`;
+			return `Put ${name(s('target'))} in this hub`;
 		case 'hub_remove':
-			return `Remove ${nom(s('target'))} from this hub`;
+			return `Remove ${name(s('target'))} from this hub`;
 		case 'hub_update':
 			return Array.isArray(a.add_blocks)
 				? 'Add to the overview'
@@ -376,30 +376,30 @@ export function proposal(p: PendingRequest): string {
 }
 
 /** Une durée relative courte : « 14:36 », « hier », « 3 déc. ». */
-export function quand(ms: number | undefined, now = new Date()): string {
+export function when(ms: number | undefined, now = new Date()): string {
 	if (!ms) return '';
 	const d = new Date(ms);
-	const jour = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-	const ecart = Math.round((jour(now) - jour(d)) / 86_400_000);
-	if (ecart === 0) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-	if (ecart === 1) return 'yesterday';
+	const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+	const gap = Math.round((day(now) - day(d)) / 86_400_000);
+	if (gap === 0) return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+	if (gap === 1) return 'yesterday';
 	return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
 /** Les lignes d'un doc à montrer dans un bloc : sans la mise en forme Markdown. */
-export function docLines(text: string, max = 14): { titre: boolean; texte: string }[] {
-	const out: { titre: boolean; texte: string }[] = [];
-	for (const brut of text.split('\n')) {
-		const ligne = brut.trim();
-		if (!ligne || /^(-{3,}|\*{3,}|```)/.test(ligne)) continue;
-		const titre = /^#{1,6}\s/.test(ligne);
-		const texte = ligne
+export function docLines(text: string, max = 14): { title: boolean; text: string }[] {
+	const out: { title: boolean; text: string }[] = [];
+	for (const raw of text.split('\n')) {
+		const row = raw.trim();
+		if (!row || /^(-{3,}|\*{3,}|```)/.test(row)) continue;
+		const title = /^#{1,6}\s/.test(row);
+		const text = row
 			.replace(/^#{1,6}\s+/, '')
 			.replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')
 			.replace(/^\d+[.)]\s+/, '')
 			.replace(/\*\*|__|`/g, '')
 			.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
-		if (texte) out.push({ titre, texte });
+		if (text) out.push({ title, text });
 		if (out.length >= max) break;
 	}
 	return out;
@@ -410,12 +410,12 @@ export type NameOf = (id?: string) => string | undefined;
 
 /** Les tâches d'un hub, avec la conversation de Hubio à part. */
 export function splitHubTasks(hubId: string, tasks: Task[], hubio?: string) {
-	const dans = tasks.filter((t) => t.hub === hubId);
-	const conversation = dans
+	const inside = tasks.filter((t) => t.hub === hubId);
+	const conversation = inside
 		.filter((t) => t.agent === hubio && t.parent === undefined)
 		.sort((a, b) => a.id - b.id);
-	const threads = replier(dans).filter((t) => !(t.agent === hubio && t.parent === undefined));
-	return { dans, conversation, threads };
+	const threads = fold(inside).filter((t) => !(t.agent === hubio && t.parent === undefined));
+	return { inside, conversation, threads };
 }
 
 export { core };

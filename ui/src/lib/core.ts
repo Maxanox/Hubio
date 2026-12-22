@@ -3,7 +3,7 @@
 // cœur. Les types suivent wit/hubio.wit (interface « user »).
 
 import type { Labels, StreamPage } from "./agent-events.js";
-import { retenirRaccourcis, type ShortcutSettings } from "./raccourcis.svelte.js";
+import { rememberShortcuts, type ShortcutSettings } from "./shortcuts.svelte.js";
 import type { PreviewCard } from "./hubs.js";
 
 export type TaskState =
@@ -91,7 +91,7 @@ export interface Task {
    *  Home) : pas un thread ni une réponse de la conversation. */
   purpose?: string;
   /** Côté interface seulement (#lib/threads.js) : le dernier tour d'un thread replié, celui qui attend. */
-  tour?: number;
+  turn?: number;
   /** Interface only (#lib/threads.js): the newest event of all its turns. */
   newest?: number;
   /** Le premier chemin non fiable touché. */
@@ -412,7 +412,7 @@ export interface CloudStatus {
 
 /** Réglages de l'interface : le cœur les garde, l'interface les applique. */
 export interface InterfacePreferences {
-  /** Couper les déplacements animés (voir #lib/mouvement.js). */
+  /** Couper les déplacements animés (voir #lib/motion.js). */
   reduce_motion: boolean;
   /** Le moteur des recherches Web lancées par l'utilisateur (Super+T). */
   web_search: "duckduckgo" | "google" | "bing" | "brave" | "ecosia";
@@ -1032,7 +1032,7 @@ export const core = {
   listApps: () => call<AppInfo[]>("list_apps"),
   /** Ce que l'utilisateur regarde dans une app (document, sélection) : voir #lib/contexte-app. */
   appContext: (app: string) =>
-    call<import("./contexte-app.js").ContexteApp>("app_context", { app }),
+    call<import("./app-context.js").AppContext>("app_context", { app }),
   approveApp: (id: string) => call<AppInfo>("approve_app", { id }),
   revokeApp: (id: string) => call<AppInfo>("revoke_app", { id }),
   deleteApp: (id: string) => call<{ deleted: string }>("delete_app", { id }),
@@ -1056,7 +1056,7 @@ export const core = {
   storeRefresh: () => call<StoreCatalog>("store_refresh"),
   storeInstall: (id: string) => call<ComponentView>("store_install", { id }),
   /** Réglages de Hubio : le cœur garde la préférence, hubio-modeld la clé. */
-  getSettings: () => call<Settings>("get_settings").then(retenirRaccourcis),
+  getSettings: () => call<Settings>("get_settings").then(rememberShortcuts),
   setSettings: async (change: {
     models?: ModelPreferences;
     interface?: InterfacePreferences;
@@ -1068,7 +1068,7 @@ export const core = {
     shortcuts?: Record<string, string[]>;
   }) => {
     try {
-      return retenirRaccourcis(await call<Settings>("set_settings", change));
+      return rememberShortcuts(await call<Settings>("set_settings", change));
     } finally {
       // Le pont du shell ne prend que des URL : la clé y passe (dans le
       // processus, jamais sur le réseau ni dans un journal). On efface la
@@ -1079,11 +1079,11 @@ export const core = {
   /** Change une partie des réglages d'interface : le cœur garde la structure
    *  entière, on relit donc le reste avant de l'écrire. */
   setInterface: async (change: Partial<InterfacePreferences>) => {
-    const avant = (await call<Settings>("get_settings")).interface;
+    const before = (await call<Settings>("get_settings")).interface;
     // `auto_scale` vient du shell, pas du cœur : il ne se renvoie pas.
-    const { auto_scale: _auto, ...garde } = { ...avant, ...change };
+    const { auto_scale: _auto, ...kept } = { ...before, ...change };
     return call<Settings>("set_settings", {
-      interface: { ...{ reduce_motion: false, web_search: "duckduckgo" as const, modal: null, scale: null }, ...garde },
+      interface: { ...{ reduce_motion: false, web_search: "duckduckgo" as const, modal: null, scale: null }, ...kept },
     });
   },
   /** Settings › Safety (crates/hubio-core/src/safety.rs) : profil et cases. */

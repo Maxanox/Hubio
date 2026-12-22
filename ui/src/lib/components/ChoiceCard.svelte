@@ -12,48 +12,48 @@
 		onanswered
 	}: { question: Question; title?: string; frozen?: boolean; onanswered?: () => void } = $props();
 
-	const lettres = 'ABCD';
-	let envoi = $state<number | undefined>();
-	let erreur = $state('');
+	const letters = 'ABCD';
+	let sending = $state<number | undefined>();
+	let error = $state('');
 	// Le choix montré : celui du cœur, ou celui qu'on vient d'envoyer.
-	const choisi = $derived(question.choice ?? envoi);
+	const chosen = $derived(question.choice ?? sending);
 
-	async function choisir(i: number) {
-		if (choisi !== undefined || frozen) return;
-		envoi = i;
-		erreur = '';
+	async function choose(i: number) {
+		if (chosen !== undefined || frozen) return;
+		sending = i;
+		error = '';
 		try {
 			await core.answerQuestion(question.request, i);
 			onanswered?.();
 		} catch (e) {
-			envoi = undefined;
-			erreur = e instanceof Error ? e.message : String(e);
+			sending = undefined;
+			error = e instanceof Error ? e.message : String(e);
 		}
 	}
 </script>
 
-<section class={['choix', choisi === undefined && !frozen && 'ouvert']}>
-	{#if title}<p class="fil">{title}</p>{/if}
+<section class={['choice', chosen === undefined && !frozen && 'open']}>
+	{#if title}<p class="feed">{title}</p>{/if}
 	<p class="question">{question.question}</p>
 	<div class="options">
 		{#each question.options as option, i (i)}
-			{#if choisi === undefined}
-				<button class="option" disabled={frozen} onclick={() => choisir(i)}>
-					<span class="lettre">{lettres[i]}</span>
-					<span class="texte">
+			{#if chosen === undefined}
+				<button class="option" disabled={frozen} onclick={() => choose(i)}>
+					<span class="letter">{letters[i]}</span>
+					<span class="text">
 						<span class="label">
 							{option.label}
-							{#if question.recommended === i}<span class="conseil">recommended</span>{/if}
+							{#if question.recommended === i}<span class="advice">recommended</span>{/if}
 						</span>
 						{#if option.detail}<span class="detail">{option.detail}</span>{/if}
 					</span>
 				</button>
-			{:else if choisi === i}
-				<div class="option retenue hb-enter">
-					<span class="lettre coche" aria-hidden="true">
-						<svg viewBox="0 0 12 12" data-n="choix-{question.request}"><path d="M3 6.2 5.2 8.4 9 4.2" /></svg>
+			{:else if chosen === i}
+				<div class="option picked hb-enter">
+					<span class="letter checked" aria-hidden="true">
+						<svg viewBox="0 0 12 12" data-n="choice-{question.request}"><path d="M3 6.2 5.2 8.4 9 4.2" /></svg>
 					</span>
-					<span class="texte">
+					<span class="text">
 						<span class="label">{option.label}</span>
 						{#if option.detail}<span class="detail">{option.detail}</span>{/if}
 					</span>
@@ -61,12 +61,12 @@
 			{/if}
 		{/each}
 	</div>
-	{#if frozen && choisi === undefined}<p class="note">Left unanswered.</p>{/if}
-	{#if erreur}<p class="note erreur">{erreur}</p>{/if}
+	{#if frozen && chosen === undefined}<p class="note">Left unanswered.</p>{/if}
+	{#if error}<p class="note error">{error}</p>{/if}
 </section>
 
 <style>
-	.choix {
+	.choice {
 		align-self: stretch;
 		display: flex;
 		flex-direction: column;
@@ -77,10 +77,10 @@
 		border: 1px solid var(--hb-line);
 	}
 	/* Une question ouverte t'attend : même signe que les accords. */
-	.choix.ouvert {
+	.choice.open {
 		border: 1px dashed var(--hb-warn);
 	}
-	.fil {
+	.feed {
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 		overflow: hidden;
@@ -129,11 +129,11 @@
 		cursor: default;
 		color: var(--hb-text-2);
 	}
-	.option.retenue {
+	.option.picked {
 		padding-left: 0;
 		padding-right: 0;
 	}
-	.lettre {
+	.letter {
 		flex: none;
 		display: grid;
 		place-items: center;
@@ -146,11 +146,11 @@
 		font-weight: 600;
 		color: var(--hb-text-2);
 	}
-	.lettre.coche {
+	.letter.checked {
 		border-radius: 50%;
 		background: var(--hb-accent);
 	}
-	.lettre svg {
+	.letter svg {
 		width: 0.75rem;
 		height: 0.75rem;
 		fill: none;
@@ -159,7 +159,7 @@
 		stroke-linecap: round;
 		stroke-linejoin: round;
 	}
-	.texte {
+	.text {
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
@@ -169,7 +169,7 @@
 		font-weight: 500;
 		line-height: 1.45;
 	}
-	.conseil {
+	.advice {
 		margin-left: 0.375rem;
 		font-size: var(--hb-text-xs);
 		font-weight: 400;
@@ -184,7 +184,7 @@
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.note.erreur {
+	.note.error {
 		color: var(--hb-danger);
 	}
 </style>

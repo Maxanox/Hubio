@@ -27,12 +27,12 @@ sous `hubio://theme/hubio.css`. Règles pour une page ou un composant :
 - le mouvement suit `docs/mouvement.md` : durées et courbe prises dans les
   jetons `--hb-motion-*`, `--hb-move-*` et `--hb-ease-out`, en transitions
   CSS (pas de `transition:` ni d'`animate:` de Svelte, que Servo ne sait pas
-  jouer) ; `.hb-enter` sur le contenu qui arrive, l'action `glisse` pour un
+  jouer) ; `.hb-enter` sur le contenu qui arrive, l'action `glide` pour un
   groupe de boutons dont un est actif ;
 - un lien vers une page se construit avec `resolve('/apps')` de `$app/paths`
   (routeur par fragment, voir `vite.config.ts`) et on navigue avec `goto`,
   jamais `href="/apps"` ni `location.assign`, qui rechargeraient toute
-  l'interface ; un `#ancre` ne sert plus d'ancre (`voirThreads` dans
+  l'interface ; un `#ancre` ne sert plus d'ancre (`showThreads` dans
   `src/lib/navigation.ts` fait défiler à la main).
 
 Deux écarts de Servo sont contournés, voir
@@ -45,7 +45,7 @@ cette liste à l'embarqueur), et un champ vide qui a le focus montre un
 curseur. Rien à faire dans une page : écrire `<select class="hb-input">`.
 Servo 0.8 ne connaît pas `:focus-within` (et ignore toute la règle dont la
 liste de sélecteurs le contient) : pour le cadre d'un champ composé, poser
-une classe au focus (voir `.saisie.focus` dans `HubioChat.svelte`).
+une classe au focus (voir `.search.focus` dans Docs).
 
 Pour ajouter un composant, copier sa source depuis le registre shadcn-svelte
 (`docs/src/lib/registry/ui/<nom>/` sur GitHub ; licence MIT, voir

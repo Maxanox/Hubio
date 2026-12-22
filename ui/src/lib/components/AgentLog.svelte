@@ -3,26 +3,26 @@
 	// lisible : tiré de l'audit chaîné (`thread_activity`). L'audit complet
 	// est dans Settings › Audit log.
 	import type { AuditEntry } from '#lib';
-	import { decrire } from '#lib/journal.js';
+	import { describe } from '#lib/journal.js';
 
 	let {
 		entries,
 		agentName
 	}: { entries: AuditEntry[]; agentName: (id?: string) => string | undefined } = $props();
-	const lignes = $derived(entries.map((e) => decrire(e, agentName)));
+	const rows = $derived(entries.map((e) => describe(e, agentName)));
 </script>
 
 <ol class="journal">
-	{#each lignes as l (l.seq)}
-		<li class={l.ton}>
-			<span class="heure">{l.heure}</span>
+	{#each rows as l (l.seq)}
+		<li class={l.tone}>
+			<span class="time">{l.time}</span>
 			<span class="min-w-0">
-				<span class="texte">{l.texte}</span>
+				<span class="text">{l.text}</span>
 				{#if l.detail}<span class="detail">{l.detail}</span>{/if}
 			</span>
 		</li>
 	{:else}
-		<li class="rien">Nothing yet.</li>
+		<li class="nothing">Nothing yet.</li>
 	{/each}
 </ol>
 
@@ -44,12 +44,12 @@
 		display: flex;
 		gap: 0.625rem;
 	}
-	.heure {
+	.time {
 		flex: none;
 		font-variant-numeric: tabular-nums;
 		color: var(--hb-text-3);
 	}
-	.texte {
+	.text {
 		color: var(--hb-text);
 	}
 	.detail {
@@ -57,16 +57,16 @@
 		color: var(--hb-text-3);
 		overflow-wrap: anywhere;
 	}
-	.ok .texte {
+	.ok .text {
 		color: var(--hb-ok, var(--hb-text));
 	}
-	.attention .texte {
+	.attention .text {
 		color: var(--hb-warn, var(--hb-text));
 	}
-	.danger .texte {
+	.danger .text {
 		color: var(--hb-danger);
 	}
-	.rien {
+	.nothing {
 		color: var(--hb-text-3);
 	}
 </style>

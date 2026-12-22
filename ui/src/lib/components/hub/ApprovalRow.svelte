@@ -26,24 +26,24 @@
 		onopen: (task: number) => void;
 	} = $props();
 
-	const quoi = $derived(proposal(request));
+	const what = $derived(proposal(request));
 	// « Dans ce hub » : refusé par le cœur pour un plan, un rattachement et
 	// une carte posée par une étiquette (contenu non fiable…).
-	const pourLeHub = $derived(
+	const forTheHub = $derived(
 		inHub && !request.label_card && request.tool !== 'plan_propose' && request.tool !== 'hub_attach_task'
 	);
 	// « Always » : une exception pour cet agent et cette action exacte.
-	const toujours = $derived(canAlways(request));
+	const always = $derived(canAlways(request));
 </script>
 
-<div class="accord" role="group" aria-label="Approval needed: {quoi}">
-	<span class="mot">{label}</span>
-	<span class="texte">
-		<span class="quoi" title={request.reason}>{quoi}</span>
-		<span class="qui">
+<div class="approval" role="group" aria-label="Approval needed: {what}">
+	<span class="word">{label}</span>
+	<span class="text">
+		<span class="what" title={request.reason}>{what}</span>
+		<span class="who">
 			{agentName(request.component) ?? request.component}
 			{#if request.labels?.untrusted}
-				<span class="risque">· read untrusted content</span>
+				<span class="risk">· read untrusted content</span>
 			{/if}
 		</span>
 	</span>
@@ -51,14 +51,14 @@
 		<button class="hb-btn primary" onclick={() => onresolve(request.request, 'once')}>
 			<CheckIcon class="size-3.5" color={ink.onLight} strokeWidth={2.25} data-n={n()} /> Allow
 		</button>
-		{#if pourLeHub}
+		{#if forTheHub}
 			<button
 				class="hb-btn"
 				title="Also allow identical requests from this agent, anywhere in this hub"
 				onclick={() => onresolve(request.request, 'for_hub')}>In this hub</button
 			>
 		{/if}
-		{#if toujours}
+		{#if always}
 			<button
 				class="hb-btn"
 				title="Always allow this exact action for this agent. Remove it any time in Settings › Safety › Exceptions"
@@ -71,7 +71,7 @@
 </div>
 
 <style>
-	.accord {
+	.approval {
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
@@ -81,18 +81,18 @@
 		border: 1px dashed var(--hb-warn);
 		background: var(--hb-warn-soft);
 	}
-	.texte {
+	.text {
 		display: flex;
 		flex-direction: column;
 		flex: 1 1 10rem;
 		min-width: 0;
 	}
-	.mot {
+	.word {
 		flex: none;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-warn);
 	}
-	.quoi {
+	.what {
 		font-size: var(--hb-text-sm);
 		font-weight: 500;
 		color: var(--hb-text);
@@ -100,14 +100,14 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.qui {
+	.who {
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-2);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.risque {
+	.risk {
 		color: var(--hb-danger);
 	}
 	.actions {

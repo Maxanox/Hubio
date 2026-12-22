@@ -4,8 +4,8 @@
 	// layout, comme Hubio (Super+K) mais plus grand. Une app WebView ne peut pas
 	// passer sous le modal : elle est cachée le temps qu'il est ouvert, puis
 	// ramenée. Passer de Hubio aux réglages (ou l'inverse) se fait sans la
-	// ramener entre les deux (session.relais, session.appTransmise).
-	import { actionDe, enregistrement } from '#lib/raccourcis.svelte.js';
+	// ramener entre les deux (session.relais, session.handedApp).
+	import { actionOf, saving } from '#lib/shortcuts.svelte.js';
 	import { onMount, tick, untrack } from 'svelte';
 	import { core, shell } from '#lib';
 	import { session } from '#lib/session.svelte.js';
@@ -15,140 +15,140 @@
 	import XIcon from '@lucide/svelte/icons/x';
 
 	/** L'app qui était devant : cachée le temps du modal, ramenée à la fermeture. */
-	let appCachee: number | null = null;
-	let boite: HTMLElement | undefined = $state();
+	let hiddenApp: number | null = null;
+	let box: HTMLElement | undefined = $state();
 	/** Ouvert à l'image d'avant : on n'agit que sur un vrai changement. */
-	let etaitOuvert = false;
+	let wasOpen = false;
 	/** Une ouverture ou une fermeture plus récente rend caduque celle en cours. */
 	let generation = 0;
 	/** Le modal se ferme sans ramener l'app : on part vers une autre page. */
-	let sansRetour = false;
+	let noReturn = false;
 
 	$effect(() => {
-		const ouvre = session.modalReglages !== null;
-		if (ouvre === etaitOuvert) return;
-		etaitOuvert = ouvre;
-		if (ouvre) untrack(ouvert);
-		else untrack(ferme);
+		const opens = session.settingsModal !== null;
+		if (opens === wasOpen) return;
+		wasOpen = opens;
+		if (opens) untrack(open);
+		else untrack(closed);
 	});
 
-	async function ouvert() {
+	async function open() {
 		core.noteUse('tool', 'settings').catch(() => {});
 		const g = ++generation;
-		const encore = () => g === generation && session.modalReglages !== null;
+		const again = () => g === generation && session.settingsModal !== null;
 		try {
 			const w = await shell.windows();
 			// Venu de Hubio (Super+K) : l'app qu'il cachait est à nous maintenant.
-			const transmise = session.appTransmise;
-			session.appTransmise = null;
-			if (transmise !== null && encore()) appCachee = transmise;
-			const devant = w.windows.find((x) => x.focused && !x.home);
-			if (devant && encore()) {
-				appCachee = devant.id;
+			const handedOver = session.handedApp;
+			session.handedApp = null;
+			if (handedOver !== null && again()) hiddenApp = handedOver;
+			const front = w.windows.find((x) => x.focused && !x.home);
+			if (front && again()) {
+				hiddenApp = front.id;
 				await shell.home();
 			}
 			// Les apps qui flottent et la page en visite passeraient devant.
-			if (encore() && (w.visit || w.windows.some((x) => x.floating))) await shell.hideFloating(true);
+			if (again() && (w.visit || w.windows.some((x) => x.floating))) await shell.hideFloating(true);
 		} catch {
 			// Hors du shell (aperçu dans un navigateur) : rien à cacher.
 		}
-		if (!encore()) return;
+		if (!again()) return;
 		await tick();
-		boite?.focus();
+		box?.focus();
 	}
 
-	function ferme() {
+	function closed() {
 		++generation;
-		const id = appCachee;
-		appCachee = null;
-		const retour = !sansRetour;
-		sansRetour = false;
+		const id = hiddenApp;
+		hiddenApp = null;
+		const back = !noReturn;
+		noReturn = false;
 		// Hubio prend la place : l'app reste cachée, il la ramènera.
-		if (session.relais) {
-			session.relais = false;
-			session.appTransmise = id;
+		if (session.relay) {
+			session.relay = false;
+			session.handedApp = id;
 			return;
 		}
 		shell.hideFloating(false).catch(() => {});
-		if (id !== null && retour) shell.focus(id).catch(() => {});
+		if (id !== null && back) shell.focus(id).catch(() => {});
 	}
 
 	/** Une app est passée devant le modal ouvert : on la recache. Vrai si c'était le cas. */
-	async function recacher(): Promise<boolean> {
+	async function hideAgain(): Promise<boolean> {
 		try {
 			const w = await shell.windows();
-			const devant = w.windows.find((x) => x.focused && !x.home);
-			if (!devant || session.modalReglages === null) return false;
-			appCachee = devant.id;
+			const front = w.windows.find((x) => x.focused && !x.home);
+			if (!front || session.settingsModal === null) return false;
+			hiddenApp = front.id;
 			await shell.home();
 			if (w.visit || w.windows.some((x) => x.floating)) await shell.hideFloating(true);
 			await tick();
-			boite?.focus();
+			box?.focus();
 			return true;
 		} catch {
 			return false;
 		}
 	}
 
-	async function basculer() {
-		if (session.modalReglages === null) return session.ouvrirReglages();
+	async function toggle() {
+		if (session.settingsModal === null) return session.openSettings();
 		// Super+S remet le modal devant au lieu de fermer un modal qu'on ne voit pas.
-		if (await recacher()) return;
-		session.fermerReglages();
+		if (await hideAgain()) return;
+		session.closeSettings();
 	}
 
-	function partir() {
-		sansRetour = true;
-		session.fermerReglages();
+	function leave() {
+		noReturn = true;
+		session.closeSettings();
 	}
 
-	function clavierGlobal(e: KeyboardEvent) {
+	function onGlobalKey(e: KeyboardEvent) {
 		// Le raccourci des réglages (Settings › Shortcuts), quand le shell ne
 		// l'a pas pris (hors de Servo).
-		if (!enregistrement.actif && actionDe(e) === 'settings') {
+		if (!saving.active && actionOf(e) === 'settings') {
 			e.preventDefault();
-			basculer();
+			toggle();
 			return;
 		}
-		if (e.key === 'Escape' && session.modalReglages !== null) {
+		if (e.key === 'Escape' && session.settingsModal !== null) {
 			e.preventDefault();
-			session.fermerReglages();
+			session.closeSettings();
 		}
 	}
 
 	onMount(() => {
 		// Le shell appelle ceci à Super+S, même quand une app a le clavier.
 		const w = window as unknown as { __hubioSettings?: () => void };
-		w.__hubioSettings = basculer;
+		w.__hubioSettings = toggle;
 		return () => {
 			delete w.__hubioSettings;
 		};
 	});
 </script>
 
-<svelte:window onkeydown={clavierGlobal} />
+<svelte:window onkeydown={onGlobalKey} />
 
-{#if session.modalReglages}
-	<div class="voile hb-scrim-in" role="presentation" onclick={() => session.fermerReglages()}></div>
-	<div class="reglages hb-rise-in" role="dialog" aria-label="Settings" tabindex="-1" bind:this={boite}>
-		<header class="entete">
+{#if session.settingsModal}
+	<div class="scrim hb-scrim-in" role="presentation" onclick={() => session.closeSettings()}></div>
+	<div class="settings hb-rise-in" role="dialog" aria-label="Settings" tabindex="-1" bind:this={box}>
+		<header class="header">
 			<SettingsIcon class="size-4" color={ink.muted} />
-			<span class="nom">Settings</span>
+			<span class="name">Settings</span>
 			<span class="note">How Hubio works for you.</span>
 			<span class="flex-1"></span>
 			<span class="hb-kbd">Esc</span>
-			<button type="button" class="hb-btn quiet fermer" aria-label="Close settings" title="Close (Esc)" onclick={() => session.fermerReglages()}>
+			<button type="button" class="hb-btn quiet close" aria-label="Close settings" title="Close (Esc)" onclick={() => session.closeSettings()}>
 				<XIcon class="size-4" color={ink.muted} />
 			</button>
 		</header>
-		{#key session.modalReglages.n}
-			<Settings voulue={session.modalReglages.section} cell={session.modalReglages.cell} onleave={partir} />
+		{#key session.settingsModal.n}
+			<Settings wanted={session.settingsModal.section} cell={session.settingsModal.cell} onleave={leave} />
 		{/key}
 	</div>
 {/if}
 
 <style>
-	.voile {
+	.scrim {
 		position: fixed;
 		inset: 0;
 		z-index: 40;
@@ -156,7 +156,7 @@
 	}
 	/* Plus grand que Hubio : presque tout l'écran, centré par les marges (pas
 	   par un transform : l'entrée en anime un). */
-	.reglages {
+	.settings {
 		position: fixed;
 		z-index: 41;
 		top: 2.5rem;
@@ -177,7 +177,7 @@
 		color: var(--hb-text);
 		outline: none;
 	}
-	.entete {
+	.header {
 		display: flex;
 		align-items: center;
 		gap: 0.625rem;
@@ -187,14 +187,14 @@
 		border-bottom: 1px solid var(--hb-line);
 		font-size: var(--hb-text-sm);
 	}
-	.nom {
+	.name {
 		font-weight: 600;
 		letter-spacing: -0.01em;
 	}
 	.note {
 		color: var(--hb-text-2);
 	}
-	.fermer {
+	.close {
 		padding: 0.375rem;
 	}
 </style>

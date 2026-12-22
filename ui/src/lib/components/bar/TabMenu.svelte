@@ -14,9 +14,9 @@
 	import { core, type OsItem } from '#lib';
 	import { breadcrumb, type BreadcrumbHub, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import { session } from '#lib/session.svelte.js';
-	import { touche } from '#lib/raccourcis.svelte.js';
+	import { shortcutKey } from '#lib/shortcuts.svelte.js';
 	import type { HubMember } from '#lib/hubs.js';
-	import { adresseWeb, urlRecherche, MOTEURS, type Moteur } from '#lib/components/modal/recherche.js';
+	import { webAddress, searchUrl, ENGINES, type SearchEngine } from '#lib/components/modal/search.js';
 	import { newTab } from '#lib/components/hub/HubWeb.svelte';
 	import { ink } from '#lib/palette.js';
 	import MenuList, { type MenuRow } from './MenuList.svelte';
@@ -57,7 +57,7 @@
 	let suggested = $state<OsItem[]>([]);
 	/** Added with Alt+Enter while the menu stays open: said in place. */
 	let added = $state<Record<string, boolean>>({});
-	let engine = $state<Moteur>('duckduckgo');
+	let engine = $state<SearchEngine>('duckduckgo');
 	/** An add or a page opening is under way: Enter again does nothing. */
 	let busy = false;
 
@@ -89,7 +89,7 @@
 		core.getSettings().then(
 			(s) => {
 				const m = s.interface?.web_search;
-				if (m && m in MOTEURS) engine = m as Moteur;
+				if (m && m in ENGINES) engine = m as SearchEngine;
 			},
 			() => {}
 		);
@@ -147,7 +147,7 @@
 			acts.set(id, () => go(x.key));
 		});
 
-		const web = t ? adresseWeb(t) : null;
+		const web = t ? webAddress(t) : null;
 		const webRow = (group?: string) => {
 			const id = 'w:' + t;
 			rows.push({
@@ -157,7 +157,7 @@
 				right: 'Web tab',
 				group
 			});
-			acts.set(id, () => openWeb(web ?? urlRecherche(engine, t)));
+			acts.set(id, () => openWeb(web ?? searchUrl(engine, t)));
 		};
 
 		if (!t) {
@@ -262,7 +262,7 @@
 
 	function keydown(e: KeyboardEvent) {
 		// Closing (it shrinks for 180 ms), or Hubio or Settings on top.
-		if (breadcrumb.menu === null || session.modal || session.modalReglages) return;
+		if (breadcrumb.menu === null || session.modal || session.settingsModal) return;
 		// Typed before the field took the keyboard (the shortcut, then at once).
 		if (field && document.activeElement !== field && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
 			e.preventDefault();
@@ -295,7 +295,7 @@
 			<input bind:this={field} bind:value={q} aria-label="Go to or add a tab" autocomplete="off" spellcheck="false" />
 			{#if !q}<span class="placeholder" aria-hidden="true">Go to or add a tab…</span>{/if}
 		</span>
-		<span class="hb-kbd">{touche('add_tab') || 'Ctrl Shift A'}</span>
+		<span class="hb-kbd">{shortcutKey('add_tab') || 'Ctrl Shift A'}</span>
 	</label>
 	<MenuList {rows} {highlighted} onchoose={(r) => choose(r)} onhover={(k) => (highlighted = k)} />
 	{#if error}<p class="error">{error}</p>{/if}

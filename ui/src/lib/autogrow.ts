@@ -1,5 +1,5 @@
 // Un champ de saisie qui grandit avec son texte : une ligne au départ, puis
-// jusqu'à `lignes` lignes, et au-delà il défile verticalement. Sert aux
+// jusqu'à `rows` lignes, et au-delà il défile verticalement. Sert aux
 // champs de conversation (Hubio, threads) : un long message reste lisible au
 // lieu de filer à l'horizontale.
 //
@@ -17,7 +17,7 @@ export interface AutogrowOptions {
 	/** La valeur liée au champ : la changer fait remesurer. */
 	value?: string;
 	/** Lignes au plus avant de défiler (4 par défaut). */
-	lignes?: number;
+	rows?: number;
 }
 
 const COPIES = [
@@ -37,13 +37,13 @@ const COPIES = [
 	'tabSize'
 ] as const;
 
-export const autogrow: Action<HTMLTextAreaElement, AutogrowOptions | undefined> = (champ, options) => {
-	let lignes = options?.lignes ?? 4;
+export const autogrow: Action<HTMLTextAreaElement, AutogrowOptions | undefined> = (field, options) => {
+	let rows = options?.rows ?? 4;
 	let double: HTMLDivElement | undefined;
 
-	function mesurer() {
-		if (!champ.isConnected) return;
-		const style = getComputedStyle(champ);
+	function measure() {
+		if (!field.isConnected) return;
+		const style = getComputedStyle(field);
 		if (!double) {
 			double = document.createElement('div');
 			double.setAttribute('aria-hidden', 'true');
@@ -67,45 +67,45 @@ export const autogrow: Action<HTMLTextAreaElement, AutogrowOptions | undefined> 
 		const pr = parseFloat(style.paddingRight) || 0;
 		const pt = parseFloat(style.paddingTop) || 0;
 		const pb = parseFloat(style.paddingBottom) || 0;
-		const bord = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+		const edge = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
 		// La largeur du texte : celle du champ moins ses bords et marges internes.
-		const large = champ.clientWidth - pl - pr;
+		const large = field.clientWidth - pl - pr;
 		if (large <= 0) return;
 		double.style.width = large + 'px';
 		// Une ligne vide finale compte (Shift+Entrée en fin de texte).
-		double.textContent = champ.value + '​';
-		const ligne = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 16) * 1.5;
-		const texte = Math.max(ligne, double.offsetHeight);
-		const max = ligne * lignes;
-		const haut = Math.min(texte, max);
-		const total = haut + pt + pb + (style.boxSizing === 'border-box' ? bord : 0);
-		const net = style.boxSizing === 'border-box' ? total : haut;
-		champ.style.height = net + 'px';
-		champ.style.overflowY = texte > max + 1 ? 'auto' : 'hidden';
+		double.textContent = field.value + '​';
+		const row = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 16) * 1.5;
+		const text = Math.max(row, double.offsetHeight);
+		const max = row * rows;
+		const top = Math.min(text, max);
+		const total = top + pt + pb + (style.boxSizing === 'border-box' ? edge : 0);
+		const net = style.boxSizing === 'border-box' ? total : top;
+		field.style.height = net + 'px';
+		field.style.overflowY = text > max + 1 ? 'auto' : 'hidden';
 		// Au-delà du maximum, garder le curseur en vue quand il est en fin de texte.
-		if (texte > max + 1 && champ.selectionEnd === champ.value.length) champ.scrollTop = champ.scrollHeight;
+		if (text > max + 1 && field.selectionEnd === field.value.length) field.scrollTop = field.scrollHeight;
 	}
 
-	const surSaisie = () => mesurer();
-	champ.addEventListener('input', surSaisie);
+	const onInput = () => measure();
+	field.addEventListener('input', onInput);
 	// La largeur change avec la fenêtre (et avec la carte du thread qu'on tire).
-	const obs = typeof ResizeObserver === 'function' ? new ResizeObserver(() => mesurer()) : undefined;
-	obs?.observe(champ);
-	if (!obs) window.addEventListener('resize', surSaisie);
+	const obs = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : undefined;
+	obs?.observe(field);
+	if (!obs) window.addEventListener('resize', onInput);
 	// Les polices arrivent parfois après le premier rendu.
-	document.fonts?.ready.then(() => mesurer());
-	queueMicrotask(mesurer);
+	document.fonts?.ready.then(() => measure());
+	queueMicrotask(measure);
 
 	return {
 		update(next) {
-			lignes = next?.lignes ?? 4;
+			rows = next?.rows ?? 4;
 			// Après que Svelte a posé la nouvelle valeur dans le champ.
-			queueMicrotask(mesurer);
+			queueMicrotask(measure);
 		},
 		destroy() {
-			champ.removeEventListener('input', surSaisie);
+			field.removeEventListener('input', onInput);
 			obs?.disconnect();
-			if (!obs) window.removeEventListener('resize', surSaisie);
+			if (!obs) window.removeEventListener('resize', onInput);
 			double?.remove();
 		}
 	};

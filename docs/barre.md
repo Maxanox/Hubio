@@ -10,7 +10,7 @@ La barre système (40 px, `ui/src/lib/components/home/TopBar.svelte`) est
 posée par le layout sur **toutes** les pages : les lieux (Home, Hubs, Apps,
 Games, Store), une app ouverte seule, la page d'un hub, Components, Agents.
 Les pages qui ne sont ni un lieu ni une app seule s'ouvrent dessous
-(`.sous-barre` dans `+layout.svelte`). La page d'un hub n'a plus sa propre
+(`.under-bar` dans `+layout.svelte`). La page d'un hub n'a plus sa propre
 barre ni sa bande d'onglets.
 
 De gauche à droite : le logo de Hubio, le fil d'Ariane ; Pulse au centre ;
@@ -116,7 +116,7 @@ Règles « OS vivant » (`docs/mouvement.md`) :
 
 Un menu est dessiné par l'accueil : une app ouverte dans la zone du hub est
 cachée le temps du menu, et revient s'il se ferme sans qu'on parte ailleurs
-(`fil.ouvrir` / `fil.fermer`). La page du hub ne croit pas pour autant qu'on a
+(`breadcrumb.open` / `breadcrumb.close`). La page du hub ne croit pas pour autant qu'on a
 quitté son app (`session.modalRecent` tient compte des menus).
 
 ## Suite

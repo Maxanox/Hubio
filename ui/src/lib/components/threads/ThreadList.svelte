@@ -5,8 +5,8 @@
 	// Done folds with its chevron, and shows its latest few.
 	import type { PendingRequest, Resolution, Task } from '#lib';
 	import { onMount } from 'svelte';
-	import { vivante } from '#lib/vivante.js';
-	import { n } from '#lib/svg-numero.js';
+	import { liveList } from '#lib/live-list.js';
+	import { n } from '#lib/svg-number.js';
 	import { ink } from '#lib/palette.js';
 	import { groupByState, withKinds } from '#lib/thread-list.js';
 	import ThreadRow from './ThreadRow.svelte';
@@ -57,7 +57,7 @@
 	const chevron = n();
 </script>
 
-<div class="list" use:vivante>
+<div class="list" use:liveList>
 	{#if hereItems.length > 0}
 		<p class="group here">Here · {hereName ?? hubName(here)}</p>
 		<div class="here-box">

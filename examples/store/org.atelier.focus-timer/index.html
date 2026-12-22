@@ -8,16 +8,16 @@
   body { display: flex; align-items: center; justify-content: center; }
   main { text-align: center; }
   /* Lisible en grand comme dans sa petite fenêtre flottante. */
-  .temps { font-size: min(6rem, 26vmin); font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-  .etat { color: var(--hb-text-2); margin-bottom: min(2rem, 4vmin); }
-  .boutons { margin-top: min(1rem, 3vmin); }
-  .boutons { display: flex; gap: 0.5rem; justify-content: center; }
+  .time { font-size: min(6rem, 26vmin); font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .phase { color: var(--hb-text-2); margin-bottom: min(2rem, 4vmin); }
+  .buttons { margin-top: min(1rem, 3vmin); }
+  .buttons { display: flex; gap: 0.5rem; justify-content: center; }
 </style>
 <body class="hb-app">
 <main>
-  <div class="etat" id="etat">Focus</div>
-  <div class="temps" id="temps">25:00</div>
-  <div class="boutons">
+  <div class="phase" id="phase">Focus</div>
+  <div class="time" id="time">25:00</div>
+  <div class="buttons">
     <button class="hb-btn primary" id="go">Start</button>
     <button class="hb-btn quiet" id="reset">Reset</button>
   </div>
@@ -28,69 +28,69 @@
   // fin ; l'app ne le redonne qu'à un changement (départ, pause, fin).
   import { pulse } from 'hubio://sdk/hubio.js';
 
-  const FOCUS = 25 * 60, PAUSE = 5 * 60;
-  // `fin` : l'heure de fin quand le minuteur tourne. Le temps qui reste se
+  const FOCUS = 25 * 60, BREAK = 5 * 60;
+  // `endsAt` : l'heure de fin quand le minuteur tourne. Le temps qui reste se
   // lit sur l'horloge (comme dans Pulse), pas en comptant les tics : une
   // fenêtre en arrière-plan en reçoit moins.
-  let reste = FOCUS, pause = false, minuteur = null, fin = 0, entame = false;
+  let remaining = FOCUS, onBreak = false, timer = null, endsAt = 0, started = false;
   const $ = (id) => document.getElementById(id);
-  const nom = () => (pause ? 'Break' : 'Focus');
+  const phaseName = () => (onBreak ? 'Break' : 'Focus');
   const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
   // Sans le droit (pas encore accordé), l'app marche sans Pulse.
-  const sansErreur = (p) => p.catch(() => {});
-  function montrer() {
-    if (minuteur) {
-      sansErreur(pulse.set({ title: nom(), ends_at: fin, controls: ['pause', 'stop'] }));
-    } else if (entame) {
-      sansErreur(pulse.set({ title: nom(), value: `Paused · ${mmss(reste)}`, controls: ['play', 'stop'] }));
+  const ignoreError = (promise) => promise.catch(() => {});
+  function updatePulse() {
+    if (timer) {
+      ignoreError(pulse.set({ title: phaseName(), ends_at: endsAt, controls: ['pause', 'stop'] }));
+    } else if (started) {
+      ignoreError(pulse.set({ title: phaseName(), value: `Paused · ${mmss(remaining)}`, controls: ['play', 'stop'] }));
     } else {
-      sansErreur(pulse.clear());
+      ignoreError(pulse.clear());
     }
   }
 
-  function afficher() {
-    $('temps').textContent = mmss(reste);
-    $('etat').textContent = nom();
-    $('go').textContent = minuteur ? 'Pause' : 'Start';
+  function render() {
+    $('time').textContent = mmss(remaining);
+    $('phase').textContent = phaseName();
+    $('go').textContent = timer ? 'Pause' : 'Start';
   }
-  function tic() {
-    reste = Math.max(0, Math.round((fin - Date.now()) / 1000));
-    if (reste <= 0) {
-      sansErreur(pulse.done({ title: pause ? 'Break is over' : 'Focus is over' }));
-      pause = !pause;
-      reste = pause ? PAUSE : FOCUS;
-      fin = Date.now() + reste * 1000;
-      afficher();
-      montrer();
+  function tick() {
+    remaining = Math.max(0, Math.round((endsAt - Date.now()) / 1000));
+    if (remaining <= 0) {
+      ignoreError(pulse.done({ title: onBreak ? 'Break is over' : 'Focus is over' }));
+      onBreak = !onBreak;
+      remaining = onBreak ? BREAK : FOCUS;
+      endsAt = Date.now() + remaining * 1000;
+      render();
+      updatePulse();
       return;
     }
-    afficher();
+    render();
   }
-  function basculer() {
-    if (minuteur) {
-      clearInterval(minuteur); minuteur = null;
-      reste = Math.max(0, Math.round((fin - Date.now()) / 1000));
+  function toggle() {
+    if (timer) {
+      clearInterval(timer); timer = null;
+      remaining = Math.max(0, Math.round((endsAt - Date.now()) / 1000));
     } else {
-      fin = Date.now() + reste * 1000;
-      entame = true;
-      minuteur = setInterval(tic, 500);
+      endsAt = Date.now() + remaining * 1000;
+      started = true;
+      timer = setInterval(tick, 500);
     }
-    afficher();
-    montrer();
+    render();
+    updatePulse();
   }
-  function arreter() {
-    clearInterval(minuteur); minuteur = null; pause = false; reste = FOCUS; entame = false;
-    afficher();
-    montrer();
+  function reset() {
+    clearInterval(timer); timer = null; onBreak = false; remaining = FOCUS; started = false;
+    render();
+    updatePulse();
   }
-  $('go').onclick = basculer;
-  $('reset').onclick = arreter;
+  $('go').onclick = toggle;
+  $('reset').onclick = reset;
   // Les boutons de Pulse.
   pulse.onControl((c) => {
-    if (c === 'stop') arreter();
-    else if ((c === 'pause' && minuteur) || (c === 'play' && !minuteur)) basculer();
+    if (c === 'stop') reset();
+    else if ((c === 'pause' && timer) || (c === 'play' && !timer)) toggle();
   });
-  afficher();
+  render();
 </script>
 </body>

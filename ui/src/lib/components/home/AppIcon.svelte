@@ -18,7 +18,7 @@
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import SheetIcon from '@lucide/svelte/icons/sheet';
 
-	const connues = {
+	const known = {
 		'org.hubio.hello': HandIcon,
 		'org.hubio.docs': FileTextIcon,
 		'org.hubio.tables': SheetIcon,
@@ -31,9 +31,9 @@
 		'hubio:confier': WandSparklesIcon
 	} as Record<string, typeof AppWindowIcon>;
 
-	let numero = 0;
+	let number = 0;
 
-	function teinte(id: string): readonly [number, number, number] {
+	function hue(id: string): readonly [number, number, number] {
 		let h = 0;
 		for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
 		return tints[h % tints.length];
@@ -45,8 +45,8 @@
 
 	let { id, kind, size = 'lg' }: { id: string; kind: string; size?: 'xl' | 'lg' | 'sm' | 'xs' } = $props();
 	// Une app générée par le créateur d'apps (`user.…`) : une icône de tableau.
-	const Icone = $derived(
-		connues[id] ??
+	const Icon = $derived(
+		known[id] ??
 			(kind === 'agent'
 				? BotIcon
 				: kind === 'service'
@@ -58,21 +58,21 @@
 	// La teinte est lue une fois : une couleur réactive fait disparaître, sous
 	// Servo, les autres exemplaires de la même icône. Un identifiant ne change
 	// pas pendant la vie de l'icône (listes à clé).
-	const rgb = untrack(() => teinte(id).join(', '));
+	const rgb = untrack(() => hue(id).join(', '));
 	// Chaque exemplaire porte un numéro : sous Servo, de deux SVG au contenu
 	// identique, un seul s'affiche.
-	const n = ++numero;
+	const n = ++number;
 	// Une taille = une classe : sous Servo, retailler le SVG par une règle CSS
 	// du parent fait disparaître les autres exemplaires de la même icône.
-	const taille = { xl: 'size-8', lg: 'size-6', sm: 'size-4', xs: 'size-3' } as const;
+	const sizeClass = { xl: 'size-8', lg: 'size-6', sm: 'size-4', xs: 'size-3' } as const;
 </script>
 
-<span class={['icone', size]} style:background="rgba({rgb}, 0.14)" style:border-color="rgba({rgb}, 0.2)">
-	<Icone class={taille[size]} color="rgb({rgb})" strokeWidth={1.75} data-n={n} />
+<span class={['icon', size]} style:background="rgba({rgb}, 0.14)" style:border-color="rgba({rgb}, 0.2)">
+	<Icon class={sizeClass[size]} color="rgb({rgb})" strokeWidth={1.75} data-n={n} />
 </span>
 
 <style>
-	.icone {
+	.icon {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;

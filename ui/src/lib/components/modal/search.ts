@@ -1,0 +1,457 @@
+// Ce que Hubio propose quand on l'ouvre (Super+K) : sans rien taper, ce qui
+// touche la page à l'écran, puis de quoi reprendre, des hubs et des apps ;
+// en tapant, ce qui correspond, la page à l'écran d'abord. Pur : le modal
+// fournit les données et sait ouvrir chaque chose.
+
+import type { AppInfo, OsItem, RecentUse, SearchHit, Task } from '#lib';
+import type { HubMember, HubSummary } from '#lib/hubs.js';
+import type { Here } from '#lib/here.js';
+import { stripTags } from '#lib/objects.js';
+
+export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'doc' | 'file' | 'thread' | 'agent' | 'web';
+
+export interface Result {
+	key: string;
+	kind: Kind;
+	title: string;
+	sub?: string;
+	/** Ce que fait Entrée, à droite (« Open hub », « App »). */
+	what: string;
+	/** Pour l'icône : l'identifiant de l'app, du hub ou de l'agent. */
+	id?: string;
+	/** Une étiquette en accent (« you are here »). */
+	here?: boolean;
+	/** Un accord attend dans ce hub. */
+	pending?: number;
+	/** What it is as a hub member: the line can be dragged into a hub
+	 *  (#lib/drag.svelte.ts). */
+	member?: HubMember;
+}
+
+export interface ResultGroup {
+	title: string;
+	/** Le groupe de la page à l'écran : surligné. */
+	here?: boolean;
+	results: Result[];
+}
+
+export interface SearchData {
+	query: string;
+	here: Here | null;
+	hubs: HubSummary[];
+	/** Ce que le catalogue du cœur trouve dans tout l'OS (docs, fichiers, agents). */
+	things?: OsItem[];
+	apps: AppInfo[];
+	recent: RecentUse[];
+	threads: Task[];
+	/** Ce que l'index du cœur trouve dans le texte des conversations. */
+	found?: SearchHit[];
+	/** Il y a une conversation avec Hubio à reprendre : sa dernière demande. */
+	last?: string;
+	/** Accords en attente par hub. */
+	waits: Record<string, number>;
+	agent: (id?: string) => string | undefined;
+	/** Le moteur de « Search the Web » (Settings › Interface). */
+	engine?: SearchEngine;
+}
+
+/** Les moteurs de recherche Web proposés (Settings › Interface) : la page
+ *  de leurs résultats s'ouvre en visite. Les clés sont celles du cœur
+ *  (`interface.web_search`). */
+export const ENGINES = {
+	duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
+	google: { name: 'Google', url: 'https://www.google.com/search?q=' },
+	bing: { name: 'Bing', url: 'https://www.bing.com/search?q=' },
+	brave: { name: 'Brave Search', url: 'https://search.brave.com/search?q=' },
+	ecosia: { name: 'Ecosia', url: 'https://www.ecosia.org/search?q=' }
+} as const;
+export type SearchEngine = keyof typeof ENGINES;
+
+/** L'adresse de la page des résultats pour une recherche. */
+export function searchUrl(engine: SearchEngine, query: string): string {
+	return (ENGINES[engine] ?? ENGINES.duckduckgo).url + encodeURIComponent(query.trim());
+}
+
+/** Chercher sur le Web : la page des résultats, ouverte en visite. */
+function searchResult(engine: SearchEngine, query: string): Result {
+	const q = query.trim();
+	return {
+		key: 'search:' + searchUrl(engine, q),
+		kind: 'web',
+		title: q,
+		sub: 'Search with ' + (ENGINES[engine] ?? ENGINES.duckduckgo).name,
+		what: 'Search'
+	};
+}
+
+/** Les pages du système, cherchables comme des apps. */
+export const PAGES = [
+	{ id: 'settings', title: 'Settings', route: '/settings' },
+	{ id: 'agents', title: 'Agents', route: '/agents/manage' },
+	{ id: 'components', title: 'Components', route: '/components' }
+] as const;
+
+export const stripAccents = (s: string) =>
+	s
+		.normalize('NFD')
+		.replace(/[̀-ͯ]/g, '')
+		.toLowerCase();
+
+/** Le texte coupé autour de ce qui correspond, pour le surligner. */
+export function splitObjects(text: string, query: string): [string, string, string] {
+	const q = stripAccents(query.trim());
+	if (!q) return [text, '', ''];
+	const i = stripAccents(text).indexOf(q);
+	if (i < 0) return [text, '', ''];
+	return [text.slice(0, i), text.slice(i, i + q.length), text.slice(i + q.length)];
+}
+
+/** L'adresse https que l'utilisateur a tapée, s'il en a tapé une : une
+ *  adresse entière (`https://…`, ou `http://…` qu'on ouvre en https) ou un
+ *  nom de site (`google.com`, `www.lisboacard.org/prices`). Un mot seul,
+ *  une phrase, une adresse IP ou un nom de fichier courant n'en sont pas. */
+export function webAddress(query: string): string | null {
+	const t = query.trim();
+	if (!t || /\s/.test(t)) return null;
+	const without = t.replace(/^https?:\/\//i, '');
+	const explicit = without.length !== t.length;
+	const host = without.split(/[/?#]/)[0].toLowerCase();
+	if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)) return null;
+	const end = host.slice(host.lastIndexOf('.') + 1);
+	if (!/^[a-z][a-z0-9-]+$/.test(end)) return null;
+	// « docs.md », « photo.jpg » : un fichier, sauf adresse écrite en entier.
+	if (!explicit && /^(md|txt|pdf|jpg|jpeg|png|gif|zip|mp3|mp4|doc|docx|csv|json|toml|html|js|ts|rs|py)$/.test(end))
+		return null;
+	try {
+		const u = new URL('https://' + without);
+		return u.username || u.password || u.port ? null : u.href;
+	} catch {
+		return null;
+	}
+}
+
+const nameOf = (target: string) => target.split('/').filter(Boolean).pop() ?? target;
+const MAX = 4;
+
+function threadState(t: Task): string {
+	if (t.state === 'suspended') return t.suspended === 'paused' ? 'paused' : 'waiting for you';
+	if (t.state === 'running') return 'working';
+	if (t.state === 'done') return 'done';
+	return t.state;
+}
+
+/**
+ * L'extrait d'une conversation tel qu'on le lit : les pastilles (`<Hub …>`)
+ * remplacées par leur nom, une balise coupée par l'extrait retirée.
+ */
+export function readableExcerpt(snippet: string): string {
+	return stripTags(snippet)
+		.replace(/<\/?[A-Za-z][^>]*$/, '')
+		.replace(/^[^<]*?\/?>/, (m) => (/[="]/.test(m) ? '' : m))
+		.replace(/<\/?[A-Z][A-Za-z]*(\s[^>]*)?\/?>/g, '')
+		.trim();
+}
+
+export function groupResults(d: SearchData): ResultGroup[] {
+	const q = stripAccents(d.query.trim());
+	const matches = (s: string) => !q || stripAccents(s).includes(q);
+	const groups: ResultGroup[] = [];
+	const add = (title: string, results: Result[], here = false) => {
+		if (results.length) groups.push({ title, results: results.slice(0, MAX), here });
+	};
+	const hubHere = d.here?.hub;
+	const hubLabel = (id?: string) => d.hubs.find((h) => h.id === id)?.name;
+
+	const hubResult = (h: HubSummary): Result => ({
+		key: 'hub:' + h.id,
+		kind: 'hub',
+		title: h.name,
+		sub: h.live_tasks > 0 ? `${h.live_tasks} working` : h.description || undefined,
+		what: h.id === hubHere ? 'You are here' : 'Open hub',
+		id: h.id,
+		here: h.id === hubHere,
+		pending: d.waits[h.id]
+	});
+	const appResult = (a: AppInfo): Result => ({
+		key: 'app:' + a.id,
+		kind: 'app',
+		title: a.name,
+		sub: a.approved ? undefined : 'rights to approve',
+		what: a.web ? 'Web app' : 'App',
+		id: a.id,
+		member: { kind: 'app', target: a.id }
+	});
+
+	// Ce que la page contient (les docs et fichiers du hub ouvert).
+	const here = (d.here?.things ?? [])
+		.filter((c) => matches(c.name))
+		.map(
+			(c): Result => ({
+				key: 'here:' + c.key,
+				kind: c.objectKind === 'doc' ? 'doc' : c.objectKind === 'file' ? 'file' : 'app',
+				title: c.name,
+				sub: c.objectKind,
+				what: 'Open here',
+				id: c.key
+			})
+		);
+
+	if (!q) {
+		if (d.here) add(`Here · ${d.here.name}`, here, true);
+		const continueList: Result[] = [];
+		if (d.last) {
+			continueList.push({
+				key: 'conversation',
+				kind: 'conversation',
+				title: 'Conversation with Hubio',
+				sub: `“${readableExcerpt(d.last)}”`,
+				what: 'Continue'
+			});
+		}
+		for (const u of d.recent) {
+			if (u.kind === 'hub' && u.id !== hubHere) {
+				const h = d.hubs.find((x) => x.id === u.id);
+				if (h) continueList.push(hubResult(h));
+			} else if (u.kind === 'app') {
+				const a = d.apps.find((x) => x.id === u.id);
+				if (a) continueList.push(appResult(a));
+			}
+			if (continueList.length >= 3) break;
+		}
+		add('Continue', continueList);
+		const seen = new Set(continueList.map((r) => r.key));
+		add(
+			'Hubs',
+			[...d.hubs]
+				.sort((a, b) => b.updated_ms - a.updated_ms)
+				.map(hubResult)
+				.filter((r) => !seen.has(r.key))
+				.slice(0, 3)
+		);
+		add(
+			'Apps',
+			d.apps
+				.filter((a) => a.approved)
+				.map(appResult)
+				.filter((r) => !seen.has(r.key))
+				.slice(0, 3)
+		);
+		return groups;
+	}
+
+	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
+	const toSite = typedSite(d.query, d.apps, appResult);
+	if (toSite) add('On the Web', toSite);
+	// Le nom exact d'une app (« Docs ») : les apps passent devant, Entrée
+	// l'ouvre (et non un fichier qui porte le même mot).
+	const foundApps = d.apps.filter((a) => matches(a.name)).map(appResult);
+	const frontApps = d.apps.some((a) => stripAccents(a.name) === q);
+	const seenOnTheWeb = new Set(groups.flatMap((g) => g.results.map((r) => r.key)));
+	if (frontApps) add('Apps', foundApps.filter((r) => !seenOnTheWeb.has(r.key)));
+	if (d.here) add(`Here · ${d.here.name}`, here, true);
+	// Les hubs : ceux dont le nom contient la recherche, et ceux que le
+	// catalogue du cœur trouve par un nom approchant (« math course » →
+	// « Maths courses »), dans son ordre.
+	const byCatalog = (d.things ?? []).filter((c) => c.kind === 'hub').map((c) => c.ref.slice('hub:'.length));
+	const rank = (id: string) => {
+		const i = byCatalog.indexOf(id);
+		return i < 0 ? byCatalog.length : i;
+	};
+	add(
+		'Hubs',
+		d.hubs
+			.filter((h) => matches(h.name) || matches(h.description) || byCatalog.includes(h.id))
+			// Le hub où l'on est passe devant.
+			.sort((a, b) => Number(b.id === hubHere) - Number(a.id === hubHere) || rank(a.id) - rank(b.id))
+			.map(hubResult)
+	);
+	// Les docs et fichiers de tout l'OS, trouvés par le catalogue du cœur :
+	// dans leur hub s'ils en ont un, sinon dans Docs.
+	const inner: Result[] = [];
+	for (const c of d.things ?? []) {
+		if (c.kind !== 'doc' && c.kind !== 'file') continue;
+		const path = c.ref.slice(c.kind.length + 1);
+		// Ce que le hub à l'écran contient est déjà sous « Here ».
+		if (hubHere && c.hubs?.some((h) => h.id === hubHere)) continue;
+		const h = c.hubs?.[0];
+		// Trouvé par son contenu : l'extrait dit pourquoi.
+		const excerpt = c.snippet ? ` · “${c.snippet}”` : '';
+		if (h) {
+			inner.push({
+				// Un doc du hub s'ouvre seule, dans son onglet (Docs, sur elle).
+				key: `in:${h.id}:${c.kind}:${path}`,
+				kind: c.kind,
+				title: c.title,
+				sub: `${c.kind} · ${h.name}${excerpt}`,
+				what: 'Open in hub',
+				id: h.id,
+				member: { kind: c.kind, target: path }
+			});
+		} else if (c.kind === 'doc') {
+			inner.push({
+				key: 'doc:' + path,
+				kind: 'doc',
+				title: c.title,
+				sub: 'doc' + excerpt,
+				what: 'Open in Docs',
+				id: 'org.hubio.docs',
+				member: { kind: 'doc', target: path }
+			});
+		} else {
+			// Un fichier hors de tout hub : Hubio sait le lire.
+			inner.push({
+				// Un nom qui n'est pas de l'utilisateur n'entre pas dans sa
+				// demande : Hubio reçoit la référence.
+				key: 'ask-file:' + (c.labels.untrusted ? `<Item id="${c.id}"/>` : path),
+				kind: 'file',
+				title: c.title,
+				sub: path.slice(0, path.lastIndexOf('/')) + excerpt,
+				what: 'Ask Hubio',
+				member: { kind: 'file', target: path }
+			});
+		}
+	}
+	add('Docs and files', inner);
+	if (!frontApps) add('Apps', foundApps.filter((r) => !seenOnTheWeb.has(r.key)));
+	// Ce que les apps ont donné à chercher : l'app s'ouvre.
+	add(
+		'In apps',
+		(d.things ?? [])
+			.filter((c) => c.kind === 'item')
+			.map((c) => ({
+				key: 'app-item:' + c.ref.slice(5),
+				kind: 'app' as const,
+				title: c.title,
+				sub: d.apps.find((a) => a.id === c.scope)?.name ?? c.scope,
+				what: 'Open app',
+				id: c.scope
+			}))
+	);
+	add(
+		'Agents',
+		(d.things ?? [])
+			.filter((c) => c.kind === 'agent')
+			.map((c) => ({
+				key: 'agent:' + c.ref.slice(6),
+				kind: 'agent' as const,
+				title: c.title,
+				sub: c.origin === 'system' ? undefined : c.origin === 'user' ? 'yours' : 'installed',
+				what: 'Agent',
+				id: c.ref.slice(6),
+				member: { kind: 'agent' as const, target: c.ref.slice(6) }
+			}))
+	);
+	add(
+		'Pages',
+		PAGES.filter((p) => matches(p.title)).map((p) => ({
+			key: 'page:' + p.id,
+			kind: 'page' as const,
+			title: p.title,
+			what: 'Page',
+			id: p.id
+		}))
+	);
+	add(
+		'Threads',
+		d.threads
+			.filter((t) => t.follows === undefined && matches(t.description))
+			.sort((a, b) => Number(b.hub === hubHere && !!hubHere) - Number(a.hub === hubHere && !!hubHere) || b.id - a.id)
+			.map((t) => ({
+				key: 'thread:' + t.id,
+				kind: 'thread' as const,
+				title: t.description,
+				sub: [d.agent(t.agent), threadState(t), hubLabel(t.hub)].filter(Boolean).join(' · '),
+				what: 'Thread',
+				id: t.agent
+			}))
+	);
+	// Dans le texte des conversations (demandes et réponses) : ce qui n'est
+	// pas déjà sorti par son titre.
+	const alreadyThere = new Set(groups.flatMap((g) => g.results.map((r) => r.key)));
+	add(
+		'In conversations',
+		(d.found ?? [])
+			.map(
+				(t): Result =>
+					t.thread === null
+						? {
+								key: 'found:hubio',
+								kind: 'conversation',
+								title: 'Conversation with Hubio',
+								sub: `${t.from === 'user' ? 'You' : 'Hubio'}: “${readableExcerpt(t.snippet)}”`,
+								what: 'Continue'
+							}
+						: {
+								key: 'thread:' + t.thread,
+								kind: 'thread',
+								title: t.about ?? 'Thread',
+								sub: `${t.from === 'user' ? 'You' : t.from === 'hubio' ? 'Hubio' : (t.agent_name ?? 'Agent')}: “${readableExcerpt(t.snippet)}”`,
+								what: 'Thread',
+								id: t.agent ?? undefined
+							}
+			)
+			.filter((r) => !alreadyThere.has(r.key))
+	);
+	// En dernier, chercher sur le Web ce qu'on a tapé (sans prendre la place
+	// d'une adresse, déjà proposée en tête).
+	if (!toSite && d.engine) add('On the Web', [searchResult(d.engine, d.query)]);
+	return groups;
+}
+
+/** Une adresse tapée : la visite du site, et les apps Web installées de ce
+ *  site (« youtube.com » ouvre l'app YouTube d'abord). Null sans adresse. */
+function typedSite(query: string, apps: AppInfo[], appResult: (a: AppInfo) => Result): Result[] | null {
+	const address = webAddress(query);
+	if (!address) return null;
+	const host = (u: string) => {
+		try {
+			return new URL(u.includes('://') ? u : 'https://' + u).hostname.replace(/^www\./, '');
+		} catch {
+			return '';
+		}
+	};
+	const site = host(address);
+	const siteResult = (h: string) => !!site && (h === site || h.endsWith('.' + site));
+	const itsApps = apps.filter((a) => a.web && siteResult(host(a.web))).map(appResult);
+	const visit: Result = {
+		key: 'visit:' + address,
+		kind: 'web',
+		title: 'Visit ' + new URL(address).hostname,
+		sub: address.length > 60 ? address.slice(0, 60) + '…' : address,
+		what: 'Visit'
+	};
+	// Une page précise du site (une vidéo) : la visite d'abord.
+	const root = new URL(address).pathname === '/' && !new URL(address).search;
+	return root ? [...itsApps, visit] : [visit, ...itsApps];
+}
+
+/**
+ * Super+T, chercher sur le Web : une adresse tapée s'ouvre en visite (ou dans
+ * l'app Web du site) ; le reste se cherche avec le moteur choisi, la page des
+ * résultats en visite par-dessus. Les apps Web dont le nom correspond suivent
+ * (« youtube » : l'app YouTube). « Ask Hubio » (Tab) est ajouté par le modal.
+ */
+export function groupWebResults(d: { query: string; apps: AppInfo[]; engine: SearchEngine }): ResultGroup[] {
+	const q = stripAccents(d.query.trim());
+	if (!q) return [];
+	const groups: ResultGroup[] = [];
+	const appResult = (a: AppInfo): Result => ({
+		key: 'app:' + a.id,
+		kind: 'app',
+		title: a.name,
+		sub: a.approved ? a.web?.replace(/^https?:\/\//, '').replace(/\/$/, '') : 'rights to approve',
+		what: 'Web app',
+		id: a.id
+	});
+	const site = typedSite(d.query, d.apps, appResult);
+	if (site) groups.push({ title: 'Go to', results: site.slice(0, MAX) });
+	else groups.push({ title: 'Search the Web', results: [searchResult(d.engine, d.query)] });
+	const views = new Set(groups.flatMap((g) => g.results.map((r) => r.key)));
+	const webApps = d.apps
+		.filter((a) => a.web && stripAccents(a.name).includes(q))
+		.map(appResult)
+		.filter((r) => !views.has(r.key))
+		.slice(0, MAX);
+	if (webApps.length) groups.push({ title: 'Web apps', results: webApps });
+	return groups;
+}

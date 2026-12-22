@@ -27,106 +27,106 @@
 
 	let steam: SteamLibrary | null = $state(memo.steam);
 	let natives: NativeApp[] = $state(memo.natives);
-	let filtre = $state('');
-	let rechercheActive = $state(false);
-	let tri: 'recents' | 'nom' | 'temps' = $state('recents');
-	let lancement: number | 'steam' | null = $state(null);
+	let filter = $state('');
+	let searchActive = $state(false);
+	let sorting: 'recent' | 'name' | 'time' = $state('recent');
+	let launch: number | 'steam' | null = $state(null);
 	let note = $state('');
 
 	const steamApp = $derived(natives.find((a) => a.id === STEAM));
-	const jeux = $derived(steam?.games ?? []);
+	const games = $derived(steam?.games ?? []);
 
-	const sansAccents = (s: string) =>
+	const stripAccents = (s: string) =>
 		s
 			.normalize('NFD')
 			.replace(/[̀-ͯ]/g, '')
 			.toLowerCase();
 
 	/** Le jeu à reprendre : le dernier lancé (sinon rien, pas de faux héros). */
-	const reprendre = $derived(jeux.find((g) => g.last_played > 0));
+	const continueList = $derived(games.find((g) => g.last_played > 0));
 
-	const JOUR = 86400;
-	const maintenant = $derived(Math.floor(session.now.getTime() / 1000));
+	const DAY = 86400;
+	const now = $derived(Math.floor(session.now.getTime() / 1000));
 	/** Joués ces trente derniers jours, hors celui à reprendre. */
-	const recents = $derived(
-		jeux.filter((g) => g !== reprendre && g.last_played > 0 && maintenant - g.last_played < 30 * JOUR).slice(0, 8)
+	const recent = $derived(
+		games.filter((g) => g !== continueList && g.last_played > 0 && now - g.last_played < 30 * DAY).slice(0, 8)
 	);
 
-	const visibles = $derived.by(() => {
-		const q = sansAccents(filtre.trim());
-		const liste = jeux.filter((g) => !q || sansAccents(g.name).includes(q));
-		const parNom = (a: Game, b: Game) => a.name.localeCompare(b.name, 'fr');
-		if (tri === 'nom') return liste.sort(parNom);
-		if (tri === 'temps') return liste.sort((a, b) => b.minutes - a.minutes || parNom(a, b));
-		return liste.sort((a, b) => b.last_played - a.last_played || parNom(a, b));
+	const visible = $derived.by(() => {
+		const q = stripAccents(filter.trim());
+		const list = games.filter((g) => !q || stripAccents(g.name).includes(q));
+		const byName = (a: Game, b: Game) => a.name.localeCompare(b.name, 'fr');
+		if (sorting === 'name') return list.sort(byName);
+		if (sorting === 'time') return list.sort((a, b) => b.minutes - a.minutes || byName(a, b));
+		return list.sort((a, b) => b.last_played - a.last_played || byName(a, b));
 	});
 
-	const telechargements = $derived(jeux.filter((g) => g.download));
+	const downloads = $derived(games.filter((g) => g.download));
 
-	function duree(minutes: number): string {
+	function duration(minutes: number): string {
 		if (minutes < 1) return '';
 		if (minutes < 60) return `${minutes} min`;
 		const h = minutes / 60;
 		return h < 10 ? `${h.toFixed(1).replace('.0', '')} h` : `${Math.round(h)} h`;
 	}
 
-	function quand(secondes: number): string {
-		if (!secondes) return 'never played';
-		const debut = new Date(session.now);
-		debut.setHours(0, 0, 0, 0);
-		const jours = Math.ceil((debut.getTime() / 1000 - secondes) / JOUR);
-		if (jours <= 0) return 'today';
-		if (jours === 1) return 'yesterday';
-		if (jours < 7) return `${jours} days ago`;
-		const d = new Date(secondes * 1000);
-		const memeAnnee = d.getFullYear() === session.now.getFullYear();
-		return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: memeAnnee ? undefined : 'numeric' });
+	function when(seconds: number): string {
+		if (!seconds) return 'never played';
+		const start = new Date(session.now);
+		start.setHours(0, 0, 0, 0);
+		const days = Math.ceil((start.getTime() / 1000 - seconds) / DAY);
+		if (days <= 0) return 'today';
+		if (days === 1) return 'yesterday';
+		if (days < 7) return `${days} days ago`;
+		const d = new Date(seconds * 1000);
+		const sameYear = d.getFullYear() === session.now.getFullYear();
+		return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: sameYear ? undefined : 'numeric' });
 	}
 
-	function taille(octets: number): string {
-		const go = octets / 1e9;
+	function size(bytes: number): string {
+		const go = bytes / 1e9;
 		if (go >= 100) return `${Math.round(go)} GB`;
 		if (go >= 1) return `${go.toFixed(1)} GB`;
-		return `${Math.max(1, Math.round(octets / 1e6))} MB`;
+		return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 	}
 
 	/** Sous la jaquette : ce qui aide à choisir. */
-	function sousTitre(g: Game): string {
+	function subtitle(g: Game): string {
 		if (g.download) return `downloading ${Math.floor((g.download[0] / g.download[1]) * 100)}%`;
 		if (!g.installed) return g.update ? 'updating' : 'installing';
-		const t = duree(g.minutes);
-		if (tri === 'temps') return t || 'not played yet';
-		return g.last_played ? (t ? `${t} · ${quand(g.last_played)}` : quand(g.last_played)) : 'not played yet';
+		const t = duration(g.minutes);
+		if (sorting === 'time') return t || 'not played yet';
+		return g.last_played ? (t ? `${t} · ${when(g.last_played)}` : when(g.last_played)) : 'not played yet';
 	}
 
-	async function jouer(g: Game) {
-		if (lancement !== null) return;
-		lancement = g.id;
+	async function play(g: Game) {
+		if (launch !== null) return;
+		launch = g.id;
 		note = '';
 		try {
 			await shell.launchGame(g.id);
 			// Steam et gamescope mettent quelques secondes à se montrer.
-			setTimeout(() => (lancement = null), 5000);
+			setTimeout(() => (launch = null), 5000);
 		} catch (e) {
 			note = (e as Error).message;
-			lancement = null;
+			launch = null;
 		}
 	}
 
-	async function ouvrirSteam() {
-		if (lancement !== null) return;
-		lancement = 'steam';
+	async function openSteam() {
+		if (launch !== null) return;
+		launch = 'steam';
 		note = '';
 		try {
 			await shell.launchNative(STEAM);
-			setTimeout(() => (lancement = null), 4000);
+			setTimeout(() => (launch = null), 4000);
 		} catch (e) {
 			note = (e as Error).message;
-			lancement = null;
+			launch = null;
 		}
 	}
 
-	async function rafraichir() {
+	async function refresh() {
 		try {
 			const s = await shell.games();
 			memo.steam = s;
@@ -144,228 +144,228 @@
 	}
 
 	/** La boîte du contenu : la colonne des jeux, où se centre la barre d'intention. */
-	let colonne: HTMLElement | undefined = $state();
-	let boite: { x: number; width: number } | null = null;
-	function mesurer() {
+	let column: HTMLElement | undefined = $state();
+	let box: { x: number; width: number } | null = null;
+	function measure() {
 		if (!active) return;
-		const r = colonne?.getBoundingClientRect();
-		if (r && r.width > 0 && (boite?.x !== r.x || boite?.width !== r.width)) session.centre = boite = { x: r.x, width: r.width };
+		const r = column?.getBoundingClientRect();
+		if (r && r.width > 0 && (box?.x !== r.x || box?.width !== r.width)) session.center = box = { x: r.x, width: r.width };
 	}
 
 	$effect(() => {
 		if (!active) return;
-		boite = null;
+		box = null;
 		shell.home().catch(() => {});
-		rafraichir();
-		mesurer();
-		const sondage = setInterval(() => {
-			rafraichir();
-			mesurer();
+		refresh();
+		measure();
+		const polling = setInterval(() => {
+			refresh();
+			measure();
 		}, 10000);
-		window.addEventListener('resize', mesurer);
+		window.addEventListener('resize', measure);
 		return () => {
-			clearInterval(sondage);
-			window.removeEventListener('resize', mesurer);
+			clearInterval(polling);
+			window.removeEventListener('resize', measure);
 		};
 	});
 
 	/** Une image manquante (cache de Steam vidé) : on retombe sur le nom. */
-	let cassees: Record<string, boolean> = $state({});
+	let brokenImages: Record<string, boolean> = $state({});
 	const image = (g: Game, kind: Game['art'][number]) =>
-		g.art.includes(kind) && !cassees[`${g.id}:${kind}`] ? shell.gameArt(g.id, kind) : null;
-	const casse = (g: Game, kind: string) => () => (cassees[`${g.id}:${kind}`] = true);
+		g.art.includes(kind) && !brokenImages[`${g.id}:${kind}`] ? shell.gameArt(g.id, kind) : null;
+	const broken = (g: Game, kind: string) => () => (brokenImages[`${g.id}:${kind}`] = true);
 
-	let numero = 0;
-	const n = () => ++numero;
+	let number = 0;
+	const n = () => ++number;
 </script>
 
-{#snippet jaquette(g: Game)}
+{#snippet coverArt(g: Game)}
 	{@const cover = image(g, 'cover')}
 	{@const header = cover ? null : image(g, 'header')}
 	<button
-		class={['jeu', !g.installed && 'attente', lancement === g.id && 'lance']}
-		onclick={() => jouer(g)}
+		class={['game', !g.installed && 'pending', launch === g.id && 'launching']}
+		onclick={() => play(g)}
 		disabled={!g.installed}
 		title={g.installed ? `Play ${g.name}` : `${g.name} is not ready yet`}
 	>
-		<span class="couverture">
+		<span class="cover">
 			{#if cover}
-				<img src={cover} alt="" loading="lazy" onerror={casse(g, 'cover')} />
+				<img src={cover} alt="" loading="lazy" onerror={broken(g, 'cover')} />
 			{:else}
-				<span class="sans-image">
-					{#if header}<img class="bandeau" src={header} alt="" loading="lazy" onerror={casse(g, 'header')} />{/if}
-					<span class="titre-seul">{g.name}</span>
+				<span class="no-image">
+					{#if header}<img class="banner" src={header} alt="" loading="lazy" onerror={broken(g, 'header')} />{/if}
+					<span class="title-only">{g.name}</span>
 				</span>
 			{/if}
 			{#if g.download}
-				<span class="pastille"><DownloadIcon class="size-3" color={ink.text} data-n={n()} />{Math.floor((g.download[0] / g.download[1]) * 100)}%</span>
-				<span class="progression"><span style:width="{(g.download[0] / g.download[1]) * 100}%"></span></span>
+				<span class="chip"><DownloadIcon class="size-3" color={ink.text} data-n={n()} />{Math.floor((g.download[0] / g.download[1]) * 100)}%</span>
+				<span class="progress"><span style:width="{(g.download[0] / g.download[1]) * 100}%"></span></span>
 			{:else if g.update}
-				<span class="pastille"><RefreshIcon class="size-3" color={ink.text} data-n={n()} />update</span>
+				<span class="chip"><RefreshIcon class="size-3" color={ink.text} data-n={n()} />update</span>
 			{/if}
 			{#if g.installed}
-				<span class="jouer-survol">
-					<span class="rond"><PlayIcon class="size-4" color={ink.onLight} fill={ink.onLight} data-n={n()} /></span>
+				<span class="play-hover">
+					<span class="round"><PlayIcon class="size-4" color={ink.onLight} fill={ink.onLight} data-n={n()} /></span>
 				</span>
 			{/if}
 		</span>
-		<span class="nom">{g.name}</span>
-		<span class="sous">{lancement === g.id ? 'starting…' : sousTitre(g)}</span>
+		<span class="name">{g.name}</span>
+		<span class="sub">{launch === g.id ? 'starting…' : subtitle(g)}</span>
 	</button>
 {/snippet}
 
 <div class="page">
-	<div class="corps">
-		<main class="colonne" bind:this={colonne}>
-			{#if !steam?.found || jeux.length === 0}
-				<section class="vide">
-					<span class="vide-icone"><GamepadIcon class="size-8" color={ink.muted} strokeWidth={1.5} data-n={n()} /></span>
+	<div class="body">
+		<main class="column" bind:this={column}>
+			{#if !steam?.found || games.length === 0}
+				<section class="empty">
+					<span class="empty-icon"><GamepadIcon class="size-8" color={ink.muted} strokeWidth={1.5} data-n={n()} /></span>
 					{#if !steamApp && !steam?.found}
 						<h1>No games here yet</h1>
 						<p>Steam is not installed on this machine. The Hubio system image ships with it; elsewhere, install it and come back.</p>
 					{:else if !steam?.found}
 						<h1>Sign in to Steam</h1>
 						<p>Open Steam once to sign in. Your installed games will then show up here, with your play time.</p>
-						<button class="hb-btn primary" onclick={ouvrirSteam} disabled={lancement === 'steam'}>
-							{lancement === 'steam' ? 'Opening…' : 'Open Steam'}
+						<button class="hb-btn primary" onclick={openSteam} disabled={launch === 'steam'}>
+							{launch === 'steam' ? 'Opening…' : 'Open Steam'}
 						</button>
 					{:else}
 						<h1>No games installed</h1>
 						<p>Install a game from Steam: it shows up here as soon as the download starts.</p>
 						{#if steamApp}
-							<button class="hb-btn primary" onclick={ouvrirSteam} disabled={lancement === 'steam'}>
-								{lancement === 'steam' ? 'Opening…' : 'Open Steam'}
+							<button class="hb-btn primary" onclick={openSteam} disabled={launch === 'steam'}>
+								{launch === 'steam' ? 'Opening…' : 'Open Steam'}
 							</button>
 						{/if}
 					{/if}
 				</section>
 			{:else}
-				{#if reprendre && !filtre.trim()}
-					{@const hero = image(reprendre, 'hero') ?? image(reprendre, 'header')}
-					{@const logo = image(reprendre, 'logo')}
-					<section class="reprendre" aria-label="Continue playing">
-						{#if hero}<img class="fond" src={hero} alt="" onerror={casse(reprendre, hero.includes('hero') ? 'hero' : 'header')} />{/if}
-						<span class="voile"></span>
-						<div class="reprendre-texte">
-							<span class="surtitre">Continue playing</span>
+				{#if continueList && !filter.trim()}
+					{@const hero = image(continueList, 'hero') ?? image(continueList, 'header')}
+					{@const logo = image(continueList, 'logo')}
+					<section class="continueList" aria-label="Continue playing">
+						{#if hero}<img class="background" src={hero} alt="" onerror={broken(continueList, hero.includes('hero') ? 'hero' : 'header')} />{/if}
+						<span class="scrim"></span>
+						<div class="continue-text">
+							<span class="kicker">Continue playing</span>
 							{#if logo}
-								<img class="logo" src={logo} alt={reprendre.name} onerror={casse(reprendre, 'logo')} />
+								<img class="logo" src={logo} alt={continueList.name} onerror={broken(continueList, 'logo')} />
 							{:else}
-								<h1>{reprendre.name}</h1>
+								<h1>{continueList.name}</h1>
 							{/if}
-							<div class="etats">
-								{#if reprendre.download}
-									<span class="etat"><DownloadIcon class="size-3.5" color={ink.text} data-n={n()} />downloading {Math.floor((reprendre.download[0] / reprendre.download[1]) * 100)}%</span>
-								{:else if reprendre.update}
-									<span class="etat"><RefreshIcon class="size-3.5" color={ink.text} data-n={n()} />update needed</span>
-								{:else if reprendre.installed}
-									<span class="etat"><CheckIcon class="size-3.5" color={ink.ok} data-n={n()} />Ready</span>
+							<div class="statuses">
+								{#if continueList.download}
+									<span class="status"><DownloadIcon class="size-3.5" color={ink.text} data-n={n()} />downloading {Math.floor((continueList.download[0] / continueList.download[1]) * 100)}%</span>
+								{:else if continueList.update}
+									<span class="status"><RefreshIcon class="size-3.5" color={ink.text} data-n={n()} />update needed</span>
+								{:else if continueList.installed}
+									<span class="status"><CheckIcon class="size-3.5" color={ink.ok} data-n={n()} />Ready</span>
 								{/if}
-								{#if reprendre.minutes}
-									<span class="etat"><ClockIcon class="size-3.5" color={ink.text} data-n={n()} />{duree(reprendre.minutes)} played</span>
+								{#if continueList.minutes}
+									<span class="status"><ClockIcon class="size-3.5" color={ink.text} data-n={n()} />{duration(continueList.minutes)} played</span>
 								{/if}
-								<span class="etat discret">last played {quand(reprendre.last_played)}</span>
+								<span class="status subtle">last played {when(continueList.last_played)}</span>
 							</div>
 						</div>
-						<button class="jouer" onclick={() => jouer(reprendre)} disabled={!reprendre.installed || lancement !== null}>
+						<button class="play" onclick={() => play(continueList)} disabled={!continueList.installed || launch !== null}>
 							<PlayIcon class="size-4" color={ink.onLight} fill={ink.onLight} data-n={n()} />
-							{lancement === reprendre.id ? 'Starting…' : 'Play'}
+							{launch === continueList.id ? 'Starting…' : 'Play'}
 						</button>
 					</section>
 				{/if}
 
 				{#if note}<p class="hb-error note">{note}</p>{/if}
-				<div class="outils">
-					<div class="recherche" class:focus={rechercheActive}>
+				<div class="tools">
+					<div class="search" class:focus={searchActive}>
 						<SearchIcon class="size-3.5" color={ink.faint} data-n={n()} />
 						<input
-							bind:value={filtre}
-							placeholder={`Search ${jeux.length} game${jeux.length > 1 ? 's' : ''}`}
+							bind:value={filter}
+							placeholder={`Search ${games.length} game${games.length > 1 ? 's' : ''}`}
 							aria-label="Search for a game"
 							autocomplete="off"
-							onfocus={() => (rechercheActive = true)}
-							onblur={() => (rechercheActive = false)}
+							onfocus={() => (searchActive = true)}
+							onblur={() => (searchActive = false)}
 						/>
 					</div>
-					<div class="tri" role="group" aria-label="Sort">
-						<button class:actif={tri === 'recents'} onclick={() => (tri = 'recents')}>Recent</button>
-						<button class:actif={tri === 'nom'} onclick={() => (tri = 'nom')}>A to Z</button>
-						<button class:actif={tri === 'temps'} onclick={() => (tri = 'temps')}>Play time</button>
+					<div class="sorting" role="group" aria-label="Sort">
+						<button class:active={sorting === 'recent'} onclick={() => (sorting = 'recent')}>Recent</button>
+						<button class:active={sorting === 'name'} onclick={() => (sorting = 'name')}>A to Z</button>
+						<button class:active={sorting === 'time'} onclick={() => (sorting = 'time')}>Play time</button>
 					</div>
 				</div>
 
-				{#if recents.length > 0 && !filtre.trim() && tri === 'recents'}
-					<section class="etagere">
+				{#if recent.length > 0 && !filter.trim() && sorting === 'recent'}
+					<section class="shelf">
 						<h2>Recently played <span>last 30 days</span></h2>
-						<div class="grille">
-							{#each recents as g (g.id)}{@render jaquette(g)}{/each}
+						<div class="tile-grid">
+							{#each recent as g (g.id)}{@render coverArt(g)}{/each}
 						</div>
 					</section>
 				{/if}
 
-				<section class="etagere">
+				<section class="shelf">
 					<h2>
-						{filtre.trim() ? 'Results' : 'All games'}
-						<span>{visibles.length} game{visibles.length > 1 ? 's' : ''}</span>
+						{filter.trim() ? 'Results' : 'All games'}
+						<span>{visible.length} game{visible.length > 1 ? 's' : ''}</span>
 					</h2>
-					{#if visibles.length}
-						<div class="grille">
-							{#each visibles as g (g.id)}{@render jaquette(g)}{/each}
+					{#if visible.length}
+						<div class="tile-grid">
+							{#each visible as g (g.id)}{@render coverArt(g)}{/each}
 						</div>
 					{:else}
 						<p class="hb-hint">No game has that name.</p>
 					{/if}
 				</section>
 			{/if}
-			{#if note && (!steam?.found || jeux.length === 0)}<p class="hb-error">{note}</p>{/if}
+			{#if note && (!steam?.found || games.length === 0)}<p class="hb-error">{note}</p>{/if}
 		</main>
 
 		{#if steam?.found}
-			<aside class="cote">
-				{#if telechargements.length}
-					<section class="carte">
+			<aside class="side">
+				{#if downloads.length}
+					<section class="card">
 						<h3><DownloadIcon class="size-3.5" color={ink.muted} data-n={n()} />Downloads <span>Steam</span></h3>
-						{#each telechargements as g (g.id)}
-							{@const [recu, total] = g.download ?? [0, 1]}
-							<div class="ligne">
-								<span class="ligne-nom">{g.name}</span>
-								<span class="ligne-val">{taille(recu)} of {taille(total)}</span>
+						{#each downloads as g (g.id)}
+							{@const [received, total] = g.download ?? [0, 1]}
+							<div class="row">
+								<span class="row-name">{g.name}</span>
+								<span class="row-value">{size(received)} of {size(total)}</span>
 							</div>
-							<span class="barre"><span style:width="{(recu / total) * 100}%"></span></span>
+							<span class="bar"><span style:width="{(received / total) * 100}%"></span></span>
 						{/each}
 					</section>
 				{/if}
 
-				<section class="carte">
+				<section class="card">
 					<h3><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} />Steam
 						<span>{steamApp?.running ? 'open' : 'closed'}</span>
 					</h3>
-					<p class="explication">
+					<p class="explanation">
 						Sign-in, purchases, installs and controller settings happen in Steam.
 					</p>
 					{#if steamApp}
-						<button class="hb-btn" onclick={ouvrirSteam} disabled={lancement === 'steam'}>
+						<button class="hb-btn" onclick={openSteam} disabled={launch === 'steam'}>
 							<ExternalIcon class="size-3.5" color={ink.text} data-n={n()} />
-							{lancement === 'steam' ? 'Opening…' : steamApp.running ? 'Back to Steam' : 'Open Steam'}
+							{launch === 'steam' ? 'Opening…' : steamApp.running ? 'Back to Steam' : 'Open Steam'}
 						</button>
 					{/if}
 					{#if !steam.signed_in}
-						<p class="explication">No account signed in: play time is unknown.</p>
+						<p class="explanation">No account signed in: play time is unknown.</p>
 					{/if}
 				</section>
 
-				<section class="carte">
+				<section class="card">
 					<h3><HardDriveIcon class="size-3.5" color={ink.muted} data-n={n()} />Storage</h3>
 					{#each steam.libraries as l, i (l.path)}
-						{@const occupe = jeux.filter((g) => g.library === i).reduce((s, g) => s + g.size, 0)}
-						<div class="ligne">
-							<span class="ligne-nom" title={l.path}>{l.path.split('/').filter(Boolean).slice(-2).join('/')}</span>
-							{#if l.free !== undefined}<span class="ligne-val">{taille(l.free)} free</span>{/if}
+						{@const busy = games.filter((g) => g.library === i).reduce((s, g) => s + g.size, 0)}
+						<div class="row">
+							<span class="row-name" title={l.path}>{l.path.split('/').filter(Boolean).slice(-2).join('/')}</span>
+							{#if l.free !== undefined}<span class="row-value">{size(l.free)} free</span>{/if}
 						</div>
 						{#if l.total}
-							<span class="barre"><span style:width="{((l.total - (l.free ?? 0)) / l.total) * 100}%"></span></span>
+							<span class="bar"><span style:width="{((l.total - (l.free ?? 0)) / l.total) * 100}%"></span></span>
 						{/if}
-						<span class="ligne-sous">{taille(occupe)} of games</span>
+						<span class="row-sub">{size(busy)} of games</span>
 					{/each}
 				</section>
 			</aside>
@@ -384,7 +384,7 @@
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
 	}
-	.corps {
+	.body {
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
@@ -393,7 +393,7 @@
 		gap: 2rem;
 		padding: 1.75rem 2rem 8rem;
 	}
-	.colonne {
+	.column {
 		align-self: flex-start;
 		flex: 1;
 		min-width: 0;
@@ -402,7 +402,7 @@
 		flex-direction: column;
 		gap: 1.75rem;
 	}
-	.cote {
+	.side {
 		align-self: flex-start;
 		flex: none;
 		width: 18rem;
@@ -412,11 +412,11 @@
 	}
 
 	/* Reprendre : la bannière du dernier jeu, la seule grande image. */
-	.colonne > *,
-	.cote > * {
+	.column > *,
+	.side > * {
 		flex: none;
 	}
-	.reprendre {
+	.continueList {
 		position: relative;
 		display: flex;
 		align-items: flex-end;
@@ -429,7 +429,7 @@
 		background: var(--hb-surface);
 		border: 1px solid var(--hb-line);
 	}
-	.fond {
+	.background {
 		position: absolute;
 		left: 0;
 		top: 0;
@@ -437,7 +437,7 @@
 		height: 100%;
 		object-fit: cover;
 	}
-	.voile {
+	.scrim {
 		position: absolute;
 		left: 0;
 		top: 0;
@@ -445,24 +445,24 @@
 		height: 100%;
 		background: linear-gradient(90deg, rgb(13 14 18 / 0.85), rgb(13 14 18 / 0.35) 55%, rgb(13 14 18 / 0.1));
 	}
-	.reprendre-texte,
-	.jouer {
+	.continue-text,
+	.play {
 		position: relative;
 	}
-	.reprendre-texte {
+	.continue-text {
 		display: flex;
 		flex-direction: column;
 		gap: 0.625rem;
 		min-width: 0;
 	}
-	.surtitre {
+	.kicker {
 		font-size: var(--hb-text-xs);
 		font-weight: 600;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		color: var(--hb-text-2);
 	}
-	.reprendre h1 {
+	.continueList h1 {
 		margin: 0;
 		font-size: 2.25rem;
 		font-weight: 600;
@@ -475,12 +475,12 @@
 		object-fit: contain;
 		object-position: left bottom;
 	}
-	.etats {
+	.statuses {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
-	.etat {
+	.status {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.375rem;
@@ -491,10 +491,10 @@
 		font-size: var(--hb-text-sm);
 		color: var(--hb-text);
 	}
-	.etat.discret {
+	.status.subtle {
 		color: var(--hb-text-2);
 	}
-	.jouer {
+	.play {
 		flex: none;
 		display: inline-flex;
 		align-items: center;
@@ -511,13 +511,13 @@
 		cursor: pointer;
 		transition: transform var(--hb-move-1) var(--hb-ease-out);
 	}
-	.jouer:hover {
+	.play:hover {
 		background: rgb(255 255 255);
 	}
-	.jouer:active {
+	.play:active {
 		transform: scale(0.97);
 	}
-	.jouer:disabled {
+	.play:disabled {
 		opacity: 0.6;
 		cursor: default;
 	}
@@ -527,12 +527,12 @@
 	}
 
 	/* Recherche et tri */
-	.outils {
+	.tools {
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
 	}
-	.recherche {
+	.search {
 		display: flex;
 		align-items: center;
 		gap: 0.625rem;
@@ -545,11 +545,11 @@
 		border: 1px solid var(--hb-line);
 	}
 	/* Une classe et non :focus-within, que Servo 0.8 ne connaît pas. */
-	.recherche.focus {
+	.search.focus {
 		border-color: var(--hb-accent);
 		box-shadow: var(--hb-focus-ring);
 	}
-	.recherche input {
+	.search input {
 		flex: 1;
 		min-width: 0;
 		border: 0;
@@ -559,10 +559,10 @@
 		font: inherit;
 		font-size: var(--hb-text-sm);
 	}
-	.recherche input::placeholder {
+	.search input::placeholder {
 		color: var(--hb-text-3);
 	}
-	.tri {
+	.sorting {
 		display: flex;
 		gap: 0.125rem;
 		padding: 0.125rem;
@@ -570,7 +570,7 @@
 		border-radius: var(--hb-radius-sm);
 		background: var(--hb-surface);
 	}
-	.tri button {
+	.sorting button {
 		height: 1.75rem;
 		padding: 0 0.75rem;
 		border: 0;
@@ -581,33 +581,33 @@
 		font-size: var(--hb-text-sm);
 		cursor: pointer;
 	}
-	.tri button:hover {
+	.sorting button:hover {
 		color: var(--hb-text);
 	}
-	.tri button.actif {
+	.sorting button.active {
 		background: var(--hb-surface-strong);
 		color: var(--hb-text);
 		font-weight: 500;
 	}
 
 	/* Étagères */
-	.etagere h2 {
+	.shelf h2 {
 		margin: 0 0 0.875rem;
 		font-size: var(--hb-text-md);
 		font-weight: 600;
 	}
-	.etagere h2 span {
+	.shelf h2 span {
 		margin-left: 0.5rem;
 		font-size: var(--hb-text-sm);
 		font-weight: 400;
 		color: var(--hb-text-3);
 	}
-	.grille {
+	.tile-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
 		gap: 1.25rem 1rem;
 	}
-	.jeu {
+	.game {
 		display: flex;
 		flex-direction: column;
 		gap: 0.125rem;
@@ -620,10 +620,10 @@
 		text-align: left;
 		cursor: pointer;
 	}
-	.jeu:disabled {
+	.game:disabled {
 		cursor: default;
 	}
-	.couverture {
+	.cover {
 		position: relative;
 		display: block;
 		width: 100%;
@@ -639,8 +639,8 @@
 			transform var(--hb-move-1) var(--hb-ease-out),
 			border-color var(--hb-motion-1) var(--hb-ease-out);
 	}
-	.couverture > img,
-	.sans-image {
+	.cover > img,
+	.no-image {
 		position: absolute;
 		left: 0;
 		top: 0;
@@ -648,13 +648,13 @@
 		height: 100%;
 		object-fit: cover;
 	}
-	.sans-image {
+	.no-image {
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-end;
 		background: var(--hb-surface-strong);
 	}
-	.bandeau {
+	.banner {
 		position: absolute;
 		left: 0;
 		top: 0;
@@ -663,29 +663,29 @@
 		object-fit: cover;
 		opacity: 0.55;
 	}
-	.titre-seul {
+	.title-only {
 		position: relative;
 		padding: 0.75rem;
 		font-size: var(--hb-text-md);
 		font-weight: 600;
 		line-height: 1.25;
 	}
-	.jeu:hover .couverture,
-	.jeu:focus-visible .couverture {
+	.game:hover .cover,
+	.game:focus-visible .cover {
 		transform: translateY(-2px);
 		border-color: var(--hb-line-strong);
 	}
-	.jeu:focus-visible {
+	.game:focus-visible {
 		outline: none;
 	}
-	.jeu:focus-visible .couverture {
+	.game:focus-visible .cover {
 		box-shadow: var(--hb-focus-ring);
 		border-color: var(--hb-accent);
 	}
-	.jeu.attente .couverture > img {
+	.game.pending .cover > img {
 		opacity: 0.55;
 	}
-	.jouer-survol {
+	.play-hover {
 		position: absolute;
 		left: 0;
 		top: 0;
@@ -698,12 +698,12 @@
 		opacity: 0;
 		transition: opacity var(--hb-motion-1) var(--hb-ease-out);
 	}
-	.jeu:hover .jouer-survol,
-	.jeu:focus-visible .jouer-survol,
-	.jeu.lance .jouer-survol {
+	.game:hover .play-hover,
+	.game:focus-visible .play-hover,
+	.game.launching .play-hover {
 		opacity: 1;
 	}
-	.rond {
+	.round {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -712,7 +712,7 @@
 		border-radius: 999px;
 		background: var(--hb-text);
 	}
-	.pastille {
+	.chip {
 		position: absolute;
 		left: 0.5rem;
 		top: 0.5rem;
@@ -726,7 +726,7 @@
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text);
 	}
-	.progression {
+	.progress {
 		position: absolute;
 		left: 0;
 		bottom: 0;
@@ -734,13 +734,13 @@
 		height: 0.25rem;
 		background: rgb(13 14 18 / 0.7);
 	}
-	.progression span,
-	.barre span {
+	.progress span,
+	.bar span {
 		display: block;
 		height: 100%;
 		background: var(--hb-accent);
 	}
-	.nom {
+	.name {
 		font-size: var(--hb-text-sm);
 		font-weight: 500;
 		line-height: 1.3;
@@ -748,7 +748,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.sous {
+	.sub {
 		font-size: var(--hb-text-xs);
 		line-height: 1.4;
 		color: var(--hb-text-3);
@@ -758,7 +758,7 @@
 	}
 
 	/* Colonne de côté */
-	.carte {
+	.card {
 		display: flex;
 		flex-direction: column;
 		gap: 0.625rem;
@@ -767,7 +767,7 @@
 		background: var(--hb-surface);
 		border: 1px solid var(--hb-line);
 	}
-	.carte h3 {
+	.card h3 {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -775,43 +775,43 @@
 		font-size: var(--hb-text-sm);
 		font-weight: 600;
 	}
-	.carte h3 span {
+	.card h3 span {
 		margin-left: auto;
 		font-weight: 400;
 		color: var(--hb-text-3);
 	}
-	.carte .hb-btn {
+	.card .hb-btn {
 		align-self: flex-start;
 	}
-	.explication {
+	.explanation {
 		margin: 0;
 		font-size: var(--hb-text-sm);
 		line-height: 1.5;
 		color: var(--hb-text-2);
 	}
-	.ligne {
+	.row {
 		display: flex;
 		justify-content: space-between;
 		gap: 0.75rem;
 		font-size: var(--hb-text-sm);
 	}
-	.ligne-nom {
+	.row-name {
 		min-width: 0;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.ligne-val {
+	.row-value {
 		flex: none;
 		color: var(--hb-text-2);
 		font-variant-numeric: tabular-nums;
 	}
-	.ligne-sous {
+	.row-sub {
 		margin-top: -0.25rem;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-3);
 	}
-	.barre {
+	.bar {
 		display: block;
 		height: 0.25rem;
 		border-radius: 999px;
@@ -820,7 +820,7 @@
 	}
 
 	/* Rien à montrer */
-	.vide {
+	.empty {
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -829,7 +829,7 @@
 		margin: 6rem auto 0;
 		text-align: center;
 	}
-	.vide-icone {
+	.empty-icon {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -840,12 +840,12 @@
 		background: var(--hb-surface-strong);
 		border: 1px solid var(--hb-line);
 	}
-	.vide h1 {
+	.empty h1 {
 		margin: 0;
 		font-size: 1.25rem;
 		font-weight: 600;
 	}
-	.vide p {
+	.empty p {
 		margin: 0 0 0.5rem;
 		font-size: var(--hb-text-sm);
 		line-height: 1.6;
@@ -853,7 +853,7 @@
 	}
 
 	@media (max-width: 60rem) {
-		.cote {
+		.side {
 			display: none;
 		}
 	}

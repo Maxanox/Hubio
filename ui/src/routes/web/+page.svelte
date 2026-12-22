@@ -4,10 +4,10 @@
 	// hub "" (no hub): its groups can become hubs, its pages move to one.
 	import HubWeb from '#lib/components/hub/HubWeb.svelte';
 	import { shell } from '#lib';
-	import { parametres } from '#lib/navigation.js';
+	import { params } from '#lib/navigation.js';
 
 	let stage: HTMLElement | undefined = $state();
-	const askedPage = $derived(parametres().get('page'));
+	const askedPage = $derived(params().get('page'));
 
 	/** The shell draws the page in the stage: it must know where. */
 	function declare() {

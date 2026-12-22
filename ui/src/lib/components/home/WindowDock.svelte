@@ -23,11 +23,11 @@
 	} = $props();
 
 	const apps = $derived(windows.filter((w) => !w.home));
-	const surAccueil = $derived(!windows.some((w) => w.focused && !w.home));
+	const overHome = $derived(!windows.some((w) => w.focused && !w.home));
 </script>
 
 <footer class="dock">
-	<button class="fenetre corps accueil" class:actif={surAccueil} onclick={onhome} title="Back to home">
+	<button class="window body home-shell" class:active={overHome} onclick={onhome} title="Back to home">
 		<HouseIcon class="size-3.5" color={ink.muted} />
 		<span>Home</span>
 	</button>
@@ -38,21 +38,21 @@
 	{:else}
 		<ul class="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
 			{#each apps as w (w.id)}
-				<li class="fenetre" class:actif={w.focused}>
-					<button class="corps" onclick={() => onfocus(w)} title="Show {w.title || w.app_id}">
+				<li class="window" class:active={w.focused}>
+					<button class="body" onclick={() => onfocus(w)} title="Show {w.title || w.app_id}">
 						<AppIcon id={w.app_id} kind="app" size="xs" />
 						<span class="truncate">{w.title || w.app_id || 'Untitled'}</span>
 					</button>
-					<button class="fermer" onclick={() => onclose(w)} title="Close" aria-label="Close {w.title}">
+					<button class="close" onclick={() => onclose(w)} title="Close" aria-label="Close {w.title}">
 						<XIcon class="size-3.5" color={ink.muted} />
 					</button>
 				</li>
 			{/each}
 		</ul>
 	{/if}
-	<span class="raccourcis">
-		<span class="raccourci"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>H</kbd> Home</span>
-		<span class="raccourci"><kbd>Alt</kbd><kbd>Tab</kbd> Next app</span>
+	<span class="shortcuts">
+		<span class="shortcut"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>H</kbd> Home</span>
+		<span class="shortcut"><kbd>Alt</kbd><kbd>Tab</kbd> Next app</span>
 	</span>
 </footer>
 
@@ -71,7 +71,7 @@
 	.note {
 		color: var(--hb-text-3);
 	}
-	.fenetre {
+	.window {
 		display: flex;
 		align-items: center;
 		flex: none;
@@ -81,18 +81,18 @@
 		background: var(--hb-surface);
 		border: 1px solid var(--hb-line);
 	}
-	.fenetre:hover {
+	.window:hover {
 		background: var(--hb-surface-hover);
 	}
-	.fenetre.actif {
+	.window.active {
 		border-color: var(--hb-accent);
 		background: var(--hb-surface-hover);
 	}
-	.accueil {
+	.home-shell {
 		flex: none;
 		padding: 0 0.6rem;
 	}
-	.corps {
+	.body {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -103,24 +103,24 @@
 		color: var(--hb-text);
 		cursor: pointer;
 	}
-	.fermer {
+	.close {
 		display: inline-flex;
 		padding: 0.3rem;
 		margin-right: 0.2rem;
 		border-radius: 0.375rem;
 		cursor: pointer;
 	}
-	.fermer:hover {
+	.close:hover {
 		background: var(--hb-danger-soft);
 	}
-	.raccourcis {
+	.shortcuts {
 		display: flex;
 		gap: 1.25rem;
 		margin-left: auto;
 		flex: none;
 		color: var(--hb-text-3);
 	}
-	.raccourci {
+	.shortcut {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.25rem;

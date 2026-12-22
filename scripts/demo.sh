@@ -18,14 +18,16 @@
 # démarrage, et avec lui la clé, les réglages et le choix du modèle.
 #
 #   scripts/demo.sh              # shell Servo (compile Servo la première fois)
-#   scripts/demo.sh compositeur  # shell Servo en plein écran dans le compositeur Hubio
+#   scripts/demo.sh compositor   # shell Servo en plein écran dans le compositeur Hubio
 #   scripts/demo.sh headless     # shell en mode texte
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 mode="${1:-servo}"
 engine="$mode"
-[[ $mode == compositeur ]] && engine=servo
+# « compositeur » : l'ancien nom du mode, gardé.
+[[ $mode == compositeur ]] && mode=compositor
+[[ $mode == compositor ]] && engine=servo
 demo="${HUBIO_DEMO_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/hubio-demo}"
 socket="$demo/hubio.sock"
 
@@ -82,7 +84,7 @@ features=()
 [[ $engine == servo ]] && features=(--features servo)
 cargo build -q -p hubio-core -p hubio-models -p hubio-agent -p hubio-registry -p hubio-stored -p hubio-web
 cargo build -q -p hubio-shell "${features[@]}"
-[[ $mode == compositeur ]] && cargo build -q -p hubio-compositor
+[[ $mode == compositor ]] && cargo build -q -p hubio-compositor
 
 # hubio-modeld : le seul qui parle au modèle. Hors de l'image, il accepte
 # tous les pairs.
@@ -288,7 +290,7 @@ echo "Ou : « Make me a dashboard app » (elle lit) ou « Make me a notebook app
 shell=("$root/target/debug/hubio-shell" --engine "$engine" --socket "$socket"
   --ui "$root/ui/build" --components "$root/components" --user-apps "$demo/apps"
   --web-data "$demo/web")
-if [[ $mode == compositeur ]]; then
+if [[ $mode == compositor ]]; then
   echo "Compositeur : Ctrl+Alt+H revient au shell, Ctrl+Alt+Retour arrière quitte."
   # Steam (dans gamescope) apparaît dans les apps si les deux sont installés.
   natives=()

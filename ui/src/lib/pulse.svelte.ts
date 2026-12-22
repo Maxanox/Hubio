@@ -13,7 +13,7 @@
 // - le choix de l'utilisateur tient jusqu'à la fin de l'activité.
 
 import { core, type PulseEntry, type PulseView } from "./core.js";
-import { fenetres } from "./flottantes.svelte.js";
+import { windows } from "./floating.svelte.js";
 import { session } from "./session.svelte.js";
 
 /** Un changement reste au moins… (ms). */
@@ -38,13 +38,13 @@ export interface SiteCard {
 }
 
 /** Ce que montre le centre. */
-export type Centre =
-  | { vue: "rest" }
-  | { vue: "calm" }
-  | { vue: "open" }
+export type Center =
+  | { view: "rest" }
+  | { view: "calm" }
+  | { view: "open" }
   /** The card of the site on screen (a Web page), opened from the site at rest. */
-  | { vue: "site" }
-  | { vue: "entry"; entry: PulseEntry; transient: boolean };
+  | { view: "site" }
+  | { view: "entry"; entry: PulseEntry; transient: boolean };
 
 /** Un résumé de plusieurs événements arrivés ensemble. */
 function resume(n: number, rank: number): PulseEntry {
@@ -64,18 +64,18 @@ function resume(n: number, rank: number): PulseEntry {
 }
 
 class Pulse {
-  vue: PulseView | null = $state(null);
+  view: PulseView | null = $state(null);
   /** L'événement montré en ce moment, depuis quand, jusqu'à quand. */
-  transitoire: {
+  transient: {
     entry: PulseEntry;
-    depuis: number;
-    fin: number;
+    since: number;
+    end: number;
     total: number;
   } | null = $state(null);
   /** L'activité que l'utilisateur a mise au centre. */
-  epingle: string | null = $state(null);
+  pinned: string | null = $state(null);
   /** La vue dépliée. */
-  ouvert = $state(false);
+  open = $state(false);
   /** The site of the Web page on screen (a hub's Web tab), shown at rest
    *  instead of the search. Its domain comes from the shell, never from
    *  the page. */
@@ -91,64 +91,64 @@ class Pulse {
   /** The open view is the site's card, not the list of what is happening. */
   siteCard = $state(false);
   /** Les réponses données dans la vue dépliée, montrées sur place. */
-  resultats: Record<string, { texte: string; ok: boolean; echec?: boolean }> =
+  results: Record<string, { text: string; ok: boolean; failure?: boolean }> =
     $state({});
 
   /** The callbacks of local actions (`do: "local"`), by id. */
   #local = new Map<string, () => Promise<void>>();
   #localNext = 0;
 
-  #vu = -1;
+  #seen = -1;
   #file: PulseEntry[] = [];
-  #fin: ReturnType<typeof setTimeout> | undefined;
-  #vider: ReturnType<typeof setTimeout> | undefined;
+  #end: ReturnType<typeof setTimeout> | undefined;
+  #flush: ReturnType<typeof setTimeout> | undefined;
   /** Les lectures du cœur, dans l'ordre : une réponse plus vieille que la
    *  dernière appliquée est ignorée. */
-  #demande = 0;
-  #applique = 0;
+  #request = 0;
+  #applied = 0;
 
   /** Les activités qui peuvent prendre la barre. */
-  live = $derived((this.vue?.live ?? []).filter((e) => e.takes_bar));
-  calme = $derived(this.vue?.calm.on ?? false);
+  live = $derived((this.view?.live ?? []).filter((e) => e.takes_bar));
+  isCalm = $derived(this.view?.calm.on ?? false);
 
   /** Ce que montre le centre, selon l'arbitre du cœur et le temps d'ici. */
-  centre: Centre = $derived.by(() => {
-    if (this.ouvert)
-      return this.siteCard && this.site?.card ? { vue: "site" } : { vue: "open" };
-    let meilleur = this.live[0];
+  center: Center = $derived.by(() => {
+    if (this.open)
+      return this.siteCard && this.site?.card ? { view: "site" } : { view: "open" };
+    let best = this.live[0];
     // Le choix de l'utilisateur gagne entre activités (une question ou
     // un message passe devant, puis il revient).
-    const choisi = this.epingle
-      ? this.live.find((e) => e.key === this.epingle)
+    const chosen = this.pinned
+      ? this.live.find((e) => e.key === this.pinned)
       : undefined;
-    if (choisi && meilleur && meilleur.class === "activity") meilleur = choisi;
-    const t = this.transitoire?.entry;
-    if (t && (!meilleur || t.rank <= meilleur.rank))
-      return { vue: "entry", entry: t, transient: true };
-    if (meilleur) return { vue: "entry", entry: meilleur, transient: false };
-    return this.calme ? { vue: "calm" } : { vue: "rest" };
+    if (chosen && best && best.class === "activity") best = chosen;
+    const t = this.transient?.entry;
+    if (t && (!best || t.rank <= best.rank))
+      return { view: "entry", entry: t, transient: true };
+    if (best) return { view: "entry", entry: best, transient: false };
+    return this.isCalm ? { view: "calm" } : { view: "rest" };
   });
 
   /** La pile : ce qui vit sans être au centre, le plus fort devant. En
    *  Calm, seulement les questions. */
-  pile: PulseEntry[] = $derived.by(() => {
-    const c = this.centre;
-    if (c.vue === "open" || c.vue === "site") return [];
-    const montre = c.vue === "entry" ? c.entry.key : "";
+  stack: PulseEntry[] = $derived.by(() => {
+    const c = this.center;
+    if (c.view === "open" || c.view === "site") return [];
+    const displayed = c.view === "entry" ? c.entry.key : "";
     return this.live.filter(
-      (e) => e.key !== montre && (!this.calme || e.class === "question"),
+      (e) => e.key !== displayed && (!this.isCalm || e.class === "question"),
     );
   });
 
   /** Le rang d'une classe, d'après l'ordre des réglages. */
-  rang(c: PulseEntry["class"]): number {
-    const i = this.vue?.prefs.order.indexOf(c) ?? -1;
+  rank(c: PulseEntry["class"]): number {
+    const i = this.view?.prefs.order.indexOf(c) ?? -1;
     return i < 0 ? 2 : i;
   }
 
   /** Relit le cœur (sondage du layout). */
-  async lire() {
-    const apps = fenetres.liste;
+  async read() {
+    const apps = windows.list;
     const p: { open_apps?: string[]; battery?: number; charging?: boolean } =
       {};
     // Seulement si la liste des vues a bien été lue (l'accueil y est).
@@ -161,102 +161,102 @@ class Pulse {
       p.battery = Math.round(b.percent);
       p.charging = b.charging;
     }
-    const n = ++this.#demande;
+    const n = ++this.#request;
     let v: PulseView;
     try {
       v = await core.pulseView(p);
     } catch {
       return;
     }
-    if (n < this.#applique) return;
-    this.#applique = n;
+    if (n < this.#applied) return;
+    this.#applied = n;
     // Au premier passage, les événements d'avant ne se rejouent pas ; un
     // cœur relancé repart de zéro.
-    if (this.#vu < 0 || v.seq < this.#vu) this.#vu = v.seq;
-    const neufs = v.events.filter((e) => (e.seq ?? 0) > this.#vu);
-    this.#vu = Math.max(this.#vu, v.seq);
+    if (this.#seen < 0 || v.seq < this.#seen) this.#seen = v.seq;
+    const fresh = v.events.filter((e) => (e.seq ?? 0) > this.#seen);
+    this.#seen = Math.max(this.#seen, v.seq);
     if (
-      JSON.stringify(v.live) !== JSON.stringify(this.vue?.live) ||
-      JSON.stringify(v.working) !== JSON.stringify(this.vue?.working) ||
-      JSON.stringify(v.calm) !== JSON.stringify(this.vue?.calm) ||
-      JSON.stringify(v.prefs) !== JSON.stringify(this.vue?.prefs) ||
-      JSON.stringify(v.events) !== JSON.stringify(this.vue?.events)
+      JSON.stringify(v.live) !== JSON.stringify(this.view?.live) ||
+      JSON.stringify(v.working) !== JSON.stringify(this.view?.working) ||
+      JSON.stringify(v.calm) !== JSON.stringify(this.view?.calm) ||
+      JSON.stringify(v.prefs) !== JSON.stringify(this.view?.prefs) ||
+      JSON.stringify(v.events) !== JSON.stringify(this.view?.events)
     )
-      this.vue = v;
+      this.view = v;
     // Une épingle tombe avec la fin de son activité.
-    if (this.epingle && !v.live.some((e) => e.key === this.epingle))
-      this.epingle = null;
-    for (const e of neufs) {
+    if (this.pinned && !v.live.some((e) => e.key === this.pinned))
+      this.pinned = null;
+    for (const e of fresh) {
       if (!e.takes_bar) continue;
       // Hubio a répondu pendant qu'on lit sa conversation : rien à dire.
       if (e.kind === "hubio_answered" && session.modal) continue;
-      this.arriver(e);
+      this.arrive(e);
     }
   }
 
   /** Un événement arrive : montré, mis à jour sur place, ou en attente. */
-  arriver(e: PulseEntry) {
-    const t = this.transitoire;
-    const maintenant = Date.now();
+  arrive(e: PulseEntry) {
+    const t = this.transient;
+    const now = Date.now();
     if (t && t.entry.key === e.key) {
       // La même source : sur place, sans nouvelle entrée.
       const ms = e.duration_ms ?? 4000;
-      this.transitoire = { ...t, entry: e, fin: Date.now() + ms, total: ms };
-      this.#minuter(ms);
+      this.transient = { ...t, entry: e, end: Date.now() + ms, total: ms };
+      this.#schedule(ms);
       return;
     }
-    if (t && maintenant - t.depuis < DWELL) {
+    if (t && now - t.since < DWELL) {
       // La même source déjà en attente : remplacée, pas comptée deux fois.
       const i = this.#file.findIndex((f) => f.key === e.key);
       if (i >= 0) this.#file[i] = e;
       else this.#file.push(e);
-      clearTimeout(this.#vider);
-      this.#vider = setTimeout(
-        () => this.#viderFile(),
-        DWELL - (maintenant - t.depuis),
+      clearTimeout(this.#flush);
+      this.#flush = setTimeout(
+        () => this.#flushQueue(),
+        DWELL - (now - t.since),
       );
       return;
     }
-    this.#montrer(e);
+    this.#show(e);
   }
 
-  #montrer(e: PulseEntry) {
+  #show(e: PulseEntry) {
     const ms = e.duration_ms ?? 6000;
     const now = Date.now();
-    this.transitoire = { entry: e, depuis: now, fin: now + ms, total: ms };
-    this.#minuter(ms);
+    this.transient = { entry: e, since: now, end: now + ms, total: ms };
+    this.#schedule(ms);
   }
 
-  #minuter(ms: number) {
-    clearTimeout(this.#fin);
-    this.#fin = setTimeout(() => {
-      this.transitoire = null;
-      if (this.#file.length) this.#viderFile();
+  #schedule(ms: number) {
+    clearTimeout(this.#end);
+    this.#end = setTimeout(() => {
+      this.transient = null;
+      if (this.#file.length) this.#flushQueue();
     }, ms);
   }
 
-  #viderFile() {
+  #flushQueue() {
     const f = this.#file;
     this.#file = [];
     if (f.length === 0) return;
     // Un échec ne se fond pas dans un résumé : il passe d'abord, le reste
     // attend son tour.
-    const echec = f.findIndex((e) => e.class === "failure");
-    if (echec >= 0 && f.length >= 2) {
-      this.#file = f.filter((_, i) => i !== echec);
-      this.#montrer(f[echec]);
+    const failure = f.findIndex((e) => e.class === "failure");
+    if (failure >= 0 && f.length >= 2) {
+      this.#file = f.filter((_, i) => i !== failure);
+      this.#show(f[failure]);
       return;
     }
     // Plusieurs à la fois : un résumé, les détails attendent dans la vue dépliée.
-    this.#montrer(
-      f.length >= 2 ? resume(f.length, this.rang("message")) : f[0],
+    this.#show(
+      f.length >= 2 ? resume(f.length, this.rank("message")) : f[0],
     );
   }
 
   /** Un résultat local (Allow dans la barre) : montré comme un événement. */
-  dire(entry: PulseEntry) {
+  say(entry: PulseEntry) {
     this.#file = [];
-    this.#montrer(entry);
+    this.#show(entry);
   }
 
   /** Keeps a callback for a local action (`{do: "local", id}`), such as
@@ -279,15 +279,15 @@ class Pulse {
 
   /** Le message montré s'efface (on l'a ouvert, on y a répondu). Avec
    *  `key`, seulement si c'est bien lui qui est montré. */
-  effacer(key?: string) {
-    if (key !== undefined && this.transitoire?.entry.key !== key) return;
-    clearTimeout(this.#fin);
-    this.transitoire = null;
-    if (this.#file.length) this.#viderFile();
+  clear(key?: string) {
+    if (key !== undefined && this.transient?.entry.key !== key) return;
+    clearTimeout(this.#end);
+    this.transient = null;
+    if (this.#file.length) this.#flushQueue();
   }
 
-  epingler(key: string) {
-    this.epingle = key;
+  pin(key: string) {
+    this.pinned = key;
   }
 
   /** Lance ou arrête le Calm. */
@@ -297,17 +297,17 @@ class Pulse {
     } catch {
       // rien : le prochain sondage dira l'état
     }
-    await this.lire();
+    await this.read();
   }
 
   /** Sonde le cœur tant que le layout est monté. */
-  suivre(): () => void {
-    this.lire();
-    const t = setInterval(() => this.lire(), 1500);
+  watch(): () => void {
+    this.read();
+    const t = setInterval(() => this.read(), 1500);
     return () => {
       clearInterval(t);
-      clearTimeout(this.#fin);
-      clearTimeout(this.#vider);
+      clearTimeout(this.#end);
+      clearTimeout(this.#flush);
     };
   }
 }

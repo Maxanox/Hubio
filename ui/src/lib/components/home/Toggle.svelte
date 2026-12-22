@@ -11,7 +11,7 @@
 
 <button
 	type="button"
-	class={['bascule', on && 'on']}
+	class={['switch', on && 'on']}
 	role="switch"
 	aria-checked={on}
 	aria-label={label}
@@ -20,7 +20,7 @@
 ><span></span></button>
 
 <style>
-	.bascule {
+	.switch {
 		position: relative;
 		flex: none;
 		width: 2.25rem;
@@ -30,7 +30,7 @@
 		border-radius: 0.7rem;
 		background: var(--hb-surface-strong);
 	}
-	.bascule span {
+	.switch span {
 		position: absolute;
 		top: 0.125rem;
 		left: 0.125rem;
@@ -39,15 +39,15 @@
 		border-radius: 50%;
 		background: var(--hb-text-3);
 	}
-	.bascule.on {
+	.switch.on {
 		border-color: transparent;
 		background: var(--hb-accent);
 	}
-	.bascule.on span {
+	.switch.on span {
 		left: 1rem;
 		background: var(--hb-bg);
 	}
-	.bascule:disabled {
+	.switch:disabled {
 		opacity: 0.4;
 	}
 </style>

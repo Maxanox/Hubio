@@ -3,17 +3,17 @@
 
 	/** Une pastille du contexte de la conversation : ce que Hubio a sous les
 	 *  yeux quand on lui écrit ici (le hub, la ressource ouverte, ses threads…). */
-	export interface Pastille {
+	export interface Chip {
 		/** Unique dans la liste. */
-		cle: string;
-		libelle: string;
+		key: string;
+		label: string;
 		/** Une icône Lucide. */
-		icone: Component<Record<string, unknown>>;
+		icon: Component<Record<string, unknown>>;
 		/** Couleur de l'icône (#lib/palette.js) ; ink.muted par défaut. */
-		encre?: string;
+		tint?: string;
 		/** « attend ton accord » : la pastille prend l'ambre. */
 		attention?: boolean;
-		titre?: string;
+		title?: string;
 		/** Ce que fait un clic (sinon la pastille n'est qu'une étiquette). */
 		onclick?: () => void;
 	}
@@ -28,35 +28,35 @@
 	import { n } from '../hub/Block.svelte';
 
 	let {
-		pastilles,
-		loin,
-		onbas
+		chips,
+		far,
+		ondown
 	}: {
-		pastilles: Pastille[];
+		chips: Chip[];
 		/** On a remonté le fil au-delà du seuil : le bouton pour redescendre apparaît. */
-		loin: boolean;
-		onbas: () => void;
+		far: boolean;
+		ondown: () => void;
 	} = $props();
 </script>
 
-{#if pastilles.length > 0 || loin}
-	<div class="pastilles">
-		{#each pastilles as p (p.cle)}
-			{@const Icone = p.icone}
+{#if chips.length > 0 || far}
+	<div class="chips">
+		{#each chips as p (p.key)}
+			{@const Icon = p.icon}
 			{#if p.onclick}
-				<button type="button" class={['pastille', p.attention && 'attention']} title={p.titre} onclick={p.onclick}>
-					<Icone class="size-3.5" color={p.attention ? ink.warn : (p.encre ?? ink.muted)} data-n={n()} />
-					<span>{p.libelle}</span>
+				<button type="button" class={['chip', p.attention && 'attention']} title={p.title} onclick={p.onclick}>
+					<Icon class="size-3.5" color={p.attention ? ink.warn : (p.tint ?? ink.muted)} data-n={n()} />
+					<span>{p.label}</span>
 				</button>
 			{:else}
-				<span class={['pastille', p.attention && 'attention']} title={p.titre}>
-					<Icone class="size-3.5" color={p.attention ? ink.warn : (p.encre ?? ink.muted)} data-n={n()} />
-					<span>{p.libelle}</span>
+				<span class={['chip', p.attention && 'attention']} title={p.title}>
+					<Icon class="size-3.5" color={p.attention ? ink.warn : (p.tint ?? ink.muted)} data-n={n()} />
+					<span>{p.label}</span>
 				</span>
 			{/if}
 		{/each}
-		{#if loin}
-			<button type="button" class="pastille bas hb-rise-in" aria-label="Scroll to the latest message" title="Scroll to the latest message" onclick={onbas}>
+		{#if far}
+			<button type="button" class="chip bottom hb-rise-in" aria-label="Scroll to the latest message" title="Scroll to the latest message" onclick={ondown}>
 				<ArrowDownIcon class="size-4" color={ink.text} data-n={n()} />
 			</button>
 		{/if}
@@ -66,7 +66,7 @@
 <style>
 	/* Posées par-dessus le bas du fil (le conteneur est en position: relative) :
 	   le texte défile dessous, les pastilles restent juste au-dessus du champ. */
-	.pastilles {
+	.chips {
 		position: absolute;
 		left: 0.75rem;
 		right: 0.75rem;
@@ -80,7 +80,7 @@
 		/* Les clics passent entre les pastilles, vers le fil. */
 		pointer-events: none;
 	}
-	.pastille {
+	.chip {
 		pointer-events: auto;
 		display: inline-flex;
 		align-items: center;
@@ -98,22 +98,22 @@
 		font-size: var(--hb-text-sm);
 		white-space: nowrap;
 	}
-	.pastille > span {
+	.chip > span {
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	button.pastille {
+	button.chip {
 		cursor: pointer;
 	}
-	button.pastille:hover {
+	button.chip:hover {
 		color: var(--hb-text);
 		border-color: var(--hb-text-3);
 	}
-	.pastille.attention {
+	.chip.attention {
 		color: var(--hb-warn);
 	}
 	/* Le bouton pour redescendre : un rond, à la suite des pastilles. */
-	.pastille.bas {
+	.chip.bottom {
 		justify-content: center;
 		width: 2rem;
 		padding: 0;

@@ -3,13 +3,13 @@
 // composants de l'OS (`AgentView.svelte`). Ce n'est pas du HTML : rien ici
 // n'est exécuté ni stylé par l'agent. Les garanties :
 //
-// - seules les balises et les attributs de `BALISES` existent ; une balise
+// - seules les balises et les attributs de `TAGS` existent ; une balise
 //   inconnue ne rend que son texte, un attribut inconnu est ignoré ;
 // - les valeurs d'attribut sont des mots d'une liste, des nombres bornés ou
 //   du texte court : jamais d'URL, de style, de classe ni de gestionnaire ;
 // - la taille est bornée (nœuds, profondeur, texte, boîtes d'un schéma) ; un
 //   bloc qui dépasse, ou mal formé, est rendu en simple texte ;
-// - le seul clic possible ouvre un objet de l'OS (pastilles de `objets.ts`).
+// - le seul clic possible ouvre un objet de l'OS (pastilles de `objects.ts`).
 //
 //   <View>
 //     <Row>
@@ -19,76 +19,76 @@
 //     <Diagram><Box id="a" title="Demande" /><Box id="b" title="Thread" /><Arrow from="a" to="b" label="confie" /></Diagram>
 //   </View>
 
-import { NOMS, type NomObjet, type ObjetCite } from './objets.js';
+import { NAMES, type ObjectName, type CitedObject } from './objects.js';
 
-export const LIMITES = {
+export const LIMITS = {
 	/** Longueur du bloc, balises comprises. */
 	source: 6000,
-	noeuds: 80,
-	profondeur: 6,
+	nodes: 80,
+	depth: 6,
 	/** Texte d'un attribut. */
-	attribut: 80,
-	boites: 12,
-	fleches: 24,
-	colonnes: 4
+	attribute: 80,
+	boxes: 12,
+	arrows: 24,
+	columns: 4
 } as const;
 
-type Regle =
-	| { genre: 'texte' }
-	| { genre: 'mot'; mots: readonly string[] }
-	| { genre: 'nombre'; min: number; max: number }
-	| { genre: 'cle' };
+type Rule =
+	| { objectKind: 'text' }
+	| { objectKind: 'word'; words: readonly string[] }
+	| { objectKind: 'number'; min: number; max: number }
+	| { objectKind: 'key' };
 
-const texte: Regle = { genre: 'texte' };
-const cle: Regle = { genre: 'cle' };
-const ton: Regle = { genre: 'mot', mots: ['neutral', 'accent', 'ok', 'warn', 'danger'] };
+const text: Rule = { objectKind: 'text' };
+const key: Rule = { objectKind: 'key' };
+const tone: Rule = { objectKind: 'word', words: ['neutral', 'accent', 'ok', 'warn', 'danger'] };
 
 /** La liste fermée : chaque balise, ses attributs, et les enfants qu'elle admet. */
-export const BALISES = {
-	View: { attributs: {}, enfants: 'blocs' },
-	Row: { attributs: {}, enfants: 'blocs' },
-	Column: { attributs: {}, enfants: 'blocs' },
-	Grid: { attributs: { columns: { genre: 'nombre', min: 1, max: LIMITES.colonnes } }, enfants: 'blocs' },
-	Card: { attributs: { title: texte, tone: ton }, enfants: 'blocs' },
-	Heading: { attributs: {}, enfants: 'ligne' },
-	Text: { attributs: { tone: { genre: 'mot', mots: ['normal', 'muted'] } }, enfants: 'ligne' },
-	Badge: { attributs: { tone: ton }, enfants: 'ligne' },
-	Meter: { attributs: { value: { genre: 'nombre', min: 0, max: 100 }, label: texte, tone: ton }, enfants: 'rien' },
-	Stat: { attributs: { value: texte, label: texte }, enfants: 'rien' },
-	Steps: { attributs: {}, enfants: ['Step'] },
+export const TAGS = {
+	View: { attributes: {}, children: 'blocks' },
+	Row: { attributes: {}, children: 'blocks' },
+	Column: { attributes: {}, children: 'blocks' },
+	Grid: { attributes: { columns: { objectKind: 'number', min: 1, max: LIMITS.columns } }, children: 'blocks' },
+	Card: { attributes: { title: text, tone: tone }, children: 'blocks' },
+	Heading: { attributes: {}, children: 'row' },
+	Text: { attributes: { tone: { objectKind: 'word', words: ['normal', 'muted'] } }, children: 'row' },
+	Badge: { attributes: { tone: tone }, children: 'row' },
+	Meter: { attributes: { value: { objectKind: 'number', min: 0, max: 100 }, label: text, tone: tone }, children: 'nothing' },
+	Stat: { attributes: { value: text, label: text }, children: 'nothing' },
+	Steps: { attributes: {}, children: ['Step'] },
 	Step: {
-		attributs: { title: texte, state: { genre: 'mot', mots: ['done', 'active', 'todo'] } },
-		enfants: 'ligne'
+		attributes: { title: text, state: { objectKind: 'word', words: ['done', 'active', 'todo'] } },
+		children: 'row'
 	},
-	Diagram: { attributs: {}, enfants: ['Box', 'Arrow'] },
-	Box: { attributs: { id: cle, title: texte, tone: ton }, enfants: 'ligne' },
-	Arrow: { attributs: { from: cle, to: cle, label: texte }, enfants: 'rien' }
+	Diagram: { attributes: {}, children: ['Box', 'Arrow'] },
+	Box: { attributes: { id: key, title: text, tone: tone }, children: 'row' },
+	Arrow: { attributes: { from: key, to: key, label: text }, children: 'nothing' }
 } as const satisfies Record<
 	string,
-	{ attributs: Record<string, Regle>; enfants: 'blocs' | 'ligne' | 'rien' | readonly string[] }
+	{ attributes: Record<string, Rule>; children: 'blocks' | 'row' | 'nothing' | readonly string[] }
 >;
 
-export type NomBalise = keyof typeof BALISES;
-const estBalise = (n: string): n is NomBalise => Object.hasOwn(BALISES, n);
-const estObjet = (n: string): n is NomObjet => (NOMS as readonly string[]).includes(n);
-/** Ce qui se pose dans un conteneur (`blocs`) : tout sauf les pièces d'un autre. */
-const HORS_BLOCS: readonly string[] = ['View', 'Step', 'Box', 'Arrow'];
+export type TagName = keyof typeof TAGS;
+const isTag = (n: string): n is TagName => Object.hasOwn(TAGS, n);
+const isObject = (n: string): n is ObjectName => (NAMES as readonly string[]).includes(n);
+/** Ce qui se pose dans un conteneur (`blocks`) : tout sauf les pièces d'un autre. */
+const NOT_BLOCKS: readonly string[] = ['View', 'Step', 'Box', 'Arrow'];
 
-export type Noeud =
-	| { type: 'texte'; texte: string }
-	| { type: 'objet'; objet: ObjetCite }
+export type ViewNode =
+	| { type: 'text'; text: string }
+	| { type: 'object'; object: CitedObject }
 	| {
-			type: 'balise';
-			nom: NomBalise;
-			attributs: Record<string, string | number>;
-			enfants: Noeud[];
+			type: 'tag';
+			name: TagName;
+			attributes: Record<string, string | number>;
+			children: ViewNode[];
 	  };
 
-export type Balise = Extract<Noeud, { type: 'balise' }>;
+export type Tag = Extract<ViewNode, { type: 'tag' }>;
 
-export type Morceau =
-	| { type: 'markdown'; texte: string }
-	| { type: 'vue'; source: string; complet: boolean };
+export type Piece =
+	| { type: 'markdown'; text: string }
+	| { type: 'view'; source: string; complete: boolean };
 
 /**
  * La réponse découpée : le Markdown, et les blocs `<View>` (en tête de
@@ -96,145 +96,145 @@ export type Morceau =
  * par le Markdown ni par le HTML. Un bloc encore ouvert (la réponse arrive)
  * va jusqu'au bout du texte.
  */
-export function decouperVues(texte: string): Morceau[] {
-	const out: Morceau[] = [];
-	const debut = /^[ \t]{0,3}<View\s*>/gm;
-	let fin = 0;
-	for (let m = debut.exec(texte); m; m = debut.exec(texte)) {
+export function splitViews(text: string): Piece[] {
+	const out: Piece[] = [];
+	const start = /^[ \t]{0,3}<View\s*>/gm;
+	let end = 0;
+	for (let m = start.exec(text); m; m = start.exec(text)) {
 		// Dans un bloc de code (nombre impair de clôtures avant) : du texte.
-		const clotures = texte.slice(fin, m.index).match(/^[ \t]{0,3}(```|~~~)/gm)?.length ?? 0;
-		if (clotures % 2) continue;
-		const ferme = texte.indexOf('</View>', m.index);
-		const stop = ferme < 0 ? texte.length : ferme + '</View>'.length;
-		if (m.index > fin) out.push({ type: 'markdown', texte: texte.slice(fin, m.index) });
-		out.push({ type: 'vue', source: texte.slice(m.index, stop), complet: ferme >= 0 });
-		fin = debut.lastIndex = stop;
+		const fences = text.slice(end, m.index).match(/^[ \t]{0,3}(```|~~~)/gm)?.length ?? 0;
+		if (fences % 2) continue;
+		const closed = text.indexOf('</View>', m.index);
+		const stop = closed < 0 ? text.length : closed + '</View>'.length;
+		if (m.index > end) out.push({ type: 'markdown', text: text.slice(end, m.index) });
+		out.push({ type: 'view', source: text.slice(m.index, stop), complete: closed >= 0 });
+		end = start.lastIndex = stop;
 	}
-	if (fin < texte.length) out.push({ type: 'markdown', texte: texte.slice(fin) });
-	return out.filter((p) => p.type === 'vue' || p.texte.trim() !== '');
+	if (end < text.length) out.push({ type: 'markdown', text: text.slice(end) });
+	return out.filter((p) => p.type === 'view' || p.text.trim() !== '');
 }
 
 // ---------------------------------------------------------------------------
 // Lecture : un petit analyseur de balises, strict, sans rien d'un navigateur.
 
-interface Brut {
-	nom: string;
-	attributs: Record<string, string>;
-	enfants: (Brut | string)[];
+interface RawNode {
+	name: string;
+	attributes: Record<string, string>;
+	children: (RawNode | string)[];
 }
 
-const OUVRANTE = /^<([A-Za-z][A-Za-z0-9]{0,15})((?:\s+[A-Za-z-]{1,16}=(?:"[^"<>]*"|\{[^{}<>]*\}))*)\s*(\/?)>/;
-const ATTRIBUT = /\s+([A-Za-z-]{1,16})=(?:"([^"<>]*)"|\{([^{}<>]*)\})/g;
-const ENTITES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"' };
-const clair = (s: string) => s.replace(/&(?:lt|gt|amp|quot);/g, (e) => ENTITES[e]);
+const OPENING_TAG = /^<([A-Za-z][A-Za-z0-9]{0,15})((?:\s+[A-Za-z-]{1,16}=(?:"[^"<>]*"|\{[^{}<>]*\}))*)\s*(\/?)>/;
+const ATTRIBUTE = /\s+([A-Za-z-]{1,16})=(?:"([^"<>]*)"|\{([^{}<>]*)\})/g;
+const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"' };
+const decodeEntities = (s: string) => s.replace(/&(?:lt|gt|amp|quot);/g, (e) => ENTITIES[e]);
 
 /** L'arbre brut, ou `undefined` si le bloc est mal formé. */
-function lire(source: string): Brut | undefined {
+function read(source: string): RawNode | undefined {
 	let i = 0;
-	let compte = 0;
-	function element(profondeur: number): Brut | undefined {
-		const m = OUVRANTE.exec(source.slice(i));
-		if (!m || profondeur > LIMITES.profondeur || ++compte > LIMITES.noeuds) return undefined;
+	let count = 0;
+	function element(depth: number): RawNode | undefined {
+		const m = OPENING_TAG.exec(source.slice(i));
+		if (!m || depth > LIMITS.depth || ++count > LIMITS.nodes) return undefined;
 		i += m[0].length;
-		const attributs: Record<string, string> = {};
-		for (const a of m[2].matchAll(ATTRIBUT)) attributs[a[1]] = clair(a[2] ?? a[3] ?? '');
-		const noeud: Brut = { nom: m[1], attributs, enfants: [] };
-		if (m[3]) return noeud;
-		const fermante = `</${m[1]}>`;
+		const attributes: Record<string, string> = {};
+		for (const a of m[2].matchAll(ATTRIBUTE)) attributes[a[1]] = decodeEntities(a[2] ?? a[3] ?? '');
+		const viewNode: RawNode = { name: m[1], attributes, children: [] };
+		if (m[3]) return viewNode;
+		const closingTag = `</${m[1]}>`;
 		for (;;) {
-			const suivant = source.indexOf('<', i);
-			if (suivant < 0) return undefined;
-			if (suivant > i) {
-				noeud.enfants.push(clair(source.slice(i, suivant)));
-				i = suivant;
+			const next = source.indexOf('<', i);
+			if (next < 0) return undefined;
+			if (next > i) {
+				viewNode.children.push(decodeEntities(source.slice(i, next)));
+				i = next;
 			}
-			if (source.startsWith(fermante, i)) {
-				i += fermante.length;
-				return noeud;
+			if (source.startsWith(closingTag, i)) {
+				i += closingTag.length;
+				return viewNode;
 			}
 			if (source.startsWith('</', i)) return undefined;
-			const enfant = element(profondeur + 1);
-			if (!enfant) return undefined;
-			noeud.enfants.push(enfant);
+			const child = element(depth + 1);
+			if (!child) return undefined;
+			viewNode.children.push(child);
 		}
 	}
-	const racine = element(1);
-	return racine && source.slice(i).trim() === '' ? racine : undefined;
+	const root = element(1);
+	return root && source.slice(i).trim() === '' ? root : undefined;
 }
 
-function texteDe(b: Brut | string): string {
-	return typeof b === 'string' ? b : b.enfants.map(texteDe).join(' ');
+function textOf(b: RawNode | string): string {
+	return typeof b === 'string' ? b : b.children.map(textOf).join(' ');
 }
 
-const serre = (s: string) => s.replace(/\s+/g, ' ');
+const squeeze = (s: string) => s.replace(/\s+/g, ' ');
 
-function valider(b: Brut, nom: NomBalise): Balise {
-	const regle = BALISES[nom];
-	const attributs: Record<string, string | number> = {};
-	for (const [cleAttr, r] of Object.entries(regle.attributs) as [string, Regle][]) {
-		const brut = b.attributs[cleAttr];
-		if (brut === undefined) continue;
-		const v = serre(brut).trim();
-		if (r.genre === 'texte') attributs[cleAttr] = v.slice(0, LIMITES.attribut);
-		else if (r.genre === 'mot' && r.mots.includes(v)) attributs[cleAttr] = v;
-		else if (r.genre === 'cle' && /^[A-Za-z0-9_-]{1,24}$/.test(v)) attributs[cleAttr] = v;
-		else if (r.genre === 'nombre' && /^-?[0-9]{1,6}(\.[0-9]{1,3})?$/.test(v)) {
-			attributs[cleAttr] = Math.min(r.max, Math.max(r.min, Number(v)));
+function validate(b: RawNode, name: TagName): Tag {
+	const rule = TAGS[name];
+	const attributes: Record<string, string | number> = {};
+	for (const [attrName, r] of Object.entries(rule.attributes) as [string, Rule][]) {
+		const raw = b.attributes[attrName];
+		if (raw === undefined) continue;
+		const v = squeeze(raw).trim();
+		if (r.objectKind === 'text') attributes[attrName] = v.slice(0, LIMITS.attribute);
+		else if (r.objectKind === 'word' && r.words.includes(v)) attributes[attrName] = v;
+		else if (r.objectKind === 'key' && /^[A-Za-z0-9_-]{1,24}$/.test(v)) attributes[attrName] = v;
+		else if (r.objectKind === 'number' && /^-?[0-9]{1,6}(\.[0-9]{1,3})?$/.test(v)) {
+			attributes[attrName] = Math.min(r.max, Math.max(r.min, Number(v)));
 		}
 	}
-	const enfants: Noeud[] = [];
-	const pousseTexte = (t: string) => {
-		const s = serre(t);
+	const children: ViewNode[] = [];
+	const pushText = (t: string) => {
+		const s = squeeze(t);
 		if (!s.trim()) return;
-		const dernier = enfants[enfants.length - 1];
-		if (dernier?.type === 'texte') dernier.texte += s;
-		else enfants.push({ type: 'texte', texte: s });
+		const last = children[children.length - 1];
+		if (last?.type === 'text') last.text += s;
+		else children.push({ type: 'text', text: s });
 	};
-	for (const e of b.enfants) {
-		if (regle.enfants === 'rien') break;
+	for (const e of b.children) {
+		if (rule.children === 'nothing') break;
 		if (typeof e === 'string') {
 			// Du texte entre deux pièces d'une liste ou d'un schéma : ignoré.
-			if (regle.enfants === 'blocs' || regle.enfants === 'ligne') pousseTexte(e);
+			if (rule.children === 'blocks' || rule.children === 'row') pushText(e);
 			continue;
 		}
-		if (estObjet(e.nom)) {
-			const id = serre(e.attributs.id ?? '').trim();
-			const ok = e.nom === 'Thread' ? /^[0-9]{1,12}$/.test(id) : id.length > 0 && id.length <= 200;
-			if (ok && typeof regle.enfants === 'string') {
-				enfants.push({
-					type: 'objet',
-					objet: { tag: e.nom, id, label: serre(texteDe(e)).trim().slice(0, 120) }
+		if (isObject(e.name)) {
+			const id = squeeze(e.attributes.id ?? '').trim();
+			const ok = e.name === 'Thread' ? /^[0-9]{1,12}$/.test(id) : id.length > 0 && id.length <= 200;
+			if (ok && typeof rule.children === 'string') {
+				children.push({
+					type: 'object',
+					object: { tag: e.name, id, label: squeeze(textOf(e)).trim().slice(0, 120) }
 				});
-			} else pousseTexte(texteDe(e));
+			} else pushText(textOf(e));
 			continue;
 		}
-		const admis =
-			estBalise(e.nom) &&
-			(regle.enfants === 'blocs'
-				? !HORS_BLOCS.includes(e.nom)
-				: regle.enfants !== 'ligne' && (regle.enfants as readonly string[]).includes(e.nom));
-		if (admis && estBalise(e.nom)) enfants.push(valider(e, e.nom));
+		const allowed =
+			isTag(e.name) &&
+			(rule.children === 'blocks'
+				? !NOT_BLOCKS.includes(e.name)
+				: rule.children !== 'row' && (rule.children as readonly string[]).includes(e.name));
+		if (allowed && isTag(e.name)) children.push(validate(e, e.name));
 		// Inconnue, ou pas à sa place : seulement son texte.
-		else if (regle.enfants === 'blocs' || regle.enfants === 'ligne') pousseTexte(texteDe(e));
+		else if (rule.children === 'blocks' || rule.children === 'row') pushText(textOf(e));
 	}
-	return { type: 'balise', nom, attributs, enfants };
+	return { type: 'tag', name, attributes, children };
 }
 
 /**
  * Le bloc lu et validé. `undefined` : mal formé ou trop gros, à rendre en
- * simple texte (`texteSeul`).
+ * simple texte (`plainText`).
  */
-export function lireVue(source: string): Balise | undefined {
-	if (source.length > LIMITES.source) return undefined;
-	const brut = lire(source.replace(/\u200B/g, '').trim());
-	if (!brut || brut.nom !== 'View') return undefined;
-	const vue = valider(brut, 'View');
-	return vue.enfants.length ? vue : undefined;
+export function parseView(source: string): Tag | undefined {
+	if (source.length > LIMITS.source) return undefined;
+	const raw = read(source.replace(/\u200B/g, '').trim());
+	if (!raw || raw.name !== 'View') return undefined;
+	const view = validate(raw, 'View');
+	return view.children.length ? view : undefined;
 }
 
 /** Le texte d'un bloc sans aucune balise (repli). */
-export function texteSeul(source: string): string {
-	return clair(source.replace(/\u200B/g, '').replace(/<[^>]{0,400}>/g, ' '))
+export function plainText(source: string): string {
+	return decodeEntities(source.replace(/\u200B/g, '').replace(/<[^>]{0,400}>/g, ' '))
 		.replace(/\s+/g, ' ')
 		.trim();
 }
@@ -243,63 +243,63 @@ export function texteSeul(source: string): string {
 // Schéma : des boîtes rangées par niveaux, de gauche à droite.
 
 export interface Schema {
-	boites: { id: string; titre: string; texte: Noeud[]; ton: string; colonne: number; rang: number }[];
-	fleches: { de: string; vers: string; label: string }[];
-	colonnes: number;
-	rangs: number;
+	boxes: { id: string; title: string; text: ViewNode[]; tone: string; column: number; rank: number }[];
+	arrows: { from: string; to: string; label: string }[];
+	columns: number;
+	ranks: number;
 }
 
 /** Place les boîtes d'un `<Diagram>` : le niveau d'une boîte suit ses flèches. */
-export function placer(diagramme: Balise): Schema {
-	const boites = diagramme.enfants
-		.filter((n): n is Balise => n.type === 'balise' && n.nom === 'Box')
-		.slice(0, LIMITES.boites)
+export function reposition(diagram: Tag): Schema {
+	const boxes = diagram.children
+		.filter((n): n is Tag => n.type === 'tag' && n.name === 'Box')
+		.slice(0, LIMITS.boxes)
 		.map((b, i) => ({
-			id: String(b.attributs.id ?? `_${i}`),
-			titre: String(b.attributs.title ?? ''),
-			texte: b.enfants,
-			ton: String(b.attributs.tone ?? 'neutral'),
-			colonne: 0,
-			rang: 0
+			id: String(b.attributes.id ?? `_${i}`),
+			title: String(b.attributes.title ?? ''),
+			text: b.children,
+			tone: String(b.attributes.tone ?? 'neutral'),
+			column: 0,
+			rank: 0
 		}));
-	const connues = new Map(boites.map((b) => [b.id, b]));
-	const fleches = diagramme.enfants
-		.filter((n): n is Balise => n.type === 'balise' && n.nom === 'Arrow')
+	const known = new Map(boxes.map((b) => [b.id, b]));
+	const arrows = diagram.children
+		.filter((n): n is Tag => n.type === 'tag' && n.name === 'Arrow')
 		.map((f) => ({
-			de: String(f.attributs.from ?? ''),
-			vers: String(f.attributs.to ?? ''),
-			label: String(f.attributs.label ?? '')
+			from: String(f.attributes.from ?? ''),
+			to: String(f.attributes.to ?? ''),
+			label: String(f.attributes.label ?? '')
 		}))
-		.filter((f) => f.de !== f.vers && connues.has(f.de) && connues.has(f.vers))
-		.slice(0, LIMITES.fleches);
+		.filter((f) => f.from !== f.to && known.has(f.from) && known.has(f.to))
+		.slice(0, LIMITS.arrows);
 	// Niveau = plus long chemin depuis une source ; borné, donc un cycle ne
 	// fait pas tourner sans fin.
-	for (let tour = 0; tour < boites.length; tour++) {
-		let bouge = false;
-		for (const f of fleches) {
-			const de = connues.get(f.de)!;
-			const vers = connues.get(f.vers)!;
-			if (vers.colonne < de.colonne + 1 && de.colonne + 1 < boites.length) {
-				vers.colonne = de.colonne + 1;
-				bouge = true;
+	for (let turn = 0; turn < boxes.length; turn++) {
+		let moves = false;
+		for (const f of arrows) {
+			const from = known.get(f.from)!;
+			const to = known.get(f.to)!;
+			if (to.column < from.column + 1 && from.column + 1 < boxes.length) {
+				to.column = from.column + 1;
+				moves = true;
 			}
 		}
-		if (!bouge) break;
+		if (!moves) break;
 	}
 	// Sans flèche du tout : une simple rangée, dans l'ordre.
-	if (!fleches.length) boites.forEach((b, i) => (b.colonne = i));
+	if (!arrows.length) boxes.forEach((b, i) => (b.column = i));
 	// Pas de colonne vide, puis un rang par boîte dans sa colonne.
-	const utilisees = [...new Set(boites.map((b) => b.colonne))].sort((a, b) => a - b);
-	const parColonne = new Map<number, number>();
-	for (const b of boites) {
-		b.colonne = utilisees.indexOf(b.colonne);
-		b.rang = parColonne.get(b.colonne) ?? 0;
-		parColonne.set(b.colonne, b.rang + 1);
+	const used = [...new Set(boxes.map((b) => b.column))].sort((a, b) => a - b);
+	const byColumn = new Map<number, number>();
+	for (const b of boxes) {
+		b.column = used.indexOf(b.column);
+		b.rank = byColumn.get(b.column) ?? 0;
+		byColumn.set(b.column, b.rank + 1);
 	}
 	return {
-		boites,
-		fleches,
-		colonnes: utilisees.length,
-		rangs: Math.max(0, ...parColonne.values())
+		boxes,
+		arrows,
+		columns: used.length,
+		ranks: Math.max(0, ...byColumn.values())
 	};
 }

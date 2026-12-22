@@ -2,7 +2,7 @@
 	// Les demandes d'accord : ce qu'un agent ne peut pas faire sans toi. Une
 	// carte par demande, comme sur l'accueil : la raison, le détail, puis les
 	// réponses possibles.
-	import { resolve as chemin } from '$app/paths';
+	import { resolve as path } from '$app/paths';
 	import { canAlways, core, safetyCell, type PendingRequest } from '#lib';
 	import { ink } from '#lib/palette.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
@@ -36,20 +36,20 @@
 </script>
 
 <section class="flex flex-col gap-2">
-	<h2 class="hb-label titre">
+	<h2 class="hb-label title">
 		{#if pending.length > 0}<span class="point"></span>{/if}
 		Needs your approval
-		{#if pending.length > 0}<span class="compte">{pending.length}</span>{/if}
+		{#if pending.length > 0}<span class="count">{pending.length}</span>{/if}
 	</h2>
 	{#if pending.length === 0}
 		<p class="hb-hint px-2">Nothing is waiting for you.</p>
 	{/if}
 	{#each pending as p (p.request)}
-		<article class="hb-card carte">
+		<article class="hb-card card">
 			<p class="hb-hint">{agentName(p.component) ?? p.component} asks for your approval</p>
-			<p class="raison">{p.reason}</p>
+			<p class="reason">{p.reason}</p>
 			{#if safetyCell(p.why)}
-				<a class="hb-hint reglage" href={chemin('/settings') + '?section=securite&cell=' + safetyCell(p.why)}
+				<a class="hb-hint setting" href={path('/settings') + '?section=safety&cell=' + safetyCell(p.why)}
 					>Asked because of Settings › Safety. Change this rule</a
 				>
 			{/if}
@@ -63,11 +63,11 @@
 			{/if}
 			{#if p.tool === 'plan_propose' && Array.isArray(p.arguments?.steps)}
 				<!-- Numéros écrits à la main : Servo affiche « 0. » à chaque ligne d'une liste numérotée. -->
-				<ol class="etapes">
+				<ol class="steps">
 					{#each p.arguments.steps as PlanStep[] as step, i (i)}
 						<li>
-							<span class="numero">{i + 1}</span>
-							<span class="min-w-0 break-words"><span class="outil">{step.tool}</span> {describe(step)}</span>
+							<span class="number">{i + 1}</span>
+							<span class="min-w-0 break-words"><span class="tool">{step.tool}</span> {describe(step)}</span>
 						</li>
 					{/each}
 				</ol>
@@ -105,7 +105,7 @@
 </section>
 
 <style>
-	.titre {
+	.title {
 		display: flex;
 		align-items: center;
 		gap: 0.4rem;
@@ -117,26 +117,26 @@
 		border-radius: 999px;
 		background: var(--hb-warn);
 	}
-	.compte {
+	.count {
 		font-weight: 400;
 		color: var(--hb-text-3);
 	}
-	.carte {
+	.card {
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
 		padding: 0.75rem;
 	}
-	.carte :global(.hb-btn) {
+	.card :global(.hb-btn) {
 		padding: 0 0.5rem;
 	}
-	.raison {
+	.reason {
 		font-size: var(--hb-text-sm);
 		font-weight: 500;
 		line-height: 1.5;
 		color: var(--hb-text);
 	}
-	.etapes {
+	.steps {
 		display: flex;
 		flex-direction: column;
 		gap: 0.375rem;
@@ -147,18 +147,18 @@
 		line-height: 1.5;
 		color: var(--hb-text-2);
 	}
-	.etapes li {
+	.steps li {
 		display: flex;
 		gap: 0.5rem;
 	}
-	.numero {
+	.number {
 		flex: none;
 		width: 1rem;
 		text-align: right;
 		color: var(--hb-text-3);
 		font-variant-numeric: tabular-nums;
 	}
-	.outil {
+	.tool {
 		font-family: var(--hb-font-mono);
 		color: var(--hb-text);
 	}

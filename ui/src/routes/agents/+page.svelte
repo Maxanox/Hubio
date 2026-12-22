@@ -9,6 +9,6 @@
 
 	onMount(() => {
 		goto(resolve('/'), { replaceState: true });
-		session.ouvrirThread();
+		session.openThread();
 	});
 </script>

@@ -12,8 +12,8 @@
 // Markdown d'un coup, comme avant (fs_save).
 "use strict";
 
-const DOSSIER = "~/Documents/Docs";
-const RAFRAICHIR_MS = 3000;
+const FOLDER = "~/Documents/Docs";
+const REFRESH_MS = 3000;
 
 // Ouverte seule (galerie des apps) : tous les docs de ~/Documents/Docs,
 // rangées par hub. Il n'y a pas de docs de hub : un hub étiquette des docs
@@ -22,143 +22,143 @@ const RAFRAICHIR_MS = 3000;
 // docs qui portent l'étiquette du hub, que le cœur limite de toute façon ;
 // un doc créé ici reçoit l'étiquette. ?open=<chemin> : ce doc seule, sans la liste
 // (l'onglet du hub porte le nom du doc).
-const adresse = new URLSearchParams(location.search);
-const HUB = adresse.get("hub");
-const SEULE = HUB ? adresse.get("open") : null;
+const address = new URLSearchParams(location.search);
+const HUB = address.get("hub");
+const READ_ONLY = HUB ? address.get("open") : null;
 
 const $ = (id) => document.getElementById(id);
 const ui = {
-  liste: $("liste"), filtre: $("filtre"), pied: $("pied"), vide: $("vide"), doc: $("doc"),
-  titre: $("titre"), chemin: $("chemin"), etat: $("etat"), apercu: $("apercu"),
-  editeur: $("editeur"), basculer: $("basculer"), enregistrer: $("enregistrer"),
-  corbeille: $("corbeille"), retirer: $("retirer"), message: $("message"), lieu: $("lieu"),
-  histoire: $("histoire"),
+  list: $("list"), filter: $("filter"), foot: $("foot"), empty: $("empty"), doc: $("doc"),
+  title: $("title"), path: $("path"), state: $("state"), preview: $("preview"),
+  editor: $("editor"), toggle: $("toggle"), save: $("save"),
+  trash: $("trash"), remove: $("remove"), message: $("message"), place: $("place"),
+  history: $("history"),
 };
 
 /** Les docs connus : chemin (~/…) → { path, name, size, content, title, excerpt }. */
 const docs = new Map();
 /** Docs apparues pendant que l'app était ouverte (écrites par un agent…). */
-const nouvelles = new Set();
-const etat = {
-  courante: null, // chemin du doc ouvert, ou null pour un doc pas encore enregistrée
-  ouverte: false,
+const newOnes = new Set();
+const state = {
+  current: null, // chemin du doc ouvert, ou null pour un doc pas encore enregistrée
+  isOpen: false,
   edition: false,
-  brouillon: "", // texte de l'éditeur
-  modifiee: false,
-  premierChargement: true,
-  dossierAbsent: false,
+  draft: "", // texte de l'éditeur
+  changed: false,
+  firstLoad: true,
+  missingFolder: false,
   hub: null, // { id, name, members } quand l'app est une vue de hub
   hubs: [], // ouverte seule : [{ id, name, members }], les plus récents d'abord
-  blocs: null, // les blocs du document ouvert (doc_blocks), ou null
+  blocks: null, // les blocs du document ouvert (doc_blocks), ou null
   rev: 0, // sa version dans la base des documents
-  vu: 0, // la version vue par l'utilisateur (ce qui est plus récent est surligné)
+  seen: 0, // la version vue par l'utilisateur (ce qui est plus récent est surligné)
   retires: [], // les blocs partis depuis cette version : [{ after, markdown }]
   change: -1, // le changement montré par ‹ › (rang dans la liste)
-  blocEdite: null, // l'identifiant du bloc édité sur place, « + » pour un ajout
-  texteBloc: null, // le texte d'un bloc dont l'enregistrement a échoué (on le garde)
-  attenteDepuis: 0, // depuis quand une section « en attente » est là
-  cellule: null, // la case de tableau éditée : { id, r, c, texte } (r = 0 : l'en-tête)
-  histoire: null, // l'historique ouvert : { versions, choisie, texte }
+  editedBlock: null, // l'identifiant du bloc édité sur place, « + » pour un ajout
+  blockText: null, // le texte d'un bloc dont l'enregistrement a échoué (on le garde)
+  waitingSince: 0, // depuis quand une section « en attente » est là
+  tableCell: null, // la case de tableau éditée : { id, r, c, texte } (r = 0 : l'en-tête)
+  history: null, // l'historique ouvert : { versions, choisie, texte }
 };
 
 /** Pendant qu'on redessine : un champ retiré du document ne s'enregistre pas. */
-let redessin = false;
+let redrawing = false;
 
 /** Réglages gardés par le cœur (hubio.storage) : le dernier doc ouvert
  *  (par hub, ou « all » ouverte seule) et les sections repliées. */
-const REGLAGES = {
-  derniere: `last-doc/${HUB || "all"}`,
-  repliees: "collapsed-groups",
-  vu: (path) => `seen-rev/${path}`,
+const SETTINGS = {
+  last: `last-doc/${HUB || "all"}`,
+  collapsed: "collapsed-groups",
+  seen: (path) => `seen-rev/${path}`,
 };
 /** Sections repliées : id du hub, ou « none » pour « Not in a hub ». */
-let repliees = new Set();
-const garder = (cle, valeur) => hubio.storage.set(cle, valeur).catch(() => {});
+let collapsedGroups = new Set();
+const keep = (key, value) => hubio.storage.set(key, value).catch(() => {});
 
 /** Ouverte seule : les hubs dont un doc porte l'étiquette. */
-const hubsDe = (path) => etat.hubs.filter((h) => h.members.some((m) => m.target === path));
+const hubsOf = (path) => state.hubs.filter((h) => h.members.some((m) => m.target === path));
 
 // ---- Petits outils -------------------------------------------------------------
 
-let minuterieMessage = 0;
-function message(texte, erreur = false) {
-  ui.message.textContent = texte;
-  ui.message.className = erreur ? "erreur" : "";
-  clearTimeout(minuterieMessage);
-  minuterieMessage = setTimeout(() => ui.message.classList.add("cache"), erreur ? 6000 : 2500);
+let messageTimer = 0;
+function message(text, error = false) {
+  ui.message.textContent = text;
+  ui.message.className = error ? "error" : "";
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => ui.message.classList.add("is-hidden"), error ? 6000 : 2500);
 }
 
-const sansAccents = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const chemin = (nom) => `${DOSSIER}/${nom}`;
-const nomDe = (path) => path.slice(path.lastIndexOf("/") + 1);
-const estDoc = (e) => e.kind === "fichier" && /\.(md|markdown|txt)$/i.test(e.name);
+const stripAccents = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const docPath = (name) => `${FOLDER}/${name}`;
+const nameOf = (path) => path.slice(path.lastIndexOf("/") + 1);
+const isDoc = (e) => e.kind === "fichier" && /\.(md|markdown|txt)$/i.test(e.name);
 
 /** Des chemins libres, tirés du titre : « Groceries.md », « Groceries (2).md »… */
-function* cheminsLibres(titre) {
+function* freePaths(title) {
   const base =
-    titre.replace(/[\/\\:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) ||
+    title.replace(/[\/\\:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) ||
     "Untitled";
   for (let n = 1; n < 50; n++) {
-    const path = chemin(n === 1 ? `${base}.md` : `${base} (${n}).md`);
+    const path = docPath(n === 1 ? `${base}.md` : `${base} (${n}).md`);
     if (!docs.has(path)) yield path;
   }
 }
 
 // ---- Lecture du dossier ----------------------------------------------------------
 
-function docDe(path, size, content) {
+function docOf(path, size, content) {
   return {
     path,
-    name: nomDe(path),
+    name: nameOf(path),
     size,
     content,
-    title: markdown.title(content) || nomDe(path).replace(/\.[^.]+$/, ""),
+    title: markdown.title(content) || nameOf(path).replace(/\.[^.]+$/, ""),
     excerpt: markdown.excerpt(content),
   };
 }
 
-async function lireDoc(path, size) {
+async function readDoc(path, size) {
   const { content } = await hubio.readText(path);
-  const doc = docDe(path, size, content);
+  const doc = docOf(path, size, content);
   docs.set(path, doc);
   return doc;
 }
 
 /** Les docs à montrer : { path, size }. Seule, celles du dossier ; dans
  *  un hub, celles du hub (un doc disparue du disque est sautée). */
-async function entreesVisibles() {
+async function visibleEntries() {
   if (HUB) {
-    etat.hub = await hubio.hub();
-    const sorties = [];
-    for (const m of etat.hub.members) {
+    state.hub = await hubio.hub();
+    const outputs = [];
+    for (const m of state.hub.members) {
       if (m.kind !== "doc") continue;
-      if (SEULE && m.target !== SEULE) continue;
+      if (READ_ONLY && m.target !== READ_ONLY) continue;
       // Un doc que l'app ne peut pas lire (hors de ses droits) est sautée,
       // sans casser la liste.
       try {
         const st = await hubio.call("fs_stat", { path: m.target });
-        if (st.exists && st.kind === "fichier") sorties.push({ path: m.target, size: st.size });
+        if (st.exists && st.kind === "fichier") outputs.push({ path: m.target, size: st.size });
       } catch (e) {
         console.log(`Docs: ${m.target} unreadable (${e.message})`);
       }
     }
-    return sorties;
+    return outputs;
   }
   // Le hub de chaque doc ; sans lui, la liste reste à plat.
   try {
-    etat.hubs = (await hubio.hubs()) || [];
+    state.hubs = (await hubio.hubs()) || [];
   } catch (e) {
     console.log(`Docs: hubs unknown (${e.message})`);
-    etat.hubs = [];
+    state.hubs = [];
   }
   try {
-    const entrees = (await hubio.call("fs_list", { dir: DOSSIER })).entries.filter(estDoc);
-    etat.dossierAbsent = false;
-    return entrees.map((e) => ({ path: chemin(e.name), size: e.size }));
+    const entries = (await hubio.call("fs_list", { dir: FOLDER })).entries.filter(isDoc);
+    state.missingFolder = false;
+    return entries.map((e) => ({ path: docPath(e.name), size: e.size }));
   } catch (e) {
     // Le dossier n'existe pas encore : il sera créé au premier enregistrement.
     if (/No such file|introuvable|not found|os error 2/i.test(e.message)) {
-      etat.dossierAbsent = true;
+      state.missingFolder = true;
       return [];
     }
     throw e;
@@ -166,101 +166,101 @@ async function entreesVisibles() {
 }
 
 /** Relit les docs ; ne relit que celles dont la taille a changé. */
-async function rafraichir() {
-  const avant = JSON.stringify(etat.hubs);
-  const entrees = await entreesVisibles();
-  let change = JSON.stringify(etat.hubs) !== avant;
-  const vus = new Set();
-  for (const e of entrees) {
-    vus.add(e.path);
-    const connue = docs.get(e.path);
-    if (connue && connue.size === e.size) continue;
-    await lireDoc(e.path, e.size);
+async function refresh() {
+  const before = JSON.stringify(state.hubs);
+  const entries = await visibleEntries();
+  let change = JSON.stringify(state.hubs) !== before;
+  const seen = new Set();
+  for (const e of entries) {
+    seen.add(e.path);
+    const known = docs.get(e.path);
+    if (known && known.size === e.size) continue;
+    await readDoc(e.path, e.size);
     change = true;
-    if (!connue && !etat.premierChargement && !SEULE) {
-      nouvelles.add(e.path);
+    if (!known && !state.firstLoad && !READ_ONLY) {
+      newOnes.add(e.path);
       message(`New doc: ${docs.get(e.path).title}`);
     }
-    if (connue && e.path === etat.courante) docChangeeAilleurs();
+    if (known && e.path === state.current) docChangedElsewhere();
   }
   for (const path of [...docs.keys()]) {
-    if (!vus.has(path)) {
+    if (!seen.has(path)) {
       docs.delete(path);
       change = true;
-      if (path === etat.courante && !etat.modifiee) fermer();
+      if (path === state.current && !state.changed) close();
     }
   }
-  const premier = etat.premierChargement;
-  etat.premierChargement = false;
-  if (premier && SEULE && docs.has(SEULE)) await ouvrir(SEULE);
-  else if (premier && SEULE) {
-    ui.vide.querySelector("h2").textContent = "This doc is gone";
-    afficherDoc();
-  } else if (premier && !etat.ouverte) {
+  const first = state.firstLoad;
+  state.firstLoad = false;
+  if (first && READ_ONLY && docs.has(READ_ONLY)) await open(READ_ONLY);
+  else if (first && READ_ONLY) {
+    ui.empty.querySelector("h2").textContent = "This doc is gone";
+    renderDoc();
+  } else if (first && !state.isOpen) {
     // On reprend là où on en était.
-    const derniere = await hubio.storage.get(REGLAGES.derniere);
-    if (derniere && docs.has(derniere)) await ouvrir(derniere);
+    const last = await hubio.storage.get(SETTINGS.last);
+    if (last && docs.has(last)) await open(last);
   }
-  if (change || premier) afficherListe();
+  if (change || first) renderList();
 }
 
 /** Le doc ouvert a été modifiée par un autre programme (un agent…). */
-async function docChangeeAilleurs() {
-  if (etat.modifiee) {
+async function docChangedElsewhere() {
+  if (state.changed) {
     message("This doc changed elsewhere; saving will replace it.", true);
     return;
   }
-  etat.brouillon = docs.get(etat.courante).content;
-  await chargerBlocs();
+  state.draft = docs.get(state.current).content;
+  await loadBlocks();
   // Un bloc en cours d'édition reste tel quel : son enregistrement dira
   // s'il a changé entre-temps.
-  if (etat.blocEdite || etat.cellule) return;
-  if (etat.histoire) {
+  if (state.editedBlock || state.tableCell) return;
+  if (state.history) {
     // Une version de plus : la liste se met à jour, la lecture reste.
-    chargerHistoire(true);
+    loadHistory(true);
     return;
   }
-  afficherDoc();
+  renderDoc();
 }
 
 // ---- Blocs ------------------------------------------------------------------------
 
 /** Les blocs du document ouvert, avec qui a changé chacun. */
-async function chargerBlocs(vu = etat.vu) {
-  const path = etat.courante;
+async function loadBlocks(seen = state.seen) {
+  const path = state.current;
   if (!path) {
-    etat.blocs = null;
+    state.blocks = null;
     return;
   }
   try {
     // Depuis la version vue : le cœur joint le texte d'avant de ce qu'un
     // agent a changé, et ce qu'il a retiré.
     // Pendant l'ouverture (version vue pas encore lue), ouvrir() charge.
-    if (vu === Infinity) return;
-    const args = { path, since: Math.max(0, Number(vu) || 0) };
+    if (seen === Infinity) return;
+    const args = { path, since: Math.max(0, Number(seen) || 0) };
     const r = await hubio.call("doc_blocks", args);
-    if (path !== etat.courante) return;
-    etat.blocs = r.blocks;
-    etat.rev = r.rev;
-    etat.retires = r.removed || [];
-    if (etat.vu !== Infinity && etat.vu > etat.rev) etat.vu = 0;
-    const attente = r.blocks.some((b) => b.pending);
-    if (!attente) etat.attenteDepuis = 0;
-    else if (!etat.attenteDepuis) etat.attenteDepuis = Date.now();
+    if (path !== state.current) return;
+    state.blocks = r.blocks;
+    state.rev = r.rev;
+    state.retires = r.removed || [];
+    if (state.seen !== Infinity && state.seen > state.rev) state.seen = 0;
+    const pending = r.blocks.some((b) => b.pending);
+    if (!pending) state.waitingSince = 0;
+    else if (!state.waitingSince) state.waitingSince = Date.now();
   } catch (e) {
     // Un document trop gros, ou illisible par blocs : l'aperçu entier.
     console.log(`Docs: blocks of ${path} unavailable (${e.message})`);
-    etat.blocs = null;
+    state.blocks = null;
   }
 }
 
-const parAgent = (b) => b.by === "agent" && b.rev > etat.vu && !b.pending;
+const byAgent = (b) => b.by === "agent" && b.rev > state.seen && !b.pending;
 
 /** La version vue, rapportée au document : une version plus haute que la
  *  sienne (document recréé au même chemin) repart de zéro. */
-const vuDe = (vu) => {
-  const n = Number(vu) || 0;
-  return n > etat.rev ? 0 : n;
+const seenOf = (seen) => {
+  const n = Number(seen) || 0;
+  return n > state.rev ? 0 : n;
 };
 
 // ---- Ce qu'un agent a changé -------------------------------------------------------
@@ -272,7 +272,7 @@ const vuDe = (vu) => {
 // clic (« Undo ») ; « Keep all » les garde tous.
 
 /** Il y a quelques minutes, en anglais court. */
-function ilYa(ms) {
+function timeAgo(ms) {
   if (!ms) return "";
   const s = Math.max(0, (Date.now() - ms) / 1000);
   if (s < 60) return "just now";
@@ -283,13 +283,13 @@ function ilYa(ms) {
 }
 
 // Mots, espaces et ponctuation à part : « booked. » → « booked » « . ».
-const mots = (t) => t.match(/\s+|[\p{L}\p{N}_'’-]+|[^\s\p{L}\p{N}]/gu) || [];
+const words = (t) => t.match(/\s+|[\p{L}\p{N}_'’-]+|[^\s\p{L}\p{N}]/gu) || [];
 
 /** Les mots communs aux deux textes (plus longue sous-suite commune), ou
  *  null si c'est trop gros pour comparer mot à mot. */
-function diffMots(avant, apres) {
-  const a = mots(avant);
-  const b = mots(apres);
+function diffWords(before, after) {
+  const a = words(before);
+  const b = words(after);
   if (a.length * b.length > 250000) return null;
   const t = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) {
@@ -301,47 +301,47 @@ function diffMots(avant, apres) {
   // (le texte parti) à une position.
   const ops = [];
   let pos = 0;
-  let communs = 0;
+  let shared = 0;
   let i = 0;
   let j = 0;
-  const retirer = (txt) => {
-    const der = ops[ops.length - 1];
-    if (der && der.type === "del" && der.at === pos) der.text += txt;
+  const remove = (txt) => {
+    const lastOp = ops[ops.length - 1];
+    if (lastOp && lastOp.type === "del" && lastOp.at === pos) lastOp.text += txt;
     else ops.push({ type: "del", at: pos, text: txt });
   };
-  const ajouter = (txt) => {
-    const der = ops[ops.length - 1];
-    if (der && der.type === "ins" && der.to === pos) der.to += txt.length;
+  const add = (txt) => {
+    const lastOp = ops[ops.length - 1];
+    if (lastOp && lastOp.type === "ins" && lastOp.to === pos) lastOp.to += txt.length;
     else ops.push({ type: "ins", from: pos, to: pos + txt.length });
     pos += txt.length;
   };
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i] === b[j]) {
-      if (a[i].trim()) communs++;
+      if (a[i].trim()) shared++;
       pos += b[j].length;
       i++;
       j++;
     } else if (i < a.length && (j >= b.length || t[i + 1][j] >= t[i][j + 1])) {
       // Le retiré avant l'ajouté, comme on le lit : « 3 » barré puis « 4 ».
-      retirer(a[i++]);
+      remove(a[i++]);
     } else {
-      ajouter(b[j++]);
+      add(b[j++]);
     }
   }
-  const pleins = (l) => l.filter((m) => m.trim()).length;
-  const ressemblance = communs / Math.max(1, pleins(a), pleins(b));
+  const fullCount = (l) => l.filter((m) => m.trim()).length;
+  const similarity = shared / Math.max(1, fullCount(a), fullCount(b));
   // Des espaces seuls ne valent pas une marque.
-  return { ops: ops.filter((o) => (o.type === "del" ? o.text.trim() : b.join("").slice(o.from, o.to).trim())), ressemblance };
+  return { ops: ops.filter((o) => (o.type === "del" ? o.text.trim() : b.join("").slice(o.from, o.to).trim())), similarity };
 }
 
-/** Pose les marques d'un diff sur le rendu (nœuds texte de `racine`). */
-function poserMarques(racine, ops) {
-  const noeuds = [];
-  const marche = document.createTreeWalker(racine, NodeFilter.SHOW_TEXT);
-  let debut = 0;
-  for (let n = marche.nextNode(); n; n = marche.nextNode()) {
-    noeuds.push({ n, debut });
-    debut += n.data.length;
+/** Pose les marques d'un diff sur le rendu (nœuds texte de `root`). */
+function putMarks(root, ops) {
+  const nodes = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let start = 0;
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    nodes.push({ n, start });
+    start += n.data.length;
   }
   // De la fin vers le début : les positions d'avant restent justes.
   // À la même place, l'ajout d'abord : le retrait coupe le nœud ensuite.
@@ -350,254 +350,254 @@ function poserMarques(racine, ops) {
   );
   for (const op of tries) {
     if (op.type === "ins") {
-      for (let k = noeuds.length - 1; k >= 0; k--) {
-        const { n, debut: d } = noeuds[k];
-        const fin = d + n.data.length;
-        if (fin <= op.from || d >= op.to) continue;
-        const de = Math.max(op.from, d) - d;
-        const a = Math.min(op.to, fin) - d;
-        const morceau = n.splitText(de);
-        morceau.splitText(a - de);
+      for (let k = nodes.length - 1; k >= 0; k--) {
+        const { n, start: d } = nodes[k];
+        const end = d + n.data.length;
+        if (end <= op.from || d >= op.to) continue;
+        const from = Math.max(op.from, d) - d;
+        const a = Math.min(op.to, end) - d;
+        const chunk = n.splitText(from);
+        chunk.splitText(a - from);
         const ins = document.createElement("ins");
-        morceau.parentNode.insertBefore(ins, morceau);
-        ins.appendChild(morceau);
+        chunk.parentNode.insertBefore(ins, chunk);
+        ins.appendChild(chunk);
       }
     } else {
-      const k = noeuds.findIndex(({ n, debut: d }) => op.at >= d && op.at <= d + n.data.length);
+      const k = nodes.findIndex(({ n, start: d }) => op.at >= d && op.at <= d + n.data.length);
       if (k < 0) continue;
-      const { n, debut: d } = noeuds[k];
+      const { n, start: d } = nodes[k];
       const del = document.createElement("del");
       del.textContent = op.text;
-      const apres = n.splitText(op.at - d);
-      apres.parentNode.insertBefore(del, apres);
+      const after = n.splitText(op.at - d);
+      after.parentNode.insertBefore(del, after);
     }
   }
 }
 
-const sansMaths = (t) => !/\$|\\\(|\\\[/.test(t);
+const stripMath = (t) => !/\$|\\\(|\\\[/.test(t);
 
 /** Le texte d'avant, rendu inerte (ses cases ne se cochent pas). */
-function rendreAvant(md) {
+function renderBefore(md) {
   const div = document.createElement("div");
-  div.className = "avant";
+  div.className = "before";
   div.innerHTML = markdown.render(md.replace(/^ +/, ""));
-  for (const el of div.querySelectorAll("[data-ligne]")) el.removeAttribute("data-ligne");
+  for (const el of div.querySelectorAll("[data-line]")) el.removeAttribute("data-line");
   for (const el of div.querySelectorAll("input")) el.disabled = true;
   return div;
 }
 
 /** Ce qui défait le changement d'un bloc, ou null si on ne sait pas ce
  *  qu'il y avait avant (version vue purgée : on ne devine pas). */
-function operationDefaire(b) {
+function undoOperation(b) {
   if (b.change === "edited") return { op: "replace", id: b.id, base: b.base, markdown: b.before };
   if (b.change === "added") return { op: "delete", id: b.id, base: b.base };
   return null;
 }
 
 /** Un bloc qu'un agent a écrit ou retouché depuis la dernière visite. */
-function marquerChange(div, b, corps) {
+function markChange(div, b, body) {
   div.classList.add("change");
-  let texte = corps;
+  let text = body;
   if (b.change === "edited") {
-    const avant = rendreAvant(b.before);
-    const apres = document.createElement("div");
-    apres.innerHTML = corps;
-    const d = sansMaths(b.before + b.markdown) ? diffMots(avant.textContent, apres.textContent) : null;
-    if (d && d.ressemblance >= 0.35) {
-      poserMarques(apres, d.ops);
-      texte = apres.innerHTML;
+    const before = renderBefore(b.before);
+    const after = document.createElement("div");
+    after.innerHTML = body;
+    const d = stripMath(b.before + b.markdown) ? diffWords(before.textContent, after.textContent) : null;
+    if (d && d.similarity >= 0.35) {
+      putMarks(after, d.ops);
+      text = after.innerHTML;
     } else {
       // Trop différent pour comparer mot à mot : l'ancien texte en fantôme.
-      div.appendChild(avant);
+      div.appendChild(before);
     }
   }
   div.dataset.change = b.change || "changed";
-  div.insertAdjacentHTML("beforeend", texte);
-  const op = operationDefaire(b);
+  div.insertAdjacentHTML("beforeend", text);
+  const op = undoOperation(b);
   if (op) {
-    const quoi = b.change === "edited" ? "Edited by an agent" : "Added by an agent";
-    div.appendChild(outilsChange(quoi, b.at, () => [op]));
+    const what = b.change === "edited" ? "Edited by an agent" : "Added by an agent";
+    div.appendChild(changeTools(what, b.at, () => [op]));
   }
 }
 
 /** Un bloc retiré depuis la dernière visite, à sa place. */
-function elementRetire(r) {
+function removedElement(r) {
   const div = document.createElement("div");
   const item = /^\s*([-*+]|\d+[.)])\s/.test(r.markdown);
-  div.className = `bloc change retire${item ? " k-item" : ""}`;
-  const retrait = /^( *)/.exec(r.markdown)[1].length;
-  if (retrait && item) div.style.marginLeft = `${Math.min(retrait, 12) * 0.625}rem`;
+  div.className = `block change removed${item ? " k-item" : ""}`;
+  const indent = /^( *)/.exec(r.markdown)[1].length;
+  if (indent && item) div.style.marginLeft = `${Math.min(indent, 12) * 0.625}rem`;
   div.dataset.change = "removed";
-  div.appendChild(rendreAvant(r.markdown));
-  div.appendChild(outilsChange("Removed", 0, () => [operationRemettre(r)]));
+  div.appendChild(renderBefore(r.markdown));
+  div.appendChild(changeTools("Removed", 0, () => [restoreOperation(r)]));
   return div;
 }
 
-function operationRemettre(r) {
+function restoreOperation(r) {
   if (r.after) return { op: "insert", after: r.after, markdown: r.markdown };
   return { op: "insert", at: "start", markdown: r.markdown };
 }
 
 /** Le bouton « Undo » d'un changement, dans la marge à gauche du trait,
  *  au survol ; ce qu'il défait et quand se lit dans son infobulle. */
-function outilsChange(quoi, at, operations) {
-  const defaire = document.createElement("button");
-  defaire.className = "change-defaire";
-  defaire.textContent = "↺";
-  defaire.setAttribute("aria-label", "Undo this change");
-  defaire.title = `${at ? `${quoi} ${ilYa(at)}` : quoi}. Click to undo.`;
-  defaire.addEventListener("click", (ev) => {
+function changeTools(what, at, operations) {
+  const undo = document.createElement("button");
+  undo.className = "change-undo";
+  undo.textContent = "↺";
+  undo.setAttribute("aria-label", "Undo this change");
+  undo.title = `${at ? `${what} ${timeAgo(at)}` : what}. Click to undo.`;
+  undo.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    enregistrerBlocs(operations(), null, "");
+    saveBlocks(operations(), null, "");
   });
-  return defaire;
+  return undo;
 }
 
 /** Les changements qui se suivent forment un passage : premier et dernier
  *  bloc marqués, pour un seul trait dans la marge. */
-function marquerGroupes() {
-  const blocs = [...ui.apercu.querySelectorAll(".bloc")];
-  blocs.forEach((el, k) => {
+function markGroups() {
+  const blocks = [...ui.preview.querySelectorAll(".block")];
+  blocks.forEach((el, k) => {
     if (!el.classList.contains("change")) return;
-    const avant = blocs[k - 1];
-    const apres = blocs[k + 1];
-    if (!avant || !avant.classList.contains("change")) el.classList.add("debut");
-    if (!apres || !apres.classList.contains("change")) el.classList.add("fin");
+    const before = blocks[k - 1];
+    const after = blocks[k + 1];
+    if (!before || !before.classList.contains("change")) el.classList.add("start");
+    if (!after || !after.classList.contains("change")) el.classList.add("end");
   });
 }
 
 /** Toutes les opérations qui défont les changements montrés : les blocs
  *  retirés d'abord (leurs voisins sont encore là ; en ordre inverse, pour
  *  qu'ils reviennent dans l'ordre), puis les blocs écrits ou retouchés. */
-function toutDefaire() {
-  const ops = etat.retires.map(operationRemettre).reverse();
-  for (const b of etat.blocs.filter(parAgent)) {
-    const op = operationDefaire(b);
+function undoAll() {
+  const ops = state.retires.map(restoreOperation).reverse();
+  for (const b of state.blocks.filter(byAgent)) {
+    const op = undoOperation(b);
     if (op) ops.push(op);
   }
   return ops;
 }
 
 /** « Undo all » : par paquets (le cœur en prend 50 par appel). */
-async function toutDefaireParPaquets() {
-  const ops = toutDefaire();
+async function undoAllInBatches() {
+  const ops = undoAll();
   for (let i = 0; i < ops.length; i += 50) {
-    const path = etat.courante;
+    const path = state.current;
     try {
       await hubio.call("doc_save", { path, edits: ops.slice(i, i + 50) });
     } catch (e) {
-      message(raison(e), true);
+      message(reason(e), true);
       break;
     }
   }
-  await rechargerCourante();
+  await reloadCurrent();
 }
 
 /** Va au changement suivant (pas = 1) ou précédent (-1). */
-function allerAuChange(pas) {
-  const liste = [...ui.apercu.querySelectorAll(".bloc.change.debut")];
-  if (!liste.length) return;
-  etat.change = (etat.change + pas + liste.length) % liste.length;
-  for (const el of ui.apercu.querySelectorAll(".bloc.change.vise")) el.classList.remove("vise");
+function goToChange(step) {
+  const list = [...ui.preview.querySelectorAll(".block.change.start")];
+  if (!list.length) return;
+  state.change = (state.change + step + list.length) % list.length;
+  for (const el of ui.preview.querySelectorAll(".block.change.targeted")) el.classList.remove("targeted");
   // Le passage entier s'allume, jusqu'à sa fin.
-  let el = liste[etat.change];
+  let el = list[state.change];
   el.scrollIntoView({ block: "center", behavior: "smooth" });
   while (el && el.classList.contains("change")) {
-    el.classList.add("vise");
-    if (el.classList.contains("fin")) break;
+    el.classList.add("targeted");
+    if (el.classList.contains("end")) break;
     el = el.nextElementSibling;
   }
 }
 
 /** La barre de revue, en haut du document, quand un agent a changé des
  *  choses depuis la dernière visite. */
-function barreRevue() {
-  const changes = etat.blocs.filter(parAgent);
-  const n = changes.length + etat.retires.length;
+function reviewBar() {
+  const changes = state.blocks.filter(byAgent);
+  const n = changes.length + state.retires.length;
   if (!n) return null;
-  const barre = document.createElement("div");
-  barre.className = "revue";
+  const bar = document.createElement("div");
+  bar.className = "review";
   const point = document.createElement("span");
-  point.className = "revue-point";
+  point.className = "review-dot";
   const t = document.createElement("span");
-  t.className = "revue-texte";
-  const quand = Math.max(0, ...changes.map((b) => b.at || 0));
-  t.textContent = `An agent made ${n} change${n > 1 ? "s" : ""}` + (quand ? ` · ${ilYa(quand)}` : "");
+  t.className = "review-text";
+  const when = Math.max(0, ...changes.map((b) => b.at || 0));
+  t.textContent = `An agent made ${n} change${n > 1 ? "s" : ""}` + (when ? ` · ${timeAgo(when)}` : "");
   const nav = document.createElement("span");
-  nav.className = "revue-nav";
-  for (const [signe, pas, titre] of [["‹", -1, "Previous change"], ["›", 1, "Next change"]]) {
+  nav.className = "review-nav";
+  for (const [sign, step, title] of [["‹", -1, "Previous change"], ["›", 1, "Next change"]]) {
     const btn = document.createElement("button");
-    btn.className = "hb-btn quiet revue-fleche";
-    btn.textContent = signe;
-    btn.title = titre;
-    btn.addEventListener("click", () => allerAuChange(pas));
+    btn.className = "hb-btn quiet review-arrow";
+    btn.textContent = sign;
+    btn.title = title;
+    btn.addEventListener("click", () => goToChange(step));
     nav.appendChild(btn);
   }
-  const defaire = document.createElement("button");
-  defaire.className = "hb-btn quiet";
-  defaire.textContent = "Undo all";
-  defaire.addEventListener("click", toutDefaireParPaquets);
-  const garderTout = document.createElement("button");
-  garderTout.className = "hb-btn primary";
-  garderTout.textContent = "Keep all";
-  garderTout.addEventListener("click", marquerVu);
-  barre.append(point, t, nav);
-  if (toutDefaire().length) barre.appendChild(defaire);
-  barre.appendChild(garderTout);
-  return barre;
+  const undo = document.createElement("button");
+  undo.className = "hb-btn quiet";
+  undo.textContent = "Undo all";
+  undo.addEventListener("click", undoAllInBatches);
+  const keepAll = document.createElement("button");
+  keepAll.className = "hb-btn primary";
+  keepAll.textContent = "Keep all";
+  keepAll.addEventListener("click", markSeen);
+  bar.append(point, t, nav);
+  if (undoAll().length) bar.appendChild(undo);
+  bar.appendChild(keepAll);
+  return bar;
 }
 
 /** Le bloc rendu, ou son éditeur. */
-function elementBloc(b) {
+function blockElement(b) {
   const div = document.createElement("div");
-  div.className = `bloc k-${b.kind.replace(/\s+/g, "-")}`;
+  div.className = `block k-${b.kind.replace(/\s+/g, "-")}`;
   div.dataset.id = b.id;
   // Un élément imbriqué garde son retrait.
-  const retrait = /^( *)/.exec(b.markdown)[1].length;
-  if (retrait && b.kind === "item") div.style.marginLeft = `${Math.min(retrait, 12) * 0.625}rem`;
-  if (b.id === etat.blocEdite) {
-    div.classList.add("edite");
-    div.appendChild(editeurBloc(etat.texteBloc ?? b.markdown, (texte) => sauverBloc(b, texte)));
+  const indent = /^( *)/.exec(b.markdown)[1].length;
+  if (indent && b.kind === "item") div.style.marginLeft = `${Math.min(indent, 12) * 0.625}rem`;
+  if (b.id === state.editedBlock) {
+    div.classList.add("edited");
+    div.appendChild(blockEditor(state.blockText ?? b.markdown, (text) => saveBlock(b, text)));
     return div;
   }
   if (b.pending) {
-    div.classList.add("attente");
+    div.classList.add("pending");
     const point = document.createElement("span");
     point.className = "point";
     const t = document.createElement("span");
     t.textContent = `Hubio is writing: ${b.pending}`;
     // Un agent arrêté en route laisse sa section : on peut la retirer.
-    const retirer = document.createElement("button");
-    retirer.className = "hb-btn quiet retirer-attente";
-    retirer.textContent = "Remove";
-    retirer.title = "Remove this placeholder";
-    retirer.addEventListener("click", () =>
-      enregistrerBlocs([{ op: "delete", id: b.id, base: b.base }], b.id, ""),
+    const remove = document.createElement("button");
+    remove.className = "hb-btn quiet remove-pending";
+    remove.textContent = "Remove";
+    remove.title = "Remove this placeholder";
+    remove.addEventListener("click", () =>
+      saveBlocks([{ op: "delete", id: b.id, base: b.base }], b.id, ""),
     );
-    div.append(point, t, retirer);
+    div.append(point, t, remove);
     return div;
   }
   if (b.kind === "table") {
-    const t = tableau.lire(b.markdown);
-    if (t) return elementTableau(div, b, t);
+    const t = markdownTable.read(b.markdown);
+    if (t) return tableElement(div, b, t);
   }
-  const corps = markdown.render(b.markdown.replace(/^ +/, ""));
-  if (parAgent(b)) {
-    marquerChange(div, b, corps);
+  const body = markdown.render(b.markdown.replace(/^ +/, ""));
+  if (byAgent(b)) {
+    markChange(div, b, body);
   } else {
-    div.innerHTML += corps;
+    div.innerHTML += body;
   }
   div.addEventListener("click", (ev) => {
-    const ligne = ev.target.dataset && ev.target.dataset.ligne;
-    if (ligne !== undefined) {
+    const row = ev.target.dataset && ev.target.dataset.line;
+    if (row !== undefined) {
       // Une case à cocher : le bloc seul change.
-      const retire = b.markdown.length - b.markdown.replace(/^ +/, "").length;
-      const texte = b.markdown.slice(0, retire) + markdown.toggleTask(b.markdown.slice(retire), Number(ligne));
-      sauverBloc(b, texte);
+      const removed = b.markdown.length - b.markdown.replace(/^ +/, "").length;
+      const text = b.markdown.slice(0, removed) + markdown.toggleTask(b.markdown.slice(removed), Number(row));
+      saveBlock(b, text);
       return;
     }
     if (ev.target.closest && ev.target.closest("a")) return;
-    editerBloc(b.id);
+    editBlock(b.id);
   });
   return div;
 }
@@ -610,39 +610,39 @@ function elementBloc(b) {
 // « Markdown » rend le champ texte d'origine. Ce qu'un agent a changé est
 // marqué case par case (valeur d'avant barrée), lignes ajoutées et retirées.
 
-const copieTableau = (t) => ({ ...t, entete: [...t.entete], aligns: [...t.aligns], lignes: t.lignes.map((l) => [...l]) });
+const copyTable = (t) => ({ ...t, header: [...t.header], aligns: [...t.aligns], rows: t.rows.map((l) => [...l]) });
 
-function ajouterTableau() {
-  etat.cellule = { id: "nouveau", r: 0, c: 0, texte: null };
+function addTable() {
+  state.tableCell = { id: "new-block", r: 0, c: 0, text: null };
   const md = "| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |";
-  enregistrerBlocs([{ op: "insert", at: "end", markdown: md }], null, "");
+  saveBlocks([{ op: "insert", at: "end", markdown: md }], null, "");
 }
 
-/** Change le tableau `b` : `changer(t)` modifie une copie, puis le bloc s'écrit. */
-function changerTableau(b, t, changer, suite = null) {
-  const neuf = copieTableau(t);
-  changer(neuf);
-  etat.cellule = suite;
-  const md = tableau.ecrire(neuf);
-  if (md === tableau.ecrire(t)) {
-    afficherDoc();
+/** Change le tableau `b` : `change(t)` modifie une copie, puis le bloc s'écrit. */
+function changeTable(b, t, change, next = null) {
+  const fresh = copyTable(t);
+  change(fresh);
+  state.tableCell = next;
+  const md = markdownTable.write(fresh);
+  if (md === markdownTable.write(t)) {
+    renderDoc();
     return;
   }
-  sauverBloc(b, md);
+  saveBlock(b, md);
 }
 
-function menuTableau(ancre, articles) {
-  document.querySelector(".menu-tableau")?.remove();
+function tableMenu(anchor, articles) {
+  document.querySelector(".table-menu")?.remove();
   const menu = document.createElement("div");
-  menu.className = "menu-tableau";
-  for (const [texte, action, danger] of articles) {
-    if (!texte) {
-      menu.appendChild(Object.assign(document.createElement("div"), { className: "menu-trait" }));
+  menu.className = "table-menu";
+  for (const [text, action, danger] of articles) {
+    if (!text) {
+      menu.appendChild(Object.assign(document.createElement("div"), { className: "menu-line" }));
       continue;
     }
     const a = document.createElement("button");
-    a.className = `article${danger ? " danger" : ""}`;
-    a.textContent = texte;
+    a.className = `menu-item${danger ? " danger" : ""}`;
+    a.textContent = text;
     a.addEventListener("click", (ev) => {
       ev.stopPropagation();
       menu.remove();
@@ -651,182 +651,182 @@ function menuTableau(ancre, articles) {
     menu.appendChild(a);
   }
   document.body.appendChild(menu);
-  const r = ancre.getBoundingClientRect();
+  const r = anchor.getBoundingClientRect();
   const m = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - m.width - 8))}px`;
   menu.style.top = `${r.bottom + 4 + m.height > window.innerHeight ? r.top - m.height - 4 : r.bottom + 4}px`;
-  setTimeout(() => document.addEventListener("mousedown", function fermer(ev) {
+  setTimeout(() => document.addEventListener("mousedown", function close(ev) {
     if (!menu.contains(ev.target)) {
       menu.remove();
-      document.removeEventListener("mousedown", fermer);
+      document.removeEventListener("mousedown", close);
     }
   }), 0);
 }
 
-function menuColonneTableau(b, t, c, ancre) {
-  const nb = (s) => Number(String(s).replace(/[^\d.,-]/g, "").replace(",", "."));
-  const trier = (sens) => (x) => {
-    const nombres = tableau.alignement(x, c) === "right";
-    x.lignes.sort((p, q) => {
+function tableColumnMenu(b, t, c, anchor) {
+  const toNumber = (s) => Number(String(s).replace(/[^\d.,-]/g, "").replace(",", "."));
+  const sortRows = (direction) => (x) => {
+    const numbers = markdownTable.alignment(x, c) === "right";
+    x.rows.sort((p, q) => {
       if (!p[c] !== !q[c]) return p[c] ? -1 : 1; // les vides à la fin
-      return sens * (nombres ? nb(p[c]) - nb(q[c]) : p[c].localeCompare(q[c], undefined, { numeric: true }));
+      return direction * (numbers ? toNumber(p[c]) - toNumber(q[c]) : p[c].localeCompare(q[c], undefined, { numeric: true }));
     });
   };
-  const aligner = (a) => (x) => (x.aligns[c] = a);
-  menuTableau(ancre, [
-    ["Sort A → Z", () => changerTableau(b, t, trier(1))],
-    ["Sort Z → A", () => changerTableau(b, t, trier(-1))],
+  const align = (a) => (x) => (x.aligns[c] = a);
+  tableMenu(anchor, [
+    ["Sort A → Z", () => changeTable(b, t, sortRows(1))],
+    ["Sort Z → A", () => changeTable(b, t, sortRows(-1))],
     [""],
-    ["Align left", () => changerTableau(b, t, aligner("left"))],
-    ["Align center", () => changerTableau(b, t, aligner("center"))],
-    ["Align right", () => changerTableau(b, t, aligner("right"))],
+    ["Align left", () => changeTable(b, t, align("left"))],
+    ["Align center", () => changeTable(b, t, align("center"))],
+    ["Align right", () => changeTable(b, t, align("right"))],
     [""],
-    ["Insert column left", () => changerTableau(b, t, (x) => {
-      x.entete.splice(c, 0, "");
+    ["Insert column left", () => changeTable(b, t, (x) => {
+      x.header.splice(c, 0, "");
       x.aligns.splice(c, 0, "");
-      x.lignes.forEach((l) => l.splice(c, 0, ""));
-    }, { id: b.id, r: 0, c, texte: null })],
-    ["Insert column right", () => changerTableau(b, t, (x) => {
-      x.entete.splice(c + 1, 0, "");
+      x.rows.forEach((l) => l.splice(c, 0, ""));
+    }, { id: b.id, r: 0, c, text: null })],
+    ["Insert column right", () => changeTable(b, t, (x) => {
+      x.header.splice(c + 1, 0, "");
       x.aligns.splice(c + 1, 0, "");
-      x.lignes.forEach((l) => l.splice(c + 1, 0, ""));
-    }, { id: b.id, r: 0, c: c + 1, texte: null })],
-    ...(t.entete.length > 1
-      ? [["Delete column", () => changerTableau(b, t, (x) => {
-          x.entete.splice(c, 1);
+      x.rows.forEach((l) => l.splice(c + 1, 0, ""));
+    }, { id: b.id, r: 0, c: c + 1, text: null })],
+    ...(t.header.length > 1
+      ? [["Delete column", () => changeTable(b, t, (x) => {
+          x.header.splice(c, 1);
           x.aligns.splice(c, 1);
-          x.lignes.forEach((l) => l.splice(c, 1));
+          x.rows.forEach((l) => l.splice(c, 1));
         }), true]]
       : []),
   ]);
 }
 
-function menuLigneTableau(b, t, r, ancre) {
-  const vide = () => t.entete.map(() => "");
-  menuTableau(ancre, [
-    ["Insert row above", () => changerTableau(b, t, (x) => x.lignes.splice(r - 1, 0, vide()), { id: b.id, r, c: 0, texte: null })],
-    ["Insert row below", () => changerTableau(b, t, (x) => x.lignes.splice(r, 0, vide()), { id: b.id, r: r + 1, c: 0, texte: null })],
+function tableRowMenu(b, t, r, anchor) {
+  const empty = () => t.header.map(() => "");
+  tableMenu(anchor, [
+    ["Insert row above", () => changeTable(b, t, (x) => x.rows.splice(r - 1, 0, empty()), { id: b.id, r, c: 0, text: null })],
+    ["Insert row below", () => changeTable(b, t, (x) => x.rows.splice(r, 0, empty()), { id: b.id, r: r + 1, c: 0, text: null })],
     [""],
-    ["Delete row", () => changerTableau(b, t, (x) => x.lignes.splice(r - 1, 1)), true],
+    ["Delete row", () => changeTable(b, t, (x) => x.rows.splice(r - 1, 1)), true],
   ]);
 }
 
 /** Le champ d'une case. Valide en quittant la case, ou avec Entrée / Tab. */
-function editeurCase(td, b, t, r, c) {
-  const valeur = r === 0 ? t.entete[c] : t.lignes[r - 1][c];
-  const champ = document.createElement("input");
-  champ.className = "case-editeur";
-  champ.type = "text";
-  champ.spellcheck = false;
-  champ.value = etat.cellule?.texte ?? valeur;
+function cellEditor(td, b, t, r, c) {
+  const value = r === 0 ? t.header[c] : t.rows[r - 1][c];
+  const field = document.createElement("input");
+  field.className = "cell-editor";
+  field.type = "text";
+  field.spellcheck = false;
+  field.value = state.tableCell?.text ?? value;
   td.textContent = "";
-  td.classList.add("editee");
-  td.appendChild(champ);
-  let fini = false;
-  const finir = (garder, suite) => {
-    if (fini) return;
-    fini = true;
-    if (!garder) {
-      etat.cellule = null;
-      afficherDoc();
+  td.classList.add("edited");
+  td.appendChild(field);
+  let finished = false;
+  const finish = (keep, next) => {
+    if (finished) return;
+    finished = true;
+    if (!keep) {
+      state.tableCell = null;
+      renderDoc();
       return;
     }
-    changerTableau(b, t, (x) => {
-      if (r === 0) x.entete[c] = champ.value;
-      else x.lignes[r - 1][c] = champ.value;
+    changeTable(b, t, (x) => {
+      if (r === 0) x.header[c] = field.value;
+      else x.rows[r - 1][c] = field.value;
       // Tab au bout du tableau : une ligne de plus.
-      if (suite && suite.r > x.lignes.length) x.lignes.push(x.entete.map(() => ""));
-    }, suite);
+      if (next && next.r > x.rows.length) x.rows.push(x.header.map(() => ""));
+    }, next);
   };
-  champ.addEventListener("keydown", (ev) => {
+  field.addEventListener("keydown", (ev) => {
     ev.stopPropagation();
-    const n = t.entete.length;
+    const n = t.header.length;
     if (ev.key === "Escape") {
       ev.preventDefault();
-      finir(false);
+      finish(false);
     } else if (ev.key === "Enter") {
       ev.preventDefault();
       const r2 = r + (ev.shiftKey ? -1 : 1);
-      finir(true, r2 >= 0 && r2 <= t.lignes.length ? { id: b.id, r: r2, c, texte: null } : null);
+      finish(true, r2 >= 0 && r2 <= t.rows.length ? { id: b.id, r: r2, c, text: null } : null);
     } else if (ev.key === "Tab") {
       ev.preventDefault();
       let [r2, c2] = ev.shiftKey ? [r, c - 1] : [r, c + 1];
       if (c2 >= n) [r2, c2] = [r + 1, 0];
       if (c2 < 0) [r2, c2] = [r - 1, n - 1];
-      finir(true, r2 >= 0 ? { id: b.id, r: r2, c: c2, texte: null } : null);
+      finish(true, r2 >= 0 ? { id: b.id, r: r2, c: c2, text: null } : null);
     }
   });
-  champ.addEventListener("blur", () => {
-    if (!redessin && champ.isConnected) finir(true, null);
+  field.addEventListener("blur", () => {
+    if (!redrawing && field.isConnected) finish(true, null);
   });
   // Tout le texte choisi : taper le remplace, comme dans un tableur.
   setTimeout(() => {
-    champ.focus();
-    champ.select();
+    field.focus();
+    field.select();
   }, 0);
 }
 
-function elementTableau(div, b, t) {
-  div.classList.add("bloc-tableau");
+function tableElement(div, b, t) {
+  div.classList.add("block-table");
   let diff = null;
-  if (parAgent(b)) {
+  if (byAgent(b)) {
     div.classList.add("change");
     div.dataset.change = b.change || "changed";
-    const avant = b.change === "edited" ? tableau.lire(b.before || "") : null;
-    if (avant && avant.entete.length === t.entete.length) diff = tableau.comparer(avant, t);
+    const before = b.change === "edited" ? markdownTable.read(b.before || "") : null;
+    if (before && before.header.length === t.header.length) diff = markdownTable.compare(before, t);
   }
-  const boite = document.createElement("div");
-  boite.className = "tableau-boite";
+  const box = document.createElement("div");
+  box.className = "table-box";
   const table = document.createElement("table");
-  table.className = "tableau-doc";
-  const caseDe = (tag, texte, r, c, avant) => {
+  table.className = "doc-table";
+  const cellOf = (tag, text, r, c, before) => {
     const td = document.createElement(tag);
-    const a = tableau.alignement(t, c);
+    const a = markdownTable.alignment(t, c);
     if (a) td.style.textAlign = a;
-    if (avant !== undefined) {
-      td.classList.add("case-changee");
-      td.title = `Was: ${avant || "(empty)"}`;
+    if (before !== undefined) {
+      td.classList.add("cell-changed");
+      td.title = `Was: ${before || "(empty)"}`;
       const del = document.createElement("del");
-      del.className = "avant";
-      del.textContent = avant || "—";
+      del.className = "before";
+      del.textContent = before || "—";
       td.appendChild(del);
     }
     const v = document.createElement("span");
-    v.className = "valeur";
-    v.innerHTML = markdown.inline(texte);
+    v.className = "value";
+    v.innerHTML = markdown.inline(text);
     td.appendChild(v);
     td.addEventListener("click", (ev) => {
-      if (ev.target.closest("a, .poignee")) return;
+      if (ev.target.closest("a, .handle")) return;
       ev.stopPropagation();
-      if (etat.blocEdite) return;
-      etat.cellule = { id: b.id, r, c, texte: null };
-      editeurCase(td, b, t, r, c);
+      if (state.editedBlock) return;
+      state.tableCell = { id: b.id, r, c, text: null };
+      cellEditor(td, b, t, r, c);
     });
-    if (etat.cellule && etat.cellule.id === b.id && etat.cellule.r === r && etat.cellule.c === c) {
-      setTimeout(() => editeurCase(td, b, t, r, c), 0);
+    if (state.tableCell && state.tableCell.id === b.id && state.tableCell.r === r && state.tableCell.c === c) {
+      setTimeout(() => cellEditor(td, b, t, r, c), 0);
     }
     return td;
   };
   const thead = document.createElement("thead");
-  const tete = document.createElement("tr");
-  t.entete.forEach((h, c) => {
-    const th = caseDe("th", h, 0, c, diff?.entete[c]);
-    const poignee = document.createElement("button");
-    poignee.className = "poignee";
-    poignee.textContent = "⋯";
-    poignee.title = "Column options";
-    poignee.addEventListener("click", (ev) => {
+  const head = document.createElement("tr");
+  t.header.forEach((h, c) => {
+    const th = cellOf("th", h, 0, c, diff?.header[c]);
+    const handle = document.createElement("button");
+    handle.className = "handle";
+    handle.textContent = "⋯";
+    handle.title = "Column options";
+    handle.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      menuColonneTableau(b, t, c, poignee);
+      tableColumnMenu(b, t, c, handle);
     });
-    th.appendChild(poignee);
-    tete.appendChild(th);
+    th.appendChild(handle);
+    head.appendChild(th);
   });
-  thead.appendChild(tete);
+  thead.appendChild(head);
   const tbody = document.createElement("tbody");
-  const fantome = (cases) => {
+  const ghost = (cases) => {
     const tr = document.createElement("tr");
-    tr.className = "ligne-retiree";
+    tr.className = "row-removed";
     tr.title = "Removed by an agent";
     for (const v of cases) {
       const td = document.createElement("td");
@@ -837,65 +837,65 @@ function elementTableau(div, b, t) {
     }
     return tr;
   };
-  for (const x of diff?.retirees || []) if (x.apres < 0) tbody.appendChild(fantome(x.cases));
-  t.lignes.forEach((ligne, i) => {
+  for (const x of diff?.retirees || []) if (x.after < 0) tbody.appendChild(ghost(x.cases));
+  t.rows.forEach((row, i) => {
     const r = i + 1;
     const tr = document.createElement("tr");
-    const d = diff?.lignes[i];
-    if (d?.ajoutee) {
-      tr.className = "ligne-ajoutee";
+    const d = diff?.rows[i];
+    if (d?.added) {
+      tr.className = "row-added";
       tr.title = "Added by an agent";
     }
-    ligne.forEach((v, c) => tr.appendChild(caseDe("td", v, r, c, d && !d.ajoutee ? d.avant[c] : undefined)));
-    const fin = document.createElement("td");
-    fin.className = "fin-ligne";
-    const poignee = document.createElement("button");
-    poignee.className = "poignee";
-    poignee.textContent = "⋯";
-    poignee.title = "Row options";
-    poignee.addEventListener("click", (ev) => {
+    row.forEach((v, c) => tr.appendChild(cellOf("td", v, r, c, d && !d.added ? d.before[c] : undefined)));
+    const end = document.createElement("td");
+    end.className = "end-line";
+    const handle = document.createElement("button");
+    handle.className = "handle";
+    handle.textContent = "⋯";
+    handle.title = "Row options";
+    handle.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      menuLigneTableau(b, t, r, poignee);
+      tableRowMenu(b, t, r, handle);
     });
-    fin.appendChild(poignee);
-    tr.appendChild(fin);
+    end.appendChild(handle);
+    tr.appendChild(end);
     tbody.appendChild(tr);
-    for (const x of diff?.retirees || []) if (x.apres === i) tbody.appendChild(fantome(x.cases));
+    for (const x of diff?.retirees || []) if (x.after === i) tbody.appendChild(ghost(x.cases));
   });
   table.append(thead, tbody);
-  boite.appendChild(table);
-  div.appendChild(boite);
+  box.appendChild(table);
+  div.appendChild(box);
   const actions = document.createElement("div");
-  actions.className = "tableau-actions";
-  const bouton = (texte, titre, action) => {
+  actions.className = "table-actions";
+  const button = (text, title, action) => {
     const x = document.createElement("button");
-    x.className = "ajouter";
-    x.textContent = texte;
-    x.title = titre;
+    x.className = "add";
+    x.textContent = text;
+    x.title = title;
     x.addEventListener("click", (ev) => {
       ev.stopPropagation();
       action();
     });
     actions.appendChild(x);
   };
-  bouton("+ Row", "Add a row", () =>
-    changerTableau(b, t, (x) => x.lignes.push(x.entete.map(() => "")), { id: b.id, r: t.lignes.length + 1, c: 0, texte: null }));
-  bouton("+ Column", "Add a column", () =>
-    changerTableau(b, t, (x) => {
-      x.entete.push("");
+  button("+ Row", "Add a row", () =>
+    changeTable(b, t, (x) => x.rows.push(x.header.map(() => "")), { id: b.id, r: t.rows.length + 1, c: 0, text: null }));
+  button("+ Column", "Add a column", () =>
+    changeTable(b, t, (x) => {
+      x.header.push("");
       x.aligns.push("");
-      x.lignes.forEach((l) => l.push(""));
-    }, { id: b.id, r: 0, c: t.entete.length, texte: null }));
-  bouton("Markdown", "Edit this table as Markdown", () => {
-    etat.cellule = null;
-    editerBloc(b.id);
+      x.rows.forEach((l) => l.push(""));
+    }, { id: b.id, r: 0, c: t.header.length, text: null }));
+  button("Markdown", "Edit this table as Markdown", () => {
+    state.tableCell = null;
+    editBlock(b.id);
   });
   div.appendChild(actions);
-  if (parAgent(b)) {
-    const op = operationDefaire(b);
+  if (byAgent(b)) {
+    const op = undoOperation(b);
     if (op) {
-      const quoi = b.change === "edited" ? "Edited by an agent" : "Added by an agent";
-      div.appendChild(outilsChange(quoi, b.at, () => [op]));
+      const what = b.change === "edited" ? "Edited by an agent" : "Added by an agent";
+      div.appendChild(changeTools(what, b.at, () => [op]));
     }
   }
   return div;
@@ -903,83 +903,83 @@ function elementTableau(div, b, t) {
 
 /** Un champ pour éditer un bloc sur place : Ctrl+Entrée ou quitter le champ
  *  enregistre, Échap annule. */
-function editeurBloc(texte, valider) {
-  const champ = document.createElement("textarea");
-  champ.className = "bloc-editeur";
-  champ.spellcheck = false;
-  champ.value = texte;
-  let fini = false;
-  const ajuster = () => {
-    champ.style.height = "auto";
-    champ.style.height = `${champ.scrollHeight + 2}px`;
+function blockEditor(text, validate) {
+  const field = document.createElement("textarea");
+  field.className = "block-editor";
+  field.spellcheck = false;
+  field.value = text;
+  let finished = false;
+  const fit = () => {
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight + 2}px`;
   };
-  const finir = (garder) => {
-    if (fini) return;
-    fini = true;
-    if (garder) valider(champ.value);
+  const finish = (keep) => {
+    if (finished) return;
+    finished = true;
+    if (keep) validate(field.value);
     else {
-      etat.blocEdite = null;
-      etat.texteBloc = null;
-      afficherDoc();
+      state.editedBlock = null;
+      state.blockText = null;
+      renderDoc();
     }
   };
-  champ.addEventListener("input", ajuster);
-  champ.addEventListener("keydown", (ev) => {
+  field.addEventListener("input", fit);
+  field.addEventListener("keydown", (ev) => {
     ev.stopPropagation();
     if (ev.key === "Escape") {
       ev.preventDefault();
-      finir(false);
+      finish(false);
     } else if (
       (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) ||
       (ev.key.toLowerCase() === "s" && ev.ctrlKey)
     ) {
       ev.preventDefault();
-      finir(true);
+      finish(true);
     }
   });
   // Un champ que le redessin retire ne s'enregistre pas (son texte est
-  // gardé dans etat.texteBloc s'il le faut).
-  champ.addEventListener("blur", () => {
-    if (!redessin && champ.isConnected) finir(true);
+  // gardé dans etat.blockText s'il le faut).
+  field.addEventListener("blur", () => {
+    if (!redrawing && field.isConnected) finish(true);
   });
   setTimeout(() => {
-    ajuster();
-    champ.focus();
-    champ.setSelectionRange(champ.value.length, champ.value.length);
+    fit();
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
   }, 0);
-  return champ;
+  return field;
 }
 
-function editerBloc(id) {
-  if (etat.blocEdite) return;
+function editBlock(id) {
+  if (state.editedBlock) return;
   // Un glisser pour sélectionner du texte n'ouvre pas l'édition.
   const sel = window.getSelection && window.getSelection();
   if (sel && !sel.isCollapsed && String(sel).trim()) return;
-  etat.blocEdite = id;
-  etat.texteBloc = null;
-  afficherDoc();
+  state.editedBlock = id;
+  state.blockText = null;
+  renderDoc();
 }
 
 /** Enregistre le texte d'un bloc (vide : le bloc part). */
-function sauverBloc(b, texte) {
+function saveBlock(b, text) {
   // Seulement les espaces de fin : un retrait (élément de liste) compte.
-  if (texte.trimEnd() === b.markdown.trimEnd()) {
-    if (etat.blocEdite === b.id) {
-      etat.blocEdite = null;
-      etat.texteBloc = null;
-      afficherDoc();
+  if (text.trimEnd() === b.markdown.trimEnd()) {
+    if (state.editedBlock === b.id) {
+      state.editedBlock = null;
+      state.blockText = null;
+      renderDoc();
     }
     return;
   }
-  const op = texte.trim()
-    ? { op: "replace", id: b.id, base: b.base, markdown: texte }
+  const op = text.trim()
+    ? { op: "replace", id: b.id, base: b.base, markdown: text }
     : { op: "delete", id: b.id, base: b.base };
-  return enregistrerBlocs([op], b.id, texte);
+  return saveBlocks([op], b.id, text);
 }
 
 /** Ce que l'utilisateur doit lire d'un refus (les messages du cœur parlent
  *  aux agents). */
-function raison(e) {
+function reason(e) {
   const m = e.message || String(e);
   if (/changed since/.test(m)) return "This block changed meanwhile (an agent?). Your text is kept here: check what stands now, then save again.";
   if (/code block|\$\$ formula/.test(m)) return "Close the code block (```) or the formula ($$) first.";
@@ -989,146 +989,146 @@ function raison(e) {
 }
 
 /** Écrit des opérations par blocs. `id` : le bloc édité (« + » pour un
- *  ajout), `texte` : ce que l'utilisateur a tapé, gardé si ça échoue. */
-async function enregistrerBlocs(edits, id, texte) {
-  const path = etat.courante;
+ *  ajout), `text` : ce que l'utilisateur a tapé, gardé si ça échoue. */
+async function saveBlocks(edits, id, text) {
+  const path = state.current;
   if (!path) return;
-  let reussi = true;
+  let succeeded = true;
   try {
     await hubio.call("doc_save", { path, edits });
   } catch (e) {
-    reussi = false;
-    message(raison(e), true);
+    succeeded = false;
+    message(reason(e), true);
   }
-  if (path !== etat.courante) return;
-  if (etat.blocEdite === id) {
-    if (reussi) {
-      etat.blocEdite = null;
-      etat.texteBloc = null;
+  if (path !== state.current) return;
+  if (state.editedBlock === id) {
+    if (succeeded) {
+      state.editedBlock = null;
+      state.blockText = null;
     } else {
       // On reste dans le champ, avec le texte tapé.
-      etat.texteBloc = texte;
+      state.blockText = text;
     }
   }
-  await rechargerCourante();
+  await reloadCurrent();
 }
 
 /** Relit le document ouvert (texte et blocs) après une écriture. */
-async function rechargerCourante() {
-  const path = etat.courante;
+async function reloadCurrent() {
+  const path = state.current;
   if (!path) return;
   try {
     const { content, size } = await hubio.readText(path);
-    docs.set(path, docDe(path, size, content));
-    if (path === etat.courante && !etat.modifiee) etat.brouillon = content;
+    docs.set(path, docOf(path, size, content));
+    if (path === state.current && !state.changed) state.draft = content;
   } catch (e) {
     console.log(`Docs: ${path} unreadable (${e.message})`);
   }
-  await chargerBlocs();
-  afficherListe();
+  await loadBlocks();
+  renderList();
   // Un autre bloc s'édite entre-temps : on ne le détruit pas.
-  if (etat.blocEdite && !etat.texteBloc && !etat.blocs.some((b) => b.id === etat.blocEdite) && etat.blocEdite !== "+") {
-    etat.blocEdite = null;
+  if (state.editedBlock && !state.blockText && !state.blocks.some((b) => b.id === state.editedBlock) && state.editedBlock !== "+") {
+    state.editedBlock = null;
   }
-  afficherDoc();
+  renderDoc();
 }
 
 /** L'utilisateur a vu ce que les agents ont écrit. */
-function marquerVu() {
-  if (!etat.courante) return;
-  etat.vu = etat.rev;
-  etat.retires = [];
-  etat.change = -1;
-  garder(REGLAGES.vu(etat.courante), etat.rev);
-  afficherDoc();
+function markSeen() {
+  if (!state.current) return;
+  state.seen = state.rev;
+  state.retires = [];
+  state.change = -1;
+  keep(SETTINGS.seen(state.current), state.rev);
+  renderDoc();
 }
 
 /** Le document, bloc par bloc, dans l'aperçu. */
-function afficherBlocs() {
+function renderBlocks() {
   // Le texte du bloc en cours d'édition survit au redessin.
-  const champ = ui.apercu.querySelector(".bloc-editeur");
-  if (champ && etat.blocEdite) etat.texteBloc = champ.value;
-  const caseEditee = ui.apercu.querySelector(".case-editeur");
-  if (caseEditee && etat.cellule) etat.cellule.texte = caseEditee.value;
-  redessin = true;
+  const field = ui.preview.querySelector(".block-editor");
+  if (field && state.editedBlock) state.blockText = field.value;
+  const editedCell = ui.preview.querySelector(".cell-editor");
+  if (editedCell && state.tableCell) state.tableCell.text = editedCell.value;
+  redrawing = true;
   try {
-    dessinerBlocs();
+    drawBlocks();
   } finally {
-    redessin = false;
+    redrawing = false;
   }
 }
 
-function dessinerBlocs() {
-  ui.apercu.textContent = "";
-  const revue = barreRevue();
-  if (revue) ui.apercu.appendChild(revue);
+function drawBlocks() {
+  ui.preview.textContent = "";
+  const review = reviewBar();
+  if (review) ui.preview.appendChild(review);
   // Les blocs retirés reviennent en fantôme à leur place.
   const retires = new Map();
-  for (const r of etat.retires) {
-    const cle = r.after || "";
-    if (!retires.has(cle)) retires.set(cle, []);
-    retires.get(cle).push(r);
+  for (const r of state.retires) {
+    const key = r.after || "";
+    if (!retires.has(key)) retires.set(key, []);
+    retires.get(key).push(r);
   }
-  const fantomes = (cle) => {
-    for (const r of retires.get(cle) || []) ui.apercu.appendChild(elementRetire(r));
+  const ghosts = (key) => {
+    for (const r of retires.get(key) || []) ui.preview.appendChild(removedElement(r));
   };
-  fantomes("");
+  ghosts("");
   // Un tableau qu'on vient d'ajouter : sa première case s'édite.
-  if (etat.cellule && etat.cellule.id === "nouveau") {
-    const t = [...etat.blocs].reverse().find((b) => b.kind === "table");
-    etat.cellule = t ? { id: t.id, r: 0, c: 0, texte: null } : null;
+  if (state.tableCell && state.tableCell.id === "new-block") {
+    const t = [...state.blocks].reverse().find((b) => b.kind === "table");
+    state.tableCell = t ? { id: t.id, r: 0, c: 0, text: null } : null;
   }
-  for (const b of etat.blocs) {
-    ui.apercu.appendChild(elementBloc(b));
-    fantomes(b.id);
+  for (const b of state.blocks) {
+    ui.preview.appendChild(blockElement(b));
+    ghosts(b.id);
   }
-  marquerGroupes();
+  markGroups();
   // Écrire à la fin.
-  if (etat.blocEdite === "+") {
+  if (state.editedBlock === "+") {
     const div = document.createElement("div");
-    div.className = "bloc edite";
+    div.className = "block edited";
     div.appendChild(
-      editeurBloc(etat.texteBloc ?? "", (texte) => {
-        if (!texte.trim()) {
-          etat.blocEdite = null;
-          etat.texteBloc = null;
-          afficherDoc();
+      blockEditor(state.blockText ?? "", (text) => {
+        if (!text.trim()) {
+          state.editedBlock = null;
+          state.blockText = null;
+          renderDoc();
           return;
         }
-        enregistrerBlocs([{ op: "insert", at: "end", markdown: texte }], "+", texte);
+        saveBlocks([{ op: "insert", at: "end", markdown: text }], "+", text);
       }),
     );
-    ui.apercu.appendChild(div);
+    ui.preview.appendChild(div);
   } else {
-    const ajouts = document.createElement("div");
-    ajouts.className = "ajouts";
-    const plus = document.createElement("button");
-    plus.className = "ajouter";
-    plus.textContent = etat.blocs.length ? "+ Write more" : "+ Write";
-    plus.addEventListener("click", () => editerBloc("+"));
+    const additions = document.createElement("div");
+    additions.className = "additions";
+    const more = document.createElement("button");
+    more.className = "add";
+    more.textContent = state.blocks.length ? "+ Write more" : "+ Write";
+    more.addEventListener("click", () => editBlock("+"));
     const table = document.createElement("button");
-    table.className = "ajouter";
+    table.className = "add";
     table.textContent = "+ Table";
     table.title = "Add a table at the end";
-    table.addEventListener("click", ajouterTableau);
-    ajouts.append(plus, table);
-    ui.apercu.appendChild(ajouts);
+    table.addEventListener("click", addTable);
+    additions.append(more, table);
+    ui.preview.appendChild(additions);
   }
-  markdown.fixMath(ui.apercu);
+  markdown.fixMath(ui.preview);
 }
 
 // ---- Affichage -------------------------------------------------------------------
 
 /** Le bouton d'un doc dans la liste. */
-function elementDe(n) {
+function elementOf(n) {
   const b = document.createElement("button");
-  b.className = "element" + (n.path === etat.courante ? " actif" : "");
+  b.className = "element" + (n.path === state.current ? " active" : "");
   const t = document.createElement("div");
   t.className = "t";
   t.textContent = n.title;
-  if (nouvelles.has(n.path)) {
+  if (newOnes.has(n.path)) {
     const badge = document.createElement("span");
-    badge.className = "nouveau";
+    badge.className = "new-block";
     badge.textContent = "new";
     t.appendChild(badge);
   }
@@ -1136,105 +1136,105 @@ function elementDe(n) {
   e.className = "e";
   e.textContent = n.excerpt || "Empty doc";
   b.append(t, e);
-  b.addEventListener("click", () => ouvrir(n.path));
+  b.addEventListener("click", () => open(n.path));
   return b;
 }
 
-function afficherListe() {
-  const filtre = sansAccents(ui.filtre.value.trim());
-  const toutes = [...docs.values()].sort((a, b) => a.title.localeCompare(b.title, "en"));
-  const visibles = filtre
-    ? toutes.filter((n) => sansAccents(`${n.title} ${n.content}`).includes(filtre))
-    : toutes;
-  ui.liste.textContent = "";
+function renderList() {
+  const filter = stripAccents(ui.filter.value.trim());
+  const all = [...docs.values()].sort((a, b) => a.title.localeCompare(b.title, "en"));
+  const visible = filter
+    ? all.filter((n) => stripAccents(`${n.title} ${n.content}`).includes(filter))
+    : all;
+  ui.list.textContent = "";
   // Ouverte seule : une section par hub (dans l'ordre des hubs ; un doc à
   // plusieurs étiquettes est dans chacune), puis les docs sans étiquette.
   // Dans un hub, une seule liste.
-  const groupes = [];
-  if (!HUB && etat.hubs.some((h) => visibles.some((n) => hubsDe(n.path).includes(h)))) {
-    for (const h of etat.hubs) {
-      const siennes = visibles.filter((n) => hubsDe(n.path).includes(h));
-      if (siennes.length) groupes.push({ id: h.id, titre: h.name, docs: siennes });
+  const groups = [];
+  if (!HUB && state.hubs.some((h) => visible.some((n) => hubsOf(n.path).includes(h)))) {
+    for (const h of state.hubs) {
+      const own = visible.filter((n) => hubsOf(n.path).includes(h));
+      if (own.length) groups.push({ id: h.id, title: h.name, docs: own });
     }
-    const sans = visibles.filter((n) => !hubsDe(n.path).length);
-    if (sans.length) groupes.push({ id: "none", titre: "Not in a hub", docs: sans });
+    const without = visible.filter((n) => !hubsOf(n.path).length);
+    if (without.length) groups.push({ id: "none", title: "Not in a hub", docs: without });
   } else {
-    groupes.push({ titre: null, docs: visibles });
+    groups.push({ title: null, docs: visible });
   }
-  for (const g of groupes) {
+  for (const g of groups) {
     // Une section se replie (sauf pendant une recherche, qui montre tout).
-    const repliee = Boolean(g.titre) && !filtre && repliees.has(g.id);
-    if (g.titre) {
+    const collapsed = Boolean(g.title) && !filter && collapsedGroups.has(g.id);
+    if (g.title) {
       const h = document.createElement("button");
       h.type = "button";
-      h.className = "groupe";
-      h.setAttribute("aria-expanded", String(!repliee));
-      h.textContent = `${repliee ? "▸" : "▾"} ${g.titre}`;
-      if (repliee) h.textContent += ` (${g.docs.length})`;
+      h.className = "group";
+      h.setAttribute("aria-expanded", String(!collapsed));
+      h.textContent = `${collapsed ? "▸" : "▾"} ${g.title}`;
+      if (collapsed) h.textContent += ` (${g.docs.length})`;
       h.addEventListener("click", () => {
-        if (repliees.has(g.id)) repliees.delete(g.id);
-        else repliees.add(g.id);
-        garder(REGLAGES.repliees, [...repliees]);
-        afficherListe();
+        if (collapsedGroups.has(g.id)) collapsedGroups.delete(g.id);
+        else collapsedGroups.add(g.id);
+        keep(SETTINGS.collapsed, [...collapsedGroups]);
+        renderList();
       });
-      ui.liste.appendChild(h);
+      ui.list.appendChild(h);
     }
-    if (!repliee) for (const n of g.docs) ui.liste.appendChild(elementDe(n));
+    if (!collapsed) for (const n of g.docs) ui.list.appendChild(elementOf(n));
   }
-  if (!visibles.length) {
+  if (!visible.length) {
     const p = document.createElement("div");
-    p.className = "liste-vide";
-    p.textContent = filtre
+    p.className = "empty-list";
+    p.textContent = filter
       ? "No doc matches."
       : HUB
         ? "No docs in this hub yet. Create the first one with the + button: it will be kept here."
         : "No docs yet. Create the first one with the + button.";
-    ui.liste.appendChild(p);
+    ui.list.appendChild(p);
   }
   const n = docs.size;
-  const ou = HUB ? `Hub ${etat.hub ? `“${etat.hub.name}”` : ""}` : DOSSIER;
-  ui.pied.textContent = `${ou} · ${n} doc${n > 1 ? "s" : ""}`;
-  if (HUB && etat.hub) ui.lieu.textContent = etat.hub.name;
+  const where = HUB ? `Hub ${state.hub ? `“${state.hub.name}”` : ""}` : FOLDER;
+  ui.foot.textContent = `${where} · ${n} doc${n > 1 ? "s" : ""}`;
+  if (HUB && state.hub) ui.place.textContent = state.hub.name;
 }
 
-function afficherDoc() {
-  ui.vide.classList.toggle("cache", etat.ouverte);
-  ui.doc.classList.toggle("cache", !etat.ouverte);
-  if (!etat.ouverte) return;
-  const titre = markdown.title(etat.brouillon);
-  ui.titre.textContent = titre || (etat.courante ? nomDe(etat.courante) : "New doc");
-  const sesHubs = !HUB && etat.courante ? hubsDe(etat.courante) : [];
-  ui.chemin.textContent = etat.courante
-    ? sesHubs.length
-      ? `In ${sesHubs.map((h) => `“${h.name}”`).join(", ")} · ${etat.courante}`
-      : etat.courante
+function renderDoc() {
+  ui.empty.classList.toggle("is-hidden", state.isOpen);
+  ui.doc.classList.toggle("is-hidden", !state.isOpen);
+  if (!state.isOpen) return;
+  const title = markdown.title(state.draft);
+  ui.title.textContent = title || (state.current ? nameOf(state.current) : "New doc");
+  const itsHubs = !HUB && state.current ? hubsOf(state.current) : [];
+  ui.path.textContent = state.current
+    ? itsHubs.length
+      ? `In ${itsHubs.map((h) => `“${h.name}”`).join(", ")} · ${state.current}`
+      : state.current
     : HUB
       ? "Not saved yet; will get this hub's tag"
       : "Not saved yet";
-  ui.etat.textContent = etat.modifiee ? "Edited" : "";
-  ui.enregistrer.classList.toggle("cache", !etat.modifiee);
-  ui.corbeille.classList.toggle("cache", !etat.courante);
-  ui.retirer.classList.toggle("cache", !HUB || !etat.courante);
-  ui.basculer.textContent = etat.edition ? "Done" : "Source";
-  ui.histoire.classList.toggle("cache", !etat.courante || etat.edition);
-  ui.histoire.textContent = etat.histoire ? "Close history" : "History";
-  if (etat.histoire && !etat.edition) {
-    ui.apercu.classList.remove("cache");
-    ui.editeur.classList.add("cache");
-    dessinerHistoire();
+  ui.state.textContent = state.changed ? "Edited" : "";
+  ui.save.classList.toggle("is-hidden", !state.changed);
+  ui.trash.classList.toggle("is-hidden", !state.current);
+  ui.remove.classList.toggle("is-hidden", !HUB || !state.current);
+  ui.toggle.textContent = state.edition ? "Done" : "Source";
+  ui.history.classList.toggle("is-hidden", !state.current || state.edition);
+  ui.history.textContent = state.history ? "Close history" : "History";
+  if (state.history && !state.edition) {
+    ui.preview.classList.remove("is-hidden");
+    ui.editor.classList.add("is-hidden");
+    drawHistory();
     return;
   }
-  ui.apercu.classList.toggle("cache", etat.edition);
-  ui.editeur.classList.toggle("cache", !etat.edition);
-  if (etat.edition) {
-    if (ui.editeur.value !== etat.brouillon) ui.editeur.value = etat.brouillon;
-  } else if (etat.blocs && etat.courante && !etat.modifiee) {
-    afficherBlocs();
+  ui.preview.classList.toggle("is-hidden", state.edition);
+  ui.editor.classList.toggle("is-hidden", !state.edition);
+  if (state.edition) {
+    if (ui.editor.value !== state.draft) ui.editor.value = state.draft;
+  } else if (state.blocks && state.current && !state.changed) {
+    renderBlocks();
   } else {
-    ui.apercu.innerHTML =
-      markdown.render(etat.brouillon) ||
-      '<p class="discret">Empty doc. Click “Source” to write.</p>';
-    markdown.fixMath(ui.apercu);
+    ui.preview.innerHTML =
+      markdown.render(state.draft) ||
+      '<p class="subtle">Empty doc. Click “Source” to write.</p>';
+    markdown.fixMath(ui.preview);
   }
 }
 
@@ -1243,248 +1243,248 @@ function afficherDoc() {
 // Les versions que le cœur garde (qui, quand), le texte de l'une, et la
 // remettre : elle devient une version de plus, rien n'est perdu.
 
-const AUTEURS = { user: "You", agent: "An agent", outside: "Changed outside Docs", import: "First version" };
+const AUTHORS = { user: "You", agent: "An agent", outside: "Changed outside Docs", import: "First version" };
 
-function quand(ms) {
+function when(ms) {
   const d = new Date(ms);
-  const jour = new Date().toDateString() === d.toDateString()
+  const day = new Date().toDateString() === d.toDateString()
     ? "Today"
     : d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
-  return `${jour}, ${d.toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit" })}`;
+  return `${day}, ${d.toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
-async function chargerHistoire(doux = false) {
-  const path = etat.courante;
+async function loadHistory(quiet = false) {
+  const path = state.current;
   try {
     const r = await hubio.call("doc_versions", { path });
-    if (path !== etat.courante || !etat.histoire) return;
-    const avant = JSON.stringify(etat.histoire.versions);
-    etat.histoire.versions = r.versions;
-    if (doux && avant === JSON.stringify(r.versions)) return;
-    afficherDoc();
+    if (path !== state.current || !state.history) return;
+    const before = JSON.stringify(state.history.versions);
+    state.history.versions = r.versions;
+    if (quiet && before === JSON.stringify(r.versions)) return;
+    renderDoc();
   } catch (e) {
     message(`History unavailable: ${e.message}`, true);
-    fermerHistoire();
+    closeHistory();
   }
 }
 
-async function ouvrirHistoire() {
-  if (!etat.courante) return;
-  etat.blocEdite = null;
-  etat.cellule = null;
-  etat.histoire = { versions: null, choisie: null, texte: null };
-  afficherDoc();
-  await chargerHistoire();
+async function openHistory() {
+  if (!state.current) return;
+  state.editedBlock = null;
+  state.tableCell = null;
+  state.history = { versions: null, chosen: null, text: null };
+  renderDoc();
+  await loadHistory();
 }
 
-function fermerHistoire() {
-  etat.histoire = null;
-  afficherDoc();
+function closeHistory() {
+  state.history = null;
+  renderDoc();
 }
 
-async function choisirVersion(rev) {
-  const h = etat.histoire;
+async function chooseVersion(rev) {
+  const h = state.history;
   if (!h) return;
-  h.choisie = rev;
-  h.texte = null;
-  afficherDoc();
+  h.chosen = rev;
+  h.text = null;
+  renderDoc();
   try {
-    const r = await hubio.call("doc_versions", { path: etat.courante, rev });
-    if (etat.histoire !== h || h.choisie !== rev) return;
-    h.texte = r.text;
-    afficherDoc();
+    const r = await hubio.call("doc_versions", { path: state.current, rev });
+    if (state.history !== h || h.chosen !== rev) return;
+    h.text = r.text;
+    renderDoc();
   } catch (e) {
     message(e.message, true);
   }
 }
 
-async function remettreVersion(rev) {
-  const path = etat.courante;
+async function restoreVersion(rev) {
+  const path = state.current;
   try {
-    await hubio.call("doc_versions", { path, rev, restore: true, current: etat.histoire.versions[0].rev });
+    await hubio.call("doc_versions", { path, rev, restore: true, current: state.history.versions[0].rev });
     message("Restored. The version before is kept in the history.");
-    etat.histoire = null;
-    await rechargerCourante();
+    state.history = null;
+    await reloadCurrent();
   } catch (e) {
     message(/changed since/.test(e.message) ? "The doc changed meanwhile: look at the history again." : e.message, true);
-    await rechargerCourante();
-    if (etat.histoire) chargerHistoire();
+    await reloadCurrent();
+    if (state.history) loadHistory();
   }
 }
 
-function dessinerHistoire() {
-  const h = etat.histoire;
-  ui.apercu.textContent = "";
-  const boite = document.createElement("div");
-  boite.className = "histoire";
-  const liste = document.createElement("div");
-  liste.className = "histoire-liste";
-  if (!h.versions) liste.appendChild(Object.assign(document.createElement("p"), { className: "discret", textContent: "Loading…" }));
+function drawHistory() {
+  const h = state.history;
+  ui.preview.textContent = "";
+  const box = document.createElement("div");
+  box.className = "history";
+  const list = document.createElement("div");
+  list.className = "history-list";
+  if (!h.versions) list.appendChild(Object.assign(document.createElement("p"), { className: "subtle", textContent: "Loading…" }));
   (h.versions || []).forEach((v, i) => {
     const b = document.createElement("button");
-    b.className = `version${h.choisie === v.rev ? " choisie" : ""}`;
-    const tete = document.createElement("div");
-    tete.className = "version-tete";
-    const qui = document.createElement("span");
-    qui.className = `qui a-${v.author}`;
-    qui.textContent = i === 0 ? `${AUTEURS[v.author] || v.author} · current` : AUTEURS[v.author] || v.author;
+    b.className = `version${h.chosen === v.rev ? " chosen" : ""}`;
+    const head = document.createElement("div");
+    head.className = "version-head";
+    const who = document.createElement("span");
+    who.className = `who a-${v.author}`;
+    who.textContent = i === 0 ? `${AUTHORS[v.author] || v.author} · current` : AUTHORS[v.author] || v.author;
     const date = document.createElement("span");
     date.className = "date";
-    date.textContent = quand(v.at);
-    tete.append(qui, date);
+    date.textContent = when(v.at);
+    head.append(who, date);
     const ext = document.createElement("div");
-    ext.className = "version-extrait";
+    ext.className = "version-excerpt";
     ext.textContent = v.excerpt || "(empty)";
-    b.append(tete, ext);
-    b.addEventListener("click", () => choisirVersion(v.rev));
-    liste.appendChild(b);
+    b.append(head, ext);
+    b.addEventListener("click", () => chooseVersion(v.rev));
+    list.appendChild(b);
   });
-  const lecture = document.createElement("div");
-  lecture.className = "histoire-lecture";
-  if (h.choisie == null) {
-    lecture.appendChild(Object.assign(document.createElement("p"), {
-      className: "discret",
+  const reading = document.createElement("div");
+  reading.className = "history-reading";
+  if (h.chosen == null) {
+    reading.appendChild(Object.assign(document.createElement("p"), {
+      className: "subtle",
       textContent: "Pick a version to read it. Restoring one keeps the current text in the history.",
     }));
   } else {
-    const courante = h.versions && h.versions[0] && h.versions[0].rev === h.choisie;
-    const barre = document.createElement("div");
-    barre.className = "histoire-barre";
-    const v = (h.versions || []).find((x) => x.rev === h.choisie);
-    barre.appendChild(Object.assign(document.createElement("span"), {
-      textContent: v ? `${AUTEURS[v.author] || v.author} · ${quand(v.at)}` : "",
+    const current = h.versions && h.versions[0] && h.versions[0].rev === h.chosen;
+    const bar = document.createElement("div");
+    bar.className = "history-bar";
+    const v = (h.versions || []).find((x) => x.rev === h.chosen);
+    bar.appendChild(Object.assign(document.createElement("span"), {
+      textContent: v ? `${AUTHORS[v.author] || v.author} · ${when(v.at)}` : "",
     }));
-    if (!courante) {
+    if (!current) {
       const r = document.createElement("button");
       r.className = "hb-btn primary";
       r.textContent = "Restore this version";
-      r.addEventListener("click", () => remettreVersion(h.choisie));
-      barre.appendChild(r);
+      r.addEventListener("click", () => restoreVersion(h.chosen));
+      bar.appendChild(r);
     }
-    lecture.appendChild(barre);
-    const corps = document.createElement("div");
-    corps.className = "markdown";
-    corps.innerHTML = h.texte == null ? '<p class="discret">Loading…</p>' : markdown.render(h.texte);
-    lecture.appendChild(corps);
-    markdown.fixMath(corps);
+    reading.appendChild(bar);
+    const body = document.createElement("div");
+    body.className = "markdown";
+    body.innerHTML = h.text == null ? '<p class="subtle">Loading…</p>' : markdown.render(h.text);
+    reading.appendChild(body);
+    markdown.fixMath(body);
   }
-  boite.append(liste, lecture);
-  ui.apercu.appendChild(boite);
+  box.append(list, reading);
+  ui.preview.appendChild(box);
 }
 
 // ---- Actions ---------------------------------------------------------------------
 
 /** Rend vrai si l'on peut quitter le doc ouvert (rien de perdu). */
-async function quitterDoc() {
-  if (!etat.modifiee) return true;
-  return enregistrer();
+async function leaveDoc() {
+  if (!state.changed) return true;
+  return save();
 }
 
-async function ouvrir(path) {
-  if (path === etat.courante && etat.ouverte) return;
-  if (!(await quitterDoc())) return;
+async function open(path) {
+  if (path === state.current && state.isOpen) return;
+  if (!(await leaveDoc())) return;
   const doc = docs.get(path);
   if (!doc) return;
-  nouvelles.delete(path);
-  Object.assign(etat, {
-    courante: path, ouverte: true, edition: false, brouillon: doc.content, modifiee: false,
-    blocs: null, blocEdite: null, texteBloc: null, vu: Infinity, attenteDepuis: 0, histoire: null,
+  newOnes.delete(path);
+  Object.assign(state, {
+    current: path, isOpen: true, edition: false, draft: doc.content, changed: false,
+    blocks: null, editedBlock: null, blockText: null, seen: Infinity, waitingSince: 0, history: null,
   });
-  if (!SEULE) garder(REGLAGES.derniere, path);
-  afficherListe();
-  afficherDoc();
+  if (!READ_ONLY) keep(SETTINGS.last, path);
+  renderList();
+  renderDoc();
   // Les blocs, et ce que l'utilisateur en a vu (jamais ouvert : tout ce
   // qu'un agent a écrit est nouveau pour lui).
-  const vu = await hubio.storage.get(REGLAGES.vu(path), 0).catch(() => 0);
-  if (path !== etat.courante) return;
-  await chargerBlocs(vu);
-  if (path !== etat.courante) return;
-  etat.vu = vuDe(vu);
+  const seen = await hubio.storage.get(SETTINGS.seen(path), 0).catch(() => 0);
+  if (path !== state.current) return;
+  await loadBlocks(seen);
+  if (path !== state.current) return;
+  state.seen = seenOf(seen);
   // Une version vue plus haute que le document (recréé) : depuis le début.
-  if (etat.vu !== (Number(vu) || 0)) await chargerBlocs(etat.vu);
-  if (path !== etat.courante) return;
-  if (!etat.blocEdite) afficherDoc();
+  if (state.seen !== (Number(seen) || 0)) await loadBlocks(state.seen);
+  if (path !== state.current) return;
+  if (!state.editedBlock) renderDoc();
 }
 
-async function nouvelle() {
-  if (SEULE) return;
-  if (!(await quitterDoc())) return;
-  Object.assign(etat, {
-    courante: null, ouverte: true, edition: true, brouillon: "# ", modifiee: false,
-    blocs: null, blocEdite: null, texteBloc: null, vu: 0, rev: 0,
+async function newDoc() {
+  if (READ_ONLY) return;
+  if (!(await leaveDoc())) return;
+  Object.assign(state, {
+    current: null, isOpen: true, edition: true, draft: "# ", changed: false,
+    blocks: null, editedBlock: null, blockText: null, seen: 0, rev: 0,
   });
-  afficherListe();
-  afficherDoc();
-  ui.editeur.focus();
+  renderList();
+  renderDoc();
+  ui.editor.focus();
 }
 
-function fermer() {
-  Object.assign(etat, {
-    courante: null, ouverte: false, edition: false, brouillon: "", modifiee: false,
-    blocs: null, blocEdite: null, texteBloc: null,
+function close() {
+  Object.assign(state, {
+    current: null, isOpen: false, edition: false, draft: "", changed: false,
+    blocks: null, editedBlock: null, blockText: null,
   });
-  if (!SEULE) garder(REGLAGES.derniere, null);
-  afficherListe();
-  afficherDoc();
+  if (!READ_ONLY) keep(SETTINGS.last, null);
+  renderList();
+  renderDoc();
 }
 
-async function basculer() {
-  if (!etat.ouverte) return;
+async function toggle() {
+  if (!state.isOpen) return;
   // Quitter la source enregistre (les blocs se relisent ensuite).
-  if (etat.edition && etat.modifiee && etat.courante && !(await enregistrer())) return;
-  etat.edition = !etat.edition;
-  etat.blocEdite = null;
-  afficherDoc();
-  if (etat.edition) ui.editeur.focus();
+  if (state.edition && state.changed && state.current && !(await save())) return;
+  state.edition = !state.edition;
+  state.editedBlock = null;
+  renderDoc();
+  if (state.edition) ui.editor.focus();
 }
 
 /** Enregistre le doc ouvert. Une nouvelle doc est créée avec fs_write
  *  (qui n'écrase jamais rien) ; un doc existante est remplacée avec
  *  fs_save (qui garde la version précédente dans ~/.hubio/versions). */
-async function enregistrer() {
-  if (!etat.ouverte) return true;
-  const contenu = etat.brouillon;
+async function save() {
+  if (!state.isOpen) return true;
+  const content = state.draft;
   try {
-    if (etat.courante) {
-      await hubio.call("fs_save", { path: etat.courante, content: contenu });
+    if (state.current) {
+      await hubio.call("fs_save", { path: state.current, content: content });
     } else {
-      if (!contenu.replace(/^#\s*$/m, "").trim()) {
-        fermer();
+      if (!content.replace(/^#\s*$/m, "").trim()) {
+        close();
         return true;
       }
       // fs_write n'écrase jamais : dans un hub, l'app ne voit pas toutes les
       // docs du dossier, donc un nom pris se découvre à l'écriture.
-      let ecrite = null;
-      for (const path of cheminsLibres(markdown.title(contenu))) {
+      let written = null;
+      for (const path of freePaths(markdown.title(content))) {
         try {
-          await hubio.call("fs_write", { path, content: contenu });
-          ecrite = path;
+          await hubio.call("fs_write", { path, content: content });
+          written = path;
           break;
         } catch (e) {
           // Nom pris (ici, ou par un fichier rangé dans un autre hub).
           if (!/existe|exists/i.test(e.message)) throw e;
         }
       }
-      if (!ecrite) throw new Error("no free name for this doc");
-      etat.courante = ecrite;
+      if (!written) throw new Error("no free name for this doc");
+      state.current = written;
     }
   } catch (e) {
     message(`Couldn't save: ${e.message}`, true);
     return false;
   }
-  const size = new TextEncoder().encode(contenu).length;
-  docs.set(etat.courante, docDe(etat.courante, size, contenu));
-  etat.modifiee = false;
-  await chargerBlocs();
-  afficherListe();
-  afficherDoc();
+  const size = new TextEncoder().encode(content).length;
+  docs.set(state.current, docOf(state.current, size, content));
+  state.changed = false;
+  await loadBlocks();
+  renderList();
+  renderDoc();
   message("Saved");
   return true;
 }
 
-async function mettreALaCorbeille() {
-  if (!etat.courante) return;
-  const path = etat.courante;
+async function moveToTrash() {
+  if (!state.current) return;
+  const path = state.current;
   try {
     await hubio.call("fs_trash", { path });
   } catch (e) {
@@ -1492,14 +1492,14 @@ async function mettreALaCorbeille() {
     return;
   }
   docs.delete(path);
-  fermer();
+  close();
   message(HUB ? "Doc moved to the trash, and removed from its hubs" : "Doc moved to the trash (recoverable)");
 }
 
 /** Dans un hub : le doc perd l'étiquette du hub (elle reste dans Docs). */
-async function retirerDuHub() {
-  if (!HUB || !etat.courante || !(await quitterDoc())) return;
-  const path = etat.courante;
+async function removeFromHub() {
+  if (!HUB || !state.current || !(await leaveDoc())) return;
+  const path = state.current;
   try {
     await hubio.untag(path);
   } catch (e) {
@@ -1507,53 +1507,53 @@ async function retirerDuHub() {
     return;
   }
   docs.delete(path);
-  fermer();
+  close();
   message("Removed from this hub; the doc is still in Docs");
 }
 
 // ---- Événements ------------------------------------------------------------------
 
-ui.editeur.addEventListener("input", () => {
-  etat.brouillon = ui.editeur.value;
-  if (!etat.modifiee) {
-    etat.modifiee = true;
+ui.editor.addEventListener("input", () => {
+  state.draft = ui.editor.value;
+  if (!state.changed) {
+    state.changed = true;
   }
-  ui.etat.textContent = "Edited";
-  ui.enregistrer.classList.remove("cache");
-  ui.titre.textContent = markdown.title(etat.brouillon) || "New doc";
+  ui.state.textContent = "Edited";
+  ui.save.classList.remove("is-hidden");
+  ui.title.textContent = markdown.title(state.draft) || "New doc";
 });
 
 // Cocher une case dans l'aperçu modifie la source, puis enregistre.
-ui.apercu.addEventListener("click", (ev) => {
-  const ligne = ev.target.dataset && ev.target.dataset.ligne;
+ui.preview.addEventListener("click", (ev) => {
+  const row = ev.target.dataset && ev.target.dataset.line;
   // En blocs, chaque bloc coche ses cases lui-même.
-  if (ligne === undefined || etat.blocs || etat.histoire) return;
-  etat.brouillon = markdown.toggleTask(etat.brouillon, Number(ligne));
-  etat.modifiee = true;
-  afficherDoc();
-  if (etat.courante) enregistrer();
+  if (row === undefined || state.blocks || state.history) return;
+  state.draft = markdown.toggleTask(state.draft, Number(row));
+  state.changed = true;
+  renderDoc();
+  if (state.current) save();
 });
 
-ui.filtre.addEventListener("input", afficherListe);
-ui.filtre.addEventListener("focus", () => ui.filtre.parentElement.classList.add("focus"));
-ui.filtre.addEventListener("blur", () => ui.filtre.parentElement.classList.remove("focus"));
-$("nouvelle").addEventListener("click", nouvelle);
-ui.basculer.addEventListener("click", basculer);
-ui.histoire.addEventListener("click", () => {
-  if (etat.histoire) fermerHistoire();
-  else ouvrirHistoire();
+ui.filter.addEventListener("input", renderList);
+ui.filter.addEventListener("focus", () => ui.filter.parentElement.classList.add("focus"));
+ui.filter.addEventListener("blur", () => ui.filter.parentElement.classList.remove("focus"));
+$("newDoc").addEventListener("click", newDoc);
+ui.toggle.addEventListener("click", toggle);
+ui.history.addEventListener("click", () => {
+  if (state.history) closeHistory();
+  else openHistory();
 });
-ui.enregistrer.addEventListener("click", enregistrer);
-ui.corbeille.addEventListener("click", mettreALaCorbeille);
-ui.retirer.addEventListener("click", retirerDuHub);
+ui.save.addEventListener("click", save);
+ui.trash.addEventListener("click", moveToTrash);
+ui.remove.addEventListener("click", removeFromHub);
 
 document.addEventListener("keydown", (ev) => {
   if (!ev.ctrlKey || ev.altKey) {
-    if (ev.key === "Escape" && etat.edition) basculer();
+    if (ev.key === "Escape" && state.edition) toggle();
     return;
   }
-  const touche = ev.key.toLowerCase();
-  const action = { s: enregistrer, n: nouvelle, e: basculer, f: () => ui.filtre.focus() }[touche];
+  const key = ev.key.toLowerCase();
+  const action = { s: save, n: newDoc, e: toggle, f: () => ui.filter.focus() }[key];
   if (action) {
     ev.preventDefault();
     action();
@@ -1562,49 +1562,49 @@ document.addEventListener("keydown", (ev) => {
 
 // ---- Démarrage -------------------------------------------------------------------
 
-async function boucle() {
+async function loop() {
   try {
-    await rafraichir();
+    await refresh();
   } catch (e) {
-    ui.liste.innerHTML = "";
+    ui.list.innerHTML = "";
     const p = document.createElement("div");
-    p.className = "liste-vide";
+    p.className = "empty-list";
     p.textContent = `Docs unreadable: ${e.message}`;
-    ui.liste.appendChild(p);
+    ui.list.appendChild(p);
   }
   // Une section en cours d'écriture par un agent : on suit de plus près.
   // Pas plus de 5 minutes : un agent arrêté en route ne fait pas tourner
   // l'app pour rien.
-  const attente = etat.attenteDepuis && Date.now() - etat.attenteDepuis < 5 * 60 * 1000;
-  setTimeout(boucle, attente ? 1000 : RAFRAICHIR_MS);
+  const pending = state.waitingSince && Date.now() - state.waitingSince < 5 * 60 * 1000;
+  setTimeout(loop, pending ? 1000 : REFRESH_MS);
 }
 
 // La colonne où l'on lit et écrit : l'accueil y centre sa barre d'intention
 // (la boîte du contenu, pas toute la vue). Même calcul que #apercu.
-let boiteDite = "";
-function direBoite() {
-  const r = $("principal").getBoundingClientRect();
+let reportedBox = "";
+function reportBox() {
+  const r = $("main-part").getBoundingClientRect();
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const largeur = Math.max(0, Math.min(r.width - 4 * rem, 44 * rem));
-  const x = Math.round(r.left + (r.width - largeur) / 2);
-  const cle = `${x}:${Math.round(largeur)}`;
-  if (cle !== boiteDite && largeur > 0) {
-    boiteDite = cle;
-    hubio.contentBox(x, Math.round(largeur));
+  const width = Math.max(0, Math.min(r.width - 4 * rem, 44 * rem));
+  const x = Math.round(r.left + (r.width - width) / 2);
+  const key = `${x}:${Math.round(width)}`;
+  if (key !== reportedBox && width > 0) {
+    reportedBox = key;
+    hubio.contentBox(x, Math.round(width));
   }
 }
 
-if (SEULE) document.body.classList.add("seule");
-if (HUB) document.body.classList.add("dans-un-hub");
-afficherListe();
-afficherDoc();
-hubio.storage.get(REGLAGES.repliees, []).then((ids) => {
-  repliees = new Set(Array.isArray(ids) ? ids : []);
-  boucle();
+if (READ_ONLY) document.body.classList.add("only");
+if (HUB) document.body.classList.add("in-a-hub");
+renderList();
+renderDoc();
+hubio.storage.get(SETTINGS.collapsed, []).then((ids) => {
+  collapsedGroups = new Set(Array.isArray(ids) ? ids : []);
+  loop();
 });
-direBoite();
-window.addEventListener("resize", direBoite);
-setInterval(direBoite, 2000);
+reportBox();
+window.addEventListener("resize", reportBox);
+setInterval(reportBox, 2000);
 
 // ---- Ce que l'utilisateur regarde, pour Hubio ----------------------------------------
 //
@@ -1612,55 +1612,55 @@ setInterval(direBoite, 2000);
 // cours d'édition ou la source) : Hubio, ouvert par-dessus (Super+K), le
 // montre en pastille et le joint à la demande. Dit au cœur quand ça change.
 
-let contexteDit = "";
+let reportedContext = "";
 
 /** Le texte sélectionné dans la page, ou "". */
-function selectionCourante() {
-  const champ = document.activeElement;
-  if (champ && (champ.tagName === "TEXTAREA" || champ.tagName === "INPUT") && champ.id !== "filtre") {
-    const { selectionStart: de, selectionEnd: a } = champ;
-    if (typeof de === "number" && a > de) return champ.value.slice(de, a);
+function currentSelection() {
+  const field = document.activeElement;
+  if (field && (field.tagName === "TEXTAREA" || field.tagName === "INPUT") && field.id !== "filter") {
+    const { selectionStart: from, selectionEnd: a } = field;
+    if (typeof from === "number" && a > from) return field.value.slice(from, a);
     return "";
   }
   const sel = window.getSelection ? window.getSelection() : null;
   if (!sel || sel.isCollapsed || !sel.anchorNode) return "";
   // Seulement dans le document (pas la liste à côté).
-  if (!ui.apercu.contains(sel.anchorNode) || !ui.apercu.contains(sel.focusNode)) return "";
+  if (!ui.preview.contains(sel.anchorNode) || !ui.preview.contains(sel.focusNode)) return "";
   return sel.toString();
 }
 
-function direContexte() {
-  const path = etat.ouverte ? etat.courante : null;
+function reportContext() {
+  const path = state.isOpen ? state.current : null;
   const ctx = path
     ? {
         path,
         title: (docs.get(path) || {}).title || undefined,
         // Par caractères (pas d'émoji coupé en deux) ; le cœur coupe à 8000.
-        selection: Array.from(selectionCourante()).slice(0, 8001).join("") || undefined,
+        selection: Array.from(currentSelection()).slice(0, 8001).join("") || undefined,
       }
     : null;
-  const cle = JSON.stringify(ctx);
-  if (cle === contexteDit) return;
-  contexteDit = cle;
+  const key = JSON.stringify(ctx);
+  if (key === reportedContext) return;
+  reportedContext = key;
   (ctx ? hubio.context.set(ctx) : hubio.context.clear()).catch((e) => {
     // Refusé (le cœur a effacé l'ancien) : on redira au prochain changement.
-    contexteDit = "";
+    reportedContext = "";
     console.log(`Docs: context not sent (${e.message})`);
   });
 }
 
-let contexteMinuteur = 0;
-const direContexteBientot = () => {
-  clearTimeout(contexteMinuteur);
-  contexteMinuteur = setTimeout(direContexte, 60);
+let contextTimer = 0;
+const reportContextSoon = () => {
+  clearTimeout(contextTimer);
+  contextTimer = setTimeout(reportContext, 60);
 };
-document.addEventListener("selectionchange", direContexteBientot);
-document.addEventListener("mouseup", direContexteBientot);
-document.addEventListener("keyup", direContexteBientot);
+document.addEventListener("selectionchange", reportContextSoon);
+document.addEventListener("mouseup", reportContextSoon);
+document.addEventListener("keyup", reportContextSoon);
 // Une autre fenêtre de Docs a pu parler entre-temps : celle qu'on reprend redit.
 window.addEventListener("focus", () => {
-  contexteDit = "";
-  direContexte();
+  reportedContext = "";
+  reportContext();
 });
 // Servo ne signale pas toujours la sélection : on regarde aussi de temps en temps.
-setInterval(direContexte, 1000);
+setInterval(reportContext, 1000);

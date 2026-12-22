@@ -269,7 +269,7 @@ html.hb-reduce-motion .hb-breathe {
 }
 
 /* Un objet de l'OS cité dans un message (hub, app, thread, agent,
-   fichier) : une pastille dans le fil du texte (Objet.svelte). */
+   fichier) : une pastille dans le fil du texte (ObjectChip.svelte). */
 .hb-object {
 	display: inline-flex;
 	align-items: center;
@@ -295,10 +295,10 @@ html.hb-reduce-motion .hb-breathe {
 	background: var(--hb-surface-hover);
 	border-color: var(--hb-line-strong);
 }
-.hb-object.inerte {
+.hb-object.inert {
 	cursor: default;
 }
-.hb-object.inerte:hover {
+.hb-object.inert:hover {
 	background: var(--hb-surface);
 	border-color: var(--hb-line);
 }
@@ -335,25 +335,25 @@ html.hb-reduce-motion .hb-breathe {
 	text-align: left;
 	cursor: pointer;
 }
-.hb-mention-item.actif {
+.hb-mention-item.active {
 	background: var(--hb-accent-soft, var(--hb-surface-strong));
 }
-.hb-mention-item .nom {
+.hb-mention-item .name {
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.hb-mention-item .genre {
+.hb-mention-item .object-kind {
 	flex: none;
 	font-size: var(--hb-text-xs);
 	color: var(--hb-text-3);
 }
 
 /* Le surlignage qui glisse sous l'élément actif d'un groupe (Hubs | Apps,
-   onglets d'un hub). Posé et déplacé par l'action `glisse`
-   (ui/src/lib/glisse.ts) ; l'élément actif n'a alors plus de fond à lui. */
+   onglets d'un hub). Posé et déplacé par l'action `glide`
+   (ui/src/lib/glide.ts) ; l'élément actif n'a alors plus de fond à lui. */
 .hb-glide-host {
 	position: relative;
 }
@@ -371,7 +371,7 @@ html.hb-reduce-motion .hb-breathe {
 		height var(--hb-move-2) var(--hb-ease-out),
 		opacity var(--hb-motion-1) var(--hb-ease-out);
 }
-.hb-glide.sans-transition {
+.hb-glide.no-transition {
 	transition: none;
 }
 
@@ -776,18 +776,18 @@ summary,
    reste au bord ; ses marges sont posées par le composant, avec
    max(…, (100% - var(--hb-chat-col)) / 2)), .hb-chat-champ sur son .hb-float-input. Les tailles passent
    par les jetons, redéfinis ici pour tout ce que le fil contient. */
-.hb-chat-fil,
-.hb-chat-champ {
+.hb-chat-feed,
+.hb-chat-field {
 	--hb-text-xs: 0.8125rem;
 	--hb-text-sm: 0.9375rem;
 	--hb-text-md: 1.0625rem;
 	--hb-chat-col: 46rem;
 }
-.hb-float-input.hb-chat-champ {
+.hb-float-input.hb-chat-field {
 	margin-left: max(0.875rem, calc((100% - var(--hb-chat-col)) / 2 - 0.5rem));
 	margin-right: max(0.875rem, calc((100% - var(--hb-chat-col)) / 2 - 0.5rem));
 }
-.hb-float-input.hb-chat-champ textarea {
+.hb-float-input.hb-chat-field textarea {
 	font-size: var(--hb-text-md);
 }
 

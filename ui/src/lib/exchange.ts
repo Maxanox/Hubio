@@ -1,6 +1,6 @@
 // Un échange avec Hubio, tel que la conversation le montre (#lib/session).
 import type { Task } from './core.js';
-import type { Etape } from './activite.js';
+import type { StepInfo } from './activity.js';
 
 /** Un échange avec Hubio : la demande (une tâche de l'orchestrateur), sa réponse, les threads lancés. */
 export interface Exchange {
@@ -9,10 +9,10 @@ export interface Exchange {
 	reply: string;
 	/** Hubio travaille encore sur cette demande. */
 	working: boolean;
-	/** Ce qu'il fait en ce moment (#lib/activite.js), tant qu'il travaille. */
+	/** Ce qu'il fait en ce moment (#lib/activity.js), tant qu'il travaille. */
 	activity?: string;
 	/** Ce qu'il a fait jusqu'ici (outils, réflexions, accords), dans l'ordre. */
-	steps: Etape[];
+	steps: StepInfo[];
 	threads: Task[];
 	/** Un réveil : les threads dont l'activité a fait parler Hubio (pas de demande de l'utilisateur). */
 	wake?: Task[];
