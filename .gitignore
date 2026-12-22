@@ -5,3 +5,5 @@
 /os/prebuilt/*
 !/os/prebuilt/README.md
 /components/*/source/target
+# Bases IndexedDB que Servo écrit dans le dossier courant pendant un essai.
+/bottles/
