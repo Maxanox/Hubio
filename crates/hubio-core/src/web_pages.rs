@@ -22,7 +22,7 @@
 //!
 //! Kept in `<state>/web_pages.json` (in memory without `--state`).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use std::collections::BTreeMap;
 
@@ -288,9 +288,7 @@ impl Core {
         let Some(path) = &self.web_pages_path else {
             return Ok(());
         };
-        let tmp: PathBuf = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.web_pages)?)?;
-        std::fs::rename(tmp, path)?;
+        crate::files::write_atomic(path, &serde_json::to_vec_pretty(&self.web_pages)?)?;
         Ok(())
     }
 

@@ -839,6 +839,98 @@ mod tests {
         core.task(task).unwrap().labels
     }
 
+    /// Hubio read a private doc, then starts a thread and writes to it: what
+    /// it writes there may be a copy, so the thread is private too (its Web
+    /// searches ask, its model stays local), also after a restart.
+    #[test]
+    fn what_hubio_read_follows_into_its_threads() {
+        let f = fixture();
+        let mut core = open(&f);
+        let task = setup(&mut core);
+        let launch = |core: &mut Core, op: &str| {
+            let r = tool(
+                core,
+                &hubio(),
+                task,
+                op,
+                "task_delegate",
+                json!({"agent": "org.hubio.general-agent", "description": "Look up 42"}),
+            );
+            done(&r)["thread"].as_u64().unwrap()
+        };
+        // Nothing read yet: nothing to carry.
+        let before = launch(&mut core, "1");
+        assert_eq!(labels(&core, before), Labels::default());
+
+        let found = done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "2",
+            "os_search",
+            json!({"hub": "maths", "kinds": ["doc"]}),
+        ));
+        done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "3",
+            "os_open",
+            json!({"id": found["items"][0]["id"]}),
+        ));
+        let private = Labels {
+            private: true,
+            untrusted: false,
+        };
+        assert_eq!(labels(&core, task), private);
+        let after = launch(&mut core, "4");
+        assert_eq!(labels(&core, after), private);
+        let web = tool(
+            &mut core,
+            &general(),
+            after,
+            "w",
+            "web_search",
+            json!({"query": "42"}),
+        );
+        assert_eq!(web["status"], "pending", "{web}");
+
+        // The same for a message to a thread that had read nothing.
+        let turn = done(&tool(
+            &mut core,
+            &hubio(),
+            task,
+            "5",
+            "thread_forward",
+            json!({"thread": before, "message": "Use 42"}),
+        ));
+        let turn = core
+            .tasks
+            .values()
+            .find(|t| t.follows == Some(before))
+            .unwrap_or_else(|| panic!("{turn}"))
+            .id;
+        assert_eq!(labels(&core, turn), private);
+        // The user's own message carries only what the thread touched.
+        let other = launch(&mut core, "6");
+        core.task_mut(other).unwrap().labels = Labels::default();
+        let mine = user(
+            &mut core,
+            "write_to_thread",
+            json!({"thread": other, "text": "And 43?"}),
+        );
+        assert_eq!(
+            labels(&core, mine["id"].as_u64().unwrap()),
+            Labels::default()
+        );
+
+        drop(core);
+        let core = open(&f);
+        assert_eq!(labels(&core, before), Labels::default());
+        assert_eq!(labels(&core, after), private);
+        assert_eq!(labels(&core, turn), private);
+    }
+
     #[test]
     fn hubio_finds_everything_and_untrusted_names_stay_out() {
         let f = fixture();

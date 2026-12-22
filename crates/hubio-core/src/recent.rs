@@ -5,7 +5,7 @@
 //! le garde dans `<state>/recent.json`. Seul l'utilisateur lit et écrit cette
 //! liste : un agent ne voit pas ce que l'on ouvre.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hubio_protocol::protocol::UseKind;
 use serde::{Deserialize, Serialize};
@@ -70,9 +70,7 @@ impl Core {
         let Some(path) = &self.recent_path else {
             return Ok(());
         };
-        let tmp: PathBuf = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.recent)?)?;
-        std::fs::rename(tmp, path)?;
+        crate::files::write_atomic(path, &serde_json::to_vec_pretty(&self.recent)?)?;
         Ok(())
     }
 

@@ -97,12 +97,25 @@ impl Journal {
             if !path.is_file() {
                 continue;
             }
-            for line in BufReader::new(File::open(&path)?).lines() {
+            // A last line cut short was never confirmed: it goes, so that
+            // the next event starts on its own line.
+            let whole = |line: &[u8]| serde_json::from_slice::<TaskEvent>(line).is_ok();
+            if let Some(cut) = crate::files::repair_tail(&path, whole)? {
+                eprintln!(
+                    "hubiod: {}: incomplete last line removed ({} bytes)",
+                    path.display(),
+                    cut.len()
+                );
+                replay.skipped += 1;
+            }
+            // Bytes, not text: a damaged line is skipped alone, even when
+            // it is not UTF-8.
+            for line in BufReader::new(File::open(&path)?).split(b'\n') {
                 let line = line?;
-                if line.trim().is_empty() {
+                if line.trim_ascii().is_empty() {
                     continue;
                 }
-                match serde_json::from_str::<TaskEvent>(&line) {
+                match serde_json::from_slice::<TaskEvent>(&line) {
                     Ok(event) => replay.events.push(event),
                     Err(e) => {
                         eprintln!("hubiod: {}: line ignored ({e})", path.display());
@@ -147,8 +160,7 @@ impl Journal {
         };
         let mut line = serde_json::to_vec(event)?;
         line.push(b'\n');
-        file.write_all(&line)?;
-        file.sync_data()?;
+        crate::files::append_line(file, &line, true)?;
         Ok(())
     }
 

@@ -23,7 +23,8 @@ Code : `crates/hubio-core/src/labels.rs`. Conception : section 7.3 de
 | Tout le dossier personnel (`~`) | `private` |
 | `~/Downloads` | `private` et `untrusted` |
 | Un fichier écrit par une tâche étiquetée | les étiquettes de la tâche, qu'aucune règle ne retire |
-| La description de la tâche, l'`AGENTS.md` et les compétences installées | aucune |
+| Une consigne ou un message que l'orchestrateur écrit à un thread (`task_delegate`, `thread_forward`) | celles de sa tâche : il a pu y recopier ce qu'il a lu |
+| La description d'une tâche écrite par l'utilisateur, l'`AGENTS.md` et les compétences installées | aucune |
 | Les règles `[[label]]` de l'utilisateur (`policy.toml`, ou Settings › Safety › Label sources) | celles qu'elles ajoutent ou retirent |
 
 Les règles s'appliquent de la moins précise à la plus précise : une règle sur
@@ -169,4 +170,7 @@ local = true       # la machine a-t-elle un modèle local ?
 - Les étiquettes des fichiers écrits sont reconstruites depuis les journaux
   des tâches : elles suivent leur durée de conservation (30 jours). Les
   attributs étendus des fichiers viendront plus tard.
+- Les instructions d'un agent, le nom ou la description d'un hub écrits par
+  une tâche privée (`agent_create`, `hub_update`…) ne portent pas son
+  étiquette : une tâche qui les lit ensuite ne devient pas privée.
 - Un dossier listé ne prend pas les étiquettes des fichiers écrits dedans.

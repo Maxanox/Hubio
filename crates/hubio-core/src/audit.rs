@@ -7,11 +7,12 @@
 //! chaîne. Ça suffit pour le prototype.
 
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 
 const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -58,25 +59,57 @@ impl AuditLog {
     }
 
     /// Ouvre (ou crée) le journal et reprend la chaîne là où elle s'arrête.
+    /// A damaged log never stops the core: a last line cut short is removed
+    /// (`audit_repaired`), and a log whose chain is broken is kept aside
+    /// while a new one starts (`audit_restarted`).
     pub fn open(path: impl AsRef<Path>) -> anyhow::Result<Self> {
         let path = path.as_ref().to_path_buf();
-        let existing = if path.exists() {
-            verify(&path)?
-        } else {
-            Vec::new()
-        };
+        let mut repairs = Vec::new();
+        let mut existing = Vec::new();
+        if path.exists() {
+            let whole = |line: &[u8]| serde_json::from_slice::<Entry>(line).is_ok();
+            if let Some(cut) = crate::files::repair_tail(&path, whole)? {
+                eprintln!(
+                    "hubiod: {}: incomplete last line removed ({} bytes)",
+                    path.display(),
+                    cut.len()
+                );
+                repairs.push(json!({"type": "audit_repaired", "removed_bytes": cut.len()}));
+            }
+            match verify(&path) {
+                Ok(entries) => existing = entries,
+                // Damaged or edited: the file stays as it is, for whoever
+                // wants to look, and a new chain says so in its first line.
+                Err(e) => {
+                    let aside = crate::files::set_aside(&path)?;
+                    eprintln!(
+                        "hubiod: {} doesn't verify ({e:#}): kept in {}, a new log starts",
+                        path.display(),
+                        aside.display()
+                    );
+                    repairs.push(
+                        json!({"type": "audit_restarted", "reason": format!("{e:#}"),
+                                        "kept_in": aside.file_name().map(|n| n.to_string_lossy())}),
+                    );
+                }
+            }
+        }
         let file = OpenOptions::new().create(true).append(true).open(&path)?;
         let (last_hash, next_seq) = existing
             .last()
             .map(|e| (e.hash.clone(), e.seq + 1))
             .unwrap_or_else(|| (GENESIS.to_owned(), 0));
-        Ok(Self {
+        let mut log = Self {
             path: Some(path),
             file: Some(file),
             last_hash,
             next_seq,
             recent: existing,
-        })
+        };
+        for event in repairs {
+            log.record("core", event)?;
+        }
+        Ok(log)
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -100,8 +133,7 @@ impl AuditLog {
         if let Some(file) = &mut self.file {
             let mut line = serde_json::to_vec(&entry)?;
             line.push(b'\n');
-            file.write_all(&line)?;
-            file.flush()?;
+            crate::files::append_line(file, &line, false)?;
         }
         self.last_hash = entry.hash.clone();
         self.next_seq += 1;
@@ -154,7 +186,6 @@ pub fn verify(path: impl AsRef<Path>) -> anyhow::Result<Vec<Entry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn chain_survives_reopen_and_detects_tampering() {
@@ -180,5 +211,38 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, text.replace("task_created", "task_deleted")).unwrap();
         assert!(verify(&path).is_err());
+
+        // The core still starts: the edited log is kept, a new one says why.
+        let log = AuditLog::open(&path).unwrap();
+        assert_eq!(log.tail(10).len(), 1);
+        assert_eq!(log.tail(1)[0].event["type"], "audit_restarted");
+        let kept = std::fs::read_to_string(dir.path().join("audit.jsonl.unreadable")).unwrap();
+        assert!(kept.contains("task_deleted"));
+        assert_eq!(verify(&path).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_cut_last_line_does_not_stop_the_core() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        AuditLog::open(&path)
+            .unwrap()
+            .record("user", json!({"type": "x"}))
+            .unwrap();
+        OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"{\"seq\":1,\"ts\xff")
+            .unwrap();
+        let mut log = AuditLog::open(&path).unwrap();
+        log.record("user", json!({"type": "y"})).unwrap();
+        let types: Vec<String> = verify(&path)
+            .unwrap()
+            .iter()
+            .map(|e| e.event["type"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(types, ["x", "audit_repaired", "y"]);
     }
 }

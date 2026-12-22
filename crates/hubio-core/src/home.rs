@@ -24,7 +24,7 @@
 //!   `home_layout_restore` et `home_brief_restore`.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hubio_manifest::ComponentId;
 use hubio_protocol::model::TodoStatus;
@@ -648,9 +648,7 @@ impl Core {
         let Some(path) = &self.home_path else {
             return Ok(());
         };
-        let tmp: PathBuf = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.home)?)?;
-        std::fs::rename(tmp, path)?;
+        crate::files::write_atomic(path, &serde_json::to_vec_pretty(&self.home)?)?;
         Ok(())
     }
 

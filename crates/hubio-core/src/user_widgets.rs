@@ -9,7 +9,7 @@
 //! `mywidget:<id>` ; le cœur le garde dans `<état>/user-widgets.json`.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hubio_manifest::ComponentId;
 use hubio_tools::widget::{CheckArgs, DeleteArgs, SaveArgs};
@@ -425,9 +425,7 @@ impl Core {
         let Some(path) = &self.user_widgets_path else {
             return Ok(());
         };
-        let tmp: PathBuf = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.user_widgets)?)?;
-        std::fs::rename(tmp, path)?;
+        crate::files::write_atomic(path, &serde_json::to_vec_pretty(&self.user_widgets)?)?;
         Ok(())
     }
 

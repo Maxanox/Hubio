@@ -35,7 +35,7 @@
 //! - les accords d'un hub archivé ne s'appliquent plus.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hubio_manifest::{Capability, ComponentId, Kind};
 use hubio_tools::hub as tools;
@@ -547,9 +547,7 @@ impl Core {
         let Some(path) = &self.hubs_path else {
             return Ok(());
         };
-        let tmp: PathBuf = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.hubs)?)?;
-        std::fs::rename(tmp, path)?;
+        crate::files::write_atomic(path, &serde_json::to_vec_pretty(&self.hubs)?)?;
         Ok(())
     }
 
@@ -2217,8 +2215,8 @@ mod tests {
 
     struct Fixture {
         _dir: tempfile::TempDir,
-        home: PathBuf,
-        state: PathBuf,
+        home: std::path::PathBuf,
+        state: std::path::PathBuf,
     }
 
     fn fixture() -> Fixture {

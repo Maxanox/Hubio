@@ -87,12 +87,7 @@ impl Settings {
 
     /// Écrit le fichier d'un coup : temporaire synchronisé, puis renommé.
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
-        use std::io::Write;
-        let tmp = path.with_extension("json.tmp");
-        let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(&serde_json::to_vec_pretty(self)?)?;
-        file.sync_all()?;
-        std::fs::rename(&tmp, path)?;
+        crate::files::write_atomic(path, &serde_json::to_vec_pretty(self)?)?;
         Ok(())
     }
 }

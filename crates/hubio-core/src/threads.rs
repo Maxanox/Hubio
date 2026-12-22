@@ -272,11 +272,17 @@ impl Core {
             self.check_threads_at_once()?;
         }
         // La suite continue le même travail : elle garde ce que le thread a
-        // touché (privé, non fiable), comme ses réponses qu'elle relira.
-        let labels = self
+        // touché (privé, non fiable), comme ses réponses qu'elle relira. Un
+        // message écrit par l'orchestrateur porte aussi ce que sa tâche a
+        // touché : il a pu y recopier du contenu privé.
+        let writing = via.and_then(|t| self.tasks.get(&t));
+        let (labels, untrusted_from) = self
             .thread_turns(root_id)
-            .iter()
-            .fold(Labels::default(), |acc, t| acc.union(t.labels));
+            .into_iter()
+            .chain(writing)
+            .fold((Labels::default(), None), |(labels, from), t| {
+                (labels.union(t.labels), from.or(t.untrusted_from.clone()))
+            });
         // Et l'accord de l'utilisateur pour le nuage, s'il l'a donné au thread.
         // Seulement pour un message de l'utilisateur : Hubio ne relance pas
         // de lui-même du travail privé dans le nuage.
@@ -297,11 +303,9 @@ impl Core {
             "task_created",
             json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits,
                    "agent": agent, "parent": parent, "hub": hub, "follows": root_id,
-                   "written_by": writer, "forwarded_from": forwarded_from, "via": via}),
+                   "written_by": writer, "forwarded_from": forwarded_from, "via": via,
+                   "labels": labels, "untrusted_from": untrusted_from}),
         )?;
-        if labels != Labels::default() {
-            self.emit(id, "labels_added", json!({"add": labels, "from": "thread"}))?;
-        }
         if let Some(untrusted) = consent {
             self.emit(
                 id,
