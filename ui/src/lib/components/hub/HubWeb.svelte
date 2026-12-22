@@ -44,6 +44,7 @@
 	import ArrowLeftToLineIcon from '@lucide/svelte/icons/chevron-left';
 	import CornerUpRightIcon from '@lucide/svelte/icons/corner-up-right';
 	import LayersIcon from '@lucide/svelte/icons/layers';
+	import HouseIcon from '@lucide/svelte/icons/house';
 	import LayersPlusIcon from '@lucide/svelte/icons/layers-plus';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -276,7 +277,16 @@
 					title: site ? currentRow?.record?.name || (p.title ?? '') : '',
 					secure: !!site,
 					loading: p.loading,
-					onclick: () => openField(true)
+					onclick: () => openField(true),
+					card: {
+						url: p.url ?? '',
+						place: home ? 'Home' : hubName,
+						kept: !!currentRow?.record?.kept,
+						signIn: currentRow?.record?.kept ? 'kept' : prefs?.keep_signed_in === false ? 'forgotten' : 'until_archived',
+						archive: archiveAfter,
+						edit: () => openField(true),
+						toggleKeep
+					}
 				}
 			: null;
 	});
@@ -325,6 +335,16 @@
 		if (h < 24) return `${h} h ago`;
 		return new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short' });
 	}
+	/** "12 h", "a day", "3 days" ("" when pages are never archived). */
+	const archiveAfter = $derived(
+		!prefs || prefs.archive_after_hours === 0
+			? ''
+			: prefs.archive_after_hours < 24
+				? `${prefs.archive_after_hours} h`
+				: prefs.archive_after_hours === 24
+					? 'a day'
+					: `${Math.round(prefs.archive_after_hours / 24)} days`
+	);
 	const archiveHint = $derived(
 		!prefs || prefs.archive_after_hours === 0
 			? 'Open'
@@ -733,8 +753,8 @@
 				<PencilIcon class="size-3" color={ink.muted} data-n="web-rename-{row.key}" />
 			</button>
 		{/if}
-		{#if home && row.record && renaming !== 'p:' + row.record.id}
-			<button class="x" title="Move to a hub" aria-label="Move {label(row)} to a hub" onclick={() => startMove(row)}>
+		{#if row.record && renaming !== 'p:' + row.record.id}
+			<button class="x" title={home ? 'Move to a hub' : 'Move to another hub or Home'} aria-label="Move {label(row)} elsewhere" onclick={() => startMove(row)}>
 				<CornerUpRightIcon class="size-3" color={ink.muted} data-n="web-move-{row.key}" />
 			</button>
 		{/if}
@@ -747,7 +767,11 @@
 			<p class="section">Move to</p>
 			{#each hubChoice as h (h.id)}
 				<button class="row move" onclick={() => moveTo(row, h)}>
-					<LayersIcon class="size-3.5" color={ink.accent} data-n="web-move-hub-{h.id}" />
+					{#if h.id}
+						<LayersIcon class="size-3.5" color={ink.accent} data-n="web-move-hub-{h.id}" />
+					{:else}
+						<HouseIcon class="size-3.5" color={ink.accent} data-n="web-move-home" />
+					{/if}
 					<span class="name grow">{h.name}</span>
 				</button>
 			{:else}

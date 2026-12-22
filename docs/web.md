@@ -10,7 +10,7 @@ Chaque hub a un onglet **Web** (dans le menu du fil d'Ariane, Ctrl 2) :
 - à droite, la page, dessinée par le shell dans la zone que l'onglet déclare ;
 - le site s'affiche dans **Pulse** au repos : l'initiale, le domaine (calculé
   par le shell d'après l'adresse, jamais d'après la page), un cadenas, le
-  titre. Un clic sur le site permet de taper une autre adresse.
+  titre. Un clic sur le site ouvre sa **fiche** (voir plus bas).
 
 ## Une page est une vue du shell
 
@@ -180,10 +180,31 @@ il ne compte pas d'usage récent.
 - **Make it a hub** sous un groupe : le cœur crée un hub du nom du groupe
   (`web_group_make_hub`), y déplace les pages ouvertes du groupe, retire le
   groupe ; l'accueil va à l'onglet Web du nouveau hub.
-- **Move to** (flèche sur une ligne) : la liste des hubs ; le cœur change
+- **Move to** (flèche sur une ligne, dans Home comme dans un hub) : la
+  liste des autres hubs, et « Home · no hub » depuis un hub ; le cœur change
   le hub de la page (`web_page_move`, la page quitte son groupe, les deux
   hubs sont marqués modifiés pour que Hubio les range de nouveau) et le
   shell déplace la vue (`page_hub`), sans recharger la page.
+
+## La fiche du site
+
+Un clic sur le site dans Pulse déplie sa fiche depuis Pulse, comme la vue
+« Live now » (même panneau, mêmes règles : la page est cachée le temps de
+la fiche, Échap ou un clic à côté la referme et la page revient). Elle dit :
+
+- d'où vient la page : le domaine (du shell) et la connexion https ;
+- ce que devient sa connexion : gardée tant que la page est gardée, gardée
+  jusqu'à l'archivage pour une page ouverte (avec le délai de Settings ›
+  Web pages), ou oubliée à la fermeture si « Stay signed in » est décoché ;
+- ce qu'elle ne voit pas : ni fichiers, ni docs, ni apps ; Hubio ne la lit
+  que si on lui demande ;
+- l'adresse entière.
+
+Deux boutons : **Edit address** (referme la fiche et ouvre le champ
+d'adresse, l'ancien effet du clic) et **Keep this page** / **Stop keeping**,
+qui change sur place sans refermer la fiche. C'est `pulse.site.card`,
+rempli par l'onglet Web (`HubWeb.svelte`) ; la vue est `{ vue: "site" }`
+dans `pulse.svelte.ts`.
 
 ## Le mode focus
 
@@ -212,5 +233,5 @@ l'accueil par `__hubioPointerLeft`, Servo ne donnant pas de `mouseleave`).
 
 ## Suite
 
-Fiche du site au clic sur Pulse ; Hubio qui propose de ranger une page
-de Home dans le hub qui lui ressemble.
+Hubio qui propose de ranger une page de Home dans le hub qui lui ressemble ;
+la fiche d'un site gardé comme app Web.
