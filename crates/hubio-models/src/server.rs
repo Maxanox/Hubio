@@ -10,7 +10,7 @@ use anyhow::Context;
 
 use hubio_protocol::model::ModeldRequest;
 use hubio_protocol::protocol::Response;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::Router;
@@ -113,6 +113,9 @@ pub async fn serve_path(
 /// Tous les combien le démon vérifie que sa socket existe encore.
 const SOCKET_CHECK: Duration = Duration::from_secs(2);
 
+/// How much of a refused caller's request is read.
+const REFUSED_REQUEST: u64 = 64 * 1024;
+
 async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> anyhow::Result<()> {
     if let Peers::Uid(allowed) = peers {
         let uid = stream.peer_cred()?.uid();
@@ -121,7 +124,11 @@ async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> an
             // Lire la requête avant de répondre : fermer avec des données
             // non lues ferait perdre la réponse au client (RST).
             let (read, mut stream) = stream.into_split();
-            let _ = BufReader::new(read).lines().next_line().await;
+            // Nothing it sends is used: no more than this is kept.
+            let _ = BufReader::new(read.take(REFUSED_REQUEST))
+                .lines()
+                .next_line()
+                .await;
             let mut out = serde_json::to_vec(&Response::err(format!(
                 "only the core can call hubio-modeld (uid {uid} refused)"
             )))?;

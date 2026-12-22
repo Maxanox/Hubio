@@ -237,6 +237,7 @@ impl log::Host for HostState {
 impl fs::Host for HostState {
     fn list_dir(&mut self, path: String) -> Result<Vec<fs::Entry>, String> {
         let (path, home) = self.check(&path, "list")?;
+        hubio_tools::refuse_links(home, &path, false).map_err(|e| e.to_string())?;
         let mut entries = Vec::new();
         for entry in home.read_dir(path.relative()).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
@@ -257,6 +258,7 @@ impl fs::Host for HostState {
 
     fn read_file(&mut self, path: String, offset: u64, limit: u32) -> Result<Vec<u8>, String> {
         let (path, home) = self.check(&path, "read")?;
+        hubio_tools::refuse_links(home, &path, false).map_err(|e| e.to_string())?;
         let mut file = home.open(path.relative()).map_err(|e| e.to_string())?;
         file.seek(SeekFrom::Start(offset))
             .map_err(|e| e.to_string())?;
@@ -276,6 +278,7 @@ impl fs::Host for HostState {
             return Err(format!("content too long: {MAX_IO} bytes at most"));
         }
         let (path, home) = self.check(&path, "write")?;
+        hubio_tools::refuse_links(home, &path, false).map_err(|e| e.to_string())?;
         let mut options = cap_std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         let mut file = home

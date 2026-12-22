@@ -75,13 +75,33 @@ impl Settings {
         }
     }
 
-    /// Comme [`Settings::load`], mais un fichier illisible (coupure pendant
-    /// une écriture…) est signalé et remplacé par les défauts : le cœur doit
-    /// démarrer quand même.
+    /// Comme [`Settings::load`], mais un fichier illisible (disque abîmé…)
+    /// est signalé et remplacé par les défauts : le cœur doit démarrer quand
+    /// même. The file is kept aside, and the safety level becomes Strict:
+    /// what the user had chosen is unknown, so nothing gets looser or erased.
     pub fn load_or_default(path: &Path) -> Self {
         Self::load(path).unwrap_or_else(|e| {
-            eprintln!("hubiod: {} unreadable, ignored: {e}", path.display());
-            Self::default()
+            let strict = Self {
+                safety: Some(Safety {
+                    profile: crate::safety::Profile::Strict,
+                    ..Safety::default()
+                }),
+                // Maybe the user kept everything: nothing gets erased.
+                history: Some(History { keep_days: 0 }),
+                ..Self::default()
+            };
+            let kept = serde_json::to_vec_pretty(&strict)
+                .map_err(std::io::Error::from)
+                .and_then(|bytes| crate::files::replace_unreadable(path, &bytes))
+                .map_or_else(
+                    |e| format!("not replaced ({e})"),
+                    |aside| format!("kept in {}", aside.display()),
+                );
+            eprintln!(
+                "hubiod: {} unreadable ({e}), {kept}: default settings, Strict safety",
+                path.display()
+            );
+            strict
         })
     }
 
@@ -234,7 +254,14 @@ impl Core {
     /// Charge `<state>/settings.json` et l'applique. À appeler au démarrage.
     pub fn open_settings(&mut self, path: impl Into<PathBuf>) -> anyhow::Result<()> {
         let path = path.into();
+        let damaged = Settings::load(&path).is_err();
         let settings = Settings::load_or_default(&path);
+        if damaged {
+            self.audit(
+                "core",
+                json!({"type": "settings_unreadable", "safety": "strict"}),
+            )?;
+        }
         if let Some(models) = settings.models {
             self.policy.models = models;
         }
@@ -1110,5 +1137,23 @@ mod tests {
             shortcuts: None,
         };
         assert!(!format!("{request:?}").contains("secret-123456"));
+    }
+
+    /// What the user had chosen is unknown: nothing may get looser, and the
+    /// damaged file is kept.
+    #[test]
+    fn unreadable_settings_start_strict() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("settings.json"), b"{\"safety\": {\"prof").unwrap();
+        for _ in 0..2 {
+            let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+            core.open_state(dir.path(), crate::journal::DEFAULT_RETENTION)
+                .unwrap();
+            core.open_settings(dir.path().join("settings.json"))
+                .unwrap();
+            assert_eq!(core.policy.safety.profile, crate::safety::Profile::Strict);
+            assert_eq!(core.history.keep_days, 0);
+        }
+        assert!(dir.path().join("settings.json.unreadable").exists());
     }
 }

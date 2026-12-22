@@ -130,9 +130,25 @@ impl ToolTicket {
         }
         TicketOutcome::Ran(
             self.tool
-                .run_for_task(&self.ctx, self.task, &self.arguments),
+                .required(&self.arguments)
+                .and_then(|c| self.ctx.refuse_links(&c, self.tool.name() == "fs_stat"))
+                .and_then(|()| {
+                    self.tool
+                        .run_for_task(&self.ctx, self.task, &self.arguments)
+                }),
         )
     }
+}
+
+/// The folders where `fs_search` found something.
+fn searched_folders(content: &str) -> std::collections::BTreeSet<String> {
+    serde_json::from_str::<Value>(content)
+        .ok()
+        .and_then(|v| v["matches"].as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|m| Some(m["path"].as_str()?.rsplit_once('/')?.0.to_owned()))
+        .collect()
 }
 
 /// Corps de `tool_called`.
@@ -317,7 +333,9 @@ impl Core {
             .ctx
             .clone()
             .ok_or_else(|| anyhow::anyhow!("no data root (hubiod --home)"))?;
-        let result = tool.run(&ctx, &arguments);
+        let result = ctx
+            .refuse_links(&required, name == "fs_stat")
+            .and_then(|()| tool.run(&ctx, &arguments));
         if tool.effect() != ToolEffect::Read || wasm {
             self.audit(
                 app.as_str(),
@@ -812,6 +830,18 @@ impl Core {
                 });
             }
         };
+
+        // Said now rather than after the user approved the call. Checked
+        // again when it runs.
+        if !self.is_core_tool(&name)
+            && name != PLAN_TOOL
+            && let Some(ctx) = &self.broker.ctx
+            && let Err(e) = ctx.refuse_links(&required, name == "fs_stat")
+        {
+            return reply(ToolState::Invalid {
+                message: e.to_string(),
+            });
+        }
 
         // Chaque capability est évaluée ; la plus stricte décide. Une étape
         // du plan approuvé est évaluée comme telle.
@@ -1314,8 +1344,25 @@ impl Core {
             .get(&ticket.request)
             .map(|(p, _)| p.capabilities.clone())
             .unwrap_or_default();
-        let (touched, source) = self.labels.of_call(&capabilities);
-        let labels = labels.union(touched);
+        let (touched, mut source) = self.labels.of_call(&capabilities);
+        let mut labels = labels.union(touched);
+        // A search goes down into folders that have their own labels: the
+        // names it found there count as listing them.
+        if ticket.tool.name() == "fs_search" && !is_error {
+            for folder in searched_folders(&content) {
+                let l = self.labels.of_path(&folder);
+                if l.untrusted && source.is_none() {
+                    source = Some(folder);
+                }
+                labels = labels.union(l);
+            }
+        }
+        // What a component installed from elsewhere answers is not the
+        // user's: untrusted, like the Web.
+        if let Some(from) = self.external_component_of(ticket.tool.as_ref()) {
+            labels.untrusted = true;
+            source.get_or_insert(from);
+        }
         if !is_error
             && matches!(
                 ticket.tool.name(),

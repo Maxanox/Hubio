@@ -173,4 +173,10 @@ local = true       # la machine a-t-elle un modèle local ?
 - Les instructions d'un agent, le nom ou la description d'un hub écrits par
   une tâche privée (`agent_create`, `hub_update`…) ne portent pas son
   étiquette : une tâche qui les lit ensuite ne devient pas privée.
+- Une recherche (`fs_search`) prend les étiquettes de chaque dossier où elle
+  a trouvé un nom. Le résultat d'un outil d'un composant installé d'ailleurs
+  est toujours non fiable.
+- Les droits et les étiquettes se jugent sur le chemin écrit : un chemin qui
+  passe par un lien symbolique est refusé. Seule exception, `~/Documents/Docs`
+  peut être un lien : c'est l'utilisateur qui choisit où vivent ses docs.
 - Un dossier listé ne prend pas les étiquettes des fichiers écrits dedans.

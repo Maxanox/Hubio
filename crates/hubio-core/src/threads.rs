@@ -172,7 +172,7 @@ impl Core {
             .rev()
             .filter(|e| mine(e))
             .take(limit)
-            .cloned()
+            .map(|e| self.read_entry(e))
             .collect();
         found.reverse();
         Ok(found)

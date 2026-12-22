@@ -118,7 +118,7 @@ Le cœur garde son état en fichiers sous `<state>` (`/var/lib/hubio`, 0700) :
 | Texte des demandes, réponses, résultats d'outils | `blobs/` | blocs chiffrés (XChaCha20-Poly1305), effacés après la durée de Settings › Privacy |
 | Recherche dans les conversations | `index.db` | SQLite FTS5, **une vue** du journal (décision 36) |
 | Mémoire de Hubio | `memory.db` | SQLite, **une source** : les souvenirs et leurs étiquettes (décision 44, [memoire.md](memoire.md)) |
-| Activité | `audit.jsonl` | lignes chaînées par SHA-256, gardées à part |
+| Activité | `audit.jsonl` | lignes chaînées par SHA-256, gardées à part ; les textes (demandes, réponses, raisons) sont dans `blobs/`, la ligne ne porte que leur empreinte. Restent en clair : les noms (hub, composant), les chemins et les messages d'erreur |
 | Hubs, Home, récents, composants, réglages | `hubs.json`, `home.json`, `recent.json`, `components.json`, `settings.json` | petits fichiers réécrits d'un coup |
 | Données des apps | `appdata/<id>/` | SQLite par app (plus haut) |
 
@@ -145,7 +145,10 @@ voir [catalogue.md](catalogue.md).
 - 30 jours (défaut), un an ou toujours (`history.keep_days`, 0 = toujours),
   gardé dans `settings.json`, qui passe devant `hubiod --retention-days`.
 - Raccourcir efface tout de suite les blocs et les entrées d'index plus
-  vieux ; c'est audité (`history_changed`). L'audit n'est pas touché.
+  vieux ; c'est audité (`history_changed`). Les lignes de
+  l'audit restent (qui a fait quoi, quand) ; leurs textes, rangés en blocs,
+  s'effacent avec les conversations. Ce qui a été écrit avant ce changement
+  (2026-12-22) reste en clair dans le fichier.
 
 ## Pourquoi pas tout en SQLite
 
