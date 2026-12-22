@@ -19,11 +19,31 @@ import { session } from "./session.svelte.js";
 /** Un changement reste au moins… (ms). */
 export const DWELL = 1500;
 
+/** The card of a Web page's site, in Pulse (docs/web.md). */
+export interface SiteCard {
+  /** The full address of the page. */
+  url: string;
+  /** Where the page lives: a hub's name, or "Home". */
+  place: string;
+  kept: boolean;
+  /** What happens to its sign-in: kept, kept until closed or archived,
+   *  forgotten when the page closes or Hubio restarts; unknown until the
+   *  core has answered (the row is not shown). */
+  signIn: "kept" | "until_archived" | "forgotten" | "unknown";
+  /** "12 h", "a day"… ("" when pages are never archived). */
+  archive: string;
+  edit: () => void;
+  /** Absent when the page has no record yet (nothing to keep). */
+  toggleKeep?: () => Promise<void>;
+}
+
 /** Ce que montre le centre. */
 export type Centre =
   | { vue: "rest" }
   | { vue: "calm" }
   | { vue: "open" }
+  /** The card of the site on screen (a Web page), opened from the site at rest. */
+  | { vue: "site" }
   | { vue: "entry"; entry: PulseEntry; transient: boolean };
 
 /** Un résumé de plusieurs événements arrivés ensemble. */
@@ -65,7 +85,11 @@ class Pulse {
     secure: boolean;
     loading: boolean;
     onclick: () => void;
+    /** What the card of the site says and does (clicking the site opens it). */
+    card?: SiteCard;
   } | null = $state(null);
+  /** The open view is the site's card, not the list of what is happening. */
+  siteCard = $state(false);
   /** Les réponses données dans la vue dépliée, montrées sur place. */
   resultats: Record<string, { texte: string; ok: boolean; echec?: boolean }> =
     $state({});
@@ -89,7 +113,8 @@ class Pulse {
 
   /** Ce que montre le centre, selon l'arbitre du cœur et le temps d'ici. */
   centre: Centre = $derived.by(() => {
-    if (this.ouvert) return { vue: "open" };
+    if (this.ouvert)
+      return this.siteCard && this.site?.card ? { vue: "site" } : { vue: "open" };
     let meilleur = this.live[0];
     // Le choix de l'utilisateur gagne entre activités (une question ou
     // un message passe devant, puis il revient).
@@ -108,7 +133,7 @@ class Pulse {
    *  Calm, seulement les questions. */
   pile: PulseEntry[] = $derived.by(() => {
     const c = this.centre;
-    if (c.vue === "open") return [];
+    if (c.vue === "open" || c.vue === "site") return [];
     const montre = c.vue === "entry" ? c.entry.key : "";
     return this.live.filter(
       (e) => e.key !== montre && (!this.calme || e.class === "question"),

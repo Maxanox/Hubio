@@ -32,6 +32,10 @@
 	import SkipBackIcon from '@lucide/svelte/icons/skip-back';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
+	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
+	import ShieldIcon from '@lucide/svelte/icons/shield';
+	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import PinIcon from '@lucide/svelte/icons/pin';
 
 	// Plusieurs SVG identiques à l'écran : chacun son data-n (Servo n'en
 	// dessine parfois qu'un).
@@ -99,8 +103,9 @@
 		const el = elements.get(courante.id);
 		if (!el) return;
 		const c = pulse.centre;
-		const w = c.vue === 'rest' ? place : c.vue === 'open' ? PANNEAU : Math.min(560, Math.ceil(el.offsetWidth) + 2);
-		const h = c.vue === 'open' ? Math.ceil(el.offsetHeight) + 2 : HAUT;
+		const panel = c.vue === 'open' || c.vue === 'site';
+		const w = c.vue === 'rest' ? place : panel ? PANNEAU : Math.min(560, Math.ceil(el.offsetWidth) + 2);
+		const h = panel ? Math.ceil(el.offsetHeight) + 2 : HAUT;
 		retrecit = w < largeur || h < hauteur;
 		largeur = w;
 		hauteur = h;
@@ -225,6 +230,7 @@
 		annulerRegard();
 		if (!pulse.ouvert) return;
 		pulse.ouvert = false;
+		pulse.siteCard = false;
 		parSurvol = false;
 		const id = appCachee;
 		appCachee = null;
@@ -268,9 +274,21 @@
 	}
 	function clic(e: MouseEvent) {
 		if ((e.target as Element).closest('button')) return;
-		if (pulse.centre.vue === 'rest' && pulse.site) return pulse.site.onclick();
+		if (pulse.centre.vue === 'rest' && pulse.site) {
+			// The site's card grows from the site (docs/web.md).
+			if (!pulse.site.card) return pulse.site.onclick();
+			pulse.siteCard = true;
+			return void ouvrir(false);
+		}
 		if (pulse.centre.vue === 'rest') return session.ouvrirModal('search');
-		if (pulse.ouvert) return;
+		if (pulse.ouvert) {
+			// Opened by resting on the site: the click asks for its card.
+			if (parSurvol && pulse.site?.card && !pulse.siteCard) {
+				pulse.siteCard = true;
+				parSurvol = false;
+			}
+			return;
+		}
 		ouvrir(false);
 	}
 	function touche_(e: KeyboardEvent) {
@@ -291,6 +309,10 @@
 		annulerRegard();
 		minuteurs.forEach(clearTimeout);
 		if (pulse.ouvert) fermer();
+	});
+	// The page of the card went away (closed, archived): the card closes.
+	$effect(() => {
+		if (pulse.ouvert && pulse.siteCard && !pulse.site?.card) untrack(() => fermer(false));
 	});
 	// Changer de page (un raccourci, un lien d'ailleurs) ferme la vue.
 	$effect(() => {
@@ -501,6 +523,58 @@
 	{/if}
 {/snippet}
 
+{#snippet siteCard()}
+	{@const w = pulse.site}
+	{@const card = w?.card}
+	{#if w && card}
+		<div class="site-head">
+			<span class="site-fav">{(w.site[0] ?? '?').toUpperCase()}</span>
+			<span class="site">{w.site}</span>
+			<span class="discret site-place">in {card.place}</span>
+		</div>
+		{#if w.title}<div class="site-title">{w.title}</div>{/if}
+		<div class="it site-row">
+			{#if w.secure}
+				<LockIcon class="size-3.5" color={ink.ok} data-n="pc-lock-{suivant()}" />
+				<span><b>Verified connection</b><span class="discret">This page comes from {w.site}, over https.</span></span>
+			{:else}
+				<LockIcon class="size-3.5" color={ink.faint} data-n="pc-lock-{suivant()}" />
+				<span><b>Not loaded yet</b><span class="discret">The site is known once the page shows.</span></span>
+			{/if}
+		</div>
+		{#if card.signIn !== 'unknown'}
+			<div class="it site-row">
+				<KeyRoundIcon class="size-3.5" color={ink.muted} data-n="pc-key-{suivant()}" />
+				{#if card.signIn === 'kept'}
+					<span><b>Kept page</b><span class="discret">Its sign-in stays until you close it.</span></span>
+				{:else if card.signIn === 'until_archived'}
+					<span><b>Open page</b><span class="discret">{card.archive ? `Its sign-in stays until you close it, or it is archived after ${card.archive} unused.` : 'Its sign-in stays until you close it.'}</span></span>
+				{:else}
+					<span><b>Open page</b><span class="discret">Its sign-in is forgotten when the page closes or Hubio restarts (Settings › Web pages).</span></span>
+				{/if}
+			</div>
+		{/if}
+		<div class="it site-row">
+			<ShieldIcon class="size-3.5" color={ink.muted} data-n="pc-shield-{suivant()}" />
+			<span><b>Cannot see Hubio</b><span class="discret">No files, no docs, no apps. Hubio reads what it shows only when you ask; it uses its title and address to name and group pages.</span></span>
+		</div>
+		<div class="site-url" title={card.url}>{card.url}</div>
+		<div class="site-actions">
+			<!-- The page stays hidden: the keyboard stays with the address field
+			     (the field brings the page back on Enter or Escape). -->
+			<button class="b" onclick={() => { fermer(false); card.edit(); }}>
+				<PencilIcon class="size-3" color={ink.muted} data-n="pc-edit-{suivant()}" />Edit address
+			</button>
+			{#if card.toggleKeep}
+				{@const toggle = card.toggleKeep}
+				<button class="b" onclick={() => toggle()}>
+					<PinIcon class="size-3" color={ink.muted} data-n="pc-pin-{suivant()}" />{card.kept ? 'Stop keeping' : 'Keep this page'}
+				</button>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
 {#snippet contenu(c: Centre, transitoire: boolean)}
 	{#if c.vue === 'rest' && pulse.site}
 		{@const w = pulse.site}
@@ -523,6 +597,8 @@
 		{@render valeur(e)}
 		{#each e.actions ?? [] as a, i (i)}{@render bouton(a, e.class === 'question' && i === 0 && a.do === 'resolve', false, e)}{/each}
 		{#if transitoire && c.transient && pulse.transitoire && pulse.transitoire.entry.key === e.key}<i class="temps" use:sablier={{ fin: pulse.transitoire.fin, total: pulse.transitoire.total }}></i>{/if}
+	{:else if c.vue === 'site'}
+		{@render siteCard()}
 	{:else}
 		<div class="ph">
 			<span>Live now</span>
@@ -612,7 +688,7 @@
 			'pulse',
 			pulse.centre.vue !== 'rest' && pulse.centre.vue !== 'calm' && 'live',
 			retrecit && 'shrink',
-			pulse.centre.vue === 'open' && 'big',
+			(pulse.centre.vue === 'open' || pulse.centre.vue === 'site') && 'big',
 			pulse.calme && pulse.centre.vue === 'calm' && 'calm',
 			tonClasse(pulse.centre),
 			regarde && 'peeking',
@@ -623,7 +699,13 @@
 		style:height="{hauteur}px"
 		role="button"
 		tabindex="0"
-		aria-label={pulse.centre.vue === 'rest' ? 'Search or ask Hubio' : 'Pulse: what is happening now'}
+		aria-label={pulse.centre.vue === 'site'
+			? `About ${pulse.site?.site ?? 'this site'}`
+			: pulse.centre.vue === 'rest' && pulse.site
+				? `${pulse.site.site}: about this site`
+				: pulse.centre.vue === 'rest'
+					? 'Search or ask Hubio'
+					: 'Pulse: what is happening now'}
 		onclick={clic}
 		onkeydown={(e) => {
 			if ((e.key === 'Enter' || e.key === ' ') && e.target === pilule) {
@@ -633,7 +715,7 @@
 		}}
 	>
 		{#each couches as c (c.id)}
-			<div class={['couche', c.sort && 'out', (c.snap ?? pulse.centre).vue === 'open' && 'liste']} use:entree={c.id}>
+			<div class={['couche', c.sort && 'out', ['open', 'site'].includes((c.snap ?? pulse.centre).vue) && 'liste']} use:entree={c.id}>
 				{@render contenu(c.id === courante.id ? pulse.centre : (c.snap as Centre), c.id === courante.id)}
 			</div>
 		{/each}
@@ -720,6 +802,59 @@
 		color: rgb(255 255 255);
 		font-size: 0.625rem;
 		font-weight: 600;
+	}
+	/* The site's card (a Web page): the site, then what it can and cannot do. */
+	.site-head {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		padding: 2px 8px 4px;
+	}
+	.site-place {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.site-title {
+		padding: 0 8px 6px 35px;
+		color: var(--hb-text-2);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.it.site-row {
+		align-items: flex-start;
+	}
+	/* The icon beside the row's first line. */
+	.site-row > :global(svg) {
+		flex: none;
+		margin-top: 2px;
+	}
+	.site-row > span {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		min-width: 0;
+	}
+	.site-row b {
+		font-weight: 600;
+	}
+	.site-url {
+		margin: 4px 8px 0;
+		padding: 6px 8px;
+		border-radius: 8px;
+		background: var(--hb-surface-hover);
+		color: var(--hb-text-3);
+		font-family: var(--hb-font-mono);
+		font-size: var(--hb-text-xs);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.site-actions {
+		display: flex;
+		gap: 6px;
+		padding: 8px 8px 2px;
 	}
 	.site {
 		flex: none;
