@@ -1494,6 +1494,14 @@ impl Core {
                 let forwarded_from = self.unrouted_source(ticket.task);
                 // Un thread a les limites d'une réponse, comme Hubio.
                 let limits = self.reply_budget();
+                // La consigne a pu recopier ce que cette tâche a lu : le
+                // thread naît avec ses étiquettes. L'accord pour le nuage,
+                // lui, ne suit pas : il ne vaut que pour cette tâche.
+                let (labels, untrusted_from) = self
+                    .tasks
+                    .get(&ticket.task)
+                    .map(|t| (t.labels, t.untrusted_from.clone()))
+                    .unwrap_or_default();
                 let hash = self
                     .journal
                     .put_blob(&d.description)
@@ -1501,7 +1509,7 @@ impl Core {
                 self.emit(
                     id,
                     "task_created",
-                    json!({"description": blob_ref(&hash), "title": d.title, "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "hub": hub, "forwarded_from": forwarded_from}),
+                    json!({"description": blob_ref(&hash), "title": d.title, "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "hub": hub, "forwarded_from": forwarded_from, "labels": labels, "untrusted_from": untrusted_from}),
                 )
                 .map_err(|e| ToolError::Failed(e.to_string()))?;
                 if let Some(from) = forwarded_from {
@@ -1519,11 +1527,12 @@ impl Core {
             }
             THREADS_TOOL => {
                 let here = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone());
-                Ok(json_output(Value::Array(self.threads_of(
-                    &caller,
-                    here.as_ref(),
-                    crate::threads::THREADS_SHOWN,
-                ))))
+                let (threads, labels) =
+                    self.threads_of(&caller, here.as_ref(), crate::threads::THREADS_SHOWN);
+                Ok(ToolRun {
+                    labels,
+                    ..json_output(Value::Array(threads))
+                })
             }
             FORWARD_TOOL => {
                 let f = Forward::parse(&ticket.arguments)?;
@@ -1971,6 +1980,68 @@ mod tests {
             &sorter(),
             json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "ranger"}}),
         )
+    }
+
+    /// A journal cut by a power cut, or damaged: the core starts, loses at
+    /// most the damaged line, and what comes next is kept.
+    #[test]
+    fn a_damaged_journal_loses_nothing_else() {
+        use std::io::Write;
+        let f = fixture();
+        let mut core = open(&f);
+        let task = new_task(&mut core);
+        drop(core);
+        let journal = f.state.join(format!("tasks/{task}/journal.jsonl"));
+        let add = |bytes: &[u8]| {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&journal)
+                .unwrap()
+                .write_all(bytes)
+                .unwrap()
+        };
+        add(b"\xff\xfe\n{\"seq\":99,\"ta");
+        let mut core = open(&f);
+        assert_eq!(
+            core.task(task).unwrap().state,
+            crate::core::TaskState::Running
+        );
+        run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "cancel_task", "params": {"task": task}}),
+        );
+        drop(core);
+        assert_eq!(
+            open(&f).task(task).unwrap().state,
+            crate::core::TaskState::Cancelled,
+            "the event after a cut line is kept"
+        );
+    }
+
+    #[test]
+    fn an_invalid_component_is_skipped_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        for (folder, text) in [
+            ("org.test.broken", "not a manifest"),
+            (
+                "org.test.elsewhere",
+                "id=\"org.test.other\"\nname=\"O\"\nversion=\"0.1.0\"\nkind=\"agent\"\nentry=\"AGENTS.md\"\n",
+            ),
+            (
+                "org.test.good",
+                "id=\"org.test.good\"\nname=\"G\"\nversion=\"0.1.0\"\nkind=\"agent\"\nentry=\"AGENTS.md\"\n",
+            ),
+        ] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+            std::fs::write(dir.path().join(folder).join("hubio.toml"), text).unwrap();
+        }
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        assert_eq!(core.load_components(dir.path()).unwrap(), 1);
+        assert!(
+            core.components
+                .contains_key(&"org.test.good".parse().unwrap())
+        );
     }
 
     fn move_a() -> Value {

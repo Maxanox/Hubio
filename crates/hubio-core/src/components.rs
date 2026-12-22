@@ -131,14 +131,12 @@ impl Core {
         let Some(path) = &self.components_state else {
             return Ok(());
         };
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(
-            &tmp,
-            serde_json::to_vec_pretty(&ComponentsState {
+        crate::files::write_atomic(
+            path,
+            &serde_json::to_vec_pretty(&ComponentsState {
                 disabled: self.disabled.clone(),
             })?,
         )?;
-        std::fs::rename(tmp, path)?;
         Ok(())
     }
 

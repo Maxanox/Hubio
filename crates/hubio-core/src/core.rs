@@ -743,13 +743,21 @@ impl Core {
         for entry in entries {
             let path = entry.path().join("hubio.toml");
             if path.is_file() {
-                let manifest = Manifest::from_path(&path)?;
-                anyhow::ensure!(
-                    entry.file_name().to_str() == Some(manifest.id.as_str()),
-                    "{}: the folder must be named after the id ({})",
-                    path.display(),
-                    manifest.id
-                );
+                let manifest = match Manifest::from_path(&path) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        eprintln!("hubiod: {} skipped: {e}", path.display());
+                        continue;
+                    }
+                };
+                if entry.file_name().to_str() != Some(manifest.id.as_str()) {
+                    eprintln!(
+                        "hubiod: {} skipped: the folder must be named after the id ({})",
+                        path.display(),
+                        manifest.id
+                    );
+                    continue;
+                }
                 if hubio_wasm::Runtime::is_wasm(&manifest)
                     && let Err(e) = self.load_wasm(&entry.path(), &manifest)
                 {
@@ -1047,6 +1055,14 @@ impl Core {
                         ..Budget::default()
                     },
                 };
+                // What the text it starts from had touched (the task that
+                // wrote it): in the same event, so that a task never exists
+                // without them. Absent from older journals.
+                let labels: Labels = match body.get("labels") {
+                    None | Some(Value::Null) => Labels::default(),
+                    Some(l) => serde_json::from_value(l.clone())?,
+                };
+                let untrusted_from = body["untrusted_from"].as_str().map(str::to_owned);
                 let title = body
                     .get("title")
                     .and_then(Value::as_str)
@@ -1079,8 +1095,8 @@ impl Core {
                         last: event.seq,
                         paused: false,
                         grants: Vec::new(),
-                        labels: Labels::default(),
-                        untrusted_from: None,
+                        labels,
+                        untrusted_from,
                         model_location: None,
                         cloud_consent: None,
                         cloud_consent_untrusted: false,
@@ -2353,10 +2369,15 @@ impl Core {
                 .to_owned(),
             WakeReason::Redirected => String::new(),
         };
-        let description = if reason == WakeReason::Redirected {
+        // Ce que le thread a touché suit son résultat : un contenu non
+        // fiable ou privé garde ses règles dans la tâche de réveil. Un
+        // renvoi ne porte que le message de l'utilisateur et les sujets des
+        // threads : rien de ce que le thread a lu, donc seulement les
+        // étiquettes de ces sujets.
+        let (description, labels) = if reason == WakeReason::Redirected {
             self.redirect_wake_text(thread, &orchestrator)
         } else {
-            format!(
+            let text = format!(
                 "[Woken by a thread] This message comes from the system, not from the user.\n\n\
              Thread {child} “{}”, which you had assigned to {agent} for the request “{}”, {what}\n\n\
              Tell the user what they need to know, without restarting the same work. If the \
@@ -2367,15 +2388,10 @@ impl Core {
              a doc\"), and don't copy the thread's sentences. If nothing is worth bothering \
              them, call reply_skip.",
                 thread.description, parent.description
-            )
+            );
+            (text, thread.labels)
         };
-        // Un renvoi ne porte que le message de l'utilisateur : rien de ce
-        // que le thread a lu, donc pas ses étiquettes.
-        let labels = if reason == WakeReason::Redirected {
-            Labels::default()
-        } else {
-            thread.labels
-        };
+        let untrusted_from = thread.untrusted_from.clone().filter(|_| labels.untrusted);
         let consent = (reason != WakeReason::Redirected && thread.cloud_consent == Some(true))
             .then_some(thread.cloud_consent_untrusted);
         let hub = parent.hub.clone();
@@ -2402,13 +2418,8 @@ impl Core {
         self.emit(
             id,
             "task_created",
-            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": orchestrator, "hub": hub, "conversation": conversation, "wake": wake}),
+            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": orchestrator, "hub": hub, "conversation": conversation, "wake": wake, "labels": labels, "untrusted_from": untrusted_from}),
         )?;
-        // Ce que le thread a touché suit son résultat : un contenu non
-        // fiable ou privé garde ses règles dans la tâche de réveil.
-        if labels != Labels::default() {
-            self.emit(id, "labels_added", json!({"add": labels}))?;
-        }
         if let Some(untrusted) = consent {
             self.emit(
                 id,

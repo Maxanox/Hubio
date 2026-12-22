@@ -173,10 +173,10 @@ impl Core {
 
     fn save_grants(&self) -> anyhow::Result<()> {
         let dir = self.apps_dir()?;
-        let tmp = dir.join(".grants.json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.app_grants)?)?;
-        restrict(&tmp)?;
-        std::fs::rename(tmp, dir.join(GRANTS))?;
+        crate::files::write_atomic(
+            &dir.join(GRANTS),
+            &serde_json::to_vec_pretty(&self.app_grants)?,
+        )?;
         Ok(())
     }
 

@@ -19,7 +19,7 @@
 //! - **Où** : `<state>/app-previews.json` (sans `--state`, en mémoire).
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hubio_manifest::ComponentId;
 use serde::{Deserialize, Serialize};
@@ -561,9 +561,7 @@ impl Core {
         let Some(path) = &self.app_previews_path else {
             return Ok(());
         };
-        let tmp: PathBuf = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&self.app_previews)?)?;
-        std::fs::rename(tmp, path)?;
+        crate::files::write_atomic(path, &serde_json::to_vec_pretty(&self.app_previews)?)?;
         Ok(())
     }
 

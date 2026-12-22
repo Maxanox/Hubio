@@ -70,7 +70,16 @@ pub fn serve_listener(
         });
     }
     for stream in listener.incoming() {
-        let stream = stream?;
+        // Too many open files, a connection given up: noted, and the core
+        // goes on after a short pause (as hubio-modeld does).
+        let stream = match stream {
+            Ok(stream) => stream,
+            Err(e) => {
+                eprintln!("hubiod: accept: {e}");
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            }
+        };
         let core = Arc::clone(&core);
         let changed = Arc::clone(&changed);
         std::thread::spawn(move || {

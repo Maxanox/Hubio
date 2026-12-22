@@ -272,11 +272,17 @@ impl Core {
             self.check_threads_at_once()?;
         }
         // La suite continue le même travail : elle garde ce que le thread a
-        // touché (privé, non fiable), comme ses réponses qu'elle relira.
-        let labels = self
+        // touché (privé, non fiable), comme ses réponses qu'elle relira. Un
+        // message écrit par l'orchestrateur porte aussi ce que sa tâche a
+        // touché : il a pu y recopier du contenu privé.
+        let writing = via.and_then(|t| self.tasks.get(&t));
+        let (labels, untrusted_from) = self
             .thread_turns(root_id)
-            .iter()
-            .fold(Labels::default(), |acc, t| acc.union(t.labels));
+            .into_iter()
+            .chain(writing)
+            .fold((Labels::default(), None), |(labels, from), t| {
+                (labels.union(t.labels), from.or(t.untrusted_from.clone()))
+            });
         // Et l'accord de l'utilisateur pour le nuage, s'il l'a donné au thread.
         // Seulement pour un message de l'utilisateur : Hubio ne relance pas
         // de lui-même du travail privé dans le nuage.
@@ -297,11 +303,9 @@ impl Core {
             "task_created",
             json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits,
                    "agent": agent, "parent": parent, "hub": hub, "follows": root_id,
-                   "written_by": writer, "forwarded_from": forwarded_from, "via": via}),
+                   "written_by": writer, "forwarded_from": forwarded_from, "via": via,
+                   "labels": labels, "untrusted_from": untrusted_from}),
         )?;
-        if labels != Labels::default() {
-            self.emit(id, "labels_added", json!({"add": labels, "from": "thread"}))?;
-        }
         if let Some(untrusted) = consent {
             self.emit(
                 id,
@@ -363,14 +367,25 @@ impl Core {
             })
     }
 
+    /// The labels a task was born with: those of what its instructions may
+    /// copy (`task_created`). Whoever reads the instructions takes them.
+    pub(crate) fn birth_labels(&self, task: TaskId) -> Labels {
+        self.events
+            .get(&task)
+            .and_then(|events| events.iter().find(|e| e.kind == "task_created"))
+            .and_then(|e| serde_json::from_value(e.body["labels"].clone()).ok())
+            .unwrap_or_default()
+    }
+
     /// Les threads lancés par cet orchestrateur, du plus récent au plus
-    /// ancien (sans leurs suites, qui font partie du thread).
+    /// ancien (sans leurs suites, qui font partie du thread), et les
+    /// étiquettes de leurs consignes.
     pub(crate) fn threads_of(
         &self,
         orchestrator: &ComponentId,
         hub: Option<&crate::protocol::HubId>,
         max: usize,
-    ) -> Vec<Value> {
+    ) -> (Vec<Value>, Labels) {
         let mut roots: Vec<&Task> = self
             .tasks
             .values()
@@ -383,9 +398,12 @@ impl Core {
             })
             .collect();
         roots.sort_by_key(|t| std::cmp::Reverse(t.id));
-        roots
+        roots.truncate(max);
+        let labels = roots.iter().fold(Labels::default(), |acc, t| {
+            acc.union(self.birth_labels(t.id))
+        });
+        let threads = roots
             .into_iter()
-            .take(max)
             .map(|t| {
                 let agent = t.agent.as_ref();
                 let name = agent
@@ -394,14 +412,21 @@ impl Core {
                 json!({"thread": t.id, "agent": agent, "agent_name": name, "about": t.description,
                        "state": self.thread_state(t.id), "hub": t.hub})
             })
-            .collect()
+            .collect();
+        (threads, labels)
     }
 
     /// Le message du réveil de l'orchestrateur quand un thread lui renvoie
     /// un message de l'utilisateur. Il ne contient que des mots de
     /// l'utilisateur (son message) et de l'orchestrateur (les sujets de ses
-    /// threads) : rien de ce que l'agent du thread a écrit ou lu.
-    pub(crate) fn redirect_wake_text(&self, followup: &Task, orchestrator: &ComponentId) -> String {
+    /// threads) : rien de ce que l'agent du thread a écrit ou lu. Les
+    /// étiquettes rendues sont celles de ces sujets : l'orchestrateur a pu y
+    /// recopier du contenu privé.
+    pub(crate) fn redirect_wake_text(
+        &self,
+        followup: &Task,
+        orchestrator: &ComponentId,
+    ) -> (String, Labels) {
         let root = followup
             .follows
             .and_then(|r| self.tasks.get(&r))
@@ -412,8 +437,10 @@ impl Core {
             .and_then(|a| self.components.get(a))
             .map(|m| m.name.clone())
             .unwrap_or_else(|| "an agent".into());
-        let threads = self
-            .threads_of(orchestrator, followup.hub.as_ref(), THREADS_IN_WAKE)
+        let (threads, labels) =
+            self.threads_of(orchestrator, followup.hub.as_ref(), THREADS_IN_WAKE);
+        let labels = labels.union(self.birth_labels(root.id));
+        let threads = threads
             .into_iter()
             .map(|t| {
                 format!(
@@ -426,7 +453,7 @@ impl Core {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        format!(
+        let text = format!(
             "[Forwarded by a thread] This message comes from the system. The user wrote in \
              thread {} “{}” ({agent}) a message about something else, so the thread passed \
              it to you. Here is the user's message, word for word:\n\n{}\n\n\
@@ -437,7 +464,8 @@ impl Core {
              user in one sentence where it went, citing the thread with its tag.\n\n\
              Your recent threads:\n{threads}",
             root.id, root.description, followup.description
-        )
+        );
+        (text, labels)
     }
 
     /// Si la tâche de l'orchestrateur `task` est un réveil par un renvoi,
