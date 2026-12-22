@@ -1397,7 +1397,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn donnees_nettoyees() {
+    fn data_is_sanitized() {
         assert_eq!(clip("a\u{202E}b\nc", 10), "a b c");
         assert_eq!(clip("abcdefghij", 5), "abcd…");
         assert_eq!(file_name("~/Downloads/a.pdf"), "a.pdf");
@@ -1405,7 +1405,7 @@ mod tests {
     }
 
     #[test]
-    fn activite_verifiee() {
+    fn activity_is_validated() {
         let now = 1_000_000;
         let ok = AppPulse::parse(
             &json!({"title": " Focus ", "value": "Thesis", "ends_at": now + 60_000, "controls": ["pause", "stop"]}),
@@ -1426,7 +1426,7 @@ mod tests {
     }
 
     #[test]
-    fn reglages_verifies() {
+    fn settings_are_validated() {
         assert!(PulsePrefs::default().check().is_ok());
         let mut p = PulsePrefs {
             order: vec![
@@ -1451,7 +1451,7 @@ mod tests {
     }
 
     #[test]
-    fn meme_source_remplacee() {
+    fn same_source_is_replaced() {
         let mut bus = PulseBus::default();
         let ev = |key: &str, at: u64| PulseEvent {
             seq: 0,
@@ -1552,7 +1552,7 @@ mod tests {
     /// Un thread annonce chaque étape une fois, puis sa fin ; son titre (écrit
     /// par un agent) est une donnée ; il est au travail dans la vue dépliée.
     #[test]
-    fn un_thread_avance_puis_finit() {
+    fn a_thread_progresses_then_finishes() {
         let (mut core, _d) = core_with_timer();
         task(&mut core, 1, HUBIO, None, "Plan my trip");
         task(
@@ -1592,7 +1592,7 @@ mod tests {
     /// Hubio fini sans rien changer : « Hubio answered » ; échoué : un échec ;
     /// sa réponse (texte libre) n'est jamais montrée.
     #[test]
-    fn hubio_dit_ce_qu_il_a_fait() {
+    fn hubio_says_what_it_did() {
         let (mut core, _d) = core_with_timer();
         task(&mut core, 1, HUBIO, None, "Hello");
         core.emit(1, "task_completed", json!({})).unwrap();
@@ -1609,7 +1609,7 @@ mod tests {
     /// Une demande d'accord est une question qui reste, rangée devant, avec
     /// Allow et Deny ; jamais la raison de l'agent.
     #[test]
-    fn une_demande_reste_avec_allow_et_deny() {
+    fn a_request_stays_with_allow_and_deny() {
         let (mut core, _d) = core_with_timer();
         task(&mut core, 1, HUBIO, None, "Tidy");
         task(&mut core, 2, SORTER, Some(1), "Sort downloads");
@@ -1660,7 +1660,7 @@ mod tests {
     /// arrivent par `pulse_controls` ; fermée, elle s'éteint ; en sourdine,
     /// elle n'est pas montrée ; en Calm, elle ne prend plus la barre.
     #[test]
-    fn une_app_montre_son_activite() {
+    fn an_app_shows_its_activity() {
         let (mut core, _d) = core_with_timer();
         let now = now_ms();
         let r = app_tool(
@@ -1733,7 +1733,7 @@ mod tests {
 
     /// Sans [pulse], ou sans le droit approuvé : refusé.
     #[test]
-    fn sans_table_ni_droit_refuse() {
+    fn refused_without_table_or_right() {
         let (mut core, _d) = core_with_timer();
         let r = call(
             &mut core,
@@ -1745,7 +1745,7 @@ mod tests {
 
     /// Un ordre réglé change le rang ; un réglage mal formé est refusé.
     #[test]
-    fn l_ordre_se_regle() {
+    fn order_is_configurable() {
         let (mut core, _d) = core_with_timer();
         let prefs = PulsePrefs {
             order: vec![

@@ -983,7 +983,7 @@ mod tests {
     }
 
     #[test]
-    fn la_vue_montre_les_trois_sortes_et_les_services_du_systeme() {
+    fn the_view_shows_the_three_kinds_and_the_system_services() {
         let f = fixture();
         let mut core = open(&f);
         let o = ok(&mut core, json!({"method": "components_overview"}));
@@ -1009,7 +1009,7 @@ mod tests {
     }
 
     #[test]
-    fn desactiver_un_service_retire_ses_outils_et_tient_au_redemarrage() {
+    fn disabling_a_service_removes_its_tools_and_survives_a_restart() {
         let f = fixture();
         let mut core = open(&f);
         assert!(tool_names(&mut core).contains(&"text_stats".to_owned()));
@@ -1042,7 +1042,7 @@ mod tests {
     }
 
     #[test]
-    fn un_agent_desactive_ne_recoit_plus_de_tache_et_hubio_reste() {
+    fn a_disabled_agent_gets_no_more_tasks_and_hubio_stays() {
         let f = fixture();
         let mut core = open(&f);
         ok(
@@ -1062,7 +1062,7 @@ mod tests {
     }
 
     #[test]
-    fn installer_mettre_a_jour_et_supprimer_un_agent() {
+    fn install_update_and_remove_an_agent() {
         let f = fixture();
         let mut core = open(&f);
         source(&f, "Téléchargements/jokes", &agent_toml("0.1.0"));
@@ -1117,7 +1117,7 @@ mod tests {
     /// Une mise à jour qui demande plus de droits attend l'accord ; la
     /// version en place reste, même après un redémarrage.
     #[test]
-    fn une_mise_a_jour_qui_demande_plus_attend_l_accord() {
+    fn an_update_that_asks_for_more_waits_for_approval() {
         let f = fixture();
         let mut core = open(&f);
         let with_caps = |version: &str, caps: &str| {
@@ -1232,7 +1232,7 @@ mod tests {
     }
 
     #[test]
-    fn un_composant_du_systeme_ne_se_remplace_ni_ne_se_supprime() {
+    fn a_system_component_cannot_be_replaced_or_removed() {
         let f = fixture();
         let mut core = open(&f);
         source(
@@ -1271,7 +1271,7 @@ mod tests {
     }
 
     #[test]
-    fn une_app_installee_attend_l_approbation() {
+    fn an_installed_app_waits_for_approval() {
         let f = fixture();
         let mut core = open(&f);
         let d = f.home.join("apps/compteur");
@@ -1299,7 +1299,7 @@ mod tests {
     }
 
     #[test]
-    fn une_app_web_s_installe_sans_fichier_d_entree() {
+    fn a_web_app_installs_without_an_entry_file() {
         let f = fixture();
         let mut core = open(&f);
         let d = f.home.join("apps/video");
@@ -1351,7 +1351,7 @@ mod tests {
     }
 
     #[test]
-    fn un_service_installe_apporte_ses_outils_sans_conflit() {
+    fn an_installed_service_brings_its_tools_without_conflict() {
         let f = fixture();
         let mut core = open(&f);
         let src =
@@ -1390,7 +1390,7 @@ mod tests {
     /// Un agent qui détient `component:*:disable` passe par l'outil, avec
     /// l'accord de l'utilisateur (politique « demander »).
     #[test]
-    fn un_agent_desactive_un_composant_avec_l_accord_de_l_utilisateur() {
+    fn an_agent_disables_a_component_with_user_approval() {
         let f = fixture();
         let mut core = open(&f);
         core.register(

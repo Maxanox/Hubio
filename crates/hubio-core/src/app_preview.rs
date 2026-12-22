@@ -796,7 +796,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn carte() {
+    fn card() {
         let c = PreviewCard::parse(&json!({"title": " Last  score ", "value": "8/10", "items": [{"label": "Quantum basics", "value": "8/10"}], "progress": 0.8})).unwrap();
         assert_eq!(c.title.as_deref(), Some("Last score"));
         assert!(PreviewCard::parse(&json!({})).is_err());

@@ -327,7 +327,7 @@ impl Core {
         // Le hub suit : fichier créé rangé, fichier mis à la corbeille retiré.
         // Un échec ici n'annule pas l'outil, qui a réussi : il est audité.
         if result.is_ok() {
-            let suite = match hub {
+            let instruction = match hub {
                 Some(hub) => self.apply_hub_follow_up(app, hub, follow),
                 None if name == "fs_trash" => match required.first() {
                     Some(cap) => self.forget_trashed(app, cap.scope()),
@@ -335,7 +335,7 @@ impl Core {
                 },
                 None => Ok(()),
             };
-            if let Err(e) = suite {
+            if let Err(e) = instruction {
                 self.audit(
                     app.as_str(),
                     json!({"type": "app_hub_follow_up", "tool": name, "hub": hub, "ok": false, "error": e.to_string()}),
@@ -2813,12 +2813,12 @@ mod tests {
                 json!({"method": "call_tool", "params": {"task": task, "op": op, "name": TODO_TOOL, "arguments": args, "reason": "dire où j'en suis"}}),
             )
         };
-        let liste = json!({"items": [
+        let todo_items = json!({"items": [
             {"title": "Lister", "status": "done"},
             {"title": "Ranger", "status": "in_progress"},
             {"title": "Conclure", "status": "pending"}
         ]});
-        let done = call(&mut core, "1", liste.clone());
+        let done = call(&mut core, "1", todo_items.clone());
         assert_eq!(done["status"], "done", "{done}");
         let t = core.task(task).unwrap();
         assert_eq!(t.todo.len(), 3);
@@ -2828,13 +2828,13 @@ mod tests {
 
         // La même liste ne réécrit rien ; une liste mal formée est refusée.
         let last = core.task(task).unwrap().last;
-        call(&mut core, "2", liste);
+        call(&mut core, "2", todo_items);
         assert_eq!(core.task(task).unwrap().last, last);
-        let deux = json!({"items": [
+        let two_active = json!({"items": [
             {"title": "a", "status": "in_progress"},
             {"title": "b", "status": "in_progress"}
         ]});
-        assert_eq!(call(&mut core, "3", deux)["status"], "invalid");
+        assert_eq!(call(&mut core, "3", two_active)["status"], "invalid");
 
         // Le fil la porte dans l'état de la tâche.
         let stream = run(
@@ -2991,7 +2991,7 @@ mod tests {
     /// l'agent y écrit est rangée dans le hub, et l'écrire ne rend pas la
     /// tâche privée (rien n'a été lu).
     #[test]
-    fn hubio_lance_l_agent_generaliste_dans_un_hub() {
+    fn hubio_starts_the_general_agent_in_a_hub() {
         let f = fixture();
         let mut core = open(&f);
         let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
@@ -3173,7 +3173,7 @@ mod tests {
     /// Hubio crée, modifie et supprime un agent : chaque fois l'accord de
     /// l'utilisateur, puis les mêmes contrôles que depuis l'interface.
     #[test]
-    fn hubio_gere_les_agents_avec_accord() {
+    fn hubio_manages_agents_with_approval() {
         let f = fixture();
         let mut core = open(&f);
         let agents = f.home.parent().unwrap().join("agents");

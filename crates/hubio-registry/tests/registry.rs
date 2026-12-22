@@ -50,7 +50,7 @@ fn fetcher(repo: &Repo) -> DirFetcher {
 }
 
 #[test]
-fn publier_puis_lire_le_catalogue() {
+fn publish_then_read_the_catalog() {
     let f = fixture();
     let src = f._tmp.path().join("app");
     component(&src, "org.example.demo", "1.0.0");
@@ -94,7 +94,7 @@ fn publier_puis_lire_le_catalogue() {
 }
 
 #[test]
-fn signature_fausse_ou_paquet_change_refuses() {
+fn bad_signature_or_changed_package_is_refused() {
     let f = fixture();
     let src = f._tmp.path().join("app");
     component(&src, "org.example.demo", "1.0.0");
@@ -123,7 +123,7 @@ fn signature_fausse_ou_paquet_change_refuses() {
 }
 
 #[test]
-fn retour_en_arriere_et_expiration_refuses() {
+fn rollback_and_expiration_are_refused() {
     let f = fixture();
     let old_ts = std::fs::read(f.repo.dir.join("timestamp.json")).unwrap();
     let old_snap = std::fs::read(f.repo.dir.join("snapshot.json")).unwrap();
@@ -154,7 +154,7 @@ fn retour_en_arriere_et_expiration_refuses() {
 }
 
 #[test]
-fn rotation_de_cles() {
+fn key_rotation() {
     let f = fixture();
     let t = f
         .trusted
@@ -193,7 +193,7 @@ fn rotation_de_cles() {
 }
 
 #[test]
-fn un_editeur_reste_dans_son_prefixe() {
+fn a_publisher_stays_within_its_prefix() {
     let f = fixture();
     f.repo
         .delegate("atelier", "Atelier Marmite", "com.marmite")
@@ -231,7 +231,7 @@ fn un_editeur_reste_dans_son_prefixe() {
 }
 
 #[test]
-fn archive_hostile_refusee() {
+fn hostile_archive_is_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let mut b = tar::Builder::new(Vec::new());
     let mut h = tar::Header::new_gnu();
@@ -258,7 +258,7 @@ fn archive_hostile_refusee() {
 }
 
 #[test]
-fn un_editeur_expire_ne_bloque_pas_le_registre() {
+fn an_expired_publisher_does_not_block_the_registry() {
     let f = fixture();
     f.repo
         .delegate("atelier", "Atelier", "com.marmite")
@@ -307,7 +307,7 @@ fn un_editeur_expire_ne_bloque_pas_le_registre() {
 }
 
 #[test]
-fn resign_renouvelle_les_expirations() {
+fn resign_renews_the_expirations() {
     let f = fixture();
     f.repo.resign().unwrap();
     let t = f

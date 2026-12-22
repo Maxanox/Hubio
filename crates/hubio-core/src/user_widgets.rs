@@ -599,13 +599,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn des_ids_opaques() {
+    fn ids_are_opaque() {
         assert!(valid_id("w1") && valid_id("w42"));
         assert!(!valid_id("w") && !valid_id("w01") && !valid_id("lisbon") && !valid_id("w1-a"));
     }
 
     #[test]
-    fn des_noms_lisibles() {
+    fn names_are_readable() {
         assert!(check_text("Lisbon", "a countdown").is_ok());
         assert!(check_text("Lis\u{202E}bon", "a countdown").is_err());
         assert!(check_text("Lis\u{200B}bon", "a countdown").is_err());
@@ -614,7 +614,7 @@ mod tests {
     }
 
     #[test]
-    fn sans_action_ni_repere() {
+    fn without_action_or_marker() {
         assert!(parse_card(&json!({"value": "12 days"})).is_ok());
         assert!(
             parse_card(&json!({"value": "1", "items": [{"label": "a", "item": "x"}]})).is_err()
@@ -647,7 +647,7 @@ mod lenient_tests {
     /// Ce que Gemini Flash-Lite a envoyé pour la météo de Valence
     /// (2026-12-16) : remis d'aplomb, puis accepté.
     #[test]
-    fn ce_que_gemini_envoie_de_travers() {
+    fn malformed_cards_from_gemini() {
         let view = json!({"type": "stack", "gap": "16", "padding": 18, "children": [
             {"type": "text", "text": "17°C", "size": "48", "weight": "bold"},
             {"type": "text", "text": "Valencia", "size": 12, "tabular": "true"},
@@ -692,7 +692,7 @@ mod lenient_tests {
 
     /// Ce qui ne se devine pas reste une faute, dite clairement.
     #[test]
-    fn des_fautes_claires() {
+    fn errors_are_clear() {
         let (r, _) = agent_card(&json!({"view": "{type:"}), NOW);
         let f = r.unwrap_err().join("\n");
         assert!(f.contains("not a valid JSON brick"), "{f}");
@@ -716,7 +716,7 @@ mod lenient_tests {
 
     /// Les exemples du guide de l'agent passent tels quels.
     #[test]
-    fn les_exemples_du_guide() {
+    fn guide_examples() {
         let guide = include_str!("../../../components/org.hubio.widget-builder/AGENTS.md");
         let mut n = 0;
         for block in guide.split("```json\n").skip(1) {
@@ -743,7 +743,7 @@ mod broker_tests {
     /// une carte, la pose sur le Home, la met à jour puis l'enlève ; tout
     /// est permis par défaut (rien ne touche aux données de l'utilisateur).
     #[test]
-    fn le_createur_de_widgets_pose_un_widget_sur_le_home() {
+    fn the_widget_builder_places_a_widget_on_home() {
         let state = tempfile::tempdir().unwrap();
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))

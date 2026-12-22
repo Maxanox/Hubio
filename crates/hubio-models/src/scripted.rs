@@ -380,7 +380,7 @@ mod tests {
     /// La conversation rappelée avant la demande ne compte ni pour `when`
     /// ni pour `step` ; une relance de la boucle n'est pas une demande.
     #[test]
-    fn la_demande_en_cours_compte() {
+    fn the_current_request_counts() {
         let msg = |role, text: &str| Message {
             role,
             parts: vec![Part::Text { text: text.into() }],
@@ -408,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn dernier_message_et_numero_de_thread() {
+    fn last_message_and_thread_number() {
         let goal = "Here are threads:\n- thread 4 “Tidy” (File sorter, done)\n- thread 7 “Doc” (Folder summaries, running)";
         assert_eq!(
             fill_threads(r#"{"thread": {thread:Folder summaries}}"#, goal),
@@ -430,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn chaque_agent_recoit_ses_reponses() {
+    fn each_agent_gets_its_own_replies() {
         let info = ModelInfo {
             id: "m".into(),
             provider: "p".into(),
@@ -482,7 +482,7 @@ text = "rangeur 2"
     }
 
     #[test]
-    fn une_salutation_ne_lance_rien() {
+    fn a_greeting_starts_nothing() {
         let script = r#"
 [[reply]]
 step = 0

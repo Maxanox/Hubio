@@ -2314,7 +2314,7 @@ mod tests {
     /// Créer, lister, renommer, archiver, supprimer ; un identifiant
     /// supprimé n'est jamais réutilisé.
     #[test]
-    fn cycle_de_vie_d_un_hub() {
+    fn hub_life_cycle() {
         let f = fixture();
         let mut core = open(&f);
         let c = user(
@@ -2380,7 +2380,7 @@ mod tests {
     /// Les membres : chemins sous `~` normalisés, apps et agents connus ;
     /// un fichier dans un seul hub, un agent dans plusieurs.
     #[test]
-    fn membres() {
+    fn members() {
         let f = fixture();
         let mut core = open(&f);
         user(&mut core, "create_hub", json!({"name": "A"}));
@@ -2445,7 +2445,7 @@ mod tests {
     /// (un bloc `member` montre un membre du hub), qui suit le retrait d'un
     /// membre ; une liste vide revient au gabarit.
     #[test]
-    fn vue_d_ensemble_en_blocs() {
+    fn overview_in_blocks() {
         let f = fixture();
         let mut core = open(&f);
         user(&mut core, "create_hub", json!({"name": "A"}));
@@ -2509,7 +2509,7 @@ mod tests {
     /// l'utilisateur ; des blocs sans texte libre ne rendent pas le hub
     /// non fiable.
     #[test]
-    fn un_agent_range_la_vue_d_ensemble() {
+    fn an_agent_arranges_the_overview() {
         let f = fixture();
         let mut core = open(&f);
         user(&mut core, "create_hub", json!({"name": "A"}));
@@ -2546,7 +2546,7 @@ mod tests {
     /// la remplace (blocks), le résultat dit ce qui n'y est plus ; un bloc
     /// d'app sans aperçu est dit tel.
     #[test]
-    fn un_agent_ajoute_un_bloc_sans_effacer_la_vue() {
+    fn an_agent_adds_a_block_without_clearing_the_view() {
         let f = fixture();
         let mut core = open_with(&f, "[defaults]\nwrite = \"allow\"\n");
         user(&mut core, "create_hub", json!({"name": "A"}));
@@ -2644,14 +2644,14 @@ mod tests {
     fn old_hub_members_become_doc_tags() {
         let f = fixture();
         std::fs::create_dir_all(&f.state).unwrap();
-        let membre = |kind: &str, target: &str| json!({"kind": kind, "target": target, "added_ms": 1, "added_by": "user"});
+        let member = |kind: &str, target: &str| json!({"kind": kind, "target": target, "added_ms": 1, "added_by": "user"});
         let hubs = json!({"hubs": {"a": {
             "id": "a", "name": "A", "created_ms": 1, "updated_ms": 1, "created_by": "user",
             // Saved before notes became docs: kind "note", the old folder,
             // and the tags under "notes".
             "members": [
-                membre("note", "~/Documents/Maths/Riemann.md"),
-                membre("note", "~/Documents/Notes/L.md"),
+                member("note", "~/Documents/Maths/Riemann.md"),
+                member("note", "~/Documents/Notes/L.md"),
             ],
             "notes": [{"path": "~/Documents/Notes/C.md", "added_ms": 1, "added_by": "user"}],
             "blocks": [
@@ -2689,12 +2689,12 @@ mod tests {
         );
         assert_eq!(hub["blocks"].as_array().unwrap().len(), 1, "{hub}");
         // Pas de bloc pour un doc que le hub n'étiquette pas.
-        let refus = user_err(
+        let refusal = user_err(
             &mut core,
             "update_hub",
             json!({"id": "a", "blocks": [{"kind": "member", "size": "tall", "member": {"kind": "doc", "target": "~/Documents/Docs/L.md"}}]}),
         );
-        assert!(refus.contains("not in hub"), "{refus}");
+        assert!(refusal.contains("not in hub"), "{refusal}");
     }
 
     /// L'aperçu d'un fichier ou d'un doc du hub : le début du texte, les
@@ -2703,7 +2703,7 @@ mod tests {
     /// dont elle ouvre le type ; un doc créé y est rangée, un doc mise
     /// à la corbeille en sort.
     #[test]
-    fn une_app_dans_un_hub() {
+    fn an_app_in_a_hub() {
         let f = fixture();
         std::fs::create_dir_all(f.home.join("Documents/Docs")).unwrap();
         std::fs::write(f.home.join("Documents/Docs/L.md"), "# Lisbonne").unwrap();
@@ -2752,8 +2752,8 @@ mod tests {
         let l = json!({"path": "~/Documents/Docs/L.md"});
         assert!(tool(&mut core, Some("a"), "fs_stat", l.clone()).is_ok());
         let courses = json!({"path": "~/Documents/Docs/Courses.md"});
-        let refus = tool(&mut core, Some("a"), "fs_read", courses.clone()).unwrap_err();
-        assert!(refus.to_string().contains("not in hub"), "{refus}");
+        let refusal = tool(&mut core, Some("a"), "fs_read", courses.clone()).unwrap_err();
+        assert!(refusal.to_string().contains("not in hub"), "{refusal}");
         assert!(
             tool(
                 &mut core,
@@ -2785,8 +2785,8 @@ mod tests {
             "add_to_hub",
             json!({"id": "a", "member": {"kind": "file", "target": "~/Documents/Docs"}}),
         );
-        let neuve = json!({"path": "~/Documents/Docs/Plage.md", "content": "# Plage"});
-        tool(&mut core, Some("a"), "fs_write", neuve).unwrap();
+        let new_doc = json!({"path": "~/Documents/Docs/Plage.md", "content": "# Plage"});
+        tool(&mut core, Some("a"), "fs_write", new_doc).unwrap();
         let hub = user(&mut core, "get_hub", json!({"id": "a"}));
         assert!(
             hub["docs"]
@@ -2799,10 +2799,10 @@ mod tests {
         assert!(hub.get("agent_written").is_none_or(|v| v != true), "{hub}");
         // Écraser un doc hors du hub (fs_save) reste refusé ; créer hors
         // des droits déclarés aussi.
-        let ecrase = json!({"path": "~/Documents/Docs/Courses.md", "content": "x"});
-        assert!(tool(&mut core, Some("a"), "fs_save", ecrase).is_err());
-        let dehors = json!({"path": "~/Documents/X.md", "content": "x"});
-        assert!(tool(&mut core, Some("a"), "fs_write", dehors).is_err());
+        let overwrite = json!({"path": "~/Documents/Docs/Courses.md", "content": "x"});
+        assert!(tool(&mut core, Some("a"), "fs_save", overwrite).is_err());
+        let outside = json!({"path": "~/Documents/X.md", "content": "x"});
+        assert!(tool(&mut core, Some("a"), "fs_write", outside).is_err());
         // Un doc d'un autre hub ne se crée pas par-dessus (fs_write
         // n'écrase jamais) et ne se lit pas depuis A.
         user(
@@ -2839,12 +2839,12 @@ mod tests {
             "~/Documents/Docs/Sous/X.md",
             "~/Documents/Maths/Riemann.md",
         ] {
-            let refus = user_err(
+            let refusal = user_err(
                 &mut core,
                 "add_to_hub",
                 json!({"id": "a", "member": {"kind": "doc", "target": target}}),
             );
-            assert!(refus.contains("as a file"), "{refus}");
+            assert!(refusal.contains("as a file"), "{refusal}");
         }
         // Docs ouverte seule voit à quel hub appartient chaque doc (pas le
         // dossier ~/Downloads, qu'elle n'ouvre pas).
@@ -2852,13 +2852,13 @@ mod tests {
         let hubs = hubs.as_array().unwrap();
         let a = hubs.iter().find(|h| h["id"] == "a").unwrap();
         assert_eq!(a["name"], "A");
-        let cibles: Vec<&str> = a["members"]
+        let targets: Vec<&str> = a["members"]
             .as_array()
             .unwrap()
             .iter()
             .map(|m| m["target"].as_str().unwrap())
             .collect();
-        assert_eq!(cibles, ["~/Documents/Docs/Plage.md"]);
+        assert_eq!(targets, ["~/Documents/Docs/Plage.md"]);
         let b = hubs.iter().find(|h| h["id"] == "b").unwrap();
         assert_eq!(b["members"][0]["target"], "~/Documents/Docs/Courses.md");
         // Docs, vue de A, retire l'étiquette de A d'un doc : le fichier
@@ -2889,8 +2889,8 @@ mod tests {
             "add_to_hub",
             json!({"id": "b", "member": {"kind": "file", "target": "~/Documents/Docs/Projets"}}),
         );
-        let chez_b = json!({"path": "~/Documents/Docs/Projets/Y.md", "content": "y"});
-        assert!(tool(&mut core, Some("a"), "fs_write", chez_b).is_err());
+        let in_hub_b = json!({"path": "~/Documents/Docs/Projets/Y.md", "content": "y"});
+        assert!(tool(&mut core, Some("a"), "fs_write", in_hub_b).is_err());
         // Docs seule qui met à la corbeille un doc de B : elle quitte B.
         tool(
             &mut core,
@@ -2912,7 +2912,7 @@ mod tests {
 
     /// pas de sortie de `~` par un lien symbolique.
     #[test]
-    fn apercu_des_membres() {
+    fn member_previews() {
         let f = fixture();
         std::fs::create_dir_all(f.home.join("Documents/Docs")).unwrap();
         std::fs::write(f.home.join("Documents/Docs/L.md"), "# Lisbonne\n- Alfama").unwrap();
@@ -2991,7 +2991,7 @@ mod tests {
     /// hubs), au plus six ; pas la réponse d'une tâche non fiable ; les
     /// étiquettes des réponses rendues passent à la tâche, au journal.
     #[test]
-    fn conversation_du_hub() {
+    fn hub_conversation() {
         let f = fixture();
         let mut core = open(&f);
         user(&mut core, "create_hub", json!({"name": "A"}));
@@ -3188,7 +3188,7 @@ mod tests {
     /// Un « /clear » fait quand il n'y avait qu'une conversation vaut, à la
     /// lecture, pour chaque hub et pour Hubio Omniscient.
     #[test]
-    fn un_ancien_clear_vaut_pour_chaque_conversation() {
+    fn an_old_clear_applies_to_every_conversation() {
         let f = fixture();
         let mut core = open(&f);
         user(&mut core, "create_hub", json!({"name": "A"}));
@@ -3206,7 +3206,7 @@ mod tests {
     /// Une tâche dans un hub ; ses threads en héritent, la déplacer
     /// les déplace ; supprimer le hub les en sort. Tout est journalisé.
     #[test]
-    fn taches_et_threads() {
+    fn tasks_and_threads() {
         let f = fixture();
         let mut core = open(&f);
         user(&mut core, "create_hub", json!({"name": "Lisbonne"}));
@@ -3253,7 +3253,7 @@ mod tests {
     /// autres tâches du hub, pas ailleurs ni pour un autre agent, ne
     /// lève jamais un refus et tombe quand le hub est archivé.
     #[test]
-    fn accord_dans_ce_hub() {
+    fn approval_in_this_hub() {
         let f = fixture();
         let mut core = open_with(
             &f,
@@ -3395,7 +3395,7 @@ mod tests {
     /// Hubio gère les hubs par ses outils : lire sans accord, créer et
     /// ranger avec l'accord de l'utilisateur ; il ne rattache que ses tâches.
     #[test]
-    fn hubio_range_dans_les_hubs() {
+    fn hubio_files_into_hubs() {
         let f = fixture();
         let mut core = open(&f);
         let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());

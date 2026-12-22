@@ -206,7 +206,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn droits_exiges() {
+    fn required_rights() {
         let caps = |t: &dyn Tool, v: Value| -> Vec<String> {
             t.required(&v)
                 .unwrap()
@@ -229,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn arguments_refuses() {
+    fn invalid_arguments_are_refused() {
         assert!(ArrangeArgs::parse(&json!({"blocks": [], "summary": " "})).is_err());
         assert!(BriefArgs::parse(&json!({"headline": ""})).is_err());
         let many: Vec<_> = (0..7).map(|i| json!({"text": format!("p{i}")})).collect();

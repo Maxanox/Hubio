@@ -215,7 +215,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn adresses() {
+    fn request_paths() {
         assert_eq!(
             parse_https("https://r.example/hubio/").unwrap(),
             ("r.example".into(), 443, "/hubio/".into())
@@ -230,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn sert_un_dossier() {
+    fn serves_a_directory() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("timestamp.json"), b"abc").unwrap();
         let sock = dir.path().join("s.sock");

@@ -1173,9 +1173,9 @@ mod tests {
     /// Le hub et ses échanges précédents entrent dans les consignes ; la
     /// demande reste le premier message de l'utilisateur.
     #[test]
-    fn le_hub_entre_dans_les_consignes() {
+    fn the_hub_is_part_of_the_instructions() {
         let mut c = config();
-        let fiche = format!("# Fiche\n## Énoncé\n{}", "y".repeat(3_000));
+        let study_sheet = format!("# Fiche\n## Énoncé\n{}", "y".repeat(3_000));
         c.hub = Some(HubContext {
             hub: Some("lisbonne".into()),
             exchanges: vec![
@@ -1185,7 +1185,7 @@ mod tests {
                 },
                 Exchange {
                     request: "Fais une fiche".into(),
-                    reply: fiche.clone(),
+                    reply: study_sheet.clone(),
                 },
             ],
             ..HubContext::default()
@@ -1214,7 +1214,7 @@ mod tests {
             ]
         );
         assert_eq!(request.messages[2].joined_text(), REPLY_NOT_RECALLED);
-        assert_eq!(request.messages[4].joined_text(), fiche);
+        assert_eq!(request.messages[4].joined_text(), study_sheet);
         assert_eq!(
             request.messages[5].joined_text(),
             "Range mes téléchargements"
@@ -1224,7 +1224,7 @@ mod tests {
     /// Une suite de thread : les consignes parlent du thread, pas du hub, et
     /// offrent le renvoi à Hubio seulement pour un message de l'utilisateur.
     #[test]
-    fn la_memoire_est_rappelee_comme_des_notes() {
+    fn memory_is_recalled_as_notes() {
         let ctx = HubContext {
             memory: vec!["[m1] preference: Prefers one folder per course".into()],
             ..HubContext::default()
@@ -1242,7 +1242,7 @@ mod tests {
     }
 
     #[test]
-    fn une_suite_de_thread_connait_son_thread() {
+    fn a_thread_follow_up_knows_its_thread() {
         let mut ctx = HubContext {
             hub: Some("lisbonne".into()),
             exchanges: vec![Exchange {
@@ -1269,7 +1269,7 @@ mod tests {
     /// Une longue conversation précédente est résumée au seuil ; la demande
     /// reste entière, et le résumé la suit.
     #[test]
-    fn la_conversation_longue_est_resumee() {
+    fn a_long_conversation_is_summarized() {
         let mut c = config();
         c.context_window = 4_000;
         c.hub = Some(HubContext {
@@ -1916,7 +1916,7 @@ mod tests {
     /// passe d'abord, puis le résumé ; le contexte refait garde les
     /// consignes, la demande, le résumé et les 4 derniers tours.
     #[test]
-    fn compacte_au_seuil_du_modele() {
+    fn compacts_at_the_model_threshold() {
         let mut l = Loop::new(config());
         l.step(Event::Start);
         // Fenêtre de 4 000 tokens : seuil à 3 000 (75 %).
@@ -1970,7 +1970,7 @@ mod tests {
 
     /// Sans fenêtre connue, rien n'est compacté.
     #[test]
-    fn sans_fenetre_pas_de_compaction() {
+    fn no_window_no_compaction() {
         let mut l = Loop::new(config());
         l.step(Event::Start);
         let mut op = "7.1.0".to_string();
@@ -1988,7 +1988,7 @@ mod tests {
     /// second refus : résumé. Un résumé qui échoue retire la partie
     /// ancienne au lieu de bloquer la tâche.
     #[test]
-    fn un_refus_contexte_trop_long_compacte() {
+    fn a_context_too_long_refusal_compacts() {
         let mut l = Loop::new(config());
         l.step(Event::Start);
         let mut op = "7.1.0".to_string();
@@ -2056,7 +2056,7 @@ mod tests {
     /// Un très gros résultat dans les derniers tours : ni le niveau 1 ni le
     /// résumé n'y touchent, le niveau 3 le raccourcit sous la cible.
     #[test]
-    fn un_gros_fichier_recent_est_raccourci() {
+    fn a_large_recent_file_is_shortened() {
         let mut l = Loop::new(config());
         l.step(Event::Start);
         // Fenêtre de 8192 : seuil à 6144, cible à 3686 tokens.

@@ -214,7 +214,7 @@ chaque tâche (bouton « Fil »).
 
 Les tests de la crate (`cargo test -p hubio-agent-events`) vérifient qu'à chaque
 pas, replier le fil redonne l'état du projecteur, et qu'un client peut
-reprendre après n'importe quel `seq`. Le test `flux` du rangeur vérifie la
+reprendre après n'importe quel `seq`. Le test `flow` du rangeur vérifie la
 même chose sur un vrai cœur. Pour vérifier le client TypeScript sur le même
 journal :
 

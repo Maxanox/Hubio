@@ -123,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn defaut_auto_et_sans_commande() {
+    fn defaults_to_auto_without_a_command() {
         let Parsed::Run(args) = parse(&[]).unwrap() else {
             panic!()
         };
@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[test]
-    fn commande_apres_double_tiret() {
+    fn command_after_double_dash() {
         let Parsed::Run(args) =
             parse(&["--backend", "drm", "--", "hubio-shell", "--engine", "servo"]).unwrap()
         else {
@@ -153,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn commande_sans_double_tiret() {
+    fn command_without_double_dash() {
         let Parsed::Run(args) = parse(&["--keep-running", "foot", "-e", "top"]).unwrap() else {
             panic!()
         };
@@ -162,7 +162,7 @@ mod tests {
     }
 
     #[test]
-    fn erreurs() {
+    fn errors() {
         assert!(parse(&["--backend"]).is_err());
         assert!(parse(&["--backend", "x11"]).is_err());
         assert!(parse(&["--inconnue"]).is_err());
@@ -171,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_choisit_selon_l_environnement() {
+    fn auto_picks_from_the_environment() {
         let none = |_: &str| false;
         let wayland = |name: &str| name == "WAYLAND_DISPLAY";
         let x11 = |name: &str| name == "DISPLAY";

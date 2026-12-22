@@ -1123,7 +1123,7 @@ mod tests {
     }
 
     #[test]
-    fn une_vue_riche() {
+    fn a_rich_view() {
         let v = ok(json!({
             "type": "stack", "dir": "v", "gap": 8, "padding": 16,
             "background": {"linear": ["#3b1d6e", "#1b1440"], "angle": 160},
@@ -1147,7 +1147,7 @@ mod tests {
     }
 
     #[test]
-    fn des_fautes_precises() {
+    fn errors_are_precise() {
         let f = faults(json!({"type": "stack", "children": [
             {"type": "div"},
             {"type": "text", "text": "x", "size": 14, "onclick": "alert(1)"},
@@ -1210,14 +1210,14 @@ mod tests {
     }
 
     #[test]
-    fn le_contraste() {
+    fn contrast() {
         // Du texte sombre sur le fond sombre du bloc : refusé.
         let f = faults(json!({"type": "text", "text": "x", "color": "#222222"}));
         assert!(f[0].contains("contrast"), "{f:?}");
         // Blanc sur jaune vif : refusé ; encre sombre sur jaune : permis.
-        let jaune = |c: &str| json!({"type": "stack", "background": "#f5d90a", "children": [{"type": "text", "text": "Gate B12", "size": 34, "color": c}]});
-        assert!(parse_view("view", &jaune("white")).is_err());
-        ok(jaune("on-light"));
+        let yellow = |c: &str| json!({"type": "stack", "background": "#f5d90a", "children": [{"type": "text", "text": "Gate B12", "size": 34, "color": c}]});
+        assert!(parse_view("view", &yellow("white")).is_err());
+        ok(yellow("on-light"));
         // Un dégradé : chaque couleur compte.
         let f = faults(
             json!({"type": "stack", "background": {"linear": ["#000000", "#ffffff"]},
@@ -1247,7 +1247,7 @@ mod tests {
     }
 
     #[test]
-    fn les_bornes() {
+    fn bounds() {
         let mut v = json!({"type": "text", "text": "x"});
         for _ in 0..MAX_DEPTH {
             v = json!({"type": "stack", "children": [v]});

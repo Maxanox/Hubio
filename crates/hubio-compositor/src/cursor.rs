@@ -55,13 +55,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn la_fleche_a_la_bonne_taille() {
+    fn the_arrow_has_the_right_size() {
         assert!(ARROW.iter().all(|row| row.chars().count() == 12));
         assert_eq!(arrow_argb8888().len(), WIDTH * HEIGHT * 4);
     }
 
     #[test]
-    fn la_pointe_est_en_haut_a_gauche() {
+    fn the_tip_is_at_the_top_left() {
         let pixels = arrow_argb8888();
         assert_eq!(&pixels[0..4], &[0, 0, 0, 255]); // noir opaque
         let last = pixels.len() - 4;

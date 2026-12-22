@@ -136,7 +136,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn liste_valide() {
+    fn valid_list() {
         let todo = Todo::parse(&json!({"items": [
             {"title": " Lister ", "status": "done"},
             {"title": "Ranger", "status": "in_progress"},
@@ -149,18 +149,18 @@ mod tests {
     }
 
     #[test]
-    fn listes_refusees() {
-        let deux = json!({"items": [
+    fn invalid_lists_are_refused() {
+        let two_active = json!({"items": [
             {"title": "a", "status": "in_progress"},
             {"title": "b", "status": "in_progress"}
         ]});
-        assert!(Todo::parse(&deux).is_err());
+        assert!(Todo::parse(&two_active).is_err());
         assert!(Todo::parse(&json!({"items": [{"title": " ", "status": "done"}]})).is_err());
         let long = "x".repeat(MAX_TITLE + 1);
         assert!(Todo::parse(&json!({"items": [{"title": long, "status": "done"}]})).is_err());
-        let trop: Vec<_> = (0..=MAX_ITEMS)
+        let too_many: Vec<_> = (0..=MAX_ITEMS)
             .map(|i| json!({"title": format!("t{i}"), "status": "pending"}))
             .collect();
-        assert!(Todo::parse(&json!({"items": trop})).is_err());
+        assert!(Todo::parse(&json!({"items": too_many})).is_err());
     }
 }

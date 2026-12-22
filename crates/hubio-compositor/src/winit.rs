@@ -52,7 +52,7 @@ pub fn init(event_loop: &mut EventLoop<'static, Hubio>, state: &mut Hubio) -> Re
         refresh: 60_000,
     };
     let output = Output::new(
-        "hubio-fenetre".to_string(),
+        "hubio-window".to_string(),
         PhysicalProperties {
             size: (0, 0).into(),
             subpixel: Subpixel::Unknown,

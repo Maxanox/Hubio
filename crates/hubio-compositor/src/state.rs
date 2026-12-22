@@ -42,7 +42,7 @@ use crate::cli::Args;
 /// Le mode d'affichage en cours, avec ses données propres.
 pub enum Backend {
     /// Pendant l'initialisation, avant que le mode soit prêt.
-    Aucun,
+    Uninitialized,
     Winit(Box<crate::winit::WinitData>),
     Drm(Box<crate::drm::DrmData>),
 }
@@ -152,7 +152,7 @@ impl Hubio {
             cursor_status: CursorImageStatus::default_named(),
             suppressed_keys: Vec::new(),
             keymap: Default::default(),
-            backend: Backend::Aucun,
+            backend: Backend::Uninitialized,
             shell_child: None,
             shell_pid: None,
             quit_with_shell: args.quit_with_shell,

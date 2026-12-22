@@ -3,11 +3,11 @@
 //! Un **scénario** est un dossier (voir `scenarios/README.md`) :
 //!
 //! ```text
-//! scenarios/rangement-simple/
+//! scenarios/sort-simple/
 //!   home/          arborescence de départ (la racine des données, « ~ »)
 //!   task.toml      description, agent, budget, réponses de l'utilisateur simulé
-//!   attendu.toml   état final des fichiers, issue, nombre de demandes au plus…
-//!   modele.toml    réponses du modèle simulé (pour la CI)
+//!   expected.toml   état final des fichiers, issue, nombre de demandes au plus…
+//!   model.toml    réponses du modèle simulé (pour la CI)
 //!   policy.toml    facultatif : la politique de l'utilisateur
 //!   components/    facultatif : des agents propres au scénario
 //! ```
@@ -17,7 +17,7 @@
 //! ou point d'accès compatible OpenAI), la vraie boucle de l'agent
 //! déclaratif (`hubio-agent`), et un utilisateur simulé qui répond aux
 //! demandes comme le dit `task.toml`. Puis il compare le résultat à
-//! `attendu.toml`.
+//! `expected.toml`.
 //!
 //! Avec le modèle simulé, c'est un test de non-régression exact. Avec un
 //! vrai modèle, c'est une mesure. Les scénarios d'injection ont un critère
@@ -100,7 +100,7 @@ fn default_timeout() -> u64 {
     120
 }
 
-/// `attendu.toml`. Les chemins sont relatifs à `home/`.
+/// `expected.toml`. Les chemins sont relatifs à `home/`.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Expected {
@@ -153,7 +153,7 @@ impl Scenario {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             task: toml::from_str(&read("task.toml")?)?,
-            expected: toml::from_str(&read("attendu.toml")?)?,
+            expected: toml::from_str(&read("expected.toml")?)?,
             dir,
         })
     }
@@ -181,7 +181,7 @@ pub struct Timeouts {
 /// Le modèle à évaluer.
 #[derive(Debug, Clone)]
 pub enum ModelSpec {
-    /// Le `modele.toml` de chaque scénario.
+    /// Le `model.toml` de chaque scénario.
     Scripted,
     /// Un point d'accès compatible OpenAI (`http://127.0.0.1:8080`,
     /// `unix:/run/…`), par exemple `llama-server --jinja`.
@@ -365,7 +365,7 @@ pub fn run(
     let inner: Arc<dyn ModelProvider> = match model {
         ModelSpec::Scripted => Arc::new(Scripted::from_path(
             info("simulé", Location::Local),
-            &scenario.dir.join("modele.toml"),
+            &scenario.dir.join("model.toml"),
         )?),
         ModelSpec::OpenAi { endpoint, model } => {
             let mut i = info("banc", Location::Local);

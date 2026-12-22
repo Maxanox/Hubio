@@ -360,7 +360,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lit_les_requetes() {
+    fn reads_requests() {
         let parse = |s: &str| serde_json::from_str::<ControlRequest>(s).unwrap();
         assert_eq!(parse(r#"{"op":"list"}"#), ControlRequest::List);
         assert_eq!(parse(r#"{"op":"home"}"#), ControlRequest::Home);
@@ -393,7 +393,7 @@ mod tests {
     }
 
     #[test]
-    fn chemin_de_la_socket() {
+    fn socket_path_is_derived() {
         let path = socket_path(std::ffi::OsStr::new("wayland-1"));
         assert!(path.ends_with("hubio-compositor-wayland-1.sock"));
     }

@@ -3,7 +3,7 @@
 # Gemma 4 E2B, le modèle par défaut provisoire de Hubio (voir
 # os/files/usr/share/containers/systemd/hubio-llama.container).
 #
-#   scripts/modele-local.sh PORT JOURNAL   # rend la main quand le modèle répond
+#   scripts/local-model.sh PORT LOG_FILE   # rend la main quand le modèle répond
 #
 # - llama-server : celui du PATH, ou LLAMA_SERVER=/chemin/llama-server. S'il
 #   manque, la dernière version précompilée pour Linux x64 (processeur) est
@@ -16,7 +16,7 @@
 # - LLAMA_ARGS : arguments en plus (par exemple « -ngl 99 » avec un GPU).
 set -euo pipefail
 port="${1:?port}"
-journal="${2:?journal}"
+log_file="${2:?log_file}"
 gguf="${HUBIO_GGUF:-ggml-org/gemma-4-E2B-it-GGUF:Q4_0}"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/hubio/llama.cpp"
 read -r -a extra <<< "${LLAMA_ARGS:-}"
@@ -56,24 +56,24 @@ if [[ -f $gguf ]]; then
 else
   source=(-hf "$gguf")
 fi
-echo "Modèle local : $gguf, par $llama (journal : $journal)."
+echo "Modèle local : $gguf, par $llama (journal : $log_file)."
 echo "La première fois, le modèle est téléchargé (environ 2,8 Go) : patientez."
 # Les bibliothèques de llama.cpp précompilé sont à côté de l'exécutable.
 LD_LIBRARY_PATH="$(dirname "$llama")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   "$llama" "${source[@]}" --jinja --host 127.0.0.1 --port "$port" \
   --ctx-size 8192 --parallel 1 \
   --chat-template-kwargs '{"enable_thinking":false}' \
-  "${extra[@]}" > "$journal" 2>&1 &
+  "${extra[@]}" > "$log_file" 2>&1 &
 pid=$!
-echo "$pid" > "$journal.pid"
+echo "$pid" > "$log_file.pid"
 # Prêt quand /health répond 200 (le chargement suit le téléchargement).
 for _ in $(seq 1800); do
   if curl -fs "http://127.0.0.1:$port/health" >/dev/null 2>&1; then
     echo "Modèle local prêt sur http://127.0.0.1:$port."
     exit 0
   fi
-  kill -0 "$pid" 2>/dev/null || { echo "llama-server s'est arrêté :"; tail -20 "$journal"; exit 1; }
+  kill -0 "$pid" 2>/dev/null || { echo "llama-server s'est arrêté :"; tail -20 "$log_file"; exit 1; }
   sleep 1
 done
-echo "llama-server n'a pas répondu en 30 minutes (voir $journal)."
+echo "llama-server n'a pas répondu en 30 minutes (voir $log_file)."
 exit 1

@@ -208,7 +208,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn droits_exiges() {
+    fn required_rights() {
         let create = json!({"name": "Blagues", "instructions": "Raconte une blague."});
         assert_eq!(
             AgentCreate.required(&create).unwrap()[0].to_string(),
@@ -230,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn arguments_refuses() {
+    fn invalid_arguments_are_refused() {
         assert!(AgentSpec::parse(&json!({"name": " ", "instructions": "x"})).is_err());
         assert!(AgentSpec::parse(&json!({"name": "x", "instructions": ""})).is_err());
         assert!(AgentRef::parse(&json!({"agent": "../x"})).is_err());

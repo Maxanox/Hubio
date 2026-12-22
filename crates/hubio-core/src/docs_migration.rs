@@ -421,7 +421,7 @@ mod tests {
             )
             .unwrap();
         }
-        migrate(s, Some(home.path()), &[user_apps.clone()]);
+        migrate(s, Some(home.path()), std::slice::from_ref(&user_apps));
         assert!(home.path().join("Documents/Docs/L.md").exists());
         let hubs = std::fs::read_to_string(s.join("hubs.json")).unwrap();
         assert!(

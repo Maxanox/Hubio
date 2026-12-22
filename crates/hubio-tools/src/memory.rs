@@ -214,7 +214,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn droits_exiges() {
+    fn required_rights() {
         let caps = |t: &dyn Tool, v: Value| -> Vec<String> {
             t.required(&v)
                 .unwrap()
@@ -238,7 +238,7 @@ mod tests {
     }
 
     #[test]
-    fn arguments_refuses() {
+    fn invalid_arguments_are_refused() {
         assert!(SaveArgs::parse(&json!({"text": " "})).is_err());
         assert!(SaveArgs::parse(&json!({"text": "x".repeat(MAX_TEXT + 1)})).is_err());
         assert!(SaveArgs::parse(&json!({"text": "a", "kind": "secret"})).is_err());
