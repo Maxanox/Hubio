@@ -39,6 +39,25 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// Moves an unreadable file aside (`<name>.unreadable`, then
 /// `<name>.unreadable.1`…), so that the next write doesn't destroy it.
 pub(crate) fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
+    let aside = aside_name(path);
+    std::fs::rename(path, &aside)?;
+    Ok(aside)
+}
+
+/// Replaces an unreadable file with `bytes`, keeping a copy of it aside. On
+/// failure (disk full) the unreadable file stays in place, so the next start
+/// still knows that something was lost.
+pub(crate) fn replace_unreadable(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    let aside = aside_name(path);
+    if let Err(e) = std::fs::copy(path, &aside) {
+        let _ = std::fs::remove_file(&aside);
+        return Err(e);
+    }
+    write_atomic(path, bytes)?;
+    Ok(aside)
+}
+
+fn aside_name(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".unreadable");
     let mut aside = PathBuf::from(&name);
@@ -49,8 +68,7 @@ pub(crate) fn set_aside(path: &Path) -> std::io::Result<PathBuf> {
         next.push(format!(".{n}"));
         aside = next.into();
     }
-    std::fs::rename(path, &aside)?;
-    Ok(aside)
+    aside
 }
 
 /// Appends a whole line (`line` ends with `\n`), or nothing: what a failed

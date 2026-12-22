@@ -112,16 +112,36 @@ impl Core {
     /// Lit `<dir>/components.json` (appelé par `open_state`).
     pub(crate) fn load_components_state(&mut self, dir: &Path) {
         let path = dir.join(STATE_FILE);
-        let state: ComponentsState = match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                eprintln!(
-                    "hubiod: {} unreadable ({e}): everything is enabled",
-                    path.display()
-                );
-                ComponentsState::default()
-            }),
-            Err(_) => ComponentsState::default(),
+        let read = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(anyhow::Error::from),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(ComponentsState::default()),
+            Err(e) => Err(e.into()),
         };
+        let state = read.unwrap_or_else(|e| {
+            // What was turned off is unknown: what doesn't come with the
+            // system waits for the user to turn it on again.
+            let state = ComponentsState {
+                disabled: self
+                    .components
+                    .keys()
+                    .filter(|id| self.origin_of(id) != Origin::System)
+                    .cloned()
+                    .collect(),
+            };
+            let kept = serde_json::to_vec_pretty(&state)
+                .map_err(std::io::Error::from)
+                .and_then(|bytes| crate::files::replace_unreadable(&path, &bytes))
+                .map_or_else(
+                    |e| format!("not replaced ({e})"),
+                    |aside| format!("kept in {}", aside.display()),
+                );
+            eprintln!(
+                "hubiod: {} unreadable ({e}), {kept}: {} component(s) turned off",
+                path.display(),
+                state.disabled.len()
+            );
+            state
+        });
         self.disabled = state.disabled;
         self.components_state = Some(path);
         self.rebuild_registry();
@@ -246,6 +266,15 @@ impl Core {
             }
             _ => Origin::System,
         }
+    }
+
+    /// The component that provides this tool, if it was
+    /// installed from elsewhere (neither the system's nor the user's).
+    pub(crate) fn external_component_of(&self, tool: &dyn hubio_tools::Tool) -> Option<String> {
+        let c = tool.invoke_capability()?;
+        let id: ComponentId = c.scope().split('/').next()?.parse().ok()?;
+        // The identifier, not the name its author chose freely.
+        (self.origin_of(&id) == Origin::External).then(|| format!("the component {id}"))
     }
 
     /// D'où un composant externe a été installé.
@@ -1446,5 +1475,90 @@ mod tests {
         )
         .expect_err("désactivé");
         assert!(e.contains("disabled"), "{e}");
+    }
+
+    #[test]
+    fn unreadable_state_turns_off_what_the_system_did_not_bring() {
+        let f = fixture();
+        let mut core = open(&f);
+        source(&f, "jokes", &agent_toml("1.0.0"));
+        ok(
+            &mut core,
+            json!({"method": "install_component", "params": {"source": "~/jokes"}}),
+        );
+        drop(core);
+        std::fs::write(f.state.join(STATE_FILE), b"{\"disab\xff").unwrap();
+        for _ in 0..2 {
+            let core = open(&f);
+            assert!(!core.is_enabled(&"org.example.jokes".parse().unwrap()));
+            assert!(core.is_enabled(&"org.hubio.text-tools".parse().unwrap()));
+        }
+    }
+
+    /// What a component from elsewhere answers is not the user's.
+    #[test]
+    fn tools_from_elsewhere_are_known_as_such() {
+        let src =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components/org.hubio.text-tools");
+        let toml = std::fs::read_to_string(src.join("hubio.toml")).unwrap();
+        let f = fixture();
+        let d = f.user.join("services/org.example.text");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::copy(src.join("text_tools.wasm"), d.join("text_tools.wasm")).unwrap();
+        std::fs::write(
+            d.join("hubio.toml"),
+            toml.replace("org.hubio.text-tools", "org.example.text"),
+        )
+        .unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_user_services(f.user.join("services")).unwrap();
+        let of = |core: &Core| {
+            let tool = core.broker.registry.get("text_stats").unwrap().clone();
+            core.external_component_of(tool.as_ref())
+        };
+        assert_eq!(of(&core), None);
+        std::fs::write(d.join(INSTALL_MARK), "{}").unwrap();
+        assert!(of(&core).unwrap().starts_with("the component "));
+
+        // The task that used it becomes untrusted.
+        let agents = f.user.join("agents");
+        let dir = agents.join("org.example.jokes");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("AGENTS.md"), "Count words.").unwrap();
+        std::fs::write(
+            dir.join("hubio.toml"),
+            r#"
+                id = "org.example.jokes"
+                name = "Counter"
+                version = "0.1.0"
+                kind = "agent"
+                entry = "AGENTS.md"
+                capabilities = ["fs:~/Documents:read", "tool:org.example.text/text_stats:invoke", "model:local:invoke"]
+
+                [agent]
+                tools = ["text_stats"]
+            "#,
+        )
+        .unwrap();
+        core.load_user_agents(&agents).unwrap();
+        std::fs::create_dir_all(f.home.join("Documents")).unwrap();
+        std::fs::write(f.home.join("Documents/a.md"), "two words").unwrap();
+        core.set_home(&f.home).unwrap();
+        core.policy.safety.profile = crate::safety::Profile::Open;
+        let task = ok(
+            &mut core,
+            json!({"method": "create_task", "params": {"description": "x", "budget": 5, "agent": "org.example.jokes"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let r = call(
+            &mut core,
+            &Peer::Agent("org.example.jokes".parse().unwrap()),
+            json!({"method": "call_tool", "params": {"task": task, "op": "1", "name": "text_stats",
+                "arguments": {"path": "~/Documents/a.md"}, "reason": "x"}}),
+        )
+        .unwrap();
+        assert_eq!(r["status"], "done", "{r}");
+        assert!(core.task(task).unwrap().labels.untrusted, "{r}");
     }
 }

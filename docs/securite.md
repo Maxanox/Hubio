@@ -190,6 +190,12 @@ l'interface ; `get_safety` rend `rules` et `label_sources` avec leur
 
 ## Où c'est gardé
 
+Si `settings.json` devient illisible (disque abîmé), il est mis de côté
+(`settings.json.unreadable`), la sécurité repart en Strict et aucune
+conversation n'est effacée. Les exceptions et sources d'étiquettes ajoutées à
+la main sont à refaire (la copie les garde). C'est audité (`settings_unreadable`). De même, un
+`components.json` illisible désactive tout ce qui ne vient pas du système.
+
 `<state>/settings.json`, clé `safety` : `{ profile, lift_red, overrides }`,
 qui passe devant `[safety]` de `policy.toml` ; clé `exceptions` :
 `{ rules, labels, model_sources }`, qui s'ajoutent à `[[rule]]` et `[[label]]` de

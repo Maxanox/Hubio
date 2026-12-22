@@ -89,6 +89,8 @@ export function describe(e: AuditEntry, name: (id?: string) => string | undefine
 			return l(`${who} passed your message to Hubio`);
 		case 'hub_created':
 			return l(`${who} created a hub`, ev.name);
+		case 'settings_unreadable':
+			return l('Your settings file was damaged', 'Kept aside. Safety is back to Strict: check Settings › Safety, your exceptions included.', 'danger');
 		default:
 			return l(`${who}: ${String(ev.type).replaceAll('_', ' ')}`);
 	}

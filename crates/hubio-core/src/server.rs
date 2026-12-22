@@ -9,7 +9,8 @@
 //! toutes les connexions, réveillée après chaque requête traitée : un agent
 //! qui attend une approbation ne consomme rien.
 
-use std::io::{BufRead, BufReader, Write};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
@@ -22,6 +23,69 @@ const WALL_CHECK: Duration = Duration::from_secs(5);
 use crate::core::Step;
 use crate::identity::{IdentityMode, identify};
 use crate::protocol::{Request, Response};
+
+/// The largest request read: a whole file saved by an app, or a long
+/// conversation, fits; a line without end can't fill the memory.
+const MAX_REQUEST: u64 = 32 * 1024 * 1024;
+
+/// How many connections one caller may keep open. Counted per caller, so an
+/// agent that opens too many can't lock the user out.
+const MAX_CONNECTIONS: usize = 256;
+
+type Connections = Arc<Mutex<HashMap<String, usize>>>;
+
+/// A caller's open connection, given back when it closes.
+struct Slot {
+    open: Connections,
+    caller: String,
+}
+
+impl Slot {
+    /// `None` when `caller` already has `max` open connections.
+    fn take(open: &Connections, caller: String, max: usize) -> Option<Self> {
+        let mut counts = open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let count = counts.entry(caller.clone()).or_default();
+        if *count >= max {
+            return None;
+        }
+        *count += 1;
+        Some(Self {
+            open: Arc::clone(open),
+            caller,
+        })
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut counts = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(count) = counts.get_mut(&self.caller) {
+            *count -= 1;
+            if *count == 0 {
+                counts.remove(&self.caller);
+            }
+        }
+    }
+}
+
+/// Reads the next line, `None` at the end; an error past `max` bytes.
+fn read_request(reader: &mut impl BufRead, max: u64) -> std::io::Result<Option<String>> {
+    let mut line = String::new();
+    if reader.by_ref().take(max + 1).read_line(&mut line)? == 0 {
+        return Ok(None);
+    }
+    if line.len() as u64 > max {
+        return Err(std::io::Error::other(format!(
+            "request too large (more than {max} bytes)"
+        )));
+    }
+    Ok(Some(line))
+}
 
 /// Crée la socket (en remplaçant une socket orpheline) et sert pour toujours.
 pub fn serve(socket: impl AsRef<Path>, core: Core, mode: IdentityMode) -> anyhow::Result<()> {
@@ -69,6 +133,7 @@ pub fn serve_listener(
             }
         });
     }
+    let open = Connections::default();
     for stream in listener.incoming() {
         // Too many open files, a connection given up: noted, and the core
         // goes on after a short pause (as hubio-modeld does).
@@ -82,8 +147,9 @@ pub fn serve_listener(
         };
         let core = Arc::clone(&core);
         let changed = Arc::clone(&changed);
+        let open = Arc::clone(&open);
         std::thread::spawn(move || {
-            if let Err(e) = handle_connection(stream, &core, &changed, mode) {
+            if let Err(e) = handle_connection(stream, &core, &changed, mode, &open) {
                 eprintln!("hubiod: connection closed on error: {e}");
             }
         });
@@ -96,6 +162,7 @@ fn handle_connection(
     core: &Mutex<Core>,
     changed: &Condvar,
     mode: IdentityMode,
+    open: &Connections,
 ) -> anyhow::Result<()> {
     // Un appelant non reconnu garde sa connexion, mais chaque requête reçoit
     // la raison du refus : plus facile à diagnostiquer qu'une socket fermée.
@@ -107,9 +174,38 @@ fn handle_connection(
         Err(e) => eprintln!("hubiod: caller refused: {e}"),
         _ => {}
     }
+    let caller = peer
+        .as_ref()
+        .map_or_else(|_| "refused".to_owned(), |p| format!("{p:?}"));
+    let slot = Slot::take(open, caller, MAX_CONNECTIONS);
     let mut writer = stream.try_clone()?;
-    for line in BufReader::new(stream).lines() {
-        let line = line?;
+    if slot.is_none() {
+        // Closed at once, or idle connections would still add up. Its
+        // request is read first, briefly: closing on unread data would lose
+        // the answer.
+        stream.set_read_timeout(Some(Duration::from_secs(1)))?;
+        let _ = read_request(&mut BufReader::new(stream), 64 * 1024);
+        let mut out = serde_json::to_vec(&Response::err(format!(
+            "too many open connections (more than {MAX_CONNECTIONS})"
+        )))?;
+        out.push(b'\n');
+        writer.write_all(&out)?;
+        return Ok(());
+    }
+    let mut reader = BufReader::new(stream);
+    loop {
+        let line = match read_request(&mut reader, MAX_REQUEST) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(e) => {
+                // The rest of the line can't be told from a new request:
+                // say why, and close.
+                let mut out = serde_json::to_vec(&Response::err(e.to_string()))?;
+                out.push(b'\n');
+                let _ = writer.write_all(&out);
+                return Err(e.into());
+            }
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -192,6 +288,26 @@ mod tests {
     use crate::audit::AuditLog;
     use crate::client::CoreClient;
     use crate::policy::Policy;
+
+    #[test]
+    fn a_request_without_end_is_refused() {
+        let mut short = std::io::Cursor::new(b"{}\nmore".to_vec());
+        assert_eq!(read_request(&mut short, 4).unwrap().unwrap(), "{}\n");
+        assert_eq!(read_request(&mut short, 4).unwrap().unwrap(), "more");
+        assert!(read_request(&mut short, 4).unwrap().is_none());
+        let mut long = std::io::Cursor::new(vec![b'a'; 100]);
+        assert!(read_request(&mut long, 4).is_err());
+    }
+
+    #[test]
+    fn one_caller_cannot_take_the_connections_of_another() {
+        let open = Connections::default();
+        let first = Slot::take(&open, "agent".into(), 1).unwrap();
+        assert!(Slot::take(&open, "agent".into(), 1).is_none());
+        assert!(Slot::take(&open, "user".into(), 1).is_some());
+        drop(first);
+        assert!(Slot::take(&open, "agent".into(), 1).is_some());
+    }
 
     #[test]
     fn round_trip_over_a_real_socket() {

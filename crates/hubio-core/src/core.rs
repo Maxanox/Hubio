@@ -48,6 +48,22 @@ use crate::protocol::{
     TaskId,
 };
 
+/// The audit fields that hold what people and agents wrote.
+const AUDIT_TEXTS: [&str; 12] = [
+    "description",
+    "summary",
+    "reason",
+    "detail",
+    "details",
+    "text",
+    "content",
+    "question",
+    "answer",
+    "note",
+    "message",
+    "headline",
+];
+
 /// Attente longue la plus longue acceptée (au-delà, le client rappelle).
 pub const MAX_WAIT: Duration = Duration::from_secs(60);
 
@@ -972,9 +988,59 @@ impl Core {
         }
     }
 
-    pub(crate) fn audit(&mut self, actor: &str, event: Value) -> anyhow::Result<()> {
+    /// Adds an entry to the audit log. What people and agents wrote (a
+    /// request, a reply, a reason) goes to an encrypted blob that the entry
+    /// only names: it is erased with the conversations (Settings › Privacy),
+    /// the log keeps who did what, and its chain still verifies.
+    pub(crate) fn audit(&mut self, actor: &str, mut event: Value) -> anyhow::Result<()> {
+        // The core's own reasons (a refusal, a limit) stay readable, and
+        // without a saved journal a blob would not outlive the process.
+        let written = !matches!(
+            event["type"].as_str(),
+            Some("model_denied" | "task_suspended")
+        );
+        if written && self.journal.is_saved() {
+            self.seal_texts(&mut event, false);
+        }
         self.audit.record(actor, event)?;
         Ok(())
+    }
+
+    /// Replaces the written texts of an audit entry, at any depth, by the
+    /// name of their blob. Without its blob (disk full) a text is dropped:
+    /// the action must be logged all the same.
+    fn seal_texts(&mut self, value: &mut Value, prose: bool) {
+        match value {
+            Value::String(text) if prose && !text.is_empty() => {
+                *value = match self.journal.put_blob(text) {
+                    Ok(blob) => journal::blob_ref(&blob),
+                    Err(e) => {
+                        eprintln!("hubiod: text left out of the audit log: {e:#}");
+                        Value::Null
+                    }
+                };
+            }
+            Value::Array(items) => {
+                for item in items {
+                    self.seal_texts(item, prose);
+                }
+            }
+            Value::Object(fields) => {
+                for (key, field) in fields {
+                    let prose = prose || AUDIT_TEXTS.contains(&key.as_str());
+                    self.seal_texts(field, prose);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// An audit entry as the user reads it: with the texts not erased yet.
+    pub(crate) fn read_entry(&self, entry: &crate::audit::Entry) -> crate::audit::Entry {
+        crate::audit::Entry {
+            event: self.journal.render(&entry.event),
+            ..entry.clone()
+        }
     }
 
     pub(crate) fn task(&self, task: TaskId) -> anyhow::Result<&Task> {
@@ -1899,7 +1965,10 @@ impl Core {
                 self.audit(component.as_str(), event)?;
                 Response::ok(json!({"recorded": true, "outcome": outcome == Outcome::Done}))
             }
-            Request::AuditTail { limit } => Response::ok(self.audit.tail(limit)),
+            Request::AuditTail { limit } => {
+                let entries = self.audit.tail(limit).iter();
+                Response::ok(entries.map(|e| self.read_entry(e)).collect::<Vec<_>>())
+            }
             Request::GetComponent { id } => Response::ok(self.get_component(&id)?),
             Request::ToolCatalog => Response::ok(self.tool_catalog()),
             Request::CreateAgent { agent } => Response::ok(self.create_agent(peer, agent)?),
@@ -3477,5 +3546,36 @@ mod tests {
         );
         assert!(core.task(task).unwrap().exhausted.is_none());
         assert!(core.enforce_wall_limits().is_empty());
+    }
+
+    /// What people and agents wrote stays out of the audit file, and is read
+    /// back from its encrypted blob until it is erased.
+    #[test]
+    fn the_audit_file_keeps_no_text_in_the_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audit.jsonl");
+        let mut core = Core::new(Policy::default(), AuditLog::open(&path).unwrap());
+        core.open_state(dir.path(), crate::journal::DEFAULT_RETENTION)
+            .unwrap();
+        core.audit(
+            "user",
+            json!({"type": "task_created", "task": 1, "description": "my secret plan", "details": ["secret too"], "manifest": {"description": "a secret one"}}),
+        )
+        .unwrap();
+        // Through a real request too.
+        let r = core.handle_as(
+            &Peer::User,
+            serde_json::from_value(json!({"method": "create_hub", "params": {"name": "Trip", "description": "secret trip"}})).unwrap(),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert!(!file.contains("secret"), "{file}");
+        assert!(file.contains("task_created"));
+        let read = |core: &Core| core.read_entry(&core.audit.tail(usize::MAX)[0]).event;
+        assert_eq!(read(&core)["description"], "my secret plan");
+        std::fs::remove_dir_all(dir.path().join("blobs")).unwrap();
+        assert_eq!(read(&core)["description"], Value::Null);
+        assert_eq!(read(&core)["task"], 1);
+        AuditLog::open(&path).unwrap();
     }
 }

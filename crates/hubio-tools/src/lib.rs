@@ -200,6 +200,41 @@ pub struct ToolContext {
     docs: std::sync::OnceLock<Arc<doc_store::DocStore>>,
 }
 
+/// The user's docs, from their home folder.
+const DOCS_FOLDER: &str = "Documents/Docs";
+
+/// Refuses `path` if one of its folders is a symbolic link, or itself unless
+/// `itself_ok`. What doesn't exist yet is fine. The Docs folder may be a
+/// link: the user chose where their docs live (a synced folder), no tool can
+/// create a link, and the rights on Docs mean that place.
+pub fn refuse_links(
+    home: &cap_std::fs::Dir,
+    path: &HomePath,
+    itself_ok: bool,
+) -> Result<(), ToolError> {
+    let mut walked = std::path::PathBuf::new();
+    let mut parts = Path::new(path.relative()).components().peekable();
+    while let Some(part) = parts.next() {
+        walked.push(part);
+        if itself_ok && parts.peek().is_none() {
+            break;
+        }
+        if walked == Path::new(DOCS_FOLDER) {
+            continue;
+        }
+        if home
+            .symlink_metadata(&walked)
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            return Err(ToolError::Invalid(format!(
+                "~/{} is a symbolic link: use the real path of the file",
+                walked.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 impl ToolContext {
     /// Ouvre la racine. C'est le seul accès « ambiant » au système de
     /// fichiers : tout le reste passe par ce dossier.
@@ -239,6 +274,20 @@ impl ToolContext {
         self.shell.as_ref().ok_or_else(|| {
             ToolError::Failed("no sandbox set up on this machine (hubiod --sandbox)".into())
         })
+    }
+
+    /// Refuses the symbolic links on the paths these rights name. Rights and
+    /// labels are judged on the path as written: through a link, a call
+    /// would touch a file that neither covers. Acting on a link itself
+    /// is not refused here: `fs_stat` describes it, move and trash say that
+    /// it is not a file.
+    pub fn refuse_links(&self, capabilities: &[Capability], stat: bool) -> Result<(), ToolError> {
+        for c in capabilities.iter().filter(|c| c.kind() == "fs") {
+            let path = HomePath::parse(c.scope())?;
+            let itself = stat || !matches!(c.action(), "read" | "list" | "write");
+            refuse_links(&self.home, &path, itself)?;
+        }
+        Ok(())
     }
 
     /// La racine des données de l'utilisateur (`~`).

@@ -36,7 +36,7 @@ const MAX_VALUE: usize = 200;
 const VERSION: &str = "1";
 /// Ce qui n'est pas indexé : le texte des conversations et ce qu'un agent
 /// rédige. Il a sa durée de conservation (Settings › Privacy), que cette
-/// table ne suit pas ; l'entrée d'audit entière reste dans `audit.jsonl`.
+/// table ne suit pas. L'audit, lui, les range en blocs (`Core::audit`).
 const PROSE: [&str; 9] = [
     "description",
     "summary",
@@ -494,7 +494,7 @@ impl Core {
                         let i = entries.partition_point(|e| e.seq < seq);
                         entries.get(i).filter(|e| e.seq == seq)
                     })
-                    .map(|e| e.event.clone());
+                    .map(|e| self.journal.render(&e.event));
                 let event =
                     event.unwrap_or_else(|| json!({"type": m["type"], "opened": m["target"]}));
                 m["event"] = event;

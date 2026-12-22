@@ -182,7 +182,13 @@ impl Journal {
             }
             Store::Disk { dir, cipher, .. } => {
                 let path = dir.join("blobs").join(&hash);
-                if !path.exists() {
+                if path.exists() {
+                    // Written again: its retention starts again too.
+                    let _ = OpenOptions::new()
+                        .append(true)
+                        .open(&path)
+                        .and_then(|f| f.set_modified(SystemTime::now()));
+                } else {
                     let mut nonce = [0u8; NONCE_LEN];
                     getrandom::fill(&mut nonce)
                         .map_err(|e| anyhow::anyhow!("randomness unavailable: {e}"))?;
@@ -225,6 +231,11 @@ impl Journal {
                 String::from_utf8(plain).ok()
             }
         }
+    }
+
+    /// Whether what it keeps outlives the process.
+    pub(crate) fn is_saved(&self) -> bool {
+        matches!(self.store, Store::Disk { .. })
     }
 
     /// Remplace, dans un corps d'événement, chaque `{"$blob": h}` par le
