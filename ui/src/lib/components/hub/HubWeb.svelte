@@ -44,6 +44,7 @@
 	import ArrowLeftToLineIcon from '@lucide/svelte/icons/chevron-left';
 	import CornerUpRightIcon from '@lucide/svelte/icons/corner-up-right';
 	import LayersIcon from '@lucide/svelte/icons/layers';
+	import HouseIcon from '@lucide/svelte/icons/house';
 	import LayersPlusIcon from '@lucide/svelte/icons/layers-plus';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -276,7 +277,24 @@
 					title: site ? currentRow?.record?.name || (p.title ?? '') : '',
 					secure: !!site,
 					loading: p.loading,
-					onclick: () => openField(true)
+					onclick: () => openField(true),
+					card: {
+						url: p.url || p.pending_url || '',
+						place: home ? 'Home' : hubName,
+						kept: !!currentRow?.record?.kept,
+						signIn: !currentRow?.record
+							? 'unknown'
+							: currentRow.record.kept
+								? 'kept'
+								: !prefs
+									? 'unknown'
+									: prefs.keep_signed_in
+										? 'until_archived'
+										: 'forgotten',
+						archive: archiveAfter,
+						edit: () => openField(true),
+						toggleKeep: currentRow?.record ? toggleKeep : undefined
+					}
 				}
 			: null;
 	});
@@ -325,6 +343,16 @@
 		if (h < 24) return `${h} h ago`;
 		return new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short' });
 	}
+	/** "12 h", "a day", "3 days" ("" when pages are never archived). */
+	const archiveAfter = $derived(
+		!prefs || prefs.archive_after_hours === 0
+			? ''
+			: prefs.archive_after_hours < 24
+				? `${prefs.archive_after_hours} h`
+				: prefs.archive_after_hours === 24
+					? 'a day'
+					: `${Math.round(prefs.archive_after_hours / 24)} days`
+	);
 	const archiveHint = $derived(
 		!prefs || prefs.archive_after_hours === 0
 			? 'Open'
@@ -482,8 +510,8 @@
 		}
 	}
 
-	// ---- Pages without a hub (W6) ------------------------------------------
-	/** The page whose "Move to a hub" list is open, and the hubs. */
+	// ---- Moving a page (W6): to another hub, or to Home from a hub ----------
+	/** The page whose "Move to" list is open, and where it can go. */
 	let moving = $state<string | null>(null);
 	let hubChoice = $state<{ id: string; name: string }[]>([]);
 	async function startMove(row: Row) {
@@ -527,7 +555,7 @@
 			// The view could not follow: the page goes back where it is shown.
 			await core.webPageMove(id, hubId).catch(() => {});
 			error = (err as Error).message;
-			refresh();
+			await Promise.all([refresh(), loadRecords()]);
 			return;
 		}
 		changes++;
@@ -733,8 +761,8 @@
 				<PencilIcon class="size-3" color={ink.muted} data-n="web-rename-{row.key}" />
 			</button>
 		{/if}
-		{#if home && row.record && renaming !== 'p:' + row.record.id}
-			<button class="x" title="Move to a hub" aria-label="Move {label(row)} to a hub" onclick={() => startMove(row)}>
+		{#if row.record && renaming !== 'p:' + row.record.id}
+			<button class="x" title={home ? 'Move to a hub' : 'Move to another hub or Home'} aria-label="Move {label(row)} elsewhere" onclick={() => startMove(row)}>
 				<CornerUpRightIcon class="size-3" color={ink.muted} data-n="web-move-{row.key}" />
 			</button>
 		{/if}
@@ -747,7 +775,11 @@
 			<p class="section">Move to</p>
 			{#each hubChoice as h (h.id)}
 				<button class="row move" onclick={() => moveTo(row, h)}>
-					<LayersIcon class="size-3.5" color={ink.accent} data-n="web-move-hub-{h.id}" />
+					{#if h.id}
+						<LayersIcon class="size-3.5" color={ink.accent} data-n="web-move-hub-{h.id}" />
+					{:else}
+						<HouseIcon class="size-3.5" color={ink.accent} data-n="web-move-home" />
+					{/if}
 					<span class="name grow">{h.name}</span>
 				</button>
 			{:else}
