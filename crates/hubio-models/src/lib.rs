@@ -34,9 +34,13 @@ pub mod cloud;
 pub mod openai;
 pub mod scripted;
 pub mod server;
+mod sse;
 
 /// Une future qui ne dépend pas d'un exécuteur précis.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Where the pieces of a reply go while the model writes it.
+pub type Deltas = tokio::sync::mpsc::UnboundedSender<String>;
 
 /// Un fournisseur de modèles.
 pub trait ModelProvider: Send + Sync {
@@ -47,6 +51,15 @@ pub trait ModelProvider: Send + Sync {
     /// l'intérieur : le cœur reçoit une réponse entière.
     fn chat<'a>(&'a self, request: &'a ChatRequest)
     -> BoxFuture<'a, Result<ChatReply, ModelError>>;
+    /// The same call, its text sent to `deltas` as the model writes it. A
+    /// provider that can't stream just answers at the end.
+    fn chat_stream<'a>(
+        &'a self,
+        request: &'a ChatRequest,
+        _deltas: Deltas,
+    ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
+        self.chat(request)
+    }
     /// Estimation avant envoi. `None` : on retombe sur caractères / 3.
     fn count_tokens(&self, _request: &ChatRequest) -> Option<u64> {
         None
@@ -286,6 +299,23 @@ impl Router {
 
     /// Un appel : choix du fournisseur, appel, coût.
     pub async fn chat(&self, request: &ChatRequest) -> Result<ChatReply, ModelError> {
+        self.answer(request, None).await
+    }
+
+    /// Like [`Self::chat`], the text going to `deltas` as it is written.
+    pub async fn chat_stream(
+        &self,
+        request: &ChatRequest,
+        deltas: Deltas,
+    ) -> Result<ChatReply, ModelError> {
+        self.answer(request, Some(deltas)).await
+    }
+
+    async fn answer(
+        &self,
+        request: &ChatRequest,
+        deltas: Option<Deltas>,
+    ) -> Result<ChatReply, ModelError> {
         let (provider, info) = self.serve(request.tier, request.location).ok_or_else(|| {
             ModelError::before_send(match request.location {
                 Location::Cloud => {
@@ -296,7 +326,11 @@ impl Router {
             })
         })?;
         let timeout = std::time::Duration::from_millis(request.timeout_ms.into());
-        let mut reply = match tokio::time::timeout(timeout, provider.chat(request)).await {
+        let call = match deltas {
+            Some(deltas) => provider.chat_stream(request, deltas),
+            None => provider.chat(request),
+        };
+        let mut reply = match tokio::time::timeout(timeout, call).await {
             Ok(result) => result?,
             Err(_) => {
                 return Err(ModelError {

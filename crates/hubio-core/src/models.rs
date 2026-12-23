@@ -20,8 +20,10 @@
 //!
 //! Ce que reçoit `hubio-modeld` ne contient ni l'agent ni la tâche.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use hubio_manifest::{Capability, ComponentId};
 use hubio_protocol::model::{
@@ -50,6 +52,8 @@ pub struct Models {
     pub(crate) timeout_ms: u32,
     ops: HashMap<(TaskId, String), ModelOp>,
     in_flight: HashSet<(TaskId, String)>,
+    /// The replies being written.
+    pub(crate) live: Arc<LiveReplies>,
 }
 
 struct ModelOp {
@@ -65,12 +69,86 @@ pub struct ModelTicket {
     op: String,
     socket: PathBuf,
     request: ChatRequest,
+    live: Arc<LiveReplies>,
 }
 
 impl ModelTicket {
     /// Appelle `hubio-modeld`. Sans tenir le verrou du cœur.
-    pub fn run(&self) -> Result<ChatReply, ModelError> {
-        ModeldClient::chat(&self.socket, &self.request)
+    /// The text goes to [`LiveReplies`] as it comes; `changed` is called
+    /// each time there is more to show (at most every [`LIVE_EVERY`]).
+    pub fn run(&self, changed: &dyn Fn()) -> Result<ChatReply, ModelError> {
+        self.live.start(self.task);
+        let mut waiting = String::new();
+        let mut told: Option<Instant> = None;
+        ModeldClient::chat_streaming(&self.socket, &self.request, &mut |piece| {
+            waiting.push_str(piece);
+            if told.is_none_or(|t| t.elapsed() >= LIVE_EVERY) {
+                self.live.add(self.task, &std::mem::take(&mut waiting));
+                told = Some(Instant::now());
+                changed();
+            }
+        })
+    }
+}
+
+/// How often the interface hears of more text, at most.
+const LIVE_EVERY: std::time::Duration = std::time::Duration::from_millis(60);
+/// The most text kept for one reply being written.
+const LIVE_MAX: usize = 64 * 1024;
+
+/// The replies being written right now: the text the user watches coming.
+/// In memory only, for the user only; the journal gets the whole reply when
+/// it is done, and nothing else reads this.
+#[derive(Debug, Default)]
+pub struct LiveReplies(Mutex<Live>);
+
+#[derive(Debug, Default)]
+struct Live {
+    /// Grows with every change.
+    rev: u64,
+    texts: BTreeMap<TaskId, String>,
+}
+
+impl LiveReplies {
+    fn lock(&self) -> MutexGuard<'_, Live> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn start(&self, task: TaskId) {
+        self.lock().texts.insert(task, String::new());
+    }
+
+    fn add(&self, task: TaskId, piece: &str) {
+        let mut live = self.lock();
+        // Only while the call runs: a stopped task shows nothing more.
+        let Some(text) = live.texts.get_mut(&task) else {
+            return;
+        };
+        if text.len() < LIVE_MAX {
+            text.push_str(piece);
+            live.rev += 1;
+        }
+    }
+
+    fn end(&self, task: TaskId) {
+        let mut live = self.lock();
+        if live.texts.remove(&task).is_some_and(|t| !t.is_empty()) {
+            live.rev += 1;
+        }
+    }
+
+    pub(crate) fn rev(&self) -> u64 {
+        self.lock().rev
+    }
+
+    /// `{task: text}`, without the calls that have written nothing yet.
+    pub(crate) fn texts(&self) -> BTreeMap<TaskId, String> {
+        let live = self.lock();
+        live.texts
+            .iter()
+            .filter(|(_, t)| !t.is_empty())
+            .map(|(id, t)| (*id, t.clone()))
+            .collect()
     }
 }
 
@@ -550,6 +628,7 @@ impl Core {
             .ok_or_else(|| anyhow::anyhow!("the core has no hubio-modeld"))?;
         self.models.in_flight.insert((task, op.clone()));
         Ok(Step::RunModel(ModelTicket {
+            live: Arc::clone(&self.models.live),
             task,
             op,
             socket,
@@ -651,6 +730,7 @@ impl Core {
         self.models
             .in_flight
             .remove(&(ticket.task, ticket.op.clone()));
+        self.models.live.end(ticket.task);
         match self.record_model(&ticket, result) {
             Ok(state) => Response::ok(state),
             Err(e) => Response::err(e.to_string()),

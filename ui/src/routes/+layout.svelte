@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import { syncFields, iconColors } from '#lib/servo-compat.js';
 	import { core, shell, type UseKind } from '#lib';
+	import { provideClipboard } from '#lib/clipboard.js';
 	import { memo, preheat } from '#lib/memo.js';
 	import { loadMotion } from '#lib/motion.js';
 	import { params } from '#lib/navigation.js';
@@ -26,6 +27,7 @@
 	iconColors('foreground');
 	// Sous Servo, Entrée ne doit pas partir avant les dernières lettres tapées.
 	syncFields();
+	provideClipboard();
 
 	// Une page de l'accueil qui s'ouvre doit se voir : le shell ramène
 	// l'accueil devant les apps (dans une app seule, l'appel est refusé).

@@ -40,6 +40,29 @@ pub struct Pilot<'a, P: Port> {
     pub sleep: &'a mut dyn FnMut(u64),
     /// Pour les tests de reprise : s'arrêter après tant d'effets.
     pub max_effects: Option<usize>,
+    /// The place it holds among the tasks served together ([`serve_many`]);
+    /// none: one task at a time.
+    lane: Option<Lane<'a>>,
+}
+
+impl<'a, P: Port> Pilot<'a, P> {
+    /// One task at a time over `port`.
+    pub fn new(
+        port: P,
+        component: Option<ComponentId>,
+        wait_ms: u32,
+        sleep: &'a mut dyn FnMut(u64),
+        max_effects: Option<usize>,
+    ) -> Self {
+        Self {
+            port,
+            component,
+            wait_ms,
+            sleep,
+            max_effects,
+            lane: None,
+        }
+    }
 }
 
 fn result(response: Response) -> anyhow::Result<Value> {
@@ -126,7 +149,9 @@ impl<P: Port> Pilot<'_, P> {
             .as_array()
             .into_iter()
             .flatten()
-            .any(|t| t["state"] == "running" && t["id"].as_u64() != Some(task)))
+            .filter(|t| t["state"] == "running" && t["id"].as_u64() != Some(task))
+            .filter_map(Live::of)
+            .any(|t| self.lane.as_ref().is_none_or(|lane| lane.yields_to(&t))))
     }
 
     /// Attend un événement de la tâche qui intéresse la boucle. Avec
@@ -281,101 +306,294 @@ impl<P: Port> Pilot<'_, P> {
         })
     }
 
+    /// The agent's tasks that are not finished, those that can move on
+    /// first (the oldest at the head), then those waiting for someone; and
+    /// the last event they show.
+    fn live(&mut self) -> anyhow::Result<(Vec<Live>, Seq)> {
+        let tasks = self.call(Request::MyTasks {
+            component: self.component.clone(),
+        })?;
+        let tasks = tasks.as_array().map(Vec::as_slice).unwrap_or_default();
+        let mut live: Vec<Live> = tasks.iter().filter_map(Live::of).collect();
+        live.sort_by_key(|t| t.suspended);
+        let last = tasks
+            .iter()
+            .filter_map(|t| t["last"].as_u64())
+            .max()
+            .unwrap_or(0);
+        Ok((live, last))
+    }
+
+    /// Mène une tâche jusqu'à sa fin (ou jusqu'à ce qu'elle cède la place).
+    fn run_live(
+        &mut self,
+        live: Live,
+        config_for: &mut dyn FnMut(TaskId, &str, Vec<ToolSpec>) -> LoopConfig,
+    ) -> anyhow::Result<()> {
+        let task = live.id;
+        let tools = self.tools(task)?;
+        let mut config = config_for(task, &live.goal, tools);
+        config.max_turns = loop_turns(config.max_turns, live.turns, live.wake);
+        if config.conversational || live.follows {
+            config.hub = self.hub_context(task);
+        }
+        // Une panique dans la boucle compte comme une erreur : sinon
+        // le processus meurt, est relancé et rejoue la même panique.
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_task(config)))
+            .unwrap_or_else(|panic| {
+                let what = panic
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| panic.downcast_ref::<&str>().copied())
+                    .unwrap_or("panic");
+                Err(anyhow::anyhow!("internal error: {what}"))
+            });
+        match run {
+            Ok(outcome) => eprintln!("task {task}: {outcome:?}"),
+            // Une erreur dans la boucle d'une tâche (réponse du cœur
+            // illisible, refus inattendu) : la tâche échoue et le dit.
+            // Avant, le processus s'arrêtait, était relancé, rejouait
+            // la tâche et retombait sur la même erreur : la demande
+            // restait « Thinking » sans fin. Si même l'échec ne passe
+            // pas, le cœur est injoignable : on rend la main.
+            Err(e) => {
+                eprintln!("task {task}: error: {e:#}");
+                self.call(Request::FailTask {
+                    component: self.component.clone(),
+                    task,
+                    reason: format!("The agent hit an error: {e:#}"),
+                })
+                .map_err(|fail| e.context(format!("failing task {task}: {fail:#}")))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Attend qu'il se passe quelque chose après `after`.
+    fn idle(&mut self, after: Seq, wait_ms: u32) -> anyhow::Result<()> {
+        self.call(Request::WaitEvents {
+            component: self.component.clone(),
+            after,
+            timeout_ms: wait_ms,
+        })?;
+        Ok(())
+    }
+
     /// Sert l'agent : prend les tâches qui lui sont confiées, une à la fois,
     /// et les mène à leur fin ; attend quand il n'y en a pas. Ne rend la main
-    /// qu'en cas d'erreur de transport.
+    /// qu'en cas d'erreur de transport. [`serve_many`] en mène plusieurs.
     pub fn serve(
         &mut self,
         mut config_for: impl FnMut(TaskId, &str, Vec<ToolSpec>) -> LoopConfig,
     ) -> anyhow::Result<()> {
-        let mut after: Seq = 0;
         loop {
-            let tasks = self.call(Request::MyTasks {
-                component: self.component.clone(),
-            })?;
-            let live: Vec<(TaskId, String, bool, bool, u32, bool)> = tasks
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|t| t["state"] == "running" || t["state"] == "suspended")
-                .filter_map(|t| {
-                    Some((
-                        t["id"].as_u64()?,
-                        t["description"].as_str()?.to_owned(),
-                        t["state"] == "suspended",
-                        // Une suite de thread : elle relit le thread.
-                        t.get("follows").is_some_and(|f| !f.is_null()),
-                        // Les tours permis par le cœur (Settings › Limits).
-                        t["limits"]["turns"].as_u64().unwrap_or(0) as u32,
-                        // Un réveil par un thread : il conclut à sa limite.
-                        t.get("wake").is_some_and(|w| !w.is_null()),
-                    ))
-                })
-                .collect();
-            after = tasks
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|t| t["last"].as_u64())
-                .fold(after, u64::max);
-            // Celles qui peuvent avancer d'abord (stable : la plus ancienne
-            // en tête), puis celles qui attendent quelqu'un.
-            let mut live = live;
-            live.sort_by_key(|(_, _, suspended, _, _, _)| *suspended);
-            if let Some((task, goal, _, follows, turns, wake)) = live.into_iter().next() {
-                let tools = self.tools(task)?;
-                let mut config = config_for(task, &goal, tools);
-                config.max_turns = loop_turns(config.max_turns, turns, wake);
-                if config.conversational || follows {
-                    config.hub = self.hub_context(task);
-                }
-                // Une panique dans la boucle compte comme une erreur : sinon
-                // le processus meurt, est relancé et rejoue la même panique.
-                let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    self.run_task(config)
-                }))
-                .unwrap_or_else(|panic| {
-                    let what = panic
-                        .downcast_ref::<String>()
-                        .map(String::as_str)
-                        .or_else(|| panic.downcast_ref::<&str>().copied())
-                        .unwrap_or("panic");
-                    Err(anyhow::anyhow!("internal error: {what}"))
-                });
-                match run {
-                    Ok(outcome) => eprintln!("task {task}: {outcome:?}"),
-                    // Une erreur dans la boucle d'une tâche (réponse du cœur
-                    // illisible, refus inattendu) : la tâche échoue et le dit.
-                    // Avant, le processus s'arrêtait, était relancé, rejouait
-                    // la tâche et retombait sur la même erreur : la demande
-                    // restait « Thinking » sans fin. Si même l'échec ne passe
-                    // pas, le cœur est injoignable : on rend la main.
-                    Err(e) => {
-                        eprintln!("task {task}: error: {e:#}");
-                        self.call(Request::FailTask {
-                            component: self.component.clone(),
-                            task,
-                            reason: format!("The agent hit an error: {e:#}"),
-                        })
-                        .map_err(|fail| e.context(format!("failing task {task}: {fail:#}")))?;
-                    }
-                }
-                continue;
+            let (live, last) = self.live()?;
+            match live.into_iter().next() {
+                Some(task) => self.run_live(task, &mut config_for)?,
+                None => self.idle(last, self.wait_ms)?,
             }
-            // Rien à faire : attendre qu'il se passe quelque chose.
-            let _: Value = self.call(Request::WaitEvents {
-                component: self.component.clone(),
-                after,
-                timeout_ms: self.wait_ms,
-            })?;
         }
     }
+}
+
+/// A task not finished, as the core lists it.
+#[derive(Debug, Clone)]
+struct Live {
+    id: TaskId,
+    goal: String,
+    suspended: bool,
+    /// Une suite de thread : elle relit le thread.
+    follows: bool,
+    /// Les tours permis par le cœur (Settings › Limits).
+    turns: u32,
+    /// Un réveil par un thread : il conclut à sa limite.
+    wake: bool,
+    /// What must stay in order: the turns of a thread, the requests of a
+    /// conversation. Two lanes can move at the same time.
+    lane: String,
+}
+
+impl Live {
+    fn of(t: &Value) -> Option<Self> {
+        let suspended = t["state"] == "suspended";
+        if !suspended && t["state"] != "running" {
+            return None;
+        }
+        let id = t["id"].as_u64()?;
+        let follows = t["follows"].as_u64();
+        Some(Self {
+            id,
+            goal: t["description"].as_str()?.to_owned(),
+            suspended,
+            follows: follows.is_some(),
+            turns: t["limits"]["turns"].as_u64().unwrap_or(0) as u32,
+            wake: t.get("wake").is_some_and(|w| !w.is_null()),
+            lane: if t["parent"].is_u64() {
+                format!("thread {}", follows.unwrap_or(id))
+            } else {
+                format!("conversation {}", t["conversation"].as_str().unwrap_or(""))
+            },
+        })
+    }
+}
+
+/// The lanes at work in [`serve_many`], and how many there can be.
+struct Lanes {
+    busy: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    max: usize,
+}
+
+impl Lanes {
+    fn lock(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeSet<String>> {
+        self.busy
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Takes the lane of the first task that can start, if there is room.
+    fn take(&self, live: Vec<Live>) -> Option<(Live, Lane<'_>)> {
+        let mut busy = self.lock();
+        if busy.len() >= self.max {
+            return None;
+        }
+        let task = live.into_iter().find(|t| !busy.contains(&t.lane))?;
+        busy.insert(task.lane.clone());
+        let lane = Lane {
+            lanes: self,
+            name: task.lane.clone(),
+        };
+        Some((task, lane))
+    }
+}
+
+/// A lane at work, free again when dropped.
+struct Lane<'a> {
+    lanes: &'a Lanes,
+    name: String,
+}
+
+impl Drop for Lane<'_> {
+    fn drop(&mut self) {
+        self.lanes.lock().remove(&self.name);
+    }
+}
+
+impl Lane<'_> {
+    /// A task that waits for someone leaves its place to `other` when they
+    /// share a lane, or when every place is taken and `other` has none.
+    fn yields_to(&self, other: &Live) -> bool {
+        if other.lane == self.name {
+            return true;
+        }
+        let busy = self.lanes.lock();
+        busy.len() >= self.lanes.max && !busy.contains(&other.lane)
+    }
+}
+
+/// How long the dispatcher of [`serve_many`] waits at most before it looks
+/// again: a lane set free makes no event of its own.
+const DISPATCH_WAIT_MS: u32 = 1_000;
+
+/// Serves the agent like [`Pilot::serve`], several tasks at a time (`max` at
+/// most): the threads move side by side, and so do the conversations; the
+/// turns of one thread, or of one conversation, stay in order. Each task has
+/// its own connection, opened by `connect`.
+pub fn serve_many<P: Port>(
+    connect: impl Fn() -> anyhow::Result<P> + Sync,
+    component: Option<ComponentId>,
+    wait_ms: u32,
+    max: usize,
+    config_for: impl Fn(TaskId, &str, Vec<ToolSpec>) -> LoopConfig + Sync,
+) -> anyhow::Result<()> {
+    let lanes = Lanes {
+        busy: std::sync::Mutex::default(),
+        max: max.max(1),
+    };
+    let mut nap = |ms: u64| std::thread::sleep(std::time::Duration::from_millis(ms));
+    let mut dispatcher = Pilot::new(connect()?, component.clone(), wait_ms, &mut nap, None);
+    std::thread::scope(|scope| {
+        loop {
+            let (live, last) = dispatcher.live()?;
+            let someone_waits = !live.is_empty();
+            let Some((task, lane)) = lanes.take(live) else {
+                dispatcher.idle(
+                    last,
+                    if someone_waits {
+                        wait_ms.min(DISPATCH_WAIT_MS)
+                    } else {
+                        wait_ms
+                    },
+                )?;
+                continue;
+            };
+            let (connect, config_for, component) = (&connect, &config_for, component.clone());
+            scope.spawn(move || {
+                let id = task.id;
+                let run = connect().and_then(|port| {
+                    let mut nap =
+                        |ms: u64| std::thread::sleep(std::time::Duration::from_millis(ms));
+                    let mut pilot = Pilot::new(port, component, wait_ms, &mut nap, None);
+                    pilot.lane = Some(lane);
+                    // It may have ended between the list and the lane.
+                    let still = pilot.live()?.0.into_iter().find(|t| t.id == id);
+                    match still {
+                        Some(task) => {
+                            pilot.run_live(task, &mut |t, goal, tools| config_for(t, goal, tools))
+                        }
+                        None => Ok(()),
+                    }
+                });
+                // The core is out of reach: the dispatcher sees it too.
+                if let Err(e) = run {
+                    eprintln!("task {id}: {e:#}");
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                }
+            });
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn live(id: TaskId, lane: &str) -> Live {
+        let mut task = json!({"id": id, "description": "x", "state": "running", "limits": {}});
+        match lane.parse::<u64>() {
+            Ok(root) => {
+                task["parent"] = json!(1);
+                if root != id {
+                    task["follows"] = json!(root);
+                }
+            }
+            Err(_) => task["conversation"] = json!(lane),
+        }
+        Live::of(&task).unwrap()
+    }
+
+    #[test]
+    fn threads_move_side_by_side_and_their_turns_in_order() {
+        let lanes = Lanes {
+            busy: std::sync::Mutex::default(),
+            max: 2,
+        };
+        let all = || vec![live(5, "5"), live(6, "5"), live(7, "7"), live(8, "8")];
+        let (first, lane) = lanes.take(all()).unwrap();
+        assert_eq!(first.id, 5);
+        // The next turn of thread 5 waits for the first one.
+        let (second, _other) = lanes.take(all()).unwrap();
+        assert_eq!(second.id, 7);
+        assert!(lanes.take(all()).is_none(), "both places are taken");
+        // A task that waits for the user gives its place back.
+        assert!(lane.yields_to(&live(6, "5")));
+        assert!(lane.yields_to(&live(8, "8")));
+        assert!(!lane.yields_to(&live(9, "7")), "thread 7 has its own place");
+        drop(lane);
+        assert_eq!(lanes.take(vec![live(6, "5")]).unwrap().0.id, 6);
+        // One lane per conversation of Hubio.
+        assert_ne!(live(1, "").lane, live(2, "lisbon").lane);
+    }
 
     /// Un cœur factice qui sert `hub_history`.
     struct Cœur(Value);
@@ -390,13 +608,7 @@ mod tests {
     }
 
     fn pilot(port: Cœur, sleep: &mut dyn FnMut(u64)) -> Pilot<'_, Cœur> {
-        Pilot {
-            port,
-            component: None,
-            wait_ms: 0,
-            sleep,
-            max_effects: None,
-        }
+        Pilot::new(port, None, 0, sleep, None)
     }
 
     /// Le pilote reprend ce que le cœur rend ; une réponse absente (non

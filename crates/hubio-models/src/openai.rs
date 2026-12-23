@@ -262,7 +262,13 @@ impl OpenAiCompatible {
         body
     }
 
-    async fn post(&self, body: Vec<u8>) -> Result<(u16, Bytes), ModelError> {
+    /// Sends the request; `on_data` sees the body of a successful answer as
+    /// it arrives.
+    async fn post(
+        &self,
+        body: Vec<u8>,
+        on_data: &mut (dyn FnMut(&[u8]) + Send),
+    ) -> Result<(u16, Bytes), ModelError> {
         let unreachable = |e: std::io::Error| ModelError {
             retryable: true,
             detail: format!(
@@ -313,13 +319,17 @@ impl OpenAiCompatible {
                 tokio::spawn(conn);
                 let response = sender.send_request(request).await.map_err(lost)?;
                 let status = response.status().as_u16();
-                let bytes = response
-                    .into_body()
-                    .collect()
-                    .await
-                    .map_err(lost)?
-                    .to_bytes();
-                (status, bytes)
+                let mut body = response.into_body();
+                let mut bytes = Vec::new();
+                while let Some(frame) = body.frame().await {
+                    if let Some(data) = frame.map_err(lost)?.data_ref() {
+                        if (200..300).contains(&status) {
+                            on_data(data);
+                        }
+                        bytes.extend_from_slice(data);
+                    }
+                }
+                (status, Bytes::from(bytes))
             }};
         }
         Ok(match &self.endpoint {
@@ -359,6 +369,51 @@ impl OpenAiCompatible {
                 send!(tls)
             }
         })
+    }
+}
+
+impl OpenAiCompatible {
+    /// The provider's answer (`value`, read from `bytes`) as a Hubio reply.
+    fn reply(
+        &self,
+        request: &ChatRequest,
+        status: u16,
+        value: &Value,
+        bytes: &[u8],
+    ) -> Result<ChatReply, ModelError> {
+        // An error can also come inside a stream that started well (200).
+        let failed = value.get("error").is_some_and(|e| !e.is_null());
+        if !(200..300).contains(&status) || failed {
+            let detail = value["error"]["message"]
+                .as_str()
+                .or_else(|| value["message"].as_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| String::from_utf8_lossy(bytes).chars().take(300).collect());
+            let code = value["error"]["code"]
+                .as_u64()
+                .and_then(|c| u16::try_from(c).ok())
+                .filter(|_| (200..300).contains(&status))
+                .unwrap_or(status);
+            return Err(ModelError {
+                retryable: code == 429 || code >= 500,
+                detail: format!(
+                    "{} ({}) answered {code}: {detail}",
+                    self.provider, self.info[0].id
+                ),
+                sent: true,
+                usage: None,
+                context_exceeded: exceeds_context(code, value, &detail),
+                quota: code == 429,
+                fallback: false,
+            });
+        }
+        let mut reply = from_openai(value, &self.info[0])?;
+        if reply.usage.input_tokens == 0 {
+            // Fournisseur muet sur l'usage : estimer.
+            reply.usage.input_tokens = request.estimated_input();
+            reply.usage.output_tokens = (reply.message.chars() as u64).div_ceil(3);
+        }
+        Ok(reply)
     }
 }
 
@@ -616,34 +671,42 @@ impl ModelProvider for OpenAiCompatible {
         Box::pin(async move {
             let body = serde_json::to_vec(&self.body(request))
                 .map_err(|e| ModelError::before_send(e.to_string()))?;
-            let (status, bytes) = self.post(body).await?;
+            let (status, bytes) = self.post(body, &mut |_| {}).await?;
             let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-            if !(200..300).contains(&status) {
-                let detail = value["error"]["message"]
-                    .as_str()
-                    .or_else(|| value["message"].as_str())
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| String::from_utf8_lossy(&bytes).chars().take(300).collect());
-                return Err(ModelError {
-                    retryable: status == 429 || status >= 500,
-                    detail: format!(
-                        "{} ({}) answered {status}: {detail}",
-                        self.provider, self.info[0].id
-                    ),
-                    sent: true,
-                    usage: None,
-                    context_exceeded: exceeds_context(status, &value, &detail),
-                    quota: status == 429,
-                    fallback: false,
-                });
+            self.reply(request, status, &value, &bytes)
+        })
+    }
+
+    fn chat_stream<'a>(
+        &'a self,
+        request: &'a ChatRequest,
+        deltas: crate::Deltas,
+    ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
+        Box::pin(async move {
+            let mut body = self.body(request);
+            body["stream"] = json!(true);
+            // Mistral counts the tokens of a stream by itself, and refuses
+            // the fields it does not know.
+            if self.flavor != Flavor::Mistral {
+                body["stream_options"] = json!({"include_usage": true});
             }
-            let mut reply = from_openai(&value, &self.info[0])?;
-            if reply.usage.input_tokens == 0 {
-                // Fournisseur muet sur l'usage : estimer.
-                reply.usage.input_tokens = request.estimated_input();
-                reply.usage.output_tokens = (reply.message.chars() as u64).div_ceil(3);
-            }
-            Ok(reply)
+            let body =
+                serde_json::to_vec(&body).map_err(|e| ModelError::before_send(e.to_string()))?;
+            let mut streamed = crate::sse::StreamedReply::default();
+            let (status, bytes) = self
+                .post(body, &mut |data| {
+                    let text = streamed.push(data);
+                    if !text.is_empty() {
+                        let _ = deltas.send(text);
+                    }
+                })
+                .await?;
+            // An error, or a provider that does not stream: one JSON body.
+            let value = match streamed.finish() {
+                Some(value) => value,
+                None => serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            };
+            self.reply(request, status, &value, &bytes)
         })
     }
 }

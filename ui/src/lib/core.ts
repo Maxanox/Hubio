@@ -374,6 +374,16 @@ export interface AuditEntry {
   hash: string;
 }
 
+/** What changed in the core (`wait_changes`). */
+export interface Changes {
+  /** The last event of the journal. */
+  seq: number;
+  /** Grows with every piece of text of the replies being written. */
+  live: number;
+  /** The replies being written, by task: their text so far. */
+  texts: Record<number, string>;
+}
+
 export class CoreError extends Error {}
 
 /** Où tournent les modèles (page Réglages ; voir crates/hubio-core/src/settings.rs). */
@@ -964,6 +974,10 @@ export const core = {
   /** Le fil d'une tâche (protocole d'événements, voir agent-events.ts). */
   taskStream: (task: number, after = 0, limit = 200) =>
     call<StreamPage>("task_stream", { task, after, limit }),
+  /** Waits for anything new (a journal event past `after`, more text in a
+   *  reply being written), up to `timeout_ms`. */
+  waitChanges: (after: number, live: number, timeout_ms: number) =>
+    call<Changes>("wait_changes", { after, live, timeout_ms }),
   /** Lève des étiquettes d'une tâche (acte de l'utilisateur, audité). */
   relabelTask: (task: number, remove: Labels, reason: string) =>
     call<Task>("relabel_task", { task, remove, reason }),

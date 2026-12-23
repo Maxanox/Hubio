@@ -277,7 +277,29 @@ impl Scripted {
     }
 }
 
+/// Between two pieces of a simulated reply: about the pace of a small model.
+const PIECE_PAUSE: std::time::Duration = std::time::Duration::from_millis(15);
+/// Characters in one piece.
+const PIECE: usize = 12;
+
 impl ModelProvider for Scripted {
+    /// The simulated reply, piece by piece.
+    fn chat_stream<'a>(
+        &'a self,
+        request: &'a ChatRequest,
+        deltas: crate::Deltas,
+    ) -> BoxFuture<'a, Result<ChatReply, ModelError>> {
+        Box::pin(async move {
+            let reply = self.chat(request).await?;
+            let text: Vec<char> = reply.message.joined_text().chars().collect();
+            for piece in text.chunks(PIECE) {
+                let _ = deltas.send(piece.iter().collect());
+                tokio::time::sleep(PIECE_PAUSE).await;
+            }
+            Ok(reply)
+        })
+    }
+
     fn id(&self) -> &str {
         &self.provider
     }

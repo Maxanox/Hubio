@@ -410,6 +410,9 @@ pub enum WaitFor {
         after: Seq,
         limit: usize,
     },
+    /// `wait_changes`: anything new in the journal, or in a reply being
+    /// written.
+    Changes { after: Seq, live: u64 },
 }
 
 /// Ce que le serveur doit faire après [`Core::begin`].
@@ -840,7 +843,7 @@ impl Core {
                 self.finish_tool(ticket, result)
             }
             Step::RunModel(ticket) => {
-                let result = ticket.run();
+                let result = ticket.run(&|| {});
                 self.finish_model(ticket, result)
             }
             Step::RunSettings(ticket) => {
@@ -867,6 +870,18 @@ impl Core {
                 (
                     last > *after,
                     Response::ok(json!({"events": events, "last": last})),
+                )
+            }
+            WaitFor::Changes { after, live } => {
+                let rev = self.models.live.rev();
+                // Not equal: after a restart of the core, both start again.
+                (
+                    self.seq != *after || rev != *live,
+                    Response::ok(json!({
+                        "seq": self.seq,
+                        "live": rev,
+                        "texts": self.models.live.texts(),
+                    })),
                 )
             }
         }
@@ -1735,6 +1750,22 @@ impl Core {
                     });
                 }
                 Response::ok(events)
+            }
+            Request::WaitChanges {
+                after,
+                live,
+                timeout_ms,
+            } => {
+                let wait = WaitFor::Changes { after, live };
+                let (ready, response) = self.poll_wait(&wait);
+                if !ready && timeout_ms > 0 {
+                    let timeout = Duration::from_millis(timeout_ms.into()).min(MAX_WAIT);
+                    return Ok(Step::Wait {
+                        wait,
+                        deadline: Instant::now() + timeout,
+                    });
+                }
+                response
             }
             Request::TaskStream {
                 task,

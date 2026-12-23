@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 
-use hubio_protocol::model::ModeldRequest;
+use hubio_protocol::model::{ChatReply, ChatRequest, Delta, ModelError, ModeldRequest};
 use hubio_protocol::protocol::Response;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -116,6 +116,32 @@ const SOCKET_CHECK: Duration = Duration::from_secs(2);
 /// How much of a refused caller's request is read.
 const REFUSED_REQUEST: u64 = 64 * 1024;
 
+/// The response line of a model call, and its line in the log.
+fn answer(
+    request: &ChatRequest,
+    result: Result<ChatReply, ModelError>,
+) -> anyhow::Result<Response> {
+    Ok(match result {
+        Ok(reply) => {
+            eprintln!(
+                "hubio-modeld: call {}: {} tokens ({})",
+                request.call,
+                reply.usage.total(),
+                reply.model
+            );
+            Response::ok(reply)
+        }
+        Err(error) => {
+            eprintln!("hubio-modeld: call {}: {}", request.call, error.detail);
+            Response {
+                ok: false,
+                error: Some(error.detail.clone()),
+                result: Some(serde_json::to_value(&error)?),
+            }
+        }
+    })
+}
+
 async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> anyhow::Result<()> {
     if let Peers::Uid(allowed) = peers {
         let uid = stream.peer_cred()?.uid();
@@ -171,25 +197,28 @@ async fn connection(stream: UnixStream, router: Arc<Router>, peers: Peers) -> an
                 Ok(result) => Response::ok(result),
                 Err(e) => Response::err(e.detail),
             },
-            Ok(ModeldRequest::Chat(request)) => match router.chat(&request).await {
-                Ok(reply) => {
-                    eprintln!(
-                        "hubio-modeld: call {}: {} tokens ({})",
-                        request.call,
-                        reply.usage.total(),
-                        reply.model
-                    );
-                    Response::ok(reply)
-                }
-                Err(error) => {
-                    eprintln!("hubio-modeld: call {}: {}", request.call, error.detail);
-                    Response {
-                        ok: false,
-                        error: Some(error.detail.clone()),
-                        result: Some(serde_json::to_value(&error)?),
+            Ok(ModeldRequest::Chat(request)) => answer(&request, router.chat(&request).await)?,
+            Ok(ModeldRequest::ChatStream(request)) => {
+                let (deltas, mut pieces) = tokio::sync::mpsc::unbounded_channel();
+                let call = router.chat_stream(&request, deltas);
+                tokio::pin!(call);
+                let result = loop {
+                    tokio::select! {
+                        // The pieces first: none is left behind the answer.
+                        biased;
+                        Some(mut piece) = pieces.recv() => {
+                            while let Ok(more) = pieces.try_recv() {
+                                piece.push_str(&more);
+                            }
+                            let mut out = serde_json::to_vec(&Delta { delta: piece })?;
+                            out.push(b'\n');
+                            write.write_all(&out).await?;
+                        }
+                        result = &mut call => break result,
                     }
-                }
-            },
+                };
+                answer(&request, result)?
+            }
         };
         let mut out = serde_json::to_vec(&response)?;
         out.push(b'\n');

@@ -1720,6 +1720,19 @@ impl WebViewDelegate for ViewDelegate {
 
     fn load_web_resource(&self, _webview: WebView, load: WebResourceLoad) {
         let url = load.request().url.as_str().to_owned();
+        // What needs the core is answered later: the interface keeps moving.
+        if Bridge::is_hubio_url(&url)
+            && let Some(lane) = self.bridge.lane(&url)
+        {
+            DEFERRED.with(|d| {
+                d.get().expect("set before the first view").start(
+                    lane,
+                    Arc::clone(&self.bridge),
+                    load,
+                );
+            });
+            return;
+        }
         // Le shell n'affiche que des pages de Hubio : pas de Web tiers (ni
         // page, ni image, ni fetch), refusé ici plutôt que laissé au réseau.
         // Les adresses locales (`data:`, `blob:`, `about:`) restent à Servo :
@@ -1789,24 +1802,35 @@ impl WebViewDelegate for ViewDelegate {
         } else {
             crate::bridge::BridgeResponse::forbidden("no third-party web in the shell")
         };
-        let mut headers = HeaderMap::new();
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static(answer.content_type));
-        // Les modules JavaScript (SvelteKit) sont chargés en mode CORS, et
-        // l'origine d'un schéma hubio:// est opaque : on autorise explicitement.
-        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
-        // Une réponse du cœur ne se garde jamais en cache : la même adresse
-        // (`hubio://api/fs_list?…`) doit relire les fichiers, et une
-        // écriture doit toujours atteindre le cœur.
-        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        let response = WebResourceResponse::new(load.request().url.clone().into_url())
-            .headers(headers)
-            .status_code(
-                StatusCode::from_u16(answer.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            );
-        let mut intercepted = load.intercept(response);
-        intercepted.send_body_data(answer.body);
-        intercepted.finish();
+        answer_load(load, answer);
     }
+}
+
+thread_local! {
+    /// The calls to the core under way (the engine's thread only).
+    static DEFERRED: std::cell::OnceCell<super::deferred::Deferred> =
+        const { std::cell::OnceCell::new() };
+}
+
+/// Gives the page the answer to one of its `hubio://` requests.
+fn answer_load(load: WebResourceLoad, answer: crate::bridge::BridgeResponse) {
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(answer.content_type));
+    // Les modules JavaScript (SvelteKit) sont chargés en mode CORS, et
+    // l'origine d'un schéma hubio:// est opaque : on autorise explicitement.
+    headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    // Une réponse du cœur ne se garde jamais en cache : la même adresse
+    // (`hubio://api/fs_list?…`) doit relire les fichiers, et une
+    // écriture doit toujours atteindre le cœur.
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let response = WebResourceResponse::new(load.request().url.clone().into_url())
+        .headers(headers)
+        .status_code(
+            StatusCode::from_u16(answer.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        );
+    let mut intercepted = load.intercept(response);
+    intercepted.send_body_data(answer.body);
+    intercepted.finish();
 }
 
 enum App {
@@ -1920,6 +1944,12 @@ impl ApplicationHandler<WakerEvent> for App {
         // app comme depuis une app Web.
         servo.set_delegate(Rc::new(NoOrphanLoads));
 
+        let proxy = waker.0.clone();
+        let _ = DEFERRED.with(|d| {
+            d.set(super::deferred::Deferred::new(move || {
+                let _ = proxy.send_event(WakerEvent::Spin);
+            }))
+        });
         let views = bridge.views();
         if let Some(views) = &views {
             let proxy = waker.0.clone();
@@ -2023,6 +2053,11 @@ impl ApplicationHandler<WakerEvent> for App {
 
     fn user_event(&mut self, _: &ActiveEventLoop, _: WakerEvent) {
         if let App::Running(state) = self {
+            DEFERRED.with(|d| {
+                if let Some(d) = d.get() {
+                    d.deliver(answer_load);
+                }
+            });
             state.servo.spin_event_loop();
             state.sync_views();
         }

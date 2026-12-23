@@ -24,17 +24,30 @@ const MAX_EXCHANGES = 20;
 
 const liveList = (t: Task) => t.state === 'running' || t.state === 'suspended';
 
+/** What an agent does in order: the turns of one thread, the requests of
+ *  one conversation. Two lanes move side by side (hubio-agent, serve_many). */
+const lane = (t: Task) => (t.parent !== undefined ? `t${t.follows ?? t.id}` : `c${t.conversation ?? ''}`);
+
 /**
- * Une demande en file d'attente : un agent mène ses tâches une à la fois,
- * dans l'ordre. Tant qu'une tâche plus ancienne du même agent est en cours,
- * celle-ci n'a pas commencé. Une tâche qui attend quelqu'un (accord, réponse
- * à une question, budget) ne retient pas la file : l'agent passe à la suivante.
+ * Une demande en file d'attente : un agent mène les demandes d'une même
+ * conversation (ou d'un même thread) une à la fois, dans l'ordre. Tant qu'une
+ * plus ancienne est en cours, celle-ci n'a pas commencé. Une tâche qui attend
+ * quelqu'un (accord, réponse à une question, budget) ne retient pas la file.
  */
 export function enFile(tasks: Task[], t: Task): boolean {
 	return (
 		t.state === 'running' &&
-		tasks.some((o) => o.id < t.id && o.agent === t.agent && o.state === 'running')
+		tasks.some((o) => o.id < t.id && o.agent === t.agent && o.state === 'running' && lane(o) === lane(t))
 	);
+}
+
+/** The text of a reply still being written, without the tag it is in the
+ *  middle of: a chip appears whole or not at all. */
+export function settled(text: string): string {
+	const cut = text.search(/<(Hub|App|Thread|Agent|File|Item)\b(?:[^>]*$|[^>]*[^/]>(?:(?!<\/\1>)[\s\S])*$)/);
+	if (cut >= 0) return text.slice(0, cut);
+	// Maybe a tag: "<", "<Th"…
+	return text.replace(/<\/?[A-Za-z]{0,6}$/, '');
 }
 
 function lastReply(feed?: Thread): string {
@@ -73,6 +86,8 @@ class Session {
 	feeds: Record<number, Thread> = $state({});
 	/** La conversation dépliée au-dessus de la barre d'intention (hors de l'accueil). */
 	isOpen = $state(false);
+	/** The replies being written right now, by task (`wait_changes`). */
+	texts: Record<number, string> = $state({});
 	error = $state('');
 	/** Jusqu'à quelle tâche chaque conversation a été effacée (« /clear ») :
 	 *  clé vide pour Hubio Omniscient (hors hub), sinon l'identifiant du hub.
@@ -208,7 +223,8 @@ class Session {
 			.filter((t) => !(t.silent && !liveList(t)))
 			.map((t) => ({
 				task: t,
-				reply: lastReply(this.feeds[t.id]),
+				reply: this.#text(t),
+				writing: !!this.texts[t.id],
 				working: liveList(t),
 				activity: liveList(t) ? activity(this.feeds[t.id]) : undefined,
 				steps: steps(this.feeds[t.id], this.name, liveList(t)),
@@ -221,6 +237,14 @@ class Session {
 				wake: t.wake ? this.tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
 			}))
 	);
+
+	/** What a task says: the text it is writing, else its last message. */
+	#text(t: Task): string {
+		// Even once the task is done: the list says so before its messages are
+		// read, and `#follow` drops the text only after both.
+		const writing = settled(this.texts[t.id] ?? '');
+		return writing || lastReply(this.feeds[t.id]);
+	}
 
 	/** Les réglages des modèles (où Hubio réfléchit), relus avec l'état de la machine. */
 	settings: Settings | null = $state(null);
@@ -273,7 +297,8 @@ class Session {
 			.sort((a, b) => a.id - b.id)
 			.map((t) => ({
 				task: t,
-				reply: lastReply(this.feeds[t.id]),
+				reply: this.#text(t),
+				writing: !!this.texts[t.id],
 				working: liveList(t),
 				activity: liveList(t) ? activity(this.feeds[t.id]) : undefined,
 				steps: steps(this.feeds[t.id], this.name, liveList(t)),
@@ -402,19 +427,56 @@ class Session {
 		}
 	};
 
+	#watching = false;
+	/**
+	 * Follows the core: it answers as soon as something changes, so a reply
+	 * shows while it is written, and an approval the moment it is asked.
+	 * Without it (another core, a preview), the slow polling remains.
+	 */
+	async #follow() {
+		const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+		let seq = -1;
+		let live = 0;
+		while (this.#watching) {
+			const asked = Date.now();
+			try {
+				const now = await core.waitChanges(Math.max(seq, 0), live, 20_000);
+				if (now.seq !== seq) {
+					seq = now.seq;
+					await this.refresh();
+				}
+				live = now.live;
+				// After the refresh: the text being written gives way to the
+				// whole message, never to nothing.
+				if (this.#change('texts', now.texts)) this.texts = now.texts;
+				this.#followed_at = Date.now();
+			} catch {
+				await wait(1500);
+			}
+			// Text that pours in, or a core that never waits: 20 times a second.
+			await wait(Math.max(0, 50 - (Date.now() - asked)));
+		}
+	}
+	/** The last answer of `wait_changes`. */
+	#followed_at = 0;
+
 	/** Démarre le sondage (appelé une fois, par le layout). Rend de quoi l'arrêter. */
 	watch(): () => void {
 		this.#readSystem();
 		this.refresh();
+		this.#watching = true;
+		this.#follow();
 		const clock = setInterval(() => {
 			const n = new Date();
 			if (n.getMinutes() !== this.now.getMinutes()) this.now = n;
 		}, 1000);
 		const polling = setInterval(() => {
-			if (!this.#reading) this.refresh();
+			// `#follow` does it; this is for when it can't.
+			if (!this.#reading && Date.now() - this.#followed_at > 25_000) this.refresh();
 		}, 1500);
 		const system = setInterval(() => this.#readSystem(), 15000);
 		return () => {
+			this.#watching = false;
 			clearInterval(clock);
 			clearInterval(polling);
 			clearInterval(system);

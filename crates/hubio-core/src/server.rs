@@ -225,7 +225,7 @@ fn handle_connection(
                     Step::RunModel(ticket) => {
                         // L'appel de modèle aussi : il peut durer.
                         drop(guard);
-                        let result = ticket.run();
+                        let result = ticket.run(&|| changed.notify_all());
                         guard = lock(core);
                         guard.finish_model(ticket, result)
                     }

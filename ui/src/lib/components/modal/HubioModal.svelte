@@ -602,7 +602,11 @@
 		previousMode = mode;
 		previousConv = conv;
 		const watch = newItem || !untrack(() => far);
-		setTimeout(() => (watch ? atBottom() : measure()), 0);
+		const settle = () => (watch ? atBottom() : measure());
+		setTimeout(settle, 0);
+		// Formulas and chips take their real height a little later; not if the
+		// user has scrolled up meanwhile.
+		setTimeout(() => !untrack(() => far) && settle(), 150);
 	});
 
 	// ---- Threads -------------------------------------------------------------

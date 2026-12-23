@@ -28,10 +28,24 @@ impl CoreClient {
         })
     }
 
+    /// Another connection to the same socket.
+    pub fn another(&self) -> anyhow::Result<Self> {
+        let peer = self.writer.peer_addr()?;
+        let path = peer
+            .as_pathname()
+            .ok_or_else(|| anyhow::anyhow!("the core's socket has no path"))?;
+        Self::connect(path)
+    }
+
     pub fn call(&mut self, request: &Request) -> anyhow::Result<Response> {
         let mut line = serde_json::to_vec(request)?;
         line.push(b'\n');
-        self.writer.write_all(&line)?;
+        if self.writer.write_all(&line).is_err() {
+            // The core was restarted: nothing of this request reached it, so
+            // it can go again, on a new connection.
+            *self = self.another()?;
+            self.writer.write_all(&line)?;
+        }
         let mut answer = String::new();
         anyhow::ensure!(
             self.reader.read_line(&mut answer)? > 0,

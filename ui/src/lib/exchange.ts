@@ -7,6 +7,8 @@ export interface Exchange {
 	task: Task;
 	/** Le dernier message de Hubio ; vide tant qu'il n'a rien dit. */
 	reply: string;
+	/** That message is being written right now. */
+	writing?: boolean;
 	/** Hubio travaille encore sur cette demande. */
 	working: boolean;
 	/** Ce qu'il fait en ce moment (#lib/activity.js), tant qu'il travaille. */

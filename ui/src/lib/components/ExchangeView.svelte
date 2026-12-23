@@ -14,6 +14,11 @@
 	// réveillé, sa liste de tâches, sa réponse, ses questions, les accords
 	// qu'il attend, ce qu'il fait en ce moment, les threads qu'il a lancés.
 	// Le même rendu à l'accueil, dans un hub et dans la conversation dépliée.
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import CopyIcon from '@lucide/svelte/icons/copy';
+	import { copyText } from '#lib/clipboard.js';
+	import { stripTags } from '#lib/objects.js';
+	import { ink } from '#lib/palette.js';
 	import { core, type PendingRequest, type Resolution } from '#lib';
 	import type { Exchange } from '#lib/exchange.js';
 	import { session } from '#lib/session.svelte.js';
@@ -62,6 +67,13 @@
 	const notes = $derived(
 		ex.steps.filter((s) => s.tool === 'memory_save' && s.status === 'done' && s.detail && s.memory !== 'known')
 	);
+
+	let copied = $state(false);
+	function copyReply() {
+		if (!copyText(stripTags(ex.reply))) return;
+		copied = true;
+		setTimeout(() => (copied = false), 1600);
+	}
 
 	const entering = untrack(() => ex.working && !shownOnce.has(ex.task.id));
 	untrack(() => shownOnce.add(ex.task.id));
@@ -129,12 +141,17 @@
 			{#each mine as a (a.request)}
 				<ApprovalRow request={a} {agentName} inHub={!!ex.task.hub} onresolve={reply} onopen={onthread} />
 			{/each}
-		{:else if ex.working && !ex.task.questions?.some((q) => q.choice === undefined)}
+		{:else if ex.working && !ex.writing && !ex.task.questions?.some((q) => q.choice === undefined)}
 			<Activity label={ex.activity ?? `${agent} is working`} since={ex.since} />
 		{:else if ex.task.state === 'cancelled'}
 			<p class="note">Stopped.</p>
 		{:else if ex.task.state === 'failed'}
 			<p class="note failure">{agent} couldn't reply.{#if ex.error}&nbsp;{ex.error}{/if}</p>
+		{/if}
+		{#if ex.reply && !ex.working}
+			<button class="copy" onclick={copyReply} title="Copy the reply">
+				{#if copied}<CheckIcon class="size-3.5" color={ink.muted} data-n="{ex.task.id}-check" /> Copied{:else}<CopyIcon class="size-3.5" color={ink.muted} data-n="{ex.task.id}-copy" /> Copy{/if}
+			</button>
 		{/if}
 		{#if ex.threads.length > 0}
 			<!-- Les threads lancés, notés sous la réponse. -->
@@ -201,6 +218,31 @@
 	}
 	.failure {
 		color: var(--hb-danger);
+	}
+	.copy {
+		align-self: flex-start;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
+		margin-left: -0.5rem;
+		padding: 0.125rem 0.5rem;
+		border: 0;
+		border-radius: var(--hb-radius-sm);
+		background: none;
+		font: inherit;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+		cursor: pointer;
+		opacity: 0;
+		transition: opacity var(--hb-motion-1) var(--hb-ease-out);
+	}
+	.exchange:hover .copy,
+	.exchange:last-child .copy {
+		opacity: 1;
+	}
+	.copy:hover {
+		background: var(--hb-surface);
+		color: var(--hb-text-2);
 	}
 	.remove {
 		margin-left: 0.375rem;

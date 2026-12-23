@@ -150,6 +150,21 @@
 		line-height: 1.6;
 		color: var(--hb-text);
 	}
+	/* Tailwind's reset takes the margins away: paragraphs breathe again. */
+	.reply-md :global(p),
+	.reply-md :global(ul),
+	.reply-md :global(ol) {
+		margin-bottom: 0.75em;
+	}
+	.reply-md :global(li ul),
+	.reply-md :global(li ol),
+	.reply-md :global(li p),
+	.reply-md :global(blockquote p:last-child) {
+		margin-bottom: 0;
+	}
+	.reply-md {
+		margin-bottom: -0.75em;
+	}
 	/* Links in the DA's link colour (--hb-accent), as in an open doc
 	   (Docs: .markdown .lien): the shadcn theme drew them near-white. */
 	.reply-md :global(a[href]:not(.hb-object)) {

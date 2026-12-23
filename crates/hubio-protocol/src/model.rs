@@ -780,12 +780,21 @@ pub enum ModeldRequest {
     /// Estimation des tokens d'entrée.
     Count(ChatRequest),
     Chat(ChatRequest),
+    /// The same call, its text sent as it is written: any number of
+    /// `{"delta": "…"}` lines ([`Delta`]), then the usual response line.
+    ChatStream(ChatRequest),
     /// Le fournisseur dans le nuage choisi par l'utilisateur.
     GetCloud,
     /// Le changer (clé comprise) ; rend le nouveau [`CloudStatus`].
     SetCloud(CloudUpdate),
     /// Un tout petit appel au modèle dans le nuage, pour vérifier la clé.
     TestCloud,
+}
+
+/// A piece of a reply being written (`chat_stream`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Delta {
+    pub delta: String,
 }
 
 /// Pourquoi modeld ne répond pas, en clair : sans socket, il n'est pas
@@ -823,15 +832,30 @@ impl ModeldClient {
     }
 
     pub fn call(&mut self, request: &ModeldRequest) -> anyhow::Result<Response> {
+        self.call_streaming(request, &mut |_| {})
+    }
+
+    /// Like [`Self::call`]; `on_delta` gets each piece of text that comes
+    /// before the response.
+    pub fn call_streaming(
+        &mut self,
+        request: &ModeldRequest,
+        on_delta: &mut dyn FnMut(&str),
+    ) -> anyhow::Result<Response> {
         let mut line = serde_json::to_vec(request)?;
         line.push(b'\n');
         self.writer.write_all(&line)?;
-        let mut answer = String::new();
-        anyhow::ensure!(
-            self.reader.read_line(&mut answer)? > 0,
-            "hubio-modeld closed the connection"
-        );
-        Ok(serde_json::from_str(&answer)?)
+        loop {
+            let mut answer = String::new();
+            anyhow::ensure!(
+                self.reader.read_line(&mut answer)? > 0,
+                "hubio-modeld closed the connection"
+            );
+            match serde_json::from_str::<Delta>(&answer) {
+                Ok(piece) => on_delta(&piece.delta),
+                Err(_) => return Ok(serde_json::from_str(&answer)?),
+            }
+        }
     }
 
     /// Une requête de réglage (`get_cloud`, `set_cloud`, `test_cloud`) :
@@ -859,12 +883,21 @@ impl ModeldClient {
     /// Un appel de modèle. Toute panne devient une [`ModelError`] : partie
     /// ou non chez le fournisseur, c'est modeld qui le dit.
     pub fn chat(socket: impl AsRef<Path>, request: &ChatRequest) -> Result<ChatReply, ModelError> {
+        Self::chat_streaming(socket, request, &mut |_| {})
+    }
+
+    /// Like [`Self::chat`]; `on_delta` gets the text as the model writes it.
+    pub fn chat_streaming(
+        socket: impl AsRef<Path>,
+        request: &ChatRequest,
+        on_delta: &mut dyn FnMut(&str),
+    ) -> Result<ChatReply, ModelError> {
         let timeout = Duration::from_millis(u64::from(request.timeout_ms) + 5_000);
         let socket = socket.as_ref();
         let mut client = Self::connect(socket, timeout)
             .map_err(|e| ModelError::before_send(unreachable(socket, &e)))?;
         let response = client
-            .call(&ModeldRequest::Chat(request.clone()))
+            .call_streaming(&ModeldRequest::ChatStream(request.clone()), on_delta)
             .map_err(|e| ModelError {
                 retryable: true,
                 detail: format!("exchange with hubio-modeld interrupted: {e}"),

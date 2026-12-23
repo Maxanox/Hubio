@@ -60,6 +60,7 @@ pub const UI_METHODS: &[&str] = &[
     "mark_thread_seen",
     "task_events",
     "task_stream",
+    "wait_changes",
     "relabel_task",
     "undo_task",
     "list_changes",
@@ -139,6 +140,27 @@ pub const UI_METHODS: &[&str] = &[
     "revoke_in_hub",
 ];
 
+/// The methods that can take long: the core waits for something, or asks a
+/// model, a registry or a site. Each gets a connection of its own, so that
+/// nothing else waits behind it.
+const SLOW_METHODS: &[&str] = &[
+    "wait_changes",
+    "test_cloud",
+    "store_refresh",
+    "store_install",
+    "install_component",
+];
+
+/// How a request that needs the core is answered, away from the engine's
+/// thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    /// One after the other, in order.
+    Queue,
+    /// On its own.
+    Alone,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeResponse {
     pub status: u16,
@@ -159,6 +181,11 @@ impl BridgeResponse {
         Self::json(status, &Response::err(msg))
     }
 
+    /// The shell itself failed (500).
+    pub fn failed(msg: impl std::fmt::Display) -> Self {
+        Self::error(500, msg)
+    }
+
     /// Une requête refusée (403).
     pub fn forbidden(msg: impl std::fmt::Display) -> Self {
         Self::error(403, msg)
@@ -177,6 +204,14 @@ impl CoreLink {
         match self {
             CoreLink::Socket(client) => client.call(&request),
             CoreLink::InProcess(core) => Ok(core.handle(request)),
+        }
+    }
+
+    /// Another connection to the same core, if it is behind a socket.
+    fn another(&self) -> Option<Self> {
+        match self {
+            CoreLink::Socket(client) => client.another().ok().map(Self::Socket),
+            CoreLink::InProcess(_) => None,
         }
     }
 }
@@ -536,6 +571,24 @@ impl Bridge {
 
     pub fn is_hubio_url(url: &str) -> bool {
         url.starts_with("hubio://")
+    }
+
+    /// Whether `url` needs the core, and how to ask it without holding up
+    /// the engine. `None`: [`Self::handle`] answers at once.
+    pub fn lane(&self, url: &str) -> Option<Lane> {
+        if self.is_web() {
+            return None;
+        }
+        let rest = url.strip_prefix("hubio://")?;
+        if let Some(call) = rest.strip_prefix("core/") {
+            let method = call.split(['?', '#']).next().unwrap_or_default();
+            return Some(if SLOW_METHODS.contains(&method) {
+                Lane::Alone
+            } else {
+                Lane::Queue
+            });
+        }
+        rest.starts_with("api/").then_some(Lane::Queue)
     }
 
     pub fn handle(&self, url: &str) -> BridgeResponse {
@@ -1157,11 +1210,27 @@ impl Bridge {
             Ok(r) => r,
             Err(e) => return BridgeResponse::error(400, format!("invalid request: {e}")),
         };
+        let own;
+        let core = if SLOW_METHODS.contains(&method) {
+            let another = core.lock().expect("verrou du lien").another();
+            match another {
+                Some(link) => {
+                    own = Mutex::new(link);
+                    &own
+                }
+                None => core.as_ref(),
+            }
+        } else {
+            core.as_ref()
+        };
         // Les réglages portent les raccourcis (Settings › Shortcuts) : le
         // shell les applique dès que l'accueil les lit ou les change, et les
         // passe au compositeur pour les fenêtres des apps Linux.
         if matches!(method, "get_settings" | "set_settings") {
-            return match core.lock().expect("verrou du lien").call(request) {
+            // The link is free again before the views are touched: the
+            // engine's thread takes the two in the other order.
+            let result = core.lock().expect("verrou du lien").call(request);
+            return match result {
                 Ok(mut r) => {
                     // La taille de l'interface (Settings › Interface) : le
                     // shell l'applique, et dit l'échelle automatique.

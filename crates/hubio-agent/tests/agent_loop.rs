@@ -152,13 +152,13 @@ fn run(
     max_effects: Option<usize>,
 ) -> Option<Outcome> {
     let mut sleep = |_ms: u64| {};
-    let mut pilot = Pilot {
-        port: Mem { core, approvals },
-        component: Some(AGENT.parse().unwrap()),
-        wait_ms: 0,
-        sleep: &mut sleep,
+    let mut pilot = Pilot::new(
+        Mem { core, approvals },
+        Some(AGENT.parse().unwrap()),
+        0,
+        &mut sleep,
         max_effects,
-    };
+    );
     let tools = pilot.tools(task).unwrap();
     let config = LoopConfig::new(task, "Range mes PDF", "Tu ranges des fichiers.", tools);
     pilot.run_task(config).unwrap()

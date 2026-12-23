@@ -114,28 +114,31 @@ fn declarative(
         "hubio-agent-run : {component} → agent déclaratif ({})",
         entry.display()
     );
-    let mut sleep = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
-    let mut pilot = hubio_agent::pilot::Pilot {
-        port: connect()?,
-        component: Some(component.clone()),
-        wait_ms: 30_000,
-        sleep: &mut sleep,
-        max_effects: None,
-    };
-    let (mut manifest, mut instructions) = (manifest, instructions);
-    pilot.serve(|task, goal, tools| {
-        // Relu à chaque tâche : une modification vaut pour la suivante. Si
-        // l'agent est illisible (en cours d'écriture, supprimé), on garde
-        // la dernière version lue.
-        match hubio_agent::declarative::load(components, component) {
-            Ok((m, i)) => (manifest, instructions) = (m, i),
-            Err(e) => eprintln!(
-                "hubio-agent-run : {component} relu sans succès ({e}), version précédente gardée"
-            ),
-        }
-        hubio_agent::declarative::loop_config(&manifest, &instructions, task, goal, tools)
-    })
+    let kept = std::sync::Mutex::new((manifest, instructions));
+    hubio_agent::pilot::serve_many(
+        connect,
+        Some(component.clone()),
+        30_000,
+        TASKS_AT_ONCE,
+        |task, goal, tools| {
+            let mut kept = kept.lock().unwrap_or_else(|e| e.into_inner());
+            // Relu à chaque tâche : une modification vaut pour la suivante. Si
+            // l'agent est illisible (en cours d'écriture, supprimé), on garde
+            // la dernière version lue.
+            match hubio_agent::declarative::load(components, component) {
+                Ok(fresh) => *kept = fresh,
+                Err(e) => eprintln!(
+                    "hubio-agent-run : {component} relu sans succès ({e}), version précédente gardée"
+                ),
+            }
+            hubio_agent::declarative::loop_config(&kept.0, &kept.1, task, goal, tools)
+        },
+    )
 }
+
+/// The most tasks one agent moves at the same time. How many threads Hubio
+/// starts is up to the user (Settings › Limits, 8 by default).
+const TASKS_AT_ONCE: usize = 16;
 
 /// Un processus par agent, tenu à jour (voir l'en-tête). Développement
 /// seulement : sous `--identity declared`, le cœur croit le composant que

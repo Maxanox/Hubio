@@ -462,13 +462,13 @@ pub fn run(
     std::thread::spawn(move || {
         let outcome = (|| -> anyhow::Result<()> {
             let mut sleep = |ms: u64| std::thread::sleep(Duration::from_millis(ms));
-            let mut pilot = hubio_agent::pilot::Pilot {
-                port: CoreClient::connect(&agent_socket)?,
-                component: Some(agent),
-                wait_ms: 500,
-                sleep: &mut sleep,
-                max_effects: None,
-            };
+            let mut pilot = hubio_agent::pilot::Pilot::new(
+                CoreClient::connect(&agent_socket)?,
+                Some(agent),
+                500,
+                &mut sleep,
+                None,
+            );
             let tools = pilot.tools(task)?;
             let config =
                 hubio_agent::declarative::loop_config(&manifest, &instructions, task, &goal, tools);

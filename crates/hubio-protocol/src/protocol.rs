@@ -379,6 +379,18 @@ pub enum Request {
         #[serde(default = "default_limit")]
         limit: usize,
     },
+    /// Waits (up to `timeout_ms`) for anything new: a journal event past
+    /// `after`, or more text in a reply being written (`live`, the count of
+    /// the last answer). Gives `{seq, live, texts: {task: text}}`: the text
+    /// so far of each reply being written.
+    WaitChanges {
+        #[serde(default)]
+        after: Seq,
+        #[serde(default)]
+        live: u64,
+        #[serde(default)]
+        timeout_ms: u32,
+    },
     /// Le fil d'une tâche, pour l'interface : le journal traduit en
     /// événements typés (crate `hubio-agent-events`, inspirée d'AG-UI). Rend
     /// `{"events": [...], "last": seq}` ; repasser `last` en `after` pour
@@ -1116,6 +1128,7 @@ impl Request {
             Request::WaitEvents { .. } => "wait_events",
             Request::TaskEvents { .. } => "task_events",
             Request::TaskStream { .. } => "task_stream",
+            Request::WaitChanges { .. } => "wait_changes",
             Request::RelabelTask { .. } => "relabel_task",
             Request::UndoTask { .. } => "undo_task",
             Request::ListChanges { .. } => "list_changes",
@@ -1235,6 +1248,7 @@ impl Request {
             | Request::AnswerQuestion { .. }
             | Request::TaskEvents { .. }
             | Request::TaskStream { .. }
+            | Request::WaitChanges { .. }
             | Request::RelabelTask { .. }
             | Request::UndoTask { .. }
             | Request::ListChanges { .. }
