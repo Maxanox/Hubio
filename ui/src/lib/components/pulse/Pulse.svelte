@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { agenda } from '#lib/agenda.svelte.js';
 	// Pulse : le centre vivant de la barre du haut (docs/pulse.md).
 	//
 	// Au repos, la recherche. Quand quelque chose se passe, la même pastille
@@ -363,8 +364,8 @@
 			byHover = false;
 			clearTimeout(exit);
 		}
-		const key = `${a.do}:${'request' in a ? a.request : 'task' in a ? a.task : ''}:${entry?.seq ?? entry?.key ?? ''}`;
-		const unique = a.do === 'resolve' || a.do === 'undo_task' || a.do === 'home_undo' || a.do === 'local';
+		const key = `${a.do}:${'request' in a ? a.request : 'task' in a ? a.task : 'item' in a ? a.item : ''}:${entry?.seq ?? entry?.key ?? ''}`;
+		const unique = a.do === 'resolve' || a.do === 'undo_task' || a.do === 'home_undo' || a.do === 'local' || a.do === 'agenda';
 		if (unique) {
 			if (running.has(key)) return;
 			running.add(key);
@@ -416,6 +417,16 @@
 						show(`Could not undo: ${message(e)}`, false, inList, entry, true);
 					}
 					return;
+				}
+				case 'agenda': {
+					try {
+						await agenda.mark(a.item, a.mark, a.minutes);
+						if (a.mark === 'done') show('Done', true, inList, entry);
+						else if (a.mark === 'snooze') show(`Back in ${a.minutes} minutes`, true, inList, entry);
+					} catch (e) {
+						show(`Could not change it: ${message(e)}`, false, inList, entry, true);
+					}
+					return await pulse.read();
 				}
 				case 'control':
 					await core.pulseControl(a.app, a.control).catch(() => {});

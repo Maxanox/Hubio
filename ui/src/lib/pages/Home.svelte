@@ -40,6 +40,10 @@
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
+	import AgendaBlock from '#lib/components/agenda/AgendaBlock.svelte';
+	import GetStarted from '#lib/components/home/GetStarted.svelte';
+	import { agenda } from '#lib/agenda.svelte.js';
+	import { atOf, hour, sections } from '#lib/agenda.js';
 	import Toggle from '#lib/components/home/Toggle.svelte';
 	import Widget from '#lib/components/widget/Widget.svelte';
 	import { inBricks } from '#lib/components/widget/widget.js';
@@ -58,6 +62,7 @@
 	let hubs: HubSummary[] = $state(memo.hubs);
 	let windows: WindowInfo[] = $state(memo.windows);
 	let games: Game[] = $state(memo.steam?.games ?? []);
+	let loaded = $state(false);
 	let openThreadId: number | null = $state(null);
 	let error = $state('');
 	let launch = $state(false);
@@ -71,6 +76,7 @@
 	// colonnes de gauche, la carte des threads tenant les 3 de droite).
 	const KINDS: Record<string, { name: string; what: string; sizes: HomeBlockSize[] }> = {
 		today: { name: 'Today', what: 'What waits for you, what moves forward', sizes: ['M', 'L'] },
+		agenda: { name: 'Agenda', what: 'What is planned and what is to do', sizes: ['S', 'M', 'L'] },
 		pickup: { name: 'Pick up', what: 'The hubs and apps you opened last', sizes: ['S', 'M'] },
 		recent: { name: 'Recent apps and tools', what: 'Icons, one click away', sizes: ['S', 'M'] },
 		game: { name: 'Game in progress', what: 'The game you played last, with Play', sizes: ['S', 'M'] },
@@ -79,11 +85,12 @@
 	};
 	const DEFAULT: HomeBlock[] = [
 		{ kind: 'today', size: 'L' },
+		{ kind: 'agenda', size: 'S' },
 		{ kind: 'pickup', size: 'S' },
 		{ kind: 'recent', size: 'S' },
-		{ kind: 'game', size: 'S' },
 		{ kind: 'hubs', size: 'S' },
-		{ kind: 'continue', size: 'S' }
+		{ kind: 'continue', size: 'S' },
+		{ kind: 'game', size: 'S' }
 	];
 	/** L'arrangement enregistré (null : celui par défaut). */
 	let saved: HomeBlock[] | null = $state(null);
@@ -104,7 +111,22 @@
 		...Object.fromEntries(widgets.map((w) => [w.kind, { name: w.name, what: w.app ? w.label : `Made by Hubio: ${w.request ?? w.name}`, sizes: ['S', 'M', 'L'] as HomeBlockSize[] }]))
 	});
 	const widgetOf = (kind: string) => widgets.find((w) => w.kind === kind);
-	const blocks = $derived((saved ?? DEFAULT).filter((b) => objectKinds[b.kind]));
+	/** A block with nothing to say yet: left out of a Home nobody arranged. */
+	const silent = (kind: string) =>
+		kind === 'pickup'
+			? continueList.length === 0
+			: kind === 'recent'
+				? icons.length === 0
+				: kind === 'continue'
+					? !last
+					: kind === 'game'
+						? !lastGame
+						: kind === 'hubs' && hubs.length === 0;
+	const blocks = $derived(
+		(saved ?? DEFAULT).filter((b) => objectKinds[b.kind] && (saved || edition || !silent(b.kind)))
+	);
+	/** A Home that has just started: a few things to try, until it lives. */
+	const fresh = $derived.by(() => loaded && !edition && threads.length + hubs.length + continueList.length < 3);
 	const missing = $derived(Object.keys(objectKinds).filter((k) => !blocks.some((b) => b.kind === k)));
 
 	async function save(list: HomeBlock[] | null) {
@@ -194,6 +216,10 @@
 	const waitingTasks = $derived(threads.filter((t) => t.state === 'suspended' && t.suspended !== 'paused'));
 	const progressing = $derived(threads.filter((t) => t.state === 'running').slice(0, 4));
 	const finished = $derived(threads.filter((t) => t.state === 'done').length);
+	const due = $derived(sections(agenda.items, now).filter((s) => s.id === 'late' || s.id === 'today'));
+	const todayCount = $derived(due.reduce((sum, s) => sum + s.items.length, 0));
+	/** The next thing with an hour, today. */
+	const next = $derived(due.find((s) => s.id === 'today')?.items.find((i) => !i.all_day && i.at_ms! > now.getTime()));
 	const title = $derived(
 		waitingTasks.length === 1
 			? 'One thread is waiting for you.'
@@ -201,7 +227,9 @@
 				? `${waitingTasks.length} threads are waiting for you.`
 				: progressing.length > 0
 					? 'Your agents are on it.'
-					: 'All quiet.'
+					: next
+						? `${next.title}, at ${hour(atOf(next)!)}.`
+						: 'All quiet.'
 	);
 	const subtitle = $derived(
 		waitingTasks.length > 0
@@ -210,7 +238,9 @@
 				: 'Nothing else is running.'
 			: progressing.length > 0
 				? `${progressing.length} ${progressing.length === 1 ? 'thread' : 'threads'} working.`
-				: 'Ask Hubio for something to get started.'
+				: todayCount > 0
+					? `${todayCount} ${todayCount === 1 ? 'thing' : 'things'} for today.`
+					: 'Nothing waits for you.'
 	);
 	function headway(t: Task): [number, number] | null {
 		const items = t.todo;
@@ -317,6 +347,7 @@
 		// Hubio a pu arranger le Home ou réécrire le brief entre-temps.
 		if (l && !edition && change('home', l)) receive(l);
 		if (change('recent', r)) recentUses = r;
+		loaded = true;
 		if (change('hubs', h)) hubs = memo.hubs = h;
 		if (change('windows', w.windows)) windows = memo.windows = w.windows;
 	}
@@ -331,6 +362,7 @@
 	}
 	$effect(() => {
 		if (!active) return;
+		const unfollow = agenda.follow();
 		poll();
 		pollGames();
 		const a = setInterval(poll, 3000);
@@ -338,6 +370,7 @@
 		return () => {
 			clearInterval(a);
 			clearInterval(b);
+			unfollow();
 		};
 	});
 
@@ -415,6 +448,14 @@
 				</span>
 			</footer>
 		{/if}
+{/snippet}
+
+{#snippet agendaBlock(size: HomeBlockSize)}
+			<header class="header">
+				<h2 class="etiquette">Agenda</h2>
+				<a class="all" href={resolve('/agenda')}>All <ChevronRightIcon class="size-3.5" color={ink.faint} data-n={n()} /></a>
+			</header>
+			<AgendaBlock rows={size === 'L' ? 8 : 4} wide={size !== 'S'} />
 {/snippet}
 
 {#snippet pickup()}
@@ -644,6 +685,7 @@
 								}}
 							/>
 						{:else if b.kind === 'today'}{@render today()}
+						{:else if b.kind === 'agenda'}{@render agendaBlock(b.size)}
 						{:else if b.kind === 'pickup'}{@render pickup()}
 						{:else if b.kind === 'recent'}{@render recent()}
 						{:else if b.kind === 'game'}{@render game()}
@@ -675,6 +717,7 @@
 					{/if}
 				</section>
 			{/each}
+			{#if fresh}<GetStarted />{/if}
 		</div>
 
 		<div class="threads">

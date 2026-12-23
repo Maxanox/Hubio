@@ -21,6 +21,7 @@ import Hubs from './Hubs.svelte';
 import Apps from './Apps.svelte';
 import Games from './Games.svelte';
 import Store from './Store.svelte';
+import Agenda from './Agenda.svelte';
 
 export interface BasePage {
 	/** L'identifiant de la route (`page.route.id`). */
@@ -32,6 +33,7 @@ export interface BasePage {
 
 export const BASE_PAGES: BasePage[] = [
 	{ route: '/', section: 'home', component: Home },
+	{ route: '/agenda', section: 'agenda', component: Agenda },
 	{ route: '/hubs', section: 'hubs', component: Hubs },
 	{ route: '/apps', section: 'apps', component: Apps },
 	{ route: '/games', section: 'games', component: Games },

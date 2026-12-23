@@ -2,6 +2,7 @@
 // and its tools (pages outside the places).
 
 import HouseIcon from '@lucide/svelte/icons/house';
+import CalendarDaysIcon from '@lucide/svelte/icons/calendar-days';
 import LayersIcon from '@lucide/svelte/icons/layers';
 import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
 import Gamepad2Icon from '@lucide/svelte/icons/gamepad-2';
@@ -13,13 +14,14 @@ import SettingsIcon from '@lucide/svelte/icons/settings';
 export interface Place {
 	/** The base page's section (#lib/pages/base.ts). */
 	id: string;
-	route: '/' | '/hubs' | '/apps' | '/games' | '/store';
+	route: '/' | '/agenda' | '/hubs' | '/apps' | '/games' | '/store';
 	label: string;
 	icon: typeof HouseIcon;
 }
 
 export const PLACES: Place[] = [
 	{ id: 'home', route: '/', label: 'Home', icon: HouseIcon },
+	{ id: 'agenda', route: '/agenda', label: 'Agenda', icon: CalendarDaysIcon },
 	{ id: 'hubs', route: '/hubs', label: 'Hubs', icon: LayersIcon },
 	{ id: 'apps', route: '/apps', label: 'Apps', icon: LayoutGridIcon },
 	{ id: 'games', route: '/games', label: 'Games', icon: Gamepad2Icon },

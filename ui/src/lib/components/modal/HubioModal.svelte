@@ -42,6 +42,8 @@
 	import CornerDownLeftIcon from '@lucide/svelte/icons/corner-down-left';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import ClipboardIcon from '@lucide/svelte/icons/clipboard';
+	import BellIcon from '@lucide/svelte/icons/bell';
+	import { agenda } from '#lib/agenda.svelte.js';
 	import EqualIcon from '@lucide/svelte/icons/equal';
 	import { copyText } from '#lib/clipboard.js';
 	import type { Clip } from '#lib/shell.js';
@@ -431,6 +433,8 @@
 				return send(query);
 			case 'answer':
 				return void copyText(r.copy ?? r.title).then((ok) => ok && ((copied = r.key), setTimeout(() => (copied = ''), 1600)));
+			case 'agenda':
+				return void agenda.add(r.agenda!).then(() => session.closeModal(), (e) => (session.error = (e as Error).message));
 			case 'clip':
 				return void pasteClip(Number(r.key.slice(5)));
 			case 'conversation':
@@ -879,6 +883,8 @@
 									<span class="swatch" style:background={r.swatch}></span>
 								{:else if r.kind === 'answer'}
 									<EqualIcon class="size-4" color={ink.accent} data-n={n()} />
+								{:else if r.kind === 'agenda'}
+									<BellIcon class="size-4" color={ink.accent} data-n={n()} />
 								{:else if r.kind === 'clip'}
 									<ClipboardIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.kind === 'hub'}

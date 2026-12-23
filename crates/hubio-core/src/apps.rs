@@ -91,6 +91,11 @@ pub fn describe_capability(c: &Capability) -> String {
         ("pulse", "show") => {
             "show what it is doing live in Pulse, the centre of the top bar (a timer, music, a download)".into()
         }
+        ("agenda", "read") => "read your agenda".into(),
+        ("agenda", "write") if c.scope() == "routine" => {
+            "change what Hubio does by itself on a schedule".into()
+        }
+        ("agenda", "write") => "change your agenda".into(),
         ("web", "browse") => format!(
             "open the pages of {} and its subdomains; these pages load images, scripts, videos and frames from any https site",
             c.scope()

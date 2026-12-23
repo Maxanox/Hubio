@@ -322,6 +322,9 @@ pub struct Task {
     /// L'interface ne la montre pas comme un thread.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub purpose: Option<String>,
+    /// A routine of the agenda sent this request: its title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routine: Option<String>,
 }
 
 /// Qui a écrit dans un thread.
@@ -512,6 +515,7 @@ pub struct Core {
     /// L'arrangement de la page Home, et `<state>/home.json`.
     pub(crate) home: crate::home::HomeLayout,
     pub(crate) home_path: Option<std::path::PathBuf>,
+    pub(crate) agenda: crate::agenda::Agenda,
     /// Ce que Hubio sait de l'utilisateur (`memory.rs`, `<state>/memory.db`).
     pub(crate) memory: crate::memory::Memory,
     /// Les aperçus donnés par les apps (`app_preview.rs`), et leur fichier.
@@ -607,6 +611,7 @@ impl Core {
             recent_path: None,
             home: Default::default(),
             home_path: None,
+            agenda: Default::default(),
             memory: Default::default(),
             app_previews: Default::default(),
             app_contexts: Default::default(),
@@ -636,6 +641,7 @@ impl Core {
         self.load_recent(dir.as_ref());
         self.load_web_pages(dir.as_ref());
         self.load_home(dir.as_ref());
+        self.load_agenda(dir.as_ref());
         self.load_appdata(dir.as_ref());
         self.load_app_previews(dir.as_ref());
         self.load_user_widgets(dir.as_ref());
@@ -1150,6 +1156,9 @@ impl Core {
                     .map(|t| one_line(t, TITLE_CHARS))
                     .filter(|t| !t.is_empty())
                     .unwrap_or_else(|| short_title(&description));
+                let routine = body
+                    .get("routine")
+                    .and_then(|r| self.journal.render(r).as_str().map(str::to_owned));
                 self.tasks.insert(
                     id,
                     Task {
@@ -1196,6 +1205,7 @@ impl Core {
                             .unwrap_or(None),
                         via: serde_json::from_value(body["via"].clone()).unwrap_or(None),
                         purpose: serde_json::from_value(body["purpose"].clone()).unwrap_or(None),
+                        routine,
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
@@ -2119,6 +2129,15 @@ impl Core {
                 Response::ok(self.web_page_text_set(&id, &url, &text, &selection, truncated)?)
             }
             Request::WebKeptSites => Response::ok(self.web_kept_sites()?),
+            Request::Agenda => Response::ok(self.agenda_view()),
+            Request::AgendaSave { id, item } => {
+                Response::ok(self.agenda_save(id.as_deref(), item)?)
+            }
+            Request::AgendaMark { id, mark, minutes } => {
+                Response::ok(self.agenda_mark(&id, mark, minutes)?)
+            }
+            Request::AgendaUndo { version } => Response::ok(self.agenda_undo("user", version)?),
+            Request::AgendaRun { id } => Response::ok(self.agenda_run(&id)?),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
             Request::WidgetAction { app, action } => {
                 Response::ok(self.widget_action(&app, &action)?)

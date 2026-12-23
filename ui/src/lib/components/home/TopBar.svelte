@@ -124,10 +124,10 @@
 				<BellIcon class="size-3.5" color={ink.muted} />
 			{/if}
 		</a>
-		<span class="clock">
+		<a href={resolve('/agenda')} class="chip clock" title="Agenda">
 			<span>{date}</span>
 			<span class="time">{time}</span>
-		</span>
+		</a>
 		<a href={resolve('/settings')} class="chip" title="Settings ({shortcutKey('settings', '+')})">
 			<SettingsIcon class="size-3.5" color={ink.muted} />
 		</a>
@@ -192,10 +192,8 @@
 		border-bottom: 1px solid var(--hb-line);
 	}
 	.clock {
-		display: flex;
-		white-space: nowrap;
 		gap: 0.5rem;
-		margin: 0 0.375rem 0 0.25rem;
+		white-space: nowrap;
 		font-variant-numeric: tabular-nums;
 	}
 	.time {

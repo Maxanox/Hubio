@@ -26,6 +26,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod agenda;
 pub mod agent;
 pub mod app;
 pub mod ask;
@@ -141,6 +142,17 @@ pub enum UndoEntry {
     MemoryRestore { id: u64, version: u64, to_ms: u64 },
     /// Rendre le souvenir `id` que `memory_forget` a oublié.
     MemoryUnforget { id: u64, to_ms: u64 },
+    /// Take off the agenda the item `agenda_add` put there. `to_ms`: the time
+    /// of the change; if the item changed since, nothing is taken.
+    AgendaRemove { item: String, to_ms: u64 },
+    /// Give an agenda item back what it was before `agenda_change`:
+    /// `version` is kept in the agenda (never its text here: this entry goes
+    /// to the journal and the audit).
+    AgendaRestore {
+        item: String,
+        version: u64,
+        to_ms: u64,
+    },
     /// Give a hub's Web pages back the names and groups they had before
     /// `web_pages_arrange` (`before`: the core's own record). `to_ms`: the
     /// time of the change; if the pages were arranged again since, nothing
@@ -417,6 +429,9 @@ impl Registry {
         registry.add(Arc::new(home::HomeBrief));
         registry.add(Arc::new(pages::WebPagesGet));
         registry.add(Arc::new(pages::WebPagesArrange));
+        registry.add(Arc::new(agenda::AgendaList));
+        registry.add(Arc::new(agenda::AgendaAdd));
+        registry.add(Arc::new(agenda::AgendaChange));
         registry.add(Arc::new(widget::WidgetCheck));
         registry.add(Arc::new(widget::WidgetSave));
         registry.add(Arc::new(widget::WidgetDelete));

@@ -96,6 +96,12 @@ const KINDS: &[(&str, &str, &str, &[BlockSize])] = &[
         &[BlockSize::M, BlockSize::L],
     ),
     (
+        "agenda",
+        "Agenda",
+        "What is planned and what is to do, today and next",
+        &[BlockSize::S, BlockSize::M, BlockSize::L],
+    ),
+    (
         "pickup",
         "Pick up",
         "The hubs and apps opened last",
@@ -169,11 +175,12 @@ fn kind_info<'a>(kinds: &'a [Kind], kind: &str) -> Option<&'a Kind> {
 fn default_blocks() -> Vec<HomeBlock> {
     [
         ("today", BlockSize::L),
+        ("agenda", BlockSize::S),
         ("pickup", BlockSize::S),
         ("recent", BlockSize::S),
-        ("game", BlockSize::S),
         ("hubs", BlockSize::S),
         ("continue", BlockSize::S),
+        ("game", BlockSize::S),
     ]
     .into_iter()
     .map(|(kind, size)| HomeBlock {
@@ -1085,6 +1092,7 @@ impl Core {
             .collect();
         json!({
             "approvals_waiting": approvals,
+            "agenda": self.agenda_facts(now),
             "threads": threads,
             "hubs": hubs,
         })
@@ -1446,6 +1454,19 @@ mod tests {
         }
     }
 
+    fn six_blocks() -> Vec<HomeBlock> {
+        ["today", "pickup", "recent", "game", "hubs", "continue"]
+            .map(|kind| HomeBlock {
+                size: if kind == "today" {
+                    BlockSize::L
+                } else {
+                    BlockSize::S
+                },
+                ..block(kind)
+            })
+            .to_vec()
+    }
+
     fn asked(list: &[(&str, &str)]) -> Vec<Asked> {
         list.iter()
             .map(|(k, s)| Asked {
@@ -1473,7 +1494,7 @@ mod tests {
 
     #[test]
     fn hubio_leaves_pinned_blocks_alone() {
-        let mut before = default_blocks();
+        let mut before = six_blocks();
         before[3].pinned = true; // game, en 4e place
         // Le jeu monte : refusé, il est épinglé.
         let up = asked(&[
@@ -1506,7 +1527,7 @@ mod tests {
 
     #[test]
     fn hubio_respects_the_settings() {
-        let before = default_blocks();
+        let before = six_blocks();
         let moved = asked(&[
             ("game", "M"),
             ("today", "L"),
@@ -1649,7 +1670,7 @@ mod tests {
 
     fn games_first() -> Value {
         json!({"blocks": [
-            {"kind": "game", "size": "M"}, {"kind": "today", "size": "L"}, {"kind": "pickup", "size": "S"},
+            {"kind": "game", "size": "M"}, {"kind": "today", "size": "L"}, {"kind": "agenda", "size": "S"}, {"kind": "pickup", "size": "S"},
             {"kind": "recent", "size": "S"}, {"kind": "hubs", "size": "S"}, {"kind": "continue", "size": "S"}],
             "summary": "Moved Games up", "reason": "It's Friday evening"})
     }

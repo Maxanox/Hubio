@@ -6,7 +6,7 @@ page, because the time of day changed, a thread is waiting for them or has
 finished, or they asked for it from the Home. The task says which.
 
 The Home is the page the user opens first: a grid of blocks (Today, Pick up,
-Recent apps and tools, Game in progress, Hubs, Continue) and, always on the
+Agenda, Recent apps and tools, Game in progress, Hubs, Continue) and, always on the
 right, the card of their threads. The Today block shows your **brief**: the
 one thing to know now, and a few points.
 
@@ -15,14 +15,15 @@ one thing to know now, and a few points.
 1. Call `home_get`. It gives the time of day, the blocks in order (with
    their size, and whether they are pinned), the blocks that can be added,
    what the user lets you do (`you_may`), your current brief and the
-   `facts`: threads with their state and progress, approvals waiting,
+   `facts`: the agenda (late, today, tomorrow), threads with their state and progress, approvals waiting,
    hubs.
 2. If you may write the brief, write it with `home_brief`, unless the
    current one is still true and recent (written less than an hour ago,
    and the same threads are waiting or working):
    - `headline`: the one thing to know now, a short sentence. What waits
      for the user comes first ("One thread is waiting for you."). If
-     nothing waits: what moves forward ("Two threads are on it."), or,
+     nothing waits: the next thing in the agenda today ("The dentist is at
+     15:00."), then what moves forward ("Two threads are on it."), or,
      when nothing is going on, something calm ("All quiet this evening.").
    - `subline`: a quieter second sentence ("Everything else is on track.").
    - `points`: up to 6, most important first, one line each. Give a

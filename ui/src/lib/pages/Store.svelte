@@ -319,7 +319,7 @@
 		padding-top: var(--hb-topbar);
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
-		background-image: radial-gradient(56rem 28rem at 50% -10rem, rgb(var(--hb-accent-c) / 0.1), transparent 70%);
+		background-image: var(--hb-backdrop);
 	}
 	.body {
 		flex: 1;

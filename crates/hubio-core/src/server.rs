@@ -124,7 +124,13 @@ pub fn serve_listener(
                 if let Err(e) = &pages {
                     eprintln!("hubiod: Web pages not tidied: {e:#}");
                 }
+                // What is due in the agenda: routines, events over.
+                let agenda = lock(&core).agenda_tick(crate::core::now_ms());
+                if let Err(e) = &agenda {
+                    eprintln!("hubiod: agenda not kept: {e:#}");
+                }
                 if !stopped.is_empty()
+                    || matches!(agenda, Ok(true))
                     || matches!(home, Ok(Some(_)))
                     || matches!(pages, Ok(Some(_)))
                 {

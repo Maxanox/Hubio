@@ -96,6 +96,9 @@ pub struct HubContext {
     /// le cœur : `[id] kind: text`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub memory: Vec<String>,
+    /// The user's local date and time when the work starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<String>,
 }
 
 /// Un échange précédent : la demande, et la réponse (vide si elle n'est pas
@@ -138,6 +141,7 @@ impl HubContext {
             } else {
                 out.push_str(" Hubio, the OS's main agent, passed it to you for the user.");
             }
+            out.push_str(&self.date());
             return out;
         }
         let mut out = String::from(
@@ -161,7 +165,17 @@ impl HubContext {
                 out.push_str(&format!("- {m}\n"));
             }
         }
+        out.push_str(&self.date());
         out
+    }
+
+    /// Last, so that what comes before stays the same from one request to
+    /// the next (the model's cache).
+    fn date(&self) -> String {
+        self.now
+            .as_ref()
+            .map(|now| format!("\n\nThe user's local time: {now}."))
+            .unwrap_or_default()
     }
 
     /// Les échanges précédents, en tours de la conversation.
@@ -1252,6 +1266,7 @@ mod tests {
             thread: Some(12),
             from_user: true,
             memory: vec![],
+            now: Some("Wednesday 23 December 2026, 21:40".into()),
         };
         let text = ctx.instructions();
         assert!(text.contains("thread 12"));

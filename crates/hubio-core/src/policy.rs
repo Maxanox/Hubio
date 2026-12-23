@@ -100,6 +100,11 @@ pub fn default_for(capability: &Capability) -> Decision {
         // pages" is the user's consent, checked by the core (`web_pages`);
         // only names and groups change, and everything can be undone.
         || capability.kind() == "pages"
+        // The agenda: a reminder or an event touches nothing else and can be
+        // undone. A routine (`agenda:routine:write`), which makes Hubio
+        // work later by itself, asks. An untrusted task asks for both.
+        || (capability.kind() == "agenda"
+            && (capability.action() == "read" || capability.scope() == "item"))
         // La mémoire de Hubio : le réglage Settings › Memory est l'accord
         // (« ask » y redemande chaque souvenir, voir `Policy::evaluate`), et
         // tout se défait. Une tâche non fiable demande pour écrire et ne

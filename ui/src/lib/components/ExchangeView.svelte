@@ -96,8 +96,8 @@
 
 <div class={['exchange', entering && 'hb-enter']}>
 	{#if !ex.wake}
-		{#if author}<p class="author">{author}</p>{/if}
-		<p class={['request', author && 'delegated']}><RequestText text={ex.task.description} {onthread} /></p>
+		{#if author ?? ex.task.routine}<p class="author">{author ?? `Routine · ${ex.task.routine}`}</p>{/if}
+		<p class={['request', (author ?? ex.task.routine) && 'delegated']}><RequestText text={ex.task.description} {onthread} /></p>
 	{/if}
 	<div class="reply">
 		{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}

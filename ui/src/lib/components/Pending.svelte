@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { proposal } from '#lib/hubs.js';
+	import { isRight } from '#lib/rights.js';
 	// Les demandes d'accord : ce qu'un agent ne peut pas faire sans toi. Une
 	// carte par demande, comme sur l'accueil : la raison, le détail, puis les
 	// réponses possibles.
@@ -47,7 +49,8 @@
 	{#each pending as p (p.request)}
 		<article class="hb-card card">
 			<p class="hb-hint">{agentName(p.component) ?? p.component} asks for your approval</p>
-			<p class="reason">{p.reason}</p>
+			<p class="reason">{proposal(p)}</p>
+			{#if p.reason && !isRight(p.reason) && p.reason !== proposal(p)}<p class="hb-hint">{p.reason}</p>{/if}
 			{#if safetyCell(p.why)}
 				<a class="hb-hint setting" href={path('/settings') + '?section=safety&cell=' + safetyCell(p.why)}
 					>Asked because of Settings › Safety. Change this rule</a

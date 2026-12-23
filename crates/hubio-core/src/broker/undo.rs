@@ -153,6 +153,9 @@ impl Core {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 Core::describe_home_change(entry).unwrap_or_default()
             }
+            UndoEntry::AgendaRemove { .. } | UndoEntry::AgendaRestore { .. } => {
+                self.describe_agenda_change(entry).unwrap_or_default()
+            }
             UndoEntry::WebPagesRestore { .. } => {
                 Core::describe_web_pages_change(entry).unwrap_or_default()
             }
@@ -171,6 +174,9 @@ impl Core {
         match entry {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 self.home_undo_blocked(entry)
+            }
+            UndoEntry::AgendaRemove { .. } | UndoEntry::AgendaRestore { .. } => {
+                self.agenda_undo_blocked(entry)
             }
             UndoEntry::WebPagesRestore { .. } => self.web_pages_undo_blocked(entry),
             UndoEntry::MemoryRemove { .. }
@@ -375,6 +381,9 @@ impl Core {
             }
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 self.home_undo(entry)
+            }
+            UndoEntry::AgendaRemove { .. } | UndoEntry::AgendaRestore { .. } => {
+                self.agenda_undo_entry(actor, entry)
             }
             UndoEntry::WebPagesRestore { .. } => self.web_pages_undo(entry),
             UndoEntry::MemoryRemove { .. }

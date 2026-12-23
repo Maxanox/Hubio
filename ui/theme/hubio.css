@@ -61,6 +61,9 @@
 	/* Fond opaque de ce qui flotte au-dessus de la page (menus, cartes au survol). */
 	--hb-menu: rgb(27 28 35);
 	--hb-surface: rgb(255 255 255 / 0.04);
+	/* A field to fill in: lighter than what is around it. */
+	--hb-field: rgb(255 255 255 / 0.045);
+	--hb-field-focus: rgb(255 255 255 / 0.07);
 	--hb-surface-hover: rgb(255 255 255 / 0.07);
 	--hb-surface-strong: rgb(255 255 255 / 0.1);
 	--hb-line: rgb(255 255 255 / 0.08);
@@ -134,6 +137,8 @@
 	--hb-panel: rgb(255 255 255);
 	--hb-menu: rgb(255 255 255);
 	--hb-surface: rgb(24 26 48 / 0.04);
+	--hb-field: rgb(255 255 255 / 0.85);
+	--hb-field-focus: rgb(255 255 255);
 	--hb-surface-hover: rgb(24 26 48 / 0.065);
 	--hb-surface-strong: rgb(24 26 48 / 0.095);
 	--hb-line: rgb(24 26 48 / 0.1);
@@ -709,7 +714,7 @@ html.hb-reduce-motion .hb-breathe {
 	padding: 0 0.75rem;
 	border-radius: var(--hb-radius-sm);
 	border: 1px solid var(--hb-line-strong);
-	background: var(--hb-surface);
+	background: var(--hb-field);
 	color: var(--hb-text);
 	font-family: inherit;
 	font-size: var(--hb-text-sm);
@@ -735,7 +740,7 @@ select.hb-input {
 }
 .hb-input:focus {
 	border-color: var(--hb-accent);
-	background: var(--hb-surface-hover);
+	background: var(--hb-field-focus);
 	box-shadow: var(--hb-focus-ring);
 }
 .hb-input::placeholder {

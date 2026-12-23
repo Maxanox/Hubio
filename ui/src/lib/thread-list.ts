@@ -3,6 +3,7 @@
 // waits for, or how it ended), its age, and a dot when there is something
 // new since the user last opened it. Threads are grouped by state.
 
+import { proposal } from './hubs.js';
 import type { PendingRequest, Task } from './core.js';
 import { enFile } from './session.svelte.js';
 
@@ -33,7 +34,7 @@ export function statusLine(t: Task, kind: ThreadKind, pending: PendingRequest[])
 	switch (kind) {
 		case 'waiting': {
 			const p = pendingOf(t, pending);
-			if (p) return p.reason || p.capability;
+			if (p) return proposal(p);
 			if (t.suspended === 'budget') return 'Paused at its limit';
 			const q = t.questions?.find((x) => x.choice === undefined);
 			return q ? q.question : 'Needs your approval';

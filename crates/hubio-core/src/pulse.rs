@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::core::{Core, TaskState, now_ms};
-use crate::protocol::{Response, TaskEvent, TaskId};
+use crate::protocol::{AgendaKind, AgendaMark, Response, TaskEvent, TaskId};
 
 /// Les outils que les apps appellent par `hubio://api/<nom>`.
 pub const PULSE_TOOLS: &[&str] = &["pulse_set", "pulse_clear", "pulse_done", "pulse_controls"];
@@ -245,6 +245,14 @@ pub enum Action {
     Control {
         app: ComponentId,
         control: String,
+        label: &'static str,
+    },
+    /// Answer a reminder (`agenda_mark`): done, later, or seen.
+    Agenda {
+        item: String,
+        mark: AgendaMark,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        minutes: Option<u32>,
         label: &'static str,
     },
     /// Ouvrir une page de l'accueil (`#/store`, `#/settings?section=…`).
@@ -744,6 +752,22 @@ impl Core {
         });
     }
 
+    /// A routine of the agenda could not be sent to Hubio.
+    pub(crate) fn pulse_routine_failed(&mut self, title: &str) {
+        let e = self.pulse_push(
+            "routine".into(),
+            PulseClass::Failure,
+            "routine_failed",
+            Source::System("agenda".into()),
+            ("alert", "danger"),
+            vec![t("Hubio could not start "), d(title, 60)],
+        );
+        e.open = Some(Action::Go {
+            href: "#/agenda".into(),
+            label: "Open",
+        });
+    }
+
     /// Hubio a posé un widget qu'il a fait sur le Home (W4, `user_widgets.rs`).
     pub(crate) fn pulse_widget_added(&mut self, name: &str) {
         let e = self.pulse_push(
@@ -1136,6 +1160,50 @@ impl Core {
                 }));
             }
         }
+        // What the agenda reminds of: the latest first, a few at a time (the
+        // agenda shows them all).
+        let mut ringing: Vec<&crate::agenda::Item> =
+            self.agenda.items.iter().filter(|i| i.rings(now)).collect();
+        ringing.sort_by_key(|i| std::cmp::Reverse(i.at_ms));
+        for item in ringing.into_iter().take(3) {
+            let event = item.kind == AgendaKind::Event;
+            let mark = |mark, minutes, label| Action::Agenda {
+                item: item.id.clone(),
+                mark,
+                minutes,
+                label,
+            };
+            let mut parts = vec![d(&item.title, 60)];
+            if event && !item.all_day {
+                parts.push(t(format!(" · {}", crate::agenda::hour(item.at_ms))));
+            }
+            let open = Action::Go {
+                href: "#/agenda".into(),
+                label: "Open",
+            };
+            live.push(json!({
+                "key": format!("agenda:{}", item.id),
+                "class": PulseClass::Question,
+                "rank": prefs.rank(PulseClass::Question),
+                "takes_bar": true,
+                "kind": "reminder",
+                // Fresher than the requests, which have no hour: it comes first.
+                "since_ms": item.at_ms,
+                "source": {"kind": "system", "id": "agenda"},
+                "icon": if event { "calendar" } else { "bell" },
+                "tone": "accent",
+                "parts": parts,
+                "open": open,
+                "actions": if event {
+                    vec![mark(AgendaMark::Dismiss, None, "OK")]
+                } else {
+                    vec![
+                        mark(AgendaMark::Done, None, "Done"),
+                        mark(AgendaMark::Snooze, Some(10), "In 10 min"),
+                    ]
+                },
+            }));
+        }
         // Les activités des apps.
         for (id, a) in &self.pulse.apps {
             if prefs.muted.contains(id) {
@@ -1377,6 +1445,10 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
         Some("agent_create") if some("name") => {
             vec![t("Create the agent "), d(s("name"), 40), t("?")]
         }
+        Some("agenda_add") if a["kind"] == "routine" && some("title") => {
+            vec![t("Start the routine "), d(s("title"), 40), t("?")]
+        }
+        Some("agenda_change") => vec![t("Change a routine?")],
         Some("task_delegate") => vec![t("Start a thread?")],
         Some("shell_exec") => vec![t("Run a command?")],
         Some("web_read" | "web_search") => vec![t("Go on the Web?")],

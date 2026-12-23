@@ -284,6 +284,7 @@ impl<P: Port> Pilot<'_, P> {
             exchanges,
             thread: history["thread"].as_u64(),
             from_user: history["written_by"] == "user",
+            now: history["now"].as_str().map(str::to_owned),
             memory: history["memory"]
                 .as_array()
                 .map(|all| {

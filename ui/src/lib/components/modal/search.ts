@@ -8,9 +8,12 @@ import type { HubMember, HubSummary } from '#lib/hubs.js';
 import type { Here } from '#lib/here.js';
 import type { Clip } from '#lib/shell.js';
 import { instantAnswer } from '#lib/instant.js';
+import { readWhen } from '#lib/when.js';
+import { draftOf, repeatText, whenText } from '#lib/agenda.js';
+import type { AgendaDraft } from '#lib/core.js';
 import { stripTags } from '#lib/objects.js';
 
-export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip';
+export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda';
 
 export interface Result {
 	key: string;
@@ -30,6 +33,8 @@ export interface Result {
 	member?: HubMember;
 	/** What Enter copies (an answer given while typing). */
 	copy?: string;
+	/** What Enter puts in the agenda. */
+	agenda?: AgendaDraft;
 	/** A colour to show beside it. */
 	swatch?: string;
 }
@@ -261,6 +266,23 @@ export function groupResults(d: SearchData): ResultGroup[] {
 			}
 		]);
 
+	// "Remind me to call mum at 5": kept at once, no model needed.
+	const now = new Date();
+	const reading = readWhen(d.query, now);
+	const plan: Result | null = reading.title && (reading.at || reading.asked)
+		? {
+				key: 'agenda',
+				kind: 'agenda',
+				title: reading.title,
+				sub: reading.at
+					? whenText(reading.at, reading.allDay, reading.end, now) + (reading.repeat ? ` · ${repeatText(reading.repeat, reading.at)}` : '')
+					: 'No date',
+				what: reading.asked ? 'Remind me' : 'Add to the agenda',
+				agenda: draftOf(reading)
+			}
+		: null;
+	if (plan && reading.asked) add('Agenda', [plan]);
+
 	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
 	const toSite = typedSite(d.query, d.apps, appResult);
 	if (toSite) add('On the Web', toSite);
@@ -417,6 +439,10 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	// En dernier, chercher sur le Web ce qu'on a tapé (sans prendre la place
 	// d'une adresse, déjà proposée en tête).
 	if (!toSite && d.engine) add('On the Web', [searchResult(d.engine, d.query)]);
+	// A line with an hour in it may be something to keep: offered last.
+	if (plan && !reading.asked && !reading.allDay && !/\?|^(what|who|where|when|how|why|is|are|can|do|does|quel|qui|où|quand|comment|est-ce)\b/i.test(d.query.trim()))
+		add('Agenda', [plan]);
+
 	return groups;
 }
 

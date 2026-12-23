@@ -84,7 +84,7 @@
 	.text {
 		display: flex;
 		flex-direction: column;
-		flex: 1 1 10rem;
+		flex: 1 1 14rem;
 		min-width: 0;
 	}
 	.word {
@@ -96,9 +96,8 @@
 		font-size: var(--hb-text-sm);
 		font-weight: 500;
 		color: var(--hb-text);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		/* Allow is given on this line: it says everything. */
+		overflow-wrap: anywhere;
 	}
 	.who {
 		font-size: var(--hb-text-xs);

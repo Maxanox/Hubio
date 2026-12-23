@@ -11,6 +11,8 @@
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import BotIcon from '@lucide/svelte/icons/bot';
+	import CalendarIcon from '@lucide/svelte/icons/calendar';
+	import BellIcon from '@lucide/svelte/icons/bell';
 	import { ink } from '#lib/palette.svelte.js';
 
 	const icons = {
@@ -23,7 +25,9 @@
 		battery: BatteryLowIcon,
 		search: SearchIcon,
 		moon: MoonIcon,
-		working: BotIcon
+		working: BotIcon,
+		calendar: CalendarIcon,
+		bell: BellIcon
 	} as Record<string, typeof SparklesIcon>;
 
 	/** La couleur d'une teinte (rgb, pour le SVG) et son fond (jeton du thème). */

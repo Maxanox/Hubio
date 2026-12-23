@@ -90,6 +90,8 @@ export interface Task {
   /** Une tâche que le système lance de lui-même (`home` : Hubio arrange le
    *  Home) : pas un thread ni une réponse de la conversation. */
   purpose?: string;
+  /** A routine of the agenda sent this request: its title. */
+  routine?: string;
   /** Côté interface seulement (#lib/threads.js) : le dernier tour d'un thread replié, celui qui attend. */
   turn?: number;
   /** Interface only (#lib/threads.js): the newest event of all its turns. */
@@ -652,6 +654,7 @@ export type PulseAction =
   | { do: "open_app"; app: string; label: string }
   | { do: "resolve"; request: number; decision: "once" | "deny"; label: string }
   | { do: "control"; app: string; control: string; label: string }
+  | { do: "agenda"; item: string; mark: AgendaMark; minutes?: number; label: string }
   | { do: "go"; href: string; label: string }
   /** Only in the interface: a callback kept by `pulse.local` (Undo of
    *  something the user just did here, such as adding to a hub). */
@@ -704,6 +707,39 @@ export interface PulsePrefs {
   muted: string[];
   messages: boolean;
 }
+/** The agenda (docs/agenda.md): something to do, something planned, or
+ *  something Hubio does by itself on a schedule. */
+export type AgendaKind = "todo" | "event" | "routine";
+export type AgendaRepeat = "daily" | "weekdays" | "weekly" | "monthly" | "yearly";
+export type AgendaMark = "done" | "not_done" | "snooze" | "dismiss" | "delete" | "pause" | "resume";
+/** An item as it is written. */
+export interface AgendaDraft {
+  kind: AgendaKind;
+  title: string;
+  note?: string;
+  hub?: string;
+  /** ms since 1970; the start of the local day if `all_day`. */
+  at_ms?: number;
+  all_day?: boolean;
+  end_ms?: number;
+  repeat?: AgendaRepeat;
+  /** A routine's request to Hubio. */
+  prompt?: string;
+}
+export interface AgendaItem extends AgendaDraft {
+  id: string;
+  paused?: boolean;
+  done_ms?: number;
+  snoozed_ms?: number;
+  dismissed_ms?: number;
+  last_run_ms?: number;
+  last_task?: number;
+  month_day?: number;
+  by: "user" | "hubio";
+  created_ms: number;
+  updated_ms: number;
+}
+
 /** Settings › Web pages (docs/web.md). */
 export interface WebPagePrefs {
   /** An open page not used for this long is archived; 0 = never. */
@@ -959,6 +995,15 @@ export const core = {
   /** Undo / Keep / Don't do this again, défaire le brief, ou un passage maintenant. */
   homeRespond: (action: HomeAction) =>
     call<HomeLayout>("home_respond", { action }),
+  /** The agenda, everything in it. */
+  agenda: () => call<{ now_ms: number; items: AgendaItem[] }>("agenda"),
+  agendaSave: (item: AgendaDraft, id?: string) =>
+    call<AgendaItem>("agenda_save", id ? { id, item } : { item }),
+  /** `version` undoes it (`agendaUndo`). */
+  agendaMark: (id: string, mark: AgendaMark, minutes?: number) =>
+    call<{ version: number; item: AgendaItem | null }>("agenda_mark", minutes ? { id, mark, minutes } : { id, mark }),
+  agendaUndo: (version: number) => call<AgendaItem>("agenda_undo", { version }),
+  agendaRun: (id: string) => call<Task>("agenda_run", { id }),
   /** Settings › Memory : ce que Hubio sait de l'utilisateur. */
   listMemories: () => call<Memories>("list_memories"),
   /** Écrire un souvenir (sans `id`) ou en réécrire un : il devient le vôtre. */

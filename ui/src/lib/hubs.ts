@@ -3,6 +3,7 @@
 // l'accueil et la page d'un hub en tirent (gabarit de la vue d'ensemble,
 // accords placés sur la ressource qu'ils touchent).
 
+import { readable } from './rights.js';
 import type { WidgetNode, WidgetSize } from './components/widget/widget.js';
 import { core, CoreError, type PendingRequest, type Task } from './core.js';
 import { fold } from './threads.js';
@@ -368,10 +369,25 @@ export function proposal(p: PendingRequest): string {
 			return 'Turn on a component';
 		case 'component_disable':
 			return 'Turn off a component';
+		case 'agenda_add': {
+			if (a.kind !== 'routine') return s('title') ? `Add “${s('title')}” to your agenda` : 'Add to your agenda';
+			const often: Record<string, string> = {
+				daily: 'Every day',
+				weekdays: 'Every weekday',
+				weekly: 'Every week',
+				monthly: 'Every month',
+				yearly: 'Every year'
+			};
+			const hour = /\d{1,2}:\d{2}/.exec(s('when'))?.[0];
+			// The whole request is shown: this is what will run without asking.
+			return `${often[s('repeat')] ?? `Once, on ${s('when')}`}${often[s('repeat')] && hour ? ` at ${hour}` : ''}, Hubio will: ${s('prompt') || s('title')}`;
+		}
+		case 'agenda_change':
+			return s('prompt') ? `Change a routine to: ${s('prompt')}` : 'Change a routine';
 		default:
 			// Une tâche privée sans modèle local : l'envoyer dans le nuage ?
 			if (!p.tool && p.capability === 'model:cloud:private') return 'Send this task to the cloud model';
-			return p.reason;
+			return readable(p.reason || p.capability);
 	}
 }
 

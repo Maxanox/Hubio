@@ -26,7 +26,7 @@
 # adresse qu'il compose lui-même demande (docs/recherche-web.md).
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.12.0"
+version = "0.13.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -58,6 +58,12 @@ capabilities = [
   "home:main:read",
   "home:layout:update",
   "home:brief:write",
+  # The agenda (tools agenda_*, module `agenda` of the core): read it, add a
+  # reminder or an event (allowed, undoable), and routines, which make Hubio
+  # work by itself later: the user approves each one.
+  "agenda:*:read",
+  "agenda:item:write",
+  "agenda:routine:write",
   # Le Web (outils web_search, web_read, par hubio-webd) : pour une
   # réponse rapide avec ses sources. Ce qui revient rend la réponse non
   # fiable (plus de délégation ni de mémoire dans ce tour, Settings ›
@@ -78,6 +84,7 @@ tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agen
          "hub_add", "hub_remove", "hub_attach_task",
          "os_search", "os_related", "os_open", "os_timeline",
          "home_get", "home_arrange", "home_brief",
+         "agenda_list", "agenda_add", "agenda_change",
          "memory_save", "memory_update", "memory_forget", "memory_read",
          "web_search", "web_read"]
 plan = "never"

@@ -3,6 +3,7 @@
 // `Activity.svelte` sous une conversation.
 
 import type { Thread } from './agent-events.js';
+import { readable } from './rights.js';
 
 const TOOLS: Record<string, string> = {
 	fs_list: 'Browsing a folder',
@@ -29,7 +30,45 @@ const TOOLS: Record<string, string> = {
 	memory_forget: 'Forgetting a memory',
 	memory_read: 'Looking at what it remembers',
 	web_search: 'Searching the Web',
-	web_read: 'Reading a web page'
+	web_read: 'Reading a web page',
+	agenda_list: 'Looking at your agenda',
+	agenda_add: 'Adding to your agenda',
+	agenda_change: 'Changing your agenda',
+	os_search: 'Searching everywhere',
+	os_open: 'Opening what it found',
+	os_related: 'Looking at what is related',
+	os_timeline: 'Looking at what happened',
+	hub_list: 'Looking at your hubs',
+	hub_get: 'Looking at a hub',
+	hub_create: 'Creating a hub',
+	hub_add: 'Adding to a hub',
+	hub_remove: 'Taking something out of a hub',
+	hub_update: 'Arranging a hub',
+	threads_list: 'Looking at your threads',
+	thread_forward: 'Passing your message to a thread',
+	thread_redirect: 'Changing what a thread does',
+	home_get: 'Looking at your Home',
+	home_arrange: 'Arranging your Home',
+	home_brief: 'Writing your brief',
+	sheet_create: 'Creating a table',
+	sheet_read: 'Reading a table',
+	sheet_view: 'Reading a table',
+	sheet_edit: 'Editing a table',
+	sheet_save: 'Saving a table',
+	doc_blocks: 'Reading a document',
+	doc_save: 'Saving a document',
+	doc_versions: "Looking at a document's versions",
+	changes_list: 'Looking at the latest changes',
+	changes_undo: 'Undoing a change',
+	widget_check: 'Checking a widget',
+	widget_save: 'Saving a widget',
+	widget_delete: 'Deleting a widget',
+	app_catalog: 'Looking at the apps',
+	app_create: 'Creating an app',
+	component_list: 'Looking at what is installed',
+	component_install: 'Installing',
+	web_pages_get: 'Looking at your web pages',
+	web_pages_arrange: 'Arranging your web pages'
 };
 
 /** L'activité en cours d'une tâche vivante, en quelques mots. */
@@ -140,11 +179,49 @@ const PAST: Record<string, string> = {
 	memory_forget: 'Forgot a memory',
 	memory_read: 'Looked at what it remembers',
 	web_search: 'Searched the Web',
-	web_read: 'Read a web page'
+	web_read: 'Read a web page',
+	agenda_list: 'Looked at your agenda',
+	agenda_add: 'Added to your agenda',
+	agenda_change: 'Changed your agenda',
+	os_search: 'Searched everywhere',
+	os_open: 'Opened what it found',
+	os_related: 'Looked at what is related',
+	os_timeline: 'Looked at what happened',
+	hub_list: 'Looked at your hubs',
+	hub_get: 'Looked at a hub',
+	hub_create: 'Created a hub',
+	hub_add: 'Added to a hub',
+	hub_remove: 'Took something out of a hub',
+	hub_update: 'Arranged a hub',
+	threads_list: 'Looked at your threads',
+	thread_forward: 'Passed your message to a thread',
+	thread_redirect: 'Changed what a thread does',
+	home_get: 'Looked at your Home',
+	home_arrange: 'Arranged your Home',
+	home_brief: 'Wrote your brief',
+	sheet_create: 'Created a table',
+	sheet_read: 'Read a table',
+	sheet_view: 'Read a table',
+	sheet_edit: 'Edited a table',
+	sheet_save: 'Saved a table',
+	doc_blocks: 'Read a document',
+	doc_save: 'Saved a document',
+	doc_versions: "Looked at a document's versions",
+	changes_list: 'Looked at the latest changes',
+	changes_undo: 'Undid a change',
+	widget_check: 'Checked a widget',
+	widget_save: 'Saved a widget',
+	widget_delete: 'Deleted a widget',
+	app_catalog: 'Looked at the apps',
+	app_create: 'Created an app',
+	component_list: 'Looked at what is installed',
+	component_install: 'Installed',
+	web_pages_get: 'Looked at your web pages',
+	web_pages_arrange: 'Arranged your web pages'
 };
 
 /** Les arguments qui disent sur quoi porte un appel, dans l'ordre où les chercher. */
-const KEYS = ['path', 'dir', 'from', 'query', 'url', 'command', 'name', 'hub', 'id', 'goal', 'description', 'text'];
+const KEYS = ['title', 'path', 'dir', 'from', 'query', 'url', 'command', 'name', 'hub', 'id', 'goal', 'description', 'text'];
 
 function court(s: string, n = 90): string {
 	const t = s.replace(/\s+/g, ' ').trim();
@@ -268,7 +345,7 @@ export function steps(
 						: a.approved
 							? 'You approved'
 							: 'You declined',
-				detail: a.reason ? court(a.reason) : a.capabilities[0],
+				detail: court(readable(a.reason || a.capabilities[0] || '')),
 				status: a.approved === undefined ? 'waiting' : a.approved ? 'done' : 'error'
 			});
 		} else if (it.item === 'event') {

@@ -350,7 +350,10 @@ impl Core {
                 json!({"add": labels, "from": "thread_history"}),
             )?;
         }
-        Ok(json!({"hub": hub, "exchanges": exchanges, "thread": root, "written_by": written_by}))
+        Ok(
+            json!({"hub": hub, "exchanges": exchanges, "thread": root, "written_by": written_by,
+                 "now": crate::home::LocalTime::at(crate::core::now_ms()).describe()}),
+        )
     }
 
     /// Le résultat écrit d'une tâche finie, s'il y en a un.

@@ -1,0 +1,332 @@
+use super::*;
+use crate::audit::AuditLog;
+use crate::identity::Peer;
+use crate::journal::DEFAULT_RETENTION;
+use crate::policy::Policy;
+
+const HUBIO: &str = crate::components::NATIVE_AGENT;
+
+fn open(dir: &Path) -> Core {
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+    core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+        .unwrap();
+    core.set_home(&home).unwrap();
+    core.open_state(dir.join("state"), DEFAULT_RETENTION)
+        .unwrap();
+    core
+}
+
+fn run(core: &mut Core, peer: &Peer, method: &str, params: Value) -> Result<Value, String> {
+    let request = if params.is_null() {
+        json!({"method": method})
+    } else {
+        json!({"method": method, "params": params})
+    };
+    let r = core.handle_as(peer, serde_json::from_value(request).unwrap());
+    if r.ok {
+        Ok(r.result.unwrap_or_default())
+    } else {
+        Err(r.error.unwrap())
+    }
+}
+
+fn user(core: &mut Core, method: &str, params: Value) -> Value {
+    run(core, &Peer::User, method, params).unwrap()
+}
+
+fn ask(core: &mut Core) -> u64 {
+    user(
+        core,
+        "create_task",
+        json!({"description": "x", "agent": HUBIO}),
+    )["id"]
+        .as_u64()
+        .unwrap()
+}
+
+fn tool(core: &mut Core, task: u64, op: &str, name: &str, args: Value) -> Value {
+    run(
+        core,
+        &Peer::Agent(HUBIO.parse().unwrap()),
+        "call_tool",
+        json!({"task": task, "op": op, "name": name, "arguments": args, "reason": "test"}),
+    )
+    .unwrap()
+}
+
+fn content(out: &Value) -> Value {
+    assert_eq!(out["status"], "done", "{out}");
+    let text = out["output"]["content"].as_str().unwrap();
+    serde_json::from_str(text).unwrap_or_else(|_| panic!("{out}"))
+}
+
+fn at(text: &str) -> u64 {
+    read_when(text).unwrap().0
+}
+
+fn said(ms: u64) -> String {
+    local(ms).format("%Y-%m-%d %H:%M").to_string()
+}
+
+#[test]
+fn the_next_time_of_a_series() {
+    let next = |from: &str, repeat, day, now: &str| said(next_time(at(from), repeat, day, at(now)));
+    use Repeat::*;
+    let daily = next("2026-12-20 08:00", Daily, None, "2026-12-24 07:59");
+    assert_eq!(daily, "2026-12-24 08:00");
+    let daily = next("2026-12-20 08:00", Daily, None, "2026-12-24 08:00");
+    assert_eq!(daily, "2026-12-25 08:00");
+    // Done before its time: the one after it, not the same again.
+    let early = next("2026-12-24 08:00", Daily, None, "2026-12-23 20:00");
+    assert_eq!(early, "2026-12-25 08:00");
+    // Friday, then Monday.
+    let work = next("2026-12-25 09:00", Weekdays, None, "2026-12-25 10:00");
+    assert_eq!(work, "2026-12-28 09:00");
+    let weekly = next("2026-12-22 18:30", Weekly, None, "2026-12-22 19:00");
+    assert_eq!(weekly, "2026-12-29 18:30");
+    // The 31st comes back after a shorter month.
+    let feb = next("2027-01-31 10:00", Monthly, Some(31), "2027-01-31 10:00");
+    assert_eq!(feb, "2027-02-28 10:00");
+    let march = next(&feb, Monthly, Some(31), &feb);
+    assert_eq!(march, "2027-03-31 10:00");
+    let year = next("2026-03-01 00:00", Yearly, Some(1), "2028-05-01 12:00");
+    assert_eq!(year, "2029-03-01 00:00");
+    // After years away, one step only.
+    let long = next("2006-01-02 08:00", Daily, None, "2026-12-24 12:00");
+    assert_eq!(long, "2026-12-25 08:00");
+}
+
+#[test]
+fn a_reminder_stays_until_it_is_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let now = now_ms();
+    let due = user(
+        &mut core,
+        "agenda_save",
+        json!({"item": {"kind": "todo", "title": "Call  mum\n", "at_ms": now - 1000}}),
+    );
+    assert_eq!(due["title"], "Call mum");
+    let id = due["id"].as_str().unwrap().to_owned();
+    let later = json!({"item": {"kind": "event", "title": "Lunch", "at_ms": now + HOUR}});
+    user(&mut core, "agenda_save", later);
+    let rings = |core: &mut Core| -> Vec<Value> {
+        core.pulse_view(None, None)["live"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let live = rings(&mut core);
+    assert_eq!(live.len(), 1, "{live:?}");
+    assert_eq!(live[0]["kind"], "reminder");
+    assert_eq!(live[0]["actions"][0]["mark"], "done");
+    // Put off: gone, then back.
+    user(
+        &mut core,
+        "agenda_mark",
+        json!({"id": id, "mark": "snooze", "minutes": 10}),
+    );
+    assert!(rings(&mut core).is_empty());
+    let item = core.agenda.item(&id).unwrap();
+    assert!(item.rings(now_ms() + 11 * MINUTE));
+    // Done, then undone.
+    let done = user(&mut core, "agenda_mark", json!({"id": id, "mark": "done"}));
+    assert!(done["item"]["done_ms"].is_u64());
+    user(
+        &mut core,
+        "agenda_undo",
+        json!({"version": done["version"]}),
+    );
+    assert!(core.agenda.item(&id).unwrap().done_ms.is_none());
+    // Kept across a restart.
+    drop(core);
+    let core = open(dir.path());
+    assert_eq!(core.agenda.items.len(), 2);
+}
+
+#[test]
+fn a_series_done_goes_to_its_next_time_and_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let now = now_ms();
+    let first = now + HOUR;
+    let id = user(
+        &mut core,
+        "agenda_save",
+        json!({"item": {"kind": "todo", "title": "Water the plants", "at_ms": first, "repeat": "weekly"}}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let done = user(&mut core, "agenda_mark", json!({"id": id, "mark": "done"}));
+    assert!(done["item"]["done_ms"].is_null());
+    assert!(done["item"]["at_ms"].as_u64().unwrap() > first + 6 * 24 * HOUR);
+    assert_eq!(core.agenda.items.len(), 2);
+    user(
+        &mut core,
+        "agenda_undo",
+        json!({"version": done["version"]}),
+    );
+    assert_eq!(core.agenda.items.len(), 1);
+    assert_eq!(core.agenda.item(&id).unwrap().at_ms, Some(first));
+}
+
+#[test]
+fn an_unreadable_agenda_is_put_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(open(dir.path()));
+    let path = dir.path().join("state").join(STATE_FILE);
+    std::fs::write(&path, "{broken").unwrap();
+    let mut core = open(dir.path());
+    let item = json!({"item": {"kind": "todo", "title": "New"}});
+    user(&mut core, "agenda_save", item);
+    let kept = std::fs::read_dir(dir.path().join("state"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with("agenda.json"))
+        .count();
+    assert_eq!(kept, 2);
+}
+
+#[test]
+fn a_routine_is_a_request_to_hubio() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let now = now_ms();
+    let id = user(
+        &mut core,
+        "agenda_save",
+        json!({"item": {"kind": "routine", "title": "Morning brief", "at_ms": now + HOUR,
+                        "repeat": "daily", "prompt": "What waits for me?"}}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!core.agenda_tick(now).unwrap());
+    let time = now + HOUR + 1;
+    assert!(core.agenda_tick(time).unwrap());
+    let item = core.agenda.item(&id).unwrap().clone();
+    let task = item.last_task.unwrap();
+    let t = core.task(task).unwrap();
+    assert_eq!(t.description, "What waits for me?");
+    assert_eq!(t.routine.as_deref(), Some("Morning brief"));
+    assert_eq!(t.agent.as_ref().unwrap().as_str(), HUBIO);
+    assert!(t.parent.is_none() && t.purpose.is_none());
+    assert!(item.at_ms.unwrap() > time);
+    // Once a day; not again while the last one runs, and it says so.
+    assert!(!core.agenda_tick(time + MINUTE).unwrap());
+    assert!(run(&mut core, &Peer::User, "agenda_run", json!({"id": id})).is_err());
+    // Paused, nothing starts; missed by a day, it waits for its next time.
+    core.agenda_apply("user", &id, AgendaMark::Pause, None)
+        .unwrap();
+    let next = item.at_ms.unwrap() + 1;
+    assert!(!core.agenda_tick(next).unwrap());
+    core.agenda.items[0].paused = false;
+    let before = core.next_task;
+    assert!(core.agenda_tick(next + 8 * HOUR).unwrap());
+    assert_eq!(core.next_task, before);
+    // The title is read back from the journal.
+    drop(core);
+    let core = open(dir.path());
+    let t = core.task(task).unwrap();
+    assert_eq!(t.routine.as_deref(), Some("Morning brief"));
+}
+
+#[test]
+fn hubio_adds_changes_and_undoes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let task = ask(&mut core);
+    let tomorrow = local(now_ms() + 24 * HOUR).format("%Y-%m-%d").to_string();
+    let added = content(&tool(
+        &mut core,
+        task,
+        "a",
+        "agenda_add",
+        json!({"kind": "todo", "title": "Call mum", "when": format!("{tomorrow} 17:00")}),
+    ));
+    let id = added["id"].as_str().unwrap().to_owned();
+    assert_eq!(core.agenda.item(&id).unwrap().by, "hubio");
+    content(&tool(
+        &mut core,
+        task,
+        "b",
+        "agenda_change",
+        json!({"id": id, "when": format!("{tomorrow} 18:00"), "repeat": "weekly"}),
+    ));
+    let list = content(&tool(&mut core, task, "c", "agenda_list", json!({})));
+    let when = list["items"][0]["when"].as_str().unwrap();
+    assert!(when.starts_with(&format!("{tomorrow} 18:00 (")), "{when}");
+    assert!(list["now"].is_string());
+    run(
+        &mut core,
+        &Peer::Agent(HUBIO.parse().unwrap()),
+        "complete_task",
+        json!({"component": HUBIO, "task": task, "summary": "Done"}),
+    )
+    .unwrap();
+    // The user undoes the whole reply: the change, then the addition.
+    let undone = user(&mut core, "undo_task", json!({"task": task}));
+    assert_eq!(undone.as_array().unwrap().len(), 2, "{undone}");
+    assert!(core.agenda.items.is_empty(), "{:?}", core.agenda.items);
+    // A time already gone is refused, with the time it is.
+    let task = ask(&mut core);
+    let past = tool(
+        &mut core,
+        task,
+        "d",
+        "agenda_add",
+        json!({"kind": "event", "title": "Lunch", "when": "2020-01-01 12:00"}),
+    );
+    assert!(past.to_string().contains("past"), "{past}");
+}
+
+#[test]
+fn a_routine_of_hubio_waits_for_the_user() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let task = ask(&mut core);
+    let out = tool(
+        &mut core,
+        task,
+        "a",
+        "agenda_add",
+        json!({"kind": "routine", "title": "Brief", "when": "2099-12-24 08:00", "repeat": "daily",
+               "prompt": "Tell me what waits for me"}),
+    );
+    assert_eq!(out["status"], "pending", "{out}");
+    assert!(core.agenda.items.is_empty());
+}
+
+#[test]
+fn what_an_untrusted_task_writes_keeps_its_label() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let task = ask(&mut core);
+    core.emit(
+        task,
+        "labels_added",
+        json!({"add": {"untrusted": true}, "from": "test"}),
+    )
+    .unwrap();
+    let args = json!({"kind": "todo", "title": "Pay the invoice"});
+    let out = tool(&mut core, task, "a", "agenda_add", args);
+    assert_eq!(out["status"], "pending", "{out}");
+    let request = out["request"].clone();
+    user(
+        &mut core,
+        "resolve",
+        json!({"request": request, "decision": "once"}),
+    );
+    let args = json!({"kind": "todo", "title": "Pay the invoice"});
+    content(&tool(&mut core, task, "a", "agenda_add", args));
+    assert!(core.agenda.items[0].labels.untrusted);
+    // Another task that reads it takes the label; a brief does not show it.
+    let other = ask(&mut core);
+    content(&tool(&mut core, other, "b", "agenda_list", json!({})));
+    assert!(core.task(other).unwrap().labels.untrusted);
+    core.agenda.items[0].at_ms = Some(now_ms());
+    assert!(!core.agenda_facts(now_ms()).to_string().contains("invoice"));
+}

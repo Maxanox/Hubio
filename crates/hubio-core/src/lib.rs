@@ -23,6 +23,7 @@
 //!   traitement des requêtes ;
 //! - [`server`] et [`client`] : le transport.
 
+pub mod agenda;
 pub mod agents;
 pub mod app_context;
 pub mod app_index;

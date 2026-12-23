@@ -85,6 +85,94 @@ impl From<BudgetSpec> for Budget {
     }
 }
 
+/// What an item of the agenda is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgendaKind {
+    /// Something to do or to be reminded of; it stays until it is done.
+    Todo,
+    /// Something that happens at a time.
+    Event,
+    /// Something Hubio does by itself on a schedule.
+    Routine,
+}
+
+impl AgendaKind {
+    /// The first letter of an item's id, so that a tool call says by itself
+    /// whether it touches a routine.
+    pub fn letter(self) -> char {
+        match self {
+            Self::Todo => 't',
+            Self::Event => 'e',
+            Self::Routine => 'r',
+        }
+    }
+
+    /// The kind an id (`t12`) says; `None` if it is not an id.
+    pub fn of(id: &str) -> Option<Self> {
+        let kind = match id.chars().next()? {
+            't' => Self::Todo,
+            'e' => Self::Event,
+            'r' => Self::Routine,
+            _ => return None,
+        };
+        let number = &id[1..];
+        (!number.is_empty() && number.len() < 12 && number.bytes().all(|b| b.is_ascii_digit()))
+            .then_some(kind)
+    }
+}
+
+/// How often an item of the agenda comes back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgendaRepeat {
+    Daily,
+    /// Monday to Friday.
+    Weekdays,
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+/// What the user does with an item of the agenda.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgendaMark {
+    Done,
+    NotDone,
+    /// Remind again in a few minutes.
+    Snooze,
+    /// Seen: it leaves Pulse, and stays in the agenda.
+    Dismiss,
+    Delete,
+    Pause,
+    Resume,
+}
+
+/// An item of the agenda as it is written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgendaDraft {
+    pub kind: AgendaKind,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<HubId>,
+    /// When, in ms since 1970; for a whole day, the start of the local day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_day: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<AgendaRepeat>,
+    /// A routine's request to Hubio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+}
+
 /// Étiquettes de flux d'information. Elles ne font que s'ajouter à une
 /// tâche ; seul l'utilisateur peut en lever une (`relabel_task`). Les règles
 /// qui s'en servent sont dans `hubio-core` (module `labels`).
@@ -847,6 +935,30 @@ pub enum Request {
     HomeRespond {
         action: String,
     },
+    /// The user's agenda: what they have to do, what is planned, and Hubio's
+    /// routines (module `agenda` of the core).
+    Agenda,
+    /// The user writes an item (`id` absent: a new one).
+    AgendaSave {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        item: AgendaDraft,
+    },
+    /// The user marks an item: done, put off (`minutes`), deleted… The answer
+    /// gives the `version` that `agenda_undo` takes.
+    AgendaMark {
+        id: String,
+        mark: AgendaMark,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minutes: Option<u32>,
+    },
+    AgendaUndo {
+        version: u64,
+    },
+    /// The user runs a routine now.
+    AgendaRun {
+        id: String,
+    },
     /// Ce que Hubio sait de l'utilisateur (Settings › Memory) : les
     /// souvenirs et les réglages de la mémoire.
     ListMemories,
@@ -1194,6 +1306,11 @@ impl Request {
             Request::SetHomeLayout { .. } => "set_home_layout",
             Request::SetHomeSettings { .. } => "set_home_settings",
             Request::HomeRespond { .. } => "home_respond",
+            Request::Agenda => "agenda",
+            Request::AgendaSave { .. } => "agenda_save",
+            Request::AgendaMark { .. } => "agenda_mark",
+            Request::AgendaUndo { .. } => "agenda_undo",
+            Request::AgendaRun { .. } => "agenda_run",
             Request::ListMemories => "list_memories",
             Request::SaveMemory { .. } => "save_memory",
             Request::ConfirmMemory { .. } => "confirm_memory",
@@ -1305,6 +1422,11 @@ impl Request {
             | Request::SetHomeLayout { .. }
             | Request::SetHomeSettings { .. }
             | Request::HomeRespond { .. }
+            | Request::Agenda
+            | Request::AgendaSave { .. }
+            | Request::AgendaMark { .. }
+            | Request::AgendaUndo { .. }
+            | Request::AgendaRun { .. }
             | Request::ListMemories
             | Request::SaveMemory { .. }
             | Request::ConfirmMemory { .. }

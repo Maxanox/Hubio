@@ -1459,6 +1459,7 @@ impl Core {
         ) || hubio_tools::hub::TOOLS.contains(&name)
             || hubio_tools::home::TOOLS.contains(&name)
             || hubio_tools::pages::TOOLS.contains(&name)
+            || hubio_tools::agenda::TOOLS.contains(&name)
             || hubio_tools::widget::TOOLS.contains(&name)
             || hubio_tools::memory::TOOLS.contains(&name)
             || hubio_tools::os::TOOLS.contains(&name)
@@ -1646,6 +1647,9 @@ impl Core {
             }
             name if hubio_tools::memory::TOOLS.contains(&name) => {
                 self.run_memory_tool(&caller, ticket.task, &ticket.op, name, &ticket.arguments)
+            }
+            name if hubio_tools::agenda::TOOLS.contains(&name) => {
+                self.run_agenda_tool(&caller, ticket.task, name, &ticket.arguments)
             }
             hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
             hubio_tools::pages::GET_TOOL => self.web_pages_get_tool(&caller, ticket.task),

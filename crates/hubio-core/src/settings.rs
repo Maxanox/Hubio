@@ -1048,6 +1048,7 @@ mod tests {
                     right: 120,
                     thread: 520,
                 }),
+                ..Default::default()
             }),
             cloud: None,
             limits: None,

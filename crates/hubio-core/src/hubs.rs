@@ -1421,7 +1421,9 @@ impl Core {
                 json!({"add": labels, "from": "hub_history"}),
             )?;
         }
-        Ok(json!({"hub": hub, "exchanges": exchanges, "memory": memory}))
+        Ok(
+            json!({"hub": hub, "exchanges": exchanges, "memory": memory, "now": crate::home::LocalTime::at(crate::core::now_ms()).describe()}),
+        )
     }
 
     /// La tâche et tous ses threads (descendants), elle d'abord.
