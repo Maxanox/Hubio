@@ -41,6 +41,8 @@
 		request.tool === 'hub_message' && typeof request.arguments?.message === 'string'
 			? {
 					text: request.arguments.message,
+					// "Always" names the pair: not before we know both ends.
+					known: session.tasks.some((t) => t.id === request.task),
 					from: session.hubName(session.tasks.find((t) => t.id === request.task)?.conversation),
 					to: String(request.arguments.hub)
 				}
@@ -50,9 +52,11 @@
 
 {#if message}
 	<HubMessageCard
-		{...message}
+		text={message.text}
+		from={message.from}
+		to={message.to}
 		untrusted={request.labels?.untrusted}
-		{always}
+		always={always && message.known}
 		onanswer={(d) => onresolve(request.request, d)}
 	/>
 {:else}

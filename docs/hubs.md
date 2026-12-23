@@ -297,7 +297,9 @@ de ce hub-là.
    finis, le cœur garde la réponse (événement `message_answered`) et réveille
    Hubio dans la première conversation, avec les étiquettes de ce dont elle
    vient. Si l'utilisateur arrête la demande, rien ne revient ; si elle
-   échoue, Hubio le dit.
+   échoue, ou si un thread y reste en pause, Hubio le dit ; la réponse d'un
+   travail repris arrive ensuite. Une étiquette levée par l'utilisateur ne
+   l'était que pour la tâche : ce qui en sort la reprend.
 
 Garde-fous : un seul message par hub et par réponse ; un travail né d'un
 message n'en envoie pas ; la réponse compte comme un réveil, dont la chaîne

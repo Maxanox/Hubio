@@ -267,7 +267,13 @@ class Session {
 	};
 
 	/** Shows the conversation where a request to Hubio is. */
-	openConversationOf = (task: number) => this.openConversation(this.tasks.find((t) => t.id === task)?.conversation);
+	openConversationOf = async (task: number) => {
+		const find = () => this.tasks.find((t) => t.id === task);
+		if (!find()) await this.refresh();
+		const t = find();
+		if (t) this.openConversation(t.conversation);
+		else this.openModal('chat');
+	};
 
 	name = (id?: string) => this.components.find((c) => c.id === id)?.name ?? id;
 
@@ -382,7 +388,10 @@ class Session {
 		);
 		hubs.list(true).then(
 			(l) => {
-				const names = Object.fromEntries(l.map((h) => [h.id, h.name]));
+				const names = Object.fromEntries(
+					// Two hubs can have the same name: the identifier tells them apart.
+					l.map((h) => [h.id, l.some((o) => o.id !== h.id && o.name === h.name) ? `${h.name} (${h.id})` : h.name])
+				);
 				if (this.#change('hubs', names)) this.hubNames = names;
 			},
 			() => {}

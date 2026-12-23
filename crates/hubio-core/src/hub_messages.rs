@@ -153,8 +153,14 @@ impl Core {
         let t = self.task(task).map_err(failed)?;
         // The message may copy what this task read. The consent to use the
         // cloud does not follow: it was given for this task only.
-        let labels = t.labels.union(self.kept_local(t));
-        let untrusted_from = t.untrusted_from.clone();
+        // Nor does a label the user lifted: that too was for this task only.
+        let (labels, untrusted_from) = self.quoted_labels(&[task]).map_err(failed)?;
+        let labels = labels.union(self.kept_local(t));
+        let untrusted_from = untrusted_from.map(|_| {
+            t.untrusted_from
+                .clone()
+                .unwrap_or_else(|| "a message from another hub".into())
+        });
         let limits = self.reply_budget();
         let id = self.next_task;
         let message = HubMessage {
@@ -262,6 +268,10 @@ impl Core {
         let Some(message) = sent.message.clone().filter(|m| m.answer.is_none()) else {
             return Ok(());
         };
+        // Stopped by the user: they know.
+        if sent.state == TaskState::Cancelled {
+            return Ok(());
+        }
         let work: Vec<&Task> = self
             .tasks
             .range(id..)
@@ -285,19 +295,19 @@ impl Core {
             .filter(|(_, text)| !text.trim().is_empty())
             .collect();
         let reason = match sent.state {
-            // Stopped by the user: they know.
-            TaskState::Cancelled => return Ok(()),
             TaskState::Failed => WakeReason::Failed,
-            TaskState::Done => WakeReason::Done,
+            // A thread it started can still be paused: more may come.
+            TaskState::Done if work.iter().all(|t| t.state.is_terminal()) => WakeReason::Done,
             _ => WakeReason::Budget,
         };
-        let sources: Vec<TaskId> = if said.is_empty() {
-            vec![id]
-        } else {
-            said.iter().map(|(t, _)| *t).collect()
-        };
+        // The message's own task too: what goes back quotes the message.
+        let sources: Vec<TaskId> = std::iter::once(id)
+            .chain(said.iter().map(|(t, _)| *t).filter(|t| *t != id))
+            .collect();
         let (mut labels, untrusted_from) = self.quoted_labels(&sources)?;
-        labels = labels.union(self.kept_local(sent));
+        labels = labels
+            .union(self.birth_labels(id))
+            .union(self.kept_local(sent));
         let text = said
             .iter()
             .map(|(_, text)| text.trim())
@@ -317,12 +327,19 @@ impl Core {
                 "got no answer: {}.",
                 sent.outcome.as_deref().unwrap_or("it failed")
             ),
-            _ => "is paused there: it reached its step or time limit for one reply. The user can \
-                  let it continue from that hub."
-                .to_owned(),
+            _ => {
+                let mut what = "is paused there, by the user or at a step or time limit. The user \
+                                can let it continue from that hub; its answer will then come here."
+                    .to_owned();
+                if !text.is_empty() {
+                    what.push_str(&format!(" So far:\n\n{text}"));
+                }
+                what
+            }
         };
-        let hub = sent.conversation.clone().unwrap_or_default();
-        let asked = sent.description.clone();
+        // The wake first: if we stop in between, the answer is recorded at the
+        // next start, and `told` keeps it from being said twice.
+        self.wake_with_answer(id, &message, reason, &what, labels, untrusted_from, consent)?;
         // A pause is not an answer: the message can still get one.
         if reason != WakeReason::Budget {
             let hash = self.journal.put_blob(&text)?;
@@ -332,7 +349,24 @@ impl Core {
                 json!({"answer": blob_ref(&hash), "labels": labels}),
             )?;
         }
+        Ok(())
+    }
 
+    /// Wakes Hubio in the conversation that sent the message `id`.
+    #[allow(clippy::too_many_arguments)]
+    fn wake_with_answer(
+        &mut self,
+        id: TaskId,
+        message: &HubMessage,
+        reason: WakeReason,
+        what: &str,
+        labels: Labels,
+        untrusted_from: Option<String>,
+        consent: Option<bool>,
+    ) -> anyhow::Result<()> {
+        let sent = self.task(id)?;
+        let hub = sent.conversation.clone().unwrap_or_default();
+        let asked = sent.description.clone();
         // Back where it was asked, unless that conversation is gone: cleared,
         // or its hub deleted or archived.
         let Some(source) = self.tasks.get(&message.from_task) else {
@@ -740,5 +774,64 @@ mod tests {
         for (op, hub) in [("1", "lisbon"), ("2", "nowhere"), ("3", "maths")] {
             assert_eq!(send(&mut core, t, op, hub, "Ping")["status"], "invalid");
         }
+    }
+
+    #[test]
+    fn a_lifted_label_still_marks_what_leaves() {
+        let f = Fixture::new();
+        let mut core = f.with_hubs();
+        user(
+            &mut core,
+            "set_safety",
+            json!({"overrides": {"base.hub_messages": "allow"}}),
+        );
+        let t = ask(&mut core, "Read the Web", Some("maths"));
+        core.emit(t, "labels_added", json!({"add": {"untrusted": true}}))
+            .unwrap();
+        // Lifted by the user, for this task only.
+        user(
+            &mut core,
+            "relabel_task",
+            json!({"task": t, "remove": {"untrusted": true}, "reason": "I checked it"}),
+        );
+        assert!(!core.tasks[&t].labels.untrusted);
+        assert_eq!(send(&mut core, t, "1", "lisbon", "Hi")["status"], "done");
+        assert!(last(&core).labels.untrusted);
+        assert!(last(&core).untrusted_from.is_some());
+    }
+
+    #[test]
+    fn a_paused_thread_there_does_not_close_the_message() {
+        let f = Fixture::new();
+        let mut core = f.with_hubs();
+        user(
+            &mut core,
+            "set_safety",
+            json!({"overrides": {"base.hub_messages": "allow"}}),
+        );
+        let t = ask(&mut core, "Ask Lisbon", Some("maths"));
+        send(&mut core, t, "1", "lisbon", "When do we land?");
+        let sent = last(&core).id;
+        tool(
+            &mut core,
+            sent,
+            "1",
+            "task_delegate",
+            json!({"agent": "org.hubio.general-agent", "description": "Find the flight"}),
+        );
+        let thread = last(&core).id;
+        user(&mut core, "pause_task", json!({"task": thread}));
+        finish(&mut core, &hubio(), sent, "A thread is looking.");
+        // Maths hears that it is paused, and nothing is closed.
+        assert!(last(&core).description.contains("is paused there"));
+        assert!(core.tasks[&sent].message.as_ref().unwrap().answer.is_none());
+        user(&mut core, "resume_task", json!({"task": thread}));
+        let general = Peer::Agent("org.hubio.general-agent".parse().unwrap());
+        finish(&mut core, &general, thread, "3 pm");
+        let woken = last(&core).id;
+        finish(&mut core, &hubio(), woken, "You land at 3 pm.");
+        let back = last(&core);
+        assert_eq!(back.conversation.as_deref(), Some("maths"));
+        assert!(back.description.contains("You land at 3 pm."));
     }
 }
