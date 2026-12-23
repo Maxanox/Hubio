@@ -5,6 +5,10 @@
 #
 #   os/build.sh               # compile les binaires (Servo compris) dans l'image
 #   HUBIO_FEATURES= os/build.sh   # sans Servo, plus rapide (shell headless)
+#
+# The installed system then follows the published image (`bootc upgrade` in the
+# VM replaces this local build with it). HUBIO_UPDATES=ghcr.io/maxanox/hubio:stable
+# follows the stable channel instead. See docs/mises-a-jour.md.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,6 +52,7 @@ sudo podman run --rm --privileged --pid=host \
   -v "$out":/output \
   "$image" \
   bootc install to-disk --via-loopback --generic-image --filesystem "$fs" \
+    --target-imgref "${HUBIO_UPDATES:-ghcr.io/maxanox/hubio:dev}" \
     "${keyopt[@]}" /output/disk.raw
 sudo chown -R "$(id -u):$(id -g)" "$out"
 qemu-img convert -O qcow2 "$out/disk.raw" "$out/qcow2/disk.qcow2"

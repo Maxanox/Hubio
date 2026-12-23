@@ -806,6 +806,12 @@ avant le prototype ».
     devient un hub d'un clic (« Make it a hub ») et une page part dans un
     hub par « Move to ». Choisi par défaut (Maxence, 2026-12-16) : pas
     d'onglet Web hors des hubs ailleurs que dans Home. Voir `docs/web.md`.
+65. **L'image du système est publique, signée, et ne redémarre pas seule.**
+    Maxence (2026-12-23) a validé la publication publique. La CI publie
+    `ghcr.io/maxanox/hubio` (`:dev` à chaque `main` qui démarre, `:stable`
+    choisie à la main), signée par une clé ; un Hubio installé refuse le
+    reste. Le minuteur de Fedora qui met à jour et redémarre est masqué.
+    Voir [mises-a-jour.md](mises-a-jour.md).
 
 ## Choix faits en posant le squelette
 

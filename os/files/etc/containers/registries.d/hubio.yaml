@@ -1,0 +1,5 @@
+# Where to read (and, in the CI, write) the signatures of the Hubio image:
+# next to it, in the same registry. See docs/mises-a-jour.md.
+docker:
+  ghcr.io/maxanox/hubio:
+    use-sigstore-attachments: true

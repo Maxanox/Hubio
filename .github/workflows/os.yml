@@ -3,18 +3,48 @@ name: Image système
 # Construit l'image Fedora bootc, en fait un disque qcow2, le démarre dans QEMU
 # et vérifie que le cœur et le shell démarrent. Lancé à la main, ou quand os/
 # change. La première compilation de Servo est longue ; ensuite, cache Cargo.
+#
+# On main, the image that booted is then signed and published as
+# ghcr.io/maxanox/hubio:<version> and :dev. Running this workflow by hand with
+# a version in `promote` makes that same image :stable, without rebuilding.
+# See docs/mises-a-jour.md.
 on:
   workflow_dispatch:
+    inputs:
+      promote:
+        description: "Published version to make stable (e.g. 20261223.42); empty: build"
+        default: ""
   push:
     branches: [main]
-    paths: ["os/**", ".github/workflows/os.yml", ".containerignore"]
+    paths:
+      - "os/**"
+      - "crates/**"
+      - "components/**"
+      - "third_party/**"
+      - "ui/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/os.yml"
+      - ".containerignore"
   pull_request:
     paths: ["os/**", ".github/workflows/os.yml", ".containerignore"]
 
+# One build at a time per branch; never cut a publication in the middle.
+concurrency:
+  group: os-${{ github.ref }}-${{ inputs.promote && 'promote' || 'build' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REGISTRY_IMAGE: ghcr.io/maxanox/hubio
+
 jobs:
   image:
+    if: ${{ !inputs.promote }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
     steps:
       # Le dépôt est au format d'objets SHA-256 : checkout à la main.
       - name: Checkout (SHA-256)
@@ -26,6 +56,15 @@ jobs:
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
           git -c http.extraheader="$auth" fetch --depth=1 --no-tags origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
+
+      # Publish only from main, and only with the key whose public half is in
+      # the image: installed systems refuse anything else.
+      - name: Signing key
+        id: signing
+        if: github.ref == 'refs/heads/main'
+        env:
+          HUBIO_SIGNING_KEY: ${{ secrets.HUBIO_SIGNING_KEY }}
+        run: os/signing-key.sh check >> "$GITHUB_OUTPUT"
 
       - name: Libérer de la place disque
         run: |
@@ -67,8 +106,25 @@ jobs:
 
       - name: Construire l'image conteneur
         run: |
+          VERSION="$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           sudo podman build --skip-unused-stages=true --build-arg HUBIO_BIN=prebuilt \
+            --label org.opencontainers.image.version="$VERSION" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.title=Hubio \
+            --label org.opencontainers.image.description="Hubio, system image (bootc)" \
             -f os/Containerfile -t localhost/hubio:ci .
+
+      # Valve lets anyone redistribute the Steam launcher if its license
+      # agreement comes with it: no license in the image, no publication.
+      - name: Steam license
+        run: |
+          sudo podman run --rm localhost/hubio:ci sh -ec '
+            rpm -q steam
+            f=/usr/share/licenses/steam/steam_subscriber_agreement.txt
+            test -s "$f"
+            cat /usr/share/licenses/steam/COPYING "$f"'
 
       - name: Installer QEMU
         run: |
@@ -94,6 +150,7 @@ jobs:
             -v ./output:/output \
             localhost/hubio:ci \
             bootc install to-disk --via-loopback --generic-image --filesystem xfs \
+              --target-imgref "$REGISTRY_IMAGE:dev" \
               --karg audit=0 --karg systemd.journald.forward_to_console=1 \
               /output/disk.raw
           sudo chown -R "$USER" output
@@ -111,3 +168,37 @@ jobs:
           name: demarrage-qemu
           path: boot/
           if-no-files-found: warn
+
+      # The very image that just booted, signed for each name it gets: a
+      # signature for :dev is refused under :stable.
+      - name: Publish
+        if: steps.signing.outputs.publish == 'yes'
+        env:
+          HUBIO_SIGNING_KEY: ${{ secrets.HUBIO_SIGNING_KEY }}
+          TOKEN: ${{ github.token }}
+        run: |
+          os/signing-key.sh with-key os/publish.sh image localhost/hubio:ci "$VERSION"
+
+  promote:
+    if: ${{ inputs.promote && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout (SHA-256)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - name: Make it stable
+        env:
+          HUBIO_SIGNING_KEY: ${{ secrets.HUBIO_SIGNING_KEY }}
+          TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.promote }}
+        run: os/signing-key.sh with-key os/publish.sh promote "$VERSION"

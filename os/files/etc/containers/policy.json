@@ -1,0 +1,17 @@
+{
+    "default": [
+        {
+            "type": "insecureAcceptAnything"
+        }
+    ],
+    "transports": {
+        "docker": {
+            "ghcr.io/maxanox/hubio": [
+                {
+                    "type": "sigstoreSigned",
+                    "keyPath": "/usr/share/hubio/image-signing.pub"
+                }
+            ]
+        }
+    }
+}
