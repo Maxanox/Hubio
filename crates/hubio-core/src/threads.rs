@@ -367,6 +367,35 @@ impl Core {
             })
     }
 
+    /// What a request takes from the replies it quotes: the labels of the
+    /// tasks that wrote them, and where their untrusted content came from.
+    /// A quoted passage is the agent's text, not the user's words: without
+    /// this, quoting would bring back an untrusted reply that `hub_history`
+    /// withholds, with the user's voice.
+    pub(crate) fn quoted_labels(
+        &self,
+        quotes: &[TaskId],
+    ) -> anyhow::Result<(Labels, Option<String>)> {
+        let mut labels = Labels::default();
+        let mut from = None;
+        for id in quotes {
+            let t = self.task(*id)?;
+            labels = labels.union(t.labels);
+            // The user lifted a label for that task only: its reply still
+            // holds what it read (`hub_history` withholds it too).
+            let lifted = self
+                .events
+                .get(id)
+                .is_some_and(|e| e.iter().any(|e| e.kind == "label_removed"));
+            labels.untrusted |= lifted;
+            from = from.or(t.untrusted_from.clone());
+        }
+        let from = labels
+            .untrusted
+            .then(|| from.unwrap_or_else(|| "a reply you quoted".into()));
+        Ok((labels, from))
+    }
+
     /// The labels a task was born with: those of what its instructions may
     /// copy (`task_created`). Whoever reads the instructions takes them.
     pub(crate) fn birth_labels(&self, task: TaskId) -> Labels {

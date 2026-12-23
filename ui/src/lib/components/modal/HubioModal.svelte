@@ -30,6 +30,9 @@
 	import { windows } from '#lib/floating.svelte.js';
 	import ThreadDetail from '../home/ThreadDetail.svelte';
 	import ThreadList from '../threads/ThreadList.svelte';
+	import SelectionReply from '../SelectionReply.svelte';
+	import ReplyChips from '../ReplyChips.svelte';
+	import { composeReplies, quotedTasks, type Passage } from '#lib/quotes.js';
 	import ContextChips, { type Chip } from './ContextChips.svelte';
 	import { readContext, contextTag, excerpt, type AppContext } from '#lib/app-context.js';
 	import { readPageContext, sharePage, type PageContext } from '#lib/page-context.js';
@@ -480,11 +483,25 @@
 	/** Un fichier choisi dans la recherche : son nom dans le champ, sa référence à l'envoi. */
 	let primed: { shown: string; ref: string } | null = null;
 
+	/** The replies to passages of this conversation, sent with the next message. */
+	const conversationKey = $derived(session.conversation ?? '');
+	const replies = $derived(session.replies.filter((r) => r.conversation === conversationKey));
+	let selection: ReturnType<typeof SelectionReply> | undefined = $state();
+	let replyKey = 0;
+	function addReply(p: Passage, reply: string) {
+		session.replies = [...session.replies, { ...p, reply, key: Date.now() + replyKey++, conversation: conversationKey }];
+		tick().then(() => field?.focus());
+	}
+	const dropReplies = (keys: number[]) => (session.replies = session.replies.filter((r) => !keys.includes(r.key)));
+
 	async function send(text: string) {
+		// A reply still being written next to its passage goes too.
+		selection?.commit();
+		const quoted = mode === 'chat' ? replies : [];
 		let t = text.trim();
 		if (primed && primed.shown !== primed.ref) t = t.split(primed.shown).join(primed.ref);
 		primed = null;
-		if (!t || !session.hubio) return;
+		if ((!t && quoted.length === 0) || !session.hubio) return;
 		const c = parseCommand(t);
 		// La pastille ne se voit que dans la conversation : depuis la
 		// recherche, le contexte ne part pas (il reste, montré, pour la suite).
@@ -495,6 +512,8 @@
 		if (c) {
 			unknown = c.known ? '' : c.name;
 			if (c.known) session.command(c.name);
+			// The passages they answered are gone from the conversation.
+			if (c.name === 'clear') dropReplies(quoted.map((r) => r.key));
 		} else {
 			unknown = '';
 			// Ce qu'on regardait dans l'app part avec la demande, une fois.
@@ -506,7 +525,8 @@
 				appContext = null;
 				pageContext = null;
 			}
-			await session.askHere(joint + encoder(t));
+			dropReplies(quoted.map((r) => r.key));
+			await session.askHere(joint + composeReplies(quoted, encoder(t)), quotedTasks(quoted));
 		}
 		await tick();
 		field?.focus();
@@ -766,16 +786,20 @@
 								onstop={session.stop}
 							/>
 						{/each}
+						{#key conversationKey}
+							<SelectionReply bind:this={selection} {feed} onreply={addReply} />
+						{/key}
 					</div>
 					<ContextChips chips={[...appChips, ...(session.omniscient ? [] : (session.here?.chips ?? []))]} {far} ondown={atBottom} />
 				</div>
 				<form
-					class={['hb-float-input hb-chat-field', input && 'focus']}
+					class={['hb-float-input hb-chat-field', input && 'focus', replies.length > 0 && 'has-replies']}
 					onsubmit={(e) => {
 						e.preventDefault();
 						send(session.draft);
 					}}
 				>
+					<ReplyChips {replies} onremove={(key) => dropReplies([key])} />
 					<textarea
 						bind:this={field}
 						use:mentions={{ extra: thingsHere }}
@@ -794,12 +818,12 @@
 						onfocus={() => (input = true)}
 						onblur={() => (input = false)}
 					></textarea>
-					{#if running && !session.draft.trim()}
+					{#if running && !session.draft.trim() && replies.length === 0}
 						<button type="button" class="send" aria-label="Stop the reply" title="Stop the reply" onclick={() => session.stop(running.task.id)}>
 							<SquareIcon class="size-3.5" color={ink.onLight} fill={ink.onLight} data-n={n()} />
 						</button>
 					{:else}
-						<button type="submit" class="send" disabled={!session.hubio || !session.draft.trim()} aria-label="Send">
+						<button type="submit" class="send" disabled={!session.hubio || (!session.draft.trim() && replies.length === 0)} aria-label="Send">
 							<ArrowUpIcon class="size-4" color={ink.onLight} strokeWidth={2.25} data-n={n()} />
 						</button>
 					{/if}
@@ -1125,6 +1149,8 @@
 		min-height: 0;
 	}
 	.feed {
+		/* The reply field of a selected passage is placed in it. */
+		position: relative;
 		flex: 1 1 auto;
 		display: flex;
 		flex-direction: column;

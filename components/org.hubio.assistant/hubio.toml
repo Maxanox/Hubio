@@ -26,7 +26,7 @@
 # adresse qu'il compose lui-même demande (docs/recherche-web.md).
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.11.3"
+version = "0.11.4"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [

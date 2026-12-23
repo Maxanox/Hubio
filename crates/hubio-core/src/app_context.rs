@@ -29,14 +29,36 @@ const MAX_PATH: usize = 1024;
 pub const MAX_SELECTION: usize = 8000;
 
 /// La demande sans le contexte joint en tête (`<Viewing …>…</Viewing>`),
-/// pour la résumer (titres, « à propos »).
-pub fn without_viewing(text: &str) -> &str {
-    if text.starts_with("<Viewing ")
+/// et sans les passages cités, pour la résumer (titres, « à propos »).
+pub fn without_viewing(text: &str) -> String {
+    let rest = if text.starts_with("<Viewing ")
         && let Some(end) = text.find("</Viewing>")
     {
-        return text[end + "</Viewing>".len()..].trim_start();
+        text[end + "</Viewing>".len()..].trim_start()
+    } else {
+        text
+    };
+    without_quotes(rest)
+}
+
+/// A request without the passages it quotes (Markdown `>` lines, see
+/// `ui/src/lib/quotes.ts`): only what the user wrote. A request that is
+/// nothing but quotes keeps no text of theirs.
+pub fn without_quotes(text: &str) -> String {
+    if !text.lines().any(|l| l.starts_with('>')) {
+        return text.to_owned();
     }
-    text
+    let kept: Vec<&str> = text.lines().filter(|l| !l.starts_with('>')).collect();
+    let kept = kept.join("\n").trim().to_owned();
+    if kept.is_empty() {
+        return "(a quoted passage)".to_owned();
+    }
+    // Two quotes in a row leave a hole of blank lines.
+    let mut out = kept;
+    while out.contains("\n\n\n") {
+        out = out.replace("\n\n\n", "\n\n");
+    }
+    out
 }
 
 /// Vrai si `name` est un outil de contexte.
@@ -221,6 +243,18 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quotes_are_left_out_of_a_summary() {
+        let text = "> First, the plan.\n> Then the image.\n\nok\n\n> Public?\n\ngo ahead";
+        assert_eq!(without_quotes(text), "ok\n\ngo ahead");
+        assert_eq!(without_quotes("a > b\nc"), "a > b\nc");
+        assert_eq!(without_quotes("> only this"), "(a quoted passage)");
+        assert_eq!(
+            without_viewing("<Viewing app=\"Docs\">x</Viewing>\n\n> q\n\nyes"),
+            "yes"
+        );
+    }
 
     #[test]
     fn parses_and_bounds_a_context() {

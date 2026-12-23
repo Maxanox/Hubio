@@ -783,6 +783,12 @@ summary,
 	--hb-text-md: 1.0625rem;
 	--hb-chat-col: 46rem;
 }
+/* A passage is quoted whole, its links and object chips included. */
+.hb-chat-feed [data-quotable] a,
+.hb-chat-feed [data-quotable] .hb-object {
+	-webkit-user-select: text;
+	user-select: text;
+}
 .hb-float-input.hb-chat-field {
 	margin-left: max(0.875rem, calc((100% - var(--hb-chat-col)) / 2 - 0.5rem));
 	margin-right: max(0.875rem, calc((100% - var(--hb-chat-col)) / 2 - 0.5rem));
@@ -813,6 +819,11 @@ summary,
 	border: 1px solid var(--hb-line-strong);
 	background: var(--hb-menu);
 	box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.3);
+}
+/* Replies to selected passages wait on their own row, above the text. */
+.hb-float-input.has-replies {
+	flex-wrap: wrap;
+	row-gap: 0.375rem;
 }
 .hb-float-input.focus {
 	border-color: var(--hb-accent);
