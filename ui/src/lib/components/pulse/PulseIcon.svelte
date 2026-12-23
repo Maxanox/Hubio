@@ -9,6 +9,9 @@
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import BatteryLowIcon from '@lucide/svelte/icons/battery-low';
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import Volume2Icon from '@lucide/svelte/icons/volume-2';
+	import VolumeXIcon from '@lucide/svelte/icons/volume-x';
+	import SunIcon from '@lucide/svelte/icons/sun';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
@@ -25,6 +28,9 @@
 		battery: BatteryLowIcon,
 		search: SearchIcon,
 		moon: MoonIcon,
+		sound: Volume2Icon,
+		muted: VolumeXIcon,
+		brightness: SunIcon,
 		working: BotIcon,
 		calendar: CalendarIcon,
 		bell: BellIcon

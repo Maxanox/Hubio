@@ -28,6 +28,8 @@
 	let opened = $state(false);
 	let width = $state(0);
 	let height = $state(0);
+	/** The window's width: a menu on the right opens towards the left. */
+	let screen = $state(0);
 
 	onMount(() => {
 		// Two frames: the first sets the starting shape, the second starts
@@ -54,11 +56,13 @@
 	const grown = $derived(opened && !closing);
 </script>
 
+<svelte:window bind:innerWidth={screen} />
+
 <div
 	class={['menu', grown && 'grown', closing && 'closing']}
 	role="menu"
 	tabindex="-1"
-	style:left="{from.x}px"
+	style:left="{grown ? Math.max(8, Math.min(from.x, screen - width - 10)) : from.x}px"
 	style:top={grown ? '2.75rem' : `${from.y}px`}
 	style:width="{grown ? width : from.width}px"
 	style:height="{grown ? height : closing ? 0 : from.height}px"
@@ -82,6 +86,7 @@
 			width var(--hb-motion-2) var(--grow),
 			height var(--hb-motion-2) var(--grow),
 			top var(--hb-motion-2) var(--hb-ease-out),
+			left var(--hb-motion-2) var(--grow),
 			border-radius var(--hb-motion-2) var(--hb-ease-out),
 			opacity var(--hb-motion-out) var(--hb-ease-out);
 	}

@@ -20,7 +20,7 @@ hubio-manifest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "param"] }
 base64 = "0.22"
 hubio-documents = { workspace = true, features = ["draw"] }
 # Small pictures for the Files page (the decoders Servo already brings).

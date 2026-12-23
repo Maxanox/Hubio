@@ -35,6 +35,7 @@ use hubio_protocol::shortcuts::Keymap;
 use serde_json::json;
 
 use crate::appearance::Appearance;
+use crate::machine::Machine;
 use crate::session::{
     Compositor, ContentBox, FloatError, FloatFrame, PipSizes, SystemInfo, Viewport, Views, Visit,
     VisitNav,
@@ -288,6 +289,8 @@ pub struct Bridge {
     web_data: Option<PathBuf>,
     /// The PDF on screen: its path, its date, its bytes.
     open_pdf: Mutex<Option<OpenPdf>>,
+    /// Sound, brightness, Wi-Fi, what is busy, sleep (the home page only).
+    machine: Machine,
 }
 
 /// Le dossier de l'app `id` : parmi celles du système, puis les apps
@@ -318,6 +321,7 @@ impl Bridge {
             user_apps: None,
             web_data: None,
             open_pdf: Mutex::default(),
+            machine: Machine::default(),
         }
     }
 
@@ -458,6 +462,7 @@ impl Bridge {
             user_apps,
             web_data: None,
             open_pdf: Mutex::default(),
+            machine: Machine::default(),
         })
     }
 
@@ -475,6 +480,7 @@ impl Bridge {
             user_apps: None,
             web_data: None,
             open_pdf: Mutex::default(),
+            machine: Machine::default(),
         })
     }
 
@@ -620,6 +626,10 @@ impl Bridge {
         if rest.starts_with("file/") {
             return Some(Lane::Files);
         }
+        // Programs are asked: some take their time (joining a network).
+        if rest.starts_with("shell/machine") {
+            return Some(Lane::Alone);
+        }
         rest.starts_with("api/").then_some(Lane::Queue)
     }
 
@@ -713,6 +723,41 @@ impl Bridge {
             "system" => {
                 let info = SystemInfo::read(compositor.request(&json!({"op":"list"})).is_some());
                 BridgeResponse::json(200, &json!({ "ok": true, "result": info }))
+            }
+            "machine" => {
+                BridgeResponse::json(200, &json!({ "ok": true, "result": self.machine.read() }))
+            }
+            "machine_load" => {
+                BridgeResponse::json(200, &json!({ "ok": true, "result": self.machine.load() }))
+            }
+            "machine_wifi" => {
+                let scan = query_param(query, "scan").as_deref() == Some("1");
+                match self.machine.wifi_networks(scan) {
+                    Ok(found) => BridgeResponse::json(200, &json!({ "ok": true, "result": found })),
+                    Err(e) => BridgeResponse::error(400, e),
+                }
+            }
+            "machine_set" => {
+                let get = |name| query_param(query, name);
+                let percent = || get("to").and_then(|v| v.parse::<u32>().ok());
+                let on = get("to").as_deref() == Some("on");
+                let done = match (get("what").as_deref(), percent()) {
+                    (Some("volume"), Some(p)) => self.machine.set_volume(p),
+                    (Some("brightness"), Some(p)) => self.machine.set_brightness(p),
+                    (Some("muted"), _) => self.machine.set_muted(on),
+                    (Some("wifi"), _) => self.machine.set_wifi(on),
+                    (Some("network"), _) => self
+                        .machine
+                        .join_wifi(&get("to").unwrap_or_default(), get("password").as_deref()),
+                    (Some("power"), _) => {
+                        self.machine.sleep_or_stop(&get("to").unwrap_or_default())
+                    }
+                    _ => Err("what: volume, brightness, muted, wifi, network or power".into()),
+                };
+                match done {
+                    Ok(()) => ok(),
+                    Err(e) => BridgeResponse::error(400, e),
+                }
             }
             "launch" => {
                 let Some(id) = id else {

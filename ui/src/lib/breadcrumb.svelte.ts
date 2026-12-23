@@ -69,10 +69,13 @@ export interface BreadcrumbHub {
 /** The tabs every hub has: switching hub keeps them. */
 export const FIXED_TABS = ["overview", "threads", "activity", "web"];
 
+/** The menu of the machine itself, at the right of the bar. */
+export const MACHINE_MENU = -2;
+
 class Breadcrumb {
   /** The hub on screen (set by its page), or null. */
   hub: BreadcrumbHub | null = $state(null);
-  /** The open menu: a segment index, -1 for the logo. */
+  /** The open menu: a segment index, -1 for the logo, MACHINE_MENU. */
   menu: number | null = $state(null);
   /** When a menu last closed (ms). */
   closedAt = 0;

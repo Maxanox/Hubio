@@ -53,6 +53,8 @@ const FIXED: Command[] = [
 	page('pulse', 'Pulse', 'notifications bar calm quiet hours barre'),
 	page('shortcuts', 'Keyboard shortcuts', 'keys raccourcis clavier'),
 	page('about', 'About Hubio', 'version update à propos'),
+	act('machine', 'This computer', 'sound volume brightness battery processor memory disk busy monitor son luminosité batterie mémoire disque moniteur sleep restart shut down éteindre redémarrer veille'),
+	act('wifi', 'Wi-Fi', 'wifi network internet connection réseau connexion'),
 	act('clipboard', 'Copied lately', 'clipboard history paste presse-papiers copier coller'),
 	act('folder', 'New folder', 'create files nouveau dossier créer', 'In Files'),
 	act('text', 'New text file', 'create files nouveau fichier texte créer', 'In Files')

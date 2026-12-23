@@ -6,11 +6,13 @@ import { applyAppearance } from '#lib/appearance.svelte.js';
 import { PLACES, TOOLS } from '#lib/components/bar/places.js';
 import { core, type InterfacePreferences } from '#lib/core.js';
 import { files, TRASH } from '#lib/files.svelte.js';
+import { breadcrumb, MACHINE_MENU } from '#lib/breadcrumb.svelte.js';
+import { machine } from '#lib/machine.svelte.js';
 import { reduceMotion } from '#lib/motion.js';
 import { pulse } from '#lib/pulse.svelte.js';
 import { session } from '#lib/session.svelte.js';
 
-async function change(prefs: Partial<InterfacePreferences>) {
+export async function change(prefs: Partial<InterfacePreferences>) {
 	try {
 		const kept = (await core.setInterface(prefs)).interface;
 		applyAppearance(kept);
@@ -41,6 +43,11 @@ export async function runCommand(id: string): Promise<void> {
 		case 'motion':
 			session.closeModal();
 			return change({ reduce_motion: name === 'still' });
+		case 'machine':
+		case 'wifi':
+			session.closeModal();
+			machine.showNetworks = name === 'wifi';
+			return void (await breadcrumb.open(MACHINE_MENU));
 		case 'calm':
 		case 'uncalm':
 			session.closeModal();

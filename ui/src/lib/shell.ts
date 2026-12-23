@@ -137,6 +137,33 @@ export interface SystemInfo {
 	compositor: boolean;
 }
 
+/** The machine itself; what it doesn't have is null. */
+export interface MachineInfo {
+	sound: { percent: number; muted: boolean } | null;
+	/** The screen's, in percent. */
+	brightness: number | null;
+	wifi: { on: boolean; name: string | null } | null;
+	/** Hubio may put it to sleep, restart it, shut it down. */
+	power: boolean;
+}
+export interface WifiNetwork {
+	name: string;
+	signal: number;
+	secured: boolean;
+	connected: boolean;
+	/** Joined before: no password to give. */
+	known: boolean;
+}
+export interface MachineLoad {
+	/** Percent of the whole processor. */
+	processor: number;
+	/** Used, whole (bytes). */
+	memory: [number, number];
+	disk: [number, number] | null;
+	busiest: { name: string; processor: number; memory: number }[];
+}
+export type MachineSetting = 'volume' | 'brightness' | 'muted' | 'wifi' | 'network' | 'power';
+
 /** Une app Linux livrée avec le système (ex. Steam dans gamescope), que le
  *  compositeur lance dans sa propre fenêtre. */
 export interface NativeApp {
@@ -201,6 +228,18 @@ async function call(action: string, id?: string | number, query = ''): Promise<a
 
 export const shell = {
 	system: async (): Promise<SystemInfo> => (await call('system')).result,
+	machine: async (): Promise<MachineInfo> => (await call('machine')).result,
+	machineLoad: async (): Promise<MachineLoad> => (await call('machine_load')).result,
+	/** The networks around; `scan` looks again (a few seconds). */
+	wifiNetworks: async (scan = false): Promise<WifiNetwork[]> =>
+		(await call('machine_wifi', undefined, scan ? '?scan=1' : '')).result,
+	machineSet: (what: MachineSetting, to: string | number, password?: string) =>
+		call(
+			'machine_set',
+			undefined,
+			`?what=${what}&to=${encodeURIComponent(String(to))}` +
+				(password !== undefined ? '&password=' + encodeURIComponent(password) : '')
+		),
 	/** Ouvre l'app au premier plan (ou la ramène devant) ; renvoie sa vue.
 	 *  Avec `hub`, comme vue de ce hub (l'app doit le savoir : table [hub]). */
 	launch: async (id: string, where: LaunchIn = {}): Promise<number> => {

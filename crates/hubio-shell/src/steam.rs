@@ -372,7 +372,7 @@ fn playtimes(root: &Path, account: Option<u64>) -> BTreeMap<u32, (u64, u64)> {
     out
 }
 
-fn disk_space(path: &Path) -> (Option<u64>, Option<u64>) {
+pub(crate) fn disk_space(path: &Path) -> (Option<u64>, Option<u64>) {
     match rustix::fs::statvfs(path) {
         Ok(s) => (
             Some(s.f_bavail.saturating_mul(s.f_frsize)),

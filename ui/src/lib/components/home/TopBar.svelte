@@ -14,6 +14,7 @@
 	import { session } from '#lib/session.svelte.js';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import Pulse from '../pulse/Pulse.svelte';
+	import MachineMenu from '../bar/MachineMenu.svelte';
 	import Trail from '../bar/Trail.svelte';
 	import Counter from '../Counter.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
@@ -21,13 +22,6 @@
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import BellRingIcon from '@lucide/svelte/icons/bell-ring';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
-	import WifiIcon from '@lucide/svelte/icons/wifi';
-	import WifiOffIcon from '@lucide/svelte/icons/wifi-off';
-	import EthernetPortIcon from '@lucide/svelte/icons/ethernet-port';
-	import BatteryFullIcon from '@lucide/svelte/icons/battery-full';
-	import BatteryMediumIcon from '@lucide/svelte/icons/battery-medium';
-	import BatteryLowIcon from '@lucide/svelte/icons/battery-low';
-	import BatteryChargingIcon from '@lucide/svelte/icons/battery-charging';
 
 	let {
 		now,
@@ -67,16 +61,6 @@
 		now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 	);
 	const time = $derived(now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
-
-	const network = $derived(
-		!system
-			? ''
-			: system.network.kind === 'wifi'
-				? `Wi-Fi (${system.network.interface})`
-				: system.network.kind === 'ethernet'
-					? `Wired (${system.network.interface})`
-					: 'Offline'
-	);
 </script>
 
 <header class="topbar">
@@ -131,32 +115,7 @@
 		<a href={resolve('/settings')} class="chip" title="Settings ({shortcutKey('settings', '+')})">
 			<SettingsIcon class="size-3.5" color={ink.muted} />
 		</a>
-		{#if system}
-			<span class="chip" title={network}>
-				{#if system.network.kind === 'wifi'}
-					<WifiIcon class="size-3.5" color={ink.muted} />
-				{:else if system.network.kind === 'ethernet'}
-					<EthernetPortIcon class="size-3.5" color={ink.muted} />
-				{:else}
-					<WifiOffIcon class="size-3.5" color={ink.danger} />
-				{/if}
-			</span>
-			{#if system.battery}
-				{@const b = system.battery}
-				<span class="chip" title={b.charging ? 'Charging' : 'On battery'}>
-					{#if b.charging}
-						<BatteryChargingIcon class="size-3.5" color={ink.ok} />
-					{:else if b.percent > 60}
-						<BatteryFullIcon class="size-3.5" color={ink.muted} />
-					{:else if b.percent > 20}
-						<BatteryMediumIcon class="size-3.5" color={ink.muted} />
-					{:else}
-						<BatteryLowIcon class="size-3.5" color={ink.danger} />
-					{/if}
-					<span class="tabular-nums">{b.percent} %</span>
-				</span>
-			{/if}
-		{/if}
+		{#if system}<MachineMenu {system} />{/if}
 	</div>
 </header>
 

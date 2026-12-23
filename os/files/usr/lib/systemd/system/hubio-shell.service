@@ -27,6 +27,9 @@ StateDirectory=hubio-shell
 Environment=HOME=/var/lib/hubio-shell
 Environment=LIBSEAT_BACKEND=logind
 Environment=XDG_SESSION_TYPE=wayland
+# La machine est à Hubio : son menu peut la mettre en veille ou l'éteindre
+# (docs/machine.md). Jamais dans la démo.
+Environment=HUBIO_OWN_MACHINE=1
 Environment=XKB_DEFAULT_LAYOUT=fr
 ExecStart=/usr/bin/hubio-compositor --backend drm --native-apps /usr/share/hubio/native-apps -- /usr/bin/hubio-shell --engine servo --ui /usr/share/hubio/ui --components /usr/share/hubio/components --user-apps /var/lib/hubio-apps
 # Le compositeur s'arrête quand le shell se termine : on relance toujours.

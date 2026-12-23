@@ -16,7 +16,7 @@
 	import { memo } from '#lib/memo.js';
 	import { windows } from '#lib/floating.svelte.js';
 	import { hubs } from '#lib/hubs.js';
-	import { breadcrumb, FIXED_TABS, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
+	import { breadcrumb, FIXED_TABS, MACHINE_MENU, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import { params } from '#lib/navigation.js';
 	import { session } from '#lib/session.svelte.js';
 	import { basePage } from '#lib/pages/base.js';
@@ -148,14 +148,15 @@
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
 	// The menu follows breadcrumb.menu; it closes by shrinking (180 ms).
 	$effect(() => {
-		const i = breadcrumb.menu;
+		// The machine's menu is the bar's (MachineMenu.svelte).
+		const i = breadcrumb.menu === MACHINE_MENU ? null : breadcrumb.menu;
 		untrack(() => {
 			if (i === null) {
 				if (shown && !closing) {
 					closing = true;
 					clearTimeout(closeTimer);
 					closeTimer = setTimeout(() => {
-						if (breadcrumb.menu === null) shown = null;
+						if (breadcrumb.menu === null || breadcrumb.menu === MACHINE_MENU) shown = null;
 						closing = false;
 					}, 180);
 				}

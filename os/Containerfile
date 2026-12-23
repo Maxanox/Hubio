@@ -47,6 +47,11 @@ FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
 RUN dnf -y install mesa-dri-drivers mesa-libEGL mesa-libgbm libdrm libinput libseat \
       libwayland-egl libwayland-cursor libxkbcommon fontconfig dejavu-sans-fonts && dnf clean all
 
+# Le menu de l'ordinateur (docs/machine.md) : le Wi-Fi (NetworkManager, ses
+# droits par polkit, les micrologiciels des cartes courantes).
+RUN dnf -y install --skip-unavailable NetworkManager NetworkManager-wifi wpa_supplicant polkit \
+      iwlwifi-mvm-firmware iwlwifi-dvm-firmware atheros-firmware realtek-firmware mt7xxx-firmware && dnf clean all
+
 # Les jeux (étape 0, décision 23, docs/jeux.md) : le son (PipeWire), Vulkan
 # et les bibliothèques 32 bits dont Steam a besoin, gamescope (le compositeur
 # de jeu de Valve, qui apporte son propre XWayland) et Steam. Steam et les

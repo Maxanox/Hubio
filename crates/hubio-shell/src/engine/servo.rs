@@ -1215,6 +1215,20 @@ impl State {
             }
             return false;
         }
+        // The keys of the machine itself (sound, brightness): the home page
+        // sets them and shows it in Pulse. Held down, they go on.
+        if let Some(key) = machine_key(&event.logical_key) {
+            if let Some(home) = self.home.borrow().as_ref() {
+                home.webview.evaluate_javascript(
+                    format!("window.__hubioMachine && window.__hubioMachine('{key}')"),
+                    |_| {},
+                );
+            }
+            if suppressed.is_none() {
+                self.suppressed.borrow_mut().push(event.physical_key);
+            }
+            return true;
+        }
         let m = self.modifiers.get();
         let named = |n: WinitNamedKey| event.logical_key == WinitKey::Named(n);
         // Échap referme la visite, où que soit le clavier.
@@ -1602,6 +1616,18 @@ fn convert_modifiers(m: ModifiersState) -> Modifiers {
     out.set(Modifiers::ALT, m.alt_key());
     out.set(Modifiers::META, m.super_key());
     out
+}
+
+/// What a key of the keyboard asks of the machine itself.
+fn machine_key(key: &WinitKey) -> Option<&'static str> {
+    match key {
+        WinitKey::Named(WinitNamedKey::AudioVolumeUp) => Some("louder"),
+        WinitKey::Named(WinitNamedKey::AudioVolumeDown) => Some("quieter"),
+        WinitKey::Named(WinitNamedKey::AudioVolumeMute) => Some("mute"),
+        WinitKey::Named(WinitNamedKey::BrightnessUp) => Some("brighter"),
+        WinitKey::Named(WinitNamedKey::BrightnessDown) => Some("dimmer"),
+        _ => None,
+    }
 }
 
 /// The key a page receives. winit and Servo both name keys as the W3C does,

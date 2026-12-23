@@ -29,7 +29,12 @@ const chosen = $state<{ theme: ThemeChoice; accent: AccentName; backdrop: Backdr
 	accent: 'periwinkle',
 	backdrop: 'glow'
 });
+/** What is on screen now, by the hour or not. */
+let lit = $state(false);
 export const appearance = {
+	get light() {
+		return lit;
+	},
 	get theme() {
 		return chosen.theme;
 	},
@@ -54,6 +59,7 @@ export function applyAppearance(p: InterfacePreferences | null | undefined, now 
 		}
 		const hour = now.getHours();
 		const light = chosen.theme === 'light' || (chosen.theme === 'auto' && hour >= DAY[0] && hour < DAY[1]);
+		lit = light;
 		const look = { theme: light ? 'light' : 'dark', accent: chosen.accent, backdrop: chosen.backdrop };
 		if (JSON.stringify(look) === applied) return;
 		applied = JSON.stringify(look);
