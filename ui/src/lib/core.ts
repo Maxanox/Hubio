@@ -136,10 +136,19 @@ export interface PendingRequest {
   capabilities?: string[];
   /** Carte posée par une étiquette : ni « Always » ni « in this hub ». */
   label_card?: boolean;
+  /** A routine asks for the cloud model: "Always" is for that routine. */
+  routine_card?: boolean;
 }
+
+/** What "Always" means on this card. */
+export const alwaysTitle = (p: PendingRequest) =>
+  p.routine_card
+    ? "Each time this routine runs. Change it in the routine, in Agenda"
+    : "Always allow this exact action for this agent. Remove it any time in Settings › Safety › Exceptions";
 
 /** « Always » a un sens sur cette carte (le cœur refuse sinon). */
 export function canAlways(p: PendingRequest): boolean {
+  if (p.routine_card) return true;
   const caps = [p.capability, ...(p.capabilities ?? [])];
   return (
     !p.label_card &&
@@ -781,6 +790,8 @@ export interface AgendaDraft {
   repeat?: AgendaRepeat;
   /** A routine's request to Hubio. */
   prompt?: string;
+  /** A routine that may use the cloud model with private files, without asking each time. */
+  cloud?: boolean;
 }
 export interface AgendaItem extends AgendaDraft {
   id: string;

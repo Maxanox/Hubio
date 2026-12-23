@@ -88,6 +88,11 @@ pub struct Item {
     /// A routine's request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// It may send what it reads of the user's files to the cloud model
+    /// without asking each time: the user's word, for this request as it is
+    /// written. Content from outside still asks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cloud: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -472,6 +477,8 @@ impl Core {
                 .prompt
                 .map(|p| p.trim().to_owned())
                 .filter(|_| kind == Kind::Routine),
+            // What an agent writes, even approved, is another request.
+            cloud: draft.cloud && kind == Kind::Routine && writer.actor == "user",
             paused: before.as_ref().is_some_and(|b| b.paused),
             done_ms: before.as_ref().and_then(|b| b.done_ms),
             snoozed_ms: before
@@ -664,6 +671,27 @@ impl Core {
         Ok(json!(item))
     }
 
+    /// The routine whose last run is this task.
+    pub(crate) fn routine_of(&self, task: TaskId) -> Option<&Item> {
+        self.agenda
+            .items
+            .iter()
+            .find(|i| i.kind == Kind::Routine && i.last_task == Some(task))
+    }
+
+    /// "Always for this routine", on the card that asks for the cloud model.
+    pub(crate) fn routine_may_use_cloud(&mut self, task: TaskId) -> anyhow::Result<()> {
+        let id = self
+            .routine_of(task)
+            .map(|i| i.id.clone())
+            .ok_or_else(|| anyhow::anyhow!("this task is not the last run of a routine"))?;
+        if let Some(i) = self.agenda.position(&id) {
+            self.agenda.items[i].cloud = true;
+        }
+        self.save_agenda()?;
+        self.audit("user", json!({"type": "routine_cloud", "item": id}))
+    }
+
     /// The user runs a routine now; its next time does not change.
     pub(crate) fn agenda_run(&mut self, id: &str) -> anyhow::Result<Value> {
         let item = self
@@ -758,6 +786,11 @@ impl Core {
             json!({"type": "task_created", "task": id, "description": request, "budget": limits.actions,
                    "limits": limits, "agent": agent, "hub": hub, "routine": item.id}),
         )?;
+        // Said once by the user for this routine. `untrusted` stays false:
+        // content from outside read on the way asks all the same.
+        if item.cloud {
+            self.emit(id, "cloud_consent", json!({"untrusted": false}))?;
+        }
         if let Some(i) = self.agenda.position(&item.id) {
             self.agenda.items[i].last_run_ms = Some(now);
             self.agenda.items[i].last_task = Some(id);
@@ -873,6 +906,7 @@ impl Core {
                 end_ms: end.map(|w| w.0),
                 repeat: a.repeat,
                 prompt: a.prompt,
+                cloud: false,
             };
             let (item, _) = self.agenda_write(&writer, None, draft).map_err(invalid)?;
             let undo = UndoEntry::AgendaRemove {
@@ -940,6 +974,7 @@ impl Core {
                     end_ms,
                     repeat,
                     prompt: a.prompt.clone().or_else(|| before.prompt.clone()),
+                    cloud: false,
                 };
                 version = self
                     .agenda_write(&writer, Some(&a.id), draft)

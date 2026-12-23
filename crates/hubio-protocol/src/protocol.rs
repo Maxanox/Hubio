@@ -171,6 +171,10 @@ pub struct AgendaDraft {
     /// A routine's request to Hubio.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// A routine that may send what it reads of the user's files to the cloud
+    /// model without asking each time. Only the user says so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cloud: bool,
 }
 
 /// What the user does to their files (`files_change`). Paths are `~/…`;

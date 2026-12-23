@@ -2060,6 +2060,9 @@ impl Core {
                             // n'existent pas sur une carte posée par une
                             // étiquette.
                             v["label_card"] = json!(self.label_card(p));
+                            if self.routine_card(p) {
+                                v["routine_card"] = json!(true);
+                            }
                             Some(v)
                         }
                         _ => None,
@@ -2711,6 +2714,18 @@ impl Core {
     /// Une carte posée par une étiquette : une des capabilities, permise
     /// sans étiquette, serait durcie par les étiquettes que la tâche avait
     /// au moment de la demande (réglages de Settings › Safety actuels).
+    /// The card asks to send a routine's private task to the cloud: it can be
+    /// answered for all the runs of that routine.
+    fn routine_card(&self, pending: &PendingRequest) -> bool {
+        pending.tool.is_none()
+            && pending.capability.to_string() == CLOUD_PRIVATE
+            && self
+                .tasks
+                .get(&pending.task)
+                .is_some_and(|t| !t.labels.untrusted)
+            && self.routine_of(pending.task).is_some()
+    }
+
     pub(crate) fn label_card(&self, pending: &PendingRequest) -> bool {
         if pending.labels.is_empty() {
             return false;
@@ -2829,6 +2844,14 @@ impl Core {
             matches!(state, RequestState::Pending { .. }),
             "request {request} is no longer waiting for an answer"
         );
+        // The core's own question about the cloud, for a routine: "Always" is
+        // for that routine only, and not for content from outside.
+        let decision = if decision == Resolution::Always && self.routine_card(&pending) {
+            self.routine_may_use_cloud(pending.task)?;
+            Resolution::Once
+        } else {
+            decision
+        };
         let task = self.task(pending.task)?;
         let hub = task.hub.clone();
         if matches!(decision, Resolution::ForHub | Resolution::Always) {

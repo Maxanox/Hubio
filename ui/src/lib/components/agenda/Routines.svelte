@@ -38,6 +38,7 @@
 	let title = $state('');
 	let prompt = $state('');
 	let when = $state('');
+	let cloud = $state(false);
 	let error = $state('');
 	/** What `when` said on opening: left alone, the routine keeps its time. */
 	let whenWas = '';
@@ -50,6 +51,7 @@
 		title = from?.title ?? '';
 		prompt = from?.prompt ?? '';
 		when = from?.when ?? 'every weekday at 9:00';
+		cloud = false;
 		error = '';
 	}
 	function edit(r: AgendaItem) {
@@ -57,6 +59,7 @@
 		editing = r.id;
 		title = r.title;
 		prompt = r.prompt ?? '';
+		cloud = !!r.cloud;
 		const at = atOf(r);
 		// Written so that it can be read back.
 		when = at ? `${r.repeat ? repeatWords(r.repeat, at) : at.toLocaleDateString('en-GB')} at ${hour(at)}` : '';
@@ -77,6 +80,7 @@
 			kind: 'routine',
 			title: title.trim() || prompt.trim().split(/\s+/).slice(0, 5).join(' '),
 			prompt,
+			cloud,
 			...(before?.at_ms && when === whenWas ? {} : { at_ms: reading.at.getTime(), repeat: reading.repeat ?? undefined }),
 			all_day: false
 		};
@@ -114,6 +118,13 @@
 				{reading.repeat ? `${repeatText(reading.repeat, reading.at)}, ${hour(reading.at)}. First ` : 'Once, '}{whenText(reading.at, false, null, session.now).toLowerCase()}
 			</p>
 		{/if}
+		<div class="cloud">
+			<span>
+				<span class="hb-row-title">May read my files for the cloud model</span>
+				<span class="hb-hint">Off, it asks each time it has read something private.</span>
+			</span>
+			<Toggle label="May read my files for the cloud model" on={cloud} onchange={(on) => (cloud = on)} />
+		</div>
 		{#if error}<p class="hb-error">{error}</p>{/if}
 		<div class="foot">
 			<button class="hb-btn primary" type="submit">{existing ? 'Save' : 'Start'}</button>
@@ -218,6 +229,15 @@
 	}
 	.editor .hb-hint {
 		padding: 0;
+	}
+	.cloud {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+	.cloud > span:first-child {
+		display: grid;
 	}
 	.foot {
 		display: flex;

@@ -5,7 +5,7 @@
 	// carte par demande, comme sur l'accueil : la raison, le détail, puis les
 	// réponses possibles.
 	import { resolve as path } from '$app/paths';
-	import { canAlways, core, safetyCell, type PendingRequest } from '#lib';
+	import { canAlways, alwaysTitle, core, safetyCell, type PendingRequest } from '#lib';
 	import { ink } from '#lib/palette.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -95,8 +95,8 @@
 				{#if canAlways(p)}
 					<button
 						class="hb-btn"
-						title="Always allow this exact action for this agent. Remove it any time in Settings › Safety › Exceptions"
-						onclick={() => resolve(p.request, 'always')}>Always</button
+						title={alwaysTitle(p)}
+						onclick={() => resolve(p.request, 'always')}>{p.routine_card ? 'Always for this routine' : 'Always'}</button
 					>
 				{/if}
 				<button class="hb-btn quiet" onclick={() => resolve(p.request, 'deny')}>

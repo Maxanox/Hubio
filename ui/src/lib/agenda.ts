@@ -146,5 +146,6 @@ export const draftFrom = (i: AgendaItem): AgendaDraft => ({
 	...(i.at_ms !== undefined ? { at_ms: i.at_ms, all_day: !!i.all_day } : {}),
 	...(i.end_ms !== undefined ? { end_ms: i.end_ms } : {}),
 	...(i.repeat ? { repeat: i.repeat } : {}),
-	...(i.prompt ? { prompt: i.prompt } : {})
+	...(i.prompt ? { prompt: i.prompt } : {}),
+	...(i.cloud ? { cloud: true } : {})
 });

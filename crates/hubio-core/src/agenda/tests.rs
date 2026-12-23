@@ -306,6 +306,38 @@ fn a_routine_of_hubio_waits_for_the_user() {
 }
 
 #[test]
+fn a_routine_may_be_let_use_the_cloud() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let routine = json!({"kind": "routine", "title": "Brief", "at_ms": now_ms() + HOUR,
+                         "repeat": "daily", "prompt": "Read my plan", "cloud": true});
+    let saved = user(&mut core, "agenda_save", json!({"item": routine}));
+    assert_eq!(saved["cloud"], true);
+    let id = saved["id"].as_str().unwrap().to_owned();
+    let consent = |core: &mut Core| {
+        let t = user(core, "agenda_run", json!({"id": id}))["id"]
+            .as_u64()
+            .unwrap();
+        let task = core.task(t).unwrap();
+        let said = (task.cloud_consent, task.cloud_consent_untrusted);
+        user(core, "cancel_task", json!({"task": t}));
+        said
+    };
+    // Never for content from outside.
+    assert_eq!(consent(&mut core), (Some(true), false));
+    // Rewritten by an agent, it is another request: it asks again.
+    let by_hubio = Writer {
+        actor: HUBIO,
+        by: "hubio",
+        labels: Labels::default(),
+    };
+    let mut draft: AgendaDraft = serde_json::from_value(routine).unwrap();
+    draft.prompt = Some("Read my letters".into());
+    core.agenda_write(&by_hubio, Some(&id), draft).unwrap();
+    assert_eq!(consent(&mut core), (None, false));
+}
+
+#[test]
 fn a_mark_that_makes_no_sense_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = open(dir.path());

@@ -2,7 +2,7 @@
 	// Un accord attendu, montré sur place : sur la ressource que la demande
 	// touche, en pointillés ambre (la seule couleur de « attend ton accord »).
 	// Autoriser une fois, dans tout le hub, voir le thread, ou refuser.
-	import { canAlways, type PendingRequest, type Resolution } from '#lib';
+	import { canAlways, alwaysTitle, type PendingRequest, type Resolution } from '#lib';
 	import { proposal, type NameOf } from '#lib/hubs.js';
 	import { session } from '#lib/session.svelte.js';
 	import HubMessageCard from './HubMessageCard.svelte';
@@ -85,8 +85,8 @@
 		{#if always}
 			<button
 				class="hb-btn"
-				title="Always allow this exact action for this agent. Remove it any time in Settings › Safety › Exceptions"
-				onclick={() => onresolve(request.request, 'always')}>Always</button
+				title={alwaysTitle(request)}
+				onclick={() => onresolve(request.request, 'always')}>{request.routine_card ? 'Always for this routine' : 'Always'}</button
 			>
 		{/if}
 		<button class="hb-btn quiet" onclick={() => onopen(request.task)}>View</button>
