@@ -356,7 +356,7 @@
 			threads: session.threads,
 			found: hits,
 			// La dernière demande de l'utilisateur : un réveil par un thread n'en est pas une.
-			last: session.exchanges.findLast((e) => !e.wake)?.task.description,
+			last: session.exchanges.findLast((e) => !e.wake && !e.task.message)?.task.description,
 			waits,
 			agent: session.name,
 			engine

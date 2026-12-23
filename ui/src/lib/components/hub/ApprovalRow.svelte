@@ -4,6 +4,8 @@
 	// Autoriser une fois, dans tout le hub, voir le thread, ou refuser.
 	import { canAlways, type PendingRequest, type Resolution } from '#lib';
 	import { proposal, type NameOf } from '#lib/hubs.js';
+	import { session } from '#lib/session.svelte.js';
+	import HubMessageCard from './HubMessageCard.svelte';
 	import { ink } from '#lib/palette.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { n } from './Block.svelte';
@@ -34,8 +36,26 @@
 	);
 	// « Always » : une exception pour cet agent et cette action exacte.
 	const always = $derived(canAlways(request));
+	// A message to another hub: the exact words, and between which hubs.
+	const message = $derived(
+		request.tool === 'hub_message' && typeof request.arguments?.message === 'string'
+			? {
+					text: request.arguments.message,
+					from: session.hubName(session.tasks.find((t) => t.id === request.task)?.conversation),
+					to: String(request.arguments.hub)
+				}
+			: undefined
+	);
 </script>
 
+{#if message}
+	<HubMessageCard
+		{...message}
+		untrusted={request.labels?.untrusted}
+		{always}
+		onanswer={(d) => onresolve(request.request, d)}
+	/>
+{:else}
 <div class="approval" role="group" aria-label="Approval needed: {what}">
 	<span class="word">{label}</span>
 	<span class="text">
@@ -69,6 +89,7 @@
 		<button class="hb-btn quiet" onclick={() => onresolve(request.request, 'deny')}>Deny</button>
 	</span>
 </div>
+{/if}
 
 <style>
 	.approval {

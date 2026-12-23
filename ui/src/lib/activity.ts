@@ -19,6 +19,7 @@ const TOOLS: Record<string, string> = {
 	fs_delete: 'Deleting a file',
 	shell_exec: 'Running a command',
 	task_delegate: 'Handing the work to an agent',
+	hub_message: 'Writing to another hub',
 	agents_list: 'Looking at the available agents',
 	agent_create: 'Creating an agent',
 	agent_update: 'Editing an agent',
@@ -128,6 +129,7 @@ const PAST: Record<string, string> = {
 	fs_delete: 'Deleted a file',
 	shell_exec: 'Ran a command',
 	task_delegate: 'Started a thread',
+	hub_message: 'Wrote to another hub',
 	agents_list: 'Looked at the available agents',
 	agent_create: 'Created an agent',
 	agent_update: 'Edited an agent',
@@ -170,6 +172,7 @@ export function target(tool: string, raw: string, name: (id?: string) => string 
 		return court([who, what].filter(Boolean).join(': '));
 	}
 	if (tool === 'todo_write') return undefined;
+	if (tool === 'hub_message' && typeof a.message === 'string') return court(a.message);
 	// Ce que Hubio retient : le texte du souvenir, entier ou presque.
 	if ((tool === 'memory_save' || tool === 'memory_update') && typeof a.text === 'string') return court(a.text, 160);
 	for (const k of KEYS) {
@@ -268,7 +271,8 @@ export function steps(
 						: a.approved
 							? 'You approved'
 							: 'You declined',
-				detail: a.reason ? court(a.reason) : a.capabilities[0],
+				// A message between hubs: its card, then its trace, say it in words.
+				detail: a.reason ? court(a.reason) : a.capabilities[0]?.endsWith(':message') ? undefined : a.capabilities[0],
 				status: a.approved === undefined ? 'waiting' : a.approved ? 'done' : 'error'
 			});
 		} else if (it.item === 'event') {

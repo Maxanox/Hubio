@@ -813,6 +813,15 @@ avant le prototype ».
     reste. Le minuteur de Fedora qui met à jour et redémarre est masqué.
     Steam n'est pas dans l'image publiée (sa licence l'interdit).
     Voir [mises-a-jour.md](mises-a-jour.md).
+66. **Hubio écrit d'un hub à l'autre, après un accord.** Maxence
+    (2026-12-23) voulait, entre les conversations de Hubio (décision 47), ce
+    que font les projets de Claude : envoyer un message dans un autre, avec
+    « juste cette fois » ou « toujours ». L'outil `hub_message` demande un
+    droit par paire et par sens (`hub:<de>><vers>:message`) : « Always »
+    n'ouvre que Maths vers Lisbon trip, pas le retour ni un autre hub. La
+    carte montre le message exact. Le cœur ramène la réponse quand la demande
+    et ses threads sont finis, avec leurs étiquettes. Pas de boucle : un
+    travail né d'un message n'en envoie pas. Voir [hubs.md](hubs.md).
 
 ## Choix faits en posant le squelette
 

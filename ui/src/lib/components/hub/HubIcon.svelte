@@ -51,11 +51,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 
-	let { id, name, size = 'md' }: { id: string; name: string; size?: 'md' | 'sm' } = $props();
+	let { id, name, size = 'md' }: { id: string; name: string; size?: 'md' | 'sm' | 'xs' } = $props();
 	const Icon = untrack(() => words.find(([re]) => re.test(name))?.[1] ?? LayersIcon);
 	const rgb = untrack(() => hue(id).join(', '));
 	const n = ++number;
-	const sizeClass = { md: 'size-5', sm: 'size-3.5' } as const;
+	const sizeClass = { md: 'size-5', sm: 'size-3.5', xs: 'size-3' } as const;
 </script>
 
 <span class={['icon', size]} style:background="rgba({rgb}, 0.14)" style:border-color="rgba({rgb}, 0.2)">
@@ -79,5 +79,11 @@
 		width: 1.5rem;
 		height: 1.5rem;
 		border-radius: 0.4rem;
+	}
+	/* In a line of text. */
+	.xs {
+		width: 1.125rem;
+		height: 1.125rem;
+		border-radius: 0.3rem;
 	}
 </style>

@@ -729,7 +729,7 @@ impl Core {
         {
             labels.untrusted = true;
         }
-        let origin = if t.wake.is_some() || t.parent.is_some() {
+        let origin = if t.wake.is_some() || t.parent.is_some() || t.message.is_some() {
             "wake"
         } else {
             "chat"

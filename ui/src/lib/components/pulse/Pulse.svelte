@@ -427,7 +427,7 @@
 				case 'open_chat':
 					close(false);
 					if (entry) pulse.clear(entry.key);
-					return session.openModal('chat');
+					return session.openConversationOf(a.task);
 				case 'open_app':
 					close(false);
 					return goto(resolve('/app') + '?id=' + encodeURIComponent(a.app));

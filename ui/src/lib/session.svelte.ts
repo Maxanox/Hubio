@@ -8,6 +8,8 @@
 // conversation : dans l'accueil, dépliée au-dessus de la barre d'intention
 // ailleurs). Un seul sondage du cœur, tenu par le layout (`watch`).
 
+import { goto } from '$app/navigation';
+import { resolve } from '$app/paths';
 import type { QuotedReply } from './quotes.js';
 import { core, type Component, type PendingRequest, type Resolution, type Settings, type Task } from './core.js';
 import { applyEvent, newThread, type Thread } from './agent-events.js';
@@ -222,7 +224,8 @@ class Session {
 				compacted: summarized(this.feeds[t.id]),
 				queued: enFile(this.tasks, t),
 				threads: fold(this.tasks).filter((c) => c.parent === t.id),
-				wake: t.wake ? this.tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined
+				wake: t.wake ? this.tasks.filter((c) => t.wake!.threads.includes(c.id)) : undefined,
+				sent: this.tasks.filter((c) => c.message?.from_task === t.id)
 			}))
 	);
 
@@ -243,6 +246,28 @@ class Session {
 		if (r.models.prefer === 'cloud' && r.cloud?.key_set && r.cloud.model) return `${r.cloud.model} · cloud`;
 		return r.models.local ? 'Local model' : '';
 	});
+
+	/** The hubs' names, by identifier (reread with the state of the machine). */
+	hubNames: Record<string, string> = $state({});
+	/** The name of a conversation with Hubio: its hub's, or Hubio Omniscient. */
+	hubName = (id?: string) => (id === undefined ? 'Hubio Omniscient' : (this.hubNames[id] ?? id));
+	/** Shows a conversation with Hubio: goes to its hub, the modal stays open. */
+	openConversation = (hub?: string) => {
+		if (hub === undefined || hub === this.here?.hub || !(hub in this.hubNames)) {
+			this.omniscient = hub === undefined;
+			this.openModal('chat');
+			void this.refresh();
+			return;
+		}
+		this.omniscient = false;
+		// We leave for that hub: the app the modal had hidden doesn't come back.
+		this.noReturn = true;
+		void goto(resolve('/hub') + '?id=' + encodeURIComponent(hub));
+		if (!this.modal) this.openModal('chat');
+	};
+
+	/** Shows the conversation where a request to Hubio is. */
+	openConversationOf = (task: number) => this.openConversation(this.tasks.find((t) => t.id === task)?.conversation);
 
 	name = (id?: string) => this.components.find((c) => c.id === id)?.name ?? id;
 
@@ -352,6 +377,13 @@ class Session {
 		core.getSettings().then(
 			(s) => {
 				if (this.#change('settings', s)) this.settings = s;
+			},
+			() => {}
+		);
+		hubs.list(true).then(
+			(l) => {
+				const names = Object.fromEntries(l.map((h) => [h.id, h.name]));
+				if (this.#change('hubs', names)) this.hubNames = names;
 			},
 			() => {}
 		);

@@ -26,7 +26,7 @@
 # adresse qu'il compose lui-même demande (docs/recherche-web.md).
 id = "org.hubio.assistant"
 name = "Hubio"
-version = "0.11.4"
+version = "0.12.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -44,6 +44,10 @@ capabilities = [
   "hub:new:create",
   "hub:*:update",
   "hub:*:attach",
+  # Write to its own conversation in another hub (hub_message): the user
+  # reads the exact message and allows it once, or always from this hub to
+  # that one (docs/hubs.md).
+  "hub:*:message",
   "os:*:read",
   "os:*:open",
   # Sa mémoire (Settings › Memory) : retenir, corriger, oublier, relire ce
@@ -75,7 +79,7 @@ tier = "small"
 tools = ["agents_list", "task_delegate", "threads_list", "thread_forward", "agent_create", "agent_update", "agent_delete",
          "component_list", "component_enable", "component_disable", "component_install",
          "component_delete", "hub_list", "hub_get", "hub_create", "hub_update",
-         "hub_add", "hub_remove", "hub_attach_task",
+         "hub_add", "hub_remove", "hub_attach_task", "hub_message",
          "os_search", "os_related", "os_open", "os_timeline",
          "home_get", "home_arrange", "home_brief",
          "memory_save", "memory_update", "memory_forget", "memory_read",

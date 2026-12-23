@@ -412,6 +412,7 @@ impl Registry {
         registry.add(Arc::new(hub::HubAdd));
         registry.add(Arc::new(hub::HubRemove));
         registry.add(Arc::new(hub::HubAttachTask));
+        registry.add(Arc::new(hub::HubMessage));
         registry.add(Arc::new(home::HomeGet));
         registry.add(Arc::new(home::HomeArrange));
         registry.add(Arc::new(home::HomeBrief));
