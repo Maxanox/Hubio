@@ -13,16 +13,20 @@ fn the_words_of_word_and_libreoffice() {
             t.contains("We leave on Friday & come back Monday. Été à Belém: 45 €."),
             "{t}"
         );
-        assert!(t.contains("Place\tCost\nAlfama\t45\n"), "{t:?}");
+        assert!(
+            t.contains("| Place | Cost |\n| --- | --- |\n| Alfama | 45 |\n"),
+            "{t:?}"
+        );
         assert!(t.ends_with("Last line."), "{t:?}");
     }
+    assert!(read("trip.docx").starts_with("# Lisbon trip\n\n"));
 }
 
 #[test]
 fn the_words_of_slides_in_order() {
     assert_eq!(
         read("talk.pptx"),
-        "--- Slide 1 ---\nFirst idea\nPoint one\nPoint two\n--- Slide 2 ---\nSecond idea\nPoint one\nPoint two"
+        "--- Slide 1 ---\n\n## First idea\n\n- Point one\n- Point two\n\n--- Slide 2 ---\n\n## Second idea\n\n- Point one\n- Point two"
     );
 }
 

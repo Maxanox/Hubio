@@ -30,15 +30,18 @@
 		bell: BellIcon
 	} as Record<string, typeof SparklesIcon>;
 
-	/** La couleur d'une teinte (rgb, pour le SVG) et son fond (jeton du thème). */
-	export const hues: Record<string, [string, string]> = {
-		accent: [ink.accent, 'var(--hb-accent-soft)'],
-		ok: [ink.ok, 'var(--hb-ok-soft)'],
-		warn: [ink.warn, 'var(--hb-warn-soft)'],
-		danger: [ink.danger, 'var(--hb-danger-soft)'],
-		teal: [ink.accent, 'var(--hb-accent-soft)'],
-		'': [ink.muted, 'var(--hb-surface-strong)']
-	};
+	/** La couleur d'une teinte (rgb, pour le SVG) et son fond (jeton du thème).
+	 *  Read each time: the theme may have changed. */
+	const hueOf = (tone: string): [string, string] =>
+		tone === 'accent' || tone === 'teal'
+			? [ink.accent, 'var(--hb-accent-soft)']
+			: tone === 'ok'
+				? [ink.ok, 'var(--hb-ok-soft)']
+				: tone === 'warn'
+					? [ink.warn, 'var(--hb-warn-soft)']
+					: tone === 'danger'
+						? [ink.danger, 'var(--hb-danger-soft)']
+						: [ink.muted, 'var(--hb-surface-strong)'];
 	let number = 0;
 	const next = () => number++;
 </script>
@@ -50,9 +53,9 @@
 	// Une ligne mise à jour sur place peut changer d'icône (étape → fini) :
 	// le SVG est alors recréé avec sa couleur ({#key}), jamais recoloré
 	// (une couleur réactive ferait clignoter les SVG sous Servo).
-	const hue = $derived(hues[tone] ?? hues['']);
+	const hue = $derived(hueOf(tone));
 	const Icon = $derived(icons[icon] ?? SparklesIcon);
-	const key = $derived(`${icon}|${tone}|${app ?? ''}`);
+	const key = $derived(`${icon}|${hue[0]}|${app ?? ''}`);
 </script>
 
 {#key key}

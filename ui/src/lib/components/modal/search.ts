@@ -113,6 +113,9 @@ export function splitObjects(text: string, query: string): [string, string, stri
 	return [text.slice(0, i), text.slice(i, i + q.length), text.slice(i + q.length)];
 }
 
+const FILE_ENDS =
+	/^(md|markdown|txt|rtf|log|pdf|epub|jpe?g|png|gif|webp|bmp|svg|ico|heic|zip|tar|gz|xz|7z|rar|iso|mp3|m4a|flac|ogg|wav|mp4|mkv|webm|mov|avi|docx?|docm|pptx?|pptm|xlsx?|xlsm|od[tpsg]|csv|tsv|json|ya?ml|toml|xml|ini|conf|cfg|html?|css|jsx?|tsx?|svelte|vue|rs|py|sh|bash|c|h|cpp|hpp|java|go|rb|php|sql|db|torrent|apk|exe|deb|rpm|AppImage)$/i;
+
 /** L'adresse https que l'utilisateur a tapée, s'il en a tapé une : une
  *  adresse entière (`https://…`, ou `http://…` qu'on ouvre en https) ou un
  *  nom de site (`google.com`, `www.lisboacard.org/prices`). Un mot seul,
@@ -127,8 +130,7 @@ export function webAddress(query: string): string | null {
 	const end = host.slice(host.lastIndexOf('.') + 1);
 	if (!/^[a-z][a-z0-9-]+$/.test(end)) return null;
 	// « docs.md », « photo.jpg » : un fichier, sauf adresse écrite en entier.
-	if (!explicit && /^(md|txt|pdf|jpg|jpeg|png|gif|zip|mp3|mp4|doc|docx|csv|json|toml|html|js|ts|rs|py)$/.test(end))
-		return null;
+	if (!explicit && FILE_ENDS.test(end)) return null;
 	try {
 		const u = new URL('https://' + without);
 		return u.username || u.password || u.port ? null : u.href;
@@ -153,6 +155,16 @@ function threadState(t: Task): string {
  * L'extrait d'une conversation tel qu'on le lit : les pastilles (`<Hub …>`)
  * remplacées par leur nom, une balise coupée par l'extrait retirée.
  */
+/** A line of a document without the marks of Markdown. */
+export const plainText = (s: string) =>
+	s
+		.replace(/(^|\s)(?:#{1,6}|\||-{3,})(?=\s|$)/g, '$1')
+		.replace(/\s[-*+](?=\s)/g, ' ·')
+		.replace(/\*\*|__|~~|`/g, '')
+		.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+		.replace(/\s+/g, ' ')
+		.trim();
+
 export function readableExcerpt(snippet: string): string {
 	return stripTags(snippet)
 		.replace(/<\/?[A-Za-z][^>]*$/, '')
@@ -290,7 +302,9 @@ export function groupResults(d: SearchData): ResultGroup[] {
 
 	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
 	const toSite = typedSite(d.query, d.apps, appResult);
-	if (toSite) add('On the Web', toSite);
+	// A file by that very name comes before a site that could have it.
+	const named = (d.things ?? []).some((t) => stripAccents(nameOf(t.ref)) === q);
+	if (toSite && !named) add('On the Web', toSite);
 	// Le nom exact d'une app (« Docs ») : les apps passent devant, Entrée
 	// l'ouvre (et non un fichier qui porte le même mot).
 	const foundApps = d.apps.filter((a) => matches(a.name)).map(appResult);
@@ -324,7 +338,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 		if (hubHere && c.hubs?.some((h) => h.id === hubHere)) continue;
 		const h = c.hubs?.[0];
 		// Trouvé par son contenu : l'extrait dit pourquoi.
-		const excerpt = c.snippet ? ` · “${c.snippet}”` : '';
+		const excerpt = c.snippet ? ` · “${plainText(c.snippet)}”` : '';
 		if (h) {
 			inner.push({
 				// Un doc du hub s'ouvre seule, dans son onglet (Docs, sur elle).
@@ -432,6 +446,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	);
 	// En dernier, chercher sur le Web ce qu'on a tapé (sans prendre la place
 	// d'une adresse, déjà proposée en tête).
+	if (toSite && named) add('On the Web', toSite);
 	if (!toSite && d.engine) add('On the Web', [searchResult(d.engine, d.query)]);
 	// A line with an hour in it may be something to keep: offered last.
 	if (plan && !firm && (reading.asked || !reading.allDay) && !/\?|^(what|who|where|when|how|why|is|are|can|do|does|quel|qui|où|quand|comment|est-ce)\b/i.test(d.query.trim()))

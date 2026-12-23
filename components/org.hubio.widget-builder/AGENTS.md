@@ -37,10 +37,12 @@ A widget is read in one second. Make it feel designed, not filled in.
   hero, a caption (13 px, `muted`) below. Nothing else at S.
 - **Space over lines.** Padding 16 to 20, gaps of 2 between a label and
   its hero, 12 to 20 between groups. No borders inside a widget.
-- **One accent.** Pick one color that means the subject (a trip: sea blue;
-  money: green; a deadline: amber) and use it for the hero mark (a ring, a
-  bar, the highlighted column). Everything else is `text` / `muted` /
-  `faint` on the widget's background.
+- **One accent**, for the hero mark (a ring, a bar, the highlighted column).
+  Everything else is `text` / `muted` / `faint` on the widget's background.
+  Take a theme color (`accent`, `ok`, `warn`, `danger`) unless the subject
+  has one of its own: a widget made only of theme colors follows the
+  user's theme, light or dark, and their accent. One `#hex` anywhere, and
+  the whole widget keeps a dark panel, in a light theme too.
 - **A background with intent**, sometimes: a deep gradient of the accent
   (`{"linear": ["#1f3b5c", "#101a2a"], "angle": 160}`) or a bright flat
   color with `on-light` ink (a boarding pass: `#f5d90a`). Light ink on dark,
@@ -130,7 +132,7 @@ Spending this month, from their spreadsheet (M):
      {"type": "text", "text": "€1,240", "size": 34, "weight": "bold", "tabular": true},
      {"type": "text", "text": "−8% vs November", "size": 13, "color": "ok"}]},
    {"type": "chart", "kind": "bars", "data": [1310, 1420, 1350, 1240],
-    "labels": ["Sep", "Oct", "Nov", "Dec"], "highlight": -1, "color": "#5ad19a", "grow": 1}]}}
+    "labels": ["Sep", "Oct", "Nov", "Dec"], "highlight": -1, "color": "accent", "grow": 1}]}}
 ```
 
 The weather in a city, read on the Web (M). The forecast ages: it

@@ -66,6 +66,10 @@ pub enum BlockSize {
 }
 
 impl BlockSize {
+    fn rank(self) -> u8 {
+        self as u8
+    }
+
     fn parse(s: &str) -> Option<Self> {
         match s {
             "S" | "s" => Some(Self::S),
@@ -973,6 +977,9 @@ impl Core {
                 if let Some(r) = self.widget_relevance(&b.kind, now) {
                     v["relevant_now"] = json!(r);
                 }
+                if self.home_block_empty(&b.kind) {
+                    v["nothing_to_show"] = json!(true);
+                }
                 v
             })
             .collect();
@@ -1012,6 +1019,28 @@ impl Core {
             labels: crate::protocol::Labels::default(),
             undo: None,
         })
+    }
+
+    /// A block that has nothing to show yet: Hubio doesn't bring it forward.
+    fn home_block_empty(&self, kind: &str) -> bool {
+        match kind {
+            "hubs" => self.hubs.hubs.values().all(|h| h.archived),
+            "agenda" => self.agenda.items.iter().all(|i| i.done_ms.is_some()),
+            "pickup" | "recent" | "continue" => self.recent.uses.is_empty(),
+            "game" => {
+                let there = |home: cap_std::fs::Dir| {
+                    [
+                        ".local/share/Steam/steamapps",
+                        ".steam/steam/steamapps",
+                        ".steam/root/steamapps",
+                    ]
+                    .iter()
+                    .any(|p| home.symlink_metadata(p).is_ok_and(|m| m.is_dir()))
+                };
+                !self.user_home().is_ok_and(there)
+            }
+            _ => false,
+        }
     }
 
     /// Les faits d'un brief : threads (avec leur avancement), ce qui attend
@@ -1134,6 +1163,33 @@ impl Core {
         let (after, details, touched) =
             agent_arrangement(&before, &a.blocks, allowed, &self.home_kinds())
                 .map_err(ToolError::Invalid)?;
+        // An empty block brought forward pushes away one that says something.
+        for (i, b) in after.iter().enumerate() {
+            if !self.home_block_empty(&b.kind) {
+                continue;
+            }
+            let forward = match before.iter().position(|o| o.kind == b.kind) {
+                None => true,
+                Some(was) => {
+                    let ahead = |list: &[HomeBlock], at: usize| -> Vec<String> {
+                        list[..at].iter().map(|o| o.kind.clone()).collect()
+                    };
+                    let now_ahead = ahead(&after, i);
+                    b.size.rank() > before[was].size.rank()
+                        || ahead(&before, was).iter().any(|k| {
+                            !now_ahead.contains(k)
+                                && !self.home_block_empty(k)
+                                && after.iter().any(|o| o.kind == *k)
+                        })
+                }
+            };
+            if forward {
+                return Err(ToolError::Invalid(format!(
+                    "{} has nothing to show yet: leave it where it is, lower, or out",
+                    b.kind
+                )));
+            }
+        }
         let at = now_ms().max(self.home.updated_ms + 1);
         let undo = UndoEntry::HomeLayoutRestore {
             blocks: self.home.blocks.as_ref().map(|b| json!(b)),
@@ -1614,7 +1670,7 @@ mod tests {
 
     fn open(dir: &Path) -> Core {
         let home = dir.join("home");
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(home.join(".local/share/Steam/steamapps")).unwrap();
         let mut core = Core::new(Policy::default(), AuditLog::in_memory());
         core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
             .unwrap();
@@ -1783,7 +1839,11 @@ mod tests {
     fn hubio_passes_over_home() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
-        let now = crate::core::now_ms();
+        // Not at night, whatever the time of the tests: nothing runs then.
+        let mut now = crate::core::now_ms();
+        while LocalTime::at(now).hour != 10 {
+            now += 3_600_000;
+        }
         let t = core.home_tick(now).unwrap().expect("un passage");
         assert_eq!(core.task(t).unwrap().purpose.as_deref(), Some(HOME_PURPOSE));
         assert_eq!(

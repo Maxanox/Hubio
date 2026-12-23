@@ -111,7 +111,8 @@
 		...Object.fromEntries(widgets.map((w) => [w.kind, { name: w.name, what: w.app ? w.label : `Made by Hubio: ${w.request ?? w.name}`, sizes: ['S', 'M', 'L'] as HomeBlockSize[] }]))
 	});
 	const widgetOf = (kind: string) => widgets.find((w) => w.kind === kind);
-	/** A block with nothing to say yet: left out of a Home nobody arranged. */
+	/** A block with nothing to say yet: left out of a Home the user has not
+	 *  arranged themselves. */
 	const silent = (kind: string) =>
 		kind === 'pickup'
 			? continueList.length === 0
@@ -123,7 +124,7 @@
 						? !lastGame
 						: kind === 'hubs' && hubs.length === 0;
 	const blocks = $derived(
-		(saved ?? DEFAULT).filter((b) => objectKinds[b.kind] && (saved || edition || !silent(b.kind)))
+		(saved ?? DEFAULT).filter((b) => objectKinds[b.kind] && (edition || (saved && home?.arranged_by === 'user') || !silent(b.kind)))
 	);
 	/** A Home that has just started: a few things to try, until it lives. */
 	const fresh = $derived.by(() => loaded && !edition && threads.length + hubs.length + continueList.length < 3);
@@ -587,6 +588,7 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && settings && (settings = false)} />
 
 <div class="home">
+<div class="page">
 	<header class="head">
 		<h1>{greeting}</h1>
 		{#if error || session.error}<p class="error">{error || session.error}</p>{/if}
@@ -753,6 +755,7 @@
 		</div>
 	</div>
 </div>
+</div>
 
 {#if openTask}
 	<ThreadDetail
@@ -768,13 +771,18 @@
 	.home {
 		box-sizing: border-box;
 		height: 100%;
-		overflow-y: auto;
-		/* La barre système (layout) est posée par-dessus le haut de la page ;
-		   */
-		padding: calc(var(--hb-topbar) + 1.75rem) 2rem 2rem;
+		/* The system bar is laid over the top of the page: what scrolls stops
+		   under it, the background goes on behind. */
+		padding-top: var(--hb-topbar);
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
 		background-image: var(--hb-backdrop);
+	}
+	.page {
+		box-sizing: border-box;
+		height: 100%;
+		overflow-y: auto;
+		padding: 1.75rem 2rem 2rem;
 	}
 	.head {
 		display: flex;
@@ -785,6 +793,7 @@
 	}
 	h1 {
 		margin: 0;
+		white-space: nowrap;
 		font-size: 1.6rem;
 		font-weight: 600;
 		letter-spacing: -0.02em;

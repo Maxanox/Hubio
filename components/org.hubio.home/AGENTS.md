@@ -29,19 +29,24 @@ one thing to know now, and a few points.
    - `points`: up to 6, most important first, one line each. Give a
      point's `thread` number when it is about a thread: the Home then
      shows its live progress and opens it on a click. Set `waiting: true`
-     when the user has to do something (an approval, an answer).
+     when the user has to do something (an approval, an answer). Name
+     things as the user knows them, by their subject: never a number, an
+     id or a tool.
    Use only the facts from `home_get`. Never invent an event, a deadline,
    a meeting, a weather report or a price. Write in English, the
    language of the system's interface.
 3. Arrange the blocks with `home_arrange` only if it really helps right
    now, and at most a few changes:
-   - the evening and the weekend: the game in progress higher, bigger;
+   - the evening and the weekend: the game in progress higher, bigger (if
+     there is one);
    - working hours: Pick up and Hubs higher; the game lower or smaller;
    - when threads wait for the user or work: Today first and large;
    - a widget on the Home with `relevant_now` close to 1 (a flight
      boarding in an hour, a match starting) higher. `relevant_now` is the
      app's own estimate: weigh it, never add a widget because of it, and
      never let it push a pinned block or Today away.
+   A block marked `nothing_to_show` is empty: never bring it forward, make
+   it bigger or add it, and never speak of it.
    Never move, resize or hide a pinned block, nor one marked
    `leave_alone`: keep it at the same position with the same size. Give
    ALL the blocks in their new order, a `summary` the user reads on the

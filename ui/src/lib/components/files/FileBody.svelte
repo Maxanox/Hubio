@@ -37,6 +37,7 @@
 			(e) => path === asked && (error = (e as Error).message)
 		);
 	});
+	const SLIDE = /^--- (Slide \d+) ---$/gm;
 	const text = $derived(preview?.text ?? null);
 	// The panel shows the beginning; a very long text is heavy to lay out.
 	const shown = $derived(text === null ? '' : whole ? text : text.slice(0, 4000));
@@ -51,16 +52,16 @@
 		<p class="hb-hint">{error}</p>
 	{:else if text === '' && !preview?.note}
 		<p class="hb-hint nothing">Nothing in it yet.</p>
-	{:else if text && kind === 'doc'}
-		<div class="doc"><Reply text={shown} /></div>
+	{:else if text && (kind === 'doc' || kind === 'office')}
+		<div class="doc"><Reply text={kind === 'office' ? shown.replace(SLIDE, '###### $1') : shown} /></div>
 	{:else if text}
-		<pre class={kind === 'text' || kind === 'office' ? 'prose' : ''}>{shown}{#if !whole && text.length > shown.length}…{/if}</pre>
+		<pre class={kind === 'text' ? 'prose' : ''}>{shown}{#if !whole && text.length > shown.length}…{/if}</pre>
 	{:else}
 		<div class="big"><FileIcon {entry} size="lg" /></div>
 		{#if whole && preview?.note}<p class="hb-hint">{preview.note[0].toUpperCase() + preview.note.slice(1)}.</p>
 		{:else if whole && preview}<p class="hb-hint">Hubio can't show this kind of file yet.</p>{/if}
 	{/if}
-	{#if whole && text && preview?.extracted}<p class="hb-hint">These are its words only, without its layout.</p>{/if}
+	{#if whole && text && preview?.extracted}<p class="hb-hint">These are its words, without its pictures and its layout.</p>{/if}
 	{#if whole && preview?.truncated}<p class="hb-hint">Only the beginning is shown.</p>{/if}
 </div>
 
