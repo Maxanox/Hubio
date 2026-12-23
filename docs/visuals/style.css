@@ -1,0 +1,40 @@
+/* Shared style of the README illustrations. Each page holds one .card, which
+   capture.js turns into a WebP.
+
+   Colours are the ones of the OS itself (ui/theme/hubio.css). GitHub shows an
+   image about 830 px wide: at 1200 px, keep every text at 17 px or more. */
+@font-face { font-family: 'Hubio Sans'; font-weight: 400; src: url('../../ui/theme/fonts/inter-latin-400-normal.woff2'); }
+@font-face { font-family: 'Hubio Sans'; font-weight: 500; src: url('../../ui/theme/fonts/inter-latin-500-normal.woff2'); }
+@font-face { font-family: 'Hubio Sans'; font-weight: 600; src: url('../../ui/theme/fonts/inter-latin-600-normal.woff2'); }
+:root {
+  --bg: rgb(13 14 18);
+  --panel: rgb(20 21 27);
+  --raised: rgb(27 28 35);
+  --line: rgb(255 255 255 / .09);
+  --line-2: rgb(255 255 255 / .16);
+  --text: rgb(236 237 241);
+  --text-2: rgb(170 173 184);
+  --accent: rgb(142 150 255);
+  --accent-soft: rgb(142 150 255 / .13);
+  --accent-line: rgb(142 150 255 / .5);
+  --warn: rgb(238 184 92);
+  --warn-soft: rgb(238 184 92 / .12);
+  --warn-line: rgb(238 184 92 / .5);
+  --ok: rgb(112 208 150);
+  --ok-soft: rgb(112 208 150 / .12);
+  --ok-line: rgb(112 208 150 / .45);
+  --danger: rgb(240 128 128);
+  --danger-soft: rgb(240 128 128 / .12);
+  --danger-line: rgb(240 128 128 / .45);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: transparent; }
+body { font-family: 'Hubio Sans', sans-serif; color: var(--text); font-size: 18px; line-height: 1.4; -webkit-font-smoothing: antialiased; }
+.card { width: 1200px; padding: 52px; border-radius: 24px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; position: relative; }
+b { font-weight: 600; }
+.mono { font-family: 'JetBrains Mono', 'DejaVu Sans Mono', monospace; font-size: 17px; letter-spacing: -.01em; }
+.dim { color: var(--text-2); }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; }
+.mark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(140deg, rgb(126 134 255), rgb(170 120 240)); }
+.mark svg { width: 21px; height: 21px; }
+svg.i { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }

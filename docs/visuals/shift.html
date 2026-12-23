@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hubio: the shift</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .cols { display: grid; grid-template-columns: 430px 1fr; gap: 56px; }
+  h2 { font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
+  .sub { color: var(--text-2); margin: 8px 0 26px; min-height: 50px; }
+  .left { display: flex; flex-direction: column; } .left .silo { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .silo { border: 1px dashed var(--line-2); border-radius: 14px; padding: 15px 20px; }
+  .silo span { display: block; color: var(--text-2); }
+  .you { display: flex; align-items: center; gap: 14px; color: var(--text-2); padding: 11px 20px; }
+  .you svg { width: 20px; height: 20px; flex: none; }
+  .hub { background: var(--panel); border: 1px solid var(--accent-line); border-radius: 20px; padding: 24px; box-shadow: 0 0 90px rgb(126 134 255 / .16); }
+  .ask { display: flex; align-items: center; gap: 14px; background: var(--raised); border: 1px solid var(--line-2); border-radius: 14px; padding: 14px 16px; font-size: 20px; }
+  .ask .mark { width: 32px; height: 32px; border-radius: 9px; } .ask .mark svg { width: 17px; height: 17px; }
+  .title { display: flex; justify-content: space-between; align-items: baseline; margin: 24px 2px 14px; font-size: 21px; }
+  .title span { font-size: 18px; color: var(--text-2); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .t { background: rgb(255 255 255 / .035); border: 1px solid var(--line); border-radius: 13px; padding: 14px 16px; }
+  .t span { display: block; color: var(--text-2); }
+  .t.w { border-color: var(--warn-line); background: var(--warn-soft); }
+  .t.w b { color: var(--warn); }
+</style></head>
+<body><div class="card"><div class="cols">
+  <div class="left">
+    <h2>Today: you are the glue</h2>
+    <p class="sub">Three worlds that don't know each other.</p>
+    <div class="silo"><b>The desktop</b><span>files, windows, installed software</span></div>
+    <div class="you"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M7 8l5-5 5 5M7 16l5 5 5-5"/></svg>you, copying and pasting</div>
+    <div class="silo"><b>The browser</b><span>a second OS, in a window, with 40 tabs</span></div>
+    <div class="you"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M7 8l5-5 5 5M7 16l5 5 5-5"/></svg>you, copying and pasting</div>
+    <div class="silo"><b>The AI assistant</b><span>bolted on top: it sees too little,<br>or holds far too many rights</span></div>
+  </div>
+  <div>
+    <h2>Hubio: one place, built around you</h2>
+    <p class="sub">Your documents, apps, web pages and agents live together in a hub.</p>
+    <div class="hub">
+      <div class="ask"><span class="mark"><svg class="i" viewBox="0 0 24 24" style="color:#fff"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0l1.58 6.13a2 2 0 0 0 1.44 1.44l6.13 1.58a.5.5 0 0 1 0 .96l-6.13 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/></svg></span>Find three hotels and add them to my trip doc</div>
+      <div class="title"><b>Lisbon trip</b><span>a hub</span></div>
+      <div class="grid">
+        <div class="t"><b>Trip plan</b><span>a doc you both edit</span></div>
+        <div class="t"><b>Budget</b><span>a spreadsheet</span></div>
+        <div class="t"><b>Web</b><span>the pages of this trip</span></div>
+        <div class="t"><b>Packing list</b><span>an app Hubio made for you</span></div>
+        <div class="t"><b>Hotel search</b><span>an agent, working</span></div>
+        <div class="t w"><b>Waiting for you</b><span>“May I edit Trip plan?”</span></div>
+      </div>
+    </div>
+  </div>
+</div></div></body></html>

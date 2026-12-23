@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hubio: how the core decides</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .req { display: flex; align-items: center; gap: 16px; font-size: 20px; margin-bottom: 30px; }
+  .req .mono { font-size: 20px; background: var(--raised); border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 16px; }
+  .gates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; }
+  .g { position: relative; }
+  .g h3 { font-size: 22px; font-weight: 600; line-height: 1.25; }
+  .g p { color: var(--text-2); margin-top: 8px; }
+  .g:not(:last-child)::after { content: ''; position: absolute; right: -41px; top: 50%; width: 41px; height: 2px; background: var(--accent-line); }
+  .t { color: var(--warn); font-weight: 600; }
+  .then { text-align: center; color: var(--text-2); padding: 20px 0; }
+  .out { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .o { border-radius: 14px; padding: 16px 20px; border: 1px solid; }
+  .o b { font-size: 21px; display: block; }
+  .o span { color: var(--text-2); }
+  .a { border-color: var(--ok-line); background: var(--ok-soft); } .a b { color: var(--ok); }
+  .k { border-color: var(--warn-line); background: var(--warn-soft); } .k b { color: var(--warn); }
+  .d { border-color: var(--danger-line); background: var(--danger-soft); } .d b { color: var(--danger); }
+</style></head>
+<body><div class="card">
+  <div class="req"><span>An agent asks for</span><span class="mono">fs:~/Documents/Docs:write</span></div>
+  <div class="gates">
+    <div class="box g"><h3>Did it declare this right?</h3><p>Rights are listed in the agent's manifest. Anything else is refused, whatever the model says.</p></div>
+    <div class="box g"><h3>What did you choose?</h3><p>Strict, Balanced or Open, then your own exceptions, per action, folder or agent.</p></div>
+    <div class="box g"><h3>What has the thread touched?</h3><p><span class="t">private</span>: your files.<br><span class="t">untrusted</span>: the Web, downloads.<br>Labels can only tighten the answer.</p></div>
+  </div>
+  <div class="then">then one answer, always</div>
+  <div class="out">
+    <div class="o a"><b>Allow</b><span>The core does it, not the agent.</span></div>
+    <div class="o k"><b>Ask</b><span>You see the exact action, and decide.</span></div>
+    <div class="o d"><b>Deny</b><span>The agent is told no, and why.</span></div>
+  </div>
+</div></body></html>

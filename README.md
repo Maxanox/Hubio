@@ -1,388 +1,306 @@
 <div align="center">
 
-<img src="docs/img/readme/hero.webp" alt="Hubio : le Web comme langage de l'expérience, les agents comme citoyens du système" width="100%">
-
-# Hubio
-
-**Le système d'exploitation où l'on ne lance plus de logiciels : on demande, et Hubio orchestre.**
-
-Web-native : pas de navigateur, le moteur Web *est* le système.
-Agent-native : les agents sont des citoyens gouvernés, pas une app de plus.
+<img src="docs/img/readme/hero.webp" alt="Hubio, the operating system for people and their agents. Below, its Home page rendered by Servo." width="100%">
 
 [![CI](https://github.com/Maxanox/Hubio/actions/workflows/ci.yml/badge.svg)](https://github.com/Maxanox/Hubio/actions/workflows/ci.yml)
-[![Licence Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
-![Rust](https://img.shields.io/badge/Rust-surtout-orange.svg?logo=rust)
-![Phase](https://img.shields.io/badge/phase-3%20%C2%B7%20int%C3%A9gration%20agentique-blueviolet.svg)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-8e96ff.svg)](LICENSE)
+![Made with Rust](https://img.shields.io/badge/made%20with-Rust-8e96ff.svg?logo=rust)
+![Status: working prototype](https://img.shields.io/badge/status-working%20prototype-eeb85c.svg)
 
-[Le paradigme](#un-nouveau-paradigme) ·
-[Ce qu'il rend possible](#ce-que-ce-paradigme-rend-possible) ·
-[L'architecture](#une-architecture-unique-en-son-genre) ·
-[La sécurité](#des-agents-puissants-et-tenus-en-laisse) ·
-[La feuille de route](#la-feuille-de-route) ·
-[Essayer](#essayer)
+[The idea](#the-idea) ·
+[See it](#see-it) ·
+[How it works](#how-it-works) ·
+[Trust](#why-you-can-let-agents-in) ·
+[Try it](#try-it) ·
+[Where it stands](#where-it-stands) ·
+[Contribute](#build-it-with-us)
 
 </div>
 
-<p align="center">
-  <img src="docs/img/readme/ecrans/home.webp" alt="La page Home de Hubio rendue par Servo : la barre Home, Hubs, Apps, Games, Store, la mosaïque du jour, les apps récentes, Continue, et la carte des threads à droite" width="100%">
-  <br><sub>La page Home, rendue par Servo dans le prototype (12 décembre 2026).</sub>
-</p>
+## The idea
 
----
+Your computer was designed around files and programs. Then the Web arrived, and
+we put it in a window. Then AI arrived, and we put it in another one. You carry
+things from one to the next, all day long.
 
-## Un nouveau paradigme
+**Hubio starts again from what you are trying to do.** You say it, or you do it
+yourself, in one place where your documents, your apps, the Web and your agents
+already live together.
 
-Aujourd'hui, l'ordinateur est coupé en trois mondes : un **bureau** qui gère des
-fichiers et des fenêtres, un **navigateur** où vit le Web, et un **assistant IA**
-posé par-dessus, avec des droits flous. On passe ses journées à jongler entre
-des logiciels pour faire le travail soi-même.
+<img src="docs/img/readme/shift.webp" alt="Today, you copy and paste between the desktop, the browser and an AI assistant. In Hubio, one hub called Lisbon trip holds a doc, a spreadsheet, web pages, an app made by Hubio, an agent at work and a question waiting for you." width="100%">
 
-Hubio repart de zéro.
+Three choices make it a different kind of system:
 
-- **Plus de bureau.** Cinq lieux le remplacent : **Home** (reprendre là où l'on
-  en était), **Hubs** (ses projets), **Apps**, **Games** et **Store**.
-- **Plus de navigateur.** Le moteur Web rend tout le système, et une seule
-  instance de [Servo](https://servo.org/) fait tourner l'interface, chaque app
-  et chaque page visitée. Un lien s'ouvre par-dessus l'endroit où l'on est,
-  sans barre d'adresse.
-- **Un agent au centre, sous contrôle.** On parle à **Hubio**, le coordinateur
-  du système, partout et dans une seule conversation. Il confie le travail à
-  des **sous-agents**, chacun avec ses propres droits, et range le résultat là
-  où l'on travaille. Un **cœur** en Rust décide de tout ce qu'ils ont le droit
-  de faire, et garde la trace de tout.
+- **The Web is the runtime.** There is no desktop, and no browser app. One Web
+  engine, [Servo](https://servo.org/), draws the whole system: the interface,
+  every app and every page you visit.
+- **Agents are citizens.** An agent has an identity, declared rights, a
+  lifecycle and a history, like any other part of the OS. It isn't a chatbot
+  with your password.
+- **You hold the keys.** Agents never touch your files, the network or an API
+  key themselves. They ask, a small Rust core decides by rules you set, and
+  almost everything they do can be undone.
 
-<p align="center">
-  <img src="docs/img/readme/paradigme.webp" alt="Le paradigme de Hubio : on parle à Hubio partout avec Super+K, il lance des threads qui sont des sous-agents, et le travail atterrit dans un hub ; Home, Hubs, Apps, Games, Store à la place du bureau" width="100%">
-</p>
+Hubio is not a Linux distribution with an HTML desktop, nor an assistant glued
+onto an existing OS. It is an attempt to answer one question seriously: **what
+should a computer be, now that software can act on its own?**
 
-> Hubio n'est pas une distribution Linux avec un bureau en HTML, ni un
-> chatbot greffé sur un OS. C'est une exploration : que devient un ordinateur
-> quand le Web est le runtime universel et que les agents font partie des
-> abstractions de base, avec une identité, des capabilities, un cycle de vie
-> et un journal d'audit ?
+## See it
 
-## Ce que ce paradigme rend possible
+These are real screenshots of the prototype, rendered by Servo. The
+data is made up, the agents' work is not: Gemini did it, through Hubio.
 
-Tout ce qui suit tourne dans le prototype, sauf ce qui est marqué 🚧 (en cours)
-ou 🗺️ (prévu). Chaque fonction renvoie à sa décision dans
-[docs/decisions.md](docs/decisions.md) et à sa documentation.
+### Ask from anywhere, and keep working
 
-### 🪄 Hubio, partout, dans une seule conversation
+One shortcut brings Hubio over whatever you are doing. It knows where you are,
+finds things across the whole system, and hands real work to **threads**:
+agents you can watch, talk to, correct or stop.
 
-Le même modal s'ouvre par-dessus n'importe quelle page ou app : **Super+K**
-pour la recherche globale (hubs, apps, docs, conversations, pages du
-système), **Super+J** pour le chat de Hubio, avec des pastilles qui disent ce
-qu'il voit de la page, **Super+T** pour chercher sur le Web. Il n'y a
-pas un chat par app ou par hub : **un seul Hubio, continu sur tout l'OS**,
-l'endroit où l'on est ne faisant que lui donner du contexte.
+<img src="docs/img/readme/screens/ask.webp" alt="Hubio's chat open over a hub. On the right, the thread it started has read two files and waits for approval before editing the trip plan." width="100%">
 
-<p align="center">
-  <img src="docs/img/readme/ecrans/super-k-thread.webp" alt="Super+K ouvert sur la page Home : à gauche la recherche et la conversation avec Hubio, à droite le thread de l'agent généraliste qui attend l'accord pour écrire une fiche de révision" width="100%">
-</p>
+### Everything about a project, in one hub
 
-### 🧵 Des threads qui sont des sous-agents
+A hub gathers the docs, files, apps, web pages and threads of one thing you care
+about. When an agent needs your word, the question shows on the very document it
+wants to touch, and in the bar at the top, wherever you are.
 
-Un **thread** est un sous-agent lancé par Hubio. On le voit travailler (sa liste
-de tâches en `n/N`, chaque action), on lui écrit directement, on répond à ses
-questions à choix, on donne un accord sur place, on l'arrête. Quand il finit,
-le cœur réveille Hubio, qui décide s'il faut vous en parler. Un message écrit
-au mauvais thread est renvoyé à Hubio, qui le fait suivre au bon, sans que vous
-ayez à le répéter. Sans agent spécialisé pour une demande, Hubio la confie à
-l'**agent généraliste**, qui rédige fiches, plans et brouillons dans vos docs.
-*(Décisions 14, 25 à 29, 31.)*
+<img src="docs/img/readme/screens/hub.webp" alt="The hub of a trip: a doc with an approval waiting on it, notes, threads, and an app" width="100%">
 
-### 🗂️ Des hubs plutôt que des dossiers et des fenêtres
+### Work on the same document as an agent
 
-Un **hub** est un lieu de travail : un voyage, un cours, un projet. Il possède
-son contenu (docs, fichiers, apps, threads) et ses **accords** : « cet agent
-peut écrire ici, dans ce hub », visibles sur la ressource qu'ils touchent. Ce
-qu'un agent écrit pour un hub y est rangé tout seul. Les apps qui le déclarent
-s'ouvrent comme **vues** d'un hub, bornées à son contenu. *(Décisions 18 à 20,
-[docs/hubs.md](docs/hubs.md).)*
+Agents edit your documents and spreadsheets block by block, not by rewriting
+the file. What they changed is highlighted, and you keep it or undo it. If you
+edited a paragraph in the meantime, yours wins.
 
-<p align="center">
-  <img src="docs/img/readme/ecrans/super-k-hub.webp" alt="Le hub Trip to Lisbon avec Hubio ouvert par-dessus : Hubio a lancé un thread qui attend l'accord de l'utilisateur, les pastilles montrent le hub, ses fichiers et l'accord en attente" width="100%">
-</p>
+<img src="docs/img/readme/screens/doc.webp" alt="The Docs app showing the changes an agent made to a trip plan, with Undo all and Keep all" width="100%">
 
-### 🏠 Home, une page qui sait où vous en étiez
+### Get the app you need, made on the spot
 
-Home est une mosaïque vivante : ce qui est en cours aujourd'hui (`n/N`), ce
-qu'on peut reprendre, les apps récentes, le dernier jeu, l'avancement de vos
-hubs, et vos threads dans une carte fixe. On l'arrange soi-même (déplacer,
-tailles S/M/L, épingler, masquer) ; le cœur garde l'arrangement. 🚧 Hubio
-l'arrangera lui-même, sans jamais toucher un bloc épinglé.
-*(Décision 33, [docs/home.md](docs/home.md).)*
+Ask for an app or a widget, and Hubio writes it: real HTML, CSS and JavaScript,
+in its own isolated view. It has **no rights at all until you approve them**.
+This one came from a single sentence.
 
-### ✨ Des apps générées à la demande
+<img src="docs/img/readme/screens/app.webp" alt="Lisbon Trip Expenses, an app written by Hubio on request: total spent, budget, who owes whom, and a list of expenses" width="100%">
 
-« Fais-moi une app qui… » : Hubio confie la demande au **créateur d'apps**, qui
-écrit du vrai code (HTML, CSS, JavaScript) avec le SDK de Hubio. L'app s'ouvre
-dans le moteur unique, isolée, et n'a **aucun droit tant que vous ne les avez
-pas approuvés**. Elle peut garder ses propres données en clé-valeur ou en
-SQLite, gardées par le cœur, avec quotas et copies quotidiennes.
-*(Décisions 16 et 35, [docs/apps-generees.md](docs/apps-generees.md),
-[docs/stockage.md](docs/stockage.md).)*
+### And also
 
-### 🌐 Le Web fondu dans l'OS, sans navigateur
-
-Un lien `https://` s'ouvre en **visite** : une feuille par-dessus l'endroit où
-l'on est, fermée par Échap, sans barre d'adresse, dans une boîte jetable dont
-rien n'est gardé. YouTube, Twitch ou Spotify s'installent comme des **apps
-Web**, avec un seul droit par domaine. 🗺️ Garder une page dans un hub, en faire
-une app d'un geste, des réponses avec sources et un mode lecture suivent.
-*(Décisions 21 et 30, [docs/visite.md](docs/visite.md),
-[docs/apps-web.md](docs/apps-web.md).)*
-
-<p align="center">
-  <img src="docs/img/readme/ecrans/visite-web.webp" alt="Une visite de Twitch ouverte par-dessus la page Home, avec le bandeau de Hubio qui indique que rien n'est gardé" width="100%">
-</p>
-
-### 📝 Docs, étiquettes et maths
-
-**Docs** est l'app de référence : des docs en Markdown dans vos fichiers,
-partagées avec les agents. Il n'y a pas de « docs de hub » à part : un hub
-étiquette des docs de l'app, et sa vue Docs les filtre. Les formules LaTeX
-sont rendues par KaTeX, dans les docs comme dans les réponses de Hubio.
-*([docs/ecrire-une-app.md](docs/ecrire-une-app.md).)*
-
-### 🪟 Des apps qui flottent
-
-Une app qui le déclare (un minuteur, un lecteur) peut **flotter** par-dessus
-tout, comme une vidéo en picture-in-picture : Super+P, déplaçable,
-redimensionnable, gardée d'une page à l'autre, avec des coins arrondis que le
-shell compose lui-même en OpenGL. *(Décision 29 bis,
-[docs/flottantes.md](docs/flottantes.md).)*
-
-<p align="center">
-  <img src="docs/img/readme/ecrans/app-flottante.webp" alt="L'app Docs ouverte avec le minuteur Focus timer qui flotte en bas à droite" width="100%">
-</p>
-
-### 🛍️ Un Store signé, 🎮 et des jeux
-
-Le **Store** installe des composants depuis un registre dont les métadonnées
-[TUF](https://theupdateframework.io/) sont vérifiées **par le cœur lui-même**,
-hors ligne ; une mise à jour qui demande plus de droits attend votre accord,
-l'ancienne version restant en place. 🗺️ Viennent ensuite les paquets « app +
-ses agents » et les apps Linux de Flathub. Côté jeux, Hubio reprend ce qui
-marche (gamescope, Steam, Proton, comme SteamOS) : Steam s'ouvre comme une app
-et la page **Games** liste vos jeux installés. 🗺️ Le mode jeu plein écran suit.
-*(Décisions 22 et 23, [docs/store.md](docs/store.md), [docs/jeux.md](docs/jeux.md).)*
-
-### 🔭 Hubio omniscient 🚧
-
-Hubio doit pouvoir répondre à « qu'est-ce que j'ai sur Lisbonne ? » comme à
-« retrouve le doc où je parlais de Riemann ». Le cœur tient un **catalogue de
-tout l'OS** (hubs, apps, agents, threads, fichiers, docs et les liens entre
-eux, avec leur texte en plein texte) : une recherche croisée est une seule
-requête. Hubio a trois outils dessus, `os_search`, `os_related` et `os_open`,
-et Super+K s'en sert aussi. Ce qui n'est pas fiable ne lui revient qu'en
-**référence**, jamais en contenu : il en confie la lecture à un thread.
-Lots 1 à 3 sur 5 faits ; viennent les threads bornés à leurs droits et la
-ligne de temps. *(Décisions 37 et 38, [docs/catalogue.md](docs/catalogue.md).)*
-
-## Une architecture unique en son genre
-
-Le paradigme ne tient que parce que l'architecture le rend sûr. Le principe :
-**personne d'autre que le cœur ne touche au système**. L'interface, les apps et
-les agents n'ont ni fichier, ni réseau, ni clé ; ils demandent, et le cœur
-décide.
-
-<p align="center">
-  <img src="docs/img/readme/architecture.webp" alt="L'architecture du prototype : le compositeur Smithay contient une seule instance de Servo avec une WebView par vue et un pont par WebView ; en dessous le cœur hubiod (capabilities, étiquettes, audit chaîné, tours et threads, hubs, catalogue, données des apps, composants WASM, registre signé), les agents à gauche, hubio-modeld et hubio-stored à droite, et Linux Fedora bootc en bas" width="100%">
-</p>
-
-| Pièce | Ce qui la rend différente |
+| | |
 |---|---|
-| ⚖️ **Le cœur** (`hubiod`) | Un seul processus en Rust, synchrone, gouverne tout : identité des appelants (pont ou unité systemd, jamais la requête), capabilities, politique, **étiquettes** posées sur toute la tâche, **audit chaîné** en SHA-256, hubs, catalogue de l'OS, données des apps. |
-| 🔐 **`hubio-modeld`** | Le **seul** processus qui détient les clés et parle aux modèles : llama.cpp en local par défaut, Gemini, Mistral ou tout fournisseur compatible OpenAI. Un agent ne voit jamais une clé, et une tâche privée reste sur la machine. |
-| 🌐 **Servo, moteur unique** | Une seule instance de Servo pour l'interface, toutes les apps, les apps Web et les visites : une WebView et un processus de contenu par vue, et **un pont par WebView**, qui donne au cœur l'identité de l'app. Une app ne voit que ses fichiers et ses outils. |
-| 🖥️ **Compositeur Smithay** | Un compositeur Wayland maison : le shell en plein écran sans bureau autour, dans une fenêtre (WSLg) ou directement sur l'écran (DRM/KMS). Il lance aussi gamescope et Steam. |
-| 🧩 **Composants WASM** | Des outils en WebAssembly (Wasmtime, interfaces en WIT, sans WASI, une instance neuve par appel) que le cœur présente aux agents, toujours sous capabilities. C'est ainsi que l'OS s'étend sans code de confiance en plus. |
-| 🤖 **Agents** | Un processus confiné par agent (`hubio-agent@<id>.service`), une boucle maison sans entrée-sortie, rejouable depuis le journal. Un agent peut tenir dans un fichier Markdown. Un **shell isolé** lui donne un `/work` sans réseau ni dossier personnel quand il doit calculer. |
-| 🗄️ **Données des apps** | Clé-valeur et SQLite par app, hors du dossier personnel, ouverts par le cœur avec quotas, filtre SQLite et une copie par jour. |
-| 🐧 **Linux, pour l'instant** | Fedora 45 en image atomique (bootc), sans bureau. Aucune app ni aucun agent ne parle à Linux : la phase 4 pourra changer de noyau sans rien réécrire au-dessus. |
+| **The Web, without a browser** | A link opens over what you are doing. Each hub has its own tabs, which Hubio can name and group. [More](docs/web.md) |
+| **Home** | A living page with what waits for you and what to pick up again. Hubio arranges it, and never moves a block you pinned. [More](docs/home.md) |
+| **Pulse** | The centre of the top bar comes alive when something happens: a question, a timer, a thread that ends. [More](docs/pulse.md) |
+| **Memory** | Hubio remembers what you want it to. You can read, correct or erase every line. [More](docs/memoire.md) |
+| **Your choice of model** | A local model with llama.cpp, or Gemini, Mistral, or any provider compatible with OpenAI's API. [More](docs/reglages.md) |
+| **Signed store** | Apps and agents come from a registry whose signatures ([TUF](https://theupdateframework.io/)) the core checks itself. [More](docs/store.md) |
 
-## Des agents puissants, et tenus en laisse
+## How it works
 
-Hubio traite l'agent et son modèle comme des boîtes noires non fiables. Il ne
-cherche pas à deviner ce qu'il y a dans le prompt : **il étiquette la tâche
-entière** selon ce qu'elle a touché, et l'impose sans faire confiance ni à
-l'agent ni au modèle. C'est sa défense principale contre l'injection de prompt.
+The vision only holds if the architecture makes it safe. So one rule shapes
+everything: **only the core acts. Everyone else asks.**
 
-| Étiquette | Posée quand la tâche a touché… | Effet |
-|---|---|---|
-| `private` | votre dossier personnel | reste sur le modèle local (réglage « Keep private tasks on this machine ») ; toute sortie demande un accord |
-| `untrusted` | un contenu que vous n'avez ni écrit ni validé (`~/Downloads` par exemple) | les écritures demandent un accord ; supprimer, exécuter et déléguer sont refusés |
+Here is what really happens behind one ordinary sentence, with the default
+settings:
 
-Chaque demande d'un agent passe ensuite par le manifeste et la politique, qui
-répond *autorisé*, *demander* ou *refusé*. On accorde « pour ce tour » ou
-« dans ce hub », jamais plus. Chaque réponse d'agent a des limites (appels au
-modèle, durée, dépense dans le nuage), et tout finit dans le journal chaîné.
-Voir [docs/etiquettes.md](docs/etiquettes.md).
+<img src="docs/img/readme/request.webp" alt="The life of a request. You ask for three hotels in your trip doc. Hubio starts a thread. The agent searches the Web, so the core marks the thread untrusted. It asks to edit the doc, the core asks you, you allow it, and the change appears highlighted in the doc. Every step is in the audit log." width="100%">
 
-<p align="center">
-  <img src="docs/img/readme/autonomie.webp" alt="Une demande d'agent passe par le manifeste, les étiquettes et la politique, qui répond autorisé, demander ou refusé ; tout finit dans l'audit chaîné" width="100%">
-</p>
+And here is the system that makes it possible:
 
-## Un modèle de composants unifié
+<img src="docs/img/readme/architecture.webp" alt="Architecture. At the top, one Servo engine on a Wayland compositor draws the shell, apps, web apps and web pages, each with its own bridge. In the middle, the core hubiod sits between the agents, which can only ask, and three services: hubio-modeld for models and keys, hubio-webd for the Web, and a sandboxed shell. At the bottom, Linux." width="100%">
 
-Applications, agents, services et orchestrateurs partagent le même socle et le
-même manifeste, `hubio.toml`. Une **capability** s'écrit `type:portée:action`,
-par exemple `fs:~/Downloads:read`, et un composant ne peut rien faire qui n'y
-soit déclaré. Chaque composant a une **provenance** : livré avec le système,
-créé par vous (y compris par Hubio à votre demande), ou installé d'ailleurs.
+Each promise rests on a mechanism you can go and read:
 
-<p align="center">
-  <img src="docs/img/readme/composants.webp" alt="Les quatre sortes de composants (application, agent, service, orchestrateur), les dix primitives communes et le manifeste hubio.toml" width="100%">
-</p>
+| The promise | What makes it true |
+|---|---|
+| One seamless place, not a pile of windows | **A single Servo instance** hosts every view, on a Wayland compositor of our own ([Smithay](https://github.com/Smithay/smithay)). Each view has its own content process and its own bridge to the core. [`hubio-shell`](crates/hubio-shell), [`hubio-compositor`](crates/hubio-compositor) |
+| Agents can work, not overreach | **Capabilities** such as `fs:~/Documents:read`, declared in a manifest. Identity comes from the system (the bridge or the systemd unit), never from what the caller claims. [`hubio-core`](crates/hubio-core) |
+| Hubio knows your whole computer | **A catalogue of the OS** in the core: hubs, files, docs, apps, threads and the links between them, in one searchable index. [Catalogue](docs/catalogue.md) |
+| No model is indispensable | **`hubio-modeld`** alone holds the keys and talks to models. Change provider, and nothing else moves. [`hubio-models`](crates/hubio-models) |
+| New abilities without new trust | **WebAssembly tools** ([Wasmtime](https://wasmtime.dev/), WIT interfaces), with a fresh instance per call and no access of their own. [`hubio-wasm`](crates/hubio-wasm) |
+| An agent can compute without risk | **A disposable shell** with a `/work` folder, no network and no home folder. [Sandbox](docs/shell-isole.md) |
+| We are not tied to Linux forever | Apps and agents only know Hubio's interface. Linux (an atomic Fedora image) sits below it, and could be replaced one day. [`os/`](os) |
 
-## Les principes
+## Why you can let agents in
 
-| | Principe | Ce que ça veut dire |
-|---|---|---|
-| 🌐 | **Web-native, pas Web-wrapped** | Le Web est le moteur du système, pas une interface posée sur un OS classique |
-| 🤖 | **Agent-native, pas AI-added** | Les agents font partie des abstractions de base dès le départ |
-| 🔑 | **Capabilities plutôt qu'autorité ambiante** | Un composant n'a que les droits qu'on lui a explicitement donnés |
-| 🔀 | **Indépendance des modèles** | Aucun fournisseur d'IA n'est indispensable ; local, nuage, ou les deux |
-| 🧑 | **L'humain garde la main** | Les actions sensibles demandent un accord, tout est audité, tout peut être arrêté |
-| 🪂 | **Dégradation gracieuse** | L'OS reste utilisable sans Internet et sans modèle IA |
-| ✨ | **Unifier avant de copier l'existant** | Les conventions héritées ne sont pas des contraintes par défaut |
+A web page can hide instructions meant for your agent. No model resists that
+every time, so Hubio doesn't count on the model. It treats every agent as
+something that **may already be compromised**, and watches what it touches.
 
-<p align="center">
-  <img src="docs/img/readme/vision.webp" alt="Aujourd'hui des silos et une IA posée par-dessus ; avec Hubio un seul environnement où le Web est le runtime et où humains, applications et agents partagent un modèle commun" width="100%">
-</p>
+<img src="docs/img/readme/gate.webp" alt="How the core decides. An agent asks to write in the Docs folder. The core checks three things: did the agent declare this right, what did you choose in the settings, and has the thread touched private or untrusted content. The answer is allow, ask or deny." width="100%">
 
-## La feuille de route
+- **A thread that has read the Web can't quietly act on it.** By default,
+  writing asks you first, and deleting or handing work to another agent is
+  refused.
+- **What is private stays home.** By default, a thread that has read your files
+  uses the local model. Without one, it asks before sending anything to the
+  cloud.
+- **You set the balance.** Strict, Balanced or Open, then case by case. No agent
+  can change these settings.
+- **We test the worst case.** In our [injection scenarios](scenarios), the
+  simulated model *obeys the attacker*. The test passes only if the core
+  stops it anyway. They run in CI, on every pull request.
 
-<p align="center">
-  <img src="docs/img/readme/feuille-de-route.webp" alt="Feuille de route en quatre phases : prototype du paradigme (fait), runtime de composants (l'essentiel fait), intégration agentique (en cours), autonomie système (prévue)" width="100%">
-</p>
+The full reasoning is in [labels](docs/etiquettes.md) and
+[safety settings](docs/securite.md).
 
-**Ce qui marche aujourd'hui**, dans le prototype : le système démarre dans
-QEMU depuis une image Fedora bootc ; le shell Servo tourne en plein écran dans
-le compositeur Smithay ; Home, Hubs, Apps, Games et Store ; Hubio par Super+K,
-ses threads sous-agents, l'agent généraliste ; les étiquettes, accords, limites
-et l'audit chaîné ; Docs, les apps générées et leurs données ; les visites et
-les apps Web ; les apps flottantes ; le registre signé ; le catalogue de l'OS et
-la recherche dans les docs, fichiers et conversations ; des modèles locaux
-(llama.cpp) ou dans le nuage.
+## An agent is two text files
 
-**Ce qui vient** : la fin de Hubio omniscient (threads bornés, ligne de temps,
-puis la recherche par le sens, à discuter d'abord) ; Hubio qui arrange Home ;
-garder une page du Web dans un hub ; les paquets app + agents et Flathub ; le
-mode jeu plein écran ; les agents et apps en WebAssembly ; les mémoires
-d'agents ; puis, en phase 4, un noyau en Rust.
+No SDK to learn, and no Rust to write. A manifest says what the agent may do:
 
-Les limites connues sont écrites dans chaque doc (par exemple : Servo 0.8 n'a
-ni MSE ni EME, donc pas de vidéo sur YouTube ; les processus de contenu de
-Servo n'ont pas encore de bac à sable). Toutes les décisions et leurs raisons
-sont dans [docs/decisions.md](docs/decisions.md).
+```toml
+# components/org.example.date-finder/hubio.toml
+id = "org.example.date-finder"
+name = "Date finder"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = [
+  "fs:~/Documents/Projects:list",
+  "fs:~/Documents/Projects:read",
+  "fs:~/Documents/Docs:write",
+  "model:local:invoke",
+  "model:cloud:invoke",
+]
+provides = ["task:find-dates"]
 
-## Essayer
-
-Toutes les tâches du dépôt passent par une CLI de développement,
-`hubio-dev-cli`, appelable par `cargo dev` sans rien installer :
-
-```sh
-cargo dev doctor                  # vérifie podman, QEMU, OVMF, KVM, llama-server…
-cargo dev demo                    # la démo avec Servo (servo, compositor ou headless)
-cargo dev demo --model gemma      # avec un vrai modèle local (Gemma 4 E2B, téléchargé une fois)
-cargo dev demo --model gemini     # avec Gemini, clé enregistrée dans Settings
-cargo dev update                  # récupère la dernière version, puis relance la démo
-cargo dev image && cargo dev vm   # l'image système, puis la VM QEMU
-cargo dev check                   # format, clippy et tests, comme la CI
+[agent]
+tools = ["fs_list", "fs_read", "fs_write"]
 ```
 
-Sans `--model`, la démo reprend le modèle de la fois précédente ; la toute
-première fois (ou avec `--model simulated`), un modèle simulé joue quelques
-demandes connues. Avec un modèle dans le nuage, il n'y a pas de modèle local :
-le modèle simulé ne répond jamais à sa place, une erreur s'affiche (clé
-absente, quota…). La démo travaille dans un dossier personnel de démo, gardé
-d'un redémarrage à l'autre (`~/.local/state/hubio-demo`). Il faut Rust
-stable et Node.js 22 (pour compiler l'interface SvelteKit, une seule fois) ; la
-première compilation de Servo est longue (voir
-[docs/essai-servo.md](docs/essai-servo.md)).
+And plain language says how it works:
 
-Sous Windows, passez par WSL2 (WSLg affiche la fenêtre ; le shell choisit X11
-tout seul). Si Mesa ne trouve pas de pilote, forcez le rendu logiciel avec
-`LIBGL_ALWAYS_SOFTWARE=1`. Le compositeur demande `libudev`, `libinput`,
-`libseat`, `libgbm`, `libdrm` et `libxkbcommon` (voir
-[docs/compositeur.md](docs/compositeur.md)) ; l'image et la VM sont décrites
-dans [os/README.md](os/README.md).
+```markdown
+<!-- components/org.example.date-finder/AGENTS.md -->
+# Date finder
 
-Pour l'avoir partout, avec l'autocomplétion zsh :
+Read the notes in `~/Documents/Projects`. Write every date that matters to
+`~/Documents/Docs/Dates.md`, the soonest first, with the note it comes from.
+Never invent a date.
+```
+
+Restart the demo with a real model ([see below](#try-it)), and ask Hubio: *"Find
+the dates in my projects."* It reads those notes and nothing else, and asks you
+before it writes. An app is just as simple: [a manifest and a web
+page](docs/ecrire-une-app.md).
+
+## Try it
+
+You need Linux, or Windows with WSL2, plus stable Rust and Node.js 22. On
+Ubuntu or Debian:
 
 ```sh
-cargo install --path crates/hubio-dev-cli
-mkdir -p ~/.zfunc && hubio-dev-cli completions zsh > ~/.zfunc/_hubio-dev-cli
-# dans ~/.zshrc, avant compinit : fpath=(~/.zfunc $fpath)
+sudo apt install build-essential clang cmake pkg-config libfontconfig1-dev \
+  libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgbm-dev libegl1-mesa-dev
+
+git clone https://github.com/Maxanox/Hubio && cd Hubio
+cargo dev demo
 ```
+
+The first build compiles Servo, so give it some time. The demo has its own home
+folder, and never touches yours. At first a scripted model plays a few known
+requests, such as *"Tidy up my downloads"*. For the real thing:
+
+```sh
+cargo dev demo --model gemma      # local: Gemma 4 E2B, downloaded once
+cargo dev demo --model gemini     # cloud: add your key in Settings › Cloud provider
+```
+
+| Command | What it does |
+|---|---|
+| `cargo dev demo headless` | The core and the agents in text mode, without compiling Servo |
+| `cargo dev doctor` | Checks which tools are missing |
+| `cargo dev image && cargo dev vm` | Builds the whole OS image, then boots it in QEMU |
+| `cargo dev check` | Runs what CI runs: format, clippy and tests |
+| `cargo dev update` | Gets the latest version, then runs the demo |
 
 <details>
-<summary>Pièce par pièce, sans la CLI</summary>
+<summary>Something doesn't work?</summary>
 
-```sh
-# L'interface (SvelteKit) : ui/build, servi par le shell
-cd ui && npm ci && npm run build && cd ..
-
-# Le cœur, avec les composants d'exemple et un journal d'audit. Hors de
-# l'image, --identity declared : le cœur croit le champ « component » des
-# requêtes (dans l'image, il identifie chaque appelant par son unité systemd).
-cargo run -p hubio-core --bin hubiod -- --socket /tmp/hubio.sock \
-  --components components --audit /tmp/hubio-audit.jsonl --identity declared
-
-# Dans un autre terminal : le shell sans écran, qui lit des URL hubio:// sur stdin
-cargo run -p hubio-shell -- --engine headless --socket /tmp/hubio.sock
-hubio://core/ping
-
-# Ou le shell Servo, avec un cœur intégré
-cargo run -p hubio-shell --features servo -- --engine servo --embedded-core
-```
+- **Under WSL**, the demo uses software rendering by itself. Elsewhere, if
+  nothing is drawn, try `LIBGL_ALWAYS_SOFTWARE=1 cargo dev demo`.
+- **`cargo dev check` and the compositor** also need `libudev-dev`,
+  `libinput-dev`, `libseat-dev` and `libdrm-dev`. See
+  [the compositor](docs/compositeur.md).
+- **The OS image** needs podman and QEMU. See [os/README.md](os/README.md).
 
 </details>
 
-## Organisation du dépôt
+## Where it stands
 
-| Dossier | Rôle |
+Hubio is a young prototype, and a working one: about 87,000 lines of Rust and
+more than 500 tests, and an OS image that boots in QEMU. It is **not ready to be
+your daily system**.
+
+| | |
 |---|---|
-| [`crates/hubio-core`](crates/hubio-core) | Le cœur `hubiod` : politique, étiquettes, tours et threads, audit chaîné, hubs, catalogue, données des apps |
-| [`crates/hubio-models`](crates/hubio-models) | Les fournisseurs de modèles et le démon `hubio-modeld`, seul détenteur des clés |
-| [`crates/hubio-agent`](crates/hubio-agent) | Le harness des agents : la boucle sans entrée-sortie, son pilote, le lanceur `hubio-agent-run` |
-| [`crates/hubio-agent-sandbox`](crates/hubio-agent-sandbox) | Le shell isolé des agents (`hubio-agent-sandboxd`) |
-| [`crates/hubio-tools`](crates/hubio-tools) | Les outils offerts aux agents et aux apps (fichiers, hubs, catalogue…) |
-| [`crates/hubio-wasm`](crates/hubio-wasm) | Les composants WebAssembly (Wasmtime, WIT) |
-| [`crates/hubio-shell`](crates/hubio-shell) | Le shell : Servo derrière le trait `UiEngine`, ponts `hubio://`, apps flottantes |
-| [`crates/hubio-compositor`](crates/hubio-compositor) | Le compositeur Wayland (Smithay) |
-| [`crates/hubio-registry`](crates/hubio-registry), [`crates/hubio-stored`](crates/hubio-stored) | Le registre signé (TUF) et le service de téléchargement du Store |
-| [`crates/hubio-manifest`](crates/hubio-manifest), [`crates/hubio-protocol`](crates/hubio-protocol), [`crates/hubio-agent-events`](crates/hubio-agent-events) | Le manifeste `hubio.toml`, le protocole JSON du cœur, les événements d'agents (inspirés d'AG-UI) |
-| [`crates/hubio-eval`](crates/hubio-eval) | Les bancs : scénarios de bout en bout dans [`scenarios/`](scenarios), dont l'injection ([docs/banc.md](docs/banc.md)) |
-| [`crates/hubio-dev-cli`](crates/hubio-dev-cli) | La CLI de développement (`cargo dev`) |
-| [`ui/`](ui) | L'interface du shell en SvelteKit, servie par `hubio://ui/` |
-| [`components/`](components) | Les composants livrés : Hubio, l'agent généraliste, le créateur d'apps, Docs… |
-| [`wit/`](wit) | Les interfaces Hubio en WIT |
-| [`os/`](os) | L'image Fedora bootc 45 et les scripts QEMU. Seul ce dossier connaît Fedora |
-| [`docs/`](docs) | [Décisions](docs/decisions.md), [architecture du harness](docs/architecture-harness.md), [étiquettes](docs/etiquettes.md), [hubs](docs/hubs.md), [catalogue](docs/catalogue.md), [écrire une app](docs/ecrire-une-app.md) et le reste |
+| **Works today** | Everything in the screenshots above. Hubs, Home, Docs, Tables, web tabs, floating apps and Pulse. Threads, approvals, undo, labels and the audit log. Generated apps and widgets. Local and cloud models. The signed registry. |
+| **In progress** | A signed OS image published for everyone, with updates and rollback. Games through Steam and gamescope, still to be tried on a real graphics card. |
+| **Next** | Search by meaning in your own content. Apps delivered with their agents. Linux apps from Flathub. Agents and apps in WebAssembly. [MCP](https://github.com/modelcontextprotocol) as a bridge to other assistants. |
+| **One day** | A Rust kernel in place of Linux. [Asterinas](https://github.com/asterinas/asterinas) and [Redox](https://www.redox-os.org/) are the candidates. |
 
-Deux règles tiennent l'architecture : **seul `hubio-shell` dépend de Servo**, et
-**aucune app ni aucun agent ne parle à Linux** en dehors de l'interface Hubio.
+The limits we know about, plainly:
 
-## Inspirations
+- Servo doesn't render every site well yet, and can't play the video of sites
+  such as YouTube (it lacks MSE and EME).
+- Servo's content processes aren't sandboxed yet. The bridges isolate apps from
+  the system, but a flaw in the engine itself would get past them.
+- We have tested in a window, under WSL and in QEMU, not yet across real
+  machines.
 
-[Redox OS](https://www.redox-os.org/) pour un OS en Rust,
-[Fuchsia](https://fuchsia.dev/) pour son modèle de composants et de
-capabilities, [SteamOS](https://store.steampowered.com/steamos) et
-[Bazzite](https://bazzite.gg/) pour les jeux sur une image atomique,
-[Servo](https://servo.org/), [WebAssembly](https://webassembly.org/),
-[Wasmtime](https://wasmtime.dev/), [Smithay](https://github.com/Smithay/smithay)
-et [The Update Framework](https://theupdateframework.io/).
+## Build it with us
 
-## Les visuels
+Most of the big questions of this kind of OS have no accepted answer yet. That
+is what makes now a good time to join: what you build here can shape the
+paradigm, not only the code.
 
-Les schémas de ce README sont des pages HTML dans [docs/visuels/](docs/visuels),
-capturées en WebP avec Playwright : `node docs/visuels/capture.js`. Les écrans
-dans [docs/img/readme/ecrans/](docs/img/readme/ecrans) sont de vraies captures
-du prototype, rendues par Servo.
+| If you like… | You could… |
+|---|---|
+| **Security** | Break it. Write a [scenario](scenarios) where an agent does what it shouldn't, or help sandbox Servo's content processes |
+| **Rust and systems** | Work on the core, the sandbox, updates, or the compositor on real hardware |
+| **The Web platform** | Close the gaps that hold us back in Servo, or make web pages feel at home in the OS |
+| **Interfaces** | Invent what replaces the desktop, in Svelte and CSS: [the UI](ui/README.md), [its motion](docs/mouvement.md), [widgets](docs/widgets.md) |
+| **Agents and models** | Write a useful agent, or [benchmark small local models](docs/banc.md) on real tasks |
+| **Writing** | Translate the docs. Most are still in French, and English opens them to everyone |
 
-## Licence
+Start with **[CONTRIBUTING.md](CONTRIBUTING.md)**: setup, the few rules that
+hold the architecture together, and how a change gets in. Have an idea, or an
+objection? [Open an issue](https://github.com/Maxanox/Hubio/issues). A good
+argument against a choice is a contribution too: they are all written down, with
+their reasons, in [the decision log](docs/decisions.md) (in French).
 
-Hubio est distribué sous licence [Apache-2.0](LICENSE).
+## Find your way around
+
+<details>
+<summary>What is in each folder</summary>
+
+| Folder | Role |
+|---|---|
+| [`crates/hubio-core`](crates/hubio-core) | The core, `hubiod`: identity, policy, labels, threads, audit, hubs, catalogue, app data |
+| [`crates/hubio-tools`](crates/hubio-tools) | The tools agents and apps can call: files, docs, spreadsheets, hubs, search |
+| [`crates/hubio-agent`](crates/hubio-agent) | The agent loop, and the process that runs each agent |
+| [`crates/hubio-models`](crates/hubio-models) | `hubio-modeld` and the model providers |
+| [`crates/hubio-web`](crates/hubio-web) | `hubio-webd`: Web search and reading for agents, without an API key |
+| [`crates/hubio-agent-sandbox`](crates/hubio-agent-sandbox) | The isolated shell |
+| [`crates/hubio-wasm`](crates/hubio-wasm), [`wit/`](wit) | WebAssembly tools and their interfaces |
+| [`crates/hubio-shell`](crates/hubio-shell) | The shell: Servo, the bridges, floating apps |
+| [`crates/hubio-compositor`](crates/hubio-compositor) | The Wayland compositor |
+| [`crates/hubio-registry`](crates/hubio-registry), [`crates/hubio-stored`](crates/hubio-stored) | The signed registry, and the service that downloads from it |
+| [`crates/hubio-manifest`](crates/hubio-manifest), [`crates/hubio-protocol`](crates/hubio-protocol), [`crates/hubio-agent-events`](crates/hubio-agent-events) | The manifest, the core's protocol, the events of a thread |
+| [`crates/hubio-eval`](crates/hubio-eval), [`scenarios/`](scenarios) | End-to-end scenarios, including the injections |
+| [`crates/hubio-dev-cli`](crates/hubio-dev-cli) | `cargo dev` |
+| [`components/`](components) | What ships with the system: Hubio itself, the other agents, Docs, Tables |
+| [`ui/`](ui) | The interface, in SvelteKit |
+| [`os/`](os) | The Fedora image and the QEMU scripts |
+| [`docs/`](docs) | Design notes, one per subject. The illustrations of this page are HTML, in [`docs/visuals/`](docs/visuals) |
+
+</details>
+
+Hubio stands on the shoulders of [Servo](https://servo.org/),
+[Smithay](https://github.com/Smithay/smithay),
+[Wasmtime](https://wasmtime.dev/), [llama.cpp](https://github.com/ggml-org/llama.cpp),
+[IronCalc](https://github.com/ironcalc/IronCalc) and [Svelte](https://svelte.dev/), and
+owes ideas to [Fuchsia](https://fuchsia.dev/) and
+[Redox](https://www.redox-os.org/).
+
+## License
+
+[Apache-2.0](LICENSE).
