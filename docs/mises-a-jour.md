@@ -19,6 +19,18 @@ par la CI (`.github/workflows/os.yml`) :
 Rendre une version stable : Actions › « Image système » › Run workflow, avec
 la version dans `promote`.
 
+## Sans Steam
+
+L'image publiée ne contient pas Steam. La licence livrée avec le paquet
+(l'accord d'abonné, partie 2.G) interdit de copier et de distribuer le client
+sans accord écrit de Valve. Un ancien texte de Valve (2013) l'autorisait pour
+Linux et le paquet de RPM Fusion s'y réfère encore, mais ce texte n'est plus
+dans le paquet. gamescope, les pilotes et les règles des manettes restent.
+
+Une image faite chez soi (`os/build.sh`) garde Steam : elle n'est distribuée
+à personne. Attention, `bootc upgrade` la remplace par l'image publiée, sans
+Steam. À faire : installer Steam à la demande, téléchargé chez l'utilisateur.
+
 ## La signature
 
 La clé privée est le secret GitHub `HUBIO_SIGNING_KEY` (EC P-256, PEM) ; sa

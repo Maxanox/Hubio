@@ -811,6 +811,7 @@ avant le prototype ».
     `ghcr.io/maxanox/hubio` (`:dev` à chaque `main` qui démarre, `:stable`
     choisie à la main), signée par une clé ; un Hubio installé refuse le
     reste. Le minuteur de Fedora qui met à jour et redémarre est masqué.
+    Steam n'est pas dans l'image publiée (sa licence l'interdit).
     Voir [mises-a-jour.md](mises-a-jour.md).
 
 ## Choix faits en posant le squelette

@@ -109,6 +109,7 @@ jobs:
           VERSION="$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           sudo podman build --skip-unused-stages=true --build-arg HUBIO_BIN=prebuilt \
+            --build-arg HUBIO_STEAM=no \
             --label org.opencontainers.image.version="$VERSION" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
@@ -116,15 +117,15 @@ jobs:
             --label org.opencontainers.image.description="Hubio, system image (bootc)" \
             -f os/Containerfile -t localhost/hubio:ci .
 
-      # Valve lets anyone redistribute the Steam launcher if its license
-      # agreement comes with it: no license in the image, no publication.
-      - name: Steam license
+      # The image is public: Steam, which may not be redistributed, stays out.
+      - name: No Steam in the public image
         run: |
           sudo podman run --rm localhost/hubio:ci sh -ec '
-            rpm -q steam
-            f=/usr/share/licenses/steam/steam_subscriber_agreement.txt
-            test -s "$f"
-            cat /usr/share/licenses/steam/COPYING "$f"'
+            if rpm -q steam; then exit 1; fi
+            for f in /usr/bin/steam /usr/share/hubio/native-apps/steam.toml; do
+              if [ -e "$f" ]; then echo "$f"; exit 1; fi
+            done
+            rpm -q gamescope steam-devices'
 
       - name: Installer QEMU
         run: |
