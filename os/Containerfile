@@ -15,6 +15,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
 COPY crates crates
 COPY components components
+COPY third_party third_party
 # Le thème (feuille de style, police) est compilé dans hubio-shell.
 COPY ui/theme ui/theme
 COPY os/build-bins.sh os/build-bins.sh
@@ -54,14 +55,18 @@ RUN dnf -y install mesa-dri-drivers mesa-libEGL mesa-libgbm libdrm libinput libs
 # Le `upgrade 'mesa-*'` aligne mesa x86_64 et i686 : sinon le i686 peut arriver
 # plus récent que la base et les pilotes refusent de se charger.
 ARG FEDORA_VERSION
-RUN dnf -y install \
+# HUBIO_STEAM=no leaves Steam out: the published image does, since the license
+# that comes with Steam doesn't allow redistributing it (docs/mises-a-jour.md).
+ARG HUBIO_STEAM=yes
+RUN steam=; [ "${HUBIO_STEAM}" = no ] || steam=steam; \
+    dnf -y install \
       "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_VERSION}.noarch.rpm" \
       "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_VERSION}.noarch.rpm" \
  && dnf -y install \
       pipewire pipewire-pulseaudio pipewire-alsa wireplumber \
       mesa-vulkan-drivers vulkan-loader \
       mesa-dri-drivers.i686 mesa-vulkan-drivers.i686 vulkan-loader.i686 mesa-libGL.i686 mesa-libEGL.i686 \
-      gamescope steam steam-devices bubblewrap \
+      gamescope ${steam} steam-devices bubblewrap \
  && dnf -y upgrade 'mesa-*' \
  && dnf clean all
 # Les apps Linux que le compositeur peut lancer (Steam dans gamescope) : une
@@ -78,9 +83,15 @@ COPY components /usr/share/hubio/components
 # dans hubio-agent-run. Un agent en code mettrait son exécutable dans le
 # dossier de son composant (`entry`, relatif à ce dossier).
 COPY os/files/ /
+RUN [ "${HUBIO_STEAM}" != no ] || rm /usr/share/hubio/native-apps/steam.toml
 
 # Point de montage du dossier de travail dans le bac à sable des agents :
 # systemd ne peut pas le créer à l'exécution, la racine est en lecture seule.
 RUN mkdir -p /work
+
+# The Fedora base image turns on a timer that installs updates and reboots on
+# its own, in the middle of whatever is running. Hubio never reboots by itself:
+# see docs/mises-a-jour.md.
+RUN systemctl mask bootc-fetch-apply-updates.timer
 
 RUN systemctl enable hubio-modeld.service hubio-webd.service hubio-agent-sandboxd.service hubiod.service hubio-agent@org.hubio.assistant.service hubio-agent@org.hubio.file-sorter.service hubio-agent@org.hubio.folder-summarizer.service hubio-agent@org.hubio.app-builder.service hubio-agent@org.hubio.general-agent.service hubio-agent@org.hubio.home.service hubio-agent@org.hubio.web-pages.service hubio-agents.path hubio-agents-sync.service hubio-shell.service && bootc container lint

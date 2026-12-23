@@ -29,6 +29,8 @@ comme Hubio. Voir la décision 23 dans [decisions.md](decisions.md).
   `dnf upgrade 'mesa-*'` garde les deux architectures à la même version ;
 - `gamescope`, `steam` et `steam-devices` (règles udev des manettes : la
   session du shell sur seat0 y a accès) ;
+  L'image **publiée** ne contient pas Steam, pour sa licence : voir
+  [mises-a-jour.md](mises-a-jour.md) ;
 - `bubblewrap`, pour lancer les apps Linux (voir plus bas).
 
 Steam s'installe dans le dossier personnel du compte du shell
