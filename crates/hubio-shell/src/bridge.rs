@@ -233,6 +233,9 @@ fn another(spare: Option<&Mutex<CoreLink>>) -> Option<CoreLink> {
     spare?.lock().expect("verrou du lien").another()
 }
 
+/// The path and the version of a PDF, and its bytes.
+type OpenPdf = ((String, String), Arc<Vec<u8>>);
+
 /// Ce qu'une page servie par ce pont a le droit de faire.
 enum Role {
     /// L'accueil : le cœur, la session, toutes les apps.
@@ -284,7 +287,7 @@ pub struct Bridge {
     /// (`--web-data`); none: in memory only, lost when the shell stops.
     web_data: Option<PathBuf>,
     /// The PDF on screen: its path, its date, its bytes.
-    open_pdf: Mutex<Option<((String, String), Arc<Vec<u8>>)>>,
+    open_pdf: Mutex<Option<OpenPdf>>,
 }
 
 /// Le dossier de l'app `id` : parmi celles du système, puis les apps

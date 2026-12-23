@@ -41,6 +41,7 @@ pub mod docs_migration;
 pub mod file_manager;
 mod files;
 pub mod home;
+pub mod hub_messages;
 pub mod hubs;
 pub mod identity;
 pub mod index;

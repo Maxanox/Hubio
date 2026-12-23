@@ -25,6 +25,7 @@
 	import ApprovalRow from './hub/ApprovalRow.svelte';
 	import TodoCard from './TodoCard.svelte';
 	import WakeNote from './WakeNote.svelte';
+	import HubMessageNote from './HubMessageNote.svelte';
 	import ChoiceCard from './ChoiceCard.svelte';
 	import Activity from './Activity.svelte';
 	import StepList from './StepList.svelte';
@@ -74,6 +75,10 @@
 		copied = true;
 		setTimeout(() => (copied = false), 1600);
 	}
+	/** A message Hubio sent from another hub: its words, not the user's. */
+	const message = $derived(ex.task.message);
+	/** Woken by the answer to a message sent to another hub, not by a thread. */
+	const answered = $derived(ex.wake?.find((t) => t.message));
 
 	const entering = untrack(() => ex.working && !shownOnce.has(ex.task.id));
 	untrack(() => shownOnce.add(ex.task.id));
@@ -99,11 +104,16 @@
 
 <div class={['exchange', entering && 'hb-enter']}>
 	{#if !ex.wake}
-		{#if sender}<p class="author">{sender}</p>{/if}
-		<p class={['request', sender && 'delegated']} data-quotable={/^>/m.test(ex.task.description) || sender ? ex.task.id : ''}><RequestText text={ex.task.description} {onthread} /></p>
+		{#if message}
+			<button class="author from" title="Open that conversation" onclick={() => session.openConversation(message.from_hub)}>
+				From Hubio in <b>{session.hubName(message.from_hub)}</b>
+			</button>
+		{:else if sender}<p class="author">{sender}</p>{/if}
+		<p class={['request', (sender || message) && 'delegated']} data-quotable={/^>/m.test(ex.task.description) || sender || message ? ex.task.id : ''}><RequestText text={ex.task.description} {onthread} /></p>
 	{/if}
 	<div class="reply">
-		{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
+		{#if answered}<HubMessageNote message={answered} back />
+		{:else if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
 		{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 		<StepList steps={ex.steps} working={ex.working} n={ex.task.id} />
 		{#if ex.reply}<div data-quotable={ex.task.id}><Reply text={ex.reply} streaming={ex.working} {onthread} /></div>{/if}
@@ -151,6 +161,7 @@
 		{:else if ex.task.state === 'failed'}
 			<p class="note failure">{agent} couldn't reply.{#if ex.error}&nbsp;{ex.error}{/if}</p>
 		{/if}
+		{#each ex.sent ?? [] as m (m.id)}<HubMessageNote message={m} />{/each}
 		{#if ex.threads.length > 0}
 			<!-- Les threads lancés, notés sous la réponse. -->
 			<div class="flex flex-col items-start">
@@ -196,6 +207,22 @@
 		margin: 0 0 -0.5rem;
 		font-size: var(--hb-text-xs, 0.75rem);
 		color: var(--hb-text-3);
+	}
+	.author.from {
+		padding: 0;
+		border: 0;
+		background: none;
+		font-family: inherit;
+		cursor: pointer;
+	}
+	.author.from b {
+		font-weight: 500;
+		color: var(--hb-text-2);
+	}
+	.author.from:hover b,
+	.author.from:focus-visible b {
+		color: var(--hb-text);
+		text-decoration: underline;
 	}
 	/* Une demande confiée par Hubio, pas écrite par l'utilisateur. */
 	.request.delegated {

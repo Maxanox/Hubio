@@ -938,7 +938,9 @@ impl Core {
         let pass = t.purpose.as_deref() == Some(HOME_PURPOSE);
         match caller.as_str() {
             HOME_AGENT if pass => Ok(Mode::Pass),
-            crate::components::NATIVE_AGENT if !pass && t.parent.is_none() && t.wake.is_none() => {
+            crate::components::NATIVE_AGENT
+                if !pass && t.parent.is_none() && t.wake.is_none() && t.message.is_none() =>
+            {
                 Ok(Mode::Asked)
             }
             _ => Err(ToolError::Invalid(

@@ -43,6 +43,7 @@ const NOT_CHANGES: &[&str] = &[
     hubio_tools::task::FORWARD_TOOL,
     hubio_tools::task::REDIRECT_TOOL,
     hubio_tools::task::SKIP_TOOL,
+    hubio_tools::hub::MESSAGE_TOOL,
     UNDO_TOOL,
     hubio_tools::plan::PLAN_TOOL,
     hubio_tools::todo::TODO_TOOL,

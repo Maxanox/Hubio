@@ -571,7 +571,7 @@ impl Core {
         Ok(())
     }
 
-    fn to_trash(&mut self, home: &Dir, path: &HomePath) -> anyhow::Result<Step> {
+    fn throw_away(&mut self, home: &Dir, path: &HomePath) -> anyhow::Result<Step> {
         let trash = parse(TRASH)?;
         home.create_dir_all(trash.relative())?;
         let name = path.file_name().unwrap_or("file").to_owned();
@@ -586,7 +586,7 @@ impl Core {
 
     /// Puts something of the trash back where it was (in the home folder if
     /// nobody knows), beside what took its place meanwhile.
-    fn from_trash(&mut self, home: &Dir, name: &str) -> anyhow::Result<(String, Step)> {
+    fn put_back(&mut self, home: &Dir, name: &str) -> anyhow::Result<(String, Step)> {
         let name = check_name(name)?;
         let current = parse(TRASH)?.join(name).map_err(plain)?;
         anyhow::ensure!(exists(home, &current), "{name} is no longer in the trash");
@@ -785,13 +785,13 @@ impl Core {
                     for path in paths {
                         let path = Self::changeable(&home, &path)?;
                         before.push(path.tilde());
-                        steps.push(self.to_trash(&home, &path)?);
+                        steps.push(self.throw_away(&home, &path)?);
                     }
                 }
                 FileChange::Restore { names } => {
                     enough(&names)?;
                     for name in names {
-                        let (path, step) = self.from_trash(&home, &name)?;
+                        let (path, step) = self.put_back(&home, &name)?;
                         now.push(path);
                         steps.push(step);
                     }
@@ -905,7 +905,7 @@ impl Core {
             Step::Discard { path } => {
                 let p = parse(path)?;
                 if exists(home, &p) {
-                    self.to_trash(home, &p)?;
+                    self.throw_away(home, &p)?;
                 }
             }
             Step::Text {

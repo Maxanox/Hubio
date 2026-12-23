@@ -329,6 +329,11 @@ pub struct Task {
     /// A routine of the agenda sent this request: its title.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub routine: Option<String>,
+    /// A message Hubio sent from its conversation in another hub
+    /// (`hub_message`, see [`crate::hub_messages`]): the user approved it but
+    /// did not type it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<crate::hub_messages::HubMessage>,
 }
 
 /// Qui a écrit dans un thread.
@@ -396,6 +401,20 @@ pub const WAKE_STEPS: u32 = 5;
 pub const CLOUD_PRIVATE: &str = "model:cloud:private";
 /// Profondeur au plus d'une chaîne de réveils.
 pub const MAX_WAKE_DEPTH: u32 = 2;
+
+/// What a wake task starts from ([`Core::start_wake`]).
+pub(crate) struct WakeTask {
+    pub orchestrator: ComponentId,
+    pub description: String,
+    pub hub: Option<HubId>,
+    pub conversation: Option<HubId>,
+    pub wake: hubio_protocol::model::Wake,
+    pub labels: Labels,
+    pub untrusted_from: Option<String>,
+    /// The task the user let go to the cloud, and whether that covered
+    /// untrusted content.
+    pub consent: Option<(TaskId, bool)>,
+}
 
 /// Qui voit quels événements.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -519,6 +538,9 @@ pub struct Core {
     /// Les événements de chaque tâche, dans l'ordre.
     pub(crate) events: BTreeMap<TaskId, Vec<TaskEvent>>,
     pub(crate) next_task: TaskId,
+    /// Tasks that ended or stopped at a limit since the last look at the
+    /// messages between hubs ([`crate::hub_messages`]).
+    pub(crate) ended: std::collections::BTreeSet<TaskId>,
     pub(crate) next_request: RequestId,
     pub(crate) seq: Seq,
     /// Demandes dont l'agent a déjà rendu compte (une seule fois chacune).
@@ -641,6 +663,7 @@ impl Core {
             requests: BTreeMap::new(),
             events: BTreeMap::new(),
             next_task: 1,
+            ended: Default::default(),
             next_request: 1,
             seq: 0,
             reported: std::collections::BTreeSet::new(),
@@ -877,10 +900,12 @@ impl Core {
         ) {
             self.index.catalog.dirty = true;
         }
-        match self.dispatch(peer, request) {
+        let step = match self.dispatch(peer, request) {
             Ok(step) => step,
             Err(e) => Step::Reply(Response::err(e)),
-        }
+        };
+        self.settle_hub_messages();
+        step
     }
 
     /// Traite une requête de bout en bout, sans relâcher `&mut self`, en
@@ -1150,6 +1175,12 @@ impl Core {
     fn apply(&mut self, event: &TaskEvent) -> anyhow::Result<()> {
         let id = event.task;
         let body = &event.body;
+        if matches!(
+            event.kind.as_str(),
+            "task_completed" | "task_failed" | "task_cancelled" | "limit_reached"
+        ) {
+            self.ended.insert(id);
+        }
         // La durée compte le temps passé en état `running` depuis l'événement
         // précédent. Calculée sur les heures du journal : le rejeu redonne
         // le même total.
@@ -1262,6 +1293,7 @@ impl Core {
                         via: serde_json::from_value(body["via"].clone()).unwrap_or(None),
                         purpose: serde_json::from_value(body["purpose"].clone()).unwrap_or(None),
                         routine,
+                        message: serde_json::from_value(body["message"].clone()).unwrap_or(None),
                     },
                 );
                 self.next_task = self.next_task.max(id + 1);
@@ -1413,6 +1445,22 @@ impl Core {
                 {
                     q.choice = Some(choice);
                 }
+            }
+            "message_answered" => {
+                let answer = self
+                    .journal
+                    .render(&body["answer"])
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let labels = serde_json::from_value(body["labels"].clone()).unwrap_or_default();
+                if let Some(m) = &mut self.task_mut(id)?.message {
+                    m.answer = Some(answer);
+                    m.answer_labels = labels;
+                }
+                // The answer is not work of the task: neither its age nor its
+                // place in the lists moves.
+                return Ok(());
             }
             "reply_skipped" => self.task_mut(id)?.silent = true,
             "thread_redirected" => {
@@ -2466,6 +2514,7 @@ impl Core {
                 eprintln!("hubiod: task {task}: time limit not applied: {e:#}");
             }
         }
+        self.settle_hub_messages();
         over
     }
 
@@ -2532,9 +2581,10 @@ impl Core {
         // Une suite écrite par l'orchestrateur compte aussi depuis la tâche
         // qui l'a écrite : sinon Hubio et un thread se relanceraient sans
         // fin. Un renvoi vient de l'utilisateur : il passe toujours.
-        let depth_of = |t: Option<&Task>| t.and_then(|t| t.wake.as_ref()).map_or(0, |w| w.depth);
-        let depth =
-            depth_of(Some(parent)).max(depth_of(thread.via.and_then(|v| self.tasks.get(&v)))) + 1;
+        let depth = self
+            .wake_depth(parent.id)
+            .max(thread.via.map_or(0, |v| self.wake_depth(v)))
+            + 1;
         if depth > MAX_WAKE_DEPTH && reason != WakeReason::Redirected {
             return Ok(false);
         }
@@ -2604,6 +2654,22 @@ impl Core {
             reason,
             depth,
         };
+        self.start_wake(WakeTask {
+            orchestrator,
+            description,
+            hub,
+            conversation,
+            wake,
+            labels,
+            untrusted_from,
+            consent: consent.map(|untrusted| (child, untrusted)),
+        })?;
+        Ok(true)
+    }
+
+    /// Creates a wake task: a short run of the orchestrator, started by the
+    /// core.
+    pub(crate) fn start_wake(&mut self, w: WakeTask) -> anyhow::Result<TaskId> {
         let mut limits = self.reply_budget();
         limits.turns = if limits.turns == 0 {
             WAKE_STEPS
@@ -2611,24 +2677,24 @@ impl Core {
             limits.turns.min(WAKE_STEPS)
         };
         let id = self.next_task;
-        let hash = self.journal.put_blob(&description)?;
+        let hash = self.journal.put_blob(&w.description)?;
         self.emit(
             id,
             "task_created",
-            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": orchestrator, "hub": hub, "conversation": conversation, "wake": wake, "labels": labels, "untrusted_from": untrusted_from}),
+            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": w.orchestrator, "hub": w.hub, "conversation": w.conversation, "wake": w.wake, "labels": w.labels, "untrusted_from": w.untrusted_from}),
         )?;
-        if let Some(untrusted) = consent {
+        if let Some((from, untrusted)) = w.consent {
             self.emit(
                 id,
                 "cloud_consent",
-                json!({"from": child, "untrusted": untrusted}),
+                json!({"from": from, "untrusted": untrusted}),
             )?;
         }
         self.audit(
             "core",
-            json!({"type": "task_created", "task": id, "wake": wake, "agent": orchestrator, "budget": limits.actions}),
+            json!({"type": "task_created", "task": id, "wake": w.wake, "agent": w.orchestrator, "budget": limits.actions}),
         )?;
-        Ok(true)
+        Ok(id)
     }
 
     /// Suspend la tâche faute de budget.

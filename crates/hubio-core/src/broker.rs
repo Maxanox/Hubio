@@ -798,6 +798,11 @@ impl Core {
             // Ouvrir une chose du catalogue exige le droit de la lire : le
             // cœur seul sait ce que l'identifiant désigne.
             self.os_open_required(component, task, &arguments)
+        } else if name == hubio_tools::hub::MESSAGE_TOOL {
+            // From which hub to which: the core knows where the task was
+            // asked. A message that can't leave is refused before the user
+            // is asked about it.
+            self.hub_message_required(component, task, &arguments)
         } else if name == CHANGES_TOOL || name == UNDO_TOOL {
             // Les tâches visées : le cœur seul sait lesquelles sont à
             // l'agent.
@@ -1008,9 +1013,12 @@ impl Core {
             }
             // Ses droits dépendent de ce que l'identifiant désigne : le cœur
             // les calcule à l'appel, pas dans un plan.
-            if step.tool == hubio_tools::os::OPEN_TOOL {
+            if [hubio_tools::os::OPEN_TOOL, hubio_tools::hub::MESSAGE_TOOL]
+                .contains(&step.tool.as_str())
+            {
                 return Err(ToolError::Invalid(format!(
-                    "step {n}: os_open can't be part of a plan: call it directly"
+                    "step {n}: {} can't be part of a plan: call it directly",
+                    step.tool
                 )));
             }
             self.broker
@@ -1306,10 +1314,12 @@ impl Core {
         self.broker
             .in_flight
             .remove(&(ticket.task, ticket.op.clone()));
-        match self.record_result(&ticket, outcome) {
+        let response = match self.record_result(&ticket, outcome) {
             Ok(state) => Response::ok(state),
             Err(e) => Response::err(e),
-        }
+        };
+        self.settle_hub_messages();
+        response
     }
 
     fn record_result(

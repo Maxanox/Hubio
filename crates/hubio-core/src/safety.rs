@@ -129,6 +129,8 @@ cells! {
     BaseDelegate = "base.delegate",
     BaseApps = "base.apps",
     BaseHubs = "base.hubs",
+    // Hubio writes from one hub's conversation to another's.
+    BaseHubMessages = "base.hub_messages",
     BaseAgents = "base.agents",
     BaseNetwork = "base.network",
     // Tâche qui a lu du contenu non fiable.
@@ -178,6 +180,7 @@ impl Cell {
             Cell::BaseDelegate => [Ask, Allow, Allow],
             Cell::BaseApps => [Ask, Allow, Allow],
             Cell::BaseHubs => [Ask, Ask, Allow],
+            Cell::BaseHubMessages => [Ask, Ask, Allow],
             Cell::BaseAgents => [Ask, Ask, Allow],
             Cell::BaseNetwork => [Deny, Ask, Allow],
             Cell::UntrustedWrite => [Ask, Ask, Allow],
@@ -426,6 +429,7 @@ pub fn base_cell(capability: &Capability) -> Option<Cell> {
         "agent" => Some(Cell::BaseAgents),
         "component" if action != "list" => Some(Cell::BaseAgents),
         "hub" if matches!(action, "create" | "update" | "attach") => Some(Cell::BaseHubs),
+        "hub" if action == "message" => Some(Cell::BaseHubMessages),
         "task" if action == "delegate" => Some(Cell::BaseDelegate),
         "app" if action == "create" => Some(Cell::BaseApps),
         "shell" if action == "run" => Some(Cell::BaseShell),
@@ -440,7 +444,8 @@ pub fn base_cell(capability: &Capability) -> Option<Cell> {
 /// machine et lectures).
 pub fn untrusted_cell(capability: &Capability) -> Cell {
     let (kind, action) = (capability.kind(), capability.action());
-    if matches!(action, "delete" | "exec" | "delegate") {
+    // A message to another hub starts work there: the same rule as a thread.
+    if matches!(action, "delete" | "exec" | "delegate" | "message") {
         Cell::UntrustedDestructive
     } else if kind == "shell" {
         Cell::UntrustedShell

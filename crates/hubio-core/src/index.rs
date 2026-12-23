@@ -350,6 +350,8 @@ impl Core {
                 // Une tâche confiée par Hubio (elle a un parent), ou une
                 // demande de l'utilisateur.
                 None if event.body.get("parent").is_some_and(|p| !p.is_null()) => "hubio",
+                // A message Hubio sent from another hub.
+                None if event.body.get("message").is_some_and(|m| !m.is_null()) => "hubio",
                 None => "user",
             }
         };

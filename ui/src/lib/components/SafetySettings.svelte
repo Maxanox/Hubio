@@ -17,6 +17,7 @@
 		type SafetyView
 	} from '#lib';
 	import { ink } from '#lib/palette.svelte.js';
+	import { session } from '#lib/session.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
@@ -62,6 +63,7 @@
 				['base.delegate', 'Start threads', 'Hand part of the work to another agent.'],
 				['base.apps', 'Create apps', 'Apps get no rights until you approve them.'],
 				['base.hubs', 'Organise hubs', 'Create, rename and fill hubs, attach a thread to a hub.'],
+				['base.hub_messages', 'Write to another hub', 'Hubio sends a message from one hub’s conversation to another’s, and brings the answer back.'],
 				['base.agents', 'Agents and components', 'Create, change or delete agents; install components.'],
 				['base.network', 'Send to the network', 'Any request an agent sends out.']
 			]
@@ -177,6 +179,13 @@
 		if (l.add.length) parts.push('marks it ' + l.add.join(' and '));
 		if (l.remove.length) parts.push('not ' + l.remove.join(' nor '));
 		return parts.join(', ');
+	}
+
+	/** The two ends of an exception for messages between hubs
+	 *  (`hub:<from>><to>:message`); `from` undefined: Hubio Omniscient. */
+	function messagePair(capability: string): { from?: string; to: string } | undefined {
+		const m = /^hub:([^>:]+)>([^>:]+):message$/.exec(capability);
+		return m ? { from: m[1] === '@omniscient' ? undefined : m[1], to: m[2] } : undefined;
 	}
 
 	let newOne = $state<{ capability: string; agent: string; decision: SafetyRule['decision'] }>({
@@ -466,7 +475,12 @@
 				{@const isMine = r.origin === 'settings'}
 				<div class="row">
 					<div class="min-w-0 flex-1">
-						<p class="row-title hb-mono break-all">{r.capability}</p>
+						{#if messagePair(r.capability)}
+							{@const pair = messagePair(r.capability)!}
+							<p class="row-title" title={r.capability}>Messages from {session.hubName(pair.from)} to {session.hubName(pair.to)}</p>
+						{:else}
+							<p class="row-title hb-mono break-all">{r.capability}</p>
+						{/if}
 						<p class="hb-hint">
 							{DECISION[r.decision]} · {r.agent ? r.agent : 'all agents'}
 							{#if !isMine}· {ORIGIN[r.origin ?? ''] ?? r.origin}{/if}

@@ -1319,10 +1319,25 @@ impl Core {
             if reply.is_some() {
                 labels = labels.union(p.labels);
             }
+            // What other hubs answered to the messages sent from it.
+            let reply = reply.map(|r| {
+                let (answers, from) = self.recalled_answers(p.id);
+                labels = labels.union(from);
+                r + &answers
+            });
             // The passages the request quotes come from earlier replies: the
             // untrusted ones stay out here too, the private ones label.
             let quoted = self.birth_labels(p.id);
-            let request = if quoted.untrusted {
+            let request = if let Some(m) = &p.message {
+                // Hubio's own words from another hub, not the user's.
+                let text = if quoted.untrusted {
+                    "(not available)"
+                } else {
+                    labels = labels.union(quoted);
+                    &p.description
+                };
+                format!("{}\n\n{text}", m.heading())
+            } else if quoted.untrusted {
                 crate::app_context::without_quotes(&p.description)
             } else {
                 labels = labels.union(quoted);
@@ -2093,6 +2108,7 @@ impl Core {
                 self.set_task_hub(&actor, a.task, Some(a.hub))
                     .map_err(invalid)?
             }
+            tools::MESSAGE_TOOL => self.send_hub_message(caller, task, args)?,
             other => {
                 return Err(ToolError::Failed(format!("unknown hub tool: {other}")));
             }

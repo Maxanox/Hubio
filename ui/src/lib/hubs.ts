@@ -348,6 +348,8 @@ export function proposal(p: PendingRequest): string {
 					: 'Edit this hub';
 		case 'hub_attach_task':
 			return 'Attach a task to this hub';
+		case 'hub_message':
+			return s('hub') ? `Send a message to the hub ${s('hub')}` : 'Send a message to another hub';
 		case 'task_delegate':
 			return s('description') || 'Start a thread';
 		// Sans ces cas, la carte montrait la prose du modèle (la raison), coupée.

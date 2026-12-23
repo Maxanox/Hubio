@@ -18,6 +18,8 @@ export interface Exchange {
 	threads: Task[];
 	/** Un réveil : les threads dont l'activité a fait parler Hubio (pas de demande de l'utilisateur). */
 	wake?: Task[];
+	/** The messages this request sent to other hubs (hub_message). */
+	sent?: Task[];
 	/** Quand l'activité en cours a commencé (heure du cœur, ms). */
 	since?: number;
 	/** Le modèle qui a répondu, et où il tourne. */

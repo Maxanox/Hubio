@@ -424,7 +424,7 @@ impl Live {
         let follows = t["follows"].as_u64();
         Some(Self {
             id,
-            goal: t["description"].as_str()?.to_owned(),
+            goal: goal_of(t)?,
             suspended,
             follows: follows.is_some(),
             turns: t["limits"]["turns"].as_u64().unwrap_or(0) as u32,
@@ -596,6 +596,16 @@ mod tests {
         assert_ne!(live(1, "").lane, live(2, "lisbon").lane);
     }
 
+    #[test]
+    fn a_message_from_another_hub_is_not_the_user() {
+        let plain = goal_of(&json!({"description": "Hello"})).unwrap();
+        assert_eq!(plain, "Hello");
+        let sent = json!({"description": "When do we land?", "message": {"from_task": 3, "from_hub": "maths"}});
+        let goal = goal_of(&sent).unwrap();
+        assert!(goal.starts_with("[Message from yourself in the hub `maths`]"));
+        assert!(goal.ends_with("\n\nWhen do we land?"));
+    }
+
     /// Un cœur factice qui sert `hub_history`.
     struct Cœur(Value);
 
@@ -638,6 +648,25 @@ mod tests {
         let ctx = p.hub_context(9).unwrap();
         assert!(ctx.hub.is_none() && ctx.exchanges.is_empty());
     }
+}
+
+/// What a task asks. A message Hubio sent from another hub says so before
+/// its text: it is not the user speaking.
+fn goal_of(task: &serde_json::Value) -> Option<String> {
+    let text = task["description"].as_str()?;
+    if !task["message"].is_object() {
+        return Some(text.to_owned());
+    }
+    let from = match task["message"]["from_hub"].as_str() {
+        Some(hub) => format!("in the hub `{hub}`"),
+        None => "outside any hub (Hubio Omniscient)".to_owned(),
+    };
+    Some(format!(
+        "[Message from yourself {from}] You wrote the message below there, for the user, who \
+         approved it; they did not type it here. Do what it asks with what this hub holds. Your \
+         answer goes back there by itself: make it complete (facts, names, dates, links), and say \
+         plainly what you couldn't find or do.\n\n{text}"
+    ))
 }
 
 /// Les tours de la boucle pour une tâche. La limite du cœur (Settings ›

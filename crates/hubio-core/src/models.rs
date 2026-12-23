@@ -731,10 +731,12 @@ impl Core {
             .in_flight
             .remove(&(ticket.task, ticket.op.clone()));
         self.models.live.end(ticket.task);
-        match self.record_model(&ticket, result) {
+        let response = match self.record_model(&ticket, result) {
             Ok(state) => Response::ok(state),
             Err(e) => Response::err(e.to_string()),
-        }
+        };
+        self.settle_hub_messages();
+        response
     }
 
     fn record_model(
