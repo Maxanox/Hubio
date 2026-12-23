@@ -43,16 +43,18 @@
 		<PdfView {entry} {whole} />
 	{:else if error}
 		<p class="hb-hint">{error}</p>
-	{:else if text === ''}
+	{:else if text === '' && !preview?.note}
 		<p class="hb-hint nothing">Nothing in it yet.</p>
-	{:else if text !== null && kind === 'doc'}
+	{:else if text && kind === 'doc'}
 		<div class="doc"><Reply text={shown} /></div>
-	{:else if text !== null}
-		<pre class={kind === 'text' ? 'prose' : ''}>{shown}{#if !whole && text.length > shown.length}…{/if}</pre>
+	{:else if text}
+		<pre class={kind === 'text' || kind === 'office' ? 'prose' : ''}>{shown}{#if !whole && text.length > shown.length}…{/if}</pre>
 	{:else}
 		<div class="big"><FileIcon {entry} size="lg" /></div>
-		{#if whole && preview}<p class="hb-hint">Hubio can't show this kind of file yet.</p>{/if}
+		{#if whole && preview?.note}<p class="hb-hint">{preview.note[0].toUpperCase() + preview.note.slice(1)}.</p>
+		{:else if whole && preview}<p class="hb-hint">Hubio can't show this kind of file yet.</p>{/if}
 	{/if}
+	{#if whole && text && preview?.extracted}<p class="hb-hint">These are its words only, without its layout.</p>{/if}
 	{#if whole && preview?.truncated}<p class="hb-hint">Only the beginning is shown.</p>{/if}
 </div>
 

@@ -22,6 +22,7 @@ serde_json.workspace = true
 anyhow.workspace = true
 rustix = { version = "1", features = ["fs"] }
 base64 = "0.22"
+hubio-documents = { workspace = true, features = ["draw"] }
 # Small pictures for the Files page (the decoders Servo already brings).
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 

@@ -106,6 +106,42 @@ impl Core {
         out
     }
 
+    /// What a task changed then took back, as it stands: the changes undone
+    /// during the task that nothing it did since replaces. A small model
+    /// sometimes undoes its own work and reports it as done; the user, and
+    /// Hubio when it is woken, read this under the report.
+    pub(crate) fn retracted_note(&self, task: TaskId) -> Option<String> {
+        let (undone, kept): (Vec<_>, Vec<_>) = self
+            .changes_of(task, false)
+            .into_iter()
+            .partition(|c| c.undone);
+        let said = |list: &[Change]| -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            for entry in list.iter().filter_map(|c| c.undo.as_ref()) {
+                let did = self.describe_change(entry);
+                if !did.is_empty() && !out.contains(&did) {
+                    out.push(did);
+                }
+            }
+            out
+        };
+        let kept = said(&kept);
+        let mut gone = said(&undone);
+        gone.retain(|did| !kept.contains(did));
+        if gone.is_empty() {
+            return None;
+        }
+        let more = gone.len().saturating_sub(3);
+        gone.truncate(3);
+        let mut list = gone.join("; ");
+        if more > 0 {
+            list.push_str(&format!("; {more} more"));
+        }
+        Some(format!(
+            "*Added by the system: this was undone before the end, so it is not there: {list}.*"
+        ))
+    }
+
     /// Le changement en clair, pour l'utilisateur et pour les agents.
     pub(crate) fn describe_change(&self, entry: &UndoEntry) -> String {
         match entry {
@@ -657,7 +693,16 @@ impl Core {
                 not_undone.push(json!({"id": id, "did": did, "why": message}));
             }
         }
-        let next = if not_undone.is_empty() {
+        // What the agent has just taken back of the work it was asked for.
+        let own = undone.iter().any(|u| {
+            u["id"]
+                .as_str()
+                .and_then(|id| change_id(id).ok())
+                .is_some_and(|(t, _)| t == task)
+        });
+        let next = if own {
+            "The changes in `undone` are NOT there any more. If the user asked for them, make them again, correctly, before you finish. Otherwise say plainly that they were undone. Never report them as done."
+        } else if not_undone.is_empty() {
             "Tell the user what was undone."
         } else {
             "Tell the user what was undone, and plainly what was NOT undone and why. Never say something was undone if it is in not_undone."

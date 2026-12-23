@@ -203,7 +203,7 @@
 		border-radius: var(--hb-radius-lg);
 		border: 1px solid var(--hb-line-strong);
 		background: var(--hb-menu);
-		box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.45);
+		box-shadow: 0 0.375rem 1.25rem var(--hb-shadow);
 	}
 	.reply-box.focus {
 		border-color: var(--hb-accent);

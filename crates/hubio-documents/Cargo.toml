@@ -1,0 +1,24 @@
+[package]
+name = "hubio-documents"
+description = "What is in a document: the text of PDF, Word, LibreOffice and PowerPoint files, the pages of a PDF drawn (docs/files.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# Draws the pages of a PDF: only the shell needs it.
+draw = ["dep:hayro", "dep:image"]
+
+[dependencies]
+anyhow.workspace = true
+hayro-interpret = "0.10"
+kurbo = "0.13"
+hayro = { version = "0.10", optional = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"], optional = true }
+quick-xml = "0.38"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

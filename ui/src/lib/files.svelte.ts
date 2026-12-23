@@ -39,6 +39,8 @@ class FilesStore {
 	sort: Sort = $state({ by: 'name', back: false });
 	grid = $state(false);
 	hidden = $state(false);
+	/** The file whose name is being written. */
+	renaming = $state<string | null>(null);
 	/** Copied (or cut) here, for Paste. */
 	held: { paths: string[]; cut: boolean } | null = $state(null);
 
@@ -250,6 +252,11 @@ class FilesStore {
 		if (!paths.length) return;
 		this.held = { paths, cut };
 		this.say(`${this.#named(paths)} ${cut ? 'cut' : 'copied'}: paste ${paths.length === 1 ? 'it' : 'them'} in a folder`);
+	}
+	/** A new one here, its name ready to be written. */
+	async make(kind: 'folder' | 'text') {
+		const done = await (kind === 'folder' ? this.newFolder() : this.newText());
+		if (done) this.renaming = done.paths[0];
 	}
 	async paste(to = this.dir) {
 		const held = this.held;

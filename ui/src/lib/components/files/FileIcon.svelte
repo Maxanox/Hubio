@@ -19,6 +19,7 @@
 		image: ImageIcon,
 		pdf: FileTypeIcon,
 		doc: NotebookTextIcon,
+		office: FileTextIcon,
 		text: FileTextIcon,
 		code: FileCodeIcon,
 		sheet: FileSpreadsheetIcon,
@@ -42,7 +43,7 @@
 	const color = $derived(kind === 'folder' ? ink.accent : kind === 'other' ? ink.muted : `rgb(${tint('file:' + kind).join(', ')})`);
 	/** The picture that can't be drawn (damaged, too large): its icon. */
 	let broken = $state('');
-	const src = $derived(thumb && kind === 'image' ? fileUrl(entry, thumb) : '');
+	const src = $derived(thumb && (kind === 'image' || (kind === 'pdf' && size === 'lg')) ? fileUrl(entry, thumb) : '');
 	const n = ++number;
 </script>
 

@@ -19,7 +19,7 @@
 	const at = $derived(others.findIndex((e) => e.path === entry.path));
 	const kind = $derived(kindOf(entry));
 	let read = $state<FilePreview | null>(null);
-	const editable = $derived(read?.path === entry.path && typeof read.text === 'string' && !read.truncated && !files.inTrash);
+	const editable = $derived(read?.path === entry.path && typeof read.text === 'string' && !read.truncated && !read.extracted && !files.inTrash);
 	let editing = $state(false);
 	let draft = $state('');
 	let saving = $state(false);
@@ -50,6 +50,9 @@
 		}
 		saving = false;
 	}
+	let stage: HTMLElement | undefined = $state();
+	/** How far a key goes in a document, in screens. */
+	const SCROLL: Record<string, number> = { ArrowDown: 0.12, ArrowUp: -0.12, PageDown: 0.9, PageUp: -0.9, Home: -1e4, End: 1e4 };
 	function key(e: KeyboardEvent) {
 		if (session.modal || session.settingsModal) return;
 		if (e.key === 's' && (e.ctrlKey || e.metaKey) && editing) void save();
@@ -59,10 +62,12 @@
 			else if (editing) editing = false;
 			else onclose();
 		} else if (editing) return;
-		else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') step(1);
-		else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') step(-1);
+		else if (e.key === 'ArrowRight') step(1);
+		else if (e.key === 'ArrowLeft') step(-1);
+		else if (kind !== 'image' && e.key in SCROLL) stage?.scrollBy(0, SCROLL[e.key] * stage.clientHeight);
+		else if (e.key === 'ArrowDown') step(1);
+		else if (e.key === 'ArrowUp') step(-1);
 		else if (e.key === ' ') onclose();
-		else if (e.key === 'e' && editable && !e.ctrlKey) edit();
 		else return;
 		e.preventDefault();
 		e.stopPropagation();
@@ -91,7 +96,7 @@
 			<button class="hb-btn quiet" aria-label="Close" onclick={onclose}><XIcon class="size-4" color={ink.text} data-n="close-whole" /></button>
 		{/if}
 	</header>
-	<div class="stage">
+	<div class="stage" bind:this={stage} data-scrolls>
 		{#if editing}
 			<div class="paper"><textarea bind:this={field} bind:value={draft} spellcheck="false" aria-label="The text"></textarea></div>
 		{:else}

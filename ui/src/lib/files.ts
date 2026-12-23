@@ -1,12 +1,13 @@
 // What the Files page knows about files, without the page (docs/files.md).
 import type { FileEntry } from './core.js';
 
-export type FileKind = 'folder' | 'image' | 'pdf' | 'doc' | 'text' | 'code' | 'sheet' | 'audio' | 'video' | 'archive' | 'other';
+export type FileKind = 'folder' | 'image' | 'pdf' | 'doc' | 'text' | 'code' | 'office' | 'sheet' | 'audio' | 'video' | 'archive' | 'other';
 
 const KINDS: Partial<Record<FileKind, string>> = {
 	image: 'png jpg jpeg gif webp bmp ico svg',
 	pdf: 'pdf',
 	doc: 'md markdown',
+	office: 'docx docm odt pptx pptm odp',
 	text: 'txt log rtf org tex',
 	code: 'js ts jsx tsx svelte rs py rb go c h cpp hpp java kt swift sh bash zsh fish css scss html xml json toml yaml yml ini conf sql lua php',
 	sheet: 'csv tsv xlsx xls ods',
@@ -27,6 +28,7 @@ const NAMES: Record<FileKind, string> = {
 	image: 'Picture',
 	pdf: 'PDF',
 	doc: 'Document',
+	office: 'Document',
 	text: 'Text',
 	code: 'Code',
 	sheet: 'Table',

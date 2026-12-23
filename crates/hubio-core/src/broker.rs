@@ -4517,6 +4517,90 @@ tools = ["shell_exec", "shell_import", "shell_export"]
         assert!(audit.to_string().contains("\"undo\""));
     }
 
+    /// An agent that takes back its own work can't report it as done: the
+    /// system says so under the report, for the user and for Hubio.
+    #[test]
+    fn work_taken_back_is_said_under_the_report() {
+        let f = fixture();
+        let mut core = open(&f);
+        let general = Peer::Agent("org.hubio.general-agent".parse().unwrap());
+        let task = |core: &mut Core| {
+            run(
+                core,
+                &Peer::User,
+                json!({"method": "create_task", "params": {"description": "Write a doc", "budget": 10, "agent": "org.hubio.general-agent"}}),
+            )["id"]
+                .as_u64()
+                .unwrap()
+        };
+        let call = |core: &mut Core, task: u64, op: &str, name: &str, args: Value| {
+            let r = run(
+                core,
+                &general,
+                json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "asked"}}),
+            );
+            assert_eq!(r["status"], "done", "{r}");
+            r["output"]["content"].as_str().unwrap().to_owned()
+        };
+        let report = |core: &mut Core, task: u64| {
+            run(
+                core,
+                &general,
+                json!({"method": "complete_task", "params": {"task": task, "summary": "I wrote the doc."}}),
+            );
+            core.completion(task).unwrap()
+        };
+        let write = |path: &str| json!({"path": path, "content": "# Lisbon"});
+
+        let taken_back = task(&mut core);
+        call(
+            &mut core,
+            taken_back,
+            "w",
+            "fs_write",
+            write("~/Documents/Docs/A.md"),
+        );
+        let undone = call(
+            &mut core,
+            taken_back,
+            "u",
+            "changes_undo",
+            json!({"changes": [format!("{taken_back}:w")]}),
+        );
+        assert!(undone.contains("NOT there any more"), "{undone}");
+        let said = report(&mut core, taken_back);
+        assert!(
+            said.starts_with("I wrote the doc.\n\n*Added by the system"),
+            "{said}"
+        );
+        assert!(said.contains("created ~/Documents/Docs/A.md"), "{said}");
+
+        // Made again after: it is there, nothing to add.
+        let again = task(&mut core);
+        call(
+            &mut core,
+            again,
+            "w",
+            "fs_write",
+            write("~/Documents/Docs/B.md"),
+        );
+        call(
+            &mut core,
+            again,
+            "u",
+            "changes_undo",
+            json!({"changes": [format!("{again}:w")]}),
+        );
+        call(
+            &mut core,
+            again,
+            "w2",
+            "fs_write",
+            write("~/Documents/Docs/B.md"),
+        );
+        assert_eq!(report(&mut core, again), "I wrote the doc.");
+    }
+
     /// Hubio défait ce que ses threads et lui ont fait (« undo tout ») :
     /// le fichier, l'app, le hub. Il dit ce qui n'a pas pu l'être. Un
     /// thread ne défait que son propre travail ; une tâche non fiable

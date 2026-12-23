@@ -38,7 +38,11 @@
 	import { readPageContext, sharePage, type PageContext } from '#lib/page-context.js';
 	import TextQuoteIcon from '@lucide/svelte/icons/text-quote';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import { groupResults, groupClips, groupWebResults, splitObjects, PAGES, ENGINES, type SearchEngine, type Result } from './search.js';
+	import { appearance } from '#lib/appearance.svelte.js';
+	import { pulse } from '#lib/pulse.svelte.js';
+	import { runCommand } from './run-command.js';
+	import { commandIcon } from './command-icons.js';
+	import { groupResults, groupClips, groupWebResults, splitObjects, ENGINES, type SearchEngine, type Result } from './search.js';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -141,7 +145,8 @@
 		// Ce qu'on avait tapé ailleurs (le menu Go anywhere) : on continue ici.
 		query = session.pendingAskText ?? '';
 		session.pendingAskText = null;
-		primed = session.pendingAskRef;
+		// Kept until it is sent: closing and opening again changes nothing.
+		if (session.pendingAskRef) primed = session.pendingAskRef;
 		session.pendingAskRef = null;
 		sel = 0;
 		unknown = '';
@@ -400,7 +405,8 @@
 			last: session.exchanges.findLast((e) => !e.wake)?.task.description,
 			waits,
 			agent: session.name,
-			engine
+			engine,
+			state: { theme: appearance.theme, calm: pulse.isCalm, reducedMotion: document.documentElement.classList.contains('hb-reduce-motion') }
 		})
 	);
 	const ask: Result = $derived({
@@ -484,13 +490,9 @@
 				// Une app aux droits pas encore accordés passe par la galerie.
 				return leave(a && !a.approved ? resolve('/apps') : resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
 			}
-			case 'page': {
-				// Les réglages s'ouvrent à la place de Hubio, par-dessus la même page.
-				if (r.id === 'settings') return session.openSettings();
-				const p = PAGES.find((x) => x.id === r.id);
-				if (p) return leave(resolve(p.route));
-				return;
-			}
+			case 'command':
+				if (r.id === 'do:clipboard') return toggle('clipboard');
+				return void runCommand(r.id ?? '');
 			case 'thread':
 				thread = Number(r.key.slice(7));
 				return;
@@ -788,7 +790,6 @@
 	/** One bar of its own, without the threads. */
 	const narrow = $derived(mode === 'web' || mode === 'clipboard');
 	const large = $derived(mode === 'chat' || (mode === 'search' && thread !== null));
-	const pageIcon = { settings: SettingsIcon } as Record<string, typeof SettingsIcon>;
 </script>
 
 <svelte:window onkeydown={onGlobalKey} bind:innerWidth={screenWidth} />
@@ -926,7 +927,7 @@
 								{:else if r.kind === 'web'}
 									<GlobeIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else}
-									{@const Icon = pageIcon[r.id ?? ''] ?? SettingsIcon}
+									{@const Icon = commandIcon(r.id ?? '')}
 									<Icon class="size-4" color={ink.muted} data-n={n()} />
 								{/if}
 							</span>

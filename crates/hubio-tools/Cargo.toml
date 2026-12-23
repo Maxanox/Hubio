@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+hubio-documents.workspace = true
 cap-std = "4.0.3"
 hubio-agent-sandbox.workspace = true
 hubio-manifest.workspace = true

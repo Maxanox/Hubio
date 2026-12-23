@@ -10,7 +10,9 @@
 //! light, the engine never decodes them whole.
 
 use std::io::Cursor;
+use std::sync::Arc;
 
+use crate::bridge::BridgeResponse;
 use base64::Engine as _;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
@@ -30,8 +32,8 @@ pub fn drawable(path: &str) -> Option<&'static str> {
         "bmp" => "image/bmp",
         "ico" => "image/x-icon",
         "svg" => "image/svg+xml",
-        // Read by the interface's own reader, never shown as a page.
-        "pdf" => "application/octet-stream",
+        // Drawn here, page by page: never given to the engine as it is.
+        "pdf" => "image/png",
         _ => return None,
     })
 }
@@ -72,6 +74,31 @@ pub fn thumbnail(
     } else {
         picture.to_rgb8().write_to(&mut out, ImageFormat::Jpeg)?;
         Ok((out.into_inner(), "image/jpeg"))
+    }
+}
+
+/// A PDF: the size of its pages (`?pages`), one of them drawn
+/// (`?page=0&width=1200`), or the first one small (`?thumb=240`).
+pub fn pdf(bytes: Arc<Vec<u8>>, number: impl Fn(&str) -> Option<u32>) -> BridgeResponse {
+    use hubio_documents::pdf;
+    let bytes = bytes.to_vec();
+    let drawn = match (number("thumb"), number("page")) {
+        (Some(side), _) => pdf::draw(bytes, 0, side.clamp(16, MAX_THUMB)),
+        (None, Some(page)) => pdf::draw(bytes, page as usize, number("width").unwrap_or(1200)),
+        (None, None) => pdf::pages(bytes)
+            .and_then(|pages| Ok(serde_json::to_vec(&serde_json::json!({ "pages": pages }))?)),
+    };
+    match drawn {
+        Ok(body) => BridgeResponse {
+            status: 200,
+            content_type: if body.starts_with(b"{") {
+                "application/json"
+            } else {
+                "image/png"
+            },
+            body,
+        },
+        Err(e) => BridgeResponse::error(422, e),
     }
 }
 

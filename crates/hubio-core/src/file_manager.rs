@@ -339,6 +339,11 @@ impl Core {
             let p = self.preview_path(&path, TEXT_BYTES)?;
             v["text"] = p["text"].clone();
             v["truncated"] = p["truncated"].clone();
+            for key in ["extracted", "note"] {
+                if let Some(x) = p.get(key) {
+                    v[key] = x.clone();
+                }
+            }
         }
         Ok(v)
     }
@@ -675,6 +680,10 @@ impl Core {
                     modified_ms,
                 } => {
                     anyhow::ensure!(text.len() <= MAX_TEXT, "this text is too long");
+                    anyhow::ensure!(
+                        hubio_documents::kind(&path).is_none(),
+                        "only the text of this document can be read here: writing it would break it"
+                    );
                     let path = parse(&path)?;
                     let tilde = path.tilde();
                     anyhow::ensure!(

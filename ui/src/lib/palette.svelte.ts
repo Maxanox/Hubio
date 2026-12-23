@@ -61,6 +61,7 @@ export function paint(light: boolean, accent: AccentName) {
 	now.accent = accent;
 }
 
+export const isLight = () => now.light;
 const base = $derived(now.light ? LIGHT : DARK);
 export const ink = {
 	get text() {

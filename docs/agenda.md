@@ -1,0 +1,36 @@
+# Agenda: what you have to do, and what Hubio does for you
+
+The agenda (`#/agenda`) holds three kinds of things:
+
+- **to do**: with a time, it reminds you and stays in Pulse until it is done,
+  put off or dismissed; without one, it waits in the list;
+- **event**: something planned; Pulse says it ten minutes before;
+- **routine**: a request to Hubio, sent at its time ("every day at 8:00, tell
+  me what is in my agenda"). The answer comes in Hubio's conversation, or its
+  hub's, and Pulse says so.
+
+## Adding something
+
+- In Super+K, type it: "call mum tomorrow at 5pm" offers *Add to the agenda*,
+  "remind me to…" puts it first. No model is asked: `ui/src/lib/when.ts` reads
+  the date, in English and in French.
+- On the page, or in the Agenda block of Home, in the same field.
+- Ask Hubio, which has `agenda_list`, `agenda_add` and `agenda_change`.
+
+## The rules
+
+- **A routine asks once.** Hubio can add a reminder or an event on its own; a
+  routine makes it work by itself later, so it needs your approval, which
+  shows when and what. When it runs, it has the rights of any request of
+  yours, and the same approvals.
+- **Labels stay.** What Hubio wrote after reading something untrusted keeps
+  that mark: read again, or sent as a routine, it brings it back.
+- **The clock is yours.** Repeats are computed on the local clock: 8:00 stays
+  8:00 when clocks change.
+- **The machine was off?** A reminder rings when it is back. A routine late by
+  more than 6 hours waits for its next time.
+- **Every change can be undone**, yours and Hubio's.
+
+The core keeps it all in `<state>/agenda.json`
+(`crates/hubio-core/src/agenda.rs`); Pulse rings
+(`crates/hubio-core/src/pulse.rs`).

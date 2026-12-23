@@ -1254,6 +1254,31 @@ impl Core {
             let file = home.open_with(path.relative(), &opts)?;
             // Revérifié sur le descripteur ouvert (le chemin a pu changer).
             anyhow::ensure!(file.metadata()?.is_file(), "{target} is no longer a file");
+            // A PDF or an office document: its words, to read only.
+            if let Some(kind) = hubio_documents::kind(&target) {
+                let read = if meta.len() > hubio_documents::MAX_BYTES {
+                    Err(anyhow::anyhow!("too large to be read here"))
+                } else {
+                    let mut buf = Vec::with_capacity(meta.len() as usize);
+                    file.take(hubio_documents::MAX_BYTES)
+                        .read_to_end(&mut buf)?;
+                    hubio_documents::text(kind, buf, max)
+                };
+                let mut v = json!({"target": target, "exists": true, "dir": false,
+                                   "size": meta.len(), "modified_ms": modified(&meta),
+                                   "text": null, "truncated": false, "extracted": true});
+                match read {
+                    Ok(text) => {
+                        v["truncated"] = json!(text.len() + 4 >= max);
+                        if text.is_empty() {
+                            v["note"] = json!("it has no text of its own (a scan, perhaps)");
+                        }
+                        v["text"] = json!(text);
+                    }
+                    Err(e) => v["note"] = json!(e.to_string()),
+                }
+                return Ok(v);
+            }
             let mut buf = Vec::with_capacity(max);
             file.take(max as u64).read_to_end(&mut buf)?;
             truncated = (buf.len() as u64) < meta.len();

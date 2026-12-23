@@ -197,6 +197,10 @@ pub struct Task {
     /// failed. Shown under the title in thread lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
+    /// What the system adds under its report: work it took back
+    /// ([`Core::retracted_note`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_back: Option<String>,
     /// The journal event that marked the thread as seen by the user
     /// (`mark_thread_seen`): anything newer in the thread is unread.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1172,6 +1176,7 @@ impl Core {
                         description,
                         title,
                         outcome: None,
+                        taken_back: None,
                         seen: None,
                         budget: limits.actions,
                         used: 0,
@@ -1389,8 +1394,10 @@ impl Core {
             "resumed" => self.task_mut(id)?.paused = false,
             "task_completed" => {
                 let summary = self.journal.render(&body["summary"]);
+                let taken_back = body.get("taken_back").map(|b| self.journal.render(b));
                 let task = self.task_mut(id)?;
                 task.state = TaskState::Done;
+                task.taken_back = taken_back.and_then(|n| n.as_str().map(str::to_owned));
                 task.outcome = summary.as_str().map(outcome_line).filter(|s| !s.is_empty());
             }
             // Seeing a thread is not activity: it moves neither `last` (hub
@@ -1664,8 +1671,19 @@ impl Core {
                     "task {task} is not assigned to {component}"
                 );
                 anyhow::ensure!(!t.state.is_terminal(), "task {task} is no longer running");
+                // The system adds what a report may leave out: changes made
+                // for it, then undone. They are not there.
+                let note = self.retracted_note(task);
+                let summary = match &note {
+                    Some(note) => format!("{}\n\n{note}", summary.trim_end()),
+                    None => summary,
+                };
                 let hash = self.journal.put_blob(&summary)?;
-                self.emit(task, "task_completed", json!({"summary": blob_ref(&hash)}))?;
+                let mut body = json!({"summary": blob_ref(&hash)});
+                if let Some(note) = note {
+                    body["taken_back"] = blob_ref(&self.journal.put_blob(&note)?);
+                }
+                self.emit(task, "task_completed", body)?;
                 self.audit(
                     component.as_str(),
                     json!({"type": "task_completed", "task": task, "summary": summary}),

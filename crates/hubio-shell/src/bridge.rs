@@ -190,7 +190,7 @@ impl BridgeResponse {
         }
     }
 
-    fn error(status: u16, msg: impl std::fmt::Display) -> Self {
+    pub(crate) fn error(status: u16, msg: impl std::fmt::Display) -> Self {
         Self::json(status, &Response::err(msg))
     }
 
@@ -276,6 +276,8 @@ pub struct Bridge {
     /// Where the engine keeps cookies and site storage between runs
     /// (`--web-data`); none: in memory only, lost when the shell stops.
     web_data: Option<PathBuf>,
+    /// The PDF on screen: its path, its date, its bytes.
+    open_pdf: Mutex<Option<((String, String), Arc<Vec<u8>>)>>,
 }
 
 /// Le dossier de l'app `id` : parmi celles du système, puis les apps
@@ -304,6 +306,7 @@ impl Bridge {
             components_root: components_root.into(),
             user_apps: None,
             web_data: None,
+            open_pdf: Mutex::default(),
         }
     }
 
@@ -443,6 +446,7 @@ impl Bridge {
             components_root,
             user_apps,
             web_data: None,
+            open_pdf: Mutex::default(),
         })
     }
 
@@ -459,6 +463,7 @@ impl Bridge {
             components_root: PathBuf::new(),
             user_apps: None,
             web_data: None,
+            open_pdf: Mutex::default(),
         })
     }
 
@@ -1249,6 +1254,16 @@ impl Bridge {
         let Some(content_type) = crate::pictures::drawable(&path) else {
             return BridgeResponse::error(415, "not something to draw");
         };
+        let number = |name: &str| query_param(query, name).and_then(|s| s.parse::<u32>().ok());
+        let pdf = path.to_ascii_lowercase().ends_with(".pdf");
+        // Every page of a PDF asks for the whole file: the last one is kept.
+        let version = (path.clone(), query_param(query, "v").unwrap_or_default());
+        if pdf
+            && let Some((v, bytes)) = &*self.open_pdf.lock().expect("open pdf")
+            && *v == version
+        {
+            return crate::pictures::pdf(bytes.clone(), number);
+        }
         // A link of its own: a large file doesn't hold up the other calls.
         let request = Request::FileData { path };
         let another = core.lock().expect("verrou du lien").another();
@@ -1261,7 +1276,19 @@ impl Bridge {
             Ok(r) => return BridgeResponse::error(404, r.error.unwrap_or_default()),
             Err(e) => return BridgeResponse::error(502, format!("core unreachable: {e}")),
         };
-        let side = query_param(query, "thumb").and_then(|s| s.parse().ok());
+        if pdf {
+            return match bytes {
+                Ok(b) => {
+                    let b = Arc::new(b);
+                    if number("thumb").is_none() {
+                        *self.open_pdf.lock().expect("open pdf") = Some((version, b.clone()));
+                    }
+                    crate::pictures::pdf(b, number)
+                }
+                Err(e) => BridgeResponse::error(422, e),
+            };
+        }
+        let side = number("thumb");
         match bytes.and_then(|b| match side {
             Some(side) => crate::pictures::thumbnail(b, content_type, side),
             None => Ok((b, content_type)),

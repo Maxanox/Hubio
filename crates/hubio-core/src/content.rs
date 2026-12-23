@@ -55,6 +55,8 @@ const TEXT_EXTENSIONS: [&str; 34] = [
     "htm", "css", "js", "ts", "svelte", "py", "rs", "c", "h", "cpp", "java", "go", "sh", "tex",
     "org", "rst", "log", "ini", "conf", "sql", "srt", "ics",
 ];
+/// Raised when more kinds of files can be read (2: PDF and office documents).
+const READER: i64 = 2;
 /// Les dossiers qu'on ne parcourt pas (en plus des dossiers cachés).
 const SKIPPED_DIRS: [&str; 4] = ["node_modules", "target", "__pycache__", "venv"];
 
@@ -73,8 +75,21 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
              body,
              tokenize = 'unicode61 remove_diacritics 2'
          );
+         CREATE TABLE IF NOT EXISTS doc_reader (version INTEGER NOT NULL);
          INSERT INTO doc_text (doc_text, rank) VALUES ('secure-delete', 1);",
-    )
+    )?;
+    // Hubio reads more kinds of files than when these were seen: again.
+    let read: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM doc_reader",
+        [],
+        |r| r.get(0),
+    )?;
+    if read < READER {
+        conn.execute("DELETE FROM doc WHERE indexed = 0", [])?;
+        conn.execute("DELETE FROM doc_reader", [])?;
+        conn.execute("INSERT INTO doc_reader (version) VALUES (?1)", [READER])?;
+    }
+    Ok(())
 }
 
 /// Un fichier vu sous `~`.
@@ -90,6 +105,9 @@ struct Seen {
 }
 
 fn has_text(path: &str) -> bool {
+    if hubio_documents::kind(path).is_some() {
+        return true;
+    }
     let name = path.rsplit('/').next().unwrap_or(path);
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| TEXT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
@@ -217,6 +235,23 @@ fn read_text(home: &Dir, path: &str) -> Option<String> {
     }
     let file = open_file(&dir, name)?;
     let mut bytes = Vec::new();
+    if let Some(kind) = hubio_documents::kind(name) {
+        if file.metadata().ok()?.len() > hubio_documents::MAX_BYTES {
+            return None;
+        }
+        file.take(hubio_documents::MAX_BYTES)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        // The page marks help an agent, not a search.
+        let text = hubio_documents::text(kind, bytes, MAX_TEXT).ok()?;
+        let mark = |l: &str| l.starts_with("--- ") && l.ends_with(" ---");
+        return Some(
+            text.lines()
+                .filter(|l| !mark(l))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
     file.take(MAX_TEXT as u64).read_to_end(&mut bytes).ok()?;
     if bytes.contains(&0) {
         return None;

@@ -4,10 +4,10 @@
 	// ce que Servo sait rendre (pas de -webkit-line-clamp ni d'aspect-ratio).
 	import Brick from './Brick.svelte';
 	import { ICONS } from './icons.js';
-	import { frame, color, flex, WEIGHTS, time, fillStyle, type WidgetNode } from './widget.js';
+	import { frame, flex, WEIGHTS, time, type Painter, type WidgetNode } from './widget.js';
 	import { n as number } from '#lib/svg-number.js';
 
-	let { node, now }: { node: WidgetNode; now: number } = $props();
+	let { node, now, paint }: { node: WidgetNode; now: number; paint: Painter } = $props();
 
 	const num = (k: string, d: number) => (typeof node[k] === 'number' ? (node[k] as number) : d);
 	const kids = $derived(node.children ?? []);
@@ -20,7 +20,7 @@
 			`font-size: ${size}px`,
 			`line-height: ${size >= 28 ? 1.1 : 1.25}`,
 			`font-weight: ${WEIGHTS[(n.weight as string) ?? 'regular'] ?? 400}`,
-			`color: ${color(n.color)}`,
+			`color: ${paint.color(n.color)}`,
 			`text-align: ${n.align === 'end' ? 'right' : n.align === 'center' ? 'center' : 'left'}`
 		];
 		if (n.font === 'mono') s.push('font-family: var(--hb-font-mono)');
@@ -66,46 +66,46 @@
 {#if node.type === 'stack'}
 	{@const dir = node.dir ?? 'v'}
 	{#if dir === 'z'}
-		<div class="z" style="{frame(node)}" data-hit={shortcutKey}>
+		<div class="z" style="{frame(paint, node)}" data-hit={shortcutKey}>
 			{#each kids as c, i (i)}
-				<div class="layer" style="place-self: {flex(node.align ?? 'center')}"><Brick node={c} {now} /></div>
+				<div class="layer" style="place-self: {flex(node.align ?? 'center')}"><Brick node={c} {now} {paint} /></div>
 			{/each}
 		</div>
 	{:else}
 		<div
 			class="stack"
 			data-hit={shortcutKey}
-			style="flex-direction: {dir === 'h' ? 'row' : 'column'}; gap: {num('gap', 0)}px; align-items: {flex(node.align ?? 'stretch')}; justify-content: {flex(node.justify ?? 'start')}; {frame(node)}"
+			style="flex-direction: {dir === 'h' ? 'row' : 'column'}; gap: {num('gap', 0)}px; align-items: {flex(node.align ?? 'stretch')}; justify-content: {flex(node.justify ?? 'start')}; {frame(paint, node)}"
 		>
-			{#each kids as c, i (i)}<Brick node={c} {now} />{/each}
+			{#each kids as c, i (i)}<Brick node={c} {now} {paint} />{/each}
 		</div>
 	{/if}
 {:else if node.type === 'grid'}
-	<div class="tile-grid" data-hit={shortcutKey} style="grid-template-columns: repeat({num('columns', 2)}, minmax(0, 1fr)); gap: {num('gap', 0)}px; {frame(node)}">
-		{#each kids as c, i (i)}<Brick node={c} {now} />{/each}
+	<div class="tile-grid" data-hit={shortcutKey} style="grid-template-columns: repeat({num('columns', 2)}, minmax(0, 1fr)); gap: {num('gap', 0)}px; {frame(paint, node)}">
+		{#each kids as c, i (i)}<Brick node={c} {now} {paint} />{/each}
 	</div>
 {:else if node.type === 'spacer'}
-	<div style="flex: {num('grow', 1)} 1 0; {frame(node)}" data-hit={shortcutKey}></div>
+	<div style="flex: {num('grow', 1)} 1 0; {frame(paint, node)}" data-hit={shortcutKey}></div>
 {:else if node.type === 'text'}
-	<span class="text" style="{text(node)}; {frame(node)}" data-hit={shortcutKey}>{node.text}</span>
+	<span class="text" style="{text(node)}; {frame(paint, node)}" data-hit={shortcutKey}>{node.text}</span>
 {:else if node.type === 'time'}
-	<span class="text" style="{text(node)}; {frame(node)}" data-hit={shortcutKey}>{time(node.at as number, node.style ?? 'countdown', now)}</span>
+	<span class="text" style="{text(node)}; {frame(paint, node)}" data-hit={shortcutKey}>{time(node.at as number, node.style ?? 'countdown', now)}</span>
 {:else if node.type === 'icon'}
 	{@const Icon = ICONS[node.name as string]}
-	<span class="icon" style={frame(node)} data-hit={shortcutKey}>
-		{#if Icon}<Icon size={num('size', 20)} color={color(node.color)} data-n={id} />{/if}
+	<span class="icon" style={frame(paint, node)} data-hit={shortcutKey}>
+		{#if Icon}<Icon size={num('size', 20)} color={paint.color(node.color)} data-n={id} />{/if}
 	</span>
 {:else if node.type === 'shape'}
 	<div
 		data-hit={shortcutKey}
-		style="background: {fillStyle(node.fill) ?? 'transparent'}; {node.stroke ? `border: ${num('stroke_width', 1)}px solid ${color(node.stroke)};` : ''} border-radius: {node.shape === 'circle' ? '50%' : node.shape === 'capsule' ? '9999px' : '0'}; box-sizing: border-box; {frame(node, { width: '100%', height: '100%' })}"
+		style="background: {paint.fill(node.fill) ?? 'transparent'}; {node.stroke ? `border: ${num('stroke_width', 1)}px solid ${paint.color(node.stroke)};` : ''} border-radius: {node.shape === 'circle' ? '50%' : node.shape === 'capsule' ? '9999px' : '0'}; box-sizing: border-box; {frame(paint, node, { width: '100%', height: '100%' })}"
 	></div>
 {:else if node.type === 'path'}
-	<svg class="trace" data-hit={shortcutKey} viewBox="0 0 100 100" preserveAspectRatio="none" style={frame(node, { width: '100%', height: '100%' })} data-n={id}>
+	<svg class="trace" data-hit={shortcutKey} viewBox="0 0 100 100" preserveAspectRatio="none" style={frame(paint, node, { width: '100%', height: '100%' })} data-n={id}>
 		<path
 			d={trace(node.d)}
-			fill={node.fill ? color(node.fill) : 'none'}
-			stroke={node.stroke ? color(node.stroke) : 'none'}
+			fill={node.fill ? paint.color(node.fill) : 'none'}
+			stroke={node.stroke ? paint.color(node.stroke) : 'none'}
 			stroke-width={num('stroke_width', 2)}
 			stroke-linecap={(node.cap as 'round' | 'butt' | 'square') ?? 'round'}
 			stroke-linejoin="round"
@@ -118,15 +118,15 @@
 	{@const thickness = num('thickness', 6)}
 	{@const r = (size - thickness) / 2}
 	{@const turn = 2 * Math.PI * r}
-	<div class="ring-gauge" data-hit={shortcutKey} style="width: {size}px; height: {size}px; {frame(node)}">
+	<div class="ring-gauge" data-hit={shortcutKey} style="width: {size}px; height: {size}px; {frame(paint, node)}">
 		<svg width={size} height={size} viewBox="0 0 {size} {size}" data-n={id}>
-			<circle cx={size / 2} cy={size / 2} {r} fill="none" stroke={color(node.track, 'rgba(255, 255, 255, 0.1)')} stroke-width={thickness} />
+			<circle cx={size / 2} cy={size / 2} {r} fill="none" stroke={paint.color(node.track, 'surface-strong')} stroke-width={thickness} />
 			<circle
 				cx={size / 2}
 				cy={size / 2}
 				{r}
 				fill="none"
-				stroke={color(node.color, 'rgb(142, 150, 255)')}
+				stroke={paint.color(node.color, 'accent')}
 				stroke-width={thickness}
 				stroke-linecap="round"
 				stroke-dasharray="{(num('value', 0) * turn).toFixed(2)} {turn.toFixed(2)}"
@@ -134,24 +134,24 @@
 			/>
 		</svg>
 		{#if kids.length > 0}
-			<div class="center">{#each kids as c, i (i)}<Brick node={c} {now} />{/each}</div>
+			<div class="center">{#each kids as c, i (i)}<Brick node={c} {now} {paint} />{/each}</div>
 		{/if}
 	</div>
 {:else if node.type === 'bar'}
 	{@const thickness = num('thickness', 6)}
-	<div class="track" data-hit={shortcutKey} style="height: {thickness}px; background: {fillStyle(node.track) ?? 'rgba(255, 255, 255, 0.1)'}; {frame(node)}">
-		<div style="width: {(num('value', 0) * 100).toFixed(1)}%; height: 100%; border-radius: 9999px; background: {fillStyle(node.color) ?? 'rgb(142, 150, 255)'}"></div>
+	<div class="track" data-hit={shortcutKey} style="height: {thickness}px; background: {paint.fill(node.track, 'surface-strong')}; {frame(paint, node)}">
+		<div style="width: {(num('value', 0) * 100).toFixed(1)}%; height: 100%; border-radius: 9999px; background: {paint.fill(node.color, 'accent')}"></div>
 	</div>
 {:else if node.type === 'chart'}
 	{@const labels = (node.labels as string[] | undefined) ?? []}
-	{@const c = color(node.color, 'rgb(142, 150, 255)')}
-	<div class="chart" data-hit={shortcutKey} style={frame(node, { height: '100%' })}>
+	{@const c = paint.color(node.color, 'accent')}
+	<div class="chart" data-hit={shortcutKey} style={frame(paint, node, { height: '100%' })}>
 		{#if (node.kind ?? 'bars') === 'bars'}
 			<div class="bars">
 				{#each series as v, i (i)}
 					<div class="column" style="opacity: {typeof node.highlight === 'number' && node.highlight !== i ? 0.45 : 1}">
-						{#if node.values}<span class="value">{figure((node.data as number[])[i])}</span>{/if}
-						<div class="bar" style="height: {Math.max(2, v * 100).toFixed(1)}%; background: {fillStyle(node.color) ?? c}"></div>
+						{#if node.values}<span class="value" style="color: {paint.color('muted')}">{figure((node.data as number[])[i])}</span>{/if}
+						<div class="bar" style="height: {Math.max(2, v * 100).toFixed(1)}%; background: {paint.fill(node.color) ?? c}"></div>
 					</div>
 				{/each}
 			</div>
@@ -169,21 +169,21 @@
 		{/if}
 		{#if labels.length > 0}
 			<div class="ticks">
-				{#each labels as l, i (i)}<span>{l}</span>{/each}
+				{#each labels as l, i (i)}<span style="color: {paint.color('muted')}">{l}</span>{/each}
 			</div>
 		{/if}
 	</div>
 {:else if node.type === 'dots'}
 	{@const data = node.data as (number | null)[]}
-	{@const full = color(node.color, 'rgb(142, 150, 255)')}
-	{@const empty = color(node.empty, 'rgba(255, 255, 255, 0.12)')}
-	<div class="points" data-hit={shortcutKey} style="grid-template-columns: repeat({num('columns', Math.min(7, data.length))}, minmax(0, 1fr)); gap: {num('gap', 3)}px; {frame(node)}">
+	{@const full = paint.color(node.color, 'accent')}
+	{@const empty = paint.color(node.empty, 'surface-strong')}
+	<div class="points" data-hit={shortcutKey} style="grid-template-columns: repeat({num('columns', Math.min(7, data.length))}, minmax(0, 1fr)); gap: {num('gap', 3)}px; {frame(paint, node)}">
 		{#each data as v, i (i)}
 			<span class="case">
 				{#if v !== null}
 					<span
 						class="mark"
-						style="background: {v > 0 ? full : empty}; opacity: {v > 0 ? Math.max(0.3, v) : 1}; border-radius: {node.shape === 'square' ? '22%' : '50%'}; {node.today === i ? 'box-shadow: 0 0 0 2px rgb(236, 237, 241);' : ''}"
+						style="background: {v > 0 ? full : empty}; opacity: {v > 0 ? Math.max(0.3, v) : 1}; border-radius: {node.shape === 'square' ? '22%' : '50%'}; {node.today === i ? 'box-shadow: 0 0 0 2px ' + paint.color('text') + ';' : ''}"
 					></span>
 				{/if}
 			</span>
@@ -279,7 +279,6 @@
 	}
 	.value {
 		font-size: 11px;
-		color: rgb(160, 163, 175);
 		margin-bottom: 2px;
 	}
 	.curve-frame {
@@ -305,7 +304,6 @@
 		min-width: 0;
 		text-align: center;
 		font-size: 11px;
-		color: rgb(160, 163, 175);
 		white-space: nowrap;
 		overflow: hidden;
 	}

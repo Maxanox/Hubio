@@ -57,6 +57,10 @@
 			},
 			() => {}
 		);
+	// A folder just made, moved or taken back shows on the left at once.
+	$effect(() => {
+		if (active && files.said) untrack(readRoots);
+	});
 	$effect(() => {
 		if (!active) return;
 		readHubs();
@@ -126,7 +130,6 @@
 
 	// ---- Selecting ----------------------------------------------------------
 
-	let renaming: string | null = $state(null);
 	let menu: { x: number; y: number; items: MenuEntry[] } | null = $state(null);
 	let page: HTMLElement | undefined = $state();
 	let search: HTMLInputElement | undefined = $state();
@@ -197,19 +200,17 @@
 			shown = shown.replace(/[<>]/g, '');
 		}
 		const what = entries.length === 1 && entries[0].dir ? 'the folder' : paths.length > 1 ? 'these files' : entries.length ? 'the file' : 'the folder';
-		session.pendingAskText = `About ${what} ${shown}: `;
+		// Before what was being written, in place of the file asked about before.
+		const before = session.draft.replace(/^About (the file|the folder|these files) [^\n]*?”?: /, '');
+		session.draft = `About ${what} ${shown}: ${before}`;
 		session.pendingAskRef = { shown, ref };
 		session.openModal('chat');
 	}
 
 	async function rename(path: string, name: string | null) {
-		renaming = null;
+		files.renaming = null;
 		page?.focus({ preventScroll: true });
 		if (name) await files.rename(path, name);
-	}
-	async function make(kind: 'folder' | 'text') {
-		const done = await (kind === 'folder' ? files.newFolder() : files.newText());
-		if (done) renaming = done.paths[0];
 	}
 	const chosenPaths = () => files.chosen.map((e) => e.path);
 
@@ -238,7 +239,7 @@
 			const one = some.length === 1 ? some[0] : null;
 			if (one) items.push({ label: 'Open', icon: Maximize2Icon, key: 'Enter', run: () => openEntry(one) });
 			items.push({ label: 'Ask Hubio', icon: SparklesIcon, run: () => void ask(chosenPaths()) });
-			if (one) items.push({ label: 'Rename', icon: PencilIcon, key: 'F2', apart: true, run: () => (renaming = one.path) });
+			if (one) items.push({ label: 'Rename', icon: PencilIcon, key: 'F2', apart: true, run: () => (files.renaming = one.path) });
 			items.push(
 				{ label: 'Cut', icon: ScissorsIcon, key: 'Ctrl+X', apart: !one, run: () => files.hold(chosenPaths(), true) },
 				{ label: 'Copy', icon: CopyIcon, key: 'Ctrl+C', run: () => files.hold(chosenPaths(), false) },
@@ -249,8 +250,8 @@
 			items.push({ label: 'Move to the trash', icon: Trash2Icon, key: 'Delete', danger: true, apart: true, run: () => void files.trash(chosenPaths()) });
 		} else {
 			items.push(
-				{ label: 'New folder', icon: FolderPlusIcon, key: 'Ctrl+Shift+N', run: () => void make('folder') },
-				{ label: 'New text', icon: FilePlusIcon, run: () => void make('text') }
+				{ label: 'New folder', icon: FolderPlusIcon, key: 'Ctrl+Shift+N', run: () => void files.make('folder') },
+				{ label: 'New text', icon: FilePlusIcon, run: () => void files.make('text') }
 			);
 			if (files.held) items.push({ label: 'Paste', icon: ClipboardPasteIcon, key: 'Ctrl+V', apart: true, run: () => void files.paste() });
 			items.push({
@@ -276,7 +277,7 @@
 	let typed = '';
 	let typedAt = 0;
 	function key(e: KeyboardEvent) {
-		if (!active || session.modal || session.settingsModal || menu || opened || renaming) return;
+		if (!active || session.modal || session.settingsModal || menu || opened || files.renaming) return;
 		const el = e.target as HTMLElement | null;
 		const inField = !!el?.closest('input, textarea, select');
 		const ctrl = e.ctrlKey || e.metaKey;
@@ -303,7 +304,7 @@
 			else if (k === 'v' && files.held && !files.inTrash) void files.paste();
 			else if (k === 'd' && files.chosen.length && !files.inTrash) void files.copy(chosenPaths(), files.dir);
 			else if (k === 'z' && files.said?.undo !== undefined) void files.undo();
-			else if (k === 'n' && e.shiftKey && !files.inTrash) void make('folder');
+			else if (k === 'n' && e.shiftKey && !files.inTrash) void files.make('folder');
 			else if (k === 'h') toggleHidden();
 			else return;
 			return e.preventDefault();
@@ -317,7 +318,7 @@
 		else if (e.key === 'Enter' && files.chosen.length === 1) openEntry(files.chosen[0]);
 		else if (e.key === ' ' && files.chosen.length === 1 && !files.chosen[0].dir) files.open = files.chosen[0].path;
 		else if (e.key === 'Backspace') files.up();
-		else if (e.key === 'F2' && files.chosen.length === 1 && !files.inTrash) renaming = files.chosen[0].path;
+		else if (e.key === 'F2' && files.chosen.length === 1 && !files.inTrash) files.renaming = files.chosen[0].path;
 		else if (e.key === 'Delete' && files.chosen.length && !files.inTrash) void files.trash(chosenPaths());
 		else if (e.key === 'Escape' && files.selected.length) files.selected = [];
 		else if (e.key.length === 1 && e.key !== ' ') {
@@ -423,7 +424,7 @@
 					{/if}
 				{/if}
 			{:else}
-				<button class="step" title="New folder" aria-label="New folder" onclick={() => make('folder')}><FolderPlusIcon class="size-4" color={ink.text} data-n="files-new" /></button>
+				<button class="step" title="New folder" aria-label="New folder" onclick={() => files.make('folder')}><FolderPlusIcon class="size-4" color={ink.text} data-n="files-new" /></button>
 			{/if}
 			<button
 				class="step"
@@ -468,7 +469,7 @@
 			{/if}
 			<div class={files.grid ? 'tiles' : 'lines'} role="listbox" aria-multiselectable="true" aria-label={nameOf(files.dir)}>
 				{#each shown as e (e.path)}
-					<FileItem entry={e} renaming={renaming === e.path} onselect={select} onopen={openEntry} onmenu={menuFor} onrenamed={(name) => rename(e.path, name)} />
+					<FileItem entry={e} renaming={files.renaming === e.path} onselect={select} onopen={openEntry} onmenu={menuFor} onrenamed={(name) => rename(e.path, name)} />
 				{/each}
 			</div>
 			{#if elsewhere.length}

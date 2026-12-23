@@ -9,7 +9,7 @@
 	import { core } from '#lib/core.js';
 	import Brick from './Brick.svelte';
 	import { ICONS } from './icons.js';
-	import { cardFor, time, nextChange, second, live, viewFor, type WidgetNode, type WidgetSize } from './widget.js';
+	import { cardFor, ownColors, Painter, time, nextChange, second, live, viewFor, type WidgetNode, type WidgetSize } from './widget.js';
 
 	let {
 		card: rawCard,
@@ -147,6 +147,8 @@
 	});
 
 	// Sans padding à la racine, le cadre en donne un.
+	const own = $derived(ownColors(view));
+	const paint = $derived(new Painter(own));
 	const root = $derived(view && typeof view.padding !== 'number' ? { ...view, padding: 16 } : view);
 	const rows = $derived(size === 'L' ? 6 : size === 'M' ? 3 : 2);
 	// Les actions qu'aucune brique ne nomme deviennent des boutons en bas.
@@ -171,7 +173,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (tabindex seulement quand role=button) -->
 <div class={['widget', root ? 'bricks' : 'card', status && 'pale', openable && 'openable']} role={openable ? 'button' : undefined} tabindex={openable ? 0 : undefined} onclick={onClick} onkeydown={onKeyboard} title={openable ? 'Open' : undefined}>
 	{#if root}
-		<span class="root"><Brick node={{ ...root, width: 'fill', height: 'fill' }} {now} /></span>
+		<span class={['root', own && 'own']}><Brick node={{ ...root, width: 'fill', height: 'fill' }} {now} {paint} /></span>
 	{:else}
 		<span class="title">{card?.title ?? label}</span>
 		{#if !card}
@@ -285,12 +287,12 @@
 		background: var(--hb-surface-strong);
 	}
 	.action.confirm {
-		border-color: rgb(240, 180, 90);
-		color: rgb(240, 180, 90);
+		border-color: var(--hb-warn);
+		color: var(--hb-warn);
 	}
 	.action.done {
-		border-color: rgb(80, 200, 140);
-		color: rgb(80, 200, 140);
+		border-color: var(--hb-ok);
+		color: var(--hb-ok);
 	}
 	/* Périmée ou en erreur : la carte d'avant reste, pâlie, avec une ligne
 	   qui dit pourquoi (la ligne, elle, reste nette). */
@@ -310,7 +312,7 @@
 		padding: 0.2rem 0 0;
 	}
 	.status.error {
-		color: rgb(240, 180, 90);
+		color: var(--hb-warn);
 	}
 	.bricks {
 		height: 100%;
@@ -322,6 +324,10 @@
 		flex: 1;
 		min-height: 0;
 		border-radius: inherit;
+	}
+	/* The panel its colours were chosen on. */
+	.root.own {
+		background: rgb(17 18 23);
 	}
 	.title {
 		font-size: var(--hb-text-xs);

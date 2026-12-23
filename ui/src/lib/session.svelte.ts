@@ -250,7 +250,8 @@ class Session {
 		// Even once the task is done: the list says so before its messages are
 		// read, and `#follow` drops the text only after both.
 		const writing = settled(this.texts[t.id] ?? '');
-		return writing || lastReply(this.feeds[t.id]);
+		const said = writing || lastReply(this.feeds[t.id]);
+		return t.taken_back ? `${said}\n\n${t.taken_back}` : said;
 	}
 
 	/** Les réglages des modèles (où Hubio réfléchit), relus avec l'état de la machine. */

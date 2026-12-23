@@ -171,7 +171,7 @@ impl Tool for FsRead {
         "fs_read"
     }
     fn description(&self) -> &'static str {
-        "Reads the text content of a file, from offset and over limit bytes at most. For a long file, call again with a larger offset."
+        "Reads the text content of a file, from offset and over limit bytes at most. For a long file, call again with a larger offset. PDF, Word (.docx), PowerPoint (.pptx) and LibreOffice files give their text."
     }
     fn input_schema(&self) -> Value {
         schema_of::<ReadArgs>()
@@ -192,6 +192,9 @@ impl Tool for FsRead {
         let limit = a.limit.unwrap_or(8192).min(crate::MAX_OUTPUT as u64);
         let mut file = ctx.home().open(path.relative())?;
         let size = file.metadata()?.len();
+        if let Some(kind) = hubio_documents::kind(path.relative().to_str().unwrap_or_default()) {
+            return read_document(file, kind, &path, a.offset, limit);
+        }
         file.seek(SeekFrom::Start(a.offset))?;
         let mut buf = Vec::new();
         file.take(limit).read_to_end(&mut buf)?;
@@ -212,6 +215,43 @@ impl Tool for FsRead {
             "next_offset": if end < size { Some(end) } else { None },
         })))
     }
+}
+
+/// The text of a PDF or an office document, by pieces like a text file:
+/// `size` and the offsets are those of its text.
+fn read_document(
+    file: cap_std::fs::File,
+    kind: hubio_documents::Kind,
+    path: &HomePath,
+    offset: u64,
+    limit: u64,
+) -> Result<ToolRun, ToolError> {
+    let unread = |why: String| ToolError::Invalid(format!("{}: {why}", path.tilde()));
+    let bytes = file.metadata()?.len();
+    if bytes > hubio_documents::MAX_BYTES {
+        return Err(unread("too large to be read".into()));
+    }
+    let mut buf = Vec::with_capacity(bytes as usize);
+    file.take(hubio_documents::MAX_BYTES)
+        .read_to_end(&mut buf)?;
+    let text = hubio_documents::text(kind, buf, hubio_documents::MAX_TEXT)
+        .map_err(|e| unread(e.to_string()))?;
+    let start = text.ceil_char_boundary(usize::try_from(offset).unwrap_or(usize::MAX));
+    let end = text.floor_char_boundary(start.saturating_add(limit as usize));
+    let mut out = json!({
+        "path": path.tilde(),
+        "size": text.len(),
+        "offset": start,
+        "content": text[start..end.max(start)],
+        "next_offset": (end < text.len()).then_some(end),
+    });
+    if text.trim().is_empty() {
+        out["note"] = json!(
+            "This document has no text of its own: it is probably made of pictures (a scan). \
+             Say so: you have not read what it says."
+        );
+    }
+    Ok(run(out))
 }
 
 // ---- fs_search ----------------------------------------------------------------
@@ -745,6 +785,40 @@ mod tests {
         r.validate(name, &args).map_err(ToolError::Invalid)?;
         let out = r.get(name).unwrap().run(ctx, &args)?;
         Ok(serde_json::from_str(&out.output).unwrap())
+    }
+
+    #[test]
+    fn a_document_gives_its_words_by_pieces() {
+        let (dir, ctx, r) = setup();
+        let files =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../hubio-documents/tests/files");
+        for name in ["invoice.pdf", "trip.docx"] {
+            std::fs::copy(files.join(name), dir.path().join(name)).unwrap();
+        }
+        let out = call(&r, &ctx, "fs_read", json!({"path": "~/trip.docx"})).unwrap();
+        assert!(out["content"].as_str().unwrap().contains("Été à Belém"));
+        assert_eq!(out["next_offset"], Value::Null);
+        // Put back together, the pieces are the whole text.
+        let whole = call(&r, &ctx, "fs_read", json!({"path": "~/invoice.pdf"})).unwrap();
+        let (mut at, mut text) = (0, String::new());
+        loop {
+            let v = call(
+                &r,
+                &ctx,
+                "fs_read",
+                json!({"path": "~/invoice.pdf", "offset": at, "limit": 50}),
+            )
+            .unwrap();
+            text.push_str(v["content"].as_str().unwrap());
+            match v["next_offset"].as_u64() {
+                Some(next) => at = next,
+                None => break,
+            }
+        }
+        assert_eq!(whole["content"], text);
+        assert!(text.contains("Total to pay before January 15: 1,045 EUR"));
+        // Broken: an error, never made-up words.
+        assert!(call(&r, &ctx, "fs_read", json!({"path": "~/Downloads/a.pdf"})).is_err());
     }
 
     #[test]

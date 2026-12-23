@@ -42,6 +42,8 @@ export interface Task {
   title?: string;
   /** One line on how it ended: the start of its summary, or why it failed. */
   outcome?: string;
+  /** What the system adds under its report: work it took back. */
+  taken_back?: string;
   /** The journal event that marked the thread as seen (mark_thread_seen). */
   seen?: number;
   /** Time of its last event (ms since the epoch): its age in lists. */
@@ -727,6 +729,10 @@ export interface FilePreview extends FileEntry {
   /** The start of its text; null: not a text. */
   text?: string | null;
   truncated?: boolean;
+  /** Its words only (PDF, Word…): to read, not to write. */
+  extracted?: boolean;
+  /** Why there is no text. */
+  note?: string;
 }
 export interface TrashedFile extends FileEntry {
   /** Its name in the trash (`restore`, `erase`). */

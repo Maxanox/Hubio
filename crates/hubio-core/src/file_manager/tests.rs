@@ -235,3 +235,33 @@ fn a_text_is_written_unless_someone_wrote_meanwhile() {
     );
     assert_eq!(r["paths"][0], "~/Documents/list (1).txt");
 }
+
+#[test]
+fn a_document_is_read_found_and_never_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hubio-documents/tests/files");
+    std::fs::copy(
+        files.join("invoice.pdf"),
+        dir.path().join("home/Documents/invoice.pdf"),
+    )
+    .unwrap();
+    put(dir.path(), "Documents/broken.pdf", "not a pdf");
+    let p = core.file_preview("~/Documents/invoice.pdf").unwrap();
+    assert!(p["text"].as_str().unwrap().contains("Alma Studio, Lisbon"));
+    assert_eq!(p["extracted"], true);
+    let broken = core.file_preview("~/Documents/broken.pdf").unwrap();
+    assert_eq!(
+        (&broken["text"], broken["note"].is_string()),
+        (&Value::Null, true)
+    );
+    let write = json!({"action": "write", "path": "~/Documents/invoice.pdf", "text": "x",
+                       "modified_ms": p["modified_ms"]});
+    assert!(
+        core.files_change(serde_json::from_value(write).unwrap())
+            .is_err()
+    );
+    core.scan_files_now().unwrap();
+    let found = core.os_search("workshop", vec![], None, None).unwrap();
+    assert!(found.to_string().contains("invoice.pdf"), "{found}");
+}

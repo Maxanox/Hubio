@@ -1602,31 +1602,20 @@ fn convert_modifiers(m: ModifiersState) -> Modifiers {
     out
 }
 
-/// Les touches utiles à l'interface du prototype. servoshell a une table
-/// complète (`keyutils.rs`) à reprendre si besoin.
+/// The key a page receives. winit and Servo both name keys as the W3C does,
+/// so the name is enough: function keys, PageUp or Insert get through too.
 fn convert_key(key: &WinitKey) -> Option<Key> {
-    Some(match key {
-        WinitKey::Character(c) => Key::Character(c.to_string()),
-        WinitKey::Named(named) => match named {
-            WinitNamedKey::Space => Key::Character(" ".into()),
-            WinitNamedKey::Enter => Key::Named(NamedKey::Enter),
-            WinitNamedKey::Backspace => Key::Named(NamedKey::Backspace),
-            WinitNamedKey::Delete => Key::Named(NamedKey::Delete),
-            WinitNamedKey::Tab => Key::Named(NamedKey::Tab),
-            WinitNamedKey::Escape => Key::Named(NamedKey::Escape),
-            WinitNamedKey::ArrowLeft => Key::Named(NamedKey::ArrowLeft),
-            WinitNamedKey::ArrowRight => Key::Named(NamedKey::ArrowRight),
-            WinitNamedKey::ArrowUp => Key::Named(NamedKey::ArrowUp),
-            WinitNamedKey::ArrowDown => Key::Named(NamedKey::ArrowDown),
-            WinitNamedKey::Home => Key::Named(NamedKey::Home),
-            WinitNamedKey::End => Key::Named(NamedKey::End),
-            WinitNamedKey::Shift => Key::Named(NamedKey::Shift),
-            WinitNamedKey::Control => Key::Named(NamedKey::Control),
-            WinitNamedKey::Alt => Key::Named(NamedKey::Alt),
-            _ => return None,
-        },
-        _ => return None,
-    })
+    match key {
+        WinitKey::Character(c) => Some(Key::Character(c.to_string())),
+        WinitKey::Named(WinitNamedKey::Space) => Some(Key::Character(" ".into())),
+        // Super belongs to the OS.
+        WinitKey::Named(WinitNamedKey::Super | WinitNamedKey::Meta) => None,
+        WinitKey::Named(named) => format!("{named:?}")
+            .parse::<NamedKey>()
+            .ok()
+            .map(Key::Named),
+        _ => None,
+    }
 }
 
 /// Injecté dans les apps Web : ce qui manque à Servo (0.8 et 0.9) et casse de grands
@@ -2253,6 +2242,44 @@ mod experimental_prefs_tests {
         for pref in super::SERVO_EXPERIMENTAL_PREFS {
             preferences.set_value(pref, servo::PrefValue::Bool(true));
         }
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::{Key, NamedKey, WinitKey, WinitNamedKey, convert_key};
+
+    #[test]
+    fn pages_receive_every_named_key_but_super() {
+        for (from, to) in [
+            (WinitNamedKey::F2, NamedKey::F2),
+            (WinitNamedKey::F12, NamedKey::F12),
+            (WinitNamedKey::PageUp, NamedKey::PageUp),
+            (WinitNamedKey::PageDown, NamedKey::PageDown),
+            (WinitNamedKey::Insert, NamedKey::Insert),
+            (WinitNamedKey::ContextMenu, NamedKey::ContextMenu),
+            (WinitNamedKey::Enter, NamedKey::Enter),
+            (WinitNamedKey::Backspace, NamedKey::Backspace),
+            (WinitNamedKey::Delete, NamedKey::Delete),
+            (WinitNamedKey::Tab, NamedKey::Tab),
+            (WinitNamedKey::Escape, NamedKey::Escape),
+            (WinitNamedKey::ArrowLeft, NamedKey::ArrowLeft),
+            (WinitNamedKey::ArrowRight, NamedKey::ArrowRight),
+            (WinitNamedKey::ArrowUp, NamedKey::ArrowUp),
+            (WinitNamedKey::ArrowDown, NamedKey::ArrowDown),
+            (WinitNamedKey::Home, NamedKey::Home),
+            (WinitNamedKey::End, NamedKey::End),
+            (WinitNamedKey::Shift, NamedKey::Shift),
+            (WinitNamedKey::Control, NamedKey::Control),
+            (WinitNamedKey::Alt, NamedKey::Alt),
+        ] {
+            assert_eq!(convert_key(&WinitKey::Named(from)), Some(Key::Named(to)));
+        }
+        assert_eq!(
+            convert_key(&WinitKey::Named(WinitNamedKey::Space)),
+            Some(Key::Character(" ".into()))
+        );
+        assert_eq!(convert_key(&WinitKey::Named(WinitNamedKey::Super)), None);
     }
 }
 

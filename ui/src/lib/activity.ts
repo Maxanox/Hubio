@@ -246,7 +246,8 @@ export function target(tool: string, raw: string, name: (id?: string) => string 
 		const what = typeof a.goal === 'string' ? a.goal : typeof a.description === 'string' ? a.description : '';
 		return court([who, what].filter(Boolean).join(': '));
 	}
-	if (tool === 'todo_write') return undefined;
+	// An opaque reference says nothing to anyone.
+	if (tool === 'todo_write' || tool === 'os_open' || tool === 'os_related') return undefined;
 	// Ce que Hubio retient : le texte du souvenir, entier ou presque.
 	if ((tool === 'memory_save' || tool === 'memory_update') && typeof a.text === 'string') return court(a.text, 160);
 	for (const k of KEYS) {

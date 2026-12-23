@@ -11,9 +11,10 @@ import { instantAnswer } from '#lib/instant.js';
 import { readWhen } from '#lib/when.js';
 import { draftOf, repeatText, whenText } from '#lib/agenda.js';
 import type { AgendaDraft } from '#lib/core.js';
+import { findCommands, isNamed, type Command, type CommandState } from './commands.js';
 import { stripTags } from '#lib/objects.js';
 
-export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda';
+export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda';
 
 export interface Result {
 	key: string;
@@ -64,6 +65,8 @@ export interface SearchData {
 	agent: (id?: string) => string | undefined;
 	/** Le moteur de « Search the Web » (Settings › Interface). */
 	engine?: SearchEngine;
+	/** The look and Calm, as they are now. */
+	state: CommandState;
 }
 
 /** Les moteurs de recherche Web proposés (Settings › Interface) : la page
@@ -94,13 +97,6 @@ function searchResult(engine: SearchEngine, query: string): Result {
 		what: 'Search'
 	};
 }
-
-/** Les pages du système, cherchables comme des apps. */
-export const PAGES = [
-	{ id: 'settings', title: 'Settings', route: '/settings' },
-	{ id: 'agents', title: 'Agents', route: '/agents/manage' },
-	{ id: 'components', title: 'Components', route: '/components' }
-] as const;
 
 export const stripAccents = (s: string) =>
 	s
@@ -140,6 +136,8 @@ export function webAddress(query: string): string | null {
 		return null;
 	}
 }
+
+const commandResult = (c: Command): Result => ({ key: 'command:' + c.id, kind: 'command', title: c.title, sub: c.sub, what: c.what, id: c.id });
 
 const nameOf = (target: string) => target.split('/').filter(Boolean).pop() ?? target;
 const MAX = 4;
@@ -266,6 +264,11 @@ export function groupResults(d: SearchData): ResultGroup[] {
 			}
 		]);
 
+	// The OS itself: a place, a page of Settings, a change of look. Its exact
+	// name puts it first.
+	const asked = findCommands(d.query, d.state);
+	if (isNamed(d.query, asked[0])) add('Hubio', asked.map(commandResult));
+
 	// "Remind me to call mum at 5": kept at once, no model needed.
 	const now = new Date();
 	const reading = readWhen(d.query, now);
@@ -383,16 +386,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				member: { kind: 'agent' as const, target: c.ref.slice(6) }
 			}))
 	);
-	add(
-		'Pages',
-		PAGES.filter((p) => matches(p.title)).map((p) => ({
-			key: 'page:' + p.id,
-			kind: 'page' as const,
-			title: p.title,
-			what: 'Page',
-			id: p.id
-		}))
-	);
+	if (!isNamed(d.query, asked[0])) add('Hubio', asked.map(commandResult));
 	add(
 		'Threads',
 		d.threads
