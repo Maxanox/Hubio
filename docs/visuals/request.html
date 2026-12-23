@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hubio: the life of a request</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .heads, .row { display: grid; grid-template-columns: 300px 1fr 340px; column-gap: 34px; }
+  .heads { margin-bottom: 18px; font-size: 21px; font-weight: 600; }
+  .heads span { display: block; font-size: 17px; font-weight: 400; color: var(--text-2); }
+  .row { position: relative; align-items: center; padding: 11px 0; }
+  .corebg { position: absolute; top: 34px; bottom: 34px; right: 34px; width: 376px; border-radius: 20px; background: var(--accent-soft); border: 1px solid var(--accent-line); }
+  .s { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; position: relative; }
+  .s.said { background: rgb(236 237 241); color: rgb(19 20 26); font-weight: 500; }
+  .s.warn { border-color: var(--warn-line); background: linear-gradient(var(--warn-soft), var(--warn-soft)), var(--panel); }
+  .s.ok { border-color: var(--ok-line); background: linear-gradient(var(--ok-soft), var(--ok-soft)), var(--panel); }
+  .c { font-size: 18px; position: relative; }
+  .c b { display: block; }
+  .c span { color: var(--text-2); }
+  .tag { display: inline-block; border-radius: 7px; padding: 0 8px; font-size: 17px; color: var(--warn) !important; background: rgb(238 184 92 / .16); }
+  .arrow::after { content: ''; position: absolute; right: -35px; top: 50%; width: 35px; height: 2px; background: var(--line-2); }
+  .larrow::before { content: ''; position: absolute; left: -35px; top: 50%; width: 35px; height: 2px; background: var(--line-2); }
+  .btn { display: inline-block; margin: 10px 8px 0 0; border-radius: 9px; padding: 4px 15px; font-weight: 600; font-size: 17px; border: 1px solid var(--line-2); }
+  .btn.p { background: rgb(236 237 241); color: rgb(19 20 26); }
+</style></head>
+<body><div class="card">
+  <div class="corebg"></div>
+  <div class="heads"><div>You</div><div>Agents<span>they can only ask</span></div><div style="position:relative">The core<span>it decides, and writes everything down</span></div></div>
+
+  <div class="row"><div class="s said arrow">“Find three hotels in Alfama and add them to my trip doc.”</div>
+    <div class="s"><b>Hubio</b>, the coordinator, starts a thread and hands it to the right agent.</div>
+    <div class="c"><b>Is Hubio allowed to delegate?</b><span>Yes. The thread gets the agent's own rights, not yours.</span></div></div>
+
+  <div class="row"><div></div>
+    <div class="s"><b>General agent</b> searches the Web and reads a few pages.</div>
+    <div class="c"><b>Allowed, but marked</b><span>The whole thread is now </span><span class="tag">untrusted</span><span>: it has read what strangers wrote.</span></div></div>
+
+  <div class="row"><div></div>
+    <div class="s">It asks to change <b>Trip plan</b>, block by block.</div>
+    <div class="c"><b>Writing needs your word</b><span>A hidden instruction in a web page can't skip this step.</span></div></div>
+
+  <div class="row"><div class="s warn arrow"><b>May I edit “Trip plan”?</b><br><span class="btn p">Allow</span><span class="btn">Deny</span></div>
+    <div class="s dim">The thread waits. You can be anywhere in the OS: the question comes to you.</div>
+    <div class="c"><b>Your answer is recorded</b><span>It covers this change, not the next one.</span></div></div>
+
+  <div class="row"><div class="s ok arrow"><b>Three hotels, highlighted in your doc.</b> Keep them, or undo.</div>
+    <div class="s"><b>Hubio</b> wakes up when the thread ends, and tells you what matters.</div>
+    <div class="c"><b>Every step is in the audit log</b><span>Chained with SHA-256: a rewritten past shows.</span></div></div>
+</div></body></html>

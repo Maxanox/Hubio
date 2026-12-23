@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Hubio: architecture</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .layer { position: relative; }
+  h3 { font-size: 22px; font-weight: 600; display: flex; align-items: baseline; gap: 12px; }
+  h3 .mono { color: var(--text-2); font-weight: 400; }
+  .views { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px; }
+  .v { background: rgb(255 255 255 / .04); border: 1px solid var(--line); border-radius: 12px; padding: 13px 15px; }
+  .v span { display: block; color: var(--text-2); font-size: 17px; line-height: 1.35; }
+  .wire { display: flex; align-items: center; justify-content: center; gap: 14px; height: 58px; color: var(--text-2); font-size: 17px; }
+  .wire svg { width: 20px; height: 20px; }
+  .wire .mono { color: var(--accent); }
+  .mid { display: grid; grid-template-columns: 262px 1fr 262px; gap: 34px; align-items: stretch; }
+  .core { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); border: 1.5px solid var(--accent-line); border-radius: 18px; padding: 22px 24px; box-shadow: 0 0 80px rgb(126 134 255 / .18); }
+  .core p { color: var(--text-2); margin: 6px 0 16px; }
+  .core ul { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .core li { background: rgb(13 14 18 / .55); border-radius: 10px; padding: 10px 14px; font-weight: 500; }
+  .side { display: flex; flex-direction: column; gap: 12px; }
+  .side .box { flex: 1; padding: 15px 18px; position: relative; }
+  .side .box p { color: var(--text-2); font-size: 17px; line-height: 1.35; margin-top: 3px; }
+  .side .mono { font-size: 17px; color: var(--text); font-weight: 600; }
+  .l .box::after, .r .box::before { content: ''; position: absolute; top: 50%; width: 34px; height: 2px; background: var(--accent-line); }
+  .l .box::after { right: -35px; } .r .box::before { left: -35px; }
+  .linux { display: flex; justify-content: space-between; align-items: center; margin-top: 34px; padding: 17px 24px; border-style: dashed; border-color: var(--line-2); }
+</style></head>
+<body><div class="card">
+  <div class="box layer">
+    <h3>Everything you see <span class="mono">Servo, one engine, on our own Wayland compositor</span></h3>
+    <div class="views">
+      <div class="v"><b>The shell</b><span>Home, hubs, search, Hubio's chat</span></div>
+      <div class="v"><b>Apps</b><span>Docs, Tables, the ones Hubio builds</span></div>
+      <div class="v"><b>Web apps</b><span>a site, kept to its own domains</span></div>
+      <div class="v"><b>Web pages</b><span>the open Web, with no way into the OS</span></div>
+    </div>
+  </div>
+  <div class="wire"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M7 16l5 5 5-5M7 8l5-5 5 5"/></svg><span><span class="mono">hubio://</span> &nbsp;each view has its own bridge, and the bridge says who is calling, never the caller</span></div>
+  <div class="mid">
+    <div class="side l">
+      <div class="box"><b>Hubio</b><p>the coordinator you talk to: it knows the whole OS and hands work to the others</p></div>
+      <div class="box"><b>Agents</b><p>one confined process each. No files, no network, no keys: they ask, the core acts</p></div>
+    </div>
+    <div class="core">
+      <h3>The core <span class="mono">hubiod</span></h3>
+      <p>The only one that opens your files. Every request ends here, and it has no network either.</p>
+      <ul><li>Identity</li><li>Capabilities</li><li>Labels</li><li>Approvals</li><li>Threads</li><li>Hubs</li><li>Search index</li><li>Memory</li><li>App data</li><li>Undo and audit</li><li>WASM tools</li><li>Signed store</li></ul>
+    </div>
+    <div class="side r">
+      <div class="box"><span class="mono">hubio-modeld</span><p>holds the API keys, talks to models, local or cloud</p></div>
+      <div class="box"><span class="mono">hubio-webd</span><p>searches and reads the Web for agents</p></div>
+      <div class="box"><span class="mono">agent-sandboxd</span><p>a shell with no network and no home folder</p></div>
+    </div>
+  </div>
+  <div class="box linux"><span><b>Linux</b> &nbsp;<span class="dim">Fedora 45, atomic image, no desktop</span></span><span class="dim">No app and no agent ever talks to it: one day it can be replaced</span></div>
+</div></body></html>
