@@ -45,6 +45,10 @@ use hubio_core::identity::IdentityMode;
 use hubio_core::policy::Policy;
 
 fn main() -> anyhow::Result<()> {
+    // Started only to read a document (`hubio_documents::apart`).
+    if hubio_documents::apart::work_if_asked() {
+        return Ok(());
+    }
     let mut socket = hubio_core::client::default_socket();
     let mut components: Option<PathBuf> = None;
     let mut user_agents: Option<PathBuf> = None;

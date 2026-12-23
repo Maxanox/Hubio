@@ -26,6 +26,10 @@ use hubio_shell::bridge::{Bridge, CoreLink};
 use hubio_shell::session::Compositor;
 
 fn main() -> anyhow::Result<()> {
+    // Started only to draw a document (`hubio_documents::apart`).
+    if hubio_documents::apart::work_if_asked() {
+        return Ok(());
+    }
     // Le mode multiprocessus de Servo relance ce binaire pour chaque
     // processus de contenu (une app = un processus).
     if hubio_shell::engine::run_content_process_if_asked() {

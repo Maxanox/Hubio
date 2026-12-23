@@ -237,12 +237,16 @@ fn read_document(
     let text = hubio_documents::text(kind, buf, hubio_documents::MAX_TEXT)
         .map_err(|e| unread(e.to_string()))?;
     let start = text.ceil_char_boundary(usize::try_from(offset).unwrap_or(usize::MAX));
-    let end = text.floor_char_boundary(start.saturating_add(limit as usize));
+    let mut end = text.floor_char_boundary(start.saturating_add(limit as usize));
+    if end <= start {
+        // Always a character at least: reading on never stays in place.
+        end = text.ceil_char_boundary(start + 1);
+    }
     let mut out = json!({
         "path": path.tilde(),
         "size": text.len(),
         "offset": start,
-        "content": text[start..end.max(start)],
+        "content": text[start..end],
         "next_offset": (end < text.len()).then_some(end),
     });
     if text.trim().is_empty() {

@@ -249,6 +249,13 @@ fn handle_connection(
                         guard = lock(core);
                         guard.finish_store(ticket, outcome)
                     }
+                    Step::Work(work) => {
+                        // A large file, a long copy: nobody waits for them.
+                        drop(guard);
+                        let conclude = work.run();
+                        guard = lock(core);
+                        conclude(&mut guard)
+                    }
                     Step::Wait { wait, deadline } => loop {
                         let (ready, response) = guard.poll_wait(&wait);
                         let now = Instant::now();

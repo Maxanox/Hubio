@@ -98,6 +98,8 @@
 
 	/** Where the cursor was in the page, to paste there (Super+V). */
 	let cameFrom: HTMLElement | null = null;
+	/** The same, when it was in Hubio itself: the view, and what was typed. */
+	let inside: { mode: ModalView; query: string; field: HTMLInputElement | HTMLTextAreaElement | null; start: number; end: number } | null = null;
 	let clips = $state<Clip[]>([]);
 	/** Settings › Interface keeps what is copied, or not. */
 	let clipsOn = $state(true);
@@ -110,14 +112,32 @@
 
 	/** Copies it again, goes back to where the cursor was, and pastes. */
 	async function pasteClip(id: number) {
-		const field = cameFrom;
 		const inApp = hiddenApp !== null;
 		await shell.copyClip(id).catch(() => {});
+		if (inside) {
+			// It was being written here: back to it, nothing closes.
+			const back = inside;
+			mode = back.mode;
+			await tick();
+			query = back.query;
+			await tick();
+			const into = back.field?.isConnected ? back.field : field;
+			into?.focus();
+			into?.setSelectionRange(back.start, back.end);
+			setTimeout(() => shell.paste().catch(() => {}), 30);
+			return;
+		}
+		if (session.cameFromSettings) {
+			// Its field is drawn again, empty: the clip is ready for Ctrl+V.
+			const { section, cell } = session.cameFromSettings;
+			return session.openSettings(section, cell);
+		}
+		const from = cameFrom;
 		session.closeModal();
 		await tick();
 		if (!inApp) {
-			if (!field?.isConnected) return;
-			field.focus();
+			if (!from?.isConnected) return;
+			from.focus();
 		}
 		// The app comes back in front, then it has the keyboard.
 		setTimeout(() => shell.paste().catch(() => {}), inApp ? 120 : 30);
@@ -138,6 +158,7 @@
 		session.omniscient = false;
 		const view = session.requestedView;
 		session.requestedView = null;
+		inside = null;
 		cameFrom = document.activeElement as HTMLElement | null;
 		readClips();
 		mode = toWrite ? 'chat' : (view ?? (running ? 'chat' : 'search'));
@@ -249,6 +270,13 @@
 	/** Passe à une autre vue sans fermer : ce qui est tapé dans la recherche
 	 *  suit (tapé dans Super+K, cherché sur le Web par Super+T). */
 	function change(view: ModalView) {
+		if (view === 'clipboard' && mode !== 'clipboard') {
+			const el = document.activeElement;
+			const typing = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+			const end = typing?.value.length ?? query.length;
+			inside = { mode, query, field: typing, start: typing?.selectionStart ?? end, end: typing?.selectionEnd ?? end };
+			readClips();
+		} else if (view !== 'clipboard') inside = null;
 		mode = view;
 		if (view === 'clipboard') query = '';
 		sel = 0;
@@ -514,7 +542,7 @@
 			e.preventDefault();
 			selMoved = true;
 			sel = Math.max(0, sel - 1);
-		} else if (mode === 'clipboard' && e.key === 'Delete') {
+		} else if (mode === 'clipboard' && e.key === 'Delete' && !query) {
 			const r = choice[sel];
 			if (!r) return;
 			e.preventDefault();

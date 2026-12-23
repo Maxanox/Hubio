@@ -12,7 +12,11 @@ use hayro_interpret::{
 };
 use kurbo::{BezPath, Rect};
 
-use crate::{cut, guarded};
+#[cfg(feature = "draw")]
+use crate::apart::{self, Job};
+use crate::cut;
+#[cfg(feature = "draw")]
+use crate::guarded;
 
 /// Pages read for their text.
 const MAX_PAGES: usize = 2_000;
@@ -26,7 +30,20 @@ fn open(bytes: Vec<u8>) -> anyhow::Result<Pdf> {
 }
 
 /// How large each page is, in points, as it is shown.
+#[cfg(feature = "draw")]
 pub fn pages(bytes: Vec<u8>) -> anyhow::Result<Vec<(f32, f32)>> {
+    let sizes = apart::run(Job::Pages, bytes)?;
+    std::str::from_utf8(&sizes)?
+        .lines()
+        .map(|l| {
+            let (w, h) = l.split_once(' ').unwrap_or_default();
+            Ok((w.parse()?, h.parse()?))
+        })
+        .collect()
+}
+
+#[cfg(feature = "draw")]
+pub(crate) fn read_pages(bytes: Vec<u8>) -> anyhow::Result<Vec<(f32, f32)>> {
     guarded(|| {
         Ok(open(bytes)?
             .pages()
@@ -172,6 +189,11 @@ const MAX_PIXELS: f32 = 24_000_000.0;
 /// A page (from 0) drawn `width` pixels wide on white, as a PNG.
 #[cfg(feature = "draw")]
 pub fn draw(bytes: Vec<u8>, page: usize, width: u32) -> anyhow::Result<Vec<u8>> {
+    apart::run(Job::Draw(page, width), bytes)
+}
+
+#[cfg(feature = "draw")]
+pub(crate) fn read_draw(bytes: Vec<u8>, page: usize, width: u32) -> anyhow::Result<Vec<u8>> {
     use hayro::vello_cpu::color::palette::css::WHITE;
     use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
     guarded(|| {

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// What is in a file: the picture, the text, the document. In the side
 	// panel (small) or whole (the viewer).
+	import { untrack } from 'svelte';
 	import { core, type FileEntry, type FilePreview } from '#lib';
 	import { fileUrl, kindOf } from '#lib/files.js';
 	import Reply from '../Reply.svelte';
@@ -15,20 +16,25 @@
 	/** The picture that can't be drawn. */
 	let broken = $state(false);
 
+	// The entries are new objects each time the folder is read: only another
+	// file, or a change in this one, reads it again.
+	const path = $derived(entry.path);
+	const changed = $derived(entry.modified_ms);
+	const dir = $derived(entry.dir);
 	$effect(() => {
-		const { path, modified_ms } = entry;
-		void modified_ms;
+		const asked = path;
+		void changed;
 		broken = false;
 		error = '';
-		if (preview?.path !== path) preview = null;
-		if (entry.dir || kind === 'image' || kind === 'pdf') return;
-		core.filePreview(path).then(
+		if (untrack(() => preview?.path) !== asked) preview = null;
+		if (dir || kind === 'image' || kind === 'pdf') return;
+		core.filePreview(asked).then(
 			(p) => {
-				if (entry.path !== path) return;
+				if (path !== asked) return;
 				preview = p;
 				onread?.(p);
 			},
-			(e) => (error = (e as Error).message)
+			(e) => path === asked && (error = (e as Error).message)
 		);
 	});
 	const text = $derived(preview?.text ?? null);

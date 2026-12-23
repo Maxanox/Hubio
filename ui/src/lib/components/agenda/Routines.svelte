@@ -39,6 +39,8 @@
 	let prompt = $state('');
 	let when = $state('');
 	let error = $state('');
+	/** What `when` said on opening: left alone, the routine keeps its time. */
+	let whenWas = '';
 
 	const reading = $derived(readWhen(when, session.now));
 	const ideas = $derived(IDEAS.filter((i) => !items.some((r) => r.title === i.title)));
@@ -58,10 +60,11 @@
 		const at = atOf(r);
 		// Written so that it can be read back.
 		when = at ? `${r.repeat ? repeatWords(r.repeat, at) : at.toLocaleDateString('en-GB')} at ${hour(at)}` : '';
+		whenWas = when;
 		error = '';
 	}
 	const repeatWords = (r: AgendaRepeat, at: Date) =>
-		r === 'weekly' ? `every ${at.toLocaleDateString('en-GB', { weekday: 'long' })}` : r === 'weekdays' ? 'every weekday' : (REPEATS.find((x) => x.id === r)?.label.toLowerCase() ?? '');
+		r === 'weekly' ? `every ${at.toLocaleDateString('en-GB', { weekday: 'long' })}` : r === 'weekdays' ? 'every weekday' : r === 'monthly' ? `every month on the ${at.getDate()}th` : r === 'yearly' ? `every year on ${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : (REPEATS.find((x) => x.id === r)?.label.toLowerCase() ?? '');
 
 	async function save(e: Event) {
 		e.preventDefault();
@@ -74,9 +77,8 @@
 			kind: 'routine',
 			title: title.trim() || prompt.trim().split(/\s+/).slice(0, 5).join(' '),
 			prompt,
-			at_ms: reading.at.getTime(),
-			all_day: false,
-			repeat: reading.repeat ?? undefined
+			...(before?.at_ms && when === whenWas ? {} : { at_ms: reading.at.getTime(), repeat: reading.repeat ?? undefined }),
+			all_day: false
 		};
 		try {
 			await agenda.save(draft, before?.id);

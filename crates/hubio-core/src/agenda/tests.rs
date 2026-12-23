@@ -298,6 +298,35 @@ fn a_routine_of_hubio_waits_for_the_user() {
     );
     assert_eq!(out["status"], "pending", "{out}");
     assert!(core.agenda.items.is_empty());
+    // Each one is read: never approved for all that will come.
+    let request = out["request"].clone();
+    let always = json!({"request": request, "decision": "always"});
+    let e = run(&mut core, &Peer::User, "resolve", always).unwrap_err();
+    assert!(e.contains("approved each time"), "{e}");
+}
+
+#[test]
+fn a_mark_that_makes_no_sense_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let task = ask(&mut core);
+    let added = content(&tool(
+        &mut core,
+        task,
+        "a",
+        "agenda_add",
+        json!({"kind": "todo", "title": "Call mum"}),
+    ));
+    let id = added["id"].as_str().unwrap().to_owned();
+    let out = tool(
+        &mut core,
+        task,
+        "b",
+        "agenda_change",
+        json!({"id": id, "title": "Call dad", "mark": "pause"}),
+    );
+    assert!(out.to_string().contains("only a routine"), "{out}");
+    assert_eq!(core.agenda.item(&id).unwrap().title, "Call mum");
 }
 
 #[test]

@@ -229,11 +229,18 @@ impl CoreLink {
     }
 }
 
+fn another(spare: Option<&Mutex<CoreLink>>) -> Option<CoreLink> {
+    spare?.lock().expect("verrou du lien").another()
+}
+
 /// Ce qu'une page servie par ce pont a le droit de faire.
 enum Role {
     /// L'accueil : le cœur, la session, toutes les apps.
     Home {
         core: Arc<Mutex<CoreLink>>,
+        /// Only to open others: the first link is held for as long as a call
+        /// lasts, and what goes on its own doesn't wait for it.
+        spare: Option<Mutex<CoreLink>>,
         /// Les apps ouvertes dans le moteur du shell.
         views: Arc<Views>,
         compositor: Compositor,
@@ -298,6 +305,7 @@ impl Bridge {
     ) -> Self {
         Self {
             role: Role::Home {
+                spare: core.another().map(Mutex::new),
                 core: Arc::new(Mutex::new(core)),
                 views: Arc::new(Views::new()),
                 compositor: Compositor::none(),
@@ -1244,7 +1252,7 @@ impl Bridge {
 
     /// `hubio://file/<path>`: see [`crate::pictures`].
     fn file(&self, path: &str, query: &str) -> BridgeResponse {
-        let Role::Home { core, .. } = &self.role else {
+        let Role::Home { core, spare, .. } = &self.role else {
             return BridgeResponse::error(403, "reserved for the home screen");
         };
         let path = match percent_decode(path) {
@@ -1266,7 +1274,7 @@ impl Bridge {
         }
         // A link of its own: a large file doesn't hold up the other calls.
         let request = Request::FileData { path };
-        let another = core.lock().expect("verrou du lien").another();
+        let another = another(spare.as_ref());
         let answer = match another {
             Some(mut link) => link.call(request),
             None => core.lock().expect("verrou du lien").call(request),
@@ -1303,7 +1311,7 @@ impl Bridge {
     }
 
     fn core_call(&self, method: &str, query: &str) -> BridgeResponse {
-        let Role::Home { core, .. } = &self.role else {
+        let Role::Home { core, spare, .. } = &self.role else {
             return BridgeResponse::error(403, "reserved for the home screen");
         };
         if !UI_METHODS.contains(&method) {
@@ -1334,8 +1342,7 @@ impl Bridge {
         };
         let own;
         let core = if SLOW_METHODS.contains(&method) {
-            let another = core.lock().expect("verrou du lien").another();
-            match another {
+            match another(spare.as_ref()) {
                 Some(link) => {
                     own = Mutex::new(link);
                     &own

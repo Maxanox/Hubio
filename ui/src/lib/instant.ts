@@ -5,6 +5,8 @@
 // The rule: answer only when the text can't mean anything else. "2024" is not
 // a sum, "5 km" is not a question; "5 km in miles" is.
 
+import { plusMonths } from './when.ts';
+
 export interface Instant {
 	kind: 'sum' | 'units' | 'time' | 'date' | 'colour';
 	/** The answer, as large text. */
@@ -227,7 +229,7 @@ class Sum {
 function sum(text: string): Instant | null {
 	const t = text
 		.replace(/[×✕]/g, '*')
-		.replace(/[÷:]/g, '/')
+		.replace(/÷| : /g, '/')
 		.replace(/[−–]/g, '-')
 		.replace(/\*\*/g, '^')
 		.replace(/√/g, ' sqrt ')
@@ -235,7 +237,7 @@ function sum(text: string): Instant | null {
 		.replace(/³/g, '^3')
 		.replace(/(what is|what's|combien font|calculate|calcule) /i, '');
 	// A date or a phone number is not a subtraction.
-	if (/^\d{4}-\d{1,2}(-\d{1,2})?$/.test(t) || /^\+?\d+([-/. ]\d+){3,}$/.test(t)) return null;
+	if (/^\d{4}-\d{1,2}(-\d{1,2})?$/.test(t) || /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(t) || /^\+?\d+([-/. ]\d+){3,}$/.test(t)) return null;
 	const list = tokens(t);
 	if (!list || !list.some((n) => n.kind === 'number' || n.value in CONSTANTS)) return null;
 	try {
@@ -374,9 +376,10 @@ function conversion(text: string): Instant | null {
 		previous = from;
 	}
 	const v = (total - (to.zero ?? 0)) / to.size;
-	const digits = to.of === 'temperature' ? 4 : 7;
-	const answer = `${showNumber(v, digits)} ${called(to, v)}`;
-	return { kind: 'units', answer, about: said.join(' '), copy: plain(Number(v.toPrecision(digits))) };
+	const warmth = to.of === 'temperature';
+	const shown = warmth ? Number(v.toFixed(2)) : Number(v.toPrecision(7));
+	const answer = `${showNumber(shown, warmth ? 12 : 7)} ${called(to, v)}`;
+	return { kind: 'units', answer, about: said.join(' '), copy: plain(shown) };
 }
 
 // ---- The time somewhere else --------------------------------------------------
@@ -642,8 +645,8 @@ function dates(text: string, now: Date): Instant | null {
 			: /^(w|s)/.test(w)
 				? addDays(today, n * 7)
 				: /^m/.test(w)
-					? new Date(today.getFullYear(), today.getMonth() + n, today.getDate())
-					: new Date(today.getFullYear() + n, today.getMonth(), today.getDate());
+					? plusMonths(today, n)
+					: plusMonths(today, n * 12);
 		return Number.isNaN(d.getTime()) ? null : day(d, text);
 	}
 	m = /^(?:what day (?:is|was)|quel jour (?:est|était)|day of) (?:the |le )?(.+)$/i.exec(text);

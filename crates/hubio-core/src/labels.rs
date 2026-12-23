@@ -198,16 +198,17 @@ impl LabelRules {
         &self.moved
     }
 
-    /// The user moves `from` to `to`: the labels of what is there go along.
-    /// `true` if [`Self::moved`] changed.
-    pub(crate) fn follow(&mut self, from: &str, to: &str) -> bool {
-        let carried = self.copy(from, to);
+    /// Nothing is left at `from`: what [`Self::moved`] said of it goes.
+    /// `true` if it changed.
+    pub(crate) fn forget(&mut self, from: &str) -> bool {
         let before = self.moved.len();
         self.moved.retain(|path, _| !path_covers(from, path));
-        carried || self.moved.len() != before
+        self.moved.len() != before
     }
 
-    /// The same for a copy: `from` stays where it is.
+    /// The user copies or moves `from` to `to`: the labels of what is there
+    /// go along. `true` if [`Self::moved`] changed. After a move,
+    /// [`Self::forget`] what was said of `from`.
     pub(crate) fn copy(&mut self, from: &str, to: &str) -> bool {
         let untrusted = self.of_path(from).untrusted;
         let inside: Vec<(String, Labels)> = self
@@ -216,6 +217,13 @@ impl LabelRules {
             .chain(&self.moved)
             .filter(|(path, _)| path_covers(from, path))
             .map(|(path, labels)| (format!("{to}{}", &path[from.len()..]), *labels))
+            .chain(self.ruled_inside(from).map(|path| {
+                let untrusted = Labels {
+                    untrusted: true,
+                    ..Labels::default()
+                };
+                (format!("{to}{}", &path[from.len()..]), untrusted)
+            }))
             .collect();
         let mut changed = !inside.is_empty();
         for (path, labels) in inside {
@@ -229,6 +237,19 @@ impl LabelRules {
             changed = true;
         }
         changed
+    }
+
+    /// The folders below `from` that a rule of the user calls untrusted: the
+    /// rule stays with the old name when `from` moves. (`private` is not
+    /// carried: every file is, unless the user says otherwise of a folder,
+    /// and putting something there is their choice.)
+    fn ruled_inside<'a>(&'a self, from: &'a str) -> impl Iterator<Item = String> + 'a {
+        self.user
+            .iter()
+            .filter_map(|r| r.path())
+            .map(|p| p.trim_end_matches('/'))
+            .filter(move |p| *p != from && path_covers(from, p) && self.of_path(p).untrusted)
+            .map(str::to_owned)
     }
 
     /// Les étiquettes de ce que touche un appel d'outil, d'après ses

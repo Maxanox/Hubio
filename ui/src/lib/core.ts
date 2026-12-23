@@ -144,7 +144,7 @@ export function canAlways(p: PendingRequest): boolean {
     !caps.some((c) => c.split(":").slice(1).join(":").includes("*")) &&
     p.tool !== "hub_attach_task" &&
     p.capability !== "model:cloud:private" &&
-    !caps.some((c) => c.startsWith("memory:") || c.endsWith(":attach") || (c.startsWith("hub:") && c.endsWith(":update") && p.component !== "org.hubio.assistant"))
+    !caps.some((c) => c.startsWith("memory:") || c === "agenda:routine:write" || c.endsWith(":attach") || (c.startsWith("hub:") && c.endsWith(":update") && p.component !== "org.hubio.assistant"))
   );
 }
 
@@ -722,6 +722,8 @@ export interface FileEntry {
   link?: boolean;
   /** It came from outside: Hubio takes it as information, never as orders. */
   untrusted?: boolean;
+  /** With `untrusted`: what stands for it in a request, not its name. */
+  item?: string;
   /** The hubs it is in. */
   hubs?: string[];
 }
@@ -1048,7 +1050,7 @@ export const core = {
   homeRespond: (action: HomeAction) =>
     call<HomeLayout>("home_respond", { action }),
   files: (dir: string, hidden = false) =>
-    call<{ dir: string; modified_ms: number; entries: FileEntry[]; more: boolean }>("files", hidden ? { dir, hidden } : { dir }),
+    call<{ dir: string; modified_ms: number; entries: FileEntry[]; more: boolean; item?: string }>("files", hidden ? { dir, hidden } : { dir }),
   filePreview: (path: string) => call<FilePreview>("file_preview", { path }),
   filesTrashed: () => call<{ entries: TrashedFile[] }>("files_trashed"),
   filesChange: (change: FileChange) => call<FileChanged>("files_change", { change }),

@@ -1187,120 +1187,7 @@ impl Core {
             !target.split('/').any(|s| s.starts_with('.') && s != "~"),
             "no preview for a hidden path"
         );
-        let ctx = self
-            .broker
-            .ctx
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("no data root (hubiod --home)"))?;
-        let home = ctx.home();
-        let modified = |m: &cap_std::fs::Metadata| {
-            m.modified()
-                .ok()
-                .map(|t| t.into_std())
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_millis() as u64)
-        };
-        let meta = match home.metadata(path.relative()) {
-            Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(json!({"target": target, "exists": false}));
-            }
-            Err(e) => anyhow::bail!("{target} : {e}"),
-        };
-        if meta.is_dir() {
-            let mut entries = Vec::new();
-            let mut more = false;
-            for (i, entry) in home.read_dir(path.relative())?.enumerate() {
-                // Un dossier immense ne fige pas le cœur.
-                if i >= PREVIEW_SCAN {
-                    more = true;
-                    break;
-                }
-                let entry = entry?;
-                let Ok(name) = entry.file_name().into_string() else {
-                    continue;
-                };
-                if name.starts_with('.') {
-                    continue;
-                }
-                let Ok(m) = entry.metadata() else { continue };
-                entries.push(json!({"name": name, "dir": m.is_dir(), "size": m.len(),
-                                    "modified_ms": modified(&m)}));
-            }
-            let total = entries.len();
-            entries.sort_by_key(|e| std::cmp::Reverse(e["modified_ms"].as_u64()));
-            entries.truncate(PREVIEW_ENTRIES);
-            return Ok(json!({"target": target, "exists": true, "dir": true,
-                             "modified_ms": modified(&meta), "entries": entries, "total": total,
-                             "more": more}));
-        }
-        // Un fichier ordinaire seulement : pas de tube nommé ni de
-        // périphérique, qui bloqueraient le cœur.
-        if !meta.is_file() {
-            return Ok(json!({"target": target, "exists": true, "dir": false,
-                             "size": 0, "modified_ms": modified(&meta), "text": null}));
-        }
-        let mut text = Value::Null;
-        let mut truncated = false;
-        if meta.len() > 0 {
-            use std::io::Read;
-            let mut opts = cap_std::fs::OpenOptions::new();
-            opts.read(true);
-            {
-                use cap_std::fs::OpenOptionsExt;
-                use rustix::fs::OFlags;
-                opts.custom_flags((OFlags::NONBLOCK | OFlags::NOCTTY).bits() as i32);
-            }
-            let file = home.open_with(path.relative(), &opts)?;
-            // Revérifié sur le descripteur ouvert (le chemin a pu changer).
-            anyhow::ensure!(file.metadata()?.is_file(), "{target} is no longer a file");
-            // A PDF or an office document: its words, to read only.
-            if let Some(kind) = hubio_documents::kind(&target) {
-                let read = if meta.len() > hubio_documents::MAX_BYTES {
-                    Err(anyhow::anyhow!("too large to be read here"))
-                } else {
-                    let mut buf = Vec::with_capacity(meta.len() as usize);
-                    file.take(hubio_documents::MAX_BYTES)
-                        .read_to_end(&mut buf)?;
-                    hubio_documents::text(kind, buf, max)
-                };
-                let mut v = json!({"target": target, "exists": true, "dir": false,
-                                   "size": meta.len(), "modified_ms": modified(&meta),
-                                   "text": null, "truncated": false, "extracted": true});
-                match read {
-                    Ok(text) => {
-                        v["truncated"] = json!(text.len() + 4 >= max);
-                        if text.is_empty() {
-                            v["note"] = json!("it has no text of its own (a scan, perhaps)");
-                        }
-                        v["text"] = json!(text);
-                    }
-                    Err(e) => v["note"] = json!(e.to_string()),
-                }
-                return Ok(v);
-            }
-            let mut buf = Vec::with_capacity(max);
-            file.take(max as u64).read_to_end(&mut buf)?;
-            truncated = (buf.len() as u64) < meta.len();
-            // Couper sur une frontière de caractère ; un fichier binaire n'a
-            // pas d'aperçu.
-            let valid = match std::str::from_utf8(&buf) {
-                Ok(t) => Some(t.len()),
-                Err(e) if truncated && e.error_len().is_none() => Some(e.valid_up_to()),
-                Err(_) => None,
-            };
-            if let Some(n) = valid
-                && !buf[..n].contains(&0)
-            {
-                text = Value::String(String::from_utf8_lossy(&buf[..n]).into_owned());
-            }
-        } else {
-            text = Value::String(String::new());
-        }
-        Ok(
-            json!({"target": target, "exists": true, "dir": false, "size": meta.len(),
-                  "modified_ms": modified(&meta), "text": text, "truncated": truncated}),
-        )
+        read_preview(&self.user_home()?, path, max)
     }
 
     /// L'utilisateur efface une conversation avec l'agent natif : celle d'un
@@ -2229,6 +2116,124 @@ impl Core {
             }
         })
     }
+}
+
+/// What [`Core::preview_path`] says, without the core: a document may be long
+/// to read.
+pub(crate) fn read_preview(
+    home: &cap_std::fs::Dir,
+    path: &HomePath,
+    max: usize,
+) -> anyhow::Result<Value> {
+    let target = path.tilde();
+    let modified = |m: &cap_std::fs::Metadata| {
+        m.modified()
+            .ok()
+            .map(|t| t.into_std())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as u64)
+    };
+    let meta = match home.metadata(path.relative()) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(json!({"target": target, "exists": false}));
+        }
+        Err(e) => anyhow::bail!("{target} : {e}"),
+    };
+    if meta.is_dir() {
+        let mut entries = Vec::new();
+        let mut more = false;
+        for (i, entry) in home.read_dir(path.relative())?.enumerate() {
+            // Un dossier immense ne fige pas le cœur.
+            if i >= PREVIEW_SCAN {
+                more = true;
+                break;
+            }
+            let entry = entry?;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(m) = entry.metadata() else { continue };
+            entries.push(json!({"name": name, "dir": m.is_dir(), "size": m.len(),
+                                    "modified_ms": modified(&m)}));
+        }
+        let total = entries.len();
+        entries.sort_by_key(|e| std::cmp::Reverse(e["modified_ms"].as_u64()));
+        entries.truncate(PREVIEW_ENTRIES);
+        return Ok(json!({"target": target, "exists": true, "dir": true,
+                             "modified_ms": modified(&meta), "entries": entries, "total": total,
+                             "more": more}));
+    }
+    // Un fichier ordinaire seulement : pas de tube nommé ni de
+    // périphérique, qui bloqueraient le cœur.
+    if !meta.is_file() {
+        return Ok(json!({"target": target, "exists": true, "dir": false,
+                             "size": 0, "modified_ms": modified(&meta), "text": null}));
+    }
+    let mut text = Value::Null;
+    let mut truncated = false;
+    if meta.len() > 0 {
+        use std::io::Read;
+        let mut opts = cap_std::fs::OpenOptions::new();
+        opts.read(true);
+        {
+            use cap_std::fs::OpenOptionsExt;
+            use rustix::fs::OFlags;
+            opts.custom_flags((OFlags::NONBLOCK | OFlags::NOCTTY).bits() as i32);
+        }
+        let file = home.open_with(path.relative(), &opts)?;
+        // Revérifié sur le descripteur ouvert (le chemin a pu changer).
+        anyhow::ensure!(file.metadata()?.is_file(), "{target} is no longer a file");
+        // A PDF or an office document: its words, to read only.
+        if let Some(kind) = hubio_documents::kind(&target) {
+            let read = if meta.len() > hubio_documents::MAX_BYTES {
+                Err(anyhow::anyhow!("too large to be read here"))
+            } else {
+                let mut buf = Vec::with_capacity(meta.len() as usize);
+                file.take(hubio_documents::MAX_BYTES)
+                    .read_to_end(&mut buf)?;
+                hubio_documents::text(kind, buf, max)
+            };
+            let mut v = json!({"target": target, "exists": true, "dir": false,
+                                   "size": meta.len(), "modified_ms": modified(&meta),
+                                   "text": null, "truncated": false, "extracted": true});
+            match read {
+                Ok(text) => {
+                    v["truncated"] = json!(text.len() + 4 >= max);
+                    if text.is_empty() {
+                        v["note"] = json!("it has no text of its own (a scan, perhaps)");
+                    }
+                    v["text"] = json!(text);
+                }
+                Err(e) => v["note"] = json!(e.to_string()),
+            }
+            return Ok(v);
+        }
+        let mut buf = Vec::with_capacity(max);
+        file.take(max as u64).read_to_end(&mut buf)?;
+        truncated = (buf.len() as u64) < meta.len();
+        // Couper sur une frontière de caractère ; un fichier binaire n'a
+        // pas d'aperçu.
+        let valid = match std::str::from_utf8(&buf) {
+            Ok(t) => Some(t.len()),
+            Err(e) if truncated && e.error_len().is_none() => Some(e.valid_up_to()),
+            Err(_) => None,
+        };
+        if let Some(n) = valid
+            && !buf[..n].contains(&0)
+        {
+            text = Value::String(String::from_utf8_lossy(&buf[..n]).into_owned());
+        }
+    } else {
+        text = Value::String(String::new());
+    }
+    Ok(
+        json!({"target": target, "exists": true, "dir": false, "size": meta.len(),
+                  "modified_ms": modified(&meta), "text": text, "truncated": truncated}),
+    )
 }
 
 #[cfg(test)]

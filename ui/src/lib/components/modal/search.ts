@@ -284,7 +284,9 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				agenda: draftOf(reading)
 			}
 		: null;
-	if (plan && reading.asked) add('Agenda', [plan]);
+	// "todo app", "reminder": as likely the name of something.
+	const firm = reading.asked && !/^\s*(?:to-?do|reminder|pense à)(?!\s*:)/i.test(d.query);
+	if (plan && firm) add('Agenda', [plan]);
 
 	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
 	const toSite = typedSite(d.query, d.apps, appResult);
@@ -432,7 +434,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	// d'une adresse, déjà proposée en tête).
 	if (!toSite && d.engine) add('On the Web', [searchResult(d.engine, d.query)]);
 	// A line with an hour in it may be something to keep: offered last.
-	if (plan && !reading.asked && !reading.allDay && !/\?|^(what|who|where|when|how|why|is|are|can|do|does|quel|qui|où|quand|comment|est-ce)\b/i.test(d.query.trim()))
+	if (plan && !firm && (reading.asked || !reading.allDay) && !/\?|^(what|who|where|when|how|why|is|are|can|do|does|quel|qui|où|quand|comment|est-ce)\b/i.test(d.query.trim()))
 		add('Agenda', [plan]);
 
 	return groups;

@@ -65,6 +65,39 @@ test('what comes back, and what has an end', () => {
 	assert.equal(readWhen('buy milk tomorrow', now).kind, 'todo');
 });
 
+test('an hour is what it says', () => {
+	const cases: [string, ...string[]][] = [
+		['alarm at 7:30', 'Alarm', '2026-12-24 07:30'],
+		['call mum at 5:30', 'Call mum', '2026-12-23 17:30'],
+		['vol à 7h15 demain', 'Vol', '2026-12-24 07:15'],
+		['rappelle-moi de courir demain à 6h', 'Courir', '2026-12-24 06:00'],
+		['party tomorrow from 22:00 to 02:00', 'Party', '2026-12-24 22:00', '2026-12-25 02:00'],
+		['soirée demain de 22h à 2h', 'Soirée', '2026-12-24 22:00', '2026-12-25 02:00'],
+		['shift tomorrow from 9 to 5', 'Shift', '2026-12-24 09:00', '2026-12-24 17:00'],
+		['lunch 1pm-2pm tomorrow', 'Lunch', '2026-12-24 13:00', '2026-12-24 14:00'],
+		['réunion demain 9h-10h', 'Réunion', '2026-12-24 09:00', '2026-12-24 10:00'],
+		['buy 3h of parking', 'Buy 3h of parking']
+	];
+	for (const [text, ...expected] of cases) assert.deepEqual(read(text), expected, text);
+});
+
+test('a weekday beside its date', () => {
+	const cases: [string, ...string[]][] = [
+		['film night friday the 13th', 'Film night', '2027-08-13'],
+		['dîner vendredi 15', 'Dîner', '2027-01-15'],
+		['déjeuner le vendredi 25 décembre', 'Déjeuner', '2026-12-25'],
+		['standup Monday 28 dec at 9', 'Standup', '2026-12-28 09:00'],
+		['dentist monday 9am', 'Dentist', '2026-12-28 09:00'],
+		['meeting friday 14:00-15:30', 'Meeting', '2026-12-25 14:00', '2026-12-25 15:30'],
+		['buy 1/2 lb butter', 'Buy 1/2 lb butter'],
+		['taxes on 1/2', 'Taxes', '2027-02-01'],
+		['report every month on the 5th at 09:00', 'Report', '2027-01-05 09:00', 'monthly'],
+		['report every year on 5 March at 09:00', 'Report', '2027-03-05 09:00', 'yearly']
+	];
+	for (const [text, ...expected] of cases) assert.deepEqual(read(text), expected, text);
+	assert.equal(show(readWhen('pay in 1 month', new Date(2027, 0, 31, 10)).at)?.slice(0, 10), '2027-02-28');
+});
+
 test('a plain line stays as it is', () => {
 	for (const text of ['Buy milk', 'Read chapter 5', 'Morning run', 'Mark sat down', 'Version 2.10', 'Marché 30/14', 'Buy 12 eggs'])
 		assert.deepEqual(read(text), [text], text);

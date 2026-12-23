@@ -178,27 +178,14 @@
 	const opened = $derived(files.open ? files.shown.find((e) => e.path === files.open) : undefined);
 
 	/** Hubio opens with the files already in the request. */
-	async function ask(paths: string[]) {
+	function ask(paths: string[]) {
 		const entries = files.shown.filter((e) => paths.includes(e.path));
+		// A name that is not the user's never enters their request: Hubio gets
+		// the reference.
+		const itemOf = (p: string) => (p === files.dir ? files.item : entries.find((e) => e.path === p)?.item);
+		const ref = paths.map((p) => (itemOf(p) ? `<Item id="${itemOf(p)}"/>` : p)).join(', ');
 		let shown = paths.map((p) => (p === '~' ? p : `“${nameOf(p)}”`)).join(', ');
-		let ref = paths.join(', ');
-		if (entries.some((e) => e.untrusted)) {
-			// A name that is not the user's never enters their request: Hubio
-			// gets the reference.
-			const refs = await Promise.all(
-				paths.map((p) =>
-					core.osSearch(nameOf(p), { kinds: ['doc', 'file'], limit: 20 }).then(
-						(r) => {
-							const item = r.items.find((i) => pathOf(i) === p);
-							return item ? `<Item id="${item.id}"/>` : p;
-						},
-						() => p
-					)
-				)
-			);
-			ref = refs.join(', ');
-			shown = shown.replace(/[<>]/g, '');
-		}
+		if (paths.some(itemOf)) shown = shown.replace(/[<>]/g, '');
 		const what = entries.length === 1 && entries[0].dir ? 'the folder' : paths.length > 1 ? 'these files' : entries.length ? 'the file' : 'the folder';
 		// Before what was being written, in place of the file asked about before.
 		const before = session.draft.replace(/^About (the file|the folder|these files) [^\n]*?”?: /, '');
@@ -238,7 +225,7 @@
 		} else if (entry) {
 			const one = some.length === 1 ? some[0] : null;
 			if (one) items.push({ label: 'Open', icon: Maximize2Icon, key: 'Enter', run: () => openEntry(one) });
-			items.push({ label: 'Ask Hubio', icon: SparklesIcon, run: () => void ask(chosenPaths()) });
+			items.push({ label: 'Ask Hubio', icon: SparklesIcon, run: () => ask(chosenPaths()) });
 			if (one) items.push({ label: 'Rename', icon: PencilIcon, key: 'F2', apart: true, run: () => (files.renaming = one.path) });
 			items.push(
 				{ label: 'Cut', icon: ScissorsIcon, key: 'Ctrl+X', apart: !one, run: () => files.hold(chosenPaths(), true) },
@@ -295,6 +282,10 @@
 			return e.preventDefault();
 		}
 		if (inField) return;
+		// Enter and Space press the button that has the keyboard.
+		if ((e.key === 'Enter' || e.key === ' ') && el?.closest('button, a, [role="menu"]')) return;
+		// Words selected in the preview are what Ctrl+C copies.
+		if (ctrl && k === 'c' && !window.getSelection()?.isCollapsed) return;
 		const at = files.shown.findIndex((x) => x.path === files.focus);
 		const row = files.grid ? perRow() : 1;
 		if (ctrl) {

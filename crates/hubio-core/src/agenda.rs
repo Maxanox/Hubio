@@ -584,7 +584,10 @@ impl Core {
                     item.done_ms = Some(now);
                 }
             }
-            AgendaMark::NotDone => item.done_ms = None,
+            AgendaMark::NotDone => {
+                anyhow::ensure!(!routine, "a routine that has run is given a new time");
+                item.done_ms = None;
+            }
             AgendaMark::Snooze => {
                 let minutes = minutes.unwrap_or(10).clamp(1, 7 * 24 * 60);
                 item.snoozed_ms = Some(now + u64::from(minutes) * MINUTE);
@@ -885,6 +888,19 @@ impl Core {
                 .cloned()
                 .ok_or_else(|| ToolError::Invalid(format!("no item {} in the agenda", a.id)))?;
             let none = |t: &str| matches!(t.trim(), "" | "none");
+            // Refused before anything is written, not after half of it.
+            let routine = before.kind == Kind::Routine;
+            match a.mark {
+                Some(Mark::Done | Mark::NotDone) if routine => {
+                    return Err(invalid(anyhow::anyhow!(
+                        "a routine is paused or resumed, not done"
+                    )));
+                }
+                Some(Mark::Pause | Mark::Resume) if !routine => {
+                    return Err(invalid(anyhow::anyhow!("only a routine is paused")));
+                }
+                _ => {}
+            }
             let mut version = None;
             if a.edits() {
                 let (at_ms, all_day) = match a.when.as_deref() {

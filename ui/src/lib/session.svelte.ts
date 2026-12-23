@@ -123,11 +123,14 @@ class Session {
 	 *  null sur une page sans contexte (Home, galeries…). */
 	here: Here | null = $state(null);
 	/** Ouvre Hubio par-dessus tout : les raccourcis, les boutons de la barre. */
+	/** The page of Settings the modal took the place of: Super+V goes back to it. */
+	cameFromSettings: { section: string; cell: string } | null = null;
 	openModal = (view?: ModalView) => {
 		if (this.settingsModal) {
 			this.relay = true;
+			this.cameFromSettings = { section: this.settingsModal.section, cell: this.settingsModal.cell };
 			this.settingsModal = null;
-		}
+		} else this.cameFromSettings = null;
 		this.requestedView = view ?? null;
 		this.modal = true;
 	};

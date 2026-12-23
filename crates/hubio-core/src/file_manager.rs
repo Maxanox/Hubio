@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use cap_std::fs::{Dir, MetadataExt};
-use hubio_protocol::protocol::{FileChange, Labels, MemberKind};
+use hubio_protocol::protocol::{FileChange, Labels, MemberKind, Response};
 use hubio_tools::{HomePath, TRASH, ToolError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -152,7 +152,10 @@ fn copy_tree(
     );
     let meta = home.symlink_metadata(from)?;
     if meta.is_dir() {
-        home.create_dir(to)?;
+        // The first one is already there: its name was taken.
+        if *entries > 1 {
+            home.create_dir(to)?;
+        }
         for entry in home.read_dir(from)? {
             let name = entry?.file_name();
             copy_tree(home, &from.join(&name), &to.join(&name), bytes, entries)?;
@@ -196,6 +199,26 @@ fn erase(home: &Dir, path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// What stands for a file in a request to Hubio when its name comes from
+/// outside: its opaque id in the catalogue.
+fn item_of(path: &str) -> String {
+    let kind = if crate::hubs::is_doc_path(path) {
+        "doc"
+    } else {
+        "file"
+    };
+    crate::catalog::handle_of(&format!("{kind}:{path}"))
+}
+
+fn enough(paths: &[String]) -> anyhow::Result<()> {
+    anyhow::ensure!(!paths.is_empty(), "nothing to change");
+    anyhow::ensure!(
+        paths.len() <= MAX_PATHS,
+        "{MAX_PATHS} files at a time at most"
+    );
+    Ok(())
+}
+
 impl Core {
     pub(crate) fn load_file_manager(&mut self, dir: &Path) {
         fn read<T: Default + serde::de::DeserializeOwned>(path: PathBuf) -> T {
@@ -233,7 +256,7 @@ impl Core {
         Ok(())
     }
 
-    fn user_home(&self) -> anyhow::Result<Dir> {
+    pub(crate) fn user_home(&self) -> anyhow::Result<Dir> {
         let ctx = self
             .broker
             .ctx
@@ -283,6 +306,7 @@ impl Core {
         }
         if labels.untrusted {
             v["untrusted"] = json!(true);
+            v["item"] = json!(item_of(&tilde));
         }
         let hubs = self.hubs_with(&tilde);
         if !hubs.is_empty() {
@@ -322,34 +346,39 @@ impl Core {
                 entries.push(e);
             }
         }
-        Ok(
-            json!({"dir": dir.tilde(), "modified_ms": modified(&meta), "entries": entries,
-                  "more": more}),
-        )
+        let tilde = dir.tilde();
+        let mut v = json!({"dir": tilde, "modified_ms": modified(&meta), "entries": entries,
+                  "more": more});
+        if self.labels.of_path(&tilde).untrusted {
+            v["item"] = json!(item_of(&tilde));
+        }
+        Ok(v)
     }
 
     /// A file for the preview: what it is, and the start of its text.
-    pub(crate) fn file_preview(&self, path: &str) -> anyhow::Result<Value> {
+    pub(crate) fn file_preview(&self, path: &str) -> anyhow::Result<crate::core::Step> {
         let path = parse(path)?;
         let home = self.user_home()?;
         let mut v = self
             .file_entry(&home, &path)
             .ok_or_else(|| anyhow::anyhow!("{} is no longer there", path.tilde()))?;
-        if v["dir"] == false && !path.tilde().split('/').any(|s| s.starts_with('.')) {
-            let p = self.preview_path(&path, TEXT_BYTES)?;
-            v["text"] = p["text"].clone();
-            v["truncated"] = p["truncated"].clone();
-            for key in ["extracted", "note"] {
-                if let Some(x) = p.get(key) {
-                    v[key] = x.clone();
+        Ok(crate::core::work(move || {
+            if v["dir"] == false && !path.tilde().split('/').any(|s| s.starts_with('.')) {
+                let p = crate::hubs::read_preview(&home, &path, TEXT_BYTES)?;
+                v["text"] = p["text"].clone();
+                v["truncated"] = p["truncated"].clone();
+                for key in ["extracted", "note"] {
+                    if let Some(x) = p.get(key) {
+                        v[key] = x.clone();
+                    }
                 }
             }
-        }
-        Ok(v)
+            Ok(v)
+        }))
     }
 
     /// A whole file, for a preview the interface draws (picture, PDF).
-    pub(crate) fn file_data(&self, path: &str) -> anyhow::Result<Value> {
+    pub(crate) fn file_data(&self, path: &str) -> anyhow::Result<crate::core::Step> {
         let path = parse(path)?;
         let home = self.user_home()?;
         let mut opts = cap_std::fs::OpenOptions::new();
@@ -370,10 +399,12 @@ impl Core {
             "too large to be shown here ({} MB at most)",
             MAX_DATA / 1024 / 1024
         );
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        file.take(MAX_DATA).read_to_end(&mut bytes)?;
-        Ok(json!({"path": path.tilde(), "size": bytes.len(),
-                  "data": base64::engine::general_purpose::STANDARD.encode(&bytes)}))
+        Ok(crate::core::work(move || {
+            let mut bytes = Vec::with_capacity(meta.len() as usize);
+            file.take(MAX_DATA).read_to_end(&mut bytes)?;
+            Ok(json!({"path": path.tilde(), "size": bytes.len(),
+                      "data": base64::engine::general_purpose::STANDARD.encode(&bytes)}))
+        }))
     }
 
     /// What is in the trash, the latest first.
@@ -462,11 +493,19 @@ impl Core {
     /// from outside is never seen without its mark, even if we stop halfway.
     fn relocate(&mut self, home: &Dir, from: &HomePath, to: &HomePath) -> anyhow::Result<()> {
         let (before, now) = (from.tilde(), to.tilde());
-        if self.labels.follow(&before, &now) {
+        let kept = self.labels.moved().clone();
+        if self.labels.copy(&before, &now) {
             self.save_moved_labels()?;
         }
-        home.rename(from.relative(), home, to.relative())
-            .map_err(|e| anyhow::anyhow!("{before} not moved: {e}"))?;
+        if let Err(e) = home.rename(from.relative(), home, to.relative()) {
+            // Still there: with its mark, and nothing said of the new place.
+            self.labels.set_moved(kept);
+            self.save_moved_labels()?;
+            anyhow::bail!("{before} not moved: {e}");
+        }
+        if self.labels.forget(&before) {
+            self.save_moved_labels()?;
+        }
         if !covers(TRASH, &now) && !covers(TRASH, &before) {
             self.repoint(&before, &now)?;
         }
@@ -575,16 +614,64 @@ impl Core {
     /// The user changes their files. The answer gives the `paths` as they are
     /// now, and `undo`, what [`Core::files_undo`] takes. When something fails
     /// halfway, what was done stays, can be undone, and `error` says the rest.
-    pub(crate) fn files_change(&mut self, change: FileChange) -> anyhow::Result<Value> {
+    pub(crate) fn files_change(&mut self, change: FileChange) -> anyhow::Result<crate::core::Step> {
+        if let FileChange::Copy { paths, to } = &change {
+            return self.files_copy(paths, to);
+        }
+        let changed = self.files_change_now(change)?;
+        Ok(crate::core::Step::Reply(Response::ok(changed)))
+    }
+
+    /// Copies are made without the lock: they may be large. Where they go and
+    /// their labels are settled first.
+    fn files_copy(&mut self, paths: &[String], to: &str) -> anyhow::Result<crate::core::Step> {
         let home = self.user_home()?;
-        let many = |paths: &[String]| {
-            anyhow::ensure!(!paths.is_empty(), "nothing to change");
+        enough(paths)?;
+        let to = Self::destination(&home, to)?;
+        let paths: Vec<HomePath> = paths.iter().map(|p| parse(p)).collect::<Result<_, _>>()?;
+        for path in &paths {
+            let tilde = path.tilde();
             anyhow::ensure!(
-                paths.len() <= MAX_PATHS,
-                "{MAX_PATHS} files at a time at most"
+                !covers(&tilde, &to.tilde()) || !home.metadata(path.relative())?.is_dir(),
+                "{tilde} can't be copied inside itself"
             );
-            Ok(())
-        };
+            anyhow::ensure!(exists(&home, path), "{tilde} is no longer there");
+        }
+        let mut copies: Vec<(HomePath, HomePath)> = Vec::new();
+        for path in paths {
+            let tilde = path.tilde();
+            // The name is taken at once: no other change gets the same.
+            let target = free_name(&home, &to, path.file_name().unwrap_or("file"))?;
+            if home.symlink_metadata(path.relative())?.is_dir() {
+                home.create_dir(target.relative())?;
+            } else {
+                home.write(target.relative(), b"")?;
+            }
+            if self.labels.copy(&tilde, &target.tilde()) {
+                self.save_moved_labels()?;
+            }
+            copies.push((path, target));
+        }
+        Ok(crate::core::Step::Work(crate::core::Work::new(move || {
+            let (mut bytes, mut entries) = (0, 0);
+            let done = copies.iter().try_for_each(|(from, to)| {
+                let (from, to) = (from.relative(), to.relative());
+                copy_tree(&home, from, to, &mut bytes, &mut entries)
+            });
+            Box::new(move |core| {
+                let now: Vec<String> = copies.iter().map(|(_, to)| to.tilde()).collect();
+                let steps = now
+                    .iter()
+                    .map(|path| Step::Discard { path: path.clone() })
+                    .collect();
+                core.files_changed("copy", &[], &now, steps, done)
+                    .map_or_else(Response::err, Response::ok)
+            })
+        })))
+    }
+
+    fn files_change_now(&mut self, change: FileChange) -> anyhow::Result<Value> {
+        let home = self.user_home()?;
         let mut steps = Vec::new();
         let mut now = Vec::new();
         let mut before: Vec<String> = Vec::new();
@@ -611,7 +698,7 @@ impl Core {
                     });
                 }
                 FileChange::Move { paths, to } => {
-                    many(&paths)?;
+                    enough(&paths)?;
                     let to = Self::destination(&home, &to)?;
                     for path in paths {
                         let path = Self::changeable(&home, &path)?;
@@ -635,36 +722,7 @@ impl Core {
                         });
                     }
                 }
-                FileChange::Copy { paths, to } => {
-                    many(&paths)?;
-                    let to = Self::destination(&home, &to)?;
-                    let (mut bytes, mut entries) = (0, 0);
-                    for path in paths {
-                        let path = parse(&path)?;
-                        let tilde = path.tilde();
-                        anyhow::ensure!(
-                            !covers(&tilde, &to.tilde())
-                                || !home.metadata(path.relative())?.is_dir(),
-                            "{tilde} can't be copied inside itself"
-                        );
-                        let target = free_name(&home, &to, path.file_name().unwrap_or("file"))?;
-                        if self.labels.copy(&tilde, &target.tilde()) {
-                            self.save_moved_labels()?;
-                        }
-                        // The step first: a copy cut short can be taken away.
-                        steps.push(Step::Discard {
-                            path: target.tilde(),
-                        });
-                        copy_tree(
-                            &home,
-                            path.relative(),
-                            target.relative(),
-                            &mut bytes,
-                            &mut entries,
-                        )?;
-                        now.push(target.tilde());
-                    }
-                }
+                FileChange::Copy { .. } => unreachable!("see `files_copy`"),
                 FileChange::NewFolder { dir, name } => {
                     let dir = Self::destination(&home, &dir)?;
                     let target = free_name(&home, &dir, check_name(&name)?)?;
@@ -723,7 +781,7 @@ impl Core {
                     }
                 }
                 FileChange::Trash { paths } => {
-                    many(&paths)?;
+                    enough(&paths)?;
                     for path in paths {
                         let path = Self::changeable(&home, &path)?;
                         before.push(path.tilde());
@@ -731,7 +789,7 @@ impl Core {
                     }
                 }
                 FileChange::Restore { names } => {
-                    many(&names)?;
+                    enough(&names)?;
                     for name in names {
                         let (path, step) = self.from_trash(&home, &name)?;
                         now.push(path);
@@ -755,6 +813,18 @@ impl Core {
             done?;
             return Ok(json!({"paths": now}));
         }
+        self.files_changed(action, &before, &now, steps, done)
+    }
+
+    /// Says what was done, and keeps how to take it back.
+    fn files_changed(
+        &mut self,
+        action: &str,
+        before: &[String],
+        now: &[String],
+        steps: Vec<Step>,
+        done: anyhow::Result<()>,
+    ) -> anyhow::Result<Value> {
         self.audit(
             "user",
             json!({"type": "files_changed", "action": action, "before": before, "after": now}),

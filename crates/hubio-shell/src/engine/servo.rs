@@ -30,7 +30,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use euclid::Scale;
-use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
+use http::header::{
+    ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderValue,
+};
 use http::{HeaderMap, StatusCode};
 use hubio_protocol::shortcuts::{Combo, ShortcutAction};
 use servo::{
@@ -1768,6 +1770,9 @@ impl WebViewDelegate for ViewDelegate {
                     || url == "about:srcdoc"
             }
             _ if !Bridge::is_hubio_url(url) => false,
+            // The user's files are pictures in a page, never a page: an SVG
+            // could carry a script.
+            _ if url.starts_with("hubio://file/") => false,
             _ if self.view.is_none() && self.views.is_some() => true,
             (_, app_id) => url.starts_with(&format!("hubio://app/{app_id}/")),
         };
@@ -1781,6 +1786,16 @@ impl WebViewDelegate for ViewDelegate {
 
     fn load_web_resource(&self, _webview: WebView, load: WebResourceLoad) {
         let url = load.request().url.as_str().to_owned();
+        // A file of the user is drawn in a page or fetched by it, never a
+        // document of its own (a frame, an object).
+        if url.starts_with("hubio://file/")
+            && !matches!(load.request().destination.as_str(), "" | "image")
+        {
+            return answer_load(
+                load,
+                crate::bridge::BridgeResponse::forbidden("a file is not a page"),
+            );
+        }
         // What needs the core is answered later: the interface keeps moving.
         if Bridge::is_hubio_url(&url)
             && let Some(lane) = self.bridge.lane(&url)
@@ -1884,6 +1899,13 @@ fn answer_load(load: WebResourceLoad, answer: crate::bridge::BridgeResponse) {
     // (`hubio://api/fs_list?…`) doit relire les fichiers, et une
     // écriture doit toujours atteindre le cœur.
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if answer.content_type == "image/svg+xml" {
+        // Opened as a page all the same, it would run nothing.
+        headers.insert(
+            CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("sandbox; script-src 'none'"),
+        );
+    }
     let response = WebResourceResponse::new(load.request().url.clone().into_url())
         .headers(headers)
         .status_code(

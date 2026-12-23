@@ -24,6 +24,8 @@ class FilesStore {
 	entries: FileEntry[] = $state.raw([]);
 	trashed: TrashedFile[] = $state.raw([]);
 	more = $state(false);
+	/** What stands for this folder when its name comes from outside. */
+	item: string | undefined = $state();
 	/** The entries are those of `dir`. */
 	loaded = $state(false);
 	/** Why the folder can't be shown. */
@@ -86,6 +88,8 @@ class FilesStore {
 		return this.#next.length > 0;
 	}
 
+	/** Reads that failed in a row. */
+	#failed = 0;
 	async read() {
 		const dir = this.dir;
 		const n = ++this.#asked;
@@ -95,15 +99,21 @@ class FilesStore {
 				if (n !== this.#asked) return;
 				this.#set(dir, entries, () => (this.trashed = entries));
 			} else {
-				const { entries, more } = await core.files(dir, this.hidden);
+				const { entries, more, item } = await core.files(dir, this.hidden);
 				if (n !== this.#asked) return;
 				this.#set(dir, entries, () => (this.entries = entries));
 				this.more = more;
+				this.item = item;
 			}
 			this.error = '';
+			this.#failed = 0;
 			this.loaded = true;
 		} catch (e) {
 			if (n !== this.#asked) return;
+			// The core restarting, a slow disk: what is on screen stays, and
+			// what is being written in it. A file open keeps its folder.
+			const shown = this.loaded && !this.error && this.#seen !== '';
+			if (shown && (this.open !== null || this.renaming !== null || ++this.#failed < 4)) return;
 			this.error = (e as Error).message;
 			this.entries = [];
 			this.#seen = '';
@@ -133,6 +143,7 @@ class FilesStore {
 			this.loaded = false;
 			this.entries = [];
 			this.more = false;
+			this.item = undefined;
 			this.#seen = '';
 		}
 		this.error = '';

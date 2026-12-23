@@ -4534,11 +4534,16 @@ tools = ["shell_exec", "shell_import", "shell_export"]
                 .unwrap()
         };
         let call = |core: &mut Core, task: u64, op: &str, name: &str, args: Value| {
-            let r = run(
-                core,
-                &general,
-                json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "asked"}}),
-            );
+            let request = json!({"method": "call_tool", "params": {"task": task, "op": op, "name": name, "arguments": args, "reason": "asked"}});
+            let mut r = run(core, &general, request.clone());
+            if r["status"] == "pending" {
+                run(
+                    core,
+                    &Peer::User,
+                    json!({"method": "resolve", "params": {"request": r["request"], "decision": "once"}}),
+                );
+                r = run(core, &general, request);
+            }
             assert_eq!(r["status"], "done", "{r}");
             r["output"]["content"].as_str().unwrap().to_owned()
         };

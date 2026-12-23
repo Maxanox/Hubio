@@ -45,7 +45,7 @@ test('units', () => {
 		'1 mile to km': '1.609344 km',
 		'72f to c': '22.22 °C',
 		'72 °F in celsius': '22.22 °C',
-		'0 K to °C': '-273.1 °C',
+		'0 K to °C': '-273.15 °C',
 		'-40 c to f': '-40 °F',
 		'180 lb in kg': '81.64663 kg',
 		"5'11 in cm": '180.34 cm',
@@ -90,4 +90,12 @@ test('colours', () => {
 	assert.equal(answer('#fff'), 'rgb(255, 255, 255)');
 	assert.equal(answer('rgb(124, 92, 255)'), '#7c5cff');
 	assert.equal(answer('#12'), null);
+});
+
+test('a date, an hour and a short month', () => {
+	for (const t of ['24/12/2026', '12/25/26', '10:30', '16:9']) assert.equal(answer(t), null, t);
+	assert.equal(answer('6 : 2'), '3');
+	assert.equal(answer('20 c in k'), '293.15 K');
+	assert.equal(instantAnswer('in 1 month', new Date(2027, 0, 31, 9))?.copy, '2027-02-28');
+	assert.equal(instantAnswer('1 year ago', new Date(2028, 1, 29, 9))?.copy, '2027-02-28');
 });

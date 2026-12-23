@@ -1,7 +1,7 @@
 <script lang="ts">
 	// One file or folder of the folder on screen: a line, or a tile. A click
 	// selects it, a double click opens it; it can be dragged onto a folder.
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import type { FileEntry } from '#lib';
 	import { files } from '#lib/files.svelte.js';
 	import { dateText, kindName, nameOf, sizeText, stemEnd, parentOf } from '#lib/files.js';
@@ -35,12 +35,16 @@
 	let field: HTMLInputElement | undefined = $state();
 	let name = $state('');
 
+	// Once, when it starts: the folder is read again while a name is typed.
+	let wasRenaming = false;
 	$effect(() => {
-		if (!renaming) return;
-		name = entry.name;
+		const begins = renaming && !wasRenaming;
+		wasRenaming = renaming;
+		if (!begins) return;
+		name = untrack(() => entry.name);
 		void tick().then(() => {
 			field?.focus();
-			field?.setSelectionRange(0, stemEnd(entry.name, entry.dir));
+			field?.setSelectionRange(0, stemEnd(name, entry.dir));
 		});
 	});
 	// A folder takes what is dragged onto it.

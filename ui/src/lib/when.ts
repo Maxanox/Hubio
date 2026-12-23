@@ -71,10 +71,14 @@ function clock(h?: string, m?: string, half?: string, loose = false): Clock | nu
 	if (minute > 59 || hour > 24 || (p && (hour > 12 || hour === 0))) return null;
 	if (p === 'p' && hour < 12) hour += 12;
 	else if (p === 'a' && hour === 12) hour = 0;
-	// "at 5" is the afternoon; "at 05:00" is what it says.
-	else if (!p && loose && hour >= 1 && hour <= 7) hour += 12;
+	// "at 5" and "at 5:30" are the afternoon; "at 7:30", "à 5h" and "at 05:00"
+	// are what they say.
+	else if (!p && loose && hour >= 1 && hour <= (m === undefined ? 7 : 5)) hour += 12;
 	return { h: hour % 24, m: minute };
 }
+
+/** An hour that leaves a doubt: no "am", no "h", no zero in front. */
+const doubtful = (written: string) => /^\d(?::\d{2})?$/.test(written);
 
 const MOMENTS: [RegExp, Clock][] = [
 	[word('at noon|noon|at midday|midday|à midi|midi'), { h: 12, m: 0 }],
@@ -87,6 +91,13 @@ const MOMENTS: [RegExp, Clock][] = [
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const plusDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const at = (d: Date, c: Clock) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), c.h, c.m);
+
+/** The same day some months later, or the last day of a shorter month. */
+export function plusMonths(d: Date, n: number): Date {
+	const month = new Date(d.getFullYear(), d.getMonth() + n, 1);
+	const last = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+	return new Date(month.getFullYear(), month.getMonth(), Math.min(d.getDate(), last));
+}
 
 export function readWhen(input: string, now = new Date()): Reading {
 	let text = ` ${input.trim()} `;
@@ -133,7 +144,7 @@ export function readWhen(input: string, now = new Date()): Reading {
 		else if (unit.startsWith('h')) exact = new Date(now.getTime() + n * 3_600_000);
 		else if (unit.startsWith('d') || unit.startsWith('j')) day = plusDays(today, n);
 		else if (unit.startsWith('w') || unit.startsWith('s')) day = plusDays(today, n * 7);
-		else day = new Date(today.getFullYear(), today.getMonth() + n, today.getDate());
+		else day = plusMonths(today, n);
 	}
 
 	// ---- Which day
@@ -145,12 +156,29 @@ export function readWhen(input: string, now = new Date()): Reading {
 			return !y && found < today ? new Date(year + 1, month, d) : found;
 		};
 		const before = text;
-		if ((m = take(word('(?:on )?(\\d{4})-(\\d{2})-(\\d{2})')))) day = dated(m[1], Number(m[2]) - 1, Number(m[3]));
-		else if ((m = take(word(`(?:on |le )?(?:the )?(\\d{1,2})(?:st|nd|rd|th|er)?(?: of)? (${MONTH})\\.?(?:,? (\\d{4}))?`))))
+		// "Monday 28 December": the date says it all.
+		const lead = `(?:(?:on |le |this )?(?:${SHORT_DAY}),? )?(?:on |le )?`;
+		if ((m = take(word(`${lead}(\\d{4})-(\\d{2})-(\\d{2})`)))) day = dated(m[1], Number(m[2]) - 1, Number(m[3]));
+		else if ((m = take(word(`${lead}(?:the )?(\\d{1,2})(?:st|nd|rd|th|er)?(?: of)? (${MONTH})\\.?(?:,? (\\d{4}))?`))))
 			day = dated(m[3], indexIn(MONTHS, m[2]), Number(m[1]));
-		else if ((m = take(word(`(?:on )?(${MONTH})\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?`))))
+		else if ((m = take(word(`${lead}(${MONTH})\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?`))))
 			day = dated(m[3], indexIn(MONTHS, m[1]), Number(m[2]));
-		else if ((m = take(word('(?:on |le )?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?')))) day = dated(m[3], Number(m[2]) - 1, Number(m[1]));
+		// "1/2 lb of butter" is a half, "on 1/2" is a day.
+		else if ((m = take(word(`(?!(?:1/[2348]|2/3|3/4) \\p{L})${lead}(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?`))))
+			day = dated(m[3], Number(m[2]) - 1, Number(m[1]));
+		else if ((m = take(word(`(?:on |le |this |next )?(${DAY}),? (the |le )?(\\d{1,2})(st|nd|rd|th|er)?(?!\\s*(?:[:h]|am|pm|a\\.m|p\\.m|-|–|to |à ))`)))) {
+			// "Friday the 13th": the next one there is; a bare number, if it is near.
+			const [index, n] = [indexIn(DAYS, m[1]), Number(m[3])];
+			for (let i = 0; i <= (m[2] || m[4] ? 14 : 1) && !day; i++) {
+				const d = new Date(today.getFullYear(), today.getMonth() + i, n);
+				if (d.getDate() === n && d.getDay() === index && d >= today) day = d;
+			}
+			if (!day) {
+				text = before;
+				if ((m = take(word(`(?:on |le |this |next )?(${DAY})`)))) day = nextDay(index);
+				sameDay = true;
+			}
+		}
 		else if ((m = take(word('on the (\\d{1,2})(?:st|nd|rd|th)')))) {
 			const d = Number(m[1]);
 			const month = today.getMonth() + (d < today.getDate() ? 1 : 0);
@@ -175,17 +203,25 @@ export function readWhen(input: string, now = new Date()): Reading {
 		if (
 			(m = take(word(`(?:from |de )${HOUR}\\s*(?:to|until|till|-|–|à)\\s*${HOUR}`))) ??
 			(m = take(new RegExp(`(?<![\\p{L}\\p{N}/-])(\\d{1,2})(?::|h)(\\d{2})()\\s*(?:-|–|to|à)\\s*(\\d{1,2})(?::|h)(\\d{2})()(?![\\p{L}\\p{N}/-])`, 'iu'))) ??
-			(m = take(new RegExp(`(?<![\\p{L}\\p{N}/-])(\\d{1,2})()()\\s*(?:-|–|to)\\s*(\\d{1,2})()\\s*(am|pm)(?![\\p{L}\\p{N}])`, 'iu')))
+			(m = take(new RegExp(`(?<![\\p{L}\\p{N}/-])(\\d{1,2})()()\\s*(?:-|–|to)\\s*(\\d{1,2})()\\s*(am|pm)(?![\\p{L}\\p{N}])`, 'iu'))) ??
+			// "1pm-2pm", "9h-10h30": both say they are hours.
+			(m = take(/(?<![\p{L}\p{N}/-])(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*(?:-|–|to|until)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?![\p{L}\p{N}])/iu)) ??
+			(m = take(/(?<![\p{L}\p{N}/-])(\d{1,2})h(\d{2})?()\s*(?:-|–|à)\s*(\d{1,2})h(\d{2})?()(?![\p{L}\p{N}])/iu))
 		) {
 			// "from 2 to 4pm": both in the afternoon.
-			until = clock(m[4], m[5] || undefined, m[6] || undefined, true);
-			time = clock(m[1], m[2] || undefined, m[3] || m[6] || undefined, true);
+			const literal = /\dh|(?<!\d)0\d/i.test(m[0]);
+			until = clock(m[4], m[5] || undefined, m[6] || undefined);
+			time = clock(m[1], m[2] || undefined, m[3] || m[6] || undefined, !literal);
+			const minutes = (c: Clock) => c.h * 60 + c.m;
 			if (time && until && m[6] && !m[3] && time.h > until.h) time = clock(m[1], m[2] || undefined, 'am');
+			// "from 9 to 5": the first 5 there is after 9.
+			if (time && until && !m[6] && !literal && until.h < 12 && minutes(until) <= minutes(time) && minutes(until) + 720 > minutes(time))
+				until = { ...until, h: until.h + 12 };
 		} else if ((m = take(word(`(?:at|à|by|vers|@)\\s*${HOUR}`)) ?? take(/(?<!\S)@\s*(\d{1,2})(?:(?::|h)(\d{2})|h)?\s*(am|pm)?(?![\p{L}\p{N}])/iu)))
-			time = clock(m[1], m[2], m[3], m[2] === undefined || m[1].length === 1);
+			time = clock(m[1], m[2], m[3], doubtful(m[0].replace(/[^\d:h]/giu, '')));
 		else if ((m = take(/(?<![\p{L}\p{N}/:.-])(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)(?![\p{L}\p{N}])/iu))) time = clock(m[1], m[2], m[3]);
 		else if ((m = take(/(?<![\p{L}\p{N}/:.-])(\d{1,2})(?::|h)(\d{2})(?![\p{L}\p{N}:/])/iu))) time = clock(m[1], m[2]);
-		else if ((m = take(/(?<![\p{L}\p{N}/:.-])(\d{1,2})h(?![\p{L}\p{N}])/iu))) time = clock(m[1]);
+		else if ((m = take(/(?<![\p{L}\p{N}/:.-])(\d{1,2})h(?![\p{L}\p{N}]|\s+(?:of|de|d['’]))/iu))) time = clock(m[1]);
 		// "tomorrow morning", "tonight"; "tonight at 8" is 20:00.
 		for (const [re, moment] of MOMENTS) {
 			const part = re.exec(text);

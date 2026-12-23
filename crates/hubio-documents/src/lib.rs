@@ -6,8 +6,10 @@
 //!
 //! Documents come from anywhere. The readers are safe Rust, everything they
 //! may produce is bounded, and one that fails on a broken file fails alone:
-//! the error comes back, never a panic.
+//! the error comes back, never a panic. The programs of Hubio read them in a
+//! process apart, with little memory and little time ([`apart`]).
 
+pub mod apart;
 mod office;
 pub mod pdf;
 
@@ -30,6 +32,23 @@ pub enum Kind {
     Odf,
 }
 
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Pdf => "pdf",
+            Kind::Docx => "docx",
+            Kind::Pptx => "pptx",
+            Kind::Odf => "odf",
+        }
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        [Kind::Pdf, Kind::Docx, Kind::Pptx, Kind::Odf]
+            .into_iter()
+            .find(|k| k.name() == name)
+    }
+}
+
 /// What a file is, by its name.
 pub fn kind(path: &str) -> Option<Kind> {
     let ext = path.rsplit_once('.')?.1.to_ascii_lowercase();
@@ -44,7 +63,12 @@ pub fn kind(path: &str) -> Option<Kind> {
 
 /// The text of a document, at most `max` bytes of it.
 pub fn text(kind: Kind, bytes: Vec<u8>, max: usize) -> anyhow::Result<String> {
-    let max = max.min(MAX_TEXT);
+    let words = apart::run(apart::Job::Text(kind, max.min(MAX_TEXT)), bytes)?;
+    Ok(String::from_utf8(words)?)
+}
+
+/// [`text`], in this process.
+fn read(kind: Kind, bytes: Vec<u8>, max: usize) -> anyhow::Result<String> {
     guarded(|| match kind {
         Kind::Pdf => pdf::text(bytes, max),
         Kind::Docx | Kind::Pptx | Kind::Odf => office::text(kind, bytes, max),

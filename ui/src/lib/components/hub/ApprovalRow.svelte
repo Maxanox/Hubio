@@ -30,7 +30,7 @@
 	// « Dans ce hub » : refusé par le cœur pour un plan, un rattachement et
 	// une carte posée par une étiquette (contenu non fiable…).
 	const forTheHub = $derived(
-		inHub && !request.label_card && request.tool !== 'plan_propose' && request.tool !== 'hub_attach_task'
+		inHub && !request.label_card && request.tool !== 'plan_propose' && request.tool !== 'hub_attach_task' && request.capability !== 'agenda:routine:write'
 	);
 	// « Always » : une exception pour cet agent et cette action exacte.
 	const always = $derived(canAlways(request));

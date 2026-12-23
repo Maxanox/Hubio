@@ -28,8 +28,19 @@ fn there(dir: &Path, path: &str) -> bool {
 }
 
 fn change(core: &mut Core, v: Value) -> Value {
-    core.files_change(serde_json::from_value(v).unwrap())
-        .unwrap()
+    asked(core, "files_change", json!({"change": v}))
+}
+
+/// What the interface gets.
+fn asked(core: &mut Core, method: &str, params: Value) -> Value {
+    let request = json!({"method": method, "params": params});
+    let r = core.handle(serde_json::from_value(request).unwrap());
+    assert!(r.ok, "{:?}", r.error);
+    r.result.unwrap()
+}
+
+fn preview(core: &mut Core, path: &str) -> Value {
+    asked(core, "file_preview", json!({"path": path}))
 }
 
 fn names(v: &Value) -> Vec<&str> {
@@ -46,7 +57,7 @@ fn names(v: &Value) -> Vec<&str> {
 #[test]
 fn a_folder_is_listed_without_its_hidden_files() {
     let dir = tempfile::tempdir().unwrap();
-    let core = open(dir.path());
+    let mut core = open(dir.path());
     put(dir.path(), "Downloads/a.txt", "a");
     put(dir.path(), "Downloads/.b", "b");
     let list = core.files_list("~/Downloads", false).unwrap();
@@ -57,9 +68,12 @@ fn a_folder_is_listed_without_its_hidden_files() {
         2
     );
     assert!(core.files_list("~/../etc", false).is_err());
-    let p = core.file_preview("~/Downloads/a.txt").unwrap();
+    let p = preview(&mut core, "~/Downloads/a.txt");
     assert_eq!(p["text"], "a");
-    assert_eq!(core.file_data("~/Downloads/a.txt").unwrap()["data"], "YQ==");
+    assert_eq!(
+        asked(&mut core, "file_data", json!({"path": "~/Downloads/a.txt"}))["data"],
+        "YQ=="
+    );
 }
 
 #[test]
@@ -182,14 +196,14 @@ fn hubs_and_labels_follow_a_moved_file() {
         &mut core,
         json!({"action": "move", "paths": ["~/Downloads/trip"], "to": "~/Pictures"}),
     );
-    let moved = core.file_preview("~/Pictures/trip/plan.txt").unwrap();
+    let moved = preview(&mut core, "~/Pictures/trip/plan.txt");
     assert_eq!(moved["hubs"][0], hub.as_str());
     assert_eq!(moved["untrusted"], true);
     // The mark is kept over a restart.
     drop(core);
     let mut core = open(d);
     assert_eq!(
-        core.file_preview("~/Pictures/trip/plan.txt").unwrap()["untrusted"],
+        preview(&mut core, "~/Pictures/trip/plan.txt")["untrusted"],
         true
     );
     let r2 = change(
@@ -197,7 +211,7 @@ fn hubs_and_labels_follow_a_moved_file() {
         json!({"action": "rename", "path": "~/Pictures/trip", "name": "Lisbon"}),
     );
     assert_eq!(
-        core.file_preview("~/Pictures/Lisbon/plan.txt").unwrap()["untrusted"],
+        preview(&mut core, "~/Pictures/Lisbon/plan.txt")["untrusted"],
         true
     );
     core.files_undo(r2["undo"].as_u64().unwrap()).unwrap();
@@ -212,18 +226,15 @@ fn a_text_is_written_unless_someone_wrote_meanwhile() {
     let d = dir.path();
     let mut core = open(d);
     put(d, "Documents/list.txt", "milk");
-    let read = core.file_preview("~/Documents/list.txt").unwrap();
+    let read = preview(&mut core, "~/Documents/list.txt");
     let write = |text: &str, at: &Value| json!({"action": "write", "path": "~/Documents/list.txt", "text": text, "modified_ms": at});
     let r = change(&mut core, write("milk, eggs", &read["modified_ms"]));
     assert_eq!(
-        core.file_preview("~/Documents/list.txt").unwrap()["text"],
+        preview(&mut core, "~/Documents/list.txt")["text"],
         "milk, eggs"
     );
     core.files_undo(r["undo"].as_u64().unwrap()).unwrap();
-    assert_eq!(
-        core.file_preview("~/Documents/list.txt").unwrap()["text"],
-        "milk"
-    );
+    assert_eq!(preview(&mut core, "~/Documents/list.txt")["text"], "milk");
     let old = write("lost", &json!(12));
     assert!(
         core.files_change(serde_json::from_value(old).unwrap())
@@ -247,10 +258,10 @@ fn a_document_is_read_found_and_never_overwritten() {
     )
     .unwrap();
     put(dir.path(), "Documents/broken.pdf", "not a pdf");
-    let p = core.file_preview("~/Documents/invoice.pdf").unwrap();
+    let p = preview(&mut core, "~/Documents/invoice.pdf");
     assert!(p["text"].as_str().unwrap().contains("Alma Studio, Lisbon"));
     assert_eq!(p["extracted"], true);
-    let broken = core.file_preview("~/Documents/broken.pdf").unwrap();
+    let broken = preview(&mut core, "~/Documents/broken.pdf");
     assert_eq!(
         (&broken["text"], broken["note"].is_string()),
         (&Value::Null, true)
@@ -264,4 +275,43 @@ fn a_document_is_read_found_and_never_overwritten() {
     core.scan_files_now().unwrap();
     let found = core.os_search("workshop", vec![], None, None).unwrap();
     assert!(found.to_string().contains("invoice.pdf"), "{found}");
+}
+
+#[test]
+fn the_mark_stays_with_the_file_whatever_happens() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let mut core = open(d);
+    put(d, "Downloads/a.txt", "from the Web");
+    change(
+        &mut core,
+        json!({"action": "move", "paths": ["~/Downloads/a.txt"], "to": "~/Pictures"}),
+    );
+    // A move that fails: the file is still there, still marked.
+    put(d, "Documents/full/b.txt", "b");
+    let home = core.user_home().unwrap();
+    let (from, to) = (parse("~/Pictures/a.txt"), parse("~/Documents/full"));
+    assert!(core.relocate(&home, &from.unwrap(), &to.unwrap()).is_err());
+    assert_eq!(preview(&mut core, "~/Pictures/a.txt")["untrusted"], true);
+    assert_eq!(
+        preview(&mut core, "~/Documents/full/b.txt")["untrusted"],
+        Value::Null
+    );
+    // A rule about a folder inside the one that moves.
+    put(d, "Documents/work/inbox/mail.txt", "from someone");
+    put(d, "Documents/work/mine.txt", "mine");
+    core.labels.set_user(vec![crate::labels::LabelRule {
+        scope: "fs:~/Documents/work/inbox".into(),
+        add: vec![crate::labels::Label::Untrusted],
+        remove: vec![],
+    }]);
+    change(
+        &mut core,
+        json!({"action": "rename", "path": "~/Documents/work", "name": "job"}),
+    );
+    let mail = preview(&mut core, "~/Documents/job/inbox/mail.txt");
+    assert_eq!(mail["untrusted"], true);
+    assert!(mail["item"].as_str().unwrap().starts_with('x'));
+    let mine = preview(&mut core, "~/Documents/job/mine.txt");
+    assert_eq!(mine["untrusted"], Value::Null);
 }

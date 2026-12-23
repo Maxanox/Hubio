@@ -444,6 +444,39 @@ pub enum Step {
     /// `hubio-stored`, hors verrou ([`crate::store::StoreTicket::run`]), puis
     /// conclure avec [`Core::finish_store`].
     RunStore(crate::store::StoreTicket),
+    /// Work on the disk that may be long (a large file, a copy): do it
+    /// without the lock, then conclude with what it gives back.
+    Work(Work),
+}
+
+/// See [`Step::Work`].
+pub struct Work(Box<dyn FnOnce() -> Conclusion + Send>);
+
+impl Work {
+    pub(crate) fn new(run: impl FnOnce() -> Conclusion + Send + 'static) -> Self {
+        Self(Box::new(run))
+    }
+
+    pub fn run(self) -> Conclusion {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for Work {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Work")
+    }
+}
+
+/// What is left to do with the lock once the work is done.
+pub type Conclusion = Box<dyn FnOnce(&mut Core) -> Response + Send>;
+
+/// [`Step::Work`] with nothing to conclude: only an answer.
+pub(crate) fn work(run: impl FnOnce() -> anyhow::Result<Value> + Send + 'static) -> Step {
+    Step::Work(Work::new(move || {
+        let answer = run().map_or_else(Response::err, Response::ok);
+        Box::new(move |_| answer)
+    }))
 }
 
 pub struct Core {
@@ -554,6 +587,17 @@ struct Resolved {
     decision: Resolution,
     state: RequestState,
 }
+
+/// A routine makes Hubio work by itself: the user reads each one before it
+/// is kept, or changed.
+fn writes_routine(pending: &PendingRequest) -> bool {
+    pending
+        .capabilities
+        .iter()
+        .chain([&pending.capability])
+        .any(|c| c.kind() == "agenda" && c.scope() == "routine")
+}
+const ROUTINE_EACH_TIME: &str = "a routine is approved each time: choose “once” or “for this task”";
 
 fn is_attach(capability: &Capability) -> bool {
     capability.kind() == "hub" && capability.action() == "attach"
@@ -868,6 +912,7 @@ impl Core {
                 let outcome = ticket.run();
                 self.finish_store(ticket, outcome)
             }
+            Step::Work(work) => work.run()(self),
         }
     }
 
@@ -2165,10 +2210,10 @@ impl Core {
             }
             Request::AgendaUndo { version } => Response::ok(self.agenda_undo("user", version)?),
             Request::Files { dir, hidden } => Response::ok(self.files_list(&dir, hidden)?),
-            Request::FilePreview { path } => Response::ok(self.file_preview(&path)?),
-            Request::FileData { path } => Response::ok(self.file_data(&path)?),
+            Request::FilePreview { path } => return self.file_preview(&path),
+            Request::FileData { path } => return self.file_data(&path),
             Request::FilesTrashed => Response::ok(self.files_trashed()?),
-            Request::FilesChange { change } => Response::ok(self.files_change(change)?),
+            Request::FilesChange { change } => return self.files_change(change),
             Request::FilesUndo { id } => Response::ok(self.files_undo(id)?),
             Request::AgendaRun { id } => Response::ok(self.agenda_run(&id)?),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
@@ -2744,6 +2789,7 @@ impl Core {
                     .any(|c| is_attach(c) || c.kind() == "memory"),
                 "this approval is given each time"
             );
+            anyhow::ensure!(!writes_routine(&pending), ROUTINE_EACH_TIME);
             anyhow::ensure!(
                 pending.capability.to_string() != CLOUD_PRIVATE,
                 "sending a private task to the cloud is approved for that task only"
@@ -2794,6 +2840,7 @@ impl Core {
                     .any(is_attach),
                 "attaching to a hub is approved once"
             );
+            anyhow::ensure!(!writes_routine(&pending), ROUTINE_EACH_TIME);
             anyhow::ensure!(
                 pending.capability.to_string() != CLOUD_PRIVATE,
                 "sending a private task to the cloud is approved for that task only"
