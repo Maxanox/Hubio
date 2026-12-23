@@ -145,6 +145,8 @@ jobs:
         run: |
           mkdir -p output/qcow2
           truncate -s 12G output/disk.raw
+          ssh-keygen -q -t ed25519 -N "" -f ci-ssh
+          cp ci-ssh.pub output/authorized_keys
           sudo podman run --rm --privileged --pid=host \
             --security-opt label=type:unconfined_t \
             -v /dev:/dev -v /var/lib/containers:/var/lib/containers \
@@ -152,6 +154,7 @@ jobs:
             localhost/hubio:ci \
             bootc install to-disk --via-loopback --generic-image --filesystem xfs \
               --target-imgref "$REGISTRY_IMAGE:dev" \
+              --root-ssh-authorized-keys /output/authorized_keys \
               --karg audit=0 --karg systemd.journald.forward_to_console=1 \
               /output/disk.raw
           sudo chown -R "$USER" output
@@ -161,6 +164,13 @@ jobs:
 
       - name: Démarrer dans QEMU
         run: os/ci-boot.sh output/qcow2/disk.qcow2 boot 900
+
+      # From this build to the published :dev, and back. Not on main: a broken
+      # :dev must not keep its own fix from being published.
+      - name: Update and roll back in QEMU
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 30
+        run: os/ci-update.sh output/qcow2/disk.qcow2 boot ci-ssh
 
       - name: Garder la console et la capture
         if: always()
