@@ -243,6 +243,12 @@ fn handle_connection(
                         guard = lock(core);
                         guard.finish_store(ticket, outcome)
                     }
+                    Step::RunUpdate(ticket) => {
+                        drop(guard);
+                        let response = ticket.run();
+                        guard = lock(core);
+                        response
+                    }
                     Step::Wait { wait, deadline } => loop {
                         let (ready, response) = guard.poll_wait(&wait);
                         let now = Instant::now();

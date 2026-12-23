@@ -278,6 +278,7 @@ their reasons, in [the decision log](docs/decisions.md) (in French).
 | [`crates/hubio-tools`](crates/hubio-tools) | The tools agents and apps can call: files, docs, spreadsheets, hubs, search |
 | [`crates/hubio-agent`](crates/hubio-agent) | The agent loop, and the process that runs each agent |
 | [`crates/hubio-models`](crates/hubio-models) | `hubio-modeld` and the model providers |
+| [`crates/hubio-updater`](crates/hubio-updater) | `hubio-updaterd`: system updates, the only service that runs bootc |
 | [`crates/hubio-web`](crates/hubio-web) | `hubio-webd`: Web search and reading for agents, without an API key |
 | [`crates/hubio-agent-sandbox`](crates/hubio-agent-sandbox) | The isolated shell |
 | [`crates/hubio-wasm`](crates/hubio-wasm), [`wit/`](wit) | WebAssembly tools and their interfaces |

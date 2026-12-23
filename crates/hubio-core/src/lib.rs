@@ -57,6 +57,7 @@ pub mod settings;
 pub mod store;
 pub mod threads;
 pub mod timeline;
+pub mod updates;
 pub mod user_widgets;
 pub mod web_pages;
 pub mod widget;

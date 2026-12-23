@@ -693,6 +693,35 @@ export interface PulsePrefs {
   muted: string[];
   messages: boolean;
 }
+/** A version of the system (an image). */
+export interface SystemVersion {
+  digest: string;
+  version: string | null;
+  timestamp: string | null;
+}
+export type AutomaticUpdates = "off" | "check" | "download";
+export type UpdateAction =
+  | { action: "get" | "check" | "download" | "rollback" | "restart" }
+  | { action: "set_automatic"; automatic: AutomaticUpdates };
+/** `configured: false` (the demo): this Hubio doesn't update itself, nothing else is there. */
+export type Updates =
+  | { configured: false }
+  | {
+      configured: true;
+      supported: boolean;
+      /** The image followed. */
+      follows: string | null;
+      booted: SystemVersion | null;
+      /** Downloaded, runs at the next restart. */
+      ready: SystemVersion | null;
+      available: SystemVersion | null;
+      previous: SystemVersion | null;
+      going_back: boolean;
+      automatic: AutomaticUpdates;
+      checked_ms: number | null;
+      busy: "checking" | "downloading" | "going_back" | null;
+      error: string | null;
+    };
 /** Settings › Web pages (docs/web.md). */
 export interface WebPagePrefs {
   /** An open page not used for this long is archived; 0 = never. */
@@ -1120,4 +1149,6 @@ export const core = {
     call<{ item: OsItem; links: OsLink[] }>("os_related", { ref, ...opts }),
   testCloud: () =>
     call<{ model: string; text: string; tokens: number }>("test_cloud"),
+  /** Settings › Updates: the state, or one of a closed list of actions (crates/hubio-updater). */
+  updates: (action: UpdateAction) => call<Updates>("updates", action),
 };

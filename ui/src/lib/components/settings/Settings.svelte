@@ -28,6 +28,8 @@
 	import ShortcutSettings from './ShortcutSettings.svelte';
 	import PulseSettings from './PulseSettings.svelte';
 	import WebPageSettings from './WebPageSettings.svelte';
+	import UpdateSettings from './UpdateSettings.svelte';
+	import RefreshIcon from '@lucide/svelte/icons/refresh-cw';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import ActivityIcon from '@lucide/svelte/icons/activity';
 	import { shortcutKey } from '#lib/shortcuts.svelte.js';
@@ -60,6 +62,7 @@
 		['interface', 'Interface', SparklesIcon],
 		['pulse', 'Pulse', ActivityIcon],
 		['shortcuts', 'Shortcuts', KeyboardIcon],
+		['updates', 'Updates', RefreshIcon],
 		['about', 'About', InfoIcon]
 	] as const;
 	type Section = (typeof SECTIONS)[number][0];
@@ -1047,6 +1050,15 @@
 						</p>
 					</header>
 					<WebPageSettings />
+				{:else if section === 'updates'}
+					<header>
+						<h1 class="hb-title">Updates</h1>
+						<p class="hb-text">
+							Hubio downloads a new version next to the one that runs, and switches to it when you
+							restart. The version before stays, in case you want it back.
+						</p>
+					</header>
+					<UpdateSettings />
 				{:else if section === 'pulse'}
 					<header>
 						<h1 class="hb-title">Pulse</h1>

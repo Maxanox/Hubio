@@ -822,6 +822,12 @@ avant le prototype ».
     carte montre le message exact. Le cœur ramène la réponse quand la demande
     et ses threads sont finis, avec leurs étiquettes. Pas de boucle : un
     travail né d'un message n'en envoie pas. Voir [hubs.md](hubs.md).
+67. **Les mises à jour passent par un petit service root à part.** Le cœur
+    n'a ni réseau ni privilèges : `hubio-updaterd` seul lance bootc, pour le
+    cœur seulement, avec une liste fermée d'actions. Par défaut Hubio regarde
+    une fois par jour et le dit, sans télécharger ; il ne redémarre jamais
+    seul. Revenir en arrière coupe le téléchargement automatique. Voir
+    [mises-a-jour.md](mises-a-jour.md).
 
 ## Choix faits en posant le squelette
 

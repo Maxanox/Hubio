@@ -1,0 +1,28 @@
+[Unit]
+Description=Hubio : system updates (bootc)
+Before=hubiod.service
+# systemd-run goes through the system bus.
+After=dbus.service
+
+[Service]
+# Root: only root may run bootc and restart the machine. It serves the hubiod
+# account only (SO_PEERCRED) and takes a closed list of actions. bootc itself
+# runs in a transient unit (hubio-bootc.service), which has the network and
+# may write the system; this service has neither.
+ExecStart=/usr/bin/hubio-updaterd --socket /run/hubio-updaterd/updaterd.sock --state /var/lib/hubio-updaterd --allow-user hubiod
+RuntimeDirectory=hubio-updaterd
+RuntimeDirectoryMode=0750
+StateDirectory=hubio-updaterd
+StateDirectoryMode=0700
+Group=hubio-updater
+UMask=0007
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
