@@ -25,6 +25,14 @@ pub const UPDATE_TOOL: &str = "hub_update";
 pub const ADD_TOOL: &str = "hub_add";
 pub const REMOVE_TOOL: &str = "hub_remove";
 pub const ATTACH_TOOL: &str = "hub_attach_task";
+/// Hubio writes to its own conversation in another hub.
+pub const MESSAGE_TOOL: &str = "hub_message";
+
+/// Longest message to another hub.
+pub const MAX_MESSAGE_CHARS: usize = 4000;
+/// Stands for Hubio Omniscient (outside any hub) in the scope of
+/// `hub:<from>><to>:message`: `@` can't be in a hub identifier.
+pub const OUTSIDE_HUBS: &str = "@omniscient";
 
 /// Les noms de tous les outils des hubs.
 pub const TOOLS: &[&str] = &[
@@ -35,6 +43,7 @@ pub const TOOLS: &[&str] = &[
     ADD_TOOL,
     REMOVE_TOOL,
     ATTACH_TOOL,
+    MESSAGE_TOOL,
 ];
 
 /// Un identifiant de hub valide : minuscules, chiffres et tirets, comme
@@ -174,6 +183,40 @@ impl AttachArgs {
     }
 }
 
+/// The arguments of `hub_message`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MessageArgs {
+    /// The other hub's identifier, as os_search or hub_list gives it (e.g. "trip-to-lisbon").
+    pub hub: String,
+    /// What you ask or tell there, in the user's language. The user reads these exact words before they are sent. That conversation knows nothing of this one: say everything it needs (names, dates, what you expect back).
+    pub message: String,
+}
+
+impl MessageArgs {
+    pub fn parse(args: &Value) -> Result<Self, ToolError> {
+        let mut a: MessageArgs = parse(args)?;
+        check_id(&a.hub)?;
+        a.message = a.message.trim().to_owned();
+        if a.message.is_empty() {
+            return Err(ToolError::Invalid("the message is empty".into()));
+        }
+        if a.message.chars().count() > MAX_MESSAGE_CHARS {
+            return Err(ToolError::Invalid(format!(
+                "the message is too long ({MAX_MESSAGE_CHARS} characters at most)"
+            )));
+        }
+        Ok(a)
+    }
+}
+
+/// The right to write from one conversation to another:
+/// `hub:<from>><to>:message`. Both ends are in the scope, so that "Always"
+/// covers this pair and this direction only.
+pub fn message_capability(from: Option<&str>, to: &str) -> Result<Capability, ToolError> {
+    cap(&format!("{}>{to}", from.unwrap_or(OUTSIDE_HUBS)), "message")
+}
+
 fn cap(scope: &str, action: &str) -> Result<Capability, ToolError> {
     Capability::new("hub", scope, action).map_err(|e| ToolError::Invalid(e.to_string()))
 }
@@ -295,6 +338,18 @@ hub_tool!(
     |a| a.hub
 );
 
+// The core replaces this right with the one of the pair of hubs
+// ([`message_capability`]): it alone knows where the task was asked.
+hub_tool!(
+    HubMessage,
+    MESSAGE_TOOL,
+    "message",
+    ToolEffect::Write,
+    MessageArgs,
+    "Sends a message to your own conversation in another hub, to ask it something or have something done there, with that hub's content and approvals. The user sees the exact message and approves it (once, or always from here to there). The answer comes back to you here by itself, later: end your reply after sending. One message per hub in a reply.",
+    |a| a.hub
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,6 +383,17 @@ mod tests {
         assert_eq!(
             caps(&HubAttachTask, json!({"hub": "lisbonne", "task": 3})),
             ["hub:lisbonne:attach"]
+        );
+        assert_eq!(
+            message_capability(Some("maths"), "lisbonne")
+                .unwrap()
+                .to_string(),
+            "hub:maths>lisbonne:message"
+        );
+        assert!(
+            HubMessage
+                .required(&json!({"hub": "a", "message": "  "}))
+                .is_err()
         );
         // Identifiants réservés ou mal formés, kind inconnu.
         for bad in ["new", "*", "../x", "Lisbonne", "-a", ""] {

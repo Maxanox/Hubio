@@ -118,6 +118,7 @@ Toutes ouvertes à l'interface par le pont `hubio://core/` :
 | `hub_update` (nom, description, archive, blocs) | `hub:<id>:update` | demander |
 | `hub_add`, `hub_remove` | `hub:<id>:update` | demander |
 | `hub_attach_task` | `hub:<id>:attach` | demander, **à chaque fois** |
+| `hub_message` | `hub:<de>><vers>:message` (`@omniscient` hors des hubs) | demander (case `base.hub_messages`) |
 
 Hubio (`org.hubio.assistant`) les déclare tous. Rattacher une tâche lui
 donne les accords du hub : aucun accord « pour la tâche » ou « dans ce
@@ -274,6 +275,41 @@ le hub d'où vient la demande en cours s'il y en a un. C'est le cœur qui décid
 
 Seul un agent qui converse (un orchestrateur) reçoit ce rappel, et
 seulement pour une demande de l'utilisateur, pas pour un thread.
+
+### Les messages entre hubs
+
+Décision 66 (`crates/hubio-core/src/hub_messages.rs`). Depuis sa
+conversation dans un hub, Hubio peut s'écrire dans un autre : demander ce
+qu'il y sait, ou y faire faire quelque chose avec le contenu et les accords
+de ce hub-là.
+
+1. **L'accord.** La carte montre le message exact et le hub visé : « Send
+   once », « Always from Maths to Lisbon trip », « Don't send ». Le cœur
+   calcule lui-même la capability, d'après la conversation de la tâche. Un
+   « Always » est une exception de Settings › Safety, pour cette paire et ce
+   sens. Une carte posée par une étiquette n'offre pas « Always ». Une tâche
+   non fiable suit la case `untrusted.destructive`.
+2. **L'envoi.** Le message devient une demande à Hubio dans l'autre
+   conversation (`Task.message`), avec les étiquettes de la tâche qui l'a
+   écrit. Le modèle et l'interface disent qu'il vient de Hubio, pas de
+   l'utilisateur. Ce qu'il y fait passe par les accords habituels.
+3. **La réponse.** Quand cette demande, ses threads et leurs réveils sont
+   finis, le cœur garde la réponse (événement `message_answered`) et réveille
+   Hubio dans la première conversation, avec les étiquettes de ce dont elle
+   vient. Si l'utilisateur arrête la demande, rien ne revient ; si elle
+   échoue, ou si un thread y reste en pause, Hubio le dit ; la réponse d'un
+   travail repris arrive ensuite. Une étiquette levée par l'utilisateur ne
+   l'était que pour la tâche : ce qui en sort la reprend.
+
+Garde-fous : un seul message par hub et par réponse ; un travail né d'un
+message n'en envoie pas ; la réponse compte comme un réveil, dont la chaîne
+est bornée ; pas d'envoi vers un hub archivé, ni depuis un plan. Effacer la
+conversation d'origine fait que la réponse n'y revient pas.
+
+À l'écran : « Sent to Lisbon trip » sous la réponse qui a écrit, puis
+« 2 messages with Lisbon trip » au-dessus de celle qui rapporte ; un clic
+déplie les deux messages et mène à l'autre conversation, où la demande porte
+« From Hubio in Maths ».
 
 ## Les apps et les hubs (étape 3)
 

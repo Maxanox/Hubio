@@ -228,8 +228,9 @@ pub enum Action {
     HomeUndo { label: &'static str },
     /// Ouvrir un thread (le modal de Hubio sur son chat).
     OpenThread { task: TaskId, label: &'static str },
-    /// Ouvrir la conversation avec Hubio.
-    OpenChat { label: &'static str },
+    /// Open the conversation with Hubio where this request is (each hub has
+    /// its own, decision 47).
+    OpenChat { task: TaskId, label: &'static str },
     /// Ouvrir une app.
     OpenApp {
         app: ComponentId,
@@ -590,7 +591,32 @@ impl Core {
         if self.is_hubio_request(id) {
             // Un réveil où Hubio se tait, ou qui dit qu'un thread a fini
             // (Pulse l'a déjà dit), ne fait pas de bruit.
-            if task.silent || task.wake.is_some() {
+            // A message from another hub: said when its answer is back there.
+            if task.silent || task.message.is_some() {
+                return;
+            }
+            if let Some(wake) = &task.wake {
+                let hub = wake
+                    .threads
+                    .first()
+                    .and_then(|m| self.tasks.get(m))
+                    .filter(|m| m.message.is_some())
+                    .and_then(|m| m.conversation.clone());
+                if let Some(hub) = hub.filter(|_| !failed) {
+                    let name = self.hub_name(&hub);
+                    let e = self.pulse_push(
+                        "hubio".into(),
+                        PulseClass::Message,
+                        "hubio_answered",
+                        Source::Hubio,
+                        ("hubio", "accent"),
+                        vec![t("Hubio has an answer from "), d(&name, 48)],
+                    );
+                    e.open = Some(Action::OpenChat {
+                        task: id,
+                        label: "Open",
+                    });
+                }
                 return;
             }
             if failed {
@@ -602,7 +628,10 @@ impl Core {
                     ("hubio", "danger"),
                     vec![t("Hubio couldn't finish your request")],
                 );
-                e.open = Some(Action::OpenChat { label: "Open" });
+                e.open = Some(Action::OpenChat {
+                    task: id,
+                    label: "Open",
+                });
                 return;
             }
             let changes: Vec<String> = self
@@ -627,7 +656,10 @@ impl Core {
                 ("hubio", "accent"),
                 parts,
             );
-            e.open = Some(Action::OpenChat { label: "Open" });
+            e.open = Some(Action::OpenChat {
+                task: id,
+                label: "Open",
+            });
             if !changes.is_empty() {
                 e.actions.push(Action::UndoTask {
                     task: id,
@@ -1058,11 +1090,20 @@ impl Core {
                 .map(|m| m.name.clone())
                 .unwrap_or_else(|| pending.component.to_string());
             let mut parts = vec![d(&who, 30), t(" · ")];
-            let (what, whole) = proposal(pending);
+            let (mut what, whole) = proposal(pending);
+            // A message goes to a hub the user knows by its name.
+            if pending.tool.as_deref() == Some(hubio_tools::hub::MESSAGE_TOOL)
+                && let Some(hub) = pending.arguments.as_ref().and_then(|a| a["hub"].as_str())
+            {
+                what = vec![t("Send a message to "), d(&self.hub_name(hub), 40), t("?")];
+            }
             parts.extend(what);
             let hubio = self.is_hubio_request(pending.task);
             let details = if hubio {
-                Action::OpenChat { label: "Details" }
+                Action::OpenChat {
+                    task: pending.task,
+                    label: "Details",
+                }
             } else {
                 Action::OpenThread {
                     task: root,
@@ -1114,7 +1155,10 @@ impl Core {
                     vec![self.thread_title(root), t(" has a question")]
                 };
                 let open = if self.is_hubio_request(task.id) {
-                    Action::OpenChat { label: "Answer" }
+                    Action::OpenChat {
+                        task: task.id,
+                        label: "Answer",
+                    }
                 } else {
                     Action::OpenThread {
                         task: root,
@@ -1378,6 +1422,9 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
             vec![t("Create the agent "), d(s("name"), 40), t("?")]
         }
         Some("task_delegate") => vec![t("Start a thread?")],
+        // The card (Details) shows the exact message; the caller, which
+        // knows the hubs, puts the name of the one it goes to.
+        Some("hub_message") => vec![t("Send a message to another hub?")],
         Some("shell_exec") => vec![t("Run a command?")],
         Some("web_read" | "web_search") => vec![t("Go on the Web?")],
         _ => match p.capability.to_string().as_str() {

@@ -29,6 +29,7 @@ sont dans le code : une case ajoutée plus tard prend la valeur du profil.
 | `base.delegate` | lancer un thread | ask | allow | allow |
 | `base.apps` | créer une app (sans droits avant approbation) | ask | allow | allow |
 | `base.hubs` | créer, changer, remplir un hub, y rattacher un thread | ask | ask | allow |
+| `base.hub_messages` | Hubio écrit d'un hub à sa conversation dans un autre (`hub_message`), et la réponse revient | ask | ask | allow |
 | `base.agents` | créer, changer, supprimer un agent ; installer un composant | ask | ask | allow |
 | `base.network` | envoyer au réseau | deny | ask | allow |
 | `untrusted.write` | écrire après un contenu non fiable (règle 2) | ask | ask | allow (rouge) |

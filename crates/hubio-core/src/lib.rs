@@ -39,6 +39,7 @@ pub mod core;
 pub mod docs_migration;
 mod files;
 pub mod home;
+pub mod hub_messages;
 pub mod hubs;
 pub mod identity;
 pub mod index;

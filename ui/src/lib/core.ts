@@ -90,6 +90,10 @@ export interface Task {
   /** Une tâche que le système lance de lui-même (`home` : Hubio arrange le
    *  Home) : pas un thread ni une réponse de la conversation. */
   purpose?: string;
+  /** A message Hubio sent from its conversation in another hub (hub_message):
+   *  approved by the user, not typed by them. `from_hub`: absent for Hubio
+   *  Omniscient. `answer`: what went back there, once it did. */
+  message?: { from_task: number; from_hub?: string; answer?: string };
   /** Côté interface seulement (#lib/threads.js) : le dernier tour d'un thread replié, celui qui attend. */
   turn?: number;
   /** Interface only (#lib/threads.js): the newest event of all its turns. */
@@ -633,7 +637,7 @@ export type PulseAction =
   | { do: "undo_task"; task: number; label: string }
   | { do: "home_undo"; label: string }
   | { do: "open_thread"; task: number; label: string }
-  | { do: "open_chat"; label: string }
+  | { do: "open_chat"; task: number; label: string }
   | { do: "open_app"; app: string; label: string }
   | { do: "resolve"; request: number; decision: "once" | "deny"; label: string }
   | { do: "control"; app: string; control: string; label: string }
