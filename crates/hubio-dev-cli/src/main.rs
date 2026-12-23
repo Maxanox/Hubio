@@ -26,6 +26,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ("image --no-servo", "Build the image without Servo (faster)"),
     ("vm", "Boot the image in QEMU"),
     ("demo headless", "Run the demo in text mode"),
+    ("update", "Get the latest version, then run the demo"),
     ("bench models/*.gguf --trials 5", "Benchmark local models"),
 ];
 
@@ -55,6 +56,8 @@ enum Cmd {
     Ssh(Ssh),
     /// Run the demo on this machine: core, agents and shell (scripts/demo.sh)
     Demo(Demo),
+    /// Update this checkout to the latest main, then run the demo
+    Update(Update),
     /// Benchmark GGUF models and append to the report (scripts/bench.sh)
     Bench(Bench),
     /// Build the WASM components in components/*/source (scripts/build-components.sh)
@@ -149,6 +152,20 @@ enum DemoMode {
     Compositor,
     /// Text-only shell
     Headless,
+}
+
+#[derive(Args)]
+struct Update {
+    /// Only update the code, don't run the demo
+    #[arg(long)]
+    no_demo: bool,
+    /// Arguments passed to `demo` (e.g. compositor --model gemini)
+    #[arg(
+        value_name = "DEMO_ARGS",
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
+    demo: Vec<OsString>,
 }
 
 #[derive(Args)]
@@ -282,6 +299,7 @@ fn run_cli(cli: Cli) -> Result<()> {
             }
             replace_process(&root, c)
         }
+        Cmd::Update(a) => update(&root, a),
         Cmd::Bench(a) => {
             let mut c = script(&root, "scripts/bench.sh");
             for m in &a.models {
@@ -348,6 +366,88 @@ fn run_cli(cli: Cli) -> Result<()> {
         }
         Cmd::Completions { .. } => unreachable!(),
     }
+}
+
+/// Runs git in the repository and returns its trimmed output.
+fn git(root: &Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .context("cannot run git")?;
+    if !out.status.success() {
+        bail!("git {} failed", args.join(" "));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// True if a demo holds the lock of the default demo folder (scripts/demo.sh).
+fn demo_running() -> bool {
+    let dir = match (
+        std::env::var_os("HUBIO_DEMO_DIR"),
+        std::env::var_os("XDG_STATE_HOME"),
+        std::env::var_os("HOME"),
+    ) {
+        (Some(d), _, _) => PathBuf::from(d),
+        (_, Some(d), _) => Path::new(&d).join("hubio-demo"),
+        (_, _, Some(h)) => Path::new(&h).join(".local/state/hubio-demo"),
+        _ => return false,
+    };
+    let lock = dir.join("demo.lock");
+    // Without `flock`, demo.sh takes no lock either.
+    lock.exists()
+        && Command::new("flock")
+            .args(["--nonblock", "--conflict-exit-code", "75"])
+            .arg(lock)
+            .arg("true")
+            .status()
+            .is_ok_and(|s| s.code() == Some(75))
+}
+
+/// Fast-forwards main to origin/main (never merges, never touches local
+/// commits), says what is new, then runs the demo from the new code.
+fn update(root: &Path, a: Update) -> Result<()> {
+    if demo_running() {
+        bail!("the demo is running: close it first, then update");
+    }
+    let branch = git(root, &["branch", "--show-current"])?;
+    if branch != "main" {
+        let on = if branch.is_empty() {
+            "no branch".into()
+        } else {
+            format!("branch {branch}")
+        };
+        bail!("this checkout is on {on}, not main: run `git switch main` first");
+    }
+    git(root, &["fetch", "--quiet", "origin", "main"])?;
+    let before = git(root, &["rev-parse", "HEAD"])?;
+    git(root, &["merge", "--quiet", "--ff-only", "FETCH_HEAD"]).context(
+        "not updated: this checkout has local changes or commits that main doesn't have (see `git status`)",
+    )?;
+    let news = git(root, &["log", "--format=%s", &format!("{before}..HEAD")])?;
+    let news: Vec<&str> = news.lines().collect();
+    if news.is_empty() {
+        println!("Hubio is already up to date.");
+    } else {
+        println!("Hubio updated, {} change(s):", news.len());
+        for subject in news.iter().take(15) {
+            println!("  · {subject}");
+        }
+        if news.len() > 15 {
+            println!("  … and {} more", news.len() - 15);
+        }
+    }
+    if a.no_demo {
+        return Ok(());
+    }
+    // Through cargo, not this process: the CLI itself may have changed.
+    let mut c = Command::new("cargo");
+    c.args(["run", "-q", "-p", BIN, "--manifest-path"])
+        .arg(root.join("Cargo.toml"))
+        .args(["--", "demo"])
+        .args(a.demo);
+    replace_process(root, c)
 }
 
 /// Le dépôt : HUBIO_ROOT, sinon le premier dossier parent du dossier courant
