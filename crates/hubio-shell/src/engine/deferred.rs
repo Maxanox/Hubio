@@ -7,7 +7,8 @@
 //! gives the answer back to the page when it comes.
 //!
 //! Ordinary calls keep their order (one worker, one queue); the slow ones
-//! ([`Lane::Alone`]) each get a thread and a connection of their own.
+//! ([`Lane::Alone`]) each get a thread and a connection of their own, and
+//! the user's files (pictures) have their own queue.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -29,6 +30,7 @@ struct Job {
 
 pub struct Deferred {
     queue: Sender<Job>,
+    files: Sender<Job>,
     answers: Sender<(u64, BridgeResponse)>,
     ready: Receiver<(u64, BridgeResponse)>,
     loads: RefCell<HashMap<u64, WebResourceLoad>>,
@@ -40,21 +42,25 @@ impl Deferred {
     /// `wake` makes the engine's thread call [`Self::deliver`] soon.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
         let wake: Wake = Arc::new(wake);
-        let (queue, jobs) = channel::<Job>();
         let (answers, ready) = channel();
-        {
+        let worker = |name: &str| {
+            let (queue, jobs) = channel::<Job>();
             let (answers, wake) = (answers.clone(), Arc::clone(&wake));
             std::thread::Builder::new()
-                .name("hubio-core-calls".into())
+                .name(name.into())
                 .spawn(move || {
                     for job in jobs {
                         run(job, &answers, &wake);
                     }
                 })
                 .expect("a thread for the calls to the core");
-        }
+            queue
+        };
+        let queue = worker("hubio-core-calls");
+        let files = worker("hubio-files");
         Self {
             queue,
+            files,
             answers,
             ready,
             loads: RefCell::default(),
@@ -72,6 +78,9 @@ impl Deferred {
         match lane {
             Lane::Queue => {
                 let _ = self.queue.send(job);
+            }
+            Lane::Files => {
+                let _ = self.files.send(job);
             }
             Lane::Alone => {
                 let (answers, wake) = (self.answers.clone(), Arc::clone(&self.wake));

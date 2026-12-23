@@ -342,15 +342,13 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				member: { kind: 'doc', target: path }
 			});
 		} else {
-			// Un fichier hors de tout hub : Hubio sait le lire.
+			// A file outside any hub opens in Files, where Hubio is one click away.
 			inner.push({
-				// Un nom qui n'est pas de l'utilisateur n'entre pas dans sa
-				// demande : Hubio reçoit la référence.
-				key: 'ask-file:' + (c.labels.untrusted ? `<Item id="${c.id}"/>` : path),
+				key: 'file:' + path,
 				kind: 'file',
 				title: c.title,
 				sub: path.slice(0, path.lastIndexOf('/')) + excerpt,
-				what: 'Ask Hubio',
+				what: 'Open',
 				member: { kind: 'file', target: path }
 			});
 		}

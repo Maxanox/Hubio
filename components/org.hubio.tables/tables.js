@@ -55,6 +55,8 @@ const BACKGROUNDS = [
 const address = new URLSearchParams(location.search);
 const HUB = address.get("hub");
 const READ_ONLY = HUB ? address.get("open") : null;
+/** Opened alone on one of its files (the Files page, a search). */
+const ASKED = HUB ? null : address.get("item");
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -250,7 +252,8 @@ async function refresh() {
   }
   const first = state.first;
   state.first = false;
-  if (first && READ_ONLY && tables.has(READ_ONLY)) await open(READ_ONLY);
+  if (first && ASKED && tables.has(ASKED)) await open(ASKED);
+  else if (first && READ_ONLY && tables.has(READ_ONLY)) await open(READ_ONLY);
   else if (first && READ_ONLY) {
     ui.empty.querySelector("h2").textContent = "This table is gone";
   } else if (first) {

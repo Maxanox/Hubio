@@ -1,0 +1,125 @@
+<script lang="ts">
+	// What is in a file: the picture, the text, the document. In the side
+	// panel (small) or whole (the viewer).
+	import { core, type FileEntry, type FilePreview } from '#lib';
+	import { fileUrl, kindOf } from '#lib/files.js';
+	import Reply from '../Reply.svelte';
+	import FileIcon from './FileIcon.svelte';
+	import PdfView from './PdfView.svelte';
+
+	let { entry, whole = false, onread }: { entry: FileEntry; whole?: boolean; onread?: (p: FilePreview) => void } = $props();
+
+	const kind = $derived(kindOf(entry));
+	let preview = $state<FilePreview | null>(null);
+	let error = $state('');
+	/** The picture that can't be drawn. */
+	let broken = $state(false);
+
+	$effect(() => {
+		const { path, modified_ms } = entry;
+		void modified_ms;
+		broken = false;
+		error = '';
+		if (preview?.path !== path) preview = null;
+		if (entry.dir || kind === 'image' || kind === 'pdf') return;
+		core.filePreview(path).then(
+			(p) => {
+				if (entry.path !== path) return;
+				preview = p;
+				onread?.(p);
+			},
+			(e) => (error = (e as Error).message)
+		);
+	});
+	const text = $derived(preview?.text ?? null);
+	// The panel shows the beginning; a very long text is heavy to lay out.
+	const shown = $derived(text === null ? '' : whole ? text : text.slice(0, 4000));
+</script>
+
+<div class={['body', whole && 'whole']}>
+	{#if kind === 'image' && !broken}
+		<img src={whole ? fileUrl(entry) : fileUrl(entry, 560)} alt={entry.name} onerror={() => (broken = true)} />
+	{:else if kind === 'pdf'}
+		<PdfView {entry} {whole} />
+	{:else if error}
+		<p class="hb-hint">{error}</p>
+	{:else if text === ''}
+		<p class="hb-hint nothing">Nothing in it yet.</p>
+	{:else if text !== null && kind === 'doc'}
+		<div class="doc"><Reply text={shown} /></div>
+	{:else if text !== null}
+		<pre class={kind === 'text' ? 'prose' : ''}>{shown}{#if !whole && text.length > shown.length}…{/if}</pre>
+	{:else}
+		<div class="big"><FileIcon {entry} size="lg" /></div>
+		{#if whole && preview}<p class="hb-hint">Hubio can't show this kind of file yet.</p>{/if}
+	{/if}
+	{#if whole && preview?.truncated}<p class="hb-hint">Only the beginning is shown.</p>{/if}
+</div>
+
+<style>
+	.body {
+		min-width: 0;
+	}
+	img {
+		display: block;
+		max-width: 100%;
+		max-height: 18rem;
+		margin: 0 auto;
+		border-radius: var(--hb-radius-sm);
+	}
+	.big {
+		height: 7rem;
+	}
+	pre {
+		margin: 0;
+		max-height: 18rem;
+		overflow: hidden;
+		padding: 0.75rem;
+		border-radius: var(--hb-radius-sm);
+		background: var(--hb-surface);
+		color: var(--hb-text-2);
+		font-family: var(--hb-font-mono);
+		font-size: var(--hb-text-xs);
+		line-height: 1.55;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	pre.prose {
+		font-family: inherit;
+	}
+	.doc {
+		max-height: 18rem;
+		overflow: hidden;
+		font-size: var(--hb-text-sm);
+	}
+	.nothing {
+		padding: 2rem 0;
+		text-align: center;
+	}
+	.whole img {
+		max-height: 100%;
+		border-radius: 0;
+	}
+	.whole pre {
+		max-height: none;
+		padding: 0;
+		background: none;
+		color: var(--hb-text);
+		font-size: var(--hb-text-sm);
+	}
+	.whole pre.prose {
+		font-size: var(--hb-text-md);
+	}
+	.whole .doc {
+		max-height: none;
+		font-size: var(--hb-text-md);
+	}
+	.whole .big {
+		height: 9rem;
+		padding-top: 4rem;
+	}
+	.whole > .hb-hint {
+		padding: 1rem 0;
+		text-align: center;
+	}
+</style>

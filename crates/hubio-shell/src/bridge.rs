@@ -123,6 +123,11 @@ pub const UI_METHODS: &[&str] = &[
     "agenda_mark",
     "agenda_undo",
     "agenda_run",
+    "files",
+    "file_preview",
+    "files_trashed",
+    "files_change",
+    "files_undo",
     "get_home_layout",
     "widget_action",
     "set_home_layout",
@@ -165,6 +170,8 @@ pub enum Lane {
     Queue,
     /// On its own.
     Alone,
+    /// The user's files, one after the other, beside the calls.
+    Files,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -594,6 +601,9 @@ impl Bridge {
                 Lane::Queue
             });
         }
+        if rest.starts_with("file/") {
+            return Some(Lane::Files);
+        }
         rest.starts_with("api/").then_some(Lane::Queue)
     }
 
@@ -646,6 +656,7 @@ impl Bridge {
         match host {
             "core" => self.core_call(path, query),
             "shell" => self.shell_call(path, query),
+            "file" => self.file(path, query),
             "ui" => serve_spa(&self.ui_root, path),
             "app" => {
                 let (id, file) = path.split_once('/').unwrap_or((path, ""));
@@ -1224,6 +1235,44 @@ impl Bridge {
             (None, None) => manifest.name,
         };
         Ok((title, url, pip))
+    }
+
+    /// `hubio://file/<path>`: see [`crate::pictures`].
+    fn file(&self, path: &str, query: &str) -> BridgeResponse {
+        let Role::Home { core, .. } = &self.role else {
+            return BridgeResponse::error(403, "reserved for the home screen");
+        };
+        let path = match percent_decode(path) {
+            Ok(p) => p,
+            Err(e) => return BridgeResponse::error(400, e),
+        };
+        let Some(content_type) = crate::pictures::drawable(&path) else {
+            return BridgeResponse::error(415, "not something to draw");
+        };
+        // A link of its own: a large file doesn't hold up the other calls.
+        let request = Request::FileData { path };
+        let another = core.lock().expect("verrou du lien").another();
+        let answer = match another {
+            Some(mut link) => link.call(request),
+            None => core.lock().expect("verrou du lien").call(request),
+        };
+        let bytes = match answer {
+            Ok(r) if r.ok => crate::pictures::decode(&r.result.unwrap_or_default()),
+            Ok(r) => return BridgeResponse::error(404, r.error.unwrap_or_default()),
+            Err(e) => return BridgeResponse::error(502, format!("core unreachable: {e}")),
+        };
+        let side = query_param(query, "thumb").and_then(|s| s.parse().ok());
+        match bytes.and_then(|b| match side {
+            Some(side) => crate::pictures::thumbnail(b, content_type, side),
+            None => Ok((b, content_type)),
+        }) {
+            Ok((body, content_type)) => BridgeResponse {
+                status: 200,
+                content_type,
+                body,
+            },
+            Err(e) => BridgeResponse::error(422, e),
+        }
     }
 
     fn core_call(&self, method: &str, query: &str) -> BridgeResponse {

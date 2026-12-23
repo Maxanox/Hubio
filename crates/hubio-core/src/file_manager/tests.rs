@@ -1,0 +1,237 @@
+use super::*;
+use crate::audit::AuditLog;
+use crate::journal::DEFAULT_RETENTION;
+use crate::policy::Policy;
+
+fn open(dir: &Path) -> Core {
+    let home = dir.join("home");
+    for d in ["Downloads", "Documents/Docs", "Pictures"] {
+        std::fs::create_dir_all(home.join(d)).unwrap();
+    }
+    let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+    core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+        .unwrap();
+    core.set_home(&home).unwrap();
+    core.open_state(dir.join("state"), DEFAULT_RETENTION)
+        .unwrap();
+    core
+}
+
+fn put(dir: &Path, path: &str, text: &str) {
+    let path = dir.join("home").join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn there(dir: &Path, path: &str) -> bool {
+    dir.join("home").join(path).exists()
+}
+
+fn change(core: &mut Core, v: Value) -> Value {
+    core.files_change(serde_json::from_value(v).unwrap())
+        .unwrap()
+}
+
+fn names(v: &Value) -> Vec<&str> {
+    let mut names: Vec<&str> = v["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn a_folder_is_listed_without_its_hidden_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    put(dir.path(), "Downloads/a.txt", "a");
+    put(dir.path(), "Downloads/.b", "b");
+    let list = core.files_list("~/Downloads", false).unwrap();
+    assert_eq!(names(&list), ["a.txt"]);
+    assert_eq!(list["entries"][0]["untrusted"], true);
+    assert_eq!(
+        names(&core.files_list("~/Downloads", true).unwrap()).len(),
+        2
+    );
+    assert!(core.files_list("~/../etc", false).is_err());
+    let p = core.file_preview("~/Downloads/a.txt").unwrap();
+    assert_eq!(p["text"], "a");
+    assert_eq!(core.file_data("~/Downloads/a.txt").unwrap()["data"], "YQ==");
+}
+
+#[test]
+fn renaming_moving_and_throwing_away_can_all_be_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let mut core = open(d);
+    put(d, "Pictures/a.txt", "a");
+    put(d, "Documents/a.txt", "other");
+    let r = change(
+        &mut core,
+        json!({"action": "rename", "path": "~/Pictures/a.txt", "name": "b.txt"}),
+    );
+    assert_eq!(r["paths"][0], "~/Pictures/b.txt");
+    core.files_undo(r["undo"].as_u64().unwrap()).unwrap();
+    assert!(there(d, "Pictures/a.txt"));
+    // Nothing is overwritten.
+    let r = change(
+        &mut core,
+        json!({"action": "move", "paths": ["~/Pictures/a.txt"], "to": "~/Documents"}),
+    );
+    assert_eq!(r["paths"][0], "~/Documents/a (1).txt");
+    core.files_undo(r["undo"].as_u64().unwrap()).unwrap();
+    // The trash remembers the place, over a restart too, folders included.
+    put(d, "Pictures/trip/one.txt", "1");
+    let r = change(
+        &mut core,
+        json!({"action": "trash", "paths": ["~/Pictures/a.txt", "~/Pictures/trip"]}),
+    );
+    assert!(!there(d, "Pictures/trip") && !there(d, "Pictures/a.txt"));
+    assert!(core.files_undo(r["undo"].as_u64().unwrap() + 1).is_err());
+    drop(core);
+    let mut core = open(d);
+    let trash = core.files_trashed().unwrap();
+    assert_eq!(names(&trash), ["a.txt", "trip"]);
+    let r = change(&mut core, json!({"action": "restore", "names": ["trip"]}));
+    assert_eq!(r["paths"][0], "~/Pictures/trip");
+    assert!(there(d, "Pictures/trip/one.txt"));
+    core.files_undo(r["undo"].as_u64().unwrap()).unwrap();
+    assert_eq!(names(&core.files_trashed().unwrap()), ["a.txt", "trip"]);
+    let r = change(
+        &mut core,
+        json!({"action": "erase", "names": ["trip", "a.txt"]}),
+    );
+    assert!(r["undo"].is_null());
+    assert!(names(&core.files_trashed().unwrap()).is_empty());
+}
+
+#[test]
+fn a_copy_and_a_new_folder_can_be_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let mut core = open(d);
+    put(d, "Pictures/trip/one.txt", "1");
+    let r = change(
+        &mut core,
+        json!({"action": "copy", "paths": ["~/Pictures/trip"], "to": "~/Pictures"}),
+    );
+    assert_eq!(r["paths"][0], "~/Pictures/trip (1)");
+    assert!(there(d, "Pictures/trip (1)/one.txt"));
+    core.files_undo(r["undo"].as_u64().unwrap()).unwrap();
+    assert!(!there(d, "Pictures/trip (1)") && there(d, "Pictures/trip/one.txt"));
+    let r = change(
+        &mut core,
+        json!({"action": "new_folder", "dir": "~", "name": "Taxes"}),
+    );
+    put(d, "Taxes/2026.txt", "x");
+    // Something is in it now: it stays.
+    assert!(core.files_undo(r["undo"].as_u64().unwrap()).is_err());
+    assert!(there(d, "Taxes/2026.txt"));
+}
+
+#[test]
+fn what_hubio_needs_and_bad_names_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    put(dir.path(), "a.txt", "a");
+    put(dir.path(), "b/c.txt", "c");
+    for bad in [
+        json!({"action": "trash", "paths": ["~/Documents/Docs"]}),
+        json!({"action": "trash", "paths": ["~"]}),
+        json!({"action": "trash", "paths": ["~/.hubio/corbeille"]}),
+        json!({"action": "rename", "path": "~/a.txt", "name": "../a.txt"}),
+        json!({"action": "rename", "path": "~/a.txt", "name": "b"}),
+        json!({"action": "move", "paths": ["~/a.txt"], "to": "~/.hubio"}),
+        json!({"action": "move", "paths": ["~/b"], "to": "~/b"}),
+        json!({"action": "erase", "names": [".."]}),
+        json!({"action": "restore", "names": ["../../a.txt"]}),
+    ] {
+        let r = core.files_change(serde_json::from_value(bad.clone()).unwrap());
+        assert!(r.is_err(), "{bad}: {r:?}");
+    }
+    assert!(there(dir.path(), "a.txt") && there(dir.path(), "b/c.txt"));
+}
+
+#[test]
+fn hubs_and_labels_follow_a_moved_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let mut core = open(d);
+    put(d, "Downloads/trip/plan.txt", "from the Web");
+    let hub = core
+        .handle(
+            serde_json::from_value(json!({"method": "create_hub", "params": {"name": "Trip"}}))
+                .unwrap(),
+        )
+        .result
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    core.add_to_hub(
+        "user",
+        &hub,
+        &serde_json::from_value(json!({"kind": "file", "target": "~/Downloads/trip/plan.txt"}))
+            .unwrap(),
+    )
+    .unwrap();
+    let r = change(
+        &mut core,
+        json!({"action": "move", "paths": ["~/Downloads/trip"], "to": "~/Pictures"}),
+    );
+    let moved = core.file_preview("~/Pictures/trip/plan.txt").unwrap();
+    assert_eq!(moved["hubs"][0], hub.as_str());
+    assert_eq!(moved["untrusted"], true);
+    // The mark is kept over a restart.
+    drop(core);
+    let mut core = open(d);
+    assert_eq!(
+        core.file_preview("~/Pictures/trip/plan.txt").unwrap()["untrusted"],
+        true
+    );
+    let r2 = change(
+        &mut core,
+        json!({"action": "rename", "path": "~/Pictures/trip", "name": "Lisbon"}),
+    );
+    assert_eq!(
+        core.file_preview("~/Pictures/Lisbon/plan.txt").unwrap()["untrusted"],
+        true
+    );
+    core.files_undo(r2["undo"].as_u64().unwrap()).unwrap();
+    assert!(core.labels.moved().contains_key("~/Pictures/trip"));
+    assert_eq!(core.labels.moved().len(), 1);
+    assert!(r["undo"].is_u64());
+}
+
+#[test]
+fn a_text_is_written_unless_someone_wrote_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let mut core = open(d);
+    put(d, "Documents/list.txt", "milk");
+    let read = core.file_preview("~/Documents/list.txt").unwrap();
+    let write = |text: &str, at: &Value| json!({"action": "write", "path": "~/Documents/list.txt", "text": text, "modified_ms": at});
+    let r = change(&mut core, write("milk, eggs", &read["modified_ms"]));
+    assert_eq!(
+        core.file_preview("~/Documents/list.txt").unwrap()["text"],
+        "milk, eggs"
+    );
+    core.files_undo(r["undo"].as_u64().unwrap()).unwrap();
+    assert_eq!(
+        core.file_preview("~/Documents/list.txt").unwrap()["text"],
+        "milk"
+    );
+    let old = write("lost", &json!(12));
+    assert!(
+        core.files_change(serde_json::from_value(old).unwrap())
+            .is_err()
+    );
+    let r = change(
+        &mut core,
+        json!({"action": "write", "path": "~/Documents/list.txt", "text": "", "modified_ms": 0}),
+    );
+    assert_eq!(r["paths"][0], "~/Documents/list (1).txt");
+}

@@ -14,6 +14,8 @@ import type { HubMember } from "./hubs.js";
 export interface DragItem {
   member: HubMember;
   label: string;
+  /** Files of the Files page: a folder there takes them. */
+  paths?: string[];
 }
 
 /** Somewhere a thing can be dropped. */
@@ -24,6 +26,8 @@ export interface DropTarget {
   label: () => string;
   /** False: it does not take this (already there…). */
   accepts: (item: DragItem) => boolean;
+  /** What the ghost says before the label ("+" by default). */
+  verb?: string;
   drop: (item: DragItem) => void;
 }
 
@@ -39,6 +43,7 @@ class Drag {
   over: string | null = $state(null);
   /** Its label, for the ghost. */
   overLabel = $state("");
+  overVerb = $state("+");
 
   #targets = new Map<string, DropTarget>();
   #press: { x: number; y: number; item: DragItem } | null = null;
@@ -78,6 +83,7 @@ class Drag {
     const hit = this.#hit(e.clientX, e.clientY);
     this.over = hit?.[0] ?? null;
     this.overLabel = hit?.[1].label() ?? "";
+    this.overVerb = hit?.[1].verb ?? "+";
   };
 
   #up = (e: MouseEvent) => {

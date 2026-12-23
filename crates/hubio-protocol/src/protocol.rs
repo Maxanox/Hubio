@@ -173,6 +173,62 @@ pub struct AgendaDraft {
     pub prompt: Option<String>,
 }
 
+/// What the user does to their files (`files_change`). Paths are `~/…`;
+/// `names`: things of the trash, as `files_trashed` gives them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum FileChange {
+    Rename {
+        path: String,
+        name: String,
+    },
+    Move {
+        paths: Vec<String>,
+        to: String,
+    },
+    Copy {
+        paths: Vec<String>,
+        to: String,
+    },
+    NewFolder {
+        dir: String,
+        name: String,
+    },
+    /// The user wrote in a text file (`modified_ms`: what they had read; if
+    /// it changed since, nothing is written). A new file: `modified_ms` 0.
+    Write {
+        path: String,
+        text: String,
+        modified_ms: u64,
+    },
+    /// To Hubio's trash: nothing is erased.
+    Trash {
+        paths: Vec<String>,
+    },
+    Restore {
+        names: Vec<String>,
+    },
+    /// For good: this one can't be undone.
+    Erase {
+        names: Vec<String>,
+    },
+}
+
+impl FileChange {
+    pub fn action(&self) -> &'static str {
+        match self {
+            FileChange::Rename { .. } => "rename",
+            FileChange::Move { .. } => "move",
+            FileChange::Copy { .. } => "copy",
+            FileChange::NewFolder { .. } => "new_folder",
+            FileChange::Write { .. } => "write",
+            FileChange::Trash { .. } => "trash",
+            FileChange::Restore { .. } => "restore",
+            FileChange::Erase { .. } => "erase",
+        }
+    }
+}
+
 /// Étiquettes de flux d'information. Elles ne font que s'ajouter à une
 /// tâche ; seul l'utilisateur peut en lever une (`relabel_task`). Les règles
 /// qui s'en servent sont dans `hubio-core` (module `labels`).
@@ -964,6 +1020,31 @@ pub enum Request {
     AgendaRun {
         id: String,
     },
+    /// A folder of the user, for the Files page (module `file_manager` of the
+    /// core). `hidden`: with the hidden files.
+    Files {
+        dir: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hidden: bool,
+    },
+    /// One file or folder: what it is, and the start of its text.
+    FilePreview {
+        path: String,
+    },
+    /// A whole file, in base64 (a picture or a PDF to draw).
+    FileData {
+        path: String,
+    },
+    /// What is in the trash.
+    FilesTrashed,
+    /// The user renames, moves, copies, throws away… The answer gives the
+    /// `undo` that `files_undo` takes.
+    FilesChange {
+        change: FileChange,
+    },
+    FilesUndo {
+        id: u64,
+    },
     /// Ce que Hubio sait de l'utilisateur (Settings › Memory) : les
     /// souvenirs et les réglages de la mémoire.
     ListMemories,
@@ -1315,6 +1396,12 @@ impl Request {
             Request::AgendaSave { .. } => "agenda_save",
             Request::AgendaMark { .. } => "agenda_mark",
             Request::AgendaUndo { .. } => "agenda_undo",
+            Request::Files { .. } => "files",
+            Request::FilePreview { .. } => "file_preview",
+            Request::FileData { .. } => "file_data",
+            Request::FilesTrashed => "files_trashed",
+            Request::FilesChange { .. } => "files_change",
+            Request::FilesUndo { .. } => "files_undo",
             Request::AgendaRun { .. } => "agenda_run",
             Request::ListMemories => "list_memories",
             Request::SaveMemory { .. } => "save_memory",
@@ -1431,6 +1518,12 @@ impl Request {
             | Request::AgendaSave { .. }
             | Request::AgendaMark { .. }
             | Request::AgendaUndo { .. }
+            | Request::Files { .. }
+            | Request::FilePreview { .. }
+            | Request::FileData { .. }
+            | Request::FilesTrashed
+            | Request::FilesChange { .. }
+            | Request::FilesUndo { .. }
             | Request::AgendaRun { .. }
             | Request::ListMemories
             | Request::SaveMemory { .. }

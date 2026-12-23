@@ -17,7 +17,7 @@
 	<div class="ghost" style:transform="translate({drag.x + 14}px, {drag.y + 10}px)">
 		<span class="ic"><Icon class="size-3.5" color={ink.muted} data-n="drag-ghost" /></span>
 		<span class="name">{drag.item.label}</span>
-		{#if drag.over}<span class="to">+ {drag.overLabel}</span>{/if}
+		{#if drag.over}<span class="to">{drag.overVerb} {drag.overLabel}</span>{/if}
 	</div>
 {/if}
 

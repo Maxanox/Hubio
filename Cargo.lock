@@ -2915,6 +2915,7 @@ name = "hubio-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "cap-std",
  "chacha20poly1305",
  "chrono",
@@ -3040,12 +3041,14 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "base64 0.22.1",
  "euclid",
  "glow",
  "http",
  "hubio-core",
  "hubio-manifest",
  "hubio-protocol",
+ "image",
  "rustix 1.1.6",
  "rustls",
  "serde",

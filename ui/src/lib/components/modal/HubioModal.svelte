@@ -47,6 +47,7 @@
 	import ClipboardIcon from '@lucide/svelte/icons/clipboard';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import { agenda } from '#lib/agenda.svelte.js';
+	import { files } from '#lib/files.svelte.js';
 	import EqualIcon from '@lucide/svelte/icons/equal';
 	import { copyText } from '#lib/clipboard.js';
 	import type { Clip } from '#lib/shell.js';
@@ -140,6 +141,8 @@
 		// Ce qu'on avait tapé ailleurs (le menu Go anywhere) : on continue ici.
 		query = session.pendingAskText ?? '';
 		session.pendingAskText = null;
+		primed = session.pendingAskRef;
+		session.pendingAskRef = null;
 		sel = 0;
 		unknown = '';
 		load();
@@ -451,18 +454,13 @@
 				return leave(resolve('/agents/manage'));
 			case 'doc':
 			case 'file':
-				// Un fichier hors de tout hub : la question à Hubio est amorcée.
-				if (r.key.startsWith('ask-file:')) {
-					// Le champ montre le nom ; la balise (pour un nom non fiable,
-					// qui ne doit pas entrer dans la demande) la remplace à l'envoi.
-					const ref = r.key.slice(9);
-					const shown = ref.startsWith('<') ? `“${r.title.replace(/[<>“”]/g, '')}”` : ref;
-					primed = { shown, ref };
-					query = `About the file ${shown}: `;
-					return void tick().then(() => field?.focus());
+				// A file outside any hub: shown whole in Files.
+				if (r.key.startsWith('file:')) {
+					session.closeWithoutReturn();
+					return void files.show(r.key.slice(5), true);
 				}
 				// Un doc sans hub : l'app Docs.
-				if (r.key.startsWith('doc:')) return leave(resolve('/app') + '?id=' + encodeURIComponent(r.id ?? ''));
+				if (r.key.startsWith('doc:')) return leave(resolve('/app') + '?id=' + encodeURIComponent(r.id ?? '') + '&item=' + encodeURIComponent(r.key.slice(4)));
 				if (r.key.startsWith('here:')) {
 					// La page ouvre ce membre elle-même : l'app cachée ne revient pas.
 					session.closeWithoutReturn();
@@ -665,18 +663,18 @@
 	let seen = -1;
 	let previousMode = '';
 	let previousConv = '';
-	let wasOpen = false;
+	let feedShown = false;
 	$effect(() => {
 		void last;
 		// Opened again: the feed is new, it starts at the last message.
 		const open = !!session.modal;
 		const toNumber = session.exchanges.length;
 		const conv = session.conversation ?? '';
-		const newItem = toNumber !== seen || mode !== previousMode || conv !== previousConv || !wasOpen;
+		const newItem = toNumber !== seen || mode !== previousMode || conv !== previousConv || !feedShown;
 		seen = toNumber;
 		previousMode = mode;
 		previousConv = conv;
-		wasOpen = open;
+		feedShown = open;
 		const watch = newItem || !untrack(() => far);
 		const settle = () => (watch ? atBottom() : measure());
 		setTimeout(settle, 0);

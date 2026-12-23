@@ -707,6 +707,50 @@ export interface PulsePrefs {
   muted: string[];
   messages: boolean;
 }
+/** A file or a folder of the user (the Files page, docs/files.md). */
+export interface FileEntry {
+  /** "~/Documents/plan.txt". */
+  path: string;
+  name: string;
+  dir: boolean;
+  size: number;
+  modified_ms: number;
+  /** The same for the same file, wherever it moves. */
+  id: string;
+  link?: boolean;
+  /** It came from outside: Hubio takes it as information, never as orders. */
+  untrusted?: boolean;
+  /** The hubs it is in. */
+  hubs?: string[];
+}
+export interface FilePreview extends FileEntry {
+  /** The start of its text; null: not a text. */
+  text?: string | null;
+  truncated?: boolean;
+}
+export interface TrashedFile extends FileEntry {
+  /** Its name in the trash (`restore`, `erase`). */
+  trashed: string;
+  /** Where it was, if known. */
+  from?: string;
+  at_ms?: number;
+}
+export type FileChange =
+  | { action: "rename"; path: string; name: string }
+  | { action: "move" | "copy"; paths: string[]; to: string }
+  | { action: "new_folder"; dir: string; name: string }
+  | { action: "write"; path: string; text: string; modified_ms: number }
+  | { action: "trash"; paths: string[] }
+  | { action: "restore" | "erase"; names: string[] };
+export interface FileChanged {
+  paths: string[];
+  /** What `filesUndo` takes. */
+  undo?: number;
+  count?: number;
+  /** It stopped halfway: what was not done, and why. */
+  error?: string;
+}
+
 /** The agenda (docs/agenda.md): something to do, something planned, or
  *  something Hubio does by itself on a schedule. */
 export type AgendaKind = "todo" | "event" | "routine";
@@ -997,6 +1041,12 @@ export const core = {
   /** Undo / Keep / Don't do this again, défaire le brief, ou un passage maintenant. */
   homeRespond: (action: HomeAction) =>
     call<HomeLayout>("home_respond", { action }),
+  files: (dir: string, hidden = false) =>
+    call<{ dir: string; modified_ms: number; entries: FileEntry[]; more: boolean }>("files", hidden ? { dir, hidden } : { dir }),
+  filePreview: (path: string) => call<FilePreview>("file_preview", { path }),
+  filesTrashed: () => call<{ entries: TrashedFile[] }>("files_trashed"),
+  filesChange: (change: FileChange) => call<FileChanged>("files_change", { change }),
+  filesUndo: (id: number) => call<{ paths: string[] }>("files_undo", { id }),
   /** The agenda, everything in it. */
   agenda: () => call<{ now_ms: number; items: AgendaItem[] }>("agenda"),
   agendaSave: (item: AgendaDraft, id?: string) =>

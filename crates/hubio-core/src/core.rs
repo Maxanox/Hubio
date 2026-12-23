@@ -516,6 +516,8 @@ pub struct Core {
     pub(crate) home: crate::home::HomeLayout,
     pub(crate) home_path: Option<std::path::PathBuf>,
     pub(crate) agenda: crate::agenda::Agenda,
+    /// The Files page: the trash, what can be undone.
+    pub(crate) file_manager: crate::file_manager::FileManager,
     /// Ce que Hubio sait de l'utilisateur (`memory.rs`, `<state>/memory.db`).
     pub(crate) memory: crate::memory::Memory,
     /// Les aperçus donnés par les apps (`app_preview.rs`), et leur fichier.
@@ -612,6 +614,7 @@ impl Core {
             home: Default::default(),
             home_path: None,
             agenda: Default::default(),
+            file_manager: Default::default(),
             memory: Default::default(),
             app_previews: Default::default(),
             app_contexts: Default::default(),
@@ -642,6 +645,7 @@ impl Core {
         self.load_web_pages(dir.as_ref());
         self.load_home(dir.as_ref());
         self.load_agenda(dir.as_ref());
+        self.load_file_manager(dir.as_ref());
         self.load_appdata(dir.as_ref());
         self.load_app_previews(dir.as_ref());
         self.load_user_widgets(dir.as_ref());
@@ -2142,6 +2146,12 @@ impl Core {
                 Response::ok(self.agenda_mark(&id, mark, minutes)?)
             }
             Request::AgendaUndo { version } => Response::ok(self.agenda_undo("user", version)?),
+            Request::Files { dir, hidden } => Response::ok(self.files_list(&dir, hidden)?),
+            Request::FilePreview { path } => Response::ok(self.file_preview(&path)?),
+            Request::FileData { path } => Response::ok(self.file_data(&path)?),
+            Request::FilesTrashed => Response::ok(self.files_trashed()?),
+            Request::FilesChange { change } => Response::ok(self.files_change(change)?),
+            Request::FilesUndo { id } => Response::ok(self.files_undo(id)?),
             Request::AgendaRun { id } => Response::ok(self.agenda_run(&id)?),
             Request::GetHomeLayout => Response::ok(self.get_home_layout()),
             Request::WidgetAction { app, action } => {

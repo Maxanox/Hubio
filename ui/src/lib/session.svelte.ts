@@ -116,6 +116,9 @@ class Session {
 	/** The text to put in the modal's field when it opens (read then reset
 	 *  to null by it): what was typed in Go anywhere. */
 	pendingAskText: string | null = null;
+	/** What a name in it stands for: sent instead (a file whose name is not
+	 *  the user's never enters their request). */
+	pendingAskRef: { shown: string; ref: string } | null = null;
 	/** Ce que la page à l'écran donne comme contexte à Hubio (#lib/ici) ;
 	 *  null sur une page sans contexte (Home, galeries…). */
 	here: Here | null = $state(null);

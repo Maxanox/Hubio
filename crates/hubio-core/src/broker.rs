@@ -1398,6 +1398,9 @@ impl Core {
             self.forget_unrecorded(undo.as_ref());
             return Err(e);
         }
+        if let Some(hubio_tools::UndoEntry::MoveBack { from, to }) = &undo {
+            self.note_trashed(from, to);
+        }
         let actor = self
             .requests
             .get(&ticket.request)

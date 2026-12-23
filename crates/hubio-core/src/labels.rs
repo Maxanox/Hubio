@@ -33,6 +33,7 @@ use hubio_manifest::Capability;
 use hubio_protocol::model::Location;
 use serde::{Deserialize, Serialize};
 
+use crate::file_manager::MovedLabels;
 use crate::policy::{Decision, Verdict};
 use crate::protocol::Labels;
 use crate::safety::{Cell, Choice, Safety, untrusted_cell};
@@ -129,6 +130,9 @@ pub struct LabelRules {
     /// Fichiers écrits par une tâche étiquetée (reconstruits depuis les
     /// journaux, événements `tool_returned`).
     written: BTreeMap<String, Labels>,
+    /// What the user moved or copied keeps where it came from (kept by
+    /// `file_manager`). A folder: all it holds.
+    moved: MovedLabels,
 }
 
 /// Vérifie les règles lues dans `policy.toml`.
@@ -143,6 +147,7 @@ impl LabelRules {
         Self {
             user,
             written: BTreeMap::new(),
+            moved: BTreeMap::new(),
         }
     }
 
@@ -174,10 +179,56 @@ impl LabelRules {
                 .union(labels_of(&rule.add))
                 .minus(labels_of(&rule.remove));
         }
-        match self.written.get(path) {
-            Some(written) => labels.union(*written),
-            None => labels,
+        if let Some(written) = self.written.get(path) {
+            labels = labels.union(*written);
         }
+        for (base, moved) in &self.moved {
+            if path_covers(base, path) {
+                labels = labels.union(*moved);
+            }
+        }
+        labels
+    }
+
+    pub(crate) fn set_moved(&mut self, moved: MovedLabels) {
+        self.moved = moved;
+    }
+
+    pub(crate) fn moved(&self) -> &MovedLabels {
+        &self.moved
+    }
+
+    /// The user moves `from` to `to`: the labels of what is there go along.
+    /// `true` if [`Self::moved`] changed.
+    pub(crate) fn follow(&mut self, from: &str, to: &str) -> bool {
+        let carried = self.copy(from, to);
+        let before = self.moved.len();
+        self.moved.retain(|path, _| !path_covers(from, path));
+        carried || self.moved.len() != before
+    }
+
+    /// The same for a copy: `from` stays where it is.
+    pub(crate) fn copy(&mut self, from: &str, to: &str) -> bool {
+        let untrusted = self.of_path(from).untrusted;
+        let inside: Vec<(String, Labels)> = self
+            .written
+            .iter()
+            .chain(&self.moved)
+            .filter(|(path, _)| path_covers(from, path))
+            .map(|(path, labels)| (format!("{to}{}", &path[from.len()..]), *labels))
+            .collect();
+        let mut changed = !inside.is_empty();
+        for (path, labels) in inside {
+            let entry = self.moved.entry(path).or_default();
+            *entry = entry.union(labels);
+        }
+        // From a folder whose content comes from outside (~/Downloads) to one
+        // where that isn't said.
+        if untrusted && !self.of_path(to).untrusted {
+            self.moved.entry(to.to_owned()).or_default().untrusted = true;
+            changed = true;
+        }
+        changed
     }
 
     /// Les étiquettes de ce que touche un appel d'outil, d'après ses

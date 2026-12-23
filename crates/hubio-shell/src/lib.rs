@@ -11,5 +11,6 @@ pub mod appearance;
 pub mod bridge;
 pub mod clips;
 pub mod engine;
+pub mod pictures;
 pub mod session;
 pub mod steam;
