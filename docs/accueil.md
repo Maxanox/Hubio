@@ -86,6 +86,31 @@ Une mention ne donne aucun droit. (`#lib/mentions.ts`, `#lib/objects.ts`,
 où il en a, ils entrent dans le menu de `@`. La sélection de l'app ouverte
 envoyée avec la demande viendra ensuite.
 
+### Répondre à un passage
+
+Sélectionne un passage d'une conversation (Hubio, ou un thread) : un petit
+champ « Write a reply » s'ouvre à côté (`SelectionReply.svelte`). Ta réponse
+rejoint les autres au-dessus du champ (`ReplyChips.svelte`, une croix la
+retire) et tout part avec le message suivant, seul ou avec du texte. On peut
+taper tout de suite après avoir sélectionné ; Échap ferme ce champ, pas la
+conversation.
+
+- **Dans le message**, chaque passage est une citation Markdown (lignes
+  `>`) suivie de sa réponse (`#lib/quotes.ts`). Une balise d'objet dans le
+  passage est neutralisée ; au-delà de 1200 caractères, il est coupé.
+- **Un passage cité garde ses étiquettes.** C'est le texte de l'agent, pas
+  tes mots : l'interface donne au cœur les tâches citées (`create_task`,
+  `quotes`), et la demande naît `private` ou `untrusted` comme elles. Sans
+  cela, citer une réponse non fiable la rendrait à Hubio avec ta voix, alors
+  que `hub_history` la retient. Le passage non fiable n'est pas non plus
+  rappelé aux demandes suivantes (seulement ce que tu as écrit). Dans un
+  thread, la suite a déjà les étiquettes du thread. Conséquence : en
+  Balanced, une demande qui cite une réponse tirée du Web ne lance pas de
+  thread (`untrusted.destructive`, [securite.md](securite.md)).
+- **Servo** : `Range.getClientRects()` y rend des éléments entiers, et
+  d'autres plus bas ; le champ se place donc d'après la souris. La sélection
+  de la page disparaît quand un champ prend le focus : elle est remise.
+
 ### Les commandes (/)
 
 Un message qui commence par `/` n'est pas envoyé à l'agent : c'est

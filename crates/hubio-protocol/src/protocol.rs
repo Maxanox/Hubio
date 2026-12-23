@@ -295,6 +295,11 @@ pub enum Request {
         /// Le hub où la tâche travaille ; ses threads en héritent.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hub: Option<HubId>,
+        /// The tasks whose replies the user quotes in the description (a
+        /// passage selected in the conversation, as Markdown `>` lines):
+        /// the new task starts with their labels.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        quotes: Vec<TaskId>,
     },
     /// L'agent chargé d'une tâche la déclare terminée.
     ///

@@ -10,6 +10,8 @@
 //   l'identifiant opaque que `os_search` rend à un agent. C'est l'interface qui
 //   retrouve son nom (un agent ne reçoit pas le nom de ce qui n'est pas fiable).
 
+import { withoutQuotes } from './quotes.js';
+
 export const NAMES = ['Hub', 'App', 'Thread', 'Agent', 'File', 'Item'] as const;
 export type ObjectName = (typeof NAMES)[number];
 
@@ -79,7 +81,8 @@ export function splitObjects(text: string): (string | CitedObject)[] {
 export function stripTags(text: string): string {
 	// Le contexte joint depuis une app (#lib/contexte-app) : pas un titre.
 	text = text.replace(/^<Viewing\b[^>]*>[\s\S]*?<\/Viewing>\s*/, '');
-	return splitObjects(text)
+	// Nor are the passages a message quotes.
+	return splitObjects(withoutQuotes(text))
 		.map((p) => (typeof p === 'string' ? p : p.label || p.id))
 		.join('');
 }
