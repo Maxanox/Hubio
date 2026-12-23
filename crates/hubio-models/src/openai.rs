@@ -381,6 +381,8 @@ impl OpenAiCompatible {
         value: &Value,
         bytes: &[u8],
     ) -> Result<ChatReply, ModelError> {
+        // Google puts its errors in a list of one.
+        let value = value.get(0).unwrap_or(value);
         // An error can also come inside a stream that started well (200).
         let failed = value.get("error").is_some_and(|e| !e.is_null());
         if !(200..300).contains(&status) || failed {

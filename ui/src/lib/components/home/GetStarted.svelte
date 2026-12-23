@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A Home that has just started: things to do right now, each one real.
 	// It goes away by itself once there are hubs, apps and threads to show.
+	import ModelSetup from '../ModelSetup.svelte';
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { ink } from '#lib/palette.svelte.js';
@@ -59,6 +60,7 @@
 </script>
 
 <section>
+	{#if session.needsModel}<ModelSetup />{/if}
 	<header>
 		<h2>Good first things</h2>
 		<p>{shortcutKey('chat', ' ')} opens Hubio from anywhere: search, ask, compute, launch.</p>

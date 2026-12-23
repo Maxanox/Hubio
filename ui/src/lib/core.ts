@@ -161,6 +161,11 @@ export function canAlways(p: PendingRequest): boolean {
   );
 }
 
+/** The core's question before a private task goes to the cloud model: the
+ *  user can also say once that their files may. */
+export const asksForCloud = (p: PendingRequest) =>
+  !p.tool && p.capability === "model:cloud:private" && !p.labels?.untrusted && !p.routine_card;
+
 /** Une étape d'un plan : un appel d'outil exact. */
 export interface PlanStep {
   tool: string;

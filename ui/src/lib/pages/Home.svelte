@@ -41,6 +41,7 @@
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import AgendaBlock from '#lib/components/agenda/AgendaBlock.svelte';
+	import ModelSetup from '#lib/components/ModelSetup.svelte';
 	import GetStarted from '#lib/components/home/GetStarted.svelte';
 	import { agenda } from '#lib/agenda.svelte.js';
 	import { atOf, hour, sections } from '#lib/agenda.js';
@@ -667,7 +668,7 @@
 	</header>
 
 	<div class="tile-grid">
-		<div class="blocks">
+		<div class={['blocks', fresh && 'fresh']}>
 			{#each blocks as b, i (b.kind)}
 				{@const w = widgetOf(b.kind)}
 				<section class={['block-item', w ? (inBricks(w.card) ? 'b-bricks' : 'b-widget') : `b-${b.kind}`, `t-${b.size}`, edition && 'edition', b.pinned && 'pinned']}>
@@ -719,7 +720,7 @@
 					{/if}
 				</section>
 			{/each}
-			{#if fresh}<GetStarted />{/if}
+			{#if fresh}<GetStarted />{:else if session.needsModel}<div class="setup"><ModelSetup /></div>{/if}
 		</div>
 
 		<div class="threads">
@@ -821,6 +822,13 @@
 		grid-auto-rows: minmax(11.5rem, auto);
 		grid-auto-flow: row dense;
 		gap: 0.9rem;
+	}
+	/* A first Home: the brief has little to say, what to do comes higher. */
+	.fresh .t-L {
+		grid-row: span 1;
+	}
+	.setup {
+		grid-column: 1 / -1;
 	}
 	.t-S {
 		grid-column: span 3;

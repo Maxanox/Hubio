@@ -56,8 +56,7 @@ pub fn catalog() -> Vec<Entry> {
                 key_url: "https://aistudio.google.com/apikey".into(),
                 note: "Free with no credit card (Google AI Studio), with per-minute and per-day \
                        limits shown in AI Studio. In the European Union, Google applies the \
-                       paid tier terms: your requests are not used to train its models. \
-                       Private tasks stay on your machine in every case."
+                       paid tier terms: your requests are not used to train its models."
                     .into(),
                 models: vec![
                     model(
@@ -100,8 +99,7 @@ pub fn catalog() -> Vec<Entry> {
                 key_url: "https://console.groq.com/keys".into(),
                 note: "Free with no credit card, very fast, but tight: 30 requests per \
                        minute, 1,000 per day and 8,000 tokens per minute. Good for short \
-                       exchanges; a long task may have to wait a minute between two turns. \
-                       Private tasks stay on your machine in every case."
+                       exchanges; a long task may have to wait a minute between two turns."
                     .into(),
                 models: vec![
                     model(
@@ -135,8 +133,7 @@ pub fn catalog() -> Vec<Entry> {
                 key_url: "https://console.mistral.ai/api-keys".into(),
                 note: "Paid: Mistral's free mode no longer gives API access (error \
                        402). You need to turn on pay-as-you-go (prepaid credits) in \
-                       Admin › Billing. Private tasks stay on your machine in every \
-                       case."
+                       Admin › Billing."
                     .into(),
                 models: vec![
                     model(

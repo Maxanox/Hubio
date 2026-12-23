@@ -3193,12 +3193,19 @@ mod tests {
         }
         assert_eq!(core.tasks.len(), 1);
 
-        // Lancer le thread dans le hub, c'est l'y rattacher : un accord.
+        // Lancer un thread dans un hub, c'est l'y rattacher : un accord, sauf
+        // dans celui que cette tâche vient de créer.
+        let other = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Another request", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
         let args = json!({"agent": "org.hubio.general-agent", "description": "Write a revision sheet on the Riemann hypothesis as a doc", "hub": "maths-courses"});
-        let r = call(&mut core, &hubio, parent, "4", DELEGATE_TOOL, args.clone());
+        let r = call(&mut core, &hubio, other, "4", DELEGATE_TOOL, args.clone());
         assert_eq!(r["status"], "pending", "{r}");
         assert!(r.to_string().contains("hub:maths-courses:attach"), "{r}");
-        approve(&mut core, &r);
         let r = call(&mut core, &hubio, parent, "4", DELEGATE_TOOL, args);
         assert_eq!(r["status"], "done", "{r}");
         let out: Value = serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();

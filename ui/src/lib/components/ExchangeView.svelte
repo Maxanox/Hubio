@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+	import ModelSetup from './ModelSetup.svelte';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	// Un échange d'une conversation avec Hubio ou l'un de ses sous-agents (un
@@ -41,6 +42,7 @@
 		onthread,
 		onresolve,
 		onstop,
+		onretry,
 		agent = 'Hubio',
 		author
 	}: {
@@ -62,6 +64,8 @@
 		onresolve?: (request: number, decision: Resolution) => void;
 		/** Retirer une demande de la file d'attente. */
 		onstop?: (task: number) => void;
+		/** Asks the same again (the last reply, if it failed). */
+		onretry?: (text: string) => void;
 	} = $props();
 
 	// Les souvenirs retenus pendant cette réponse (memory_save réussi).
@@ -97,6 +101,10 @@
 			resumeError = (e as Error).message;
 		}
 	}
+
+	/** Asked again as it is: not with quoted passages, whose labels went with
+	 *  the first request. */
+	const retryable = $derived(!ex.wake && !message && !/^>/m.test(ex.task.description));
 
 	/** Who sent the request, when it is not the user typing it. */
 	const sender = $derived(author ?? (ex.task.routine ? `Routine · ${ex.task.routine}` : undefined));
@@ -159,7 +167,12 @@
 		{:else if ex.task.state === 'cancelled'}
 			<p class="note">Stopped.</p>
 		{:else if ex.task.state === 'failed'}
-			<p class="note failure">{agent} couldn't reply.{#if ex.error}&nbsp;{ex.error}{/if}</p>
+			<p class="note failure">{agent} couldn't reply.{#if ex.error && !session.needsModel}&nbsp;{ex.error}{/if}
+				{#if onretry && retryable && !session.needsModel}
+					<button class="remove" onclick={() => onretry(ex.task.description)}>Try again</button>
+				{/if}
+			</p>
+			{#if onretry && session.needsModel}<ModelSetup onready={() => retryable && onretry(ex.task.description)} />{/if}
 		{/if}
 		{#each ex.sent ?? [] as m (m.id)}<HubMessageNote message={m} />{/each}
 		{#if ex.threads.length > 0}
@@ -167,6 +180,10 @@
 			<div class="flex flex-col items-start">
 				{#each ex.threads as t (t.id)}
 					<ThreadNote task={t} waiting={waiting?.has(t.id)} agent={agentName(t.agent)} onopen={onthread} />
+					<!-- What it waits for, answered right here. -->
+					{#each (approvals ?? session.pending).filter((a) => a.task === t.id) as a (a.request)}
+						<div class="for-thread"><ApprovalRow request={a} {agentName} inHub={!!t.hub} onresolve={reply} onopen={onthread} /></div>
+					{/each}
 				{/each}
 			</div>
 		{/if}
@@ -277,6 +294,10 @@
 	.copy:hover {
 		background: var(--hb-surface);
 		color: var(--hb-text-2);
+	}
+	.for-thread {
+		align-self: stretch;
+		margin: 0.375rem 0 0.5rem;
 	}
 	.remove {
 		margin-left: 0.375rem;

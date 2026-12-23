@@ -9,6 +9,7 @@
 	// l'écran (session.ici, #lib/ici) passe devant : « Here · … », et les
 	// pastilles au-dessus du champ disent ce que Hubio a sous les yeux.
 	// Maquettes validées : /mnt/project-files/modal-k (k1 à k5).
+	import ModelSetup from '../ModelSetup.svelte';
 	import { actionOf, saving, type ShortcutAction } from '#lib/shortcuts.svelte.js';
 	import { onMount, tick, untrack } from 'svelte';
 	import { drag } from '#lib/drag.svelte.js';
@@ -855,7 +856,9 @@
 				<div class="body">
 					<div class={['feed hb-chat-feed', (appChips.length > 0 || (!session.omniscient && (session.here?.chips.length ?? 0) > 0)) && 'with-chips']} bind:this={feed} onscroll={measure}>
 						{#if unknown}<p class="empty">Unknown command: /{unknown}. Type “/” to see the ones that exist.</p>{/if}
-						{#if session.exchanges.length === 0}
+						{#if session.exchanges.length === 0 && session.needsModel}
+							<ModelSetup />
+						{:else if session.exchanges.length === 0}
 							<p class="empty">
 								{#if session.conversation}
 									This is your conversation with Hubio in “{session.here?.name}”: it only remembers what was said here.
@@ -864,7 +867,7 @@
 								{/if}
 							</p>
 						{/if}
-						{#each session.exchanges as ex (ex.task.id)}
+						{#each session.exchanges as ex, i (ex.task.id)}
 							<ExchangeView
 								{ex}
 								waiting={session.waitingTasks}
@@ -873,6 +876,7 @@
 								onthread={(id) => (thread = id)}
 								onresolve={session.resolveRequest}
 								onstop={session.stop}
+								onretry={i === session.exchanges.length - 1 ? (t) => session.askHere(t) : undefined}
 							/>
 						{/each}
 						{#key conversationKey}

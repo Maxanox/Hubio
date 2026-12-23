@@ -349,8 +349,8 @@ export function steps(
 						: a.approved
 							? 'You approved'
 							: 'You declined',
-				// A message between hubs: its card, then its trace, say it in words.
-				detail: a.reason ? court(readable(a.reason)) : a.capabilities[0]?.endsWith(':message') ? undefined : court(readable(a.capabilities[0] ?? '')),
+				// Never the bare right ("hub:new:create"): the step above and the card say it.
+				detail: a.reason ? court(readable(a.reason)) : undefined,
 				status: a.approved === undefined ? 'waiting' : a.approved ? 'done' : 'error'
 			});
 		} else if (it.item === 'event') {

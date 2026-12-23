@@ -278,6 +278,9 @@ class Session {
 		return r.models.local ? 'Local model' : '';
 	});
 
+	/** Nothing to think with: no key given, no local model. */
+	needsModel = $derived(!!this.settings?.cloud && !this.settings.cloud.key_set && !this.settings.models.local);
+
 	/** The hubs' names, by identifier (reread with the state of the machine). */
 	hubNames: Record<string, string> = $state({});
 	/** The name of a conversation with Hubio: its hub's, or Hubio Omniscient. */

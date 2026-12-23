@@ -280,6 +280,10 @@ pub struct Task {
     /// l'utilisateur a dit oui) ? Sinon, en lire après redemande.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cloud_consent_untrusted: bool,
+    /// The hubs this task created, as the user asked: it may put its threads
+    /// there without asking again. Forgotten by a restart: it asks, then.
+    #[serde(skip)]
+    pub made_hubs: Vec<HubId>,
     /// Les outils de la tâche, figés au premier `list_tools` ou `call_tool`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<String>>,
@@ -1277,6 +1281,7 @@ impl Core {
                         model_location: None,
                         cloud_consent: None,
                         cloud_consent_untrusted: false,
+                        made_hubs: Vec::new(),
                         tools: None,
                         todo: Vec::new(),
                         questions: Vec::new(),
@@ -2460,6 +2465,17 @@ impl Core {
         let files_in_hub = capability.kind() == "hub"
             && capability.action() == "update"
             && manifest.id.as_str() != crate::components::NATIVE_AGENT;
+        // Sauf dans un hub que cette tâche vient de créer, à la demande de
+        // l'utilisateur : la question serait la même deux fois.
+        if verdict.decision == Decision::Ask
+            && is_attach(capability)
+            && t.made_hubs.iter().any(|h| h == capability.scope())
+        {
+            return Verdict {
+                decision: Decision::Allow,
+                reason: "this task created that hub".into(),
+            };
+        }
         if verdict.decision != Decision::Ask || is_attach(capability) || files_in_hub {
             verdict
         } else if t.grants.iter().any(|g| g.covers(capability)) {

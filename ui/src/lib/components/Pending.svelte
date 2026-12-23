@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { filesMayGo } from '#lib/cloud-consent.js';
 	import { proposal } from '#lib/hubs.js';
 	import { isRight } from '#lib/rights.js';
 	// Les demandes d'accord : ce qu'un agent ne peut pas faire sans toi. Une
 	// carte par demande, comme sur l'accueil : la raison, le détail, puis les
 	// réponses possibles.
 	import { resolve as path } from '$app/paths';
-	import { canAlways, alwaysTitle, core, safetyCell, type PendingRequest } from '#lib';
+	import { canAlways, alwaysTitle, asksForCloud, core, safetyCell, type PendingRequest } from '#lib';
 	import { ink } from '#lib/palette.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -97,6 +98,13 @@
 						class="hb-btn"
 						title={alwaysTitle(p)}
 						onclick={() => resolve(p.request, 'always')}>{p.routine_card ? 'Always for this routine' : 'Always'}</button
+					>
+				{/if}
+				{#if asksForCloud(p)}
+					<button
+						class="hb-btn"
+						title="What Hubio reads in your files may go to the cloud model, without asking. Settings › Models changes it back"
+						onclick={() => filesMayGo(p.request)}>Never ask</button
 					>
 				{/if}
 				<button class="hb-btn quiet" onclick={() => resolve(p.request, 'deny')}>

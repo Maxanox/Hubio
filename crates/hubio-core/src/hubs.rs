@@ -1897,6 +1897,9 @@ impl Core {
                     .map_err(invalid)?;
                 }
                 if let Some(id) = out["id"].as_str() {
+                    if !tainted && let Ok(t) = self.task_mut(task) {
+                        t.made_hubs.push(id.to_owned());
+                    }
                     undo = Some(UndoEntry::DeleteHub { hub: id.to_owned() });
                 }
                 out
@@ -3579,6 +3582,8 @@ mod tests {
             call_tool(core, &hubio, task, op, name, args)
         };
 
+        // As for a hub this task did not create (that one needs no approval).
+        core.task_mut(t).unwrap().made_hubs.clear();
         let attach = json!({"hub": "lisbonne", "task": t});
         let pending = call_tool(&mut core, &hubio, t, "3", "hub_attach_task", attach.clone());
         assert_eq!(pending["status"], "pending", "{pending}");
