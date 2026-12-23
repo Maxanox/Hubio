@@ -85,13 +85,13 @@
 <div class={['exchange', entering && 'hb-enter']}>
 	{#if !ex.wake}
 		{#if author}<p class="author">{author}</p>{/if}
-		<p class={['request', author && 'delegated']}><RequestText text={ex.task.description} {onthread} /></p>
+		<p class={['request', author && 'delegated']} data-quotable={/^>/m.test(ex.task.description) || author ? ex.task.id : ''}><RequestText text={ex.task.description} {onthread} /></p>
 	{/if}
 	<div class="reply">
 		{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
 		{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 		<StepList steps={ex.steps} working={ex.working} n={ex.task.id} />
-		{#if ex.reply}<Reply text={ex.reply} streaming={ex.working} {onthread} />{/if}
+		{#if ex.reply}<div data-quotable={ex.task.id}><Reply text={ex.reply} streaming={ex.working} {onthread} /></div>{/if}
 		<!-- Ce que Hubio a retenu : tiré de l'événement de l'outil (memory_save
 		     réussi), jamais de son texte. Se corrige ou s'oublie dans Settings › Memory. -->
 		{#each notes as s (s.key)}
