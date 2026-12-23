@@ -288,6 +288,7 @@ cargo dev doctor                  # vérifie podman, QEMU, OVMF, KVM, llama-serv
 cargo dev demo                    # la démo avec Servo (servo, compositor ou headless)
 cargo dev demo --model gemma      # avec un vrai modèle local (Gemma 4 E2B, téléchargé une fois)
 cargo dev demo --model gemini     # avec Gemini, clé enregistrée dans Settings
+cargo dev update                  # récupère la dernière version, puis relance la démo
 cargo dev image && cargo dev vm   # l'image système, puis la VM QEMU
 cargo dev check                   # format, clippy et tests, comme la CI
 ```
