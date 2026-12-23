@@ -1155,7 +1155,9 @@ impl Core {
                     .and_then(Value::as_str)
                     .map(|t| one_line(t, TITLE_CHARS))
                     .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| short_title(&description));
+                    .unwrap_or_else(|| {
+                        short_title(&crate::app_context::without_viewing(&description))
+                    });
                 let routine = body
                     .get("routine")
                     .and_then(|r| self.journal.render(r).as_str().map(str::to_owned));
@@ -1487,6 +1489,7 @@ impl Core {
                 budget,
                 agent,
                 hub,
+                quotes,
             } => {
                 anyhow::ensure!(
                     !description.trim().is_empty(),
@@ -1512,6 +1515,7 @@ impl Core {
                         "{agent} is disabled: turn it back on from the Components page"
                     );
                 }
+                let (labels, untrusted_from) = self.quoted_labels(&quotes)?;
                 let id = self.next_task;
                 // Le budget d'une réponse (Settings › Limits) ; un budget
                 // donné (outils, essais) passe encore.
@@ -1520,7 +1524,8 @@ impl Core {
                 self.emit(
                     id,
                     "task_created",
-                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "hub": hub}),
+                    json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": agent, "hub": hub,
+                           "labels": labels, "untrusted_from": untrusted_from}),
                 )?;
                 self.audit(Self::actor(peer), json!({"type": "task_created", "task": id, "description": description, "budget": limits.actions, "limits": limits, "agent": agent, "hub": hub}))?;
                 Response::ok(self.task(id)?)
@@ -3043,6 +3048,7 @@ mod tests {
             budget: Some(1.into()),
             agent: Some("org.hubio.hello".parse().unwrap()),
             hub: None,
+            quotes: Vec::new(),
         });
         assert!(!resp.ok);
         // Un autre composant ne peut pas agir pour la tâche.

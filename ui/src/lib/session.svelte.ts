@@ -8,6 +8,7 @@
 // conversation : dans l'accueil, dépliée au-dessus de la barre d'intention
 // ailleurs). Un seul sondage du cœur, tenu par le layout (`watch`).
 
+import type { QuotedReply } from './quotes.js';
 import { core, type Component, type PendingRequest, type Resolution, type Settings, type Task } from './core.js';
 import { applyEvent, newThread, type Thread } from './agent-events.js';
 import { shell, type SystemInfo } from './shell.js';
@@ -98,6 +99,9 @@ class Session {
 	omniscient = $state(false);
 	/** Le texte en cours de saisie pour Hubio : le même dans tous ses champs. */
 	draft = $state('');
+	/** The replies to selected passages, waiting to go out with the next
+	 *  message of their conversation (#lib/quotes.ts). */
+	replies: QuotedReply[] = $state([]);
 	/** La boîte du contenu de la page (en pixels), où se centre la barre flottante. */
 	center: { x: number; width: number } | null = $state(null);
 	/** Met le curseur dans le champ de la conversation (posé par elle quand elle est montée). */
@@ -170,12 +174,12 @@ class Session {
 	/** Vrai si le modal est ouvert ou vient de se fermer (l'app revient). */
 	modalRecent = () => this.modal || Date.now() - this.modalClosed < 2000 || breadcrumb.recent();
 	/** Une demande à Hubio dans le contexte de la page (le hub ouvert), sinon hors de tout hub. */
-	askHere = async (text: string) => {
+	askHere = async (text: string, quotes: number[] = []) => {
 		const hub = this.conversation;
-		if (!hub) return this.ask(text);
+		if (!hub) return this.ask(text, quotes);
 		if (!this.hubio) return;
 		try {
-			await hubs.ask(hub, this.hubio.id, text);
+			await hubs.ask(hub, this.hubio.id, text, quotes);
 			await this.refresh();
 		} catch (e) {
 			this.error = (e as Error).message;
@@ -385,10 +389,10 @@ class Session {
 	}
 
 	/** Une demande à Hubio, hors de tout hub. */
-	ask = async (text: string) => {
+	ask = async (text: string, quotes: number[] = []) => {
 		if (!this.hubio) return;
 		try {
-			await core.createTask(text, undefined, this.hubio.id);
+			await core.createTask(text, undefined, this.hubio.id, quotes);
 			await this.refresh();
 		} catch (e) {
 			this.error = (e as Error).message;

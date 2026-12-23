@@ -35,6 +35,8 @@ Fedora.
   avec un cache Cargo puis construit l'image avec `--build-arg
   HUBIO_BIN=prebuilt` (binaires pris dans `prebuilt/`) : Servo n'est compilé en
   entier que la première fois ou quand `Cargo.lock` change.
+- `signing-key.sh`, `publish.sh` : la signature et la publication de l'image par
+  la CI (canaux `dev` et `stable`), voir `docs/mises-a-jour.md`.
 - `run-qemu.sh` : démarre le disque (UEFI, KVM si disponible, SSH sur le port
   2222). Marche aussi sous WSL2 ; sans GL par défaut (le GL de WSLg échoue),
   `HUBIO_QEMU_GL=1` pour le forcer. Sans KVM, le démarrage prend plusieurs minutes.

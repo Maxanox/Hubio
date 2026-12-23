@@ -222,7 +222,7 @@
 					<span class="empty-icon"><GamepadIcon class="size-8" color={ink.muted} strokeWidth={1.5} data-n={n()} /></span>
 					{#if !steamApp && !steam?.found}
 						<h1>No games here yet</h1>
-						<p>Steam is not installed on this machine. The Hubio system image ships with it; elsewhere, install it and come back.</p>
+						<p>Steam is not installed on this machine. Install it and come back. The published Hubio image doesn’t include it yet.</p>
 					{:else if !steam?.found}
 						<h1>Sign in to Steam</h1>
 						<p>Open Steam once to sign in. Your installed games will then show up here, with your play time.</p>

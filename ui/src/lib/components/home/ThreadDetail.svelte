@@ -7,6 +7,7 @@
 	// qui visait un autre sujet est renvoyé à Hubio, qui le confie au bon
 	// thread : le chat dit où il est allé. Ce que l'agent a fait en détail
 	// (l'audit de ses tours) se déplie sous l'en-tête.
+	import { tick } from 'svelte';
 	import { core, type AuditEntry, type Change, type PendingRequest, type Task } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { running, turns } from '#lib/threads.js';
@@ -14,6 +15,9 @@
 	import AppIcon from './AppIcon.svelte';
 	import ExchangeView from '#lib/components/ExchangeView.svelte';
 	import RequestText from '#lib/components/RequestText.svelte';
+	import SelectionReply from '#lib/components/SelectionReply.svelte';
+	import ReplyChips from '#lib/components/ReplyChips.svelte';
+	import { composeReplies, type Passage, type QuotedReply } from '#lib/quotes.js';
 	import AgentLog from '#lib/components/AgentLog.svelte';
 	import XIcon from '@lucide/svelte/icons/x';
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
@@ -106,14 +110,31 @@
 		onchange();
 	}
 
+	/** The replies to passages of this thread, sent with the next message
+	 *  (the core already gives it the thread's labels). */
+	let allReplies: QuotedReply[] = $state([]);
+	const replies = $derived(allReplies.filter((r) => r.conversation === String(root.id)));
+	let selection: ReturnType<typeof SelectionReply> | undefined = $state();
+	let messageField: HTMLTextAreaElement | undefined = $state();
+	let replyKey = 0;
+	function addReply(p: Passage, reply: string) {
+		allReplies = [...allReplies, { ...p, reply, key: replyKey++, conversation: String(root.id) }];
+		tick().then(() => messageField?.focus());
+	}
+	const dropReplies = (keys: number[]) => (allReplies = allReplies.filter((r) => !keys.includes(r.key)));
+
 	async function write() {
-		const text = message.trim();
-		if (!text || sending) return;
+		if (sending) return;
+		selection?.commit();
+		const quoted = replies;
+		const text = composeReplies(quoted, message.trim());
+		if (!text) return;
 		sending = true;
 		error = '';
 		try {
 			await core.writeToThread(root.id, text);
 			message = '';
+			dropReplies(quoted.map((r) => r.key));
 			await session.refresh();
 			atBottom();
 		} catch (e) {
@@ -318,7 +339,7 @@
 				{#if ex.task.redirected !== undefined}
 					{@const turn = ex.task}
 					<div class="flex flex-col gap-2">
-						<p class="bubble"><RequestText text={turn.description} onthread={(id) => onopen?.(id)} /></p>
+						<p class="bubble" data-quotable={turn.id}><RequestText text={turn.description} onthread={(id) => onopen?.(id)} /></p>
 						<div class="referral">
 							<CornerDownRightIcon class="size-3.5 flex-none" color={ink.muted} />
 							<div class="min-w-0">
@@ -349,16 +370,21 @@
 				{/if}
 			{/each}
 		</div>
+		{#key root.id}
+			<SelectionReply bind:this={selection} feed={defile} onreply={addReply} />
+		{/key}
 	</div>
 
 	<form
-		class={embedded ? ['hb-float-input hb-chat-field', input && 'focus'] : 'write'}
+		class={[embedded ? 'hb-float-input hb-chat-field' : 'write', embedded && input && 'focus', replies.length > 0 && 'has-replies']}
 		onsubmit={(e) => {
 			e.preventDefault();
 			write();
 		}}
 	>
+		<ReplyChips {replies} onremove={(key) => dropReplies([key])} />
 		<textarea
+			bind:this={messageField}
 			class={embedded ? '' : 'hb-input'}
 			rows="1"
 			placeholder={embedded ? `Reply to ${agentName(root.agent) ?? 'this thread'}…` : 'Write to this thread…'}
@@ -369,7 +395,7 @@
 			onblur={() => (input = false)}
 			disabled={sending}
 		></textarea>
-		<button class={embedded ? 'send' : 'hb-btn primary icon'} type="submit" disabled={!message.trim() || sending} aria-label="Send">
+		<button class={embedded ? 'send' : 'hb-btn primary icon'} type="submit" disabled={(!message.trim() && replies.length === 0) || sending} aria-label="Send">
 			<ArrowUpIcon class="size-4" color={ink.onLight} />
 		</button>
 	</form>
@@ -422,6 +448,8 @@
 		padding: 1rem max(1.125rem, calc((100% - var(--hb-chat-col)) / 2));
 	}
 	.defile {
+		/* The reply field of a selected passage is placed in it. */
+		position: relative;
 		flex: 1;
 		min-height: 0;
 		display: flex;
@@ -442,6 +470,9 @@
 		gap: 0.5rem;
 		padding: 0.875rem 1.5rem 1rem;
 		border-top: 1px solid var(--hb-line);
+	}
+	.write.has-replies {
+		flex-wrap: wrap;
 	}
 	.write textarea {
 		min-height: 2.25rem;

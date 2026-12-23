@@ -91,7 +91,7 @@
 
 	function time(ms: number | null): string {
 		if (!ms || ms >= 2 ** 53 - 1) return 'until you turn it off';
-		return 'until ' + new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+		return 'until ' + new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 	}
 </script>
 

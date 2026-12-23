@@ -92,18 +92,21 @@
 			resumeError = (e as Error).message;
 		}
 	}
+
+	/** Who sent the request, when it is not the user typing it. */
+	const sender = $derived(author ?? (ex.task.routine ? `Routine · ${ex.task.routine}` : undefined));
 </script>
 
 <div class={['exchange', entering && 'hb-enter']}>
 	{#if !ex.wake}
-		{#if author ?? ex.task.routine}<p class="author">{author ?? `Routine · ${ex.task.routine}`}</p>{/if}
-		<p class={['request', (author ?? ex.task.routine) && 'delegated']}><RequestText text={ex.task.description} {onthread} /></p>
+		{#if sender}<p class="author">{sender}</p>{/if}
+		<p class={['request', sender && 'delegated']} data-quotable={/^>/m.test(ex.task.description) || sender ? ex.task.id : ''}><RequestText text={ex.task.description} {onthread} /></p>
 	{/if}
 	<div class="reply">
 		{#if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
 		{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
 		<StepList steps={ex.steps} working={ex.working} n={ex.task.id} />
-		{#if ex.reply}<Reply text={ex.reply} streaming={ex.working} {onthread} />{/if}
+		{#if ex.reply}<div data-quotable={ex.task.id}><Reply text={ex.reply} streaming={ex.working} {onthread} /></div>{/if}
 		<!-- Ce que Hubio a retenu : tiré de l'événement de l'outil (memory_save
 		     réussi), jamais de son texte. Se corrige ou s'oublie dans Settings › Memory. -->
 		{#each notes as s (s.key)}

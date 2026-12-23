@@ -266,7 +266,7 @@
 	const briefWaiting = $derived(brief?.points.some(waitingPoint) ?? false);
 	/** Hubio passe sur le Home en ce moment. */
 	const arrange = $derived(!!home?.last_run && !['done', 'failed', 'cancelled'].includes(home.last_run.state));
-	const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+	const time = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 	const NAMES = $derived(Object.fromEntries(Object.entries(objectKinds).map(([k, g]) => [k, g.name])));
 
 	async function reply(action: HomeAction) {

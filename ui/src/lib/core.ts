@@ -957,11 +957,13 @@ export const core = {
   ping: () => call<{ pong: boolean; version: string }>("ping"),
   listComponents: () => call<Component[]>("list_components"),
   /** Sans `budget`, le cœur donne celui d'une réponse (Settings › Limits). */
-  createTask: (description: string, budget?: number, agent?: string) =>
+  createTask: (description: string, budget?: number, agent?: string, quotes: number[] = []) =>
     call<Task>("create_task", {
       description,
       ...(budget !== undefined ? { budget } : {}),
       ...(agent ? { agent } : {}),
+      // The tasks whose replies the message quotes (#lib/quotes.ts).
+      ...(quotes.length ? { quotes } : {}),
     }),
   cancelTask: (task: number) => call<Task>("cancel_task", { task }),
   /** Écrire dans un thread : le même agent reprend le travail avec ce message (une suite du thread). */

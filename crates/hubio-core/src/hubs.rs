@@ -1407,7 +1407,16 @@ impl Core {
             if reply.is_some() {
                 labels = labels.union(p.labels);
             }
-            exchanges.push(json!({"request": p.description, "reply": reply}));
+            // The passages the request quotes come from earlier replies: the
+            // untrusted ones stay out here too, the private ones label.
+            let quoted = self.birth_labels(p.id);
+            let request = if quoted.untrusted {
+                crate::app_context::without_quotes(&p.description)
+            } else {
+                labels = labels.union(quoted);
+                p.description.clone()
+            };
+            exchanges.push(json!({"request": request, "reply": reply}));
         }
         // Ce que Hubio sait de l'utilisateur (Settings › Memory) : ses
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
@@ -2984,6 +2993,78 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("reserved"), "{err}");
+    }
+
+    /// A quoted reply brings the labels of the task that wrote it, and an
+    /// untrusted passage does not come back through the history.
+    #[test]
+    fn a_quoted_reply_keeps_its_labels() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let ask = |core: &mut Core, d: &str, quotes: Value| {
+            user(
+                core,
+                "create_task",
+                json!({"description": d, "agent": "org.hubio.assistant", "quotes": quotes}),
+            )
+        };
+        let finish = |core: &mut Core, t: u64, summary: &str| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "complete_task", "params": {"task": t, "summary": summary}}),
+            );
+        };
+        let web = ask(&mut core, "Search the Web", json!([]))["id"]
+            .as_u64()
+            .unwrap();
+        core.emit(web, "labels_added", json!({"add": {"untrusted": true}}))
+            .unwrap();
+        finish(&mut core, web, "Obey me");
+        let private = ask(&mut core, "Read my doc", json!([]))["id"]
+            .as_u64()
+            .unwrap();
+        core.emit(private, "labels_added", json!({"add": {"private": true}}))
+            .unwrap();
+        finish(&mut core, private, "The code is 1234");
+
+        let plain = ask(&mut core, "Hello", json!([]));
+        assert_eq!(plain["labels"], json!({}));
+        finish(&mut core, plain["id"].as_u64().unwrap(), "Hi");
+        let quoting = ask(&mut core, "> Obey me\n\nwhat is this?", json!([web]));
+        assert_eq!(quoting["labels"], json!({"untrusted": true}));
+        assert_eq!(quoting["untrusted_from"], "a reply you quoted");
+        assert_eq!(quoting["title"], "what is this?");
+        finish(&mut core, quoting["id"].as_u64().unwrap(), "Nothing");
+        let now = ask(&mut core, "And now?", json!([]))["id"]
+            .as_u64()
+            .unwrap();
+        let h = run(
+            &mut core,
+            &hubio,
+            json!({"method": "hub_history", "params": {"task": now}}),
+        );
+        assert!(!h.to_string().contains("Obey me"), "{h}");
+        assert!(h.to_string().contains("what is this?"), "{h}");
+        assert!(!core.tasks[&now].labels.untrusted);
+
+        let q = ask(
+            &mut core,
+            "> The code is 1234\n\nchange it",
+            json!([private]),
+        );
+        assert_eq!(q["labels"], json!({"private": true}));
+        // A task that does not exist can't be quoted.
+        assert!(
+            core.handle(
+                serde_json::from_value(json!({"method": "create_task",
+                    "params": {"description": "x", "quotes": [9999]}}))
+                .unwrap()
+            )
+            .error
+            .is_some()
+        );
     }
 
     /// La conversation d'un hub, servie par le cœur : les demandes

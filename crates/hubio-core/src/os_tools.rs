@@ -534,6 +534,9 @@ impl Core {
                 if t.labels.untrusted || relabeled {
                     continue;
                 }
+            } else if self.birth_labels(t.id).untrusted {
+                // The request itself quotes an untrusted reply.
+                continue;
             }
             labels.private |= t.labels.private;
             let mut hit = json!({"from": h["from"], "snippet": h["snippet"]});
