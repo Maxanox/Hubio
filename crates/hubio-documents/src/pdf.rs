@@ -12,11 +12,8 @@ use hayro_interpret::{
 };
 use kurbo::{BezPath, Rect};
 
-#[cfg(feature = "draw")]
 use crate::apart::{self, Job};
-use crate::cut;
-#[cfg(feature = "draw")]
-use crate::guarded;
+use crate::{cut, guarded};
 
 /// Pages read for their text.
 const MAX_PAGES: usize = 2_000;
@@ -30,7 +27,6 @@ fn open(bytes: Vec<u8>) -> anyhow::Result<Pdf> {
 }
 
 /// How large each page is, in points, as it is shown.
-#[cfg(feature = "draw")]
 pub fn pages(bytes: Vec<u8>) -> anyhow::Result<Vec<(f32, f32)>> {
     let sizes = apart::run(Job::Pages, bytes)?;
     std::str::from_utf8(&sizes)?
@@ -42,7 +38,6 @@ pub fn pages(bytes: Vec<u8>) -> anyhow::Result<Vec<(f32, f32)>> {
         .collect()
 }
 
-#[cfg(feature = "draw")]
 pub(crate) fn read_pages(bytes: Vec<u8>) -> anyhow::Result<Vec<(f32, f32)>> {
     guarded(|| {
         Ok(open(bytes)?
