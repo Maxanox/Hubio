@@ -451,32 +451,16 @@ fn answer(stream: &UnixStream, updater: &Updater, allowed_uid: u32) -> anyhow::R
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
 
-    /// A bootc that keeps its state in files next to it.
-    const FAKE: &str = r#"#!/bin/sh
-d=$(dirname "$0"); echo "$*" >> "$d/calls"
-v() { echo "{\"image\":{\"image\":{\"image\":\"ghcr.io/maxanox/hubio:dev\"},\"version\":\"$1\",\"timestamp\":null,\"imageDigest\":\"sha256:$1\"},\"cachedUpdate\":$2}"; }
-case "$1" in
-status)
-  c=null; [ -e "$d/found" ] && c='{"version":"2","timestamp":null,"imageDigest":"sha256:2"}'
-  s=null; [ -e "$d/staged" ] && s=$(v 2 null)
-  q=false; [ -e "$d/back" ] && q=true
-  echo "{\"spec\":{\"image\":{\"image\":\"ghcr.io/maxanox/hubio:dev\"}},\"status\":{\"booted\":$(v 1 "$c"),\"staged\":$s,\"rollback\":$(v 0 null),\"rollbackQueued\":$q}}";;
-upgrade)
-  [ -e "$d/fail" ] && { echo "pulling" >&2; echo "error: A signature was required, but no signature exists" >&2; exit 1; }
-  touch "$d/found"; [ "$2" = --check ] || touch "$d/staged";;
-rollback) rm -f "$d/staged"; touch "$d/back";;
-esac
-"#;
+    /// A committed file, linked: a script a test just wrote can't always be
+    /// run while other tests start processes ("Text file busy").
+    const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-bootc.sh");
 
     fn updater() -> (tempfile::TempDir, Updater) {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("bootc");
-        std::fs::write(&program, FAKE).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(FAKE, &program).unwrap();
         let u = Updater::open(Runner::Direct(program), dir.path());
         (dir, u)
     }
@@ -504,7 +488,7 @@ esac
     fn checks_downloads_and_restarts() {
         let (dir, u) = updater();
         let v = u.handle(UpdateAction::Get).unwrap();
-        assert_eq!(v["supported"], true);
+        assert_eq!(v["supported"], true, "{v}");
         assert_eq!(v["booted"]["version"], "1");
         assert_eq!(v["follows"], "ghcr.io/maxanox/hubio:dev");
         assert!(v["available"].is_null() && v["ready"].is_null());
@@ -581,8 +565,7 @@ esac
     #[test]
     fn a_request_waits_for_the_status_being_read() {
         let (dir, u) = updater();
-        let program = dir.path().join("bootc");
-        std::fs::write(&program, FAKE.replacen('\n', "\nsleep 0.3\n", 1)).unwrap();
+        std::fs::write(dir.path().join("slow"), "").unwrap();
         let first = u.clone();
         let reader = std::thread::spawn(move || first.refresh(FRESH));
         std::thread::sleep(Duration::from_millis(100));
