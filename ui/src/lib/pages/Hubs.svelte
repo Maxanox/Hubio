@@ -207,7 +207,7 @@
 		padding-top: var(--hb-topbar);
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
-		background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
+		background-image: var(--hb-backdrop);
 	}
 	.columns {
 		display: grid;
@@ -230,7 +230,7 @@
 	}
 	.lateral {
 		padding: 1.5rem 1rem;
-		background: rgb(255 255 255 / 0.02);
+		background: var(--hb-sunken);
 		border-left: 1px solid var(--hb-line);
 	}
 	.error {

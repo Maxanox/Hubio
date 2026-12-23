@@ -15,7 +15,7 @@
 	import { windows } from '#lib/floating.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { shell, visitable, type FloatFrame } from '#lib';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
@@ -515,7 +515,7 @@
 	}
 	/* Page morte : le shell ne dessine plus rien, donc plus son voile. */
 	.outside.scrim {
-		background: rgb(0 0 0 / 0.62);
+		background: var(--hb-scrim);
 	}
 	.dead {
 		display: flex;

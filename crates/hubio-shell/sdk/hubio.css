@@ -75,7 +75,7 @@ body {
 }
 .h-button:hover { background: var(--hb-surface-hover); }
 .h-button.h-primary { background: var(--hb-text); color: var(--hb-on-light); border-color: transparent; }
-.h-button.h-primary:hover { background: rgb(255 255 255); }
+.h-button.h-primary:hover { background: var(--hb-text-strong); }
 .h-input {
   font: inherit; font-size: var(--hb-text-sm); color: var(--h-text); background: var(--h-surface);
   border: 1px solid var(--hb-line-strong); border-radius: var(--hb-radius-sm);

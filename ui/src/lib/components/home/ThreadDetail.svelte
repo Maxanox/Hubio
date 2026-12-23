@@ -20,7 +20,7 @@
 	import { n } from '../hub/Block.svelte';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import CornerDownRightIcon from '@lucide/svelte/icons/corner-down-right';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { autogrow } from '#lib/autogrow.js';
 
 	let {
@@ -380,7 +380,7 @@
 	.scrim {
 		position: fixed;
 		inset: 0;
-		background: rgb(5 6 9 / 0.6);
+		background: var(--hb-scrim);
 		z-index: 25;
 	}
 	.panel {
@@ -638,6 +638,6 @@
 		color: var(--hb-danger);
 	}
 	.action.danger:hover {
-		background: rgb(240 128 128 / 0.22);
+		background: var(--hb-danger-soft);
 	}
 </style>

@@ -9,7 +9,7 @@
 	import { goto } from '$app/navigation';
 		import { core, shell, type AppInfo, type NativeApp } from '#lib';
 	import { session } from '#lib/session.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { memo } from '#lib/memo.js';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import AppRights from '#lib/components/home/AppRights.svelte';
@@ -241,7 +241,7 @@
 		padding-top: var(--hb-topbar);
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
-		background-image: radial-gradient(56rem 28rem at 50% -10rem, rgb(142 150 255 / 0.1), transparent 70%);
+		background-image: radial-gradient(56rem 28rem at 50% -10rem, rgb(var(--hb-accent-c) / 0.1), transparent 70%);
 	}
 	.body {
 		flex: 1;
@@ -341,7 +341,7 @@
 	}
 	/* Les pages du système : la marque de Hubio, le seul dégradé. */
 	.mark {
-		background: linear-gradient(140deg, rgb(126 134 255), rgb(170 120 240));
+		background: var(--hb-mark);
 	}
 	.create {
 		border: 1px dashed var(--hb-line-strong);

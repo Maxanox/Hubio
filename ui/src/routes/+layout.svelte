@@ -6,6 +6,7 @@
 	import { syncFields, iconColors } from '#lib/servo-compat.js';
 	import { core, shell, type UseKind } from '#lib';
 	import { provideClipboard } from '#lib/clipboard.js';
+	import { applyAppearance, loadAppearance } from '#lib/appearance.svelte.js';
 	import { memo, preheat } from '#lib/memo.js';
 	import { loadMotion } from '#lib/motion.js';
 	import { params } from '#lib/navigation.js';
@@ -28,6 +29,9 @@
 	// Sous Servo, Entrée ne doit pas partir avant les dernières lettres tapées.
 	syncFields();
 	provideClipboard();
+	loadAppearance();
+	// "Auto" turns with the hour.
+	$effect(() => applyAppearance(null, session.now));
 
 	// Une page de l'accueil qui s'ouvre doit se voir : le shell ramène
 	// l'accueil devant les apps (dans une app seule, l'appel est refusé).

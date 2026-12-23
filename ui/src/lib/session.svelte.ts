@@ -73,8 +73,8 @@ function summarized(feed?: Thread): boolean {
 }
 
 /** Les vues du modal de Hubio : chercher partout (Super+K), la conversation
- *  (Super+J), chercher sur le Web (Super+T). */
-export type ModalView = 'search' | 'chat' | 'web';
+ *  (Super+J), chercher sur le Web (Super+T), what was copied (Super+V). */
+export type ModalView = 'search' | 'chat' | 'web' | 'clipboard';
 
 class Session {
 	now = $state(new Date());

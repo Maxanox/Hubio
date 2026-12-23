@@ -18,7 +18,7 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { copyText } from '#lib/clipboard.js';
 	import { stripTags } from '#lib/objects.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { core, type PendingRequest, type Resolution } from '#lib';
 	import type { Exchange } from '#lib/exchange.js';
 	import { session } from '#lib/session.svelte.js';
@@ -69,8 +69,8 @@
 	);
 
 	let copied = $state(false);
-	function copyReply() {
-		if (!copyText(stripTags(ex.reply))) return;
+	async function copyReply() {
+		if (!await copyText(stripTags(ex.reply))) return;
 		copied = true;
 		setTimeout(() => (copied = false), 1600);
 	}
@@ -148,11 +148,6 @@
 		{:else if ex.task.state === 'failed'}
 			<p class="note failure">{agent} couldn't reply.{#if ex.error}&nbsp;{ex.error}{/if}</p>
 		{/if}
-		{#if ex.reply && !ex.working}
-			<button class="copy" onclick={copyReply} title="Copy the reply">
-				{#if copied}<CheckIcon class="size-3.5" color={ink.muted} data-n="{ex.task.id}-check" /> Copied{:else}<CopyIcon class="size-3.5" color={ink.muted} data-n="{ex.task.id}-copy" /> Copy{/if}
-			</button>
-		{/if}
 		{#if ex.threads.length > 0}
 			<!-- Les threads lancés, notés sous la réponse. -->
 			<div class="flex flex-col items-start">
@@ -162,10 +157,16 @@
 			</div>
 		{/if}
 	</div>
+	{#if ex.reply && !ex.working}
+		<button class="copy" onclick={copyReply} title="Copy the reply">
+			{#if copied}<CheckIcon class="size-3.5" color={ink.muted} data-n="{ex.task.id}-check" /> Copied{:else}<CopyIcon class="size-3.5" color={ink.muted} data-n="{ex.task.id}-copy" /> Copy{/if}
+		</button>
+	{/if}
 </div>
 
 <style>
 	.exchange {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
@@ -219,8 +220,11 @@
 	.failure {
 		color: var(--hb-danger);
 	}
+	/* In the space between two exchanges: it takes none of its own. */
 	.copy {
-		align-self: flex-start;
+		position: absolute;
+		left: 0;
+		bottom: -1.625rem;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.375rem;

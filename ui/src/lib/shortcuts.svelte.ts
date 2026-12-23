@@ -19,7 +19,8 @@ export type ShortcutAction =
 	| 'float'
 	| 'anywhere'
 	| 'web_sidebar'
-	| 'add_tab';
+	| 'add_tab'
+	| 'clipboard';
 
 export interface ShortcutRow {
 	id: ShortcutAction;
@@ -48,7 +49,8 @@ const DEFAULTS: Record<ShortcutAction, string[]> = {
 	float: ['Ctrl+Shift+P', 'Super+P', 'Ctrl+Alt+P'],
 	anywhere: ['Ctrl+Shift+Space', 'Super+G', 'Ctrl+Alt+G'],
 	web_sidebar: ['Ctrl+S', 'Super+B', 'Ctrl+Alt+B'],
-	add_tab: ['Ctrl+Shift+A', 'Super+A', 'Ctrl+Alt+A']
+	add_tab: ['Ctrl+Shift+A', 'Super+A', 'Ctrl+Alt+A'],
+	clipboard: ['Ctrl+Shift+V', 'Super+V', 'Ctrl+Alt+V']
 };
 
 export const shortcuts = $state<{ bindings: Record<ShortcutAction, string[]> }>({

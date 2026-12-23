@@ -431,6 +431,11 @@ export interface InterfacePreferences {
   /** La taille de l'interface en pour cent (250 : un pixel CSS = 2,5 pixels
    *  de l'écran) ; absente ou null : automatique, d'après l'écran. */
   scale?: number | null;
+  theme?: "dark" | "light" | "auto";
+  accent?: "periwinkle" | "sky" | "teal" | "green" | "rose" | "violet" | "coral" | "graphite";
+  backdrop?: "glow" | "plain" | "aurora" | "dusk" | "meadow" | "paper";
+  /** Don't keep what is copied (Super+V). */
+  clipboard_off?: boolean;
   /** L'échelle automatique que le shell a choisie pour l'écran, en pour
    *  cent (ajoutée par le shell, absente hors du shell). */
   auto_scale?: number;

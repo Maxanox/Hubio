@@ -4,7 +4,7 @@
 	// Autoriser une fois, dans tout le hub, voir le thread, ou refuser.
 	import { canAlways, type PendingRequest, type Resolution } from '#lib';
 	import { proposal, type NameOf } from '#lib/hubs.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { n } from './Block.svelte';
 

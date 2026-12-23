@@ -3,7 +3,7 @@
 	// la même teinte), l'icône tirée de quelques mots du nom, la teinte de
 	// l'identifiant. Mêmes précautions Servo qu'AppIcon : couleur lue une
 	// fois, un numéro par exemplaire, une taille = une classe.
-	import { tints } from '#lib/palette.js';
+	import { tint } from '#lib/palette.svelte.js';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import SendIcon from '@lucide/svelte/icons/send';
 	import BriefcaseIcon from '@lucide/svelte/icons/briefcase';
@@ -33,17 +33,11 @@
 
 	let number = 0;
 
-	function hue(id: string): readonly [number, number, number] {
-		let h = 7;
-		for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-		return tints[h % tints.length];
-	}
-
 	/** L'icône et la couleur d'un hub, pour qui l'affiche sans le carré (une pastille). */
 	export function hubIcon(id: string, name: string): { icon: typeof LayersIcon; color: string } {
 		return {
 			icon: words.find(([re]) => re.test(name))?.[1] ?? LayersIcon,
-			color: `rgb(${hue(id).join(', ')})`
+			color: `rgb(${tint(id, 7).join(', ')})`
 		};
 	}
 </script>
@@ -53,7 +47,7 @@
 
 	let { id, name, size = 'md' }: { id: string; name: string; size?: 'md' | 'sm' } = $props();
 	const Icon = untrack(() => words.find(([re]) => re.test(name))?.[1] ?? LayersIcon);
-	const rgb = untrack(() => hue(id).join(', '));
+	const rgb = $derived(tint(id, 7).join(', '));
 	const n = ++number;
 	const sizeClass = { md: 'size-5', sm: 'size-3.5' } as const;
 </script>

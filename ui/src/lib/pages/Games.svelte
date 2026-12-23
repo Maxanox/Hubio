@@ -6,7 +6,7 @@
 	// gamescope. Restent dans Steam : connexion, achats, installation, réglages
 	// des manettes.
 	import { shell, type Game, type NativeApp, type SteamLibrary } from '#lib';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { memo } from '#lib/memo.js';
 	import { session } from '#lib/session.svelte.js';
 	import SearchIcon from '@lucide/svelte/icons/search';

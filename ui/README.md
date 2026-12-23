@@ -16,7 +16,7 @@ texte) et des classes `.hb-*` (page, barre, bouton, champ, ligne de liste,
 sous `hubio://theme/hubio.css`. Règles pour une page ou un composant :
 
 - aucune couleur en dur, toujours un jeton ; les icônes SVG prennent les
-  mêmes couleurs en `rgb()` dans `src/lib/palette.ts` ;
+  mêmes couleurs en `rgb()` dans `src/lib/palette.svelte.ts` ;
 - une page autre que l'accueil : `hb-page` (sous la barre du haut, posée par
   le layout sur toutes les pages), l'en-tête `PageBar`, puis `hb-body`
   avec une colonne de lecture (`hb-column`) et, s'il y a une liste, un panneau

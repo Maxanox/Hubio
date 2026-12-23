@@ -23,7 +23,7 @@
 		align-items: center;
 		justify-content: center;
 		flex: none;
-		background: linear-gradient(140deg, rgb(126 134 255), rgb(170 120 240));
+		background: var(--hb-mark);
 	}
 	.lg {
 		width: 2.5rem;

@@ -20,7 +20,7 @@
 		type NameOf,
 		type Preview
 	} from '#lib/hubs.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import AppIcon from '../home/AppIcon.svelte';
 	import ApprovalRow from './ApprovalRow.svelte';
 	import Widget from '../widget/Widget.svelte';

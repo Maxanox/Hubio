@@ -6,9 +6,11 @@
 import type { AppInfo, OsItem, RecentUse, SearchHit, Task } from '#lib';
 import type { HubMember, HubSummary } from '#lib/hubs.js';
 import type { Here } from '#lib/here.js';
+import type { Clip } from '#lib/shell.js';
+import { instantAnswer } from '#lib/instant.js';
 import { stripTags } from '#lib/objects.js';
 
-export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'doc' | 'file' | 'thread' | 'agent' | 'web';
+export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'page' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip';
 
 export interface Result {
 	key: string;
@@ -26,6 +28,10 @@ export interface Result {
 	/** What it is as a hub member: the line can be dragged into a hub
 	 *  (#lib/drag.svelte.ts). */
 	member?: HubMember;
+	/** What Enter copies (an answer given while typing). */
+	copy?: string;
+	/** A colour to show beside it. */
+	swatch?: string;
 }
 
 export interface ResultGroup {
@@ -239,6 +245,22 @@ export function groupResults(d: SearchData): ResultGroup[] {
 		return groups;
 	}
 
+	// Answered while typing, with no model: a sum, a conversion, the time
+	// somewhere else. First, and Enter copies it.
+	const answer = instantAnswer(d.query);
+	if (answer)
+		add('Answer', [
+			{
+				key: 'answer:' + answer.answer,
+				kind: 'answer',
+				title: answer.answer,
+				sub: answer.about,
+				what: 'Copy',
+				copy: answer.copy,
+				swatch: answer.swatch
+			}
+		]);
+
 	// Une adresse tapée : la page s'ouvre en visite, par-dessus (docs/visite.md).
 	const toSite = typedSite(d.query, d.apps, appResult);
 	if (toSite) add('On the Web', toSite);
@@ -396,6 +418,33 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	// d'une adresse, déjà proposée en tête).
 	if (!toSite && d.engine) add('On the Web', [searchResult(d.engine, d.query)]);
 	return groups;
+}
+
+/** Super+V: what was copied lately, to paste again where the cursor was. */
+export function groupClips(clips: Clip[], query: string, now = Date.now()): ResultGroup[] {
+	const q = stripAccents(query.trim());
+	const results = clips
+		.filter((c) => !q || stripAccents(c.text).includes(q))
+		.map((c): Result => {
+			const text = c.text.trim().replace(/\s+/g, ' ');
+			const size = c.lines > 1 ? `${c.lines} lines` : c.characters > 160 ? `${c.characters} characters` : '';
+			return {
+				key: 'clip:' + c.id,
+				kind: 'clip',
+				title: text.length > 160 ? text.slice(0, 160) + '…' : text,
+				sub: [size, ago(now - c.at_ms)].filter(Boolean).join(' · '),
+				what: 'Paste',
+				swatch: /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(text) ? text : undefined
+			};
+		});
+	return results.length ? [{ title: 'Copied lately', results }] : [];
+}
+
+function ago(ms: number): string {
+	const min = Math.floor(ms / 60_000);
+	if (min < 1) return 'just now';
+	if (min < 60) return `${min} min ago`;
+	return min < 1440 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} d ago`;
 }
 
 /** Une adresse tapée : la visite du site, et les apps Web installées de ce

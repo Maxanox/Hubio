@@ -11,7 +11,7 @@ html, body { margin: 0; height: 100%; }
 /* ---- Colonne des docs ---- */
 #side {
   width: 19rem; flex: none; display: flex; flex-direction: column;
-  background: rgb(255 255 255 / 0.02); border-right: 1px solid var(--hb-line);
+  background: var(--hb-sunken); border-right: 1px solid var(--hb-line);
 }
 .header {
   display: flex; align-items: center; justify-content: space-between;
@@ -80,7 +80,7 @@ html, body { margin: 0; height: 100%; }
 /* ---- Zone principale ---- */
 #main-part {
   flex: 1; min-width: 0; display: flex; flex-direction: column;
-  background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.1), transparent 70%);
+  background-image: var(--hb-backdrop);
 }
 .empty {
   margin: auto; max-width: 26rem; padding: 1.5rem; text-align: center;
@@ -161,7 +161,7 @@ html, body { margin: 0; height: 100%; }
 #message {
   position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%);
   padding: 0.5rem 0.875rem; border-radius: var(--hb-radius-md); font-size: var(--hb-text-sm);
-  background: rgb(30 31 38); border: 1px solid var(--hb-line-strong);
+  background: var(--hb-menu); border: 1px solid var(--hb-line-strong);
 }
 #message.error { color: var(--hb-danger); }
 
@@ -281,7 +281,7 @@ input:placeholder-shown::selection { background: transparent; }
 }
 .doc-table tr > :first-child { border-left: 1px solid var(--hb-line); }
 .doc-table thead th {
-  border-top: 1px solid var(--hb-line); background: rgb(255 255 255 / 0.03);
+  border-top: 1px solid var(--hb-line); background: var(--hb-sunken);
   font-weight: 600; padding-right: 1.75rem;
 }
 .doc-table thead th:first-child { border-top-left-radius: var(--hb-radius-sm); }
@@ -314,7 +314,7 @@ input:placeholder-shown::selection { background: transparent; }
   display: block; font-size: var(--hb-text-xs); color: var(--hb-text-3);
   text-decoration: line-through; text-decoration-color: var(--hb-danger);
 }
-.doc-table tr.row-added td:not(.end-line) { background: rgb(142 150 255 / 0.08); }
+.doc-table tr.row-added td:not(.end-line) { background: rgb(var(--hb-accent-c) / 0.08); }
 .doc-table tr.row-added td:first-child { box-shadow: inset 3px 0 0 var(--hb-accent); }
 .doc-table tr.row-removed td { color: var(--hb-text-3); cursor: default; }
 .doc-table tr.row-removed del { text-decoration-color: var(--hb-danger); }

@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import type { HubSummary } from '#lib/hubs.js';
 	import HubIcon from '../hub/HubIcon.svelte';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { n } from '../hub/Block.svelte';
 

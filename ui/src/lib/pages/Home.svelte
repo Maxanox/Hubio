@@ -16,7 +16,7 @@
 	import { session } from '#lib/session.svelte.js';
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import HubIcon from '#lib/components/hub/HubIcon.svelte';
 	import ThreadsCard from '#lib/components/home/ThreadsCard.svelte';
@@ -731,7 +731,7 @@
 		padding: calc(var(--hb-topbar) + 1.75rem) 2rem 2rem;
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
-		background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
+		background-image: var(--hb-backdrop);
 	}
 	.head {
 		display: flex;
@@ -816,8 +816,8 @@
 		gap: 1rem;
 	}
 	.b-today {
-		background: linear-gradient(160deg, rgb(142 150 255 / 0.08), transparent 55%), var(--hb-panel);
-		border-color: rgb(142 150 255 / 0.2);
+		background: linear-gradient(160deg, rgb(var(--hb-accent-c) / 0.08), transparent 55%), var(--hb-panel);
+		border-color: rgb(var(--hb-accent-c) / 0.2);
 	}
 
 	/* Ce que Hubio fait du Home */
@@ -850,9 +850,9 @@
 		min-width: 0;
 		margin-left: auto;
 		padding: 0.45rem 0.6rem 0.45rem 0.5rem;
-		border: 1px solid rgb(142 150 255 / 0.3);
+		border: 1px solid rgb(var(--hb-accent-c) / 0.3);
 		border-radius: 0.9rem;
-		background: rgb(142 150 255 / 0.08);
+		background: rgb(var(--hb-accent-c) / 0.08);
 	}
 	.notice .said {
 		display: flex;
@@ -921,7 +921,7 @@
 		border: 1px solid var(--hb-line-strong);
 		border-radius: 1rem;
 		background: var(--hb-menu);
-		box-shadow: 0 1.5rem 3.75rem rgb(0 0 0 / 0.55);
+		box-shadow: 0 1.5rem 3.75rem var(--hb-shadow);
 	}
 	.menu .row {
 		display: flex;

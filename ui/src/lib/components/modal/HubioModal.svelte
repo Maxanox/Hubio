@@ -21,7 +21,7 @@
 	import { parseCommand } from '#lib/commands.js';
 	import { mentions, encoder, type Mentionable } from '#lib/mentions.js';
 	import { autogrow } from '#lib/autogrow.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { n } from '../hub/Block.svelte';
 	import ExchangeView from '../ExchangeView.svelte';
 	import HubioMark from '../home/HubioMark.svelte';
@@ -35,12 +35,16 @@
 	import { readPageContext, sharePage, type PageContext } from '#lib/page-context.js';
 	import TextQuoteIcon from '@lucide/svelte/icons/text-quote';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import { groupResults, groupWebResults, splitObjects, PAGES, ENGINES, type SearchEngine, type Result } from './search.js';
+	import { groupResults, groupClips, groupWebResults, splitObjects, PAGES, ENGINES, type SearchEngine, type Result } from './search.js';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import CornerDownLeftIcon from '@lucide/svelte/icons/corner-down-left';
 	import FileIcon from '@lucide/svelte/icons/file';
+	import ClipboardIcon from '@lucide/svelte/icons/clipboard';
+	import EqualIcon from '@lucide/svelte/icons/equal';
+	import { copyText } from '#lib/clipboard.js';
+	import type { Clip } from '#lib/shell.js';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
@@ -82,6 +86,33 @@
 	/** Ouvert pour écrire à Hubio (un bouton « crée-moi une app » a préparé le texte). */
 	let toWrite = false;
 
+	/** Where the cursor was in the page, to paste there (Super+V). */
+	let cameFrom: HTMLElement | null = null;
+	let clips = $state<Clip[]>([]);
+	/** Settings › Interface keeps what is copied, or not. */
+	let clipsOn = $state(true);
+	function readClips() {
+		shell.clips().then(
+			(c) => ((clips = c.clips), (clipsOn = c.on)),
+			() => {}
+		);
+	}
+
+	/** Copies it again, goes back to where the cursor was, and pastes. */
+	async function pasteClip(id: number) {
+		const field = cameFrom;
+		const inApp = hiddenApp !== null;
+		await shell.copyClip(id).catch(() => {});
+		session.closeModal();
+		await tick();
+		if (!inApp) {
+			if (!field?.isConnected) return;
+			field.focus();
+		}
+		// The app comes back in front, then it has the keyboard.
+		setTimeout(() => shell.paste().catch(() => {}), inApp ? 120 : 30);
+	}
+
 	async function onOpened() {
 		// Rien de l'ouverture d'avant (l'app, le document ont pu changer).
 		appContext = null;
@@ -97,6 +128,8 @@
 		session.omniscient = false;
 		const view = session.requestedView;
 		session.requestedView = null;
+		cameFrom = document.activeElement as HTMLElement | null;
+		readClips();
 		mode = toWrite ? 'chat' : (view ?? (running ? 'chat' : 'search'));
 		toWrite = false;
 		// Ce qu'on avait tapé ailleurs (le menu Go anywhere) : on continue ici.
@@ -204,6 +237,7 @@
 	 *  suit (tapé dans Super+K, cherché sur le Web par Super+T). */
 	function change(view: ModalView) {
 		mode = view;
+		if (view === 'clipboard') query = '';
 		sel = 0;
 		tick().then(() => field?.focus());
 	}
@@ -228,7 +262,7 @@
 
 	/** La vue d'un raccourci tapé dans la page (hors du shell, ou si le
 	 *  shell ne l'a pas pris) : voir Settings › Shortcuts. */
-	const VIEWS: Partial<Record<ShortcutAction, ModalView>> = { search: 'search', chat: 'chat', web: 'web' };
+	const VIEWS: Partial<Record<ShortcutAction, ModalView>> = { search: 'search', chat: 'chat', web: 'web', clipboard: 'clipboard' };
 
 	function onGlobalKey(e: KeyboardEvent) {
 		const action = saving.active ? null : actionOf(e);
@@ -248,7 +282,7 @@
 		// Le shell appelle ceci à Super+K, J ou T (avec la vue), même quand une
 		// app a le clavier.
 		const w = window as unknown as { __hubioAsk?: (view?: ModalView) => void };
-		w.__hubioAsk = (view) => toggle(view === 'chat' || view === 'web' ? view : 'search');
+		w.__hubioAsk = (view) => toggle(view === 'chat' || view === 'web' || view === 'clipboard' ? view : 'search');
 		session.hideAgain = hideAgain;
 		// « Écrire à Hubio » depuis une page (le texte est déjà dans le brouillon).
 		session.focus = () => {
@@ -343,6 +377,8 @@
 	const groups = $derived(
 		mode === 'web'
 			? groupWebResults({ query, apps, engine })
+			: mode === 'clipboard'
+			? groupClips(clips, query)
 			: groupResults({
 			query,
 			here: session.here,
@@ -367,7 +403,7 @@
 		what: 'Tab'
 	});
 	/** Tout ce qu'on peut choisir, dans l'ordre affiché. */
-	const choice = $derived([...(query.trim() ? [ask] : []), ...groups.flatMap((g) => g.results)]);
+	const choice = $derived([...(query.trim() && mode !== 'clipboard' ? [ask] : []), ...groups.flatMap((g) => g.results)]);
 
 	// La première vraie réponse est choisie d'office (« Ask Hubio » reste à Tab).
 	// Les résultats du cœur arrivent après la frappe : tant que l'utilisateur
@@ -382,14 +418,21 @@
 		// Hubio : sans autre résultat, Entrée lui pose la question.
 		const withResults =
 			!!query.trim() && choice.slice(1).some((r) => mode === 'web' || !r.key.startsWith('search:'));
-		if (!untrack(() => selMoved)) sel = withResults ? 1 : 0;
+		if (!untrack(() => selMoved)) sel = withResults && mode !== 'clipboard' ? 1 : 0;
 	});
+
+	/** The answer just copied (its line says so). */
+	let copied = $state('');
 
 	function act(r: Result) {
 		const hubHere = session.here?.hub;
 		switch (r.kind) {
 			case 'ask':
 				return send(query);
+			case 'answer':
+				return void copyText(r.copy ?? r.title).then((ok) => ok && ((copied = r.key), setTimeout(() => (copied = ''), 1600)));
+			case 'clip':
+				return void pasteClip(Number(r.key.slice(5)));
 			case 'conversation':
 				mode = 'chat';
 				query = '';
@@ -464,14 +507,19 @@
 			e.preventDefault();
 			selMoved = true;
 			sel = Math.max(0, sel - 1);
-		} else if (e.key === 'Tab' && query.trim()) {
+		} else if (mode === 'clipboard' && e.key === 'Delete') {
+			const r = choice[sel];
+			if (!r) return;
+			e.preventDefault();
+			shell.forgetClip(Number(r.key.slice(5))).then(readClips, () => {});
+		} else if (e.key === 'Tab' && query.trim() && mode !== 'clipboard') {
 			e.preventDefault();
 			send(query);
 		} else if (e.key === 'Enter') {
 			e.preventDefault();
 			const r = choice[sel];
 			if (r) act(r);
-			else if (query.trim()) send(query);
+			else if (query.trim() && mode !== 'clipboard') send(query);
 		}
 	}
 
@@ -606,7 +654,7 @@
 		setTimeout(settle, 0);
 		// Formulas and chips take their real height a little later; not if the
 		// user has scrolled up meanwhile.
-		setTimeout(() => !untrack(() => far) && settle(), 150);
+		setTimeout(() => (newItem || !untrack(() => far)) && settle(), 150);
 	});
 
 	// ---- Threads -------------------------------------------------------------
@@ -711,6 +759,8 @@
 		saveDraft();
 	}
 
+	/** One bar of its own, without the threads. */
+	const narrow = $derived(mode === 'web' || mode === 'clipboard');
 	const large = $derived(mode === 'chat' || (mode === 'search' && thread !== null));
 	const pageIcon = { settings: SettingsIcon } as Record<string, typeof SettingsIcon>;
 </script>
@@ -719,7 +769,7 @@
 
 {#if session.modal}
 	<div class={['scrim hb-scrim-in', drag.item && 'dragging']} role="presentation" onclick={() => session.closeModal()}></div>
-	<div class={['duo hb-rise-in', drag.item && 'dragging', large && 'large', dragged && 'dragged', openTask && mode !== 'web' && 'pair', mode === 'web' && 'web']} bind:this={duo} role="dialog" aria-label="Hubio"
+	<div class={['duo hb-rise-in', drag.item && 'dragging', large && 'large', dragged && 'dragged', openTask && !narrow && 'pair', narrow && 'web']} bind:this={duo} role="dialog" aria-label="Hubio"
 		style:left={large ? `${margins.l}px` : null}
 		style:right={large ? `${margins.r}px` : null}
 	>
@@ -817,7 +867,7 @@
 							<p class={['group', group.here && 'here']}>{group.title}</p>
 						{/if}
 						<button
-							class={['result', i === sel && 'chosen']}
+							class={['result', i === sel && 'chosen', r.kind === 'answer' && 'answer']}
 							onclick={() => !drag.justEnded() && act(r)}
 							onmousedown={(e) => r.member && drag.press(e, { member: r.member, label: r.title })}
 							onpointermove={() => ((sel = i), (selMoved = true))}
@@ -825,6 +875,12 @@
 							<span class="icon">
 								{#if r.kind === 'ask' || r.kind === 'conversation'}
 									<HubioMark />
+								{:else if r.swatch}
+									<span class="swatch" style:background={r.swatch}></span>
+								{:else if r.kind === 'answer'}
+									<EqualIcon class="size-4" color={ink.accent} data-n={n()} />
+								{:else if r.kind === 'clip'}
+									<ClipboardIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.kind === 'hub'}
 									<HubIcon id={r.id ?? ''} name={r.title} size="sm" />
 								{:else if r.kind === 'app'}
@@ -847,13 +903,19 @@
 							{#if r.sub}<span class="sub">{r.sub}</span>{/if}
 							{#if r.pending}<span class="hb-chip warn">{r.pending} to approve</span>{/if}
 							<span class="what">
-								{#if r.kind === 'ask'}<span class="hb-kbd">Tab</span>{:else}{r.what}{/if}
+								{#if r.kind === 'ask'}<span class="hb-kbd">Tab</span>{:else if copied === r.key}Copied{:else}{r.what}{/if}
 								{#if i === sel && r.kind !== 'ask'}<CornerDownLeftIcon class="size-3.5" color={ink.muted} data-n={n()} />{/if}
 							</span>
 						</button>
 					{:else}
 						{#if mode === 'web'}
 							<p class="empty">Search the Web with {ENGINES[engine].name}, or type an address. The page opens over what you were doing.</p>
+						{:else if mode === 'clipboard'}
+							<p class="empty">
+								{#if !clipsOn}Hubio doesn't keep what you copy: turn it on in Settings › Interface.
+								{:else if query.trim()}Nothing you copied says that.
+								{:else}What you copy shows here, to paste again. It stays in memory, and goes when Hubio stops.{/if}
+							</p>
 						{:else}
 							<p class="empty">Type to search your hubs, apps and docs, or to ask Hubio.</p>
 						{/if}
@@ -862,14 +924,16 @@
 				<form class={['hb-float-input', input && 'focus']} onsubmit={(e) => e.preventDefault()}>
 					{#if mode === 'web'}
 						<span class="globe"><GlobeIcon class="size-4" color={ink.muted} data-n={n()} /></span>
+					{:else if mode === 'clipboard'}
+						<span class="globe"><ClipboardIcon class="size-4" color={ink.muted} data-n={n()} /></span>
 					{:else}
 						<HubioMark />
 					{/if}
 					<input
 						bind:this={field}
 						bind:value={query}
-						placeholder={mode === 'web' ? 'Search the Web or type an address…' : 'Ask Hubio, or search hubs, apps, docs…'}
-						aria-label={mode === 'web' ? 'Search the Web' : 'Ask Hubio or search'}
+						placeholder={mode === 'clipboard' ? 'Search what you copied…' : mode === 'web' ? 'Search the Web or type an address…' : 'Ask Hubio, or search hubs, apps, docs…'}
+						aria-label={mode === 'clipboard' ? 'Search what you copied' : mode === 'web' ? 'Search the Web' : 'Ask Hubio or search'}
 						autocomplete="off"
 						onkeydown={onSearchKey}
 						onfocus={() => (input = true)}
@@ -880,7 +944,7 @@
 			{/if}
 		</section>
 
-		{#if mode === 'web'}
+		{#if narrow}
 			<!-- Chercher sur le Web : une barre seule, sans la carte des threads. -->
 		{:else if openTask}
 			<div class="handle" role="separator" aria-orientation="vertical" aria-label="Resize" onpointerdown={dragHandle}><span></span></div>
@@ -928,7 +992,7 @@
 		position: fixed;
 		inset: 0;
 		z-index: 40;
-		background: rgb(6 7 10 / 0.62);
+		background: var(--hb-scrim);
 		transition: opacity var(--hb-motion-1) var(--hb-ease-out);
 	}
 	/* A result dragged into a hub: Hubio steps aside, the hub shows. */
@@ -970,6 +1034,17 @@
 	.duo.web {
 		width: min(44rem, calc(100vw - 3rem));
 	}
+	.result.answer .title {
+		font-size: 1.25rem;
+		font-weight: 600;
+		letter-spacing: -0.01em;
+	}
+	.swatch {
+		width: 1.125rem;
+		height: 1.125rem;
+		border-radius: 0.375rem;
+		border: 1px solid var(--hb-line-strong);
+	}
 	.globe {
 		display: inline-flex;
 		align-items: center;
@@ -989,7 +1064,7 @@
 		border-radius: 1.25rem;
 		border: 1px solid var(--hb-line-strong);
 		background: var(--hb-panel);
-		box-shadow: 0 2.5rem 5.5rem rgb(0 0 0 / 0.6);
+		box-shadow: 0 2.5rem 5.5rem var(--hb-shadow);
 		overflow: hidden;
 	}
 	.modal {
@@ -1132,11 +1207,11 @@
 		flex: 1 1 auto;
 		display: flex;
 		flex-direction: column;
-		gap: 1.25rem;
+		gap: 1.75rem;
 		min-height: 0;
 		overflow-y: auto;
 		/* Colonne de lecture centrée (.hb-chat-fil du thème). */
-		padding: 1.125rem max(1.375rem, calc((100% - var(--hb-chat-col)) / 2)) 1rem;
+		padding: 1.125rem max(1.375rem, calc((100% - var(--hb-chat-col)) / 2)) 2.125rem;
 	}
 	.feed > :global(*) {
 		flex: none;

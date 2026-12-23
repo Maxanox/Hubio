@@ -46,10 +46,12 @@ pub enum ShortcutAction {
     WebSidebar,
     /// A hub's tab menu, "Go to or add a tab" (only in a hub).
     AddTab,
+    /// Super+V: what was copied lately, to paste again.
+    Clipboard,
 }
 
 impl ShortcutAction {
-    pub const ALL: [ShortcutAction; 11] = [
+    pub const ALL: [ShortcutAction; 12] = [
         Self::Search,
         Self::Chat,
         Self::Web,
@@ -61,6 +63,7 @@ impl ShortcutAction {
         Self::Anywhere,
         Self::WebSidebar,
         Self::AddTab,
+        Self::Clipboard,
     ];
 
     pub fn id(self) -> &'static str {
@@ -76,6 +79,7 @@ impl ShortcutAction {
             Self::Anywhere => "anywhere",
             Self::WebSidebar => "web_sidebar",
             Self::AddTab => "add_tab",
+            Self::Clipboard => "clipboard",
         }
     }
 
@@ -97,6 +101,7 @@ impl ShortcutAction {
             Self::Anywhere => "Go anywhere",
             Self::WebSidebar => "Show or hide the Web sidebar",
             Self::AddTab => "Go to or add a tab (in a hub)",
+            Self::Clipboard => "Paste something copied earlier",
         }
     }
 
@@ -115,6 +120,7 @@ impl ShortcutAction {
             Self::Anywhere => &["Ctrl+Shift+Space", "Super+G", "Ctrl+Alt+G"],
             Self::WebSidebar => &["Ctrl+S", "Super+B", "Ctrl+Alt+B"],
             Self::AddTab => &["Ctrl+Shift+A", "Super+A", "Ctrl+Alt+A"],
+            Self::Clipboard => &["Ctrl+Shift+V", "Super+V", "Ctrl+Alt+V"],
         }
     }
 }

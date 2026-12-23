@@ -12,48 +12,23 @@
 // Servo, rien n'est fait et les icônes gardent `currentColor`.
 
 import { setLucideProps } from '@lucide/svelte';
+import { ink } from './palette.svelte.js';
 
 export function isServo(): boolean {
 	return typeof navigator !== 'undefined' && /Servo/i.test(navigator.userAgent);
 }
 
-const cache = new Map<string, string>();
-
-/** Valeur rgb() d'une variable de couleur du thème (`foreground`, `primary-foreground`…). */
-export function themeColor(name: string): string {
-	const known = cache.get(name);
-	if (known) return known;
-	// La couleur calculée d'un élément témoin, puis un passage par un canvas 1×1
-	// pour obtenir du rgb() quel que soit le format rendu (oklch, color-mix…).
-	const probe = document.createElement('span');
-	probe.style.color = `var(--${name})`;
-	probe.style.display = 'none';
-	document.body.append(probe);
-	const computed = getComputedStyle(probe).color;
-	probe.remove();
-	let rgb = computed;
-	const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
-	if (ctx) {
-		ctx.fillStyle = computed;
-		ctx.fillRect(0, 0, 1, 1);
-		const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-		rgb = `rgb(${r}, ${g}, ${b})`;
-	}
-	cache.set(name, rgb);
-	return rgb;
-}
-
 /**
- * Sous Servo, fixe la couleur des icônes Lucide créées sous le composant
- * appelant (à appeler pendant l'initialisation d'un composant).
+ * Under Servo, gives the Lucide icons made below the calling component the
+ * text's colour (call it while the component starts). It follows the theme.
  */
-export function iconColors(name: string): void {
-	if (isServo()) setLucideProps({ color: themeColor(name) });
-}
-
-/** Sous Servo, la couleur à passer à une icône précise ; sinon undefined (currentColor). */
-export function iconColor(name: string): string | undefined {
-	return isServo() ? themeColor(name) : undefined;
+export function iconColors(name = 'foreground'): void {
+	if (!isServo()) return;
+	setLucideProps({
+		get color() {
+			return name === 'primary-foreground' ? ink.onLight : name === 'destructive' ? ink.danger : ink.text;
+		}
+	});
 }
 
 /**

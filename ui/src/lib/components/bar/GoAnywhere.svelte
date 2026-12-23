@@ -16,7 +16,7 @@
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { shortcutKey } from '#lib/shortcuts.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { hubIcon } from '../hub/HubIcon.svelte';
 	import MenuList, { type MenuRow } from './MenuList.svelte';
 	import { PLACES, TOOLS } from './places.js';

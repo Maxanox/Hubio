@@ -180,6 +180,15 @@ export interface SteamLibrary {
 	libraries: { path: string; free?: number; total?: number }[];
 }
 
+/** Something copied earlier; `text` is its start. */
+export interface Clip {
+	id: number;
+	text: string;
+	characters: number;
+	lines: number;
+	at_ms: number;
+}
+
 export class ShellError extends Error {}
 
 async function call(action: string, id?: string | number, query = ''): Promise<any> {
@@ -265,6 +274,19 @@ export const shell = {
 	launchGame: (id: number) => call('launch_game', id),
 	/** L'adresse d'une image d'un jeu (cache d'images de Steam). */
 	gameArt: (id: number, kind: Game['art'][number]) => `hubio://shell/game_art?id=${id}&kind=${kind}`,
+	/** How the interface looks, for the apps (#lib/appearance.svelte.ts). */
+	appearance: (look: { theme: string; accent: string; backdrop: string }) =>
+		call('appearance', undefined, '?' + new URLSearchParams(look)),
+	/** Puts this text in the clipboard. */
+	copy: (text: string) => call('copy', undefined, '?text=' + encodeURIComponent(text)),
+	/** What was copied lately, latest first (in memory only). */
+	clips: async (): Promise<{ on: boolean; clips: Clip[] }> => (await call('clips')).result,
+	/** Copies something of that list again. */
+	copyClip: (id: number) => call('copy', id),
+	/** Forgets one copy, or all of them. */
+	forgetClip: (id?: number) => call('clip_forget', id),
+	/** Pastes in the page in front, where its cursor is. */
+	paste: () => call('paste'),
 	focus: (id: number) => call('focus', id),
 	close: (id: number) => call('close', id),
 	/** Ramène l'accueil devant. */

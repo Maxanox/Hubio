@@ -34,6 +34,7 @@ use hubio_core::protocol::{Request, Response};
 use hubio_protocol::shortcuts::Keymap;
 use serde_json::json;
 
+use crate::appearance::Appearance;
 use crate::session::{
     Compositor, ContentBox, FloatError, FloatFrame, PipSizes, SystemInfo, Viewport, Views, Visit,
     VisitNav,
@@ -1023,6 +1024,46 @@ impl Bridge {
                 }
             }
             // What a Web page shows, for Hubio (docs/web.md, lot W4):
+            // The clipboard: `copy?text=`, or `copy?id=` for something copied
+            // earlier; `clips` lists those; `paste` pastes in the page in
+            // front; `clip_forget?id=` forgets one, without `id` all.
+            "copy" => {
+                let text = match window_id() {
+                    Some(id) => views.clips.text(id),
+                    None => query_param(query, "text"),
+                };
+                match text {
+                    Some(text) => {
+                        views.copy(text);
+                        ok()
+                    }
+                    None => BridgeResponse::error(404, "nothing to copy"),
+                }
+            }
+            // Settings › Appearance: the apps look like the home page.
+            "appearance" => {
+                let get = |name| query_param(query, name).unwrap_or_default();
+                match Appearance::new(&get("theme"), &get("accent"), &get("backdrop")) {
+                    Some(look) => {
+                        if look.apply() {
+                            views.repaint_apps();
+                        }
+                        ok()
+                    }
+                    None => BridgeResponse::error(400, "theme, accent and backdrop: names"),
+                }
+            }
+            "paste" => {
+                views.paste();
+                ok()
+            }
+            "clips" => {
+                BridgeResponse::json(200, &json!({ "ok": true, "result": views.clips.list() }))
+            }
+            "clip_forget" => {
+                views.clips.forget(window_id());
+                ok()
+            }
             // `page_read?id=` asks the engine to read it, `page_text?id=`
             // gives the text once read (`{"pending": true}` until then).
             "page_read" => match window_id() {
@@ -1247,6 +1288,9 @@ impl Bridge {
                             .and_then(|s| s.as_u64())
                             .and_then(|s| u16::try_from(s).ok());
                         views.set_scale_setting(scale);
+                        views.clips.set_on(
+                            interface.get("clipboard_off").and_then(|v| v.as_bool()) != Some(true),
+                        );
                         let auto = views.auto_scale();
                         if auto > 0 {
                             interface.insert("auto_scale".into(), json!(auto));
@@ -1739,7 +1783,12 @@ fn serve_theme(path: &str) -> BridgeResponse {
         Some((name, body)) => BridgeResponse {
             status: 200,
             content_type: content_type(Path::new(name)),
-            body: body.to_vec(),
+            body: match *name {
+                "hubio.css" => crate::appearance::current()
+                    .sheet(&String::from_utf8_lossy(body))
+                    .into_bytes(),
+                _ => body.to_vec(),
+            },
         },
         None => BridgeResponse::error(404, format!("not found in the theme: {path}")),
     }

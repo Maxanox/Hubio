@@ -158,6 +158,12 @@ pub struct ContentBox {
 /// Ce que le moteur doit faire de ses WebViews.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ViewCommand {
+    /// Put this text in the clipboard.
+    Copy(String),
+    /// The look changed (Settings › Appearance): tell the open apps.
+    Appearance,
+    /// Paste in the page in front, where its cursor is.
+    Paste,
     /// Forget the Web sites nothing keeps any more (see `web_sweep`).
     SweepSites,
     /// Read what a Web page shows (its text and the selection) for Hubio,
@@ -362,6 +368,8 @@ type Waker = Box<dyn Fn() + Send + Sync>;
 /// reçoit les demandes de l'accueil) et le moteur (qui affiche les WebViews).
 #[derive(Default)]
 pub struct Views {
+    /// What was copied lately (Super+V).
+    pub clips: crate::clips::Clips,
     state: Mutex<ViewsState>,
     /// Réveille le moteur quand quelque chose change.
     waker: Mutex<Option<Waker>>,
@@ -781,6 +789,18 @@ impl Views {
             .iter()
             .position(|(v, _, t)| *v == id && t.is_some())?;
         s.page_reads.remove(i).2
+    }
+
+    pub fn copy(&self, text: String) {
+        self.change(|s| s.commands.push_back(ViewCommand::Copy(text)));
+    }
+
+    pub fn repaint_apps(&self) {
+        self.change(|s| s.commands.push_back(ViewCommand::Appearance));
+    }
+
+    pub fn paste(&self) {
+        self.change(|s| s.commands.push_back(ViewCommand::Paste));
     }
 
     pub fn request_sweep(&self) {

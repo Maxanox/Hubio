@@ -11,7 +11,7 @@
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import BotIcon from '@lucide/svelte/icons/bot';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 
 	const icons = {
 		hubio: SparklesIcon,

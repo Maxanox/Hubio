@@ -51,9 +51,11 @@
 }
 
 /* Les jetons : toute couleur, tout rayon et toute taille de texte vient d'ici.
-   Les icônes SVG reprennent les mêmes valeurs en rgb() (ui/src/lib/palette.ts) :
+   Les icônes SVG reprennent les mêmes valeurs en rgb() (ui/src/lib/palette.svelte.ts) :
    Servo ne leur applique pas le CSS de la page. */
 :root {
+	/* The accent's channels, for its transparent shades. */
+	--hb-accent-c: 142 150 255;
 	--hb-bg: rgb(13 14 18);
 	--hb-panel: rgb(17 18 23);
 	/* Fond opaque de ce qui flotte au-dessus de la page (menus, cartes au survol). */
@@ -66,8 +68,8 @@
 	--hb-text: rgb(236 237 241);
 	--hb-text-2: rgb(236 237 241 / 0.64);
 	--hb-text-3: rgb(236 237 241 / 0.42);
-	--hb-accent: rgb(142 150 255);
-	--hb-accent-soft: rgb(142 150 255 / 0.16);
+	--hb-accent: rgb(var(--hb-accent-c));
+	--hb-accent-soft: rgb(var(--hb-accent-c) / 0.16);
 	--hb-warn: rgb(238 184 92);
 	--hb-warn-soft: rgb(238 184 92 / 0.14);
 	--hb-ok: rgb(112 208 150);
@@ -75,11 +77,21 @@
 	--hb-danger: rgb(240 128 128);
 	--hb-danger-soft: rgb(240 128 128 / 0.14);
 	/* Bord d'un élément teinté (Pulse) : la teinte, à demi. */
-	--hb-accent-line: rgb(142 150 255 / 0.55);
+	--hb-accent-line: rgb(var(--hb-accent-c) / 0.55);
 	--hb-warn-line: rgb(238 184 92 / 0.55);
 	--hb-ok-line: rgb(112 208 150 / 0.5);
 	--hb-danger-line: rgb(240 128 128 / 0.55);
 	--hb-on-light: rgb(19 20 26);
+	/* A button filled with the text's colour, under the pointer. */
+	--hb-text-strong: rgb(255 255 255);
+	/* A part of the page set back (a side column), what is behind a dialog,
+	   the shadow of what floats, the mark of Hubio. */
+	--hb-sunken: rgb(255 255 255 / 0.02);
+	--hb-scrim: rgb(6 7 10 / 0.62);
+	--hb-shadow: rgb(0 0 0 / 0.5);
+	--hb-mark: linear-gradient(140deg, rgb(126 134 255), rgb(170 120 240));
+	/* What is drawn behind the pages (Settings › Appearance). */
+	--hb-backdrop: radial-gradient(56rem 28rem at 30% -8rem, rgb(var(--hb-accent-c) / 0.13), transparent 70%);
 
 	/* Le halo d'un champ qui a le focus. */
 	--hb-focus-ring: 0 0 0 3px var(--hb-accent-soft);
@@ -109,6 +121,107 @@
 
 	--hb-font: 'Hubio Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
 	--hb-font-mono: 'DejaVu Sans Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+/* Settings › Appearance. `data-theme`, `data-accent` and `data-backdrop` are
+   set on <html>: by the interface for itself, by the shell for the apps. The
+   shell also serves this sheet with the choice made as the default (it
+   rewrites these selectors: hubio-shell/src/appearance.rs), so that an app
+   is right from its first frame. Same values in ui/src/lib/palette.svelte.ts. */
+:root[data-theme='light'] {
+	--hb-accent-c: 84 88 214;
+	--hb-bg: rgb(245 245 248);
+	--hb-panel: rgb(255 255 255);
+	--hb-menu: rgb(255 255 255);
+	--hb-surface: rgb(24 26 48 / 0.04);
+	--hb-surface-hover: rgb(24 26 48 / 0.065);
+	--hb-surface-strong: rgb(24 26 48 / 0.095);
+	--hb-line: rgb(24 26 48 / 0.1);
+	--hb-line-strong: rgb(24 26 48 / 0.18);
+	--hb-text: rgb(28 29 36);
+	--hb-text-2: rgb(28 29 36 / 0.72);
+	--hb-text-3: rgb(28 29 36 / 0.58);
+	--hb-accent-soft: rgb(var(--hb-accent-c) / 0.11);
+	--hb-warn: rgb(166 104 8);
+	--hb-warn-soft: rgb(214 142 20 / 0.14);
+	--hb-ok: rgb(28 134 78);
+	--hb-ok-soft: rgb(28 134 78 / 0.12);
+	--hb-danger: rgb(200 52 60);
+	--hb-danger-soft: rgb(200 52 60 / 0.1);
+	--hb-warn-line: rgb(190 122 14 / 0.5);
+	--hb-ok-line: rgb(28 134 78 / 0.45);
+	--hb-danger-line: rgb(200 52 60 / 0.45);
+	--hb-on-light: rgb(255 255 255);
+	--hb-text-strong: rgb(0 0 0);
+	--hb-sunken: rgb(24 26 48 / 0.018);
+	--hb-scrim: rgb(40 42 60 / 0.3);
+	--hb-shadow: rgb(30 32 60 / 0.2);
+}
+:root[data-accent='sky'] {
+	--hb-accent-c: 110 190 250;
+}
+:root[data-theme='light'][data-accent='sky'] {
+	--hb-accent-c: 14 116 190;
+}
+:root[data-accent='teal'] {
+	--hb-accent-c: 94 208 188;
+}
+:root[data-theme='light'][data-accent='teal'] {
+	--hb-accent-c: 10 128 116;
+}
+:root[data-accent='green'] {
+	--hb-accent-c: 124 210 128;
+}
+:root[data-theme='light'][data-accent='green'] {
+	--hb-accent-c: 38 130 62;
+}
+:root[data-accent='rose'] {
+	--hb-accent-c: 244 140 178;
+}
+:root[data-theme='light'][data-accent='rose'] {
+	--hb-accent-c: 196 50 106;
+}
+:root[data-accent='violet'] {
+	--hb-accent-c: 184 152 250;
+}
+:root[data-theme='light'][data-accent='violet'] {
+	--hb-accent-c: 126 74 206;
+}
+:root[data-accent='coral'] {
+	--hb-accent-c: 248 150 118;
+}
+:root[data-theme='light'][data-accent='coral'] {
+	--hb-accent-c: 196 78 38;
+}
+:root[data-accent='graphite'] {
+	--hb-accent-c: 186 190 204;
+}
+:root[data-theme='light'][data-accent='graphite'] {
+	--hb-accent-c: 88 92 108;
+}
+/* The backdrops: a few wide gradients, painted once. */
+:root[data-backdrop='plain'] {
+	--hb-backdrop: none;
+}
+:root[data-backdrop='aurora'] {
+	--hb-backdrop:
+		radial-gradient(48rem 30rem at 12% -10rem, rgb(70 210 180 / 0.2), transparent 70%),
+		radial-gradient(52rem 32rem at 58% -14rem, rgb(110 130 255 / 0.22), transparent 70%),
+		radial-gradient(44rem 34rem at 104% 4rem, rgb(190 110 240 / 0.16), transparent 70%);
+}
+:root[data-backdrop='dusk'] {
+	--hb-backdrop:
+		radial-gradient(60rem 30rem at 82% 112%, rgb(250 130 90 / 0.2), transparent 70%),
+		radial-gradient(54rem 34rem at 20% 116%, rgb(220 80 150 / 0.17), transparent 70%),
+		radial-gradient(60rem 30rem at 50% -12rem, rgb(90 100 230 / 0.16), transparent 70%);
+}
+:root[data-backdrop='meadow'] {
+	--hb-backdrop:
+		radial-gradient(60rem 34rem at 8% 110%, rgb(120 200 90 / 0.15), transparent 70%),
+		radial-gradient(54rem 30rem at 90% -10rem, rgb(80 190 230 / 0.17), transparent 70%);
+}
+:root[data-backdrop='paper'] {
+	--hb-backdrop: linear-gradient(170deg, rgb(230 190 130 / 0.09), rgb(230 190 130 / 0.03) 60%, transparent);
 }
 
 /* Mouvement réduit : la classe est posée par l'interface d'après le réglage
@@ -317,7 +430,7 @@ html.hb-reduce-motion .hb-breathe {
 	border-radius: var(--hb-radius-md);
 	background: var(--hb-menu);
 	border: 1px solid var(--hb-line-strong);
-	box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.45);
+	box-shadow: 0 0.75rem 2rem var(--hb-shadow);
 	transform-origin: bottom left;
 }
 .hb-mention-item {
@@ -378,7 +491,7 @@ html.hb-reduce-motion .hb-breathe {
 /* Barres de défilement : fines, sans flèches, à peine visibles. */
 * {
 	scrollbar-width: thin;
-	scrollbar-color: rgb(255 255 255 / 0.16) transparent;
+	scrollbar-color: var(--hb-line-strong) transparent;
 }
 
 /* ---- Page ------------------------------------------------------------- */
@@ -400,7 +513,7 @@ html.hb-reduce-motion .hb-breathe {
 	height: 100vh;
 	color: var(--hb-text);
 	background-color: var(--hb-bg);
-	background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
+	background-image: var(--hb-backdrop);
 }
 .hb-bar {
 	display: flex;
@@ -452,7 +565,7 @@ html.hb-reduce-motion .hb-breathe {
 	flex-direction: column;
 	gap: 1.5rem;
 	padding: 1.5rem 1rem;
-	background: rgb(255 255 255 / 0.02);
+	background: var(--hb-sunken);
 }
 .side-left > .hb-side {
 	border-right: 1px solid var(--hb-line);
@@ -563,7 +676,7 @@ html.hb-reduce-motion .hb-breathe {
 	color: var(--hb-on-light);
 }
 .hb-btn.primary:hover {
-	background: rgb(255 255 255);
+	background: var(--hb-text-strong);
 }
 .hb-btn.quiet {
 	border-color: transparent;
@@ -578,7 +691,7 @@ html.hb-reduce-motion .hb-breathe {
 	color: var(--hb-danger);
 }
 .hb-btn.danger:hover {
-	background: rgb(240 128 128 / 0.22);
+	background: var(--hb-danger-soft);
 }
 .hb-btn.icon {
 	width: 1.875rem;
@@ -812,7 +925,7 @@ summary,
 	border-radius: var(--hb-radius-lg);
 	border: 1px solid var(--hb-line-strong);
 	background: var(--hb-menu);
-	box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.3);
+	box-shadow: 0 0.375rem 1.25rem var(--hb-shadow);
 }
 .hb-float-input.focus {
 	border-color: var(--hb-accent);

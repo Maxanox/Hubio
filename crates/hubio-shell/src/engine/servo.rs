@@ -34,12 +34,12 @@ use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_TYPE, Hea
 use http::{HeaderMap, StatusCode};
 use hubio_protocol::shortcuts::{Combo, ShortcutAction};
 use servo::{
-    Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, Location,
-    Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
-    MouseMoveEvent, NamedKey, NavigationRequest, OffscreenRenderingContext, Opts, RenderingContext,
-    Servo, ServoBuilder, StorageType, UserContentManager, UserScript, WebResourceLoad,
-    WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent,
-    WheelMode, WindowRenderingContext,
+    ClipboardAction, ClipboardDelegate, Code, DevicePoint, EventLoopWaker, InputEvent, Key,
+    KeyState, KeyboardEvent, Location, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent,
+    MouseLeftViewportEvent, MouseMoveEvent, NamedKey, NavigationRequest, OffscreenRenderingContext,
+    Opts, RenderingContext, Servo, ServoBuilder, StorageType, StringRequest, UserContentManager,
+    UserScript, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate,
+    WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 use url::Url;
 use winit::application::ApplicationHandler;
@@ -376,7 +376,11 @@ impl State {
         } else {
             &self.user_content
         };
+        let clipboard = Clipboard {
+            views: self.views.clone(),
+        };
         let webview = WebViewBuilder::new(&self.servo, context.clone())
+            .clipboard_delegate(Rc::new(clipboard))
             .hidpi_scale_factor(Scale::new(self.scale.get()))
             .url(url)
             .user_content_manager(content.clone())
@@ -673,6 +677,30 @@ impl State {
                             later.page_was_read(id, read, crate::session::page_text_from(text));
                         },
                     );
+                }
+                ViewCommand::Copy(text) => {
+                    if let Some(home) = self.home.borrow().as_ref() {
+                        home.webview
+                            .clipboard_delegate()
+                            .set_text(home.webview.clone(), text);
+                    }
+                }
+                ViewCommand::Appearance => {
+                    let script = crate::appearance::current().script();
+                    let list = views.list();
+                    for (id, view) in self.apps.borrow().iter() {
+                        // Hubio's apps only, never a page of the Web.
+                        if list
+                            .iter()
+                            .any(|v| v.id == *id && v.url.starts_with("hubio://app/"))
+                        {
+                            view.webview.evaluate_javascript(&script, |_| {});
+                        }
+                    }
+                }
+                ViewCommand::Paste => {
+                    let target = views.focused().map_or(Target::Home, Target::App);
+                    self.send_to(target, InputEvent::EditingAction(ClipboardAction::Paste));
                 }
                 ViewCommand::ForgetVisit { id } => {
                     self.forget(&views.closed_seen(id));
@@ -1238,6 +1266,7 @@ impl State {
                 ShortcutAction::Anywhere => self.ask("anywhere"),
                 ShortcutAction::WebSidebar => {}
                 ShortcutAction::AddTab => self.ask("add_tab"),
+                ShortcutAction::Clipboard => self.ask("clipboard"),
             }
         }
         if suppressed.is_none() {
@@ -1437,6 +1466,49 @@ fn code_of(key: winit::keyboard::PhysicalKey) -> Code {
         }
         _ => Code::Unidentified,
     }
+}
+
+/// The clipboard of every page: the system's, and what goes in is kept for
+/// Super+V ([`crate::clips::Clips`]).
+struct Clipboard {
+    views: Option<Arc<Views>>,
+}
+
+impl ClipboardDelegate for Clipboard {
+    fn clear(&self, _: WebView) {
+        system_clipboard(|c| c.clear());
+    }
+
+    fn get_text(&self, _: WebView, request: StringRequest) {
+        let kept = || self.views.as_ref().and_then(|v| v.clips.latest());
+        match system_clipboard(|c| c.get_text()).or_else(kept) {
+            Some(text) => request.success(text),
+            None => request.failure("the clipboard holds no text".into()),
+        }
+    }
+
+    fn set_text(&self, _: WebView, text: String) {
+        if let Some(views) = &self.views {
+            views.clips.remember(&text);
+        }
+        system_clipboard(|c| c.set_text(text));
+    }
+}
+
+/// The clipboard shared with the other windows. Where there is none (no
+/// display server that has one), Hubio's own.
+fn system_clipboard<T>(
+    act: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>,
+) -> Option<T> {
+    thread_local! {
+        static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
+    }
+    CLIPBOARD.with_borrow_mut(|c| {
+        if c.is_none() {
+            *c = arboard::Clipboard::new().ok();
+        }
+        act(c.as_mut()?).ok()
+    })
 }
 
 /// Préférences expérimentales de Servo 0.9 activées par Hubio : la liste de

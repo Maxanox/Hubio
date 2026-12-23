@@ -5,7 +5,7 @@
 	import { core, type AppInfo } from '#lib';
 	import AppIcon from './AppIcon.svelte';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 
 	let {
 		app,
@@ -135,7 +135,7 @@
 	.scrim {
 		position: fixed;
 		inset: 0;
-		background: rgb(5 6 9 / 0.6);
+		background: var(--hb-scrim);
 		z-index: 30;
 	}
 	.panel {
@@ -261,7 +261,7 @@
 		color: var(--hb-on-light);
 	}
 	.action.yes:hover {
-		background: rgb(255 255 255);
+		background: var(--hb-text-strong);
 	}
 	.action.danger {
 		border-color: transparent;
