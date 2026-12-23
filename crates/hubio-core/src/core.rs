@@ -453,6 +453,9 @@ pub enum Step {
     /// `hubio-stored`, hors verrou ([`crate::store::StoreTicket::run`]), puis
     /// conclure avec [`Core::finish_store`].
     RunStore(crate::store::StoreTicket),
+    /// System updates: ask `hubio-updaterd` off-lock
+    /// ([`crate::updates::UpdateTicket::run`]). Nothing to conclude.
+    RunUpdate(crate::updates::UpdateTicket),
 }
 
 pub struct Core {
@@ -485,6 +488,8 @@ pub struct Core {
     /// Settings › Web search, partagé avec les outils `web_*` (qui le lisent
     /// hors verrou, dans le contexte des outils).
     pub(crate) web: hubio_tools::web::SharedPreferences,
+    /// The socket of `hubio-updaterd` (`--updater`).
+    pub(crate) updater: Option<std::path::PathBuf>,
     pub(crate) policy: Policy,
     /// Étiquettes des chemins : règles et fichiers écrits par les tâches.
     pub(crate) labels: LabelRules,
@@ -598,6 +603,7 @@ impl Core {
             index: Default::default(),
             history: Default::default(),
             web: Default::default(),
+            updater: None,
             labels: LabelRules::new(policy.labels.clone()),
             policy,
             audit,
@@ -876,6 +882,7 @@ impl Core {
                 let outcome = ticket.run();
                 self.finish_store(ticket, outcome)
             }
+            Step::RunUpdate(ticket) => ticket.run(),
         }
     }
 
@@ -1918,6 +1925,7 @@ impl Core {
                 limit,
             } => Response::ok(self.os_related(&reference, rel, kinds, limit, None)?),
             Request::TestCloud => return self.test_cloud(),
+            Request::Updates(action) => return self.updates(action),
             Request::RequestCapability {
                 component,
                 task,

@@ -67,6 +67,28 @@ reboot_vm() { vm systemctl reboot || true; wait_boot "$boot"; }
 status() { vm bootc status --format json | jq -r "$1"; }
 booted='.status.booted.image.imageDigest'
 
+# Settings › Updates, as the core sees it (hubio-updaterd).
+ask() {
+  vm "runuser -u hubiod -- hubio-updaterd --ask '{\"action\":\"$1\"}'" > "$out/answer.json"
+  jq -e .ok "$out/answer.json" >/dev/null || { cat "$out/answer.json"; die "hubio-updaterd refused: $1"; }
+}
+# Asks, then waits for the work in the background. The state is in answer.json.
+ask_and_wait() {
+  local deadline=$((SECONDS + 900))
+  ask "$1"
+  while ask get; [[ "$(answer .busy)" != null ]]; do
+    (( SECONDS < deadline )) || die "$1 doesn't end"
+    sleep 3
+  done
+}
+answer() { jq -r ".result$1" "$out/answer.json"; }
+# The restart may cut the answer: only a refusal counts.
+ask_restart() {
+  vm "runuser -u hubiod -- hubio-updaterd --ask '{\"action\":\"restart\"}'" > "$out/answer.json" || true
+  if grep -q '"ok":false' "$out/answer.json"; then cat "$out/answer.json"; die "Restart refused"; fi
+  wait_boot "$boot"
+}
+
 wait_boot ""
 first="$(status "$booted")"
 echo "booted: $first, follows $(status '.spec.image.image')"
@@ -79,27 +101,40 @@ openssl ecparam -name prime256v1 -genkey -noout | openssl pkey -pubout | vm 'cat
 vm 'cp -a /etc/containers/policy.json /root/policy.json
     sed -i "s#/usr/share/hubio/image-signing.pub#/etc/other.pub#" /etc/containers/policy.json
     grep -q other.pub /etc/containers/policy.json'
-if vm bootc upgrade > "$out/refused.log" 2>&1; then die "bootc accepted an image signed with another key"; fi
-tail -3 "$out/refused.log"
-grep -qi "signature" "$out/refused.log" || die "bootc failed for another reason than the signature"
+ask_and_wait download
+answer .error
+[[ "$(answer .error)" == *[Ss]ignature* ]] || die "No refusal about the signature"
 [[ "$(status '.status.staged')" == null ]] || die "The refused image is staged"
 vm 'cp -a /root/policy.json /etc/containers/policy.json; rm /etc/other.pub'
 
 say "Update"
 start=$SECONDS
-vm bootc upgrade 2>&1 | tail -5
+ask_and_wait check
+[[ "$(answer .available.digest)" == sha256:* ]] || { cat "$out/answer.json"; die "The new version wasn't found"; }
+[[ "$(status '.status.staged')" == null ]] || die "Checking downloaded the image"
+ask_and_wait download
+answer ''
+[[ "$(answer .error)" == null ]] || die "The download failed"
 next="$(status '.status.staged.image.imageDigest')"
 echo "staged after $((SECONDS - start)) s: $next"
 [[ $next == sha256:* && $next != "$first" ]] || die "Nothing new was staged"
+[[ "$(answer .ready.digest)" == "$next" ]] || die "The service doesn't say what is ready"
 vm df -h /sysroot | tail -1
-reboot_vm
+ask_restart
 [[ "$(status "$booted")" == "$next" ]] || die "The new image isn't the one running"
 [[ "$(vm cat /var/lib/hubio/ci-marker)" == kept ]] || die "/var/lib/hubio wasn't kept"
 echo "The new image runs, data kept."
 
 say "Back to the previous image"
-vm bootc rollback
-reboot_vm
+# The published image may be older than the service.
+if vm test -x /usr/bin/hubio-updaterd; then
+  ask_and_wait rollback
+  [[ "$(answer .going_back)" == true ]] || { cat "$out/answer.json"; die "Not going back"; }
+  ask_restart
+else
+  vm bootc rollback
+  reboot_vm
+fi
 [[ "$(status "$booted")" == "$first" ]] || die "The previous image isn't the one running"
 [[ "$(vm cat /var/lib/hubio/ci-marker)" == kept ]] || die "/var/lib/hubio wasn't kept"
 echo "The previous image runs, data kept."

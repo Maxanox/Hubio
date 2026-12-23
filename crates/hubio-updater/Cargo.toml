@@ -1,0 +1,25 @@
+[package]
+name = "hubio-updater"
+description = "System updates for Hubio: checks, downloads and applies the published image with bootc (hubio-updaterd)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "hubio-updaterd"
+path = "src/bin/hubio-updaterd.rs"
+
+[dependencies]
+hubio-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+rustix = { version = "1", features = ["net", "process"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

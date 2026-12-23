@@ -3,7 +3,7 @@
 //! ```text
 //! hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl]
 //!        [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER]
-//!        [--modeld SOCKET] [--model-timeout-s N] [--store-root root.json --stored SOCKET] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]
+//!        [--modeld SOCKET] [--model-timeout-s N] [--store-root root.json --stored SOCKET] [--updater SOCKET] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]
 //! ```
 //!
 //! `--user-agents` : dossier des agents que l'utilisateur crée depuis
@@ -33,6 +33,9 @@
 //! `--stored` : socket de `hubio-stored`, le téléchargeur du Store. Sans
 //! eux, la page Store dit que le Store n'est pas configuré.
 //!
+//! `--updater`: socket of `hubio-updaterd`. Without it, Settings › Updates
+//! says that this Hubio doesn't update itself.
+//!
 //! `--identity` : `peercred` (défaut) identifie chaque appelant par son unité
 //! systemd ; `declared` croit le champ `component` des requêtes, pour le
 //! développement (`scripts/demo.sh`) seulement.
@@ -58,6 +61,7 @@ fn main() -> anyhow::Result<()> {
     let mut modeld: Option<PathBuf> = None;
     let mut store_root: Option<PathBuf> = None;
     let mut stored: Option<PathBuf> = None;
+    let mut updater: Option<PathBuf> = None;
     let mut model_timeout: Option<u64> = None;
     let mut retention = hubio_core::journal::DEFAULT_RETENTION;
     let mut sandbox: Option<String> = None;
@@ -85,6 +89,7 @@ fn main() -> anyhow::Result<()> {
             "--webd" => webd = Some(value()?.into()),
             "--store-root" => store_root = Some(value()?.into()),
             "--stored" => stored = Some(value()?.into()),
+            "--updater" => updater = Some(value()?.into()),
             "--sandbox" => sandbox = Some(value()?),
             "--workspaces" => workspaces = Some(value()?.into()),
             "--model-timeout-s" => model_timeout = Some(value()?.parse()?),
@@ -94,7 +99,7 @@ fn main() -> anyhow::Result<()> {
             }
             "-h" | "--help" => {
                 println!(
-                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--webd SOCKET] [--model-timeout-s N] [--store-root root.json --stored SOCKET] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
+                    "hubiod [--socket CHEMIN] [--components DOSSIER] [--user-agents DOSSIER] [--user-apps DOSSIER] [--user-services DOSSIER] [--policy policy.toml] [--audit audit.jsonl] [--identity peercred|declared] [--state DOSSIER] [--retention-days N] [--home DOSSIER] [--modeld SOCKET] [--webd SOCKET] [--model-timeout-s N] [--store-root root.json --stored SOCKET] [--updater SOCKET] [--sandbox bwrap|sandboxd:SOCKET --workspaces DOSSIER]"
                 );
                 return Ok(());
             }
@@ -200,6 +205,9 @@ fn main() -> anyhow::Result<()> {
     if let Some(socket) = stored {
         eprintln!("hubiod : téléchargements du Store par {}", socket.display());
         core.set_stored(socket);
+    }
+    if let Some(socket) = updater {
+        core.set_updater(socket);
     }
     // Le contenu des notes et des fichiers, suivi par un fil à part.
     if let Err(e) = core.watch_files() {
