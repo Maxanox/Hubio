@@ -51,7 +51,7 @@
 	import Toggle from '#lib/components/home/Toggle.svelte';
 	import Widget from '#lib/components/widget/Widget.svelte';
 	import { inBricks } from '#lib/components/widget/widget.js';
-	import { threadTitle } from '#lib/thread-list.js';
+	import { isUnread, threadTitle } from '#lib/thread-list.js';
 
 	// Page de base : montée une fois par le layout et gardée en mémoire
 	// (#lib/pages/base.ts). Cachée, elle ne sonde rien.
@@ -291,6 +291,15 @@
 			(session.pending.some((p) => !brief.approvals?.includes(p.request)) ||
 				(!brief.points.some(waitingPoint) && !/wait|approv|answer|need/i.test(`${brief.headline} ${brief.subline ?? ''}`)))
 	);
+	/** What finished after it was written, and was not read yet. */
+	const news = $derived(
+		brief
+			? threads
+					.filter((t) => t.state === 'done' && isUnread(t, 'done', now.getTime()) && (t.updated_ms ?? 0) > brief.updated_ms)
+					.filter((t) => !brief.points.some((p) => threadOf(p)?.id === t.id))
+			: []
+	);
+	const newsTitle = $derived(news.length === 1 ? 'One thread is done.' : `${news.length} threads are done.`);
 	/** Hubio passe sur le Home en ce moment. */
 	const arrange = $derived(!!home?.last_run && !['done', 'failed', 'cancelled'].includes(home.last_run.state));
 	const time = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -417,11 +426,22 @@
 			</header>
 			{#if briefLate}
 				<p class="title">{owedTitle}<br /><span class="sub">Everything else is on track.</span></p>
+			{:else if news.length > 0 && !briefWaiting}
+				<p class="title">{newsTitle}<br /><span class="sub">{waitingTasks.length + owed + progressing.length === 0 ? 'Nothing else is waiting.' : 'Since the last brief.'}</span></p>
 			{:else}
 				<p class="title">{brief.headline}{#if brief.subline}<br /><span class="sub">{brief.subline}</span>{/if}</p>
 			{/if}
-			{#if brief.points.length > 0}
+			{#if brief.points.length + news.length > 0}
 				<ul class="points">
+					{#each news.slice(0, 3) as t (t.id)}
+						<li>
+							<button onclick={() => (openThreadId = t.id)}>
+								<span class="bullet new"></span>
+								<span class="text">{threadTitle(t)}</span>
+								<span class="nN"><CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> done</span>
+							</button>
+						</li>
+					{/each}
 					{#each brief.points as p, i (i)}
 						{@const t = threadOf(p)}
 						{@const a = t ? headway(t) : null}
@@ -1302,6 +1322,9 @@
 		height: 0.35rem;
 		border-radius: 50%;
 		background: var(--hb-text-3);
+	}
+	.bullet.new {
+		background: var(--hb-accent);
 	}
 	.bullet.pending {
 		background: var(--hb-warn);
