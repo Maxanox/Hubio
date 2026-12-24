@@ -261,8 +261,6 @@ fn file_name(path: &str) -> &str {
 pub enum Action {
     /// Défaire ce qu'une demande à Hubio a changé (`undo_task`).
     UndoTask { task: TaskId, label: &'static str },
-    /// Défaire le dernier rangement du Home (`home_respond undo`).
-    HomeUndo { label: &'static str },
     /// Ouvrir un thread (le modal de Hubio sur son chat).
     OpenThread { task: TaskId, label: &'static str },
     /// Open the conversation with Hubio where this request is (each hub has
@@ -327,7 +325,7 @@ pub struct PulseEvent {
     /// pendant `MIN_GAP_MS` remplace l'ancien.
     pub key: String,
     pub class: PulseClass,
-    /// Le gabarit : `hubio_changed`, `hubio_answered`, `home_arranged`,
+    /// Le gabarit : `hubio_changed`, `hubio_answered`,
     /// `thread_step`, `thread_done`, `thread_failed`, `app_done`,
     /// `store_installed`, `store_failed`, `battery_low`.
     pub kind: &'static str,
@@ -813,23 +811,6 @@ impl Core {
                 label: "Undo",
             });
         }
-    }
-
-    /// Hubio a rangé le Home de lui-même (`home.rs`).
-    pub(crate) fn pulse_home_arranged(&mut self) {
-        let e = self.pulse_push(
-            "home".into(),
-            PulseClass::Message,
-            "home_arranged",
-            Source::Hubio,
-            ("hubio", "accent"),
-            vec![t("Hubio arranged your Home")],
-        );
-        e.open = Some(Action::Go {
-            href: "#/".into(),
-            label: "Open",
-        });
-        e.actions.push(Action::HomeUndo { label: "Undo" });
     }
 
     /// Hubio named or grouped a hub's Web pages on its own (`web_pages.rs`):

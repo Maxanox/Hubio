@@ -376,7 +376,7 @@
 			clearTimeout(exit);
 		}
 		const key = `${a.do}:${'request' in a ? a.request : 'task' in a ? a.task : 'item' in a ? a.item : ''}:${entry?.seq ?? entry?.key ?? ''}`;
-		const unique = a.do === 'resolve' || a.do === 'undo_task' || a.do === 'home_undo' || a.do === 'local' || a.do === 'agenda';
+		const unique = a.do === 'resolve' || a.do === 'undo_task' || a.do === 'local' || a.do === 'agenda';
 		if (unique) {
 			if (running.has(key)) return;
 			running.add(key);
@@ -396,26 +396,19 @@
 					session.refresh();
 					return await pulse.read();
 				}
-				case 'undo_task':
-				case 'home_undo': {
+				case 'undo_task': {
 					try {
-						if (a.do === 'home_undo') {
-							await core.homeRespond('undo');
-							if (entry) pulse.clear(entry.key);
-							show('Undone', true, inList, entry);
-						} else {
-							const rows = await core.undoTask(a.task);
-							await pulse.read();
-							// Ce qui ne pouvait pas l'être reste à défaire : le cœur
-							// garde alors Undo, et on dit pourquoi.
-							const remaining = (pulse.view?.events ?? []).some(
-								(e) => e.seq === entry?.seq && e.actions?.some((x) => x.do === 'undo_task')
-							);
-							if (entry) pulse.clear(entry.key);
-							if (!rows.length) show('Nothing left to undo', false, inList, entry);
-							else if (remaining) show(rows[0], false, inList, entry, true);
-							else show('Undone', true, inList, entry);
-						}
+						const rows = await core.undoTask(a.task);
+						await pulse.read();
+						// Ce qui ne pouvait pas l'être reste à défaire : le cœur
+						// garde alors Undo, et on dit pourquoi.
+						const remaining = (pulse.view?.events ?? []).some(
+							(e) => e.seq === entry?.seq && e.actions?.some((x) => x.do === 'undo_task')
+						);
+						if (entry) pulse.clear(entry.key);
+						if (!rows.length) show('Nothing left to undo', false, inList, entry);
+						else if (remaining) show(rows[0], false, inList, entry, true);
+						else show('Undone', true, inList, entry);
 					} catch (e) {
 						show(`Could not undo: ${message(e)}`, false, inList, entry, true);
 					}
@@ -519,7 +512,7 @@
 			<Icon class="size-3.5" color={ink.muted} data-n="pc-{next()}" />
 		</button>
 	{:else}
-		<button class={['b', primary && 'p', a.do === 'undo_task' || a.do === 'home_undo' || a.do === 'local' ? 'q' : '']} onclick={() => act(a, inList, e)}>{a.label}</button>
+		<button class={['b', primary && 'p', a.do === 'undo_task' || a.do === 'local' ? 'q' : '']} onclick={() => act(a, inList, e)}>{a.label}</button>
 	{/if}
 {/snippet}
 
@@ -692,7 +685,7 @@
 					{@render row(e)}
 					<span class="r">
 						{time(e.at_ms ?? 0)}
-						{#each (e.actions ?? []).filter((a) => a.do === 'undo_task' || a.do === 'home_undo') as a, i (i)}{@render button(a, false, true, e)}{/each}
+						{#each (e.actions ?? []).filter((a) => a.do === 'undo_task') as a, i (i)}{@render button(a, false, true, e)}{/each}
 					</span>
 				</div>
 				{/if}

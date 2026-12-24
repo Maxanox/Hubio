@@ -555,8 +555,9 @@ avant le prototype ».
     (`home_get`, `home_arrange`, `home_brief`). Le réglage « Let Hubio
     arrange my Home » est l'accord (politique : `home:…` autorisé) ; le
     cœur vérifie les sous-réglages pour un passage de lui-même, et toujours
-    les épingles. Chaque arrangement s'annonce avec Undo / Keep / Don't do
-    this again (défait et met les blocs hors de portée) ; tout se défait
+    les épingles. Un arrangement ne s'annonce pas (Maxence, 2026-12-24) ;
+    Undo et « don't do this again » (défait et met les blocs hors de portée)
+    sont dans le menu du Home ; tout se défait
     aussi par `changes_undo`. `home_get` ne donne pas ce que l'utilisateur
     ouvre (`recent_uses` reste à lui) : les habitudes attendent la mémoire.
     Voir `docs/home.md`.

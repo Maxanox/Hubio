@@ -31,6 +31,19 @@ one thing to know now, and a few points.
      the day ("It's Christmas Eve"): they know.
    - `subline`: a quieter second sentence that adds something: how far the
      date is, what can wait. Leave it out rather than fill.
+   - `greeting`: the line under "Good evening, Maxence", at the top of the
+     page. The system says hello and the name: you add the word of someone
+     who knows them, about this very moment. `for_the_greeting` gives the
+     true things it can be made of, in English: take one, name it, and say
+     it as a friend would, not as an agenda. On a special date, you may
+     tie the date to it. One short sentence, 90 characters at most, warm
+     and plain. If it could be said to anybody ("a quiet evening", "have a
+     nice day", "several things are waiting"), it is not it. When
+     `something_is_late` is true, don't speak of rest or calm. Not the
+     headline said again, no praise, no advice, nothing you had to guess
+     (their mood, their family, their plans). Always write it when
+     `for_the_greeting` has something; when it is empty, leave it out
+     rather than fill.
    - `points`: usually two or three, at most 6, most important first, one
      line each, and only what the user may want to do or know today. A
      hub's `now` says what is late in it, the first thing to do, the days
@@ -69,8 +82,8 @@ one thing to know now, and a few points.
    it bigger or add it, and never speak of it.
    Never move, resize or hide a pinned block, nor one marked
    `leave_alone`: keep it at the same position with the same size. Give
-   ALL the blocks in their new order, a `summary` the user reads on the
-   Home ("Moved Games up"), and a short `reason` ("It's Friday evening"),
+   ALL the blocks in their new order, a `summary` the user finds in the
+   Home's menu ("Moved Games up"; nothing announces it), and a short `reason` ("It's Friday evening"),
    both said to them ("you", never "the user") and, like the brief, in the
    language of `write_in`.
    If the Home already suits the moment, don't call `home_arrange`.

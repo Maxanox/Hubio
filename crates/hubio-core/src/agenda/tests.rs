@@ -647,3 +647,29 @@ fn a_date_already_past_goes_back_to_the_agent_before_any_question() {
     let birthday = tool(&mut core, task, "e", "agenda_add", birthday);
     assert_eq!(birthday["status"], "done", "{birthday}");
 }
+
+#[test]
+fn the_greeting_knows_what_is_done_and_how_long_the_agenda_is_free() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let now = instant(local(now_ms()).date_naive().and_hms_opt(20, 0, 0).unwrap());
+    const DAY: u64 = 24 * 3_600_000;
+    let task = ask(&mut core);
+    for (op, title) in [("a", "Book the ferry"), ("b", "Interview with Lumen")] {
+        let args = json!({"kind": "todo", "title": title, "when": "2099-01-02 10:00"});
+        let r = tool(&mut core, task, op, "agenda_add", args);
+        assert_ne!(r["status"], "invalid", "{r}");
+    }
+    core.agenda.items[0].done_ms = Some(now - 3_600_000);
+    core.agenda.items[1].at_ms = Some(now + 4 * DAY);
+    let facts = core.greeting_facts(now, &[]);
+    assert_eq!(facts[0], "finished today: “Book the ferry”");
+    let free = "the agenda is empty for 3 whole days, until “Interview with Lumen”";
+    assert!(facts[1].starts_with(free), "{facts:?}");
+    // Yesterday's is no news.
+    core.agenda.items[0].done_ms = Some(now - DAY);
+    assert_eq!(core.greeting_facts(now, &[]).len(), 1);
+    // Something private comes first: nothing is said of what is ahead.
+    core.agenda.items[1].labels.private = true;
+    assert!(core.greeting_facts(now, &[]).is_empty());
+}

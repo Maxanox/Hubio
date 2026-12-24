@@ -23,6 +23,8 @@ pub const TOOLS: &[&str] = &[GET_TOOL, ARRANGE_TOOL, BRIEF_TOOL];
 
 /// Points d'un brief, au plus.
 pub const MAX_POINTS: usize = 6;
+/// The line beside the greeting, at most (in characters): it stays on one line.
+pub const MAX_GREETING: usize = 90;
 /// Longueur d'une ligne du brief, au plus (en caractères).
 pub const MAX_LINE: usize = 160;
 
@@ -53,7 +55,7 @@ pub struct Block {
 pub struct ArrangeArgs {
     /// ALL the blocks of the Home, in order (the first is at the top left). Pinned blocks must stay exactly where home_get shows them, with the same size. A kind left out is hidden; a kind home_get lists as available but not shown is added.
     pub blocks: Vec<Block>,
-    /// What you changed, in one short sentence the user reads on the Home (e.g. "Moved Games up").
+    /// What you changed, in one short sentence (e.g. "Moved Games up"). The Home doesn't announce it: the user finds it in its menu.
     pub summary: String,
     /// Why, in a few words (e.g. "It's Friday evening"). Optional.
     #[serde(default)]
@@ -103,6 +105,9 @@ pub struct BriefArgs {
     /// A second, quieter sentence (optional; e.g. "Everything else is on track.").
     #[serde(default)]
     pub subline: String,
+    /// The line under "Good evening, Name" at the top of the Home (optional, 90 characters at most): a personal word about this very moment, from the facts and the date, that doesn't repeat the headline. The system says hello itself: don't.
+    #[serde(default)]
+    pub greeting: String,
     /// Up to 6 points, most important first. Only facts from home_get: never invent one.
     #[serde(default)]
     pub points: Vec<BriefPoint>,
@@ -126,6 +131,11 @@ impl BriefArgs {
         if long {
             return Err(ToolError::Invalid(format!(
                 "each line of the brief is {MAX_LINE} characters at most"
+            )));
+        }
+        if a.greeting.chars().count() > MAX_GREETING {
+            return Err(ToolError::Invalid(format!(
+                "greeting is {MAX_GREETING} characters at most"
             )));
         }
         if a.points.iter().any(|p| p.text.trim().is_empty()) {
@@ -191,7 +201,7 @@ home_tool!(
     "update",
     ToolEffect::Write,
     ArrangeArgs,
-    "Arranges the Home: moves, resizes, adds or hides blocks, never a pinned one. Give ALL the blocks in their new order. The user sees your summary and reason, both in the language of `write_in`, with Undo, Keep and Don't do this again. Only change what helps now; if nothing needs to move, don't call it."
+    "Arranges the Home: moves, resizes, adds or hides blocks, never a pinned one. Give ALL the blocks in their new order. It isn't announced: the user finds your summary and reason, both in the language of `write_in`, in the Home's menu, with Undo and Don't do this again. Only change what helps now; if nothing needs to move, don't call it."
 );
 home_tool!(
     HomeBrief,
@@ -200,7 +210,7 @@ home_tool!(
     "write",
     ToolEffect::Write,
     BriefArgs,
-    "Writes the Home's brief, replacing the previous one: a headline (the one thing to know now), a quieter second line, and up to 6 points, made only of facts from home_get. The user can undo it."
+    "Writes the Home's brief, replacing the previous one: a headline (the one thing to know now), a quieter second line, up to 6 points, and the personal line under the greeting, made only of facts from home_get. The user can undo it."
 );
 
 #[cfg(test)]

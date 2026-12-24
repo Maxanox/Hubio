@@ -822,7 +822,6 @@ export type PulseClass = "question" | "failure" | "message" | "activity";
 /** Ce que fait un bouton ou un clic (vocabulaire fermé du cœur). */
 export type PulseAction =
   | { do: "undo_task"; task: number; label: string }
-  | { do: "home_undo"; label: string }
   | { do: "open_thread"; task: number; label: string }
   | { do: "open_chat"; task: number; label: string }
   | { do: "open_app"; app: string; label: string }
@@ -1247,6 +1246,8 @@ export interface HomeBriefPoint {
 export interface HomeBrief {
   headline: string;
   subline?: string;
+  /** The personal line under "Good evening, Name". */
+  greeting?: string;
   points: HomeBriefPoint[];
   updated_ms: number;
   moment: string;
@@ -1258,7 +1259,7 @@ export interface HomeBrief {
   /** The agent outside Hubio that wrote it. */
   by?: string;
 }
-/** Le dernier arrangement de Hubio, tant que l'utilisateur n'a pas répondu. */
+/** Hubio's last arrangement, in the Home's menu until it is undone. */
 export interface HomeChange {
   summary: string;
   reason?: string;
@@ -1304,7 +1305,7 @@ export interface HomeWidget {
   card: PreviewCard | null;
   updated_ms: number | null;
 }
-export type HomeAction = "undo" | "keep" | "stop" | "undo_brief" | "refresh";
+export type HomeAction = "undo" | "stop" | "undo_brief" | "refresh";
 
 export const core = {
   ping: () => call<{ pong: boolean; version: string }>("ping"),

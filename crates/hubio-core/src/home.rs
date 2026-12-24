@@ -280,6 +280,9 @@ pub struct Brief {
     pub private: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub subline: String,
+    /// The personal line under "Good evening, Name".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub greeting: String,
     #[serde(default)]
     pub points: Vec<BriefPoint>,
     pub updated_ms: u64,
@@ -305,8 +308,8 @@ pub struct Brief {
     pub approvals: Vec<RequestId>,
 }
 
-/// Le dernier arrangement de Hubio, montré sur le Home tant que
-/// l'utilisateur n'a pas répondu (Undo / Keep / Don't do this again).
+/// Hubio's last arrangement. The Home doesn't announce it (it is alive by
+/// design): its menu shows it, with Undo and Don't do this again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HomeChange {
     pub summary: String,
@@ -383,6 +386,10 @@ pub struct HomeLayout {
     /// The pass whose headline said nothing: told so once.
     #[serde(skip)]
     vague: Option<TaskId>,
+    /// The pass whose greeting was sent back once for saying nothing of its
+    /// own.
+    #[serde(skip)]
+    plain: Option<TaskId>,
 }
 
 fn check(blocks: &[HomeBlock]) -> anyhow::Result<()> {
@@ -683,6 +690,61 @@ impl LocalTime {
     }
 }
 
+/// The start of each word, to know the same things again: "invoices" is about
+/// an invoice.
+fn word_starts(text: &str) -> BTreeSet<String> {
+    crate::catalog::fold(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 4)
+        .map(|w| w.chars().take(5).collect())
+        .collect()
+}
+
+/// The line under the greeting without a hello of its own, nor the name: the
+/// page says both just above.
+fn without_hello(line: &str, name: Option<&str>) -> String {
+    const HELLOS: &[&str] = &[
+        "good morning",
+        "good afternoon",
+        "good evening",
+        "good night",
+        "hello",
+        "hi",
+        "hey",
+        "welcome back",
+        "bonjour",
+        "bonsoir",
+        "bonne nuit",
+        "salut",
+    ];
+    // What follows `start`, when it is a whole word there.
+    let after = |text: &str, start: &str| -> Option<String> {
+        let mut rest = text.chars();
+        for want in start.chars() {
+            if !rest.next()?.to_lowercase().eq(want.to_lowercase()) {
+                return None;
+            }
+        }
+        let rest = rest.as_str();
+        (!rest.starts_with(char::is_alphanumeric)).then(|| {
+            rest.trim_start_matches(|c: char| c.is_whitespace() || ",.!:;–—-".contains(c))
+                .to_owned()
+        })
+    };
+    let line = line.trim();
+    let Some(mut rest) = HELLOS.iter().find_map(|h| after(line, h)) else {
+        return line.to_owned();
+    };
+    if let Some(r) = name.and_then(|n| after(&rest, n)) {
+        rest = r;
+    }
+    let mut chars = rest.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 impl Core {
     /// Lit `<dir>/home.json`. Appelée par `open_state`.
     pub(crate) fn load_home(&mut self, dir: &Path) {
@@ -895,14 +957,11 @@ impl Core {
     /// `refresh` (demander un passage maintenant).
     pub fn home_respond(&mut self, action: &str) -> anyhow::Result<Value> {
         match action {
-            "keep" => {
-                self.home.change = None;
-                self.save_home()?;
-            }
             "undo" | "stop" => {
-                let change = self.home.change.clone().ok_or_else(|| {
-                    anyhow::anyhow!("Hubio's last arrangement was already answered")
-                })?;
+                let change =
+                    self.home.change.clone().ok_or_else(|| {
+                        anyhow::anyhow!("there is no arrangement of Hubio's to undo")
+                    })?;
                 let (ok, message) = self.undo_op("user", change.task, &change.op)?;
                 anyhow::ensure!(ok, "{message}");
                 if action == "stop" && !change.asked {
@@ -942,7 +1001,7 @@ impl Core {
                 );
             }
             other => {
-                anyhow::bail!("unknown action {other}: undo, keep, stop, undo_brief or refresh")
+                anyhow::bail!("unknown action {other}: undo, stop, undo_brief or refresh")
             }
         }
         self.audit("user", json!({"type": "home_respond", "action": action}))?;
@@ -1082,7 +1141,7 @@ impl Core {
                 json!({"headline": "(written from what the user's files say: not told)",
                        "written": ago(now, b.updated_ms)})
             } else {
-                json!({"headline": b.headline, "subline": b.subline, "points": b.points,
+                json!({"headline": b.headline, "subline": b.subline, "greeting": b.greeting, "points": b.points,
                        "written": ago(now, b.updated_ms)})
             };
             if b.lang.as_deref().unwrap_or("en") != self.writes_in() {
@@ -1270,6 +1329,8 @@ impl Core {
             "start_here": start_here,
             "approvals_waiting": approvals,
             "agenda": self.agenda_facts(now, &self.kept_hubs()),
+            "for_the_greeting": self.greeting_facts(now, &self.kept_hubs()),
+            "something_is_late": self.hubs_late(),
             "threads": threads,
             "hubs": hubs,
         })
@@ -1368,39 +1429,27 @@ impl Core {
             caller.as_str(),
             json!({"type": "home_arranged", "task": task, "summary": a.summary, "details": details}),
         );
-        // Rangé de lui-même : Pulse le dit, avec Undo (demandé, la réponse
-        // de Hubio le dit déjà).
-        if scheduled {
-            self.pulse_home_arranged();
-        }
         Ok(ToolRun {
             output: json!({"ok": true, "changed": details,
-            "note": if scheduled {
-                "The user sees your summary on the Home with Undo, Keep and Don't do this again."
-            } else {
-                "The user sees your summary on the Home with Undo and Keep."
-            }})
+            "note": "Nothing announces it: the user finds it in the Home's menu, with Undo."})
             .to_string(),
             labels: crate::protocol::Labels::default(),
             undo: Some(undo),
         })
     }
 
-    /// Does the headline name something: of the points, a hub or the agenda?
-    fn headline_names(&self, a: &BriefArgs) -> bool {
-        // The start of each word: "invoices" is about an invoice.
-        let words = |text: &str| -> BTreeSet<String> {
-            crate::catalog::fold(text)
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|w| w.chars().count() >= 4)
-                .map(|w| w.chars().take(5).collect())
-                .collect()
-        };
-        let said = words(&a.headline);
-        let names = |text: &str| !said.is_disjoint(&words(text));
-        a.points.iter().any(|p| names(&p.text))
+    /// Does this text name something: of these others, a hub or the agenda?
+    fn names_something(&self, text: &str, others: &[&str]) -> bool {
+        let said = word_starts(text);
+        let names = |other: &str| !said.is_disjoint(&word_starts(other));
+        others.iter().any(|o| names(o))
             || self.hubs.hubs.values().any(|h| names(&h.name))
             || self.agenda.items.iter().any(|i| names(&i.title))
+    }
+
+    fn headline_names(&self, a: &BriefArgs) -> bool {
+        let points: Vec<&str> = a.points.iter().map(|p| p.text.as_str()).collect();
+        self.names_something(&a.headline, &points)
     }
 
     /// `home_brief`.
@@ -1479,6 +1528,23 @@ impl Core {
                     .into(),
             ));
         }
+        let mut greeting = without_hello(&a.greeting, self.user_name().as_deref());
+        // A word that could be said to anybody is no greeting, and small models
+        // leave it out: once more, from what is true today, else the page says
+        // hello alone.
+        if scheduled && !self.names_something(&greeting, &[]) {
+            let facts = self.greeting_facts(now, &self.kept_hubs());
+            if !facts.is_empty() && self.home.plain != Some(task) {
+                self.home.plain = Some(task);
+                return Err(ToolError::Invalid(format!(
+                    "the greeting is missing, or could be said to anybody. Say one of these in it, \
+                     named, in one short friendly sentence of your own, in the language of \
+                     write_in: {}. Then call home_brief again with the rest unchanged",
+                    facts.join("; ")
+                )));
+            }
+            greeting.clear();
+        }
         self.home.brief = Some(Brief {
             headline: a.headline.trim().to_owned(),
             private: self.tasks.get(&task).is_some_and(|t| t.labels.private),
@@ -1488,6 +1554,7 @@ impl Core {
             } else {
                 a.subline.trim().to_owned()
             },
+            greeting,
             points: a
                 .points
                 .iter()
@@ -2036,7 +2103,8 @@ mod tests {
             t,
             "2",
             "home_brief",
-            json!({"headline": "All quiet.", "subline": "Nothing is running.", "points": []}),
+            json!({"headline": "All quiet.", "subline": "Nothing is running.",
+                   "greeting": "Good evening! The night is yours.", "points": []}),
         );
         assert!(ok(&brief), "{brief}");
         // It speaks of what waited when it read the facts, even if the user
@@ -2070,6 +2138,7 @@ mod tests {
         let h = user(&mut core, "get_home_layout", json!({}));
         assert_eq!(h["arranged_by"], "hubio");
         assert_eq!(h["brief"]["headline"], "All quiet.");
+        assert_eq!(h["brief"]["greeting"], "The night is yours.");
         assert_eq!(h["change"]["summary"], "Moved Games up");
         assert_eq!(h["change"]["details"][0], "Game in progress moved up");
         // Undo sur le Home : l'arrangement par défaut revient.
@@ -2094,6 +2163,59 @@ mod tests {
         assert!(ok(&undone), "{undone}");
         let h = user(&mut core, "get_home_layout", json!({}));
         assert!(h.get("brief").is_none(), "{h}");
+    }
+
+    #[test]
+    fn a_greeting_for_anybody_goes_back_once_then_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = open(dir.path());
+        user(
+            &mut core,
+            "agenda_save",
+            json!({"item": {"kind": "event", "title": "Interview with Lumen",
+                   "at_ms": crate::core::now_ms() + 9 * 24 * 3_600_000u64}}),
+        );
+        let now = (0..24)
+            .map(|h| crate::core::now_ms() + h * 3_600_000)
+            .find(|&ms| LocalTime::at(ms).moment() != "night")
+            .unwrap();
+        let t = core.home_tick(now).unwrap().expect("a pass");
+        let brief = |g: &str| json!({"headline": "All quiet.", "greeting": g, "points": []});
+        let mut say = |op: &str, g: &str| {
+            let out = tool(&mut core, HOME_AGENT, t, op, "home_brief", brief(g));
+            (out, core.home.brief.as_ref().map(|b| b.greeting.clone()))
+        };
+        let (out, kept) = say("1", "A quiet evening to rest.");
+        assert!(!ok(&out) && kept.is_none(), "{out}");
+        assert!(out.to_string().contains("Interview with Lumen"), "{out}");
+        let (out, kept) = say("2", "A quiet evening to rest.");
+        assert!(ok(&out), "{out}");
+        assert_eq!(kept.as_deref(), Some(""));
+        let own = "Free days ahead until the interview with Lumen.";
+        let (_, kept) = say("3", own);
+        assert_eq!(kept.as_deref(), Some(own));
+    }
+
+    #[test]
+    fn the_line_under_the_greeting_does_not_say_hello_again() {
+        let clean = |l: &str| without_hello(l, Some("Maxence"));
+        assert_eq!(
+            clean("Bonsoir Maxence, c'est le réveillon."),
+            "C'est le réveillon."
+        );
+        assert_eq!(
+            clean("Good evening, Maxence. Élise is waiting."),
+            "Élise is waiting."
+        );
+        assert_eq!(
+            clean("Hiking tomorrow: early night?"),
+            "Hiking tomorrow: early night?"
+        );
+        assert_eq!(
+            clean("Maxence has a free evening"),
+            "Maxence has a free evening"
+        );
+        assert_eq!(clean("Hello!"), "");
     }
 
     /// Une épingle ne bouge jamais, même à la demande.
@@ -2165,6 +2287,9 @@ mod tests {
         user(&mut core, "set_home_settings", json!({"move": true}));
         let out = tool(&mut core, HOME_AGENT, t, "2", "home_arrange", games_first());
         assert!(ok(&out), "{out}");
+        // It isn't announced: the Home is alive by design.
+        let pulse = user(&mut core, "pulse_view", json!({"open_apps": []}));
+        assert!(!pulse.to_string().contains("arranged your Home"), "{pulse}");
         // « Don't do this again » : défait, et le jeu est hors de portée.
         user(&mut core, "home_respond", json!({"action": "stop"}));
         let h = user(&mut core, "get_home_layout", json!({}));

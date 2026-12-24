@@ -8,8 +8,8 @@
 	// L'arrangement est gardé par le cœur (docs/home.md). L'utilisateur le
 	// modifie (Edit Home) ; Hubio l'arrange de lui-même quand la journée
 	// change ou qu'un thread attend ou finit, et écrit le brief du bloc
-	// Today. Chaque arrangement de Hubio s'annonce en haut, avec Undo, Keep
-	// et Don't do this again ; « Arranged by Hubio » ouvre ses réglages.
+	// Today et la ligne sous « Good evening ». Rien n'annonce un arrangement :
+	// « Arranged by Hubio » montre le dernier, avec Undo, et ses réglages.
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
 	import { core, shell, type Game, type HomeAction, type HomeBlock, type HomeBlockSize, type HomeBriefPoint, type HomeLayout, type HomeSettings, type RecentUse, type Resolution, type Task, type WindowInfo } from '#lib';
@@ -82,9 +82,9 @@
 	let error = $state('');
 	let launch = $state(false);
 
-	const greeting = $derived(
-		now.getHours() < 5 ? 'Good night' : now.getHours() >= 18 ? 'Good evening' : now.getHours() < 12 ? 'Good morning' : 'Hello'
-	);
+	const hello = (at: Date) =>
+		at.getHours() < 5 ? 'Good night' : at.getHours() >= 18 ? 'Good evening' : at.getHours() < 12 ? 'Good morning' : 'Hello';
+	const greeting = $derived(hello(now));
 
 	// ---- L'arrangement : quels blocs, dans quel ordre, de quelle taille ----
 	// S : 3 colonnes sur 1 rang ; M : 6 sur 1 ; L : 6 sur 2 (sur les 9
@@ -326,6 +326,13 @@
 			owed > 0 &&
 			(session.pending.some((p) => !brief.approvals?.includes(p.request)) ||
 				(!brief.points.some(waitingPoint) && !/wait|approv|answer|need/i.test(`${brief.headline} ${brief.subline ?? ''}`)))
+	);
+	/** Hubio's own word under the greeting, only for the part of the day it was
+	 *  written in, and not when something came up since. */
+	const word = $derived(
+		brief?.greeting && !briefLate && now.getTime() - brief.updated_ms < 12 * 3_600_000 && hello(new Date(brief.updated_ms)) === greeting
+			? brief.greeting
+			: ''
 	);
 	/** Hubio passe sur le Home en ce moment. */
 	const arrange = $derived(!!home?.last_run && !['done', 'failed', 'cancelled'].includes(home.last_run.state));
@@ -722,7 +729,10 @@
 <div class="home">
 <div class="page" bind:clientWidth={pageWidth}>
 	<header class="head">
-		<h1>{greeting}{home?.user_name ? `, ${home.user_name}` : ''}</h1>
+		<div class="hello">
+			<h1>{greeting}{home?.user_name ? `, ${home.user_name}` : ''}</h1>
+			{#if word && !edition}<p title={brief?.by ? `Written by ${brief.by}` : undefined}>{word}</p>{/if}
+		</div>
 		{#if error || session.error}<p class="error">{error || session.error}</p>{/if}
 		<span class="spacer"></span>
 		{#if edition}
@@ -732,21 +742,6 @@
 			</button>
 			<button class="hb-btn primary" onclick={() => (edition = false)}>Done</button>
 		{:else}
-			{#if home?.change}
-				{@const c = home.change}
-				<div class="notice">
-					<span class="mark large-mark"><SparklesIcon class="size-4" color={ink.accent} data-n={n()} /></span>
-					<span class="said">
-						<span class="l1"><b>{c.summary.replace(/\.$/, '')}.</b>{#if c.reason}{' '}{c.reason.replace(/\.$/, '')}.{/if}</span>
-						<span class="l2">{[...(c.by ? [`By ${c.by}`] : []), ...c.details, ...(c.pinned_untouched > 0 ? [`${c.pinned_untouched} pinned ${c.pinned_untouched === 1 ? 'block' : 'blocks'} untouched`] : [])].join(' · ')}</span>
-					</span>
-					<button class="hb-btn" onclick={() => reply('undo')}><Undo2Icon class="size-3.5" color={ink.text} data-n={n()} /> Undo</button>
-					<button class="hb-btn primary" onclick={() => reply('keep')}>Keep</button>
-					{#if !c.asked}
-						<button class="no" title="Undo, and Hubio won't touch these blocks on its own again" onclick={() => reply('stop')}>Don't do this again</button>
-					{/if}
-				</div>
-			{/if}
 			<span class="anchor">
 				<button class={['by', setting?.arrange && 'active']} onclick={() => (settings = !settings)}>
 					{#if setting?.arrange}
@@ -768,7 +763,18 @@
 						<div class="row"><span class="x">Move and resize blocks</span><Toggle label="Move and resize blocks" disabled={!setting.arrange} on={setting.move} onchange={(v) => adjust({ move: v })} /></div>
 						<div class="row"><span class="x">Add and hide blocks</span><Toggle label="Add and hide blocks" disabled={!setting.arrange} on={setting.add_hide} onchange={(v) => adjust({ add_hide: v })} /></div>
 						<div class="row"><span class="x">Write the brief</span><Toggle label="Write the brief" disabled={!setting.arrange} on={setting.brief} onchange={(v) => adjust({ brief: v })} /></div>
-						<p class="note"><PinIcon class="size-3.5" color={ink.accent} data-n={n()} /> Pinned blocks never move. Hubio's last change can always be undone.</p>
+						<p class="note"><PinIcon class="size-3.5" color={ink.accent} data-n={n()} /> Pinned blocks never move.</p>
+						{#if home?.change}
+							{@const c = home.change}
+							<p class="group">Last change{c.by ? ` · by ${c.by}` : ''}</p>
+							<div class="row">
+								<span class="x">{c.summary.replace(/\.$/, '')}<small>{c.details.join(' · ')}</small></span>
+								<button class="hb-btn quiet" onclick={() => reply('undo')}><Undo2Icon class="size-3.5" color={ink.muted} data-n={n()} /> Undo</button>
+							</div>
+							{#if !c.asked}
+								<button class="no" title="Undo, and Hubio won't touch these blocks on its own again" onclick={() => reply('stop')}>Undo and don't do this again</button>
+							{/if}
+						{/if}
 						{#if home?.hands_off?.length}
 							<div class="row">
 								<span class="x">Left alone<small>{home.hands_off.map((k) => NAMES[k] ?? k).join(', ')}</small></span>
@@ -930,6 +936,14 @@
 		max-width: 96rem;
 		margin: 0 auto 1.25rem;
 	}
+	.hello {
+		min-width: 0;
+	}
+	.hello p {
+		margin: 0.2rem 0 0;
+		font-size: var(--hb-text-md);
+		color: var(--hb-text-2);
+	}
 	h1 {
 		margin: 0;
 		white-space: nowrap;
@@ -1084,55 +1098,9 @@
 		border-radius: 0.45rem;
 		background: var(--hb-accent-soft);
 	}
-	.large-mark {
-		flex: none;
-		width: 2rem;
-		height: 2rem;
-		border-radius: 0.6rem;
-	}
 	.by-hubio {
 		font-size: var(--hb-text-sm);
 		color: var(--hb-accent);
-	}
-	.notice {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
-		min-width: 0;
-		margin-left: auto;
-		padding: 0.45rem 0.6rem 0.45rem 0.5rem;
-		border: 1px solid rgb(var(--hb-accent-c) / 0.3);
-		border-radius: 0.9rem;
-		background: rgb(var(--hb-accent-c) / 0.08);
-	}
-	.notice .said {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		margin-right: 0.4rem;
-		line-height: 1.35;
-	}
-	.notice .l1 {
-		font-size: var(--hb-text-sm);
-		color: var(--hb-text-2);
-	}
-	.notice .l1 b {
-		font-weight: 600;
-		color: var(--hb-text);
-	}
-	.notice .l2 {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--hb-text-xs);
-		color: var(--hb-text-3);
-	}
-	.notice .no {
-		padding: 0 0.2rem 0 0.8rem;
-		border-left: 1px solid var(--hb-line-strong);
-		font-size: var(--hb-text-sm);
-		color: var(--hb-text-2);
-		white-space: nowrap;
 	}
 	.anchor {
 		position: relative;
@@ -1215,6 +1183,15 @@
 		background: var(--hb-surface);
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-2);
+	}
+	.menu .no {
+		margin-top: 0.4rem;
+		align-self: flex-start;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.menu .no:hover {
+		color: var(--hb-text);
 	}
 	.menu .off .x {
 		color: var(--hb-text-3);
@@ -1586,19 +1563,9 @@
 	}
 
 	/* Little room (a small window, an app beside): the threads under the
-	   blocks, two small blocks side by side; what Hubio changed on its own
-	   line. */
+	   blocks, two small blocks side by side. */
 	:global(.is-tight) .head {
 		flex-wrap: wrap;
-	}
-	:global(.is-tight) .notice {
-		order: 1;
-		flex: 1 0 100%;
-		box-sizing: border-box;
-		margin-left: 0;
-	}
-	:global(.is-tight) .notice .said {
-		flex: 1;
 	}
 	:global(.is-tight) .head .anchor {
 		margin-left: auto;

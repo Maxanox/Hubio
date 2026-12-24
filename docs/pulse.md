@@ -36,7 +36,7 @@ Deux sortes :
 | --- | --- | --- |
 | `question` | un accord attendu (Allow · Deny), une question d'un agent (Answer) | reste jusqu'à la réponse |
 | `failure` | un thread qui échoue, une installation ratée, batterie à 10 % | 6 s |
-| `message` | Hubio a fini (ce qu'il a changé, avec Undo), Home rangé, un thread fini, une étape (4 s), une app qui dit « fini » | 6 s |
+| `message` | Hubio a fini (ce qu'il a changé, avec Undo), un thread fini, une étape (4 s), une app qui dit « fini » | 6 s |
 | `activity` | minuteur, musique, téléchargement d'une app ; installation du Store | tant qu'elle vit |
 
 L'ordre par défaut est `question > failure > message > activity` ; la vue
@@ -59,7 +59,7 @@ vue dépliée.
   ligne dit tout l'effet (écrire, déplacer, créer un dossier, mettre dans
   un hub) ; une commande, un plan, le Web, le nuage passent par Details.
 - **Boutons d'un vocabulaire fermé.** Les actions (`do`) sont `undo_task`,
-  `home_undo`, `open_thread`, `open_chat`, `open_app`, `resolve` (`once`
+  `open_thread`, `open_chat`, `open_app`, `resolve` (`once`
   ou `deny`), `control`, `go` ; leurs libellés viennent du cœur. Allow dans
   Pulse vaut « une fois » ; les autres choix restent sur la carte
   (Details).
@@ -143,8 +143,7 @@ pulse.clear().catch(() => {});
 - Les apps générées : champ `pulse` de `app_create` (le créateur d'apps le
   donne d'office à une app qui dure : minuteur, lecteur, tâche longue) ; le
   droit est ajouté et approuvé avec les autres.
-- Hubio et les threads (étapes, questions, fini, échec, Undo), le Home
-  rangé par Hubio (Undo), le Store (installation), la batterie.
+- Hubio et les threads (étapes, questions, fini, échec, Undo), le Store (installation), la batterie.
 
 ## Ce qui manque encore
 

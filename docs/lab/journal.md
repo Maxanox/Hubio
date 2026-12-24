@@ -103,6 +103,12 @@ Language (« fr »), et les hubs suivent. Un widget demandé à Hubio s'y pose a
 
 ![Un widget de respiration, dessiné par Hubio à la demande](widget-breathe.webp)
 
+Rien n'annonce plus que le Home a bougé : c'est son principe. La place va à
+« Good evening, Maxence » et à une ligne que Hubio écrit pour ce moment (ce que
+tu as fini aujourd'hui, les jours libres devant toi, une date). Si elle pourrait
+être dite à n'importe qui, le système la renvoie une fois, puis s'en passe. Le
+dernier changement se défait dans le menu « Arranged by Hubio ».
+
 ### Des apps sans encadrement
 
 ![Tables : une seule barre, et le nom du tableau dans le fil d'Ariane](tables-now.webp)

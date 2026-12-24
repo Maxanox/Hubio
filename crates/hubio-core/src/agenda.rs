@@ -1469,6 +1469,55 @@ impl Core {
         }
     }
 
+    /// What the line under the greeting can be made of: what was finished
+    /// today, and how long the agenda is free, each in a sentence. Only what
+    /// is certain: nothing is said free when something unsaid is there first.
+    pub(crate) fn greeting_facts(
+        &self,
+        now: u64,
+        kept: &[crate::connections::KeptHub],
+    ) -> Vec<String> {
+        let day = local(now).date_naive();
+        let start = |days: u64| {
+            day.checked_add_days(Days::new(days))
+                .map_or(now, |d| instant(d.and_time(NaiveTime::MIN)))
+        };
+        let told = |i: &&Item| {
+            i.labels.is_empty() && !(i.hub.as_deref()).is_some_and(|h| kept.iter().any(|k| k.is(h)))
+        };
+        let finished: Vec<&str> = (self.agenda.items.iter())
+            .filter(|i| i.kind == Kind::Todo && !i.timer)
+            .filter(|i| i.done_ms.is_some_and(|d| d >= start(0) && d <= now))
+            .filter(told)
+            .map(|i| i.title.as_str())
+            .take(3)
+            .collect();
+        let next = (self.agenda.items.iter())
+            .filter(|i| i.done_ms.is_none() && i.kind != Kind::Routine && !i.timer)
+            .filter(|i| i.at_ms.is_some_and(|at| at >= now))
+            .min_by_key(|i| i.at_ms);
+        let ahead = next.filter(told).and_then(|i| {
+            let at = i.at_ms?;
+            // The days between, whole and empty.
+            let free = (local(at).date_naive() - day).num_days() - 1;
+            let clear = self.calendar_count(start(1), at).is_none_or(|n| n == 0);
+            let when = write_when(at, i.all_day);
+            Some(match free {
+                1.. if clear => format!(
+                    "the agenda is empty for {free} whole day{}, until “{}”, {when}",
+                    if free == 1 { "" } else { "s" },
+                    i.title
+                ),
+                _ => format!("next in the agenda: “{}”, {when}", i.title),
+            })
+        });
+        (!finished.is_empty())
+            .then(|| format!("finished today: “{}”", finished.join("”, “")))
+            .into_iter()
+            .chain(ahead)
+            .collect()
+    }
+
     /// What a brief may say of the agenda: late, today and tomorrow. What
     /// Hubio wrote from something private or untrusted is only counted.
     pub(crate) fn agenda_facts(&self, now: u64, kept: &[crate::connections::KeptHub]) -> Value {

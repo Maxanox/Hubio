@@ -83,11 +83,16 @@ Par défaut, Hubio tient le Home à jour (maquettes `home/v6/`, validées le
   Today montre ce que l'interface calcule elle-même, comme avant ;
 - **l'arrangement** : Hubio déplace, redimensionne, ajoute ou masque des
   blocs selon le moment (le soir et le week-end, le jeu en cours plus haut ;
-  aux heures de travail, Pick up et Hubs). Chaque arrangement s'annonce en
-  haut du Home : « **Moved Games up.** It's Friday evening. », le détail
-  (« Hubs moved down · 2 pinned blocks untouched »), et **Undo**, **Keep**,
-  **Don't do this again** (défait, et Hubio ne touche plus de lui-même à ces
-  blocs ; « Give back » dans le menu les lui rend).
+  aux heures de travail, Pick up et Hubs). Rien ne
+  l'annonce, ni sur le Home ni dans Pulse : un Home vivant est le principe
+  (Maxence, 2026-12-24). Le menu « Arranged by Hubio » garde le dernier
+  changement, avec **Undo** et **Undo and don't do this again** (défait, et
+  Hubio ne touche plus de lui-même à ces blocs ; « Give back » les lui rend) ;
+- **la ligne sous « Good evening, Maxence »** (`greeting` du brief) : un mot
+  personnel sur ce moment précis, tiré de la date et des faits, dans la langue
+  du profil. Elle disparaît quand la partie de la journée change, quand
+  quelque chose attend depuis, ou avec le réglage « Write the brief ». Sans
+  elle, l'accueil reste seul.
 
 ### Quand
 
@@ -119,7 +124,7 @@ pas lui confier de thread. À la demande, c'est Hubio lui-même
 |---|---|---|
 | `home_get` | `home:main:read` | Le moment, les blocs (épinglés ou non), ceux qu'on peut ajouter, ce que Hubio peut faire, le brief, et les faits du brief : threads (sujet, état, `n/N`), accords attendus, hubs |
 | `home_arrange` | `home:layout:update` | Tous les blocs dans leur nouvel ordre, un `summary` et une `reason` |
-| `home_brief` | `home:brief:write` | `headline`, `subline`, `points` (`text`, `thread?`, `waiting?`) |
+| `home_brief` | `home:brief:write` | `headline`, `subline`, `greeting`, `points` (`text`, `thread?`, `waiting?`) |
 
 La politique autorise `home:…` par défaut : le réglage est l'accord. Une
 tâche qui a lu du contenu non fiable demande (étiquettes, règle 2).
@@ -148,7 +153,7 @@ mémoire.
 
 ### Annuler
 
-Chaque arrangement et chaque brief se défont : sur le Home (Undo), ou par
+Chaque arrangement et chaque brief se défont : sur le Home (Undo, dans le menu pour l'arrangement), ou par
 Hubio (`changes_list`, `changes_undo` : entrées `home_layout_restore` et
 `home_brief_restore`). Rien n'est rendu si le Home a été arrangé depuis
 (ou un brief plus récent écrit).
@@ -156,10 +161,10 @@ Hubio (`changes_list`, `changes_undo` : entrées `home_layout_restore` et
 ### Méthodes du cœur (utilisateur)
 
 - `get_home_layout` → en plus : `settings {arrange, move, add_hide, brief}`,
-  `brief?`, `change?` (l'arrangement annoncé), `hands_off`, `schedule`,
+  `brief?`, `change?` (le dernier arrangement), `hands_off`, `schedule`,
   `last_run {task, state}` ;
 - `set_home_settings {arrange?, move?, add_hide?, brief?, clear_hands_off?}` ;
-- `home_respond {action: "undo" | "keep" | "stop" | "undo_brief" | "refresh"}`.
+- `home_respond {action: "undo" | "stop" | "undo_brief" | "refresh"}`.
 
 `<state>/home.json` garde le tout.
 
