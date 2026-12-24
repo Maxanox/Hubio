@@ -46,6 +46,10 @@ Refaire : `HUBIO_BIN=<dossier des binaires> python3 bench.py start|pulse|rows`.
 - Le démarrage plus lent de GPUI semble venir de Vulkan en logiciel (0,6 s
   environ d'après `strace`). À vérifier sur une vraie carte.
 
+- Près de la moitié des 105 Mo de Pulse (48 Mo environ) sont les bibliothèques
+  du pilote Vulkan, surtout celles du rendu logiciel. GPUI et notre code font le
+  reste. À mesurer aussi sur une vraie carte.
+
 ## Ergonomie
 
 | | Résultat |
