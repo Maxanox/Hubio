@@ -52,7 +52,8 @@ chemin**. Un champ en haut, une seule liste :
 - rien de tapé : les onglets du hub (Ctrl 1–9), puis **Add a tab** : « New
   Web page » (l'onglet Web, son champ New tab ouvert) et deux choses qui
   pourraient aller ici (**Might belong here** : des notes ou fichiers qui
-  citent le nom du hub, `os_search`), puis « Arrange the overview » ;
+  citent le nom du hub, `os_search`), les quatre derniers docs et fichiers qui
+  ne sont pas dans ce hub (**Recent, not in this hub**), puis « Arrange the overview » ;
 - en tapant : les onglets du hub qui correspondent (**Go**), puis ce que le
   catalogue trouve dans tout l'OS et que le hub n'a pas (**Add to …** :
   docs, fichiers et dossiers, classeurs, apps, agents), puis le Web : une

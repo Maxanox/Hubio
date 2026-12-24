@@ -3,7 +3,7 @@
 	// grows from the tab segment of the breadcrumb, and what Ctrl+Shift+A
 	// (action `add_tab` of Settings › Shortcuts) opens in a hub. One field, one list:
 	// - nothing typed: the hub's tabs, then "Add a tab" (a new Web page, what
-	//   might belong here), then "Arrange the overview";
+	//   might belong here, what was worked on last), then "Arrange the overview";
 	// - typed: the hub's tabs that match ("Go"), then what the OS catalog
 	//   finds that is not in the hub yet ("Add"), then the Web (an address
 	//   opens in the hub's Web tab, anything else is searched there).
@@ -44,6 +44,8 @@
 		activity: HistoryIcon,
 		web: GlobeIcon
 	};
+	/** What a line needs to know of a thing. */
+	type Thing = Pick<OsItem, 'ref' | 'kind' | 'title' | 'match' | 'hubs'>;
 	/** What the catalog may add to a hub. */
 	const KINDS = ['doc', 'file', 'app', 'agent'] as const;
 
@@ -52,9 +54,12 @@
 	let highlighted = $state(0);
 	let error = $state('');
 	/** What the catalog found for the text typed (`q` it was asked for). */
-	let found = $state<{ q: string; items: OsItem[] }>({ q: '', items: [] });
+	let found = $state<{ q: string; items: Thing[] }>({ q: '', items: [] });
 	/** What might belong here (nothing typed), read once. */
-	let suggested = $state<OsItem[]>([]);
+	let suggested = $state<Thing[]>([]);
+	/** What the user worked on last, not in this hub: likely what they came
+	 *  to add. The ones in no hub first. */
+	let recent = $state<Thing[]>([]);
 	/** Added with Alt+Enter while the menu stays open: said in place. */
 	let added = $state<Record<string, boolean>>({});
 	let engine = $state<SearchEngine>('duckduckgo');
@@ -62,11 +67,11 @@
 	let busy = false;
 
 	/** A catalog thing as a hub member, or null if a hub can't hold it. */
-	function memberOf(c: OsItem): HubMember | null {
+	function memberOf(c: Thing): HubMember | null {
 		if (!(KINDS as readonly string[]).includes(c.kind)) return null;
 		return { kind: c.kind as HubMember['kind'], target: c.ref.slice(c.kind.length + 1) };
 	}
-	function iconOf(c: OsItem): typeof LayersIcon {
+	function iconOf(c: Thing): typeof LayersIcon {
 		if (c.kind === 'doc') return FileTextIcon;
 		if (c.kind === 'app') return AppWindowIcon;
 		if (c.kind === 'agent') return BotIcon;
@@ -75,7 +80,7 @@
 		return name.includes('.') ? FileIcon : FolderIcon;
 	}
 	/** What a line says on the right, before "Add". */
-	function whereOf(c: OsItem): string {
+	function whereOf(c: Thing): string {
 		const other = c.hubs?.find((h) => h.id !== hub.id);
 		if (c.kind === 'file' && other) return `in ${other.name}`;
 		if (c.kind === 'agent') return 'agent · no tab';
@@ -98,12 +103,30 @@
 			(r) => (suggested = r.items.filter((c) => keep(c)).slice(0, 2)),
 			() => {}
 		);
+		core.filesRecent().then(
+			(r) => {
+				const things = r.entries
+					.filter((e) => !e.dir && !e.untrusted)
+					.map((e): Thing => {
+						const doc = /^~\/Documents\/Docs\/.*\.md$/i.test(e.path);
+						return {
+							ref: `${doc ? 'doc' : 'file'}:${e.path}`,
+							kind: doc ? 'doc' : 'file',
+							title: doc ? e.name.replace(/\.md$/i, '') : e.name,
+							hubs: e.hubs?.map((id) => ({ id, name: '' }))
+						};
+					})
+					.filter(keep);
+				recent = [...things.filter((c) => !c.hubs?.length), ...things.filter((c) => c.hubs?.length)].slice(0, 4);
+			},
+			() => {}
+		);
 		// The keyboard, once the menu has grown (as the other bar menus).
 		const t = setTimeout(() => field?.focus({ preventScroll: true }), 360);
 		return () => clearTimeout(t);
 	});
 
-	const keep = (c: OsItem) => {
+	const keep = (c: Thing) => {
 		const m = memberOf(c);
 		return !!m && !hub.has(m);
 	};
@@ -129,7 +152,7 @@
 		const low = t.toLowerCase();
 		const rows: MenuRow[] = [];
 		const acts = new Map<string, () => void | Promise<void>>();
-		const items = new Map<string, OsItem>();
+		const items = new Map<string, Thing>();
 
 		const tabs = hub.tabs.filter((x) => !low || x.label.toLowerCase().includes(low));
 		tabs.forEach((x, k) => {
@@ -175,6 +198,20 @@
 					right: added[c.ref] ? undefined : c.match === 'content' ? `mentions “${hub.name}”` : 'named like it',
 					live: added[c.ref] ? 'Added' : undefined,
 					group: k === 0 ? 'Might belong here' : undefined
+				});
+				acts.set(id, () => add(c, true));
+			});
+			recent.filter((c) => !suggested.some((x) => x.ref === c.ref) && (added[c.ref] || keep(c))).forEach((c, k) => {
+				const id = `r:${c.ref}`;
+				items.set(id, c);
+				rows.push({
+					id,
+					label: c.title,
+					icon: iconOf(c),
+					ref: c.ref,
+					right: added[c.ref] ? undefined : c.hubs?.length ? 'in another hub' : c.kind === 'doc' ? 'doc' : 'file',
+					live: added[c.ref] ? 'Added' : undefined,
+					group: k === 0 ? 'Recent, not in this hub' : undefined
 				});
 				acts.set(id, () => add(c, true));
 			});
@@ -239,7 +276,7 @@
 		newTab.pending = true;
 		hub.choose('web');
 	}
-	async function add(c: OsItem, open: boolean) {
+	async function add(c: Thing, open: boolean) {
 		const m = memberOf(c);
 		if (!m || added[c.ref] || busy) return;
 		error = '';

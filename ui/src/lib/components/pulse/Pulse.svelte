@@ -605,7 +605,7 @@
 	{:else if c.view === 'rest'}
 		<span class="subtle"><SearchIcon class="size-3.5" color={ink.faint} data-n="ps-{next()}" /></span>
 		<span class="subtle large">Search or ask Hubio</span>
-		{#if shortcutKey('search')}<span class="hb-kbd">{shortcutKey('search')}</span>{/if}
+		{#if shortcutKey('search')}<span class="hb-kbd rest-key">{shortcutKey('search')}</span>{/if}
 	{:else if c.view === 'calm'}
 		<span class="subtle"><MoonIcon class="size-3.5" color={ink.faint} data-n="pm-{next()}" /></span>
 		<span class="subtle">{calmText}</span>
@@ -1370,6 +1370,12 @@
 		flex: none;
 		color: var(--hb-danger);
 		font-weight: 500;
+	}
+	/* A narrow bar has room for the words only. */
+	@media (max-width: 960px) {
+		.rest-key {
+			display: none;
+		}
 	}
 </style>
 
