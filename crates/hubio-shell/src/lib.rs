@@ -13,6 +13,7 @@ pub mod captures;
 pub mod clips;
 pub mod downloads;
 pub mod engine;
+pub mod form;
 pub mod home_kept;
 pub mod machine;
 pub mod pictures;

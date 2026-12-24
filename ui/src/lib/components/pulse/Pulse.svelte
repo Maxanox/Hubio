@@ -38,6 +38,7 @@
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
+	import IdCardIcon from '@lucide/svelte/icons/id-card';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PinIcon from '@lucide/svelte/icons/pin';
 
@@ -584,6 +585,12 @@
 			<button class="b" onclick={() => { close(false); card.edit(); }}>
 				<PencilIcon class="size-3" color={ink.muted} data-n="pc-edit-{next()}" />Edit address
 			</button>
+			{#if card.fillForm}
+				{@const fill = card.fillForm}
+				<button class="b" onclick={() => { close(true); fill(); }}>
+					<IdCardIcon class="size-3" color={ink.muted} data-n="pc-form-{next()}" />Fill the form
+				</button>
+			{/if}
 			{#if card.toggleKeep}
 				{@const toggle = card.toggleKeep}
 				<button class="b" onclick={() => toggle()}>

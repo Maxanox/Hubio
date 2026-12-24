@@ -2515,6 +2515,26 @@ impl Core {
                 Response::ok(self.set_profile_access(&field, &access)?)
             }
             Request::ClearProfile => Response::ok(self.clear_profile()?),
+            Request::WebFormSettings => Response::ok(self.web_form_settings()?),
+            Request::SetWebFormSettings {
+                mode,
+                site,
+                site_mode,
+                field,
+                field_used,
+            } => Response::ok(self.set_web_form_settings(
+                mode.as_deref(),
+                site.as_deref(),
+                site_mode.as_deref(),
+                field.as_deref(),
+                field_used,
+            )?),
+            Request::WebFormMatch { url, lang, inputs } => {
+                Response::ok(self.web_form_match(&url, &lang, inputs)?)
+            }
+            Request::WebFormFill { url, fields, auto } => {
+                Response::ok(self.web_form_fill(&url, &fields, auto)?)
+            }
             Request::SetMemorySettings {
                 enabled,
                 write,

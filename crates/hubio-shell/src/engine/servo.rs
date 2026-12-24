@@ -1118,6 +1118,20 @@ impl State {
                     let target = views.focused().map_or(Target::Home, Target::App);
                     self.send_to(target, InputEvent::EditingAction(ClipboardAction::Paste));
                 }
+                ViewCommand::PageForm { id, read, script } => {
+                    let apps = self.apps.borrow();
+                    let Some(view) = apps.iter().find(|(v, _)| *v == id).map(|(_, v)| v) else {
+                        continue;
+                    };
+                    let later = Arc::clone(&views);
+                    view.webview.evaluate_javascript(&script, move |answer| {
+                        let text = match &answer {
+                            Ok(servo::JSValue::String(s)) => Some(s.as_str()),
+                            _ => None,
+                        };
+                        later.form_answered(read, crate::form::answer_from(text));
+                    });
+                }
                 ViewCommand::ForgetVisit { id } => {
                     self.forget(&views.closed_seen(id));
                     views.forgotten(id);
@@ -2722,6 +2736,9 @@ impl WebViewDelegate for ViewDelegate {
                 status,
                 servo::LoadStatus::Complete | servo::LoadStatus::Stopped
             );
+            if matches!(status, servo::LoadStatus::Started) {
+                v.loads += 1;
+            }
             // Une demande qui n'a pas abouti (réponse sans page) n'est plus
             // en attente.
             if !v.loading {

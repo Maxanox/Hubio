@@ -452,3 +452,154 @@ fn unreadable_access_closes() {
     let t = ask(&mut core, "hello");
     assert!(known(&recalled(&mut core, t)).is_empty());
 }
+
+// ---- Web forms (`forms.rs`) ----
+
+const PAGE: &str = "https://shop.example.com/signup";
+
+fn form() -> Value {
+    json!([
+        {"i": 0, "key": "a", "tag": "input", "type": "text", "label": "First name"},
+        {"i": 1, "key": "b", "tag": "input", "type": "email", "label": "Email"},
+        {"i": 2, "key": "c", "tag": "input", "type": "tel", "label": "Phone"},
+        {"i": 3, "key": "d", "tag": "input", "type": "text", "label": "City", "filled": true},
+        {"i": 4, "key": "e", "tag": "input", "type": "password", "label": "Password"},
+    ])
+}
+
+fn matched(core: &mut Core) -> Value {
+    user(
+        core,
+        "web_form_match",
+        json!({"url": PAGE, "lang": "en", "inputs": form()}),
+    )
+}
+
+/// The list holds what the profile can write, says what is empty in the
+/// profile, and leaves what the user typed.
+#[test]
+fn a_web_form_is_matched_with_the_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    fill(&mut core, "first_name", "Ada");
+    fill(&mut core, "email", "ada@example.com");
+    fill(&mut core, "city", "Lyon");
+    let m = matched(&mut core);
+    assert_eq!(m["site"], "example.com");
+    assert_eq!(m["mode"], "offer");
+    assert_eq!(m["worth_offering"], true);
+    let items = m["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["values"], json!(["Ada"]));
+    assert_eq!(items[1]["fields"], json!(["email"]));
+    assert_eq!(m["missing"], json!(["Phone"]));
+
+    // Filling is audited by field names, without the values.
+    user(
+        &mut core,
+        "web_form_fill",
+        json!({"url": PAGE, "fields": ["first_name", "email"]}),
+    );
+    let audit =
+        serde_json::to_string(&user(&mut core, "audit_tail", json!({"limit": 20}))).unwrap();
+    assert!(audit.contains("web_form_fill"));
+    assert!(!audit.contains("ada@example.com"), "{audit}");
+}
+
+/// Everything is the user's choice: when, on which site, with which field.
+#[test]
+fn the_user_sets_when_and_where_forms_are_filled() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    fill(&mut core, "first_name", "Ada");
+    fill(&mut core, "email", "ada@example.com");
+    let fill_it = |core: &mut Core, auto: bool| {
+        run(
+            core,
+            &Peer::User,
+            "web_form_fill",
+            json!({"url": PAGE, "fields": ["email"], "auto": auto}),
+        )
+    };
+    assert!(
+        fill_it(&mut core, true).is_err(),
+        "not by itself by default"
+    );
+    let set = |core: &mut Core, p: Value| user(core, "set_web_form_settings", p);
+    set(
+        &mut core,
+        json!({"site": "www.example.com", "site_mode": "auto"}),
+    );
+    assert_eq!(matched(&mut core)["site_mode"], "auto");
+    assert!(fill_it(&mut core, true).is_ok());
+
+    set(&mut core, json!({"field": "email", "field_used": false}));
+    let m = matched(&mut core);
+    assert_eq!(m["items"].as_array().unwrap().len(), 1);
+    assert_eq!(m["missing"], json!(["Phone"]), "kept out, not missing");
+    assert!(fill_it(&mut core, false).unwrap_err().contains("kept out"));
+    set(&mut core, json!({"field": "email", "field_used": true}));
+
+    set(&mut core, json!({"mode": "never", "site": "example.com"}));
+    drop(core);
+    let mut core = open(dir.path());
+    let m = matched(&mut core);
+    assert_eq!(
+        (&m["mode"], &m["site_mode"]),
+        (&json!("never"), &Value::Null)
+    );
+    assert!(m["items"].as_array().unwrap().is_empty());
+    assert!(fill_it(&mut core, false).is_err());
+
+    for bad in [
+        json!({"mode": "sometimes"}),
+        json!({"site": "localhost", "site_mode": "auto"}),
+    ] {
+        assert!(run(&mut core, &Peer::User, "set_web_form_settings", bad).is_err());
+    }
+    // An agent has none of these methods.
+    let agent = Peer::Agent(HUBIO.parse().unwrap());
+    assert!(
+        run(
+            &mut core,
+            &agent,
+            "web_form_match",
+            json!({"url": PAGE, "inputs": form()})
+        )
+        .is_err()
+    );
+}
+
+/// Hubio only offers: its tool gives it neither a field nor a value.
+#[test]
+fn hubio_offers_and_the_user_fills() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    fill(&mut core, "email", "ada@example.com");
+    let page = user(&mut core, "web_page_save", json!({"hub": "", "url": PAGE}))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let task = ask(&mut core, "Fill this form");
+    // Even after it read the page: the offer fills nothing.
+    label(&mut core, task, false, true);
+    let args = json!({"page": format!("page:{page}")});
+    let out = tool(&mut core, task, "o1", "web_form_offer", args.clone());
+    assert!(ok(&out), "{out}");
+    assert!(!out.to_string().contains("ada@"));
+    let none = tool(
+        &mut core,
+        task,
+        "o2",
+        "web_form_offer",
+        json!({"page": "page:p99"}),
+    );
+    assert!(!ok(&none));
+    user(
+        &mut core,
+        "set_web_form_settings",
+        json!({"site": "example.com", "site_mode": "never"}),
+    );
+    let off = tool(&mut core, task, "o3", "web_form_offer", args);
+    assert!(off.to_string().contains("turned off"), "{off}");
+}

@@ -1336,6 +1336,39 @@ pub enum Request {
     },
     /// The user empties every field, for good.
     ClearProfile,
+    /// Settings › Profile › Web forms: when a Web page's form is filled with
+    /// the profile, the sites that differ, the fields kept out.
+    WebFormSettings,
+    /// What is absent does not change; `site` without `site_mode` follows
+    /// the general choice again. Modes: `auto`, `offer`, `on_request`, `never`.
+    SetWebFormSettings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        site: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        site_mode: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        field: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        field_used: Option<bool>,
+    },
+    /// What the profile puts in the inputs of a Web page, as the shell
+    /// listed them (`page_form`).
+    WebFormMatch {
+        url: String,
+        #[serde(default)]
+        lang: String,
+        inputs: Vec<serde_json::Value>,
+    },
+    /// These fields are about to be written in the page: checked, audited.
+    WebFormFill {
+        url: String,
+        fields: Vec<String>,
+        /// By itself (`auto`), not on a click.
+        #[serde(default)]
+        auto: bool,
+    },
     /// The widget draft an agent is waiting to see drawn (`widget_check`):
     /// the page that draws it out of sight reads it here.
     WidgetDraft {
@@ -1732,6 +1765,10 @@ impl Request {
             Request::SetProfileField { .. } => "set_profile_field",
             Request::SetProfileAccess { .. } => "set_profile_access",
             Request::ClearProfile => "clear_profile",
+            Request::WebFormSettings => "web_form_settings",
+            Request::SetWebFormSettings { .. } => "set_web_form_settings",
+            Request::WebFormMatch { .. } => "web_form_match",
+            Request::WebFormFill { .. } => "web_form_fill",
             Request::RecentUses { .. } => "recent_uses",
             Request::WidgetDraft { .. } => "widget_draft",
             Request::WidgetDrawn { .. } => "widget_drawn",
@@ -1872,6 +1909,10 @@ impl Request {
             | Request::SetProfileField { .. }
             | Request::SetProfileAccess { .. }
             | Request::ClearProfile
+            | Request::WebFormSettings
+            | Request::SetWebFormSettings { .. }
+            | Request::WebFormMatch { .. }
+            | Request::WebFormFill { .. }
             | Request::RecentUses { .. }
             | Request::WidgetDraft { .. }
             | Request::WidgetDrawn { .. }

@@ -102,10 +102,16 @@ Hubio lit dans le profil.
 Le Home salue par `nickname`, sinon `first_name` (`user_name` de
 `get_home_layout`) ; les deux vides, il dit seulement « Hello ».
 
+## Les formulaires Web
+
+Hubio remplit le formulaire d'une page avec ces champs : il propose, on
+clique (ou il le fait seul sur les sites choisis). Le réglage est ici, dans
+Settings › Profile › Web forms ; le fonctionnement et les limites sont dans
+[web.md](web.md#remplir-un-formulaire-avec-le-profil).
+
 ## Pas encore
 
 - Le texte de `memory.db` est en clair, comme celui des souvenirs.
 - La demande où l'utilisateur dit son numéro reste dans la conversation et
   dans l'audit (`task_created`), comme toute demande.
-- Remplir les formulaires des sites Web avec le profil.
 - Des champs ajoutés par l'utilisateur ou par une app.

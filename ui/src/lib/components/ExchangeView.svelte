@@ -36,6 +36,7 @@
 	import RequestText from './RequestText.svelte';
 	import ThreadNote from './ThreadNote.svelte';
 	import MadeApps from './MadeApps.svelte';
+	import WebFormOffer from './WebFormOffer.svelte';
 
 	let {
 		ex,
@@ -47,9 +48,12 @@
 		onstop,
 		onretry,
 		agent = 'Hubio',
-		author
+		author,
+		last = false
 	}: {
 		ex: Exchange;
+		/** The last exchange of the conversation. */
+		last?: boolean;
 		/** Qui répond : Hubio, ou le sous-agent du thread. */
 		agent?: string;
 		/** Qui a écrit la demande quand ce n'est pas l'utilisateur (Hubio confie
@@ -84,6 +88,10 @@
 	}
 	/** The profile fields filled during this reply (from the tool's event). */
 	const profileNotes = $derived(ex.steps.filter((s) => s.profile));
+
+	/** The page whose form Hubio offered to fill, in the last reply only: an
+	 *  older offer is no longer about what is on screen. */
+	const form = $derived(last ? ex.steps.findLast((s) => s.form)?.form : undefined);
 
 	/** A message Hubio sent from another hub: its words, not the user's. */
 	const message = $derived(ex.task.message);
@@ -154,6 +162,9 @@
 				Saved in your profile: {profileNotes.map((s) => s.profile).join(', ')}
 				· <a class="link" href={resolve('/settings') + '?section=profile'}>Profile</a>
 			</p>
+		{/if}
+		{#if form}
+			{#key form}<WebFormOffer page={form} />{/key}
 		{/if}
 		{#if ex.compacted && !ex.working}
 			<!-- Rien n'a disparu de l'écran : seul ce que le modèle relit a été résumé. -->

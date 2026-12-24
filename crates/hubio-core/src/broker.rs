@@ -2070,6 +2070,7 @@ impl Core {
             || hubio_tools::appearance::TOOLS.contains(&name)
             || hubio_tools::pages::TOOLS.contains(&name)
             || hubio_tools::agenda::TOOLS.contains(&name)
+            || hubio_tools::form::TOOLS.contains(&name)
             || hubio_tools::widget::TOOLS.contains(&name)
             || hubio_tools::memory::TOOLS.contains(&name)
             || hubio_tools::profile::TOOLS.contains(&name)
@@ -2271,6 +2272,7 @@ impl Core {
             hubio_tools::board::SET_TOOL => {
                 self.overview_set_tool(&caller, ticket.task, &ticket.arguments)
             }
+            hubio_tools::form::OFFER_TOOL => self.web_form_offer_tool(&caller, &ticket.arguments),
             hubio_tools::pages::GET_TOOL => self.web_pages_get_tool(&caller, ticket.task),
             hubio_tools::pages::ARRANGE_TOOL => {
                 self.web_pages_arrange_tool(&caller, ticket.task, &ticket.arguments)

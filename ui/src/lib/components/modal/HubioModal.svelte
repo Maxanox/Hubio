@@ -938,6 +938,7 @@
 						{#each session.exchanges as ex, i (ex.task.id)}
 							<ExchangeView
 								{ex}
+								last={i === session.exchanges.length - 1}
 								waiting={session.waitingTasks}
 								approvals={session.pending}
 								agentName={session.name}

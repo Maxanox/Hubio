@@ -36,6 +36,7 @@ pub mod component;
 mod csv;
 pub mod doc;
 pub mod doc_store;
+pub mod form;
 mod fs;
 pub mod home;
 pub mod hub;
@@ -483,6 +484,7 @@ impl Registry {
         registry.add(Arc::new(memory::MemoryRead));
         registry.add(Arc::new(profile::ProfileSet));
         registry.add(Arc::new(profile::ProfileRead));
+        registry.add(Arc::new(form::WebFormOffer));
         registry.add(Arc::new(os::OsSearch));
         registry.add(Arc::new(os::OsRelated));
         registry.add(Arc::new(os::OsOpen));

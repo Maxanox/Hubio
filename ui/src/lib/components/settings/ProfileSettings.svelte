@@ -5,6 +5,7 @@
 	// field saves when you leave it or press Enter.
 	import { onMount } from 'svelte';
 	import { core, type Profile, type ProfileAccess, type ProfileField } from '#lib';
+	import WebFormSettings from './WebFormSettings.svelte';
 
 	let profile = $state<Profile | null>(null);
 	/** What is being typed, by field; gone once saved. */
@@ -207,6 +208,7 @@
 		or on this computer. “When needed” gives it only when a request calls for it. An app reads a field only if you
 		approved that right.
 	</p>
+	<WebFormSettings fields={profile.fields} />
 	{#if filled}
 		<div class="flex gap-2">
 			{#if clearing}

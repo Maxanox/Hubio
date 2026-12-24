@@ -156,6 +156,10 @@ pub const UI_METHODS: &[&str] = &[
     "set_profile_field",
     "set_profile_access",
     "clear_profile",
+    "web_form_settings",
+    "set_web_form_settings",
+    "web_form_match",
+    "web_form_fill",
     "create_hub",
     "update_hub",
     "delete_hub",
@@ -1373,6 +1377,45 @@ impl Bridge {
             "page_text" => match window_id().map(|page| views.take_page_text(page)) {
                 Some(Some(text)) => {
                     BridgeResponse::json(200, &json!({ "ok": true, "result": text }))
+                }
+                Some(None) => {
+                    BridgeResponse::json(200, &json!({ "ok": true, "result": { "pending": true } }))
+                }
+                None => BridgeResponse::error(400, "missing id"),
+            },
+            // The form of a Web page (docs/web.md): `page_form?id=` lists its
+            // inputs, `page_fill?id=&url=&items=` writes in them if the page
+            // is still on the site of `url` (`clear=1` takes back what was
+            // written). Both give a read number, whose answer comes with
+            // `page_form_answer?id=<number>`. For a page of a Web tab or the
+            // visit; the values come from the core (`web_form_match`).
+            "page_form" => match window_id().and_then(|view| views.ask_form(view, None)) {
+                Some(read) => {
+                    BridgeResponse::json(200, &json!({ "ok": true, "result": { "read": read } }))
+                }
+                None => BridgeResponse::error(404, "no such page"),
+            },
+            "page_fill" => {
+                let items = query_param(query, "items")
+                    .filter(|i| i.len() <= 100_000)
+                    .and_then(|i| serde_json::from_str::<Vec<crate::form::Fill>>(&i).ok());
+                let (Some(view), Some(url), Some(items)) =
+                    (window_id(), query_param(query, "url"), items)
+                else {
+                    return BridgeResponse::error(400, "id, url and items expected");
+                };
+                let clear = query_param(query, "clear").as_deref() == Some("1");
+                match views.ask_form(view, Some((&url, &items, clear))) {
+                    Some(read) => BridgeResponse::json(
+                        200,
+                        &json!({ "ok": true, "result": { "read": read } }),
+                    ),
+                    None => BridgeResponse::error(409, "the page went elsewhere"),
+                }
+            }
+            "page_form_answer" => match window_id().map(|read| views.take_form(read)) {
+                Some(Some(answer)) => {
+                    BridgeResponse::json(200, &json!({ "ok": true, "result": answer }))
                 }
                 Some(None) => {
                     BridgeResponse::json(200, &json!({ "ok": true, "result": { "pending": true } }))
