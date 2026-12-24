@@ -45,11 +45,23 @@ choices!(
 );
 choices!(
     /// What is drawn behind the pages.
-    Backdrop { Glow, Plain, Aurora, Dusk, Meadow, Paper }
+    Backdrop {
+        Glow,
+        Plain,
+        Aurora,
+        Dusk,
+        Meadow,
+        Paper
+    }
 );
 choices!(
     /// The font of the whole interface.
-    Font { Clean, Rounded, Serif, Mono }
+    Font {
+        Clean,
+        Rounded,
+        Serif,
+        Mono
+    }
 );
 choices!(Corners {
     Soft,
