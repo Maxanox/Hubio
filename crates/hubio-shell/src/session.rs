@@ -343,6 +343,24 @@ pub struct Viewport {
     pub height: f64,
 }
 
+/// What the home page shows over a field of a Web page (docs/web.md): its
+/// place, in CSS pixels of the home page, and the keys it takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Popup {
+    /// The view of the page it belongs to: not drawn over another.
+    pub view: u64,
+    pub place: Viewport,
+    /// Up and Down move in it, not in the page.
+    pub arrows: bool,
+    /// One of its lines is chosen: Enter takes it.
+    pub enter: bool,
+}
+
+impl Popup {
+    /// The radius of its corners, as the home page draws them.
+    pub const RADIUS: f64 = 12.0;
+}
+
 #[derive(Default)]
 struct ViewsState {
     next_id: u64,
@@ -366,6 +384,7 @@ struct ViewsState {
     /// (the Web tab's sidebar, back over the page in focus mode), CSS
     /// pixels of the home page. Clicks there go to the home page.
     overlay: Option<Viewport>,
+    popup: Option<Popup>,
     /// Le dernier clic de l'utilisateur dans une app (sa vue, quand).
     app_click: Option<(u64, std::time::Instant)>,
     /// What Web pages showed when last read (`page_read`), by view, until
@@ -1234,6 +1253,15 @@ impl Views {
         self.change(|s| s.overlay = overlay);
     }
 
+    /// The popup over a field of a Web page, or none.
+    pub fn set_popup(&self, popup: Option<Popup>) {
+        self.change(|s| s.popup = popup);
+    }
+
+    pub fn popup(&self) -> Option<Popup> {
+        self.read(|s| s.popup)
+    }
+
     pub fn overlay(&self) -> Option<Viewport> {
         self.read(|s| s.overlay)
     }
@@ -2016,6 +2044,21 @@ mod tests {
         views.forgotten(a);
         assert!(views.closed_seen(a).is_empty());
 
+        let popup = Popup {
+            view: 1,
+            place: Viewport {
+                x: 1.0,
+                y: 2.0,
+                width: 300.0,
+                height: 80.0,
+            },
+            arrows: true,
+            enter: false,
+        };
+        views.set_popup(Some(popup));
+        assert_eq!(views.popup(), Some(popup));
+        views.set_popup(None);
+        assert_eq!(views.popup(), None);
         // The overlay of the Web tab's sidebar.
         let r = Viewport {
             x: 0.0,

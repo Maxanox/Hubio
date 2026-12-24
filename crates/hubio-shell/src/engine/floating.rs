@@ -38,6 +38,14 @@ pub struct GlRect {
 }
 
 impl GlRect {
+    /// Out of every window: a floating window that is all frame.
+    pub const NOWHERE: Self = Self {
+        x: -10,
+        y: -10,
+        width: 1,
+        height: 1,
+    };
+
     /// Ce rectangle borné à la fenêtre ; `None` s'il en sort.
     pub fn clamp(self, window_w: i32, window_h: i32) -> Option<Self> {
         let x0 = self.x.max(0);
@@ -84,6 +92,8 @@ pub struct Floating {
     /// De combien tout le reste de la fenêtre est assombri derrière elle
     /// (0 : seulement son ombre). Pour la feuille d'une visite.
     pub dim: f32,
+    /// How dark its shadow is at most (0 to 1).
+    pub shadow: f32,
 }
 
 /// La fenêtre où l'on dessine : son tampon, sa taille en pixels et sa
@@ -121,6 +131,7 @@ uniform float u_radius;
 uniform float u_grip;
 uniform float u_scale;
 uniform float u_dim;
+uniform float u_shadow;
 out vec4 color;
 
 // Distance signée à un rectangle aux coins arrondis.
@@ -140,7 +151,7 @@ void main() {
     float d = rounded_box(p - center, half_size, u_radius);
     // L'ombre : un peu plus bas que la fenêtre, douce.
     float ds = rounded_box(p - center + vec2(0.0, 10.0 * u_scale), half_size, u_radius);
-    float shadow = 0.5 * (1.0 - smoothstep(-8.0 * u_scale, 30.0 * u_scale, ds));
+    float shadow = u_shadow * (1.0 - smoothstep(-8.0 * u_scale, 30.0 * u_scale, ds));
     vec3 under = sample_in(u_under, u_under_rect, p) * (1.0 - max(shadow, u_dim));
     vec4 c = u_content_rect;
     bool in_content = p.x >= c.x && p.y >= c.y && p.x < c.x + c.z && p.y < c.y + c.w;
@@ -294,14 +305,18 @@ impl FloatPainter {
             saved.restore(gl);
         }
         blit();
-        let Some(content_rect) = f.content.clamp(window.0, window.1) else {
+        let content = f.content.clamp(window.0, window.1);
+        if content.is_none() && f.content != GlRect::NOWHERE {
             return;
-        };
+        }
+        let content_rect = content.unwrap_or(GlRect::NOWHERE);
         unsafe {
             let saved = Saved::take(gl);
             gl.bind_framebuffer(glow::FRAMEBUFFER, target);
             gl.active_texture(glow::TEXTURE0);
-            copy(gl, self.content, content_rect);
+            if content.is_some() {
+                copy(gl, self.content, content_rect);
+            }
 
             gl.disable(glow::SCISSOR_TEST);
             gl.disable(glow::BLEND);
@@ -326,6 +341,7 @@ impl FloatPainter {
             set1("u_radius", f.radius);
             set1("u_grip", f.grip);
             set1("u_scale", scale);
+            set1("u_shadow", f.shadow);
             set1("u_dim", f.dim.clamp(0.0, 1.0));
             let l = gl.get_uniform_location(p, "u_window");
             gl.uniform_2_f32(l.as_ref(), window.0 as f32, window.1 as f32);

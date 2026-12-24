@@ -58,7 +58,8 @@ use super::UiEngine;
 use super::floating::{self as pip, FloatPainter, Floating, GlRect, KeptRegion};
 use crate::bridge::Bridge;
 use crate::session::{
-    FloatFrame, ViewCommand, Views, Visit, VisitNav, WebPage, sites_not_kept, sites_to_forget,
+    FloatFrame, Popup, ViewCommand, Views, Visit, VisitNav, WebPage, sites_not_kept,
+    sites_to_forget,
 };
 
 pub struct ServoEngine;
@@ -337,6 +338,8 @@ struct State {
     visit: Cell<Option<FloatArea>>,
     /// Le dernier tour de vérification des pages, et celles qui ont répondu.
     alive: Rc<RefCell<(u64, Vec<u64>)>>,
+    /// The pages that did not answer the check before.
+    silent: RefCell<Vec<u64>>,
     /// Les WebViews d'apps montrées au dernier tour (premier plan,
     /// flottantes et visite).
     visible: RefCell<Vec<u64>>,
@@ -370,6 +373,8 @@ struct State {
     super_since: Cell<Option<std::time::Instant>>,
     /// The overlay drawn at the last turn (see `overlay_area`).
     overlay: Cell<Option<Area>>,
+    /// The popup drawn at the last turn (see `popup_area`).
+    popup: Cell<Option<Area>>,
     /// Where the overlay's pixels are kept while the app is drawn.
     kept: RefCell<Option<KeptRegion>>,
 }
@@ -466,6 +471,76 @@ impl State {
             v.width,
             v.height,
         ))
+    }
+
+    /// Where the home page shows its popup over a Web page, in window pixels:
+    /// only while that page is the one on screen (the visit first).
+    fn popup_area(&self) -> Option<(Popup, Area)> {
+        let views = self.views.as_ref()?;
+        let popup = views.popup()?;
+        let front = match self.visit.get() {
+            Some(v) => v.id,
+            None => self.shown.get().filter(|id| self.is_web_page(*id))?,
+        };
+        // Its corners need the painter; without it nothing would show.
+        if front != popup.view || matches!(*self.painter.borrow(), Some(Err(()))) {
+            return None;
+        }
+        let p = popup.place;
+        let area = Area::from_css(self.scale.get() as f64, p.x, p.y, p.width, p.height);
+        Some((popup, area))
+    }
+
+    /// A page of a Web tab, or the visit.
+    fn is_web_page(&self, id: u64) -> bool {
+        self.visit.get().is_some_and(|v| v.id == id)
+            || self
+                .views
+                .as_ref()
+                .is_some_and(|v| v.list().iter().any(|v| v.id == id && v.web.is_some()))
+    }
+
+    /// Every page answers "1" if its process still lives; `ReapViews` looks
+    /// at the silent ones five seconds later.
+    fn probe_views(&self, views: &Arc<Views>) {
+        let round = {
+            let mut alive = self.alive.borrow_mut();
+            alive.0 += 1;
+            alive.1.clear();
+            alive.0
+        };
+        for (id, view) in self.apps.borrow().iter() {
+            let (alive, id) = (Rc::clone(&self.alive), *id);
+            view.webview.evaluate_javascript("1", move |answer| {
+                let mut alive = alive.borrow_mut();
+                if answer.is_ok() && alive.0 == round {
+                    alive.1.push(id);
+                }
+            });
+        }
+        let later = Arc::clone(views);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            later.reap_views(round);
+        });
+    }
+
+    /// Calls a function the home page may have set on `window`.
+    fn tell_home(&self, name: &str, argument: &str) {
+        if let Some(home) = self.home.borrow().as_ref() {
+            home.webview.evaluate_javascript(
+                format!("window.{name} && window.{name}({argument})"),
+                |_| {},
+            );
+        }
+    }
+
+    /// The user went elsewhere: the popup over the field closes.
+    fn close_popup(&self) {
+        if let Some(views) = self.views.as_ref().filter(|v| v.popup().is_some()) {
+            views.set_popup(None);
+            self.tell_home("__hubioPopupAway", "");
+        }
     }
 
     fn focused_app(&self) -> Option<u64> {
@@ -635,30 +710,7 @@ impl State {
                         later.forget_again(id);
                     });
                 }
-                ViewCommand::ProbeViews => {
-                    // Chaque page répond « 1 » si son processus vit encore ;
-                    // celles qui se taisent sont fermées dans cinq secondes.
-                    let round = {
-                        let mut alive = self.alive.borrow_mut();
-                        alive.0 += 1;
-                        alive.1.clear();
-                        alive.0
-                    };
-                    for (id, view) in self.apps.borrow().iter() {
-                        let (alive, id) = (Rc::clone(&self.alive), *id);
-                        view.webview.evaluate_javascript("1", move |answer| {
-                            let mut alive = alive.borrow_mut();
-                            if answer.is_ok() && alive.0 == round {
-                                alive.1.push(id);
-                            }
-                        });
-                    }
-                    let later = Arc::clone(&views);
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_secs(5));
-                        later.reap_views(round);
-                    });
-                }
+                ViewCommand::ProbeViews => self.probe_views(&views),
                 ViewCommand::ReapViews { round } => {
                     let dead: Vec<u64> = {
                         let alive = self.alive.borrow();
@@ -672,6 +724,14 @@ impl State {
                             .filter(|id| !alive.1.contains(id))
                             .collect()
                     };
+                    // A page that is only starting cannot answer either (a
+                    // visit just opened as a tab): silent twice, it is dead.
+                    let before = self.silent.replace(dead.clone());
+                    let (dead, asked_again): (Vec<u64>, Vec<u64>) =
+                        dead.into_iter().partition(|id| before.contains(id));
+                    if !asked_again.is_empty() {
+                        self.probe_views(&views);
+                    }
                     let visit = views.current_visit().map(|v| v.id);
                     for id in dead {
                         if Some(id) == visit {
@@ -844,6 +904,14 @@ impl State {
                     v.webview.set_focused(true);
                 }
             }
+        }
+        let popup = self.popup_area().map(|(_, area)| area);
+        if self.popup.replace(popup) != popup {
+            changed = true;
+        }
+        // Its page is no longer in front (a menu, another tab).
+        if popup.is_none() {
+            self.close_popup();
         }
         let overlay = self.overlay_area();
         if self.overlay.replace(overlay) != overlay {
@@ -1067,7 +1135,7 @@ impl State {
         }
         // Les apps qui flottent : le cadre que l'accueil leur dessine est
         // gardé avant que l'app du premier plan ne le recouvre.
-        let shapes: Vec<Floating> = layers
+        let mut shapes: Vec<Floating> = layers
             .iter()
             .map(|(f, radius, grip, dim)| Floating {
                 frame: f.frame.gl(size.height),
@@ -1075,8 +1143,20 @@ impl State {
                 radius: *radius,
                 grip: *grip,
                 dim: *dim,
+                shadow: 0.5,
             })
             .collect();
+        // The popup over a field of a Web page: the home page drew it all.
+        let popup = self.popup_area().map(|(_, area)| Floating {
+            frame: area.gl(size.height),
+            content: GlRect::NOWHERE,
+            radius: Popup::RADIUS as f32 * scale,
+            grip: 0.0,
+            dim: 0.0,
+            // Small, and often over a white page.
+            shadow: 0.2,
+        });
+        shapes.extend(popup);
         let mut painter = self.painter.borrow_mut();
         if !shapes.is_empty() && painter.is_none() {
             *painter = Some(FloatPainter::new(&gl).map_err(|e| {
@@ -1120,6 +1200,9 @@ impl State {
                 Some(p) => p.draw(&gl, target, index, shape, || blit(view, f.content)),
                 None => blit(view, f.content),
             }
+        }
+        if let (Some(shape), Some(p)) = (popup, painter) {
+            p.draw(&gl, target, layers.len(), &shape, || {});
         }
         self.rendering_context.present();
     }
@@ -1194,6 +1277,9 @@ impl State {
     /// La page sous le point `p` (en pixels de la fenêtre), et le point dans
     /// cette page.
     fn target_at(&self, p: DevicePoint) -> (Target, DevicePoint) {
+        if self.popup_area().is_some_and(|(_, a)| a.contains(p)) {
+            return (Target::Home, p);
+        }
         // Une visite est par-dessus tout : la page dans sa feuille, tout le
         // reste à l'accueil (son bandeau, et le dehors, qui la referme).
         if let Some(v) = self.visit.get() {
@@ -1307,6 +1393,50 @@ impl State {
         }
         let m = self.modifiers.get();
         let named = |n: WinitNamedKey| event.logical_key == WinitKey::Named(n);
+        // The popup over a field, like a browser's own: the page keeps the
+        // keyboard, but for these keys. Any other closes it.
+        if let Some((popup, _)) = self.popup_area() {
+            let key = match &event.logical_key {
+                WinitKey::Named(WinitNamedKey::Escape) if m.is_empty() => Some("escape"),
+                WinitKey::Named(WinitNamedKey::ArrowDown) if popup.arrows && m.is_empty() => {
+                    Some("down")
+                }
+                WinitKey::Named(WinitNamedKey::ArrowUp) if popup.arrows && m.is_empty() => {
+                    Some("up")
+                }
+                WinitKey::Named(WinitNamedKey::Enter) if popup.enter && m.is_empty() => {
+                    Some("enter")
+                }
+                WinitKey::Named(
+                    WinitNamedKey::Shift | WinitNamedKey::Control | WinitNamedKey::Alt,
+                ) => None,
+                _ => {
+                    self.close_popup();
+                    None
+                }
+            };
+            if let Some(key) = key {
+                match key {
+                    "escape" => self.close_popup(),
+                    "enter" if event.repeat => {}
+                    _ => {
+                        // A line is chosen from now on, even before the home
+                        // page says so: a quick Enter is not for the page.
+                        if let Some(views) = &self.views {
+                            views.set_popup(Some(Popup {
+                                enter: true,
+                                ..popup
+                            }));
+                        }
+                        self.tell_home("__hubioPopupKey", &format!("'{key}'"));
+                    }
+                }
+                if suppressed.is_none() {
+                    self.suppressed.borrow_mut().push(event.physical_key);
+                }
+                return true;
+            }
+        }
         // Échap referme la visite, où que soit le clavier.
         if self.visit.get().is_some() && m.is_empty() && named(WinitNamedKey::Escape) {
             if !event.repeat {
@@ -1438,7 +1568,15 @@ impl State {
                     _ => self.target_at(cursor),
                 };
                 let action = match state {
+                    // In the popup over a field: the page keeps the keyboard.
+                    ElementState::Pressed
+                        if self.popup_area().is_some_and(|(_, a)| a.contains(cursor)) =>
+                    {
+                        self.grab.set(Some(target));
+                        MouseButtonAction::Down
+                    }
                     ElementState::Pressed => {
+                        self.close_popup();
                         self.grab.set(Some(target));
                         self.clicked.set(Some((target, self.shown.get())));
                         // Le geste qui permet à une app Web d'ouvrir un
@@ -1468,6 +1606,17 @@ impl State {
                     target,
                     InputEvent::MouseButton(MouseButtonEvent::new(action, button, local.into())),
                 );
+                // A click may have entered a field: the home page looks at
+                // what is there (CSS pixels of the page), and shows under it
+                // what the profile can fill.
+                if let (Target::App(id), ElementState::Released, MouseButton::Primary) =
+                    (target, state, button)
+                    && self.is_web_page(id)
+                {
+                    let scale = self.scale.get();
+                    let (x, y) = (local.x / scale, local.y / scale);
+                    self.tell_home("__hubioField", &format!("{id}, {x}, {y}"));
+                }
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 self.super_alone.set(false);
@@ -1480,6 +1629,9 @@ impl State {
                 };
                 let delta = WheelDelta { x, y, z: 0.0, mode };
                 let (target, local) = self.target_at(self.cursor.get());
+                if matches!(target, Target::App(_)) {
+                    self.close_popup();
+                }
                 self.send_to(
                     target,
                     InputEvent::Wheel(WheelEvent::new(
@@ -1536,6 +1688,13 @@ impl State {
                         false,
                     )),
                 );
+                // Tab goes from field to field, as a click does.
+                if let (Target::App(id), KeyState::Up) = (target, state)
+                    && event.logical_key == WinitKey::Named(WinitNamedKey::Tab)
+                    && self.is_web_page(id)
+                {
+                    self.tell_home("__hubioField", &id.to_string());
+                }
             }
             _ => {}
         }
@@ -2114,6 +2273,7 @@ impl ApplicationHandler<WakerEvent> for App {
             floating: RefCell::new(Vec::new()),
             visit: Cell::new(None),
             alive: Rc::new(RefCell::new((0, Vec::new()))),
+            silent: RefCell::new(Vec::new()),
             visible: RefCell::new(Vec::new()),
             painter: RefCell::new(None),
             area: Cell::new(None),
@@ -2128,6 +2288,7 @@ impl ApplicationHandler<WakerEvent> for App {
             super_alone: Cell::new(false),
             super_since: Cell::new(None),
             overlay: Cell::new(None),
+            popup: Cell::new(None),
             kept: RefCell::new(None),
         });
         let delegate = ViewDelegate {

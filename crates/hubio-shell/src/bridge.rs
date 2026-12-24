@@ -35,8 +35,8 @@ use hubio_protocol::shortcuts::Keymap;
 use serde_json::json;
 
 use crate::session::{
-    Compositor, ContentBox, FloatError, FloatFrame, PipSizes, SystemInfo, Viewport, Views, Visit,
-    VisitNav,
+    Compositor, ContentBox, FloatError, FloatFrame, PipSizes, Popup, SystemInfo, Viewport, Views,
+    Visit, VisitNav,
 };
 
 /// Décalage des identifiants des fenêtres invitées (compositeur) dans la
@@ -1141,6 +1141,47 @@ impl Bridge {
                         ok()
                     }
                     _ => BridgeResponse::error(400, "x, y, w and h expected (CSS pixels), or none"),
+                }
+            }
+            // `popup?id=&x=&y=&w=&h=`: the home page draws itself over this
+            // part of the Web page or visit `id` (what the profile fills in a
+            // field), corners rounded, and gets its clicks; `arrows=1` and
+            // `enter=1`, those keys too. `popup` alone: closed.
+            "popup" => {
+                let number = |k: &str| {
+                    query_param(query, k)
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+                };
+                let on = |k: &str| query_param(query, k).as_deref() == Some("1");
+                match (
+                    window_id(),
+                    number("x"),
+                    number("y"),
+                    number("w"),
+                    number("h"),
+                ) {
+                    (Some(view), Some(x), Some(y), Some(width), Some(height))
+                        if width >= 1.0 && height >= 1.0 =>
+                    {
+                        views.set_popup(Some(Popup {
+                            view,
+                            place: Viewport {
+                                x,
+                                y,
+                                width,
+                                height,
+                            },
+                            arrows: on("arrows"),
+                            enter: on("enter"),
+                        }));
+                        ok()
+                    }
+                    (None, None, None, None, None) => {
+                        views.set_popup(None);
+                        ok()
+                    }
+                    _ => BridgeResponse::error(400, "id, x, y, w and h expected, or none"),
                 }
             }
             other => BridgeResponse::error(404, format!("unknown action: {other}")),
