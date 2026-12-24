@@ -209,12 +209,15 @@ impl LineItemLayout<'_, '_> {
         for_block_level: bool,
         line_end: Au,
     ) -> Vec<FragmentAndLogicalRect> {
-        // Only from left to right: the start of the text is what stays.
+        // Only from left to right: the start of the text is what stays. A box
+        // made to its text's measure can miss it by a rounding (60 units to a
+        // pixel): that is not a text too long.
+        const ROUNDING: Au = Au(10);
         let containing_block = layout.containing_block();
         let style = containing_block.style;
         let edge = containing_block.inline_size();
         let side = &style.get_text().text_overflow.second;
-        let overflow_mark = (line_end > edge &&
+        let overflow_mark = (line_end > edge + ROUNDING &&
             *side != TextOverflowSide::Clip &&
             style.get_box().overflow_x != Overflow::Visible &&
             style.writing_mode.is_horizontal() &&

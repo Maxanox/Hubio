@@ -102,7 +102,8 @@
 	}
 	.about button {
 		display: block;
-		max-width: 100%;
+		/* The negative margin is out of the box around it. */
+		max-width: calc(100% + 0.375rem);
 		padding: 0 0.375rem;
 		margin-left: -0.375rem;
 		border: 0;
