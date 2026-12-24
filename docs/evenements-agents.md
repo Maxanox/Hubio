@@ -129,15 +129,43 @@ dépendent de l'horloge du cœur.
 `todo` est la liste de tâches que l'agent publie avec l'outil `todo_write`
 pour dire où il en est d'un travail long (absente tant qu'il n'en publie
 pas). L'outil prend la liste entière (20 tâches au plus, une seule en
-cours) et remplace la précédente. Il ne sort pas de la tâche : aucune
+cours) et remplace la précédente. `todo` est la liste écrite en dernier :
+une réponse peut en tenir plusieurs, voir plus bas. Il ne sort pas de la tâche : aucune
 capability, aucune demande, aucune action au budget ; le cœur écrit
 `todo_updated` au journal et la garde sur la tâche (`todo` dans
 `list_tasks`). C'est du texte de l'agent, montré tel quel.
 
-Dans l'interface (`TodoCard.svelte`) : à faire en pointillé, en cours avec
-un anneau qui tourne, fait coché. Dans un fil, la carte est mise à jour sur
-place tant que l'utilisateur n'a rien écrit depuis ; sinon une carte neuve
-est posée en bas et l'ancienne reste comme elle était. Sous une réponse de
+**Plusieurs listes.** Une conversation (un thread, ou celle de Hubio dans un
+hub) peut avoir plusieurs listes à la fois. `todo_write` prend en plus
+`title` (de quoi il s'agit), `new: true` (commencer une autre liste sans
+toucher aux autres) et `list` (l'identifiant de la liste à mettre à jour,
+rendu par l'outil). Sans `list` ni `new`, il met à jour la dernière liste
+écrite par cette réponse, ou en commence une.
+
+- L'identifiant est le numéro de la tâche qui a créé la liste, puis `12.2`,
+  `12.3`… pour les suivantes.
+- Une réponse peut **reprendre** une liste qu'une réponse d'avant a laissée
+  inachevée. Le cœur rend les cinq dernières à l'agent avec l'historique
+  (`lists` dans `hub_history`) ; la boucle les met dans ses consignes
+  (« Open task lists »).
+- Rien n'est partagé entre les tâches : chacune garde ses listes comme elle
+  les a laissées (`todo_lists` dans `list_tasks`), et l'état le plus récent
+  (`updated`) fait foi (`crates/hubio-core/src/todo_lists.rs`).
+- Une liste sur laquelle une autre réponse travaille encore ne se prend pas.
+- Même règle que les réponses rappelées : dans la conversation de Hubio, ce
+  qu'une tâche non fiable a écrit n'est ni rendu ni repris (sauf par une
+  tâche déjà non fiable), et les étiquettes de ce qui est rendu passent à
+  la tâche.
+
+Dans l'interface (`TodoCard.svelte`, `ui/src/lib/todo-lists.ts`) : à faire
+en pointillé, en cours avec un anneau qui tourne, fait coché. Une liste ne se
+montre en entier qu'à un endroit, sous la dernière réponse qui y a travaillé ;
+là où elle était avant, une ligne y mène. Inachevée alors que l'agent ne
+travaille plus, elle est notée « Paused ». Quand on a remonté la
+conversation (`FeedStatus.svelte`), une pastille au-dessus du champ dit la
+tâche en cours et l'avancement (un clic montre la liste), à côté du bouton
+pour redescendre ; tant que l'agent travaille, la flèche de ce bouton laisse
+place aux trois points. Sous une réponse de
 Hubio, la notation d'un thread montre un point par tâche, celui de la tâche
 en cours sautille.
 
