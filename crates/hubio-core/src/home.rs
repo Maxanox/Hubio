@@ -1511,6 +1511,7 @@ impl Core {
         let moment_key = format!("{} {}", local.day_key(), local.moment());
         let since = now.saturating_sub(sched.last_run_ms);
         let held = since < MIN_GAP_MS
+            || self.rests(now)
             || (sched.day == local.day_key() && sched.runs_today >= MAX_RUNS_PER_DAY);
         let reason = if requested {
             Some("the user asked for it from the Home".to_owned())
@@ -2042,6 +2043,19 @@ mod tests {
         user(&mut core, "home_respond", json!({"action": "refresh"}));
         let h = user(&mut core, "get_home_layout", json!({}));
         assert_ne!(h["schedule"]["task"], json!(t), "{h}");
+        // The model's limit of the day is reached: nothing by itself for a
+        // while, then again.
+        let next = core.home.schedule.task.unwrap();
+        user(&mut core, "cancel_task", json!({"task": next}));
+        let later = now + 3_600_000 * 7;
+        let day = (0..24)
+            .map(|h| later + h * 3_600_000)
+            .find(|&ms| LocalTime::at(ms).moment() != "night")
+            .unwrap();
+        core.cloud_limit("429: requests per day limit exceeded", day);
+        assert!(core.rests(day + 59 * 60_000) && !core.rests(day + 61 * 60_000));
+        core.home.schedule.moment.clear();
+        assert_eq!(core.home_tick(day).unwrap(), None);
         // Réglage coupé : plus aucun passage, même demandé.
         user(&mut core, "set_home_settings", json!({"arrange": false}));
         assert_eq!(core.home_tick(now + 3_600_000 * 7).unwrap(), None);

@@ -965,6 +965,9 @@ impl Core {
         if ticket.request.location != Location::Cloud {
             return Ok(error);
         }
+        if error.quota {
+            self.cloud_limit(&error.detail, crate::core::now_ms());
+        }
         let offline = !error.sent && error.retryable && !error.detail.starts_with("hubio-modeld");
         let cell = if error.quota {
             Cell::ModelQuota

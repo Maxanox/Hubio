@@ -137,6 +137,12 @@ pub struct Insight {
     pub states: Option<States>,
     /// There is nothing in it yet.
     pub empty: bool,
+    /// How a doc begins, without its title.
+    #[serde(skip)]
+    pub start: String,
+    /// All of it is there.
+    #[serde(skip)]
+    pub short: bool,
 }
 
 /// The marks of Markdown taken off a piece of a line.
@@ -600,13 +606,24 @@ pub fn of_doc(doc: &str) -> Insight {
         .lines()
         .filter(|l| !l.trim_start().starts_with('#'))
         .any(|l| l.chars().any(char::is_alphanumeric));
+    let start = doc
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty() && !l.starts_with("# "))
+        .collect::<Vec<_>>()
+        .join("\n");
     Insight {
         steps: steps_of(doc),
         figures: tables.iter().find_map(figures_of),
         states: tables.iter().find_map(states_of),
         empty: !words,
+        short: start.chars().count() <= MAX_START && !start.is_empty(),
+        start: start.chars().take(MAX_START).collect(),
     }
 }
+
+/// What is kept of the beginning of a doc, in characters.
+const MAX_START: usize = 700;
 
 /// What a table says.
 pub fn of_table(cells: &Cells) -> Insight {
@@ -619,6 +636,7 @@ pub fn of_table(cells: &Cells) -> Insight {
             .iter()
             .skip(1)
             .all(|r| r.iter().all(|c| c.0.trim().is_empty())),
+        ..Insight::default()
     }
 }
 

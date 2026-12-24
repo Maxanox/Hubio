@@ -127,3 +127,8 @@ export const appTheme = (id: string): string => THEMES[place(id, 0)][mode()];
 /** The same for a hub. */
 export const hubTint = (id: string): Rgb => TINTS[place(id, 7)][mode()];
 export const hubTheme = (id: string): string => THEMES[place(id, 7)][mode()];
+/** Another one, always the same after a given one: things side by side. */
+export const nextTheme = (theme: string): string => {
+	const all = [...new Set(THEMES.map((t) => t[mode()]))];
+	return all[(all.indexOf(theme) + 1) % all.length];
+};

@@ -49,6 +49,10 @@ pub const BOARD_PURPOSE: &str = "overview";
 const STATE_FILE: &str = "boards.json";
 /// Two passes on the same hub are this far apart at least.
 const MIN_GAP_MS: u64 = 10 * 60_000;
+/// After the cloud model said that its limit is reached: the one of the day,
+/// or the one of the minute.
+const REST_DAY_MS: u64 = 60 * 60_000;
+const REST_MS: u64 = 2 * 60_000;
 /// Words out of date are written again sooner, once the user has stopped
 /// ticking for a moment.
 const STALE_GAP_MS: u64 = 60_000;
@@ -172,6 +176,10 @@ pub struct Boards {
     /// What the Home was told of each hub last, for Hubio's passes there.
     #[serde(skip)]
     glances: BTreeMap<String, Value>,
+    /// The cloud model said that its limit was reached: until then, only what
+    /// the user asks for.
+    #[serde(skip)]
+    rests_until: u64,
     /// The Home's brief already said to be out of date.
     #[serde(skip)]
     home_told: Option<u64>,
@@ -674,6 +682,7 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
                 BlockKind::Member,
                 Some(r.member.clone()),
                 match (doc, alone) {
+                    (true, _) if r.insight.short && r.insight.start.len() < 400 => BlockSize::Small,
                     (true, true) => BlockSize::Large,
                     (true, false) => BlockSize::Tall,
                     _ => BlockSize::Small,
@@ -685,7 +694,12 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             } else {
                 format!("Changed {}", ago(now, r.modified_ms))
             },
-            data: Value::Null,
+            // What it says, for Hubio; the page reads the doc itself.
+            data: if doc && !r.insight.start.is_empty() {
+                json!({"starts": r.insight.start, "whole": r.insight.short})
+            } else {
+                Value::Null
+            },
         });
     }
     if plain.len() > shown {
@@ -1029,6 +1043,7 @@ fn signature(s: &Snapshot, tiles: &[Tile]) -> u64 {
                     .iter()
                     .map(|t| format!("{}{}", t.id, t.status))
                     .collect(),
+                BlockKind::Member => format!("{} {}", t.id, d["starts"]),
                 _ => t.id.clone(),
             }
         })
@@ -1099,7 +1114,7 @@ fn hero(card: &Value) -> Option<String> {
 /// Whether a tile already shows this figure in big.
 fn in_a_tile(token: &str) -> bool {
     let of = token.split_once('.').map_or(token, |(_, k)| k);
-    matches!(of, "days" | "left" | "over" | "late" | "waiting" | "planned" | "limit" | "share")
+    matches!(of, "days" | "next" | "left" | "over" | "late" | "waiting" | "planned" | "limit" | "share")
 }
 
 /// At most `n` characters, cut at a word.
@@ -1141,6 +1156,34 @@ fn waiting_names(states: &Value) -> Vec<&str> {
         .collect()
 }
 
+/// The size asked for, unless there is too little to fill it.
+fn fitting(t: &Tile, size: BlockSize) -> BlockSize {
+    let little = match t.block.kind {
+        BlockKind::Steps => t.data["next"].as_array().is_none_or(|n| n.len() <= 3),
+        BlockKind::Member => {
+            t.data["whole"] == true && t.data["starts"].as_str().is_some_and(|s| s.len() < 400)
+        }
+        _ => false,
+    };
+    match size {
+        BlockSize::Tall if little => BlockSize::Small,
+        BlockSize::Large if little => BlockSize::Wide,
+        size => size,
+    }
+}
+
+/// The size of a widget of Hubio's: never a tall one, and wide when its view
+/// goes from left to right.
+fn card_size(card: &Value, size: BlockSize) -> BlockSize {
+    let across = card["view"]["dir"] == "h";
+    match size {
+        BlockSize::Large => size,
+        _ if across => BlockSize::Wide,
+        BlockSize::Wide => size,
+        _ => BlockSize::Small,
+    }
+}
+
 /// Hubio's order first, then what appeared since; without it, by score.
 fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
     let c = &board.now;
@@ -1167,7 +1210,7 @@ fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
                     kind: BlockKind::Card,
                     member: None,
                     card: Some(id.clone()),
-                    size: card.size,
+                    size: card_size(&card.card, card.size),
                 },
                 score: 0.8,
                 why: "Made by Hubio for this hub".into(),
@@ -1178,7 +1221,7 @@ fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
     for (id, size) in &c.order {
         if let Some(i) = left.iter().position(|t| t.id == *id) {
             let mut t = left.remove(i);
-            t.block.size = *size;
+            t.block.size = fitting(&t, *size);
             out.push(t);
         }
     }
@@ -1221,6 +1264,7 @@ struct Standing {
     off: bool,
     working: bool,
     tells: bool,
+    rests: bool,
 }
 
 fn view(s: &Snapshot, board: &Board, now: &Standing) -> (Value, u64, bool) {
@@ -1263,6 +1307,7 @@ fn view(s: &Snapshot, board: &Board, now: &Standing) -> (Value, u64, bool) {
         "mode": if own.is_some() { "you" } else if by_hubio { "hubio" } else { "auto" },
         "off": now.off,
         "working": now.working,
+        "rests": now.rests,
         // There is more to say than the names: the user may let Hubio.
         "names_only": !now.tells && !now.off && all.iter().any(|t| t.block.member.is_some()),
         "reads": board.tells,
@@ -1403,6 +1448,7 @@ impl Core {
             off: self.boards.off,
             working: self.board_working(&board) || board.requested,
             tells: self.board_tells(&board),
+            rests: self.rests(now_ms()),
         };
         let id = id.to_owned();
         Ok(Step::Work(Work::new(move || {
@@ -1590,13 +1636,28 @@ impl Core {
 
     /// Starts a pass on a hub the user has just opened, if it changed since
     /// Hubio composed it. Called every few seconds by the server.
+    /// The cloud model's limit was reached a moment ago: Hubio's own passes
+    /// (hubs, Home) leave what is left to the user.
+    pub(crate) fn rests(&self, now: u64) -> bool {
+        now < self.boards.rests_until
+    }
+
+    /// The cloud model answered that a limit is reached (`detail`: its words).
+    pub(crate) fn cloud_limit(&mut self, detail: &str, now: u64) {
+        let said = detail.to_lowercase();
+        let day = ["per day", "perday", "insufficient_quota"].iter().any(|w| said.contains(w));
+        let rest = if day { REST_DAY_MS } else { REST_MS };
+        self.boards.rests_until = self.boards.rests_until.max(now + rest);
+    }
+
     pub fn board_tick(&mut self, now: u64) -> anyhow::Result<Option<TaskId>> {
         let agent: ComponentId = BOARD_AGENT.parse().expect("a valid id");
         if self.boards.off || !self.components.contains_key(&agent) || !self.is_enabled(&agent) {
             return Ok(None);
         }
         let today = LocalTime::at(now).day_key();
-        let spent = self.boards.day == today && self.boards.runs_today >= MAX_RUNS_PER_DAY;
+        let spent = self.rests(now)
+            || (self.boards.day == today && self.boards.runs_today >= MAX_RUNS_PER_DAY);
         let running = |c: &Core, b: &Board| {
             c.board_working(b) && now.saturating_sub(b.last_run_ms) < RUN_TIMEOUT_MS
         };
@@ -1739,7 +1800,7 @@ impl Core {
                 let own = t.block.member.is_none()
                     || matches!(
                         t.block.kind,
-                        BlockKind::Steps | BlockKind::Figures | BlockKind::States
+                        BlockKind::Steps | BlockKind::Figures | BlockKind::States | BlockKind::Member
                     );
                 if own && tells && !outside && t.block.kind != BlockKind::Threads {
                     if t.block.kind == BlockKind::Next && s.days.iter().any(|d| d.private) {
@@ -1784,7 +1845,6 @@ impl Core {
             "start_here": tells.then(|| start_here(&s, &tiles, &|m| from_outside(&m.target))),
             "tokens": values,
             "threads": {"waiting_for_the_user": count("waiting"), "working": count("working")},
-            "your_brief_now": board.now.brief.as_ref().filter(|_| tells).map(|b| json!({"headline": b.headline, "points": b.points, "written": ago(now, b.at_ms)})),
             "your_cards_now": board.now.cards.values().filter(|_| tells).map(|c| json!({"name": c.name, "card": c.card.to_string(), "size": c.size})).collect::<Vec<_>>(),
             "arranged_by_the_user": own.then_some("the tiles are the user's: write only the brief"),
             "note": if tells { "What the files say is here: use the tokens for every figure." }
@@ -1995,6 +2055,12 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
                     out.push(format!("No answer yet from: {}", who.join(", ")));
                 }
             }
+            BlockKind::Member => {
+                for said in promises(d["starts"].as_str().unwrap_or_default()) {
+                    let at = out.iter().filter(|o| o.starts_with("Late")).count();
+                    out.insert(at, format!("“{}” says: {said}", title_of(t)));
+                }
+            }
             _ => {}
         }
     }
@@ -2002,6 +2068,34 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
         out.push(format!("Nothing is late. What comes: {}", d.title));
     }
     out
+}
+
+/// The sentences of a doc that give a day to keep: what was promised, what is
+/// due. At most two.
+fn promises(text: &str) -> Vec<String> {
+    const DUE: &[&str] = &[
+        "before", "by", "until", "due", "deadline", "avant", "pour", "ici", "echeance", "limite",
+    ];
+    const DAYS: &[&str] = &[
+        "january", "february", "march", "april", "may", "june", "july", "august", "september",
+        "october", "november", "december", "janvier", "fevrier", "mars", "avril", "mai", "juin",
+        "juillet", "aout", "septembre", "octobre", "novembre", "decembre", "monday", "tuesday",
+        "wednesday", "thursday", "friday", "saturday", "sunday", "lundi", "mardi", "mercredi",
+        "jeudi", "vendredi", "samedi", "dimanche", "tomorrow", "demain",
+    ];
+    text.lines()
+        .filter(|l| !l.starts_with(['#', '|']) && !l.contains("[x]") && !l.contains("[X]"))
+        .flat_map(|l| l.split_inclusive(['.', '!', '?', ';']))
+        .map(|s| s.trim().trim_start_matches(['-', '*', ' ']))
+        .filter(|s| {
+            let folded = fold(s);
+            let mut words = folded.split(|c: char| !c.is_alphanumeric());
+            let any = |list: &[&str], w: &str| list.contains(&w);
+            words.clone().any(|w| any(DUE, w)) && words.any(|w| any(DAYS, w))
+        })
+        .map(|s| short(s, 160))
+        .take(2)
+        .collect()
 }
 
 /// What a tile shows, for Hubio.

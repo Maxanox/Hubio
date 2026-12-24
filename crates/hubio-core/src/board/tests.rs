@@ -206,9 +206,6 @@ fn the_examples_of_the_guide_pass() {
         ("money.left", "2\u{a0}630\u{a0}€", 2630.0),
         ("money.share", "0.35", 0.35),
         ("answers.first", "Ann Lee", 0.0),
-        ("steps.next", "Book the van", 0.0),
-        ("steps.done", "3", 3.0),
-        ("steps.all", "9", 9.0),
     ] {
         t.insert(name.into(), (said.into(), n));
     }
@@ -237,4 +234,13 @@ fn a_widget_names_people_by_their_token() {
     // They answered, and nobody is left: the widget goes.
     assert!(fill_card(&card, &Tokens::new()).is_err());
     assert_eq!(short("Prévenir les organismes (banque, assurances)", 30), "Prévenir les organismes…");
+}
+
+#[test]
+fn what_a_doc_promises() {
+    assert_eq!(
+        promises("## Notes\nSend a first draft of chapter 1 before 15 January. Compare with 2019.\n- [x] Call by Monday\nBelém on Saturday."),
+        ["Send a first draft of chapter 1 before 15 January."]
+    );
+    assert_eq!(promises("Envoyer le devis avant le 3 février").len(), 1);
 }

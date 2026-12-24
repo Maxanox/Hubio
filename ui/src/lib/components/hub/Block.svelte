@@ -176,7 +176,12 @@
 	/** The doc goes on below what the block shows: its end fades. */
 	let doc = $state<HTMLElement | null>(null);
 	let shown = $state(0);
-	const cut = $derived(!!doc && shown > 0 && doc.scrollHeight > shown + 4);
+	const cut = $derived(!!doc && shown > 180 && doc.scrollHeight > shown + 4);
+	/** Without its title, when the block has it already. */
+	const untitled = (text: string) => {
+		const [first, ...rest] = text.trimStart().split('\n');
+		return /^#\s/.test(first) && first.slice(2).trim() === title ? rest.join('\n').trimStart() : text;
+	};
 
 	/** Opens the doc of the block, unless the click was on a link (or a
 	 *  pill) inside it: that one opens on its own, alone. */
@@ -290,7 +295,7 @@
 						onclick={(e) => openDoc(e)}
 						onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), openDoc(e))}
 					>
-						<Reply preview ontick={(nth, done) => tick(m.target, preview.text ?? '', nth, done)} text={placed(preview.text, parentOf(m.target) ?? '~')} />
+						<Reply preview ontick={(nth, done) => tick(m.target, preview.text ?? '', nth, done)} text={placed(untitled(preview.text), parentOf(m.target) ?? '~')} />
 					</div>
 				{:else if fileKind === 'code' || fileKind === 'sheet'}
 					<pre>{preview.text.split('\n').slice(0, rows + 4).join('\n')}</pre>
@@ -690,6 +695,8 @@
 		font-size: var(--hb-text-sm) !important;
 	}
 	.doc-md :global(.reply-md) {
+		/* Its last margin is part of the box, or the last line is cut. */
+		margin-bottom: 0;
 		font-size: var(--hb-text-sm);
 		line-height: 1.5;
 	}
@@ -714,6 +721,10 @@
 	.doc-md :global(ol) {
 		margin-top: 0.25rem !important;
 		margin-bottom: 0.25rem !important;
+	}
+	/* No margin above: it pushed the last line out of the box. */
+	.doc-md :global(.reply-md > *:first-child) {
+		margin-top: 0 !important;
 	}
 	.link-row {
 		width: 100%;

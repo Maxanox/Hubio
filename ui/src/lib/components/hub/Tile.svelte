@@ -327,7 +327,7 @@
 					</li>
 				{/each}
 			</ul>
-		{:else if weeks > 1}
+		{:else if weeks > 3}
 			<!-- What is left, a dot a week. -->
 			<div class="weeks" title="{weeks} weeks">
 				{#each { length: Math.min(weeks, 78) } as _, i (i)}<i class={[i % 4 === 0 && 'month']}></i>{/each}

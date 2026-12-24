@@ -41,6 +41,8 @@
 		<span class="by">
 			{#if board.working}
 				Hubio is looking at this hub…
+			{:else if board.rests && !board.brief}
+				<span title="The free or paid limit of your cloud model is reached. Hubio tries again in an hour.">Your model's limit is reached</span>
 			{:else if board.mode === 'hubio' || board.brief}
 				{board.brief ? `Hubio, ${when(board.brief.at_ms, now)}` : 'Arranged by Hubio'}
 				{#if board.undo}<button onclick={() => onact('undo')}>Undo</button>{/if}

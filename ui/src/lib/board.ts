@@ -69,6 +69,8 @@ export interface Board {
 	off: boolean;
 	/** Hubio is at it. */
 	working: boolean;
+	/** The model's limit was reached a moment ago: Hubio writes again later. */
+	rests?: boolean;
 	undo: boolean;
 	/** Hubio composes from the names alone: what the files say stays here. */
 	names_only: boolean;

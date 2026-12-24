@@ -65,6 +65,7 @@
 	import { pulse } from '#lib/pulse.svelte.js';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
 	import Tile, { TILE_KINDS } from '#lib/components/hub/Tile.svelte';
+	import EmptyHub from '#lib/components/hub/EmptyHub.svelte';
 	import Brief from '#lib/components/hub/Brief.svelte';
 	import { board as boards, type Board, type BoardAction, type BoardTile } from '#lib/board.js';
 	import { bestColumns, placeTiles, sizeOf } from '#lib/board-fit.js';
@@ -167,8 +168,8 @@
 	const sizes = $derived(blocks.map((b) => b.size));
 	/** What has more to say in more room: a text, a list. */
 	const roomy = $derived(blocks.map((b) => b.kind === 'steps' || (b.kind === 'member' && b.member?.kind === 'doc')));
-	const columns = $derived(bestColumns(sizes, Math.max(1, Math.floor((gridWidth + 16) / (20 * 16 + 16))), roomy));
-	const places = $derived(placeTiles(sizes, columns, roomy));
+	const columns = $derived(bestColumns(sizes, Math.max(1, Math.floor((gridWidth + 16) / (20 * 16 + 16))), roomy, blocks.map((b) => b.kind === 'card')));
+	const places = $derived(placeTiles(sizes, columns, roomy, blocks.map((b) => b.kind === 'card')));
 
 	let boardAt = 0;
 	async function readBoard(force = false) {
@@ -993,7 +994,7 @@
 							{/if}
 						</div>
 					{/if}
-					{#if composed && composed.hub === id && !arranging}
+					{#if composed && composed.hub === id && !arranging && (hub.members.length > 0 || (hub.docs ?? []).length > 0 || tiles.length > 0)}
 						<Brief board={composed} {now} onact={boardAct} ontile={pointAt} />
 					{/if}
 					<div class="tile-grid hb-enter" data-box bind:clientWidth={gridWidth} style:grid-template-columns="repeat({columns}, minmax(0, 1fr))">
@@ -1068,11 +1069,7 @@
 						{/if}
 					</div>
 					{#if hub.members.length === 0 && !(hub.docs ?? []).length}
-						<p class="hb-hint start">
-							Nothing is kept in this hub yet. Press Ctrl Shift A (or click “Overview” at the top) to add a doc, a file, an
-							app or a Web page, drag a search result onto the hub's name, or ask Hubio (“put my Lisbon
-							tickets in this hub”).
-						</p>
+						<EmptyHub {hub} />
 					{/if}
 				{:else if tab.kind === 'member' && tabMember && !appTab}
 					{@const own = isWaiting.filter((x) => touches(x, tabMember))}
@@ -1279,9 +1276,6 @@
 	}
 	.arranging select {
 		width: 16rem;
-	}
-	.start {
-		margin-top: 1rem;
 	}
 	.pending-app {
 		display: flex;
