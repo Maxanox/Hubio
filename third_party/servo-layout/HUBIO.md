@@ -61,15 +61,17 @@ changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
   dropped as a whole (GitLab was covered by an empty panel). The answers are
   remembered and asked again when something these selectors name changes, or
   when an element gains or loses a child. Asking costs 5 to 10 ms on GitLab
-  (87 selectors), and nothing when only the pointer moves. Not done: the sheets
-  of shadow trees match, but are not asked again.
+  (87 selectors), and nothing when only the pointer moves. Past
+  200,000 answers (`MOST_ASKED`), the page is styled again as a whole instead.
+  Not done: the sheets of shadow trees match, but are not asked again.
 
 - Icons of another file (`<use href="icons.svg#one">`, `svg_ink.rs`,
   `ImageResolver::sprite`): Servo only looks for them in the page, so all the
   icons of GitLab were missing. The file is loaded as an image under the
   fragment `#hubio-sprite`, of which `servo-net` keeps the text, and the part
   is put in the source of the drawing. Same site only, as in other browsers;
-  the address is relative to the page, not to its `<base>`.
+  the address is relative to the page, not to its `<base>`. A file past 1 MiB
+  is not used.
 
 - The hint of an empty field is never painted as selected (`is_hint` in
   `flow/inline/`): a page that selects its search field on arrival showed it in

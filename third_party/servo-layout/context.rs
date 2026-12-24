@@ -289,18 +289,24 @@ impl ImageResolver {
         if url.origin() != self.origin {
             return None;
         }
-        url.set_fragment(Some("hubio-sprite"));
         if let Some(text) = net::image_cache::sprite(&url) {
-            return Some(text);
+            return text;
         }
-        self.get_cached_image_for_url(
-            node,
-            url.clone(),
-            LayoutImageDestination::BoxTreeConstruction,
-            InternalRequest::No,
-        )
-        .ok()?;
-        net::image_cache::sprite(&url)
+        // The second time is for a file that was loaded, and forgotten since.
+        for fragment in ["hubio-sprite", "hubio-sprite-again"] {
+            url.set_fragment(Some(fragment));
+            self.get_cached_image_for_url(
+                node,
+                url.clone(),
+                LayoutImageDestination::BoxTreeConstruction,
+                InternalRequest::No,
+            )
+            .ok()?;
+            if let Some(text) = net::image_cache::sprite(&url) {
+                return text;
+            }
+        }
+        None
     }
 
     /// Hubio: the shape of an image, in white, for a mask. It is loaded under an

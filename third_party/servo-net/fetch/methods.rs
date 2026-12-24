@@ -285,6 +285,17 @@ pub async fn fetch(request: Request, target: Target<'_>, context: &FetchContext)
     // Step 17: Run main fetch given fetchParams.
     let response = main_fetch(&mut fetch_params, false, target, &mut None, context).await;
 
+    // Hubio (HUBIO.md): whether a page about a bad certificate is shown.
+    if fetch_params.request.destination == Destination::Document &&
+        let Some(host) = fetch_params.request.current_url().host_str()
+    {
+        let bad = match response.get_network_error() {
+            Some(NetworkError::SslValidation(_, certificate)) => Some(certificate.as_slice()),
+            _ => None,
+        };
+        crate::proofs::page(host, bad);
+    }
+
     if transfers_request_body_stream_to_later_manual_redirect(&fetch_params.request, &response) {
         request_body_stream_closer.disarm();
     }

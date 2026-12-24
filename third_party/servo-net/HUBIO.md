@@ -22,7 +22,8 @@ changements, branchée par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
   acceptée malgré son certificat (« Continue anyway ») se montre comme une
   autre, cadenas compris. L'embarqueur accepte aussi un certificat lui-même
   (`accept`), pour un hôte et ce certificat seulement, jusqu'à la fin du
-  processus : le bouton de Servo ne marche pas en multiprocessus (le secret de
+  processus, et seulement quand la page affichée parle de ce certificat (noté
+  dans `fetch/methods.rs`), car tout script peut le demander : le bouton de Servo ne marche pas en multiprocessus (le secret de
   sa page est tiré au sort dans chaque processus, et l'adresse
   `chrome:allowcert` est refusée avant d'arriver).
 
@@ -32,7 +33,8 @@ changements, branchée par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
   l'ancre `#hubio-silhouette` est rendue en blanc, pour les masques
   (`mask-image`, voir `../servo-layout/HUBIO.md`). D'un fichier demandé avec
   l'ancre `#hubio-sprite`, on garde le texte (`sprite`) : la mise en page y
-  prend des icônes.
+  prend des icônes. Ni un fichier de plus de 1 Mio, ni un fichier qu'une
+  redirection prend sur un autre site.
 
 - `fetch/methods.rs` (`lost_style_nonce`) : script oublie le `nonce` d'un
   `<link rel=stylesheet>`, et un site dont la politique (CSP) en exige un

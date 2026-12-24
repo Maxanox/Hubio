@@ -112,28 +112,50 @@ fn into_silhouette(pixels: &mut [u8]) {
 /// an inline `<svg>` takes one from (`<use href="icons.svg#one">`). Layout wants
 /// its text, not its picture.
 const SPRITE: &str = "hubio-sprite";
+/// The same, for a file whose text was forgotten since: its picture is still
+/// in the cache, and it would not be loaded again.
+const SPRITE_AGAIN: &str = "hubio-sprite-again";
 /// A page has one or two of them.
-const MOST_SPRITES: usize = 32;
+const MOST_SPRITES: usize = 64;
+/// Past this, a file is not read: it would be searched at each layout.
+const BIGGEST_SPRITE: usize = 1024 * 1024;
 
-static SPRITES: Mutex<Vec<(ServoUrl, Arc<str>)>> = Mutex::new(Vec::new());
+fn is_sprite(url: &ServoUrl) -> bool {
+    matches!(url.fragment(), Some(SPRITE | SPRITE_AGAIN))
+}
 
-/// The text of a file that was loaded as `SPRITE`.
-pub fn sprite(url: &ServoUrl) -> Option<Arc<str>> {
-    let sprites = SPRITES.lock();
-    let (_, text) = sprites.iter().find(|(known, _)| known == url)?;
-    Some(text.clone())
+/// The files, without their fragment, the last used at the end. `None`: it is
+/// not one that can be used.
+static SPRITES: Mutex<Vec<(ServoUrl, Option<Arc<str>>)>> = Mutex::new(Vec::new());
+
+/// The text of a file that was loaded as `SPRITE`. `None`: it is not there, or
+/// no longer.
+pub fn sprite(url: &ServoUrl) -> Option<Option<Arc<str>>> {
+    let mut url = url.clone();
+    url.set_fragment(None);
+    let mut sprites = SPRITES.lock();
+    let at = sprites.iter().position(|(known, _)| *known == url)?;
+    let found = sprites.remove(at);
+    let text = found.1.clone();
+    sprites.push(found);
+    Some(text)
 }
 
 /// Keeps the text, and gives a drawing of nothing in its place.
-fn keep_sprite(url: ServoUrl, bytes: &[u8]) -> &'static [u8] {
-    if let Ok(text) = std::str::from_utf8(bytes) {
-        let mut sprites = SPRITES.lock();
-        sprites.retain(|(known, _)| *known != url);
-        if sprites.len() == MOST_SPRITES {
-            sprites.remove(0);
-        }
-        sprites.push((url, text.into()));
+/// `from`: where it came from in the end, which has to be the same site.
+fn keep_sprite(mut url: ServoUrl, from: Option<&ServoUrl>, bytes: &[u8]) -> &'static [u8] {
+    let is_of_site = from.is_some_and(|from| from.origin() == url.origin());
+    let text = std::str::from_utf8(bytes)
+        .ok()
+        .filter(|text| is_of_site && text.len() <= BIGGEST_SPRITE)
+        .map(Arc::from);
+    url.set_fragment(None);
+    let mut sprites = SPRITES.lock();
+    sprites.retain(|(known, _)| *known != url);
+    if sprites.len() == MOST_SPRITES {
+        sprites.remove(0);
     }
+    sprites.push((url, text));
     b"<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>"
 }
 
@@ -1383,7 +1405,7 @@ impl ImageCache for ImageCacheImpl {
                 debug!("Received EOF for {:?}", key);
                 match result {
                     Ok(_) => {
-                        let (url, silhouette, bytes, cors_status, content_type) = {
+                        let (url, final_url, silhouette, bytes, cors_status, content_type) = {
                             let mut store = self.store.lock();
                             if let Some(pending_load) = store.pending_loads.get_by_key_mut(&id) {
                                 pending_load.result = Some(Ok(()));
@@ -1393,6 +1415,7 @@ impl ImageCache for ImageCacheImpl {
                                 debug!("Async decoding {} ({:?})", pending_load.url, key);
                                 (
                                     pending_load.url.clone(),
+                                    pending_load.final_url.clone(),
                                     pending_load.url.fragment() == Some(SILHOUETTE),
                                     pending_load.bytes.mark_complete(),
                                     pending_load.cors_status,
@@ -1410,8 +1433,8 @@ impl ImageCache for ImageCacheImpl {
                             let msg = decode_bytes_sync(
                                 key,
                                 silhouette,
-                                if url.fragment() == Some(SPRITE) {
-                                    keep_sprite(url, &bytes)
+                                if is_sprite(&url) {
+                                    keep_sprite(url, final_url.as_ref(), &bytes)
                                 } else {
                                     &bytes
                                 },

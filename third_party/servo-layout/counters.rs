@@ -118,36 +118,41 @@ struct Counter {
 }
 
 #[derive(Default)]
-struct Scopes(FxHashMap<Atom, Vec<Counter>>);
+struct Scopes {
+    counters: FxHashMap<Atom, Vec<Counter>>,
+    /// Those made, from the outermost depth to the innermost.
+    made: Vec<(usize, Atom)>,
+}
 
 impl Scopes {
     fn reset(&mut self, name: &Atom, depth: usize, value: i32) {
-        let counters = self.0.entry(name.clone()).or_default();
+        let counters = self.counters.entry(name.clone()).or_default();
         // That of a sibling before is replaced; that of an ancestor is not.
         while counters.last().is_some_and(|last| last.depth >= depth) {
             counters.pop();
         }
         counters.push(Counter { depth, value });
+        self.made.push((depth, name.clone()));
     }
 
     fn change(&mut self, name: &Atom, depth: usize, change: impl FnOnce(i32) -> i32) {
-        if self.0.get(name).is_none_or(Vec::is_empty) {
+        if self.counters.get(name).is_none_or(Vec::is_empty) {
             self.reset(name, depth, 0);
         }
-        if let Some(last) = self.0.get_mut(name).and_then(|counters| counters.last_mut()) {
+        if let Some(last) = self.counters.get_mut(name).and_then(|counters| counters.last_mut()) {
             last.value = change(last.value);
         }
     }
 
     fn value(&self, name: &Atom) -> i32 {
-        self.0
+        self.counters
             .get(name)
             .and_then(|counters| counters.last())
             .map_or(0, |last| last.value)
     }
 
     fn values(&self, name: &Atom) -> Vec<i32> {
-        match self.0.get(name) {
+        match self.counters.get(name) {
             Some(counters) if !counters.is_empty() => {
                 counters.iter().map(|counter| counter.value).collect()
             },
@@ -157,13 +162,18 @@ impl Scopes {
 
     /// Ends those made at this depth or below.
     fn leave(&mut self, depth: usize) {
-        for counters in self.0.values_mut() {
-            while counters.last().is_some_and(|last| last.depth >= depth) {
-                counters.pop();
+        while let Some((_, name)) = self.made.pop_if(|(made, _)| *made >= depth) {
+            if let Some(counters) = self.counters.get_mut(&name) {
+                while counters.last().is_some_and(|last| last.depth >= depth) {
+                    counters.pop();
+                }
             }
         }
     }
 }
+
+/// Past this depth, nothing is counted.
+const DEEPEST: usize = 1024;
 
 struct Walk<'a, 'dom> {
     context: &'a SharedStyleContext<'a>,
@@ -218,7 +228,7 @@ fn mark(node: ServoLayoutNode<'_>) {
 impl<'dom> Walk<'_, 'dom> {
     /// `reversed`: it is in a list that counts down.
     fn element(&mut self, node: ServoLayoutNode<'dom>, depth: usize, reversed: bool) {
-        let Some(element) = node.as_element() else {
+        let Some(element) = node.as_element().filter(|_| depth < DEEPEST) else {
             return;
         };
         if element
@@ -243,7 +253,7 @@ impl<'dom> Walk<'_, 'dom> {
             counts_down = *name == local_name!("ol") &&
                 element.attribute(&ns!(), &local_name!("reversed")).is_some();
             let start = if counts_down {
-                number(local_name!("start")).unwrap_or_else(|| items_of(node)) + 1
+                number(local_name!("start")).unwrap_or_else(|| items_of(node)).saturating_add(1)
             } else if *name == local_name!("ol") {
                 number(local_name!("start")).unwrap_or(1).saturating_sub(1)
             } else {
@@ -463,6 +473,10 @@ pub(crate) fn written(style: &CounterStyle, value: i32) -> Option<String> {
             SymbolsType::Symbolic => {
                 let index = value.checked_sub(1).filter(|index| *index >= 0)?;
                 let times = index / count + 1;
+                // As in `symbolic()` of the specification: too long to be read.
+                if times > 60 {
+                    return None;
+                }
                 Some(symbols[(index % count) as usize].repeat(times as usize))
             },
         };
@@ -480,8 +494,8 @@ pub(crate) fn written(style: &CounterStyle, value: i32) -> Option<String> {
         "lower-greek" => from_letters(value, 'α', 25),
         "lower-roman" => roman(value),
         "upper-roman" => roman(value).map(|text| text.to_uppercase()),
-        "decimal-leading-zero" if value.abs() < 10 => Some(if value < 0 {
-            format!("-0{}", value.abs())
+        "decimal-leading-zero" if value.unsigned_abs() < 10 => Some(if value < 0 {
+            format!("-0{}", value.unsigned_abs())
         } else {
             format!("0{value}")
         }),

@@ -2129,12 +2129,14 @@ impl SnapshotSetter<'_> {
                 .style_data()
                 .map(|data| data.element_data.borrow_mut())
             else {
+                may_change_relations |= relations.has_questions();
                 element.unset_snapshot_flags();
                 continue;
             };
 
             debug!("Noting restyle for {:?}: {:?}", element, style_data);
             may_change_relations = may_change_relations ||
+                relations.has_questions() && !style_data.has_styles() ||
                 relations.may_change(unsafe { element.dangerous_style_element() }, &restyle);
             if let Some(s) = restyle.snapshot {
                 element.set_has_snapshot();

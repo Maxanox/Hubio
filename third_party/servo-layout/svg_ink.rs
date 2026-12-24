@@ -32,6 +32,10 @@ use style::values::generics::svg::SVGPaintKind;
 use style_traits::ToCss;
 
 const PREFIX: &str = "data:image/svg+xml;base64,";
+/// How many parts of other files a drawing can take.
+const MOST_PARTS: usize = 32;
+/// Past this depth, the sheets are not looked at.
+const DEEPEST: usize = 256;
 /// Past this, the source is an illustration, not an icon: left as it is.
 const MOST: usize = 128 * 1024;
 
@@ -122,7 +126,7 @@ pub(crate) fn said(
     let mut all = Vec::new();
     if url.as_str().len() <= MOST {
         let ink = svg.style(context).get_inherited_text().color;
-        say(svg, None, &ink, context, &mut all);
+        say(svg, None, 0, &ink, context, &mut all);
     }
     all
 }
@@ -130,11 +134,12 @@ pub(crate) fn said(
 fn say(
     node: ServoLayoutNode<'_>,
     parent: Option<&ComputedValues>,
+    depth: usize,
     ink: &AbsoluteColor,
     context: &SharedStyleContext,
     all: &mut Vec<Said>,
 ) {
-    let Some(element) = node.as_element() else {
+    let Some(element) = node.as_element().filter(|_| depth < DEEPEST) else {
         return;
     };
     let name = element.local_name().to_string();
@@ -142,7 +147,7 @@ fn say(
     if element.style_data().is_none_or(|data| !data.element_data.borrow().has_styles()) {
         all.push(Said { name, ..Default::default() });
         for child in node.dom_children() {
-            say(child, parent, ink, context, all);
+            say(child, parent, depth + 1, ink, context, all);
         }
         return;
     }
@@ -181,7 +186,7 @@ fn say(
         colors,
     });
     for child in node.dom_children() {
-        say(child, Some(&style), ink, context, all);
+        say(child, Some(&style), depth + 1, ink, context, all);
     }
 }
 
@@ -390,6 +395,9 @@ fn put_sprites(source: &str, mut find: impl FnMut(&str) -> Option<Arc<str>>) -> 
         if file.is_empty() || id.is_empty() || seen.contains(&href) {
             continue;
         }
+        if seen.len() == MOST_PARTS || taken.len() > MOST {
+            break;
+        }
         seen.push(href);
         let Some(text) = find(&file.replace("&amp;", "&")) else {
             continue;
@@ -401,7 +409,8 @@ fn put_sprites(source: &str, mut find: impl FnMut(&str) -> Option<Arc<str>>) -> 
         return None;
     }
     let end = result.rfind("</svg>")?;
-    result.insert_str(end, &taken);
+    // Only there to be used: what is not a `<symbol>` would be drawn twice.
+    result.insert_str(end, &format!("<defs>{taken}</defs>"));
     Some(result)
 }
 
@@ -439,6 +448,8 @@ fn attribute<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
+const MOST_OF_TAG: usize = 4096;
+
 /// The source of the element of this name, with what is in it.
 fn element_with_id<'a>(text: &'a str, id: &str) -> Option<&'a str> {
     let at = [format!("id=\"{id}\""), format!("id='{id}'")]
@@ -460,7 +471,12 @@ fn element_with_id<'a>(text: &'a str, id: &str) -> Option<&'a str> {
             .filter(|(at, _)| {
                 let rest = &text[from + at + open.len()..];
                 let is_it = rest.starts_with(|c: char| c.is_ascii_whitespace() || c == '>');
-                is_it && rest.find('>').is_some_and(|end| !rest[..end].ends_with('/'))
+                // Its end is near: a file without any is not read over and over.
+                is_it &&
+                    rest.bytes()
+                        .take(MOST_OF_TAG)
+                        .position(|byte| byte == b'>')
+                        .is_some_and(|end| !rest[..end].ends_with('/'))
             })
             .count();
         depth -= 1;
@@ -625,12 +641,12 @@ mod tests {
         };
         assert_eq!(
             put("<svg><use href=\"/i.svg?a&amp;b#a\"></use></svg>").unwrap(),
-            "<svg><use href=\"#a\"></use><symbol id=\"a\" viewBox=\"0 0 2 2\"><g><g fill=\"url(#b)\"/></g></symbol>\
-            <linearGradient id=\"b\"><stop/></linearGradient></svg>"
+            "<svg><use href=\"#a\"></use><defs><symbol id=\"a\" viewBox=\"0 0 2 2\"><g><g fill=\"url(#b)\"/></g></symbol>\
+            <linearGradient id=\"b\"><stop/></linearGradient></defs></svg>"
         );
         assert_eq!(
             put("<svg><use xlink:href=\"/i.svg?a&amp;b#c\"/></svg>").unwrap(),
-            "<svg><use xlink:href=\"#c\"/><g id='c'><g><g/></g><path/></g></svg>"
+            "<svg><use xlink:href=\"#c\"/><defs><g id='c'><g><g/></g><path/></g></defs></svg>"
         );
         assert_eq!(put("<svg><use href=\"#a\"/></svg>"), None);
         assert_eq!(put("<svg><use href=\"/other.svg#a\"/></svg>"), None);

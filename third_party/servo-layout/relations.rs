@@ -73,7 +73,12 @@ pub(crate) struct Relations {
     words: Words,
     /// The sheets that `questions` and `words` come from.
     sheets: Option<usize>,
+    /// There is too much to ask: the whole page is styled again instead.
+    too_many: bool,
 }
+
+/// How many answers are worth asking for each time.
+const MOST_ASKED: usize = 200_000;
 
 /// What the answers can depend on, besides which elements there are.
 struct Words {
@@ -81,9 +86,17 @@ struct Words {
     ids: bool,
     attributes: FxHashSet<LocalName>,
     states: ElementState,
+    /// On anything: a language, a state of the page's own.
+    others: bool,
 }
 
 impl Relations {
+    /// Whether a change in an element without a style can change an answer: one
+    /// that was hidden and is shown again may still have its old answers.
+    pub(crate) fn has_questions(&self) -> bool {
+        !self.questions.is_empty()
+    }
+
     /// Whether what is about to change in an element can change an answer.
     /// The sheets are those of the last styling: new ones have it all asked.
     pub(crate) fn may_change(
@@ -102,6 +115,9 @@ impl Relations {
             return false;
         };
         let words = &self.words;
+        if words.others {
+            return true;
+        }
         let case = CaseSensitivity::AsciiCaseInsensitive;
         before
             .state
@@ -120,6 +136,7 @@ impl Relations {
 
     /// Asks again, if something `may_change` or the sheets did. True if something
     /// has to be styled for it.
+    #[expect(unsafe_code)]
     pub(crate) fn ask_again(
         &mut self,
         root: ServoLayoutNode<'_>,
@@ -141,8 +158,19 @@ impl Relations {
             }
         }
         let answers = std::mem::take(&mut self.answers);
-        if self.questions.is_empty() || answers.is_empty() {
+        if new_sheets {
+            self.too_many = false;
+        }
+        if self.questions.is_empty() || answers.is_empty() && !self.too_many {
             return false;
+        }
+        if self.too_many || answers.len() * self.questions.len() > MOST_ASKED {
+            self.too_many = true;
+            return root
+                .as_element()
+                // SAFETY: as in `each_asked`.
+                .map(|element| unsafe { element.dangerous_style_element() })
+                .is_some_and(|element| note(element, RestyleHint::restyle_subtree()));
         }
         let mut caches = SelectorCaches::default();
         let mut changed = false;
@@ -173,18 +201,23 @@ impl Relations {
 
     /// Once the page is styled: the elements that were asked for the first time.
     pub(crate) fn remember(&mut self, root: ServoLayoutNode<'_>, stylist: &Stylist) {
-        if self.questions.is_empty() {
+        if self.questions.is_empty() || self.too_many {
             return;
         }
+        let most = MOST_ASKED / self.questions.len();
         let mut caches = SelectorCaches::default();
         let mut news = Vec::new();
         each_asked(root, &mut |node, element| {
             let id = node.opaque();
-            if !self.answers.contains_key(&id) {
+            if !self.answers.contains_key(&id) && self.answers.len() + news.len() <= most {
                 news.push((id, self.ask(element, stylist, &mut caches)));
             }
         });
         self.answers.extend(news);
+        if self.answers.len() > most {
+            self.too_many = true;
+            self.answers.clear();
+        }
     }
 
     fn ask(
@@ -224,6 +257,7 @@ impl Default for Words {
             ids: false,
             attributes: Default::default(),
             states: ElementState::empty(),
+            others: false,
         }
     }
 }
@@ -251,7 +285,11 @@ impl Words {
                     attribute(&other.local_name);
                     attribute(&other.local_name_lower);
                 }
-                Component::NonTSPseudoClass(state) => self.states |= state.state_flag(),
+                Component::NonTSPseudoClass(state) => {
+                    let state = state.state_flag();
+                    self.states |= state;
+                    self.others |= state.is_empty();
+                }
                 Component::Is(list) | Component::Where(list) | Component::Negation(list) => {
                     list.slice().iter().for_each(|inner| self.add(inner, 0))
                 }
