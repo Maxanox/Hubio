@@ -37,7 +37,7 @@
 	import { composeReplies, quotedTasks, type Passage } from '#lib/quotes.js';
 	import ContextChips, { type Chip } from './ContextChips.svelte';
 	import { readContext, contextTag, excerpt, type AppContext } from '#lib/app-context.js';
-	import { readPageContext, sharePage, type PageContext } from '#lib/page-context.js';
+	import { readPageContext, readVisitContext, sharePage, type PageContext } from '#lib/page-context.js';
 	import TextQuoteIcon from '@lucide/svelte/icons/text-quote';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import { appearance } from '#lib/appearance.svelte.js';
@@ -204,7 +204,12 @@
 		const w = await over.begin();
 		const front = w?.windows.find((x) => x.focused && !x.home);
 		// Ce qu'on y regardait (l'app devant).
-		if (front?.web?.page) {
+		if (w?.visit && !w.visit.pending_host) {
+			// A visit is over everything else: it is what they look at.
+			contextRead = readVisitContext(w.visit).then((c) => {
+				if (again()) pageContext = c;
+			});
+		} else if (front?.web?.page) {
 			const pageId = front.web.page;
 			// Its name (Hubio's or the user's), for the chip.
 			const name = core
@@ -609,9 +614,9 @@
 		primed = null;
 		if ((!t && quoted.length === 0) || !session.hubio) return;
 		const c = parseCommand(t);
-		// La pastille ne se voit que dans la conversation : depuis la
-		// recherche, le contexte ne part pas (il reste, montré, pour la suite).
-		const displayed = mode === 'chat';
+		// The chip shows in the conversation and in the search: it goes with
+		// the request from both.
+		const displayed = mode === 'chat' || mode === 'search';
 		mode = 'chat';
 		query = '';
 		session.draft = '';
@@ -1019,6 +1024,11 @@
 						{/if}
 					{/each}
 				</div>
+				{#if mode === 'search' && appChips.length > 0}
+					<div class="looking">
+						<ContextChips chips={appChips} far={false} ondown={() => {}} />
+					</div>
+				{/if}
 				<form class={['hb-float-input', input && 'focus']} onsubmit={(e) => e.preventDefault()}>
 					{#if mode === 'web'}
 						<span class="globe"><GlobeIcon class="size-4" color={ink.muted} data-n={n()} /></span>
@@ -1323,6 +1333,12 @@
 	}
 	.feed > :global(*) {
 		flex: none;
+	}
+	/* What goes with a question asked from the search. */
+	.looking {
+		position: relative;
+		flex: none;
+		height: 2.75rem;
 	}
 	.feed.with-chips {
 		padding-bottom: 3.75rem;

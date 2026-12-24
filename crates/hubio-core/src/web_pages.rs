@@ -191,6 +191,12 @@ pub struct PageText {
     pub at_ms: u64,
 }
 
+/// How a request names the page the user is visiting: a visit is no page of
+/// a Web tab, it has no number and is not in the catalogue.
+pub const VISIT: &str = "page:visit";
+/// Its key in [`WebPages::texts`].
+const VISIT_KEY: &str = "visit";
+
 /// Longest text and selection kept for a page.
 pub const PAGE_TEXT_MAX: usize = 20_000;
 pub const PAGE_SELECTION_MAX: usize = 8_000;
@@ -632,41 +638,43 @@ impl Core {
         selection: &str,
         truncated: bool,
     ) -> anyhow::Result<Value> {
-        let page = self
-            .web_pages
-            .open
-            .iter()
-            .find(|p| p.id == id)
-            .ok_or_else(|| anyhow::anyhow!("no open page {id}"))?;
-        // The page went elsewhere since: what it showed is not this page
-        // (the address the page itself gave, fragment aside).
-        let bare = |u: &str| u.split('#').next().unwrap_or("").to_owned();
-        anyhow::ensure!(
-            bare(&page.url) == bare(url),
-            "the page is no longer at this address"
-        );
+        let (name, page_url) = if id == VISIT_KEY {
+            anyhow::ensure!(
+                hubio_manifest::web::visit_host(url).is_some(),
+                "only https:// pages on a domain name"
+            );
+            (String::new(), url.to_owned())
+        } else {
+            let page = self
+                .web_pages
+                .open
+                .iter()
+                .find(|p| p.id == id)
+                .ok_or_else(|| anyhow::anyhow!("no open page {id}"))?;
+            // The page went elsewhere since: what it showed is not this page
+            // (the address the page itself gave, fragment aside).
+            let bare = |u: &str| u.split('#').next().unwrap_or("").to_owned();
+            anyhow::ensure!(
+                bare(&page.url) == bare(url),
+                "the page is no longer at this address"
+            );
+            (page.name.clone(), page.url.clone())
+        };
         let cut = |t: &str, max: usize| -> (String, bool) {
             (t.chars().take(max).collect(), t.chars().count() > max)
         };
         let (text, t1) = cut(text, PAGE_TEXT_MAX);
         let (selection, t2) = cut(selection, PAGE_SELECTION_MAX);
-        let name = page.name.clone();
         // Only open pages, and only fresh texts, stay.
         let now = now_ms();
         let open: Vec<String> = self.web_pages.open.iter().map(|p| p.id.clone()).collect();
         self.web_pages
             .texts
-            .retain(|k, t| open.contains(k) && now.saturating_sub(t.at_ms) < PAGE_TEXT_FRESH_MS);
-        let page = self
-            .web_pages
-            .open
-            .iter()
-            .find(|p| p.id == id)
-            .expect("checked above");
+            .retain(|k, t| (k == VISIT_KEY || open.contains(k)) && now.saturating_sub(t.at_ms) < PAGE_TEXT_FRESH_MS);
         self.web_pages.texts.insert(
             id.to_owned(),
             PageText {
-                url: page.url.clone(),
+                url: page_url,
                 text,
                 selection,
                 truncated: truncated || t1 || t2,
@@ -676,9 +684,35 @@ impl Core {
         Ok(json!({"ok": true, "page": format!("page:{id}"), "name": name}))
     }
 
+    /// What the visited page showed when the user asked about it, while it
+    /// is fresh.
+    pub(crate) fn visit_text(&self) -> Option<&PageText> {
+        self.web_pages
+            .texts
+            .get(VISIT_KEY)
+            .filter(|t| now_ms().saturating_sub(t.at_ms) < PAGE_TEXT_FRESH_MS)
+    }
+
     /// What `os_open` gives of a page: its name, title, address (no query),
     /// group, and what it showed if the user opened Hubio over it lately.
     pub(crate) fn page_for_agent(&self, id: &str) -> anyhow::Result<Value> {
+        if id == VISIT_KEY {
+            let t = self
+                .visit_text()
+                .ok_or_else(|| anyhow::anyhow!("{VISIT} is gone"))?;
+            let mut out = json!({
+                "address": format!("https://{}", address_for_agent(&t.url)),
+                "visit": "the user is only visiting it: it is kept nowhere, so cite it by its name in plain text, never with <Item>",
+                "shown": t.text,
+            });
+            if !t.selection.is_empty() {
+                out["selection"] = json!(t.selection);
+            }
+            if t.truncated {
+                out["truncated"] = json!(true);
+            }
+            return Ok(out);
+        }
         let p = self
             .web_pages
             .open

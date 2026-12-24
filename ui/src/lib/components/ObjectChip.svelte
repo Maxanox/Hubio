@@ -79,6 +79,9 @@
 	});
 	const key = $derived(thing ? thing.ref.slice(thing.kind.length + 1) : '');
 	const asObject = $derived.by((): CitedObject | undefined => {
+		// A path where the identifier goes: that file, by its own name.
+		const path = object.id.match(/^(?:(?:file|doc):)?(~\/.+)$/)?.[1];
+		if (object.tag === 'Item' && path) return { tag: 'File', id: path, label: path.split('/').pop() ?? path };
 		if (!thing) return undefined;
 		// Ce qu'une app a donné à chercher : la pastille de l'app, à son titre.
 		if (thing.kind === 'item') return { tag: 'App', id: thing.scope, label: thing.title };
@@ -144,7 +147,7 @@
 		</button>
 	{:else if looked}
 		<!-- Plus rien sous cet identifiant : le nom donné, s'il y en a un. -->
-		{object.label || 'an item that is no longer there'}
+		{object.label}{#if !object.label}<span class="hb-object inert" title="Nothing is known under the identifier given"><span>unknown item</span></span>{/if}
 	{:else}
 		<span class="hb-object inert"><span>…</span></span>
 	{/if}

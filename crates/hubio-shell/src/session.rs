@@ -894,14 +894,16 @@ impl Views {
     }
 
     /// Asks the engine to read what the Web page `id` shows. False if
-    /// `id` is not a Web page of a hub's Web tab. Each read has its number:
+    /// `id` is not a Web page of a hub's Web tab, nor the visit. Each read has its number:
     /// a late answer to an earlier read is dropped.
     pub fn read_page(&self, id: u64) -> bool {
         self.change(|s| {
-            let open: Vec<u64> = s.open.iter().map(|v| v.id).collect();
+            let visit = s.visit.as_ref().map(|v| v.id);
+            let open: Vec<u64> = s.open.iter().map(|v| v.id).chain(visit).collect();
             s.page_reads
                 .retain(|(v, _, _)| *v != id && open.contains(v));
-            let page = s.open.iter().any(|v| v.id == id && v.web.is_some());
+            let page =
+                visit == Some(id) || s.open.iter().any(|v| v.id == id && v.web.is_some());
             if page {
                 s.page_read_next += 1;
                 let read = s.page_read_next;

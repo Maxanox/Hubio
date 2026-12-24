@@ -1418,6 +1418,24 @@ mod tests {
         assert!(!r.ok && format!("{:?}", r.error).contains("no longer at this address"));
         user(&mut core, "web_page_close", json!({"id": id}));
         assert!(core.web_pages.texts.is_empty());
+
+        // A visit: in no list, read all the same once the user asks about it.
+        let visit = json!({"id": "page:visit"});
+        let none = tool(&mut core, &hubio(), task, "5", "os_open", visit.clone());
+        assert_eq!(none["status"], "invalid", "{none}");
+        user(
+            &mut core,
+            "web_page_text_set",
+            json!({"id": "visit", "url": "https://daily.example.com/tides?token=SECRET123", "text": "High water comes late."}),
+        );
+        let read = done(&tool(&mut core, &hubio(), task, "6", "os_open", visit));
+        assert_eq!(read["content"]["shown"], "High water comes late.");
+        assert_eq!(
+            read["content"]["address"],
+            "https://daily.example.com/tides"
+        );
+        assert_eq!(read["item"]["untrusted"], true);
+        assert!(!read.to_string().contains("SECRET"), "{read}");
     }
 
     #[test]

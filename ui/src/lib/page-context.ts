@@ -1,4 +1,5 @@
-// What the user is looking at on a Web page of a hub's Web tab when they
+// What the user is looking at on a Web page (of a hub's Web tab, or one they
+// are visiting) when they
 // open Hubio over it (lot W4, docs/web.md). The shell reads the page's text
 // and selection; only when the user sends a request with the page's chip
 // does the core keep them (in memory), and the request only carries a
@@ -6,10 +7,10 @@
 // from the site (Settings › Safety decides).
 
 import { core } from './core.js';
-import { shell, type WindowInfo } from './shell.js';
+import { shell, type VisitInfo, type WindowInfo } from './shell.js';
 
 export interface PageContext {
-	/** The page's id in the core's list (`p3`). */
+	/** The page's id in the core's list (`p3`), or `visit`. */
 	page: string;
 	/** Its registrable domain, from the engine. */
 	site: string;
@@ -29,18 +30,27 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function readPageContext(win: WindowInfo, name?: string): Promise<PageContext | null> {
 	const web = win.web;
 	if (!web?.page || !web.url) return null;
+	return read(win.id, web.page, web.site ?? web.host ?? '', name || web.title || web.site || web.url, web.url);
+}
+
+/** The same for the page being visited, over everything else. */
+export function readVisitContext(v: VisitInfo): Promise<PageContext | null> {
+	return read(v.id, 'visit', v.site ?? v.host ?? '', v.title || v.site || v.url, v.url);
+}
+
+async function read(view: number, page: string, site: string, label: string, url: string): Promise<PageContext | null> {
 	try {
-		await shell.pageRead(win.id);
+		await shell.pageRead(view);
 		for (let i = 0; i < 25; i++) {
 			await sleep(60);
-			const t = await shell.pageText(win.id);
+			const t = await shell.pageText(view);
 			if (t.pending) continue;
 			if (!t.ok) return null;
 			return {
-				page: web.page,
-				site: web.site ?? web.host ?? '',
-				label: name || web.title || web.site || web.url,
-				url: t.url || web.url,
+				page,
+				site,
+				label,
+				url: t.url || url,
 				selection: t.selection ?? '',
 				text: t.text ?? '',
 				truncated: !!t.truncated

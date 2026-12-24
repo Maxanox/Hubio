@@ -1372,6 +1372,13 @@ impl Core {
 
     /// Une chose du catalogue, par sa référence ou son identifiant opaque.
     pub(crate) fn catalog_item(&mut self, id: &str) -> anyhow::Result<Value> {
+        // The page in a visit is nowhere in the catalogue (nothing of it is
+        // kept): what it showed is given while it is fresh.
+        if id == crate::web_pages::VISIT {
+            anyhow::ensure!(self.visit_text().is_some(), "{id} is gone");
+            return Ok(json!({"id": id, "ref": id, "kind": "page", "scope": "", "origin": "user",
+                             "labels": {"untrusted": true}}));
+        }
         self.refresh_catalog();
         let Some(row) = self.index.entity_id(id)? else {
             anyhow::bail!("nothing is known as {id}: use an id returned by os_search");

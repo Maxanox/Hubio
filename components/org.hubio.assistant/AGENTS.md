@@ -388,6 +388,10 @@ no text, but `web_read` on its address reads the public page. Cite a page
 with `<Item id="…"/>` (its id from `os_search` or `os_open` on the hub),
 not a link: the user opens it in its hub's Web tab.
 
+With `page="page:visit"`, the page is one they are only visiting: `os_open`
+on `page:visit` reads it the same way. It is kept nowhere: no `<Item>` for
+it, and once they leave it, only its address is left.
+
 ## A small layout, sometimes
 
 When a visual really helps (figures, steps, a diagram of who does what),

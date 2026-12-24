@@ -24,6 +24,7 @@
 	import MenuList, { type MenuRow } from './MenuList.svelte';
 	import { PLACES, TOOLS } from './places.js';
 	import { findCommands } from '../modal/commands.js';
+	import { webAddress } from '../modal/search.js';
 	import { runCommand } from '../modal/run-command.js';
 	import { appearance } from '#lib/appearance.svelte.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -163,6 +164,8 @@
 	/** « timer 8 min pasta »: started from here too. */
 	const timer = $derived(readTimer(q));
 
+	const address = $derived(webAddress(q));
+
 	const matches = $derived.by((): MenuRow[] => {
 		const t = q.trim().toLowerCase();
 		if (!t) return [];
@@ -179,6 +182,8 @@
 			.map((c) => ({ id: `do:${c.id}`, label: c.title, icon: c.id.startsWith('place:') ? AppWindowIcon : SettingsIcon, right: c.sub ?? '' }));
 		r.push(...orders);
 		if (timer) r.unshift({ id: 'timer', label: timer.title || 'Timer', icon: TimerIcon, right: `Start · ${lasting(timer.ms)}` });
+		// An address: visited from here too.
+		if (address) r.unshift({ id: 'visit', label: `Visit ${new URL(address).hostname}`, icon: GlobeIcon, right: 'Web' });
 		// Nothing here: Hubio searches everywhere (or answers), with what was typed.
 		r.push({ id: 'ask', label: `Search everywhere or ask Hubio: “${q.trim()}”`, icon: SearchIcon, key: 'Tab', group: r.length ? undefined : 'Nothing here' });
 		return r;
@@ -198,6 +203,11 @@
 			breadcrumb.pass();
 			session.pendingAskText = text;
 			session.openModal('search');
+			return;
+		}
+		if (k === 'visit' && address) {
+			breadcrumb.close();
+			void windows.visitUrl(address);
 			return;
 		}
 		if (k === 'timer' && timer) {

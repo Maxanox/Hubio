@@ -16,8 +16,8 @@
 </script>
 
 {#if parsed.seen}<span class="seen" title={parsed.seen.selection || parsed.seen.path}
-		>{#if parsed.seen.selection}“{excerpt(parsed.seen.selection, 160)}”{:else}{parsed.seen.title ?? parsed.seen.path}{/if}<span class="from">
-			· {parsed.seen.selection && parsed.seen.title ? `${parsed.seen.title}, ` : ''}{parsed.seen.app}</span
+		>{#if parsed.seen.selection}“{excerpt(parsed.seen.selection, 160)}”{:else}{parsed.seen.title ?? parsed.seen.path}{/if}<span class="from"
+			>{' · '}{parsed.seen.selection && parsed.seen.title ? `${parsed.seen.title}, ` : ''}{parsed.seen.app}</span
 		></span
 	>{/if}{#each parts as part, k (k)}{#if part.type === 'quote'}<span class={['seen', 'quoted', k > 0 && 'next']} title={part.text}>{excerpt(part.text, 320)}</span>{:else}{#each splitObjects(part.text) as m, i (i)}{#if typeof m === 'string'}{m}{:else}<ObjectChip object={m} {onthread} />{/if}{/each}{/if}{/each}
 
