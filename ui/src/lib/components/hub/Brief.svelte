@@ -82,7 +82,7 @@
 		line-height: 1.4;
 		letter-spacing: -0.01em;
 		color: var(--hb-text);
-		max-width: 48rem;
+		max-width: 62rem;
 	}
 	ul {
 		display: flex;

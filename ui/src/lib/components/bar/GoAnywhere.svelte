@@ -32,6 +32,7 @@
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import TimerIcon from '@lucide/svelte/icons/timer';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import MapIcon from '@lucide/svelte/icons/map';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
@@ -361,6 +362,9 @@
 		<MenuList {rows} {highlighted} delay={q.trim() ? 0 : 160} onchoose={(r) => go(r.id)} onhover={(i) => (highlighted = i)} />
 	</div>
 	<div class="foot">
+		<button style:animation-delay="272ms" title="Everything Hubio knows" onclick={() => go('o:map')}>
+			<MapIcon class="size-3.5" color={ink.muted} data-n="go-f-0" /> Map
+		</button>
 		<button style:animation-delay="300ms" onclick={() => system('settings')}>
 			<SettingsIcon class="size-3.5" color={ink.muted} data-n="go-f-1" /> Settings
 			{#if shortcutKey('settings')}<span class="hb-kbd">{shortcutKey('settings')}</span>{/if}

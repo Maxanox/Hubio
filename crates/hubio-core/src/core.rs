@@ -927,6 +927,7 @@ impl Core {
             Request::Search { .. }
                 | Request::OsSearch { .. }
                 | Request::OsRelated { .. }
+                | Request::OsMap
                 | Request::OsTimeline { .. }
         ) {
             self.index.catalog.dirty = true;
@@ -2065,6 +2066,7 @@ impl Core {
                 hub,
                 limit,
             } => Response::ok(self.os_search(&query, kinds, hub.map(|h| h.to_string()), limit)?),
+            Request::OsMap => Response::ok(self.os_map()?),
             Request::OsTimeline {
                 query,
                 from_ms,

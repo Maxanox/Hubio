@@ -33,6 +33,7 @@ const FIXED: Command[] = [
 	place('home', 'Home', 'start today accueil'),
 	place('agenda', 'Agenda', 'calendar events reminders routines calendrier rappels'),
 	place('files', 'Files', 'folders documents downloads pictures fichiers dossiers'),
+	place('map', 'Map', 'everything knows catalogue carte plan tout'),
 	place('hubs', 'Hubs', 'projects projets'),
 	place('apps', 'Apps', 'applications'),
 	place('games', 'Games', 'steam jeux'),

@@ -1037,6 +1037,8 @@ export interface OsItem {
   kind: OsKind;
   title: string;
   detail?: string;
+  /** `archived` (a hub), `disabled` (a component). */
+  state?: string;
   author: string;
   origin: "system" | "user" | "external";
   labels: { private?: boolean; untrusted?: boolean };
@@ -1079,6 +1081,32 @@ export interface OsLink {
   ts_ms: number;
   by: string;
   item: OsItem;
+}
+
+/** A thing on the map of the OS: in one group, the rest of its ties are links. */
+export interface OsMapItem {
+  ref: string;
+  kind: Exclude<OsKind, "hub">;
+  title: string;
+  origin: "system" | "user" | "external";
+  /** When it last moved: changed, or opened. */
+  at_ms: number;
+  /** `disabled` (a component). */
+  state?: string;
+  private?: boolean;
+  untrusted?: boolean;
+  group: string;
+}
+/** Everything the catalogue knows, sorted into places (`os_map`, docs/map.md). */
+export interface OsMap {
+  /** `hub:<id>` (with its name), a kind (`docs`, `threads`…) or `folder:<path>`. */
+  groups: { id: string; title?: string; count: number }[];
+  /** The latest things of each group (`count` says how many there are). */
+  items: OsMapItem[];
+  /** `[from, rel, to]`: places in `items`, or a hub (`hub:<id>`) as `from`. */
+  links: [number | string, string, number][];
+  counts: Partial<Record<OsKind, number>>;
+  total: number;
 }
 
 /** Ce que l'utilisateur ouvre (page Home, « reprendre »). */
@@ -1403,6 +1431,8 @@ export const core = {
   ) => call<{ moments: OsMoment[] }>("os_timeline", opts),
   osSearch: (query: string, opts: { kinds?: (OsKind | "conversation")[]; hub?: string; limit?: number } = {}) =>
     call<OsFound>("os_search", { query, ...opts }),
+  /** Everything the catalogue knows, for the map. */
+  osMap: () => call<OsMap>("os_map"),
   /** Ce qui est lié à une chose du catalogue, dans les deux sens. */
   osRelated: (ref: string, opts: { rel?: string; kinds?: OsKind[]; limit?: number } = {}) =>
     call<{ item: OsItem; links: OsLink[] }>("os_related", { ref, ...opts }),

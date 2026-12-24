@@ -19,6 +19,7 @@
 	import HammerIcon from '@lucide/svelte/icons/hammer';
 	import BookIcon from '@lucide/svelte/icons/book-open';
 	import HouseIcon from '@lucide/svelte/icons/house';
+	import MapIcon from '@lucide/svelte/icons/map';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { n } from '../hub/Block.svelte';
 
@@ -91,9 +92,14 @@
 <section class="flex flex-col gap-3" aria-label="Your hubs">
 	<header class="header">
 		<h2 class="hb-label">Your hubs</h2>
-		<button class="hb-btn quiet" onclick={() => open()}>
-			<PlusIcon class="size-3.5" color={ink.muted} data-n={n()} /> New
-		</button>
+		<span class="flex gap-1">
+			<a class="hb-btn quiet" href={resolve('/map')} title="Everything Hubio knows">
+				<MapIcon class="size-3.5" color={ink.muted} data-n={n()} /> Map
+			</a>
+			<button class="hb-btn quiet" onclick={() => open()}>
+				<PlusIcon class="size-3.5" color={ink.muted} data-n={n()} /> New
+			</button>
+		</span>
 	</header>
 
 	{#if creation}
