@@ -4,7 +4,7 @@
 	// has a name, an access level and a token, shown once. The core decides
 	// what they may do; Settings › Safety applies to them like to any agent.
 	import { onMount } from 'svelte';
-	import { core, type Connection, type ConnectionAccess, type Connections } from '#lib';
+	import { core, type Connection, type ConnectionAccess, type Connections, type OwnAccess } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { snippets } from './connect.js';
 
@@ -15,6 +15,9 @@
 	let adding = $state(false);
 	let name = $state('Claude');
 	let access: ConnectionAccess = $state('full');
+
+	let home: OwnAccess = $state('off');
+	let memory: OwnAccess = $state('off');
 
 	/** The token just made, and the agent it is for. */
 	let secret = $state<{ connection: Connection; token: string } | null>(null);
@@ -28,6 +31,23 @@
 		['full', 'Full control', 'It can also change things, with the same approvals as Hubio.'],
 		['read', 'Read only', 'It searches, opens and reads. It changes nothing.']
 	];
+
+	/** Hubio's own things, each opened apart. */
+	const OWN: ['home' | 'memory', string, string][] = [
+		['home', 'Home', 'See your Home and its brief. With Change, also write the brief and arrange the blocks.'],
+		[
+			'memory',
+			'Memory',
+			'See what Hubio remembers about you. With Change, also add, correct and forget. Hubio uses what it adds only once you confirm it in Settings › Memory.'
+		]
+	];
+	const LEVELS: [OwnAccess, string][] = [
+		['off', 'Off'],
+		['read', 'See'],
+		['write', 'Change']
+	];
+	/** An agent that only reads changes nothing here either. */
+	const level = (a: ConnectionAccess, own: OwnAccess): OwnAccess => (a === 'read' && own === 'write' ? 'read' : own);
 
 	onMount(() => {
 		void refresh();
@@ -68,7 +88,7 @@
 		copied = '';
 		adding = false;
 	}
-	const add = async () => reveal(await run(() => core.createConnection(name.trim(), access)));
+	const add = async () => reveal(await run(() => core.createConnection(name.trim(), access, level(access, home), level(access, memory))));
 	const newToken = async (id: string) => reveal(await run(() => core.updateConnection(id, { new_token: true })));
 	async function remove(id: string) {
 		await run(() => core.deleteConnection(id));
@@ -109,6 +129,30 @@
 		return `used ${Math.floor(minutes / 1440)} days ago`;
 	}
 </script>
+
+{#snippet own(a: ConnectionAccess, levels: Record<'home' | 'memory', OwnAccess>, set: (what: 'home' | 'memory', to: OwnAccess) => void)}
+	{#each OWN as [what, label, help] (what)}
+		<div class="own">
+			<span class="min-w-0 flex-1">
+				<span class="name">{label}</span>
+				<span class="hb-hint block">{help}</span>
+			</span>
+			<div class="choices" role="group" aria-label={label}>
+				{#each LEVELS as [to, text] (to)}
+					{@const taken = level(a, levels[what]) === to}
+					<button
+						type="button"
+						class={['hb-chip', taken && 'taken']}
+						aria-pressed={taken}
+						disabled={busy || (a === 'read' && to === 'write')}
+						title={a === 'read' && to === 'write' ? 'Needs Full control' : undefined}
+						onclick={() => !taken && set(what, to)}>{text}</button
+					>
+				{/each}
+			</div>
+		</div>
+	{/each}
+{/snippet}
 
 {#if view && !view.service.running}
 	<p class="hb-hint error">
@@ -215,6 +259,7 @@
 							>
 						{/if}
 					</div>
+					{@render own(c.access, c, (what, to) => run(() => core.updateConnection(c.id, { [what]: to })))}
 				</div>
 			{/each}
 		</section>
@@ -242,8 +287,9 @@
 			</div>
 			<p class="hb-hint">
 				{ACCESS.find(([id]) => id === access)?.[2]} Hidden folders, like the one with your SSH keys, and
-				Hubio's memory stay out of its reach.
+				the hubs you keep on this computer stay out of its reach.
 			</p>
+			{@render own(access, { home, memory }, (what, to) => (what === 'home' ? (home = to) : (memory = to)))}
 			<div class="choices">
 				<button class="hb-btn primary" type="submit" disabled={busy || !name.trim()}>Add</button>
 				{#if view.connections.length}
@@ -275,6 +321,18 @@
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
+	}
+	.own {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.75rem;
+	}
+	.own .choices {
+		flex-wrap: nowrap;
+	}
+	.own .hb-chip:disabled {
+		cursor: default;
+		opacity: 0.5;
 	}
 	.name {
 		font-weight: 500;

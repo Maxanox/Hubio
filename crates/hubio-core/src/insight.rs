@@ -200,7 +200,8 @@ fn lead_of(heading: &str) -> Option<Lead> {
         .split(|c: char| !c.is_alphanumeric())
         .any(|w| matches!(w, "un" | "une" | "one" | "a"));
     let before = has("before") || has("avant");
-    let on_the_day = (has("jour") && has("j")) || folded.contains("the day") || folded.contains("moving day");
+    let on_the_day =
+        (has("jour") && has("j")) || folded.contains("the day") || folded.contains("moving day");
     if before {
         // "2 to 3 months before" is over two months before: the smallest.
         let unit = words.iter().find_map(|w| match *w {
@@ -234,7 +235,10 @@ fn lead_of(heading: &str) -> Option<Lead> {
         return Some(Lead { months: 0, days: 0 });
     }
     if has("after") || has("apres") {
-        return Some(Lead { months: 0, days: -30 });
+        return Some(Lead {
+            months: 0,
+            days: -30,
+        });
     }
     None
 }
@@ -362,12 +366,20 @@ fn words(folded: &str) -> Vec<&str> {
 /// traiteur" and "Sommier" are lines like the others.
 fn sums_up(folded: &str) -> bool {
     let w = words(folded);
-    w.iter()
-        .any(|w| matches!(*w, "total" | "totaux" | "totals" | "subtotal" | "somme" | "sum"))
-        || (matches!(w.first(), Some(&("solde" | "reste" | "remaining" | "balance" | "left")))
-            && w.get(1).is_none_or(|x| {
-                matches!(*x, "a" | "to" | "restant" | "final" | "disponible" | "budget" | "left")
-            }))
+    w.iter().any(|w| {
+        matches!(
+            *w,
+            "total" | "totaux" | "totals" | "subtotal" | "somme" | "sum"
+        )
+    }) || (matches!(
+        w.first(),
+        Some(&("solde" | "reste" | "remaining" | "balance" | "left"))
+    ) && w.get(1).is_none_or(|x| {
+        matches!(
+            *x,
+            "a" | "to" | "restant" | "final" | "disponible" | "budget" | "left"
+        )
+    }))
 }
 
 fn any(folded: &str, words: &[&str]) -> bool {
@@ -375,15 +387,32 @@ fn any(folded: &str, words: &[&str]) -> bool {
 }
 
 const NOT_AN_AMOUNT: &[&str] = &[
-    "ecart", "reste", "left", "remaining", "difference", "variance", "solde", "%", "pourcent",
-    "percent", "part du", "share", "balance",
+    "ecart",
+    "reste",
+    "left",
+    "remaining",
+    "difference",
+    "variance",
+    "solde",
+    "%",
+    "pourcent",
+    "percent",
+    "part du",
+    "share",
+    "balance",
 ];
 const PLANNED: &[&str] = &[
-    "plan", "budget", "prevu", "previs", "estim", "expected", "forecast", "alloue", "allocated",
+    "plan",
+    "budget",
+    "prevu",
+    "previs",
+    "estim",
+    "expected",
+    "forecast",
+    "alloue",
+    "allocated",
 ];
-const SPENT: &[&str] = &[
-    "spent", "actual", "reel", "depens", "paid", "paye", "regle",
-];
+const SPENT: &[&str] = &["spent", "actual", "reel", "depens", "paid", "paye", "regle"];
 const PRICE: &[&str] = &["cost", "cout", "price", "prix", "montant", "amount"];
 
 fn unit_in(text: &str) -> Option<String> {
@@ -418,12 +447,17 @@ fn figures_of(cells: &Cells) -> Option<Figures> {
     let spent = column(SPENT, None);
     // Prices side by side are a budget when they are added up, spent, or
     // said to be expenses: three quotes for one job are not.
-    let expenses = any(&heads[label], &["depense", "expense", "poste", "categor", "item", "cost"])
-        || rows
-            .iter()
-            .any(|r| r.get(label).is_some_and(|x| sums_up(&fold(&x.0))));
-    let planned = column(PLANNED, spent)
-        .or_else(|| (expenses || spent.is_some()).then(|| column(PRICE, spent)).flatten());
+    let expenses = any(
+        &heads[label],
+        &["depense", "expense", "poste", "categor", "item", "cost"],
+    ) || rows
+        .iter()
+        .any(|r| r.get(label).is_some_and(|x| sums_up(&fold(&x.0))));
+    let planned = column(PLANNED, spent).or_else(|| {
+        (expenses || spent.is_some())
+            .then(|| column(PRICE, spent))
+            .flatten()
+    });
     let main = planned.or(spent)?;
     let number = |r: &[(String, Option<f64>)], c: Option<usize>| c.and_then(|c| r.get(c)?.1);
     let mut cap = None;
@@ -436,7 +470,13 @@ fn figures_of(cells: &Cells) -> Option<Figures> {
         let said = fold(name);
         let total = sums_up(&said);
         let budget = said.contains("budget");
-        let whole = budget && (total || said == "budget" || any(&said, &["initial", "max", "allou", "alloc", "overall", "global"]));
+        let whole = budget
+            && (total
+                || said == "budget"
+                || any(
+                    &said,
+                    &["initial", "max", "allou", "alloc", "overall", "global"],
+                ));
         if whole {
             cap = cap.or(number(r, Some(main)));
             continue;
@@ -458,10 +498,7 @@ fn figures_of(cells: &Cells) -> Option<Figures> {
     }
     let sum = |of: fn(&Part) -> Option<f64>| parts.iter().filter_map(of).sum::<f64>();
     let unit = unit_in(&header[main].0)
-        .or_else(|| {
-            rows.iter()
-                .find_map(|r| unit_in(&r.get(main)?.0))
-        })
+        .or_else(|| rows.iter().find_map(|r| unit_in(&r.get(main)?.0)))
         .unwrap_or_default();
     let figures = Figures {
         planned: planned.map(|_| sum(|p| p.planned)),
@@ -496,7 +533,15 @@ fn tone_of(said: &str) -> Tone {
         return Tone::Waiting;
     }
     if is(&["not", "non", "pas", "no", "sans", "never", "jamais"]) {
-        return if is(&["coming", "vient", "viendra", "attending", "available", "disponible", "going"]) {
+        return if is(&[
+            "coming",
+            "vient",
+            "viendra",
+            "attending",
+            "available",
+            "disponible",
+            "going",
+        ]) {
             Tone::Bad
         } else {
             Tone::Waiting
@@ -511,18 +556,32 @@ fn tone_of(said: &str) -> Tone {
         Tone::Bad
     } else if is(&["sent", "doing", "maybe", "cours", "open", "ouvert"])
         || starts(&[
-            "attente", "attend", "pending", "wait", "await", "peut", "progress", "start",
-            "commenc", "invit", "envoy", "unpaid", "impay", "incompl", "inachev", "unconfirm",
+            "attente",
+            "attend",
+            "pending",
+            "wait",
+            "await",
+            "peut",
+            "progress",
+            "start",
+            "commenc",
+            "invit",
+            "envoy",
+            "unpaid",
+            "impay",
+            "incompl",
+            "inachev",
+            "unconfirm",
             "tentative",
         ])
     {
         Tone::Waiting
-    } else if is(&["yes", "oui", "ok", "x", "fait", "faite", "done", "paid", "signed", "signe"])
-        || starts(&[
-            "confirm", "accept", "termin", "paye", "book", "reserv", "present", "valid",
-            "approv", "finish", "complet",
-        ])
-    {
+    } else if is(&[
+        "yes", "oui", "ok", "x", "fait", "faite", "done", "paid", "signed", "signe",
+    ]) || starts(&[
+        "confirm", "accept", "termin", "paye", "book", "reserv", "present", "valid", "approv",
+        "finish", "complet",
+    ]) {
         Tone::Good
     } else {
         Tone::Plain
@@ -533,15 +592,41 @@ fn states_of(cells: &Cells) -> Option<States> {
     let (header, rows) = cells.split_first()?;
     let heads: Vec<String> = header.iter().map(|(h, _)| fold(h.trim())).collect();
     let at = heads.iter().position(|h| {
-        ["status", "statut", "etat", "state", "rsvp", "reponse", "response", "answer", "avancement", "progress", "stage", "confirmation", "confirmed", "confirme"]
-            .iter()
-            .any(|w| h == w || h.split(' ').any(|x| x == *w))
+        [
+            "status",
+            "statut",
+            "etat",
+            "state",
+            "rsvp",
+            "reponse",
+            "response",
+            "answer",
+            "avancement",
+            "progress",
+            "stage",
+            "confirmation",
+            "confirmed",
+            "confirme",
+        ]
+        .iter()
+        .any(|w| h == w || h.split(' ').any(|x| x == *w))
     })?;
     let people = heads.iter().position(|h| {
-        any(h, &["personnes", "people", "guests", "seats", "places", "nombre d'invites"])
+        any(
+            h,
+            &[
+                "personnes",
+                "people",
+                "guests",
+                "seats",
+                "places",
+                "nombre d'invites",
+            ],
+        )
     });
     let first_name = heads.iter().position(|h| any(h, &["prenom", "first name"]));
-    let name = (0..heads.len()).find(|c| *c != at && Some(*c) != first_name && !heads[*c].is_empty());
+    let name =
+        (0..heads.len()).find(|c| *c != at && Some(*c) != first_name && !heads[*c].is_empty());
     let mut states: Vec<State> = Vec::new();
     let mut all = 0;
     for r in rows {
@@ -595,10 +680,12 @@ fn states_of(cells: &Cells) -> Option<States> {
         Tone::Bad => 3,
     };
     states.sort_by_key(|s| (rank(s.tone), std::cmp::Reverse(s.count)));
-    (all >= 2 && (1..=MAX_STATES).contains(&states.len()) && states.len() < all.max(3)).then(|| States {
-        about: header[at].0.trim().to_owned(),
-        all,
-        states,
+    (all >= 2 && (1..=MAX_STATES).contains(&states.len()) && states.len() < all.max(3)).then(|| {
+        States {
+            about: header[at].0.trim().to_owned(),
+            all,
+            states,
+        }
     })
 }
 
@@ -654,7 +741,12 @@ fn day_in(w: &[&str]) -> Option<(u32, u32, Option<i32>)> {
             .flatten()
             .filter(|n| (1..=31).contains(n))
     };
-    let month = |x: &str| MONTHS.iter().position(|m| m.contains(&x)).map(|m| m as u32 + 1);
+    let month = |x: &str| {
+        MONTHS
+            .iter()
+            .position(|m| m.contains(&x))
+            .map(|m| m as u32 + 1)
+    };
     let (a, b) = (*w.first()?, *w.get(1)?);
     let after = if b == "of" { *w.get(2)? } else { b };
     let (day, month, used) = match (number(a), month(after)) {
@@ -674,9 +766,10 @@ fn promises_of(doc: &str) -> Vec<Promise> {
         "before", "by", "until", "due", "deadline", "avant", "ici", "pour", "echeance", "limite",
     ];
     let mut out: Vec<Promise> = Vec::new();
-    let lines = doc.lines().map(str::trim).filter(|l| {
-        !l.starts_with(['#', '|', '>']) && !l.contains("[x]") && !l.contains("[X]")
-    });
+    let lines = doc
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.starts_with(['#', '|', '>']) && !l.contains("[x]") && !l.contains("[X]"));
     for said in lines.flat_map(|l| l.split_inclusive(". ")) {
         let said = plain(said.trim_start_matches(['-', '*', '+', '[', ']', ' ']));
         let said = said.trim().trim_end_matches(['.', ';']);
@@ -829,7 +922,13 @@ mod tests {
     #[test]
     fn a_budget_with_its_total_and_its_cap() {
         let f = of_table(&cells(&[
-            &["Poste de dépense", "Budget prévisionnel (€)", "Dépense réelle (€)", "Écart (€)", "Reste à payer (€)"],
+            &[
+                "Poste de dépense",
+                "Budget prévisionnel (€)",
+                "Dépense réelle (€)",
+                "Écart (€)",
+                "Reste à payer (€)",
+            ],
             &["Budget total alloué", "2500", "2500", "0", "0"],
             &["Camion", "800", "0", "800", "800"],
             &["Cartons", "100", "40", "60", "60"],
@@ -839,7 +938,10 @@ mod tests {
         ]))
         .figures
         .unwrap();
-        assert_eq!((f.planned, f.spent, f.cap), (Some(2630.0), Some(40.0), Some(2500.0)));
+        assert_eq!(
+            (f.planned, f.spent, f.cap),
+            (Some(2630.0), Some(40.0), Some(2500.0))
+        );
         assert_eq!(f.over(), Some(130.0));
         assert_eq!(f.unit, "€");
         assert_eq!(f.parts[0].label, "Dépôt");
@@ -881,7 +983,11 @@ mod tests {
         assert_eq!(s.states[1].who, ["Lucas Bernard"]);
         assert_eq!(s.states[2].tone, Tone::Bad);
         // A column of notes is not a state.
-        let notes = cells(&[&["Task", "Status"], &["a", "waiting for the answer of the town hall"], &["b", "ok"]]);
+        let notes = cells(&[
+            &["Task", "Status"],
+            &["a", "waiting for the answer of the town hall"],
+            &["b", "ok"],
+        ]);
         assert_eq!(of_table(&notes).states, None);
     }
 
@@ -897,7 +1003,9 @@ mod tests {
     /// other words, prices that are no budget.
     #[test]
     fn ordinary_words_are_not_taken_for_others() {
-        let s = of_doc("- [ ] Écrire au propriétaire \n- [x] Payé \n").steps.unwrap();
+        let s = of_doc("- [ ] Écrire au propriétaire \n- [x] Payé \n")
+            .steps
+            .unwrap();
         assert_eq!((s.done, s.all), (1, 2));
         assert_eq!(lead_of("À faire avant le jour J"), None);
         assert_eq!(lead_of("The day before"), Some(Lead { months: 0, days: 1 }));

@@ -524,7 +524,7 @@
 		{#if brief}
 			<header class="header">
 				<h2 class="etiquette"><span class="mark"><SparklesIcon class="size-3" color={ink.accent} data-n={n()} /></span> {briefName}</h2>
-				<span class="by-hubio">Written by Hubio</span>
+				<span class="by-hubio">Written by {brief.by ?? 'Hubio'}</span>
 			</header>
 			{#if briefLate}
 				<p class="title">{owedTitle}<br /><span class="sub">{restLine}</span></p>
@@ -753,7 +753,7 @@
 					<span class="mark large-mark"><SparklesIcon class="size-4" color={ink.accent} data-n={n()} /></span>
 					<span class="said">
 						<span class="l1"><b>{c.summary.replace(/\.$/, '')}.</b>{#if c.reason}{' '}{c.reason.replace(/\.$/, '')}.{/if}</span>
-						<span class="l2">{[...c.details, ...(c.pinned_untouched > 0 ? [`${c.pinned_untouched} pinned ${c.pinned_untouched === 1 ? 'block' : 'blocks'} untouched`] : [])].join(' · ')}</span>
+						<span class="l2">{[...(c.by ? [`By ${c.by}`] : []), ...c.details, ...(c.pinned_untouched > 0 ? [`${c.pinned_untouched} pinned ${c.pinned_untouched === 1 ? 'block' : 'blocks'} untouched`] : [])].join(' · ')}</span>
 					</span>
 					<button class="hb-btn" onclick={() => reply('undo')}><Undo2Icon class="size-3.5" color={ink.text} data-n={n()} /> Undo</button>
 					<button class="hb-btn primary" onclick={() => reply('keep')}>Keep</button>
@@ -766,9 +766,9 @@
 				<button class={['by', setting?.arrange && 'active']} onclick={() => (settings = !settings)}>
 					{#if setting?.arrange}
 						<SparklesIcon class="size-3.5" color={ink.accent} data-n={n()} />
-						{arrange ? 'Hubio is arranging…' : home?.arranged_by === 'hubio' ? 'Arranged by Hubio' : 'Hubio arranges'}
+						{arrange ? 'Hubio is arranging…' : home?.arranged_by === 'hubio' ? 'Arranged by Hubio' : home?.arranged_by === 'agent' ? 'Arranged by an agent' : 'Hubio arranges'}
 					{:else}
-						Arranged by me
+						{home?.arranged_by === 'agent' ? 'Arranged by an agent' : 'Arranged by me'}
 					{/if}
 					<ChevronDownIcon class="size-3.5" color={ink.muted} data-n={n()} />
 				</button>

@@ -57,8 +57,7 @@ fn ids(tiles: &[Tile]) -> Vec<&str> {
 }
 
 const LIST: &str = "## 1 month before\n- [ ] Van\n- [x] Boxes\n## 1 week before\n- [ ] Keys\n";
-const BUDGET: &str =
-    "| Item | Planned (€) | Paid |\n|---|---|---|\n| Budget total | 1000 | |\n| Van | 800 | 100 |\n| Boxes | 300 | 0 |\n";
+const BUDGET: &str = "| Item | Planned (€) | Paid |\n|---|---|---|\n| Budget total | 1000 | |\n| Van | 800 | 100 |\n| Boxes | 300 | 0 |\n";
 
 #[test]
 fn an_empty_hub_shows_nothing_and_nothing_empty_is_shown() {
@@ -71,8 +70,15 @@ fn an_empty_hub_shows_nothing_and_nothing_empty_is_shown() {
         at_ms: at(0),
         unseen: false,
     }];
-    let files = [doc("Empty", 0, "# Empty\n"), doc("Over", 0, "- [x] a\n- [x] b\n")];
-    assert!(tiles_of(&s, &files).is_empty(), "{:?}", ids(&tiles_of(&s, &files)));
+    let files = [
+        doc("Empty", 0, "# Empty\n"),
+        doc("Over", 0, "- [x] a\n- [x] b\n"),
+    ];
+    assert!(
+        tiles_of(&s, &files).is_empty(),
+        "{:?}",
+        ids(&tiles_of(&s, &files))
+    );
 }
 
 #[test]
@@ -108,7 +114,10 @@ fn what_is_late_and_over_comes_first() {
         .iter()
         .map(|g| g["text"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(said, ["20 days to go", "1 step late", "100\u{a0}€ over budget"]);
+    assert_eq!(
+        said,
+        ["20 days to go", "1 step late", "100\u{a0}€ over budget"]
+    );
 }
 
 #[test]
@@ -142,7 +151,11 @@ fn hubio_composes_and_new_things_still_show() {
     let shown = compose(tiles.clone(), &board, &tokens);
     assert_eq!(
         ids(&shown),
-        ["card:c1", "doc:~/Documents/Docs/Notes.md", "steps:~/Documents/Docs/List.md"]
+        [
+            "card:c1",
+            "doc:~/Documents/Docs/Notes.md",
+            "steps:~/Documents/Docs/List.md"
+        ]
     );
     assert_eq!(shown[0].data["card"]["value"], "1 of 3");
     assert_eq!(shown[1].block.size, BlockSize::Wide);
@@ -152,7 +165,10 @@ fn hubio_composes_and_new_things_still_show() {
     assert!(ids(&near).contains(&"next"));
     // Hidden by the user: gone, whatever Hubio says.
     board.hidden = vec!["doc:~/Documents/Docs/Notes.md".into(), "card:c1".into()];
-    assert_eq!(ids(&compose(tiles, &board, &tokens)), ["steps:~/Documents/Docs/List.md"]);
+    assert_eq!(
+        ids(&compose(tiles, &board, &tokens)),
+        ["steps:~/Documents/Docs/List.md"]
+    );
     // The list it was made of is gone: so is the card.
     board.hidden.clear();
     assert!(!ids(&compose(Vec::new(), &board, &Tokens::new())).contains(&"card:c1"));
@@ -175,7 +191,11 @@ fn an_arranged_overview_says_what_is_empty() {
     let s = snapshot("Trip");
     let notes = doc("Notes", 0, "Some words.");
     let blocks = [
-        block(BlockKind::Member, Some(notes.member.clone()), BlockSize::Large),
+        block(
+            BlockKind::Member,
+            Some(notes.member.clone()),
+            BlockSize::Large,
+        ),
         block(BlockKind::Threads, None, BlockSize::Small),
         block(BlockKind::Web, None, BlockSize::Small),
     ];
@@ -226,21 +246,30 @@ fn the_examples_of_the_guide_pass() {
 fn a_widget_names_people_by_their_token() {
     let mut t = Tokens::new();
     t.insert("answers.first".into(), ("Lucas Bernard".into(), 0.0));
-    let mut card = json!({"title": "Call Lucas Bernard", "view": {"children": [{"text": "Lucas Bernard"}]}});
+    let mut card =
+        json!({"title": "Call Lucas Bernard", "view": {"children": [{"text": "Lucas Bernard"}]}});
     name_by_token(&mut card, &t);
     assert_eq!(card["title"], "Call {answers.first}");
     assert_eq!(card["view"]["children"][0]["text"], "{answers.first}");
-    assert_eq!(hero(&json!({"value": "{steps.left}"})).as_deref(), Some("steps.left"));
+    assert_eq!(
+        hero(&json!({"value": "{steps.left}"})).as_deref(),
+        Some("steps.left")
+    );
     assert_eq!(hero(&json!({"value": "{steps.left} of {steps.all}"})), None);
     // They answered, and nobody is left: the widget goes.
     assert!(fill_card(&card, &Tokens::new()).is_err());
-    assert_eq!(short("Prévenir les organismes (banque, assurances)", 30), "Prévenir les organismes…");
+    assert_eq!(
+        short("Prévenir les organismes (banque, assurances)", 30),
+        "Prévenir les organismes…"
+    );
 }
 
 #[test]
 fn what_a_doc_promises() {
     assert_eq!(
-        promises("## Notes\nSend a first draft of chapter 1 before 15 January. Compare with 2019.\n- [x] Call by Monday\nBelém on Saturday."),
+        promises(
+            "## Notes\nSend a first draft of chapter 1 before 15 January. Compare with 2019.\n- [x] Call by Monday\nBelém on Saturday."
+        ),
         ["Send a first draft of chapter 1 before 15 January."]
     );
     assert_eq!(promises("Envoyer le devis avant le 3 février").len(), 1);
@@ -264,7 +293,10 @@ fn what_is_promised_comes_with_the_date() {
         of("- [ ] Envoyer le **devis** au traiteur, d'ici le 1er février 2027"),
         one("Envoyer le devis au traiteur", 1, 2, Some(2027))
     );
-    assert_eq!(of("Pay the deposit by January 15th, 2027!"), one("Pay the deposit", 15, 1, Some(2027)));
+    assert_eq!(
+        of("Pay the deposit by January 15th, 2027!"),
+        one("Pay the deposit", 15, 1, Some(2027))
+    );
     // Ticked, a title, a day that depends on when it was written, no promise.
     for none in [
         "- [x] Send it before 3 May",
@@ -278,16 +310,26 @@ fn what_is_promised_comes_with_the_date() {
 
     // The soonest is the day of a hub that has none, and leads the others.
     let said = |n: i64| date(at(n)).format("%-d %B %Y").to_string();
-    let text = format!("Send the plan before {}.\nBook the room by {}.", said(12), said(3));
+    let text = format!(
+        "Send the plan before {}.\nBook the room by {}.",
+        said(12),
+        said(3)
+    );
     let mut s = snapshot("Launch");
     let tiles = tiles_of(&s, &[doc("Call", 0, &text)]);
     let next = tiles.iter().find(|t| t.id == "next").unwrap();
     assert_eq!(next.data["day"]["title"], "Book the room");
     assert_eq!(next.data["promises"][0]["title"], "Send the plan");
-    assert_eq!(glance(&s, &tiles)[0]["text"], "Due in 3 days: Book the room");
+    assert_eq!(
+        glance(&s, &tiles)[0]["text"],
+        "Due in 3 days: Book the room"
+    );
     // Not told when the doc comes from outside.
     let told = told_of(&next.data, &|_| true);
-    assert_eq!((&told["day"], &told["promises"]), (&json!(null), &json!([])));
+    assert_eq!(
+        (&told["day"], &told["promises"]),
+        (&json!(null), &json!([]))
+    );
     // Put away, it is gone.
     s.put_away = vec![next.data["day"]["id"].as_str().unwrap().to_owned()];
     let tiles = tiles_of(&s, &[doc("Call", 0, &text)]);

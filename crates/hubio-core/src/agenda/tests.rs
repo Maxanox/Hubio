@@ -581,7 +581,7 @@ fn what_an_untrusted_task_writes_keeps_its_label() {
     content(&tool(&mut core, other, "b", "agenda_list", json!({})));
     assert!(core.task(other).unwrap().labels.untrusted);
     core.agenda.items[0].at_ms = Some(now_ms());
-    assert!(!core.agenda_facts(now_ms()).to_string().contains("invoice"));
+    assert!(!core.agenda_facts(now_ms(), &[]).to_string().contains("invoice"));
 }
 
 #[test]

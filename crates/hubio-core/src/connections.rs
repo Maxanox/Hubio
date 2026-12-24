@@ -34,7 +34,8 @@ use crate::core::{CLOUD_PRIVATE, Core, MAX_WAIT, Step, Task, TaskState, WaitFor,
 use crate::identity::Peer;
 use crate::journal::blob_ref;
 use crate::protocol::{
-    ConnectionAccess, Labels, RequestId, RequestState, Response, TaskId, ToolOutput, ToolState,
+    ConnectionAccess, Labels, OwnAccess, RequestId, RequestState, Response, TaskId, ToolOutput,
+    ToolState,
 };
 use crate::safety::{Cell, Choice};
 
@@ -94,7 +95,8 @@ const READ_CAPABILITIES: &[&str] = &[
 ];
 
 /// What Full control adds. Left out: what belongs to Hubio's own
-/// conversation (its memory, its Home, threads, messages between hubs).
+/// conversation (threads, messages between hubs). Its Home and its memory
+/// have their own setting, below.
 const CONTROL_TOOLS: &[&str] = &[
     "fs_write",
     "fs_mkdir",
@@ -156,12 +158,34 @@ const CONTROL_CAPABILITIES: &[&str] = &[
     "agenda:item:write",
 ];
 
+/// Hubio's own things, each off until the user turns it on for a connection:
+/// what reading it takes, then what changing it adds.
+type Own = [(&'static [&'static str], &'static [&'static str]); 2];
+const HOME: Own = [
+    (&["home_get"], &["home:main:read"]),
+    (
+        &["home_arrange", "home_brief"],
+        &["home:layout:update", "home:brief:write"],
+    ),
+];
+const MEMORY: Own = [
+    (&["memory_read"], &["memory:*:read"]),
+    (
+        &["memory_save", "memory_update", "memory_forget"],
+        &["memory:*:write", "memory:*:delete"],
+    ),
+];
+
 /// A connection, as kept on disk. Never holds the token itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Connection {
     id: ComponentId,
     name: String,
     access: ConnectionAccess,
+    #[serde(default)]
+    home: OwnAccess,
+    #[serde(default)]
+    memory: OwnAccess,
     token_sha256: String,
     created_ms: u64,
     #[serde(default)]
@@ -175,6 +199,16 @@ struct Connection {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Saved {
     connections: Vec<Connection>,
+}
+
+/// What the user changes in a connection; what is absent stays.
+#[derive(Debug, Default)]
+pub(crate) struct Change {
+    pub name: Option<String>,
+    pub access: Option<ConnectionAccess>,
+    pub home: Option<OwnAccess>,
+    pub memory: Option<OwnAccess>,
+    pub new_token: bool,
 }
 
 /// What `hubio-mcpd` last said about itself.
@@ -235,12 +269,22 @@ fn one_line(text: &str, max: usize) -> String {
 
 fn manifest(c: &Connection) -> Manifest {
     let control = c.access == ConnectionAccess::Full;
-    let pick = |read: &[&str], more: &[&str]| -> Vec<String> {
-        read.iter()
-            .chain(more.iter().filter(|_| control))
-            .map(|s| (*s).to_owned())
-            .collect()
-    };
+    let mut tools = READ_TOOLS.to_vec();
+    let mut capabilities = READ_CAPABILITIES.to_vec();
+    if control {
+        tools.extend(CONTROL_TOOLS);
+        capabilities.extend(CONTROL_CAPABILITIES);
+    }
+    for (level, [read, write]) in [(c.home, HOME), (c.memory, MEMORY)] {
+        if level >= OwnAccess::Read {
+            tools.extend(read.0);
+            capabilities.extend(read.1);
+        }
+        if level == OwnAccess::Write && control {
+            tools.extend(write.0);
+            capabilities.extend(write.1);
+        }
+    }
     Manifest {
         format: 1,
         id: c.id.clone(),
@@ -248,14 +292,14 @@ fn manifest(c: &Connection) -> Manifest {
         version: semver::Version::new(1, 0, 0),
         kind: Kind::Agent,
         entry: "mcp".into(),
-        capabilities: pick(READ_CAPABILITIES, CONTROL_CAPABILITIES)
+        capabilities: capabilities
             .iter()
             .map(|c| c.parse().expect("valid capability"))
             .collect(),
         provides: Vec::new(),
         agent: Some(AgentSection {
             tier: "default".into(),
-            tools: pick(READ_TOOLS, CONTROL_TOOLS),
+            tools: tools.into_iter().map(str::to_owned).collect(),
             plan: "never".into(),
             ..AgentSection::default()
         }),
@@ -287,6 +331,26 @@ pub(crate) fn asks_for_hidden(arguments: &Value) -> bool {
         Value::Object(map) => map.values().any(asks_for_hidden),
         _ => false,
     }
+}
+
+/// What a tool says of itself to a connected agent, where the description
+/// written for Hubio would be wrong: the memory is not the agent's own.
+fn described(tool: &str) -> Option<&'static str> {
+    Some(match tool {
+        "memory_save" => {
+            "Adds a short memory (one fact or preference) to what Hubio remembers about the user. Only when the user asks for it. Hubio uses it once the user confirms it in Settings › Memory."
+        }
+        "memory_update" => {
+            "Corrects one of Hubio's memories about the user, when they ask for it: its id comes from memory_read. Hubio stops using it until the user confirms the new text in Settings › Memory."
+        }
+        "memory_forget" => {
+            "Sets one of Hubio's memories about the user aside, when they ask for it: its id comes from memory_read. The user can undo it."
+        }
+        "memory_read" => {
+            "Reads what Hubio remembers about the user, with each memory's id. Optional query: only those that contain all its words."
+        }
+        _ => return None,
+    })
 }
 
 /// What the connector gives back to the agent.
@@ -424,6 +488,8 @@ impl Core {
             "id": c.id,
             "name": c.name,
             "access": c.access,
+            "home": c.home,
+            "memory": c.memory,
             "enabled": self.is_enabled(&c.id),
             "created_ms": c.created_ms,
             "last_used_ms": (c.last_used_ms > 0).then_some(c.last_used_ms),
@@ -437,6 +503,8 @@ impl Core {
         peer: &Peer,
         name: &str,
         access: ConnectionAccess,
+        home: OwnAccess,
+        memory: OwnAccess,
     ) -> anyhow::Result<Value> {
         let name = checked_name(name)?;
         anyhow::ensure!(
@@ -461,6 +529,8 @@ impl Core {
             id: id.clone(),
             name,
             access,
+            home,
+            memory,
             token_sha256: hash(&token),
             created_ms: now_ms(),
             last_used_ms: 0,
@@ -473,7 +543,8 @@ impl Core {
         self.register(manifest(&c));
         self.audit(
             Self::actor(peer),
-            json!({"type": "connection_created", "agent": id, "name": c.name, "access": access}),
+            json!({"type": "connection_created", "agent": id, "name": c.name, "access": access,
+                   "home": home, "memory": memory}),
         )?;
         Ok(json!({"connection": self.connection_view(&c), "token": token}))
     }
@@ -482,22 +553,25 @@ impl Core {
         &mut self,
         peer: &Peer,
         id: &ComponentId,
-        name: Option<&str>,
-        access: Option<ConnectionAccess>,
-        new_secret: bool,
+        change: Change,
     ) -> anyhow::Result<Value> {
         let mut list = self.connections.list.clone();
         let c = list
             .iter_mut()
             .find(|c| &c.id == id)
             .ok_or_else(|| anyhow::anyhow!("unknown connected agent {id}"))?;
-        if let Some(name) = name {
+        if let Some(name) = &change.name {
             c.name = checked_name(name)?;
         }
-        if let Some(access) = access {
-            c.access = access;
+        c.access = change.access.unwrap_or(c.access);
+        c.home = change.home.unwrap_or(c.home);
+        c.memory = change.memory.unwrap_or(c.memory);
+        if c.access == ConnectionAccess::Read {
+            // Not to come back by itself with Full control.
+            c.home = c.home.min(OwnAccess::Read);
+            c.memory = c.memory.min(OwnAccess::Read);
         }
-        let token = new_secret.then(new_token).transpose()?;
+        let token = change.new_token.then(new_token).transpose()?;
         if let Some(token) = &token {
             c.token_sha256 = hash(token);
         }
@@ -507,7 +581,8 @@ impl Core {
         self.register(manifest(&c));
         self.audit(
             Self::actor(peer),
-            json!({"type": "connection_updated", "agent": id, "name": c.name, "access": c.access, "new_token": new_secret}),
+            json!({"type": "connection_updated", "agent": id, "name": c.name, "access": c.access,
+                   "home": c.home, "memory": c.memory, "new_token": change.new_token}),
         )?;
         Ok(json!({"connection": self.connection_view(&c), "token": token}))
     }
@@ -629,9 +704,13 @@ impl Core {
             }
             tools.push(json!({
                 "name": info.name,
-                "description": info.description,
+                "description": described(&name).unwrap_or(&info.description),
                 "input_schema": schema,
-                "read_only": READ_TOOLS.contains(&name.as_str()),
+                "read_only": READ_TOOLS
+                    .iter()
+                    .chain(HOME[0].0)
+                    .chain(MEMORY[0].0)
+                    .any(|t| *t == name),
             }));
         }
         Ok(json!({"connection": id, "tools": tools}))
@@ -703,13 +782,34 @@ impl Core {
             }));
         }
         let rec = &self.broker.ops[&key];
-        if rec.output.is_none()
-            && let Some((p, RequestState::Allowed { .. })) = self.requests.get(&rec.request)
-        {
+        let (name, arguments) = (rec.tool.clone(), rec.arguments.clone());
+        let (ran, started, request) = (rec.output.is_some(), rec.started, rec.request);
+        let manifest = self.components.get(&id).expect("registered").clone();
+        if ran {
+            // It ran, its result was held: the user may have closed what it
+            // comes from since.
+            let required = self
+                .broker
+                .registry
+                .get(&name)
+                .and_then(|t| t.required(&arguments).ok())
+                .unwrap_or_default();
+            if !self.visible_tools(&manifest).contains(&name)
+                || self.kept_hub(&name, &arguments, &required).is_some()
+            {
+                return step(done(
+                    "it ran, but its result is withheld: the user has reduced what you may see since",
+                    true,
+                ));
+            }
+        }
+        if !ran && let Some((p, RequestState::Allowed { .. })) = self.requests.get(&request) {
             // Approved, not run yet: what changed since the approval counts.
+            let p = p.clone();
+            let kept = self.kept_hub(&name, &arguments, &p.capabilities).is_some();
             let t = self.task(task)?;
             if t.state.is_terminal() {
-                let message = if rec.started {
+                let message = if started {
                     "Hubio stopped while it ran: nobody knows whether it was done. Check before doing it again"
                 } else {
                     "refused, nothing was done: this work is over"
@@ -725,15 +825,13 @@ impl Core {
                     true,
                 ));
             }
-            let manifest = self.components.get(&id).expect("registered");
-            if !p.capabilities.iter().all(|c| manifest.declares(c)) {
+            if kept || !p.capabilities.iter().all(|c| manifest.declares(c)) {
                 return step(done(
                     "refused, nothing was done: the user has reduced what you may do since",
                     true,
                 ));
             }
         }
-        let (name, arguments) = (rec.tool.clone(), rec.arguments.clone());
         let next = self.call_tool(&id, task, op.clone(), name, arguments, String::new())?;
         self.for_connector(&id, task, &op, next)
     }
@@ -1081,6 +1179,12 @@ impl Core {
                 .and_then(hub)
                 .or_else(|| item.and_then(hub));
         }
+        // A memory's id is not checked here: one about such a hub is unknown
+        // to the agent (`run_memory_tool`), and naming the hub would tell.
+        if name.starts_with("memory_") {
+            let hub = arguments["hub"].as_str()?.trim();
+            return kept.iter().find(|h| h.is(hub)).map(|h| h.name.clone());
+        }
         if name.starts_with("hub_") || name.starts_with("os_") {
             let named: Vec<String> = arguments
                 .as_object()
@@ -1236,17 +1340,36 @@ impl Core {
             .components
             .get(id)
             .map_or_else(|| id.to_string(), |m| m.name.clone());
+        let read = |tool: &str| {
+            self.broker
+                .ops
+                .iter()
+                .any(|((t, _), rec)| *t == task && rec.tool == tool && rec.output.is_some())
+        };
+        let own: Vec<&str> = [
+            ("home_get", "your Home"),
+            ("memory_read", "what Hubio remembers about you"),
+        ]
+        .into_iter()
+        .filter(|(tool, _)| read(tool))
+        .map(|(_, what)| what)
+        .collect();
+        let private = if own.is_empty() {
+            "your private files".to_owned()
+        } else {
+            format!("private content, {} included,", own.join(" and "))
+        };
         let what = match (
             labels.private,
             labels.untrusted,
             &self.task(task)?.untrusted_from,
         ) {
             (true, true, Some(from)) => {
-                format!("your private files and untrusted content ({from})")
+                format!("{private} and untrusted content ({from})")
             }
-            (true, true, None) => "your private files and untrusted content".to_owned(),
+            (true, true, None) => format!("{private} and untrusted content"),
             (false, ..) => "content you did not write or check".to_owned(),
-            _ => "your private files".to_owned(),
+            _ => private,
         };
         self.cloud_consent_card(
             id,
@@ -1415,6 +1538,39 @@ mod tests {
             .to_owned()
     }
 
+    fn allow(core: &mut Core, home: &str, memory: &str) {
+        user(
+            core,
+            "update_connection",
+            json!({"id": "connected.claude", "home": home, "memory": memory}),
+        );
+    }
+
+    /// Calls a tool whose result is private, and lets it leave.
+    fn read(core: &mut Core, token: &str, work: u64, name: &str) -> String {
+        let mut r = tool(core, token, name, json!({}));
+        if r["status"] == "pending" {
+            answer(core, work, "once");
+            r = mcp(
+                core,
+                "connector_resume",
+                json!({"token": token, "call": r["call"]}),
+            );
+        }
+        assert_eq!(r["is_error"], false, "{r}");
+        content(&r).to_owned()
+    }
+
+    fn keep_local(core: &mut Core, hub: &str) {
+        core.policy
+            .exceptions
+            .model_sources
+            .push(crate::safety::ModelSource {
+                scope: format!("hub:{hub}"),
+                model: Choice::LocalOnly,
+            });
+    }
+
     fn tool(core: &mut Core, token: &str, name: &str, arguments: Value) -> Value {
         mcp(
             core,
@@ -1449,6 +1605,377 @@ mod tests {
 
     fn write_args() -> Value {
         json!({"path": "~/Documents/Docs/new.md", "content": "hello"})
+    }
+
+    #[test]
+    fn home_and_memory_are_off_until_the_user_turns_them_on() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        let own = |core: &mut Core| -> Vec<(String, bool)> {
+            mcp(core, "connector_tools", json!({"token": token}))["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| {
+                    (
+                        t["name"].as_str().unwrap().to_owned(),
+                        t["read_only"].as_bool().unwrap(),
+                    )
+                })
+                .filter(|(n, _)| n.starts_with("home_") || n.starts_with("memory_"))
+                .collect()
+        };
+        let named = |list: &[(&str, bool)]| -> Vec<(String, bool)> {
+            list.iter().map(|(n, r)| ((*n).to_owned(), *r)).collect()
+        };
+        assert_eq!(own(&mut core), []);
+        start(&mut core, &token);
+        for (name, args) in [
+            ("home_get", json!({})),
+            ("memory_read", json!({})),
+            ("memory_save", json!({"text": "Likes tea"})),
+        ] {
+            let r = tool(&mut core, &token, name, args);
+            assert_eq!(r["is_error"], true, "{r}");
+        }
+
+        allow(&mut core, "read", "off");
+        assert_eq!(own(&mut core), named(&[("home_get", true)]));
+        allow(&mut core, "write", "write");
+        let mut all = own(&mut core);
+        all.sort();
+        assert_eq!(
+            all,
+            named(&[
+                ("home_arrange", false),
+                ("home_brief", false),
+                ("home_get", true),
+                ("memory_forget", false),
+                ("memory_read", true),
+                ("memory_save", false),
+                ("memory_update", false),
+            ])
+        );
+        // An agent that only reads changes neither, whatever the setting.
+        user(
+            &mut core,
+            "update_connection",
+            json!({"id": "connected.claude", "access": "read"}),
+        );
+        assert_eq!(
+            own(&mut core),
+            named(&[("home_get", true), ("memory_read", true)])
+        );
+        // Nor does "write" come back by itself with Full control.
+        user(
+            &mut core,
+            "update_connection",
+            json!({"id": "connected.claude", "access": "full"}),
+        );
+        assert_eq!(
+            own(&mut core),
+            named(&[("home_get", true), ("memory_read", true)])
+        );
+        // Kept over a restart.
+        drop(core);
+        let mut core = open(&f);
+        let c = &user(&mut core, "list_connections", json!({}))["connections"][0];
+        assert_eq!((&c["home"], &c["memory"]), (&json!("read"), &json!("read")));
+    }
+
+    #[test]
+    fn a_connection_from_before_these_settings_has_them_off() {
+        let c: Connection = serde_json::from_value(json!({
+            "id": "connected.claude", "name": "Claude", "access": "full",
+            "token_sha256": "", "created_ms": 1
+        }))
+        .unwrap();
+        assert_eq!((c.home, c.memory), (OwnAccess::Off, OwnAccess::Off));
+    }
+
+    #[test]
+    fn it_writes_the_brief_and_arranges_the_home() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        allow(&mut core, "write", "off");
+        let work = start(&mut core, &token);
+        // A game there is, so that its block may go up.
+        std::fs::create_dir_all(f.home.join(".local/share/Steam/steamapps")).unwrap();
+        // What the user is up to is private: one card before it leaves.
+        let r = tool(&mut core, &token, "home_get", json!({}));
+        assert_eq!(r["status"], "pending", "{r}");
+        answer(&mut core, work, "once");
+        let brief = json!({"headline": "Pack for Lisbon", "points": [
+            {"text": "Claude is on it", "thread": work}]});
+        let r = tool(&mut core, &token, "home_brief", brief);
+        assert_eq!(r["is_error"], false, "{r}");
+        let mut blocks: Vec<Value> = core
+            .home_blocks()
+            .iter()
+            .map(|b| json!({"kind": b.kind, "size": b.size}))
+            .collect();
+        blocks.rotate_right(1);
+        let r = tool(
+            &mut core,
+            &token,
+            "home_arrange",
+            json!({"summary": "Moved a block up", "reason": "You asked", "blocks": blocks}),
+        );
+        assert_eq!(r["is_error"], false, "{r}");
+        let home = user(&mut core, "get_home_layout", json!({}));
+        assert_eq!(home["brief"]["headline"], "Pack for Lisbon");
+        assert_eq!(home["brief"]["by"], "Claude");
+        assert_eq!(home["change"]["by"], "Claude");
+        assert_eq!(home["arranged_by"], "agent");
+        // Hubio's own agents don't read what came from outside.
+        let task = user(
+            &mut core,
+            "create_task",
+            json!({"agent": "org.hubio.assistant", "description": "hi"}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let native: ComponentId = crate::components::NATIVE_AGENT.parse().unwrap();
+        let seen = core.home_get_tool(&native, task).unwrap().output;
+        assert!(!seen.contains("Lisbon"), "{seen}");
+        user(&mut core, "home_respond", json!({"action": "undo"}));
+        let home = user(&mut core, "get_home_layout", json!({}));
+        assert_eq!(home["arranged_by"], "default");
+    }
+
+    #[test]
+    fn hubio_uses_its_memories_only_once_the_user_confirms_them() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(&mut core, "save_memory", json!({"text": "Born in May"}));
+        user(&mut core, "set_memory_settings", json!({"recall": "all"}));
+        let token = connect(&mut core, "full");
+        allow(&mut core, "off", "write");
+        let work = start(&mut core, &token);
+        let r = tool(
+            &mut core,
+            &token,
+            "memory_save",
+            json!({"text": "Likes tea"}),
+        );
+        assert_eq!(r["is_error"], false, "{r}");
+        assert!(content(&r).contains("once the user confirms"), "{r}");
+        let find = |core: &mut Core, text: &str| {
+            user(core, "list_memories", json!({}))["memories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|m| m["text"] == text)
+                .cloned()
+                .unwrap()
+        };
+        let tea = find(&mut core, "Likes tea");
+        assert_eq!(
+            (&tea["origin"], &tea["recalled"]),
+            (&json!("outside"), &json!(false))
+        );
+        let native: ComponentId = crate::components::NATIVE_AGENT.parse().unwrap();
+        let task = user(
+            &mut core,
+            "create_task",
+            json!({"agent": "org.hubio.assistant", "description": "hi"}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let hubio = |core: &mut Core| {
+            core.run_memory_tool(&native, task, "9", "memory_read", &json!({}))
+                .unwrap()
+                .output
+        };
+        assert!(!hubio(&mut core).contains("tea"));
+        // Its author reads it back, with what the user wrote, as private.
+        let r = tool(&mut core, &token, "memory_read", json!({}));
+        assert_eq!(r["status"], "pending", "{r}");
+        answer(&mut core, work, "once");
+        let seen = read(&mut core, &token, work, "memory_read");
+        assert!(seen.contains("tea") && seen.contains("May"), "{seen}");
+
+        user(&mut core, "confirm_memory", json!({"id": tea["id"]}));
+        assert_eq!(find(&mut core, "Likes tea")["recalled"], true);
+        assert!(hubio(&mut core).contains("tea"));
+
+        // Rewriting what the user wrote takes it back to unconfirmed.
+        let may = find(&mut core, "Born in May");
+        let r = tool(
+            &mut core,
+            &token,
+            "memory_update",
+            json!({"id": may["id"], "text": "Born in June"}),
+        );
+        assert_eq!(r["is_error"], false, "{r}");
+        assert_eq!(find(&mut core, "Born in June")["recalled"], false);
+        assert!(!hubio(&mut core).contains("June"));
+    }
+
+    #[test]
+    fn a_kept_hub_stays_out_of_the_home_the_memory_and_the_list() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hub = |core: &mut Core, name: &str| {
+            user(core, "create_hub", json!({"name": name}))["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let secret = hub(&mut core, "Ring");
+        hub(&mut core, "Lisbon");
+        let token = connect(&mut core, "full");
+        allow(&mut core, "write", "write");
+        // Written by Hubio before the hub was kept.
+        let task = user(
+            &mut core,
+            "create_task",
+            json!({"agent": "org.hubio.assistant", "description": "hi"}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let native: ComponentId = crate::components::NATIVE_AGENT.parse().unwrap();
+        core.run_memory_tool(
+            &native,
+            task,
+            "1",
+            "memory_save",
+            &json!({"text": "Proposes in June", "hub": secret}),
+        )
+        .unwrap();
+        // Said in the hub's own conversation, without naming it.
+        let inside = user(
+            &mut core,
+            "create_task",
+            json!({"agent": "org.hubio.assistant", "description": "hi", "hub": secret}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        core.run_memory_tool(
+            &native,
+            inside,
+            "1",
+            "memory_save",
+            &json!({"text": "Proposes on a boat"}),
+        )
+        .unwrap();
+        keep_local(&mut core, &secret);
+
+        let work = start(&mut core, &token);
+        for name in ["home_get", "hub_list", "memory_read"] {
+            let seen = read(&mut core, &token, work, name);
+            assert!(
+                !seen.contains("Ring") && !seen.contains("Proposes"),
+                "{seen}"
+            );
+        }
+        assert!(read(&mut core, &token, work, "hub_list").contains("Lisbon"));
+        for (name, args) in [
+            ("memory_update", json!({"id": "m1", "text": "x"})),
+            ("memory_forget", json!({"id": "m1"})),
+            ("memory_save", json!({"text": "x", "hub": secret})),
+        ] {
+            let r = tool(&mut core, &token, name, args.clone());
+            assert_eq!(r["is_error"], true, "{name}: {r}");
+            if args.get("hub").is_none() {
+                assert!(content(&r).contains("no memory m1"), "{r}");
+                assert!(!content(&r).contains("Ring"), "{r}");
+            }
+        }
+        // Nor can it find out by guessing.
+        let r = tool(
+            &mut core,
+            &token,
+            "memory_save",
+            json!({"text": "Proposes in June"}),
+        );
+        assert!(content(&r).contains("m3"), "{r}");
+        assert_eq!(core.memory_hub("m1").as_deref(), Some(secret.as_str()));
+    }
+
+    #[test]
+    fn a_held_result_does_not_leave_once_the_setting_is_off() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(&mut core, "save_memory", json!({"text": "Born in May"}));
+        let token = connect(&mut core, "full");
+        allow(&mut core, "off", "read");
+        let work = start(&mut core, &token);
+        let r = tool(&mut core, &token, "memory_read", json!({}));
+        assert_eq!(r["status"], "pending", "{r}");
+        let card = user(&mut core, "list_pending", json!({})).to_string();
+        assert!(card.contains("what Hubio remembers about you"), "{card}");
+        allow(&mut core, "off", "off");
+        answer(&mut core, work, "once");
+        let r = mcp(
+            &mut core,
+            "connector_resume",
+            json!({"token": token, "call": r["call"]}),
+        );
+        assert_eq!(r["is_error"], true, "{r}");
+        assert!(!content(&r).contains("May"), "{r}");
+    }
+
+    #[test]
+    fn a_memory_set_aside_from_outside_comes_back_unconfirmed() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        allow(&mut core, "off", "write");
+        start(&mut core, &token);
+        for (name, args) in [
+            ("memory_save", json!({"text": "Likes tea"})),
+            ("memory_forget", json!({"id": "m1"})),
+        ] {
+            let r = tool(&mut core, &token, name, args);
+            assert_eq!(r["is_error"], false, "{r}");
+        }
+        user(&mut core, "confirm_memory", json!({"id": "m1"}));
+        let m = &user(&mut core, "list_memories", json!({}))["memories"][0];
+        assert_eq!(
+            (&m["confirmed"], &m["recalled"]),
+            (&json!(false), &json!(false))
+        );
+        // The second yes is the one that confirms it.
+        user(&mut core, "confirm_memory", json!({"id": "m1"}));
+        let m = &user(&mut core, "list_memories", json!({}))["memories"][0];
+        assert_eq!(m["confirmed"], true);
+    }
+
+    #[test]
+    fn it_fills_the_overview_of_a_hub() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hub = user(&mut core, "create_hub", json!({"name": "Lisbon"}))["id"].clone();
+        let token = connect(&mut core, "full");
+        let work = start(&mut core, &token);
+        let args = json!({"hub": hub, "add_blocks": [{"kind": "agents", "size": "wide"}]});
+        let mut r = tool(&mut core, &token, "hub_update", args);
+        if r["status"] == "pending" {
+            answer(&mut core, work, "once");
+            r = mcp(
+                &mut core,
+                "connector_resume",
+                json!({"token": token, "call": r["call"]}),
+            );
+        }
+        assert_eq!(r["is_error"], false, "{r}");
+        let read = tool(&mut core, &token, "hub_get", json!({"hub": hub}));
+        let shown = if read["status"] == "pending" {
+            answer(&mut core, work, "once");
+            mcp(
+                &mut core,
+                "connector_resume",
+                json!({"token": token, "call": read["call"]}),
+            )
+        } else {
+            read
+        };
+        assert!(content(&shown).contains("agents"), "{shown}");
+        let kept = serde_json::to_string(&core.hubs.hubs.values().next().unwrap()).unwrap();
+        assert!(kept.contains(r#""kind":"agents""#), "{kept}");
     }
 
     #[test]

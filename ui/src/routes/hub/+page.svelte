@@ -171,13 +171,23 @@
 	const columns = $derived(bestColumns(sizes, Math.max(1, Math.floor((gridWidth + 16) / (20 * 16 + 16))), roomy, blocks.map((b) => b.kind === 'card')));
 	const places = $derived(placeTiles(sizes, columns, roomy, blocks.map((b) => b.kind === 'card')));
 
+	/** Ticking a step changes what presses most: the tiles stay where they
+	 *  are while the user looks, and take their new order at the next visit. */
+	function calm(b: Board): Board {
+		const old = composed;
+		if (!old || old.hub !== b.hub || b.mode !== 'auto' || old.mode !== 'auto') return b;
+		const rank = new Map(old.tiles.map((t, i) => [t.id, i]));
+		if (!b.tiles.every((t) => rank.has(t.id))) return b;
+		return { ...b, tiles: [...b.tiles].sort((x, y) => rank.get(x.id)! - rank.get(y.id)!) };
+	}
+
 	let boardAt = 0;
 	async function readBoard(force = false) {
 		if (tab.kind !== 'overview' || (!force && Date.now() - boardAt < 2500)) return;
 		boardAt = Date.now();
 		const asked = id;
 		const b = await boards.get(asked);
-		if (asked === id && change('board', b)) composed = b;
+		if (asked === id && change('board', b)) composed = calm(b);
 	}
 	async function boardAct(action: BoardAction, tile?: string) {
 		await act(async () => {

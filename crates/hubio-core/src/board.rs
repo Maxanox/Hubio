@@ -26,7 +26,9 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Datelike, Days, Local, Months, NaiveDate, TimeZone};
 use hubio_manifest::ComponentId;
-use hubio_protocol::protocol::{AgendaKind as Kind, BlockKind, BlockSize, HubBlock, HubMember, Labels, MemberKind};
+use hubio_protocol::protocol::{
+    AgendaKind as Kind, BlockKind, BlockSize, HubBlock, HubMember, Labels, MemberKind,
+};
 
 use hubio_tools::board::SetArgs;
 use hubio_tools::{HomePath, ToolContext, ToolError, ToolRun};
@@ -291,14 +293,31 @@ fn is_config(path: &str) -> bool {
     ext.is_some_and(|e| {
         matches!(
             e.as_str(),
-            "toml" | "json" | "yaml" | "yml" | "lock" | "ini" | "cfg" | "conf" | "xml" | "env"
-                | "plist" | "log" | "bak" | "tmp" | "desktop"
+            "toml"
+                | "json"
+                | "yaml"
+                | "yml"
+                | "lock"
+                | "ini"
+                | "cfg"
+                | "conf"
+                | "xml"
+                | "env"
+                | "plist"
+                | "log"
+                | "bak"
+                | "tmp"
+                | "desktop"
         )
     })
 }
 
 fn name_of(target: &str) -> &str {
-    let last = target.trim_end_matches('/').rsplit('/').next().unwrap_or(target);
+    let last = target
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(target);
     if target.starts_with("~/Documents/Docs/") {
         last.trim_end_matches(".md")
     } else {
@@ -609,7 +628,14 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
     let late: Vec<&Day> = s
         .days
         .iter()
-        .filter(|d| !d.event && if d.all_day { days_to(now, d.at_ms) < 0 } else { d.at_ms < now })
+        .filter(|d| {
+            !d.event
+                && if d.all_day {
+                    days_to(now, d.at_ms) < 0
+                } else {
+                    d.at_ms < now
+                }
+        })
         .collect();
     let mut promises = promised(s, files);
     if day.is_some() || !late.is_empty() || !promises.is_empty() {
@@ -681,10 +707,19 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
                     id: format!("steps:{target}"),
                     block: of(
                         BlockKind::Steps,
-                        if st.next.len() > 5 { BlockSize::Tall } else { BlockSize::Small },
+                        if st.next.len() > 5 {
+                            BlockSize::Tall
+                        } else {
+                            BlockSize::Small
+                        },
                     ),
                     score: if late > 0 { 0.88 } else { 0.7 },
-                    why: if late > 0 { "Some of it is late" } else { "Next to do" }.into(),
+                    why: if late > 0 {
+                        "Some of it is late"
+                    } else {
+                        "Next to do"
+                    }
+                    .into(),
                     data: steps_data(st, day, now),
                 });
             }
@@ -695,7 +730,11 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
                 id: format!("figures:{target}"),
                 block: of(BlockKind::Figures, BlockSize::Small),
                 score: if f.over().is_some() { 0.86 } else { 0.62 },
-                why: if f.over().is_some() { "Over budget".into() } else { changed.clone() },
+                why: if f.over().is_some() {
+                    "Over budget".into()
+                } else {
+                    changed.clone()
+                },
                 data: figures_data(f),
             });
             said = true;
@@ -706,7 +745,11 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
                 id: format!("states:{target}"),
                 block: of(BlockKind::States, BlockSize::Small),
                 score: if waiting > 0 { 0.68 } else { 0.5 },
-                why: if waiting > 0 { "Some answers are missing".into() } else { changed },
+                why: if waiting > 0 {
+                    "Some answers are missing".into()
+                } else {
+                    changed
+                },
                 data: json!(st),
             });
             said = true;
@@ -802,7 +845,14 @@ fn names_of(tiles: &[Tile]) -> Names {
         };
         let n = seen.entry(kind).or_insert(0);
         *n += 1;
-        out.insert(if *n == 1 { kind.to_owned() } else { format!("{kind}{n}") }, t.id.clone());
+        out.insert(
+            if *n == 1 {
+                kind.to_owned()
+            } else {
+                format!("{kind}{n}")
+            },
+            t.id.clone(),
+        );
     }
     out
 }
@@ -848,13 +898,16 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
                 if let Some(d) = main_day(s).filter(|d| d.is_the_day()) {
                     let days = days_to(s.now, d.at_ms);
                     if days >= 10 && all > done {
-                        put(format!("{of}.a_week"), ((all - done) * 7.0 / days as f64).ceil());
+                        put(
+                            format!("{of}.a_week"),
+                            ((all - done) * 7.0 / days as f64).ceil(),
+                        );
                     }
                 }
                 put(format!("{of}.share"), (done / all * 100.0).round() / 100.0);
-                let next = tile.data["next"].as_array().and_then(|n| {
-                    n.iter().find(|x| x["late"] == true).or(n.first())
-                });
+                let next = tile.data["next"]
+                    .as_array()
+                    .and_then(|n| n.iter().find(|x| x["late"] == true).or(n.first()));
                 if let Some(text) = next.and_then(|x| x["text"].as_str()) {
                     words.push((format!("{of}.next"), short(text, 60)));
                 }
@@ -982,7 +1035,15 @@ fn glance(s: &Snapshot, tiles: &[Tile]) -> Vec<Value> {
             1 => "It's tomorrow".into(),
             n => format!("{n} days to go"),
         };
-        say(text, if days_to(s.now, d.at_ms) <= 7 { "soon" } else { "plain" }, "next");
+        say(
+            text,
+            if days_to(s.now, d.at_ms) <= 7 {
+                "soon"
+            } else {
+                "plain"
+            },
+            "next",
+        );
     }
     let many = |n: u64, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });
     for t in tiles {
@@ -1007,8 +1068,8 @@ fn glance(s: &Snapshot, tiles: &[Tile]) -> Vec<Value> {
                 if late > 0 {
                     say(many(late, "step late", "steps late"), "bad", &t.id);
                 } else {
-                    let left = t.data["all"].as_u64().unwrap_or(0)
-                        - t.data["done"].as_u64().unwrap_or(0);
+                    let left =
+                        t.data["all"].as_u64().unwrap_or(0) - t.data["done"].as_u64().unwrap_or(0);
                     say(many(left, "step to go", "steps to go"), "plain", &t.id);
                 }
             }
@@ -1081,9 +1142,10 @@ fn look(s: &Snapshot, hidden: &[String]) -> (f64, Value) {
     let day = main_day(s).map(|d| {
         json!({"title": d.title, "days": days_to(s.now, d.at_ms), "at_ms": d.at_ms, "event": d.event})
     });
-    let share = tiles.iter().find(|t| t.block.kind == BlockKind::Steps).map(|t| {
-        json!({"done": t.data["done"], "all": t.data["all"]})
-    });
+    let share = tiles
+        .iter()
+        .find(|t| t.block.kind == BlockKind::Steps)
+        .map(|t| json!({"done": t.data["done"], "all": t.data["all"]}));
     let open = first
         .as_ref()
         .and_then(|f| f["text"].as_str())
@@ -1106,12 +1168,20 @@ fn signature(s: &Snapshot, tiles: &[Tile]) -> u64 {
         .map(|t| {
             let d = &t.data;
             match t.block.kind {
-                BlockKind::Next => format!("{} {} {}", d["day"]["id"], d["late"], d["promises"][0]["id"]),
+                BlockKind::Next => format!(
+                    "{} {} {}",
+                    d["day"]["id"], d["late"], d["promises"][0]["id"]
+                ),
                 BlockKind::Steps => {
-                    format!("{} {} {} {} {}", t.id, d["all"], d["done"], d["late"], d["next"][0]["text"])
+                    format!(
+                        "{} {} {} {} {}",
+                        t.id, d["all"], d["done"], d["late"], d["next"][0]["text"]
+                    )
                 }
                 BlockKind::States => format!("{} {} {:?}", t.id, d["all"], waiting_names(d)),
-                BlockKind::Figures => format!("{} {} {} {}", t.id, d["planned"], d["spent"], d["cap"]),
+                BlockKind::Figures => {
+                    format!("{} {} {} {}", t.id, d["planned"], d["spent"], d["cap"])
+                }
                 BlockKind::Threads => s
                     .threads
                     .iter()
@@ -1160,7 +1230,12 @@ fn subjects(tiles: &[Tile], first: bool) -> Vec<u64> {
             _ => continue,
         };
         let few = if first { 1 } else { texts.len() };
-        out.extend(texts.iter().take(few).map(|x| hash(&format!("{} {x}", t.id))));
+        out.extend(
+            texts
+                .iter()
+                .take(few)
+                .map(|x| hash(&format!("{} {x}", t.id))),
+        );
     }
     out
 }
@@ -1192,7 +1267,10 @@ fn hero(card: &Value) -> Option<String> {
 /// Whether a tile already shows this figure in big.
 fn in_a_tile(token: &str) -> bool {
     let of = token.split_once('.').map_or(token, |(_, k)| k);
-    matches!(of, "days" | "next" | "left" | "over" | "late" | "waiting" | "planned" | "limit" | "share")
+    matches!(
+        of,
+        "days" | "next" | "left" | "over" | "late" | "waiting" | "planned" | "limit" | "share"
+    )
 }
 
 /// At most `n` characters, cut at a word.
@@ -1273,7 +1351,10 @@ fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
         .collect();
     let mut out: Vec<Tile> = Vec::new();
     // What waits for the user is never below.
-    if let Some(i) = left.iter().position(|t| t.id == "threads" && t.score >= 1.0) {
+    if let Some(i) = left
+        .iter()
+        .position(|t| t.id == "threads" && t.score >= 1.0)
+    {
         out.push(left.remove(i));
     }
     for (id, card) in &c.cards {
@@ -1371,13 +1452,19 @@ fn view(s: &Snapshot, board: &Board, now: &Standing) -> (Value, u64, bool) {
     let open = subjects(&all, false);
     let stale = (board.now.brief.as_ref()).is_some_and(|b| {
         b.about.iter().any(|a| !open.contains(a))
-            || std::iter::once(&b.headline).chain(&b.points).any(|l| fill(l, &tokens).is_err())
+            || std::iter::once(&b.headline)
+                .chain(&b.points)
+                .any(|l| fill(l, &tokens).is_err())
     });
     let brief = board.now.brief.as_ref().filter(|_| !stale).and_then(|b| {
         // Yesterday's words are not today's.
         let fresh = days_to(b.at_ms, s.now) == 0;
         let headline = fill(&b.headline, &tokens).ok()?;
-        let points: Vec<String> = b.points.iter().filter_map(|p| fill(p, &tokens).ok()).collect();
+        let points: Vec<String> = b
+            .points
+            .iter()
+            .filter_map(|p| fill(p, &tokens).ok())
+            .collect();
         fresh.then(|| json!({"headline": headline, "points": points, "at_ms": b.at_ms}))
     });
     let v = json!({
@@ -1494,7 +1581,10 @@ impl Core {
                 let card = &self.app_previews.0.get(&app)?.card;
                 (card.error.is_none() && card.expires_ms.is_none_or(|t| t > now)).then(|| {
                     let kind = format!("widget:{app}");
-                    (m.target.clone(), self.widget_relevance(&kind, now).unwrap_or(0.0))
+                    (
+                        m.target.clone(),
+                        self.widget_relevance(&kind, now).unwrap_or(0.0),
+                    )
                 })
             })
             .collect();
@@ -1562,7 +1652,10 @@ impl Core {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         Ok(Step::Work(Work::new(move || {
-            let mut all: Vec<(f64, Value)> = snapshots.iter().map(|(s, hidden)| look(s, hidden)).collect();
+            let mut all: Vec<(f64, Value)> = snapshots
+                .iter()
+                .map(|(s, hidden)| look(s, hidden))
+                .collect();
             all.sort_by(|a, b| b.0.total_cmp(&a.0));
             let list: Vec<Value> = all.into_iter().map(|(_, v)| v).collect();
             Box::new(move |core| {
@@ -1607,19 +1700,26 @@ impl Core {
         let says: Vec<&str> = (g["glance"].as_array()?.iter())
             .filter_map(|x| x["text"].as_str())
             .collect();
-        Some(json!({"says": says, "first_to_do": g["first"]["text"], "late": g["first"]["late"],
-                    "days_left": g["day"]["days"], "no_answer_from": g["call"]}))
+        Some(
+            json!({"says": says, "first_to_do": g["first"]["text"], "late": g["first"]["late"],
+                    "days_left": g["day"]["days"], "no_answer_from": g["call"]}),
+        )
     }
 
     /// What is to be done first in a hub, as the Home was told last: a mark
     /// to know it again, not its words.
     pub(crate) fn hub_first(&self, id: &str) -> Option<String> {
-        self.boards.glances.get(id)?["key"].as_str().map(str::to_owned)
+        self.boards.glances.get(id)?["key"]
+            .as_str()
+            .map(str::to_owned)
     }
 
     /// Something is late in a hub, as the Home was told last.
     pub(crate) fn hubs_late(&self) -> bool {
-        self.boards.glances.values().any(|g| g["first"]["late"] == true)
+        self.boards
+            .glances
+            .values()
+            .any(|g| g["first"]["late"] == true)
     }
 
     /// The user lets Hubio read at least one hub: said once for all, its
@@ -1733,7 +1833,9 @@ impl Core {
     /// The cloud model answered that a limit is reached (`detail`: its words).
     pub(crate) fn cloud_limit(&mut self, detail: &str, now: u64) {
         let said = detail.to_lowercase();
-        let day = ["per day", "perday", "insufficient_quota"].iter().any(|w| said.contains(w));
+        let day = ["per day", "perday", "insufficient_quota"]
+            .iter()
+            .any(|w| said.contains(w));
         let rest = if day { REST_DAY_MS } else { REST_MS };
         self.boards.rests_until = self.boards.rests_until.max(now + rest);
     }
@@ -1888,7 +1990,10 @@ impl Core {
                 let own = t.block.member.is_none()
                     || matches!(
                         t.block.kind,
-                        BlockKind::Steps | BlockKind::Figures | BlockKind::States | BlockKind::Member
+                        BlockKind::Steps
+                            | BlockKind::Figures
+                            | BlockKind::States
+                            | BlockKind::Member
                     );
                 if own && tells && !outside && t.block.kind != BlockKind::Threads {
                     if t.block.kind == BlockKind::Next && s.days.iter().any(|d| d.private) {
@@ -1916,12 +2021,24 @@ impl Core {
                 .iter()
                 .map(|(k, (said, _))| {
                     let hold = is_words(k) && hidden_words(k);
-                    (format!("{{{k}}}"), if hold { json!("(not told)") } else { json!(said) })
+                    (
+                        format!("{{{k}}}"),
+                        if hold {
+                            json!("(not told)")
+                        } else {
+                            json!(said)
+                        },
+                    )
                 })
                 .collect::<serde_json::Map<_, _>>()
                 .into()
         } else {
-            json!(tokens.keys().map(|k| format!("{{{k}}}")).collect::<Vec<_>>())
+            json!(
+                tokens
+                    .keys()
+                    .map(|k| format!("{{{k}}}"))
+                    .collect::<Vec<_>>()
+            )
         };
         let count = |st: &str| s.threads.iter().filter(|t| t.status == st).count();
         let own = s.hub.blocks.as_ref().is_some_and(|b| !b.is_empty());
@@ -2152,7 +2269,10 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
             }
             BlockKind::Next => {
                 let own = Some(&d["day"]).filter(|p| p["path"].is_string());
-                for p in own.into_iter().chain(d["promises"].as_array().into_iter().flatten()) {
+                for p in own
+                    .into_iter()
+                    .chain(d["promises"].as_array().into_iter().flatten())
+                {
                     let Some(path) = p["path"].as_str() else {
                         continue;
                     };
@@ -2179,7 +2299,9 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
             _ => {}
         }
     }
-    if out.is_empty() && let Some(d) = main_day(s).filter(|d| !d.private) {
+    if out.is_empty()
+        && let Some(d) = main_day(s).filter(|d| !d.private)
+    {
         out.push(format!("Nothing is late. What comes: {}", d.title));
     }
     out
@@ -2192,11 +2314,46 @@ fn promises(text: &str) -> Vec<String> {
         "before", "by", "until", "due", "deadline", "avant", "pour", "ici", "echeance", "limite",
     ];
     const DAYS: &[&str] = &[
-        "january", "february", "march", "april", "may", "june", "july", "august", "september",
-        "october", "november", "december", "janvier", "fevrier", "mars", "avril", "mai", "juin",
-        "juillet", "aout", "septembre", "octobre", "novembre", "decembre", "monday", "tuesday",
-        "wednesday", "thursday", "friday", "saturday", "sunday", "lundi", "mardi", "mercredi",
-        "jeudi", "vendredi", "samedi", "dimanche", "tomorrow", "demain",
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "janvier",
+        "fevrier",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "aout",
+        "septembre",
+        "octobre",
+        "novembre",
+        "decembre",
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "lundi",
+        "mardi",
+        "mercredi",
+        "jeudi",
+        "vendredi",
+        "samedi",
+        "dimanche",
+        "tomorrow",
+        "demain",
     ];
     text.lines()
         .filter(|l| !l.starts_with(['#', '|']) && !l.contains("[x]") && !l.contains("[X]"))

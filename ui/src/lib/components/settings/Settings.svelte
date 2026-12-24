@@ -292,7 +292,8 @@
 	const ORIGIN: Record<Memory['origin'], string> = {
 		user: 'Written by you',
 		chat: 'Remembered while you talked',
-		wake: 'Remembered after a thread'
+		wake: 'Remembered after a thread',
+		outside: 'Written by a connected agent'
 	};
 
 	function fillIn(s: Settings) {
@@ -899,7 +900,7 @@
 											{#if m.labels.private} · Private{/if}
 											{#if m.labels.untrusted} · From untrusted content{/if}
 											{#if m.confirmed} · Confirmed{/if}
-											· {m.recalled ? 'Recalled' : 'Not recalled'}
+											· {m.recalled ? 'Recalled' : m.origin === 'outside' && !m.confirmed ? (m.labels.untrusted ? 'Not used unless you rewrite it (Edit)' : 'Not used until you confirm it') : 'Not recalled'}
 										</p>
 										<div class="flex gap-2">
 											<button type="button" class="hb-btn quiet" onclick={() => (edition = { id: m.id, text: m.text })}>Edit</button>
@@ -924,12 +925,12 @@
 								has it recalled, which makes each request private.
 							</p>
 							{#if memories.set_aside.length}
-								<h2 class="hb-label">Set aside by Hubio ({memories.set_aside.length})</h2>
+								<h2 class="hb-label">Set aside ({memories.set_aside.length})</h2>
 								{#each memories.set_aside as m (m.id)}
 									<div class="memory">
 										<p class="memory-text">{m.text}</p>
 										<p class="hb-hint">
-											Hubio forgot it; it can still be undone{m.labels.untrusted ? ' · From untrusted content' : ''}
+											{ORIGIN[m.origin]} · Set aside, it can still be undone{m.labels.untrusted ? ' · From untrusted content' : ''}
 										</p>
 										<div class="flex gap-2">
 											{#if !m.labels.untrusted}

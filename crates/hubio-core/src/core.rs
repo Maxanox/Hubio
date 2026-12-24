@@ -2112,20 +2112,29 @@ impl Core {
             Request::TestCloud => return self.test_cloud(),
             Request::Updates(action) => return self.updates(action),
             Request::ListConnections => Response::ok(self.list_connections()),
-            Request::CreateConnection { name, access } => {
-                Response::ok(self.create_connection(peer, &name, access)?)
-            }
+            Request::CreateConnection {
+                name,
+                access,
+                home,
+                memory,
+            } => Response::ok(self.create_connection(peer, &name, access, home, memory)?),
             Request::UpdateConnection {
                 id,
                 name,
                 access,
+                home,
+                memory,
                 new_token,
             } => Response::ok(self.update_connection(
                 peer,
                 &id,
-                name.as_deref(),
-                access,
-                new_token,
+                crate::connections::Change {
+                    name,
+                    access,
+                    home,
+                    memory,
+                    new_token,
+                },
             )?),
             Request::DeleteConnection { id } => Response::ok(self.delete_connection(peer, &id)?),
             Request::ConnectorHello {

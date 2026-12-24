@@ -525,6 +525,18 @@ pub enum ConnectionAccess {
     Full,
 }
 
+/// How far a connected agent goes into something of Hubio's own: its Home, its
+/// memory. Off unless the user turns it on for this agent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnAccess {
+    #[default]
+    Off,
+    Read,
+    /// Read and change. Counts as `Read` for an agent that only reads.
+    Write,
+}
+
 /// Ce que l'utilisateur ouvre, pour la page Home (« reprendre »).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1078,6 +1090,10 @@ pub enum Request {
     CreateConnection {
         name: String,
         access: ConnectionAccess,
+        #[serde(default)]
+        home: OwnAccess,
+        #[serde(default)]
+        memory: OwnAccess,
     },
     UpdateConnection {
         id: ComponentId,
@@ -1085,6 +1101,10 @@ pub enum Request {
         name: Option<String>,
         #[serde(default)]
         access: Option<ConnectionAccess>,
+        #[serde(default)]
+        home: Option<OwnAccess>,
+        #[serde(default)]
+        memory: Option<OwnAccess>,
         /// The old token stops working at once.
         #[serde(default)]
         new_token: bool,

@@ -1404,7 +1404,7 @@ impl Core {
 
     /// What a brief may say of the agenda: late, today and tomorrow. What
     /// Hubio wrote from something private or untrusted is only counted.
-    pub(crate) fn agenda_facts(&self, now: u64) -> Value {
+    pub(crate) fn agenda_facts(&self, now: u64, kept: &[crate::connections::KeptHub]) -> Value {
         let day = local(now).date_naive();
         let until = day
             .checked_add_days(Days::new(2))
@@ -1415,6 +1415,11 @@ impl Core {
             .iter()
             .filter(|i| i.done_ms.is_none() && i.kind != Kind::Routine && !i.timer)
             .filter(|i| i.at_ms.is_some_and(|at| at < until))
+            .filter(|i| {
+                !i.hub
+                    .as_deref()
+                    .is_some_and(|h| kept.iter().any(|k| k.is(h)))
+            })
             .collect();
         items.sort_by_key(|i| i.at_ms);
         let facts: Vec<Value> = items
