@@ -457,7 +457,7 @@ const writing = (() => {
 
   function later(f) {
     clearTimeout(f.timer);
-    if (f.conflict || !isSingle(f) || (!f.id && !source(f))) return;
+    if (f.conflict || menu.isOpen() || !isSingle(f) || (!f.id && !source(f))) return;
     // The first line names the file: some more time to end it.
     f.timer = setTimeout(() => flow === f && save(f, false), f.doc.path ? PAUSE_MS : 4 * PAUSE_MS);
   }
@@ -566,6 +566,11 @@ const writing = (() => {
         f.field.setRangeText("  ", from, to, "end");
         typed(f);
       }
+    } else if ((key === "Home" || key === "End") && !ctrl && !ev.shiftKey && !ev.altKey) {
+      stop();
+      const line = caretBox(f, key === "Home" ? from : to);
+      const at = f.text ? offsetIn(f, key === "Home" ? -1 : 1e6, line.top + line.height / 2) : 0;
+      f.field.setSelectionRange(at, at);
     } else if (from === to && !ctrl && !ev.shiftKey && !ev.altKey) {
       const up = key === "ArrowUp" || (key === "ArrowLeft" && !from);
       const down = key === "ArrowDown" || (key === "ArrowRight" && from === f.text.length);
@@ -597,10 +602,12 @@ const writing = (() => {
 
   /** Where the caret is drawn. */
   function caretBox(f, at) {
+    // Of what follows it: after the space that ends a line, it is on the next.
+    const next = /\s/.test(f.text[at] || " ") ? "" : f.text[at];
     const caret = document.createElement("span");
-    caret.textContent = "\u200b";
+    caret.textContent = next || "\u200b";
     f.mirror.textContent = "";
-    f.mirror.append(f.text.slice(0, at), caret, `${f.text.slice(at)}\u200b`);
+    f.mirror.append(f.text.slice(0, at), caret, `${f.text.slice(at + next.length)}\u200b`);
     const box = caret.getBoundingClientRect();
     dress(f);
     return box;
@@ -611,7 +618,8 @@ const writing = (() => {
     f.mirror.textContent = f.text;
     const { offset } = offsetAt(f.mirror, x, y);
     dress(f);
-    return Math.min(offset, f.text.length);
+    const at = Math.min(offset, f.text.length);
+    return at && caretBox(f, at).top > y ? at - 1 : at;
   }
 
   function wrap(f, mark) {
