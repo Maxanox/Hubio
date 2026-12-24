@@ -4,7 +4,7 @@
 // arrondis. Un seul sondage, tenu par le layout (`watch`), partagé par la
 // barre du haut (bouton Float) et les cadres.
 
-import { shell, type FloatFrame, type VisitInfo, type WindowInfo } from './shell.js';
+import { shell, type Download, type FloatFrame, type VisitInfo, type WindowInfo } from './shell.js';
 
 class Windows {
 	/** Les vues ouvertes (l'accueil compris), au dernier sondage. */
@@ -16,6 +16,9 @@ class Windows {
 	/** La page Web ouverte en visite par-dessus le reste, s'il y en a une. */
 	visit = $state<VisitInfo | null>(null);
 
+	/** The files the pages of the Web gave (#lib/downloads.svelte.ts). */
+	downloads = $state.raw<Download[]>([]);
+
 	/** Les apps qui flottent, de la plus basse à la plus haute. */
 	floating = $derived(this.list.filter((w) => w.floating));
 
@@ -25,6 +28,7 @@ class Windows {
 			const w = session.windows;
 			if (JSON.stringify(w) !== JSON.stringify(this.list)) this.list = w;
 			if (JSON.stringify(session.visit) !== JSON.stringify(this.visit)) this.visit = session.visit;
+			this.downloads = session.downloads;
 		} catch {
 			// Une app seule (pas d'accès à la session) : rien à afficher.
 		}

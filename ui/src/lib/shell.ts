@@ -166,6 +166,22 @@ export interface MachineLoad {
 	disk: [number, number] | null;
 	busiest: { name: string; processor: number; memory: number }[];
 }
+/** A file a page of the Web gave (crates/hubio-shell/src/downloads.rs). */
+export interface Download {
+	id: number;
+	name: string;
+	/** The site, or the app. */
+	from: string;
+	total: number | null;
+	received: number;
+	/** A document the user followed a link to, to read more than to keep. */
+	read: boolean;
+	state: 'coming' | 'done' | 'failed' | 'stopped';
+	/** Where it is, once there. */
+	path?: string;
+	why?: string;
+}
+
 export interface PageOption {
 	id: number;
 	label: string;
@@ -289,9 +305,9 @@ export const shell = {
 		return (await call('launch', undefined, query)).result.view;
 	},
 	/** Les apps ouvertes, l'accueil compris. */
-	windows: async (): Promise<{ available: boolean; windows: WindowInfo[]; visit: VisitInfo | null }> => {
+	windows: async (): Promise<{ available: boolean; windows: WindowInfo[]; visit: VisitInfo | null; downloads: Download[] }> => {
 		const body = await call('windows');
-		return { available: !!body.available, windows: body.windows ?? [], visit: body.visit ?? null };
+		return { available: !!body.available, windows: body.windows ?? [], visit: body.visit ?? null, downloads: body.downloads ?? [] };
 	},
 	/** Ouvre une page Web en visite, par-dessus le reste (ou charge ce lien
 	 *  dans la visite déjà ouverte). Seulement une page https. */
@@ -349,6 +365,9 @@ export const shell = {
 	/** The files chosen for a page (`~/` paths): it gets copies of them. */
 	pageFiles: (ask: number, paths: string[]) =>
 		call('page_files', undefined, `?ask=${ask}&paths=${encodeURIComponent(JSON.stringify(paths))}`),
+	downloadStop: (id: number) => call('download_stop', id),
+	/** Takes it from the list (all that ended, without `id`); the file stays. */
+	downloadForget: (id?: number) => call('download_forget', id),
 	/** Les apps Linux du système (vide hors du compositeur Hubio). */
 	nativeApps: async (): Promise<NativeApp[]> => (await call('native_apps')).result ?? [],
 	/** Lance une app Linux du système par son identifiant. */

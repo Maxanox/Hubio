@@ -10,6 +10,7 @@
 pub mod appearance;
 pub mod bridge;
 pub mod clips;
+pub mod downloads;
 pub mod engine;
 pub mod machine;
 pub mod pictures;

@@ -3249,7 +3249,9 @@ dependencies = [
  "serde",
  "serde_json",
  "servo",
+ "servo-net",
  "tempfile",
+ "tokio",
  "url",
  "winit",
 ]

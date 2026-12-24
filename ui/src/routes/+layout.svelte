@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { LayoutProps } from './$types';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { afterNavigate, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
 	import { syncFields, iconColors } from '#lib/servo-compat.js';
@@ -19,6 +19,7 @@
 	import VisitSheet from '#lib/components/home/VisitSheet.svelte';
 	import PageAsks from '#lib/components/asks/PageAsks.svelte';
 	import DragGhost from '#lib/components/DragGhost.svelte';
+	import { downloads } from '#lib/downloads.svelte.js';
 	import { windows } from '#lib/floating.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import '../app.css';
@@ -33,6 +34,10 @@
 	loadAppearance();
 	// "Auto" turns with the hour.
 	$effect(() => applyAppearance(null, session.now));
+	$effect(() => {
+		const list = windows.downloads;
+		untrack(() => downloads.follow(list));
+	});
 
 	// Une page de l'accueil qui s'ouvre doit se voir : le shell ramène
 	// l'accueil devant les apps (dans une app seule, l'appel est refusé).

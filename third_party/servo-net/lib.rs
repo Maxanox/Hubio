@@ -11,6 +11,8 @@ pub mod cookie_storage;
 mod decoder;
 mod devtools;
 mod disk_cache;
+// Hubio: see HUBIO.md.
+pub mod downloads;
 pub mod embedder;
 pub mod filemanager_thread;
 mod hosts;

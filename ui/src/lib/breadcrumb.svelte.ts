@@ -71,6 +71,10 @@ export const FIXED_TABS = ["overview", "threads", "activity", "web"];
 
 /** The menu of the machine itself, at the right of the bar. */
 export const MACHINE_MENU = -2;
+/** The files from the Web, beside it. */
+export const DOWNLOADS_MENU = -3;
+/** A menu of the right end of the bar, not of the trail. */
+export const atTheRight = (menu: number | null) => menu !== null && menu <= MACHINE_MENU;
 
 class Breadcrumb {
   /** The hub on screen (set by its page), or null. */

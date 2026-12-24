@@ -78,6 +78,7 @@ pub struct FileManager {
     trashed: BTreeMap<String, Trashed>,
     undo: VecDeque<(u64, Vec<Step>)>,
     next: u64,
+    received: received::Received,
 }
 
 fn plain(e: ToolError) -> anyhow::Error {
@@ -935,5 +936,6 @@ impl Core {
 /// The labels of files the user moved, by path (a folder: all it holds).
 pub(crate) type MovedLabels = BTreeMap<String, Labels>;
 
+mod received;
 #[cfg(test)]
 mod tests;

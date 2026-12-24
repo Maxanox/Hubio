@@ -901,7 +901,7 @@ impl Bridge {
                     .map(|v| v.json(&views.kept_cached(|| self.kept_web_domains())));
                 BridgeResponse::json(
                     200,
-                    &json!({ "ok": true, "available": true, "windows": windows, "visit": visit }),
+                    &json!({ "ok": true, "available": true, "windows": windows, "visit": visit, "downloads": views.downloads.json() }),
                 )
             }
             // Une page Web en visite, par-dessus le reste : `visit?url=`
@@ -1206,6 +1206,17 @@ impl Bridge {
                     _ => BridgeResponse::error(404, "no such page"),
                 }
             }
+            // The files of the Web on their way: `download_stop?id=`, and
+            // `download_forget?id=` (without `id`: all that ended).
+            "download_stop" | "download_forget" => {
+                let id = query_param(query, "id").and_then(|i| i.parse().ok());
+                match (action, id) {
+                    ("download_stop", Some(id)) => views.downloads.stop(id),
+                    ("download_forget", id) => views.downloads.forget(id),
+                    _ => return BridgeResponse::error(400, "id: a number"),
+                }
+                ok()
+            }
             // `popup?x=&y=&w=&h=&dim=`: the home page draws itself there over
             // everything (what a page asks the person); `popup` alone: no more.
             "popup" => {
@@ -1392,6 +1403,80 @@ impl Bridge {
             Ok(r) => Err(r.error.unwrap_or_default()),
             Err(e) => Err(format!("core unreachable: {e}")),
         }
+    }
+
+    /// Writes a file of the Web in the user's Downloads folder, in a thread of
+    /// its own: `next` waits for its pieces (`None`: the last was the last;
+    /// `Err`: the rest will not come).
+    pub fn receive(
+        &self,
+        views: Arc<Views>,
+        id: u64,
+        wanted: crate::downloads::Wanted,
+        mut next: impl FnMut() -> Result<Option<Vec<u8>>, String> + Send + 'static,
+    ) {
+        use base64::Engine as _;
+        use hubio_protocol::protocol::FileReceive;
+        let link = match &self.role {
+            Role::Home { spare, .. } => another(spare.as_ref()),
+            _ => None,
+        };
+        let Some(mut link) = link else {
+            return views.downloads.finish(id, Err("core unreachable".into()));
+        };
+        std::thread::spawn(move || {
+            let mut ask = |receive: FileReceive| match link.call(Request::FileReceive { receive }) {
+                Ok(r) if r.ok => Ok(r.result.unwrap_or_default()),
+                Ok(r) => Err(r.error.unwrap_or_default()),
+                Err(e) => Err(format!("core unreachable: {e}")),
+            };
+            let started = ask(FileReceive::Start {
+                name: wanted.name,
+                from: wanted.from,
+            });
+            let started = match started {
+                Ok(s) => s,
+                Err(e) => return views.downloads.finish(id, Err(e)),
+            };
+            let file = started["id"].as_u64().unwrap_or(0);
+            views
+                .downloads
+                .called(id, started["name"].as_str().unwrap_or("download"));
+            // Small pieces go together: one message for each would be slow.
+            const TOGETHER: usize = 512 * 1024;
+            let mut waiting: Vec<u8> = Vec::new();
+            let mut pour = || -> Result<bool, String> {
+                loop {
+                    let piece = next()?;
+                    let last = piece.is_none();
+                    let piece = piece.unwrap_or_default();
+                    if !views.downloads.more(id, piece.len() as u64) {
+                        return Ok(false);
+                    }
+                    waiting.extend(piece);
+                    if waiting.len() >= TOGETHER || (last && !waiting.is_empty()) {
+                        for part in waiting.chunks(8 * 1024 * 1024) {
+                            let data = base64::engine::general_purpose::STANDARD.encode(part);
+                            ask(FileReceive::Data { id: file, data })?;
+                        }
+                        waiting.clear();
+                    }
+                    if last {
+                        return Ok(true);
+                    }
+                }
+            };
+            let end = match pour() {
+                Ok(true) => ask(FileReceive::End { id: file })
+                    .map(|r| r["path"].as_str().unwrap_or_default().to_owned()),
+                Ok(false) => Err("stopped".into()),
+                Err(e) => Err(e),
+            };
+            if end.is_err() {
+                let _ = ask(FileReceive::Cancel { id: file });
+            }
+            views.downloads.finish(id, end);
+        });
     }
 
     /// Copies of the user's files for a page of the Web, under their own

@@ -218,6 +218,20 @@ pub enum FileChange {
     },
 }
 
+/// A file that comes from the Web, piece by piece, into `~/Downloads`
+/// (`file_receive`): for the shell only, never for a page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum FileReceive {
+    /// The answer gives the `id` the other steps take, and the `name` kept.
+    Start { name: String, from: String },
+    /// `data`: base64.
+    Data { id: u64, data: String },
+    /// Whole: the answer gives its `path`.
+    End { id: u64 },
+    Cancel { id: u64 },
+}
+
 impl FileChange {
     pub fn action(&self) -> &'static str {
         match self {
@@ -1042,6 +1056,10 @@ pub enum Request {
     FileData {
         path: String,
     },
+    /// A file that comes from the Web.
+    FileReceive {
+        receive: FileReceive,
+    },
     /// What is in the trash.
     FilesTrashed,
     /// The user renames, moves, copies, throws away… The answer gives the
@@ -1407,6 +1425,7 @@ impl Request {
             Request::Files { .. } => "files",
             Request::FilePreview { .. } => "file_preview",
             Request::FileData { .. } => "file_data",
+            Request::FileReceive { .. } => "file_receive",
             Request::FilesTrashed => "files_trashed",
             Request::FilesChange { .. } => "files_change",
             Request::FilesUndo { .. } => "files_undo",
@@ -1530,6 +1549,7 @@ impl Request {
             | Request::Files { .. }
             | Request::FilePreview { .. }
             | Request::FileData { .. }
+            | Request::FileReceive { .. }
             | Request::FilesTrashed
             | Request::FilesChange { .. }
             | Request::FilesUndo { .. }

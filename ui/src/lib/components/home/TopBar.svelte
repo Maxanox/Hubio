@@ -14,6 +14,7 @@
 	import { session } from '#lib/session.svelte.js';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import Pulse from '../pulse/Pulse.svelte';
+	import DownloadsMenu from '../bar/DownloadsMenu.svelte';
 	import MachineMenu from '../bar/MachineMenu.svelte';
 	import Trail from '../bar/Trail.svelte';
 	import Counter from '../Counter.svelte';
@@ -82,6 +83,7 @@
 	<Pulse />
 
 	<div class="flex items-center justify-end gap-0.5">
+		<DownloadsMenu />
 		<!-- Le centre (Pulse) dit déjà « Search or ask Hubio » : ici, l'icône seule. -->
 		<button class="chip" onclick={() => session.openModal('chat')} title="Chat with Hubio ({shortcutKey('chat', '+')})">
 			<SparklesIcon class="size-3.5" color={ink.muted} />

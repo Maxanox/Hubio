@@ -869,6 +869,15 @@ pub async fn main_fetch(
         target.process_request_body(request);
     }
 
+    // Hubio: a file a page made itself (`blob:`, `data:`), rather than a page.
+    if matches!(current_scheme, "blob" | "data") &&
+        let Some(sink) = crate::downloads::offer(request, &response)
+    {
+        crate::downloads::pour_local(sink, &response, done_chan).await;
+        crate::downloads::nothing(&mut response);
+        *done_chan = None;
+    }
+
     // Step 22.
     target.process_response(request, &response);
     // Send Response to Devtools

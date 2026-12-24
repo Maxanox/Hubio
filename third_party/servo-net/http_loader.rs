@@ -2369,6 +2369,22 @@ async fn http_network_fetch(
         return Response::network_error(NetworkError::LoadCancelled);
     }
 
+    // Hubio: a file rather than a page. Its bytes go to the embedder as they
+    // come, and the page hears « no content »: it stays where it is.
+    if let Some(sink) = crate::downloads::offer(request, &response) {
+        if credentials_flag {
+            set_cookies_from_headers(&url, &response.headers, &context.state.cookie_jar);
+        }
+        spawn_task(crate::downloads::pour(
+            sink,
+            response_stream.into_body(),
+        ));
+        crate::downloads::nothing(&mut response);
+        *done_chan = None;
+        response_end_timer.neuter();
+        return response;
+    }
+
     #[cfg(feature = "devtools")]
     let (devtools_request, status, headers, devtools_chan) = {
         if let Some(ref sender) = context.devtools_chan &&

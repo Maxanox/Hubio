@@ -11,7 +11,7 @@ repository.workspace = true
 default = []
 # Moteur Servo (essai). Lourd à compiler : désactivé par défaut et hors CI pour
 # l'instant. Seul ce crate dépend de Servo, et seulement derrière cette option.
-servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls", "dep:euclid", "dep:glow", "dep:arboard"]
+servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls", "dep:euclid", "dep:glow", "dep:arboard", "dep:servo-net", "dep:tokio"]
 
 [dependencies]
 hubio-core.workspace = true
@@ -27,6 +27,9 @@ hubio-documents = { workspace = true, features = ["draw"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 
 servo = { version = "0.9", optional = true }
+# Its patched copy (third_party/servo-net): the files of the Web.
+servo-net = { version = "0.9", optional = true }
+tokio = { version = "1", optional = true, default-features = false, features = ["sync"] }
 winit = { version = "0.30.13", optional = true }
 url = { version = "2.5", optional = true }
 http = { version = "1.4", optional = true }
@@ -40,8 +43,6 @@ arboard = { version = "3", default-features = false, features = ["wayland-data-c
 
 # The copies of the files given to a page of the Web.
 tempfile.workspace = true
-
-[dev-dependencies]
 
 # Les lints du workspace interdisent `unsafe` sans exception possible. Les
 # appels OpenGL (glow) qui composent les apps flottantes en demandent : on

@@ -315,3 +315,51 @@ fn the_mark_stays_with_the_file_whatever_happens() {
     let mine = preview(&mut core, "~/Documents/job/mine.txt");
     assert_eq!(mine["untrusted"], Value::Null);
 }
+
+fn receive(core: &mut Core, v: Value) -> Response {
+    let request = json!({"method": "file_receive", "params": {"receive": v}});
+    core.handle(serde_json::from_value(request).unwrap())
+}
+
+#[test]
+fn a_file_from_the_web_lands_in_downloads_once_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    put(dir.path(), "Downloads/plan.txt", "mine");
+    // Left by a run that stopped halfway.
+    put(dir.path(), "Downloads/.hubio-receiving-7", "half");
+    let started = receive(
+        &mut core,
+        json!({"step": "start", "name": "../plan.txt", "from": "example.com"}),
+    );
+    let id = started.result.unwrap()["id"].as_u64().unwrap();
+    assert!(!there(dir.path(), "Downloads/.hubio-receiving-7") || id == 7);
+    for data in ["aGVs", "bG8="] {
+        assert!(receive(&mut core, json!({"step": "data", "id": id, "data": data})).ok);
+    }
+    assert!(!there(dir.path(), "Downloads/plan (1).txt"));
+    let end = receive(&mut core, json!({"step": "end", "id": id}));
+    assert_eq!(end.result.unwrap()["path"], "~/Downloads/plan (1).txt");
+    let home = dir.path().join("home/Downloads");
+    assert_eq!(std::fs::read(home.join("plan (1).txt")).unwrap(), b"hello");
+    assert_eq!(std::fs::read(home.join("plan.txt")).unwrap(), b"mine");
+    // Done: nothing more can be added to it.
+    assert!(!receive(&mut core, json!({"step": "data", "id": id, "data": "eA=="})).ok);
+}
+
+#[test]
+fn a_download_stopped_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let start = json!({"step": "start", "name": "big.zip", "from": "example.com"});
+    let started = receive(&mut core, start.clone());
+    let id = started.result.unwrap()["id"].as_u64().unwrap();
+    assert!(receive(&mut core, json!({"step": "cancel", "id": id})).ok);
+    let left = std::fs::read_dir(dir.path().join("home/Downloads")).unwrap();
+    assert_eq!(left.count(), 0);
+    // A page can't start hundreds of them.
+    let started = (0..50)
+        .filter(|_| receive(&mut core, start.clone()).ok)
+        .count();
+    assert!(started < 20, "{started}");
+}

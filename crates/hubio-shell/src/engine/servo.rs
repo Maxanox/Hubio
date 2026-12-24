@@ -402,6 +402,7 @@ impl State {
         } else {
             &self.user_content
         };
+        let view = delegate.view;
         let clipboard = Clipboard {
             views: self.views.clone(),
         };
@@ -413,6 +414,10 @@ impl State {
             .delegate(Rc::new(delegate))
             .build();
         webview.notify_theme_change(theme());
+        if let (Some(id), Some(views)) = (view, &self.views) {
+            views.downloads.page(format!("{:?}", webview.id()), id);
+            views.downloads.touch(id);
+        }
         View {
             webview,
             context,
@@ -588,6 +593,7 @@ impl State {
                 ViewCommand::Close(id) => {
                     // La WebView est détruite avec sa vue ; Servo ferme son
                     // processus de contenu.
+                    views.downloads.closed(id);
                     for ask in self.asks.closed(id) {
                         views.command(ViewCommand::PageAskGone(ask));
                     }
@@ -632,6 +638,7 @@ impl State {
                     self.apps.borrow_mut().push((id, created));
                 }
                 ViewCommand::LoadVisit { id, url } => {
+                    views.downloads.touch(id);
                     let apps = self.apps.borrow();
                     let view = apps.iter().find(|(i, _)| *i == id).map(|(_, v)| v);
                     if let (Some(view), Ok(url)) = (view, Url::parse(&url)) {
@@ -1877,6 +1884,42 @@ const APP_ERROR_SCRIPT: &str = r#"(() => {
 })();"#;
 const APP_ERROR: &str = "hubio-app-error ";
 
+/// In every page: `<a download>` and its name, which the engine tells its
+/// embedder nothing of. The next navigation is that file ([`NAMED_FILE`]).
+const DOWNLOAD_SCRIPT: &str = r#"(() => {
+  const say = console.info.bind(console);
+  let last = '';
+  const mark = (a) => {
+    if (!a.hasAttribute('download') || !a.href) return false;
+    const local = /^(blob|data):/.test(a.href);
+    // From elsewhere, that site decides (as in every browser).
+    if (!local && a.origin !== location.origin) return false;
+    last = a.href;
+    say('hubio-download ' + a.getAttribute('download'));
+    return true;
+  };
+  addEventListener('click', (e) => {
+    const a = e.target instanceof Element && e.target.closest('a[download]');
+    if (a && !e.defaultPrevented) mark(a);
+  });
+  // A link made by a script, clicked without ever being in the page: the
+  // engine doesn't follow those.
+  const { click, dispatchEvent } = HTMLAnchorElement.prototype;
+  const go = (a) => mark(a) && location.assign(a.href);
+  HTMLAnchorElement.prototype.click = function () {
+    return this.isConnected || !go(this) ? click.call(this) : undefined;
+  };
+  HTMLAnchorElement.prototype.dispatchEvent = function (e) {
+    const done = dispatchEvent.call(this, e);
+    if (done && e.type === 'click' && !this.isConnected) go(this);
+    return done;
+  };
+  // Often given back at once: the file is still being read.
+  const revoke = URL.revokeObjectURL.bind(URL);
+  URL.revokeObjectURL = (u) => (String(u) === last ? setTimeout(revoke, 20000, u) : revoke(u));
+})();"#;
+const NAMED_FILE: &str = "hubio-download ";
+
 impl ViewDelegate {
     /// Si cette vue est la visite, note ce que sa page est devenue.
     fn update_visit(&self, f: impl FnOnce(&mut Visit)) {
@@ -1900,6 +1943,42 @@ macro_rules! track {
         $delegate.update_visit(|$p| $body);
         $delegate.update_page(|$p| $body);
     }};
+}
+
+/// The files the pages give go to the user's Downloads folder
+/// (crate::downloads).
+fn take_files(bridge: Arc<Bridge>, views: Arc<Views>) {
+    use net::downloads::{Offer, Piece, set_taker};
+    set_taker(move |offer: Offer| {
+        let view = views.downloads.view_of(&format!("{:?}", offer.webview?))?;
+        let named = views.downloads.take_name(view);
+        let headers = crate::downloads::Headers {
+            url: &offer.url,
+            content_type: offer.content_type.as_deref(),
+            disposition: offer.disposition.as_deref(),
+        };
+        let mut wanted = crate::downloads::wanted(&headers, named.as_deref())?;
+        if Bridge::is_hubio_url(offer.url.trim_start_matches("blob:")) {
+            wanted.from = views.name_of(view).unwrap_or_default();
+        }
+        let id = views.downloads.start(&wanted, offer.length);
+        // The engine waits when the core is slower than the network.
+        let (sink, mut pieces) = tokio::sync::mpsc::channel(64);
+        if !views.downloads.may_give(view) {
+            let why = "a page nobody touched can't give a file".to_owned();
+            views.downloads.finish(id, Err(why));
+            return Some(sink);
+        }
+        bridge.receive(Arc::clone(&views), id, wanted, move || {
+            match pieces.blocking_recv() {
+                Some(Piece::Bytes(bytes)) => Ok(Some(bytes.to_vec())),
+                Some(Piece::Done) => Ok(None),
+                Some(Piece::Failed(why)) => Err(why),
+                None => Err("cut short".into()),
+            }
+        });
+        Some(sink)
+    });
 }
 
 /// A window a page asked for: only there to learn its address.
@@ -1942,6 +2021,11 @@ impl WebViewDelegate for ViewDelegate {
             self.bridge.is_web(),
         ) {
             views.note_error(id, text);
+        }
+        if let (Some(name), Some(id), Some(views)) =
+            (message.strip_prefix(NAMED_FILE), self.view, &self.views)
+        {
+            views.downloads.name_next(id, name);
         }
     }
 
@@ -2070,7 +2154,11 @@ impl WebViewDelegate for ViewDelegate {
     /// dans ses domaines accordés.
     fn request_navigation(&self, _: WebView, request: NavigationRequest) {
         let url = request.url.as_str();
+        let file = (url.starts_with("blob:") || url.starts_with("data:"))
+            && matches!((self.view, &self.views), (Some(id), Some(v)) if v.downloads.is_named(id));
         let allowed = match self.bridge.window_identity() {
+            // Never shown: taken as a file (`take_files`).
+            _ if file => true,
             // Une app Web : toute page https (un cadre intégré peut venir
             // d'ailleurs) ; le cadre principal est borné à ses domaines au
             // chargement (load_web_resource), redirections comprises.
@@ -2366,6 +2454,9 @@ impl ApplicationHandler<WakerEvent> for App {
                 }
             });
         }
+        if let Some(views) = &views {
+            take_files(Arc::clone(&bridge), Arc::clone(views));
+        }
         let size = window.inner_size();
         let scale = choose_scale(&window);
         if let Some(views) = &views {
@@ -2378,6 +2469,7 @@ impl ApplicationHandler<WakerEvent> for App {
             None,
         )));
         user_content.add_script(Rc::new(UserScript::new(APP_ERROR_SCRIPT.to_owned(), None)));
+        user_content.add_script(Rc::new(UserScript::new(DOWNLOAD_SCRIPT.to_owned(), None)));
         if let Ok(url) = Url::parse("hubio://theme/controls.css") {
             user_content.add_stylesheet(Rc::new(servo::user_contents::UserStyleSheet::new(
                 CONTROLS_STYLE.to_owned(),
@@ -2387,6 +2479,7 @@ impl ApplicationHandler<WakerEvent> for App {
         let web_content = Rc::new(UserContentManager::new(&servo));
         web_content.add_script(Rc::new(UserScript::new(WEB_COMPAT_SCRIPT.to_owned(), None)));
         web_content.add_script(Rc::new(UserScript::new(WEB_ERROR_SCRIPT.to_owned(), None)));
+        web_content.add_script(Rc::new(UserScript::new(DOWNLOAD_SCRIPT.to_owned(), None)));
         if std::env::var_os("HUBIO_CONSOLE").is_some() {
             for manager in [&user_content, &web_content] {
                 manager.add_script(Rc::new(UserScript::new(

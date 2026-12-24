@@ -1,7 +1,7 @@
 # servo-net 0.9.0, patché pour Hubio
 
-Copie de la crate publiée `servo-net` 0.9.0 (crates.io), avec un seul
-changement, branché par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
+Copie de la crate publiée `servo-net` 0.9.0 (crates.io), avec deux
+changements, branchée par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
 
 - `request_interceptor.rs` : la requête montrée à l'embarqueur
   (`WebResourceRequest.url`) porte l'adresse **courante** (`current_url()`),
@@ -9,6 +9,13 @@ changement, branché par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
   Servo redemande l'accord du shell avec l'adresse d'origine, déjà acceptée,
   puis charge la cible quel que soit son hôte : une app Web
   (docs/apps-web.md) pourrait sortir de ses domaines par un simple 302.
+
+- `downloads.rs` (nouveau), appelé dans `http_loader.rs`
+  (`http_network_fetch`) et `fetch/methods.rs` (`main_fetch`, adresses `blob:`
+  et `data:`) : l'embarqueur peut prendre la réponse d'une navigation comme un
+  fichier, d'après ses en-têtes. Ses octets lui sont donnés au fur et à mesure
+  et la navigation finit comme une réponse sans contenu (204). Servo affiche
+  sinon tout ce qu'il reçoit, une archive comprise.
 
 Les tests de la crate (`tests/`) ont été retirés de la copie. À proposer en
 amont à Servo ; à retirer quand une version publiée corrige ce point.

@@ -396,6 +396,8 @@ type Waker = Box<dyn Fn() + Send + Sync>;
 pub struct Views {
     /// What was copied lately (Super+V).
     pub clips: crate::clips::Clips,
+    /// The files the pages of the Web gave.
+    pub downloads: crate::downloads::Downloads,
     state: Mutex<ViewsState>,
     /// Réveille le moteur quand quelque chose change.
     waker: Mutex<Option<Waker>>,
@@ -696,6 +698,7 @@ impl Views {
 
     /// L'utilisateur vient de cliquer dans l'app `id`.
     pub fn note_app_click(&self, id: u64) {
+        self.downloads.touch(id);
         let mut s = self.state.lock().expect("verrou des vues");
         s.app_click = Some((id, std::time::Instant::now()));
     }
