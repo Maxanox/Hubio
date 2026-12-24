@@ -23,6 +23,7 @@ l'utilisateur, et ses dates. 500 souvenirs au plus.
 | `user` | écrit ou réécrit par l'utilisateur dans Settings › Memory |
 | `chat` | retenu par Hubio pendant une demande de l'utilisateur |
 | `wake` | retenu par Hubio réveillé par un thread |
+| `outside` | écrit ou corrigé par un agent connecté (Settings › Connected agents) |
 
 La durée de conservation de l'historique (Settings › Privacy) ne s'y
 applique pas : un souvenir reste jusqu'à ce qu'on l'oublie. Elle s'applique
@@ -39,7 +40,7 @@ mémoire vive pour se perdre au redémarrage ; des réglages illisibles
 
 ## Qui écrit
 
-Seul Hubio (`org.hubio.assistant`), avec quatre outils :
+Hubio (`org.hubio.assistant`), avec quatre outils :
 
 | Outil | Droit | Effet |
 |---|---|---|
@@ -48,7 +49,12 @@ Seul Hubio (`org.hubio.assistant`), avec quatre outils :
 | `memory_forget` | `memory:*:delete` | met un souvenir de côté (défaisable) |
 | `memory_read` | `memory:*:read` | relit la mémoire, avec les identifiants `m<n>` |
 
-Aucun autre agent : un thread dit à Hubio ce qui mérite d'être retenu, et
+Un agent connecté (Settings › Connected agents) reçoit ces outils si
+l'utilisateur a ouvert la mémoire pour lui. Ce qu'il écrit ou corrige a
+l'origine `outside` : Hubio ne le rappelle pas et n'en lit pas le texte tant
+que l'utilisateur ne l'a pas confirmé.
+
+Les autres agents de Hubio ne les ont pas : un thread dit à Hubio ce qui mérite d'être retenu, et
 les consignes de Hubio lui font demander l'utilisateur avant de retenir ce
 qu'il n'a lu que dans un fichier ou un thread.
 

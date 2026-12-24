@@ -877,7 +877,20 @@ avant le prototype ».
     pourrait cacher une carte d'accord). Les consignes sont écrites par
     l'utilisateur seul et données aux agents qui dessinent. Voir
     [appearance.md](appearance.md).
-74. **Ce qu'on sait de l'utilisateur a aussi des champs typés.** Maxence
+74. **Deux jeux d'icônes, Lucide et Phosphor.** Demande de Maxence
+    (24 décembre 2026) : prendre dans tout l'OS, widgets compris, celle qui
+    convient le mieux. Lucide pour les commandes, Phosphor en deux tons pour
+    les identités (apps, hubs, sujets). Les deux jeux entiers sont dans une
+    crate commune au cœur et au shell : un agent cherche une icône par son
+    sujet au lieu de choisir parmi soixante. Voir [icons.md](icons.md).
+75. **Le Home et la mémoire s'ouvrent à un agent connecté, sur demande.**
+    Maxence (2026-12-24) : oui, mais réglable et éteint par défaut. Deux
+    réglages par connexion (Off, See, Change), séparés de l'accès. Ce qui en
+    sort est privé. Un souvenir écrit du dehors ne sert à Hubio qu'une fois
+    confirmé par l'utilisateur, et ses agents ne lisent pas un brief écrit du
+    dehors : le cœur ignore ce que cet agent a lu ailleurs. Complète les
+    décisions 43, 44 et 69. Voir [connected-agents.md](connected-agents.md).
+76. **Ce qu'on sait de l'utilisateur a aussi des champs typés.** Maxence
     (2026-12-24) : prénom, téléphone, adresse… dans une structure faite
     d'avance, vide au départ, que Hubio ou lui remplit, et dont l'OS et les
     apps permises se servent. C'est de la mémoire (même base, mêmes

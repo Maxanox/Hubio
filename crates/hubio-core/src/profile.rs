@@ -372,9 +372,25 @@ impl Core {
         args: &Value,
     ) -> Result<Vec<Capability>, ToolError> {
         let a = SetArgs::parse(args)?;
-        let (labels, _) = self.memory_writer(caller, task, true)?;
+        let (labels, _) = self.profile_writer(caller, task, true)?;
         self.profile_writable(a.field, labels)?;
         Ok(vec![tools::capability("write")])
+    }
+
+    /// Like the memory, but for Hubio alone: an agent the user connected may
+    /// get the memory, never the profile.
+    fn profile_writer(
+        &self,
+        caller: &ComponentId,
+        task: TaskId,
+        writes: bool,
+    ) -> Result<(Labels, &'static str), ToolError> {
+        if caller.as_str() != crate::components::NATIVE_AGENT {
+            return Err(ToolError::Invalid(
+                "only Hubio uses the user's profile".into(),
+            ));
+        }
+        self.memory_writer(caller, task, writes)
     }
 
     pub(crate) fn run_profile_tool(
@@ -384,7 +400,7 @@ impl Core {
         name: &str,
         args: &Value,
     ) -> Result<ToolRun, ToolError> {
-        let (labels, origin) = self.memory_writer(caller, task, name == tools::SET_TOOL)?;
+        let (labels, origin) = self.profile_writer(caller, task, name == tools::SET_TOOL)?;
         let access = self.memory.profile_access().map_err(failed)?;
         let done = |output: Value, labels: Labels, undo: Option<UndoEntry>| ToolRun {
             output: output.to_string(),

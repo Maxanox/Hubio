@@ -108,7 +108,8 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub: Option<String>,
     /// D'où il vient : `user` (écrit dans Settings), `chat` (Hubio, pendant
-    /// une demande de l'utilisateur), `wake` (Hubio, réveillé par un thread).
+    /// une demande de l'utilisateur), `wake` (Hubio, réveillé par un thread),
+    /// `outside` (un agent connecté, Settings › Connected agents).
     pub origin: String,
     /// La tâche et l'appel qui l'ont écrit (rien s'il vient de Settings).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -398,6 +399,19 @@ impl Memory {
     }
 }
 
+/// Where a memory saved by an agent outside Hubio comes from.
+const OUTSIDE: &str = "outside";
+const OUTSIDE_UNTRUSTED: &str = "Saved, but this work has read untrusted content: Hubio won't use it unless the user rewrites it in Settings › Memory. Tell them.";
+
+impl Entry {
+    /// Written by an agent outside Hubio, and not confirmed by the user yet.
+    /// Nobody here knows what that agent had read: until then, Hubio neither
+    /// recalls it nor reads its text.
+    fn unreviewed(&self) -> bool {
+        self.origin == OUTSIDE && !self.confirmed
+    }
+}
+
 /// Une heure d'écriture strictement plus grande que la précédente de cette
 /// ligne : l'annulation reconnaît « rien n'a changé depuis » à l'heure.
 fn after(e: Option<&Entry>) -> u64 {
@@ -573,11 +587,49 @@ impl Core {
             );
         }
         let at = after(Some(&e));
-        e.confirmed = true;
+        // Restoring what an agent outside Hubio wrote is not yet agreeing
+        // with it: the user confirms it once it is back in the list.
+        let only_restored = e.forgotten && e.unreviewed();
+        e.confirmed = !only_restored;
         e.forgotten = false;
         self.memory.put(&e, at)?;
-        self.audit("user", json!({"type": "memory_confirmed", "memory": id}))?;
+        let kind = if only_restored {
+            "memory_restored"
+        } else {
+            "memory_confirmed"
+        };
+        self.audit("user", json!({"type": kind, "memory": id}))?;
         self.list_memories()
+    }
+
+    /// The hub a memory is about.
+    #[cfg(test)]
+    pub(crate) fn memory_hub(&self, id: &str) -> Option<String> {
+        self.memory.get(parse_ref(id).ok()?).ok()??.hub
+    }
+
+    /// Is this memory about a hub kept on this machine: named by it, or
+    /// written in its conversation? When that conversation is gone (history
+    /// retention), nobody can tell: it counts as kept.
+    fn memory_is_kept(&self, kept: &[crate::connections::KeptHub], e: &Entry) -> bool {
+        let is = |h: &str| kept.iter().any(|k| k.is(h));
+        if kept.is_empty() {
+            return false;
+        }
+        if e.hub.as_deref().is_some_and(is) {
+            return true;
+        }
+        e.task.is_some_and(|t| {
+            self.tasks
+                .get(&t)
+                .is_none_or(|t| t.hub.as_ref().is_some_and(|h| is(h.as_str())))
+        })
+    }
+
+    fn written_by(&self, e: &Entry, agent: &ComponentId) -> bool {
+        e.task
+            .and_then(|t| self.tasks.get(&t))
+            .is_some_and(|t| t.agent.as_ref() == Some(agent))
     }
 
     /// « Forget » : la ligne est effacée pour de bon (pas d'annulation).
@@ -639,7 +691,12 @@ impl Core {
     /// Ce souvenir est-il rappelé d'office avec le réglage actuel ?
     fn recalled(&self, e: &Entry) -> bool {
         let s = self.memory.settings;
-        if !s.enabled || self.memory.unavailable.is_some() || e.forgotten || e.labels.untrusted {
+        if !s.enabled
+            || self.memory.unavailable.is_some()
+            || e.forgotten
+            || e.labels.untrusted
+            || e.unreviewed()
+        {
             return false;
         }
         match s.recall {
@@ -686,7 +743,9 @@ impl Core {
         if let Some(e) = &self.memory.unavailable {
             return Err(ToolError::Failed(format!("memory unavailable: {e}")));
         }
-        if caller.as_str() != crate::components::NATIVE_AGENT {
+        // Or an agent the user connected, once its memory setting is on: it
+        // only has these tools then.
+        if caller.as_str() != crate::components::NATIVE_AGENT && !self.is_connected(caller) {
             return Err(ToolError::Invalid(
                 "only Hubio keeps a memory: tell Hubio what is worth remembering".into(),
             ));
@@ -731,7 +790,9 @@ impl Core {
         {
             labels.untrusted = true;
         }
-        let origin = if t.wake.is_some() || t.parent.is_some() || t.message.is_some() {
+        let origin = if self.is_connected(caller) {
+            OUTSIDE
+        } else if t.wake.is_some() || t.parent.is_some() || t.message.is_some() {
             "wake"
         } else {
             "chat"
@@ -748,6 +809,12 @@ impl Core {
         args: &Value,
     ) -> Result<ToolRun, ToolError> {
         let (labels, origin) = self.memory_writer(caller, task, name != tools::READ_TOOL)?;
+        let outside = self.is_connected(caller);
+        let kept = if outside {
+            self.kept_hubs()
+        } else {
+            Vec::new()
+        };
         let done = |output: Value, labels: Labels, undo: Option<UndoEntry>| ToolRun {
             output: output.to_string(),
             labels,
@@ -765,13 +832,23 @@ impl Core {
                 // pourrait lire sans changer d'étiquette : sinon « Already
                 // remembered » dirait si un souvenir privé existe.
                 let known = self.memory.list().map_err(failed)?.into_iter().find(|e| {
-                    (!e.labels.private || labels.private)
+                    // To an agent outside, only what it wrote itself: more
+                    // would tell what Hubio remembers.
+                    (if outside {
+                        self.written_by(e, caller) && !self.memory_is_kept(&kept, e)
+                    } else {
+                        !e.unreviewed()
+                    }) && (!e.labels.private || labels.private)
                         && (!e.labels.untrusted || labels.untrusted)
                         && e.text.eq_ignore_ascii_case(text)
                 });
                 if let Some(e) = known {
                     return Ok(done(
-                        json!({"ok": true, "id": e.reference(), "note": "Already remembered."}),
+                        json!({"ok": true, "id": e.reference(), "note": if e.unreviewed() {
+                            "Already saved. It waits for the user in Settings › Memory."
+                        } else {
+                            "Already remembered."
+                        }}),
                         Labels::default(),
                         None,
                     ));
@@ -806,7 +883,11 @@ impl Core {
                     .ok()
                     .flatten()
                     .is_some_and(|e| self.recalled(&e));
-                let note = if recalled {
+                let note = if outside && labels.untrusted {
+                    OUTSIDE_UNTRUSTED
+                } else if outside {
+                    "Saved. Hubio uses it once the user confirms it in Settings › Memory: tell them."
+                } else if recalled {
                     "Remembered. The user sees it in Settings › Memory and can undo it."
                 } else {
                     "Remembered, but not recalled automatically (it came from private or untrusted content, or the user's recall setting leaves it out): read it with memory_read when needed. The user sees it in Settings › Memory and can undo it."
@@ -824,7 +905,7 @@ impl Core {
                     .memory
                     .get(n)
                     .map_err(failed)?
-                    .filter(|e| !e.forgotten)
+                    .filter(|e| !e.forgotten && !self.memory_is_kept(&kept, e))
                     .ok_or_else(|| ToolError::Invalid(format!("no memory {}", a.id)))?;
                 // Lire l'ancien texte est déjà fait (memory_read) ; ce que la
                 // tâche sait passe au nouveau, sans rien retirer. Le souvenir
@@ -851,7 +932,13 @@ impl Core {
                     json!({"type": "memory_updated", "memory": a.id, "task": task}),
                 );
                 Ok(done(
-                    json!({"ok": true, "id": a.id, "note": "Corrected. The user can undo it."}),
+                    json!({"ok": true, "id": a.id, "note": if outside && e.labels.untrusted {
+                        OUTSIDE_UNTRUSTED
+                    } else if outside {
+                        "Corrected. Hubio uses it again once the user confirms it in Settings › Memory: tell them."
+                    } else {
+                        "Corrected. The user can undo it."
+                    }}),
                     Labels::default(),
                     Some(UndoEntry::MemoryRestore {
                         id: n,
@@ -867,7 +954,7 @@ impl Core {
                     .memory
                     .get(n)
                     .map_err(failed)?
-                    .filter(|e| !e.forgotten)
+                    .filter(|e| !e.forgotten && !self.memory_is_kept(&kept, e))
                     .ok_or_else(|| ToolError::Invalid(format!("no memory {}", a.id)))?;
                 let at = after(Some(&e));
                 e.forgotten = true;
@@ -888,6 +975,9 @@ impl Core {
                 let mut labels = Labels::default();
                 let mut out = Vec::new();
                 for e in self.memory.list().map_err(failed)? {
+                    if self.memory_is_kept(&kept, &e) {
+                        continue;
+                    }
                     let text = e.text.to_lowercase();
                     if !wanted.iter().all(|w| text.contains(w.as_str())) {
                         continue;
@@ -902,7 +992,15 @@ impl Core {
                                         "note": "written after reading untrusted content: not shown"}));
                         continue;
                     }
+                    // To its own author, it is nothing new.
+                    if e.unreviewed() && !self.written_by(&e, caller) {
+                        out.push(json!({"id": e.reference(), "untrusted": true,
+                                        "note": "written by an agent outside Hubio, not confirmed by the user yet: not shown"}));
+                        continue;
+                    }
                     labels = labels.union(e.labels);
+                    // Facts about the user, about to leave the machine.
+                    labels.private |= outside;
                     out.push(
                         json!({"id": e.reference(), "kind": e.kind, "text": e.text, "hub": e.hub,
                                     "confirmed_by_user": e.confirmed}),

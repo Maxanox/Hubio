@@ -51,6 +51,8 @@ fn machine() -> Machine {
     m.token = m.core(&Request::CreateConnection {
         name: "Claude".into(),
         access: ConnectionAccess::Full,
+        home: Default::default(),
+        memory: Default::default(),
     })["token"]
         .as_str()
         .unwrap()

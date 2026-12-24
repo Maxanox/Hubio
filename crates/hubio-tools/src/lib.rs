@@ -437,6 +437,7 @@ impl Registry {
         registry.add(Arc::new(pages::WebPagesGet));
         registry.add(Arc::new(pages::WebPagesArrange));
         registry.add(Arc::new(widget::WidgetCheck));
+        registry.add(Arc::new(widget::IconSearch));
         registry.add(Arc::new(widget::WidgetSave));
         registry.add(Arc::new(widget::WidgetDelete));
         registry.add(Arc::new(memory::MemorySave));

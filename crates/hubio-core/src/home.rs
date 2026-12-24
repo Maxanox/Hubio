@@ -198,6 +198,8 @@ pub enum ArrangedBy {
     Default,
     User,
     Hubio,
+    /// An agent outside Hubio (Settings › Connected agents).
+    Agent,
 }
 
 impl ArrangedBy {
@@ -206,6 +208,7 @@ impl ArrangedBy {
             Self::Default => "default",
             Self::User => "user",
             Self::Hubio => "hubio",
+            Self::Agent => "agent",
         }
     }
 }
@@ -266,6 +269,10 @@ pub struct Brief {
     pub moment: String,
     pub task: TaskId,
     pub op: String,
+    /// The agent outside Hubio that wrote it (Settings › Connected agents):
+    /// its name. Hubio's own agents don't get such a text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     /// Écrit à la demande de l'utilisateur : montré même si le réglage
     /// « Write the brief » est coupé.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -289,6 +296,9 @@ pub struct HomeChange {
     /// À la demande de l'utilisateur (pas de « Don't do this again »).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asked: bool,
+    /// The agent outside Hubio that did it: its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     pub task: TaskId,
     pub op: String,
     pub at_ms: u64,
@@ -944,10 +954,20 @@ impl Core {
             {
                 Ok(Mode::Asked)
             }
+            // The user turned it on for this agent (Settings › Connected
+            // agents), and asked it something in its own app.
+            _ if self.is_connected(caller) => Ok(Mode::Asked),
             _ => Err(ToolError::Invalid(
                 "only Hubio changes the Home: when the user asks it, or on its own passes".into(),
             )),
         }
+    }
+
+    /// The name of a caller outside Hubio, to say who did it.
+    fn outside_name(&self, caller: &ComponentId) -> Option<String> {
+        self.is_connected(caller)
+            .then(|| self.components.get(caller).map(|m| m.name.clone()))
+            .flatten()
     }
 
     // ---- Les outils des agents ----
@@ -988,13 +1008,35 @@ impl Core {
                 v
             })
             .collect();
-        let may = if scheduled {
+        let may = if self.is_connected(caller) {
+            let write = self.components.get(caller).is_some_and(|m| {
+                self.visible_tools(m)
+                    .iter()
+                    .any(|t| t == hubio_tools::home::ARRANGE_TOOL)
+            });
+            json!({"move_and_resize": write, "add_and_hide": write, "write_brief": write,
+                   "note": "only what the user asks for; pinned blocks never move"})
+        } else if scheduled {
             json!({"move_and_resize": s.move_blocks, "add_and_hide": s.add_hide, "write_brief": s.brief})
         } else {
             json!({"move_and_resize": true, "add_and_hide": true, "write_brief": true,
                    "note": "the user asked you: do what they asked; pinned blocks still never move"})
         };
+        let outside = self.is_connected(caller);
+        let kept = if outside {
+            self.kept_hubs()
+        } else {
+            Vec::new()
+        };
         let brief = self.home.brief.as_ref().map(|b| {
+            if b.by.is_some() && !outside {
+                return json!({"written": ago(now, b.updated_ms),
+                       "note": "written by an agent outside Hubio: not shown"});
+            }
+            if !kept.is_empty() {
+                return json!({"written": ago(now, b.updated_ms),
+                       "note": "not shown: it may tell about a hub kept on this machine"});
+            }
             json!({"headline": b.headline, "subline": b.subline, "points": b.points,
                    "written": ago(now, b.updated_ms)})
         });
@@ -1006,11 +1048,15 @@ impl Core {
             "you_may": may,
             "arranged_by": self.home.arranged_by.name(),
             "brief": brief,
-            "facts": self.home_facts(now),
+            "facts": self.home_facts(now, &kept),
         });
         Ok(ToolRun {
             output: output.to_string(),
-            labels: crate::protocol::Labels::default(),
+            // What the user is up to: private once it leaves the machine.
+            labels: crate::protocol::Labels {
+                private: outside,
+                untrusted: false,
+            },
             undo: None,
         })
     }
@@ -1018,8 +1064,9 @@ impl Core {
     /// Les faits d'un brief : threads (avec leur avancement), ce qui attend
     /// l'utilisateur, hubs. Rien de ce que les agents ont lu ou écrit :
     /// seulement ce que l'utilisateur et Hubio ont dit (les sujets des
-    /// threads) et l'état que tient le cœur.
-    fn home_facts(&self, now: u64) -> Value {
+    /// threads) et l'état que tient le cœur. `kept`: hubs to leave out.
+    fn home_facts(&self, now: u64, kept: &[crate::connections::KeptHub]) -> Value {
+        let left_out = |id: &str| kept.iter().any(|k| k.is(id));
         let native: ComponentId = crate::components::NATIVE_AGENT
             .parse()
             .expect("identifiant valide");
@@ -1032,6 +1079,7 @@ impl Core {
                     .and_then(|p| self.tasks.get(&p))
                     .is_some_and(|p| p.agent.as_ref() == Some(&native))
             })
+            .filter(|t| !t.hub.as_ref().is_some_and(|h| left_out(h.as_str())))
             .collect();
         roots.sort_by_key(|t| std::cmp::Reverse(t.id));
         let threads: Vec<Value> = roots
@@ -1085,8 +1133,12 @@ impl Core {
             .values()
             .filter(|(_, s)| matches!(s, crate::protocol::RequestState::Pending { .. }))
             .count();
-        let mut hubs: Vec<&crate::hubs::Hub> =
-            self.hubs.hubs.values().filter(|h| !h.archived).collect();
+        let mut hubs: Vec<&crate::hubs::Hub> = self
+            .hubs
+            .hubs
+            .values()
+            .filter(|h| !h.archived && !left_out(h.id.as_str()))
+            .collect();
         hubs.sort_by_key(|h| std::cmp::Reverse(h.updated_ms));
         let hubs: Vec<Value> = hubs
             .into_iter()
@@ -1142,7 +1194,11 @@ impl Core {
         };
         let pinned_untouched = before.iter().filter(|b| b.pinned).count();
         self.home.blocks = Some(after);
-        self.home.arranged_by = ArrangedBy::Hubio;
+        self.home.arranged_by = if self.is_connected(caller) {
+            ArrangedBy::Agent
+        } else {
+            ArrangedBy::Hubio
+        };
         self.home.updated_ms = at;
         self.home.change = Some(HomeChange {
             summary: a.summary.trim().to_owned(),
@@ -1151,6 +1207,7 @@ impl Core {
             touched,
             pinned_untouched,
             asked: !scheduled,
+            by: self.outside_name(caller),
             task,
             op: op.to_owned(),
             at_ms: at,
@@ -1168,7 +1225,11 @@ impl Core {
         }
         Ok(ToolRun {
             output: json!({"ok": true, "changed": details,
-                           "note": "The user sees your summary on the Home with Undo, Keep and Don't do this again."})
+            "note": if scheduled {
+                "The user sees your summary on the Home with Undo, Keep and Don't do this again."
+            } else {
+                "The user sees your summary on the Home with Undo and Keep."
+            }})
             .to_string(),
             labels: crate::protocol::Labels::default(),
             undo: Some(undo),
@@ -1193,7 +1254,7 @@ impl Core {
         }
         for p in &a.points {
             if let Some(t) = p.thread {
-                let known = self.tasks.get(&t).is_some_and(|x| x.parent.is_some());
+                let known = self.tasks.get(&t).is_some_and(|x| self.is_thread(x));
                 if !known {
                     return Err(ToolError::Invalid(format!(
                         "{t} is not a thread: use the thread numbers home_get gives"
@@ -1220,6 +1281,7 @@ impl Core {
             moment: LocalTime::at(now).moment().to_owned(),
             task,
             op: op.to_owned(),
+            by: self.outside_name(caller),
             asked: !scheduled,
         });
         self.save_home()

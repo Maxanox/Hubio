@@ -89,7 +89,7 @@ liste des fautes (`view.children[2].size: one of 11, 13, …`).
 | `grid` | `columns` (1 à 12), `gap`, `children` |
 | `spacer` | prend la place libre (`grow`, 1 par défaut) |
 | `text` | `text`, `size` (11, 13, 15, 17, 20, 24, 28, 34, 40, 48, 56, 64, 80, 96), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `font` (`sans`, `mono`, `rounded`, `serif`, `condensed`), `lines` (1 à 8), `align`, `tabular`, `strike` |
-| `icon` | `name` (une des icônes permises, voir `ICONS` dans `widget.rs`), `size`, `color`, `fill` (la silhouette pleine) |
+| `icon` | `name` (toute icône de Lucide, `flame`, ou de Phosphor, `ph:guitar`, voir [icons.md](icons.md)), `weight` (Phosphor : `regular`, `bold`, `fill`, `duotone`), `size`, `color`, `fill` (l'intérieur, ou la couche pâle d'un `duotone`) |
 | `art` | `name` (une des 36 illustrations de `ART` : `sun`, `moon`, `mug`, `plane`, `coins`…), `size` (24 à 360), `value` (0 à 1) pour celles qui montrent un niveau : `battery`, `coins`, `glass`, `moon`, `mug`, `plant`, `route`, `target` |
 | `shape` | `shape` (`rect`, `circle`, `capsule`), `fill`, `stroke`, `stroke_width` |
 | `path` | `d` : des pas dans un cadre de 0 à 1 (`["M", x, y]`, `["L", x, y]`, `["Q", cx, cy, x, y]`, `["C", …]`, `["Z"]`, 200 au plus), `fill`, `stroke`, `stroke_width`, `cap`, `dash` |

@@ -54,7 +54,7 @@ trou (`grid-auto-flow: dense`).
 
 Le cœur garde l'arrangement dans `<state>/home.json` :
 
-- `get_home_layout` → `{blocks?, arranged_by: "default" | "user" | "hubio", updated_ms}` ;
+- `get_home_layout` → `{blocks?, arranged_by: "default" | "user" | "hubio" | "agent", updated_ms}` ;
 - `set_home_layout {blocks?}` : chaque bloc `{kind, size: "S"|"M"|"L", pinned?}`
   (24 au plus, un genre une fois) ; sans `blocks`, retour au défaut.
 
@@ -116,6 +116,10 @@ La politique autorise `home:…` par défaut : le réglage est l'accord. Une
 tâche qui a lu du contenu non fiable demande (étiquettes, règle 2).
 `home_get` ne donne pas ce que l'utilisateur a ouvert (`recent_uses` reste
 réservé à l'utilisateur) : les habitudes viendront avec la mémoire.
+
+Un agent connecté (Settings › Connected agents) reçoit ces outils si
+l'utilisateur lui a ouvert le Home : il agit comme sur demande, sort marqué
+« By <nom> », et les agents de Hubio ne lisent pas le brief qu'il écrit.
 
 Le cœur refuse :
 

@@ -1721,6 +1721,7 @@ impl Core {
             hubio_tools::appearance::SET_TOOL => {
                 self.appearance_set_tool(&caller, ticket.task, &ticket.arguments)
             }
+            hubio_tools::widget::ICONS_TOOL => self.icon_search_tool(&ticket.arguments),
             hubio_tools::widget::CHECK_TOOL => self.widget_check_tool(&ticket.arguments),
             hubio_tools::widget::SAVE_TOOL => self.widget_save_tool(&caller, &ticket.arguments),
             hubio_tools::widget::DELETE_TOOL => self.widget_delete_tool(&caller, &ticket.arguments),

@@ -11,7 +11,7 @@
 // (`setLucideProps`), en couleurs rgb() lues dans le thème. Ailleurs que sous
 // Servo, rien n'est fait et les icônes gardent `currentColor`.
 
-import { tick } from 'svelte';
+import { setContext, tick } from 'svelte';
 import { setLucideProps } from '@lucide/svelte';
 
 export function isServo(): boolean {
@@ -59,6 +59,10 @@ export async function repaintIcons(): Promise<void> {
 		const color = now.get(svg.getAttribute('stroke') ?? '');
 		if (color) svg.setAttribute('stroke', color);
 	}
+	for (const svg of document.querySelectorAll('svg[data-phosphor]')) {
+		const color = now.get(svg.getAttribute('fill') ?? '');
+		if (color) svg.setAttribute('fill', color);
+	}
 	// A colour changed inside an SVG is not drawn by itself: touching the
 	// SVG draws it again.
 	await tick();
@@ -67,7 +71,7 @@ export async function repaintIcons(): Promise<void> {
 }
 
 /**
- * Sous Servo, fixe la couleur des icônes Lucide créées sous le composant
+ * Sous Servo, fixe la couleur des icônes Lucide et Phosphor créées sous le composant
  * appelant (à appeler pendant l'initialisation d'un composant).
  */
 export function iconColors(name: string): void {
@@ -77,6 +81,14 @@ export function iconColors(name: string): void {
 		get color() {
 			return themeColor(name);
 		}
+	});
+	// Phosphor's own context, by its key: its helper is only exported with the
+	// 1,500 icons.
+	setContext(Symbol.for('phosphor-svelte:ctx'), {
+		get color() {
+			return themeColor(name);
+		},
+		'data-phosphor': ''
 	});
 }
 
