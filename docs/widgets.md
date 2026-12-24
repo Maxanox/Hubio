@@ -90,6 +90,7 @@ liste des fautes (`view.children[2].size: one of 11, 13, …`).
 | `spacer` | prend la place libre (`grow`, 1 par défaut) |
 | `text` | `text`, `size` (11, 13, 15, 17, 20, 24, 28, 34, 40, 48, 56, 64, 80, 96), `weight` (`regular`, `medium`, `semibold`, `bold`), `color`, `font` (`sans`, `mono`, `rounded`, `serif`, `condensed`), `lines` (1 à 8), `align`, `tabular`, `strike` |
 | `icon` | `name` (toute icône de Lucide, `flame`, ou de Phosphor, `ph:guitar`, voir [icons.md](icons.md)), `weight` (Phosphor : `regular`, `bold`, `fill`, `duotone`), `size`, `color`, `fill` (l'intérieur, ou la couche pâle d'un `duotone`) |
+| `drawing` | un dessin libre : `svg` (des formes SVG et des aides), `box` (`[largeur, hauteur]` de ses coordonnées, 100 × 100 sinon), `size` (sa hauteur, 16 à 385) ou `fit: "cover"` (remplit sa place). Voir [Les dessins](#les-dessins) |
 | `art` | `name` (une des 36 illustrations de `ART` : `sun`, `moon`, `mug`, `plane`, `coins`…), `size` (24 à 360), `value` (0 à 1) pour celles qui montrent un niveau : `battery`, `coins`, `glass`, `moon`, `mug`, `plant`, `route`, `target` |
 | `shape` | `shape` (`rect`, `circle`, `capsule`), `fill`, `stroke`, `stroke_width` |
 | `path` | `d` : des pas dans un cadre de 0 à 1 (`["M", x, y]`, `["L", x, y]`, `["Q", cx, cy, x, y]`, `["C", …]`, `["Z"]`, 200 au plus), `fill`, `stroke`, `stroke_width`, `cap`, `dash` |
@@ -133,6 +134,27 @@ formes posées dessous.
 Une vue manquante pour une taille prend `view`, sinon la vue de la taille la
 plus proche. Le widget d'une app désactivée ou supprimée disparaît du Home
 et des hubs.
+
+## Les dessins
+
+La brique `drawing` porte un dessin écrit en SVG, comme `<circle cx='50'
+cy='50' r='40' fill='accent'/>` : l'agent dessine le sujet lui-même au lieu
+de choisir dans une liste (décision 77). Toujours des données : le cœur
+(`crates/hubio-core/src/drawing.rs`) lit chaque forme et la réécrit de ce
+qu'il a compris. Passent `g`, `defs`, `path`, `circle`, `ellipse`, `rect`,
+`line`, `polyline`, `polygon`, `clipPath`, `linearGradient`, `radialGradient`,
+`stop`, leur géométrie et leur peinture (`fill`, `stroke`, `opacity`,
+`transform`…). Tout le reste est refusé avec sa faute : script, style, lien,
+image, texte, animation, référence hors du dessin. Une couleur est `#rrggbb`
+ou un jeton du thème. 24 Ko et 800 formes au plus, copies
+comprises ; ce qui est gardé se relit à l'identique au démarrage suivant.
+
+Des aides dessinent ce qui se rate à la main, et deviennent de simples
+formes : `smooth` (une courbe par des points), `arc`, `burst`, `wave` (un
+niveau d'eau), `moon`, `stamp` (bord de timbre), `torn` (papier déchiré),
+`pixels` (lettres de points), `repeat` (rangée, grille ou couronne de copies).
+Le guide du créateur de widgets les décrit
+(`components/org.hubio.widget-builder/AGENTS.md`, « Drawing »).
 
 ## Le style d'une carte
 

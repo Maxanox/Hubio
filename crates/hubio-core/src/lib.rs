@@ -39,6 +39,7 @@ pub mod connections;
 pub mod content;
 pub mod core;
 pub mod docs_migration;
+mod drawing;
 mod files;
 pub mod home;
 pub mod hub_messages;

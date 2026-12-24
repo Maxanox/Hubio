@@ -899,6 +899,14 @@ avant le prototype ».
     clés libres, que chaque app nommerait autrement ; un droit par champ
     plutôt qu'un pour tout. Pour chaque champ, l'utilisateur choisit si Hubio
     le connaît toujours, au besoin ou jamais. Voir [profil.md](profil.md).
+77. **Hubio dessine lui-même ses illustrations.** Demande de Maxence
+    (24 décembre 2026) : faire comme les widgets de Claude, qui n'ont pas de
+    banque d'illustrations. Une brique `drawing` prend du SVG, que les modèles
+    écrivent bien, relu forme par forme par le cœur ; des aides couvrent ce
+    qu'ils ratent (arcs, courbes, niveaux). Les 36 illustrations restent en
+    secours. Écarté : du JavaScript qui peint (du code d'agent dans le cadre
+    de confiance) et des images générées (floues, lourdes, un modèle de plus).
+    Complète la décision 72. Voir [widgets.md](widgets.md).
 
 ## Choix faits en posant le squelette
 

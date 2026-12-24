@@ -3033,6 +3033,7 @@ dependencies = [
  "hubio-wasm",
  "libc",
  "notify",
+ "roxmltree",
  "rusqlite",
  "rustix 1.1.6",
  "semver",

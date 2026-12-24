@@ -8,7 +8,7 @@
 # fiable (le cœur demande alors avant d'enregistrer, Settings › Safety).
 id = "org.hubio.widget-builder"
 name = "Widget builder"
-version = "0.3.0"
+version = "0.4.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
