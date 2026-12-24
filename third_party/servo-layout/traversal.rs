@@ -58,6 +58,10 @@ where
         if !had_style_data {
             element_data.damage = RestyleDamage::reconstruct();
         }
+        // Hubio (see `svg_ink`): a drawing is made of its styles.
+        let drawn = had_style_data
+            .then(|| element_data.styles.primary.clone())
+            .flatten();
 
         recalc_style_at(
             self,
@@ -66,6 +70,13 @@ where
             &mut element_data,
             note_child,
         );
+
+        if let (Some(before), Some(after)) = (&drawn, &element_data.styles.primary) &&
+            !std::ptr::eq(&**before, &**after) &&
+            crate::svg_ink::draws_otherwise(before, after)
+        {
+            element_data.damage.insert(RestyleDamage::reconstruct());
+        }
     }
 
     #[inline]

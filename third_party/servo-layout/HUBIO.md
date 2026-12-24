@@ -27,9 +27,12 @@ changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
   icons of the Web use, was black. An icon of one ink is now drawn white and
   tinted with the colour of the text when painted (`ImageFragment.tinted`), so
   that a hover or a transition redraws nothing; with several colours, the
-  colour of the text is written in the source. An icon that says no colour is
-  taken for one of one ink: the sheets of the page say it (`fill:
-  currentColor`), and Servo's styles do not know `fill`. An `<svg>` without a
+  colour of the text is written in the source. What the sheets of the page say
+  of the shapes (`fill`, `stroke`, `stroke-width`, `opacity`, `display`) is
+  written on them too: `stylesheets/servo.css` no longer hides the children of
+  an `<svg>`, so that they get a style, and `traversal.rs` has the drawing made
+  again when one changes. An icon of one colour is white and tinted there too:
+  a transition of `fill` paints one drawing. An `<svg>` without a
   size of its own (a `<use>` of a sprite) is drawn at the size of its box, and
   one that was cloned keeps the proportions of its `viewBox`.
 

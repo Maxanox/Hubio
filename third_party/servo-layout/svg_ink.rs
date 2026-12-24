@@ -12,10 +12,22 @@
 //! An icon of one ink is drawn white here and takes the colour of the text when
 //! painted, so that a hover or a transition costs nothing. When `currentColor`
 //! is one of several colours, it is written in the source.
+//!
+//! What the sheets of the page say of its shapes (`.logo path { fill: … }`) was
+//! lost too: it is written on them.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use layout_api::{LayoutElement, LayoutNode};
+use malloc_size_of_derive::MallocSizeOf;
+use script::layout_dom::ServoLayoutNode;
 use servo_url::ServoUrl;
+use style::color::{AbsoluteColor, ColorSpace};
+use style::context::SharedStyleContext;
+use style::properties::ComputedValues;
+use style::values::computed::{Color, SVGPaint};
+use style::values::generics::svg::SVGPaintKind;
+use style_traits::ToCss;
 
 const PREFIX: &str = "data:image/svg+xml;base64,";
 /// Past this, the source is an illustration, not an icon: left as it is.
@@ -23,8 +35,230 @@ const MOST: usize = 128 * 1024;
 
 pub(crate) struct Inked {
     pub url: ServoUrl,
-    /// Drawn in white, to be painted in the colour of the text.
-    pub tinted: bool,
+    pub tint: Option<Tint>,
+}
+
+/// Drawn in white, to be painted in this colour.
+#[derive(Clone, Copy, Debug, MallocSizeOf, PartialEq)]
+pub(crate) enum Tint {
+    /// The colour of the text, as it changes.
+    Text,
+    /// The one its sheets say. A transition of `fill` paints the same drawing
+    /// in another colour, instead of drawing one for each of its steps.
+    Said(AbsoluteColor),
+}
+
+impl Tint {
+    pub(crate) fn color(&self, style: &ComputedValues) -> AbsoluteColor {
+        match self {
+            Self::Text => style.get_inherited_text().color,
+            Self::Said(color) => *color,
+        }
+    }
+}
+
+/// What the sheets say of one element of the drawing, for its `style`: empty
+/// when they say nothing.
+#[derive(Default)]
+pub(crate) struct Said {
+    name: String,
+    style: String,
+    colors: Vec<AbsoluteColor>,
+}
+
+/// As every drawer reads it: `oklch()` and the like are too new for ours.
+pub(crate) fn plain(color: &AbsoluteColor) -> String {
+    let color = color.to_color_space(ColorSpace::Srgb);
+    let byte = |value: f32| (value.clamp(0., 1.) * 255.).round();
+    let [red, green, blue, alpha] = *color.raw_components();
+    format!(
+        "rgba({},{},{},{})",
+        byte(red),
+        byte(green),
+        byte(blue),
+        alpha.clamp(0., 1.)
+    )
+}
+
+fn paint(
+    paint: &SVGPaint,
+    style: &ComputedValues,
+    ink: &AbsoluteColor,
+    colors: &mut Vec<AbsoluteColor>,
+) -> Option<String> {
+    match &paint.kind {
+        SVGPaintKind::None => Some("none".into()),
+        SVGPaintKind::Color(color) => {
+            let current = &style.get_inherited_text().color;
+            if *color == Color::currentcolor() && current == ink {
+                return Some("currentColor".into());
+            }
+            let color = color.resolve_to_absolute(current);
+            colors.push(color);
+            Some(plain(&color))
+        },
+        SVGPaintKind::PaintServer(url) => {
+            let url = url.to_css_string();
+            let id = url.rsplit_once('#')?.1.trim_end_matches(['"', '\'', ')']);
+            id.chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
+                .then(|| format!("url(#{id})"))
+        },
+        _ => None,
+    }
+}
+
+/// What the sheets of the page say of the elements of a drawing, in the order
+/// of its source. The style engine doesn't know the attributes of a shape
+/// (`fill="none"`): an element that has the style of its parent says nothing,
+/// and its attributes keep the word.
+pub(crate) fn said(
+    svg: ServoLayoutNode<'_>,
+    url: &ServoUrl,
+    context: &SharedStyleContext,
+) -> Vec<Said> {
+    let mut all = Vec::new();
+    if url.as_str().len() <= MOST {
+        let ink = svg.style(context).get_inherited_text().color;
+        say(svg, None, &ink, context, &mut all);
+    }
+    all
+}
+
+fn say(
+    node: ServoLayoutNode<'_>,
+    parent: Option<&ComputedValues>,
+    ink: &AbsoluteColor,
+    context: &SharedStyleContext,
+    all: &mut Vec<Said>,
+) {
+    let Some(element) = node.as_element() else {
+        return;
+    };
+    let name = element.local_name().to_string();
+    // What is under `display: none` has no style.
+    if element.style_data().is_none_or(|data| !data.element_data.borrow().has_styles()) {
+        all.push(Said { name, ..Default::default() });
+        for child in node.dom_children() {
+            say(child, parent, ink, context, all);
+        }
+        return;
+    }
+    let style = element.style(context);
+    let initial = context.stylist.device().default_computed_values();
+    let from = parent.unwrap_or(initial);
+    let (mine, theirs) = (style.get_inherited_svg(), from.get_inherited_svg());
+    let mut said = String::new();
+    let mut colors = Vec::new();
+    if mine.fill != theirs.fill &&
+        let Some(fill) = paint(&mine.fill, &style, ink, &mut colors)
+    {
+        said.push_str(&format!("fill:{fill};"));
+    }
+    if mine.stroke != theirs.stroke &&
+        let Some(stroke) = paint(&mine.stroke, &style, ink, &mut colors)
+    {
+        said.push_str(&format!("stroke:{stroke};"));
+    }
+    if mine.stroke_width != theirs.stroke_width {
+        said.push_str(&format!("stroke-width:{};", mine.stroke_width.to_css_string()));
+    }
+    // The page applies those of the `<svg>` itself to its box.
+    if parent.is_some() {
+        let opacity = style.get_effects().opacity;
+        if opacity != 1. {
+            said.push_str(&format!("opacity:{opacity};"));
+        }
+        if style.get_box().display.is_none() {
+            said.push_str("display:none;");
+        }
+    }
+    all.push(Said {
+        name,
+        style: said,
+        colors,
+    });
+    for child in node.dom_children() {
+        say(child, Some(&style), ink, context, all);
+    }
+}
+
+/// Whether an element of a drawing must be drawn again. `fill` and `stroke`
+/// mean nothing elsewhere: a page only says them of drawings.
+pub(crate) fn draws_otherwise(before: &ComputedValues, after: &ComputedValues) -> bool {
+    let (before, after) = (before.get_inherited_svg(), after.get_inherited_svg());
+    before.fill != after.fill ||
+        before.stroke != after.stroke ||
+        before.stroke_width != after.stroke_width
+}
+
+/// Writes them on the elements of the source.
+fn write_said(source: &str, all: &[Said]) -> String {
+    let mut written = String::with_capacity(source.len());
+    let mut rest = source;
+    for said in all {
+        let Some(at) = next_element(rest) else {
+            break;
+        };
+        let name = &rest[at..at + rest[at..].find([' ', '>', '/', '\n']).unwrap_or(0)];
+        // The source is no longer the page's: better nothing than a wrong shape.
+        if name.rsplit(':').next() != Some(&*said.name) {
+            return source.to_owned();
+        }
+        let after = at + name.len();
+        let Some(end) = rest[after..].find('>').map(|end| after + end) else {
+            break;
+        };
+        written.push_str(&rest[..after]);
+        let attributes = &rest[after..end];
+        if said.style.is_empty() {
+            written.push_str(attributes);
+        } else {
+            let mut attributes = attributes.to_owned();
+            for name in ["fill", "stroke"] {
+                if said.style.split(';').any(|s| s.starts_with(&format!("{name}:"))) {
+                    attributes = without(&attributes, name).0;
+                }
+            }
+            let (attributes, style) = without(&attributes, "style");
+            let style = style.map(|s| format!("{s};")).unwrap_or_default();
+            written.push_str(&format!(" style=\"{style}{}\"{attributes}", said.style));
+        }
+        rest = &rest[end..];
+    }
+    written.push_str(rest);
+    written
+}
+
+/// Where the name of the next element is: not an end, a comment or an
+/// instruction.
+fn next_element(source: &str) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        at += source[at..].find('<')?;
+        if source[at..].starts_with("<!--") {
+            at += source[at..].find("-->")?;
+        } else if source[at + 1..].starts_with(|c: char| c.is_alphabetic()) {
+            return Some(at + 1);
+        }
+        at += 1;
+    }
+}
+
+/// The attributes without this one, and what it said.
+fn without(attributes: &str, name: &str) -> (String, Option<String>) {
+    let start = format!(" {name}=\"");
+    let Some(at) = attributes.find(&start) else {
+        return (attributes.to_owned(), None);
+    };
+    let value = &attributes[at + start.len()..];
+    let Some(end) = value.find('"') else {
+        return (attributes.to_owned(), None);
+    };
+    (
+        format!("{}{}", &attributes[..at], &value[end + 1..]),
+        Some(value[..end].to_owned()),
+    )
 }
 
 /// The values of a paint property, in attributes and in `style`.
@@ -84,15 +318,70 @@ fn root(source: &str) -> Option<(usize, &str)> {
 /// What to load in place of `url`, the source of an inline `<svg>`; `None`
 /// when it is right as it is. `color`: the colour of the text there. `size`:
 /// the box the page gives it, when it says no size itself.
-pub(crate) fn ink(url: &ServoUrl, color: &str, size: Option<(f32, f32)>) -> Option<Inked> {
+pub(crate) fn ink(
+    url: &ServoUrl,
+    said: &[Said],
+    color: &str,
+    size: Option<(f32, f32)>,
+) -> Option<Inked> {
     let encoded = url.as_str().strip_prefix(PREFIX)?;
     if encoded.len() > MOST {
         return None;
     }
     let source = String::from_utf8(STANDARD.decode(encoded).ok()?).ok()?;
-    let (inked, tinted) = ink_source(&source, color, size)?;
+    let untouched = said.iter().all(|said| said.style.is_empty());
+    let mut source = if untouched { source } else { write_said(&source, said) };
+    let mut tint = None;
+    if !is_rich(&source) &&
+        let Some(only) = one_color(&source) &&
+        let Some(color) = said
+            .iter()
+            .flat_map(|said| &said.colors)
+            .find(|color| plain(color) == only)
+    {
+        tint = Some(Tint::Said(*color));
+        source = source.replace(&only, "#fff");
+    }
+    let inked = match ink_source(&source, color, size) {
+        Some((inked, tinted)) => {
+            if tinted {
+                tint = Some(Tint::Text);
+            }
+            inked
+        },
+        None if untouched => return None,
+        None => source,
+    };
     let url = ServoUrl::parse(&format!("{PREFIX}{}", STANDARD.encode(inked))).ok()?;
-    Some(Inked { url, tinted })
+    Some(Inked { url, tint })
+}
+
+/// Has colours that come from elsewhere than a fill or a stroke.
+fn is_rich(source: &str) -> bool {
+    [
+        "<style",
+        "<image",
+        "<foreignObject",
+        "stop-color",
+        "flood-color",
+        "<filter",
+    ]
+    .iter()
+    .any(|s| source.contains(s))
+}
+
+/// What its shapes are painted with.
+fn inks(source: &str) -> impl Iterator<Item = &str> {
+    paints(source, "fill")
+        .chain(paints(source, "stroke"))
+        .filter(|v| !matches!(*v, "none" | "transparent" | "inherit" | ""))
+}
+
+/// The colour of all its shapes, when there is only one.
+fn one_color(source: &str) -> Option<String> {
+    let mut inks = inks(source);
+    let first = inks.next()?;
+    inks.all(|ink| ink == first).then(|| first.to_owned())
 }
 
 fn ink_source(source: &str, color: &str, size: Option<(f32, f32)>) -> Option<(String, bool)> {
@@ -101,38 +390,25 @@ fn ink_source(source: &str, color: &str, size: Option<(f32, f32)>) -> Option<(St
         paints(root, name).next().is_some()
     };
 
-    let mut values = paints(source, "fill")
-        .chain(paints(source, "stroke"))
-        .filter(|v| !matches!(*v, "none" | "transparent" | "inherit" | ""))
-        .peekable();
-    let says_nothing = values.peek().is_none();
     let (mut current, mut other) = (false, false);
-    for value in values {
+    for value in inks(source) {
         if is_current_color(value) {
             current = true;
         } else {
             other = true;
         }
     }
-    // Colours that come from elsewhere than a fill or a stroke.
-    let rich = ["<style", "<image", "<foreignObject", "stop-color", "flood-color", "<filter"]
-        .iter()
-        .any(|s| source.contains(s));
+    let rich = is_rich(source);
     // It has a colour of its own to give to `currentColor`.
     let own = root_has("color");
 
     let mut attributes = String::new();
     let mut tinted = false;
     if !own {
-        if !rich && !other {
-            // One ink. Without a word about it, the page's sheets say it
-            // (`fill: currentColor`), which Servo doesn't read: the colour of
-            // the text is what they mean, much more than black.
+        // Without a word about it, a shape is black.
+        if current && !rich && !other {
             tinted = true;
             attributes.push_str(" color=\"#fff\"");
-            if says_nothing && !root_has("fill") {
-                attributes.push_str(" fill=\"#fff\"");
-            }
         } else if current || source.contains("currentColor") {
             attributes.push_str(&format!(" color=\"{color}\""));
         }
@@ -156,6 +432,8 @@ mod tests {
 
     #[test]
     fn an_icon_of_one_ink_is_tinted() {
+        // A shape without a word about its colour is black.
+        assert!(ink_source("<svg><path/></svg>", "red", None).is_none());
         for source in [
             "<svg fill=\"currentColor\"><path d=\"M0 0\"/></svg>",
             "<svg fill=\"none\" stroke=\"currentColor\"><path d=\"M0 0\"/></svg>",
@@ -165,8 +443,6 @@ mod tests {
             assert!(tinted, "{source}");
             assert!(inked.starts_with("<svg color=\"#fff\""), "{inked}");
         }
-        let (inked, tinted) = ink_source("<svg><path/></svg>", "red", None).unwrap();
-        assert!(tinted && inked.contains("fill=\"#fff\""));
     }
 
     #[test]
@@ -181,6 +457,35 @@ mod tests {
         assert!(!tinted && inked.contains("color=\"rgb(1 2 3)\""));
         // A gradient, a sheet of its own: not one ink.
         assert!(ink_source("<svg><style>path{fill:red}</style><path/></svg>", "red", None).is_none());
+    }
+
+    #[test]
+    fn what_the_sheets_say_is_written_on_the_shapes() {
+        let said = |name: &str, style: &str| super::Said {
+            name: name.into(),
+            style: style.into(),
+            ..Default::default()
+        };
+        let source = "<svg a=\"b\"><!-- <g> --><g><path d=\"M0\" fill=\"#000\"/></g><path style=\"x:y\"/></svg>";
+        let all = [
+            said("svg", ""),
+            said("g", ""),
+            said("path", "fill:red;"),
+            said("path", "opacity:0;"),
+        ];
+        assert_eq!(
+            super::write_said(source, &all),
+            "<svg a=\"b\"><!-- <g> --><g><path style=\"fill:red;\" d=\"M0\"/></g><path style=\"x:y;opacity:0;\"/></svg>"
+        );
+        // Another drawing than the one of the page: left alone.
+        assert_eq!(super::write_said("<svg><g/></svg>", &[said("svg", ""), said("path", "fill:red;")]), "<svg><g/></svg>");
+    }
+
+    #[test]
+    fn one_colour_is_found() {
+        let one = |source| super::one_color(source);
+        assert_eq!(one("<svg><g fill=\"red\" stroke=\"none\"/><g style=\"fill:red\"/></svg>").as_deref(), Some("red"));
+        assert_eq!(one("<svg><g fill=\"red\"/><g fill=\"blue\"/></svg>"), None);
     }
 
     #[test]

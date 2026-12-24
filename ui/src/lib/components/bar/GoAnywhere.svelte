@@ -232,7 +232,8 @@
 			shell.focus(guest.id).catch(() => {});
 			return;
 		}
-		// Going where you already are: the hidden app comes back, nothing else.
+		// Going where you already are: the hidden app comes back, and what
+		// lay over it goes.
 		const target =
 			k === 'h' ? `${resolve('/hub')}?id=${encodeURIComponent(v)}`
 			: k === 'a' ? `${resolve('/app')}?id=${encodeURIComponent(v)}`
@@ -242,6 +243,7 @@
 				})()
 			: null;
 		if (target && (location.hash === target || location.hash.startsWith(target + '&'))) {
+			if (windows.visit) void windows.closeVisit();
 			breadcrumb.close();
 			return;
 		}

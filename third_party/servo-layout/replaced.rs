@@ -29,11 +29,11 @@ use style::values::computed::{Content, Size as ComputedSize};
 use style::values::computed::image::Image as ComputedImage;
 use style::values::generics::counters::{GenericContentItem, GenericContentItems};
 use style::values::specified::length::LengthPercentage;
-use style_traits::ToCss;
 use url::Url;
 use web_atoms::local_name;
 use webrender_api::ImageKey;
 
+use crate::svg_ink::Tint;
 use crate::SharedStyle;
 use crate::containing_block::{ConstraintSpace, ContainingBlock};
 use crate::context::{LayoutContext, LayoutImageCacheResult};
@@ -161,7 +161,7 @@ pub(crate) enum ReplacedContentKind {
         vector_image: Option<VectorImage>,
         has_viewbox: bool,
         /// Hubio: drawn in white, painted in the colour of the text.
-        tinted: bool,
+        tint: Option<Tint>,
     },
     Audio,
 }
@@ -307,7 +307,7 @@ impl ReplacedContents {
 
         // Hubio (see `svg_ink`).
         let style = node.style(&context.style_context);
-        let color = style.get_inherited_text().color.to_css_string();
+        let color = crate::svg_ink::plain(&style.get_inherited_text().color);
         let position = style.get_position();
         let length = |size: &ComputedSize| match size {
             ComputedSize::LengthPercentage(size) => size.0.to_length().map(|l| l.px()),
@@ -319,8 +319,11 @@ impl ReplacedContents {
             .filter(|(width, height)| *width > 0. && *height > 0.);
         let inked = svg_source
             .as_ref()
-            .and_then(|source| crate::svg_ink::ink(source, &color, size));
-        let tinted = inked.as_ref().is_some_and(|inked| inked.tinted);
+            .and_then(|source| {
+                let said = crate::svg_ink::said(node, source, &context.style_context);
+                crate::svg_ink::ink(source, &said, &color, size)
+            });
+        let tint = inked.as_ref().and_then(|inked| inked.tint);
 
         let cached_image = svg_source.and_then(|svg_source| {
             if let Some(inked) = inked {
@@ -351,7 +354,7 @@ impl ReplacedContents {
             ReplacedContentKind::SVGElement {
                 vector_image,
                 has_viewbox: view_box_ratio.is_some(),
-                tinted,
+                tint,
             },
             natural_size,
         )
@@ -584,7 +587,7 @@ impl ReplacedContents {
                             natural_width: self.natural_size.width,
                             natural_height: self.natural_size.height,
                             selected: self.selected.clone(),
-                        tinted: false,
+                        tint: None,
                         })),
                         logical_rect(rect),
                     )
@@ -605,7 +608,7 @@ impl ReplacedContents {
                         natural_width: self.natural_size.width,
                         natural_height: self.natural_size.height,
                         selected: self.selected.clone(),
-                        tinted: false,
+                        tint: None,
                     })),
                     logical_rect(rect),
                 )]
@@ -659,7 +662,7 @@ impl ReplacedContents {
                         natural_width: self.natural_size.width,
                         natural_height: self.natural_size.height,
                         selected: self.selected.clone(),
-                        tinted: false,
+                        tint: None,
                     })),
                     logical_rect(rect),
                 )]
@@ -667,7 +670,7 @@ impl ReplacedContents {
             ReplacedContentKind::SVGElement {
                 vector_image,
                 has_viewbox,
-                tinted,
+                tint,
             } => {
                 let Some(vector_image) = vector_image else {
                     return vec![];
@@ -719,7 +722,7 @@ impl ReplacedContents {
                                 natural_width: self.natural_size.width,
                                 natural_height: self.natural_size.height,
                                 selected: self.selected.clone(),
-                                tinted: *tinted,
+                                tint: *tint,
                             })),
                             logical_rect(rect),
                         )

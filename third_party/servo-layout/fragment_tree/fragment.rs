@@ -173,8 +173,8 @@ pub(crate) struct ImageFragment {
     /// Whether or not this image is selected.
     #[conditional_malloc_size_of]
     pub selected: Arc<AtomicBool>,
-    /// Hubio: the image is white, and takes the colour of the text.
-    pub tinted: bool,
+    /// Hubio: the image is white, painted in this colour (see `svg_ink`).
+    pub tint: Option<crate::svg_ink::Tint>,
 }
 
 #[derive(MallocSizeOf)]
@@ -466,7 +466,7 @@ impl Fragment {
         if let Some(fragment) = self.retrieve_box_fragment() {
             for child in fragment.children.iter() {
                 if let Fragment::Image(image) = child &&
-                    image.tinted
+                    image.tint.is_some()
                 {
                     *image.style.borrow_mut() = new_style.clone();
                 }

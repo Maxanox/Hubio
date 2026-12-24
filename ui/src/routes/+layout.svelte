@@ -46,8 +46,10 @@
 	// l'accueil devant les apps (dans une app seule, l'appel est refusé).
 	// Le layout survit aux changements de page (routeur par fragment) : on le
 	// fait après chaque navigation, pas seulement au chargement.
-	afterNavigate(() => {
+	afterNavigate(({ type }) => {
 		shell.home().catch(() => {});
+		// A page only visited lies over the place it was opened from.
+		if (type !== 'enter' && windows.visit) void windows.closeVisit();
 		recordUsage();
 	});
 

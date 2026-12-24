@@ -437,13 +437,9 @@ details[open]::details-content {
 }
 
 /*
- * Until servo supports svg properly, make sure to at least prevent svg
- * children from being layed out and rendered like usual html.
- * https://github.com/servo/servo/issues/10646
+ * Hubio: Servo hid the children of an `svg` here. It is a replaced element, so
+ * they never have a box, and `svg_ink.rs` needs their styles.
  */
-svg > * {
-  display: none;
-}
 
 *|*::-servo-anonymous-box {
   unicode-bidi: inherit;

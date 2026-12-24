@@ -957,8 +957,8 @@ impl PaintTraversalHandler for DisplayListBuilder<'_> {
         let common = self.common_properties(state, clip, &style);
 
         if let Some(image_key) = fragment.image_key {
-            let color = if fragment.tinted {
-                rgba(style.get_inherited_text().color)
+            let color = if let Some(tint) = fragment.tint {
+                rgba(tint.color(&style))
             } else {
                 wr::ColorF::WHITE
             };
