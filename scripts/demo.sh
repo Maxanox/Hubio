@@ -82,7 +82,7 @@ fi
 
 features=()
 [[ $engine == servo ]] && features=(--features servo)
-cargo build -q -p hubio-core -p hubio-models -p hubio-agent -p hubio-registry -p hubio-stored -p hubio-web
+cargo build -q -p hubio-core -p hubio-models -p hubio-agent -p hubio-registry -p hubio-stored -p hubio-web -p hubio-mcp
 cargo build -q -p hubio-shell "${features[@]}"
 [[ $mode == compositor ]] && cargo build -q -p hubio-compositor
 
@@ -198,6 +198,11 @@ rm -f "$socket"
 "$root/target/debug/hubiod" --socket "$socket" --components "$root/components" \
   --user-agents "$demo/agents" --user-apps "$demo/apps" --user-services "$demo/services" --audit "$demo/audit.jsonl" --state "$demo/state" --home "$demo/home" --identity declared \
   --modeld "$model_socket" --webd "$webd_socket" --store-root "$registry/1.root.json" --stored "$stored_socket" &
+pids+=($!)
+# hubio-mcpd: agents that run elsewhere (Claude Code, Claude Desktop) drive
+# this Hubio once connected in Settings › Connected agents
+# (docs/connected-agents.md). This machine only. Its log: $demo/mcpd.log.
+"$root/target/debug/hubio-mcpd" --socket "$socket" --offer-stdio 2>>"$demo/mcpd.log" &
 pids+=($!)
 for _ in $(seq 100); do [[ -S $socket ]] && break; sleep 0.1; done
 [[ -S $socket ]] || { echo "hubiod n'a pas démarré (pas de socket $socket)."; exit 1; }

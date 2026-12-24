@@ -474,7 +474,7 @@ impl Core {
         let root = t.follows.unwrap_or(task);
         self.tasks
             .get(&root)
-            .is_some_and(|r| r.parent.is_some())
+            .is_some_and(|r| self.is_thread(r))
             .then_some(root)
     }
 
@@ -1428,6 +1428,13 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
         Some("shell_exec") => vec![t("Run a command?")],
         Some("web_read" | "web_search") => vec![t("Go on the Web?")],
         _ => match p.capability.to_string().as_str() {
+            crate::core::CLOUD_PRIVATE
+                if p.component
+                    .as_str()
+                    .starts_with(crate::connections::ID_PREFIX) =>
+            {
+                vec![t("Send it what it read?")]
+            }
             crate::core::CLOUD_PRIVATE => vec![t("Send private content to the cloud?")],
             _ => vec![
                 t("Allow: "),

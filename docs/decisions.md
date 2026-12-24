@@ -828,6 +828,16 @@ avant le prototype ».
     une fois par jour et le dit, sans télécharger ; il ne redémarre jamais
     seul. Revenir en arrière coupe le téléchargement automatique. Voir
     [mises-a-jour.md](mises-a-jour.md).
+68. **Un agent du dehors pilote Hubio par MCP, comme un agent de Hubio.**
+    Claude Code ou Claude Desktop se branche dans Settings › Connected agents
+    et reçoit les outils des agents, pas une API à part : mêmes cartes
+    d'accord, étiquettes, audit et retour en arrière. MCP n'est qu'un
+    adaptateur, tenu par `hubio-mcpd`, qui n'a aucun droit : le jeton désigne
+    la connexion et le cœur le vérifie à chaque appel. Ce que l'agent lit part
+    chez son fournisseur : les résultats passent donc par les mêmes cases que
+    le modèle du nuage. Il travaille lui-même, sans lancer de thread. Le
+    service n'écoute que cette machine ; l'ouvrir à Internet (claude.ai) sera
+    une décision à part. Voir [connected-agents.md](connected-agents.md).
 
 ## Choix faits en posant le squelette
 

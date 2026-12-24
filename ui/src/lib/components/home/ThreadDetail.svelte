@@ -8,7 +8,7 @@
 	// thread : le chat dit où il est allé. Ce que l'agent a fait en détail
 	// (l'audit de ses tours) se déplie sous l'en-tête.
 	import { tick } from 'svelte';
-	import { core, type AuditEntry, type Change, type PendingRequest, type Task } from '#lib';
+	import { core, isConnected, type AuditEntry, type Change, type PendingRequest, type Task } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { running, turns } from '#lib/threads.js';
 	import { threadTitle } from '#lib/thread-list.js';
@@ -65,6 +65,8 @@
 		return t ? threadTitle(t) : id !== undefined ? `Thread #${id}` : '';
 	};
 	const agentLabel = $derived(agentName(root.agent) ?? 'Agent');
+	/** The work of an agent that runs elsewhere: the user writes to it there. */
+	const outside = $derived(isConnected(root.agent));
 	/** Le chat : chaque tour du thread, comme un échange avec Hubio. */
 	const exchanges = $derived(session.exchangesOf(root.id));
 	// Tant que le chat est ouvert, la session lit les fils de ses tours.
@@ -94,7 +96,7 @@
 	}
 	/** Qui a écrit la demande d'un tour, quand ce n'est pas l'utilisateur. */
 	const author = (t: Task) =>
-		t.follows === undefined ? 'Hubio asked' : t.written_by === 'orchestrator' ? 'Hubio passed this on' : undefined;
+		outside ? `Asked in ${agentLabel}` : t.follows === undefined ? 'Hubio asked' : t.written_by === 'orchestrator' ? 'Hubio passed this on' : undefined;
 
 	let error = $state('');
 	let message = $state('');
@@ -375,6 +377,9 @@
 		{/key}
 	</div>
 
+	{#if outside}
+		<p class="outside">{agentLabel} works from its own app: write to it there. You approve, stop and undo here.</p>
+	{:else}
 	<form
 		class={[embedded ? 'hb-float-input hb-chat-field' : 'write', embedded && input && 'focus', replies.length > 0 && 'has-replies']}
 		onsubmit={(e) => {
@@ -399,10 +404,16 @@
 			<ArrowUpIcon class="size-4" color={ink.onLight} />
 		</button>
 	</form>
+	{/if}
 	{#if error}<p class="error">{error}</p>{/if}
 </aside>
 
 <style>
+	.outside {
+		padding: 0.75rem 1rem;
+		font-size: var(--hb-text-sm);
+		color: var(--hb-text-3);
+	}
 	.scrim {
 		position: fixed;
 		inset: 0;

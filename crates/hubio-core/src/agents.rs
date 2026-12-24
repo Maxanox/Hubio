@@ -387,6 +387,9 @@ impl Core {
     }
 
     pub(crate) fn delete_agent(&mut self, peer: &Peer, id: ComponentId) -> anyhow::Result<Value> {
+        if self.is_connected(&id) {
+            return self.delete_connection(peer, &id);
+        }
         anyhow::ensure!(self.components.contains_key(&id), "unknown component {id}");
         match self.origin(&id) {
             Origin::System => {

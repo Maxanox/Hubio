@@ -1,0 +1,31 @@
+[package]
+name = "hubio-mcp"
+description = "MCP server for the agents that connect to Hubio from outside (hubio-mcpd)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "hubio-mcpd"
+path = "src/bin/hubio-mcpd.rs"
+
+[dependencies]
+hubio-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+
+[dev-dependencies]
+hubio-core.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

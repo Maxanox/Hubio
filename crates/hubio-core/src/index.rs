@@ -359,7 +359,7 @@ impl Core {
         let conv = self
             .thread_root(event.task)
             .ok()
-            .filter(|root| self.task(*root).is_ok_and(|t| t.parent.is_some()))
+            .filter(|root| self.task(*root).is_ok_and(|t| self.is_thread(t)))
             .unwrap_or(0);
         let entry = text.as_deref().map(|text| Entry {
             text,

@@ -51,9 +51,14 @@ fn invalid(e: anyhow::Error) -> ToolError {
 /// ne lit jamais de contenu non fiable : ses recherches ne l'étiquettent
 /// pas. Un thread peut en avoir lu, et « privé et non fiable » doit alors
 /// l'empêcher de rien sortir de la machine.)
-fn listed_labels<'a>(items: impl Iterator<Item = &'a Value>) -> Labels {
+fn listed_labels<'a>(items: impl Iterator<Item = &'a Value>, outside: bool) -> Labels {
     let mut labels = Labels::default();
     for item in items {
+        // What leaves for another provider: hubs, threads, pages and things
+        // in apps tell what the user does. Only what is installed does not.
+        if outside && !matches!(item["kind"].as_str(), Some("app" | "agent" | "service")) {
+            labels.private = true;
+        }
         if matches!(item["kind"].as_str(), Some("file" | "doc")) {
             labels.private |= item["labels"]["private"] == true;
         }
@@ -359,6 +364,15 @@ impl Core {
         let mut labels = Labels::default();
         // L'agent d'un thread ne voit que ce que sa tâche laisse voir.
         let bound = self.os_bound(caller, task, true);
+        // Listed names of private things label the task, except Hubio's own.
+        // A connected agent sees the whole map but sends it to its provider.
+        let outside = self.is_connected(caller);
+        let labelled = bound.is_some() || outside;
+        let kept = if outside {
+            self.kept_hubs()
+        } else {
+            Vec::new()
+        };
         let out = match name {
             tools::SEARCH_TOOL => {
                 let a = tools::SearchArgs::parse(args)?;
@@ -373,9 +387,10 @@ impl Core {
                     agent: true,
                     bound: bound.clone(),
                 };
-                let found = self.catalog_find(&query, &filter, limit).map_err(invalid)?;
-                if bound.is_some() {
-                    labels = labels.union(listed_labels(found.iter()));
+                let mut found = self.catalog_find(&query, &filter, limit).map_err(invalid)?;
+                found.retain(|item| !kept.iter().any(|h| h.holds(item)));
+                if labelled {
+                    labels = labels.union(listed_labels(found.iter(), outside));
                 }
                 let items: Vec<Value> = found.iter().map(for_agent).collect();
                 // Les conversations des autres ne sont pas pour un thread.
@@ -383,11 +398,12 @@ impl Core {
                     && filter.wants("conversation")
                     && !query.trim().is_empty()
                 {
-                    self.conversations_for_agent(&query, &filter, limit, &mut labels)
+                    self.conversations_for_agent(&query, &filter, limit, &kept, &mut labels)
                         .map_err(invalid)?
                 } else {
                     Vec::new()
                 };
+                labels.private |= outside && !conversations.is_empty();
                 let mut out = json!({"items": items});
                 if !conversations.is_empty() {
                     out["conversations"] = json!(conversations);
@@ -408,9 +424,16 @@ impl Core {
                 let found = self
                     .os_related(a.id.trim(), a.rel, kinds, Some(MAX_LIMIT), bound.as_ref())
                     .map_err(invalid)?;
-                let listed = found["links"].as_array().into_iter().flatten();
-                if bound.is_some() {
-                    labels = labels.union(listed_labels(listed.clone().map(|l| &l["item"])));
+                let listed = found["links"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|l| !kept.iter().any(|h| h.holds(&l["item"])));
+                if labelled {
+                    labels = labels.union(listed_labels(
+                        listed.clone().map(|l| &l["item"]).chain([&found["item"]]),
+                        outside,
+                    ));
                 }
                 let links: Vec<Value> = listed
                     .map(|l| json!({"rel": l["rel"], "direction": l["direction"], "item": for_agent(&l["item"])}))
@@ -420,7 +443,11 @@ impl Core {
             tools::OPEN_TOOL => {
                 let a = tools::OpenArgs::parse(args)?;
                 let id = self.open_reference(&a.id);
-                self.os_open(caller, task, &id, &mut labels)?
+                let out = self.os_open(caller, task, &id, &mut labels)?;
+                if outside {
+                    labels = labels.union(listed_labels([&out["item"]].into_iter(), true));
+                }
+                out
             }
             tools::TIMELINE_TOOL => {
                 let a = tools::TimelineArgs::parse(args)?;
@@ -498,6 +525,7 @@ impl Core {
         query: &str,
         filter: &Filter,
         limit: usize,
+        kept: &[crate::connections::KeptHub],
         labels: &mut Labels,
     ) -> anyhow::Result<Vec<Value>> {
         let found = self.search(query, Some(crate::index::MAX_HITS))?;
@@ -526,6 +554,16 @@ impl Core {
             let Some(t) = h["task"].as_u64().and_then(|id| self.tasks.get(&id)) else {
                 continue;
             };
+            // Both sides of it were written outside Hubio.
+            if self.is_connected_work(t) {
+                continue;
+            }
+            if h["hub"]
+                .as_str()
+                .is_some_and(|hub| kept.iter().any(|k| k.is(hub)))
+            {
+                continue;
+            }
             if h["from"] == "agent" {
                 let relabeled = self
                     .events
@@ -661,6 +699,7 @@ impl Core {
                 let orchestrator = self.components.get(caller).is_some_and(delegates);
                 for t in self.thread_turns(root) {
                     *labels = labels.union(t.labels);
+                    labels.untrusted |= self.is_connected_work(t);
                     // Une réponse dont l'utilisateur a levé l'étiquette
                     // « non fiable » ne revient pas à un orchestrateur
                     // (comme dans `hub_history`).

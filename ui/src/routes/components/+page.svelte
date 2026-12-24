@@ -11,6 +11,7 @@
 	import { onMount } from 'svelte';
 	import {
 		core,
+		isConnected,
 		type AppData,
 		type ComponentView,
 		type ComponentsOverview,
@@ -355,7 +356,11 @@
 								<ShieldCheckIcon class="size-3.5" color={ink.onLight} /> Approve its rights
 							</button>
 						{/if}
-						{#if c.kind === 'agent'}
+						{#if isConnected(c.id)}
+							<a class="hb-btn" href={resolve('/settings') + '?section=connected'}>
+								<PencilIcon class="size-3.5" color={ink.text} /> Access
+							</a>
+						{:else if c.kind === 'agent'}
 							<a class="hb-btn" href={resolve('/agents/manage') + '?id=' + encodeURIComponent(c.id)}>
 								<PencilIcon class="size-3.5" color={ink.text} />
 								{c.origin === 'user' ? 'Edit' : 'Instructions'}
@@ -379,7 +384,8 @@
 						<dd class="hb-mono">{c.id}</dd>
 						<dt>Origin</dt>
 						<dd>
-							{#if c.origin === 'system'}Ships with Hubio: it can't be deleted, only disabled.
+							{#if isConnected(c.id)}Runs outside Hubio: you connected it in Settings › Connected agents.
+							{:else if c.origin === 'system'}Ships with Hubio: it can't be deleted, only disabled.
 							{:else if c.origin === 'user'}Made by you (or by an agent, at your request).
 							{:else if c.installed}Installed from <span class="hb-mono">{c.installed.source}</span> on
 								{date(c.installed.installed_ms)}.

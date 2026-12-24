@@ -234,7 +234,7 @@ your daily system**.
 |---|---|
 | **Works today** | Everything in the screenshots above. Hubs, Home, Docs, Tables, web tabs, floating apps and Pulse. Threads, approvals, undo, labels and the audit log. Generated apps and widgets. Local and cloud models. The signed registry. |
 | **In progress** | A signed OS image published for everyone, with updates and rollback. Games through Steam and gamescope, still to be tried on a real graphics card. |
-| **Next** | Search by meaning in your own content. Apps delivered with their agents. Linux apps from Flathub. Agents and apps in WebAssembly. [MCP](https://github.com/modelcontextprotocol) as a bridge to other assistants. |
+| **Next** | Search by meaning in your own content. Apps delivered with their agents. Linux apps from Flathub. Agents and apps in WebAssembly. Your own MCP servers as tools for Hubio. |
 | **One day** | A Rust kernel in place of Linux. [Asterinas](https://github.com/asterinas/asterinas) and [Redox](https://www.redox-os.org/) are the candidates. |
 
 The limits we know about, plainly:
@@ -280,6 +280,7 @@ their reasons, in [the decision log](docs/decisions.md) (in French).
 | [`crates/hubio-models`](crates/hubio-models) | `hubio-modeld` and the model providers |
 | [`crates/hubio-updater`](crates/hubio-updater) | `hubio-updaterd`: system updates, the only service that runs bootc |
 | [`crates/hubio-web`](crates/hubio-web) | `hubio-webd`: Web search and reading for agents, without an API key |
+| [`crates/hubio-mcp`](crates/hubio-mcp) | `hubio-mcpd`: lets [an agent of yours, like Claude](docs/connected-agents.md), drive Hubio over MCP |
 | [`crates/hubio-agent-sandbox`](crates/hubio-agent-sandbox) | The isolated shell |
 | [`crates/hubio-wasm`](crates/hubio-wasm), [`wit/`](wit) | WebAssembly tools and their interfaces |
 | [`crates/hubio-shell`](crates/hubio-shell) | The shell: Servo, the bridges, floating apps |
