@@ -8,12 +8,18 @@ const ELSEWHERE = /(\]\(\s*<?)(?:file:(?:\/\/)?)?\/(?:home|Users)\/[^/\s()<>]+\/
 /** Code is left as it is: a fenced block, or a piece between backquotes. */
 const CODE = /(^[ \t]*(`{3,}|~{3,})[\s\S]*?(?:^[ \t]*\2[ \t]*$|$(?![\s\S]))|`[^`\n]+`(?!\]))/m;
 
+/** A file of the user written as code (`~/Documents/b.xlsx`) is that file: its
+ *  chip opens it. A folder, a command or a pattern stays code. */
+function named(code: string): string {
+	const path = /^`(~\/[^`"<>*?|{}$\n]{1,200}\.[A-Za-z0-9]{1,8})`$/.exec(code)?.[1];
+	return path ? `<File id="${path}">${path.slice(path.lastIndexOf('/') + 1)}</File>` : code;
+}
+
 /** A Markdown link to a file of the user (`[Budget](~/Documents/b.xlsx)`), as
  *  agents write them, becomes the chip of that file: a page can't open it, and
  *  the link would show as blocked. */
 export function linkedFiles(md: string): string {
-	if (!md.includes('](')) return md;
-	md = md.replace(ELSEWHERE, '$1~/');
+	if (md.includes('](')) md = md.replace(ELSEWHERE, '$1~/');
 	if (!md.includes('~/')) return md;
 	let out = '';
 	for (let rest = md; rest; ) {
@@ -30,7 +36,7 @@ export function linkedFiles(md: string): string {
 			return before + `<File id="${path}">${label.replace(/[`*<>]/g, '').slice(0, 120)}</File>`;
 		});
 		if (!code) break;
-		out += code[0];
+		out += named(code[0]);
 		rest = rest.slice(code.index + code[0].length);
 	}
 	return out;

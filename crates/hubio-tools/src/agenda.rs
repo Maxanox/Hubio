@@ -45,7 +45,7 @@ enum KindSchema {
 #[allow(dead_code)]
 enum RepeatSchema {
     Daily,
-    /// Monday to Friday.
+    // No doc comment here: a model copies it in place of the value.
     Weekdays,
     Weekly,
     Monthly,
@@ -77,7 +77,7 @@ pub struct AddArgs {
     /// An event's end, written like `when`.
     #[serde(default)]
     pub end: Option<String>,
-    /// Leave it out for something that happens once.
+    /// Exactly one of the values listed ("weekdays" is Monday to Friday). Leave it out for something that happens once.
     #[serde(default)]
     #[schemars(with = "Option<RepeatSchema>")]
     pub repeat: Option<Repeat>,

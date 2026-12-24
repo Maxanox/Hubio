@@ -41,6 +41,7 @@
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
+	import DayStrip from '#lib/components/agenda/DayStrip.svelte';
 	import AgendaBlock from '#lib/components/agenda/AgendaBlock.svelte';
 	import ModelSetup from '#lib/components/ModelSetup.svelte';
 	import GetStarted from '#lib/components/home/GetStarted.svelte';
@@ -392,7 +393,7 @@
 
 <!-- Le contenu de chaque genre de bloc ; la grille les pose dans l'ordre de
      l'arrangement (le sien, sinon celui par défaut). -->
-{#snippet today()}
+{#snippet today(size: HomeBlockSize)}
 		{#if brief}
 			<header class="header">
 				<h2 class="etiquette"><span class="mark"><SparklesIcon class="size-3" color={ink.accent} data-n={n()} /></span> {briefName}</h2>
@@ -417,6 +418,7 @@
 					{/each}
 				</ul>
 			{/if}
+			{#if size === 'L'}<DayStrip {now} />{/if}
 			<footer class="foot">
 				{#if briefWaiting}<button class="hb-btn primary" onclick={reviewBrief}>Review</button>{/if}
 				<button class="hb-btn quiet" title="Put back the previous brief" onclick={() => reply('undo_brief')}>
@@ -450,6 +452,7 @@
 					{/each}
 				</ul>
 			{/if}
+			{#if size === 'L'}<DayStrip {now} />{/if}
 			<footer class="foot">
 				{#if waitingTasks.length > 0}
 					<button class="hb-btn primary" onclick={review}>Review</button>
@@ -696,7 +699,7 @@
 									if (w.app) goto(resolve('/app') + '?id=' + encodeURIComponent(w.app) + (item ? '&item=' + encodeURIComponent(item) : ''));
 								}}
 							/>
-						{:else if b.kind === 'today'}{@render today()}
+						{:else if b.kind === 'today'}{@render today(b.size)}
 						{:else if b.kind === 'agenda'}{@render agendaBlock(b.size)}
 						{:else if b.kind === 'pickup'}{@render pickup()}
 						{:else if b.kind === 'recent'}{@render recent()}
@@ -1237,6 +1240,10 @@
 		align-items: center;
 		gap: 0.6rem;
 		margin-top: auto;
+	}
+	/* The day stands right above it. */
+	:global(.day) + .foot {
+		margin-top: 0;
 	}
 
 	/* Vue d'ensemble */

@@ -170,6 +170,14 @@ modèle plus fort fera mieux.
 
 ![Un graphique dans Tables](chart.webp)
 
+### La journée d'un coup d'œil
+
+![Home en sombre, avec la journée dessinée](home-day.webp)
+
+Le bloc Today de Home dessine la journée de gauche à droite : ce qui est prévu,
+ce qui tombe en même temps, ce qui est libre, et un trait pour l'heure qu'il
+est. Un clic ouvre la chose dans Agenda.
+
 ### Des réponses qu'on regarde
 
 ![Une réponse de Hubio avec un graphique](answer-chart.webp)
@@ -195,6 +203,11 @@ de la page une fois qu'on l'a quittée.
 - Avec un calendrier relié, chaque question sur la journée redemandait
   l'accord pour le modèle du nuage. « Never ask » règle la question pour de
   bon ; Settings › Safety revient en arrière.
+- Une demande d'accord sur l'agenda dit ce qui change (« Add Prepare the slides
+  on Thu 24 Dec, 15:30? »), et Pulse ne coupe plus le nom de la chose.
+- Un fichier que Hubio nomme dans sa réponse s'ouvre d'un clic.
+- Dans la recherche, ce qui porte le nom tapé passe avant ce qui contient juste
+  le mot : « dark », Entrée, et le thème change.
 - « Go anywhere » accepte une adresse : la page s'ouvre en visite.
 
 - Un minuteur depuis la recherche : `timer 8 min pasta`. La barre compte, dit

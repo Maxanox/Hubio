@@ -138,6 +138,8 @@ export interface StepInfo {
 	status: StepState;
 	/** L'outil, pour une étape d'outil. */
 	tool?: string;
+	/** The call was refused for its form: nothing was tried. */
+	malformed?: boolean;
 	/** memory_save réussi : rappelé d'office ou non, ou déjà retenu (tiré du résultat de l'outil). */
 	memory?: 'recalled' | 'not_recalled' | 'known';
 }
@@ -337,6 +339,7 @@ export function steps(
 				detail: [on, why].filter(Boolean).join(' · ') || undefined,
 				status,
 				tool: c.tool,
+				...(c.status === 'error' && c.result?.startsWith('invalid arguments') ? { malformed: true } : {}),
 				...(c.tool === 'memory_save' && c.status === 'done' ? { memory: memory(c.result) } : {})
 			});
 		} else if (it.item === 'approval') {
@@ -373,5 +376,9 @@ export function steps(
 			}
 		}
 	});
-	return out;
+	// A call the core refused for its form, then made again: nothing ran the
+	// first time, and the second says it all.
+	return out.filter(
+		(s, i) => !(s.malformed && out.slice(i + 1).some((next) => next.kind === 'tool' && next.tool === s.tool))
+	);
 }

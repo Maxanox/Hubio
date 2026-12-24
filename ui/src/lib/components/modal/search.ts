@@ -359,6 +359,8 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	// Les docs et fichiers de tout l'OS, trouvés par le catalogue du cœur :
 	// dans leur hub s'ils en ont un, sinon dans Docs.
 	const inner: Result[] = [];
+	/** Those whose text only has the words: after everything named so. */
+	const within = new Set<string>();
 	for (const c of d.things ?? []) {
 		if (c.kind !== 'doc' && c.kind !== 'file') continue;
 		const path = c.ref.slice(c.kind.length + 1);
@@ -367,6 +369,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 		const h = c.hubs?.[0];
 		// Trouvé par son contenu : l'extrait dit pourquoi.
 		const excerpt = c.snippet ? ` · “${plainText(c.snippet)}”` : '';
+		const count = inner.length;
 		if (h) {
 			inner.push({
 				// Un doc du hub s'ouvre seule, dans son onglet (Docs, sur elle).
@@ -399,6 +402,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				member: { kind: 'file', target: path }
 			});
 		}
+		if (c.snippet && inner.length > count) within.add(inner[count].key);
 	}
 	add(
 		'In your agenda',
@@ -413,7 +417,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				id: i.id
 			}))
 	);
-	add('Docs and files', inner);
+	add('Docs and files', inner.filter((r) => !within.has(r.key)));
 	if (!frontApps) add('Apps', foundApps.filter((r) => !seenOnTheWeb.has(r.key)));
 	// Ce que les apps ont donné à chercher : l'app s'ouvre.
 	add(
@@ -458,6 +462,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				id: t.agent
 			}))
 	);
+	add('Inside docs and files', inner.filter((r) => within.has(r.key)));
 	// Dans le texte des conversations (demandes et réponses) : ce qui n'est
 	// pas déjà sorti par son titre.
 	const alreadyThere = new Set(groups.flatMap((g) => g.results.map((r) => r.key)));

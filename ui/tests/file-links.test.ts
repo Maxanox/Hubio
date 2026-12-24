@@ -20,6 +20,11 @@ test('a link to a file becomes its chip', () => {
 	for (const [md, expected] of cases) assert.equal(linkedFiles(md), expected, md);
 });
 
+test('a file written as code becomes its chip', () => {
+	assert.equal(linkedFiles('at `~/Docs/Weekly hours.md`.'), `at ${chip('~/Docs/Weekly hours.md', 'Weekly hours.md')}.`);
+	for (const md of ['in `~/Documents/Docs`', '`rm ~/a.md`', '`~/a/*.md`', '```\n~/a.md\n```']) assert.equal(linkedFiles(md), md);
+});
+
 test('the rest is left alone', () => {
 	for (const md of [
 		'[a](https://example.com/~/a)',

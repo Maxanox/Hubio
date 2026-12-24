@@ -24,6 +24,13 @@ gardent la taille choisie. Sous 1000 px de large, les blocs passent sur deux col
 | Continue | La dernière app ouverte, en grand |
 | Threads | Carte fixe : **Waiting for you** (l'accord se donne sur place), **Working** (étape en cours, `n/N`, jauge en segments), **Queued**, **Done** |
 
+## La journée dessinée
+
+En grand (taille L), Today montre la journée de gauche à droite
+(`DayStrip.svelte`, calcul dans `ui/src/lib/day-strip.ts`) : trois choses au
+plus l'une sur l'autre, l'heure qu'il est, et une heure de ce qui est passé. La
+place gagnée va à ce qui vient. Sans rien à venir aujourd'hui, elle disparaît.
+
 ## Ce qu'on a ouvert dernièrement
 
 Le layout doc chaque ouverture : une app (`/app?id=`), un hub (`/hub?id=`),
