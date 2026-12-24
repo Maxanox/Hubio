@@ -409,6 +409,15 @@ as plain text.
 - `<Diagram>`: `<Box id="a" title="…">detail</Box>` and
   `<Arrow from="a" to="b" label="…" />`; the OS places the boxes by itself
   (12 boxes at most).
+- `<Chart title="Trip budget" unit="€"><Point name="Flights" value={240} />
+  <Point name="Hotel" value={400} /></Chart>`: amounts to compare, or how
+  they change. The OS picks the form; `kind` forces one: `columns`, `bars`,
+  `lines` (over time, points in order) or `share` (parts of a whole). For
+  several lines or groups, give each point its `series`. `value` is a plain
+  number (`1250.5`), at most 60 names. Draw one when the user asks for a
+  chart, or when four amounts or more are the answer. A total is never
+  a point: say it in the text, and only when adding up makes sense (costs,
+  not years).
 - `tone`: `neutral`, `accent`, `ok`, `warn` or `danger`.
 - Inside a text, chips (`<Hub>`, `<App>`, `<Thread>`…) work.
 

@@ -668,7 +668,8 @@
 					label: p.selection ? `“${excerpt(p.selection, 36)}” · ${p.site}` : `${excerpt(p.label, 40)} · ${p.site}`,
 					icon: p.selection ? TextQuoteIcon : GlobeIcon,
 					title: `Goes with your request (click to leave it out): Hubio can read this page${p.selection ? ' and your selection' : ''}, as text from ${p.site}, if Settings › Safety lets it read untrusted things`,
-					onclick: remove
+					onclick: remove,
+					removes: true
 				}
 			];
 		}
@@ -682,7 +683,8 @@
 					label: `“${excerpt(c.selection, 36)}” · ${appContext.name}`,
 					icon: TextQuoteIcon,
 					title: `Goes with your request (click to leave it out). Your selection${c.title ? ` in ${c.title}` : ''}${c.path ? ` (${c.path})` : ''}: “${excerpt(c.selection, 300)}”${c.truncated ? ' (cut)' : ''}`,
-					onclick: remove
+					onclick: remove,
+					removes: true
 				}
 			];
 		return [
@@ -691,7 +693,8 @@
 				label: `${c.title ?? c.path ?? appContext.name} · ${appContext.name}`,
 				icon: FileTextIcon,
 				title: `Goes with your request (click to leave it out): ${c.path ?? c.title ?? appContext.name}`,
-				onclick: remove
+				onclick: remove,
+				removes: true
 			}
 		];
 	});

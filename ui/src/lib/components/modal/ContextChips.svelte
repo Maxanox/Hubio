@@ -16,6 +16,8 @@
 		title?: string;
 		/** Ce que fait un clic (sinon la pastille n'est qu'une étiquette). */
 		onclick?: () => void;
+		/** That click takes the chip away: it wears a small cross. */
+		removes?: boolean;
 	}
 </script>
 
@@ -24,6 +26,7 @@
 	// au-dessus du champ (comme dans l'app Claude), et le bouton pour
 	// redescendre quand on a remonté le fil.
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { ink } from '#lib/palette.svelte.js';
 	import { n } from '../hub/Block.svelte';
 
@@ -47,6 +50,7 @@
 				<button type="button" class={['chip', p.attention && 'attention']} title={p.title} onclick={p.onclick}>
 					<Icon class="size-3.5" color={p.attention ? ink.warn : (p.tint ?? ink.muted)} data-n={n()} />
 					<span>{p.label}</span>
+					{#if p.removes}<XIcon class="size-3.5" color={ink.muted} data-n={n()} />{/if}
 				</button>
 			{:else}
 				<span class={['chip', p.attention && 'attention']} title={p.title}>
@@ -97,6 +101,9 @@
 		font-family: inherit;
 		font-size: var(--hb-text-sm);
 		white-space: nowrap;
+	}
+	.chip > :global(svg) {
+		flex: none;
 	}
 	.chip > span {
 		overflow: hidden;

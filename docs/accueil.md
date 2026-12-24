@@ -390,15 +390,21 @@ barre toujours visible au-dessus des apps (protocole layer-shell).
 ### Petites mises en page dans une réponse
 
 Un agent peut illustrer sa réponse par un bloc `<View>` : cartes, chiffres,
-jauges, étapes, badges, schéma de boîtes et de flèches. Ce n'est pas du
+jauges, étapes, badges, schéma de boîtes et de flèches, graphique. Ce n'est pas du
 HTML. La liste des balises et de leurs attributs est fermée
 (`ui/src/lib/view.ts`), et c'est l'OS qui les rend avec ses composants
 (`AgentView.svelte`, `AgentDiagram.svelte`) : l'agent ne fournit ni style,
 ni script, ni URL. Une balise inconnue ne rend que son texte, un attribut
 inconnu est ignoré, les nombres sont bornés, et un bloc mal formé ou trop
-gros (80 éléments, 6 niveaux, 12 boîtes) s'affiche en simple texte. Le seul
+gros (100 éléments, 6 niveaux, 12 boîtes) s'affiche en simple texte. Le seul
 clic possible ouvre un objet de l'OS (les pastilles). Le bloc est sorti du
 texte avant le Markdown : il ne passe jamais par un analyseur HTML.
+
+Un graphique (`<Chart>` et ses `<Point name value series>`) ne contient que
+des noms et des nombres. Il est dessiné par `ui/theme/charts.js`, le même
+fichier que Tables, servi à toute app sous `hubio://theme/charts.js` et
+`charts.css`. Un modèle oublie souvent le `<View>` autour d'un seul
+graphique, schéma ou suite d'étapes : ils sont acceptés sans lui.
 
 ### Les accords de Hubio, dans la conversation
 

@@ -16,6 +16,7 @@
 //       <Card title="Budget"><Stat value="640 €" label="dépensé" /><Meter value={64} /></Card>
 //       <Card title="Étapes"><Steps><Step title="Vols" state="done" /><Step title="Hôtel" state="active" /></Steps></Card>
 //     </Row>
+//     <Chart title="Dépenses" unit="€"><Point name="Vols" value={240} /><Point name="Hôtel" value={400} /></Chart>
 //     <Diagram><Box id="a" title="Demande" /><Box id="b" title="Thread" /><Arrow from="a" to="b" label="confie" /></Diagram>
 //   </View>
 
@@ -24,7 +25,7 @@ import { NAMES, type ObjectName, type CitedObject } from './objects.js';
 export const LIMITS = {
 	/** Longueur du bloc, balises comprises. */
 	source: 6000,
-	nodes: 80,
+	nodes: 100,
 	depth: 6,
 	/** Texte d'un attribut. */
 	attribute: 80,
@@ -37,6 +38,8 @@ type Rule =
 	| { objectKind: 'text' }
 	| { objectKind: 'word'; words: readonly string[] }
 	| { objectKind: 'number'; min: number; max: number }
+	/** What a chart draws: any amount, written plainly. */
+	| { objectKind: 'amount' }
 	| { objectKind: 'key' };
 
 const text: Rule = { objectKind: 'text' };
@@ -62,7 +65,12 @@ export const TAGS = {
 	},
 	Diagram: { attributes: {}, children: ['Box', 'Arrow'] },
 	Box: { attributes: { id: key, title: text, tone: tone }, children: 'row' },
-	Arrow: { attributes: { from: key, to: key, label: text }, children: 'nothing' }
+	Arrow: { attributes: { from: key, to: key, label: text }, children: 'nothing' },
+	Chart: {
+		attributes: { title: text, kind: { objectKind: 'word', words: ['columns', 'bars', 'lines', 'share'] }, unit: text },
+		children: ['Point']
+	},
+	Point: { attributes: { name: text, value: { objectKind: 'amount' }, series: text }, children: 'nothing' }
 } as const satisfies Record<
 	string,
 	{ attributes: Record<string, Rule>; children: 'blocks' | 'row' | 'nothing' | readonly string[] }
@@ -72,7 +80,7 @@ export type TagName = keyof typeof TAGS;
 const isTag = (n: string): n is TagName => Object.hasOwn(TAGS, n);
 const isObject = (n: string): n is ObjectName => (NAMES as readonly string[]).includes(n);
 /** Ce qui se pose dans un conteneur (`blocks`) : tout sauf les pièces d'un autre. */
-const NOT_BLOCKS: readonly string[] = ['View', 'Step', 'Box', 'Arrow'];
+const NOT_BLOCKS: readonly string[] = ['View', 'Step', 'Box', 'Arrow', 'Point'];
 
 export type ViewNode =
 	| { type: 'text'; text: string }
@@ -91,23 +99,26 @@ export type Piece =
 	| { type: 'view'; source: string; complete: boolean };
 
 /**
- * La réponse découpée : le Markdown, et les blocs `<View>` (en tête de
- * ligne, hors d'un bloc de code), pris en entier pour qu'ils ne passent ni
- * par le Markdown ni par le HTML. Un bloc encore ouvert (la réponse arrive)
- * va jusqu'au bout du texte.
+ * La réponse découpée : le Markdown, et les blocs `<View>` (ou un graphique,
+ * un schéma, des étapes posés sans lui ; en tête de ligne, hors d'un bloc de
+ * code), pris en entier pour qu'ils ne passent ni par le Markdown ni par le
+ * HTML. Un bloc encore ouvert (la réponse arrive) va jusqu'au bout du texte.
  */
 export function splitViews(text: string): Piece[] {
 	const out: Piece[] = [];
-	const start = /^[ \t]{0,3}<View\s*>/gm;
+	const start = /^[ \t]{0,3}<(View|Chart|Diagram|Steps)(?=[\s>])/gm;
 	let end = 0;
 	for (let m = start.exec(text); m; m = start.exec(text)) {
 		// Dans un bloc de code (nombre impair de clôtures avant) : du texte.
 		const fences = text.slice(end, m.index).match(/^[ \t]{0,3}(```|~~~)/gm)?.length ?? 0;
 		if (fences % 2) continue;
-		const closed = text.indexOf('</View>', m.index);
-		const stop = closed < 0 ? text.length : closed + '</View>'.length;
+		const closing = `</${m[1]}>`;
+		const closed = text.indexOf(closing, m.index);
+		const stop = closed < 0 ? text.length : closed + closing.length;
 		if (m.index > end) out.push({ type: 'markdown', text: text.slice(end, m.index) });
-		out.push({ type: 'view', source: text.slice(m.index, stop), complete: closed >= 0 });
+		const source = text.slice(m.index, stop);
+		// A model often forgets the `<View>` around a single chart or diagram.
+		out.push({ type: 'view', source: m[1] === 'View' ? source : `<View>${source}</View>`, complete: closed >= 0 });
 		end = start.lastIndex = stop;
 	}
 	if (end < text.length) out.push({ type: 'markdown', text: text.slice(end) });
@@ -180,7 +191,7 @@ function validate(b: RawNode, name: TagName): Tag {
 		else if (r.objectKind === 'key' && /^[A-Za-z0-9_-]{1,24}$/.test(v)) attributes[attrName] = v;
 		else if (r.objectKind === 'number' && /^-?[0-9]{1,6}(\.[0-9]{1,3})?$/.test(v)) {
 			attributes[attrName] = Math.min(r.max, Math.max(r.min, Number(v)));
-		}
+		} else if (r.objectKind === 'amount' && /^-?[0-9]{1,15}(\.[0-9]{1,6})?$/.test(v)) attributes[attrName] = Number(v);
 	}
 	const children: ViewNode[] = [];
 	const pushText = (t: string) => {

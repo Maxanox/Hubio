@@ -271,7 +271,7 @@ demande (« mets sur mon Home mes dépenses du mois »).
   id, nom, demande et carte ; un widget invalide est écarté et noté dans
   le journal), 50 au plus.
 - **Sur le Home**, c'est un bloc `mywidget:<id>` (S, M, L), que l'agent du
-  Home voit sous un nom neutre (« A widget Hubio made ») : le nom choisi
+  Home voit sous un nom neutre (« A widget of yours ») : le nom choisi
   reste une donnée de l'utilisateur. Pas encore dans les hubs.
 - **Rafraîchir** : redemander à Hubio (« update my spending widget ») ;
   l'agent reprend la demande gardée et refait la carte par son `id`. Un

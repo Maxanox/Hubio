@@ -38,6 +38,12 @@ app », l'accord des agents, la recherche et le lecteur sont les lots suivants.
   soit devant et qu'aucune visite ne soit ouverte : un script, une
   redirection ou une app cachée n'ouvrent rien, et une page ne remplace pas
   la visite qu'on lit.
+- **Une question sur la page.** Depuis la recherche (Super+K), la page en
+  visite est jointe à la demande, et une pastille la nomme. L'accueil dépose
+  son texte dans le cœur sous l'identifiant `page:visit`
+  (`web_page_text_set`) ; Hubio le lit par `os_open`, et sa demande est
+  marquée comme ayant lu du contenu non fiable. Une seule page à la fois, en
+  mémoire : la question suivante la remplace.
 - Il n'y a pas de barre d'adresse. Le **bandeau** de la feuille porte :
   retour, suivant, recharger ; la **pastille du site** (cadenas, nom de
   domaine, le domaine enregistrable en gras) ; le titre de la page ;

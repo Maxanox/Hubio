@@ -1,6 +1,7 @@
-// Charts of a sheet. `readChart` finds what a range says (its names, its
-// series), `drawChart` draws it. Nothing here writes in the sheet: a chart
-// follows its cells. See docs/tables.md.
+// @ts-nocheck: a plain script, also served as is to the apps.
+// Charts, the same everywhere: a sheet of Tables, an answer of Hubio, any app
+// (hubio://theme/charts.js and charts.css). `drawChart` draws; `readChart` finds
+// what a range of a sheet says (its names, its series), see docs/tables.md.
 "use strict";
 
 (() => {

@@ -5,6 +5,7 @@
 	// HTML, ni style, ni comportement.
 	import type { ViewNode } from '#lib/view.js';
 	import ObjectChip from './ObjectChip.svelte';
+	import AgentChart from './AgentChart.svelte';
 	import AgentDiagram from './AgentDiagram.svelte';
 	import AgentView from './AgentView.svelte';
 	import CheckIcon from '@lucide/svelte/icons/check';
@@ -87,6 +88,8 @@
 		</ul>
 	{:else if viewNode.name === 'Diagram'}
 		<AgentDiagram diagram={viewNode} {onthread} />
+	{:else if viewNode.name === 'Chart'}
+		<AgentChart chart={viewNode} />
 	{/if}
 {/if}
 

@@ -10,6 +10,9 @@ panneau flottant.
 
 Une mosaïque de blocs alignés sur une grille de 12 colonnes. Les blocs
 occupent les 9 premières, la carte des threads les 3 dernières, du haut en bas.
+Un bloc que rien ne suit sur son rang prend la place restante
+(`ui/src/lib/home-fit.ts`), sauf quand tu ranges les blocs toi-même : là, ils
+gardent la taille choisie. Sous 1000 px de large, les blocs passent sur deux colonnes, les threads dessous.
 
 | Bloc | Rôle |
 |---|---|

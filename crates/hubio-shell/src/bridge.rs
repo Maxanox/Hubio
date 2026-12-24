@@ -2242,6 +2242,9 @@ fn serve_file(root: &Path, path: &str) -> BridgeResponse {
 /// dépendre de ce que l'app embarque.
 const THEME: &[(&str, &[u8])] = &[
     ("hubio.css", include_bytes!("../../../ui/theme/hubio.css")),
+    // Charts, for any app.
+    ("charts.js", include_bytes!("../../../ui/theme/charts.js")),
+    ("charts.css", include_bytes!("../../../ui/theme/charts.css")),
     (
         "fonts/inter-latin-400-italic.woff2",
         include_bytes!("../../../ui/theme/fonts/inter-latin-400-italic.woff2"),

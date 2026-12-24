@@ -111,7 +111,7 @@ hub. L'agent généraliste a les trois outils et le droit d'écrire dans
   barre de revue dit le contenu d'avant de la cellule active, « Undo this »
   la remet, ‹ › passe d'un changement à l'autre, « Undo all » remet tout,
   « Keep all » garde tout.
-- Un graphique par feuille (bouton de la barre, `charts.js`) : colonnes,
+- Un graphique par feuille (bouton de la barre, `ui/theme/charts.js`) : colonnes,
   barres, lignes ou parts, des cases choisies, ou du tableau autour de la
   cellule. Il trouve les noms et les en-têtes, laisse de côté le total et ce
   qui n'est pas à la même échelle (un clic dans la légende le montre), et suit

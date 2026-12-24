@@ -14,9 +14,9 @@ interface Charts {
 	ticks(least: number, most: number, about?: number): number[];
 }
 
-// A plain script of the Tables app, read as its page does.
+// A plain script of the theme, read as a page does.
 const page: { charts?: Charts } = {};
-new Function('window', readFileSync(new URL('../../components/org.hubio.tables/charts.js', import.meta.url), 'utf8'))(page);
+new Function('window', readFileSync(new URL('../theme/charts.js', import.meta.url), 'utf8'))(page);
 const { around, readChart, hiddenAtFirst, kindFor, ticks } = page.charts!;
 
 /** A sheet from what its cells show: "12", "12%", "d:46000" for a date. */

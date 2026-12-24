@@ -693,7 +693,7 @@ impl Core {
         for id in self.user_widgets.0.keys() {
             kinds.push(Kind {
                 kind: format!("{MY_WIDGET_KIND}{id}"),
-                name: "A widget Hubio made".into(),
+                name: "A widget of yours".into(),
                 shows: "a widget Hubio made".into(),
                 sizes: WIDGET_SIZES,
             });

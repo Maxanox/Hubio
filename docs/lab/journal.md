@@ -170,7 +170,27 @@ modèle plus fort fera mieux.
 
 ![Un graphique dans Tables](chart.webp)
 
+### Des réponses qu'on regarde
+
+![Une réponse de Hubio avec un graphique](answer-chart.webp)
+
+« Montre-moi la part de chaque chose » : Hubio dessine un graphique dans sa
+réponse, avec le même dessin que Tables. Il ne donne que des nombres et des
+noms ; la forme, les couleurs et la bulle au survol sont celles de l'OS.
+
+![Une question sur la page en visite](visit-ask.webp)
+
+Une question tapée dans la recherche pendant qu'on visite une page Web porte
+sur cette page : une pastille le dit, et une croix l'enlève. Rien n'est gardé
+de la page une fois qu'on l'a quittée.
+
 ### Et partout
+
+- Home ne laisse plus de trou : un bloc sans voisin prend la place, et tout se
+  replie dans une petite fenêtre.
+- Un agent qui nomme un hub inventé se l'entend dire tout de suite, au lieu de
+  te demander un accord pour rien ; et une demande d'accord nomme le hub.
+- « Go anywhere » accepte une adresse : la page s'ouvre en visite.
 
 - Un minuteur depuis la recherche : `timer 8 min pasta`. La barre compte, dit
   « time's up », sonne, et propose cinq minutes de plus. Les rappels sonnent
