@@ -1417,6 +1417,15 @@ fn hash(said: &str) -> u64 {
     })
 }
 
+/// A tile Hubio may move but not leave out: what waits for the user, is late
+/// or over, and the day the hub goes to once it is close.
+fn stays(t: &Tile) -> bool {
+    let close = t.data["day"]["days"]
+        .as_i64()
+        .is_some_and(|d| (0..=45).contains(&d));
+    t.score >= 0.86 || (t.id == "next" && close)
+}
+
 /// What is open in the hub: each step to do, each person who has to answer,
 /// each budget gone over. With `first`, only what a brief would start with.
 fn subjects(tiles: &[Tile], first: bool) -> Vec<u64> {
@@ -1434,10 +1443,14 @@ fn subjects(tiles: &[Tile], first: bool) -> Vec<u64> {
                 open.extend(waiting_names(&t.data));
                 open
             }
-            BlockKind::Next => first_promise(&t.data)
-                .and_then(|p| p["title"].as_str())
-                .into_iter()
-                .collect(),
+            // The day first: a promise put in the agenda is still the same
+            // thing to do.
+            BlockKind::Next => {
+                let mut said: Vec<&str> = t.data["day"]["title"].as_str().into_iter().collect();
+                let promise = first_promise(&t.data).and_then(|p| p["title"].as_str());
+                said.extend(promise.filter(|p| Some(p) != said.first()));
+                said
+            }
             BlockKind::Figures if !t.data["over"].is_null() => vec!["over"],
             _ => continue,
         };
@@ -1701,7 +1714,11 @@ fn fitting(t: &Tile, size: BlockSize) -> BlockSize {
         BlockKind::Steps => t.data["next"].as_array().is_none_or(|n| n.len() <= 5),
         BlockKind::States => t.data["states"].as_array().is_none_or(|n| n.len() <= 3),
         BlockKind::Member => {
-            t.data["whole"] == true && t.data["starts"].as_str().is_some_and(|s| s.len() < 400)
+            t.data["starts"].as_str().is_some_and(|s| {
+                // A few lines of a table, or a few of a doc.
+                let table = s.starts_with('|') && s.lines().count() <= 6;
+                table || (t.data["whole"] == true && s.len() < 400)
+            })
         }
         _ => false,
     };
@@ -1731,7 +1748,7 @@ fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
         .into_iter()
         .filter(|t| !board.hidden.contains(&t.id))
         // Left out by Hubio, unless it became pressing since.
-        .filter(|t| t.score >= 0.9 || !c.left_out.contains(&t.id))
+        .filter(|t| stays(t) || !c.left_out.contains(&t.id))
         .collect();
     let mut out: Vec<Tile> = Vec::new();
     // What waits for the user is never below.
@@ -1772,6 +1789,13 @@ fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
         }
     }
     out.append(&mut cards);
+    // Pressing, though Hubio did not take it: before the rest.
+    while let Some(i) = left
+        .iter()
+        .position(|t| stays(t) && c.left_out.contains(&t.id))
+    {
+        out.push(left.remove(i));
+    }
     for (id, size) in &c.order {
         if let Some(i) = left.iter().position(|t| t.id == *id) {
             let mut t = left.remove(i);
@@ -2758,7 +2782,7 @@ impl Core {
         // What the tile with the date shows, with a box to tick.
         let promised: Vec<String> = tiles
             .iter()
-            .filter(|t| t.id == "next" && !left_out.contains(&t.id))
+            .filter(|t| t.id == "next" && (stays(t) || !left_out.contains(&t.id)))
             .flat_map(|t| promises_in(&t.data))
             .filter_map(|p| p["title"].as_str().map(str::to_owned))
             .collect();

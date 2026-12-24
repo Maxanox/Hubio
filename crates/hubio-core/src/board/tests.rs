@@ -149,6 +149,16 @@ fn hubio_composes_and_new_things_still_show() {
             about: Vec::new(),
         },
     );
+    // The day is close: it can be moved, not left out.
+    let mut soon = snapshot("Move");
+    soon.days = vec![day("e1", "Move", 12, true, true)];
+    let near = tiles_of(&soon, &files);
+    let shown = compose(
+        near.clone(),
+        &board,
+        &tokens_of(&soon, &near, &names_of(&near)),
+    );
+    assert_eq!(ids(&shown)[..2], ["card:c1", "next"]);
     let shown = compose(tiles.clone(), &board, &tokens);
     assert_eq!(
         ids(&shown),

@@ -26,7 +26,13 @@
 			.sort((a, b) => at(a) - at(b))
 			.slice(0, telling.length ? 5 : 8);
 	});
-	const daysTo = (id: string) => known.find((g) => g.hub === id)?.day?.days;
+	const of = (id: string) => known.find((g) => g.hub === id);
+	const daysTo = (id: string) => of(id)?.day?.days;
+	/** What is late or over there, else the days left. */
+	const wrong = (id: string) => {
+		const bad = of(id)?.glance.find((x) => x.tone === 'bad')?.text.split(': ')[0];
+		return bad ?? (of(id)?.first?.late ? 'late' : undefined);
+	};
 	const href = (id: string) => resolve('/hub') + '?id=' + encodeURIComponent(id);
 	/** The hub's colour, flat, and the inks that read on it. */
 	function dress(id: string): string {
@@ -69,7 +75,7 @@
 {#if quiet.length}
 	<div class={['quiet', telling.length && 'line-one']}>
 		{#each quiet as h (h.id)}
-			<a href={href(h.id)}><HubIcon id={h.id} name={h.name} size="sm" /><span class="name">{h.name}</span>{#if daysTo(h.id) !== undefined}<span class="days">{daysTo(h.id) === 0 ? 'today' : `${daysTo(h.id)} d`}</span>{/if}</a>
+			<a href={href(h.id)}><HubIcon id={h.id} name={h.name} size="sm" /><span class="name">{h.name}</span>{#if wrong(h.id)}<span class="days bad">{wrong(h.id)}</span>{:else if daysTo(h.id) !== undefined}<span class="days">{daysTo(h.id) === 0 ? 'today' : `${daysTo(h.id)} d`}</span>{/if}</a>
 		{/each}
 	</div>
 {/if}
@@ -145,6 +151,9 @@
 		flex: none;
 		font-size: var(--hb-text-xs);
 		color: var(--hb-text-2);
+	}
+	.days.bad {
+		color: var(--hb-danger);
 	}
 	.days b {
 		font-size: 1.25rem;
