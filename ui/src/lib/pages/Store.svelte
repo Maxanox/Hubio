@@ -442,7 +442,7 @@
 		gap: 1rem;
 		padding: 1rem 1.125rem;
 		border-radius: var(--hb-radius-lg);
-		background: var(--hb-surface);
+		background: var(--hb-panel);
 		border: 1px solid var(--hb-line);
 	}
 	.text {

@@ -40,6 +40,8 @@
 	<div class="day" role="group" aria-label="Your day">
 		<div class="plan" style:height="{strip.lanes * 2.5}rem">
 			{#each strip.hours as h (h.hour)}<i class="grid" style:left="{h.left}%"></i>{/each}
+			<!-- Under the names, which stay readable. -->
+			<i class="now" style:left="{((at - strip.start) / (strip.end - strip.start)) * 100}%"></i>
 			{#each strip.placed as p (p.id)}
 				{@const i = byId.get(p.id)!}
 				<a
@@ -56,7 +58,6 @@
 					<span>{i.title}</span>
 				</a>
 			{/each}
-			<i class="now" style:left="{((at - strip.start) / (strip.end - strip.start)) * 100}%"></i>
 		</div>
 		<div class="hours">
 			{#each strip.hours as h (h.hour)}<span style:left="{h.left}%">{h.hour}:00</span>{/each}

@@ -7,6 +7,9 @@
 		icon: typeof LayersIcon;
 		/** A hub's tint: the icon in a tinted square. */
 		color?: string;
+		/** What it is in Hubio (`app:<id>`, `file:<path>`, `doc:<path>`): shown
+		 *  with the icon it has everywhere else. */
+		ref?: string;
 		/** On the right, quiet ("3 tabs", "12 min", "Ctrl 2"). */
 		right?: string;
 		/** On the right, in green (what is running: "18:42 left"). */
@@ -28,6 +31,9 @@
 	// staggered (110 ms then 28 ms each, rule 1); the highlighted row follows
 	// the arrow keys as well as the pointer.
 	import { ink } from '#lib/palette.svelte.js';
+	import { entryOf } from '#lib/files.js';
+	import FileIcon from '../files/FileIcon.svelte';
+	import AppIcon from '../home/AppIcon.svelte';
 
 	let {
 		rows,
@@ -58,9 +64,15 @@
 		onclick={() => onchoose(r)}
 		onmousemove={() => i !== highlighted && onhover(i)}
 	>
+		{#if r.ref?.startsWith('app:')}
+			<span class="ic own"><AppIcon id={r.ref.slice(4)} kind="app" size="xs" /></span>
+		{:else if r.ref}
+			<span class="ic own"><FileIcon entry={entryOf(r.ref.slice(r.ref.indexOf(':') + 1))} thumb={48} /></span>
+		{:else}
 		<span class="ic" style:background={r.color ? tint(r.color) : undefined}>
 			<Icon class="size-3.5" color={r.color ?? (r.current ? ink.text : ink.muted)} data-n="lm-{uid}-{i}" />
 		</span>
+		{/if}
 		<span class="name">{r.label}</span>
 		{#if r.waiting}<span class="dot" title="Needs your approval"></span>{/if}
 		<span class="right">
@@ -121,6 +133,9 @@
 		height: 1.5rem;
 		border-radius: 0.4375rem;
 		background: var(--hb-surface-hover);
+	}
+	.ic.own {
+		background: none;
 	}
 	.name {
 		min-width: 0;

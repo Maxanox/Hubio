@@ -49,7 +49,8 @@
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import CornerDownLeftIcon from '@lucide/svelte/icons/corner-down-left';
-	import FileIcon from '@lucide/svelte/icons/file';
+	import FileIcon from '../files/FileIcon.svelte';
+	import { entryOf } from '#lib/files.js';
 	import ClipboardIcon from '@lucide/svelte/icons/clipboard';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import TimerIcon from '@lucide/svelte/icons/timer';
@@ -183,7 +184,8 @@
 		// La vue du raccourci (Super+K, J ou T) ; sinon la conversation si
 		// Hubio y travaille. Super+J ouvre la conversation de là où l'on est
 		// (décision 47) : celle du hub de la page, sinon Hubio Omniscient.
-		session.omniscient = false;
+		session.omniscient = session.requestedOmniscient;
+		session.requestedOmniscient = false;
 		const view = session.requestedView;
 		session.requestedView = null;
 		inside = null;
@@ -752,11 +754,22 @@
 		previousConv = conv;
 		feedShown = open;
 		const watch = newItem || !untrack(() => far);
-		const settle = () => (watch ? atBottom() : measure());
+		const settle = () => {
+			// Opened for one request (the bell, Pulse): its end, where its buttons are.
+			const asked = session.requestedExchange === null ? null : feed?.querySelector(`[data-exchange="${session.requestedExchange}"]`);
+			if (feed && asked) {
+				feed.scrollTop += asked.getBoundingClientRect().bottom - feed.getBoundingClientRect().top - feed.clientHeight * 0.7;
+				measure();
+			} else if (watch) atBottom();
+			else measure();
+		};
 		setTimeout(settle, 0);
 		// Formulas and chips take their real height a little later; not if the
 		// user has scrolled up meanwhile.
-		setTimeout(() => (newItem || !untrack(() => far)) && settle(), 150);
+		setTimeout(() => {
+			if (newItem || session.requestedExchange !== null || !untrack(() => far)) settle();
+			session.requestedExchange = null;
+		}, 150);
 	});
 
 	// ---- Threads -------------------------------------------------------------
@@ -1005,10 +1018,8 @@
 									<AppIcon id={r.id ?? ''} kind="app" size="sm" />
 								{:else if r.kind === 'thread' || r.kind === 'agent'}
 									<AppIcon id={r.id ?? ''} kind="agent" size="sm" />
-								{:else if r.kind === 'doc'}
-									<FileTextIcon class="size-4" color={ink.muted} data-n={n()} />
-								{:else if r.kind === 'file'}
-									<FileIcon class="size-4" color={ink.muted} data-n={n()} />
+								{:else if r.kind === 'doc' || r.kind === 'file'}
+									<FileIcon entry={entryOf(r.member?.target ?? (r.id ?? r.title).replace(/^(doc|file):/, ''))} thumb={48} />
 								{:else if r.kind === 'web'}
 									<GlobeIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else}

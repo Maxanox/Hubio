@@ -12,7 +12,7 @@
 	// ever typed as a path.
 	import { onMount, untrack } from 'svelte';
 	import { core, type OsItem } from '#lib';
-	import { breadcrumb, type BreadcrumbHub, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
+	import { breadcrumb, refOf, type BreadcrumbHub, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { shortcutKey } from '#lib/shortcuts.svelte.js';
 	import type { HubMember } from '#lib/hubs.js';
@@ -138,6 +138,7 @@
 				id,
 				label: x.label,
 				icon: TAB_ICONS[x.icon],
+				ref: refOf(x),
 				current: x.key === hub.tab,
 				waiting: x.waiting,
 				right: t ? 'Go' : x.detail,
@@ -170,6 +171,7 @@
 					id,
 					label: c.title,
 					icon: iconOf(c),
+					ref: c.kind === 'agent' ? undefined : c.ref,
 					right: added[c.ref] ? undefined : c.match === 'content' ? `mentions “${hub.name}”` : 'named like it',
 					live: added[c.ref] ? 'Added' : undefined,
 					group: k === 0 ? 'Might belong here' : undefined
@@ -191,6 +193,7 @@
 					id,
 					label: c.title,
 					icon: iconOf(c),
+					ref: c.kind === 'agent' ? undefined : c.ref,
 					right: added[c.ref] ? undefined : `${whereOf(c)} · Add`,
 					live: added[c.ref] ? 'Added' : undefined,
 					group: k === 0 ? `Add to ${hub.name}` : undefined

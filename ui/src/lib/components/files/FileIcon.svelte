@@ -35,7 +35,7 @@
 	import { fileUrl, kindOf } from '#lib/files.js';
 	import { ink, tint } from '#lib/palette.svelte.js';
 
-	let { entry, size = 'sm', thumb = 0 }: { entry: { id?: string; name: string; dir: boolean; path?: string; size?: number; modified_ms?: number }; size?: 'sm' | 'lg'; /** Pixels of the small picture; 0: the icon. */ thumb?: number } = $props();
+	let { entry, size = 'sm', thumb = 0 }: { entry: { id?: string; name: string; dir: boolean; path?: string; size?: number; modified_ms?: number }; size?: 'xs' | 'sm' | 'lg'; /** Pixels of the small picture; 0: the icon. */ thumb?: number } = $props();
 
 	const kind = $derived(kindOf(entry));
 	const Icon = $derived(ICONS[kind]);
@@ -50,7 +50,7 @@
 	<img class={['thumb', size]} {src} alt="" onerror={() => (broken = src)} />
 {:else}
 	<span class={['icon', size]}>
-		{#key color}<Icon class={size === 'lg' ? 'size-10' : 'size-4'} {color} strokeWidth={size === 'lg' ? 1.25 : 1.75} data-n="file-{n}-{color}" />{/key}
+		{#key color}<Icon class={size === 'lg' ? 'size-10' : size === 'xs' ? 'size-3.5' : 'size-4'} {color} strokeWidth={size === 'lg' ? 1.25 : 1.75} data-n="file-{n}-{color}" />{/key}
 	</span>
 {/if}
 

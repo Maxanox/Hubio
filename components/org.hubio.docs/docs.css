@@ -25,8 +25,10 @@ html, body { margin: 0; height: 100%; }
 .app-icon {
   width: 1.5rem; height: 1.5rem; border-radius: 0.45rem;
   display: flex; align-items: center; justify-content: center;
+  color: rgb(222 98 150);
   background: rgb(236 140 178 / 0.14); border: 1px solid rgb(236 140 178 / 0.2);
 }
+.search svg { color: var(--hb-text-3); }
 .search {
   margin: 1rem 1rem 0.75rem; padding: 0 0.625rem; height: 2rem; flex: none;
   border-radius: var(--hb-radius-sm);

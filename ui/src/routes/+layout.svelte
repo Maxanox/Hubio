@@ -158,7 +158,6 @@
 				now={session.now}
 				system={session.system}
 				running={session.running.length}
-				pending={session.pending.length}
 				{app}
 			/>
 		</div>

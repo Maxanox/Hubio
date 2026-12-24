@@ -127,7 +127,7 @@
 				rows.push({ id: `h:${h.id}`, label: h.name, icon: i.icon, color: i.color, right: ago(r.at_ms) });
 			} else if (r.kind === 'app') {
 				if (!memo.apps.some((a) => a.id === r.id)) continue;
-				rows.push({ id: `a:${r.id}`, label: appName(r.id), icon: AppWindowIcon, right: ago(r.at_ms) });
+				rows.push({ id: `a:${r.id}`, label: appName(r.id), icon: AppWindowIcon, ref: `app:${r.id}`, right: ago(r.at_ms) });
 			} else if (r.kind === 'tool') {
 				const t = TOOLS.find((x) => x.id === r.id);
 				if (t) rows.push({ id: `o:${t.id}`, label: t.label, icon: t.icon, right: ago(r.at_ms) });
@@ -153,7 +153,7 @@
 			icon: LayersIcon,
 			right: 'tab'
 		})),
-		...memo.apps.map((a) => ({ id: `a:${a.id}`, label: a.name, icon: AppWindowIcon, right: 'app' })),
+		...memo.apps.map((a) => ({ id: `a:${a.id}`, label: a.name, icon: AppWindowIcon, ref: `app:${a.id}`, right: 'app' })),
 		...TOOLS.map((t) => ({ id: `o:${t.id}`, label: t.label, icon: t.icon, right: 'tool' })),
 		{ id: 'threads', label: 'Threads', icon: BotIcon, right: 'with Hubio' }
 	]);

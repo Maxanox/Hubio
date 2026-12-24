@@ -278,6 +278,19 @@ de la page une fois qu'on l'a quittée.
 
 ![Le même hub en clair](hub-light.webp)
 
+### Ce qui attend ta réponse, au même endroit
+
+- **La cloche montre ce qui attend.** Elle comptait les demandes mais ne menait
+  nulle part quand elles venaient du chat. Un clic les montre maintenant toutes,
+  avec Allow, Deny et View, même par-dessus une app ou un site. View ouvre la
+  bonne conversation, à la hauteur de la demande et plus à la fin.
+- **Chaque chose a la même icône partout** : dans la recherche, les pastilles
+  des réponses et les menus de la barre. Une photo y a sa miniature.
+- **Le thème clair a été revu page par page** : Home, Agenda, Files, Hubs,
+  Store, Docs, Tables, réglages, menus et pages Web.
+
+![Ce qui attend, sous la cloche](waiting.webp)
+
 ## Choisi en route
 
 - **Un seul calque par-dessus tout.** Tout ce que Hubio pose sur une app passe

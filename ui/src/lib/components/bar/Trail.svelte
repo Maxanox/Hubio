@@ -17,7 +17,7 @@
 	import { memo } from '#lib/memo.js';
 	import { windows } from '#lib/floating.svelte.js';
 	import { hubs } from '#lib/hubs.js';
-	import { breadcrumb, FIXED_TABS, atTheRight, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
+	import { breadcrumb, FIXED_TABS, atTheRight, refOf, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import { params } from '#lib/navigation.js';
 	import { session } from '#lib/session.svelte.js';
 	import { basePage } from '#lib/pages/base.js';
@@ -214,9 +214,9 @@
 			if (!h) return [];
 			// The menu itself is TabMenu ("Go to or add a tab"); these are
 			// the neighbours for the wheel.
-			return h.tabs.map((t) => ({ id: `t:${t.key}`, label: t.label, icon: ICONS[t.icon], current: t.key === h.tab }));
+			return h.tabs.map((t) => ({ id: `t:${t.key}`, label: t.label, icon: ICONS[t.icon], ref: refOf(t), current: t.key === h.tab }));
 		}
-		return memo.apps.map((a) => ({ id: `a:${a.id}`, label: a.name, icon: AppWindowIcon, current: a.id === n.key }));
+		return memo.apps.map((a) => ({ id: `a:${a.id}`, label: a.name, icon: AppWindowIcon, ref: `app:${a.id}`, current: a.id === n.key }));
 	}
 
 	/** The open menu is the hub's tab menu ("Go to or add a tab"). */

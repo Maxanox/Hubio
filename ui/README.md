@@ -32,8 +32,7 @@ sous `hubio://theme/hubio.css`. Règles pour une page ou un composant :
 - un lien vers une page se construit avec `resolve('/apps')` de `$app/paths`
   (routeur par fragment, voir `vite.config.ts`) et on navigue avec `goto`,
   jamais `href="/apps"` ni `location.assign`, qui rechargeraient toute
-  l'interface ; un `#ancre` ne sert plus d'ancre (`showThreads` dans
-  `src/lib/navigation.ts` fait défiler à la main).
+  l'interface ; un `#ancre` ne sert plus d'ancre.
 
 Deux écarts de Servo sont contournés, voir
 `src/lib/servo-compat.ts` et `docs/essai-servo.md`.

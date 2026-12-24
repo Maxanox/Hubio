@@ -4,22 +4,9 @@
 // voir vite.config.ts) : passer d'une page à l'autre ne recharge rien. Les
 // liens se construisent donc avec `resolve()` de `$app/paths`, jamais en dur
 // (« /apps » rechargerait toute l'interface), et un fragment ne peut plus
-// servir d'ancre : on fait défiler à la main.
+// servir d'ancre.
 
-import { goto } from '$app/navigation';
-import { resolve } from '$app/paths';
 import { page } from '$app/state';
-import { tick } from 'svelte';
-
-/** Mène aux threads de l'accueil (la cloche de la barre), depuis n'importe quelle page. */
-export async function showThreads(event?: MouseEvent): Promise<void> {
-	event?.preventDefault();
-	if (page.route.id !== '/') {
-		await goto(resolve('/'));
-		await tick();
-	}
-	document.getElementById('threads')?.scrollIntoView({ block: 'start' });
-}
 
 /**
  * Les paramètres de la page (`#/hub?id=…`). Avec le routeur par fragment, ils

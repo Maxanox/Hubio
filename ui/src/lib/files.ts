@@ -20,6 +20,12 @@ const BY_EXT = new Map<string, FileKind>(
 );
 
 export const extension = (name: string) => (/^.+\.([^.]+)$/.exec(name)?.[1] ?? '').toLowerCase();
+/** What the catalogue knows of a file is its path: no extension, a folder. */
+export function entryOf(path: string): { name: string; dir: boolean; path: string } {
+	const name = path.split('/').pop() ?? path;
+	return { name, dir: !/.\.[^.\s]+$/.test(name), path };
+}
+
 export const kindOf = (e: { name: string; dir: boolean }): FileKind =>
 	e.dir ? 'folder' : (BY_EXT.get(extension(e.name)) ?? 'other');
 

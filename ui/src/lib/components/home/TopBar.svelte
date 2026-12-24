@@ -10,33 +10,29 @@
 	import PictureInPicture2Icon from '@lucide/svelte/icons/picture-in-picture-2';
 	import { beside } from '#lib/beside.svelte.js';
 	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
-	import { showThreads } from '#lib/navigation.js';
 	import type { SystemInfo } from '#lib';
 	import { ink } from '#lib/palette.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import Pulse from '../pulse/Pulse.svelte';
 	import DownloadsMenu from '../bar/DownloadsMenu.svelte';
+	import NeedsMenu from '../bar/NeedsMenu.svelte';
 	import MachineMenu from '../bar/MachineMenu.svelte';
 	import Trail from '../bar/Trail.svelte';
 	import Counter from '../Counter.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import BlocksIcon from '@lucide/svelte/icons/blocks';
-	import BellIcon from '@lucide/svelte/icons/bell';
-	import BellRingIcon from '@lucide/svelte/icons/bell-ring';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 
 	let {
 		now,
 		system,
 		running,
-		pending,
 		app
 	}: {
 		now: Date;
 		system: SystemInfo | null;
 		running: number;
-		pending: number;
 		/** L'app ouverte seule (son bouton Float). */
 		app?: { id: string; name: string };
 	} = $props();
@@ -51,14 +47,6 @@
 		if (history.length > 1) history.back();
 		else goto(resolve('/'));
 	}
-
-	// Une demande de plus : la cloche s'agite une fois (pas à l'arrivée sur la page).
-	let before: number | undefined;
-	let ringing = $state(false);
-	$effect(() => {
-		if (before !== undefined && pending > before) ringing = true;
-		before = pending;
-	});
 
 	const date = $derived(
 		now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -102,21 +90,7 @@
 			<BotIcon class="size-3.5" color={ink.muted} />
 			<Counter value={running} />
 		</button>
-		<a
-			href={resolve('/')}
-			onclick={showThreads}
-			class={['chip', pending > 0 && 'alert']}
-			title={pending > 0 ? `${pending} approval request(s)` : 'No pending requests'}
-		>
-			{#if pending > 0}
-				<span class={['inline-flex', ringing && 'hb-nudge']} onanimationend={() => (ringing = false)}>
-					<BellRingIcon class="size-3.5" color={ink.warn} />
-				</span>
-				<Counter value={pending} />
-			{:else}
-				<BellIcon class="size-3.5" color={ink.muted} />
-			{/if}
-		</a>
+		<NeedsMenu />
 		<a href={resolve('/agenda')} class="chip clock" title="Agenda">
 			<span>{date}</span>
 			<span class="time">{time}</span>
@@ -191,10 +165,5 @@
 	button.chip:hover {
 		background: var(--hb-surface-hover);
 		color: var(--hb-text);
-	}
-	.chip.alert {
-		background: var(--hb-warn-soft);
-		color: var(--hb-warn);
-		font-weight: 500;
 	}
 </style>

@@ -16,18 +16,18 @@
   <aside id="side">
     <header class="header">
       <div class="mark">
-        <div class="app-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(120,200,160)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg></div>
+        <div class="app-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/></svg></div>
         <span>Tables</span>
         <span id="place" class="place"></span>
       </div>
-      <button id="newTable" class="hb-btn quiet icon" title="New workbook (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+      <button id="newTable" class="hb-btn quiet icon" title="New workbook (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
     </header>
     <form id="create" class="create is-hidden">
       <input id="name" class="hb-input" type="text" placeholder="Workbook name" autocomplete="off">
       <div id="starts"><span>Empty, or from</span></div>
     </form>
     <div class="search">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgb(112,115,128)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="filter" type="text" placeholder="Search" autocomplete="off">
     </div>
     <nav id="list"></nav>
@@ -45,7 +45,7 @@
 
     <div id="table" class="is-hidden">
       <div class="bar">
-        <button id="toList" class="hb-btn quiet icon" title="Back to the list" aria-label="Back to the list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+        <button id="toList" class="hb-btn quiet icon" title="Back to the list" aria-label="Back to the list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
         <div class="note-title">
           <div id="title"></div>
           <div id="path"></div>
@@ -60,19 +60,19 @@
         <button class="tool" data-f="strike" title="Strikethrough"><s>S</s></button>
         <span class="tools-line"></span>
         <button class="tool" data-menu="color" title="Text color"><span class="letter-color">A</span></button>
-        <button class="tool" data-menu="background" title="Fill color"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></svg></button>
+        <button class="tool" data-menu="background" title="Fill color"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></svg></button>
         <span class="tools-line"></span>
-        <button class="tool" data-h="left" title="Align left"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h12M3 18h16"/></svg></button>
-        <button class="tool" data-h="center" title="Center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M6 12h12M4 18h16"/></svg></button>
-        <button class="tool" data-h="right" title="Align right"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M9 12h12M5 18h16"/></svg></button>
-        <button class="tool" data-f="wrap" title="Wrap text"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h15a3 3 0 1 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/></svg></button>
+        <button class="tool" data-h="left" title="Align left"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h12M3 18h16"/></svg></button>
+        <button class="tool" data-h="center" title="Center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M6 12h12M4 18h16"/></svg></button>
+        <button class="tool" data-h="right" title="Align right"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M9 12h12M5 18h16"/></svg></button>
+        <button class="tool" data-f="wrap" title="Wrap text"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h15a3 3 0 1 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/></svg></button>
         <span class="tools-line"></span>
         <button class="tool large" data-menu="format" title="Number format"><span id="formatName">General</span> ▾</button>
         <button class="tool" data-fmt="0%" title="Percent">%</button>
         <button class="tool" data-fmt="#,##0.00" title="Number with 2 decimals">.00</button>
         <button class="tool" data-sum="1" title="Sum of the numbers above">Σ</button>
         <span class="tools-line"></span>
-        <button id="chartButton" class="tool" title="Chart of these cells"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17v-4"/><path d="M13 17V7"/><path d="M18 17v-7"/></svg></button>
+        <button id="chartButton" class="tool" title="Chart of these cells"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 17v-4"/><path d="M13 17V7"/><path d="M18 17v-7"/></svg></button>
         <button class="tool large" data-menu="freeze" title="Freeze rows and columns">Freeze ▾</button>
       </div>
       <div class="formula">
@@ -87,7 +87,7 @@
         <aside id="chart" class="is-hidden">
           <header>
             <strong id="chartTitle"></strong>
-            <button id="chartClose" class="hb-btn quiet icon" title="Remove the chart" aria-label="Remove the chart"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgb(160,163,175)" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+            <button id="chartClose" class="hb-btn quiet icon" title="Remove the chart" aria-label="Remove the chart"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
           </header>
           <div id="chartKinds"></div>
           <div id="chartHost"></div>

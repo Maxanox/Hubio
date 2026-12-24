@@ -172,7 +172,7 @@ export const plainText = (s: string) =>
 		.replace(/(^|\s)(?:#{1,6}|\||-{3,})(?=\s|$)/g, '$1')
 		.replace(/\s[-*+](?=\s)/g, ' ·')
 		.replace(/\*\*|__|~~|`/g, '')
-		.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
 		.replace(/\s+/g, ' ')
 		.trim();
 
@@ -222,7 +222,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				key: 'here:' + c.key,
 				kind: c.objectKind === 'doc' ? 'doc' : c.objectKind === 'file' ? 'file' : 'app',
 				title: c.name,
-				sub: c.objectKind,
+				sub: c.objectKind === 'view' ? 'view' : undefined,
 				what: 'Open here',
 				id: c.key
 			})
@@ -368,7 +368,8 @@ export function groupResults(d: SearchData): ResultGroup[] {
 		if (hubHere && c.hubs?.some((h) => h.id === hubHere)) continue;
 		const h = c.hubs?.[0];
 		// Trouvé par son contenu : l'extrait dit pourquoi.
-		const excerpt = c.snippet ? ` · “${plainText(c.snippet)}”` : '';
+		const said = c.snippet ? plainText(c.snippet) : '';
+		const excerpt = said ? ` · “${said}”` : '';
 		const count = inner.length;
 		if (h) {
 			inner.push({
@@ -376,7 +377,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				key: `in:${h.id}:${c.kind}:${path}`,
 				kind: c.kind,
 				title: c.title,
-				sub: `${c.kind} · ${h.name}${excerpt}`,
+				sub: h.name + excerpt,
 				what: 'Open in hub',
 				id: h.id,
 				member: { kind: c.kind, target: path }
@@ -386,7 +387,7 @@ export function groupResults(d: SearchData): ResultGroup[] {
 				key: 'doc:' + path,
 				kind: 'doc',
 				title: c.title,
-				sub: 'doc' + excerpt,
+				sub: excerpt.replace(' · ', '') || undefined,
 				what: 'Open in Docs',
 				id: 'org.hubio.docs',
 				member: { kind: 'doc', target: path }
@@ -469,6 +470,8 @@ export function groupResults(d: SearchData): ResultGroup[] {
 	add(
 		'In conversations',
 		(d.found ?? [])
+			// The word was only in what a page's tag says, not in a sentence.
+			.filter((t) => readableExcerpt(t.snippet))
 			.map(
 				(t): Result =>
 					t.thread === null

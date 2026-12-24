@@ -65,6 +65,9 @@ export interface BreadcrumbHub {
   openWeb: (url: string) => Promise<string | void>;
 }
 
+/** What a tab holds (`app:<id>`, `file:<path>`…), when it holds one thing. */
+export const refOf = (t: BreadcrumbTab) => (/^(app|file|doc):/.test(t.key) ? t.key : undefined);
+
 /** The tabs every hub has: switching hub keeps them. */
 export const FIXED_TABS = ["overview", "threads", "activity", "web"];
 
@@ -72,6 +75,8 @@ export const FIXED_TABS = ["overview", "threads", "activity", "web"];
 export const MACHINE_MENU = -2;
 /** The files from the Web, beside it. */
 export const DOWNLOADS_MENU = -3;
+/** What waits for the user's answer (the bell). */
+export const NEEDS_MENU = -4;
 /** A menu of the right end of the bar, not of the trail. */
 export const atTheRight = (menu: number | null) => menu !== null && menu <= MACHINE_MENU;
 

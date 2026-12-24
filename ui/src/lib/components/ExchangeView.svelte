@@ -113,7 +113,7 @@
 	const sender = $derived(author ?? (ex.task.routine ? `Routine · ${ex.task.routine}` : undefined));
 </script>
 
-<div class={['exchange', entering && 'hb-enter']}>
+<div class={['exchange', entering && 'hb-enter']} data-exchange={ex.task.id}>
 	{#if !ex.wake}
 		{#if message}
 			<button class="author from" title="Open that conversation" onclick={() => session.openConversation(message.from_hub)}>

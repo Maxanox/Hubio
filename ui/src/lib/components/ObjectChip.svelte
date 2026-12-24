@@ -12,7 +12,7 @@
 	// d'un clic ; un agent et un fichier sont seulement nommés.
 	import { resolve } from '$app/paths';
 	import { core } from '#lib';
-	import { fileUrl, kindOf } from '#lib/files.js';
+	import { entryOf, fileUrl, kindOf } from '#lib/files.js';
 	import { openPath } from '#lib/open-path.js';
 	import { stripTags, type CitedObject } from '#lib/objects.js';
 	import Self from './ObjectChip.svelte';
@@ -23,8 +23,7 @@
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import MessagesIcon from '@lucide/svelte/icons/messages-square';
 	import BotIcon from '@lucide/svelte/icons/bot';
-	import FileIcon from '@lucide/svelte/icons/file';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import FileIcon from './files/FileIcon.svelte';
 
 	let {
 		object,
@@ -150,11 +149,11 @@
 				encodeURIComponent(thing.kind === 'doc' ? 'app:org.hubio.docs' : 'file:' + key)}
 			title={`Open in ${inHub.name}`}
 		>
-			{#if thing.kind === 'doc'}<FileTextIcon class="size-3.5" color={ink.accent} />{:else}<FileIcon class="size-3.5" color={ink.accent} />{/if}<span>{thing.title}</span>
+			<FileIcon entry={entryOf(key)} size="xs" /><span>{thing.title}</span>
 		</a>
 	{:else if thing}
 		<button type="button" class="hb-object" title="Open" onclick={() => openPath(key)}>
-			{#if thing.kind === 'doc'}<FileTextIcon class="size-3.5" color={ink.accent} />{:else}<FileIcon class="size-3.5" color={ink.accent} />{/if}<span>{thing.title}</span>
+			<FileIcon entry={entryOf(key)} size="xs" /><span>{thing.title}</span>
 		</button>
 	{:else if looked}
 		<!-- Plus rien sous cet identifiant : le nom donné, s'il y en a un. -->
@@ -179,14 +178,14 @@
 	</button>
 {:else if object.tag === 'File' && /^~\//.test(object.id)}
 	<button type="button" class="hb-object" title={object.id} onclick={() => openPath(object.id)}>
-		<FileIcon class="size-3.5" color={ink.accent} /><span>{name}</span>
+		<FileIcon entry={entryOf(object.id)} size="xs" /><span>{name}</span>
 	</button>
 {:else}
 	<span class="hb-object inert" title={object.id}>
 		{#if object.tag === 'Agent'}
 			<BotIcon class="size-3.5" color={ink.accent} />
 		{:else if object.tag === 'File'}
-			<FileIcon class="size-3.5" color={ink.accent} />
+			<FileIcon entry={entryOf(object.id)} size="xs" />
 		{:else}
 			<MessagesIcon class="size-3.5" color={ink.accent} />
 		{/if}<span>{name}</span>
