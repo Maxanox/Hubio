@@ -14,7 +14,8 @@ function widthOf(word: string, style: CSSStyleDeclaration): number {
 	if (pen === undefined) pen = document.createElement('canvas').getContext('2d');
 	if (!pen) return 0;
 	pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-	return pen.measureText(word).width;
+	const spacing = parseFloat(style.letterSpacing) || 0;
+	return pen.measureText(word).width + spacing * word.length;
 }
 
 /** The faults of the widget drawn in `box`, in the size `size`. */
@@ -32,7 +33,7 @@ export function measure(box: HTMLElement, size: string): string[] {
 		right = Math.max(right, r.right);
 	};
 
-	for (const el of box.querySelectorAll<HTMLElement>('.text, .title, .value, .caption, .name, .ticks span')) {
+	for (const el of box.querySelectorAll<HTMLElement>('.text, .title, .value, .caption, .name, .when, .ticks span')) {
 		const text = (el.textContent ?? '').trim();
 		if (!text) continue;
 		const r = el.getBoundingClientRect();
@@ -54,13 +55,13 @@ export function measure(box: HTMLElement, size: string): string[] {
 		} else if (!oneLine && style.overflow === 'hidden' && el.scrollHeight > el.clientHeight + 4) {
 			facts.push(`${size}: the text ${quoted(text)} has more lines than it can show`);
 		} else if (!oneLine) {
-			const word = text.split(/\s+/).find((w) => widthOf(w, style) > r.width + SLACK);
+			const word = text.split(/\s+/).find((w) => widthOf(w, style) > r.width * 1.03 + SLACK);
 			if (word) facts.push(`${size}: the word ${quoted(word)} does not fit (needs ${Math.ceil(widthOf(word, style))} px, has ${Math.floor(r.width)})`);
 		}
 		const out = Math.max(card.left - r.left, r.right - card.right, card.top - r.top, r.bottom - card.bottom);
 		if (out > SLACK) facts.push(`${size}: the text ${quoted(text)} goes ${Math.round(out)} px out of the card`);
 	}
-	for (const el of box.querySelectorAll('.art, .icon, .ring-gauge, .chart, .points, .track, .steps')) {
+	for (const el of box.querySelectorAll('.art, .icon, .ring-gauge, .chart, .points, .track, .steps, .simple > .bar')) {
 		const r = el.getBoundingClientRect();
 		if (r.width < 1 || r.height < 1) continue;
 		seen(r);
@@ -71,13 +72,17 @@ export function measure(box: HTMLElement, size: string): string[] {
 		const shown = (Math.max(0, wide) * Math.max(0, high)) / (r.width * r.height);
 		if (shown < 0.9) facts.push(`${size}: ${Math.round((1 - shown) * 100)}% of a ${name} is out of the card (fine only if meant)`);
 	}
+	// A filled panel is content too.
+	for (const el of box.querySelectorAll<HTMLElement>('.stack, .tile-grid, .z')) {
+		if (el.style.background || el.style.backgroundColor) seen(el.getBoundingClientRect());
+	}
 	// A drawing or a shape that covers the card fills it.
 	const covered = [...box.querySelectorAll('.cover, .scene')].some((el) => el.getBoundingClientRect().height > card.height * 0.8);
 	if (!covered && bottom > top) {
 		const high = (bottom - top) / card.height;
 		const wide = (right - left) / card.width;
-		if (high < FULL_ENOUGH) facts.push(`${size}: the content fills only ${Math.round(high * 100)}% of the height, the rest is empty`);
-		else if (wide < FULL_ENOUGH) facts.push(`${size}: the content fills only ${Math.round(wide * 100)}% of the width, the rest is empty`);
+		if (high < FULL_ENOUGH) facts.push(`${size}: the content fills only ${Math.round(high * 100)}% of the height, the rest is empty (fine only if meant)`);
+		else if (wide < FULL_ENOUGH) facts.push(`${size}: the content fills only ${Math.round(wide * 100)}% of the width, the rest is empty (fine only if meant)`);
 	}
 	return facts;
 }

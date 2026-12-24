@@ -497,8 +497,9 @@ impl Bridge {
         Ok(kept)
     }
 
-    /// The picture of a widget draft, for the agent that waits for it.
-    pub fn draft_drawn(&self, id: &str, picture: &str) -> anyhow::Result<()> {
+    /// The picture of a widget draft, for the agent that waits for it;
+    /// `None`: it can't be drawn.
+    pub fn draft_drawn(&self, id: &str, picture: Option<&str>) -> anyhow::Result<()> {
         let Role::Home { core, .. } = &self.role else {
             anyhow::bail!("not the home bridge");
         };

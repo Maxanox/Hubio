@@ -26,6 +26,8 @@ class Look {
 	/** For the shell: one call at a time, then the latest look. */
 	#next: Painted | null = null;
 	#sending = false;
+	/** False on a page out of sight: it takes the look, the shell keeps its own. */
+	tells = true;
 
 	get now(): Appearance {
 		return this.view.look;
@@ -72,7 +74,7 @@ class Look {
 			this.light = p.light;
 			setPalette(p);
 			repaintIcons();
-			void this.#tell(p);
+			if (this.tells) void this.#tell(p);
 		});
 	}
 

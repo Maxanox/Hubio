@@ -178,7 +178,10 @@ class Pulse {
     const draft = v.draft ?? null;
     if (draft !== this.#draft) {
       this.#draft = draft;
-      shell.draftLoad(draft).catch(() => {});
+      // It can't be drawn: the agent is told, rather than left to wait.
+      shell.draftLoad(draft).catch(() => {
+        if (draft) core.widgetDrawn(draft).catch(() => {});
+      });
     }
     // Au premier passage, les événements d'avant ne se rejouent pas ; un
     // cœur relancé repart de zéro.

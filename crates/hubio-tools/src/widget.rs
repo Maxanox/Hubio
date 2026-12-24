@@ -246,10 +246,13 @@ impl Tool for WidgetCheck {
     }
 }
 
-/// How long `widget_check` waits for the interface to draw a card.
+/// How long `widget_check` waits for its card to be drawn, once its turn
+/// comes.
 const DRAW_WAIT: Duration = Duration::from_secs(12);
 /// How long it waits for the picture once the page has measured the card.
 const PICTURE_WAIT: Duration = Duration::from_secs(4);
+/// How long it waits in all, its turn included.
+const LINE_WAIT: Duration = Duration::from_secs(40);
 /// The interface asks for drafts all the time; silent for this long, it is
 /// not there (no screen, a test) and nothing waits.
 const INTERFACE_GONE: Duration = Duration::from_secs(6);
@@ -284,8 +287,16 @@ pub struct Booth {
 #[derive(Default)]
 struct Line {
     last: u64,
-    drafts: VecDeque<(String, Value, Drawn)>,
+    drafts: VecDeque<Draft>,
     asked: Option<Instant>,
+}
+
+struct Draft {
+    id: String,
+    card: Value,
+    drawn: Drawn,
+    /// When its turn came.
+    since: Option<Instant>,
 }
 
 impl Booth {
@@ -307,30 +318,42 @@ impl Booth {
         }
         line.last += 1;
         let id = format!("d{}", line.last);
-        line.drafts.push_back((id.clone(), card, Drawn::default()));
-        let mut end = Instant::now() + wait;
-        let mut measured = false;
-        while let Some((_, _, d)) = line.drafts.iter().find(|(i, ..)| *i == id) {
-            if d.picture.is_some() {
+        line.drafts.push_back(Draft {
+            id: id.clone(),
+            card,
+            drawn: Drawn::default(),
+            since: None,
+        });
+        let last = Instant::now() + LINE_WAIT.max(wait);
+        let mut picture_by = None;
+        // Gone from the line: it can't be drawn.
+        while let Some(d) = line.drafts.iter().find(|d| d.id == id) {
+            if d.drawn.picture.is_some() {
                 break;
             }
             // Measured: the picture follows at once, or never.
-            if d.facts.is_some() && !measured {
-                measured = true;
-                end = end.min(Instant::now() + PICTURE_WAIT);
+            if d.drawn.facts.is_some() && picture_by.is_none() {
+                picture_by = Some(Instant::now() + PICTURE_WAIT);
             }
+            let end = d
+                .since
+                .map(|t| t + wait)
+                .into_iter()
+                .chain(picture_by)
+                .fold(last, Instant::min);
             let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
+            if left.is_zero() || line.asked.is_none_or(|t| t.elapsed() > INTERFACE_GONE) {
                 break;
             }
+            // Its turn can come meanwhile: looked at again each second.
             line = self
                 .changed
-                .wait_timeout(line, left)
+                .wait_timeout(line, left.min(Duration::from_secs(1)))
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-        let at = line.drafts.iter().position(|(i, ..)| *i == id)?;
-        let (_, _, drawn) = line.drafts.remove(at)?;
+        let at = line.drafts.iter().position(|d| d.id == id)?;
+        let drawn = line.drafts.remove(at)?.drawn;
         (drawn != Drawn::default()).then_some(drawn)
     }
 
@@ -338,27 +361,33 @@ impl Booth {
     pub fn first(&self) -> Option<String> {
         let mut line = self.line();
         line.asked = Some(Instant::now());
-        line.drafts
-            .iter()
-            .find(|(_, _, d)| d.picture.is_none())
-            .map(|(id, ..)| id.clone())
+        let draft = line.drafts.iter_mut().find(|d| d.drawn.picture.is_none())?;
+        draft.since.get_or_insert_with(Instant::now);
+        Some(draft.id.clone())
     }
 
     pub fn card(&self, id: &str) -> Option<Value> {
         self.line()
             .drafts
             .iter()
-            .find(|(i, ..)| i == id)
-            .map(|(_, card, _)| card.clone())
+            .find(|d| d.id == id)
+            .map(|d| d.card.clone())
     }
 
-    /// What the page measured, then the shell's picture. False if nobody
+    /// What the page measured, then the shell's picture; neither: it can't be
+    /// drawn, the agent stops waiting. False if nobody
     /// waits for this draft any more.
     pub fn drawn(&self, id: &str, facts: Option<Vec<String>>, picture: Option<String>) -> bool {
         let mut line = self.line();
-        let Some((_, _, drawn)) = line.drafts.iter_mut().find(|(i, ..)| i == id) else {
+        let Some(at) = line.drafts.iter().position(|d| d.id == id) else {
             return false;
         };
+        if facts.is_none() && picture.is_none() {
+            line.drafts.remove(at);
+            self.changed.notify_all();
+            return true;
+        }
+        let drawn = &mut line.drafts[at].drawn;
         if let Some(facts) = facts {
             drawn.facts = Some(
                 facts
@@ -432,9 +461,19 @@ mod tests {
         let facts = seen.facts.unwrap();
         assert_eq!((facts.len(), facts[0].len()), (MAX_FACTS, MAX_FACT));
         assert!(!booth.drawn(&id, None, None));
-        // Never drawn: the wait ends.
-        assert_eq!(booth.draw(&card, Duration::from_millis(20)), None);
-        assert_eq!(booth.first(), None);
+        // It can't be drawn: the wait ends at once.
+        let agent = {
+            let (booth, card) = (booth.clone(), card.clone());
+            std::thread::spawn(move || booth.draw(&card, long))
+        };
+        let id = loop {
+            if let Some(id) = booth.first() {
+                break id;
+            }
+            std::thread::yield_now();
+        };
+        assert!(booth.drawn(&id, None, None));
+        assert_eq!(agent.join().unwrap(), None);
     }
 
     #[test]

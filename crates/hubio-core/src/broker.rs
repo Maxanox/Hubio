@@ -1393,6 +1393,14 @@ impl Core {
                 let mut drawn: Option<Drawn> =
                     serde_json::from_str(&run.output).unwrap_or_default();
                 picture = drawn.as_mut().and_then(|d| d.picture.take());
+                // A connected agent only gets the text.
+                if self
+                    .tasks
+                    .get(&ticket.task)
+                    .is_some_and(|t| self.is_connected_work(t))
+                {
+                    picture = None;
+                }
                 TicketOutcome::Ran(self.widget_check_tool(
                     &ticket.arguments,
                     drawn.and_then(|d| d.facts),

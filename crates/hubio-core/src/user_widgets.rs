@@ -380,10 +380,52 @@ fn design_notes(c: &PreviewCard) -> Vec<String> {
             ));
         }
     }
+    for (path, v) in &views {
+        let mut drawings = Vec::new();
+        drawings_of(v, None, &mut drawings);
+        // Small ones are fine beside a large one, or in the small view.
+        let high = |d: &Value| match d["size"].as_f64() {
+            _ if d["fit"] == "cover" => 385.0,
+            size => size.unwrap_or(96.0),
+        };
+        let largest = drawings.iter().map(|(d, _)| high(d)).fold(0.0, f64::max);
+        if path != "views.S" && (1.0..80.0).contains(&largest) {
+            notes.push(format!(
+                "{path}: the drawing is only {largest} px high, too small to be recognised; 100 to 148, or a simpler icon"
+            ));
+        }
+        for (d, on_panel) in drawings {
+            // On a panel, the ground is not the card's.
+            let lost = match (&c.theme, d["svg"].as_str()) {
+                (Some(theme), Some(svg)) if !on_panel && d.get("background").is_none() => {
+                    crate::widget::melting(theme, svg)
+                }
+                _ => Vec::new(),
+            };
+            if !lost.is_empty() {
+                notes.push(format!(
+                    "{path}: in the drawing, {} melts into the ground of the card; if a main shape has it, give it a much lighter or darker color",
+                    lost.join(", ")
+                ));
+            }
+        }
+    }
     if !views.is_empty() && !c.views.contains_key("S") {
         notes.push("views.S: missing; the small size needs its own simpler view".into());
     }
     notes
+}
+
+/// The drawings of a view, each with whether a filled panel is under it.
+fn drawings_of<'a>(v: &'a Value, on_panel: Option<bool>, out: &mut Vec<(&'a Value, bool)>) {
+    // The background of the view itself covers the card.
+    let here = on_panel.unwrap_or(false) || v.get("background").is_some();
+    if v["type"] == "drawing" {
+        out.push((v, on_panel.unwrap_or(false)));
+    }
+    for child in v["children"].as_array().into_iter().flatten() {
+        drawings_of(child, Some(here), out);
+    }
 }
 
 /// Une clé `item` ou `action` n'importe où dans la carte (lignes, lignes
@@ -551,7 +593,9 @@ impl Core {
                 let cut = seen.as_ref().is_some_and(|s| !s.is_empty());
                 let mut next = String::new();
                 if cut {
-                    next.push_str("It draws badly: fix each thing in seen, then check again. ");
+                    next.push_str(
+                        "Look at each thing in seen: fix it unless it is meant, then check again. ",
+                    );
                 }
                 if !design.is_empty() {
                     next.push_str("The card is valid but plain: fix each design note. ");
@@ -565,7 +609,7 @@ impl Core {
                     "When nothing is left to fix, call widget_save with this same card (the corrections above are applied again)."
                 });
                 let drawn = match &seen {
-                    Some(_) => "drawn out of sight: seen lists what is wrong",
+                    Some(_) => "drawn out of sight: seen lists what looks wrong",
                     None => "not drawn: nobody has seen this card yet, don't say you looked at it",
                 };
                 let bytes = serde_json::to_vec(&c).map(|b| b.len()).unwrap_or(0);
@@ -851,6 +895,24 @@ mod broker_tests {
     use crate::policy::Policy;
     use hubio_protocol::protocol::Request;
 
+    /// Seen with a real model: a red guitar, small, on a red card.
+    #[test]
+    fn a_drawing_lost_on_its_ground_is_said() {
+        let notes = |size: u32, fill: &str| {
+            let card = json!({"theme": "ember", "views": {"M": {"type": "stack", "children": [
+                {"type": "text", "text": "25", "size": 64},
+                {"type": "drawing", "size": size, "svg": format!("<circle cx='50' cy='50' r='40' fill='{fill}'/><circle cx='50' cy='50' r='9' fill='#fff6e5'/>")}
+            ]}, "S": {"type": "stack", "children": [{"type": "text", "text": "25", "size": 64}, {"type": "bar", "value": 0.8}]}}});
+            design_notes(&parse_card(&card).unwrap()).join("\n")
+        };
+        let bad = notes(68, "#b9452b");
+        assert!(
+            bad.contains("68 px") && bad.contains("#b9452b melts"),
+            "{bad}"
+        );
+        assert_eq!(notes(120, "#2b2440"), "");
+    }
+
     /// Le vrai chemin : une tâche confiée au créateur de widgets vérifie
     /// une carte, la pose sur le Home, la met à jour puis l'enlève ; tout
     /// est permis par défaut (rien ne touche aux données de l'utilisateur).
@@ -934,7 +996,7 @@ mod broker_tests {
         assert_eq!(out["output"]["picture"], "UE5H", "{out}");
         let r: Value = serde_json::from_str(out["output"]["content"].as_str().unwrap()).unwrap();
         assert_eq!(r["seen"][0], "S: the text is cut");
-        assert!(r["next"].as_str().unwrap().contains("draws badly"));
+        assert!(r["next"].as_str().unwrap().contains("thing in seen"));
         let r = user(&mut core, "pulse_view", json!({}));
         assert!(r["draft"].is_null());
         let r = tool(

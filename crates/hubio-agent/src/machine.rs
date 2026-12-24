@@ -10,7 +10,9 @@
 //! réponse, ni nouvel appel ni nouveau débit). Après un plantage, le pilote
 //! recrée donc la boucle et la rejoue depuis le début : chaque effet déjà
 //! fait reçoit sa réponse enregistrée, et la boucle retrouve exactement son
-//! état. Aucune action n'est refaite.
+//! état. Aucune action n'est refaite. Seule exception : l'image rendue par un
+//! outil ([`Part::Picture`]) n'est pas au journal ; après un plantage, le
+//! modèle n'a plus que le texte du résultat.
 
 use hubio_protocol::model::{
     ChatReply, ContextLimits, Message, ModelError, ModelRequest, Part, Purpose, Role, StopReason,

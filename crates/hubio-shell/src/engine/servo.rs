@@ -389,6 +389,8 @@ struct ViewDelegate {
     /// This view is a Web page of a hub's Web tab: the shell follows it
     /// for the sidebar.
     page: bool,
+    /// The page of this widget draft, out of sight.
+    draft: Option<String>,
 }
 
 impl State {
@@ -520,6 +522,7 @@ impl State {
                         views: Some(Arc::clone(&views)),
                         visit: false,
                         page,
+                        draft: None,
                     };
                     // Une app qui sait flotter a son propre tampon (elle
                     // peut être visible en même temps qu'une autre) ; les
@@ -576,6 +579,7 @@ impl State {
                         views: Some(Arc::clone(&views)),
                         visit: true,
                         page: false,
+                        draft: None,
                     };
                     // Son propre tampon : elle est dessinée en même temps
                     // que ce qu'il y a dessous.
@@ -855,6 +859,7 @@ impl State {
             views: self.views.clone(),
             visit: false,
             page: false,
+            draft: Some(id.clone()),
         };
         let view = self.new_view(url, context, delegate);
         // One pixel for one pixel: a picture small enough for a model.
@@ -880,7 +885,7 @@ impl State {
                 }
             };
             std::thread::spawn(move || {
-                let sent = draft_png(&shot).and_then(|png| bridge.draft_drawn(&id, &png));
+                let sent = draft_png(&shot).and_then(|png| bridge.draft_drawn(&id, Some(&png)));
                 if let Err(e) = sent {
                     eprintln!("hubio-shell: widget draft not pictured: {e:#}");
                 }
@@ -1783,6 +1788,11 @@ impl WebViewDelegate for ViewDelegate {
                 eprintln!("hubio-shell: the app of view {id} crashed, closed: {reason}");
                 views.close(id);
             }
+            _ if let Some(id) = self.draft.clone() => {
+                eprintln!("hubio-shell: the page of a widget draft crashed: {reason}");
+                let bridge = Arc::clone(&self.bridge);
+                std::thread::spawn(move || bridge.draft_drawn(&id, None));
+            }
             (_, views) => {
                 eprintln!("hubio-shell: the home screen crashed, reloading: {reason}");
                 if let Some(views) = views {
@@ -2110,6 +2120,7 @@ impl ApplicationHandler<WakerEvent> for App {
             views,
             visit: false,
             page: false,
+            draft: None,
         };
         let context = Rc::new(
             state

@@ -14,6 +14,7 @@
 	import { measure } from '#lib/components/widget/measure.js';
 
 	iconColors('foreground');
+	appearance.tells = false;
 
 	const SIZES = [
 		{ size: 'S', width: 370, narrow: 290, height: 185 },
@@ -35,8 +36,15 @@
 	}
 	const measured = () => SIZES.flatMap(({ size }) => (boxes[size] ? measure(boxes[size], size) : []));
 
-	onMount(async () => {
+	onMount(() => {
 		const id = params().get('id') ?? '';
+		draw(id).catch((e) => {
+			console.error('widget draft', e);
+			core.widgetDrawn(id).catch(() => {});
+		});
+	});
+
+	async function draw(id: string) {
 		const [draft] = await Promise.all([core.widgetDraft(id), appearance.load().catch(() => {})]);
 		if (!draft.card) return;
 		card = draft.card;
@@ -46,7 +54,7 @@
 		narrow = true;
 		await settled();
 		// What is already said at the usual width is not said again.
-		const what = (f: string) => f.split(' (needs')[0];
+		const what = (f: string) => f.split(' (needs')[0].replace(/"[^"]*"|\d+/g, (m) => (m[0] === '"' ? m : '#'));
 		const known = new Set(facts.map(what));
 		for (const f of measured()) {
 			if (!known.has(what(f))) facts.push(f.replace(/^(\w)/, '$1 on a small screen'));
@@ -55,7 +63,7 @@
 		await settled();
 		await core.widgetDrawn(id, facts);
 		await shell.draftReady(id);
-	});
+	}
 </script>
 
 <div class="sheet">

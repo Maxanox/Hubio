@@ -122,9 +122,14 @@ impl OpenAiCompatible {
         let id = &self.info[0].id;
         match self.flavor {
             Flavor::Gemini => id.starts_with("gemini-"),
-            Flavor::OpenRouter => ["anthropic/claude-", "google/gemini-", "openai/gpt-5"]
-                .iter()
-                .any(|p| id.starts_with(p)),
+            Flavor::OpenRouter => [
+                "anthropic/claude-",
+                "google/gemini-",
+                "openai/gpt-5",
+                "openai/gpt-6",
+            ]
+            .iter()
+            .any(|p| id.starts_with(p)),
             Flavor::OpenAi | Flavor::Mistral => false,
         }
     }
@@ -742,6 +747,7 @@ mod tests {
         for (flavor, id) in [
             (Flavor::Gemini, "gemini-3.8-flash"),
             (Flavor::OpenRouter, "anthropic/claude-sonnet-5.6"),
+            (Flavor::OpenRouter, "openai/gpt-6-luna"),
         ] {
             let m = messages(flavor, id);
             assert_eq!(m.len(), 2, "{id}");

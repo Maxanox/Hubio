@@ -306,7 +306,7 @@ demande (« mets sur mon Home mes dépenses du mois »).
     `now_ms`, et les fautes (une par ligne), ou ce que chaque
     taille dessinera, avec `design` : des conseils quand la carte est
     juste mais terne (pas de thème, que des mots, pas de héros, pas de
-    vue S). Ils n'empêchent pas d'enregistrer. La carte est aussi
+    vue S, dessin trop petit ou fondu dans son fond). Ils n'empêchent pas d'enregistrer. La carte est aussi
     **dessinée hors de l'écran** avant la réponse (voir plus bas) ;
   - `widget_save {id?, name, request, card, size?}` : un widget neuf, posé
     à la fin du Home (taille M par défaut ; si le Home est plein, il
@@ -333,7 +333,7 @@ demande (« mets sur mon Home mes dépenses du mois »).
 
 ### L'agent regarde son widget
 
-`widget_check` attend que la carte soit dessinée, 12 s au plus, sans tenir le
+`widget_check` attend que la carte soit dessinée, 12 s au plus une fois son tour venu, sans tenir le
 verrou du cœur (`Booth`, `crates/hubio-tools/src/widget.rs`) :
 
 1. l'accueil apprend par `pulse_view` (`draft`) qu'une carte attend ; le
@@ -346,7 +346,8 @@ verrou du cœur (`Booth`, `crates/hubio-tools/src/widget.rs`) :
 
 L'agent reçoit `seen` (les mesures, utiles même à un modèle qui ne voit pas)
 et l'image si son modèle voit : Claude, GPT par l'API d'OpenAI, Gemini, et
-ces trois-là par OpenRouter. Les autres n'ont que le texte. Seule la dernière
-image reste dans la conversation ; le journal garde la réponse de l'outil sans
-elle (elle est dans l'appel au modèle, chiffré et effacé comme les autres). Sans interface (pas d'écran), rien n'attend et `drawn` dit que la
+ces trois-là par OpenRouter quand le modèle est choisi par son nom (pas
+`openrouter/auto`). Les autres n'ont que le texte. Seule la dernière
+image reste dans la conversation, et le journal n'en garde aucune. Un agent
+connecté (MCP) n'a que le texte. Sans interface (pas d'écran), rien n'attend et `drawn` dit que la
 carte n'a pas été dessinée : l'agent ne peut pas prétendre l'avoir vue.
