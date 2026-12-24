@@ -97,8 +97,12 @@
 		}
 	}
 	/** Qui a écrit la demande d'un tour, quand ce n'est pas l'utilisateur. */
-	const author = (t: Task) =>
-		outside ? `Asked in ${agentLabel}` : t.follows === undefined ? 'Hubio asked' : t.written_by === 'orchestrator' ? 'Hubio passed this on' : undefined;
+	const author = (t: Task) => {
+		// Who handed the work over: Hubio, or a connected agent.
+		const parent = session.tasks.find((p) => p.id === t.parent)?.agent;
+		const from = isConnected(parent) ? (agentName(parent) ?? 'A connected agent') : 'Hubio';
+		return outside ? `Asked in ${agentLabel}` : t.follows === undefined ? `${from} asked` : t.written_by === 'orchestrator' ? `${from} passed this on` : undefined;
+	};
 
 	let error = $state('');
 	let message = $state('');
@@ -415,6 +419,7 @@
 						{ex}
 						agent={agentLabel}
 						author={author(ex.task)}
+						last={outside && ex.task.id === last.id}
 						{agentName}
 						onthread={(id) => onopen?.(id)}
 						onretry={!outside && i === exchanges.length - 1 ? retry : undefined}

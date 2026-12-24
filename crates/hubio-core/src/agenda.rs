@@ -574,8 +574,10 @@ impl Core {
                 .and_then(|b| b.dismissed_ms),
             last_run_ms: before.as_ref().and_then(|b| b.last_run_ms),
             last_task: before.as_ref().and_then(|b| b.last_task),
+            // Whose words a request is: what Hubio does with it depends on it.
             by: before
                 .as_ref()
+                .filter(|b| writer.by == "hubio" || b.prompt == prompt)
                 .map_or_else(|| writer.by.to_owned(), |b| b.by.clone()),
             created_ms: before.as_ref().map_or(now, |b| b.created_ms),
             updated_ms: before.as_ref().map_or(now, |b| now.max(b.updated_ms + 1)),

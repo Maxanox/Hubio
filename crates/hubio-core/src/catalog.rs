@@ -916,7 +916,7 @@ impl Core {
                     private: labels.private,
                     // An agent outside Hubio wrote its title and its summary,
                     // and nobody here knows what it had read.
-                    untrusted: labels.untrusted || self.is_connected_work(t),
+                    untrusted: labels.untrusted || self.written_outside(t),
                     scope: t.hub.as_ref().map(|h| h.to_string()).unwrap_or_default(),
                     created_ms: created,
                     updated_ms: updated,

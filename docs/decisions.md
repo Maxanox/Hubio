@@ -933,17 +933,27 @@ avant le prototype ».
     donner les valeurs à Hubio pour qu'il remplisse lui-même (une page lui
     dicterait quoi écrire). Voir
     [web.md](web.md#remplir-un-formulaire-avec-le-profil).
-81. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
+81. **Un agent connecté peut tout ce que Hubio peut, si on le lui ouvre.**
+    Maxence (24 décembre 2026) : un agent connecté est un agent externe comme
+    un autre, il doit pouvoir faire tout comme Hubio s'il est réglé pour. Les
+    threads, les messages entre hubs, l'historique et l'apparence ont donc
+    chacun leur réglage, éteint par défaut, et « Open everything » ouvre tout.
+    Il n'est pas réveillé quand un thread finit (il tourne ailleurs) : il
+    attend avec `wait`. Ce que Hubio fait pour lui n'a ni la mémoire, ni le
+    profil, ni le Home : sinon un réglage fermé se contournerait en demandant
+    à Hubio. Complète les décisions 69, 75 et 78. Voir
+    [connected-agents.md](connected-agents.md).
+82. **Les modèles voient les images que leurs outils ont ouvertes.** Branche
     `claude/hubio-lab` (2026-12-24). Le résultat de l'outil ne porte que le
     chemin ; le cœur joint l'image à l'appel, réduite hors du cœur, seulement
     si ce thread l'a ouverte et si le fichier n'a pas changé. Ni l'image ni
     ses octets n'entrent dans le journal. Une capture d'écran est `untrusted`.
     Voir [files.md](files.md).
-82. **Le profil de développement optimise les dépendances.** Même branche. La
+83. **Le profil de développement optimise les dépendances.** Même branche. La
     démo se juge à l'usage, et Servo sans optimisation la rendait lente. La
     première compilation passe à 18 minutes sur 4 cœurs ; les suivantes ne
     recompilent que Hubio, sans optimisation.
-83. **La vue d'ensemble d'un hub est composée, pas remplie.** Même branche. Le
+84. **La vue d'ensemble d'un hub est composée, pas remplie.** Même branche. Le
     cœur comprend le contenu sans modèle et ne montre que ce qui sert ; Hubio
     écrit le brief, range et ajoute ses widgets. Les chiffres sont des jetons :
     un brief écrit le matin reste vrai le soir. Écarté : laisser le modèle lire

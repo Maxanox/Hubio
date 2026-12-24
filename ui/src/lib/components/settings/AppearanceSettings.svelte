@@ -195,7 +195,7 @@
 
 {#if appearance.view.by_hubio}
 	<div class="hubio">
-		<p class="min-w-0 flex-1 hb-text">Hubio changed the look: {appearance.view.by_hubio}</p>
+		<p class="min-w-0 flex-1 hb-text">{appearance.view.by_agent ?? 'Hubio'} changed the look: {appearance.view.by_hubio}</p>
 		<button type="button" class="hb-btn quiet" onclick={() => appearance.undoHubio().catch((e) => (error = String(e).replace(/^Error: /, '')))}>
 			Undo
 		</button>

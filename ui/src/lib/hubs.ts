@@ -362,6 +362,10 @@ export function proposal(p: PendingRequest, hubName: (id: string) => string = (i
 			return `Send a message to ${hub}`;
 		case 'task_delegate':
 			return s('description') || 'Start a thread';
+		case 'thread_forward':
+			return s('message') ? `Write in thread ${a.thread}: “${s('message')}”` : 'Write in a thread';
+		case 'appearance_set':
+			return s('summary') ? `Change how Hubio looks: ${s('summary')}` : 'Change how Hubio looks';
 		// Sans ces cas, la carte montrait la prose du modèle (la raison), coupée.
 		case 'hub_create':
 			return s('name') ? `Create the hub ${s('name')}` : 'Create a hub';

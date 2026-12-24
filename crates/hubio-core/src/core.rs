@@ -462,6 +462,9 @@ pub enum WaitFor {
     Changes { after: Seq, live: u64 },
     /// `connector_wait`: the user's answer to what holds a call.
     Call { task: TaskId, op: String },
+    /// `connector_wait`: the end of a thread, or the answer to a message,
+    /// that a connected agent started.
+    HandedOver { task: TaskId },
 }
 
 /// Ce que le serveur doit faire après [`Core::begin`].
@@ -1015,6 +1018,10 @@ impl Core {
             }
             WaitFor::Call { task, op } => {
                 let ready = self.call_ready(*task, op);
+                (ready, Response::ok(json!({"ready": ready})))
+            }
+            WaitFor::HandedOver { task } => {
+                let ready = self.handed_ready(*task);
                 (ready, Response::ok(json!({"ready": ready})))
             }
         }
@@ -1914,9 +1921,15 @@ impl Core {
                 let component = Self::caller(peer, component)?;
                 Response::ok(self.hub_history(&component, task)?)
             }
-            Request::AgentStyle { component } => {
+            Request::AgentStyle { component, task } => {
                 let component = Self::caller(peer, component)?;
-                Response::ok(json!({"style": self.style_notes(&component)}))
+                // Its own task only: another's would be labelled.
+                let task = task.filter(|t| {
+                    self.tasks
+                        .get(t)
+                        .is_some_and(|t| t.agent.as_ref() == Some(&component))
+                });
+                Response::ok(json!({"style": self.task_style(&component, task)?}))
             }
             Request::MyTasks { component } => {
                 let component = Self::caller(peer, component)?;
@@ -2118,6 +2131,9 @@ impl Core {
                 home,
                 memory,
                 profile,
+                threads,
+                timeline,
+                appearance,
                 review,
             } => Response::ok(self.create_connection(
                 peer,
@@ -2127,6 +2143,9 @@ impl Core {
                     home: Some(home),
                     memory: Some(memory),
                     profile: Some(profile),
+                    threads: Some(threads),
+                    timeline: Some(timeline),
+                    appearance: Some(appearance),
                     review: Some(review),
                     ..Default::default()
                 },
@@ -2138,6 +2157,9 @@ impl Core {
                 home,
                 memory,
                 profile,
+                threads,
+                timeline,
+                appearance,
                 review,
                 new_token,
             } => Response::ok(self.update_connection(
@@ -2149,6 +2171,9 @@ impl Core {
                     home,
                     memory,
                     profile,
+                    threads,
+                    timeline,
+                    appearance,
                     review,
                     new_token,
                 },
@@ -2825,13 +2850,17 @@ impl Core {
         let Some(parent) = thread.parent.and_then(|p| self.tasks.get(&p)) else {
             return Ok(false);
         };
-        let Some(orchestrator) = parent.agent.clone() else {
-            return Ok(false);
+        // An agent outside can't be woken: it reads its thread's result
+        // itself (`wait`). What the user wrote there for someone else goes to
+        // Hubio, in the conversation of the thread's hub.
+        let outside = self.is_connected_work(parent);
+        let orchestrator = match &parent.agent {
+            Some(_) if outside && reason != WakeReason::Redirected => return Ok(false),
+            Some(_) if outside => crate::components::NATIVE_AGENT.parse()?,
+            Some(agent) => agent.clone(),
+            None => return Ok(false),
         };
-        let known = self
-            .components
-            .get(&orchestrator)
-            .is_some_and(|m| m.is_orchestrator());
+        let known = self.is_orchestrator(&orchestrator);
         if !known || !self.is_enabled(&orchestrator) {
             return Ok(false);
         }
@@ -2907,7 +2936,11 @@ impl Core {
         let agreed = (reason != WakeReason::Redirected)
             .then(|| self.cloud_agreed(child))
             .flatten();
-        let hub = parent.hub.clone();
+        let hub = if outside {
+            thread.hub.clone()
+        } else {
+            parent.hub.clone()
+        };
         // La conversation où Hubio répond : celle de sa demande ; pour un
         // renvoi, celle du hub où l'utilisateur a écrit (le thread).
         let conversation = if reason == WakeReason::Redirected {

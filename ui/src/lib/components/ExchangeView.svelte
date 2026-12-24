@@ -127,7 +127,11 @@
 
 <div class={['exchange', entering && 'hb-enter']} data-exchange={ex.task.id}>
 	{#if !ex.wake}
-		{#if message}
+		{#if message?.from_agent}
+			<button class="author from" title="Open its thread" onclick={() => onthread(message.from_task)}>
+				From <b>{message.from_agent}</b>, a connected agent
+			</button>
+		{:else if message}
 			<button class="author from" title="Open that conversation" onclick={() => session.openConversation(message.from_hub)}>
 				From Hubio in <b>{session.hubName(message.from_hub)}</b>
 			</button>

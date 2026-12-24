@@ -99,8 +99,8 @@ export interface Task {
   routine?: string;
   /** A message Hubio sent from its conversation in another hub (hub_message):
    *  approved by the user, not typed by them. `from_hub`: absent for Hubio
-   *  Omniscient. `answer`: what went back there, once it did. */
-  message?: { from_task: number; from_hub?: string; answer?: string };
+   *  Omniscient. `from_agent`: the connected agent that wrote it instead. `answer`: what went back there, once it did. */
+  message?: { from_task: number; from_hub?: string; from_agent?: string; answer?: string };
   /** Côté interface seulement (#lib/threads.js) : le dernier tour d'un thread replié, celui qui attend. */
   turn?: number;
   /** Interface only (#lib/threads.js): the newest event of all its turns. */
@@ -135,6 +135,11 @@ export interface Connection {
   home: OwnAccess;
   memory: OwnAccess;
   profile: OwnAccess;
+  /** Its threads, and messages to Hubio in a hub. */
+  threads: OwnAccess;
+  /** Never "write": nobody writes it. */
+  timeline: OwnAccess;
+  appearance: OwnAccess;
   /** What it writes about you waits for your yes. */
   review: boolean;
   enabled: boolean;
@@ -519,6 +524,8 @@ export interface AppearanceView {
   updated_ms: number;
   /** What Hubio says it changed, until it is undone or changed again. */
   by_hubio: string | null;
+  /** The connected agent that did it, when it wasn't Hubio. */
+  by_agent?: string | null;
 }
 
 export interface InterfacePreferences {
@@ -1575,7 +1582,15 @@ export const core = {
   createConnection: (
     made: Pick<
       Connection,
-      "name" | "access" | "home" | "memory" | "profile" | "review"
+      | "name"
+      | "access"
+      | "home"
+      | "memory"
+      | "profile"
+      | "threads"
+      | "timeline"
+      | "appearance"
+      | "review"
     >,
   ) => call<ConnectionSecret>("create_connection", made),
   updateConnection: (
@@ -1586,6 +1601,9 @@ export const core = {
       home?: OwnAccess;
       memory?: OwnAccess;
       profile?: OwnAccess;
+      threads?: OwnAccess;
+      timeline?: OwnAccess;
+      appearance?: OwnAccess;
       review?: boolean;
       new_token?: boolean;
     },

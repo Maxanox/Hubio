@@ -259,10 +259,11 @@ impl<P: Port> Pilot<'_, P> {
 
     /// How Hubio looks and the user's style notes, for an agent that draws
     /// something (`agent_style`); the core says who that is.
-    fn style(&mut self) -> Option<String> {
+    fn style(&mut self, task: TaskId) -> Option<String> {
         let answer = self
             .call(Request::AgentStyle {
                 component: self.component.clone(),
+                task: Some(task),
             })
             .ok()?;
         Some(format!("\n\n## Style\n{}\n", answer["style"].as_str()?))
@@ -356,7 +357,7 @@ impl<P: Port> Pilot<'_, P> {
         if config.conversational || live.follows {
             config.hub = self.hub_context(task);
         }
-        if let Some(style) = self.style() {
+        if let Some(style) = self.style(task) {
             config.instructions.push_str(&style);
         }
         // Une panique dans la boucle compte comme une erreur : sinon

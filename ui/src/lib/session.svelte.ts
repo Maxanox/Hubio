@@ -199,9 +199,12 @@ class Session {
 		}
 	};
 
-	/** L'agent natif : l'orchestrateur, celui qui peut déléguer. */
+	/** L'agent natif : l'orchestrateur, celui qui peut déléguer. Un agent
+	 *  connecté peut aussi en avoir le droit, sans être Hubio. */
 	hubio = $derived(
-		this.components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
+		this.components.find(
+			(c) => c.kind === 'agent' && !isConnected(c.id) && c.capabilities.includes('task:*:delegate')
+		)
 	);
 	/** Les threads : tout ce qui n'est pas une demande directe à Hubio. Les
 	 *  messages écrits dans un thread (ses suites) en font partie. */

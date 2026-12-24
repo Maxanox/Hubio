@@ -151,9 +151,7 @@
 	}
 
 	const agentLabel = (cid?: string) => components.find((c) => c.id === cid)?.name ?? cid;
-	const hubio = $derived(
-		components.find((c) => c.kind === 'agent' && c.capabilities.includes('task:*:delegate'))
-	);
+	const hubio = $derived(session.hubio);
 
 	const parts = $derived(splitHubTasks(id, tasks, hubio?.id));
 	const isWaiting = $derived(pendingOf(id, tasks, pending));

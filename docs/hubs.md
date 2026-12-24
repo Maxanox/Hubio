@@ -311,6 +311,10 @@ de ce hub-là.
    travail repris arrive ensuite. Une étiquette levée par l'utilisateur ne
    l'était que pour la tâche : ce qui en sort la reprend.
 
+Un agent connecté peut écrire de la même façon, si l'utilisateur lui ouvre
+« Threads » ([connected-agents.md](connected-agents.md)) : Hubio lui répond dans
+le hub, et l'agent vient chercher la réponse avec `wait`.
+
 Garde-fous : un seul message par hub et par réponse ; un travail né d'un
 message n'en envoie pas ; la réponse compte comme un réveil, dont la chaîne
 est bornée ; pas d'envoi vers un hub archivé, ni depuis un plan. Effacer la

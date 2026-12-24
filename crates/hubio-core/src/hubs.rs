@@ -1342,10 +1342,7 @@ impl Core {
                 !t.state.is_terminal()
                     && t.parent.is_none()
                     && t.conversation.as_deref() == hub
-                    && t.agent
-                        .as_ref()
-                        .and_then(|a| self.components.get(a))
-                        .is_some_and(|m| m.is_orchestrator())
+                    && t.agent.as_ref().is_some_and(|a| self.is_orchestrator(a))
             })
             .map(|t| t.id)
             .collect();
@@ -1485,7 +1482,8 @@ impl Core {
             }
             let request = if let Some(m) = &p.message {
                 // Hubio's own words from another hub, not the user's.
-                let text = if quoted.untrusted {
+                // Or an outside agent's: the request it was for is over.
+                let text = if quoted.untrusted || m.from_agent.is_some() {
                     "(not available)"
                 } else {
                     labels = labels.union(quoted);
@@ -1502,11 +1500,24 @@ impl Core {
         }
         // Ce que Hubio sait de l'utilisateur (Settings › Memory) : ses
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
-        let (memory, recalled) = self.recall_memories(agent);
-        labels = labels.union(recalled);
-        // The typed fields it may start with (Settings › Profile).
-        let (profile, from_profile) = self.recall_profile(agent);
-        labels = labels.union(from_profile);
+        // Pas quand il répond à un agent connecté : l'utilisateur ouvre sa
+        // mémoire et son profil à cet agent lui-même, ou pas. Une routine écrite par lui : pareil.
+        let (memory, recalled, profile, from_profile) = if self.agent_behind(task).is_some()
+            || self.routine_of(task).is_some_and(|i| i.by == "agent")
+        {
+            (
+                Vec::new(),
+                Labels::default(),
+                Value::Null,
+                Labels::default(),
+            )
+        } else {
+            let (memory, recalled) = self.recall_memories(agent);
+            // The typed fields it may start with (Settings › Profile).
+            let (profile, from_profile) = self.recall_profile(agent);
+            (memory, recalled, profile, from_profile)
+        };
+        labels = labels.union(recalled).union(from_profile);
         let until_ms = last_agreed + crate::models::AGREED_FOR_MS;
         let agreed = agreed
             .filter(|_| {
@@ -2076,8 +2087,8 @@ impl Core {
                     .values()
                     .any(|c| !c.archived && c.agent_named.unwrap_or(c.agent_written));
                 let mut list = self.list_hubs(false);
-                if self.is_connected(caller) {
-                    labels.private = true;
+                labels.private |= self.is_connected(caller);
+                if self.agent_behind(task).is_some() {
                     let kept = self.kept_hubs();
                     if let Some(list) = list.as_array_mut() {
                         list.retain(|h| {
