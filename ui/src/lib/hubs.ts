@@ -34,6 +34,7 @@ export type BlockKind =
 	| 'figures'
 	| 'states'
 	| 'trend'
+	| 'offers'
 	| 'next'
 	| 'card';
 export type BlockSize = 'small' | 'wide' | 'tall' | 'large';

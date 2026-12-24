@@ -3,7 +3,7 @@
 	// of a list, a budget, the answers of a table, the date ahead, and the
 	// widgets Hubio made. The other kinds are drawn by Block.svelte.
 	import { n } from '#lib/svg-number.js';
-	export const TILE_KINDS = ['steps', 'figures', 'states', 'trend', 'next', 'card'];
+	export const TILE_KINDS = ['steps', 'figures', 'states', 'trend', 'offers', 'next', 'card'];
 </script>
 
 <script lang="ts">
@@ -11,7 +11,7 @@
 	import { core } from '#lib/core.js';
 	import { agenda } from '#lib/agenda.svelte.js';
 	import { session } from '#lib/session.svelte.js';
-	import { board, money, plainWords, type BoardStep, type BoardTile, type CardData, type FiguresData, type NextData, type PromiseData, type StatesData, type StepsData, type Tone, type TrendData } from '#lib/board.js';
+	import { board, money, plainWords, type BoardStep, type BoardTile, type CardData, type FiguresData, type NextData, type OffersData, type PromiseData, type StatesData, type StepsData, type Tone, type TrendData } from '#lib/board.js';
 	import { memberName, type Hub, type HubMember, type BlockSize, type NameOf } from '#lib/hubs.js';
 	import { hubTheme, hubTint, hue, ink } from '#lib/palette.svelte.js';
 	import ApprovalRow from './ApprovalRow.svelte';
@@ -56,6 +56,7 @@
 	const steps = $derived(kind === 'steps' ? (tile.data as StepsData | null) : null);
 	const figures = $derived(kind === 'figures' ? (tile.data as FiguresData | null) : null);
 	const trend = $derived(kind === 'trend' ? (tile.data as TrendData | null) : null);
+	const offers = $derived(kind === 'offers' ? (tile.data as OffersData | null) : null);
 	const states = $derived(kind === 'states' ? (tile.data as StatesData | null) : null);
 	const late = $derived(states?.states.filter((s) => s.tone === 'late') ?? []);
 	const next = $derived(kind === 'next' ? (tile.data as NextData | null) : null);
@@ -63,7 +64,7 @@
 	const rgb = $derived(hubTint(hub.id).join(' '));
 	/** The colour of the tile: what it is about, or coral when it is over. */
 	const tone = $derived(
-		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(late.length ? 6 : 2) : trend ? hue(3) : hubTint(hub.id)).join(' ')
+		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(late.length ? 6 : 2) : trend ? hue(3) : offers ? hue(5) : hubTint(hub.id)).join(' ')
 	);
 	/** The day ahead wears the hub's colour, whole, with a landscape. */
 	const look = $derived(blockLook(hubTheme(hub.id)));
@@ -226,6 +227,10 @@
 	const initials = (name: string) =>
 		name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
+	// ---- Prices side by side
+	const dearest = $derived(offers ? Math.max(offers.limit ?? 0, ...offers.prices.map((o) => o.price)) : 1);
+	const fits = $derived(offers?.limit ? offers.prices.filter((o) => o.price <= offers!.limit!).length : 0);
+
 	// ---- States
 	// Amber is for approvals only, and the user's accent may be the green of
 	// “done”: what is still open wears hues of its own, so that “To do” and
@@ -359,6 +364,30 @@
 			{/each}
 		</div>
 		<p class="ends small"><span>{trend.since}</span><span>{trend.on}</span></p>
+	{:else if offers}
+		<div class="hero">
+			<span class="said">
+				{#if offers.limit}
+					<span class="big">{fits}<span class="of">/{offers.prices.length}</span></span>
+					<span class="small">within {money(offers.limit, offers.unit)}</span>
+				{:else}
+					<span class="big">{money(offers.prices[0].price, offers.unit)}</span>
+					<span class="small">the lowest, {offers.prices[0].name}</span>
+				{/if}
+			</span>
+		</div>
+		<ul class="offers">
+			{#each offers.prices.slice(0, high ? 8 : 3) as o, i (i)}
+				{@const over = !!offers.limit && o.price > offers.limit}
+				<li class={[over && 'over', i === 0 && 'low']}>
+					<span class="row"><span class="ellipsis">{o.name}</span>{#if o.also}<span class="also">{o.also}</span>{/if}<span class="num">{money(o.price, offers.unit)}</span></span>
+					<span class="bar">
+						<i style:width="{(o.price / dearest) * 100}%"></i>
+						{#if offers.limit && offers.limit < dearest}<span class="mark" style:left="{(offers.limit / dearest) * 100}%"></span>{/if}
+					</span>
+				</li>
+			{/each}
+		</ul>
 	{:else if states}
 		<div class="hero">
 			{#if lead}
@@ -472,6 +501,7 @@
 	.tile.steps,
 	.tile.figures,
 	.tile.trend,
+	.tile.offers,
 	.tile.states {
 		background: linear-gradient(rgb(var(--tone) / 0.13), rgb(var(--tone) / 0.13)), var(--hb-panel);
 		border-color: transparent;
@@ -700,6 +730,49 @@
 		display: flex;
 		justify-content: space-between;
 		margin-top: 0.375rem;
+	}
+	/* Prices side by side */
+	ul.offers {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		gap: 0.5rem;
+		overflow: hidden;
+	}
+	.offers li {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.25rem;
+		font-size: var(--hb-text-sm);
+	}
+	.offers .row {
+		display: flex;
+		gap: 0.5rem;
+		align-items: baseline;
+	}
+	.offers .row .ellipsis {
+		flex: 1;
+	}
+	.offers .also {
+		color: var(--hb-text-3);
+	}
+	.offers .bar i {
+		display: block;
+		height: 100%;
+		border-radius: 0.25rem;
+		background: rgb(var(--tone) / 0.55);
+	}
+	.offers .low .bar i {
+		background: rgb(var(--tone));
+	}
+	.offers .over .bar i {
+		background: var(--hb-text-3);
+	}
+	.offers .over .row {
+		color: var(--hb-text-3);
 	}
 	/* Figures and states */
 	.bar {

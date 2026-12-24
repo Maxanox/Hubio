@@ -195,10 +195,10 @@ impl Tool for OverviewSet {
         let a = SetArgs::parse(args)?;
         let mut seen = Seen::default();
         for c in &a.cards {
-            let Some(drawn) = ctx
-                .booth()
-                .draw(&Value::String(sample(&c.card)), crate::widget::DRAW_WAIT)
-            else {
+            let Some(drawn) = ctx.booth().draw(
+                &Value::String(sample(&c.card.replace("\"auto\"", "\"cobalt\""))),
+                crate::widget::DRAW_WAIT,
+            ) else {
                 continue;
             };
             // As it will be shown: the draft page draws three sizes.

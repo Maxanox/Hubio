@@ -39,7 +39,7 @@ use crate::catalog::fold;
 use crate::core::{Core, Step, Work, now_ms};
 use crate::home::LocalTime;
 use crate::hubs::Hub;
-use crate::insight::{self, Figures, Insight, Lead, States, Steps, Tone, Trend};
+use crate::insight::{self, Figures, Insight, Lead, Offers, States, Steps, Tone, Trend};
 use crate::journal::blob_ref;
 use crate::protocol::{Response, TaskId};
 
@@ -567,6 +567,24 @@ fn figures_data(f: &Figures) -> Value {
     v
 }
 
+/// Prices side by side, and what a doc of the hub says there is to spend.
+fn offers_data(o: &Offers, budget: Option<(&(f64, String), &str)>) -> Value {
+    let mut v = json!(o);
+    // A budget for something else (or per month) would not be of this size.
+    let near = |b: f64| {
+        let (low, high) = (o.prices[0].price, o.prices[o.prices.len() - 1].price);
+        b >= low * 0.4 && b <= high * 2.5
+    };
+    if let Some(((limit, unit), path)) = budget.filter(|b| near(b.0.0)) {
+        v["limit"] = json!(limit);
+        if o.unit.is_empty() {
+            v["unit"] = json!(unit);
+        }
+        v["limit_from"] = json!(path);
+    }
+    v
+}
+
 fn trend_data(t: &Trend) -> Value {
     let points: Vec<Value> = t
         .points
@@ -736,6 +754,11 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
 
     // ---- What the files say
     let mut plain: Vec<&Read> = Vec::new();
+    let mut budgets = files
+        .iter()
+        .filter_map(|r| Some((r.insight.budget.as_ref()?, r.member.target.as_str())));
+    // Two docs that give one: which is for this?
+    let budget = budgets.next().filter(|_| budgets.next().is_none());
     for r in files {
         let of = |kind: BlockKind, size: BlockSize| block(kind, Some(r.member.clone()), size);
         let target = &r.member.target;
@@ -812,6 +835,16 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             });
             said = true;
         }
+        if let Some(o) = &i.offers {
+            out.push(Tile {
+                id: format!("offers:{target}"),
+                block: of(BlockKind::Offers, BlockSize::Small),
+                score: 0.64,
+                why: "A choice to make".into(),
+                data: offers_data(o, budget),
+            });
+            said = true;
+        }
         if !said && !i.empty {
             plain.push(r);
         }
@@ -844,15 +877,7 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             },
             // What it says, for Hubio; the page reads the doc itself.
             data: if !r.insight.start.is_empty() {
-                let mut v = json!({"starts": r.insight.start, "whole": r.insight.short});
-                if let Some(o) = &r.insight.offers {
-                    v["compares"] = o
-                        .prices
-                        .iter()
-                        .map(|(name, p)| json!(format!("{name}: {}", money(*p, &o.unit))))
-                        .collect();
-                }
-                v
+                json!({"starts": r.insight.start, "whole": r.insight.short})
             } else {
                 Value::Null
             },
@@ -1338,6 +1363,7 @@ fn signature(s: &Snapshot, tiles: &[Tile]) -> u64 {
                     format!("{} {} {} {}", t.id, d["planned"], d["spent"], d["cap"])
                 }
                 BlockKind::Trend => format!("{} {} {}", t.id, d["on"], d["last"]),
+                BlockKind::Offers => format!("{} {} {}", t.id, d["prices"], d["limit"]),
                 BlockKind::Threads => s
                     .threads
                     .iter()
@@ -2403,6 +2429,7 @@ impl Core {
                             | BlockKind::Figures
                             | BlockKind::States
                             | BlockKind::Trend
+                            | BlockKind::Offers
                             | BlockKind::Member
                     );
                 if own && tells && !outside && t.block.kind != BlockKind::Threads {
@@ -2459,7 +2486,6 @@ impl Core {
             "tiles": listed,
             "start_here": tells.then(|| start_here(&s, &tiles, &|m| from_outside(&m.target))),
             "tokens": values,
-            "themes": themes_for(&hub),
             "threads": {"waiting_for_the_user": count("waiting"), "working": count("working")},
             "your_cards_now": board.now.cards.values().filter(|_| tells).map(|c| json!({"name": c.name, "card": c.card.to_string(), "size": c.size})).collect::<Vec<_>>(),
             "arranged_by_the_user": own.then_some("the tiles are the user's: write only the brief"),
@@ -2536,6 +2562,7 @@ impl Core {
             let fault = |e: String| ToolError::Invalid(format!("card “{}”: {e}", c.name));
             let (mut raw, _) = crate::user_widgets::lenient(&json!(c.card), now);
             name_by_token(&mut raw, tokens);
+            dress(&mut raw, &hub, i);
             if !raw.is_object() {
                 return Err(fault("write one complete JSON object".into()));
             }
@@ -2561,6 +2588,14 @@ impl Core {
                 .filter_map(|p| p["id"].as_str())
                 .map(str::to_owned)
                 .collect();
+            let (words, picture) = said_in(&raw);
+            let compared = offers_named(tiles, &words) >= 2;
+            if compared && !picture {
+                return Err(fault(
+                    "a tile already puts these prices side by side. Show another fact, or send no card"
+                        .into(),
+                ));
+            }
             if !about.is_empty() && raw["view"].is_object() && !said_in(&raw).1 {
                 return Err(fault(
                     "the tile with the date says it already, with a box to tick. Said again it \
@@ -2602,7 +2637,11 @@ impl Core {
                     .iter()
                     .map(|p| p.trim().to_owned())
                     .filter(|p| {
-                        !p.is_empty() && !repeats_a_tile(p) && !repeats_a_promise(p, &promised)
+                        !p.is_empty()
+                            && !repeats_a_tile(p)
+                            && !repeats_a_promise(p, &promised)
+                            && !(offers_named(tiles, p) > 0
+                                && p.contains(|c: char| c.is_ascii_digit()))
                     })
                     .collect(),
                 at_ms: now,
@@ -2691,6 +2730,12 @@ fn told_of(data: &Value, outside: &dyn Fn(&str) -> bool) -> Value {
     if let Some(promises) = v.get_mut("promises").and_then(Value::as_array_mut) {
         promises.retain(|p| !from(p));
     }
+    if v["limit_from"].as_str().is_some_and(outside)
+        && let Some(o) = v.as_object_mut()
+    {
+        o.remove("limit");
+        o.remove("limit_from");
+    }
     if from(&v["day"]) {
         v["day"] = Value::Null;
     }
@@ -2714,8 +2759,15 @@ fn card_id(name: &str, i: usize, cards: &BTreeMap<String, Card>) -> String {
     }
 }
 
-/// Themes to take first in this hub, so that hubs don't all look alike: a
-/// model takes the colour of the example it copies.
+/// The theme `auto`: a colour of the hub's own, not the same for its second
+/// widget. A model takes the colour of the example it copies, and all the
+/// hubs would look alike.
+fn dress(card: &mut Value, hub: &str, nth: usize) {
+    if card.is_object() && matches!(card["theme"].as_str(), None | Some("auto")) {
+        card["theme"] = json!(themes_for(hub)[nth % 4]);
+    }
+}
+
 fn themes_for(hub: &str) -> [&'static str; 4] {
     const BRIGHT: [&str; 7] = ["taxi", "lemon", "lime", "coral", "lilac", "ice", "cream"];
     const DEEP: [&str; 7] = [
@@ -2759,6 +2811,39 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
                 if let Some(p) = d["parts"][0]["label"].as_str() {
                     out.push(format!("Over budget; the largest line is: {p}"));
                 }
+            }
+            BlockKind::Offers => {
+                let unit = d["unit"].as_str().unwrap_or_default();
+                let limit = d["limit"].as_f64().filter(|_| {
+                    let path = d["limit_from"].as_str().unwrap_or_default();
+                    !outside(&HubMember {
+                        kind: MemberKind::Doc,
+                        target: path.to_owned(),
+                    })
+                });
+                let said: Vec<String> = d["prices"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|o| {
+                        let price = o["price"].as_f64().unwrap_or(0.0);
+                        let fits = match limit {
+                            Some(l) if price > l => " (over the budget)",
+                            Some(_) => " (fits the budget)",
+                            None => "",
+                        };
+                        let name = o["name"].as_str().unwrap_or_default();
+                        let also = o["also"]
+                            .as_str()
+                            .map_or(String::new(), |a| format!(", {a}"));
+                        format!("{name}, {}{also}{fits}", money(price, unit))
+                    })
+                    .collect();
+                out.push(format!(
+                    "A choice to make in “{}”: {}",
+                    title_of(t),
+                    said.join("; ")
+                ));
             }
             BlockKind::States => {
                 let late = late_names(d);
@@ -2814,20 +2899,6 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
                 }
             }
             BlockKind::Member => {
-                let compared: Vec<&str> = d["compares"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .collect();
-                if !compared.is_empty() {
-                    out.push(format!(
-                        "A choice to make in “{}”, the lowest first: {}. Say which ones fit the \
-                         budget, if a doc gives one",
-                        title_of(t),
-                        compared.join("; ")
-                    ));
-                }
                 for said in promises(d["starts"].as_str().unwrap_or_default()) {
                     let at = out.iter().filter(|o| o.starts_with("Late")).count();
                     out.insert(at, format!("“{}” says: {said}", title_of(t)));
@@ -2851,6 +2922,18 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
         );
     }
     out
+}
+
+/// How many of the offers a tile compares are named in a text.
+fn offers_named(tiles: &[Tile], text: &str) -> usize {
+    let said = fold(text);
+    tiles
+        .iter()
+        .filter(|t| t.block.kind == BlockKind::Offers)
+        .flat_map(|t| t.data["prices"].as_array().into_iter().flatten())
+        .filter_map(|o| o["name"].as_str())
+        .filter(|n| said.contains(&fold(n)))
+        .count()
 }
 
 /// A short line that only names something promised, already on its tile.
@@ -2942,6 +3025,7 @@ fn kind_said(kind: BlockKind) -> &'static str {
         BlockKind::Figures => "a budget: planned, spent, left",
         BlockKind::States => "how the answers of a list are shared",
         BlockKind::Trend => "a figure followed day after day: the last one, and how it went",
+        BlockKind::Offers => "a choice: the prices side by side, and the budget",
         BlockKind::Next => "the days left to the hub's date, and what comes after",
         BlockKind::Threads => "threads that wait, work, or have just failed",
         BlockKind::Web => "the Web pages opened here lately",

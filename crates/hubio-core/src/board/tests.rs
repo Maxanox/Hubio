@@ -234,7 +234,9 @@ fn the_examples_of_the_guide_pass() {
     let mut seen = 0;
     for example in guide.split("```json\n").skip(1) {
         let text = example.split("```").next().unwrap();
-        let (card, _) = crate::user_widgets::lenient(&json!(text), 0);
+        let (mut card, _) = crate::user_widgets::lenient(&json!(text), 0);
+        dress(&mut card, "piano", 0);
+        assert_ne!(card["theme"], "auto");
         let filled = fill_card(&card, &t).unwrap();
         assert!(!hero(&card).is_some_and(|t| in_a_tile(&t)), "{text}");
         crate::user_widgets::parse_card(&filled).unwrap_or_else(|e| panic!("{e:#}: {text}"));
@@ -649,10 +651,22 @@ fn what_is_late_in_a_table_goes_first_with_its_amount() {
         ["Atelier Rivet", "7200", "May", "Rezé"],
     ]));
     assert!(quotes.states.is_none() && quotes.figures.is_none());
-    assert_eq!(
-        quotes.offers.unwrap().prices[0],
-        ("Atelier Rivet".to_owned(), 7200.0)
-    );
+    let offers = quotes.offers.unwrap();
+    assert_eq!(offers.prices[0].name, "Atelier Rivet");
+    assert_eq!(offers.prices[0].also, "May");
+    let doc = insight::of_doc("# What we want\n\nOak worktop. Budget: 8,500 euros all in.\n");
+    assert_eq!(doc.budget, Some((8500.0, "€".to_owned())));
+    for none in [
+        "Talk about the budget on 12 May.",
+        "Budget: €900\n\nBudget for food: €80",
+    ] {
+        assert_eq!(insight::of_doc(none).budget, None, "{none}");
+    }
+    let v = offers_data(&offers, doc.budget.as_ref().map(|b| (b, "~/a.md")));
+    assert_eq!(v["limit"], 8500.0);
+    assert_eq!(v["unit"], "€");
+    // Not of this size: a budget for something else.
+    assert!(offers_data(&offers, Some((&(300.0, String::new()), "~/a.md")))["limit"].is_null());
     assert!(
         quotes
             .start

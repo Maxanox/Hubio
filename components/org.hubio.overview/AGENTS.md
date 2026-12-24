@@ -114,7 +114,7 @@ in the texts; a brick's `value` or `progress` may be one token on its own.
 Small, the pace to keep:
 
 ```json
-{"title": "Pace", "theme": "taxi", "font": "condensed", "view": {"type": "stack", "padding": 18, "children": [{"type": "text", "text": "To be ready", "size": 15, "weight": "semibold"}, {"type": "spacer"}, {"type": "text", "text": "{steps.a_week}", "size": 64, "weight": "bold", "lines": 1}, {"type": "text", "text": "steps a week", "size": 15, "color": "muted"}, {"type": "spacer"}, {"type": "bar", "value": "{steps.share}", "thickness": 10, "steps": 12}]}}
+{"title": "Pace", "theme": "auto", "font": "condensed", "view": {"type": "stack", "padding": 18, "children": [{"type": "text", "text": "To be ready", "size": 15, "weight": "semibold"}, {"type": "spacer"}, {"type": "text", "text": "{steps.a_week}", "size": 64, "weight": "bold", "lines": 1}, {"type": "text", "text": "steps a week", "size": 15, "color": "muted"}, {"type": "spacer"}, {"type": "bar", "value": "{steps.share}", "thickness": 10, "steps": 12}]}}
 ```
 
 Wide, what a doc says that matters now, so that they needn't open it:
@@ -126,13 +126,13 @@ Wide, what a doc says that matters now, so that they needn't open it:
 Small, people to call (only when there is a token `{answers.first}`):
 
 ```json
-{"title": "To call", "theme": "rose", "font": "rounded", "view": {"type": "stack", "padding": 18, "gap": 6, "children": [{"type": "stack", "dir": "h", "justify": "between", "align": "center", "children": [{"type": "text", "text": "Call today", "size": 15, "weight": "semibold"}, {"type": "icon", "name": "phone", "size": 20, "color": "accent"}]}, {"type": "spacer"}, {"type": "text", "text": "{answers.first}", "size": 24, "weight": "bold", "lines": 2}, {"type": "text", "text": "Waiting for a yes or a no", "size": 13, "color": "muted"}]}}
+{"title": "To call", "theme": "auto", "font": "rounded", "view": {"type": "stack", "padding": 18, "gap": 6, "children": [{"type": "stack", "dir": "h", "justify": "between", "align": "center", "children": [{"type": "text", "text": "Call today", "size": 15, "weight": "semibold"}, {"type": "icon", "name": "phone", "size": 20, "color": "accent"}]}, {"type": "spacer"}, {"type": "text", "text": "{answers.first}", "size": 24, "weight": "bold", "lines": 2}, {"type": "text", "text": "Waiting for a yes or a no", "size": 13, "color": "muted"}]}}
 ```
 
 Wide, one thing in big (what a teacher asked for in a doc):
 
 ```json
-{"title": "Rehearsal", "theme": "plum", "scene": "rays", "font": "serif", "view": {"type": "stack", "dir": "h", "padding": 20, "gap": 16, "align": "center", "justify": "between", "children": [{"type": "stack", "gap": 6, "grow": 1, "children": [{"type": "text", "text": "Rehearsal on Thursday", "size": 15, "weight": "semibold", "color": "accent"}, {"type": "text", "text": "The slow movement, by heart", "size": 28, "weight": "bold", "lines": 2}]}, {"type": "icon", "name": "ph:guitar", "weight": "duotone", "size": 96, "color": "text", "fill": "accent"}]}}
+{"title": "Rehearsal", "theme": "auto", "scene": "rays", "font": "serif", "view": {"type": "stack", "dir": "h", "padding": 20, "gap": 16, "align": "center", "justify": "between", "children": [{"type": "stack", "gap": 6, "grow": 1, "children": [{"type": "text", "text": "Rehearsal on Thursday", "size": 15, "weight": "semibold", "color": "accent"}, {"type": "text", "text": "The slow movement, by heart", "size": 28, "weight": "bold", "lines": 2}]}, {"type": "icon", "name": "ph:guitar", "weight": "duotone", "size": 96, "color": "text", "fill": "accent"}]}}
 ```
 
 Wide, a picture you draw yourself (a promise made to a café's owner):
@@ -156,9 +156,9 @@ Wide, a picture you draw yourself (a promise made to a café's owner):
   `<wave x y width height level='0.6'/>` water at a level. Draw *their* thing.
 - Themes: `night`, `ocean`, `cobalt`, `indigo`, `forest`, `lagoon`, `plum`,
   `berry`, `ember`, `ink` (deep); `taxi`, `lemon`, `lime`, `coral`, `lilac`,
-  `rose`, `ice`, `cream`, `snow` (bright). Take
-  one of `themes` (given by `overview_get` for this hub), not the one of the
-  example, unless the subject calls for another. Two widgets never share one, and
+  `rose`, `ice`, `cream`, `snow` (bright). `auto`
+  is this hub's own colour: take it, and name a theme only when the subject has
+  a colour of its own (the sea, a café). Two widgets never share one, and
   what is grave (health, debt, grief) stays in `ink` or `snow`, without art.
 - `scene`, behind a wide one, when it suits: `city`, `confetti`, `dunes`,
   `hills`, `mountains`, `rays`, `rings`, `stars`, `waves`.

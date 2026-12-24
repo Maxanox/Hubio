@@ -153,8 +153,17 @@ pub struct Trend {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Offers {
     pub unit: String,
-    /// Each with its price, the lowest first.
-    pub prices: Vec<(String, f64)>,
+    /// The lowest first.
+    pub prices: Vec<Offer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Offer {
+    pub name: String,
+    pub price: f64,
+    /// What else the table says of it, in a word: "March".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub also: String,
 }
 
 /// What was understood of a file.
@@ -168,9 +177,11 @@ pub struct Insight {
     pub states: Option<States>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trend: Option<Trend>,
-    /// For the brief only: the page shows the table.
-    #[serde(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub offers: Option<Offers>,
+    /// "Budget: 8,500 euros all in": what a doc says there is to spend.
+    #[serde(skip)]
+    pub budget: Option<(f64, String)>,
     /// What it says is to be done by a day.
     #[serde(skip)]
     pub promises: Vec<Promise>,
@@ -985,6 +996,7 @@ pub fn of_doc(doc: &str) -> Insight {
         .join("\n");
     Insight {
         offers: None,
+        budget: budget_in(doc),
         trend: None,
         steps: steps_of(doc),
         figures: tables.iter().find_map(figures_of),
@@ -1077,6 +1089,78 @@ fn trend_of(cells: &Cells) -> Option<Trend> {
         })
 }
 
+/// Who or what is chosen among: a list of things to buy is not one.
+const CHOSEN: &[&str] = &[
+    "contractor",
+    "artisan",
+    "company",
+    "entreprise",
+    "societe",
+    "supplier",
+    "fournisseur",
+    "vendor",
+    "provider",
+    "prestataire",
+    "quote",
+    "devis",
+    "offer",
+    "offre",
+    "option",
+    "choice",
+    "choix",
+    "hotel",
+    "flat",
+    "apartment",
+    "appart",
+    "logement",
+    "house",
+    "maison",
+    "venue",
+    "lieu",
+    "salle",
+    "caterer",
+    "traiteur",
+    "photograph",
+    "airline",
+    "insurer",
+    "assureur",
+    "agency",
+    "agence",
+    "school",
+    "ecole",
+    "model",
+];
+
+/// The budget a doc gives in one line of words.
+fn budget_in(doc: &str) -> Option<(f64, String)> {
+    let lines = doc.lines().filter(|l| !l.trim_start().starts_with('|'));
+    let mut found = lines.filter_map(|l| {
+        let said = fold(l);
+        let after = &said[said.find("budget")?..];
+        let from = after.find(|c: char| c.is_ascii_digit())?;
+        // Digits, and the marks between thousands.
+        let long = after[from..]
+            .find(|c: char| !c.is_ascii_digit() && !",. '\u{a0}\u{202f}".contains(c))
+            .unwrap_or(after.len() - from);
+        let (digits, rest) = after[from..].split_at(long);
+        // Said to be money, right there: "€8,500", "8,500 euros".
+        let money = |t: &str| ["€", "$", "£"].iter().any(|m| t.contains(m));
+        let words = ["€", "$", "£", "eur", "dollar", "pound"];
+        if !money(&after[..from]) && !words.iter().any(|m| rest.starts_with(m)) {
+            return None;
+        }
+        let unit = ["€", "$", "£"]
+            .into_iter()
+            .find(|m| after[..from].contains(m) || rest.starts_with(m))
+            .or(rest.starts_with("eur").then_some("€"))
+            .unwrap_or_default();
+        amount(digits.trim_end_matches([',', '.', ' '])).map(|a| (a.0, unit.to_owned()))
+    });
+    let budget = found.next()?;
+    // Two of them: which one is for this?
+    (found.next().is_none() && budget.0 >= 10.0).then_some(budget)
+}
+
 /// A column of names and one of prices, nothing added up.
 fn offers_of(cells: &Cells) -> Option<Offers> {
     let (header, rows) = cells.split_first()?;
@@ -1086,12 +1170,27 @@ fn offers_of(cells: &Cells) -> Option<Offers> {
         .position(|h| any(h, PRICE) && !any(h, NOT_AN_AMOUNT))?;
     let name = (0..heads.len())
         .find(|c| *c != price && rows.iter().all(|r| r.get(*c).is_none_or(|x| x.1.is_none())))?;
-    let mut prices: Vec<(String, f64)> = rows
+    if !any(&heads[name], CHOSEN) {
+        return None;
+    }
+    let also = (0..heads.len()).find(|c| *c != price && *c != name && !heads[*c].is_empty());
+    let mut prices: Vec<Offer> = rows
         .iter()
-        .filter_map(|r| Some((r.get(name)?.0.trim().to_owned(), r.get(price)?.1?)))
-        .filter(|(n, p)| !n.is_empty() && *p > 0.0)
+        .filter_map(|r| {
+            Some(Offer {
+                name: r.get(name)?.0.trim().to_owned(),
+                price: r.get(price)?.1?,
+                also: also
+                    .and_then(|c| r.get(c))
+                    .map(|x| x.0.trim())
+                    .filter(|x| x.chars().count() <= 16)
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
+        })
+        .filter(|o| !o.name.is_empty() && o.price > 0.0)
         .collect();
-    prices.sort_by(|a, b| a.1.total_cmp(&b.1));
+    prices.sort_by(|a, b| a.price.total_cmp(&b.price));
     (2..=8).contains(&prices.len()).then(|| Offers {
         unit: unit_in(&header[price].0)
             .or_else(|| rows.iter().find_map(|r| unit_in(&r.get(price)?.0)))

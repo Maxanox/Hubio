@@ -34,6 +34,14 @@ export interface StatesData {
 	unit?: string;
 	states: { name: string; tone: Tone; count: number; people?: number; amount?: number; who: string[] }[];
 }
+/** Prices to choose among, the lowest first. */
+export interface OffersData {
+	unit: string;
+	prices: { name: string; price: number; also?: string }[];
+	/** What a doc of the hub says there is to spend. */
+	limit?: number;
+	limit_from?: string;
+}
 /** A figure a table follows, day after day. */
 export interface TrendData {
 	about: string;

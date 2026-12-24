@@ -305,7 +305,8 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
                 | BlockKind::Steps
                 | BlockKind::Figures
                 | BlockKind::States
-                | BlockKind::Trend,
+                | BlockKind::Trend
+                | BlockKind::Offers,
                 Some(m),
             ) => anyhow::ensure!(
                 if m.kind == MemberKind::Doc {
@@ -324,7 +325,8 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
                 | BlockKind::Steps
                 | BlockKind::Figures
                 | BlockKind::States
-                | BlockKind::Trend,
+                | BlockKind::Trend
+                | BlockKind::Offers,
                 None,
             ) => {
                 anyhow::bail!("this block must say which member it shows")
