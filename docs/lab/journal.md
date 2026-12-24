@@ -177,7 +177,8 @@ CSV et le thème sombre suivent, et annuler remet chaque valeur telle qu'elle
 
 ![Une partie de l'écran choisie](capture.webp)
 
-<kbd>Impr. écran</kbd> fige l'écran ; on tire un cadre, puis on copie, on range dans
+<kbd>Impr. écran</kbd>, <kbd>Ctrl+Maj+S</kbd> ou <kbd>Super+Maj+S</kbd> (comme sous
+Windows) fige l'écran ; on tire un cadre, puis on copie, on range dans
 `Pictures/Screenshots`, ou on demande à Hubio. Hubio et ses agents **voient**
 maintenant les images : une capture, une photo, un ticket.
 
@@ -338,10 +339,16 @@ semaine.
 - **Le basculeur du bas de la page Hubs est parti** : les apps ouvertes sont
   dans le menu du logo, sur toutes les pages.
 
-- **Porter deux morceaux de Servo plutôt qu'attendre.** `servo-net` l'était
-  déjà ; `servo-layout` s'y ajoute (2,4 Mo de source). Chaque changement est
-  noté dans leur `HUBIO.md`, à proposer à Servo ou à retirer à la mise à jour
-  suivante. C'est le prix d'un Web qu'on peut utiliser tous les jours.
+- **Corriger nous-mêmes le moteur Web plutôt qu'attendre.** Servo est le moteur
+  qui dessine tout Hubio : l'interface, les apps et les sites. Il lui manquait
+  des choses qui se voient tous les jours (listes numérotées qui affichaient
+  « 0. », texte coupé net au lieu de finir par « … », icônes de la mauvaise
+  couleur). Deux morceaux de son code sont donc copiés dans le dépôt et modifiés :
+  `servo-net`, qui charge les pages (il l'était déjà avant cette branche), et
+  `servo-layout`, qui les met en page (ajouté ici). Le prix : à chaque nouvelle
+  version de Servo, reporter ces corrections, ou les retirer si Servo les a
+  faites. Chacune est notée dans le `HUBIO.md` du morceau concerné. Rien n'a été
+  envoyé à Servo.
 - **Un morceau de politique de sécurité assoupli.** Pour hex.pm, une feuille de
   style du site lui-même est acceptée même si Servo a perdu son `nonce` ; celles
   d'ailleurs restent refusées.
