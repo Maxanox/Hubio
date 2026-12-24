@@ -943,6 +943,9 @@ pub enum Request {
     },
     /// Vérifie le modèle dans le nuage par un tout petit appel.
     TestCloud,
+    /// System updates (Settings › Updates): the state, or one of a closed
+    /// list of actions. The user's only, never a component's.
+    Updates(crate::updates::UpdateAction),
     /// Les hubs (sans les archivés, sauf `archived`).
     ListHubs {
         #[serde(default)]
@@ -1386,6 +1389,7 @@ impl Request {
             Request::OsRelated { .. } => "os_related",
             Request::OsTimeline { .. } => "os_timeline",
             Request::TestCloud => "test_cloud",
+            Request::Updates(_) => "updates",
             Request::ListHubs { .. } => "list_hubs",
             Request::GetHub { .. } => "get_hub",
             Request::ClearConversation { .. } => "clear_conversation",
@@ -1508,6 +1512,7 @@ impl Request {
             | Request::OsRelated { .. }
             | Request::OsTimeline { .. }
             | Request::TestCloud
+            | Request::Updates(_)
             | Request::ListHubs { .. }
             | Request::GetHub { .. }
             | Request::ClearConversation { .. }

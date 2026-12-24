@@ -93,6 +93,7 @@ pub const UI_METHODS: &[&str] = &[
     "get_safety",
     "set_safety",
     "test_cloud",
+    "updates",
     "search",
     "os_search",
     "os_related",

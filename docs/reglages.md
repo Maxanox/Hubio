@@ -21,6 +21,13 @@ Settings › Safety : profils Strict / Balanced / Open et une case par cas
 (confirmations des agents, où tourne le modèle, mémoire). Voir
 [securite.md](securite.md). Méthodes `get_safety` / `set_safety`.
 
+## Mises à jour
+
+Settings › Updates : version en marche, nouvelle version, retour en arrière et
+ce que Hubio fait seul (`off`, `check`, `download`). Gardé par
+`hubio-updaterd`, pas par le cœur. Méthode `updates`. Voir
+[mises-a-jour.md](mises-a-jour.md).
+
 ## Modèles
 
 | Réglage | Qui le garde | Où |

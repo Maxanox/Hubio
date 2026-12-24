@@ -1839,11 +1839,12 @@ mod tests {
     fn hubio_passes_over_home() {
         let dir = tempfile::tempdir().unwrap();
         let mut core = open(dir.path());
-        // Not at night, whatever the time of the tests: nothing runs then.
-        let mut now = crate::core::now_ms();
-        while LocalTime::at(now).hour != 10 {
-            now += 3_600_000;
-        }
+        // Nothing starts by itself at night: the next hour that isn't, so that
+        // the test passes at any time.
+        let now = (0..24)
+            .map(|h| crate::core::now_ms() + h * 3_600_000)
+            .find(|&ms| LocalTime::at(ms).moment() != "night")
+            .unwrap();
         let t = core.home_tick(now).unwrap().expect("un passage");
         assert_eq!(core.task(t).unwrap().purpose.as_deref(), Some(HOME_PURPOSE));
         assert_eq!(

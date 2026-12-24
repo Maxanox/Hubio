@@ -51,15 +51,42 @@ Changer de clé : publier d'abord une image qui accepte l'ancienne et la
 nouvelle (`keyPaths`), attendre que les machines l'aient, puis signer avec la
 nouvelle.
 
-## Mettre à jour une machine
+## Settings › Updates
 
-En attendant Settings › Updates, à la main :
+La page montre la version en marche, la suivante et la précédente, avec
+« Check now », « Download », « Restart… » (qui demande confirmation) et
+« Go back ». « On its own » règle ce que Hubio fait seul :
+
+| Choix | Ce que Hubio fait |
+|---|---|
+| Off | rien sans qu'on le demande |
+| Tell me (par défaut) | regarde une fois par jour et le montre sur la page |
+| Download | regarde une fois par jour et télécharge ; appliqué au redémarrage suivant |
+
+« Go back » ramène « Download » à « Tell me », sinon la version quittée
+reviendrait d'elle-même.
+
+Le cœur n'a ni réseau ni privilèges. Il relaie à `hubio-updaterd`
+(`crates/hubio-updater`, méthode `updates` du cœur, réservée à l'utilisateur,
+chaque action auditée) :
+
+- service root, qui ne sert que le compte `hubiod` (SO_PEERCRED) ;
+- liste fermée d'actions, sans nom d'image ni option : on installe ce que le
+  système suit déjà, et bootc vérifie la signature ;
+- bootc tourne dans une unité transitoire (`hubio-bootc.service`), une seule à
+  la fois et deux heures au plus ; le service lui-même n'a ni réseau ni écriture sur le système.
+
+Sans ce service (la démo), la page dit que ce Hubio ne se met pas à jour
+lui-même et renvoie à `cargo dev update`.
+
+## À la main
 
 ```sh
 bootc status            # l'image en marche et celle qu'on suit
 bootc upgrade           # télécharge ; appliqué au prochain redémarrage
 bootc rollback          # l'image d'avant, au prochain redémarrage
 bootc switch ghcr.io/maxanox/hubio:stable   # changer de canal
+runuser -u hubiod -- hubio-updaterd --ask '{"action":"get"}'   # ce que voit la page
 ```
 
 Hubio ne redémarre jamais tout seul : l'image de base de Fedora active un
@@ -68,8 +95,19 @@ minuteur (`bootc-fetch-apply-updates.timer`) qui le ferait, il est masqué.
 Un disque fait par `os/build.sh` suit `:dev` : `bootc upgrade` y remplace la
 version locale par l'image publiée.
 
+## Vérifié par la CI
+
+Sur chaque pull request, `os/ci-update.sh` installe l'image, refuse une image
+signée par une autre clé, passe à l'image publiée, redémarre, vérifie que les
+données sont là, puis revient à la version d'avant, par le même service que la
+page.
+
 ## Limites
 
+- Une nouvelle version ne se voit que sur la page : pas de notification.
+- La page ne change pas de canal (`stable` est encore vide).
+- Chaque version a son propre `/etc` : revenir en arrière rend les réglages
+  système d'avant (réseaux Wi-Fi, mots de passe changés depuis).
 - `bootc rollback` ne ramène pas `/var`, donc pas les données de Hubio. Une
   migration à sens unique (comme Notes → Docs) n'est pas défaite. Une copie de
   l'état avant mise à jour est à faire.
