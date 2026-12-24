@@ -352,6 +352,35 @@ fn hubio_adds_changes_and_undoes() {
     assert!(past.to_string().contains("past"), "{past}");
 }
 
+/// "I'm moving on the 6th: make a hub and put it in my agenda", asked in one
+/// go: the model does not know the hub's id yet when it adds the date.
+#[test]
+fn a_date_goes_in_the_hub_just_made_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let task = ask(&mut core);
+    let hub = json!({"name": "Déménagement à Lyon"});
+    let made = tool(&mut core, task, "a", "hub_create", hub.clone());
+    let request = made["request"].as_u64().unwrap();
+    user(
+        &mut core,
+        "resolve",
+        json!({"request": request, "decision": "once"}),
+    );
+    content(&tool(&mut core, task, "a", "hub_create", hub));
+    let mut add = |op: &str, title: &str| {
+        let args = json!({"kind": "todo", "title": title});
+        let id = content(&tool(&mut core, task, op, "agenda_add", args))["id"].clone();
+        let item = core.agenda.item(id.as_str().unwrap()).unwrap();
+        item.hub.clone()
+    };
+    assert_eq!(
+        add("b", "Jour du déménagement").as_deref(),
+        Some("demenagement-a-lyon")
+    );
+    assert_eq!(add("c", "Buy milk"), None);
+}
+
 #[test]
 fn an_approval_names_what_it_changes() {
     let dir = tempfile::tempdir().unwrap();

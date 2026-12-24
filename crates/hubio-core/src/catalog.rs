@@ -626,6 +626,11 @@ fn loose_score(wanted: &[String], text: &str) -> usize {
         .count()
 }
 
+/// The two texts share a word that says what they are about.
+pub(crate) fn same_subject(a: &str, b: &str) -> bool {
+    loose_score(&loose_words(a), b) > 0
+}
+
 #[cfg(test)]
 mod loose_tests {
     use super::{loose_score, loose_words};
