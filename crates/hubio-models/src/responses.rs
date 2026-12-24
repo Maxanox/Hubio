@@ -197,6 +197,10 @@ fn items(m: &Message, model: &str, request: &ChatRequest) -> Vec<Value> {
                 }
                 out.push(json!({"type": "function_call_output", "call_id": id, "output": output}))
             }
+            Part::Picture { data } => out.push(json!({"role": "user", "content": [
+                {"type": "input_text", "text": crate::PICTURE_NOTE},
+                {"type": "input_image", "image_url": format!("data:image/png;base64,{data}")},
+            ]})),
             Part::Opaque { data } => {
                 let Ok(mut kept) = serde_json::from_str::<Value>(data) else {
                     continue;
@@ -415,11 +419,16 @@ mod tests {
                 reply.message,
                 Message {
                     role: Role::Tool,
-                    parts: vec![Part::ToolResult {
-                        id: "call_1".into(),
-                        content: "ok".into(),
-                        is_error: false,
-                    }],
+                    parts: vec![
+                        Part::ToolResult {
+                            id: "call_1".into(),
+                            content: "ok".into(),
+                            is_error: false,
+                        },
+                        Part::Picture {
+                            data: "UE5H".into(),
+                        },
+                    ],
                 },
             ],
             tools: vec![ToolDef {
@@ -449,9 +458,13 @@ mod tests {
         let output = &same.body(&seeing)["input"][4]["output"];
         assert_eq!(output[0]["text"], "ok");
         assert_eq!(output[1]["image_url"], "data:image/jpeg;base64,QUJD");
+        assert_eq!(
+            out["input"][5]["content"][1]["image_url"],
+            "data:image/png;base64,UE5H"
+        );
         // Another model doesn't get this one's reasoning.
         let other = OpenAiResponses::new(info("gpt-6-luna"), ENDPOINT, "k", price).unwrap();
-        assert_eq!(other.body(&request)["input"].as_array().unwrap().len(), 4);
+        assert_eq!(other.body(&request)["input"].as_array().unwrap().len(), 5);
     }
 
     #[test]

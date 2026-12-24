@@ -373,6 +373,10 @@ export const shell = {
 	/** The Web page `id` moved to another hub (`""`: Home's Web tab). */
 	pageHub: (id: number, hub: string) =>
 		call('page_hub', undefined, `?id=${id}` + (hub ? '&hub=' + encodeURIComponent(hub) : '')),
+	/** Draws a widget draft out of sight (`null`: no more). */
+	draftLoad: (draft: string | null) => call('draft_load', undefined, draft ? '?draft=' + encodeURIComponent(draft) : ''),
+	/** The page of the draft has drawn it: its picture can be taken. */
+	draftReady: (draft: string) => call('draft_ready', undefined, '?draft=' + encodeURIComponent(draft)),
 	/** Asks the engine to read what the Web page `id` shows (lot W4). */
 	pageRead: (id: number) => call('page_read', id),
 	/** What it showed, once read; `{pending: true}` until then. */

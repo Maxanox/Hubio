@@ -120,7 +120,7 @@ impl OpenAiCompatible {
     fn sees(&self) -> bool {
         let id = &self.info[0].id;
         match self.flavor {
-            Flavor::Gemini => true,
+            Flavor::Gemini => id.starts_with("gemini-"),
             Flavor::OpenRouter => [
                 "openrouter/auto",
                 "anthropic/claude-",
@@ -173,6 +173,9 @@ impl OpenAiCompatible {
             messages.extend(to_openai(m, self.flavor, &mut names));
             if m.role == Role::Tool {
                 self.show_pictures(m, request, &mut messages);
+            }
+            if self.sees() {
+                messages.extend(m.parts.iter().filter_map(picture));
             }
         }
         let mut body = json!({
@@ -396,6 +399,18 @@ fn to_openai(
                 _ => None,
             })
             .collect(),
+    }
+}
+
+/// A tool's picture: a tool message only holds text, so it follows the
+/// results as a message of the user.
+fn picture(part: &Part) -> Option<Value> {
+    match part {
+        Part::Picture { data } => Some(json!({"role": "user", "content": [
+            {"type": "text", "text": crate::PICTURE_NOTE},
+            {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{data}")}},
+        ]})),
+        _ => None,
     }
 }
 
@@ -780,7 +795,9 @@ mod tests {
             }],
         };
         let messages = |flavor| {
-            let p = OpenAiCompatible::new(info(), "unix:/x", None).unwrap();
+            let mut info = info();
+            info.id = "gemini-3.8-flash".into();
+            let p = OpenAiCompatible::new(info, "unix:/x", None).unwrap();
             p.with_flavor(flavor).body(&request)["messages"].clone()
         };
         let seen = messages(Flavor::Gemini);
@@ -843,6 +860,63 @@ mod tests {
             body["messages"][1],
             json!({"role": "tool", "tool_call_id": h, "content": "[]", "name": "fs_list"})
         );
+    }
+
+    /// A picture follows the results, for a model that sees; the others get
+    /// a request without it.
+    #[test]
+    fn pictures_go_to_models_that_see() {
+        let messages = |flavor, id: &str| {
+            let mut info = info();
+            info.id = id.into();
+            let p = OpenAiCompatible::new(info, "unix:/x", None)
+                .unwrap()
+                .with_flavor(flavor);
+            let request = ChatRequest {
+                call: "c".into(),
+                tier: Tier::Default,
+                location: Location::Cloud,
+                messages: vec![Message {
+                    role: Role::Tool,
+                    parts: vec![
+                        Part::ToolResult {
+                            id: "c1".into(),
+                            content: "ok".into(),
+                            is_error: false,
+                        },
+                        Part::Picture {
+                            data: "UE5H".into(),
+                        },
+                    ],
+                }],
+                tools: vec![],
+                max_output_tokens: 8,
+                pictures: vec![],
+                timeout_ms: 1000,
+            };
+            p.body(&request)["messages"].as_array().unwrap().clone()
+        };
+        for (flavor, id) in [
+            (Flavor::Gemini, "gemini-3.8-flash"),
+            (Flavor::OpenRouter, "anthropic/claude-sonnet-5.6"),
+            (Flavor::OpenRouter, "openai/gpt-6-luna"),
+        ] {
+            let m = messages(flavor, id);
+            assert_eq!(m.len(), 2, "{id}");
+            assert_eq!(m[0]["role"], "tool");
+            assert_eq!(m[1]["role"], "user");
+            assert_eq!(
+                m[1]["content"][1]["image_url"]["url"],
+                "data:image/png;base64,UE5H"
+            );
+        }
+        for (flavor, id) in [
+            (Flavor::OpenAi, "qwen"),
+            (Flavor::Mistral, "mistral-small-latest"),
+            (Flavor::OpenRouter, "deepseek/deepseek-chat"),
+        ] {
+            assert_eq!(messages(flavor, id).len(), 1, "{id}");
+        }
     }
 
     #[test]

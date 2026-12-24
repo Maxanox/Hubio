@@ -10,7 +10,9 @@
 //! réponse, ni nouvel appel ni nouveau débit). Après un plantage, le pilote
 //! recrée donc la boucle et la rejoue depuis le début : chaque effet déjà
 //! fait reçoit sa réponse enregistrée, et la boucle retrouve exactement son
-//! état. Aucune action n'est refaite.
+//! état. Aucune action n'est refaite. Seule exception : l'image rendue par un
+//! outil ([`Part::Picture`]) n'est pas au journal ; après un plantage, le
+//! modèle n'a plus que le texte du résultat.
 
 use hubio_protocol::model::{
     ChatReply, ContextLimits, Message, ModelError, ModelRequest, Part, Purpose, Role, StopReason,
@@ -390,6 +392,8 @@ struct Slot {
     call: Option<ToolCall>,
     read_only: bool,
     result: Option<(String, bool)>,
+    /// What the tool drew (a PNG in base64).
+    picture: Option<String>,
     /// Refusé d'emblée : outil inconnu, absent ou arguments invalides.
     rejected: bool,
     /// L'outil a tourné (même s'il a rendu une erreur).
@@ -773,6 +777,7 @@ impl Loop {
                 call: None,
                 read_only: false,
                 result: None,
+                picture: None,
                 rejected: false,
                 ran: false,
             };
@@ -868,7 +873,15 @@ impl Loop {
 
     /// Ajoute les résultats du tour à l'historique, dans l'ordre des appels.
     fn close_turn(&mut self) {
-        let parts: Vec<Part> = self
+        // The last picture stands for the ones before: a draft seen again
+        // after a correction. Sent once each turn, not once per draft.
+        let picture = self.slots.iter_mut().rev().find_map(|s| s.picture.take());
+        if picture.is_some() {
+            for m in &mut self.messages {
+                m.parts.retain(|p| !matches!(p, Part::Picture { .. }));
+            }
+        }
+        let mut parts: Vec<Part> = self
             .slots
             .drain(..)
             .map(|s| {
@@ -880,6 +893,7 @@ impl Loop {
                 }
             })
             .collect();
+        parts.extend(picture.map(|data| Part::Picture { data }));
         if !parts.is_empty() {
             // Right after the calls, before a note added meanwhile
             // (`note_repeat`): providers want the results first.
@@ -914,6 +928,7 @@ impl Loop {
         let result = match state {
             ToolState::Done { output } => {
                 self.slots[index].ran = true;
+                self.slots[index].picture = output.picture;
                 (output.content, output.is_error)
             }
             ToolState::Invalid { message } => {
@@ -1424,6 +1439,7 @@ mod tests {
                 is_error: false,
                 truncated: false,
                 labels: Labels::default(),
+                picture: None,
             },
         }
     }
@@ -1603,6 +1619,47 @@ mod tests {
             }]
         );
         assert_eq!(l.state(), &State::Finished(Outcome::Done));
+    }
+
+    /// A picture goes to the model after the results of its turn, and the
+    /// next one takes its place.
+    #[test]
+    fn only_the_last_picture_is_kept() {
+        let mut l = Loop::new(config());
+        l.step(Event::Start);
+        for turn in 1..=2 {
+            l.step(Event::ModelReplied {
+                op: format!("7.{turn}.0"),
+                reply: reply(vec![
+                    call("a", "widget_check", "{}"),
+                    call("b", "fs_list", "{}"),
+                ]),
+            });
+            let ToolState::Done { mut output } = done("ok") else {
+                panic!()
+            };
+            output.picture = Some(format!("png{turn}"));
+            l.step(Event::ToolSettled {
+                op: format!("7.{turn}.1"),
+                state: ToolState::Done { output },
+            });
+            let e = l.step(Event::ToolSettled {
+                op: format!("7.{turn}.2"),
+                state: done("ok"),
+            });
+            let Effect::InvokeModel(r) = &e[0] else {
+                panic!("{e:?}")
+            };
+            let pictures: Vec<&Part> = r
+                .messages
+                .iter()
+                .flat_map(|m| &m.parts)
+                .filter(|p| matches!(p, Part::Picture { .. }))
+                .collect();
+            let data = format!("png{turn}");
+            assert_eq!(pictures, [&Part::Picture { data }]);
+            assert_eq!(r.messages.last().unwrap().parts.last(), Some(pictures[0]));
+        }
     }
 
     #[test]

@@ -3375,6 +3375,7 @@ dependencies = [
  "hubio-manifest",
  "hubio-protocol",
  "image",
+ "png",
  "rustix 1.1.6",
  "rustls",
  "serde",

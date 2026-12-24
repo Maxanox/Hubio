@@ -879,7 +879,13 @@ impl Core {
             return denied(budget_reason(dim));
         }
 
-        let blob = self.journal.put_blob(&serde_json::to_string(&request)?)?;
+        // Kept without its pictures: heavy, and written again each turn.
+        let mut kept = request.clone();
+        for m in &mut kept.messages {
+            m.parts
+                .retain(|p| !matches!(p, hubio_protocol::model::Part::Picture { .. }));
+        }
+        let blob = self.journal.put_blob(&serde_json::to_string(&kept)?)?;
         let called = Called {
             op: op.clone(),
             request: blob_ref(&blob),

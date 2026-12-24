@@ -1058,6 +1058,8 @@ export interface PulseView {
   seq: number;
   /** When the look last changed (Settings › Appearance). */
   look_ms?: number;
+  /** A widget draft an agent waits to see drawn. */
+  draft?: string | null;
   now_ms: number;
   live: PulseEntry[];
   working: PulseWorking[];
@@ -1372,6 +1374,10 @@ export const core = {
   getAppearance: () => call<AppearanceView>("get_appearance"),
   setAppearance: (change: Partial<Appearance>, undo = false) =>
     call<AppearanceView>("set_appearance", { change, undo }),
+  /** The card of a widget draft an agent waits to see. */
+  widgetDraft: (id: string) => call<{ card: PreviewCard | null }>("widget_draft", { id }),
+  /** What the page measured once it drew the draft; nothing: it can't be drawn. */
+  widgetDrawn: (id: string, facts?: string[]) => call<{ ok: boolean }>("widget_drawn", { id, facts }),
   pulseView: (p: { open_apps?: string[]; battery?: number; charging?: boolean } = {}) =>
     call<PulseView>("pulse_view", p),
   /** Un bouton d'app pressé dans Pulse. */

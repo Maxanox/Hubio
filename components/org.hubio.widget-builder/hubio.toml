@@ -1,14 +1,15 @@
 # Le créateur de widgets : Hubio lui confie les demandes du genre « mets sur
 # mon Home un widget qui… » (W4, docs/widgets.md). Il cherche les données
 # (fichiers, docs, classeurs, le Web), dessine une carte en briques selon
-# le guide de direction artistique (AGENTS.md), la vérifie (`widget_check`)
+# le guide de direction artistique (AGENTS.md), la vérifie et la regarde
+# dessinée (`widget_check`)
 # et la pose sur le Home (`widget_save`). Un widget n'est que des données
 # que le cœur vérifie : jamais de code, rien à écrire chez l'utilisateur.
 # Lire ses fichiers rend la tâche privée ; ce qui vient du Web est non
 # fiable (le cœur demande alors avant d'enregistrer, Settings › Safety).
 id = "org.hubio.widget-builder"
 name = "Widget builder"
-version = "0.4.0"
+version = "0.5.0"
 kind = "agent"
 entry = "AGENTS.md"
 capabilities = [
@@ -34,6 +35,7 @@ tools = ["icon_search", "widget_check", "widget_save", "widget_delete", "os_sear
 plan = "never"
 
 [agent.limits]
-turns = 10
+# Draw, look, correct, look again.
+turns = 14
 # Une carte en briques s'écrit d'un seul appel d'outil.
 output-tokens = 8192

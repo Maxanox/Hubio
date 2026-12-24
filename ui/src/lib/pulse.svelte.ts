@@ -111,6 +111,7 @@ class Pulse {
    *  dernière appliquée est ignorée. */
   #request = 0;
   #applied = 0;
+  #draft: string | null = null;
 
   /** Les activités qui peuvent prendre la barre. */
   live = $derived((this.view?.live ?? []).filter((e) => e.takes_bar));
@@ -176,6 +177,15 @@ class Pulse {
     if (n < this.#applied) return;
     this.#applied = n;
     appearance.noticed(v.look_ms);
+    // An agent waits to see a widget: a page out of sight draws it.
+    const draft = v.draft ?? null;
+    if (draft !== this.#draft) {
+      this.#draft = draft;
+      // It can't be drawn: the agent is told, rather than left to wait.
+      shell.draftLoad(draft).catch(() => {
+        if (draft) core.widgetDrawn(draft).catch(() => {});
+      });
+    }
     // Au premier passage, les événements d'avant ne se rejouent pas ; un
     // cœur relancé repart de zéro.
     if (this.#seen < 0 || v.seq < this.#seen) this.#seen = v.seq;

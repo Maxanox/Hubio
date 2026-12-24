@@ -159,6 +159,22 @@ fn pick_scale(forced: Option<&str>, system: f64, screen_width: u32) -> (f32, &'s
     (1.0, "default")
 }
 
+/// The page of a widget draft (ui/src/routes/draft): the three sizes, one
+/// under the other.
+const DRAFT_WIDTH: u32 = 792;
+const DRAFT_HEIGHT: u32 = 852;
+
+/// A picture as a PNG in base64.
+fn draft_png(shot: &servo::RgbaImage) -> anyhow::Result<String> {
+    use base64::Engine as _;
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, shot.width(), shot.height());
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header()?.write_image_data(shot.as_raw())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+}
+
 /// Une page affichée : sa WebView et le tampon où elle peint.
 struct View {
     webview: WebView,
@@ -317,6 +333,8 @@ fn theme() -> Theme {
 struct State {
     home: RefCell<Option<View>>,
     apps: RefCell<Vec<(u64, View)>>,
+    /// The page that draws a widget draft out of sight, and its draft.
+    draft: RefCell<Option<(String, View)>>,
     servo: Servo,
     /// Le script injecté dans chaque page (accueil et apps) : les contrôles
     /// que Servo délègue à l'embarqueur, dessinés dans la page.
@@ -409,6 +427,8 @@ struct ViewDelegate {
     /// for the sidebar.
     page: bool,
     asks: Rc<Asks>,
+    /// The page of this widget draft, out of sight.
+    draft: Option<String>,
 }
 
 impl State {
@@ -813,6 +833,7 @@ impl State {
                         visit: false,
                         page,
                         asks: Rc::clone(&self.asks),
+                        draft: None,
                     };
                     // A buffer of its own: two apps can be on screen side by
                     // side. It only takes room while the app is shown.
@@ -861,6 +882,7 @@ impl State {
                         visit: true,
                         page: false,
                         asks: Rc::clone(&self.asks),
+                        draft: None,
                     };
                     // Son propre tampon : elle est dessinée en même temps
                     // que ce qu'il y a dessous.
@@ -1003,6 +1025,8 @@ impl State {
                     }
                     self.tell_home(function, &value);
                 }
+                ViewCommand::LoadDraft(id) => self.load_draft(id),
+                ViewCommand::ShootDraft(id) => self.shoot_draft(&id),
                 ViewCommand::ReadPage { id, read } => {
                     let apps = self.apps.borrow();
                     let Some(view) = apps.iter().find(|(v, _)| *v == id).map(|(_, v)| v) else {
@@ -1290,6 +1314,60 @@ impl State {
         }
     }
 
+    /// Loads the page of the widget draft `id` in a view of its own, never
+    /// painted on the window; drops the one before.
+    fn load_draft(&self, id: Option<String>) {
+        self.draft.borrow_mut().take();
+        let Some(id) = id else { return };
+        let Ok(url) = Url::parse(&format!("hubio://ui/#/draft?id={id}")) else {
+            return;
+        };
+        let context = Rc::new(
+            self.rendering_context
+                .offscreen_context(PhysicalSize::new(DRAFT_WIDTH, DRAFT_HEIGHT)),
+        );
+        let delegate = ViewDelegate {
+            bridge: Arc::clone(&self.bridge),
+            window: Rc::downgrade(&self.window),
+            view: None,
+            views: self.views.clone(),
+            visit: false,
+            page: false,
+            asks: Rc::clone(&self.asks),
+            draft: Some(id.clone()),
+        };
+        let view = self.new_view(url, context, delegate);
+        // One pixel for one pixel: a picture small enough for a model.
+        view.webview.set_hidpi_scale_factor(Scale::new(1.0));
+        view.webview.show();
+        *self.draft.borrow_mut() = Some((id, view));
+    }
+
+    /// Takes the picture of the draft `id` and gives it to the core, out of
+    /// the engine's thread.
+    fn shoot_draft(&self, id: &str) {
+        let draft = self.draft.borrow();
+        let Some((_, view)) = draft.as_ref().filter(|(d, _)| d == id) else {
+            return;
+        };
+        let (bridge, id) = (Arc::clone(&self.bridge), id.to_owned());
+        view.webview.take_screenshot(None, move |shot| {
+            let shot = match shot {
+                Ok(shot) => shot,
+                Err(e) => {
+                    eprintln!("hubio-shell: widget draft not pictured: {e:?}");
+                    return;
+                }
+            };
+            std::thread::spawn(move || {
+                let sent = draft_png(&shot).and_then(|png| bridge.draft_drawn(&id, Some(&png)));
+                if let Err(e) = sent {
+                    eprintln!("hubio-shell: widget draft not pictured: {e:#}");
+                }
+            });
+        });
+    }
+
     /// Vide la boîte d'une visite : les cookies et le stockage de chaque
     /// site contacté (`seen`, des hôtes), sous le nom que le moteur leur
     /// donne, sauf ceux que l'utilisateur garde comme apps Web ; et le cache
@@ -1390,6 +1468,10 @@ impl State {
             .map(|(_, v)| v);
         let floating = self.floating.borrow();
         let find = |id: u64| apps.iter().find(|(i, _)| *i == id).map(|(_, v)| v);
+        // Out of sight, but the engine takes a picture as it paints.
+        if let Some((_, draft)) = self.draft.borrow().as_ref() {
+            draft.webview.paint();
+        }
         if let Some(home) = home.as_ref() {
             home.webview.paint();
         }
@@ -2727,6 +2809,11 @@ impl WebViewDelegate for ViewDelegate {
                 eprintln!("hubio-shell: the app of view {id} crashed, closed: {reason}");
                 views.close(id);
             }
+            _ if let Some(id) = self.draft.clone() => {
+                eprintln!("hubio-shell: the page of a widget draft crashed: {reason}");
+                let bridge = Arc::clone(&self.bridge);
+                std::thread::spawn(move || bridge.draft_drawn(&id, None));
+            }
             (_, views) => {
                 eprintln!("hubio-shell: the home screen crashed, reloading: {reason}");
                 if let Some(views) = views {
@@ -3104,6 +3191,7 @@ impl ApplicationHandler<WakerEvent> for App {
             apps: RefCell::new(Vec::new()),
             bridge: Arc::clone(bridge),
             views: views.clone(),
+            draft: RefCell::new(None),
             shown: Cell::new(None),
             floating: RefCell::new(Vec::new()),
             beside: Cell::new(None),
@@ -3140,6 +3228,7 @@ impl ApplicationHandler<WakerEvent> for App {
             visit: false,
             page: false,
             asks: Rc::clone(&state.asks),
+            draft: None,
         };
         let context = Rc::new(
             state
@@ -3174,6 +3263,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 state.painter.borrow_mut().take();
                 state.apps.borrow_mut().clear();
                 state.home.borrow_mut().take();
+                state.draft.borrow_mut().take();
                 if Rc::strong_count(&state) > 1 {
                     eprintln!("hubio-shell: state still referenced, Servo shutdown not guaranteed");
                 }

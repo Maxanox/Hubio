@@ -11,7 +11,7 @@ repository.workspace = true
 default = []
 # Moteur Servo (essai). Lourd à compiler : désactivé par défaut et hors CI pour
 # l'instant. Seul ce crate dépend de Servo, et seulement derrière cette option.
-servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls", "dep:euclid", "dep:glow", "dep:arboard", "dep:servo-net", "dep:tokio"]
+servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls", "dep:euclid", "dep:glow", "dep:arboard", "dep:servo-net", "dep:tokio", "dep:png"]
 
 [dependencies]
 hubio-core.workspace = true
@@ -42,6 +42,8 @@ glow = { version = "0.17", optional = true }
 # The clipboard, as Servo reaches it itself (same version;
 # `image-data`: a picture of the screen can be pasted elsewhere).
 arboard = { version = "3", default-features = false, features = ["wayland-data-control", "image-data"], optional = true }
+# The picture of a widget draft, for the agent that makes it.
+png = { version = "0.18", optional = true }
 
 # The copies of the files given to a page of the Web.
 tempfile.workspace = true

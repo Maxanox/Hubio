@@ -364,6 +364,10 @@ pub struct ToolOutput {
     /// Étiquettes de ce que l'outil a lu.
     #[serde(default)]
     pub labels: Labels,
+    /// What the tool drew (a PNG in base64), for a model that sees. Given
+    /// once, with the first answer: the journal does not keep it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 /// Réponse à `call_tool`.
@@ -1332,6 +1336,20 @@ pub enum Request {
     },
     /// The user empties every field, for good.
     ClearProfile,
+    /// The widget draft an agent is waiting to see drawn (`widget_check`):
+    /// the page that draws it out of sight reads it here.
+    WidgetDraft {
+        id: String,
+    },
+    /// What drawing a widget draft gave: what the page measured (`facts`),
+    /// then the shell's picture of it (a PNG in base64).
+    WidgetDrawn {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facts: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        picture: Option<String>,
+    },
     /// Pulse, le centre de la barre du haut : les activités rangées par
     /// l'arbitre, les derniers événements, le Calm et les réglages.
     /// `open_apps` : les apps ouvertes (l'activité d'une app fermée
@@ -1715,6 +1733,8 @@ impl Request {
             Request::SetProfileAccess { .. } => "set_profile_access",
             Request::ClearProfile => "clear_profile",
             Request::RecentUses { .. } => "recent_uses",
+            Request::WidgetDraft { .. } => "widget_draft",
+            Request::WidgetDrawn { .. } => "widget_drawn",
             Request::PulseView { .. } => "pulse_view",
             Request::PulseControl { .. } => "pulse_control",
             Request::SetPulseSettings { .. } => "set_pulse_settings",
@@ -1853,6 +1873,8 @@ impl Request {
             | Request::SetProfileAccess { .. }
             | Request::ClearProfile
             | Request::RecentUses { .. }
+            | Request::WidgetDraft { .. }
+            | Request::WidgetDrawn { .. }
             | Request::PulseView { .. }
             | Request::PulseControl { .. }
             | Request::GetAppearance

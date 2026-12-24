@@ -206,6 +206,11 @@ pub enum ViewCommand {
     /// Read what a Web page shows (its text and the selection) for Hubio,
     /// when the user opens Hubio over it (`page_read`).
     ReadPage { id: u64, read: u64 },
+    /// Load the page that draws the widget draft `id`, out of sight
+    /// (`widget_check`); `None`: nothing is waited for, drop it.
+    LoadDraft(Option<String>),
+    /// The draft is drawn: take its picture for the core.
+    ShootDraft(String),
     /// Créer la WebView de cette app (cachée tant qu'elle n'est pas au
     /// premier plan). Une app qui sait flotter a son propre tampon.
     Open(Box<AppView>),
@@ -963,6 +968,16 @@ impl Views {
 
     pub fn paste(&self) {
         self.change(|s| s.commands.push_back(ViewCommand::Paste));
+    }
+
+    /// The home page says which widget draft to draw out of sight.
+    pub fn load_draft(&self, id: Option<String>) {
+        self.change(|s| s.commands.push_back(ViewCommand::LoadDraft(id)));
+    }
+
+    /// The page that draws the draft is done.
+    pub fn shoot_draft(&self, id: String) {
+        self.change(|s| s.commands.push_back(ViewCommand::ShootDraft(id)));
     }
 
     pub fn request_sweep(&self) {

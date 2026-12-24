@@ -2369,6 +2369,15 @@ impl Core {
             Request::ConversationMarks => Response::ok(self.conversation_marks()),
             Request::NoteUse { kind, id } => Response::ok(self.note_use(kind, &id)?),
             Request::RecentUses { limit } => Response::ok(self.recent_uses(limit)),
+            Request::WidgetDraft { id } => {
+                let booth = self.broker.ctx.as_ref().map(|c| c.booth());
+                let card = booth.and_then(|b| b.card(&id));
+                Response::ok(json!({ "card": card }))
+            }
+            Request::WidgetDrawn { id, facts, picture } => {
+                let booth = self.broker.ctx.as_ref().map(|c| c.booth());
+                Response::ok(json!({ "ok": booth.is_some_and(|b| b.drawn(&id, facts, picture)) }))
+            }
             Request::PulseView {
                 open_apps,
                 battery,

@@ -56,6 +56,12 @@ pub enum Part {
         #[serde(default)]
         is_error: bool,
     },
+    /// What a tool drew, for the models that see: a PNG in base64. It comes
+    /// after the results of its turn; a model that does not see gets the
+    /// result's text only.
+    Picture {
+        data: String,
+    },
     /// Bloc propre au fournisseur (raisonnement signé…), à renvoyer tel quel.
     Opaque {
         data: String,
@@ -99,6 +105,8 @@ impl Message {
                     name, arguments, ..
                 } => name.len() + arguments.chars().count(),
                 Part::ToolResult { content, .. } => content.chars().count(),
+                // Counted as about 1,500 tokens, whatever its bytes.
+                Part::Picture { .. } => 4_500,
                 Part::Opaque { data } => data.len(),
             })
             .sum()
