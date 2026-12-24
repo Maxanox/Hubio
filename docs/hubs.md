@@ -58,7 +58,8 @@ dorment jusqu'à ce qu'on le ressorte.
   `hub_attach_task`) ;
 - un fichier qu'un agent crée (`fs_write`) dans une tâche d'un hub est
   rangé dans ce hub (un doc de `~/Documents/Docs` reçoit son étiquette), sauf si un autre hub
-  le contient déjà ; le hub devient « écrit par un agent » (décision 29) ;
+  le contient déjà ; le hub ne devient non fiable que si la tâche l'était
+  (`Hub::untrusted_words`, branche du labo ; avant : toujours, décision 29) ;
 - `set_task_hub` met une tâche **et tous ses threads** dans un hub,
   ou les en sort ;
 - supprimer un hub en sort ses tâches.

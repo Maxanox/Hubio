@@ -881,6 +881,7 @@ impl Core {
             && let Some(h) = self.hubs.hubs.get_mut(&hub_id)
         {
             h.agent_named = Some(true);
+            h.untrusted_words = Some(true);
             self.save_hubs()?;
             hub = self.get_hub(&hub_id)?;
         }

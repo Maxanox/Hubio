@@ -185,6 +185,13 @@ pub struct Hub {
     /// hub (`catalog.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_named: Option<bool>,
+    /// Something in this hub was written by a task that had read untrusted
+    /// content, or by an agent installed or connected from elsewhere:
+    /// `hub_get` then makes the reader's task untrusted, for good. What
+    /// Hubio and its threads write otherwise only comes from the user's
+    /// request. Missing (a hub from before this field): `agent_written`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub untrusted_words: Option<bool>,
 }
 
 /// `actor` écrit-il pour l'utilisateur : lui-même, ou Hubio ?
@@ -200,6 +207,11 @@ impl Hub {
         // de l'utilisateur (sinon Hubio ne retrouvait plus ces hubs).
         self.agent_named
             .unwrap_or(self.agent_written && !speaks_for_user(&self.created_by))
+    }
+
+    /// Does reading this hub make a task untrusted?
+    fn untrusted(&self) -> bool {
+        self.untrusted_words.unwrap_or(self.agent_written)
     }
 }
 
@@ -851,6 +863,7 @@ impl Core {
                 blocks: None,
                 agent_written: actor != "user",
                 agent_named: Some(!speaks_for_user(actor)),
+                untrusted_words: Some(false),
             },
         );
         if let Err(e) = self.save_hubs() {
@@ -1934,6 +1947,27 @@ impl Core {
         Ok(true)
     }
 
+    /// Notes in `hub` that what `agent` is about to write there in `task`
+    /// can't be trusted, if so (`Hub::untrusted_words`). Before the write,
+    /// so that a stop in between never leaves such words unmarked.
+    pub(crate) fn mark_untrusted_words(
+        &mut self,
+        agent: &ComponentId,
+        task: TaskId,
+        hub: &str,
+    ) -> anyhow::Result<()> {
+        let trusted = self.task(task).is_ok_and(|t| !t.labels.untrusted)
+            && !self.is_connected(agent)
+            && self.origin_of(agent) != crate::agents::Origin::External;
+        if trusted || self.hub(hub)?.untrusted_words == Some(true) {
+            return Ok(());
+        }
+        self.change_hub(hub, |c| {
+            c.untrusted_words = Some(true);
+            Ok(())
+        })
+    }
+
     /// Exécute un outil `hub_*` pour un agent, après la politique.
     pub(crate) fn run_hub_tool(
         &mut self,
@@ -1966,7 +2000,7 @@ impl Core {
             }
             tools::GET_TOOL => {
                 let r = tools::HubRef::parse(args)?;
-                labels.untrusted = self.hub(&r.hub).map_err(invalid)?.agent_written;
+                labels.untrusted = self.hub(&r.hub).map_err(invalid)?.untrusted();
                 // The names of what it holds go to the provider of an agent
                 // that runs elsewhere: private, like `fs_list`.
                 labels.private = self.is_connected(caller);
@@ -1977,6 +2011,10 @@ impl Core {
                 let out = self
                     .create_hub(&actor, &a.name, &a.description)
                     .map_err(invalid)?;
+                if let Some(id) = out["id"].as_str() {
+                    self.mark_untrusted_words(caller, task, id)
+                        .map_err(invalid)?;
+                }
                 if let Some(id) = out["id"].as_str().filter(|_| tainted) {
                     self.change_hub(id, |c| {
                         c.agent_named = Some(true);
@@ -2032,6 +2070,10 @@ impl Core {
                 let shown = blocks.is_some() || added.is_some();
                 let renamed = a.name.is_some() || a.description.is_some();
                 let hub = a.hub.clone();
+                if renamed {
+                    self.mark_untrusted_words(caller, task, &hub)
+                        .map_err(invalid)?;
+                }
                 let prev = self.hub(&a.hub).map_err(invalid)?;
                 let restore = UndoEntry::HubRestore {
                     hub: hub.clone(),
@@ -2140,6 +2182,10 @@ impl Core {
                     .then(|| self.check_member(&member).ok())
                     .flatten()
                     .filter(|m| !self.in_hub(&a.hub, m));
+                if added.is_some() {
+                    self.mark_untrusted_words(caller, task, &a.hub)
+                        .map_err(invalid)?;
+                }
                 let done = if name == tools::ADD_TOOL {
                     self.add_to_hub(&actor, &a.hub, &member)
                 } else {
@@ -3778,12 +3824,33 @@ mod tests {
             core.hub("lisbonne").unwrap().members[0].added_by,
             "org.hubio.assistant"
         );
-        // Ce qu'un agent a écrit revient non fiable.
+        // What Hubio wrote for the user is as reliable as the request; what
+        // a task that read untrusted content writes makes the hub untrusted.
         let got = call_tool(
             &mut core,
             &hubio,
             t,
             "6",
+            "hub_get",
+            json!({"hub": "lisbonne"}),
+        );
+        assert_ne!(got["output"]["labels"]["untrusted"], true, "{got}");
+        core.emit(t, "labels_added", json!({"add": {"untrusted": true}}))
+            .unwrap();
+        let added = approved(
+            &mut core,
+            t,
+            "6b",
+            "hub_add",
+            json!({"hub": "lisbonne", "kind": "file", "target": "~/Downloads"}),
+        );
+        assert_eq!(added["status"], "done", "{added}");
+        let reader = task(&mut core, "org.hubio.assistant", None);
+        let got = call_tool(
+            &mut core,
+            &hubio,
+            reader,
+            "6c",
             "hub_get",
             json!({"hub": "lisbonne"}),
         );

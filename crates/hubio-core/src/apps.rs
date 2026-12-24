@@ -713,7 +713,10 @@ impl Core {
         // n'y est pas (l'agent ne doit pas affirmer le contraire).
         let hub = self.tasks.get(&task).and_then(|t| t.hub.clone());
         let in_hub = match &hub {
-            Some(h) => match self.add_app_to_hub(caller, h, &id) {
+            Some(h) => match self
+                .mark_untrusted_words(caller, task, h)
+                .and_then(|()| self.add_app_to_hub(caller, h, &id))
+            {
                 Ok(_) => self.hub(h).is_ok_and(|c| {
                     c.members
                         .iter()

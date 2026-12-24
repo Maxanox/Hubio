@@ -54,7 +54,7 @@
 	{:else if text === '' && !preview?.note}
 		<p class="hb-hint nothing">Nothing in it yet.</p>
 	{:else if text && (kind === 'doc' || kind === 'office')}
-		<div class="doc"><Reply text={kind === 'office' ? shown.replace(SLIDE, '###### $1') : placed(shown, parentOf(entry.path) ?? '~')} /></div>
+		<div class="doc"><Reply preview text={kind === 'office' ? shown.replace(SLIDE, '###### $1') : placed(shown, parentOf(entry.path) ?? '~')} /></div>
 	{:else if text}
 		<pre class={kind === 'text' ? 'prose' : ''}>{shown}{#if !whole && text.length > shown.length}…{/if}</pre>
 	{:else}

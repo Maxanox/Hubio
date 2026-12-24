@@ -1632,7 +1632,9 @@ impl Core {
             && let Some(created) = undo.as_ref().and_then(|u| u.created()).map(str::to_owned)
             && let Some(hub) = self.tasks.get(&ticket.task).and_then(|t| t.hub.clone())
             && let Ok(agent) = actor.parse::<ComponentId>()
-            && let Err(e) = self.add_written_to_hub(&agent, &hub, &created)
+            && let Err(e) = self
+                .mark_untrusted_words(&agent, ticket.task, &hub)
+                .and_then(|()| self.add_written_to_hub(&agent, &hub, &created))
         {
             self.audit(
                 &actor,

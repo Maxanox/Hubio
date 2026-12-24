@@ -246,7 +246,13 @@ function parseArgs(raw: string): Record<string, unknown> | null {
 }
 
 /** Sur quoi porte un appel d'outil, tiré de ses arguments. */
-export function target(tool: string, raw: string, name: (id?: string) => string | undefined = (id) => id): string | undefined {
+export function target(
+	tool: string,
+	raw: string,
+	name: (id?: string) => string | undefined = (id) => id,
+	/** The name of a hub, for the calls that give its id. */
+	hubName: (id: string) => string = (id) => id
+): string | undefined {
 	const a = parseArgs(raw);
 	if (!a) return undefined;
 	if (tool === 'task_delegate') {
@@ -261,7 +267,7 @@ export function target(tool: string, raw: string, name: (id?: string) => string 
 	if ((tool === 'memory_save' || tool === 'memory_update') && typeof a.text === 'string') return court(a.text, 160);
 	for (const k of KEYS) {
 		const v = a[k];
-		if (typeof v === 'string' && v.trim()) return court(v);
+		if (typeof v === 'string' && v.trim()) return court(k === 'hub' || k === 'query' || k === 'id' ? hubName(v) : v);
 	}
 	return undefined;
 }
@@ -276,7 +282,8 @@ export function steps(
 	feed: Thread | undefined,
 	name?: (id?: string) => string | undefined,
 	/** La tâche est encore vivante : sinon rien n'est plus « en cours ». */
-	liveList = true
+	liveList = true,
+	hubName?: (id: string) => string
 ): StepInfo[] {
 	if (!feed) return [];
 	const out: StepInfo[] = [];
@@ -332,7 +339,7 @@ export function steps(
 			// Un échec dit pourquoi (outil inventé par le modèle, arguments
 			// invalides, fichier absent…) : sinon « trop d'erreurs » tombe
 			// sans que l'on sache lesquelles.
-			const on = target(c.tool, c.arguments, name);
+			const on = target(c.tool, c.arguments, name, hubName);
 			const why = c.status === 'error' && c.result ? court(c.result, 120) : undefined;
 			out.push({
 				key: 't' + it.id,

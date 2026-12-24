@@ -159,6 +159,11 @@
 	/** The picture that can't be drawn. */
 	let broken = $state<string | null>(null);
 
+	/** The doc goes on below what the block shows: its end fades. */
+	let doc = $state<HTMLElement | null>(null);
+	let shown = $state(0);
+	const cut = $derived(!!doc && shown > 0 && doc.scrollHeight > shown + 4);
+
 	/** Opens the doc of the block, unless the click was on a link (or a
 	 *  pill) inside it: that one opens on its own, alone. */
 	function openDoc(e: Event) {
@@ -256,14 +261,16 @@
 					     only opens the link (VisitSheet), never the doc behind it.
 					     Not a <button>: a link can't live inside one. -->
 					<div
-						class="doc-md"
+						class={['doc-md', cut && 'cut']}
+						bind:clientHeight={shown}
+						bind:this={doc}
 						role="button"
 						tabindex="0"
 						title="Open in Docs"
 						onclick={(e) => openDoc(e)}
 						onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), openDoc(e))}
 					>
-						<Reply text={placed(preview.text, parentOf(m.target) ?? '~')} />
+						<Reply preview text={placed(preview.text, parentOf(m.target) ?? '~')} />
 					</div>
 				{:else if fileKind === 'code' || fileKind === 'sheet'}
 					<pre>{preview.text.split('\n').slice(0, rows + 4).join('\n')}</pre>
@@ -608,9 +615,12 @@
 		color: var(--hb-text);
 	}
 	.doc-md {
+		position: relative;
 		display: block;
 		width: 100%;
-		max-height: 100%;
+		/* The start of the doc, not all of it: a long one pushed the rest of
+		   the overview, and what waits for an answer, out of sight. */
+		max-height: 12rem;
 		overflow: hidden;
 		padding: 0;
 		border: 0;
@@ -624,6 +634,25 @@
 		outline: none;
 		box-shadow: var(--hb-focus-ring);
 		border-radius: var(--hb-radius-sm);
+	}
+	.tall .doc-md,
+	.large .doc-md {
+		max-height: 30rem;
+	}
+	.doc-md.cut::after {
+		content: '';
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 4rem;
+		background: linear-gradient(to bottom, transparent, var(--hb-panel));
+		pointer-events: none;
+	}
+	.doc-md :global(th),
+	.doc-md :global(td) {
+		padding: 0.375rem 0.75rem !important;
+		font-size: var(--hb-text-sm) !important;
 	}
 	.doc-md :global(.reply-md) {
 		font-size: var(--hb-text-sm);
@@ -706,6 +735,5 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
-		margin-top: auto;
 	}
 </style>

@@ -65,11 +65,14 @@
 	let {
 		text,
 		streaming = false,
+		preview = false,
 		onthread
 	}: {
 		text: string;
 		/** Le texte arrive encore. */
 		streaming?: boolean;
+		/** Only a look at a doc: no buttons on its tables and code. */
+		preview?: boolean;
 		/** Ouvrir un thread cité dans la réponse (`<Thread id={12}>`). */
 		onthread?: (id: number) => void;
 	} = $props();
@@ -117,7 +120,7 @@
 				<p>{plainText(m.source)}</p>
 			{/if}
 		{:else}
-			<Streamdown blockedLink="label" allowedImagePrefixes={['hubio://file/']} content={readable(m.text)} baseTheme="shadcn" static={!streaming} extensions={[objects]} components={{ math: KatexMath }} katexConfig={{ throwOnError: false }}>
+			<Streamdown controls={!preview} blockedLink="label" allowedImagePrefixes={['hubio://file/']} content={readable(m.text)} baseTheme="shadcn" static={!streaming} extensions={[objects]} components={{ math: KatexMath }} katexConfig={{ throwOnError: false }}>
 				<!-- Dans une phrase : notre extension. -->
 				{#snippet children({ token })}
 					{#if token.type === 'hubio-object'}
@@ -189,6 +192,23 @@
 		content: attr(data-n) '. ';
 		color: var(--hb-text-2);
 		font-variant-numeric: tabular-nums;
+	}
+	/* Servo doesn't draw a checkbox that isn't checked: drawn here, as in an
+	   open doc (Docs: .markdown .checkbox). */
+	.reply-md :global(li > input[type='checkbox']) {
+		appearance: none;
+		display: inline-block;
+		width: 0.9em;
+		height: 0.9em;
+		margin: 0 0.5em 0 0;
+		border: 1.5px solid var(--hb-text-3);
+		border-radius: 0.25em;
+		vertical-align: -0.1em;
+		background: none;
+	}
+	.reply-md :global(li > input[type='checkbox']:checked) {
+		border-color: transparent;
+		background: var(--hb-text-3);
 	}
 	.view-pending {
 		display: flex;
