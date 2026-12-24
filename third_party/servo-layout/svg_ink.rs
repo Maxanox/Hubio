@@ -16,6 +16,8 @@
 //! What the sheets of the page say of its shapes (`.logo path { fill: … }`) was
 //! lost too: it is written on them.
 
+use std::sync::Arc;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use layout_api::{LayoutElement, LayoutNode};
@@ -356,6 +358,119 @@ pub(crate) fn ink(
     Some(Inked { url, tint })
 }
 
+/// The files that a drawing takes parts of (`<use href="icons.svg#one">`): Servo
+/// only looks for them in the page. `find` gives the text of one, by its address
+/// as written, once it is there. `None` when there is nothing to put in place.
+pub(crate) fn with_sprites(
+    url: &ServoUrl,
+    find: impl FnMut(&str) -> Option<Arc<str>>,
+) -> Option<ServoUrl> {
+    let encoded = url.as_str().strip_prefix(PREFIX)?;
+    if encoded.len() > MOST {
+        return None;
+    }
+    let source = String::from_utf8(STANDARD.decode(encoded).ok()?).ok()?;
+    let source = put_sprites(&source, find)?;
+    ServoUrl::parse(&format!("{PREFIX}{}", STANDARD.encode(source))).ok()
+}
+
+fn put_sprites(source: &str, mut find: impl FnMut(&str) -> Option<Arc<str>>) -> Option<String> {
+    let mut result = source.to_owned();
+    let mut taken = String::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for tag in source.split("<use").skip(1) {
+        let attributes = &tag[..tag.find('>')?];
+        // Also `xlink:href`.
+        let Some(href) = attribute(attributes, "href") else {
+            continue;
+        };
+        let Some((file, id)) = href.split_once('#') else {
+            continue;
+        };
+        if file.is_empty() || id.is_empty() || seen.contains(&href) {
+            continue;
+        }
+        seen.push(href);
+        let Some(text) = find(&file.replace("&amp;", "&")) else {
+            continue;
+        };
+        take(&text, id, &mut taken);
+        result = result.replace(&format!("\"{href}\""), &format!("\"#{id}\""));
+    }
+    if taken.is_empty() {
+        return None;
+    }
+    let end = result.rfind("</svg>")?;
+    result.insert_str(end, &taken);
+    Some(result)
+}
+
+/// Adds the element of this name to `taken`, and those it uses.
+fn take(text: &str, id: &str, taken: &mut String) {
+    let mut left = vec![id.to_owned()];
+    let mut done: Vec<String> = Vec::new();
+    while let Some(id) = left.pop() {
+        if done.len() == 16 || done.contains(&id) {
+            continue;
+        }
+        if let Some(element) = element_with_id(text, &id) {
+            for part in element.split('#').skip(1) {
+                let end = part.find(['"', '\'', ')']).unwrap_or(0);
+                left.push(part[..end].to_owned());
+            }
+            taken.push_str(element);
+        }
+        done.push(id);
+    }
+}
+
+fn attribute<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
+    let mut from = 0;
+    while let Some(found) = attributes[from..].find(name) {
+        let at = from + found;
+        from = at + name.len();
+        if !attributes[..at].ends_with([' ', '\t', '\n', '\r', ':']) {
+            continue;
+        }
+        let value = attributes[from..].trim_start().strip_prefix('=')?.trim_start();
+        let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        return value[1..].split_once(quote).map(|(value, _)| value);
+    }
+    None
+}
+
+/// The source of the element of this name, with what is in it.
+fn element_with_id<'a>(text: &'a str, id: &str) -> Option<&'a str> {
+    let at = [format!("id=\"{id}\""), format!("id='{id}'")]
+        .iter()
+        .find_map(|word| text.find(word.as_str()))?;
+    let start = text[..at].rfind('<')?;
+    let name = text[start + 1..at].split_ascii_whitespace().next()?;
+    let tag_end = at + text[at..].find('>')? + 1;
+    if text[..tag_end].ends_with("/>") {
+        return Some(&text[start..tag_end]);
+    }
+    let (open, close) = (format!("<{name}"), format!("</{name}"));
+    let (mut depth, mut from) = (1, tag_end);
+    loop {
+        let end = from + text[from..].find(&close)?;
+        // Another one of the same kind, inside of it.
+        depth += text[from..end]
+            .match_indices(&open)
+            .filter(|(at, _)| {
+                let rest = &text[from + at + open.len()..];
+                let is_it = rest.starts_with(|c: char| c.is_ascii_whitespace() || c == '>');
+                is_it && rest.find('>').is_some_and(|end| !rest[..end].ends_with('/'))
+            })
+            .count();
+        depth -= 1;
+        from = end + text[end..].find('>')? + 1;
+        if depth == 0 {
+            return Some(&text[start..from]);
+        }
+    }
+}
+
 /// Has colours that come from elsewhere than a fill or a stroke.
 fn is_rich(source: &str) -> bool {
     [
@@ -499,5 +614,25 @@ mod tests {
         let source = "<svg><use href=\"#a\"/><symbol id=\"a\" viewBox=\"0 0 1 1\"/></svg>";
         let (inked, _) = ink_source(source, "red", Some((32., 16.))).unwrap();
         assert!(inked.contains("width=\"32\" height=\"16\""));
+    }
+
+    #[test]
+    fn a_part_of_another_file_is_put_in_place() {
+        let file = "<svg><symbol id=\"a\" viewBox=\"0 0 2 2\"><g><g fill=\"url(#b)\"/></g></symbol>\
+            <linearGradient id=\"b\"><stop/></linearGradient><g id='c'><g><g/></g><path/></g></svg>";
+        let put = |source: &str| {
+            put_sprites(source, |name| (name == "/i.svg?a&b").then(|| file.into()))
+        };
+        assert_eq!(
+            put("<svg><use href=\"/i.svg?a&amp;b#a\"></use></svg>").unwrap(),
+            "<svg><use href=\"#a\"></use><symbol id=\"a\" viewBox=\"0 0 2 2\"><g><g fill=\"url(#b)\"/></g></symbol>\
+            <linearGradient id=\"b\"><stop/></linearGradient></svg>"
+        );
+        assert_eq!(
+            put("<svg><use xlink:href=\"/i.svg?a&amp;b#c\"/></svg>").unwrap(),
+            "<svg><use xlink:href=\"#c\"/><g id='c'><g><g/></g><path/></g></svg>"
+        );
+        assert_eq!(put("<svg><use href=\"#a\"/></svg>"), None);
+        assert_eq!(put("<svg><use href=\"/other.svg#a\"/></svg>"), None);
     }
 }

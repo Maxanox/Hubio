@@ -1164,6 +1164,7 @@ impl LayoutThread {
 
         let image_resolver = Arc::new(ImageResolver {
             origin: reflow_request.origin.clone(),
+            url: self.url.clone(),
             image_cache: self.image_cache.clone(),
             resolved_images_cache: self.resolved_images_cache.clone(),
             pending_images: Mutex::default(),

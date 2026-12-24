@@ -108,6 +108,35 @@ fn into_silhouette(pixels: &mut [u8]) {
     }
 }
 
+/// Hubio (see HUBIO.md): the fragment of the address of a file of drawings that
+/// an inline `<svg>` takes one from (`<use href="icons.svg#one">`). Layout wants
+/// its text, not its picture.
+const SPRITE: &str = "hubio-sprite";
+/// A page has one or two of them.
+const MOST_SPRITES: usize = 32;
+
+static SPRITES: Mutex<Vec<(ServoUrl, Arc<str>)>> = Mutex::new(Vec::new());
+
+/// The text of a file that was loaded as `SPRITE`.
+pub fn sprite(url: &ServoUrl) -> Option<Arc<str>> {
+    let sprites = SPRITES.lock();
+    let (_, text) = sprites.iter().find(|(known, _)| known == url)?;
+    Some(text.clone())
+}
+
+/// Keeps the text, and gives a drawing of nothing in its place.
+fn keep_sprite(url: ServoUrl, bytes: &[u8]) -> &'static [u8] {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        let mut sprites = SPRITES.lock();
+        sprites.retain(|(known, _)| *known != url);
+        if sprites.len() == MOST_SPRITES {
+            sprites.remove(0);
+        }
+        sprites.push((url, text.into()));
+    }
+    b"<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>"
+}
+
 fn decode_bytes_sync(
     key: LoadKey,
     silhouette: bool,
@@ -1354,7 +1383,7 @@ impl ImageCache for ImageCacheImpl {
                 debug!("Received EOF for {:?}", key);
                 match result {
                     Ok(_) => {
-                        let (silhouette, bytes, cors_status, content_type) = {
+                        let (url, silhouette, bytes, cors_status, content_type) = {
                             let mut store = self.store.lock();
                             if let Some(pending_load) = store.pending_loads.get_by_key_mut(&id) {
                                 pending_load.result = Some(Ok(()));
@@ -1363,6 +1392,7 @@ impl ImageCache for ImageCacheImpl {
                                 );
                                 debug!("Async decoding {} ({:?})", pending_load.url, key);
                                 (
+                                    pending_load.url.clone(),
                                     pending_load.url.fragment() == Some(SILHOUETTE),
                                     pending_load.bytes.mark_complete(),
                                     pending_load.cors_status,
@@ -1380,7 +1410,11 @@ impl ImageCache for ImageCacheImpl {
                             let msg = decode_bytes_sync(
                                 key,
                                 silhouette,
-                                &bytes,
+                                if url.fragment() == Some(SPRITE) {
+                                    keep_sprite(url, &bytes)
+                                } else {
+                                    &bytes
+                                },
                                 cors_status,
                                 content_type,
                                 usvg_options,

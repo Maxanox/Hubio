@@ -141,6 +141,9 @@ pub(crate) struct ImageResolver {
     /// nodes.
     pub animating_images: Arc<RwLock<AnimatingImages>>,
 
+    /// Hubio: the address of the page, for `sprite`.
+    pub url: ServoUrl,
+
     // A cache that maps image resources used in CSS (e.g as the `url()` value
     // for `background-image` or `content` property) to the final resolved image data.
     pub resolved_images_cache: Arc<RwLock<HashMap<ServoUrl, CachedImageOrError>>>,
@@ -276,6 +279,28 @@ impl ImageResolver {
             }) => Some(image),
             _ => None,
         }
+    }
+
+    /// Hubio: the text of the file that a drawing takes parts of (`svg_ink`).
+    /// The element is laid out again once it is loaded. As in other browsers, it
+    /// has to be a file of the same site.
+    pub(crate) fn sprite(&self, node: OpaqueNode, name: &str) -> Option<Arc<str>> {
+        let mut url = self.url.join(name).ok()?;
+        if url.origin() != self.origin {
+            return None;
+        }
+        url.set_fragment(Some("hubio-sprite"));
+        if let Some(text) = net::image_cache::sprite(&url) {
+            return Some(text);
+        }
+        self.get_cached_image_for_url(
+            node,
+            url.clone(),
+            LayoutImageDestination::BoxTreeConstruction,
+            InternalRequest::No,
+        )
+        .ok()?;
+        net::image_cache::sprite(&url)
     }
 
     /// Hubio: the shape of an image, in white, for a mask. It is loaded under an

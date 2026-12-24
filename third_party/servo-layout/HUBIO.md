@@ -64,6 +64,13 @@ changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
   (87 selectors), and nothing when only the pointer moves. Not done: the sheets
   of shadow trees match, but are not asked again.
 
+- Icons of another file (`<use href="icons.svg#one">`, `svg_ink.rs`,
+  `ImageResolver::sprite`): Servo only looks for them in the page, so all the
+  icons of GitLab were missing. The file is loaded as an image under the
+  fragment `#hubio-sprite`, of which `servo-net` keeps the text, and the part
+  is put in the source of the drawing. Same site only, as in other browsers;
+  the address is relative to the page, not to its `<base>`.
+
 What the first does not do: lines from right to left or vertical, the first side of
 the two-value form, boxes scrolled sideways (the ellipsis scrolls with the
 text), an image or an inline block that crosses the edge (cut as before).

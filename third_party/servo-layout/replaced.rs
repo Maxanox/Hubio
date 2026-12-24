@@ -306,6 +306,13 @@ impl ReplacedContents {
         };
 
         // Hubio (see `svg_ink`).
+        let with_sprites = svg_source.as_ref().and_then(|source| {
+            crate::svg_ink::with_sprites(source, |name| {
+                context.image_resolver.sprite(node.opaque(), name)
+            })
+        });
+        let is_of_script = with_sprites.is_none();
+        let svg_source = with_sprites.or(svg_source);
         let style = node.style(&context.style_context);
         let color = crate::svg_ink::plain(&style.get_inherited_text().color);
         let position = style.get_position();
@@ -330,6 +337,11 @@ impl ReplacedContents {
                 return context
                     .image_resolver
                     .get_inked_svg(node.opaque(), inked.url);
+            }
+            if !is_of_script {
+                return context
+                    .image_resolver
+                    .get_inked_svg(node.opaque(), svg_source);
             }
             context
                 .image_resolver
