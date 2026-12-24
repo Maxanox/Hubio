@@ -1501,6 +1501,7 @@ impl Core {
                 | C_LIST
         ) || hubio_tools::hub::TOOLS.contains(&name)
             || hubio_tools::home::TOOLS.contains(&name)
+            || hubio_tools::appearance::TOOLS.contains(&name)
             || hubio_tools::pages::TOOLS.contains(&name)
             || hubio_tools::widget::TOOLS.contains(&name)
             || hubio_tools::memory::TOOLS.contains(&name)
@@ -1694,6 +1695,10 @@ impl Core {
             hubio_tools::pages::GET_TOOL => self.web_pages_get_tool(&caller, ticket.task),
             hubio_tools::pages::ARRANGE_TOOL => {
                 self.web_pages_arrange_tool(&caller, ticket.task, &ticket.arguments)
+            }
+            hubio_tools::appearance::GET_TOOL => Ok(self.appearance_get_tool()),
+            hubio_tools::appearance::SET_TOOL => {
+                self.appearance_set_tool(&caller, ticket.task, &ticket.arguments)
             }
             hubio_tools::widget::CHECK_TOOL => self.widget_check_tool(&ticket.arguments),
             hubio_tools::widget::SAVE_TOOL => self.widget_save_tool(&caller, &ticket.arguments),

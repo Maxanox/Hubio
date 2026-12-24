@@ -28,7 +28,7 @@
 	import { pulse } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { shortcutKey } from '#lib/shortcuts.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
@@ -975,7 +975,7 @@
 		bottom: 0;
 		z-index: 3;
 		margin-left: 0;
-		box-shadow: 12px 0 40px rgb(0 0 0 / 0.5);
+		box-shadow: 12px 0 40px var(--hb-shadow);
 		animation: side-in var(--hb-motion-2) var(--hb-ease-out) both;
 	}
 	@keyframes side-in {

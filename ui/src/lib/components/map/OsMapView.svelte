@@ -17,7 +17,7 @@
 	import { session } from '#lib/session.svelte.js';
 	import { threadTitle } from '#lib/thread-list.js';
 	import { stripTags } from '#lib/objects.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { hubIcon } from '../hub/HubIcon.svelte';
 	import MapDetails from './MapDetails.svelte';
 	import { KINDS, KIND_ORDER, type MapKind } from './kinds.js';
@@ -630,7 +630,7 @@
 
 <style>
 	.map {
-		background-image: radial-gradient(56rem 28rem at 40% -8rem, rgb(142 150 255 / 0.1), transparent 70%);
+		background-image: var(--hb-backdrop);
 	}
 	.stage {
 		position: relative;
@@ -897,7 +897,7 @@
 		border: 1px solid var(--hb-line-strong);
 		border-radius: var(--hb-radius-sm);
 		background: var(--hb-menu);
-		box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.4);
+		box-shadow: 0 0.5rem 1.5rem var(--hb-shadow);
 		pointer-events: none;
 	}
 	.tip-title {

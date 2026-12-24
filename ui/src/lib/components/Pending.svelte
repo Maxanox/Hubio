@@ -4,7 +4,7 @@
 	// réponses possibles.
 	import { resolve as path } from '$app/paths';
 	import { canAlways, core, safetyCell, type PendingRequest } from '#lib';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
 	import CheckCheckIcon from '@lucide/svelte/icons/check-check';

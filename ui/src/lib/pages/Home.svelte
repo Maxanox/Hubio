@@ -16,7 +16,8 @@
 	import { session } from '#lib/session.svelte.js';
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
 	import { memo } from '#lib/memo.js';
-	import { appTheme, hubTheme, ink } from '#lib/palette.js';
+	import { appTheme, deepInk, hubTheme, ink } from '#lib/palette.svelte.js';
+	import { appearance } from '#lib/appearance.svelte.js';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
 	import HubIcon from '#lib/components/hub/HubIcon.svelte';
 	import ThreadsCard from '#lib/components/home/ThreadsCard.svelte';
@@ -279,9 +280,14 @@
 	const day = $derived(dayCard(new Date(dayKey)));
 	/** Un bloc habillé : le fond, et les jetons --hb-* que lisent ses textes. */
 	const dress = (l: Look) =>
-		`background: ${l.background}; border-color: transparent; --hb-text: ${color(l, 'text')}; --hb-text-2: ${color(l, 'muted')}; --hb-text-3: ${color(l, 'muted')}; --hb-accent: ${color(l, 'accent')}; --hb-warn: ${color(l, 'warn')}; --hb-ok: ${color(l, 'ok')}; --hb-line: ${color(l, 'line')}; --hb-surface: ${color(l, 'surface')}; --hb-surface-strong: ${color(l, 'track')}`;
+		`background: ${l.background}; border-color: transparent; color: ${color(l, 'text')}; --hb-text: ${color(l, 'text')}; --hb-text-2: ${color(l, 'muted')}; --hb-text-3: ${color(l, 'muted')}; --hb-accent: ${color(l, 'accent')}; --hb-warn: ${color(l, 'warn')}; --hb-ok: ${color(l, 'ok')}; --hb-line: ${color(l, 'line')}; --hb-surface: ${color(l, 'surface')}; --hb-surface-strong: ${color(l, 'track')}; --hb-surface-hover: ${color(l, 'track')}; --hb-line-strong: ${color(l, 'track')}; --hb-on-light: ${l.bright ? 'rgb(255, 255, 255)' : 'rgb(19, 20, 26)'}; --hb-text-strong: ${color(l, 'text')}`;
+	/** Settings › Appearance: Hubio's own blocks in the colours of the page. */
+	const quiet = $derived(appearance.now.blocks === 'quiet');
+	const onBlock = $derived(quiet ? ink : deepInk);
 	const dressOf = (kind: string) =>
-		kind === 'today'
+		quiet
+			? undefined
+			: kind === 'today'
 			? dress(lookOf(sky.theme))
 			: kind === 'game'
 				? dress(lookOf('plum'))
@@ -440,7 +446,7 @@
 					<button class="hb-btn primary" onclick={review}>Review</button>
 				{/if}
 				<span class="subtle">
-					{#if finished > 0}<CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> {finished} done{/if}
+					{#if finished > 0}<CheckIcon class="size-3.5" color={onBlock.text} data-n={n()} /> {finished} done{/if}
 				</span>
 			</footer>
 		{/if}
@@ -500,7 +506,7 @@
 {#snippet game()}
 		{#if !lastGame}
 				<header class="header">
-					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} /> Games</h2>
+					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={onBlock.text} data-n={n()} /> Games</h2>
 				</header>
 				<div class="pads"><GamepadIcon class="size-16" color="rgb(240, 166, 255)" strokeWidth={1.25} data-n={n()} /></div>
 				<p class="invite">Ready when you are</p>
@@ -508,7 +514,7 @@
 		{:else}
 			{@const image = art(lastGame)}
 				<header class="header">
-					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={ink.muted} data-n={n()} /> Games</h2>
+					<h2 class="etiquette"><GamepadIcon class="size-3.5" color={onBlock.text} data-n={n()} /> Games</h2>
 					<span class="when">{timeAgo(lastGame.last_played * 1000)}</span>
 				</header>
 				<div class="shown">
@@ -518,7 +524,7 @@
 				<p class="sub">{lastGame.minutes > 0 ? `${duration(lastGame.minutes)} played` : 'Not played yet'}</p>
 				<footer class="foot">
 					<button class="hb-btn primary" disabled={!lastGame.installed || launch} onclick={() => play(lastGame)}>
-						<PlayIcon class="size-3.5" color={ink.onLight} data-n={n()} />
+						<PlayIcon class="size-3.5" color={onBlock.onLight} data-n={n()} />
 						{launch ? 'Starting…' : lastGame.installed ? 'Play' : 'Installing'}
 					</button>
 					<a class="subtle" href={resolve('/games')}>Library</a>
@@ -537,8 +543,8 @@
 				<ul class="hub-tiles">
 					{#each sortedHubs as h (h.id)}
 						<li>
-							<a href={resolve('/hub') + '?id=' + encodeURIComponent(h.id)} style="background: {lookOf(hubTheme(h.id)).background}">
-								<HubIcon id={h.id} name={h.name} size="sm" />
+							<a href={resolve('/hub') + '?id=' + encodeURIComponent(h.id)} style={quiet ? 'background: var(--hb-surface)' : dress(lookOf(hubTheme(h.id)))}>
+								<HubIcon id={h.id} name={h.name} size="sm" deep={!quiet} />
 								<span class="text">{h.name}</span>
 								{#if h.tasks > 0}
 									<span class="nN" title="Threads done"><b>{h.tasks - h.live_tasks}</b>/{h.tasks}</span>
@@ -561,13 +567,13 @@
 					{#if isOpen(u)}<span class="live">open</span>{:else}<span class="when">{timeAgo(u.at_ms)}</span>{/if}
 				</header>
 				<div class="large">
-					<AppIcon id={u.id} kind="app" size="xl" />
+					<AppIcon id={u.id} kind="app" size="xl" deep={!quiet} />
 				</div>
 				<p class="game-name">{appLabel(u.id)}</p>
 				<p class="sub">Opened {u.count} {u.count === 1 ? 'time' : 'times'}</p>
 				<footer class="foot">
 					<button class="hb-btn" onclick={() => open(u)}>
-						<ArrowRightIcon class="size-3.5" color={ink.text} data-n={n()} /> Resume
+						<ArrowRightIcon class="size-3.5" color={onBlock.text} data-n={n()} /> Resume
 					</button>
 				</footer>
 		{/if}
@@ -673,12 +679,12 @@
 									if (w.app) goto(resolve('/app') + '?id=' + encodeURIComponent(w.app) + (item ? '&item=' + encodeURIComponent(item) : ''));
 								}}
 							/>
-						{:else if b.kind === 'day'}<Widget card={day} label="Day" size={b.size} openable={false} onopen={() => {}} />
+						{:else if b.kind === 'day'}<Widget card={day} label="Day" plain={quiet} size={b.size} openable={false} onopen={() => {}} />
 						{:else if b.kind === 'today'}
 							{#key sky}
 								{@const l = lookOf(sky.theme)}
-								<svg class="behind" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={n()}>{@html scene(sky.scene, l)}</svg>
-								<svg class="sky" width="132" height="132" viewBox="0 0 100 100" data-n={n()}>{@html drawing(sky.art, sky.level)}</svg>
+								{#if !quiet}<svg class="behind" width="100%" height="100%" viewBox="0 0 760 385" preserveAspectRatio="xMidYMax slice" data-n={n()}>{@html scene(sky.scene, l)}</svg>{/if}
+								{#if !quiet || !appearance.light}<svg class="sky" width="132" height="132" viewBox="0 0 100 100" data-n={n()}>{@html drawing(sky.art, sky.level)}</svg>{/if}
 							{/key}
 							{@render today()}
 						{:else if b.kind === 'pickup'}{@render pickup()}
@@ -768,7 +774,7 @@
 		padding: calc(var(--hb-topbar) + 1.75rem) 2rem 2rem;
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
-		background-image: radial-gradient(56rem 28rem at 30% -8rem, rgb(142 150 255 / 0.13), transparent 70%);
+		background-image: var(--hb-backdrop);
 	}
 	.head {
 		display: flex;
@@ -951,9 +957,9 @@
 		min-width: 0;
 		margin-left: auto;
 		padding: 0.45rem 0.6rem 0.45rem 0.5rem;
-		border: 1px solid rgb(142 150 255 / 0.3);
+		border: 1px solid rgb(var(--hb-accent-c) / 0.3);
 		border-radius: 0.9rem;
-		background: rgb(142 150 255 / 0.08);
+		background: rgb(var(--hb-accent-c) / 0.08);
 	}
 	.notice .said {
 		display: flex;
@@ -1022,7 +1028,7 @@
 		border: 1px solid var(--hb-line-strong);
 		border-radius: 1rem;
 		background: var(--hb-menu);
-		box-shadow: 0 1.5rem 3.75rem rgb(0 0 0 / 0.55);
+		box-shadow: 0 1.5rem 3.75rem var(--hb-shadow);
 	}
 	.menu .row {
 		display: flex;

@@ -21,7 +21,7 @@
 	import { parseCommand } from '#lib/commands.js';
 	import { mentions, encoder, type Mentionable } from '#lib/mentions.js';
 	import { autogrow } from '#lib/autogrow.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { n } from '../hub/Block.svelte';
 	import ExchangeView from '../ExchangeView.svelte';
 	import FeedStatus from '../FeedStatus.svelte';
@@ -958,7 +958,7 @@
 		position: fixed;
 		inset: 0;
 		z-index: 40;
-		background: rgb(6 7 10 / 0.62);
+		background: var(--hb-scrim);
 		transition: opacity var(--hb-motion-1) var(--hb-ease-out);
 	}
 	/* A result dragged into a hub: Hubio steps aside, the hub shows. */
@@ -1019,7 +1019,7 @@
 		border-radius: 1.25rem;
 		border: 1px solid var(--hb-line-strong);
 		background: var(--hb-panel);
-		box-shadow: 0 2.5rem 5.5rem rgb(0 0 0 / 0.6);
+		box-shadow: 0 2.5rem 5.5rem var(--hb-shadow);
 		overflow: hidden;
 	}
 	.modal {

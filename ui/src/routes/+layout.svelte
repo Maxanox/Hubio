@@ -7,6 +7,7 @@
 	import { core, shell, type UseKind } from '#lib';
 	import { memo, preheat } from '#lib/memo.js';
 	import { loadMotion } from '#lib/motion.js';
+	import { appearance } from '#lib/appearance.svelte.js';
 	import { params } from '#lib/navigation.js';
 	import { session } from '#lib/session.svelte.js';
 	import TopBar from '#lib/components/home/TopBar.svelte';
@@ -72,6 +73,14 @@
 		for (const id of ['/', '/apps', '/games', '/store', '/hub', '/app'] as const) preloadCode(id).catch(() => {});
 		preheat();
 		loadMotion();
+		// The first picture already has the user's look; never blank for long
+		// if the core is slow.
+		const root = document.documentElement;
+		root.style.visibility = 'hidden';
+		const visible = () => (root.style.visibility = '');
+		setTimeout(visible, 600);
+		appearance.load().catch(() => {}).finally(visible);
+		const stopLook = appearance.watch();
 		// Un seul sondage du cœur pour la barre système et la conversation avec
 		// Hubio, continues d'une page à l'autre ; un de la session pour les
 		// apps qui flottent.
@@ -83,6 +92,7 @@
 			stopSession();
 			stopWindows();
 			stopPulse();
+			stopLook();
 			window.removeEventListener('click', settingsLink, true);
 		};
 	});

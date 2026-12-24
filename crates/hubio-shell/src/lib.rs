@@ -7,6 +7,7 @@
 //! La page parle au cœur par des requêtes `hubio://` (Servo n'offre pas de
 //! `postMessage` vers l'hôte) que le moteur intercepte et passe au [`bridge::Bridge`].
 
+pub mod appearance;
 pub mod bridge;
 pub mod engine;
 pub mod session;

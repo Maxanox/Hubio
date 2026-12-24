@@ -6,7 +6,7 @@
 	// gamescope. Restent dans Steam : connexion, achats, installation, réglages
 	// des manettes.
 	import { shell, type Game, type NativeApp, type SteamLibrary } from '#lib';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { memo } from '#lib/memo.js';
 	import { session } from '#lib/session.svelte.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -512,7 +512,7 @@
 		transition: transform var(--hb-move-1) var(--hb-ease-out);
 	}
 	.play:hover {
-		background: rgb(255 255 255);
+		background: var(--hb-text-strong);
 	}
 	.play:active {
 		transform: scale(0.97);

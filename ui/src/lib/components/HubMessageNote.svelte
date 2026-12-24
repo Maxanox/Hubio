@@ -5,7 +5,7 @@
 	// unfolds the exact messages, and leads to the other conversation.
 	import type { Task } from '#lib';
 	import { session } from '#lib/session.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import HubIcon from './hub/HubIcon.svelte';

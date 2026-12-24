@@ -20,7 +20,7 @@
 	} from '#lib';
 	import PageBar from '#lib/components/PageBar.svelte';
 	import AppIcon from '#lib/components/home/AppIcon.svelte';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import PowerIcon from '@lucide/svelte/icons/power';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -45,7 +45,7 @@
 		pending: ['Rights to approve', 'warn']
 	} as const;
 	const SYSTEM = {
-		running: ['Running', 'accent'],
+		running: ['Running', 'ok'],
 		unreachable: ['Unreachable', 'danger'],
 		not_configured: ['Not set up', '']
 	} as const;

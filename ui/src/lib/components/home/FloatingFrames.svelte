@@ -13,7 +13,7 @@
 	import { windows } from '#lib/floating.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import type { FloatFrame, WindowInfo } from '#lib';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import AppIcon from './AppIcon.svelte';
 	import Maximize2Icon from '@lucide/svelte/icons/maximize-2';
 	import XIcon from '@lucide/svelte/icons/x';

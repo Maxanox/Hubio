@@ -3,7 +3,7 @@
 	// (#lib/drag.svelte.ts): its name, then "+ Lisbon trip" over a place
 	// that takes it. Above everything, Hubio's modal included.
 	import { drag } from '#lib/drag.svelte.js';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
@@ -35,7 +35,7 @@
 		border: 1px solid var(--hb-line-strong);
 		border-radius: 0.625rem;
 		background: var(--hb-menu);
-		box-shadow: 0 16px 40px rgb(0 0 0 / 0.5);
+		box-shadow: 0 16px 40px var(--hb-shadow);
 		color: var(--hb-text);
 		font-size: var(--hb-text-sm);
 		pointer-events: none;

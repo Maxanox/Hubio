@@ -10,7 +10,7 @@
 	import PictureInPicture2Icon from '@lucide/svelte/icons/picture-in-picture-2';
 	import { showThreads } from '#lib/navigation.js';
 	import type { SystemInfo } from '#lib';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import Pulse from '../pulse/Pulse.svelte';

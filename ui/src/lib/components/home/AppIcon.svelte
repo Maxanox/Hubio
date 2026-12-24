@@ -2,7 +2,7 @@
 	// L'icône d'une app, d'un agent ou d'un service : un carré arrondi à peine teinté et une
 	// icône Lucide de la même teinte, tirée de l'identifiant (stable d'un
 	// démarrage à l'autre). Les SVG reçoivent leur couleur à la création (Servo).
-	import { appTint } from '#lib/palette.js';
+	import { appTint } from '#lib/palette.svelte.js';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import HandIcon from '@lucide/svelte/icons/hand';
@@ -35,9 +35,7 @@
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
-
-	let { id, kind, size = 'lg' }: { id: string; kind: string; size?: 'xl' | 'lg' | 'sm' | 'xs' } = $props();
+	let { id, kind, size = 'lg', deep = false }: { id: string; kind: string; size?: 'xl' | 'lg' | 'sm' | 'xs'; deep?: boolean } = $props();
 	// Une app générée par le créateur d'apps (`user.…`) : une icône de tableau.
 	const Icon = $derived(
 		known[id] ??
@@ -49,10 +47,9 @@
 						? LayoutDashboardIcon
 						: AppWindowIcon)
 	);
-	// La teinte est lue une fois : une couleur réactive fait disparaître, sous
-	// Servo, les autres exemplaires de la même icône. Un identifiant ne change
-	// pas pendant la vie de l'icône (listes à clé).
-	const rgb = untrack(() => appTint(id).join(', '));
+	// La teinte ne change qu'avec le thème (Settings › Appearance) : un
+	// identifiant ne change pas pendant la vie de l'icône (listes à clé).
+	const rgb = $derived(appTint(id, deep).join(', '));
 	// Chaque exemplaire porte un numéro : sous Servo, de deux SVG au contenu
 	// identique, un seul s'affiche.
 	const n = ++number;

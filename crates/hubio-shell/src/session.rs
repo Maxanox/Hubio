@@ -158,6 +158,8 @@ pub struct ContentBox {
 /// Ce que le moteur doit faire de ses WebViews.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ViewCommand {
+    /// The look of Hubio changed: every open app takes it.
+    Appearance,
     /// Forget the Web sites nothing keeps any more (see `web_sweep`).
     SweepSites,
     /// Read what a Web page shows (its text and the selection) for Hubio,
@@ -936,6 +938,11 @@ impl Views {
     /// Ramène l'accueil devant (les apps restent ouvertes, cachées).
     pub fn home(&self) {
         self.change(|s| s.focused = None);
+    }
+
+    /// The look of Hubio changed (Settings › Appearance).
+    pub fn repaint_apps(&self) {
+        self.change(|s| s.commands.push_back(ViewCommand::Appearance));
     }
 
     /// Cache (ou ramène) les apps qui flottent, sans changer leur cadre.

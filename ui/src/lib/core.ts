@@ -2,6 +2,7 @@
 // hubio://core/<méthode>?params=<JSON>, que le shell intercepte et confie au
 // cœur. Les types suivent wit/hubio.wit (interface « user »).
 
+import type { Appearance } from "./look.js";
 import type { Labels, StreamPage } from "./agent-events.js";
 import { rememberShortcuts, type ShortcutSettings } from "./shortcuts.svelte.js";
 import type { PreviewCard } from "./hubs.js";
@@ -474,6 +475,14 @@ export interface CloudStatus {
 }
 
 /** Réglages de l'interface : le cœur les garde, l'interface les applique. */
+/** Settings › Appearance, as the core keeps it. */
+export interface AppearanceView {
+  look: Appearance;
+  updated_ms: number;
+  /** What Hubio says it changed, until it is undone or changed again. */
+  by_hubio: string | null;
+}
+
 export interface InterfacePreferences {
   /** Couper les déplacements animés (voir #lib/motion.js). */
   reduce_motion: boolean;
@@ -834,6 +843,8 @@ export interface WebPageList {
 
 export interface PulseView {
   seq: number;
+  /** When the look last changed (Settings › Appearance). */
+  look_ms?: number;
   now_ms: number;
   live: PulseEntry[];
   working: PulseWorking[];
@@ -1103,6 +1114,10 @@ export const core = {
   threadActivity: (thread?: number, limit = 200) =>
     call<AuditEntry[]>("thread_activity", thread === undefined ? { limit } : { thread, limit }),
   /** Pulse : ce que montre le centre de la barre du haut. */
+  /** Settings › Appearance (applied by #lib/appearance.svelte.js). */
+  getAppearance: () => call<AppearanceView>("get_appearance"),
+  setAppearance: (change: Partial<Appearance>, undo = false) =>
+    call<AppearanceView>("set_appearance", { change, undo }),
   pulseView: (p: { open_apps?: string[]; battery?: number; charging?: boolean } = {}) =>
     call<PulseView>("pulse_view", p),
   /** Un bouton d'app pressé dans Pulse. */

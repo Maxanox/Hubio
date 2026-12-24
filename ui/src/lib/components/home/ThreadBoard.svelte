@@ -8,7 +8,7 @@
 	import { liveList } from '#lib/live-list.js';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import { threadTitle } from '#lib/thread-list.js';
 
 	let {
@@ -273,7 +273,7 @@
 		color: var(--hb-on-light);
 	}
 	.yes:hover {
-		background: rgb(255 255 255);
+		background: var(--hb-text-strong);
 	}
 	.no {
 		color: var(--hb-text-2);

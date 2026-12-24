@@ -5,7 +5,7 @@
 	// agent works, that button's arrow gives way to the three dots that mean
 	// "at work" everywhere else; pointing at it shows the arrow again.
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 	import type { CurrentWork } from '#lib/todo-lists.js';
 	import { n } from './hub/Block.svelte';
 
@@ -67,7 +67,7 @@
 		border-radius: 999px;
 		border: 1px solid var(--hb-line-strong);
 		background: var(--hb-menu);
-		box-shadow: 0 0.375rem 1.25rem rgb(0 0 0 / 0.35);
+		box-shadow: 0 0.375rem 1.25rem var(--hb-shadow);
 		color: var(--hb-text);
 		font-family: inherit;
 		font-size: var(--hb-text-sm);

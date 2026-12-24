@@ -27,7 +27,7 @@
 	// The rows of a bar menu (breadcrumb, Go anywhere). They come in late and
 	// staggered (110 ms then 28 ms each, rule 1); the highlighted row follows
 	// the arrow keys as well as the pointer.
-	import { ink } from '#lib/palette.js';
+	import { ink } from '#lib/palette.svelte.js';
 
 	let {
 		rows,

@@ -287,6 +287,13 @@ export const shell = {
 	pauseShortcuts: (paused: boolean) => call('shortcuts_paused', undefined, paused ? '?on=1' : ''),
 	/** L'app ne flotte plus et revient au premier plan. */
 	unfloat: (id: number) => call('float', undefined, `?id=${id}&off=1`),
+	/** How Hubio looks, for every app (Settings › Appearance). */
+	appearance: (light: boolean, tokens: Record<string, string>) =>
+		call(
+			'appearance',
+			undefined,
+			`?theme=${light ? 'light' : 'dark'}&tokens=${encodeURIComponent(JSON.stringify(tokens))}`
+		),
 	/** Déclare la zone (pixels CSS de la page) où le shell affiche les apps. */
 	viewport: (r: { x: number; y: number; width: number; height: number }) =>
 		call(
