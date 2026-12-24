@@ -7,6 +7,10 @@
 //! ou des fautes précises (`view.children[2].color: …`) qu'un agent peut
 //! corriger. Voir docs/widgets.md.
 
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 /// Briques d'une vue, au plus.
@@ -28,7 +32,7 @@ pub const MAX_BYTES: usize = 48 * 1024;
 
 /// Les tailles de texte permises (en pixels CSS) : une échelle, pas un
 /// nombre libre, pour que les widgets se ressemblent.
-pub const TEXT_SIZES: &[u64] = &[11, 13, 15, 17, 20, 24, 28, 34, 48, 64];
+pub const TEXT_SIZES: &[u64] = &[11, 13, 15, 17, 20, 24, 28, 34, 40, 48, 56, 64, 80, 96];
 
 /// Les icônes permises (noms de Lucide). À garder égal à `ICONES` de
 /// `ui/src/lib/components/widget/icons.ts`.
@@ -103,12 +107,126 @@ pub const ICONS: &[&str] = &[
     "zap",
 ];
 
+/// Les illustrations que le shell sait dessiner (brique `art`). À garder
+/// égal à `art.ts`. Celles de [`ART_LEVELS`] montrent une valeur.
+pub const ART: &[&str] = &[
+    "ball",
+    "balloons",
+    "battery",
+    "bike",
+    "book",
+    "bread",
+    "cake",
+    "calendar",
+    "cat",
+    "cloud",
+    "cloud-sun",
+    "coins",
+    "dumbbell",
+    "flame",
+    "gift",
+    "glass",
+    "heart",
+    "house",
+    "leaf",
+    "moon",
+    "mountain",
+    "mug",
+    "plane",
+    "plant",
+    "rain",
+    "record",
+    "rocket",
+    "route",
+    "shoe",
+    "snow",
+    "storm",
+    "suitcase",
+    "sun",
+    "target",
+    "ticket",
+    "trophy",
+];
+
+/// Les illustrations qui montrent un niveau (`value`, de 0 à 1).
+pub const ART_LEVELS: &[&str] = &[
+    "battery", "coins", "glass", "moon", "mug", "plant", "route", "target",
+];
+
+/// Les décors d'une carte (`scene`), dessinés derrière la vue dans les
+/// teintes de son thème.
+pub const SCENES: &[&str] = &[
+    "city",
+    "confetti",
+    "dunes",
+    "grid",
+    "hills",
+    "mountains",
+    "rays",
+    "rings",
+    "stars",
+    "waves",
+];
+
+/// Les polices d'un texte : celle de l'OS, à chasse fixe, ronde (vie
+/// quotidienne), à empattements (lecture, lettres), étroite (panneaux).
+pub const FONTS: &[&str] = &["sans", "mono", "rounded", "serif", "condensed"];
+
+/// Un thème de widget : son fond et la valeur de chaque jeton dessus. Une
+/// seule source pour le cœur et l'interface : `ui/theme/widget-themes.json`.
+#[derive(Debug, Deserialize)]
+pub struct Theme {
+    pub name: String,
+    /// À quoi il va (dit à l'agent qui se trompe de nom).
+    pub hint: String,
+    background: Vec<String>,
+    #[serde(flatten)]
+    tokens: BTreeMap<String, Value>,
+}
+
+static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../ui/theme/widget-themes.json"))
+        .expect("widget-themes.json")
+});
+
+impl Theme {
+    fn stops(&self) -> Vec<Rgba> {
+        self.background.iter().filter_map(|c| hex(c)).collect()
+    }
+
+    /// La valeur d'un jeton dans ce thème, s'il la change.
+    fn token(&self, name: &str) -> Option<Rgba> {
+        match name {
+            "bg" | "panel" => hex(self.background.first()?),
+            // Plus discret, il ne se lirait plus : l'interface fait pareil.
+            "faint" => self.token("muted"),
+            _ => hex(self.tokens.get(name)?.as_str()?),
+        }
+    }
+}
+
+/// Le thème de ce nom, ou la faute qui les donne tous.
+pub fn theme(name: &str) -> Result<&'static Theme, String> {
+    THEMES.iter().find(|t| t.name == name).ok_or_else(|| {
+        format!(
+            "theme: no theme {name:?}; one of {}",
+            THEMES
+                .iter()
+                .map(|t| format!("{} ({})", t.name, t.hint))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })
+}
+
 /// Les couleurs nommées : les jetons du thème (`--hb-*`), en RGBA.
 const TOKENS: &[(&str, [f64; 4])] = &[
     ("text", [236.0, 237.0, 241.0, 1.0]),
     ("muted", [160.0, 163.0, 175.0, 1.0]),
     ("faint", [112.0, 115.0, 128.0, 1.0]),
     ("accent", [142.0, 150.0, 255.0, 1.0]),
+    ("accent-2", [240.0, 196.0, 110.0, 1.0]),
+    ("track", [255.0, 255.0, 255.0, 0.1]),
     ("warn", [238.0, 184.0, 92.0, 1.0]),
     ("ok", [112.0, 208.0, 150.0, 1.0]),
     ("danger", [240.0, 128.0, 128.0, 1.0]),
@@ -137,6 +255,8 @@ const COMMON: &[&str] = &[
     "opacity",
     "border",
     "align_self",
+    "place",
+    "offset",
     "action",
     "item",
 ];
@@ -185,6 +305,7 @@ struct Walk<'a> {
     faults: &'a mut Vec<String>,
     nodes: usize,
     alpha: f64,
+    theme: Option<&'static Theme>,
 }
 
 /// Au plus tant de fautes rendues : assez pour corriger, pas un roman.
@@ -195,8 +316,13 @@ const MAX_VALUE: f64 = 1e12;
 const MAX_TIME: u64 = 8_640_000_000_000_000;
 
 /// Lit une vue. `Ok` : la vue normalisée ; `Err` : toutes les fautes
-/// trouvées (une par ligne).
-pub fn parse_view(path: &str, v: &Value) -> Result<Value, Vec<String>> {
+/// trouvées (une par ligne). `theme` : le thème de la carte, dont les jetons
+/// et le fond servent au contraste.
+pub fn parse_view(
+    path: &str,
+    v: &Value,
+    theme: Option<&'static Theme>,
+) -> Result<Value, Vec<String>> {
     let bytes = serde_json::to_vec(v).map(|b| b.len()).unwrap_or(usize::MAX);
     if bytes > MAX_BYTES {
         return Err(vec![format!("{path}: {bytes} bytes, {MAX_BYTES} at most")]);
@@ -206,8 +332,10 @@ pub fn parse_view(path: &str, v: &Value) -> Result<Value, Vec<String>> {
         faults: &mut faults,
         nodes: 0,
         alpha: 1.0,
+        theme,
     };
-    let out = node(&mut w, path, v, 1, &[PANEL]);
+    let ground = theme.map_or_else(|| vec![PANEL], Theme::stops);
+    let out = node(&mut w, path, v, 1, &ground);
     // La racine reste le geste « ouvrir l'app » : une action sur tout le
     // widget se jouerait sans qu'on lise son verbe.
     if out.get("action").is_some() {
@@ -270,11 +398,12 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
         "text" => &[
             "text", "size", "weight", "color", "font", "lines", "align", "tabular", "strike",
         ],
-        "icon" => &["name", "size", "color"],
+        "icon" => &["name", "size", "color", "fill"],
+        "art" => &["name", "value", "size"],
         "shape" => &["shape", "fill", "stroke", "stroke_width"],
         "path" => &["d", "fill", "stroke", "stroke_width", "cap", "dash"],
         "ring" => &["value", "color", "track", "thickness", "size", "children"],
-        "bar" => &["value", "color", "track", "thickness"],
+        "bar" => &["value", "color", "track", "thickness", "steps"],
         "chart" => &[
             "kind",
             "data",
@@ -284,18 +413,19 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
             "min",
             "max",
             "values",
+            "goal",
         ],
         "dots" => &["data", "columns", "color", "empty", "shape", "gap", "today"],
-        "time" => &["at", "style", "size", "weight", "color", "tabular"],
+        "time" => &["at", "style", "size", "weight", "color", "tabular", "font"],
         "" => {
             w.faults.push(format!(
-                "{path}.type: missing; every brick needs one: stack, grid, spacer, text, icon, shape, path, ring, bar, chart, dots, time"
+                "{path}.type: missing; every brick needs one: stack, grid, spacer, text, icon, art, shape, path, ring, bar, chart, dots, time"
             ));
             return Value::Null;
         }
         _ => {
             w.faults.push(format!(
-                "{path}.type: {kind:?} is not a brick (stack, grid, spacer, text, icon, shape, path, ring, bar, chart, dots, time)"
+                "{path}.type: {kind:?} is not a brick (stack, grid, spacer, text, icon, art, shape, path, ring, bar, chart, dots, time)"
             ));
             return Value::Null;
         }
@@ -309,7 +439,34 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
     out.insert("type".into(), Value::from(kind));
 
     // Les propriétés communes.
-    num(w, path, obj, &mut out, "padding", 0.0, 48.0);
+    match obj.get("padding") {
+        // [vertical, horizontal] : une pastille.
+        Some(Value::Array(_)) => pair(w, path, obj, &mut out, "padding", 0.0, 48.0),
+        _ => num(w, path, obj, &mut out, "padding", 0.0, 48.0),
+    }
+    // Dans une pile `z` : où poser la brique, et de combien la décaler
+    // (elle peut dépasser du bord, qui la coupe).
+    word(
+        w,
+        path,
+        obj,
+        &mut out,
+        "place",
+        &[
+            "top-left",
+            "top",
+            "top-right",
+            "left",
+            "center",
+            "right",
+            "bottom-left",
+            "bottom",
+            "bottom-right",
+        ],
+    );
+    if obj.contains_key("offset") {
+        pair(w, path, obj, &mut out, "offset", -200.0, 200.0);
+    }
     num(w, path, obj, &mut out, "grow", 0.0, 10.0);
     num(w, path, obj, &mut out, "opacity", 0.0, 1.0);
     if let Some(o) = out.get("opacity").and_then(Value::as_f64) {
@@ -435,7 +592,7 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
                 _ => w.faults.push(format!("{path}.text: required, a string")),
             }
             let size = text_style(w, path, obj, &mut out);
-            word(w, path, obj, &mut out, "font", &["sans", "mono"]);
+            word(w, path, obj, &mut out, "font", FONTS);
             int(w, path, obj, &mut out, "lines", 1, 8, false);
             word(w, path, obj, &mut out, "align", &["start", "center", "end"]);
             flag(w, path, obj, &mut out, "tabular");
@@ -451,7 +608,28 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
                 other => w.faults.push(unknown_icon(path, other)),
             }
             num(w, path, obj, &mut out, "size", 10.0, 96.0);
+            paint(w, path, obj, &mut out, "fill");
             ink(w, path, obj, &mut out, "color", &here, 3.0);
+        }
+        "art" => {
+            match obj.get("name").and_then(Value::as_str) {
+                Some(n) if ART.contains(&n) => {
+                    out.insert("name".into(), Value::from(n));
+                    if obj.contains_key("value") && !ART_LEVELS.contains(&n) {
+                        w.faults.push(format!(
+                            "{path}.value: {n} shows no level; those that do: {}",
+                            ART_LEVELS.join(", ")
+                        ));
+                    }
+                }
+                other => w.faults.push(format!(
+                    "{path}.name: no art {:?}; one of {}",
+                    other.unwrap_or(""),
+                    ART.join(", ")
+                )),
+            }
+            num(w, path, obj, &mut out, "value", 0.0, 1.0);
+            num(w, path, obj, &mut out, "size", 24.0, 360.0);
         }
         "shape" => {
             word(
@@ -502,9 +680,17 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
             paint(w, path, obj, &mut out, "color");
             paint(w, path, obj, &mut out, "track");
             num(w, path, obj, &mut out, "thickness", 2.0, 32.0);
+            int(w, path, obj, &mut out, "steps", 2, 31, false);
         }
         "chart" => {
-            word(w, path, obj, &mut out, "kind", &["bars", "line", "area"]);
+            word(
+                w,
+                path,
+                obj,
+                &mut out,
+                "kind",
+                &["bars", "line", "area", "pie"],
+            );
             let n = numbers(w, path, obj, &mut out, "data", MAX_SERIES, false).unwrap_or(0);
             if let Some(l) = obj.get("labels") {
                 match l.as_array() {
@@ -541,7 +727,7 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
                     )),
                 }
             }
-            for k in ["min", "max"] {
+            for k in ["min", "max", "goal"] {
                 if let Some(x) = obj.get(k) {
                     match x.as_f64() {
                         Some(f) if f.is_finite() => {
@@ -558,7 +744,7 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
             {
                 w.faults.push(format!("{path}.max: greater than min"));
             }
-            for k in ["data", "min", "max"] {
+            for k in ["data", "min", "max", "goal"] {
                 let big = |x: &Value| x.as_f64().is_some_and(|f| f.abs() > MAX_VALUE);
                 let over = match out.get(k) {
                     Some(Value::Array(a)) => a.iter().any(big),
@@ -571,6 +757,16 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
                 }
             }
             flag(w, path, obj, &mut out, "values");
+            let at = |k: &str| out.get(k).and_then(Value::as_f64);
+            if let Some(goal) = at("goal")
+                && (at("min").is_some_and(|lo| goal < lo) || at("max").is_some_and(|hi| goal > hi))
+            {
+                w.faults
+                    .push(format!("{path}.goal: between min and max, or give no max"));
+            }
+            if obj.get("kind").and_then(Value::as_str) == Some("pie") {
+                pie(w, path, obj);
+            }
         }
         "dots" => {
             let n = numbers(w, path, obj, &mut out, "data", MAX_DOTS, true).unwrap_or(0);
@@ -613,6 +809,7 @@ fn brick(w: &mut Walk<'_>, path: &str, v: &Value, depth: usize, under: &[Rgba]) 
                 "style",
                 &["countdown", "relative", "clock", "date"],
             );
+            word(w, path, obj, &mut out, "font", FONTS);
             let size = text_style(w, path, obj, &mut out);
             flag(w, path, obj, &mut out, "tabular");
             let need = if large(size, &out) { 3.0 } else { 4.5 };
@@ -753,6 +950,62 @@ fn num(
                 .faults
                 .push(format!("{path}.{k}: a number from {lo} to {hi}")),
         }
+    }
+}
+
+/// Un camembert : 1 à 4 parts (au-delà, les nuances se confondent), rien
+/// de ce qui va avec un axe ; la légende se fait en textes à côté.
+fn pie(w: &mut Walk<'_>, path: &str, obj: &Map<String, Value>) {
+    let data: Vec<f64> = obj
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_f64).collect())
+        .unwrap_or_default();
+    if data.is_empty()
+        || data.len() > 4
+        || data.iter().any(|x| *x < 0.0)
+        || data.iter().sum::<f64>() <= 0.0
+    {
+        w.faults.push(format!(
+            "{path}.data: a pie has 1 to 4 shares, none negative, not all 0 (group the small ones)"
+        ));
+    }
+    for k in ["labels", "highlight", "min", "max", "values", "goal"] {
+        if obj.contains_key(k) {
+            w.faults.push(format!(
+                "{path}.{k}: not on a pie; write its legend beside it with text bricks"
+            ));
+        }
+    }
+}
+
+/// Deux nombres : `[vertical, horizontal]` ou `[x, y]`.
+fn pair(
+    w: &mut Walk<'_>,
+    path: &str,
+    obj: &Map<String, Value>,
+    out: &mut Map<String, Value>,
+    k: &str,
+    lo: f64,
+    hi: f64,
+) {
+    let two = obj.get(k).and_then(Value::as_array).and_then(|a| {
+        let n: Option<Vec<f64>> = a
+            .iter()
+            .map(|x| {
+                x.as_f64()
+                    .filter(|f| f.is_finite() && (lo..=hi).contains(f))
+            })
+            .collect();
+        n.filter(|n| n.len() == 2)
+    });
+    match two {
+        Some(n) => {
+            out.insert(k.into(), Value::from(n));
+        }
+        None => w
+            .faults
+            .push(format!("{path}.{k}: 2 numbers from {lo} to {hi}")),
     }
 }
 
@@ -915,7 +1168,8 @@ fn steps(w: &mut Walk<'_>, path: &str, obj: &Map<String, Value>, out: &mut Map<S
 fn color(w: &mut Walk<'_>, path: &str, v: &Value) -> Option<(Value, Rgba)> {
     let s = v.as_str().unwrap_or("");
     if let Some((name, rgba)) = TOKENS.iter().find(|(n, _)| *n == s) {
-        return Some((Value::from(*name), *rgba));
+        let here = w.theme.and_then(|t| t.token(name)).unwrap_or(*rgba);
+        return Some((Value::from(*name), here));
     }
     match hex(s) {
         Some(rgba) => Some((Value::from(s.to_ascii_lowercase()), rgba)),
@@ -993,7 +1247,10 @@ fn ink(
     need: f64,
 ) {
     let (value, mut c) = match obj.get(k) {
-        None => (None, TOKENS[0].1),
+        None => (
+            None,
+            w.theme.and_then(|t| t.token("text")).unwrap_or(TOKENS[0].1),
+        ),
         Some(x) => match color(w, &format!("{path}.{k}"), x) {
             Some((v, c)) => (Some(v), c),
             None => return,
@@ -1116,10 +1373,10 @@ mod tests {
     use serde_json::json;
 
     fn ok(v: Value) -> Value {
-        parse_view("view", &v).unwrap_or_else(|e| panic!("{e:#?}"))
+        parse_view("view", &v, None).unwrap_or_else(|e| panic!("{e:#?}"))
     }
     fn faults(v: Value) -> Vec<String> {
-        parse_view("view", &v).unwrap_err()
+        parse_view("view", &v, None).unwrap_err()
     }
 
     #[test]
@@ -1216,7 +1473,7 @@ mod tests {
         assert!(f[0].contains("contrast"), "{f:?}");
         // Blanc sur jaune vif : refusé ; encre sombre sur jaune : permis.
         let yellow = |c: &str| json!({"type": "stack", "background": "#f5d90a", "children": [{"type": "text", "text": "Gate B12", "size": 34, "color": c}]});
-        assert!(parse_view("view", &yellow("white")).is_err());
+        assert!(parse_view("view", &yellow("white"), None).is_err());
         ok(yellow("on-light"));
         // Un dégradé : chaque couleur compte.
         let f = faults(
@@ -1244,6 +1501,93 @@ mod tests {
         // Grand texte : 24 px, ou 20 px en gras.
         assert!(large(24.0, &Map::new()));
         assert!(!large(20.0, &Map::new()));
+    }
+
+    /// Chaque thème se lit : texte et texte discret partout (même sur une
+    /// surface), accents et états en grand ou en forme.
+    #[test]
+    fn themes_are_readable() {
+        assert!(THEMES.len() >= 12);
+        for t in THEMES.iter() {
+            assert_eq!(t.stops().len(), t.background.len(), "{}", t.name);
+            for (name, _) in TOKENS {
+                if [
+                    "faint",
+                    "on-light",
+                    "white",
+                    "black",
+                    "clear",
+                    "surface-strong",
+                ]
+                .contains(name)
+                {
+                    continue;
+                }
+                assert!(t.token(name).is_some(), "{}: {name}", t.name);
+            }
+            let view = |ground: Value, color: &str, size: u32| {
+                json!({"type": "stack", "background": ground, "children": [
+                    {"type": "text", "text": "x", "size": size, "color": color}]})
+            };
+            for color in ["text", "muted"] {
+                parse_view("v", &view(json!("surface"), color, 13), Some(t))
+                    .unwrap_or_else(|f| panic!("{}: {f:?}", t.name));
+            }
+            for color in ["accent", "accent-2", "ok", "warn", "danger"] {
+                parse_view("v", &view(json!("clear"), color, 13), Some(t))
+                    .unwrap_or_else(|f| panic!("{}: {f:?}", t.name));
+                parse_view("v", &view(json!("surface"), color, 24), Some(t))
+                    .unwrap_or_else(|f| panic!("{}: {f:?}", t.name));
+            }
+        }
+        // Le même texte blanc : lisible sur un thème sombre, refusé sur un clair.
+        let white = json!({"type": "text", "text": "x", "color": "white"});
+        assert!(parse_view("v", &white, theme("ocean").ok()).is_ok());
+        assert!(parse_view("v", &white, theme("taxi").ok()).is_err());
+        assert!(theme("beige").unwrap_err().contains("ocean"));
+    }
+
+    #[test]
+    fn a_pie_has_a_few_shares_and_a_goal_stays_on_the_axis() {
+        let chart = |v: Value| {
+            let mut c = json!({"type": "chart"});
+            for (k, x) in v.as_object().unwrap() {
+                c[k] = x.clone();
+            }
+            c
+        };
+        ok(chart(json!({"kind": "pie", "data": [122, 68, 55]})));
+        for bad in [
+            json!({"kind": "pie", "data": [0, 0]}),
+            json!({"kind": "pie", "data": [3, -1]}),
+            json!({"kind": "pie", "data": [1, 1, 1, 1, 1]}),
+            json!({"kind": "pie", "data": [1, 2], "labels": ["a", "b"]}),
+            json!({"data": [10, 20], "max": 50, "goal": 100}),
+        ] {
+            assert_eq!(faults(chart(bad.clone())).len(), 1, "{bad}");
+        }
+        ok(chart(json!({"data": [10, 20], "goal": 100})));
+    }
+
+    #[test]
+    fn art_layers_and_steps() {
+        ok(json!({"type": "stack", "dir": "z", "children": [
+            {"type": "art", "name": "moon", "value": 0.3, "size": 140, "place": "right", "offset": [20, -10]},
+            {"type": "stack", "padding": [4, 10], "radius": "full", "background": "surface",
+             "children": [{"type": "text", "text": "Tonight", "size": 13, "font": "rounded"}]},
+            {"type": "bar", "value": 0.5, "steps": 8},
+            {"type": "icon", "name": "heart", "size": 30, "fill": "accent"},
+            {"type": "chart", "data": [1, 2, 3], "goal": 2}
+        ]}));
+        let f = faults(json!({"type": "stack", "children": [
+            {"type": "art", "name": "dragon"},
+            {"type": "art", "name": "sun", "value": 0.5},
+            {"type": "text", "text": "x", "offset": [1]},
+        ]}))
+        .join("\n");
+        assert!(f.contains("no art \"dragon\"; one of ball"), "{f}");
+        assert!(f.contains("sun shows no level"), "{f}");
+        assert!(f.contains("offset: 2 numbers"), "{f}");
     }
 
     #[test]

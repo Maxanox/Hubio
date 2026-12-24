@@ -129,6 +129,17 @@ pub struct PreviewCard {
     /// Une barre de progression, de 0 à 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<f64>,
+    /// Le thème du widget (`ocean`, `taxi`…) : son fond et ses jetons de
+    /// couleur (voir `widget::theme`). Sans lui, le fond neutre du bloc.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    /// Le décor derrière la vue (`waves`, `stars`…, `widget::SCENES`), dans
+    /// les teintes du thème.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<String>,
+    /// La police des textes qui n'en disent pas (`widget::FONTS`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
     /// La vue du widget : un arbre de briques (voir `widget.rs`), pour
     /// toutes les tailles. Sans elle, le shell dessine la carte simple
     /// (titre, valeur, lignes…).
@@ -178,8 +189,8 @@ const MAX_TIMELINE: usize = 24;
 /// Une heure que JavaScript sait lire.
 const MAX_TIME: u64 = 8_640_000_000_000_000;
 /// Les champs qu'une carte à venir peut remplacer.
-const TIMELINE_FIELDS: [&str; 7] = [
-    "title", "value", "caption", "items", "progress", "view", "views",
+const TIMELINE_FIELDS: [&str; 10] = [
+    "title", "value", "caption", "items", "progress", "view", "views", "theme", "scene", "font",
 ];
 
 /// Une carte gardée, avec sa date.
@@ -215,7 +226,32 @@ fn line(field: &str, text: &str, max: usize) -> anyhow::Result<String> {
 impl PreviewCard {
     /// Lit et normalise la carte (espaces, bornes) ; refuse une carte vide.
     pub fn parse(args: &Value) -> anyhow::Result<Self> {
-        let mut c = Self::parse_one(args)?;
+        let c = Self::parse_card(args)?;
+        // Une action se joue à n'importe quel moment de la `timeline` : la
+        // carte d'après doit être juste à chacun (taille, contraste d'un
+        // thème changé). Refusé dès l'envoi, plutôt qu'après l'écriture dans
+        // le stockage.
+        let times = std::iter::once(0).chain(c.timeline.iter().filter_map(|e| e["at"].as_u64()));
+        for t in times {
+            for a in &c.actions {
+                if let Some(then) = &a.then {
+                    Self::parse_card(&Self::patched(&c, then, t)?).map_err(|e| {
+                        let when = if t == 0 {
+                            String::new()
+                        } else {
+                            format!(" (once the timeline is at {t})")
+                        };
+                        anyhow::anyhow!("actions: the card after {:?}{when}: {e:#}", a.id)
+                    })?;
+                }
+            }
+        }
+        Ok(c)
+    }
+
+    /// La carte et sa `timeline`, sans jouer ses actions.
+    fn parse_card(args: &Value) -> anyhow::Result<Self> {
+        let mut c = Self::parse_one(args, None)?;
         anyhow::ensure!(
             c.value.is_some()
                 || c.caption.is_some()
@@ -245,6 +281,9 @@ impl PreviewCard {
             "timeline: {MAX_TIMELINE} entries at most"
         );
         let mut last: Option<u64> = None;
+        // Ce qui est montré juste avant chaque entrée : son thème, et la vue
+        // qu'un nouveau thème doit garder lisible.
+        let mut shown = json!({"theme": c.theme, "view": c.view, "views": c.views});
         let mut kept = Vec::with_capacity(c.timeline.len());
         for (i, e) in c.timeline.iter().enumerate() {
             let Some(obj) = e.as_object() else {
@@ -270,9 +309,8 @@ impl PreviewCard {
                     TIMELINE_FIELDS.join(", ")
                 );
             }
-            let entry = Self::parse_one(&Value::Object(rest))
+            let mut v = Self::parse_change(&Value::Object(rest), &mut shown)
                 .map_err(|e| anyhow::anyhow!("timeline[{i}]: {e:#}"))?;
-            let mut v = serde_json::to_value(&entry)?;
             anyhow::ensure!(
                 v.as_object().is_some_and(|o| !o.is_empty()),
                 "timeline[{i}]: changes nothing"
@@ -282,21 +320,6 @@ impl PreviewCard {
         }
         c.timeline = kept;
         Self::check_actions(&mut c)?;
-        // Une action jouée ne doit pas rendre la carte trop grosse : refusé
-        // dès l'envoi, plutôt qu'après l'écriture dans le stockage.
-        for a in &c.actions {
-            if let Some(then) = &a.then {
-                let after = Self::patched(&c, then, 0)?;
-                let bytes = serde_json::to_vec(&after)
-                    .map(|b| b.len())
-                    .unwrap_or(usize::MAX);
-                anyhow::ensure!(
-                    bytes <= MAX_CARD,
-                    "actions: the card after {:?} would be {bytes} bytes, {MAX_CARD} at most",
-                    a.id
-                );
-            }
-        }
         let bytes = serde_json::to_vec(&c)
             .map(|b| b.len())
             .unwrap_or(usize::MAX);
@@ -307,6 +330,25 @@ impl PreviewCard {
         Ok(c)
     }
 
+    /// Une entrée de `timeline` ou un `then` : lu avec le thème de ce qui est
+    /// montré avant (`shown`), que l'entrée met à jour.
+    fn parse_change(change: &Value, shown: &mut Value) -> anyhow::Result<Value> {
+        let entry = Self::parse_one(change, shown["theme"].as_str())?;
+        let v = serde_json::to_value(&entry)?;
+        if entry.view.is_some() {
+            shown["views"] = json!({});
+        }
+        for k in ["theme", "view", "views"] {
+            if let Some(x) = v.get(k) {
+                shown[k] = x.clone();
+            }
+        }
+        if entry.theme.is_some() && entry.view.is_none() {
+            Self::parse_one(shown, None)?;
+        }
+        Ok(v)
+    }
+
     /// Les actions : bornées, chacune complète pour ce qu'elle fait ; et
     /// chaque brique qui en nomme une la trouve.
     fn check_actions(c: &mut Self) -> anyhow::Result<()> {
@@ -315,6 +357,7 @@ impl PreviewCard {
             "actions: {MAX_ACTIONS} at most"
         );
         let mut ids = Vec::new();
+        let shown = json!({"theme": c.theme, "view": c.view, "views": c.views});
         for (i, a) in c.actions.iter_mut().enumerate() {
             let at = |f: &str| format!("actions[{i}].{f}");
             anyhow::ensure!(
@@ -386,9 +429,8 @@ impl PreviewCard {
                                 TIMELINE_FIELDS.join(", ")
                             );
                         }
-                        let entry = Self::parse_one(then)
+                        let v = Self::parse_change(then, &mut shown.clone())
                             .map_err(|e| anyhow::anyhow!("{}: {e:#}", at("then")))?;
-                        let v = serde_json::to_value(&entry)?;
                         anyhow::ensure!(
                             v.as_object().is_some_and(|o| !o.is_empty()),
                             "{}: changes nothing",
@@ -474,8 +516,9 @@ impl PreviewCard {
     }
 
     /// La carte seule (ou une entrée de `timeline`), sans ce qui relie les
-    /// cartes entre elles.
-    fn parse_one(args: &Value) -> anyhow::Result<Self> {
+    /// cartes entre elles. `inherited` : le thème d'avant, pour une entrée
+    /// qui n'en donne pas.
+    fn parse_one(args: &Value, inherited: Option<&str>) -> anyhow::Result<Self> {
         let mut c: PreviewCard = serde_json::from_value(args.clone())
             .map_err(|e| anyhow::anyhow!("preview card: {e}"))?;
         let opt =
@@ -503,8 +546,29 @@ impl PreviewCard {
             );
         }
         let mut faults = Vec::new();
+        let theme = match c.theme.as_deref().or(inherited).map(crate::widget::theme) {
+            Some(Ok(t)) => Some(t),
+            Some(Err(f)) => {
+                faults.push(f);
+                None
+            }
+            None => None,
+        };
+        for (field, value, allowed) in [
+            ("scene", &c.scene, crate::widget::SCENES),
+            ("font", &c.font, crate::widget::FONTS),
+        ] {
+            if let Some(x) = value
+                && !allowed.contains(&x.as_str())
+            {
+                faults.push(format!(
+                    "{field}: no {field} {x:?}; one of {}",
+                    allowed.join(", ")
+                ));
+            }
+        }
         if let Some(v) = &c.view {
-            match crate::widget::parse_view("view", v) {
+            match crate::widget::parse_view("view", v, theme) {
                 Ok(v) => c.view = Some(v),
                 Err(f) => faults.extend(f),
             }
@@ -514,7 +578,7 @@ impl PreviewCard {
                 faults.push(format!("views.{size}: the sizes are S, M and L"));
                 continue;
             }
-            match crate::widget::parse_view(&format!("views.{size}"), v) {
+            match crate::widget::parse_view(&format!("views.{size}"), v, theme) {
                 Ok(n) => *v = n,
                 Err(f) => faults.extend(f),
             }
@@ -806,5 +870,23 @@ mod tests {
         assert!(PreviewCard::parse(&json!({"value": "a\u{0000}b"})).is_err());
         let items: Vec<Value> = (0..7).map(|i| json!({"label": format!("{i}")})).collect();
         assert!(PreviewCard::parse(&json!({"items": items})).is_err());
+    }
+
+    /// Une action qui change le thème doit rester lisible à chaque moment de
+    /// la `timeline`, sinon elle écrirait sans que la carte change.
+    #[test]
+    fn an_action_that_changes_the_theme_fits_the_whole_timeline() {
+        let text = |c: &str| json!({"type": "text", "text": "Hello", "color": c});
+        let card = |later: &str| {
+            json!({"theme": "night", "view": text("text"),
+                "timeline": [{"at": 1000, "view": text(later)}],
+                "actions": [{"id": "done", "label": "Done", "do": "set", "key": "k", "value": 1,
+                    "then": {"theme": "cream", "view": text("text")}}]})
+        };
+        PreviewCard::parse(&card("text")).unwrap();
+        let e = PreviewCard::parse(&card("#ffffff"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("the card after \"done\""), "{e}");
     }
 }

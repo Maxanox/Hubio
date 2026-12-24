@@ -24,3 +24,21 @@ export const tints: readonly [number, number, number][] = [
 	[240, 150, 115],
 	[140, 200, 120]
 ];
+
+/** Le thème de widget (ui/theme/widget-themes.json) proche de chaque teinte :
+ *  toujours un fond profond, où l'icône claire se lit. */
+const THEME_OF_TINT = ['indigo', 'cobalt', 'lagoon', 'ink', 'berry', 'plum', 'ember', 'forest'] as const;
+
+function tintIndex(id: string, seed: number): number {
+	let h = seed;
+	for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+	return h % tints.length;
+}
+
+/** La teinte d'une app ou d'un agent, tirée de son identifiant : la même
+ *  d'un démarrage à l'autre, pour son icône et pour son widget. */
+export const appTint = (id: string) => tints[tintIndex(id, 0)];
+export const appTheme = (id: string) => THEME_OF_TINT[tintIndex(id, 0)];
+/** La teinte et le thème d'un hub, de la même façon. */
+export const hubTint = (id: string) => tints[tintIndex(id, 7)];
+export const hubTheme = (id: string) => THEME_OF_TINT[tintIndex(id, 7)];

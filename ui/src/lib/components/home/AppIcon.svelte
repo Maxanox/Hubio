@@ -2,7 +2,7 @@
 	// L'icône d'une app, d'un agent ou d'un service : un carré arrondi à peine teinté et une
 	// icône Lucide de la même teinte, tirée de l'identifiant (stable d'un
 	// démarrage à l'autre). Les SVG reçoivent leur couleur à la création (Servo).
-	import { tints } from '#lib/palette.js';
+	import { appTint } from '#lib/palette.js';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import HandIcon from '@lucide/svelte/icons/hand';
@@ -32,12 +32,6 @@
 	} as Record<string, typeof AppWindowIcon>;
 
 	let number = 0;
-
-	function hue(id: string): readonly [number, number, number] {
-		let h = 0;
-		for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-		return tints[h % tints.length];
-	}
 </script>
 
 <script lang="ts">
@@ -58,7 +52,7 @@
 	// La teinte est lue une fois : une couleur réactive fait disparaître, sous
 	// Servo, les autres exemplaires de la même icône. Un identifiant ne change
 	// pas pendant la vie de l'icône (listes à clé).
-	const rgb = untrack(() => hue(id).join(', '));
+	const rgb = untrack(() => appTint(id).join(', '));
 	// Chaque exemplaire porte un numéro : sous Servo, de deux SVG au contenu
 	// identique, un seul s'affiche.
 	const n = ++number;
