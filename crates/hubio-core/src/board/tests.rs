@@ -594,6 +594,26 @@ fn a_widget_that_says_nothing_new_or_leaves_its_place_empty() {
 }
 
 #[test]
+fn a_step_with_its_day_is_there_once() {
+    let mut s = snapshot("Baby");
+    s.days = vec![day("e1", "Doctor", 11, true, true)];
+    let by = date(s.now) + Days::new(5);
+    let list = format!(
+        "- [ ] Send the certificate before {}\n- [ ] Find a nursery\n- [x] Rest\n\nCall Ann before {}.\n",
+        by.format("%-d %B"),
+        by.format("%-d %B")
+    );
+    let tiles = tiles_of(&s, &[doc("List", 1, &list)]);
+    let promises = |t: &[Tile]| {
+        let next = t.iter().find(|t| t.id == "next").unwrap();
+        next.data["promises"].as_array().unwrap().len()
+    };
+    assert_eq!(promises(&tiles), 2);
+    let tokens = Tokens::new();
+    assert_eq!(promises(&compose(tiles, &Board::default(), &tokens)), 1);
+}
+
+#[test]
 fn days_written_by_hand_stay_true() {
     let mut t = Tokens::new();
     t.insert("days".into(), ("22".into(), 22.0));

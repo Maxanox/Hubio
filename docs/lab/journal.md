@@ -435,9 +435,9 @@ semaine.
 
 ## Pas encore, ou pas prouvé
 
-- La vue d'ensemble n'a été essayée qu'avec Gemini Flash-Lite. Je n'ai pas vu
-  Hubio corriger un widget raté en vrai : ce chemin n'est testé qu'en
-  automatique.
+- La vue d'ensemble n'a été essayée qu'avec Gemini Flash-Lite. La correction
+  d'un widget raté marche, vérifiée avec un modèle dont j'écrivais les réponses ;
+  Gemini n'en a pas encore raté un devant moi.
 - La clé gratuite permet 15 demandes par minute et 500 par jour. Au-delà, la
   page reste celle du système, sans la phrase de Hubio.
 - Les graphiques de Tables ne sont pas gardés dans le fichier Excel.

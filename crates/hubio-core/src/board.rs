@@ -1805,7 +1805,37 @@ fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
     }
     out.extend(left);
     out.truncate(MAX_TILES);
+    once(&mut out);
     out
+}
+
+/// A step with its day ("Send it before 31 December") is in its list, with a
+/// box to tick: the tile of the days doesn't repeat it.
+fn once(tiles: &mut [Tile]) {
+    let steps: Vec<(String, String)> = tiles
+        .iter()
+        .filter(|t| t.block.kind == BlockKind::Steps)
+        .flat_map(|t| {
+            let of = t.block.member.as_ref().map(|m| m.target.clone());
+            let next = t.data["next"].as_array().into_iter().flatten();
+            // What the small tile has room for.
+            next.take(3).filter_map(move |x| {
+                let text = x["text"].as_str()?;
+                Some((of.clone()?, fold(text)))
+            })
+        })
+        .collect();
+    let Some(next) = tiles.iter_mut().find(|t| t.id == "next") else {
+        return;
+    };
+    if let Some(promises) = next.data["promises"].as_array_mut() {
+        promises.retain(|p| {
+            let title = fold(p["title"].as_str().unwrap_or_default());
+            !steps
+                .iter()
+                .any(|(of, text)| p["path"] == **of && text.starts_with(&title))
+        });
+    }
 }
 
 /// The tiles of an overview the user arranged: theirs, with what each has to
