@@ -1036,7 +1036,13 @@ impl Core {
     fn home_block_empty(&self, kind: &str) -> bool {
         match kind {
             "hubs" => self.hubs.hubs.values().all(|h| h.archived),
-            "agenda" => self.agenda.items.iter().all(|i| i.done_ms.is_some()),
+            "agenda" => {
+                self.agenda.items.iter().all(|i| i.done_ms.is_some())
+                    && self
+                        .calendar_count(now_ms(), now_ms() + 7 * 86_400_000)
+                        .unwrap_or(0)
+                        == 0
+            }
             "pickup" | "recent" | "continue" => self.recent.uses.is_empty(),
             "game" => {
                 let there = |home: cap_std::fs::Dir| {

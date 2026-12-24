@@ -11,7 +11,7 @@
 	$effect(() => agenda.follow());
 
 	const next = $derived(
-		sections(hub ? agenda.items.filter((i) => i.hub === hub) : agenda.items, session.now)
+		sections(hub ? agenda.items.filter((i) => i.hub === hub) : agenda.all, session.now)
 			.filter((s) => s.id !== 'done')
 			.flatMap((s) => s.items)
 			.slice(0, rows)

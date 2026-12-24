@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The month: a dot on the days that have something, a click to see one.
-	import { ink } from '#lib/palette.svelte.js';
+	import { accentOf, ink } from '#lib/palette.svelte.js';
+	import { agenda } from '#lib/agenda.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { fallsOn, plusDays, sameDay } from '#lib/agenda.js';
 	import type { AgendaItem } from '#lib';
@@ -17,7 +18,12 @@
 		return Array.from({ length: 42 }, (_, n) => plusDays(start, n));
 	});
 	const dated = $derived(items.filter((i) => i.kind !== 'routine' && i.at_ms !== undefined && !i.done_ms));
-	const count = (d: Date) => dated.filter((i) => fallsOn(i, d)).length;
+	const colors = $derived(new Map(agenda.calendars.map((c) => [c.id, accentOf(c.color)])));
+	/** The colours of that day, each calendar once. */
+	const on = (d: Date) => {
+		const there = dated.filter((i) => fallsOn(i, d));
+		return { count: there.length, dots: [...new Set(there.map((i) => (i.calendar ? colors.get(i.calendar) : ink.accent)))].slice(0, 4) };
+	};
 	const name = $derived(first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }));
 </script>
 
@@ -30,14 +36,14 @@
 	<div class="grid">
 		{#each ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as d, i (i)}<span class="week">{d}</span>{/each}
 		{#each days as d (d.getTime())}
-			{@const n = count(d)}
+			{@const { count, dots } = on(d)}
 			<button
 				class={['day', d.getMonth() !== first.getMonth() && 'out', sameDay(d, session.now) && 'today', chosen && sameDay(d, chosen) && 'chosen']}
-				aria-label={`${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}${n ? `, ${n} in the agenda` : ''}`}
+				aria-label={`${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}${count ? `, ${count} in the agenda` : ''}`}
 				onclick={() => onchoose(chosen && sameDay(d, chosen) ? null : d)}
 			>
 				{d.getDate()}
-				<span class="dots">{#each { length: Math.min(n, 3) } as _, i (i)}<i></i>{/each}</span>
+				<span class="dots">{#each dots as color (color)}<i style:background={color}></i>{/each}</span>
 			</button>
 		{/each}
 	</div>
@@ -115,9 +121,9 @@
 		width: 0.25rem;
 		height: 0.25rem;
 		border-radius: 999px;
-		background: var(--hb-accent);
 	}
-	.day.chosen .dots i {
-		background: var(--hb-on-light);
+	/* On the accent, the colours would be lost. */
+	.day.chosen .dots {
+		opacity: 0;
 	}
 </style>

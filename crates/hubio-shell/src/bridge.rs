@@ -125,6 +125,7 @@ pub const UI_METHODS: &[&str] = &[
     "agenda_save",
     "agenda_mark",
     "agenda_undo",
+    "calendars",
     "agenda_run",
     "files",
     "file_preview",

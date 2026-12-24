@@ -9,6 +9,7 @@
 	import { readWhen } from '#lib/when.js';
 	import type { AgendaItem, AgendaRepeat } from '#lib';
 	import { n } from '#lib/svg-number.js';
+	import EventRow from './EventRow.svelte';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import RepeatIcon from '@lucide/svelte/icons/repeat';
@@ -104,6 +105,9 @@
 	}
 </script>
 
+{#if item.calendar}
+	<EventRow {item} {open} {plain} {when} {live} {ontoggle} />
+{:else}
 <li class={['item', open && 'open', !!item.done_ms && 'done']}>
 	<div class="line">
 		<button
@@ -169,6 +173,7 @@
 		</form>
 	{:else if error}<p class="hb-error">{error}</p>{/if}
 </li>
+{/if}
 
 <style>
 	.item {

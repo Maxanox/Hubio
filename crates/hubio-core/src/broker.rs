@@ -397,7 +397,9 @@ impl Core {
             .as_mut()
             .and_then(Arc::get_mut)
             .ok_or_else(|| anyhow::anyhow!("--webd requires --home"))?;
-        ctx.set_web(socket.into(), prefs);
+        let socket = socket.into();
+        ctx.set_web(socket.clone(), prefs);
+        self.set_calendars_webd(socket);
         Ok(())
     }
 

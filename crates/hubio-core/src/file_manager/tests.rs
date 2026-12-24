@@ -368,9 +368,8 @@ fn a_download_stopped_leaves_nothing() {
 fn a_quick_note_goes_under_its_day() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = open(dir.path());
-    let read = || {
-        std::fs::read_to_string(dir.path().join("home/Documents/Docs/Quick notes.md")).unwrap()
-    };
+    let read =
+        || std::fs::read_to_string(dir.path().join("home/Documents/Docs/Quick notes.md")).unwrap();
     let note = |text: &str, day: &str| json!({"action": "note", "text": text, "day": day});
     change(&mut core, note("buy  flowers\n", "Thursday 24 December"));
     change(&mut core, note("door code 4512", "Thursday 24 December"));

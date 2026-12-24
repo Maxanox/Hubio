@@ -3097,6 +3097,7 @@ dependencies = [
  "cap-std",
  "chacha20poly1305",
  "chrono",
+ "chrono-tz",
  "getrandom 0.3.4",
  "hex",
  "hubio-agent-events",

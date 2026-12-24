@@ -819,7 +819,9 @@ impl Core {
                         let before = std::str::from_utf8(&old)
                             .ok()
                             .filter(|t| t.len() + text.len() < MAX_TEXT)
-                            .ok_or_else(|| anyhow::anyhow!("{QUICK_NOTES} can't be written here"))?;
+                            .ok_or_else(|| {
+                                anyhow::anyhow!("{QUICK_NOTES} can't be written here")
+                            })?;
                         write_text(&home, &path, noted(before, &text, &day).as_bytes())?;
                         let modified_ms = modified(&home.metadata(path.relative())?);
                         steps.push(Step::Text {

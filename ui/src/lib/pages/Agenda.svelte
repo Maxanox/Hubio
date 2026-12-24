@@ -8,6 +8,7 @@
 	import QuickAdd from '#lib/components/agenda/QuickAdd.svelte';
 	import AgendaRow from '#lib/components/agenda/AgendaRow.svelte';
 	import Month from '#lib/components/agenda/Month.svelte';
+	import Calendars from '#lib/components/agenda/Calendars.svelte';
 	import Routines from '#lib/components/agenda/Routines.svelte';
 
 	let { active = true }: { active?: boolean } = $props();
@@ -17,13 +18,23 @@
 
 	let open: string | null = $state(null);
 	let chosen: Date | null = $state(null);
-	let allDone = $state(false);
+	/** The long sections cut short, unless asked for in full. */
+	const FEW: Record<string, number> = { done: 3, later: 6 };
+	let whole: Record<string, boolean> = $state({});
 
-	const groups = $derived(sections(agenda.items, session.now));
+	const groups = $derived(sections(agenda.all, session.now));
 	const routines = $derived(agenda.items.filter((i) => i.kind === 'routine').sort((a, b) => a.created_ms - b.created_ms));
 	const onDay = $derived.by(() => {
 		const day = chosen;
-		return day ? agenda.items.filter((i) => i.kind !== 'routine' && fallsOn(i, day)).sort((a, b) => a.at_ms! - b.at_ms!) : [];
+		return day ? agenda.all.filter((i) => i.kind !== 'routine' && fallsOn(i, day)).sort((a, b) => a.at_ms! - b.at_ms!) : [];
+	});
+	$effect(() => {
+		const item = agenda.shown && agenda.all.find((i) => i.id === agenda.shown);
+		if (!active || !item) return;
+		agenda.shown = null;
+		open = item.id;
+		// Its day, unless the list has it already.
+		chosen = item.at_ms === undefined || groups.some((g) => g.id !== 'later' && g.items.includes(item)) ? null : startOfDay(new Date(item.at_ms));
 	});
 	const toggle = (id: string) => (open = open === id ? null : id);
 	const dayOf = (id: string) =>
@@ -55,12 +66,12 @@
 					<section>
 						<h2 class={['hb-label', g.id === 'late' && 'late']}>{g.name} <span class="count">{g.items.length}</span></h2>
 						<ul>
-							{#each g.id === 'done' && !allDone ? g.items.slice(0, 3) : g.items as i (i.id)}
+							{#each whole[g.id] ? g.items : g.items.slice(0, FEW[g.id] ?? g.items.length) as i (i.id)}
 								<AgendaRow item={i} day={dayOf(g.id)} open={open === i.id} ontoggle={() => toggle(i.id)} />
 							{/each}
 						</ul>
-						{#if g.id === 'done' && g.items.length > 3}
-							<button class="all" onclick={() => (allDone = !allDone)}>{allDone ? 'Show less' : `Show all ${g.items.length}`}</button>
+						{#if g.items.length > (FEW[g.id] ?? g.items.length)}
+							<button class="all" onclick={() => (whole[g.id] = !whole[g.id])}>{whole[g.id] ? 'Show less' : `Show all ${g.items.length}`}</button>
 						{/if}
 					</section>
 				{:else}
@@ -78,7 +89,8 @@
 		</div>
 	</main>
 	<aside class="hb-side">
-		<Month items={agenda.items} {chosen} onchoose={(d) => (chosen = d)} />
+		<Month items={agenda.all} {chosen} onchoose={(d) => (chosen = d)} />
+		<Calendars />
 		<Routines items={routines} />
 	</aside>
 </div>

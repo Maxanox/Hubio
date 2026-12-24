@@ -212,6 +212,34 @@ fn searxng_json(body: &str, limit: usize) -> Result<Vec<Hit>, String> {
         .unwrap_or_default())
 }
 
+/// A calendar to read (iCalendar), at an address the user gave.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CalendarRequest {
+    pub url: String,
+}
+
+/// Reads a calendar as it is. Its address is often a secret (it opens the
+/// calendar to whoever has it): no error and no log says it.
+pub async fn calendar(request: &CalendarRequest) -> Result<String, String> {
+    let url = Url::parse(request.url.trim()).map_err(|e| format!("bad address: {e}"))?;
+    if url.scheme() != "https" {
+        return Err("only an https address is read".into());
+    }
+    let options = http::Options {
+        accept: Some("text/calendar, text/plain;q=0.5".into()),
+        ..Default::default()
+    };
+    let page = http::get(&url, &options).await.map_err(|e| e.to_string())?;
+    match page.status {
+        200 => Ok(page.text()),
+        401 | 403 | 404 | 410 => Err(format!(
+            "the site no longer gives this calendar (HTTP {}): its address may have changed",
+            page.status
+        )),
+        status => Err(format!("the site answered HTTP {status}")),
+    }
+}
+
 /// Lit une page et rend son texte principal.
 pub async fn read(request: &ReadRequest) -> Result<ReadResult, String> {
     let url = Url::parse(request.url.trim()).map_err(|e| format!("bad address: {e}"))?;

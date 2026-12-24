@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
-use crate::{ReadRequest, SearchRequest};
+use crate::{CalendarRequest, ReadRequest, SearchRequest};
 
 /// Taille maximale d'une requête.
 const MAX_REQUEST: usize = 64 * 1024;
@@ -19,6 +19,7 @@ enum Call {
     Ping,
     Search(SearchRequest),
     Read(ReadRequest),
+    Calendar(CalendarRequest),
 }
 
 /// Répond à une requête (une ligne JSON).
@@ -56,6 +57,13 @@ pub async fn answer(line: &str) -> Value {
                     page.text.chars().count()
                 );
                 json!({"ok": true, "result": page})
+            }
+            Err(e) => json!({"ok": false, "error": e}),
+        },
+        Call::Calendar(r) => match crate::calendar(&r).await {
+            Ok(text) => {
+                eprintln!("hubio-webd: read a calendar ({} bytes)", text.len());
+                json!({"ok": true, "result": text})
             }
             Err(e) => json!({"ok": false, "error": e}),
         },

@@ -9,13 +9,13 @@ import type { Here } from '#lib/here.js';
 import type { Clip } from '#lib/shell.js';
 import { instantAnswer } from '#lib/instant.js';
 import { readWhen } from '#lib/when.js';
-import { draftOf, repeatText, whenText } from '#lib/agenda.js';
-import type { AgendaDraft } from '#lib/core.js';
+import { comingUp, draftOf, repeatText, whenText } from '#lib/agenda.js';
+import type { AgendaDraft, AgendaItem } from '#lib/core.js';
 import { findCommands, isNamed, type Command, type CommandState } from './commands.js';
 import { stripTags } from '#lib/objects.js';
 import { threadTitle } from '#lib/thread-list.js';
 
-export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda' | 'note';
+export type Kind = 'ask' | 'conversation' | 'here' | 'hub' | 'app' | 'command' | 'doc' | 'file' | 'thread' | 'agent' | 'web' | 'answer' | 'clip' | 'agenda' | 'planned' | 'note';
 
 export interface Result {
 	key: string;
@@ -57,6 +57,8 @@ export interface SearchData {
 	/** Ce que le catalogue du cœur trouve dans tout l'OS (docs, fichiers, agents). */
 	things?: OsItem[];
 	apps: AppInfo[];
+	/** The agenda, with the user's other calendars. */
+	planned?: AgendaItem[];
 	recent: RecentUse[];
 	threads: Task[];
 	/** Ce que l'index du cœur trouve dans le texte des conversations. */
@@ -380,6 +382,19 @@ export function groupResults(d: SearchData): ResultGroup[] {
 			});
 		}
 	}
+	add(
+		'In your agenda',
+		comingUp((d.planned ?? []).filter((i) => matches(i.title) || matches(i.place ?? '')), now)
+			.slice(0, 4)
+			.map((i) => ({
+				key: 'planned:' + i.id,
+				kind: 'planned' as const,
+				title: i.title,
+				sub: i.at_ms === undefined ? 'No date' : whenText(new Date(i.at_ms), !!i.all_day, i.end_ms && !i.all_day ? new Date(i.end_ms) : null, now),
+				what: 'Show',
+				id: i.id
+			}))
+	);
 	add('Docs and files', inner);
 	if (!frontApps) add('Apps', foundApps.filter((r) => !seenOnTheWeb.has(r.key)));
 	// Ce que les apps ont donné à chercher : l'app s'ouvre.

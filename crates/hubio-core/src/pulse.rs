@@ -1248,6 +1248,33 @@ impl Core {
                 },
             }));
         }
+        // … and the events of the user's calendars.
+        for event in self.calendars_ringing(now).into_iter().take(3) {
+            let open = Action::Go {
+                href: "#/agenda".into(),
+                label: "Open",
+            };
+            let seen = Action::Agenda {
+                item: event.id.clone(),
+                mark: AgendaMark::Dismiss,
+                minutes: None,
+                label: "OK",
+            };
+            live.push(json!({
+                "key": format!("agenda:{}", event.id),
+                "class": PulseClass::Question,
+                "rank": prefs.rank(PulseClass::Question),
+                "takes_bar": true,
+                "kind": "reminder",
+                "since_ms": event.at_ms,
+                "source": {"kind": "system", "id": "agenda"},
+                "icon": "calendar",
+                "tone": "accent",
+                "parts": [d(&event.title, 60), t(format!(" · {}", crate::agenda::hour(Some(event.at_ms))))],
+                "open": open,
+                "actions": [seen],
+            }));
+        }
         // Les activités des apps.
         for (id, a) in &self.pulse.apps {
             if prefs.muted.contains(id) {

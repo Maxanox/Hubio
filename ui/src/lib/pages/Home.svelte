@@ -218,7 +218,7 @@
 	const waitingTasks = $derived(threads.filter((t) => t.state === 'suspended' && t.suspended !== 'paused'));
 	const progressing = $derived(threads.filter((t) => t.state === 'running').slice(0, 4));
 	const finished = $derived(threads.filter((t) => t.state === 'done').length);
-	const due = $derived(sections(agenda.items, now).filter((s) => s.id === 'late' || s.id === 'today'));
+	const due = $derived(sections(agenda.all, now).filter((s) => s.id === 'late' || s.id === 'today'));
 	const todayCount = $derived(due.reduce((sum, s) => sum + s.items.length, 0));
 	/** The next thing with an hour, today. */
 	const next = $derived(due.find((s) => s.id === 'today')?.items.find((i) => !i.all_day && i.at_ms! > now.getTime()));

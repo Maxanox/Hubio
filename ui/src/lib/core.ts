@@ -808,10 +808,48 @@ export interface AgendaItem extends AgendaDraft {
   last_run_ms?: number;
   last_task?: number;
   month_day?: number;
-  by: "user" | "hubio";
+  by: "user" | "hubio" | "calendar";
   created_ms: number;
   updated_ms: number;
+  /** An event of a calendar kept elsewhere (its id): read only. */
+  calendar?: string;
+  place?: string;
+  /** The address of the call. */
+  join?: string;
 }
+/** A calendar kept elsewhere (Google, Apple, Outlook, an .ics file). */
+export interface CalendarInfo {
+  id: string;
+  name: string;
+  /** The site, or the file: never the address, which is a secret. */
+  from: string;
+  color: string;
+  hidden: boolean;
+  remind: boolean;
+  read_ms?: number | null;
+  reading: boolean;
+  error?: string | null;
+}
+export interface Calendars {
+  version: number;
+  list: CalendarInfo[];
+}
+export interface CalendarEvent {
+  key: string;
+  calendar: string;
+  title: string;
+  place?: string;
+  note?: string;
+  join?: string;
+  at_ms: number;
+  end_ms: number;
+  all_day?: boolean;
+}
+/** `add`: an iCalendar address, or "~/….ics". */
+export type CalendarAction =
+  | { action: "add"; source: string }
+  | { action: "change"; id: string; name?: string; color?: string; hidden?: boolean; remind?: boolean }
+  | { action: "read" | "remove" | "restore"; id: string };
 
 /** A version of the system (an image). */
 export interface SystemVersion {
@@ -1108,7 +1146,9 @@ export const core = {
   filesChange: (change: FileChange) => call<FileChanged>("files_change", { change }),
   filesUndo: (id: number) => call<{ paths: string[] }>("files_undo", { id }),
   /** The agenda, everything in it. */
-  agenda: () => call<{ now_ms: number; items: AgendaItem[] }>("agenda"),
+  agenda: () => call<{ now_ms: number; items: AgendaItem[]; calendars: Calendars }>("agenda"),
+  calendars: (action: CalendarAction) => call<Calendars & { id?: string }>("calendars", action),
+  calendarEvents: () => call<{ version: number; events: CalendarEvent[] }>("calendars", { action: "events" }),
   agendaSave: (item: AgendaDraft, id?: string) =>
     call<AgendaItem>("agenda_save", id ? { id, item } : { item }),
   /** `version` undoes it (`agendaUndo`). */

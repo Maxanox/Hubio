@@ -58,6 +58,9 @@ pub struct ListArgs {
     /// true to also get what was done lately.
     #[serde(default)]
     pub include_done: bool,
+    /// 1 to 31: to also read what is planned in that many days in the calendars the user keeps elsewhere (work, family…). Give it when the question is about the user's time or meetings; leave it out otherwise.
+    #[serde(default)]
+    pub calendar_days: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -177,6 +177,42 @@ pub struct AgendaDraft {
     pub cloud: bool,
 }
 
+/// The calendars the user has elsewhere, shown in the agenda (module
+/// `calendars` of the core).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum CalendarAction {
+    /// What takes place, in those that are shown.
+    Events,
+    /// An iCalendar address (`https://`, `webcal://`), or a file `~/….ics`.
+    Add {
+        source: String,
+    },
+    Change {
+        id: String,
+        /// Empty: the name the calendar gives itself.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hidden: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        remind: Option<bool>,
+    },
+    /// Read it again now.
+    Read {
+        id: String,
+    },
+    Remove {
+        id: String,
+    },
+    /// Undo `remove`.
+    Restore {
+        id: String,
+    },
+}
+
 /// What the user does to their files (`files_change`). Paths are `~/…`;
 /// `names`: things of the trash, as `files_trashed` gives them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1058,6 +1094,7 @@ pub enum Request {
     AgendaUndo {
         version: u64,
     },
+    Calendars(CalendarAction),
     /// The user runs a routine now.
     AgendaRun {
         id: String,
@@ -1443,6 +1480,7 @@ impl Request {
             Request::AgendaSave { .. } => "agenda_save",
             Request::AgendaMark { .. } => "agenda_mark",
             Request::AgendaUndo { .. } => "agenda_undo",
+            Request::Calendars(_) => "calendars",
             Request::Files { .. } => "files",
             Request::FilePreview { .. } => "file_preview",
             Request::FileData { .. } => "file_data",
@@ -1567,6 +1605,7 @@ impl Request {
             | Request::AgendaSave { .. }
             | Request::AgendaMark { .. }
             | Request::AgendaUndo { .. }
+            | Request::Calendars(_)
             | Request::Files { .. }
             | Request::FilePreview { .. }
             | Request::FileData { .. }

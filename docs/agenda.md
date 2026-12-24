@@ -17,6 +17,28 @@ The agenda (`#/agenda`) holds three kinds of things:
 - On the page, or in the Agenda block of Home, in the same field.
 - Ask Hubio, which has `agenda_list`, `agenda_add` and `agenda_change`.
 
+## The calendars you already have
+
+*Your calendars*, on the page, takes the iCal address of a calendar (Google,
+Apple, Outlook, a club, a school) or an `.ics` file. Its events join the list,
+the month, Home and Super+K in its colour, and Pulse says them ten minutes
+before. Each calendar can be renamed, coloured, hidden, kept quiet or taken
+off (with Undo).
+
+- **Read only.** Hubio never writes there: you change an event where it lives.
+- **Every half hour**, through `hubio-webd`, which refuses this machine and
+  the local network. The last reading is kept: no network, still an agenda.
+- **The address is a secret**: whoever has it reads the calendar. It stays in
+  the core's state; the interface shows the site only, agents and the audit
+  log nothing.
+- **The events are the words of others**: anyone can send an invitation. When
+  Hubio looks at your agenda, it first gets their number only; when it reads
+  them, its task is marked private and untrusted (Settings › Safety).
+- Repeats, moved and cancelled times, time zones (Outlook's names too) are
+  understood (`crates/hubio-core/src/ical.rs`). Rules by the hour or by the
+  week of the year are not: such an event shows once, at its first time.
+- Not here: an account to sign in to (CalDAV), or answering an invitation.
+
 ## The rules
 
 - **A routine asks once.** Hubio can add a reminder or an event on its own; a

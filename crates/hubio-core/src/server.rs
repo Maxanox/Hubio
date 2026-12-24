@@ -139,6 +139,20 @@ pub fn serve_listener(
             }
         });
     }
+    // The calendars the user has elsewhere: read in their own thread, the
+    // network never holds the core.
+    {
+        let core = Arc::clone(&core);
+        let changed = Arc::clone(&changed);
+        std::thread::spawn(move || {
+            loop {
+                if crate::calendars::read_due(&core) {
+                    changed.notify_all();
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        });
+    }
     let open = Connections::default();
     for stream in listener.incoming() {
         // Too many open files, a connection given up: noted, and the core

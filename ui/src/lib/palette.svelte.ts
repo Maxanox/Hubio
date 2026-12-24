@@ -91,6 +91,12 @@ export const ink = {
 	}
 };
 
+/** One of the accents by its name, whatever the user's own is. */
+export const accentOf = (name: string): string => {
+	const accent = accents[name as AccentName] ?? accents.graphite;
+	return `rgb(${accent[now.light ? 'light' : 'dark'].join(', ')})`;
+};
+
 /** The tint of an app, an agent or a hub: always the same for the same id. */
 export function tint(id: string, seed = 0): Rgb {
 	let h = seed;

@@ -51,6 +51,7 @@
 	import CornerDownLeftIcon from '@lucide/svelte/icons/corner-down-left';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import ClipboardIcon from '@lucide/svelte/icons/clipboard';
+	import CalendarIcon from '@lucide/svelte/icons/calendar';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import { agenda } from '#lib/agenda.svelte.js';
 	import { keepNote } from '#lib/quick-note.js';
@@ -387,6 +388,10 @@
 	/** Le moteur des recherches Web (Settings › Interface). */
 	let engine = $state<SearchEngine>('duckduckgo');
 
+	$effect(() => {
+		if (session.modal) return agenda.follow();
+	});
+
 	const waits = $derived.by(() => {
 		const byHub: Record<string, number> = {};
 		for (const p of session.pending) {
@@ -413,6 +418,7 @@
 			// La dernière demande de l'utilisateur : un réveil par un thread n'en est pas une.
 			last: session.exchanges.findLast((e) => !e.wake && !e.task.message)?.task.description,
 			waits,
+			planned: agenda.all,
 			agent: session.name,
 			engine,
 			state: { theme: appearance.theme, calm: pulse.isCalm, reducedMotion: document.documentElement.classList.contains('hb-reduce-motion') }
@@ -456,6 +462,9 @@
 				return void copyText(r.copy ?? r.title).then((ok) => ok && ((copied = r.key), setTimeout(() => (copied = ''), 1600)));
 			case 'agenda':
 				return void agenda.add(r.agenda!).then(() => session.closeModal(), (e) => (session.error = (e as Error).message));
+			case 'planned':
+				agenda.shown = r.id!;
+				return leave(resolve('/agenda'));
 			case 'note':
 				return void keepNote(r.note!).then(() => session.closeModal(), (e) => (session.error = (e as Error).message));
 			case 'clip':
@@ -925,6 +934,8 @@
 									<EqualIcon class="size-4" color={ink.accent} data-n={n()} />
 								{:else if r.kind === 'agenda'}
 									<BellIcon class="size-4" color={ink.accent} data-n={n()} />
+								{:else if r.kind === 'planned'}
+									<CalendarIcon class="size-4" color={ink.muted} data-n={n()} />
 								{:else if r.kind === 'note'}
 									<NotebookPenIcon class="size-4" color={ink.accent} data-n={n()} />
 								{:else if r.kind === 'clip'}

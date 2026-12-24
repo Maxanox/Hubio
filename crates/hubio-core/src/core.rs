@@ -584,6 +584,8 @@ pub struct Core {
     pub(crate) home: crate::home::HomeLayout,
     pub(crate) home_path: Option<std::path::PathBuf>,
     pub(crate) agenda: crate::agenda::Agenda,
+    /// The user's calendars from elsewhere, read only.
+    pub(crate) calendars: crate::calendars::Calendars,
     /// The Files page: the trash, what can be undone.
     pub(crate) file_manager: crate::file_manager::FileManager,
     /// Ce que Hubio sait de l'utilisateur (`memory.rs`, `<state>/memory.db`).
@@ -695,6 +697,7 @@ impl Core {
             home: Default::default(),
             home_path: None,
             agenda: Default::default(),
+            calendars: Default::default(),
             file_manager: Default::default(),
             memory: Default::default(),
             app_previews: Default::default(),
@@ -726,6 +729,7 @@ impl Core {
         self.load_web_pages(dir.as_ref());
         self.load_home(dir.as_ref());
         self.load_agenda(dir.as_ref());
+        self.load_calendars(dir.as_ref());
         self.load_file_manager(dir.as_ref());
         self.load_appdata(dir.as_ref());
         self.load_app_previews(dir.as_ref());
@@ -2273,6 +2277,7 @@ impl Core {
                 Response::ok(self.agenda_mark(&id, mark, minutes)?)
             }
             Request::AgendaUndo { version } => Response::ok(self.agenda_undo("user", version)?),
+            Request::Calendars(action) => Response::ok(self.calendars_do(action)?),
             Request::Files { dir, hidden } => Response::ok(self.files_list(&dir, hidden)?),
             Request::FilePreview { path } => return self.file_preview(&path),
             Request::FileData { path } => return self.file_data(&path),

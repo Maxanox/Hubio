@@ -7,6 +7,7 @@
 	import { resolve } from '$app/paths';
 	import { core, type FileEntry, type OsItem, type TrashedFile } from '#lib';
 	import { hubs as hubsApi, type HubSummary } from '#lib/hubs.js';
+	import { agenda } from '#lib/agenda.svelte.js';
 	import { files, TRASH } from '#lib/files.svelte.js';
 	import { appFor, howMany, nameOf, parentOf, sorted, trail, type SortKey } from '#lib/files.js';
 	import { copyText } from '#lib/clipboard.js';
@@ -42,6 +43,7 @@
 	import UndoIcon from '@lucide/svelte/icons/undo-2';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import LinkIcon from '@lucide/svelte/icons/link';
+	import CalendarIcon from '@lucide/svelte/icons/calendar';
 
 	let { active = true }: { active?: boolean } = $props();
 
@@ -199,6 +201,15 @@
 		page?.focus({ preventScroll: true });
 		if (name) await files.rename(path, name);
 	}
+	/** A calendar in a file: its events join the agenda. */
+	async function toAgenda(path: string) {
+		try {
+			await agenda.calendar({ action: 'add', source: path });
+			await goto(resolve('/agenda'));
+		} catch (e) {
+			files.say((e as Error).message);
+		}
+	}
 	const chosenPaths = () => files.chosen.map((e) => e.path);
 
 	// ---- The menu and the keys ----------------------------------------------
@@ -226,6 +237,7 @@
 			const one = some.length === 1 ? some[0] : null;
 			if (one) items.push({ label: 'Open', icon: Maximize2Icon, key: 'Enter', run: () => openEntry(one) });
 			items.push({ label: 'Ask Hubio', icon: SparklesIcon, run: () => ask(chosenPaths()) });
+			if (one && /\.ics$/i.test(one.name)) items.push({ label: 'Show in the agenda', icon: CalendarIcon, run: () => void toAgenda(one.path) });
 			if (one) items.push({ label: 'Rename', icon: PencilIcon, key: 'F2', apart: true, run: () => (files.renaming = one.path) });
 			items.push(
 				{ label: 'Cut', icon: ScissorsIcon, key: 'Ctrl+X', apart: !one, run: () => files.hold(chosenPaths(), true) },
