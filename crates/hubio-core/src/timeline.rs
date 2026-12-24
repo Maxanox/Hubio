@@ -566,9 +566,19 @@ impl Core {
         q: &TimelineQuery,
         kept: &[crate::connections::KeptHub],
     ) -> anyhow::Result<Value> {
-        let moments = self.moments(q)?;
-        let mut out = Vec::with_capacity(moments.len());
+        // Asked for more than shown, so that a short answer doesn't tell how
+        // many were left out.
+        let shown = q.limit.unwrap_or(50).clamp(1, MAX_MOMENTS);
+        let mut wide = q.clone();
+        if !kept.is_empty() {
+            wide.limit = Some(MAX_MOMENTS);
+        }
+        let moments = self.moments(&wide)?;
+        let mut out = Vec::with_capacity(shown);
         for m in moments {
+            if out.len() == shown {
+                break;
+            }
             if kept.iter().any(|k| self.moment_in(&m, k)) {
                 continue;
             }

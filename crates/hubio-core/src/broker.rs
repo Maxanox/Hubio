@@ -477,7 +477,7 @@ impl Core {
         let mut tools = self.visible_tools(manifest);
         // Working for an agent outside: the user's memory, profile, Home… are
         // opened to that agent itself, never through someone else.
-        if !self.is_connected(component) && self.from_outside(task).is_some() {
+        if !self.is_connected(component) && self.agent_behind(task).is_some() {
             tools.retain(|n| !Core::is_own_tool(n));
         }
         // Un message écrit par l'utilisateur dans un thread : l'agent peut
@@ -867,7 +867,7 @@ impl Core {
                 .expect("validé")
                 .required(&arguments)
         };
-        let outside = self.from_outside(task).is_some();
+        let outside = self.agent_behind(task).is_some();
         if outside
             && let Ok(required) = &required
             && let Some(hub) = self.kept_hub(&name, &arguments, required)
@@ -924,6 +924,16 @@ impl Core {
                     _ => Self::evaluate(&self.policy, manifest, t, c),
                 };
                 (c, v)
+            })
+            .collect();
+        // An exception the user made for a connected agent holds for what it
+        // has others do.
+        let behind = self.agent_behind(task).filter(|id| id != component);
+        let verdicts: Vec<_> = verdicts
+            .into_iter()
+            .map(|(c, v)| match &behind {
+                Some(id) => (c, self.held_to(id, t, c, v)),
+                None => (c, v),
             })
             .collect();
         // La plus stricte ; à égalité, la première.
@@ -1704,9 +1714,12 @@ impl Core {
                         t.hub == here
                     }
                 };
-                let (threads, mut labels) =
-                    self.threads_of(&caller, shown, crate::threads::THREADS_SHOWN);
-                labels.private |= outside;
+                let max = crate::threads::THREADS_SHOWN;
+                let (threads, labels) = if outside {
+                    self.threads_for_outside(&caller, shown, max)
+                } else {
+                    self.threads_of(&caller, shown, max)
+                };
                 Ok(ToolRun {
                     labels,
                     ..json_output(Value::Array(threads))

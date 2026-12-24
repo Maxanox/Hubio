@@ -61,7 +61,7 @@
 		[
 			'threads',
 			'Threads',
-			"See Hubio's agents and the threads it gave them. With Change, also start threads and write to Hubio in your hubs. They use the model you set in Hubio."
+			"See Hubio's agents and their threads. With Change, also start threads and write to Hubio in your hubs. They use the model you set in Hubio."
 		],
 		['timeline', 'Timeline', 'See what you, Hubio and the other agents did, and when.'],
 		['appearance', 'Appearance', 'See how Hubio looks. With Change, also set the theme, colours and font.']

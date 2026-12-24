@@ -50,7 +50,7 @@ agent can then do all that Hubio can.
 | **Home** | Your Home, its brief, your threads and hubs | Write the brief, arrange, resize, add and hide blocks. Pinned blocks don't move. |
 | **Memory** | What Hubio remembers about you | Add, correct and forget memories |
 | **Profile** | Your name, email, address…, except the fields set to "Never" in Settings › Profile | Fill, correct and empty those fields |
-| **Threads** | Hubio's agents, and the threads it gave them | Start threads, write in them, and write to Hubio in one of your hubs |
+| **Threads** | Hubio's agents, and their threads | Start threads, write in them, and write to Hubio in one of your hubs |
 | **Timeline** | What you, Hubio and the other agents did, and when | Nobody writes it |
 | **Appearance** | How Hubio looks | Theme, colours, font, corners, with Undo in Settings › Appearance |
 
@@ -74,10 +74,13 @@ there, within your limits (Settings › Limits), and shows up like any other.
 The agent isn't woken when it ends: it calls `wait` with `thread-12`, or
 `message-15` for a message to a hub, and gets the result through the same
 checks as anything else it reads. You read each message to a hub before it
-leaves, unless you choose "Always" for that agent and that hub. While Hubio's
-agents work for it, your memory, profile, Home, timeline and look are out of
-their reach, and so is what the agent itself never gets: the settings above
-can't be got around by asking Hubio. Remove the agent, and what it had started
+leaves, unless you choose "Always" for that agent and that hub, or Settings ›
+Safety lets such messages through (the Open profile does). While Hubio's
+agents work for it, your memory, profile, Home and timeline are out of their
+reach, the look too unless you opened it to that agent, and so is what the
+agent itself never gets. The exceptions you made for that agent hold for them
+as well. So the settings above can't be got around by asking Hubio. What it
+asked is later treated like the rest of its words: not trusted. Remove the agent, and what it had started
 stops, except a thread you went on with yourself.
 
 On top of that, everything that governs an agent governs it: the profile and

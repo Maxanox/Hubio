@@ -387,6 +387,9 @@ pub enum Request {
     AgentStyle {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         component: Option<ComponentId>,
+        /// The task it is for: an agent outside may be behind it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task: Option<TaskId>,
     },
     /// Les tâches confiées à l'appelant (un agent), quel que soit leur état.
     MyTasks {

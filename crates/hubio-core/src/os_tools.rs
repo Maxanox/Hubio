@@ -375,7 +375,7 @@ impl Core {
         let outside = self.is_connected(caller);
         let labelled = bound.is_some() || outside;
         // What Hubio's agents do for it keeps those hubs out of reach too.
-        let kept = if self.from_outside(task).is_some() {
+        let kept = if self.agent_behind(task).is_some() {
             self.kept_hubs()
         } else {
             Vec::new()
@@ -566,8 +566,8 @@ impl Core {
             let Some(t) = h["task"].as_u64().and_then(|id| self.tasks.get(&id)) else {
                 continue;
             };
-            // Both sides of it were written outside Hubio.
-            if self.is_connected_work(t) {
+            // Written outside Hubio, on one side at least.
+            if self.written_outside(t) {
                 continue;
             }
             if h["hub"]
@@ -658,7 +658,15 @@ impl Core {
         self.os_open_guard(caller, id, &item)?;
         let scope = item["scope"].as_str().unwrap_or_default().to_owned();
         let reference = item["ref"].as_str().unwrap_or_default().to_owned();
-        labels.untrusted |= item["labels"]["untrusted"] == true;
+        // Its own words are no news to the agent that wrote them: only what
+        // the thread read counts, below.
+        let own = item["kind"] == "thread"
+            && self.is_connected(caller)
+            && reference
+                .trim_start_matches("thread:")
+                .parse()
+                .is_ok_and(|t| self.agent_behind(t).as_ref() == Some(caller));
+        labels.untrusted |= !own && item["labels"]["untrusted"] == true;
         let content = match item["kind"].as_str().unwrap_or_default() {
             "file" | "doc" => {
                 let path =
@@ -739,7 +747,7 @@ impl Core {
                 let orchestrator = delegates(self, caller);
                 for t in self.thread_turns(root) {
                     *labels = labels.union(t.labels);
-                    labels.untrusted |= self.is_connected_work(t);
+                    labels.untrusted |= !own && self.written_outside(t);
                     // Une réponse dont l'utilisateur a levé l'étiquette
                     // « non fiable » ne revient pas à un orchestrateur
                     // (comme dans `hub_history`).

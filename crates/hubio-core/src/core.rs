@@ -1808,9 +1808,15 @@ impl Core {
                 let component = Self::caller(peer, component)?;
                 Response::ok(self.hub_history(&component, task)?)
             }
-            Request::AgentStyle { component } => {
+            Request::AgentStyle { component, task } => {
                 let component = Self::caller(peer, component)?;
-                Response::ok(json!({"style": self.style_notes(&component)}))
+                // Its own task only: another's would be labelled.
+                let task = task.filter(|t| {
+                    self.tasks
+                        .get(t)
+                        .is_some_and(|t| t.agent.as_ref() == Some(&component))
+                });
+                Response::ok(json!({"style": self.task_style(&component, task)?}))
             }
             Request::MyTasks { component } => {
                 let component = Self::caller(peer, component)?;

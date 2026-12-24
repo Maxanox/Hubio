@@ -233,6 +233,32 @@ impl Core {
         Ok("Hubio looks as it did before".into())
     }
 
+    /// The same for a task: what it is for decides. Working for a connected
+    /// agent, only if the user opened the look to it; the notes, the user's
+    /// own words, then make the task private.
+    pub(crate) fn task_style(
+        &mut self,
+        agent: &ComponentId,
+        task: Option<TaskId>,
+    ) -> anyhow::Result<Option<String>> {
+        let Some((task, id)) = task.and_then(|t| Some((t, self.agent_behind(t)?))) else {
+            return Ok(self.style_notes(agent));
+        };
+        if !self.sees_look(&id) {
+            return Ok(None);
+        }
+        let style = self.style_notes(agent);
+        let t = self.task(task)?;
+        if style.is_some() && !self.appearance.look.notes.is_empty() && !t.labels.private {
+            self.emit(
+                task,
+                "labels_added",
+                json!({"add": {"private": true, "untrusted": false}, "from": "style_notes"}),
+            )?;
+        }
+        Ok(style)
+    }
+
     /// What an agent that draws something reads before it starts; `None` for
     /// the others.
     pub(crate) fn style_notes(&self, agent: &ComponentId) -> Option<String> {

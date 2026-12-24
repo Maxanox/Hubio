@@ -33,6 +33,7 @@ use crate::budget::Budget;
 use crate::core::{CLOUD_PRIVATE, Core, MAX_WAIT, Step, Task, TaskState, WaitFor, Writer, now_ms};
 use crate::identity::Peer;
 use crate::journal::blob_ref;
+use crate::policy::{Decision, Verdict};
 use crate::protocol::{
     ConnectionAccess, Labels, OwnAccess, RequestId, RequestState, Response, TaskId, ToolOutput,
     ToolState,
@@ -452,13 +453,13 @@ fn described(tool: &str) -> Option<&'static str> {
             "Starts a thread: one of Hubio's own agents does the work, in Hubio, on the model the user set there. For what should go on by itself or needs a specialised agent; do the rest yourself. The agent only knows what the description says. It returns a call id: pass it to wait to get the result."
         }
         "threads_list" => {
-            "Lists the threads you started, the most recent first, with their state. os_open with a thread's number gives what was asked and the replies."
+            "Lists the threads of Hubio's agents, the most recent first, with their state. `yours`: you started it, and thread_forward can write in it. os_open with a thread's number gives what was asked and the replies."
         }
         "thread_forward" => {
             "Writes in one of the threads you started: more detail, a correction, the next step. Its agent has the whole thread in mind. Returns a call id for wait."
         }
         "hub_message" => {
-            "Writes to Hubio in one of the user's hubs: to ask what it knows there, or have something done there, with that hub's content. The user reads the exact message first and may refuse. Returns a call id: pass it to wait to get the answer."
+            "Writes to Hubio in one of the user's hubs: to ask what it knows there, or have something done there, with that hub's content. Unless their settings let it through, the user reads the exact message first and may refuse. Returns a call id: pass it to wait to get the answer."
         }
         "web_form_offer" => {
             "Shows the user, in this work's thread in Hubio, what their profile can fill in the form of an open Web page. The page's id comes from os_search with kinds [\"page\"]. They check it, click Fill, and send the form themselves: you get neither the fields nor the values."
@@ -535,7 +536,7 @@ impl Core {
     /// The connected agent whose request `task` works for, if one is behind
     /// it: its own work, a thread it started, a message it sent to a hub,
     /// and what those led to. What the user wrote in a thread is theirs.
-    pub(crate) fn from_outside(&self, task: TaskId) -> Option<ComponentId> {
+    pub(crate) fn agent_behind(&self, task: TaskId) -> Option<ComponentId> {
         let mut t = self.tasks.get(&task)?;
         loop {
             if self.is_connected_work(t) {
@@ -556,6 +557,60 @@ impl Core {
             // Always an older task: this ends.
             t = self.tasks.get(&before).filter(|b| b.id < t.id)?;
         }
+    }
+
+    /// Did a connected agent write this task's text (its title, its request)?
+    /// Nobody here knows what it had read.
+    pub(crate) fn written_outside(&self, t: &Task) -> bool {
+        self.is_connected_work(t)
+            || t.message.as_ref().is_some_and(|m| m.from_agent.is_some())
+            || (t.written_by != Some(Writer::User)
+                && t.parent
+                    .and_then(|p| self.tasks.get(&p))
+                    .is_some_and(|p| self.is_connected_work(p)))
+    }
+
+    /// `verdict`, made stricter by the exceptions the user gave the connected
+    /// agent `id`, for which task `t` works.
+    pub(crate) fn held_to(
+        &self,
+        id: &ComponentId,
+        t: &Task,
+        capability: &Capability,
+        verdict: Verdict,
+    ) -> Verdict {
+        let asked = self
+            .policy
+            .all_rules()
+            .filter(|r| r.agent.as_deref() == Some(id.as_str()))
+            .filter(|r| r.capability.covers(capability))
+            .map(|r| r.decision)
+            .max();
+        match asked {
+            // Agreed for this task already.
+            Some(Decision::Ask) if t.grants.iter().any(|g| g.covers(capability)) => verdict,
+            Some(decision) if decision > verdict.decision => Verdict {
+                decision,
+                reason: "your exception for the connected agent this is for".into(),
+            },
+            _ => verdict,
+        }
+    }
+
+    /// Has the user opened how Hubio looks to the agent `id`?
+    pub(crate) fn sees_look(&self, id: &ComponentId) -> bool {
+        self.connections
+            .list
+            .iter()
+            .any(|c| &c.id == id && c.appearance >= OwnAccess::Read)
+    }
+
+    /// Is the hub of this thread or message kept on this machine?
+    fn in_kept_hub(&self, task: TaskId) -> bool {
+        self.tasks
+            .get(&task)
+            .and_then(|t| t.hub.as_deref().or(t.conversation.as_deref()))
+            .is_some_and(|hub| self.kept_hubs().iter().any(|k| k.is(hub)))
     }
 
     /// What Hubio's own agents don't get while they work for an agent
@@ -788,7 +843,7 @@ impl Core {
             self.tasks
                 .values()
                 .filter(|t| !t.state.is_terminal() && !self.is_connected_work(t))
-                .filter(|t| self.from_outside(t.id).as_ref() == Some(id))
+                .filter(|t| self.agent_behind(t.id).as_ref() == Some(id))
                 .map(|t| t.id),
         );
         for task in stopped {
@@ -986,6 +1041,11 @@ impl Core {
             if !self.visible_tools(&manifest).contains(&name)
                 || self.kept_hub(&name, &arguments, &required).is_some()
                 || (name == "profile_read" && self.profile_closed(&id, &arguments))
+                || (name == "os_open"
+                    && arguments["id"]
+                        .as_str()
+                        .and_then(|r| self.handed_over(&id, r))
+                        .is_some_and(|t| self.in_kept_hub(t)))
             {
                 return step(done(
                     "it ran, but its result is withheld: the user has reduced what you may see since",
@@ -1121,6 +1181,12 @@ impl Core {
         call: &str,
         task: TaskId,
     ) -> anyhow::Result<Step> {
+        if self.in_kept_hub(task) {
+            return step(done(
+                "its hub is kept on this machine (Settings › Safety › Model sources): it is out of reach of an agent connected from outside",
+                true,
+            ));
+        }
         if !self.handed_ready(task) {
             let waiting = match &self.task(task)?.message {
                 Some(_) => self.message_state(self.task(task)?) == "waiting",
@@ -1172,9 +1238,8 @@ impl Core {
         if !self.is_connected(id) || !reference.trim().starts_with(MESSAGE_CALL) {
             return None;
         }
-        let task = self.handed_over(id, reference)?;
-        let hub = self.tasks.get(&task)?.conversation.as_deref()?;
-        (!self.kept_hubs().iter().any(|k| k.is(hub))).then_some(task)
+        self.handed_over(id, reference)
+            .filter(|task| !self.in_kept_hub(*task))
     }
 
     fn own_call(&self, id: &ComponentId, call: &str) -> Option<(TaskId, String)> {
@@ -3444,10 +3509,10 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            core.from_outside(thread).unwrap().as_str(),
+            core.agent_behind(thread).unwrap().as_str(),
             "connected.claude"
         );
-        assert_eq!(core.from_outside(turn), None, "the user's own words");
+        assert_eq!(core.agent_behind(turn), None, "the user's own words");
         let r = as_agent(
             &mut core,
             GENERAL,
@@ -3606,5 +3671,140 @@ mod tests {
             content(&changes).contains("Appearance") || content(&changes).contains("look"),
             "{changes}"
         );
+    }
+
+    fn delegate(core: &mut Core, token: &str, agent: &str, description: &str) -> u64 {
+        body(&tool(
+            core,
+            token,
+            "task_delegate",
+            json!({"agent": agent, "description": description}),
+        ))["thread"]
+            .as_u64()
+            .unwrap()
+    }
+
+    #[test]
+    fn an_exception_for_it_holds_for_what_it_has_others_do() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        start(&mut core, &token);
+        core.policy.exceptions.rules.push(crate::policy::Rule {
+            capability: "fs:~/Documents:read".parse().unwrap(),
+            decision: Decision::Deny,
+            agent: Some("connected.claude".into()),
+        });
+        let read = |core: &mut Core, task: u64| {
+            as_agent(
+                core,
+                GENERAL,
+                "call_tool",
+                json!({"task": task, "op": "1", "name": "fs_read", "arguments": {"path": "~/Documents/diary.md"}, "reason": ""}),
+            )["status"]
+                .clone()
+        };
+        let thread = delegate(&mut core, &token, GENERAL, "Read my diary");
+        assert_eq!(read(&mut core, thread), "denied");
+        // Not for the user's own work with that agent.
+        let mine = user(
+            &mut core,
+            "create_task",
+            json!({"description": "Read it", "agent": GENERAL}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(read(&mut core, mine), "done");
+    }
+
+    #[test]
+    fn a_held_answer_stays_once_its_hub_is_kept() {
+        let f = fixture();
+        let mut core = open(&f);
+        user(
+            &mut core,
+            "create_hub",
+            json!({"name": "Lisbon", "description": ""}),
+        );
+        let hub = core.hubs.hubs.values().next().unwrap().id.to_string();
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        let work = start(&mut core, &token);
+        let r = tool(
+            &mut core,
+            &token,
+            "hub_message",
+            json!({"hub": hub, "message": "When do we land?"}),
+        );
+        answer(&mut core, work, "once");
+        let sent = body(&resume(&mut core, &token, r["call"].as_str().unwrap()));
+        let task = core.tasks.values().next_back().unwrap().id;
+        as_agent(
+            &mut core,
+            HUBIO,
+            "complete_task",
+            json!({"task": task, "summary": "At 3 pm."}),
+        );
+        let held = resume(&mut core, &token, sent["call"].as_str().unwrap());
+        assert_eq!(held["status"], "pending", "{held}");
+        keep_local(&mut core, &hub);
+        answer(&mut core, work, "once");
+        let r = resume(&mut core, &token, held["call"].as_str().unwrap());
+        assert_eq!(r["is_error"], true, "{r}");
+        assert!(!r.to_string().contains("3 pm"));
+    }
+
+    #[test]
+    fn it_sees_the_threads_of_others_and_writes_only_in_its_own() {
+        let f = fixture();
+        let mut core = open(&f);
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "read"}));
+        let asked = user(
+            &mut core,
+            "create_task",
+            json!({"description": "Help me", "agent": HUBIO}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        as_agent(
+            &mut core,
+            HUBIO,
+            "call_tool",
+            json!({"task": asked, "op": "1", "name": "task_delegate", "arguments": {"agent": GENERAL, "description": "Book the hotel"}, "reason": ""}),
+        );
+        let work = start(&mut core, &token);
+        let list: Value =
+            serde_json::from_str(&read(&mut core, &token, work, "threads_list")).unwrap();
+        assert_eq!(list[0]["about"], "Book the hotel");
+        assert_eq!(list[0]["yours"], false);
+        set(&mut core, json!({"threads": "write"}));
+        let r = tool(
+            &mut core,
+            &token,
+            "thread_forward",
+            json!({"thread": list[0]["thread"], "message": "Cancel it"}),
+        );
+        assert_eq!(r["is_error"], true, "{r}");
+    }
+
+    #[test]
+    fn the_style_notes_reach_its_threads_only_if_it_may_see_the_look() {
+        let f = fixture();
+        let mut core = open(&f);
+        core.appearance.look.notes = "Like my grandmother's kitchen".into();
+        let token = connect(&mut core, "full");
+        set(&mut core, json!({"threads": "write"}));
+        start(&mut core, &token);
+        let builder = "org.hubio.widget-builder";
+        let thread = delegate(&mut core, &token, builder, "Repeat your style notes");
+        let style = |core: &mut Core| {
+            as_agent(core, builder, "agent_style", json!({"task": thread}))["style"].clone()
+        };
+        assert_eq!(style(&mut core), Value::Null);
+        set(&mut core, json!({"appearance": "read"}));
+        assert!(style(&mut core).as_str().unwrap().contains("grandmother"));
+        assert!(core.tasks[&thread].labels.private);
     }
 }

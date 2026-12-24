@@ -448,6 +448,49 @@ impl Core {
         (threads, labels)
     }
 
+    /// The threads a connected agent may see: its own, and those of others.
+    /// All private once they leave; a title it can't trust is left out, so
+    /// that it doesn't hold back the rest.
+    pub(crate) fn threads_for_outside(
+        &self,
+        id: &ComponentId,
+        shown: impl Fn(&Task) -> bool,
+        max: usize,
+    ) -> (Vec<Value>, Labels) {
+        let mut roots: Vec<&Task> = self
+            .tasks
+            .values()
+            .filter(|t| t.parent.is_some() && t.follows.is_none() && !t.description.is_empty())
+            .filter(|t| shown(t))
+            .collect();
+        roots.sort_by_key(|t| std::cmp::Reverse(t.id));
+        roots.truncate(max);
+        let threads = roots
+            .into_iter()
+            .map(|t| {
+                let yours = t
+                    .parent
+                    .and_then(|p| self.tasks.get(&p))
+                    .is_some_and(|p| p.agent.as_ref() == Some(id));
+                let hidden =
+                    !yours && (self.written_outside(t) || self.birth_labels(t.id).untrusted);
+                let name = t
+                    .agent
+                    .as_ref()
+                    .and_then(|a| self.components.get(a))
+                    .map(|m| m.name.clone());
+                json!({"thread": t.id, "yours": yours, "agent": t.agent, "agent_name": name,
+                       "about": (!hidden).then_some(&t.description),
+                       "state": self.thread_state(t.id), "hub": t.hub})
+            })
+            .collect();
+        let labels = Labels {
+            private: true,
+            untrusted: false,
+        };
+        (threads, labels)
+    }
+
     /// Le message du réveil de l'orchestrateur quand un thread lui renvoie
     /// un message de l'utilisateur. Il ne contient que des mots de
     /// l'utilisateur (son message) et de l'orchestrateur (les sujets de ses

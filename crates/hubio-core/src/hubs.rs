@@ -1415,7 +1415,8 @@ impl Core {
             let quoted = self.birth_labels(p.id);
             let request = if let Some(m) = &p.message {
                 // Hubio's own words from another hub, not the user's.
-                let text = if quoted.untrusted {
+                // Or an outside agent's: the request it was for is over.
+                let text = if quoted.untrusted || m.from_agent.is_some() {
                     "(not available)"
                 } else {
                     labels = labels.union(quoted);
@@ -1434,7 +1435,7 @@ impl Core {
         // étiquettes passent à la tâche, comme celles des réponses rappelées.
         // Pas quand il répond à un agent connecté : l'utilisateur ouvre sa
         // mémoire et son profil à cet agent lui-même, ou pas.
-        let (memory, profile) = if self.from_outside(task).is_some() {
+        let (memory, profile) = if self.agent_behind(task).is_some() {
             (Vec::new(), Value::Null)
         } else {
             let (memory, recalled) = self.recall_memories(agent);
@@ -1977,7 +1978,7 @@ impl Core {
                     .any(|c| !c.archived && c.agent_written);
                 let mut list = self.list_hubs(false);
                 labels.private |= self.is_connected(caller);
-                if self.from_outside(task).is_some() {
+                if self.agent_behind(task).is_some() {
                     let kept = self.kept_hubs();
                     if let Some(list) = list.as_array_mut() {
                         list.retain(|h| {
