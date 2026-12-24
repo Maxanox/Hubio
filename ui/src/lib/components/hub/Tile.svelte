@@ -57,12 +57,13 @@
 	const figures = $derived(kind === 'figures' ? (tile.data as FiguresData | null) : null);
 	const trend = $derived(kind === 'trend' ? (tile.data as TrendData | null) : null);
 	const states = $derived(kind === 'states' ? (tile.data as StatesData | null) : null);
+	const late = $derived(states?.states.filter((s) => s.tone === 'late') ?? []);
 	const next = $derived(kind === 'next' ? (tile.data as NextData | null) : null);
 	const card = $derived(kind === 'card' ? (tile.data as CardData | null) : null);
 	const rgb = $derived(hubTint(hub.id).join(' '));
 	/** The colour of the tile: what it is about, or coral when it is over. */
 	const tone = $derived(
-		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(2) : trend ? hue(3) : hubTint(hub.id)).join(' ')
+		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(late.length ? 6 : 2) : trend ? hue(3) : hubTint(hub.id)).join(' ')
 	);
 	/** The day ahead wears the hub's colour, whole, with a landscape. */
 	const look = $derived(blockLook(hubTheme(hub.id)));
@@ -229,15 +230,23 @@
 	// Amber is for approvals only, and the user's accent may be the green of
 	// “done”: what is still open wears hues of its own, so that “To do” and
 	// “In progress” are told apart.
-	const color: Record<Tone, string> = { good: 'var(--hb-ok)', waiting: '', bad: 'var(--hb-danger)', plain: 'var(--hb-text-3)' };
+	const color: Record<Tone, string> = { good: 'var(--hb-ok)', waiting: '', late: 'var(--hb-danger)', bad: 'var(--hb-danger)', plain: 'var(--hb-text-3)' };
 	const open = $derived(states?.states.filter((s) => s.tone === 'waiting') ?? []);
 	const colorOf = (s: StatesData['states'][number]) => {
 		const i = open.indexOf(s);
 		return i < 0 ? color[s.tone] : `rgb(${hue([0, 5, 1][i % 3]).join(' ')})`;
 	};
-	const lead = $derived(
-		open.length > 1 ? { count: open.reduce((t, s) => t + s.count, 0), name: 'still open' } : (open[0] ?? states?.states[0])
-	);
+	/** What counts first: what is late, else what is still open. */
+	const lead = $derived.by(() => {
+		const of = late.length ? late : open;
+		if (!of.length) return states?.states[0];
+		const sum = (n: (s: (typeof of)[number]) => number) => of.reduce((t, s) => t + n(s), 0);
+		return {
+			name: of.length === 1 ? of[0].name : late.length ? 'Late' : 'still open',
+			count: sum((s) => s.count),
+			amount: sum((s) => s.amount ?? 0)
+		};
+	});
 </script>
 
 <article class={['tile', kind, size]} style="--hub: {rgb}; --tone: {tone}{dress}" title={card ? `${card.name}, by Hubio. ${tile.why}` : tile.why}>
@@ -354,8 +363,13 @@
 		<div class="hero">
 			{#if lead}
 				<span class="said">
-					<span class="big">{lead.count}<span class="of">/{states.all}</span></span>
-					<span class="small">{lead.name}</span>
+					{#if lead.amount}
+						<span class="big">{money(lead.amount, states.unit ?? '')}</span>
+						<span class="small">{lead.name}, {lead.count} of {states.all}</span>
+					{:else}
+						<span class="big">{lead.count}<span class="of">/{states.all}</span></span>
+						<span class="small">{lead.name}</span>
+					{/if}
 				</span>
 			{/if}
 		</div>
@@ -371,7 +385,7 @@
 						{#each s.who.slice(0, wide ? 5 : 3) as w (w)}<span class="face" title={w} style:color={colorOf(s)}><i style:background={colorOf(s)}></i><b>{initials(w)}</b></span>{/each}
 					</span>
 					<span class="who ellipsis">{s.who.join(', ')}{s.count > s.who.length ? '…' : ''}</span>
-					<span class="num">{s.count}</span>
+					<span class="num">{s.amount ? money(s.amount, states.unit ?? '') : s.count}</span>
 				</li>
 			{/each}
 		</ul>

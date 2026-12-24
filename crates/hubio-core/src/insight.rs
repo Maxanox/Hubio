@@ -104,6 +104,9 @@ impl Figures {
 pub enum Tone {
     Good,
     Waiting,
+    /// To act on: overdue, blocked.
+    Late,
+    /// No, and nothing left to do: refused, cancelled.
     Bad,
     Plain,
 }
@@ -116,6 +119,9 @@ pub struct State {
     /// How many people that is, when the table says it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub people: Option<f64>,
+    /// What these lines add up to, when the table has amounts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub amount: Option<f64>,
     /// The first ones.
     pub who: Vec<String>,
 }
@@ -126,6 +132,9 @@ pub struct States {
     /// The header of the column.
     pub about: String,
     pub all: usize,
+    /// The currency of the amounts, when they say it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub unit: String,
     pub states: Vec<State>,
 }
 
@@ -140,6 +149,14 @@ pub struct Trend {
     pub points: Vec<(String, f64)>,
 }
 
+/// Prices side by side for one thing to choose: quotes, flats, hotels.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Offers {
+    pub unit: String,
+    /// Each with its price, the lowest first.
+    pub prices: Vec<(String, f64)>,
+}
+
 /// What was understood of a file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Insight {
@@ -151,6 +168,9 @@ pub struct Insight {
     pub states: Option<States>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trend: Option<Trend>,
+    /// For the brief only: the page shows the table.
+    #[serde(skip)]
+    pub offers: Option<Offers>,
     /// What it says is to be done by a day.
     #[serde(skip)]
     pub promises: Vec<Promise>,
@@ -563,10 +583,12 @@ fn tone_of(said: &str) -> Tone {
             Tone::Waiting
         };
     }
-    if is(&["late", "lost", "perdu"])
+    if is(&["late"]) || starts(&["block", "bloqu", "retard", "overdue"]) {
+        Tone::Late
+    } else if is(&["lost", "perdu"])
         || starts(&[
-            "refus", "declin", "annul", "cancel", "block", "bloqu", "retard", "absent", "fail",
-            "rejet", "reject", "unavail", "indispo", "overdue",
+            "refus", "declin", "annul", "cancel", "absent", "fail", "rejet", "reject", "unavail",
+            "indispo",
         ])
     {
         Tone::Bad
@@ -643,6 +665,17 @@ fn states_of(cells: &Cells) -> Option<States> {
     let first_name = heads.iter().position(|h| any(h, &["prenom", "first name"]));
     let name =
         (0..heads.len()).find(|c| *c != at && Some(*c) != first_name && !heads[*c].is_empty());
+    let price = (0..heads.len()).find(|c| {
+        *c != at
+            && Some(*c) != name
+            && !any(&heads[*c], NOT_AN_AMOUNT)
+            && any(&heads[*c], PRICE)
+            && rows
+                .iter()
+                .filter(|r| r.get(*c).is_some_and(|x| x.1.is_some()))
+                .count()
+                >= 2
+    });
     let asked = any(
         &heads[at],
         &["rsvp", "repon", "respon", "answer", "confirm"],
@@ -687,6 +720,7 @@ fn states_of(cells: &Cells) -> Option<States> {
                     tone,
                     count: 0,
                     people: people.map(|_| 0.0),
+                    amount: price.map(|_| 0.0),
                     who: Vec::new(),
                 });
                 states.last_mut()?
@@ -696,21 +730,34 @@ fn states_of(cells: &Cells) -> Option<States> {
         if let (Some(p), Some(n)) = (&mut s.people, count) {
             *p += n;
         }
+        if let (Some(sum), Some(n)) = (
+            &mut s.amount,
+            price.and_then(|c| r.get(c)).and_then(|x| x.1),
+        ) {
+            *sum += n;
+        }
         if s.who.len() < MAX_NAMES {
             s.who.push(who);
         }
     }
     let rank = |t: Tone| match t {
-        Tone::Good => 0,
-        Tone::Waiting => 1,
-        Tone::Plain => 2,
-        Tone::Bad => 3,
+        Tone::Late => 0,
+        Tone::Good => 1,
+        Tone::Waiting => 2,
+        Tone::Plain => 3,
+        Tone::Bad => 4,
     };
     states.sort_by_key(|s| (rank(s.tone), std::cmp::Reverse(s.count)));
     (said_once && all >= 2 && (1..=MAX_STATES).contains(&states.len()) && states.len() < all.max(3))
         .then(|| States {
             about: header[at].0.trim().to_owned(),
             all,
+            unit: price
+                .and_then(|c| {
+                    unit_in(&header[c].0)
+                        .or_else(|| rows.iter().find_map(|r| unit_in(&r.get(c)?.0)))
+                })
+                .unwrap_or_default(),
             states,
         })
 }
@@ -937,6 +984,7 @@ pub fn of_doc(doc: &str) -> Insight {
         .collect::<Vec<_>>()
         .join("\n");
     Insight {
+        offers: None,
         trend: None,
         steps: steps_of(doc),
         figures: tables.iter().find_map(figures_of),
@@ -1029,11 +1077,56 @@ fn trend_of(cells: &Cells) -> Option<Trend> {
         })
 }
 
+/// A column of names and one of prices, nothing added up.
+fn offers_of(cells: &Cells) -> Option<Offers> {
+    let (header, rows) = cells.split_first()?;
+    let heads: Vec<String> = header.iter().map(|(h, _)| fold(h.trim())).collect();
+    let price = heads
+        .iter()
+        .position(|h| any(h, PRICE) && !any(h, NOT_AN_AMOUNT))?;
+    let name = (0..heads.len())
+        .find(|c| *c != price && rows.iter().all(|r| r.get(*c).is_none_or(|x| x.1.is_none())))?;
+    let mut prices: Vec<(String, f64)> = rows
+        .iter()
+        .filter_map(|r| Some((r.get(name)?.0.trim().to_owned(), r.get(price)?.1?)))
+        .filter(|(n, p)| !n.is_empty() && *p > 0.0)
+        .collect();
+    prices.sort_by(|a, b| a.1.total_cmp(&b.1));
+    (2..=8).contains(&prices.len()).then(|| Offers {
+        unit: unit_in(&header[price].0)
+            .or_else(|| rows.iter().find_map(|r| unit_in(&r.get(price)?.0)))
+            .unwrap_or_default(),
+        prices,
+    })
+}
+
+/// The first lines of a table nothing here understands, for Hubio to read.
+fn first_rows(cells: &Cells) -> String {
+    let mut out = String::new();
+    for r in cells
+        .iter()
+        .filter(|r| r.iter().any(|c| !c.0.trim().is_empty()))
+        .take(9)
+    {
+        let line: Vec<&str> = r.iter().take(6).map(|c| c.0.trim()).collect();
+        let line = format!("| {} |\n", line.join(" | "));
+        if out.len() + line.len() > MAX_START {
+            break;
+        }
+        out.push_str(&line);
+    }
+    out
+}
+
 /// What a table says.
 pub fn of_table(cells: &Cells) -> Insight {
     let (figures, states) = (figures_of(cells), states_of(cells));
     Insight {
         steps: None,
+        start: first_rows(cells),
+        offers: (figures.is_none() && states.is_none())
+            .then(|| offers_of(cells))
+            .flatten(),
         trend: (figures.is_none() && states.is_none())
             .then(|| trend_of(cells))
             .flatten(),

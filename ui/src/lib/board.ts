@@ -26,11 +26,13 @@ export interface FiguresData {
 	parts: { label: string; planned?: number; spent?: number }[];
 	lines: number;
 }
-export type Tone = 'good' | 'waiting' | 'bad' | 'plain';
+export type Tone = 'good' | 'waiting' | 'late' | 'bad' | 'plain';
 export interface StatesData {
 	about: string;
 	all: number;
-	states: { name: string; tone: Tone; count: number; people?: number; who: string[] }[];
+	/** The currency of the amounts, when the table has some. */
+	unit?: string;
+	states: { name: string; tone: Tone; count: number; people?: number; amount?: number; who: string[] }[];
 }
 /** A figure a table follows, day after day. */
 export interface TrendData {

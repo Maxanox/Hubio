@@ -579,10 +579,10 @@ fn trend_data(t: &Trend) -> Value {
            "since": first["at"], "change": (change * 100.0).round() / 100.0, "points": points})
 }
 
-fn waiting_in(s: &States) -> usize {
+fn count_of(s: &States, tone: Tone) -> usize {
     s.states
         .iter()
-        .filter(|s| s.tone == Tone::Waiting)
+        .filter(|s| s.tone == tone)
         .map(|s| s.count)
         .sum()
 }
@@ -782,12 +782,18 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             said = true;
         }
         if let Some(st) = &i.states {
-            let waiting = waiting_in(st);
+            let (late, waiting) = (count_of(st, Tone::Late), count_of(st, Tone::Waiting));
             out.push(Tile {
                 id: format!("states:{target}"),
                 block: of(BlockKind::States, BlockSize::Small),
-                score: if waiting > 0 { 0.68 } else { 0.5 },
-                why: if waiting > 0 {
+                score: match (late, waiting) {
+                    (1.., _) => 0.87,
+                    (_, 1..) => 0.68,
+                    _ => 0.5,
+                },
+                why: if late > 0 {
+                    "Some of it is late".into()
+                } else if waiting > 0 {
                     "Some answers are missing".into()
                 } else {
                     changed.clone()
@@ -837,8 +843,16 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
                 format!("Changed {}", ago(now, r.modified_ms))
             },
             // What it says, for Hubio; the page reads the doc itself.
-            data: if doc && !r.insight.start.is_empty() {
-                json!({"starts": r.insight.start, "whole": r.insight.short})
+            data: if !r.insight.start.is_empty() {
+                let mut v = json!({"starts": r.insight.start, "whole": r.insight.short});
+                if let Some(o) = &r.insight.offers {
+                    v["compares"] = o
+                        .prices
+                        .iter()
+                        .map(|(name, p)| json!(format!("{name}: {}", money(*p, &o.unit))))
+                        .collect();
+                }
+                v
             } else {
                 Value::Null
             },
@@ -999,10 +1013,17 @@ fn tokens_of(s: &Snapshot, tiles: &[Tile], names: &Names) -> Tokens {
             }
             _ => {
                 put(format!("{of}.all"), num("all").unwrap_or(0.0));
-                if let Some(name) = waiting_names(&tile.data).first() {
+                let (late, waiting) = (late_names(&tile.data), waiting_names(&tile.data));
+                if let Some(name) = late.first().or(waiting.first()) {
                     words.push((format!("{of}.first"), short(name, 40)));
                 }
-                for tone in ["good", "waiting", "bad"] {
+                let unit = tile.data["unit"].as_str().unwrap_or_default();
+                for tone in ["late", "waiting"] {
+                    if let Some(n) = amount_of(&tile.data, tone) {
+                        texts.push((format!("{of}.{tone}_amount"), money(n, unit), n));
+                    }
+                }
+                for tone in ["good", "waiting", "late", "bad"] {
                     let n: u64 = tile.data["states"]
                         .as_array()
                         .into_iter()
@@ -1192,14 +1213,22 @@ fn glance(s: &Snapshot, tiles: &[Tile]) -> Vec<Value> {
                 }
             }
             BlockKind::States => {
-                let waiting: u64 = t.data["states"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|s| s["tone"] == "waiting")
-                    .filter_map(|s| s["count"].as_u64())
-                    .sum();
-                if waiting > 0 {
+                let count = |tone: &str| -> u64 {
+                    t.data["states"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|s| s["tone"] == tone)
+                        .filter_map(|s| s["count"].as_u64())
+                        .sum()
+                };
+                let (late, waiting) = (count("late"), count("waiting"));
+                if late > 0 {
+                    let unit = t.data["unit"].as_str().unwrap_or_default();
+                    let what = amount_of(&t.data, "late")
+                        .map_or_else(|| late.to_string(), |n| money(n, unit));
+                    say(format!("{what} late"), "bad", &t.id);
+                } else if waiting > 0 {
                     let all = t.data["all"].as_u64().unwrap_or(0);
                     say(format!("{waiting} of {all} still open"), "plain", &t.id);
                 }
@@ -1239,14 +1268,21 @@ fn look(s: &Snapshot, hidden: &[String]) -> (f64, Value) {
         v["by_ms"] = next["by_ms"].clone();
         Some(v)
     });
+    let owed = tiles.iter().find_map(|t| {
+        let late = late_names(&t.data);
+        (t.block.kind == BlockKind::States && !late.is_empty()).then(|| {
+            json!({"text": late.join(", "), "late": true,
+                   "path": t.block.member.as_ref().map(|m| &m.target)})
+        })
+    });
     let first = match first {
         Some(step) if step["late"] == true => Some(step),
-        step => promise.or(step),
+        step => owed.or(promise).or(step),
     };
     let call = tiles
         .iter()
         .filter(|t| t.block.kind == BlockKind::States)
-        .flat_map(|t| waiting_names(&t.data))
+        .flat_map(|t| unanswered(&t.data))
         .take(3)
         .collect::<Vec<_>>();
     let day = main_day(s).map(|d| {
@@ -1291,7 +1327,13 @@ fn signature(s: &Snapshot, tiles: &[Tile]) -> u64 {
                         t.id, d["all"], d["done"], d["late"], d["next"][0]["text"]
                     )
                 }
-                BlockKind::States => format!("{} {} {:?}", t.id, d["all"], waiting_names(d)),
+                BlockKind::States => format!(
+                    "{} {} {:?} {:?}",
+                    t.id,
+                    d["all"],
+                    late_names(d),
+                    waiting_names(d)
+                ),
                 BlockKind::Figures => {
                     format!("{} {} {} {}", t.id, d["planned"], d["spent"], d["cap"])
                 }
@@ -1335,7 +1377,11 @@ fn subjects(tiles: &[Tile], first: bool) -> Vec<u64> {
                 .flatten()
                 .filter_map(|x| x["text"].as_str())
                 .collect(),
-            BlockKind::States => waiting_names(&t.data),
+            BlockKind::States => {
+                let mut open = late_names(&t.data);
+                open.extend(waiting_names(&t.data));
+                open
+            }
             BlockKind::Next => first_promise(&t.data)
                 .and_then(|p| p["title"].as_str())
                 .into_iter()
@@ -1444,7 +1490,9 @@ fn in_a_tile(token: &str) -> bool {
             | "left"
             | "over"
             | "late"
+            | "late_amount"
             | "waiting"
+            | "waiting_amount"
             | "planned"
             | "limit"
             | "share"
@@ -1482,11 +1530,52 @@ fn name_by_token(card: &mut Value, tokens: &Tokens) {
 }
 
 fn waiting_names(states: &Value) -> Vec<&str> {
+    names_that(states, "waiting")
+}
+
+/// Those who were asked and have not answered. What is only under way (an
+/// invoice sent, a task started) is not one.
+fn unanswered(states: &Value) -> Vec<&str> {
+    let says = |v: &Value| {
+        let said = fold(v.as_str().unwrap_or_default());
+        ["rsvp", "repon", "respon", "repl", "answer", "confirm"]
+            .iter()
+            .any(|w| said.contains(w))
+    };
+    let asked = says(&states["about"]);
     states["states"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|x| x["tone"] == "waiting")
+        .filter(|s| s["tone"] == "waiting" && (asked || says(&s["name"])))
+        .flat_map(|s| s["who"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// Who or what is late: an invoice past its day, a task that is blocked.
+fn late_names(states: &Value) -> Vec<&str> {
+    names_that(states, "late")
+}
+
+/// What the lines in this state add up to, when the table has amounts.
+fn amount_of(states: &Value, tone: &str) -> Option<f64> {
+    let sums: Vec<f64> = states["states"]
+        .as_array()?
+        .iter()
+        .filter(|s| s["tone"] == tone)
+        .filter_map(|s| s["amount"].as_f64())
+        .collect();
+    let sum = sums.iter().sum::<f64>();
+    (sum > 0.0).then_some(sum)
+}
+
+fn names_that<'a>(states: &'a Value, tone: &str) -> Vec<&'a str> {
+    states["states"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| x["tone"] == tone)
         .flat_map(|x| x["who"].as_array().into_iter().flatten())
         .filter_map(|x| x.as_str())
         .collect()
@@ -1496,6 +1585,7 @@ fn waiting_names(states: &Value) -> Vec<&str> {
 fn fitting(t: &Tile, size: BlockSize) -> BlockSize {
     let little = match t.block.kind {
         BlockKind::Steps => t.data["next"].as_array().is_none_or(|n| n.len() <= 5),
+        BlockKind::States => t.data["states"].as_array().is_none_or(|n| n.len() <= 3),
         BlockKind::Member => {
             t.data["whole"] == true && t.data["starts"].as_str().is_some_and(|s| s.len() < 400)
         }
@@ -2369,6 +2459,7 @@ impl Core {
             "tiles": listed,
             "start_here": tells.then(|| start_here(&s, &tiles, &|m| from_outside(&m.target))),
             "tokens": values,
+            "themes": themes_for(&hub),
             "threads": {"waiting_for_the_user": count("waiting"), "working": count("working")},
             "your_cards_now": board.now.cards.values().filter(|_| tells).map(|c| json!({"name": c.name, "card": c.card.to_string(), "size": c.size})).collect::<Vec<_>>(),
             "arranged_by_the_user": own.then_some("the tiles are the user's: write only the brief"),
@@ -2623,6 +2714,22 @@ fn card_id(name: &str, i: usize, cards: &BTreeMap<String, Card>) -> String {
     }
 }
 
+/// Themes to take first in this hub, so that hubs don't all look alike: a
+/// model takes the colour of the example it copies.
+fn themes_for(hub: &str) -> [&'static str; 4] {
+    const BRIGHT: [&str; 7] = ["taxi", "lemon", "lime", "coral", "lilac", "ice", "cream"];
+    const DEEP: [&str; 7] = [
+        "ocean", "cobalt", "indigo", "lagoon", "plum", "berry", "ember",
+    ];
+    let h = hash(hub) as usize;
+    [
+        BRIGHT[h % 7],
+        DEEP[h / 7 % 7],
+        BRIGHT[(h + 3) % 7],
+        DEEP[(h / 7 + 3) % 7],
+    ]
+}
+
 /// The facts a brief is about, in words: what is late first.
 fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool) -> Vec<String> {
     let mut out = Vec::new();
@@ -2654,9 +2761,33 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
                 }
             }
             BlockKind::States => {
-                let who = waiting_names(d);
+                let late = late_names(d);
+                if !late.is_empty() {
+                    let sum = amount_of(d, "late").map_or(String::new(), |n| {
+                        format!(
+                            " ({} in all)",
+                            money(n, d["unit"].as_str().unwrap_or_default())
+                        )
+                    });
+                    out.insert(0, format!("Late{sum}: {}", late.join(", ")));
+                }
+                let who = unanswered(d);
                 if !who.is_empty() {
                     out.push(format!("No answer yet from: {}", who.join(", ")));
+                }
+                // In the table's own words: “Sent” is not “no answer”.
+                for state in d["states"].as_array().into_iter().flatten() {
+                    let names: Vec<&str> = state["who"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .filter(|w| !who.contains(w))
+                        .collect();
+                    if state["tone"] == "waiting" && !names.is_empty() {
+                        let name = state["name"].as_str().unwrap_or_default();
+                        out.push(format!("{name}: {}", names.join(", ")));
+                    }
                 }
             }
             BlockKind::Next => {
@@ -2683,6 +2814,20 @@ fn start_here(s: &Snapshot, tiles: &[Tile], outside: &dyn Fn(&HubMember) -> bool
                 }
             }
             BlockKind::Member => {
+                let compared: Vec<&str> = d["compares"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                if !compared.is_empty() {
+                    out.push(format!(
+                        "A choice to make in “{}”, the lowest first: {}. Say which ones fit the \
+                         budget, if a doc gives one",
+                        title_of(t),
+                        compared.join("; ")
+                    ));
+                }
                 for said in promises(d["starts"].as_str().unwrap_or_default()) {
                     let at = out.iter().filter(|o| o.starts_with("Late")).count();
                     out.insert(at, format!("“{}” says: {said}", title_of(t)));

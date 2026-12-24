@@ -615,3 +615,47 @@ fn how_a_widget_looks_goes_back_to_its_maker() {
         "{next}"
     );
 }
+
+#[test]
+fn what_is_late_in_a_table_goes_first_with_its_amount() {
+    let cells = |rows: &[[&str; 4]]| -> insight::Cells {
+        rows.iter()
+            .map(|r| {
+                r.iter()
+                    .map(|c| ((*c).to_owned(), c.parse().ok()))
+                    .collect()
+            })
+            .collect()
+    };
+    let read = insight::of_table(&cells(&[
+        ["Client", "Amount", "Due", "Status"],
+        ["Alma Studio", "1800", "30 Nov", "Late"],
+        ["Café Nour", "950", "15 Jan", "Sent"],
+        ["Tom Berger", "1200", "10 Dec", "Paid"],
+        ["Ferryline", "640", "20 Dec", "Late"],
+    ]));
+    let d = json!(read.states.unwrap());
+    assert_eq!(d["states"][0]["name"], "Late");
+    assert_eq!(late_names(&d), ["Alma Studio", "Ferryline"]);
+    assert_eq!(amount_of(&d, "late"), Some(2440.0));
+    // Sent, not asked: nobody owes an answer.
+    assert_eq!(waiting_names(&d), ["Café Nour"]);
+    assert!(unanswered(&d).is_empty());
+
+    // Quotes are for Hubio to read: no total, no answer to wait for.
+    let quotes = insight::of_table(&cells(&[
+        ["Contractor", "Price", "Start", "City"],
+        ["Bois et Fils", "8400", "March", "Nantes"],
+        ["Atelier Rivet", "7200", "May", "Rezé"],
+    ]));
+    assert!(quotes.states.is_none() && quotes.figures.is_none());
+    assert_eq!(
+        quotes.offers.unwrap().prices[0],
+        ("Atelier Rivet".to_owned(), 7200.0)
+    );
+    assert!(
+        quotes
+            .start
+            .contains("| Atelier Rivet | 7200 | May | Rezé |")
+    );
+}
