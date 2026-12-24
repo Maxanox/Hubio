@@ -143,7 +143,7 @@
 <svelte:window bind:innerWidth={width} />
 
 <div class={['frame', width - (beside.view ? beside.width : 0) < 1000 && 'is-tight']} style:--beside="{beside.view ? beside.width : 0}px">
-	<div class="bar">
+	<div class={['bar', beside.view && 'is-split']}>
 			<TopBar
 				now={session.now}
 				system={session.system}
@@ -226,5 +226,9 @@
 		left: 0;
 		right: 0;
 		z-index: 1;
+	}
+	/* The page's backdrop stops at the app beside: the bar has one of its own. */
+	.bar.is-split {
+		background: var(--hb-bg);
 	}
 </style>

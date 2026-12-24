@@ -149,4 +149,16 @@
 		gap: 0.375rem;
 		padding: 2rem 0.5rem;
 	}
+	/* The month and the routines come after the list. */
+	:global(.is-tight) .agenda {
+		display: block;
+		overflow-y: auto;
+	}
+	:global(.is-tight) .agenda > :global(*) {
+		overflow: visible;
+	}
+	:global(.is-tight) .agenda > :global(.hb-side) {
+		border-left: 0;
+		border-top: 1px solid var(--hb-line);
+	}
 </style>

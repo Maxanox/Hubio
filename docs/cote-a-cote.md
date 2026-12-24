@@ -10,6 +10,8 @@ change de page ; la gauche peut être une app, un hub, Files, l'agenda ou Home.
 - <kbd>Ctrl</kbd>+<kbd>Maj</kbd>+<kbd>D</kbd> (ou <kbd>Super</kbd>+<kbd>D</kbd>,
   ou le bouton du panneau dans la barre) : l'app devant va à droite, et la
   gauche revient à l'endroit d'avant.
+- Pendant une visite : la page visitée reste, à droite, comme un onglet du hub
+  où l'on est (ou de Home).
 - Le même raccourci avec une app de chaque côté : elles échangent leurs
   places. Sans app à gauche : celle de droite reprend tout l'écran.
 - Le bord entre les deux se tire ; un double clic partage par moitiés. La

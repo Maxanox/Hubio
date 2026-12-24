@@ -84,6 +84,8 @@ pub struct Floating {
     /// De combien tout le reste de la fenêtre est assombri derrière elle
     /// (0 : seulement son ombre). Pour la feuille d'une visite.
     pub dim: f32,
+    /// How dark its shadow is, at the edge (0 to 1).
+    pub shade: f32,
 }
 
 /// La fenêtre où l'on dessine : son tampon, sa taille en pixels et sa
@@ -121,6 +123,7 @@ uniform float u_radius;
 uniform float u_grip;
 uniform float u_scale;
 uniform float u_dim;
+uniform float u_shade;
 out vec4 color;
 
 // Distance signée à un rectangle aux coins arrondis.
@@ -140,7 +143,7 @@ void main() {
     float d = rounded_box(p - center, half_size, u_radius);
     // L'ombre : un peu plus bas que la fenêtre, douce.
     float ds = rounded_box(p - center + vec2(0.0, 10.0 * u_scale), half_size, u_radius);
-    float shadow = 0.5 * (1.0 - smoothstep(-8.0 * u_scale, 30.0 * u_scale, ds));
+    float shadow = u_shade * (1.0 - smoothstep(-8.0 * u_scale, 30.0 * u_scale, ds));
     vec3 under = sample_in(u_under, u_under_rect, p) * (1.0 - max(shadow, u_dim));
     vec4 c = u_content_rect;
     bool in_content = p.x >= c.x && p.y >= c.y && p.x < c.x + c.z && p.y < c.y + c.w;
@@ -331,6 +334,7 @@ impl FloatPainter {
             set1("u_grip", f.grip);
             set1("u_scale", scale);
             set1("u_dim", f.dim.clamp(0.0, 1.0));
+            set1("u_shade", f.shade.clamp(0.0, 1.0));
             let l = gl.get_uniform_location(p, "u_window");
             gl.uniform_2_f32(l.as_ref(), window.0 as f32, window.1 as f32);
             for (unit, (name, texture)) in [

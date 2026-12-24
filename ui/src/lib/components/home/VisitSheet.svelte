@@ -25,13 +25,15 @@
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
 	import XIcon from '@lucide/svelte/icons/x';
+	import PanelRightIcon from '@lucide/svelte/icons/panel-right';
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import HouseIcon from '@lucide/svelte/icons/house';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { core } from '#lib';
+	import { beside, visitAsTab } from '#lib/beside.svelte.js';
+	import { shortcutKey } from '#lib/shortcuts.svelte.js';
 	import { hubs, type HubSummary } from '#lib/hubs.js';
 	import { params } from '#lib/navigation.js';
 
@@ -90,26 +92,15 @@
 		tabError = '';
 	});
 
-	/** Lot W5: the visit becomes a page of a hub's Web tab. Its site's
-	 *  sign-in stays: the core keeps the page (and its site) before the
-	 *  visit closes, so closing forgets nothing of it. */
+	/** Lot W5: the visit becomes a page of a hub's Web tab. */
 	async function openAsTab(hub: string) {
 		const v = windows.visit;
 		if (!v?.url || asTab) return;
 		asTab = true;
 		tabError = '';
 		try {
-			// Already a tab of that hub: that one, not a second.
-			const there = (await core.webPages(hub)).open.find((r) => r.hub === hub && r.url === v.url);
-			const rec = await core.webPageSave({
-				id: there?.id,
-				hub: there ? undefined : hub,
-				url: v.url,
-				title: v.title ?? undefined,
-				sites: v.site ? [v.site] : []
-			});
+			const rec = await visitAsTab(v, hub);
 			choice = null;
-			await windows.closeVisit();
 			// No hub: Home's Web tab (lot W6).
 			await goto(
 				hub
@@ -246,6 +237,9 @@
 				>
 					<PanelLeftIcon class="size-3.5" color={ink.accent} />
 					<span>Open as a tab</span>
+				</button>
+				<button class="round" title="Keep this page at the right of the screen{shortcutKey('beside') ? ` (${shortcutKey('beside')})` : ''}" onclick={() => beside.keepVisit()}>
+					<PanelRightIcon class="size-4" color={ink.muted} data-n="visit-beside" />
 				</button>
 			{/if}
 			<span class="status">

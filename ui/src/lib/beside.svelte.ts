@@ -8,9 +8,27 @@ import { resolve } from '$app/paths';
 import { page } from '$app/state';
 import { breadcrumb } from './breadcrumb.svelte.js';
 import { windows } from './floating.svelte.js';
+import { params } from './navigation.js';
 import { session } from './session.svelte.js';
-import { core } from './core.js';
-import { shell, WEB_PAGE_APP, type Rect, type WindowInfo } from './shell.js';
+import { core, type WebPageRecord } from './core.js';
+import { shell, WEB_PAGE_APP, type Rect, type VisitInfo, type WindowInfo } from './shell.js';
+
+/** A visit becomes a page of a hub's Web tab (none: Home's). Its site's
+ *  sign-in stays: the core keeps the page, and its site, before the visit
+ *  closes, so closing forgets nothing of it. */
+export async function visitAsTab(v: VisitInfo, hub: string): Promise<WebPageRecord> {
+	// Already a tab of that hub: that one, not a second.
+	const there = (await core.webPages(hub)).open.find((r) => r.hub === hub && r.url === v.url);
+	const kept = await core.webPageSave({
+		id: there?.id,
+		hub: there ? undefined : hub,
+		url: v.url,
+		title: v.title ?? undefined,
+		sites: v.site ? [v.site] : []
+	});
+	await windows.closeVisit();
+	return kept;
+}
 
 const KEPT = 'hubio.beside';
 /** The least width of each side, in pixels. */
@@ -74,6 +92,7 @@ class Beside {
 	 *  beside takes the whole screen. */
 	async toggle() {
 		if (session.modal || session.settingsModal) return;
+		if (windows.visit) return this.keepVisit();
 		await windows.refresh();
 		const { front, view } = this;
 		if (front) {
@@ -82,6 +101,25 @@ class Beside {
 			else await this.#leave(front);
 		} else if (view) await this.show(view);
 	}
+
+	/** The page being visited stays, beside: a tab of the hub one is in, or
+	 *  of Home. */
+	async keepVisit() {
+		const v = windows.visit;
+		if (!v?.url || this.#keeping) return;
+		this.#keeping = true;
+		try {
+			const hub = page.route.id === '/hub' ? (params().get('id') ?? '') : '';
+			const rec = await visitAsTab(v, hub);
+			const open = windows.list.find((w) => w.web?.page === rec.id);
+			await this.put(open?.id ?? (await shell.pageOpen(rec.url, hub, rec.id)));
+		} catch (e) {
+			session.error = (e as Error).message;
+		} finally {
+			this.#keeping = false;
+		}
+	}
+	#keeping = false;
 
 	async put(id: number) {
 		await shell.beside(id, this.place).catch(() => {});

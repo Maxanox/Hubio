@@ -1318,6 +1318,8 @@ impl State {
         // Les fenêtres par-dessus, de la plus basse à la plus haute : les
         // apps qui flottent, puis la visite, qui assombrit tout le reste.
         let visit = self.visit.get();
+        let light = theme() == Theme::Light;
+        let veil = if light { Visit::DIM_LIGHT } else { Visit::DIM };
         let scale = self.scale.get();
         let layers: Vec<(FloatArea, f32, f32, f32)> = floating
             .iter()
@@ -1329,7 +1331,7 @@ impl State {
                     0.0,
                 )
             })
-            .chain(visit.map(|v| (v, Visit::RADIUS as f32 * scale, 0.0, Visit::DIM as f32)))
+            .chain(visit.map(|v| (v, Visit::RADIUS as f32 * scale, 0.0, veil as f32)))
             // What a page asks (and the bar that finds words in it), drawn by
             // the home page, over all of it.
             .chain(
@@ -1405,6 +1407,7 @@ impl State {
                 radius: *radius,
                 grip: *grip,
                 dim: *dim,
+                shade: if light { 0.16 } else { 0.5 },
             })
             .collect();
         let mut painter = self.painter.borrow_mut();
@@ -1761,7 +1764,7 @@ impl State {
                         None => views.close_focused(),
                     }
                 }
-                ShortcutAction::Beside if self.visit.get().is_none() => {
+                ShortcutAction::Beside => {
                     self.tell_home("__hubioBeside", &serde_json::Value::Null);
                 }
                 ShortcutAction::Float => views.toggle_float(),

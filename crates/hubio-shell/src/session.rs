@@ -289,6 +289,8 @@ impl Visit {
     pub const RADIUS: f64 = 20.0;
     /// De combien le reste de l'écran est assombri derrière elle (0 à 1).
     pub const DIM: f64 = 0.62;
+    /// The same with the light theme.
+    pub const DIM_LIGHT: f64 = 0.3;
     /// La hauteur du bandeau du site : au moins sa ligne, au plus la fiche
     /// du site dépliée.
     pub const BAR_MIN: f64 = 40.0;
