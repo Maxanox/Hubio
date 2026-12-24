@@ -1162,6 +1162,21 @@ impl Core {
                     (Some(hubio_tools::hub::ADD_TOOL), Some(target)) => {
                         what = vec![t("Put "), d(file_name(target), 40), t(" in "), hub, t("?")];
                     }
+                    (Some(hubio_tools::hub::REMOVE_TOOL), Some(target)) => {
+                        what = vec![
+                            t("Take "),
+                            d(file_name(target), 40),
+                            t(" out of "),
+                            hub,
+                            t("?"),
+                        ];
+                    }
+                    (Some(hubio_tools::hub::ATTACH_TOOL), _) => {
+                        what = vec![t("Attach a thread to "), hub, t("?")];
+                    }
+                    (Some(hubio_tools::hub::UPDATE_TOOL), _) => {
+                        what = vec![t("Change "), hub, t("?")];
+                    }
                     _ => {}
                 }
             }
@@ -1607,6 +1622,28 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
             vec![t("Start the routine "), d(s("title"), 40), t("?")]
         }
         Some("agenda_change") => vec![t("Change a routine?")],
+        Some("hub_remove") => vec![t("Take something out of a hub?")],
+        Some("hub_update") => vec![t("Change a hub?")],
+        Some("hub_attach_task") => vec![t("Attach a thread to a hub?")],
+        Some("sheet_create") if some("path") => {
+            vec![t("Create the table "), name("path"), t("?")]
+        }
+        Some("sheet_edit") if some("path") => vec![t("Edit "), name("path"), t("?")],
+        Some("changes_undo") => vec![t("Undo a change?")],
+        Some("memory_save") => vec![t("Remember something?")],
+        Some("memory_update") => vec![t("Correct a memory?")],
+        Some("memory_forget") => vec![t("Forget something?")],
+        Some("widget_save") => vec![t("Save a widget?")],
+        Some("widget_delete") => vec![t("Delete a widget?")],
+        Some("home_arrange") => vec![t("Arrange your Home?")],
+        Some("web_pages_arrange") => vec![t("Arrange your web pages?")],
+        Some("agent_update") => vec![t("Change an agent?")],
+        Some("agent_delete") => vec![t("Delete an agent?")],
+        Some("component_install") => vec![t("Install something new?")],
+        Some("component_delete") => vec![t("Remove what is installed?")],
+        Some("component_enable") => vec![t("Turn something on?")],
+        Some("component_disable") => vec![t("Turn something off?")],
+        Some("thread_forward") => vec![t("Pass a message to a thread?")],
         Some("task_delegate") => vec![t("Start a thread?")],
         // The card (Details) shows the exact message; the caller, which
         // knows the hubs, puts the name of the one it goes to.

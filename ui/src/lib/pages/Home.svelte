@@ -271,14 +271,6 @@
 	/** What it says waits was answered since: what we know now instead. */
 	const answered = $derived(!!home?.brief?.approvals?.some((id) => !session.pending.some((p) => p.request === id)));
 	const brief = $derived(home?.brief && !answered && (home.brief.asked || (setting?.arrange && setting.brief)) ? home.brief : undefined);
-	/** Something waits and it doesn't say so, whether it came after or was
-	 *  left out: “everything is on track” would be wrong. */
-	const briefLate = $derived(
-		!!brief &&
-			owed > 0 &&
-			(session.pending.some((p) => !brief.approvals?.includes(p.request)) ||
-				(!brief.points.some(waitingPoint) && !/wait|approv|answer|need/i.test(`${brief.headline} ${brief.subline ?? ''}`)))
-	);
 	const MOMENTS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night' };
 	const briefName = $derived(brief ? `${MOMENTS[brief.moment] ?? 'Your'} brief` : 'Today');
 	/** Le thread dont parle un point, au dernier état connu. */
@@ -291,6 +283,14 @@
 		return t ? isWaiting(t) : !!p.waiting && p.thread === undefined;
 	};
 	const briefWaiting = $derived(brief?.points.some(waitingPoint) ?? false);
+	/** Something waits and it doesn't say so, whether it came after or was
+	 *  left out: “everything is on track” would be wrong. */
+	const briefLate = $derived(
+		!!brief &&
+			owed > 0 &&
+			(session.pending.some((p) => !brief.approvals?.includes(p.request)) ||
+				(!brief.points.some(waitingPoint) && !/wait|approv|answer|need/i.test(`${brief.headline} ${brief.subline ?? ''}`)))
+	);
 	/** Hubio passe sur le Home en ce moment. */
 	const arrange = $derived(!!home?.last_run && !['done', 'failed', 'cancelled'].includes(home.last_run.state));
 	const time = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

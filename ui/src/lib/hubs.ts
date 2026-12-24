@@ -365,6 +365,34 @@ export function proposal(p: PendingRequest, hubName: (id: string) => string = (i
 			// The whole request is shown: this is what will run without asking.
 			return `${often[s('repeat')] ?? `Once, on ${s('when')}`}${often[s('repeat')] && hour ? ` at ${hour}` : ''}, Hubio will: ${s('prompt') || s('title')}`;
 		}
+		case 'sheet_create':
+			return s('path') ? `Create the table ${name(s('path'))}` : 'Create a table';
+		case 'sheet_edit':
+			return s('path') ? `Edit ${name(s('path'))}` : 'Edit a table';
+		case 'shell_exec':
+			return s('command') ? `Run “${s('command')}”` : 'Run a command';
+		case 'web_read':
+			return s('url') ? `Read ${s('url')}` : 'Read a web page';
+		case 'web_search':
+			return s('query') ? `Search the Web for “${s('query')}”` : 'Search the Web';
+		case 'memory_save':
+			return s('text') ? `Remember “${s('text')}”` : 'Remember something';
+		case 'memory_update':
+			return s('text') ? `Correct a memory: “${s('text')}”` : 'Correct a memory';
+		case 'memory_forget':
+			return 'Forget a memory';
+		case 'changes_undo':
+			return 'Undo a change';
+		case 'widget_save':
+			return s('name') ? `Save the widget ${s('name')}` : 'Save a widget';
+		case 'widget_delete':
+			return 'Delete a widget';
+		case 'home_arrange':
+			return 'Arrange your Home';
+		case 'web_pages_arrange':
+			return 'Arrange your web pages';
+		case 'thread_forward':
+			return 'Pass a message to a thread';
 		case 'agenda_change':
 			return s('prompt') ? `Change a routine to: ${s('prompt')}` : 'Change a routine';
 		default:
