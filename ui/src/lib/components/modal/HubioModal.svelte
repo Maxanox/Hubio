@@ -22,6 +22,7 @@
 	import { parseCommand } from '#lib/commands.js';
 	import { mentions, encoder, type Mentionable } from '#lib/mentions.js';
 	import { autogrow } from '#lib/autogrow.js';
+	import { OverApp } from '#lib/over-app.svelte.js';
 	import { ink } from '#lib/palette.svelte.js';
 	import { n } from '../hub/Block.svelte';
 	import ExchangeView from '../ExchangeView.svelte';
@@ -69,8 +70,10 @@
 	let thread = $state<number | null>(null);
 	let field: HTMLInputElement | HTMLTextAreaElement | undefined = $state();
 	let unknown = $state('');
-	/** L'app qui était devant : cachée le temps du modal, ramenée à la fermeture. */
-	let hiddenApp: number | null = null;
+	/** Shown over the app in front, which stays on screen. */
+	const over = new OverApp({ dims: true });
+	/** That app, sent behind while something is dragged into a hub. */
+	let aside: number | null = null;
 	/** Ce qu'on regardait dans cette app (document, sélection) : joint à la
 	 *  prochaine demande, sauf si l'on retire la pastille. */
 	let appContext = $state<AppContext | null>(null);
@@ -113,7 +116,7 @@
 
 	/** Copies it again, goes back to where the cursor was, and pastes. */
 	async function pasteClip(id: number) {
-		const inApp = hiddenApp !== null;
+		const inApp = over.app !== null;
 		await shell.copyClip(id).catch(() => {});
 		if (inside) {
 			// It was being written here: back to it, nothing closes.
@@ -173,46 +176,25 @@
 		sel = 0;
 		unknown = '';
 		load();
-		// Une app est dessinée par-dessus l'accueil : on la cache le temps du
-		// modal (le shell rend le clavier à l'accueil), on la ramène ensuite.
 		const g = ++generation;
 		const again = () => g === generation && session.modal;
-		try {
-			const w = await shell.windows();
-			// Venu des réglages : l'app qu'ils cachaient est à nous maintenant.
-			const handedOver = session.handedApp;
-			session.handedApp = null;
-			if (handedOver !== null && again()) hiddenApp = handedOver;
-			const front = w.windows.find((x) => x.focused && !x.home);
-			// Ce qu'on y regardait (l'app devant, pas celle que des réglages
-			// cachaient) : lu avant qu'elle ne passe derrière.
-			if (front?.web?.page) {
-				const pageId = front.web.page;
-				// Its name (Hubio's or the user's), for the chip.
-				const name = core
-					.webPages(front.hub ?? '')
-					.then((l) => l.open.find((r) => r.id === pageId)?.name)
-					.catch(() => undefined);
-				contextRead = name.then((n) => readPageContext(front, n)).then((c) => {
-					if (again()) pageContext = c;
-				});
-			} else if (front && !front.guest) {
-				contextRead = readContext(front.app_id).then((c) => {
-					if (again()) appContext = c;
-				});
-			}
-			// Fermé entre-temps : rien à cacher (sinon l'app resterait cachée).
-			if (front && again()) {
-				hiddenApp = front.id;
-				await shell.home();
-			}
-			// Les apps qui flottent (picture-in-picture) et la page en
-			// visite passeraient devant le modal : cachées aussi, ramenées
-			// à la fermeture.
-			if (again() && (w.visit || w.windows.some((x) => x.floating)))
-				await shell.hideFloating(true);
-		} catch {
-			// Hors du shell (aperçu dans un navigateur) : rien à cacher.
+		const w = await over.begin();
+		const front = w?.windows.find((x) => x.focused && !x.home);
+		// Ce qu'on y regardait (l'app devant).
+		if (front?.web?.page) {
+			const pageId = front.web.page;
+			// Its name (Hubio's or the user's), for the chip.
+			const name = core
+				.webPages(front.hub ?? '')
+				.then((l) => l.open.find((r) => r.id === pageId)?.name)
+				.catch(() => undefined);
+			contextRead = name.then((n) => readPageContext(front, n)).then((c) => {
+				if (again()) pageContext = c;
+			});
+		} else if (front && !front.guest) {
+			contextRead = readContext(front.app_id).then((c) => {
+				if (again()) appContext = c;
+			});
 		}
 		if (!again()) return;
 		await tick();
@@ -226,19 +208,25 @@
 		session.modalClosed = Date.now();
 		thread = null;
 		stopDragging();
-		const id = hiddenApp;
-		hiddenApp = null;
+		const app = aside;
+		aside = null;
 		const back = !session.noReturn;
 		session.noReturn = false;
-		// Les réglages prennent la place : l'app reste cachée, ils la ramèneront.
+		// Les réglages prennent la place, par-dessus la même app.
 		if (session.relay) {
 			session.relay = false;
-			session.handedApp = id;
+			over.pass();
 			return;
 		}
-		shell.hideFloating(false).catch(() => {});
-		if (id !== null && back) shell.focus(id).catch(() => {});
+		over.end(back);
+		if (app !== null && back) shell.focus(app).catch(() => {});
 	}
+
+	/** Something is dragged out of here into a hub, whose places are drawn by
+	 *  the home page: the app in front leaves until this closes. */
+	$effect(() => {
+		if (drag.item && session.modal) untrack(() => (aside = over.end(false) ?? aside));
+	});
 
 	/** Une navigation ferme le modal sans ramener l'app qu'il avait cachée. */
 	/** Le membre d'une clé « in:<hub>:… » : une app porte « |<chemin> » après
@@ -251,21 +239,14 @@
 	}
 
 	/** Une app est passée devant le modal ouvert (Alt+Tab, une app lancée) :
-	 *  on la cache à son tour, elle reviendra à la fermeture. Vrai si c'était le cas. */
-	async function hideAgain(): Promise<boolean> {
-		try {
-			const w = await shell.windows();
-			const front = w.windows.find((x) => x.focused && !x.home);
-			if (!front || !session.modal) return false;
-			hiddenApp = front.id;
-			await shell.home();
-			if (w.visit || w.windows.some((x) => x.floating)) await shell.hideFloating(true);
-			await tick();
-			field?.focus();
-			return true;
-		} catch {
-			return false; // Hors du shell.
-		}
+	 *  il revient par-dessus elle. Vrai si c'était le cas. */
+	async function overAgain(): Promise<boolean> {
+		if (over.active) return false;
+		await over.begin();
+		if (!over.active || !session.modal) return false;
+		await tick();
+		field?.focus();
+		return true;
 	}
 
 	/** Passe à une autre vue sans fermer : ce qui est tapé dans la recherche
@@ -287,7 +268,7 @@
 	async function toggle(view: ModalView = 'search') {
 		if (!session.modal) return session.openModal(view);
 		// Le raccourci remet le modal devant au lieu de fermer un modal qu'on ne voit pas.
-		if (await hideAgain()) return change(view);
+		if (await overAgain()) return change(view);
 		if (mode !== view) return change(view);
 		// Dans un hub, Super+J dans la conversation passe de celle du hub à
 		// Hubio Omniscient et retour (décision 47) ; Échap ferme.
@@ -325,7 +306,7 @@
 		// app a le clavier.
 		const w = window as unknown as { __hubioAsk?: (view?: ModalView) => void };
 		w.__hubioAsk = (view) => toggle(view === 'chat' || view === 'web' || view === 'clipboard' ? view : 'search');
-		session.hideAgain = hideAgain;
+		session.overAgain = overAgain;
 		// « Écrire à Hubio » depuis une page (le texte est déjà dans le brouillon).
 		session.focus = () => {
 			if (session.modal) {
@@ -336,9 +317,6 @@
 				session.openModal();
 			}
 		};
-		// Une page rechargée pendant que le modal était ouvert : les apps qui
-		// flottent restaient cachées.
-		shell.hideFloating(false).catch(() => {});
 		return () => {
 			delete w.__hubioAsk;
 			session.focus = () => {};
@@ -823,8 +801,8 @@
 <svelte:window onkeydown={onGlobalKey} bind:innerWidth={screenWidth} />
 
 {#if session.modal}
-	<div class={['scrim hb-scrim-in', drag.item && 'dragging']} role="presentation" onclick={() => session.closeModal()}></div>
-	<div class={['duo hb-rise-in', drag.item && 'dragging', large && 'large', dragged && 'dragged', openTask && !narrow && 'pair', narrow && 'web']} bind:this={duo} role="dialog" aria-label="Hubio"
+	<div class={['scrim hb-scrim-in', over.active && 'clear', drag.item && 'dragging']} role="presentation" onclick={() => session.closeModal()}></div>
+	<div class={['duo hb-rise-in', drag.item && 'dragging', large && 'large', dragged && 'dragged', openTask && !narrow && 'pair', narrow && 'web']} bind:this={duo} {@attach over.place} role="dialog" aria-label="Hubio"
 		style:left={large ? `${margins.l}px` : null}
 		style:right={large ? `${margins.r}px` : null}
 	>
@@ -832,7 +810,7 @@
 			<div class="edge left" role="separator" aria-orientation="vertical" aria-label="Resize from the left" title="Drag to resize · double-click to reset" onpointerdown={(e) => dragEdge('left', e)} ondblclick={defaultSize}><span></span></div>
 			<div class="edge right" role="separator" aria-orientation="vertical" aria-label="Resize from the right" title="Drag to resize · double-click to reset" onpointerdown={(e) => dragEdge('right', e)} ondblclick={defaultSize}><span></span></div>
 		{/if}
-		<section class="modal">
+		<section class="modal" data-over>
 			{#if mode === 'chat'}
 				<header class="header">
 					<HubioMark size="sm" />
@@ -1012,7 +990,7 @@
 			<!-- Chercher sur le Web : une barre seule, sans la carte des threads. -->
 		{:else if openTask}
 			<div class="handle" role="separator" aria-orientation="vertical" aria-label="Resize" onpointerdown={dragHandle}><span></span></div>
-			<section class="card chat" style:width="{width}px">
+			<section data-over class="card chat" style:width="{width}px">
 				<ThreadDetail
 					embedded
 					task={openTask}
@@ -1025,7 +1003,7 @@
 				/>
 			</section>
 		{:else}
-			<section class="card" aria-label="Threads">
+			<section data-over class="card" aria-label="Threads">
 				<header class="card-header">
 					<MessagesSquareIcon class="size-3.5" color={ink.muted} data-n={n()} />
 					<span class="name">Threads</span>
@@ -1055,9 +1033,13 @@
 	.scrim {
 		position: fixed;
 		inset: 0;
-		z-index: 40;
+		z-index: 84;
 		background: var(--hb-scrim);
 		transition: opacity var(--hb-motion-1) var(--hb-ease-out);
+	}
+	/* The shell darkens everything around instead. */
+	.scrim.clear {
+		background: transparent;
 	}
 	/* A result dragged into a hub: Hubio steps aside, the hub shows. */
 	.scrim.dragging {
@@ -1073,7 +1055,7 @@
 	   hauteur. Centré par les marges, pas par un transform (l'entrée en anime un). */
 	.duo {
 		position: fixed;
-		z-index: 41;
+		z-index: 85;
 		left: 0;
 		right: 0;
 		bottom: 9rem;

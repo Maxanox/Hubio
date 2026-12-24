@@ -212,6 +212,15 @@ impl Area {
     }
 }
 
+/// Where the home page is over everything (`Popup`), in the window's pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PopupArea {
+    at: Area,
+    beside: Option<Area>,
+    dim: f32,
+    radius: f32,
+}
+
 /// Une app qui flotte, en pixels de la fenêtre.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct FloatArea {
@@ -335,7 +344,7 @@ struct State {
     asks: Rc<Asks>,
     /// The part of the window where the home page is over everything, and
     /// how much the rest darkens.
-    popup: Cell<Option<(Area, f32, f32)>>,
+    popup: Cell<Option<PopupArea>>,
     /// The bar that finds words in a page, drawn by the home page over it.
     find_bar: Cell<Option<Area>>,
     /// What is left of a turn of the wheel with Ctrl held, that zooms.
@@ -1062,13 +1071,15 @@ impl State {
             }
         }
         let popup = views.popup().map(|p| {
-            let v = p.at;
             let scale = self.scale.get() as f64;
-            (
-                Area::from_css(scale, v.x, v.y, v.width, v.height),
-                p.dim as f32,
-                (p.radius * scale) as f32,
-            )
+            let area =
+                |v: crate::session::Viewport| Area::from_css(scale, v.x, v.y, v.width, v.height);
+            PopupArea {
+                at: area(p.at),
+                beside: p.beside.map(area),
+                dim: p.dim as f32,
+                radius: (p.radius * scale) as f32,
+            }
         });
         let had = self.popup.replace(popup);
         if had != popup {
@@ -1243,7 +1254,11 @@ impl State {
                     .get()
                     .map(|frame| (frame, 0.0, POPUP_RADIUS * scale))
                     .into_iter()
-                    .chain(self.popup.get())
+                    .chain(self.popup.get().into_iter().flat_map(|p| {
+                        [(p.at, p.dim, p.radius)]
+                            .into_iter()
+                            .chain(p.beside.map(|b| (b, 0.0, p.radius)))
+                    }))
                     .map(|(frame, dim, radius)| {
                         let nothing = Area {
                             width: 0,

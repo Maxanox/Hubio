@@ -165,13 +165,13 @@
 		const v = rest.join(':');
 		if (k === 'ask') {
 			const text = q.trim();
-			session.handedApp = breadcrumb.close(false);
+			breadcrumb.pass();
 			session.pendingAskText = text;
 			session.openModal('search');
 			return;
 		}
 		if (k === 'threads') {
-			session.handedApp = breadcrumb.close(false);
+			breadcrumb.pass();
 			session.openThread();
 			return;
 		}
@@ -197,7 +197,7 @@
 			return;
 		}
 		if (k === 'o' && v === 'settings') {
-			session.handedApp = breadcrumb.close(false);
+			breadcrumb.pass();
 			session.openSettings();
 			return;
 		}
@@ -224,11 +224,13 @@
 	}
 
 	function system(what: 'settings' | 'calm') {
-		const hidden = breadcrumb.close(what === 'calm');
 		if (what === 'settings') {
-			session.handedApp = hidden;
+			breadcrumb.pass();
 			session.openSettings();
-		} else pulse.calm(!pulse.isCalm);
+		} else {
+			breadcrumb.close();
+			pulse.calm(!pulse.isCalm);
+		}
 	}
 
 	function keydown(e: KeyboardEvent) {

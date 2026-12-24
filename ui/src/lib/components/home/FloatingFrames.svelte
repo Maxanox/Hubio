@@ -76,8 +76,7 @@
 
 <svelte:window onmousemove={moveBy} onmouseup={drop} />
 
-<!-- Hubio ouvert par-dessus tout (Super+K) : le shell cache les apps qui flottent. -->
-{#each session.modal ? [] : windows.floating as w (w.id)}
+{#each windows.floating as w (w.id)}
 	{@const c = frame(w)}
 	<div
 		class="floating"

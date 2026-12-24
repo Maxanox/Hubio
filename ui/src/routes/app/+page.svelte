@@ -64,10 +64,7 @@
 				await shell.launch(id, item ? { item } : {});
 			} else await shell.focus(already.id);
 			// Hubio s'est ouvert pendant le lancement : l'app passerait devant lui.
-			if (session.modal) {
-				afterModal = true;
-				await shell.home();
-			}
+			if (session.modal) await session.overAgain();
 		} catch (e) {
 			error = (e as Error).message;
 		}

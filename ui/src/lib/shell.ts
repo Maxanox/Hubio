@@ -6,6 +6,14 @@
 
 import { core } from './core.js';
 
+/** A part of the screen (CSS pixels). */
+export interface Rect {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
 export interface WindowInfo {
 	id: number;
 	title: string;
@@ -365,18 +373,20 @@ export const shell = {
 	find: (view: number, words: string, go: '' | 'next' | 'prev' | 'close') =>
 		call('find', undefined, `?view=${view}&go=${go}&words=${encodeURIComponent(words)}`),
 	/** Where the bar that finds words is, over the page; null: nowhere. */
-	findBar: (r: { x: number; y: number; width: number; height: number } | null) =>
+	findBar: (r: Rect | null) =>
 		call('find_bar', undefined, r ? `?x=${r.x}&y=${r.y}&w=${r.width}&h=${r.height}` : ''),
 	/** The site of this page bigger, smaller, or at its own size. */
 	zoom: (view: number, to: 'in' | 'out' | 'reset') => call('zoom', undefined, `?view=${view}&do=${to}`),
+	/** Where the home page is drawn over everything, with every click and key;
+	 *  `beside`: a second card next to it. null: nowhere any more. */
 	popup: (
-		r: { x: number; y: number; width: number; height: number } | null,
-		{ dim = 0, radius = 12, back = false }: { dim?: number; radius?: number; back?: boolean } = {}
+		r: Rect | null,
+		{ beside, dim = 0, radius = 12, back = false }: { beside?: Rect; dim?: number; radius?: number; back?: boolean } = {}
 	) =>
 		call(
 			'popup',
 			undefined,
-			r ? `?x=${r.x}&y=${r.y}&w=${r.width}&h=${r.height}&dim=${dim}&radius=${radius}` : back ? '?back=1' : ''
+			r ? `?x=${r.x}&y=${r.y}&w=${r.width}&h=${r.height}&dim=${dim}&radius=${radius}` + (beside ? `&x2=${beside.x}&y2=${beside.y}&w2=${beside.width}&h2=${beside.height}` : '') : back ? '?back=1' : ''
 		),
 	/** The answer to what a page asked; nothing: closed without choosing. */
 	pageAnswer: (ask: number, value?: unknown) =>
@@ -429,8 +439,6 @@ export const shell = {
 		}
 		return (await call('float', undefined, query)).result;
 	},
-	/** Cache les apps qui flottent (Hubio ouvert par-dessus tout), ou les ramène. */
-	hideFloating: (hidden: boolean) => call('float_hidden', undefined, hidden ? '?on=1' : ''),
 	/** Settings › Shortcuts enregistre une touche : le shell laisse passer
 	 *  ses raccourcis jusqu'à la page (`on`), puis les reprend. */
 	pauseShortcuts: (paused: boolean) => call('shortcuts_paused', undefined, paused ? '?on=1' : ''),

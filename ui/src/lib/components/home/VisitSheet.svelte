@@ -51,8 +51,7 @@
 	/** The hub the user is in (the hub page), if any. */
 	const hubHere = $derived(page.route.id === '/hub' ? params().get('id') : null);
 
-	// Hubio ouvert par-dessus tout (Super+K) : le shell cache la visite.
-	const visit = $derived(session.modal ? null : windows.visit);
+	const visit = $derived(windows.visit);
 	const id = $derived(windows.visit?.id ?? null);
 	// Dérivé à part : il ne change que quand on change de site, pas à chaque
 	// rafraîchissement de la visite (son cadre change quand la fiche s'ouvre).
@@ -140,12 +139,6 @@
 			tabError = (e as Error).message;
 		}
 	}
-	// Une visite apparue pendant que Hubio est ouvert par-dessus tout : le
-	// shell la cache aussi (le modal ne cache que ce qui existait avant lui).
-	$effect(() => {
-		if (session.modal && id !== null) shell.hideFloating(true).catch(() => {});
-	});
-
 	/** L'hôte, le site mis en avant : « shop. » discret, « lisboacard.org » net. */
 	const domain = $derived.by(() => {
 		const host = visit?.host ?? '';
@@ -169,8 +162,7 @@
 		const href = a.href;
 		if (!visitable(href)) return;
 		event.preventDefault();
-		// Le modal de Hubio cacherait la visite : il se ferme, et l'on
-		// retrouve dessous l'endroit d'où l'on venait.
+		// Hubio serait par-dessus la visite : il se ferme.
 		if (session.modal) session.closeModal();
 		windows.visitUrl(href).catch(() => {});
 	}

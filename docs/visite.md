@@ -142,12 +142,10 @@ montrer la destination avant d'ouvrir est à faire avec le lot 5.
 - Une visite qui croise un site dont une app Web se sert sans en avoir le
   droit (connexion par un tiers, ressources) efface ses cookies : l'app
   peut devoir se reconnecter.
-- Les listes déroulantes (`<select>`) ne s'ouvrent pas dans une visite ;
-  Échap n'arrive jamais à la page (il ferme la visite) ; un formulaire
+- Échap n'arrive jamais à la page (il ferme la visite) ; un formulaire
   d'une app Web envoyé vers un autre site y repart en simple lecture.
-- Un lien qui demande une nouvelle fenêtre (`target="_blank"`,
-  `window.open`) ne fait rien.
-- Pas de vidéo ni de musique (voir [apps-web.md](apps-web.md)), pas de
-  téléchargement, pas de recherche dans la page.
+- Un lien qui demande une nouvelle fenêtre s'ouvre dans la même visite.
+- Pas de vidéo ni de musique (voir [apps-web.md](apps-web.md)). Listes,
+  messages, téléchargements, recherche : voir [web.md](web.md).
 - Le lecteur (Reader / Live page), « Keep in hub » et « Make it an app » ne
   sont pas encore là : le bandeau n'a que la navigation.

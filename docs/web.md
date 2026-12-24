@@ -224,12 +224,49 @@ avant que la page la couvre, puis remise) ; les clics y vont à l'accueil.
 Elle se replie 250 ms après que le pointeur l'a quittée (le shell prévient
 l'accueil par `__hubioPointerLeft`, Servo ne donnant pas de `mouseleave`).
 
+## Ce qu'une page demande, ce qu'on lui demande
+
+Servo laisse à son embarqueur tout ce qui n'est pas la page elle-même.
+Hubio le dessine dans l'accueil, jamais dans la page, et dit qui demande.
+
+- **Listes, menus, messages, fichiers, couleurs, mots de passe**
+  (`engine/asks.rs`, `components/asks/PageAsks.svelte`). L'accueil déclare au
+  shell un rectangle (`popup`) : le shell le redessine par-dessus tout et lui
+  donne chaque clic et chaque touche jusqu'à sa fermeture. Le choix d'un
+  fichier montre les dossiers de l'utilisateur ; la page n'en reçoit qu'une
+  copie, le moteur ne lit jamais ces dossiers. Une page qui répète ses
+  messages peut être fait taire.
+- **Nouvelle page** : `target=_blank`, `window.open`, le clic du milieu et
+  Ctrl+clic ouvrent une page du même onglet Web, seulement après un geste.
+- **Téléchargements** (`third_party/servo-net/HUBIO.md`,
+  `crates/hubio-shell/src/downloads.rs`, `file_manager/received.rs`) : ce que
+  Servo afficherait en charabia arrive dans `~/Downloads`, étiqueté comme tout
+  fichier venu de dehors. La barre montre l'avancement, Pulse le dit, un PDF
+  suivi par un lien s'ouvre pour être lu. Une page que personne n'a touchée
+  ne donne pas de fichier.
+- **Chercher** (Ctrl+F, `engine/find.js`, `FindBar.svelte`) : le shell cherche
+  dans la page et pose les marques dans un arbre d'ombre fermé. Servo donne la
+  boîte d'un texte entier pour un bout de ce texte : les mots sont mesurés en
+  les isolant un instant, puis la page est remise comme elle était. Les cadres
+  (`iframe`) et les arbres d'ombre de la page ne sont pas fouillés.
+- **Taille** (Ctrl + et -, Ctrl+0, Ctrl+molette) : par site, gardée dans le
+  dossier des données du Web (`zoom.json`) ; celle choisie pendant une visite
+  est oubliée avec elle.
+- **Icônes** : celle du site, gardée avec ses données et oubliée avec elles
+  (`crates/hubio-shell/src/sites.rs`) ; une initiale teintée d'ici là.
+- **Onglets** : fermer une page montre sa voisine, Ctrl+Shift+T la ramène, le
+  clic du milieu sur sa ligne la ferme.
+
+Toutes ces touches se changent dans Settings › Shortcuts ; elles ne valent que
+devant une page du Web, une app garde les siennes.
+
 ## Limites
 
-- Pas d'icône des sites : une initiale teintée.
 - Ctrl 1–9 ne change d'onglet que si l'accueil a le clavier (comme pour les
   apps) ; dans la page, ces touches vont à la page.
-- `target=_blank` ne fait rien ; pas de téléchargements.
+- Une page ouverte par une autre ne garde pas de lien avec elle
+  (`window.opener`) : une connexion en fenêtre surgissante peut échouer.
+- Un téléchargement coupé reprend de zéro.
 - Une page archivée pendant que son hub n'est pas ouvert garde sa vue
   jusqu'à ce qu'on revienne dans l'onglet Web du hub.
 - Les cookies ne sont écrits qu'à l'arrêt propre du shell : après un

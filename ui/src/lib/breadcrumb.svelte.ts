@@ -6,11 +6,11 @@
 // and receives the choice made in the breadcrumb menu. This module also
 // holds:
 // - the open menu (one at a time: a breadcrumb segment, or the logo);
-// - what keeps the menu over the app in front (over-app.ts);
+// - what keeps the menu over the app in front (over-app.svelte.ts);
 // - when a menu last closed, so the hub page does not think its app was
 //   left because the home page came to the front.
 
-import { OverApp } from "./over-app.js";
+import { OverApp } from "./over-app.svelte.js";
 import type { HubMember } from "./hubs.js";
 
 /** A hub tab, as the breadcrumb shows it. */
@@ -96,13 +96,20 @@ class Breadcrumb {
   }
 
   /** Closes the menu; with `stay`, we are still where we were. Without it,
-   *  the app in front leaves (we go somewhere else) and is returned, to hand
-   *  to a modal through session.handedApp, which brings it back on close. */
-  close(stay = true): number | null {
-    if (this.menu === null) return null;
+   *  the app in front leaves (we go somewhere else). */
+  close(stay = true) {
+    if (this.menu === null) return;
     this.menu = null;
     this.closedAt = Date.now();
-    return this.over.end(stay);
+    this.over.end(stay);
+  }
+
+  /** Closes the menu for a modal that opens at once in its place. */
+  pass() {
+    if (this.menu === null) return;
+    this.menu = null;
+    this.closedAt = Date.now();
+    this.over.pass();
   }
 
   /** Opens the hub's tab menu, "Go to or add a tab" (Ctrl+Shift+A). */

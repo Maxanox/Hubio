@@ -9,7 +9,7 @@
 	// - the wheel over a segment moves to the sibling (one step per 250 ms);
 	// - Ctrl 1–9: the hub's tabs; Alt ↑: one level up.
 	// Switching hub keeps the tab if the other hub has one with the same name.
-	import { covered } from '#lib/over-app.js';
+	import { covered } from '#lib/over-app.svelte.js';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';

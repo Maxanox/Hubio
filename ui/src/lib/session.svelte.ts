@@ -146,7 +146,7 @@ class Session {
 	closeModal = () => {
 		this.modal = false;
 	};
-	/** Ferme le modal sans ramener l'app qu'il avait cachée : on part ailleurs
+	/** Ferme le modal sans revenir à l'app derrière : on part ailleurs
 	 *  (un lien, une pastille, un onglet du hub). */
 	closeWithoutReturn = () => {
 		this.noReturn = true;
@@ -156,9 +156,6 @@ class Session {
 	 *  #/settings?section=…) : la section et la case visées, ou null. Un
 	 *  compteur recrée la page à chaque ouverture (elle lit sa section au montage). */
 	settingsModal: { section: string; cell: string; n: number } | null = $state(null);
-	/** L'app que l'un des deux modals avait cachée, passée à l'autre quand on
-	 *  va de Hubio aux réglages (ou l'inverse) : elle revient à la fermeture. */
-	handedApp: number | null = null;
 	/** Vrai pendant qu'un modal se ferme pour laisser place à l'autre. */
 	relay = false;
 	openSettings = (section = '', cell = '') => {
@@ -171,13 +168,13 @@ class Session {
 	closeSettings = () => {
 		this.settingsModal = null;
 	};
-	/** Une page a mis une app devant pendant que le modal est ouvert : le
-	 *  modal la cache et la ramènera à sa fermeture (posé par le modal). */
-	hideAgain: () => Promise<boolean> = async () => false;
+	/** A page put an app in front while the modal is open: the modal shows
+	 *  over it (set by the modal). True if it was behind. */
+	overAgain: () => Promise<boolean> = async () => false;
 	/** Lu (puis remis à faux) par le modal à sa fermeture. */
 	noReturn = false;
-	/** Quand le modal s'est fermé pour la dernière fois (ms) : il cache l'app
-	 *  devant le temps d'être ouvert, la page ne doit pas croire qu'on l'a quittée. */
+	/** Quand le modal s'est fermé pour la dernière fois (ms) : la page
+	 *  ne doit pas croire qu'on a quitté l'app derrière. */
 	modalClosed = 0;
 	/** Vrai si le modal est ouvert ou vient de se fermer (l'app revient). */
 	modalRecent = () => this.modal || Date.now() - this.modalClosed < 2000 || breadcrumb.recent();

@@ -384,7 +384,6 @@ struct ViewsState {
     viewport: Option<Viewport>,
     /// Les apps qui flottent sont cachées (Hubio est ouvert par-dessus tout,
     /// Super+K) ; elles gardent leur cadre et reviennent ensuite.
-    floating_hidden: bool,
     /// La page Web ouverte par-dessus, s'il y en a une.
     visit: Option<Visit>,
     /// La dernière visite fermée et les hôtes qu'elle a contactés, le temps
@@ -413,10 +412,12 @@ struct ViewsState {
 }
 
 /// Where the home page is drawn over everything (CSS pixels), how much the
-/// rest darkens (0 to 1), and how round its corners are.
+/// rest darkens (0 to 1), and how round its corners are. `beside`: a second
+/// card, next to the first (Hubio and its threads).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Popup {
     pub at: Viewport,
+    pub beside: Option<Viewport>,
     pub dim: f64,
     pub radius: f64,
 }
@@ -675,9 +676,6 @@ impl Views {
     /// leur cadre.
     pub fn floating(&self) -> Vec<(u64, FloatFrame)> {
         self.read(|s| {
-            if s.floating_hidden {
-                return Vec::new();
-            }
             s.open
                 .iter()
                 .filter_map(|v| v.floating.map(|f| (v.id, f)))
@@ -750,7 +748,7 @@ impl Views {
             let clicked = s
                 .app_click
                 .is_some_and(|(id, at)| id == app && at.elapsed() <= GESTURE);
-            if !clicked || s.visit.is_some() || s.floating_hidden || s.focused != Some(app) {
+            if !clicked || s.visit.is_some() || s.popup.is_some() || s.focused != Some(app) {
                 return None;
             }
             s.app_click = None;
@@ -959,12 +957,9 @@ impl Views {
     }
 
     /// La visite à dessiner : son id et son cadre. Rien tant que l'accueil
-    /// n'a pas dit où, ni quand Hubio est ouvert par-dessus tout.
+    /// n'a pas dit où.
     pub fn visit_frame(&self) -> Option<(u64, FloatFrame)> {
         self.read(|s| {
-            if s.floating_hidden {
-                return None;
-            }
             s.visit
                 .as_ref()
                 .filter(|v| !v.crashed)
@@ -1030,11 +1025,6 @@ impl Views {
     /// Ramène l'accueil devant (les apps restent ouvertes, cachées).
     pub fn home(&self) {
         self.change(|s| s.focused = None);
-    }
-
-    /// Cache (ou ramène) les apps qui flottent, sans changer leur cadre.
-    pub fn hide_floating(&self, hidden: bool) {
-        self.change(|s| s.floating_hidden = hidden);
     }
 
     /// Alt+Tab : l'app suivante (dans l'ordre d'ouverture), en revenant à
@@ -1790,11 +1780,6 @@ mod tests {
         assert!(views.set_visit_frame(frame));
         let (shown, f) = views.visit_frame().unwrap();
         assert_eq!((shown, f.bar), (id, Visit::BAR_MAX));
-        // Hubio ouvert par-dessus tout : la visite est cachée, puis revient.
-        views.hide_floating(true);
-        assert_eq!(views.visit_frame(), None);
-        views.hide_floating(false);
-        assert!(views.visit_frame().is_some());
 
         // Tant que la page n'est pas là, le bandeau ne nomme aucun site.
         let json = views.current_visit().unwrap().json(&[], 100);
@@ -1815,7 +1800,10 @@ mod tests {
         });
         views.update_visit(id + 1, |v| v.title = Some("another view".into()));
         let kept = ["lisboacard.org".to_string()];
-        assert_eq!(views.current_visit().unwrap().json(&kept, 100)["kept"], true);
+        assert_eq!(
+            views.current_visit().unwrap().json(&kept, 100)["kept"],
+            true
+        );
         let json = views.current_visit().unwrap().json(&[], 100);
         assert_eq!(json["kept"], false);
         assert_eq!(json["host"], "shop.lisboacard.org");
@@ -1933,7 +1921,10 @@ mod tests {
         views.take_commands();
         views.visit_crashed(second);
         assert_eq!(views.visit_frame(), None);
-        assert_eq!(views.current_visit().unwrap().json(&[], 100)["crashed"], true);
+        assert_eq!(
+            views.current_visit().unwrap().json(&[], 100)["crashed"],
+            true
+        );
         assert!(!views.visit_nav(VisitNav::Back));
         assert!(views.visit_nav(VisitNav::Reload));
         assert_eq!(

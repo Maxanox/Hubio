@@ -18,7 +18,7 @@
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import SiteMark from '#lib/components/hub/SiteMark.svelte';
-	import { covered, OverApp } from '#lib/over-app.js';
+	import { covered, OverApp } from '#lib/over-app.svelte.js';
 	import { core, type PulseAction, type PulseEntry, type PulsePart } from '#lib';
 	import { pulse, type Center } from '#lib/pulse.svelte.js';
 	import { session } from '#lib/session.svelte.js';

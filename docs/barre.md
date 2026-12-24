@@ -114,10 +114,15 @@ Règles « OS vivant » (`docs/mouvement.md`) :
   nouveau monte ; la largeur du segment suit ;
 - un segment qui apparaît glisse en place ; rien ne s'ouvre au survol.
 
-Un menu est dessiné par l'accueil : une app ouverte dans la zone du hub est
-cachée le temps du menu, et revient s'il se ferme sans qu'on parte ailleurs
-(`breadcrumb.open` / `breadcrumb.close`). La page du hub ne croit pas pour autant qu'on a
-quitté son app (`session.modalRecent` tient compte des menus).
+La page du hub ne croit pas qu'on a quitté son app pour un menu
+(`session.modalRecent` en tient compte).
+
+## Par-dessus l'app
+
+Un menu de la barre, Pulse déplié, Hubio et Settings sont dessinés par l'accueil, qu'une app
+ouverte couvre. L'accueil dit au shell où ils sont (`shell.popup`, suivi image
+par image pendant qu'ils grandissent, `ui/src/lib/over-app.svelte.ts`) : ils passent
+devant l'app, qui reste à l'écran. À la fermeture, l'app retrouve le clavier.
 
 ## Suite
 

@@ -1,27 +1,27 @@
 <script lang="ts">
 	// Les réglages par-dessus tout (Super+S, la roue crantée de la barre, un
 	// lien #/settings?section=…) : le même partout, monté une fois par le
-	// layout, comme Hubio (Super+K) mais plus grand. Une app WebView ne peut pas
-	// passer sous le modal : elle est cachée le temps qu'il est ouvert, puis
-	// ramenée. Passer de Hubio aux réglages (ou l'inverse) se fait sans la
-	// ramener entre les deux (session.relais, session.handedApp).
+	// layout, comme Hubio (Super+K) mais plus grand. L'app devant reste à
+	// l'écran, assombrie (over-app.svelte.ts). Passer de Hubio aux réglages
+	// (ou l'inverse) reste par-dessus elle (session.relay).
 	import { actionOf, saving } from '#lib/shortcuts.svelte.js';
 	import { onMount, tick, untrack } from 'svelte';
-	import { core, shell } from '#lib';
+	import { core } from '#lib';
+	import { OverApp } from '#lib/over-app.svelte.js';
 	import { session } from '#lib/session.svelte.js';
 	import { ink } from '#lib/palette.svelte.js';
 	import Settings from '../settings/Settings.svelte';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import XIcon from '@lucide/svelte/icons/x';
 
-	/** L'app qui était devant : cachée le temps du modal, ramenée à la fermeture. */
-	let hiddenApp: number | null = null;
+	/** Shown over the app in front. */
+	const over = new OverApp({ dims: true });
 	let box: HTMLElement | undefined = $state();
 	/** Ouvert à l'image d'avant : on n'agit que sur un vrai changement. */
 	let wasOpen = false;
 	/** Une ouverture ou une fermeture plus récente rend caduque celle en cours. */
 	let generation = 0;
-	/** Le modal se ferme sans ramener l'app : on part vers une autre page. */
+	/** Le modal se ferme sans revenir à l'app : on part vers une autre page. */
 	let noReturn = false;
 
 	$effect(() => {
@@ -35,65 +35,40 @@
 	async function open() {
 		core.noteUse('tool', 'settings').catch(() => {});
 		const g = ++generation;
-		const again = () => g === generation && session.settingsModal !== null;
-		try {
-			const w = await shell.windows();
-			// Venu de Hubio (Super+K) : l'app qu'il cachait est à nous maintenant.
-			const handedOver = session.handedApp;
-			session.handedApp = null;
-			if (handedOver !== null && again()) hiddenApp = handedOver;
-			const front = w.windows.find((x) => x.focused && !x.home);
-			if (front && again()) {
-				hiddenApp = front.id;
-				await shell.home();
-			}
-			// Les apps qui flottent et la page en visite passeraient devant.
-			if (again() && (w.visit || w.windows.some((x) => x.floating))) await shell.hideFloating(true);
-		} catch {
-			// Hors du shell (aperçu dans un navigateur) : rien à cacher.
-		}
-		if (!again()) return;
+		await over.begin();
+		if (g !== generation || session.settingsModal === null) return;
 		await tick();
 		box?.focus();
 	}
 
 	function closed() {
 		++generation;
-		const id = hiddenApp;
-		hiddenApp = null;
 		const back = !noReturn;
 		noReturn = false;
-		// Hubio prend la place : l'app reste cachée, il la ramènera.
+		// Hubio prend la place, par-dessus la même app.
 		if (session.relay) {
 			session.relay = false;
-			session.handedApp = id;
+			over.pass();
 			return;
 		}
-		shell.hideFloating(false).catch(() => {});
-		if (id !== null && back) shell.focus(id).catch(() => {});
+		over.end(back);
 	}
 
-	/** Une app est passée devant le modal ouvert : on la recache. Vrai si c'était le cas. */
-	async function hideAgain(): Promise<boolean> {
-		try {
-			const w = await shell.windows();
-			const front = w.windows.find((x) => x.focused && !x.home);
-			if (!front || session.settingsModal === null) return false;
-			hiddenApp = front.id;
-			await shell.home();
-			if (w.visit || w.windows.some((x) => x.floating)) await shell.hideFloating(true);
-			await tick();
-			box?.focus();
-			return true;
-		} catch {
-			return false;
-		}
+	/** Une app est passée devant le modal ouvert : il revient par-dessus.
+	 *  Vrai si c'était le cas. */
+	async function overAgain(): Promise<boolean> {
+		if (over.active) return false;
+		await over.begin();
+		if (!over.active || session.settingsModal === null) return false;
+		await tick();
+		box?.focus();
+		return true;
 	}
 
 	async function toggle() {
 		if (session.settingsModal === null) return session.openSettings();
 		// Super+S remet le modal devant au lieu de fermer un modal qu'on ne voit pas.
-		if (await hideAgain()) return;
+		if (await overAgain()) return;
 		session.closeSettings();
 	}
 
@@ -129,8 +104,8 @@
 <svelte:window onkeydown={onGlobalKey} />
 
 {#if session.settingsModal}
-	<div class="scrim hb-scrim-in" role="presentation" onclick={() => session.closeSettings()}></div>
-	<div class="settings hb-rise-in" role="dialog" aria-label="Settings" tabindex="-1" bind:this={box}>
+	<div class={['scrim hb-scrim-in', over.active && 'clear']} role="presentation" onclick={() => session.closeSettings()}></div>
+	<div class="settings hb-rise-in" role="dialog" aria-label="Settings" tabindex="-1" bind:this={box} {@attach over.place}>
 		<header class="header">
 			<SettingsIcon class="size-4" color={ink.muted} />
 			<span class="name">Settings</span>
@@ -151,14 +126,18 @@
 	.scrim {
 		position: fixed;
 		inset: 0;
-		z-index: 40;
+		z-index: 84;
 		background: var(--hb-scrim);
+	}
+	/* The shell darkens everything around instead. */
+	.scrim.clear {
+		background: transparent;
 	}
 	/* Plus grand que Hubio : presque tout l'écran, centré par les marges (pas
 	   par un transform : l'entrée en anime un). */
 	.settings {
 		position: fixed;
-		z-index: 41;
+		z-index: 85;
 		top: 2.5rem;
 		bottom: 2.5rem;
 		left: 0;

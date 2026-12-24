@@ -984,16 +984,10 @@ impl Bridge {
                 shell_to_front();
                 ok()
             }
-            // `float_hidden?on=1` cache les apps qui flottent (le modal de
-            // Hubio est ouvert), `float_hidden` les ramène.
             // `shortcuts_paused?on=1` : Settings › Shortcuts enregistre une
             // touche, les raccourcis la laissent arriver à la page.
             "shortcuts_paused" => {
                 views.pause_shortcuts(query_param(query, "on").is_some());
-                ok()
-            }
-            "float_hidden" => {
-                views.hide_floating(query_param(query, "on").is_some());
                 ok()
             }
             "focus" | "close" => {
@@ -1285,7 +1279,8 @@ impl Bridge {
                 ok()
             }
             // `popup?x=&y=&w=&h=&dim=`: the home page draws itself there over
-            // everything (what a page asks the person, a menu of the bar);
+            // everything (what a page asks the person, a menu of the bar,
+            // Hubio); `x2, y2, w2, h2`: a second card beside the first;
             // `popup` alone: no more (`back=1`: the page behind gets the
             // keyboard again).
             "popup" => {
@@ -1294,24 +1289,21 @@ impl Bridge {
                         .and_then(|v| v.parse::<f64>().ok())
                         .filter(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
                 };
-                let popup = match (number("x"), number("y"), number("w"), number("h")) {
-                    (Some(x), Some(y), Some(width), Some(height))
-                        if width >= 1.0 && height >= 1.0 =>
-                    {
-                        let dim = number("dim").unwrap_or(0.0).min(1.0);
-                        Some(Popup {
-                            at: Viewport {
-                                x,
-                                y,
-                                width,
-                                height,
-                            },
-                            dim,
-                            radius: number("radius").unwrap_or(12.0).min(64.0),
-                        })
-                    }
-                    _ => None,
+                let area = |x: &str, y: &str, w: &str, h: &str| {
+                    Some(Viewport {
+                        x: number(x)?,
+                        y: number(y)?,
+                        width: number(w)?,
+                        height: number(h)?,
+                    })
+                    .filter(|v| v.width >= 1.0 && v.height >= 1.0)
                 };
+                let popup = area("x", "y", "w", "h").map(|at| Popup {
+                    at,
+                    beside: area("x2", "y2", "w2", "h2"),
+                    dim: number("dim").unwrap_or(0.0).min(1.0),
+                    radius: number("radius").unwrap_or(12.0).min(64.0),
+                });
                 views.set_popup(popup);
                 if popup.is_none() && query_param(query, "back").is_some() {
                     views.command(crate::session::ViewCommand::KeyboardBack);
@@ -2718,11 +2710,6 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
         assert_eq!(views.focused(), None);
         let r = b.handle("hubio://shell/float?id=2&x=40&y=60&w=400&h=300&bar=30");
         assert_eq!(json(&r)["result"]["x"], 40.0);
-        assert_eq!(views.floating()[0].1.bar, 30.0);
-        // Le modal de Hubio cache les apps qui flottent, puis les ramène.
-        assert_eq!(b.handle("hubio://shell/float_hidden?on=1").status, 200);
-        assert!(views.floating().is_empty());
-        assert_eq!(b.handle("hubio://shell/float_hidden").status, 200);
         assert_eq!(views.floating()[0].1.bar, 30.0);
         let w = json(&b.handle("hubio://shell/windows"));
         assert_eq!(w["windows"][2]["floating"]["height"], 300.0);

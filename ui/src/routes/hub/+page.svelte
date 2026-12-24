@@ -526,7 +526,7 @@
 				(e) => (error = `${agentLabel(c.app)} : ${(e as Error).message}`)
 			);
 			// Hubio s'est ouvert pendant le lancement : l'app ne passe pas devant lui.
-			if (session.modal) await session.hideAgain();
+			if (session.modal) await session.overAgain();
 		} else if (next.kind === 'web') {
 			// The Web tab brings its page back itself (HubWeb), or shows the
 			// home page with its New tab field.
