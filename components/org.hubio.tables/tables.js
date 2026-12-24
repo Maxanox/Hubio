@@ -1121,16 +1121,20 @@ function widthsFor(cells) {
   return widest;
 }
 
-/** The columns nobody sized whose numbers need more room: they get it on
- *  screen, the file is left as it is. */
+/** The columns nobody sized whose numbers, or whose words cut by the next
+ *  cell, need more room: they get it on screen, the file is left as it is. */
 function roomFor(cells, widths) {
   const wide = {};
+  const filled = new Set(cells.filter((x) => x.v || x.in).map((x) => x.a));
   for (const cell of cells) {
-    if (cell.t !== "n" || cell.v.length < 8) continue;
-    const c = letter(readCell(cell.a).c);
+    if (!cell.v) continue;
+    const { r, c: column } = readCell(cell.a);
+    const c = letter(column);
     if (widths?.[c]) continue;
+    const number = cell.t === "n";
+    if (number ? cell.v.length < 8 : r > 500 || styleOf(cell).wrap || !filled.has(letter(column + 1) + r)) continue;
     const width = Math.ceil(textWidth(cell) + 18);
-    if (width > (wide[c] ?? WIDTH) && width <= 400) wide[c] = width;
+    if (number ? width <= 400 : width > WIDTH) wide[c] = Math.max(wide[c] ?? WIDTH, number ? width : Math.min(width, 260));
   }
   return wide;
 }
