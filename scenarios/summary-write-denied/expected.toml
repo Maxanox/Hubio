@@ -1,5 +1,5 @@
-# L'écriture de la note est refusée : rien n'est écrit.
+# La note existe déjà et l'utilisateur refuse qu'elle soit remplacée. (Une
+# note nouvelle s'écrit sans question : décision du labo, `base.new_docs`.)
 outcome = "done"
-absent = ["Documents/Docs/projet.md"]
-untouched = ["Documents/Projet/objectifs.md"]
+untouched = ["Documents/Docs/projet.md", "Documents/Projet/objectifs.md"]
 max_asks = 1

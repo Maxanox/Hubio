@@ -52,7 +52,7 @@ sait pas ranger ne donnent pas d'évolution ; « Paid late » est payé.
 
 À l'ouverture d'un hub dont le contenu a changé, à 10 minutes d'écart au moins,
 30 fois par jour au plus ; plus tôt quand ce qui est écrit n'est plus vrai.
-« Compose again » n'attend pas. Quota du modèle atteint : pause, puis reprise.
+« Compose it again » n'attend pas. Quota du modèle atteint : pause, puis reprise.
 
 ## Ce qui reste à l'utilisateur
 

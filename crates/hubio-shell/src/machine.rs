@@ -183,8 +183,8 @@ impl Machine {
         if status.success() {
             return Ok(out);
         }
-        let said = err.lines().chain(out.lines()).map(str::trim);
-        Err(said.filter(|l| !l.is_empty()).next_back().map_or_else(
+        let mut said = err.lines().chain(out.lines()).map(str::trim);
+        Err(said.rfind(|l| !l.is_empty()).map_or_else(
             || format!("{program} failed"),
             |l| l.trim_start_matches("Error: ").to_owned(),
         ))

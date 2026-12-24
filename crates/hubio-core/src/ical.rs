@@ -231,7 +231,7 @@ fn moment(text: &str, zone: Option<Tz>) -> Option<Moment> {
     // A period (`start/end`), as RDATE may give: its start.
     let text = text.split('/').next()?.trim();
     if let Ok(day) = NaiveDate::parse_from_str(text, "%Y%m%d") {
-        return Some(Moment::Day(day)).filter(|_| reasonable(day));
+        return reasonable(day).then_some(Moment::Day(day));
     }
     let (clock, utc) = match text.strip_suffix(['Z', 'z']) {
         Some(clock) => (clock, true),
@@ -952,9 +952,9 @@ impl Series {
                     .max(0),
             )
             .date();
-        let mut n = rule.skipped(first.date(), seen);
+        let skipped = rule.skipped(first.date(), seen);
         let mut left = rule.count.unwrap_or(u32::MAX);
-        for _ in 0..MAX_PERIODS {
+        for n in (skipped..).take(MAX_PERIODS as usize) {
             if *work == 0 {
                 return;
             }
@@ -962,7 +962,6 @@ impl Series {
             let Some(days) = rule.period(first.date(), n) else {
                 return;
             };
-            n += 1;
             for day in days.into_iter().filter(|d| *d >= first.date()) {
                 let m = self.start.at(day.and_time(first.time()));
                 if left == 0 || over(m) || m.ms() >= to {

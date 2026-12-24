@@ -367,7 +367,7 @@ fn spent_for(
         }) => (usage.total(), usage.cost_micro),
         // Parti chez le fournisseur sans compte rendu : l'entrée estimée.
         Err(_) => (
-            request.estimated_input() + pictures as u64 * u64::from(PICTURE_TOKENS),
+            request.estimated_input() + pictures as u64 * PICTURE_TOKENS,
             0,
         ),
     };
