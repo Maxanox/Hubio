@@ -855,6 +855,10 @@ impl Core {
             "hub": i.hub,
             "prompt": i.prompt,
             "paused": i.paused.then_some(true),
+            "timer": i.timer.then(|| match i.counts_down(now_ms()) {
+                Some(end) => format!("rings in {} s", (end - now_ms().min(end)) / 1000),
+                None => "has rung".into(),
+            }),
             "done": i.done_ms.map(|d| write_when(d, false)),
         })
     }
@@ -914,7 +918,7 @@ impl Core {
             if let Some(count) = self.calendar_count(now, until) {
                 output["calendars"] = if a.calendar_days.is_none() {
                     json!({"events_in_the_next_7_days": count,
-                           "note": "From the calendars the user keeps elsewhere, not in `items`. To read them, call again with calendar_days."})
+                           "note": "NOT in `items`: these are in the calendars the user keeps elsewhere. If the question is about the user's day, week, time or meetings, call again with calendar_days before you answer."})
                 } else {
                     // Written by whoever sent the invitation: Hubio reads
                     // them where the user lets it read what is untrusted.
@@ -957,7 +961,10 @@ impl Core {
         let when = |text: &str| read_when(text).map_err(ToolError::Invalid);
         let (id, undo) = if name == tools::ADD_TOOL {
             let a = AddArgs::parse(args)?;
-            let at = a.when.as_deref().map(when).transpose()?;
+            let timer = a
+                .timer_minutes
+                .map(|m| (now + (m * MINUTE as f64) as u64, false));
+            let at = a.when.as_deref().map(when).transpose()?.or(timer);
             let end = a.end.as_deref().map(when).transpose()?;
             if at.is_some_and(|(at, day)| !day && at + MINUTE < now) && a.repeat.is_none() {
                 return Err(ToolError::Invalid(format!(
@@ -976,7 +983,7 @@ impl Core {
                 repeat: a.repeat,
                 prompt: a.prompt,
                 cloud: false,
-                timer: false,
+                timer: timer.is_some(),
             };
             let (item, _) = self.agenda_write(&writer, None, draft).map_err(invalid)?;
             let undo = UndoEntry::AgendaRemove {
@@ -1160,7 +1167,7 @@ impl Core {
             .agenda
             .items
             .iter()
-            .filter(|i| i.done_ms.is_none() && i.kind != Kind::Routine)
+            .filter(|i| i.done_ms.is_none() && i.kind != Kind::Routine && !i.timer)
             .filter(|i| i.at_ms.is_some_and(|at| at < until))
             .collect();
         items.sort_by_key(|i| i.at_ms);

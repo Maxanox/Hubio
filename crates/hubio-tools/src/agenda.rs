@@ -90,6 +90,9 @@ pub struct AddArgs {
     /// For a routine only: the request you will receive each time, complete by itself, as the user would ask it (e.g. "Look at what changed in my hubs since yesterday and tell me in five lines").
     #[serde(default)]
     pub prompt: Option<String>,
+    /// A timer: in how many minutes it rings (0.5 for 30 seconds). With kind "todo" and no `when`. The bar counts down to it.
+    #[serde(default)]
+    pub timer_minutes: Option<f64>,
 }
 
 /// What to do with an item, besides changing its fields.
@@ -160,6 +163,14 @@ impl AddArgs {
             // A repeat counts from a date.
         } else if a.repeat.is_some() {
             return invalid("give `when`: the first time it repeats from");
+        }
+        if let Some(minutes) = a.timer_minutes {
+            if a.kind != Kind::Todo || a.when.is_some() || a.repeat.is_some() {
+                return invalid("a timer is a todo without `when` nor `repeat`");
+            }
+            if !(minutes > 0.0 && minutes < 24.0 * 60.0) {
+                return invalid("a timer lasts less than a day");
+            }
         }
         match (a.kind, &a.prompt) {
             (Kind::Routine, Some(p)) if !p.trim().is_empty() => {}

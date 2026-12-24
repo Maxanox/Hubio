@@ -175,6 +175,20 @@ fn a_timer_counts_down_then_rings_and_leaves_nothing() {
 }
 
 #[test]
+fn hubio_starts_a_timer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut core = open(dir.path());
+    let task = ask(&mut core);
+    let now = now_ms();
+    let args = json!({"kind": "todo", "title": "Tea", "timer_minutes": 0.5});
+    tool(&mut core, task, "a", "agenda_add", args);
+    let end = core.agenda.items[0].counts_down(now).unwrap();
+    assert!((25_000..35_000).contains(&(end - now)), "{}", end - now);
+    let both = json!({"kind": "todo", "title": "Tea", "timer_minutes": 5, "when": "2030-01-01"});
+    assert!(hubio_tools::agenda::AddArgs::parse(&both).is_err());
+}
+
+#[test]
 fn a_series_done_goes_to_its_next_time_and_back() {
     let dir = tempfile::tempdir().unwrap();
     let mut core = open(dir.path());
