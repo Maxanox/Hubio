@@ -67,8 +67,9 @@ lire, modèle local, outils WASM, undo, `exec` hors `fs`.
   une tâche seulement non fiable, un refus. `local_first` : le local s'il
   existe, sinon le nuage.
 - Dans la conversation d'un hub, un oui vaut encore, pendant une heure après
-  le dernier échange, pour les mêmes fichiers (`cloud_still_agreed`) : la
-  suite ne redemande que si elle lit autre chose de privé (un autre fichier,
+  le dernier échange, pour les mêmes fichiers (`cloud_still_agreed`), comme
+  pour le thread que Hubio lance alors et ce qu'il rapporte : la suite ne
+  redemande que si elle lit autre chose de privé (un autre fichier,
   une recherche, une liste), du non fiable, ou après un non. Pas en Strict.
 - Un appel de modèle ne sait pas « demander » : les cases du modèle n'ont pas
   de valeur `ask`.

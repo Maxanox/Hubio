@@ -435,29 +435,35 @@ impl Core {
         Some(files)
     }
 
-    /// What `hub_history` noted as agreed, if it did.
+    /// What was noted as agreed when the task was born (a thread, a wake) or
+    /// by `hub_history`, if it was.
     fn agreed_before(&self, task: TaskId) -> Option<BTreeSet<String>> {
         self.events
             .get(&task)?
             .iter()
-            .filter(|e| e.kind == "labels_added")
+            .filter(|e| ["task_created", "labels_added"].contains(&e.kind.as_str()))
             .find_map(|e| serde_json::from_value(e.body["cloud_agreed"].clone()).ok()?)
     }
 
     /// Going on with a conversation: what is private in this request comes
     /// only from replies and files the user already let the cloud read there,
-    /// so there is nothing new to ask. Another file, a search, a list,
-    /// something untrusted or a Hubio that wakes by itself: the card is back.
+    /// so there is nothing new to ask. The same goes for a thread started
+    /// from there, and for what it brings back. Another file, a search, a
+    /// list, or something untrusted: the card is back.
     fn cloud_still_agreed(&self, task: TaskId) -> Option<BTreeSet<String>> {
         let t = self.tasks.get(&task)?;
         if t.cloud_consent.is_some()
             || t.labels.untrusted
-            || t.parent.is_some()
-            || t.wake.is_some()
             || t.message.is_some()
             || t.purpose.is_some()
             || self.policy.safety.profile == crate::safety::Profile::Strict
-            || self.birth_labels(task).private
+        {
+            return None;
+        }
+        let born = self.events.get(&task)?.first()?;
+        let born_agreed = born.body["cloud_agreed"].is_array();
+        if !born_agreed
+            && (t.parent.is_some() || t.wake.is_some() || self.birth_labels(task).private)
         {
             return None;
         }

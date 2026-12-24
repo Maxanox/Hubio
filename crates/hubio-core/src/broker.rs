@@ -2028,8 +2028,9 @@ impl Core {
                 // Un thread a les limites d'une réponse, comme Hubio.
                 let limits = self.reply_budget();
                 // La consigne a pu recopier ce que cette tâche a lu : le
-                // thread naît avec ses étiquettes. L'accord pour le nuage,
-                // lui, ne suit pas : il ne vaut que pour cette tâche.
+                // thread naît avec ses étiquettes. L'accord pour le nuage
+                // ne suit que pour les fichiers qu'il nommait.
+                let agreed = self.cloud_agreed(ticket.task);
                 let (labels, untrusted_from) = self
                     .tasks
                     .get(&ticket.task)
@@ -2042,7 +2043,7 @@ impl Core {
                 self.emit(
                     id,
                     "task_created",
-                    json!({"description": blob_ref(&hash), "title": d.title, "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "hub": hub, "forwarded_from": forwarded_from, "labels": labels, "untrusted_from": untrusted_from}),
+                    json!({"description": blob_ref(&hash), "title": d.title, "budget": limits.actions, "limits": limits, "agent": agent, "parent": ticket.task, "hub": hub, "forwarded_from": forwarded_from, "labels": labels, "untrusted_from": untrusted_from, "cloud_agreed": agreed}),
                 )
                 .map_err(|e| ToolError::Failed(e.to_string()))?;
                 if let Some(from) = forwarded_from {
@@ -3685,8 +3686,22 @@ mod tests {
         let r = call(&mut core, &hubio, here, "5", DELEGATE_TOOL, args.clone());
         assert_ne!(r["status"], "done", "{r}");
         core.tasks.get_mut(&here).unwrap().labels.untrusted = false;
+        // What the user let the cloud read goes on with the thread, and only
+        // that: not a list or a search of its own.
+        core.emit(here, "labels_added", json!({"add": {"private": true}}))
+            .unwrap();
+        core.emit(here, "cloud_consent", json!({"untrusted": false}))
+            .unwrap();
         let r = call(&mut core, &hubio, here, "6", DELEGATE_TOOL, args.clone());
         assert_eq!(r["status"], "done", "{r}");
+        let out: Value = serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();
+        let thread = out["thread"].as_u64().unwrap();
+        assert!(core.task(thread).unwrap().labels.private);
+        assert_eq!(core.task(thread).unwrap().cloud_consent, None);
+        assert!(core.cloud_agreed(thread).is_some());
+        core.emit(thread, "labels_added", json!({"add": {"private": true}}))
+            .unwrap();
+        assert!(core.cloud_agreed(thread).is_none());
         let r = call(&mut core, &hubio, parent, "4", DELEGATE_TOOL, args);
         assert_eq!(r["status"], "done", "{r}");
         let out: Value = serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();

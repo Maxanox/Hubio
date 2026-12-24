@@ -422,6 +422,7 @@ impl Core {
             labels,
             untrusted_from: untrusted_from.map(|_| format!("an answer from the hub {hub}")),
             consent: consent.map(|untrusted| (id, untrusted)),
+            agreed: None,
         };
         self.start_wake(wake)?;
         Ok(())

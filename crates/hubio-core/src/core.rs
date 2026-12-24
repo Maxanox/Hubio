@@ -423,6 +423,9 @@ pub(crate) struct WakeTask {
     /// The task the user let go to the cloud, and whether that covered
     /// untrusted content.
     pub consent: Option<(TaskId, bool)>,
+    /// The files behind what it is told, when the user let the cloud read
+    /// them all ([`Core::cloud_agreed`]).
+    pub agreed: Option<std::collections::BTreeSet<String>>,
 }
 
 /// Qui voit quels événements.
@@ -2821,6 +2824,9 @@ impl Core {
         let untrusted_from = thread.untrusted_from.clone().filter(|_| labels.untrusted);
         let consent = (reason != WakeReason::Redirected && thread.cloud_consent == Some(true))
             .then_some(thread.cloud_consent_untrusted);
+        let agreed = (reason != WakeReason::Redirected)
+            .then(|| self.cloud_agreed(child))
+            .flatten();
         let hub = parent.hub.clone();
         // La conversation où Hubio répond : celle de sa demande ; pour un
         // renvoi, celle du hub où l'utilisateur a écrit (le thread).
@@ -2843,6 +2849,7 @@ impl Core {
             labels,
             untrusted_from,
             consent: consent.map(|untrusted| (child, untrusted)),
+            agreed,
         })?;
         Ok(true)
     }
@@ -2861,7 +2868,7 @@ impl Core {
         self.emit(
             id,
             "task_created",
-            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": w.orchestrator, "hub": w.hub, "conversation": w.conversation, "wake": w.wake, "labels": w.labels, "untrusted_from": w.untrusted_from}),
+            json!({"description": blob_ref(&hash), "budget": limits.actions, "limits": limits, "agent": w.orchestrator, "hub": w.hub, "conversation": w.conversation, "wake": w.wake, "labels": w.labels, "untrusted_from": w.untrusted_from, "cloud_agreed": w.agreed}),
         )?;
         if let Some((from, untrusted)) = w.consent {
             self.emit(

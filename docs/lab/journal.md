@@ -365,6 +365,9 @@ semaine.
   mêmes fichiers seulement et pendant une heure. Avant, chaque nouveau message
   redemandait pour la même liste. Un autre fichier, une recherche, un contenu
   écrit par d'autres ou un non : la question revient. Jamais en Strict.
+  Le thread que Hubio lance alors, et ce qu'il rapporte, suivent la même règle.
+  Faire cocher une ligne d'une liste demandait quatre accords ; il en reste un,
+  celui de la modification.
 - **Demander depuis un hub n'oblige plus à approuver un thread dans ce hub** :
   tu as déjà dit où en écrivant là. Après un contenu écrit par d'autres, au
   réveil, pour une routine ou en Strict, la question reste.

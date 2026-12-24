@@ -1480,7 +1480,9 @@ impl Core {
                 && crate::core::now_ms() < last_agreed + crate::models::AGREED_FOR_MS
         });
         let current = self.task(task)?.labels;
-        if current.union(labels) != current {
+        // A wake already private may recall more than was agreed: say so.
+        let beyond = labels.private && agreed.is_none() && self.cloud_agreed(task).is_some();
+        if current.union(labels) != current || beyond {
             self.emit(
                 task,
                 "labels_added",
