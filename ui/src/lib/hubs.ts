@@ -287,7 +287,11 @@ export function pendingOf(hubId: string, tasks: Task[], pending: PendingRequest[
 	);
 }
 
-const name = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
+/** A doc by its title, any other file with its extension. */
+const name = (path: string) => {
+	const last = path.split('/').filter(Boolean).pop() ?? path;
+	return path.startsWith('~/Documents/Docs/') ? last.replace(/\.md$/, '') : last;
+};
 
 /**
  * What the request would do, in a few words. A hub it touches is named: the
@@ -328,7 +332,7 @@ export function proposal(p: PendingRequest, hubName: (id: string) => string = (i
 					? `Arrange the overview of ${hub}`
 					: `Edit ${hub}`;
 		case 'hub_attach_task':
-			return `Attach a thread to ${hub}`;
+			return `Put a thread and the files it made in ${hub}`;
 		case 'hub_message':
 			return `Send a message to ${hub}`;
 		case 'task_delegate':

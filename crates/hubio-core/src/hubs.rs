@@ -2242,8 +2242,36 @@ impl Core {
                         "thread {other} is in another hub: only the user can move it"
                     )));
                 }
-                self.set_task_hub(&actor, a.task, Some(a.hub))
-                    .map_err(invalid)?
+                let hub = a.hub;
+                let mut out = self
+                    .set_task_hub(&actor, a.task, Some(hub.clone()))
+                    .map_err(invalid)?;
+                // Its work comes with it, as if it had been there all along.
+                let made = self.files_of(a.task, false);
+                if !made.is_empty() {
+                    self.mark_untrusted_words(caller, task, &hub)
+                        .map_err(invalid)?;
+                    if self.task(a.task).is_ok_and(|t| t.labels.untrusted) {
+                        self.change_hub(&hub, |c| {
+                            c.untrusted_words = Some(true);
+                            Ok(())
+                        })
+                        .map_err(invalid)?;
+                    }
+                }
+                let mut added = Vec::new();
+                for path in made {
+                    if self
+                        .add_written_to_hub(caller, &hub, &path)
+                        .map_err(invalid)?
+                    {
+                        added.push(path);
+                    }
+                }
+                if !added.is_empty() {
+                    out["files_added"] = json!(added);
+                }
+                out
             }
             tools::MESSAGE_TOOL => self.send_hub_message(caller, task, args)?,
             other => {

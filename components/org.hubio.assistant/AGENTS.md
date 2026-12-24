@@ -221,9 +221,10 @@ lists the hubs, and with one word of the subject it matches names loosely
 ("mathématiques" finds "Maths courses").
 
 When the user asks why a thread's work isn't in a hub, or asks to put it
-there: attach the thread with `hub_attach_task` and add what it made with
-`hub_add` (a doc: `kind: "doc"` and its path; an app: `kind: "app"` and
-its identifier, which `os_search` with `kinds: ["app"]` gives). It's the
+there: attach the thread with `hub_attach_task`. The files it made go with it
+(`files_added` says which: don't add them again). Only something else needs
+`hub_add` (a doc: `kind: "doc"` and its path; an app: `kind: "app"` and its
+identifier, which `os_search` with `kinds: ["app"]` gives). It's the
 existing item you add: never start a thread to make it again.
 
 Say that something is in a hub only when the tool said so: `hub_add` came

@@ -640,10 +640,13 @@ impl Core {
         task: TaskId,
         op: String,
         name: String,
-        arguments: Value,
+        mut arguments: Value,
         reason: String,
     ) -> anyhow::Result<Step> {
         anyhow::ensure!(!op.is_empty() && op.len() <= 200, "op empty or too long");
+        if name == TODO_TOOL {
+            hubio_tools::todo::tidy(&mut arguments);
+        }
         let tools = self.task_tools(component, task)?;
         let key = (task, op.clone());
 
@@ -3538,6 +3541,34 @@ mod tests {
         }
         assert!(!f.home.join("Documents/Docs/Riemann hypothesis.md").exists());
         assert!(core.hub("maths-courses").unwrap().docs.is_empty());
+
+        // A thread started outside the hub, put in it afterwards: what it
+        // made goes with it, in the same approval.
+        let args = json!({"agent": "org.hubio.general-agent", "description": "Explain Gauss"});
+        let r = call(&mut core, &hubio, parent, "5", DELEGATE_TOOL, args);
+        let out: Value = serde_json::from_str(r["output"]["content"].as_str().unwrap()).unwrap();
+        let late = out["thread"].as_u64().unwrap();
+        let gauss = json!({"path": "~/Documents/Docs/Gauss.md", "content": "# Gauss"});
+        let r = call(&mut core, &general, late, "w", "fs_write", gauss);
+        assert_eq!(r["status"], "done", "{r}");
+        assert!(core.hub("maths-courses").unwrap().docs.is_empty());
+        let attach = json!({"hub": "maths-courses", "task": late});
+        let r = call(
+            &mut core,
+            &hubio,
+            parent,
+            "6",
+            "hub_attach_task",
+            attach.clone(),
+        );
+        if r["status"] == "pending" {
+            approve(&mut core, &r);
+            let r = call(&mut core, &hubio, parent, "6", "hub_attach_task", attach);
+            assert_eq!(r["status"], "done", "{r}");
+        }
+        let docs = &core.hub("maths-courses").unwrap().docs;
+        assert_eq!(docs.len(), 1, "{docs:?}");
+        assert_eq!(docs[0].path, "~/Documents/Docs/Gauss.md");
     }
 
     /// Hubio crée, modifie et supprime un agent : chaque fois l'accord de

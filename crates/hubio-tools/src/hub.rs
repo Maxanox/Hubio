@@ -334,7 +334,7 @@ hub_tool!(
     "attach",
     ToolEffect::Write,
     AttachArgs,
-    "Attaches your task, or a thread you started, to a hub (with its threads), after the user's approval, asked every time: it gets the hub's approvals. A task or thread already in another hub can only be moved by the user.",
+    "Attaches your task, or a thread you started, to a hub (with its threads, and the files it made), after the user's approval, asked every time: it gets the hub's approvals. A task or thread already in another hub can only be moved by the user.",
     |a| a.hub
 );
 

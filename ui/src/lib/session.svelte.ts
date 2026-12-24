@@ -133,6 +133,8 @@ class Session {
 	/** The page of Settings the modal took the place of: Super+V goes back to it. */
 	cameFromSettings: { section: string; cell: string } | null = null;
 	openModal = (view?: ModalView) => {
+		// Not under a menu of the bar.
+		breadcrumb.pass();
 		if (this.settingsModal) {
 			this.relay = true;
 			this.cameFromSettings = { section: this.settingsModal.section, cell: this.settingsModal.cell };

@@ -222,8 +222,15 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
-/// Le dernier morceau d'un chemin (`~/Downloads/a.pdf` → `a.pdf`).
+/// Le dernier morceau d'un chemin (`~/Downloads/a.pdf` → `a.pdf`) ; a doc
+/// has its title only.
 fn file_name(path: &str) -> &str {
+    if crate::hubs::is_doc_path(path) {
+        return path
+            .rsplit('/')
+            .next()
+            .map_or(path, |n| n.trim_end_matches(".md"));
+    }
     path.trim_end_matches('/')
         .rsplit('/')
         .next()
@@ -1172,7 +1179,7 @@ impl Core {
                         ];
                     }
                     (Some(hubio_tools::hub::ATTACH_TOOL), _) => {
-                        what = vec![t("Attach a thread to "), hub, t("?")];
+                        what = vec![t("Put a thread and its files in "), hub, t("?")];
                     }
                     (Some(hubio_tools::hub::UPDATE_TOOL), _) => {
                         what = vec![t("Change "), hub, t("?")];
@@ -1624,7 +1631,7 @@ fn proposal(p: &crate::core::PendingRequest) -> (Vec<Part>, bool) {
         Some("agenda_change") => vec![t("Change a routine?")],
         Some("hub_remove") => vec![t("Take something out of a hub?")],
         Some("hub_update") => vec![t("Change a hub?")],
-        Some("hub_attach_task") => vec![t("Attach a thread to a hub?")],
+        Some("hub_attach_task") => vec![t("Put a thread and its files in a hub?")],
         Some("sheet_create") if some("path") => {
             vec![t("Create the table "), name("path"), t("?")]
         }

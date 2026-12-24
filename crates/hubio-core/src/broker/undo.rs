@@ -143,19 +143,27 @@ impl Core {
         ))
     }
 
+    /// The files a task made, and those it changed if `edited`.
+    pub(crate) fn files_of(&self, task: TaskId, edited: bool) -> Vec<String> {
+        let mut paths: Vec<String> = Vec::new();
+        for change in self.changes_of(task, false) {
+            let path = match change.undo {
+                Some(UndoEntry::Remove { path }) => path,
+                Some(UndoEntry::Revert { path, .. }) if edited => path,
+                _ => continue,
+            };
+            if !change.undone && !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        paths
+    }
+
     /// The files a thread made or changed, with the tag that shows each: who
     /// reads its result can point at the doc, not only say where docs are.
     pub(crate) fn files_made(&self, task: TaskId) -> String {
         const MAX: usize = 6;
-        let mut paths: Vec<String> = Vec::new();
-        for change in self.changes_of(task, false) {
-            if let Some(UndoEntry::Remove { path } | UndoEntry::Revert { path, .. }) = change.undo
-                && !change.undone
-                && !paths.contains(&path)
-            {
-                paths.push(path);
-            }
-        }
+        let paths = self.files_of(task, true);
         if paths.is_empty() {
             return String::new();
         }

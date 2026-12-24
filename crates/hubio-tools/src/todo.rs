@@ -49,6 +49,29 @@ pub struct Todo {
     pub items: Vec<Item>,
 }
 
+/// The words models use for a state, brought back to ours before the check:
+/// a list that only shows progress must not stop the work it describes.
+pub fn tidy(args: &mut Value) {
+    let Some(items) = args.get_mut("items").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for item in items {
+        let Some(status) = item.get_mut("status") else {
+            continue;
+        };
+        let Some(word) = status.as_str() else {
+            continue;
+        };
+        let ours = match word.trim().to_lowercase().replace([' ', '-'], "_").as_str() {
+            "pending" | "todo" | "to_do" | "not_started" | "planned" | "open" => "pending",
+            "in_progress" | "doing" | "started" | "active" | "running" => "in_progress",
+            "done" | "completed" | "complete" | "finished" => "done",
+            _ => continue,
+        };
+        *status = ours.into();
+    }
+}
+
 impl Todo {
     pub fn parse(args: &Value) -> Result<Self, ToolError> {
         let todo: Todo = parse(args)?;
@@ -134,6 +157,22 @@ impl Tool for TodoWrite {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn other_words_for_a_state() {
+        let mut args = json!({"items": [
+            {"title": "a", "status": "Completed"},
+            {"title": "b", "status": "In progress"},
+            {"title": "c", "status": "not_started"},
+            {"title": "d", "status": "blocked"}
+        ]});
+        tidy(&mut args);
+        let status = |i: usize| args["items"][i]["status"].as_str().unwrap();
+        assert_eq!(
+            [status(0), status(1), status(2), status(3)],
+            ["done", "in_progress", "pending", "blocked"]
+        );
+    }
 
     #[test]
     fn valid_list() {

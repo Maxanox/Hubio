@@ -554,7 +554,56 @@ impl Registry {
 
 /// Le schéma JSON d'une structure d'arguments.
 pub(crate) fn schema_of<T: JsonSchema>() -> Value {
-    serde_json::to_value(schemars::schema_for!(T)).expect("schéma sérialisable")
+    let mut schema = serde_json::to_value(schemars::schema_for!(T)).expect("schéma sérialisable");
+    plain_choices(&mut schema);
+    schema
+}
+
+/// Turns each choice of documented words (`oneOf` of `const`, what schemars
+/// writes for an enum with doc comments) into a plain `enum`, with what each
+/// word means in the description. Some providers drop `oneOf`: the model
+/// then guessed the words ("todo", "not_started"), and the error it got
+/// back named none of them.
+fn plain_choices(schema: &mut Value) {
+    match schema {
+        Value::Array(items) => items.iter_mut().for_each(plain_choices),
+        Value::Object(map) => {
+            map.values_mut().for_each(plain_choices);
+            let Some(Value::Array(options)) = map.get("oneOf") else {
+                return;
+            };
+            let mut words = Vec::new();
+            let mut meanings = Vec::new();
+            for option in options {
+                if option["type"] != "string" {
+                    return;
+                }
+                let here: Vec<Value> = match (option.get("const"), option.get("enum")) {
+                    (Some(word), _) => vec![word.clone()],
+                    (None, Some(Value::Array(several))) => several.clone(),
+                    _ => return,
+                };
+                if let (Some(meaning), [word]) = (option["description"].as_str(), &here[..]) {
+                    meanings.push(format!("{word}: {}", meaning.replace('\n', " ")));
+                }
+                words.extend(here);
+            }
+            let mut says: Vec<String> = map
+                .get("description")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .into_iter()
+                .collect();
+            says.extend(meanings);
+            map.remove("oneOf");
+            map.insert("type".into(), "string".into());
+            map.insert("enum".into(), Value::Array(words));
+            if !says.is_empty() {
+                map.insert("description".into(), says.join("\n").into());
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Lit les arguments d'un outil.
@@ -643,6 +692,33 @@ pub fn truncate(mut output: String) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    /// No provider has to know `oneOf` for a choice of words, and a wrong
+    /// word is answered with the right ones.
+    #[test]
+    fn choices_are_plain_enums() {
+        fn words_in_one_of(v: &Value) -> bool {
+            match v {
+                Value::Array(a) => a.iter().any(words_in_one_of),
+                Value::Object(m) => {
+                    m.get("oneOf")
+                        .and_then(Value::as_array)
+                        .is_some_and(|o| o.iter().all(|x| x["type"] == "string"))
+                        || m.values().any(words_in_one_of)
+                }
+                _ => false,
+            }
+        }
+        let registry = Registry::standard();
+        for name in registry.names() {
+            let schema = registry.info(name).unwrap().input_schema;
+            assert!(!words_in_one_of(&schema), "{name}: {schema}");
+        }
+        let wrong = json!({"items": [{"title": "Pack", "status": "someday"}]});
+        let error = registry.validate("todo_write", &wrong).unwrap_err();
+        assert!(error.contains("in_progress"), "{error}");
+    }
 
     #[test]
     fn home_paths() {
