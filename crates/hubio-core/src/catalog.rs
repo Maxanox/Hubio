@@ -870,11 +870,11 @@ impl Core {
             .checked_sub(self.history.retention().as_millis())
             .map_or(0, |c| c as u64);
         for t in self.tasks.values() {
-            let Some(parent) = t.parent.filter(|_| t.follows.is_none()) else {
+            if t.follows.is_some() || !self.is_thread(t) {
                 continue;
-            };
+            }
             let (more, later) = turns.get(&t.id).copied().unwrap_or_default();
-            let parent = self.tasks.get(&parent);
+            let parent = t.parent.and_then(|p| self.tasks.get(&p));
             // Le titre est écrit par la tâche qui a lancé le thread : il en
             // porte les étiquettes.
             let labels = t
@@ -894,7 +894,9 @@ impl Core {
             } else {
                 clip(&t.description, MAX_TITLE)
             };
+            // The work of a connected agent is its own.
             let by = parent
+                .or(Some(t).filter(|t| self.is_connected_work(t)))
                 .and_then(|p| p.agent.as_ref())
                 .map_or_else(|| "hubio".to_owned(), |a| a.to_string());
             put(
@@ -907,7 +909,9 @@ impl Core {
                     author: by.clone(),
                     origin: "user",
                     private: labels.private,
-                    untrusted: labels.untrusted,
+                    // An agent outside Hubio wrote its title and its summary,
+                    // and nobody here knows what it had read.
+                    untrusted: labels.untrusted || self.is_connected_work(t),
                     scope: t.hub.as_ref().map(|h| h.to_string()).unwrap_or_default(),
                     created_ms: created,
                     updated_ms: updated,

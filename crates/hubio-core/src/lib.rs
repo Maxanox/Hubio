@@ -34,6 +34,7 @@ pub mod broker;
 pub mod budget;
 pub mod catalog;
 pub mod components;
+pub mod connections;
 pub mod content;
 pub mod core;
 pub mod docs_migration;

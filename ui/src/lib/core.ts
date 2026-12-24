@@ -114,6 +114,45 @@ export interface TaskEvent {
   body: Record<string, unknown>;
 }
 
+/** What a connected agent may do; Settings › Safety still decides about each action. */
+export type ConnectionAccess = "read" | "full";
+
+/** An agent that runs elsewhere (Claude Code…) and drives Hubio over MCP. */
+export interface Connection {
+  id: string;
+  name: string;
+  access: ConnectionAccess;
+  enabled: boolean;
+  created_ms: number;
+  last_used_ms?: number | null;
+  /** What the client says it is. */
+  client?: string | null;
+  /** How many works it has open. */
+  working: number;
+}
+
+export interface Connections {
+  connections: Connection[];
+  /** hubio-mcpd, as it last introduced itself. */
+  service: {
+    running: boolean;
+    url?: string | null;
+    /** The command of its stdio form, for clients that start their servers. */
+    command: string[];
+    /** The WSL distribution it runs in. */
+    distro?: string | null;
+  };
+}
+
+/** The token comes once, when it is made. */
+export interface ConnectionSecret {
+  connection: Connection;
+  token?: string | null;
+}
+
+/** The identifier of an agent that connects from outside. */
+export const isConnected = (id?: string) => !!id?.startsWith("connected.");
+
 export interface PendingRequest {
   request: number;
   task: number;
@@ -1171,4 +1210,14 @@ export const core = {
     call<{ model: string; text: string; tokens: number }>("test_cloud"),
   /** Settings › Updates: the state, or one of a closed list of actions (crates/hubio-updater). */
   updates: (action: UpdateAction) => call<Updates>("updates", action),
+  /** Settings › Connected agents: the agents that drive Hubio from outside. */
+  connections: () => call<Connections>("list_connections"),
+  createConnection: (name: string, access: ConnectionAccess) =>
+    call<ConnectionSecret>("create_connection", { name, access }),
+  updateConnection: (
+    id: string,
+    change: { name?: string; access?: ConnectionAccess; new_token?: boolean },
+  ) => call<ConnectionSecret>("update_connection", { id, ...change }),
+  deleteConnection: (id: string) =>
+    call<{ deleted: string }>("delete_connection", { id }),
 };

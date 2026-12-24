@@ -4,7 +4,7 @@
 // accords placés sur la ressource qu'ils touchent).
 
 import type { WidgetNode, WidgetSize } from './components/widget/widget.js';
-import { core, CoreError, type PendingRequest, type Task } from './core.js';
+import { core, CoreError, isConnected, type PendingRequest, type Task } from './core.js';
 import { fold } from './threads.js';
 
 export type MemberKind = 'file' | 'doc' | 'app' | 'view' | 'agent';
@@ -372,7 +372,10 @@ export function proposal(p: PendingRequest): string {
 			return 'Turn off a component';
 		default:
 			// Une tâche privée sans modèle local : l'envoyer dans le nuage ?
-			if (!p.tool && p.capability === 'model:cloud:private') return 'Send this task to the cloud model';
+			if (!p.tool && p.capability === 'model:cloud:private')
+				return isConnected(p.component)
+					? 'Send it what it read'
+					: 'Send this task to the cloud model';
 			return p.reason;
 	}
 }

@@ -1,0 +1,33 @@
+[Unit]
+Description=Hubio: MCP server for connected agents
+# It relays to the core, which knows it by this unit (identity.rs).
+Wants=hubiod.service
+After=hubiod.service
+
+[Service]
+ExecStart=/usr/bin/hubio-mcpd --socket /run/hubio/hubio.sock --listen 127.0.0.1:7411
+User=hubio-mcpd
+Group=hubio-mcpd
+# Speaks to this machine only: HTTP on the loopback, and the core's socket.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+# Sees neither the user's data, nor keys, nor the rest of the system.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectProc=invisible
+SystemCallFilter=@system-service
+MemoryMax=128M
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

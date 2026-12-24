@@ -95,7 +95,7 @@ impl Core {
         let mut roots: Vec<&Task> = self
             .tasks
             .values()
-            .filter(|t| t.parent.is_some() && t.follows.is_none())
+            .filter(|t| self.is_thread(t) && t.follows.is_none())
             .collect();
         roots.sort_by_key(|t| std::cmp::Reverse(t.id));
         roots
@@ -137,7 +137,7 @@ impl Core {
             Some(id) => {
                 let root = self.thread_root(id)?;
                 anyhow::ensure!(
-                    self.task(root)?.parent.is_some(),
+                    self.is_thread(self.task(root)?),
                     "task {id} is not a thread"
                 );
                 self.thread_turns(root).iter().map(|t| t.id).collect()
@@ -228,6 +228,10 @@ impl Core {
         );
         let root_id = self.thread_root(thread)?;
         let root = self.task(root_id)?;
+        anyhow::ensure!(
+            !self.is_connected_work(root),
+            "this agent works from its own app: write to it there"
+        );
         let parent = root
             .parent
             .ok_or_else(|| anyhow::anyhow!("task {thread} is not a thread"))?;
