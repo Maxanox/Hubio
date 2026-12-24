@@ -215,6 +215,18 @@ input:placeholder-shown::selection { background: transparent; }
 .cell.back .v { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .cell.chosen { box-shadow: inset 0 0 0 999px rgb(var(--hb-accent-c) / 0.12); }
 .cell.active { box-shadow: inset 0 0 0 2px var(--hb-accent); }
+/* A long text goes on over the empty cells after it (tables.js: spill). */
+.cell.spill, .cell.spill .v { overflow: visible; }
+.cell.spill .v { overflow: hidden; }
+/* The cells a formula being written speaks of, and those about to be filled. */
+.cell.pointed { box-shadow: inset 0 0 0 1px var(--hb-accent); background-color: rgb(var(--hb-accent-c) / 0.06); }
+.cell.filling { box-shadow: inset 0 0 0 999px rgb(var(--hb-accent-c) / 0.18); }
+/* The corner one pulls. */
+.handle {
+  /* Drawn small, easy to catch: the space around it counts. */
+  position: absolute; right: 0; bottom: 0; width: 7px; height: 7px; padding: 5px 0 0 5px; z-index: 1;
+  box-sizing: content-box; background: var(--hb-accent); background-clip: content-box; cursor: crosshair;
+}
 /* L'éditeur reste dans le flux de la case : sous Servo, une case de tableau
    (même en position: relative) n'est pas le bloc conteneur d'un enfant en
    position: absolute ; l'éditeur prenait alors toute la grille (#zone). */
@@ -295,6 +307,21 @@ input:placeholder-shown::selection { background: transparent; }
   display: inline-block; margin-left: 0.375rem; padding: 0 0.3125rem; border-radius: 0.3rem;
   font-size: 0.6875rem; color: var(--hb-text-3); border: 1px solid var(--hb-line);
 }
+
+/* ---- The functions, while one types ---- */
+.hints {
+  position: fixed; z-index: 11; min-width: 18rem; max-width: 30rem; padding: 0.25rem;
+  border-radius: var(--hb-radius-md); border: 1px solid var(--hb-line-strong);
+  background: var(--hb-menu); font-size: var(--hb-text-sm);
+}
+.hint-line {
+  display: flex; align-items: baseline; width: 100%; padding: 0.3125rem 0.5rem; border: 0;
+  border-radius: var(--hb-radius-sm); background: transparent; color: var(--hb-text); font: inherit; text-align: left;
+  white-space: nowrap;
+}
+.hint-line.at { background: var(--hb-surface-hover); }
+.hint-args { color: var(--hb-text-2); }
+.hint-what { margin-left: auto; padding-left: 1.5rem; color: var(--hb-text-3); font-size: var(--hb-text-xs); }
 
 /* ---- Menus ---- */
 .menu {

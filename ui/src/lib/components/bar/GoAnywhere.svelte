@@ -150,7 +150,8 @@
 			right: 'tab'
 		})),
 		...memo.apps.map((a) => ({ id: `a:${a.id}`, label: a.name, icon: AppWindowIcon, right: 'app' })),
-		...TOOLS.map((t) => ({ id: `o:${t.id}`, label: t.label, icon: t.icon, right: 'tool' }))
+		...TOOLS.map((t) => ({ id: `o:${t.id}`, label: t.label, icon: t.icon, right: 'tool' })),
+		{ id: 'threads', label: 'Threads', icon: BotIcon, right: 'with Hubio' }
 	]);
 
 	/** Menus of the bar, and lists of Super+K: they don't open from here. */
@@ -159,7 +160,12 @@
 	const matches = $derived.by((): MenuRow[] => {
 		const t = q.trim().toLowerCase();
 		if (!t) return [];
-		const r = everything.filter((l) => l.label.toLowerCase().includes(t)).slice(0, 7);
+		// Those that begin so come first.
+		const begins = (l: MenuRow) => Number(l.label.toLowerCase().startsWith(t));
+		const r = everything
+			.filter((l) => l.label.toLowerCase().includes(t))
+			.sort((a, b) => begins(b) - begins(a))
+			.slice(0, 7);
 		// A page of Settings, a place by another name, a change of look.
 		const orders = findCommands(q, { theme: appearance.theme, calm: pulse.isCalm, reducedMotion: document.documentElement.classList.contains('hb-reduce-motion') })
 			.filter((c) => !ELSEWHERE.includes(c.id) && !r.some((l) => l.id === `p:${c.id.slice(6)}` || l.label === c.title))

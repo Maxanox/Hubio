@@ -10,6 +10,7 @@
 	import { memo, preheat } from '#lib/memo.js';
 	import { loadMotion } from '#lib/motion.js';
 	import { params } from '#lib/navigation.js';
+	import { wentTo } from '#lib/places.js';
 	import { session } from '#lib/session.svelte.js';
 	import TopBar from '#lib/components/home/TopBar.svelte';
 	import { BASE_PAGES, basePage } from '#lib/pages/base.js';
@@ -47,6 +48,7 @@
 	// Le layout survit aux changements de page (routeur par fragment) : on le
 	// fait après chaque navigation, pas seulement au chargement.
 	afterNavigate(({ type }) => {
+		wentTo(page.url.hash);
 		shell.home().catch(() => {});
 		// A page only visited lies over the place it was opened from.
 		if (type !== 'enter' && windows.visit) void windows.closeVisit();

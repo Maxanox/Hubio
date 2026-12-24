@@ -41,13 +41,13 @@ const COLORS = [
 ];
 const BACKGROUNDS = [
   ["", "None"],
-  ["#4A2426", "Red"],
-  ["#4A3A1C", "Amber"],
-  ["#1F3D2A", "Green"],
-  ["#1D3448", "Blue"],
-  ["#2C2F55", "Periwinkle"],
-  ["#2E2E36", "Gray"],
-  ["#F3F3F3", "Light"],
+  ["#FAD4D4", "Red"],
+  ["#FBE3B5", "Amber"],
+  ["#CFEBD3", "Green"],
+  ["#CBE4F8", "Blue"],
+  ["#DADDFF", "Periwinkle"],
+  ["#E8DBFC", "Violet"],
+  ["#E3E4E8", "Gray"],
 ];
 
 // Ouverte seule : tous les classeurs de ~/Documents/Tables. Vue d'un hub
@@ -83,12 +83,18 @@ const state = {
   active: { r: 1, c: 1 }, // la cellule active
   end: { r: 1, c: 1 }, // l'autre coin de la sélection
   dragging: false, // on étend la sélection à la souris
-  edition: null, // { r, c, champ, barre }
+  edition: null, // { r, c, field, bar, typed, point }
   rowsMin: 0, // lignes et colonnes demandées en plus (en défilant)
   colsMin: 0,
   change: -1, // le changement montré par ‹ ›
   busy: false, // une écriture est en route
-  undo: [], // ce que l'utilisateur peut défaire (Ctrl+Z) : des éditions
+  undo: [], // what Ctrl+Z takes back: { sheet, range, edits }
+  redo: [], // and what Ctrl+Y does again
+  changed: new Map(), // address → what an agent changed there, on this sheet
+  stale: false, // the grid is to be drawn again once the edit is over
+  tabFrom: null, // the column a row of Tabs started from: Enter goes back to it
+  clip: null, // the cells copied last, with their formulas and looks
+  filling: null, // the corner of the selection is being pulled: { to, along }
   renamed: false, // un onglet est en train d'être renommé
 };
 
@@ -96,6 +102,9 @@ const state = {
 let cases = [];
 let colHeaders = [];
 let rowHeaders = [];
+/** What the grid was drawn for (its size, its widths), and each cell as painted. */
+let drawn = "";
+const painted = new Map();
 
 const SETTINGS = {
   last: `last-table/${HUB || "all"}`,
@@ -193,6 +202,17 @@ function brightness(hex) {
   const n = parseInt(m[1], 16);
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+/** The colour of a text: its own if it can be read there, on its fill or on
+ *  the theme. "" is the theme's. */
+function readable(color, background) {
+  const light = document.documentElement.dataset.theme === "light";
+  const under = background ? brightness(background) : light ? 1 : 0.1;
+  const own = brightness(color);
+  if (own != null && Math.abs(own - under) > 0.25) return color;
+  if (!background) return "";
+  return under > 0.5 ? "#1B1C22" : "#F4F4F6";
 }
 
 // ---- La liste des classeurs ----------------------------------------------------
@@ -317,6 +337,8 @@ async function open(path, sheet = null) {
   state.colsMin = 0;
   state.change = -1;
   state.undo = [];
+  state.redo = [];
+  state.stale = false;
   const t = tables.get(path);
   if (t) t.isNew = false;
   keep(SETTINGS.last, path);
@@ -355,16 +377,20 @@ function requestedRange() {
 }
 
 /** Relit la feuille montrée. `quiet` : ne redessine que si elle a changé. */
+let loads = 0;
 async function load(quiet = false) {
   const path = state.current;
   if (!path || state.seen === Infinity) return;
+  const turn = ++loads;
   try {
     const args = { path, since: Math.max(0, state.seen) };
     if (state.sheet) args.sheet = state.sheet;
     const range = requestedRange();
     if (range) args.range = range;
     const r = await hubio.call("sheet_view", args);
-    if (path !== state.current) return;
+    // Another load, or something written meanwhile: this answer is of before.
+    if (path !== state.current || turn !== loads || state.busy) return;
+    revisions.set(path, r.revision);
     // Un classeur recréé au même chemin repart de zéro.
     if (state.seen > r.revision) {
       state.seen = 0;
@@ -374,16 +400,17 @@ async function load(quiet = false) {
     const otherSheet = state.data && state.data.sheet !== r.sheet;
     state.data = r;
     state.sheet = r.sheet;
-    if (quiet && before === JSON.stringify(r)) return;
+    if (quiet && !state.stale && before === JSON.stringify(r)) return;
     state.cells = new Map(r.cells.map((x) => [x.a, x]));
     state.styles = r.styles || [];
     if (otherSheet) {
       state.active = { r: 1, c: 1 };
       state.end = { r: 1, c: 1 };
     }
-    if (!state.edition) renderWorkbook();
+    state.changed = new Map(changesHere().map((x) => [x.cell, x]));
+    renderWorkbook();
   } catch (e) {
-    if (path !== state.current) return;
+    if (path !== state.current || turn !== loads) return;
     // Une feuille disparue (renommée par un agent ?) : la première.
     if (state.sheet && /no sheet|not a sheet|unknown sheet/i.test(e.message)) {
       state.sheet = null;
@@ -482,50 +509,150 @@ async function moveToTrash() {
 
 // ---- Écrire ---------------------------------------------------------------------
 
-/**
- * Envoie des éditions au cœur (par lots de 64, chacun gardé par la révision
- * du précédent), puis relit. Les écritures passent l'une après l'autre : la
- * suivante part de la révision que la précédente a rendue (taper vite ne
- * perd rien). `undo` : une fonction, appelée au moment d'écrire, qui rend
- * les éditions remettant l'état d'avant (Ctrl+Z). Rend vrai si tout est passé.
- */
-let file = Promise.resolve();
-function save(edits, undo = null) {
-  const next = file.then(() => writeNow(edits, undo));
-  file = next.catch(() => {});
-  return next;
-}
+/** The revision each workbook is at, as far as this page knows. */
+const revisions = new Map();
+/** What waits to be written: { path, edits, before, entry, done }. */
+const writes = [];
+let sending = false;
+/** Done once all that was sent is written, and read again. */
+let written = Promise.resolve();
 
-async function writeNow(edits, undo) {
+/**
+ * Sends edits to the core. They leave one call at a time, each guarded by the
+ * revision of the one before, and what was typed during a call leaves
+ * together in the next: typing fast loses nothing and waits for nothing. The
+ * sheet is read again once all is written. `entry` is what Ctrl+Z keeps of
+ * it, forgotten if it is refused. True if all of it went through.
+ */
+function save(edits, entry = null) {
   const path = state.current;
-  if (!path || !state.data || !edits.length) return false;
+  if (!path || !state.data || !edits.length) return Promise.resolve(false);
   if (state.data.readOnly) {
     message(readOnly(), true);
-    return false;
+    return Promise.resolve(false);
   }
   state.busy = true;
-  const back = undo ? undo() : null;
+  return new Promise((done) => {
+    writes.push({ path, edits, before: entry ? entry.before : null, entry, done });
+    if (!sending) written = sendAll();
+  });
+}
+
+async function sendAll() {
+  sending = true;
+  while (writes.length) {
+    const batch = [writes.shift()];
+    let n = batch[0].edits.length;
+    while (writes.length && writes[0].path === batch[0].path && n + writes[0].edits.length <= MAX_EDITS) {
+      n += writes[0].edits.length;
+      batch.push(writes.shift());
+    }
+    await send(batch);
+  }
+  sending = false;
+  state.busy = false;
+  await load();
+}
+
+async function send(batch) {
+  const path = batch[0].path;
+  const edits = batch.flatMap((w) => w.edits);
+  let again = true;
+  for (let i = 0; i < edits.length;) {
+    try {
+      const r = await hubio.call("sheet_save", { path, base: revisions.get(path), edits: edits.slice(i, i + MAX_EDITS) });
+      revisions.set(path, r.revision);
+      i += MAX_EDITS;
+    } catch (e) {
+      // Someone wrote there since: fine, if it was not in these cells.
+      if (/baseIsNotTheRevision/.test(e.message)) {
+        if (again && i === 0 && (await untouched(path, batch))) {
+          again = false;
+          continue;
+        }
+        e = new Error("Someone changed these cells meanwhile. Have a look, then write again.");
+      } else if (batch.length > 1) {
+        // One of them is refused: the others go through.
+        for (const w of batch) await send([w]);
+        return;
+      }
+      message(reason(e), true);
+      for (const w of batch) {
+        for (const list of [state.undo, state.redo]) if (list.includes(w.entry)) list.splice(list.indexOf(w.entry), 1);
+        w.done(false);
+      }
+      return;
+    }
+  }
+  for (const w of batch) w.done(true);
+}
+
+/** Whether the cells about to be written still hold what the user saw there. */
+async function untouched(path, batch) {
+  const seen = new Map();
+  for (const w of batch) {
+    if (!w.before) return false;
+    // Written twice: what counts is what was there before the first time.
+    for (const [a, text] of w.before.cells) {
+      const key = `${w.before.sheet}!${a}`;
+      if (!seen.has(key)) seen.set(key, { sheet: w.before.sheet, a, text });
+    }
+  }
   try {
-    for (let i = 0; i < edits.length; i += MAX_EDITS) {
-      const r = await hubio.call("sheet_save", { path, base: state.data.revision, edits: edits.slice(i, i + MAX_EDITS) });
-      if (path === state.current && state.data) state.data.revision = r.revision;
+    const now = new Map();
+    let revision = null;
+    for (const sheet of new Set([...seen.values()].map((x) => x.sheet))) {
+      const r = await hubio.call("sheet_view", { path, sheet });
+      if (r.sheet !== sheet || (revision != null && revision !== r.revision)) return false;
+      revision = r.revision;
+      for (const x of r.cells) if (x.in) now.set(`${sheet}!${x.a}`, x.in);
     }
-    if (back && back.length) {
-      state.undo.push(back);
-      if (state.undo.length > 50) state.undo.shift();
-    }
-    return true;
-  } catch (e) {
-    message(reason(e), true);
+    for (const [key, x] of seen) if ((now.get(key) ?? "") !== x.text) return false;
+    if (revision != null) revisions.set(path, revision);
+    return revision != null;
+  } catch {
     return false;
-  } finally {
-    state.busy = false;
-    if (path === state.current) await load();
   }
 }
 
 const readOnly = () =>
   `This workbook has ${state.data.readOnly.join(", ")}, which Tables can't keep yet: it opens read-only here.`;
+
+/** The parts of a cell's look: as sheet_view names them, and without them. */
+const LOOKS = {
+  bold: ["b", false],
+  italic: ["i", false],
+  underline: ["u", false],
+  strike: ["x", false],
+  wrap: ["wrap", false],
+  textColor: ["color", ""],
+  fillColor: ["fill", ""],
+  horizontal: ["h", "general"],
+  numberFormat: ["fmt", "general"],
+};
+
+/** The addresses of a range, no further than what the sheet holds. */
+function cellsIn(p) {
+  let { r2, c2 } = { r2: 0, c2: 0 };
+  for (const a of state.cells.keys()) {
+    const q = readCell(a);
+    r2 = Math.max(r2, q.r);
+    c2 = Math.max(c2, q.c);
+  }
+  return { r1: p.r1, c1: p.c1, r2: Math.min(p.r2, r2), c2: Math.min(p.c2, c2) };
+}
+
+/** The edits that give each of these cells its look: [address, style] pairs. */
+function lookEdits(cells, keys = Object.keys(LOOKS)) {
+  const groups = new Map();
+  for (const [a, style] of cells) {
+    const format = Object.fromEntries(keys.map((k) => [k, style[LOOKS[k][0]] ?? LOOKS[k][1]]));
+    const key = JSON.stringify(format);
+    if (!groups.has(key)) groups.set(key, { kind: "formatCells", sheet: state.sheet, ranges: [], format });
+    groups.get(key).ranges.push(a);
+  }
+  return [...groups.values()];
+}
 
 /** Ce qu'il faut écrire pour remettre une plage comme elle est. */
 function restoreRange(p) {
@@ -538,55 +665,167 @@ function restoreRange(p) {
   return { kind: "writeCells", sheet: state.sheet, topLeft: cellName(p.r1, p.c1), rows };
 }
 
+/** The range an edit is about. */
+function rangeOf(edit) {
+  if (edit.kind === "writeCells") {
+    const q = readCell(edit.topLeft);
+    const wide = Math.max(...edit.rows.map((l) => l.length));
+    return { r1: q.r, c1: q.c, r2: q.r + edit.rows.length - 1, c2: q.c + wide - 1 };
+  }
+  if (edit.kind === "clearCells") return parseRange(edit.range);
+  return null;
+}
+
+/** The edits that undo these, from what is on screen now. */
+function inverse(edits) {
+  const back = [];
+  for (const e of edits) {
+    if (e.kind === "writeCells") back.push(restoreRange(rangeOf(e)));
+    else if (e.kind === "clearCells") {
+      const p = cellsIn(rangeOf(e));
+      if (p.r1 <= p.r2 && p.c1 <= p.c2) back.push(restoreRange(p));
+    } else if (e.kind === "formatCells") {
+      const keys = Object.keys(e.format);
+      const plain = Object.fromEntries(keys.map((k) => [k, LOOKS[k][1]]));
+      back.push({ kind: "formatCells", sheet: e.sheet, ranges: e.ranges, format: plain });
+      const styled = [];
+      for (const range of e.ranges) {
+        const p = cellsIn(parseRange(range));
+        for (let r = p.r1; r <= p.r2; r++) {
+          for (let c = p.c1; c <= p.c2; c++) {
+            const s = styleOf(cellAt(r, c));
+            if (keys.some((k) => s[LOOKS[k][0]] != null)) styled.push([cellName(r, c), s]);
+          }
+        }
+      }
+      back.push(...lookEdits(styled, keys));
+    }
+  }
+  return back;
+}
+
+/** Shows the edits right away, before the core has computed anything. */
+function applyHere(edits) {
+  const styles = new Map();
+  for (const e of edits) {
+    if (e.sheet !== state.sheet) continue;
+    if (e.kind === "writeCells") {
+      const q = readCell(e.topLeft);
+      e.rows.forEach((row, i) => row.forEach((x, j) => put(q.r + i, q.c + j, x)));
+    } else if (e.kind === "clearCells") {
+      const p = cellsIn(rangeOf(e));
+      for (let r = p.r1; r <= p.r2; r++) for (let c = p.c1; c <= p.c2; c++) put(r, c, null);
+    } else if (e.kind === "formatCells") {
+      const { rows, cols } = dimensions();
+      for (const range of e.ranges) {
+        const p = parseRange(range);
+        for (let r = p.r1; r <= Math.min(p.r2, rows); r++) {
+          for (let c = p.c1; c <= Math.min(p.c2, cols); c++) {
+            const cell = cellAt(r, c) || { a: cellName(r, c) };
+            const s = { ...styleOf(cell) };
+            for (const [k, x] of Object.entries(e.format)) {
+              if (x === LOOKS[k][1]) delete s[LOOKS[k][0]];
+              else s[LOOKS[k][0]] = x;
+            }
+            const key = JSON.stringify(s);
+            if (!styles.has(key)) styles.set(key, state.styles.push(s) - 1);
+            state.cells.set(cell.a, { ...cell, s: styles.get(key) });
+          }
+        }
+      }
+    }
+  }
+  paintChanged();
+}
+
+function put(r, c, text) {
+  const a = cellName(r, c);
+  const old = state.cells.get(a);
+  if ((old?.in ?? "") === (text ?? "")) return;
+  const cell = { a };
+  if (old?.s != null) cell.s = old.s;
+  if (text != null && text !== "") {
+    const t = String(text);
+    cell.in = t;
+    cell.t = "s";
+    if (/^-?\d+([.]\d+)?$/.test(t)) Object.assign(cell, { t: "n", n: Number(t) });
+    // A formula shows once the core has computed it.
+    cell.v = t.startsWith("=") ? "" : t.replace(/^'/, "");
+  }
+  if (cell.in == null && cell.s == null) state.cells.delete(a);
+  else state.cells.set(a, cell);
+}
+
+/** What the user does to cells: shown now, written, and undone by Ctrl+Z. */
+function change(edits, to = state.undo) {
+  if (!state.data || !edits.length) return Promise.resolve(false);
+  if (state.data.readOnly) {
+    message(readOnly(), true);
+    return Promise.resolve(false);
+  }
+  const cells = [];
+  for (const e of edits) {
+    const ranges = e.kind === "formatCells" ? e.ranges.map((x) => cellsIn(parseRange(x))) : [rangeOf(e)];
+    for (const p of ranges) {
+      const q = e.kind === "clearCells" ? cellsIn(p) : p;
+      for (let r = q.r1; r <= q.r2; r++) {
+        for (let c = q.c1; c <= q.c2; c++) cells.push([cellName(r, c), cellAt(r, c)?.in ?? ""]);
+      }
+    }
+  }
+  const entry = { sheet: state.sheet, range: range(), edits: inverse(edits), before: { sheet: state.sheet, cells } };
+  to.push(entry);
+  if (to.length > 100) to.shift();
+  if (to === state.undo && !turning) state.redo = [];
+  applyHere(edits);
+  return save(edits, entry);
+}
+
 /** Écrit des valeurs (comme tapées) à partir d'une cellule. */
-async function write(r, c, rows) {
+function write(r, c, rows, more = []) {
   const width = Math.max(...rows.map((l) => l.length));
-  const p = { r1: r, c1: c, r2: r + rows.length - 1, c2: c + width - 1 };
   const values = rows.map((l) => {
     const full = l.map((v) => (v === "" || v == null ? null : v));
     while (full.length < width) full.push(null);
     return full;
   });
-  // Tout de suite à l'écran, en attendant le calcul du cœur.
-  for (let i = 0; i < values.length; i++) {
-    for (let j = 0; j < width; j++) {
-      const td = cases[r + i]?.[c + j];
-      if (td) td.firstChild.textContent = values[i][j] ?? "";
-    }
-  }
-  return save([{ kind: "writeCells", sheet: state.sheet, topLeft: cellName(r, c), rows: values }], () =>
-    p.r2 - p.r1 + 1 <= 2000 ? [restoreRange(p)] : null);
+  return change([{ kind: "writeCells", sheet: state.sheet, topLeft: cellName(r, c), rows: values }, ...more]);
 }
 
-async function clearSelection() {
+function clearSelection() {
   const p = range();
   const empty = [...state.cells.values()].every((x) => {
     const q = readCell(x.a);
     return !x.in || q.r < p.r1 || q.r > p.r2 || q.c < p.c1 || q.c > p.c2;
   });
-  if (empty) return;
-  // Remettre plus de 10 000 cellules d'un coup : trop pour une écriture.
-  const small = (p.r2 - p.r1 + 1) * (p.c2 - p.c1 + 1) <= 10000;
-  await save([{ kind: "clearCells", sheet: state.sheet, range: rangeText(p) }], () =>
-    small ? [restoreRange(p)] : null);
+  if (!empty) change([{ kind: "clearCells", sheet: state.sheet, range: rangeText(p) }]);
 }
 
-async function undoLast() {
-  const edits = state.undo.pop();
-  if (!edits) {
-    message("Nothing to undo.");
+let turning = false;
+/** Ctrl+Z (from `undo` to `redo`) and Ctrl+Y (the other way). */
+async function turnBack(from, to, nothing) {
+  const entry = from.pop();
+  if (!entry) {
+    message(nothing);
     return;
   }
-  // Une remise qui échoue (la feuille a changé de forme) est oubliée.
-  await save(edits);
+  if (entry.sheet !== state.sheet) await switchSheet(entry.sheet);
+  const p = entry.range;
+  selectRange({ r: p.r1, c: p.c1 }, { r: p.r2, c: p.c2 });
+  view(p.r1, p.c1);
+  turning = true;
+  change(entry.edits, to);
+  turning = false;
 }
+const undoLast = () => turnBack(state.undo, state.redo, "Nothing to undo.");
+const redoLast = () => turnBack(state.redo, state.undo, "Nothing to do again.");
 
 async function formatValue(format) {
   if (isCsv()) {
     message("A .csv keeps values only: use “Save as workbook” for formatting.", true);
     return;
   }
-  await save([{ kind: "formatCells", sheet: state.sheet, ranges: [rangeText(range())], format }]);
+  await change([{ kind: "formatCells", sheet: state.sheet, ranges: [rangeText(range())], format }]);
 }
 
 function toggle(key, f) {
@@ -602,7 +841,7 @@ function toggle(key, f) {
 
 const changes = () => state.data?.changes || [];
 const changesHere = () => changes().filter((x) => x.sheet === state.sheet);
-const changeAt = (r, c) => changesHere().find((x) => x.cell === cellName(r, c));
+const changeAt = (r, c) => state.changed.get(cellName(r, c));
 
 function undoEdits(x) {
   return { kind: "writeCells", sheet: x.sheet, topLeft: x.cell, rows: [[x.before ?? null]] };
@@ -624,7 +863,8 @@ async function undoAll() {
 
 async function keepAll() {
   if (!state.data) return;
-  state.seen = state.data.revision;
+  await written;
+  state.seen = revisions.get(state.current);
   state.change = -1;
   await keep(SETTINGS.seen(state.current), state.seen);
   await load();
@@ -699,19 +939,76 @@ function renderWorkbook(error) {
   if (state.data?.readOnly) ui.reading.textContent = readOnly();
   if (error || !state.data) {
     cases = [];
+    drawn = "";
     ui.zone.textContent = "";
     ui.zone.appendChild(el("div", error ? "loading error" : "loading", error || "Loading…"));
     ui.tabs.textContent = "";
+    tabsDrawn = "";
     reviewBar();
     return;
   }
-  drawTabs();
-  drawGrid();
-  reviewBar();
+  // The cell being written stays as it is: the grid waits for it.
+  const look = gridLook();
+  state.stale = !!state.edition && look !== drawn;
+  if (!state.renamed) drawTabs();
+  if (look === drawn) paintChanged();
+  else if (!state.stale) {
+    drawGrid();
+    drawn = look;
+  }
   paintSelection();
 }
 
-function drawTabs() {
+/** What the grid is drawn for: anything else is painted in place. */
+function gridLook() {
+  const d = state.data;
+  const { rows, cols } = dimensions();
+  return JSON.stringify([state.current, d.sheet, rows, cols, d.widths, d.frozenRows, d.frozenColumns]);
+}
+
+/** Paints the cells that are not as they were painted last. */
+function paintChanged() {
+  if (!drawn) return;
+  const touched = new Set();
+  for (const a of new Set([...painted.keys(), ...state.cells.keys(), ...state.changed.keys()])) {
+    const { r, c } = readCell(a);
+    const td = cases[r]?.[c];
+    if (!td || (painted.get(a) ?? "") === signature(a)) continue;
+    paintCell(td, r, c);
+    touched.add(r);
+  }
+  for (const r of touched) spill(r);
+}
+
+function signature(a) {
+  const cell = state.cells.get(a);
+  const x = state.changed.get(a);
+  if (!cell && !x) return "";
+  return JSON.stringify([cell?.v, cell?.t, styleOf(cell), x?.at, x?.before]);
+}
+
+/** A long text goes on over the empty cells after it. */
+function spill(r) {
+  const cols = cases[r].length - 1;
+  let room = 0;
+  for (let c = cols; c >= 1; c--) {
+    const cell = cellAt(r, c);
+    const td = cases[r][c];
+    const wide = widthOf(c);
+    const s = styleOf(cell);
+    const long = cell?.t === "s" && room && !s.wrap && (!s.h || s.h === "left") && (cell.v || "").length * 9 > wide;
+    td.classList.toggle("spill", !!long);
+    td.firstChild.style.width = long ? `${wide + room - 13}px` : "";
+    room = cell?.v || cell?.in || c <= (state.data.frozenColumns || 0) + 1 ? 0 : room + wide;
+  }
+}
+const widthOf = (c) => Number(state.data.widths?.[letter(c)]) || WIDTH;
+
+let tabsDrawn = "";
+function drawTabs(again = false) {
+  const look = JSON.stringify([state.current, state.data.sheets, state.sheet, isCsv(), changes().map((x) => x.sheet)]);
+  if (!again && look === tabsDrawn) return;
+  tabsDrawn = look;
   ui.tabs.textContent = "";
   const bySheet = new Map();
   for (const x of changes()) bySheet.set(x.sheet, (bySheet.get(x.sheet) || 0) + 1);
@@ -742,6 +1039,7 @@ async function switchSheet(name) {
   state.active = { r: 1, c: 1 };
   state.end = { r: 1, c: 1 };
   keep(SETTINGS.sheet(state.current), name);
+  await written;
   await load();
   reportContext();
 }
@@ -758,7 +1056,7 @@ function drawGrid() {
   const widths = [44];
   let totalWidth = 44;
   for (let c = 1; c <= cols; c++) {
-    const w = Number(d.widths?.[letter(c)]) || WIDTH;
+    const w = widthOf(c);
     widths.push(w);
     totalWidth += w;
   }
@@ -798,6 +1096,8 @@ function drawGrid() {
   thead.appendChild(tr);
   table.appendChild(thead);
 
+  painted.clear();
+  const filledRows = new Set([...state.cells.keys()].map((a) => readCell(a).r));
   const tbody = el("tbody");
   cases = [null];
   rowHeaders = [null];
@@ -836,6 +1136,7 @@ function drawGrid() {
     tbody.appendChild(row);
   }
   table.appendChild(tbody);
+  for (let r = 1; r <= rows; r++) if (filledRows.has(r)) spill(r);
   ui.zone.textContent = "";
   ui.zone.appendChild(table);
   ui.zone.scrollTop = scrolling.top;
@@ -843,10 +1144,14 @@ function drawGrid() {
   freeze();
 }
 
+const STAYS = ["chosen", "active", "edition", "pointed", "filling", "frozen-r", "frozen-c", "frozen-edge-r", "frozen-edge-c"];
 /** Le contenu et l'apparence d'une case, d'après la cellule du cœur. */
 function paintCell(td, r, c) {
   const cell = cellAt(r, c);
   const s = styleOf(cell);
+  const a = cellName(r, c);
+  if (cell || state.changed.has(a)) painted.set(a, signature(a));
+  else painted.delete(a);
   const v = td.firstChild;
   v.textContent = cell?.v ?? "";
   let className = "cell";
@@ -858,14 +1163,14 @@ function paintCell(td, r, c) {
   if (s.wrap) className += " back";
   if (s.h) className += ` h-${s.h}`;
   if (changeAt(r, c)) className += " agent";
+  // What the selection, the editor and the frozen panes put on it stays.
+  for (const k of STAYS) if (td.classList.contains(k)) className += ` ${k}`;
   td.className = className;
   const deco = [s.u ? "underline" : "", s.x ? "line-through" : ""].filter(Boolean).join(" ");
   v.style.textDecoration = deco || "";
   const background = s.fill && brightness(s.fill) != null ? s.fill : "";
   td.style.backgroundColor = background; // sans effacer le coin « agent » (background-image)
-  let color = s.color && brightness(s.color) != null && brightness(s.color) > 0.3 ? s.color : "";
-  if (background && brightness(background) > 0.6) color = s.color && brightness(s.color) < 0.5 ? s.color : "#1B1C22";
-  v.style.color = color;
+  v.style.color = readable(s.color, background);
   const x = changeAt(r, c);
   td.title = x ? `Agent · ${timeAgo(x.at)} · was ${x.before == null || x.before === "" ? "empty" : `“${x.before}”`}` : "";
 }
@@ -919,7 +1224,8 @@ function paintSelection() {
   if (td) td.classList.add("active");
   ui.address.textContent = rangeText(p);
   const cell = cellAt(state.active.r, state.active.c);
-  if (!state.edition || !state.edition.bar) ui.input.value = cell?.in ?? "";
+  if (!state.edition) ui.input.value = cell?.in ?? "";
+  placeHandle(p);
   const s = styleOf(cell);
   for (const b of ui.tools.querySelectorAll("[data-f]")) {
     const key = { bold: "b", italic: "i", underline: "u", strike: "x", wrap: "wrap" }[b.dataset.f];
@@ -930,6 +1236,14 @@ function paintSelection() {
   ui.formatName.textContent = fmt ? fmt[1].replace(", 2 decimals", "") : "Custom";
   status();
   reviewBar();
+}
+
+/** The corner of the selection one pulls to go on with what it holds. */
+const handle = el("div", "handle");
+function placeHandle(p) {
+  const td = cases[p.r2]?.[p.c2];
+  if (!td || state.edition || state.data.readOnly || p.r2 - p.r1 > 500) handle.remove();
+  else if (handle.parentElement !== td) td.appendChild(handle);
 }
 
 /** En bas à droite : somme, moyenne et nombre des cellules choisies. */
@@ -978,6 +1292,7 @@ function choose(r, c, extend = false) {
   const { rows, cols } = dimensions();
   r = Math.max(1, r);
   c = Math.max(1, c);
+  state.tabFrom = null;
   // Au-delà de ce qui est dessiné : on demande plus de lignes ou de colonnes.
   if (r > rows || c > cols) {
     state.rowsMin = Math.max(state.rowsMin, r + 30);
@@ -995,12 +1310,15 @@ function choose(r, c, extend = false) {
 }
 
 function selectRange(a, b) {
+  state.tabFrom = null;
   state.active = a;
   state.end = b;
   paintSelection();
   reportContextSoon();
 }
 
+/** Writes in the active cell: from `start` when one types on it, else in
+ *  what it holds. `bar`: in the formula bar. */
 function startEdit(start = null, bar = false) {
   if (!state.data) return;
   if (state.data.readOnly) {
@@ -1009,10 +1327,11 @@ function startEdit(start = null, bar = false) {
     return;
   }
   const { r, c } = state.active;
+  const tabFrom = state.tabFrom;
   state.end = { r, c };
-  paintSelection();
   if (bar) {
-    state.edition = { r, c, field: ui.input, bar: true };
+    state.edition = { r, c, field: ui.input, bar: true, typed: false, point: null };
+    paintSelection();
     return;
   }
   const td = cases[r]?.[c];
@@ -1024,9 +1343,17 @@ function startEdit(start = null, bar = false) {
   field.value = start != null ? start : cell?.in ?? "";
   td.classList.add("edition");
   td.appendChild(field);
-  state.edition = { r, c, field, bar: false };
+  // `typed`: the arrows leave the cell, as in any spreadsheet; opened on
+  // what it holds (Enter, F2, double click), they move in the text.
+  state.edition = { r, c, field, bar: false, typed: start != null, point: null };
+  state.tabFrom = tabFrom;
+  paintSelection();
   ui.input.value = field.value;
-  field.addEventListener("input", () => (ui.input.value = field.value));
+  field.addEventListener("input", () => {
+    if (state.edition?.field !== field) return;
+    ui.input.value = field.value;
+    suggest();
+  });
   field.addEventListener("keydown", editKeys);
   field.addEventListener("blur", () => setTimeout(() => {
     if (state.edition && state.edition.field === field && document.activeElement !== ui.input) commitEdit();
@@ -1036,54 +1363,318 @@ function startEdit(start = null, bar = false) {
   field.setSelectionRange(n, n);
 }
 
+const ARROWS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+
 function editKeys(e) {
+  const ed = state.edition;
+  if (!ed) return;
+  const arrow = ARROWS[e.key];
+  if (hints.list.length) {
+    if (e.key === "Tab" || (e.key === "Enter" && hints.chosen)) {
+      e.preventDefault();
+      takeHint();
+      return;
+    }
+    if (arrow && arrow[0] && !ed.point) {
+      e.preventDefault();
+      hints.at = (hints.at + arrow[0] + hints.list.length) % hints.list.length;
+      hints.chosen = true;
+      drawHints();
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeHints();
+      return;
+    }
+  }
   if (e.key === "Enter") {
     e.preventDefault();
-    commitEdit(e.shiftKey ? -1 : 1, "row");
+    commitEdit(e.shiftKey ? -1 : 1, 0);
   } else if (e.key === "Tab") {
     e.preventDefault();
-    commitEdit(e.shiftKey ? -1 : 1, "col");
+    commitEdit(0, e.shiftKey ? -1 : 1);
   } else if (e.key === "Escape") {
     e.preventDefault();
+    e.stopPropagation();
     cancelEdit();
+  } else if (e.key === "F2") {
+    e.preventDefault();
+    ed.typed = !ed.typed;
+    stopPointing();
+  } else if (e.key === "F4") {
+    e.preventDefault();
+    fixAddress(ed);
+  } else if (arrow && !e.ctrlKey && !e.altKey && !e.metaKey && (ed.point || (ed.typed && awaitsCell(ed)))) {
+    // "=B2*" then an arrow: the arrows choose the next cell of the formula.
+    e.preventDefault();
+    const from = ed.point ? ed.point.end : { r: ed.r, c: ed.c };
+    const to = { r: Math.max(1, from.r + arrow[0]), c: Math.max(1, from.c + arrow[1]) };
+    point(e.shiftKey && ed.point ? ed.point.start : to, to);
+  } else if (arrow && ed.typed && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault();
+    commitEdit(...arrow);
+  } else if (!/^(Shift|Control|Alt|Meta|AltGraph|CapsLock)$/.test(e.key)) {
+    stopPointing();
   }
+}
+
+// ---- The cells of a formula, chosen on the grid ------------------------------------
+
+/** The formula being written asks for a cell where the caret is. */
+function awaitsCell(ed) {
+  const caret = ed.field.selectionStart ?? ed.field.value.length;
+  return /^=(.*[=(,;+\-*/:<>&^])?\s*$/s.test(ed.field.value.slice(0, caret));
+}
+
+/** Writes these cells' address at the caret, over the one written just before. */
+function point(start, end) {
+  const ed = state.edition;
+  const { field } = ed;
+  const from = ed.point ? ed.point.from : field.selectionStart ?? field.value.length;
+  const rest = field.value.slice(ed.point ? ed.point.to : from);
+  const p = {
+    r1: Math.min(start.r, end.r), c1: Math.min(start.c, end.c),
+    r2: Math.max(start.r, end.r), c2: Math.max(start.c, end.c),
+  };
+  const text = rangeText(p);
+  field.value = field.value.slice(0, from) + text + rest;
+  const to = from + text.length;
+  ed.point = { start, end, from, to };
+  if (!ed.bar) ui.input.value = field.value;
+  field.focus();
+  field.setSelectionRange(to, to);
+  markPointed(p);
+  view(end.r, end.c);
+  closeHints();
+}
+
+function markPointed(p) {
+  for (const td of ui.zone.querySelectorAll(".pointed")) td.classList.remove("pointed");
+  if (!p) return;
+  for (let r = p.r1; r <= Math.min(p.r2, cases.length - 1); r++) {
+    for (let c = p.c1; c <= p.c2; c++) cases[r][c]?.classList.add("pointed");
+  }
+}
+
+function stopPointing() {
+  if (!state.edition?.point) return;
+  state.edition.point = null;
+  markPointed(null);
+}
+
+/** F4: B2 → $B$2 → B$2 → $B2 → B2, for the address before the caret. */
+function fixAddress(ed) {
+  const { field } = ed;
+  if (!field.value.startsWith("=")) return;
+  const caret = field.selectionStart ?? field.value.length;
+  const after = /^[A-Z$\d]*/i.exec(field.value.slice(caret))[0].length;
+  const head = field.value.slice(0, caret + after);
+  const m = /(\$?)([A-Z]{1,3})(\$?)(\d+)$/i.exec(head);
+  if (!m) return;
+  const now = (m[1] ? 2 : 0) + (m[3] ? 1 : 0);
+  const [a, b] = { 0: ["$", "$"], 3: ["", "$"], 1: ["$", ""], 2: ["", ""] }[now];
+  const text = head.slice(0, m.index) + a + m[2] + b + m[4];
+  field.value = text + field.value.slice(caret + after);
+  field.setSelectionRange(text.length, text.length);
+  if (!ed.bar) ui.input.value = field.value;
+  stopPointing();
+}
+
+// ---- The functions, while one types their name ---------------------------------------
+
+const FUNCTIONS = [
+  ["SUM", "numbers", "Adds them up"],
+  ["AVERAGE", "numbers", "Their average"],
+  ["COUNT", "values", "How many numbers"],
+  ["COUNTA", "values", "How many cells are not empty"],
+  ["COUNTIF", "range, criterion", "How many match, like “>10” or “Paid”"],
+  ["COUNTIFS", "range, criterion, …", "How many match all of them"],
+  ["COUNTBLANK", "range", "How many are empty"],
+  ["SUMIF", "range, criterion, sum range", "Adds up those that match"],
+  ["SUMIFS", "sum range, range, criterion, …", "Adds up those that match all"],
+  ["AVERAGEIF", "range, criterion, average range", "Average of those that match"],
+  ["SUMPRODUCT", "range, range", "Multiplies pair by pair, then adds up"],
+  ["MIN", "numbers", "The smallest"],
+  ["MAX", "numbers", "The largest"],
+  ["MEDIAN", "numbers", "The middle one"],
+  ["LARGE", "range, k", "The k-th largest"],
+  ["SMALL", "range, k", "The k-th smallest"],
+  ["ROUND", "number, digits", "Rounded"],
+  ["ROUNDUP", "number, digits", "Rounded up"],
+  ["ROUNDDOWN", "number, digits", "Rounded down"],
+  ["INT", "number", "Without its decimals"],
+  ["ABS", "number", "Without its sign"],
+  ["MOD", "number, divisor", "What is left of a division"],
+  ["POWER", "number, power", "Raised to a power"],
+  ["SQRT", "number", "Square root"],
+  ["RAND", "", "A number from 0 to 1"],
+  ["RANDBETWEEN", "bottom, top", "A whole number between the two"],
+  ["IF", "test, if true, if false", "One or the other"],
+  ["IFS", "test, value, …", "The first that is true"],
+  ["IFERROR", "value, if error", "Something else than an error"],
+  ["AND", "tests", "All true"],
+  ["OR", "tests", "One true"],
+  ["NOT", "test", "The opposite"],
+  ["VLOOKUP", "value, table, column, FALSE", "Looks up in the first column"],
+  ["XLOOKUP", "value, look in, give back", "Looks up in one, answers from the other"],
+  ["INDEX", "range, row, column", "The cell at that place"],
+  ["MATCH", "value, range, 0", "At which place it is"],
+  ["TODAY", "", "Today's date"],
+  ["NOW", "", "The date and the time"],
+  ["DATE", "year, month, day", "A date"],
+  ["YEAR", "date", "Its year"],
+  ["MONTH", "date", "Its month"],
+  ["DAY", "date", "Its day"],
+  ["WEEKDAY", "date, 2", "Its day of the week, Monday is 1"],
+  ["DAYS", "end, start", "The days between two dates"],
+  ["EDATE", "date, months", "So many months later"],
+  ["EOMONTH", "date, months", "The end of a month"],
+  ["CONCATENATE", "texts", "One after the other"],
+  ["TEXTJOIN", "separator, TRUE, texts", "One after the other, separated"],
+  ["TEXT", "value, format", "Written in a format, like “0.00”"],
+  ["LEFT", "text, count", "Its first characters"],
+  ["RIGHT", "text, count", "Its last characters"],
+  ["MID", "text, start, count", "Characters from the middle"],
+  ["LEN", "text", "How many characters"],
+  ["UPPER", "text", "IN CAPITALS"],
+  ["LOWER", "text", "in small letters"],
+  ["TRIM", "text", "Without the spaces around"],
+  ["PMT", "rate, periods, amount", "What to pay each time on a loan"],
+];
+const hints = { list: [], at: 0, chosen: false, inside: null };
+
+/** The word before the caret: the functions it starts, or the one it is in. */
+function suggest() {
+  const { field } = state.edition;
+  hints.list = [];
+  hints.at = 0;
+  hints.chosen = false;
+  hints.inside = null;
+  const head = field.value.slice(0, field.selectionStart ?? field.value.length).replace(/"(?:[^"]|"")*("|$)/g, "");
+  if (head.startsWith("=")) {
+    const word = /(?:^|[^A-Z\d.$!])([A-Z]{2,})$/i.exec(head)?.[1].toUpperCase();
+    if (word) hints.list = FUNCTIONS.filter(([n]) => n.startsWith(word)).slice(0, 6);
+    if (!hints.list.length) {
+      let depth = 0;
+      for (let i = head.length - 1; i > 0 && !hints.inside; i--) {
+        if (head[i] === ")") depth++;
+        else if (head[i] === "(" && depth-- === 0) {
+          const name = /([A-Z][A-Z\d.]*)$/i.exec(head.slice(0, i))?.[1].toUpperCase();
+          hints.inside = FUNCTIONS.find(([n]) => n === name) ?? null;
+          depth = 0;
+        }
+      }
+    }
+  }
+  drawHints();
+}
+
+function closeHints() {
+  hints.list = [];
+  hints.inside = null;
+  drawHints();
+}
+
+function drawHints() {
+  const box = $("hints");
+  box.textContent = "";
+  const shown = hints.list.length ? hints.list : hints.inside ? [hints.inside] : [];
+  box.classList.toggle("is-hidden", !shown.length);
+  if (!shown.length || !state.edition) return;
+  shown.forEach((f, i) => {
+    const b = el("button", `hint-line${hints.list.length && i === hints.at ? " at" : ""}`);
+    b.type = "button";
+    b.appendChild(el("b", "", f[0]));
+    b.appendChild(el("span", "hint-args", `(${f[1]})`));
+    b.appendChild(el("span", "hint-what", f[2]));
+    b.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      if (!hints.list.length) return;
+      hints.at = i;
+      takeHint();
+    });
+    box.appendChild(b);
+  });
+  const at = state.edition.field.getBoundingClientRect();
+  const size = box.getBoundingClientRect();
+  const under = at.bottom + 4 + size.height < window.innerHeight;
+  box.style.top = `${under ? at.bottom + 4 : at.top - size.height - 4}px`;
+  box.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - size.width - 8))}px`;
+}
+
+function takeHint() {
+  const { field, bar } = state.edition;
+  const [name, args] = hints.list[hints.at];
+  const caret = field.selectionStart ?? field.value.length;
+  const head = field.value.slice(0, caret).replace(/[A-Z]+$/i, "") + name + (args ? "(" : "()");
+  field.value = head + field.value.slice(caret);
+  field.focus();
+  field.setSelectionRange(head.length, head.length);
+  if (!bar) ui.input.value = field.value;
+  suggest();
 }
 
 function finishEdit() {
   const ed = state.edition;
+  if (!ed) return null;
+  stopPointing();
   state.edition = null;
-  if (ed && !ed.bar) {
+  closeHints();
+  if (!ed.bar) {
     ed.field.remove();
     cases[ed.r]?.[ed.c]?.classList.remove("edition");
   }
+  if (state.stale) renderWorkbook();
   return ed;
 }
 
 function cancelEdit() {
   const ed = finishEdit();
   if (!ed) return;
-  ui.input.value = cellAt(ed.r, ed.c)?.in ?? "";
   if (ed.bar) ui.input.blur();
   ui.zone.focus();
+  paintSelection();
 }
 
-async function commitEdit(step = 0, direction = "row") {
+/** "=SUM(B2:B9" is as good as "=SUM(B2:B9)". */
+function closed(text) {
+  if (!text.startsWith("=")) return text;
+  const bare = text.replace(/"(?:[^"]|"")*"/g, "");
+  const open = bare.split("(").length - bare.split(")").length;
+  return open > 0 && !bare.includes('"') ? text + ")".repeat(open) : text;
+}
+
+/** Writes what was typed, then goes `dr` rows and `dc` columns further. After
+ *  a row of Tabs, Enter goes under the first of them. */
+async function commitEdit(dr = 0, dc = 0) {
   const ed = state.edition;
   if (!ed) return;
-  const text = ed.field.value;
+  const text = closed(ed.field.value);
+  const tabFrom = state.tabFrom;
   finishEdit();
   ui.zone.focus();
   const before = cellAt(ed.r, ed.c)?.in ?? "";
-  if (step) choose(direction === "row" ? ed.r + step : ed.r, direction === "col" ? ed.c + step : ed.c);
-  if (text === before) return;
-  if (isCsv() && text.startsWith("=")) {
+  let done = null;
+  if (text === before) paintSelection();
+  else if (isCsv() && text.startsWith("=")) {
     message("A .csv keeps values only: use “Save as workbook” for formulas.", true);
-    return;
-  }
-  await write(ed.r, ed.c, [[text]]);
+  } else done = write(ed.r, ed.c, [[text]]);
+  if (dc) goByTab(ed.r, ed.c, dc, tabFrom);
+  else if (dr > 0 && tabFrom != null) choose(ed.r + dr, tabFrom);
+  else if (dr) choose(ed.r + dr, ed.c);
+  else paintSelection();
+  await done;
+}
+
+function goByTab(r, c, dc, from = state.tabFrom) {
+  choose(r, c + dc);
+  if (dc > 0) state.tabFrom = from ?? c;
 }
 
 // La grille : souris.
+let handlePressed = 0;
 ui.zone.addEventListener("mousedown", (e) => {
   const td = e.target.closest("td.cell");
   if (!td || e.button !== 0) return;
@@ -1091,12 +1682,20 @@ ui.zone.addEventListener("mousedown", (e) => {
   e.preventDefault();
   const r = Number(td.dataset.r);
   const c = Number(td.dataset.c);
-  // Une formule en cours : un clic ajoute l'adresse de la case.
+  // Une formule en cours : un clic ajoute l'adresse de la case (en tirant,
+  // celle d'une plage).
   const ed = state.edition;
-  if (ed && ed.field.value.startsWith("=") && /[=(,+\-*/:]$/.test(ed.field.value)) {
-    ed.field.value += cellName(r, c);
-    if (!ed.bar) ui.input.value = ed.field.value;
-    ed.field.focus();
+  if (ed && (ed.point || awaitsCell(ed))) {
+    point(e.shiftKey && ed.point ? ed.point.start : { r, c }, { r, c });
+    state.pointing = true;
+    return;
+  }
+  if (e.target === handle) {
+    ui.zone.focus();
+    // Twice: down to where the column beside ends.
+    if (Date.now() - handlePressed < 400) fillDownAlong();
+    else state.filling = { to: null };
+    handlePressed = Date.now();
     return;
   }
   if (ed) commitEdit();
@@ -1105,16 +1704,31 @@ ui.zone.addEventListener("mousedown", (e) => {
   state.dragging = true;
 });
 ui.zone.addEventListener("mouseover", (e) => {
-  if (!state.dragging) return;
+  if (!state.dragging && !state.pointing && !state.filling) return;
   const td = e.target.closest("td.cell");
   if (!td) return;
   const r = Number(td.dataset.r);
   const c = Number(td.dataset.c);
+  if (state.pointing) {
+    if (state.edition?.point) point(state.edition.point.start, { r, c });
+    return;
+  }
+  if (state.filling) {
+    pullTo(r, c);
+    return;
+  }
   if (r === state.end.r && c === state.end.c) return;
   state.end = { r, c };
   paintSelection();
 });
 document.addEventListener("mouseup", () => {
+  state.pointing = false;
+  if (state.filling) {
+    const { to } = state.filling;
+    pullTo(null);
+    state.filling = null;
+    if (to) fillTo(to);
+  }
   if (state.dragging) {
     state.dragging = false;
     reportContextSoon();
@@ -1122,7 +1736,7 @@ document.addEventListener("mouseup", () => {
 });
 ui.zone.addEventListener("dblclick", (e) => {
   const td = e.target.closest("td.cell");
-  if (!td) return;
+  if (!td || e.target === handle || state.edition) return;
   choose(Number(td.dataset.r), Number(td.dataset.c));
   startEdit();
 });
@@ -1155,6 +1769,9 @@ ui.input.addEventListener("keydown", (e) => {
   if (!state.edition) startEdit(null, true);
   editKeys(e);
 });
+ui.input.addEventListener("input", () => {
+  if (state.edition?.bar) suggest();
+});
 ui.input.addEventListener("blur", () => setTimeout(() => {
   if (state.edition && state.edition.bar && document.activeElement !== ui.input) commitEdit();
 }, 0));
@@ -1176,34 +1793,55 @@ document.addEventListener("keydown", (e) => {
   if (target && target !== ui.zone && target !== document.body && /INPUT|TEXTAREA|BUTTON/.test(target.tagName)) return;
   const { r, c } = state.active;
   const f = state.end;
-  const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-  if (arrows[e.key]) {
+  const key = e.key.toLowerCase();
+  if (ARROWS[e.key]) {
     e.preventDefault();
-    const [dr, dc] = arrows[e.key];
-    if (e.shiftKey) choose(f.r + dr, f.c + dc, true);
-    else choose(r + dr, c + dc);
+    const [dr, dc] = ARROWS[e.key];
+    const from = e.shiftKey ? f : { r, c };
+    const to = ctrl ? edge(from.r, from.c, dr, dc) : { r: from.r + dr, c: from.c + dc };
+    choose(to.r, to.c, e.shiftKey);
+  } else if (e.key === "Home") {
+    e.preventDefault();
+    choose(ctrl ? 1 : e.shiftKey ? f.r : r, 1, e.shiftKey);
+  } else if (e.key === "End") {
+    e.preventDefault();
+    const last = parseRange(state.data.filledRange) ?? { r2: 1, c2: 1 };
+    const row = ctrl ? last.r2 : e.shiftKey ? f.r : r;
+    let col = last.c2;
+    while (!ctrl && col > 1 && !cellAt(row, col)?.in) col--;
+    choose(row, col, e.shiftKey);
+  } else if (e.key === "PageDown" || e.key === "PageUp") {
+    e.preventDefault();
+    const by = Math.max(1, Math.floor(ui.zone.clientHeight / HEIGHT) - 2) * (e.key === "PageUp" ? -1 : 1);
+    choose((e.shiftKey ? f.r : r) + by, e.shiftKey ? f.c : c, e.shiftKey);
   } else if (e.key === "Tab") {
     e.preventDefault();
-    choose(r, c + (e.shiftKey ? -1 : 1));
+    goByTab(r, c, e.shiftKey ? -1 : 1);
   } else if (e.key === "Enter" || e.key === "F2") {
     e.preventDefault();
     startEdit();
   } else if (e.key === "Delete" || e.key === "Backspace") {
     e.preventDefault();
     clearSelection();
-  } else if (ctrl && e.key.toLowerCase() === "z") {
+  } else if (ctrl && (key === "y" || (key === "z" && e.shiftKey))) {
+    e.preventDefault();
+    redoLast();
+  } else if (ctrl && key === "z") {
     e.preventDefault();
     undoLast();
-  } else if (ctrl && e.key.toLowerCase() === "b") {
+  } else if (ctrl && key === "d" && !e.shiftKey) {
+    e.preventDefault();
+    fillDown();
+  } else if (ctrl && key === "b") {
     e.preventDefault();
     toggle("b", "bold");
-  } else if (ctrl && e.key.toLowerCase() === "i") {
+  } else if (ctrl && key === "i") {
     e.preventDefault();
     toggle("i", "italic");
-  } else if (ctrl && e.key.toLowerCase() === "u") {
+  } else if (ctrl && key === "u") {
     e.preventDefault();
     toggle("u", "underline");
-  } else if (ctrl && e.key.toLowerCase() === "a") {
+  } else if (ctrl && key === "a") {
     e.preventDefault();
     const { rows, cols } = dimensions();
     selectRange({ r: 1, c: 1 }, { r: rows, c: cols });
@@ -1215,40 +1853,291 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+/** Ctrl+arrow: the end of what is filled that way, or the next filled cell. */
+function edge(r, c, dr, dc) {
+  const last = parseRange(state.data.filledRange) ?? { r2: 1, c2: 1 };
+  const inside = (q) => q.r >= 1 && q.c >= 1 && q.r <= last.r2 && q.c <= last.c2;
+  const filled = (q) => !!cellAt(q.r, q.c)?.in;
+  const next = (q) => ({ r: q.r + dr, c: q.c + dc });
+  let q = { r, c };
+  if (filled(q) && filled(next(q))) {
+    while (filled(next(q))) q = next(q);
+    return q;
+  }
+  for (q = next(q); inside(q); q = next(q)) if (filled(q)) return q;
+  const { rows, cols } = dimensions();
+  if (dr) return { r: dr < 0 ? 1 : Math.max(r, r >= last.r2 ? rows : last.r2), c };
+  return { r, c: dc < 0 ? 1 : Math.max(c, c >= last.c2 ? cols : last.c2) };
+}
+
 // Copier, couper, coller : du texte séparé par des tabulations (Excel, Sheets).
 function selectionText(p, field = "v") {
   const rows = [];
   for (let r = p.r1; r <= p.r2; r++) {
     const l = [];
-    for (let c = p.c1; c <= p.c2; c++) l.push(cellAt(r, c)?.[field] ?? "");
+    for (let c = p.c1; c <= p.c2; c++) {
+      const text = cellAt(r, c)?.[field] ?? "";
+      l.push(/[\t\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+    }
     rows.push(l.join("\t"));
   }
   return rows.join("\n");
 }
-document.addEventListener("copy", (e) => {
-  if (!state.data || state.edition || (e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) return;
+
+/** The rows of a text copied from a spreadsheet. */
+function rowsOf(text) {
+  const rows = [[]];
+  const parts = /(?:"((?:[^"]|"")*)"(?=[\t\n]|$)|([^\t\n]*))([\t\n]|$)/g;
+  const clean = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+  for (let m; (m = parts.exec(clean)); ) {
+    rows.at(-1).push(m[1] != null ? m[1].replaceAll('""', '"') : m[2]);
+    if (m[3] === "") break;
+    if (m[3] === "\n") rows.push([]);
+  }
+  return rows;
+}
+
+/** Keeps the cells as they are: pasted here, formulas follow, and looks too. */
+function takeCells(p, cut) {
+  const cells = [];
+  for (let r = p.r1; r <= p.r2; r++) {
+    const row = [];
+    for (let c = p.c1; c <= p.c2; c++) {
+      const cell = cellAt(r, c);
+      row.push({ in: cell?.in ?? null, style: styleOf(cell) });
+    }
+    cells.push(row);
+  }
+  state.clip = { text: selectionText(p), cells, r: p.r1, c: p.c1, cut };
+}
+
+const inField = (e) => !state.data || state.edition || (e.target && /INPUT|TEXTAREA/.test(e.target.tagName));
+
+function copySelection(e, cut) {
+  if (inField(e)) return;
   e.preventDefault();
-  e.clipboardData.setData("text/plain", selectionText(range()));
-});
-document.addEventListener("cut", (e) => {
-  if (!state.data || state.edition || (e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) return;
-  e.preventDefault();
-  e.clipboardData.setData("text/plain", selectionText(range()));
-  clearSelection();
-});
+  // A whole column or row: only what it holds.
+  const p = range();
+  const q = cellsIn(p);
+  const held = q.r2 >= q.r1 && q.c2 >= q.c1 ? q : { ...p, r2: p.r1, c2: p.c1 };
+  takeCells(p.r2 - p.r1 > 500 || p.r2 === dimensions().rows || p.c2 === dimensions().cols ? held : p, cut);
+  e.clipboardData.setData("text/plain", state.clip.text);
+  if (cut) clearSelection();
+}
+document.addEventListener("copy", (e) => copySelection(e, false));
+document.addEventListener("cut", (e) => copySelection(e, true));
 document.addEventListener("paste", (e) => {
-  if (!state.data || state.edition || (e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) return;
+  if (inField(e)) return;
   const text = e.clipboardData?.getData("text/plain");
   if (!text) return;
   e.preventDefault();
-  const rows = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
-  if (rows.length * Math.max(...rows.map((l) => l.length)) > 10000) {
+  const clip = state.clip?.text === text.replace(/\r\n?/g, "\n") ? state.clip : null;
+  const source = clip ? clip.cells : rowsOf(text).map((l) => l.map((t) => ({ in: t || null })));
+  const h = source.length;
+  const w = Math.max(...source.map((l) => l.length));
+  const p = range();
+  // On a larger selection: as many times as it takes to fill it.
+  const times = (n, size) => (n > size && n % size === 0 ? n / size : 1);
+  const rows = h * times(p.r2 - p.r1 + 1, h);
+  const cols = w * times(p.c2 - p.c1 + 1, w);
+  if (rows * cols > 10000) {
     message("Paste at most 10,000 cells at once.", true);
     return;
   }
-  const p = range();
-  write(p.r1, p.c1, rows);
+  lay(p.r1, p.c1, rows, cols, (i, j) => {
+    const cell = source[i % h][j % w] ?? { in: null };
+    if (!clip || clip.cut || !cell.in?.startsWith("=")) return cell;
+    const from = { r: clip.r + (i % h), c: clip.c + (j % w) };
+    return { in: formulas.moved(cell.in, p.r1 + i - from.r, p.c1 + j - from.c), style: cell.style };
+  });
+  selectRange({ r: p.r1, c: p.c1 }, { r: p.r1 + rows - 1, c: p.c1 + cols - 1 });
 });
+
+/** Fills a rectangle with cells ({ in, style }): what they hold, their look. */
+function lay(r, c, rows, cols, cellFor) {
+  const values = [];
+  const looks = [];
+  for (let i = 0; i < rows; i++) {
+    const row = [];
+    for (let j = 0; j < cols; j++) {
+      const cell = cellFor(i, j);
+      // A .csv keeps values only.
+      row.push(isCsv() && cell.in?.startsWith("=") ? null : cell.in);
+      const now = styleOf(cellAt(r + i, c + j));
+      if (cell.style && JSON.stringify(now) !== JSON.stringify(cell.style)) looks.push([cellName(r + i, c + j), cell.style]);
+    }
+    values.push(row);
+  }
+  return write(r, c, values, isCsv() ? [] : lookEdits(looks).slice(0, MAX_EDITS - 1));
+}
+
+// ---- Going on with what is selected: the corner, Ctrl+D ----------------------------
+
+/** While the corner is pulled: which cells would be filled. */
+function pullTo(r, c) {
+  for (const td of ui.zone.querySelectorAll(".filling")) td.classList.remove("filling");
+  if (r == null) return;
+  const p = range();
+  const down = Math.max(r - p.r2, p.r1 - r, 0);
+  const across = Math.max(c - p.c2, p.c1 - c, 0);
+  if (!down && !across) {
+    state.filling.to = null;
+    return;
+  }
+  const to = down >= across
+    ? { r1: Math.min(p.r1, r), r2: Math.max(p.r2, r), c1: p.c1, c2: p.c2 }
+    : { r1: p.r1, r2: p.r2, c1: Math.min(p.c1, c), c2: Math.max(p.c2, c) };
+  state.filling.to = to;
+  for (let i = to.r1; i <= to.r2; i++) for (let j = to.c1; j <= to.c2; j++) cases[i]?.[j]?.classList.add("filling");
+}
+
+/** Goes on with the selection up to there, as a series if it is one. */
+function fillTo(to) {
+  const p = range();
+  const along = to.c1 === p.c1 && to.c2 === p.c2 ? "row" : "col";
+  const asDate = (cell) => cell?.t === "n" && /[ymd]/i.test(styleOf(cell).fmt || "") && !/[#0]/.test(styleOf(cell).fmt);
+  const line = (n) => {
+    const cells = [];
+    if (along === "row") for (let r = p.r1; r <= p.r2; r++) cells.push(cellAt(r, n));
+    else for (let c = p.c1; c <= p.c2; c++) cells.push(cellAt(n, c));
+    const next = formulas.series(cells.map((x) =>
+      asDate(x) ? { in: String(x.n), date: true } : { in: x?.in ?? "" }), along);
+    return (i) => ({
+      in: next(i) || null,
+      style: styleOf(cells[((i % cells.length) + cells.length) % cells.length]),
+    });
+  };
+  const lines = new Map();
+  const at = (n) => lines.get(n) ?? lines.set(n, line(n)).get(n);
+  // Only the new part: before the selection, or after it.
+  const part = along === "row"
+    ? to.r1 < p.r1 ? { ...to, r2: p.r1 - 1 } : { ...to, r1: p.r2 + 1 }
+    : to.c1 < p.c1 ? { ...to, c2: p.c1 - 1 } : { ...to, c1: p.c2 + 1 };
+  lay(part.r1, part.c1, part.r2 - part.r1 + 1, part.c2 - part.c1 + 1, (i, j) =>
+    along === "row" ? at(part.c1 + j)(part.r1 + i - p.r1) : at(part.r1 + i)(part.c1 + j - p.c1));
+  selectRange({ r: to.r1, c: to.c1 }, { r: to.r2, c: to.c2 });
+}
+
+/** Down to where the column beside stops. */
+function fillDownAlong() {
+  const p = range();
+  const beside = [p.c1 - 1, p.c2 + 1].find((c) => cellAt(p.r2, c)?.in && cellAt(p.r2 + 1, c)?.in);
+  if (!beside) return;
+  let r = p.r2;
+  while (cellAt(r + 1, beside)?.in) r++;
+  fillTo({ ...p, r2: r });
+}
+
+/** Ctrl+D: the first row of the selection on all of it, or the row above. */
+function fillDown() {
+  const p = range();
+  const from = p.r1 === p.r2 ? p.r1 - 1 : p.r1;
+  if (from < 1) return;
+  const first = p.r1 === p.r2 ? p.r1 : p.r1 + 1;
+  lay(first, p.c1, p.r2 - first + 1, p.c2 - p.c1 + 1, (i, j) => {
+    const cell = cellAt(from, p.c1 + j);
+    return { in: cell?.in ? formulas.moved(cell.in, first + i - from, 0) : null, style: styleOf(cell) };
+  });
+}
+
+/** Σ: the sum of the numbers above, or of those before. */
+function autoSum() {
+  if (isCsv()) {
+    message("A .csv keeps values only: use “Save as workbook” for formulas.", true);
+    return;
+  }
+  const p = range();
+  const number = (r, c) => cellAt(r, c)?.t === "n" || cellAt(r, c)?.in?.startsWith("=");
+  // Several cells chosen: their sum, just under them.
+  if (p.r1 !== p.r2 && p.r2 < dimensions().rows) {
+    const free = !Array.from({ length: p.c2 - p.c1 + 1 }, (_, j) => cellAt(p.r2, p.c1 + j)?.in).some(Boolean);
+    const under = free ? p.r2 : p.r2 + 1;
+    write(under, p.c1, [Array.from({ length: p.c2 - p.c1 + 1 }, (_, j) =>
+      `=SUM(${cellName(p.r1, p.c1 + j)}:${cellName(under - 1, p.c1 + j)})`)]);
+    return;
+  }
+  const { r, c } = state.active;
+  let [r1, c1] = [r, c];
+  while (r1 > 1 && number(r1 - 1, c)) r1--;
+  if (r1 === r) while (c1 > 1 && number(r, c1 - 1)) c1--;
+  if (r1 < r) startEdit(`=SUM(${cellName(r1, c)}:${cellName(r - 1, c)})`);
+  else if (c1 < c) startEdit(`=SUM(${cellName(r, c1)}:${cellName(r, c - 1)})`);
+  else startEdit("=SUM(");
+}
+
+// ---- Column widths, by their edge ------------------------------------------------------
+
+const NEAR = 5; // px on each side of the edge
+let resizing = null; // { c, x, from, width }
+let edgePressed = { c: 0, t: 0 };
+
+/** The column whose right edge is under the pointer. */
+function edgeAt(e) {
+  const th = e.target.closest?.("th.letter");
+  if (!th) return 0;
+  const box = th.getBoundingClientRect();
+  const c = colHeaders.indexOf(th);
+  if (box.right - e.clientX <= NEAR) return c;
+  return e.clientX - box.left <= NEAR && c > 1 ? c - 1 : 0;
+}
+
+ui.zone.addEventListener("mousemove", (e) => {
+  const th = e.target.closest?.("th.letter");
+  if (th && !resizing) th.style.cursor = edgeAt(e) ? "col-resize" : "";
+});
+// Before the header's own handler, which selects the column.
+ui.zone.addEventListener("mousedown", (e) => {
+  const c = e.button === 0 && !isCsv() && !state.data?.readOnly ? edgeAt(e) : 0;
+  if (!c) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (state.edition) commitEdit();
+  if (edgePressed.c === c && Date.now() - edgePressed.t < 400) {
+    fitColumn(c);
+    return;
+  }
+  edgePressed = { c, t: Date.now() };
+  resizing = { c, x: e.clientX, from: widthOf(c), width: widthOf(c) };
+}, true);
+document.addEventListener("mousemove", (e) => {
+  if (!resizing) return;
+  resizing.width = Math.round(Math.max(24, Math.min(1000, resizing.from + e.clientX - resizing.x)));
+  showWidth(resizing.c, resizing.width);
+});
+document.addEventListener("mouseup", () => {
+  if (!resizing) return;
+  const { c, from, width } = resizing;
+  resizing = null;
+  if (width !== from) setWidth(c, width);
+});
+
+function showWidth(c, width) {
+  const table = ui.zone.querySelector(".grid");
+  table.style.width = `${parseFloat(table.style.width) + width - parseFloat(colHeaders[c].style.width)}px`;
+  colHeaders[c].style.width = `${width}px`;
+  for (let r = 1; r < cases.length; r++) cases[r][c].style.width = `${width}px`;
+}
+
+function setWidth(c, width) {
+  showWidth(c, width);
+  state.data.widths = { ...state.data.widths, [letter(c)]: width };
+  drawn = gridLook();
+  for (let r = 1; r < cases.length; r++) spill(r);
+  structure({ kind: "setColumnWidths", sheet: state.sheet, columns: `${letter(c)}:${letter(c)}`, widthInPixels: width });
+}
+
+/** As wide as the longest text of the column. */
+function fitColumn(c) {
+  const pen = document.createElement("canvas").getContext("2d");
+  const font = getComputedStyle(cases[1][c].firstChild);
+  let width = 0;
+  for (const cell of state.cells.values()) {
+    if (!cell.v || readCell(cell.a).c !== c) continue;
+    pen.font = `${styleOf(cell).b ? 600 : font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+    width = Math.max(width, pen.measureText(cell.v).width);
+  }
+  if (width) setWidth(c, Math.round(Math.max(40, Math.min(600, width + 18))));
+}
 
 // ---- Barre d'outils, menus ---------------------------------------------------------
 
@@ -1283,13 +2172,18 @@ function article(menu, text, action, className = "", hint = "") {
 const line = (menu) => menu.appendChild(el("div", "menu-line"));
 const menuTitle = (menu, t) => menu.appendChild(el("div", "menu-title", t));
 
+function forgetUndo() {
+  state.undo = [];
+  state.redo = [];
+}
+
 function structure(edit) {
   if (isCsv() && /Sheet$/.test(edit.kind)) {
     message("A .csv holds one sheet: use “Save as workbook”.", true);
     return;
   }
   // Les adresses changent : ce que Ctrl+Z remettrait ne tombe plus juste.
-  if (edit.kind !== "setColumnWidths" && edit.kind !== "setSheetSettings") state.undo = [];
+  if (edit.kind !== "setColumnWidths" && edit.kind !== "setSheetSettings") forgetUndo();
   return save([edit]);
 }
 
@@ -1360,7 +2254,7 @@ function deleteSheet(name) {
   armedSheet = { name: null, t: 0 };
   const rest = state.data.sheets.find((x) => x !== name);
   state.sheet = rest;
-  state.undo = [];
+  forgetUndo();
   save([{ kind: "deleteSheet", sheet: name }]);
 }
 
@@ -1379,7 +2273,7 @@ function renameSheet(name, tab) {
     state.renamed = false;
     const fresh = field.value.trim();
     if (keepName && fresh && fresh !== name) {
-      state.undo = [];
+      forgetUndo();
       const ok = await save([{ kind: "renameSheet", sheet: name, name: fresh }]);
       if (ok && state.sheet === name) {
         state.sheet = fresh;
@@ -1387,7 +2281,7 @@ function renameSheet(name, tab) {
         await load();
       }
     }
-    drawTabs();
+    drawTabs(true);
   };
   field.addEventListener("keydown", (e) => {
     if (e.key === "Enter") finish(true);
@@ -1463,6 +2357,8 @@ ui.tools.addEventListener("click", (e) => {
     formatValue({ horizontal: s.h === b.dataset.h ? "general" : b.dataset.h });
   } else if (b.dataset.fmt) {
     formatValue({ numberFormat: b.dataset.fmt });
+  } else if (b.dataset.sum) {
+    if (!state.edition) autoSum();
   } else if (b.dataset.menu === "color") {
     colorMenu(b, COLORS, "textColor");
   } else if (b.dataset.menu === "background") {

@@ -273,6 +273,7 @@
 			if (change('windows', w.windows)) windows = w.windows;
 			declareZone();
 			followApp();
+			leaveIfClosed();
 			measureBox();
 			closeStaleViews();
 			if (!appInfo) loadApps();
@@ -700,6 +701,18 @@
 	});
 	onMount(() => () => {
 		session.here = null;
+	});
+
+	/** The app of the tab was closed (Ctrl+W): back to the overview. */
+	let shown: number | undefined;
+	function leaveIfClosed() {
+		const closed = shown !== undefined && !windows.some((w) => w.id === shown);
+		shown = tabView?.id;
+		if (closed && appTab && !tabView && Date.now() - launch > 1000) void choose({ kind: 'overview' });
+	}
+	onMount(() => {
+		window.addEventListener('hubio:closed', refresh);
+		return () => window.removeEventListener('hubio:closed', refresh);
 	});
 
 	/** Les vues de ce hub dont la ressource n'y est plus (retirée, mise à la

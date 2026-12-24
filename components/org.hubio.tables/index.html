@@ -67,6 +67,7 @@
         <button class="tool large" data-menu="format" title="Number format"><span id="formatName">General</span> ▾</button>
         <button class="tool" data-fmt="0%" title="Percent">%</button>
         <button class="tool" data-fmt="#,##0.00" title="Number with 2 decimals">.00</button>
+        <button class="tool" data-sum="1" title="Sum of the numbers above">Σ</button>
         <span class="tools-line"></span>
         <button class="tool large" data-menu="freeze" title="Freeze rows and columns">Freeze ▾</button>
       </div>
@@ -87,9 +88,11 @@
   </main>
 </div>
 <div id="menu" class="menu is-hidden"></div>
+<div id="hints" class="hints is-hidden"></div>
 <div id="message" class="is-hidden"></div>
 
 <script src="hubio.js"></script>
+<script src="formulas.js"></script>
 <script src="tables.js"></script>
 </body>
 </html>

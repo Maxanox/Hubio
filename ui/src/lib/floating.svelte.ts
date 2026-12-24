@@ -69,6 +69,9 @@ class Windows {
 	watch(): () => void {
 		this.refresh();
 		(window as unknown as { __hubioReader?: unknown }).__hubioReader = this.#reader;
+		// An app was closed from the keyboard: known at once.
+		(window as unknown as { __hubioClosed?: unknown }).__hubioClosed = () =>
+			this.refresh().then(() => window.dispatchEvent(new Event('hubio:closed')));
 		const t = setInterval(() => this.refresh(), 1000);
 		// Pendant une visite, le bandeau doit suivre la page de près (chez
 		// qui l'on est) : un sondage plus serré, seulement tant qu'elle dure.

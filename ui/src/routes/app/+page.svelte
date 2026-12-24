@@ -11,6 +11,8 @@
 	import { core, findView, shell, type AppInfo, type WindowInfo } from '#lib';
 	import { session } from '#lib/session.svelte.js';
 	import { memo } from '#lib/memo.js';
+	import { placeBefore } from '#lib/places.js';
+	import { page } from '$app/state';
 	import { sayAppError } from '#lib/app-errors.js';
 	import AppRights from '#lib/components/home/AppRights.svelte';
 
@@ -49,6 +51,7 @@
 		if (session.modal) return void (afterModal = true);
 		error = '';
 		launch = Date.now();
+		opening = true;
 		declareZone();
 		try {
 			let already = findView(windows, id);
@@ -67,7 +70,23 @@
 			if (session.modal) await session.overAgain();
 		} catch (e) {
 			error = (e as Error).message;
+		} finally {
+			shown = undefined;
+			opening = false;
+			void refresh();
 		}
+	}
+
+	/** The app closed (Ctrl+W, the menu of what is open): back to where one
+	 *  was. Closed to open again (another version), it stays. */
+	let opening = false;
+	let shown: number | undefined;
+	function leaveIfClosed() {
+		const closed = !opening && shown !== undefined && !windows.some((w) => w.id === shown);
+		shown = view?.id;
+		if (!closed || view || toApprove) return;
+		const isOpen = (app: string) => windows.some((w) => w.app_id === app && !w.beside);
+		void goto(placeBefore(page.url.hash, isOpen));
 	}
 	$effect(() => {
 		if (!session.modal && afterModal) {
@@ -98,6 +117,7 @@
 			const w = await shell.windows();
 			if (JSON.stringify(w.windows) !== JSON.stringify(windows)) windows = w.windows;
 			sayAppError(view, app);
+			leaveIfClosed();
 			if (error.startsWith('Reading: ')) error = '';
 		} catch (e) {
 			error = 'Reading: ' + (e as Error).message;
@@ -123,9 +143,11 @@
 		});
 		const polling = setInterval(refresh, 1500);
 		window.addEventListener('resize', declareZone);
+		window.addEventListener('hubio:closed', refresh);
 		return () => {
 			clearInterval(polling);
 			window.removeEventListener('resize', declareZone);
+			window.removeEventListener('hubio:closed', refresh);
 		};
 	});
 </script>

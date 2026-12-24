@@ -1792,6 +1792,8 @@ impl State {
                         }
                         None => views.close_focused(),
                     }
+                    // Its page is empty now: the home page leaves it.
+                    self.tell_home("__hubioClosed", &serde_json::Value::Null);
                 }
                 ShortcutAction::Beside => {
                     self.tell_home("__hubioBeside", &serde_json::Value::Null);
