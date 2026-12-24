@@ -73,7 +73,7 @@ const writing = (() => {
     return f;
   }
 
-  const partsOf = ({ kind, mark, indent, text }) => ({ kind, mark, indent, text });
+  const partsOf = ({ kind, mark, end, indent, text }) => ({ kind, mark, end, indent, text });
   const isAsRead = (f) => f.was && ["kind", "mark", "indent", "text"].every((k) => f.was[k] === f[k]);
 
   /** Its Markdown; empty when it says nothing. */
@@ -347,7 +347,7 @@ const writing = (() => {
     return {
       doc: state.doc, id: null, base: "", saved: null, was: null, prev: null, above: null,
       kind: "p", mark: "", indent: "", text: "", also: [], split: [], typing: true,
-      failed: null, conflict: null, timer: 0, turn: 0,
+      past: [], future: [], pastAt: 0, failed: null, conflict: null, timer: 0, turn: 0,
       local: `new-${++count}`, ...from,
     };
   }
@@ -406,9 +406,41 @@ const writing = (() => {
     f.mirror.textContent = `${f.text || HINTS[f.kind] || ""}\u200b`;
   }
 
+  // ---- Ctrl+Z ---------------------------------------------------------------------
+
+  const asIs = (f) => ({ ...partsOf(f), caret: f.field.selectionStart });
+
+  /** To call before `f` changes. Words come back one by one, and what a mark
+   *  became too. */
+  function remember(f, whole = false) {
+    const last = f.past[f.past.length - 1];
+    const now = Date.now();
+    if (!whole && last && now - f.pastAt < 700) return;
+    if (last && last.text === f.text && last.kind === f.kind && last.indent === f.indent && last.mark === f.mark) return;
+    f.past.push({ ...partsOf(f), caret: f.caret ?? f.text.length });
+    if (f.past.length > 200) f.past.shift();
+    f.future = [];
+    f.pastAt = now;
+  }
+
+  function turn(f, from, to) {
+    if (!from.length) return;
+    to.push(asIs(f));
+    const { caret, ...then } = from.pop();
+    menu.close();
+    Object.assign(f, then);
+    f.field.value = f.text;
+    dress(f);
+    f.field.setSelectionRange(caret, caret);
+    f.caret = caret;
+    f.pastAt = 0;
+    later(f);
+  }
+
   /** Became something else, the caret where it was in the text. */
   function become(f, change, caret = f.field.selectionStart) {
     caret = Math.max(0, caret);
+    if (f.field) remember(f, true);
     Object.assign(f, change);
     f.field.value = f.text;
     dress(f);
@@ -433,7 +465,10 @@ const writing = (() => {
   function typed(f) {
     if (f !== flow) return;
     const before = f.text;
+    // A word at a time.
+    if (f.field.value !== before) remember(f, /\s$/.test(f.field.value) && !/\s$/.test(before));
     f.text = f.field.value;
+    f.caret = f.field.selectionStart;
     // Said late: more letters can be there already, and the caret after them.
     const at = f.field.selectionStart;
     // Only a mark that has just been made.
@@ -512,6 +547,10 @@ const writing = (() => {
         leave(f);
         renderDoc();
       } else save(f, false).then(() => f.failed || message("Saved"));
+    } else if (ctrl && !ev.altKey && ["z", "y"].includes(key.toLowerCase())) {
+      stop();
+      if (key.toLowerCase() === "y" || ev.shiftKey) turn(f, f.future, f.past);
+      else turn(f, f.past, f.future);
     } else if (ctrl && !ev.altKey && !isPlain(f.kind) && ["b", "i"].includes(key.toLowerCase())) {
       stop();
       wrap(f, key.toLowerCase() === "b" ? "**" : "*");
@@ -580,8 +619,7 @@ const writing = (() => {
     const n = mark.length;
     const [before, inside, after] = [f.text.slice(0, from), f.text.slice(from, to), f.text.slice(to)];
     const off = before.endsWith(mark) && after.startsWith(mark) && (n === 2 || !before.endsWith("**"));
-    f.text = off ? before.slice(0, -n) + inside + after.slice(n) : before + mark + inside + mark + after;
-    become(f, {});
+    become(f, { text: off ? before.slice(0, -n) + inside + after.slice(n) : before + mark + inside + mark + after });
     const shift = off ? -n : n;
     f.field.setSelectionRange(from + shift, to + shift);
   }

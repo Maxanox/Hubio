@@ -43,6 +43,8 @@ Formulaires sous Servo : hubio-shell injecte `theme/controls.js` et
 natif ouvre ainsi une liste d'options dessinée dans la page (Servo laisse
 cette liste à l'embarqueur), et un champ vide qui a le focus montre un
 curseur. Rien à faire dans une page : écrire `<select class="hb-input">`.
+`theme/undo.js` y ajoute Ctrl+Z et Ctrl+Y dans les champs de texte ; une page
+qui a les siens arrête la touche (`preventDefault` ou `stopPropagation`).
 Servo 0.8 ne connaît pas `:focus-within` (et ignore toute la règle dont la
 liste de sélecteurs le contient) : pour le cadre d'un champ composé, poser
 une classe au focus (voir `.search.focus` dans Docs).

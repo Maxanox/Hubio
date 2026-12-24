@@ -263,6 +263,8 @@ enum Target {
 /// liste d'un `<select>` (qu'il laisse à l'embarqueur, et le shell n'a pas de
 /// boîte à outils native) et le curseur d'un champ vide.
 const CONTROLS_SCRIPT: &str = include_str!("../../../../ui/theme/controls.js");
+/// Ctrl+Z in text fields, which Servo leaves out.
+const UNDO_SCRIPT: &str = include_str!("../../../../ui/theme/undo.js");
 /// Dans une app Hubio (`hubio://app/<id>/`), pas de stockage du moteur :
 /// toutes les apps y partageraient la même origine, et rien ne serait
 /// sauvegardé ni effaçable. L'app garde ses données par le cœur
@@ -2995,6 +2997,7 @@ impl ApplicationHandler<WakerEvent> for App {
         }
         let user_content = Rc::new(UserContentManager::new(&servo));
         user_content.add_script(Rc::new(UserScript::new(CONTROLS_SCRIPT.to_owned(), None)));
+        user_content.add_script(Rc::new(UserScript::new(UNDO_SCRIPT.to_owned(), None)));
         user_content.add_script(Rc::new(UserScript::new(
             NO_ENGINE_STORAGE_SCRIPT.to_owned(),
             None,
