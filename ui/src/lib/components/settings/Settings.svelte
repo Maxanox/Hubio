@@ -285,7 +285,8 @@
 		user: 'Written by you',
 		chat: 'Remembered while you talked',
 		wake: 'Remembered after a thread',
-		outside: 'Written by a connected agent'
+		outside: 'Written by a connected agent',
+		connected: 'Written by a connected agent'
 	};
 
 	function fillIn(s: Settings) {

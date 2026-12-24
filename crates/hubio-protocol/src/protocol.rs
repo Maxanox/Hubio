@@ -274,8 +274,12 @@ pub enum ConnectionAccess {
     Full,
 }
 
+const fn yes() -> bool {
+    true
+}
+
 /// How far a connected agent goes into something of Hubio's own: its Home, its
-/// memory. Off unless the user turns it on for this agent.
+/// memory, the user's profile. Off unless the user turns it on for this agent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnAccess {
@@ -831,6 +835,12 @@ pub enum Request {
         home: OwnAccess,
         #[serde(default)]
         memory: OwnAccess,
+        #[serde(default)]
+        profile: OwnAccess,
+        /// What it writes about the user waits for their yes: a memory until
+        /// it is confirmed, a field of the profile before it is changed.
+        #[serde(default = "yes")]
+        review: bool,
     },
     UpdateConnection {
         id: ComponentId,
@@ -842,6 +852,10 @@ pub enum Request {
         home: Option<OwnAccess>,
         #[serde(default)]
         memory: Option<OwnAccess>,
+        #[serde(default)]
+        profile: Option<OwnAccess>,
+        #[serde(default)]
+        review: Option<bool>,
         /// The old token stops working at once.
         #[serde(default)]
         new_token: bool,

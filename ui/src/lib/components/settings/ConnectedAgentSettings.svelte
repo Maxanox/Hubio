@@ -18,6 +18,8 @@
 
 	let home: OwnAccess = $state('off');
 	let memory: OwnAccess = $state('off');
+	let profile: OwnAccess = $state('off');
+	let review = $state(true);
 
 	/** The token just made, and the agent it is for. */
 	let secret = $state<{ connection: Connection; token: string } | null>(null);
@@ -33,12 +35,18 @@
 	];
 
 	/** Hubio's own things, each opened apart. */
-	const OWN: ['home' | 'memory', string, string][] = [
+	type OwnThing = 'home' | 'memory' | 'profile';
+	const OWN: [OwnThing, string, string][] = [
 		['home', 'Home', 'See your Home and its brief. With Change, also write the brief and arrange the blocks.'],
 		[
 			'memory',
 			'Memory',
-			'See what Hubio remembers about you. With Change, also add, correct and forget. Hubio uses what it adds only once you confirm it in Settings › Memory.'
+			'See what Hubio remembers about you. With Change, also add, correct and forget.'
+		],
+		[
+			'profile',
+			'Profile',
+			'See your name, email, address… except the fields you closed in Settings › Profile. With Change, also fill them.'
 		]
 	];
 	const LEVELS: [OwnAccess, string][] = [
@@ -88,7 +96,14 @@
 		copied = '';
 		adding = false;
 	}
-	const add = async () => reveal(await run(() => core.createConnection(name.trim(), access, level(access, home), level(access, memory))));
+	const add = async () => reveal(await run(() => core.createConnection({
+					name: name.trim(),
+					access,
+					home: level(access, home),
+					memory: level(access, memory),
+					profile: level(access, profile),
+					review
+				})));
 	const newToken = async (id: string) => reveal(await run(() => core.updateConnection(id, { new_token: true })));
 	async function remove(id: string) {
 		await run(() => core.deleteConnection(id));
@@ -130,7 +145,7 @@
 	}
 </script>
 
-{#snippet own(a: ConnectionAccess, levels: Record<'home' | 'memory', OwnAccess>, set: (what: 'home' | 'memory', to: OwnAccess) => void)}
+{#snippet own(a: ConnectionAccess, levels: Record<OwnThing, OwnAccess> & { review: boolean }, set: (change: Partial<Record<OwnThing, OwnAccess> & { review: boolean }>) => void)}
 	{#each OWN as [what, label, help] (what)}
 		<div class="own">
 			<span class="min-w-0 flex-1">
@@ -146,12 +161,35 @@
 						aria-pressed={taken}
 						disabled={busy || (a === 'read' && to === 'write')}
 						title={a === 'read' && to === 'write' ? 'Needs Full control' : undefined}
-						onclick={() => !taken && set(what, to)}>{text}</button
+						onclick={() => !taken && set({ [what]: to })}>{text}</button
 					>
 				{/each}
 			</div>
 		</div>
 	{/each}
+	{#if level(a, levels.memory) === 'write' || level(a, levels.profile) === 'write'}
+		<div class="own">
+			<span class="min-w-0 flex-1">
+				<span class="name">Check what it writes about you</span>
+				<span class="hb-hint block">
+					{levels.review
+						? 'Hubio uses a memory it adds only once you confirm it in Settings › Memory, and a change to your profile asks you first.'
+						: 'Hubio uses what it writes like what it notes itself. You can still undo it. It may repeat something wrong it read elsewhere: not recommended.'}
+				</span>
+			</span>
+			<div class="choices" role="group" aria-label="Check what it writes about you">
+				{#each [[true, 'On'], [false, 'Off']] as const as [to, text] (to)}
+					<button
+						type="button"
+						class={['hb-chip', levels.review === to && 'taken']}
+						aria-pressed={levels.review === to}
+						disabled={busy}
+						onclick={() => levels.review !== to && set({ review: to })}>{text}</button
+					>
+				{/each}
+			</div>
+		</div>
+	{/if}
 {/snippet}
 
 {#if view && !view.service.running}
@@ -259,7 +297,7 @@
 							>
 						{/if}
 					</div>
-					{@render own(c.access, c, (what, to) => run(() => core.updateConnection(c.id, { [what]: to })))}
+					{@render own(c.access, c, (change) => run(() => core.updateConnection(c.id, change)))}
 				</div>
 			{/each}
 		</section>
@@ -289,7 +327,12 @@
 				{ACCESS.find(([id]) => id === access)?.[2]} Hidden folders, like the one with your SSH keys, and
 				the hubs you keep on this computer stay out of its reach.
 			</p>
-			{@render own(access, { home, memory }, (what, to) => (what === 'home' ? (home = to) : (memory = to)))}
+			{@render own(access, { home, memory, profile, review }, (change) => {
+				home = change.home ?? home;
+				memory = change.memory ?? memory;
+				profile = change.profile ?? profile;
+				review = change.review ?? review;
+			})}
 			<div class="choices">
 				<button class="hb-btn primary" type="submit" disabled={busy || !name.trim()}>Add</button>
 				{#if view.connections.length}
