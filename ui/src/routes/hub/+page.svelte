@@ -178,6 +178,9 @@
 		if (!old || old.hub !== b.hub || b.mode !== 'auto' || old.mode !== 'auto') return b;
 		const rank = new Map(old.tiles.map((t, i) => [t.id, i]));
 		if (!b.tiles.every((t) => rank.has(t.id))) return b;
+		// What starts to wait for the user, or turns late, does move up.
+		const [now, was] = [b.tiles[0], old.tiles[0]];
+		if (now && now.id !== was?.id && (now.id === 'threads' || now.why === 'Late')) return b;
 		return { ...b, tiles: [...b.tiles].sort((x, y) => rank.get(x.id)! - rank.get(y.id)!) };
 	}
 

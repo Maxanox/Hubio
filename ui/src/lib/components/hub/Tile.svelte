@@ -10,6 +10,7 @@
 	import type { PendingRequest, Resolution } from '#lib';
 	import { core } from '#lib/core.js';
 	import { agenda } from '#lib/agenda.svelte.js';
+	import { session } from '#lib/session.svelte.js';
 	import { board, money, plainWords, type BoardStep, type BoardTile, type CardData, type FiguresData, type NextData, type PromiseData, type StatesData, type StepsData, type Tone } from '#lib/board.js';
 	import { memberName, type Hub, type HubMember, type BlockSize, type NameOf } from '#lib/hubs.js';
 	import { hubTheme, hubTint, hue, ink } from '#lib/palette.svelte.js';
@@ -105,27 +106,37 @@
 	const vow = $derived(next?.day && 'path' in next.day ? next.day : null);
 	const vows = $derived(next?.promises.slice(0, room) ?? []);
 	let kept = $state.raw<Record<string, boolean>>({});
-	const put = (id: string, away: boolean) => board.act(hub.id, away ? 'hide' : 'show', id);
-	/** Done, or not worth it: it goes, and the bar can bring it back. */
-	async function keepVow(p: PromiseData) {
+	// Once it is gone from here, it may come back: "Undo", or the doc says it again.
+	$effect(() => {
+		const here = [vow, ...(next?.promises ?? [])].map((p) => p?.id);
+		if (Object.keys(kept).some((id) => !here.includes(id))) kept = Object.fromEntries(Object.entries(kept).filter(([id]) => here.includes(id)));
+	});
+	/** `hide`: done, or not worth it. `remind`: into the agenda, for that day.
+	 *  It goes from here, and the bar can bring it back. */
+	async function putAway(p: PromiseData, action: 'hide' | 'remind') {
+		if (kept[p.id]) return;
+		// The hub it belongs to: this tile may show another one by then.
+		const at = hub.id;
 		kept = { ...kept, [p.id]: true };
+		const back = () => (kept = { ...kept, [p.id]: false });
 		try {
-			await put(p.id, true);
-			agenda.say(`promise:${p.id}`, [{ text: p.title, data: true }, { text: ' is done' }], async () => {
-				await put(p.id, false);
-				kept = { ...kept, [p.id]: false };
-				onchanged();
-			});
-		} catch {
-			kept = { ...kept, [p.id]: false };
+			await board.putAway(at, p.id, action);
+			agenda.say(
+				`promise:${p.id}`,
+				[{ text: p.title, data: true }, { text: action === 'hide' ? ' is done' : ` is in your agenda, ${short.format(p.at_ms)}` }],
+				async () => {
+					await board.act(at, 'show', p.id);
+					back();
+					if (action === 'remind') await agenda.read();
+					onchanged();
+				}
+			);
+			if (action === 'remind') void agenda.read();
+			setTimeout(onchanged, action === 'hide' ? 700 : 0);
+		} catch (e) {
+			back();
+			session.error = (e as Error).message;
 		}
-		setTimeout(onchanged, 700);
-	}
-	/** Into the agenda, which reminds the user that day. */
-	async function remind(p: PromiseData) {
-		await agenda.add({ kind: 'todo', title: p.title, hub: hub.id, at_ms: new Date(p.at_ms).setHours(0, 0, 0, 0), all_day: true });
-		await put(p.id, true).catch(() => {});
-		onchanged();
 	}
 	const openVow = (p: PromiseData) => onopen({ kind: 'doc', target: p.path });
 	const docName = (path: string) => (path.split('/').pop() ?? path).replace(/\.md$/, '');
@@ -337,9 +348,10 @@
 		</ul>
 	{:else if next}
 		{#if next.day}
-			<button class="count" onclick={onagenda} title="Open the agenda">
-				<span class="days">{next.day.days === 0 ? 'Today' : next.day.days === 1 ? 'Tomorrow' : next.day.days}</span>
-				{#if next.day.days > 1}<span class="unit">days</span>{/if}
+			{@const days = next.day.days}
+			<button class="count" onclick={() => (vow ? openVow(vow) : onagenda())} title={vow ? 'Open the doc that says it' : 'Open the agenda'}>
+				<span class="days">{days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : Math.abs(days)}</span>
+				{#if days > 1 || days < 0}<span class="unit">{Math.abs(days) === 1 ? 'day' : 'days'}{days < 0 ? ' late' : ''}</span>{/if}
 			</button>
 			<div class="event">
 				<span class="title ellipsis">{next.day.title}</span>
@@ -347,8 +359,8 @@
 			</div>
 			{#if vow}
 				<div class="vow">
-					<button class="hb-btn" onclick={() => remind(vow)}><BellIcon class="size-3.5" color={look.tokens.text} data-n={n()} /> Remind me</button>
-					<button class="hb-btn quiet" onclick={() => keepVow(vow)}>Done</button>
+					<button class="hb-btn" onclick={() => putAway(vow, 'remind')}><BellIcon class="size-3.5" color={look.tokens.text} data-n={n()} /> Remind me</button>
+					<button class="hb-btn quiet" onclick={() => putAway(vow, 'hide')}>Done</button>
 					<button class="from ellipsis" title="Open" onclick={() => openVow(vow)}>{docName(vow.path)}</button>
 				</div>
 			{/if}
@@ -362,9 +374,9 @@
 			<ul class="then">
 				{#each vows as p (p.id)}
 					<li class={['promise', kept[p.id] && 'done']}>
-						<button class="box" title="Done" aria-label="Done" onclick={() => keepVow(p)}>{#if kept[p.id]}<CheckIcon class="size-2.5" color={look.tokens.text} strokeWidth={3} data-n={n()} />{/if}</button>
+						<button class="box" title="Done" aria-label="Done" onclick={() => putAway(p, 'hide')}>{#if kept[p.id]}<CheckIcon class="size-2.5" color={look.tokens.text} strokeWidth={3} data-n={n()} />{/if}</button>
 						<button class="words ellipsis" title="From {docName(p.path)}" onclick={() => openVow(p)}>{p.title}</button>
-						<button class="bell" title="Remind me that day" aria-label="Remind me that day" onclick={() => remind(p)}><BellIcon class="size-3" color={look.tokens.accent} data-n={n()} /></button>
+						<button class="bell" title="Remind me that day" aria-label="Remind me that day" onclick={() => putAway(p, 'remind')}><BellIcon class="size-3" color={look.tokens.accent} data-n={n()} /></button>
 						<span class={['num', p.days < 0 && 'bad']}>by {short.format(p.at_ms)}</span>
 					</li>
 				{/each}
@@ -782,6 +794,13 @@
 		height: 0.9375rem;
 		border: 1px solid var(--hb-text-2);
 		border-radius: 0.25rem;
+		position: relative;
+	}
+	/* Easier to reach than it looks: up to the words and the next line. */
+	.promise .box::after {
+		content: '';
+		position: absolute;
+		inset: -0.375rem -0.5625rem -0.375rem -0.5rem;
 	}
 	.promise .bell {
 		display: grid;

@@ -1246,7 +1246,7 @@ impl Core {
             .collect();
         json!({
             "approvals_waiting": approvals,
-            "agenda": self.agenda_facts(now, kept),
+            "agenda": self.agenda_facts(now, &self.kept_hubs()),
             "threads": threads,
             "hubs": hubs,
         })

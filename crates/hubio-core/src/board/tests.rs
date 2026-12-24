@@ -146,6 +146,7 @@ fn hubio_composes_and_new_things_still_show() {
             name: "Packed".into(),
             size: BlockSize::Small,
             card: json!({"title": "Packed", "value": "{steps.done} of {steps.all}", "progress": "{steps.share}"}),
+            about: Vec::new(),
         },
     );
     let shown = compose(tiles.clone(), &board, &tokens);
@@ -239,7 +240,7 @@ fn the_examples_of_the_guide_pass() {
         crate::user_widgets::parse_card(&filled).unwrap_or_else(|e| panic!("{e:#}: {text}"));
         seen += 1;
     }
-    assert_eq!(seen, 3);
+    assert_eq!(seen, 4);
 }
 
 #[test]
@@ -304,8 +305,47 @@ fn what_is_promised_comes_with_the_date() {
         "Call her before Friday",
         "We met on 3 May and talked for 12 hours",
         "By 3 May",
+        "Nothing is due before 15 January",
+        "The shop is closed until 4 January",
+        "Offer valid until 31 December",
+        "Billets de train pour le 3 janvier",
+        "Ne pas payer la caution avant le 3 janvier",
+        "Don't pay the deposit before 3 January",
+        "~~Send the plan before 3 May~~",
+        "```\nrun the job before 3 May\n```",
     ] {
         assert!(of(none).is_empty(), "{none}");
+    }
+
+    for (said, text, d, m) in [
+        (
+            "Send the contract to Mr. Dupont before 5 January.",
+            "Send the contract to Mr. Dupont",
+            5,
+            1,
+        ),
+        ("Pay invoice No. 12 by Jan. 5.", "Pay invoice No. 12", 5, 1),
+        ("The rent is due by the 5th of January", "The rent", 5, 1),
+        (
+            "Don't forget to call Ana before Sat 12 June",
+            "Don't forget to call Ana",
+            12,
+            6,
+        ),
+        (
+            "Rendre le dossier pour le mar 5 mai",
+            "Rendre le dossier",
+            5,
+            5,
+        ),
+        (
+            "N'oublie pas le cadeau avant le 5 mars",
+            "N'oublie pas le cadeau",
+            5,
+            3,
+        ),
+    ] {
+        assert_eq!(of(said), one(text, d, m, None), "{said}");
     }
 
     // The soonest is the day of a hub that has none, and leads the others.
@@ -335,4 +375,156 @@ fn what_is_promised_comes_with_the_date() {
     let tiles = tiles_of(&s, &[doc("Call", 0, &text)]);
     let next = tiles.iter().find(|t| t.id == "next").unwrap();
     assert_eq!(next.data["day"]["title"], "Send the plan");
+}
+
+/// What nobody said was done is late, and its card goes with it.
+#[test]
+fn a_promise_passes_and_is_put_away() {
+    let on = |n: i64| date(at(n)).format("%-d %B").to_string();
+    let text = format!("Send Nour two colour ideas before {}.", on(-2));
+    let s = snapshot("Launch");
+    let files = [doc("Call", 0, &text)];
+    let tiles = tiles_of(&s, &files);
+    let next = tiles.iter().find(|t| t.id == "next").unwrap();
+    assert_eq!(
+        (next.why.as_str(), &next.data["day"]["days"]),
+        ("Late", &json!(-2))
+    );
+    assert_eq!(
+        glance(&s, &tiles)[0],
+        json!({"text": "“Send Nour two colour ideas” was due 2 days ago", "tone": "bad", "tile": "next"})
+    );
+    let id = next.data["day"]["id"].as_str().unwrap().to_owned();
+
+    let card = json!({"title": "Nour", "value": "Two colour ideas"});
+    assert!(card_about(&card, "Send Nour two colour ideas"));
+    assert!(!card_about(&card, "Book the removal van"));
+    let mut board = Board::default();
+    let about = vec![id.clone()];
+    board.now.cards.insert(
+        "c1".into(),
+        Card {
+            name: "Nour".into(),
+            size: BlockSize::Small,
+            card,
+            about,
+        },
+    );
+    let has_card = |s: &Snapshot| {
+        compose(tiles_of(s, &files), &board, &Tokens::new())
+            .iter()
+            .any(|t| t.id == "card:c1")
+    };
+    assert!(has_card(&s));
+    let mut s = s;
+    s.put_away = vec![id];
+    assert!(!has_card(&s));
+}
+
+/// "Before 29 December" written on 10 January was for the December before.
+#[test]
+fn a_day_without_a_year_is_the_one_near_the_writing() {
+    let mut s = snapshot("Launch");
+    let day = |y, m, d| noon(NaiveDate::from_ymd_opt(y, m, d).unwrap()).unwrap() as u64;
+    let mut file = doc("Call", 0, "Send the plan before 29 December.");
+    file.modified_ms = day(2027, 1, 10);
+    s.now = day(2027, 11, 20);
+    assert!(promised(&s, &[file]).is_empty());
+    let mut file = doc("Call", 0, "Send the plan before 29 December.");
+    file.modified_ms = day(2027, 10, 10);
+    assert_eq!(promised(&s, &[file])[0].0.to_string(), "2027-12-29");
+}
+
+mod in_the_core {
+    use super::*;
+    use crate::audit::AuditLog;
+    use crate::identity::Peer;
+    use crate::policy::Policy;
+    use hubio_protocol::protocol::Request;
+    use std::path::Path;
+
+    fn call(core: &mut Core, method: &str, params: Value) -> Value {
+        let req: Request =
+            serde_json::from_value(json!({"method": method, "params": params})).unwrap();
+        let r = core.handle_as(&Peer::User, req);
+        assert!(r.ok, "{method}: {:?}", r.error);
+        r.result.unwrap()
+    }
+
+    /// "Remind me" takes the words and the day from the doc, with what the
+    /// doc is; "Undo" takes both back. A hub kept on this machine says
+    /// nothing to the Home's pass.
+    #[test]
+    fn a_promise_goes_into_the_agenda_and_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, state) = (dir.path().join("home"), dir.path().join("state"));
+        std::fs::create_dir_all(home.join("Documents/Docs")).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        let day = date(at(5)).format("%-d %B").to_string();
+        std::fs::write(
+            home.join("Documents/Docs/Call.md"),
+            format!("Send Nour two colour ideas before {day}.\n"),
+        )
+        .unwrap();
+        let mut core = Core::new(Policy::default(), AuditLog::in_memory());
+        core.load_components(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../components"))
+            .unwrap();
+        core.set_home(&home).unwrap();
+        core.open_state(&state, crate::journal::DEFAULT_RETENTION)
+            .unwrap();
+        let hub = call(&mut core, "create_hub", json!({"name": "Launch"}))["id"].clone();
+        let member = json!({"kind": "doc", "target": "~/Documents/Docs/Call.md"});
+        call(
+            &mut core,
+            "add_to_hub",
+            json!({"id": hub, "member": member}),
+        );
+
+        let promise = |core: &mut Core| {
+            let board = call(core, "hub_board", json!({"id": hub}));
+            let tiles = board["tiles"].as_array().unwrap().clone();
+            tiles
+                .iter()
+                .find(|t| t["id"] == "next")
+                .and_then(|t| first_promise(&t["data"]).cloned())
+        };
+        let mark = promise(&mut core).unwrap()["id"].clone();
+        let act = |core: &mut Core, action: &str| {
+            let params = json!({"id": hub, "action": action, "tile": mark});
+            call(core, "hub_board_act", params)
+        };
+        let made = act(&mut core, "remind")["item"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(act(&mut core, "remind")["item"], made, "only once");
+        let item = core.agenda.item(&made).unwrap().clone();
+        assert_eq!(item.title, "Send Nour two colour ideas");
+        assert_eq!(item.hub.as_deref(), hub.as_str());
+        assert!(item.all_day && item.labels.private);
+        assert_eq!(date(item.at_ms.unwrap()), date(at(5)));
+        // It is said once: by the agenda, not by the doc any more.
+        assert!(promise(&mut core).is_none());
+
+        act(&mut core, "show");
+        assert!(core.agenda.item(&made).is_none());
+        assert_eq!(promise(&mut core).unwrap()["id"], mark);
+
+        call(
+            &mut core,
+            "set_safety",
+            json!({"overrides": {"model.private": "cloud"}}),
+        );
+        call(&mut core, "hub_glances", Value::Null);
+        let id = hub.as_str().unwrap();
+        assert!(core.hub_glance_told(id).is_some());
+        core.policy
+            .exceptions
+            .model_sources
+            .push(crate::safety::ModelSource {
+                scope: format!("hub:{id}"),
+                model: crate::safety::Choice::LocalOnly,
+            });
+        assert!(core.hub_glance_told(id).is_none());
+    }
 }

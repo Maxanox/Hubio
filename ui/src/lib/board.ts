@@ -109,6 +109,8 @@ export type BoardAction = 'hide' | 'show' | 'compose' | 'undo' | 'off' | 'on' | 
 export const board = {
 	get: (id: string) => call<Board>('hub_board', { id }),
 	glances: () => call<{ hubs: HubGlance[] }>('hub_glances').then((r) => r.hubs),
+	/** Something a doc promises: done (`hide`), or into the agenda for that day. */
+	putAway: (id: string, promise: string, action: 'hide' | 'remind') => call<{ item: string | null }>('hub_board_act', { id, action, tile: promise }),
 	act: (id: string, action: BoardAction, tile?: string) =>
 		call<Board>('hub_board_act', { id, action, ...(tile ? { tile } : {}) })
 };

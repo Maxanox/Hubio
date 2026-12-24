@@ -98,7 +98,26 @@ pub struct Card {
     pub size: BlockSize,
     /// The card, tokens and all: checked again each time it is filled.
     pub card: Value,
+    /// The promises of the docs it speaks of, by their mark: once they are
+    /// done, or gone from the docs, so is the card.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub about: Vec<String>,
 }
+
+/// A promise of a doc the user is done with here: done, or in the agenda.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Away {
+    /// When it was put away.
+    at_ms: u64,
+    /// The item "Remind me" made of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    item: Option<String>,
+}
+
+/// How many are kept, and for how long: a doc that is still there says it
+/// again the next year.
+const MAX_AWAY: usize = 200;
+const AWAY_FOR: u64 = 400 * DAY;
 
 /// What Hubio composed.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -140,6 +159,9 @@ pub struct Board {
     /// Tiles the user doesn't want here.
     #[serde(default)]
     pub hidden: Vec<String>,
+    /// What its docs promise and the user is done with, by its mark.
+    #[serde(default)]
+    away: BTreeMap<String, Away>,
     /// What the hub looked like when Hubio composed it.
     #[serde(default)]
     signature: u64,
@@ -564,14 +586,16 @@ fn promised(s: &Snapshot, files: &[Read]) -> Vec<(NaiveDate, Value)> {
             // Without a year: the first one after it was written.
             let on = match p.year {
                 Some(y) => NaiveDate::from_ymd_opt(y, p.month, p.day),
-                None => NaiveDate::from_ymd_opt(written.year(), p.month, p.day)
-                    .filter(|d| (written - *d).num_days() < 30)
-                    .or_else(|| NaiveDate::from_ymd_opt(written.year() + 1, p.month, p.day)),
+                None => (written.year() - 1..=written.year() + 1)
+                    .filter_map(|y| NaiveDate::from_ymd_opt(y, p.month, p.day))
+                    .find(|d| (written - *d).num_days() < 30),
             };
             let Some(on) = on.filter(|d| (-3..=60).contains(&(*d - today).num_days())) else {
                 continue;
             };
-            let id = format!("promise:{:x}", hash(&format!("{} {on}", fold(&p.text))));
+            // The same one whatever the year it is read for.
+            let mark = format!("{} {}-{} {:?}", fold(&p.text), p.month, p.day, p.year);
+            let id = format!("promise:{:x}", hash(&mark));
             if s.put_away.contains(&id) || out.iter().any(|(_, v)| v["id"] == id) {
                 continue;
             }
@@ -675,6 +699,7 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             })
             .collect();
         marks.sort_by_key(|m| m.0);
+        let past = !promises.is_empty() && days < Some(0);
         // With no date of its own, the hub goes to the first thing promised.
         let big = day
             .map(shown)
@@ -683,7 +708,12 @@ fn tiles_of(s: &Snapshot, files: &[Read]) -> Vec<Tile> {
             id: "next".into(),
             block: block(BlockKind::Next, None, BlockSize::Small),
             score,
-            why: if late.is_empty() { "Coming up" } else { "Late" }.into(),
+            why: if late.is_empty() && !past {
+                "Coming up"
+            } else {
+                "Late"
+            }
+            .into(),
             data: json!({"day": big, "late": late.len(),
                          "promises": promises.into_iter().map(|(_, p)| p).collect::<Vec<_>>(),
                          "marks": marks.iter().take(4).map(|(by, name, n, path)| json!({
@@ -1017,10 +1047,47 @@ fn fill_card(card: &Value, tokens: &Tokens) -> Result<Value, String> {
 
 /// The soonest thing a doc promises, in the data of the "next" tile.
 fn first_promise(data: &Value) -> Option<&Value> {
-    if data["day"]["path"].is_string() {
-        return Some(&data["day"]);
+    promises_in(data).next()
+}
+
+/// All of them: the big day may be one.
+fn promises_in(data: &Value) -> impl Iterator<Item = &Value> {
+    Some(&data["day"])
+        .filter(|d| d["path"].is_string())
+        .into_iter()
+        .chain(data["promises"].as_array().into_iter().flatten())
+}
+
+/// Does a card speak of what is promised? Half of the words that say
+/// something are in it.
+fn card_about(card: &Value, title: &str) -> bool {
+    fn texts(v: &Value, out: &mut String) {
+        match v {
+            Value::Object(o) => {
+                for key in ["title", "subtitle", "value", "label", "text"] {
+                    if let Some(t) = o.get(key).and_then(Value::as_str) {
+                        out.push_str(t);
+                        out.push(' ');
+                    }
+                }
+                o.values().for_each(|v| texts(v, out));
+            }
+            Value::Array(a) => a.iter().for_each(|v| texts(v, out)),
+            _ => {}
+        }
     }
-    data["promises"].as_array()?.first()
+    let mut said = String::new();
+    texts(card, &mut said);
+    let words = |t: &str| -> Vec<String> {
+        fold(t)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 4)
+            .map(str::to_owned)
+            .collect()
+    };
+    let (said, title) = (words(&said), words(title));
+    let found = title.iter().filter(|w| said.contains(w)).count();
+    found > 0 && found * 2 >= title.len()
 }
 
 /// What there is to know, when Hubio has not said it itself: facts only.
@@ -1053,13 +1120,20 @@ fn glance(s: &Snapshot, tiles: &[Tile]) -> Vec<Value> {
                     say(many(n, "thing late", "things late"), "bad", &t.id);
                 }
                 if let Some(p) = first_promise(&t.data).filter(|p| p["days"].as_i64() <= Some(7)) {
+                    let what = short(p["title"].as_str().unwrap_or_default(), 48);
                     let by = match p["days"].as_i64().unwrap_or(0) {
-                        ..0 => "Was due".to_owned(),
-                        0 => "Due today".into(),
+                        n @ ..0 => {
+                            let when = match n {
+                                -1 => "yesterday".to_owned(),
+                                n => format!("{} days ago", -n),
+                            };
+                            say(format!("“{what}” was due {when}"), "bad", &t.id);
+                            continue;
+                        }
+                        0 => "Due today".to_owned(),
                         1 => "Due tomorrow".into(),
                         n => format!("Due in {n} days"),
                     };
-                    let what = short(p["title"].as_str().unwrap_or_default(), 48);
                     say(format!("{by}: {what}"), "soon", &t.id);
                 }
             }
@@ -1117,7 +1191,10 @@ fn look(s: &Snapshot, hidden: &[String]) -> (f64, Value) {
     // What was promised for these days goes before a step with no day.
     let promise = tiles.iter().find_map(|t| {
         let p = first_promise(&t.data).filter(|p| p["days"].as_i64() <= Some(7))?;
-        Some(json!({"text": p["title"], "path": p["path"], "late": false, "by_ms": p["at_ms"]}))
+        Some(
+            json!({"text": p["title"], "path": p["path"], "late": p["days"].as_i64() < Some(0),
+                    "by_ms": p["at_ms"]}),
+        )
     });
     let first = tiles.iter().find_map(|t| {
         if t.block.kind != BlockKind::Steps {
@@ -1357,13 +1434,23 @@ fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
     {
         out.push(left.remove(i));
     }
+    let promised: Vec<&str> = left
+        .iter()
+        .filter(|t| t.id == "next")
+        .flat_map(|t| promises_in(&t.data))
+        .filter_map(|p| p["id"].as_str())
+        .collect();
+    let mut cards = Vec::new();
     for (id, card) in &c.cards {
+        if !card.about.iter().all(|p| promised.contains(&p.as_str())) {
+            continue;
+        }
         // A figure it was made of is gone: so is the card.
         if let Ok(filled) = fill_card(&card.card, tokens)
             && let Ok(shown) = crate::user_widgets::parse_card(&filled)
             && !board.hidden.contains(&format!("card:{id}"))
         {
-            out.push(Tile {
+            cards.push(Tile {
                 id: format!("card:{id}"),
                 block: HubBlock {
                     kind: BlockKind::Card,
@@ -1377,6 +1464,7 @@ fn compose(tiles: Vec<Tile>, board: &Board, tokens: &Tokens) -> Vec<Tile> {
             });
         }
     }
+    out.append(&mut cards);
     for (id, size) in &c.order {
         if let Some(i) = left.iter().position(|t| t.id == *id) {
             let mut t = left.remove(i);
@@ -1593,9 +1681,7 @@ impl Core {
             .hubs
             .get(&hub.id)
             .into_iter()
-            .flat_map(|b| &b.hidden)
-            .filter(|h| h.starts_with("promise:"))
-            .cloned()
+            .flat_map(|b| b.away.keys().cloned())
             .collect();
         Ok(Snapshot {
             now,
@@ -1682,7 +1768,9 @@ impl Core {
     /// unless the user lets Hubio read it.
     pub(crate) fn hub_glance_told(&self, id: &str) -> Option<Value> {
         let board = self.boards.hubs.get(id).cloned().unwrap_or_default();
-        if !self.board_tells(&board) {
+        // One yes covers every hub that may be told: not one kept on this
+        // machine, since the pass may go to the cloud for the others.
+        if !self.board_tells(&board) || self.kept_hubs().iter().any(|k| k.is(id)) {
             return None;
         }
         let hub = self.hub(id).ok()?;
@@ -1753,14 +1841,17 @@ impl Core {
         tile: Option<&str>,
     ) -> anyhow::Result<Step> {
         self.hub(id)?;
+        if let Some(mark) = tile.filter(|t| t.starts_with("promise:")) {
+            return self.promise_act(id, action, mark);
+        }
         let b = self.boards.hubs.entry(id.to_owned()).or_default();
         match (action, tile) {
             ("hide", Some(t)) => {
                 anyhow::ensure!(t.len() <= 1024, "unknown tile");
                 if !b.hidden.iter().any(|h| h == t) {
+                    anyhow::ensure!(b.hidden.len() < 200, "too many hidden tiles");
                     b.hidden.push(t.to_owned());
                 }
-                anyhow::ensure!(b.hidden.len() <= 200, "too many hidden tiles");
             }
             ("show", Some(t)) => b.hidden.retain(|h| h != t),
             ("compose", None) => b.requested = true,
@@ -1807,6 +1898,95 @@ impl Core {
             self.board_tick(now_ms())?;
         }
         self.hub_board(id)
+    }
+
+    /// What the user does with something a doc promises: `hide` (done),
+    /// `remind` (into the agenda, for that day), `show` (undoes either).
+    fn promise_act(&mut self, id: &str, action: &str, mark: &str) -> anyhow::Result<Step> {
+        let now = now_ms();
+        if action == "show" {
+            let away = self
+                .boards
+                .hubs
+                .get_mut(id)
+                .and_then(|b| b.away.remove(mark));
+            if let Some(item) = away.and_then(|a| a.item) {
+                self.agenda_take_back(&item)?;
+            }
+            self.save_boards()?;
+            return self.hub_board(id);
+        }
+        anyhow::ensure!(
+            matches!(action, "hide" | "remind"),
+            "hide, remind or show a promise"
+        );
+        // Asked twice: once is enough.
+        let done = self.boards.hubs.get(id).and_then(|b| b.away.get(mark));
+        if let Some(a) = done {
+            return Ok(Step::Reply(Response::ok(json!({"item": a.item}))));
+        }
+        // Its words and its day are read in the doc, not given by the page.
+        let snapshot = self.board_snapshot(id, now)?;
+        let (id, mark, remind) = (id.to_owned(), mark.to_owned(), action == "remind");
+        Ok(Step::Work(Work::new(move || {
+            let found = promised(&snapshot, &read_files(&snapshot))
+                .into_iter()
+                .map(|(_, p)| p)
+                .find(|p| p["id"] == mark);
+            Box::new(move |core| {
+                let done = found
+                    .ok_or_else(|| anyhow::anyhow!("no doc of this hub says it any more"))
+                    .and_then(|p| core.put_away(&id, &mark, remind.then_some(&p), now));
+                match done {
+                    Ok(item) => Response::ok(json!({"item": item})),
+                    Err(e) => Response::err(e),
+                }
+            })
+        })))
+    }
+
+    fn put_away(
+        &mut self,
+        id: &str,
+        mark: &str,
+        remind: Option<&Value>,
+        now: u64,
+    ) -> anyhow::Result<Option<String>> {
+        self.hub(id)?;
+        let board = self.boards.hubs.get(id).cloned().unwrap_or_default();
+        let item = match remind {
+            None => None,
+            Some(p) => {
+                // The words are the doc's, not the user's: they keep what
+                // the doc is.
+                let path = p["path"].as_str().unwrap_or_default();
+                let mut labels = self.labels.of_path(path);
+                labels.private |= !self.board_tells(&board);
+                let title = p["title"].as_str().unwrap_or_default();
+                let on = p["at_ms"].as_u64().unwrap_or(now);
+                Some(self.agenda_from_doc(id, title, on, labels)?)
+            }
+        };
+        let b = self.boards.hubs.entry(id.to_owned()).or_default();
+        b.away.retain(|_, a| now.saturating_sub(a.at_ms) < AWAY_FOR);
+        if b.away.len() >= MAX_AWAY
+            && let Some(oldest) = b.away.iter().min_by_key(|(_, a)| a.at_ms)
+        {
+            let oldest = oldest.0.clone();
+            b.away.remove(&oldest);
+        }
+        let away = Away {
+            at_ms: now,
+            item: item.clone(),
+        };
+        b.away.insert(mark.to_owned(), away);
+        self.save_boards()?;
+        let action = if item.is_some() { "remind" } else { "hide" };
+        self.audit(
+            "user",
+            json!({"type": "hub_board", "hub": id, "action": action, "tile": mark}),
+        )?;
+        Ok(item)
     }
 
     // ---- Hubio's passes ----
@@ -2133,12 +2313,21 @@ impl Core {
             let filled = fill_card(&raw, tokens)
                 .map_err(|t| fault(format!("unknown token {{{t}}}: {}", known())))?;
             crate::user_widgets::parse_card(&filled).map_err(|e| fault(format!("{e:#}")))?;
+            let about = tiles
+                .iter()
+                .filter(|t| t.id == "next")
+                .flat_map(|t| promises_in(&t.data))
+                .filter(|p| card_about(&raw, p["title"].as_str().unwrap_or_default()))
+                .filter_map(|p| p["id"].as_str())
+                .map(str::to_owned)
+                .collect();
             cards.insert(
                 card_id(&c.name, i, &cards),
                 Card {
                     name: c.name.trim().to_owned(),
                     size: size(c.size.as_deref(), BlockSize::Small),
                     card: raw,
+                    about,
                 },
             );
         }

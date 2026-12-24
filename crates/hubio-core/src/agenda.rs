@@ -638,6 +638,31 @@ impl Core {
         Ok(json!(item))
     }
 
+    /// "Remind me" of something a doc says: the user's own todo for that day,
+    /// in the doc's words, with the labels of the doc.
+    pub(crate) fn agenda_from_doc(
+        &mut self,
+        hub: &str,
+        title: &str,
+        on_ms: u64,
+        labels: Labels,
+    ) -> anyhow::Result<String> {
+        let day = local(on_ms).date_naive().and_time(NaiveTime::MIN);
+        let draft: AgendaDraft = serde_json::from_value(json!({
+            "kind": "todo", "title": title, "hub": hub, "at_ms": instant(day), "all_day": true,
+        }))?;
+        let writer = Writer { labels, ..USER };
+        Ok(self.agenda_write(&writer, None, draft)?.0.id)
+    }
+
+    /// Takes it back, if it is still there.
+    pub(crate) fn agenda_take_back(&mut self, id: &str) -> anyhow::Result<()> {
+        if self.agenda.item(id).is_some() {
+            self.agenda_apply("user", id, AgendaMark::Delete, None)?;
+        }
+        Ok(())
+    }
+
     /// Does `mark` to an item, and gives back the version kept before it.
     fn agenda_apply(
         &mut self,

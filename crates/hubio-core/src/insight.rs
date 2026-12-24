@@ -716,23 +716,66 @@ const MONTHS: [&[&str]; 12] = [
     &["december", "decembre", "dec"],
 ];
 
+/// What may stand between "before" and a date.
+#[rustfmt::skip]
+const DAYS: &[&str] = &[
+    "the", "le", "of",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+    "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+    "lun", "mer", "jeu", "ven", "sam", "dim",
+];
+
+/// The sentences of a line. "Mr. Dupont", "No. 12" and "Jan. 5" are not ends.
+fn sentences(line: &str) -> Vec<&str> {
+    #[rustfmt::skip]
+    const SHORT: &[&str] = &["mr", "mrs", "ms", "dr", "m", "mme", "no", "nr", "st", "vs", "etc", "approx", "env"];
+    let mut out = Vec::new();
+    let mut from = 0;
+    for (at, _) in line.match_indices(". ") {
+        let before = line[from..at]
+            .rsplit(|c: char| !c.is_alphanumeric())
+            .next()
+            .unwrap_or_default();
+        let before = fold(before);
+        let month = before.len() <= 4 && MONTHS.iter().any(|m| m.contains(&before.as_str()));
+        if SHORT.contains(&before.as_str()) || month {
+            continue;
+        }
+        out.push(&line[from..at]);
+        from = at + 2;
+    }
+    out.push(&line[from..]);
+    out
+}
+
+/// Does a sentence that has a "by" and a day ask for nothing: "Nothing is due
+/// before 3 May", "The shop is closed before 3 May"?
+fn asks_nothing(w: &[&str]) -> bool {
+    #[rustfmt::skip]
+    const NOT: &[&str] = &[
+        "not", "t", "cannot", "never", "nothing", "none", "nobody", "ne", "pas", "rien", "jamais", "aucun", "aucune",
+        "closed", "open", "valid", "ferme", "fermee", "ouvert", "ouverte", "valable",
+    ];
+    // "Don't forget to send it before 3 May" asks for it.
+    if w.iter()
+        .any(|x| x.starts_with("forget") || x.starts_with("oubli"))
+    {
+        return false;
+    }
+    w.iter().enumerate().any(|(i, x)| {
+        NOT.contains(x)
+            || (*x == "no"
+                && !w
+                    .get(i + 1)
+                    .is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit())))
+    })
+}
+
 /// A day written in full, at the start of `w`: "Tuesday 29 December",
 /// "January 15th, 2027", "le 1er mars". "Friday" alone is not one: it
 /// depends on the day it was written.
 fn day_in(w: &[&str]) -> Option<(u32, u32, Option<i32>)> {
-    let skipped = w
-        .iter()
-        .take_while(|x| {
-            matches!(**x, "the" | "le" | "of")
-                || [
-                    "mon", "tue", "wed", "thu", "fri", "sat", "sun", "lundi", "mardi", "mercredi",
-                    "jeudi", "vendredi", "samedi", "dimanche",
-                ]
-                .iter()
-                .any(|d| x.starts_with(d))
-        })
-        .count();
-    let w = w.get(skipped..)?;
     let number = |x: &str| -> Option<u32> {
         let digits = x.trim_end_matches(|c: char| c.is_ascii_alphabetic());
         let rest = &x[digits.len()..];
@@ -747,6 +790,15 @@ fn day_in(w: &[&str]) -> Option<(u32, u32, Option<i32>)> {
             .position(|m| m.contains(&x))
             .map(|m| m as u32 + 1)
     };
+    let mut w = w;
+    while let Some(x) = w.first() {
+        // "mar" is Tuesday in "mar 5 mai", March in "mar 5".
+        let tuesday = *x == "mar" && w.get(2).is_some_and(|m| month(m).is_some());
+        if !tuesday && !DAYS.contains(x) {
+            break;
+        }
+        w = &w[1..];
+    }
     let (a, b) = (*w.first()?, *w.get(1)?);
     let after = if b == "of" { *w.get(2)? } else { b };
     let (day, month, used) = match (number(a), month(after)) {
@@ -763,14 +815,25 @@ fn day_in(w: &[&str]) -> Option<(u32, u32, Option<i32>)> {
 /// What a doc promises, in its order. What is ticked is done.
 fn promises_of(doc: &str) -> Vec<Promise> {
     const BY: &[&str] = &[
-        "before", "by", "until", "due", "deadline", "avant", "ici", "pour", "echeance", "limite",
+        "before", "by", "due", "deadline", "avant", "echeance", "limite",
+    ];
+    // "is due by", "est à rendre avant".
+    const TAIL: &[&str] = &[
+        "is", "are", "be", "to", "est", "sont", "a", "au", "plus", "tard",
     ];
     let mut out: Vec<Promise> = Vec::new();
+    let mut code = false;
     let lines = doc
         .lines()
         .map(str::trim)
-        .filter(|l| !l.starts_with(['#', '|', '>']) && !l.contains("[x]") && !l.contains("[X]"));
-    for said in lines.flat_map(|l| l.split_inclusive(". ")) {
+        .filter(|l| {
+            let fence = l.starts_with("```") || l.starts_with("~~~");
+            code ^= fence;
+            !code && !fence
+        })
+        .filter(|l| !l.starts_with(['#', '|', '>']))
+        .filter(|l| !["[x]", "[X]", "~~"].iter().any(|done| l.contains(done)));
+    for said in lines.flat_map(sentences) {
         let said = plain(said.trim_start_matches(['-', '*', '+', '[', ']', ' ']));
         let said = said.trim().trim_end_matches(['.', ';']);
         // Each word, and where it is.
@@ -786,8 +849,18 @@ fn promises_of(doc: &str) -> Vec<Promise> {
             .filter(|(_, w)| !w.is_empty())
             .collect();
         let folded: Vec<&str> = spans.iter().map(|(_, w)| w.as_str()).collect();
-        let found = (1..folded.len()).find_map(|i| {
+        // "Rendre le dossier pour le 3 mai" asks for it, "un billet pour le 3
+        // mai" doesn't.
+        let asks = folded
+            .first()
+            .is_some_and(|v| v.len() > 3 && ["er", "ir", "re"].iter().any(|end| v.ends_with(end)));
+        let by = |i: usize| {
             BY.contains(&folded[i])
+                || (folded[i] == "ici" && folded[i - 1] == "d")
+                || (asks && folded[i] == "pour")
+        };
+        let found = (1..folded.len()).find_map(|i| {
+            by(i)
                 .then(|| day_in(&folded[i + 1..]))
                 .flatten()
                 .map(|d| (i, d))
@@ -797,8 +870,12 @@ fn promises_of(doc: &str) -> Vec<Promise> {
         };
         // "due by", "d'ici le", "au plus tard avant".
         let mut cut = i;
-        while cut > 1 && (BY.contains(&folded[cut - 1]) || folded[cut - 1] == "d") {
+        while cut > 1 && (by(cut - 1) || folded[cut - 1] == "d" || TAIL.contains(&folded[cut - 1]))
+        {
             cut -= 1;
+        }
+        if asks_nothing(&folded[..i]) {
+            continue;
         }
         let text = said[..spans[cut].0]
             .trim()
