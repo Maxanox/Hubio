@@ -21,13 +21,28 @@ export interface Member extends HubMember {
 	added_by: string;
 }
 
-export type BlockKind = 'member' | 'resources' | 'threads' | 'agents' | 'apps' | 'agenda' | 'web';
+export type BlockKind =
+	| 'member'
+	| 'resources'
+	| 'threads'
+	| 'agents'
+	| 'apps'
+	| 'agenda'
+	| 'web'
+	// Made by the core of what the hub holds (#lib/board.ts).
+	| 'steps'
+	| 'figures'
+	| 'states'
+	| 'next'
+	| 'card';
 export type BlockSize = 'small' | 'wide' | 'tall' | 'large';
 
 /** Un bloc de la vue d'ensemble : une donnée, que le cadre sait dessiner. */
 export interface HubBlock {
 	kind: BlockKind;
 	member?: HubMember;
+	/** For `card`: which widget of Hubio. */
+	card?: string;
 	size: BlockSize;
 }
 
@@ -148,7 +163,7 @@ export interface Preview {
 	error?: string;
 }
 
-async function call<T>(method: string, params?: unknown): Promise<T> {
+export async function call<T>(method: string, params?: unknown): Promise<T> {
 	const query = params === undefined ? '' : '?params=' + encodeURIComponent(JSON.stringify(params));
 	const response = await fetch('hubio://core/' + method + query);
 	const body = await response.json();

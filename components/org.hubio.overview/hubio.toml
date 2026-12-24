@@ -1,0 +1,29 @@
+# Hubio on the overview of a hub: the agent the core starts by itself when
+# the user opens a hub that changed since the last time (docs/hubs.md). It is
+# Hubio for the user; underneath, an agent reduced to that page, so that a
+# pass nobody asked for can do nothing else: it reads what the hub holds as
+# the core understood it, and writes the brief, the order of the tiles and
+# small widgets made of data. The setting "Let Hubio compose my hubs" is the
+# user's consent; an overview they arranged is left as it is.
+id = "org.hubio.overview"
+name = "Hubio (Overview)"
+version = "0.1.0"
+kind = "agent"
+entry = "AGENTS.md"
+capabilities = [
+  "overview:hub:read",
+  "overview:hub:compose",
+  "model:local:invoke",
+  # The cloud only if the user prefers it (Settings): the core decides
+  # where each call goes, and gives the contents only when they may go there.
+  "model:cloud:invoke",
+]
+provides = ["overview:compose"]
+
+[agent]
+tier = "small"
+tools = ["overview_get", "overview_set"]
+plan = "never"
+
+[agent.limits]
+turns = 6

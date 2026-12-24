@@ -58,6 +58,7 @@
 		arranging = false,
 		first = false,
 		last = false,
+		only,
 		onopen,
 		onitem,
 		onthread,
@@ -83,6 +84,8 @@
 		arranging?: boolean;
 		first?: boolean;
 		last?: boolean;
+		/** Of a list of files, only these: the others have their own tile. */
+		only?: string[];
 		onopen: (m: HubMember) => void;
 		/** Une ligne ou une brique du widget d'une app donne un repère : l'app s'ouvre dessus. */
 		onitem?: (app: string, item: string) => void;
@@ -106,7 +109,7 @@
 	const title = $derived.by(() => {
 		if (m) return memberName(m, nameOf);
 		return { resources: 'Files', threads: 'Threads', agents: 'Agents', apps: 'Apps', agenda: 'Agenda', web: 'Web' }[
-			block.kind as Exclude<HubBlock['kind'], 'member'>
+			block.kind as 'resources' | 'threads' | 'agents' | 'apps' | 'agenda' | 'web'
 		];
 	});
 	const kind = $derived.by(() => {
@@ -124,7 +127,9 @@
 	const widgetSize = $derived(block.size === 'large' ? 'L' : block.size === 'wide' ? 'M' : 'S');
 	/** The last added first. */
 	const resources = $derived(
-		hub.members.filter((x) => x.kind === 'file' || x.kind === 'doc').sort((a, b) => b.added_ms - a.added_ms)
+		[...hub.members, ...(hub.docs ?? []).map((d) => ({ kind: 'doc' as const, target: d.path, added_ms: d.added_ms, added_by: d.added_by }))]
+			.filter((x) => (x.kind === 'file' || x.kind === 'doc') && (!only || only.includes(x.target)))
+			.sort((a, b) => b.added_ms - a.added_ms)
 	);
 	const iconFor = (r: HubMember) =>
 		r.kind === 'doc' ? { name: 'doc.md', dir: false } : { name: r.target, dir: !!hub.folders?.includes(r.target) };

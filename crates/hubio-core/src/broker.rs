@@ -2005,6 +2005,7 @@ impl Core {
                 | C_LIST
         ) || hubio_tools::hub::TOOLS.contains(&name)
             || hubio_tools::home::TOOLS.contains(&name)
+            || hubio_tools::board::TOOLS.contains(&name)
             || hubio_tools::pages::TOOLS.contains(&name)
             || hubio_tools::agenda::TOOLS.contains(&name)
             || hubio_tools::widget::TOOLS.contains(&name)
@@ -2200,6 +2201,10 @@ impl Core {
                 self.run_agenda_tool(&caller, ticket.task, name, &ticket.arguments)
             }
             hubio_tools::home::GET_TOOL => self.home_get_tool(&caller, ticket.task),
+            hubio_tools::board::GET_TOOL => self.overview_get_tool(&caller, ticket.task),
+            hubio_tools::board::SET_TOOL => {
+                self.overview_set_tool(&caller, ticket.task, &ticket.arguments)
+            }
             hubio_tools::pages::GET_TOOL => self.web_pages_get_tool(&caller, ticket.task),
             hubio_tools::pages::ARRANGE_TOOL => {
                 self.web_pages_arrange_tool(&caller, ticket.task, &ticket.arguments)
@@ -2352,6 +2357,7 @@ impl Core {
                 // Hubio sur le Home : lancé par le cœur seulement.
                 && m.id.as_str() != crate::home::HOME_AGENT
                 && m.id.as_str() != crate::web_pages::WEB_PAGES_AGENT
+                && m.id.as_str() != crate::board::BOARD_AGENT
                 && self.is_enabled(&m.id)
         })
     }

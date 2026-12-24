@@ -1,0 +1,103 @@
+// The overview of a hub as the core composed it (crates/hubio-core/src/board.rs):
+// tiles with what they show, Hubio's brief, or a few facts without it.
+
+import { call, type HubBlock, type PreviewCard } from './hubs.js';
+
+export interface BoardStep {
+	nth: number;
+	text: string;
+	part?: string;
+	late?: boolean;
+	by_ms?: number;
+}
+export interface StepsData {
+	done: number;
+	all: number;
+	late: number;
+	next: BoardStep[];
+}
+export interface FiguresData {
+	planned?: number;
+	spent?: number;
+	cap?: number;
+	limit?: number | null;
+	over?: number | null;
+	unit: string;
+	parts: { label: string; planned?: number; spent?: number }[];
+	lines: number;
+}
+export type Tone = 'good' | 'waiting' | 'bad' | 'plain';
+export interface StatesData {
+	about: string;
+	all: number;
+	states: { name: string; tone: Tone; count: number; people?: number; who: string[] }[];
+}
+export interface BoardDay {
+	id: string;
+	title: string;
+	at_ms: number;
+	all_day: boolean;
+	event: boolean;
+	days: number;
+}
+export interface NextData {
+	day?: BoardDay | null;
+	late: number;
+	then: BoardDay[];
+	/** What the lists of the hub want done before the day. */
+	marks: { name: string; left: number; by_ms: number }[];
+}
+export interface CardData {
+	name: string;
+	card: PreviewCard;
+}
+
+export interface BoardTile {
+	id: string;
+	block: HubBlock;
+	why: string;
+	data: unknown;
+	/** In an overview the user arranged: it has nothing to show now. */
+	empty: boolean;
+}
+
+export interface Board {
+	hub: string;
+	/** Who composed it: the user, Hubio, or the system while Hubio hasn't. */
+	mode: 'you' | 'hubio' | 'auto';
+	/** "Let Hubio compose the overview of my hubs" is off. */
+	off: boolean;
+	/** Hubio is at it. */
+	working: boolean;
+	undo: boolean;
+	/** Hubio composes from the names alone: what the files say stays here. */
+	names_only: boolean;
+	/** The user let it read them, for this hub. */
+	reads: boolean;
+	brief: { headline: string; points: string[]; at_ms: number } | null;
+	glance: { text: string; tone: 'plain' | 'soon' | 'bad'; tile: string }[];
+	tiles: BoardTile[];
+	hidden: { id: string; name: string }[];
+}
+
+export type BoardAction = 'hide' | 'show' | 'compose' | 'undo' | 'off' | 'on' | 'tell' | 'untell';
+
+export const board = {
+	get: (id: string) => call<Board>('hub_board', { id }),
+	act: (id: string, action: BoardAction, tile?: string) =>
+		call<Board>('hub_board_act', { id, action, ...(tile ? { tile } : {}) })
+};
+
+/** 2630 and "€": "2 630 €"; with "$": "$2,630" (the same as the core). */
+export function money(n: number, unit: string): string {
+	const before = '$£¥'.includes(unit) && unit !== '';
+	const cents = Math.round(Math.abs(n) * 100);
+	const whole = String(Math.floor(cents / 100)).replace(/\B(?=(\d{3})+$)/g, before ? ',' : '\u00a0');
+	const rest = cents % 100 ? (before ? '.' : ',') + String(cents % 100).padStart(2, '0') : '';
+	const sign = n < 0 && cents ? '-' : '';
+	return before ? `${sign}${unit}${whole}${rest}` : `${sign}${whole}${rest}${unit ? '\u00a0' + unit : ''}`;
+}
+
+/** The words of a line of Markdown. */
+export const plainWords = (text: string) =>
+	text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '');

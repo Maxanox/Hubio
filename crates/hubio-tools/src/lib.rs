@@ -35,6 +35,7 @@ mod csv;
 pub mod doc;
 pub mod doc_store;
 mod fs;
+pub mod board;
 pub mod home;
 pub mod hub;
 pub mod memory;
@@ -440,6 +441,8 @@ impl Registry {
         registry.add(Arc::new(home::HomeGet));
         registry.add(Arc::new(home::HomeArrange));
         registry.add(Arc::new(home::HomeBrief));
+        registry.add(Arc::new(board::OverviewGet));
+        registry.add(Arc::new(board::OverviewSet));
         registry.add(Arc::new(pages::WebPagesGet));
         registry.add(Arc::new(pages::WebPagesArrange));
         registry.add(Arc::new(agenda::AgendaList));

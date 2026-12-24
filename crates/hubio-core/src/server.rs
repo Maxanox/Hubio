@@ -124,6 +124,11 @@ pub fn serve_listener(
                 if let Err(e) = &pages {
                     eprintln!("hubiod: Web pages not tidied: {e:#}");
                 }
+                // Hubio composes the overview of the hub one is looking at.
+                let board = lock(&core).board_tick(crate::core::now_ms());
+                if let Err(e) = &board {
+                    eprintln!("hubiod: overview not composed: {e:#}");
+                }
                 // What is due in the agenda: routines, events over.
                 let agenda = lock(&core).agenda_tick(crate::core::now_ms());
                 if let Err(e) = &agenda {
@@ -135,6 +140,7 @@ pub fn serve_listener(
                     || matches!(agenda, Ok(true))
                     || matches!(home, Ok(Some(_)))
                     || matches!(pages, Ok(Some(_)))
+                    || matches!(board, Ok(Some(_)))
                 {
                     changed.notify_all();
                 }

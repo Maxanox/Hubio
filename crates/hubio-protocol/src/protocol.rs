@@ -453,6 +453,16 @@ pub enum BlockKind {
     Agenda,
     /// The pages of its Web tab.
     Web,
+    /// The next things to do of a doc that is a to-do list (`member`).
+    Steps,
+    /// What a budget says (`member`): planned, spent, left.
+    Figures,
+    /// How the rows of a table are shared between a few answers (`member`).
+    States,
+    /// The date this hub goes to, and what comes before it.
+    Next,
+    /// A widget Hubio made for this hub (`card` says which).
+    Card,
 }
 
 /// La place d'un bloc dans la grille de la vue d'ensemble.
@@ -479,6 +489,9 @@ pub struct HubBlock {
     /// Pour `member` : le membre montré.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub member: Option<HubMember>,
+    /// For `card`: which one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<String>,
     #[serde(default)]
     pub size: BlockSize,
 }
@@ -1425,6 +1438,20 @@ pub enum Request {
         id: HubId,
         member: HubMember,
     },
+    /// The overview of a hub, composed: what is worth showing in it now, and
+    /// Hubio's brief.
+    HubBoard {
+        id: HubId,
+    },
+    /// What the user does with it: `hide` or `show` a `tile`, `compose`,
+    /// `tell` or `untell` (what its files say may go to the cloud model for
+    /// this), `undo`, `off`, `on`.
+    HubBoardAct {
+        id: HubId,
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tile: Option<String>,
+    },
     /// Met une tâche (et ses threads) dans un hub, ou l'en sort
     /// (`hub` absent).
     SetTaskHub {
@@ -1628,6 +1655,8 @@ impl Request {
             Request::AddToHub { .. } => "add_to_hub",
             Request::RemoveFromHub { .. } => "remove_from_hub",
             Request::PreviewHubMember { .. } => "preview_hub_member",
+            Request::HubBoard { .. } => "hub_board",
+            Request::HubBoardAct { .. } => "hub_board_act",
             Request::SetTaskHub { .. } => "set_task_hub",
             Request::GrantInHub { .. } => "grant_in_hub",
             Request::RevokeInHub { .. } => "revoke_in_hub",
@@ -1758,6 +1787,8 @@ impl Request {
             | Request::AddToHub { .. }
             | Request::RemoveFromHub { .. }
             | Request::PreviewHubMember { .. }
+            | Request::HubBoard { .. }
+            | Request::HubBoardAct { .. }
             | Request::SetTaskHub { .. }
             | Request::GrantInHub { .. }
             | Request::RevokeInHub { .. } => Audience::User,

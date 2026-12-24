@@ -33,7 +33,6 @@
 		WEB_PAGE_APP
 	} from '#lib';
 	import {
-		blocksOf,
 		hubs,
 		hubViewer,
 		isResource,
@@ -65,6 +64,14 @@
 	import { drag } from '#lib/drag.svelte.js';
 	import { pulse } from '#lib/pulse.svelte.js';
 	import Block, { n } from '#lib/components/hub/Block.svelte';
+	import Tile, { TILE_KINDS } from '#lib/components/hub/Tile.svelte';
+	import Brief from '#lib/components/hub/Brief.svelte';
+	import { board as boards, type Board, type BoardAction, type BoardTile } from '#lib/board.js';
+	import { bestColumns, placeTiles, sizeOf } from '#lib/board-fit.js';
+	import XIcon from '@lucide/svelte/icons/x';
+	import MoveLeftIcon from '@lucide/svelte/icons/move-left';
+	import MoveRightIcon from '@lucide/svelte/icons/move-right';
+	import SizeIcon from '@lucide/svelte/icons/maximize-2';
 	import ApprovalRow from '#lib/components/hub/ApprovalRow.svelte';
 	import type { Chip } from '#lib/components/modal/ContextChips.svelte';
 	import type { ThingHere } from '#lib/here.js';
@@ -149,7 +156,42 @@
 
 	const parts = $derived(splitHubTasks(id, tasks, hubio?.id));
 	const isWaiting = $derived(pendingOf(id, tasks, pending));
-	const blocks = $derived(hub ? blocksOf(hub) : []);
+	/** The overview as the core composed it for this hub. */
+	let composed = $state.raw<Board | null>(null);
+	const tiles = $derived<BoardTile[]>(
+		composed && composed.hub === id ? composed.tiles.filter((t) => arranging || !t.empty) : []
+	);
+	const blocks = $derived(tiles.map((t) => t.block));
+	/** What is dragged over the page takes a place of its own at the end. */
+	let gridWidth = $state(0);
+	const sizes = $derived(blocks.map((b) => b.size));
+	/** What has more to say in more room: a text, a list. */
+	const roomy = $derived(blocks.map((b) => b.kind === 'steps' || (b.kind === 'member' && b.member?.kind === 'doc')));
+	const columns = $derived(bestColumns(sizes, Math.max(1, Math.floor((gridWidth + 16) / (20 * 16 + 16))), roomy));
+	const places = $derived(placeTiles(sizes, columns, roomy));
+
+	let boardAt = 0;
+	async function readBoard(force = false) {
+		if (tab.kind !== 'overview' || (!force && Date.now() - boardAt < 2500)) return;
+		boardAt = Date.now();
+		const asked = id;
+		const b = await boards.get(asked);
+		if (asked === id && change('board', b)) composed = b;
+	}
+	async function boardAct(action: BoardAction, tile?: string) {
+		await act(async () => {
+			const b = await boards.act(id, action, tile);
+			change('board', b);
+			composed = b;
+		});
+	}
+	/** Brings the tile a fact is about under the eyes. */
+	let pointed = $state('');
+	function pointAt(tile: string) {
+		pointed = tile;
+		zone?.querySelector(`[data-tile="${CSS.escape(tile)}"]`)?.scrollIntoView({ block: 'nearest' });
+		setTimeout(() => (pointed = ''), 1200);
+	}
 
 	// La conversation est celle de Hubio, la même partout (#lib/session) :
 	// une demande faite ici porte seulement ce hub comme contexte.
@@ -277,6 +319,7 @@
 			measureBox();
 			closeStaleViews();
 			if (!appInfo) loadApps();
+			await readBoard();
 			await readPreviews();
 			if (tab.kind === 'activity') await readActivity();
 		} catch (e) {
@@ -413,6 +456,7 @@
 	/** Range la vue d'ensemble : elle devient une donnée du hub. */
 	async function arrange(next: HubBlock[]) {
 		await act(async () => (hub = await hubs.update(id, { blocks: next })));
+		await readBoard(true);
 	}
 	const order: BlockSize[] = ['small', 'wide', 'tall', 'large'];
 	function move(i: number, delta: number) {
@@ -917,16 +961,28 @@
 					{#if arranging}
 						<div class="arranging">
 							<p class="hb-text">
-								Arrange the overview: move, enlarge or remove blocks. It's saved in the hub; an agent can
-								arrange it too, with your approval.
+								Hubio arranges this page: what matters now comes first, what is empty stays away. Move, enlarge or
+								remove a block and the page is yours: Hubio then only writes its words at the top.
 							</p>
 							<select class="hb-input" bind:value={newBlock} aria-label="Block to add">
 								{#each blockChoices as [v, label] (v)}<option value={v}>{label}</option>{/each}
 							</select>
 							<button class="hb-btn" onclick={addBlock}>Add the block</button>
 							{#if hub.blocks}
-								<button class="hb-btn quiet" onclick={() => arrange([])}>Back to the template</button>
+								<button class="hb-btn quiet" onclick={() => arrange([])}>Give it back to Hubio</button>
 							{/if}
+							{#if composed?.off}
+								<button class="hb-btn quiet" onclick={() => boardAct('on')}>Let Hubio compose my hubs</button>
+							{:else}
+								<button class="hb-btn quiet" onclick={() => boardAct('compose')} disabled={composed?.working}>Compose it again</button>
+								<button class="hb-btn quiet" onclick={() => boardAct('off')} title="In every hub: no words from Hubio, no widgets of its own">Without Hubio</button>
+							{/if}
+							{#if composed?.reads}
+								<button class="hb-btn quiet" onclick={() => boardAct('untell')} title="Hubio then composes from the names alone">Stop letting Hubio read this hub</button>
+							{/if}
+							{#each composed?.hidden ?? [] as h (h.id)}
+								<button class="hb-btn quiet" onclick={() => boardAct('show', h.id)}><PlusIcon class="size-3.5" color={ink.muted} data-n={n()} /> {h.name}</button>
+							{/each}
 							<span class="flex-1"></span>
 							{#if confirmDelete}
 								<span class="hb-hint">The hub goes away; its files, apps and agents stay.</span>
@@ -937,30 +993,75 @@
 							{/if}
 						</div>
 					{/if}
-					<div class="tile-grid hb-enter" data-box>
-						{#each blocks as b, i (i + ':' + b.kind + ':' + (b.member ? memberKey(b.member) : ''))}
-							<Block
-								block={b}
-								{hub}
-								preview={b.member ? previews[memberKey(b.member)] : undefined}
-								pending={placement.byBlock[i] ?? []}
-								threads={parts.threads}
-								pages={webRecords}
-								agentName={agentLabel}
-								{now}
-								{arranging}
-								first={i === 0}
-								last={i === blocks.length - 1}
-								onopen={openMember}
-								onitem={(app, item) => goto(resolve('/app') + '?id=' + encodeURIComponent(app) + '&item=' + encodeURIComponent(item))}
-								onthread={(t) => (open = t)}
-								onpage={openPage}
-								onask={() => session.openModal('chat')}
-								onresolve={resolveRequest}
-								onmove={(d) => move(i, d)}
-								onresize={() => resize(i)}
-								onremove={() => removeItem(i)}
-							/>
+					{#if composed && composed.hub === id && !arranging}
+						<Brief board={composed} {now} onact={boardAct} ontile={pointAt} />
+					{/if}
+					<div class="tile-grid hb-enter" data-box bind:clientWidth={gridWidth} style:grid-template-columns="repeat({columns}, minmax(0, 1fr))">
+						{#each tiles as t, i (t.id)}
+							{@const b = t.block}
+							{@const p = places[i]}
+							{@const size = arranging ? b.size : sizeOf(p)}
+							<div
+								class={['cell', pointed === t.id && 'pointed']}
+								data-tile={t.id}
+								style:grid-column="{p.col + 1} / span {p.w}"
+								style:grid-row="{p.row + 1} / span {p.h}"
+							>
+								{#if TILE_KINDS.includes(b.kind)}
+									<Tile
+										tile={t}
+										{hub}
+										{size}
+										pending={placement.byBlock[i] ?? []}
+										agentName={agentLabel}
+										onopen={openMember}
+										onagenda={() => goto(resolve('/agenda'))}
+										onresolve={resolveRequest}
+										onthread={(th) => (open = th)}
+										onchanged={() => readBoard(true)}
+									/>
+								{:else}
+									<Block
+										block={{ ...b, size }}
+										{hub}
+										only={(t.data as { targets?: string[] } | null)?.targets}
+										preview={b.member ? previews[memberKey(b.member)] : undefined}
+										pending={placement.byBlock[i] ?? []}
+										threads={(t.data as { threads?: number[] } | null)?.threads
+											? parts.threads.filter((x) => (t.data as { threads: number[] }).threads.includes(x.id))
+											: parts.threads}
+										pages={webRecords}
+										agentName={agentLabel}
+										{now}
+										{arranging}
+										first={i === 0}
+										last={i === blocks.length - 1}
+										onopen={openMember}
+										onitem={(app, item) => goto(resolve('/app') + '?id=' + encodeURIComponent(app) + '&item=' + encodeURIComponent(item))}
+										onthread={(th) => (open = th)}
+										onpage={openPage}
+										onask={() => session.openModal('chat')}
+										onresolve={resolveRequest}
+										onmove={(d) => move(i, d)}
+										onresize={() => resize(i)}
+										onremove={() => removeItem(i)}
+									/>
+								{/if}
+								{#if arranging && TILE_KINDS.includes(b.kind)}
+									<!-- Block draws its own; a tile keeps the look it will have. -->
+									<div class="tools">
+										<button class="hb-btn icon quiet" disabled={i === 0} onclick={() => move(i, -1)} aria-label="Earlier"><MoveLeftIcon class="size-3.5" color={ink.muted} data-n={n()} /></button>
+										<button class="hb-btn icon quiet" disabled={i === blocks.length - 1} onclick={() => move(i, 1)} aria-label="Later"><MoveRightIcon class="size-3.5" color={ink.muted} data-n={n()} /></button>
+										<button class="hb-btn icon quiet" onclick={() => resize(i)} aria-label="Another size"><SizeIcon class="size-3.5" color={ink.muted} data-n={n()} /></button>
+										<button class="hb-btn icon quiet" onclick={() => removeItem(i)} aria-label="Remove"><XIcon class="size-3.5" color={ink.muted} data-n={n()} /></button>
+									</div>
+								{/if}
+								{#if !arranging && composed?.mode !== 'you'}
+									<button class="not-here" onclick={() => boardAct('hide', t.id)} title="Not on this page" aria-label="Not on this page">
+										<XIcon class="size-3.5" color={ink.muted} data-n={n()} />
+									</button>
+								{/if}
+							</div>
 						{/each}
 						{#if drag.over === 'overview'}
 							<div class="drop-slot"><PlusIcon class="size-4" color={ink.accent} data-n={n()} />Drop to add it here</div>
@@ -1119,10 +1220,49 @@
 	}
 	.tile-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
-		grid-auto-rows: minmax(13rem, auto);
-		grid-auto-flow: dense;
+		grid-auto-rows: minmax(13.5rem, auto);
 		gap: 1rem;
+	}
+	.cell {
+		position: relative;
+		min-width: 0;
+		border-radius: var(--hb-radius-lg);
+	}
+	.cell > :global(article) {
+		height: 100%;
+	}
+	.cell.pointed {
+		box-shadow: 0 0 0 2px var(--hb-accent-line);
+	}
+	.tools {
+		position: absolute;
+		top: 0.5rem;
+		right: 0.5rem;
+		display: flex;
+		border-radius: var(--hb-radius-sm);
+		background: var(--hb-menu);
+	}
+	.not-here {
+		position: absolute;
+		top: 0.625rem;
+		right: 0.625rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.5rem;
+		height: 1.5rem;
+		border: 0;
+		border-radius: var(--hb-radius-sm);
+		background: var(--hb-menu);
+		cursor: pointer;
+		opacity: 0;
+	}
+	.cell:hover .not-here,
+	.not-here:focus-visible {
+		opacity: 1;
+	}
+	.not-here:hover {
+		background: var(--hb-surface-strong);
 	}
 	.arranging {
 		display: flex;

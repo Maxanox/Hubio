@@ -97,6 +97,9 @@ export const accentOf = (name: string): string => {
 	return `rgb(${accent[now.light ? 'light' : 'dark'].join(', ')})`;
 };
 
+/** One of the tints by its place, for the parts of a drawing: in this order. */
+export const hue = (i: number): Rgb => TINTS[i % TINTS.length][now.light ? 'light' : 'dark'];
+
 /** The tint of an app, an agent or a hub: always the same for the same id. */
 export function tint(id: string, seed = 0): Rgb {
 	let h = seed;

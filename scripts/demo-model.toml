@@ -55,6 +55,24 @@ step = 1
 when = ["name and group the web pages"]
 text = "Read the pages; the demo's simulated model doesn't name or group them."
 
+# Hubio on the overview of a hub (org.hubio.overview), started by the core
+# when a hub is opened: the simulated model cannot say what matters, it looks
+# and leaves the system's own order.
+[[reply]]
+for_tool = "overview_set"
+step = 0
+when = ["compose the overview"]
+text = ""
+[[reply.tool_call]]
+name = "overview_get"
+arguments = '{}'
+
+[[reply]]
+for_tool = "overview_set"
+step = 1
+when = ["compose the overview"]
+text = "Read the hub; the demo's simulated model doesn't compose it."
+
 # Hubio, à la demande (« update the brief », « met à jour le brief ») : il
 # le fait lui-même avec ses outils du Home, sans lancer de thread.
 [[reply]]

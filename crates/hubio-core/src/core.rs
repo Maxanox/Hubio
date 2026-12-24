@@ -596,6 +596,7 @@ pub struct Core {
     pub(crate) home: crate::home::HomeLayout,
     pub(crate) home_path: Option<std::path::PathBuf>,
     pub(crate) agenda: crate::agenda::Agenda,
+    pub(crate) boards: crate::board::Boards,
     /// The user's calendars from elsewhere, read only.
     pub(crate) calendars: crate::calendars::Calendars,
     /// The Files page: the trash, what can be undone.
@@ -710,6 +711,7 @@ impl Core {
             home: Default::default(),
             home_path: None,
             agenda: Default::default(),
+            boards: Default::default(),
             calendars: Default::default(),
             file_manager: Default::default(),
             memory: Default::default(),
@@ -743,6 +745,7 @@ impl Core {
         self.load_web_pages(dir.as_ref());
         self.load_home(dir.as_ref());
         self.load_agenda(dir.as_ref());
+        self.load_boards(dir.as_ref());
         self.load_calendars(dir.as_ref());
         self.load_file_manager(dir.as_ref());
         self.load_appdata(dir.as_ref());
@@ -2314,6 +2317,10 @@ impl Core {
             }
             Request::ListHubs { archived } => Response::ok(self.hub_cards(archived)),
             Request::GetHub { id } => Response::ok(self.get_hub_view(&id)?),
+            Request::HubBoard { id } => return self.hub_board(&id),
+            Request::HubBoardAct { id, action, tile } => {
+                return self.hub_board_act(&id, &action, tile.as_deref());
+            }
             Request::ClearConversation { hub } => {
                 Response::ok(self.clear_conversation(Self::actor(peer), hub.as_deref())?)
             }

@@ -1,0 +1,702 @@
+<script lang="ts" module>
+	// The tiles the core makes of what a hub holds (board.rs): the next steps
+	// of a list, a budget, the answers of a table, the date ahead, and the
+	// widgets Hubio made. The other kinds are drawn by Block.svelte.
+	import { n } from '#lib/svg-number.js';
+	export const TILE_KINDS = ['steps', 'figures', 'states', 'next', 'card'];
+</script>
+
+<script lang="ts">
+	import type { PendingRequest, Resolution } from '#lib';
+	import { core } from '#lib/core.js';
+	import { money, plainWords, type BoardStep, type BoardTile, type CardData, type FiguresData, type NextData, type StatesData, type StepsData, type Tone } from '#lib/board.js';
+	import { memberName, type Hub, type HubMember, type BlockSize, type NameOf } from '#lib/hubs.js';
+	import { hue, ink, tint } from '#lib/palette.svelte.js';
+	import ApprovalRow from './ApprovalRow.svelte';
+	import FileIcon from '../files/FileIcon.svelte';
+	import HubioMark from '../home/HubioMark.svelte';
+	import Widget from '../widget/Widget.svelte';
+	import { inBricks } from '../widget/widget.js';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import CalendarIcon from '@lucide/svelte/icons/calendar';
+
+	let {
+		tile,
+		hub,
+		size,
+		pending,
+		agentName,
+		onopen,
+		onagenda,
+		onresolve,
+		onthread,
+		onchanged
+	}: {
+		tile: BoardTile;
+		hub: Hub;
+		/** The room it was given, which may be more than it asked for. */
+		size: BlockSize;
+		pending: PendingRequest[];
+		agentName: NameOf;
+		onopen: (m: HubMember) => void;
+		onagenda: () => void;
+		onresolve: (request: number, decision: Resolution) => void;
+		onthread: (task: number) => void;
+		/** Something was ticked: what the tile says is to be read again. */
+		onchanged: () => void;
+	} = $props();
+
+	const kind = $derived(tile.block.kind);
+	const m = $derived(tile.block.member);
+	const wide = $derived(size === 'wide' || size === 'large');
+	const high = $derived(size === 'tall' || size === 'large');
+	const steps = $derived(kind === 'steps' ? (tile.data as StepsData | null) : null);
+	const figures = $derived(kind === 'figures' ? (tile.data as FiguresData | null) : null);
+	const states = $derived(kind === 'states' ? (tile.data as StatesData | null) : null);
+	const next = $derived(kind === 'next' ? (tile.data as NextData | null) : null);
+	const card = $derived(kind === 'card' ? (tile.data as CardData | null) : null);
+	const rgb = $derived(tint(hub.id, 7).join(' '));
+	/** The colour of the tile: what it is about, or coral when it is over. */
+	const tone = $derived(
+		(steps ? hue(0) : figures ? hue(figures.over ? 6 : 1) : states ? hue(2) : tint(hub.id, 7)).join(' ')
+	);
+	const name = $derived(m ? memberName(m, agentName) : card ? card.name : 'Coming up');
+
+	const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+	const dayYear = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+	const short = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+	const hour = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
+
+	/** Lines that fit under the day. */
+	const room = $derived(high ? 5 : 2);
+
+	const weeks = $derived(Math.floor((next?.day?.days ?? 0) / 7));
+
+	// ---- Steps
+	/** Ticked here, until the core says it too. */
+	let ticked = $state.raw<Record<string, boolean>>({});
+	const keyOf = (s: BoardStep) => `${s.nth} ${s.text}`;
+	const shown = $derived((steps?.next ?? []).slice(0, high ? (wide ? 10 : 8) : 3));
+	/** The steps by part, in the order of the list. */
+	const parts = $derived.by(() => {
+		const out: { name?: string; late?: boolean; by?: number; steps: BoardStep[] }[] = [];
+		for (const s of shown) {
+			const last = out.at(-1);
+			if (last && last.name === s.part) last.steps.push(s);
+			else out.push({ name: s.part, late: s.late, by: s.by_ms, steps: [s] });
+		}
+		return out;
+	});
+	async function tick(s: BoardStep) {
+		if (!m) return;
+		const done = !ticked[keyOf(s)];
+		ticked = { ...ticked, [keyOf(s)]: done };
+		try {
+			await core.filesChange({ action: 'tick', path: m.target, nth: s.nth, text: s.text, done });
+		} catch {
+			// The list changed since: what it says now comes next.
+			ticked = { ...ticked, [keyOf(s)]: !done };
+		}
+		setTimeout(onchanged, 700);
+	}
+	const share = $derived(steps ? steps.done / Math.max(1, steps.all) : 0);
+	const round = 2 * Math.PI * 15;
+
+	// ---- Figures
+	const limit = $derived(figures?.limit ?? 0);
+	const most = $derived(figures ? Math.max(limit, figures.planned ?? 0, figures.spent ?? 0, 1) : 1);
+	const line = $derived.by(() => {
+		const f = figures;
+		if (!f) return { big: '', small: '' };
+		const say = (n: number) => money(n, f.unit);
+		if (f.over) {
+			const planned = (f.spent ?? 0) <= limit;
+			return { big: say(f.over), small: planned ? `planned over the ${say(limit)} budget` : `over the ${say(limit)} ${f.cap ? 'budget' : 'planned'}` };
+		}
+		if (f.spent && limit) return { big: say(limit - f.spent), small: `left of ${say(limit)}` };
+		if (f.spent !== undefined && limit) return { big: say(limit), small: f.cap ? 'to spend, nothing spent yet' : 'planned, nothing spent yet' };
+		return { big: say(f.planned ?? f.spent ?? 0), small: f.planned !== undefined ? 'planned' : 'spent' };
+	});
+	const partRows = $derived(high ? 6 : 3);
+	/** The parts of the budget, side by side, each its colour; the small ones
+	 *  that have no line of their own come together at the end. */
+	const partHues = [0, 2, 4, 1, 5, 7];
+	const slices = $derived.by(() => {
+		const f = figures;
+		if (!f) return [];
+		const whole = f.planned ?? f.spent ?? 0;
+		const out = f.parts.slice(0, partRows).map((p, i) => ({ n: p.planned ?? p.spent ?? 0, color: `rgb(${hue(partHues[i % 6]).join(' ')})` }));
+		const rest = whole - out.reduce((n, s) => n + s.n, 0);
+		return rest > whole / 200 ? [...out, { n: rest, color: 'var(--hb-text-3)' }] : out;
+	});
+	/** The same parts around a ring, when there is the room. */
+	const around = 2 * Math.PI * 40;
+	const arcs = $derived.by(() => {
+		let at = 0;
+		return slices.map((s) => {
+			const arc = { from: (at / most) * around, long: Math.max(1, (s.n / most) * around - 2), color: s.color };
+			at += s.n;
+			return arc;
+		});
+	});
+	const initials = (name: string) =>
+		name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+
+	// ---- States
+	const color: Record<Tone, string> = { good: 'var(--hb-ok)', waiting: 'var(--hb-warn)', bad: 'var(--hb-danger)', plain: 'var(--hb-text-3)' };
+	const lead = $derived(states?.states.find((s) => s.tone === 'waiting') ?? states?.states[0]);
+</script>
+
+<article class={['tile', kind, size]} style:--hub={rgb} style:--tone={tone} title={tile.why}>
+	{#if kind !== 'next'}
+		<header>
+			{#if m}
+				<FileIcon entry={{ name: m.kind === 'doc' ? 'doc.md' : m.target, dir: false }} />
+				<button class="name" onclick={() => m && onopen(m)} title="Open">{name}</button>
+			{:else}
+				<HubioMark size="sm" />
+				<span class="name">{name}</span>
+			{/if}
+		</header>
+	{/if}
+
+	{#if steps}
+		<div class="hero">
+			<svg class="progress-ring" viewBox="0 0 36 36" data-n={n()}>
+				<circle cx="18" cy="18" r="15" fill="none" stroke={ink.faint} stroke-opacity="0.25" stroke-width="4" />
+				{#if share > 0}
+					<circle cx="18" cy="18" r="15" fill="none" stroke="rgb({tone.replaceAll(' ', ', ')})" stroke-width="4" stroke-linecap="round"
+						stroke-dasharray="{share * round} {round}" transform="rotate(-90 18 18)" />
+				{/if}
+			</svg>
+			<span class="said">
+				<span class="big">{steps.all - steps.done}</span>
+				<span class="small">to go, {steps.done} of {steps.all} done</span>
+			</span>
+			{#if steps.late}<span class="chip bad">{steps.late} late</span>{/if}
+		</div>
+		<div class={['parts', wide && high && 'two']}>
+			{#each parts as p, i (i)}
+				<div class="part">
+					{#if p.name}
+						<p class="part-name">
+							<span class="ellipsis">{p.name}</span>
+							{#if p.by}<span class={['by', p.late && 'late']}>{p.late ? 'was due' : 'by'} {short.format(p.by)}</span>{/if}
+						</p>
+					{/if}
+					{#each p.steps as s (keyOf(s))}
+						<button class={['step', ticked[keyOf(s)] && 'done']} onclick={() => tick(s)} title={ticked[keyOf(s)] ? 'Not done' : 'Done'}>
+							<span class="box">{#if ticked[keyOf(s)]}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} data-n={n()} />{/if}</span>
+							<span class="words">{plainWords(s.text)}</span>
+						</button>
+					{/each}
+				</div>
+			{/each}
+		</div>
+	{:else if figures}
+		{#if high && arcs.length > 1}
+			<div class="donut">
+				<svg viewBox="0 0 100 100" data-n={n()}>
+					{#each arcs as a, i (i)}
+						<circle cx="50" cy="50" r="40" fill="none" stroke={a.color.startsWith('var') ? ink.faint : a.color} stroke-width="11"
+							stroke-dasharray="{a.long} {around}" stroke-dashoffset={-a.from} transform="rotate(-90 50 50)" />
+					{/each}
+				</svg>
+				<span class="middle">
+					<span class={['big', figures.over && 'bad']}>{line.big}</span>
+					<span class="small">{line.small}</span>
+				</span>
+			</div>
+		{:else}
+		<div class="hero">
+			<span class="said">
+				<span class={['big', figures.over && 'bad']}>{line.big}</span>
+				<span class="small">{line.small}</span>
+			</span>
+		</div>
+		{/if}
+		{#if limit && !(high && arcs.length > 1)}
+			<div class="bar" title="{money(figures.spent ?? 0, figures.unit)} spent">
+				{#each slices as s, i (i)}<span class="slice" style:width="{(s.n / most) * 100}%" style:background={s.color}></span>{/each}
+				{#if most > limit}<span class="mark" style:left="{(limit / most) * 100}%"></span>{/if}
+			</div>
+			{#if figures.planned !== undefined && figures.spent}
+				<div class="bar thin" title="Spent">
+					<span class={['spent', figures.spent > limit && 'bad']} style:width="{(figures.spent / most) * 100}%"></span>
+				</div>
+			{/if}
+		{/if}
+		<ul class="lines">
+			{#each figures.parts.slice(0, partRows) as p, i (i)}
+				<li>
+					<span class="dot" style:background={slices[i]?.color}></span>
+					<span class="ellipsis">{p.label}</span>
+					<span class="num">{money(p.planned ?? p.spent ?? 0, figures.unit)}</span>
+				</li>
+			{/each}
+		</ul>
+	{:else if states}
+		<div class="hero">
+			{#if lead}
+				<span class="said">
+					<span class="big">{lead.count}<span class="of">/{states.all}</span></span>
+					<span class="small">{lead.name}</span>
+				</span>
+			{/if}
+		</div>
+		<div class="bar split">
+			{#each states.states as s (s.name)}<span style:flex-grow={s.count} style:background={color[s.tone]}></span>{/each}
+		</div>
+		<ul class="answers">
+			{#each states.states.slice(0, high ? 6 : 3) as s (s.name)}
+				<li>
+					<span class="dot" style:background={color[s.tone]}></span>
+					<span class="what">{s.name}</span>
+					<span class="faces">
+						{#each s.who.slice(0, wide ? 5 : 3) as w (w)}<span class="face" title={w} style:color={color[s.tone]}><i style:background={color[s.tone]}></i><b>{initials(w)}</b></span>{/each}
+					</span>
+					<span class="who ellipsis">{s.who.join(', ')}{s.count > s.who.length ? '…' : ''}</span>
+					<span class="num">{s.count}</span>
+				</li>
+			{/each}
+		</ul>
+	{:else if next}
+		{#if next.day}
+			<button class="count" onclick={onagenda} title="Open the agenda">
+				<span class="days">{next.day.days === 0 ? 'Today' : next.day.days === 1 ? 'Tomorrow' : next.day.days}</span>
+				{#if next.day.days > 1}<span class="unit">days</span>{/if}
+			</button>
+			<div class="event">
+				<span class="title ellipsis">{next.day.title}</span>
+				<span class="small">{dayYear.format(next.day.at_ms)}{next.day.all_day ? '' : `, ${hour(next.day.at_ms)}`}</span>
+			</div>
+		{:else}
+			<div class="event"><span class="title">Late</span></div>
+		{/if}
+		{#if next.then.length || next.marks.length}
+			<ul class="then">
+				{#each next.then.slice(0, room) as d (d.id)}
+					<li>
+						<CalendarIcon class="size-3" color={d.days < 0 ? ink.danger : `rgb(${rgb.replaceAll(' ', ', ')})`} data-n={n()} />
+						<span class="ellipsis">{d.title}</span>
+						<span class={['num', d.days < 0 && 'bad']}>{day.format(d.at_ms)}</span>
+					</li>
+				{/each}
+				{#each next.marks.slice(0, Math.max(0, room - next.then.length)) as k (k.name)}
+					<li>
+						<span class="count-left">{k.left}</span>
+						<span class="ellipsis">{k.name}</span>
+						<span class="num">by {short.format(k.by_ms)}</span>
+					</li>
+				{/each}
+			</ul>
+		{:else if weeks > 1}
+			<!-- What is left, a dot a week. -->
+			<div class="weeks" title="{weeks} weeks">
+				{#each { length: Math.min(weeks, 78) } as _, i (i)}<i class={[i % 4 === 0 && 'month']}></i>{/each}
+				<span class="small">{weeks} weeks</span>
+			</div>
+		{/if}
+	{:else if card}
+		<div class={['widget', inBricks(card.card) ? 'in-bricks' : '']}>
+			<Widget card={card.card} label={card.name} size={size === 'large' ? 'L' : wide ? 'M' : 'S'} updated={null} app={null} onopen={() => {}} />
+		</div>
+	{/if}
+
+	{#each pending as p (p.request)}
+		<ApprovalRow request={p} {agentName} label="approval" inHub={hub.tasks.some((t) => t.id === p.task)} {onresolve} onopen={onthread} />
+	{/each}
+</article>
+
+<style>
+	.tile {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+		height: 100%;
+		min-width: 0;
+		padding: 0.875rem 1rem 1rem;
+		border-radius: var(--hb-radius-lg);
+		background: var(--hb-panel);
+		border: 1px solid var(--hb-line);
+		overflow: hidden;
+	}
+	.tile.steps,
+	.tile.figures,
+	.tile.states {
+		background: linear-gradient(155deg, rgb(var(--tone) / 0.16), rgb(var(--tone) / 0.03) 60%), var(--hb-panel);
+		border-color: rgb(var(--tone) / 0.2);
+	}
+	.tile.next {
+		background: linear-gradient(150deg, rgb(var(--hub) / 0.42), rgb(var(--hub) / 0.1) 75%), var(--hb-panel);
+		border-color: rgb(var(--hub) / 0.3);
+	}
+	header {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 1.5rem;
+	}
+	.name {
+		min-width: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		font-family: inherit;
+		font-size: var(--hb-text-sm);
+		font-weight: 500;
+		color: var(--hb-text-2);
+		text-align: left;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	button.name {
+		cursor: pointer;
+	}
+	button.name:hover {
+		color: var(--hb-text);
+	}
+	.ellipsis {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.hero {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+	.progress-ring {
+		flex: none;
+		width: 3rem;
+		height: 3rem;
+	}
+	.said {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+	}
+	.big {
+		font-size: 1.75rem;
+		font-weight: 650;
+		line-height: 1.15;
+		letter-spacing: -0.03em;
+		color: var(--hb-text-strong);
+		font-variant-numeric: tabular-nums;
+	}
+	.of {
+		color: var(--hb-text-3);
+	}
+	.small {
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-2);
+	}
+	.bad,
+	.big.bad {
+		color: var(--hb-danger);
+	}
+	.chip {
+		flex: none;
+		padding: 0.125rem 0.5rem;
+		border-radius: 1rem;
+		font-size: var(--hb-text-xs);
+		font-weight: 550;
+	}
+	.chip.bad {
+		background: var(--hb-danger-soft);
+	}
+	/* Steps */
+	.parts {
+		display: flex;
+		flex-direction: column;
+		gap: 0.625rem;
+		min-height: 0;
+	}
+	.parts.two {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 0.75rem 1.25rem;
+	}
+	.part {
+		min-width: 0;
+	}
+	.part-name {
+		display: flex;
+		gap: 0.5rem;
+		margin: 0 0 0.125rem;
+		font-size: var(--hb-text-xs);
+		color: var(--hb-text-3);
+	}
+	.part-name .ellipsis {
+		flex: 1;
+	}
+	.by {
+		flex: none;
+	}
+	.by.late {
+		color: var(--hb-danger);
+	}
+	.step {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.625rem;
+		width: calc(100% + 0.75rem);
+		margin: 0 -0.375rem;
+		padding: 0.25rem 0.375rem;
+		border: 0;
+		border-radius: var(--hb-radius-sm);
+		background: none;
+		font-family: inherit;
+		font-size: var(--hb-text-sm);
+		line-height: 1.4;
+		color: var(--hb-text);
+		text-align: left;
+		cursor: pointer;
+	}
+	.step:hover {
+		background: var(--hb-surface-hover);
+	}
+	.box {
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 1rem;
+		height: 1rem;
+		margin-top: 0.0625rem;
+		border-radius: 0.3rem;
+		border: 1.5px solid var(--hb-text-3);
+	}
+	.step:hover .box {
+		border-color: var(--hb-ok);
+	}
+	.step.done .box {
+		background: var(--hb-ok);
+		border-color: var(--hb-ok);
+	}
+	.step.done .words {
+		color: var(--hb-text-3);
+		text-decoration: line-through;
+	}
+	/* Figures and states */
+	.bar {
+		position: relative;
+		flex: none;
+		height: 0.5rem;
+		border-radius: 0.25rem;
+		background: var(--hb-surface-strong);
+		overflow: hidden;
+	}
+	.figures .bar {
+		display: flex;
+		height: 0.75rem;
+		border-radius: 0.375rem;
+	}
+	.figures .bar.thin {
+		height: 0.25rem;
+		margin-top: -0.375rem;
+	}
+	.slice {
+		flex: none;
+		border-right: 2px solid var(--hb-panel);
+	}
+	.bar .spent {
+		border-radius: 0.25rem;
+		background: var(--hb-text-2);
+	}
+	.bar .spent.bad {
+		background: var(--hb-danger);
+	}
+	.bar .mark {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 2px;
+		background: var(--hb-danger);
+	}
+	.bar.split {
+		display: flex;
+		gap: 2px;
+		background: none;
+	}
+	.bar.split span {
+		flex-basis: 0;
+	}
+	ul {
+		display: flex;
+		flex-direction: column;
+		gap: 0.375rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		font-size: var(--hb-text-sm);
+	}
+	li {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-width: 0;
+	}
+	.lines .ellipsis {
+		flex: 1.4;
+	}
+	.num {
+		flex: none;
+		min-width: 3.5rem;
+		text-align: right;
+		color: var(--hb-text-2);
+		font-variant-numeric: tabular-nums;
+	}
+	.answers .num {
+		min-width: 1rem;
+	}
+	.num.bad {
+		color: var(--hb-danger);
+	}
+	.dot {
+		flex: none;
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 50%;
+	}
+	.what {
+		flex: none;
+	}
+	.faces {
+		flex: none;
+		display: flex;
+		gap: 0.1875rem;
+	}
+	.face {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.375rem;
+		height: 1.375rem;
+		border-radius: 50%;
+		overflow: hidden;
+	}
+	.face i {
+		position: absolute;
+		inset: 0;
+		opacity: 0.2;
+	}
+	.face b {
+		position: relative;
+		font-size: 0.5625rem;
+		font-weight: 650;
+	}
+	.who {
+		flex: 1;
+		color: var(--hb-text-3);
+		font-size: var(--hb-text-xs);
+	}
+	/* Next */
+	.count {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+		align-self: flex-start;
+		padding: 0;
+		border: 0;
+		background: none;
+		font-family: inherit;
+		color: var(--hb-text-strong);
+		cursor: pointer;
+	}
+	.days {
+		font-size: 3rem;
+		font-weight: 650;
+		line-height: 1.1;
+		letter-spacing: -0.04em;
+		font-variant-numeric: tabular-nums;
+	}
+	.unit {
+		font-size: var(--hb-text-md);
+		color: rgb(var(--hub));
+		font-weight: 550;
+	}
+	.event {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.event .title {
+		font-size: var(--hb-text-md);
+		font-weight: 600;
+		color: var(--hb-text);
+	}
+	.then {
+		margin-top: auto;
+		padding-top: 0.625rem;
+		border-top: 1px solid rgb(var(--hub) / 0.2);
+	}
+	.count-left {
+		flex: none;
+		min-width: 1.125rem;
+		padding: 0 0.25rem;
+		border-radius: 0.3rem;
+		background: rgb(var(--hub) / 0.2);
+		font-size: var(--hb-text-xs);
+		text-align: center;
+		color: rgb(var(--hub));
+	}
+	.weeks {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.375rem;
+		margin-top: auto;
+	}
+	.weeks i {
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 50%;
+		background: rgb(var(--hub) / 0.4);
+	}
+	.weeks .month {
+		background: rgb(var(--hub));
+	}
+	.weeks .small {
+		margin-left: 0.25rem;
+	}
+	.donut {
+		position: relative;
+		align-self: center;
+		width: 11rem;
+		height: 11rem;
+		margin: 0.25rem 0 0.5rem;
+	}
+	.donut svg {
+		width: 100%;
+		height: 100%;
+	}
+	.middle {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		padding: 0 2rem;
+		text-align: center;
+	}
+	.middle .big {
+		font-size: 1.375rem;
+	}
+	.then .ellipsis {
+		flex: 1;
+		color: var(--hb-text-2);
+	}
+	.widget {
+		flex: 1;
+		min-height: 0;
+	}
+	.in-bricks {
+		margin: -0.25rem;
+	}
+</style>

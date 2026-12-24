@@ -581,7 +581,7 @@ const HUB_FILLER: &[&str] = &[
 ];
 
 /// Un mot sans majuscules ni accents, pour comparer des noms.
-fn fold(word: &str) -> String {
+pub(crate) fn fold(word: &str) -> String {
     word.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {

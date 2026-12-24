@@ -100,6 +100,10 @@ pub fn default_for(capability: &Capability) -> Decision {
         // pages" is the user's consent, checked by the core (`web_pages`);
         // only names and groups change, and everything can be undone.
         || capability.kind() == "pages"
+        // The overview of a hub: the setting "Let Hubio compose the overview
+        // of my hubs" is the user's consent, checked by the core (`board`);
+        // nothing but that page changes, and the user can undo it.
+        || capability.kind() == "overview"
         // The agenda: a reminder or an event touches nothing else and can be
         // undone. A routine (`agenda:routine:write`), which makes Hubio
         // work later by itself, asks. An untrusted task asks for both.

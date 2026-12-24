@@ -1,0 +1,694 @@
+//! What a doc or a table says that is worth showing by itself: the next
+//! steps of a to-do list, the state of a budget, how the answers of a list
+//! are shared.
+//!
+//! Nothing is guessed: a table is a budget only if its headers say so (in
+//! English or in French), and what is not understood stays a plain preview.
+
+use serde::Serialize;
+
+use crate::catalog::fold;
+use crate::file_manager::box_of;
+
+/// Steps shown at most.
+const MAX_STEPS: usize = 12;
+/// Lines of a budget shown at most.
+const MAX_PARTS: usize = 6;
+/// Different answers a column may have.
+const MAX_STATES: usize = 6;
+/// Names kept for each answer.
+const MAX_NAMES: usize = 4;
+
+/// A table read cell by cell: what is shown, and its number.
+pub type Cells = Vec<Vec<(String, Option<f64>)>>;
+
+/// How long before (or after, negative) the day a part of a list is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Lead {
+    pub months: i32,
+    pub days: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Step {
+    /// Its place among the boxes of the doc, to tick it.
+    pub nth: usize,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
+    #[serde(skip)]
+    pub lead: Option<Lead>,
+}
+
+/// A doc with boxes to tick.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Steps {
+    pub done: usize,
+    pub all: usize,
+    /// The first ones still to do.
+    pub next: Vec<Step>,
+    /// How many are still to do in each part said to be due before the day.
+    #[serde(skip)]
+    pub leads: Vec<(Lead, String, usize)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Part {
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub planned: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spent: Option<f64>,
+}
+
+/// A budget.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Figures {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub planned: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spent: Option<f64>,
+    /// What the whole must not go over, when the table says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cap: Option<f64>,
+    /// `€`, `$`… or nothing.
+    pub unit: String,
+    /// The largest lines first.
+    pub parts: Vec<Part>,
+    pub lines: usize,
+}
+
+impl Figures {
+    /// What it is measured against: the budget, or what was planned.
+    pub fn limit(&self) -> Option<f64> {
+        self.cap.or(self.planned)
+    }
+
+    /// By how much the plan, or what is spent, goes over.
+    pub fn over(&self) -> Option<f64> {
+        let limit = self.limit()?;
+        let most = self
+            .spent
+            .into_iter()
+            .chain(self.planned)
+            .fold(f64::MIN, f64::max);
+        (most > limit + 0.005).then_some(most - limit)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    Good,
+    Waiting,
+    Bad,
+    Plain,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct State {
+    pub name: String,
+    pub tone: Tone,
+    pub count: usize,
+    /// How many people that is, when the table says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub people: Option<f64>,
+    /// The first ones.
+    pub who: Vec<String>,
+}
+
+/// A column that says where each line is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct States {
+    /// The header of the column.
+    pub about: String,
+    pub all: usize,
+    pub states: Vec<State>,
+}
+
+/// What was understood of a file.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Insight {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub steps: Option<Steps>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub figures: Option<Figures>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub states: Option<States>,
+    /// There is nothing in it yet.
+    pub empty: bool,
+}
+
+/// The marks of Markdown taken off a piece of a line.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    // A link says its words, not its address.
+    while let Some(open) = rest.find('[') {
+        let Some(close) = rest[open..].find("](").map(|i| open + i) else {
+            break;
+        };
+        let Some(end) = rest[close..].find(')').map(|i| close + i) else {
+            break;
+        };
+        out.push_str(&rest[..open]);
+        out.push_str(&rest[open + 1..close]);
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out.replace("**", "")
+        .replace("__", "")
+        .replace('`', "")
+        .trim()
+        .to_owned()
+}
+
+/// "1. Two weeks before" says "Two weeks before".
+fn unnumbered(heading: &str) -> &str {
+    let after = heading.trim_start_matches(|c: char| c.is_ascii_digit());
+    if after.len() < heading.len()
+        && let Some(rest) = after.strip_prefix(['.', ')'])
+        && !rest.trim().is_empty()
+        && rest.starts_with(' ')
+    {
+        return rest.trim();
+    }
+    heading.trim()
+}
+
+/// When a part of a list is for, if its heading counts from the day: "2 to 3
+/// months before", "1 semaine avant", "Le jour J", "After the move".
+fn lead_of(heading: &str) -> Option<Lead> {
+    let folded = fold(unnumbered(heading));
+    let words: Vec<&str> = folded
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let has = |w: &str| words.contains(&w);
+    let before = has("before") || has("avant");
+    let on_the_day = (has("jour") && has("j")) || folded.contains("the day") || folded.contains("moving day");
+    if before {
+        // "2 to 3 months before" is over two months before: the smallest.
+        let unit = words.iter().find_map(|w| match *w {
+            "mois" | "month" | "months" => Some((1, 0)),
+            "semaine" | "semaines" | "week" | "weeks" => Some((0, 7)),
+            "jour" | "jours" | "day" | "days" => Some((0, 1)),
+            _ => None,
+        });
+        if has("veille") {
+            return Some(Lead { months: 0, days: 1 });
+        }
+        let (months, days) = unit?;
+        let count = words
+            .iter()
+            .filter_map(|w| match *w {
+                "two" | "deux" => Some(2),
+                w => w.parse::<i32>().ok(),
+            })
+            .filter(|n| (1..=36).contains(n))
+            .min()
+            // "à" is no "a": only one word may stand for the count.
+            .or_else(|| {
+                let one = ["un", "une", "one", "a"];
+                one.iter().any(|w| has(w)).then_some(1)
+            })?;
+        return Some(Lead {
+            months: months * count,
+            days: days * count,
+        });
+    }
+    if has("veille") {
+        return Some(Lead { months: 0, days: 1 });
+    }
+    if on_the_day {
+        return Some(Lead { months: 0, days: 0 });
+    }
+    if has("after") || has("apres") {
+        return Some(Lead { months: 0, days: -30 });
+    }
+    None
+}
+
+fn steps_of(doc: &str) -> Option<Steps> {
+    let mut fence: Option<&str> = None;
+    let mut part: Option<(String, Option<Lead>)> = None;
+    let mut steps = Steps {
+        done: 0,
+        all: 0,
+        next: Vec::new(),
+        leads: Vec::new(),
+    };
+    for line in doc.lines() {
+        let start = line.trim_start();
+        let mark = ["```", "~~~"].into_iter().find(|m| start.starts_with(m));
+        match (fence, mark) {
+            (None, Some(m)) => fence = Some(m),
+            (Some(open), Some(m)) if open == m => fence = None,
+            (None, None) => {
+                if start.starts_with('#') {
+                    let heading = plain(start.trim_start_matches('#'));
+                    // The title of the doc is not one of its parts.
+                    let title = start.starts_with("# ");
+                    part = (!title && !heading.is_empty())
+                        .then(|| (unnumbered(&heading).to_owned(), lead_of(&heading)));
+                } else if let Some((_, said)) = box_of(line) {
+                    let nth = steps.all;
+                    steps.all += 1;
+                    if !line[..line.len() - said.len()].contains("[ ]") {
+                        steps.done += 1;
+                        continue;
+                    }
+                    let lead = part.as_ref().and_then(|p| p.1);
+                    if let (Some(lead), Some((name, _))) = (lead, &part) {
+                        match steps.leads.iter_mut().find(|l| l.0 == lead) {
+                            Some(l) => l.2 += 1,
+                            None => steps.leads.push((lead, name.clone(), 1)),
+                        }
+                    }
+                    if steps.next.len() < MAX_STEPS {
+                        steps.next.push(Step {
+                            nth,
+                            text: said.to_owned(),
+                            part: part.as_ref().map(|p| p.0.clone()),
+                            lead,
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (steps.all >= 2).then_some(steps)
+}
+
+/// "6 000 €", "$1,250.50", "13,3": the number, and the money it is in.
+/// `None` when the cell says something else too, or a percentage.
+fn amount(text: &str) -> Option<(f64, String)> {
+    let mut digits = String::new();
+    let mut unit = String::new();
+    for c in plain(text).chars() {
+        match c {
+            '0'..='9' | '.' | ',' | '-' => digits.push(c),
+            c if c.is_whitespace() || c == '\u{202f}' || c == '\'' => {}
+            '€' | '$' | '£' | '¥' | '₣' => unit = c.to_string(),
+            _ => return None,
+        }
+    }
+    if !digits.contains(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let last = digits.rfind(['.', ',']);
+    let cleaned = match last {
+        // The last mark is a decimal one unless three digits follow it.
+        Some(at) if digits.len() - at - 1 != 3 => {
+            let whole = digits[..at].replace(['.', ','], "");
+            format!("{whole}.{}", &digits[at + 1..])
+        }
+        _ => digits.replace(['.', ','], ""),
+    };
+    cleaned.parse().ok().map(|n| (n, unit))
+}
+
+/// The tables of a Markdown doc.
+fn tables_of(doc: &str) -> Vec<Cells> {
+    let mut out: Vec<Cells> = Vec::new();
+    let mut open = false;
+    for line in doc.lines() {
+        let line = line.trim();
+        if !(line.starts_with('|') && line.len() > 2) {
+            open = false;
+            continue;
+        }
+        let row: Vec<(String, Option<f64>)> = line
+            .trim_matches('|')
+            .split('|')
+            .map(|c| (plain(c), amount(c).map(|a| a.0)))
+            .collect();
+        let rule = row
+            .iter()
+            .all(|(c, _)| !c.is_empty() && c.chars().all(|c| matches!(c, '-' | ':' | ' ')));
+        if rule {
+            continue;
+        }
+        if !open {
+            out.push(Vec::new());
+            open = true;
+        }
+        if let Some(t) = out.last_mut() {
+            t.push(row);
+        }
+    }
+    out
+}
+
+fn any(folded: &str, words: &[&str]) -> bool {
+    words.iter().any(|w| folded.contains(w))
+}
+
+const NOT_AN_AMOUNT: &[&str] = &[
+    "ecart", "reste", "left", "remaining", "difference", "variance", "solde", "%", "pourcent",
+    "percent", "part du", "share", "balance",
+];
+const PLANNED: &[&str] = &[
+    "plan", "budget", "prevu", "previs", "estim", "expected", "forecast", "alloue", "allocated",
+    "quote", "devis",
+];
+const SPENT: &[&str] = &[
+    "spent", "actual", "reel", "depens", "paid", "paye", "regle",
+];
+const PRICE: &[&str] = &["cost", "cout", "price", "prix", "montant", "amount"];
+
+fn unit_in(text: &str) -> Option<String> {
+    text.chars()
+        .find(|c| matches!(c, '€' | '$' | '£' | '¥'))
+        .map(|c| c.to_string())
+}
+
+fn figures_of(cells: &Cells) -> Option<Figures> {
+    let (header, rows) = cells.split_first()?;
+    let heads: Vec<String> = header.iter().map(|(h, _)| fold(h)).collect();
+    // What a line is about: its first column with words.
+    let label = (0..heads.len()).find(|c| {
+        !heads[*c].is_empty()
+            && rows
+                .iter()
+                .any(|r| r.get(*c).is_some_and(|x| !x.0.is_empty() && x.1.is_none()))
+    })?;
+    let column = |words: &[&str], not: Option<usize>| {
+        (0..heads.len()).find(|c| {
+            *c != label
+                && Some(*c) != not
+                && !any(&heads[*c], NOT_AN_AMOUNT)
+                && any(&heads[*c], words)
+                && rows
+                    .iter()
+                    .filter(|r| r.get(*c).is_some_and(|x| x.1.is_some()))
+                    .count()
+                    >= 2
+        })
+    };
+    let spent = column(SPENT, None);
+    let planned = column(PLANNED, spent).or_else(|| column(PRICE, spent));
+    let main = planned.or(spent)?;
+    let number = |r: &[(String, Option<f64>)], c: Option<usize>| c.and_then(|c| r.get(c)?.1);
+    let mut cap = None;
+    let mut parts = Vec::new();
+    for r in rows {
+        let name = r.get(label).map(|x| x.0.trim()).unwrap_or_default();
+        if name.is_empty() {
+            continue;
+        }
+        let said = fold(name);
+        let total = any(&said, &["total", "somme"]) || said == "sum";
+        let budget = said.contains("budget");
+        let whole = budget && (total || said == "budget" || any(&said, &["initial", "max", "allou", "alloc", "overall", "global"]));
+        if whole {
+            cap = cap.or(number(r, Some(main)));
+            continue;
+        }
+        if total || any(&said, &["solde", "reste", "remaining", "balance"]) || said == "left" {
+            continue;
+        }
+        let part = Part {
+            label: name.to_owned(),
+            planned: number(r, planned),
+            spent: number(r, spent),
+        };
+        if part.planned.is_some() || part.spent.is_some() {
+            parts.push(part);
+        }
+    }
+    if parts.len() < 2 {
+        return None;
+    }
+    let sum = |of: fn(&Part) -> Option<f64>| parts.iter().filter_map(of).sum::<f64>();
+    let unit = unit_in(&header[main].0)
+        .or_else(|| {
+            rows.iter()
+                .find_map(|r| unit_in(&r.get(main)?.0))
+        })
+        .unwrap_or_default();
+    let figures = Figures {
+        planned: planned.map(|_| sum(|p| p.planned)),
+        spent: spent.map(|_| sum(|p| p.spent)),
+        cap: cap.filter(|c| *c > 0.0),
+        unit,
+        lines: parts.len(),
+        parts: {
+            let size = |p: &Part| p.planned.unwrap_or(0.0).max(p.spent.unwrap_or(0.0));
+            parts.sort_by(|a, b| size(b).total_cmp(&size(a)));
+            parts.retain(|p| size(p) > 0.0);
+            parts.truncate(MAX_PARTS);
+            parts
+        },
+    };
+    // Nothing in it yet: a template.
+    (!figures.parts.is_empty()).then_some(figures)
+}
+
+/// What an answer means: good, still to come, bad.
+fn tone_of(said: &str) -> Tone {
+    let f = fold(said);
+    let is = |list: &[&str]| list.iter().any(|w| f == *w);
+    if is(&["no", "non", "ko"])
+        || any(&f, &["refus", "declin", "annul", "cancel", "blocked", "bloque", "late", "retard", "absent", "failed", "rejet", "reject"])
+    {
+        Tone::Bad
+    } else if any(&f, &["attente", "pending", "wait", "maybe", "peut-etre", "to do", "todo", "a faire", "doing", "en cours", "progress", "not ", "pas ", "started", "invite", "envoye", "sent", "?"])
+    {
+        Tone::Waiting
+    } else if is(&["yes", "oui", "ok", "x", "fait", "done"])
+        || any(&f, &["confirm", "accept", "termin", "done", "paid", "paye", "booked", "reserv", "present", "valid", "approved", "finished", "complete"])
+    {
+        Tone::Good
+    } else {
+        Tone::Plain
+    }
+}
+
+fn states_of(cells: &Cells) -> Option<States> {
+    let (header, rows) = cells.split_first()?;
+    let heads: Vec<String> = header.iter().map(|(h, _)| fold(h.trim())).collect();
+    let at = heads.iter().position(|h| {
+        ["status", "statut", "etat", "state", "rsvp", "reponse", "response", "answer", "avancement", "progress", "stage", "confirmation", "confirmed", "confirme"]
+            .iter()
+            .any(|w| h == w || h.split(' ').any(|x| x == *w))
+    })?;
+    let people = heads.iter().position(|h| {
+        any(h, &["personnes", "people", "guests", "seats", "places", "nombre d'invites"])
+    });
+    let first_name = heads.iter().position(|h| any(h, &["prenom", "first name"]));
+    let name = (0..heads.len()).find(|c| *c != at && Some(*c) != first_name && !heads[*c].is_empty());
+    let mut states: Vec<State> = Vec::new();
+    let mut all = 0;
+    for r in rows {
+        let said = r.get(at).map(|x| x.0.trim()).unwrap_or_default();
+        let text = |c: Option<usize>| {
+            c.and_then(|c| r.get(c))
+                .map(|x| x.0.trim())
+                .unwrap_or_default()
+        };
+        let who = [text(first_name), text(name)]
+            .into_iter()
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        // A line that has a name and no answer is one to wait for; the rest
+        // is empty lines and totals.
+        if said.is_empty() || who.is_empty() {
+            continue;
+        }
+        if r.get(at).is_some_and(|x| x.1.is_some()) || said.chars().count() > 28 {
+            return None;
+        }
+        all += 1;
+        let count = people.and_then(|c| r.get(c)).and_then(|x| x.1);
+        let known = states.iter().position(|s| fold(&s.name) == fold(said));
+        let s = match known {
+            Some(i) => &mut states[i],
+            None => {
+                states.push(State {
+                    name: said.to_owned(),
+                    tone: tone_of(said),
+                    count: 0,
+                    people: people.map(|_| 0.0),
+                    who: Vec::new(),
+                });
+                states.last_mut()?
+            }
+        };
+        s.count += 1;
+        if let (Some(p), Some(n)) = (&mut s.people, count) {
+            *p += n;
+        }
+        if s.who.len() < MAX_NAMES {
+            s.who.push(who);
+        }
+    }
+    let rank = |t: Tone| match t {
+        Tone::Good => 0,
+        Tone::Waiting => 1,
+        Tone::Plain => 2,
+        Tone::Bad => 3,
+    };
+    states.sort_by_key(|s| (rank(s.tone), std::cmp::Reverse(s.count)));
+    (all >= 2 && (1..=MAX_STATES).contains(&states.len()) && states.len() < all.max(3)).then(|| States {
+        about: header[at].0.trim().to_owned(),
+        all,
+        states,
+    })
+}
+
+/// What a Markdown doc says.
+pub fn of_doc(doc: &str) -> Insight {
+    let tables = tables_of(doc);
+    let words = doc
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .any(|l| l.chars().any(char::is_alphanumeric));
+    Insight {
+        steps: steps_of(doc),
+        figures: tables.iter().find_map(figures_of),
+        states: tables.iter().find_map(states_of),
+        empty: !words,
+    }
+}
+
+/// What a table says.
+pub fn of_table(cells: &Cells) -> Insight {
+    Insight {
+        steps: None,
+        figures: figures_of(cells),
+        states: states_of(cells),
+        // Headers alone are a table to fill.
+        empty: cells
+            .iter()
+            .skip(1)
+            .all(|r| r.iter().all(|c| c.0.trim().is_empty())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cells(rows: &[&[&str]]) -> Cells {
+        rows.iter()
+            .map(|r| {
+                r.iter()
+                    .map(|c| ((*c).to_owned(), amount(c).map(|a| a.0)))
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn numbers_as_people_write_them() {
+        for (said, n) in [
+            ("6 000 €", 6000.0),
+            ("**15 000 €**", 15000.0),
+            ("$1,250.50", 1250.5),
+            ("1.250,50 €", 1250.5),
+            ("13,3", 13.3),
+            ("1,250", 1250.0),
+            ("-30", -30.0),
+        ] {
+            assert_eq!(amount(said).map(|a| a.0), Some(n), "{said}");
+        }
+        for said in ["40 %", "2 kg", "", "—", "€"] {
+            assert_eq!(amount(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn the_next_steps_of_a_list_and_when_they_are_due() {
+        let doc = "# Moving\n\n## 1. 2 à 3 mois avant\n- [x] Notice\n- [ ] Ask for **quotes**\n\
+                   ```\n- [ ] not a step\n```\n## 2. 1 month before\n* [ ] Boxes\n## 4. Le jour J\n- [ ] Keys\n\
+                   ## After the move\n- [ ] Unpack\n";
+        let s = of_doc(doc).steps.unwrap();
+        assert_eq!((s.done, s.all), (1, 5));
+        assert_eq!(s.next[0].nth, 1);
+        assert_eq!(s.next[0].part.as_deref(), Some("2 à 3 mois avant"));
+        let lead = |months, days| Lead { months, days };
+        assert_eq!(
+            s.leads.iter().map(|l| (l.0, l.2)).collect::<Vec<_>>(),
+            [
+                (lead(2, 0), 1),
+                (lead(1, 0), 1),
+                (lead(0, 0), 1),
+                (lead(0, -30), 1)
+            ]
+        );
+        // One box is not a list, and a heading that counts nothing has no time.
+        assert_eq!(of_doc("- [ ] alone\n").steps, None);
+        assert_eq!(lead_of("Before we start"), None);
+        assert_eq!(lead_of("Budget"), None);
+    }
+
+    #[test]
+    fn a_budget_with_its_total_and_its_cap() {
+        let f = of_table(&cells(&[
+            &["Poste de dépense", "Budget prévisionnel (€)", "Dépense réelle (€)", "Écart (€)", "Reste à payer (€)"],
+            &["Budget total alloué", "2500", "2500", "0", "0"],
+            &["Camion", "800", "0", "800", "800"],
+            &["Cartons", "100", "40", "60", "60"],
+            &["Dépôt", "1730", "0", "1000", "1000"],
+            &["Total dépensé", "2630", "40", "", ""],
+            &["Solde restant", "-130", "2460", "", ""],
+        ]))
+        .figures
+        .unwrap();
+        assert_eq!((f.planned, f.spent, f.cap), (Some(2630.0), Some(40.0), Some(2500.0)));
+        assert_eq!(f.over(), Some(130.0));
+        assert_eq!(f.unit, "€");
+        assert_eq!(f.parts[0].label, "Dépôt");
+        assert_eq!(f.lines, 3);
+
+        let doc = "| Poste de dépense | Montant estimé (€) | Pourcentage du budget |\n| :--- | :--- | :--- |\n\
+                   | **Traiteur** | 6 000 € | 40 % |\n| **Lieu** | 4 500 € | 30 % |\n| **Total** | **10 500 €** | **100 %** |\n";
+        let f = of_doc(doc).figures.unwrap();
+        assert_eq!((f.planned, f.spent, f.cap), (Some(10500.0), None, None));
+        assert_eq!(f.over(), None);
+    }
+
+    #[test]
+    fn a_table_that_is_not_a_budget_is_not_made_one() {
+        for t in [
+            cells(&[&["Code", "Day", "Qty"], &["a", "1", "2"], &["b", "2", "3"]]),
+            cells(&[&["Item", "Price"], &["a", ""], &["b", ""]]),
+            cells(&[&["What", "Cost"], &["Train", "0"], &["Hotel", "0"]]),
+            cells(&[]),
+        ] {
+            assert_eq!(of_table(&t).figures, None);
+        }
+    }
+
+    #[test]
+    fn the_answers_of_a_list() {
+        let s = of_table(&cells(&[
+            &["Nom", "Prénom", "RSVP", "Nombre de personnes"],
+            &["Dupont", "Jean", "Confirmé", "2"],
+            &["Bernard", "Lucas", "En attente", "2"],
+            &["Martin", "Sophie", "Confirmé", "1"],
+            &["Thomas", "Chloé", "Refusé", "0"],
+        ]))
+        .states
+        .unwrap();
+        assert_eq!((s.about.as_str(), s.all), ("RSVP", 4));
+        assert_eq!(s.states[0].tone, Tone::Good);
+        assert_eq!((s.states[0].count, s.states[0].people), (2, Some(3.0)));
+        assert_eq!(s.states[1].who, ["Lucas Bernard"]);
+        assert_eq!(s.states[2].tone, Tone::Bad);
+        // A column of notes is not a state.
+        let notes = cells(&[&["Task", "Status"], &["a", "waiting for the answer of the town hall"], &["b", "ok"]]);
+        assert_eq!(of_table(&notes).states, None);
+    }
+
+    #[test]
+    fn a_file_to_fill_is_empty() {
+        assert!(of_doc("# Notes\n\n").empty);
+        assert!(!of_doc("# Notes\n\nhello").empty);
+        assert!(of_table(&cells(&[&["Item", "Price"], &["", ""]])).empty);
+        assert!(of_table(&cells(&[])).empty);
+    }
+}

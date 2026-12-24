@@ -1954,6 +1954,55 @@ pub fn peek(ctx: &ToolContext, path: &HomePath) -> Option<Value> {
     corner
 }
 
+/// The rows and columns of a table read to understand it.
+const GRID_ROWS: usize = 400;
+const GRID_COLUMNS: i32 = 16;
+
+/// A cell to understand rather than to show: what one reads, and its number.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GridCell {
+    pub shown: String,
+    pub number: Option<f64>,
+}
+
+/// The first sheet of a table as cells, the empty rows left out. `None`: not
+/// a table, too large, or not one that can be read. Not kept: it is to the
+/// caller to keep what it makes of it.
+pub fn grid(ctx: &ToolContext, path: &HomePath) -> Option<Vec<Vec<GridCell>>> {
+    kind_of(path).ok()?;
+    let meta = ctx.home().symlink_metadata(path.relative()).ok()?;
+    if !meta.is_file() || meta.len() > PEEK_BYTES {
+        return None;
+    }
+    let book = open(ctx, path).ok()?;
+    let ((_, c1), (_, c2)) = book.filled_range(0)?;
+    let last = c2.min(c1 + GRID_COLUMNS - 1);
+    let mut lines: Vec<i32> = book.filled(0).iter().map(|(r, _)| *r).collect();
+    lines.dedup();
+    let cell = |r: i32, c: i32| GridCell {
+        shown: book
+            .model()
+            .get_formatted_cell_value(0, r, c)
+            .unwrap_or_default(),
+        number: match book.model().get_cell_value_by_index(0, r, c) {
+            Ok(CellValue::Number(n)) => Some(n),
+            _ => None,
+        },
+    };
+    Some(
+        lines
+            .into_iter()
+            .take(GRID_ROWS)
+            .map(|r| (c1..=last).map(|c| cell(r, c)).collect())
+            .collect(),
+    )
+}
+
+/// What tells one state of a file from another, to keep what was made of it.
+pub fn stamp(ctx: &ToolContext, path: &HomePath) -> Option<String> {
+    stamp_of(ctx, path)
+}
+
 fn corner_of(book: &Book) -> Option<Value> {
     let sheet = 0;
     let filled = book.filled(sheet);

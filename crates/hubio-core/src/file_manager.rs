@@ -56,7 +56,7 @@ fn noted(before: &str, text: &str, day: &str) -> String {
 }
 
 /// Where the box of a to-do starts in this line, and what is said after it.
-fn box_of(line: &str) -> Option<(usize, &str)> {
+pub(crate) fn box_of(line: &str) -> Option<(usize, &str)> {
     let item = line.trim_start();
     let digits = item.bytes().take_while(u8::is_ascii_digit).count();
     let mark = match item.as_bytes().get(digits)? {

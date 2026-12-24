@@ -300,7 +300,10 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
     for b in blocks {
         match (b.kind, &b.member) {
             // Un bloc de doc montre un doc étiqueté par le hub.
-            (BlockKind::Member, Some(m)) => anyhow::ensure!(
+            (
+                BlockKind::Member | BlockKind::Steps | BlockKind::Figures | BlockKind::States,
+                Some(m),
+            ) => anyhow::ensure!(
                 if m.kind == MemberKind::Doc {
                     hub.docs.iter().any(|n| n.path == m.target)
                 } else {
@@ -312,8 +315,10 @@ fn check_blocks(hub: &Hub, blocks: &[HubBlock]) -> anyhow::Result<()> {
                 m.target,
                 hub.id
             ),
-            (BlockKind::Member, None) => anyhow::bail!("a member block must say which member"),
-            (_, Some(_)) => anyhow::bail!("only a member block carries a member"),
+            (BlockKind::Member | BlockKind::Steps | BlockKind::Figures | BlockKind::States, None) => {
+                anyhow::bail!("this block must say which member it shows")
+            }
+            (_, Some(_)) => anyhow::bail!("only a block about a member carries one"),
             (_, None) => {}
         }
     }
@@ -361,6 +366,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
             blocks.push(HubBlock {
                 kind: BlockKind::Member,
                 member: Some(m),
+                card: None,
                 size,
             });
         }
@@ -368,6 +374,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
         blocks.push(HubBlock {
             kind: BlockKind::Resources,
             member: None,
+            card: None,
             size: BlockSize::Wide,
         });
     }
@@ -379,12 +386,14 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
     blocks.push(HubBlock {
         kind: BlockKind::Threads,
         member: None,
+        card: None,
         size: threads,
     });
     for kind in [BlockKind::Agenda, BlockKind::Web] {
         blocks.push(HubBlock {
             kind,
             member: None,
+            card: None,
             size: BlockSize::Small,
         });
     }
@@ -406,6 +415,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
                 kind: m.kind,
                 target: m.target.clone(),
             }),
+            card: None,
             size: BlockSize::Small,
         });
     }
@@ -420,6 +430,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
         blocks.push(HubBlock {
             kind: BlockKind::Apps,
             member: None,
+            card: None,
             size: BlockSize::Small,
         });
     }
@@ -427,6 +438,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
         blocks.push(HubBlock {
             kind: BlockKind::Agents,
             member: None,
+            card: None,
             size: BlockSize::Small,
         });
     }
@@ -470,6 +482,7 @@ fn show_in_overview(hub: &mut Hub, member: &HubMember) {
         blocks.push(HubBlock {
             kind: list,
             member: None,
+            card: None,
             size: Default::default(),
         });
     }
@@ -985,6 +998,7 @@ impl Core {
             return Err(e);
         }
         self.drop_hub_web_pages(id);
+        self.drop_board(id);
         for task in &attached {
             self.emit(
                 *task,
