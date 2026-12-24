@@ -25,10 +25,11 @@ use style::logical_geometry::{LogicalAxis, WritingMode};
 use style::properties::ComputedValues;
 use style::url::ComputedUrl;
 use style::values::CSSFloat;
-use style::values::computed::Content;
+use style::values::computed::{Content, Size as ComputedSize};
 use style::values::computed::image::Image as ComputedImage;
 use style::values::generics::counters::{GenericContentItem, GenericContentItems};
 use style::values::specified::length::LengthPercentage;
+use style_traits::ToCss;
 use url::Url;
 use web_atoms::local_name;
 use webrender_api::ImageKey;
@@ -159,6 +160,8 @@ pub(crate) enum ReplacedContentKind {
     SVGElement {
         vector_image: Option<VectorImage>,
         has_viewbox: bool,
+        /// Hubio: drawn in white, painted in the colour of the text.
+        tinted: bool,
     },
     Audio,
 }
@@ -269,6 +272,9 @@ impl ReplacedContents {
                 _ => None,
             }
         };
+        let view_box_ratio = svg_data.view_box_ratio.or_else(|| {
+            crate::svg_ink::view_box_ratio(svg_data.source.as_ref()?.as_ref().ok()?)
+        });
         let width = svg_data.width.and_then(attr_to_computed);
         let height = svg_data.height.and_then(attr_to_computed);
 
@@ -276,7 +282,7 @@ impl ReplacedContents {
             (Some(width), Some(height)) if !width.is_zero() && !height.is_zero() => {
                 Some(width / height)
             },
-            _ => svg_data.view_box_ratio,
+            _ => view_box_ratio,
         };
 
         let natural_size = NaturalSizes {
@@ -299,7 +305,29 @@ impl ReplacedContents {
             Some(svg_source_result) => svg_source_result.ok(),
         };
 
+        // Hubio (see `svg_ink`).
+        let style = node.style(&context.style_context);
+        let color = style.get_inherited_text().color.to_css_string();
+        let position = style.get_position();
+        let length = |size: &ComputedSize| match size {
+            ComputedSize::LengthPercentage(size) => size.0.to_length().map(|l| l.px()),
+            _ => None,
+        };
+        let size = (width.is_none() && height.is_none())
+            .then(|| Some((length(&position.width)?, length(&position.height)?)))
+            .flatten()
+            .filter(|(width, height)| *width > 0. && *height > 0.);
+        let inked = svg_source
+            .as_ref()
+            .and_then(|source| crate::svg_ink::ink(source, &color, size));
+        let tinted = inked.as_ref().is_some_and(|inked| inked.tinted);
+
         let cached_image = svg_source.and_then(|svg_source| {
+            if let Some(inked) = inked {
+                return context
+                    .image_resolver
+                    .get_inked_svg(node.opaque(), inked.url);
+            }
             context
                 .image_resolver
                 .get_cached_image_for_url(
@@ -322,7 +350,8 @@ impl ReplacedContents {
         (
             ReplacedContentKind::SVGElement {
                 vector_image,
-                has_viewbox: svg_data.view_box_ratio.is_some(),
+                has_viewbox: view_box_ratio.is_some(),
+                tinted,
             },
             natural_size,
         )
@@ -555,6 +584,7 @@ impl ReplacedContents {
                             natural_width: self.natural_size.width,
                             natural_height: self.natural_size.height,
                             selected: self.selected.clone(),
+                        tinted: false,
                         })),
                         logical_rect(rect),
                     )
@@ -575,6 +605,7 @@ impl ReplacedContents {
                         natural_width: self.natural_size.width,
                         natural_height: self.natural_size.height,
                         selected: self.selected.clone(),
+                        tinted: false,
                     })),
                     logical_rect(rect),
                 )]
@@ -628,6 +659,7 @@ impl ReplacedContents {
                         natural_width: self.natural_size.width,
                         natural_height: self.natural_size.height,
                         selected: self.selected.clone(),
+                        tinted: false,
                     })),
                     logical_rect(rect),
                 )]
@@ -635,6 +667,7 @@ impl ReplacedContents {
             ReplacedContentKind::SVGElement {
                 vector_image,
                 has_viewbox,
+                tinted,
             } => {
                 let Some(vector_image) = vector_image else {
                     return vec![];
@@ -686,6 +719,7 @@ impl ReplacedContents {
                                 natural_width: self.natural_size.width,
                                 natural_height: self.natural_size.height,
                                 selected: self.selected.clone(),
+                                tinted: *tinted,
                             })),
                             logical_rect(rect),
                         )

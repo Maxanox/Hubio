@@ -897,6 +897,37 @@ pub struct ImageCacheImpl {
     usvg_font_resolver: Arc<dyn FontResolver>,
 }
 
+impl ImageCacheImpl {
+    /// Hubio (see HUBIO.md): an `<svg>` element no longer uses this drawing.
+    /// Elements with the same source share one: it goes with the last of them,
+    /// and so does what the cache answers for that source.
+    fn forget_vector_image(&self, store: &mut ImageCacheStore, image_id: PendingImageId) {
+        if self
+            .svg_id_image_id_map
+            .lock()
+            .values()
+            .any(|used| *used == image_id)
+        {
+            return;
+        }
+        store.pending_loads.remove(&image_id);
+        store.vector_images.remove(&image_id);
+        store.completed_loads.retain(|_, load| load.id != image_id);
+        store
+            .svg_rasterization_task_store
+            .remove_all_for_id(image_id);
+        let sizes: Vec<_> = store
+            .rasterized_vector_images
+            .keys()
+            .filter(|(id, _)| *id == image_id)
+            .map(|(_, size)| *size)
+            .collect();
+        for size in sizes {
+            store.remove_rasterized_vector_image(&image_id, &size);
+        }
+    }
+}
+
 impl ImageCache for ImageCacheImpl {
     fn memory_reports(&self, prefix: &str, ops: &mut MallocSizeOfOps) -> Vec<Report> {
         let store_size = self.store.lock().size_of(ops);
@@ -1068,6 +1099,16 @@ impl ImageCache for ImageCacheImpl {
             return RasterizationResult::InvalidSvgParameters;
         };
 
+        // Hubio (see HUBIO.md): said before the early return below, so that an
+        // element which finds its drawing ready counts among those that use it.
+        let old_mapped_image_id =
+            svg_id.and_then(|id| self.svg_id_image_id_map.lock().insert(id, image_id));
+        if let Some(old_mapped_image_id) = old_mapped_image_id &&
+            old_mapped_image_id != image_id
+        {
+            self.forget_vector_image(&mut store, old_mapped_image_id);
+        }
+
         // This early return relies on the fact that the result of image rasterization cannot
         // ever be `None`. If that were the case we would need to check whether the entry
         // in the `HashMap` was `Occupied` or not.
@@ -1077,20 +1118,6 @@ impl ImageCache for ImageCacheImpl {
             .or_default();
         if let Some(result) = entry.result.as_ref() {
             return RasterizationResult::Image(result.clone());
-        }
-
-        if let Some(svg_id) = svg_id &&
-            let Some(old_mapped_image_id) =
-                self.svg_id_image_id_map.lock().insert(svg_id, image_id) &&
-            old_mapped_image_id != image_id
-        {
-            store.vector_images.remove(&old_mapped_image_id);
-            store
-                .rasterized_vector_images
-                .remove(&(old_mapped_image_id, requested_size));
-            store
-                .svg_rasterization_task_store
-                .remove_all_for_id(old_mapped_image_id);
         }
 
         let natural_size = vector_image.svg_tree.size().to_int_size();
@@ -1236,18 +1263,9 @@ impl ImageCache for ImageCacheImpl {
 
     fn evict_rasterized_image(&self, svg_id: &Uuid) {
         let mut store = self.store.lock();
-        if let Some(mapped_image_id) = self.svg_id_image_id_map.lock().remove(svg_id) {
-            store.pending_loads.remove(&mapped_image_id);
-            store.vector_images.remove(&mapped_image_id);
-            let images_to_remove = store
-                .rasterized_vector_images
-                .keys()
-                .filter(|(id, _size)| *id == mapped_image_id)
-                .cloned()
-                .collect::<Vec<_>>();
-            for (id, requested_size) in images_to_remove {
-                store.remove_rasterized_vector_image(&id, &requested_size);
-            }
+        let mapped_image_id = self.svg_id_image_id_map.lock().remove(svg_id);
+        if let Some(mapped_image_id) = mapped_image_id {
+            self.forget_vector_image(&mut store, mapped_image_id);
         }
     }
 

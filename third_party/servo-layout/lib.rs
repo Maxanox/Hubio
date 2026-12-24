@@ -33,6 +33,7 @@ mod replaced;
 mod selection;
 mod sizing;
 mod style_ext;
+mod svg_ink;
 pub mod table;
 mod traversal;
 

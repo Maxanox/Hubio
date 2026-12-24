@@ -1,6 +1,6 @@
 # servo-net 0.9.0, patché pour Hubio
 
-Copie de la crate publiée `servo-net` 0.9.0 (crates.io), avec trois
+Copie de la crate publiée `servo-net` 0.9.0 (crates.io), avec quatre
 changements, branchée par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
 
 - `request_interceptor.rs` : la requête montrée à l'embarqueur
@@ -25,6 +25,10 @@ changements, branchée par `[patch.crates-io]` dans le `Cargo.toml` du dépôt :
   processus : le bouton de Servo ne marche pas en multiprocessus (le secret de
   sa page est tiré au sort dans chaque processus, et l'adresse
   `chrome:allowcert` est refusée avant d'arriver).
+
+- `image_cache.rs` (`forget_vector_image`) : des `<svg>` de même source
+  partagent un dessin, et le retrait de l'un effaçait celui des autres. Le
+  dessin part maintenant avec le dernier qui s'en sert.
 
 Les tests de la crate (`tests/`) ont été retirés de la copie. À proposer en
 amont à Servo ; à retirer quand une version publiée corrige ce point.

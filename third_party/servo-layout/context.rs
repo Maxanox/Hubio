@@ -253,6 +253,24 @@ impl ImageResolver {
         }
     }
 
+    /// Hubio: an inline `<svg>` whose source was rewritten (`svg_ink`). Script
+    /// doesn't know this address, so it can't take it out of
+    /// `resolved_images_cache`: the image cache alone keeps it.
+    pub(crate) fn get_inked_svg(&self, node: OpaqueNode, url: ServoUrl) -> Option<CachedImage> {
+        match self.get_or_request_image_or_meta(
+            node,
+            url,
+            LayoutImageDestination::BoxTreeConstruction,
+            InternalRequest::Yes,
+        ) {
+            LayoutImageCacheResult::DataAvailable(ImageOrMetadataAvailable::ImageAvailable {
+                image,
+                ..
+            }) => Some(image),
+            _ => None,
+        }
+    }
+
     pub(crate) fn rasterize_vector_image(
         &self,
         image_id: PendingImageId,

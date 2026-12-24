@@ -1,6 +1,6 @@
 # servo-layout 0.9.0, patched for Hubio
 
-A copy of the published crate `servo-layout` 0.9.0 (crates.io), with two
+A copy of the published crate `servo-layout` 0.9.0 (crates.io), with three
 changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
 
 - `text-overflow` is painted. Servo's styles know the property but keep it
@@ -21,6 +21,17 @@ changes, plugged in by `[patch.crates-io]` in the repository's `Cargo.toml`:
   is. The arrow of a `<select>` was black on any page: it takes the colour of
   the text. It can't be done from outside: a sheet of the user does not reach
   the engine's own shadow trees.
+
+- The ink of an inline `<svg>` (`svg_ink.rs`, called by `replaced.rs`). Servo
+  gives its source alone to the drawer of images: `currentColor`, that most
+  icons of the Web use, was black. An icon of one ink is now drawn white and
+  tinted with the colour of the text when painted (`ImageFragment.tinted`), so
+  that a hover or a transition redraws nothing; with several colours, the
+  colour of the text is written in the source. An icon that says no colour is
+  taken for one of one ink: the sheets of the page say it (`fill:
+  currentColor`), and Servo's styles do not know `fill`. An `<svg>` without a
+  size of its own (a `<use>` of a sprite) is drawn at the size of its box, and
+  one that was cloned keeps the proportions of its `viewBox`.
 
 What the first does not do: lines from right to left or vertical, the first side of
 the two-value form, boxes scrolled sideways (the ellipsis scrolls with the

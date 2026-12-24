@@ -957,13 +957,18 @@ impl PaintTraversalHandler for DisplayListBuilder<'_> {
         let common = self.common_properties(state, clip, &style);
 
         if let Some(image_key) = fragment.image_key {
+            let color = if fragment.tinted {
+                rgba(style.get_inherited_text().color)
+            } else {
+                wr::ColorF::WHITE
+            };
             self.wr().push_image(
                 &common,
                 rect,
                 image_rendering,
                 wr::AlphaType::PremultipliedAlpha,
                 image_key,
-                wr::ColorF::WHITE,
+                color,
             );
 
             if self
