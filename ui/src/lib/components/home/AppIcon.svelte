@@ -1,35 +1,43 @@
 <script lang="ts" module>
 	// L'icône d'une app, d'un agent ou d'un service : un carré arrondi à peine teinté et une
-	// icône Lucide de la même teinte, tirée de l'identifiant (stable d'un
+	// icône Phosphor en deux tons de la même teinte (docs/icons.md), tirée de l'identifiant (stable d'un
 	// démarrage à l'autre). Les SVG reçoivent leur couleur à la création (Servo).
 	import { appTint } from '#lib/palette.svelte.js';
-	import AppWindowIcon from '@lucide/svelte/icons/app-window';
-	import BotIcon from '@lucide/svelte/icons/bot';
-	import HandIcon from '@lucide/svelte/icons/hand';
-	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
-	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
-	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import WandSparklesIcon from '@lucide/svelte/icons/wand-sparkles';
-	import BlocksIcon from '@lucide/svelte/icons/blocks';
-	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
-	import PuzzleIcon from '@lucide/svelte/icons/puzzle';
-	import TypeIcon from '@lucide/svelte/icons/type';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
-	import SheetIcon from '@lucide/svelte/icons/sheet';
+	import type { IconComponent } from '#lib/icon.js';
+	import AppWindowIcon from 'phosphor-svelte/lib/AppWindowIcon';
+	import RobotIcon from 'phosphor-svelte/lib/RobotIcon';
+	import PuzzlePieceIcon from 'phosphor-svelte/lib/PuzzlePieceIcon';
+	import SquaresFourIcon from 'phosphor-svelte/lib/SquaresFourIcon';
+	import HandWavingIcon from 'phosphor-svelte/lib/HandWavingIcon';
+	import FileTextIcon from 'phosphor-svelte/lib/FileTextIcon';
+	import TableIcon from 'phosphor-svelte/lib/TableIcon';
+	import FolderOpenIcon from 'phosphor-svelte/lib/FolderOpenIcon';
+	import NotebookIcon from 'phosphor-svelte/lib/NotebookIcon';
+	import ToolboxIcon from 'phosphor-svelte/lib/ToolboxIcon';
+	import PaintBrushIcon from 'phosphor-svelte/lib/PaintBrushIcon';
+	import HouseLineIcon from 'phosphor-svelte/lib/HouseLineIcon';
+	import BrowserIcon from 'phosphor-svelte/lib/BrowserIcon';
+	import SparkleIcon from 'phosphor-svelte/lib/SparkleIcon';
+	import TextAaIcon from 'phosphor-svelte/lib/TextAaIcon';
+	import ShieldCheckIcon from 'phosphor-svelte/lib/ShieldCheckIcon';
+	import MagicWandIcon from 'phosphor-svelte/lib/MagicWandIcon';
 
-	const known = {
-		'org.hubio.hello': HandIcon,
+	const known: Record<string, IconComponent> = {
+		'org.hubio.hello': HandWavingIcon,
 		'org.hubio.docs': FileTextIcon,
-		'org.hubio.tables': SheetIcon,
-		'org.hubio.file-sorter': FolderInputIcon,
-		'org.hubio.folder-summarizer': NotebookPenIcon,
-		'org.hubio.app-builder': BlocksIcon,
-		'org.hubio.general-agent': SparklesIcon,
-		'org.hubio.text-tools': TypeIcon,
+		'org.hubio.tables': TableIcon,
+		'org.hubio.file-sorter': FolderOpenIcon,
+		'org.hubio.folder-summarizer': NotebookIcon,
+		'org.hubio.app-builder': ToolboxIcon,
+		'org.hubio.widget-builder': PaintBrushIcon,
+		'org.hubio.home': HouseLineIcon,
+		'org.hubio.web-pages': BrowserIcon,
+		'org.hubio.assistant': SparkleIcon,
+		'org.hubio.general-agent': SparkleIcon,
+		'org.hubio.text-tools': TextAaIcon,
 		'hubio:agents': ShieldCheckIcon,
-		'hubio:confier': WandSparklesIcon
-	} as Record<string, typeof AppWindowIcon>;
+		'hubio:confier': MagicWandIcon
+	};
 
 	let number = 0;
 </script>
@@ -40,11 +48,11 @@
 	const Icon = $derived(
 		known[id] ??
 			(kind === 'agent'
-				? BotIcon
+				? RobotIcon
 				: kind === 'service'
-					? PuzzleIcon
+					? PuzzlePieceIcon
 					: id.startsWith('user.')
-						? LayoutDashboardIcon
+						? SquaresFourIcon
 						: AppWindowIcon)
 	);
 	// La teinte ne change qu'avec le thème (Settings › Appearance) : un
@@ -59,7 +67,7 @@
 </script>
 
 <span class={['icon', size]} style:background="rgba({rgb}, 0.14)" style:border-color="rgba({rgb}, 0.2)">
-	<Icon class={sizeClass[size]} color="rgb({rgb})" strokeWidth={1.75} data-n={n} />
+	<Icon class={sizeClass[size]} color="rgb({rgb})" weight="duotone" data-n={n} />
 </span>
 
 <style>

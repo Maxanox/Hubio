@@ -63,6 +63,11 @@ themes that fit the subject, take the one that fits the notes too.
 - **Fill the frame.** Text on the left, picture on the right, both using the
   full height: `justify: "between"` in the text column, `grow: 1` on the
   chart. Nothing small floating in a corner, no empty half.
+- **The right icon.** `icon_search` finds one by what it shows, all your
+  searches in one call. A plain name (`flame`) is a thin line icon; `ph:`
+  icons (`ph:guitar`) have more subjects and a `weight`: `fill` for a small
+  mark, `duotone` for a large one, whose pale layer takes `fill` as a second
+  color. One set and one weight in a widget.
 - **A font with a voice.** Set `font` on the card: `rounded` for daily life,
   `serif` for reading, nature and quotes, `condensed` for signs, scores and
   transport, `sans` for work, `mono` for code.
@@ -125,8 +130,8 @@ The card: `title`, `theme`, `font`, `scene`, `view` (all sizes) and
 
 `stack` (dir v/h/z, gap, align, justify, children), `grid` (columns),
 `spacer`, `text` (text, size 11/13/15/17/20/24/28/34/40/48/56/64/80/96,
-weight, color, font, lines, align, tabular), `icon` (name, size, color,
-fill), `art` (name, size, value 0–1 for a level), `shape`
+weight, color, font, lines, align, tabular), `icon` (name, weight, size,
+color, fill), `art` (name, size, value 0–1 for a level), `shape`
 (rect/circle/capsule, fill), `path`, `ring` (value 0–1, size, thickness,
 children in the middle), `bar` (value 0–1, thickness, steps: that many
 capsules), `chart` (kind bars/line/area/pie, data, labels ≤ 8 characters,

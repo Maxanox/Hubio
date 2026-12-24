@@ -3,7 +3,8 @@
 	// (types, bornes, contraste) : ici on le dessine, en HTML et SVG simples,
 	// ce que Servo sait rendre (pas de -webkit-line-clamp ni d'aspect-ratio).
 	import Brick from './Brick.svelte';
-	import { ICONS } from './icons.js';
+	import NamedIcon from '../NamedIcon.svelte';
+	import type { IconWeight } from '#lib/icon.js';
 	import { art, artWidth } from './art.js';
 	import { frame as frameOf, color as colorOf, flex, WEIGHTS, time, fillStyle as fillOf, fontStyle, placeStyle, smooth, type Look, type WidgetNode } from './widget.js';
 	import { n as number } from '#lib/svg-number.js';
@@ -120,9 +121,14 @@
 {:else if node.type === 'time'}
 	<span class="text" style="{text(node)}; {frame(node)}" data-hit={shortcutKey}>{time(node.at as number, node.style ?? 'countdown', now)}</span>
 {:else if node.type === 'icon'}
-	{@const Icon = ICONS[node.name as string]}
 	<span class="icon" style={frame(node)} data-hit={shortcutKey}>
-		{#if Icon}<Icon size={num('size', 20)} color={color(node.color)} fill={node.fill ? color(node.fill) : 'none'} data-n={id} />{/if}
+		<NamedIcon
+			name={node.name as string}
+			weight={node.weight as IconWeight | undefined}
+			size={num('size', 20)}
+			color={color(node.color)}
+			second={node.fill ? color(node.fill) : undefined}
+		/>
 	</span>
 {:else if node.type === 'art'}
 	{@const name = node.name as string}

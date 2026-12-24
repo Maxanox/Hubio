@@ -403,6 +403,46 @@ export function h(tag, props = {}, ...children) {
   return el;
 }
 
+const drawings = new Map();
+let drawn = 0;
+
+/** Any icon of Lucide (icon("flame")) or Phosphor (icon("ph:guitar",
+ *  { weight: "duotone" })), as an element. Options: size in px (20), weight
+ *  (regular, bold, fill, duotone; Phosphor only), color and second (the pale
+ *  layer of a duotone), any CSS colour; without them the colour of the text
+ *  around it. It follows the theme. */
+export function icon(name, { size = 20, weight = "regular", color, second } = {}) {
+  const box = h("span", { "aria-hidden": "true", style: { display: "inline-flex", flex: "none", width: `${size}px`, height: `${size}px` } });
+  const ph = name.startsWith("ph:");
+  const url = `hubio://theme/icons/${ph ? `ph/${weight}/${name.slice(3)}` : `lucide/${name}`}.svg`;
+  if (!drawings.has(url)) {
+    drawings.set(url, fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`no icon ${name}`)))));
+  }
+  // The engine draws an inline SVG outside the page's cascade: the colour is
+  // read from the page and written in the drawing.
+  const read = (css) => {
+    box.style.color = css || "";
+    return getComputedStyle(box).color;
+  };
+  const draw = (svg) => {
+    let out = svg;
+    if (second) out = out.replace('opacity="0.2"', `fill="${read(second)}"`);
+    out = out.replaceAll("currentColor", read(color));
+    box.innerHTML = out.replace("<svg", `<svg width="${size}" height="${size}" data-n="${++drawn}"`);
+  };
+  drawings.get(url).then((svg) => {
+    const start = () => {
+      draw(svg);
+      const again = () => (box.isConnected ? draw(svg) : removeEventListener("hubio:look", again));
+      addEventListener("hubio:look", again);
+    };
+    // Its colour is known once it is in the page.
+    if (box.isConnected) start();
+    else requestAnimationFrame(start);
+  }, (e) => console.error(e.message));
+  return box;
+}
+
 function element(target) {
   const el = typeof target === "string" ? document.querySelector(target) : target;
   if (!el) throw new Error(`element not found: ${target}`);

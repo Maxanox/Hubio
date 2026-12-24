@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use hubio_manifest::ComponentId;
-use hubio_tools::widget::{CheckArgs, DeleteArgs, SaveArgs};
+use hubio_tools::widget::{CheckArgs, DeleteArgs, IconSearchArgs, SaveArgs};
 use hubio_tools::{Labels, ToolError, ToolRun};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -61,6 +61,9 @@ pub(crate) fn parse_card(card: &Value) -> anyhow::Result<PreviewCard> {
     );
     Ok(c)
 }
+
+/// Icons found for one search of `icon_search`, at most.
+const MAX_ICONS_FOUND: usize = 14;
 
 /// Les propriétés de brique qui sont des nombres.
 const NUMBER_KEYS: &[&str] = &[
@@ -281,7 +284,7 @@ fn bricks(v: &mut Value, path: &str, fixed: &mut Vec<String>) {
             }
             if kind == "icon"
                 && let Some(Value::String(name)) = o.get("name")
-                && !crate::widget::ICONS.contains(&name.as_str())
+                && hubio_icons::find(name).is_none()
                 && let Some((_, to)) = ICON_ALIASES
                     .iter()
                     .find(|(from, _)| *from == name.to_lowercase().replace([' ', '_'], "-"))
@@ -551,6 +554,23 @@ impl Core {
                 })))
             }
         }
+    }
+
+    /// `icon_search`: the icons of both sets that fit some words.
+    pub(crate) fn icon_search_tool(&self, args: &Value) -> Result<ToolRun, ToolError> {
+        let a = IconSearchArgs::parse(args)?;
+        let mut answer = serde_json::Map::new();
+        for query in &a.queries {
+            let names: Vec<String> = hubio_icons::search(query, MAX_ICONS_FOUND)
+                .iter()
+                .map(hubio_icons::Icon::full_name)
+                .collect();
+            answer.insert(query.trim().to_owned(), json!(names));
+        }
+        Ok(output(json!({
+            "icons": answer,
+            "note": "A plain name is a Lucide icon (thin lines). ph: is a Phosphor icon, with a weight: regular, bold, fill or duotone. Take the one that shows the thing best; keep one set and one weight within a widget. Nothing fits: draw it."
+        })))
     }
 
     /// `widget_save` : un widget neuf, posé à la fin du Home, ou la mise à

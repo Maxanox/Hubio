@@ -877,6 +877,12 @@ avant le prototype ».
     pourrait cacher une carte d'accord). Les consignes sont écrites par
     l'utilisateur seul et données aux agents qui dessinent. Voir
     [appearance.md](appearance.md).
+74. **Deux jeux d'icônes, Lucide et Phosphor.** Demande de Maxence
+    (24 décembre 2026) : prendre dans tout l'OS, widgets compris, celle qui
+    convient le mieux. Lucide pour les commandes, Phosphor en deux tons pour
+    les identités (apps, hubs, sujets). Les deux jeux entiers sont dans une
+    crate commune au cœur et au shell : un agent cherche une icône par son
+    sujet au lieu de choisir parmi soixante. Voir [icons.md](icons.md).
 
 ## Choix faits en posant le squelette
 

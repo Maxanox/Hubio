@@ -16,6 +16,7 @@ servo = ["dep:servo", "dep:winit", "dep:url", "dep:http", "dep:rustls", "dep:euc
 [dependencies]
 hubio-core.workspace = true
 hubio-protocol.workspace = true
+hubio-icons.workspace = true
 hubio-manifest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

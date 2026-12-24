@@ -19,7 +19,7 @@
   .icon {
     width: 3rem; height: 3rem; border-radius: var(--hb-radius-md);
     display: flex; align-items: center; justify-content: center;
-    background: rgb(180 150 245 / 0.14); border: 1px solid rgb(180 150 245 / 0.2);
+    background: var(--hb-accent-soft); border: 1px solid var(--hb-line);
   }
   h1.hb-title { margin: 1.25rem 0 0.5rem; }
   .hb-kbd { white-space: nowrap; }
@@ -29,7 +29,7 @@
 </style>
 <body class="hb-app">
 <main>
-  <div class="icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgb(180,150,245)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></div>
+  <div class="icon"></div>
   <h1 class="hb-title">Hello Hubio</h1>
   <p class="hb-text">
     This app runs in the home screen's engine, in its own isolated view.
@@ -38,7 +38,10 @@
   </p>
   <div class="hb-card card">Isolation: <span id="isolation">checking…</span></div>
 </main>
-<script>
+<script type="module">
+  import { icon } from "hubio://sdk/hubio.js";
+  document.querySelector(".icon").append(icon("ph:hand-waving", { weight: "duotone", size: 26, color: "var(--hb-accent)" }));
+
   // Une app ne doit pas pouvoir parler au cœur : on s'attend à un refus.
   const output = document.getElementById("isolation");
   fetch("hubio://core/ping")

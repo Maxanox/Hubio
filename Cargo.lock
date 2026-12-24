@@ -3025,6 +3025,7 @@ dependencies = [
  "hex",
  "hubio-agent-events",
  "hubio-agent-sandbox",
+ "hubio-icons",
  "hubio-manifest",
  "hubio-protocol",
  "hubio-registry",
@@ -3072,6 +3073,10 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
 ]
+
+[[package]]
+name = "hubio-icons"
+version = "0.1.0"
 
 [[package]]
 name = "hubio-manifest"
@@ -3165,6 +3170,7 @@ dependencies = [
  "glow",
  "http",
  "hubio-core",
+ "hubio-icons",
  "hubio-manifest",
  "hubio-protocol",
  "rustix 1.1.6",
