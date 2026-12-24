@@ -1817,6 +1817,88 @@ fn stamp_of(ctx: &ToolContext, path: &HomePath) -> Option<String> {
     ))
 }
 
+/// The corner of a table, for a preview: its first cells as they are shown.
+const PEEK_ROWS: usize = 24;
+const PEEK_COLUMNS: i32 = 8;
+/// A larger file would take too long to read for a preview.
+const PEEK_BYTES: u64 = 1024 * 1024;
+/// How many previews are kept: a hub reads its own again every few seconds.
+const PEEKS: usize = 32;
+
+/// `path` is a workbook or a .csv.
+pub fn is_table(path: &HomePath) -> bool {
+    kind_of(path).is_ok()
+}
+
+/// The first rows of the first sheet: `rows` of cells (`v` as shown, `n` for
+/// a number, `b` for bold), the empty rows left out, and how many rows and
+/// columns are not there. `None`: not a table, or not one that can be read.
+pub fn peek(ctx: &ToolContext, path: &HomePath) -> Option<Value> {
+    use std::sync::Mutex;
+    static KEPT: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+
+    kind_of(path).ok()?;
+    let meta = ctx.home().symlink_metadata(path.relative()).ok()?;
+    if !meta.is_file() || meta.len() > PEEK_BYTES {
+        return None;
+    }
+    let key = format!("{} {}", path.tilde(), stamp_of(ctx, path)?);
+    let kept = || KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, v)) = kept().iter().find(|(k, _)| *k == key) {
+        return Some(v.clone());
+    }
+    let book = open(ctx, path).ok()?;
+    let sheet = 0;
+    let filled = book.filled(sheet);
+    let ((_, c1), (_, c2)) = book.filled_range(sheet)?;
+    let last = c2.min(c1 + PEEK_COLUMNS - 1);
+    let mut lines: Vec<i32> = filled.iter().map(|(r, _)| *r).collect();
+    lines.dedup();
+    let rows: Vec<Vec<Value>> = lines
+        .iter()
+        .take(PEEK_ROWS)
+        .map(|r| {
+            (c1..=last)
+                .map(|c| {
+                    let shown = book
+                        .model()
+                        .get_formatted_cell_value(sheet, *r, c)
+                        .unwrap_or_default();
+                    let mut cell = json!({"v": shown});
+                    if matches!(
+                        book.model().get_cell_type(sheet, *r, c),
+                        Ok(CellType::Number)
+                    ) && !shown.is_empty()
+                    {
+                        cell["n"] = json!(true);
+                    }
+                    if book
+                        .model
+                        .get_cell_style(sheet, *r, c)
+                        .is_ok_and(|s| s.font.b)
+                    {
+                        cell["b"] = json!(true);
+                    }
+                    cell
+                })
+                .collect()
+        })
+        .collect();
+    let v = json!({
+        "rows": rows,
+        "more_rows": lines.len().saturating_sub(PEEK_ROWS),
+        "more_columns": c2 - last,
+    });
+    let mut kept = kept();
+    let same = format!("{} ", path.tilde());
+    kept.retain(|(k, _)| !k.starts_with(&same));
+    if kept.len() >= PEEKS {
+        kept.remove(0);
+    }
+    kept.push((key, v.clone()));
+    Some(v)
+}
+
 struct SheetView;
 
 impl Tool for SheetView {
@@ -2390,6 +2472,32 @@ mod tests {
             .collect();
         cells.sort();
         assert_eq!(cells, ["A3=null", "B3=null", "B8=\"70\""]);
+    }
+
+    #[test]
+    fn a_table_shows_its_first_cells() {
+        let (_d, ctx) = setup();
+        let agents = Registry::standard();
+        let p = "~/Documents/Tables/Peek.xlsx";
+        let mut rows = vec![json!(["Item", "Cost"])];
+        rows.extend((1..=30).map(|i| json!([format!("Thing {i}"), i])));
+        rows[2] = json!(["Total", "=1+1"]);
+        let args = json!({"path": p, "sheets": [{"name": "S", "rows": rows}]});
+        agents
+            .get("sheet_create")
+            .unwrap()
+            .run_for_task(&ctx, 3, &args)
+            .unwrap();
+        let path = HomePath::parse(p).unwrap();
+        let v = peek(&ctx, &path).unwrap();
+        assert_eq!(v["rows"][0][0]["v"], "Item", "{v}");
+        assert_eq!(v["rows"][2][1]["v"], "2", "{v}");
+        assert_eq!(v["rows"][2][1]["n"], true, "{v}");
+        assert_eq!(v["more_rows"], 31 - PEEK_ROWS, "{v}");
+        assert_eq!(v["more_columns"], 0, "{v}");
+        // The same file, read once; another kind of file has no cells.
+        assert_eq!(peek(&ctx, &path).unwrap(), v);
+        assert!(peek(&ctx, &HomePath::parse("~/Documents/a.md").unwrap()).is_none());
     }
 
     #[test]

@@ -90,7 +90,7 @@ impl HubRef {
 pub struct CreateArgs {
     /// A short name, in the user's language (e.g. "Trip to Lisbon").
     pub name: String,
-    /// One sentence on what the user does there (optional).
+    /// One sentence on what the user does there (optional). Dates as the user said them: no year of your own.
     #[serde(default)]
     pub description: String,
 }

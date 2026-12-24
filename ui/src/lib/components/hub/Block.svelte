@@ -34,6 +34,7 @@
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FileIcon from '../files/FileIcon.svelte';
+	import TablePeek from '../files/TablePeek.svelte';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
@@ -250,6 +251,10 @@
 			{:else if picture && broken !== picture}
 				<button class={['picture', fileKind]} onclick={() => m && onopen(m)} title="Open">
 					<img src={picture} alt={title} onerror={() => (broken = picture)} />
+				</button>
+			{:else if preview.cells}
+				<button class="table" onclick={() => m && onopen(m)} title="Open">
+					<TablePeek cells={preview.cells} rows={large ? 16 : 6} columns={block.size === 'wide' || block.size === 'large' ? 6 : 3} />
 				</button>
 			{:else if typeof preview.text === 'string'}
 				{#if preview.text.trim() === ''}
@@ -587,6 +592,21 @@
 		width: calc(100% - 2rem);
 		object-position: top;
 		border-radius: var(--hb-radius-sm) var(--hb-radius-sm) 0 0;
+	}
+	.table {
+		display: block;
+		width: 100%;
+		padding: 0;
+		border: 0;
+		background: none;
+		font-family: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.table:focus-visible {
+		outline: none;
+		box-shadow: var(--hb-focus-ring);
+		border-radius: var(--hb-radius-sm);
 	}
 	pre {
 		margin: 0;

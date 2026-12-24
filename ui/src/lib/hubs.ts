@@ -5,7 +5,7 @@
 
 import { readable } from './rights.js';
 import type { WidgetNode, WidgetSize } from './components/widget/widget.js';
-import { core, CoreError, isConnected, type PendingRequest, type Task } from './core.js';
+import { core, CoreError, isConnected, type PendingRequest, type TableCells, type Task } from './core.js';
 import { fold } from './threads.js';
 
 export type MemberKind = 'file' | 'doc' | 'app' | 'view' | 'agent';
@@ -137,6 +137,8 @@ export interface Preview {
 	modified_ms?: number;
 	/** Le début du texte ; null pour un fichier binaire. */
 	text?: string | null;
+	/** A table: its first cells. */
+	cells?: TableCells;
 	truncated?: boolean;
 	entries?: { name: string; dir: boolean; size: number; modified_ms: number }[];
 	total?: number;

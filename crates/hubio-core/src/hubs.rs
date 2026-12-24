@@ -390,9 +390,12 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
     }
     // Une app qui publie un widget a son bloc (trois au plus) ; les autres
     // vont dans le bloc Apps.
+    // The app Docs lists the docs: not when each is already there.
+    let docs_shown = !hub.docs.is_empty() && blocks.iter().any(|b| b.kind == BlockKind::Member);
     let with_widget: Vec<&Member> = hub
         .members
         .iter()
+        .filter(|m| !(docs_shown && m.kind == MemberKind::App && m.target == DOCS_APP))
         .filter(|m| m.kind == MemberKind::App && widget(&m.target))
         .take(3)
         .collect();
@@ -408,6 +411,7 @@ pub fn overview_template(hub: &Hub, widget: &dyn Fn(&str) -> bool) -> Vec<HubBlo
     }
     let other_apps = hub.members.iter().any(|m| {
         matches!(m.kind, MemberKind::App | MemberKind::View)
+            && !(docs_shown && m.target == DOCS_APP)
             && !with_widget
                 .iter()
                 .any(|w| w.target == m.target && w.kind == m.kind)
@@ -1243,7 +1247,11 @@ impl Core {
     /// entrées d'un dossier, les plus récentes d'abord. Seulement pour un
     /// membre du hub, et par la racine des données (`cap-std` : un lien
     /// symbolique ne sort pas de `~`).
-    pub fn preview_hub_member(&self, id: &str, member: &HubMember) -> anyhow::Result<Value> {
+    pub fn preview_hub_member(
+        &self,
+        id: &str,
+        member: &HubMember,
+    ) -> anyhow::Result<crate::core::Step> {
         anyhow::ensure!(
             matches!(member.kind, MemberKind::File | MemberKind::Doc),
             "only files and docs have a preview"
@@ -1267,7 +1275,13 @@ impl Core {
             },
             "{target} is not in hub {id}"
         );
-        self.preview_path(&path, PREVIEW_BYTES)
+        let home = self.user_home()?;
+        let ctx = self.broker.ctx.clone();
+        Ok(crate::core::work(move || {
+            let mut v = read_preview(&home, &path, PREVIEW_BYTES)?;
+            add_cells(&mut v, ctx.as_deref(), &path);
+            Ok(v)
+        }))
     }
 
     /// Le début d'un fichier texte (`max` octets au plus), ou les entrées
@@ -2310,6 +2324,16 @@ impl Core {
                     .any(|m| m.kind == member.kind && m.target == member.target)
             }
         })
+    }
+}
+
+/// The first cells of a table, for a preview that draws them.
+pub(crate) fn add_cells(v: &mut Value, ctx: Option<&hubio_tools::ToolContext>, path: &HomePath) {
+    if v["dir"] == false
+        && hubio_tools::sheet::is_table(path)
+        && let Some(cells) = ctx.and_then(|ctx| hubio_tools::sheet::peek(ctx, path))
+    {
+        v["cells"] = cells;
     }
 }
 

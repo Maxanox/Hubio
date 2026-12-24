@@ -810,7 +810,16 @@ export interface FileEntry {
   /** The hubs it is in. */
   hubs?: string[];
 }
+/** The corner of a table (`cells` of a preview). */
+export interface TableCells {
+  /** Each cell as shown; `n`: a number, `b`: bold. */
+  rows: { v: string; n?: boolean; b?: boolean }[][];
+  more_rows: number;
+  more_columns: number;
+}
 export interface FilePreview extends FileEntry {
+  /** A table: its first cells. */
+  cells?: TableCells;
   /** The start of its text; null: not a text. */
   text?: string | null;
   truncated?: boolean;

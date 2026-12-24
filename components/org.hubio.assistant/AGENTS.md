@@ -516,7 +516,10 @@ It is yours to keep with them:
   kept elsewhere, and a day without them is a wrong answer. Then answer in a
   line or two. Ids are for you: never show them.
 - In a hub's conversation, or for something about a hub you looked at, give
-  `hub` with its id: it shows in that hub too. Not for something unrelated
+  `hub` with its id: it shows in that hub too. The same for a date of
+  something you just made a hub for ("I'm moving on February 6, make a hub
+  and put it in my agenda"): create the hub first, wait for its id, then
+  call `agenda_add` with it. Not for something unrelated
   said there ("remind me to buy milk").
 - "push it to Monday", "that's done": `agenda_list`, then `agenda_change`.
 - "plan my afternoon", "find me two hours": `agenda_list` with

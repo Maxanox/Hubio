@@ -2467,7 +2467,7 @@ impl Core {
                 Response::ok(self.get_hub_view(&id)?)
             }
             Request::PreviewHubMember { id, member } => {
-                Response::ok(self.preview_hub_member(&id, &member)?)
+                return self.preview_hub_member(&id, &member);
             }
             Request::SetTaskHub { task, hub } => {
                 Response::ok(self.set_task_hub(Self::actor(peer), task, hub)?)

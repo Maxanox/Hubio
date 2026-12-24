@@ -8,6 +8,7 @@
 	import Reply from '../Reply.svelte';
 	import FileIcon from './FileIcon.svelte';
 	import PdfView from './PdfView.svelte';
+	import TablePeek from './TablePeek.svelte';
 
 	let { entry, whole = false, onread }: { entry: FileEntry; whole?: boolean; onread?: (p: FilePreview) => void } = $props();
 
@@ -51,6 +52,8 @@
 		<PdfView {entry} {whole} />
 	{:else if error}
 		<p class="hb-hint">{error}</p>
+	{:else if preview?.cells}
+		<TablePeek cells={preview.cells} rows={whole ? 24 : 9} columns={whole ? 8 : 3} />
 	{:else if text === '' && !preview?.note}
 		<p class="hb-hint nothing">Nothing in it yet.</p>
 	{:else if text && (kind === 'doc' || kind === 'office')}

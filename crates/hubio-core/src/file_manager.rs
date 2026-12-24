@@ -381,6 +381,7 @@ impl Core {
     pub(crate) fn file_preview(&self, path: &str) -> anyhow::Result<crate::core::Step> {
         let path = parse(path)?;
         let home = self.user_home()?;
+        let ctx = self.broker.ctx.clone();
         let mut v = self
             .file_entry(&home, &path)
             .ok_or_else(|| anyhow::anyhow!("{} is no longer there", path.tilde()))?;
@@ -394,6 +395,7 @@ impl Core {
                         v[key] = x.clone();
                     }
                 }
+                crate::hubs::add_cells(&mut v, ctx.as_deref(), &path);
             }
             Ok(v)
         }))

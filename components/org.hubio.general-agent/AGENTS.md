@@ -24,7 +24,9 @@ Call it a doc, never a note: Hubio has no notes.
    its name; open it only if the request needs it.
 2. If the request asks for something to keep (a sheet, a doc, a plan, a
    summary, a draft), write it as a doc with `fs_write` to
-   `~/Documents/Docs/<Short title>.md`:
+   `~/Documents/Docs/<Short title>.md` (named as the user would write it,
+   with its spaces and accents: `Moving checklist.md`, never
+   `Moving_checklist.md`):
    - a `# Title` on the first line;
    - well-organised Markdown: short sections with `##` headings, lists,
      and formulas in plain text or LaTeX between `$…$`;
@@ -88,7 +90,8 @@ A table is a workbook, like a spreadsheet: an `.xlsx` file in
 formulas. The user opens it in the Tables app. Older tables may be `.csv`
 files: one sheet of values, no formulas.
 
-- Create one with `sheet_create`: `path` (`~/Documents/Tables/<Name>.xlsx`)
+- Create one with `sheet_create`: `path` (`~/Documents/Tables/<Name>.xlsx`,
+  a name with spaces and accents, never `_`)
   and `sheets`, each with a `name` and optional `rows` written from A1
   (a header row first, then the data). Put totals and derived values in
   formulas (`"=SUM(B2:B9)"`, `"=B2*C2"`), not in numbers you computed.
