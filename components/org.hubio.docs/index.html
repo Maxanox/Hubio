@@ -12,22 +12,18 @@
 <link rel="stylesheet" href="hubio://theme/hubio.css">
 <!-- KaTeX, servi par le shell : les formules des docs ($…$, $$…$$). -->
 <link rel="stylesheet" href="hubio://theme/katex/katex.min.css">
+<link rel="stylesheet" href="hubio://theme/pane.css">
 <link rel="stylesheet" href="docs.css">
 <body class="hb-app">
-<div id="app">
-  <aside id="side">
-    <header class="header">
-      <div class="mark">
-        <div class="app-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></div>
-        <span>Docs</span>
-        <span id="place" class="place"></span>
+<div id="app" class="hb-pane-app">
+  <aside id="side" class="hb-pane">
+    <header class="hb-pane-head">
+      <div class="hb-pane-search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="filter" type="text" placeholder="Search" autocomplete="off">
       </div>
-      <button id="newDoc" class="hb-btn quiet icon" title="New doc (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+      <button id="newDoc" class="hb-pane-btn" title="New doc (Ctrl+N)" aria-label="New doc (Ctrl+N)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
     </header>
-    <div class="search">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="filter" type="text" placeholder="Search" autocomplete="off">
-    </div>
     <nav id="list"></nav>
     <footer id="foot">~/Documents/Docs</footer>
   </aside>
@@ -35,25 +31,18 @@
   <main id="main-part">
     <div id="empty" class="empty">
       <h2 class="hb-heading">No doc open</h2>
-      <p>Pick a doc on the left, or create one with <span class="keys"><kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">N</kbd></span>.</p>
+      <p>Pick a doc in the list, or create one with <span class="keys"><kbd class="hb-kbd">Ctrl</kbd> <kbd class="hb-kbd">N</kbd></span>.</p>
       <p class="subtle">Agents can write here too: ask Hubio
         “Make a doc of my projects”, and it will show up in the list. Click anywhere in a doc and write.</p>
     </div>
 
     <div id="doc" class="is-hidden">
-      <div class="bar">
-        <button id="toList" class="hb-btn quiet icon" title="Back to the list" aria-label="Back to the list"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
-        <div class="doc-title">
-          <div id="title"></div>
-          <div id="path"></div>
-        </div>
+      <div class="corner left"><button id="paneToggle" class="hb-pane-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" data-n="pane-toggle"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button></div>
+      <div class="corner right">
         <span id="state"></span>
-        <button id="history" class="hb-btn quiet" title="See and restore earlier versions">History</button>
-        <button id="export" class="hb-btn quiet" title="Make a Word file of this doc, to send it to someone">Word file</button>
-        <button id="toggle" class="hb-btn" title="Edit the whole Markdown (Ctrl+E)">Source</button>
         <button id="save" class="hb-btn primary is-hidden">Save</button>
-        <button id="remove" class="hb-btn quiet is-hidden" title="The doc keeps living in Docs">Remove from hub</button>
-        <button id="trash" class="hb-btn quiet">Trash</button>
+        <button id="done" class="hb-btn is-hidden">Done</button>
+        <button id="more" class="hb-pane-btn" title="More" aria-label="More"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" data-n="pane-more"><path d="M5 12h.01"/><path d="M12 12h.01"/><path d="M19 12h.01"/></svg></button>
       </div>
       <nav id="outline" class="is-hidden" aria-label="In this doc"></nav>
       <article id="preview" class="markdown"></article>
@@ -61,10 +50,19 @@
     </div>
   </main>
 </div>
+<div id="moreMenu" class="hb-more is-shut">
+  <div id="path" class="where"></div>
+  <button id="history" title="See and restore earlier versions">History</button>
+  <button id="toggle" title="Edit the whole Markdown">Source <kbd>Ctrl E</kbd></button>
+  <button id="export" title="Make a Word file of this doc, to send it to someone">Make a Word file</button>
+  <button id="remove" class="is-hidden" title="The doc keeps living in Docs">Remove from hub</button>
+  <button id="trash" class="danger">Move to Trash</button>
+</div>
 <div id="message" class="is-hidden"></div>
 
 <script src="hubio.js"></script>
 <script src="hubio://theme/katex/katex.min.js"></script>
+<script src="hubio://theme/pane.js"></script>
 <script src="markdown.js"></script>
 <script src="table.js"></script>
 <script src="write.js"></script>

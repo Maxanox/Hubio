@@ -63,12 +63,18 @@ const ASKED = HUB ? null : address.get("item");
 const $ = (id) => document.getElementById(id);
 const ui = {
   list: $("list"), filter: $("filter"), foot: $("foot"), empty: $("empty"), table: $("table"),
-  title: $("title"), path: $("path"), zone: $("zone"), trash: $("trash"),
-  message: $("message"), place: $("place"), newTable: $("newTable"), create: $("create"), name: $("name"),
+  path: $("path"), zone: $("zone"), trash: $("trash"),
+  message: $("message"), newTable: $("newTable"), create: $("create"), name: $("name"),
   menu: $("menu"), tools: $("tools"), address: $("address"), input: $("input"), review: $("review"),
   tabs: $("tabs"), addSheetButton: $("addSheetButton"), status: $("status"), asWorkbook: $("asWorkbook"),
   formatName: $("formatName"), reading: $("reading"),
 };
+
+/** The list, folded while a workbook is open (hubio://theme/pane.js). */
+const pane = hubioPane({
+  app: $("app"), toggles: [$("paneToggle")], more: $("more"), menu: $("moreMenu"), onchange: () => reportBox(),
+});
+let paneOpen = false;
 
 /** Les classeurs connus : chemin (~/…) → { path, name, ext, size }. */
 const tables = new Map();
@@ -332,13 +338,25 @@ function renderList() {
   const n = tables.size;
   const where = HUB ? `Hub ${state.hub ? `“${state.hub.name}”` : ""}` : FOLDER;
   ui.foot.textContent = `${where} · ${n} table${n === 1 ? "" : "s"}`;
-  if (HUB && state.hub) ui.place.textContent = state.hub.name;
+  sayTrail();
+}
+
+/** What is open and the others, in the breadcrumb of the home page. */
+function sayTrail() {
+  // Alone in the tab of a hub: the tab already has its name.
+  if (READ_ONLY || !tables.size) return hubio.trail.set({ items: [], add: "New workbook" });
+  const items = [...tables.values()].sort((a, b) => a.name.localeCompare(b.name, "en"));
+  hubio.trail.set({
+    open: state.current,
+    title: state.current && (tables.get(state.current)?.name ?? nameOf(state.current)),
+    items: items.map((t) => ({ id: t.path, title: t.name })),
+    add: "New workbook",
+  });
 }
 
 // ---- Ouvrir, créer, fermer ---------------------------------------------------------
 
 async function open(path, sheet = null) {
-  $("app").classList.add("opened");
   if (state.edition) await commitEdit();
   state.current = path;
   state.data = null;
@@ -535,6 +553,8 @@ async function asWorkbook() {
 }
 
 function showCreate() {
+  // Its field is in the list, which may be folded.
+  if (paneOpen && $("app").classList.contains("folded")) close();
   ui.create.classList.remove("is-hidden");
   ui.name.value = "";
   ui.name.focus();
@@ -547,12 +567,13 @@ async function moveToTrash() {
   // Deux clics : pas de boîte de dialogue (elles bloquent la vue sous Servo).
   if (Date.now() - trashArmed > 4000) {
     trashArmed = Date.now();
-    ui.trash.textContent = "Click again to trash";
-    setTimeout(() => (ui.trash.textContent = "Trash"), 4000);
+    ui.trash.textContent = "Click again to move it";
+    setTimeout(() => (ui.trash.textContent = "Move to Trash"), 4000);
     return;
   }
   trashArmed = 0;
-  ui.trash.textContent = "Trash";
+  ui.trash.textContent = "Move to Trash";
+  pane.shut();
   try {
     await hubio.call("fs_trash", { path });
     tables.delete(path);
@@ -1009,11 +1030,9 @@ function reviewBar() {
 function renderWorkbook(error) {
   const open = !!state.current;
   ui.empty.classList.toggle("is-hidden", open);
-  if (!(open)) $("app").classList.remove("opened");
+  if (open !== paneOpen) pane.opened((paneOpen = open));
   ui.table.classList.toggle("is-hidden", !open);
   if (!open) return;
-  const t = tables.get(state.current);
-  ui.title.textContent = t ? t.name : nameOf(state.current);
   ui.path.textContent = state.current;
   ui.asWorkbook.classList.toggle("is-hidden", !isCsv());
   ui.tools.classList.toggle("off", isCsv() || !!state.data?.readOnly);
@@ -2869,6 +2888,12 @@ ui.trash.addEventListener("click", moveToTrash);
 ui.asWorkbook.addEventListener("click", asWorkbook);
 ui.addSheetButton.addEventListener("click", addSheet);
 
+hubio.trail.onPick((id, add) => {
+  if (add) showCreate();
+  else if (id && tables.has(id)) open(id);
+  else if (!id && !READ_ONLY) close();
+});
+
 if (READ_ONLY) document.body.classList.add("only");
 if (HUB) document.body.classList.add("in-a-hub");
 renderList();
@@ -2877,6 +2902,3 @@ loop();
 reportBox();
 window.addEventListener("resize", reportBox);
 setInterval(reportBox, 2000);
-
-// Little room: the list or what is open, one at a time (tables.css).
-$("toList").addEventListener("click", () => $("app").classList.remove("opened"));

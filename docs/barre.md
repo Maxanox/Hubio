@@ -32,6 +32,15 @@ sert à changer de voisin :
 - **Ctrl 1–9** : les onglets du hub (la place de la touche : AZERTY compris) ;
 - **Alt ↑** : un niveau plus haut (onglet → Overview → Hubs ; app → Apps).
 
+### Ce qui est ouvert dans l'app
+
+Une app peut dire ce qu'elle a d'ouvert (`hubio.trail`, ecrire-une-app.md) :
+le fil gagne un segment, « Apps › Tables › Lisbon trip », dont le menu donne
+les autres classeurs et « New workbook ». Choisir reste dans l'app, sans la
+quitter ; cliquer « Tables » dans le menu des apps revient à sa liste. À côté
+(cote-a-cote.md), la barre de la moitié droite porte le nom de la chose
+ouverte.
+
 ### Le menu des onglets : « Go to or add a tab »
 
 Le segment de l'onglet ouvre `components/bar/TabMenu.svelte` (décision 61,

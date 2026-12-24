@@ -6,44 +6,8 @@
 html, body { margin: 0; height: 100%; }
 .is-hidden { display: none !important; }
 
-#app { display: flex; height: 100%; }
 
 /* ---- Colonne des docs ---- */
-#side {
-  width: 19rem; flex: none; display: flex; flex-direction: column;
-  background: var(--hb-sunken); border-right: 1px solid var(--hb-line);
-}
-.header {
-  display: flex; align-items: center; justify-content: space-between;
-  flex: none; height: 2.5rem; padding: 0 0.5rem 0 1rem;
-  border-bottom: 1px solid var(--hb-line);
-}
-.mark {
-  display: flex; align-items: center; gap: 0.5rem;
-  font-size: var(--hb-text-sm); font-weight: 600; letter-spacing: -0.01em;
-}
-.app-icon {
-  width: 1.5rem; height: 1.5rem; border-radius: 0.45rem;
-  display: flex; align-items: center; justify-content: center;
-  color: rgb(222 98 150);
-  background: rgb(236 140 178 / 0.14); border: 1px solid rgb(236 140 178 / 0.2);
-}
-.search svg { color: var(--hb-text-3); }
-.search {
-  margin: 1rem 1rem 0.75rem; padding: 0 0.625rem; height: 2rem; flex: none;
-  border-radius: var(--hb-radius-sm);
-  display: flex; align-items: center; gap: 0.5rem;
-  background: var(--hb-surface); border: 1px solid var(--hb-line);
-}
-/* Une classe (docs.js) et non :focus-within, que Servo 0.8 ne connaît pas. */
-.search.focus {
-  border-color: var(--hb-accent); background: var(--hb-surface-hover); box-shadow: var(--hb-focus-ring);
-}
-.search input {
-  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
-  color: var(--hb-text); font: inherit; font-size: var(--hb-text-sm);
-}
-.search input::placeholder { color: var(--hb-text-3); }
 #list { flex: 1; overflow-y: auto; padding: 0 0.5rem; }
 .element {
   display: block; width: 100%; text-align: left; cursor: pointer;
@@ -93,22 +57,12 @@ html, body { margin: 0; height: 100%; }
 .subtle { font-size: var(--hb-text-xs); color: var(--hb-text-3); }
 
 #doc { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.bar {
-  display: flex; align-items: center; gap: 0.5rem; flex: none;
-  height: 2.5rem; padding: 0 0.75rem 0 1.25rem;
-  border-bottom: 1px solid var(--hb-line);
-}
-.doc-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.625rem; }
-#title {
-  font-size: var(--hb-text-sm); font-weight: 600; letter-spacing: -0.01em;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-#path {
-  font-size: var(--hb-text-xs); color: var(--hb-text-3);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-#state { font-size: var(--hb-text-xs); color: var(--hb-text-3); margin-right: 0.25rem; }
-#trash:hover { color: var(--hb-danger); background: var(--hb-danger-soft); }
+/* Over the margins of the page: the list, and what is rarely needed. */
+#main-part { position: relative; }
+.corner { position: absolute; top: 0.375rem; z-index: 4; display: flex; align-items: center; gap: 0.375rem; }
+.corner.left { left: 0.375rem; }
+.corner.right { right: 0.375rem; }
+#state { font-size: var(--hb-text-xs); color: var(--hb-text-3); }
 
 #preview {
   flex: 1; overflow-y: auto;
@@ -178,14 +132,9 @@ html, body { margin: 0; height: 100%; }
 input:placeholder-shown::selection { background: transparent; }
 
 /* ---- Vue d'un hub ---- */
-.place {
-  font-weight: 500; color: var(--hb-text-3); max-width: 9rem;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.place:empty { display: none; }
 /* Un doc seule (onglet du hub au nom du doc) : pas de liste. */
 .only #side { display: none; }
-.only #trash { display: none; }
+.only #trash, .only #paneToggle { display: none; }
 
 /* Formules (KaTeX) : un peu plus grandes que le texte, comme en LaTeX ; une
    formule en bloc défile seule si elle est plus large que la colonne. */
@@ -314,7 +263,7 @@ input:placeholder-shown::selection { background: transparent; }
 /* The titles of a long doc, in the right margin. */
 #doc { position: relative; }
 #outline {
-  position: absolute; top: 5rem; right: 0.75rem; width: 11.5rem; max-height: calc(100% - 8rem); overflow-y: auto;
+  position: absolute; top: 3.5rem; right: 0.75rem; width: 11.5rem; max-height: calc(100% - 6rem); overflow-y: auto;
   border-left: 1px solid var(--hb-line);
 }
 #outline button {
@@ -324,9 +273,9 @@ input:placeholder-shown::selection { background: transparent; }
 }
 #outline button:hover { color: var(--hb-text); }
 #outline button.is-on { color: var(--hb-text); box-shadow: inset 1px 0 0 var(--hb-accent); }
-/* No room beside the column: 44rem, the outline, and the list. */
-@media (max-width: 87rem) { #outline { display: none; } }
-@media (min-width: 69rem) { .only #outline { display: block; } .only #outline.is-hidden { display: none !important; } }
+/* No room beside the column: 44rem, the outline, and the list if it is there. */
+@media (max-width: 84rem) { :not(.folded) > #main-part #outline { display: none; } }
+@media (max-width: 69rem) { #outline { display: none; } }
 .block.unsaved { box-shadow: inset 2px 0 0 var(--hb-danger); }
 .block:focus { outline: none; }
 .block:focus-visible { background: var(--hb-surface); box-shadow: 0 0 0 1px var(--hb-line-strong); }
@@ -425,12 +374,3 @@ input:placeholder-shown::selection { background: transparent; }
 }
 
 /* ---- Little room (beside something else): the list, or what is open ---- */
-#toList { display: none; }
-@media (max-width: 760px) {
-  #side { width: auto; flex: 1; border-right: 0; }
-  #main-part { display: none; }
-  .opened #side { display: none; }
-  .opened #main-part, .only #main-part { display: flex; }
-  #toList { display: inline-flex; margin-left: -0.5rem; }
-  .only #toList { display: none; }
-}

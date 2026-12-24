@@ -164,6 +164,7 @@ de `app_create`. Tout est dans [pulse.md](pulse.md).
 | `hubio://system/hubs` | Les hubs qui rangent des ressources que l'app ouvre et peut lire, avec ces ressources (Docs y voit le hub de chaque doc) |
 | `hubio://system/untag?path=` | Dans un hub : le doc perd l'étiquette du hub (le fichier reste) |
 | `hubio://system/content-box?x=&width=` | Dit à l'accueil où est la colonne où l'on lit ou écrit (pixels CSS de la vue) : la barre d'intention s'y centre |
+| `hubio://system/trail?now=` | Ce que l'app a d'ouvert et ce qu'elle pourrait montrer d'autre, pour le fil d'Ariane (« Apps › Tables › Lisbon trip » et son menu) : `trail.set` et `trail.onPick` du SDK. Le choix revient à l'app par `window.__hubioTrail` |
 | `hubio://system/open?path=` | Apps du système seulement, juste après un clic : ouvre un fichier (`~/…`) là où il se lit (une autre app, ou Files) |
 | `hubio://system/picture?path=` | Apps du système seulement : une image de `~/Documents/Docs/` ou `~/Pictures/`, à mettre dans un `<img>` |
 | `hubio://system/paste_picture?name=` | Apps du système seulement : range l'image copiée dans `~/Documents/Docs/Pictures` et rend son chemin (`null` : pas d'image copiée) |
@@ -178,6 +179,15 @@ son adresse pourrait emporter ce que l'app sait lire.
 
 Seul `GET` passe (Servo ne transmet pas le corps des requêtes) : les
 arguments voyagent dans l'URL, encodés.
+
+### Pas de barre de titre
+
+Une app qui ouvre une chose à la fois (un doc, un classeur, une recette) ne
+répète ni son nom ni celui de la chose : la barre du haut les dit déjà. Elle
+donne la chose ouverte à `trail`, replie sa liste quand quelque chose est
+ouvert (`hubio://theme/pane.js` et `pane.css` : un bouton, Ctrl+Maj+L, le
+choix est retenu) et range dans un menu « … » ce qui sert rarement (chemin,
+corbeille, export). Docs et Tables sont faites ainsi.
 
 ### Le thème : `hubio://theme/hubio.css`
 

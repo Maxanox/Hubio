@@ -1,0 +1,60 @@
+/* The list of an app that opens one thing at a time (Docs, Tables), and what
+   goes with it: hubio://theme/pane.css, with pane.js. What is open is named in
+   the breadcrumb of the home page, so the app has no title bar: a button
+   folds the list, another one holds what is rarely needed.
+
+     <div class="hb-pane-app"> <aside class="hb-pane">…</aside> <main>…</main> </div> */
+.hb-pane-app { display: flex; height: 100%; }
+.hb-pane {
+  width: 16rem; flex: none; display: flex; flex-direction: column; min-height: 0;
+  background: var(--hb-sunken); border-right: 1px solid var(--hb-line);
+}
+.hb-pane-app.folded > .hb-pane { display: none; }
+
+/* Its first line: search, and new. */
+.hb-pane-head { display: flex; align-items: center; gap: 0.25rem; flex: none; padding: 0.375rem 0.375rem 0.375rem 0.5rem; }
+.hb-pane-search {
+  flex: 1; min-width: 0; height: 1.75rem; padding: 0 0.5rem; border-radius: var(--hb-radius-sm);
+  display: flex; align-items: center; gap: 0.5rem; background: var(--hb-surface); border: 1px solid var(--hb-line);
+}
+.hb-pane-search svg { flex: none; color: var(--hb-text-3); }
+.hb-pane-search.focus { border-color: var(--hb-accent); background: var(--hb-surface-hover); box-shadow: var(--hb-focus-ring); }
+.hb-pane-search input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  color: var(--hb-text); font: inherit; font-size: var(--hb-text-sm);
+}
+.hb-pane-search input::placeholder { color: var(--hb-text-3); }
+
+.hb-pane-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 1.75rem; height: 1.75rem; padding: 0; border: 0; border-radius: var(--hb-radius-sm);
+  background: transparent; color: var(--hb-text-3); cursor: pointer;
+}
+.hb-pane-btn:hover, .hb-pane-btn.is-on { background: var(--hb-surface-hover); color: var(--hb-text); }
+
+/* What is rarely needed: opened by a button. */
+.hb-more {
+  position: fixed; z-index: 10; width: 15rem; padding: 0.375rem; display: flex; flex-direction: column;
+  border-radius: var(--hb-radius-md); border: 1px solid var(--hb-line-strong);
+  background: var(--hb-menu); box-shadow: var(--hb-shadow-2, none); font-size: var(--hb-text-sm);
+}
+.hb-more.is-shut { display: none; }
+.hb-more .where {
+  padding: 0.25rem 0.5rem 0.5rem; margin-bottom: 0.375rem; border-bottom: 1px solid var(--hb-line);
+  font-size: var(--hb-text-xs); line-height: 1.45; color: var(--hb-text-3); overflow-wrap: anywhere;
+}
+.hb-more button {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: 0.4375rem 0.5rem; border: 0; border-radius: var(--hb-radius-sm);
+  background: transparent; color: var(--hb-text); font: inherit; text-align: left; cursor: pointer;
+}
+.hb-more button:hover { background: var(--hb-surface-hover); }
+.hb-more button.danger { color: var(--hb-danger); }
+.hb-more button.danger:hover { background: var(--hb-danger-soft); }
+.hb-more kbd { font: inherit; font-size: var(--hb-text-xs); color: var(--hb-text-3); }
+
+/* Little room: the list or what is open, one at a time. */
+@media (max-width: 760px) {
+  .hb-pane-app:not(.folded) > .hb-pane { width: auto; flex: 1; border-right: 0; }
+  .hb-pane-app:not(.folded) > .hb-pane + * { display: none; }
+}

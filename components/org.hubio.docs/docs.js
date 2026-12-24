@@ -31,11 +31,17 @@ const ASKED = HUB ? null : address.get("item");
 const $ = (id) => document.getElementById(id);
 const ui = {
   list: $("list"), filter: $("filter"), foot: $("foot"), empty: $("empty"), doc: $("doc"),
-  title: $("title"), path: $("path"), state: $("state"), preview: $("preview"),
+  path: $("path"), done: $("done"), state: $("state"), preview: $("preview"),
   editor: $("editor"), toggle: $("toggle"), save: $("save"),
-  trash: $("trash"), remove: $("remove"), message: $("message"), place: $("place"),
+  trash: $("trash"), remove: $("remove"), message: $("message"),
   history: $("history"), export: $("export"), outline: $("outline"),
 };
+
+/** The list, folded while a doc is open (hubio://theme/pane.js). */
+const pane = hubioPane({
+  app: $("app"), toggles: [$("paneToggle")], more: $("more"), menu: $("moreMenu"), onchange: () => reportBox(),
+});
+let paneOpen = false;
 
 /** Les docs connus : chemin (~/…) → { path, name, size, content, title, excerpt }. */
 const docs = new Map();
@@ -1250,12 +1256,25 @@ function renderList() {
   const n = docs.size;
   const where = HUB ? `Hub ${state.hub ? `“${state.hub.name}”` : ""}` : FOLDER;
   ui.foot.textContent = `${where} · ${n} doc${n > 1 ? "s" : ""}`;
-  if (HUB && state.hub) ui.place.textContent = state.hub.name;
+  sayTrail();
+}
+
+/** What is open and the others, in the breadcrumb of the home page. */
+function sayTrail() {
+  // Alone in the tab of a hub: the tab already has its name.
+  if (READ_ONLY) return hubio.trail.set({ items: [] });
+  const items = newestFirst();
+  hubio.trail.set({
+    open: state.isOpen ? state.current : null,
+    title: state.isOpen ? markdown.title(state.draft) || (state.current ? nameOf(state.current) : "New doc") : null,
+    items: items.map((d) => ({ id: d.path, title: d.title })),
+    add: "New doc",
+  });
 }
 
 function renderDoc() {
   ui.empty.classList.toggle("is-hidden", state.isOpen);
-  if (!(state.isOpen)) $("app").classList.remove("opened");
+  if (state.isOpen !== paneOpen) pane.opened((paneOpen = state.isOpen));
   ui.doc.classList.toggle("is-hidden", !state.isOpen);
   ui.outline.classList.add("is-hidden");
   if (!state.isOpen) return;
@@ -1282,8 +1301,7 @@ function renderDoc() {
 
 /** The bar above the document. */
 function renderHead() {
-  const title = markdown.title(state.draft);
-  ui.title.textContent = title || (state.current ? nameOf(state.current) : "New doc");
+  sayTrail();
   const itsHubs = !HUB && state.current ? hubsOf(state.current) : [];
   ui.path.textContent = state.current
     ? itsHubs.length
@@ -1296,10 +1314,11 @@ function renderHead() {
   ui.save.classList.toggle("is-hidden", !state.changed);
   ui.trash.classList.toggle("is-hidden", !state.current);
   ui.remove.classList.toggle("is-hidden", !HUB || !state.current);
-  ui.toggle.textContent = state.edition ? "Done" : "Source";
+  ui.toggle.classList.toggle("is-hidden", state.edition || !!state.history);
+  ui.done.classList.toggle("is-hidden", !state.edition && !state.history);
+  ui.done.textContent = state.history ? "Close history" : "Done";
   ui.history.classList.toggle("is-hidden", !state.current || state.edition);
   ui.export.classList.toggle("is-hidden", !state.current || state.edition);
-  ui.history.textContent = state.history ? "Close history" : "History";
 }
 
 // ---- L'historique ----------------------------------------------------------------
@@ -1452,7 +1471,6 @@ async function leaveDoc() {
 }
 
 async function open(path) {
-  $("app").classList.add("opened");
   if (path === state.current && state.isOpen) return;
   if (!(await leaveDoc())) return;
   const doc = docs.get(path);
@@ -1485,7 +1503,6 @@ async function newDoc() {
     current: null, isOpen: true, edition: false, draft: "", changed: false,
     doc: writing.docOf(null), blocks: [], retires: [], tableCell: null, history: null, seen: 0, rev: 0,
   });
-  $("app").classList.add("opened");
   renderList();
   writing.begin();
 }
@@ -1628,7 +1645,7 @@ ui.editor.addEventListener("input", () => {
   }
   ui.state.textContent = "Edited";
   ui.save.classList.remove("is-hidden");
-  ui.title.textContent = markdown.title(state.draft) || "New doc";
+  sayTrail();
 });
 
 // Cocher une case dans l'aperçu modifie la source, puis enregistre.
@@ -1666,10 +1683,8 @@ ui.filter.addEventListener("focus", () => ui.filter.parentElement.classList.add(
 ui.filter.addEventListener("blur", () => ui.filter.parentElement.classList.remove("focus"));
 $("newDoc").addEventListener("click", newDoc);
 ui.toggle.addEventListener("click", toggle);
-ui.history.addEventListener("click", () => {
-  if (state.history) closeHistory();
-  else openHistory();
-});
+ui.history.addEventListener("click", () => openHistory());
+ui.done.addEventListener("click", () => (state.history ? closeHistory() : toggle()));
 ui.save.addEventListener("click", save);
 ui.export.addEventListener("click", exportToWord);
 ui.trash.addEventListener("click", moveToTrash);
@@ -1721,6 +1736,12 @@ function reportBox() {
     hubio.contentBox(x, Math.round(width));
   }
 }
+
+hubio.trail.onPick(async (id, add) => {
+  if (add) newDoc();
+  else if (id && docs.has(id)) open(id);
+  else if (!id && !READ_ONLY && (await leaveDoc())) close();
+});
 
 if (READ_ONLY) document.body.classList.add("only");
 if (HUB) document.body.classList.add("in-a-hub");
@@ -1792,6 +1813,3 @@ window.addEventListener("focus", () => {
 });
 // Servo ne signale pas toujours la sélection : on regarde aussi de temps en temps.
 setInterval(reportContext, 1000);
-
-// Little room: the list or what is open, one at a time (docs.css).
-$("toList").addEventListener("click", () => $("app").classList.remove("opened"));

@@ -112,6 +112,8 @@
 		display: inline-flex;
 		align-items: center;
 		flex: none;
+		/* Little room (a long name, Pulse open): the word is cut short. */
+		max-width: 100%;
 		height: 1.75rem;
 		padding: 0 0.5rem;
 		border: 0;
@@ -171,6 +173,7 @@
 		position: absolute;
 		left: 0.5rem;
 		top: 0;
+		max-width: calc(100% - 1rem);
 		height: 1.75rem;
 		display: inline-flex;
 		align-items: center;
@@ -209,6 +212,9 @@
 		flex: none;
 	}
 	.word {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		line-height: 1.25rem;
 	}
 	:global(html.hb-reduce-motion) .lab.arriving,

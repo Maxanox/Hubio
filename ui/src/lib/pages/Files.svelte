@@ -2,6 +2,8 @@
 	// The user's files (docs/files.md): folders on the left, what is in the
 	// folder, and what is selected on the right. Everything can be undone,
 	// and Hubio is one click away from any file.
+	import { Fold } from '#lib/fold.svelte.js';
+	import FoldButton from '#lib/components/FoldButton.svelte';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -368,6 +370,9 @@
 			destroy: () => stop()
 		};
 	}
+	/** The places at the left, what is known of the file at the right. */
+	const places = new Fold('files-places');
+	const details = new Fold('files-details');
 	const targeted = (path: string) => drag.over === 'files-place:' + path;
 </script>
 
@@ -380,7 +385,9 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="files" bind:this={page} tabindex="-1">
+<svelte:window onkeydown={(e) => active && places.key(e)} />
+<div class={['files', places.on && 'no-places', details.on && 'no-details']} bind:this={page} tabindex="-1">
+	{#if !places.on}
 	<nav aria-label="Folders">
 		{@render place(RECENT, 'Recent', ClockIcon)}
 		{@render place('~', 'Home folder', HouseIcon)}
@@ -388,9 +395,11 @@
 		<span class="space"></span>
 		{@render place(TRASH, 'Trash', Trash2Icon)}
 	</nav>
+	{/if}
 
 	<main>
 		<div class="tools">
+			<FoldButton fold={places} side="left" what="the places" keys />
 			<button class="step" aria-label="Back" disabled={!files.canGoBack} onclick={() => files.back()}>
 				{#key files.canGoBack}<ChevronLeftIcon class="size-4" color={files.canGoBack ? ink.text : ink.faint} data-n="files-back-{files.canGoBack}" />{/key}
 			</button>
@@ -443,6 +452,7 @@
 			>
 				{#if files.grid}<ListIcon class="size-4" color={ink.text} data-n="files-list" />{:else}<LayoutGridIcon class="size-4" color={ink.text} data-n="files-grid" />{/if}
 			</button>
+			<FoldButton fold={details} side="right" what="the details" />
 		</div>
 		{#if !files.grid && files.inFolder && files.shown.length}
 			<div class="heads">
@@ -499,9 +509,11 @@
 		</div>
 	</main>
 
-	<aside class="hb-side">
-		<Details {hubs} onask={ask} onopen={openEntry} onhubs={readHubs} />
-	</aside>
+	{#if !details.on}
+		<aside class="hb-side">
+			<Details {hubs} onask={ask} onopen={openEntry} onhubs={readHubs} />
+		</aside>
+	{/if}
 
 	{#if opened}<Viewer entry={opened} onask={ask} onclose={() => ((files.open = null), page?.focus({ preventScroll: true }))} />{/if}
 	{#if files.said}
@@ -527,6 +539,15 @@
 		background-color: var(--hb-bg);
 		background-image: var(--hb-backdrop);
 		outline: none;
+	}
+	.no-places {
+		grid-template-columns: minmax(0, 1fr) 20rem;
+	}
+	.no-details {
+		grid-template-columns: 13rem minmax(0, 1fr);
+	}
+	.no-places.no-details {
+		grid-template-columns: minmax(0, 1fr);
 	}
 	nav {
 		display: flex;
@@ -587,8 +608,8 @@
 		align-items: center;
 		gap: 0.25rem;
 		flex: none;
-		height: 3.25rem;
-		padding: 0 1rem 0 0.75rem;
+		height: 2.75rem;
+		padding: 0 0.5rem;
 	}
 	.step {
 		display: inline-flex;
@@ -809,11 +830,14 @@
 		grid-template-columns: 10.5rem minmax(0, 1fr);
 		grid-template-rows: minmax(0, 1fr) auto;
 	}
+	:global(.is-tight) .files.no-places {
+		grid-template-columns: minmax(0, 1fr);
+	}
 	:global(.is-tight) nav {
 		grid-row: 1 / -1;
 	}
 	:global(.is-tight) aside {
-		grid-column: 2;
+		grid-column: -2;
 		max-height: 17rem;
 		border-left: 0;
 		border-top: 1px solid var(--hb-line);

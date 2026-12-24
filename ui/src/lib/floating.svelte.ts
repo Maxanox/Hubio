@@ -69,6 +69,8 @@ class Windows {
 	watch(): () => void {
 		this.refresh();
 		(window as unknown as { __hubioReader?: unknown }).__hubioReader = this.#reader;
+		// An app opened something else: the breadcrumb says so at once.
+		(window as unknown as { __hubioTrail?: unknown }).__hubioTrail = () => void this.refresh();
 		// An app was closed from the keyboard: known at once.
 		(window as unknown as { __hubioClosed?: unknown }).__hubioClosed = () =>
 			this.refresh().then(() => window.dispatchEvent(new Event('hubio:closed')));

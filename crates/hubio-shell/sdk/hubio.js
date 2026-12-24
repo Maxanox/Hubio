@@ -24,6 +24,28 @@
 
 import { ICONS } from "./icons.js";
 
+// ---------------------------------------------------------------- Breadcrumb
+
+let saidTrail = "";
+/** What the app has open, and what else it could show: the breadcrumb of the
+ *  home page says "Apps › Recipes › Lemon tart", with the menu of the others.
+ *
+ *    trail.set({ open: id, title, items: [{ id, title }], add: "New recipe" });
+ *    trail.onPick((id, add) => …);   // id: null for the list; add: a new one
+ *
+ *  An app that opens one thing at a time needs no title bar of its own. */
+export const trail = {
+  set(now) {
+    const text = JSON.stringify(now);
+    if (text === saidTrail) return;
+    saidTrail = text;
+    fetch(`hubio://system/trail?now=${encodeURIComponent(text)}`).catch(() => {});
+  },
+  onPick(pick) {
+    window.__hubioTrail = ({ id, add }) => pick(id ?? null, !!add);
+  },
+};
+
 // ---------------------------------------------------------------- Stores
 
 /** Store en lecture seule. `start(set)` est appelé au premier abonné ; ce

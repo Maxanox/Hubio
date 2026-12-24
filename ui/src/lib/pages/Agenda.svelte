@@ -2,6 +2,8 @@
 	// The agenda (docs/agenda.md): what is to do, what is planned, and what
 	// Hubio does by itself. Everything goes in through one line, understood as
 	// it is written.
+	import { Fold } from '#lib/fold.svelte.js';
+	import FoldButton from '#lib/components/FoldButton.svelte';
 	import { session } from '#lib/session.svelte.js';
 	import { agenda } from '#lib/agenda.svelte.js';
 	import { dayName, fallsOn, plusDays, sections, startOfDay } from '#lib/agenda.js';
@@ -16,6 +18,9 @@
 	$effect(() => {
 		if (active) return agenda.follow();
 	});
+
+	/** The month, the calendars, the routines. */
+	const side = new Fold('agenda');
 
 	let open: string | null = $state(null);
 	let chosen: Date | null = $state(null);
@@ -44,7 +49,9 @@
 	const date = $derived(session.now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }));
 </script>
 
-<div class="hb-body side-right agenda">
+<svelte:window onkeydown={(e) => active && side.key(e)} />
+<div class={['hb-body side-right agenda', side.on && 'alone']}>
+	<div class="fold"><FoldButton fold={side} side="right" what="the month and the routines" keys /></div>
 	<main class="hb-main">
 		<div class="hb-column column">
 			<header>
@@ -90,15 +97,18 @@
 			{/if}
 		</div>
 	</main>
-	<aside class="hb-side">
-		<Month items={agenda.all} {chosen} onchoose={(d) => (chosen = d)} />
-		<Calendars />
-		<Routines items={routines} />
-	</aside>
+	{#if !side.on}
+		<aside class="hb-side">
+			<Month items={agenda.all} {chosen} onchoose={(d) => (chosen = d)} />
+			<Calendars />
+			<Routines items={routines} />
+		</aside>
+	{/if}
 </div>
 
 <style>
 	.agenda {
+		position: relative;
 		box-sizing: border-box;
 		height: 100%;
 		/* The system bar (layout) is laid over the top of the page. */
@@ -106,6 +116,21 @@
 		color: var(--hb-text);
 		background-color: var(--hb-bg);
 		background-image: var(--hb-backdrop);
+	}
+	.agenda.alone {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.agenda > :global(.hb-side) {
+		padding-top: 2.75rem;
+	}
+	.fold {
+		position: absolute;
+		top: calc(var(--hb-topbar) + 0.375rem);
+		right: 0.375rem;
+		z-index: 2;
+	}
+	:global(.is-tight) .fold {
+		display: none;
 	}
 	.column {
 		gap: 1.5rem;

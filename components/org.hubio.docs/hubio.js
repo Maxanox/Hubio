@@ -117,6 +117,24 @@ window.hubio = {
     fetch(`hubio://system/content-box?x=${Math.round(x)}&width=${Math.round(width)}`).catch(() => {});
   },
 
+  /** What is open here, and what else could be, for the breadcrumb of the
+   *  home page ("Apps › Tables › Lisbon trip" and its menu):
+   *  `{ open, title, items: [{ id, title }], add: "New workbook" }`.
+   *  `pick(id)` is called when the person chooses one there; `id` is null for
+   *  the list, and `add` true for a new one. */
+  trail: {
+    said: "",
+    set(now) {
+      const text = JSON.stringify(now);
+      if (text === this.said) return;
+      this.said = text;
+      fetch(`hubio://system/trail?now=${encodeURIComponent(text)}`).catch(() => {});
+    },
+    onPick(pick) {
+      window.__hubioTrail = ({ id, add }) => pick(id ?? null, !!add);
+    },
+  },
+
   /** Ce que l'utilisateur regarde (document, texte sélectionné) : Hubio,
    *  ouvert par-dessus (Super+K), le montre et le joint à sa demande. */
   context: {

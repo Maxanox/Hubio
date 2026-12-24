@@ -47,6 +47,10 @@ pub struct AppView {
     /// pixels CSS de sa vue : l'accueil y centre la barre d'intention.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<ContentBox>,
+    /// What the app has open and what else it could show, for the breadcrumb
+    /// of the home page (`hubio://system/trail`).
+    #[serde(skip)]
+    pub trail: Option<Value>,
     /// L'app sait flotter (table `[pip]` de son manifeste) : ses tailles.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pip: Option<PipSizes>,
@@ -186,6 +190,13 @@ pub struct ContentBox {
 pub enum ViewCommand {
     /// Put this text in the clipboard.
     Copy(String),
+    /// The person chose this in the breadcrumb: the app shows it. `None`:
+    /// its list; `add`: a new one.
+    Trail {
+        view: u64,
+        pick: Option<String>,
+        add: bool,
+    },
     /// The look changed (Settings › Appearance): tell the open apps.
     Appearance,
     /// Paste in the page in front, where its cursor is.
@@ -606,6 +617,7 @@ impl Views {
                 hub: hub.map(str::to_owned),
                 open: open.map(str::to_owned),
                 content: None,
+                trail: None,
                 pip,
                 floating: None,
                 beside: None,
@@ -1182,6 +1194,18 @@ impl Views {
         }
     }
 
+    /// The app of this view says what it has open. True when that changed.
+    pub fn set_trail(&self, id: u64, trail: Option<Value>) -> bool {
+        let mut s = self.state.lock().expect("verrou des vues");
+        match s.open.iter_mut().find(|v| v.id == id) {
+            Some(v) if v.trail != trail => {
+                v.trail = trail;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Opens `url` (https on a domain name) as a Web page of `hub`'s Web
     /// tab, in front. `None` if the address cannot be opened.
     pub fn open_page(&self, url: &str, hub: Option<&str>, page: Option<&str>) -> Option<u64> {
@@ -1196,6 +1220,7 @@ impl Views {
                 hub: hub.map(str::to_owned),
                 open: None,
                 content: None,
+                trail: None,
                 pip: None,
                 floating: None,
                 beside: None,
@@ -1438,7 +1463,7 @@ impl Views {
                     "hub": v.hub, "open": v.open, "content": v.content,
                     "pip": v.pip, "floating": v.floating, "beside": v.beside,
                     "web": v.web.as_ref().map(|w| w.json(self.sites.zoom(&w.url))),
-                    "error": v.error,
+                    "error": v.error, "trail": v.trail,
                 })
             }))
             .collect()

@@ -32,7 +32,7 @@ use hubio_core::Core;
 use hubio_core::client::CoreClient;
 use hubio_core::protocol::{Request, Response};
 use hubio_protocol::shortcuts::Keymap;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::appearance::Appearance;
 use crate::machine::Machine;
@@ -768,6 +768,7 @@ impl Bridge {
                     "hubs" => app_hubs(core.as_ref(), own),
                     "untag" => app_untag(core.as_ref(), own, hub.as_deref(), query),
                     "content-box" => content_box(view.as_ref(), query),
+                    "trail" => app_trail(view.as_ref(), query),
                     "open" => self.open_for_app(view.as_ref(), query),
                     "picture" | "paste_picture" | "add_picture" => match core {
                         Some(core) if self.opens_links() => {
@@ -1397,6 +1398,19 @@ impl Bridge {
                     return BridgeResponse::error(400, "go: next, prev or close");
                 }
                 views.command(crate::session::ViewCommand::Find { view, words, go });
+                ok()
+            }
+            // `trail?view=&id=`: shows this in the app (its list without `id`;
+            // `add=1`: a new one), chosen in the breadcrumb.
+            "trail" => {
+                let Some(view) = query_param(query, "view").and_then(|v| v.parse().ok()) else {
+                    return BridgeResponse::error(400, "view: a number");
+                };
+                views.command(crate::session::ViewCommand::Trail {
+                    view,
+                    pick: query_param(query, "id").filter(|id| id.len() <= 1000),
+                    add: query_param(query, "add").as_deref() == Some("1"),
+                });
                 ok()
             }
             // `reader?view=`: only the article of this page, or the page
@@ -2318,6 +2332,60 @@ fn content_box(view: Option<&(Arc<Views>, u64)>, query: &str) -> BridgeResponse 
     BridgeResponse::json(200, &json!({"ok": true}))
 }
 
+/// `hubio://system/trail?now={…}`: what the app has open (`open`, one of
+/// `items`), what else it could show, and the words of its « new » entry
+/// (`add`), for the breadcrumb. Without `now`: nothing to say.
+fn app_trail(view: Option<&(Arc<Views>, u64)>, query: &str) -> BridgeResponse {
+    let Some((views, id)) = view else {
+        return BridgeResponse::error(409, "this window is not a home screen view");
+    };
+    let trail = match query_param(query, "now") {
+        None => None,
+        Some(now) => match serde_json::from_str::<Value>(&now)
+            .ok()
+            .and_then(|v| clean_trail(&v))
+        {
+            Some(trail) => Some(trail),
+            None => return BridgeResponse::error(400, "now: {open, title, items, add}"),
+        },
+    };
+    if views.set_trail(*id, trail) {
+        views.command(crate::session::ViewCommand::TellHome {
+            function: "__hubioTrail",
+            value: json!({ "view": id }),
+            keyboard: false,
+        });
+    }
+    BridgeResponse::json(200, &json!({"ok": true}))
+}
+
+/// Only what the breadcrumb shows, and no more of it than a menu holds.
+fn clean_trail(now: &Value) -> Option<Value> {
+    let words = |v: &Value, max: usize| -> Option<String> {
+        let line: String = v
+            .as_str()?
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(max)
+            .collect();
+        let line = line.trim();
+        (!line.is_empty()).then(|| line.to_owned())
+    };
+    let id = |v: &Value| v.as_str().filter(|s| s.len() <= 1000).map(str::to_owned);
+    let items: Vec<Value> = now["items"]
+        .as_array()?
+        .iter()
+        .take(300)
+        .filter_map(|i| Some(json!({ "id": id(&i["id"])?, "title": words(&i["title"], 120)? })))
+        .collect();
+    Some(json!({
+        "open": id(&now["open"]),
+        "title": words(&now["title"], 120),
+        "items": items,
+        "add": words(&now["add"], 40),
+    }))
+}
+
 /// Un identifiant de hub : `[a-z0-9-]`, 1 à 64 caractères (comme le cœur).
 fn valid_hub_id(id: &str) -> bool {
     !id.is_empty()
@@ -2386,6 +2454,8 @@ const THEME: &[(&str, &[u8])] = &[
     // Charts, for any app.
     ("charts.js", include_bytes!("../../../ui/theme/charts.js")),
     ("charts.css", include_bytes!("../../../ui/theme/charts.css")),
+    ("pane.js", include_bytes!("../../../ui/theme/pane.js")),
+    ("pane.css", include_bytes!("../../../ui/theme/pane.css")),
     (
         "fonts/inter-latin-400-italic.woff2",
         include_bytes!("../../../ui/theme/fonts/inter-latin-400-italic.woff2"),
@@ -3343,7 +3413,12 @@ capabilities = ["ui:window:open", "system:status:read", "task:*:read", "fs:~/Dow
                 .status,
             400
         );
+        // What it has open, cleaned: the breadcrumb of the home page shows it.
+        ok(docs.handle("hubio://system/trail?now=%7B%22open%22%3A%22a%22%2C%22title%22%3A%22A%5CnB%22%2C%22items%22%3A%5B%7B%22id%22%3A%22a%22%2C%22title%22%3A%22A%22%2C%22x%22%3A1%7D%5D%7D"));
+        assert_eq!(docs.handle("hubio://system/trail?now=%7B%7D").status, 400);
         let windows = ok(home_shell.handle("hubio://shell/windows"));
+        assert!(windows["windows"].as_array().unwrap().iter().any(|w| w["trail"]
+            == json!({"open": "a", "title": "A B", "items": [{"id": "a", "title": "A"}], "add": null})));
         let w = windows["windows"]
             .as_array()
             .unwrap()

@@ -42,6 +42,17 @@ export interface WindowInfo {
 	error?: string | null;
 	/** The version of the app it runs. */
 	version?: string;
+	/** What the app has open, and what else it could show (the breadcrumb). */
+	trail?: AppTrail | null;
+}
+
+/** Said by the app itself (`hubio.trail`, docs/ecrire-une-app.md). */
+export interface AppTrail {
+	open?: string | null;
+	title?: string | null;
+	items: { id: string; title: string }[];
+	/** The words of its "new" entry. */
+	add?: string | null;
 }
 
 /** The pseudo app id of a Web page open in a hub's Web tab. */
@@ -387,6 +398,9 @@ export const shell = {
 	/** Only the article of this page, or the page again (`__hubioReader`
 	 *  says which). */
 	reader: (view: number) => call('reader', undefined, `?view=${view}`),
+	/** Shows this in the app, as chosen in the breadcrumb (null: its list). */
+	trail: (view: number, id: string | null, add = false) =>
+		call('trail', undefined, `?view=${view}${id === null ? '' : `&id=${encodeURIComponent(id)}`}${add ? '&add=1' : ''}`),
 	zoom: (view: number, to: 'in' | 'out' | 'reset') => call('zoom', undefined, `?view=${view}&do=${to}`),
 	/** Where the home page is drawn over everything, with every click and key;
 	 *  `beside`: a second card next to it. null: nowhere any more. */

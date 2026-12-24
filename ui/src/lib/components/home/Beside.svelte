@@ -18,6 +18,9 @@
 		site ? site.title || site.host || 'Web page' : (memo.apps.find((a) => a.id === view?.app_id)?.name ?? view?.title ?? '')
 	);
 
+	/** What it has open: its icon already says which app it is. */
+	const item = $derived(site ? undefined : view?.trail?.title);
+
 	let dragging = $state(false);
 
 	$effect(() => {
@@ -42,7 +45,7 @@
 			{:else}
 				<AppIcon id={view.app_id} kind="app" size="xs" />
 			{/if}
-			<span class="name">{name}</span>
+			<span class="name">{item || name}</span>
 			{#if site?.host}<span class="host">{site.host}</span>{/if}
 			{#if site?.proven === false}
 				<ProofMark proven={false} site={site.host ?? ''} /><span class="not-secure">Not secure</span>

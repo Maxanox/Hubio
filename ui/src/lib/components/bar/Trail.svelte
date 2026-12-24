@@ -16,6 +16,7 @@
 	import { tick, untrack } from 'svelte';
 	import { memo } from '#lib/memo.js';
 	import { windows } from '#lib/floating.svelte.js';
+	import { findView, shell, type WindowInfo } from '#lib/shell.js';
 	import { hubs } from '#lib/hubs.js';
 	import { breadcrumb, FIXED_TABS, atTheRight, refOf, type BreadcrumbTab } from '#lib/breadcrumb.svelte.js';
 	import { params } from '#lib/navigation.js';
@@ -35,6 +36,7 @@
 	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import TableIcon from '@lucide/svelte/icons/table-2';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import AppWindowIcon from '@lucide/svelte/icons/app-window';
 	import MessagesSquareIcon from '@lucide/svelte/icons/messages-square';
@@ -60,7 +62,7 @@
 		web: 'Web'
 	};
 
-	type Level = SegmentLabel & { kind: 'place' | 'hub' | 'tab' | 'app' | 'hometab' };
+	type Level = SegmentLabel & { kind: 'place' | 'hub' | 'tab' | 'app' | 'hometab' | 'item' };
 
 	/** Home's tabs (lot W6): Today (the Home page) and Web (pages without a hub). */
 	const HOME_TABS = [
@@ -78,6 +80,22 @@
 	/** The last tab shown, until the next hub's page sets its own. */
 	let lastTab: SegmentLabel | null = null;
 
+	/** The app on screen, when it says what it has open (Docs, Tables). */
+	const inside = $derived.by((): WindowInfo | undefined => {
+		let view: WindowInfo | undefined;
+		if (route === '/app') view = findView(windows.list, id);
+		else if (route === '/hub' && breadcrumb.hub?.id === id) {
+			const [k, ...app] = breadcrumb.hub.tab.split(':');
+			if (k === 'app') view = findView(windows.list, app.join(':'), { hub: id });
+		}
+		return view?.trail && !view.floating ? view : undefined;
+	});
+	/** Its own segment: "Apps › Tables › Lisbon trip". */
+	const item = $derived.by((): Level[] => {
+		const t = inside?.trail;
+		return t?.title ? [{ kind: 'item', key: t.open ?? '', label: t.title }] : [];
+	});
+
 	const levels = $derived.by((): Level[] => {
 		const base = basePage(route);
 		const place = (pid: string): Level => {
@@ -88,7 +106,7 @@
 		if (route === '/web') return [place('home'), homeTab('web')];
 		if (route === '/app') {
 			const name = memo.apps.find((a) => a.id === id)?.name ?? id;
-			return [place('apps'), { kind: 'app', key: id, label: name, icon: AppWindowIcon }];
+			return [place('apps'), { kind: 'app', key: id, label: name, icon: AppWindowIcon }, ...item];
 		}
 		if (route === '/hub') {
 			const h = breadcrumb.hub?.id === id ? breadcrumb.hub : null;
@@ -107,7 +125,7 @@
 					? { key: k, label: FIXED_LABELS[k], icon: ICONS[k as BreadcrumbTab['icon']] }
 					: lastTab;
 			}
-			if (t) out.push({ ...t, kind: 'tab' });
+			if (t) out.push({ ...t, kind: 'tab' }, ...item);
 			return out;
 		}
 		const tool = TOOLS.find((x) => x.route === route);
@@ -207,6 +225,12 @@
 			list.push({ id: 'h+', label: 'New hub', icon: PlusIcon });
 			return list;
 		}
+		if (n.kind === 'item') {
+			const t = inside?.trail;
+			const list: MenuRow[] = (t?.items ?? []).map((x) => ({ id: `i:${x.id}`, label: x.title, icon: inside?.app_id === 'org.hubio.tables' ? TableIcon : FileTextIcon, current: x.id === n.key }));
+			if (t?.add) list.push({ id: 'i+', label: t.add, icon: PlusIcon });
+			return list;
+		}
 		if (n.kind === 'hometab')
 			return HOME_TABS.map((t) => ({ id: `r:${t.key}`, label: t.label, icon: t.icon, current: t.key === n.key }));
 		if (n.kind === 'tab') {
@@ -248,6 +272,12 @@
 	async function choose(r: MenuRow) {
 		const [k, ...rest] = r.id.split(':');
 		const v = rest.join(':');
+		// In the app itself: it stays in front, and shows that.
+		const up = r.current && k === 'a' && item.length > 0;
+		if (inside && (k === 'i' || k === 'i+' || up)) {
+			if (!r.current || up) void shell.trail(inside.id, k === 'i' ? v : null, k === 'i+').catch(() => {});
+			return breadcrumb.close();
+		}
 		// Its own place, from further inside it (an app, a hub): back to it.
 		if (r.current && !(k === 'p' && levels.length > 1)) return breadcrumb.close();
 		if (k === 't') {
@@ -425,7 +455,7 @@
 	</button>
 	{#each levels as n, i (i)}
 		{#if i > 0}<span class="sep"><ChevronRightIcon class="size-3.5" color={ink.faint} data-n="trail-sep-{i}" /></span>{/if}
-		<span class={['slot', n.kind === 'hub' && drag.over === 'trail-hub' && 'drop']} bind:this={segments[i]}>
+		<span class={['slot', (n.kind === 'item' || n.kind === 'tab') && 'gives', n.kind === 'hub' && drag.over === 'trail-hub' && 'drop']} bind:this={segments[i]}>
 			<Segment
 				label={n}
 				last={i === levels.length - 1}
@@ -474,6 +504,7 @@
 		gap: 0.125rem;
 		min-width: 0;
 		overflow: hidden;
+		padding-right: 0.75rem;
 	}
 	.logo {
 		position: relative;
@@ -518,6 +549,12 @@
 		transition:
 			background-color var(--hb-motion-1) var(--hb-ease-out),
 			box-shadow var(--hb-motion-1) var(--hb-ease-out);
+	}
+	/* A name of a file is as long as one wants. */
+	.slot.gives {
+		flex: 0 1 auto;
+		min-width: 4rem;
+		max-width: 20rem;
 	}
 	/* Something dragged over the hub: it lights up, it will take it. */
 	.slot.drop {

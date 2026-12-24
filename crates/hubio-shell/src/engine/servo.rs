@@ -568,6 +568,18 @@ impl State {
         }
     }
 
+    /// What was chosen in the breadcrumb, for the app of this view.
+    fn trail(&self, id: u64, pick: Option<String>, add: bool) {
+        let apps = self.apps.borrow();
+        if let Some((_, view)) = apps.iter().find(|(i, v)| *i == id && !v.web) {
+            let choice = serde_json::json!({ "id": pick, "add": add });
+            view.webview.evaluate_javascript(
+                format!("window.__hubioTrail && window.__hubioTrail({choice})"),
+                |_| {},
+            );
+        }
+    }
+
     /// Back, forward or reload in a page.
     fn nav(&self, id: u64, nav: VisitNav) {
         let apps = self.apps.borrow();
@@ -947,6 +959,7 @@ impl State {
                 ViewCommand::SweepSites => self.sweep_sites(),
                 ViewCommand::Find { view, words, go } => self.find(view, &words, &go),
                 ViewCommand::Reader { view } => self.reader(view),
+                ViewCommand::Trail { view, pick, add } => self.trail(view, pick, add),
                 ViewCommand::Zoom { view, zoom } => self.zoom(view, zoom),
                 ViewCommand::Capture => self.capture(),
                 ViewCommand::CopyPicture(picture) => {
