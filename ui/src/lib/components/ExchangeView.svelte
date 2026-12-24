@@ -17,6 +17,7 @@
 	import { core, type PendingRequest, type Resolution } from '#lib';
 	import type { Exchange } from '#lib/exchange.js';
 	import { session } from '#lib/session.svelte.js';
+	import { listTitle, showList } from '#lib/todo-lists.js';
 	import ApprovalRow from './hub/ApprovalRow.svelte';
 	import TodoCard from './TodoCard.svelte';
 	import WakeNote from './WakeNote.svelte';
@@ -100,7 +101,15 @@
 	<div class="reply">
 		{#if answered}<HubMessageNote message={answered} back />
 		{:else if ex.wake}<WakeNote threads={ex.wake} onopen={onthread} />{/if}
-		{#if ex.task.todo?.length}<TodoCard items={ex.task.todo} frozen={!ex.working} />{/if}
+		{#each ex.lists as l (l.list.id)}
+			{#if l.moved}
+				<button class="moved" title="Go to this list" onclick={(e) => showList(e.currentTarget.closest<HTMLElement>('[data-feed]') ?? undefined, l.list.id)}>
+					<span class="moved-title">{listTitle(l.list)}</span> · picked up again below
+				</button>
+			{:else}
+				<TodoCard list={l.list} resumed={l.resumed} frozen={!ex.working} />
+			{/if}
+		{/each}
 		<StepList steps={ex.steps} working={ex.working} n={ex.task.id} />
 		{#if ex.reply}<div data-quotable={ex.task.id}><Reply text={ex.reply} streaming={ex.working} {onthread} /></div>{/if}
 		<!-- Ce que Hubio a retenu : tiré de l'événement de l'outil (memory_save
@@ -217,6 +226,27 @@
 		font-size: var(--hb-text-md);
 		line-height: 1.6;
 		color: var(--hb-text);
+	}
+	/* A list a later reply went on with. */
+	.moved {
+		align-self: flex-start;
+		max-width: 100%;
+		padding: 0;
+		border: 0;
+		background: none;
+		font-family: inherit;
+		font-size: var(--hb-text-sm);
+		text-align: left;
+		color: var(--hb-text-3);
+		cursor: pointer;
+		transition: color var(--hb-motion-1) var(--hb-ease-out);
+	}
+	.moved:hover,
+	.moved:focus-visible {
+		color: var(--hb-text);
+	}
+	.moved-title {
+		color: var(--hb-text-2);
 	}
 	.note .link {
 		color: inherit;

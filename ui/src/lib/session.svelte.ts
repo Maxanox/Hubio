@@ -19,8 +19,9 @@ import { hubs } from './hubs.js';
 import type { Here } from './here.js';
 import { breadcrumb } from './breadcrumb.svelte.js';
 import { activity, steps } from './activity.js';
-import { root, fold } from './threads.js';
+import { root, fold, turns } from './threads.js';
 import type { Exchange } from './exchange.js';
+import { listsByTask } from './todo-lists.js';
 
 /** Les échanges avec Hubio gardés sous la main (l'accueil n'en montre que les derniers). */
 const MAX_EXCHANGES = 20;
@@ -208,16 +209,18 @@ class Session {
 			.sort((a, b) => a.id - b.id)
 			.slice(-MAX_EXCHANGES)
 	);
+	/** Un réveil où Hubio a choisi de se taire n'est plus montré une fois fini. */
+	#shown = $derived(this.requests.filter((t) => !(t.silent && !liveList(t))));
+	#lists = $derived(listsByTask(this.#shown));
 	exchanges: Exchange[] = $derived(
-		this.requests
-			// Un réveil où Hubio a choisi de se taire n'est plus montré une fois fini.
-			.filter((t) => !(t.silent && !liveList(t)))
+		this.#shown
 			.map((t) => ({
 				task: t,
 				reply: lastReply(this.feeds[t.id]),
 				working: liveList(t),
 				activity: liveList(t) ? activity(this.feeds[t.id]) : undefined,
 				steps: steps(this.feeds[t.id], this.name, liveList(t)),
+				lists: this.#lists.get(t.id) ?? [],
 				since: this.feeds[t.id]?.since,
 				model: this.feeds[t.id]?.model,
 				error: this.feeds[t.id]?.error,
@@ -302,31 +305,32 @@ class Session {
 	 * Hubio, puis chaque message écrit dedans) comme un échange, de la même
 	 * forme que ceux de Hubio (décision 31 : un thread est un sous-agent).
 	 */
-	exchangesOf = (root: number): Exchange[] =>
-		this.tasks
-			.filter((t) => t.id === root || t.follows === root)
-			.sort((a, b) => a.id - b.id)
-			.map((t) => ({
-				task: t,
-				// An agent that runs elsewhere streams nothing here: its summary is the reply.
-				reply: lastReply(this.feeds[t.id]) || (isConnected(t.agent) && t.state === 'done' ? (t.outcome ?? '') : ''),
-				working: liveList(t),
-				activity: liveList(t) ? activity(this.feeds[t.id]) : undefined,
-				steps: steps(this.feeds[t.id], this.name, liveList(t)),
-				since: this.feeds[t.id]?.since,
-				model: this.feeds[t.id]?.model,
-				error: this.feeds[t.id]?.error,
-				compacted: summarized(this.feeds[t.id]),
-				queued: false,
-				threads: []
-			}));
+	exchangesOf = (root: number): Exchange[] => {
+		const all = turns(this.tasks, root);
+		const lists = listsByTask(all);
+		return all.map((t) => ({
+			task: t,
+			// An agent that runs elsewhere streams nothing here: its summary is the reply.
+			reply: lastReply(this.feeds[t.id]) || (isConnected(t.agent) && t.state === 'done' ? (t.outcome ?? '') : ''),
+			working: liveList(t),
+			activity: liveList(t) ? activity(this.feeds[t.id]) : undefined,
+			steps: steps(this.feeds[t.id], this.name, liveList(t)),
+			lists: lists.get(t.id) ?? [],
+			since: this.feeds[t.id]?.since,
+			model: this.feeds[t.id]?.model,
+			error: this.feeds[t.id]?.error,
+			compacted: summarized(this.feeds[t.id]),
+			queued: false,
+			threads: []
+		}));
+	};
 
 	/** Relit le fil des demandes à Hubio et des threads ouverts encore en cours (ou jamais lus). */
 	async #readFeeds() {
-		const turns = this.tasks.filter(
+		const threadTurns = this.tasks.filter(
 			(t) => this.#followed.has(t.id) || (t.follows !== undefined && this.#followed.has(t.follows))
 		);
-		for (const t of [...this.requests, ...turns]) {
+		for (const t of [...this.requests, ...threadTurns]) {
 			const known = this.feeds[t.id];
 			if (known && !liveList(t) && known.state?.status === t.state) continue;
 			const feed = known ?? newThread();

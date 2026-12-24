@@ -654,16 +654,13 @@ impl Core {
                     });
                 }
             };
-            let items = todo.items();
-            if self.task(task)?.todo != items {
-                // Du texte de l'agent sur le travail de l'utilisateur : dans
-                // un bloc, comme les arguments d'un outil.
-                let blob = self.journal.put_blob(&serde_json::to_string(&items)?)?;
-                self.emit(task, "todo_updated", json!({"items": blob_ref(&blob)}))?;
-            }
+            let content = match self.write_todo(task, &op, &todo)? {
+                Ok(content) => content,
+                Err(message) => return reply(ToolState::Invalid { message }),
+            };
             return reply(ToolState::Done {
                 output: ToolOutput {
-                    content: json!({"ok": true, "items": items.len()}).to_string(),
+                    content: content.to_string(),
                     is_error: false,
                     truncated: false,
                     labels: Labels::default(),
@@ -3016,6 +3013,221 @@ mod tests {
         // Le texte est dans un bloc, pas dans le corps de l'événement.
         let raw = serde_json::to_string(core.events.get(&task).unwrap()).unwrap();
         assert!(!raw.contains("Conclure"));
+    }
+
+    /// Several lists at once: a reply starts another without touching the
+    /// first, and the next request picks up the one left unfinished.
+    #[test]
+    fn a_later_reply_picks_up_an_unfinished_list() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let ask = |core: &mut Core, text: &str| {
+            run(
+                core,
+                &Peer::User,
+                json!({"method": "create_task", "params": {"description": text, "budget": 10, "agent": "org.hubio.assistant"}}),
+            )["id"]
+                .as_u64()
+                .unwrap()
+        };
+        let write = |core: &mut Core, task: u64, op: &str, args: Value| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "call_tool", "params": {"task": task, "op": op, "name": TODO_TOOL, "arguments": args, "reason": "plan"}}),
+            )
+        };
+        let finish = |core: &mut Core, task: u64| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "complete_task", "params": {"task": task, "summary": "ok"}}),
+            )
+        };
+        let history = |core: &mut Core, task: u64| {
+            run(
+                core,
+                &hubio,
+                json!({"method": "hub_history", "params": {"task": task}}),
+            )["lists"]
+                .clone()
+        };
+        let items = |a: &str, b: &str| json!([{"title": "Book the train", "status": a}, {"title": "Book the hotel", "status": b}]);
+
+        let first = ask(&mut core, "Plan my trip");
+        let trip = first.to_string();
+        write(
+            &mut core,
+            first,
+            "1",
+            json!({"title": "Trip", "items": items("done", "in_progress")}),
+        );
+        let second_list = write(
+            &mut core,
+            first,
+            "2",
+            json!({"new": true, "title": "Taxes", "items": [{"title": "Find the form", "status": "done"}]}),
+        );
+        let content = second_list["output"]["content"].as_str().unwrap();
+        assert!(
+            content.contains(&format!("\"list\":\"{first}.2\"")) && content.contains("Trip"),
+            "{content}"
+        );
+        // The same call after a restart finds its list, it starts no other.
+        write(
+            &mut core,
+            first,
+            "2",
+            json!({"new": true, "title": "Taxes", "items": [{"title": "Find the form", "status": "done"}]}),
+        );
+        assert_eq!(core.task(first).unwrap().todo_lists.len(), 2);
+
+        // While that reply works, another one can't take its list.
+        let second = ask(&mut core, "Go on with the trip");
+        assert_eq!(history(&mut core, second), json!([]));
+        let taken = json!({"list": trip, "items": items("done", "done")});
+        assert_eq!(
+            write(&mut core, second, "1", taken.clone())["status"],
+            "invalid"
+        );
+        finish(&mut core, first);
+
+        // Only the unfinished one comes back, and it keeps its title.
+        let open_lists = history(&mut core, second);
+        assert_eq!(open_lists.as_array().unwrap().len(), 1, "{open_lists}");
+        assert_eq!(open_lists[0]["id"], json!(trip));
+        assert_eq!(write(&mut core, second, "2", taken)["status"], "done");
+        let resumed = &core.task(second).unwrap().todo_lists[0];
+        assert_eq!(resumed.id, trip);
+        assert_eq!(resumed.title.as_deref(), Some("Trip"));
+        assert!(!resumed.is_open());
+        // What the first reply did stays as it left it.
+        assert!(core.task(first).unwrap().todo_lists[0].is_open());
+        // A list of its own does not take the number of the one it picked up.
+        write(
+            &mut core,
+            second,
+            "3",
+            json!({"new": true, "items": items("in_progress", "pending")}),
+        );
+        assert_eq!(
+            core.task(second).unwrap().todo_lists[1].id,
+            second.to_string()
+        );
+        assert_eq!(
+            write(&mut core, second, "4", json!({"list": "999", "items": []}))["status"],
+            "invalid"
+        );
+        // Refused while the list was taken: the same call stays refused.
+        let refused = json!({"list": trip, "items": items("pending", "pending")});
+        assert_eq!(write(&mut core, second, "1", refused)["status"], "invalid");
+        finish(&mut core, second);
+
+        // It all survives a restart.
+        let before = core.task(second).unwrap().todo_lists.clone();
+        drop(core);
+        let mut core = open(&f);
+        assert_eq!(core.task(second).unwrap().todo_lists, before);
+
+        // What an untrusted reply wrote does not come back to the next one.
+        core.emit(
+            second,
+            "labels_added",
+            json!({"add": {"untrusted": true}, "from": "test"}),
+        )
+        .unwrap();
+        let third = ask(&mut core, "And now?");
+        assert_eq!(history(&mut core, third), json!([]));
+        let mine = json!({"list": second.to_string(), "items": items("done", "done")});
+        assert_eq!(write(&mut core, third, "1", mine)["status"], "invalid");
+        finish(&mut core, third);
+
+        // A private list labels the reply that hears about it, but not every
+        // later reply for good.
+        let private = ask(&mut core, "Something private");
+        write(
+            &mut core,
+            private,
+            "1",
+            json!({"items": items("done", "pending")}),
+        );
+        core.emit(
+            private,
+            "labels_added",
+            json!({"add": {"private": true}, "from": "test"}),
+        )
+        .unwrap();
+        finish(&mut core, private);
+        let next = ask(&mut core, "Next");
+        assert_eq!(history(&mut core, next).as_array().unwrap().len(), 1);
+        assert!(core.task(next).unwrap().labels.private);
+        finish(&mut core, next);
+        // Cleared of that chain: only the list itself could label them.
+        core.tasks.get_mut(&next).unwrap().labels = Labels::default();
+        for _ in 0..6 {
+            let t = ask(&mut core, "Hello");
+            finish(&mut core, t);
+        }
+        let late = ask(&mut core, "Much later");
+        assert_eq!(history(&mut core, late), json!([]));
+        assert!(!core.task(late).unwrap().labels.private);
+    }
+
+    /// In a thread, the next message continues the thread's lists.
+    #[test]
+    fn a_thread_goes_on_with_its_list() {
+        let f = fixture();
+        let mut core = open(&f);
+        let hubio = Peer::Agent("org.hubio.assistant".parse().unwrap());
+        let parent = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "create_task", "params": {"description": "Tidy", "budget": 10, "agent": "org.hubio.assistant"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let started = run(
+            &mut core,
+            &hubio,
+            json!({"method": "call_tool", "params": {"task": parent, "op": "1", "name": "task_delegate",
+                "arguments": {"agent": "org.hubio.file-sorter", "description": "Tidy the downloads"}, "reason": "tidy"}}),
+        );
+        let thread = core
+            .tasks
+            .values()
+            .find(|t| t.parent == Some(parent))
+            .unwrap_or_else(|| panic!("no thread: {started}"))
+            .id;
+        let sorter = Peer::Agent("org.hubio.file-sorter".parse().unwrap());
+        run(
+            &mut core,
+            &sorter,
+            json!({"method": "call_tool", "params": {"task": thread, "op": "1", "name": TODO_TOOL,
+                "arguments": {"items": [{"title": "Look", "status": "in_progress"}]}, "reason": "plan"}}),
+        );
+        run(
+            &mut core,
+            &sorter,
+            json!({"method": "complete_task", "params": {"task": thread, "summary": "ok"}}),
+        );
+        let next = run(
+            &mut core,
+            &Peer::User,
+            json!({"method": "write_to_thread", "params": {"thread": thread, "text": "Go on"}}),
+        )["id"]
+            .as_u64()
+            .unwrap();
+        let history = run(
+            &mut core,
+            &sorter,
+            json!({"method": "hub_history", "params": {"task": next}}),
+        );
+        assert_eq!(
+            history["lists"][0]["id"],
+            json!(thread.to_string()),
+            "{history}"
+        );
     }
 
     /// Un agent pose une question : la tâche attend, l'utilisateur choisit,
