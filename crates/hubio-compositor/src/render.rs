@@ -5,19 +5,19 @@ use smithay::{
     backend::renderer::{
         ImportAll, ImportMem, Renderer, Texture,
         element::{
-            Kind,
+            Kind, Wrap,
             memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
             surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
         },
     },
     desktop::{
-        Window,
+        Window, layer_map_for_output,
         space::{Space, SpaceRenderElements, space_render_elements},
         utils::OutputPresentationFeedback,
     },
     input::pointer::{CursorImageAttributes, CursorImageStatus},
     output::Output,
-    reexports::wayland_server::Resource,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     render_elements,
     utils::{Clock, Logical, Monotonic, Point, Scale},
     wayland::compositor::with_states,
@@ -48,12 +48,23 @@ pub struct CursorDraw<'a> {
     pub default_image: &'a MemoryRenderBuffer,
 }
 
+/// What is drawn above the apps (see `layers.rs`).
+pub enum AboveApps {
+    /// The programs of `--overlay` and `--switcher`.
+    Layers,
+    /// Hubio is in front, and already shows its own Pulse.
+    Nothing,
+    /// The session is locked: the lock screen, once it has drawn something.
+    Lock(Option<WlSurface>),
+}
+
 /// Les éléments d'une image, du premier plan vers le fond.
 pub fn output_elements<R>(
     renderer: &mut R,
     space: &Space<Window>,
     output: &Output,
     cursor: Option<CursorDraw<'_>>,
+    above: &AboveApps,
 ) -> Vec<HubioElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
@@ -111,6 +122,35 @@ where
         }
     }
 
+    // Locked: the lock screen or nothing, never what is behind it.
+    if let AboveApps::Lock(surface) = above {
+        if let Some(surface) = surface {
+            let lock: Vec<PointerElement<R>> = render_elements_from_surface_tree(
+                renderer,
+                surface,
+                (0, 0),
+                scale,
+                1.0,
+                Kind::Unspecified,
+            );
+            elements.extend(lock.into_iter().map(HubioElement::Pointer));
+        }
+        return elements;
+    }
+
+    // Hubio in front: its window alone.
+    if let AboveApps::Nothing = above {
+        if let Some(region) = space.output_geometry(output) {
+            let windows = space.render_elements_for_region(renderer, &region, scale, 1.0);
+            elements.extend(
+                windows
+                    .into_iter()
+                    .map(|e| OutputElement::Space(SpaceRenderElements::Element(Wrap::from(e)))),
+            );
+        }
+        return elements;
+    }
+
     match space_render_elements(renderer, [space], output, 1.0) {
         Ok(space_elements) => elements.extend(space_elements.into_iter().map(OutputElement::Space)),
         Err(err) => tracing::warn!(?err, "écran sans mode : rien à dessiner"),
@@ -123,6 +163,13 @@ where
 /// cadencer ses images).
 pub fn take_feedback(space: &Space<Window>, output: &Output) -> OutputPresentationFeedback {
     let mut feedback = OutputPresentationFeedback::new(output);
+    for layer in layer_map_for_output(output).layers() {
+        layer.take_presentation_feedback(
+            &mut feedback,
+            |_, _| Some(output.clone()),
+            |_, _| smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind::empty(),
+        );
+    }
     for window in space.elements() {
         window.take_presentation_feedback(
             &mut feedback,

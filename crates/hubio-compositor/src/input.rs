@@ -25,6 +25,8 @@ pub enum Action {
     NextWindow,
     Home,
     CloseTop,
+    /// Super+L: the lock screen (`--lock`).
+    Lock,
     /// Super+K (chercher partout), Super+J (parler à Hubio), Super+T
     /// (chercher sur le Web) : Hubio s'ouvre par-dessus tout. C'est le shell
     /// qui le dessine : il reçoit la touche et choisit lui-même la vue.
@@ -56,6 +58,9 @@ pub fn shortcut(
         if (keysyms::KEY_F1..=keysyms::KEY_F12).contains(&raw) {
             return Some(Action::SwitchVt((raw - keysyms::KEY_F1 + 1) as i32));
         }
+    }
+    if (mods.logo || (mods.ctrl && mods.alt)) && raw == keysyms::KEY_l {
+        return Some(Action::Lock);
     }
     // Les raccourcis de Settings › Shortcuts (Ctrl+Space, Super+K,
     // Ctrl+Alt+K…). Faire flotter une app ne concerne que les apps du
@@ -194,6 +199,15 @@ impl Hubio {
                         if let Some(action) =
                             shortcut(mods, sym, handle.raw_code().raw(), &state.keymap)
                         {
+                            // Locked: every key goes to the lock screen, but
+                            // changing the console stays possible.
+                            if state.locked.is_some() && !matches!(action, Action::SwitchVt(_)) {
+                                return FilterResult::Forward;
+                            }
+                            // The switcher is up: Alt+Tab is its own.
+                            if action == Action::NextWindow && state.keyboard_layer().is_some() {
+                                return FilterResult::Forward;
+                            }
                             // Le shell gère lui-même ses apps (une WebView par
                             // app) : quand il est devant, il reçoit ces raccourcis.
                             if state.shell_handles(&action) {
@@ -252,11 +266,7 @@ impl Hubio {
     /// pid) est au premier plan, et c'est à lui de basculer entre ses apps.
     /// Les apps invitées restent atteignables par le basculeur de l'accueil.
     fn shell_handles(&self, action: &Action) -> bool {
-        let Some(pid) = self.shell_pid else {
-            return false;
-        };
-        let top = self.space.elements().next_back();
-        if top.and_then(|w| self.window_pid(w)) != Some(pid as i32) {
+        if !self.shell_in_front() {
             return false;
         }
         matches!(
@@ -269,7 +279,14 @@ impl Hubio {
         tracing::debug!(?action, "raccourci");
         match action {
             Action::Quit => self.quit(),
-            Action::NextWindow => self.cycle_windows(),
+            Action::Lock => {
+                self.lock_session();
+            }
+            Action::NextWindow => {
+                if !self.show_switcher() {
+                    self.cycle_windows();
+                }
+            }
             Action::Home | Action::Ask => self.show_home(),
             Action::CloseTop => self.close_top(),
             Action::SwitchVt(vt) => {

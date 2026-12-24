@@ -88,7 +88,13 @@ impl Hubio {
                 toplevel.send_pending_configure();
             }
         }
-        let focus = top.and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()));
+        // Locked: the lock screen, or nobody. Never the app behind it.
+        let focus = match self.keyboard_layer() {
+            None if self.locked.is_none() => {
+                top.and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))
+            }
+            layer => layer,
+        };
         keyboard.set_focus(self, focus, serial);
         // La souris suit : sans cela, un jeu qui a capturé la souris la
         // garderait après Super+H ou Alt+Tab, curseur figé sur le shell.
@@ -130,6 +136,13 @@ impl Hubio {
                 .cloned()
         });
         by_pid.or_else(|| self.space.elements().next().cloned())
+    }
+
+    /// True if the window in front is the shell's (known by its pid).
+    pub fn shell_in_front(&self) -> bool {
+        let top = self.space.elements().next_back();
+        self.shell_pid
+            .is_some_and(|pid| top.and_then(|w| self.window_pid(w)) == Some(pid as i32))
     }
 
     pub(crate) fn window_pid(&self, window: &Window) -> Option<i32> {

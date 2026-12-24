@@ -67,6 +67,8 @@ pub enum ControlRequest {
         id: u64,
     },
     Home,
+    /// Locks the session (`--lock`).
+    Lock,
     NativeApps,
     LaunchNative {
         id: String,
@@ -163,7 +165,18 @@ fn serve(state: &mut Hubio, stream: UnixStream) -> Result<()> {
 impl Hubio {
     /// Exécute une requête de contrôle et donne la réponse JSON.
     pub fn control(&mut self, request: ControlRequest) -> serde_json::Value {
+        // Locked: nothing changes what is behind the lock screen.
+        if self.locked.is_some() && request != ControlRequest::Lock {
+            return json!({ "ok": false, "error": "the session is locked" });
+        }
         match request {
+            ControlRequest::Lock => {
+                if self.lock_session() {
+                    json!({ "ok": true })
+                } else {
+                    json!({ "ok": false, "error": "no lock screen program" })
+                }
+            }
             ControlRequest::List => json!({ "ok": true, "windows": self.window_list() }),
             ControlRequest::Shortcuts { bindings } => {
                 self.keymap = hubio_protocol::shortcuts::Keymap { bindings };

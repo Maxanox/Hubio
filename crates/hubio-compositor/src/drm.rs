@@ -411,6 +411,7 @@ fn insert_render_timer(handle: &LoopHandle<'static, Hubio>, delay: Duration) {
 }
 
 fn render(state: &mut Hubio) {
+    let above = state.above_apps();
     let Backend::Drm(data) = &mut state.backend else {
         return;
     };
@@ -427,6 +428,7 @@ fn render(state: &mut Hubio) {
             location: pointer.current_location(),
             default_image: &data.cursor_image,
         }),
+        &above,
     );
 
     let has_damage = match data.drm_output.render_frame(
@@ -454,10 +456,7 @@ fn render(state: &mut Hubio) {
     let refresh = data.refresh;
 
     let output = data.output.clone();
-    let elapsed = state.start_time.elapsed();
-    for window in state.space.elements() {
-        window.send_frame(&output, elapsed, Some(refresh), |_, _| Some(output.clone()));
-    }
+    state.send_frames(&output, Some(refresh));
 
     // Rien de neuf à afficher : on revérifie à la prochaine image.
     if !queued {

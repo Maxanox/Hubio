@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Lock</title>
+<link rel="stylesheet" href="hubio://theme/hubio.css" />
+<style>
+	html, body { height: 100%; margin: 0; }
+	body {
+		display: flex; flex-direction: column; align-items: center;
+		font-family: var(--hb-font); color: var(--hb-text);
+		background: linear-gradient(160deg, var(--hb-menu) 0%, var(--hb-bg) 70%);
+	}
+	#clock { margin-top: 120px; font-size: 112px; line-height: 120px; font-weight: 600; }
+	#date { font-size: 20px; color: var(--hb-text-2); flex: 1; }
+	#field {
+		box-sizing: border-box; width: 300px; height: 44px; padding: 0 16px; margin-bottom: 148px;
+		border: 1px solid var(--hb-line-strong); border-radius: 22px;
+		background: var(--hb-surface); color: var(--hb-text); font: inherit; font-size: 14px;
+	}
+</style>
+<div id="clock"></div>
+<div id="date"></div>
+<input id="field" type="password" placeholder="Password" autofocus />
+<script>
+	const show = () => {
+		const now = new Date();
+		clock.textContent = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+		date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+	};
+	const clock = document.getElementById('clock');
+	const date = document.getElementById('date');
+	show();
+	setInterval(show, 5000);
+</script>

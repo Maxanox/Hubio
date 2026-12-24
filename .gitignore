@@ -1,4 +1,6 @@
 /target
+/experiments/*/target
+__pycache__/
 /os/output
 *.qcow2
 /.ci-cache

@@ -17,6 +17,7 @@ mod cursor;
 mod drm;
 mod handlers;
 mod input;
+mod layers;
 mod native;
 mod render;
 mod shell;
@@ -98,6 +99,7 @@ fn main() -> Result<()> {
         state.on_idle();
     })?;
 
+    state.kill_overlays();
     state.native_running.kill_all();
     if let Some(mut child) = state.shell_child.take() {
         let _ = child.kill();

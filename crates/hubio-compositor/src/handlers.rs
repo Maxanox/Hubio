@@ -100,6 +100,7 @@ impl CompositorHandler for Hubio {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        self.log_commit(surface);
         on_commit_buffer_handler::<Self>(surface);
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
@@ -110,7 +111,9 @@ impl CompositorHandler for Hubio {
                 window.on_commit();
             }
         }
-        self.handle_commit(surface);
+        if !self.commit_layer(surface) {
+            self.handle_commit(surface);
+        }
     }
 }
 

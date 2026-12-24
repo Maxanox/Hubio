@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Rows</title>
+<link rel="stylesheet" href="hubio://theme/hubio.css" />
+<style>
+	html, body { height: 100%; margin: 0; overflow: hidden; }
+	body { background: var(--hb-bg); color: var(--hb-text); font-family: var(--hb-font); font-size: 13px; }
+	#view { height: 100%; overflow: hidden; position: relative; }
+	#rows { position: absolute; left: 0; right: 0; top: 0; }
+	.row {
+		box-sizing: border-box; height: 32px; padding: 0 20px; display: flex; align-items: center;
+		gap: 16px; border-bottom: 1px solid var(--hb-line); white-space: nowrap;
+	}
+	.time { width: 70px; color: var(--hb-text-3); }
+	.what { width: 90px; font-weight: 500; }
+	.detail { color: var(--hb-text-2); }
+</style>
+<div id="view"><div id="rows"></div></div>
+<script>
+	// 100,000 lines, only the visible ones in the page (as uniform_list does),
+	// scrolled by 40 px per image: the same as src/rows.rs --scroll.
+	const COUNT = 100000, HEIGHT = 32;
+	const WHAT = ['fs_read', 'fs_move', 'web_read', 'hub_note', 'shell_exec'];
+	const two = (n) => String(n).padStart(2, '0');
+	const rows = document.getElementById('rows');
+	const shown = Math.ceil(innerHeight / HEIGHT) + 1;
+	const lines = Array.from({ length: shown }, () => {
+		const row = document.createElement('div');
+		row.className = 'row';
+		row.innerHTML = '<span class="time"></span><span class="what"></span><span class="detail"></span>';
+		rows.append(row);
+		return [...row.children];
+	});
+	let at = 0, first = -1;
+	function draw() {
+		const top = Math.floor(at / HEIGHT);
+		if (top !== first) {
+			first = top;
+			lines.forEach(([time, what, detail], n) => {
+				const i = top + n;
+				time.textContent = `${two(Math.floor(i / 3600) % 24)}:${two(Math.floor(i / 60) % 60)}:${two(i % 60)}`;
+				what.textContent = WHAT[i % 5];
+				detail.textContent = `Thread ${i % 97} · ~/Documents/file-${i}.pdf`;
+			});
+		}
+		rows.style.transform = `translateY(${-(at % HEIGHT)}px)`;
+	}
+	draw();
+	requestAnimationFrame(function next() {
+		at = (at + 40) % (COUNT * HEIGHT - 800);
+		draw();
+		requestAnimationFrame(next);
+	});
+</script>

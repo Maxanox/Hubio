@@ -302,7 +302,15 @@ if [[ $mode == compositor ]]; then
   if command -v gamescope >/dev/null && command -v steam >/dev/null; then
     natives=(--native-apps "$root/os/files/usr/share/hubio/native-apps")
   fi
-  "$root/target/debug/hubio-compositor" "${natives[@]}" -- "${shell[@]}"
+  # HUBIO_GPUI_LAB=1: the pieces of experiments/gpui (Pulse above native apps,
+  # lock screen on Ctrl+Alt+L, password "hubio", window switcher on Alt+Tab).
+  lab=()
+  if [[ -n ${HUBIO_GPUI_LAB:-} ]]; then
+    (cd "$root/experiments/gpui" && cargo build --release)
+    piece="$root/experiments/gpui/target/release/hubio-gpui-lab"
+    lab=(--overlay "$piece pulse" --lock "$piece lock" --switcher "$piece switcher")
+  fi
+  "$root/target/debug/hubio-compositor" "${natives[@]}" "${lab[@]}" -- "${shell[@]}"
 else
   "${shell[@]}"
 fi

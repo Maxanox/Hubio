@@ -1,0 +1,7 @@
+# The same lock piece as src/lock.rs, as a Web page: for the measurements only.
+id = "org.hubio.lab-lock"
+name = "Lab lock"
+version = "0.1.0"
+kind = "app"
+entry = "index.html"
+capabilities = ["ui:window:open"]

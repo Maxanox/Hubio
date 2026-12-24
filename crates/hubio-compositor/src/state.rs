@@ -30,6 +30,7 @@ use smithay::{
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
         selection::data_device::DataDeviceState,
+        shell::wlr_layer::WlrLayerShellState,
         shell::xdg::{XdgShellState, decoration::XdgDecorationState},
         shm::ShmState,
         socket::ListeningSocketSource,
@@ -61,6 +62,7 @@ pub struct Hubio {
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
     pub xdg_decoration_state: XdgDecorationState,
+    pub layer_shell_state: WlrLayerShellState,
     pub shm_state: ShmState,
     pub dmabuf_state: DmabufState,
     pub dmabuf_global: Option<DmabufGlobal>,
@@ -85,6 +87,16 @@ pub struct Hubio {
 
     pub backend: Backend,
 
+    /// What is drawn above the apps, and the lock (see `layers.rs`).
+    pub trusted_pids: crate::layers::TrustedPids,
+    pub overlays: Vec<crate::layers::Overlay>,
+    pub lock_command: Option<Vec<String>>,
+    pub locked: Option<crate::layers::Locked>,
+    pub switcher_command: Option<Vec<String>>,
+    pub switcher: Option<crate::layers::Overlay>,
+    /// Measurements (`HUBIO_COMMIT_LOG`): one line per image of a client.
+    pub commit_log: Option<std::io::BufWriter<std::fs::File>>,
+
     /// Le shell Hubio lancé au démarrage : sa fenêtre est « l'accueil ».
     pub shell_child: Option<Child>,
     pub shell_pid: Option<u32>,
@@ -108,6 +120,8 @@ impl Hubio {
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(&dh);
+        let trusted_pids = crate::layers::TrustedPids::default();
+        let layer_shell_state = crate::layers::layer_shell_state(&dh, trusted_pids.clone());
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
@@ -138,6 +152,7 @@ impl Hubio {
             compositor_state,
             xdg_shell_state,
             xdg_decoration_state,
+            layer_shell_state,
             shm_state,
             dmabuf_state: DmabufState::new(),
             dmabuf_global: None,
@@ -153,6 +168,20 @@ impl Hubio {
             suppressed_keys: Vec::new(),
             keymap: Default::default(),
             backend: Backend::Uninitialized,
+            trusted_pids,
+            overlays: args
+                .overlays
+                .iter()
+                .cloned()
+                .map(crate::layers::Overlay::new)
+                .collect(),
+            lock_command: args.lock.clone(),
+            locked: None,
+            switcher_command: args.switcher.clone(),
+            switcher: None,
+            commit_log: std::env::var_os("HUBIO_COMMIT_LOG")
+                .and_then(|path| std::fs::File::create(path).ok())
+                .map(std::io::BufWriter::new),
             shell_child: None,
             shell_pid: None,
             quit_with_shell: args.quit_with_shell,
@@ -171,6 +200,12 @@ impl Hubio {
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if let Some(found) = self.layer_under(pos) {
+            return Some(found);
+        }
+        if self.locked.is_some() {
+            return None;
+        }
         self.space
             .element_under(pos)
             .and_then(|(window, location)| {
@@ -187,6 +222,7 @@ impl Hubio {
         self.popups.cleanup();
         let _ = self.display_handle.flush_clients();
         self.native_running.reap();
+        self.tend_overlays();
 
         if let Some(child) = self.shell_child.as_mut()
             && let Ok(Some(status)) = child.try_wait()
@@ -219,10 +255,17 @@ fn init_wayland_listener(
 
     handle
         .insert_source(listening_socket, |client_stream, _, state| {
-            if let Err(err) = state
-                .display_handle
-                .insert_client(client_stream, Arc::new(ClientState::default()))
-            {
+            // Who is at the other end, for what only our programs may do.
+            let pid = smithay::reexports::rustix::net::sockopt::socket_peercred(&client_stream)
+                .ok()
+                .map(|cred| cred.pid.as_raw_nonzero().get());
+            if let Err(err) = state.display_handle.insert_client(
+                client_stream,
+                Arc::new(ClientState {
+                    pid,
+                    ..Default::default()
+                }),
+            ) {
                 tracing::warn!(?err, "client Wayland refusé");
             }
         })
@@ -250,6 +293,7 @@ fn init_wayland_listener(
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    pub pid: Option<i32>,
 }
 
 impl ClientData for ClientState {

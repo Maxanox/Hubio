@@ -125,6 +125,7 @@ pub fn init(event_loop: &mut EventLoop<'static, Hubio>, state: &mut Hubio) -> Re
 }
 
 fn redraw(state: &mut Hubio) {
+    let above = state.above_apps();
     let Backend::Winit(data) = &mut state.backend else {
         return;
     };
@@ -143,6 +144,7 @@ fn redraw(state: &mut Hubio) {
                     location: pointer.current_location(),
                     default_image: &data.cursor_image,
                 }),
+                &above,
             );
             let result = data.damage_tracker.render_output(
                 renderer,
@@ -178,12 +180,7 @@ fn redraw(state: &mut Hubio) {
     }
 
     let output = data.output.clone();
-    let elapsed = state.start_time.elapsed();
-    for window in state.space.elements() {
-        window.send_frame(&output, elapsed, Some(Duration::ZERO), |_, _| {
-            Some(output.clone())
-        });
-    }
+    state.send_frames(&output, Some(Duration::ZERO));
 
     // Image suivante dès que possible : la fenêtre se cale sur l'écran de l'hôte.
     if let Backend::Winit(data) = &mut state.backend {

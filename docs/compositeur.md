@@ -67,6 +67,17 @@ raccourcis). `HUBIO_DRM_DEVICE=/dev/dri/card1` force une carte graphique.
 Quand le shell se termine, le compositeur s'arrête aussi (systemd relance alors
 la session) ; `--keep-running` le garde ouvert.
 
+## Par-dessus les apps (expérience)
+
+| Option | Effet |
+|---|---|
+| `--overlay "<commande>"` | Programme dessiné par-dessus les apps natives, caché quand Hubio est devant (répétable) |
+| `--lock "<commande>"` | Écran de verrouillage, sur Super+L ou Ctrl+Alt+L ; seule sa fin avec le code 0 déverrouille |
+| `--switcher "<commande>"` | Sélecteur de fenêtres, sur Alt+Tab |
+
+Seuls ces programmes voient `wlr-layer-shell`. Voir
+[experiments/gpui](../experiments/gpui/README.md).
+
 ## Ce qui est servi aux apps
 
 `wl_compositor`, `wl_shm`, `linux-dmabuf` (les images rendues par le GPU,

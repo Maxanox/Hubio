@@ -10,6 +10,11 @@ Options :
   --keep-running     ne pas s'arrêter quand le shell se termine
   --native-apps <dossier>
                      apps Linux que le shell peut lancer (un .toml par app)
+  --overlay <command>
+                     a program drawn above the apps (repeatable; words split on spaces)
+  --lock <command>   the lock screen program (Super+L); its exit with code 0 unlocks
+  --switcher <command>
+                     what Alt+Tab shows over the app in front
   -h, --help         afficher cette aide
 
 Raccourcis :
@@ -60,6 +65,10 @@ pub struct Args {
     pub quit_with_shell: bool,
     /// Le dossier des apps Linux déclarées par le système (voir `native.rs`).
     pub native_apps: Option<std::path::PathBuf>,
+    /// Programs drawn above the apps, and the lock screen (see `layers.rs`).
+    pub overlays: Vec<Vec<String>>,
+    pub lock: Option<Vec<String>>,
+    pub switcher: Option<Vec<String>>,
     /// Le shell à lancer, avec ses arguments.
     pub command: Vec<String>,
 }
@@ -76,6 +85,9 @@ impl Args {
             backend: BackendChoice::Auto,
             quit_with_shell: true,
             native_apps: None,
+            overlays: Vec::new(),
+            lock: None,
+            switcher: None,
             command: Vec::new(),
         };
         let mut args = args.into_iter();
@@ -96,6 +108,9 @@ impl Args {
                     let value = args.next().ok_or("--native-apps attend un dossier")?;
                     parsed.native_apps = Some(value.into());
                 }
+                "--overlay" => parsed.overlays.push(words(args.next(), "--overlay")?),
+                "--switcher" => parsed.switcher = Some(words(args.next(), "--switcher")?),
+                "--lock" => parsed.lock = Some(words(args.next(), "--lock")?),
                 "--" => {
                     parsed.command = args.collect();
                     break;
@@ -112,6 +127,19 @@ impl Args {
         }
         Ok(Parsed::Run(parsed))
     }
+}
+
+/// A command given as one argument: its words, split on spaces.
+fn words(value: Option<String>, option: &str) -> Result<Vec<String>, String> {
+    let words: Vec<String> = value
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    if words.is_empty() {
+        return Err(format!("{option} needs a command"));
+    }
+    Ok(words)
 }
 
 #[cfg(test)]
@@ -167,6 +195,7 @@ mod tests {
         assert!(parse(&["--backend", "x11"]).is_err());
         assert!(parse(&["--inconnue"]).is_err());
         assert!(parse(&["--native-apps"]).is_err());
+        assert!(parse(&["--lock", " "]).is_err());
         assert_eq!(parse(&["-h"]).unwrap(), Parsed::Help);
     }
 
