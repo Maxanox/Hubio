@@ -386,7 +386,7 @@
 {#snippet today()}
 		{#if brief}
 			<header class="header">
-				<h2 class="etiquette"><span class="mark"><SparklesIcon class="size-3" color={ink.accent} data-n={n()} /></span> {briefName}</h2>
+				<h2 class="etiquette"><span class="mark"><SparklesIcon class="size-3" color={onBlock.accent} data-n={n()} /></span> {briefName}</h2>
 				<span class="by-hubio">Written by Hubio</span>
 			</header>
 			<p class="title">{brief.headline}{#if brief.subline}<br /><span class="sub">{brief.subline}</span>{/if}</p>
@@ -401,7 +401,7 @@
 								<span class={['bullet', awaiting && 'pending']}></span>
 								<span class="text">{p.text}</span>
 								{#if t && awaiting}<span class="nN pending">waiting for you</span>
-								{:else if t && t.state === 'done'}<span class="nN"><CheckIcon class="size-3.5" color={ink.ok} data-n={n()} /> done</span>
+								{:else if t && t.state === 'done'}<span class="nN"><CheckIcon class="size-3.5" color={onBlock.ok} data-n={n()} /> done</span>
 								{:else if a}<span class="nN"><b>{a[0]}</b>/{a[1]} steps</span>{/if}
 							</button>
 						</li>
@@ -411,7 +411,7 @@
 			<footer class="foot">
 				{#if briefWaiting}<button class="hb-btn primary" onclick={reviewBrief}>Review</button>{/if}
 				<button class="hb-btn quiet" title="Put back the previous brief" onclick={() => reply('undo_brief')}>
-					<Undo2Icon class="size-3.5" color={ink.muted} data-n={n()} /> Undo
+					<Undo2Icon class="size-3.5" color={onBlock.text} data-n={n()} /> Undo
 				</button>
 				<span class="subtle">Updated {time(brief.updated_ms)}</span>
 			</footer>

@@ -8,7 +8,7 @@ use hubio_manifest::ComponentId;
 use hubio_protocol::appearance::{ACCENTS, Appearance, AppearanceChange, GROUNDS};
 use hubio_tools::appearance::SetArgs;
 use hubio_tools::{ToolError, ToolRun, UndoEntry};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
 use crate::core::{Core, now_ms};
@@ -39,7 +39,23 @@ pub struct Kept {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ByHubio {
     pub summary: String,
-    pub before: Appearance,
+    /// The task of the change: its later ones keep the same way back.
+    pub task: TaskId,
+    pub before: AppearanceChange,
+}
+
+/// The appearance of `settings.json`: a value this build does not know goes
+/// back to the default, alone. It never costs the other settings.
+pub(crate) fn lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Kept>, D::Error> {
+    let v = Value::deserialize(d)?;
+    if !v.is_object() {
+        return Ok(None);
+    }
+    Ok(Some(Kept {
+        look: Appearance::lenient(&v),
+        updated_ms: v["updated_ms"].as_u64().unwrap_or(0),
+        by_hubio: serde_json::from_value(v["by_hubio"].clone()).ok(),
+    }))
 }
 
 impl Core {
@@ -83,12 +99,15 @@ impl Core {
             (true, Some(b)) => self
                 .appearance
                 .look
-                .with(&b.before.look())
+                .with(&b.before)
                 .map_err(anyhow::Error::msg)?,
             (true, None) => anyhow::bail!("nothing to undo: the look was changed since"),
             _ => self.appearance.look.clone(),
         };
         let look = base.with(change).map_err(anyhow::Error::msg)?;
+        if look == self.appearance.look && !undo {
+            return Ok(self.appearance_view());
+        }
         // Writing notes is no reason to forget what Hubio changed.
         let same = look.look() == self.appearance.look.look();
         let by_hubio = self.appearance.by_hubio.clone().filter(|_| same && !undo);
@@ -145,11 +164,16 @@ impl Core {
             ));
         }
         let summary = a.summary.split_whitespace().collect::<Vec<_>>().join(" ");
+        let first = match &self.appearance.by_hubio {
+            Some(b) if b.task == task => b.before.clone(),
+            _ => before.look(),
+        };
         self.keep_appearance(
             look,
             Some(ByHubio {
                 summary,
-                before: before.clone(),
+                task,
+                before: first,
             }),
         )
         .map_err(|e| ToolError::Failed(e.to_string()))?;
@@ -166,18 +190,24 @@ impl Core {
             labels: Default::default(),
             undo: Some(UndoEntry::AppearanceRestore {
                 before: json!(before.look()),
-                to_ms: self.appearance.updated_ms,
+                after: json!(self.appearance.look.look()),
             }),
         })
     }
 
-    pub(crate) fn appearance_undo_blocked(&self, to_ms: u64) -> Option<String> {
-        (self.appearance.updated_ms != to_ms)
+    /// Only a newer choice blocks it: not the notes, nor the undo of a later
+    /// change of the same task.
+    pub(crate) fn appearance_undo_blocked(&self, after: &Value) -> Option<String> {
+        (json!(self.appearance.look.look()) != *after)
             .then(|| "the look was changed again since: left as it is".into())
     }
 
-    pub(crate) fn appearance_undo(&mut self, before: &Value, to_ms: u64) -> anyhow::Result<String> {
-        if let Some(why) = self.appearance_undo_blocked(to_ms) {
+    pub(crate) fn appearance_undo(
+        &mut self,
+        before: &Value,
+        after: &Value,
+    ) -> anyhow::Result<String> {
+        if let Some(why) = self.appearance_undo_blocked(after) {
             anyhow::bail!(why);
         }
         let change: AppearanceChange = serde_json::from_value(before.clone())?;
@@ -335,15 +365,55 @@ mod tests {
         let t = task(&mut core);
         let args = json!({"backdrop": "aurora", "summary": "An aurora"});
         tool(&mut core, t, "1", "appearance_set", args);
-        let to_ms = core.appearance.updated_ms;
-        assert_eq!(core.appearance_undo_blocked(to_ms), None);
+        // A second change of the same task, then notes: both can be undone.
+        let args = json!({"font": "mono", "summary": "Mono"});
+        tool(&mut core, t, "2", "appearance_set", args);
+        ok(
+            &mut core,
+            json!({"method": "set_appearance", "params": {"change": {"notes": "Calm."}}}),
+        );
+        let r = call(
+            &mut core,
+            &agent(HUBIO),
+            json!({"method": "complete_task", "params": {"task": t, "summary": "Done."}}),
+        );
+        assert!(r.ok, "{:?}", r.error);
+        ok(
+            &mut core,
+            json!({"method": "undo_task", "params": {"task": t}}),
+        );
+        assert_eq!(core.appearance.look.look(), Appearance::default().look());
+        assert_eq!(core.appearance.look.notes, "Calm.");
+        let t = task(&mut core);
+        let args = json!({"backdrop": "aurora", "summary": "An aurora"});
+        tool(&mut core, t, "1", "appearance_set", args);
+        let after = json!(core.appearance.look.look());
+        assert_eq!(core.appearance_undo_blocked(&after), None);
         let before = json!(Appearance::default().look());
         ok(
             &mut core,
             json!({"method": "set_appearance", "params": {"change": {"font": "serif"}}}),
         );
-        assert!(core.appearance_undo(&before, to_ms).is_err());
+        assert!(core.appearance_undo(&before, &after).is_err());
         assert_eq!(json!(core.appearance.look.backdrop), "aurora");
+    }
+
+    #[test]
+    fn a_damaged_look_never_costs_the_other_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(
+            &path,
+            r#"{"interface": {"reduce_motion": true}, "appearance": {"theme": "light",
+               "backdrop": "sunset", "accent": 3, "by_hubio": {"summary": 1}, "updated_ms": 7}}"#,
+        )
+        .unwrap();
+        let core = open(dir.path());
+        assert!(core.interface.reduce_motion);
+        assert_eq!(json!(core.appearance.look.theme), "light");
+        assert_eq!(json!(core.appearance.look.backdrop), "glow");
+        assert_eq!(core.appearance.look.accent, "periwinkle");
+        assert_eq!(core.appearance.updated_ms, 7);
     }
 
     #[test]

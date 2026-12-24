@@ -8,7 +8,9 @@
 		step,
 		colors,
 		onpick,
-		ondone
+		ondone,
+		oncancel,
+		text
 	}: {
 		label: string;
 		value: number;
@@ -20,6 +22,10 @@
 		onpick: (value: number) => void;
 		/** Once it is let go. */
 		ondone: (value: number) => void;
+		/** Let go in a way that does not count. */
+		oncancel: () => void;
+		/** The value, said aloud. */
+		text: string;
 	} = $props();
 
 	let bar: HTMLDivElement;
@@ -43,15 +49,20 @@
 		dragging = false;
 		ondone(at(e));
 	}
+	function cancel() {
+		if (!dragging) return;
+		dragging = false;
+		oncancel();
+	}
 	function key(e: KeyboardEvent) {
-		const by = { ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step }[e.key];
+		const by = { ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step, Home: -max, End: max }[e.key];
 		if (!by) return;
 		e.preventDefault();
 		ondone(Math.min(max, Math.max(0, value + by)));
 	}
 </script>
 
-<svelte:window onpointermove={move} onpointerup={up} />
+<svelte:window onpointermove={move} onpointerup={up} onpointercancel={cancel} />
 <div
 	bind:this={bar}
 	class="strip"
@@ -60,6 +71,7 @@
 	aria-label={label}
 	aria-valuemin={0}
 	aria-valuemax={Math.round(max * 100) / 100}
+	aria-valuetext={text}
 	aria-valuenow={Math.round(value * 100) / 100}
 	style:background="linear-gradient(90deg, {colors.join(', ')})"
 	onpointerdown={down}

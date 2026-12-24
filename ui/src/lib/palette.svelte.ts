@@ -36,8 +36,10 @@ export function setPalette(p: Painted): void {
 }
 export const isLight = () => light;
 
-/** On a coloured block, whose ground stays dark in every theme. */
-export const deepInk: Readonly<Ink> = { ...DARK, text: 'rgb(236, 237, 241)', accent: 'rgb(255, 255, 255)' };
+/** On a coloured block, whose ground stays dark in every theme. Its text is
+ *  a hair off the dark theme's, so that `repaintIcons` never takes one for
+ *  the other. */
+export const deepInk: Readonly<Ink> = { ...DARK, text: 'rgb(237, 238, 242)', accent: 'rgb(255, 255, 255)' };
 
 export const ink: Readonly<Ink> = {
 	get text() {

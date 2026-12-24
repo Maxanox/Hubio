@@ -7,7 +7,7 @@
 
 import { untrack } from 'svelte';
 import { core, type AppearanceView } from './core.js';
-import { DEFAULT_LOOK, isLightAt, paint, type Appearance } from './look.js';
+import { DEFAULT_LOOK, isLightAt, paint, type Appearance, type Painted } from './look.js';
 import { setPalette } from './palette.svelte.js';
 import { repaintIcons } from './servo-compat.js';
 import { shell } from './shell.js';
@@ -20,12 +20,45 @@ class Look {
 	#shown = '';
 	#asked = 0;
 	#pending = 0;
+	/** A colour being picked is on screen, not kept yet. */
+	#trying = false;
+	#frame = 0;
+	/** For the shell: one call at a time, then the latest look. */
+	#next: Painted | null = null;
+	#sending = false;
 
 	get now(): Appearance {
 		return this.view.look;
 	}
 
-	/** Draws a look, kept by the core or not yet (a colour being picked). */
+	/** Shows a colour being picked, once per frame. */
+	try(look: Appearance): void {
+		this.#trying = true;
+		cancelAnimationFrame(this.#frame);
+		this.#frame = requestAnimationFrame(() => this.show(look));
+	}
+
+	/** Back to what is kept, if a colour was being picked. */
+	stopTrying(): void {
+		if (!this.#trying) return;
+		this.#trying = false;
+		cancelAnimationFrame(this.#frame);
+		this.show(this.now);
+	}
+
+	async #tell(p: Painted): Promise<void> {
+		this.#next = p;
+		if (this.#sending) return;
+		this.#sending = true;
+		while (this.#next) {
+			const { light, tokens } = this.#next;
+			this.#next = null;
+			await shell.appearance(light, tokens).catch(() => {});
+		}
+		this.#sending = false;
+	}
+
+	/** Draws a look. */
 	show(look: Appearance): void {
 		untrack(() => {
 			const p = paint(look, isLightAt(look.theme, new Date().getHours()));
@@ -39,23 +72,27 @@ class Look {
 			this.light = p.light;
 			setPalette(p);
 			repaintIcons();
-			shell.appearance(p.light, p.tokens).catch(() => {});
+			void this.#tell(p);
 		});
 	}
 
 	take(view: AppearanceView): void {
 		if (view.updated_ms < this.view.updated_ms) return;
 		this.view = view;
-		this.show(view.look);
+		if (!this.#trying) this.show(view.look);
 	}
 
 	async load(): Promise<void> {
-		this.take(await core.getAppearance());
+		const view = await core.getAppearance();
+		// A choice on its way is newer.
+		if (!this.#pending) this.take(view);
 	}
 
 	/** Changes a part of it: on screen right away, then kept. */
 	async change(change: Partial<Appearance>): Promise<void> {
 		const before = this.view;
+		this.#trying = false;
+		cancelAnimationFrame(this.#frame);
 		this.view = { ...before, look: { ...before.look, ...change } };
 		this.show(this.view.look);
 		const n = ++this.#asked;
@@ -68,6 +105,11 @@ class Look {
 			if (n === this.#asked) {
 				this.view = before;
 				this.show(before.look);
+				// What was shown before may not have been kept either.
+				core.getAppearance().then(
+					(v) => n === this.#asked && ((this.view = v), this.show(v.look)),
+					() => {}
+				);
 			}
 			throw e;
 		} finally {
@@ -88,7 +130,7 @@ class Look {
 
 	/** Follows the hour, for "auto". */
 	watch(): () => void {
-		const t = setInterval(() => this.show(this.now), 60_000);
+		const t = setInterval(() => !this.#trying && this.show(this.now), 60_000);
 		return () => clearInterval(t);
 	}
 }

@@ -6,7 +6,7 @@
 	// gamescope. Restent dans Steam : connexion, achats, installation, réglages
 	// des manettes.
 	import { shell, type Game, type NativeApp, type SteamLibrary } from '#lib';
-	import { ink } from '#lib/palette.svelte.js';
+	import { deepInk, ink } from '#lib/palette.svelte.js';
 	import { memo } from '#lib/memo.js';
 	import { session } from '#lib/session.svelte.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -198,14 +198,14 @@
 				</span>
 			{/if}
 			{#if g.download}
-				<span class="chip"><DownloadIcon class="size-3" color={ink.text} data-n={n()} />{Math.floor((g.download[0] / g.download[1]) * 100)}%</span>
+				<span class="chip"><DownloadIcon class="size-3" color={deepInk.text} data-n={n()} />{Math.floor((g.download[0] / g.download[1]) * 100)}%</span>
 				<span class="progress"><span style:width="{(g.download[0] / g.download[1]) * 100}%"></span></span>
 			{:else if g.update}
-				<span class="chip"><RefreshIcon class="size-3" color={ink.text} data-n={n()} />update</span>
+				<span class="chip"><RefreshIcon class="size-3" color={deepInk.text} data-n={n()} />update</span>
 			{/if}
 			{#if g.installed}
 				<span class="play-hover">
-					<span class="round"><PlayIcon class="size-4" color={ink.onLight} fill={ink.onLight} data-n={n()} /></span>
+					<span class="round"><PlayIcon class="size-4" color={deepInk.onLight} fill={deepInk.onLight} data-n={n()} /></span>
 				</span>
 			{/if}
 		</span>
@@ -255,20 +255,20 @@
 							{/if}
 							<div class="statuses">
 								{#if continueList.download}
-									<span class="status"><DownloadIcon class="size-3.5" color={ink.text} data-n={n()} />downloading {Math.floor((continueList.download[0] / continueList.download[1]) * 100)}%</span>
+									<span class="status"><DownloadIcon class="size-3.5" color={deepInk.text} data-n={n()} />downloading {Math.floor((continueList.download[0] / continueList.download[1]) * 100)}%</span>
 								{:else if continueList.update}
-									<span class="status"><RefreshIcon class="size-3.5" color={ink.text} data-n={n()} />update needed</span>
+									<span class="status"><RefreshIcon class="size-3.5" color={deepInk.text} data-n={n()} />update needed</span>
 								{:else if continueList.installed}
-									<span class="status"><CheckIcon class="size-3.5" color={ink.ok} data-n={n()} />Ready</span>
+									<span class="status"><CheckIcon class="size-3.5" color={deepInk.ok} data-n={n()} />Ready</span>
 								{/if}
 								{#if continueList.minutes}
-									<span class="status"><ClockIcon class="size-3.5" color={ink.text} data-n={n()} />{duration(continueList.minutes)} played</span>
+									<span class="status"><ClockIcon class="size-3.5" color={deepInk.text} data-n={n()} />{duration(continueList.minutes)} played</span>
 								{/if}
 								<span class="status subtle">last played {when(continueList.last_played)}</span>
 							</div>
 						</div>
 						<button class="play" onclick={() => play(continueList)} disabled={!continueList.installed || launch !== null}>
-							<PlayIcon class="size-4" color={ink.onLight} fill={ink.onLight} data-n={n()} />
+							<PlayIcon class="size-4" color={deepInk.onLight} fill={deepInk.onLight} data-n={n()} />
 							{launch === continueList.id ? 'Starting…' : 'Play'}
 						</button>
 					</section>
@@ -374,6 +374,16 @@
 </div>
 
 <style>
+	/* On the art of a game: always a dark veil, so always the light inks. */
+	.continueList,
+	.chip,
+	.round {
+		--hb-text: rgb(236 237 241);
+		--hb-text-2: rgb(236 237 241 / 0.72);
+		--hb-text-strong: rgb(255 255 255);
+		--hb-on-light: rgb(19 20 26);
+		color: var(--hb-text);
+	}
 	.page {
 		display: flex;
 		flex-direction: column;
@@ -426,7 +436,7 @@
 		padding: 1.75rem 2rem;
 		border-radius: var(--hb-radius-lg);
 		overflow: hidden;
-		background: var(--hb-surface);
+		background: rgb(27 28 35);
 		border: 1px solid var(--hb-line);
 	}
 	.background {

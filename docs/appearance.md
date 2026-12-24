@@ -51,5 +51,7 @@ Une app qui n'emploie que les jetons suit donc sans rien faire.
   `appearance_set`) reçoit au début de sa tâche le look actuel et les `notes`
   (`agent_style`). Elles portent sur le style seulement : elles ne donnent ni
   tâche ni droit, et la demande du moment passe avant.
-- Les `notes` partent donc au modèle choisi, avec ces tâches-là ; la page le
-  dit.
+- Les `notes` partent donc au modèle choisi avec tout ce que font ces
+  agents, Hubio lui-même compris (chacune de ses réponses) ; la page le dit.
+  Une tâche privée reste sur le modèle local, notes comprises, comme le veut
+  Settings › Safety.

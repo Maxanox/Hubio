@@ -65,7 +65,10 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pulse: Option<crate::pulse::PulsePrefs>,
     /// Settings › Appearance. Absent: the default look.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::appearance::lenient"
+    )]
     pub appearance: Option<crate::appearance::Kept>,
 }
 
@@ -271,8 +274,7 @@ impl Core {
         if let Some(interface) = settings.interface {
             self.interface = interface;
         }
-        if let Some(mut kept) = settings.appearance {
-            kept.look = kept.look.sanitized();
+        if let Some(kept) = settings.appearance {
             self.appearance = kept;
         }
         if let Some(limits) = settings.limits {

@@ -96,6 +96,7 @@
 	const HUES = Array.from({ length: 13 }, (_, i) => rgb(hueColor(i * 30, FULL)));
 
 	function start(target: Target) {
+		appearance.stopTrying();
 		if (open === target) {
 			open = null;
 			return;
@@ -110,7 +111,7 @@
 		[hue, strength] = [h, s];
 		typed = toHex(hueColor(h, s));
 		if (done) set({ [target]: typed });
-		else appearance.show({ ...look, [target]: typed });
+		else appearance.try({ ...look, [target]: typed });
 	}
 	function type(target: Target) {
 		const c = '#' + typed.trim().replace(/^#/, '').toLowerCase();
@@ -131,8 +132,9 @@
 		if (text === null || text.trim() === look.notes) return;
 		await set({ notes: text });
 		if (error) return;
-		// Not over what was typed since.
-		if (draft === text) draft = null;
+		// Not over what was typed since, nor over a space or a new line that
+		// the core left out.
+		if (draft === appearance.now.notes) draft = null;
 		kept = true;
 	}
 	function write(e: Event) {
@@ -142,28 +144,35 @@
 		later = setTimeout(keep, 1200);
 	}
 	// Leaving the page keeps what was typed.
-	$effect(() => () => void keep());
+	$effect(() => () => {
+		void keep();
+		appearance.stopTrying();
+	});
 </script>
 
 {#snippet own(target: Target)}
 	<div class="own">
 		<ColorStrip
 			label="Hue"
+			text="{Math.round(hue)} degrees, {typed}"
 			value={hue}
 			max={360}
 			step={5}
 			colors={HUES}
 			onpick={(v) => pick(target, v, strength, false)}
 			ondone={(v) => pick(target, v, strength, true)}
+			oncancel={() => appearance.stopTrying()}
 		/>
 		<ColorStrip
 			label="Strength"
+			text="{Math.round((strength / FULL) * 100)}%, {typed}"
 			value={strength}
 			max={FULL}
 			step={0.01}
 			colors={[rgb(hueColor(hue, 0)), rgb(hueColor(hue, FULL))]}
 			onpick={(v) => pick(target, hue, v, false)}
 			ondone={(v) => pick(target, hue, v, true)}
+			oncancel={() => appearance.stopTrying()}
 		/>
 		<div class="flex items-center gap-3">
 			<input
@@ -331,7 +340,7 @@
 			<span class="hb-hint block">Off: Hubio's own blocks take the colours of the page. A widget with its own theme keeps it.</span>
 		</span>
 		<span class="case">
-			{#if look.blocks === 'colourful'}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} />{/if}
+			{#if look.blocks === 'colourful'}<CheckIcon class="size-3" color={ink.onLight} strokeWidth={3} data-n="blocks" />{/if}
 		</span>
 	</button>
 </section>
@@ -340,7 +349,7 @@
 	<h2 class="hb-label"><label for="style-notes">Your style, in your words</label></h2>
 	<p class="hb-hint">
 		The mood you want. Hubio and its agents read this before they change the look, make an app or a widget, or arrange
-		your Home. It goes to the model you chose in Settings › Models.
+		your Home. It goes with their work to the model you chose in Settings › Models.
 	</p>
 	<textarea
 		id="style-notes"

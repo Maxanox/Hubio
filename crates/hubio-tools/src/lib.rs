@@ -151,9 +151,9 @@ pub enum UndoEntry {
         before: Value,
         to_ms: u64,
     },
-    /// Back to the look before `appearance_set`. `to_ms`: the time of the
-    /// change; if the look was changed since, nothing is given back.
-    AppearanceRestore { before: Value, to_ms: u64 },
+    /// Back to the look before `appearance_set`. `after`: the look it
+    /// gave; if the look was changed since, nothing is given back.
+    AppearanceRestore { before: Value, after: Value },
 }
 
 impl UndoEntry {

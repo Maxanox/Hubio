@@ -71,7 +71,13 @@ export async function repaintIcons(): Promise<void> {
  * appelant (à appeler pendant l'initialisation d'un composant).
  */
 export function iconColors(name: string): void {
-	if (isServo()) setLucideProps({ color: themeColor(name) });
+	if (!isServo()) return;
+	// Read when an icon is drawn: the theme may have changed since.
+	setLucideProps({
+		get color() {
+			return themeColor(name);
+		}
+	});
 }
 
 /** Sous Servo, la couleur à passer à une icône précise ; sinon undefined (currentColor). */

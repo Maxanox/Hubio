@@ -137,7 +137,7 @@ fn clean_notes(text: &str) -> Result<String, String> {
         .filter(|c| {
             *c == '\n'
                 || !(c.is_control()
-                    || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
+                    || matches!(c, '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
         })
         .collect();
     let text = text.trim();
@@ -192,15 +192,19 @@ impl Appearance {
         }
     }
 
-    /// A saved one, checked again: what is damaged goes back to the default.
-    pub fn sanitized(self) -> Self {
-        let d = Self::default();
-        Self {
-            accent: colour("accent", &self.accent, ACCENTS).unwrap_or(d.accent),
-            ground: colour("ground", &self.ground, GROUNDS).unwrap_or(d.ground),
-            notes: clean_notes(&self.notes).unwrap_or_default(),
-            ..self
+    /// A saved one, field by field: what is damaged, or what this build does
+    /// not know, goes back to the default.
+    pub fn lenient(saved: &serde_json::Value) -> Self {
+        let mut look = Self::default();
+        for (name, value) in saved.as_object().into_iter().flatten() {
+            let one = serde_json::json!({ name: value });
+            if let Ok(change) = serde_json::from_value::<AppearanceChange>(one)
+                && let Ok(next) = look.with(&change)
+            {
+                look = next;
+            }
         }
+        look
     }
 }
 
@@ -239,9 +243,9 @@ mod tests {
 
     #[test]
     fn a_damaged_file_falls_back() {
-        let a: Appearance =
-            serde_json::from_str(r#"{"accent": "url(x)", "ground": "ocean"}"#).unwrap();
-        let a = a.sanitized();
+        let a = Appearance::lenient(
+            &serde_json::json!({"accent": "url(x)", "ground": "ocean", "font": "comic", "new": 1}),
+        );
         assert_eq!(
             (a.accent.as_str(), a.ground.as_str()),
             ("periwinkle", "ocean")

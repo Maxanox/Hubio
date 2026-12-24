@@ -174,7 +174,7 @@ impl Core {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 self.home_undo_blocked(entry)
             }
-            UndoEntry::AppearanceRestore { to_ms, .. } => self.appearance_undo_blocked(*to_ms),
+            UndoEntry::AppearanceRestore { after, .. } => self.appearance_undo_blocked(after),
             UndoEntry::WebPagesRestore { .. } => self.web_pages_undo_blocked(entry),
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
@@ -379,7 +379,7 @@ impl Core {
             UndoEntry::HomeLayoutRestore { .. } | UndoEntry::HomeBriefRestore { .. } => {
                 self.home_undo(entry)
             }
-            UndoEntry::AppearanceRestore { before, to_ms } => self.appearance_undo(before, *to_ms),
+            UndoEntry::AppearanceRestore { before, after } => self.appearance_undo(before, after),
             UndoEntry::WebPagesRestore { .. } => self.web_pages_undo(entry),
             UndoEntry::MemoryRemove { .. }
             | UndoEntry::MemoryRestore { .. }
