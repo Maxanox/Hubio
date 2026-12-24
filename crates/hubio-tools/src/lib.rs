@@ -214,6 +214,8 @@ pub struct ToolContext {
     web: Option<web::Web>,
     /// La base des documents du cœur (`doc_store.rs`), posée au démarrage.
     docs: std::sync::OnceLock<Arc<doc_store::DocStore>>,
+    /// Where widget drafts wait to be drawn, out of sight.
+    booth: Arc<widget::Booth>,
 }
 
 /// The user's docs, from their home folder.
@@ -261,12 +263,17 @@ impl ToolContext {
             shell: None,
             web: None,
             docs: std::sync::OnceLock::new(),
+            booth: Arc::default(),
         })
     }
 
     /// Branche la base des documents (une seule fois).
     pub fn set_docs(&self, store: Arc<doc_store::DocStore>) {
         let _ = self.docs.set(store);
+    }
+
+    pub fn booth(&self) -> &Arc<widget::Booth> {
+        &self.booth
     }
 
     /// La base des documents, si le cœur en a une.

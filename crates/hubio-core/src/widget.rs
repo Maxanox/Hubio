@@ -146,6 +146,42 @@ pub fn theme(name: &str) -> Result<&'static Theme, String> {
     })
 }
 
+/// The colors of a drawing that melt into the card's ground, if they are a
+/// third of its fills or more: a few are details on other shapes.
+pub fn melting(theme_name: &str, svg: &str) -> Vec<String> {
+    let Ok(theme) = theme(theme_name) else {
+        return Vec::new();
+    };
+    let ground = theme.stops();
+    // Not the contrast: yellow on lilac shows, though equally light.
+    let distance = |a: [f64; 3], b: [f64; 3]| {
+        (a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum::<f64>()).sqrt()
+    };
+    let mut fills: Vec<&str> = svg
+        .split("fill=\"")
+        .skip(1)
+        .filter_map(|s| s.split('"').next())
+        .filter(|c| *c != "none")
+        .collect();
+    fills.sort_unstable();
+    fills.dedup();
+    let found: Vec<String> = fills
+        .iter()
+        .filter(|c| {
+            hex(c).is_some_and(|ink| {
+                ground
+                    .iter()
+                    .any(|bg| distance(rgb(over(ink, &[*bg])), rgb(*bg)) < 60.0)
+            })
+        })
+        .map(|c| (*c).to_owned())
+        .collect();
+    if found.len() * 3 < fills.len() {
+        return Vec::new();
+    }
+    found
+}
+
 /// Les couleurs nommées : les jetons du thème (`--hb-*`), en RGBA.
 const TOKENS: &[(&str, [f64; 4])] = &[
     ("text", [236.0, 237.0, 241.0, 1.0]),

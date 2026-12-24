@@ -297,6 +297,11 @@ fn user_blocks(m: &Message) -> Vec<Value> {
                 "content": if content.trim().is_empty() { "(no output)" } else { content },
                 "is_error": is_error,
             })),
+            // After the results of its turn, as the API wants.
+            Part::Picture { data } => Some(json!({
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/png", "data": data},
+            })),
             _ => None,
         })
         .collect()
@@ -530,11 +535,16 @@ mod tests {
             Message::text(Role::User, "[Repetition]"),
             Message {
                 role: Role::Tool,
-                parts: vec![Part::ToolResult {
-                    id: "t1".into(),
-                    content: String::new(),
-                    is_error: true,
-                }],
+                parts: vec![
+                    Part::ToolResult {
+                        id: "t1".into(),
+                        content: String::new(),
+                        is_error: true,
+                    },
+                    Part::Picture {
+                        data: "UE5H".into(),
+                    },
+                ],
             },
         ]);
         request.tools.clear();
@@ -543,6 +553,10 @@ mod tests {
         let last = &body["messages"][2]["content"];
         assert_eq!(last[0]["type"], "tool_result");
         assert_eq!(last[0]["content"], "(no output)");
+        assert_eq!(
+            last[2]["source"],
+            json!({"type": "base64", "media_type": "image/png", "data": "UE5H"})
+        );
         assert_eq!(last[1]["text"], "[Repetition]");
         assert_eq!(body["tools"][0]["name"], "fs_list");
         assert_eq!(body["tool_choice"]["type"], "none");

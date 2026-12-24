@@ -107,6 +107,8 @@ pub const UI_METHODS: &[&str] = &[
     "note_use",
     "recent_uses",
     "pulse_view",
+    "widget_draft",
+    "widget_drawn",
     "get_appearance",
     "set_appearance",
     "pulse_control",
@@ -493,6 +495,19 @@ impl Bridge {
                 .filter_map(|s| s.as_str().map(str::to_owned)),
         );
         Ok(kept)
+    }
+
+    /// The picture of a widget draft, for the agent that waits for it;
+    /// `None`: it can't be drawn.
+    pub fn draft_drawn(&self, id: &str, picture: Option<&str>) -> anyhow::Result<()> {
+        let Role::Home { core, .. } = &self.role else {
+            anyhow::bail!("not the home bridge");
+        };
+        core_value(
+            core,
+            json!({ "method": "widget_drawn", "params": { "id": id, "picture": picture } }),
+        )
+        .map(|_| ())
     }
 
     /// Les domaines accordés, si ce pont est celui d'une app Web.
@@ -1011,6 +1026,22 @@ impl Bridge {
                 }
                 None => BridgeResponse::error(400, "missing id"),
             },
+            // A widget draft drawn out of sight (docs/widgets.md):
+            // `draft_load?draft=` loads its page (no `draft`: drops it),
+            // `draft_ready?draft=` once drawn, for its picture.
+            "draft_load" | "draft_ready" => {
+                let draft = query_param(query, "draft").filter(|d| {
+                    !d.is_empty() && d.len() <= 32 && d.chars().all(|c| c.is_ascii_alphanumeric())
+                });
+                match (action, draft) {
+                    ("draft_ready", Some(id)) => views.shoot_draft(id),
+                    ("draft_ready", None) => {
+                        return BridgeResponse::error(400, "missing draft");
+                    }
+                    (_, draft) => views.load_draft(draft),
+                }
+                ok()
+            }
             // The home page closed pages that had no view: forget the sites
             // nothing keeps any more.
             "web_sweep" => {
