@@ -883,6 +883,13 @@ avant le prototype ».
     les identités (apps, hubs, sujets). Les deux jeux entiers sont dans une
     crate commune au cœur et au shell : un agent cherche une icône par son
     sujet au lieu de choisir parmi soixante. Voir [icons.md](icons.md).
+75. **Le Home et la mémoire s'ouvrent à un agent connecté, sur demande.**
+    Maxence (2026-12-24) : oui, mais réglable et éteint par défaut. Deux
+    réglages par connexion (Off, See, Change), séparés de l'accès. Ce qui en
+    sort est privé. Un souvenir écrit du dehors ne sert à Hubio qu'une fois
+    confirmé par l'utilisateur, et ses agents ne lisent pas un brief écrit du
+    dehors : le cœur ignore ce que cet agent a lu ailleurs. Complète les
+    décisions 43, 44 et 69. Voir [connected-agents.md](connected-agents.md).
 
 ## Choix faits en posant le squelette
 
